@@ -44,7 +44,8 @@ use super::game_bots::{GameBots, OwnBots};
 use super::objective::{FETCH_CLOSING, FETCH_STALL_TICKS};
 use super::walk::WEDGE_SLACK;
 use super::{
-    BombView, BotView, DomFlagView, DomView, EnemyView, KeyBomb, ObjRole, SdView, SiteView, UoView,
+    BombView, BotView, DomFlagView, DomView, EnemyView, GunFacts, KeyBomb, ObjRole, SdView,
+    SiteView, UoView,
 };
 use crate::game::cod4::bot_feed::{BombGame, Cod4Objectives, Zone};
 use crate::game::cod4::level::Cod4Level;
@@ -1177,19 +1178,6 @@ impl Cod4Bots {
             }
         }
         let held = def(ps.weapon);
-        let reload_ms = held.map_or(0, |d| {
-            if d.segmented_reload {
-                d.reload_start_time + d.reload_time
-            } else if d.reload_empty_time > 0 {
-                d.reload_empty_time
-            } else {
-                d.reload_time
-            }
-        });
-        let draw_ms = pistol
-            .map(|b| arms.weapon(b))
-            .and_then(def)
-            .map_or(0, |p| held.map_or(0, |d| d.drop_time) + p.raise_time);
         let throwing = self.own.throwing.contains_key(&slot);
         let in_throw = self.driver.bots.get(&slot).is_some_and(|b| b.in_throw());
         let weapon = grenade
@@ -1213,7 +1201,7 @@ impl Cod4Bots {
         let enemy_eye = enemy.and_then(|e| Some(eye(self.ps(e.slot)?).into()));
         let frags = self.live_frags(level, slot);
         let playing = self.playing(level, slot);
-        Some(BotView {
+        let mut view = BotView {
             origin,
             eye_height: ps.view_height_current,
             eye_settled: ps.view_height_current == ps.view_height_target as f32,
@@ -1227,14 +1215,7 @@ impl Cod4Bots {
             view: ps.view_angles,
             weapon,
             weapons_held,
-            clip: held.map_or(-1, |d| {
-                ps.ammoclip.get(d.clip_index).copied().unwrap_or(0) as i16
-            }),
-            fire_time_ms: held.map_or(0, fire_cycle),
             busy_ms: gun_busy(&ps, held),
-            automatic: held.is_some_and(|d| d.fire_type == weap::FIRETYPE_FULLAUTO),
-            has_ads: held.is_some_and(|d| d.aim_down_sight),
-            sniper: held.is_some_and(|d| d.overlay_reticle != 0),
             ads_frac: ps.weapon_pos_frac,
             spread_scale: ps.aim_spread_scale,
             speed: ps.velocity.truncate().length(),
@@ -1280,20 +1261,26 @@ impl Cod4Bots {
             pistol,
             primaries: [0; 2],
             gun,
-            reload_ms,
-            draw_ms,
             loaded,
             one_life: level.rt.cvars().get("g_gametype") == "sd",
             survive: super::retreat::Vitals {
                 health: vitals.health,
                 max_health: vitals.max_health.max(1),
-                clip_size: held.map_or(0, |d| d.clip_size.min(i32::from(i16::MAX)) as i16),
                 enemy_eye,
-                heal: None,
-                cover: None,
+                ..Default::default()
             },
             ..Default::default()
-        })
+        };
+        view.read_gun(
+            held.map(|d| {
+                (
+                    gun_facts(d),
+                    ps.ammoclip.get(d.clip_index).copied().unwrap_or(0) as i16,
+                )
+            }),
+            pistol.map(|b| arms.weapon(b)).and_then(def).map(gun_facts),
+        );
+        Some(view)
     }
 
     /// The live frags of the bot in `slot`, its own and those it notices
@@ -1892,13 +1879,23 @@ impl crate::nav::WalkStep for Cod4Walk {
     }
 }
 
-/// A weapon's time between rounds as the brain paces its trigger: a bolt
-/// gun rechambers after its `fireTime`.
-fn fire_cycle(d: &WeaponDef) -> i32 {
-    if d.bolt_action {
-        d.fire_time + d.rechamber_time
-    } else {
-        d.fire_time
+/// `d` as the bots' view reads it.
+pub(crate) fn gun_facts(d: &WeaponDef) -> GunFacts {
+    GunFacts {
+        fire_ms: d.fire_time,
+        rechamber_ms: d.rechamber_time,
+        // The pump shotgun too; not measured without.
+        bolt: d.bolt_action,
+        automatic: d.fire_type == weap::FIRETYPE_FULLAUTO,
+        has_ads: d.aim_down_sight,
+        scope: d.overlay_reticle != 0,
+        clip_size: d.clip_size,
+        segmented_reload: d.segmented_reload,
+        reload_start_ms: d.reload_start_time,
+        reload_ms: d.reload_time,
+        reload_empty_ms: d.reload_empty_time,
+        drop_ms: d.drop_time,
+        raise_ms: d.raise_time,
     }
 }
 

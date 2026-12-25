@@ -46,7 +46,7 @@ use vcod_common::net::msg::UserCmd;
 use super::body::{BodyRules, BotCmd, Buttons, forced_crouch, frag_asked, frag_in_hand};
 use super::bridge::eye;
 use super::game_bots::{GameBots, OwnBots};
-use super::{Bot, BotView, EnemyView, WeaponMenu};
+use super::{Bot, BotView, EnemyView, GunFacts, WeaponMenu};
 use crate::game::cod2::Cod2Level;
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
 use crate::nav::cod2::{GRAPH_RULES, LIP, mantle_probe};
@@ -1296,18 +1296,6 @@ impl Cod2Bots {
                 && def(w)
                     .is_some_and(|d| d.weap_type == TYPE_BULLET && d.weap_class != CLASS_PISTOL)
         });
-        let reload_ms = held.map_or(0, |d| {
-            if d.segmented_reload {
-                d.reload_start_time + d.reload_time
-            } else if d.reload_empty_time > 0 {
-                d.reload_empty_time
-            } else {
-                d.reload_time
-            }
-        });
-        let draw_ms = pistol
-            .and_then(def)
-            .map_or(0, |p| held.map_or(0, |d| d.drop_time) + p.raise_time);
         // The offhand frag (`offhandClass` 1) with a grenade left.
         let grenade = (1u8..64).find(|&w| {
             holds(w) && rounds(w) > 0 && def(w).is_some_and(|d| d.offhand_class == OFFHAND_FRAG)
@@ -1335,7 +1323,7 @@ impl Cod2Bots {
             enemy.and_then(|e| Some(eye(&level.players.get(e.slot)?.as_ref()?.ps).into()));
         let kept = (self.driver.bots.get(&slot)).map_or(&[][..], |b| b.frags());
         let frags = live_frags(level, slot, kept);
-        Some(BotView {
+        let mut view = BotView {
             origin,
             eye_height: ps.view_height_current,
             eye_settled: ps.view_height_current == ps.view_height_target as f32,
@@ -1349,14 +1337,7 @@ impl Cod2Bots {
             gun_offset: self.gun_offset(slot, p),
             weapon,
             weapons_held: ws.held as u64,
-            clip: held.map_or(-1, |d| {
-                ws.clip.get(d.clip_index).copied().unwrap_or(0) as i16
-            }),
-            fire_time_ms: held.map_or(0, fire_cycle),
             busy_ms: ws.weapon_time,
-            automatic: held.is_some_and(|d| !d.semi_auto && !d.bolt_action),
-            has_ads: held.is_some_and(|d| d.aim_down_sight),
-            sniper: held.is_some_and(|d| d.name.contains("sniper") || d.name.contains("scope")),
             ads_frac: ws.pos_frac,
             spread_scale: ps.aim_spread_scale,
             speed: ps.velocity.truncate().length(),
@@ -1390,20 +1371,26 @@ impl Cod2Bots {
             pistol,
             primaries: [0; 2],
             gun,
-            reload_ms,
-            draw_ms,
             loaded,
             one_life: level.rt.cvars().get("g_gametype") == "sd",
             survive: super::retreat::Vitals {
                 health: vitals.health,
                 max_health: vitals.max_health.max(1),
-                clip_size: held.map_or(0, |d| d.clip_size.min(i32::from(i16::MAX)) as i16),
                 enemy_eye,
-                heal: None,
-                cover: None,
+                ..Default::default()
             },
             ..Default::default()
-        })
+        };
+        view.read_gun(
+            held.map(|d| {
+                (
+                    gun_facts(d),
+                    ws.clip.get(d.clip_index).copied().unwrap_or(0) as i16,
+                )
+            }),
+            pistol.and_then(def).map(gun_facts),
+        );
+        Some(view)
     }
 
     /// [`BotView::gun_offset`]: where the last cmd's shots left
@@ -1443,17 +1430,24 @@ fn smoke_point(from: [f32; 3], enemy: [f32; 3]) -> [f32; 3] {
     (from + (enemy - from).normalize_or_zero() * out).into()
 }
 
-/// The ms between a weapon's shots as the brain reads them
-/// ([`BotView::fire_time_ms`]): CoD2 rechambers a bolt rifle after its
-/// `fireTime` for `rechamberTime` (`PM_Weapon`'s state 3), so a kar98k's
-/// cycle is 1330 ms, not its 330 ms `fireTime`. The shotgun pumps the same
-/// way but stays a close gun: read as a bolt rifle the brain would back
-/// away inside 300 units.
-fn fire_cycle(d: &vcod_cod2::pmove::weapon::WeaponParams) -> i32 {
-    if d.bolt_action && d.weap_class == CLASS_RIFLE {
-        d.fire_time + d.rechamber_time
-    } else {
-        d.fire_time
+/// `d` as the bots' view reads it.
+pub(crate) fn gun_facts(d: &vcod_cod2::pmove::weapon::WeaponParams) -> GunFacts {
+    GunFacts {
+        fire_ms: d.fire_time,
+        rechamber_ms: d.rechamber_time,
+        // The pump shotgun stays a close gun: read as a bolt rifle the brain
+        // would back away inside 300 units.
+        bolt: d.bolt_action && d.weap_class == CLASS_RIFLE,
+        automatic: !d.semi_auto,
+        has_ads: d.aim_down_sight,
+        scope: d.name.contains("sniper") || d.name.contains("scope"),
+        clip_size: d.clip_size,
+        segmented_reload: d.segmented_reload,
+        reload_start_ms: d.reload_start_time,
+        reload_ms: d.reload_time,
+        reload_empty_ms: d.reload_empty_time,
+        drop_ms: d.drop_time,
+        raise_ms: d.raise_time,
     }
 }
 
@@ -2463,31 +2457,6 @@ mod tests {
             .filter_map(|r| spread_pick("german", &[], &all, r))
             .collect();
         assert_eq!(firsts.len(), 6, "{firsts:?}");
-    }
-
-    /// A bolt rifle's shot cycle counts its rechamber; a semi-automatic's
-    /// is its `fireTime`.
-    #[test]
-    fn a_bolt_rifles_cycle_counts_the_rechamber() {
-        use vcod_cod2::pmove::weapon::WeaponParams;
-        let kar = WeaponParams {
-            fire_time: 330,
-            rechamber_time: 1000,
-            bolt_action: true,
-            ..Default::default()
-        };
-        let shotgun = WeaponParams {
-            weap_class: 3,
-            ..kar.clone()
-        };
-        let garand = WeaponParams {
-            fire_time: 135,
-            rechamber_time: 100,
-            ..Default::default()
-        };
-        assert_eq!(fire_cycle(&kar), 1330);
-        assert_eq!(fire_cycle(&garand), 135);
-        assert_eq!(fire_cycle(&shotgun), 330);
     }
 
     /// The breath is taken only from a recovered breath, held under the

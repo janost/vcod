@@ -96,13 +96,13 @@ pub use sight::{HEAR_SPRINT, LiveFrag};
 use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
 pub use state::BotState;
-pub(crate) use view::Breach;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, Breath, CtfFlagView, CtfView,
     DomFlagView, DomView, EnemyView, FollowView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb,
     Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, RetakeView, SdView, SiteView, TakePart,
     UoView,
 };
+pub(crate) use view::{Breach, GunFacts};
 use walk::MOST_FRAGS;
 #[cfg(any(test, feature = "testing"))]
 pub use walk::StepSrc;

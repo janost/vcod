@@ -13,6 +13,28 @@ fn team(t: &str) -> i32 {
     }
 }
 
+/// `d` as the bots' view reads it. The rechamber is left out: a bolt
+/// rifle's cycle reads as its `fireTime`, which the brain takes for a
+/// semi-automatic's.
+fn gun_facts(d: &vcod_common::weapon::WeaponDef) -> crate::bots::GunFacts {
+    let ms = |s: f32| (s * 1000.0) as i32;
+    crate::bots::GunFacts {
+        fire_ms: ms(d.fire_time),
+        rechamber_ms: 0,
+        bolt: d.bolt_action,
+        automatic: !d.semi_auto,
+        has_ads: d.aim_down_sight,
+        scope: d.ads_overlay_shader.is_some(),
+        clip_size: d.clip_size.min(i16::MAX as u32) as i32,
+        segmented_reload: d.segmented_reload,
+        reload_start_ms: ms(d.reload_start_time),
+        reload_ms: ms(d.reload_time),
+        reload_empty_ms: ms(d.reload_empty_time),
+        drop_ms: ms(d.drop_time),
+        raise_ms: ms(d.raise_time),
+    }
+}
+
 /// The middle of a box.
 fn mid((lo, hi): script::Bounds) -> [f32; 3] {
     std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5)
@@ -576,21 +598,6 @@ impl Server {
         // in slots of their own.
         let grenade = held(&|d| d.weapon_type == "grenade" && d.weapon_slot == "grenade");
         let pistol = held(&|d| d.weapon_slot == "pistol");
-        let ms = |s: f32| (s * 1000.0) as i32;
-        // A segmented reload's first round lands after its start segment
-        // and one loop segment.
-        let reload_ms = def.map_or(0, |d| {
-            if d.segmented_reload {
-                ms(d.reload_start_time + d.reload_time)
-            } else if d.reload_empty_time > 0.0 {
-                ms(d.reload_empty_time)
-            } else {
-                ms(d.reload_time)
-            }
-        });
-        let draw_ms = pistol
-            .and_then(|p| weapons.get(p as usize))
-            .map_or(0, |p| ms(def.map_or(0.0, |d| d.drop_time) + p.raise_time));
         let loaded = (1u8..64)
             .filter(|&i| sim.ps.weapons_held >> i & 1 == 1)
             .filter(|&i| {
@@ -646,7 +653,7 @@ impl Server {
                 })
             })
         });
-        Some(crate::bots::BotView {
+        let mut view = crate::bots::BotView {
             origin: sim.ps.origin.into(),
             eye_height: sim.ps.view_height(),
             eye_settled: sim.ps.view_height_settled(),
@@ -656,12 +663,7 @@ impl Server {
             gun_offset: sim.gun_offset(),
             weapon: sim.ps.weapon,
             weapons_held: sim.ps.weapons_held,
-            clip: def.map_or(-1, |d| sim.ps.ammoclip[d.clip_index]),
-            fire_time_ms: def.map_or(0, |d| (d.fire_time * 1000.0) as i32),
             busy_ms: sim.ps.weapon_time_ms,
-            automatic: def.is_some_and(|d| !d.semi_auto),
-            has_ads: def.is_some_and(|d| d.aim_down_sight),
-            sniper: def.is_some_and(|d| d.ads_overlay_shader.is_some()),
             lmg: sim.ps.rules == vcod_common::pmove::MoveRules::Uo
                 && def.is_some_and(|d| d.is_lmg()),
             deployed: sim.ps.deployed(),
@@ -746,8 +748,6 @@ impl Server {
             primaries: [sim.ps.weapon_slots[1], sim.ps.weapon_slots[2]],
             launchers,
             gun,
-            reload_ms,
-            draw_ms,
             loaded,
             // Stock `sd.gsc` and `re.gsc` spawn the dead as spectators.
             one_life: self
@@ -758,18 +758,21 @@ impl Server {
             survive: crate::bots::retreat::Vitals {
                 health: sim.health,
                 max_health: sim.max_health,
-                clip_size: def.map_or(0, |d| d.clip_size.min(i16::MAX as u32) as i16),
                 enemy_eye: enemy.and_then(|e| {
                     let s = self.core.clients.get(e.slot)?.as_ref()?.sim.as_ref()?;
                     Some(s.ps.view().eye.into())
                 }),
-                heal: None,
-                cover: None,
+                ..Default::default()
             },
             // The rest starts empty; the driver's later passes fill what
             // the tick needs.
             ..Default::default()
-        })
+        };
+        view.read_gun(
+            def.map(|d| (gun_facts(d), sim.ps.ammoclip[d.clip_index])),
+            pistol.and_then(|p| weapons.get(p.into())).map(gun_facts),
+        );
+        Some(view)
     }
 
     /// The level running is `sd`.
@@ -2251,5 +2254,67 @@ mod tests {
             prop_areas: None,
         });
         assert_eq!(held(&sv), 0);
+    }
+
+    /// CoD1's and UO's bolt rifles read their `fireTime` alone.
+    #[test]
+    fn each_games_stock_guns_read_as_what_they_are() {
+        type Row = (&'static str, std::ops::Range<i32>, bool, bool);
+        let check = |game: &str, facts: &dyn Fn(&str) -> crate::bots::GunFacts, rows: &[Row]| {
+            for (gun, cycle, automatic, scoped) in rows {
+                let mut v = crate::bots::BotView::default();
+                v.read_gun(Some((facts(gun), 5)), None);
+                let ms = v.fire_time_ms;
+                assert!(cycle.contains(&ms), "{game} {gun}: {ms} ms");
+                assert_eq!(
+                    (v.automatic, v.sniper),
+                    (*automatic, *scoped),
+                    "{game} {gun}"
+                );
+            }
+        };
+        if let Some(fs) = vcod_common::testing::game_fs() {
+            let facts = |name: &str| gun_facts(&vcod_common::weapon::load(&fs, name).unwrap());
+            let rows = [
+                ("kar98k_mp", 300..400, false, false),
+                ("mp40_mp", 50..200, true, false),
+                ("colt_mp", 50..300, false, false),
+                ("kar98k_sniper_mp", 300..400, false, true),
+            ];
+            check("cod1", &facts, &rows);
+        }
+        if let Some(fs) = vcod_common::testing::cod2_fs() {
+            let facts = |name: &str| {
+                let def = vcod_cod2::weapon::load(&fs, name).unwrap().def;
+                let p = vcod_cod2::pmove::weapon::WeaponParams::from_def(&def, 0, 0, 0);
+                crate::bots::cod2::gun_facts(&p)
+            };
+            let rows = [
+                ("kar98k_mp", 1200..1500, false, false),
+                ("mp40_mp", 50..200, true, false),
+                ("colt_mp", 50..300, false, false),
+                ("kar98k_sniper_mp", 1200..1500, false, true),
+                ("shotgun_mp", 100..500, false, false),
+            ];
+            check("cod2", &facts, &rows);
+        }
+        if let Some(install) = vcod_cod4::testing::cod4_install() {
+            use vcod_cod4::walk::{WalkOptions, walk};
+            let z = vcod_cod4::zone::Zone::open_path(&install.zone("english", "common_mp"));
+            let assets = walk(z.unwrap(), WalkOptions { keep_bulk: true })
+                .unwrap()
+                .assets;
+            let facts = |name: &str| {
+                let w = assets.weapons.iter().find(|w| w.name == name).unwrap();
+                let d = vcod_cod4::pmove::weapon::WeaponDef::of(w).unwrap();
+                crate::bots::cod4::gun_facts(&d)
+            };
+            let rows = [
+                ("m40a3_mp", 800..1100, false, true),
+                ("ak47_mp", 50..200, true, false),
+                ("colt45_mp", 20..300, false, false),
+            ];
+            check("cod4", &facts, &rows);
+        }
     }
 }
