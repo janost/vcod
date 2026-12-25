@@ -539,12 +539,14 @@ pub fn localize_message(msg: &str, get: impl Fn(&str) -> Option<String>) -> Opti
 /// `timedemo 1` looks for `demos/1.dm_1` (cod4-demos.md 1).
 #[cfg(test)]
 #[test]
-fn a_missing_demo_reads_localized() {
+fn a_drop_reads_localized() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
     let t = localize_drop("EXE_ERR_NOT_FOUND\u{15}demos/1.dm_1", install.root());
     assert!(t.contains("demos/1.dm_1") && !t.contains("EXE_"), "{t}");
+    let t = localize_drop(&JoinError::Overflow.to_string(), install.root());
+    assert_eq!(t, "Client command overflow");
 }
 
 /// `EXE_SERVER_IS_DIFFERENT_VER` with its 0x15 version (cod4-handshake.md).

@@ -13,7 +13,7 @@ pub enum JoinError {
     KeyNotChecked,
     /// `cl_timeout` without a packet.
     TimedOut,
-    /// The server acknowledges no reliable command.
+    /// The ring of reliable commands the server has not acknowledged is full.
     Overflow,
     /// What did not parse, for the log.
     BadData(String),
@@ -52,9 +52,7 @@ impl std::fmt::Display for JoinError {
                 "The server could not check your CD key. Try again later or pick another server.",
             ),
             JoinError::TimedOut => f.write_str("EXE_ERR_SERVER_TIMEOUT"),
-            JoinError::Overflow => {
-                f.write_str("Connection lost: the server stopped answering commands.")
-            }
+            JoinError::Overflow => f.write_str("EXE_ERR_CLIENT_CMD_OVERFLOW"),
             JoinError::BadData(_) => f.write_str(
                 "The server sent data vcod cannot read. Please report this with the log.",
             ),
