@@ -9,7 +9,8 @@ are in `crates/gsc/tests/fixtures/semantics/client-probes/`, whose README
 holds each probe's recipe. "1.1d", "1.5b" and "UO" are the retail CoD 1.1d,
 1.5b and United Offensive 1.51b Linux servers; "CoD2" is retail
 `cod2_lnxded` 1.3. Gates live in `crates/server/tests/<name>.rs` unless a
-path says otherwise.
+path says otherwise. A capture is cut where its replay ends or nothing moves any
+more; the whole takes are in git at 3d5a0e8a4.
 
 | Subdirectory | Recorded by | Read by |
 |---|---|---|

@@ -1394,7 +1394,7 @@ fn predictor_holds_retail_linked_corpse_1_1() {
         &fs,
         "mp_carentan-dm-slope-8ms-deadlink-1.1.txt",
         vcod_common::net::flags::PM_DEAD_LINKED,
-        400,
+        300,
         0,
     );
 }
@@ -1412,7 +1412,7 @@ fn predictor_holds_retail_linked_corpse_1_5() {
         &fs,
         "mp_carentan-dm-slope-8ms-deadlink-1.5.txt",
         vcod_common::net::flags::PM_DEAD_LINKED,
-        400,
+        300,
         0,
     );
 }
@@ -1429,7 +1429,7 @@ fn predictor_holds_retail_linked_corpse_uo() {
         &fs,
         "mp_carentan-dm-slope-8ms-deadlink-uo.txt",
         vcod_common::net::flags::PM_DEAD_LINKED,
-        400,
+        300,
         0,
     );
 }
@@ -1463,7 +1463,7 @@ fn predictor_holds_retail_intermission_1_1() {
         &fs,
         "mp_carentan-dm-slope-8ms-states-1.1.txt",
         vcod_common::net::flags::PM_INTERMISSION,
-        600,
+        300,
         0,
     );
 }
@@ -1517,7 +1517,7 @@ fn predictor_holds_retail_intermission_1_5() {
         &fs,
         "mp_carentan-dm-slope-8ms-states-1.5.txt",
         vcod_common::net::flags::PM_INTERMISSION,
-        600,
+        300,
         0,
     );
 }
