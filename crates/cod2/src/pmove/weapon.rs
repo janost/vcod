@@ -186,6 +186,7 @@ pub struct WeaponParams {
     /// +0x2c0 and +0x2c4: `adsTransInTime` and `adsTransOutTime` in ms.
     pub ads_trans_in_time: i32,
     pub ads_trans_out_time: i32,
+    pub ads_reload_trans_time: i32,
     pub ads_overlay_reticle: i32,
     pub rifle_bullet: bool,
     pub armor_piercing: bool,
@@ -347,6 +348,7 @@ impl WeaponParams {
             ads_out_rate: rate("adsTransOutTime", 0.002),
             ads_trans_in_time: def.int("adsTransInTime"),
             ads_trans_out_time: def.int("adsTransOutTime"),
+            ads_reload_trans_time: def.int("adsReloadTransTime"),
             ads_overlay_reticle: def.int("adsOverlayReticle"),
             rifle_bullet: def.flag("rifleBullet"),
             armor_piercing: def.flag("armorPiercing"),
@@ -725,8 +727,8 @@ pub(crate) fn update_sight_flag(
 
 /// `PM_UpdateAimDownSightLerp` (Mac 0x7c762): `fWeaponPosFrac` toward 1 at
 /// `1 / adsTransInTime` a ms while sighted, back at `1 / adsTransOutTime`,
-/// held at the hip through a reload past `adsReloadTransTime` (not done:
-/// the time is not carried) and a rechamber unless `rechamberWhileAds`.
+/// held at the hip through a reload until its last `adsReloadTransTime` ms
+/// (cod2-combat.md 1.6) and a rechamber unless `rechamberWhileAds`.
 pub(crate) fn update_sight_lerp(
     ps: &mut PlayerState,
     ws: &mut WeaponState,
@@ -744,10 +746,12 @@ pub(crate) fn update_sight_lerp(
         return;
     }
     let st = ws.state;
+    let before_trans = ws.weapon_time > w.ads_reload_trans_time;
     let reloading = if w.segmented_reload {
-        (state::RELOADING..=state::RELOAD_END).contains(&st)
+        (state::RELOADING..state::RELOAD_END).contains(&st)
+            || (st == state::RELOAD_END && before_trans)
     } else {
-        st == state::RELOADING
+        st == state::RELOADING && before_trans
     };
     let mut want = !reloading
         && !(!w.rechamber_while_ads && st == state::RECHAMBERING)
