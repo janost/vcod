@@ -513,9 +513,9 @@ pub(super) fn pulse(c: [f32; 4], low: [f32; 4], real_time: i32) -> [f32; 4] {
     std::array::from_fn(|i| fguard::clamp(c[i] + t * (low[i] - c[i]), 0.0, 1.0))
 }
 
-/// `Item_TextColor` (0x40013ed1) without the focus: `ITEM_TEXTSTYLE_BLINK` (1)
-/// pulses in the even 256 ms steps of `realTime`; every other style,
-/// `ITEM_TEXTSTYLE_PULSE` (2) too, takes `forecolor`.
+/// `Item_TextColor` (0x40013ed1..0x40013f8f) without the focus:
+/// `ITEM_TEXTSTYLE_BLINK` (1) pulses in the even 256 ms steps of `realTime`;
+/// every other style, `ITEM_TEXTSTYLE_PULSE` (2) too, takes `forecolor`.
 fn text_color(item: &UiItem, real_time: i32) -> [f32; 4] {
     match item.text_style == 1 && (real_time / 256) & 1 == 0 {
         true => pulse(item.fore, dim(item.fore), real_time),
@@ -538,8 +538,8 @@ fn blink_clock() -> u128 {
 }
 
 /// The edit cursor shows in the odd 256 ms steps of [`blink_clock`] (CoDMP.exe
-/// 0x4d8142), CoD2's in the even ones (`gfx_d3d_mp_x86_s.dll` 0x10032861), off
-/// the engine clock, for whose phase vcod's first-cursor clock stands in.
+/// 0x4d8142..0x4d8150), CoD2's in the even ones (`gfx_d3d_mp_x86_s.dll` 0x10032861),
+/// off the engine clock, for whose phase vcod's first-cursor clock stands in.
 fn cursor_blink_on(ms: u128, cod2: bool) -> bool {
     ((ms >> 8) & 1 == 1) != cod2
 }

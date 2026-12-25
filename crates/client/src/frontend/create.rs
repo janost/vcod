@@ -324,8 +324,8 @@ impl Ui {
     }
 
     /// `uiScript voteMap`, `voteTypeMap` and `voteGame` (ui_mp_x86.dll
-    /// 0x4000af4c) to the console's `callvote`. Nothing without a map selected,
-    /// where one is asked for.
+    /// 0x4000af4c..0x4000b016) to the console's `callvote`. Nothing without a map
+    /// selected, where one is asked for.
     pub(super) fn vote_script(&self, script: &str, out: &mut Vec<UiEffect>) {
         let map = self.active_maps().get(self.map_row).map(|a| bare(&a.map));
         let gametype = self

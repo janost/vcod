@@ -413,9 +413,9 @@ impl Browser {
         }
     }
 
-    /// `CL_UpdateVisiblePings`' fill pass on Internet (0x414096): each entry
-    /// that timed out takes the last overflow address, to be pinged on a later
-    /// pass.
+    /// `CL_UpdateVisiblePings`' fill pass on Internet (0x414096..0x4140c6): each
+    /// entry that timed out takes the last overflow address, to be pinged on a
+    /// later pass.
     fn refill_timed_out(&mut self) {
         if self.source != Source::Internet {
             return;

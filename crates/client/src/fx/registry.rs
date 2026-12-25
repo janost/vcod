@@ -357,7 +357,7 @@ pub fn effect_path<'a>(configstrings: &'a [String], cs: &CsLayout, id: i32) -> O
 
 /// Configstring `844 + slot` (`CG_PlayFxOnTag`, cgame 0x3001db80): the effect
 /// id in two digits, then the tag. Retail does not check the digits
-/// (0x3001dbb5); `None` here for a string without them.
+/// (0x3001dbb5..0x3001dbbf); `None` here for a string without them.
 pub fn fx_tag<'a>(
     configstrings: &'a [String],
     layout: &CsLayout,
@@ -510,7 +510,7 @@ fn vehicle_flash(ev: &GameEvent, ctx: &ResolveCtx) -> Option<Resolved> {
 }
 
 /// A vehicle's or a turret's round the client traces itself, off the flash's
-/// tag once the flash plays: a fire event with parm bit 7
+/// tag once the flash plays (0x30045c80): a fire event with parm bit 7
 /// (docs/research/coduo-diff.md 19.2). 1.1's turrets send parm 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientRound {

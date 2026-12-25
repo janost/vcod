@@ -71,7 +71,8 @@ const ASPECT_16_10: f32 = 1.6;
 const ASPECT_16_9: f32 = 16.0 / 9.0;
 
 /// The window's height in sixteenths of its width, nudged up by 2^-30 and
-/// rounded to nearest (0x5f358c): exactly 10 is 16:10, fewer 16:9, more 4:3.
+/// rounded to nearest (0x5f358c, 0x5f35a2): exactly 10 is 16:10, fewer 16:9,
+/// more 4:3.
 fn auto_aspect(w: f32, h: f32) -> f32 {
     use std::cmp::Ordering;
     let sixteenths = (f64::from(h) * 16.0 / f64::from(w.max(1.0))) as f32;

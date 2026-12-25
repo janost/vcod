@@ -1301,9 +1301,9 @@ fn death_chain(
     });
 }
 
-/// `CEmitter::Update`'s `emitFx` loop (CoDMP.exe 0x48fcd4; grammar doc R10):
-/// walks the path in 12 ms steps up to `now_ms`, with one Newton step back to
-/// `spacing` per play. Returns the play positions.
+/// `CEmitter::Update`'s `emitFx` loop (CoDMP.exe 0x48fcd4..0x4902ef; grammar
+/// doc R10): walks the path in 12 ms steps up to `now_ms`, with one Newton step
+/// back to `spacing` per play. Returns the play positions.
 fn emit_along(e: &mut Emit, accel: Vec3, now_ms: i64, rng: &mut Rng) -> Vec<Vec3> {
     let mut out = Vec::new();
     let at = |e: &Emit, ms: i64| {
@@ -1348,8 +1348,8 @@ fn emit_along(e: &mut Emit, accel: Vec3, now_ms: i64, rng: &mut Rng) -> Vec<Vec3
 }
 
 /// `CParticle::UpdateOrigin` (CoDMP.exe 0x48df20, grammar doc R9): velocity first, then
-/// position. False when the particle dies. A bolted particle moves in `frame`, its tag's
-/// pose, and traces both ends posed on it (0x48dfa3, R10).
+/// position. False when the particle dies. A bolted one moves in `frame`, its tag's pose:
+/// it traces both ends posed on it and reflects in it (0x48dfa3, 0x48e1a5, R10).
 fn update_origin(
     p: &mut Particle,
     frame: Option<BoltFrame>,

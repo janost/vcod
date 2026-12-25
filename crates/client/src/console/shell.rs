@@ -793,6 +793,7 @@ impl Shell {
         s.register("m_pitch", "0.022", ARCHIVE);
         s.register("m_forward", "0.25", ARCHIVE);
         s.register("m_side", "0.25", ARCHIVE);
+        // the turn keys' rates (0x41201f..0x412128)
         s.register("cl_yawspeed", "140", ARCHIVE);
         s.register("cl_pitchspeed", "140", ARCHIVE);
         s.register("cl_anglespeedkey", "1.5", 0);
@@ -943,13 +944,14 @@ impl Shell {
         s.register("vc_sunShafts", "0", ARCHIVE);
         // docs/research/cod11-shader-scripts.md section 8.6, "r_flares"
         s.register("r_flares", "1", CHEAT);
+        // `r_flares` 2 and 3 (0x4b3c73..0x4b3cc4; 8.6.1)
         s.register("r_flareSize", "96", CHEAT);
         s.register("r_flareFadeIn", ".2", CHEAT);
         s.register("r_flareFadeOut", ".2", CHEAT);
         // a far plane above 0, where linear fog ends too
         // (cod11-shader-scripts.md 8.4.1)
         s.register("r_zfar", "0", CHEAT);
-        // forced LOD tables and distance (CoDMP.exe 0x4b4128;
+        // forced LOD tables and distance (CoDMP.exe 0x4b4128..0x4b419a;
         // xmodel-v14-format.md 5.3.1)
         s.register("r_highLodDist", "-1", CHEAT);
         s.register("r_mediumLodDist", "0", CHEAT);
@@ -966,7 +968,7 @@ impl Shell {
         // vcod only, CoD4: 1 projects the view at the window's own aspect; 0 is
         // 1.7's picked aspect stretched over the window (cod4-front-end.md 10).
         s.register("vc_windowAspect", "0", ARCHIVE);
-        // The size `r_mode -1` asks for (CoDMP.exe 0x4b374b); 0 keeps vcod's
+        // The size `r_mode -1` asks for (0x4b374b, 0x4b3760); 0 keeps vcod's
         // own window size (crate::video). The pixel aspect is not read.
         s.register("r_customwidth", "0", ARCHIVE);
         s.register("r_customheight", "0", ARCHIVE);

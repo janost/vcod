@@ -442,7 +442,7 @@ impl Hud {
 
     /// Steps the gun's aim once a frame, as `0x300371f0` does before the 2D pass (combat
     /// doc 17.4); `gun_kick` is this frame's spring. `None` for a spectator, a dead
-    /// player (`0x30033d39`) and on a mounted gun (`0x30037210`).
+    /// player (`0x30033d39`) and on a mounted gun (`0x30037210`..`0x30037274`).
     pub fn step_gun(
         &mut self,
         p: &Cod1Wire,

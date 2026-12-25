@@ -132,7 +132,7 @@ struct Chunk {
     speed: f32,
     size: f32,
     size_max: f32,
-    /// `+0x60`: a stream chunk's cap is 140 less it.
+    /// `+0x60`: a stream chunk's cap is 140 less it (0x30024b12..0x30024bd2).
     size_rand: f32,
     born: f64,
     life: f32,
@@ -219,7 +219,7 @@ fn dir_of(aim: Vec2) -> Vec3 {
 }
 
 /// The owner's velocity share in a new chunk's direction, per 1000 ticks
-/// (19.3.2, "The owner's velocity share").
+/// (0x30024289..0x3002439d; 19.3.2, "The owner's velocity share").
 fn owner_velocity(n: &Nozzle, last: Option<(Vec3, f64)>, now: f64) -> Vec3 {
     if n.own_view && n.ps_velocity.length() > 1.0 {
         return n.ps_velocity * 0.75 * 0.5;
@@ -334,7 +334,7 @@ fn trail_share(own: bool, run_ms: f32, turn_rate: f32) -> f64 {
 }
 
 /// The streams fired this frame or the last, by owner: the stream, the nozzle's
-/// aim and its place (0x30025e1e).
+/// aim and its place (0x30025e1e..0x30025e3f).
 type Streams = HashMap<u32, (u32, Vec2, Vec3)>;
 
 /// Where a chunk is at `t`, off its base (0x30025990). Its present speed stands
@@ -346,7 +346,7 @@ fn place(c: &Chunk, t: f64) -> Vec3 {
 }
 
 /// Whether a drawn stream chunk takes in the next older one of its chain
-/// (0x30027505; 19.3.5, "The merge").
+/// (0x30027505..0x3002760a; 19.3.5, "The merge").
 fn overlaps(c: &Chunk, n: &Chunk) -> bool {
     let k = if c.own { 0.1 } else { 0.25 };
     let r = f64::from((c.size / 72.5).min(1.0));
@@ -368,7 +368,8 @@ fn merge(c: &mut Chunk, n: &Chunk) {
 }
 
 /// Whether a chunk of another body's live stream is alike the last drawn one
-/// and in line with it from the eye (0x3002761e; 19.3.5, "The skip").
+/// and in line with it from the eye (0x30027632..0x300277a7; 19.3.5, "The
+/// skip").
 fn hidden_behind(c: &Chunk, last: &Chunk, now: f64, eye: Vec3) -> bool {
     if (last.size - c.size).abs() >= c.size / 10.0 {
         return false;
@@ -508,7 +509,7 @@ const RESIDUE_LIFE_MS: f32 = 1000.0;
 /// apart (0x3007c2f0, 0x3007bde8).
 const RESIDUE_STEP_MS: f32 = 75.0;
 /// A chunk larger than this leaves a residue of this size (0x3007c308), which
-/// grows to twice it, at most [`MAX_SIZE`].
+/// grows to twice it, at most [`MAX_SIZE`] (0x30027c0a..0x30027c3a).
 const RESIDUE_MAX_SIZE: f32 = 145.0;
 /// One owner leaves a residue at most this often, and none within
 /// [`RESIDUE_NEAR`] of its last inside [`RESIDUE_NEAR_MS`] (0x3007c0f8,
@@ -524,7 +525,7 @@ const RESIDUE_FLAME_LAG_MS: f32 = 300.0;
 const RESIDUE_SINK: f32 = -0.2;
 /// While more than this is left of a residue's life, each flame it sheds tests
 /// its face: a box this deep into it that meets nothing kills it (0x3007c3d0,
-/// 0x3007be40; 19.3, "Residue").
+/// 0x3007be40; 0x300281c6..0x300282b2; 19.3, "Residue").
 const RESIDUE_FACE_MS: f64 = 650.0;
 const RESIDUE_FACE_DEPTH: f32 = 4.0;
 /// Ice, snow and water, by the struck `surfaceFlags`.
@@ -756,8 +757,8 @@ impl FlameSystem {
             keep
         });
 
-        // The move pass (0x30027db5) goes newest first, so the last trace passes from
-        // newer chunks to older ones; a birth goes in front, unvisited this frame.
+        // The move pass (0x30027db5..0x300290c9) goes newest first, so the last trace
+        // passes from newer chunks to older; a birth goes in front, unvisited this frame.
         for i in self.pool() {
             let mut c = self.chunks[i];
             if !alive(&c, now) {
@@ -883,7 +884,8 @@ impl FlameSystem {
     }
 
     /// A trail step's smoke (0x30028c32; 19.3.3), by chance the more the faster
-    /// the stream chunk. It is not moved again until the next frame.
+    /// the stream chunk; a type 2 parent sheds none (0x30028bfb). It is not
+    /// moved again until the next frame.
     fn smoke(&mut self, c: &Chunk, flame: &Chunk, frac: f32, at: f64, born: &mut Vec<Chunk>) {
         let v = c.speed / START_SPEED;
         let own = if c.own { 1.0 } else { 0.5 };
@@ -898,7 +900,7 @@ impl FlameSystem {
         born.push(Chunk {
             kind: Kind::Smoke(shade.min(6)),
             pos,
-            // The rise goes on the base's z alone (0x30028e1d).
+            // The rise goes on the base's z alone (0x30028e1d, 0x30028e23).
             base: flame.base.with_z(pos.z),
             size: size_max / 20.0,
             size_max,
@@ -912,8 +914,8 @@ impl FlameSystem {
     }
 
     /// The residue a stream chunk's first bounce leaves (0x30027ad0; 19.3,
-    /// "Residue"): a whole copy of the chunk as type 3 at the contact, still
-    /// but climbing.
+    /// "Residue"): a whole copy of the chunk as type 3 at the contact, still but
+    /// climbing, its life by the face's slope (0x3002647d..0x30026558).
     fn leave_residue(&mut self, c: &Chunk, normal: Vec3, now: f64) -> Option<Chunk> {
         if let Some(&(t, at)) = self.last_residue.get(&c.owner)
             && (((now - t) as f32) < RESIDUE_EVERY_MS
@@ -1327,7 +1329,7 @@ pub struct SpriteView {
 
 /// Centre and radius of a chunk's sprite, `None` when it is not drawn
 /// (0x300268e0; 19.3.6). `near` counts the sprites nearer the eye than their
-/// size, of which [`NEAR_SPRITES`] draw.
+/// size, of which [`NEAR_SPRITES`] draw; the view's own is pulled in (0x30026a4b).
 fn sprite(c: &Chunk, eye: Vec3, forward: Vec3, near: &mut u32) -> Option<(Vec3, f32)> {
     let mut p = c.pos;
     let mut r = c.size * 0.5;
@@ -2563,8 +2565,8 @@ mod tests {
         assert_eq!(c.moved, 1016.0);
     }
 
-    /// 0x30025da0: at `+0xa8` -0.2 it rises `0.1 * age^2` in 500 ms units, 0.4
-    /// in its first second.
+    /// 0x30025da0, 0x30025c35: at `+0xa8` -0.2 it rises `0.1 * age^2` in 500 ms
+    /// units, 0.4 in its first second.
     #[test]
     fn a_residue_traces_its_climb_in_the_pass_order() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2642,8 +2644,8 @@ mod tests {
         assert_eq!((r.seen, r.seen_at), (flame.seen, 1040.0 + LOOK_AHEAD_MS));
     }
 
-    /// 0x300281a1: it passes entity 0x3fe, not its owner. A trail flame passes
-    /// both.
+    /// 0x300281a1, 0x30025d0c: it passes entity 0x3fe, not its owner. A trail
+    /// flame passes both.
     #[test]
     fn a_residue_flame_strikes_its_owners_body() {
         let world = vcod_common::collision::test_world(&[]);

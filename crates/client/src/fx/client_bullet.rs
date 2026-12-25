@@ -103,7 +103,7 @@ fn angle_sub(a: f32, b: f32) -> f32 {
 impl ClientBullets {
     /// The round `round.entity` fires this frame; `None` for its second one, or when
     /// eight spreads all met a player (coduo-diff.md 19.2). Only the coaxial gun aims off
-    /// `view` (0x30045638) and has its `vehicles` trace skip the shooter.
+    /// `view` (0x30045638..0x30045806) and has its `vehicles` trace skip the shooter.
     pub fn fire(
         &mut self,
         frame: u64,
