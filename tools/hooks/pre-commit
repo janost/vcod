@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuses added lines that tools/slop_check.py names. A merge commit passes.
+git rev-parse -q --verify MERGE_HEAD >/dev/null || exec python3 -I tools/slop_check.py
