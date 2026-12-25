@@ -48,9 +48,6 @@ pub struct HostProfile {
     /// `G_ShaderIndex` lowercases the name (CoD2's `I_strlwr`,
     /// cod2-protocol.md 15.3).
     pub lowercase_shaders: bool,
-    /// The load reads `radiant/keys.txt` (`GScr_AddFieldsForRadiant`,
-    /// cod2-gsc-diff.md 2.1); else 1.1's compiled-in keys.
-    pub reads_radiant_keys: bool,
     /// The damage callback takes `timeOffset`, the killed callback
     /// `timeOffset` and `deathAnimDuration` (cod2-gsc-diff.md 4.1).
     pub callback_extra_args: bool,
@@ -358,7 +355,6 @@ const fn cod1(
         speed_off_maxspeed: !v1,
         maxspeed_and_squads: !v1,
         lowercase_shaders: false,
-        reads_radiant_keys: false,
         callback_extra_args: false,
         script_structs: false,
         init_structs_always: false,
@@ -495,7 +491,6 @@ pub static COD2: HostProfile = HostProfile {
     speed_off_maxspeed: false,
     maxspeed_and_squads: false,
     lowercase_shaders: true,
-    reads_radiant_keys: true,
     callback_extra_args: true,
     script_structs: true,
     init_structs_always: false,
@@ -605,7 +600,6 @@ pub static COD4: HostProfile = HostProfile {
     speed_off_maxspeed: false,
     maxspeed_and_squads: false,
     lowercase_shaders: true,
-    reads_radiant_keys: true,
     callback_extra_args: true,
     script_structs: true,
     init_structs_always: true,

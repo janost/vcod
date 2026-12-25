@@ -1146,9 +1146,8 @@ pub struct GameHost {
     /// What `profile`'s tables answer for each field and builtin name,
     /// per atom ([`AtomMemo`]).
     memo: AtomMemo,
-    /// CoD2's Radiant keys, `radiant/keys.txt` as the load read it
-    /// (`fields::parse_radiant_keys`); `None` runs 1.1's compiled-in set.
-    pub radiant_keys: Option<std::collections::HashMap<String, fields::FieldType>>,
+    /// `radiant/keys.txt` as the load read it (`fields::parse_radiant_keys`).
+    pub radiant_keys: std::collections::HashMap<String, fields::FieldType>,
     /// The game's own state beside the shared tables ([`HostExt`]), read
     /// through [`GameHost::cod2`].
     pub ext: HostExt,
@@ -2513,15 +2512,6 @@ impl GameHost {
         args
     }
 
-    /// The Radiant key `G_ParseField` stores on the script struct: CoD2's
-    /// parsed `radiant/keys.txt`, else 1.1's compiled-in list.
-    pub fn radiant_key(&self, folded: &str) -> Option<fields::FieldType> {
-        match &self.radiant_keys {
-            Some(keys) => keys.get(folded).copied(),
-            None => fields::radiant_key(folded),
-        }
-    }
-
     pub fn new(
         profile: &'static crate::game::profile::HostProfile,
         configstrings: Vec<String>,
@@ -2576,7 +2566,7 @@ impl GameHost {
             defs: profile.defs,
             profile,
             memo: AtomMemo::default(),
-            radiant_keys: None,
+            radiant_keys: Default::default(),
             ext: HostExt::of(profile),
             client_name_mode: builtins::cvar::ClientNameMode::default(),
             fs: None,

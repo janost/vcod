@@ -556,7 +556,7 @@ fn turret_def(
 /// entity's raw BSP pairs, matched as `G_SpawnFloat`/`G_SpawnInt` match a
 /// key name: `G_SpawnString` (1.1d 0x61390, CoD2 0x80f415e) `strcmp`s the
 /// pairs in lump order and takes the first. None of the five reaches
-/// script: neither `fields::ENTITY_FIELDS` nor `fields::RADIANT_KEYS` names
+/// script: neither `fields::ENTITY_FIELDS` nor `radiant/keys.txt` names
 /// any of them (docs/dev/traps.md, "Script", "A BSP key reaches script"),
 /// so they are read here rather than through `host.get_field`.
 fn turret_keys(pairs: &[(String, String)]) -> crate::game::turret::TurretKeys {
@@ -1089,8 +1089,8 @@ fn parse_field(host: &mut GameHost, cx: &mut Cx, id: EntId, key: &str, raw: &str
     let ty = match (host.profile.route_entity)(&folded) {
         Route::Engine { ty, .. } => ty,
         Route::Client(_) => return,
-        Route::Script => match host.radiant_key(&folded) {
-            Some(ty) => ty,
+        Route::Script => match host.radiant_keys.get(&folded) {
+            Some(&ty) => ty,
             None => return,
         },
     };
@@ -1276,6 +1276,7 @@ pub(crate) fn turret_model_changed(host: &mut GameHost, cx: &mut Cx, id: EntId) 
 #[cfg(test)]
 mod tests {
     use super::align_to_surface;
+    use crate::game::fields::parse_radiant_keys;
     use crate::game::testing::fixture;
     use crate::items::Items;
     use vcod_gsc::{EntId, Host, Value};
@@ -1382,6 +1383,7 @@ mod tests {
     #[test]
     fn an_unknown_key_is_dropped_not_stashed() {
         let (mut vm, mut host) = fixture();
+        host.radiant_keys = parse_radiant_keys("int script_exploder");
         vm.with_cx(|cx| {
             super::spawn_entities_from_string(
                 &mut host,
@@ -1404,6 +1406,8 @@ mod tests {
     #[test]
     fn radiant_keys_convert_by_their_declared_type() {
         let (mut vm, mut host) = fixture();
+        host.radiant_keys =
+            parse_radiant_keys("int script_exploder\nstring script_noteworthy\nfloat script_delay");
         vm.with_cx(|cx| {
             super::spawn_entities_from_string(
                 &mut host,
@@ -1432,6 +1436,7 @@ mod tests {
     #[test]
     fn an_int_key_that_spells_no_number_reads_zero() {
         let (mut vm, mut host) = fixture();
+        host.radiant_keys = parse_radiant_keys("int script_idnumber\nint script_exploder");
         vm.with_cx(|cx| {
             super::spawn_entities_from_string(
                 &mut host,

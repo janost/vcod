@@ -183,7 +183,9 @@ pub fn create_structs(vm: &mut vcod_gsc::Vm, host: &mut GameHost) {
             for (k, v) in &block {
                 let folded = k.to_ascii_lowercase();
                 let ty = host
-                    .radiant_key(&folded)
+                    .radiant_keys
+                    .get(&folded)
+                    .copied()
                     .unwrap_or(crate::game::fields::FieldType::CString);
                 if let Some(value) = crate::game::spawn::convert(cx, ty, v) {
                     let atom = cx.intern_folded(&folded);
@@ -1990,9 +1992,7 @@ mod tests {
             vcod_gsc::compile::compile_file(&ast, "codescripts/struct", vm.interner_mut()).unwrap();
         vm.install(fns).unwrap();
         let mut host = GameHost::new(&crate::game::profile::COD2, vec![String::new(); 2048]);
-        host.radiant_keys = Some(crate::game::fields::parse_radiant_keys(
-            "vector origin\nint count\n",
-        ));
+        host.radiant_keys = crate::game::fields::parse_radiant_keys("vector origin\nint count\n");
         let block = |o: &str, n: &str| {
             [("origin", o), ("count", "3"), ("targetname", n)]
                 .into_iter()
