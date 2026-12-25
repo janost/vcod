@@ -802,7 +802,15 @@ impl Conn {
         if self.client.gamestate.is_none() && self.client.dialect == Dialect::V17 {
             return Ok(());
         }
+        let sequence = self.reliable_sequence();
+        let unread = (self.commands_acked.saturating_add(1)..=sequence)
+            .map(|s| self.command_text(s).len())
+            .sum::<usize>();
         self.commands.push(client_command_bytes("disconnect"));
+        // Too long a queue would hold it back: alone, the gap before it frees the slot.
+        if unread > MAX_MESSAGE / 2 {
+            self.commands_acked = sequence;
+        }
         for _ in 0..3 {
             self.send(&[], None)?;
         }
@@ -1783,23 +1791,29 @@ mod tests {
     /// drops the connection, as `CL_AddReliableCommand` does.
     #[test]
     fn unacknowledged_commands_past_the_ring_overflow() {
-        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = moving(&server, Dialect::V17);
-        for i in 1..=KEPT_COMMANDS + 1 {
-            assert_eq!(c.command("x"), i);
+        for text in ["x".to_string(), "say ".repeat(15)] {
+            let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+            let mut c = moving(&server, Dialect::V17);
+            for i in 1..=KEPT_COMMANDS + 1 {
+                assert_eq!(c.command(&text), i);
+            }
+            assert!(c.poll_joining(Instant::now()).is_ok() && !c.overflowed());
+            assert_eq!(c.command(&text), KEPT_COMMANDS + 1);
+            assert!(c.overflowed());
+            let e = c.poll_joining(Instant::now()).err().expect("the join ends");
+            assert_eq!(e.downcast_ref(), Some(&JoinError::Overflow));
+            c.disconnect().unwrap();
+            let ops = sent_ops(&server, &c);
+            let last = ops.iter().rev().find_map(|o| match o {
+                ClOp::Command { text, .. } => Some(text.as_slice()),
+                _ => None,
+            });
+            assert_eq!(
+                last,
+                Some(&b"disconnect"[..]),
+                "{text}: the slot is not freed"
+            );
         }
-        assert!(c.poll_joining(Instant::now()).is_ok() && !c.overflowed());
-        assert_eq!(c.command("x"), KEPT_COMMANDS + 1);
-        assert!(c.overflowed());
-        let e = c.poll_joining(Instant::now()).err().expect("the join ends");
-        assert_eq!(e.downcast_ref(), Some(&JoinError::Overflow));
-        c.disconnect().unwrap();
-        let ops = sent_ops(&server, &c);
-        let last = ops.iter().rev().find_map(|o| match o {
-            ClOp::Command { text, .. } => Some(text.as_slice()),
-            _ => None,
-        });
-        assert_eq!(last, Some(&b"disconnect"[..]), "the slot is not freed");
     }
 
     /// A listening TCP socket in the UDP one's place fails each send and receive.
