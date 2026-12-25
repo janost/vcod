@@ -1,10 +1,6 @@
-//! vcod-server in process, played through the client's own frame: the clock
-//! (`play::clock`), the cmd ring and its packets (`play::cmds`), the
-//! prediction, the event collection and the kick, called in the live
-//! frame's order (`live_frame.rs`), over a link with optional delay and jitter and a frame rate with
-//! hitches. The rounds fired are counted off the server's ammo, what the
-//! client played off `events::frame_events`; each round has to play and kick
-//! once. Needs `COD_DIR`; the install picks the game (`setup`).
+//! vcod-server in process, played through the client's own steps in the live frame's order
+//! (`live_frame.rs`), over a link with optional delay and jitter and a frame rate with hitches. The
+//! rounds fired are counted off the server's ammo: each has to play and kick once.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -115,9 +111,8 @@ const A: u8 = BUTTON_ATTACK;
 const S: u8 = BUTTON_ADS;
 const SPRINT: u8 = BUTTON_SPRINT_V22;
 
-/// The trigger held from the hip, tapped, held down the sight and on the
-/// move, a reload, then UO's sprint into fire and a winded spray standing,
-/// jumping, crouched, prone and leaning.
+/// The trigger held, tapped and on the move, a reload, then UO's sprint into fire and a winded
+/// spray in every stance.
 const SCRIPT: &[Hold] = &[
     hold(500.0, 0, 0, 0, 0, 0),
     hold(1500.0, A, 0, 0, 0, 0),
@@ -162,16 +157,14 @@ struct Outcome {
     jump: f32,
 }
 
-/// The paks (`uo/` at a UO install, else `main/`) and the protocol they
-/// host, as `vcod-server` picks it ([`install_protocol`]).
+/// As `vcod-server` picks them ([`install_protocol`]).
 fn setup() -> Option<(Pk3Fs, &'static Cod1Wire)> {
     let fs = vcod_common::testing::uo_fs().or_else(vcod_common::testing::game_fs)?;
     let p = install_protocol(&fs);
     Some((fs, p))
 }
 
-/// Joins mp_carentan dm as axis with `weapon` and plays [`SCRIPT`] under
-/// `c`, one client frame at a time beside a server frame every 50 ms.
+/// Joins mp_carentan dm as axis: one client frame at a time beside a server frame every 50 ms.
 fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
     let (fs, p) = setup()?;
     let uo = p.is_uo();
@@ -245,9 +238,7 @@ fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
             stretch = script.next().unwrap_or(hold(f64::MAX, 0, 0, 0, 0, 0));
             stretch_end += stretch.ms;
         }
-        // Last frame's packets on the wire, then the server's loop: a frame
-        // every 50 ms handles what arrived, ticks and sends (`vcod-server`'s
-        // main).
+        // `vcod-server`'s loop: a frame every 50 ms handles what arrived, ticks and sends.
         for pkt in q.borrow_mut().to_server.drain(..) {
             up.push(&c, &mut rng, last_local, pkt);
         }
@@ -357,21 +348,16 @@ fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
     Some(out)
 }
 
-/// The mp44 held through every stance, the sight and UO's sprint, at a
-/// steady 125 fps, at an uneven rate with hitches, over a delayed, jittery
-/// link and over one that also loses 3% each way: each round the server
-/// fired plays one fire event and one kick. A UO server that left `iFatigueSoundTime` off the wire had the
-/// predictor breathe on every snapshot while winded, which pushed the next
-/// shot's event to another slot and played it again: 97 fires and kicks for
-/// 76 rounds (coduo-movement.md 15).
+/// An uneven rate with hitches, a delayed, jittery link, and one that also loses 3% each way. While
+/// winded UO's fatigue events flood the ring (coduo-movement.md 15).
 #[test]
 fn each_round_of_held_fire_plays_and_kicks_once() {
     let cases = [
         ("125 fps", (7.9, 8.1), 0.0, 0.0, 0.0, 0.0, 1),
         ("uneven", (4.0, 25.0), 1.0, 0.0, 0.0, 0.0, 2),
         ("jittery link", (6.0, 18.0), 0.5, 60.0, 40.0, 0.0, 3),
-        // Seed 14 at a UO install played a shot twice before the snapshot
-        // drain kept to the remembered window (`events::filter_snapshot`).
+        // This link has the snapshots lag the prediction past the remembered window
+        // (`events::filter_snapshot`).
         ("lossy link", (6.0, 18.0), 0.5, 60.0, 40.0, 3.0, 14),
         ("long lossy link", (6.0, 18.0), 0.0, 260.0, 20.0, 5.0, 1),
     ];
@@ -396,12 +382,8 @@ fn each_round_of_held_fire_plays_and_kicks_once() {
     }
 }
 
-/// Joins mp_carentan dm as axis with `weapon`, then presses each of `binds`
-/// a second apart through [`super::input::PlayInput`] and the cmds it
-/// builds, each gated on `cg_weaponCycleDelay` 0 as `lib.rs` gates it, off
-/// the weapon name's stamp on the snapshot clock. Returns the held weapon
-/// at the start, the selection after each press and the server's
-/// `ps.weapon` a second later. `give` is handed out once the join settles.
+/// Joins mp_carentan dm as axis, then presses each of `binds` a second apart, gated on
+/// `cg_weaponCycleDelay` 0 as `lib.rs` gates it. `give` is handed out once the join settles.
 fn switch_run(weapon: &str, give: &[&str], binds: &[super::input::Action]) -> Option<SwitchRun> {
     use super::input::{Held, PlayInput};
     use crate::hud::player::WeaponNameFade;
@@ -467,8 +449,8 @@ fn switch_run(weapon: &str, give: &[&str], binds: &[super::input::Action]) -> Op
     })
 }
 
-/// What [`switch_run`] saw: the protocol, the weapon held and the slots
-/// after the join, the selection after each press and the server's weapon.
+/// The weapon held and the slots after the join, the selection after each press and the server's
+/// `ps.weapon` a second later.
 struct SwitchRun {
     uo: bool,
     start: u8,
@@ -477,7 +459,6 @@ struct SwitchRun {
     seen: Vec<u8>,
 }
 
-/// The number keys and the wheel switch the held weapon on the server.
 #[test]
 fn binds_switch_the_held_weapon() {
     use super::input::Action;
@@ -501,10 +482,8 @@ fn binds_switch_the_held_weapon() {
     assert_eq!(seen, selected, "the server holds what the client selects");
 }
 
-/// Every `weaponslot` name the stock binds use, through the console: a slot
-/// that holds a weapon switches the server's `ps.weapon` to it, an empty one
-/// or one past the protocol's last leaves the weapon held. On UO the
-/// player also carries a satchel and binoculars, which dm hands nobody.
+/// An empty slot or one past the protocol's last leaves the weapon held. dm hands nobody a satchel
+/// or binoculars, so the test does.
 #[test]
 fn every_slot_name_switches_the_held_weapon() {
     use crate::console::shell::{Effect, Shell};
@@ -560,12 +539,8 @@ fn every_slot_name_switches_the_held_weapon() {
     );
 }
 
-/// Two frags thrown on vcod-server through `PlayInput` (the grenade slot,
-/// the trigger held and let go), watched until both blow: each frag's
-/// explode plays once off the snapshot drain, as each of retail's does
-/// (`replay::each_retail_explode_plays_one_effect`). UO's battle rank 0
-/// hands out one frag, so the test fills the grenade's clip first; UO's
-/// explode arrives as its own `EV_PROJECTILE_EXPLODE`.
+/// UO's battle rank 0 hands out one frag, so the test fills the grenade's clip; UO's explode is its
+/// own `EV_PROJECTILE_EXPLODE`.
 #[test]
 fn each_thrown_frag_explodes_once() {
     use super::input::{Action, Held, PlayInput};
@@ -634,9 +609,7 @@ fn each_thrown_frag_explodes_once() {
     assert_eq!(played, missiles.len(), "explodes played");
 }
 
-/// A cmd built under a key catcher carries `BUTTON_TALK`, and the server
-/// lights `EF_TALK` on the player for it, clearing it on the next cmd
-/// without (cod15-movement.md 5, "The talk button").
+/// cod15-movement.md 5, "The talk button".
 #[test]
 fn a_key_catcher_lights_the_talk_flag() {
     use super::input::{Held, PlayInput};
@@ -673,9 +646,7 @@ fn a_key_catcher_lights_the_talk_flag() {
     assert_eq!(talk(false), 0, "the flag clears once it is down");
 }
 
-/// `record` while recording is refused before any file is made: the live
-/// demo is not truncated and no empty `demoNNNN` appears (CoDMP.exe
-/// 0x40e540). Needs no paks.
+/// CoDMP.exe 0x40e540.
 #[test]
 fn record_while_recording_makes_no_file() {
     let mut now = Instant::now();

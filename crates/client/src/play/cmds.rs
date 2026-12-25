@@ -1,26 +1,18 @@
-//! The usercmd clock and the outgoing ring
-//! (docs/protocol-1.1.md, "How long a cmd is simulated for"; docs/dev/traps.md,
-//! "Movement and collision", "One cmd step for every caller").
+//! The usercmd clock and the outgoing ring (docs/protocol-1.1.md, "How long a cmd is simulated
+//! for"; docs/dev/traps.md, "One cmd step for every caller").
 
 use std::collections::VecDeque;
 use vcod_common::net::MAX_MOVE_CMDS;
 use vcod_common::net::msg::UserCmd;
 
-/// The cmd interval a 125 fps retail client produces, one cmd per frame.
-/// Retail has no fixed sim step; this client picks that rate.
+/// One cmd per frame at 125 fps. Retail has no fixed sim step.
 pub const CMD_MS: i32 = 8;
 /// Cmds the replay can reach back over: 2 s, past retail's 64 of a frame
 /// each (0.7 s at its `com_maxfps` 85).
 pub const KEPT_CMDS: usize = 256;
 
-/// Which server times to build cmds for, one call per rendered frame. Ticks
-/// at multiples of [`CMD_MS`] since the last call; a small backward step in
-/// the estimate (`NetClient::server_clock_ms` re-anchoring on a
-/// snapshot) is absorbed by waiting rather than re-ticking, and a step of a
-/// second or more (a new gamestate) restarts the clock instead. A frame that
-/// owes more than [`MAX_FRAME_MS`] (a hitch, the clock's RESET or a big FAST
-/// adjust) builds one cmd at its newest tick, as retail's one cmd a frame
-/// would (docs/protocol-1.1.md, "The client's clock").
+/// Ticks at multiples of [`CMD_MS`]. A small backward step in the estimate waits, one of a second
+/// or more (a new gamestate) restarts the clock (docs/protocol-1.1.md, "The client's clock").
 #[derive(Default)]
 pub struct CmdClock {
     last: Option<i32>,
@@ -31,8 +23,7 @@ pub struct CmdClock {
 pub const MAX_FRAME_MS: i32 = 200;
 
 impl CmdClock {
-    /// The server times of the cmds to build now, oldest first. First call
-    /// (or a restart) returns `[server_now]`.
+    /// The server times of the cmds to build now, oldest first.
     pub fn due(&mut self, server_now: i32) -> Vec<i32> {
         let Some(last) = self.last else {
             self.last = Some(server_now);
@@ -69,10 +60,8 @@ impl CmdClock {
 pub const MAX_PACKETS: (i32, i32) = (15, 100);
 pub const MAX_PACKET_DUP: i32 = 5;
 
-/// The outgoing cmd history: a capped backup for prediction's replay
-/// ([`CmdRing::since`]) and the packets it went out in, so each packet also
-/// carries the cmds of the `cl_packetdup` packets before it and a dropped
-/// packet's cmds ride the next one (`CL_WritePacket`, CoDMP.exe 0x40ba50;
+/// The outgoing cmd history: a packet also carries the cmds of the `cl_packetdup` packets before
+/// it, so a dropped packet's cmds ride the next one (`CL_WritePacket`, CoDMP.exe 0x40ba50;
 /// docs/protocol-1.1.md, "The client's send rate").
 #[derive(Default)]
 pub struct CmdRing {
@@ -100,8 +89,7 @@ impl CmdRing {
         lan || realtime - last >= 1000 / max_packets.clamp(lo, hi)
     }
 
-    /// The cmds the packet sent at `realtime` carries: every one past the
-    /// newest of the packet `dup` before the last, at most [`MAX_MOVE_CMDS`]
+    /// Every cmd past the newest of the packet `dup` before the last, at most [`MAX_MOVE_CMDS`]
     /// with the most recent kept.
     pub fn packet(&mut self, realtime: i32, dup: i32) -> Vec<UserCmd> {
         let dup = dup.clamp(0, MAX_PACKET_DUP) as usize;
@@ -122,9 +110,9 @@ impl CmdRing {
         packet
     }
 
-    /// `CG_DrawDisconnect`'s test (cgame 1.1 0x30015450): the server has not
-    /// run the oldest of the last `kept` cmds though its time has come. Never
-    /// before that many were made (cod11-hud-protocol.md 9.16).
+    /// `CG_DrawDisconnect`'s test (cgame 1.1 0x30015450, cod11-hud-protocol.md 9.16): the server
+    /// has not run the oldest of the last `kept` cmds though its time has come. False before that
+    /// many were made.
     pub fn interrupted(&self, kept: usize, command_time: i32, now: i32) -> bool {
         let oldest = self.backup.len().checked_sub(kept);
         oldest.is_some_and(|i| {
@@ -133,7 +121,7 @@ impl CmdRing {
         })
     }
 
-    /// Cmds with `server_time >` the argument, oldest first.
+    /// Oldest first.
     pub fn since(&self, server_time: i32) -> impl Iterator<Item = &UserCmd> {
         self.backup
             .iter()
@@ -150,7 +138,6 @@ impl CmdRing {
 mod tests {
     use super::*;
 
-    /// The cmd clock across the i32 wrap paces as before (BUG-119).
     #[test]
     fn the_cmd_clock_paces_across_the_i32_wrap() {
         let mut c = CmdClock::default();
@@ -176,8 +163,7 @@ mod tests {
         assert_eq!(*t.last().unwrap(), MAX_FRAME_MS);
     }
 
-    /// A forward jump (the clock's RESET, a hitch) builds one cmd, not a
-    /// packet's worth of ticks.
+    /// The clock's RESET or a hitch.
     #[test]
     fn a_forward_jump_builds_one_cmd() {
         let mut c = CmdClock::default();

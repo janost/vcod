@@ -1,17 +1,14 @@
-//! Client cvars the server sets with `v`, `CG_MapRestart` and the 140/204
-//! configstring mirror, all of which the cgame writes into the console's
-//! cvar store, where the last write wins
-//! (docs/research/cod11-hud-protocol.md, section 0; `crates/server/src/cvars.rs`,
-//! the "140/204 mirror").
+//! Client cvars the server sets with `v`, `CG_MapRestart` and the 140/204 configstring mirror, all
+//! written into the console's cvar store, where the last write wins
+//! (docs/research/cod11-hud-protocol.md, section 0).
 
 use std::collections::{HashMap, HashSet};
 
 use crate::console::shell::{Effect, Shell, is_local};
 use vcod_common::net::protocol::{CS_LAYOUT_V1, CsLayout};
 
-/// The names the server set this connection, keyed lowercase; their
-/// values are the console's. A name not yet written reads the 140/204
-/// mirror, which CoD2's menus look through.
+/// The names the server set this connection, keyed lowercase; their values are the console's. A
+/// name not yet written reads the mirror.
 pub struct ClientCvars {
     set: HashSet<String>,
     /// Where the mirror sits: configstrings 140..=203 name the cvars and
@@ -35,16 +32,14 @@ impl ClientCvars {
         self.layout = layout;
     }
 
-    /// The mirror's name slots and the offset to each one's value.
+    /// The name slots and the offset to each one's value.
     fn mirror(&self) -> (std::ops::RangeInclusive<usize>, usize) {
         let (first, last) = self.layout.cvar_names;
         (first..=last, self.layout.cvar_values - first)
     }
 
-    /// `trap_Cvar_Set` from the cgame: CoDMP.exe's trap 9 (0x402331) is
-    /// `Cvar_Set2` with `force` (`Shell::server_set`), so a server-set cvar
-    /// lands in the console's store whatever its flags. Returns what the
-    /// set asks of the caller (a userinfo push, a config save).
+    /// `trap_Cvar_Set` from the cgame: trap 9 (CoDMP.exe 0x402331) is `Cvar_Set2` with `force`, so
+    /// a server-set cvar lands whatever its flags. Returns what the set asks of the caller.
     fn server_set(&mut self, shell: &mut Shell, name: &str, value: &str) -> Vec<Effect> {
         let out = shell.server_set(name, value);
         if !is_local(name) && shell.cvar(name).is_some() {
@@ -68,11 +63,8 @@ impl ClientCvars {
         Some(self.server_set(shell, name, value))
     }
 
-    /// `CG_MapRestart`'s `trap_Cvar_Set`s (1.1 cgame 0x3002ca60, uo
-    /// 0x30039500; events doc 9.8): the objective text empties, the
-    /// view goes back to first person and the run state to running.
-    /// `cl_stance`'s reset is the caller's: vcod keeps the stance in its
-    /// input, not a cvar.
+    /// `CG_MapRestart`'s `trap_Cvar_Set`s (1.1 cgame 0x3002ca60, uo 0x30039500; events doc 9.8).
+    /// `cl_stance`'s reset is the caller's: vcod keeps the stance in its input, not a cvar.
     pub fn on_map_restart(&mut self, shell: &mut Shell) -> Vec<Effect> {
         let mut out = Vec::new();
         for (name, value) in [
@@ -85,12 +77,9 @@ impl ClientCvars {
         out
     }
 
-    /// The cgame's mirror writer (1.1 0x3002bc60, 1.5 0x3002d0f0, UO
-    /// 0x30038430): every pair set into the console's store through trap 9,
-    /// as a `v` is. `CG_Init` runs it (1.1 0x30023106, 1.5 0x300244a6, UO
-    /// 0x3002e0a6), and so does every change to a slot of either block
-    /// ([`Self::in_mirror`]), all pairs again. A console `set` between two
-    /// writes holds until the next.
+    /// The cgame's mirror writer (1.1 0x3002bc60, 1.5 0x3002d0f0, UO 0x30038430), run by `CG_Init`
+    /// and by every change to a slot of either block ([`Self::in_mirror`]), all pairs again. A
+    /// console `set` between two writes holds until the next.
     pub fn apply_mirror(&mut self, configstrings: &[String], shell: &mut Shell) -> Vec<Effect> {
         let pairs: Vec<(String, String)> = self
             .mirrored(configstrings)
@@ -103,17 +92,15 @@ impl ClientCvars {
         out
     }
 
-    /// Whether configstring `index` is a mirror name or value slot, whose
-    /// change reruns the writer (1.1 and 1.5 140..=267, cgame 0x3002c72a;
-    /// UO 149..=404, 0x30038f35).
+    /// Whether configstring `index` is a mirror name or value slot (cgame 1.1 0x3002c72a, UO
+    /// 0x30038f35).
     pub fn in_mirror(&self, index: usize) -> bool {
         let (names, offset) = self.mirror();
         (*names.start()..=*names.end() + offset).contains(&index)
     }
 
-    /// The mirror's `(name, value)` pairs as the cgame sets them (1.1
-    /// 0x3002bc60, UO 0x30038430): in slot order, stopping at the first
-    /// empty name, so a name past a hole is never set.
+    /// The mirror's pairs in slot order, stopping at the first empty name (1.1 0x3002bc60, UO
+    /// 0x30038430).
     fn mirrored<'a>(
         &self,
         configstrings: &'a [String],
@@ -128,9 +115,8 @@ impl ClientCvars {
             .take_while(|(name, _)| !name.is_empty())
     }
 
-    /// A server-set cvar's console value, else the 140/204 mirror entry
-    /// under a case-insensitive name match, else the console's. Once
-    /// [`Self::apply_mirror`] ran every mirrored name is server-set.
+    /// A server-set cvar's console value, else the mirror entry under a case-insensitive name
+    /// match, else the console's.
     pub fn get(&self, name: &str, configstrings: &[String], shell: &Shell) -> Option<String> {
         let key = name.to_lowercase();
         if !self.set.contains(&key)
@@ -143,9 +129,7 @@ impl ClientCvars {
         shell.cvar(name).map(str::to_owned)
     }
 
-    /// The mirror's values with the server-set cvars' console values over
-    /// them, keyed lowercase. The UI falls back to the console for the
-    /// rest.
+    /// The mirror's values with the server-set cvars' console values over them, keyed lowercase.
     pub fn all(&self, configstrings: &[String], shell: &Shell) -> HashMap<String, String> {
         let mut out: HashMap<String, String> = self
             .mirrored(configstrings)
@@ -169,8 +153,7 @@ mod tests {
         s.split(' ').map(str::to_string).collect()
     }
 
-    /// A server making cvar after cvar stops at retail's table size; the
-    /// names it made, and the console's own, still take a `v` (SEC-111).
+    /// The names it made, and the console's own, still take a `v` past the table's size.
     #[test]
     fn the_server_makes_at_most_max_cvars_names() {
         let mut c = ClientCvars::default();
@@ -195,9 +178,7 @@ mod tests {
         }
     }
 
-    /// A systeminfo alone stops at the same size, and the end of the
-    /// connection takes back what the server made, not what it only set or
-    /// what the player set since.
+    /// What the server only set, or the player set since, stays.
     #[test]
     fn the_servers_cvars_go_with_the_connection() {
         let mut shell = Shell::new();
@@ -214,8 +195,7 @@ mod tests {
         assert_eq!(shell.cvar("next"), Some("1"));
     }
 
-    /// `v` and the mirror leave `cl_avidemo`, which writes a file a frame,
-    /// at the player's value and set the pair beside it.
+    /// `cl_avidemo` writes a file a frame.
     #[test]
     fn a_server_starts_no_frame_capture() {
         let mut c = ClientCvars::default();
@@ -253,9 +233,7 @@ mod tests {
         );
     }
 
-    /// The chat cvars the HUD reads off the console, and `vc_widescreen`
-    /// through the HUD's lookup, both take a `v`; an archived one asks
-    /// for a save, as `cvar_modifiedFlags` does.
+    /// An archived one asks for a save, as `cvar_modifiedFlags` does.
     #[test]
     fn v_reaches_the_cvars_the_client_reads() {
         let mut c = ClientCvars::default();
@@ -325,8 +303,7 @@ mod tests {
         );
     }
 
-    /// The mirror goes into the console's store, where the last write
-    /// wins: a console `set` after it, a mirror change after a `v`.
+    /// The last write wins.
     #[test]
     fn the_mirror_and_the_console_share_one_store() {
         let mut cs = vec![String::new(); 300];
@@ -347,8 +324,6 @@ mod tests {
         assert_eq!(c.all(&cs, &shell)["scr_friendlyfire"], "0");
     }
 
-    /// The cgame stops at the first empty name: a name past a hole is
-    /// never mirrored.
     #[test]
     fn mirror_stops_at_the_first_empty_name() {
         let mut cs = vec![String::new(); 300];

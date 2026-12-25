@@ -1,8 +1,5 @@
-//! The client's server time, retail's `cl.serverTime`: what every entity,
-//! the HUD and the usercmds are stamped and drawn at. Local time plus a
-//! delta that slews toward each new snapshot by a millisecond or two, so a
-//! late, early or lost snapshot never steps it (docs/protocol-1.1.md, "The
-//! client's clock").
+//! The client's server time, retail's `cl.serverTime`: what every entity, the HUD and the usercmds
+//! are stamped and drawn at (docs/protocol-1.1.md, "The client's clock").
 
 /// `CL_AdjustTimeDelta`'s thresholds (CoDMP.exe 0x404bf0): past this the
 /// delta is reset to the snapshot's.
@@ -29,15 +26,13 @@ pub struct ClockStats {
     pub extrapolated: u32,
 }
 
-/// How a demo's clock runs this frame, off `cl_freezeDemo` and
-/// `timedemo` (`CL_SetCGameTime`, CoDMP.exe 0x404d60).
+/// Off `cl_freezeDemo` and `timedemo` (`CL_SetCGameTime`, CoDMP.exe 0x404d60).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DemoClock {
     /// `cl_freezeDemo`: the time holds where it was.
     pub freeze: bool,
-    /// `timedemo`'s frame count (`clc.timeDemoFrames`, 0x15ef014), this
-    /// frame counted: the time is the first snapshot's plus 50 ms a frame,
-    /// frozen or not.
+    /// `clc.timeDemoFrames` (0x15ef014), this frame counted: the time is the first snapshot's plus
+    /// 50 ms a frame, frozen or not.
     pub timedemo_frames: Option<i32>,
 }
 
@@ -64,16 +59,15 @@ pub struct ServerClock {
     extrapolated: bool,
     /// `clc.timeDemoBaseTime` (0x15ef01c): the first snapshot's time.
     demo_base: i32,
-    /// A map restart's `CL_FirstSnapshot`, run at the end of the next frame
-    /// ([`Self::map_restart`]).
+    /// A map restart's `CL_FirstSnapshot`, run at the end of the next frame.
     restart: bool,
     server_time: i32,
     pub stats: ClockStats,
 }
 
 impl ServerClock {
-    /// A clock under CoD2's rules: its delta aims one snapshot behind the
-    /// newest and slews either way (docs/research/cod2-protocol.md 18.1).
+    /// Its delta aims one snapshot behind the newest and slews either way
+    /// (docs/research/cod2-protocol.md 18.1).
     pub fn cod2() -> Self {
         ServerClock {
             cod2: true,
@@ -81,10 +75,9 @@ impl ServerClock {
         }
     }
 
-    /// A clock under CoD4 1.7's rules (`CL_AdjustTimeDelta`, iw3mp.exe
-    /// 0x45c0e0): CoD2's, except that a reset puts the delta at the newest
-    /// snapshot's time less 5 ms (docs/research/cod4-client-view.md 1).
-    /// Run it through [`Self::update_cod2`].
+    /// `CL_AdjustTimeDelta` (iw3mp.exe 0x45c0e0): CoD2's, except that a reset puts the delta at the
+    /// newest snapshot's time less 5 ms (docs/research/cod4-client-view.md 1). Run it through
+    /// [`Self::update_cod2`].
     pub fn cod4() -> Self {
         ServerClock {
             cod2: true,
@@ -93,9 +86,8 @@ impl ServerClock {
         }
     }
 
-    /// CoD2's `CL_SetCGameTime` (Mac 0x17ba76) for one frame: [`Self::update`]
-    /// with no `cl_timeNudge` (CoD2 registers none) and `prev`, the
-    /// snapshot time before the newest, for the adjust.
+    /// CoD2's `CL_SetCGameTime` (Mac 0x17ba76): `prev` is the snapshot time before the newest. CoD2
+    /// registers no `cl_timeNudge`.
     pub fn update_cod2(
         &mut self,
         realtime: i32,
@@ -107,13 +99,11 @@ impl ServerClock {
         self.update(realtime, snap, snap_num, 0)
     }
 
-    /// `CL_SetCGameTime` for one frame: `realtime` is local ms, `snap` the
-    /// newest snapshot's serverTime, `new_snapshot` whether one arrived since
-    /// the last frame, `nudge` `cl_timeNudge`. Returns the frame's time.
+    /// `CL_SetCGameTime` for one frame: `realtime` is local ms, `snap` the newest snapshot's
+    /// serverTime, `nudge` `cl_timeNudge`.
     pub fn frame(&mut self, realtime: i32, snap: i32, new_snapshot: bool, nudge: i32) -> i32 {
-        // `CL_FirstSnapshot` (CoDMP.exe 0x404d00), which consumes the new
-        // snapshot flag; the same again, flag kept, when the snapshot clock
-        // runs backwards.
+        // `CL_FirstSnapshot` (CoDMP.exe 0x404d00) consumes the new snapshot flag; the same again,
+        // flag kept, when the snapshot clock runs backwards.
         let mut new_snapshot = new_snapshot;
         if self.delta.is_none() {
             self.first_snapshot(realtime, snap);
@@ -139,12 +129,8 @@ impl ServerClock {
         self.server_time
     }
 
-    /// `CG_MapRestart`'s last syscall (1.1 cgame 0xf1, 1.5 0xf3, UO 0xf8)
-    /// runs `CL_FirstSnapshot` again while `cls.state` is 6 (CoDMP.exe
-    /// 0x4041b6): the delta re-pegs to the newest snapshot. The cgame makes
-    /// it after the frame's time is set, so it lands at the end of the next
-    /// [`Self::frame`], off that frame's local time and snapshot (events doc
-    /// 9.8).
+    /// `CG_MapRestart` runs `CL_FirstSnapshot` (CoDMP.exe 0x4041b6) after the frame's time is set,
+    /// so the delta re-pegs at the end of the next [`Self::frame`] (events doc 9.8).
     pub fn map_restart(&mut self) {
         self.restart = true;
     }
@@ -155,20 +141,17 @@ impl ServerClock {
         }
     }
 
-    /// [`Self::frame`], telling a new snapshot by its message number, as
-    /// every parsed snapshot sets `cl.newSnapshots`: a 1.5 match timeout
-    /// sends snapshots whose time stands still, and the adjusts hold the
-    /// clock there (docs/research/cod15-protocol-diff.md, "Match timeout").
+    /// [`Self::frame`], telling a new snapshot by its message number: a 1.5 match timeout sends
+    /// snapshots whose time stands still, and the adjusts hold the clock there
+    /// (docs/research/cod15-protocol-diff.md, "Match timeout").
     pub fn update(&mut self, realtime: i32, snap: i32, snap_num: u32, nudge: i32) -> i32 {
         let new_snapshot = self.last_snap != Some(snap_num);
         self.last_snap = Some(snap_num);
         self.frame(realtime, snap, new_snapshot, nudge)
     }
 
-    /// [`Self::frame`] for a demo, whose delta never adjusts
-    /// (`CL_AdjustTimeDelta` returns first while one plays, CoDMP.exe
-    /// 0x404bf0). A frozen demo only seeds the delta; `timedemo` then
-    /// overwrites the time.
+    /// A demo's delta never adjusts (`CL_AdjustTimeDelta` returns first, CoDMP.exe 0x404bf0). A
+    /// frozen demo only seeds the delta; `timedemo` then overwrites the time.
     pub fn update_demo(&mut self, realtime: i32, snap: i32, nudge: i32, how: DemoClock) -> i32 {
         if how.freeze {
             if self.delta.is_none() || snap < self.old_frame_snap {
@@ -185,13 +168,12 @@ impl ServerClock {
         self.server_time
     }
 
-    /// Whether a snapshot has seeded the clock (`cls.state` 6, `CA_ACTIVE`).
+    /// `cls.state` 6, `CA_ACTIVE`.
     pub fn started(&self) -> bool {
         self.delta.is_some()
     }
 
-    /// The time [`Self::update_demo`] will draw at `realtime`, before the
-    /// frame's snapshot is known: what a demo is read up to. `None`
+    /// The time [`Self::update_demo`] will draw at `realtime`: what a demo is read up to. `None`
     /// before the first snapshot.
     pub fn time_at(&self, realtime: i32, nudge: i32, how: DemoClock) -> Option<i32> {
         let delta = self.delta?;
@@ -245,12 +227,9 @@ impl ServerClock {
         self.delta = Some(delta);
     }
 
-    /// CoD2's `CL_AdjustTimeDelta` (Mac 0x17b544): the target is the
-    /// previous snapshot's time less 5 ms, and a delta short of it by less
-    /// than one snapshot interval only slews. A reset or a fast adjust
-    /// measures the shortfall past that interval (all of it once the
-    /// interval passes 500 ms). The slew is -2 after an extrapolated frame,
-    /// else one ms toward the target (`com_timescale` 1).
+    /// CoD2's `CL_AdjustTimeDelta` (Mac 0x17b544, cod2-protocol.md 18.1): aims at the previous
+    /// snapshot less 5 ms. A reset or a fast adjust measures the shortfall past one snapshot
+    /// interval, all of it once the interval passes 500 ms.
     fn adjust_delta_cod2(&mut self, realtime: i32, snap: i32) {
         let Some(delta) = self.delta else { return };
         let prev = self.prev_snap.unwrap_or(snap);
@@ -300,7 +279,7 @@ impl ServerClock {
         self.server_time
     }
 
-    /// The time a cmd built now carries, held within 5 s of the snapshot.
+    /// Held within 5 s of the snapshot.
     pub fn cmd_time(&self, snap: i32) -> i32 {
         self.server_time.min(snap.wrapping_add(MAX_CMD_AHEAD))
     }
@@ -315,8 +294,7 @@ impl ServerClock {
 mod tests {
     use super::*;
 
-    /// A snapshot clock at the ends of an i32 wraps as retail's does: no
-    /// frame or adjust overflows, for CoD1, CoD2 and CoD4 (BUG-119).
+    /// Snapshot times wrap as retail's ints do.
     #[test]
     fn a_snapshot_time_at_the_i32_edges_does_not_overflow() {
         for mut c in [
@@ -438,10 +416,7 @@ mod tests {
         assert_eq!(c.cmd_time(10_000), 15_000);
     }
 
-    /// 20 Hz snapshots over a jittery, lossy link, 125 fps: the drawn time
-    /// never steps back, never jumps more than a frame plus the slew, and
-    /// settles between the two newest snapshots on all but a few percent of
-    /// frames.
+    /// 20 Hz snapshots over a jittery, lossy link at 125 fps.
     #[test]
     fn settles_behind_the_newest_snapshot_under_jitter() {
         let mut c = ServerClock::default();
@@ -502,8 +477,7 @@ mod tests {
 
     #[test]
     fn a_frozen_snapshot_clock_holds_the_drawn_time() {
-        // The 1.5b server during a match timeout, 2026-10-13: 20 snapshots
-        // a second, all at 43600. Frames every 8 ms for 15 s.
+        // The 1.5b server during a match timeout: 20 snapshots a second, all at 43600.
         let mut c = ServerClock::default();
         let mut num = 100;
         let mut drawn = 0;
@@ -552,9 +526,7 @@ mod tests {
         assert_eq!(c.update_demo(1002, 50_100, 0, frozen), 50_100);
     }
 
-    /// CoD2's adjust (Mac 0x17b544) arm by arm: the target is the previous
-    /// snapshot less 5, a shortfall inside one interval slews by one either
-    /// way, past it the excess is what the reset and the fast adjust read.
+    /// Mac 0x17b544.
     #[test]
     fn cod2_aims_one_snapshot_behind() {
         let mut c = ServerClock::cod2();
@@ -589,9 +561,7 @@ mod tests {
         assert_eq!(c.stats.resets, 1);
     }
 
-    /// 20 Hz snapshots over a 30 ms jitter, 5 % loss, 125 fps: the CoD2
-    /// clock never steps back and draws short of the newest snapshot on
-    /// nearly every frame, nearer one interval behind it than 1.1's.
+    /// 20 Hz snapshots over a 30 ms jitter and 5 % loss at 125 fps.
     #[test]
     fn cod2_settles_a_snapshot_behind_under_jitter() {
         let mut c = ServerClock::cod2();

@@ -10,9 +10,8 @@ use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::{NetClient, NetEvent, Transport};
 use vcod_common::text::atoi_msvc;
 
-/// `record`'s file under `dir` (the game directory's `demos/`) and the
-/// name it keeps (`clc.demoName`): `name` with the protocol's `.dm_<n>`,
-/// or the first free `demoNNNN`. `None` for a name that leaves `dir`.
+/// The file under `dir` (the game's `demos/`) and the name `clc.demoName` keeps: `name` with the
+/// protocol's `.dm_<n>`, or the first free `demoNNNN`. `None` for a name that leaves `dir`.
 pub fn record_path(dir: &Path, name: Option<&str>, p: &Cod1Wire) -> Option<(PathBuf, String)> {
     let ext = demo::extension_number(p);
     let name = match name {
@@ -22,15 +21,13 @@ pub fn record_path(dir: &Path, name: Option<&str>, p: &Cod1Wire) -> Option<(Path
     Some((demo_file(dir, &name, ext)?, name))
 }
 
-/// `<dir>/<name>.dm_<ext>`, the one join every game's `record` makes;
 /// `None` when `name` is rooted, holds `..` or a drive.
 pub fn demo_file(dir: &Path, name: &str, ext: impl std::fmt::Display) -> Option<PathBuf> {
     vcod_common::game_dir::confined(dir, &format!("{name}.dm_{ext}"))
 }
 
-/// CoD2's and CoD4's `CL_Record_f` file: `name` cut to `clc.demoName`'s
-/// 63 characters, else the first free `demoNNNN`, created under `dir`.
-/// The name, its `demos/` qpath and the file; `Err` is the console line.
+/// CoD2's and CoD4's `CL_Record_f` file: `name` cut to `clc.demoName`'s 63 characters, else the
+/// first free `demoNNNN`. The name, its `demos/` qpath and the file; `Err` is the console line.
 pub fn create_recording(
     dir: &Path,
     name: Option<&str>,
@@ -56,9 +53,8 @@ pub fn auto_name(dir: &Path, ext: impl std::fmt::Display) -> String {
     demo::auto_name(|n| dir.join(format!("{n}.dm_{ext}")).exists())
 }
 
-/// `timedemo`'s count (`clc.timeDemoFrames` 0x15ef014 and
-/// `clc.timeDemoStart` 0x15ef018): kept for the whole demo, across its
-/// gamestates, and reset by the next.
+/// `clc.timeDemoFrames` (0x15ef014) and `clc.timeDemoStart` (0x15ef018): kept across the demo's
+/// gamestates, reset by the next demo.
 #[derive(Default)]
 pub struct TimeDemo {
     frames: i32,
@@ -66,8 +62,7 @@ pub struct TimeDemo {
 }
 
 impl TimeDemo {
-    /// One drawn frame under `timedemo`, `now_ms` the local clock; the
-    /// count this frame draws at.
+    /// One drawn frame at local `now_ms`; the count this frame draws at.
     pub fn step(&mut self, now_ms: i32) -> i32 {
         if self.start_ms == 0 {
             self.start_ms = now_ms;
@@ -101,9 +96,9 @@ impl TimeDemo {
     }
 }
 
-/// `timedemo`'s csv, CoD2's and CoD4's (`CL_SetCGameTime`, Mac 0x17ba76,
-/// `iw3mp.exe` 0x45c350): the file (CoD2 `clc` +0x4019c, CoD4 0x934e88)
-/// and the last timed frame's `Sys_Milliseconds` (+0x401a8, 0x934e94).
+/// CoD2's and CoD4's csv (`CL_SetCGameTime`, Mac 0x17ba76, `iw3mp.exe` 0x45c350): the file (CoD2
+/// `clc` +0x4019c, CoD4 0x934e88) and the last timed frame's `Sys_Milliseconds` (+0x401a8,
+/// 0x934e94).
 pub struct TimedemoCsv {
     dir: PathBuf,
     r_mode: i32,
@@ -112,8 +107,7 @@ pub struct TimedemoCsv {
 }
 
 impl TimedemoCsv {
-    /// A csv for `dir` (the game's `demos/`) with `r_mode`'s index in its
-    /// name, opened on the first timed frame.
+    /// `dir` is the game's `demos/`; `r_mode`'s index goes into the file's name.
     pub fn new(dir: PathBuf, r_mode: i32) -> Self {
         TimedemoCsv {
             dir,
@@ -123,9 +117,8 @@ impl TimedemoCsv {
         }
     }
 
-    /// One timed frame, before it counts: the file is opened while it is
-    /// not (`FS_FOpenFileWrite`, so every frame until one opens), then each
-    /// frame after the first writes `<frames counted>,<ms since the last>`.
+    /// Runs before the frame counts. Every frame tries `FS_FOpenFileWrite` until one opens the
+    /// file; each later one writes `<frames counted>,<ms since the last>`.
     pub fn frame(&mut self, map: &str, td: &TimeDemo, now_ms: i32) {
         use std::io::Write;
         if self.out.is_none() {
@@ -151,10 +144,8 @@ impl TimedemoCsv {
     }
 }
 
-/// `timedemo_<map>_mode_<r_mode>.csv`: the map is `cl.mapname`
-/// (`maps/mp/<mapname>.d3dbsp`, `CL_InitCGame`, Mac 0x17b412, `iw3mp.exe`
-/// 0x45bf87) past its last slash and short of its last dot
-/// (`CL_SetCGameTime`, 0x17ba76; 0x45c2f0).
+/// `cl.mapname` (`maps/mp/<mapname>.d3dbsp`, `CL_InitCGame`, Mac 0x17b412, `iw3mp.exe` 0x45bf87)
+/// past its last slash and short of its last dot (`CL_SetCGameTime`, 0x17ba76; 0x45c2f0).
 fn timedemo_csv_name(map: &str, r_mode: i32) -> String {
     let full = format!("maps/mp/{map}.d3dbsp");
     let base = full.rsplit(['/', '\\']).next().unwrap_or("");
@@ -162,13 +153,9 @@ fn timedemo_csv_name(map: &str, r_mode: i32) -> String {
     format!("timedemo_{base}_mode_{r_mode}.csv")
 }
 
-/// CoD2's and CoD4's `CL_SetCGameTime` demo clock (Mac 0x17ba76,
-/// `iw3mp.exe` 0x45c440; cod2-demos.md 5, cod4-demos.md 5): primed, the
-/// first frame reads nothing and later frames one record each, until a
-/// snapshot without flag 2 seeds it ([`Self::seed`]); active, the wall
-/// clock past that snapshot, held under `cl_freezeDemo`, never adjusted,
-/// or under `timedemo` 50 ms a frame past it ([`Self::tick`]). Each game
-/// reads its records and decides when a snapshot seeds it.
+/// CoD2's and CoD4's `CL_SetCGameTime` demo clock (Mac 0x17ba76, `iw3mp.exe` 0x45c440;
+/// cod2-demos.md 5, cod4-demos.md 5). Each game reads its records and decides when a snapshot seeds
+/// it.
 #[derive(Default)]
 pub struct DemoTime {
     /// `clc.firstDemoFrameSkipped`: only a new playback clears it.
@@ -194,32 +181,28 @@ impl DemoTime {
         }
     }
 
-    /// Whether a snapshot seeded the clock (`CA_ACTIVE`).
+    /// `CA_ACTIVE`.
     pub fn started(&self) -> bool {
         self.delta.is_some()
     }
 
-    /// Primed: whether this frame reads its record. The first frame of the
-    /// playback reads none.
+    /// Whether a primed frame reads its record: the first of the playback reads none.
     pub fn primed_read(&mut self) -> bool {
         std::mem::replace(&mut self.skipped, true)
     }
 
-    /// `CL_FirstSnapshot`: the snapshot at server time `snap` seeds the
-    /// clock at local `realtime`.
+    /// `CL_FirstSnapshot`: `snap` is a server time, `realtime` local.
     pub fn seed(&mut self, snap: i32, realtime: i32) {
         self.delta = Some(snap.wrapping_sub(realtime));
         (self.time, self.old, self.base) = (snap, snap, snap);
     }
 
-    /// A gamestate inside the demo: primed again, the skip and the
-    /// `timedemo` count kept.
+    /// A gamestate inside the demo: the skip and the `timedemo` count are kept.
     pub fn reprime(&mut self) {
         self.delta = None;
     }
 
-    /// The active arm at local `realtime`: the server time the frame
-    /// draws at and reads up to. `None` primed.
+    /// The server time an active frame draws at and reads up to; `None` primed.
     pub fn tick(&mut self, realtime: i32) -> Option<i32> {
         let delta = self.delta?;
         if !self.freeze {
@@ -244,8 +227,6 @@ impl DemoTime {
     }
 }
 
-/// The demo knobs a frame reads: `cl_freezeDemo`, `timedemo` and
-/// `cl_timeNudge`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DemoKnobs {
     pub freeze: bool,
@@ -253,14 +234,9 @@ pub struct DemoKnobs {
     pub nudge: i32,
 }
 
-/// One frame of `CL_SetCGameTime`'s demo read (CoDMP.exe 0x404d60) once
-/// the map is up, `realtime` the local clock in ms. Before the first
-/// snapshot it is `CA_PRIMED`: [`NetClient::pump_demo_primed`], and a
-/// snapshot that message brings seeds the clock (`CL_FirstSnapshot`,
-/// 0x404d00) and falls through to `CA_ACTIVE` in the same frame, which
-/// counts the `timedemo` frame and reads up to the clock. Returns the
-/// messages' events and the clock the frame draws with; the caller runs
-/// [`ServerClock::update_demo`] with it once the events are handled.
+/// One frame of `CL_SetCGameTime`'s demo read (CoDMP.exe 0x404d60), `realtime` in local ms. The
+/// caller runs [`ServerClock::update_demo`] with the returned clock once the events are handled. A
+/// snapshot that seeds the clock (0x404d00) goes on as `CA_ACTIVE` in the same frame.
 pub fn read_frame<T: Transport>(
     net: &mut NetClient<T>,
     clock: &mut ServerClock,
@@ -296,11 +272,9 @@ pub fn read_frame<T: Transport>(
     (events, how)
 }
 
-/// `demo <name>`'s file and the protocol it was recorded under. Retail
-/// reads only its own `.dm_<n>` and appends it to a name without one; vcod
-/// plays all three, so a bare name takes the first of `.dm_1`, `.dm_2`
-/// and `.dm_3` that exists, searched through `dirs` in order. A name that
-/// leaves its directory finds nothing.
+/// `demo <name>`'s file and its protocol. Retail reads only its own `.dm_<n>`; vcod plays all
+/// three, so a bare name takes the first of `.dm_1`, `.dm_2` and `.dm_3` in `dirs`' order. A name
+/// that leaves its directory finds nothing.
 pub fn find(dirs: &[PathBuf], name: &str) -> Option<(PathBuf, &'static Cod1Wire)> {
     let candidates: Vec<(String, &'static Cod1Wire)> = match demo::extension_of(name) {
         Some(n) => vec![(name.to_string(), demo::protocol_of_extension(n)?)],
@@ -319,12 +293,9 @@ pub fn find(dirs: &[PathBuf], name: &str) -> Option<(PathBuf, &'static Cod1Wire)
     None
 }
 
-/// What 1.5's and UO's `CG_ServerCommand` runs for the server's `C` and
-/// `D` (cgame_mp15.dll 0x3002f660, cases 0x43 and 0x44) while
-/// `cg_autodemo` is 1: `record <name>-<yyyyMMdd-HHmmss>`, the player's
-/// name kept to letters and digits (0x3002f470) and the local date and
-/// time off engine trap 0xf4 (CoDMP15.exe 0x46af40), and `stoprecord`.
-/// 1.1's cgame knows neither command.
+/// 1.5's and UO's `CG_ServerCommand` for `C` and `D` (cgame_mp15.dll 0x3002f660) while
+/// `cg_autodemo` is 1: `record <name>-<yyyyMMdd-HHmmss>` (0x3002f470, engine trap 0xf4 at
+/// CoDMP15.exe 0x46af40) and `stoprecord`. 1.1 knows neither.
 pub fn auto_command(
     tokens: &[String],
     p: &Cod1Wire,
@@ -358,8 +329,6 @@ mod tests {
     use vcod_common::net::Msec;
     use vcod_common::net::protocol::PROTOCOL_V1;
 
-    /// `timedemo_<map>_mode_<r_mode>.csv`, the map short of its directory
-    /// and last extension.
     #[test]
     fn the_timedemo_csv_is_named_for_the_map_and_mode() {
         assert_eq!(
@@ -489,9 +458,6 @@ mod tests {
         );
     }
 
-    /// A retail capture played as a demo at 60 fps through the clock the
-    /// online frame runs: every frame read, each in its turn, and the drawn
-    /// time always between two snapshots, never past the newest read.
     /// The retail 400-frame capture as a demo, its gamestate read.
     fn retail_demo(now: std::time::Instant) -> vcod_common::net::NetClient<UdpTransport> {
         let gs = vcod_common::testing::fixture("net/gamestate-delta.bin");
@@ -509,8 +475,6 @@ mod tests {
         net
     }
 
-    /// Only the playback's first `CA_PRIMED` frame is skipped: after a
-    /// gamestate inside the demo the first such frame reads.
     #[test]
     fn a_gamestate_inside_a_demo_skips_no_frame() {
         let now = Instant::now();
@@ -544,9 +508,7 @@ mod tests {
         nudge: 0,
     };
 
-    /// `timedemo` reads a 20 Hz demo one snapshot a frame, however fast
-    /// the frames come: the first map-up frame reads nothing, the next
-    /// reads the first snapshot and draws 50 ms past it as frame 1.
+    /// The first map-up frame reads nothing.
     #[test]
     fn timedemo_reads_a_snapshot_a_frame() {
         let now = Instant::now();

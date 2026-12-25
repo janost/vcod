@@ -1,16 +1,13 @@
-//! Retail's client shellshock: `scripts/<name>.shock` parsed into the 27
-//! `cg_shock_*` cvars, and the per-frame effect a playerstate's
-//! `shellshockIndex` / `shellshockTime` / `shellshockDuration` drives (the
-//! screen blend, the view kick, the mouse damping, the sound mix and loop,
-//! and the `wbuttons` 0x4 slowdown). Addresses and labels are in
-//! docs/research/cod11-shellshock.md.
+//! Retail's client shellshock: `scripts/<name>.shock` parsed into the 27 `cg_shock_*` cvars, and
+//! the per-frame effect the playerstate's shellshock fields drive
+//! (docs/research/cod11-shellshock.md).
 
 use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::{atoi_msvc, parse_named};
 
-/// The cvar names in the parser's table order (cgame `0x300748a0`), with the
-/// defaults `CG_RegisterCvars` gives them (`0x30075260`).
+/// In the parser's table order (cgame `0x300748a0`), with the defaults `CG_RegisterCvars` gives
+/// them (`0x30075260`).
 pub const CVARS: [(&str, &str); 27] = [
     ("cg_shock_screenBlendTime", "0.4"),
     ("cg_shock_screenBlendFadeTime", "1"),
@@ -41,11 +38,9 @@ pub const CVARS: [(&str, &str); 27] = [
     ("cg_shock_mouse_fadeTime", "2"),
 ];
 
-/// `cg_shock_volume_*` by engine channel (`auto, menu, weapon, voice, item,
-/// body, local, music, announcer, shellshock`): the index into [`CVARS`]
-/// `CG_ShellShockParms` (`0x3002eb30`) stores at that channel's slot. The
-/// four 3D channels after `menu` are crossed: `body` scales the weapon
-/// channel, `item` voices, `weapon` items and `voice` bodies.
+/// The index into [`CVARS`] `CG_ShellShockParms` (`0x3002eb30`) stores at each engine channel's
+/// slot. The four 3D channels after `menu` are crossed: `body` scales the weapon channel, `item`
+/// voices, `weapon` items and `voice` bodies.
 const VOLUME_CVARS: [usize; 10] = [12, 13, 17, 16, 14, 15, 18, 19, 20, 21];
 
 /// The view kick's fade, a constant in 1.1 (`0x3002ec13`): the `.shock`
@@ -99,8 +94,7 @@ pub(crate) fn atof(s: &str) -> f32 {
     vcod_common::text::atof(s) as f32
 }
 
-/// [`parse_named`] of a `.shock` file. Returns the 27 values in [`CVARS`]
-/// order.
+/// The 27 values in [`CVARS`] order, or the names the file left out.
 pub fn parse_cvars(text: &str, file: &str) -> Result<[String; 27], Vec<&'static str>> {
     let names = CVARS.map(|(n, _)| n);
     let v = parse_named(text, file, &names)?;
@@ -108,8 +102,7 @@ pub fn parse_cvars(text: &str, file: &str) -> Result<[String; 27], Vec<&'static 
 }
 
 impl ShockParams {
-    /// `CG_ShellShockParms` (`0x3002eb30`) over the 27 cvar strings; an
-    /// infinite one reads as 0.
+    /// `CG_ShellShockParms` (`0x3002eb30`); an infinite value reads as 0.
     pub fn from_cvars(v: &[String; 27]) -> ShockParams {
         let f = |i: usize| fguard::finite(atof(&v[i]));
         ShockParams {
@@ -140,14 +133,12 @@ impl ShockParams {
         }
     }
 
-    /// The registered defaults, what `cg_shellshock <duration>` uses before
-    /// any file has been read.
+    /// What `cg_shellshock <duration>` uses before any file has been read.
     pub fn defaults() -> ShockParams {
         ShockParams::from_cvars(&CVARS.map(|(_, d)| d.to_string()))
     }
 
-    /// `scripts/<name>.shock`, `None` (with the console's message) when the
-    /// file is missing or leaves a cvar out.
+    /// `None` (with the console's message) when the file is missing or leaves a cvar out.
     pub fn load(fs: &Pk3Fs, name: &str) -> Option<ShockParams> {
         let path = format!("scripts/{name}.shock");
         let Some(bytes) = fs.read(&path) else {
@@ -178,9 +169,8 @@ fn cubic(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
     ((p2 - p0 + (a * t + (p0 - p1 - a)) * t) * t) + p1
 }
 
-/// The view kick in the view's own frame (`0x3002f6b0`): the forward axis
-/// moves by `[left, up]` before it is normalized. Zero once the shock is
-/// over; full radius until its last 3 s, then a smoothstep down.
+/// `0x3002f6b0`: how far the view's forward axis moves by `[left, up]` before it is normalized.
+/// Zero once the shock is over; full radius until its last 3 s, then a smoothstep down.
 pub fn view_kick(p: &ShockParams, elapsed: i32, duration: i32) -> [f32; 2] {
     let remaining = duration.wrapping_sub(elapsed);
     if remaining < 1 {
@@ -198,11 +188,8 @@ pub fn view_kick(p: &ShockParams, elapsed: i32, duration: i32) -> [f32; 2] {
     [k(0), k(1)]
 }
 
-/// `0x3002e7a0`: the view axes `angles` (wire degrees, pitch down) turned
-/// by `kick` in their own frame. The kicked forward is `forward + kick[0] *
-/// left + kick[1] * up` normalized, the left the world up crossed with it,
-/// the up their cross, multiplied onto the axes; back to angles the way
-/// `AxisToAngles` reads them.
+/// `0x3002e7a0`: `angles` (wire degrees, pitch down) turned by `kick` in their own frame: the
+/// forward moves by `kick[0] * left + kick[1] * up`.
 pub fn kicked_angles(angles: [f32; 3], kick: [f32; 2]) -> [f32; 3] {
     use glam::Vec3;
     if kick == [0.0, 0.0] {
@@ -230,8 +217,7 @@ fn kick_amplitude(p: &ShockParams, remaining: i32) -> f32 {
     (3.0 - (f + f)) * f * f * p.kick_radius
 }
 
-/// The turn sway's factor for a weapon whose `swayShellShockScale` is
-/// `weapon_scale`, `left_ms` before the shock ends (`0x300361f0`): the kick's
+/// The turn sway's factor (`0x300361f0`) for a weapon's `swayShellShockScale`: the kick's
 /// smoothstep over the last 3 s, 1 once it is over.
 pub fn sway_scale(weapon_scale: f32, left_ms: i32) -> f32 {
     if left_ms < 1 {
@@ -287,9 +273,8 @@ fn mouse(p: &ShockParams, elapsed: i32, duration: i32) -> ShockMouse {
     }
 }
 
-/// A shellshock's turn caps [pitch, yaw], 0 for none: `CL_MouseMove`
-/// (CoDMP.exe 0x40b240, CoD2 Mac 0x18908e, cod2-hud.md 16.1) holds a frame's
-/// turn. The mouse arrives in several moves a frame: their sum is held.
+/// A shellshock's turn caps [pitch, yaw], 0 for none (`CL_MouseMove`, CoDMP.exe 0x40b240, CoD2 Mac
+/// 0x18908e, cod2-hud.md 16.1). The mouse arrives in several moves a frame: their sum is held.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TurnCap {
     caps: [Option<f32>; 2],
@@ -298,8 +283,8 @@ pub struct TurnCap {
 }
 
 impl TurnCap {
-    /// A new frame of `frame_ms` under `max` degrees a second. A cap that is
-    /// negative or not finite, which only a hostile file holds, is none.
+    /// `max` in degrees a second. A negative or not finite cap, which only a hostile file holds, is
+    /// none.
     pub fn set(&mut self, frame_ms: f32, max: [f32; 2]) {
         *self = TurnCap {
             caps: max.map(|m| {
@@ -310,8 +295,7 @@ impl TurnCap {
         };
     }
 
-    /// One mouse move's `[pitch, yaw]` degrees, what of it the frame's
-    /// caps let through.
+    /// What of one mouse move's `[pitch, yaw]` degrees the frame's caps let through.
     pub fn turn(&mut self, d: [f32; 2]) -> [f32; 2] {
         let mut out = d;
         for (axis, o) in out.iter_mut().enumerate() {
@@ -357,12 +341,9 @@ impl ShockSound {
 /// What a frame of shellshock asks of the rest of the client.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShockFrame {
-    /// The screen blend: `Some(ms)` captures the finished 3D view after
-    /// blending the last capture over it with `ms` as the decay
-    /// (render command 10, 0 skips the blend); `None` captures nothing and
-    /// forgets the last capture.
+    /// `Some(ms)` captures the finished 3D view after blending the last capture over it with `ms`
+    /// as the decay (render command 10, 0 skips the blend); `None` forgets the last capture.
     pub blend_ms: Option<i32>,
-    /// [`view_kick`].
     pub kick: [f32; 2],
     pub mouse: ShockMouse,
     /// `wbuttons` 0x4 on the next cmds (syscall 0x57).
@@ -387,9 +368,8 @@ impl ShockFrame {
     }
 }
 
-/// The per-client shellshock state: the parsed records by configstring
-/// slot, the console's own shock in slot 0, and the latches the cgame keeps
-/// between frames.
+/// The parsed records by configstring slot, the console's own shock in slot 0, and the latches the
+/// cgame keeps between frames.
 #[derive(Default)]
 pub struct ShellShock {
     /// Slot `i` is configstring `CsRange::ShellShock` + `i - 1`; parsed by
@@ -404,18 +384,14 @@ pub struct ShellShock {
     captured: bool,
     /// The end cue's latch (`0x3020d5bc`): the end time it played for.
     end_latch: i32,
-    /// How a name becomes a record: 1.1's `scripts/<name>.shock` when
-    /// `None`, CoD2's `shock/<name>.shock` through
-    /// `play::cod2_shock::load`.
+    /// 1.1's `scripts/<name>.shock` when `None`, else CoD2's `play::cod2_shock::load`.
     loader: Option<fn(&Pk3Fs, &str) -> Option<ShockParams>>,
-    /// The registered defaults `cg_shellshock <duration>` takes before any
-    /// file loaded: 1.1's when `None`.
+    /// The defaults `cg_shellshock <duration>` takes before any file loaded: 1.1's when `None`.
     defaults: Option<fn() -> ShockParams>,
 }
 
 impl ShellShock {
-    /// A fresh cgame's state for a map load or an in-game `vid_restart`:
-    /// only the last file parsed, which the cvars hold, survives.
+    /// Only the last file parsed, which the cvars hold, survives a cgame restart.
     pub fn restart_cgame(&mut self) -> ShellShock {
         ShellShock {
             last: self.last.take(),
@@ -425,8 +401,7 @@ impl ShellShock {
         }
     }
 
-    /// A state whose records load through `loader` (CoD2's files), with
-    /// `defaults` its registered dvars.
+    /// CoD2's: its files through `loader`, its registered dvars as `defaults`.
     pub fn with_loader(
         loader: fn(&Pk3Fs, &str) -> Option<ShockParams>,
         defaults: fn() -> ShockParams,
@@ -452,11 +427,9 @@ impl ShellShock {
         self.loaded.get(name).and_then(Option::as_ref)
     }
 
-    /// The gamestate's registration (cgame 0x30021a3a..0x30021a77, 1.5
-    /// 0x30022d00, UO 0x3002c7c0): the block's names from its first slot
-    /// up to the first empty one, each file loaded in turn. `Err` is the
-    /// `CG_Error` a file that fails raises, which drops the game; a name a
-    /// later configstring brings fails quietly ([`Self::frame`]).
+    /// The gamestate's registration (cgame 0x30021a3a..0x30021a77, 1.5 0x30022d00, UO 0x3002c7c0).
+    /// `Err` is the `CG_Error` that drops the game; a file a later configstring names fails quietly
+    /// ([`Self::frame`]).
     pub fn register<'a>(
         &mut self,
         fs: &Pk3Fs,
@@ -472,18 +445,16 @@ impl ShellShock {
         Ok(())
     }
 
-    /// `cg_shellshock <duration> [file]` (`0x30013e70`) at `now`, the
-    /// shock slot 0 plays while the playerstate names none. `Err` is the
-    /// console's reply.
+    /// `cg_shellshock <duration> [file]` (`0x30013e70`), the shock slot 0 plays while the
+    /// playerstate names none. `Err` is the console's reply.
     pub fn command(&mut self, fs: &Pk3Fs, args: &[&str], now: i32) -> Result<(), String> {
         let params = match args {
             [_] => self
                 .last
                 .clone()
                 .unwrap_or_else(self.defaults.unwrap_or(ShockParams::defaults)),
-            // CoD2's loader warns on its own (`CG_LoadShellShockDvars`) and
-            // the command then starts nothing (`CG_ShellShock_f`, Mac
-            // 0x1d2e3c): an empty reply.
+            // CoD2's loader warns on its own and the command then starts nothing
+            // (`CG_ShellShock_f`, Mac 0x1d2e3c).
             [_, file] => {
                 let p = match self.loader {
                     Some(load) => load(fs, file).ok_or_else(String::new)?,
@@ -500,8 +471,7 @@ impl ShellShock {
         Ok(())
     }
 
-    /// One frame at `now` (cg.time) for the playerstate's
-    /// `(shellshockIndex, shellshockTime, shellshockDuration)`; `names`
+    /// `ps` is the playerstate's `(shellshockIndex, shellshockTime, shellshockDuration)`; `names`
     /// resolves an index to its configstring.
     pub fn frame<'a>(
         &mut self,
@@ -676,8 +646,6 @@ mod tests {
         ShockParams::from_cvars(&parse_cvars(DEFAULT_SHOCK, "default").unwrap())
     }
 
-    /// A frame's turn is held to `frame_ms * cap / 1000` either way over
-    /// all its moves; a cap of 0 passes everything.
     #[test]
     fn the_turn_caps_hold_a_frames_mouse() {
         let mut t = TurnCap::default();
@@ -744,8 +712,6 @@ mod tests {
         assert_eq!(p.mouse_fade_ms, 2000);
     }
 
-    /// The gamestate's registration stops at the first empty slot and fails
-    /// on the first file that does not load, naming it.
     #[test]
     fn a_shock_that_fails_at_the_gamestate_drops_the_game() {
         fn load(_: &Pk3Fs, name: &str) -> Option<ShockParams> {
@@ -763,8 +729,6 @@ mod tests {
         assert_eq!(s.frame(&fs, names, (1, 1000, 2000), 1500).left_ms, 0);
     }
 
-    /// The parser skips comment lines and refuses a file that leaves a cvar
-    /// out, naming it.
     #[test]
     fn a_missing_cvar_fails_the_file() {
         let commented =
@@ -793,8 +757,6 @@ mod tests {
         assert_eq!(ms1(0.0), 1);
     }
 
-    /// The kick runs at full radius until 3 s before the end, smoothsteps
-    /// to zero, and is a pure function of the shock's duration and time.
     #[test]
     fn view_kick_fades_over_the_last_three_seconds() {
         let p = default_shock();
@@ -815,8 +777,7 @@ mod tests {
         assert!((at_knot[1] - KICK_POINTS[base + 1][1] * 0.05).abs() < 1e-6);
     }
 
-    /// Level, a sideways kick is a yaw and an upward one a pitch up; on a
-    /// rolled view the kick stays in the view's frame.
+    /// On a rolled view too.
     #[test]
     fn kick_turns_the_view_in_its_own_frame() {
         assert_eq!(
@@ -846,8 +807,7 @@ mod tests {
         assert_eq!(sway_scale(0.0, 0), 1.0);
     }
 
-    /// Shock times at the i32 edges wrap as retail's do: the kick, the
-    /// mouse and the sound mix take them without an overflow (BUG-119).
+    /// Shock times wrap as retail's do.
     #[test]
     fn shock_times_at_the_i32_edges_do_not_overflow() {
         let p = default_shock();
@@ -878,9 +838,8 @@ mod tests {
         assert_eq!(mouse(&p, 5000, 5000), ShockMouse::NONE);
     }
 
-    /// The sound mix over a 5 s shock: in over 0.25 s, out over 2.5 s from
-    /// 0.75 s before the end; the loop to 1.5 s before the end and faded
-    /// over the 2 s after; the end cue once at 1.5 s before the end.
+    /// In over 0.25 s, out over 2.5 s from 0.75 s before the end; the loop to 1.5 s before the end,
+    /// faded over the 2 s after.
     #[test]
     fn sound_mix_follows_the_records_times() {
         let p = default_shock();
@@ -922,8 +881,7 @@ mod tests {
         assert_eq!(s.sound(&p, 20_000, dur, 20_116).cue, None);
     }
 
-    /// The first frame only captures; the decay shortens over the last
-    /// second; the shock's end drops the capture.
+    /// The decay shortens over the last second.
     #[test]
     fn screen_blend_captures_then_blends() {
         let p = default_shock();
