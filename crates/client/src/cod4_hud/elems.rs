@@ -481,6 +481,8 @@ mod tests {
                 let size = (640.0, 480.0);
                 let shown = hud.build(s, size, now, None, &shell).len();
                 let gs = s.gamestate().unwrap().clone();
+                let (defs, tables) = hud.script_menus().unwrap();
+                s.menus.set_defs(defs.clone(), tables.clone());
                 s.menus.command(b"t 8", &gs);
                 assert!(s.menus.open().is_some());
                 let menu = hud.build(s, size, now, None, &shell).len();

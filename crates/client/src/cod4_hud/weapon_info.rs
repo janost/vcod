@@ -45,8 +45,7 @@ impl Cod4Hud {
         let ps = &snap.ps;
         for it in &layout.items {
             if it.dynamic_flags & vcod_cod4::scriptmenu::WINDOW_VISIBLE == 0
-                || !(it.exps.visible.is_empty()
-                    || menuexp::truth(&it.exps.visible, env).unwrap_or(false))
+                || !(it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, env))
             {
                 continue;
             }
@@ -115,13 +114,13 @@ impl Cod4Hud {
                     });
                 }
                 0 if it.kind == 0 => {
-                    let t = menuexp::string(&it.exps.text, env).unwrap_or_default();
+                    let t = menuexp::string(&it.exps.text, env);
                     if t.is_empty() {
                         continue;
                     }
                     let mut rgba = it.fore_color;
                     if !it.exps.forecolor_a.is_empty() {
-                        rgba[3] = menuexp::float(&it.exps.forecolor_a, env).unwrap_or(0.0);
+                        rgba[3] = menuexp::float(&it.exps.forecolor_a, env);
                     }
                     // Measured on the 640x480 grid.
                     let grid = ScreenPlacement::new(640.0, 480.0);

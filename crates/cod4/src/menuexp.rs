@@ -163,10 +163,6 @@ pub trait Env {
     }
 }
 
-/// An operator or entry vcod does not evaluate.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Unsupported(pub String);
-
 /// `operationEnum`, named after `g_expOperatorNames` (`iw3mp.exe`
 /// 0x723f38, cod4-hud.md 12.2). Operators run to `>>`; every number from
 /// `sin` on is a call.
@@ -325,21 +321,18 @@ fn takes(call: i32) -> Takes {
     }
 }
 
-/// The statement's value; `Ok(None)` where 1.7's evaluator (`iw3mp.exe`
+/// The statement's value; `None` where 1.7's evaluator (`iw3mp.exe`
 /// 0x53f640) fails: no operand list left, more than one ("stray
 /// operands", 0x6e960c), or one list of several ("More than one operand",
-/// 0x6e9634). A failed value reads as false or `""`.
-pub fn eval(statement: &[ExpEntry], env: &dyn Env) -> Result<Option<Value>, Unsupported> {
-    // Nothing below fails, and reading an env has no effect, so the first
-    // bad entry may be found before anything runs.
-    for entry in statement {
-        match entry {
-            ExpEntry::Op(n) if !(0..op::COUNT).contains(n) => {
-                return Err(Unsupported(format!("operator {n}")));
-            }
-            ExpEntry::Unknown => return Err(Unsupported("an unread entry".into())),
-            _ => {}
-        }
+/// 0x6e9634), and for an entry the zone holds damaged.
+pub fn eval(statement: &[ExpEntry], env: &dyn Env) -> Option<Value> {
+    let damaged = |e: &ExpEntry| match e {
+        ExpEntry::Op(n) => !(0..op::COUNT).contains(n),
+        ExpEntry::Unknown => true,
+        _ => false,
+    };
+    if statement.iter().any(damaged) {
+        return None;
     }
     let mut stacks = Stacks {
         env,
@@ -353,25 +346,25 @@ pub fn eval(statement: &[ExpEntry], env: &dyn Env) -> Result<Option<Value>, Unsu
         stacks.run_top();
     }
     let mut lists = stacks.lists;
-    Ok(match lists.pop() {
+    match lists.pop() {
         Some(mut last) if lists.is_empty() && last.len() == 1 => last.pop(),
         _ => None,
-    })
+    }
 }
 
 /// [`eval`] read as true: a value whose int is not 0.
-pub fn truth(statement: &[ExpEntry], env: &dyn Env) -> Result<bool, Unsupported> {
-    Ok(eval(statement, env)?.is_some_and(|v| v.truth()))
+pub fn truth(statement: &[ExpEntry], env: &dyn Env) -> bool {
+    eval(statement, env).is_some_and(|v| v.truth())
 }
 
 /// [`eval`] read as text, `""` when it fails.
-pub fn string(statement: &[ExpEntry], env: &dyn Env) -> Result<String, Unsupported> {
-    Ok(eval(statement, env)?.map_or_else(String::new, |v| v.string()))
+pub fn string(statement: &[ExpEntry], env: &dyn Env) -> String {
+    eval(statement, env).map_or_else(String::new, |v| v.string())
 }
 
 /// [`eval`] read as a float, 0 when it fails.
-pub fn float(statement: &[ExpEntry], env: &dyn Env) -> Result<f32, Unsupported> {
-    Ok(eval(statement, env)?.map_or(0.0, |v| v.float()))
+pub fn float(statement: &[ExpEntry], env: &dyn Env) -> f32 {
+    eval(statement, env).map_or(0.0, |v| v.float())
 }
 
 /// The two stacks a statement runs on: operators waiting their turn, and
@@ -916,10 +909,10 @@ mod tests {
             Op(12),
             s(""),
         ];
-        assert_eq!(truth(&highlight, &E), Ok(true));
+        assert!(truth(&highlight, &E));
         // `"@" + dvarString( g_TeamName_Allies )`.
         let text = [Op(16), s("@"), Op(5), Op(31), s("g_TeamName_Allies"), Op(1)];
-        assert_eq!(string(&text, &E).unwrap(), "@MPUI_MARINES_SHORT");
+        assert_eq!(string(&text, &E), "@MPUI_MARINES_SHORT");
         // `team( name ) == "TEAM_FREE" && localVarString( ui_team ) ==
         // "marines"`.
         let team = [
@@ -936,11 +929,8 @@ mod tests {
             Op(12),
             s("marines"),
         ];
-        assert_eq!(truth(&team, &E), Ok(true));
-        assert_eq!(
-            truth(&[Op(16), Op(32), I(257), Op(1), Op(11), I(1)], &E),
-            Ok(false)
-        );
+        assert!(truth(&team, &E));
+        assert!(!truth(&[Op(16), Op(32), I(257), Op(1), Op(11), I(1)], &E));
         // `tableLookup( t, 1, (dvarInt( ui_class_offset ) + 1), 5 )`: the
         // comma joins four operands, the call takes them whole.
         let lookup = [
@@ -961,7 +951,7 @@ mod tests {
             I(5),
             Op(1),
         ];
-        assert_eq!(string(&lookup, &E).unwrap(), "mp/classTable.csv:1:201:5");
+        assert_eq!(string(&lookup, &E), "mp/classTable.csv:1:201:5");
         // `toInt( min( stat(201) , 30 ) )`.
         let max = [
             Op(16),
@@ -975,23 +965,20 @@ mod tests {
             Op(1),
             Op(1),
         ];
-        assert_eq!(eval(&max, &E), Ok(Some(Value::Int(25))));
+        assert_eq!(eval(&max, &E), Some(Value::Int(25)));
     }
 
     /// The `class` menu's header: `exp text( gameTypeName() )` and
     /// `exp text( gameTypeDescription() )`, calls of no operand.
     #[test]
     fn the_game_type_calls_read_the_env() {
+        assert_eq!(string(&[Op(16), Op(0x44), Op(1)], &E), "Team Deathmatch");
         assert_eq!(
-            string(&[Op(16), Op(0x44), Op(1)], &E).unwrap(),
-            "Team Deathmatch"
-        );
-        assert_eq!(
-            string(&[Op(16), Op(0x46), Op(1)], &E).unwrap(),
+            string(&[Op(16), Op(0x46), Op(1)], &E),
             "Win by scoring 750 points."
         );
         let war = [Op(16), Op(0x45), Op(1), Op(12), s("WAR")];
-        assert_eq!(truth(&war, &E), Ok(true));
+        assert!(truth(&war, &E));
     }
 
     /// The cgame calls the HUD, scoreboard and create-a-class menus make
@@ -1044,11 +1031,8 @@ mod tests {
             action_slots: [true, false, false, false],
             ..GameView::default()
         });
-        let call = |op: i32, arg: ExpEntry| eval(&[Op(16), Op(op), arg, Op(1)], &g).unwrap();
-        assert_eq!(
-            eval(&[Op(16), Op(0x25), Op(1)], &g),
-            Ok(Some(Value::Int(1)))
-        );
+        let call = |op: i32, arg: ExpEntry| eval(&[Op(16), Op(op), arg, Op(1)], &g);
+        assert_eq!(eval(&[Op(16), Op(0x25), Op(1)], &g), Some(Value::Int(1)));
         assert_eq!(call(0x28, s("score")), Some(Value::Int(250)));
         assert_eq!(call(0x29, s("score")), Some(Value::Int(100)));
         assert_eq!(call(0x26, s("kills")), Some(Value::Int(3)));
@@ -1067,10 +1051,7 @@ mod tests {
         // A slot of i32::MIN is no slot, not an overflow (BUG-150).
         assert_eq!(call(0x4c, I(i32::MIN)), Some(Value::Int(0)));
         assert_eq!(call(0x4d, s("weapon")), Some(Value::Float(0.5)));
-        assert_eq!(
-            eval(&[Op(16), Op(0x3e), Op(1)], &g),
-            Ok(Some(Value::Int(125)))
-        );
+        assert_eq!(eval(&[Op(16), Op(0x3e), Op(1)], &g), Some(Value::Int(125)));
         // `statRangeAnyBitsSet( 3150, 3152, 4 )`.
         let bits = [
             Op(16),
@@ -1082,7 +1063,7 @@ mod tests {
             I(4),
             Op(1),
         ];
-        assert_eq!(eval(&bits, &g), Ok(Some(Value::Int(1))));
+        assert_eq!(eval(&bits, &g), Some(Value::Int(1)));
         // `locString( "@MPUI_A", 3, "@MPUI_B" )`.
         let loc = [
             Op(16),
@@ -1096,13 +1077,10 @@ mod tests {
         ];
         assert_eq!(
             eval(&loc, &g),
-            Ok(Some(Value::Str("<MPUI_A\x153\x14MPUI_B>".into())))
+            Some(Value::Str("<MPUI_A\x153\x14MPUI_B>".into()))
         );
         // No game view: every call reads 0.
-        assert_eq!(
-            eval(&[Op(16), Op(0x25), Op(1)], &E),
-            Ok(Some(Value::Int(0)))
-        );
+        assert_eq!(eval(&[Op(16), Op(0x25), Op(1)], &E), Some(Value::Int(0)));
     }
 
     #[test]
@@ -1110,25 +1088,22 @@ mod tests {
         // `*` binds before `+`; `2 + 3 * 4` is 14.
         assert_eq!(
             eval(&[I(2), Op(5), I(3), Op(2), I(4)], &E),
-            Ok(Some(Value::Int(14)))
+            Some(Value::Int(14))
         );
         // Equal ranks run right to left unless the operator repeats:
         // `10 - 4 - 3` is 3, and so is `10 - 4 + 3`, 10 - (4 + 3).
         assert_eq!(
             eval(&[I(10), Op(6), I(4), Op(6), I(3)], &E),
-            Ok(Some(Value::Int(3)))
+            Some(Value::Int(3))
         );
         assert_eq!(
             eval(&[I(10), Op(6), I(4), Op(5), I(3)], &E),
-            Ok(Some(Value::Int(3)))
+            Some(Value::Int(3))
         );
         // `/` of two ints is a float; a negated leading operand.
-        assert_eq!(eval(&[I(1), Op(3), I(4)], &E), Ok(Some(Value::Float(0.25))));
-        assert_eq!(eval(&[Op(6), I(4)], &E), Ok(Some(Value::Int(-4))));
-        assert_eq!(
-            eval(&[Op(81), s("x"), Op(1)], &E),
-            Err(Unsupported("operator 81".into()))
-        );
+        assert_eq!(eval(&[I(1), Op(3), I(4)], &E), Some(Value::Float(0.25)));
+        assert_eq!(eval(&[Op(6), I(4)], &E), Some(Value::Int(-4)));
+        assert_eq!(eval(&[Op(81), s("x"), Op(1)], &E), None);
     }
 
     /// `statRangeAnyBitsSet` over the whole int range reads only the stats
@@ -1150,8 +1125,8 @@ mod tests {
             )
         };
         let took = vcod_common::testing::fastest(|| {
-            assert_eq!(range(2), Ok(Some(Value::Int(0))));
-            assert_eq!(range(1), Ok(Some(Value::Int(1))));
+            assert_eq!(range(2), Some(Value::Int(0)));
+            assert_eq!(range(1), Some(Value::Int(1)));
         });
         assert!(took < std::time::Duration::from_secs(1), "{took:?}");
     }
@@ -1164,10 +1139,10 @@ mod tests {
         let mut nested = vec![Op(op::OPEN); n];
         nested.push(I(1));
         nested.extend(std::iter::repeat_n(Op(op::CLOSE), n));
-        assert_eq!(eval(&nested, &E), Ok(Some(Value::Int(1))));
+        assert_eq!(eval(&nested, &E), Some(Value::Int(1)));
         let mut bare = vec![I(1)];
         bare.extend(std::iter::repeat_n(Op(op::CLOSE), n));
-        assert_eq!(eval(&bare, &E), Ok(Some(Value::Int(1))));
+        assert_eq!(eval(&bare, &E), Some(Value::Int(1)));
         // `(1 + (2)) * 3`: a `)` inside another still closes only its own.
         let mixed = [
             Op(op::OPEN),
@@ -1180,7 +1155,7 @@ mod tests {
             Op(2),
             I(3),
         ];
-        assert_eq!(eval(&mixed, &E), Ok(Some(Value::Int(9))));
+        assert_eq!(eval(&mixed, &E), Some(Value::Int(9)));
     }
 
     /// Operator edges no stock menu reaches, pinned on their values.
@@ -1256,12 +1231,9 @@ mod tests {
             (vec![], None),
         ];
         for (st, want) in cases {
-            assert_eq!(eval(&st, &E), Ok(want), "{st:?}");
+            assert_eq!(eval(&st, &E), want, "{st:?}");
         }
-        assert_eq!(
-            eval(&[I(1), ExpEntry::Unknown], &E),
-            Err(Unsupported("an unread entry".into()))
-        );
+        assert_eq!(eval(&[I(1), ExpEntry::Unknown], &E), None);
     }
 
     #[test]

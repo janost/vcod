@@ -685,9 +685,8 @@ Client:
   runs without client authentication, through its team and class menus,
   drawn as the zones give them. The mouse or the arrows and Tab move the
   focus, a click or Enter picks, Esc runs the menu's `onEsc` or,
-  with none up, the server's `g_scriptMainMenu`. A menu vcod cannot
-  evaluate shows as a numbered list (1-9 pick). `--team` and `--class`
-  answer them unseen.
+  with none up, the server's `g_scriptMainMenu`. `--team` and
+  `--class` answer them unseen.
 - `vcod <map>` flies `zone/<language>/<map>.ff` (`english`, or the one
   language a localized install holds). A map missing from
   `zone/<language>/` loads from `usermaps/<map>/<map>.ff`; under a mod

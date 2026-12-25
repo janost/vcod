@@ -12,10 +12,9 @@
 //! click or Enter runs the focused item's `action`. The team pick's
 //! `changeclass_marines` opens `changeclass` on an online game
 //! (`onlinegame` 1, what retail's client answered in the capture). A menu
-//! with an expression vcod cannot evaluate, or one known only by its
-//! responses ([`fallback`], before the zones load), shows its responses
-//! as a numbered list. `--team` and `--class` answer their menus on the
-//! first open, as CoD1's `--team` / `--weapon` do.
+//! known only by its responses ([`fallback`], before the zones load) draws
+//! nothing. `--team` and `--class` answer their menus on the first open, as
+//! CoD1's `--team` / `--weapon` do.
 //!
 //! The in-game menu's other pages run on vcod's console ([`Host`], the
 //! `controls` module): the bind rows show and set its binds, the option
@@ -34,7 +33,7 @@ use std::sync::Arc;
 pub use controls::Lists;
 
 use vcod_cod4::hud::Table;
-use vcod_cod4::menuexp::{self, Env, Unsupported, Value};
+use vcod_cod4::menuexp::{self, Env, Value};
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
 use vcod_cod4::scriptmenu::{
@@ -91,7 +90,7 @@ pub struct OpenMenu {
     pub slot: u16,
     pub responses: Vec<String>,
     pub esc: Option<String>,
-    /// The drawn menu; `None` draws the numbered list.
+    /// The drawn menu; `None` for one known by its responses alone.
     pub layout: Option<Arc<Layout>>,
     /// The focused item (`WINDOW_HASFOCUS`).
     pub focus: Option<usize>,
@@ -228,8 +227,6 @@ pub struct ScriptMenus {
     budget: Budget,
     /// The cursor in window pixels, once a menu has had the mouse.
     cursor: Option<[f32; 2]>,
-    /// Menus drawn as the list, each logged once.
-    listed: HashSet<String>,
     /// vcod's console and the players, as the client last gave them.
     pub host: Host,
     /// A server Start New Server's Dedicated No started, which this
@@ -525,22 +522,10 @@ impl ScriptMenus {
         let key = name.to_ascii_lowercase();
         let Some(def) = self.defs.get(&key).cloned() else {
             log::debug!("cod4 menu {name}: not in the zones");
-            if let Some(n) = slot {
-                self.open = Some(OpenMenu {
-                    name: name.to_string(),
-                    slot: n,
-                    responses: Vec::new(),
-                    esc: None,
-                    layout: None,
-                    focus: None,
-                    over: Vec::new(),
-                    lists: HashMap::new(),
-                });
-            }
             return;
         };
         let slot = menu_slot(gs, name).or(slot).unwrap_or(0);
-        let layout = def.layout.clone().filter(|l| self.evaluates(&def.name, l));
+        let layout = def.layout.clone();
         self.push_open(&def.name, gs, out, depth);
         self.open = Some(OpenMenu {
             name: def.name.clone(),
@@ -612,36 +597,6 @@ impl ScriptMenus {
         }
     }
 
-    /// Whether every expression of `layout` evaluates; a menu that does
-    /// not is drawn as the list, logged once.
-    fn evaluates(&mut self, name: &str, layout: &Layout) -> bool {
-        let env = Ctx(self);
-        let mut statements =
-            std::iter::once(&layout.visible).chain(layout.items.iter().flat_map(|it| {
-                let e = &it.exps;
-                [
-                    &e.visible,
-                    &e.text,
-                    &e.material,
-                    &e.rect_x,
-                    &e.rect_y,
-                    &e.rect_w,
-                    &e.rect_h,
-                    &e.forecolor_a,
-                ]
-            }));
-        let err = statements.find_map(|s| menuexp::eval(s, &env).err());
-        match err {
-            None => true,
-            Some(Unsupported(what)) => {
-                if self.listed.insert(name.to_ascii_lowercase()) {
-                    log::warn!("cod4 menu {name}: {what} not evaluated; drawn as a list");
-                }
-                false
-            }
-        }
-    }
-
     /// `--team` on the first menu a level offers it, `--class` likewise: a
     /// level opens its menus again, and a server that reopens one after a
     /// refusal gets no second answer.
@@ -664,15 +619,16 @@ impl ScriptMenus {
         None
     }
 
-    /// Pick `i` of the open menu's list (`scriptMenuResponse`, then
+    /// Response `i` of the open menu (`scriptMenuResponse`, then
     /// `close self`).
+    #[cfg(any(test, feature = "testing"))]
     pub fn choose(&mut self, i: usize, gs: &Gamestate) -> Option<String> {
         let r = self.open.as_ref()?.responses.get(i)?.clone();
         self.answer(&r, gs)
     }
 
-    /// Esc: a drawn menu runs its `onEsc`; the list answers its `onEsc`
-    /// response and closes.
+    /// Esc: a drawn menu runs its `onEsc`; one without a layout answers its
+    /// `onEsc` response and closes.
     pub fn escape(&mut self, gs: &Gamestate) -> Vec<String> {
         let Some(open) = self.open.as_ref() else {
             return Vec::new();
@@ -699,18 +655,12 @@ impl ScriptMenus {
             return false;
         };
         if open.layout.is_none() {
-            return match key {
-                MenuKey::Escape => {
-                    out.extend(self.escape(gs));
-                    true
-                }
-                MenuKey::Char(c @ b'1'..=b'9') => {
-                    out.extend(self.choose(usize::from(c - b'1'), gs));
-                    true
-                }
-                _ => false,
-            };
-        };
+            let esc = key == MenuKey::Escape;
+            if esc {
+                out.extend(self.escape(gs));
+            }
+            return esc;
+        }
         let name = open.name.clone();
         if self.edit_key(key, gs, out) {
             return true;
@@ -779,8 +729,7 @@ impl ScriptMenus {
     pub fn item_visible(&self, it: &LayoutItem) -> bool {
         it.dynamic_flags & WINDOW_VISIBLE != 0
             && (it.dvar_flags & 0xc == 0 || self.dvar_enabled(it, 4))
-            && (it.exps.visible.is_empty()
-                || menuexp::truth(&it.exps.visible, &Ctx(self)).unwrap_or(false))
+            && (it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, &Ctx(self)))
     }
 
     /// `Item_SetFocus`'s test, for the item kinds that keep a rect: a
@@ -991,7 +940,7 @@ impl ScriptMenus {
     pub fn rect(&self, it: &LayoutItem, layout: &Layout) -> ([f32; 4], [i32; 2]) {
         let env = Ctx(self);
         let e = &it.exps;
-        let f = |s: &vcod_cod4::assets::ui::Statement| menuexp::float(s, &env).unwrap_or(0.0);
+        let f = |s: &vcod_cod4::assets::ui::Statement| menuexp::float(s, &env);
         let mut r = it.rect;
         if !e.rect_x.is_empty() {
             r[0] = f(&e.rect_x) + layout.rect[0];
@@ -1461,28 +1410,6 @@ pub fn fallback() -> HashMap<String, ScriptMenu> {
     .collect()
 }
 
-/// A response as the list shows it: the team's name, a class's.
-pub fn label(response: &str) -> String {
-    match response {
-        "allies" => "Marines".into(),
-        "axis" => "OpFor".into(),
-        "autoassign" => "Auto-assign".into(),
-        "spectator" => "Spectator".into(),
-        r => {
-            let base = r.split(',').next().unwrap_or(r);
-            let base = base.strip_suffix("_mp").unwrap_or(base);
-            match base.strip_prefix("custom") {
-                Some(n) => format!("Custom class {n}"),
-                None => {
-                    let mut c = base.chars();
-                    c.next()
-                        .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
-                }
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1579,8 +1506,6 @@ mod tests {
         assert!(m.command(b"t 8", &gs).is_empty());
         assert_eq!(m.escape(&gs), ["mr 16 8 back"]);
         assert!(m.open().is_none());
-        assert_eq!(label("heavygunner_mp,0"), "Heavygunner");
-        assert_eq!(label("custom2,0"), "Custom class 2");
     }
 
     /// `statset` writes the client's own stats (the class slots, 256..279)

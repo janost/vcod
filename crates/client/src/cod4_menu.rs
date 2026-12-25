@@ -9,9 +9,7 @@
 //! a front-end owner draw its value at `textalignx` / `y` off its rect, a
 //! slider its bar and thumb, a list box its rows (`Item_ListBox_Paint`)
 //! (docs/research/cod4-hud.md 12.4); an option vcod has no cvar for draws
-//! in the menu's `disableColor`. A menu without a layout, or with an expression
-//! vcod does not evaluate, is a numbered list of its responses: 1-9 pick,
-//! Esc backs out.
+//! in the menu's `disableColor`.
 
 use vcod_cod4::assets::ui::TypeData;
 use vcod_cod4::menuexp;
@@ -26,15 +24,9 @@ use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 use crate::play::cod4_menus::controls::{SCROLL, UI_MAPPREVIEW, list_rows};
-use crate::play::cod4_menus::{OpenMenu, ScriptMenus, label, placed};
+use crate::play::cod4_menus::{OpenMenu, ScriptMenus, placed};
 use crate::voice_meter::UI_RECORDLEVEL;
 
-/// The list's left edge, first line and line step on the 640x480 grid,
-/// and its text scale.
-const LEFT: f32 = 200.0;
-const TOP: f32 = 140.0;
-const STEP: f32 = 24.0;
-const SCALE: f32 = 0.4;
 /// The cursor's size on the 640x480 grid, drawn full screen
 /// (`UI_Refresh`, `ui_cursor`).
 const CURSOR: f32 = 32.0;
@@ -60,15 +52,9 @@ pub(crate) fn paint(
     cursor: bool,
 ) -> (Vec<HudQuad>, Vec<(String, [f32; 2])>) {
     let mut texts = Vec::new();
-    let Some(open) = menus.open() else {
+    let Some(open) = menus.open().filter(|o| o.layout.is_some()) else {
         return (Vec::new(), texts);
     };
-    if open.layout.is_none() {
-        let font = a
-            .fonts
-            .pick(1, SCALE, &ScreenPlacement::cod4(size.0, size.1));
-        return (list(open, font, size), texts);
-    }
     let sp = ScreenPlacement::cod4(size.0, size.1);
     let mut out = Vec::new();
     let env = menus.env();
@@ -78,7 +64,7 @@ pub(crate) fn paint(
             continue;
         };
         let top = std::ptr::eq(m, open);
-        if layout.visible.is_empty() || menuexp::truth(&layout.visible, &env).unwrap_or(false) {
+        if layout.visible.is_empty() || menuexp::truth(&layout.visible, &env) {
             for (i, it) in layout.items.iter().enumerate() {
                 if menus.item_visible(it) {
                     let at = Drawn { open: m, i, top };
@@ -123,13 +109,13 @@ fn item(
     let env = menus.env();
     let mut fore = it.fore_color;
     if !it.exps.forecolor_a.is_empty() {
-        fore[3] = menuexp::float(&it.exps.forecolor_a, &env).unwrap_or(0.0);
+        fore[3] = menuexp::float(&it.exps.forecolor_a, &env);
     }
     let (rect, align) = menus.rect(it, layout);
     let material = if it.style == 5 {
         it.dvar.as_deref().and_then(|d| env_dvar(menus, d))
     } else if !it.exps.material.is_empty() {
-        menuexp::string(&it.exps.material, &env).ok()
+        Some(menuexp::string(&it.exps.material, &env))
     } else {
         it.background.clone()
     }
@@ -369,7 +355,7 @@ pub(crate) fn hud_item(
 fn item_text(it: &LayoutItem, env: &impl menuexp::Env, menus: &ScriptMenus) -> Option<String> {
     match (&it.text, it.exps.text.is_empty(), &it.dvar) {
         (Some(t), _, _) => Some(t.clone()),
-        (None, false, _) => Some(menuexp::string(&it.exps.text, env).unwrap_or_default()),
+        (None, false, _) => Some(menuexp::string(&it.exps.text, env)),
         (None, true, Some(d)) => Some(env_dvar(menus, d).unwrap_or_default()),
         (None, true, None) => None,
     }
@@ -763,42 +749,6 @@ fn window(
     for e in edges {
         pic(*e, c, "white".into(), out);
     }
-}
-
-/// The numbered list of a menu vcod does not draw.
-fn list(open: &OpenMenu, font: &Font, size: (f32, f32)) -> Vec<HudQuad> {
-    let sp = ScreenPlacement::cod4(size.0, size.1);
-    let mut out = Vec::new();
-    let lines = open.responses.len().min(9);
-    let (x, w) = sp.axis(0, LEFT, 640.0 - 2.0 * LEFT, 0);
-    let (y, h) = sp.axis(1, TOP - STEP, STEP * (lines as f32 + 2.5), 0);
-    out.push(HudQuad::rect([x, y, w, h], [0.0, 0.0, 0.0, 0.7], "white"));
-    let px = SCALE / font.unit_scale() * sp.virtual_to_real[1];
-    let line = |row: f32, text: &str, rgba: [f32; 4], out: &mut Vec<HudQuad>| {
-        let (lx, _) = sp.axis(0, LEFT + 12.0, 0.0, 0);
-        let (ly, _) = sp.axis(1, TOP + STEP * row, 0.0, 0);
-        font::layout(font, text, lx, ly, px, rgba, out);
-    };
-    line(
-        0.0,
-        &format!("{} (list, 1-9 to pick)", open.name),
-        [1.0, 0.8, 0.4, 1.0],
-        &mut out,
-    );
-    for (i, r) in open.responses.iter().take(9).enumerate() {
-        line(
-            i as f32 + 1.0,
-            &format!("{}. {}", i + 1, label(r)),
-            [1.0; 4],
-            &mut out,
-        );
-    }
-    let esc = match open.esc.as_deref() {
-        Some(r) => format!("Esc: {}", label(r)),
-        None => "Esc: close".into(),
-    };
-    line(lines as f32 + 1.0, &esc, [0.7, 0.7, 0.7, 1.0], &mut out);
-    out
 }
 
 #[cfg(test)]
