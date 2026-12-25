@@ -523,6 +523,8 @@ fn cod4_the_console_latches_until_the_spawn() {
         assert_eq!(console(&mut sv, line), says);
         assert_eq!(sv.cvar(name), before);
     }
+    assert_eq!(console(&mut sv, "set sv_fps 40"), "");
+    assert_eq!(sv.cvar("sv_fps"), "40");
 }
 
 /// The lines around it still run. A `wait` holds what follows for a frame.

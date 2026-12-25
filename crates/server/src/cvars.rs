@@ -75,6 +75,8 @@ pub mod flag {
     /// level load clears it (cod11-map-cycle.md 5.5.2, "The 0x2000 flag").
     /// CoD2's 0x400 here (cod2-protocol.md 15.4.1.5).
     pub const SCRIPT_SERVERINFO: u16 = 0x2000;
+    /// vcod's own: a cvar without effect whose set the console refuses.
+    pub const FIXED: u16 = 0x8000;
     /// What `Cvar_InfoString` of the serverinfo takes, and `cvarlist`'s `S`
     /// (1.5b 0x8094623, 0x8073c11).
     pub const ANY_SERVERINFO: u16 = SERVERINFO | SCRIPT_SERVERINFO;
@@ -136,6 +138,12 @@ struct Cvar {
 }
 
 impl Cvar {
+    fn fixed(&self) -> Option<String> {
+        (self.flags & flag::FIXED != 0)
+            .then(|| no_effect(Game::Cod1, &self.name))?
+            .map(|line| line + "\n")
+    }
+
     /// What a write that changes the value ORs into the modified flags.
     fn modified_bits(&self) -> u16 {
         self.flags | if self.mirrored { flag::MIRRORED } else { 0 }
@@ -353,6 +361,9 @@ impl Cvars {
             cv.register(name, value);
             cv.add_flags(name, flag::parse(flags));
         }
+        for name in registry::FIXED {
+            cv.add_flags(name, flag::FIXED);
+        }
         let systeminfo: &[&str] = if uo { registry::SYSTEMINFO_V22 } else { &[] };
         if v6 {
             for name in registry::SYSTEMINFO_V6.iter().chain(systeminfo) {
@@ -550,6 +561,9 @@ impl Cvars {
             return Some(msg);
         }
         let c = self.var(name)?;
+        if let Some(line) = c.fixed() {
+            return Some(line);
+        }
         let why = if c.flags & flag::ROM != 0 {
             "read only"
         } else if c.flags & flag::INIT != 0 {
@@ -607,6 +621,9 @@ impl Cvars {
             self.set(name, value);
             return ConsoleSet::Applied;
         };
+        if let Some(line) = c.fixed() {
+            return ConsoleSet::Refused(line);
+        }
         if c.flags & flag::ROM != 0 {
             return ConsoleSet::Refused(format!("{name} is read only.\n"));
         }

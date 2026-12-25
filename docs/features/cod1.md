@@ -424,6 +424,7 @@ Client:
 
 Server:
 
+- `sv_fps` cannot be changed: the server always runs 20 frames a second.
 - rcon is refused until `--set rconPassword=...`.
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,
   `clientkick`, `kick`, `banUser`, `banClient`, `dumpuser`, `serverinfo`,

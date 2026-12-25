@@ -173,7 +173,7 @@ Bots play every stock gametype and crew the vehicles
 
 Everything under [cod1.md](cod1.md#missing-compared-to-retail) applies:
 no listen server, no PunkBuster, no levelshots, the UI DLL ignored, no
-authorize server, rcon's subset.
+authorize server, rcon's subset, `sv_fps` fixed at 20.
 
 - Audio has had little checking by ear, tank engines included.
 - A deployed LMG's view stays at the eye; UO's pulls it 19 units back

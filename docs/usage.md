@@ -156,7 +156,8 @@ The server warns once the level is up of each `--set` that does nothing:
 a name that no cvar, stock config or script has, with the nearest one that
 exists (`g_pasword`: `g_password`), and a cvar that vcod keeps for queries
 and does not act on. A `set` of the latter from the console or rcon gets
-the same line.
+the same line, and one of `sv_fps` on CoD1, UO and CoD2, whose servers always
+run 20 frames a second, is refused with it.
 
 Common ones:
 

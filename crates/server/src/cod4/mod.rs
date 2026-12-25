@@ -579,7 +579,7 @@ impl Cod4Server {
         // 1.7's flags, not CoD1's, decide what the console refuses.
         {
             use crate::cvars::flag;
-            cvars.clear_flags(flag::ROM | flag::INIT | flag::LATCH | flag::CHEAT);
+            cvars.clear_flags(flag::ROM | flag::INIT | flag::LATCH | flag::CHEAT | flag::FIXED);
         }
         cvars.remirror(&PROTOCOL_17.cs, oob::MIRRORED);
         // 1.7's archived dvars, not the CoD1 table's (`writeconfig`).

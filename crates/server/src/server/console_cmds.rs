@@ -1551,6 +1551,11 @@ mod tests {
             );
         }
         assert_eq!(
+            ask(&mut sv, "sv_fps 30"),
+            "print\nsv_fps has no effect: the server always runs 20 frames a second\n"
+        );
+        assert!(ask(&mut sv, "sv_fps").contains(" is:\"20^7\""));
+        assert_eq!(
             ask(&mut sv, "set net_port 5"),
             "print\nnet_port has no effect now: start the server with `--set net_port=`\n"
         );
