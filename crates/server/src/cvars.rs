@@ -398,6 +398,21 @@ impl Cvars {
         self.var(name).map_or("", |c| c.value.as_str())
     }
 
+    /// Retail's `cvar_t.integer`; 0 for a name that is not set.
+    pub fn int(&self, name: &str) -> i32 {
+        vcod_common::text::atoi(self.get(name))
+    }
+
+    /// Retail's `cvar_t.value`; 0 for a name that is not set.
+    pub fn float(&self, name: &str) -> f32 {
+        vcod_common::text::atof(self.get(name)) as f32
+    }
+
+    /// A switch: [`Cvars::int`] is not 0.
+    pub fn on(&self, name: &str) -> bool {
+        self.int(name) != 0
+    }
+
     /// `Cvar_Command`'s view of one cvar: the registration spelling, the
     /// value and the default. `None` when no such cvar exists.
     pub fn lookup(&self, name: &str) -> Option<(&str, &str, &str)> {
@@ -1144,6 +1159,28 @@ mod tests {
         assert_eq!(cs[223], "GAME_ALLIES");
         assert_eq!(cs[160], "g_TeamName_Axis");
         assert_eq!(cs[224], "GAME_AXIS");
+    }
+
+    #[test]
+    fn a_number_reads_as_c_reads_it() {
+        let mut cv = Cvars::new();
+        for (text, int, float) in [
+            ("30.5", 30, 30.5),
+            (" 16 drops", 16, 16.0),
+            ("-3", -3, -3.0),
+            ("00", 0, 0.0),
+            ("0.5", 0, 0.5),
+            ("yes", 0, 0.0),
+            ("", 0, 0.0),
+        ] {
+            cv.set("x", text);
+            assert_eq!(
+                (cv.int("x"), cv.float("x"), cv.on("x")),
+                (int, float, int != 0),
+                "{text:?}"
+            );
+        }
+        assert_eq!(cv.int("unset"), 0);
     }
 
     /// The shapes are `default_mp.cfg`'s own: tab-separated binds, a quoted

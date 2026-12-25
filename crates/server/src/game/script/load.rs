@@ -481,13 +481,7 @@ impl ScriptRuntime {
         }
         // `Scr_Init` takes `developer` at the load (coduo_lnxded 0x80714f1): below 1 a runtime
         // error does not end its thread, and `scriptUsage` has no sources (cod_lnxded 0x81613b0).
-        let developer = host
-            .cvars
-            .get("developer")
-            .trim()
-            .parse::<i32>()
-            .unwrap_or(0)
-            != 0;
+        let developer = host.cvars.on("developer");
         vm.set_recover_errors(!developer);
         host.missiles.uo = profile.missiles.uo;
         host.missiles.falls = profile.missiles.falls;

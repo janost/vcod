@@ -151,7 +151,7 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
     let harc = script_float(host, cx, id, "harc");
     let world = host.world.clone();
     let tex_scroll = crate::game::builtins::cvar::atof(host.cvars.get("g_vehicleTexScrollScale"));
-    let horns = host.cvars.get("g_vehicleHorns") != "0";
+    let horns = host.cvars.on("g_vehicleHorns");
     let bmodel = host
         .vehicles
         .live

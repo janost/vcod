@@ -1424,8 +1424,8 @@ impl Cod2Level {
             tr.hit_location,
             time_offset,
         );
-        let ff = self.rt.host.cvars.get("scr_friendlyfire");
-        let friendly = !matches!(ff, "" | "0") || !self.same_team(victim, attacker);
+        let friendly =
+            self.rt.host.cvars.on("scr_friendlyfire") || !self.same_team(victim, attacker);
         if dflags & DFLAG_PENETRATION != 0 && friendly {
             self.bullet_extended(
                 attacker,

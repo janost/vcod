@@ -288,7 +288,7 @@ impl Server {
         self.game.gametype_seen = Some(cvars.get("g_gametype").to_string());
         self.game.fs = Some(fs.clone());
         // `sv_pure`: retail's default 1, a `--set` over it, kept across levels.
-        let pure = cvars.get("sv_pure").trim().parse::<i32>().unwrap_or(0) != 0;
+        let pure = cvars.on("sv_pure");
         if let Some(cs0) = self.core.configstrings.get_mut(0) {
             *cs0 = configstrings::with_sv_pure(cs0, pure);
         }
@@ -569,7 +569,7 @@ impl Server {
             self.core.masters.set(i, value);
         }
         match lower.as_str() {
-            "dedicated" => self.game.dedicated = value.trim().parse().unwrap_or(0),
+            "dedicated" => self.game.dedicated = vcod_common::text::atoi(value),
             "rconpassword" => self.game.rcon_password = value.to_string(),
             "sv_maprotation" => self.game.sv_map_rotation = value.to_string(),
             "sv_hostname" => {

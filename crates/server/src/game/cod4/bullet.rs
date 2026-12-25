@@ -188,10 +188,7 @@ impl Cod4Level {
             .body()
             .map_or(0, |s| self.rt.host.cod4().clients[s].perks);
         if perks & PERK_BULLET_PENETRATION != 0 {
-            let m = crate::game::builtins::cvar::atof(
-                self.rt.host.cvars.get("perk_bulletPenetrationMultiplier"),
-            );
-            depth * if m == 0.0 { 2.0 } else { m }
+            depth * self.rt.host.cvars.float("perk_bulletPenetrationMultiplier")
         } else {
             depth
         }
