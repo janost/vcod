@@ -306,19 +306,25 @@ impl Cod4Input {
                 ads: button::ADS_MODE,
             },
         );
-        let sprint = self.keys.held(Action::Sprint) || self.keys.held(Action::BreathSprint);
-        if sprint && !self.keys.held(Action::Back) {
+        if self.sprints() {
             b |= button::SPRINT;
         }
         b
     }
 
-    /// 127 a held key, opposite keys cancel; nothing while a menu holds the keys.
+    fn sprints(&self) -> bool {
+        let key = self.keys.held(Action::Sprint) || self.keys.held(Action::BreathSprint);
+        key && !self.keys.held(Action::Back)
+    }
+
+    /// 127 a held key, opposite keys cancel; nothing while a menu holds the keys. A sprint holds
+    /// the turn keys off the strafe (`iw3mp.exe` 0x463307).
     pub fn moves(&self, talking: bool) -> [i8; 2] {
         if talking {
             return [0; 2];
         }
-        self.keys.move_axes()
+        self.keys
+            .move_axes(self.keys.held(Action::Strafe) && !self.sprints())
     }
 }
 
@@ -705,5 +711,12 @@ mod tests {
         assert_eq!(i.buttons(0, false), 0);
         assert_eq!(i.moves(false), [0, 0]);
         assert_eq!(i.moves(true), [0, 0]);
+
+        let mut i = Cod4Input::default();
+        i.key(Action::Strafe, true);
+        i.key(Action::TurnRight, true);
+        assert_eq!(i.moves(false), [0, 127]);
+        i.key(Action::Sprint, true);
+        assert_eq!(i.moves(false), [0, 0], "a sprint holds the turn keys off");
     }
 }

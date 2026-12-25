@@ -84,16 +84,16 @@ Give vcod the key one of three ways:
   spaces and case don't matter; anything past the 16th is ignored), for
   whichever game the install is.
 - CoD 1.1 and 1.5 only: the retail file `main/codkey`, which the 1.1
-  installer writes. 1.5, UO, CoD2 and CoD4 keep the key in the Windows
-  registry, which vcod does not read; use the variable or the menu there.
+  installer writes. A key saved from the menu beats it. 1.5, UO, CoD2 and
+  CoD4 keep the key in the Windows registry, which vcod does not read; use
+  the variable or the menu there.
 - The game's own CD key menu: Verify checks the key against the check
   characters as retail does, and a valid key serves at once, ahead of the
-  other two.
-  On CoD 1.1 Verify also writes `main/codkey`, as retail does. The other
-  games' menus write where retail writes the registry; vcod saves the key
-  in its own config directory instead (`$XDG_CONFIG_HOME/vcod/cdkeys`,
-  else `~/.config/vcod/cdkeys`, else `%APPDATA%\vcod\cdkeys`) and reads it
-  back on the next run, after `VCOD_CDKEY` and `main/codkey`.
+  other two. vcod saves it in its own config directory
+  (`$XDG_CONFIG_HOME/vcod/cdkeys`, else `~/.config/vcod/cdkeys`, else
+  `%APPDATA%\vcod\cdkeys`), not in the registry, and reads it back on the
+  next run, after `VCOD_CDKEY` and ahead of `main/codkey`. On CoD 1.1
+  Verify also writes `main/codkey`, as retail does.
 
 With a key set, before each challenge to a server off the LAN, vcod sends
 what the retail client sends to the game's authorize host:
@@ -448,8 +448,11 @@ The keys go through the binds, as in a game, once the mouse is captured.
 `` ` `` or `~` toggles it; while it's down the game gets no keys. Up /
 Down walk history, Tab completes, Page Up / Page Down scroll. In game, a
 line without a leading `/` or `\` is chat, as in retail; vcod holds back
-one that starts with `rcon`, `rconPassword` or `rcon_password`. `;`
-separates commands.
+one that starts with `rcon`. `;` separates commands.
+
+The console, the chat field and CoD4's menu fields take the letters of
+western European layouts on CoD2 and CoD4 and ASCII on CoD1 and UO;
+Cyrillic letters cannot be typed on any game.
 
 | Command | Does |
 |---|---|
@@ -495,7 +498,7 @@ Client cvars:
 | `cl_avidemo`, `cl_forceavidemo` | `cl_avidemo <fps>` moves the clock `1000 / fps` ms a frame, whatever the frame takes, and writes each frame in a game or demo as `screenshot silent` (UO: a negative count writes JPEGs). `cl_forceavidemo 1` writes outside a game too |
 | `cg_autoscreenshot` | 1.5, UO: 1 writes `<date-time>-<name>.jpg` when the server's script calls `autoScreenshot` |
 | `scr_conspeed`, `mss_volume` | Console slide speed, master volume |
-| `r_mode`, `r_fullscreen`, `r_aaSamples`, `vc_widescreen` | [Window and fullscreen](#window-and-fullscreen) |
+| `r_mode`, `r_fullscreen`, `vc_window`, `r_aaSamples`, `vc_widescreen` | [Window and fullscreen](#window-and-fullscreen) |
 | `password`, `rconPassword`, `rconAddress` | The last two are not saved |
 | `ui_netSource`, `ui_joinGametype`, `ui_browserShow*` | The browser's filters |
 
@@ -525,13 +528,20 @@ The same goes for a file marked read-only.
   fullscreen at the monitor mode closest to the `r_mode` size (the
   desktop's size when `r_mode` names none). Wayland has no exclusive
   mode, so `2` is borderless there. Alt+Enter flips between windowed and
-  `1` and runs `vid_restart`.
+  `1` and runs `vid_restart`. While the game is in the background the
+  desktop has its own resolution back (Windows and X11).
 - `r_mode` picks retail's 13 sizes (0 is 320x240, 3 640x480, 6 1024x768,
   11 856x480, 12 1920x1200). `r_mode -1` takes `r_customwidth` x
   `r_customheight`, or keeps the window's own size while either is 0
-  (the default). `r_customwidth 3440; r_customheight 1440; r_mode -1;
+  (the default); the first start's is 1600x900, or smaller on a small
+  screen. `r_customwidth 3440; r_customheight 1440; r_mode -1;
   vid_restart` asks for a 21:9 window or, with `r_fullscreen 2`, that
   mode.
+- The next start opens the window where it was and at its last size,
+  kept in `vc_window` (`WxH+X+Y`), and full screen comes up on that
+  monitor. A size from `r_mode` or `r_custom*` wins over the kept one. A
+  maximized window's size is not kept. Wayland tells no program where its
+  window is, so there only the size is.
 - `vid_restart` applies `r_mode` and `r_fullscreen` and reloads the
   menus closed. On CoD1, 1.5 and UO these and the `r_custom*` cvars latch
   as retail's do: a set waits for `vid_restart`.

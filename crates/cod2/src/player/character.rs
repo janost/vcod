@@ -7,6 +7,7 @@ use crate::net::ClientState2;
 use crate::net::fields::CLIENT_STATE_FIELDS;
 use anyhow::{Context, Result, anyhow, bail};
 use vcod_common::asset_source::AssetSource;
+use vcod_common::text::latin1;
 
 /// The first model configstring (`G_ModelIndex`'s base; index 0 is never
 /// written). cod2-protocol.md 6.
@@ -73,10 +74,7 @@ impl Character {
     pub fn load(fs: &dyn AssetSource, name: &str) -> Result<Character> {
         let path = format!("character/{name}.gsc");
         let text = fs.read(&path).ok_or_else(|| anyhow!("{path} not found"))?;
-        parse_character(&String::from_utf8_lossy(&text), |alias| {
-            xmodel_alias(fs, alias)
-        })
-        .with_context(|| path)
+        parse_character(&latin1(&text), |alias| xmodel_alias(fs, alias)).with_context(|| path)
     }
 
     /// vcod's stand-in for a client whose state names no body yet; retail draws none. The stock
@@ -100,7 +98,7 @@ impl Character {
 pub fn xmodel_alias(fs: &dyn AssetSource, name: &str) -> Result<Vec<String>> {
     let path = format!("xmodelalias/{name}.gsc");
     let text = fs.read(&path).ok_or_else(|| anyhow!("{path} not found"))?;
-    let names: Vec<String> = String::from_utf8_lossy(&text)
+    let names: Vec<String> = latin1(&text)
         .lines()
         .filter(|l| l.contains('='))
         .filter_map(quoted)
@@ -116,7 +114,7 @@ pub fn xmodel_alias(fs: &dyn AssetSource, name: &str) -> Result<Vec<String>> {
 pub fn mptype_characters(fs: &dyn AssetSource, name: &str) -> Result<Vec<String>> {
     let path = format!("mptype/{name}.gsc");
     let text = fs.read(&path).ok_or_else(|| anyhow!("{path} not found"))?;
-    let text = String::from_utf8_lossy(&text);
+    let text = latin1(&text);
     let main = text.split("precache()").next().unwrap_or("");
     Ok(main
         .lines()

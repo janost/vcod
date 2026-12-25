@@ -16,6 +16,7 @@ use vcod_common::net::netchan::{Netchan, scramble_client_ops};
 use vcod_common::text::client_command_bytes;
 
 use super::*;
+use vcod_common::text::latin1;
 
 pub(super) static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod4/tests/fixtures/net");
@@ -39,7 +40,7 @@ pub(super) fn side(lines: &[Line]) -> Side {
                     Op::ServerCommand { sequence, text } => {
                         commands
                             .entry(*sequence)
-                            .or_insert((last_time, String::from_utf8_lossy(text).into_owned()));
+                            .or_insert((last_time, latin1(text)));
                     }
                     Op::Snapshot(i) => last_time = s.client.snapshots[*i].server_time.raw(),
                     _ => {}
@@ -206,7 +207,7 @@ impl Probe {
         self.parser
             .server_commands
             .values()
-            .map(|t| String::from_utf8_lossy(t).into_owned())
+            .map(|t| latin1(t))
             .collect()
     }
 
@@ -215,9 +216,7 @@ impl Probe {
         self.parser
             .gamestate
             .as_ref()
-            .map_or_else(String::new, |g| {
-                String::from_utf8_lossy(g.configstring(i)).into_owned()
-            })
+            .map_or_else(String::new, |g| latin1(g.configstring(i)))
     }
 
     /// The `sv_serverid` of the gamestate it holds.
@@ -263,13 +262,17 @@ impl Probe {
             format!("getchallenge 0 \"{}\"", vcod_cod4::net::conn::KEY_HASH).as_bytes(),
             now,
         );
-        let text = String::from_utf8_lossy(&reply[0][4..]).into_owned();
+        let text = latin1(&reply[0][4..]);
         self.challenge = text.split_whitespace().nth(1).unwrap().parse().unwrap();
         let ui = format!(
             "\\cg_predictItems\\1\\cl_punkbuster\\0\\cl_anonymous\\0\\color\\4\\head\\default\\model\\multi\\snaps\\20\\rate\\25000\\name\\{}\\protocol\\6\\challenge\\{}\\qport\\{}",
             self.name, self.challenge, self.qport
         );
-        self.oob(sv, format!("connect \"{ui}\"").as_bytes(), now);
+        self.oob(
+            sv,
+            &vcod_common::text::latin1_bytes(&format!("connect \"{ui}\"")),
+            now,
+        );
         let stats = vcod_cod4::net::stats::Stats::fresh();
         for idx in 0..vcod_cod4::net::stats::STAT_PACKETS {
             let mut p = b"stats\0".to_vec();
@@ -715,12 +718,22 @@ pub(super) fn bare_joined(n: usize) -> (Cod4Server, Vec<Probe>, Instant) {
     sv.set_cvar("sv_pure", "0");
     sv.load(None).unwrap();
     let mut probes: Vec<Probe> = (0..n)
-        .map(|i| Probe::new(["target", "shooter"][i], i as u32, 28961 + i as u16, 0, &[]))
+        .map(|i| {
+            Probe::new(
+                ["t\u{f6}rget", "shooter"][i],
+                i as u32,
+                28961 + i as u16,
+                0,
+                &[],
+            )
+        })
         .collect();
     let mut now = Instant::now();
     super::vote_tests::run_ms(&mut sv, &mut probes, &mut now, 2_000);
-    for c in &sv.core.clients[..n] {
-        assert_eq!(c.as_ref().unwrap().state, State::Active);
+    for (c, p) in sv.core.clients.iter().zip(&probes) {
+        let c = c.as_ref().unwrap();
+        assert_eq!(c.state, State::Active);
+        assert!(c.link.userinfo.contains(p.name), "{:?}", c.link.userinfo);
     }
     (sv, probes, now)
 }

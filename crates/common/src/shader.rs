@@ -1712,7 +1712,7 @@ impl ShaderLib {
         // every directory: effects keep theirs in fxshaders/
         for path in fs.list("", ".shader") {
             let Some(raw) = fs.read(&path) else { continue };
-            let text = String::from_utf8_lossy(&raw);
+            let text = crate::text::latin1(&raw);
             for (name, body) in split_blocks(&text) {
                 // glued `}{` continuation blocks carry no name of their own
                 if name.is_empty() {
@@ -3214,7 +3214,7 @@ textures/sfx/test_water
         let good =
             format!("{SAMPLE}\nnoisy\n{{\n{{\nmap a.tga\nrgbGen wave noise 0 1 0 1e30\n}}\n}}\n");
         crate::testing::fuzz("shader", good.as_bytes(), 3000, |b| {
-            let text = String::from_utf8_lossy(b);
+            let text = crate::text::latin1(b);
             for (name, body) in split_blocks(&text) {
                 let sh = parse_shader(&name, &body, &mut WarnSet::new());
                 // What a frame evaluates of a stage at a time.

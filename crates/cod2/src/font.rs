@@ -84,7 +84,7 @@ pub fn parse(bytes: &[u8]) -> Result<Font> {
         let Some(end) = tail.iter().position(|&b| b == 0) else {
             bail!("unterminated string at {o:#x}");
         };
-        Ok(String::from_utf8_lossy(&tail[..end]).into_owned())
+        Ok(vcod_common::text::latin1(&tail[..end]))
     };
     let name = cstr(u32_at(0) as usize)?;
     let pixel_height = u32_at(4) as i32;

@@ -126,7 +126,7 @@ impl HitLocTable {
             );
             return HitLocTable::default();
         };
-        match HitLocTable::parse(&String::from_utf8_lossy(&bytes)) {
+        match HitLocTable::parse(&vcod_common::text::latin1(&bytes)) {
             Ok(t) => t,
             Err(e) => {
                 log::error!("{HITLOC_TABLE_PATH}: {e}; every hit location does full damage");

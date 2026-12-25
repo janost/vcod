@@ -26,9 +26,8 @@ impl Game {
                 .flatten()
                 .flatten()
                 .map(|e| {
-                    let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
                     let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-                    (name, is_dir, e.path())
+                    (name, e.path().is_dir(), e.path())
                 })
                 .collect()
         };
@@ -182,6 +181,13 @@ mod tests {
         assert_eq!(Game::detect(root.path()), Game::Cod1);
         let root = install(&["MAIN/IW_07.IWD"], &[]);
         assert_eq!(Game::detect(root.path()), Game::Cod2);
+        #[cfg(unix)]
+        for (dir, want) in [("zone", Game::Cod4), ("main", Game::Cod2)] {
+            let disk = install(&["zone/x.ff", "main/iw_00.iwd"], &[]);
+            let root = install(&[], &[]);
+            std::os::unix::fs::symlink(disk.path().join(dir), root.path().join(dir)).unwrap();
+            assert_eq!(Game::detect(root.path()), want, "{dir}/ is a symlink");
+        }
     }
 
     #[test]

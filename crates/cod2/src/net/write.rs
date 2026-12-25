@@ -265,7 +265,7 @@ mod tests {
                         }
                     }
                     Dir::ToServer => {
-                        let t = String::from_utf8_lossy(pl);
+                        let t = vcod_common::text::latin1(pl);
                         if let Some(ui) = t.strip_prefix("connect \"") {
                             let q = oob::info_value_for_key(ui.trim_end_matches('"'), "qport")
                                 .unwrap()

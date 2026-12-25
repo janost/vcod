@@ -40,6 +40,8 @@ pub struct MouseLook {
     /// The frame's `frame_msec` (0x142f608): ms since the last cmd's
     /// frame, capped at 200.
     pub frame_ms: i32,
+    /// CoD4 rounds a move count (`fistp`, iw3mp.exe 0x4635f5, 0x46379c); the others truncate it.
+    pub rounds: bool,
 }
 
 impl Default for MouseLook {
@@ -54,6 +56,7 @@ impl Default for MouseLook {
             freelook: true,
             accel: 0.0,
             frame_ms: 0,
+            rounds: false,
         }
     }
 }
@@ -96,7 +99,7 @@ impl MouseLook {
 
     /// `CL_MouseMove`: under `strafe` the horizontal motion goes to `rightmove` through `m_side`,
     /// and without `cl_freelook` or `mlook`, or under `strafe`, the vertical one to `forwardmove`
-    /// through `m_forward`, each truncated (`_ftol`, 0x538be0).
+    /// through `m_forward`, each truncated (`_ftol`, 0x538be0) or rounded.
     pub fn moves(
         &self,
         dx: f32,
@@ -107,16 +110,20 @@ impl MouseLook {
         strafe: bool,
     ) -> MouseMove {
         let (mx, my) = self.scaled(dx, dy, zoom, mounted);
+        let count = |v: f32| match self.rounds {
+            true => v.round_ties_even() as i32,
+            false => v as i32,
+        };
         let mut out = MouseMove::default();
         if strafe {
-            out.side = (mx * self.m_side) as i32;
+            out.side = count(mx * self.m_side);
         } else {
             out.turn[1] = -mx * self.m_yaw;
         }
         if (mlook || self.freelook) && !strafe {
             out.turn[0] = my * self.m_pitch;
         } else {
-            out.forward = -((my * self.m_forward) as i32);
+            out.forward = -count(my * self.m_forward);
         }
         out
     }
@@ -139,6 +146,40 @@ impl Default for AngleSpeeds {
             anglespeedkey: 1.5,
         }
     }
+}
+
+impl AngleSpeeds {
+    /// `CL_AdjustAngles` (CoDMP.exe 0x40ade0, CoD2 Mac 0x1895bc, iw3mp.exe 0x462ff0): `[pitch, yaw]`
+    /// degrees in `frame_ms` (`cls.frametime`). A key counts its whole frame; retail's
+    /// `CL_KeyState` weighs the part of it the key was down.
+    fn turn(self, down: &HashSet<Action>, frame_ms: i32) -> [f32; 2] {
+        let mut speed = frame_ms as f32;
+        if down.contains(&Action::Ads) {
+            speed *= self.anglespeedkey;
+        }
+        let speed = speed * 0.001;
+        let key = |a: Action| if down.contains(&a) { 1.0f32 } else { 0.0 };
+        let mut turn = [0.0f32; 2];
+        if !down.contains(&Action::Strafe) {
+            turn[1] = (key(Action::TurnLeft) - key(Action::TurnRight)) * self.yaw * speed;
+        }
+        turn[0] = (key(Action::LookDown) - key(Action::LookUp)) * self.pitch * speed;
+        turn
+    }
+}
+
+/// `CL_KeyMove`'s `[forwardmove, rightmove]`, 127 a held key, `+right` and `+left` too when
+/// `turns_strafe`; then `CL_MouseMove`'s counts. Each step clamps to a signed byte
+/// (CoDMP.exe 0x40af20..0x40af5e, 0x40b412, 0x40b5d9; CoD2 Mac 0x18996e).
+fn move_axes(down: &HashSet<Action>, turns_strafe: bool, mouse: [i32; 2]) -> [i8; 2] {
+    let key = |a: Action| 127 * i32::from(down.contains(&a));
+    let mut right = key(Action::Right) - key(Action::Left);
+    if turns_strafe {
+        right += key(Action::TurnRight) - key(Action::TurnLeft);
+    }
+    let byte = |v: i32| v.clamp(-128, 127);
+    let keys = [key(Action::Forward) - key(Action::Back), byte(right)];
+    std::array::from_fn(|i| byte(keys[i] + mouse[i]) as i8)
 }
 
 /// `CL_MouseEvent`'s two motion slots (CoDMP.exe 0x40b240): a frame takes its own slot, or with
@@ -336,6 +377,8 @@ pub struct KeyState<S> {
     /// `cg.time` at the last select, cycle key or respawn.
     selected_at: i32,
     spawn: Option<S>,
+    /// The mouse's `[forwardmove, rightmove]` counts the next cmd takes.
+    pub mouse_axes: [i32; 2],
 }
 
 impl<S> Default for KeyState<S> {
@@ -350,6 +393,7 @@ impl<S> Default for KeyState<S> {
             time: 0,
             selected_at: 0,
             spawn: None,
+            mouse_axes: [0; 2],
         }
     }
 }
@@ -510,16 +554,25 @@ impl<S: Copy + PartialEq> KeyState<S> {
         b
     }
 
-    /// `forwardmove` and `rightmove`: 127 a held key, opposite keys cancel.
-    pub fn move_axes(&self) -> [i8; 2] {
-        let axis = |plus: Action, minus: Action| {
-            let (p, m) = (self.down.contains(&plus), self.down.contains(&minus));
-            127 * i8::from(p) - 127 * i8::from(m)
-        };
-        [
-            axis(Action::Forward, Action::Back),
-            axis(Action::Right, Action::Left),
-        ]
+    /// `forwardmove` and `rightmove`, `+right` and `+left` in the second when `turns_strafe`.
+    pub fn move_axes(&self, turns_strafe: bool) -> [i8; 2] {
+        move_axes(&self.down, turns_strafe, self.mouse_axes)
+    }
+
+    /// `[pitch, yaw]` degrees the turn keys turn the view in `frame_ms`.
+    pub fn turn_keys(&self, frame_ms: i32, speeds: AngleSpeeds) -> [f32; 2] {
+        speeds.turn(&self.down, frame_ms)
+    }
+
+    /// Whether `+mlook` and `+strafe` are held, which `CL_MouseMove` reads.
+    pub fn mlook_strafe(&self) -> (bool, bool) {
+        (self.held(Action::MLook), self.held(Action::Strafe))
+    }
+
+    /// Keeps a [`MouseMove`]'s move counts for the next cmd.
+    pub fn mouse_counts(&mut self, m: MouseMove) {
+        self.mouse_axes[0] += m.forward;
+        self.mouse_axes[1] += m.side;
     }
 }
 
@@ -840,23 +893,9 @@ impl PlayInput {
         self.mouse_axes[1] += m.side;
     }
 
-    /// `CL_AdjustAngles` (CoDMP.exe 0x40ade0), first in every cmd, at `frame_ms` (`cls.frametime`).
-    /// A key counts its whole frame; retail's `CL_KeyState` weighs the part of it the key was down.
-    /// The shellshock cap is the mouse's alone.
+    /// [`AngleSpeeds::turn`], first in every cmd. The shellshock cap is the mouse's alone.
     pub fn adjust_angles(&mut self, frame_ms: i32, speeds: AngleSpeeds) {
-        let ads = self.down.contains(&Action::Ads);
-        let mut speed = frame_ms as f32;
-        if ads {
-            speed *= speeds.anglespeedkey;
-        }
-        let speed = speed * 0.001;
-        let key = |a: Action| if self.down.contains(&a) { 1.0f32 } else { 0.0 };
-        let mut turn = [0.0f32; 2];
-        if !self.down.contains(&Action::Strafe) {
-            turn[1] = (key(Action::TurnLeft) - key(Action::TurnRight)) * speeds.yaw * speed;
-        }
-        turn[0] = (key(Action::LookDown) - key(Action::LookUp)) * speeds.pitch * speed;
-        for (axis, d) in turn.into_iter().enumerate() {
+        for (axis, d) in speeds.turn(&self.down, frame_ms).into_iter().enumerate() {
             let total = self.mouse_rest[axis] + d * SHORT_PER_DEG;
             let whole = total.trunc();
             self.raw_angles[axis] += whole as i32;
@@ -1050,8 +1089,6 @@ impl PlayInput {
         self.sync(held);
         let weapon = self.selected;
 
-        let axis = |pos: bool, neg: bool| (pos as i32 - neg as i32) as i8 * 127;
-
         // `CL_KeyMove` (CoDMP.exe 0x40ae90): the jump's 127 and a stance's -127 add
         // (0x40afc2..0x40b010).
         let mut wbuttons = 0u8;
@@ -1106,28 +1143,9 @@ impl PlayInput {
             buttons |= msg::BUTTON_TALK;
         }
 
-        // `CL_MouseMove` adds its counts after the keys, each clamped to a
-        // signed byte (0x40b412, 0x40b5d9).
-        let [mouse_fwd, mouse_side] = std::mem::take(&mut self.mouse_axes);
-        let byte = |v: i32| v.clamp(-128, 127) as i8;
-        let forward = axis(
-            self.down.contains(&Action::Forward),
-            self.down.contains(&Action::Back),
-        );
-        // Under `+strafe`, `+right` and `+left` add their 127 too
-        // (0x40af20..0x40af5e).
         let strafe = self.down.contains(&Action::Strafe);
-        let right = i32::from(axis(
-            self.down.contains(&Action::Right),
-            self.down.contains(&Action::Left),
-        )) + if strafe {
-            i32::from(axis(
-                self.down.contains(&Action::TurnRight),
-                self.down.contains(&Action::TurnLeft),
-            ))
-        } else {
-            0
-        };
+        let mouse = std::mem::take(&mut self.mouse_axes);
+        let [forward, right] = move_axes(&self.down, strafe, mouse);
 
         UserCmd {
             server_time,
@@ -1135,8 +1153,8 @@ impl PlayInput {
             wbuttons,
             weapon,
             angles: self.cmd_angles(),
-            forward: byte(i32::from(forward) + mouse_fwd),
-            right: byte(right + mouse_side),
+            forward,
+            right,
             up,
             ..Default::default()
         }
@@ -2131,6 +2149,12 @@ mod tests {
         assert!((m.turn[0] - 3.3).abs() < 1e-4 && m.forward == 0);
         let m = MouseLook::default().moves(-7.0, 0.0, 1.0, false, false, true);
         assert_eq!((m.turn, m.side), ([0.0, 0.0], -8));
+        let cod4 = MouseLook {
+            rounds: true,
+            ..look
+        };
+        let m = cod4.moves(-7.0, 3.0, 1.0, false, false, true);
+        assert_eq!((m.side, m.forward), (-9, -4), "CoD4 rounds -8.75 and 3.75");
 
         let mut i = synced(10);
         i.key(Action::Back, true);

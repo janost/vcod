@@ -5,7 +5,7 @@ use crate::{efx, font, weapon, xmodel};
 use vcod_common::testing::fuzz_files;
 
 fn text(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).into_owned()
+    vcod_common::text::latin1(b)
 }
 
 #[test]

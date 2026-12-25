@@ -565,7 +565,7 @@ impl BodySource {
             );
         }
         let tree =
-            vcod_common::animtree::AnimTree::parse(&String::from_utf8_lossy(&raw[ANIMTREE]))?;
+            vcod_common::animtree::AnimTree::parse(&vcod_common::text::latin1(&raw[ANIMTREE]))?;
         let mut clips = std::collections::HashMap::new();
         let mut parts = std::collections::HashMap::new();
         let names = tree

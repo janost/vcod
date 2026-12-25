@@ -1073,7 +1073,7 @@ mod tests {
     fn a_hostile_menu_source_never_panics() {
         let good = "#define A(x) x x\n#define B A(A(1))\n#ifdef B\nB\n#else\n2\n#endif\n#include \"a.h\"\n";
         crate::testing::fuzz("precompiler", good.as_bytes(), 3000, |b| {
-            run("t.menu", &String::from_utf8_lossy(b), &|_| {
+            run("t.menu", &crate::text::latin1(b), &|_| {
                 Some("#define C 3\nC".into())
             });
         });

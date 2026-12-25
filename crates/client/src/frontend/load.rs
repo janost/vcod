@@ -27,7 +27,7 @@ use crate::hud::font::UiFonts;
 /// [`MENU_LIST`] with retail's warning, and each file is tried under `cl_language`'s
 /// directory first. Returns what the files' `assetGlobalDef`s set, the last one winning.
 fn load_menus(fs: &dyn AssetSource, list: &str, language: &str, menus: &mut Vec<UiMenu>) -> Assets {
-    let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let read = |p: &str| fs.read(p).map(|b| vcod_common::text::latin1(&b));
     let text = read(list).or_else(|| {
         crate::console::log::print(&format!("^3menu file not found: {list}, using default"));
         read(MENU_LIST)

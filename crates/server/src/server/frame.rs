@@ -1410,7 +1410,7 @@ mod tests {
             sv.take_outgoing()
                 .into_iter()
                 .filter(|(to, _)| *to == addr(crate::master::DEFAULT_MASTER.port))
-                .map(|(_, p)| String::from_utf8_lossy(&p[4..]).into_owned())
+                .map(|(_, p)| vcod_common::text::latin1(&p[4..]))
                 .collect()
         };
         sv.tick(t);
@@ -1446,7 +1446,7 @@ mod tests {
                 sv.tick_frames(Instant::now(), 1);
                 for (to, p) in sv.take_outgoing() {
                     if to == master && p[4..].starts_with(b"statusResponse") {
-                        let text = String::from_utf8_lossy(&p[4..]).into_owned();
+                        let text = vcod_common::text::latin1(&p[4..]);
                         got.push((sv.svs_time_ms(), text));
                     }
                 }

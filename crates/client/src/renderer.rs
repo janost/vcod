@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -98,6 +98,7 @@ mod fx_feather;
 mod fx_pass;
 mod geometry_pool;
 pub(crate) mod gpu_caps;
+pub(crate) mod gpu_fault;
 pub(crate) mod gpu_util;
 pub(crate) mod headless;
 mod hud_pass;
@@ -374,6 +375,7 @@ pub struct Renderer {
     target: Target,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    pub(crate) faults: Arc<gpu_fault::GpuFaults>,
     /// The tables group's buffers, images and views: the lit world's
     /// records and images.
     tables: tables::Tables,
@@ -595,30 +597,6 @@ pub struct Renderer {
     gpu_groups: Option<crate::frame_prof::GpuGroups>,
 }
 
-/// The limits every renderer device asks for, the window's and the
-/// headless one's alike: wgpu's defaults with the adapter's own where a
-/// map outgrows them.
-pub(crate) fn device_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
-    let a = adapter.limits();
-    wgpu::Limits {
-        // One stage-params UBO must stay reachable through dynamic offsets,
-        // past the default 64 KiB uniform binding window.
-        max_uniform_buffer_binding_size: a.max_uniform_buffer_binding_size,
-        // A CoD4 map's reflection probes, six layers each.
-        max_texture_array_layers: a.max_texture_array_layers,
-        // A CoD4 map's static models baked at every LOD: mp_creek's
-        // vertices are 393 MB, past the default 256 MB.
-        max_buffer_size: a.max_buffer_size,
-        // The CoD4 lit world pass binds 17 images, past WebGPU's 16.
-        max_sampled_textures_per_shader_stage: a.max_sampled_textures_per_shader_stage,
-        // The image buckets and the probe cubes, one binding array each.
-        max_binding_array_elements_per_shader_stage: gpu_caps::MAX_BUCKETS + gpu_caps::MAX_PROBES,
-        // The storage tables the multi-draw records read.
-        max_storage_buffers_per_shader_stage: gpu_caps::MIN_STORAGE_BUFFERS,
-        ..Default::default()
-    }
-}
-
 impl Renderer {
     /// `hdr` is `vc_hdr`: the world draws into a float target.
     pub fn new(
@@ -659,25 +637,10 @@ impl Renderer {
         );
         let _ = crate::BACKEND.set(format!("{:?}", info.backend).to_lowercase());
 
-        gpu_caps::check_adapter(&adapter).map_err(anyhow::Error::msg)?;
+        gpu_caps::check_adapter(&instance, &adapter).map_err(anyhow::Error::msg)?;
 
-        // Timestamps feed the F3 `ssao` line's GPU times where the adapter has them.
-        let timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("vcod device"),
-            required_features: gpu_caps::required_features()
-                | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
-                | (adapter.features() & crate::frame_prof::extra_features())
-                | (adapter.features() & crate::frame_prof::frag_features())
-                | (adapter.features() & crate::frame_prof::group_features())
-                | (adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST),
-            required_limits: device_limits(&adapter),
-            experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            memory_hints: wgpu::MemoryHints::Performance,
-            trace: wgpu::Trace::Off,
-            default_queue: wgpu::QueueDescriptor::default(),
-        }))
-        .context("failed to create the wgpu device")?;
+        let (device, queue) = gpu_caps::open_device(&adapter, "vcod device")?;
+        let faults = gpu_fault::GpuFaults::watch(&device);
 
         let caps = surface.get_capabilities(&adapter);
         // With the scene's format on the swapchain, a frame with an identity
@@ -691,14 +654,15 @@ impl Renderer {
                 .find(|f| f.has_srgb_suffix())
                 .unwrap_or(caps.formats[0])
         };
+        let max = device.limits().max_texture_dimension_2d;
         let config = wgpu::SurfaceConfiguration {
             // read back for `screenshot` where the surface allows it
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | (caps.usages & wgpu::TextureUsages::COPY_SRC),
             format,
             color_space: wgpu::SurfaceColorSpace::Auto,
-            width,
-            height,
+            width: width.min(max),
+            height: height.min(max),
             present_mode: wgpu::PresentMode::AutoVsync,
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
@@ -728,9 +692,9 @@ impl Renderer {
         Ok(Self::build(
             device,
             queue,
+            faults,
             Target::Surface(surface),
             config,
-            timestamps,
             fs,
             hdr,
             textures,
@@ -743,9 +707,9 @@ impl Renderer {
     fn build(
         device: wgpu::Device,
         queue: wgpu::Queue,
+        faults: Arc<gpu_fault::GpuFaults>,
         target: Target,
         config: wgpu::SurfaceConfiguration,
-        timestamps: bool,
         fs: &dyn AssetSource,
         hdr: bool,
         textures: TextureSettings,
@@ -756,6 +720,8 @@ impl Renderer {
         let mut tables = tables::Tables::new(&device, &queue);
         let msaa_view = create_msaa_view(&device, world_format, width, height, samples);
         let depth_view = create_depth_view(&device, width, height, samples);
+        // For the F3 `ssao` line's GPU times.
+        let timestamps = device.features().contains(wgpu::Features::TIMESTAMP_QUERY);
         let ssao = crate::ssao::SsaoPass::new(
             &device,
             &queue,
@@ -813,7 +779,7 @@ impl Renderer {
         });
         let shadow_off = shadows::ReceiveOff::new(&device);
         let tex_samplers = TexSamplers::new(&device, textures.filter);
-        let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, width, height);
+        let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, 1, 1);
         let sun_shadow = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         let camera_bg = camera_bind_group(
             &device,
@@ -1080,6 +1046,7 @@ impl Renderer {
             target,
             device,
             queue,
+            faults,
             tables,
             config,
             msaa_view,

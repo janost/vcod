@@ -272,7 +272,7 @@ pub fn static_model_error(entities: &str, uo: bool) -> Option<String> {
             if let Some(axis) = scale.iter().position(|&s| s == 0.0) {
                 return Some(format!(
                     "Static model [{}] has {} scale of 0.0",
-                    String::from_utf8_lossy(name),
+                    crate::text::latin1(name),
                     ["x", "y", "z"][axis]
                 ));
             }

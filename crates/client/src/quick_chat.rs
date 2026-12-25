@@ -219,10 +219,7 @@ fn load_table(fs: &dyn AssetSource, path: &str) -> Option<VoiceChat> {
         );
         return None;
     }
-    match std::str::from_utf8(&data)
-        .map_err(|e| e.to_string())
-        .and_then(voicechat::parse)
-    {
+    match voicechat::parse(&vcod_common::text::latin1(&data)) {
         Ok(v) => Some(v),
         Err(e) => {
             log::warn!("audio: {path}: {e}");
@@ -282,7 +279,7 @@ mod tests {
         assert!(qc.on_server_command(&fs(), &cmd("l", 2, "praise"), |_| None));
     }
 
-    // Every test here injects its tables, so the fs is never read.
+    // For a test that injects its tables, so the fs is never read.
     fn fs() -> Pk3Fs {
         Pk3Fs::empty()
     }
@@ -306,6 +303,13 @@ mod tests {
             if n == 3 { Some(2) } else { None }
         }));
         assert_eq!(qc.drain(0.0).unwrap().cue.alias, "allies_snd");
+
+        let mut fs = fs();
+        fs.overlay(AXIS_FILE, b"male // f\xfcr\npraise { sch\xf6n }".to_vec());
+        let mut qc = QuickChat::new(1);
+        assert!(qc.on_server_command(&fs, &cmd("j", 3, "praise"), |_| Some(1)));
+        let cue = qc.drain(0.0).expect("a Latin-1 voice file").cue;
+        assert_eq!(cue.alias, "sch\u{f6}n");
     }
 
     #[test]

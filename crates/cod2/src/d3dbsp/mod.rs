@@ -470,7 +470,7 @@ impl D3dBsp {
             let name = &r.0[..64];
             let end = name.iter().position(|&b| b == 0).unwrap_or(64);
             Material {
-                name: String::from_utf8_lossy(&name[..end]).into_owned(),
+                name: vcod_common::text::latin1(&name[..end]),
                 surface_flags: r.u32(0x40),
                 content_flags: r.u32(0x44),
             }
@@ -687,7 +687,7 @@ impl D3dBsp {
         };
         let ents = f.bytes(ENTITIES);
         let end = ents.iter().rposition(|&b| b != 0).map_or(0, |p| p + 1);
-        let entities = String::from_utf8_lossy(&ents[..end]).into_owned();
+        let entities = vcod_common::text::latin1(&ents[..end]);
 
         let bsp = Self {
             header,

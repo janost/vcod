@@ -169,7 +169,7 @@ pub fn load(fs: &Pk3Fs, name: &str) -> Option<ShockParams> {
         }
     };
     let names = NAMES.map(|(n, _)| n);
-    match parse_named(&String::from_utf8_lossy(&bytes), &path, &names) {
+    match parse_named(&vcod_common::text::latin1(&bytes), &path, &names) {
         Ok(v) => Some(from_values(&v)),
         Err(missing) => {
             log::warn!(

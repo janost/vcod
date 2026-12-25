@@ -826,11 +826,15 @@ impl<'a> Cod2Builder<'a> {
             },
         );
         let sun = SunUniform::of(&sun);
-        let sun_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("cod2 sun"),
-            contents: bytemuck::bytes_of(&sun),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let sun_buf = gpu_util::buffer_init(
+            device,
+            queue,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("cod2 sun"),
+                contents: bytemuck::bytes_of(&sun),
+                usage: wgpu::BufferUsages::UNIFORM,
+            },
+        );
         let (module, layout) = (base.module.clone(), base.layout.clone());
         Cod2Builder {
             device,
@@ -1329,13 +1333,15 @@ impl<'a> Cod2Builder<'a> {
             .map(|k| (*k, self.shared.floatz[k].clone()))
             .collect();
         let world = Cod2World {
-            tangent_buf: self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            tangent_buf: gpu_util::buffer_init(
+                self.device,
+                self.queue,
+                &wgpu::util::BufferInitDescriptor {
                     label: Some("cod2 tangents"),
                     contents: bytemuck::cast_slice(tangents),
                     usage: wgpu::BufferUsages::VERTEX,
-                }),
+                },
+            ),
             pipelines,
             made: self.made,
             water,
@@ -2030,16 +2036,24 @@ pub(super) fn build_sky_cube(
         *side_slot = (first, indices.len() as u32);
         verts.extend(side.verts);
     }
-    let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("cod2 sky vertices"),
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    let index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("cod2 sky indices"),
-        contents: bytemuck::cast_slice(&indices),
-        usage: wgpu::BufferUsages::INDEX,
-    });
+    let vertex_buf = gpu_util::buffer_init(
+        device,
+        queue,
+        &wgpu::util::BufferInitDescriptor {
+            label: Some("cod2 sky vertices"),
+            contents: bytemuck::cast_slice(&verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        },
+    );
+    let index_buf = gpu_util::buffer_init(
+        device,
+        queue,
+        &wgpu::util::BufferInitDescriptor {
+            label: Some("cod2 sky indices"),
+            contents: bytemuck::cast_slice(&indices),
+            usage: wgpu::BufferUsages::INDEX,
+        },
+    );
     let tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("cod2 sky cube layout"),
         entries: &[gpu_util::texture_float(0, wgpu::TextureViewDimension::Cube)],
@@ -3242,7 +3256,9 @@ pub(super) mod tests {
             draws: &draws,
         };
         let casters = pass
-            .casters(&device, &bsp, &[0, 0], |_, _| unreachable!("no cut"))
+            .casters(&device, &queue, &bsp, &[0, 0], |_, _| {
+                unreachable!("no cut")
+            })
             .expect("both soups cast");
 
         // eye 48 up, looking down 50 degrees toward `at` on the floor

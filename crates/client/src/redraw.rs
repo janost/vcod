@@ -3,6 +3,9 @@
 use super::*;
 use vcod_common::fguard;
 
+/// A device lost again this soon after a rebuild ends vcod.
+const REBUILD_GAP: std::time::Duration = std::time::Duration::from_secs(10);
+
 impl App {
     /// Requests the next frame too: every early return of `redraw_frame` keeps the redraw chain
     /// going.
@@ -13,8 +16,42 @@ impl App {
         }
     }
 
+    /// What the GPU reported since the last frame, ahead of this one's uploads. Full memory ends
+    /// the game; a lost device costs one `rebuild`, or it is the error vcod ends with.
+    pub(crate) fn gpu_fault(&mut self, rebuild: impl FnOnce(&mut Self)) -> Result<()> {
+        use renderer::gpu_fault::GpuFault;
+        match self.renderer.as_ref().and_then(|r| r.faults.take()) {
+            None => {}
+            Some(GpuFault::OutOfMemory) => {
+                let why = "Not enough video memory. Lower the texture quality in the options \
+                           (r_picmip), then try again.";
+                if self.game_or_join() {
+                    self.disconnect(Some(why.into()));
+                } else {
+                    self.tell_player(why);
+                }
+            }
+            Some(GpuFault::Lost(why)) => {
+                let stopped = format!("The graphics driver stopped ({why}). Restart vcod.");
+                if self.gpu_rebuilt.is_some_and(|t| t.elapsed() < REBUILD_GAP) {
+                    return Err(anyhow!(stopped));
+                }
+                log::warn!("the graphics device is lost ({why}): the renderer is built again");
+                rebuild(self);
+                self.gpu_rebuilt = Some(Instant::now());
+                if let Some(e) = self.error.take() {
+                    return Err(e.context(stopped));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn redraw_frame(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
+        if let Err(e) = self.gpu_fault(|app| app.rebuild_renderer(event_loop)) {
+            return self.fail(event_loop, e);
+        }
         self.mouse_frame();
         // Ahead of the script menus, which load off the map's own search
         // path. A drop or a failed load ends the game with its reason.
@@ -439,13 +476,8 @@ impl App {
             let events = self.session.events(&mut cx);
             self.session.audio(&mut cx, &events, cam.pos);
             self.session.effects(&mut cx, &events, cam.pos);
-            if let Some(out) = self.session.view(&mut cx, &events, cam) {
-                self.look_zoom = (
-                    out.fov / camera::DEFAULT_FOV_DEG * out.shock.mouse.sensitivity,
-                    false,
-                );
-                cod2_fx = Some(out);
-            }
+            cod2_fx = self.session.view(&mut cx, &events, cam);
+            self.look_zoom = self.session.look_zoom(cod2_fx.as_ref());
         } else {
             self.look_zoom = (1.0, false);
             self.session.idle();

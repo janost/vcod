@@ -95,7 +95,7 @@ impl Editor {
                 self.history.truncate(HISTORY);
                 self.current = None;
                 out.push(b'\n');
-                Step::Line(String::from_utf8_lossy(&line).into_owned())
+                Step::Line(vcod_common::text::utf8_or_latin1(line))
             }
             b'\t' => Step::Complete,
             // A signed `char` below a space: every byte past 127 too.
@@ -152,7 +152,7 @@ impl Editor {
     /// completed with a space; several cut the line to their longest shared prefix and come
     /// back as the lines to print (`]` and the line, then each match indented four).
     pub fn complete(&mut self, names: &[String]) -> Vec<String> {
-        let text = String::from_utf8_lossy(&self.line).into_owned();
+        let text = vcod_common::text::utf8_or_latin1(self.line.clone());
         // No name holds a quote, so CoD1's rule serves every game.
         let argv = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, &text);
         let word = argv.first().map_or("", String::as_str);

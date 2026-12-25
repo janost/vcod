@@ -43,7 +43,7 @@ fn retail() -> vcod_cod4::net::parse::Gamestate {
 /// The capture's serverinfo and systeminfo pairs, as retail's command line
 /// and engine set them, for the cvars the scripts read (`sv_hostname`).
 fn info_pairs(gs: &vcod_cod4::net::parse::Gamestate, slot: u16) -> Vec<(String, String)> {
-    let text = String::from_utf8_lossy(gs.configstring(slot)).into_owned();
+    let text = vcod_common::text::latin1(gs.configstring(slot));
     let mut it = text.split('\\').skip(1);
     let mut out = Vec::new();
     while let (Some(k), Some(v)) = (it.next(), it.next()) {
@@ -78,7 +78,7 @@ pub(crate) fn booted_for_test() -> Option<crate::game::script::ScriptRuntime> {
     let settings = iwds.read("default_mp_gamesettings.cfg").unwrap();
     cvars.exec_cfg(
         vcod_common::game::Game::Cod4,
-        &String::from_utf8_lossy(&settings),
+        &vcod_common::text::utf8_or_latin1(settings),
     );
     Some(load(&zones, &install, "mp_crash", "war", cvars, true, None, 0).unwrap())
 }
@@ -97,7 +97,7 @@ fn cod4_boot() {
     let settings = iwds.read("default_mp_gamesettings.cfg").unwrap();
     cvars.exec_cfg(
         vcod_common::game::Game::Cod4,
-        &String::from_utf8_lossy(&settings),
+        &vcod_common::text::utf8_or_latin1(settings),
     );
     for (k, v) in info_pairs(&gs, 0) {
         cvars.set(&k, &v);
@@ -128,7 +128,7 @@ fn cod4_boot() {
     });
     // The client reads a slot the gamestate leaves out as its default and an empty one as empty.
     let ours_at = |i: usize| ours[i].clone();
-    let theirs_at = |i: usize| String::from_utf8_lossy(gs.configstring(i as u16)).into_owned();
+    let theirs_at = |i: usize| vcod_common::text::latin1(gs.configstring(i as u16));
     let mut diffs = Vec::new();
     for i in compared() {
         let (a, b) = (ours_at(i), theirs_at(i));

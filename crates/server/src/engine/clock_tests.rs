@@ -63,8 +63,7 @@ impl<P: Player> Rig<P> {
             if to == ADDR {
                 self.player.receive(&pkt, self.sv.core.sv_time_ms, self.now);
             } else if to.ip() == MASTER.ip() {
-                self.to_master
-                    .push(String::from_utf8_lossy(&pkt[4..]).into_owned());
+                self.to_master.push(vcod_common::text::latin1(&pkt[4..]));
             }
         }
     }
@@ -278,7 +277,7 @@ impl Player for Cod2Player {
         let p = &self.cl.parser;
         let last = p.server_command(p.server_command_sequence);
         last.starts_with(b"w ")
-            .then(|| String::from_utf8_lossy(last).into_owned())
+            .then(|| vcod_common::text::latin1(last))
     }
 }
 

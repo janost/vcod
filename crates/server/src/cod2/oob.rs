@@ -596,14 +596,11 @@ fn client_name(c: &super::Client) -> &str {
 /// `I_DrawStrlen`: the characters drawn, `^` and the colour digit after it
 /// not counted.
 fn draw_len(s: &str) -> usize {
-    let b = s.as_bytes();
-    let (mut i, mut n) = (0, 0);
-    while i < b.len() {
-        if b[i] == b'^' && b.get(i + 1).is_some_and(|c| c.is_ascii_digit()) {
-            i += 2;
-        } else {
+    let mut chars = s.chars().peekable();
+    let mut n = 0;
+    while let Some(c) = chars.next() {
+        if c != '^' || chars.next_if(char::is_ascii_digit).is_none() {
             n += 1;
-            i += 1;
         }
     }
     n

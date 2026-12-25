@@ -1362,7 +1362,7 @@ mod tests {
         ask(&mut sv, "sv_hostname a;b\\c");
         sv.handle_packet(addr(10), &oob("getstatus"), t);
         let (_, _, rest) = reply(&mut sv);
-        let text = String::from_utf8_lossy(&rest);
+        let text = vcod_common::text::latin1(&rest);
         assert!(text.contains("\\sv_hostname\\abc\\"), "{text}");
     }
 

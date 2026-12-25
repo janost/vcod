@@ -104,7 +104,7 @@ use clap::{CommandFactory, FromArgMatches, Parser};
 use glam::Vec3;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use vcod_common::asset_source::{AssetSource, RawFile};
 use vcod_common::fguard;
 use vcod_common::game_dir::resolve_ci;
@@ -129,6 +129,13 @@ use tell::unopened;
 /// Window title and the version every surface names: the main menu, the
 /// console, F3, the log and a panic report.
 const TITLE: &str = concat!("vcod ", env!("VCOD_VERSION"));
+
+/// How long the window has neither moved nor changed its size when its place is kept.
+const WINDOW_RESTS: Duration = Duration::from_millis(500);
+
+/// How long the focus is gone when exclusive fullscreen is given up. An X11 key grab, as a volume
+/// key's, takes it for as long as the key is held (`XI_FocusOut`, `NotifyGrab`).
+const FOCUS_GONE: Duration = Duration::from_millis(250);
 
 /// The GPU backend the renderer picked, once it has one.
 static BACKEND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -1547,13 +1554,18 @@ fn set_cod2_mode_lists(
     shell.set_enum_domain("r_displayRefresh", rates);
 }
 
-/// Windowed at its size, borderless over the monitor it is on, or that monitor switched to its mode
-/// closest to the size. Wayland has no exclusive fullscreen, so there it is borderless.
-fn apply_video_mode(window: &Window, mode: video::VideoMode) {
+/// Windowed at its size, borderless over `monitor` (`None` is the one it is on), or that monitor
+/// switched to its mode closest to the size. Wayland has no exclusive fullscreen, so there it is
+/// borderless.
+fn apply_video_mode(
+    window: &Window,
+    mode: video::VideoMode,
+    monitor: Option<winit::monitor::MonitorHandle>,
+) {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use winit::window::Fullscreen;
-    let monitor = window
-        .current_monitor()
+    let monitor = monitor
+        .or_else(|| window.current_monitor())
         .or_else(|| window.primary_monitor());
     let wayland = window
         .window_handle()
@@ -1605,6 +1617,7 @@ fn chat_field_key(
     field: &mut hud::ChatField,
     code: KeyCode,
     text: Option<&str>,
+    game: vcod_common::game::Game,
 ) -> Option<Option<String>> {
     match code {
         KeyCode::Escape => return Some(None),
@@ -1616,7 +1629,7 @@ fn chat_field_key(
         }
         _ => {
             for c in text.unwrap_or("").chars() {
-                if (' '..='~').contains(&c) && c != '"' && field.text.len() < 255 {
+                if console::typed(c, game) && c != '"' && field.text.chars().count() < 255 {
                     field.text.push(c);
                 }
             }
@@ -2345,9 +2358,16 @@ struct App {
     /// The OS pointer is locked to the window and its motion arrives as raw deltas
     /// ([`Self::sync_capture`]).
     captured: bool,
-    /// The window has the focus (retail's `activeApp`, CoDMP.exe
-    /// 0x16bdd98): without it the mouse is let go whatever wants it.
-    focused: bool,
+    /// Since when the window is without the focus (retail's `activeApp`, CoDMP.exe
+    /// 0x16bdd98): the mouse is then let go whatever wants it.
+    unfocused: Option<Instant>,
+    /// Exclusive fullscreen is given up until the focus is back ([`Self::sync_exclusive`]).
+    left_exclusive: bool,
+    /// When the window last moved or changed its size, until its place is kept
+    /// ([`Self::keep_window_place`]).
+    window_moved: Option<Instant>,
+    /// The window opened at its kept place and has not rested there yet.
+    opening: bool,
     /// The `vcod-server` Start New Server launched; dropping it kills it,
     /// so it goes with the client.
     server_process: Option<frontend::create::ServerProcess>,
@@ -2369,6 +2389,8 @@ struct App {
     told: std::collections::VecDeque<String>,
     /// The panics that ended a game ([`App::contain_game`]).
     panics: vcod_common::contain::Recent,
+    /// When [`App::gpu_fault`] last rebuilt the renderer.
+    gpu_rebuilt: Option<Instant>,
     /// CoD2's or CoD4's client, CoD4's main menu, or CoD1's, whose state is `mode`, `world` and
     /// `hud`.
     session: session::Session,
@@ -2392,7 +2414,7 @@ impl App {
             if font.is_none() {
                 log::warn!("console: the zones lack fonts/consoleFont, drawing no text");
             }
-            console::Console::with_font(font)
+            console::Console::with_font(font, fs.game())
         } else {
             console::Console::new(&fs)
         };
@@ -2463,7 +2485,10 @@ impl App {
             menu_mouse: false,
             os_cursor: true,
             captured: false,
-            focused: true,
+            unfocused: None,
+            left_exclusive: false,
+            window_moved: None,
+            opening: false,
             server_process: None,
             lookup: None,
             cod4_parked: None,
@@ -2474,6 +2499,7 @@ impl App {
             error: None,
             told: Default::default(),
             panics: Default::default(),
+            gpu_rebuilt: None,
             session: session::Session::Cod1,
             left: false,
             wheel: console::keys::WheelNotches::default(),
@@ -2485,6 +2511,9 @@ impl App {
     fn leave(&mut self) {
         if std::mem::replace(&mut self.left, true) {
             return;
+        }
+        if self.window_moved.take().is_some() {
+            self.keep_window_place();
         }
         self.config.flush(&self.shell);
         if let Some(why) = self.config.take_failure() {
@@ -2510,7 +2539,7 @@ impl App {
         event_loop.exit();
     }
 
-    /// Once a frame: `CL_AdjustAngles` (CoDMP.exe 0x40ade0) online, then `CL_MouseMove` (0x40b240)
+    /// Once a frame: `CL_AdjustAngles` (CoDMP.exe 0x40ade0), then `CL_MouseMove` (0x40b240)
     /// with the motion since the last frame, or with `m_filter` its mean with the last frame's.
     fn mouse_frame(&mut self) {
         let filter = self.shell.cvar_f32("m_filter") as i32 != 0;
@@ -2525,13 +2554,15 @@ impl App {
             .saturating_duration_since(self.last_frame)
             .as_millis()
             .min(200) as i32;
-        if let Mode::Online { input, .. } = &mut self.mode {
-            let speeds = play::input::AngleSpeeds {
-                yaw: self.shell.cvar_f32("cl_yawspeed"),
-                pitch: self.shell.cvar_f32("cl_pitchspeed"),
-                anglespeedkey: self.shell.cvar_f32("cl_anglespeedkey"),
-            };
-            input.adjust_angles(frame_ms, speeds);
+        let speeds = play::input::AngleSpeeds {
+            yaw: self.shell.cvar_f32("cl_yawspeed"),
+            pitch: self.shell.cvar_f32("cl_pitchspeed"),
+            anglespeedkey: self.shell.cvar_f32("cl_anglespeedkey"),
+        };
+        match &mut self.mode {
+            Mode::Online { input, .. } => input.adjust_angles(frame_ms, speeds),
+            Mode::Cod2(cam) => cam.look(self.session.turn_keys(frame_ms, speeds)),
+            Mode::Idle | Mode::Fly(_) => {}
         }
         if dx == 0.0 && dy == 0.0 {
             return;
@@ -2545,20 +2576,19 @@ impl App {
             freelook: self.shell.cvar_f32("cl_freelook") as i32 != 0,
             accel: self.shell.cvar_f32("cl_mouseAccel"),
             frame_ms,
+            rounds: self.fs.game() == vcod_common::game::Game::Cod4,
         };
+        let (zoom, mounted) = self.look_zoom;
         match &mut self.mode {
             Mode::Idle => {}
-            Mode::Fly(cam) => cam.look(look.degrees(dx, dy, self.look_zoom.0, false)),
-            // The session's zoom and shellshock scale the turn.
+            Mode::Fly(cam) => cam.look(look.degrees(dx, dy, zoom, false)),
             Mode::Cod2(cam) => {
-                cam.look(
-                    self.session
-                        .turn(look.degrees(dx, dy, self.look_zoom.0, false)),
-                )
+                let (mlook, strafe) = self.session.mlook_strafe();
+                let moved = look.moves(dx, dy, zoom, mounted, mlook, strafe);
+                cam.look(self.session.mouse_move(moved));
             }
             Mode::Online { join, .. } if join.stray_catcher() => {}
             Mode::Online { input, .. } => {
-                let (zoom, mounted) = self.look_zoom;
                 let (mlook, strafe) = input.mlook_strafe();
                 input.mouse_move(look.moves(dx, dy, zoom, mounted, mlook, strafe));
             }
@@ -2573,9 +2603,14 @@ impl App {
         self.grabbed = grabbed;
         self.sync_capture();
         // a platform that cannot grab; an unfocused window grabs on refocus
-        if grabbed && self.focused && !self.captured {
+        if grabbed && self.active() && !self.captured {
             self.grabbed = false;
         }
+    }
+
+    /// The window has the focus, and is back in the exclusive fullscreen it left.
+    fn active(&self) -> bool {
+        self.unfocused.is_none() && !self.left_exclusive
     }
 
     /// Captures the OS pointer while the view or the menus take the mouse, as retail's `IN_Frame`
@@ -2589,7 +2624,7 @@ impl App {
         let menus = (self.ui.active() || self.session.cod4_front_active())
             && !self.bypass_mouse()
             && (!self.console.open || fullscreen);
-        let want = self.focused && (self.grabbed || menus);
+        let want = self.active() && (self.grabbed || menus);
         if want != self.captured
             && let Some(window) = &self.window
         {
@@ -2675,7 +2710,7 @@ impl App {
         let Some(field) = &mut hud.chat_field else {
             return false;
         };
-        if let Some(line) = chat_field_key(field, code, text) {
+        if let Some(line) = chat_field_key(field, code, text, vcod_common::game::Game::Cod1) {
             if let Some(cmd) = line.and_then(|l| play::cod2::chat_command(field.team, &l)) {
                 net.send_reliable(&cmd);
             }
@@ -2960,6 +2995,7 @@ impl App {
     /// again if it was captured before.
     fn toggle_console(&mut self) {
         self.console.toggle();
+        self.reset_dead_keys();
         if self.console.open {
             self.grab_before_console = self.grabbed;
             self.set_grab(false);
@@ -2969,12 +3005,21 @@ impl App {
         }
     }
 
+    /// The key that opened a text field may be a dead accent, which would land on the first letter.
+    fn reset_dead_keys(&self) {
+        if let Some(window) = &self.window {
+            window.reset_dead_keys();
+        }
+    }
+
+    /// The command an entered line runs: in every game's match a line without a slash is chat.
+    fn line_command(&mut self, line: &str) -> Option<String> {
+        let in_game = self.client_active();
+        self.console.run_line(line, in_game)
+    }
+
     fn console_line(&mut self, event_loop: &ActiveEventLoop, line: &str) {
-        let in_game = matches!(
-            &self.mode,
-            Mode::Online { net, .. } if net.state() == net::NetState::Active
-        );
-        if let Some(cmd) = self.console.run_line(line, in_game) {
+        if let Some(cmd) = self.line_command(line) {
             let effects = self.shell.execute(&cmd);
             self.apply(event_loop, effects);
         }
@@ -3034,13 +3079,33 @@ impl App {
         }
     }
 
+    /// `-mlook` under `cl_freelook` 0 levels the view (CoDMP.exe 0x40a460, CoD2 Mac 0x18957e,
+    /// iw3mp.exe 0x462690).
+    fn mlook_up(&mut self, effect: &console::shell::Effect) {
+        let up = console::shell::Effect::Button(play::input::Action::MLook, false);
+        if *effect == up && self.shell.cvar_f32("cl_freelook") as i32 == 0 {
+            self.center_view();
+        }
+    }
+
+    /// True when a CoD2 or CoD4 session took `effect` (play::cod2_input, play::cod4_input).
+    fn session_effect(&mut self, effect: &console::shell::Effect) -> bool {
+        let taken = self.session.apply(effect, &self.shell, self.start);
+        if taken {
+            self.mlook_up(effect);
+        }
+        taken
+    }
+
     /// Carries out what the console's commands asked for.
     fn apply(&mut self, event_loop: &ActiveEventLoop, effects: Vec<console::shell::Effect>) {
         use console::shell::Effect;
         let mut queue = std::collections::VecDeque::from(effects);
         while let Some(effect) = queue.pop_front() {
-            // A CoD2 session takes the gameplay binds (play::cod2_input).
-            if self.session.apply(&effect, &self.shell, self.start) {
+            if matches!(effect, Effect::MessageMode { .. }) {
+                self.reset_dead_keys();
+            }
+            if self.session_effect(&effect) {
                 continue;
             }
             match effect {
@@ -3126,12 +3191,9 @@ impl App {
                     self.input.stance_or_sight(action);
                 }
                 Effect::Button(action, down) => {
-                    let freelook = self.shell.cvar_f32("cl_freelook") as i32 != 0;
                     if let Mode::Online { input, .. } = &mut self.mode {
                         input.key(action, down);
-                        if action == play::input::Action::MLook && !down && !freelook {
-                            self.center_view();
-                        }
+                        self.mlook_up(&effect);
                     }
                 }
                 Effect::CenterView => self.center_view(),
@@ -3375,7 +3437,7 @@ impl App {
             self.rebuild_renderer(event_loop);
         }
         if let Some(w) = self.window.clone() {
-            apply_video_mode(&w, video_mode_or(self.window_size, &self.shell));
+            apply_video_mode(&w, video_mode_or(self.window_size, &self.shell), None);
             self.refresh_mode_lists(&w);
         }
         self.restart_cgame();
@@ -4552,24 +4614,55 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
+        let monitors: Vec<_> = event_loop.available_monitors().collect();
+        let monitor = event_loop
+            .primary_monitor()
+            .or_else(|| monitors.first().cloned());
+        let logical = monitor.as_ref().map_or((0.0, 0.0), |m| {
+            m.size().to_logical::<f64>(m.scale_factor()).into()
+        });
         let mut attrs = Window::default_attributes()
             .with_title(&self.title)
-            .with_inner_size(winit::dpi::LogicalSize::new(1600.0, 900.0));
+            .with_inner_size(winit::dpi::LogicalSize::<f64>::from(video::default_size(
+                logical,
+            )));
         // CoD4 1.7's lists are built alike (`%ix%i` of at least 640 x 480,
         // `%i Hz`; iw3mp.exe 0x5f42f0, 0x5f4305, 0x5f43f5).
         if matches!(
             self.fs.game(),
             vcod_common::game::Game::Cod2 | vcod_common::game::Game::Cod4
         ) {
-            let monitor = event_loop
-                .primary_monitor()
-                .or_else(|| event_loop.available_monitors().next());
             set_cod2_mode_lists(&mut self.shell, monitor);
         }
         let mode = video_mode_or(self.window_size, &self.shell);
         self.ignore_hw_gamma = ignore_hw_gamma(&self.shell);
-        if let Some((w, h)) = mode.size {
-            attrs = attrs.with_inner_size(winit::dpi::PhysicalSize::new(w, h));
+        let kept = match self.window_size {
+            Some(_) => None,
+            None => self.shell.cvar("vc_window").and_then(video::parse_place),
+        };
+        let place = kept.map(|kept| {
+            let rects: Vec<_> = monitors
+                .iter()
+                .map(|m| video::Rect {
+                    at: m.position().into(),
+                    size: m.size().into(),
+                })
+                .collect();
+            let size = mode.size.unwrap_or(kept.size);
+            video::fit_place(video::WindowPlace { size, ..kept }, &rects)
+        });
+        let size = mode
+            .size
+            .or(place.map(|(p, _)| p.size))
+            .map(winit::dpi::PhysicalSize::from);
+        let at = place
+            .and_then(|(p, _)| p.at)
+            .map(winit::dpi::PhysicalPosition::<i32>::from);
+        if let Some(size) = size {
+            attrs = attrs.with_inner_size(size);
+        }
+        if let Some(at) = at {
+            attrs = attrs.with_position(at);
         }
         let t_window = Instant::now();
         let window = match event_loop.create_window(attrs) {
@@ -4581,9 +4674,20 @@ impl ApplicationHandler for App {
                 );
             }
         };
-        // Full screen once the window knows its monitor.
+        // Wayland took no corner, whatever an X11 session kept, and its sizes are logical.
+        self.opening = at.is_some() && window.outer_position().is_ok();
+        // Windows has rescaled a window that opens on a monitor of another scale by now, X11 does
+        // it at the first `ScaleFactorChanged`.
+        if let Some(size) = size
+            && self.opening
+            && window.inner_size() != size
+        {
+            let _ = window.request_inner_size(size);
+        }
+        // `current_monitor` of a new X11 window is the pointer's.
         if mode.fullscreen != video::Fullscreen::Windowed {
-            apply_video_mode(&window, mode);
+            let on = place.and_then(|(_, on)| Some(monitors[on?].clone()));
+            apply_video_mode(&window, mode, on);
         }
         self.refresh_mode_lists(&window);
         match self.build_renderer(window.clone()) {
@@ -4657,8 +4761,16 @@ impl App {
         if let Some(f) = self.session.cod4_front_mut().filter(|f| f.active()) {
             f.sync(&self.shell);
         }
+        if self
+            .window_moved
+            .is_some_and(|t| t.elapsed() >= WINDOW_RESTS)
+        {
+            self.window_moved = None;
+            self.keep_window_place();
+        }
         self.config.tick(&self.shell, Instant::now());
         self.show_told();
+        self.sync_exclusive();
         self.sync_menu_mouse();
         self.sync_capture();
         // Last, so the events that come while it sleeps are read before the
@@ -4669,7 +4781,19 @@ impl App {
     fn on_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(_) | WindowEvent::Moved(_) if self.left_exclusive => {}
+            WindowEvent::Moved(_) => self.window_moved = Some(Instant::now()),
+            // The kept size is already in the new monitor's pixels.
+            WindowEvent::ScaleFactorChanged {
+                mut inner_size_writer,
+                ..
+            } => {
+                if let Some(w) = self.window.as_ref().filter(|_| self.opening) {
+                    let _ = inner_size_writer.request_inner_size(w.inner_size());
+                }
+            }
             WindowEvent::Resized(size) => {
+                self.window_moved = Some(Instant::now());
                 if let Some(r) = &mut self.renderer {
                     r.resize(size.width, size.height);
                 }
@@ -4682,7 +4806,7 @@ impl App {
                 if !focused {
                     self.clear_held_keys();
                 }
-                self.focused = focused;
+                self.unfocused = (!focused).then(Instant::now);
                 self.sync_capture();
             }
             WindowEvent::CursorMoved { position, .. } => self.on_cursor_moved(event_loop, position),
@@ -4692,6 +4816,71 @@ impl App {
             WindowEvent::MouseWheel { delta, .. } => self.on_wheel(event_loop, delta),
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}
+        }
+    }
+
+    /// Keeps the window's size and place in `vc_window` once it rests: Windows sends `Moved` before
+    /// the window counts as maximized. Its first rest at the kept place is left out: it reads lower
+    /// by the title bar where an X11 window manager does not nest windows.
+    fn keep_window_place(&mut self) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        if std::mem::take(&mut self.opening)
+            || self.window_size.is_some()
+            || self.left_exclusive
+            || window.fullscreen().is_some()
+            || window.is_maximized()
+            || window.is_minimized() == Some(true)
+        {
+            return;
+        }
+        let size = window.inner_size();
+        let place = match window.outer_position() {
+            Ok(at) => video::WindowPlace {
+                size: size.into(),
+                at: Some(at.into()),
+            },
+            // Wayland
+            Err(_) => video::WindowPlace {
+                size: size.to_logical::<u32>(window.scale_factor()).into(),
+                at: None,
+            },
+        };
+        let effects = self.shell.force("vc_window", &place.to_string());
+        save_config_effects(&mut self.config, &effects);
+    }
+
+    /// Gives the monitor its own mode back while the window is without the focus, which winit does
+    /// on Windows and X11 only in `set_fullscreen`. Wayland has no exclusive mode, and macOS shows
+    /// no other window over the display it captures.
+    fn sync_exclusive(&mut self) {
+        use winit::window::Fullscreen;
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        match self.unfocused {
+            Some(since) => {
+                if !cfg!(target_os = "macos")
+                    && since.elapsed() >= FOCUS_GONE
+                    && matches!(window.fullscreen(), Some(Fullscreen::Exclusive(_)))
+                {
+                    self.left_exclusive = true;
+                    // In this order: on Windows leaving full screen opens a minimized window.
+                    window.set_fullscreen(None);
+                    window.set_minimized(true);
+                }
+            }
+            // Windows can give the focus to a window that is still minimized.
+            None if self.left_exclusive && window.is_minimized() != Some(true) => {
+                self.left_exclusive = false;
+                let mode = video::VideoMode {
+                    fullscreen: video::Fullscreen::Exclusive,
+                    ..video_mode_or(self.window_size, &self.shell)
+                };
+                apply_video_mode(&window, mode, None);
+            }
+            None => {}
         }
     }
 
@@ -4976,22 +5165,27 @@ mod tests {
         assert!(!Mode::Idle.keeps_sounds_on_vid_restart());
     }
 
-    /// No quote gets in.
+    /// No quote gets in, nor what the game's wire cannot carry.
     #[test]
     fn the_chat_field_types_and_hands_over_its_line() {
-        let mut f = hud::ChatField::default();
-        for t in ["h", "i", "\"", "!"] {
-            assert_eq!(chat_field_key(&mut f, KeyCode::KeyA, Some(t)), None);
+        use vcod_common::game::Game;
+        for (game, line) in [
+            (Game::Cod1, "hi"),
+            (Game::Cod2, "h\u{e9}i"),
+            (Game::Cod4, "h\u{e9}i"),
+        ] {
+            let mut f = hud::ChatField::default();
+            let mut key = |code, text| chat_field_key(&mut f, code, text, game);
+            for t in ["h", "\u{e9}", "i", "\"", "\u{44f}", "\u{85}", "!"] {
+                assert_eq!(key(KeyCode::KeyA, Some(t)), None);
+            }
+            assert_eq!(key(KeyCode::Backspace, None), None);
+            let sent = key(KeyCode::Enter, None);
+            assert_eq!(sent, Some(Some(line.to_string())), "{game:?}");
+            assert_eq!(key(KeyCode::Enter, None), Some(None));
+            key(KeyCode::KeyA, Some("x"));
+            assert_eq!(key(KeyCode::Escape, None), Some(None));
         }
-        assert_eq!(chat_field_key(&mut f, KeyCode::Backspace, None), None);
-        assert_eq!(f.text, "hi");
-        assert_eq!(
-            chat_field_key(&mut f, KeyCode::Enter, None),
-            Some(Some("hi".to_string()))
-        );
-        assert_eq!(chat_field_key(&mut f, KeyCode::Enter, None), Some(None));
-        f.text = "x".into();
-        assert_eq!(chat_field_key(&mut f, KeyCode::Escape, None), Some(None));
     }
 
     /// Retail's default 85 is 11 ms frames (90 fps).
@@ -5052,6 +5246,20 @@ mod tests {
         let shell = console::shell::Shell::new();
         let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
         App::new(&args, fs, shell, config, audio)
+    }
+
+    /// What a console line in a match runs, in every game: nothing that starts with `rcon` leaves as
+    /// chat.
+    pub(crate) fn console_lines_are_chat(app: &mut App) {
+        for (line, runs) in [
+            ("hello all", Some("say hello all")),
+            ("/kill", Some("kill")),
+            ("rcon login x", None),
+            ("rconPassword x", None),
+            ("rcon_password x", None),
+        ] {
+            assert_eq!(app.line_command(line).as_deref(), runs, "{line}");
+        }
     }
 
     /// Also while its map loads.
@@ -5428,6 +5636,43 @@ mod tests {
         assert!(!app.game_or_join());
         let why = app.ui.cvar("com_errorMessage", &app.shell).unwrap();
         assert!(why.contains("injected panic at Draw"), "{why}");
+    }
+
+    /// `rebuild` stands in for `App::rebuild_renderer`, which needs a window.
+    #[test]
+    fn full_memory_ends_the_game_and_a_lost_gpu_costs_one_rebuild() {
+        use renderer::gpu_fault::GpuFault;
+        let Some(fs) = vcod_common::testing::game_fs() else {
+            return;
+        };
+        let Some((r, _errors)) = Renderer::headless(&fs, false, 1) else {
+            return;
+        };
+        let (mut app, _server) = app_in_game();
+        app.renderer = Some(r);
+        let fault = |app: &mut App, fault: GpuFault, breaks: bool| {
+            app.renderer.as_ref().unwrap().faults.raise(fault);
+            let mut rebuilt = 0;
+            let end = app.gpu_fault(|app| {
+                rebuilt += 1;
+                app.error = breaks.then(|| anyhow!("no adapter"));
+            });
+            (end.err().map(|e| format!("{e:#}")), rebuilt, app.in_game())
+        };
+        let lost = || GpuFault::Lost("reset".into());
+        let stopped = "The graphics driver stopped (reset). Restart vcod.".to_string();
+        assert_eq!(fault(&mut app, lost(), false), (None, 1, true));
+        let again = fault(&mut app, lost(), false);
+        assert_eq!(again, (Some(stopped.clone()), 0, true), "within the gap");
+        app.gpu_rebuilt = Instant::now().checked_sub(std::time::Duration::from_secs(10));
+        assert_eq!(fault(&mut app, lost(), false), (None, 1, true), "past it");
+        app.gpu_rebuilt = None;
+        let failed = fault(&mut app, lost(), true);
+        assert_eq!(failed, (Some(format!("{stopped}: no adapter")), 1, true));
+        let full = fault(&mut app, GpuFault::OutOfMemory, false);
+        assert_eq!(full, (None, 0, false));
+        let why = app.ui.cvar("com_errorMessage", &app.shell).unwrap();
+        assert!(why.starts_with("Not enough video memory"), "{why}");
     }
 
     /// Every test runs with the boundary off.

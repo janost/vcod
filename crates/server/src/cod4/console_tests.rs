@@ -7,6 +7,7 @@ use super::test_harness::{Probe, bare_joined, test_cfg};
 use super::vote_tests::{run_ms, two_playing};
 use super::*;
 use crate::rcon::Redirect;
+use vcod_common::text::latin1;
 
 /// The console's output for `line`, its `print\n` heads stripped.
 fn console(sv: &mut Cod4Server, line: &str) -> String {
@@ -39,13 +40,13 @@ fn cod4_status_lines_carry_the_script_score() {
     );
     let row = lines.iter().find(|l| l.starts_with("  0 ")).expect(&text);
     assert!(row.starts_with("  0     7 "), "{row}");
-    assert!(row.contains(" target^7          "), "{row}");
+    assert!(row.contains(" t\u{f6}rget^7          "), "{row}");
     assert!(lines.iter().any(|l| l.starts_with("  1     0 ")), "{text}");
     let status = sv.svc_status("x");
     assert!(
         status
             .lines()
-            .any(|l| l.starts_with("7 ") && l.ends_with(" \"target\"")),
+            .any(|l| l.starts_with("7 ") && l.ends_with(" \"t\u{f6}rget\"")),
         "{status}"
     );
 }
@@ -123,7 +124,7 @@ fn cod4_console_say_tell_and_kick_all() {
     assert_eq!(
         console(&mut sv, "kick all"),
         format!(
-            "Player all is not on the server\n0:target EXE_PLAYERKICKED\n\
+            "Player all is not on the server\n0:t\u{f6}rget EXE_PLAYERKICKED\n\
              1:shooter EXE_PLAYERKICKED\n{bot}:{bot_name} EXE_PLAYERKICKED\n"
         )
     );
@@ -148,7 +149,7 @@ fn connect_again(sv: &mut Cod4Server, p: &mut Probe, now: std::time::Instant) ->
     let (challenge, qport) = (p.challenge, p.qport);
     let ui = format!("\\name\\far\\protocol\\6\\challenge\\{challenge}\\qport\\{qport}");
     let replies = p.oob(sv, format!("connect \"{ui}\"").as_bytes(), now);
-    String::from_utf8_lossy(&replies[0][4..]).into_owned()
+    latin1(&replies[0][4..])
 }
 
 /// A second client's same GUID is refused as already banned.
@@ -173,8 +174,8 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
         assert!(!sv.core.bans.lists_guid(&guid), "{line}");
     }
     assert_eq!(
-        console(&mut sv, "banUser target"),
-        "0:target EXE_PLAYERKICKED\n"
+        console(&mut sv, "banUser t\u{f6}rget"),
+        "0:t\u{f6}rget EXE_PLAYERKICKED\n"
     );
     assert!(sv.core.bans.lists_guid(&guid));
     assert_eq!(
@@ -201,7 +202,7 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
     let oob: Vec<String> = replies
         .iter()
         .filter_map(|p| p.strip_prefix(&[0xff; 4][..]))
-        .map(|t| String::from_utf8_lossy(t).into_owned())
+        .map(latin1)
         .collect();
     assert_eq!(
         oob,
@@ -209,8 +210,8 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
         "after a shutdown"
     );
     assert_eq!(
-        console(&mut sv, "unbanUser target"),
-        "unbanned 1 user(s) named target\n"
+        console(&mut sv, "unbanUser t\u{f6}rget"),
+        "unbanned 1 user(s) named trget\n"
     );
     assert!(!sv.core.bans.lists_guid(&guid));
 }
@@ -230,7 +231,7 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
     };
     let challenge = |sv: &mut Cod4Server, p: &mut Probe, hex: &str| {
         let replies = p.oob(sv, format!("getchallenge 0 \"{hex}\"").as_bytes(), now);
-        String::from_utf8_lossy(&replies[0][4..]).into_owned()
+        latin1(&replies[0][4..])
     };
     sv.set_cvar("sv_reconnectlimit", "0");
     let mut p = join(&mut sv, 2, 28990);
