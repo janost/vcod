@@ -2102,6 +2102,22 @@ the x87 stack. VERIFIED, the disassembly of every function below.
   bob (0x80f1ede, 0x80f21ba), the sighted view bob (0x80f237e: `frac *
   adsViewBobMult` (+0x288) of the vertical and horizontal bob at the flat
   speed, capped at 45, off a turret). VERIFIED.
+- A scoped round leaves along the view with the overlay's drift on it: the
+  offsets go to +0x27d8 whether or not the multiply runs. VERIFIED, the
+  stores and `hit-scope` (`kar98k_sniper_mp`, five sighted rounds at a
+  target 223 units off, recipe in its header). Off its spawn's view of pitch
+  5.114 and yaw -93.593 the two standing rounds leave at 5.251, -93.742 and
+  5.123, -93.754; the one with the breath held (`holdBreathScale` 0.25) at
+  5.114, -93.594; the ones walking up and back carry the sighted view bob
+  too. The gate replays all five to the log's digits, and without the drift
+  four miss retail's points. VERIFIED. `adsBobFactor` is 0 on the four stock
+  scopes, so the overlay's own walk bob (0x80f21ba) is 0 at a frac of 1 and
+  no capture shows it. VERIFIED, the weapon files.
+- The drift on the picture is the same wave on another clock: `ClientSpawn`
+  zeroes the server's, `CG_Respawn` keeps the client's (cod2-hud.md 18). So
+  retail's round can leave off the picture's centre by up to twice the drift.
+  INFERRED, no client was run against it. vcod keeps both clocks as retail
+  does.
 - `BG_CalculateWeaponAngles`, less the sway's angles. VERIFIED:
   - the lean roll, `frac * adsAimPitch` (+0x46c);
   - the movement tilt (0x80f0d74: the stance's `*Rot` past its
@@ -2220,10 +2236,6 @@ cause is where the shots' packets fell among the target's cmds, which the
 log does not keep (9.3, "The knocked body"); no single shift of one
 client's packets put them right. INFERRED. Open:
 
-- the overlay's idle drift and walk bob on the view: retail's scoped shot
-  leaves along them (the offsets go to +0x27d8 whether or not the multiply
-  runs, 0x80f24c8), vcod's server does not add them
-  (`AimState::view_offsets`' `scope`) and its client does;
 - the shellshock scale on the sway;
 - the loose file's draw and the test clients' (0x809676c), which vcod does
   not make, and the sites above no capture has met.

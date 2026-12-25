@@ -34,6 +34,7 @@ const CAPTURES: &[&str] = &[
     "hit-rocket-cover",
     "hit-rocket-body",
     "hit-melee",
+    "hit-scope",
 ];
 
 /// What the replay still gets wrong: (capture, check, count, why). The

@@ -418,10 +418,7 @@ impl ViewFx {
         self.gun.aim.kick_roll = kick.roll;
         let mut out = angles;
         if first_person && ps.eflags & EF_TURRET == 0 && ps.pm_type < PM_INTERMISSION {
-            let a = self
-                .gun
-                .aim
-                .view_offsets(&inp, aim::get_speed(&pm, now), true);
+            let a = self.gun.aim.view_offsets(&inp, aim::get_speed(&pm, now));
             for (o, d) in out.iter_mut().zip(a) {
                 *o += d;
             }
