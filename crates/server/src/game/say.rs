@@ -160,8 +160,7 @@ impl GameHost {
         let letter = if mode == SayMode::Team { 'i' } else { 'h' };
         let cmd = format!("{letter} \"\u{15}{head}^{colour}{body}\"");
         // 1.5's `g_deadChat` lets the dead and the spectators reach everyone.
-        let dead_chat = self.profile.say.dead_chat
-            && crate::game::builtins::cvar::atoi(self.cvars.get("g_deadChat")) != 0;
+        let dead_chat = self.profile.say.dead_chat && self.cvars.on("g_deadChat");
         let recipients: Vec<usize> = match target {
             Some(t) => vec![t],
             None => (0..self.clients.len()).collect(),

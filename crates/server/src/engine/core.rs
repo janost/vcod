@@ -79,6 +79,9 @@ pub struct Run {
     /// The temporary bans, stamped on each game's clock (1.5's `tempBan*`
     /// table, 0x83ccd84, on the game clock).
     pub temp_bans: super::bans::TempBans,
+    /// `sv.start_frameTime`: `svs.time` past the frames the last spawn or
+    /// restart ran ([`EngineCore::restarted`]).
+    restart_frame: Option<i32>,
 }
 
 /// How many `exec`s and `vstr`s one drain of the console runs, whatever their
@@ -86,6 +89,18 @@ pub struct Run {
 pub const MAX_EXECS: u32 = 64;
 
 impl<C> EngineCore<C> {
+    /// A spawn or an in-place restart is done, its spawn frames run.
+    pub fn restarted(&mut self) {
+        self.run.restart_frame = Some(self.sv_time_ms.wrapping_add(self.run.paused_ms));
+    }
+
+    /// Whether the level spawned or restarted in this frame: another in-place
+    /// restart does nothing (cod11-map-cycle.md 4, cod2-map-cycle.md 1.2,
+    /// cod4-map-cycle.md 2).
+    pub fn restarted_this_frame(&self) -> bool {
+        self.run.restart_frame == Some(self.sv_time_ms.wrapping_add(self.run.paused_ms))
+    }
+
     /// Counts an `exec` or `vstr`, `what`, of this drain. Past
     /// [`MAX_EXECS`] it may not run, and the line to print comes back:
     /// empty after the first.

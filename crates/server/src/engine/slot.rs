@@ -12,10 +12,10 @@ use super::link::Rates;
 /// `PACKET_BACKUP`, the same 32 on every game: the frame and ping rings.
 pub const PACKET_BACKUP: usize = 32;
 
-/// How far past `incoming_sequence` a message that takes the acknowledge
-/// clamp may move it ([`Link::take_ack_clamp`]). vcod's bound: retail
-/// commits any sequence (cod2-protocol.md 2.2).
-pub const CLAMP_SEQUENCE_WINDOW: u32 = 32;
+/// How far past `incoming_sequence` a message nobody read to its end may move
+/// it ([`Link::in_window`]). vcod's bound: retail commits any sequence
+/// (cod2-protocol.md 2.2).
+const UNREAD_SEQUENCE_WINDOW: u32 = 32;
 
 /// `F` is the game's sent frame, filed by message number.
 pub struct Link<F> {
@@ -108,12 +108,17 @@ impl<F> Link<F> {
         seq - i64::from(ack) >= self.netchan.reliable.len() as i64
     }
 
+    /// Whether a message not read to its end may move the slot: any forgery can carry a far
+    /// sequence, which would stall the client behind it.
+    pub fn in_window(&self, m: &ClientMessage) -> bool {
+        m.sequence.wrapping_sub(self.netchan.incoming_sequence) <= UNREAD_SEQUENCE_WINDOW
+    }
+
     /// Retail's clamp on a message [`Self::reliable_ack_behind`] names: every command taken as
-    /// acknowledged, the message dropped, its sequence kept. Only within
-    /// [`CLAMP_SEQUENCE_WINDOW`]: a forged one must not stall the slot (cod2-protocol.md 2.2).
+    /// acknowledged, the message dropped, its sequence kept [in the window](Self::in_window).
     pub fn take_ack_clamp(&mut self, m: &ClientMessage) {
         self.reliable_ack = self.netchan.reliable_sequence as i32;
-        if m.sequence.wrapping_sub(self.netchan.incoming_sequence) <= CLAMP_SEQUENCE_WINDOW {
+        if self.in_window(m) {
             self.netchan.accept(m);
         }
     }

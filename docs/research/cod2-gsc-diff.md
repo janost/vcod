@@ -927,7 +927,7 @@ reached, each row read off its handler (VERIFIED):
 
 | builtin | handler | behaviour |
 |---|---|---|
-| `bulletTracePassed(a, b, chars, ignore)` | `Scr_BulletTracePassed` 0x8113a4a | `G_LocationalTracePassed`, mask 0x2802831 or 0x802831 without characters; vcod runs `bulletTrace`'s trace |
+| `bulletTracePassed(a, b, chars, ignore)` | `Scr_BulletTracePassed` 0x8113a4a | `G_LocationalTracePassed`, mask 0x2802831 or 0x802831 without characters. Its trace is 0x809dbbe (through 0x810a622), not `bulletTrace`'s 0x809d884; that a body is its capsule there too is INFERRED. vcod runs `bulletTrace`'s trace |
 | `closeInGameMenu()` | `PlayerCmd_CloseInGameMenu` 0x80fbed2 | reliable `K` |
 | `getAmmoCount(w)` | `GScr_GetAmmoCount` 0x8111104 | `BG_WeaponAmmo`: reserve plus clip, 0 for no weapon |
 | `getCurrentOffhand()` | `PlayerCmd_getCurrentOffhand` 0x80fa030 | ps+0xd0's name; `"none"` unless playing with one |
@@ -993,6 +993,21 @@ teleport and vote bits of `eFlags`. VERIFIED. So all of it ends with the
 life; vcod keeps it in `game::host::ClientLife` and the playerstate, and a
 spawn replaces both. `game::cod2_methods` asks the playerstate, the body or
 the commands after every method the stock scripts call on a player.
+
+### 5.2.2 What a mod's script calls
+
+Builtins whose rule is not CoD1's, read off the handlers in `cod2_lnxded`.
+VERIFIED (the instructions):
+
+| builtin | handler | behaviour |
+|---|---|---|
+| `bulletTrace(a, b, chars, ignore)` | `Scr_BulletTrace` 0x8113818 | the mask 0x2802831 loses the bodies' bit only for a false `chars` (0x811386b..0x8113874); `position` is `Vec3Lerp` at the stored fraction, hit or not (0x811391f); `surfacetype` is bits 20..24 of the surface flags through 0x80b948a (0x81139ab..0x81139ca), `none` on a miss, where `normal` is `Vec3Normalize(b - a)` (0x80a4424) |
+| `solid()`, `notSolid()` | `ScriptEntCmd_Solid` 0x811a004, `ScriptEntCmd_NotSolid` 0x811a106 | a `script_model`'s `r.contents` (+0x11c) becomes 0x2080 (0x811a0ef) or 0 (0x811a1c0), a brush model's 1 or 0, then `SV_LinkEntity` 0x809c63a; a `script_origin` gets a console line and nothing else |
+| `delete()` | `Scr_Delete` 0x8111ea2 | a client (+0x158) is the error `Cannot delete a client entity` (0x815b7b9); `death` is notified and `G_FreeEntity` (0x811ee50) runs inside the call |
+| `earthquake(scale, t, origin, r)` | 0x81161ba | a scale at or under 0, then a duration under 1 ms, then a radius at or under 0 is an error: `Scale must be greater than 0` (0x815cd89), `duration ...` (0x815cdc0), `Radius ...` (0x815cde0) |
+| `attach(model, tag, ignore)` | 0x8111458 | `G_EntAttach` 0x811d900 looks for a free one of seven slots (`<= 6` at 0x811d90e), then `maximum attached models exceeded`; `clientState_t` and `ClientEndFrame`'s walk (0x80f739c) hold six |
+| `viewKick(force, origin)` | 0x811648e | `damage_blood` (`gclient+0x27e0`) is set to `(force * maxHealth + 50) / 100`, an error under 0; `damage_from` (+0x27e4) to `ps.origin - origin`, not normalized. `damage_fromWorld` (+0x27f0) and the health stay |
+| `setPlayerAngles(a)` | 0x80fa964 | `SetClientViewAngle` 0x80f85d8 writes `ps.viewangles` at once, so `getPlayerAngles` in the same thread reads `a` |
 
 ### 5.3 The stock gametypes
 

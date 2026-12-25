@@ -368,7 +368,7 @@ fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     assert!(beats(&mut sv, 1).is_empty());
     // A forced beat inside a second of the last packet is dropped.
     sv.push_console("heartbeat");
-    sv.drain_console(now);
+    sv.drain_console();
     assert!(beats(&mut sv, 1).is_empty());
     // The status goes a second after the beat, no other beat does.
     for _ in 0..40 {
@@ -379,7 +379,7 @@ fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     let frames = (crate::master::HEARTBEAT_MS / FRAME_MS) as u32;
     assert_eq!(beats(&mut sv, frames), ["heartbeat COD-2\n"]);
     sv.push_console("quit");
-    sv.drain_console(now);
+    sv.drain_console();
     let out: Vec<String> = sv
         .take_outgoing()
         .into_iter()
@@ -540,16 +540,23 @@ fn cod2_console_replies_read_as_retail() {
         ("set fs_homepath /", "fs_homepath is write protected.\n"),
         ("set FS_BASEPATH /", "fs_basepath is write protected.\n"),
         ("seta fs_game ../x", "fs_game is write protected.\n"),
+        (
+            "set sv_fps 30",
+            "sv_fps has no effect: the server always runs 20 frames a second\n",
+        ),
     ] {
         assert_eq!(exec(&mut sv, line), format!("print\n{reply}"), "{line}");
     }
     assert_eq!(sv.cvar("fs_homepath"), "");
     assert_eq!(sv.cvar("fs_game"), "");
+    assert_eq!(sv.cvar("sv_fps"), "20");
     connect(&mut sv, now);
+    // `lastmsg` on the server's clock, however little wall time passed.
+    sv.core.clients[0].as_mut().unwrap().link.last_packet_ms = sv.core.sv_time_ms - 4321;
     let status = exec(&mut sv, "status");
     let row = status.lines().nth(4).unwrap_or_default();
     assert!(
-        row.starts_with("  0     0 CNCT      0 vcodsp\u{f6}c^7        "),
+        row.starts_with("  0     0 CNCT      0 vcodsp\u{f6}c^7           4321 "),
         "{row:?}"
     );
     assert!(
@@ -1120,7 +1127,7 @@ fn a_cod2_server_writes_games_mp_log() {
     for line in ["map_restart", "map mp_carentan", "quit"] {
         sv.tick_frames(now, 1);
         sv.push_console(line);
-        sv.drain_console(now);
+        sv.drain_console();
     }
     let text = std::fs::read_to_string(home.join("main/games_mp.log")).unwrap();
     let sep = "-".repeat(60);
@@ -1152,14 +1159,14 @@ fn a_cod2_map_that_does_not_load_keeps_the_level() {
     sv.load(Some(Rc::new(fs))).unwrap();
     let id = sv.game.server_id;
     sv.push_console("map mp_broken");
-    sv.drain_console(now);
+    sv.drain_console();
     assert!(sv.game.fatal.is_none() && sv.game.level.is_some());
     assert_eq!(
         (sv.game.cfg.map.as_str(), sv.game.server_id),
         ("mp_toujane", id)
     );
     sv.push_console("map mp_carentan");
-    sv.drain_console(now);
+    sv.drain_console();
     assert_eq!(sv.game.cfg.map, "mp_carentan");
 }
 
@@ -1198,7 +1205,7 @@ fn a_cod2_command_flood_runs_a_command_a_frame() {
     c.state = State::Primed;
     flood(&mut sv, "say x");
     sv.push_console("quit");
-    sv.drain_console(now);
+    sv.drain_console();
     let log = std::fs::read(tmp.path().join("main/games_mp.log")).unwrap();
     let log = latin1(&log);
     assert_eq!(log.matches("say;").count(), 1, "{log}");
@@ -1453,7 +1460,7 @@ fn a_cod2_shutdown_reaches_every_client_and_the_master() {
         sv.set_master_resolver(|_| Some(SocketAddr::from(([127, 0, 0, 1], 0))));
         sv.set_cvar("dedicated", "2");
         sv.push_console(line);
-        sv.drain_console(now);
+        sv.drain_console();
         assert_eq!(sv.quit_requested(), line == "quit");
         let (to_client, rest): (Vec<_>, Vec<_>) =
             (sv.take_outgoing().into_iter()).partition(|(to, _)| *to == addr());
@@ -1466,7 +1473,7 @@ fn a_cod2_shutdown_reaches_every_client_and_the_master() {
         assert_eq!(rest.len(), 1, "{line}");
         assert!(rest[0].1.ends_with(b"heartbeat flatline\n"), "{line}");
         sv.push_console("heartbeat");
-        sv.drain_console(now);
+        sv.drain_console();
         sv.tick_frames(now, 40);
         sv.handle_packet(addr(), &oob::getinfo("x"), now);
         assert!(sv.take_outgoing().is_empty(), "{line}: still talking");

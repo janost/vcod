@@ -1312,7 +1312,7 @@ mod tests {
         let mut cgame_missing = Vec::new();
         let names = SURFACE_BASES
             .iter()
-            .flat_map(|b| crate::play::cod2_events::SURFACES.map(|s| format!("{b}_{s}")))
+            .flat_map(|b| vcod_common::clipmap::SURFACE_NAMES.map(|s| format!("{b}_{s}")))
             .chain(FIXED_NAMES.iter().map(|s| s.to_string()));
         for name in names {
             let gone = check(&name, &every);

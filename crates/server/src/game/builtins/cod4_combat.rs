@@ -39,7 +39,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("radiusdamage", crate::game::cod4::radius::radius_damage),
 ];
 
-/// `self getPlayerAngles()`: the view as the last cmd or spawn left it.
+/// `self getPlayerAngles()` (0x80ab6c2): `ps.viewangles`.
 fn get_player_angles(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     Ok(Value::Vector(host.cod4().clients[slot].view_angles))
@@ -264,11 +264,11 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
 /// scripts read before the level applies the [`Damage4`]: `getVelocity` and the killed callback's
 /// `clonePlayer` (cod4-combat.md 4).
 fn push_mirrors(host: &mut GameHost, slot: usize, hit: &Hit) {
-    use crate::game::cod4::combat::{DFLAG_NO_KNOCKBACK, g_knockback, knockback};
+    use crate::game::cod4::combat::{DFLAG_NO_KNOCKBACK, knockback};
     if hit.dflags & DFLAG_NO_KNOCKBACK != 0 {
         return;
     }
-    let g = g_knockback(&host.cvars);
+    let g = host.cvars.float("g_knockback");
     let c4 = host.cod4_mut();
     let client = &mut c4.clients[slot];
     let pm_flags = client.pm_flags;
@@ -718,17 +718,13 @@ pub(crate) fn launch_weapon(
     let (origin, _) = current_place(host, slot, &c);
     let mut base = origin;
     base.z = (f64::from(maxs.z - mins.z) * 0.5 + f64::from(origin.z)) as f32;
-    let cvar = |host: &GameHost, name: &str, default: f32| match host.cvars.get(name) {
-        "" => default,
-        v => crate::game::builtins::cvar::atof(v),
-    };
     let (forward, up_base) = (
-        cvar(host, "g_dropForwardSpeed", 10.0),
-        cvar(host, "g_dropUpSpeedBase", 10.0),
+        host.cvars.float("g_dropForwardSpeed"),
+        host.cvars.float("g_dropUpSpeedBase"),
     );
     let (up_rand, horz) = (
-        cvar(host, "g_dropUpSpeedRand", 5.0),
-        cvar(host, "g_dropHorzSpeedRand", 100.0),
+        host.cvars.float("g_dropUpSpeedRand"),
+        host.cvars.float("g_dropHorzSpeedRand"),
     );
     // `crandom` (0x8194626): `2 rand() / 2^31 - 1` on the stack, times the
     // float dvar and added to the stored axis.
@@ -812,11 +808,10 @@ fn dropped_ammo(host: &GameHost, slot: usize, weapon: usize) -> ((i32, i32), Alt
 /// full list the item farthest from its nearest playing client goes. Never one a pickup is taking
 /// or with `avoidDropCleanup`; with none left, slot 0's.
 fn hold_dropped(host: &mut GameHost, cx: &mut Cx, id: EntId, taking: Option<EntId>) {
-    let n = match host.cvars.get("g_maxDroppedWeapons") {
-        "" => 16,
-        v => crate::game::builtins::cvar::atoi(v),
-    }
-    .clamp(2, crate::game::cod4::MAX_DROPPED_WEAPONS as i32) as usize;
+    let n = host
+        .cvars
+        .int("g_maxDroppedWeapons")
+        .clamp(2, crate::game::cod4::MAX_DROPPED_WEAPONS as i32) as usize;
     let held = |host: &GameHost, e: Option<EntId>| {
         e.filter(|&e| host.ents.get(e).is_some() && host.cod4().items.iter().any(|i| i.id == e))
     };

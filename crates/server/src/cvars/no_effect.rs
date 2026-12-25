@@ -11,11 +11,6 @@ const DEBUG: &str = "vcod has none of the retail server's debug output";
 const NO_EFFECT: &[(&[Game], &[&str], &str)] = &[
     (
         &[Cod1, Cod2],
-        &["g_inactivity", "g_inactivityspectator"],
-        "idle players stay; remove one with `clientkick`",
-    ),
-    (
-        &[Cod1, Cod2],
         &["sv_fps", "com_maxfps"],
         "the server always runs 20 frames a second",
     ),
@@ -23,21 +18,6 @@ const NO_EFFECT: &[(&[Game], &[&str], &str)] = &[
         &[Cod4],
         &["com_maxfps"],
         "`sv_fps` sets the server's frame rate",
-    ),
-    (
-        &[Cod1],
-        &["sv_floodProtect"],
-        "flood protection is always on",
-    ),
-    (
-        &[Cod1],
-        &["sv_zombietime"],
-        "a dropped player's slot is free again after 2 seconds",
-    ),
-    (
-        &[Cod1],
-        &["sv_reconnectlimit"],
-        "a player can connect again after 3 seconds",
     ),
     (
         ALL,

@@ -207,11 +207,11 @@ impl ScriptRuntime {
             .weapons
             .get(weapon as usize)
             .is_some_and(|d| matches!(d.ammo_type.as_str(), "lmg" | "hmg" | "umg"));
-        let chance = crate::game::builtins::cvar::atof(self.host.cvars.get(if heavy {
+        let chance = self.host.cvars.float(if heavy {
             "g_tracerChanceLMG"
         } else {
             "g_tracerChance"
-        }));
+        });
         // A pinned outcome still takes its draw, so later draws stay put.
         let drawn = self.host.rand_unit() < chance;
         if self.host.tracer_pins.pop_front().unwrap_or(drawn) {

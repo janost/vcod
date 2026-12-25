@@ -31,7 +31,7 @@ impl StdinConsole {
     pub fn spawn<R: BufRead + Send + 'static>(input: R) -> Self {
         ignore_tty_signals();
         let (tx, lines) = channel();
-        std::thread::spawn(move || read_lines(input, &tx));
+        start_reader(move || read_lines(input, &tx));
         StdinConsole { lines }
     }
 
@@ -41,7 +41,7 @@ impl StdinConsole {
     pub fn spawn_child<R: BufRead + Send + 'static>(input: R) -> Self {
         ignore_tty_signals();
         let (tx, lines) = channel();
-        std::thread::spawn(move || {
+        start_reader(move || {
             read_lines(input, &tx);
             let _ = tx.send(Input::Line("quit".into()));
         });
@@ -91,6 +91,13 @@ impl StdinConsole {
             }
         }
     }
+}
+
+fn start_reader(read: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .name("stdin console".into())
+        .spawn(read)
+        .expect("start the stdin console");
 }
 
 /// Sends each non-blank line of `input` without its line ending, until EOF or
@@ -197,7 +204,7 @@ mod tests {
             console.queue(&mut sv);
             std::thread::sleep(Duration::from_millis(5));
         }
-        sv.drain_console(now);
+        sv.drain_console();
         assert_eq!(sv.cvar("sv_hostname"), "piped");
         // The reader is gone; the queue answers empty from now on.
         std::thread::sleep(Duration::from_millis(20));
@@ -234,7 +241,7 @@ mod tests {
         let mut sv = Cod2Server::new(cod2_cfg(), 7, now);
         sv.load(None).unwrap();
         StdinConsole::read_now(b"set sv_hostname from_stdin\n").queue(&mut sv);
-        sv.drain_console(now);
+        sv.drain_console();
         assert_eq!(sv.cvar("sv_hostname"), "from_stdin");
         assert!(getinfo(&mut sv).contains("\\hostname\\from_stdin"));
     }

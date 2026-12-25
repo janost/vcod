@@ -73,9 +73,14 @@ fn a_deleted_client_keeps_his_entity() {
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 }
 
-/// cod4-combat.md 14.
+/// cod2-gsc-diff.md 5.2.2, cod4-combat.md 14.
 #[test]
-fn cod4_refuses_to_delete_a_client() {
+fn cod2_and_cod4_refuse_to_delete_a_client() {
+    refuses_to_delete_a_client(&crate::game::profile::COD2);
+    refuses_to_delete_a_client(&crate::game::profile::COD4);
+}
+
+fn refuses_to_delete_a_client(profile: &'static crate::game::profile::HostProfile) {
     let mut rt = ScriptRuntime::for_test_at(
         CALLBACK_SETUP,
         "main() { level.callbackPlayerConnect = ::c; }\n\
@@ -84,13 +89,14 @@ fn cod4_refuses_to_delete_a_client() {
          d() { wait 0.05; self delete(); level.past = 1; }\n\
          w(p) { p waittill(\"death\"); level.died = 1; }\n",
     );
-    rt.host.set_profile(&crate::game::profile::COD4);
+    rt.host.set_profile(profile);
     rt.reconnect_client(0, "vcod".into());
     let before = rt.client_entity(0).expect("connected");
     for frame in 1..=6 {
         rt.run_frame(frame * 50);
     }
-    assert_eq!(rt.level_field("died"), Value::Undefined);
+    let game = profile.game;
+    assert_eq!(rt.level_field("died"), Value::Undefined, "{game:?}");
     assert_eq!(rt.level_field("past"), Value::Undefined);
     assert_eq!(rt.client_entity(0), Some(before));
     assert!(

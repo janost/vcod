@@ -320,6 +320,7 @@ pub trait GameModule: Sized {
     /// before) and no packet answered until a console `map`. Once only.
     fn shutdown(e: &mut Engine<Self>, reason: &str);
     fn level_up(e: &Engine<Self>) -> bool;
+    fn is_bot(client: &Self::Client) -> bool;
     /// `SV_Map_f`'s test for the map `name`.
     fn map_exists(e: &Engine<Self>, name: &str) -> bool;
     /// Whether a load finds the script of the gametype `name`.
@@ -610,6 +611,9 @@ mod tests {
         }
         fn level_up(_e: &Engine<Self>) -> bool {
             true
+        }
+        fn is_bot(_client: &()) -> bool {
+            false
         }
         fn map_exists(_e: &Engine<Self>, _name: &str) -> bool {
             true

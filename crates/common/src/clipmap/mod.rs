@@ -58,6 +58,14 @@ pub const SURF_MANTLE_OVER: u32 = 0x400_0000;
 /// The sound material's bits.
 pub const SURF_MATERIAL_MASK: u32 = 0x1f0_0000;
 
+/// CoD1's and CoD2's sound materials, in the bits' order: `Com_SurfaceTypeToName`'s table
+/// (`cod2_lnxded` 0x8182dec).
+pub const SURFACE_NAMES: [&str; 23] = [
+    "default", "bark", "brick", "carpet", "cloth", "concrete", "dirt", "flesh", "foliage", "glass",
+    "grass", "gravel", "ice", "metal", "mud", "paper", "plaster", "rock", "sand", "snow", "water",
+    "wood", "asphalt",
+];
+
 /// The material a ladder's rung footstep and jump carry without one of
 /// their own (1.7's immediate 0x15, pmladder.rs and cod4 `Jump_AddSurfaceEvent`).
 pub const LADDER_SURFACE: u32 = 0x15;

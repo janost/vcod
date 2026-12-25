@@ -73,7 +73,7 @@ impl<G: BotGame> Engine<G> {
             log::warn!("{}: no free slot for a bot", G::TAG);
             return None;
         };
-        let name = if G::cvar(self, cvar::NAMES) == "0" {
+        let name = if crate::game::builtins::cvar::atoi(G::cvar(self, cvar::NAMES)) == 0 {
             format!("bot{}", slot + 1)
         } else {
             // CoD1's pool and draw (`botmgmt::draw_name`), off the level's rand.

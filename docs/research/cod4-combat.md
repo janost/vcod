@@ -2649,9 +2649,9 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
   the row and the entity's `setCanDamage` entry.
 - The client refusal is ported as a script error
   (`HostProfile::delete_refuses_client`); the think refusal is not, as no
-  stock script deletes an entity from its own think. On CoD1 and CoD2 vcod
-  notifies `death` on a deleted client and keeps his entity: retail's
-  client arm there is unread.
+  stock script deletes an entity from its own think. CoD2's refuses a client
+  too (cod2-gsc-diff.md 5.2.2). On CoD1 vcod notifies `death` on a deleted
+  client and keeps his entity: retail's client arm there is unread.
 
 ## 15. The capture gates
 

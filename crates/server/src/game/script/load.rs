@@ -493,22 +493,14 @@ impl ScriptRuntime {
         }
         // `Scr_Init` takes `developer` at the load (coduo_lnxded 0x80714f1): below 1 a runtime
         // error does not end its thread, and `scriptUsage` has no sources (cod_lnxded 0x81613b0).
-        let developer = host
-            .cvars
-            .get("developer")
-            .trim()
-            .parse::<i32>()
-            .unwrap_or(0)
-            != 0;
+        let developer = host.cvars.on("developer");
         vm.set_recover_errors(!developer);
         host.missiles.uo = profile.missiles.uo;
         host.missiles.falls = profile.missiles.falls;
         host.movers.stored = profile.stored_movers;
         host.allocators = crate::configstrings::Allocators::seeded(&host.configstrings, &proto.cs);
         host.items = crate::items::Items::new(host.defs);
-        host.timeout = crate::game::timeout::MatchTimeout::new(crate::game::builtins::cvar::atoi(
-            host.cvars.get("g_timeoutBank"),
-        ));
+        host.timeout = crate::game::timeout::MatchTimeout::new(host.cvars.int("g_timeoutBank"));
         host.world = world;
         // The level's entities go, and the world copies with them.
         if let Some(w) = &host.world {

@@ -91,4 +91,14 @@ fn a_second_score_inside_the_window_is_dropped_and_one_past_it_is_answered() {
         1,
         "a score 900 ms later is answered"
     );
+
+    for (value, answers) in [("0", 1), ("-1", 0)] {
+        sv.set_cvar("sv_floodProtect", value);
+        cl.send_reliable("score");
+        assert_eq!(
+            scoreboards(&mut sv, &q, &mut cl, &mut now, 2),
+            answers,
+            "100 ms later under sv_floodProtect {value}"
+        );
+    }
 }

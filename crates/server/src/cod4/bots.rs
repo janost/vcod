@@ -1200,7 +1200,8 @@ mod tests {
         );
     }
 
-    /// The flag keeps a bot out of `numVotingClients`.
+    /// The flag keeps a bot out of `numVotingClients`, and no packet goes to
+    /// its address.
     #[test]
     fn cod4_bots_stay_marked_across_restarts_and_map_changes() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1224,10 +1225,17 @@ mod tests {
                 .all(|&s| clients[s].roster.is_some_and(|r| r.bot))
         };
         assert!(marked(&sv));
+        sv.tick_frames(Instant::now(), 1);
+        let id = sv.server_id();
         sv.map_restart(true).unwrap();
+        assert_eq!(sv.server_id(), id + 1);
         assert!(marked(&sv), "after fast_restart");
         sv.spawn_server("mp_crash").unwrap();
         assert!(marked(&sv), "after the map change");
+        sv.drop_client(slots[0], "EXE_PLAYERKICKED");
+        let sent = sv.take_outgoing();
+        let to: Vec<_> = sent.iter().filter(|(to, _)| to.port() == 0).collect();
+        assert!(to.is_empty(), "{to:?}");
     }
 
     /// Four shooting bots on `war` for 100 s, then `map mp_crash` loads the

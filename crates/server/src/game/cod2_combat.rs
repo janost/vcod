@@ -1424,8 +1424,8 @@ impl Cod2Level {
             tr.hit_location,
             time_offset,
         );
-        let ff = self.rt.host.cvars.get("scr_friendlyfire");
-        let friendly = !matches!(ff, "" | "0") || !self.same_team(victim, attacker);
+        let friendly =
+            self.rt.host.cvars.on("scr_friendlyfire") || !self.same_team(victim, attacker);
         if dflags & DFLAG_PENETRATION != 0 && friendly {
             self.bullet_extended(
                 attacker,
@@ -1496,7 +1496,7 @@ impl Cod2Level {
         let dist2 = d.dot(d);
         let within = |r: f32| dist2 < r * r;
         let (looks, flag) = if self.same_team(slot, other) {
-            let dist = |name| crate::game::builtins::cvar::atof(self.rt.host.cvars.get(name));
+            let dist = |name| self.rt.host.cvars.float(name);
             let flag = within(dist("g_friendlyfireDist")).then_some(FRIENDLY);
             (within(dist("g_friendlyNameDist")), flag)
         } else {
@@ -1819,7 +1819,7 @@ impl Cod2Level {
         fuse_ms: i32,
     ) -> Option<usize> {
         let now = self.level_time();
-        let id = self.spawn_missile_entity()?;
+        let id = self.spawn_missile_entity(origin)?;
         let delta = Vec3::new(velocity.x.trunc(), velocity.y.trunc(), velocity.z.trunc());
         let angles = super::builtins::math::vectoangles(velocity.to_array());
         let pitch = (angles[0] - 120.0).rem_euclid(360.0);
@@ -1887,7 +1887,7 @@ impl Cod2Level {
     fn fire_rocket(&mut self, slot: usize, w: &WeaponParams, weapon: u8, start: Vec3, dir: Vec3) {
         let dir = vcod_common::x87::normalize_stored(dir);
         let now = self.level_time();
-        let Some(id) = self.spawn_missile_entity() else {
+        let Some(id) = self.spawn_missile_entity(start) else {
             return;
         };
         let speed = w.projectile_speed as f32;
@@ -1989,9 +1989,9 @@ impl Cod2Level {
         }
     }
 
-    /// An entity number for a missile: `G_Spawn` with classname `grenade`,
+    /// An entity number for a missile at `origin`: `G_Spawn` with classname `grenade`,
     /// which the object table's wire pass leaves to [`Self::missile_entities`].
-    fn spawn_missile_entity(&mut self) -> Option<EntId> {
+    fn spawn_missile_entity(&mut self, origin: Vec3) -> Option<EntId> {
         self.rt.with_host(|h, cx| {
             let id = h.ents.spawn(cx).ok()?;
             if let crate::game::fields::Route::Engine { slot, .. } =
@@ -2000,8 +2000,17 @@ impl Cod2Level {
             {
                 e.engine[slot] = Value::String(cx.intern_exact("grenade"));
             }
+            set_origin(h, cx, id, origin);
             Some(id)
         })
+    }
+
+    /// Missile `i` at `to`, `r.currentOrigin` for the scripts too.
+    fn place_missile(&mut self, i: usize, to: Vec3) {
+        let m = &mut self.combat.missiles[i];
+        m.origin = to;
+        let id = m.id;
+        self.rt.with_host(|h, cx| set_origin(h, cx, id, to));
     }
 
     fn temp_entity(&mut self, te: TempEntity) {
@@ -2015,6 +2024,11 @@ impl Cod2Level {
         let mut i = 0;
         while i < self.combat.missiles.len() {
             let m = &self.combat.missiles[i];
+            // A script `delete()` frees inside the call (0x8111f0a), not at the deferred free.
+            if (self.rt.host.ents.get(m.id)).is_none_or(|e| e.unlinked) {
+                self.combat.missiles.remove(i);
+                continue;
+            }
             if let Some(at) = m.exploded_at {
                 if now - at > EVENT_VALID_MS {
                     let id = m.id;
@@ -2082,7 +2096,7 @@ impl Cod2Level {
                 tr = down;
             }
         }
-        self.combat.missiles[i].origin = hit;
+        self.place_missile(i, hit);
         if tr.fraction >= 1.0 {
             // In the air a projectile weapon's missile wobbles unless `setStableMissile` marked it
             // (0x810e66c).
@@ -2310,8 +2324,8 @@ impl Cod2Level {
             _ if self.combat.missiles[i].rocket => ev::ROCKET_EXPLODE,
             _ => ev::GRENADE_EXPLODE,
         };
+        self.place_missile(i, at);
         let m = &mut self.combat.missiles[i];
-        m.origin = at;
         m.base = at;
         m.tr_type = vcod_cod2::trajectory::TR_STATIONARY;
         m.delta = Vec3::ZERO;
@@ -2606,6 +2620,11 @@ impl Cod2Level {
             self.fire_grenade(Some(slot), offhand, origin + Vec3::Z * 40.0, v, fuse);
         }
     }
+}
+
+fn set_origin(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId, at: Vec3) {
+    let origin = cx.intern_folded("origin");
+    let _ = host.write_field(cx, id, origin, Value::Vector(at.to_array()));
 }
 
 /// The brush model or script model a segment meets before `limit` under the

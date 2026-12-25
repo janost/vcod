@@ -180,6 +180,7 @@ fn main() -> Result<()> {
     args.after_map = sets_after_map(&matches, &args.set);
     let tty = tty_console_wanted(&args, game);
     init_log(tty);
+    let _console = vcod_common::os::no_quick_edit();
     let sock = bind(last_set(&args.set, "net_ip"), args.port)?;
     log::info!(
         "vcod-server {}{}",
@@ -189,12 +190,18 @@ fn main() -> Result<()> {
     if let Some(line) = mod_folder {
         log::info!("{line}");
     }
+    let main = std::thread::current().id();
     let default_panic = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        // A boundary catches it and the server runs on (`engine::contain`).
-        if vcod_common::contain::catching() {
+        let thread = std::thread::current();
+        let on_main = thread.id() == main;
+        if !ends_console(vcod_common::contain::catching(), on_main, thread.name()) {
             if vcod_common::contain::loud() {
-                log::error!("{info}\n{}", vcod_common::contain::stack());
+                let who = match thread.name() {
+                    _ if on_main => String::new(),
+                    name => format!("{}: ", name.unwrap_or("a helper thread")),
+                };
+                log::error!("{who}{info}\n{}", vcod_common::contain::stack());
             }
             return;
         }
@@ -238,6 +245,13 @@ fn main() -> Result<()> {
     serve(&mut server, net, console, trace, interrupt)
 }
 
+/// Whether a panic takes the console with it: one that unwinds the main thread
+/// ends the process, and the tty console's reader may hold the lock the log
+/// writer takes. A boundary (`engine::contain`) or the thread's owner has the rest.
+fn ends_console(catching: bool, on_main: bool, thread: Option<&str>) -> bool {
+    !catching && (on_main || thread == Some(vcod_server::tty_console::THREAD))
+}
+
 /// Ctrl-C, SIGTERM, the console window's X on Windows: before the frame
 /// loop one restores the terminal and exits; in it the first runs `quit`,
 /// for the masters' flatline, and a second exits at once.
@@ -256,7 +270,7 @@ impl Interrupt {
             if !s.load(Ordering::Relaxed) || h.swap(true, Ordering::Relaxed) {
                 #[cfg(unix)]
                 vcod_server::tty_console::restore();
-                std::process::exit(130);
+                vcod_common::os::exit(130);
             }
         })
         .context("installing the Ctrl-C handler")?;
@@ -571,7 +585,7 @@ fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     // and reads as a protocol bug.
     if let Err(e) = server.load_scripts(fs.clone()) {
         log::error!("loading the map and gametype scripts: {e:#}");
-        std::process::exit(1);
+        vcod_common::os::exit(1);
     }
     let net = finish(&mut server, &args, "", sock)?;
     Ok((server, net))
@@ -837,7 +851,8 @@ fn bind_ip(net_ip: Option<&str>) -> Result<std::net::Ipv4Addr> {
 fn listen(sock: UdpSocket) -> Result<Net> {
     let (packet_tx, packets) = std::sync::mpsc::sync_channel(PACKET_QUEUE);
     let reader = sock.try_clone().context("cloning the socket")?;
-    std::thread::spawn(move || {
+    let thread = std::thread::Builder::new().name("packet reader".into());
+    let read = move || {
         let mut buf = vec![0u8; MAX_DATAGRAM + 1];
         loop {
             match reader.recv_from(&mut buf) {
@@ -854,7 +869,8 @@ fn listen(sock: UdpSocket) -> Result<Net> {
                 Err(e) => log::debug!("recv: {e}"),
             }
         }
-    });
+    };
+    thread.spawn(read).context("starting the packet reader")?;
     Ok((sock, packets))
 }
 
@@ -891,6 +907,7 @@ fn serve<G: GameModule>(
     // frames owed run in one tick with one round of snapshots (map-cycle doc 4.7).
     let mut schedule = Schedule::new(Instant::now());
     let mut stats = TickStats::default();
+    let mut lag = Lag::default();
     // When retail's event loop would be free for the next packet: the end of the last one
     // handled. A tick does not hold it, an rcon `map_restart` does.
     let mut free_at = schedule.next;
@@ -923,7 +940,12 @@ fn serve<G: GameModule>(
         server.exec_console(now);
         // CoD4's `sv_fps`, read every `SV_Frame` (cod4-server-frame.md 8).
         schedule.frame = Duration::from_millis(G::wall_frame_ms(server).max(1) as u64);
-        let frames = schedule.owed(Instant::now());
+        let counted = Instant::now();
+        let behind = counted.saturating_duration_since(schedule.next);
+        let frames = schedule.owed(counted);
+        if let Some(line) = lag.hitch(counted, behind, frames) {
+            log::warn!("{line}");
+        }
         server.tick_frames(now, frames);
         if let Some(min) = profile_ms {
             let ms = now.elapsed().as_secs_f32() * 1000.0;
@@ -942,8 +964,19 @@ fn serve<G: GameModule>(
                 );
             }
         }
+        let took = now.elapsed();
         if trace {
-            stats.add(now.elapsed(), late, frames);
+            stats.add(took, late, frames);
+        }
+        if behind <= HITCH {
+            lag.stats.add(took, late, frames);
+        }
+        if lag.stats.due(LAG_WINDOW, schedule.frame) {
+            let clients = server.core.clients.iter().flatten();
+            let bots = clients.clone().filter(|c| G::is_bot(c)).count();
+            if let Some(line) = lag.look(Instant::now(), clients.count(), bots) {
+                log::warn!("{line}");
+            }
         }
         // No map loads any more, or the level panicked too often to load it
         // again (`engine::contain`): the server is shut down by now.
@@ -956,20 +989,17 @@ fn serve<G: GameModule>(
             let traced = vcod_server::tick_trace::finish().context("writing VCOD_TICK_TRACE");
             if let Some(e) = fatal {
                 log::error!("{e:#}");
-                std::process::exit(1);
+                vcod_common::os::exit(1);
             }
             return traced;
         }
         schedule.ran(frames);
-        if trace && stats.due() {
+        if trace && stats.due(Duration::from_secs(1), schedule.frame) {
             stats.log_and_reset();
         }
         // Between frames a packet is answered as it arrives, as in `NET_Sleep`:
         // a client's reply can land before the next frame.
-        while let Some(left) = schedule.next.checked_duration_since(Instant::now()) {
-            let Ok(queued) = packets.recv_timeout(left) else {
-                break;
-            };
+        while let Some(queued) = next_packet(&packets, schedule.next) {
             handle_queued(server, queued, Instant::now(), &mut free_at, &mut send);
         }
     }
@@ -1011,11 +1041,92 @@ impl Schedule {
     }
 }
 
+/// A loop further behind its slot than this logs the hitch, retail's `msec`
+/// above 500 (cod_lnxded 0x806d0a0).
+const HITCH: Duration = Duration::from_millis(500);
+
+/// The frames [`Lag::look`] judges at once.
+const LAG_WINDOW: Duration = Duration::from_secs(10);
+
+/// What tells the admin that the loop falls behind its schedule.
+#[derive(Default)]
+struct Lag {
+    /// The window's ticks but for the hitches, which have their own line: a
+    /// map load or a stalled disk is no overload.
+    stats: TickStats,
+    hitch_logged: Option<Instant>,
+    slow_logged: Option<Instant>,
+}
+
+impl Lag {
+    /// `Com_Frame`'s hitch line, at most every 10 s.
+    fn hitch(&mut self, now: Instant, behind: Duration, frames: u32) -> Option<String> {
+        let log = behind > HITCH && log_again(&mut self.hitch_logged, now, Duration::from_secs(10));
+        log.then(|| {
+            let ms = behind.as_millis();
+            format!("Hitch warning: {ms} msec frame time, {frames} frames owed")
+        })
+    }
+
+    /// Ends the window: a line, at most once a minute, when its ticks are
+    /// under 80% of its frames and somebody but the bots is there to notice.
+    fn look(&mut self, now: Instant, clients: usize, bots: usize) -> Option<String> {
+        let s = std::mem::take(&mut self.stats);
+        let log = s.ticks * 100 < s.frames * 80
+            && clients > bots
+            && log_again(&mut self.slow_logged, now, Duration::from_secs(60));
+        log.then(|| {
+            format!(
+                "server cannot keep up: {} ticks for {} frames, mean {:.0} ms, max {:.0} ms, \
+                 {clients} clients of which {bots} bots",
+                s.ticks,
+                s.frames,
+                s.mean_ms(),
+                s.max.as_secs_f64() * 1000.0
+            )
+        })
+    }
+}
+
+/// Whether a line last logged at `last` may be logged at `now`, which then is
+/// its last.
+fn log_again(last: &mut Option<Instant>, now: Instant, every: Duration) -> bool {
+    let again = last.is_none_or(|t| now.saturating_duration_since(t) >= every);
+    if again {
+        *last = Some(now);
+    }
+    again
+}
+
 /// A packet off the reader thread: its arrival time, sender and bytes.
 type Queued = (Instant, std::net::SocketAddr, Vec<u8>);
 
 /// The bound socket and the reader thread's packets ([`listen`]).
 type Net = (UdpSocket, std::sync::mpsc::Receiver<Queued>);
+
+/// How late a wait on a channel can end: Windows wakes it on a system timer of
+/// 15.6 ms, after rounding the wait up to a millisecond.
+const LATE_WAKE: Duration = Duration::from_millis(if cfg!(windows) { 17 } else { 0 });
+
+/// The next packet to come before `until`. What the channel's wait could
+/// overshoot is slept in steps of 1 ms, which Windows keeps.
+fn next_packet(packets: &std::sync::mpsc::Receiver<Queued>, until: Instant) -> Option<Queued> {
+    loop {
+        let left = until.checked_duration_since(Instant::now())?;
+        let queued = if left > LATE_WAKE {
+            packets.recv_timeout(left - LATE_WAKE).ok()
+        } else {
+            let queued = packets.try_recv().ok();
+            if queued.is_none() {
+                std::thread::sleep(left.min(Duration::from_millis(1)));
+            }
+            queued
+        };
+        if queued.is_some() {
+            return queued;
+        }
+    }
+}
 
 /// One queued packet, handled as `Com_EventLoop` handles it: at the moment
 /// retail's loop would be free for it (`free_at`, moved past it), and answered
@@ -1054,7 +1165,7 @@ fn last_set<'a>(sets: &'a [String], name: &str) -> Option<&'a str> {
 /// Whether `--set dedicated=` asks for 2, the only value that heartbeats.
 /// vcod's default is 1 (retail's is 2), so an unset one does not.
 fn heartbeats(sets: &[String]) -> bool {
-    last_set(sets, "dedicated").is_some_and(|v| v.trim().parse::<i32>().ok() == Some(2))
+    last_set(sets, "dedicated").is_some_and(|v| vcod_common::text::atoi(v) == 2)
 }
 
 /// Says at startup that a server below `dedicated 2` stays off the master list.
@@ -1086,9 +1197,9 @@ fn set_protocol(sets: &[String]) -> Result<Option<&'static Cod1Wire>> {
         })
 }
 
-/// `--trace`'s tick summary, once 20 frames have run: the ticks and the frames
-/// they ran, the slowest tick and the worst lag of a tick's start behind its
-/// slot.
+/// A stretch of the loop, `--trace`'s second or [`Lag`]'s window: the ticks and
+/// the frames they ran, the slowest tick and the worst lag of a tick's start
+/// behind its slot.
 #[derive(Default)]
 struct TickStats {
     ticks: u32,
@@ -1107,9 +1218,13 @@ impl TickStats {
         self.late = self.late.max(late);
     }
 
-    /// A second of frames has run, however many ticks it took.
-    fn due(&self) -> bool {
-        self.frames >= 1000 / FRAME.as_millis() as u32
+    /// Frames of `slot` worth `span` have run, however many ticks it took.
+    fn due(&self, span: Duration, slot: Duration) -> bool {
+        slot * self.frames >= span
+    }
+
+    fn mean_ms(&self) -> f64 {
+        self.sum.as_secs_f64() * 1000.0 / f64::from(self.ticks.max(1))
     }
 
     fn log_and_reset(&mut self) {
@@ -1117,7 +1232,7 @@ impl TickStats {
             "tick: {} ticks {} frames mean {:.2} ms max {:.2} ms late {:.2} ms",
             self.ticks,
             self.frames,
-            self.sum.as_secs_f64() * 1000.0 / f64::from(self.ticks.max(1)),
+            self.mean_ms(),
             self.max.as_secs_f64() * 1000.0,
             self.late.as_secs_f64() * 1000.0
         );
@@ -1139,6 +1254,7 @@ mod tests {
         assert!(heartbeats(&sets(&["Dedicated=2"])));
         assert!(!heartbeats(&sets(&["dedicated=2", "dedicated=1"])));
         assert!(!heartbeats(&sets(&["dedicated=yes"])));
+        assert!(heartbeats(&sets(&["dedicated=2.0"])));
     }
 
     /// In the same range and ahead of the bots' check.
@@ -1416,15 +1532,16 @@ mod tests {
     #[test]
     fn tick_stats_count_frames_not_ticks() {
         let mut stats = TickStats::default();
+        let due = |s: &TickStats| s.due(Duration::from_secs(1), FRAME);
         for _ in 0..9 {
             stats.add(Duration::from_millis(3), Duration::ZERO, 2);
         }
-        assert!(!stats.due());
+        assert!(!due(&stats));
         stats.add(Duration::from_millis(5), Duration::ZERO, 2);
-        assert!(stats.due());
+        assert!(due(&stats));
         assert_eq!((stats.ticks, stats.frames), (10, 20));
         stats.log_and_reset();
-        assert!(!stats.due());
+        assert!(!due(&stats));
     }
 
     /// On a simulated clock: each wake overshoots by up to 4 ms, each tick
@@ -1475,6 +1592,70 @@ mod tests {
         assert_eq!(schedule.next, stalled + FRAME);
     }
 
+    #[test]
+    fn a_helper_threads_panic_leaves_the_console() {
+        for (catching, on_main, thread, ends) in [
+            (false, true, Some("main"), true),
+            (true, true, Some("main"), false),
+            (false, false, Some("nav build"), false),
+            (false, false, None, false),
+            (false, false, Some(vcod_server::tty_console::THREAD), true),
+        ] {
+            let got = ends_console(catching, on_main, thread);
+            assert_eq!(got, ends, "{thread:?}, caught {catching}");
+        }
+    }
+
+    /// On a simulated clock, as [`serve`] runs it.
+    #[test]
+    fn a_loop_that_falls_behind_says_so() {
+        // The lines logged over a minute of ticks, the `n`th `took(n)` ms long.
+        let run = |clients: usize, bots: usize, took: &dyn Fn(u32) -> u64| {
+            let start = Instant::now();
+            let (mut schedule, mut lag) = (Schedule::new(start), Lag::default());
+            let (mut now, mut lines) = (start, Vec::new());
+            for n in 0.. {
+                now = now.max(schedule.next);
+                if now >= start + Duration::from_secs(60) {
+                    break;
+                }
+                let behind = now - schedule.next;
+                let frames = schedule.owed(now);
+                lines.extend(lag.hitch(now, behind, frames));
+                let took = Duration::from_millis(took(n));
+                now += took;
+                if behind <= HITCH {
+                    lag.stats.add(took, behind, frames);
+                }
+                if lag.stats.due(LAG_WINDOW, FRAME) {
+                    lines.extend(lag.look(now, clients, bots));
+                }
+                schedule.ran(frames);
+            }
+            lines
+        };
+        let slow = run(9, 8, &|_| 100);
+        assert_eq!(slow.len(), 1, "100 ms a tick, once a minute: {slow:?}");
+        let want = "server cannot keep up: 101 ticks for 201 frames, mean 100 ms, max 100 ms, \
+                    9 clients of which 8 bots";
+        assert_eq!(slow[0], want);
+        let none: [String; 0] = [];
+        assert_eq!(run(9, 8, &|_| 40), none, "40 ms a tick");
+        assert_eq!(run(8, 8, &|_| 100), none, "nobody but bots");
+        assert_eq!(run(0, 0, &|_| 100), none, "an empty server");
+        let once = |n, ms| run(1, 0, &move |k| if k == n { ms } else { 3 });
+        let hitch = |ms, frames| {
+            [format!(
+                "Hitch warning: {ms} msec frame time, {frames} frames owed"
+            )]
+        };
+        assert_eq!(once(100, 600), hitch(550, 12), "one stall");
+        assert_eq!(once(100, 4000), hitch(3950, 80), "a map load");
+        assert_eq!(once(100, 9000), hitch(8950, 1), "a load past the catch-up");
+        let stalls = run(1, 0, &|_| 700);
+        assert_eq!(stalls.len(), 6, "700 ms a tick, every 10 s: {stalls:?}");
+    }
+
     fn bare_server() -> Server {
         let cfg = ServerConfig {
             map: "mp_carentan".into(),
@@ -1497,15 +1678,17 @@ mod tests {
         let from = SocketAddr::from(([127, 0, 0, 1], 5));
         let mut pkt = vec![0xff; 4];
         pkt.extend_from_slice(b"getinfo 4242");
+        let (tx, packets) = std::sync::mpsc::channel();
+        tx.send((now, from, pkt)).unwrap();
+        let queued = next_packet(&packets, Instant::now() + FRAME).expect("the packet");
+        let slot = Instant::now() + Duration::from_millis(5);
+        assert!(next_packet(&packets, slot).is_none());
+        assert!(Instant::now() >= slot, "no packet: the wait ended early");
         let mut sent = Vec::new();
         let mut free_at = now;
-        handle_queued(
-            &mut server,
-            (now, from, pkt),
-            now,
-            &mut free_at,
-            &mut |to, p| sent.push((to, p.to_vec())),
-        );
+        handle_queued(&mut server, queued, now, &mut free_at, &mut |to, p| {
+            sent.push((to, p.to_vec()))
+        });
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, from);
         assert!(sent[0].1.windows(12).any(|w| w == b"infoResponse"));

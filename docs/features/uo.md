@@ -154,6 +154,8 @@ Vehicles ([coduo-vehicles.md](../research/coduo-vehicles.md) 10-14):
   its sound blends leave a client's snapshots where retail's do.
 - Map triggers include UO shells: a `trigger_damage` fires off them,
   measured on mp_uo_stanjel and mp_foy's belltower.
+- `g_inactivityspectator` warns and drops idle spectators, as
+  `g_inactivity` does players.
 
 ### Bots
 
@@ -171,7 +173,7 @@ Bots play every stock gametype and crew the vehicles
 
 Everything under [cod1.md](cod1.md#missing-compared-to-retail) applies:
 no listen server, no PunkBuster, no levelshots, the UI DLL ignored, no
-authorize server, rcon's subset.
+authorize server, rcon's subset, `sv_fps` fixed at 20.
 
 - Audio has had little checking by ear, tank engines included.
 - A deployed LMG's view stays at the eye; UO's pulls it 19 units back

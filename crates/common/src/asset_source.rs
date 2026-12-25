@@ -10,6 +10,7 @@ use anyhow::{Result, bail};
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -170,9 +171,20 @@ impl Asset for RawFile {
 }
 
 /// Loaded assets keyed by (kind, lowercased name). Only successes stay.
-#[derive(Default)]
 pub struct AssetCache {
     loaded: Mutex<HashMap<(AssetKind, String), Arc<dyn Any + Send + Sync>>>,
+    /// The source's own number, from 1.
+    generation: u64,
+}
+
+impl Default for AssetCache {
+    fn default() -> Self {
+        static OPENED: AtomicU64 = AtomicU64::new(0);
+        AssetCache {
+            loaded: Mutex::default(),
+            generation: OPENED.fetch_add(1, Ordering::Relaxed) + 1,
+        }
+    }
 }
 
 impl AssetCache {
@@ -186,6 +198,36 @@ impl AssetCache {
     ) -> std::sync::MutexGuard<'_, HashMap<(AssetKind, String), Arc<dyn Any + Send + Sync>>> {
         // A poisoned map still holds whole entries.
         self.loaded.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// What a client keeps over frames of one source's files, misses included. [`Self::of`] another
+/// source starts it over; a read through `Deref` sees what the last one left.
+#[derive(Default)]
+pub struct PakCache<T> {
+    generation: u64,
+    held: T,
+}
+
+impl<T: Default> PakCache<T> {
+    /// What is held of `src`. What another source gave is dropped before anything new loads.
+    pub fn of(&mut self, src: &dyn AssetSource) -> &mut T {
+        let generation = src.cache().generation;
+        if self.generation != generation {
+            *self = PakCache {
+                generation,
+                held: T::default(),
+            };
+        }
+        &mut self.held
+    }
+}
+
+impl<T> std::ops::Deref for PakCache<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.held
     }
 }
 
@@ -252,7 +294,7 @@ pub fn open_game_fs(game: Game, base: &Path, game_dir: Option<&Path>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     /// Files in a map, for the trait's own tests.
     struct MemSource {

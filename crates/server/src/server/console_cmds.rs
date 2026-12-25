@@ -1543,13 +1543,17 @@ mod tests {
             ask(&mut sv, "g_useGear"),
             "print\n\"g_useGear\" is:\"1^7\" default:\"1^7\"\nlatched: \"0\"\n"
         );
-        for set in ["set sv_zombietime 5", "SV_ZombieTime 5"] {
+        for set in ["set nextmap 5", "NextMap 5"] {
             assert_eq!(
                 ask(&mut sv, set),
-                "print\nsv_zombietime has no effect: a dropped player's slot is free again after \
-                 2 seconds\n"
+                "print\nnextmap has no effect: `sv_mapRotation` names the maps that follow\n"
             );
         }
+        assert_eq!(
+            ask(&mut sv, "sv_fps 30"),
+            "print\nsv_fps has no effect: the server always runs 20 frames a second\n"
+        );
+        assert!(ask(&mut sv, "sv_fps").contains(" is:\"20^7\""));
         assert_eq!(
             ask(&mut sv, "set net_port 5"),
             "print\nnet_port has no effect now: start the server with `--set net_port=`\n"

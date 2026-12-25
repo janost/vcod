@@ -119,7 +119,7 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
 
 /// How long a live slot must have been silent before a connect with
 /// another challenge may take it ([`Engine::connect_slot`]).
-const RECONNECT_SILENCE_MS: i32 = 3000;
+pub(crate) const RECONNECT_SILENCE_MS: i32 = 3000;
 
 /// The `sv_maxRate` below which the log names the cap.
 const RATE_CAP_HINT: i32 = 25000;
@@ -224,13 +224,19 @@ pub fn incoming<F, X>(core: &mut EngineCore<Conn<F, X>>, from: SocketAddr, pkt: 
     Incoming::Message(slot, m)
 }
 
-/// `Netchan_Process`'s commit: the sequence, the address the client now
-/// sends from (NAT may move its port; the qport is its identity) and what
-/// it has seen of the server's commands.
-pub fn commit<F, X>(c: &mut Conn<F, X>, from: SocketAddr, m: &ClientMessage) {
+/// `Netchan_Process`'s commit: the sequence, the address (NAT may move its port; the qport is
+/// its identity), the acknowledge and, but for a zombie, `lastPacketTime`. A message not
+/// `read` to its end moves nothing past `Link::in_window`, though its answer goes out.
+pub fn commit<F, X>(c: &mut Conn<F, X>, from: SocketAddr, m: &ClientMessage, read: bool, svs: i32) {
+    if !read && !c.link.in_window(m) {
+        return;
+    }
     c.link.netchan.accept(m);
     c.link.addr = from;
     c.link.reliable_ack = m.reliable_ack;
+    if c.state != State::Zombie {
+        c.link.last_packet_ms = svs;
+    }
 }
 
 /// Whether the last message sent a slot is its gamestate: another `donedl` then
@@ -371,6 +377,23 @@ impl<G: ConnGame> Engine<G> {
     pub(crate) fn send_oob(&mut self, to: SocketAddr, text: &str) {
         let pkt = G::wire(self).oob_packet(text);
         self.core.outbox.push((to, pkt));
+    }
+
+    /// [`Self::send_oob`] to the client in `slot`; a bot has no address (`NA_BOT`).
+    pub(crate) fn send_oob_client(&mut self, slot: usize, text: &str) {
+        let c = self.core.clients[slot].as_ref().filter(|c| !c.bot);
+        if let Some(to) = c.map(|c| c.link.addr) {
+            self.send_oob(to, text);
+        }
+    }
+
+    /// [`Self::send_oob_client`] to every client in the state `from` or above.
+    pub(crate) fn send_oob_all(&mut self, from: State, text: &str) {
+        for slot in 0..self.core.clients.len() {
+            if (self.core.clients[slot].as_ref()).is_some_and(|c| c.state >= from) {
+                self.send_oob_client(slot, text);
+            }
+        }
     }
 
     /// The slots past `CS_ZOMBIE`.

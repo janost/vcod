@@ -90,11 +90,12 @@ and `bravo` (a spectator); the console commands went over rcon, then
   client (`pers.localClient`, +0x2fd0, a bot or loopback address per
   0x813b1b0) is never dropped; past the deadline
   `SV_GameDropClient(.., "GAME_DROPPEDFORINACTIVITY")` (0x8217d59);
-  within 10 s of it, once, `c "GAME_INACTIVEDROPWARNING"` (0x8217d73) to
-  the client. INFERRED (the branches; the strings VERIFIED).
+  within 10 s of it, once, `c "GAME_INACTIVEDROPWARNING"` (0x8217d73,
+  sent at 0x80a4e10) to the client. INFERRED (the branches; the strings VERIFIED).
 - The run: `alpha` spawned about 5.5 s after its first snapshot, was
   sent `c "GAME_INACTIVEDROPWARNING"` 20 s later and `w
   "GAME_DROPPEDFORINACTIVITY"` 30 s after the spawn, its `Q;` line
   logged; `bravo`, a spectator as long, was never warned. VERIFIED live.
-- vcod (`Cod4Level::inactivity_timer`) runs the timer for the network
-  clients' cmds only, so its bots, like retail's, are never timed.
+- vcod (`game::inactivity`, shared with the other games, cod11-map-cycle.md
+  11) runs the timer for the network clients' cmds only, so its bots, like
+  retail's, are never timed.

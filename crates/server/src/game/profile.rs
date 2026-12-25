@@ -35,8 +35,21 @@ pub struct HostProfile {
     /// cod4-combat.md 14); the entity still goes 100 ms out, as CoD1's.
     pub delete_queues_number: bool,
     /// `delete()` on a client is a script error (`Cannot delete a client
-    /// entity`, CoD4 1.7's `Scr_Delete`, cod4-combat.md 14).
+    /// entity`; CoD2's 0x8111ea2, CoD4 1.7's `Scr_Delete`, cod4-combat.md 14).
     pub delete_refuses_client: bool,
+    /// `solid()` and `notSolid()` write a `script_model`'s contents and link it (CoD2's 0x811a004
+    /// and 0x811a106, CoD4 1.7's 0x809a186 and 0x809a053), so a `notSolid()`ed one stops nothing;
+    /// CoD1's still stops a round (cod11-combat.md 2.7).
+    pub solid_writes_models: bool,
+    /// `earthquake()` takes no scale, duration or radius at or under 0 (CoD2's 0x81161ba,
+    /// CoD4 1.7's 0x80c112e).
+    pub earthquake_refuses_zero: bool,
+    /// How many models `attach()` hangs on an entity (`G_EntAttach`: 1.1 0x66190, CoD2 0x811d900,
+    /// CoD4 1.7 0x80cc686).
+    pub attach_slots: usize,
+    /// `attach()`'s refusal names the model and the tag, and it refuses no model too (CoD4 1.7's
+    /// 0x80c4360).
+    pub attach_names_refused: bool,
     /// `ClientEndFrame` stores the client's `maxspeed` in `ps.speed`
     /// (1.5b 0x3ada8, UO 0x4329f); 1.1's `(int)g_speed.value` (game.mp
     /// 0x41100).
@@ -124,6 +137,8 @@ pub struct HostProfile {
     /// `G_RunFrame` ends in `CheckMatchTimeout` (cod15-protocol-diff.md
     /// 12). Only CoD1's frame reads it.
     pub match_timeout: bool,
+    /// `g_inactivityspectator` drops an idle spectator (UO's).
+    pub spectator_inactivity: bool,
     /// `setCvar`'s optional third argument marks the cvar serverinfo
     /// (1.5b game.mp 0x5c508..0x5c557, UO 0x67404..0x67449; CoD2 1.3
     /// 0x8110f8a..0x811100a; CoD4 1.7's `setDvar` 0x80c08b6..0x80c08f7).
@@ -348,6 +363,10 @@ const fn cod1(
         ent_reuse_after_ms: None,
         delete_queues_number: false,
         delete_refuses_client: false,
+        solid_writes_models: false,
+        earthquake_refuses_zero: false,
+        attach_slots: 6,
+        attach_names_refused: false,
         speed_off_maxspeed: !v1,
         maxspeed_and_squads: !v1,
         lowercase_shaders: false,
@@ -442,6 +461,7 @@ const fn cod1(
         threads_on_last_dobjs: !v1,
         stored_movers: !v1,
         match_timeout: !v1,
+        spectator_inactivity: uo,
         setcvar_serverinfo: !v1,
         vehicles: uo,
         readonly_vehicletype: uo,
@@ -482,7 +502,11 @@ pub static COD2: HostProfile = HostProfile {
     compile_against_builtins: true,
     ent_reuse_after_ms: Some(500),
     delete_queues_number: false,
-    delete_refuses_client: false,
+    delete_refuses_client: true,
+    solid_writes_models: true,
+    earthquake_refuses_zero: true,
+    attach_slots: 7,
+    attach_names_refused: false,
     // 1.1's, unmeasured (cod2-gsc-diff.md 5.1).
     speed_off_maxspeed: false,
     maxspeed_and_squads: false,
@@ -553,6 +577,7 @@ pub static COD2: HostProfile = HostProfile {
     threads_on_last_dobjs: false,
     stored_movers: false,
     match_timeout: false,
+    spectator_inactivity: false,
     setcvar_serverinfo: true,
     vehicles: false,
     readonly_vehicletype: false,
@@ -589,6 +614,10 @@ pub static COD4: HostProfile = HostProfile {
     ent_reuse_after_ms: Some(500),
     delete_queues_number: true,
     delete_refuses_client: true,
+    solid_writes_models: true,
+    earthquake_refuses_zero: true,
+    attach_slots: 19,
+    attach_names_refused: true,
     // 1.1's, unmeasured (cod2-gsc-diff.md 5.1).
     speed_off_maxspeed: false,
     maxspeed_and_squads: false,
@@ -660,6 +689,7 @@ pub static COD4: HostProfile = HostProfile {
     threads_on_last_dobjs: true,
     stored_movers: true,
     match_timeout: false,
+    spectator_inactivity: false,
     setcvar_serverinfo: true,
     vehicles: false,
     readonly_vehicletype: false,

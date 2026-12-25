@@ -371,6 +371,7 @@ Game:
   timeout and 3 s delay: 1.1's seven kinds under `g_allowVote`, 1.5's
   twelve under their `g_allowVote*` gates. A script's `allowComplaint`
   opens the teamkill complaint, which `vote` answers.
+- `g_inactivity` warns and drops idle players.
 - On 1.5 a prone body's pose, the bend a drop leaves it, a spawn's held
   prone, a spectator's spawn on his held keys and a frag landing on a
   prone back match retail captures. On both patches a lie-down idles
@@ -438,6 +439,7 @@ Server:
   thread that reaches one stops there.
 - Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,
   `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`.
+- `sv_fps` cannot be changed: the server always runs 20 frames a second.
 - rcon is refused until `--set rconPassword=...`.
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,
   `clientkick`, `kick`, `banUser`, `banClient`, `dumpuser`, `serverinfo`,

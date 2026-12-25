@@ -4,7 +4,7 @@
 
 use crate::configstrings::{CsRange, script_menu_index};
 use crate::game::builtins::entity::entity_receiver;
-use crate::game::host::{GameHost, SimOp, WeaponOp};
+use crate::game::host::{GameHost, HostExt, SimOp, WeaponOp};
 use crate::game::say::SayMode;
 use crate::game::slot::ClientSlot;
 use crate::game::vote::ComplaintParties;
@@ -93,10 +93,11 @@ pub fn add_test_client(host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[V
     };
     let port = host.test_clients.counter;
     host.test_clients.counter += 1;
-    // `sv_reconnectlimit`'s 3 s default, against `lastConnectTime` 0.
+    // Against `lastConnectTime` 0.
+    let limit_ms = super::cvar::atoi(host.cvars.get("sv_reconnectlimit")).wrapping_mul(1000);
     let udp = host.test_clients.udp_slots;
     let never_used = (0..slots).any(|s| udp & (1 << s) == 0);
-    if port == 0 && host.test_clients.svs_time_ms < 3000 && never_used {
+    if port == 0 && host.test_clients.svs_time_ms < limit_ms && never_used {
         return Ok(Value::Undefined);
     }
     let name = format!("bot{port}");
@@ -202,7 +203,7 @@ fn auto_capture(host: &mut GameHost, recv: Recv, args: &[Value], cvar: &str, com
     if !args.is_empty() {
         return Err(ErrorKind::BadType("takes no arguments"));
     }
-    if super::cvar::atoi(host.cvars.get(cvar)) == 0 {
+    if !host.cvars.on(cvar) {
         return Ok(Value::Undefined);
     }
     host.client_commands.push(slot, command.to_string());
@@ -291,6 +292,11 @@ pub fn set_player_angles(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[V
         .map_or(angles, |cone| cone.hold(angles));
     let field = cx.intern_folded("angles");
     host.set_field(cx, entity_receiver(recv)?, field, Value::Vector(held))?;
+    match &mut host.ext {
+        HostExt::Cod1 => {}
+        HostExt::Cod2(c) => c.clients[slot].view_angles = held,
+        HostExt::Cod4(c) => c.clients[slot].view_angles = held,
+    }
     host.client_sim_ops
         .push((slot, SimOp::SetViewAngles { angles }));
     Ok(Value::Undefined)
