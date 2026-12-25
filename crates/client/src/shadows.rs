@@ -1359,26 +1359,21 @@ impl ShadowPass {
         self.keep_at = at;
     }
 
-    /// Draws `g`'s alpha-tested runs under the light slot at `slot`;
-    /// `bound` tracks which cut pipeline is set. Returns the indices drawn.
+    /// Draws `g`'s alpha-tested runs under the light slot at `slot`.
+    /// Returns the indices drawn.
     fn draw_cuts<'a>(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         g: &Group,
         slot: u32,
         cut: &dyn Fn(u32) -> Option<CutBinding<'a>>,
-        bound: &mut Option<bool>,
     ) -> u32 {
         let mut drawn = 0;
         for (r, k) in &g.cuts {
             let Some(b) = cut(*k) else {
                 continue;
             };
-            let staged = b.stage.is_some();
-            if *bound != Some(staged) {
-                pass.set_pipeline(&self.cut_pipelines[usize::from(staged)]);
-                *bound = Some(staged);
-            }
+            pass.set_pipeline(&self.cut_pipelines[usize::from(b.stage.is_some())]);
             pass.set_bind_group(0, &self.slots_bg, &[slot]);
             pass.set_bind_group(1, b.mat, &[]);
             if let Some((stage, offset)) = b.stage {
@@ -1460,9 +1455,8 @@ impl ShadowPass {
                         pass.draw_indexed(g.solid.clone(), 0, 0..1);
                     }
                 }
-                let mut bound = None;
                 for g in &groups {
-                    cut_drawn += self.draw_cuts(&mut pass, g, slot, cut, &mut bound);
+                    cut_drawn += self.draw_cuts(&mut pass, g, slot, cut);
                 }
             }
             self.stats.static_drawn = (drawn + cut_drawn) / 3;
@@ -1489,10 +1483,10 @@ impl ShadowPass {
             if !g.solid.is_empty() {
                 pass.draw_indexed(g.solid.clone(), 0, 0..1);
             }
-            self.draw_cuts(&mut pass, g, slot, cut, &mut None);
+            self.draw_cuts(&mut pass, g, slot, cut);
         }
         // every deformed caster is a stage cutout: the stage deforms it
-        self.draw_cuts(&mut pass, &casters.deformed.0, 0, cut, &mut None);
+        self.draw_cuts(&mut pass, &casters.deformed.0, 0, cut);
         if !ents.is_empty() {
             pass.set_bind_group(0, &self.slots_bg, &[0]);
             pass.set_bind_group(1, cf.tables, &[]);

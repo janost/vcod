@@ -548,10 +548,9 @@ pub struct Renderer {
     prepass_drawn: std::cell::Cell<usize>,
     /// Whether the last frame's prepass wrote `floatZ`.
     pub(crate) floatz_drawn: std::cell::Cell<bool>,
-    /// The depth prepass joins its draws ([`Self::encode_prepass_world_joined`]),
-    /// the world draws skip a bind group already bound ([`WorldGroups`])
+    /// The depth prepass joins its draws ([`Self::encode_prepass_world_joined`])
     /// and the view skips an entity out of its frustum ([`instance_seen`]);
-    /// off draws and binds one by one and every entity, for an A/B.
+    /// off draws one by one and every entity, for an A/B.
     draw_joins: bool,
     /// A CoD4 frame a feather reads writes `floatZ` in the depth prepass
     /// instead of splitting the scene pass for a depth copy

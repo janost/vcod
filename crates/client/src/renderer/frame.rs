@@ -888,7 +888,7 @@ impl Renderer {
                         let at = match emit {
                             Emit::World(at) => Some(at),
                             other => {
-                                if matches!(other, Emit::Gun { .. }) {
+                                if matches!(other, Emit::Gun(_)) {
                                     pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                                 }
                                 None
@@ -911,7 +911,7 @@ impl Renderer {
                         let bound = match emit {
                             Emit::Ent => true,
                             other => {
-                                if matches!(other, Emit::Gun { .. }) {
+                                if matches!(other, Emit::Gun(_)) {
                                     pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                                 }
                                 false
@@ -933,23 +933,19 @@ impl Renderer {
                         let d = &ent_draws[mi];
                         let vmp = &self.vm_pass;
                         let model = &vmp.models[d.inst as usize];
-                        let (same_part, mut bound) = match emit {
-                            Emit::Gun { part, bound } => (part == d.inst, bound),
-                            _ => {
-                                pass.set_viewport(0.0, 0.0, vw, vh, 0.0, VM_DEPTH_RANGE);
-                                pass.set_bind_group(0, &vmp.uniform_bg, &[]);
-                                pass.set_bind_group(1, &self.tables.group, &[]);
-                                tally(&self.census, |c| c.bind_groups += 2);
-                                let pool = &self.dynamic.pool;
-                                pass.set_vertex_buffer(0, pool.vertex().slice(..));
-                                pass.set_index_buffer(
-                                    pool.index().slice(..),
-                                    wgpu::IndexFormat::Uint16,
-                                );
-                                (false, EntBound::default())
-                            }
-                        };
-                        if !same_part {
+                        if !matches!(emit, Emit::Gun(_)) {
+                            pass.set_viewport(0.0, 0.0, vw, vh, 0.0, VM_DEPTH_RANGE);
+                            pass.set_bind_group(0, &vmp.uniform_bg, &[]);
+                            pass.set_bind_group(1, &self.tables.group, &[]);
+                            tally(&self.census, |c| c.bind_groups += 2);
+                            let pool = &self.dynamic.pool;
+                            pass.set_vertex_buffer(0, pool.vertex().slice(..));
+                            pass.set_index_buffer(
+                                pool.index().slice(..),
+                                wgpu::IndexFormat::Uint16,
+                            );
+                        }
+                        if !matches!(emit, Emit::Gun(part) if part == d.inst) {
                             let bones = model.bones.as_ref().expect("view model bones");
                             pass.set_bind_group(2, &bones.bg, &[]);
                             tally(&self.census, |c| c.bind_groups += 1);
@@ -963,16 +959,12 @@ impl Renderer {
                             &vmp.skins[d.inst as usize][d.surf as usize],
                             surf,
                             surf.first_index..surf.first_index + surf.index_count,
-                            &mut bound,
                             &self.census,
                         );
-                        emit = Emit::Gun {
-                            part: d.inst,
-                            bound,
-                        };
+                        emit = Emit::Gun(d.inst);
                     }
                     SortedItem::Mark(ri) => {
-                        if matches!(emit, Emit::Gun { .. }) {
+                        if matches!(emit, Emit::Gun(_)) {
                             pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                         }
                         pass.set_bind_group(0, &self.camera_bg, &[]);
@@ -1015,7 +1007,7 @@ impl Renderer {
                             if !plan.distort_on || split_at.is_none_or(|at| k < at) {
                                 continue;
                             }
-                            if matches!(emit, Emit::Gun { .. }) {
+                            if matches!(emit, Emit::Gun(_)) {
                                 pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                             }
                             pass.set_bind_group(0, &self.camera_bg, &[]);
@@ -1039,7 +1031,7 @@ impl Renderer {
                             continue;
                         }
                         if let Some(instances) = fx.runs[fi].cloud.clone() {
-                            if matches!(emit, Emit::Gun { .. }) {
+                            if matches!(emit, Emit::Gun(_)) {
                                 pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                             }
                             let vp = frame.view_proj;
@@ -1056,60 +1048,38 @@ impl Renderer {
                         // a distortion or cloud run went on above
                         let always = fx.runs[fi].depth_always;
                         let soft = fx_soft(&fx.runs[fi], k) && !always;
-                        let bound = match emit {
-                            Emit::Fx {
-                                blend,
-                                soft: s,
-                                always: a,
-                            } => {
-                                if soft && !s {
-                                    pass.set_bind_group(2, self.soft.fx_bind_group(), &[]);
-                                    tally(&self.census, |c| c.bind_groups += 1);
-                                }
-                                Some((blend, s, a))
+                        if !matches!(emit, Emit::Fx) {
+                            if matches!(emit, Emit::Gun(_)) {
+                                pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                             }
-                            other => {
-                                if matches!(other, Emit::Gun { .. }) {
-                                    pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
-                                }
-                                pass.set_bind_group(0, &self.camera_bg, &[]);
-                                tally(&self.census, |c| c.bind_groups += 1);
-                                if soft {
-                                    pass.set_bind_group(2, self.soft.fx_bind_group(), &[]);
-                                    tally(&self.census, |c| c.bind_groups += 1);
-                                }
-                                pass.set_vertex_buffer(0, fx.vertex_buf.slice(..));
-                                pass.set_index_buffer(
-                                    fx.index_buf.slice(..),
-                                    wgpu::IndexFormat::Uint32,
-                                );
-                                None
-                            }
-                        };
-                        if bound != Some((*blend, soft, always)) {
-                            let set = if always {
-                                &fx.always_pipelines
-                            } else if soft {
-                                &fx.soft_pipelines
-                            } else {
-                                &fx.pipelines
-                            };
-                            pass.set_pipeline(&set[*blend as usize]);
-                            tally(&self.census, |c| c.pipelines += 1);
+                            pass.set_bind_group(0, &self.camera_bg, &[]);
+                            tally(&self.census, |c| c.bind_groups += 1);
+                            pass.set_vertex_buffer(0, fx.vertex_buf.slice(..));
+                            pass.set_index_buffer(
+                                fx.index_buf.slice(..),
+                                wgpu::IndexFormat::Uint32,
+                            );
                         }
+                        let set = if always {
+                            &fx.always_pipelines
+                        } else if soft {
+                            pass.set_bind_group(2, self.soft.fx_bind_group(), &[]);
+                            tally(&self.census, |c| c.bind_groups += 1);
+                            &fx.soft_pipelines
+                        } else {
+                            &fx.pipelines
+                        };
+                        pass.set_pipeline(&set[*blend as usize]);
                         pass.set_bind_group(1, bg, &[]);
                         let start = (fx_firsts[fi] * 6) as u32;
                         let end = ((fx_firsts[fi] + count) * 6) as u32;
                         pass.draw_indexed(start..end, 0, 0..1);
                         tally(&self.census, |c| {
                             c.fx += 1;
+                            c.pipelines += 1;
                             c.bind_groups += 1;
                         });
-                        emit = Emit::Fx {
-                            blend: *blend,
-                            soft,
-                            always,
-                        };
+                        emit = Emit::Fx;
                     }
                 }
             }
@@ -1136,7 +1106,7 @@ impl Renderer {
                 crate::frame_prof::Count::EntCalls,
                 (census.ents + census.prepass_ents) as usize,
             );
-            if matches!(emit, Emit::Gun { .. }) {
+            if matches!(emit, Emit::Gun(_)) {
                 pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
             }
             // The sun's flare and washes go over the finished scene, before
@@ -2262,14 +2232,8 @@ impl Renderer {
             if let Some(dome) = &sky.dome {
                 pass.set_vertex_buffer(0, dome.vertex_buf.slice(..));
                 pass.set_index_buffer(dome.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-                let mut bound: Option<(StageVariant, bool)> = None;
                 for ds in &dome.stages {
-                    let key = (ds.variant, ds.two_sided);
-                    if bound != Some(key) {
-                        pass.set_pipeline(self.stage_pipeline(ds.variant, ds.two_sided, None));
-                        bound = Some(key);
-                        tally(&self.census, |c| c.pipelines += 1);
-                    }
+                    pass.set_pipeline(self.stage_pipeline(ds.variant, ds.two_sided, None));
                     pass.set_bind_group(1, ds.mat.bind_group(frame.time), &[]);
                     pass.set_bind_group(
                         2,
@@ -2279,6 +2243,7 @@ impl Renderer {
                     pass.draw_indexed(0..dome.index_count, 0, 0..1);
                     tally(&self.census, |c| {
                         c.sky += 1;
+                        c.pipelines += 1;
                         c.bind_groups += 2;
                     });
                 }

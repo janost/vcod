@@ -133,8 +133,10 @@ sedans start with ten later-state tags hidden.
   surfaces of one stock model do differ in both (tree trunks beside
   two-sided leaves, the UAZ's tires). VERIFIED (a census over the 1966
   xmodels of the MP zones, ours).
-- A world draw binds a group only when the last draw under its pipeline
-  left another one (`WorldGroups`).
+- wgpu-core drops a pipeline set twice in a pass, and a bind group set
+  twice without a dynamic offset, before it records either. So a draw sets
+  what it reads and keeps no record of the last one's. VERIFIED (wgpu-core
+  31.0.1, `RenderPass::set_pipeline` and `set_bind_group`).
 - An entity whose posed box misses the frustum is skipped
   (`instance_seen`). A deforming or waving instance always draws, and the
   shadow casters keep every instance.

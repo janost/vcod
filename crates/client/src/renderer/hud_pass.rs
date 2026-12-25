@@ -49,18 +49,14 @@ impl HudPass {
         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint16);
         let mut first = 0usize;
-        let mut bound = None;
         for (texture, count, add) in &self.runs {
             if let Some(Some(tex)) = self.textures.get(texture) {
-                if bound != Some(*add) {
-                    pass.set_pipeline(match (*add, single) {
-                        (false, false) => &self.pipeline,
-                        (false, true) => &self.pipeline_1x,
-                        (true, false) => &self.additive,
-                        (true, true) => &self.additive_1x,
-                    });
-                    bound = Some(*add);
-                }
+                pass.set_pipeline(match (*add, single) {
+                    (false, false) => &self.pipeline,
+                    (false, true) => &self.pipeline_1x,
+                    (true, false) => &self.additive,
+                    (true, true) => &self.additive_1x,
+                });
                 pass.set_bind_group(0, &tex.bg, &[]);
                 pass.draw_indexed((first * 6) as u32..((first + count) * 6) as u32, 0, 0..1);
                 draws += 1;
