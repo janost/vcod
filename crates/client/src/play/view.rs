@@ -10,6 +10,7 @@ use glam::{Mat4, Vec3};
 use vcod_common::net::msg;
 use vcod_common::net::msg::PsField;
 use vcod_common::net::protocol::{CS_MODELS_V1, Cod1Wire};
+use vcod_common::net::snapshot::Snapshot;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::aim;
 use vcod_common::pmove::predict::Predicted;
@@ -38,7 +39,9 @@ pub struct ViewPs {
 }
 
 /// `pm_type` at intermission.
-use vcod_common::net::flags::{PM_INTERMISSION, PMF_OWN_VIEW, PMF_VIEW_BODY};
+use vcod_common::net::flags::{
+    EF_TELEPORT_BIT, PM_INTERMISSION, PMF_OWN_VIEW, PMF_VIEW_BODY, SNAPFLAG_SERVERCOUNT,
+};
 
 /// Over the drawn origin. An intermission's view (`CG_CalcViewValues`, cgame 0x300333f2) is
 /// `ps.origin` itself, although retail sends a standing `viewHeightCurrent`.
@@ -90,15 +93,29 @@ impl ViewPs {
     }
 }
 
+/// `cg.snap`'s playerstate once `CG_SetNextSnap` took `next` in: `next`'s own after a restart, a
+/// respawn, a change of player and, in a body's view, a teleport (cod11-spectator-follow.md 11.3).
+fn cg_snap_ps<'a>(p: &Cod1Wire, snap: &'a Snapshot, next: &'a Snapshot) -> &'a msg::PlayerState {
+    let (old, new) = (&snap.ps, &next.ps);
+    let eflags = old.get(p, PsField::EFlags) ^ new.get(p, PsField::EFlags);
+    let cut = (snap.snap_flags ^ next.snap_flags) & SNAPFLAG_SERVERCOUNT != 0
+        || old.arrays.stats[5] != new.arrays.stats[5]
+        || old.get(p, PsField::ClientNum) != new.get(p, PsField::ClientNum)
+        || new.get(p, PsField::PmFlags) & PMF_VIEW_BODY != 0 && eflags & EF_TELEPORT_BIT != 0;
+    if cut { new } else { old }
+}
+
 /// `CG_InterpolatePlayerState(0)` (cgame 1.1 0x300291d0, 1.5 0x3002a540, UO 0x300354b0), the
 /// playerstate a follower or a demo draws. A pair whose times do not rise is `next`'s as it is
 /// (cod11-spectator-follow.md 11.3).
 pub fn interpolated_ps(
     p: &Cod1Wire,
-    (prev, prev_time): (&msg::PlayerState, i32),
-    (next, next_time): (&msg::PlayerState, i32),
+    snap: &Snapshot,
+    next_snap: &Snapshot,
     time: i32,
 ) -> msg::PlayerState {
+    let (prev, next) = (cg_snap_ps(p, snap, next_snap), &next_snap.ps);
+    let (prev_time, next_time) = (snap.server_time.raw(), next_snap.server_time.raw());
     let mut out = next.clone();
     if next_time <= prev_time {
         return out;
@@ -668,17 +685,19 @@ fn view_to_world(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::net::flags::PMF_FOLLOW;
     use vcod_common::weapon::CG_FOV;
     use vcod_common::x87::SHORT_PER_DEG;
 
     /// 0x300291d0: the view angles go the short way round, the bob cycle across its 8-bit wrap.
+    /// `CG_SetNextSnap` (0x3002ffda) then says which changes lerp nothing.
     #[test]
     fn a_followed_playerstate_lerps_retails_fields() {
         for p in [
             &vcod_common::net::protocol::PROTOCOL_V1,
             &vcod_common::net::protocol::PROTOCOL_V22,
         ] {
-            let ps = |yaw: f32, x: f32, bob: i32, weapon: i32| {
+            let snap = |time: i32, yaw: f32, x: f32, bob: i32, weapon: i32| {
                 let mut ps = msg::PlayerState::null(p);
                 let mut set = |name: &str, v: i32| {
                     ps.fields[msg::PlayerState::field_index(p, name).expect(name)] = v;
@@ -688,19 +707,49 @@ mod tests {
                 set("fWeaponPosFrac", (x / 100.0).to_bits() as i32);
                 set("bobCycle", bob);
                 set("weapon", weapon);
-                ps
+                Snapshot {
+                    server_time: vcod_common::net::Msec::from_raw(time),
+                    ps,
+                    ..Snapshot::default()
+                }
             };
-            let (prev, next) = (ps(350.0, 0.0, 250, 1), ps(10.0, 100.0, 4, 2));
-            let mid = interpolated_ps(p, (&prev, 1000), (&next, 1050), 1025);
+            let mut prev = snap(1000, 350.0, 0.0, 250, 1);
+            let next = snap(1050, 10.0, 100.0, 4, 2);
+            let mid = interpolated_ps(p, &prev, &next, 1025);
             let f = |name: &str| mid.field_f32(p, name);
             assert_eq!(f("viewangles[1]"), 360.0);
             assert_eq!(f("origin[0]"), 50.0);
             assert_eq!(f("fWeaponPosFrac"), 0.5);
             assert_eq!(mid.field_i32(p, "bobCycle"), 255);
             assert_eq!(mid.field_i32(p, "weapon"), 2);
+            let set = |s: &mut Snapshot, name: &str, v: i32| {
+                s.ps.fields[msg::PlayerState::field_index(p, name).expect(name)] = v;
+            };
+            let teleported = |view: i32| {
+                move |s: &mut Snapshot| {
+                    set(s, "pm_flags", view);
+                    set(s, "eFlags", EF_TELEPORT_BIT);
+                }
+            };
+            type Change<'a> = &'a dyn Fn(&mut Snapshot);
+            let cases: [(&str, f32, Change); 6] = [
+                ("teleported, followed", 100.0, &teleported(PMF_FOLLOW)),
+                ("teleported, own body", 100.0, &teleported(PMF_OWN_VIEW)),
+                ("teleported, in no body", 50.0, &teleported(0)),
+                ("another player", 100.0, &|s| set(s, "clientNum", 3)),
+                ("a respawn", 100.0, &|s| s.ps.arrays.stats[5] = 1),
+                ("a restart", 100.0, &|s| s.snap_flags = SNAPFLAG_SERVERCOUNT),
+            ];
+            for (case, x, change) in cases {
+                let mut next = next.clone();
+                change(&mut next);
+                let drawn = interpolated_ps(p, &prev, &next, 1025);
+                assert_eq!(drawn.field_f32(p, "origin[0]"), x, "{case}");
+            }
             // A pair that does not rise in time draws `next` as it is.
-            let held = interpolated_ps(p, (&prev, 1050), (&next, 1050), 1050);
-            assert_eq!(held.fields, next.fields);
+            prev.server_time = next.server_time;
+            let held = interpolated_ps(p, &prev, &next, 1050);
+            assert_eq!(held.fields, next.ps.fields);
         }
     }
 
