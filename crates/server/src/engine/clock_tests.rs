@@ -94,6 +94,7 @@ fn restarts_at_the_limit<P: Player>(mut sv: Engine<P::Game>) {
     assert_eq!(rig.clients(), 3, "the player and the bots");
     let old = rig.sv.core.sv_time_ms;
     rig.sv.core.run.temp_bans.add(7, old);
+    rig.sv.core.bans.append(8, "cheat");
     for k in 0..1024 {
         let from = SocketAddr::from(([10, 0, (k >> 8) as u8, k as u8], 28960));
         rig.sv.core.challenges.issue(from, old, || k);
@@ -110,6 +111,7 @@ fn restarts_at_the_limit<P: Player>(mut sv: Engine<P::Game>) {
     assert_eq!(rig.sv.core.sv_time_ms, 0);
     assert_eq!(rig.clients(), 0);
     assert!(!rig.sv.core.run.temp_bans.banned(7, 0, 300.0), "banned");
+    assert!(rig.sv.core.bans.is_banned(8), "a permanent ban is gone");
     let late: [SocketAddr; 2] = [([10, 1, 0, 1], 1).into(), ([10, 1, 0, 2], 1).into()];
     for from in late {
         rig.sv.core.challenges.issue(from, 1000, || 1);

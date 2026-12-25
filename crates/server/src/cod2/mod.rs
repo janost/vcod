@@ -468,29 +468,30 @@ impl conn::ConnGame for Cod2Game {
     fn modded(e: &Cod2Server) -> bool {
         e.modded()
     }
-    /// The public slots plus the private ones in use (17.1).
-    fn shown_slots(e: &Cod2Server) -> usize {
-        let private = (e.int("sv_privateClients").max(0) as usize).min(e.core.clients.len());
-        let private_used = e.core.clients[..private]
-            .iter()
-            .flatten()
-            .filter(|c| c.state >= State::Connected)
-            .count();
-        e.core.clients.len() - (private - private_used)
-    }
     fn status_name(c: &Client) -> String {
         vcod_common::net::info_value_for_key(&c.link.userinfo, "name")
             .unwrap_or("")
             .to_string()
     }
-    /// `password` against `sv_privatePassword` (`strcmp`, so an empty one
-    /// matches an empty one) starts at 0, else past the private slots.
-    fn first_slot(e: &Cod2Server, password: &str) -> usize {
-        if password == e.game.cvars().get("sv_privatePassword") {
-            0
+    const VOICE_QPORT_SIGNED: bool = true;
+    fn voicer(e: &Cod2Server, slot: usize) -> Option<crate::voice::Voicer> {
+        let level = e.game.level.as_ref()?;
+        level.players.get(slot)?.as_ref()?;
+        Some(crate::voice::Voicer::default())
+    }
+    /// `SV_AuthorizeIpPacket`'s checks at the `accept` (0x808da2a), on the
+    /// stand-in guid ([`crate::engine::bans::guid_of`]).
+    fn ban_on(e: &mut Cod2Server, from: SocketAddr, _: &str) -> Option<(&'static str, String)> {
+        let guid = crate::engine::bans::guid_of(crate::engine::Lan::Cod2, from);
+        let secs = crate::game::builtins::cvar::atof(e.game.cvars().get("sv_kickBanTime"));
+        let kind = if e.core.bans.is_banned(guid) {
+            "permanently"
+        } else if (e.core.run.temp_bans).banned(guid, e.core.sv_time_ms, secs) {
+            "temporarily"
         } else {
-            e.int("sv_privateClients").max(0) as usize
-        }
+            return None;
+        };
+        Some((kind, guid.to_string()))
     }
     /// `ClientConnect` (0x80f8e7a): `g_password` unless empty or `none`,
     /// compared case-sensitively.
@@ -633,12 +634,6 @@ impl Cod2Server {
         if self.game.cvars().refusal(name, value).is_none() {
             self.game.cvars_mut().set(name, value);
         }
-    }
-
-    /// Keeps `ban.txt` at `path` (`--ban-file`); without it the bans last
-    /// for the run.
-    pub fn set_ban_file(&mut self, path: std::path::PathBuf) {
-        self.core.bans = crate::engine::bans::BanFile::open(path);
     }
 
     pub fn cvar(&self, name: &str) -> &str {

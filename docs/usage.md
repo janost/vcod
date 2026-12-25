@@ -124,7 +124,7 @@ vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype
 | `--gametype <gt>` | The script under `maps/mp/gametypes/`. Default `dm` (CoD4 `war`). A name the install has no script for ends the start with the list it has. |
 | `--set NAME=VALUE` | Retail's `+set`, repeatable. |
 | `--bots <n>`, `--bots-peaceful` | Start with `n` bots, which fight; with `--bots-peaceful` they never fire ([bots.md](bots.md)). |
-| `--ban-file <path>` | Keep `banUser`/`banClient` bans across runs. |
+| `--ban-file <path>` | Keep `banUser`/`banClient` bans in another file than `<home>/main/ban.txt` (below). |
 | `--nav-cache <dir>` | Where the bots' navigation graphs are kept between runs, keyed by the map file and the server binary. Default `navcache/` beside the binary, or none when the binary sits inside the game dir. |
 | `--gametype-script <file>` | CoD1, UO, CoD2: run a gametype from disk instead of the paks. |
 | `--script-dir <dir>` | CoD4: loose `.gsc` files read over the zones' scripts each level, as retail reads a mod's. |
@@ -210,13 +210,18 @@ that waits for that round may not list it.
 
 ### Bans
 
-`--ban-file` keeps bans in retail's `ban.txt` shape: a guid and the
-cleaned name a line. An off-LAN client's guid is its IPv4 address as a
-signed integer (CoD4: the client's GUID, and off the LAN its address
-beside it). A file in vcod's older
+Bans are kept in retail's `ban.txt`, beside `games_mp.log` (above) unless
+`--ban-file` names another file: a guid and the cleaned name a line. A
+change by hand counts at the next connect. An off-LAN client's guid is
+its IPv4 address as a signed integer (CoD4: the client's GUID, and off
+the LAN its address beside it), so the lines of a retail CoD4 server hold
+here and those of a retail CoD1, UO or CoD2 server, whose guids come from
+Activision's authorize server, match nobody. A file in vcod's older
 `<ip> <name>` shape is rewritten into guid lines the first time the
-server opens it, after a copy is kept as `<path>.old`. Without
-`--ban-file` a ban lasts until the process exits.
+server opens it, after a copy is kept as `<path>.old`.
+
+The server logs the file and its count of bans at the start, and warns
+when it cannot write there: bans then last until the process exits.
 
 ### Stdin console
 
@@ -703,6 +708,9 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
   configstrings 0 and 1 name it, as retail does. A client lacking the
   mod's files downloads them.
 - `g_inactivity <secs>` drops a player idle that long.
+- `sv_maxRate` starts at 1.7's own 5000 bytes a second, which leaves
+  internet players 7 to 10 snapshots a second in a full round. `--set
+  sv_maxRate=25000` lifts it. The LAN is not capped.
 - Bots: [bots.md](bots.md#cod4).
 
 ## Debug and developer modes

@@ -163,6 +163,11 @@ impl Challenges {
         }
     }
 
+    /// The slot a connect matched, zeroed: a ban refused it.
+    pub fn clear_slot(&mut self, i: usize) {
+        self.slots[i] = Slot::default();
+    }
+
     /// Sends each draw unmasked, as retail does.
     #[cfg(test)]
     pub fn unmasked(&mut self) {
