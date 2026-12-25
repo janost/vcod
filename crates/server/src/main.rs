@@ -180,6 +180,7 @@ fn main() -> Result<()> {
     args.after_map = sets_after_map(&matches, &args.set);
     let tty = tty_console_wanted(&args, game);
     init_log(tty);
+    let _console = vcod_common::os::no_quick_edit();
     let sock = bind(last_set(&args.set, "net_ip"), args.port)?;
     log::info!(
         "vcod-server {}{}",
@@ -269,7 +270,7 @@ impl Interrupt {
             if !s.load(Ordering::Relaxed) || h.swap(true, Ordering::Relaxed) {
                 #[cfg(unix)]
                 vcod_server::tty_console::restore();
-                std::process::exit(130);
+                vcod_common::os::exit(130);
             }
         })
         .context("installing the Ctrl-C handler")?;
@@ -584,7 +585,7 @@ fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     // and reads as a protocol bug.
     if let Err(e) = server.load_scripts(fs.clone()) {
         log::error!("loading the map and gametype scripts: {e:#}");
-        std::process::exit(1);
+        vcod_common::os::exit(1);
     }
     let net = finish(&mut server, &args, "", sock)?;
     Ok((server, net))
@@ -988,7 +989,7 @@ fn serve<G: GameModule>(
             let traced = vcod_server::tick_trace::finish().context("writing VCOD_TICK_TRACE");
             if let Some(e) = fatal {
                 log::error!("{e:#}");
-                std::process::exit(1);
+                vcod_common::os::exit(1);
             }
             return traced;
         }
