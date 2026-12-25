@@ -973,6 +973,8 @@ impl Shell {
         s.register("r_customwidth", "0", ARCHIVE);
         s.register("r_customheight", "0", ARCHIVE);
         s.register("r_customaspect", "1", ARCHIVE);
+        // vcod only: the window's last size and place (video::WindowPlace)
+        s.register("vc_window", "", ARCHIVE);
         // vcod only: 1 under `--vanilla` (Pk3Fs::vanilla)
         s.register("vc_vanilla", "0", ROM);
         // The player's mod and a server's systeminfo both force it; a

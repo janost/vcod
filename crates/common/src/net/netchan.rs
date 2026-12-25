@@ -22,6 +22,10 @@ pub const MAX_RELIABLE_COMMANDS: usize = 64;
 /// `SV_ENCODE_START` (qcommon.h:1152): past the plain `reliableAcknowledge`.
 const SV_ENCODE_START: usize = 4;
 
+/// The most a client's message may hold once joined: 1.1's and 1.5's `Netchan_Process` bound, vcod's
+/// on every game (docs/protocol-1.1.md, "Netchan framing").
+const MAX_CLIENT_MSGLEN: usize = 0x4000;
+
 /// A client packet's u32 sequence and u16 qport, ahead of the message.
 const CLIENT_PACKET_PREFIX: usize = 4 + 2;
 /// Plain client header: u8 `serverId`, i32 `messageAcknowledge`, i32
@@ -59,6 +63,66 @@ impl NetchanParams {
         reliable_commands: 128,
         clean_server_key: false,
     };
+
+    /// `Netchan_Transmit`: `msg` whole, or from [`FRAGMENT_SIZE`] on in pieces under one sequence,
+    /// the last one shorter (empty after an exact multiple). Only a client's carry a `qport`.
+    pub fn packets(&self, sequence: u32, qport: Option<u16>, msg: &[u8]) -> Vec<Vec<u8>> {
+        let head = |raw: u32| {
+            let mut pkt = raw.to_le_bytes().to_vec();
+            pkt.extend(qport.into_iter().flat_map(u16::to_le_bytes));
+            pkt
+        };
+        if msg.len() < FRAGMENT_SIZE {
+            let mut pkt = head(sequence);
+            pkt.extend_from_slice(msg);
+            return vec![pkt];
+        }
+        (0..=msg.len() / FRAGMENT_SIZE)
+            .map(|i| {
+                let start = i * FRAGMENT_SIZE;
+                let piece = &msg[start..msg.len().min(start + FRAGMENT_SIZE)];
+                let mut pkt = head(sequence | FRAGMENT_BIT);
+                pkt.extend_from_slice(&(start as u32).to_le_bytes()[..self.fragment_start_bytes]);
+                pkt.extend_from_slice(&(piece.len() as u16).to_le_bytes());
+                pkt.extend_from_slice(piece);
+                pkt
+            })
+            .collect()
+    }
+}
+
+/// `netchan_t`'s fragment buffer: the pieces of one message so far.
+#[derive(Default)]
+struct Fragments {
+    sequence: u32,
+    buf: Vec<u8>,
+}
+
+impl Fragments {
+    /// Takes the piece in `body`, its start offset first: the message once its last piece, the one
+    /// under [`FRAGMENT_SIZE`], is in. A piece out of order, cut or past `cap` changes nothing; one
+    /// of another sequence starts anew.
+    fn join(
+        &mut self,
+        sequence: u32,
+        body: &[u8],
+        start_bytes: usize,
+        cap: usize,
+    ) -> Option<Vec<u8>> {
+        let (start, body) = body.split_at_checked(start_bytes)?;
+        let (len, data) = body.split_first_chunk::<2>()?;
+        if sequence != self.sequence {
+            self.sequence = sequence;
+            self.buf.clear();
+        }
+        let start = start.iter().rfold(0, |n, &b| n << 8 | usize::from(b));
+        let piece = data.get(..usize::from(u16::from_le_bytes(*len)))?;
+        if start != self.buf.len() || start + piece.len() > cap {
+            return None;
+        }
+        self.buf.extend_from_slice(piece);
+        (piece.len() != FRAGMENT_SIZE).then(|| std::mem::take(&mut self.buf))
+    }
 }
 
 /// The key rings hold each command as a Latin-1 `String`, one char a wire byte; the scramble keys
@@ -77,11 +141,9 @@ pub struct Netchan {
     /// Received server commands, same ring; keys the encode of ours.
     pub server_commands: Vec<String>,
     pub server_command_sequence: u32,
-    /// Packets dropped between the last two accepted sequences.
-    pub dropped: u32,
+    /// The sequences skipped between accepted messages.
     pub total_dropped: u64,
-    frag_buf: Vec<u8>,
-    frag_seq: u32,
+    fragments: Fragments,
 }
 
 impl Netchan {
@@ -102,10 +164,8 @@ impl Netchan {
             reliable_acknowledge: 0,
             server_commands: vec![String::new(); params.reliable_commands],
             server_command_sequence: 0,
-            dropped: 0,
             total_dropped: 0,
-            frag_buf: Vec::new(),
-            frag_seq: 0,
+            fragments: Fragments::default(),
         }
     }
 
@@ -152,58 +212,27 @@ impl Netchan {
             anyhow::bail!("netchan packet of {} bytes", packet.len());
         }
         let raw = u32::from_le_bytes(packet[..4].try_into().unwrap());
-        let fragmented = raw & FRAGMENT_BIT != 0;
         let sequence = raw & !FRAGMENT_BIT;
-        // No qport on the server-to-client side.
-        let mut read = 4usize;
-
-        let (frag_start, frag_len) = if fragmented {
-            let sb = self.params.fragment_start_bytes;
-            if packet.len() < read + sb + 2 {
-                return Ok(None); // truncated fragment header
-            }
-            let mut s = [0u8; 8];
-            s[..sb].copy_from_slice(&packet[read..read + sb]);
-            let s = u64::from_le_bytes(s) as usize;
-            let l = u16::from_le_bytes(packet[read + sb..read + sb + 2].try_into().unwrap());
-            read += sb + 2;
-            (s, l as usize)
-        } else {
-            (0, 0)
-        };
-
         if sequence <= self.incoming_sequence {
             return Ok(None);
         }
-        // Server-supplied; wrap so a hostile value cannot panic in debug.
-        self.dropped = sequence.wrapping_sub(self.incoming_sequence.wrapping_add(1));
-        self.total_dropped += self.dropped as u64;
-
-        if !fragmented {
-            self.incoming_sequence = sequence;
-            return Ok(Some((sequence, packet[4..].to_vec())));
-        }
-
-        // Fragments must arrive in order; a gap parks the set until the server
-        // resends.
-        if sequence != self.frag_seq {
-            self.frag_seq = sequence;
-            self.frag_buf.clear();
-        }
-        if frag_start != self.frag_buf.len() {
-            return Ok(None);
-        }
-        if read + frag_len > packet.len() || self.frag_buf.len() + frag_len > self.params.max_msglen
-        {
-            return Ok(None); // illegal fragment length
-        }
-        self.frag_buf
-            .extend_from_slice(&packet[read..read + frag_len]);
-        if frag_len == FRAGMENT_SIZE {
-            return Ok(None); // more to come
-        }
+        // No qport on the server-to-client side.
+        let body = &packet[4..];
+        let msg = if raw & FRAGMENT_BIT == 0 {
+            body.to_vec()
+        } else {
+            let p = &self.params;
+            let joined = self
+                .fragments
+                .join(sequence, body, p.fragment_start_bytes, p.max_msglen);
+            match joined {
+                Some(msg) => msg,
+                None => return Ok(None),
+            }
+        };
+        self.total_dropped += u64::from(sequence - self.incoming_sequence - 1);
         self.incoming_sequence = sequence;
-        Ok(Some((sequence, std::mem::take(&mut self.frag_buf))))
+        Ok(Some((sequence, msg)))
     }
 
     /// `CL_Netchan_Decode`: bytes 4.. unscrambled in place, seeded `challenge ^ sequence`, keyed on
@@ -226,16 +255,16 @@ impl Netchan {
         reliable_ack: i32,
         ops: &[u8],
         huff: &Huffman,
-    ) -> anyhow::Result<Vec<u8>> {
+    ) -> anyhow::Result<Vec<Vec<u8>>> {
         let key = latin1_bytes(
             &self.server_commands[reliable_ack as usize & (self.server_commands.len() - 1)],
         );
         self.build_out_keyed(server_id, message_ack, reliable_ack, &key, ops, huff)
     }
 
-    /// `[u32 sequence][u16 qport][u8 serverId][i32 ack][i32 reliableAck][scrambled block]`
-    /// (cod_lnxded 0x808c9d1, 0x808de60; docs/protocol-1.1.md, "XOR scramble"). vcod does not
-    /// fragment: an oversized message is an error.
+    /// `[u8 serverId][i32 ack][i32 reliableAck][scrambled block]` (cod_lnxded 0x808c9d1, 0x808de60;
+    /// docs/protocol-1.1.md, "XOR scramble") in packets, in send order. `Err` past
+    /// [`MAX_CLIENT_MSGLEN`], with no sequence taken.
     pub fn build_out_keyed(
         &mut self,
         server_id: i32,
@@ -244,37 +273,25 @@ impl Netchan {
         key: &[u8],
         ops: &[u8],
         huff: &Huffman,
-    ) -> anyhow::Result<Vec<u8>> {
+    ) -> anyhow::Result<Vec<Vec<u8>>> {
         let mut comp = huff.compress_block(ops);
+        let len = CLIENT_HEADER_LEN + comp.len();
         anyhow::ensure!(
-            fits_compressed(comp.len()),
-            "client message of {} bytes needs fragmenting (limit {}); \
-             outgoing fragmentation is not ported",
-            CLIENT_HEADER_LEN + comp.len(),
-            FRAGMENT_SIZE
+            len <= MAX_CLIENT_MSGLEN,
+            "client message of {len} bytes, at most {MAX_CLIENT_MSGLEN} go"
         );
         let seed = self.challenge as u32 ^ server_id as u32 ^ message_ack as u32;
         scramble_client_ops(seed as u8, key, &mut comp);
 
-        let mut pkt = Vec::with_capacity(CLIENT_PACKET_PREFIX + CLIENT_HEADER_LEN + comp.len());
-        pkt.extend_from_slice(&self.outgoing_sequence.to_le_bytes());
+        let mut msg = Vec::with_capacity(len);
+        msg.push(server_id as u8);
+        msg.extend_from_slice(&message_ack.to_le_bytes());
+        msg.extend_from_slice(&reliable_ack.to_le_bytes());
+        msg.extend_from_slice(&comp);
+        let sequence = self.outgoing_sequence;
         self.outgoing_sequence += 1;
-        pkt.extend_from_slice(&self.qport.to_le_bytes());
-        pkt.push(server_id as u8);
-        pkt.extend_from_slice(&message_ack.to_le_bytes());
-        pkt.extend_from_slice(&reliable_ack.to_le_bytes());
-        pkt.extend_from_slice(&comp);
-        Ok(pkt)
+        Ok(self.params.packets(sequence, Some(self.qport), &msg))
     }
-}
-
-/// Whether a client message of op block `ops` goes out unfragmented.
-pub fn fits(ops: &[u8], huff: &Huffman) -> bool {
-    fits_compressed(huff.compress_block(ops).len())
-}
-
-fn fits_compressed(len: usize) -> bool {
-    CLIENT_HEADER_LEN + len < FRAGMENT_SIZE
 }
 
 /// One client's netchan on the server: `SV_Netchan_Decode` (cod_lnxded 0x808de60) and
@@ -293,6 +310,7 @@ pub struct ServerNetchan {
     pub reliable_sequence: u32,
     /// `lastClientCommandString`; keys the scramble of our messages.
     pub last_client_command_string: String,
+    fragments: Fragments,
 }
 
 /// Plain header plus the still-compressed op block.
@@ -350,23 +368,34 @@ impl ServerNetchan {
             reliable: vec![String::new(); params.reliable_commands],
             reliable_sequence: 0,
             last_client_command_string: String::new(),
+            fragments: Fragments::default(),
         }
     }
 
-    /// Moves nothing: [`Self::accept`] does, once the caller has read the message, or a forged
-    /// packet would stall the real client. `None` for a stale or fragmented packet and one past
-    /// [`MAX_PACKETLEN`] (vcod's bound; retail reads up to `MAX_MSGLEN`).
-    pub fn process_in(&self, packet: &[u8]) -> Option<ClientMessage> {
-        if !(CLIENT_PACKET_PREFIX + CLIENT_HEADER_LEN..=MAX_PACKETLEN).contains(&packet.len()) {
+    /// `None` for a stale packet, one past [`MAX_PACKETLEN`] and a piece short of its message.
+    /// Moves no sequence, [`Self::accept`] does: a forged packet would stall the client. A forged
+    /// piece spoils the message being joined at most, and the client's next repeats its commands.
+    pub fn process_in(&mut self, packet: &[u8]) -> Option<ClientMessage> {
+        if !(CLIENT_PACKET_PREFIX..=MAX_PACKETLEN).contains(&packet.len()) {
             return None;
         }
         let raw = u32::from_le_bytes(packet[..4].try_into().unwrap());
-        if raw & FRAGMENT_BIT != 0 {
+        let sequence = raw & !FRAGMENT_BIT;
+        if sequence <= self.incoming_sequence {
             return None;
         }
-        if raw <= self.incoming_sequence {
-            return None;
-        }
+        let whole;
+        let packet = if raw & FRAGMENT_BIT == 0 {
+            packet
+        } else {
+            let (head, body) = packet.split_at(CLIENT_PACKET_PREFIX);
+            let start_bytes = self.params.fragment_start_bytes;
+            let msg = self
+                .fragments
+                .join(sequence, body, start_bytes, MAX_CLIENT_MSGLEN)?;
+            whole = [&sequence.to_le_bytes(), &head[4..], &msg].concat();
+            &whole
+        };
         let ring =
             |ack: i32| latin1_bytes(&self.reliable[ack as usize & (self.reliable.len() - 1)]);
         read_client_message(packet, self.challenge, ring)
@@ -434,30 +463,7 @@ impl ServerNetchan {
 
         let seq = self.outgoing_sequence;
         self.outgoing_sequence += 1;
-        if msg.len() < FRAGMENT_SIZE {
-            let mut pkt = seq.to_le_bytes().to_vec();
-            pkt.extend_from_slice(&msg);
-            return vec![pkt];
-        }
-        let mut pkts = Vec::new();
-        let mut start = 0usize;
-        loop {
-            let len = FRAGMENT_SIZE.min(msg.len() - start);
-            let mut pkt = (seq | FRAGMENT_BIT).to_le_bytes().to_vec();
-            if self.params.fragment_start_bytes == 4 {
-                pkt.extend_from_slice(&(start as u32).to_le_bytes());
-            } else {
-                pkt.extend_from_slice(&(start as u16).to_le_bytes());
-            }
-            pkt.extend_from_slice(&(len as u16).to_le_bytes());
-            pkt.extend_from_slice(&msg[start..start + len]);
-            pkts.push(pkt);
-            start += len;
-            if start == msg.len() && len != FRAGMENT_SIZE {
-                break;
-            }
-        }
-        pkts
+        self.params.packets(seq, None, &msg)
     }
 }
 
@@ -544,7 +550,7 @@ mod tests {
                 .unwrap()
                 .is_some()
         ); // gap ok
-        assert_eq!(nc.dropped, 1);
+        assert_eq!(nc.total_dropped, 1);
         assert!(
             nc.process_in(&server_packet(2, b"dd"), &h)
                 .unwrap()
@@ -574,6 +580,16 @@ mod tests {
         let out = nc.process_in(&p2, &h).unwrap().unwrap();
         assert_eq!(out, big);
         assert_eq!(nc.incoming_sequence, 10);
+        assert_eq!(nc.total_dropped, 9, "the gap counts once, not once a piece");
+        // 12's last piece never comes: 11 and 12 are lost.
+        p1[..4].copy_from_slice(&(12u32 | FRAGMENT_BIT).to_le_bytes());
+        assert!(nc.process_in(&p1, &h).unwrap().is_none());
+        assert!(
+            nc.process_in(&server_packet(13, b"aa"), &h)
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(nc.total_dropped, 11);
     }
 
     /// CoD2's fragments carry a long start (cod2-protocol.md 2.2), and its
@@ -750,7 +766,7 @@ mod tests {
         let h = Huffman::new();
         let mut nc = Netchan::new(0xbeef, 0x1234_5678);
         let ops = [1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-        let pkt = nc.build_out(16, 7, 0, &ops, &h).unwrap();
+        let pkt = nc.build_out(16, 7, 0, &ops, &h).unwrap().concat();
         assert_eq!(u32::from_le_bytes(pkt[..4].try_into().unwrap()), 1);
         assert_eq!(u16::from_le_bytes(pkt[4..6].try_into().unwrap()), 0xbeef);
         assert_eq!(nc.outgoing_sequence, 2);
@@ -770,31 +786,138 @@ mod tests {
         let ops: Vec<u8> = (0..40u8).collect();
 
         let mut plain = Netchan::new(1, 0x0bad_f00du32 as i32);
-        let clear = plain.build_out(16, 7, 2, &ops, &h).unwrap();
+        let clear = plain.build_out(16, 7, 2, &ops, &h).unwrap().concat();
 
         let mut keyed = Netchan::new(1, 0x0bad_f00du32 as i32);
         keyed.server_commands[2] = "cs 5 \"x\"".to_string();
-        let scrambled = keyed.build_out(16, 7, 2, &ops, &h).unwrap();
+        let scrambled = keyed.build_out(16, 7, 2, &ops, &h).unwrap().concat();
 
         assert_ne!(clear[6..], scrambled[6..], "the command ring did nothing");
         let (_, _, _, got) = server_receives(&keyed, &h, &scrambled);
         assert_eq!(got[..ops.len()], ops);
     }
 
+    /// Bytes Huffman does not shrink.
+    fn noise(len: u32) -> Vec<u8> {
+        (0..len)
+            .map(|i| i.wrapping_mul(2_654_435_761) as u8)
+            .collect()
+    }
+
+    /// The packets of a 3000-byte op block and more, on both framings.
     #[test]
-    fn build_out_refuses_oversized_payload() {
+    fn a_long_client_message_goes_in_pieces_the_server_joins() {
         let h = Huffman::new();
-        let mut nc = Netchan::new(1, 0);
-        // Incompressible random-ish bytes so the compressed block stays large.
-        let big: Vec<u8> = (0..FRAGMENT_SIZE as u32)
-            .map(|i| i.wrapping_mul(2654435761) as u8)
-            .collect();
-        let err = nc
-            .build_out(0, 0, 0, &big, &h)
-            .expect_err("oversized payload must not be framed as one packet");
-        assert!(err.to_string().contains("needs fragmenting"), "{err}");
-        // The rejected message must not have burned a sequence number.
-        assert_eq!(nc.outgoing_sequence, 1);
+        for params in [NetchanParams::COD1, NetchanParams::COD2] {
+            let mut cl = Netchan::with_params(0xbeef, -77, params);
+            let mut sv = ServerNetchan::with_params(0xbeef, -77, params);
+            cl.server_commands[5] = "d 1 x".into();
+            sv.reliable[5] = "d 1 x".into();
+            let ops = noise(3000);
+            let send = |cl: &mut Netchan| cl.build_out(16, 9, 5, &ops, &h).unwrap();
+            let read = |m: &ClientMessage| h.decompress_block(&m.ops)[..ops.len()] == ops[..];
+
+            // `[seq | bit][qport][start][length]`.
+            let pkts = send(&mut cl);
+            assert!(pkts.len() >= 3);
+            let start = &(FRAGMENT_SIZE as u32).to_le_bytes()[..params.fragment_start_bytes];
+            let head = [&[1, 0, 0, 0x80, 0xef, 0xbe], start, &[0x14, 0x05]].concat();
+            assert_eq!(pkts[1][..head.len()], head);
+            assert_eq!(pkts[1].len(), head.len() + FRAGMENT_SIZE);
+
+            let (last, first) = pkts.split_last().unwrap();
+            assert!(first.iter().all(|p| sv.process_in(p).is_none()));
+            let m = sv.process_in(last).unwrap();
+            assert_eq!((m.sequence, m.server_id, m.message_ack), (1, 16, 9));
+            assert!(read(&m), "the op block, byte for byte");
+            assert_eq!(sv.incoming_sequence, 0, "nothing moves before the accept");
+            sv.accept(&m);
+
+            let pkts = send(&mut cl);
+            for (i, p) in pkts.iter().enumerate().filter(|(i, _)| *i != 1) {
+                assert!(sv.process_in(p).is_none(), "piece {i} without piece 1");
+            }
+            let joined: Vec<_> = send(&mut cl)
+                .iter()
+                .filter_map(|p| sv.process_in(p))
+                .collect();
+            assert!(matches!(&joined[..], [m] if m.sequence == 3 && read(m)));
+
+            let err = cl.build_out(16, 9, 5, &noise(20_000), &h).unwrap_err();
+            assert!(err.to_string().contains("at most 16384 go"), "{err}");
+            assert_eq!(cl.outgoing_sequence, 4, "no sequence taken");
+        }
+    }
+
+    /// What a stranger who knows a client's address and qport, or the client himself, may send.
+    #[test]
+    fn hostile_pieces_cost_the_server_one_message_and_16_kb() {
+        let h = Huffman::new();
+        let mut cl = Netchan::new(7, 0);
+        let mut sv = ServerNetchan::new(7, 0);
+        let piece = |seq: u32, start: usize, len: usize, data: usize| {
+            let mut p = (seq | FRAGMENT_BIT).to_le_bytes().to_vec();
+            p.extend([7, 0]);
+            p.extend((start as u16).to_le_bytes());
+            p.extend((len as u16).to_le_bytes());
+            p.extend(vec![0x55; data]);
+            p
+        };
+        let full = FRAGMENT_SIZE;
+        let first = cl.build_out(0, 0, 0, &[3], &h).unwrap().concat();
+        let m = sv.process_in(&first).unwrap();
+        sv.accept(&m);
+
+        // The message being joined arrives past each of these.
+        for (what, bad) in [
+            ("an old sequence", piece(1, 0, full, full)),
+            (
+                "its own sequence, a start past the end",
+                piece(2, 9 * full, 8, 8),
+            ),
+            ("its own sequence, a start again", piece(2, 0, full, full)),
+            ("a length past the packet", piece(2, full, full, 20)),
+            ("no length", piece(2, full, 0, 0)[..9].to_vec()),
+            ("a packet past MAX_PACKETLEN", piece(2, full, 1400, 1400)),
+        ] {
+            cl.outgoing_sequence = 2;
+            let pkts = cl.build_out(0, 0, 0, &noise(3000), &h).unwrap();
+            assert!(sv.process_in(&pkts[0]).is_none());
+            assert!(sv.process_in(&bad).is_none(), "{what}");
+            let rest: Vec<_> = pkts[1..].iter().filter_map(|p| sv.process_in(p)).collect();
+            assert_eq!(rest.len(), 1, "{what}");
+        }
+        // This one spoils it, and the client's next message arrives.
+        cl.outgoing_sequence = 2;
+        for (forged, joined) in [(true, 0), (false, 1)] {
+            let pkts = cl.build_out(0, 0, 0, &noise(3000), &h).unwrap();
+            assert!(sv.process_in(&pkts[0]).is_none());
+            if forged {
+                assert!(sv.process_in(&piece(0x7fff_fff0, 0, full, full)).is_none());
+            }
+            let rest = pkts[1..].iter().filter_map(|p| sv.process_in(p));
+            assert_eq!(rest.count(), joined, "forged {forged}");
+        }
+        assert_eq!(sv.incoming_sequence, 1);
+
+        // One buffer grown to its cap: the message never comes.
+        for i in 0..100 {
+            assert!(sv.process_in(&piece(9, i * full, full, full)).is_none());
+        }
+        let held = sv.fragments.buf.len();
+        assert_eq!(held, 12 * full);
+        assert!(
+            sv.process_in(&piece(9, held, 900, 900)).is_none(),
+            "past the cap"
+        );
+        // A new sequence each time: one piece is held.
+        for seq in 10..200 {
+            assert!(sv.process_in(&piece(seq, 0, full, full)).is_none());
+        }
+        assert_eq!(sv.fragments.buf.len(), full);
+        // Pieces that end short of a header.
+        assert!(sv.process_in(&piece(300, 0, 0, 0)).is_none());
+        assert!(sv.process_in(&piece(301, 0, 8, 8)).is_none());
     }
 
     #[test]
@@ -853,7 +976,7 @@ mod tests {
 
         sv.reliable[100] = "t 4".into();
         cl.server_commands[100] = "t 4".into();
-        let pkt = cl.build_out(16, 9, 100, &[1, 2, 3], &h).unwrap();
+        let pkt = cl.build_out(16, 9, 100, &[1, 2, 3], &h).unwrap().concat();
         let m = sv.process_in(&pkt).unwrap();
         assert_eq!(&h.decompress_block(&m.ops)[..3], &[1, 2, 3]);
     }
@@ -875,7 +998,10 @@ mod tests {
 
         let cmd: &[u8] = b"h \"caf\xe9\"";
         sv.reliable[9] = crate::text::latin1(cmd);
-        let pkt = cl.build_out_keyed(16, 9, 9, cmd, &ops, &h).unwrap();
+        let pkt = cl
+            .build_out_keyed(16, 9, 9, cmd, &ops, &h)
+            .unwrap()
+            .concat();
         let m = sv.process_in(&pkt).unwrap();
         assert_eq!(&h.decompress_block(&m.ops)[..ops.len()], &ops[..]);
     }
@@ -939,7 +1065,7 @@ mod tests {
         sv.reliable_sequence = 5;
         cl.server_commands[5] = sv.reliable[5].clone();
         let ops: Vec<u8> = (0..60u8).collect();
-        let pkt = cl.build_out(16, 9, 5, &ops, &h).unwrap();
+        let pkt = cl.build_out(16, 9, 5, &ops, &h).unwrap().concat();
         let m = sv.process_in(&pkt).unwrap();
         assert_eq!((m.server_id, m.message_ack, m.reliable_ack), (16, 9, 5));
         assert_eq!(&h.decompress_block(&m.ops)[..ops.len()], &ops[..]);
@@ -957,8 +1083,8 @@ mod tests {
     fn server_process_in_refuses_a_packet_past_max_packetlen() {
         let h = Huffman::new();
         let mut cl = Netchan::new(7, 0);
-        let sv = ServerNetchan::new(7, 0);
-        let mut pkt = cl.build_out(0, 0, 0, &[3], &h).unwrap();
+        let mut sv = ServerNetchan::new(7, 0);
+        let mut pkt = cl.build_out(0, 0, 0, &[3], &h).unwrap().concat();
         pkt.resize(MAX_PACKETLEN, 0);
         assert!(sv.process_in(&pkt).is_some());
         pkt.push(0);
@@ -970,9 +1096,9 @@ mod tests {
         let h = Huffman::new();
         let mut cl = Netchan::new(7, 0);
         let mut sv = ServerNetchan::new(7, 0);
-        let first = cl.build_out(0, 0, 0, &[3], &h).unwrap();
+        let first = cl.build_out(0, 0, 0, &[3], &h).unwrap().concat();
         cl.outgoing_sequence = 5;
-        let fifth = cl.build_out(0, 0, 0, &[3], &h).unwrap();
+        let fifth = cl.build_out(0, 0, 0, &[3], &h).unwrap().concat();
         let m = sv.process_in(&first).unwrap();
         sv.accept(&m);
         let m = sv.process_in(&fifth).unwrap();

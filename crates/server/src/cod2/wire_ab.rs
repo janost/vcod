@@ -228,7 +228,7 @@ fn ours(
             if sv.time_ms() >= p.end {
                 p.cl.add_reliable("disconnect");
                 for _ in 0..3 {
-                    let pkt = p.cl.build_packet(&[]).unwrap();
+                    let pkt = p.cl.build_packets(&[]).unwrap().concat();
                     sv.handle_packet(p.addr, &pkt, now);
                 }
                 p.gone = true;
@@ -244,9 +244,9 @@ fn ours(
             let pkt = match base {
                 Some(t) => {
                     let cmd = p.cl.idle_cmd(t + FRAME_MS);
-                    p.cl.build_packet(&[cmd]).unwrap()
+                    p.cl.build_packets(&[cmd]).unwrap().concat()
                 }
-                None => p.cl.build_packet(&[]).unwrap(),
+                None => p.cl.build_packets(&[]).unwrap().concat(),
             };
             sv.handle_packet(p.addr, &pkt, now);
         }
