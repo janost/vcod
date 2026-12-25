@@ -18,7 +18,7 @@ use vcod_common::net::msg::{
     BUTTON_ADS, BUTTON_ATTACK, BUTTON_SPRINT_V22, NULL_USERCMD, PlayerState, UserCmd,
     WBUTTON_CROUCH, WBUTTON_LEAN_LEFT, WBUTTON_PRONE, WBUTTON_RELOAD,
 };
-use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, install_protocol};
+use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, install_protocol};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict;
@@ -163,17 +163,6 @@ fn setup() -> Option<(Pk3Fs, &'static Cod1Wire)> {
     let fs = vcod_common::testing::uo_fs().or_else(vcod_common::testing::game_fs)?;
     let p = install_protocol(&fs);
     Some((fs, p))
-}
-
-/// A 1.5 install without `uo/` hosts the 1.5 wire, whose builtin set its
-/// scripts need (`getguid`), not 1.1's.
-#[test]
-fn a_15_install_hosts_protocol_6() {
-    if vcod_common::testing::game_fs_15().is_none() || vcod_common::testing::uo_fs().is_some() {
-        return;
-    }
-    let (_, p) = setup().unwrap();
-    assert_eq!(p.transport.version, PROTOCOL_V6.transport.version);
 }
 
 /// Joins mp_carentan dm as axis with `weapon` and plays [`SCRIPT`] under

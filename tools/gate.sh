@@ -9,9 +9,11 @@
 #   COD_DIR       CoD1 1.1: the workspace suite runs here, with COD2_DIR
 #                 and COD4_DIR, and VCOD_REQUIRE_INSTALL names all three
 #   COD_UO_DIR    a stock-only tree with uo/ beside 1.5's main/ (the
-#                 stock_tree example links one): the
-#                 vcod-server suite runs again here, COD4_DIR unset (two
-#                 CoD4 client passes under one memory cap swap for an hour)
+#                 stock_tree example links one): the vcod-server suite runs
+#                 again here, then the client's, common's and gsc's tests
+#                 that uo_tests names, COD2_DIR and COD4_DIR unset (those
+#                 tests ran above, and two CoD4 client passes under one
+#                 memory cap swap for an hour)
 #   COD2_DIR, COD4_DIR
 #   With none set the suite runs as CI does: no pak test, no A/B gate.
 #
@@ -146,8 +148,15 @@ run clippy-release -- clippy -p vcod-common -p vcod-cod4 -p vcod-server -p vcod 
 	fail clippy-release
 [[ ${DRY:-} == 1 ]] || echo "fmt, clippy: ok"
 check suite "${base[@]}" -- test --workspace --lib --bins --tests --no-fail-fast
-uo=(COD_DIR="${COD_UO_DIR:-}" COD4_DIR= VCOD_REQUIRE_INSTALL="cod1,uo")
-[[ -n ${COD_UO_DIR:-} ]] && check "suite (UO)" "${uo[@]}" -- test -p vcod-server --lib --bins --tests --no-fail-fast
+uo=(COD_DIR="${COD_UO_DIR:-}" COD2_DIR= COD4_DIR= VCOD_REQUIRE_INSTALL="cod1,uo")
+# The other crates' tests on the UO or 1.5 paks, as libtest filters.
+# common's ignored_tests_named fails on one these do not reach.
+uo_tests=(uo:: play::loopback:: play::replay::)
+if [[ -n ${COD_UO_DIR:-} ]]; then
+	check "suite (UO)" "${uo[@]}" -- test -p vcod-server --lib --bins --tests --no-fail-fast
+	check "uo_tests" "${uo[@]}" -- \
+		test -p vcod -p vcod-common -p vcod-gsc --lib --tests --no-fail-fast -- "${uo_tests[@]}"
+fi
 
 srv=(test -p vcod-server --test server --)
 # Each bot and nav test holds a server with its map and nav graph, up to

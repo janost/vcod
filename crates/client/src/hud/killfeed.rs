@@ -200,28 +200,26 @@ mod tests {
 
     /// Every icon the switch names has art: a shader script's image or a
     /// file of its own.
+    fn mod_icons_resolve(fs: &vcod_common::pk3::Pk3Fs, uo: bool) {
+        let shaders = vcod_common::shader::ShaderLib::load(fs);
+        for m in 0..32 {
+            let name = mod_icon(m, uo);
+            let map = shaders.image_map();
+            let path = map
+                .get(name)
+                .or_else(|| map.get(&name.to_ascii_lowercase()))
+                .map_or(name, String::as_str);
+            assert!(
+                vcod_common::assets::resolve_bundle_image(fs, path).is_some(),
+                "MOD {m} (uo {uo}): {name} -> {path}"
+            );
+        }
+    }
+
     #[test]
     fn every_mod_icon_resolves_to_an_image() {
-        let check = |fs: &vcod_common::pk3::Pk3Fs, uo: bool| {
-            let shaders = vcod_common::shader::ShaderLib::load(fs);
-            for m in 0..32 {
-                let name = mod_icon(m, uo);
-                let map = shaders.image_map();
-                let path = map
-                    .get(name)
-                    .or_else(|| map.get(&name.to_ascii_lowercase()))
-                    .map_or(name, String::as_str);
-                assert!(
-                    vcod_common::assets::resolve_bundle_image(fs, path).is_some(),
-                    "MOD {m} (uo {uo}): {name} -> {path}"
-                );
-            }
-        };
         if let Some(fs) = vcod_common::testing::game_fs_11() {
-            check(&fs, false);
-        }
-        if let Some(fs) = vcod_common::testing::uo_fs() {
-            check(&fs, true);
+            mod_icons_resolve(&fs, false);
         }
     }
 
@@ -282,5 +280,16 @@ mod tests {
     fn decode_guards_a_negative_attacker_entity_num_before_the_cast() {
         // GameEvent's no-entity sentinel must not wrap through `as u32`.
         assert_eq!(decode_obituary(&ev(5, 3, -1)).attacker, None);
+    }
+
+    mod uo {
+        use super::*;
+
+        #[test]
+        fn every_uo_mod_icon_resolves_to_an_image() {
+            if let Some(fs) = vcod_common::testing::uo_fs() {
+                mod_icons_resolve(&fs, true);
+            }
+        }
     }
 }
