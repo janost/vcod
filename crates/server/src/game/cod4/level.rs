@@ -1180,6 +1180,7 @@ impl Cod4Level {
         crate::tick_trace::step!("Scr_RunThreads");
         self.rt.run_frame(now_ms);
         _p = crate::tick_profile::phase("frame/script ops");
+        self.apply_turret_releases();
         self.apply_set_origins();
         self.apply_link_ops();
         self.per_frame_notifies();
@@ -1223,7 +1224,6 @@ impl Cod4Level {
             self.hud_into(slot, true);
         }
         _p = crate::tick_profile::phase("frame/end frames");
-        self.release_stale_turrets();
         for slot in 0..self.players.len() {
             if self.players[slot].is_some() {
                 self.client_end_frame(slot);

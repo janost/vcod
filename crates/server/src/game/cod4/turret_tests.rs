@@ -95,6 +95,10 @@ impl Run {
 
     /// One cmd from `slot` looking at `view` (pitch, yaw) with `buttons`.
     fn think(&mut self, slot: usize, view: [f32; 2], buttons: u32) {
+        self.think_moving(slot, view, buttons, 0);
+    }
+
+    fn think_moving(&mut self, slot: usize, view: [f32; 2], buttons: u32, forwardmove: i8) {
         let level = self.level();
         let ps = level.pm_state(slot).unwrap();
         let cmd = UserCmd {
@@ -103,6 +107,7 @@ impl Run {
             angles: vcod_cod4::net::conn::cmd_angles([view[0], view[1], 0.0], ps.delta_angles),
             weapon: ps.weapon as u8,
             offhand: ps.off_hand_index as u8,
+            forwardmove,
             ..Default::default()
         };
         level.client_think(slot, &cmd);
@@ -266,9 +271,9 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
 }
 
 /// Retail lets go before `ClientSpawn` places him (0x80a7b8c..0x80a7ecf) and clears the client
-/// (0x80a7cc9).
+/// (0x80a7cc9); a freed gun lets its gunner go in the call (0x80b8b8c).
 #[test]
-fn a_gunner_respawned_on_the_gun_stays_at_his_spawn_with_a_clean_life() {
+fn a_gunner_lets_go_at_his_respawn_and_when_a_script_deletes_the_gun() {
     let Some(mut run) = Run::backlot(1) else {
         return;
     };
@@ -310,6 +315,24 @@ fn a_gunner_respawned_on_the_gun_stays_at_his_spawn_with_a_clean_life() {
     assert_eq!(mirrored, [0.0; 3], "the last life's getVelocity");
     let kept = level.combat.bodies[slot].life.gun_angles;
     assert_ne!(kept, [9.0; 2], "the last life's gun angles");
+
+    mount(&mut run);
+    // `delete()` less its `death` notify, and the frames its free is put off.
+    crate::game::builtins::entity::unlink_and_free(&mut run.level().rt.host, gun);
+    for _ in 0..3 {
+        run.tick();
+    }
+    let level = run.level();
+    let ps = level.pm_state(slot).unwrap();
+    assert_eq!(ps.e_flags & vcod_cod4::pmove::ef::TURRET, 0, "deleted gun");
+    let locked = level.players[slot].as_ref().unwrap();
+    assert_eq!(locked.ps.word(ps!("viewlocked")), 0, "deleted gun");
+    for _ in 0..5 {
+        run.think_moving(slot, [0.0, 180.0], 0, 127);
+        run.tick();
+    }
+    let walked = run.level().pm_state(slot).unwrap().origin;
+    assert!(walked.distance(ps.origin) > 10.0, "{walked:?}");
 }
 
 /// `ClientConnect`'s clears (0x80a8453, 0x80a8492) and `G_FreeEntity`'s of a missile's owner:
