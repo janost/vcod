@@ -157,10 +157,10 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         ("shade", SHADE, true),
         ("no_specular", SUNNY, false),
     ] {
-        l.r.set_cod4_options(Cod4Options {
+        l.r.cod4_options = Cod4Options {
             specular,
             ..Cod4Options::default()
-        });
+        };
         l.r.set_dynamic_models(&[place(o)]);
         let vm = view_weapon(&mut l, o);
         frames.push(shot(
@@ -358,7 +358,7 @@ fn cod4_live_depth_prepass_draws_the_same_pixels() {
         let Some(mut l) = live(map, weapons, models) else {
             return;
         };
-        l.r.set_sun_shadow(true, vcod_cod4::sunshadow::Settings::default());
+        l.r.sun_shadow_set = (true, vcod_cod4::sunshadow::Settings::default());
         let mut vm = None;
         if let Some(&model) = models.first() {
             let handle =
@@ -384,7 +384,7 @@ fn cod4_live_depth_prepass_draws_the_same_pixels() {
             })
         };
         let frame = |l: &mut Live, on: bool| {
-            l.r.set_depth_prepass(on);
+            l.r.depth_prepass = on;
             // the sun shadow's caches settle on the first frame
             let name = format!("{map}_prepass_{}", u8::from(on));
             let first = shot(l, view, 1.0, gun(&vm), &name);
@@ -430,7 +430,7 @@ fn cod4_live_sweep_switches_change_the_frame() {
         start: 200.0,
     }));
     let frame = |l: &mut Live, options: Cod4Options, name: &str| {
-        l.r.set_cod4_options(options);
+        l.r.cod4_options = options;
         shot(l, view, 1.0, None, name)
     };
     let base = frame(&mut l, Cod4Options::default(), "sweep_base");

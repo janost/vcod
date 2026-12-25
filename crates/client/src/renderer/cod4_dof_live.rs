@@ -219,14 +219,14 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
             r.set_cod4_dof(dof);
             // the pump's depth of field, then the same frame sharp; the
             // gun stays out of both, as its sway moves it frame to frame
-            r.set_cod4_options(Cod4Options::default());
+            r.cod4_options = Cod4Options::default();
             r.render(frame(&r, view.pitch), None);
             let blurred = shot(&mut r, "dof_on");
             r.set_cod4_dof(dof);
-            r.set_cod4_options(Cod4Options {
+            r.cod4_options = Cod4Options {
                 dof: false,
                 ..Default::default()
-            });
+            };
             r.render(frame(&r, view.pitch), None);
             let sharp = shot(&mut r, "dof_off");
             seen.dof_pixels = diff(&blurred, &sharp).0;
@@ -290,13 +290,13 @@ fn feather(
     };
     let pitch = (-30f32).to_radians();
     let draw = |r: &mut Renderer, zfeather: bool, quads: Vec<_>, label: &str| {
-        r.set_cod4_options(Cod4Options {
+        r.cod4_options = Cod4Options {
             zfeather,
             dof: false,
             glow: false,
             film: false,
             ..Default::default()
-        });
+        };
         r.set_fx_quads(fs, quads, time);
         r.render(frame(r, pitch), None);
         shot(r, label)

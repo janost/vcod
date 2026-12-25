@@ -1039,7 +1039,7 @@ impl Shell {
         // (cod11-shader-scripts.md 8.4.1).
         s.register("r_zfar", "0", CHEAT);
         // CoDMP.exe 0x4b4128..0x4b419a, all CVAR_CHEAT: forced LOD tables
-        // and distance (renderer::set_lod_force, xmodel-v14-format.md 5.3.1).
+        // and distance (`Renderer::lod_force`, xmodel-v14-format.md 5.3.1).
         s.register("r_highLodDist", "-1", CHEAT);
         s.register("r_mediumLodDist", "0", CHEAT);
         s.register("r_lowLodDist", "0", CHEAT);

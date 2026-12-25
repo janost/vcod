@@ -131,21 +131,13 @@ impl CloudPass {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let outdoor_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("$outdoor"),
-            size: wgpu::Extent3d {
-                width: SIZE[0],
-                height: SIZE[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let outdoor_tex = gpu_util::plain_texture(
+            device,
+            Some("$outdoor"),
+            (SIZE[0], SIZE[1]),
+            wgpu::TextureFormat::R8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
         let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cloud params"),
             size: std::mem::size_of::<CloudParams>() as u64,
@@ -165,22 +157,11 @@ impl CloudPass {
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cloud outdoor"),
             layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &outdoor_tex.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: params_buf.as_entire_binding(),
-                },
-            ],
+            entries: &gpu_util::entries([
+                wgpu::BindingResource::TextureView(&outdoor_tex.create_view(&Default::default())),
+                wgpu::BindingResource::Sampler(&sampler),
+                params_buf.as_entire_binding(),
+            ]),
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx_cloud.wgsl"),
@@ -338,20 +319,7 @@ impl CloudPass {
             };
             let built = job.join().ok().flatten();
             if let Some(m) = &built {
-                queue.write_texture(
-                    self.outdoor_tex.as_image_copy(),
-                    &m.heights,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(SIZE[0]),
-                        rows_per_image: None,
-                    },
-                    wgpu::Extent3d {
-                        width: SIZE[0],
-                        height: SIZE[1],
-                        depth_or_array_layers: 1,
-                    },
-                );
+                write_level(queue, &self.outdoor_tex, 0, 0, &m.heights);
             }
             self.outdoor = Outdoor::Ready {
                 map,
@@ -702,27 +670,13 @@ mod tests {
         let tex_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &texture_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&tex.create_view(&Default::default())),
-            }],
+            entries: &gpu_util::entries([wgpu::BindingResource::TextureView(
+                &tex.create_view(&Default::default()),
+            )]),
         });
 
         let map = outdoor();
-        queue.write_texture(
-            pass.outdoor_tex.as_image_copy(),
-            &map.heights,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(SIZE[0]),
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width: SIZE[0],
-                height: SIZE[1],
-                depth_or_array_layers: 1,
-            },
-        );
+        write_level(&queue, &pass.outdoor_tex, 0, 0, &map.heights);
         pass.outdoor = Outdoor::Ready {
             map: "test".into(),
             span: Some((map.mins, map.maxs)),
@@ -744,21 +698,13 @@ mod tests {
         pass.upload(&queue, &[inst], right, up);
         pass.spheres = vec![(cloud.origin, cloud.cull_radius)];
 
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: N,
-                height: N,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SCENE_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let target = gpu_util::plain_texture(
+            &device,
+            None,
+            (N, N),
+            SCENE_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
         let view = target.create_view(&Default::default());
         let depth = create_depth_view(&device, N, N, 1);
         let mut enc = device.create_command_encoder(&Default::default());

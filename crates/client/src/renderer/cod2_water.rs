@@ -9,7 +9,7 @@ use vcod_common::asset_source::AssetSource;
 use wgpu::util::DeviceExt;
 
 use super::cod2::{M_NOFOG, load_cube_faces, make_lit_pipeline, tex_entry, upload_cube};
-use super::{StageVariant, depth_bias};
+use super::{StageVariant, depth_bias, write_level};
 use vcod_cod2::water::WaterSetup;
 use vcod_common::assets::{Image, ImageData};
 use vcod_common::material::{Material, PolygonOffset, WaterLit};
@@ -64,43 +64,9 @@ impl WaterSim {
         self.time = Some(time);
         let kept = self.texture.mip_level_count() as usize;
         self.setup.levels_into(time, kept, &mut self.scratch);
-        write_levels(queue, &self.texture, 0, &self.scratch.levels);
-    }
-}
-
-/// Writes a height map's `levels` into array layer `layer` of `texture`.
-pub(super) fn write_levels(
-    queue: &wgpu::Queue,
-    texture: &wgpu::Texture,
-    layer: u32,
-    levels: &[Vec<u8>],
-) {
-    let (w, h) = (texture.width(), texture.height());
-    for (level, bytes) in levels.iter().enumerate() {
-        let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: level as u32,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: 0,
-                    z: layer,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(lw),
-                rows_per_image: Some(lh),
-            },
-            wgpu::Extent3d {
-                width: lw,
-                height: lh,
-                depth_or_array_layers: 1,
-            },
-        );
+        for (mip, bytes) in self.scratch.levels.iter().enumerate() {
+            write_level(queue, &self.texture, mip as u32, 0, bytes);
+        }
     }
 }
 
@@ -340,7 +306,9 @@ impl WaterBuilder {
         });
         let mut scratch = vcod_cod2::water::WaterScratch::default();
         setup.levels_into(0.0, texture.mip_level_count() as usize, &mut scratch);
-        write_levels(queue, &texture, 0, &scratch.levels);
+        for (mip, bytes) in scratch.levels.iter().enumerate() {
+            write_level(queue, &texture, mip as u32, 0, bytes);
+        }
         let view = texture.create_view(&Default::default());
         let bg = self.sim_group(device, sun_buf, &view);
         self.sims.push(WaterSim {
@@ -632,12 +600,7 @@ mod tests {
         b.sims.clear();
         let i = b.add(&device, &queue, &sun_buf, &sh, &water, &cube, false);
         let tex = heights();
-        write_levels(
-            &queue,
-            &b.sims[i as usize].texture,
-            0,
-            std::slice::from_ref(&tex),
-        );
+        write_level(&queue, &b.sims[i as usize].texture, 0, 0, &tex);
         let (waters, _) = b.finish(&device);
 
         let eye = Vec3::new(0.0, 0.0, 120.0);

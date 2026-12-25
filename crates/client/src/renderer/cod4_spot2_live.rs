@@ -173,12 +173,12 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
             max_lights: n,
             ..Default::default()
         };
-        r.set_spot_shadow(s(4));
+        r.spot_shadow_set = s(4);
         r.render(frame(time), None);
         r.render(frame(time + 0.5), None);
         seen.four = r.shadowed_spots();
         let many = shot(&mut r, "spots_four");
-        r.set_spot_shadow(s(1));
+        r.spot_shadow_set = s(1);
         r.render(frame(time + 0.75), None);
         r.render(frame(time + 1.0), None);
         seen.dropping = r.shadowed_spots();

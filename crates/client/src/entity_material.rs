@@ -1256,28 +1256,12 @@ fn probe_array(
                 if px.len() != (4 * side * side) as usize {
                     continue;
                 }
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &texture,
-                        mip_level: level as u32,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: (6 * i + face) as u32,
-                        },
-                        aspect: wgpu::TextureAspect::All,
-                    },
+                crate::renderer::write_level(
+                    queue,
+                    &texture,
+                    level as u32,
+                    (6 * i + face) as u32,
                     px,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(4 * side),
-                        rows_per_image: Some(side),
-                    },
-                    wgpu::Extent3d {
-                        width: side,
-                        height: side,
-                        depth_or_array_layers: 1,
-                    },
                 );
             }
         }

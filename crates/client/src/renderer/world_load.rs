@@ -299,7 +299,7 @@ pub(super) fn stage_cast(first_depth: Option<(u32, bool)>, deformed: bool) -> Sh
 /// Whether stage batch `sb` draws through the tables alone, so nothing
 /// binds its stage groups: a lit draw (`way`) that is no `cod4_worldfx`
 /// stage and not its batch's `vc_shadows` cut ([`stage_cast`]). CoD2's
-/// water binds its own groups. [`groups_wanted`] is the readers' side.
+/// water binds its own groups.
 pub(super) fn reads_tables_alone(
     way: Option<LitWay>,
     fx: cod4_worldfx::WorldFx,
@@ -312,28 +312,6 @@ pub(super) fn reads_tables_alone(
         ShadowCast::Stage(s) | ShadowCast::Deformed(s) if s as usize == sb
     );
     way.is_some() && fx == cod4_worldfx::WorldFx::None && !cut
-}
-
-/// Which stage batches something binds the stage groups of: the main
-/// pass's stage path and `cod4_worldfx` draws
-/// ([`StageBatch::draws_by_groups`]) and each `vc_shadows` cut through a
-/// batch's first depth stage (`casts`). `lit_world` is a CoD2 or CoD4 lit
-/// world (`WorldGpu::cod2`).
-pub(super) fn groups_wanted(
-    stage_batches: &[StageBatch],
-    casts: &[ShadowCast],
-    lit_world: bool,
-) -> Vec<bool> {
-    let mut want: Vec<bool> = stage_batches
-        .iter()
-        .map(|sb| sb.draws_by_groups(lit_world))
-        .collect();
-    for cast in casts {
-        if let ShadowCast::Stage(sb) | ShadowCast::Deformed(sb) = *cast {
-            want[sb as usize] = true;
-        }
-    }
-    want
 }
 
 /// Records stage batch `sb` (stage `si` of `sh`) as the batch's first
@@ -1290,20 +1268,14 @@ impl Renderer {
             AnimFrames::static_(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("implicit dlight stage bind group"),
                 layout: &self.stage_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &stage_params_buf,
-                            offset: 0,
-                            size: wgpu::BufferSize::new(STAGE_PARAMS_SIZE),
-                        }),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(white_view),
-                    },
-                ],
+                entries: &gpu_util::entries([
+                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &stage_params_buf,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(STAGE_PARAMS_SIZE),
+                    }),
+                    wgpu::BindingResource::TextureView(white_view),
+                ]),
             }));
         let mut dlight_batches: Vec<DlightBatch> = Vec::new();
         let mut dlights_of_batch: Vec<Vec<u32>> = vec![Vec::new(); batch_draws.len()];
@@ -1721,13 +1693,6 @@ impl Renderer {
             self.cod2_lit = shared;
             world
         });
-        // a draw that binds groups a batch went without fails here, not in a frame
-        let want = groups_wanted(&stage_batches, &shadow_cast, cod2_world.is_some());
-        if let Some(sbi) =
-            (0..stage_batches.len()).find(|&i| want[i] && stage_batches[i].groups.is_none())
-        {
-            panic!("stage batch {sbi} has no stage groups, but a draw binds them");
-        }
         for sb in &stage_batches {
             if let Some(form @ (PolygonOffset::Double | PolygonOffset::Const)) = sb.offset() {
                 self.offset_stages

@@ -69,25 +69,6 @@ pub(super) struct WorldItem {
     pub(super) draw: u32,
 }
 
-/// The pipeline a run of world draws has bound.
-#[derive(Copy, Clone, PartialEq)]
-pub(super) enum Bound {
-    Legacy(Pass),
-    Stage(StageVariant, bool, Option<PolygonOffset>),
-    /// CoD2's lit pipeline (`cod2::Cod2World`), then a static prop's and
-    /// a water's, and which of the depth prepass's pipelines.
-    Lit(
-        StageVariant,
-        bool,
-        Option<vcod_common::material::PolygonOffset>,
-        cod2::FsKey,
-        bool,
-        Depth,
-    ),
-    /// A CoD4 feathered or distortion stage (`cod4_worldfx`).
-    Fx(cod4_worldfx::WorldFx, StageVariant, bool, bool),
-}
-
 /// Where a draw stands to `r_vc_depthprepass`: its own pipeline, the
 /// prepass's depth-only draw, or its colour draw under EQUAL after it.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -444,41 +425,14 @@ pub(super) fn merge_by_place(
     out
 }
 
-/// What a run of world draws left bound: the draw set whose camera group
-/// is bound ([`Renderer::world_sets`]), the pipeline and groups 1 and 2.
+/// What a run of world draws left bound.
 #[derive(Clone, Copy, Default)]
 pub(super) struct WorldRunState {
+    /// The draw set whose camera group is bound ([`Renderer::world_sets`]).
     pub(super) set: Option<usize>,
-    pub(super) bound: Option<Bound>,
-    pub(super) groups: WorldGroups,
-}
-
-/// The bind groups the world's direct draws left at groups 1 and 2: each
-/// one's address and dynamic offset. A pipeline set clears it, so a
-/// draw rebinds only a group the last draw under its pipeline did not
-/// leave (cod4-client-perf.md 21).
-#[derive(Clone, Copy, Default, PartialEq)]
-pub(super) struct WorldGroups([Option<(usize, u32)>; 2]);
-
-impl WorldGroups {
-    /// Binds `bg` at group `slot` (1 or 2) unless it is there already.
-    pub(super) fn bind(
-        &mut self,
-        pass: &mut wgpu::RenderPass<'_>,
-        slot: u32,
-        bg: &wgpu::BindGroup,
-        offset: Option<u32>,
-        census: &std::cell::Cell<PassCensus>,
-    ) {
-        let key = Some((std::ptr::from_ref(bg) as usize, offset.unwrap_or(u32::MAX)));
-        let at = &mut self.0[slot as usize - 1];
-        if *at == key {
-            return;
-        }
-        *at = key;
-        pass.set_bind_group(slot, bg, offset.as_slice());
-        tally(census, |c| c.bind_groups += 1);
-    }
+    /// The last draw was a lit one: the tables group is at group 1, the
+    /// tangents are in vertex slot 1.
+    pub(super) lit: bool,
 }
 
 /// What a merged list's last draw left bound.
@@ -487,15 +441,10 @@ pub(super) enum Emit {
     World(WorldRunState),
     /// Entity runs: the camera, tables and bone groups are bound.
     Ent,
-    Gun {
-        part: u32,
-        bound: EntBound,
-    },
-    Fx {
-        blend: FxBlend,
-        soft: bool,
-        always: bool,
-    },
+    /// The view model's draws, last of this part.
+    Gun(u32),
+    /// Effect quads: the camera and the fx buffers are bound.
+    Fx,
 }
 
 /// Copies the visible `ranges` out of `src` batch by batch into `out`, one

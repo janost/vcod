@@ -200,13 +200,13 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
         let frame = |t: f64| Frame::new(eye, (yaw, pitch), view.fov, aspect, t);
         println!("eye {eye} yaw {}", yaw.to_degrees());
         // the pick, then past its 1 s fade
-        r.set_spot_shadow(crate::cod4_spotshadow::Settings::default());
+        r.spot_shadow_set = crate::cod4_spotshadow::Settings::default();
         r.render(frame(time), None);
         r.render(frame(time + 2.0), None);
         seen.chosen = r.shadowed_spots().iter().map(|s| s.0).find(|&l| l == LIGHT);
         let on = shot(&mut r, "spot_on");
         let render = |r: &mut Renderer, settings, name| {
-            r.set_spot_shadow(settings);
+            r.spot_shadow_set = settings;
             r.render(frame(time + 2.0), None);
             shot(r, name)
         };

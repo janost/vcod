@@ -35,7 +35,7 @@ fn cod4_live_crossfire_frame_writes() {
         l.eye = Vec3::new(v[0], v[1], v[2]);
         l.yaw = v[3].to_radians();
         l.pitch = v[4].to_radians();
-        l.r.set_depth_prepass(true);
+        l.r.depth_prepass = true;
         let name = format!("crossfire_writes_{at}");
         let shot = |l: &mut super::cod4_worldfx_live::Live| {
             let quads = l.quads();

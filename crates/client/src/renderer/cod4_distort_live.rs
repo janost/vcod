@@ -1,7 +1,7 @@
 //! CoD4's distortion effects on the live path: vcod-server's war on
 //! mp_crash with us joined on allies, played through `Cod4Client::pump`
 //! and the fx step `main` runs a frame (the session's map off
-//! `cod4_fly::load`, a headless renderer at the client's 4 samples). We
+//! `cod4_fly::load`, a headless renderer at CoD4's one sample). We
 //! throw a frag ahead; its explode (`explosions/grenadeexp_concrete_1`)
 //! carries `gfx_distortion_heat_far`, whose quads draw through the
 //! distortion pipeline over the scene copy and bend the frame, and
@@ -105,7 +105,7 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
     assert!(s.spawn().is_some(), "never spawned");
     let map = crate::cod4_fly::load(root, None, "mp_crash", &s.entity_assets()).unwrap();
     let fs = crate::cod4_fly::open_fs(root, None, None).unwrap();
-    let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 4, SIZE) else {
+    let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, SIZE) else {
         s.disconnect();
         return None;
     };
@@ -233,16 +233,16 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
                 }
             }
             // the frame as drawn, then the same one under r_distortion 0
-            r.set_cod4_options(Cod4Options::default());
+            r.cod4_options = Cod4Options::default();
             r.render(frame(), None);
             let bent = shot(&mut r, "haze_on");
-            r.set_cod4_options(Cod4Options {
+            r.cod4_options = Cod4Options {
                 distortion: false,
                 ..Default::default()
-            });
+            };
             r.render(frame(), None);
             let flat = shot(&mut r, "haze_off");
-            r.set_cod4_options(Cod4Options::default());
+            r.cod4_options = Cod4Options::default();
             seen.bent_pixels = moved(&bent, &flat);
             continue;
         }

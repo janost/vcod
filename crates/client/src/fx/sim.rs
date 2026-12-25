@@ -30,8 +30,6 @@ const MAX_SPAWN_BUDGET: usize = 4 * MAX_PARTICLES;
 const MAX_PENDING: usize = 4 * MAX_PARTICLES;
 /// `CEmitter::Update` walks its path in 12 ms steps (CoDMP.exe 0x48fd10).
 const EMIT_STEP_MS: i64 = 12;
-/// Fx lights the prop vertex shader takes, nearest the camera (`vs_prop`).
-pub const MAX_LIGHTS: usize = 8;
 /// `RE_AddLightToScene`'s queue (0x4e9b00): later lights in a frame drop.
 pub const MAX_SCENE_LIGHTS: usize = 32;
 

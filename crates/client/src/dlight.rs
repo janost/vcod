@@ -217,25 +217,16 @@ impl DlightPass {
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("dlight bind group"),
             layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &buf,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(UNIFORM_SIZE),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&blob),
-                },
+            entries: &gpu_util::entries([
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(UNIFORM_SIZE),
+                }),
+                wgpu::BindingResource::TextureView(&blob),
                 // the image's black rim covers whatever lies off it
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(clamp),
-                },
-            ],
+                wgpu::BindingResource::Sampler(clamp),
+            ]),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("dlight pipeline layout"),

@@ -313,7 +313,7 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   - `stage.rs` `StageParams`, the stage flags and deforms, the stage
     pipelines and bind groups.
   - `draw_list.rs` the CPU draw list: draw kinds, the sorted shader order,
-    the merge, the world's direct-draw bind group cache.
+    the merge.
   - `multidraw.rs` the per-frame indirect args (`FrameDraws`), the run
     encoder that turns consecutive lit world and entity draws on one
     pipeline and geometry into one `multi_draw_indexed_indirect`,

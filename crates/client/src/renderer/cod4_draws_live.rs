@@ -56,7 +56,7 @@ fn cod4_live_crossfire_draw_census() {
         l.eye = eye;
         l.yaw = yaw.to_radians();
         l.pitch = pitch.to_radians();
-        l.r.set_depth_prepass(true);
+        l.r.depth_prepass = true;
         let frame = |l: &mut super::cod4_worldfx_live::Live, joins: bool| {
             l.r.draw_joins = joins;
             let name = format!("crossfire_census_{at}_{}", u8::from(joins));

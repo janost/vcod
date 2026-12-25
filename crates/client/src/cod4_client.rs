@@ -2373,7 +2373,7 @@ impl Cod4Client {
             .hud
             .build(&self.session, size, self.render_time, self.view, shell);
         // The crosshair at the fov and aspect the world draws at
-        // (`draw_view`, `Renderer::set_view_aspect`).
+        // (`draw_view`, `Renderer::view_aspect`).
         if let (Some(ps), Some(fov), false) = (&self.view_ps, self.fov, self.free) {
             let aspect = self.drawn_fov.get().map_or_else(
                 || {

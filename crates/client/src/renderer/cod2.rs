@@ -17,7 +17,7 @@ use super::image_buckets::{self, Handle, ImageKey, ImageOwner, Shape};
 use super::tables::{LightingRecord, MaterialRecord, Plain, Table, Tables, table_shader};
 use super::{
     BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageVariant, bundle_layer, depth_bias,
-    image_shape, write_image,
+    image_shape, write_image, write_level,
 };
 use crate::camera::{Z_FAR, Z_NEAR};
 use crate::sky;
@@ -1573,29 +1573,7 @@ impl<'a> Cod2Builder<'a> {
             self.tables
                 .images
                 .get_or_upload(self.device, queue, Some(key), shape, |dst, layer| {
-                    queue.write_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: dst,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d {
-                                x: 0,
-                                y: 0,
-                                z: layer,
-                            },
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        data,
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(width * texel),
-                            rows_per_image: Some(height),
-                        },
-                        wgpu::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
-                        },
-                    );
+                    write_level(queue, dst, 0, layer, data);
                 });
         h.0
     }
@@ -1778,29 +1756,7 @@ fn upload_probe(
             if px.len() != (4 * side * side) as usize {
                 continue;
             }
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: face as u32,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                px,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * side),
-                    rows_per_image: Some(side),
-                },
-                wgpu::Extent3d {
-                    width: side,
-                    height: side,
-                    depth_or_array_layers: 1,
-                },
-            );
+            write_level(queue, &texture, level as u32, face as u32, px);
         }
     }
     texture.create_view(&wgpu::TextureViewDescriptor {
@@ -1830,7 +1786,9 @@ impl Cod4WaterSim {
         self.setup
             .levels_cod4_into(time, self.mips as usize, &mut self.scratch);
         let texture = images.texture(self.image);
-        super::cod2_water::write_levels(queue, texture, self.image.layer(), &self.scratch.levels);
+        for (mip, bytes) in self.scratch.levels.iter().enumerate() {
+            write_level(queue, texture, mip as u32, self.image.layer(), bytes);
+        }
     }
 }
 
@@ -2082,37 +2040,7 @@ pub(super) fn upload_cube(
             ImageData::Bc { mips, .. } => mips.iter().map(Vec::as_slice).collect(),
         };
         for (level, bytes) in data.into_iter().enumerate() {
-            let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
-            let (copy, row, rows) = match format.block_copy_size(None) {
-                Some(b) if format.is_compressed() => {
-                    let (bw, bh) = (lw.div_ceil(4), lh.div_ceil(4));
-                    ((bw * 4, bh * 4), bw * b, bh)
-                }
-                _ => ((lw, lh), lw * 4, lh),
-            };
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: layer as u32,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                bytes,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(rows),
-                },
-                wgpu::Extent3d {
-                    width: copy.0,
-                    height: copy.1,
-                    depth_or_array_layers: 1,
-                },
-            );
+            write_level(queue, &texture, level as u32, layer as u32, bytes);
         }
     }
     Some(texture.create_view(&wgpu::TextureViewDescriptor {
@@ -2179,36 +2107,13 @@ pub(super) fn build_sky_cube(
     let cube_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("cod2 sky cube"),
         layout: &tex_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&view),
-        }],
+        entries: &gpu_util::entries([wgpu::BindingResource::TextureView(&view)]),
     });
-    let eye_buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("cod2 sky eye"),
-        size: 16,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let eye_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("cod2 sky eye layout"),
-        entries: &[gpu_util::uniform(0, wgpu::ShaderStages::VERTEX)],
-    });
-    let eye_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("cod2 sky eye"),
-        layout: &eye_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: eye_buf.as_entire_binding(),
-        }],
-    });
-    let pipeline = make_sky_pipeline(device, target, camera_layout, &tex_layout, &eye_layout);
+    let pipeline = make_sky_pipeline(device, target, camera_layout, &tex_layout);
     Some(SkyBox {
         pipeline,
         vertex_buf,
         index_buf,
-        eye_buf,
-        eye_bg,
         side_bgs: vec![cube_bg; 6],
         sides,
         cube: Some(view),
@@ -2222,7 +2127,6 @@ fn make_sky_pipeline(
     (format, samples): (wgpu::TextureFormat, u32),
     camera_layout: &wgpu::BindGroupLayout,
     tex_layout: &wgpu::BindGroupLayout,
-    eye_layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("sky_cube.wgsl"),
@@ -2230,7 +2134,7 @@ fn make_sky_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("cod2 sky pipeline layout"),
-        bind_group_layouts: &[Some(camera_layout), Some(tex_layout), Some(eye_layout)],
+        bind_group_layouts: &[Some(camera_layout), Some(tex_layout)],
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -2435,12 +2339,9 @@ pub(super) mod tests {
     /// The camera group the shaders read: the uniform and the image
     /// samplers (bindings 9..16), as `Renderer::new` lays it out.
     pub(in crate::renderer) fn camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-        // the renderer's camera layout: the Camera block, the fx lights,
-        // vc_shadows' receiver (the stage path reads them) and the samplers
-        let mut entries = vec![
-            gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            gpu_util::uniform(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
-        ];
+        // the renderer's camera layout: the Camera block, vc_shadows'
+        // receiver (the stage path reads it) and the samplers
+        let mut entries = vec![gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
         entries.extend(crate::shadows::receive_layout_entries());
         for binding in 9..=16 {
             entries.push(gpu_util::filtering_sampler(binding));
@@ -2617,11 +2518,7 @@ pub(super) mod tests {
             label: None,
             entries: &[gpu_util::texture_float(0, wgpu::TextureViewDimension::Cube)],
         });
-        let eye = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[gpu_util::uniform(0, wgpu::ShaderStages::VERTEX)],
-        });
-        make_sky_pipeline(&device, TARGET, &camera, &tex, &eye);
+        make_sky_pipeline(&device, TARGET, &camera, &tex);
         let err = pollster::block_on(scope.pop());
         assert!(err.is_none(), "{err:?}");
         let err = pollster::block_on(internal.pop());
@@ -2717,24 +2614,12 @@ pub(super) mod tests {
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let sampler = gpu_util::linear_clamp_sampler(device, None);
-        let lights = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 256,
-            usage: wgpu::BufferUsages::UNIFORM,
-            mapped_at_creation: false,
-        });
         let off = crate::shadows::ReceiveOff::new(device);
         let recv = off.receive();
-        let mut entries = vec![
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: lights.as_entire_binding(),
-            },
-        ];
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: buf.as_entire_binding(),
+        }];
         entries.extend(recv.entries());
         for binding in 9..=16 {
             entries.push(wgpu::BindGroupEntry {
@@ -4605,28 +4490,11 @@ pub(super) mod tests {
             label: None,
             entries: &[gpu_util::texture_float(0, wgpu::TextureViewDimension::Cube)],
         });
-        let eye = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[gpu_util::uniform(0, wgpu::ShaderStages::VERTEX)],
-        });
-        let pipeline = make_sky_pipeline(&device, TARGET, &camera, &tex, &eye);
+        let pipeline = make_sky_pipeline(&device, TARGET, &camera, &tex);
         let cube_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &tex,
             entries: &[tex_entry(0, &view)],
-        });
-        let eye_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::cast_slice(&[0.0f32; 4]),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let eye_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &eye,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: eye_buf.as_entire_binding(),
-            }],
         });
         let size = sky::box_size(Z_FAR, Z_NEAR);
         let mut verts = Vec::new();
@@ -4657,18 +4525,14 @@ pub(super) mod tests {
             (0.0, -89.0, 5),
         ] {
             let (y, p) = (f32::to_radians(yaw), f32::to_radians(pitch));
-            let vp = crate::camera::view_proj_from(glam::Vec3::ZERO, y, p, 0.0, 90.0, 1.0);
-            let cam = camera_group(
-                &device,
-                &queue,
-                &camera,
-                &camera_bytes(vp, glam::Vec3::ZERO, None),
-            );
+            // off the box at the origin: the box has to follow the eye
+            let eye = glam::Vec3::splat(1.0e5);
+            let vp = crate::camera::view_proj_from(eye, y, p, 0.0, 90.0, 1.0);
+            let cam = camera_group(&device, &queue, &camera, &camera_bytes(vp, eye, None));
             let px = centre_texel(&device, &queue, |pass| {
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &cube_bg, &[]);
-                pass.set_bind_group(2, &eye_bg, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..indices.len() as u32, 0, 0..1);

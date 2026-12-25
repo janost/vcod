@@ -59,11 +59,11 @@ impl Live<'_> {
         name: &str,
     ) -> Vec<u8> {
         // the options first: the quads' feather reads `r_zFeather`
-        self.r.set_cod4_options(options);
+        self.r.cod4_options = options;
         self.r.set_fx_quads(self.fs, quads, self.time);
         let frame = self.frame();
         self.r.render(frame, None);
-        self.r.set_cod4_options(Cod4Options::default());
+        self.r.cod4_options = Cod4Options::default();
         let (w, h, bgra) = self.r.read_offscreen().expect("offscreen target");
         if let Some(dir) = std::env::var_os("VCOD_C4_SHOTS") {
             let rgba: Vec<u8> = bgra
@@ -117,9 +117,9 @@ impl Live<'_> {
     /// same depth either way, so the bytes match.
     fn prepass_matches(&mut self, name: &str) -> bool {
         let off = self.shot(Cod4Options::default(), &format!("{name}_prepass0"));
-        self.r.set_depth_prepass(true);
+        self.r.depth_prepass = true;
         let on = self.shot(Cod4Options::default(), &format!("{name}_prepass1"));
-        self.r.set_depth_prepass(false);
+        self.r.depth_prepass = false;
         off == on
     }
 }
@@ -637,11 +637,11 @@ struct FloatzDiff {
 /// the two `floatZ`s texel by texel and the frames pixel by pixel. With
 /// `r_zFeather` 0 the two paths draw the same bytes.
 fn floatz_against_the_copy(l: &mut Live, name: &str) -> FloatzDiff {
-    l.r.set_depth_prepass(true);
+    l.r.depth_prepass = true;
     let mut d = FloatzDiff::default();
     let mut shots = Vec::new();
     for floatz in [false, true] {
-        l.r.set_floatz_prepass(floatz);
+        l.r.floatz_prepass = floatz;
         let off = l.shot(
             Cod4Options {
                 zfeather: false,
@@ -661,8 +661,8 @@ fn floatz_against_the_copy(l: &mut Live, name: &str) -> FloatzDiff {
         }
         shots.push((off, frame, l.r.read_floatz()));
     }
-    l.r.set_floatz_prepass(true);
-    l.r.set_depth_prepass(false);
+    l.r.floatz_prepass = true;
+    l.r.depth_prepass = false;
     let [(off0, f0, z0), (off1, f1, z1)] = &shots[..] else {
         unreachable!()
     };
@@ -845,10 +845,10 @@ fn cod4_live_floatz_prepass_against_the_copy_facing_a_crossfire_feather() {
 /// (the counts read back late); `None` without `VCOD_FRAG_STATS`.
 fn frag_counts(l: &mut Live, zfeather: bool) -> Option<[u64; crate::frame_prof::FRAG_NAMES.len()]> {
     l.r.frag_stats.as_ref()?;
-    l.r.set_cod4_options(Cod4Options {
+    l.r.cod4_options = Cod4Options {
         zfeather,
         ..Default::default()
-    });
+    };
     let quads = l.quads();
     l.r.set_fx_quads(l.fs, quads, l.time);
     for _ in 0..8 {
@@ -856,7 +856,7 @@ fn frag_counts(l: &mut Live, zfeather: bool) -> Option<[u64; crate::frame_prof::
         l.r.render(frame, None);
         let _ = l.r.read_offscreen();
     }
-    l.r.set_cod4_options(Cod4Options::default());
+    l.r.cod4_options = Cod4Options::default();
     l.r.frag_stats.as_ref()?.last.map(|(_, c)| c)
 }
 
@@ -889,7 +889,7 @@ fn cod4_live_sedan_entity_fill() {
         l.eye = Vec3::new(v[0], v[1], v[2]);
         l.yaw = v[3].to_radians();
         l.pitch = -v[4].to_radians();
-        l.r.set_depth_prepass(true);
+        l.r.depth_prepass = true;
         l.shot(Cod4Options::default(), "sedan_fill");
         let names = l.c.drawn_names.borrow().clone();
         let census = l.r.ent_census.borrow().clone();
@@ -942,7 +942,7 @@ fn cod4_live_sedan_entity_fill() {
             }
         }
         l.r.ent_only.set(None);
-        l.r.set_depth_prepass(false);
+        l.r.depth_prepass = false;
         true
     })
     .is_none()

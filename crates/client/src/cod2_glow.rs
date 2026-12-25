@@ -638,30 +638,16 @@ impl Cod2Glow {
                     let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("cod2 glow bind group"),
                         layout: &self.layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::TextureView(step.src),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::Sampler(&self.sampler),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                    buffer: &self.params,
-                                    offset: 0,
-                                    size: wgpu::BufferSize::new(
-                                        std::mem::size_of::<Params>() as u64
-                                    ),
-                                }),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 3,
-                                resource: wgpu::BindingResource::TextureView(cube),
-                            },
-                        ],
+                        entries: &gpu_util::entries([
+                            wgpu::BindingResource::TextureView(step.src),
+                            wgpu::BindingResource::Sampler(&self.sampler),
+                            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &self.params,
+                                offset: 0,
+                                size: wgpu::BufferSize::new(std::mem::size_of::<Params>() as u64),
+                            }),
+                            wgpu::BindingResource::TextureView(cube),
+                        ]),
                     });
                     self.groups.push((step.src.clone(), cube.clone(), bg));
                     self.groups.len() - 1
@@ -684,24 +670,14 @@ impl Cod2Glow {
 fn create_targets(device: &wgpu::Device, width: u32, height: u32) -> [wgpu::TextureView; 4] {
     let (w, h) = quarter(width, height);
     std::array::from_fn(|_| {
-        device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("cod2 glow target"),
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: TARGET_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-            .create_view(&Default::default())
+        gpu_util::plain_texture(
+            device,
+            Some("cod2 glow target"),
+            (w, h),
+            TARGET_FORMAT,
+            gpu_util::TARGET,
+        )
+        .create_view(&Default::default())
     })
 }
 
