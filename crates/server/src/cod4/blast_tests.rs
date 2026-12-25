@@ -536,6 +536,51 @@ fn a_claymore_kill_runs_the_kill_scripts_clean() {
     assert!(health <= 0, "{health}");
 }
 
+/// `damageConeTrace` runs a blast's lines, which a car stops;
+/// `sightConeTrace`'s mask meets no script model (cod4-gsc.md 3.1).
+#[test]
+fn a_car_hides_a_player_from_a_claymores_cone_trace() {
+    // Open ground west of the town, the claymore too high to see under a car.
+    let feet = Vec3::new(-1400.0, 1200.0, 264.125);
+    let at = feet + Vec3::new(180.0, 0.0, 20.0);
+    let mut mine = None;
+    let mut shares = Vec::new();
+    let ran = run_held(&[0, 1], &mut |level, svs| {
+        if svs == ACT_MS {
+            stand_at(level, 0, feet);
+            mine = level.rest_grenade_for_test(1, "claymore_mp", at, 0);
+            level.rt.install_for_test(
+                "cone(mine)\n{\n\tlevel.damage_cone = self damageConeTrace(mine.origin, mine);\n\tlevel.sight_cone = self sightConeTrace(mine.origin, mine);\n}\n",
+            );
+        }
+        if svs != ACT_MS + 200 {
+            return;
+        }
+        let mine = mine.expect("a claymore");
+        let player = level.rt.client_entity(0).unwrap();
+        let cone = |level: &mut Cod4Level| {
+            let rt = &mut level.rt;
+            let entry = rt.entry_for_test().to_string();
+            let args = |_: &mut vcod_gsc::Cx| vec![Value::Entity(mine)];
+            rt.start_script_thread_for_test(&entry, "cone", Some(player), args);
+            ["damage_cone", "sight_cone"].map(|n| rt.level_field(n))
+        };
+        shares.push(cone(level));
+        level.script_model_for_test(
+            feet + Vec3::new(90.0, 0.0, 0.0),
+            Vec3::new(0.0, 90.0, 0.0),
+            "vehicle_80s_sedan1_red_destructible_mp",
+        );
+        shares.push(cone(level));
+    });
+    if ran.is_none() {
+        return;
+    }
+    let (all, none) = (Value::Float(1.0), Value::Float(0.0));
+    assert_eq!(shares[0], [all, all], "nothing between");
+    assert_eq!(shares[1], [none, all], "a sedan between");
+}
+
 /// The `damage` notifies queued on `id` since `queued`: (damage, means of
 /// death, part).
 fn c4_damage(level: &mut Cod4Level, id: EntId, queued: usize) -> Vec<(i32, String, String)> {

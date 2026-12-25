@@ -5535,12 +5535,7 @@ mod tests {
             volume: 1.0,
             rate: 0,
         };
-        let audio = match game {
-            vcod_common::game::Game::Cod4 => {
-                audio::AudioSystem::with_aliases(&fs, opts, Default::default())
-            }
-            _ => audio::AudioSystem::new(&fs, opts),
-        };
+        let audio = audio::AudioSystem::new(&fs, opts);
         let shell = console::shell::Shell::new();
         let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
         App::new(&args, fs, shell, config, audio)

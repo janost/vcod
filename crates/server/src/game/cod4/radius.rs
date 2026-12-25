@@ -237,7 +237,7 @@ pub(crate) fn entity_reach(
     let b = entity_damage::blast_box(host, cx, id)?;
     let dist = blast.reach(b.origin)?;
     let pass = [Some(id.0), blast.inflictor.map(|i| i.0)];
-    let share = entity_share(host, cx, brushes, &b, blast, pass);
+    let share = entity_share(host, cx, brushes, &b, blast, MASK_RADIUS_LOS, pass);
     (share > 0.0).then(|| (blast.damage(dist, share), blast.push(b.origin)))
 }
 
@@ -275,16 +275,16 @@ pub(crate) fn body_share(
 }
 
 /// `CanDamage` on an entity (cod4-combat.md 13): whole when a line from
-/// the blast under [`MASK_RADIUS_LOS`] reaches the middle of its box or
-/// one of the four points that middle pushed across the line from the
-/// blast, sideways and up, by as far as the box reaches along each; else
-/// nothing.
-fn entity_share(
+/// the blast under `mask` reaches the middle of its box or one of the four
+/// points that middle pushed across the line from the blast, sideways and
+/// up, by as far as the box reaches along each; else nothing.
+pub(crate) fn entity_share(
     host: &mut GameHost,
     cx: &mut Cx,
     brushes: &[Brush4],
     b: &BlastBox,
     blast: &Blast4,
+    mask: u32,
     pass: [Option<u32>; 2],
 ) -> f32 {
     // The sum kept, halved and stored once (0x80b26ae..0x80b26d5).
@@ -296,16 +296,7 @@ fn entity_share(
     let reach = |axis: Vec3| axis * half.dot(axis.abs());
     let points = aim_points(mid, reach(side), reach(up), BOX_CORNERS);
     let score = LineScore::FirstClear;
-    blast_share(
-        host,
-        cx,
-        brushes,
-        blast,
-        points,
-        MASK_RADIUS_LOS,
-        score,
-        pass,
-    )
+    blast_share(host, cx, brushes, blast, points, mask, score, pass)
 }
 
 /// `CanDamage` (0x80b1f60) over five points: the lines from the blast
@@ -604,7 +595,7 @@ fn playing(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
 
 /// A client's playerstate as the script sees it: the level's after his
 /// last cmd, at the origin a `setOrigin` this frame moved him to.
-fn script_state(host: &GameHost, slot: usize) -> Option<PlayerState> {
+pub(crate) fn script_state(host: &GameHost, slot: usize) -> Option<PlayerState> {
     let mut ps = host.cod4().states.get(slot)?.clone()?;
     let moved = host
         .client_sim_ops
