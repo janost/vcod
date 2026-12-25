@@ -52,6 +52,7 @@ use consts::{
 };
 #[cfg(any(test, feature = "testing"))]
 pub use follower::FollowerState;
+#[cfg(test)]
 pub(crate) use follower::PLAN_SLICE;
 pub(crate) use follower::seg_dist_flat;
 use follower::{CLEAR_STEPS, CLEAR_STEPS_FAR, DEATH_COST, RETARGET, RISK_COST, ROAM_MIN};
@@ -70,7 +71,7 @@ pub use probe::{
     Creases, Pin, UNPIN_SPEED, UNPIN_TICKS, capped_under, lip_ahead, push_off, unpin_yaw,
 };
 use probe::{floor_under, jump_clear, pocket_beside, straight_floor, straight_sweep};
-pub use search::{NOISE_CELL, PULL_RANGE, Plan, Pull, ROUTE_NOISE, Search};
+pub use search::{Crowd, NOISE_CELL, PULL_RANGE, Plan, Pull, ROUTE_NOISE, Search};
 pub use spawns::{
     SideMeans, Spawn, SpawnGame, SpawnSide, gametype_prefixes, spawn_of, spawn_points, spawn_side,
     spawns,

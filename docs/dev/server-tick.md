@@ -184,7 +184,10 @@ over `&` reads of the driver and the world:
 
 Pass 3's loop then runs as on one thread and takes a planned part only
 where its reads match: a route's game reads (`RouteIn`), view, goal, the
-bodies it gave way to and a budget of at least a search's slice; a
+bodies it gave way to and, when it asked for a plan, a budget that covers
+what its search used (the workers walk the routes in the loop's order, each
+on what the ones before it left, so a bot with no budget to come searches
+nothing); a
 probe's feet and the creases it felt (`Creases::merge`). Anything an
 earlier bot's turn or a hook changed fails the check and is worked out
 there and then, so the bots move as on one thread: `bot_threads::`

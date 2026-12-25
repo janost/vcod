@@ -1684,14 +1684,14 @@ fn a_trigger_use_fires_off_the_aim_and_never_off_contact() {
     let use_key = vcod_common::net::msg::BUTTON_USE;
 
     rt.set_client_origin(0, [40.0, 0.0, 0.0]);
-    rt.item_pass(0, 0, EYE, [-36.0, 0.0, 0.0]);
+    rt.item_pass(0, 0, EYE, [-36.0, 0.0, 0.0], 0.0);
     rt.touch_triggers(0, 50);
-    rt.item_pass(0, use_key, EYE, [-36.0, 0.0, 0.0]);
+    rt.item_pass(0, use_key, EYE, [-36.0, 0.0, 0.0], 0.0);
     rt.run_frame(50);
     assert_eq!(rt.level_field("hits"), Value::Int(0), "inside, aimed away");
 
-    rt.item_pass(0, 0, EYE, AT_ITEM);
-    rt.item_pass(0, use_key, EYE, AT_ITEM);
+    rt.item_pass(0, 0, EYE, AT_ITEM, 0.0);
+    rt.item_pass(0, use_key, EYE, AT_ITEM, 0.0);
     rt.run_frame(100);
     assert_eq!(rt.level_field("hits"), Value::Int(1), "aimed at it");
 
@@ -1827,7 +1827,47 @@ const DOWN: [f32; 3] = [87.9, 0.0, 0.0];
 fn cmd(rt: &mut ScriptRuntime, slot: usize, buttons: u8, eye: [f32; 3], view: [f32; 3]) {
     let now = rt.host.level_time_ms;
     rt.touch_triggers(slot, now);
-    rt.item_pass(slot, buttons, eye, view);
+    rt.item_pass(slot, buttons, eye, view, 0.0);
+}
+
+/// The use key on a UO vehicle takes no body that is off the ground and
+/// falls faster than 80 units/s (`VEH_LinkPlayer` 0x89a9b).
+#[test]
+fn the_use_key_boards_no_vehicle_in_a_fast_fall() {
+    use crate::game::vehicle::{CONTENTS_USABLE, Vehicle, info};
+    let mut rt = ScriptRuntime::for_test_as(
+        &crate::game::profile::COD1_UO,
+        CALLBACK_SETUP,
+        PICKUP_CALLBACKS,
+    );
+    rt.spawn_client_for_test(0, [0.0; 3]);
+    rt.set_client_health_for_test(0, 100);
+    let tank = rt.spawn_map_entity_for_test([100.0, 0.0, 0.0]);
+    let host = &mut rt.host;
+    rt.vm.with_cx(|cx| {
+        let health = cx.intern_folded("health");
+        vcod_gsc::Host::set_field(host, cx, tank, health, Value::Int(100)).unwrap();
+    });
+    let info = info::VehicleInfo {
+        kind: info::KIND_TANK,
+        mins: [-50.0, -50.0, 0.0],
+        maxs: [50.0, 50.0, 100.0],
+        ..Default::default()
+    };
+    let mut v = Vehicle::for_test(0);
+    v.pose.origin = [100.0, 0.0, 0.0];
+    v.contents = CONTENTS_USABLE;
+    rt.host.vehicles.infos.list.push(Rc::new(info));
+    rt.host.vehicles.slots[0] = Some(tank);
+    rt.host.vehicles.live.insert(tank, v);
+    rt.host.level_time_ms = 5000;
+    rt.host.clients[0].on_ground = false;
+    let use_key = vcod_common::net::msg::BUTTON_USE;
+    for (fall, seat) in [(-200.0, None), (-50.0, Some((tank, 1)))] {
+        rt.item_pass(0, 0, EYE, [0.0; 3], fall);
+        rt.item_pass(0, use_key, EYE, [0.0; 3], fall);
+        assert_eq!(rt.host.vehicles.seat_of(0), seat, "fall {fall}");
+    }
 }
 
 #[test]

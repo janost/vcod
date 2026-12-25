@@ -40,6 +40,34 @@ pub enum Plan {
     Pending,
 }
 
+/// Edges a plan pays more on ([`Search::crowded`]).
+#[derive(Clone, Default)]
+pub struct Crowd {
+    /// Each edge `(low, high)` with how many run along it, sorted.
+    edges: Arc<[((u32, u32), u32)]>,
+    /// Those of them the bot runs along itself, sorted: one of each count.
+    own: Vec<(u32, u32)>,
+}
+
+impl Crowd {
+    pub fn new(edges: Arc<[((u32, u32), u32)]>, own: Vec<(u32, u32)>) -> Crowd {
+        Crowd { edges, own }
+    }
+
+    /// Whether another runs along the edge `e`, `(low, high)`.
+    pub(crate) fn holds(&self, e: (u32, u32)) -> bool {
+        (self.edges.binary_search_by_key(&e, |x| x.0))
+            .is_ok_and(|i| self.edges[i].1 > u32::from(self.own.binary_search(&e).is_ok()))
+    }
+}
+
+/// Of edges `(low, high)`, sorted, no two alike.
+impl From<&[(u32, u32)]> for Crowd {
+    fn from(edges: &[(u32, u32)]) -> Crowd {
+        Crowd::new(edges.iter().map(|&e| (e, 1)).collect(), Vec::new())
+    }
+}
+
 /// An A* under way, over the directed edges at their lengths and the costs
 /// on top of them, with a Euclidean heuristic. [`Search::run`] expands at
 /// most its budget per call, so a long plan spreads over ticks rather than
@@ -49,7 +77,7 @@ pub struct Search {
     pub(super) from: u32,
     pub(super) to: u32,
     pub(super) avoid: Vec<(u32, u32)>,
-    pub(super) crowd: Vec<(u32, u32)>,
+    pub(super) crowd: Crowd,
     pub(super) crowd_cost: f32,
     pub(super) noise: u64,
     pub(super) blocked: Arc<[u32]>,
@@ -80,7 +108,7 @@ impl Search {
             from,
             to,
             avoid,
-            crowd: Vec::new(),
+            crowd: Crowd::default(),
             crowd_cost: CROWD_COST,
             noise: 0,
             blocked: Arc::default(),
@@ -103,9 +131,9 @@ impl Search {
         s
     }
 
-    /// The search with `crowd`'s edges (`(low, high)`, sorted) costing
-    /// `cost` times more ([`CROWD_COST`], [`FLANK_COST`]).
-    pub fn crowded(mut self, crowd: Vec<(u32, u32)>, cost: f32) -> Search {
+    /// The search with `crowd`'s edges costing `cost` times more
+    /// ([`CROWD_COST`], [`FLANK_COST`]).
+    pub fn crowded(mut self, crowd: Crowd, cost: f32) -> Search {
         self.crowd = crowd;
         self.crowd_cost = cost;
         self
@@ -232,11 +260,7 @@ impl Search {
                 if self.noise != 0 {
                     len *= route_noise(self.noise, here, there);
                 }
-                if self
-                    .crowd
-                    .binary_search(&(node.min(next), node.max(next)))
-                    .is_ok()
-                {
+                if self.crowd.holds((node.min(next), node.max(next))) {
                     len *= 1.0 + self.crowd_cost;
                 }
                 if self.jump_cost > 0.0 && jump {
@@ -691,6 +715,7 @@ mod tests {
         crowd.extend([(0, 2), (1, 9)]);
         crowd.sort_unstable();
         assert!(north(&g, Search::new(&g, 0, 1, Vec::new())));
+        let crowd = Crowd::from(&crowd[..]);
         let plan = |cost| Search::new(&g, 0, 1, Vec::new()).crowded(crowd.clone(), cost);
         assert!(north(&g, plan(CROWD_COST)));
         assert!(!north(&g, plan(FLANK_COST)));
