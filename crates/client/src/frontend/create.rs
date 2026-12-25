@@ -119,7 +119,7 @@ pub fn load_arenas(fs: &Pk3Fs) -> Vec<Arena> {
             log::warn!("{path} is {} bytes, past {MAX_ARENA_FILE}", bytes.len());
             continue;
         }
-        for info in info_blocks(&String::from_utf8_lossy(&bytes)) {
+        for info in info_blocks(&vcod_common::text::latin1(&bytes)) {
             if out.len() == MAX_ARENAS {
                 log::warn!("Max infos exceeded");
                 return out;
@@ -739,6 +739,10 @@ mod tests {
             ..a
         };
         assert!(b.allows("sd"));
+        let mut fs = Pk3Fs::empty();
+        let file = b"{ map mp_c longname \"M\xfchle\" }";
+        fs.overlay("mp/c.arena", file.to_vec());
+        assert_eq!(load_arenas(&fs)[0].long_name, "M\u{fc}hle");
     }
 
     #[test]

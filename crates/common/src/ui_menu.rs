@@ -261,10 +261,7 @@ impl Asset for MenuFile {
     const KIND: AssetKind = AssetKind::Menu;
 
     fn find(src: &dyn AssetSource, path: &str) -> anyhow::Result<Self> {
-        let read = |p: &str| {
-            src.read(p)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-        };
+        let read = |p: &str| src.read(p).map(|b| crate::text::latin1(&b));
         let Some(text) = read(path) else {
             anyhow::bail!("{path} not found");
         };
@@ -370,7 +367,7 @@ pub fn game_types(fs: &crate::pk3::Pk3Fs) -> Vec<GameType> {
         let txt = format!("{DIR}{script}.txt");
         let name = fs
             .read(&txt)
-            .and_then(|b| tokenize(&String::from_utf8_lossy(&b)).into_iter().next())
+            .and_then(|b| tokenize(&crate::text::latin1(&b)).into_iter().next())
             .unwrap_or_else(|| {
                 log::warn!("menu file not found: {txt}, using default");
                 script.to_string()
@@ -1462,9 +1459,18 @@ mod tests {
     #[test]
     fn game_types_list_the_scripts_without_an_underscore_named_by_their_txt() {
         let mut fs = crate::pk3::Pk3Fs::empty();
-        for f in ["dm.gsc", "_teams.gsc", "sd.gsc", "dm.txt", "mine.gsc"] {
+        for f in [
+            "dm.gsc",
+            "_teams.gsc",
+            "sd.gsc",
+            "dm.txt",
+            "mine.gsc",
+            "tuer.gsc",
+            "tuer.txt",
+        ] {
             let body: &[u8] = match f {
                 "dm.txt" => b"\"DM_DEATHMATCH\"\r\n",
+                "tuer.txt" => b"\"T\xfcr\"",
                 _ => b"",
             };
             fs.overlay(&format!("maps/MP/gametypes/{f}"), body.to_vec());
@@ -1473,7 +1479,12 @@ mod tests {
             .into_iter()
             .map(|g| (g.script, g.name))
             .collect();
-        let want = [("dm", "DM_DEATHMATCH"), ("mine", "mine"), ("sd", "sd")];
+        let want = [
+            ("dm", "DM_DEATHMATCH"),
+            ("mine", "mine"),
+            ("sd", "sd"),
+            ("tuer", "T\u{fc}r"),
+        ];
         assert_eq!(got, want.map(|(a, b)| (a.to_string(), b.to_string())));
     }
 

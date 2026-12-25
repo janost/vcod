@@ -590,7 +590,7 @@ pub fn load(fs: &dyn AssetSource) -> AliasTable {
             continue;
         };
         let file = path.rsplit('/').next().unwrap_or(&path);
-        table.merge(parse_csv(&String::from_utf8_lossy(&bytes), file, &ctx));
+        table.merge(parse_csv(&vcod_common::text::latin1(&bytes), file, &ctx));
     }
     for e in &table.errors {
         log::warn!("sound aliases: {e}");
@@ -856,6 +856,11 @@ mod tests {
         assert!(t.get("m").is_none());
         assert_eq!(t.errors.len(), 1);
         assert!(matches!(t.pick("n", 0.9, None).0, Pick::Row(r) if r.file == "b.wav"));
+        let mut fs = vcod_common::pk3::Pk3Fs::empty_of(vcod_common::game::Game::Cod2);
+        let csv = format!("{HEADER}\nn,1,t\u{fc}r.wav\n");
+        fs.overlay("soundaliases/a.csv", vcod_common::text::latin1_bytes(&csv));
+        let t = load(&fs);
+        assert_eq!(t.get("n").unwrap()[0].file, "t\u{fc}r.wav", "Latin-1");
     }
 
     /// Needs `COD2_DIR`.

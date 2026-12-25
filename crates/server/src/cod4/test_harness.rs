@@ -260,7 +260,11 @@ impl Probe {
             "\\cg_predictItems\\1\\cl_punkbuster\\0\\cl_anonymous\\0\\color\\4\\head\\default\\model\\multi\\snaps\\20\\rate\\25000\\name\\{}\\protocol\\6\\challenge\\{}\\qport\\{}",
             self.name, self.challenge, self.qport
         );
-        self.oob(sv, format!("connect \"{ui}\"").as_bytes(), now);
+        self.oob(
+            sv,
+            &vcod_common::text::latin1_bytes(&format!("connect \"{ui}\"")),
+            now,
+        );
         let stats = vcod_cod4::net::stats::Stats::fresh();
         for idx in 0..vcod_cod4::net::stats::STAT_PACKETS {
             let mut p = b"stats\0".to_vec();
@@ -706,12 +710,22 @@ pub(super) fn bare_joined(n: usize) -> (Cod4Server, Vec<Probe>, Instant) {
     sv.set_cvar("sv_pure", "0");
     sv.load(None).unwrap();
     let mut probes: Vec<Probe> = (0..n)
-        .map(|i| Probe::new(["target", "shooter"][i], i as u32, 28961 + i as u16, 0, &[]))
+        .map(|i| {
+            Probe::new(
+                ["t\u{f6}rget", "shooter"][i],
+                i as u32,
+                28961 + i as u16,
+                0,
+                &[],
+            )
+        })
         .collect();
     let mut now = Instant::now();
     super::vote_tests::run_ms(&mut sv, &mut probes, &mut now, 2_000);
-    for c in &sv.core.clients[..n] {
-        assert_eq!(c.as_ref().unwrap().state, State::Active);
+    for (c, p) in sv.core.clients.iter().zip(&probes) {
+        let c = c.as_ref().unwrap();
+        assert_eq!(c.state, State::Active);
+        assert!(c.link.userinfo.contains(p.name), "{:?}", c.link.userinfo);
     }
     (sv, probes, now)
 }

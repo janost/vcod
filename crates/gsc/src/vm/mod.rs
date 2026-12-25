@@ -1731,6 +1731,8 @@ pub(crate) mod tests {
             ("return 5 + \" PROBE\" == \"5 PROBE\";", Value::Int(1)),
             ("n = 7; n -= 1; n *= 2; n--; return n;", Value::Int(11)),
             ("s = level; s.a = 1; return s.size;", Value::Int(1)),
+            ("return \"J\u{f6}rg\".size;", Value::Int(4)),
+            ("return \"J\u{f6}rg\"[1] == \"\u{f6}\";", Value::Int(1)),
             (
                 "n = 0; for (i = 0; i < 4; i++) { if (i == 1) continue; n += i; } return n;",
                 Value::Int(5),

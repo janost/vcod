@@ -856,7 +856,7 @@ impl Vm {
                         Some(Value::Int(self.heap.array_len(id) as i32))
                     }
                     Value::String(a) if name == self.size_atom => {
-                        Some(Value::Int(self.interner.resolve(a).len() as i32))
+                        Some(Value::Int(self.interner.resolve(a).chars().count() as i32))
                     }
                     _ => None,
                 }
@@ -1077,13 +1077,11 @@ impl Vm {
                                 fail!(is_not(key.type_name(), "a string index"));
                             };
                             let s = self.interner.resolve(a);
-                            let Some(&b) =
-                                usize::try_from(i).ok().and_then(|i| s.as_bytes().get(i))
+                            let Some(c) = usize::try_from(i).ok().and_then(|i| s.chars().nth(i))
                             else {
                                 fail!(index_out_of_range("string", i));
                             };
-                            let c = (b as char).to_string();
-                            Value::String(self.interner.intern_exact(&c))
+                            Value::String(self.interner.intern_exact(&c.to_string()))
                         }
                         // A bracket read on `level`, `self` or `anim` fails here on 1.1d and UO;
                         // 1.5b reads undefined (`probe_level_bracket_read`).

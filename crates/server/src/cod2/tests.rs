@@ -47,7 +47,7 @@ pub(crate) fn connect_from(sv: &mut Cod2Server, from: SocketAddr, now: Instant) 
         panic!("no challenge");
     };
     let qport = 4660;
-    let ui = "\\name\\vcodspec\\rate\\25000\\snaps\\20\\cl_punkbuster\\0";
+    let ui = "\\name\\vcodsp\u{f6}c\\rate\\25000\\snaps\\20\\cl_punkbuster\\0";
     let reply = ask_from(sv, from, &oob::connect(ui, c, qport), now);
     assert_eq!(reply, Reply::Connect);
     Client::new(qport, c)
@@ -158,7 +158,7 @@ fn a_cod2_spectator_joins_a_bare_server_and_takes_delta_snapshots() {
     assert_eq!(snap.ps.i32("pm_type"), 4);
     assert_eq!(snap.ps.i32("clientNum"), 0);
     assert_eq!(snap.clients.len(), 1);
-    assert_eq!(snap.clients[0].name(), "vcodspec");
+    assert_eq!(snap.clients[0].name(), "vcodsp\u{f6}c");
     // No world: the cmds advance the clock and nothing else.
     assert_eq!(snap.ps.i32("commandTime"), snap.server_time.raw());
 
@@ -166,7 +166,7 @@ fn a_cod2_spectator_joins_a_bare_server_and_takes_delta_snapshots() {
         panic!("no statusResponse");
     };
     assert!(info.contains("\\challenge\\s\\pswrd\\0\\mod\\0"), "{info}");
-    assert_eq!(players, vec![(0, 0, "vcodspec".to_string())]);
+    assert_eq!(players, vec![(0, 0, "vcodsp\u{f6}c".to_string())]);
 
     cl.add_reliable("disconnect");
     sv.handle_packet(addr(), &cl.build_packets(&[]).unwrap().concat(), now);
@@ -548,23 +548,23 @@ fn cod2_console_replies_read_as_retail() {
     let status = exec(&mut sv, "status");
     let row = status.lines().nth(4).unwrap_or_default();
     assert!(
-        row.starts_with("  0     0 CNCT      0 vcodspec^7        "),
+        row.starts_with("  0     0 CNCT      0 vcodsp\u{f6}c^7        "),
         "{row:?}"
     );
     assert!(
         row.ends_with(" 127.0.0.1:28961        4660 25000"),
         "{row:?}"
     );
-    let user = exec(&mut sv, "dumpuser vcodspec");
+    let user = exec(&mut sv, "dumpuser \"vcodsp\u{f6}c\"");
     assert!(
         user.starts_with(
-            "print\nuserinfo\n--------\nname                vcodspec\nrate                25000\n"
+            "print\nuserinfo\n--------\nname                vcodsp\u{f6}c\nrate                25000\n"
         ),
         "{user}"
     );
     assert_eq!(
         exec(&mut sv, "clientkick 0"),
-        "print\n0:vcodspec EXE_PLAYERKICKED\n"
+        "print\n0:vcodsp\u{f6}c EXE_PLAYERKICKED\n"
     );
     assert_eq!(sv.client_count(), 0);
 }
@@ -1198,7 +1198,8 @@ fn a_cod2_command_flood_runs_a_command_a_frame() {
     flood(&mut sv, "say x");
     sv.push_console("quit");
     sv.drain_console(now);
-    let log = std::fs::read_to_string(tmp.path().join("main/games_mp.log")).unwrap();
+    let log = std::fs::read(tmp.path().join("main/games_mp.log")).unwrap();
+    let log = latin1(&log);
     assert_eq!(log.matches("say;").count(), 1, "{log}");
 }
 

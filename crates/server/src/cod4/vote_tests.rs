@@ -42,7 +42,7 @@ fn two_playing_in(
     sv.load(Some(&install)).unwrap();
     let mut probes = vec![
         Probe::new(
-            "target",
+            "t\u{f6}rget",
             0,
             28961,
             43350,
@@ -143,7 +143,7 @@ fn cod4_a_restart_vote_passes_and_restarts() {
         probes[1]
             .server_commands()
             .iter()
-            .any(|c| c == "e \"GAME_CALLEDAVOTE\u{15}target\""),
+            .any(|c| c == "e \"GAME_CALLEDAVOTE\u{15}t\u{f6}rget\""),
         "{:?}",
         probes[1].server_commands()
     );

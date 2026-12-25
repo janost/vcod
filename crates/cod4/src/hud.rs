@@ -19,7 +19,7 @@ use crate::weapon_file::TextWeapon;
 use anyhow::Result;
 use std::collections::HashMap;
 use vcod_common::game::Game;
-use vcod_common::text::{atoi, cmd_tokenize, split_commands};
+use vcod_common::text::{atoi, cmd_tokenize, latin1, split_commands, utf8_or_latin1};
 
 /// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each value
 /// `CS_CODINFO_VALUE - CS_CODINFO` slots on. `sv_hostname` is not in it, it lives in the
@@ -85,7 +85,7 @@ pub fn startup_dvars(read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<(String, Str
         let Some(data) = read(name) else {
             return;
         };
-        let text = String::from_utf8_lossy(&data);
+        let text = utf8_or_latin1(data);
         for line in split_commands(&text) {
             let t = cmd_tokenize(Game::Cod4, &line);
             match t.first().map(|w| w.to_ascii_lowercase()).as_deref() {
@@ -871,7 +871,7 @@ impl HudAssets {
             }
         }
         for r in &a.raw_files {
-            let text = || String::from_utf8_lossy(&r.data);
+            let text = || latin1(&r.data);
             if r.name
                 .eq_ignore_ascii_case("maps/mp/gametypes/_gametypes.txt")
             {
@@ -887,8 +887,7 @@ impl HudAssets {
             else {
                 continue;
             };
-            let text = String::from_utf8_lossy(&r.data);
-            if let Some(key) = cmd_tokenize(Game::Cod4, &text).into_iter().next() {
+            if let Some(key) = cmd_tokenize(Game::Cod4, &text()).into_iter().next() {
                 self.gametypes.insert(name.to_ascii_lowercase(), key);
             }
         }
@@ -1133,7 +1132,15 @@ mod tests {
         assert!(hud.compass.contains_key("mini_map"));
         assert!(!hud.compass.contains_key("minimapBG"));
         // A zone without the menu keeps what the earlier one gave.
-        hud.add(&Assets::default());
+        let gametype = crate::assets::misc::RawFile {
+            name: "maps/mp/gametypes/tuer.txt".into(),
+            data: b"\"T\xfcr\"".to_vec(),
+        };
+        hud.add(&Assets {
+            raw_files: vec![gametype],
+            ..Assets::default()
+        });
+        assert_eq!(hud.gametypes["tuer"], "T\u{fc}r", "a Latin-1 name");
         assert!(hud.weapon_info.contains_key("weapname"));
     }
 
@@ -1163,22 +1170,24 @@ mod tests {
                     "default_mp.cfg" => {
                         "bind TAB \"+scores\"\nexec gs.cfg // the rules\nset ui_buildLocation -60 460\n"
                     }
-                    "gs.cfg" => "set scr_game_spectatetype\t\t1 // free\nseta a 2; sets b \"x y\"\n",
+                    "gs.cfg" => {
+                        "set scr_game_spectatetype\t\t1 // free\nseta a 2; sets b \"x \u{fc}\"\n"
+                    }
                     _ => return None,
                 }
-                .as_bytes()
-                .to_vec(),
+                .to_string(),
             )
         };
-        assert_eq!(
-            startup_dvars(read),
-            [
-                ("scr_game_spectatetype".to_string(), "1".to_string()),
-                ("a".into(), "2".into()),
-                ("b".into(), "x y".into()),
-                ("ui_buildLocation".into(), "-60 460".into()),
-            ]
-        );
+        let want = [
+            ("scr_game_spectatetype".to_string(), "1".to_string()),
+            ("a".into(), "2".into()),
+            ("b".into(), "x \u{fc}".into()),
+            ("ui_buildLocation".into(), "-60 460".into()),
+        ];
+        let latin1 = |n: &str| read(n).map(|t| vcod_common::text::latin1_bytes(&t));
+        assert_eq!(startup_dvars(latin1), want, "Latin-1 files");
+        let utf8 = |n: &str| read(n).map(String::into_bytes);
+        assert_eq!(startup_dvars(utf8), want, "UTF-8 files");
     }
 
     #[test]

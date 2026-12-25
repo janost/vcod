@@ -787,7 +787,7 @@ pub fn load(
     let text = fs
         .read(&path)
         .ok_or_else(|| anyhow!("{path} not found in pk3s"))?;
-    let map = crate::xmodel::parse_weapon(&String::from_utf8_lossy(&text));
+    let map = crate::xmodel::parse_weapon(&crate::text::latin1(&text));
     Ok(WeaponDef::from_map(&map))
 }
 
@@ -1350,6 +1350,10 @@ mod tests {
         assert_eq!(d.explosion_radius, 256.0, "explosionRadius is an int field");
         assert_eq!(d.hip_spread_max, 3.5);
         assert!(!d.sounds.rifle_bullet, "an empty first value is no value");
+        let mut fs = crate::pk3::Pk3Fs::empty();
+        let file = b"WEAPONFILE\\displayName\\B\xfcchse";
+        fs.overlay("weapons/mp/b_mp", file.to_vec());
+        assert_eq!(load(&fs, "b_mp").unwrap().display_name, "B\u{fc}chse");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! through libwww, whose protocol modules are HTTP, FTP, Gopher, News and
 //! File; there is no TLS, so `https://` is refused like any other scheme.
 
+use crate::text::{latin1, latin1_bytes};
 use anyhow::{Context, bail};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -58,20 +59,20 @@ pub fn read_head(r: &mut impl BufRead) -> anyhow::Result<Vec<String>> {
     let mut left = MAX_HEAD;
     let mut lines = Vec::new();
     loop {
-        let mut line = String::new();
-        let n = Read::take(&mut *r, left).read_line(&mut line)?;
+        let mut line = Vec::new();
+        let n = Read::take(&mut *r, left).read_until(b'\n', &mut line)?;
         left -= n as u64;
-        if !line.ends_with('\n') {
+        if !line.ends_with(b"\n") {
             if left == 0 {
                 bail!("HTTP head over {MAX_HEAD} bytes");
             }
             bail!("connection closed inside the HTTP head");
         }
-        let l = line.trim_end();
+        let l = line.trim_ascii_end();
         if l.is_empty() && !lines.is_empty() {
             return Ok(lines);
         }
-        lines.push(l.to_string());
+        lines.push(latin1(l));
     }
 }
 
@@ -261,7 +262,7 @@ fn get(
              Connection: close\r\n\r\n",
             url.path
         );
-        sock.write_all(req.as_bytes())?;
+        sock.write_all(&latin1_bytes(&req))?;
         let mut r = BufReader::new(Guarded::head(sock, cancel));
         let head = read_head(&mut r)?;
         r.get_mut().deadline = None;
@@ -274,7 +275,7 @@ fn get(
         let mut location = None;
         for h in &head[1..] {
             if let Some((k, v)) = h.split_once(':') {
-                let v = v.trim();
+                let v = v.trim_ascii();
                 if k.eq_ignore_ascii_case("content-length") {
                     length = v.parse::<u64>().ok();
                 } else if k.eq_ignore_ascii_case("location") {
@@ -362,16 +363,11 @@ mod tests {
             for resp in responses {
                 let (s, _) = l.accept().unwrap();
                 let mut r = BufReader::new(s.try_clone().unwrap());
-                let mut req = String::new();
-                loop {
-                    let mut line = String::new();
-                    r.read_line(&mut line).unwrap();
-                    req.push_str(&line);
-                    if line.trim_end().is_empty() {
-                        break;
-                    }
+                let mut req = Vec::new();
+                while !req.ends_with(b"\r\n\r\n") {
+                    assert_ne!(r.read_until(b'\n', &mut req).unwrap(), 0);
                 }
-                seen.push(req);
+                seen.push(latin1(&req));
                 let mut s = s;
                 let _ = s.write_all(&resp);
             }
@@ -406,6 +402,7 @@ mod tests {
     fn a_200_body_lands_in_the_file_after_a_redirect() {
         let (port, h) = serve(vec![
             b"HTTP/1.1 302 Found\r\nLocation: /real/foo.pk3\r\n\r\n".to_vec(),
+            b"HTTP/1.1 302 Found\r\nX: \xfc\r\nLocation: /t\xfcr/\xc3\xa0\r\n\r\n".to_vec(),
             b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello".to_vec(),
         ]);
         let (res, body) = run(&format!("http://127.0.0.1:{port}/main/foo.pk3"), 100);
@@ -415,6 +412,8 @@ mod tests {
         assert!(seen[0].starts_with("GET /main/foo.pk3 HTTP/1.0\r\n"));
         assert!(seen[0].contains(&format!("Host: 127.0.0.1:{port}\r\n")));
         assert!(seen[1].starts_with("GET /real/foo.pk3 "));
+        let bytes = "GET /t\u{fc}r/\u{c3}\u{a0} HTTP/1.0\r\n";
+        assert!(seen[2].starts_with(bytes), "a path's bytes as they came");
     }
 
     #[test]
