@@ -55,7 +55,7 @@ The game is the detected install's (or `--game`'s).
 - `vcod-server <map>` runs vcod's server. `--game cod2` runs `cod2::Cod2Server`
   over `game::cod2::Cod2Level` (cod2-protocol.md 14). `--game cod4` runs
   `cod4::Cod4Server` over `game::cod4::level::Cod4Level` (cod4-handshake.md
-  9, cod4-pmove.md 15; what it still lacks: `cod4-server-gaps.md`).
+  9, cod4-pmove.md 15).
 - A CoD1 server speaks one protocol per process, the install's
   (`server::install_protocol`: 1.5's `pak0` checksum, UO's `uo/pakuo*`),
   unless `--set protocol=` says otherwise. Its per-version tables (weapon
@@ -105,8 +105,8 @@ are its `KNOBS` table's.
 | Variable | Read by | Does |
 |---|---|---|
 | `VCOD_FRAME_PROFILE=<path>` | `vcod` | Per-frame CPU and GPU stage times (`frame_prof`, [testing.md](testing.md#performance)). |
-| `VCOD_GPU_GROUPS=0` | `vcod` | With the frame profile, no per-pass-group GPU stamps (cod4-client-perf.md). |
-| `VCOD_FRAG_STATS` | `vcod` | Per-frame fragment counters read back (cod11-client-perf.md, cod4-client-perf.md). |
+| `VCOD_GPU_GROUPS=0` | `vcod` | With the frame profile, no per-pass-group GPU stamps (cod4-client-perf.md 25.3). |
+| `VCOD_FRAG_STATS` | `vcod` | Per-frame fragment counters read back (`frame_prof::FragStats`). |
 | `VCOD_FRAME_DIGEST=<path>` | `vcod` | A line per drawn game frame, its parts hashed: two `timedemo` runs must match (`frame_digest.rs` header). |
 | `VCOD_LOAD_PROFILE=<path>` | `vcod` | Appends each map load's profile, start to first frame, to the file (`vcod_common::laps`). |
 | `VCOD_PANIC=frame\|draw\|load` | `vcod` | Panics once, at the end of the first game frame, inside the first draw of a map, or in the first map load, to see the game end in the error popup (`App::guarded`). |
