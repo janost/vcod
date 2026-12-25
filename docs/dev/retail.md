@@ -698,6 +698,14 @@ the wire's numbering.
   spawn and `in=` logs no forward key, so a gate takes a step's keys on
   the cmds `common::cmds_script_ms` puts in it, never at a `serverTime`
   offset (coduo-vehicles.md 11.6.1).
+- The keys of a `CMDS` line, `<k>` a cmd's index into it: `st` the first
+  `serverTime` and `d` the steps after it; `yaw` the yaw words;
+  `in=<k>:<buttons>:<wbuttons>:<up>` and `mv` where they change;
+  `snap=<k>:<serverTime>` the cmds sent on a newer snapshot;
+  `ct=<serverTime>:<commandTime>` for every snapshot parsed, the last cmd
+  the server ran before that frame; `w` each cmd's wall clock at the send
+  and `q` its message's netchan sequence, both the first absolute, then
+  steps (`w` in microseconds since the epoch).
 
 ### Receive order
 

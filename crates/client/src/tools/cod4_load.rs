@@ -2,13 +2,9 @@
 
 use crate::tools::cod4_sweep::{heap_mb, rss_mb};
 
-/// Times the zone load of a CoD4 map change as `cod4_loading`'s
-/// `Loader::start_map` runs it (the `_load` zone, then
-/// `cod4_fly::load_with_hud` with no stock zones walked ahead), each map of
-/// `VCOD_PROFILE_MAPS` (default `mp_crash mp_crossfire`) in turn, the list
-/// twice: round 1 loads each map a second time. After each load, with the
-/// level dropped, prints the heap's live bytes and the resident set.
-/// Stage lines log at info. `COD4_DIR`; no window or adapter.
+/// Times the zone load of a CoD4 map change (`Loader::start_map`), each map of
+/// `VCOD_PROFILE_MAPS` (default `mp_crash mp_crossfire`) in turn, the list twice, and
+/// prints the heap's live bytes and the resident set after each. No window or adapter.
 pub fn cod4_load_profile() {
     let _ = env_logger::builder()
         .is_test(true)

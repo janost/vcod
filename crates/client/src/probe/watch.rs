@@ -83,10 +83,8 @@ impl ProbeWatch {
                 );
             }
         }
-        // Corpse lifecycle (1 Hz, so times are +-1 s): a corpse resolves
-        // through the dead client's roster entry, so log appear/vanish with
-        // that entry's modelindex - the evidence for how long the wire keeps
-        // bodies and whether the roster clears first.
+        // A corpse resolves through the dead client's roster entry, so its modelindex
+        // says whether the roster clears before the body does (1 Hz).
         let mi_of = |cn: i32| {
             s.clients
                 .get(&(cn as u32))
@@ -113,13 +111,8 @@ impl ProbeWatch {
                     );
                     (cn, s.server_time.raw())
                 });
-                // The trajectory decides whether a closed-form evaluation sinks
-                // the body: TR_GRAVITY with a frozen trTime drops z by
-                // 400*age^2 per second. `eFlags` bit 0x800 and
-                // `groundEntityNum` ride along because they are the other two
-                // halves of the settle: retail sets 0x800 for 250 ms and
-                // rewrites the ground entity to 1022 when the body lands
-                // (`docs/research/cod11-combat.md` 5.3).
+                // TR_GRAVITY with a frozen trTime sinks a closed-form body; `eFlags`
+                // 0x800 and ground entity 1022 settle one (combat doc 5.3).
                 let tr = net::trajectory::Trajectory::read(ent, p, Trajectory::POS);
                 let eval = tr.evaluate_f32(s.server_time.raw());
                 println!(
@@ -171,12 +164,8 @@ impl ProbeWatch {
         }
     }
 
-    /// Every change to an entity's `pos` or `apos` trajectory group, which is
-    /// what says whether retail ships a mover as per-frame origins (`trType`
-    /// stationary, a new `trBase` every snapshot) or as a trajectory the
-    /// client extrapolates (one non-stationary group per verb). Runs per
-    /// snapshot rather than per second: a two-second move is 40 frames and a
-    /// once-a-second sample cannot tell the two shapes apart.
+    /// Every change to an entity's `pos` or `apos` trajectory. Per snapshot,
+    /// not per second: a two second move is 40 frames.
     pub(super) fn check_movers(
         &mut self,
         s: &net::snapshot::Snapshot,
@@ -297,8 +286,8 @@ impl ProbeWatch {
 /// section 9); index 0 in the block is "no sound".
 pub(super) const CS_SOUNDS_COUNT: usize = 256;
 
-/// `None` when the index names no alias (0 is "no sound", a garbled command
-/// can carry anything), so callers print the raw index.
+/// `None` when the index names no alias: 0 is no sound, and a garbled command
+/// can carry anything.
 pub(super) fn sound_cs_alias<'a>(
     configstrings: &'a [String],
     p: &net::protocol::Cod1Wire,

@@ -1,26 +1,18 @@
-//! `--probe-download`: the GUI client's download path, headless.
-
 use super::*;
 
 /// `--probe-download`: the download path a GUI client takes at a gamestate,
-/// headless. The referenced paks no local pak matches by checksum go into
-/// `dir` (`FS_ComparePaks`' rule and file names), then `donedl`; each pak's
-/// checksum is printed beside the one `sv_referencedPaks` gave for it.
-/// Under `--vanilla` it fetches nothing and searches only stock paks, as the
-/// client's `map_loader` does.
+/// headless. The referenced paks no local one matches by checksum go into `dir`
+/// (`FS_ComparePaks`' rule and names), then `donedl`.
 pub(super) struct DownloadProbe {
     dir: std::path::PathBuf,
     /// `--vanilla`, read off the install's search path.
     vanilla: bool,
     /// Checksums of the install's paks.
     installed: Vec<i32>,
-    /// The install's search path, which `searched` puts the scratch
-    /// directory over.
     install_dirs: Vec<std::path::PathBuf>,
-    /// The install and the scratch directory, as the client's search path
-    /// stands once a pak lands: what `cp` reads after the downloads.
+    /// The scratch directory over the install, once a pak lands: what `cp`
+    /// reads after the downloads.
     searched: Option<vcod_common::pk3::Pk3Fs>,
-    /// The scratch directories the server's paks land in.
     scratch_dirs: Vec<std::path::PathBuf>,
     loader: Option<crate::loading::MapLoader>,
     /// remote name -> (local path, the server's checksum).
@@ -174,8 +166,8 @@ impl DownloadProbe {
 mod tests {
     use super::*;
 
-    /// `--vanilla` holds across the download reopen: a pak an earlier run
-    /// left in the scratch directory stays off the search path `cp` reads.
+    /// A pak an earlier run left in the scratch directory stays off the search
+    /// path `cp` reads.
     #[test]
     fn a_vanilla_download_reopen_keeps_to_the_stock_paks() {
         use std::io::Write;
