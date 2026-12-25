@@ -1284,7 +1284,7 @@ mod tests {
         assert_eq!(rt.client_field(0, "left").as_deref(), Some("0"));
         assert_eq!(rt.client_vitals(0).health, 0);
         assert!(rt.client_vitals(0).dead);
-        let ops = rt.take_sim_ops();
+        let ops = std::mem::take(&mut rt.host.client_sim_ops);
         assert_eq!(ops.len(), 1);
         assert!(matches!(
             ops[0],
@@ -1300,7 +1300,7 @@ mod tests {
             )
         ));
         // Drained: nothing is applied twice.
-        assert!(rt.take_sim_ops().is_empty());
+        assert!(rt.host.client_sim_ops.is_empty());
     }
 
     /// A surviving hit takes the health off, queues its op and starts no
@@ -1326,7 +1326,7 @@ mod tests {
             Some("Undefined"),
             "no killed callback ran"
         );
-        let ops = rt.take_sim_ops();
+        let ops = std::mem::take(&mut rt.host.client_sim_ops);
         assert!(matches!(ops[0].1, SimOp::Damaged { fatal: false, .. }));
 
         rt.deliver_hits(vec![hit(67)]);
@@ -1334,7 +1334,7 @@ mod tests {
         assert_eq!(rt.client_vitals(0).health, 0);
         rt.deliver_hits(vec![hit(67)]);
         assert_eq!(rt.client_vitals(0).health, -67);
-        let ops = rt.take_sim_ops();
+        let ops = std::mem::take(&mut rt.host.client_sim_ops);
         assert!(matches!(
             ops[..],
             [
@@ -1344,11 +1344,11 @@ mod tests {
         ));
         rt.deliver_hits(vec![hit(2000)]);
         assert_eq!(rt.client_vitals(0).health, -999, "clamped");
-        rt.take_sim_ops();
+        rt.host.client_sim_ops.clear();
         // The dead arm of its end frame.
-        rt.set_client_takedamage(0, false);
+        rt.host.clients[0].vitals.takedamage = false;
         rt.deliver_hits(vec![hit(67)]);
-        assert!(rt.take_sim_ops().is_empty(), "nothing reached it");
+        assert!(rt.host.client_sim_ops.is_empty(), "nothing reached it");
         assert_eq!(rt.client_vitals(0).health, -999);
     }
 
@@ -1450,7 +1450,7 @@ mod tests {
         rt.place_client(1, [1000.0, 0.0, 0.0]);
         rt.run_frame(1100);
         // The dead arm of the victim's end frame.
-        rt.set_client_takedamage(0, false);
+        rt.host.clients[0].vitals.takedamage = false;
         rt.run_frame(2200);
 
         assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
@@ -1542,16 +1542,13 @@ mod tests {
                 takedamage: true,
             };
             rt.place_client(slot, feet[slot]);
-            rt.set_client_body(
+            rt.host.clients[slot].body = Some(crate::game::combat::HitBody {
                 slot,
-                Some(crate::game::combat::HitBody {
-                    slot,
-                    origin: Vec3::from(feet[slot]),
-                    mins: crate::game::trigger::PLAYER_MINS.into(),
-                    maxs: crate::game::trigger::PLAYER_MAXS.into(),
-                    pose: Default::default(),
-                }),
-            );
+                origin: Vec3::from(feet[slot]),
+                mins: crate::game::trigger::PLAYER_MINS.into(),
+                maxs: crate::game::trigger::PLAYER_MAXS.into(),
+                pose: Default::default(),
+            });
         }
         rt.run_frame(1100);
         assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
@@ -1628,16 +1625,13 @@ mod tests {
                     takedamage: true,
                 };
                 rt.place_client(slot, [x, 0.0, 0.0]);
-                rt.set_client_body(
+                rt.host.clients[slot].body = Some(crate::game::combat::HitBody {
                     slot,
-                    Some(crate::game::combat::HitBody {
-                        slot,
-                        origin: Vec3::new(x, 0.0, 0.0),
-                        mins: crate::game::trigger::PLAYER_MINS.into(),
-                        maxs: crate::game::trigger::PLAYER_MAXS.into(),
-                        pose: Default::default(),
-                    }),
-                );
+                    origin: Vec3::new(x, 0.0, 0.0),
+                    mins: crate::game::trigger::PLAYER_MINS.into(),
+                    maxs: crate::game::trigger::PLAYER_MAXS.into(),
+                    pose: Default::default(),
+                });
             }
             rt.run_frame(1100);
             assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
@@ -1645,7 +1639,7 @@ mod tests {
             assert_eq!(rt.client_vitals(front).health, -20);
             assert!(rt.client_vitals(front).dead);
             // The dead arm of its end frame.
-            rt.set_client_takedamage(front, false);
+            rt.host.clients[front].vitals.takedamage = false;
             rt.run_frame(2200);
             let want = if front == 0 {
                 " 0:200| 0:20 1:20 1:20"
@@ -2269,7 +2263,7 @@ mod tests {
         assert_eq!(rt.client_field(0, "killer").as_deref(), Some("0"));
         assert_eq!(rt.client_vitals(0).health, 0);
         assert!(rt.client_vitals(0).dead);
-        let ops = rt.take_sim_ops();
+        let ops = std::mem::take(&mut rt.host.client_sim_ops);
         assert_eq!(ops.len(), 1);
         let (
             slot,

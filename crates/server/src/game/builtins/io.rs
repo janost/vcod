@@ -4,7 +4,23 @@
 use crate::game::host::GameHost;
 use vcod_gsc::{Cx, ErrorKind, Target, Value};
 
-pub fn print_line(host: &mut GameHost, cx: &Cx, args: &[Value]) -> Result<Value, ErrorKind> {
+use super::Builtin;
+
+pub const NAMES: &[(&str, Builtin)] = &[
+    ("println", print_line),
+    ("logprint", log_print),
+    ("iprintln", iprint_line),
+    // To every client, also when a script names a receiver.
+    ("announcement", |h, cx, _, a| announcement(h, cx, None, a)),
+    ("clientannouncement", client_announcement),
+];
+
+pub fn print_line(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    _: Option<Target>,
+    args: &[Value],
+) -> Result<Value, ErrorKind> {
     let line = render(cx, args);
     log::info!("script: {line}");
     // Retail's log splits a multi-line string into separate log lines; a
@@ -13,6 +29,18 @@ pub fn print_line(host: &mut GameHost, cx: &Cx, args: &[Value]) -> Result<Value,
         host.keep_script_line(l.to_string());
     }
     Ok(Value::Undefined)
+}
+
+/// `logPrint`: the joined text to `games_mp.log` as given
+/// (`GScr_LogPrint`, CoD1 1.1 game.mp, CoD2 1.3), and to the script log.
+fn log_print(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    _: Option<Target>,
+    args: &[Value],
+) -> Result<Value, ErrorKind> {
+    host.log_printf(render(cx, args));
+    print_line(host, cx, None, args)
 }
 
 /// `iPrintLn(message [, args...])` and its receiver form: the reliable
@@ -72,7 +100,7 @@ fn cod2_print_word(players: usize) -> &'static str {
 /// command `c "<message>" 2`, to every client or to `player` alone. The
 /// message is packed by [`super::message::construct`], the same packer
 /// `iPrintLn` uses (docs/research/cod11-gametypes-re-bel.md, section 3).
-pub fn announcement(
+fn announcement(
     host: &mut GameHost,
     cx: &mut Cx,
     to: Option<Target>,
@@ -93,6 +121,21 @@ pub fn announcement(
         }
     }
     Ok(Value::Undefined)
+}
+
+fn client_announcement(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    _: Option<Target>,
+    args: &[Value],
+) -> Result<Value, ErrorKind> {
+    let (who, rest) = args.split_first().ok_or(ErrorKind::BadType(
+        "clientAnnouncement needs a player and a message",
+    ))?;
+    let Value::Entity(id) = *who else {
+        return Err(ErrorKind::BadType("not an entity"));
+    };
+    announcement(host, cx, Some(Target::Entity(id)), rest)
 }
 
 /// The rendered log line, split out from `print_line` so a test can pin it

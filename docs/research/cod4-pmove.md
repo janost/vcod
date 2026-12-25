@@ -1043,7 +1043,7 @@ cod4-server-frame.md 2). What the server adds around the step:
   bodies pressed, through three cmds a frame. VERIFIED live. That each of
   the three met the body is INFERRED.
   vcod: `Cod4Level::after_think` hands the touch list to
-  `ScriptRuntime::client_impacts` after `ClientEvents`, and the spawn's
+  `GameHost::client_impacts` after `ClientEvents`, and the spawn's
   think does the same.
 - `SetClientViewAngle` (0x80a77f6) keeps each axis's turns on the x87
   stack: the cmd's int angle times -360/65536 (0x820deb4) plus the view,

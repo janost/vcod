@@ -82,7 +82,7 @@ fn log_print(
 ) -> Result<Value, ErrorKind> {
     let mut text = super::io::render(cx, args);
     vcod_common::text::truncate_bytes(&mut text, 1023);
-    super::io::print_line(host, cx, args)?;
+    super::io::print_line(host, cx, None, args)?;
     crate::game::cod4::log_printf(host, text);
     Ok(Value::Undefined)
 }

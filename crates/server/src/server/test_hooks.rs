@@ -267,20 +267,12 @@ impl Server {
             return false;
         };
         if !def.clip_only {
-            rt.host.weapon_op(
-                slot,
-                WeaponOp::SetAmmo {
-                    ammo_index: def.ammo_index,
-                    rounds: def.max_ammo as i16,
-                },
-            );
+            rt.host
+                .weapon_op(slot, WeaponOp::SetAmmo(def.ammo_index, def.max_ammo as i16));
         }
         rt.host.weapon_op(
             slot,
-            WeaponOp::SetClip {
-                clip_index: def.clip_index,
-                rounds: def.clip_size as i16,
-            },
+            WeaponOp::SetClip(def.clip_index, def.clip_size as i16),
         );
         true
     }
@@ -458,7 +450,7 @@ impl Server {
             .module
             .script
             .as_mut()
-            .map(|rt| rt.bodies_mut().push(state, None, now, collision, proto))
+            .map(|rt| rt.host.bodies.push(state, None, now, collision, proto))
     }
 
     /// Raises one event for the next snapshot build. Test-facing, like
@@ -522,10 +514,7 @@ impl Server {
         rt.host.clients[slot].weapons.current = index as _;
         rt.host.weapon_op(
             slot,
-            WeaponOp::SetClip {
-                clip_index: def.clip_index,
-                rounds: def.clip_size as i16,
-            },
+            WeaponOp::SetClip(def.clip_index, def.clip_size as i16),
         );
         let sim = self.core.clients[slot]
             .as_mut()
@@ -713,7 +702,7 @@ plant(zone, origin)
         // What a spawn into play leaves; the next end frame rewrites it off
         // the script's `sessionstate`.
         if let Some(rt) = self.game.module.script.as_mut() {
-            rt.set_client_takedamage(slot, true);
+            rt.host.clients[slot].vitals.takedamage = true;
         }
     }
 

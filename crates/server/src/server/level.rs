@@ -407,7 +407,7 @@ impl Server {
             self.core.sv_time_ms,
             carry,
         )?;
-        rt.set_player_anims(self.game.module.anims.clone());
+        rt.host.anims = self.game.module.anims.clone();
         // `SV_SpawnServer` step 23, once the level has read its files; a
         // restart keeps the lists, as `SV_MapRestart` never sets them.
         if !restart {

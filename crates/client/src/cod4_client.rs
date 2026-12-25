@@ -440,13 +440,6 @@ impl Cod4Client {
         }
     }
 
-    /// `mp_QuickMessage`: the `quickmessage` menu opens in a live game
-    /// (`play::cod4::Session::open_quick_message`). False when nothing
-    /// happened.
-    pub(crate) fn quick_message(&mut self) -> bool {
-        self.session.open_quick_message()
-    }
-
     /// A key with the chat field open: Enter sends `say <line>` or
     /// `say_team <line>` as `CL_KeyEvent`'s chat arm does,
     /// Escape drops it; with none open the script menus take it

@@ -471,22 +471,14 @@ impl Cod2Level {
             return;
         };
         if let Some(rounds) = ammo {
-            self.rt.host.weapon_op(
-                slot,
-                WeaponOp::SetAmmo {
-                    ammo_index: def.ammo_index,
-                    rounds: rounds as i16,
-                },
-            );
+            self.rt
+                .host
+                .weapon_op(slot, WeaponOp::SetAmmo(def.ammo_index, rounds as i16));
         }
         if let Some(rounds) = clip {
-            self.rt.host.weapon_op(
-                slot,
-                WeaponOp::SetClip {
-                    clip_index: def.clip_index,
-                    rounds: rounds as i16,
-                },
-            );
+            self.rt
+                .host
+                .weapon_op(slot, WeaponOp::SetClip(def.clip_index, rounds as i16));
         }
     }
 
@@ -699,7 +691,7 @@ impl Cod2Level {
         mut age: i32,
     ) -> Option<(Option<Box<vcod_cod2::net::PlayerState2>>, i32)> {
         use crate::game::cod2_archive::ClientInfo;
-        let on = self.rt.archive_on();
+        let on = self.rt.host.archive_on;
         let now = self.level_time();
         let reader = self.readers >> slot & 1 != 0;
         match self.archive.client_info(on, target, &mut age, now, reader) {

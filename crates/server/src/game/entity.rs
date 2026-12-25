@@ -27,7 +27,7 @@ pub const FIRST_HUD_ELEM: u32 = MAX_GENTITIES;
 pub const MAX_HUDELEMS: u32 = 1024;
 
 use crate::game::fields::{
-    CLIENT_FIELDS, HUD_WHITE, Route, engine_slot_count, pers_index, route_hud,
+    CLIENT_FIELDS, HUD_WHITE, Route, client_index, engine_slot_count, route_hud,
 };
 use crate::server::MAX_CLIENTS;
 use vcod_common::pmove::cmd::EventRing;
@@ -623,7 +623,7 @@ impl ObjectTable {
         if let Some(carry) = pers {
             cx.install_array(pers_id, carry);
         }
-        client[pers_index()] = Value::Array(pers_id);
+        client[client_index("pers")] = Value::Array(pers_id);
         let mut engine = vec![Value::Undefined; engine_slot_count()];
         // `ClientConnect`'s `G_InitGentity` names it "noclass" (0x6783c);
         // `ClientSpawn` makes it "player" (0x4271d, `client_spawn` here), so

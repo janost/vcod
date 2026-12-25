@@ -795,10 +795,6 @@ impl Cod2Client {
         }
     }
 
-    pub(crate) fn hide_scoreboard(&mut self) {
-        self.hud.scoreboard.hide();
-    }
-
     /// The session's scoreboard, which takes the wheel and page keys
     /// while held.
     pub(crate) fn scoreboard_mut(&mut self) -> Option<&mut crate::hud::scoreboard::Scoreboard> {

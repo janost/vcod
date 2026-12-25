@@ -1143,7 +1143,7 @@ fn a_knife_meets_a_fresh_corpse_until_its_fresh_bit_goes() {
             assert_eq!(level.kill_command(0), None);
         }
         if svs == ACT_MS + 300 || svs == ACT_MS + 6_000 {
-            let corpses: Vec<u32> = level.rt.bodies().corpses().map(|(n, _)| n).collect();
+            let corpses: Vec<u32> = level.rt.host.bodies.corpses().map(|(n, _)| n).collect();
             level.fire_melee_for_test(1);
             let misses: Vec<u32> = level
                 .rt
@@ -1388,8 +1388,15 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 // its clone first moved in, `trTime` that frame's; ours ran
                 // between frames.
                 let next = level.level_time() + 50;
-                let n = level.rt.bodies().corpses().map(|(n, _)| n).last().unwrap();
-                let b = level.rt.bodies_mut().body_mut(n).unwrap();
+                let n = level
+                    .rt
+                    .host
+                    .bodies
+                    .corpses()
+                    .map(|(n, _)| n)
+                    .last()
+                    .unwrap();
+                let b = level.rt.host.bodies.body_mut(n).unwrap();
                 b.state.set(p, EsField::PosTrTime, next);
                 killed = Some((n, next));
             }
@@ -1404,7 +1411,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
             else {
                 return;
             };
-            let b = level.rt.bodies_mut().body_mut(corpse).unwrap();
+            let b = level.rt.host.bodies.body_mut(corpse).unwrap();
             let origin = b.cod2.unwrap().origin.to_array().map(f32::to_bits);
             let angles = crate::game::corpse::field_vec(&b.state, p, EsField::APOS_TR_BASE);
             let (want, turned) = round.clone.unwrap();

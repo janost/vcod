@@ -237,8 +237,8 @@ impl BuiltinSet {
     }
 }
 
-/// Every handler vcod has, across all versions: the family tables and the
-/// host's own. A name appears once (`implementations_are_unique`).
+/// Every handler vcod has, across all versions. A name appears once
+/// (`implementations_are_unique`).
 pub fn implementations() -> impl Iterator<Item = (&'static str, Builtin)> {
     use super::*;
     [
@@ -257,7 +257,8 @@ pub fn implementations() -> impl Iterator<Item = (&'static str, Builtin)> {
         objective::NAMES,
         uo::NAMES,
         vehicle::NAMES,
-        crate::game::host::INLINE,
+        env::NAMES,
+        io::NAMES,
     ]
     .into_iter()
     .flat_map(|t| t.iter().copied())

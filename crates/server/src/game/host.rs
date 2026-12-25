@@ -45,95 +45,6 @@ pub fn empty_objective() -> Objective {
 pub static KEEP_SCRIPT_LOG: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(true);
 
-/// The builtins `GameHost` answers itself: the env and io names, which have
-/// no family module of their own. `builtins::set::implementations` lists
-/// them with the families.
-pub const INLINE: &[(&str, builtins::Builtin)] = &[
-    ("setcullfog", set_cull_fog),
-    ("setexpfog", set_exp_fog),
-    ("ambientplay", ambient_play),
-    ("println", print_line),
-    ("logprint", log_print),
-    ("iprintln", builtins::io::iprint_line),
-    ("announcement", announcement),
-    ("clientannouncement", client_announcement),
-];
-
-fn set_cull_fog(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    let slot = host.allocators.layout().fog;
-    builtins::env::set_cull_fog(&mut host.configstrings, slot, cx, args)
-}
-
-fn set_exp_fog(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    let slot = host.allocators.layout().fog;
-    builtins::env::set_exp_fog(&mut host.configstrings, slot, cx, args)
-}
-
-fn ambient_play(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    let slot = host.profile.spawn.ambient_slot;
-    builtins::env::ambient_play(&mut host.configstrings, slot, host.level_time_ms, cx, args)
-}
-
-fn print_line(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    builtins::io::print_line(host, cx, args)
-}
-
-/// `logPrint`: the joined text to `games_mp.log` as given
-/// (`GScr_LogPrint`, CoD1 1.1 game.mp, CoD2 1.3), and to the script log.
-fn log_print(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    host.log_printf(builtins::io::render(cx, args));
-    builtins::io::print_line(host, cx, args)
-}
-
-fn announcement(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    builtins::io::announcement(host, cx, None, args)
-}
-
-fn client_announcement(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    let (who, rest) = args.split_first().ok_or(ErrorKind::BadType(
-        "clientAnnouncement needs a player and a message",
-    ))?;
-    let Value::Entity(id) = *who else {
-        return Err(ErrorKind::BadType("not an entity"));
-    };
-    builtins::io::announcement(host, cx, Some(Target::Entity(id)), rest)
-}
-
 /// One client lifecycle step the netcode raised, by client slot. `Connect`
 /// and `Begin` are two events on purpose: `Callback_PlayerConnect` blocks on
 /// `waittill("begin")` as its second statement, so the thread has to be
@@ -367,14 +278,10 @@ pub enum SpawnMode {
 /// here; those are state the host owns and `Server` mirrors every frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WeaponOp {
-    SetClip {
-        clip_index: usize,
-        rounds: i16,
-    },
-    SetAmmo {
-        ammo_index: usize,
-        rounds: i16,
-    },
+    /// Index into `ps.ammoclip`, rounds.
+    SetClip(usize, i16),
+    /// Index into `ps.ammo`, rounds.
+    SetAmmo(usize, i16),
     /// `takeAllWeapons`, whose host half (clearing `HostClient::weapons`) reaches
     /// the sim through the frame mirror; this is the playerstate half, the
     /// ammo and clip arrays emptied.
@@ -407,12 +314,12 @@ impl Default for AmmoArrays {
 impl AmmoArrays {
     pub fn apply(&mut self, op: WeaponOp) {
         match op {
-            WeaponOp::SetClip { clip_index, rounds } => {
+            WeaponOp::SetClip(clip_index, rounds) => {
                 if let Some(c) = self.clip.get_mut(clip_index) {
                     *c = rounds;
                 }
             }
-            WeaponOp::SetAmmo { ammo_index, rounds } => {
+            WeaponOp::SetAmmo(ammo_index, rounds) => {
                 if let Some(a) = self.ammo.get_mut(ammo_index) {
                     *a = rounds;
                 }
@@ -1126,8 +1033,8 @@ pub struct GameHost {
     /// it goes in. Empty on a boundary that kept nothing.
     pub pers_carry: Vec<Option<vcod_gsc::ArrayCarry>>,
     /// The console lines those two builtins queued
-    /// (`trap_SendConsoleCommand`), drained by
-    /// `ScriptRuntime::take_console` into the server's own buffer.
+    /// (`trap_SendConsoleCommand`). `Server` drains them after the script
+    /// frame and runs them at the top of its next tick (`EXEC_APPEND`).
     pub console: Vec<String>,
     /// Who owns a client's name, from `setClientNameMode`. Only CoD4's
     /// userinfo change reads it.
@@ -1146,9 +1053,8 @@ pub struct GameHost {
     /// What `profile`'s tables answer for each field and builtin name,
     /// per atom ([`AtomMemo`]).
     memo: AtomMemo,
-    /// CoD2's Radiant keys, `radiant/keys.txt` as the load read it
-    /// (`fields::parse_radiant_keys`); `None` runs 1.1's compiled-in set.
-    pub radiant_keys: Option<std::collections::HashMap<String, fields::FieldType>>,
+    /// `radiant/keys.txt` as the load read it (`fields::parse_radiant_keys`).
+    pub radiant_keys: std::collections::HashMap<String, fields::FieldType>,
     /// The game's own state beside the shared tables ([`HostExt`]), read
     /// through [`GameHost::cod2`].
     pub ext: HostExt,
@@ -1248,11 +1154,9 @@ pub struct GameHost {
     /// configstrings 5 and 6, and what the scoreboard's tokens 2 and 3
     /// carry.
     pub team_scores: [i32; 2],
-    /// `level+0x20c`: set where a score changes and read by the drain that
-    /// pushes the scoreboard to every client in intermission (map-cycle doc,
-    /// 6.3). Retail sets it in `CalculateRanks` and in `setTeamScore`; here
-    /// the `score` client field's own setter stands in for the first, since
-    /// no other write moves a rank.
+    /// `level+0x20c`: a score moved (map-cycle doc, 6.3). The `score` field's
+    /// setter stands in for `CalculateRanks`. The scoreboard drain clears it
+    /// whether or not a client is in intermission.
     pub ranks_dirty: bool,
     /// `level+0x20`, the 16 objective records
     /// (docs/research/cod11-gsc-object-model.md 23.3). A slot no
@@ -2513,15 +2417,6 @@ impl GameHost {
         args
     }
 
-    /// The Radiant key `G_ParseField` stores on the script struct: CoD2's
-    /// parsed `radiant/keys.txt`, else 1.1's compiled-in list.
-    pub fn radiant_key(&self, folded: &str) -> Option<fields::FieldType> {
-        match &self.radiant_keys {
-            Some(keys) => keys.get(folded).copied(),
-            None => fields::radiant_key(folded),
-        }
-    }
-
     pub fn new(
         profile: &'static crate::game::profile::HostProfile,
         configstrings: Vec<String>,
@@ -2576,7 +2471,7 @@ impl GameHost {
             defs: profile.defs,
             profile,
             memo: AtomMemo::default(),
-            radiant_keys: None,
+            radiant_keys: Default::default(),
             ext: HostExt::of(profile),
             client_name_mode: builtins::cvar::ClientNameMode::default(),
             fs: None,
@@ -2662,7 +2557,7 @@ impl GameHost {
     /// the `map_rotate` the same builtin queues reads a connection state, so
     /// the demotion would be invisible on the wire.
     pub fn zero_client_scores(&mut self) {
-        let i = fields::score_index();
+        let i = fields::client_index("score");
         for slot in 0..MAX_CLIENTS {
             if let Some(c) = self
                 .ents
@@ -3236,7 +3131,7 @@ fn read_route(
         // read has no error channel, so a client-less entity reads
         // undefined and the write path carries the error.
         Route::Client(i) => match &e.client {
-            Some(c) if i == fields::archive_time_index() => {
+            Some(c) if i == fields::client_index("archivetime") => {
                 Value::Float(archive_time_seconds(archive_time_ms(c[i])))
             }
             Some(c) => c[i],
@@ -3755,7 +3650,7 @@ impl GameHost {
                 // `archivetime` is milliseconds behind the float script
                 // sees (0x41db8, 0x41dfc), and the engine trims it in place
                 // (`crate::archive`).
-                c[i] = if i == fields::archive_time_index() {
+                c[i] = if i == fields::client_index("archivetime") {
                     Value::Int(archive_time_from_seconds(value))
                 } else {
                     value
@@ -4719,7 +4614,7 @@ mod tests {
             let ms = |host: &GameHost| {
                 archive_time_ms(
                     host.ents.get(c).unwrap().client.as_ref().unwrap()
-                        [fields::archive_time_index()],
+                        [fields::client_index("archivetime")],
                 )
             };
             host.set_field(cx, c, atom, Value::Int(9)).unwrap();

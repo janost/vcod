@@ -8,20 +8,8 @@ fn the_per_tick_ammo_copy_keeps_a_queued_op() {
     use crate::game::host::WeaponOp;
     use vcod_common::pmove::weapon::NUM_AMMO;
     let mut rt = ScriptRuntime::for_test("main() {}");
-    rt.host.weapon_op(
-        0,
-        WeaponOp::SetAmmo {
-            ammo_index: 10,
-            rounds: 400,
-        },
-    );
-    rt.host.weapon_op(
-        1,
-        WeaponOp::SetClip {
-            clip_index: 3,
-            rounds: 7,
-        },
-    );
+    rt.host.weapon_op(0, WeaponOp::SetAmmo(10, 400));
+    rt.host.weapon_op(1, WeaponOp::SetClip(3, 7));
     let mut clip = [0; NUM_AMMO];
     clip[3] = 2;
     rt.set_client_ammo(0, [0; NUM_AMMO], clip);
@@ -606,7 +594,7 @@ fn a_drop_notifies_menuresponse_for_the_next_frame() {
     rt.client_disconnect(0);
     assert_eq!(rt.level_field("cb"), Value::Int(50));
     // `CalculateRanks` closes `ClientDisconnect`.
-    assert!(rt.take_ranks_dirty());
+    assert!(std::mem::take(&mut rt.host.ranks_dirty));
     assert_eq!(rt.level_field_str("lvl"), "none");
     rt.run_frame(100);
     assert_eq!(rt.level_field_str("lvl"), "-1 disconnect 100");
@@ -1199,7 +1187,7 @@ fn touching_a_trigger_notifies_the_parked_thread() {
     rt.install_for_test(src);
 
     let zone = rt.spawn_map_entity_for_test([0.0, 0.0, 0.0]);
-    rt.triggers_mut().register(
+    rt.host.triggers.register(
         zone,
         crate::game::trigger::TriggerKind::Multiple,
         crate::game::trigger::TriggerShape::boxed([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
@@ -1328,7 +1316,7 @@ fn a_triggered_thread_runs_on_the_next_frame_s_clock() {
         "trigger_think() { self waittill(\"trigger\", other); level.at = getTime(); }",
     );
     let zone = rt.spawn_map_entity_for_test([0.0, 0.0, 0.0]);
-    rt.triggers_mut().register(
+    rt.host.triggers.register(
         zone,
         crate::game::trigger::TriggerKind::Multiple,
         crate::game::trigger::TriggerShape::boxed([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
@@ -1355,7 +1343,7 @@ fn the_aim_trace_starts_at_the_truncated_eye() {
          level.hits = level.hits + 1; } }",
     );
     let zone = rt.spawn_map_entity_for_test([100.0, 0.0, 44.5]);
-    rt.triggers_mut().register(
+    rt.host.triggers.register(
         zone,
         crate::game::trigger::TriggerKind::LookAt,
         crate::game::trigger::TriggerShape::boxed([-8.0, -8.0, 0.0], [8.0, 8.0, 16.0]),
@@ -1366,8 +1354,8 @@ fn the_aim_trace_starts_at_the_truncated_eye() {
     rt.run_frame(0);
     rt.spawn_client_for_test(0, [0.9, 0.0, 0.0]);
     rt.set_client_state_for_test(0, "playing");
-    rt.set_client_pm_type(0, 0);
-    rt.set_client_aim(0, [0.9, 0.0, 60.9], [0.0, 0.0], false);
+    rt.host.clients[0].pm_type = 0;
+    rt.host.clients[0].aim = ([0.9, 0.0, 60.9], [0.0, 0.0], false);
     rt.aim_lookat(0, 50);
     rt.run_frame(100);
     assert_eq!(rt.level_field("hits"), Value::Int(1));
@@ -1385,7 +1373,7 @@ fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
          check() { level.looking = self islookingat(level.zone); }",
     );
     let zone = rt.spawn_map_entity_for_test([300.0, 0.0, 0.0]);
-    rt.triggers_mut().register(
+    rt.host.triggers.register(
         zone,
         crate::game::trigger::TriggerKind::LookAt,
         crate::game::trigger::TriggerShape::boxed([-20.0, -20.0, 40.0], [20.0, 20.0, 80.0]),
@@ -1398,9 +1386,9 @@ fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
 
     let player = rt.spawn_client_for_test(0, [0.0, 0.0, 0.0]);
     rt.set_client_state_for_test(0, "playing");
-    rt.set_client_pm_type(0, 0);
+    rt.host.clients[0].pm_type = 0;
 
-    rt.set_client_aim(0, [0.0, 0.0, 60.0], [0.0, 0.0], false);
+    rt.host.clients[0].aim = ([0.0, 0.0, 60.0], [0.0, 0.0], false);
     rt.aim_lookat(0, 50);
     rt.run_frame(50);
     assert_eq!(rt.level_field("hits"), Value::Int(1), "one notify");
@@ -1410,7 +1398,7 @@ fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
     assert_eq!(rt.level_field("looking"), Value::Int(1));
 
     // Aimed away: no fire, and the answer drops.
-    rt.set_client_aim(0, [0.0, 0.0, 60.0], [0.0, 90.0], false);
+    rt.host.clients[0].aim = ([0.0, 0.0, 60.0], [0.0, 90.0], false);
     rt.aim_lookat(0, 150);
     rt.run_frame(150);
     assert_eq!(rt.level_field("hits"), Value::Int(1));
@@ -1419,7 +1407,7 @@ fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
     assert_eq!(rt.level_field("looking"), Value::Int(0));
 
     // Every frame it is aimed at, since `G_Trigger` gates nothing.
-    rt.set_client_aim(0, [0.0, 0.0, 60.0], [0.0, 0.0], false);
+    rt.host.clients[0].aim = ([0.0, 0.0, 60.0], [0.0, 0.0], false);
     rt.aim_lookat(0, 250);
     rt.run_frame(250);
     rt.aim_lookat(0, 300);
@@ -1440,7 +1428,7 @@ fn a_body_between_the_eye_and_a_lookat_blocks_the_fire_and_islookingat() {
          check() { level.looking = self islookingat(level.zone); }",
     );
     let zone = rt.spawn_map_entity_for_test([300.0, 0.0, 0.0]);
-    rt.triggers_mut().register(
+    rt.host.triggers.register(
         zone,
         crate::game::trigger::TriggerKind::LookAt,
         crate::game::trigger::TriggerShape::boxed([-20.0, -20.0, 40.0], [20.0, 20.0, 80.0]),
@@ -1452,7 +1440,7 @@ fn a_body_between_the_eye_and_a_lookat_blocks_the_fire_and_islookingat() {
     rt.run_frame(0);
     let player = rt.spawn_client_for_test(0, [0.0, 0.0, 0.0]);
     rt.set_client_state_for_test(0, "playing");
-    rt.set_client_pm_type(0, 0);
+    rt.host.clients[0].pm_type = 0;
     let body = |slot: usize, x: f32, y: f32| crate::game::combat::HitBody {
         slot,
         origin: glam::Vec3::new(x, y, 0.0),
@@ -1460,9 +1448,9 @@ fn a_body_between_the_eye_and_a_lookat_blocks_the_fire_and_islookingat() {
         maxs: crate::game::trigger::PLAYER_MAXS.into(),
         pose: Default::default(),
     };
-    rt.set_client_body(0, Some(body(0, 0.0, 0.0)));
-    rt.set_client_body(1, Some(body(1, 150.0, 0.0)));
-    rt.set_client_aim(0, [0.0, 0.0, 60.0], [0.0, 0.0], false);
+    rt.host.clients[0].body = Some(body(0, 0.0, 0.0));
+    rt.host.clients[1].body = Some(body(1, 150.0, 0.0));
+    rt.host.clients[0].aim = ([0.0, 0.0, 60.0], [0.0, 0.0], false);
     rt.aim_lookat(0, 50);
     rt.run_frame(50);
     assert_eq!(rt.level_field("hits"), Value::Int(0), "the body blocks");
@@ -1470,7 +1458,7 @@ fn a_body_between_the_eye_and_a_lookat_blocks_the_fire_and_islookingat() {
     rt.run_frame(100);
     assert_eq!(rt.level_field("looking"), Value::Int(0));
 
-    rt.set_client_body(1, Some(body(1, 150.0, 100.0)));
+    rt.host.clients[1].body = Some(body(1, 150.0, 100.0));
     rt.aim_lookat(0, 150);
     rt.run_frame(150);
     assert_eq!(rt.level_field("hits"), Value::Int(1), "moved aside");
@@ -1493,7 +1481,7 @@ fn a_deleted_trigger_takes_its_row_and_leaves_the_reused_number_clean() {
          remove() { self delete(); }",
     );
     let zone = rt.spawn_map_entity_for_test([0.0, 0.0, 0.0]);
-    rt.triggers_mut().register(
+    rt.host.triggers.register(
         zone,
         crate::game::trigger::TriggerKind::Multiple,
         crate::game::trigger::TriggerShape::boxed([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
@@ -1547,7 +1535,7 @@ fn only_a_living_client_touches_a_trigger() {
          level.hits = level.hits + 1; } }",
     );
     let zone = rt.spawn_map_entity_for_test([0.0, 0.0, 0.0]);
-    rt.triggers_mut().register(
+    rt.host.triggers.register(
         zone,
         crate::game::trigger::TriggerKind::Multiple,
         crate::game::trigger::TriggerShape::boxed([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
@@ -1562,13 +1550,13 @@ fn only_a_living_client_touches_a_trigger() {
     // `sessionstate`; the measured rule excludes it off the compare, so
     // the behaviour is unchanged.
     rt.set_client_state_for_test(0, "spectator");
-    rt.set_client_pm_type(0, crate::spectate::PM_SPECTATOR);
+    rt.host.clients[0].pm_type = crate::spectate::PM_SPECTATOR;
     rt.touch_triggers(0, 50);
     rt.run_frame(50);
     assert_eq!(rt.level_field("hits"), Value::Int(0), "a spectator touched");
 
     rt.set_client_state_for_test(0, "intermission");
-    rt.set_client_pm_type(0, crate::spectate::PM_INTERMISSION);
+    rt.host.clients[0].pm_type = crate::spectate::PM_INTERMISSION;
     rt.touch_triggers(0, 75);
     rt.run_frame(75);
     assert_eq!(
@@ -1578,14 +1566,14 @@ fn only_a_living_client_touches_a_trigger() {
     );
 
     rt.set_client_state_for_test(0, "dead");
-    rt.set_client_pm_type(0, crate::spectate::PM_DEAD);
+    rt.host.clients[0].pm_type = crate::spectate::PM_DEAD;
     rt.touch_triggers(0, 100);
     rt.run_frame(100);
     assert_eq!(rt.level_field("hits"), Value::Int(0), "a corpse touched");
 
     // And the living player the gate is there to let through.
     rt.set_client_state_for_test(0, "playing");
-    rt.set_client_pm_type(0, 0);
+    rt.host.clients[0].pm_type = 0;
     rt.touch_triggers(0, 125);
     rt.run_frame(125);
     assert_eq!(
@@ -1651,7 +1639,7 @@ fn a_script_spawned_trigger_hurt_reads_dmg_5() {
         panic!("no trigger");
     };
     assert_eq!(
-        rt.triggers_mut().get(t).map(|t| t.kind),
+        rt.host.triggers.get(t).map(|t| t.kind),
         Some(crate::game::trigger::TriggerKind::Hurt)
     );
 }
@@ -1672,7 +1660,7 @@ fn a_trigger_use_fires_off_the_aim_and_never_off_contact() {
          unhint() { self setHintString(\"\"); }",
     );
     let pickup = rt.spawn_map_entity_for_test([40.0, 0.0, 30.0]);
-    rt.triggers_mut().register(
+    rt.host.triggers.register(
         pickup,
         crate::game::trigger::TriggerKind::Use,
         crate::game::trigger::TriggerShape::boxed([-8.0, -8.0, -8.0], [8.0, 8.0, 8.0]),
@@ -1879,7 +1867,7 @@ fn a_health_pack_underfoot_heals_and_leaves_the_wire() {
     assert_eq!(rt.host.clients[0].vitals.health, 75);
     assert!(rt.host.ents.get(id).unwrap().item.unwrap().taken);
     assert_eq!(
-        rt.take_sim_ops(),
+        std::mem::take(&mut rt.host.client_sim_ops),
         vec![(
             0,
             crate::game::host::SimOp::Event {
@@ -1889,7 +1877,7 @@ fn a_health_pack_underfoot_heals_and_leaves_the_wire() {
         )]
     );
     assert_eq!(
-        rt.take_client_commands(),
+        rt.host.client_commands.take(),
         vec![(one(0), "f \"GAME_PICKUP_HEALTH\u{15}25\"".to_string())]
     );
     assert!(rt.script_log().iter().any(|l| l == "Item: 0 item_health"));
@@ -1928,7 +1916,7 @@ fn a_health_pack_at_full_health_stays() {
     let id = rt.place_item("item_health", [0.0, 0.0, 1.0], 0);
     cmd(&mut rt, 0, 0, [0.0, 0.0, 60.0], DOWN);
     assert!(!rt.host.ents.get(id).unwrap().item.unwrap().taken);
-    assert!(rt.take_sim_ops().is_empty());
+    assert!(rt.host.client_sim_ops.is_empty());
 }
 
 #[test]
@@ -1937,7 +1925,7 @@ fn a_dead_or_spectating_player_takes_nothing() {
     let mut rt = pickup_rig();
     rt.host.clients[0].vitals.health = 50;
     let id = rt.place_item("item_health", [0.0, 0.0, 1.0], 0);
-    rt.set_client_pm_type(0, 4);
+    rt.host.clients[0].pm_type = 4;
     cmd(
         &mut rt,
         0,
@@ -1945,7 +1933,7 @@ fn a_dead_or_spectating_player_takes_nothing() {
         [0.0, 0.0, 60.0],
         DOWN,
     );
-    rt.set_client_pm_type(0, 0);
+    rt.host.clients[0].pm_type = 0;
     rt.host.clients[0].vitals = Vitals {
         health: 0,
         max_health: 100,
@@ -2079,7 +2067,9 @@ fn the_use_key_swaps_and_the_trigger_notify_names_the_drop() {
     );
     let panzerfaust = crate::defs::V1.weapon_index("panzerfaust_mp").unwrap();
     assert!(
-        rt.take_client_commands()
+        rt.host
+            .client_commands
+            .take()
             .contains(&(one(0), format!("a {panzerfaust}")))
     );
 }
@@ -2096,8 +2086,8 @@ fn turret_rig() -> (ScriptRuntime, EntId) {
     rt.run_frame(0);
     rt.host.clients[1].vitals = rt.host.clients[0].vitals;
     rt.set_client_origin(1, [0.0, 4.0, 0.0]);
-    rt.set_client_on_ground(0, true);
-    rt.set_client_on_ground(1, true);
+    rt.host.clients[0].on_ground = true;
+    rt.host.clients[1].on_ground = true;
     rt.host.configstrings.set(1212, "CGAME_USEMG42");
     let host = &mut rt.host;
     let gun = rt.vm.with_cx(|cx| {
@@ -2223,7 +2213,7 @@ fn a_gunners_press_asks_for_the_release_whatever_its_pm_type() {
     cmd(&mut rt, 0, vcod_common::net::msg::BUTTON_USE, EYE, AT_GUN);
     mount_queued(&mut rt, 0);
     cmd(&mut rt, 0, 0, EYE, AT_GUN);
-    rt.set_client_pm_type(0, 6);
+    rt.host.clients[0].pm_type = 6;
     cmd(&mut rt, 0, vcod_common::net::msg::BUTTON_USE, EYE, AT_GUN);
     assert_eq!(rt.host.turrets[&gun].busy, 2);
 }

@@ -609,18 +609,18 @@ impl ScriptRuntime {
                 (Rc::new(LevelMap::of(&bsp)), area)
             }
         };
-        // `GScr_AddFieldsForRadiant` (cod2_lnxded 0x811ac96) reads
-        // `radiant/keys.txt` at the load (cod2-gsc-diff.md 2.1).
-        if profile.reads_radiant_keys {
-            // CoD4's lives in `common_mp.ff`, read through the zones.
-            let text = match &host.assets {
-                Some(a) => a.read("radiant/keys.txt"),
-                None => fs.read("radiant/keys.txt"),
+        // `GScr_AddFieldsForRadiant` (1.1 0x62470, cod2_lnxded 0x811ac96).
+        // CoD4's file lives in `common_mp.ff`, read through the zones.
+        let keys = match &host.assets {
+            Some(a) => a.read("radiant/keys.txt"),
+            None => fs.read("radiant/keys.txt"),
+        };
+        match keys {
+            Some(text) => {
+                host.radiant_keys =
+                    crate::game::fields::parse_radiant_keys(&String::from_utf8_lossy(&text));
             }
-            .unwrap_or_default();
-            host.radiant_keys = Some(crate::game::fields::parse_radiant_keys(
-                &String::from_utf8_lossy(&text),
-            ));
+            None => log::warn!("no radiant/keys.txt: scripts read no script_* map key"),
         }
         host.model_bounds = level_map.model_bounds.clone();
         host.model_brushes = level_map.model_brushes.clone();

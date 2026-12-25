@@ -269,8 +269,8 @@ impl Server {
             .iter()
             .map(|(i, _)| *i)
             .collect();
-        let commands = rt.take_client_commands();
-        let console = rt.take_console();
+        let commands = rt.host.client_commands.take();
+        let console = std::mem::take(&mut rt.host.console);
         self.core.console.extend(console);
         self.copy_game_configstrings(written);
         let mut own = Vec::new();

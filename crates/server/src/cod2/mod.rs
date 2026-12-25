@@ -1262,7 +1262,7 @@ impl Cod2Server {
             // One gamestate a message turn, however many `donedl`s ask.
             "donedl" if conn::gamestate_last(c) => {}
             "donedl" => self.send_gamestate(slot),
-            "retransdl" => c.extra.download.retransmit(atoi(arg(1))),
+            "retransdl" => c.extra.download.transfer.retransmit(atoi(arg(1))),
             "wwwdl" => match c.extra.download.wwwdl(arg(1), &c.name) {
                 house::Www::None => {}
                 house::Www::Gamestate if conn::gamestate_last(c) => {}
@@ -1530,7 +1530,7 @@ impl Cod2Server {
         let readers = self.readers();
         if let Some(level) = self.game.level.as_mut() {
             level.readers = readers;
-            level.rt.set_network_time(svs);
+            level.rt.host.test_clients.svs_time_ms = svs;
             let port = &mut level.rt.host.test_clients.counter;
             *port = (*port).max(self.game.bot_port);
             crate::tick_trace::step!("G_RunFrame time {}", self.core.sv_time_ms);
@@ -1550,7 +1550,12 @@ impl Cod2Server {
 
     /// The frame into the level's killcam archive, while script has it on.
     fn archive_frame(&mut self) {
-        if !self.game.level.as_ref().is_some_and(|l| l.rt.archive_on()) {
+        if !self
+            .game
+            .level
+            .as_ref()
+            .is_some_and(|l| l.rt.host.archive_on)
+        {
             return;
         }
         let roster = self.client_states();

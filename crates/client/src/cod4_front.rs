@@ -342,11 +342,6 @@ impl Cod4Front {
         crate::cod4_menu::paint(&self.menus, &a, size, 0, true).1
     }
 
-    /// The console lines the menus ran.
-    pub(crate) fn take_console(&mut self) -> Vec<String> {
-        self.menus.take_console()
-    }
-
     /// What the menus asked the client for.
     pub(crate) fn take_requests(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.menus.front.requests)
@@ -846,7 +841,7 @@ pub(crate) mod tests {
         f.open_main(&shell, None);
         // The console runs what the menus set: the fresh profile's class
         // names.
-        for line in f.take_console() {
+        for line in f.menus.take_console() {
             shell.execute(&line);
         }
         Some((f, shell, tmp))
@@ -1175,13 +1170,13 @@ pub(crate) mod tests {
         );
         click(&mut f, "No");
         assert_eq!(stack(&f), ["main_text"]);
-        assert!(f.take_console().is_empty());
+        assert!(f.menus.take_console().is_empty());
         click(&mut f, "Quit");
         assert!(f.key(KeyCode::Escape, None));
         assert_eq!(stack(&f), ["main_text"]);
         click(&mut f, "Quit");
         click(&mut f, "Yes");
-        assert_eq!(f.take_console(), ["quit"]);
+        assert_eq!(f.menus.take_console(), ["quit"]);
     }
 
     /// Start New Server closes `main_text` for `createserver`: the game
@@ -1441,7 +1436,7 @@ pub(crate) mod tests {
                 .iter()
                 .any(|c| matches!(c, vcod_cod4::scriptmenu::Cmd::Exec(l) if l == "vid_restart"))
         });
-        let lines = f.take_console();
+        let lines = f.menus.take_console();
         assert!(lines.contains(&"set r_mode \"2\"".to_string()), "{lines:?}");
         assert_eq!(lines.last().map(String::as_str), Some("vid_restart"));
         for l in &lines {
@@ -1452,7 +1447,7 @@ pub(crate) mod tests {
         while stack(&f).iter().any(|m| m == "options_graphics") {
             assert!(f.key(KeyCode::Escape, None));
         }
-        let lines = f.take_console();
+        let lines = f.menus.take_console();
         assert!(
             lines.contains(&"set r_zfeather \"0\"".to_string()),
             "{lines:?}"
@@ -1512,7 +1507,7 @@ pub(crate) mod tests {
                 .iter()
                 .any(|c| matches!(c, vcod_cod4::scriptmenu::Cmd::Exec(l) if l == "vid_restart"))
         });
-        let lines = f.take_console();
+        let lines = f.menus.take_console();
         assert!(
             lines.contains(&"set r_aspectratio \"standard\"".to_string()),
             "{lines:?}"
@@ -1562,7 +1557,7 @@ pub(crate) mod tests {
             )
         });
         assert_eq!(f.menus.open().unwrap().name, "options_graphics");
-        let lines = f.take_console();
+        let lines = f.menus.take_console();
         assert!(
             lines.contains(&"set r_picmip \"3\"".to_string()),
             "{lines:?}"

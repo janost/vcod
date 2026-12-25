@@ -7,7 +7,7 @@ use vcod_common::asset_source::{AssetSource, RawFile};
 
 use crate::game::builtins::attach::ATTACH_SLOTS;
 use crate::game::builtins::set::BuiltinSet;
-use crate::game::host::{ClientEvent, GameHost, SpawnRequest};
+use crate::game::host::{ClientEvent, GameHost};
 use crate::game::item::Activate;
 use crate::game::profile::{HostProfile, WeaponNumbering};
 use crate::game::spawn::spawn_entities_from_string;
@@ -194,17 +194,6 @@ pub struct ScriptRuntime {
 pub const CLIENT_STRING_BUDGET: usize = 64 * 1024;
 
 impl ScriptRuntime {
-    /// What `finishPlayerDamage` did to the sims this frame, drained: each
-    /// op is applied once.
-    pub fn take_sim_ops(&mut self) -> Vec<(usize, crate::game::host::SimOp)> {
-        std::mem::take(&mut self.host.client_sim_ops)
-    }
-
-    /// What `linkTo` and `unlink` did this frame, drained the same way.
-    pub fn take_link_ops(&mut self) -> Vec<(usize, crate::game::host::LinkOp)> {
-        std::mem::take(&mut self.host.client_link_ops)
-    }
-
     /// `G_ExplodeMissile`'s tail, after its blast walk
     /// (`GameHost::spawn_concussive`).
     pub fn spawn_concussive(&mut self) {
@@ -236,12 +225,6 @@ impl ScriptRuntime {
     /// The frame a frame-counted `wait` counts (`Vm::set_frame_ms`).
     pub fn set_frame_ms(&mut self, ms: i32) {
         self.vm.set_frame_ms(ms);
-    }
-
-    /// The network clock (`svs.time`) `addTestClient`'s reconnect check
-    /// reads; `Server` mirrors it in before the threads run.
-    pub fn set_network_time(&mut self, svs_ms: i32) {
-        self.host.test_clients.svs_time_ms = svs_ms;
     }
 
     /// The object table as packet entities: what a snapshot carries before
@@ -314,16 +297,6 @@ impl ScriptRuntime {
         Vec<vcod_common::net::msg::HudElem>,
     ) {
         crate::game::wire::hud_elems(&self.host, slot, team)
-    }
-
-    /// One client's copy of the objective table, stepped for this frame
-    /// ([`crate::game::host::GameHost::objectives_for`]).
-    pub fn objectives_for(
-        &mut self,
-        slot: usize,
-        team: i32,
-    ) -> [vcod_common::net::msg::Objective; vcod_common::net::msg::MAX_OBJECTIVES] {
-        self.host.objectives_for(slot, team)
     }
 
     /// The configstrings the script wrote (e.g. `setCullFog`, `ambientPlay`)
@@ -461,12 +434,6 @@ impl ScriptRuntime {
         }
     }
 
-    /// The missiles on the wire this frame. They are `SVF_BROADCAST`, so the
-    /// caller adds them past its own PVS cull.
-    pub fn missiles(&self) -> &crate::game::missile::Missiles {
-        &self.host.missiles
-    }
-
     /// The queue's corpses as the snapshot sends them: each with the event
     /// ring of the entity `cloneplayer` handed to script, which `playSound`
     /// appends to (`G_PlaySoundAlias` 0x67b30 writes `s.events` on any
@@ -486,21 +453,6 @@ impl ScriptRuntime {
             }
             (n, e)
         })
-    }
-
-    /// The corpse queue, whose entities every client's snapshot carries
-    /// until their slots are reused (`crate::game::bodies`).
-    pub fn bodies(&self) -> &crate::game::bodies::BodyQueue {
-        &self.host.bodies
-    }
-
-    pub fn bodies_mut(&mut self) -> &mut crate::game::bodies::BodyQueue {
-        &mut self.host.bodies
-    }
-
-    /// The map's triggers, for a test or a caller outside the game module.
-    pub fn triggers_mut(&mut self) -> &mut crate::game::trigger::Triggers {
-        &mut self.host.triggers
     }
 
     /// The cvar table as the script left it. `engine::tick` reads it back
@@ -611,11 +563,6 @@ impl ScriptRuntime {
     /// `crates/gsc/tests/fixtures/semantics/` came from.
     pub fn script_log(&self) -> &[String] {
         &self.host.script_log
-    }
-
-    /// The `G_Error` the entity pass raised, taken.
-    pub fn take_game_error(&mut self) -> Option<String> {
-        self.host.game_error.take()
     }
 }
 

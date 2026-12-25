@@ -1183,7 +1183,7 @@ mod tests {
     fn a_stopped_follow_keeps_the_rest_of_the_copy() {
         let mut rig = FollowRig::new();
         rig.script().host.clients[1].vitals.health = 100;
-        rig.script().set_client_weapon(1, 9);
+        rig.script().host.clients[1].weapons.current = 9;
         rig.sim_mut(1).ps.velocity = glam::Vec3::new(120.0, 0.0, 0.0);
         rig.sim_mut(1).ps.ducked = true;
         rig.press(msg::BUTTON_ATTACK);

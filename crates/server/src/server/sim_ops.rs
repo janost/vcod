@@ -34,7 +34,7 @@ pub(super) fn mirror_weapons(clients: &mut [Option<Client>], rt: &mut script::Sc
             mirror_weapons_of(sim, rt, slot);
         }
     }
-    rt.clear_dobj_updates();
+    rt.host.dobj_updates.clear();
 }
 
 /// [`mirror_weapons`] for one client.
@@ -43,12 +43,12 @@ fn mirror_weapons_of(sim: &mut ClientSim, rt: &mut script::ScriptRuntime, slot: 
     for a in rt.take_dobj_updates_of(slot) {
         sim.update_dobj(&a);
     }
-    let w = rt.client_weapons(slot);
-    sim.ps.weapons_held = w.held;
-    sim.ps.weapon_slots = w.slots;
-    sim.ps.weapon = w.current;
-    sim.viewmodel_index = rt.client_viewmodel(slot);
-    sim.shellshock = rt.client_shellshock(slot);
+    let c = &rt.host.clients[slot];
+    sim.ps.weapons_held = c.weapons.held;
+    sim.ps.weapon_slots = c.weapons.slots;
+    sim.ps.weapon = c.weapons.current;
+    sim.viewmodel_index = c.viewmodel;
+    sim.shellshock = c.life.shellshock;
     // The body, head and helmet the character script dressed the
     // client in: what a shot at it is traced against.
     if let Some(a) = rt.client_assembly(slot)
@@ -63,7 +63,7 @@ fn mirror_weapons_of(sim: &mut ClientSim, rt: &mut script::ScriptRuntime, slot: 
 
 /// The weapon ops script queued, each applied once.
 pub(super) fn apply_weapon_ops(clients: &mut [Option<Client>], rt: &mut script::ScriptRuntime) {
-    for (slot, op) in rt.take_weapon_ops() {
+    for (slot, op) in std::mem::take(&mut rt.host.client_weapon_ops) {
         if let Some(c) = clients.get_mut(slot).and_then(Option::as_mut)
             && let Some(sim) = c.sim.as_mut()
         {
@@ -82,7 +82,7 @@ pub(super) fn apply_sim_ops(
     rng: &mut crate::engine::core::LibcRand,
     now_ms: i32,
 ) {
-    for (slot, op) in rt.take_sim_ops() {
+    for (slot, op) in std::mem::take(&mut rt.host.client_sim_ops) {
         let Some(c) = clients.get_mut(slot).and_then(Option::as_mut) else {
             continue;
         };
@@ -273,8 +273,8 @@ pub(super) fn deliver_in_end_frame(
     // A body the callback killed or moved, for the later slots' aim traces.
     for (slot, c) in clients.iter().enumerate() {
         let sim = c.as_ref().and_then(|c| c.sim.as_ref());
-        rt.set_client_body(slot, sim.and_then(|s| s.hit_body(slot)));
-        rt.set_client_dobj(slot, sim.and_then(|s| s.dobj(slot)));
+        rt.host.clients[slot].body = sim.and_then(|s| s.hit_body(slot));
+        rt.host.clients[slot].dobj = sim.and_then(|s| s.dobj(slot));
     }
 }
 
@@ -400,13 +400,15 @@ pub(super) fn mirror_for_callback(
     slot: usize,
     st: i32,
 ) {
+    let c = &mut rt.host.clients[slot];
     // What `cloneplayer` and the dropped cook read.
-    rt.set_client_entity_state(slot, Some(sim.to_entity(proto, slot, st)));
-    rt.set_client_grenade_ms(slot, sim.ps.grenade_time_left_ms);
-    rt.set_client_box_and_eye(slot, sim);
+    c.entity_state = Some(sim.to_entity(proto, slot, st));
+    c.grenade_ms = sim.ps.grenade_time_left_ms;
+    c.height = sim.box_height();
+    c.eye_offset = sim.eye_offset();
     // What `dropItem` hands the dropped weapon, and where it starts.
+    c.dobj = sim.dobj(slot);
     rt.set_client_ammo(slot, sim.ps.ammo, sim.ps.ammoclip);
-    rt.set_client_dobj(slot, sim.dobj(slot));
 }
 
 /// What a callback queued for `slot`, applied to its sim before its next cmd:

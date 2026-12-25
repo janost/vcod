@@ -520,8 +520,8 @@ impl<G: ConnGame> Engine<G> {
             return;
         };
         let writes = rt.host.configstrings.take_writes_stamped();
-        let commands = rt.take_client_commands_stamped();
-        let console = rt.take_console();
+        let commands = rt.host.client_commands.take_stamped();
+        let console = std::mem::take(&mut rt.host.console);
         let mut writes = writes.into_iter().peekable();
         for (seq, to, cmd) in commands {
             while let Some((_, i, v)) = writes.next_if(|w| w.0 < seq) {

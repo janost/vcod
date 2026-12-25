@@ -624,7 +624,7 @@ fn set_weapon_clip_ammo(
     };
     let rounds = rounds.clamp(0, def.clip_size.min(i16::MAX as u32) as i32) as i16;
     let clip_index = def.clip_index;
-    host.weapon_op(slot, WeaponOp::SetClip { clip_index, rounds });
+    host.weapon_op(slot, WeaponOp::SetClip(clip_index, rounds));
     Ok(Value::Undefined)
 }
 
@@ -742,21 +742,9 @@ fn give_weapon(
             clip = clip.min(def.clip_size as i32);
         }
         // Over the 1.1 give's full clip and `startAmmo`.
-        host.weapon_op(
-            slot,
-            WeaponOp::SetClip {
-                clip_index: c,
-                rounds: clip as i16,
-            },
-        );
+        host.weapon_op(slot, WeaponOp::SetClip(c, clip as i16));
         if !def.clip_only {
-            host.weapon_op(
-                slot,
-                WeaponOp::SetAmmo {
-                    ammo_index: a,
-                    rounds: ammo as i16,
-                },
-            );
+            host.weapon_op(slot, WeaponOp::SetAmmo(a, ammo as i16));
         }
     }
     // A weapon the player lacked: `I "1"` after the give (0x80f9b8c,

@@ -295,7 +295,7 @@ impl Server {
             let t = kept.throw(aim);
             let flight = t.flight.get_or_insert_with(|| {
                 let (origin, velocity) = crate::game::missile::throw_velocity(&sim.ps, aim, def);
-                rt.missiles().predict_flight(
+                rt.host.missiles.predict_flight(
                     world,
                     models,
                     weapon,
@@ -631,7 +631,7 @@ impl Server {
         });
         let frags = self.game.module.script.as_ref().map_or(Vec::new(), |rt| {
             let eye = glam::Vec3::from(sim.eye_origin());
-            let frags = (rt.missiles().armed()).filter_map(|(id, at, w, owner)| {
+            let frags = (rt.host.missiles.armed()).filter_map(|(id, at, w, owner)| {
                 let d = weapons.get(w as usize)?;
                 let blast = d.explosion_radius;
                 (blast > 0.0 && d.explosion_inner_damage > 0).then_some(crate::bots::LiveFrag {
@@ -1405,7 +1405,8 @@ impl crate::bots::driver::BotWorld for Server {
     }
 
     fn take_calls(&mut self) -> Vec<(usize, crate::game::builtins::sound::QuickCall, i32)> {
-        (self.game.module.script.as_mut()).map_or_else(Vec::new, |rt| rt.take_quick_calls())
+        (self.game.module.script.as_mut())
+            .map_or_else(Vec::new, |rt| std::mem::take(&mut rt.host.quick_calls))
     }
 
     fn manage(&mut self) {
@@ -2080,7 +2081,8 @@ mod tests {
             .script
             .as_ref()
             .unwrap()
-            .missiles()
+            .host
+            .missiles
             .predict_flight(
                 &sv.game.world.as_ref().unwrap().collision,
                 &[],

@@ -759,7 +759,7 @@ impl Cod4Level {
         if cmd.buttons & 1 != 0 {
             buttons |= vcod_common::net::msg::BUTTON_ATTACK;
         }
-        self.rt.set_client_buttons(slot, buttons);
+        self.rt.host.clients[slot].buttons = buttons;
         let pressed = cmd.buttons;
         let old = self.rt.host.cod4().buttons[slot];
         let mut cmd = Cmd::from(cmd);
@@ -1132,7 +1132,7 @@ impl Cod4Level {
                 (w, ps.grenade_time_left)
             });
         self.client_events(slot, old_seq, cmd_time);
-        self.rt.client_impacts(slot, touched);
+        self.rt.host.client_impacts(slot, touched);
     }
 
     /// What the script and the area tree read of a move: the origin, the
@@ -1141,11 +1141,11 @@ impl Cod4Level {
     fn relink(&mut self, slot: usize, ps: &pmove::PlayerState) {
         let origin = ps.origin.to_array();
         let playing = ps.pm_type < pmove::pm_type::SPECTATOR;
-        self.rt.set_client_pm_type(slot, ps.pm_type);
-        self.rt.set_client_on_ground(slot, ps.on_ground());
         let eye = [origin[0], origin[1], origin[2] + ps.view_height_current];
-        self.rt
-            .set_client_aim(slot, eye, [ps.view_angles[0], ps.view_angles[1]], false);
+        let c = &mut self.rt.host.clients[slot];
+        c.pm_type = ps.pm_type;
+        c.on_ground = ps.on_ground();
+        c.aim = (eye, [ps.view_angles[0], ps.view_angles[1]], false);
         self.rt.set_client_origin(slot, origin);
         self.rt
             .set_client_angles(slot, [0.0, ps.view_angles[1], 0.0]);
@@ -1236,7 +1236,7 @@ impl Cod4Level {
         // The script's `finishPlayerDamage`s and `suicide`s wrote their
         // victims' playerstates inside the call, ahead of any `spawn` after.
         self.apply_damage_ops();
-        for s in self.rt.take_client_spawns() {
+        for s in std::mem::take(&mut self.rt.host.client_spawns) {
             self.client_spawn(s.slot, s.origin, [0.0, s.yaw_deg, 0.0], s.mode);
         }
         self.sync_defs();
@@ -1339,7 +1339,7 @@ impl Cod4Level {
         // What the shared builtins queue for CoD1's engine: the playerstate
         // here is the level's own, and its bots read the level, not the
         // blast list.
-        self.rt.take_weapon_ops();
+        self.rt.host.client_weapon_ops.clear();
         self.rt.take_blast_noises();
     }
 
@@ -1349,7 +1349,7 @@ impl Cod4Level {
     /// builtins queue it and `setPlayerAngles`.
     fn apply_set_origins(&mut self) {
         use crate::game::host::SimOp;
-        for (slot, op) in self.rt.take_sim_ops() {
+        for (slot, op) in std::mem::take(&mut self.rt.host.client_sim_ops) {
             let Some(p) = self.players[slot].as_mut() else {
                 continue;
             };
@@ -1482,7 +1482,7 @@ impl Cod4Level {
         if mode != SpawnMode::Intermission
             && let Some((_, _, touched)) = self.think(slot, think)
         {
-            self.rt.client_impacts(slot, &touched);
+            self.rt.host.client_impacts(slot, &touched);
         }
         if let Some(p) = self.players[slot].as_mut() {
             p.ps.set(ps!("commandTime"), now as u32);

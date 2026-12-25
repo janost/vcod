@@ -589,22 +589,10 @@ pub fn write_back(host: &mut GameHost, slot: usize, before: &Inventory, after: &
     }
     for i in 0..NUM_AMMO {
         if after.ammo[i] != before.ammo[i] {
-            host.weapon_op(
-                slot,
-                WeaponOp::SetAmmo {
-                    ammo_index: i,
-                    rounds: after.ammo[i],
-                },
-            );
+            host.weapon_op(slot, WeaponOp::SetAmmo(i, after.ammo[i]));
         }
         if after.clip[i] != before.clip[i] {
-            host.weapon_op(
-                slot,
-                WeaponOp::SetClip {
-                    clip_index: i,
-                    rounds: after.clip[i],
-                },
-            );
+            host.weapon_op(slot, WeaponOp::SetClip(i, after.clip[i]));
         }
     }
     host.clients[slot].vitals.health = after.health;

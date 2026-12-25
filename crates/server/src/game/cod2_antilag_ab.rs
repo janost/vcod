@@ -90,7 +90,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<Round> {
         start - 2000,
     )
     .expect("load probe_antilag");
-    assert!(level.rt.archive_on(), "the probe turns the archive on");
+    assert!(level.rt.host.archive_on, "the probe turns the archive on");
     level.connect(0, "target");
     level.run_frame(start - 1950);
     level.begin(0);

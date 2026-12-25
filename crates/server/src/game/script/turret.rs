@@ -285,7 +285,7 @@ impl ScriptRuntime {
         let bounds = (sim.ps.mins().to_array(), sim.ps.maxs().to_array());
         self.host
             .link_client(slot, origin, bounds, contents, playing);
-        self.set_client_link_origin(slot, origin);
+        self.host.clients[slot].link_origin = origin;
     }
 
     /// The sim half of every release `GameHost::free_entity` queued for

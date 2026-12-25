@@ -22,11 +22,6 @@ impl ScriptRuntime {
         self.touch_triggers_at(slot, now_ms, origin);
     }
 
-    /// `ClientImpacts` for `slot`'s cmd: [`GameHost::client_impacts`].
-    pub fn client_impacts(&mut self, slot: usize, touched: &[u32]) {
-        self.host.client_impacts(slot, touched);
-    }
-
     /// `G_TouchTriggers` with its boxes on `origin`, `ps.origin`, while the
     /// client's `origin` field holds the snapped `r.currentOrigin` a hurt's
     /// callbacks read (`docs/research/cod11-combat.md` 5.5).
@@ -146,14 +141,6 @@ impl ScriptRuntime {
         (self.host.objective_noises.drain(..))
             .map(|(at, slot, _)| (at, slot))
             .collect()
-    }
-
-    /// The quick messages the bots read since the last ask: the caller's
-    /// slot, the message and the level time.
-    pub(crate) fn take_quick_calls(
-        &mut self,
-    ) -> Vec<(usize, crate::game::builtins::sound::QuickCall, i32)> {
-        std::mem::take(&mut self.host.quick_calls)
     }
 
     /// Engine code that needs the host and the VM's context together,

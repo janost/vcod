@@ -427,7 +427,7 @@ impl Session {
     pub(crate) fn hide_scoreboard(&mut self) {
         match self {
             Session::Cod4(c) => c.set_scores(false),
-            Session::Cod2(c) => c.hide_scoreboard(),
+            Session::Cod2(c) => c.hud.scoreboard.hide(),
             Session::Cod1 | Session::Cod4Menu(_) => {}
         }
     }
@@ -593,7 +593,7 @@ impl Session {
     pub(crate) fn take_menu_console(&mut self) -> Vec<String> {
         match self {
             Session::Cod4(c) => c.session.menus.take_console(),
-            Session::Cod4Menu(f) => f.take_console(),
+            Session::Cod4Menu(f) => f.menus.take_console(),
             Session::Cod1 | Session::Cod2(_) => Vec::new(),
         }
     }
@@ -668,7 +668,7 @@ impl Session {
     ) -> bool {
         match self {
             Session::Cod2(c) => c.quick_message(ui, shell, out),
-            Session::Cod4(c) => c.quick_message(),
+            Session::Cod4(c) => c.session.open_quick_message(),
             Session::Cod1 | Session::Cod4Menu(_) => false,
         }
     }
