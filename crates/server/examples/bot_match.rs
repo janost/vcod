@@ -170,12 +170,11 @@
 //!
 //! Every `sd` match prints, per key, an `sd attack` and an `sd defend` line
 //! (the role off `game["attackers"]` at each round's end), the counter
-//! lines `sd plant-guard`, `sd push`, `sd step-looks`, `sd step-src`,
-//! `sd step-only` and `sd step-free` (the attacking key) and `sd retake`,
-//! `sd retake-frag`, `sd retake-why`, `sd retake-go` and `sd
-//! planted-alive` (the defending key), and under `SIGHTS` an `sd
+//! lines `sd plant-guard`, `sd push` and `sd step-looks` (the attacking
+//! key) and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd retake-go`
+//! and `sd planted-alive` (the defending key), and under `SIGHTS` an `sd
 //! bomb-line` line ([`SdRoles`], [`SdCounts`]). The counters that read a
-//! brain's `why` or its quiet stretch (`sd step-*`) need `LOCKSTEP` on.
+//! brain's `why` need `LOCKSTEP` on.
 //!
 //! The respawn modes print one line a team ([`Respawn`]), keyed as the
 //! `sd` lines on CoD2 and CoD4 and, on CoD1 and UO, by the looker's arm
@@ -209,7 +208,6 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::fguard;
-use vcod_server::bots::StepSrc;
 use vcod_server::bots::trial::Trials;
 
 const TICK_MS: u64 = 50;
@@ -2005,102 +2003,6 @@ struct SdCounts {
     /// Planted rounds and those won, by the defenders alive at the plant
     /// (5 or more in the last).
     alive: [[u32; 2]; 6],
-    /// The `heard-steps`, by what held the source's quiet stretch shut.
-    src: StepSrcs,
-}
-
-/// `sd step-free`: sets of `StepSrc::TERMS` a gate could drop together.
-const STEP_LEVERS: [(&str, &[&str]); 2] = [
-    ("fight", &["fight", "after-fight"]),
-    (
-        "no-fight",
-        &["far", "objective", "after-fight", "loud", "deaf"],
-    ),
-];
-
-/// A [`STEP_LEVERS`] set's bits in `StepSrc::shut`.
-fn lever_mask(terms: &[&str]) -> u16 {
-    (StepSrc::TERMS.iter().enumerate())
-        .filter(|(_, t)| terms.contains(t))
-        .fold(0, |m, (i, _)| m | 1 << i)
-}
-
-/// `sd step-src`, `sd step-only` and `sd step-free`: an attack round's
-/// `heard-steps` split by the source's last think against the quiet stretch
-/// (`StepSrc`), read as if `QUIET` were on.
-#[derive(Default, Clone, Debug)]
-struct StepSrcs {
-    /// By the first term that held it shut, in `StepSrc::TERMS` order.
-    first: [u32; StepSrc::TERMS.len()],
-    /// Each term that alone held it shut: what dropping that term frees.
-    only: [u32; StepSrc::TERMS.len()],
-    /// The stretch open, the cmd standing and crouched; and steps with no
-    /// attacker's think behind them.
-    open: [u32; 2],
-    none: u32,
-    /// Holding a heard-only recall: of all, and of the open.
-    heard: [u32; 2],
-    /// Per [`STEP_LEVERS`] set, the steps held shut by its terms alone:
-    /// what dropping them together frees.
-    free: [u32; STEP_LEVERS.len()],
-}
-
-impl StepSrcs {
-    fn add(&mut self, s: StepSrc) {
-        if !s.attacker {
-            self.none += 1;
-            return;
-        }
-        match s.first() {
-            Some(t) => {
-                self.first[t] += 1;
-                if s.shut.is_power_of_two() {
-                    self.only[t] += 1;
-                }
-                for (f, (_, terms)) in self.free.iter_mut().zip(STEP_LEVERS) {
-                    *f += u32::from(s.shut & !lever_mask(terms) == 0);
-                }
-            }
-            None => self.open[usize::from(s.crouched)] += 1,
-        }
-        self.heard[0] += u32::from(s.heard);
-        self.heard[1] += u32::from(s.heard && s.first().is_none());
-    }
-
-    fn sum(&mut self, o: &StepSrcs) {
-        for (a, b) in self.first.iter_mut().zip(o.first) {
-            *a += b;
-        }
-        for (a, b) in self.only.iter_mut().zip(o.only) {
-            *a += b;
-        }
-        self.open[0] += o.open[0];
-        self.open[1] += o.open[1];
-        self.none += o.none;
-        self.heard[0] += o.heard[0];
-        self.heard[1] += o.heard[1];
-        for (a, b) in self.free.iter_mut().zip(o.free) {
-            *a += b;
-        }
-    }
-
-    fn lines(&self) -> [String; 3] {
-        let mut src = "sd step-src".to_string();
-        let mut only = "sd step-only".to_string();
-        for ((n, f), o) in StepSrc::TERMS.iter().zip(self.first).zip(self.only) {
-            src += &format!(" {n} {f}");
-            only += &format!(" {n} {o}");
-        }
-        src += &format!(
-            " open-stand {} open-crouch {} none {} heard-recall {} heard-open {}",
-            self.open[0], self.open[1], self.none, self.heard[0], self.heard[1]
-        );
-        let mut free = "sd step-free".to_string();
-        for ((n, _), f) in STEP_LEVERS.iter().zip(self.free) {
-            free += &format!(" {n} {f}");
-        }
-        [src, only, free]
-    }
 }
 
 impl SdCounts {
@@ -2396,21 +2298,20 @@ impl SdRoles {
         }
     }
 
-    /// The steps (source, where, the source's quiet-stretch terms) enemy
-    /// bots heard this tick (`test_heard_steps`), after [`Self::step`]: an
-    /// attacker's within [`SD_SITE_NEAR`] of a site before the plant counts,
-    /// the last stretch `QUIET` keeps silent, split by [`StepSrcs`].
-    fn heard(&mut self, steps: &[(usize, [f32; 3], StepSrc)]) {
+    /// The steps (source, where) enemy bots heard this tick
+    /// (`test_heard_steps`), after [`Self::step`]: an attacker's within
+    /// [`SD_SITE_NEAR`] of a site before the plant counts, the last stretch
+    /// `QUIET` keeps silent.
+    fn heard(&mut self, steps: &[(usize, [f32; 3])]) {
         let r = &mut self.round;
         let Some(att) = r.attackers.filter(|_| r.plant.is_none()) else {
             return;
         };
-        for (s, at, src) in steps {
+        for (s, at) in steps {
             if r.slots.get(s).is_some_and(|s| s.alive && s.team == att)
                 && r.sites.iter().any(|p| sd_dist(*at, *p) < SD_SITE_NEAR)
             {
                 r.heard_steps += 1;
-                r.counts.src.add(*src);
             }
         }
     }
@@ -2482,7 +2383,6 @@ impl SdRoles {
         ac.lives += r.counts.lives;
         ac.staged += r.counts.staged;
         ac.step_near += r.counts.step_near;
-        ac.src.sum(&r.counts.src);
         let dc = self.counts.entry(dk).or_default();
         dc.gathers += r.counts.gathers;
         dc.gather_deaths += r.counts.gather_deaths;
@@ -2532,15 +2432,7 @@ impl SdRoles {
                     a.line[0]
                 ));
             }
-            let [src, only, free] = c.src.lines();
-            for l in [
-                c.plant_guard_line(),
-                c.push_line(),
-                c.step_looks_line(),
-                src,
-                only,
-                free,
-            ] {
+            for l in [c.plant_guard_line(), c.push_line(), c.step_looks_line()] {
                 out.push(format!("{map} seed {seed} {k}: {l}"));
             }
         }
@@ -9433,7 +9325,7 @@ mod tests {
 
 #[cfg(test)]
 mod sd_roles {
-    use super::{SdBody, SdCounts, SdRoles, StepSrc};
+    use super::{SdBody, SdCounts, SdRoles};
     use vcod_server::bots::SdProbe;
 
     const AXIS: i32 = 1;
@@ -9764,7 +9656,6 @@ mod sd_roles {
             go: [[1, 0], [2, 1], [3, 2], [4, 3], [0, 0]],
             wait: [5000, 2],
             alive: [[0, 0], [1, 0], [2, 1], [3, 2], [0, 0], [0, 0]],
-            src: Default::default(),
         };
         assert_eq!(
             c.retake_line(),
@@ -9927,55 +9818,13 @@ mod sd_roles {
         let b = bodies();
         r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
         // An attacker 599 units off the site, one at 600, a defender at it.
-        let n = StepSrc::default();
-        r.heard(&[
-            (1, [599.0, 0.0, 0.0], n),
-            (2, [600.0, 0.0, 0.0], n),
-            (3, SITE, n),
-        ]);
-        r.heard(&[(2, [0.0, 10.0, 0.0], n)]);
+        r.heard(&[(1, [599.0, 0.0, 0.0]), (2, [600.0, 0.0, 0.0]), (3, SITE)]);
+        r.heard(&[(2, [0.0, 10.0, 0.0])]);
         r.step(1, Some(&probe(AXIS, Some(SITE), &[])), &b, no_line);
-        r.heard(&[(1, SITE, n)]);
+        r.heard(&[(1, SITE)]);
         r.won("axis");
         r.restart(false, team_key);
         assert!(line(&r, "axis", "attack").ends_with(" heard-steps 2"));
-    }
-
-    /// A heard step is classed by the first term that held its source's
-    /// quiet stretch shut, counted alone when no other did, or as open by
-    /// its crouch.
-    #[test]
-    fn heard_steps_split_by_what_held_the_quiet_stretch_shut() {
-        let mut r = SdRoles::new(false);
-        r.step(0, Some(&probe(AXIS, None, &[])), &bodies(), no_line);
-        let src = |shut: u16, crouched: bool, heard: bool| StepSrc {
-            attacker: true,
-            shut,
-            crouched,
-            heard,
-        };
-        let (fight, after, loud) = (1 << 2, 1 << 3, 1 << 4);
-        r.heard(&[
-            (1, SITE, src(fight | loud, false, false)),
-            (1, SITE, src(after, false, false)),
-            (2, SITE, src(0, false, true)),
-            (2, SITE, src(0, true, false)),
-            (2, SITE, StepSrc::default()),
-        ]);
-        r.won("axis");
-        r.restart(false, team_key);
-        assert_eq!(
-            counts(&r, "axis", "step-src"),
-            "sd step-src far 0 objective 0 fight 1 after-fight 1 loud 0 deaf 0 open-stand 1 open-crouch 1 none 1 heard-recall 1 heard-open 1"
-        );
-        assert_eq!(
-            counts(&r, "axis", "step-only"),
-            "sd step-only far 0 objective 0 fight 0 after-fight 1 loud 0 deaf 0"
-        );
-        assert_eq!(
-            counts(&r, "axis", "step-free"),
-            "sd step-free fight 1 no-fight 1"
-        );
     }
 }
 

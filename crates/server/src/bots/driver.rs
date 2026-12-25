@@ -163,11 +163,10 @@ pub(crate) struct BotDriver {
     pub(crate) push: push::Push,
     /// Per side, the takers' deal on its objectives ([`takers::deal_takers`]).
     pub(crate) takers: [takers::Takers; 2],
-    /// The last tick's steps, the clients then on a side, as [`sense`]
-    /// read them, and each step's source bot's last think against the quiet
-    /// stretch ([`Bot::step_src`]), for the tests ([`Self::test_heard_steps`]).
+    /// The last tick's steps and the clients then on a side, as [`sense`]
+    /// read them, for the tests ([`Self::test_heard_steps`]).
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) steps_seen: (Vec<Noise>, OnSide, Vec<super::StepSrc>),
+    pub(crate) steps_seen: (Vec<Noise>, OnSide),
     /// The bots playing a taker's part last tick ([`Self::test_takers`]).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) takers_seen: Vec<usize>,
@@ -221,19 +220,14 @@ impl BotDriver {
         }
     }
 
-    /// The last tick's steps (source, where, [`super::StepSrc`]) an enemy
-    /// bot with [`Bot::steps`] heard, as [`super::heard_step`] reads one.
+    /// The last tick's steps (source, where) an enemy bot with [`Bot::steps`] heard, as [`super::heard_step`] reads one.
     /// Takes them, so a tick the bots skip reads none.
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3], super::StepSrc)> {
-        let (steps, on_side, srcs) = std::mem::take(&mut self.steps_seen);
+    pub(crate) fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
+        let (steps, on_side) = std::mem::take(&mut self.steps_seen);
         let team = |s: usize| on_side.iter().find(|c| c.0 == s).map(|c| c.1);
-        // `srcs` is empty with `STILL_BY` off.
-        let srcs = srcs
-            .into_iter()
-            .chain(std::iter::repeat(Default::default()));
-        (steps.into_iter().zip(srcs))
-            .filter(|(n, _)| {
+        (steps.into_iter())
+            .filter(|n| {
                 on_side.iter().any(|&(s, t, at)| {
                     s != n.source
                         && !super::same_team(Some(t), team(n.source))
@@ -243,7 +237,7 @@ impl BotDriver {
                         })
                 })
             })
-            .map(|(n, src)| (n.source, n.at, src))
+            .map(|n| (n.source, n.at))
             .collect()
     }
 
@@ -2094,15 +2088,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         .collect();
     #[cfg(any(test, feature = "testing"))]
     {
-        let bots = &w.driver().bots;
-        let srcs = if super::STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
-            (steps.iter())
-                .map(|n| bots.get(&n.source).map(|b| b.step_src).unwrap_or_default())
-                .collect()
-        } else {
-            Vec::new()
-        };
-        w.driver_mut().steps_seen = (steps.clone(), on_side.clone(), srcs);
+        w.driver_mut().steps_seen = (steps.clone(), on_side.clone());
     }
     drop(head);
     let mut views: Vec<(usize, BotView)> = Vec::new();
@@ -6716,12 +6702,8 @@ mod tests {
             crate::bots::sight::step(at(10.0), 2, false),
             crate::bots::sight::step(at(4990.0), 1, false),
         ];
-        let srcs = vec![Default::default(); steps.len()];
-        d.steps_seen = (steps, on_side, srcs);
-        assert_eq!(
-            d.test_heard_steps(),
-            vec![(1, at(range - 1.0), Default::default())]
-        );
+        d.steps_seen = (steps, on_side);
+        assert_eq!(d.test_heard_steps(), vec![(1, at(range - 1.0))]);
         assert!(d.test_heard_steps().is_empty(), "taken");
     }
 

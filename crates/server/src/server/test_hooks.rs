@@ -1259,10 +1259,10 @@ plant(zone, origin)
         self.game.module.driver.test_retake_went(slot)
     }
 
-    /// Test-facing: the last tick's steps an enemy bot hearing steps heard,
-    /// with the source's quiet-stretch terms (`BotDriver::test_heard_steps`).
+    /// Test-facing: the last tick's steps an enemy bot hearing steps heard
+    /// (`BotDriver::test_heard_steps`).
     #[cfg(any(test, feature = "testing"))]
-    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3], crate::bots::StepSrc)> {
+    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
         self.game.module.driver.test_heard_steps()
     }
 
