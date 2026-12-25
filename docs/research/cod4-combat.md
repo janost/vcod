@@ -314,6 +314,15 @@ constants; the algebra between them is INFERRED.
   argument (0x808a8ad, 0x808a007..0x808a00d), and `Bullet_Process` skips
   its `G_Damage` on it (0x808a220). CoD1 has no such test
   (`cod11-combat.md` 2.4, "A round and its own shooter").
+- `Bullet_FireExtended` goes on through a client only with `rifleBullet`
+  set (+0x4e0, 0x808a821), at half the multiplier (0x808a86a), and with
+  `scr_friendlyfire` 0 (0x808a83d) only when `OnSameTeam` (0x80c8c88) of
+  him and the shooter is 0 (0x808a85d). `OnSameTeam` is 0 unless both are
+  clients, the first's team (+0x3010) is not 0 and the two teams are equal
+  (0x80c8c94..0x80c8cb5). VERIFIED (the instructions). `_globallogic.gsc`
+  writes `sessionteam` `none` in a mode without teams, VERIFIED (the
+  rawfile), which is team 0, INFERRED (the last of the setter's four names,
+  0x808b839): two enemies in `dm` are on no team together.
 - INFERRED: a body hit reads surface flags 0x700000 (flesh, 7); a surface
   with 0x100 has depth type 0 (stops the round); type 0 takes the last
   surface's. A round starts at multiplier 1. Past a surface the next leg
