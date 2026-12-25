@@ -27,15 +27,6 @@ impl Mass {
         }
     }
 
-    /// `dMassSetZero`, as 0x5a4ab0 clears its block.
-    pub fn zero() -> Mass {
-        Mass {
-            mass: 0.0,
-            c: [0.0; 3],
-            i: [[0.0; 3]; 3],
-        }
-    }
-
     /// The 17 words of `dMass` (mass, `c[4]`, `I[12]`), the pads 0.
     pub fn words(&self) -> [u32; 17] {
         let mut w = [0u32; 17];

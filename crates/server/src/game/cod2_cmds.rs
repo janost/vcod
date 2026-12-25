@@ -25,7 +25,7 @@ pub const FL_SPAWN: u32 = 0x1000;
 /// `pm_flags` `SpectatorClientEndFrame` writes on a follow copy (Mac
 /// 0x1a2bc6): 0x400000 the follow, 0x1000000 one the client may leave,
 /// 0x2000000 free flight allowed. VERIFIED, the stores.
-pub const PMF_FOLLOW: u32 = 0x40_0000;
+const PMF_FOLLOW: u32 = 0x40_0000;
 const PMF_MAY_LEAVE: u32 = 0x100_0000;
 const PMF_FREELOOK: u32 = 0x200_0000;
 /// `eFlags` 0x100000: this client's vote is in (`Cmd_CallVote_f`).
@@ -613,7 +613,7 @@ impl Cod2Level {
         p.ps.origin = origin;
         p.ps.velocity = Vec3::ZERO;
         p.ps.e_flags &= !0x300;
-        p.ps.pm_flags &= !(PMF_FOLLOW | 0x40);
+        p.ps.pm_flags &= !0x40;
         super::cod2::set_view_angles(&mut p.ps, &p.oldcmd, view);
         self.rt.set_client_origin(slot, origin.to_array());
     }
@@ -1051,6 +1051,11 @@ mod tests {
         assert!(!use_held(&level), "the end frame clears the latch");
         think(&mut level, now + 16, 0x20);
         assert!(use_held(&level), "+usereload is 0x20");
+        now += 50;
+        level.run_frame(now);
+        think(&mut level, now + 16, 0);
+        think(&mut level, now + 16, 0x8);
+        assert!(use_held(&level), "a follower's cmd no newer than the last");
     }
 
     /// `G_RunFrame`'s objective pass reaches the wire: a current record

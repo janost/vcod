@@ -1011,7 +1011,9 @@ source), the rest is labelled per claim.
   0x70b600) and by `dWtoDQ` otherwise, and calls no `dGeomMoved` (IW
   moves the geoms in `Phys_PostStep`). VERIFIED (the instructions). The
   ragdoll's bodies run finite rotation (0x5b7170) with gravity on; the
-  finite rotation axis mode is not ported.
+  finite rotation axis mode is not ported. Nor is the stepper's test of
+  flag 8, which spares a body gravity (0x5b88f2): no body sets it. VERIFIED
+  (the instruction); that none does is INFERRED (the bodies' creators).
 - **Mass.** `dMassSetCappedCylinder` (0x5b5cd0) is upstream's with its
   constants floats widened (pi 0x70b080, 4 pi / 3 0x70b258, 0.4
   0x70b250, 1/12 0x70b240), the two masses stored and the inertia's
