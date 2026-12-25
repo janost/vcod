@@ -533,7 +533,6 @@ fn level_assets(
 /// The world `m` draws as and where the camera starts: the zones join
 /// `src` (the map's, the mod's, the `_load` zone `load` or walked here),
 /// the light grid traces through the level's clip map.
-#[allow(clippy::too_many_arguments)]
 fn build_level(
     install: &Install,
     map: &str,

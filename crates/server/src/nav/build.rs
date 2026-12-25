@@ -159,7 +159,6 @@ impl NavGraph {
     /// ([`Self::drop_slope_climbs`]) and the edges past the follower's
     /// reach ([`Self::drop_out_of_reach`]), and probes for mantles again
     /// off the floors the last mantles' tops led to.
-    #[expect(clippy::too_many_arguments)]
     pub fn build_opts(
         world: &CollisionWorld,
         seeds: &[[f32; 3]],

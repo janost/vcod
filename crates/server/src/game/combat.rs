@@ -694,7 +694,6 @@ fn bipod_muzzle(ps: &PlayerState, world: Option<MuzzleWorld<'_>>, muzzle: Vec3) 
 /// through the hit-location table with no distance term (2.4), halved at
 /// each player a rifle round passes through (2.4, step 5). `muzzle_boxes`
 /// is what a UO bipod's muzzle trace meets besides `world`.
-#[expect(clippy::too_many_arguments)]
 pub fn bullet_fire<'a>(
     shooter: usize,
     def: &WeaponDef,
@@ -866,7 +865,6 @@ fn bullet_end(muzzle: Vec3, forward: Vec3, range: f32) -> Vec3 {
 /// `pass` is the trace's pass entity: the gunner on a turret, the vehicle
 /// for a UO vehicle's gun, whose riders it then passes too; `falloff` a UO
 /// weapon's `Damage_Falloff`.
-#[expect(clippy::too_many_arguments)]
 pub fn bullet_fire_from(
     shooter: usize,
     pass: Pass,
@@ -894,7 +892,6 @@ pub fn bullet_fire_from(
 
 /// [`bullet_fire_from`] to an end point already worked out: a UO vehicle
 /// gun's `BG_Bullet_Endpos` with its spread (`vehicle::fire::prepare`).
-#[expect(clippy::too_many_arguments)]
 pub fn bullet_fire_to(
     shooter: usize,
     pass: Pass,
@@ -1514,7 +1511,6 @@ impl BodyPose {
 /// The trace a bullet and a swing both make (combat doc, sections 2.2, 2.5
 /// and 3): the world, every placed model and shootable box, then every live
 /// player's body, each entity under `pass`'s rule.
-#[expect(clippy::too_many_arguments)]
 fn trace_attack(
     muzzle: Vec3,
     end: Vec3,

@@ -762,7 +762,6 @@ impl Renderer {
 
     /// Everything past the device: the passes, pipelines and layouts every
     /// frame uses, drawing into `target` sized by `config`.
-    #[expect(clippy::too_many_arguments)]
     fn build(
         device: wgpu::Device,
         queue: wgpu::Queue,

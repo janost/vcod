@@ -1124,7 +1124,6 @@ impl WorldVis {
     /// left out, as in `walk`), the cell beyond goes on `list` once and
     /// its own portals are tried the same way, under the same planes.
     /// Retail's list holds 384 (its stack array).
-    #[expect(clippy::too_many_arguments)]
     fn further_cells(
         &self,
         cell: usize,

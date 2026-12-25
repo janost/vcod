@@ -289,7 +289,6 @@ fn clamp(v: &mut V3, max2: f64, to: f64) {
 
 /// `SOR_LCP` (0x5b8080): solves the rows for `lambda` and returns
 /// `inv(M) J' lambda` per body in `fc`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn sor_lcp(
     rows: &mut [Row],
     inv_mass: &[f32],

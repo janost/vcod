@@ -1432,7 +1432,6 @@ fn player_events(
 
 /// What the cmd left: its events onto the round, the [`Touched`] its host
 /// mirror and touch pass read, the entity state and the cmd's clocks.
-#[expect(clippy::too_many_arguments)]
 fn end_move(
     eng: &mut Lend<'_>,
     tick: &mut Think,

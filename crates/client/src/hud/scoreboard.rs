@@ -592,7 +592,6 @@ impl Cursor {
     /// `0x3002a970`: the team's banner, its name and player count in the
     /// team's colour, and for axis and allies the team's score and average
     /// ping in their columns. Returns the y the rows start at.
-    #[expect(clippy::too_many_arguments)]
     fn banner(
         &mut self,
         d: &Draw,
@@ -686,7 +685,6 @@ impl Cursor {
     }
 
     /// `0x3002ace0`.
-    #[expect(clippy::too_many_arguments)]
     fn row(
         &mut self,
         d: &Draw,

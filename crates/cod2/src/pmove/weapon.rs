@@ -1953,7 +1953,6 @@ pub struct StepHooks<'a> {
 }
 
 /// [`armed_step`] under `hooks`. Returns the touch list.
-#[allow(clippy::too_many_arguments)]
 pub fn armed_step_with(
     ps: &mut PlayerState,
     ws: &mut WeaponState,

@@ -652,7 +652,6 @@ impl Cod4Players {
 /// server's (cod4-gsc.md 9.2); origin and angles in 1.7's client
 /// arithmetic, traced through `world` past the body's own entity (9.2.3),
 /// its gun's `tag_weapon` built about the view origin `view` (9.2.3.3).
-#[allow(clippy::too_many_arguments)]
 fn bone_worlds(
     set: &mut PlayerAnimSet,
     src: &BodySource,

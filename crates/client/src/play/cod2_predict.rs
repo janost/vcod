@@ -142,7 +142,6 @@ impl Cod2Predictor {
     /// `moveSpeedScale` (0 for none). `None` for a state the cgame
     /// interpolates (followed, intermission) or without a cmd. `bodies` are the
     /// frame's [`solid_bodies`], clipped beside `world`.
-    #[expect(clippy::too_many_arguments)]
     pub fn predict(
         &mut self,
         snap: &PlayerState2,

@@ -1487,7 +1487,6 @@ type FitCache = vcod_gsc::fxhash::FxHashMap<([u32; 3], u32), bool>;
 /// does reaches the goal. A roam keeps to the nodes with room for the full
 /// width as far as they go, and a route short of its goal ends where that
 /// room does ([`keep_to_room`]).
-#[allow(clippy::too_many_arguments)]
 fn plan_route(
     g: &crate::nav::NavGraph,
     collision: &vcod_common::collision::CollisionWorld,
@@ -1558,7 +1557,6 @@ fn keep_to_room(mut path: Vec<u32>, mut roomy: impl FnMut(u32) -> bool) -> Optio
 
 /// [`plan_route`]'s A* from `from` to `to` through no node `shun` names,
 /// and with `roomy` none past `from` without room for the full width.
-#[allow(clippy::too_many_arguments)]
 fn search(
     g: &crate::nav::NavGraph,
     from: u32,

@@ -792,7 +792,6 @@ fn ent_pipeline_to(
 impl EntityMaterials {
     /// A stage image the material names, loaded on first use through the
     /// world's resolution and texture gamma: its handle in `buckets`.
-    #[expect(clippy::too_many_arguments)]
     fn own_image(
         &mut self,
         device: &wgpu::Device,

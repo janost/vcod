@@ -2101,7 +2101,6 @@ fn allow_download(shell: &console::shell::Shell) -> bool {
 /// one is read again or dropped to reload lazily, since a new pak may carry
 /// files the old ones lacked or replace one under the same name. The GPU
 /// half is `Renderer::reopen`, the viewmodel rig `OnlineView::reopen`.
-#[expect(clippy::too_many_arguments)]
 fn reopen_fs(
     base: &std::path::Path,
     game: Option<&std::path::Path>,
@@ -2184,7 +2183,6 @@ fn reread_live_map(
 /// starts over as `CL_InitCGame` (CoDMP.exe 0x4049c0) loads a fresh cgame
 /// (docs/research/cod11-front-end.md section 17, "The cgame restart").
 /// False, touching nothing, before the game is live.
-#[expect(clippy::too_many_arguments)]
 fn restart_live_cgame(
     phase: &mut Phase,
     view: &mut play::view::OnlineView,

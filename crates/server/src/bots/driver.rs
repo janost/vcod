@@ -3875,7 +3875,6 @@ const MATE_HOLD_TICKS: u32 = 200;
 /// are read off the bots' windows `rests`, and a player no bot drives off
 /// his velocity: a body pressed into another reads 51 and 6 units/s by
 /// turns where it stands, and the count to the block started over.
-#[expect(clippy::too_many_arguments)]
 fn mates_in_way(
     follower: &mut crate::nav::Follower,
     g: &NavGraph,

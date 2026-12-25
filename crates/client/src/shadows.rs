@@ -1231,7 +1231,6 @@ impl ShadowPass {
     /// (`renderer::CAMERA_FLOATS`), whose fog tail the mask copies; `moved`
     /// the poses of the brush models off their spawn pose; `keep` the map's
     /// measured [`RegionKeep`] once known.
-    #[expect(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,
         queue: &wgpu::Queue,

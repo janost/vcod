@@ -467,7 +467,6 @@ fn put(
 }
 
 /// [`put`] with a glow ([`glow_text`]).
-#[expect(clippy::too_many_arguments)]
 fn put_glow(
     sp: &ScreenPlacement,
     f: &Font,

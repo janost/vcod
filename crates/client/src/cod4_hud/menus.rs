@@ -110,7 +110,6 @@ impl Cod4Hud {
     /// Menu `name` when its `visible when` holds: each visible item's
     /// window and text (`Item_Paint`), a hint owner draw by its number.
     /// Returns the texts drawn.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn draw_zone_menu(
         &self,
         l: &Loaded,

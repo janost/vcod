@@ -174,7 +174,6 @@ impl Renderer {
     /// One world draw. A lit one joins `enc`'s run; `lit`: so did the last, its tables group and
     /// tangents are bound. Any other is direct and binds all it reads (wgpu drops a repeat). Without
     /// its copy in `fx_ready` a feathered stage draws as its plain one, a distortion stage not at all.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn emit_world_draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -319,7 +318,6 @@ impl Renderer {
     /// what the last draw left bound; the last run stays open. `fx_ready`
     /// is [`Self::emit_world_draw`]'s; `equal` picks the draws the depth
     /// prepass laid down, whose colour draws under EQUAL.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn encode_world_items(
         &self,
         sink: &mut wgpu::RenderPass<'_>,
@@ -730,7 +728,6 @@ impl Renderer {
     /// tables and bone groups bind first; the runs bind the geometry pool.
     /// `equal` picks the skins whose first stage the depth prepass laid
     /// down, drawn under EQUAL. Returns the item after the last drawn.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn encode_ent_items(
         &self,
         pass: &mut wgpu::RenderPass<'_>,

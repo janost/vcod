@@ -388,7 +388,6 @@ impl CollisionWorld {
     /// clip in lump order and a brush that brings the fraction to 0 ends the
     /// model: a box it meets at 0 never reads a later brush all solid
     /// (bsp-ibsp59-format.md, "The leaf walk").
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn clip_model(
         &self,
         model: usize,
@@ -524,7 +523,6 @@ impl CollisionWorld {
     }
 
     /// The posed models' half of a trace: the BVH skipped their brushes.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn trace_posed(
         &self,
         start: Vec3,
@@ -793,7 +791,6 @@ impl CollisionWorld {
     /// frame and merged as Q3's `SV_ClipMoveToEntities` merges an entity's
     /// trace: it wins when allsolid or strictly nearer, and a copy the sweep
     /// starts in marks the result startsolid either way.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn trace_copies(
         &self,
         start: Vec3,
@@ -825,7 +822,6 @@ impl CollisionWorld {
 
     /// One world copy alone against a sweep, in its frame; the normal comes
     /// back in the world's, `endpos` is left to the caller.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn clip_copy(
         &self,
         c: WorldCopy,

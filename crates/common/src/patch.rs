@@ -910,7 +910,6 @@ fn bevel_last(i: usize, n: usize, uo: bool) -> Last {
 /// compares one (0x805047a, 0x80504cb), 1.1d's inlined copy keeps them, and
 /// the Windows clients' (CoDMP15.exe 0x41efe0) store `d1` and `d2`, summed
 /// x last, and keep the fractions.
-#[allow(clippy::too_many_arguments)]
 fn check_facet_plane(
     n: V3,
     d: f32,

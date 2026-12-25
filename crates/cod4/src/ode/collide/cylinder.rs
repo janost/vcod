@@ -174,7 +174,6 @@ fn face_depth(cy: &Cylinder, p: Plane) -> f32 {
 /// centre. Apart when the reach is under the nearest corner or the
 /// farthest under minus the reach; else, unless `test_only`, the overlap
 /// takes the best when the best is over it plus `bias`.
-#[allow(clippy::too_many_arguments)]
 fn test_axis(
     cy: &Cylinder,
     poly: &[V3],

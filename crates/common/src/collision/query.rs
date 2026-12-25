@@ -437,7 +437,6 @@ impl CollisionWorld {
         self.trace_shape(start, end, mins, maxs, mask, statics, skip, false)
     }
 
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn trace_shape(
         &self,
         start: Vec3,
@@ -463,7 +462,6 @@ impl CollisionWorld {
     }
 
     /// [`Self::trace_shape`] past its [`sweep`] record.
-    #[expect(clippy::too_many_arguments)]
     fn trace_swept(
         &self,
         start: Vec3,

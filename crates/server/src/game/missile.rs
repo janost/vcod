@@ -1388,7 +1388,6 @@ impl Missiles {
     /// usercmd in `SV_ClientThink`, between frames, so the first
     /// `G_RunMissile` after a throw is a full frame of flight (the capture's
     /// first `!missile` line is already past its first bounce).
-    #[expect(clippy::too_many_arguments)]
     pub fn fire_grenade(
         &mut self,
         ents: &mut ObjectTable,
@@ -1453,7 +1452,6 @@ impl Missiles {
     /// the world and `models`: no bodies, no launch tumble. Cut short where
     /// its move ends on the sky. A bot's lob probe reads the burst off it
     /// (`Server::lob_probe`).
-    #[allow(clippy::too_many_arguments)]
     pub fn predict_flight(
         &self,
         world: &CollisionWorld,
@@ -1577,7 +1575,6 @@ impl Missiles {
     /// already the barrage's 1000 up from the strike point. `owner` is the
     /// barrage's: `None` when its caller left, and the shell then charges
     /// nobody on contact (combat doc 13.7).
-    #[expect(clippy::too_many_arguments)]
     pub fn fire_artillery(
         &mut self,
         ents: &mut ObjectTable,
@@ -1634,7 +1631,6 @@ impl Missiles {
     /// the vehicle (docs/research/coduo-vehicles.md 13). A player's
     /// launcher (`Weapon_RocketLauncher_Fire`, 0x7b3da) keeps the line.
     /// 1.1's (0x54614, combat doc 13.6) flies straight for 30 s.
-    #[expect(clippy::too_many_arguments)]
     pub fn fire_rocket(
         &mut self,
         ents: &mut ObjectTable,

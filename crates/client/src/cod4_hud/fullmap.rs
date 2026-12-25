@@ -176,7 +176,6 @@ impl Cod4Hud {
 
     /// One full-map owner draw (181..188) on the grid rect `rect`
     /// (cod4-hud.md 15.8).
-    #[expect(clippy::too_many_arguments)]
     fn full_map_owner_draw(
         &self,
         l: &Loaded,

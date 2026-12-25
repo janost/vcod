@@ -194,7 +194,6 @@ impl ScriptRuntime {
     /// "mp_pavlov" and "dm". `configstrings` and `cvars` seed the host;
     /// `world`, once the caller has one, lets `bulletTrace` trace against the
     /// real map geometry, and `weapons` is what the weapon builtins read.
-    #[expect(clippy::too_many_arguments)]
     pub fn load(
         fs: Rc<Pk3Fs>,
         map: &str,
@@ -224,7 +223,6 @@ impl ScriptRuntime {
     /// BSP, so `source` only decides where `.gsc` text comes from: a test
     /// overlays one file on the paks and gets the real bootstrap rather than
     /// a hand-written copy of it that a change here would not reach.
-    #[expect(clippy::too_many_arguments)]
     pub fn load_from(
         source: Box<dyn ScriptSource>,
         fs: Rc<Pk3Fs>,
@@ -283,7 +281,6 @@ impl ScriptRuntime {
     /// [`ScriptRuntime::load_cod2`] with the level's collision
     /// (`crate::game::cod2::level_world`), which the traces, the spawn
     /// pass's links and the triggers read.
-    #[expect(clippy::too_many_arguments)]
     pub fn load_cod2_in(
         source: Box<dyn ScriptSource>,
         fs: Rc<Pk3Fs>,
@@ -313,7 +310,6 @@ impl ScriptRuntime {
     /// (`take_carry`): `game[]` and `pers[]` under `savePersist`, the
     /// compiled closures on a restart of the same map. Its map and area
     /// tree are rebuilt off `world`.
-    #[expect(clippy::too_many_arguments)]
     pub fn load_cod2_carry(
         source: Box<dyn ScriptSource>,
         fs: Rc<Pk3Fs>,
@@ -356,7 +352,6 @@ impl ScriptRuntime {
         )
     }
 
-    #[expect(clippy::too_many_arguments)]
     fn load_game(
         profile: &'static HostProfile,
         source: Box<dyn ScriptSource>,
@@ -389,7 +384,6 @@ impl ScriptRuntime {
     /// [`Self::load_game`] with `setup` run on the fresh host ahead of the
     /// spawn pass: a game's own state the profile cannot hold
     /// (`game::cod4::load`'s zones).
-    #[expect(clippy::too_many_arguments)]
     pub(crate) fn load_game_with(
         profile: &'static HostProfile,
         source: Box<dyn ScriptSource>,

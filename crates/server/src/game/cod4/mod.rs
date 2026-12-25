@@ -1101,7 +1101,6 @@ fn brush_models(entities: String, clip: Option<&vcod_cod4::collision::ClipMap>) 
 /// [`load`] across a level boundary: `carry`'s `game[]`, `pers[]`, compiled
 /// scripts and seed, and on a `fast_restart` the last level's
 /// configstrings, which `SV_RestartGameProgs` keeps (cod4-map-cycle.md 2).
-#[expect(clippy::too_many_arguments)]
 pub fn load_with(
     zones: &Cod4Zones,
     install: &Install,

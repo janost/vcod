@@ -272,7 +272,6 @@ impl Predictor {
     /// clips against besides the map ([`solid_bodies`]), and `movers` its
     /// brush models with its serverTime; `None` when its `pm_type` is not one
     /// the client predicts, or before the first cmd.
-    #[expect(clippy::too_many_arguments)]
     pub fn predict(
         &mut self,
         p: &Cod1Wire,

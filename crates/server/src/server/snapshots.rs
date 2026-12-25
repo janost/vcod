@@ -22,7 +22,6 @@ type FriendLink = crate::world::EntityLink;
 /// team other than none or spectator; a candidate is a playing client on
 /// it whose entity is not in a snapshot from the viewer's leaned eye.
 /// `broadcast` is [`script::ScriptRuntime::in_snapshot_broadcast`] by slot.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn compass_friend(
     clients: &[Option<Client>],
     slot: usize,

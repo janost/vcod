@@ -25,7 +25,6 @@ pub fn final_pose(t: &Transform, body_pos: V3, body_r: &M3) -> (V3, M3) {
 /// and collided by 0x5a95a0 ([`super::collide_geom`]); `infomode` (+0x54)
 /// is 0 on every transform 0x5aeb50 makes, so the contacts keep the inner
 /// geom as theirs.
-#[allow(clippy::too_many_arguments)]
 pub fn collide(
     world: &dyn Pieces,
     t: &Transform,

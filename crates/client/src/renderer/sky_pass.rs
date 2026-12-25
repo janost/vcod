@@ -66,7 +66,6 @@ pub(super) struct SunSprite {
 /// Builds the farbox for the block's env name. Missing non-rt sides draw
 /// flat white, warned per load: RTCW-MP's tr.defaultImage (tr_shader.c:1170),
 /// unverified against retail.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn build_sky_box(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -196,7 +195,6 @@ pub(super) const SUN_SPRITE_SCALE: f32 = 0.001_311_092_9;
 
 /// Builds the sunfile sprite for a parsed `.sun` file along the sun
 /// direction. `None` when the sprite image does not resolve.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn build_sun_sprite(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

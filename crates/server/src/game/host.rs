@@ -1427,7 +1427,6 @@ impl GameHost {
 
     /// `fire_grenade` (UO 0x5f7ad), which a throw and `player_die`'s drop
     /// both call: the missile, then what UO's reads off the weapon file.
-    #[expect(clippy::too_many_arguments)]
     pub fn fire_grenade(
         &mut self,
         cx: &mut Cx,
