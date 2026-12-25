@@ -66,7 +66,6 @@
 //! On CoD2 and CoD4 any one-sided arm keys the `sight`, `lockstep` and
 //! `sd` lines by arm (its one-sided features joined by `+`, else
 //! `control`) instead of by team.
-//! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
 //! With an arm one-sided the totals add a row per arm, named by the
 //! one-sided features on for it.
 //!
@@ -400,7 +399,6 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         Kind::Trials,
         "CoD1: candidate rules on from the first tick (bots::trial)",
     ),
-    ("CTF_TRACE", "0", Kind::Flag, "ctf: print each carry's end"),
     (
         "GUNS",
         "1",
@@ -678,160 +676,8 @@ fn print_knobs() {
     }
 }
 
-/// `ctf` carries, UO's and CoD2's, off the
-/// flags each tick: per flag its carrier, where he stood and his side's
-/// score. A carry counts `ctf_carries`; it ends in `ctf_carry_captured`
-/// (his side's score rose), else `ctf_carry_down` (he fell or dropped it),
-/// with `ctf_carry_down_near_goal` those within [`NEAR_GOAL`] of the goal
-/// and `ctf_carry_down_on_run` the rest. Carries running at the end count
-/// `ctf_carry_at_end`. `CTF_TRACE=1` prints each carry's end to stderr:
-/// its length, the run, and where the killer stood against the way home.
-#[derive(Default)]
-struct CtfCarries {
-    last: Vec<Option<(usize, [f32; 3])>>,
-    scores: [i32; 2],
-    /// Per flag, the tick and place its carry started, and the ticks of it
-    /// with a teammate playing within [`ESCORTED`].
-    start: Vec<Option<(usize, [f32; 3])>>,
-    escorted: Vec<u32>,
-    /// This tick's kills, victim to killer.
-    killers: HashMap<usize, usize>,
-    /// Each client's team as last seen playing: a bot's rank on its side
-    /// by slot, odd ranks guarding their flag (`Bot::uo_target`).
-    sides: BTreeMap<usize, i32>,
-    trace: Option<String>,
-}
-
-impl CtfCarries {
-    fn new(label: String) -> Self {
-        CtfCarries {
-            trace: (crate::knob("CTF_TRACE").as_deref() == Ok("1")).then_some(label),
-            ..Default::default()
-        }
-    }
-
-    /// A `K;` line's victim and killer, client numbers.
-    fn killed(&mut self, victim: &str, killer: &str) {
-        if let (Ok(v), Ok(k)) = (victim.parse(), killer.parse()) {
-            self.killers.insert(v, k);
-        }
-    }
-
-    /// `bodies`: each playing body's client, team and feet.
-    fn step(
-        &mut self,
-        tick: usize,
-        flags: &[vcod_server::game::script::CtfFlag],
-        origin: impl Fn(usize) -> Option<[f32; 3]>,
-        bodies: &[(usize, i32, [f32; 3])],
-        scores: [i32; 2],
-        actions: &mut BTreeMap<String, u32>,
-    ) {
-        use vcod_server::game::script::TEAM_AXIS;
-        let mut count = |k: &str| *actions.entry(k.to_string()).or_default() += 1;
-        self.last.resize(flags.len(), None);
-        self.start.resize(flags.len(), None);
-        self.escorted.resize(flags.len(), 0);
-        let killers = std::mem::take(&mut self.killers);
-        for b in bodies {
-            self.sides.insert(b.0, b.1);
-        }
-        let sides = &self.sides;
-        let guards = |k: usize| {
-            sides
-                .get(&k)
-                .is_some_and(|t| sides.iter().filter(|(s, u)| **s < k && *u == t).count() % 2 == 1)
-        };
-        for (((f, last), start), escorted) in flags
-            .iter()
-            .zip(self.last.iter_mut())
-            .zip(self.start.iter_mut())
-            .zip(self.escorted.iter_mut())
-        {
-            // Scores are [axis, allies]; the carrier is the other side's.
-            let side = usize::from(f.team == TEAM_AXIS);
-            match (*last, f.carrier) {
-                (Some((c, _)), Some(n)) if c == n => {}
-                (Some((c, at)), _) => {
-                    if let (Some(label), Some((t0, from))) = (&self.trace, *start) {
-                        let v = glam::Vec3::from;
-                        let goal: [f32; 3] =
-                            std::array::from_fn(|i| (f.goal.0[i] + f.goal.1[i]) * 0.5);
-                        let home = (v(goal) - v(at)).truncate().normalize_or_zero();
-                        let killer =
-                            killers
-                                .get(&c)
-                                .and_then(|&k| Some((k, origin(k)?)))
-                                .map(|(k, p)| {
-                                    let to = (v(p) - v(at)).truncate();
-                                    (
-                                        to.length().round(),
-                                        (to.normalize_or_zero().dot(home) * 100.0).round() / 100.0,
-                                        k,
-                                        if guards(k) { "guard" } else { "taker" },
-                                        v(p).distance(v(from)).round(),
-                                    )
-                                });
-                        eprintln!(
-                            "{label} t{tick} carrier {c} carried {} s ({} escorted), goal {:.0} to {:.0} off, at {:?}, scored {} killer (distance, cos to the way home, slot, role, off the flag's home) {killer:?}",
-                            (tick - t0) as f32 * TICK_MS as f32 / 1000.0,
-                            *escorted as f32 * TICK_MS as f32 / 1000.0,
-                            v(from).distance(v(goal)),
-                            v(at).distance(v(goal)),
-                            at.map(f32::round),
-                            scores[side] > self.scores[side],
-                        );
-                    }
-                    if scores[side] > self.scores[side] {
-                        count("ctf_carry_captured");
-                    } else {
-                        count("ctf_carry_down");
-                        let goal = std::array::from_fn(|i| (f.goal.0[i] + f.goal.1[i]) * 0.5);
-                        count(
-                            if glam::Vec3::from(at).distance(glam::Vec3::from(goal)) < NEAR_GOAL {
-                                "ctf_carry_down_near_goal"
-                            } else {
-                                "ctf_carry_down_on_run"
-                            },
-                        );
-                    }
-                }
-                _ => {}
-            }
-            *last = f.carrier.map(|c| {
-                let kept = last.filter(|(l, _)| *l == c).map(|(_, at)| at);
-                if kept.is_none() {
-                    count("ctf_carries");
-                    *start = origin(c).map(|p| (tick, p));
-                    *escorted = 0;
-                }
-                count("ctf_carry_ticks");
-                if let Some(&(_, team, at)) = bodies.iter().find(|b| b.0 == c)
-                    && bodies.iter().any(|b| {
-                        b.0 != c
-                            && b.1 == team
-                            && glam::Vec3::from(b.2).distance(glam::Vec3::from(at)) < ESCORTED
-                    })
-                {
-                    *escorted += 1;
-                    count("ctf_escorted_ticks");
-                }
-                (c, origin(c).or(kept).unwrap_or_default())
-            });
-        }
-        self.scores = scores;
-    }
-
-    fn end(&self, actions: &mut BTreeMap<String, u32>) {
-        let n = self.last.iter().flatten().count() as u32;
-        if n > 0 {
-            *actions.entry("ctf_carry_at_end".into()).or_default() += n;
-        }
-    }
-}
-
-/// A carry tick is escorted with a teammate this near ([`CtfCarries`],
-/// the `sab escort` line).
+/// A carry tick is escorted with a teammate this near (the `ctf drops` and
+/// `sab escort` lines).
 const ESCORTED: f32 = 500.0;
 /// A bot this near a `bas` charge spot is at it (the `bas room` line):
 /// inside the charge's 500-unit blast.
@@ -4432,7 +4278,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     // `re_died_near_goal` counts deaths within `NEAR_GOAL` of a goal,
     // `re_died_near_pickup` within it of where he took it.
     let mut carriers: HashMap<String, (usize, [f32; 3], String)> = HashMap::new();
-    let mut ctf = (o.gametype == "ctf").then(|| CtfCarries::new(format!("{map} seed {seed}")));
     // `rounds.over` between a round's `W;` and the restart: a pickup then,
     // after the round, counts as `re_late_pickup` and starts no carry.
     let mut rounds = Rounds::default();
@@ -4795,9 +4640,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         .then(|| bot_named(&sv, f[3 + g]))
                         .flatten();
                     let vnum = named.as_deref().unwrap_or(vnum);
-                    if let Some(c) = ctf.as_mut() {
-                        c.killed(vnum, anum);
-                    }
                     if let (Some(sd), Ok(v)) = (m.sd.as_mut(), vnum.parse()) {
                         sd.died(v);
                     }
@@ -5018,26 +4860,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             break;
         }
         m.scores = sv.team_scores();
-        if let Some(c) = ctf.as_mut()
-            && let Some(vcod_server::game::script::UoObjectives::Ctf(flags)) = sv.bot_uo()
-        {
-            let bodies: Vec<(usize, i32, [f32; 3])> = sv
-                .bot_slots()
-                .into_iter()
-                .filter_map(|n| {
-                    let b = sv.bot_body(n).filter(|b| b.playing && !b.dead)?;
-                    Some((n, sv.bot_team(n), b.origin))
-                })
-                .collect();
-            c.step(
-                tick,
-                &flags,
-                |n| sv.bot_body(n).map(|b| b.origin),
-                &bodies,
-                m.scores,
-                &mut m.actions,
-            );
-        }
         if m.respawn.is_some() {
             let probe = sv.test_obj_state();
             let bots: Vec<RespawnBot> = (sv.bot_slots().into_iter())
@@ -5325,9 +5147,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 stalled_now.remove(&slot);
             }
         }
-    }
-    if let Some(c) = &ctf {
-        c.end(&mut m.actions);
     }
     if let Some(sd) = m.sd.as_mut() {
         sd.restart(false, |t| o.arm(t, seed));
@@ -6438,8 +6257,6 @@ mod cod2 {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
-        let mut ctf =
-            (gametype == "ctf").then(|| super::CtfCarries::new(format!("{map} seed {seed}")));
         let mut level_id = sv.server_id();
         let mut rounds = super::Rounds::default();
         for tick in 0..ticks {
@@ -6977,11 +6794,6 @@ mod cod2 {
                     continue;
                 }
                 let (vnum, anum, ateam) = (f[2], f[6], f[7]);
-                if let Some(c) = ctf.as_mut()
-                    && f[0] == "K"
-                {
-                    c.killed(vnum, anum);
-                }
                 if let (Some(sd), "K", Ok(v)) = (m.sd.as_mut(), f[0], vnum.parse()) {
                     sd.died(v);
                 }
@@ -7109,32 +6921,6 @@ mod cod2 {
                 });
                 sd.heard(&sv.test_heard_steps());
             }
-            if let Some(c) = ctf.as_mut()
-                && let Some(l) = sv.level_mut()
-            {
-                let scores = l.rt.with_host(|h, _| h.team_scores);
-                if let Some(vcod_server::game::script::UoObjectives::Ctf(flags)) =
-                    l.rt.cod2_ctf_objectives(l.players.len())
-                {
-                    let origin = |n: usize| -> Option<[f32; 3]> {
-                        Some(l.players.get(n)?.as_ref()?.ps.origin.into())
-                    };
-                    let live: Vec<usize> = (0..l.players.len()).filter(|&n| l.playing(n)).collect();
-                    let mut bodies: Vec<(usize, i32, [f32; 3])> = Vec::new();
-                    for n in live {
-                        let team = l.rt.client_team(n);
-                        if let Some(p) = l.players.get(n).and_then(Option::as_ref)
-                            && p.ps.pm_type == 0
-                        {
-                            bodies.push((n, team, p.ps.origin.into()));
-                        }
-                    }
-                    c.step(tick, &flags, origin, &bodies, scores, &mut m.actions);
-                }
-            }
-        }
-        if let Some(c) = &ctf {
-            c.end(&mut m.actions);
         }
         if verbose && let Some(l) = sv.level() {
             for e in l.rt.aborts() {
