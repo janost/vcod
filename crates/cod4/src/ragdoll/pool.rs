@@ -15,7 +15,7 @@ use crate::ode::collide::{self, Obj};
 use crate::ode::joint::amotor::{AMotor, Rel};
 use crate::ode::joint::ball::Ball;
 use crate::ode::joint::hinge::Hinge;
-use crate::ode::joint::limot::{LimitMotor, Param};
+use crate::ode::joint::limot::LimitMotor;
 use crate::ode::math::{M3, V3, mul0_331};
 use crate::ode::phys::{self, Geom, PhysObj, PhysWorld, WorldId, axes_of};
 use crate::ode::world::PhysDvars;
@@ -607,7 +607,7 @@ impl Ragdolls {
             };
             let body = self.pw.world.body_mut(id);
             body.flags &= !3;
-            body.set_finite_rotation(true);
+            body.set_finite_rotation();
             body.pos = p0;
             body.set_rotation(&iw::axes_to_r(&iw::axes(q)));
             // 0x5a4d90's sphere of the bone's mass, which the capsule's
@@ -692,7 +692,7 @@ impl Ragdolls {
                         .pw
                         .world
                         .create_joint(Joint::new(Kind::Hinge(Hinge::new(&params))));
-                    self.pw.world.attach(id, Some(b1), b2);
+                    self.pw.world.attach(id, b1, b2);
                     self.pw.world.with_joint(id, |jt, b| {
                         if let Kind::Hinge(h) = &mut jt.kind {
                             h.set_anchor(b, anchor);
@@ -707,7 +707,7 @@ impl Ragdolls {
                         .pw
                         .world
                         .create_joint(Joint::new(Kind::Ball(Ball::default())));
-                    self.pw.world.attach(ball, Some(b1), b2);
+                    self.pw.world.attach(ball, b1, b2);
                     self.pw.world.with_joint(ball, |jt, b| {
                         if let Kind::Ball(x) = &mut jt.kind {
                             x.set_anchor(b, anchor);
@@ -717,7 +717,7 @@ impl Ragdolls {
                         .pw
                         .world
                         .create_joint(Joint::new(Kind::AMotor(AMotor::euler(&params))));
-                    self.pw.world.attach(am, Some(b1), b2);
+                    self.pw.world.attach(am, b1, b2);
                     self.pw.world.with_joint(am, |jt, b| {
                         if let Kind::AMotor(a) = &mut jt.kind {
                             let rel2 = if b2.is_some() {
@@ -1261,16 +1261,18 @@ fn compose(s: &Slot) -> Vec<(Vec3, Quat)> {
 }
 
 /// A limit motor as 0x5a70c0 and 0x5a72f0 set it: the stops, speed 0, the
-/// force, fudge 0.9 and `phys_joint_cfm`, `_stop_cfm`, `_stop_erp`.
+/// force (0x5b3140 takes only `>= 0`), fudge 0.9 and `phys_joint_cfm`,
+/// `_stop_cfm`, `_stop_erp`.
 fn set_limot(l: &mut LimitMotor, fmax: f32, (lo, hi): (f32, f32)) {
-    l.set(Param::LoStop, lo);
-    l.set(Param::HiStop, hi);
-    l.set(Param::Vel, 0.0);
-    l.set(Param::FMax, fmax);
-    l.set(Param::FudgeFactor, FUDGE);
-    l.set(Param::Cfm, JOINT_CFM);
-    l.set(Param::StopCfm, JOINT_STOP_CFM);
-    l.set(Param::StopErp, JOINT_STOP_ERP);
+    (l.lostop, l.histop) = (lo, hi);
+    l.vel = 0.0;
+    if fmax >= 0.0 {
+        l.fmax = fmax;
+    }
+    l.fudge_factor = FUDGE;
+    l.normal_cfm = JOINT_CFM;
+    l.stop_cfm = JOINT_STOP_CFM;
+    l.stop_erp = JOINT_STOP_ERP;
 }
 
 /// `phys_joint_cfm`, `phys_joint_stop_cfm` and `phys_joint_stop_erp`'s

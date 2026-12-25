@@ -7,7 +7,7 @@
 //! no warm start, its row order and reorder, and the velocity clamp after
 //! the solve (cod4-player-anims.md 10.4).
 
-use super::body::{Body, DISABLED, NO_GRAVITY};
+use super::body::{Body, DISABLED};
 use super::joint::{Info2, Joint};
 use super::math::{M3, V3, dot, mul0_331, mul0_333, mul2_333};
 use super::world::{BodyId, JointId, Params};
@@ -128,11 +128,8 @@ pub(crate) fn step(
     // Gravity (0x5b88cd..0x5b8a41).
     for i in 0..nb {
         let b = at(bodies, island, i);
-        if b.flags & NO_GRAVITY == 0 {
-            for j in 0..3 {
-                b.facc[j] =
-                    (b.mass.mass as f64 * params.gravity[j] as f64 + b.facc[j] as f64) as f32;
-            }
+        for j in 0..3 {
+            b.facc[j] = (b.mass.mass as f64 * params.gravity[j] as f64 + b.facc[j] as f64) as f32;
         }
     }
 
@@ -144,7 +141,7 @@ pub(crate) fn step(
         let joint = joints[jid.0 as usize].as_mut().expect("island joint");
         let i1 = joint.info1(bodies);
         ofs.push(m);
-        m += i1.m;
+        m += i1;
         info.push(i1);
     }
 
@@ -162,7 +159,7 @@ pub(crate) fn step(
         let mut cfm = vec![params.cfm; m];
         let mut findex = vec![-1i32; m];
         for (k, &jid) in jlist.iter().enumerate() {
-            let n = info[k].m;
+            let n = info[k];
             if n == 0 {
                 continue;
             }
@@ -193,7 +190,7 @@ pub(crate) fn step(
         }
         for (k, &jid) in jlist.iter().enumerate() {
             let joint = joints[jid.0 as usize].as_ref().expect("island joint");
-            for row in &mut rows[ofs[k]..ofs[k] + info[k].m] {
+            for row in &mut rows[ofs[k]..ofs[k] + info[k]] {
                 row.b1 = joint.index[0];
                 row.b2 = joint.index[1];
             }
