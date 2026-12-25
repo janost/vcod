@@ -151,7 +151,7 @@ fn a_menu_answers_spawn_runs_on_retails_clock_on_1_5() {
     check(
         fs,
         &PROTOCOL_V6,
-        include_str!("fixtures/threadorder/menuclock-log-1.5.txt"),
+        include_str!("fixtures/threadorder/menuclock-log.txt"),
         include_str!("fixtures/threadorder/menuclock-first-1.5.txt"),
     );
 }

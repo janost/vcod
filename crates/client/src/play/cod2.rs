@@ -815,7 +815,10 @@ impl Cod2Session {
             Some(b"i ") => Some(true),
             _ => None,
         } {
-            let words = crate::console::shell::tokenize(&vcod_cod2::net::latin1(text));
+            let words = vcod_common::text::cmd_tokenize(
+                vcod_common::game::Game::Cod2,
+                &vcod_cod2::net::latin1(text),
+            );
             if let Some(line) = words.get(1) {
                 self.chat.push((team, line.clone()));
             }
@@ -846,7 +849,10 @@ impl Cod2Session {
             self.view.reset_lerp();
             return;
         }
-        let words = crate::console::shell::tokenize(&vcod_cod2::net::latin1(text));
+        let words = vcod_common::text::cmd_tokenize(
+            vcod_common::game::Game::Cod2,
+            &vcod_cod2::net::latin1(text),
+        );
         match words.first().map(String::as_str) {
             Some("t") => {}
             // `J <n>`: client `n` left, its mute goes
@@ -3015,6 +3021,14 @@ mod tests {
         assert_eq!(
             s.client.reliable_command(seq + 1),
             b"userinfo \"\\name\\bc\\rate\\5000\\snaps\\20\\cl_punkbuster\\0\\cl_voice\\1\\cl_wwwDownload\\0\""
+        );
+        // One byte a letter; 0x92 goes as the server's reader keeps it.
+        info.name = "J\u{f6}rg\u{92}s".into();
+        s.set_userinfo(&info);
+        let sent = s.client.reliable_command(seq + 2);
+        assert!(
+            sent.starts_with(b"userinfo \"\\name\\J\xf6rg's\\"),
+            "{sent:?}"
         );
     }
 }

@@ -60,7 +60,7 @@ impl Server {
     pub fn drain_console(&mut self, now: Instant) {
         self.core.execs = 0;
         while let Some(text) = self.core.console.pop_front() {
-            let mut lines = console::split_commands(&text).into_iter();
+            let mut lines = vcod_common::text::split_commands(&text).into_iter();
             let Some(line) = lines.next() else {
                 continue;
             };
@@ -87,7 +87,7 @@ impl Server {
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
         // Whatever the line reads of the `g_gametype` latch.
         self.adopt_script_gametype();
-        self.game.argv1 = crate::game::say::tokenize(line)
+        self.game.argv1 = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, line)
             .into_iter()
             .nth(1)
             .unwrap_or_default();
@@ -363,7 +363,7 @@ impl Server {
                 self.print(&format!("execing {arg}\n"));
                 self.core
                     .console
-                    .push_front(String::from_utf8_lossy(&bytes).into_owned());
+                    .push_front(vcod_common::text::utf8_or_latin1(bytes));
             }
             None => self.print(&format!("couldn't exec {arg}\n")),
         }
@@ -886,7 +886,7 @@ mod tests {
         let mut fs = vcod_common::pk3::Pk3Fs::empty();
         fs.overlay(
             "loop.cfg",
-            b"exec loop\nexec loop\nset sv_hostname ran\n".to_vec(),
+            b"exec loop\nexec loop\nset g_password \"open\nset sv_hostname ran\n".to_vec(),
         );
         sv.game.fs = Some(Rc::new(fs));
         for _ in 0..2 {
@@ -897,7 +897,7 @@ mod tests {
             let text = sv.game.redirect.take().unwrap().finish().concat();
             assert_eq!(text.matches("execing loop").count(), 64, "{text}");
             assert_eq!(text.matches("exec loop: skipped").count(), 1, "{text}");
-            assert_eq!(sv.game.cfg.hostname, "ran");
+            assert_eq!(sv.game.cfg.hostname, "ran", "the line after an open quote");
             assert_eq!(sv.game.sv_map_rotation, "after");
             assert!(sv.core.console.is_empty());
         }
@@ -1028,7 +1028,7 @@ mod tests {
             return None;
         };
         for (name, text) in files {
-            fs.overlay(name, text.as_bytes().to_vec());
+            fs.overlay(name, vcod_common::text::latin1_bytes(text));
         }
         let fs = Rc::new(fs);
         let mut sv = Server::new(
@@ -1068,7 +1068,7 @@ mod tests {
     fn uo_rotation_exec_runs_the_file_after_a_noautoexec_map() {
         let mut now = Instant::now();
         let files = [
-            ("rot_a.cfg", "set vc_cfg rot_a\n"),
+            ("rot_a.cfg", "set vc_cfg \"r\u{f6}t_a\"\n"),
             ("mp_carentan_tdm.cfg", "set vc_cfg tdm\n"),
         ];
         let Some(mut sv) = uo_carentan(&files, now) else {
@@ -1076,7 +1076,10 @@ mod tests {
         };
         let (out, queue) = rotate_once(&mut sv, "exec rot_a map mp_carentan", now);
         assert_eq!(out, "print\nexecing rot_a\n");
-        assert_eq!(queue, ["map mp_carentan noautoexec", "set vc_cfg rot_a\n"]);
+        assert_eq!(
+            queue,
+            ["map mp_carentan noautoexec", "set vc_cfg \"r\u{f6}t_a\"\n"]
+        );
         let (out, queue) = rotate_once(&mut sv, "exec nothere map mp_carentan", now);
         assert_eq!(out, "print\ncouldn't exec nothere\n");
         assert_eq!(queue, ["map mp_carentan noautoexec"]);
@@ -1089,7 +1092,7 @@ mod tests {
         sv.push_console("map_rotate");
         now += Duration::from_secs(1);
         sv.tick(now);
-        assert_eq!(sv.level_cvar("vc_cfg").as_deref(), Some("rot_a"));
+        assert_eq!(sv.level_cvar("vc_cfg").as_deref(), Some("r\u{f6}t_a"));
     }
 
     /// `allow_jeeps <v>`: a forced `Cvar_Set` the running level reads at

@@ -229,7 +229,11 @@ VERIFIED: `CL_Init` registers `cl_freelook` `"1"` (`0x5685e4`),
 flags 1. `+mlook` (0x40a450) sets `0x87a2f0`; `-mlook` (0x40a460) clears
 it and, while `cl_freelook` is 0, stores `-(delta_angles[PITCH] *
 360/65536)` (`0x14329c8` times `0x568f64`) into `cl.viewangles[PITCH]`
-(`0x143a9a0`), Q3's `IN_CenterView`. VERIFIED: 1.5 (CoDMP.exe
+(`0x143a9a0`), Q3's `IN_CenterView`. `centerview` (0x40ab60) stores the same
+whatever `cl_freelook` says, as CoD2's does (Mac 0x1875f0, `CoD2MP_s.exe`
+0x407f80) and CoD4's while its client is loading or active (`iw3mp.exe`
+0x462d10, state 5 or more at 0xc5f900). VERIFIED (the instructions, the
+Mac decompile). VERIFIED: 1.5 (CoDMP.exe
 `0x40bd60`, `+mlook` 0x40af60, `+strafe` 0x40b3d0) and UO (CoDUOMP.exe
 `0x40c330`, `+mlook` 0x40b530, `+strafe` 0x40b990) read `m_filter` and
 `cl_freelook` at the same two points with the same branches (their
@@ -238,8 +242,9 @@ decompilations).
 vcod: `play::input::MouseAccum` keeps the two slots and `App::mouse_frame`
 takes them once a frame. `MouseLook::moves` splits the motion, and
 `PlayInput` adds the move counts to the next cmd built (vcod builds cmds on
-its own clock, not one a frame). `-mlook` levels the pitch over the newest
-snapshot's `delta_angles`.
+its own clock, not one a frame). `-mlook` and `centerview` level the pitch
+over the newest snapshot's `delta_angles`; a CoD2 or CoD4 session's camera
+holds the view with them added, so its pitch goes to 0.
 
 VERIFIED, cgame: the fov function (0x30032e20) ends by storing `fov_x /
 cg_fov` (0x30032fe2, into 0x3020b5f4), and the frame passes it to trap 0x55
@@ -499,6 +504,16 @@ it (the call at `0x4283b8`), and only then runs it through
 `Cmd_ExecuteString` (`0x428a80`, called at `0x4283c5`). VERIFIED (the
 instructions).
 
+The scan is the same in every game and starts afresh for each command, so a
+quote left open ends with its line and the next line runs. Each `"` turns
+the quoted state over, a `\"` too: in CoD2 and CoD4 the `;` in
+`bind f "say \"a;b\""` splits the bind. VERIFIED (the instructions): the
+servers 1.1d `0x805aaa9..0x805aac4`, 1.5b `0x805fd92..0x805fdca`, UO 1.51b
+`0x805fbc6..0x805fbfe`, CoD2 1.3 `0x805feff..0x805ff59` and CoD4 1.7
+`0x81119f8..0x8111a20`, and the clients `CoD2MP_s.exe`
+`0x420c60..0x420c83` and `iw3mp.exe` `0x4f9000..0x4f901d`. vcod:
+`text::split_commands`.
+
 `Cmd_Exec_f` (`0x428410`) reads the file, prints `execing %s` (`0x5649b4`)
 and hands the text to `Cbuf_InsertText` (`0x428200`, called at
 `0x4284d7`), which shifts what is left of `cmd_text` up by the file's
@@ -526,11 +541,43 @@ bytes at or below `0x20`; at a token's start `//` ends the line
 (`0x42873b..0x428763`), or ends the line when there is none. A quoted token
 runs to the next `"`, its quotes dropped (`0x42877a..0x428792`). An
 unquoted one ends at a byte at or below `0x20`, a `"`, a `//` or a `/*`
-(`0x4287a3..0x4287d1`), so an unquoted `http://x` is `http:`. CoD2 1.3's
-(`Cmd_TokenizeStringInternal`, Mac `0x4e914`) and CoD4 1.7's (`iw3mp.exe`
-`0x4f96e0`) take comments the same way, VERIFIED (the decompilation and
-`0x4f9708..0x4f9753`, `0x4f97e1..0x4f97ee`); both also read `\"` inside
-quotes as a `"` (`0x4f9788..0x4f9792`), which vcod does not.
+(`0x4287a3..0x4287d1`), so an unquoted `http://x` is `http:`. The compares
+are on a signed `char` (`jg` at `0x428713` and `0x4287cf`), so a byte past
+127 separates as a space does. At 256 tokens it stops (`0x4287e1`). The
+servers' is the same (cod11-chat.md 1). vcod: `text::cmd_tokenize`, which
+takes the game.
+
+CoD2 1.3 (`Cmd_TokenizeStringInternal`, Mac `0x4e914`) differs in two
+things. VERIFIED (the instructions, `CoD2MP_s.exe` `0x4210f0..0x4211e5` and
+the Linux server's `0x8060359..0x80605cb`):
+
+- Inside quotes a `\"` is a `"` (`0x421175..0x421180`, `0x8060455..0x8060461`).
+  A `\` before anything else stays, and nothing escapes a `\`, so a quoted
+  text cannot end in one.
+- The limit is 512, and a line that reaches it has no tokens at all
+  (`0x4211d3..0x4211e2`). vcod keeps the 512.
+
+CoD4 1.7 has CoD2's `\"` and more differences. VERIFIED (the instructions,
+`iw3mp.exe` `0x4f96e0..0x4f983d` and the Linux server's
+`0x8110b1c..0x8110ca1`):
+
+- `\"` at `0x4f9788..0x4f9792` and `0x8110c57..0x8110c67`.
+- A `"` inside an unquoted token is a character of it: only a separator, a
+  `//` or a `/*` ends one (`0x4f97cc..0x4f97ee`, `0x8110b44..0x8110b6c`).
+- The separator test (`0x4f9690`, `0x8110b51..0x8110b5b`) is unsigned and
+  leaves out `0x14..0x16`, so those and the bytes past 127 are text.
+- A comment's `*/` is looked for behind the `/*` (`0x4f971e`, `0x8110bd8`),
+  so `/*/` opens one that it does not close.
+- The 512th token of all nested lines takes the rest of the line as it stands
+  (`0x4f976a..0x4f982e`). vcod drops the rest.
+
+The config writer matches: `Key_WriteBindings` writes a `"` of a bind as
+`\"` in CoD2 (Mac `0x14101a`) and CoD4 (`iw3mp.exe` `0x467c6b..0x467c85`),
+VERIFIED (the decompilation, the instructions), and as it stands in 1.1
+(`bind %s "%s"`), VERIFIED (the decompilation). The `seta` lines are not
+escaped in any of them (`seta %s "%s"`). VERIFIED. A bind such a line would
+split at a `;` (10) loses its quotes in vcod's config, as every CoD1 bind
+does.
 
 What a command does with the tokens, so a trailing comment is never part of
 a value or a bind:

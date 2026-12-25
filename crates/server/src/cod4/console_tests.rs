@@ -92,13 +92,9 @@ fn cod4_a_long_userinfo_is_cut_and_its_name_cleaned() {
     probes[0].connect_at = i32::MAX;
     let c = sv.core.clients[0].as_ref().unwrap();
     assert_eq!(c.link.userinfo.len(), 1023);
-    assert_eq!(
-        client_name(&c.link.userinfo),
-        format!("   {}", "x".repeat(12))
-    );
+    assert_eq!(c.name, format!("   {}", "x".repeat(12)));
     let level = sv.game.level.as_ref().unwrap();
     assert_eq!(level.rt.host.clients[0].name, "x".repeat(15));
-    assert_eq!(game_name("\\name\\  "), "UnnamedPlayer");
     sv.drop_client(0, "EXE_DISCONNECTED");
     run_ms(&mut sv, &mut probes, &mut now, 300);
     let seen = probes[1].server_commands();
@@ -119,7 +115,7 @@ fn cod4_console_say_tell_and_kick_all() {
         return;
     };
     let bot = sv.add_peaceful_bots(1)[0];
-    let bot_name = client_name(&sv.core.clients[bot].as_ref().unwrap().link.userinfo);
+    let bot_name = sv.core.clients[bot].as_ref().unwrap().name.clone();
     console(&mut sv, "say hello there");
     console(&mut sv, "tell 1 just you");
     run_ms(&mut sv, &mut probes, &mut now, 300);
@@ -309,7 +305,7 @@ fn cod4_a_bot_has_no_guid_to_ban() {
         return;
     };
     let bot = sv.add_peaceful_bots(1)[0];
-    let name = client_name(&sv.core.clients[bot].as_ref().unwrap().link.userinfo);
+    let name = sv.core.clients[bot].as_ref().unwrap().name.clone();
     let text = console(&mut sv, "status");
     let row = text
         .lines()
@@ -602,13 +598,13 @@ fn cod4_exec_reads_fastfiles_then_the_disk() {
     let mut sv = bare(home.path());
     let main = home.path().join("main");
     std::fs::create_dir_all(&main).unwrap();
-    std::fs::write(main.join("vt_loose.cfg"), "set vtl loose\n").unwrap();
+    std::fs::write(main.join("vt_loose.cfg"), b"set vtl \"l\xf6ose\"\n").unwrap();
     std::fs::write(main.join("ragdoll.cfg"), "set vtr loose\n").unwrap();
     assert_eq!(
         console(&mut sv, "exec vt_loose"),
         "execing vt_loose.cfg from disk\n"
     );
-    assert_eq!(sv.cvar("vtl"), "loose");
+    assert_eq!(sv.cvar("vtl"), "l\u{f6}ose");
     // An iwd beside a loose file wins (`pk3::read_search`'s test).
     assert_eq!(
         console(&mut sv, "exec nothere"),

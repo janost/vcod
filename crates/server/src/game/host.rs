@@ -697,6 +697,7 @@ const PLAIN_EXCEPT: &[&str] = &[
     "glowcolor",
     "alpha",
     "glowalpha",
+    "name",
 ];
 
 /// A field name's place in [`PLAIN_EXCEPT`], `None` for a plain one.
@@ -810,6 +811,9 @@ pub struct ClientLife {
     pub ping_until: i32,
     /// `freezeControls` on CoD2 (`gclient+0x27b4`) and CoD4 (+0x3080).
     pub frozen: bool,
+    /// What the last look met, for `isLookingAt` (1.1 `client+0x2260`,
+    /// CoD2 +0x282c).
+    pub lookat: Option<EntId>,
 }
 
 /// One client slot's share of the `gclient_t` the script and the engine
@@ -837,9 +841,8 @@ pub struct HostClient {
     /// The slot as `Server` last mirrored it, for the scoreboard and
     /// `player_die`'s follower walk, which run inside the VM.
     pub roster: Option<crate::game::scoreboard::RosterSlot>,
-    /// The userinfo name, mirrored with `roster`: what `G_Say` reads
-    /// (`gclient+0x21b4`), which follows a rename where the entity's `.name`
-    /// does not.
+    /// The game's name for the client (1.1's `gclient+0x21b4`), the one
+    /// home of the entity's `.name` too (`game::netname`).
     pub name: String,
     /// Where the client's commands come from, which each engine writes ahead
     /// of them: the key of [`crate::game::script::CLIENT_STRING_BUDGET`].
@@ -872,9 +875,6 @@ pub struct HostClient {
     /// left them, for the aim trace `Cod1Module::run_frame_cod1` runs after
     /// the script frame.
     pub aim: ([f32; 3], [f32; 2], bool),
-    /// What the last aim trace entered, for `isLookingAt`
-    /// (`docs/research/cod11-gsc-object-model.md`, 23.1).
-    pub lookat: Option<EntId>,
     /// The previous cmd's buttons, for the use key's rising edge
     /// (`ClientThink_real` 0x40106..0x4011d).
     pub old_buttons: u8,
@@ -885,6 +885,9 @@ pub struct HostClient {
     /// The box height (`maxs.z - mins.z`, by stance), mirrored in with the
     /// entity state, for the height `Drop_Weapon` launches from.
     pub height: f32,
+    /// The eye off the feet, lean included, mirrored in with the height:
+    /// what `CanDamage` probes a client from (combat doc 14.3).
+    pub eye_offset: glam::Vec3,
     /// `r.currentOrigin` at the last link, mirrored with the height and
     /// moved by `setOrigin`: where the `radiusDamage` walk finds the box
     /// (combat doc 14.3).
@@ -941,10 +944,10 @@ impl Default for HostClient {
             stance: vcod_common::pmove::Stance::Stand,
             prone_cone: None,
             aim: ([0.0; 3], [0.0; 2], false),
-            lookat: None,
             old_buttons: 0,
             grenade_ms: 0,
             height: vcod_common::pmove::HEIGHT_STAND,
+            eye_offset: glam::Vec3::Z * vcod_common::pmove::Stance::Stand.view_height(),
             link_origin: [0.0; 3],
             entity_state: None,
             body: None,
@@ -968,12 +971,11 @@ impl HostClient {
             // Written ahead of the connect (`Cod2Level::connect_at`,
             // `Cod4Level::connect`, `addTestClient`) and mirrored by `Server`.
             roster: old.roster,
-            name: old.name,
             // Mirrored in from the sim by `Server` every tick
-            // (`replay_moves`) or rewritten by the next aim trace.
+            // (`replay_moves`).
             prone_cone: old.prone_cone,
-            lookat: old.lookat,
             height: old.height,
+            eye_offset: old.eye_offset,
             link_origin: old.link_origin,
             entity_state: old.entity_state,
             body: old.body,
@@ -1396,7 +1398,7 @@ impl GameHost {
     }
 
     /// `ClientConnect` up to its callback: the slot's `gclient_t` cleared,
-    /// the entity allocated with any carried `pers`, `.name` filled in. The
+    /// the name taken, the entity allocated with any carried `pers`. The
     /// caller runs `CodeCallback_PlayerConnect` on the entity it returns.
     pub fn connect_client(&mut self, cx: &mut Cx, slot: usize, name: &str) -> Option<EntId> {
         // The slot's `gclient_t` starts clean, so a reconnect into a slot
@@ -1406,6 +1408,7 @@ impl GameHost {
         if let Some(c) = self.clients.get_mut(slot) {
             c.reconnect(g_speed);
         }
+        self.set_client_name(slot, name);
         if let Some(s) = self.dobj_posed.get_mut(slot) {
             s.reset();
         }
@@ -1429,13 +1432,6 @@ impl GameHost {
                 return None;
             }
         };
-        // `.name` is `CLIENT_FIELDS[0]`; retail fills it in
-        // `ClientUserinfoChanged`, before the callback runs.
-        let field = cx.intern_folded("name");
-        let value = Value::String(cx.intern_exact(name));
-        if let Err(e) = vcod_gsc::Host::set_field(self, cx, id, field, value) {
-            log::error!("client {slot}: name not set: {e:?}");
-        }
         Some(id)
     }
 
@@ -1522,6 +1518,52 @@ impl GameHost {
                 SHOOTABLE_CONTENTS,
             );
             self.area.link(id.0, &link);
+        }
+    }
+
+    /// `fire_grenade` (UO 0x5f7ad), which a throw and `player_die`'s drop
+    /// both call: the missile, then what UO's reads off the weapon file.
+    #[expect(clippy::too_many_arguments)]
+    pub fn fire_grenade(
+        &mut self,
+        cx: &mut Cx,
+        model: i32,
+        owner: usize,
+        weapon: u8,
+        origin: glam::Vec3,
+        velocity: glam::Vec3,
+        carried: glam::Vec3,
+        fuse_left_ms: i32,
+        now_ms: i32,
+    ) {
+        let spawned = self.missiles.fire_grenade(
+            &mut self.ents,
+            &mut self.holdrand,
+            cx,
+            model,
+            owner,
+            weapon,
+            origin,
+            velocity,
+            carried,
+            fuse_left_ms,
+            now_ms,
+        );
+        let id = match spawned {
+            Ok(id) => id,
+            Err(e) => {
+                log::warn!("the grenade of client {owner} was not spawned: {e:?}");
+                return;
+            }
+        };
+        let (kind, take_damage) = self.weapons.get(weapon as usize).map_or((0, false), |d| {
+            (
+                crate::game::missile::explosion_type(&d.proj_explosion_type),
+                d.take_damage,
+            )
+        });
+        if self.missiles.set_uo_kind(id, kind, take_damage, now_ms) {
+            self.link_shootable(id);
         }
     }
 
@@ -3291,6 +3333,9 @@ impl Host for GameHost {
                     return Some(Value::Vector(self.dobj_posed[slot].angles()));
                 }
                 "health" => return Some(Value::Int(self.clients[slot].vitals.health)),
+                "name" => {
+                    return Some(Value::String(cx.intern_exact(&self.clients[slot].name)));
+                }
                 "maxhealth" => {
                     return Some(Value::Int(self.clients[slot].vitals.max_health));
                 }
@@ -3602,7 +3647,7 @@ impl GameHost {
         let client_arm = cx.resolve_folded(field);
         let client_arm = matches!(
             client_arm,
-            "health" | "maxhealth" | "statusicon" | "headicon" | "headiconteam"
+            "health" | "maxhealth" | "statusicon" | "headicon" | "headiconteam" | "name"
         ) || (cod1 && client_arm == "angles");
         let has_client = slot.is_some();
         let reach = match route {
@@ -3633,6 +3678,13 @@ impl GameHost {
                 if let Route::Engine { slot, .. } = fields::route_entity("speed") {
                     e.engine[slot] = Value::Float(speed as f32);
                 }
+                return Ok(());
+            }
+            if cx.resolve_folded(field) == "name" {
+                let (Value::String(a) | Value::Localized(a)) = value else {
+                    return Err(ErrorKind::BadType("wrong type for a client field"));
+                };
+                self.clients[slot].name = cx.resolve(a).to_string();
                 return Ok(());
             }
             let v = &mut self.clients[slot].vitals;
@@ -4095,7 +4147,6 @@ mod tests {
             "ammo": h.clients[s].ammo,
             "vitals": h.clients[s].vitals,
             "roster": h.clients[s].roster,
-            "name": h.clients[s].name,
             "buttons": h.clients[s].buttons,
             "last_cmd": h.clients[s].last_cmd,
             "no_spectate": h.clients[s].no_spectate,
@@ -4104,10 +4155,10 @@ mod tests {
             "stance": h.clients[s].stance,
             "prone_cone": h.clients[s].prone_cone,
             "aim": h.clients[s].aim,
-            "lookat": h.clients[s].lookat,
             "old_buttons": h.clients[s].old_buttons,
             "grenade_ms": h.clients[s].grenade_ms,
             "height": h.clients[s].height,
+            "eye_offset": h.clients[s].eye_offset,
             "link_origin": h.clients[s].link_origin,
             "entity_state": h.clients[s].entity_state,
             "body": h.clients[s].body,
@@ -4149,6 +4200,7 @@ mod tests {
             shellshock: [1, 2, 3],
             ping_until: 9,
             frozen: true,
+            lookat: Some(id),
         };
         host.clients[s].ammo.ammo[1] = 30;
         host.clients[s].vitals = Vitals {
@@ -4161,7 +4213,6 @@ mod tests {
             active: true,
             ..Default::default()
         });
-        host.clients[s].name = "a".into();
         host.clients[s].buttons = 7;
         host.clients[s].last_cmd.server_time = 1234;
         host.clients[s].no_spectate = 0x17;
@@ -4174,10 +4225,10 @@ mod tests {
             rules: MoveRules::default(),
         });
         host.clients[s].aim = ([1.0, 2.0, 3.0], [4.0, 5.0], true);
-        host.clients[s].lookat = Some(id);
         host.clients[s].old_buttons = 1;
         host.clients[s].grenade_ms = 500;
         host.clients[s].height = 30.0;
+        host.clients[s].eye_offset = glam::Vec3::ONE;
         host.clients[s].link_origin = [1.0, 2.0, 3.0];
         host.clients[s].entity_state = Some(vcod_common::net::msg::EntityState::null(
             &vcod_common::net::protocol::PROTOCOL_V1,
@@ -4201,10 +4252,9 @@ mod tests {
 
         let kept = [
             "roster",
-            "name",
             "prone_cone",
-            "lookat",
             "height",
+            "eye_offset",
             "link_origin",
             "entity_state",
             "body",

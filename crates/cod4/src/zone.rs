@@ -452,7 +452,7 @@ impl<R: BufRead> Zone<R> {
                         let bytes = stream.read_cstr(u64::from(room.saturating_sub(1)))?;
                         at.insert(vpos, i);
                         vpos += bytes.len() as u32 + 1;
-                        Some(latin1(&bytes))
+                        Some(vcod_common::text::latin1(&bytes))
                     }
                     Pointer::Offset { block, offset } => {
                         let j = (block == Block::Virtual as u8)
@@ -528,11 +528,6 @@ impl<R: BufRead> Zone<R> {
 /// `DB_AllocStreamPos`: `(p + a) & ~a`.
 fn align(p: u32, a: u32) -> u32 {
     (p + a) & !a
-}
-
-/// The engine's strings are bytes; each maps to the char of its value.
-fn latin1(b: &[u8]) -> String {
-    b.iter().map(|&c| c as char).collect()
 }
 
 #[cfg(test)]

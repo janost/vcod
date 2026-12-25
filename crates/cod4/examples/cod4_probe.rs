@@ -127,6 +127,7 @@ use vcod_cod4::net::download::{DownloadMsg, missing_files};
 use vcod_cod4::net::events::event_name;
 use vcod_cod4::net::parse::{Gamestate, Op};
 use vcod_cod4::net::pure::block_checksum_key32;
+use vcod_common::net::Userinfo;
 
 /// `CS_SCRIPT_MENUS`: `mr` names a menu by its index past this slot
 /// (INFERRED).
@@ -906,16 +907,19 @@ fn main() -> Result<()> {
         writeln!(file, "{} {tag} {peer} {hex}", t0.elapsed().as_millis())?;
         Ok(())
     });
+    let mut info = Userinfo {
+        name: name.into(),
+        www_download: "0".into(),
+        ..Userinfo::default()
+    };
     let mut conn = Conn::join(
         server,
         Join {
-            name: name.into(),
-            password: String::new(),
+            info: info.clone(),
             qport,
             cp,
             auth,
             tap: Some(tap),
-            www: false,
             cancel: None,
             voice: false,
             notes: None,
@@ -1089,7 +1093,8 @@ fn main() -> Result<()> {
                             eprintln!("first snapshot at message {s}");
                             first_snap = Some(Instant::now());
                             if let Some(n) = &snaps {
-                                conn.set_userinfo("snaps", n);
+                                info.snaps = n.clone();
+                                conn.set_userinfo(&info);
                             }
                         }
                         let ps = &conn.client.snapshots[*i].ps;

@@ -556,7 +556,6 @@ impl Cod4Level {
     /// next frame's packet pass, a spectator floating at `spot` until the
     /// script spawns it.
     pub fn connect(&mut self, slot: usize, name: &str, spot: ([f32; 3], [f32; 3])) {
-        self.rt.host.clients[slot].name = name.to_string();
         let c4 = self.rt.host.cod4_mut();
         c4.clients[slot] = Default::default();
         c4.stats[slot] = Stats::fresh();
@@ -658,37 +657,6 @@ impl Cod4Level {
             p.ps.set_pm_type(pm_type::SPECTATOR);
         }
         self.rt.push_client_event(ClientEvent::Begin(slot));
-    }
-
-    /// `ClientUserinfoChanged` (`cod4_lnxded` 0x80a8068) on a client's new
-    /// userinfo `name`: under `setClientNameMode("auto_change")` the
-    /// name the scripts, the chat and the snapshots' client states read
-    /// is the new one at once; under `"manual_change"` (stock `sd`) a
-    /// client in the game keeps his until `updateClientNames`, which no
-    /// stock script calls (cod4-gsc.md 12). True when it changed.
-    pub fn userinfo_changed(&mut self, slot: usize, name: &str) -> bool {
-        use crate::game::builtins::cvar::ClientNameMode;
-        let in_game = self.players.get(slot).is_some_and(Option::is_some);
-        let host = &mut self.rt.host;
-        if host.client_name_mode == ClientNameMode::Manual && in_game {
-            return false;
-        }
-        let Some(n) = host.clients.get_mut(slot).map(|c| &mut c.name) else {
-            return false;
-        };
-        let changed = n != name;
-        *n = name.to_string();
-        changed
-    }
-
-    /// The name the game holds for `slot` (`sess.cs.name`).
-    pub fn client_name(&self, slot: usize) -> &str {
-        self.rt
-            .host
-            .clients
-            .get(slot)
-            .map(|c| &c.name)
-            .map_or("", String::as_str)
     }
 
     /// `ClientDisconnect`, inside the drop.
@@ -2241,7 +2209,7 @@ impl Cod4Level {
 
     /// One client state per client with a `Player4`: the team, the
     /// userinfo's name, the rank, the perks and the body the script set.
-    pub fn client_state(&mut self, slot: usize, name: &str) -> ClientState {
+    pub fn client_state(&mut self, slot: usize) -> ClientState {
         let mut cs = ClientState::default();
         cs.0[0] = slot as u32;
         let team = match self.rt.client_entity(slot) {
@@ -2253,14 +2221,7 @@ impl Cod4Level {
         };
         cs.0[const { cs_word("team") }] = team as u32;
         cs.0[const { cs_word("attachedVehEntNum") }] = ENTITYNUM_NONE;
-        let mut bytes = [0u8; 16];
-        for (d, s) in bytes.iter_mut().zip(name.bytes().take(15)) {
-            *d = s;
-        }
-        let at = const { cs_word("name[0]") };
-        for k in 0..4 {
-            cs.0[at + k] = u32::from_le_bytes(bytes[k * 4..k * 4 + 4].try_into().unwrap());
-        }
+        cs.set_name(self.rt.host.client_name(slot));
         let c4 = &self.rt.host.cod4().clients[slot];
         cs.0[const { cs_word("rank") }] = u32::from(c4.rank);
         cs.0[const { cs_word("prestige") }] = u32::from(c4.prestige);

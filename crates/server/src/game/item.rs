@@ -1243,12 +1243,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
             let (word, item) = line.split_once(": ").map_or(("", ""), |(w, rest)| {
                 (w, rest.split_once(' ').map_or("", |(_, i)| i))
             });
-            let name = crate::game::say::clean_name(
-                host.clients
-                    .get(slot)
-                    .map(|c| &c.name)
-                    .map_or("", String::as_str),
-            );
+            let name = crate::game::say::clean_name(host.client_name(slot));
             format!("{word};0;{slot};{name};{item}")
         };
         host.log_printf(format!("{text}\n"));

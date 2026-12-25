@@ -18,7 +18,8 @@ use crate::walk::walk_zones;
 use crate::weapon_file::TextWeapon;
 use anyhow::Result;
 use std::collections::HashMap;
-use vcod_common::text::atoi;
+use vcod_common::game::Game;
+use vcod_common::text::{atoi, cmd_tokenize, split_commands};
 
 /// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each
 /// value `CS_CODINFO_VALUE - CS_CODINFO` slots on. The scoreboard's dvars
@@ -69,39 +70,6 @@ pub const FRONT_ZONES: [&str; 5] = [
 /// (cod4-front-end.md 8).
 const FRONT_SOUND_ZONES: [&str; 3] = ["code_post_gfx_mp", "localized_code_post_gfx_mp", "ui_mp"];
 
-/// `Cmd_TokenizeString`: tokens split on whitespace, a `"` opening one that
-/// runs to the next `"`.
-pub fn tokenize(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut chars = text.chars().peekable();
-    loop {
-        while chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
-            chars.next();
-        }
-        let Some(&c) = chars.peek() else { break };
-        let mut tok = String::new();
-        if c == '"' {
-            chars.next();
-            for c in chars.by_ref() {
-                if c == '"' {
-                    break;
-                }
-                tok.push(c);
-            }
-        } else {
-            while let Some(&c) = chars.peek() {
-                if c.is_ascii_whitespace() {
-                    break;
-                }
-                tok.push(c);
-                chars.next();
-            }
-        }
-        out.push(tok);
-    }
-    out
-}
-
 /// The dvars the client's startup `exec default_mp.cfg` sets, in order
 /// (`iw3mp.exe` 0x4ff130 queues it ahead of `language.cfg` and the
 /// player's config, cod4-hud.md 12.2): each `set`, `seta` or `sets` line
@@ -124,11 +92,8 @@ pub fn startup_dvars(read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<(String, Str
             return;
         };
         let text = String::from_utf8_lossy(&data);
-        for line in text.lines().flat_map(|l| l.split(';')) {
-            let mut t = tokenize(line);
-            if let Some(i) = t.iter().position(|w| w.starts_with("//")) {
-                t.truncate(i);
-            }
+        for line in split_commands(&text) {
+            let t = cmd_tokenize(Game::Cod4, &line);
             match t.first().map(|w| w.to_ascii_lowercase()).as_deref() {
                 Some("set" | "seta" | "sets") if t.len() >= 2 => {
                     out.push((t[1].clone(), t[2..].join(" ")));
@@ -227,8 +192,8 @@ impl Command {
     /// leading space (1.7's `MP_CONNECTED` lines, cod4-hud.md 2) makes the
     /// quoted message the first token, whose `M` is no command.
     pub fn parse(text: &[u8]) -> Option<Command> {
-        let text = String::from_utf8_lossy(text);
-        let args = tokenize(&text);
+        let text = vcod_common::text::latin1(text);
+        let args = cmd_tokenize(Game::Cod4, &text);
         let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
         Some(match args.first()?.chars().next()? {
             c @ ('h' | 'i') => Command::Chat {
@@ -937,7 +902,7 @@ impl HudAssets {
             if r.name
                 .eq_ignore_ascii_case("maps/mp/gametypes/_gametypes.txt")
             {
-                self.gametype_order = tokenize(&text());
+                self.gametype_order = cmd_tokenize(Game::Cod4, &text());
             } else if r.name.eq_ignore_ascii_case("mp/cod2maps.arena") {
                 self.arenas = crate::scriptmenu::arenas(&text());
             }
@@ -950,7 +915,7 @@ impl HudAssets {
                 continue;
             };
             let text = String::from_utf8_lossy(&r.data);
-            if let Some(key) = tokenize(&text).into_iter().next() {
+            if let Some(key) = cmd_tokenize(Game::Cod4, &text).into_iter().next() {
                 self.gametypes.insert(name.to_ascii_lowercase(), key);
             }
         }
@@ -1229,15 +1194,6 @@ mod tests {
     }
 
     #[test]
-    fn tokenize_keeps_a_quoted_token_whole() {
-        assert_eq!(
-            tokenize("h \"\u{15}\u{15}^9walker^7: ^7vcod probe here\""),
-            ["h", "\u{15}\u{15}^9walker^7: ^7vcod probe here"]
-        );
-        assert_eq!(tokenize("  N 2311  4 "), ["N", "2311", "4"]);
-    }
-
-    #[test]
     fn startup_dvars_follow_the_execs() {
         let read = |n: &str| {
             Some(
@@ -1323,7 +1279,7 @@ mod tests {
 
     #[test]
     fn scores_read_four_numbers_then_seven_a_row() {
-        let args = tokenize("b 2 10 20 750 0 5 48 1 0 5 2 1 3 999 4 1 3 0");
+        let args = cmd_tokenize(Game::Cod4, "b 2 10 20 750 0 5 48 1 0 5 2 1 3 999 4 1 3 0");
         let s = Scores::parse(&args);
         assert_eq!(s.team_scores, [10, 20]);
         assert_eq!(s.score_limit, 750);
@@ -1351,6 +1307,9 @@ mod tests {
             ]
         );
         // A count past the arguments reads zeros, as `Cmd_Argv` gives "".
-        assert_eq!(Scores::parse(&tokenize("b 1")).rows, [ScoreRow::default()]);
+        assert_eq!(
+            Scores::parse(&cmd_tokenize(Game::Cod4, "b 1")).rows,
+            [ScoreRow::default()]
+        );
     }
 }

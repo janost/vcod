@@ -26,7 +26,10 @@ impl Cod2Server {
             log::warn!("default_mp.cfg not in the iwds; stock scr_* defaults lost");
             return;
         };
-        let n = self.game.cvars_mut().exec_cfg(&raw.text());
+        let n = self
+            .game
+            .cvars_mut()
+            .exec_cfg(vcod_common::game::Game::Cod2, &raw.text());
         log::debug!("default_mp.cfg: {n} dvars set");
         let gametype = self.game.cfg.gametype.clone();
         self.set_cvar("g_gametype", &gametype);
@@ -356,21 +359,16 @@ impl Cod2Server {
         self.spawn_server(&map)
     }
 
-    /// `ClientConnect` for `slot` on the loaded level: its name off the
-    /// userinfo, the spectator at the intermission spot.
+    /// `ClientConnect` for `slot` on the loaded level: the spectator at the
+    /// intermission spot.
     pub(super) fn connect_level(&mut self, slot: usize) {
         let (origin, angles) = self.game.spot;
         let Some(c) = self.core.clients[slot].as_ref() else {
             return;
         };
-        let name = vcod_common::net::info_value_for_key(&c.link.userinfo, "name")
-            .unwrap_or("")
-            .to_string();
-        let bot = c.bot;
         if let Some(level) = self.game.level.as_mut() {
-            level.rt.host.clients[slot].name = name.clone();
-            level.connect_at(slot, &name, origin, angles);
-            if bot {
+            level.connect_at(slot, c.link.raw_name(), origin, angles);
+            if c.bot {
                 level.mark_bot(slot);
             }
         }

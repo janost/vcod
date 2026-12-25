@@ -44,7 +44,7 @@ if [[ ${1:-} == --record-inner ]]; then
 	target/debug/vcod-server $MAP "${MODARG[@]}" --port 28971 --bots 3 > "$W/server.log" 2>&1 &
 	S=$!
 	sleep 8
-	target/debug/vcod --net-probe 127.0.0.1:28971 "${MODARG[@]}" --probe-team allies --probe-slope \
+	target/debug/vcod --net-probe 127.0.0.1:28971 "${MODARG[@]}" --probe-team allies --probe-moves \
 		--probe-secs 40 --save-demo --capture-tag $TAG > "$W/probe.log" 2>&1
 	rc=$?
 	kill "$S"

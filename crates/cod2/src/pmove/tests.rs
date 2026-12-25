@@ -786,6 +786,50 @@ fn a_prone_player_aims_with_the_forward_key_held() {
     assert!(ps.aim_spread_scale < 255.0, "{}", ps.aim_spread_scale);
 }
 
+/// `PM_UpdateAimDownSightLerp` (Mac 0x7c762) under a held sight key: the
+/// sight rises in the reload's last `adsReloadTransTime` ms.
+#[test]
+fn a_held_sight_key_raises_the_sight_at_the_end_of_a_reload() {
+    use weapon::state;
+    let w = world(&[]);
+    for (segmented, last) in [(false, state::RELOADING), (true, state::RELOAD_END)] {
+        let mut defs = rifle();
+        let gun = defs[1].as_mut().unwrap();
+        gun.segmented_reload = segmented;
+        (gun.reload_time, gun.reload_empty_time) = (1000, 1000);
+        (gun.reload_start_time, gun.reload_end_time) = (1000, 1000);
+        gun.reload_ammo_add = 1;
+        gun.ads_reload_trans_time = 300;
+        let mut ps = standing(&w);
+        let mut ws = rifle_up();
+        (ws.clip[1], ws.ammo[1]) = (29, 1);
+        let mut old = cmd(ps.command_time, 0, 0, 0);
+        old.weapon = 1;
+        let mut step = |buttons: i32| {
+            let c = UserCmd2 {
+                weapon: 1,
+                ..cmd(ps.command_time + 50, buttons | button::ADS, 0, 0)
+            };
+            let world = MoveWorld::bare(&w);
+            weapon::armed_step(
+                &mut ps,
+                &mut ws,
+                &c,
+                &mut old,
+                world,
+                Rules::default(),
+                &defs,
+            );
+            (ws.state, ws.weapon_time, ws.pos_frac)
+        };
+        step(weapon::key::RELOAD);
+        let rise = (0..100).map(|_| step(0)).find(|s| s.2 > 0.0).unwrap();
+        assert_eq!((rise.0, rise.1), (last, 250), "segmented {segmented}");
+        let ready = (0..10).map(|_| step(0)).find(|s| s.0 == state::READY);
+        assert_eq!(ready.unwrap().2, 1.0, "aimed when it ends");
+    }
+}
+
 /// The weapon runs on the masked buttons: a talking or a frozen player
 /// fires nothing, the same cmds without either do; a linked player fires
 /// (0x80e907b).

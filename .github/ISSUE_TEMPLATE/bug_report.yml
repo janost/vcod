@@ -40,7 +40,7 @@ body:
         - vcod client + vcod server (including Start New Server)
         - vcod client + retail server
         - retail client + vcod server
-        - vcod client offline (map viewer, fly or --walk)
+        - vcod client offline (map viewer)
     validations:
       required: true
 

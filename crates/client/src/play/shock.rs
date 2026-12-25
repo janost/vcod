@@ -7,7 +7,7 @@
 
 use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::text::atoi_msvc;
+use vcod_common::text::{atoi_msvc, parse_named};
 
 /// The cvar names in the parser's table order (cgame `0x300748a0`), with the
 /// defaults `CG_RegisterCvars` gives them (`0x30075260`).
@@ -99,92 +99,12 @@ pub(crate) fn atof(s: &str) -> f32 {
     vcod_common::text::atof(s) as f32
 }
 
-/// `COM_Parse`'s tokens with the line each starts on: whitespace, `//` and
-/// `/* */` comments skipped, a quoted string one token.
-fn tokens(text: &str) -> Vec<(usize, String)> {
-    let b = text.as_bytes();
-    let mut out = Vec::new();
-    let (mut i, mut line) = (0, 0);
-    while i < b.len() {
-        let c = b[i];
-        if c == b'\n' {
-            line += 1;
-            i += 1;
-        } else if c.is_ascii_whitespace() || c < b' ' {
-            i += 1;
-        } else if b[i..].starts_with(b"//") {
-            while i < b.len() && b[i] != b'\n' {
-                i += 1;
-            }
-        } else if b[i..].starts_with(b"/*") {
-            i += 2;
-            while i < b.len() && !b[i..].starts_with(b"*/") {
-                line += usize::from(b[i] == b'\n');
-                i += 1;
-            }
-            i += 2;
-        } else if c == b'"' {
-            let start = i + 1;
-            i = start;
-            while i < b.len() && b[i] != b'"' && b[i] != b'\n' {
-                i += 1;
-            }
-            out.push((line, text[start..i.min(b.len())].to_string()));
-            i += usize::from(i < b.len() && b[i] == b'"');
-        } else {
-            let start = i;
-            while i < b.len() && b[i] > b' ' {
-                i += 1;
-            }
-            out.push((line, text[start..i].to_string()));
-        }
-    }
-    out
-}
-
-/// The parser's view of a `.shock` file (CoDMP.exe `0x438eb0`): the first
-/// token of a line names a cvar, the next token on the same line is its
-/// value, the rest of the line is skipped. An unknown name is a warning;
-/// any of the 27 left unset fails the file. Returns the 27 values in
-/// [`CVARS`] order.
+/// [`parse_named`] of a `.shock` file. Returns the 27 values in [`CVARS`]
+/// order.
 pub fn parse_cvars(text: &str, file: &str) -> Result<[String; 27], Vec<&'static str>> {
     let names = CVARS.map(|(n, _)| n);
     let v = parse_named(text, file, &names)?;
     Ok(std::array::from_fn(|i| v[i].clone()))
-}
-
-/// [`parse_cvars`] over any name table: CoD2's `Com_LoadDvarsFromBuffer`
-/// (Mac 0x54806) reads its 29 the same way.
-pub fn parse_named(
-    text: &str,
-    file: &str,
-    names: &[&'static str],
-) -> Result<Vec<String>, Vec<&'static str>> {
-    let mut values: Vec<Option<String>> = vec![None; names.len()];
-    let toks = tokens(text);
-    let mut i = 0;
-    while i < toks.len() {
-        let (line, name) = &toks[i];
-        let value = toks.get(i + 1).filter(|(l, _)| l == line);
-        match names.iter().position(|n| n.eq_ignore_ascii_case(name)) {
-            Some(k) => values[k] = Some(value.map_or(String::new(), |(_, v)| v.clone())),
-            None => log::warn!("shellshock: unknown cvar '{name}' in file '{file}'"),
-        }
-        i += 1;
-        while i < toks.len() && toks[i].0 == *line {
-            i += 1;
-        }
-    }
-    let missing: Vec<&str> = names
-        .iter()
-        .zip(&values)
-        .filter(|(_, v)| v.is_none())
-        .map(|(n, _)| *n)
-        .collect();
-    if !missing.is_empty() {
-        return Err(missing);
-    }
-    Ok(values.into_iter().map(Option::unwrap_or_default).collect())
 }
 
 impl ShockParams {

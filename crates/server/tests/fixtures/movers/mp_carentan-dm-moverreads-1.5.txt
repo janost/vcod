@@ -1,6 +1,6 @@
-# Retail CoD 1.5b dedicated server: mover script reads, no client, 2026-10-20.
+# Retail CoD 1.5b and UO 1.51b dedicated servers, the same lines on both: mover script reads, no client, 2026-10-20.
 # map mp_carentan, gametype dm (served as probe_moverreads):
-#   COD_VERSION=1.5 COD_LNXDED_HOME=<absolute, no '+'> PORT=34061 SECS=20 \
+#   COD_VERSION=<1.5 or uo> COD_LNXDED_HOME=<absolute, no '+'> PORT=34061 SECS=20 \
 #       tools/run_probe.sh client-probes/probe_moverreads mp_carentan
 # probe: crates/gsc/tests/fixtures/semantics/client-probes/probe_moverreads.gsc
 # docs/research/cod11-movers.md 23 reads it; crates/server/tests/ride_ab.rs replays it.

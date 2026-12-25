@@ -160,7 +160,8 @@ impl Editor {
     /// indented four).
     pub fn complete(&mut self, names: &[String]) -> Vec<String> {
         let text = String::from_utf8_lossy(&self.line).into_owned();
-        let argv = crate::game::say::tokenize(&text);
+        // No name holds a quote, so CoD1's rule serves every game.
+        let argv = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, &text);
         let word = argv.first().map_or("", String::as_str);
         let word = word
             .strip_prefix('\\')

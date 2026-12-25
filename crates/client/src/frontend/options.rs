@@ -1335,6 +1335,38 @@ mod tests {
         assert_eq!(open_names(&ui), ["main"]);
     }
 
+    /// `vote` is the server's command; the others are what vcod lacks.
+    #[test]
+    fn every_bindable_command_does_something() {
+        use crate::console::shell::{Effect, Origin};
+        let unknown: Vec<&str> = BIND_COMMANDS
+            .iter()
+            .copied()
+            .filter(|c| {
+                Shell::new()
+                    .execute_as(c, Origin::Key)
+                    .iter()
+                    .any(|e| matches!(e, Effect::Unknown { .. }))
+            })
+            .collect();
+        assert_eq!(
+            unknown,
+            [
+                "scoresUp",
+                "scoresDown",
+                "messagemode3",
+                "messagemode4",
+                "help",
+                "vote yes",
+                "vote no",
+                "mp_quickmap",
+                "mp_purchase",
+                "+breath_binoculars",
+                "+stance"
+            ]
+        );
+    }
+
     #[test]
     fn a_bind_takes_two_keys_and_a_third_replaces_both() {
         let Some((mut ui, loc)) = ui() else { return };

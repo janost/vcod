@@ -17,14 +17,9 @@ use crate::net::event_ids::EV_STANCE_FORCE_CROUCH;
 use crate::x87;
 use glam::Vec3;
 
-/// Prone tunables, from the retail server: `bg_prone_yawcap` 85 and
-/// `bg_prone_softyawedge` 1 are cvars, the 55 deg/s swing rate and the
-/// 54-unit body clearance are rodata. The clearance is traced with a
-/// +/-6 box straight behind the facing, which is the space a body needs to
-/// lie down in (docs/research/cod11-mantle.md, "Prone").
+/// `bg_prone_yawcap`'s default.
 pub const PRONE_YAWCAP: f32 = 85.0;
-/// The body only starts turning once the view is this far off it.
-pub const PRONE_SOFT_EDGE: f32 = PRONE_YAWCAP - PRONE_SOFT_MARGIN;
+/// The body starts turning once the view is this close to the cap.
 const PRONE_SOFT_MARGIN: f32 = 5.0;
 /// United Offensive's `bg_lmg_yawcap` default, the cap round an LMG's
 /// `proneDirection` (coduo-movement.md 7).
@@ -352,7 +347,7 @@ pub(super) fn update_prone_view(ps: &mut PlayerState, input: &PmInput, world: &M
         let cap = if ps.lmg && ps.rules == MoveRules::Uo {
             ps.bg.lmg_yawcap as f32
         } else {
-            PRONE_YAWCAP
+            ps.bg.prone_yawcap as f32
         };
         let lmg = ps.lmg && ps.rules == MoveRules::Uo;
         update_prone_view_v15(
@@ -377,8 +372,10 @@ pub(super) fn update_prone_view(ps: &mut PlayerState, input: &PmInput, world: &M
     ));
     // The body turns past the soft edge, and inside it whenever the player
     // moves (0x330bd), and only into a direction it still fits in.
+    let cap = ps.bg.prone_yawcap as f32;
+    let past_edge = ps.bg.prone_softyawedge && delta.abs() > cap - PRONE_SOFT_MARGIN;
     let moving = input.forward != 0.0 || input.right != 0.0;
-    if delta.abs() > PRONE_SOFT_EDGE || (moving && delta != 0.0) {
+    if past_edge || (moving && delta != 0.0) {
         let step = PRONE_SWING_DEG_PER_SEC * dt;
         let candidate = if step > delta.abs() {
             view
@@ -390,7 +387,7 @@ pub(super) fn update_prone_view(ps: &mut PlayerState, input: &PmInput, world: &M
         if let Some(body) = check_prone(world, ProneQuery::of(ps, candidate)) {
             ps.prone_direction = candidate;
             ps.prone_body = body;
-        } else if delta.abs() > PRONE_YAWCAP + 0.1 {
+        } else if delta.abs() > cap + 0.1 {
             // 0x3319d-0x331c4: a refused swing announces itself only once
             // the view is past the cap (rodata 0x70c90).
             ps.prone_blocked = true;
@@ -400,9 +397,9 @@ pub(super) fn update_prone_view(ps: &mut PlayerState, input: &PmInput, world: &M
     // after it (0x331c8-0x33235).
     // The view lands on the cap through `AngleNormalize360` (0x33266): on
     // the shorts grid, in 0..360.
-    if delta.abs() > PRONE_YAWCAP {
-        ps.view_yaw_correction = delta - PRONE_YAWCAP.copysign(delta);
-        let yaw = angle_normalize360_short(ps.prone_direction - PRONE_YAWCAP.copysign(delta));
+    if delta.abs() > cap {
+        ps.view_yaw_correction = delta - cap.copysign(delta);
+        let yaw = angle_normalize360_short(ps.prone_direction - cap.copysign(delta));
         ps.view_capped[1] = Some(yaw);
         ps.yaw = view_rad(yaw);
     }

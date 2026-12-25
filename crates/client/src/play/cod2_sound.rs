@@ -89,7 +89,7 @@ fn wire_ms(s: &str) -> i32 {
 /// runs; a bad index or argument count prints and plays nothing, as an
 /// empty slot does.
 pub fn sound_command(text: &str, cs: &ConfigStrings) -> Option<SoundCommand> {
-    let words = crate::console::shell::tokenize(text);
+    let words = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, text);
     let arg = |i: usize| words.get(i).map_or("", String::as_str);
     let atoi = |w: &str| {
         let t = w.trim_start();

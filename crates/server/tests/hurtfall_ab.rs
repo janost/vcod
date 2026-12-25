@@ -505,30 +505,27 @@ fn unpatched(bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
+/// The installs whose servers wrote the same `probe_useby` lines.
+const INSTALLS: [fn() -> Option<Pk3Fs>; 3] = [
+    vcod_common::testing::game_fs_11,
+    vcod_common::testing::game_fs_15,
+    vcod_common::testing::uo_fs,
+];
+
 /// `useBy` on a `trigger_once` spends it (`Use_Multi`, freed 150 ms on to
 /// the script), on a `trigger_multiple` or a `trigger_damage` notifies
 /// alone, and on a `func_static` toggles its link, which a `bulletTrace`
 /// sees (combat doc 5.9.3).
 #[test]
 fn use_by_runs_each_entity_s_use_like_retail() {
-    replay_alone(
-        vcod_common::testing::game_fs_11,
-        "tests/fixtures/triggers/mp_carentan-dm-useby.txt",
-        &[],
-        unpatched,
-    );
-    replay_alone(
-        vcod_common::testing::game_fs_15,
-        "tests/fixtures/triggers/mp_carentan-dm-useby-1.5.txt",
-        &[],
-        unpatched,
-    );
-    replay_alone(
-        vcod_common::testing::uo_fs,
-        "tests/fixtures/triggers/mp_carentan-dm-useby-uo.txt",
-        &[],
-        unpatched,
-    );
+    for fs in INSTALLS {
+        replay_alone(
+            fs,
+            "tests/fixtures/triggers/mp_carentan-dm-useby.txt",
+            &[],
+            unpatched,
+        );
+    }
 }
 
 /// The `-hurtlife` captures' entity lump edit: mp_carentan's one hurt
@@ -551,24 +548,14 @@ fn hurtlife_bsp(mut bytes: Vec<u8>) -> Vec<u8> {
 #[test]
 fn a_used_trigger_hurt_with_a_life_is_freed_like_retail() {
     const LIFE: &[(&str, &str)] = &[("probe_life", "1")];
-    replay_alone(
-        vcod_common::testing::game_fs_11,
-        "tests/fixtures/triggers/mp_carentan-dm-hurtlife.txt",
-        LIFE,
-        hurtlife_bsp,
-    );
-    replay_alone(
-        vcod_common::testing::game_fs_15,
-        "tests/fixtures/triggers/mp_carentan-dm-hurtlife-1.5.txt",
-        LIFE,
-        hurtlife_bsp,
-    );
-    replay_alone(
-        vcod_common::testing::uo_fs,
-        "tests/fixtures/triggers/mp_carentan-dm-hurtlife-uo.txt",
-        LIFE,
-        hurtlife_bsp,
-    );
+    for fs in INSTALLS {
+        replay_alone(
+            fs,
+            "tests/fixtures/triggers/mp_carentan-dm-hurtlife.txt",
+            LIFE,
+            hurtlife_bsp,
+        );
+    }
 }
 
 /// A script-spawned `func_bobbing` and `func_pendulum` used twice each:
@@ -578,24 +565,14 @@ fn a_used_trigger_hurt_with_a_life_is_freed_like_retail() {
 #[test]
 fn use_by_on_a_sine_mover_runs_use_binary_mover_like_retail() {
     const SINE: &[(&str, &str)] = &[("probe_sine", "1")];
-    replay_alone(
-        vcod_common::testing::game_fs_11,
-        "tests/fixtures/triggers/mp_carentan-dm-usesine.txt",
-        SINE,
-        unpatched,
-    );
-    replay_alone(
-        vcod_common::testing::game_fs_15,
-        "tests/fixtures/triggers/mp_carentan-dm-usesine-1.5.txt",
-        SINE,
-        unpatched,
-    );
-    replay_alone(
-        vcod_common::testing::uo_fs,
-        "tests/fixtures/triggers/mp_carentan-dm-usesine-uo.txt",
-        SINE,
-        unpatched,
-    );
+    for fs in INSTALLS {
+        replay_alone(
+            fs,
+            "tests/fixtures/triggers/mp_carentan-dm-usesine.txt",
+            SINE,
+            unpatched,
+        );
+    }
 }
 
 /// The `-usespawner` captures' entity lump edit: mp_carentan's

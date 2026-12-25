@@ -23,18 +23,11 @@ use vcod_common::material::Technique;
 type Allowed = (&'static str, fn(&str) -> bool, &'static str);
 
 /// Sets vcod deliberately draws unlike retail.
-const ALLOWED: &[Allowed] = &[
-    (
-        "ambient world",
-        |t| t == "wc_ambient_t0c0",
-        "vertcol_shaded_fog's lerp to materialColor is not drawn",
-    ),
-    (
-        "stub",
-        |t| t == "-",
-        "a material stub resolved from another zone is not loaded",
-    ),
-];
+const ALLOWED: &[Allowed] = &[(
+    "stub",
+    |t| t == "-",
+    "a material stub resolved from another zone is not loaded",
+)];
 
 /// One draw's facts, on an unpremultiplied colour.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -54,7 +47,7 @@ struct Draw {
     /// A distortion set bending the frame's copy.
     refract: bool,
     fog: bool,
-    /// `none`, `lightmap`, `model light`, `sky`, `water`, `material tint`.
+    /// `none`, `lightmap`, `model light`, `sky`, `water`.
     light: &'static str,
     /// A lit set's inputs past the colour map (`n0`, `s0`, `d0`), bound
     /// and read: the normal map, the specular map, the reflection probe
@@ -143,7 +136,6 @@ fn retail(m: &MapMaterial, lightmap: bool) -> Option<Draw> {
             Family::Lit => "model light",
             Family::Water => "water",
             _ if t == "mc_ambient_t0c0" => "model light",
-            _ if t == "wc_ambient_t0c0" => "material tint",
             _ => "none",
         },
         normal_map: inputs.normal,
@@ -381,13 +373,6 @@ fn cod4_material_census_draws_every_combination_as_retail() {
 /// past [`ALLOWED`]: none.
 const ENTITY_ALLOWED: &[Allowed] = &[];
 
-/// Effect sets the fx pass deliberately draws unlike retail.
-const FX_ALLOWED: &[Allowed] = &[(
-    "fx inverse add",
-    |t| t.contains("_add"),
-    "the fx pass draws (InvDestColor, One) as a plain add (cod4-effects.md 9)",
-)];
-
 /// What the fx pass draws an effect stage with ([`fx_stage_draw`]): the
 /// blend its [`FxBlend`] and `FX_VERT_TEX_ALPHA` amount to on an
 /// unpremultiplied colour, its alpha test, fog and feather.
@@ -398,14 +383,17 @@ fn fx_draw(sh: &Material) -> Option<Draw> {
     }
     let st = sh.stages.first()?;
     let (blend, flags) = fx_stage_draw(sh, st);
+    let inv_dst = blend == FxBlend::AddInvDst;
     let blend = match blend {
         FxBlend::Opaque => None,
         FxBlend::Add if flags & FX_VERT_TEX_ALPHA != 0 => Some(pair(W::SrcAlpha, W::One)),
         FxBlend::Add => Some(pair(W::One, W::One)),
         FxBlend::Screen => Some(pair(W::One, W::OneMinusSrc)),
+        FxBlend::AddInvDst => Some(pair(W::OneMinusDst, W::One)),
         FxBlend::Alpha => Some(pair(W::SrcAlpha, W::OneMinusSrcAlpha)),
     };
     Some(Draw {
+        premul: inv_dst && flags & FX_VERT_TEX_ALPHA != 0,
         blend,
         alpha_test: [
             (FX_VERT_ALPHA_GT0, "gt0"),
@@ -423,7 +411,6 @@ fn fx_draw(sh: &Material) -> Option<Draw> {
 /// The facts [`fx_draw`] compares, the rest at a constant.
 fn fx_facts() -> Draw {
     Draw {
-        premul: false,
         depth_write: false,
         two_sided: false,
         offset: 0,
@@ -474,6 +461,7 @@ fn fx_retail(m: &MapMaterial) -> Option<Draw> {
     let d = retail(m, false)?;
     Some(Draw {
         blend: d.blend,
+        premul: d.premul,
         alpha_test: d.alpha_test,
         fog: d.fog,
         feather: d.feather,
@@ -486,7 +474,7 @@ fn fx_retail(m: &MapMaterial) -> Option<Draw> {
 /// and knife models through the pipelines the view model and the
 /// entities draw with, and every effect element's through the fx pass, against what
 /// its state bits and pixel shader give. A difference fails unless
-/// [`ALLOWED`] (weapons) or [`FX_ALLOWED`] (effects) names its set.
+/// [`ALLOWED`] names a weapon's set.
 /// Needs `COD4_DIR`.
 #[test]
 fn cod4_weapon_and_effect_materials_draw_as_retail() {
@@ -543,24 +531,15 @@ fn cod4_weapon_and_effect_materials_draw_as_retail() {
             rows.entry((kind, set, want, got)).or_default().push(m.name);
         }
     }
-    let mut used = vec![false; FX_ALLOWED.len()];
     let mut failed = Vec::new();
     for ((kind, set, want, got), names) in &rows {
         let same = want == got;
-        let list: Vec<&Allowed> = if *kind == "weapon" {
-            ALLOWED.iter().chain(ENTITY_ALLOWED).collect()
-        } else {
-            FX_ALLOWED.iter().collect()
-        };
-        let allowed = (!same)
-            .then(|| list.iter().position(|(_, f, _)| f(set)))
+        let allowed = (!same && *kind == "weapon")
+            .then(|| ALLOWED.iter().chain(ENTITY_ALLOWED).find(|a| a.1(set)))
             .flatten();
-        if let (Some(i), "effect") = (allowed, *kind) {
-            used[i] = true;
-        }
         let mark = match (same, allowed) {
             (true, _) => "same".to_string(),
-            (false, Some(i)) => format!("allowed ({})", list[i].0),
+            (false, Some(a)) => format!("allowed ({})", a.0),
             (false, None) => "DIFFERS".to_string(),
         };
         println!(
@@ -577,9 +556,6 @@ fn cod4_weapon_and_effect_materials_draw_as_retail() {
         weapon.len(),
         effect.len()
     );
-    for (i, (name, _, _)) in FX_ALLOWED.iter().enumerate() {
-        assert!(used[i], "FX_ALLOWED entry {name} matches nothing");
-    }
     assert!(weapon.len() > 150 && effect.len() > 100);
     assert!(failed.is_empty(), "{failed:#?}");
 }

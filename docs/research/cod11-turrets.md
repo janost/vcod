@@ -1517,8 +1517,8 @@ other player's `pos.trTime`, `pos.trBase`, `pos.trDelta`, legs and torso
 anims, `eFlags`, `solid` and `eventSequence`. Captures carrying it:
 `mp_carentan-dm-turret-victim.txt` (1.1d, full-precision start; an older
 run is in git at 102ecab0), `-victim-15.txt` (1.5b), `-victim-uo.txt` (UO
-1.51b), and `-victim-ct.txt` (1.1d, `ct=` on every `!trace`, server log
-`-victim-ct-script.txt`).
+1.51b, in git at 3d5a0e8a4), and `-victim-ct.txt` (1.1d, `ct=` on every
+`!trace`, server log `-victim-ct-script.txt`).
 
 - VERIFIED, 102ecab0's `-victim.txt` lines 1078 and 1089: the target's
   `pos.trTime` reads 31932 on the wounding snapshot (31950) and 31998 on the
@@ -1528,10 +1528,10 @@ run is in git at 102ecab0), `-victim-15.txt` (1.5b), `-victim-uo.txt` (UO
   (1515, 1603) of every earlier line, `trDelta` (-30, -33, 0), `legsAnim` 94
   (`pb_combatrun_forward_loop`), `solid` 0. The kill's impact (line 1092) is
   (1514, 1609), the 12 capture's to the unit.
-- VERIFIED, `-victim-15.txt` lines 1065 and 1076 and `-victim-uo.txt` lines
-  1021 and 1031: the kill frame ran 50 ms of the target's cmds, `trBase`
-  (1513, 1601), `trDelta` (-36, -40, 0), the run anim, `solid` 0. 1.5b's kill
-  impact (line 1079) is (1516, 1611).
+- VERIFIED, `-victim-15.txt` lines 1065 and 1076 and 3d5a0e8a4's
+  `-victim-uo.txt` lines 1021 and 1031: the kill frame ran 50 ms of the
+  target's cmds, `trBase` (1513, 1601), `trDelta` (-36, -40, 0), the run anim,
+  `solid` 0. 1.5b's kill impact (line 1079) is (1516, 1611).
 - VERIFIED, all three wound snapshots: `trDelta` reads (0, 0, 0) on the
   snapshot of the round that knocked the target back; the knockback shows on
   the next. INFERRED: the entity state is the copy the target's own
@@ -1770,8 +1770,8 @@ a gdb that only reads: after `trap_DObjGetMatrixArray` in
 `G_DObjGetLocalTagMatrix` (1.5b `game.mp` 0x6c95b, UO 0x79188: the
 matrix array and the bone) and after the fire's muzzle stores (1.5b
 0x51289, UO 0x5aa90). Kept as `vcod-common`'s
-`tests/fixtures/skel11/mp_carentan-turret-gun-15-gdb.txt` and
-`-uo-gdb.txt`, five distinct aims each, identical on the two servers.
+`tests/fixtures/skel11/mp_carentan-turret-gun-15-gdb.txt`, five distinct
+aims, identical on the two servers.
 
 - VERIFIED, `game.mp.uo.i386.so` `G_DObjGetWorldTagMatrix` (0x791a0):
   `G_DObjGetLocalTagMatrix` (0x79135: `trap_DObjGetBoneIndex`,

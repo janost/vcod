@@ -61,7 +61,6 @@ mod head_icon;
 mod hud;
 mod hud_text;
 mod input_events;
-mod legs_probe;
 mod light_flare;
 mod lightmap_blocks;
 mod live_frame;
@@ -82,7 +81,6 @@ mod screen_blend;
 mod screenshot;
 mod session;
 mod shadows;
-mod shock_probe;
 mod sky;
 mod soft_particles;
 mod ssao;
@@ -195,9 +193,6 @@ struct Args {
     /// iwds over the stock ones. A joined server's own `fs_game` wins.
     #[arg(long)]
     fs_game: Option<String>,
-    /// Spawn as a soldier and walk (first person) instead of flying
-    #[arg(long)]
-    walk: bool,
     /// Fly mode (`vcod <map>`): start at "x y z yaw [pitch]", the order and
     /// degrees the F3 overlay's camera line prints, instead of the first spawn
     #[arg(long, value_name = "X Y Z YAW [PITCH]", allow_hyphen_values = true, requires = "map",
@@ -276,11 +271,10 @@ struct Args {
 }
 
 /// The flags only some games read, by clap id, and those games.
-const GAME_FLAGS: [(&str, &[vcod_common::game::Game]); 9] = {
+const GAME_FLAGS: [(&str, &[vcod_common::game::Game]); 8] = {
     use vcod_common::game::Game::{Cod1, Cod2, Cod4};
     [
         ("vanilla", &[Cod1]),
-        ("walk", &[Cod1]),
         ("list", &[Cod1]),
         ("mod_dir", &[Cod1, Cod2]),
         ("weapon", &[Cod1, Cod2]),
@@ -384,7 +378,8 @@ impl MapSource {
 enum Phase {
     Connecting,
     Loading {
-        loader: loading::MapLoader,
+        /// Boxed to keep the variants a similar size.
+        loader: Box<loading::MapLoader>,
     },
     /// Boxed to keep the variants a similar size.
     Live(Box<LivePhase>),
@@ -527,45 +522,13 @@ enum Mode {
         /// Boxed to keep the variants a similar size.
         join: Box<play::join::Join>,
     },
-    Walk {
-        /// Boxed to keep the variants a similar size.
-        world: Box<collision::CollisionWorld>,
-        /// Boxed to keep the variants a similar size.
-        ps: Box<pmove::PlayerState>,
-        input: pmove::PmInput,
-        /// The binds' held keys and kept stance, folded into `input` each
-        /// frame. Boxed to keep the variants a similar size.
-        keys: Box<offline_binds::OfflineKeys>,
-        /// `None` when the anims failed to load; the viewmodel then draws
-        /// statically. Boxed to keep the variants a similar size.
-        view_weapon: Option<Box<viewmodel::ViewWeapon>>,
-        /// Minimal configstring table so weapon cues resolve through the same
-        /// path as `--connect`: CS 7 carries [`WALK_LOADOUT`].
-        configstrings: Vec<String>,
-        /// Active index into [`WALK_LOADOUT`].
-        weapon_slot: usize,
-        /// Rounds behind the clip; refilled per weapon from its file.
-        reserve: u32,
-        /// A weapon bind's pick, latched until the next redraw loads it.
-        switch_to: Option<usize>,
-        /// Rigs already loaded, so switching back to a weapon is a lookup.
-        rigs: viewmodel::RigCache,
-        /// Press edges latched until the next redraw; `ads_held`/`fire_held`
-        /// are level, read off `keys` each frame.
-        fire_edge: bool,
-        fire_held: bool,
-        reload_edge: bool,
-        ads_held: bool,
-        /// The gun's sway, which a scope overlay is centred on.
-        gun_aim: hud::scope::GunAim,
-    },
 }
 
 impl Mode {
     /// `vid_restart` leaves the offline viewer's sounds playing; a game
     /// (CoD1, or CoD2 in docs/research/cod2-sound.md section 9) stops them.
     fn keeps_sounds_on_vid_restart(&self) -> bool {
-        matches!(self, Mode::Fly(_) | Mode::Walk { .. })
+        matches!(self, Mode::Fly(_))
     }
 
     /// No game's frame runs, so nothing in it steps the audio: the menus,
@@ -574,24 +537,10 @@ impl Mode {
         match self {
             Mode::Idle => true,
             Mode::Online { phase, .. } => !matches!(phase, Phase::Live(_)),
-            Mode::Fly(_) | Mode::Cod2(_) | Mode::Walk { .. } => false,
+            Mode::Fly(_) | Mode::Cod2(_) => false,
         }
     }
 }
-
-/// The walk-mode arsenal, picked by `weaponslot N` and the weapon cycle:
-/// every retail archetype (semi pistol, full-auto SMGs, auto rifle,
-/// big-clip bolt rifle) plus kar98k as the baseline and its scoped twin.
-/// Files carry `semiAuto`, `startAmmo`, `adsBobFactor`.
-const WALK_LOADOUT: [&str; 7] = [
-    "colt_mp",
-    "thompson_mp",
-    "mp40_mp",
-    "mp44_mp",
-    "enfield_mp",
-    "kar98k_mp",
-    "kar98k_sniper_mp",
-];
 
 /// The free camera's frame once its view is set, `Mode::Fly`'s and
 /// `Mode::Cod2`'s alike: the listener, the effects' step and draw, CoD2's
@@ -721,7 +670,7 @@ fn hud_lines(
     mode: &Mode,
     // `Mode::Cod2`'s camera tag: the game the session plays.
     cam_tag: &str,
-    // The online entity scene; fly/walk have none.
+    // The online entity scene; fly has none.
     scene: Option<&entities::EntityScene>,
     stats: &hud_text::HudStats,
     // (build_instances, render, fx step+build_quads) ms
@@ -815,14 +764,6 @@ fn hud_lines(
         Mode::Idle => {}
         Mode::Fly(cam) => lines.push(cam_line("fly", cam.pos, cam.yaw, cam.pitch)),
         Mode::Cod2(cam) => lines.push(cam_line(cam_tag, cam.pos, cam.yaw, cam.pitch)),
-        Mode::Walk { ps, .. } => {
-            lines.push(cam_line("walk", ps.origin, ps.yaw, ps.pitch));
-            lines.push(format!(
-                "vel {:4.0}  ground {}",
-                ps.velocity.length(),
-                ps.on_ground as u8
-            ));
-        }
         Mode::Online {
             net,
             cam,
@@ -946,10 +887,9 @@ fn run() -> Result<()> {
     }
     // Where a CoD4 join reads and writes its profile's stats.
     play::cod4_profile::set_context(&args.game_dir, "");
-    // `vcod <map>` on CoD2 flies over it: no walk, server, probe or list.
+    // `vcod <map>` on CoD2 flies over it: no server, probe or list.
     let cod2_fly = game == Game::Cod2
         && args.map.is_some()
-        && !args.walk
         && args.connect.is_none()
         && args.net_probe.is_none()
         && !args.list;
@@ -957,22 +897,17 @@ fn run() -> Result<()> {
     // or a server (play::cod4) over the map its gamestate names.
     let cod4_watch = game == Game::Cod4
         && (args.capture.is_some() || args.connect.is_some())
-        && !args.walk
         && args.net_probe.is_none()
         && !args.list;
     let cod4_fly = game == Game::Cod4
         && args.map.is_some()
-        && !args.walk
         && !cod4_watch
         && args.net_probe.is_none()
         && !args.list;
     // `--connect` to a CoD2 server spectates or plays (play::cod2), drawn
     // in fly mode.
-    let cod2_connect = game == Game::Cod2
-        && args.connect.is_some()
-        && args.net_probe.is_none()
-        && !args.walk
-        && !args.list;
+    let cod2_connect =
+        game == Game::Cod2 && args.connect.is_some() && args.net_probe.is_none() && !args.list;
     if game == Game::Cod2
         && let Some(path) = &args.probe_demo
     {
@@ -1022,16 +957,14 @@ fn run() -> Result<()> {
         && args.map.is_none()
         && args.connect.is_none()
         && args.net_probe.is_none()
-        && !args.walk
         && !args.list;
-    // `--walk` and `--list` are refused by then (`GAME_FLAGS`).
+    // `--list` is refused by then (`GAME_FLAGS`).
     let cod2 = cod2_fly || cod2_connect || cod2_menu;
     // Bare `vcod` on a CoD4 install opens 1.7's main menu (cod4_front).
     let cod4_menu = game == Game::Cod4
         && args.map.is_none()
         && !cod4_watch
         && args.net_probe.is_none()
-        && !args.walk
         && !args.list;
 
     let dir = args.game_dir.join(&args.mod_dir);
@@ -1104,7 +1037,7 @@ fn run() -> Result<()> {
         (None, Some(d)) => d.join(CONFIG_FILE),
         (None, None) => dir.join(CONFIG_FILE),
     };
-    let mut shell = console::shell::Shell::new();
+    let mut shell = console::shell::Shell::of(game);
     let retail_config = cod4_profile
         .as_ref()
         .map(|d| d.join("config_mp.cfg"))
@@ -1192,7 +1125,6 @@ fn run() -> Result<()> {
         (None, Some(addr)) => {
             let server = addr.clone();
             let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
-            let name = shell.cvar("name").unwrap_or("vcod").to_string();
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
             // 1.7's (cod4-handshake.md 11).
             let allow = shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
@@ -1200,8 +1132,7 @@ fn run() -> Result<()> {
             let join = cod4_loading::Loader::start(cod4_loading::JoinArgs {
                 addr,
                 server,
-                name,
-                password: shell.cvar("password").unwrap_or("").to_string(),
+                info: shell.userinfo(),
                 join: play::cod4_menus::Join {
                     team: args.team.clone(),
                     class: args.class.clone(),
@@ -1227,7 +1158,7 @@ fn run() -> Result<()> {
         None => None,
     };
 
-    // Fly and walk need their map up front; online learns it from the
+    // Fly needs its map up front; online learns it from the
     // server inside the loop and loads through the same path as a map change.
     // With neither, the window opens on the console.
     // A CoD2 `--connect` loads its map once the window's connect has the
@@ -1301,16 +1232,6 @@ fn run() -> Result<()> {
         None
     };
 
-    let mut rigs = viewmodel::RigCache::default();
-    let (viewmodel, view_weapon) = if args.walk && local.is_some() {
-        rigs.load(&fs, "kar98k_mp", None).unwrap_or_else(|| {
-            log::warn!("no viewmodel; walking without one");
-            (Arc::from([]), None)
-        })
-    } else {
-        (Arc::from([]), None)
-    };
-
     let hud = if net_client.is_some() {
         match hud::Hud::new(&fs) {
             Ok(hud) => Some(hud),
@@ -1322,7 +1243,7 @@ fn run() -> Result<()> {
     } else {
         None
     };
-    // Fly and walk have no aliases, but `.efx` spawns carry cues and need a listener.
+    // Fly has no aliases, but `.efx` spawns carry cues and need a listener.
     let audio_opts = audio::AudioOpts {
         enabled: !args.no_audio,
         volume: shell.cvar_f32("mss_volume"),
@@ -1391,30 +1312,24 @@ fn run() -> Result<()> {
             false => format!("ambient_{map}"),
         };
         audio.set_ambient(&fs, Some(&ambient));
-        let mode = if args.walk {
-            walk_mode(&map, &bsp, &fs, view_weapon, rigs)?
-        } else {
-            let spawn = match &cod4_map {
-                Some(c) => Some(c.spawn),
-                None => bsp::find_spawn(&bsp.entities),
-            };
-            let cam = match (args.pos.clone(), spawn) {
-                (Some(cam), _) => cam,
-                (None, Some((origin, yaw))) => {
-                    FlyCamera::new(Vec3::from(origin) + Vec3::Z * 60.0, yaw)
-                }
-                (None, None) => {
-                    let (min, max) = mesh::map_bounds(&bsp);
-                    let center = (Vec3::from(min) + Vec3::from(max)) * 0.5;
-                    log::warn!("no player spawn found, starting at the center of the map");
-                    FlyCamera::new(center, 0.0)
-                }
-            };
-            // A watched CoD4 session drives the camera.
-            match cod4_session.is_some() {
-                true => Mode::Cod2(cam),
-                false => Mode::Fly(cam),
+        let spawn = match &cod4_map {
+            Some(c) => Some(c.spawn),
+            None => bsp::find_spawn(&bsp.entities),
+        };
+        let cam = match (args.pos.clone(), spawn) {
+            (Some(cam), _) => cam,
+            (None, Some((origin, yaw))) => FlyCamera::new(Vec3::from(origin) + Vec3::Z * 60.0, yaw),
+            (None, None) => {
+                let (min, max) = mesh::map_bounds(&bsp);
+                let center = (Vec3::from(min) + Vec3::from(max)) * 0.5;
+                log::warn!("no player spawn found, starting at the center of the map");
+                FlyCamera::new(center, 0.0)
             }
+        };
+        // A watched CoD4 session drives the camera.
+        let mode = match cod4_session.is_some() {
+            true => Mode::Cod2(cam),
+            false => Mode::Fly(cam),
         };
         (
             mode,
@@ -1441,7 +1356,6 @@ fn run() -> Result<()> {
         title,
         world,
         mode,
-        viewmodel,
         hud,
         cod4_fly,
         cod4_loading,
@@ -2457,67 +2371,6 @@ fn loading_text(map: &str, progress: Option<loading::Progress>) -> String {
     }
 }
 
-fn walk_mode(
-    map: &str,
-    bsp: &MapWorld,
-    fs: &Pk3Fs,
-    view_weapon: Option<Box<viewmodel::ViewWeapon>>,
-    rigs: viewmodel::RigCache,
-) -> Result<Mode> {
-    let Some((origin, yaw)) = bsp::find_spawn(&bsp.entities) else {
-        bail!("map {map} has no player spawn; run without --walk to fly");
-    };
-    let world =
-        collision::CollisionWorld::try_with_statics(bsp, &props::static_models(fs, &bsp.entities))
-            .with_context(|| format!("cannot load map '{map}'"))?;
-    if world.brushes.is_empty() && world.tris.is_empty() {
-        bail!("no collidable geometry in {map}; run without --walk to fly");
-    }
-
-    let mut ps = pmove::PlayerState::spawn(Vec3::from(origin) + Vec3::Z * 2.0, yaw);
-    let drop = world.box_trace(
-        ps.origin,
-        ps.origin - Vec3::Z * 4096.0,
-        ps.mins(),
-        ps.maxs(),
-    );
-    if drop.startsolid {
-        // CoD spawns anyway; pmove usually pushes out of solid in the first frames.
-        log::warn!("spawn point is inside solid geometry, spawning there anyway");
-    } else if drop.fraction < 1.0 {
-        ps.origin = drop.endpos;
-    } else {
-        log::warn!("no ground within 4096 units below the spawn point");
-    }
-
-    let mut configstrings = vec![String::new(); 8];
-    // `entityState.weapon` is 1-based into CS 7; walk mode carries the loadout.
-    configstrings[7] = WALK_LOADOUT.join(" ");
-    let start_slot = WALK_LOADOUT
-        .iter()
-        .position(|&w| w == "kar98k_mp")
-        .unwrap_or(0);
-    let reserve = view_weapon.as_ref().map_or(0, |w| w.def.start_ammo);
-
-    Ok(Mode::Walk {
-        world: Box::new(world),
-        ps: Box::new(ps),
-        input: pmove::PmInput::default(),
-        keys: Box::default(),
-        view_weapon,
-        configstrings,
-        weapon_slot: start_slot,
-        reserve,
-        switch_to: None,
-        rigs,
-        fire_edge: false,
-        fire_held: false,
-        reload_edge: false,
-        ads_held: false,
-        gun_aim: hud::scope::GunAim::default(),
-    })
-}
-
 struct App {
     title: String,
     world: Option<World>,
@@ -2552,8 +2405,7 @@ struct App {
     key_releases: Vec<console::shell::Effect>,
     mode: Mode,
     viewmodel: Arc<[model::Model]>,
-    /// The fly camera's binds (`offline_binds::fly`); walk keeps its own
-    /// in `Mode::Walk`.
+    /// The fly camera's binds (`offline_binds::fly`).
     input: offline_binds::OfflineKeys,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
@@ -2862,13 +2714,6 @@ impl App {
                 let (mlook, strafe) = input.mlook_strafe();
                 input.mouse_move(look.moves(dx, dy, zoom, mounted, mlook, strafe));
             }
-            Mode::Walk { ps, .. } => {
-                // the same turn and pitch clamp as FlyCamera::look
-                let [pitch, yaw] = look.degrees(dx, dy, 1.0, false);
-                ps.yaw += yaw.to_radians();
-                ps.pitch =
-                    (ps.pitch - pitch.to_radians()).clamp(camera::PITCH_MIN, camera::PITCH_MAX);
-            }
         }
     }
 
@@ -2958,16 +2803,6 @@ impl App {
                 self.session.release_keys();
             }
             Mode::Online { input, .. } => input.release_all(),
-            Mode::Walk {
-                keys,
-                fire_edge,
-                reload_edge,
-                ..
-            } => {
-                keys.release_all();
-                *fire_edge = false;
-                *reload_edge = false;
-            }
         }
         if let Some(hud) = &mut self.hud {
             hud.scoreboard.hide();
@@ -3099,15 +2934,15 @@ impl App {
             // CoD2's UI comes back closed too (cod2-sound.md section 9).
             Mode::Online { .. } | Mode::Cod2(_) => self.after_menu(),
             Mode::Idle => self.enter_menu(None),
-            Mode::Fly(_) | Mode::Walk { .. } => {}
+            Mode::Fly(_) => {}
         }
     }
 
     /// The main menu, or the error popup over it when `error` says why the
     /// game ended. The map set is the `menu` one too while no game is up.
-    fn enter_menu(&mut self, error: Option<&str>) {
+    fn enter_menu(&mut self, error: Option<(&str, bool)>) {
         self.leave_cod4();
-        if self.enter_cod4_menu(error.map(|e| (e, false))) {
+        if self.enter_cod4_menu(error) {
             return;
         }
         self.audio.on_gamestate("menu");
@@ -3115,7 +2950,7 @@ impl App {
         hud::font::set_front_end_colours(&self.fs, &|n| shell.cvar(n).map(str::to_string));
         let mut out = Vec::new();
         match error {
-            Some(e) => self.ui.show_error(e, &self.shell, &mut out),
+            Some((e, _)) => self.ui.show_error(e, &self.shell, &mut out),
             None => self.ui.open_main(&self.shell, &mut out),
         }
         self.ui_pending.extend(out);
@@ -3355,52 +3190,19 @@ impl App {
         self.apply(event_loop, effects);
     }
 
-    /// A `+button` bind's edge offline: the fly camera's keys (a session
-    /// that leaves the bind, as a CoD4 capture does, flies by them too), or
-    /// walk's.
-    fn offline_button(&mut self, action: play::input::Action, down: bool) {
-        use play::input::Action;
+    /// `IN_CenterView` (CoDMP.exe 0x40ab60, Mac 0x1875f0, iw3mp.exe
+    /// 0x462d10): the view's pitch goes to 0.
+    fn center_view(&mut self) {
         match &mut self.mode {
-            Mode::Walk {
-                keys,
-                fire_edge,
-                reload_edge,
-                ..
-            } => {
-                let was = keys.key(action, down);
-                if down && !was {
-                    match action {
-                        Action::Attack => *fire_edge = true,
-                        Action::Reload => *reload_edge = true,
-                        _ => {}
-                    }
-                }
+            Mode::Online { input, net, .. } => {
+                let delta = net
+                    .snapshots()
+                    .newest()
+                    .map_or(0, |s| s.ps.get(net.protocol(), PsField::DeltaAngles0));
+                input.center_view(delta);
             }
-            _ => {
-                self.input.key(action, down);
-            }
-        }
-    }
-
-    /// A one-shot bind offline: the stance and sight ones, and walk's
-    /// weapon picks.
-    fn offline_impulse(&mut self, action: play::input::Action) {
-        match &mut self.mode {
-            Mode::Walk {
-                keys,
-                weapon_slot,
-                switch_to,
-                ..
-            } => {
-                if let Some(pick) = offline_binds::impulse(keys, action) {
-                    let len = WALK_LOADOUT.len();
-                    let from = switch_to.filter(|&s| s < len).unwrap_or(*weapon_slot);
-                    *switch_to = Some(pick.index(from, len));
-                }
-            }
-            _ => {
-                offline_binds::impulse(&mut self.input, action);
-            }
+            Mode::Cod2(cam) => cam.pitch = 0.0,
+            Mode::Idle | Mode::Fly(_) => {}
         }
     }
 
@@ -3490,24 +3292,21 @@ impl App {
                     _ => console::log::print(&format!("Unknown command \"{word}\"")),
                 },
                 Effect::Button(action, down) if !matches!(self.mode, Mode::Online { .. }) => {
-                    self.offline_button(action, down)
+                    self.input.key(action, down);
                 }
                 Effect::Impulse(action) if !matches!(self.mode, Mode::Online { .. }) => {
-                    self.offline_impulse(action)
+                    self.input.stance_or_sight(action);
                 }
                 Effect::Button(action, down) => {
                     let freelook = self.shell.cvar_f32("cl_freelook") as i32 != 0;
-                    if let Mode::Online { input, net, .. } = &mut self.mode {
+                    if let Mode::Online { input, .. } = &mut self.mode {
                         input.key(action, down);
                         if action == play::input::Action::MLook && !down && !freelook {
-                            let delta = net
-                                .snapshots()
-                                .newest()
-                                .map_or(0, |s| s.ps.get(net.protocol(), PsField::DeltaAngles0));
-                            input.center_view(delta);
+                            self.center_view();
                         }
                     }
                 }
+                Effect::CenterView => self.center_view(),
                 Effect::Impulse(action) => {
                     if let Mode::Online { input, net, .. } = &mut self.mode {
                         // A held board takes both first (cgame 0x30038040).
@@ -4311,6 +4110,12 @@ impl App {
     /// reaches `com_errorMessage` (CoDMP.exe 0x435a40,
     /// docs/research/cod11-front-end.md section 15).
     fn disconnect(&mut self, reason: Option<String>) {
+        self.end_game(reason, false);
+    }
+
+    /// [`Self::disconnect`], `notice` titling a CoD4 reason as the server's
+    /// notice.
+    fn end_game(&mut self, reason: Option<String>, notice: bool) {
         if reason.is_none() {
             self.lookup = None;
         }
@@ -4354,7 +4159,7 @@ impl App {
         self.mode = Mode::Idle;
         self.set_grab(false);
         self.set_title(version_tag());
-        self.enter_menu(reason.as_deref());
+        self.enter_menu(reason.as_deref().map(|r| (r, notice)));
     }
 
     /// Off a server's pure list at a disconnect. `CL_Disconnect` leaves
@@ -4714,7 +4519,7 @@ impl App {
         } = match done {
             Ok(j) => j,
             Err(e) => {
-                self.cod4_join_failed(&format!("{e:#}"));
+                self.cod4_join_ended(Some(format!("{e:#}")));
                 return Ok(());
             }
         };
@@ -5605,6 +5410,36 @@ mod tests {
         (app, server)
     }
 
+    #[test]
+    fn centerview_levels_every_games_view() {
+        let (mut app, _server) = app_in_game();
+        let press = |app: &mut App| {
+            app.shell.execute("bind K centerview");
+            let effects = app.shell.key_event("K", true);
+            assert_eq!(effects, [console::shell::Effect::CenterView]);
+            app.center_view();
+        };
+        let pitch = |app: &mut App| match &mut app.mode {
+            Mode::Online { input, .. } => input.build(100, &Default::default()).angles[0],
+            _ => unreachable!(),
+        };
+        if let Mode::Online { input, .. } = &mut app.mode {
+            input.mouse([20.0, 0.0]);
+        }
+        assert_ne!(pitch(&mut app), 0);
+        press(&mut app);
+        assert_eq!(pitch(&mut app), 0, "CoD1 and UO");
+
+        let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
+        (cam.pitch, cam.yaw) = (0.3, 1.0);
+        app.mode = Mode::Cod2(cam);
+        press(&mut app);
+        let Mode::Cod2(cam) = &app.mode else {
+            unreachable!()
+        };
+        assert_eq!((cam.pitch, cam.yaw), (0.0, 1.0), "CoD2 and CoD4");
+    }
+
     /// Turns the boundary on for one test's thread.
     fn contained(app: &mut App, f: impl FnOnce(&mut App)) -> bool {
         vcod_common::contain::enable();
@@ -5713,6 +5548,36 @@ mod tests {
         let told = app.told.pop_front().unwrap();
         assert!(told.starts_with("The server stopped: "), "{told}");
         assert!(told.contains(" Full log: "), "{told}");
+
+        // Dedicated No's server that ends under its game.
+        use vcod_common::game::Game;
+        for (game, notice) in [(Game::Cod1, false), (Game::Cod4, false), (Game::Cod4, true)] {
+            let mut app = bare_app(game);
+            if game == Game::Cod4 {
+                app.cod4_join_ended(None);
+            }
+            launch(&mut app);
+            let server = app.server_process.as_mut().unwrap();
+            server.joined = true;
+            let until = Instant::now() + std::time::Duration::from_secs(20);
+            while server.exited().is_none() && Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            match (game, notice) {
+                (_, true) => app.end_game(Some("timed out".into()), true),
+                (Game::Cod4, _) => app.cod4_join_ended(Some("timed out".into())),
+                _ => app.disconnect(Some("timed out".into())),
+            }
+            let shown = match app.session.cod4_front_mut() {
+                Some(f) => f.menus.ui.dvars.get("com_errormessage").cloned(),
+                None => app.ui.cvar("com_errorMessage", &app.shell),
+            }
+            .unwrap();
+            assert!(
+                shown.starts_with("timed out (vcod-server exit") && shown.contains(", see "),
+                "{game:?}: {shown}"
+            );
+        }
     }
 
     /// A CoD2 join's connect screen: the address and the way out over

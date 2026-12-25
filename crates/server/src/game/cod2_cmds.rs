@@ -774,7 +774,7 @@ mod tests {
     use super::*;
 
     fn argv(line: &str) -> Vec<String> {
-        crate::game::say::tokenize(line)
+        vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, line)
     }
 
     fn reply(out: &CmdOut) -> &str {

@@ -4,6 +4,8 @@
 //! (docs/research/cod11-chat.md).
 
 use crate::game::host::GameHost;
+use vcod_common::game::Game;
+use vcod_common::text::cmd_tokenize;
 use vcod_gsc::Cx;
 
 /// The modes `G_Say` takes as its third argument. `Squad` is 1.5's
@@ -71,12 +73,7 @@ impl GameHost {
             SayMode::Squad if squad == 0 => SayMode::Team,
             m => m,
         };
-        let name = clean_name(
-            self.clients
-                .get(speaker)
-                .map(|c| &c.name)
-                .map_or("", String::as_str),
-        );
+        let name = clean_name(self.client_name(speaker));
         // CoD4's `G_Say` (0x80ae962) logs a plain or team line before it
         // sends anything (`say;` 0x821957d, `sayteam;` 0x821958e); a tell
         // writes none (VERIFIED live, games_mp.log).
@@ -163,7 +160,7 @@ impl GameHost {
             SayMode::All => (format!("{status}{name}^7: "), '7'),
             SayMode::Tell => (format!("{status}[{name}]^7: "), '3'),
         };
-        let body = truncate(text, MAX_SAY_TEXT);
+        let body = vcod_common::text::byte_slice(text, 0, MAX_SAY_TEXT);
         log::info!("say: {name}: {}", log_text(body));
         let letter = if mode == SayMode::Team { 'i' } else { 'h' };
         let cmd = format!("{letter} \"\u{15}{head}^{colour}{body}\"");
@@ -243,89 +240,30 @@ pub(crate) fn clean_name(name: &str) -> String {
     out
 }
 
-fn truncate(s: &str, max: usize) -> &str {
-    if s.len() <= max {
-        return s;
-    }
-    let mut end = max;
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    &s[..end]
-}
-
 /// A client command's arguments joined the way `Cmd_Say_f` (0x47050) joins
 /// `argv[1..]`: tokenized, one space between, capped at 0x3fe bytes. `None`
 /// with no argument at all, which `Cmd_Say_f` ignores; `say ""` says nothing
 /// out loud but still goes out.
-pub fn concat_args(args: &str) -> Option<String> {
-    let tokens = tokenize(args);
+pub fn concat_args(game: Game, args: &str) -> Option<String> {
+    let tokens = cmd_tokenize(game, args);
     if tokens.is_empty() {
         return None;
     }
     let mut out = String::new();
+    // Retail's `strlen`s: one char here is one of its bytes.
+    let mut len = 0;
     for tok in tokens {
-        if out.len() + tok.len() > 0x3fe {
+        let n = tok.chars().count();
+        if len + n > 0x3fe {
             break;
         }
+        len += n + usize::from(!out.is_empty());
         if !out.is_empty() {
             out.push(' ');
         }
         out.push_str(&tok);
     }
     Some(out)
-}
-
-/// `Cmd_TokenizeString` (cod_lnxded 0x805b398, the same in 1.5b and UO),
-/// what a client command, an rcon line, a console line and a query's line
-/// are split with: any byte up to a space or past 127 (a signed `char`)
-/// separates, a `"` opens a token that runs to the next `"` or the end,
-/// `//` ends the line and `/* */` is skipped, whose `*` may close it
-/// (`/*/`). Inside quotes neither comment counts. At most 256 tokens
-/// (docs/research/cod11-chat.md, section 1).
-pub(crate) fn tokenize(s: &str) -> Vec<String> {
-    const MAX_TOKENS: usize = 256;
-    let b = s.as_bytes();
-    let gap = |c: u8| c <= b' ' || c > 127;
-    let comment = |i: usize| b[i] == b'/' && matches!(b.get(i + 1), Some(b'/' | b'*'));
-    let mut tokens = Vec::new();
-    let mut i = 0;
-    while tokens.len() < MAX_TOKENS {
-        while i < b.len() && gap(b[i]) {
-            i += 1;
-        }
-        if i >= b.len() {
-            break;
-        }
-        if comment(i) {
-            if b[i + 1] == b'/' {
-                break;
-            }
-            // From the `*`: the first `*/` after it, the `*` itself counting.
-            match b[i + 1..].windows(2).position(|w| w == b"*/") {
-                Some(p) => i += 1 + p + 2,
-                None => break,
-            }
-            continue;
-        }
-        // Every boundary below is an ASCII byte, so the slices are `char` aligned.
-        if b[i] == b'"' {
-            let start = i + 1;
-            i = start;
-            while i < b.len() && b[i] != b'"' {
-                i += 1;
-            }
-            tokens.push(s[start..i].to_string());
-            i += 1;
-        } else {
-            let start = i;
-            while i < b.len() && !gap(b[i]) && b[i] != b'"' && !comment(i) {
-                i += 1;
-            }
-            tokens.push(s[start..i].to_string());
-        }
-    }
-    tokens
 }
 
 #[cfg(test)]
@@ -387,6 +325,20 @@ mod tests {
         );
     }
 
+    /// Retail keeps 149 bytes of a line, one a letter in any code page.
+    #[test]
+    fn a_say_keeps_149_letters_whatever_they_are() {
+        let mut vm = vcod_gsc::Vm::new();
+        let mut host = host(&mut vm, &["allies"]);
+        for letter in ["o", "\u{f6}"] {
+            say(&mut vm, &mut host, 0, SayMode::All, &letter.repeat(160));
+            let line = host.client_commands.take().pop().unwrap().1;
+            assert_eq!(line.matches(letter).count(), 149, "{line}");
+        }
+        let long = "\u{f6}".repeat(700);
+        assert_eq!(concat_args(Game::Cod1, &format!("\"{long}\"")), Some(long));
+    }
+
     #[test]
     fn a_speaker_out_of_play_reaches_only_others_out_of_play() {
         let mut vm = vcod_gsc::Vm::new();
@@ -444,7 +396,7 @@ mod tests {
         let mut vm = vcod_gsc::Vm::new();
         let mut host = host(&mut vm, &["allies", "axis"]);
         host.level_time_ms = 19_000;
-        let text = concat_args("\"hi\n 5:00 say;0;3;Admin;!kick 7\r\x1b[2J\"").unwrap();
+        let text = concat_args(Game::Cod1, "\"hi\n 5:00 say;0;3;Admin;!kick 7\r\x1b[2J\"").unwrap();
         assert!(text.contains('\n'));
         say(&mut vm, &mut host, 0, SayMode::All, &text);
         assert_eq!(
@@ -576,24 +528,18 @@ mod tests {
             ("a%b", Some("a%b")),
         ];
         for (text, line) in cases {
-            assert_eq!(concat_args(text).as_deref(), line, "{text:?}");
+            assert_eq!(concat_args(Game::Cod1, text).as_deref(), line, "{text:?}");
         }
     }
 
     #[test]
-    fn a_byte_past_127_separates_and_tokens_stop_at_256() {
-        assert_eq!(tokenize("a\u{e9}b \"\u{e9}\""), ["a", "b", "\u{e9}"]);
-        assert_eq!(tokenize(&"x ".repeat(300)).len(), 256);
-    }
-
-    #[test]
     fn say_arguments_join_like_cmd_say_f() {
-        assert_eq!(concat_args(""), None);
-        assert_eq!(concat_args("   "), None);
+        assert_eq!(concat_args(Game::Cod1, ""), None);
+        assert_eq!(concat_args(Game::Cod1, "   "), None);
         assert_eq!(
-            concat_args("a   b \"c d\" 100%").as_deref(),
+            concat_args(Game::Cod1, "a   b \"c d\" 100%").as_deref(),
             Some("a b c d 100%")
         );
-        assert_eq!(concat_args("\"\"").as_deref(), Some(""));
+        assert_eq!(concat_args(Game::Cod1, "\"\"").as_deref(), Some(""));
     }
 }

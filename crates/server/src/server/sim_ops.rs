@@ -355,10 +355,6 @@ pub(super) fn mirror_roster(clients: &[Option<Client>], rt: &mut script::ScriptR
         h.roster = roster.next().flatten();
         if let Some(c) = clients.get(slot) {
             h.addr = c.as_ref().map(|c| c.link.addr.ip());
-            h.name.clear();
-            if let Some(c) = c {
-                h.name.push_str(&c.name);
-            }
         }
     }
 }
@@ -407,7 +403,7 @@ pub(super) fn mirror_for_callback(
     // What `cloneplayer` and the dropped cook read.
     rt.set_client_entity_state(slot, Some(sim.to_entity(proto, slot, st)));
     rt.set_client_grenade_ms(slot, sim.ps.grenade_time_left_ms);
-    rt.set_client_height(slot, sim.box_height());
+    rt.set_client_box_and_eye(slot, sim);
     // What `dropItem` hands the dropped weapon, and where it starts.
     rt.set_client_ammo(slot, sim.ps.ammo, sim.ps.ammoclip);
     rt.set_client_dobj(slot, sim.dobj(slot));

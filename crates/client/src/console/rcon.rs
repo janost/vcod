@@ -5,6 +5,7 @@
 use std::net::{SocketAddrV4, UdpSocket};
 
 use vcod_common::net::connectionless;
+use vcod_common::text::{latin1, latin1_bytes};
 
 /// Retail's message buffer, the four 0xff bytes included.
 const MESSAGE_MAX: usize = 0x400;
@@ -21,7 +22,7 @@ pub const TOO_LONG: &str = "rcon command too long";
 /// `None` when it fills retail's buffer.
 pub fn packet(password: &str, args: &[String]) -> Option<Vec<u8>> {
     let mut p = connectionless::build_oob("rcon ");
-    p.extend_from_slice(password.as_bytes());
+    p.extend(latin1_bytes(password));
     push_args(&mut p, args);
     if p.len() >= MESSAGE_MAX {
         return None;
@@ -39,7 +40,7 @@ fn push_args(p: &mut Vec<u8>, args: &[String]) {
         if quote {
             p.push(b'"');
         }
-        p.extend_from_slice(a.as_bytes());
+        p.extend(latin1_bytes(a));
         if quote {
             p.push(b'"');
         }
@@ -50,11 +51,7 @@ fn push_args(p: &mut Vec<u8>, args: &[String]) {
 /// it (0x410db1), its trailing newlines dropped for the console's lines.
 pub fn print_text(pkt: &[u8]) -> Option<String> {
     let (cmd, rest) = connectionless::parse_oob(pkt)?;
-    (cmd == "print").then(|| {
-        String::from_utf8_lossy(rest)
-            .trim_end_matches(['\n', '\0'])
-            .to_string()
-    })
+    (cmd == "print").then(|| latin1(rest).trim_end_matches(['\n', '\0']).to_string())
 }
 
 /// The socket an rcon goes out on while not connected (to `rconAddress`);
@@ -165,7 +162,7 @@ impl Cod4Rcon {
                 lines(&["You need to log in with 'rcon login <password>' before using rcon."])
             }
             _ => {
-                let mut p = format!("rcon {}", self.password).into_bytes();
+                let mut p = latin1_bytes(&format!("rcon {}", self.password));
                 push_args(&mut p, args);
                 if p.len() >= COD4_MESSAGE_MAX {
                     return Lines(vec![format!(
@@ -211,6 +208,10 @@ mod tests {
         assert_eq!(
             packet(&pw, &args).unwrap(),
             b"\xff\xff\xff\xffrcon secret set sv_hostname \"a b\" \"\"\0"
+        );
+        assert_eq!(
+            packet("p\u{f6}", &["\u{e9}".into()]).unwrap(),
+            b"\xff\xff\xff\xffrcon p\xf6 \xe9\0"
         );
         // Retail sends an empty password as it stands.
         assert_eq!(

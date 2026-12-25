@@ -144,10 +144,12 @@ impl ScriptRuntime {
         }
     }
 
-    /// A client's box height as the tick's moves left it, for `dropItem`.
-    pub fn set_client_height(&mut self, slot: usize, height: f32) {
+    /// A client's box height and eye as the tick's moves left them, for
+    /// `dropItem` and the `radiusDamage` walk.
+    pub fn set_client_box_and_eye(&mut self, slot: usize, sim: &crate::spectate::ClientSim) {
         if let Some(c) = self.host.clients.get_mut(slot) {
-            c.height = height;
+            c.height = sim.box_height();
+            c.eye_offset = sim.eye_offset();
         }
     }
 
@@ -216,7 +218,7 @@ impl ScriptRuntime {
     /// Whether `slot` may add `texts` to the interner: what is not interned
     /// yet counts against [`CLIENT_STRING_BUDGET`]. A refusal is logged once
     /// an address a level.
-    fn charge_client_strings(&mut self, slot: usize, texts: &[&str]) -> bool {
+    pub(crate) fn charge_client_strings(&mut self, slot: usize, texts: &[&str]) -> bool {
         let interner = self.vm.interner();
         let new: usize = texts
             .iter()
@@ -568,6 +570,9 @@ impl ScriptRuntime {
     /// netcode's only way into script: a callback that ran inline from
     /// `SV_ClientCommand` would reenter the VM mid-frame.
     pub fn push_client_event(&mut self, ev: ClientEvent) {
+        if let ClientEvent::Connect { slot, name } = &ev {
+            self.host.set_client_name(*slot, name);
+        }
         self.host.client_events.push(ev);
     }
 

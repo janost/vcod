@@ -98,8 +98,6 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     fn status_score(_e: &mut Engine<Self>, _slot: usize) -> i32 {
         0
     }
-    /// The name of `getstatus`' line.
-    fn status_name(c: &Self::Client) -> String;
     /// Whether rcon's output goes back (CoD4's `killserver` ends it).
     fn answers(_e: &Engine<Self>) -> bool {
         true
@@ -169,11 +167,11 @@ pub fn oob_line(payload: &[u8]) -> String {
         .collect()
 }
 
-/// A client's userinfo as CoD2's and CoD4's server keeps it: retail's 1024
-/// bytes (`SV_UpdateUserinfo_f`, CoD4 0x8170536), and no control character, which no stock client can type: a
-/// newline in a name would start a forged line of games_mp.log.
+/// A client's userinfo as the server keeps it: retail's 1024 bytes (CoD4
+/// 0x8170536), and no quote or control character, with which a name could
+/// forge a line of games_mp.log. 0x80 to 0x9f are letters.
 pub fn kept_userinfo(sent: &str) -> String {
-    let typed = sent.chars().filter(|c| !c.is_ascii_control());
+    let typed = sent.chars().filter(|&c| c != '"' && !c.is_ascii_control());
     typed.take(commands::CLIENT_STRING).collect()
 }
 
@@ -726,7 +724,7 @@ impl<G: ConnGame> Engine<G> {
         self.core.execs = 0;
         let mut lines: VecDeque<String> = std::mem::take(&mut self.core.console)
             .iter()
-            .flat_map(|l| crate::console::split_commands(l))
+            .flat_map(|l| vcod_common::text::split_commands(l))
             .collect();
         while let Some(line) = lines.pop_front() {
             let mut out = Redirect::default();
@@ -888,8 +886,7 @@ impl<G: ConnGame> Engine<G> {
                 continue;
             };
             if c.state >= State::Connected {
-                let name = G::status_name(c);
-                text.push_str(&format!("{score} {} \"{name}\"\n", c.link.ping));
+                text.push_str(&format!("{score} {} \"{}\"\n", c.link.ping, c.name));
             }
         }
         text

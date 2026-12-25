@@ -179,6 +179,11 @@ impl Gamestate {
         }
     }
 
+    /// [`Self::configstring`] as text, one char a byte.
+    pub fn text(&self, i: u16) -> String {
+        vcod_common::text::latin1(self.configstring(i))
+    }
+
     /// Every slot of the dialect's table (`MAX_CONFIGSTRINGS` on 1.7), as
     /// [`Self::configstring`].
     pub fn all_configstrings(&self) -> Vec<&[u8]> {
@@ -189,7 +194,7 @@ impl Gamestate {
 
     /// A key of the systeminfo string (`sv_serverid`).
     pub fn systeminfo(&self, key: &str) -> Option<String> {
-        let s = String::from_utf8_lossy(self.configstring(CS_SYSTEMINFO));
+        let s = self.text(CS_SYSTEMINFO);
         vcod_common::net::info_value_for_key(&s, key).map(str::to_string)
     }
 }

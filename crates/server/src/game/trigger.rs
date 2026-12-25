@@ -910,17 +910,7 @@ pub fn aim_trace(
         pitch.sin(),
     );
     let end = start + forward * AIM_TRACE_RANGE;
-    let rows: Vec<(EntId, Trigger)> = host
-        .triggers
-        .iter()
-        .filter(|(_, t)| t.kind == TriggerKind::LookAt)
-        .map(|(id, t)| (id, *t))
-        .collect();
-    // Most stock maps have no lookat trigger; the world trace below has no
-    // side effect, so skipping it changes nothing.
-    if rows.is_empty() {
-        return None;
-    }
+    let (lookat_f, id) = lookat_on(host, cx, start, end)?;
     // The second trace's mask less the lookat bit and BODY, which no brush
     // carries; it holds every world bit the first one does.
     let world_f = host.world.as_ref().map_or(1.0, |w| {
@@ -928,31 +918,9 @@ pub fn aim_trace(
             .point_trace(start, end, AIM_WORLD_MASK, true)
             .fraction
     });
-    let origin_atom = cx.intern_folded("origin");
-    let mut best: Option<(f32, EntId)> = None;
-    for (id, t) in rows {
-        let origin = host.vec_field_at(cx, id, origin_atom).to_array();
-        let f = match t
-            .shape
-            .model
-            .and_then(|m| host.model_brushes.get(m as usize))
-        {
-            Some(hulls) if !hulls.is_empty() => {
-                segment_enters_hulls(start, end, Vec3::from(origin), hulls)
-            }
-            _ => {
-                let (lo, hi) = abs_bounds(origin, &t);
-                crate::game::combat::ray_box(start, end, lo.into(), hi.into())
-            }
-        };
-        if let Some(f) = f
-            && f < world_f
-            && best.is_none_or(|(b, _)| f < b)
-        {
-            best = Some((f, id));
-        }
+    if lookat_f >= world_f {
+        return None;
     }
-    let (lookat_f, id) = best?;
     let bodies: Vec<_> = host
         .clients
         .iter()
@@ -986,6 +954,41 @@ pub fn aim_trace(
         Some((_, f, _)) if f < lookat_f => None,
         _ => Some(id),
     }
+}
+
+/// The lookat trigger the segment enters first and where, through its
+/// brushes, or its box when it has none.
+pub fn lookat_on(host: &mut GameHost, cx: &mut Cx, start: Vec3, end: Vec3) -> Option<(f32, EntId)> {
+    let rows: Vec<(EntId, Trigger)> = host
+        .triggers
+        .iter()
+        .filter(|(_, t)| t.kind == TriggerKind::LookAt)
+        .map(|(id, t)| (id, *t))
+        .collect();
+    let origin_atom = cx.intern_folded("origin");
+    let mut best: Option<(f32, EntId)> = None;
+    for (id, t) in rows {
+        let origin = host.vec_field_at(cx, id, origin_atom).to_array();
+        let f = match t
+            .shape
+            .model
+            .and_then(|m| host.model_brushes.get(m as usize))
+        {
+            Some(hulls) if !hulls.is_empty() => {
+                segment_enters_hulls(start, end, Vec3::from(origin), hulls)
+            }
+            _ => {
+                let (lo, hi) = abs_bounds(origin, &t);
+                crate::game::combat::ray_box(start, end, lo.into(), hi.into())
+            }
+        };
+        if let Some(f) = f
+            && best.is_none_or(|(b, _)| f < b)
+        {
+            best = Some((f, id));
+        }
+    }
+    best
 }
 
 /// `G_CheckForPreventFriendlyFire`'s second mask, 0x22802001, with the

@@ -174,7 +174,7 @@ pub fn command_line(args: &[String]) -> Option<String> {
         }
         line.push(' ');
     }
-    (line.len() < MAX_LINE).then_some(line)
+    (line.chars().count() < MAX_LINE).then_some(line)
 }
 
 /// `Com_BeginRedirect`'s buffer: a print that would overflow it flushes what
@@ -188,16 +188,13 @@ pub struct Redirect {
 
 impl Redirect {
     pub fn print(&mut self, msg: &str) {
-        if self.buf.len() + msg.len() > OUTPUT_BUF - 1 {
+        if self.buf.chars().count() + msg.chars().count() > OUTPUT_BUF - 1 {
             self.full.push(std::mem::take(&mut self.buf));
         }
         // `Q_strcat`: what does not fit in an empty buffer is cut.
-        let room = OUTPUT_BUF - 1 - self.buf.len();
-        let mut end = msg.len().min(room);
-        while !msg.is_char_boundary(end) {
-            end -= 1;
-        }
-        self.buf.push_str(&msg[..end]);
+        let room = OUTPUT_BUF - 1 - self.buf.chars().count();
+        self.buf
+            .push_str(vcod_common::text::byte_slice(msg, 0, room));
     }
 
     /// The `print\n<text>` payloads, in order.
@@ -333,16 +330,18 @@ mod tests {
 
     #[test]
     fn output_flushes_a_packet_before_it_would_overflow() {
-        let mut r = Redirect::default();
-        let line = format!("{}\n", "x".repeat(99));
-        for _ in 0..200 {
-            r.print(&line);
+        for letter in ["x", "\u{f6}"] {
+            let mut r = Redirect::default();
+            let line = format!("{}\n", letter.repeat(99));
+            for _ in 0..200 {
+                r.print(&line);
+            }
+            let out = r.finish();
+            // 163 lines of 100 fit under 0x3fef; the 164th starts the next.
+            let sizes: Vec<usize> = out.iter().map(|p| p.chars().count()).collect();
+            let head = "print\n".len();
+            assert_eq!(sizes, [head + 16300, head + 3700], "lines of {letter}");
         }
-        let out = r.finish();
-        // 163 lines of 100 fit under 0x3fef; the 164th starts the next.
-        assert_eq!(out.len(), 2);
-        assert_eq!(out[0].len(), "print\n".len() + 16300);
-        assert_eq!(out[1].len(), "print\n".len() + 3700);
         assert_eq!(Redirect::default().finish(), ["print\n"]);
     }
 }

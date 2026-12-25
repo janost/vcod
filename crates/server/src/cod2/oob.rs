@@ -266,7 +266,7 @@ impl Cod2Server {
             return;
         }
         let text = conn::oob_line(payload);
-        let args = crate::game::say::tokenize(&text);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, &text);
         self.game.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {
             return;
@@ -328,9 +328,8 @@ impl Cod2Server {
         self.core.challenges.taken(a.ci);
         if let Some(c) = self.core.clients[a.slot].as_mut() {
             c.extra.last_heard = now;
+            log::info!("cod2: {from} connected as client {} ({})", a.slot, c.name);
         }
-        let name = vcod_common::net::info_value_for_key(userinfo, "name").unwrap_or("");
-        log::info!("cod2: {from} connected as client {} ({name})", a.slot);
         self.send_oob(from, "connectResponse");
         let n = self.client_count();
         if n == 1 || n == self.core.clients.len() {
@@ -373,7 +372,7 @@ impl Cod2Server {
     pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
         #[cfg(test)]
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
-        let args = crate::game::say::tokenize(line);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, line);
         self.game.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {
             return;
@@ -544,11 +543,9 @@ impl Cod2Server {
 
     /// A kick: the drop and its `<slot>:<name> <reason>` console line.
     fn kick(&mut self, slot: usize, out: &mut Redirect) {
-        let name = self.core.clients[slot].as_ref().map_or(String::new(), |c| {
-            vcod_common::net::info_value_for_key(&c.link.userinfo, "name")
-                .unwrap_or("")
-                .to_string()
-        });
+        let name = self.core.clients[slot]
+            .as_ref()
+            .map_or(String::new(), |c| c.name.clone());
         self.drop_client(slot, "EXE_PLAYERKICKED");
         out.print(&format!("{slot}:{name} EXE_PLAYERKICKED\n"));
     }
@@ -615,14 +612,14 @@ impl Cod2Server {
 }
 
 /// The name the console reads (`cl+0x20c48`): empty for a zombie, whose
-/// userinfo `SV_FreeClient` (0x808e1ea) set to "" at the drop; live, a
+/// copy `SV_FreeClient` (0x808e1ea) set to "" at the drop; live, a
 /// second `banUser` of a kicked name read `Player <name> is not on the
 /// server` (17.7).
 fn client_name(c: &super::Client) -> &str {
     if c.state == State::Zombie {
         return "";
     }
-    vcod_common::net::info_value_for_key(&c.link.userinfo, "name").unwrap_or("")
+    &c.name
 }
 
 /// `I_DrawStrlen`: the characters drawn, `^` and the colour digit after it
