@@ -493,7 +493,7 @@ impl Cod1Module {
             if let Some(w) = t.weapon {
                 mirror.weapons.current = w;
             }
-            // A select-fire switch's slots: the next mirror would put the old ones back.
+            // A select-fire switch's: the next mirror would put the old back.
             if let Some(slots) = t.slots {
                 mirror.weapons.slots = slots;
             }
