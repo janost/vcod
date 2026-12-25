@@ -334,6 +334,9 @@ pub struct Follower {
     /// Ticks in a row a plan to one goal was asked for and not yet found,
     /// and the last of them on `clock` ([`Self::asked`]).
     asked: (u32, u32),
+    /// The walk since the caller last cleared it asked for a plan: only
+    /// then did the tick's budget bear on it.
+    pub read_budget: bool,
     /// A point goal's path is walked out; the bot heads at the point itself.
     arrived: bool,
     /// Where the body stood when the path was walked out. Walking at the
@@ -355,15 +358,18 @@ pub struct Follower {
     /// A found path whose start the body left while it was searched for
     /// (empty for none): the next plan only leads onto it.
     tail: Vec<u32>,
-    /// Edges teammates' paths run along, each `(low, high)` and sorted: a
-    /// plan pays [`CROWD_COST`] more on them (`bots::team::crowd`). Set by
-    /// the server each tick; read when a plan starts.
-    pub crowd: Vec<(u32, u32)>,
-    /// What [`Self::crowd`] costs: [`CROWD_COST`], or [`FLANK_COST`] for
-    /// a flanker. Set with it.
+    /// The teammates whose paths a plan pays [`Self::crowd_cost`] more on.
+    /// Set by the server each tick; their edges are read when a plan starts.
+    pub mates: Option<crate::bots::team::Mates>,
+    /// The edges a `ctf` carrier's plan pays [`Self::crowd_cost`] more on in
+    /// their stead, each `(low, high)` and sorted: near where his side saw
+    /// enemies of late. Set each tick, empty for any other bot.
+    pub danger: Vec<(u32, u32)>,
+    /// What those edges cost: [`CROWD_COST`], [`FLANK_COST`] for a flanker,
+    /// [`DANGER_COST`] for a carrier. Set with them.
     pub crowd_cost: f32,
     /// The bot's route noise seed ([`Search::noisy`]), 0 for none. Set
-    /// with [`Self::crowd`].
+    /// with [`Self::mates`].
     pub noise: u64,
     /// Ticks before a `ctf` carrier's plan may be dropped again for a
     /// sighting on its way ahead (`bots::driver`).
@@ -1450,6 +1456,7 @@ impl Follower {
         rand: &mut dyn FnMut() -> i32,
     ) -> Option<Vec<u32>> {
         self.asked = (self.asked() + 1, self.clock);
+        self.read_budget = true;
         if *budget == 0 {
             return None;
         }
@@ -1575,9 +1582,13 @@ impl Follower {
             // Not through one that failed again so ([`Self::avoid_edge`]).
             let avoid: Vec<(u32, u32)> = self.avoid.iter().map(|e| (e.0, e.1)).collect();
             self.round = !avoid.is_empty();
+            let crowd = match &self.mates {
+                Some(mates) => mates.crowd(),
+                None => Crowd::from(&self.danger[..]),
+            };
             self.search = Some(
                 Search::new(g, start, to, avoid)
-                    .crowded(self.crowd.clone(), self.crowd_cost)
+                    .crowded(crowd, self.crowd_cost)
                     .noisy(self.noise)
                     .blocking(self.blocked.clone())
                     .shunning(self.shun.clone())

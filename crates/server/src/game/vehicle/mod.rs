@@ -208,6 +208,9 @@ pub struct Vehicle {
     /// `setTakeDamage`; `G_Damage` and `G_RadiusDamage` skip a vehicle
     /// without it (coduo-vehicles.md 13).
     pub takedamage: bool,
+    /// Its posed collision as the last trace met it
+    /// ([`seat::hull_collision`]).
+    pub hull: Option<seat::HullCollision>,
 }
 
 /// The level's vehicles: the files, the pool and each live vehicle.
@@ -250,9 +253,6 @@ pub struct Vehicles {
     /// Each vehicle model's skeleton and collision, for its tags and the
     /// locational trace.
     pub rigs: HashMap<String, Option<std::rc::Rc<seat::Rig>>>,
-    /// Each vehicle's posed collision as the last trace met it
-    /// ([`seat::hull_collision`]).
-    pub hulls: HashMap<EntId, seat::HullCollision>,
     /// Stuck kills landed since the level loaded, for the bot gates.
     pub stuck_kills: u32,
     /// Vehicles a launcher's rocket damaged, by its strike or its blast, and
@@ -291,7 +291,6 @@ impl Default for Vehicles {
             overheated_gunners: Vec::new(),
             seat_ops: Vec::new(),
             rigs: HashMap::new(),
-            hulls: HashMap::new(),
             stuck_kills: 0,
             rocket_hits: [0; 2],
             think_log: None,
@@ -583,6 +582,7 @@ pub fn spawn(
             initialized: false,
             dead: false,
             takedamage: true,
+            hull: None,
         },
     );
     if !loading {
@@ -634,6 +634,7 @@ impl Vehicle {
             initialized: false,
             dead: false,
             takedamage: true,
+            hull: None,
         }
     }
 }
@@ -834,7 +835,9 @@ pub fn free(host: &mut GameHost, id: EntId) {
 /// until his end frame as retail's untouched `eFlags` read
 /// (coduo-vehicles.md 17.4.1).
 fn free_record(host: &mut GameHost, id: EntId) -> Option<Vehicle> {
-    let v = host.vehicles.live.remove(&id)?;
+    let mut v = host.vehicles.live.remove(&id)?;
+    // A corpse keeps the record and is never traced by its hull.
+    v.hull = None;
     host.vehicles.slots[v.slot] = None;
     for slot in v.seats.into_iter().flatten() {
         host.vehicles.stale_seated.insert(slot);
@@ -1566,6 +1569,16 @@ mod tests {
         assert!(host.vehicles.riders.is_empty());
         assert_eq!(host.vehicles.stale_seated, [3, 5].into());
         assert_eq!(host.vehicles.seat_of(3), None);
+    }
+
+    /// A corpse keeps the record the free leaves, without its posed mesh.
+    #[test]
+    fn a_freed_record_drops_its_hull() {
+        let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);
+        let mut v = Vehicle::for_test(0);
+        v.hull = Some(seat::HullCollision::for_test());
+        host.vehicles.live.insert(TANK, v);
+        assert!(free_record(&mut host, TANK).unwrap().hull.is_none());
     }
 
     #[test]

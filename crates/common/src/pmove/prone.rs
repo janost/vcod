@@ -67,6 +67,20 @@ pub struct ProneQuery {
     pub rules: MoveRules,
 }
 
+impl ProneQuery {
+    /// `ps`'s body where it lies, facing `yaw_deg`.
+    pub fn of(ps: &PlayerState, yaw_deg: f32) -> Self {
+        ProneQuery {
+            origin: ps.origin,
+            yaw_deg,
+            entry: false,
+            ground: ps.on_ground,
+            length: PRONE_CHECK_LENGTH,
+            rules: ps.rules,
+        }
+    }
+}
+
 /// [`ProneQuery::length`] for every caller but the 1.5 swing.
 pub const PRONE_CHECK_LENGTH: f32 = PRONE_BODY_LENGTH + PRONE_BODY_HALF_BOX;
 
@@ -373,15 +387,7 @@ pub(super) fn update_prone_view(ps: &mut PlayerState, input: &PmInput, world: &M
         } else {
             ps.prone_direction + step
         };
-        let q = ProneQuery {
-            origin: ps.origin,
-            yaw_deg: candidate,
-            entry: false,
-            ground: ps.on_ground,
-            length: PRONE_CHECK_LENGTH,
-            rules: ps.rules,
-        };
-        if let Some(body) = check_prone(world, q) {
+        if let Some(body) = check_prone(world, ProneQuery::of(ps, candidate)) {
             ps.prone_direction = candidate;
             ps.prone_body = body;
         } else if delta.abs() > PRONE_YAWCAP + 0.1 {
@@ -500,17 +506,13 @@ fn update_prone_view_v15(
     // the float difference times the float 182.04445 left unrounded on the
     // x87 stack before the truncation (`AngleNormalize360` 0x36a4e-0x36a6b).
     let delta = crate::x87::angle_delta_short;
-    let origin = ps.origin;
-    let query = |yaw_deg: f32, length: f32, ground: bool| ProneQuery {
-        origin,
+    let here = ProneQuery::of(ps, 0.0);
+    let query = |yaw_deg: f32, length: f32| ProneQuery {
         yaw_deg,
-        entry: false,
-        ground,
         length,
-        rules: MoveRules::V1_5,
+        ..here
     };
-    let ground = ps.on_ground;
-    let fits45 = |yaw: f32| check_prone(world, query(yaw, 45.0, ground)).is_some();
+    let fits45 = |yaw: f32| check_prone(world, query(yaw, 45.0)).is_some();
     // 0x25ff5: off the view by `d`, the body is tried a third of the way
     // from the view per 80 degrees, and shorter, down to 45 at 240.
     let swing_fits = |body: &mut ProneBody, yaw: f32, view: f32| {
@@ -519,7 +521,6 @@ fn update_prone_view_v15(
         let q = query(
             normalize360_accurate(yaw - (1.0 - f) * d),
             60.0 * (1.0 - f) + 45.0 * f,
-            ground,
         );
         let fit = check_prone(world, q);
         if let Some(b) = fit {
@@ -582,8 +583,10 @@ fn update_prone_view_v15(
         }
         let mut cand = ps.prone_direction;
         let mut searching = true;
+        // Checked again only when `cand` moves: a pass that turns the view
+        // alone leaves the answer.
+        let mut fit = fits45(cand);
         loop {
-            let fit = fits45(cand);
             if fit && swing_fits(&mut body, cand, view) {
                 break;
             }
@@ -601,6 +604,7 @@ fn update_prone_view_v15(
             d = delta(ps.prone_direction, view);
             if !fit {
                 cand = normalize360_accurate(cand + d);
+                fit = fits45(cand);
             }
         }
         ps.prone_direction = cand;
@@ -644,15 +648,7 @@ pub(super) fn update_prone_pitch(
         return;
     }
     if !ps.on_ground {
-        let q = ProneQuery {
-            origin: ps.origin,
-            yaw_deg: ps.prone_direction,
-            entry: false,
-            ground: false,
-            length: PRONE_CHECK_LENGTH,
-            rules: ps.rules,
-        };
-        match check_prone(world, q) {
+        match check_prone(world, ProneQuery::of(ps, ps.prone_direction)) {
             Some(body) => ps.prone_body = body,
             None => {
                 push_event(events, EV_STANCE_FORCE_CROUCH);

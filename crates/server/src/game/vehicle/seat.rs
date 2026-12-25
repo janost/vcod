@@ -51,6 +51,10 @@ pub struct RiderClock {
     pub stamp: i32,
     pub message: i32,
     pub cycles: i32,
+    /// The level time of an exit press that found no dismount spot: vcod
+    /// searches once a frame, as the hull stands still while the frame's
+    /// cmds run.
+    pub blocked_at: Option<i32>,
 }
 
 /// What a seat change does to the player's sim and playerstate.
@@ -235,23 +239,37 @@ fn pose_rig(
 }
 
 /// A vehicle's collision in its own frame ([`Posed::collision`]).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct HullTris {
     pub tris: Arc<[ModelTri]>,
     pub surfs: Arc<[ModelSurf]>,
 }
 
 /// [`HullTris`] and the model and hull controls they were posed for.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct HullCollision {
     model: String,
     key: [u32; 16],
     hull: HullTris,
 }
 
+#[cfg(test)]
+impl HullCollision {
+    pub fn for_test() -> HullCollision {
+        HullCollision {
+            model: String::new(),
+            key: [0; 16],
+            hull: HullTris {
+                tris: Vec::new().into(),
+                surfs: Vec::new().into(),
+            },
+        }
+    }
+}
+
 /// [`posed`]'s collision in the vehicle's own frame, with its origin and
 /// rotation: posed again only when the model or the hull's controls
-/// changed since the last ask (`Vehicles::hulls`), as every round and
+/// changed since the last ask (`Vehicle::hull`), as every round and
 /// blast victim asks for every vehicle.
 pub fn hull_collision(
     host: &mut GameHost,
@@ -262,7 +280,8 @@ pub fn hull_collision(
     let rig = rig(host, &model)?;
     let (pose_now, origin, rot) = controls(host, id, false)?;
     let key = vcod_common::vehiclepose::hull_key(&pose_now);
-    if let Some(h) = host.vehicles.hulls.get(&id)
+    let v = host.vehicles.live.get_mut(&id)?;
+    if let Some(h) = &v.hull
         && h.key == key
         && h.model == model
     {
@@ -273,12 +292,11 @@ pub fn hull_collision(
         tris: tris.into(),
         surfs: surfs.into(),
     };
-    let kept = HullCollision {
+    v.hull = Some(HullCollision {
         model,
         key,
         hull: hull.clone(),
-    };
-    host.vehicles.hulls.insert(id, kept);
+    });
     Some((origin, rot, hull))
 }
 
@@ -494,11 +512,13 @@ pub fn link_player(
     };
     let info = host.vehicles.info_of(v).clone();
     let tank = info.kind == KIND_TANK;
-    clock(host, slot).stamp = if tank && c.cycles == 0 {
+    let stamp = if tank && c.cycles == 0 {
         now
     } else {
         now + STAMP_AHEAD_MS
     };
+    let clock = clock(host, slot);
+    (clock.stamp, clock.blocked_at) = (stamp, None);
     let seat = if requested != 0 && host.vehicles.live[&id].seats[requested].is_none() {
         Some(requested)
     } else {
@@ -594,9 +614,12 @@ pub fn unlink_player(
     }
     let mut spot = None;
     if voluntary {
-        let velocity = host.vehicles.live[&id].velocity;
-        spot = super::dismount_spot(host, id, from, bounds, Some(velocity), Some(slot));
+        if c.blocked_at != Some(now) {
+            let velocity = host.vehicles.live[&id].velocity;
+            spot = super::dismount_spot(host, id, from, bounds, Some(velocity), Some(slot));
+        }
         if spot.is_none() {
+            clock(host, slot).blocked_at = Some(now);
             send(host, slot, "e \"GMI_GAME_VEHICLE_UNLINK_BLOCKED\"");
             return false;
         }
@@ -790,6 +813,58 @@ mod tests {
             board(&mut host, cx, id, 4, true, 0.0);
             assert_eq!(host.vehicles.seat_of(4), Some((id, 1)));
             assert_eq!(host.vehicles.riders[&4].stamp, 11_551);
+        });
+    }
+
+    /// A blocked exit searches once a frame: a second press in it is told
+    /// the same without a search, the next frame's searches again, and so
+    /// does a rider who took a new seat.
+    #[test]
+    fn a_blocked_exit_searches_once_a_frame() {
+        let info = VehicleInfo {
+            kind: KIND_FOUR_WHEEL,
+            num_passengers: 2,
+            ..VehicleInfo::default()
+        };
+        let (mut vm, mut host, id) = rig(info, &[3]);
+        vm.with_cx(|cx| {
+            let press = |host: &mut GameHost, cx: &mut Cx| {
+                unlink_player(host, cx, 3, true, [0.0; 3], PLAYER_BOX)
+            };
+            let open = || {
+                Some(Rc::new(crate::world::World {
+                    collision: vcod_common::collision::test_world(&[]),
+                    vis: vcod_common::mapworld::Visibility::none(),
+                    spawn: ([0.0; 3], 0.0),
+                    spawn_points: Vec::new(),
+                    spawns: Vec::new(),
+                    hazards: Vec::new(),
+                    rubble: Vec::new(),
+                    nav_cover: Vec::new(),
+                    nav_goals: Vec::new(),
+                    prop_areas: None,
+                }))
+            };
+            host.level_time_ms = 10_000;
+            board(&mut host, cx, id, 3, true, 0.0);
+            // No world has no spot; the open floor has one.
+            assert!(!press(&mut host, cx));
+            host.world = open();
+            assert!(!press(&mut host, cx));
+            let blocked = "e \"GMI_GAME_VEHICLE_UNLINK_BLOCKED\"";
+            assert_eq!(sent(&host, 3, blocked), 2);
+            host.level_time_ms = 10_050;
+            assert!(press(&mut host, cx));
+
+            host.level_time_ms = 20_000;
+            host.world = None;
+            board(&mut host, cx, id, 3, true, 0.0);
+            assert!(!press(&mut host, cx));
+            host.world = open();
+            unlink_player(&mut host, cx, 3, false, [0.0; 3], PLAYER_BOX);
+            clock(&mut host, 3).stamp = 0;
+            board(&mut host, cx, id, 3, true, 0.0);
+            assert!(press(&mut host, cx));
         });
     }
 

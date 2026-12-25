@@ -6,7 +6,7 @@
 use super::footsteps::{footsteps_audible, ground_step_event};
 use super::ground::pm_trace;
 use super::jump::JUMP_HEIGHT;
-use super::prone::{PRONE_CHECK_LENGTH, ProneQuery, check_prone};
+use super::prone::{ProneQuery, check_prone};
 use super::state::{MoveRules, PlayerState, PmEvent, Stance};
 use super::walk::clip_velocity;
 use super::{MAX_CLIENTS, MAX_CLIP_PLANES, STEP_REVERT_EPS, STEPSIZE, STEPSIZE_PRONE};
@@ -213,12 +213,8 @@ pub(super) fn step_slide_move(
         return;
     }
     let q = ProneQuery {
-        origin: ps.origin,
-        yaw_deg: ps.prone_direction,
-        entry: false,
         ground: true,
-        length: PRONE_CHECK_LENGTH,
-        rules: ps.rules,
+        ..ProneQuery::of(ps, ps.prone_direction)
     };
     match check_prone(world, q) {
         Some(body) => ps.prone_body = body,

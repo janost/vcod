@@ -2,9 +2,7 @@
 
 vcod is a Rust client, dedicated server and map viewer for four Call of Duty
 games. `docs/features.md` and its per-game pages (`docs/features/<game>.md`)
-say what it does and doesn't do. This file holds what the code and configs
-don't tell you: where the evidence lives, how to measure against retail, and
-the rules every change follows.
+say what it does and doesn't do.
 
 Retail is the oracle. When vcod and retail disagree, retail is right, and the
 answer goes into a research doc with the bytes.
@@ -31,28 +29,14 @@ version together (`WireGame::id()`), never the version alone.
 | `crates/server` | `vcod-server` | the dedicated server: `engine/` (`Engine<G: GameModule>`), each game's module, `game/` (the script host), bots and nav |
 | `crates/client` | `vcod` | window, renderer, HUD, audio, console, front end, `play/`, `session.rs`, `probe.rs` |
 
-The module map per crate is `docs/dev/layout.md`.
-
 Check a file's size before you read it whole: grep and jump in a source past
 5k lines or a research doc past 150 KB.
 
-Gitignored and local to one machine: `private/` (local reference material,
-the retail 1.1d Linux server and its homepaths, old plans) and `tmp/`
-(scratch; probe captures land there).
-
 ### Dependency rules
 
-- `common` imports no wgpu, winit or kira.
-- `cod2` and `cod4` depend on `common` only among vcod's crates, and on no
-  wgpu, winit or kira either. `cargo deny check` (`deny.toml`, run in CI)
-  enforces the wgpu, winit and kira half of these two rules.
-- `gsc` depends on neither `common` nor the client: `cargo tree -p vcod-gsc
-  -e normal` lists only `log`. `vcod-common` is a gsc
-  dev-dependency for the corpus tests.
-- Every `-p` selection resolves the features `--workspace` does, so they
-  share one build of each crate. `tools/feature_drift.sh` fails when they
-  differ; run it after a dependency change (`docs/dev/testing.md`, The gate
-  runner). `crates/workspace-hack` holds the features and no code.
+- Only `vcod` uses wgpu, winit or kira (`deny.toml`). `cod2` and `cod4` depend
+  on no vcod crate but `common`; `gsc` on none, its tests on `common`.
+- After a dependency change run `tools/feature_drift.sh`.
 - Assets load by kind and name through `vcod_common::asset_source`
   (`load::<T>`). A reader that only reads takes `&dyn AssetSource`, not
   `&Pk3Fs`. Which kinds cache and who owns each: `docs/dev/assets.md`.
@@ -63,7 +47,7 @@ Read the pointer that matches what you are doing:
 
 | When you are about to | Read |
 |---|---|
-| touch wire, map cycle, movement, collision, combat, items, script, assets, rendering, sound or bots | `docs/dev/traps.md`, All games plus that game's section: the traps already paid for |
+| touch wire, map cycle, movement, collision, combat, items, script, assets, rendering, sound or bots | `docs/dev/traps.md`: grep it for your subject, read those headings under All games and that game's section |
 | move work inside a server frame, add a `GameModule` hook | `docs/dev/server-tick.md` |
 | add an asset kind or change a loader's cache | `docs/dev/assets.md` |
 | run an install's gates, an ignored test, a census, soak, perf or bot run | `docs/dev/testing.md` |
@@ -73,11 +57,6 @@ Read the pointer that matches what you are doing:
 | find which module owns something | `docs/dev/layout.md` |
 | learn a subsystem's retail behaviour | its research doc, picked from `docs/research/README.md` |
 
-Player-facing docs: `README.md`, `docs/features.md`,
-`docs/features/<game>.md` (`cod1`, `uo`, `cod2`, `cod4`: the feature and
-limitation lists), `docs/getting-started.md`, `docs/usage.md` (flags),
-`docs/bots.md`.
-
 ## Workflow
 
 - Feature work happens on a branch in a worktree. Master is merge-only:
@@ -85,9 +64,9 @@ limitation lists), `docs/getting-started.md`, `docs/usage.md` (flags),
   --no-ff` with `merge <branch>: <summary>`. Other sessions push to master
   too.
 - Commit subject: `<type>(<area>): <what changed>`, at most 72 characters,
-  type one of `feat fix docs test perf refactor style chore`. The why and the
-  details go in the body. `git config core.hooksPath tools/hooks` turns on
-  the hook that checks it.
+  type one of `feat fix docs test perf refactor style chore ci`. The why and
+  the details go in the body. `git config core.hooksPath tools/hooks` turns on
+  the hooks that check this and what a diff adds (`tools/slop_check.py`).
 - Fix the class, not the case. Before the first edit, search `crates/` and
   `tools/` for every copy of the wrong rule: the other engines, the client and
   server twin, a bot probe that repeats a game rule. Fix them all on the
@@ -97,14 +76,22 @@ limitation lists), `docs/getting-started.md`, `docs/usage.md` (flags),
   that name, replaced whole; never extend a list of fields to clear. State
   kept over frames names its owner (address, clientNum and spawn), not a row
   or a slot.
-- What nothing reads is deleted, and an option without effect is refused. An
-  old path, its switch and the tool that compared it leave in the merge that
-  decides between them.
+- No second copy of a function, block or table for another game or caller: give
+  the first a parameter, or name the retail difference in the commit body. No
+  getter, setter or wrapper that only passes a value on.
+- Production code that nothing, or only a test, reads is wired or deleted
+  (`testing` aside): say which in the commit body. An option without effect is
+  refused. An old path, its switch and the tool that compared it leave in the
+  merge that decides between them. A script, example or env var made for one
+  question leaves with the answer, unless a research doc, a fixture README or a
+  script names it.
 - Comments: none, unless the code cannot say it: an invariant, a unit, a sign
   or wire format, a workaround and its cause, or the retail function an item
   ports (name and address, or the doc section). At most 2 lines for `//`, 3
-  for `///`, 10 for `//!`. Retail facts go into the research doc, history and
-  measurements into the commit body. No map spots, seeds, dates or ids.
+  for `///`, 10 for `//!`. A test gets at most 2, for its retail source or the
+  reason for an odd input: the name says the rest. Retail facts go into the
+  research doc, history and measurements into the commit body. No map spots,
+  seeds, dates or ids.
 - Before a merge, grep AGENTS.md, README.md and `docs/` (research aside) for
   each flag, cvar and behaviour the branch changed, and fix the hits on the
   branch. The README stays short. What bots do goes into `docs/bots.md` only.
@@ -115,12 +102,19 @@ limitation lists), `docs/getting-started.md`, `docs/usage.md` (flags),
 
 ### Tests
 
-- A test fails when a named piece of vcod is wrong. A fact about a capture, an
-  asset or a binary goes into the research doc, not into a test.
+- A test fails when a named piece of vcod is wrong. Test what a constant does,
+  not its value. A fact about a capture, an asset or a binary goes into the
+  research doc, not into a test.
 - A ported rule has one test that enters where a client or a script enters (a
   packet, a usercmd, a script thread).
+- A fix adds its case to the test that covers the rule, and the assert message
+  names the case. A new `#[test]` is for a rule no test covers, or for a case
+  that can run without an install when the scene cannot.
+- No new dump of vcod's own output is committed; a digest only where no capture
+  reaches.
 - A test that something does not happen also runs the input for which it does.
-- A test that cannot run calls `testing::skip`, never a bare `return`.
+- A test that cannot run says so once: through the helper that misses the
+  install or adapter, or `testing::skip`. Never a silent `return`.
 - A recapture replaces the old capture and its test. A new check on a capture
   joins the test that already plays it. A test about one spot builds no whole
   nav graph.
@@ -142,8 +136,7 @@ tools/lint_tools.sh   # after a change under tools/
 
 - `COD_DIR`, `COD2_DIR` and `COD4_DIR` are absolute. Unset, the install tests
   pass without running; `VCOD_REQUIRE_INSTALL` makes that a failure.
-- A new integration test file needs its `mod` line in the crate's
-  `tests/main.rs`. The client's unit tests: `cargo test -p vcod --lib`.
+- The client's unit tests: `cargo test -p vcod --lib`.
 - `tools/gate.sh [area...]` runs all of it, then the ignored gates of each
   area (`nav`, `bots`, `render`, `cod2`, `cod4`). Fixtures, installs and
   costs: `docs/dev/testing.md`.

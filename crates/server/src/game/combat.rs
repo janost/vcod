@@ -1246,8 +1246,10 @@ impl Bullet<'_> {
             } => {
                 // A box with no surface: the impact carries surface 0, and
                 // `G_Damage` takes the shootable grenade's 1 health.
-                out.effects
-                    .push(impact(start + (end - start) * fraction, normal, 0));
+                if draws_impact {
+                    out.effects
+                        .push(impact(start + (end - start) * fraction, normal, 0));
+                }
                 if damage > 0 {
                     out.struck.push(id);
                 }
@@ -3195,45 +3197,51 @@ mod tests {
         let at = Vec3::new(200.0, 0.0, muzzle.z - 3.0);
         let id = EntId(150, 0);
         let table = HitLocTable::default();
-        let shoot = |owner: Option<usize>| {
+        let through = new_for_test([100.0, 0.0, 0.0], 180.0);
+        let shoot = |owner: Option<usize>, sims: &[(usize, &ClientSim)], uo: Option<UoRound>| {
             let target = ShotTarget {
                 id,
                 lo: at + Vec3::new(-6.0, -6.0, 0.0),
                 hi: at + Vec3::new(6.0, 6.0, 6.0),
                 owner,
             };
-            fly(
-                bullet_fire_from(
-                    0,
-                    Pass {
-                        ent: 0,
-                        owner: None,
-                    },
-                    muzzle,
-                    Vec3::X,
-                    BULLET_RANGE,
-                    45,
-                    true,
-                    None,
-                    "m1carbine_mp",
-                ),
-                &[(0, &shooter)],
-                &[target],
-                Some(&world),
-                &[],
-                &table,
+            let mut bullet = bullet_fire_from(
+                0,
+                Pass {
+                    ent: 0,
+                    owner: None,
+                },
+                muzzle,
+                Vec3::X,
+                BULLET_RANGE,
+                45,
+                true,
                 None,
-                None,
-            )
+                "m1carbine_mp",
+            );
+            bullet.uo = uo;
+            let world = Some(&world);
+            fly(bullet, sims, &[target], world, &[], &table, None, None)
         };
-        let r = shoot(Some(1));
+        let r = shoot(Some(2), &[(0, &shooter)], None);
         assert_eq!(r.struck, vec![id]);
         let te = r.impacts().next().unwrap();
         assert!((te.origin[0] - 194.0).abs() < 0.01, "{:?}", te.origin);
         assert_eq!(te.surf_type, 0);
-        let r = shoot(Some(0));
+        let r = shoot(Some(0), &[(0, &shooter)], None);
         assert!(r.struck.is_empty());
         assert!(r.impacts().next().unwrap().origin[0] > 499.0);
+
+        // UO's draws no impact past a player it went through (0x7aa77).
+        let uo = Some(UoRound {
+            weapon: 7,
+            tracer_chance: 0.0,
+        });
+        let r = shoot(Some(2), &[(0, &shooter)], uo);
+        assert_eq!((r.struck.len(), r.impacts().count()), (1, 1));
+        let r = shoot(Some(2), &[(0, &shooter), (1, &through)], uo);
+        assert_eq!(r.hits().count(), 1);
+        assert_eq!((r.struck.len(), r.impacts().count()), (1, 0));
     }
 
     /// The stock American body, head and helmet, the assembly the character
