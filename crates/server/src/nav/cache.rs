@@ -31,6 +31,15 @@ pub(super) struct Cache {
     memos: Vec<(CacheKey, Arc<WalkMemo>)>,
 }
 
+impl Cache {
+    /// Drops the memos of every map but `key`'s.
+    fn keep_memos_of(&mut self, key: &CacheKey) {
+        // [`memo_base`] ends a memo's map name in ` #<checksum>`.
+        self.memos
+            .retain(|(k, _)| k.0.rsplit_once(" #").is_some_and(|(m, _)| m == key.0));
+    }
+}
+
 static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(Cache {
     graphs: Vec::new(),
     building: Vec::new(),
@@ -325,10 +334,7 @@ impl NavJob {
         }
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         if RUNNING_MAP_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
-            // [`memo_base`] ends a memo's map name in ` #<checksum>`.
-            cache()
-                .memos
-                .retain(|(k, _)| k.0.rsplit_once(" #").is_some_and(|(m, _)| m == key.0));
+            cache().keep_memos_of(&key);
         }
         // A build in progress holds no lock; the job's thread waits on one
         // for the same key, never the tick.
@@ -535,24 +541,28 @@ mod tests {
     }
 
     #[test]
-    fn a_servers_job_keeps_the_running_maps_memo_alone() {
-        let Some(world) = map_world("mp_carentan") else {
-            return;
+    fn keeping_a_maps_memos_drops_the_others() {
+        let world = vcod_common::collision::test_world(&[]);
+        let (_, memo) = memo::build_reusing(None, &world, MoveRules::V1_1, false, tiny);
+        let memo = Arc::new(memo.unwrap());
+        let mut c = Cache {
+            graphs: Vec::new(),
+            building: Vec::new(),
+            memos: Vec::new(),
         };
-        keep_running_maps_memo_only();
-        // Names of its own: the cache is the process's.
-        let here = cache_key("mp_here", &world.collision, &world, MoveRules::V1_1);
-        let left = test_key("mp_left");
-        for key in [&left, &here] {
-            build_memoized(key, &world.collision, MoveRules::V1_1, false, tiny);
+        for map in ["mp_here", "mp_left"] {
+            c.memos.push((memo_base(&test_key(map), 1), memo.clone()));
         }
-        // The graph is there already, so the job builds nothing.
-        cached(here, || (tiny(), "built"));
-        NavJob::start("mp_here", &world, MoveRules::V1_1);
-        let kept: Vec<String> = cache().memos.iter().map(|(k, _)| k.0.clone()).collect();
-        let of = |map: &str| kept.iter().any(|k| k.starts_with(map));
-        assert!(of("mp_here #"), "the running map's: {kept:?}");
-        assert!(!of("mp_left #"), "a map left: {kept:?}");
+        // Another gametype's key: other submodels clip.
+        let mut here = test_key("mp_here");
+        here.10 = vec![false];
+        c.keep_memos_of(&here);
+        let kept: Vec<&str> = c.memos.iter().map(|(k, _)| k.0.as_str()).collect();
+        assert_eq!(
+            kept,
+            ["mp_here #0000000000000001"],
+            "the running map's alone"
+        );
     }
 
     #[test]
