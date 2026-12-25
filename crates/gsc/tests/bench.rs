@@ -208,7 +208,7 @@ fn spawn_wave() {
     let mut vm = Vm::new();
     Loader::with_dialect(Box::new(Source), Dialect::Cod2)
         .load(&mut vm, PATH)
-        .unwrap_or_else(|e| panic!("compile: {} (line {})", e.msg, e.line));
+        .unwrap_or_else(|e| panic!("compile: {} (line {})", e.msg, e.at.line));
     vm.apply_profile(&VmProfile::COD2);
     vm.set_budget(u32::MAX);
     let main = vm.func_ref(PATH, "main");

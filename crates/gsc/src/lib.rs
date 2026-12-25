@@ -30,7 +30,7 @@ pub use vm::profile::{NumberEq, SwitchOther, VmProfile};
 pub use vm::sched::ThreadId;
 pub use vm::{
     ArrayCarry, Cx, ErrorKind, GameCarry, Host, InstallError, Program, ScriptError, Target,
-    ThreadUsage, UsagePos, Vm,
+    ThreadUsage, UsagePos, Vm, write_position,
 };
 
 /// Which game's compiler a script goes through. The VM runs all three; only

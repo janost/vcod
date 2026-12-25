@@ -382,12 +382,42 @@ vcod uses a generation. `EntId` carries the slot's generation beside its number;
 Every probe capture in this section was taken at `developer 1` (`tools/run_probe.sh`), where a runtime error is fatal. Below `developer 1`, retail's default and vcod-server's, the server runs on.
 
 - VERIFIED (decompile): `Scr_Init` takes its two flags from cvars at each level's script init. coduo_lnxded 0x80714f1 passes `developer || logfile`, `developer_script` and `developer` to 0x80aa818, which stores them at 0x829fa00, 0x829fa04 and 0x829fa08.
-- VERIFIED (decompile): `RuntimeError` (0x80a3f4a) prints only when the first flag or the terminal flag (0x8433eac) is set, and calls `Com_Error` only when `developer` (0x829fa08) or the terminal flag is.
+- VERIFIED (decompile): `RuntimeError` (0x80a3f4a) prints only when the first flag or the terminal flag (0x8433eac) is set, to the log file alone without `developer`, and calls `Com_Error` only when `developer` (0x829fa08) or the terminal flag is.
 - VERIFIED (decompile): `Scr_TerminalError` (0x80b055c) sets the terminal flag. Its callers are variable-pool exhaustion (`exceeded maximum number of script variables`) and `potential infinite loop in script`.
 - VERIFIED (decompile): below that, `VM_Execute`'s error arm (the switch on the failed opcode after 0x80ab5ac's dispatch) frees the instruction's operands, leaves its result undefined, steps past its operand bytes, and the loop runs on; a conditional jump pops its condition and is not taken. INFERRED, read off the arms: every arm has this shape.
 - VERIFIED (`client-probes/probe_undef_if` at `developer 0`, 1.1d on mp_carentan and UO 1.51b on mp_cassino): `if (level.unset)` and `if (!level.unset)` both take their branch, the statements after run, `level.unset + 1`, `!level.unset` and `level.unset_struct.field` read undefined, `wait level.unset` returns at once (0 ms), and that thread and another run on. A builtin's own error (`distance(undefined, ...)`) reads undefined on 1.1d and aborts the process (SIGABRT) on UO 1.51b. At `developer 1` the same probe dies on the first `if` with `cannot cast undefined to bool` and `ERROR: script runtime error` (VERIFIED, UO).
 
-vcod takes the mode from `developer` at the load (`Vm::set_recover_errors`, `ScriptRuntime::load_from`). On, a failed instruction leaves `stack_effect`'s results undefined and the thread runs on (`Vm::step_frames`); the error is still recorded in `Vm::aborts`. vcod's own errors (a builtin it lacks, its instruction cap, its frame cap, its variable ceiling, a wait in `call_now`) still end the thread, and a builtin's error recovers on UO as on 1.1d instead of ending the process. Retail prints every error, and only under `developer` or `logfile`; vcod logs each one the first time and then a count every 10 s, keyed on its file, function, line and kind, never on its text, which can name a script value (`Vm::record_error`). A gate replaying a `run_probe.sh` capture runs at `developer 1` (`semantics_ents.rs`'s `probe_cvars`, `linkto_ab.rs`). Stock UO `tdm.gsc` 815 shows it in play: a death to no player (a tank its own attacker, coduo-vehicles.md 11.6) reads the unset `level.teamkill_penalty`, takes the branch, and costs the victim's team a point.
+vcod takes the mode from `developer` at the load (`Vm::set_recover_errors`, `ScriptRuntime::load_from`). On, a failed instruction leaves `stack_effect`'s results undefined and the thread runs on (`Vm::step_frames`); the error is still recorded in `Vm::aborts`. vcod's own errors (a builtin it lacks, its instruction cap, its frame cap, its variable ceiling, a wait in `call_now`) still end the thread, and a builtin's error recovers on UO as on 1.1d instead of ending the process. Retail prints every error, and only under `developer` or `logfile`; vcod logs each one the first time (9.1.1) and then a count every 10 s, keyed on its file, function, line and kind, never on its text, which can name a script value (`Vm::record_error`). A gate replaying a `run_probe.sh` capture runs at `developer 1` (`semantics_ents.rs`'s `probe_cvars`, `linkto_ab.rs`). Stock UO `tdm.gsc` 815 shows it in play: a death to no player (a tank its own attacker, coduo-vehicles.md 11.6) reads the unset `level.teamkill_penalty`, takes the branch, and costs the victim's team a point.
+
+#### 9.1.1 What an error prints
+
+VERIFIED live: `client-probes/probe_errtext`, one error a run at `developer 1` (`+set probe_case N` after the map), 1.1d, 1.5b, UO 1.51b, `cod2_lnxded` and `cod4_lnxded`; 1.1d's and CoD2's blocks are `client-probes/errtext-captures.txt`. A runtime error prints:
+
+```
+******* script runtime error *******
+divide by 0: (file 'maps\mp\gametypes\probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 40)
+  thread inner(1, 0);
+         *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+```
+
+- Each caller follows the failed op, a call by a `thread` on the same stack too. The last entry is no caller but where the thread was resumed: its last `wait` or `waittill`, or for a thread still in its first run the line of its function's name. CoD2 and CoD4 head that entry `started from:` and print it last; 1.1d puts it right under the call that waited, and once that call returned names the call itself (cases 28 and 29).
+- VERIFIED live: 1.1d, 1.5b and UO print paths with `\`, CoD2 and CoD4 with `/`. CoD4 puts `Error: ` ahead of the lines that go through its error channel.
+- The `*` stands under the operand the message is about, on its own line in a call that spans several: the operator of a pair, the last name of a field, the index or the array, a condition's right side after `&&`, a builtin's bad argument, a `wait`'s operand. VERIFIED live, the same cases.
+- VERIFIED live: 1.5b prints nothing for most errors on undefined (a condition, a field, an index, a wait, a cast); the pairs, `divide by 0` and the stack overflow it prints as 1.1d.
+- VERIFIED live, case 1 at `developer 0` with `logfile 2`: UO writes the same block to `console_mp_server.log` alone, CoD2 to the console, and the level runs on. 1.1d writes nothing (0x809bda4 tests the one flag at 0x81613b0).
+
+A compile error prints `******* script compile error *******` and one such position, `bad syntax: (file 'maps\mp\gametypes\x.gsc', line 5)`, the source line and the `*` (cod_lnxded 0x809bb04). VERIFIED live on 1.1d, UO, CoD2 and CoD4 (a scratch gametype each): the parser's stands under the token it stops at, one line below a missing `;`; the others under the statement, the `case`, the call's name or the object they refuse. The texts: `bad syntax`, `bad token '@'`, `unexpected end of file found`, `unknown (builtin) function 'x'` (CoD2 and CoD4 `unknown function`), `Could not find script 'maps\mp\x'` at the call, `function already defined`, `illegal break statement`, `duplicate case expression`, `case expression must be an int or string`, `not an object`.
+
+vcod logs the same block under its own first line, always with the source (`Vm::error_block`, `write_position`), and heads the last entry as each game does, at the end on every game. One op holds one position, so the `*` differs from retail where an op can refuse two operands or where scripts wait: the array of a bracket read, a notify's event name, a vector's second and third component, the operands of `wait` and `waittill`, a builtin's argument (there the builtin's name). A parse error names the token expected and the one found.
 
 ### 9.2 The map-cycle builtins, and the `sd` connect race
 

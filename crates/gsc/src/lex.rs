@@ -2,6 +2,8 @@
 //! docs/research/cod11-gsc-language.md.
 
 use crate::Dialect;
+use crate::ast::Pos;
+use crate::compile::CompileError;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Tok {
@@ -75,29 +77,92 @@ pub enum Tok {
     Eof,
 }
 
+/// As the source spells it, in quotes: what a compile error names.
+impl std::fmt::Display for Tok {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Tok::Ident(s) => s,
+            Tok::Int(n) => return write!(f, "'{n}'"),
+            Tok::Float(n) => return write!(f, "'{n}'"),
+            Tok::Str(s) => return write!(f, "\"{s}\""),
+            Tok::Localized(s) => return write!(f, "&\"{s}\""),
+            Tok::Anim(s) => return write!(f, "'%{s}'"),
+            Tok::UsingAnimtree(_) => "#using_animtree",
+            Tok::AnimtreeRef => "#animtree",
+            Tok::Include => "#include",
+            Tok::WaitTillFrameEnd => "waittillframeend",
+            Tok::If => "if",
+            Tok::Else => "else",
+            Tok::While => "while",
+            Tok::Do => "do",
+            Tok::For => "for",
+            Tok::Switch => "switch",
+            Tok::Case => "case",
+            Tok::Default => "default",
+            Tok::Break => "break",
+            Tok::Continue => "continue",
+            Tok::Return => "return",
+            Tok::Thread => "thread",
+            Tok::Wait => "wait",
+            Tok::Plus => "+",
+            Tok::Minus => "-",
+            Tok::Star => "*",
+            Tok::Slash => "/",
+            Tok::Percent => "%",
+            Tok::Assign => "=",
+            Tok::PlusAssign => "+=",
+            Tok::MinusAssign => "-=",
+            Tok::StarAssign => "*=",
+            Tok::SlashAssign => "/=",
+            Tok::PipeAssign => "|=",
+            Tok::PlusPlus => "++",
+            Tok::MinusMinus => "--",
+            Tok::EqEq => "==",
+            Tok::NotEq => "!=",
+            Tok::Lt => "<",
+            Tok::Gt => ">",
+            Tok::Le => "<=",
+            Tok::Ge => ">=",
+            Tok::AndAnd => "&&",
+            Tok::OrOr => "||",
+            Tok::Not => "!",
+            Tok::Amp => "&",
+            Tok::Pipe => "|",
+            Tok::Shl => "<<",
+            Tok::Shr => ">>",
+            Tok::Caret => "^",
+            Tok::Dot => ".",
+            Tok::Comma => ",",
+            Tok::Semi => ";",
+            Tok::Colon => ":",
+            Tok::ColonColon => "::",
+            Tok::Backslash => "\\",
+            Tok::LParen => "(",
+            Tok::RParen => ")",
+            Tok::LBrace => "{",
+            Tok::RBrace => "}",
+            Tok::LBracket => "[",
+            Tok::RBracket => "]",
+            Tok::Eof => return f.write_str("the end of the file"),
+        };
+        write!(f, "'{text}'")
+    }
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Spanned {
     pub tok: Tok,
-    pub line: u32,
-    /// The token's first byte, counted from its line's start: where
-    /// `scriptUsage` puts its caret (cod11-server-handshake.md, scriptUsage).
-    pub col: u32,
+    pub at: Pos,
 }
 
-#[derive(Debug)]
-pub struct LexError {
-    pub line: u32,
-    pub msg: String,
-}
-
-pub fn lex(src: &str) -> Result<Vec<Spanned>, LexError> {
+pub fn lex(src: &str) -> Result<Vec<Spanned>, CompileError> {
     lex_dialect(src, Dialect::Cod1)
 }
 
 /// [`lex`] for a given game's grammar: CoD2 adds the `#include` directive
 /// and the `waittillframeend` keyword (docs/research/cod2-gsc-diff.md 3.1,
 /// 3.2).
-pub fn lex_dialect(src: &str, dialect: Dialect) -> Result<Vec<Spanned>, LexError> {
+pub fn lex_dialect(src: &str, dialect: Dialect) -> Result<Vec<Spanned>, CompileError> {
     Lexer {
         b: src.as_bytes(),
         i: 0,
@@ -113,7 +178,7 @@ struct Lexer<'a> {
     i: usize,
     line: u32,
     dialect: Dialect,
-    /// `col`'s last answer: how far it scanned and where that line starts,
+    /// `pos`'s last answer: how far it scanned and where that line starts,
     /// so a long line is scanned once, not once a token.
     col_scan: std::cell::Cell<(usize, usize)>,
 }
@@ -177,24 +242,24 @@ impl<'a> Lexer<'a> {
         self.b.get(self.i + off).copied()
     }
 
-    fn err(&self, line: u32, msg: impl Into<String>) -> LexError {
-        LexError {
-            line,
+    fn err(&self, at: Pos, msg: impl Into<String>) -> CompileError {
+        CompileError {
+            at,
             msg: msg.into(),
         }
     }
 
-    fn expect(&mut self, c: u8, line: u32) -> Result<(), LexError> {
+    fn expect(&mut self, c: u8) -> Result<(), CompileError> {
         if self.peek() == Some(c) {
             self.i += 1;
             Ok(())
         } else {
-            Err(self.err(line, format!("expected '{}'", c as char)))
+            Err(self.err(self.pos(), format!("expected '{}'", c as char)))
         }
     }
 
     // `/# #/` developer blocks are dropped whole, as a release engine drops them.
-    fn skip_trivia(&mut self) -> Result<(), LexError> {
+    fn skip_trivia(&mut self) -> Result<(), CompileError> {
         loop {
             match (self.peek(), self.peek_at(1)) {
                 (Some(c), _) if c.is_ascii_whitespace() => {
@@ -210,11 +275,11 @@ impl<'a> Lexer<'a> {
                     }
                 }
                 (Some(b'/'), Some(b'*')) => {
-                    let open_line = self.line;
+                    let open = self.pos();
                     self.i += 2;
                     loop {
                         match self.peek() {
-                            None => return Err(self.err(open_line, "unterminated block comment")),
+                            None => return Err(self.err(open, "unterminated block comment")),
                             Some(b'*') if self.peek_at(1) == Some(b'/') => {
                                 self.i += 2;
                                 break;
@@ -228,11 +293,11 @@ impl<'a> Lexer<'a> {
                     }
                 }
                 (Some(b'/'), Some(b'#')) => {
-                    let open_line = self.line;
+                    let open = self.pos();
                     self.i += 2;
                     loop {
                         match self.peek() {
-                            None => return Err(self.err(open_line, "unterminated developer block")),
+                            None => return Err(self.err(open, "unterminated developer block")),
                             Some(b'#') if self.peek_at(1) == Some(b'/') => {
                                 self.i += 2;
                                 break;
@@ -252,22 +317,22 @@ impl<'a> Lexer<'a> {
     }
 
     // Handles `\\`, `\"` and `\n`; any other `\x` keeps both bytes.
-    fn read_string(&mut self) -> Result<String, LexError> {
-        let open_line = self.line;
+    fn read_string(&mut self) -> Result<String, CompileError> {
+        let open = self.pos();
         self.i += 1; // opening quote
         let mut out = Vec::new();
         loop {
             match self.peek() {
-                None => return Err(self.err(open_line, "unterminated string")),
+                None => return Err(self.err(open, "unterminated string")),
                 Some(b'"') => {
                     self.i += 1;
                     return String::from_utf8(out)
-                        .map_err(|_| self.err(open_line, "string is not valid utf-8"));
+                        .map_err(|_| self.err(open, "string is not valid utf-8"));
                 }
                 Some(b'\\') => {
                     self.i += 1;
                     match self.peek() {
-                        None => return Err(self.err(open_line, "unterminated string")),
+                        None => return Err(self.err(open, "unterminated string")),
                         Some(b'\\') => {
                             out.push(b'\\');
                             self.i += 1;
@@ -292,7 +357,7 @@ impl<'a> Lexer<'a> {
                 // CoD2's compiler refuses a line break inside a string: `bad token '"'` at the
                 // opening quote (cod2-gsc-diff.md 3.5).
                 Some(b'\n') if self.dialect.cod2_family() => {
-                    return Err(self.err(open_line, "bad token '\"': a line break in a string"));
+                    return Err(self.err(open, "bad token '\"': a line break in a string"));
                 }
                 Some(b'\n') => {
                     self.line += 1;
@@ -349,13 +414,13 @@ impl<'a> Lexer<'a> {
 
     // `#using_animtree("name")` or bare `#animtree`; any other `#`
     // directive is an error.
-    fn read_directive(&mut self) -> Result<Tok, LexError> {
-        let line = self.line;
+    fn read_directive(&mut self) -> Result<Tok, CompileError> {
+        let at = self.pos();
         self.i += 1; // '#'
         let word = if matches!(self.peek(), Some(c) if is_ident_start(c)) {
             self.read_ident()
         } else {
-            return Err(self.err(line, "unexpected '#'"));
+            return Err(self.err(at, "unexpected '#'"));
         };
         if word.eq_ignore_ascii_case("animtree") {
             return Ok(Tok::AnimtreeRef);
@@ -364,22 +429,22 @@ impl<'a> Lexer<'a> {
             return Ok(Tok::Include);
         }
         if !word.eq_ignore_ascii_case("using_animtree") {
-            return Err(self.err(line, format!("unknown directive '#{word}'")));
+            return Err(self.err(at, format!("unknown directive '#{word}'")));
         }
         self.skip_trivia()?;
-        self.expect(b'(', line)?;
+        self.expect(b'(')?;
         self.skip_trivia()?;
         if self.peek() != Some(b'"') {
-            return Err(self.err(self.line, "expected a string after #using_animtree("));
+            return Err(self.err(self.pos(), "expected a string after #using_animtree("));
         }
         let name = self.read_string()?;
         self.skip_trivia()?;
-        self.expect(b')', line)?;
+        self.expect(b')')?;
         Ok(Tok::UsingAnimtree(name))
     }
 
-    /// Bytes from the current line's start to the cursor.
-    fn col(&self) -> u32 {
+    /// Where the cursor is.
+    fn pos(&self) -> Pos {
         let (scanned, mut start) = self.col_scan.get();
         let from = if scanned <= self.i { scanned } else { 0 };
         if from == 0 {
@@ -389,7 +454,10 @@ impl<'a> Lexer<'a> {
             start = from + n + 1;
         }
         self.col_scan.set((self.i, start));
-        (self.i - start) as u32
+        Pos {
+            line: self.line,
+            col: (self.i - start) as u32,
+        }
     }
 
     fn two_char_op(&mut self) -> Option<Tok> {
@@ -446,12 +514,11 @@ impl<'a> Lexer<'a> {
         Some(tok)
     }
 
-    fn run(mut self) -> Result<Vec<Spanned>, LexError> {
+    fn run(mut self) -> Result<Vec<Spanned>, CompileError> {
         let mut out: Vec<Spanned> = Vec::new();
         loop {
             self.skip_trivia()?;
-            let line = self.line;
-            let col = self.col();
+            let at = self.pos();
             let Some(c) = self.peek() else { break };
 
             let tok = if c == b'#' {
@@ -492,14 +559,13 @@ impl<'a> Lexer<'a> {
             } else if let Some(t) = self.one_char_op() {
                 t
             } else {
-                return Err(self.err(line, format!("unexpected byte {c:#04x}")));
+                return Err(self.err(at, format!("bad token '{}'", c.escape_ascii())));
             };
-            out.push(Spanned { tok, line, col });
+            out.push(Spanned { tok, at });
         }
         out.push(Spanned {
             tok: Tok::Eof,
-            line: self.line,
-            col: self.col(),
+            at: self.pos(),
         });
         Ok(out)
     }
@@ -518,7 +584,7 @@ mod tests {
         let cols: Vec<_> = lex("ab cd\n  ef /* x\n */ g")
             .unwrap()
             .into_iter()
-            .map(|s| (s.line, s.col))
+            .map(|s| (s.at.line, s.at.col))
             .collect();
         assert_eq!(cols, [(1, 0), (1, 3), (2, 2), (3, 4), (3, 5)]);
         let long = "a ".repeat(500_000);
@@ -608,7 +674,7 @@ mod tests {
     #[test]
     fn an_unterminated_string_names_its_line() {
         let e = lex("a\nb\n\"oops").unwrap_err();
-        assert_eq!(e.line, 3);
+        assert_eq!(e.at.line, 3);
     }
 
     /// CoD2 refuses a string that runs over a line break (retail's
@@ -617,7 +683,7 @@ mod tests {
     fn a_cod2_string_may_not_span_lines() {
         let src = "a = \"x\ny\";";
         let e = lex_dialect(src, Dialect::Cod2).unwrap_err();
-        assert_eq!(e.line, 1);
+        assert_eq!(e.at.line, 1);
         assert!(lex(src).is_ok());
     }
 

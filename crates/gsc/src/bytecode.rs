@@ -1,6 +1,7 @@
 //! Per-function bytecode. A thread's resumption point is an index into
 //! `Function::code`, which is what makes `wait` and `waittill` cheap.
 
+use crate::ast::Pos;
 use crate::atom::Atom;
 use crate::value::{FuncRef, Value};
 
@@ -224,11 +225,10 @@ pub struct Function {
     /// `Vm::install` fills it, so a compiler leaves it empty.
     pub prepared: Prepared,
     pub consts: Vec<Value>,
-    /// Source line per instruction, for error attribution.
-    pub lines: Vec<u32>,
-    /// Source position per instruction (the compiler's `Pos` rule):
-    /// `scriptUsage`'s file, line and caret.
-    pub at: Vec<crate::ast::Pos>,
+    /// Where the compiler puts each instruction, for errors and `scriptUsage`.
+    pub at: Vec<Pos>,
+    /// The function's name in its definition.
+    pub decl: Pos,
 }
 
 /// (pops, pushes) of one op; under `#[cfg(test)]` `step_frames` (`vm/interp.rs`) checks the
@@ -629,7 +629,6 @@ mod tests {
     use super::*;
 
     fn func(code: Vec<Op>) -> Function {
-        let lines = vec![1; code.len()];
         let at = vec![Default::default(); code.len()];
         Function {
             file: Atom(0),
@@ -639,8 +638,8 @@ mod tests {
             code,
             prepared: Default::default(),
             consts: Vec::new(),
-            lines,
             at,
+            decl: Default::default(),
         }
     }
 

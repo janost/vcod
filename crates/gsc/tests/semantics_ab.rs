@@ -15,13 +15,19 @@ struct ProbeSource {
     text: String,
 }
 
+const CALLBACK_SETUP: &str = "maps/mp/gametypes/_callbacksetup";
+
+/// `CodeCallback_StartGameType` on the stock file's lines, which `errtext-captures.txt` quotes.
+const SETUP_CALLBACKS: &str = "SetupCallbacks() {}\n\n\n\n\n\n\n\n\n\
+    CodeCallback_StartGameType()\n{\n\n\n\n\t\t[[level.callbackStartGameType]]();\n}\n";
+
 impl ScriptSource for ProbeSource {
     fn read(&self, canonical: &str) -> Option<String> {
         if canonical == self.path {
             return Some(self.text.clone());
         }
-        if canonical == "maps/mp/gametypes/_callbacksetup" {
-            return Some("SetupCallbacks() {}\n".to_string());
+        if canonical == CALLBACK_SETUP {
+            return Some(SETUP_CALLBACKS.to_string());
         }
         None
     }
@@ -32,6 +38,8 @@ impl ScriptSource for ProbeSource {
 #[derive(Default)]
 struct ProbeHost {
     lines: Vec<String>,
+    /// What `getCvarInt` answers.
+    cvar: i32,
 }
 
 impl Host for ProbeHost {
@@ -51,6 +59,7 @@ impl Host for ProbeHost {
                 }
                 Ok(Value::Undefined)
             }
+            "getcvarint" => Ok(Value::Int(self.cvar)),
             "spawnstruct" => Ok(Value::Struct(cx.new_struct())),
             "isdefined" => Ok(Value::Int(
                 !matches!(args.first(), None | Some(Value::Undefined)) as i32,
@@ -83,7 +92,8 @@ struct Run {
 /// Loads `name`'s probe fresh under `profile`'s VM rules and returns its
 /// `main`, ready to run, or the compile error that rejected it.
 fn install(name: &str, profile: &VmProfile) -> Result<(Vm, FuncRef), String> {
-    let path = format!("maps/mp/gametypes/{name}");
+    let file = name.rsplit('/').next().expect("a name");
+    let path = format!("maps/mp/gametypes/{file}");
     let text = std::fs::read_to_string(format!("tests/fixtures/semantics/{name}.gsc"))
         .unwrap_or_else(|e| panic!("read {name}.gsc: {e}"));
     let mut vm = Vm::new();
@@ -94,7 +104,8 @@ fn install(name: &str, profile: &VmProfile) -> Result<(Vm, FuncRef), String> {
     }));
     loader
         .load(&mut vm, &path)
-        .map_err(|e| format!("compile error: {} (line {})", e.msg, e.line))?;
+        .map_err(|e| format!("compile error: {} (line {})", e.msg, e.at.line))?;
+    vm.set_sources(loader.state());
     let main = vm.func_ref(&path, "main");
     Ok((vm, main))
 }
@@ -495,4 +506,82 @@ fn every_probe_file_and_capture_section_are_paired() {
             );
         }
     }
+}
+
+thread_local! {
+    static WARNINGS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keeps the calling thread's warnings.
+struct Warnings;
+
+impl log::Log for Warnings {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Warn
+    }
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            WARNINGS.with_borrow_mut(|w| w.push(r.args().to_string()));
+        }
+    }
+    fn flush(&self) {}
+}
+
+/// Retail's console block for each error of `probe_errtext`. vcod's caret sits elsewhere in the
+/// cases of `other_column` (cod11-gsc-language.md 9.1.1), and only 1.1d's messages are vcod's.
+#[test]
+fn a_runtime_error_prints_retails_position_and_callers() {
+    let captures = include_str!("fixtures/semantics/client-probes/errtext-captures.txt");
+    log::set_logger(&Warnings).unwrap();
+    log::set_max_level(log::LevelFilter::Warn);
+    let other_column = |case| matches!(case, 20..=22 | 25..=27 | 38 | 46);
+    let mut wrong = Vec::new();
+    for section in captures.split("\n## ").skip(1) {
+        let (head, want) = section.split_once('\n').unwrap();
+        let (game, case) = head.split_once(' ').unwrap();
+        let case: i32 = case.parse().unwrap();
+        // Builtins the host here lacks, a receiver vcod takes as none, CoD2's own cast, and 1.1d's
+        // order of a wait inside a call.
+        if matches!(
+            (game, case),
+            (_, 11 | 13 | 14 | 45) | ("cod2", 19) | ("1.1", 28 | 29)
+        ) {
+            continue;
+        }
+        let profile = match game {
+            "1.1" => &VmProfile::COD1,
+            _ => &VmProfile::COD2,
+        };
+        let (mut vm, main) = install("client-probes/probe_errtext", profile).unwrap();
+        let mut host = ProbeHost {
+            cvar: case,
+            ..Default::default()
+        };
+        WARNINGS.take();
+        vm.start_thread(&mut host, main, Some(vm.level()), Vec::new());
+        let start = vm.func_ref(CALLBACK_SETUP, "CodeCallback_StartGameType");
+        vm.start_thread(&mut host, start, None, Vec::new());
+        for frame in 1..=20 {
+            vm.run_frame(&mut host, frame * 50);
+        }
+        let warnings = WARNINGS.take();
+        let got = warnings.first().and_then(|w| w.split_once('\n'));
+        let got = got.map_or("no error", |(_, block)| block);
+        let shown = |text: &str| -> Vec<String> {
+            let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+            if (game != "1.1" || case == 42)
+                && let Some(l) = lines.get_mut(1)
+            {
+                *l = l[l.find(": (file").unwrap_or(0)..].to_string();
+            }
+            if other_column(case) {
+                lines.remove(3);
+            }
+            lines
+        };
+        if shown(got) != shown(want) {
+            wrong.push(format!("{game} case {case}\n{got}\nretail:\n{want}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

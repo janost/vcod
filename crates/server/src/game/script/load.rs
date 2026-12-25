@@ -131,7 +131,7 @@ impl CompiledScripts {
                     (
                         f.file,
                         f.name,
-                        format!("{:?} {:?} {:?}", f.code, f.consts, f.lines),
+                        format!("{:?} {:?} {:?}", f.code, f.consts, f.at),
                     )
                 })
                 .collect();
@@ -412,9 +412,9 @@ impl ScriptRuntime {
                         if profile.compile_against_builtins {
                             loader.set_builtins(set.table());
                         }
-                        loader
-                            .load(&mut vm, &gametype_entry)
-                            .map_err(|e| anyhow::anyhow!("loading {gametype_entry}: {e:?}"))?;
+                        loader.load(&mut vm, &gametype_entry).map_err(|e| {
+                            anyhow::anyhow!("loading {gametype_entry}: script compile error: {e}")
+                        })?;
                         let g = Rc::new(GametypeScripts {
                             gametype_entry: gametype_entry.clone(),
                             set,
@@ -426,31 +426,42 @@ impl ScriptRuntime {
                 };
                 loader
                     .load(&mut vm, &entry)
-                    .map_err(|e| anyhow::anyhow!("loading {entry}: {e:?}"))?;
+                    .map_err(|e| anyhow::anyhow!("loading {entry}: script compile error: {e}"))?;
                 // CoD2's engine binds `codescripts/struct`'s pair for the
                 // spawn pass's `script_struct` (cod2-gsc-diff.md 2.4).
                 if profile.script_structs {
-                    loader
-                        .load(&mut vm, COD2_STRUCT)
-                        .map_err(|e| anyhow::anyhow!("loading {COD2_STRUCT}: {e:?}"))?;
+                    loader.load(&mut vm, COD2_STRUCT).map_err(|e| {
+                        anyhow::anyhow!("loading {COD2_STRUCT}: script compile error: {e}")
+                    })?;
                 }
                 // Retail's compiler refuses a call outside its version's tables, which drops the
                 // level (`builtins::set`).
                 let unknown = set.unknown_calls(&vm);
                 if !unknown.is_empty() {
-                    anyhow::bail!(
-                        "script compile error in {entry} or {gametype_entry}: unknown (builtin) {}",
-                        unknown.join(", ")
-                    );
+                    let sources = loader.state();
+                    let mut text = String::from("script compile error");
+                    for c in &unknown {
+                        text.push_str(&format!("\nunknown (builtin) {}: ", c.name));
+                        let source = sources.text(&c.file);
+                        vcod_gsc::write_position(&mut text, &c.file, c.at, source, dialect);
+                        text.truncate(text.trim_end().len());
+                    }
+                    text.retain(|c| c != '\r');
+                    anyhow::bail!(text);
                 }
-                // A name retail lists that vcod does not answer kills only the thread that reaches
-                // it, so list them once here.
                 let missing = set.unimplemented_calls(&vm);
                 if !missing.is_empty() {
-                    log::info!(
-                        "gsc: {entry} and {gametype_entry} call {} builtins the host does not implement: {}",
-                        missing.len(),
-                        missing.join(" ")
+                    let mut text = String::new();
+                    for calls in missing.chunk_by(|a, b| a.name == b.name) {
+                        let places: Vec<String> = calls
+                            .iter()
+                            .map(|c| format!("{}.gsc line {}", c.file, c.at.line))
+                            .collect();
+                        text.push_str(&format!("\n{}: {}", calls[0].name, places.join(", ")));
+                    }
+                    log::warn!(
+                        "gsc: these script functions are missing in vcod, and a script that calls \
+                         one stops there:{text}"
                     );
                 }
                 let scripts = Rc::new(CompiledScripts {
@@ -465,6 +476,7 @@ impl ScriptRuntime {
             }
         };
         drop(compile);
+        vm.set_sources(scripts.sources.clone());
         vm.apply_profile(&profile.vm);
         // The gametype's `main` reads `game[]` in its first statements (map-cycle doc 1). After the
         // compile, so a cached closure and a fresh one intern alike.

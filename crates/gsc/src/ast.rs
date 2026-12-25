@@ -54,8 +54,17 @@ pub enum CallTarget {
     Deref(Box<Expr>),
 }
 
+/// `at` is where retail's caret goes for the value (cod11-gsc-language.md 9.1.1): a field's name, a
+/// binary operator, the right side of `&&` and `||`, a call's name (a path's first segment, a
+/// `[[ ]]` pointer's closing name), else the first token.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Expr {
+pub struct Expr {
+    pub at: Pos,
+    pub kind: ExprKind,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum ExprKind {
     Undefined,
     Int(i32),
     Float(f32),
@@ -87,10 +96,6 @@ pub enum Expr {
         target: CallTarget,
         args: Vec<Expr>,
         threaded: bool,
-        /// Where retail's caret goes for a frame sitting in this call: the
-        /// function's name, a path's first segment, a method's name after
-        /// its receiver, or a `[[ ]]` pointer's closing name.
-        at: Pos,
     },
     Bin(BinOp, Box<Expr>, Box<Expr>),
     Un(UnOp, Box<Expr>),
@@ -107,18 +112,17 @@ pub enum ArmLabel {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct SwitchArm {
+    /// The `case` or `default`.
+    pub at: Pos,
     pub label: ArmLabel,
     /// Empty when this case falls through to the next.
     pub body: Vec<Stmt>,
 }
 
-/// A statement paired with its source line, so a compile error or an
-/// eventual runtime `ScriptError` can name the line that produced it.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Stmt {
-    pub line: u32,
-    /// The first token's column (a `wait`'s caret).
-    pub col: u32,
+    /// The first token's, where a frame waiting in a `wait` points.
+    pub at: Pos,
     pub kind: StmtKind,
 }
 
@@ -172,14 +176,14 @@ pub struct FuncDef {
     pub name: String,
     pub params: Vec<String>,
     pub body: Vec<Stmt>,
-    pub line: u32,
+    pub at: Pos,
 }
 
 /// `#include path;`, CoD2 only. `path` is canonical (`crate::canonical`).
 #[derive(Clone, PartialEq, Debug)]
 pub struct Include {
     pub path: String,
-    pub line: u32,
+    pub at: Pos,
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]

@@ -373,10 +373,13 @@ fn a_builtin_another_version_lists_fails_the_load() {
     let Err(err) = load("1") else {
         panic!("getNumVehicles must not compile on 1.1");
     };
-    assert!(
-        err.to_string()
-            .contains("unknown (builtin) function 'getnumvehicles'"),
-        "unexpected error: {err:#}"
+    assert_eq!(
+        err.to_string(),
+        "script compile error\n\
+         unknown (builtin) function 'getnumvehicles': \
+         (file 'maps\\mp\\gametypes\\uocall.gsc', line 1)\n\
+         main() { n = getNumVehicles(); }\n\
+         \u{20}            *"
     );
     if let Err(e) = load("22") {
         assert!(!e.to_string().contains("unknown (builtin)"), "{e:#}");

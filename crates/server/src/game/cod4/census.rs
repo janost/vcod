@@ -68,8 +68,8 @@ fn cod4_builtin_census() {
         let src = Rc::new(source);
         let (vm, scripts) = compile(&src);
         files = files.max(scripts);
-        unknown.extend(set.unknown_calls(&vm));
-        missing.extend(set.unimplemented_calls(&vm));
+        unknown.extend(set.unknown_calls(&vm).into_iter().map(|c| c.name));
+        missing.extend(set.unimplemented_calls(&vm).into_iter().map(|c| c.name));
         source = Rc::try_unwrap(src).ok().expect("one owner left");
         source.pop_zone();
     }

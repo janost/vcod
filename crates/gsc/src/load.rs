@@ -4,14 +4,15 @@
 //! `maps/MP/_load.gsc`, so every path is canonicalized before lookup.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::Dialect;
+use crate::ast::Pos;
 use crate::bytecode::Op;
-use crate::compile::CompileOptions;
+use crate::compile::{CompileError, CompileOptions};
 use crate::value::{FuncRef, Value};
-use crate::vm::Vm;
+use crate::vm::{Vm, game_path, write_position};
 
 /// Lowercase, backslashes to forward slashes, `.gsc` suffix dropped.
 pub fn canonical(path: &str) -> String {
@@ -27,11 +28,22 @@ pub trait ScriptSource {
     fn read(&self, canonical: &str) -> Option<String>;
 }
 
+/// A script retail's compiler would refuse, or one that is not there.
 #[derive(Debug)]
 pub struct LoadError {
+    /// The file that is at fault, or that names a missing one.
     pub path: String,
-    pub line: u32,
+    pub at: Pos,
     pub msg: String,
+    /// [`write_position`]'s text for `path` and `at`.
+    pub position: String,
+}
+
+/// The body of retail's `script compile error` block (cod_lnxded 0x809bb04).
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.msg, self.position.trim_end_matches('\n'))
+    }
 }
 
 struct SourceFile {
@@ -42,7 +54,7 @@ struct SourceFile {
 /// A file's parse, or once the file compiled, only its function names:
 /// nothing reads its AST again, and an include reads only the names.
 enum Parsed {
-    Ast(Result<crate::ast::File, crate::parse::ParseError>),
+    Ast(Result<crate::ast::File, CompileError>),
     Names(Vec<String>),
 }
 
@@ -231,58 +243,62 @@ impl Loader {
             open.push((path.to_string(), refs.into_iter()));
         }
         while let Some((referrer, refs)) = open.last_mut() {
-            let Some(r) = refs.next() else {
+            let Some((r, at)) = refs.next() else {
                 open.pop();
                 continue;
             };
-            let referrer = referrer.clone();
-            if let Some(refs) = self.load_file(vm, &r, Some(&referrer), installed, visited)? {
+            let named = Some((referrer.clone(), at));
+            if let Some(refs) = self.load_file(vm, &r, named, installed, visited)? {
                 open.push((r, refs.into_iter()));
             }
         }
         Ok(())
     }
 
-    /// Compiles and installs one file; the files it references, or `None`
-    /// when it was already loaded. `referrer` is the canonical path that
-    /// named `path`, for the missing-file error message; `None` at the top.
+    fn refuse(&self, path: &str, at: Pos, msg: String) -> LoadError {
+        let mut position = String::new();
+        let file = self.file(path);
+        let text = file.as_ref().map(|f| f.text.as_str());
+        write_position(&mut position, path, at, text, self.dialect);
+        position.retain(|c| c != '\r');
+        LoadError {
+            path: path.to_string(),
+            at,
+            msg,
+            position,
+        }
+    }
+
+    /// Compiles and installs one file; the files it references, each with where it first names it,
+    /// or `None` when it was already loaded. `referrer` names `path` and where, `None` at the top.
     fn load_file(
         &mut self,
         vm: &mut Vm,
         path: &str,
-        referrer: Option<&str>,
+        referrer: Option<(String, Pos)>,
         installed: &mut Vec<FuncRef>,
         visited: &mut Vec<String>,
-    ) -> Result<Option<BTreeSet<String>>, LoadError> {
+    ) -> Result<Option<BTreeMap<String, Pos>>, LoadError> {
         // Marked before compiling: two scripts may reference each other.
         if !self.loaded.insert(path.to_string()) {
             return Ok(None);
         }
         visited.push(path.to_string());
 
-        let file = self.file(path).ok_or_else(|| LoadError {
-            path: path.to_string(),
-            // No source line exists for "the file itself is missing".
-            line: 0,
-            msg: match referrer {
-                Some(r) => format!("script not found (referenced from {r})"),
-                None => "script not found".to_string(),
-            },
-        })?;
+        let Some(file) = self.file(path) else {
+            let (referrer, at) = referrer.unwrap_or_else(|| (path.to_string(), Pos::default()));
+            let path = game_path(path, self.dialect);
+            return Err(self.refuse(&referrer, at, format!("Could not find script '{path}'")));
+        };
 
         // A compiled file keeps only its names, and it is marked loaded.
         let Parsed::Ast(parsed) = &file.parsed else {
-            return Err(LoadError {
-                path: path.to_string(),
-                line: 0,
-                msg: "compiled once already, its parse dropped".to_string(),
-            });
+            let msg = "compiled once already, its parse dropped".to_string();
+            return Err(self.refuse(path, Pos::default(), msg));
         };
-        let ast = parsed.as_ref().map_err(|e| LoadError {
-            path: path.to_string(),
-            line: e.line,
-            msg: e.msg.clone(),
-        })?;
+        let ast = parsed
+            .as_ref()
+            .map_err(|e| self.refuse(path, e.at, e.msg.clone()))?;
 
         self.animtrees
             .extend(ast.animtrees.iter().map(|t| t.to_ascii_lowercase()));
@@ -297,26 +313,30 @@ impl Loader {
             include_funcs: &include_funcs,
             is_builtin: self.is_builtin.as_deref(),
         };
-        let fns = crate::compile::compile_file_with(ast, path, vm.interner_mut(), &opts).map_err(
-            |e| LoadError {
-                path: path.to_string(),
-                line: e.line,
-                msg: e.msg,
-            },
-        )?;
+        let fns = crate::compile::compile_file_with(ast, path, vm.interner_mut(), &opts)
+            .map_err(|e| self.refuse(path, e.at, e.msg))?;
 
         // Sorted, so load order and errors do not depend on hashing. An included file loads even
         // when nothing calls it, as on retail.
-        let mut refs: BTreeSet<String> = ast.includes.iter().map(|i| i.path.clone()).collect();
+        let mut refs: BTreeMap<String, Pos> = ast
+            .includes
+            .iter()
+            .map(|i| (i.path.clone(), i.at))
+            .collect();
         for f in &fns {
-            for op in &f.code {
-                if let Op::Call { func, .. } = op {
-                    refs.insert(vm.interner().resolve_folded(func.file).to_string());
-                }
-            }
-            for c in &f.consts {
-                if let Value::Function(target) = c {
-                    refs.insert(vm.interner().resolve_folded(target.file).to_string());
+            let mut name = |target: FuncRef, at: Pos| {
+                let file = vm.interner().resolve_folded(target.file);
+                refs.entry(file.to_string()).or_insert(at);
+            };
+            for (op, &at) in f.code.iter().zip(&f.at) {
+                match op {
+                    Op::Call { func, .. } => name(*func, at),
+                    Op::Const(c) => {
+                        if let Value::Function(target) = f.consts[*c as usize] {
+                            name(target, at);
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -331,19 +351,18 @@ impl Loader {
             })
             .collect();
 
-        // No source line either: this rejects the whole function set from
-        // one file at once, not one statement.
-        vm.install(fns).map_err(|e| LoadError {
-            path: path.to_string(),
-            line: 0,
-            msg: match e {
+        // No source line: this rejects the whole function set from one file
+        // at once, not one statement.
+        vm.install(fns).map_err(|e| {
+            let msg = match e {
                 crate::vm::InstallError::Duplicate(r) => format!(
                     "duplicate function {}::{}",
                     vm.interner().resolve(r.file),
                     vm.interner().resolve(r.name)
                 ),
                 e => e.to_string(),
-            },
+            };
+            self.refuse(path, Pos::default(), msg)
         })?;
         installed.extend(new_funcs);
         Ok(Some(refs))
@@ -431,12 +450,8 @@ mod tests {
         let mut vm = Vm::new();
         let e = l.load(&mut vm, "f0").unwrap_err();
         assert_eq!(vm.functions().count(), 0);
-        assert_eq!(e.path, format!("f{n}"));
-        assert!(
-            e.msg.contains(&format!("referenced from f{}", n - 1)),
-            "{}",
-            e.msg
-        );
+        assert_eq!(e.path, format!("f{}", n - 1));
+        assert_eq!(e.msg, format!("Could not find script 'f{n}'"));
         assert_eq!(l.loaded_count(), 0);
     }
 
@@ -615,7 +630,7 @@ mod tests {
         let mut vm = Vm::new();
         let mut l = Loader::new(Box::new(src));
         let e = l.load(&mut vm, "a").unwrap_err();
-        assert_eq!(e.path, "a/gone");
+        assert_eq!(e.msg, r"Could not find script 'a\gone'");
     }
 
     /// The failing call never visits "a" again, as `load_one` returns early on a loaded path.
@@ -695,6 +710,43 @@ mod tests {
         l.load(&mut vm, "a").unwrap();
         assert_eq!(l.loaded_count(), 2);
         assert_eq!(l.missing_builtins(&vm, &|_| false), vec!["getcvar"]);
+    }
+
+    /// The position lines are retail's own, 1.1d on mp_pavlov (cod11-gsc-language.md 9.1.1).
+    #[test]
+    fn a_refused_script_names_its_file_line_source_and_column() {
+        for (last, want) in [
+            (
+                "x = 1\n\ty = 2;",
+                "expected '(', found '=': (file 'a\\b.gsc', line 5)\n y = 2;\n   *",
+            ),
+            (
+                "maps\\mp\\nosuch::main();",
+                "Could not find script 'maps\\mp\\nosuch': (file 'a\\b.gsc', line 4)\n \
+                 b = 1; maps\\mp\\nosuch::main();\n        *",
+            ),
+            (
+                "game.x = 1;",
+                "not an object: (file 'a\\b.gsc', line 4)\n b = 1; game.x = 1;\n        *",
+            ),
+            (
+                "switch (1) { case 1: break; case 1: break; }",
+                "duplicate case expression: (file 'a\\b.gsc', line 4)\n \
+                 b = 1; switch (1) { case 1: break; case 1: break; }\n\
+                 \u{20}                                   *",
+            ),
+            (
+                "x = \"\u{e9}\" @ 2;",
+                "bad token '@': (file 'a\\b.gsc', line 4)\n \
+                 b = 1; x = \"\u{e9}\" @ 2;\n                *",
+            ),
+        ] {
+            let text = format!("main()\r\n{{\r\n\r\n\tb = 1; {last}\r\n}}\r\n");
+            let e = Loader::new(Box::new(source(&[("a/b", &text)])))
+                .load(&mut Vm::new(), "a/b")
+                .unwrap_err();
+            assert_eq!(e.to_string(), want);
+        }
     }
 
     #[test]

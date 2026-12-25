@@ -307,8 +307,10 @@ Game:
 
 - Runs Activision's own gametype and map scripts on `vcod-gsc`. Menus,
   spawns, scoring, rounds and limits come from the stock scripts. A
-  runtime error ends its thread only under `developer 1`
-  ([cod11-gsc-language.md](../research/cod11-gsc-language.md)).
+  runtime error ends its thread only under `developer 1`. The log shows
+  a script's error as retail's console does: file, line, source text and
+  callers ([cod11-gsc-language.md](../research/cod11-gsc-language.md)
+  9.1.1).
 - The script's `randomInt`, `randomIntRange`, `randomFloat` and
   `randomFloatRange` draw from retail's generator, which the grenade's
   tumble and UO's artillery share, reseeded every level
