@@ -86,9 +86,9 @@ Joining:
   `cl_avidemo`, `cl_forceavidemo`, `winvoice_save_voice`, `rconAddress`
   and `rconPassword`: no systeminfo, `v` or menu of any game sets those,
   where retail lets a server write screenshots to disk. A forced
-  `fs_game` layers the mod over `main/`, swaps in its menus and stays
-  after you leave, as retail's does. A mod's script menus and `hud.menu`
-  text show up.
+  `fs_game` (`mods/x` too) layers the mod over `main/`, swaps in its menus
+  and stays after you leave, as retail's does. A mod's script menus and
+  `hud.menu` text show up.
 - Follows a map change: loading screen, downloads, new map. Open menus
   close.
 - Keeps a server that answers, however long a map loads. A silent one shows
