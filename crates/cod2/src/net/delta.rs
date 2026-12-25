@@ -97,6 +97,24 @@ macro_rules! field {
     };
 }
 
+/// [`field!`] in the playerstate's table: `ps!("weapon")`.
+#[macro_export]
+macro_rules! ps {
+    ($($t:tt)*) => { $crate::field!($crate::net::fields::PLAYER_STATE_FIELDS, $($t)*) };
+}
+
+/// [`field!`] in the entity state's table.
+#[macro_export]
+macro_rules! es {
+    ($($t:tt)*) => { $crate::field!($crate::net::fields::ENTITY_STATE_FIELDS, $($t)*) };
+}
+
+/// [`field!`] in the client state's table.
+#[macro_export]
+macro_rules! cs {
+    ($($t:tt)*) => { $crate::field!($crate::net::fields::CLIENT_STATE_FIELDS, $($t)*) };
+}
+
 /// `entityState_s`, 240 bytes: its number and the 59 netfield words.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EntityState2 {

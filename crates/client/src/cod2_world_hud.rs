@@ -10,20 +10,12 @@ use std::collections::HashMap;
 use glam::{Mat4, Vec3, Vec4};
 use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::net::Frame;
+use vcod_cod2::{cs, es, ps};
 
 use crate::hud::HudQuad;
 
 use vcod_cod2::net::events::ET_PLAYER;
 use vcod_cod2::net::flags::TEAM_SPECTATOR;
-
-// Netfield indices the draw reads, resolved at compile time.
-const CS_TEAM: usize = vcod_cod2::field!(vcod_cod2::net::fields::CLIENT_STATE_FIELDS, "team");
-const ES_I_HEAD_ICON: usize =
-    vcod_cod2::field!(vcod_cod2::net::fields::ENTITY_STATE_FIELDS, "iHeadIcon");
-const ES_I_HEAD_ICON_TEAM: usize =
-    vcod_cod2::field!(vcod_cod2::net::fields::ENTITY_STATE_FIELDS, "iHeadIconTeam");
-const PS_DELTA_TIME: usize =
-    vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, "deltaTime");
 
 /// `he_type_t` 13, what `HECmd_SetWaypoint` (lnxded 0x81044c0) writes.
 const HE_TYPE_WAYPOINT: i32 = 13;
@@ -192,12 +184,12 @@ fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: 
             .clients
             .iter()
             .find(|c| c.number as i32 == client)
-            .map(|c| c.f[CS_TEAM] as i32)
+            .map(|c| c.f[cs!("team")] as i32)
     };
     let Some(viewer) = team_of(ps.client_num) else {
         return;
     };
-    let killcam = ps.raw.i32_at(PS_DELTA_TIME) != 0;
+    let killcam = ps.raw.i32_at(ps!("deltaTime")) != 0;
     for e in frame.snap.entities.iter().filter(|e| e.etype == ET_PLAYER) {
         // The viewed body, seen from inside: `CG_PlayerFloatSprite` skips
         // it in the first person (`ps.pm_flags` 0xc00000 while following).
@@ -215,8 +207,8 @@ fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: 
             radius: ICON_RADIUS,
             min: MIN_SCREEN_RADIUS,
         };
-        let icon = e.raw.i32_at(ES_I_HEAD_ICON);
-        let icon_team = e.raw.i32_at(ES_I_HEAD_ICON_TEAM);
+        let icon = e.raw.i32_at(es!("iHeadIcon"));
+        let icon_team = e.raw.i32_at(es!("iHeadIconTeam"));
         let mut offset = 0.0;
         if icon != 0 && (icon_team == 0 || viewer == TEAM_SPECTATOR || viewer == icon_team) {
             let m = frame.configstrings.get(CS_HEAD_ICONS + icon as usize);

@@ -39,6 +39,7 @@ use crate::play::predict::{Correction, OldVelocity};
 use std::collections::VecDeque;
 
 use glam::Vec3;
+use vcod_cod2::es;
 use vcod_cod2::net::events::{ET_ITEM, ET_PLAYER};
 use vcod_cod2::net::flags::EF_TELEPORT_BIT;
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
@@ -48,9 +49,6 @@ use vcod_cod2::pmove::weapon::{self, WeaponState, Weapons};
 use vcod_cod2::pmove::{self, Bob, PlayerState, Rules, ev, pm_type};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
-
-// Netfield indices, resolved at compile time.
-const ES_SOLID: usize = vcod_cod2::field!(vcod_cod2::net::fields::ENTITY_STATE_FIELDS, "solid");
 
 /// `pm_flags` that make the cgame interpolate instead
 /// (`CG_PredictPlayerState`'s `snap->ps.pm_flags` byte 2 & 0x40): a
@@ -297,7 +295,7 @@ pub fn solid_bodies(frame: &Frame, own: i32) -> Vec<Body> {
         .iter()
         .filter(|e| e.number as i32 != own && e.etype != ET_ITEM)
         .filter_map(|e| {
-            let solid = e.raw.i32_at(ES_SOLID);
+            let solid = e.raw.i32_at(es!("solid"));
             if solid == 0 || solid == SOLID_BMODEL {
                 return None;
             }

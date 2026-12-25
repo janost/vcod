@@ -12,8 +12,9 @@ use std::collections::BTreeMap;
 use vcod_cod2::net::PROTOCOL_118;
 use vcod_cod2::net::delta::{ClientState2, EntityState2, HudElem2, MAX_HUDELEMS, PlayerState2};
 use vcod_cod2::net::events as c2ev;
-use vcod_cod2::net::fields::{CLIENT_STATE_FIELDS, HUDELEM_FIELDS, PLAYER_STATE_FIELDS};
+use vcod_cod2::net::fields::HUDELEM_FIELDS;
 use vcod_cod2::pmove::{Stance, pm_type};
+use vcod_cod2::{cs, es, ps};
 use vcod_common::net::cod1::flags as v1;
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_gsc::{EntId, Value};
@@ -22,28 +23,6 @@ use super::cod2::Cod2Level;
 use super::entity::HudState;
 use super::fields::{Route, route_hud_cod2};
 use super::host::GameHost;
-
-/// An entity field's index (or `N` indices) in vcod's CoD1-shaped entity
-/// over [`PROTOCOL_118`]'s table, resolved at compile time.
-macro_rules! es2 {
-    ($($t:tt)*) => {
-        vcod_cod2::field!(vcod_cod2::net::fields::ENTITY_STATE_FIELDS, $($t)*)
-    };
-}
-
-/// A playerstate field's index (or `N` indices), resolved at compile time.
-macro_rules! ps2 {
-    ($($t:tt)*) => {
-        vcod_cod2::field!(PLAYER_STATE_FIELDS, $($t)*)
-    };
-}
-
-/// A client state field's index (or `N` indices), resolved at compile time.
-macro_rules! cs2 {
-    ($($t:tt)*) => {
-        vcod_cod2::field!(CLIENT_STATE_FIELDS, $($t)*)
-    };
-}
 
 /// What `game::wire` builds a CoD2 entity in (cod2-protocol.md 14.1): a
 /// script model, script brush model, `script_origin` and brush mover 6
@@ -126,7 +105,7 @@ impl Cod2Level {
                 Some(copy) => (**copy).clone(),
                 None => self.wire_playerstate(f.target, f.team)?,
             };
-            let (pm, ef) = (ps2!("pm_flags"), ps2!("eFlags"));
+            let (pm, ef) = (ps!("pm_flags"), ps!("eFlags"));
             let mask = self.rt.host.clients[slot].no_spectate;
             let (pm_flags, e_flags) =
                 Cod2Level::follow_flags(w.f[pm], w.f[ef], own_ef, f.forced, mask);
@@ -136,74 +115,74 @@ impl Cod2Level {
             return Some(w);
         }
         let mut w = p.ps.to_wire(&PlayerState2::default());
-        let ef = ps2!("eFlags");
+        let ef = ps!("eFlags");
         w.f[ef] = (w.f[ef] & !super::cod2_cmds::EF_VOTED) | own_ef;
         let mut set = |i: usize, v: u32| w.f[i] = v;
         let host = &self.rt.host;
-        set(ps2!("clientNum"), slot as u32);
+        set(ps!("clientNum"), slot as u32);
         // The turret's view lock and the cursor hint (cod2-turrets.md 4, 6).
         let g = &p.gunner;
-        set(ps2!("viewlocked"), g.viewlocked as u32);
-        set(ps2!("viewlocked_entNum"), g.viewlocked_ent);
-        set(ps2!("cursorHint"), g.hint as u32);
-        set(ps2!("cursorHintString"), g.hint_string as u32);
+        set(ps!("viewlocked"), g.viewlocked as u32);
+        set(ps!("viewlocked_entNum"), g.viewlocked_ent);
+        set(ps!("cursorHint"), g.hint as u32);
+        set(ps!("cursorHintString"), g.hint_string as u32);
         let weapons = host
             .clients
             .get(slot)
             .map(|c| c.weapons)
             .unwrap_or_default();
-        set(ps2!("weapon"), u32::from(weapons.current));
-        set(ps2!("weapons[0]"), weapons.held as u32);
-        set(ps2!("weapons[1]"), (weapons.held >> 32) as u32);
+        set(ps!("weapon"), u32::from(weapons.current));
+        set(ps!("weapons[0]"), weapons.held as u32);
+        set(ps!("weapons[1]"), (weapons.held >> 32) as u32);
         // Four slot bytes a word (`ps+0x554`), INFERRED from the layout.
         let pack = |s: &[u8]| s.iter().rev().fold(0u32, |a, &b| a << 8 | u32::from(b));
         set(
-            ps2!("weaponslots[0]"),
+            ps!("weaponslots[0]"),
             pack(&weapons.slots[..weapons.slots.len().min(4)]),
         );
         if weapons.slots.len() > 4 {
             set(
-                ps2!("weaponslots[4]"),
+                ps!("weaponslots[4]"),
                 pack(&weapons.slots[4..weapons.slots.len().min(8)]),
             );
         }
         set(
-            ps2!("offHandIndex"),
+            ps!("offHandIndex"),
             u32::from(host.cod2().clients[slot].offhand),
         );
         set(
-            ps2!("viewmodelIndex"),
+            ps!("viewmodelIndex"),
             host.clients.get(slot).map(|c| c.viewmodel).unwrap_or(0) as u32,
         );
         let shock = host.clients.get(slot).map_or([0; 3], |c| c.life.shellshock);
-        set(ps2!("shellshockIndex"), shock[0] as u32);
-        set(ps2!("shellshockTime"), shock[1] as u32);
-        set(ps2!("shellshockDuration"), shock[2] as u32);
+        set(ps!("shellshockIndex"), shock[0] as u32);
+        set(ps!("shellshockTime"), shock[1] as u32);
+        set(ps!("shellshockDuration"), shock[2] as u32);
         // `ClientEndFrame`'s use pass (0x8121bc6, the gunner's hint above)
         // runs in its playing arm only: a spectator keeps `ClientSpawn`'s
         // zeroed `cursorHintString` (cod2-protocol.md 15.6). A dead body's
         // pass resets it to -1 (cod2-turrets.md 14).
         if (pm_type::SPECTATOR..=pm_type::INTERMISSION).contains(&p.ps.pm_type) {
-            set(ps2!("cursorHintString"), 0);
+            set(ps!("cursorHintString"), 0);
         }
         // `PM_Weapon`'s half of the playerstate.
         let ws = &p.ws;
-        set(ps2!("weaponstate"), ws.state as u32);
-        set(ps2!("weaponTime"), ws.weapon_time as u32);
-        set(ps2!("weaponDelay"), ws.weapon_delay as u32);
-        set(ps2!("grenadeTimeLeft"), ws.grenade_time_left as u32);
-        set(ps2!("weaponRestrictKickTime"), ws.restrict_kick_time as u32);
-        set(ps2!("weapAnim"), ws.weap_anim as u32);
-        set(ps2!("fWeaponPosFrac"), ws.pos_frac.to_bits());
-        set(ps2!("holdBreathScale"), ws.hold_breath_scale.to_bits());
-        set(ps2!("holdBreathTimer"), ws.hold_breath_timer as u32);
-        set(ps2!("adsDelayTime"), ws.ads_delay_time as u32);
-        set(ps2!("weaponrechamber[0]"), ws.rechamber as u32);
-        set(ps2!("weaponrechamber[1]"), (ws.rechamber >> 32) as u32);
-        set(ps2!("damageEvent"), p.damage_event as u32 & 0xff);
-        set(ps2!("damageYaw"), p.damage_yaw as u32 & 0xff);
-        set(ps2!("damagePitch"), p.damage_pitch as u32 & 0xff);
-        set(ps2!("damageCount"), p.damage_count as u32);
+        set(ps!("weaponstate"), ws.state as u32);
+        set(ps!("weaponTime"), ws.weapon_time as u32);
+        set(ps!("weaponDelay"), ws.weapon_delay as u32);
+        set(ps!("grenadeTimeLeft"), ws.grenade_time_left as u32);
+        set(ps!("weaponRestrictKickTime"), ws.restrict_kick_time as u32);
+        set(ps!("weapAnim"), ws.weap_anim as u32);
+        set(ps!("fWeaponPosFrac"), ws.pos_frac.to_bits());
+        set(ps!("holdBreathScale"), ws.hold_breath_scale.to_bits());
+        set(ps!("holdBreathTimer"), ws.hold_breath_timer as u32);
+        set(ps!("adsDelayTime"), ws.ads_delay_time as u32);
+        set(ps!("weaponrechamber[0]"), ws.rechamber as u32);
+        set(ps!("weaponrechamber[1]"), (ws.rechamber >> 32) as u32);
+        set(ps!("damageEvent"), p.damage_event as u32 & 0xff);
+        set(ps!("damageYaw"), p.damage_yaw as u32 & 0xff);
+        set(ps!("damagePitch"), p.damage_pitch as u32 & 0xff);
+        set(ps!("damageCount"), p.damage_count as u32);
         if let Some(a) = host.clients.get(slot).map(|c| &c.ammo) {
             for (to, from) in w.ammo.iter_mut().zip(a.ammo) {
                 *to = i32::from(from);
@@ -255,8 +234,8 @@ impl Cod2Level {
         // `s+0x98`), which the playerstate copy leaves alone
         // (cod2-protocol.md 15.6).
         let (icon, team) = self.rt.head_icon(slot);
-        e.fields[es2!("iHeadIcon")] = icon;
-        e.fields[es2!("iHeadIconTeam")] = team;
+        e.fields[es!("iHeadIcon")] = icon;
+        e.fields[es!("iHeadIconTeam")] = team;
         Some(e)
     }
 
@@ -273,11 +252,11 @@ impl Cod2Level {
         let mut seti = |i: usize, v: i32| e.fields[i] = v;
         // `pm_flags` 0x800000 or 0x400000 is a body; [`Cod2Level::playing`]
         // is the first.
-        seti(es2!("eType"), v1::ET_PLAYER);
-        seti(es2!("pos.trType"), TR_LINEAR_STOP);
-        seti(es2!("pos.trTime"), ps.command_time);
-        seti(es2!("pos.trDuration"), SMOOTH_DURATION_MS);
-        seti(es2!("apos.trType"), TR_INTERPOLATE);
+        seti(es!("eType"), v1::ET_PLAYER);
+        seti(es!("pos.trType"), TR_LINEAR_STOP);
+        seti(es!("pos.trTime"), ps.command_time);
+        seti(es!("pos.trDuration"), SMOOTH_DURATION_MS);
+        seti(es!("apos.trType"), TR_INTERPOLATE);
         // The snap (`param_3` 1) truncates both bases to whole units
         // toward zero: each `fistp` runs under the control word with 0xc00
         // or-ed in (0x80dfd2b, 0x80dfdc3). VERIFIED, the disassembly and
@@ -286,17 +265,14 @@ impl Cod2Level {
         // sd capture's spawn at z -0.953 did (cod2-protocol.md 15.7).
         let snap = |v: f32| v as i32 as f32;
         for k in 0..3 {
-            seti(es2!(3 "pos.trBase")[k], snap(ps.origin[k]).to_bits() as i32);
-            seti(es2!(3 "pos.trDelta")[k], ps.velocity[k].to_bits() as i32);
+            seti(es!(3 "pos.trBase")[k], snap(ps.origin[k]).to_bits() as i32);
+            seti(es!(3 "pos.trDelta")[k], ps.velocity[k].to_bits() as i32);
             seti(
-                es2!(3 "apos.trBase")[k],
+                es!(3 "apos.trBase")[k],
                 snap(ps.view_angles[k]).to_bits() as i32,
             );
         }
-        seti(
-            es2!("angles2[1]"),
-            (ps.movement_dir as f32).to_bits() as i32,
-        );
+        seti(es!("angles2[1]"), (ps.movement_dir as f32).to_bits() as i32);
         let mut eflags = ps.e_flags as i32;
         if ps.pm_type >= pm_type::DEAD {
             eflags |= 0x20000;
@@ -308,17 +284,17 @@ impl Cod2Level {
         } else {
             eflags &= !0x40000;
         }
-        seti(es2!("eFlags"), eflags);
+        seti(es!("eFlags"), eflags);
         if ps.pm_type < pm_type::DEAD {
-            seti(es2!("solid"), pack_solid(ps.mins, ps.maxs));
+            seti(es!("solid"), pack_solid(ps.mins, ps.maxs));
         }
-        seti(es2!("clientNum"), slot as i32);
-        seti(es2!("groundEntityNum"), ps.ground_entity_num & 0xffff);
-        seti(es2!("leanf"), ps.leanf.to_bits() as i32);
+        seti(es!("clientNum"), slot as i32);
+        seti(es!("groundEntityNum"), ps.ground_entity_num & 0xffff);
+        seti(es!("leanf"), ps.leanf.to_bits() as i32);
         // `BG_PlayerStateToEntityState` (0x80dfcc2) copies the anims pmove
         // and the death picked, toggles and all. VERIFIED, the stores.
-        seti(es2!("legsAnim"), ps.legs_anim);
-        seti(es2!("torsoAnim"), ps.torso_anim);
+        seti(es!("legsAnim"), ps.legs_anim);
+        seti(es!("torsoAnim"), ps.torso_anim);
         let weapon = self
             .rt
             .host
@@ -326,22 +302,22 @@ impl Cod2Level {
             .get(slot)
             .map(|c| &c.weapons)
             .map_or(0, |w| w.current);
-        seti(es2!("weapon"), i32::from(weapon));
+        seti(es!("weapon"), i32::from(weapon));
         // The prone pitches; the lerp across a stance change is not done
         // (the factor reads 1).
         if ps.effective_stance() == Stance::Prone {
-            seti(es2!("fTorsoHeight"), ps.prone_valid[0].to_bits() as i32);
-            seti(es2!("fTorsoPitch"), ps.prone_valid[1].to_bits() as i32);
-            seti(es2!("fWaistPitch"), ps.prone_valid[2].to_bits() as i32);
+            seti(es!("fTorsoHeight"), ps.prone_valid[0].to_bits() as i32);
+            seti(es!("fTorsoPitch"), ps.prone_valid[1].to_bits() as i32);
+            seti(es!("fWaistPitch"), ps.prone_valid[2].to_bits() as i32);
         }
         // The entity's own ring, which `ClientEndFrame` feeds from the
         // playerstate's less the events kept for the client's own ears
         // (`BodyEvents::copy_from`).
         let ring = &self.players.get(slot)?.as_ref()?.body_events;
-        seti(es2!("eventSequence"), ring.sequence & 0xff);
+        seti(es!("eventSequence"), ring.sequence & 0xff);
         for k in 0..4 {
-            seti(es2!(4 "events")[k], ring.events[k]);
-            seti(es2!(4 "eventParms")[k], ring.parms[k]);
+            seti(es!(4 "events")[k], ring.events[k]);
+            seti(es!(4 "eventParms")[k], ring.parms[k]);
         }
         Some(e)
     }
@@ -407,10 +383,10 @@ impl Cod2Level {
     /// and attachments as its end frame left them.
     pub fn client_state(&mut self, slot: usize) -> ClientState2 {
         let mut cs = bare_client_state(slot, self.rt.host.client_name(slot));
-        cs.f[cs2!("team")] = self.rt.client_team(slot) as u32;
-        cs.f[cs2!("modelindex")] = self.rt.client_model_index(slot) as u32;
-        let models = cs2!(6 "attachModelIndex");
-        let tags = cs2!(6 "attachTagIndex");
+        cs.f[cs!("team")] = self.rt.client_team(slot) as u32;
+        cs.f[cs!("modelindex")] = self.rt.client_model_index(slot) as u32;
+        let models = cs!(6 "attachModelIndex");
+        let tags = cs!(6 "attachTagIndex");
         for (n, (m, tag)) in self.rt.client_attachments(slot).iter().take(6).enumerate() {
             cs.f[models[n]] = *m as u32;
             cs.f[tags[n]] = *tag as u32;
@@ -443,7 +419,7 @@ impl Cod2Level {
         } else {
             None
         };
-        let client_num = ps.f[ps2!("clientNum")];
+        let client_num = ps.f[ps!("clientNum")];
         let viewer = client_num as usize;
         match frame {
             None => {
@@ -500,8 +476,8 @@ impl Cod2Level {
         shift: i32,
     ) -> Vec<EntityState2> {
         let word = |i: usize| f32::from_bits(ps.f[i]);
-        let [x, y, z] = ps2!(3 "origin");
-        let eye = [word(x), word(y), word(z) + word(ps2!("viewHeightCurrent"))];
+        let [x, y, z] = ps!(3 "origin");
+        let eye = [word(x), word(y), word(z) + word(ps!("viewHeightCurrent"))];
         let vis = &self.world.vis;
         // The eye's cluster and area, placed once for every entity.
         let viewer = std::cell::OnceCell::new();
@@ -576,20 +552,20 @@ impl Cod2Level {
 /// A client state with no level behind it: a spectator with its name.
 pub fn bare_client_state(slot: usize, name: &str) -> ClientState2 {
     let mut cs = ClientState2::null(slot as u32);
-    cs.f[cs2!("team")] = TEAM_SPECTATOR;
+    cs.f[cs!("team")] = TEAM_SPECTATOR;
     let mut bytes = vcod_cod2::net::write::latin1_bytes(name);
     bytes.resize(32, 0);
     bytes[31] = 0;
     // `name[0]`, `name[4]` .. `name[28]`: a word each.
     let words = [
-        cs2!("name[0]"),
-        cs2!("name[4]"),
-        cs2!("name[8]"),
-        cs2!("name[12]"),
-        cs2!("name[16]"),
-        cs2!("name[20]"),
-        cs2!("name[24]"),
-        cs2!("name[28]"),
+        cs!("name[0]"),
+        cs!("name[4]"),
+        cs!("name[8]"),
+        cs!("name[12]"),
+        cs!("name[16]"),
+        cs!("name[20]"),
+        cs!("name[24]"),
+        cs!("name[28]"),
     ];
     for (k, &ix) in words.iter().enumerate() {
         cs.f[ix] = u32::from_le_bytes(bytes[k * 4..k * 4 + 4].try_into().unwrap());
@@ -621,7 +597,7 @@ pub fn to_cod2_entity(es: &EntityState) -> Option<EntityState2> {
     for (to, from) in out.f.iter_mut().zip(&es.fields) {
         *to = *from as u32;
     }
-    let t = out.f[es2!("eType")] as i32;
+    let t = out.f[es!("eType")] as i32;
     let events = c2ev::ET_EVENTS..c2ev::ET_EVENTS + c2ev::EV_NAMES.len() as i32;
     ((0..=c2ev::ET_TURRET).contains(&t) || events.contains(&t)).then_some(out)
 }
@@ -658,17 +634,17 @@ fn link(
     use super::wire::LinkBox;
     use vcod_cod2::trajectory::Trajectory2;
     let word = |i: usize| e.f[i] as i32;
-    let etype = word(es2!("eType"));
+    let etype = word(es!("eType"));
     let base = |ix: [usize; 3]| ix.map(|i| f32::from_bits(e.f[i]));
     let (o, a) = if etype == c2ev::ET_SCRIPTMOVER {
         // The cull's box only, as 1.1's `world::link_pose`.
         let at = |g: &str| Trajectory2::read(e, g).evaluate_f32(time).to_array();
         (at("pos"), at("apos"))
     } else {
-        (base(es2!(3 "pos.trBase")), base(es2!(3 "apos.trBase")))
+        (base(es!(3 "pos.trBase")), base(es!(3 "apos.trBase")))
     };
-    let bmodel = (word(es2!("solid")) == vcod_common::net::flags::SOLID_BMODEL)
-        .then(|| word(es2!("index")) as usize);
+    let bmodel = (word(es!("solid")) == vcod_common::net::flags::SOLID_BMODEL)
+        .then(|| word(es!("index")) as usize);
     let class = match etype {
         c2ev::ET_TURRET => LinkBox::Turret,
         c2ev::ET_SCRIPTMOVER => LinkBox::ScriptMover,
