@@ -12,6 +12,8 @@ u32     version         // 59 (CoD 1 and UO)
 
 The directory entry is `(length, offset)`, the opposite of Q3's `(offset, length)`. The header is 272 bytes; the parser rejects anything shorter, any other magic, and any other version.
 
+VERIFIED (the instructions): retail compares no lump's offset or range with the file's length. `CM_LoadMap` (`cod_lnxded` 1.1d 0x0804b3c0, `CoDMP.exe` 0x419c90) and the renderer's loader (`CoDMP.exe` 0x4dd000) add the offset to the file's address and take the record count from the length, so an empty lump's offset is never read through. The renderer calls lump 32's loader only for a length above 0 (0x4dd39d-0x4dd3ad); neither loader reads lump 31. VERIFIED, live: `cod_lnxded` 1.1d loads the third-party `degaulle_beta3`, whose lumps 31 and 32 have length 0 and offset 4294967012 in a file of 5407784 bytes. The parser takes a lump of length 0 as empty whatever its offset, and refuses one with a length whose range leaves the file.
+
 ## Lumps vcod reads
 
 | Lump | Contents | Record size | mp_pavlov count |

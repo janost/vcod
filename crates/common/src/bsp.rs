@@ -72,8 +72,13 @@ pub(crate) fn parse_pvs(b: &[u8]) -> Result<Option<Pvs>> {
     Ok(Pvs::new(cluster_count, row_bytes, b[8..8 + need].to_vec()))
 }
 
+/// Retail compares no offset with the file, so an empty lump's may be past
+/// its end (the format doc, "Header and lump directory").
 fn lump<'a>(data: &'a [u8], dir: &[(u32, u32)], i: usize) -> Result<&'a [u8]> {
     let (len, off) = (dir[i].0 as usize, dir[i].1 as usize);
+    if len == 0 {
+        return Ok(&[]);
+    }
     ensure!(off + len <= data.len(), "lump {i} out of bounds");
     Ok(&data[off..off + len])
 }
@@ -1042,6 +1047,20 @@ mod tests {
     }
 
     #[test]
+    fn only_an_empty_lump_may_point_past_the_file() {
+        let with_lump_32 = |len: u32| {
+            let mut d = soup_bsp(&[0, 1, 2]);
+            let entry = 8 + LUMP_LIGHT_VIS * 8;
+            d[entry..entry + 4].copy_from_slice(&len.to_le_bytes());
+            d[entry + 4..entry + 8].copy_from_slice(&(-284i32).to_le_bytes());
+            parse(&d)
+        };
+        assert_eq!(with_lump_32(0).unwrap().light_vis, [], "length 0");
+        let err = with_lump_32(1).unwrap_err().to_string();
+        assert!(err.contains("lump 32"), "length 1: {err}");
+    }
+
+    #[test]
     fn rejects_wrong_magic_and_version() {
         assert!(parse(b"NOPE").is_err());
         let mut fake = Vec::new();
@@ -1569,6 +1588,17 @@ mod tests {
         };
         assert_ne!(run(&good).unwrap().stats.occluders, 0);
         crate::testing::fuzz("ibsp 59", &good, 1500, |b| {
+            let _ = run(b);
+        });
+        // The eye's leaf lists 4M lights, in a lump 19 at the file's end.
+        let lights = 4u32 << 20;
+        let mut crafted = good.clone();
+        let leaf = le_u32(&good, 8 + LUMP_LEAFS * 8 + 4) as usize;
+        crafted[leaf + 32..leaf + 36].copy_from_slice(&lights.to_le_bytes());
+        let entry = 8 + LUMP_LIGHT_INDICES * 8;
+        crafted[entry..entry + 8].copy_from_slice(&le(&[2 * lights, good.len() as u32]));
+        crafted.resize(good.len() + 2 * lights as usize, 0);
+        crate::testing::fuzz("ibsp 59, 4M lights in a leaf", &crafted, 8, |b| {
             let _ = run(b);
         });
     }
