@@ -999,10 +999,7 @@ fn serve<G: GameModule>(
         }
         // Between frames a packet is answered as it arrives, as in `NET_Sleep`:
         // a client's reply can land before the next frame.
-        while let Some(left) = schedule.next.checked_duration_since(Instant::now()) {
-            let Ok(queued) = packets.recv_timeout(left) else {
-                break;
-            };
+        while let Some(queued) = next_packet(&packets, schedule.next) {
             handle_queued(server, queued, Instant::now(), &mut free_at, &mut send);
         }
     }
@@ -1106,6 +1103,30 @@ type Queued = (Instant, std::net::SocketAddr, Vec<u8>);
 
 /// The bound socket and the reader thread's packets ([`listen`]).
 type Net = (UdpSocket, std::sync::mpsc::Receiver<Queued>);
+
+/// How late a wait on a channel can end: Windows wakes it on a system timer of
+/// 15.6 ms, after rounding the wait up to a millisecond.
+const LATE_WAKE: Duration = Duration::from_millis(if cfg!(windows) { 17 } else { 0 });
+
+/// The next packet to come before `until`. What the channel's wait could
+/// overshoot is slept in steps of 1 ms, which Windows keeps.
+fn next_packet(packets: &std::sync::mpsc::Receiver<Queued>, until: Instant) -> Option<Queued> {
+    loop {
+        let left = until.checked_duration_since(Instant::now())?;
+        let queued = if left > LATE_WAKE {
+            packets.recv_timeout(left - LATE_WAKE).ok()
+        } else {
+            let queued = packets.try_recv().ok();
+            if queued.is_none() {
+                std::thread::sleep(left.min(Duration::from_millis(1)));
+            }
+            queued
+        };
+        if queued.is_some() {
+            return queued;
+        }
+    }
+}
 
 /// One queued packet, handled as `Com_EventLoop` handles it: at the moment
 /// retail's loop would be free for it (`free_at`, moved past it), and answered
@@ -1656,15 +1677,17 @@ mod tests {
         let from = SocketAddr::from(([127, 0, 0, 1], 5));
         let mut pkt = vec![0xff; 4];
         pkt.extend_from_slice(b"getinfo 4242");
+        let (tx, packets) = std::sync::mpsc::channel();
+        tx.send((now, from, pkt)).unwrap();
+        let queued = next_packet(&packets, Instant::now() + FRAME).expect("the packet");
+        let slot = Instant::now() + Duration::from_millis(5);
+        assert!(next_packet(&packets, slot).is_none());
+        assert!(Instant::now() >= slot, "no packet: the wait ended early");
         let mut sent = Vec::new();
         let mut free_at = now;
-        handle_queued(
-            &mut server,
-            (now, from, pkt),
-            now,
-            &mut free_at,
-            &mut |to, p| sent.push((to, p.to_vec())),
-        );
+        handle_queued(&mut server, queued, now, &mut free_at, &mut |to, p| {
+            sent.push((to, p.to_vec()))
+        });
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, from);
         assert!(sent[0].1.windows(12).any(|w| w == b"infoResponse"));
