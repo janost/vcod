@@ -212,6 +212,7 @@ pub type Cod2Bots = GameBots<Cod2Own>;
 
 /// What CoD2's hooks keep beside the shared bot state: the throws, guns,
 /// hits heard and smoke.
+#[derive(Default)]
 pub struct Cod2Own {
     /// Whether bots man the mounted guns ([`gun`]); `bot_match`'s
     /// `GUNS=0` turns it off for a before and after.
@@ -296,21 +297,7 @@ impl OwnBots for Cod2Own {
     fn new() -> Self {
         Cod2Own {
             man_guns: true,
-            throwing: HashMap::new(),
-            mantling: HashMap::new(),
-            crouched: HashSet::new(),
-            stance_seq: HashMap::new(),
-            guns: HashMap::new(),
-            fetches: HashMap::new(),
-            last_views: HashMap::new(),
-            smokes: 0,
-            hits: HashMap::new(),
-            heard: HashMap::new(),
-            last_tick: 0,
-            clouds: Vec::new(),
-            smoking: HashMap::new(),
-            retreats: HashMap::new(),
-            pass: Pass::default(),
+            ..Default::default()
         }
     }
 

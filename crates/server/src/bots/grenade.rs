@@ -90,9 +90,10 @@ pub(super) struct ProbedLob {
 }
 
 /// Whom a throw under way goes at ([`Bot::throw_enemy`]).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(super) enum ThrowFor {
     /// Any enemy in sight (a stage set by hand in a test).
+    #[default]
     Any,
     /// The enemy in this slot while in sight, else where he was last seen.
     Enemy(usize),
@@ -113,7 +114,9 @@ pub(crate) enum RetakeHand {
     Back,
 }
 
+#[derive(Default)]
 pub(super) enum Stage {
+    #[default]
     Wander,
     ToGrenade,
     /// The pullback held `left` more ticks; from `spoon` ticks left the
