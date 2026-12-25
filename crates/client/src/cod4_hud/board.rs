@@ -159,13 +159,11 @@ impl Cod4Hud {
             top: self.scores_top.get(),
             ping_graph: ping_graph(shell),
         };
-        // `CG_DrawScoreboard`: a board not yet placed opens on our row.
-        if inputs.top <= 0 {
-            inputs.top = crate::cod4_scoreboard::centred_top(&inputs);
-            self.scores_top.set(inputs.top);
-        }
-        let board = crate::cod4_scoreboard::layout(&inputs);
-        let total = crate::cod4_scoreboard::total_lines(&inputs);
+        let entries = crate::cod4_scoreboard::entries(&inputs);
+        inputs.top = crate::cod4_scoreboard::first_line(&inputs, &entries);
+        self.scores_top.set(inputs.top);
+        let board = crate::cod4_scoreboard::layout(&inputs, &entries);
+        let total = crate::cod4_scoreboard::total_lines(&inputs, &entries);
         self.scores_off_bottom.set((board.off_bottom, total));
         board.pieces
     }
@@ -326,7 +324,7 @@ mod tests {
                 held = true;
                 hud.set_scores(true, scene.render_time);
             }
-            hud.update(&mut s, &fired, scene.server_time);
+            hud.update(&mut s, &fired, scene.server_time, (1280.0, 960.0));
             if let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) {
                 let sp = ScreenPlacement::new(1280.0, 960.0);
                 board = hud.scoreboard(l, &s, snap, &sp, 1.0, &Shell::new());

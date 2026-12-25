@@ -235,6 +235,7 @@ impl App {
             self.hud.as_mut(),
             &mut self.fx,
             &mut self.flame,
+            &mut self.quick_chat,
         );
         cgame_init(view, join, &mut self.shell, &self.fs, net, &mut self.config)
             .map_err(anyhow::Error::msg)?;
@@ -277,7 +278,6 @@ impl App {
                 ps: None,
                 entities: &BTreeMap::new(),
                 predicted: None,
-                local_player: false,
                 weapons: &[],
                 localized: &self.localized,
                 view_yaw: 0.0,

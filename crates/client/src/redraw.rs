@@ -15,10 +15,6 @@ impl App {
     /// One frame of whichever mode is up, then the 2D layer, the render and
     /// the frame's end.
     fn redraw_frame(&mut self, event_loop: &ActiveEventLoop) {
-        {
-            let _pace = frame_prof::span(frame_prof::Stage::Pace);
-            self.pace_frame();
-        }
         let frame_start = Instant::now();
         self.mouse_frame();
         // Ahead of the script menus, which load off the map's own search

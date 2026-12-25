@@ -9,10 +9,9 @@ use vcod_common::net::msg::UserCmd;
 /// The cmd interval a 125 fps retail client produces, one cmd per frame.
 /// Retail has no fixed sim step; this client picks that rate.
 pub const CMD_MS: i32 = 8;
-/// 1.1's `CMD_BACKUP`, and the cmds [`CmdRing::since`] looks back over.
-pub const CMD_BACKUP: usize = 64;
-/// 1.5's and UO's `CMD_BACKUP`, what [`CmdRing`] keeps.
-pub const CMD_BACKUP_V6: usize = 128;
+/// Cmds the replay can reach back over: 2 s, past retail's 64 of a frame
+/// each (0.7 s at its `com_maxfps` 85).
+pub const KEPT_CMDS: usize = 256;
 
 /// Which server times to build cmds for, one call per rendered frame. Ticks
 /// at multiples of [`CMD_MS`] since the last call; a small backward step in
@@ -85,7 +84,7 @@ pub struct CmdRing {
 
 impl CmdRing {
     pub fn push(&mut self, cmd: UserCmd) {
-        if self.backup.len() == CMD_BACKUP_V6 {
+        if self.backup.len() == KEPT_CMDS {
             self.backup.pop_front();
         }
         self.backup.push_back(cmd);
@@ -134,12 +133,10 @@ impl CmdRing {
         })
     }
 
-    /// Of the last [`CMD_BACKUP`] cmds those with `server_time >` the
-    /// argument, oldest first.
+    /// Cmds with `server_time >` the argument, oldest first.
     pub fn since(&self, server_time: i32) -> impl Iterator<Item = &UserCmd> {
         self.backup
             .iter()
-            .skip(self.backup.len().saturating_sub(CMD_BACKUP))
             .filter(move |c| c.server_time > server_time)
     }
 
@@ -261,22 +258,25 @@ mod tests {
     }
 
     #[test]
-    fn ring_keeps_the_last_cmd_backup() {
+    fn the_ring_keeps_the_newest_cmds() {
         let mut r = CmdRing::default();
-        for t in 0..100 {
+        for t in 0..300 {
             r.push(cmd(t));
+            assert!(t >= 127 || !r.interrupted(128, -1, t), "{t}: too few");
         }
-        assert_eq!(r.since(i32::MIN).count(), CMD_BACKUP);
-        assert_eq!(r.since(i32::MIN).next().unwrap().server_time, 36);
-        let (v1, v6) = (CMD_BACKUP, CMD_BACKUP_V6);
-        assert!(r.interrupted(v1, 35, 200), "the oldest of 64 unrun");
-        assert!(!r.interrupted(v1, 36, 200), "it ran");
-        assert!(!r.interrupted(v1, 35, 35), "its time is to come");
-        assert!(!r.interrupted(v6, -1, 200), "100 cmds of 128");
-        for t in 100..200 {
-            r.push(cmd(t));
+        for kept in [64, 128] {
+            let oldest = 300 - kept as i32;
+            assert!(r.interrupted(kept, oldest - 1, 300), "{kept}: unrun");
+            assert!(!r.interrupted(kept, oldest, 300), "{kept}: it ran");
+            assert!(
+                !r.interrupted(kept, oldest - 1, oldest - 1),
+                "{kept}: ahead"
+            );
         }
-        assert!(r.interrupted(v6, 71, 200), "the oldest of 128 unrun");
-        assert!(!r.interrupted(v6, 72, 200), "it ran");
+        assert_eq!(r.since(i32::MIN).count(), KEPT_CMDS);
+        assert_eq!(
+            r.since(i32::MIN).next().unwrap().server_time,
+            300 - KEPT_CMDS as i32
+        );
     }
 }

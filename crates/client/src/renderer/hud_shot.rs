@@ -261,6 +261,7 @@ pub fn cod2_player_hud_shot() {
         use_key: "F",
         mantle_hint: true,
         draw_gun: true,
+        draw_crosshair: true,
         stance_keys: None,
         hint_fade_ms: 100,
         voice: &Default::default(),

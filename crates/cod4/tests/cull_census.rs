@@ -11,7 +11,6 @@
 //! kept the last step's cell set and its soup set.
 
 use glam::{Mat4, Vec3};
-use std::sync::Arc;
 use vcod_cod4::map::Map;
 use vcod_cod4::mapworld::{LightmapImages, to_mapworld};
 use vcod_cod4::source::Cod4Source;
@@ -28,7 +27,7 @@ fn load_with_techsets(name: &str) -> Option<(MapWorld, Vec<String>)> {
     let install = cod4_install()?;
     let mut src = Cod4Source::open(&install).unwrap();
     let (map, walked) = Map::load(&install, "english", name).unwrap();
-    src.add_zone(Arc::new(walked.assets));
+    src.add_zone(walked.assets);
     let lightmaps: Vec<LightmapImages> = map
         .lightmaps
         .iter()
@@ -395,7 +394,7 @@ fn cull_draws() {
     };
     let mut src = Cod4Source::open(&install).unwrap();
     let (map, walked) = Map::load(&install, "english", &name).unwrap();
-    src.add_zone(Arc::new(walked.assets));
+    src.add_zone(walked.assets);
     let lightmaps: Vec<LightmapImages> = map
         .lightmaps
         .iter()

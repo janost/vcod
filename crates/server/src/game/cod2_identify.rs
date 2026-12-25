@@ -15,8 +15,6 @@ const RANGE: f32 = 8192.0;
 /// `CONTENTS_SOLID`: the world half of the trace's mask 0x2000001, whose
 /// `CONTENTS_BODY` half the bodies' boxes take.
 const CONTENTS_SOLID: u32 = 1;
-/// `ps.pm_flags` 0x400000: following, which the pass skips.
-const PMF_FOLLOW: u32 = 0x40_0000;
 
 /// A body the scan can stop on: its slot, link box, team and health.
 struct Body {
@@ -39,26 +37,22 @@ fn scan_eye(ps: &PlayerState, bob: &Bob, level_time: i32, playing: bool) -> Vec3
 }
 
 /// 0x811c148's choice: the nearest body but the viewer's own the segment
-/// meets before the world's `fraction`, kept when the viewer is not
-/// playing or shares its team.
+/// meets before the world's fraction, kept when the viewer is not playing or
+/// shares its team. `world` is asked only for a body that would be kept.
 fn pick(
     eye: Vec3,
     end: Vec3,
-    fraction: f32,
     viewer: (usize, bool, i32),
     bodies: &[Body],
+    world: impl FnOnce() -> f32,
 ) -> Option<(u8, i32)> {
     let (own, playing, team) = viewer;
-    let hit = bodies
+    let (at, hit) = bodies
         .iter()
         .filter(|b| b.slot != own)
-        .filter_map(|b| {
-            let t = super::combat::ray_box(eye, end, b.lo, b.hi)?;
-            (t < fraction).then_some((t, b))
-        })
-        .min_by(|a, b| a.0.total_cmp(&b.0))?
-        .1;
-    (!playing || hit.team == team).then_some((hit.slot as u8, hit.health))
+        .filter_map(|b| Some((super::combat::ray_box(eye, end, b.lo, b.hi)?, b)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))?;
+    ((!playing || hit.team == team) && at < world()).then_some((hit.slot as u8, hit.health))
 }
 
 impl Cod2Level {
@@ -92,23 +86,22 @@ impl Cod2Level {
             let Some(p) = self.players[slot].as_ref() else {
                 continue;
             };
-            if p.ps.pm_flags & PMF_FOLLOW != 0 {
+            if p.follow.is_some() {
+                self.rt.host.cod2_mut().clients[slot].identify = None;
                 continue;
             }
-            let ps = p.ps.clone();
             let playing = self.rt.client_field(slot, "sessionstate").as_deref() == Some("playing");
             let team = self.rt.client_team(slot);
             let found = if playing && team == TEAM_NONE {
                 None
             } else {
-                let eye = scan_eye(&ps, &self.rules.bob, now, playing);
-                let forward = angle_vectors(Vec3::from_array(ps.view_angles))[0];
+                let eye = scan_eye(&p.ps, &self.rules.bob, now, playing);
+                let forward = angle_vectors(Vec3::from_array(p.ps.view_angles))[0];
                 let end = eye + forward * RANGE;
-                let world = self
-                    .world
-                    .collision
-                    .point_trace(eye, end, CONTENTS_SOLID, false);
-                pick(eye, end, world.fraction, (slot, playing, team), &bodies)
+                let world = &self.world.collision;
+                pick(eye, end, (slot, playing, team), &bodies, || {
+                    world.point_trace(eye, end, CONTENTS_SOLID, false).fraction
+                })
             };
             self.rt.host.cod2_mut().clients[slot].identify = found;
         }
@@ -135,12 +128,12 @@ mod tests {
         let (eye, end) = (Vec3::new(0.0, 0.0, 60.0), Vec3::new(8192.0, 0.0, 60.0));
         let bodies = [body(2, 400.0, TEAM_AXIS, 80), body(3, 200.0, TEAM_AXIS, 55)];
         assert_eq!(
-            pick(eye, end, 1.0, (0, true, TEAM_AXIS), &bodies),
+            pick(eye, end, (0, true, TEAM_AXIS), &bodies, || 1.0),
             Some((3, 55))
         );
         // A wall at 100 units hides both.
         assert_eq!(
-            pick(eye, end, 100.0 / 8192.0, (0, true, TEAM_AXIS), &bodies),
+            pick(eye, end, (0, true, TEAM_AXIS), &bodies, || 100.0 / 8192.0),
             None
         );
         // The nearest is an enemy: nothing, the teammate behind him is not
@@ -149,10 +142,10 @@ mod tests {
             body(2, 400.0, TEAM_AXIS, 80),
             body(3, 200.0, TEAM_ALLIES, 55),
         ];
-        assert_eq!(pick(eye, end, 1.0, (0, true, TEAM_AXIS), &bodies), None);
+        assert_eq!(pick(eye, end, (0, true, TEAM_AXIS), &bodies, || 1.0), None);
         // A viewer not playing is shown either team.
         assert_eq!(
-            pick(eye, end, 1.0, (0, false, TEAM_AXIS), &bodies),
+            pick(eye, end, (0, false, TEAM_AXIS), &bodies, || 1.0),
             Some((3, 55))
         );
     }

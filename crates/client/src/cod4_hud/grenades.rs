@@ -64,7 +64,7 @@ pub(crate) fn in_range(offset: Vec3, radius: i32, view_height: f32, ceiling: f32
 fn pulse_alpha(now: i32) -> f32 {
     let [lo, hi] = PULSE_RANGE;
     let half = (hi - lo) * 0.5;
-    let wave = (now as f32 * 0.006_283_185 * PULSE_HZ).sin();
+    let wave = crate::hud::wave(now, 0.006_283_185 * PULSE_HZ);
     (wave * half + lo + half).clamp(0.0, 1.0)
 }
 

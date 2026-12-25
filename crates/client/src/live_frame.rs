@@ -213,10 +213,8 @@ impl App {
         let drawn_ps = render_time.and_then(|t| net.snapshots().two_for_time(t));
         let interrupted = !viewer.demo
             && render_time.zip(drawn_ps).is_some_and(|(now, (snap, _))| {
-                let kept = match p.is_v1() {
-                    true => play::cmds::CMD_BACKUP,
-                    false => play::cmds::CMD_BACKUP_V6,
-                };
+                // `CMD_BACKUP`
+                let kept = if p.is_v1() { 64 } else { 128 };
                 ring.interrupted(kept, snap.ps.get(p, PsField::CommandTime), now)
             });
         let hud_frame = hud::HudFrame {
@@ -233,7 +231,6 @@ impl App {
             ps: newest.map(|s| &s.ps),
             entities: newest.map_or(&no_entities, |s| &s.entities),
             predicted: predicted.as_ref().filter(|_| local_player).map(|v| &v.pred),
-            local_player,
             weapons,
             localized: &self.localized,
             view_yaw: cam.yaw.to_degrees(),

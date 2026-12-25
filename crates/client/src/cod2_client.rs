@@ -149,6 +149,10 @@ impl Cod2Client {
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Net);
         s.talking = cx.console_open || cx.ui.active() || self.hud.chat_field.is_some();
         s.set_freeze_demo(cx.shell.cvar_f32("cl_freezeDemo") != 0.0);
+        s.set_packet_rates(
+            cx.shell.cvar_f32("cl_packetdup") as i32,
+            cx.shell.cvar_f32("cl_maxpackets") as i32,
+        );
         s.fly(cam, cx.fs);
         self.voice_frame(cx);
         let Some(s) = self.session.as_deref_mut() else {
@@ -165,7 +169,11 @@ impl Cod2Client {
             self.hud.scoreboard.on_server_command(&b);
         }
         let chat_ms = s.frame().map_or(0, |f| f.time_ms);
-        for (_, line) in s.take_chat() {
+        let team_only = cx.shell.cvar("cg_teamChatsOnly");
+        for (team, line) in s.take_chat() {
+            if !hud::chat::takes(team, team_only) {
+                continue;
+            }
             let line = cx.localized.message(&line);
             console::log::print(&line);
             self.hud.chat.push(&line, chat_ms);
@@ -302,6 +310,7 @@ impl Cod2Client {
             .cvar("cg_drawMantleHint")
             .is_none_or(|v| cvar_float(v) != 0.0);
         self.hud.draw_gun = shell.cvar_f32("cg_drawGun") != 0.0;
+        self.hud.draw_crosshair = shell.cvar_f32("cg_drawCrosshair") != 0.0;
         self.hud.use_key = shell
             .key_text("+activate", cx.localized)
             .unwrap_or_default();

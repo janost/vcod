@@ -20,9 +20,6 @@ fn w(x: f32) -> f64 {
     x as f64
 }
 
-/// `phys_narrowObjMaxLength`'s default (0xcc54428, registered at 0x5a4408).
-pub const NARROW_MAX_LENGTH: f32 = 4.0;
-
 /// A box geom as the world collider's context holds it (0x5a8110,
 /// 0x5a8237): its position (+0x38), its axes, the rotation's columns
 /// (+0x44, the rows at +0x68 the same matrix), the half sides (+0x8c), its

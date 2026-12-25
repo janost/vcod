@@ -936,7 +936,7 @@ vcod's header prefers the latest `b` reply's totals while the board is up
 reads CS 5/6 otherwise. INFERRED: while the board is up the client re-requests `score`
 every 2 s (section 4), and a `b` reply is answered in one round trip while
 CS 5/6 wait on a `d` push, so `b` is the more current; once the board is
-down no reply comes and CS 5/6 are. The header is vcod's own, drawn for spectators only (`hud/mod.rs`);
+down no reply comes and CS 5/6 are. The header is vcod's own, drawn while the client's own team is 3 (`hud/mod.rs`), so not at a death or in a killcam;
 INFERRED, off section 3.1: retail draws team totals only on the scoreboard.
 
 ### 5.3 There is no round-timer configstring

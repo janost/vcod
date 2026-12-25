@@ -27,7 +27,7 @@ use crate::play::input::{EF_CROUCH, EF_PRONE};
 use vcod_common::localize::Localized;
 use vcod_common::net::NetEvent;
 use vcod_common::net::events::GameEvent;
-use vcod_common::net::flags::{EF_VOTED, PM_DEAD, PMF_FOLLOW, PMF_PRONE_BLOCKED};
+use vcod_common::net::flags::{EF_VOTED, PM_DEAD, PMF_FOLLOW, PMF_PRONE_BLOCKED, TEAM_SPECTATOR};
 use vcod_common::net::msg::{
     ClientState, CsField, EntityState, EsField, HudElem, PlayerState, PsField,
 };
@@ -176,9 +176,6 @@ pub struct HudFrame<'a> {
     /// Our replay while predicting; its weapon, ammo, spread and stance stand
     /// in for the snapshot's.
     pub predicted: Option<&'a Predicted>,
-    /// `ps` is ours and alive (`pm_type` 0 or 1). vcod's status header is
-    /// drawn otherwise.
-    pub local_player: bool,
     /// Configstring 7's defs, index = weapon number.
     pub weapons: &'a [Option<WeaponDef>],
     pub localized: &'a Localized,
@@ -419,8 +416,8 @@ impl Hud {
         let resolve = |num: u32| -> Option<(String, [f32; 3])> {
             let client = f.clients.get(&num)?;
             let team = client.get(f.protocol, CsField::Team);
-            let [r, g, b, _] = killfeed::team_color(team);
-            Some((killfeed::line_name(&client.name(f.protocol)), [r, g, b]))
+            let rgb = team_rgb(team, f.cvar);
+            Some((killfeed::line_name(&client.name(f.protocol)), rgb))
         };
 
         let Some(victim) = resolve(ob.victim) else {
@@ -624,10 +621,10 @@ impl Hud {
                 .get(&own)
                 .map_or(0, |c| c.get(f.protocol, CsField::Team))
         });
-        let [r, g, b, _] = killfeed::team_color(team);
         if !intermission {
+            let rgb = team_rgb(team, f.cvar);
             self.chat
-                .build(&self.fonts, [r, g, b], now_ms, &v.left(), &mut out);
+                .build(&self.fonts, rgb, now_ms, &v.left(), &mut out);
         }
         if board_down {
             self.center_print.build(&self.fonts, now_ms, &v, &mut out);
@@ -639,16 +636,19 @@ impl Hud {
         if let Some(field) = self.chat_field.as_ref().filter(|_| board_down) {
             chat::field(field, &self.fonts, f.localized, &v.left(), &mut out);
         }
-        // The scoreboard reuses the parsed gametype; its last `b` reply
-        // overrides CS 5/6 (status.rs).
-        let status = status::read_status(
-            f.configstrings,
-            &f.protocol.cs,
-            f.server_time,
-            self.scoreboard.totals(),
-        );
-        // vcod's own header, which retail does not draw: spectators only.
-        if !f.local_player {
+        // vcod's own header, which retail does not draw. The client's team
+        // gates it: the drawn playerstate is another player's in a killcam.
+        let spectator = f
+            .own_client
+            .and_then(|n| f.clients.get(&n))
+            .is_some_and(|c| c.get(f.protocol, CsField::Team) == TEAM_SPECTATOR);
+        if spectator && !intermission {
+            let status = status::read_status(
+                f.configstrings,
+                &f.protocol.cs,
+                f.server_time,
+                self.scoreboard.totals(),
+            );
             status::build(&status, &self.fonts.big, f.screen_w, &mut out);
         }
         out.extend(board);
@@ -752,12 +752,48 @@ fn obituary_center_print(ob: &killfeed::Obituary, f: &HudFrame) -> Option<(Strin
     Some((bind_keys(&f.localized.message(&msg), f.bound_key), y))
 }
 
+/// `0x3002a810`: `g_TeamColor_Axis` (team 1) or `_Allies` (2) read
+/// `"%f %f %f"` and clamped to 0..1, the stock colour while unset; white
+/// for any other team.
+pub(crate) fn team_rgb(team: i32, cvar: &dyn Fn(&str) -> Option<String>) -> [f32; 3] {
+    let (name, stock) = match team {
+        1 => ("g_TeamColor_Axis", [1.0, 0.5, 0.5]),
+        2 => ("g_TeamColor_Allies", [0.5, 0.5, 1.0]),
+        _ => return [1.0; 3],
+    };
+    let Some(s) = cvar(name).filter(|s| !s.trim().is_empty()) else {
+        return stock;
+    };
+    let mut c = [0.0; 3];
+    for (slot, f) in c.iter_mut().zip(s.split_whitespace()) {
+        *slot = vcod_common::text::cvar_float(f);
+    }
+    c.map(|v| v.clamp(0.0, 1.0))
+}
+
+/// The sine of the server's clock, `k` radians a ms. In f64: an f32 of a
+/// server up for ten days steps by 64 ms.
+pub(crate) fn wave(now_ms: i32, k: f32) -> f32 {
+    (f64::from(now_ms) * f64::from(k)).sin() as f32
+}
+
 /// A line being typed after `messagemode` (`say`) or `messagemode2`
 /// (`say_team`).
 #[derive(Default)]
 pub struct ChatField {
     pub team: bool,
     pub text: String,
+}
+
+impl ChatField {
+    /// What the field shows, in every game: the longest end of the text
+    /// narrower than the field (`Field_AdjustScroll`, cod11-chat.md 4).
+    /// `width` measures in 640 grid units.
+    pub fn shown(&self, width: impl Fn(&str) -> f32) -> &str {
+        let field = if self.team { 543.0 } else { 588.0 };
+        let mut ends = self.text.char_indices().map(|(at, _)| &self.text[at..]);
+        ends.find(|end| width(end) < field).unwrap_or("")
+    }
 }
 
 /// The cgame's `[{command}]` pass over a localized message (1.1
@@ -1228,6 +1264,27 @@ pub(crate) mod tests {
         assert_eq!(bind_keys("x[{}]", &bound), "x[{}]");
     }
 
+    #[test]
+    fn a_pulse_stays_smooth_on_a_server_up_for_ten_days() {
+        for k in [0.006_666_667, 0.006_283_185 * 1.7] {
+            let largest = (864_000_000..864_001_000)
+                .map(|now| (wave(now + 1, k) - wave(now, k)).abs())
+                .fold(0.0, f32::max);
+            assert!((0.005..0.02).contains(&largest), "{largest}");
+        }
+    }
+
+    #[test]
+    fn team_colour_reads_the_cvar_and_clamps() {
+        let cvar = |n: &str| match n {
+            "g_TeamColor_Axis" => Some("1 0.5 2".to_string()),
+            _ => None,
+        };
+        assert_eq!(team_rgb(1, &cvar), [1.0, 0.5, 1.0]);
+        assert_eq!(team_rgb(2, &cvar), [0.5, 0.5, 1.0], "the stock colour");
+        assert_eq!(team_rgb(3, &cvar), [1.0; 3]);
+    }
+
     /// Each cgame's bind table, as many rows as its loop bound.
     #[test]
     fn the_bind_tables_hold_retails_rows() {
@@ -1276,7 +1333,6 @@ pub(crate) mod tests {
             ps: Some(ps),
             entities: &NO_ENTITIES,
             predicted,
-            local_player: true,
             weapons: &[],
             localized: loc,
             view_yaw: 0.0,
@@ -1465,13 +1521,15 @@ pub(crate) mod tests {
         let mut cs = vec![String::new(); hudelem::CS_SHADERS_V1 + 2];
         // A name nothing else draws: the scoreboard and header draw `white`.
         cs[hudelem::CS_SHADERS_V1 + 1] = "hudelem_bar".into();
-        let (loc, clients) = (Localized::default(), BTreeMap::new());
-        let pm_type = PlayerState::field_index(&PROTOCOL_V1, "pm_type").expect("pm_type");
-        let mut drawn = |pm: i32, local_player: bool| -> Vec<String> {
-            ps.fields[pm_type] = pm;
+        let loc = Localized::default();
+        let field = |n: &str| PlayerState::field_index(&PROTOCOL_V1, n).expect(n);
+        let mut drawn = |pm: i32, pm_flags: i32, team: i32| -> Vec<String> {
+            ps.fields[field("pm_type")] = pm;
+            ps.fields[field("pm_flags")] = pm_flags;
+            let clients = BTreeMap::from([(4, ClientState::named(&PROTOCOL_V1, 4, team, "Me"))]);
             let f = HudFrame {
                 configstrings: &cs,
-                local_player,
+                own_client: Some(4),
                 ..frame(&ps, None, &loc, &clients)
             };
             hud.build(&f).into_iter().map(|q| q.texture).collect()
@@ -1481,17 +1539,26 @@ pub(crate) mod tests {
 
         // A free-flying spectator: hudelems only. The intermission: neither.
         let bar = |t: &[String]| t.iter().any(|t| t == "hudelem_bar");
-        let t = drawn(4, false);
-        assert!(bar(&t) && !native(&t));
-        let t = drawn(5, false);
-        assert!(!bar(&t) && !native(&t));
+        let t = drawn(4, 0, TEAM_SPECTATOR);
+        assert!(bar(&t) && !native(&t) && t.contains(&header));
+        let t = drawn(5, 0, TEAM_SPECTATOR);
+        assert!(!bar(&t) && !native(&t) && !t.contains(&header));
         // Following: the target's HUD, and vcod's header.
-        let following = drawn(0, false);
+        let following = drawn(0, PMF_FOLLOW, TEAM_SPECTATOR);
         assert!(native(&following) && following.contains(&header));
-        // Our own, alive and dead.
-        let own = drawn(0, true);
-        assert!(native(&own) && !own.contains(&header));
-        assert!(native(&drawn(6, false)), "dead");
+        // A player has no header alive, dead or in his killcam.
+        for (pm, pm_flags) in [(0, 0), (6, 0), (0, PMF_FOLLOW)] {
+            let own = drawn(pm, pm_flags, 1);
+            assert!(native(&own) && !own.contains(&header), "pm_type {pm}");
+        }
+        assert!(!drawn(5, 0, 1).contains(&header));
+        // Loading: no snapshot yet.
+        let clients = BTreeMap::new();
+        let loading = HudFrame {
+            ps: None,
+            ..frame(&ps, None, &loc, &clients)
+        };
+        assert!(hud.build(&loading).iter().all(|q| q.texture != header));
     }
 
     /// A retail 1.1 client drew a level and a client hudelem alive and
@@ -1639,6 +1706,46 @@ pub(crate) mod tests {
         assert_eq!(silent(&PROTOCOL_V1, 5, 0), (0, false), "at intermission");
     }
 
+    /// The three games' fields scroll: a long line shows its end and the
+    /// cursor, and its label stays (cod11-chat.md 4).
+    #[test]
+    fn a_long_typed_line_stays_inside_the_field() {
+        let fonts = hudelem::tests::test_fonts();
+        let loc = Localized::default();
+        for (team, width) in [(false, 588.0), (true, 543.0)] {
+            let right = |text: &str, cod2: bool| {
+                let text = text.to_string();
+                let field = ChatField { team, text };
+                let mut out = Vec::new();
+                if cod2 {
+                    let sp = cod2elem::ScreenPlacement::new(640.0, 480.0);
+                    chat::field_cod2(&field, &fonts, &loc, &sp, [5.0, 126.0], &mut out);
+                } else {
+                    chat::field(
+                        &field,
+                        &fonts,
+                        &loc,
+                        &Virtual::new((640.0, 480.0)),
+                        &mut out,
+                    );
+                }
+                (out.last().unwrap().verts[1][0], out.len())
+            };
+            for cod2 in [false, true] {
+                let empty = right("", cod2);
+                let long = right(&"abcde".repeat(51), cod2);
+                assert!(long.0 > empty.0 + width - 30.0, "{long:?}");
+                assert!(long.0 < empty.0 + width, "{long:?} after {empty:?}");
+            }
+        }
+        let field = ChatField {
+            team: false,
+            text: "x".repeat(100),
+        };
+        assert_eq!(field.shown(|t| t.len() as f32 * 10.0).len(), 58);
+        assert_eq!(field.shown(|t| t.len() as f32).len(), 100);
+    }
+
     /// The follow key lines start at x 240 while the board is down and
     /// `cg_descriptiveText` is set (0x300188bf, 0x30018553).
     #[test]
@@ -1658,7 +1765,6 @@ pub(crate) mod tests {
             let f = HudFrame {
                 cvar: &cvar,
                 bound_key: &|c| (c == "toggle cl_run").then(|| "SHIFT".into()),
-                local_player: false,
                 ..frame(&ps, None, &loc, &clients)
             };
             let quads = hud.build(&f);
@@ -1690,7 +1796,6 @@ pub(crate) mod tests {
         let mut drawn = |status: bool| -> Vec<String> {
             let f = HudFrame {
                 configstrings: &cs,
-                local_player: true,
                 draw: DrawToggles {
                     crosshair: true,
                     status,
@@ -1937,13 +2042,23 @@ pub(crate) mod tests {
         use vcod_common::net::events::GameEvent;
         let mut hud = bare_hud();
         let p = &vcod_common::net::protocol::PROTOCOL_V1;
-        let ps = PlayerState::null(p);
+        let mut ps = PlayerState::null(p);
+        ps.fields[PlayerState::field_index(p, "clientNum").unwrap()] = 3;
         let clients: BTreeMap<u32, ClientState> = [(2, 1, "^1Me"), (3, 2, "Bob")]
             .into_iter()
             .map(|(n, team, name)| (n, ClientState::named(p, n, team, name)))
             .collect();
         let loc = Localized::default();
-        let f = frame(&ps, None, &loc, &clients);
+        // Stock `_teams.gsc` on a map with green allies.
+        let cvar = |n: &str| match n {
+            "g_TeamColor_Axis" => Some(".6 .6 .6".to_string()),
+            "g_TeamColor_Allies" => Some(".25 .75 .25".to_string()),
+            _ => None,
+        };
+        let f = HudFrame {
+            cvar: &cvar,
+            ..frame(&ps, None, &loc, &clients)
+        };
         let ev = GameEvent {
             event: EV_OBITUARY,
             parm: 0x80 | 7, // MOD_MELEE
@@ -1964,13 +2079,18 @@ pub(crate) mod tests {
         assert_eq!(
             lines,
             [&messages::KillLine {
-                attacker: Some(("Me".into(), [1.0, 0.5, 0.5])),
+                attacker: Some(("Me".into(), [0.6; 3])),
                 icon: "killIconMelee".into(),
                 icon_wide: false,
                 icon_flip: false,
-                victim: ("Bob".into(), [0.5, 0.5, 1.0]),
+                victim: ("Bob".into(), [0.25, 0.75, 0.25]),
             }]
         );
+        hud.chat.push("Bob^7: hi", 0);
+        let quads = hud.build(&f);
+        let strip = quads.iter().find(|q| q.texture == "hudColorBar").unwrap();
+        let team = [0.0625, 0.1875, 0.0625];
+        assert_eq!(strip.rgba[..3], team, "the chat strip in the viewer's");
     }
 
     /// A weapon kill's icon is its def's `killIcon` from the frame's

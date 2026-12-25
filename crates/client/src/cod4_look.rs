@@ -279,7 +279,7 @@ mod tests {
             s.step(ms).unwrap();
             let fired = s.take_fired();
             let Some(scene) = s.scene() else { continue };
-            hud.update(&mut s, &fired, scene.server_time);
+            hud.update(&mut s, &fired, scene.server_time, (1280.0, 960.0));
             let now = scene.render_time;
             let cs = |n: u16| hud.configstring(&s, n);
             if let Some(f) = l.configstrings(cs, now) {

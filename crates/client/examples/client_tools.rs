@@ -26,7 +26,11 @@ const TOOLS: &[(&str, fn())] = &[
 fn main() {
     let name = std::env::args().nth(1).unwrap_or_default();
     match TOOLS.iter().find(|(n, _)| *n == name) {
-        Some((_, run)) => run(),
+        Some((_, run)) => {
+            // the tools time loads and read the heap a level leaves
+            vcod_cod4::testing::SHARE_ZONES.store(false, std::sync::atomic::Ordering::Relaxed);
+            run()
+        }
         None => {
             let names: Vec<&str> = TOOLS.iter().map(|(n, _)| *n).collect();
             eprintln!("usage: client_tools <{}>", names.join("|"));
