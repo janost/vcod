@@ -460,8 +460,9 @@ older games. vcod: `screenshot.rs`, `renderer/capture.rs`,
   (`0x700824`), so `shot9998` is the last; else the counter keeps the
   next number (VERIFIED). INFERRED: `fs_gamedir` is the mod's folder under
   `fs_game`, else `main`.
-- `Wrote %s` (`0x7007e4`, `0x60edea`) unless `silent` (VERIFIED);
-  INFERRED: printed whether the write took or not, as on CoD2. A failed
+- `Wrote %s` (`0x7007e4`, `0x60edea`) unless `silent` (VERIFIED), printed
+  whether the write took or not: only `silent` is tested behind the writers'
+  calls (`0x60edb9..0x60eddc`), VERIFIED (the instructions). A failed
   open prints `Failed to open %s` (`0x6f17f4`) (VERIFIED).
 - A developer F12 (key 178) queues `screenshot` (`0x6ebe80`) from the key
   handler at `0x5511e8` (VERIFIED). vcod has no such key.
