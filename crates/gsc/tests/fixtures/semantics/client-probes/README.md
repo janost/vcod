@@ -94,7 +94,7 @@ stays: `tools/cod1_retail_demo.sh` walks it.
 | `--probe-melee`, `--probe-grenade`, `--probe-grenade-death` | `playerstate/mp_carentan-tdm-{melee,grenade,grenade-death}-{shooter,target}.txt` (the headers name `--save-hit` and `--probe-target` alone) | 1.5, UO |
 | `--probe-sway` | none, the table is `cod11-combat.md` 15.6 | 1.5, UO |
 | `--probe-killcam`, `--probe-killcam-skip-ms` | none, the readings are `cod11-spectator-follow.md` 12 | 1.5, UO |
-| `--probe-prone` | `playerstate/mp_carentan-dm-slope-8ms-prone-{mound,street}{,-1.1}.txt` | 1.5, UO |
+| `--probe-prone` | `playerstate/mp_carentan-dm-slope-8ms-prone-{mound,street}-1.1.txt` | 1.5, UO |
 | `--probe-turns` | `playerstate/mp_carentan-dm-slope-8ms-turns-*.txt` | UO |
 | `--probe-sprint` | `playerstate/mp_carentan-dm-slope-8ms-sprint-uo.txt` | none (UO's alone) |
 | `--probe-autofire` | `playerstate/mp_carentan-dm-slope-8ms-{gunkick,autofire,springfield-held}-*.txt` | none |
@@ -413,12 +413,12 @@ COD_LNXDED_HOME=<absolute, no '+'> PROBE_SECS=118 \
     tools/run_probe.sh client-probes/probe_prone mp_carentan +set probe_teleport 1 +set probe_spot street
 # second shell, about 10 s later:
 cargo run -p vcod -- --net-probe 127.0.0.1:28970 --save-slope --probe-prone 90 \
-    --probe-cmd-ms 8 --capture-tag prone-street --probe-secs 105
+    --probe-cmd-ms 8 --capture-tag prone-street-1.1 --probe-secs 105
 ```
 
 The mound run is the same with `probe_spot mound`, `--probe-prone 270` and
-`--capture-tag prone-mound`. It writes
-`crates/server/tests/fixtures/playerstate/mp_carentan-dm-slope-8ms-prone-<spot>.txt`,
+`--capture-tag prone-mound-1.1`. It writes
+`crates/server/tests/fixtures/playerstate/mp_carentan-dm-slope-8ms-prone-<spot>-1.1.txt`,
 named `dm` because retail runs the probe as gametype `probe_prone`.
 
 ## probe_speedgrav

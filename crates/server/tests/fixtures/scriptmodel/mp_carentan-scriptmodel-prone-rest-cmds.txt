@@ -1,5 +1,5 @@
-# Retail CoD 1.1d dedicated server, 2026-11-14: the recipe of
-# mp_carentan-scriptmodel-prone.txt with both clients' lines kept, as
+# Retail CoD 1.1d dedicated server, 2026-11-14:
+# client-probes/probe_scriptmodel's prone part on mp_carentan, the lines kept as
 # mp_carentan-scriptmodel-prone-rest-1.5-cmds.txt keeps them: the PROBE
 # lines, the thrower's VEH missile lines, then the target client's FALL and
 # CMDS lines prefixed `target` (his spawn, his drop, the cmd times he sent)

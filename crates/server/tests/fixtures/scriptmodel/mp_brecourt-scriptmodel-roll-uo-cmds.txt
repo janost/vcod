@@ -1,5 +1,5 @@
-# Retail United Offensive 1.51b dedicated server, 2026-10-20: the recipe of
-# mp_brecourt-scriptmodel-roll-uo.txt with the target's own lines kept: the
+# Retail United Offensive 1.51b dedicated server, 2026-10-20:
+# client-probes/probe_scriptmodel's prone part on mp_brecourt: the
 # PROBE lines, the thrower's VEH missile lines, then the target client's FALL
 # and CMDS lines prefixed `target` (its spawn, its drop onto the grade, the
 # cmd times it sent) and the thrower client's CMDS lines prefixed `thrower`. The first frag strikes the prone target's legs and

@@ -71,7 +71,6 @@ mod player_clip;
 mod playerstate_ab;
 mod playerstate_combat_ab;
 mod playerstate_motion_ab;
-mod playerstate_slope_ab;
 mod playerstate_uo_ab;
 mod playsound_broadcast;
 mod portals_ab;
