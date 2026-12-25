@@ -455,10 +455,10 @@ is a regression: name `ldd --version` in the report.
 CoD4's pmove self-pins (`moves_pins.rs`, `jump_pins.rs`, the
 `pmove_single` cases, the charge pick and the legs' anim pick) hold the
 model's own output where no capture reaches, not retail's. Each checks a
-digest through `pmove::pin::Pin`; a miss prints the first steps and
-fields that differ from `crates/cod4/tests/fixtures/pins/<name>.txt`.
-After an intended change, update the digest and rerun with `PIN_DUMP=1`
-to rewrite the fixtures.
+digest through `pmove::pin::Pin`. To see what a miss moved, run the test
+with `PIN_DUMP=<dir>` here and with another directory on the last green
+commit (each pin's fields a step, a file a pin), and diff the two. After an
+intended change, update the digest.
 
 ## Headless render: pipeline_check
 

@@ -1,12 +1,11 @@
-//! Self-pins for the pmove tests: a run's FNV-1a digest is the cheap check,
-//! and the step lines kept beside it in `tests/fixtures/pins/<name>.txt`
-//! name the first step and field that moved when it misses. The values are
-//! the model's own, not retail's; `cod4_moves_ab` is the retail gate.
-//! `PIN_DUMP=1` rewrites the fixture of every pin the run checks. A fixture
-//! is a `#` line of field names, then a line of values a step.
+//! Self-pins for the pmove tests: a run's FNV-1a digest. The values are the
+//! model's own, not retail's; `cod4_moves_ab` is the retail gate.
+//! `PIN_DUMP=<dir>` writes the steps of every pin the run checks to
+//! `<dir>/<name>.txt`: a `#` line of field names, then a line of values a
+//! step.
 
 use std::fmt::{Display, Write as _};
-use std::path::PathBuf;
+use std::path::Path;
 
 use glam::Vec3;
 
@@ -116,8 +115,7 @@ impl Pin {
         self.lines.extend(other.lines);
     }
 
-    /// Asserts the digest is `want`. A miss names the first steps whose
-    /// fields differ from the fixture; `PIN_DUMP` writes the fixture.
+    /// Asserts the digest is `want`.
     pub fn check(&self, name: &str, want: u64) {
         if let Some(m) = self.miss(name, want) {
             panic!("{m}");
@@ -126,59 +124,18 @@ impl Pin {
 
     /// [`Pin::check`]'s message on a miss, for a test that gathers them.
     pub fn miss(&self, name: &str, want: u64) -> Option<String> {
-        let path = fixture(name);
-        if std::env::var_os("PIN_DUMP").is_some() {
-            let mut text = format!("# {}\n", self.names.join(" "));
-            for l in &self.lines {
-                text.push_str(l);
-                text.push('\n');
-            }
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, text).unwrap();
+        if let Some(dir) = std::env::var_os("PIN_DUMP") {
+            let text = format!("# {}\n{}\n", self.names.join(" "), self.lines.join("\n"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(Path::new(&dir).join(format!("{name}.txt")), text).unwrap();
         }
-        if self.h == want {
-            return None;
-        }
-        let head = format!("pin {name}: digest {:#018x}, pinned {want:#018x}", self.h);
-        Some(match std::fs::read_to_string(&path) {
-            Ok(old) => format!("{head}\n{}", diff(&old, &self.names, &self.lines)),
-            Err(_) => format!("{head}; no {} (PIN_DUMP=1 writes it)", path.display()),
+        (self.h != want).then(|| {
+            format!(
+                "pin {name}: digest {:#018x}, pinned {want:#018x}; to see what moved, run the \
+                 test here and on the last green commit, each with its own PIN_DUMP=<dir>, and \
+                 diff the two",
+                self.h
+            )
         })
     }
-}
-
-fn fixture(name: &str) -> PathBuf {
-    PathBuf::from(vcod_common::manifest_dir!())
-        .join("tests/fixtures/pins")
-        .join(format!("{name}.txt"))
-}
-
-/// The first steps of `new` that differ from the fixture text, by field.
-fn diff(old: &str, names: &[String], new: &[String]) -> String {
-    let old: Vec<&str> = old.lines().filter(|l| !l.starts_with('#')).collect();
-    let mut out = Vec::new();
-    for (i, (a, b)) in old.iter().zip(new).enumerate() {
-        if *a == b.as_str() {
-            continue;
-        }
-        let moved: Vec<String> = a
-            .split(' ')
-            .zip(b.split(' '))
-            .zip(names)
-            .filter(|((x, y), _)| x != y)
-            .map(|((x, y), n)| format!("{n} {x} -> {y}"))
-            .collect();
-        out.push(format!("step {i}: {}", moved.join(", ")));
-        if out.len() == 4 {
-            break;
-        }
-    }
-    if out.is_empty() || old.len() != new.len() {
-        out.push(format!(
-            "{} steps, the fixture has {}",
-            new.len(),
-            old.len()
-        ));
-    }
-    out.join("\n")
 }
