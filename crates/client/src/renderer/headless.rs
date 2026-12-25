@@ -58,7 +58,7 @@ fn device_of(
 
 /// A device off [`test_adapter`] with the renderer's required features and
 /// limits.
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 pub(crate) fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     let adapter = test_adapter()?;
     let desc = wgpu::DeviceDescriptor {

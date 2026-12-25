@@ -618,13 +618,13 @@ walks the same names across the loaded zones, a cycle ending at an
 effect already met (vcod's). Over the stock physics effects the walk
 answers as the effect's own elements do: only
 `breakables/exp_wall_cinderblock_96` is timed, off its own elements.
-VERIFIED (`fx_phys_census`, ours).
+VERIFIED (`fx_phys_census`, ours, at commit `e4203eef5`).
 
 ##### 9.1.1.4 The stock physics elements, and the copy paper take
 
 Every type 5 element with flag 0x8000000 in `common_mp` and the MP map
 zones (`*_load` aside), by `cargo run -p vcod-cod4 --example
-fx_phys_census`. VERIFIED (the zones):
+fx_phys_census` at commit `e4203eef5`. VERIFIED (the zones):
 
 | Effect | Elements | Kind | Run bits | Offset | Nonzero `spawnAngles` | `msecLoopingLife` |
 |---|---|---|---|---|---|---|
@@ -1690,7 +1690,8 @@ the cloud's alpha, from `vcod_cod2::efx::Primitive::fade_ranges`); not
 the sixth plane, nor the 1/256 every unfaded element loses.
 
 At the sedan spot (`--example fx_ranges -- mp_crash -279 1396 233 -15
-28`, cg_fov 65 at 16:9; VERIFIED, the zone and the example):
+28` at commit `e4203eef5`, cg_fov 65 at 16:9; VERIFIED, the zone and the
+example):
 
 | effect, distance | element | 1.7 |
 |---|---|---|

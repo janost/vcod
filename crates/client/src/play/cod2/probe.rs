@@ -331,12 +331,6 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
     // The obituaries as the HUD resolves them.
     let mut hud = crate::cod2_hud::Cod2Hud::default();
     let loc = vcod_common::localize::Localized::load(fs, "english");
-    let hud_dump = std::env::var("VCOD_COD2_HUD_DUMP").ok();
-    let mut hud_at: Vec<f32> = std::env::var("VCOD_COD2_HUD_AT")
-        .unwrap_or_default()
-        .split(',')
-        .filter_map(|t| t.trim().parse().ok())
-        .collect();
     // A player asks for the board 15 s and 25 s in, as Tab does, and with
     // `VCOD_PROBE_KILL=<secs>` sends `kill` that far in.
     let mut score_asked = 0;
@@ -417,9 +411,6 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
             println!("cod2: downloaded {}", path.display());
         }
         let events = s.take_events();
-        if let (Some(_), Some(f)) = (&hud_dump, s.frame()) {
-            hud.on_events(&events, &f, fs, &loc, f.time_ms);
-        }
         if let Some(f) = s.frame() {
             for ev in events
                 .iter()
@@ -438,52 +429,6 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
                     None => println!("cod2: obituary {} unresolved", ev.other_entity),
                 }
             }
-        }
-        // `VCOD_COD2_HUD_DUMP=<prefix>` with `VCOD_COD2_HUD_AT=<secs>,...`:
-        // the HUD a 1280 x 720 window would draw that far in, world sprites
-        // first, as `<prefix>-<secs>.quads` for `renderer/hud_shot.rs`.
-        if let (Some(prefix), Some(f)) = (&hud_dump, s.frame())
-            && let Some(i) = hud_at
-                .iter()
-                .position(|&t| start.elapsed().as_secs_f32() >= t)
-        {
-            let t = hud_at.remove(i);
-            draw.count(&f, fs);
-            let size = (1280.0, 720.0);
-            let (eye, [pitch, yaw, roll]) = s
-                .view()
-                .unwrap_or_else(|| (Vec3::from(f.eye()), crate::cod2_viewmodel::view_angles(&f)));
-            let (yaw, pitch, roll) = (yaw.to_radians(), -pitch.to_radians(), roll.to_radians());
-            let fov = crate::camera::view_fov_x(crate::camera::DEFAULT_FOV_DEG, 16.0 / 9.0, true);
-            let view_proj = crate::camera::view_proj_from(eye, yaw, pitch, roll, fov, 16.0 / 9.0);
-            let up = crate::camera::up_hint(yaw, pitch, roll);
-            let fwd = crate::camera::basis(yaw, pitch).0;
-            let right = fwd.cross(up).normalize();
-            let view = crate::cod2_world_hud::WorldView {
-                view_proj,
-                right,
-                up: right.cross(fwd),
-                size,
-            };
-            let mut quads = crate::cod2_world_hud::build(&f, draw.heads(), &view, f.time_ms);
-            hud.crosshair_hit = s.crosshair_entity();
-            quads.extend(hud.build(&f, fs, &loc, size, f.time_ms, start.elapsed().as_secs_f64()));
-            let path = format!("{prefix}-{t}.quads");
-            std::fs::write(&path, crate::cod2_hud::dump_quads(&quads))?;
-            println!(
-                "cod2: hud dump {path}: {} quads, pm_type {} pm_flags {:#x} team {:?}",
-                quads.len(),
-                f.snap.ps.pm_type,
-                f.snap.ps.pm_flags,
-                f.snap
-                    .clients
-                    .iter()
-                    .find(|c| c.number as i32 == f.snap.ps.client_num)
-                    .map(|c| c.f[vcod_cod2::net::delta::field_index(
-                        &vcod_cod2::net::fields::CLIENT_STATE_FIELDS,
-                        "team"
-                    )]),
-            );
         }
         let (cues, _) = s.sound_cues(&events, fs, cam.pos, draw.muzzles());
         let plays = s.effects(&events, fs, cam.pos, draw.fx_scene(true));

@@ -6,8 +6,8 @@ namespace has no other traffic).
     lo_capture.py OUT.txt [SERVER_PORT]
 
 Each UDP line is `<ms> <c2s|s2c|udp> <peer> <hex>` (the format of
-`tools/cod4_handshake_probe.py`, so `cargo run -p vcod-common --example
-cod4_capture` reads it): `c2s` is a datagram to SERVER_PORT, `s2c` one from
+`crates/cod4/src/net/capture.rs`, so `cargo run -p vcod-cod4 --example
+play_dump` prints it): `c2s` is a datagram to SERVER_PORT, `s2c` one from
 it, `peer` the client's address; `udp` is any other, with `src>dst` as the
 peer. A TCP segment with a payload or a SYN logs as `<ms> tcp <src>><dst>
 <flags> <hex>`. Runs until killed.

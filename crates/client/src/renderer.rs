@@ -101,8 +101,6 @@ pub(crate) mod gpu_caps;
 pub(crate) mod gpu_util;
 pub(crate) mod headless;
 mod hud_pass;
-#[cfg(all(feature = "testing", not(test)))]
-pub(crate) mod hud_shot;
 pub(crate) mod image_buckets;
 mod mark_pass;
 #[cfg(test)]

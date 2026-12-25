@@ -1,6 +1,6 @@
 //! `fs_game mods/ModWarfare`, the install's stock example mod, against
-//! retail: `handshake-1.7-mod.txt` is `tools/cod4_handshake_probe.py` on a
-//! retail `cod4_lnxded` 1.7 started with `+set fs_game mods/ModWarfare`
+//! retail: `handshake-1.7-mod.txt` is a probe's join on a retail
+//! `cod4_lnxded` 1.7 started with `+set fs_game mods/ModWarfare`
 //! (recipe in cod4-fastfile.md 13). The level boots its gametype scripts
 //! out of the mod's iwd over `common_mp`'s, reads the weapon files off
 //! the iwds, and configstrings 0 and 1 name the mod as retail's do, the

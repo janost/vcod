@@ -76,8 +76,7 @@ const GAPS: &[(&str, &str, usize, &str)] = &[];
 /// The glibc seed each capture's server drew from (`G_InitGame`'s
 /// `srand(Sys_MillisecondsRaw())`, which `Rand_Init` seeds `holdrand`
 /// with too) and the glibc draws it made before the replay's first:
-/// (capture, seed, skip). `recover_spread_seed` found the first,
-/// `recover_rocket_seed` the rocket's (cod2-combat.md 9.6, 9.7).
+/// (capture, seed, skip), found by search (cod2-combat.md 9.6, 9.7).
 const SEEDS: &[(&str, u32, usize)] = &[
     ("hit-smg", 1_679_727_541, 5),
     ("hit-rocket-wall", 3_500_459_442, 5),
@@ -625,16 +624,12 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
         .unwrap()
         .time
         .min(target.side.snaps.last().unwrap().time);
-    // The capture's seed: its trace's, else `SEEDS`'
-    // (`COMBAT_SEED=<seed>,<skip>` tries another), and glibc's draws
+    // The capture's seed: its trace's, else `SEEDS`', and glibc's draws
     // before the replay's start.
     let traced = shooter.traced_rand(start, end);
-    let seed = std::env::var("COMBAT_SEED").ok().map(|v| {
-        let (a, b) = v.split_once(',').unwrap();
-        (a.parse().unwrap(), b.parse().unwrap())
-    });
-    let seed = seed
-        .or_else(|| traced.as_ref().map(|t| (t.0, t.1)))
+    let seed = traced
+        .as_ref()
+        .map(|t| (t.0, t.1))
         .or_else(|| SEEDS.iter().find(|s| s.0 == name).map(|s| (s.1, s.2)));
     let mut level = Cod2Level::load_with_script(
         fs.clone(),
@@ -1038,197 +1033,4 @@ fn retail_combat_replays_on_cod2_level() {
         "combat checks wrong outside GAPS:\n{}",
         unexplained.join("\n")
     );
-}
-
-/// Each round's two spread draws read back off its logged point: the
-/// angle draw (`G_random()`, the angle over 360) and the fraction, from
-/// the line between the shooter's eye and the point against the logged
-/// forward, the view's roll 0, at `spread` degrees.
-fn spread_draws(cap: &Capture, spread: f32) -> Vec<(f64, f64)> {
-    let ps = PlayerState::from_wire(&cap.side.snaps[0].ps);
-    let eye = (ps.origin + Vec3::Z * ps.view_height_current).as_dvec3();
-    let k = f64::from(spread).to_radians().tan() * 8192.0;
-    cap.probes
-        .iter()
-        .filter(|l| l.starts_with("damage"))
-        .map(|l| {
-            let (_, v) = probe_parts(l);
-            let f = v[1].as_dvec3();
-            let yaw = f.y.atan2(f.x).to_degrees() as f32;
-            let pitch = (-f.z).asin().to_degrees() as f32;
-            let [_, r, u] = vcod_common::x87::angle_vectors(Vec3::new(pitch, yaw, 0.0));
-            let d = v[0].as_dvec3() - eye;
-            let a = d.dot(f);
-            let (x, y) = (
-                8192.0 * d.dot(r.as_dvec3()) / a,
-                8192.0 * d.dot(u.as_dvec3()) / a,
-            );
-            (
-                y.atan2(x).to_degrees().rem_euclid(360.0) / 360.0,
-                x.hypot(y) / k,
-            )
-        })
-        .collect()
-}
-
-/// The glibc seed and the draws past it that put a capture's rounds where
-/// retail's landed: each round four recoil draws (`BG_WeaponFireRecoil`)
-/// then its angle and fraction (cod2-combat.md 9.6). Retail seeds
-/// `G_InitGame`'s `srand` with the wall clock's milliseconds
-/// (`Sys_MillisecondsRaw`), so the search walks the seconds
-/// `COMBAT_SEED_FROM..COMBAT_SEED_TO` (Unix time) of the run. Run by hand
-/// (`cargo test -p vcod-server --lib -- --ignored recover_spread_seed
-/// --nocapture`); its finds are the seeds the replay pins.
-#[test]
-#[ignore = "tool: a seed search, COMBAT_SEED_FROM and COMBAT_SEED_TO"]
-fn recover_spread_seed() {
-    let read = |n: &str| std::fs::read_to_string(format!("{FIXTURES}/{n}.txt")).unwrap();
-    let secs = |k: &str| -> u64 { std::env::var(k).expect(k).parse().unwrap() };
-    let (from, to) = (
-        secs("COMBAT_SEED_FROM") * 1000,
-        secs("COMBAT_SEED_TO") * 1000,
-    );
-    let name = std::env::var("COMBAT_SEED_CAPTURE").unwrap_or("hit-smg".into());
-    let draws = spread_draws(&parse(&read(&name)), 0.5);
-    let threads = 24u64;
-    let chunk = (to - from).div_ceil(threads);
-    std::thread::scope(|sc| {
-        for t in 0..threads {
-            let draws = &draws;
-            let name = &name;
-            sc.spawn(move || {
-                let near = |a: f64, b: f64| {
-                    let d = (a - b).abs();
-                    d.min(1.0 - d) < 0.003
-                };
-                let mut r = vec![0.0f64; 1200];
-                let lo = from + t * chunk;
-                for ms in lo..(lo + chunk).min(to) {
-                    let seed = ms as u32;
-                    let mut g = vcod_common::rng::GlibcRand::new(seed);
-                    for x in r.iter_mut() {
-                        *x = f64::from(g.next_u31()) / 2_147_483_648.0;
-                    }
-                    let fit = |at: usize, (a, f): (f64, f64)| {
-                        at + 1 < r.len() && near(r[at], a) && (r[at + 1] - f).abs() < 0.02
-                    };
-                    for j in 0..r.len() - 2 {
-                        if !fit(j, draws[0]) {
-                            continue;
-                        }
-                        // Each later round six or more draws on.
-                        let mut at = j;
-                        let mut gaps = Vec::new();
-                        for &d in &draws[1..] {
-                            match (6..30).find(|g| fit(at + g, d)) {
-                                Some(g) => {
-                                    at += g;
-                                    gaps.push(g);
-                                }
-                                None => break,
-                            }
-                        }
-                        if gaps.len() + 1 >= 5 {
-                            eprintln!("{name}: seed {seed} (ms {ms}) from draw {j}, gaps {gaps:?}");
-                        }
-                    }
-                }
-            });
-        }
-    });
-}
-
-/// The seed a rocket capture's server drew from, off the rocket's first
-/// wobble (cod2-combat.md 9.7): its `trDelta` before and after are three
-/// `flrand(-1, 1)` apart, so the three 15-bit draws come off a solve and
-/// the exact replay, the 32-bit `holdrand` behind them off a 2^17 search,
-/// and the seed off walking that back to a value inside the run's wall
-/// clock, `COMBAT_SEED_FROM..COMBAT_SEED_TO` (Unix seconds). glibc's
-/// `srand` took the same seed. Run by hand
-/// (`cargo test -p vcod-server --lib -- --ignored recover_rocket_seed --nocapture`,
-/// `COD2_DIR` set, `COMBAT_SEED_CAPTURE` naming the capture).
-#[test]
-#[ignore = "tool: a seed search, COD2_DIR, COMBAT_SEED_FROM, COMBAT_SEED_TO and COMBAT_SEED_CAPTURE"]
-fn recover_rocket_seed() {
-    use vcod_common::x87::normalize_stored;
-    let Some(fs) = vcod_common::testing::cod2_fs() else {
-        return;
-    };
-    let name = std::env::var("COMBAT_SEED_CAPTURE").unwrap_or("hit-rocket-wall".into());
-    let cap = parse(&std::fs::read_to_string(format!("{FIXTURES}/{name}.txt")).unwrap());
-    let mut deltas: Vec<Vec3> = Vec::new();
-    for s in &cap.side.snaps {
-        for e in s.ents.values() {
-            if eword(e, "eType") == 4 && eword(e, "eFlags") & 0x400 != 0 {
-                let d = Vec3::from_array(
-                    [0, 1, 2].map(|k| f32::from_bits(eword(e, &format!("pos.trDelta[{k}]")))),
-                );
-                if deltas.last() != Some(&d) {
-                    deltas.push(d);
-                }
-            }
-        }
-    }
-    assert!(deltas.len() >= 2, "{name}: no wobble");
-    let def = vcod_cod2::weapon::load(&fs, "panzerschreck_mp").unwrap();
-    let w = vcod_cod2::pmove::weapon::WeaponParams::from_def(&def.def, 0, 0, 0);
-    let speed = w.projectile_speed as f32;
-    let rad = (f64::from(w.destabilization_angle_max) * (std::f64::consts::PI / 180.0)) as f32;
-    let t = f64::from(rad).tan() as f32;
-    let draw = |v: i64| (v as f32 / 16384.0 - 1.0) * t;
-    let wobble = |v: [i64; 3]| {
-        let mut d = normalize_stored(deltas[0]);
-        for k in 0..3 {
-            d[k] += draw(v[k]);
-        }
-        normalize_stored(d) * speed
-    };
-    let (d0, d1) = (normalize_stored(deltas[0]), deltas[1] / speed);
-    let mut draws = Vec::new();
-    for v0 in 0..32768i64 {
-        let k = (d0.x + draw(v0)) / d1.x;
-        let near = |i: usize| ((((k * d1[i] - d0[i]) / t + 1.0) * 16384.0).round()) as i64;
-        let (c1, c2) = (near(1), near(2));
-        for v1 in c1 - 1..=c1 + 1 {
-            for v2 in c2 - 1..=c2 + 1 {
-                if wobble([v0, v1, v2]) == deltas[1] {
-                    draws.push([v0, v1, v2]);
-                }
-            }
-        }
-    }
-    eprintln!("{name}: first wobble's draws {draws:?}");
-    use vcod_common::rng::MsvcRand;
-    const A: u32 = MsvcRand::MUL;
-    const C: u32 = MsvcRand::INC;
-    let inverse = (0..32).fold(1u32, |x, _| {
-        x.wrapping_mul(2u32.wrapping_sub(A.wrapping_mul(x)))
-    });
-    let window = std::env::var("COMBAT_SEED_FROM").ok().map(|from| {
-        let to = std::env::var("COMBAT_SEED_TO").expect("COMBAT_SEED_TO");
-        let ms = |s: String| s.parse::<u64>().unwrap() * 1000;
-        (ms(from), ms(to))
-    });
-    for v in &draws {
-        for low in 0..1u32 << 17 {
-            let s1 = ((v[0] as u32) << 17) | low;
-            let mut fwd = MsvcRand::seed(s1);
-            let (s2, s3) = (fwd.step(), fwd.step());
-            if i64::from(s2 >> 17) != v[1] || i64::from(s3 >> 17) != v[2] {
-                continue;
-            }
-            eprintln!("{name}: holdrand {s1:#x} after the first draw");
-            let mut s = s1;
-            for n in 0..200_000u32 {
-                s = s.wrapping_sub(C).wrapping_mul(inverse);
-                if let Some((from, to)) = window {
-                    let base = from - from % (1 << 32);
-                    let ms = base + u64::from(s);
-                    if (from..=to).contains(&ms) {
-                        eprintln!("{name}: seed {s} (ms {ms}), {n} draws before the wobble");
-                    }
-                }
-            }
-        }
-    }
 }

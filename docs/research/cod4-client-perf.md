@@ -20,7 +20,8 @@ fps and the spot beside mp_crash's intact red sedan (`setviewpos -279 1396
 - The held view is mp_crossfire's main street from its east end,
   `setviewpos 5232 -888 180 225 0`, among the map's heaviest views: about
   150k triangles, where a spawn view has 34k on average. VERIFIED
-  (`cull_census`, ours).
+  (`cull_census`, ours: `crates/cod4/tests/cull_census.rs` at commit
+  `e4203eef5`).
 
 ## 7. What a drawn body and an acquire cost
 
@@ -175,8 +176,8 @@ sedans start with ten later-state tags hidden.
   changes vertex base. VERIFIED (the zone). So with `r_pretess` 1.7 joins
   only neighbours that share a key and a vertex base, and issues about
   four times vcod's world draws: vcod's `build_batches` puts every soup of
-  a key into one contiguous range at load. INFERRED (`cull_draws` runs
-  this model beside vcod's batches).
+  a key into one contiguous range at load. INFERRED (`cull_draws`, beside
+  `cull_census`, ran this model against vcod's batches).
 
 ## 23. The resident set and the player rigs
 
@@ -374,7 +375,7 @@ compiles every key before the first frame, on eight threads.
 
 cod4-effects.md 18 has the spawn and draw path. At the sedan spot of this
 doc's head 1.7's two rules drop or fade what vcod had drawn whole.
-VERIFIED (`--example fx_ranges`, ours):
+VERIFIED (cod4-effects.md 18, `fx_ranges`):
 
 - `fire/firelp_small_pm` element 2 (`gfx_smk_white_atlas`), 1182 units off:
   alpha 23/255 (fade in 1000 + 200).

@@ -14,7 +14,7 @@ names it, is INFERRED.
 | CoD1 1.1 | `main/cgame_mp_x86.dll` | MP client game: event dispatch, effects. The authority for the client. Image base `0x30000000`. |
 | CoD1 1.1 | `main/game_mp_x86.dll` | MP server game. Image base `0x20000000`. |
 | CoD1 1.1 | `game.mp.i386.so` (1.1d Linux) | the same as `game_mp`, with full symbols |
-| CoD1 1.1 | `cod_lnxded` (1.1d Linux) | the dedicated server engine (`tools/re/net-notes.md`) |
+| CoD1 1.1 | `cod_lnxded` (1.1d Linux) | the dedicated server engine (`docs/protocol-1.1.md`) |
 | CoD1 1.1 | `CoDMP.exe` | client netfield tables, sound system, efx renderer. Image base `0x00400000`. |
 | CoD1 1.1 | `cgamex86.dll` | single-player. Its `EV_*` ids diverge from 173 up: wrong module for MP. |
 | CoD1 1.5, UO | `game.mp.i386.so` (1.5b), `game.mp.uo.i386.so` (UO 1.51b) | read by the same `dump_*` scripts as 1.1d |
@@ -102,7 +102,6 @@ CoD1 (1.1d, 1.5b, UO):
   through `gameso.py`, which finds each table by symbol or off its lookup
   function and resolves the relocations. A pointer stored in `.data` reads as
   0 in the file.
-- `net-notes.md`: the 1.1d server disassembly log.
 
 CoD2 1.3:
 
@@ -125,9 +124,7 @@ CoD2 1.3:
   `rand()` with its call site and `level.time` (`RAND_TRACE=1` in
   `tools/run_probe_cod2.sh`).
 - `d3dbsp_census.py` (the evidence behind `cod2-d3dbsp-format.md`),
-  `cod2_matparse.py`, `cod2_techparse.py`, `cod2_mapcensus.py` (materials,
-  techsets, their use on stock maps), `cod2_macarb.py` (the Mac build's ARB
-  shader programs).
+  `cod2_macarb.py` (the Mac build's ARB shader programs).
 
 CoD4 1.7:
 
