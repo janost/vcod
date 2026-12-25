@@ -430,6 +430,12 @@ pub fn localized_menu_path(path: &str, cl_language: &str) -> Option<String> {
     Some(format!("{dir}{language}/{file}"))
 }
 
+/// The language a `cl_language` names, English without one: the folder of
+/// its strings ([`crate::localize::Localized::load`]).
+pub fn language_of(cl_language: &str) -> &'static str {
+    language_name(language_index(cl_language))
+}
+
 /// The language `cl_language`'s index names: [`LANGUAGES`], English past
 /// the table.
 fn language_name(index: i32) -> &'static str {
@@ -463,7 +469,7 @@ pub fn check_language(fs: &crate::pk3::Pk3Fs, cl_language: &str) -> (usize, Opti
         !fs.file_list(&format!("localizedstrings/{name}"), ".str")
             .is_empty()
     };
-    if loads(language_name(language_index(cl_language))) {
+    if loads(language_of(cl_language)) {
         return (flagged.len(), None);
     }
     let pick = flagged

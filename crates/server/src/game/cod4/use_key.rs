@@ -351,7 +351,7 @@ impl Cod4Level {
             self.show_hint(slot, None);
             return;
         }
-        if self.rt.host.cod4().clients[slot].frozen {
+        if self.rt.host.clients[slot].life.frozen {
             return;
         }
         let mut picked = None;

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use vcod_cod4::net::clmsg::UserCmd;
-use vcod_cod4::net::conn::{Conn, Cp, GAMESTATE_WAIT, Join, NO_GAMESTATE, Refused};
+use vcod_cod4::net::conn::{Conn, GAMESTATE_WAIT, Join, NO_GAMESTATE, Refused};
 use vcod_cod4::net::parse::Op;
 use vcod_cod4::net::reliable::{self, BARE_ACK, Packet};
 
@@ -172,7 +172,7 @@ fn join_inside(addr: SocketAddr) {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "vcodxb", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("vcodxb", join)).unwrap();
         let t0 = Instant::now();
         let mut spawned = None;
         while t0.elapsed() < Duration::from_secs(30) && spawned.is_none() {
@@ -373,7 +373,7 @@ fn withholding_relay(server: SocketAddr) -> (SocketAddr, Arc<AtomicUsize>) {
 fn withheld_inside(addr: SocketAddr) {
     let (relay, dropped) = withholding_relay(addr);
     let t0 = Instant::now();
-    let e = Cod4Session::connect(relay, "vcodxw", Cp::Bare, MenuJoin::default())
+    let e = Cod4Session::connect(relay, Connect::new("vcodxw", MenuJoin::default()))
         .err()
         .expect("the join went on without a gamestate");
     let took = t0.elapsed();
@@ -471,7 +471,14 @@ fn fetch_and_spawn(
         };
         let t0 = Instant::now();
         let fetch = Some(x_fetch(root.path(), www));
-        let mut s = Cod4Session::connect_with(addr, name, Cp::Bare, join, fetch).unwrap();
+        let mut s = Cod4Session::connect(
+            addr,
+            Connect {
+                downloads: fetch,
+                ..Connect::new(name, join)
+            },
+        )
+        .unwrap();
         println!("cod4x: {name} joined in {:?}", t0.elapsed());
         let t1 = Instant::now();
         let mut spawned = None;
@@ -596,9 +603,15 @@ fn refused_inside(addr: SocketAddr) {
     let root = tempfile::tempdir().unwrap();
     let t0 = Instant::now();
     let fetch = Some(x_fetch(root.path(), true));
-    let e = Cod4Session::connect_with(addr, "vcodxr", Cp::Bare, MenuJoin::default(), fetch)
-        .err()
-        .expect("joined without the mod's files");
+    let e = Cod4Session::connect(
+        addr,
+        Connect {
+            downloads: fetch,
+            ..Connect::new("vcodxr", MenuJoin::default())
+        },
+    )
+    .err()
+    .expect("joined without the mod's files");
     let took = t0.elapsed();
     println!("cod4x: the join ended after {took:?}: {e:#}");
     let why = e.downcast_ref::<Refused>().map(|r| r.0.as_str());

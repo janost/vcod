@@ -214,6 +214,7 @@ fn run_cmd(
     cmd::apply_view(ps, cmd.angles, da);
     cmd::chop(*last_st, cmd, |step, dt| {
         pmove(ps, &cmd::pm_input(step), world, dt, weapons);
+        cmd::keep_cmd(ps, step);
         ps.jump_latched
     });
     *last_st = cmd.server_time;

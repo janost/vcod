@@ -179,8 +179,16 @@ impl ScriptRuntime {
     /// the aim picks. Gated as the touch pass is, and on the player being
     /// alive, `G_CheckForCursorHints`' own gate. The items the player walks
     /// onto are touched in `touch_triggers_at`, in the area tree's order
-    /// among the triggers.
-    pub fn item_pass(&mut self, slot: usize, buttons: u8, eye: [f32; 3], view: [f32; 3]) {
+    /// among the triggers. `fall` is `ps.velocity[2]`, which a UO vehicle's
+    /// seat reads.
+    pub fn item_pass(
+        &mut self,
+        slot: usize,
+        buttons: u8,
+        eye: [f32; 3],
+        view: [f32; 3],
+        fall: f32,
+    ) {
         let Some(client) = self.client_entity(slot) else {
             return;
         };
@@ -269,7 +277,7 @@ impl ScriptRuntime {
                 }
                 Some(Activate::Vehicle(veh)) => {
                     let on_ground = host.clients.get(slot).map(|c| c.on_ground).unwrap_or(false);
-                    crate::game::vehicle::seat::board(host, cx, veh, slot, on_ground, 0.0);
+                    crate::game::vehicle::seat::board(host, cx, veh, slot, on_ground, fall);
                 }
                 None => {}
             }

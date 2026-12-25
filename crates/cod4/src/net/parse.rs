@@ -17,6 +17,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use std::collections::BTreeMap;
 use vcod_common::net::Msec;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
+use vcod_common::net::configstring::ConfigstringJoin;
 use vcod_common::net::huffman::Huffman as Cod1Huffman;
 
 /// `MsgWriter` wants a CoD1 tree for `finish`, which these writers never
@@ -269,6 +270,8 @@ pub struct Client {
     pub dialect: Dialect,
     pub huff: Huffman,
     pub gamestate: Option<Gamestate>,
+    /// The long configstring under way.
+    pub configstring_join: ConfigstringJoin,
     /// Every snapshot parsed, in order, but those [`Self::shed`] dropped.
     pub snapshots: Vec<Snapshot>,
     /// How many of the oldest snapshots [`Self::shed`] dropped.
@@ -320,6 +323,7 @@ impl Client {
             }
         }
         self.gamestate = Some(gs);
+        self.configstring_join = ConfigstringJoin::default();
         self.ring = [None; PACKET_BACKUP];
         self.parse_entities = 0;
         self.parse_clients = 0;

@@ -3130,6 +3130,7 @@ mod tests {
         loc.parse_into(
             "key",
             "REFERENCE SPACE\nLANG_ENGLISH \"Space\"\nREFERENCE OR\nLANG_ENGLISH \"or\"\n",
+            "english",
         );
         let mut s = Shell::new();
         assert_eq!(s.key_text("+gostand", &loc).as_deref(), Some("Space"));

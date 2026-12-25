@@ -286,8 +286,10 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   - `nav.rs` + `nav/`: `graph.rs` the graph (nodes, edges, components,
     lookups, paths), `build.rs` its build passes and ladders, `cache.rs`
     the per-map cache and `NavJob`, `memo.rs` the walks a rebuild reuses,
-    `disk.rs` the disk cache, `search.rs`
-    A*, `follower.rs` the path follower (`follower/reprove.rs` whether the
+    `disk.rs` the disk cache, `cod2.rs` and `cod4.rs` the world, rules and
+    mantle probe those games' graphs are built by, `consts.rs` what the
+    build shares with the follower, `search.rs` A* and the picks off a
+    finished graph, `follower.rs` the path follower (`follower/reprove.rs` whether the
     edge under way holds, `follower/yields.rs` giving way), `walk.rs` the
     pmove walks with their thread-locals and `par_map`, `probe.rs` the
     world probes round a step.
@@ -365,7 +367,7 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   boxes and the browser's poll, `paint.rs` the `Painter` and drawing.
   `scan.rs` is the socket, master query and LAN broadcast
   both server browsers (this one and CoD4's `play/cod4_menus/browser.rs`)
-  run on; `item_rules.rs` the item rules `Ui` and CoD4's `ScriptMenus`
+  run on, and `Lookup`, a host name's address off the window's thread; `item_rules.rs` the item rules `Ui` and CoD4's `ScriptMenus`
   share.
 - `play/`: join, input, cmd clock, prediction, events, the replay and
   loopback gates, the client rigs the soaks and the sweep play through

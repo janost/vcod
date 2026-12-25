@@ -604,10 +604,11 @@ fn vec3_at(b: &[u8], o: usize) -> Vec3 {
     Vec3::from_array(crate::walk::vec3_at(b, o))
 }
 
-/// A hash of every array of `c` the clip reads, each led by its length.
-/// `DefaultHasher::new()` hashes alike within one binary, the only place
-/// a value is compared.
-fn content_hash(c: &world::ClipMap) -> u64 {
+/// A hash of every array of `c` the clip reads, each led by its length, and
+/// of the collision `statics` took off their xmodels, which another zone can
+/// hold. `DefaultHasher::new()` hashes alike under one compiler, and nothing
+/// compares two compilers' values.
+fn content_hash(c: &world::ClipMap, statics: &[StaticModel]) -> u64 {
     use std::hash::Hasher;
     let bulks = [
         c.planes.as_deref(),
@@ -637,6 +638,27 @@ fn content_hash(c: &world::ClipMap) -> u64 {
     {
         h.write_usize(a.len());
         h.write(a);
+    }
+    // A model's surfaces once, then by the order they came in.
+    let mut seen: std::collections::HashMap<*const Vec<XModelCollSurf>, usize> = Default::default();
+    for m in statics {
+        h.write_u32(m.contents);
+        h.write_u8(m.no_collision.into());
+        let n = seen.len();
+        let i = *seen.entry(Arc::as_ptr(&m.surfs)).or_insert(n);
+        h.write_usize(i);
+        if i != n {
+            continue;
+        }
+        h.write_usize(m.surfs.len());
+        for s in m.surfs.iter() {
+            h.write_usize(s.tris.len());
+            let floats = s.tris.iter().flatten().chain(&s.mins).chain(&s.maxs);
+            floats.for_each(|f| h.write_u32(f.to_bits()));
+            [s.bone, s.contents, s.surface_flags]
+                .iter()
+                .for_each(|&v| h.write_i32(v));
+        }
     }
     h.finish()
 }
@@ -999,7 +1021,7 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
     world.check_trees()?;
     let mut clip = ClipMap::new(
         c.name.clone(),
-        content_hash(c),
+        content_hash(c, &static_models),
         world,
         submodels,
         static_models,

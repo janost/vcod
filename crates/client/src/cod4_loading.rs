@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use crate::cod4_fly::ServerPath;
 use crate::cod4_hud::Cod4Hud;
 use crate::hud::HudQuad;
-use crate::play::cod4::Cod4Session;
+use crate::play::cod4::{Cod4Session, Connect};
 use vcod_cod4::net::conn::JoinNote;
 
 /// `connstate_t` as far as the screen tells them apart.
@@ -142,7 +142,7 @@ impl LoadProgress {
     }
 }
 
-/// `Cod4Session::connect_password` for the worker: past it the gamestate
+/// [`Cod4Session::connect`] for the worker: past it the gamestate
 /// has come. A download's progress goes to [`LoadProgress::set_download`]
 /// through `Fetch::progress`.
 fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<Cod4Session> {
@@ -154,24 +154,25 @@ fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<C
         }
         None => p.clear_download(),
     };
-    let s = Cod4Session::connect_password(
+    let s = Cod4Session::connect(
         a.addr,
-        &a.name,
-        &a.password,
-        vcod_cod4::net::conn::Cp::Iwds(a.game_dir.join("main")),
-        a.join.clone(),
-        Some(crate::play::cod4::Fetch {
-            root: &a.game_dir,
-            allow: a.allow_download,
-            www: a.www_download,
-            progress: Some(&mut report),
-            cancel: Some(cancel.clone()),
-            notes: Some({
-                let p = p.clone();
-                Arc::new(move |n| p.note(n))
+        Connect {
+            password: &a.password,
+            downloads: Some(crate::play::cod4::Fetch {
+                root: &a.game_dir,
+                allow: a.allow_download,
+                www: a.www_download,
+                progress: Some(&mut report),
+                cancel: Some(cancel.clone()),
+                notes: Some({
+                    let p = p.clone();
+                    Arc::new(move |n| p.note(n))
+                }),
+                max_packets: a.max_packets,
             }),
-            max_packets: a.max_packets,
-        }),
+            cp: vcod_cod4::net::conn::Cp::Iwds(vcod_common::game_dir::main_dir(&a.game_dir)),
+            ..Connect::new(&a.name, a.join.clone())
+        },
     )
     .map_err(|e| crate::play::cod4::localize_refusal(e, &a.game_dir))?;
     p.clear_download();
@@ -413,7 +414,7 @@ impl<T: Send + 'static> Loader<T> {
             test_hold::install(hold);
             f(&p, &flag, &kept)
         });
-        let dir = game_dir.join("main");
+        let dir = vcod_common::game_dir::main_dir(&game_dir);
         let hud = std::thread::spawn(move || {
             vcod_common::contain::job();
             let mut h = Cod4Hud::default();

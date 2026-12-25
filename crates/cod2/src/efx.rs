@@ -1384,9 +1384,8 @@ mod tests {
             );
         }
         let long = format!("{}{}", "1".repeat(500_000), "x".repeat(500_000));
-        let start = std::time::Instant::now();
-        assert!(lead_float(&long).is_some());
-        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        let took = vcod_common::testing::fastest(|| assert!(lead_float(&long).is_some()));
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
     }
 
     /// Three keys: 0 -> 10 over the first quarter, then down to 2.

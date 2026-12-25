@@ -198,6 +198,8 @@ The range bounds come from the indexers in `cod4_lnxded`. VERIFIED (the constant
 
 `SV_SetConfigstring` (0x8173e54) refuses an index above 2441 (compare at 0x8173e60, `SV_SetConfigstring: bad index %i` at 0x82320d4) and `SV_SendClientGameState` (0x816e10a) loops to 2442, so `MAX_CONFIGSTRINGS` is 2442. VERIFIED. The hint strings are under "Configstring defaults".
 
+A changed string goes to every client past `CS_CONNECTED` (state above 2, 0x8173f9c) as `%c %i %s` (0x8231988). A text of at most 0x3fd - (digits of the index + 1) bytes (0x8173f62..0x8173f6c; 1019 for a one-digit index) goes as `d` (0x8173fab `jle` to 0x81740bd, the letter at 0x81740cb). A longer one goes in pieces of that length, `x` the first (0x8173fee), `z` the last and `y` any between (0x8173ff9..0x8174002). So no command passes 1023 bytes, what a 1.7 client keeps of one (`iw3mp.exe` 0x5057a0..0x505808). VERIFIED (the instructions), not seen live: stock 1.7's systeminfo is 686 bytes, and mod iwds take it past the limit. `sv_serverid` sorts near its end, so a client that drops the pieces keeps the old id after a `fast_restart`. vcod splits in `configstring_commands` at `piece_cod4` and joins in `ConfigstringJoin`, both `vcod_common::net::configstring`.
+
 ### 5.1 Configstring defaults
 
 - `constantConfigStrings` is a table of 16-byte rows `{int slot; char *string; int hash; int lowercaseHash}`, ascending, ended by a row of slot 0: `cod4_lnxded` 0x826e4c0, `iw3mp.exe` 0x7209b0, `cod4_lnxded-bin` 0x826e320. Each holds 832 rows, slots 20 to 2273; the three are equal row for row and the hash words are 0 in the files. VERIFIED (`cargo run -p vcod-cod4 --example cod4_constcs -- <cod4_lnxded> <iw3mp.exe>`).
@@ -456,6 +458,7 @@ names).
   | 8 | `X` when `mod` is 0 |
   | 10 | `...` with no ping, else the ping |
 
+- **The pick.** A row that goes in at or above the picked one adds 1 to the picked row's number, so the pick stays on its server (0x547130, the add at 0x547149). The list box follows: while its cursor is on a drawn row (0x5488a5..0x5488b4) the first row moves by as many rows as the pick did, clamped to 0 and the last first row, and the cursor goes to the pick (0x5488b6..0x5488e7). `UI_BuildServerDisplayList` picks row 0 of a new list when a row was picked (0x5473b5..0x5473c8). VERIFIED (the code).
 - **Feeder 13** (`UI_BuildServerStatus` 0x548160): four columns. First `address` and the status's pairs: those the table at 0x723e00 names, in its order with its label, then the rest. The table's 25 rows: `sv_hostname` (`@EXE_SV_INFO_SERVERNAME`), `address`, `pswrd` yes/no, `gamename`, `g_gametype` as its display name, `sv_pure`, `mapname` as its display name, `shortversion`, `protocol`, `sv_maxping`, `sv_minping`, `sv_maxrate`, `sv_floodprotect`, `sv_allowanonymous`, `sv_maxclients`, `sv_privateclients`, `scr_friendlyFire`, `fs_game`, `mod`, `scr_killcam`, `g_antilag`, `g_compassShowEnemies`, `sv_voice`, `sv_punkbuster`, `sv_disableClientConsole`. Then a blank row, the header `@EXE_SV_INFO_NUM`, `_SCORE`, `_PING`, `_NAME`, and a row per player: index, score, ping, name. VERIFIED (the table and the code). That the unnamed pairs follow the named ones is INFERRED.
 
 ### 12.4 vcod
@@ -467,7 +470,7 @@ names).
   - The Internet source asks `masterServerName` and `masterPort`, registered with vcod's master (`master.cod.pm` 20810, with its operator's permission; `docs/dev/retail.md`, "Public servers and the master"), where 1.7 asks `cod4master.activision.com`; at most once a second per host.
   - vcod writes only the favourites block and its count of `servercache.dat`, leaving the Internet block as retail last wrote it.
   - No PunkBuster: `joinpb_popmenu`'s Yes joins without it.
-  - The Join's password goes in the userinfo as `password` (`Cod4Session::connect_password`).
+  - The Join's password goes in the userinfo as `password` (`Cod4Session::connect`).
 - Nothing asks the master until Refresh List runs on the Internet source: Internet is `ui_netSource`'s default, `UpdateFilter` refreshes only Local, and stepping the source onto Internet refreshes nothing (12.3).
 - Gates: `cod4_join_game_lists_a_lan_server_and_joins_it_with_its_password` (vcod-server in process: Local, the row's columns and icon, Server Info, the password popup, Join with and without the password), `cod4_favorites_and_a_fake_masters_list` (New Favorite, the cache file, Internet through a fake master on loopback), `cod4_browser_against_a_named_server` (`COD4_BROWSER_SERVER`, skipped without it).
 - Live: retail `cod4_lnxded` bound to 0.0.0.0 in the namespace, with 10.9.9.1/24 on `lo` and a vcod probe joined, answered the Local broadcast to 10.9.9.255:28960. The row read `^2retail ^7lnxded`, Crash, `1 (8)`, Team Deathmatch, a 16 ms ping, `hw` 1, `pure` 1, `kc` 1; the status listed the labelled keys, `ui_maxclients` 32 unlabelled, and the probe as `0 0 24 vcodprobe`. VERIFIED live (the test above with `COD4_BROWSER_SERVER` and `COD4_BROWSER_BROADCAST`).
@@ -586,11 +589,12 @@ Read off the `cod4_lnxded` 1.7 disassembly. The routine is CoD2's (cod2-protocol
 - The dvar set (0x819ff1e) takes the source of the write as its last argument. A value off the domain prints `'%s' is not a valid value for dvar '%s'` and the domain line, whatever the source. Sources 1 and 2 (0x81a011b..0x81a0124) then meet the flags: 0x40 answers `%s is read only.` (0x81a064a), 0x10 `%s is write protected.` (0x81a0653), 0x80 with `sv_cheats` 0 `%s is cheat protected.` for source 1 alone (0x81a065c, 0x81a083f..0x81a086b). VERIFIED (the instructions). That source 1 is the console's is INFERRED from those lines' live answers (14.1).
 - A dvar with 0x20 keeps its value: the new one goes into the latched slot (0x81a068c) and `%s will be changed upon restarting.` (0x823a944) prints unless it is the live one. That path returns before the modified byte's store (0x81a034e). VERIFIED (the instructions).
 - Source 0 skips the flags. A changed value is stored as the live and the latched one both (0x81a0312..0x81a034b), so nothing waits after it. A script's `setDvar` (0x80c07ce) passes 0 (0x81a384d), and so does the setter `map_rotate` gives its `g_gametype` to (0x816dbf5, 0x81a0e2f). VERIFIED (the instructions).
+- A registration of a dvar that exists puts a 0x80 one back to its default while `sv_cheats` is 0 (0x81a129b..0x81a12ae, the store at 0x81a14a3..0x81a14c8, source 0), at every level load and not only the first as in CoD2. VERIFIED (the instructions). So what a script set, Old School's `jump_height` 64 among it, ends with the level. vcod: `game::cod4::dvars::register`, which holds the game's cheat dvars with their domains and flags.
 - `SV_Init` (0x8172fb0) registers `g_gametype` (`war`) with 0x24, `mapname` 0x44, `sv_maxclients` (32) 0x25, `sv_cheats` 0x18 and `sv_fps` (20, 10 to 1000) 0; the rest with their domains are `cod4::oob::SV_INIT_DOMAINS`. The most `sv_maxclients` takes is the value of `ui_maxclients` (32, 1 to 64, 0x25), registered just before it (0x81730ac..0x81730e6). VERIFIED (the instructions, `tools/re/cod4_dvars.py`). vcod takes 64 whatever `ui_maxclients` says, as `--max-clients` does.
 - vcod registers those domains at each spawn, so the first clamps what the command line set. That retail's `SV_Init` runs after the first pass of `+set`s, as CoD2's does, is INFERRED.
 - **`exec` and `vstr`** put their text ahead of the rest of the buffer, and `wait` leaves the rest for the next frame. INFERRED (`Cbuf_InsertText`, `Cmd_Wait_f`). vcod stops a config that runs itself after 64 of them in one drain (`engine::core::MAX_EXECS`), on CoD1 and UO too.
 
-Gates: `cod4::console_tests::cod4_the_console_latches_until_the_spawn`, `cod4_a_config_that_runs_itself_ends`.
+Gates: `cod4::console_tests::cod4_the_console_latches_until_the_spawn`, `cod4_a_config_that_runs_itself_ends`, `cod4::dvar_tests`.
 
 ## 15. Off the LAN: the authorize round trip, `requeststats`, pacing
 

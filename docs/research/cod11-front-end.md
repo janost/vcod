@@ -821,7 +821,11 @@ nine-column list in 1.1's six, shifted a column right (issue #3).
   the `localized_<language>_*` paks, and a `cl_language` whose
   `localizedstrings/<language>/` holds no `.str` is forced to the first
   language with a pak whose strings do, else `0`. vcod makes no localized
-  directory entry, so `0x42c250`'s never count.
+  directory entry, so `0x42c250`'s never count. The strings then load from
+  that language's directory (`localize::Localized::load`): a reference's
+  `LANG_<LANGUAGE>` line, else its `LANG_ENGLISH` one, which the value
+  `#same` stands for. A file that is not UTF-8 reads as one byte a
+  character.
 - Restarts: every `vid_restart` restarts the UI closed and rebuilds the
   script menu cache (section 1). With no game up the main menu comes back.
   The server lists carry over, as retail's survive in `servercache.dat`.

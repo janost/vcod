@@ -262,6 +262,23 @@ impl Rig {
         game.rt.level_field_str(name)
     }
 
+    /// A script freezes client 0 and puts his gun away, and the word its
+    /// next snapshot carries for both.
+    fn hold(&mut self) -> i32 {
+        let rt = &mut self.sv.game.level.as_mut().unwrap().rt;
+        rt.install_for_test("hold() { self freezeControls(true); self disableWeapon(); }\n");
+        let me = rt.client_entity(0).unwrap();
+        rt.start_thread_for_test(me, "hold");
+        self.run(0.2);
+        self.held()
+    }
+
+    /// Client 0's frozen and weapons-disabled bits, as he is sent them.
+    fn held(&self) -> i32 {
+        let ps = &self.players[0].cl.parser.snapshot().unwrap().ps;
+        ps.i32("pm_flags") & 0x400_8000
+    }
+
     fn console(&mut self, line: &str) {
         for p in &mut self.players {
             p.log.push(format!("-- {line}"));
@@ -338,11 +355,13 @@ fn the_console_cycles_the_level_and_the_clients_follow() {
     rig.run(4.0);
     rig.assert_playing("joined");
     assert_eq!(rig.sv.server_id(), 16);
+    assert_eq!(rig.hold(), 0x400_8000);
     let time = rig.sv.time_ms();
 
     rig.console("fast_restart");
     rig.run(3.0);
     rig.assert_playing("fast_restart");
+    assert_eq!(rig.held(), 0, "a restart frees him");
     assert_eq!(rig.sv.server_id(), 17);
     // Three 100 ms frames on top of the 60 a 3 s run steps.
     assert_eq!(rig.sv.time_ms(), time + 3000 + 300);
@@ -355,9 +374,11 @@ fn the_console_cycles_the_level_and_the_clients_follow() {
         .expect("d 1");
     assert!(b < d1, "{log:#?}");
 
+    assert_eq!(rig.hold(), 0x400_8000);
     rig.console("map_restart");
     rig.run(3.0);
     rig.assert_playing("map_restart");
+    assert_eq!(rig.held(), 0, "a restart frees him");
     assert_eq!(rig.sv.server_id(), 33);
     let log = rig.since("map_restart");
     assert_eq!(log[0], "oob loadingnewmap mp_toujane dm", "{log:#?}");
@@ -487,9 +508,23 @@ fn an_sd_bomb_is_planted_and_defused() {
     rig.teleport(planter, at);
     rig.run(1.0);
     rig.players[planter].buttons = 0x28;
-    rig.run(6.0);
+    rig.run(2.0);
+    // His gun is away on his own wire, trigger or not, until it is planted.
+    let gun = |rig: &Rig| {
+        let ps = &rig.players[planter].cl.parser.snapshot().unwrap().ps;
+        let clips: i32 = ps.ammoclip.iter().sum();
+        (ps.i32("pm_flags") & 0x400_0000, ps.i32("weapon"), clips)
+    };
+    let away = gun(&rig);
+    assert_eq!((away.0, away.1), (0x400_0000, 0));
+    rig.players[planter].buttons = 0x28 | 1;
+    rig.run(1.0);
+    assert_eq!(gun(&rig), away);
+    rig.players[planter].buttons = 0x28;
+    rig.run(3.0);
     rig.players[planter].buttons = 0;
     assert_eq!(rig.level_str("bombplanted"), "1");
+    assert_eq!(gun(&rig).0, 0);
     let restarts = rig.players[0].log.iter().filter(|l| *l == "n").count();
     // The defuse trigger stands at the bomb (`bombtrigger.origin`).
     let game = rig.sv.game.level.as_ref().unwrap();

@@ -250,7 +250,7 @@ pub struct ClientSim {
     /// mirrored from the script host every frame the way the weapons are.
     pub viewmodel_index: i32,
     /// `ps.shellshockIndex`, `shellshockTime`, `shellshockDuration`, from
-    /// `HostClient::shellshock`.
+    /// `ClientLife::shellshock`.
     pub shellshock: [i32; 3],
     /// The body, head and helmet the character script dressed this client in,
     /// mirrored the same way: the locational trace poses the grafted rig they
@@ -451,7 +451,7 @@ pub struct ClientSim {
     /// talk bit (1.1 0x33f6a, 1.5b 0x281d4; UO's 0x20000 at 0x2d8af).
     pub talking: bool,
     /// `eFlags` 0x80000, `pingPlayer`'s chat flash on teammates' compasses,
-    /// held until the stamp the builtin left (`HostClient::ping_until`).
+    /// held until the stamp the builtin left (`ClientLife::ping_until`).
     pub ping: bool,
     /// `eFlags` 0x20000, this client's vote in on the running vote
     /// (`HostClient::voted`, docs/research/cod11-votes.md).
@@ -1550,9 +1550,7 @@ impl ClientSim {
     /// which the next cmd's turn spread reads (cod11-combat.md 2.1).
     pub fn stale_cmd(&mut self, cmd: &UserCmd) {
         self.last_cmd_angles = cmd.angles;
-        self.ps.last_cmd_angles = [cmd.angles[0], cmd.angles[1]];
-        self.ps.last_cmd_ads = cmd.buttons & vcod_common::net::msg::BUTTON_ADS != 0;
-        self.ps.last_cmd_moves = [cmd.forward, cmd.right];
+        cmd::keep_cmd(&mut self.ps, cmd);
     }
 
     /// Advance one frame, returning the events the move raised, already in the
@@ -2088,31 +2086,6 @@ impl ClientSim {
         anim.event(sel, now_ms, hold_ms, resolve, length);
     }
 
-    /// The anim conditions of the moment, for an event raised outside the
-    /// frame's own selection: the stance, and the weapon the inputs name.
-    fn event_conditions(&self, inputs: &AnimInputs) -> vcod_common::animscript::Conditions {
-        use vcod_common::animscript::{Conditions, Movetype};
-        let moving = self.ps.velocity.truncate().length() >= ANIM_IDLE_SPEED;
-        let movetype = match (self.ps.stance, moving, self.ps.backwards_run) {
-            (pmove::Stance::Prone, _, _) => Movetype::IdleProne,
-            (pmove::Stance::Crouch, false, _) => Movetype::IdleCr,
-            (pmove::Stance::Crouch, true, _) => Movetype::RunCr,
-            (pmove::Stance::Stand, false, _) => Movetype::Idle,
-            (pmove::Stance::Stand, true, true) => Movetype::RunBk,
-            (pmove::Stance::Stand, true, false) => Movetype::Run,
-        };
-        Conditions {
-            movetype,
-            weapon: condition_weapon(inputs.weapon),
-            weapon_class: inputs.weapon_class.to_ascii_lowercase(),
-            ads: false,
-            strafing: self.strafing,
-            mounted: self.mounted_on.map(|_| "mg42".to_string()),
-            firing: false,
-            ..Conditions::default()
-        }
-    }
-
     /// The sim's half of `finishPlayerDamage` (combat doc, 4.5): the
     /// knockback, the frame's damage accumulated for `end_frame`, and on a
     /// killing hit what `player_die` does to the playerstate (5.1):
@@ -2143,11 +2116,17 @@ impl ClientSim {
         };
         let dir = Vec3::from(dir);
         let has_dir = dir.length_squared() > 0.0;
-        // Read before the knockback, which is this frame's impulse and not
-        // movement: retail's conditions are the ones the last pmove left
-        // (`BG_UpdateConditionValue`), so a standing player shot off his feet
-        // still dies a standing death.
-        let conditions = anims.map(|inputs| self.event_conditions(inputs));
+        // The conditions are the ones the last pmove left
+        // (`BG_UpdateConditionValue`), its walk under ADS included. No stock
+        // `DEATH` clause reads `ads` or `firing`.
+        let conditions = anims.map(|inputs| vcod_common::animscript::Conditions {
+            movetype: self.footsteps_movetype,
+            weapon: condition_weapon(inputs.weapon),
+            weapon_class: inputs.weapon_class.to_ascii_lowercase(),
+            strafing: self.strafing,
+            mounted: self.mounted_on.map(|_| "mg42".to_string()),
+            ..Default::default()
+        });
         if knockback {
             let scale = if self.ps.stance == pmove::Stance::Prone {
                 KNOCKBACK_PRONE
@@ -4654,6 +4633,40 @@ mod tests {
             "the respawn did not clear the ring"
         );
         assert_eq!(w.field_i32(p, "events[0]"), 0);
+    }
+
+    /// The death clause goes by the last pmove's `movetype`, not by the
+    /// speed: `walk` has none, so a player shot while he walks under ADS dies
+    /// a standing death, and one shot running a running death.
+    #[test]
+    fn a_walk_under_ads_dies_a_standing_death_and_a_run_a_running_one() {
+        let Some(fs) = vcod_common::testing::game_fs() else {
+            return;
+        };
+        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
+        let inputs = AnimInputs {
+            anims: &anims,
+            weapon: "m1carbine_mp",
+            weapon_class: "rifle",
+            selects_by: None,
+        };
+        for (walking, want) in [(true, "pb_stand_death_"), (false, "pb_death_run_")] {
+            let mut sim = target();
+            moving(&mut sim, Vec3::new(90.0, 0.0, 0.0));
+            sim.ps.walking = walking;
+            sim.note_footsteps(&UserCmd {
+                forward: 127,
+                ..NULL_USERCMD
+            });
+            sim.take_damage(
+                &hit_op(100, true),
+                Some(&inputs),
+                &mut draws(),
+                (1000, 1000),
+            );
+            let clip = anims.name(sim.anim.legs()).unwrap_or("none");
+            assert!(clip.starts_with(want), "walking {walking}: {clip}");
+        }
     }
 
     /// No direction is the 255/255 sentinel, and no knockback moves nothing.

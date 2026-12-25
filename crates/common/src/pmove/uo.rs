@@ -4,7 +4,7 @@
 //! The sight flag with United Offensive's deploy, the sprint and its fatigue.
 
 use super::frame::msec;
-use super::prone::{PRONE_CHECK_LENGTH, ProneQuery, check_prone};
+use super::prone::{ProneQuery, check_prone};
 use super::stance::push_event;
 use super::state::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
 use super::walk::yaw_forward;
@@ -123,12 +123,8 @@ pub(super) fn ads_flag(
                 check_prone(
                     world,
                     ProneQuery {
-                        origin: ps.origin,
-                        yaw_deg: view_yaw,
                         entry: true,
-                        ground: true,
-                        length: PRONE_CHECK_LENGTH,
-                        rules: ps.rules,
+                        ..ProneQuery::of(ps, view_yaw)
                     },
                 )
             })

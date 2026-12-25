@@ -191,9 +191,10 @@ fn the_in_game_pages_carry_their_controls() {
     let items = |menu: &str| {
         a.script_menus[menu]
             .layout
-            .clone()
+            .as_ref()
             .unwrap_or_else(|| panic!("{menu} has a layout"))
             .items
+            .clone()
     };
     let look = items("options_look");
     let sens = look

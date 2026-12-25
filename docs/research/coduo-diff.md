@@ -4208,8 +4208,18 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
   100, 50)` on a script model at (100,200,0) with `setTakeDamage(true)`
   notifies `9 MOD_EXPLOSIVE (0, 0, 1) (100, 200, 10)` on retail and on vcod
   (VERIFIED, `client-probes/probe_blastbase` on mp_cassino,
-  `blast_entity_uo_ab`). The 9 against the distance's 97 is `CanDamage`'s
-  0.1 for a point on the floor (INFERRED).
+  `blast_entity_uo_ab`). VERIFIED, the map's
+  point contents: the model's spot and the blast's are both inside a solid
+  brush (0x1 from z -8 to 400 there). INFERRED: so every probe of
+  `CanDamage` starts solid, and the 9 against the distance's 97 is the
+  second chance's tenth. The capture says nothing about the box the probes
+  start from, nor about the model's own mesh.
+- **The blast's probes of a script model.** The midpoint comes from
+  `r.absmin`/`r.absmax` (`CanDamage` 0x507b3), so from the link box: a point
+  for a script model until `setBounds` (0x6976c) gives it one. The victim is
+  the traces' pass entity (combat doc 14.3), so its own mesh stops none of
+  them and another entity's does. vcod: `GameHost::blast_entities` and
+  `blast_models`.
 - **`map_restart`'s letter.** 1.5's and UO's `SV_MapRestart_f` (coduo_lnxded
   0x8088325; CoDMP15.exe's twin) send `n` when the game keeps `pers[]` (the
   `VM_Call(gvm, 0x12)` answer that also feeds `SV_RestartGameProgs`) and `B`

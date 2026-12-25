@@ -489,10 +489,7 @@ impl Ui {
             }
             return;
         }
-        if let Some(name) = self.refused(&item.action) {
-            out.push(UiEffect::Tell(format!(
-                "The {name} menu is not in vcod yet."
-            )));
+        if self.refused(&item.action, out) {
             return;
         }
         if item.ownerdraw == UI_NETSOURCE {
@@ -539,10 +536,7 @@ impl Ui {
     /// `Item_Action` (0x40013140): the item's `action`, with its cvar for
     /// `openForGameType`.
     fn item_action(&mut self, top: usize, item: &UiItem, shell: &Shell, out: &mut Vec<UiEffect>) {
-        if let Some(name) = self.refused(&item.action) {
-            out.push(UiEffect::Tell(format!(
-                "The {name} menu is not in vcod yet."
-            )));
+        if self.refused(&item.action, out) {
             return;
         }
         self.script_cvar = item.cvar.clone();

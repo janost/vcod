@@ -13,6 +13,7 @@ use std::net::SocketAddr;
 use std::time::Instant;
 
 use vcod_common::net::codec::MsgWriter;
+use vcod_common::net::configstring::{PIECE, configstring_commands};
 use vcod_common::net::netchan::ClientMessage;
 use vcod_common::net::protocol::{SnapshotHead, WireGame};
 
@@ -50,8 +51,10 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     fn drop_client(e: &mut Engine<Self>, slot: usize, reason: &str);
     /// The running level's script, `None` on a bare server.
     fn script(e: &mut Engine<Self>) -> Option<&mut ScriptRuntime>;
-    /// `SV_SetConfigstring` of a game write.
-    fn write_configstring(e: &mut Engine<Self>, i: usize, value: &str);
+    /// The longest piece of configstring `i` one command carries.
+    fn configstring_piece(_i: usize) -> usize {
+        PIECE
+    }
     /// After [`Engine::flush_game_commands`] took the level's.
     fn flushed(_e: &mut Engine<Self>) {}
     /// One `svc_serverCommand`.
@@ -438,6 +441,49 @@ impl<G: ConnGame> Engine<G> {
         }
     }
 
+    /// `SV_SetConfigstring` (cod2_lnxded 0x8092780, cod4_lnxded 0x8173e54):
+    /// nothing when the table holds the value, else the table, and `d` or
+    /// its `x`/`y`/`z` pieces to every client past `CS_CONNECTED`.
+    pub(crate) fn set_configstring(&mut self, i: usize, value: String) {
+        if self.core.configstrings[i] == value {
+            return;
+        }
+        let cmds = configstring_commands(i, &value, G::configstring_piece(i));
+        if let Some(sent) = self.core.sent_configstrings.get_mut(i) {
+            sent.clone_from(&value);
+        }
+        self.core.configstrings[i] = value;
+        for cmd in &cmds {
+            self.send_to_all(cmd);
+        }
+    }
+
+    /// [`Self::set_configstring`] of a game write: 0 and 1 are the engine's
+    /// (cod2-protocol.md 15.4.1.8).
+    fn write_configstring(&mut self, i: usize, value: String) {
+        if (2..self.core.configstrings.len()).contains(&i) {
+            self.set_configstring(i, value);
+        }
+    }
+
+    /// Every configstring changed in the table alone, to the clients that
+    /// hold one.
+    pub(crate) fn broadcast_configstrings(&mut self) {
+        let changed: Vec<usize> = (0..self.core.configstrings.len())
+            .filter(|&i| self.core.sent_configstrings.get(i) != Some(&self.core.configstrings[i]))
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        self.core.sent_configstrings = self.core.configstrings.clone();
+        for i in changed {
+            let text = &self.core.configstrings[i];
+            for cmd in configstring_commands(i, text, G::configstring_piece(i)) {
+                self.send_to_all(&cmd);
+            }
+        }
+    }
+
     /// The configstrings the script wrote and the server commands and
     /// console lines it queued, out to their clients in the order they
     /// were written, as retail's `SV_SetConfigstring` and
@@ -454,12 +500,12 @@ impl<G: ConnGame> Engine<G> {
         let mut writes = writes.into_iter().peekable();
         for (seq, to, cmd) in commands {
             while let Some((_, i, v)) = writes.next_if(|w| w.0 < seq) {
-                G::write_configstring(self, i, &v);
+                self.write_configstring(i, v);
             }
             self.send_to(to, &cmd);
         }
         for (_, i, v) in writes {
-            G::write_configstring(self, i, &v);
+            self.write_configstring(i, v);
         }
         self.core.console.extend(console);
         G::flushed(self);

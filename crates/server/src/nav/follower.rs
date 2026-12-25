@@ -6,9 +6,6 @@ use super::*;
 mod reprove;
 mod yields;
 
-/// Horizontal distance at which a waypoint counts as reached.
-pub(super) const REACH: f32 = 24.0;
-
 /// A start that reaches fewer nodes than this round the parked vehicles'
 /// is hemmed in by them ([`Follower::penned`]): mp_cassino's terrace at
 /// (383, -916, 76) reaches 7 with a tank over its stair, of the 7 676 it
@@ -51,10 +48,6 @@ pub(super) const CLEAR_STEPS: i32 = 6;
 /// (`server::bot_vehicles`, `bots::WRECK_REACH`) at the finest spacing.
 pub(super) const CLEAR_STEPS_FAR: i32 = 13;
 
-/// A waypoint further than this many grid steps away means the bot has left
-/// its path (knocked back, fell off a ledge): plan again.
-pub(super) const OFF_PATH_STEPS: f32 = 4.0;
-
 /// Ticks without closing on the waypoint before the follower gives up on
 /// it, and the ticks it then leaves the bot to its own unstick.
 const STUCK_TICKS: u32 = 40;
@@ -91,12 +84,6 @@ const ARRIVED_DROP: f32 = 48.0;
 /// How near a leap's foot, flat, a bot comes to rest before it leaps.
 pub const LEAP_FOOT: f32 = 12.0;
 
-/// A jump edge's top counts as reached only within this of its height:
-/// under a stair step and under mp_ship's hull beam's bevel, which a body
-/// rests on 15.9998 under the top; over the
-/// slack a slope leaves.
-pub(super) const JUMP_PASS: f32 = 15.0;
-
 /// A node the next edge drops more than a step from counts as reached only
 /// within this of its height.
 const DROP_PASS: f32 = 8.0;
@@ -120,12 +107,6 @@ pub const FLANK_COST: f32 = 4.0;
 /// [`CROWD_COST`] for a `ctf` carrier on the edges near enemies his side
 /// saw of late.
 pub const DANGER_COST: f32 = 2.0;
-
-/// How far aside of a drop's node [`NavGraph::mark_risky`] walks it again.
-pub(super) const RISK_ASIDE: f32 = 4.0;
-
-/// How many of the nearest nodes [`NavGraph::nearest_walkable`] walks to.
-pub(super) const WALKABLE_TRIES: usize = 8;
 
 /// How far either side of the run on [`Follower::pocket_ahead`] looks for a
 /// pocket: as far as a run on is proved from either side of the body.
@@ -169,15 +150,6 @@ const ABREAST_HEIGHT: f32 = 70.0;
 /// A climber coming up this far under a body backing down the same rungs
 /// sends it back up ([`Follower::head_on_yield`]): two bodies' height.
 const HEAD_ON: f32 = 2.0 * ABREAST_HEIGHT;
-
-/// Only on a ladder taller than a fall that kills (`bg_fallDamageMaxHeight`,
-/// [`falls`]: 480 on CoD1; a hurt bot's is shorter, [`fall_that_kills`]):
-/// off a shorter one a whole body slides off a climber's head and lives,
-/// and turning back held two bots at mp_ship's hold ladder (3369, -379)
-/// for 12 s.
-pub(super) fn deadly_fall() -> f32 {
-    falls().max
-}
 
 /// The lowest fall a body with `health` of `max_health` does not live
 /// through: `PM_CrashLand`'s percent, linear from `h.min` to 100 at
@@ -281,14 +253,11 @@ pub(super) const RETARGET: f32 = 128.0;
 
 /// [`Follower::pull`]: how far, in grid steps, a pulled waypoint may lie
 /// flat (under [`OFF_PATH_STEPS`], past which the follower replans), how
-/// far a skipped node may stand off the line to it, the floor probe's
-/// spacing along that line ([`straight_floor`]), and the ticks between
+/// far a skipped node may stand off the line to it, and the ticks between
 /// tries after one fails.
 const PULL_STEPS: f32 = 3.0;
 
 const PULL_SLACK: f32 = 0.75;
-
-pub(super) const PULL_PROBE: f32 = 16.0;
 
 const PULL_RETRY: u32 = 4;
 
@@ -365,6 +334,9 @@ pub struct Follower {
     /// Ticks in a row a plan to one goal was asked for and not yet found,
     /// and the last of them on `clock` ([`Self::asked`]).
     asked: (u32, u32),
+    /// The walk since the caller last cleared it asked for a plan: only
+    /// then did the tick's budget bear on it.
+    pub read_budget: bool,
     /// A point goal's path is walked out; the bot heads at the point itself.
     arrived: bool,
     /// Where the body stood when the path was walked out. Walking at the
@@ -386,15 +358,18 @@ pub struct Follower {
     /// A found path whose start the body left while it was searched for
     /// (empty for none): the next plan only leads onto it.
     tail: Vec<u32>,
-    /// Edges teammates' paths run along, each `(low, high)` and sorted: a
-    /// plan pays [`CROWD_COST`] more on them (`bots::team::crowd`). Set by
-    /// the server each tick; read when a plan starts.
-    pub crowd: Vec<(u32, u32)>,
-    /// What [`Self::crowd`] costs: [`CROWD_COST`], or [`FLANK_COST`] for
-    /// a flanker. Set with it.
+    /// The teammates whose paths a plan pays [`Self::crowd_cost`] more on.
+    /// Set by the server each tick; their edges are read when a plan starts.
+    pub mates: Option<crate::bots::team::Mates>,
+    /// The edges a `ctf` carrier's plan pays [`Self::crowd_cost`] more on in
+    /// their stead, each `(low, high)` and sorted: near where his side saw
+    /// enemies of late. Set each tick, empty for any other bot.
+    pub danger: Vec<(u32, u32)>,
+    /// What those edges cost: [`CROWD_COST`], [`FLANK_COST`] for a flanker,
+    /// [`DANGER_COST`] for a carrier. Set with them.
     pub crowd_cost: f32,
     /// The bot's route noise seed ([`Search::noisy`]), 0 for none. Set
-    /// with [`Self::crowd`].
+    /// with [`Self::mates`].
     pub noise: u64,
     /// Ticks before a `ctf` carrier's plan may be dropped again for a
     /// sighting on its way ahead (`bots::driver`).
@@ -1481,6 +1456,7 @@ impl Follower {
         rand: &mut dyn FnMut() -> i32,
     ) -> Option<Vec<u32>> {
         self.asked = (self.asked() + 1, self.clock);
+        self.read_budget = true;
         if *budget == 0 {
             return None;
         }
@@ -1606,9 +1582,13 @@ impl Follower {
             // Not through one that failed again so ([`Self::avoid_edge`]).
             let avoid: Vec<(u32, u32)> = self.avoid.iter().map(|e| (e.0, e.1)).collect();
             self.round = !avoid.is_empty();
+            let crowd = match &self.mates {
+                Some(mates) => mates.crowd(),
+                None => Crowd::from(&self.danger[..]),
+            };
             self.search = Some(
                 Search::new(g, start, to, avoid)
-                    .crowded(self.crowd.clone(), self.crowd_cost)
+                    .crowded(crowd, self.crowd_cost)
                     .noisy(self.noise)
                     .blocking(self.blocked.clone())
                     .shunning(self.shun.clone())

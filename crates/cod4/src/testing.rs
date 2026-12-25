@@ -46,11 +46,9 @@ pub(crate) fn shared_walk(
 
 /// The client install `$COD4_DIR` names (`zone/english/`, `main/`).
 pub fn cod4_install() -> Option<Install> {
-    Install::at(vcod_common::testing::install_root(
-        crate::install::ENV,
-        "cod4",
-        "zone",
-    )?)
+    let root = vcod_common::testing::install_root(crate::install::ENV, "cod4", "zone")?;
+    vcod_common::iwi::load_wavelet_tables(&root);
+    Install::at(root)
 }
 
 /// The retail 1.7 dedicated server's install, `$COD4_LNXDED_DIR`: its own

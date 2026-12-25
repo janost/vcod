@@ -106,6 +106,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 use vcod_common::asset_source::{AssetSource, RawFile};
+use vcod_common::game_dir::resolve_ci;
 use vcod_common::net::Msec;
 use vcod_common::net::msg::PsField;
 use vcod_common::text::atoi_msvc;
@@ -130,6 +131,12 @@ const TITLE: &str = concat!("vcod ", env!("VCOD_VERSION"));
 
 /// The GPU backend the renderer picked, once it has one.
 static BACKEND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The localized strings off `fs` in the player's language.
+fn load_strings(fs: &Pk3Fs, shell: &console::shell::Shell) -> vcod_common::localize::Localized {
+    let chosen = shell.cvar("cl_language").unwrap_or("");
+    vcod_common::localize::Localized::load(fs, vcod_common::ui_menu::language_of(chosen))
+}
 
 /// The language check (CoDMP.exe 0x4a9b10) at start-up and each
 /// `vid_restart`: `cl_languagesavailable`, and a `cl_language` whose strings
@@ -899,7 +906,7 @@ fn run() -> Result<()> {
     frame_digest::init();
     frame_prof::init();
     let matches = Args::command().get_matches();
-    let args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     log::info!("{TITLE}{}", if args.vanilla { " (vanilla)" } else { "" });
     fatal::install_hook();
     // Flags no player gives by hand.
@@ -909,6 +916,7 @@ fn run() -> Result<()> {
     quit::install();
     use vcod_common::game::Game;
     let game = Game::resolve(args.game, &args.game_dir);
+    args.mod_dir = vcod_common::game_dir::spelled(&args.game_dir, &args.mod_dir);
     fatal::playing(|p| p.game = game.title());
     vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
     if args.net_probe.is_some() {
@@ -978,7 +986,7 @@ fn run() -> Result<()> {
         && let Some(addr) = &args.net_probe
     {
         let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
-        let cp = vcod_cod4::net::conn::Cp::Iwds(args.game_dir.join("main"));
+        let cp = vcod_cod4::net::conn::Cp::Iwds(vcod_common::game_dir::main_dir(&args.game_dir));
         // Headless, a team that plays takes a class even with none named.
         let team = args.team.clone().or(args.probe.probe_team.clone());
         let class = args.class.clone().or_else(|| {
@@ -1058,6 +1066,7 @@ fn run() -> Result<()> {
         cod4_fly::open_fs(&args.game_dir, args.fs_game.as_deref(), args.map.as_deref())
     } else if cod2 {
         vcod_cod2::model::register();
+        vcod_common::iwi::load_wavelet_tables(&args.game_dir);
         vcod_common::asset_source::open_game_fs(game, &dir, None)
     } else {
         Pk3Fs::open_search(&dir, None, None, args.vanilla)
@@ -1873,7 +1882,7 @@ fn demo_dirs(
     let mut dirs: Vec<_> = fs_game
         .iter()
         .chain(&fs_game_cvar)
-        .map(|g| game_dir.join(g))
+        .map(|g| resolve_ci(game_dir, g.as_ref()))
         .chain([base])
         .map(|d| d.join("demos"))
         .collect();
@@ -2106,14 +2115,14 @@ fn start_loading(
         });
     }
     // The pak candidates in search order; `MapLoader` caps them.
-    let exists = |rel: &std::path::Path| game_dir.join(rel).exists();
+    let exists = |rel: &std::path::Path| resolve_ci(game_dir, rel).exists();
     // The base dir's own base under it (`main/` under `uo/`), then the rest.
     let dir_paths: Vec<std::path::PathBuf> = dirs
         .iter()
         .enumerate()
         .flat_map(|(i, d)| match i {
-            0 => vcod_common::pk3::base_dirs(&game_dir.join(d)),
-            _ => vec![game_dir.join(d)],
+            0 => vcod_common::pk3::base_dirs(&resolve_ci(game_dir, d.as_ref())),
+            _ => vec![resolve_ci(game_dir, d.as_ref())],
         })
         .collect();
     let mut paks =
@@ -2160,7 +2169,7 @@ fn start_loading(
     let candidates = if allow_download {
         net::download::candidates_for_map(&systeminfo, proto, &map, dirs, have, exists)
             .into_iter()
-            .map(|(name, rel)| (format!("{name}.pk3"), game_dir.join(rel)))
+            .map(|(name, rel)| (format!("{name}.pk3"), resolve_ci(game_dir, &rel)))
             .collect()
     } else {
         // `CL_InitDownloads` with autodownload off: warn, then load what is
@@ -2243,8 +2252,8 @@ fn search_dirs(
     fs_game: &Option<String>,
 ) -> (std::path::PathBuf, Option<std::path::PathBuf>) {
     (
-        game_dir.join(mod_dir),
-        fs_game.as_ref().map(|g| game_dir.join(g)),
+        resolve_ci(game_dir, mod_dir.as_ref()),
+        fs_game.as_ref().map(|g| resolve_ci(game_dir, g.as_ref())),
     )
 }
 
@@ -2269,6 +2278,7 @@ fn reopen_fs(
     game: Option<&std::path::Path>,
     pure: Option<&[i32]>,
     fs: &mut Pk3Fs,
+    shell: &console::shell::Shell,
     localized: &mut vcod_common::localize::Localized,
     hud: &mut Option<hud::Hud>,
     audio: &mut audio::AudioSystem,
@@ -2282,7 +2292,7 @@ fn reopen_fs(
     };
     new.keep_fake_checksum(fs);
     *fs = new;
-    *localized = vcod_common::localize::Localized::load(fs);
+    *localized = load_strings(fs, shell);
     match hud {
         Some(h) => {
             if let Err(e) = h.reopen(fs) {
@@ -2744,6 +2754,8 @@ struct App {
     /// The `vcod-server` Start New Server launched; dropping it kills it,
     /// so it goes with the client.
     server_process: Option<frontend::create::ServerProcess>,
+    /// `connect` by host name, waiting for the address.
+    lookup: Option<frontend::scan::Lookup>,
     /// The CoD4 front end while a CoD4 game is up (`cod4_front`).
     cod4_parked: Option<Box<cod4_front::Cod4Front>>,
     /// `rcon`'s socket while not connected; its `print` replies are polled
@@ -2797,7 +2809,7 @@ impl App {
             Game::Cod4 => frontend::Ui::without_menus(&fs),
             _ => new_ui(&fs, &args.game_dir, &args.mod_dir, &language),
         };
-        let localized = vcod_common::localize::Localized::load(&fs);
+        let localized = vcod_common::localize::Localized::load(&fs, "english");
         App {
             title: version_tag(),
             world: None,
@@ -2867,6 +2879,7 @@ impl App {
             captured: false,
             focused: true,
             server_process: None,
+            lookup: None,
             cod4_parked: None,
             rcon: Default::default(),
             cod4_rcon: Default::default(),
@@ -3278,15 +3291,18 @@ impl App {
 
     /// Start New Server: runs `vcod-server` beside this executable with the
     /// menu's settings, its output in `vcod-server.log` beside the config.
-    /// Dedicated No joins it once it answers (`poll_server_join`); LAN and
+    /// Dedicated No joins it once it answers (`poll_server`); LAN and
     /// Internet leave the client in the front end. A server started
-    /// earlier goes first.
+    /// earlier goes first; one still starting is the one the click meant.
     fn start_server(&mut self, req: &frontend::create::StartServer) {
         use frontend::create;
+        if self.server_starting() {
+            return;
+        }
         if matches!(self.mode, Mode::Online { .. }) {
             self.disconnect(None);
         }
-        self.server_process = None;
+        self.stop_server();
         let player_mod = self.fs_game_cvar();
         let shell = &self.shell;
         let launched = (|| {
@@ -3302,7 +3318,7 @@ impl App {
             let args = create::server_args(req, port, dirs, &value);
             let log = self.config.path().with_file_name("vcod-server.log");
             log::info!("starting {} {}", exe.display(), args.join(" "));
-            create::ServerProcess::spawn(&exe, &args, port, log, req.dedicated == 0)
+            create::ServerProcess::spawn(&exe, &args, &req.map, port, log, req.dedicated == 0)
         })();
         match launched {
             Ok(server) => {
@@ -3317,28 +3333,79 @@ impl App {
         }
     }
 
-    /// Dedicated No's wait for its server: connects once it answers
-    /// `getinfo`, shows the error popup when it ended or never answered.
-    fn poll_server_join(&mut self) {
+    /// Ends the server Start New Server launched while the client goes on.
+    pub(crate) fn stop_server(&mut self) {
+        if let Some(server) = self.server_process.take() {
+            server.stop();
+        }
+    }
+
+    /// [`Self::stop_server`] for Dedicated No's, which goes with its game.
+    pub(crate) fn stop_joined_server(&mut self) {
+        if self.server_process.as_ref().is_some_and(|s| s.joined) {
+            self.stop_server();
+        }
+    }
+
+    /// A launched server has not answered yet.
+    pub(crate) fn server_starting(&self) -> bool {
+        self.server_process.as_ref().is_some_and(|s| s.starting())
+    }
+
+    /// Once a loop: Dedicated No's server is joined once it answers
+    /// `getinfo`; a dedicated one's start, and the end of either before
+    /// that, is told.
+    fn poll_server(&mut self) {
         use frontend::create::JoinStep;
         let Some(server) = self.server_process.as_mut() else {
             return;
         };
-        match server.poll_join(Instant::now()) {
-            None | Some(JoinStep::Wait) => {}
-            Some(JoinStep::Connect) => {
-                let addr = format!("127.0.0.1:{}", server.port);
-                self.connect(addr);
-            }
-            Some(JoinStep::Fail(why)) => {
-                let text = format!(
-                    "The server did not start: {why}. Its log says more: {}",
-                    server.log.display()
-                );
-                self.server_process = None;
-                self.tell_player(text);
+        let (port, log) = (server.port, server.log.display().to_string());
+        match server.poll(Instant::now()) {
+            JoinStep::Wait => {}
+            JoinStep::Up if server.joined => self.connect(format!("127.0.0.1:{port}")),
+            JoinStep::Up => self.tell_player(format!(
+                "Server running on port {port}. It stops when you quit vcod. Log: {log}"
+            )),
+            JoinStep::Fail(why) => {
+                self.stop_server();
+                self.tell_player(format!("{why} Full log: {log}"));
             }
         }
+    }
+
+    /// Once a loop: joins the server whose name was looked up. An unknown
+    /// name leaves the game that is up alone.
+    fn poll_lookup(&mut self) {
+        let Some(to) = self.lookup.as_ref().and_then(|l| l.poll()) else {
+            return;
+        };
+        if let Some(l) = self.lookup.take() {
+            self.join_server(l.name, to);
+        }
+    }
+
+    /// The line over the menu or the game while a name is looked up or a
+    /// server starts, which Esc ends ([`Self::cancel_wait`]).
+    pub(crate) fn wait_line(&self) -> Option<String> {
+        let line = match (&self.lookup, &self.server_process) {
+            (Some(l), _) => l.line(),
+            (None, Some(s)) if s.starting() => format!("Starting the server on {}...", s.map),
+            _ => return None,
+        };
+        Some(format!("{line} (Esc cancels)"))
+    }
+
+    /// Esc during [`Self::wait_line`]; false when nothing waits.
+    fn cancel_wait(&mut self) -> bool {
+        if self.lookup.take().is_some() {
+            return true;
+        }
+        let starting = self.server_starting();
+        if starting {
+            self.stop_server();
+        }
+        starting
     }
 
     /// Opening the console lets go of the game's keys and the mouse, as
@@ -3790,6 +3857,10 @@ impl App {
             self.switch_fs_game(self.fs_game_cvar());
         }
         check_language(&mut self.shell, &self.fs);
+        // `cl_language` is latched: a new one takes effect here
+        if self.fs.game() == vcod_common::game::Game::Cod1 {
+            self.localized = load_strings(&self.fs, &self.shell);
+        }
         self.vid_restart_ui();
         self.ignore_hw_gamma = ignore_hw_gamma(&self.shell);
         // Retail's `vid_restart` reloads every image; vcod rebuilds only
@@ -4077,7 +4148,7 @@ impl App {
             self.hud = hud::Hud::new(&self.fs)
                 .map_err(|e| log::warn!("hud: {e}, disabling the on-screen HUD"))
                 .ok();
-            self.localized = vcod_common::localize::Localized::load(&self.fs);
+            self.localized = load_strings(&self.fs, &self.shell);
         }
         self.unload_world();
         self.ui.close_all();
@@ -4209,19 +4280,38 @@ impl App {
         }
     }
 
-    /// `connect`: leaves any server first, then joins `addr` the way
-    /// `--connect` does. Like retail's `CL_Connect_f`, it closes the console.
+    /// `connect`: joins `addr` the way `--connect` does, a host name once a
+    /// helper thread has its address (`poll_lookup`). Like retail's
+    /// `CL_Connect_f`, the join closes the console.
     fn connect(&mut self, addr: String) {
+        self.lookup = None;
+        if net::master::is_host_name(&addr) {
+            let lookup = frontend::scan::Lookup::start(&addr);
+            console::log::print(&lookup.line());
+            self.lookup = Some(lookup);
+            return;
+        }
+        let to = net::master::parse_address(&addr);
+        self.join_server(addr, to);
+    }
+
+    /// Leaves any server and joins `to`, typed as `addr`.
+    fn join_server(&mut self, addr: String, to: Option<std::net::SocketAddrV4>) {
+        let Some(to) = to else {
+            self.tell_player(net::master::not_found(&addr));
+            return;
+        };
         if matches!(self.mode, Mode::Online { .. }) {
             self.disconnect(None);
         }
         // Joining elsewhere ends Dedicated No's server, waiting or not.
+        let own = |port| std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port);
         if self
             .server_process
             .as_ref()
-            .is_some_and(|s| s.joined && !is_local_server(&addr, s.port))
+            .is_some_and(|s| to != own(s.port))
         {
-            self.server_process = None;
+            self.stop_joined_server();
         }
         // A CoD4 install's search path reads as CoD2's (`iw_*.iwd`); its
         // session says which it is.
@@ -4236,7 +4326,7 @@ impl App {
             return self.connect_cod2(addr);
         }
         let install = net::protocol::install_protocol(&self.fs);
-        let mut net = match net::NetClient::connect_from(&addr, install) {
+        let mut net = match net::NetClient::connect_from(&to.to_string(), install) {
             Ok(net) => net,
             Err(e) => {
                 self.tell_player(format!("{e:#}"));
@@ -4250,7 +4340,7 @@ impl App {
             self.hud = hud::Hud::new(&self.fs)
                 .map_err(|e| log::warn!("hud: {e}, disabling the on-screen HUD"))
                 .ok();
-            self.localized = vcod_common::localize::Localized::load(&self.fs);
+            self.localized = load_strings(&self.fs, &self.shell);
         }
         self.unload_world();
         self.ui.close_all();
@@ -4345,6 +4435,9 @@ impl App {
     /// reaches `com_errorMessage` (CoDMP.exe 0x435a40,
     /// docs/research/cod11-front-end.md section 15).
     fn disconnect(&mut self, reason: Option<String>) {
+        if reason.is_none() {
+            self.lookup = None;
+        }
         // A CoD4 join still on the connect screen is called off, back to
         // the main menu when nothing says why.
         if reason.is_none() && self.cancel_cod4_join() {
@@ -4373,9 +4466,7 @@ impl App {
         // Leaving the game stops the server Dedicated No started, as
         // retail's error path shuts its own down on every disconnect
         // (front-end doc section 18). A dedicated one keeps running.
-        if self.server_process.as_ref().is_some_and(|s| s.joined) {
-            self.server_process = None;
-        }
+        self.stop_joined_server();
         if let Some(reason) = &reason {
             log::error!("{reason}");
         }
@@ -4439,7 +4530,7 @@ impl App {
     /// under `fs_game`, else the base game's.
     fn gamedir(&self) -> std::path::PathBuf {
         let game = self.fs_game.as_deref().unwrap_or(&self.mod_dir);
-        self.game_dir.join(game)
+        resolve_ci(&self.game_dir, game.as_ref())
     }
 
     /// The `fs_game` cvar as the directory to layer over `mod_dir`: the
@@ -4466,6 +4557,7 @@ impl App {
             game.as_deref(),
             None,
             &mut self.fs,
+            &self.shell,
             &mut self.localized,
             &mut self.hud,
             &mut self.audio,
@@ -4559,6 +4651,7 @@ impl App {
                 game.as_deref(),
                 self.fs_pure.as_deref(),
                 &mut self.fs,
+                &self.shell,
                 &mut self.localized,
                 &mut self.hud,
                 &mut self.audio,
@@ -5152,7 +5245,8 @@ impl App {
         if quit::requested() {
             event_loop.exit();
         }
-        self.poll_server_join();
+        self.poll_server();
+        self.poll_lookup();
         self.poll_cod2_connect();
         self.cod4_front_requests();
         for text in self
@@ -5322,17 +5416,6 @@ fn parse_probe_say(s: &str) -> Result<(f32, String), String> {
     Ok((secs, cmd.to_string()))
 }
 
-/// Whether a typed `connect` address names the local child server on
-/// `port`. Compares resolved addresses, so `127.0.0.1` and `localhost`
-/// match a server on the default port as `127.0.0.1:28960` does.
-fn is_local_server(addr: &str, port: u16) -> bool {
-    net::master::parse_address(addr)
-        == Some(std::net::SocketAddrV4::new(
-            std::net::Ipv4Addr::LOCALHOST,
-            port,
-        ))
-}
-
 /// The `sc_*` dvars as the cookies read them, each clamped to its
 /// registered range (cod2-materials.md 9.8).
 fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
@@ -5355,19 +5438,6 @@ fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// `connect 127.0.0.1` keeps Dedicated No's server on 28960 as
-    /// `connect 127.0.0.1:28960` does; another port or host drops it.
-    #[test]
-    fn local_server_matches_the_default_port() {
-        assert!(is_local_server("127.0.0.1", 28960));
-        assert!(is_local_server("127.0.0.1:28960", 28960));
-        assert!(is_local_server(" 127.0.0.1:28961 ", 28961));
-        assert!(!is_local_server("127.0.0.1", 28961));
-        assert!(!is_local_server("127.0.0.1:28961", 28960));
-        assert!(!is_local_server("10.0.0.1", 28960));
-        assert!(!is_local_server("", 28960));
-    }
 
     /// The board eats a page key's press alone: its release still ends what
     /// the key held before the board came up.
@@ -5574,7 +5644,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::game_fs() else {
             return;
         };
-        let l = vcod_common::localize::Localized::load(&fs);
+        let l = vcod_common::localize::Localized::load(&fs, "english");
         assert_eq!(
             l.message(&couldnt_load("mp_nowhere")),
             "Couldn't load maps/mp/mp_nowhere.bsp"
@@ -5724,6 +5794,74 @@ mod tests {
         }
         // The next frame is a clean one.
         assert!(!contained(&mut app, |_| ()));
+    }
+
+    /// `connect <name>` in a game: a name nobody knows is told and the game
+    /// goes on, and so does one Esc calls off; a known one is joined.
+    #[test]
+    fn a_join_by_name_leaves_the_game_once_the_name_is_found() {
+        let (mut app, _server) = app_in_game();
+        let settle = |app: &mut App| {
+            assert!(app.wait_line().unwrap().starts_with("Looking up "));
+            assert!(!app.wait_quads((640.0, 480.0)).is_empty());
+            let until = Instant::now() + std::time::Duration::from_secs(20);
+            while app.lookup.is_some() && Instant::now() < until {
+                app.poll_lookup();
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert!(app.lookup.is_none() && app.wait_quads((640.0, 480.0)).is_empty());
+        };
+        // No name holds a NUL, so no name server is asked.
+        app.connect("no\0where".into());
+        settle(&mut app);
+        assert!(matches!(app.mode, Mode::Online { .. }));
+        assert_eq!(app.connect_addr, None);
+        assert!(app.told[0].starts_with("No server found under the name"));
+
+        app.connect("localhost".into());
+        assert!(app.cancel_wait() && !app.cancel_wait());
+        app.poll_lookup();
+        assert_eq!(app.connect_addr, None);
+
+        let other = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let name = format!("localhost:{}", other.local_addr().unwrap().port());
+        app.connect(name.clone());
+        settle(&mut app);
+        assert!(matches!(app.mode, Mode::Online { .. }));
+        assert_eq!(app.connect_addr, Some(name));
+    }
+
+    /// Start New Server says that it starts and Esc ends it; a dedicated
+    /// server that stops at once is told with what its log says.
+    #[test]
+    fn a_launched_server_that_stops_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = bare_app(vcod_common::game::Game::Cod1);
+        // This test binary stands in: it ends on an option it does not know.
+        let exe = std::env::current_exe().unwrap();
+        let launch = |app: &mut App| {
+            let log = dir.path().join("vcod-server.log");
+            let args = ["--no-such-option".to_string()];
+            let s = frontend::create::ServerProcess::spawn(&exe, &args, "mp_x", 1, log, false);
+            app.server_process = Some(s.unwrap());
+        };
+        launch(&mut app);
+        assert_eq!(
+            app.wait_line().as_deref(),
+            Some("Starting the server on mp_x... (Esc cancels)")
+        );
+        assert!(app.cancel_wait());
+        assert!(app.server_process.is_none() && app.wait_line().is_none());
+
+        launch(&mut app);
+        let until = Instant::now() + std::time::Duration::from_secs(20);
+        while app.server_process.is_some() && Instant::now() < until {
+            app.poll_server();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let told = app.told.pop_front().unwrap();
+        assert!(told.starts_with("The server stopped: "), "{told}");
+        assert!(told.contains(" Full log: "), "{told}");
     }
 
     /// A CoD2 join's connect screen: the address and the way out over
@@ -5923,7 +6061,7 @@ mod tests {
             );
             audio.on_gamestate("mp_mod");
             Reopened {
-                localized: vcod_common::localize::Localized::load(fs),
+                localized: vcod_common::localize::Localized::load(fs, "english"),
                 hud: hud::Hud::new(fs).ok(),
                 audio,
                 fx: fx::sim::FxSystem::new(),
@@ -5937,6 +6075,7 @@ mod tests {
                 None,
                 None,
                 fs,
+                &console::shell::Shell::new(),
                 &mut self.localized,
                 &mut self.hud,
                 &mut self.audio,

@@ -359,7 +359,7 @@ mod tests {
         };
         let mut ui = stock_ui(&fs);
         let lib = vcod_cod2::materials::load_lib(&fs).unwrap();
-        let loc = Localized::load(&fs);
+        let loc = Localized::load(&fs, "english");
         let shell = Shell::new();
         assert!(ui.fonts.is_some(), "CoD2's fonts load");
         assert!(ui.menus.len() > 60, "{} menus", ui.menus.len());
@@ -428,7 +428,7 @@ mod tests {
             (vcod_common::net::master::COD2_MASTER, 118)
         );
         ui.set_screen(1280.0, 960.0);
-        let loc = Localized::load(&fs);
+        let loc = Localized::load(&fs, "english");
         let quads = ui.build(1280.0, 960.0, &loc, &shell);
         let lib = vcod_cod2::materials::load_lib(&fs).unwrap();
         let mut textures: Vec<&str> = quads.iter().map(|q| q.texture.as_str()).collect();
@@ -765,7 +765,7 @@ mod tests {
         let quads = ui.build(
             640.0,
             480.0,
-            &vcod_common::localize::Localized::load(&fs),
+            &vcod_common::localize::Localized::load(&fs, "english"),
             &shell,
         );
         assert!(!quads.is_empty());
@@ -860,7 +860,7 @@ mod flow {
         );
         let fs = vcod_common::testing::cod2_fs().unwrap();
         let lib = vcod_cod2::materials::load_lib(&fs).unwrap();
-        let quads = ui.build(640.0, 480.0, &Localized::load(&fs), &shell);
+        let quads = ui.build(640.0, 480.0, &Localized::load(&fs, "english"), &shell);
         let icon = quads
             .iter()
             .find(|q| q.texture == "server_hardware_linux_dedicated")
@@ -1012,7 +1012,7 @@ mod flow {
             return;
         };
         shell.use_stock_binds(vcod_common::game::Game::Cod2, false, false);
-        let loc = Localized::load(&vcod_common::testing::cod2_fs().unwrap());
+        let loc = Localized::load(&vcod_common::testing::cod2_fs().unwrap(), "english");
         let rows: Vec<_> = (0..ui.menus.len())
             .flat_map(|m| (0..ui.menus[m].items.len()).map(move |i| (m, i)))
             .filter(|&(m, i)| ui.menus[m].items[i].kind == ITEM_TYPE_BIND)
@@ -1094,7 +1094,7 @@ mod flow {
                 .to_vec(),
         );
         shell.execute("setfromdvar ui_r_mode r_mode");
-        let loc = Localized::load(&vcod_common::testing::cod2_fs().unwrap());
+        let loc = Localized::load(&vcod_common::testing::cod2_fs().unwrap(), "english");
         let m = ui.find("options_graphics").unwrap();
         let i = (0..ui.menus[m].items.len())
             .find(|&i| ui.menus[m].items[i].enum_list.as_deref() == Some("r_mode"))

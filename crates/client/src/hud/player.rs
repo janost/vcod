@@ -193,11 +193,9 @@ impl PlayerHud {
         // weapon select set it.
         let name_alpha = self.weapon_name.step((p.client_num, p.spawn_count), now);
         if cx.draw.status {
-            let north = cx
-                .configstrings
-                .get(CS_NORTHYAW)
-                .and_then(|s| s.trim().parse::<f32>().ok())
-                .unwrap_or(0.0);
+            let north = cx.configstrings.get(CS_NORTHYAW);
+            let north = north.map_or(0.0, |s| vcod_common::text::atof(s) as f32);
+            let north = vcod_common::fguard::finite(north);
             // UO flashes a ping 4 s (0x30016570), 1.1 3 s.
             let ping_ms = if p.uo.is_some() { 4000 } else { 3000 };
             self.friends.feed(now, p.friends.iter().copied(), ping_ms);
@@ -1851,6 +1849,7 @@ mod tests {
              REFERENCE STANCEHINT_STAND\nLANG_ENGLISH \"Press [%s] to stand\"\n\
              REFERENCE STANCEHINT_CROUCH\nLANG_ENGLISH \"Press [%s] to crouch\"\n\
              REFERENCE STANCEHINT_PRONE\nLANG_ENGLISH \"Press [%s] to go prone\"\n",
+            "english",
         );
         // The stock binds.
         let stock = |cmd: &str| {
@@ -2531,8 +2530,13 @@ LANG_ENGLISH "Press USE [%s] to pickup the %s ammo"
 REFERENCE PICKUPHEALTH
 LANG_ENGLISH "Press USE [%s] to pickup health"
 "#,
+            "english",
         );
-        loc.parse_into("weapon", "REFERENCE KAR\nLANG_ENGLISH \"Kar98k\"\n");
+        loc.parse_into(
+            "weapon",
+            "REFERENCE KAR\nLANG_ENGLISH \"Kar98k\"\n",
+            "english",
+        );
         let gun = |name: &str, slot: &str| {
             Some(WeaponDef {
                 display_name: name.into(),

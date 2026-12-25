@@ -40,6 +40,34 @@ pub enum Plan {
     Pending,
 }
 
+/// Edges a plan pays more on ([`Search::crowded`]).
+#[derive(Clone, Default)]
+pub struct Crowd {
+    /// Each edge `(low, high)` with how many run along it, sorted.
+    edges: Arc<[((u32, u32), u32)]>,
+    /// Those of them the bot runs along itself, sorted: one of each count.
+    own: Vec<(u32, u32)>,
+}
+
+impl Crowd {
+    pub fn new(edges: Arc<[((u32, u32), u32)]>, own: Vec<(u32, u32)>) -> Crowd {
+        Crowd { edges, own }
+    }
+
+    /// Whether another runs along the edge `e`, `(low, high)`.
+    pub(crate) fn holds(&self, e: (u32, u32)) -> bool {
+        (self.edges.binary_search_by_key(&e, |x| x.0))
+            .is_ok_and(|i| self.edges[i].1 > u32::from(self.own.binary_search(&e).is_ok()))
+    }
+}
+
+/// Of edges `(low, high)`, sorted, no two alike.
+impl From<&[(u32, u32)]> for Crowd {
+    fn from(edges: &[(u32, u32)]) -> Crowd {
+        Crowd::new(edges.iter().map(|&e| (e, 1)).collect(), Vec::new())
+    }
+}
+
 /// An A* under way, over the directed edges at their lengths and the costs
 /// on top of them, with a Euclidean heuristic. [`Search::run`] expands at
 /// most its budget per call, so a long plan spreads over ticks rather than
@@ -49,7 +77,7 @@ pub struct Search {
     pub(super) from: u32,
     pub(super) to: u32,
     pub(super) avoid: Vec<(u32, u32)>,
-    pub(super) crowd: Vec<(u32, u32)>,
+    pub(super) crowd: Crowd,
     pub(super) crowd_cost: f32,
     pub(super) noise: u64,
     pub(super) blocked: Arc<[u32]>,
@@ -80,7 +108,7 @@ impl Search {
             from,
             to,
             avoid,
-            crowd: Vec::new(),
+            crowd: Crowd::default(),
             crowd_cost: CROWD_COST,
             noise: 0,
             blocked: Arc::default(),
@@ -103,9 +131,9 @@ impl Search {
         s
     }
 
-    /// The search with `crowd`'s edges (`(low, high)`, sorted) costing
-    /// `cost` times more ([`CROWD_COST`], [`FLANK_COST`]).
-    pub fn crowded(mut self, crowd: Vec<(u32, u32)>, cost: f32) -> Search {
+    /// The search with `crowd`'s edges costing `cost` times more
+    /// ([`CROWD_COST`], [`FLANK_COST`]).
+    pub fn crowded(mut self, crowd: Crowd, cost: f32) -> Search {
         self.crowd = crowd;
         self.crowd_cost = cost;
         self
@@ -232,11 +260,7 @@ impl Search {
                 if self.noise != 0 {
                     len *= route_noise(self.noise, here, there);
                 }
-                if self
-                    .crowd
-                    .binary_search(&(node.min(next), node.max(next)))
-                    .is_ok()
-                {
+                if self.crowd.holds((node.min(next), node.max(next))) {
                     len *= 1.0 + self.crowd_cost;
                 }
                 if self.jump_cost > 0.0 && jump {
@@ -352,6 +376,187 @@ impl NavGraph {
         }
         None
     }
+}
+
+impl NavGraph {
+    /// The node nearest node `n` (by [`Self::nearest`]'s score) within
+    /// [`CLEAR_STEPS`] grid steps across that is in none of `blocked`
+    /// (sorted) and passes `ok`, else within [`CLEAR_STEPS_FAR`].
+    pub fn clear_near(&self, n: u32, blocked: &[u32], ok: impl Fn(u32) -> bool) -> Option<u32> {
+        self.clear_within(n, blocked, &ok, CLEAR_STEPS)
+            .or_else(|| self.clear_within(n, blocked, &ok, CLEAR_STEPS_FAR))
+    }
+
+    fn clear_within(
+        &self,
+        n: u32,
+        blocked: &[u32],
+        ok: &impl Fn(u32) -> bool,
+        steps: i32,
+    ) -> Option<u32> {
+        let at = self.nodes[n as usize];
+        let (cx, cy) = self.column(at);
+        let mut best: Option<(f32, u32)> = None;
+        for dy in -steps..=steps {
+            for dx in -steps..=steps {
+                let Some(col) = self.columns.get(&(cx + dx, cy + dy)) else {
+                    continue;
+                };
+                for &m in col {
+                    let d = self.nodes[m as usize] - at;
+                    let score = d.truncate().length() + 4.0 * d.z.abs();
+                    if best.is_none_or(|(s, b)| score < s || (score == s && m < b))
+                        && blocked.binary_search(&m).is_err()
+                        && ok(m)
+                    {
+                        best = Some((score, m));
+                    }
+                }
+            }
+        }
+        best.map(|(_, m)| m)
+    }
+
+    /// The node a point goal at `p` is walked to: [`Self::nearest`],
+    /// unless that is one of [`Self::perches`] and a node off them stands
+    /// within [`RETARGET`] of `p`, the nearest such then. A chase or a
+    /// pickup on mp_ship's crow's nest rails otherwise ends at a run on a
+    /// rail two units from its edge, as roams did.
+    pub fn goal_node(&self, p: [f32; 3]) -> Option<u32> {
+        let n = self.nearest(p)?;
+        if !self.perches.contains(&n) {
+            return Some(n);
+        }
+        let p = Vec3::from(p);
+        let (cx, cy) = self.column(p);
+        let mut best: Option<(f32, u32)> = None;
+        for dy in -2..=2 {
+            for dx in -2..=2 {
+                let Some(col) = self.columns.get(&(cx + dx, cy + dy)) else {
+                    continue;
+                };
+                for &m in col {
+                    if self.perches.contains(&m) || self.edges[m as usize].is_empty() {
+                        continue;
+                    }
+                    let d = self.nodes[m as usize] - p;
+                    if d.length() > RETARGET {
+                        continue;
+                    }
+                    let score = d.truncate().length() + 4.0 * d.z.abs();
+                    if best.is_none_or(|(s, b)| score < s || (score == s && m < b)) {
+                        best = Some((score, m));
+                    }
+                }
+            }
+        }
+        Some(best.map_or(n, |(_, m)| m))
+    }
+
+    /// A* from `from` to `to` over the directed edges, at [`Search`]'s costs
+    /// with a Euclidean heuristic. The node list runs from `from` to `to`
+    /// inclusive; `None` when `to` is unreachable or the search runs past its
+    /// budget.
+    pub fn path(&self, from: u32, to: u32) -> Option<Vec<u32>> {
+        self.path_avoiding(from, to, &[])
+    }
+
+    /// [`Self::path`] without the directed edges in `avoid`.
+    pub fn path_avoiding(&self, from: u32, to: u32, avoid: &[(u32, u32)]) -> Option<Vec<u32>> {
+        if !self.reaches(from, to) {
+            return None;
+        }
+        match Search::new(self, from, to, avoid.to_vec()).run(self, &mut { u32::MAX }) {
+            Plan::Found(p) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// [`Self::path`], or when `to` is out of reach, the path to the
+    /// reachable node nearest it: a goal the graph does not reach (an
+    /// objective down a bunker's stairs, on a pitch too coarse for them)
+    /// is still closed in on along the graph, not wandered at.
+    pub fn path_toward(&self, from: u32, to: u32) -> Option<Vec<u32>> {
+        if from as usize >= self.nodes.len() || to as usize >= self.nodes.len() {
+            return None;
+        }
+        self.path(from, self.nearest_reached(from, to)?)
+    }
+
+    /// A roam destination: of a handful of random nodes in
+    /// [`Self::roam_pool`] of node `start`, which stands at `from`, the
+    /// first at least [`ROAM_MIN`] away, else the farthest; never one of
+    /// [`Self::perches`], nor, from a start in [`Self::safe`], one outside
+    /// it. With `pulls`, all 8 are drawn and the one the pulls score
+    /// highest is taken ([`roam_score`]), the first drawn on a tie; with
+    /// every score 0, the same rule over those draws.
+    pub(super) fn roam_from(
+        &self,
+        start: u32,
+        from: Vec3,
+        rand: &mut dyn FnMut() -> i32,
+        pulls: &[Pull],
+    ) -> Option<u32> {
+        let pool = self.roam_pool(start)?;
+        let mut picks = Vec::new();
+        for _ in 0..8 {
+            let n = pool[rand() as usize % pool.len()];
+            if self.perches.contains(&n) || (self.safe[start as usize] && !self.safe[n as usize]) {
+                continue;
+            }
+            let d = self.nodes[n as usize].distance(from);
+            if d >= ROAM_MIN && pulls.is_empty() {
+                return Some(n);
+            }
+            picks.push((n, d));
+        }
+        let scored = picks
+            .iter()
+            .map(|&(n, d)| (n, roam_score(self.nodes[n as usize], d, pulls)))
+            .fold(None, |best: Option<(u32, f32)>, p| match best {
+                Some(b) if p.1 <= b.1 => Some(b),
+                _ => Some(p),
+            });
+        if let Some((n, score)) = scored
+            && score > 0.0
+        {
+            return Some(n);
+        }
+        let mut best: Option<(f32, u32)> = None;
+        for (n, d) in picks {
+            if d >= ROAM_MIN {
+                return Some(n);
+            }
+            if best.is_none_or(|(b, _)| d > b) {
+                best = Some((d, n));
+            }
+        }
+        best.map(|(_, n)| n)
+    }
+}
+
+/// A spot a roam is drawn toward ([`NavGraph::roam_from`]), and how hard:
+/// a node within [`PULL_RANGE`] of it scores `weight`, falling to 0 at the
+/// range.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pull {
+    pub at: Vec3,
+    pub weight: f32,
+}
+
+/// How far a [`Pull`] reaches, units. At 1200 a side's roamers gathered on
+/// one fight and changed goal together, and the covers' cost grew with them.
+pub const PULL_RANGE: f32 = 400.0;
+
+/// What `pulls` make of a roam pick at `at`, `away` from the bot: each
+/// pull's weight times `1 - dist / PULL_RANGE`, none past the range,
+/// summed, and halved under [`ROAM_MIN`].
+fn roam_score(at: Vec3, away: f32, pulls: &[Pull]) -> f32 {
+    let sum: f32 = pulls
+        .iter()
+        .map(|p| p.weight * (1.0 - at.distance(p.at) / PULL_RANGE).max(0.0))
+        .sum();
+    if away < ROAM_MIN { sum * 0.5 } else { sum }
 }
 
 /// A* open-list entry; a min-heap on `f`, ties to the lower node index.
@@ -510,6 +715,7 @@ mod tests {
         crowd.extend([(0, 2), (1, 9)]);
         crowd.sort_unstable();
         assert!(north(&g, Search::new(&g, 0, 1, Vec::new())));
+        let crowd = Crowd::from(&crowd[..]);
         let plan = |cost| Search::new(&g, 0, 1, Vec::new()).crowded(crowd.clone(), cost);
         assert!(north(&g, plan(CROWD_COST)));
         assert!(!north(&g, plan(FLANK_COST)));

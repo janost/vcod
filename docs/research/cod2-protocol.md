@@ -2688,7 +2688,8 @@ numbers.
 
 vcod's shared builtins raise every event in 1.1's numbering (`playFxOnTag`,
 `playSound`, a turret's fire, a missile's bounce), on temp entities and in
-entity rings alike. `cod2_wire::event_to_cod2` maps one to CoD2's table (13,
+entity rings alike. `playSound` is a broadcast temp entity on CoD2, never a
+ring's event (0x8111d2c; cod2-gsc-diff.md 5.2.1). `cod2_wire::event_to_cod2` maps one to CoD2's table (13,
 "Events"): the per-surface blocks and 139..143 sit at the same numbers in both
 (VERIFIED, the two tables), the small and large bullet hits go by cod2-efx.md
 6.2, every other event by its `EV_*` name; an event CoD2 lacks goes out as
@@ -3502,7 +3503,7 @@ writes no configstring at all: retail 1.3 sends `H <n>` (allies) or `G <n>`
 
 vcod: `GameHost`'s configstring table already skips a value it holds, which
 covers those callers, and no script call found writes the same value past
-it. `Cod2Server::write_configstring` now also skips a value the engine's
+it. `Engine::write_configstring` now also skips a value the engine's
 table holds, as the `strcmp` does, so a write the host took as a change
 while the frame head's copy had already put it in the table sends nothing
 twice. Gate

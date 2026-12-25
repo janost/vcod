@@ -1202,7 +1202,7 @@ mod tests {
         let fs = vcod_common::testing::game_fs()?;
         Some(Fixture {
             fonts: UiFonts::load(&fs).unwrap(),
-            loc: Localized::load(&fs),
+            loc: Localized::load(&fs, "english"),
         })
     }
 

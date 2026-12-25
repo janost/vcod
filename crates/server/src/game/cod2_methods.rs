@@ -1,0 +1,309 @@
+//! What each player method of the stock CoD2 scripts does to its player,
+//! on `dm` at mp_toujane (`player_methods`). Needs `COD2_DIR`; without it
+//! every test passes.
+
+use vcod_cod2::net::EntityState2;
+use vcod_cod2::pmove::{pm_type, pmf, weapon::wpf};
+
+use super::cod2_fight::{Fight, fight};
+use super::player_methods::Want::{By, Is, Moves};
+use super::player_methods::{Players, Row, answer, assert_covered, rows, run, sent};
+use super::script::ScriptRuntime;
+
+/// The methods the stock scripts call that have no row, with why.
+const LEFT_OUT: &[(&str, &str)] = &[
+    (
+        "destroy fadeovertime scaleovertime setclock setshader settenthstimer settext settimer \
+         setvalue setwaypoint",
+        "a hud element's",
+    ),
+    (
+        "delete getattachignorecollision hide movegravity moveto notsolid placespawnpoint \
+         playloopsound rotateroll rotateto rotatevelocity show solid stoploopsound",
+        "called on the scripts' own entities, never on a player",
+    ),
+    (
+        "clientclaimtrigger clientreleasetrigger istouching sethintstring setteamfortrigger",
+        "a trigger's: cod2_use and builtins::cod2_trigger have the tests",
+    ),
+    ("playrumble stoprumble", "empty on retail's PC build"),
+];
+
+impl Players for Fight {
+    fn rt(&mut self) -> &mut ScriptRuntime {
+        &mut self.level.rt
+    }
+
+    fn frame(&mut self, keys: i32) {
+        // The view stays where the level left it.
+        let view = self.level.players[0].as_ref().unwrap().ps.view_angles;
+        (self.buttons[0], self.aim[0]) = (keys, [view[0], view[1]]);
+        Fight::frame(self);
+    }
+}
+
+fn ps(f: &mut Fight, name: &str) -> i32 {
+    f.level.wire_playerstate(0, 0).unwrap().i32(name)
+}
+
+fn stat(f: &mut Fight, k: usize) -> i32 {
+    f.level.wire_playerstate(0, 0).unwrap().stats[k]
+}
+
+/// What client 1's snapshot holds.
+fn seen(f: &mut Fight) -> Vec<EntityState2> {
+    let world = f.level.world_entities(f.now);
+    let ps = f.level.wire_playerstate(1, 0).unwrap();
+    let world = world.iter().map(|(n, (e, b))| (*n, e, *b));
+    let live = f.level.prepare_cull(world, f.now);
+    f.level.snapshot_entities(&live, 1, &ps).0
+}
+
+/// A word of client 0's body in client 1's snapshot.
+fn body(f: &mut Fight, name: &str) -> i32 {
+    let seen = seen(f);
+    seen.iter().find(|e| e.number == 0).unwrap().i32(name)
+}
+
+/// The temp entities of `event` in client 1's snapshot at client 0's feet.
+fn heard(f: &mut Fight, event: i32) -> i32 {
+    let at = f.level.players[0].as_ref().unwrap().ps.origin;
+    let near =
+        |e: &EntityState2| (0..3).all(|k| (e.f32(&format!("pos.trBase[{k}]")) - at[k]).abs() < 2.0);
+    let etype = vcod_cod2::net::events::ET_EVENTS + event;
+    (seen(f).iter())
+        .filter(|e| e.i32("eType") == etype && e.i32("eventParm") > 0 && near(e))
+        .count() as i32
+}
+
+/// The weapons client 0 holds.
+fn guns(f: &mut Fight) -> i32 {
+    (0..2)
+        .map(|k| ps(f, &format!("weapons[{k}]")).count_ones() as i32)
+        .sum()
+}
+
+/// The reserve and the clip of the weapon in client 0's hands.
+fn rounds(f: &mut Fight) -> (i32, i32) {
+    let held = usize::from(f.level.rt.host.clients[0].weapons.current);
+    let def = f.level.rt.host.weapons.get(held).unwrap();
+    let (a, c) = (def.ammo_index, def.clip_index);
+    let w = f.level.wire_playerstate(0, 0).unwrap();
+    (w.ammo[a], w.ammoclip[c])
+}
+
+/// A word of client 0's row in the snapshot's roster.
+fn roster(f: &mut Fight, name: &str) -> i32 {
+    use vcod_cod2::net::{delta::field_index, fields::CLIENT_STATE_FIELDS};
+    f.level.client_state(0, "shooter").f[field_index(&CLIENT_STATE_FIELDS, name)] as i32
+}
+
+fn attached(f: &mut Fight) -> i32 {
+    (0..6)
+        .filter(|k| roster(f, &format!("attachModelIndex[{k}]")) != 0)
+        .count() as i32
+}
+
+/// Whether the newest corpse lies in one of client 0's death anims.
+fn fell(f: &mut Fight) -> i32 {
+    let p = vcod_cod2::net::PROTOCOL_118.as_cod1_shim();
+    let state = f.level.rt.host.cod2().clients[0];
+    let deaths = &state.death_anims[..usize::from(state.death_anim_count)];
+    let bodies = f.level.rt.host.bodies.entities();
+    let legs = bodies.map(|(_, e)| e.field_i32(p, "legsAnim") & !vcod_cod2::weapon::ANIM_TOGGLEBIT);
+    i32::from(legs.into_iter().any(|l| deaths.iter().any(|d| d.0 == l)))
+}
+
+/// Whether `level.<name>` names the weapon `word` numbers.
+fn named(f: &mut Fight, name: &str, word: &str) -> i32 {
+    let index = ps(f, word) as usize;
+    let weapon = f.level.rt.host.weapon_name(index);
+    i32::from(weapon == Some(f.level.rt.level_field_str(name)))
+}
+
+const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
+
+const ROWS: &[Row<Fight>] = rows! {
+    getentitynumber: "level.r = self getEntityNumber();" => answer, Is(0);
+    getguid: "level.r = self getGuid();" => answer, Is(0);
+    getorigin: "level.r = distance(self getOrigin(), self.origin) < 1;" => answer, Is(1);
+    setplayerangles: "self setPlayerAngles((10, 70, 0));" => |f| ps(f, "viewangles[1]"), Moves;
+    isonground: "level.r = self isOnGround();" => answer, Is(1);
+    getplayerangles: "a = self getPlayerAngles(); level.r = int(a[1] + 0.5);" => answer, Is(70);
+    attackbuttonpressed [1]: "level.r = self attackButtonPressed();" => answer, Is(1);
+    usebuttonpressed [8]: "level.r = self useButtonPressed();" => answer, Is(1);
+    // The commands.
+    closemenu: "self closeMenu();" => |f| sent(f, "u"), By(1);
+    closeingamemenu: "self closeInGameMenu();" => |f| sent(f, "K"), By(1);
+    openmenu: "self openMenu(game[\"menu_team\"]);" => |f| sent(f, "t "), By(1);
+    setclientcvar: "self setClientCvar(\"x\", 1);" => |f| sent(f, "v x"), By(1);
+    iprintln: "self iprintln(\"x\");" => |f| sent(f, ""), By(1);
+    sayall: "self sayAll(\"x\");" => |f| sent(f, ""), By(1);
+    sayteam: "self sayTeam(\"x\");" => |f| sent(f, ""), By(1);
+    updatescores: "self updateScores();" => |f| sent(f, "H "), By(1);
+    playlocalsound: "self playLocalSound(\"MP_bomb_plant\");" => |f| sent(f, "s "), By(1);
+    switchtoweapon: "self switchToWeapon(level.gun);" => |f| sent(f, "a "), By(1);
+    switchtooffhand: "self switchToOffhand(self getCurrentOffhand());" => |f| sent(f, "C "), By(1);
+    // The body and what hangs on it.
+    playsound: "self playSound(\"MP_bomb_plant\");"
+        => |f| heard(f, vcod_cod2::net::events::EV_SOUND_ALIAS), By(1);
+    pingplayer: "self pingPlayer();" => |f| body(f, "eFlags") & 0x40_0000, Is(0x40_0000);
+    getattachsize: "level.r = self getAttachSize();"
+        => |f| i32::from(answer(f) == attached(f)), Is(1);
+    getattachmodelname: "level.head = self getAttachModelName(0); level.r = level.head != \"\";"
+        => answer, Is(1);
+    getattachtagname: "level.tag = self getAttachTagName(0); level.r = isDefined(level.tag);"
+        => answer, Is(1);
+    detach: "self detach(level.head, level.tag);" => attached, By(-1);
+    attach: "self attach(level.head, level.tag);" => attached, By(1);
+    setmodel: "self setModel(level.head);" => |f| roster(f, "modelindex"), Moves;
+    setviewmodel: "self setModel(level.body); self setViewModel(level.head);"
+        => |f| ps(f, "viewmodelIndex"), Moves;
+    getviewmodel: "level.r = self getViewModel() == level.head;" => answer, Is(1);
+    // What holds him.
+    linkto: "level.hold = spawn(\"script_origin\", self.origin); self linkTo(level.hold);"
+        => |f| ps(f, "pm_type"), Is(pm_type::NORMAL_LINKED);
+    unlink: "self unlink(); level.hold delete();" => |f| ps(f, "pm_type"), Is(0);
+    freezecontrols: "self freezeControls(true);" => frozen, Is(pmf::FROZEN as i32);
+    freezecontrols: "self freezeControls(false);" => frozen, Is(0);
+    disableweapon: "self disableWeapon();" => disabled, Is(wpf::DISABLED as i32);
+    enableweapon: "self enableWeapon();" => disabled, Is(0);
+    shellshock: "self shellShock(\"default\", 2);" => |f| ps(f, "shellshockDuration"), Is(2000);
+    stopshellshock: "self stopShellShock();" => |f| ps(f, "shellshockDuration"), Is(0);
+    // The weapons, the rifle in hand.
+    getcurrentweapon: "level.held = self getCurrentWeapon();"
+        => |f| named(f, "held", "weapon"), Is(1);
+    getcurrentoffhand: "level.off = self getCurrentOffhand();"
+        => |f| named(f, "off", "offHandIndex"), Is(1);
+    getweaponslotweapon: "level.r = self getWeaponSlotWeapon(\"primary\") == level.gun;"
+        => answer, Is(1);
+    setweaponslotammo: "self setWeaponSlotAmmo(\"primary\", 7);" => |f| rounds(f).0, Is(7);
+    getweaponslotammo: "level.r = self getWeaponSlotAmmo(\"primary\");" => answer, Is(7);
+    setweaponslotclipammo: "self setWeaponSlotClipAmmo(\"primary\", 2);" => |f| rounds(f).1, Is(2);
+    getweaponslotclipammo: "level.r = self getWeaponSlotClipAmmo(\"primary\");" => answer, Is(2);
+    getammocount: "level.r = self getAmmoCount(level.gun);" => answer, Is(9);
+    setweaponclipammo: "self setWeaponClipAmmo(level.gun, 3);" => |f| rounds(f).1, Is(3);
+    givemaxammo: "self giveMaxAmmo(level.gun);" => |f| rounds(f).0, Moves;
+    setweaponslotweapon: "self setWeaponSlotWeapon(\"primaryb\", \"mp40_mp\");"
+        => |f| ps(f, "weaponslots[0]"), Moves;
+    takeweapon: "self takeWeapon(\"mp40_mp\");" => guns, By(-1);
+    giveweapon: "self giveWeapon(\"mp40_mp\");" => guns, By(1);
+    setspawnweapon: "self setSpawnWeapon(\"mp40_mp\");" => |f| ps(f, "weapon"), Moves;
+    dropitem: "self dropItem(\"mp40_mp\");" => guns, By(-1);
+    // Last, what ends the life.
+    finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
+         \"none\", self.origin, (0, 0, 1), \"none\", 0);"
+        => |f| stat(f, 0), By(-20);
+    setnormalhealth: "self setNormalHealth(0.5);" => |f| stat(f, 0), Is(50);
+    allowspectateteam: "self allowSpectateTeam(\"axis\", false);"
+        => |f| i32::from(f.level.rt.host.clients[0].no_spectate), Moves;
+    cloneplayer: "self clonePlayer(1000);"
+        => |f| f.level.rt.host.bodies.entities().count() as i32, By(1);
+    suicide: "self suicide();" => fell, Is(1);
+    spawn: "self spawn(self.origin, self.angles);" => |f| stat(f, 5), By(1);
+    // A spawn frees him, of what his last frame did too.
+    freezecontrols: "self freezeControls(true); self pingPlayer(); \
+         self shellShock(\"default\", 5);" => held_down, Moves;
+    spawn: "self disableWeapon(); self spawn(self.origin, self.angles);" => held_down, Is(0);
+    detachall: "self detachAll();" => attached, Is(0);
+};
+
+fn frozen(f: &mut Fight) -> i32 {
+    ps(f, "pm_flags") & pmf::FROZEN as i32
+}
+
+fn disabled(f: &mut Fight) -> i32 {
+    ps(f, "pm_flags") & wpf::DISABLED as i32
+}
+
+/// Everything a script did to him that ends with his life.
+fn held_down(f: &mut Fight) -> i32 {
+    let flash = ps(f, "eFlags") & vcod_cod2::net::flags::EF_PING;
+    frozen(f) | disabled(f) | flash | ps(f, "shellshockDuration")
+}
+
+#[test]
+fn every_method_the_stock_scripts_call_reaches_the_player() {
+    let Some(vm) = super::builtins::set::stock_cod2_scripts() else {
+        return;
+    };
+    let calls = super::builtins::set::BuiltinSet::cod2().method_calls(&vm);
+    assert_covered(&calls, ROWS, LEFT_OUT);
+    let mut f = fight().unwrap();
+    f.face_off();
+    // His back to client 1, whom the attack key's round would kill.
+    f.aim[0][1] += 180.0;
+    f.frames(2);
+    run(&mut f, SETUP, ROWS);
+}
+
+/// A thread of the test's own script on client 0.
+fn thread(f: &mut Fight, name: &str) {
+    let me = f.level.rt.client_entity(0).unwrap();
+    f.level.rt.start_thread_for_test(me, name);
+}
+
+/// `disableWeapon` as `sd` calls it on a planter: the rifle goes down, and
+/// neither the trigger nor the frag key does anything until `enableWeapon`
+/// brings it back up.
+#[test]
+fn a_planter_s_rifle_stays_down_until_enabled() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    let fired = |f: &Fight| {
+        let p = f.level.players[0].as_ref().unwrap();
+        let rounds: i32 = p.ws.clip.iter().sum();
+        (rounds, f.level.combat.missiles.len())
+    };
+    let gun = |f: &Fight| f.level.players[0].as_ref().unwrap().ws.weapon;
+    let (rifle, before) = (gun(&f), fired(&f));
+    let src = "down() { self disableWeapon(); } up() { self enableWeapon(); }\n";
+    f.level.rt.install_for_test(src);
+    thread(&mut f, "down");
+    f.frames(20);
+    assert_eq!(gun(&f), 0);
+    for key in [1, vcod_cod2::pmove::weapon::key::FRAG] {
+        f.buttons[0] = key;
+        f.frames(10);
+        f.buttons[0] = 0;
+        f.frames(10);
+    }
+    assert_eq!(fired(&f), before);
+    thread(&mut f, "up");
+    f.frames(30);
+    assert_eq!(gun(&f), rifle);
+    f.buttons[0] = 1;
+    f.frames(2);
+    assert_eq!(fired(&f).0, before.0 - 1);
+}
+
+/// A script's `suicide()`, which the stock scripts run on a live player who
+/// changes team, takes a god too, and hands the killed callback the
+/// `deathAnimDuration` of the anim the body falls in.
+#[test]
+fn a_script_suicide_falls_as_any_death() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.level.rt.install_for_test(
+        "fall() { level.callbackPlayerKilled = ::killed; self suicide(); }
+         killed(i, a, d, m, w, v, h, offset, duration) {
+             self.sessionstate = \"dead\";
+             level.fall = duration;
+         }\n",
+    );
+    f.level.rt.host.cod2_mut().clients[0].flags |= super::cod2_cmds::FL_GODMODE;
+    thread(&mut f, "fall");
+    f.frame();
+    let p = f.level.players[0].as_ref().unwrap();
+    assert_eq!(p.ps.pm_type, pm_type::DEAD);
+    let legs = p.ps.legs_anim & !vcod_cod2::weapon::ANIM_TOGGLEBIT;
+    let state = f.level.rt.host.cod2().clients[0];
+    let deaths = &state.death_anims[..usize::from(state.death_anim_count)];
+    let drawn = deaths.iter().find(|a| a.0 == legs);
+    let (_, duration) = *drawn.expect("the body in a death anim");
+    assert!(duration > 0);
+    let fall = f.level.rt.level_field("fall");
+    assert_eq!(fall, vcod_gsc::Value::Int(duration));
+}

@@ -297,9 +297,9 @@ pub fn spectator_step(
 /// `PMF_RESPAWNED` return (0x390ee..0x390fe). The server's dead arm and the
 /// client's prediction of its own corpse both run it
 /// (cod11-player-clip.md 1.1). `PmoveSingle`'s head runs ahead of the
-/// dispatch for every `pm_type`: `PM_AdjustAimSpreadScale` on the held
-/// weapon, which empties the cone once the weapon is 0, and the backpedal
-/// flag off the cmd's keys (UO 0x3d530, cod11-player-clip.md 1.1).
+/// dispatch for every `pm_type` (`frame::head`; UO 0x3d530): the cone, which
+/// empties once the weapon is 0, and the backpedal and held-jump latches off
+/// the cmd's keys.
 pub fn dead_step(
     ps: &mut PlayerState,
     ring: &mut EventRing,
@@ -312,19 +312,8 @@ pub fn dead_step(
     let input = pm_input(&talk_masked(cmd, ps.rules));
     // Its airborne test is `pm_type != 1`, which a linked corpse (7) passes.
     let linked = std::mem::replace(&mut ps.linked, false);
-    weapon::adjust_aim_spread_scale(
-        ps,
-        &input,
-        super::weapon::weapon_def(weapons, ps.weapon),
-        dt,
-    );
+    super::frame::head(ps, &input, weapons, dt);
     ps.linked = linked;
-    ps.last_cmd_angles = input.angles;
-    if input.forward < 0.0 {
-        ps.backwards_run = true;
-    } else if input.forward > 0.0 || input.right != 0.0 {
-        ps.backwards_run = false;
-    }
     if ps.linked {
         super::dead_linked_move(ps, world, dt);
     } else {
@@ -335,6 +324,15 @@ pub fn dead_step(
     if !respawned {
         ps.weapon = 0;
     }
+    keep_cmd(ps, cmd);
+}
+
+/// `pm->oldcmd` for the next step, whatever arm this one took. The raw cmd:
+/// a talking cmd's sight still counts for the next one's prone crawl test.
+pub fn keep_cmd(ps: &mut PlayerState, cmd: &UserCmd) {
+    ps.last_cmd_angles = [cmd.angles[0], cmd.angles[1]];
+    ps.last_cmd_ads = cmd.buttons & msg::BUTTON_ADS != 0;
+    ps.last_cmd_moves = [cmd.forward, cmd.right];
 }
 
 /// One `PmoveSingle` for a live player, on one of [`chop`]'s steps.
@@ -359,10 +357,7 @@ pub fn player_step(
         dt,
         weapons,
     );
-    // `pm->oldcmd` is the raw cmd: a talking cmd's sight still counts for
-    // the next one's prone crawl test.
-    ps.last_cmd_ads = cmd.buttons & msg::BUTTON_ADS != 0;
-    ps.last_cmd_moves = [cmd.forward, cmd.right];
+    keep_cmd(ps, cmd);
     // Retail holds a prone view inside the cone around the body and the pitch
     // cap off the ground by pushing `delta_angles`, so the client's own
     // prediction lands in the same place, and the view the snapshot and the
