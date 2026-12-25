@@ -1474,6 +1474,23 @@ impl Vm {
         }
     }
 
+    /// What a host callback reaches, queueing on `notifies` and `spawns`.
+    #[inline]
+    fn cx<'a>(
+        &'a mut self,
+        notifies: &'a mut Vec<(Target, Atom, Vec<Value>)>,
+        spawns: &'a mut Vec<QueuedSpawn>,
+    ) -> Cx<'a> {
+        Cx {
+            interner: &mut self.interner,
+            heap: &mut self.heap,
+            level: self.level,
+            game: self.game,
+            notifies,
+            spawns,
+        }
+    }
+
     /// Runs `f` with a `Cx` over this `Vm`'s interner and heap, for a host that
     /// needs them before any thread exists (building an object table at map
     /// load). A `Cx::notify` here has no scheduler step to drain it, and a
@@ -1482,15 +1499,7 @@ impl Vm {
     pub fn with_cx<R>(&mut self, f: impl FnOnce(&mut Cx) -> R) -> R {
         let mut notifies = Vec::new();
         let mut spawns = Vec::new();
-        let mut cx = Cx {
-            interner: &mut self.interner,
-            heap: &mut self.heap,
-            level: self.level,
-            game: self.game,
-            notifies: &mut notifies,
-            spawns: &mut spawns,
-        };
-        let out = f(&mut cx);
+        let out = f(&mut self.cx(&mut notifies, &mut spawns));
         debug_assert!(notifies.is_empty(), "load-time code must not notify");
         debug_assert!(
             spawns.is_empty(),

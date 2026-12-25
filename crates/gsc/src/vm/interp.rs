@@ -20,7 +20,7 @@ use crate::value::{FuncRef, Value, format_number};
 
 use super::profile::{NumberEq, SWITCH_INDEX_MAX, SwitchOther};
 use super::sched::ThreadId;
-use super::{Cx, ErrorKind, Host, QueuedSpawn, ScriptError, Target, Vm};
+use super::{ErrorKind, Host, QueuedSpawn, ScriptError, Target, Vm};
 
 /// Interpreter-internal: not part of the public API, since nothing outside
 /// this crate drives `step_frames` directly, and doing so needs the
@@ -445,14 +445,20 @@ fn eval_vector_op(a: Value, b: Value, div: bool) -> Result<Value, ErrorKind> {
         }
         return Ok(Value::Vector([x[0] * y[0], x[1] * y[1], x[2] * y[2]]));
     }
-    if !div {
-        return eval_mul(a, b);
+    if div {
+        div_as_floats(a, b)
+    } else {
+        eval_mul(a, b)
     }
+}
+
+/// `/` on CoD2 and CoD4, where two ints divide as floats.
+fn div_as_floats(a: Value, b: Value) -> Result<Value, ErrorKind> {
     let (a, b) = match (a, b) {
         (Value::Int(x), Value::Int(y)) => (Value::Float(x as f32), Value::Float(y as f32)),
         ab => ab,
     };
-    if matches!(b, Value::Float(y) if y == 0.0) {
+    if matches!(b, Value::Float(0.0)) {
         return Err(DIVIDE_BY_0);
     }
     eval_div(a, b)
@@ -488,32 +494,10 @@ fn eval_mod(a: Value, b: Value) -> Result<Value, ErrorKind> {
     }
 }
 
-fn eval_bitand(a: Value, b: Value) -> Result<Value, ErrorKind> {
+/// The operators ints alone take. A shift's count wraps as x86's does.
+fn int_op(a: Value, b: Value, f: impl Fn(i32, i32) -> i32) -> Result<Value, ErrorKind> {
     match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x & y)),
-        _ => Err(unmatching(a, b)),
-    }
-}
-
-fn eval_bitor(a: Value, b: Value) -> Result<Value, ErrorKind> {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x | y)),
-        _ => Err(unmatching(a, b)),
-    }
-}
-
-fn eval_bitxor(a: Value, b: Value) -> Result<Value, ErrorKind> {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x ^ y)),
-        _ => Err(unmatching(a, b)),
-    }
-}
-
-/// `<<` and `>>` on ints; the count wraps as x86's shift does.
-fn eval_shift(a: Value, b: Value, left: bool) -> Result<Value, ErrorKind> {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) if left => Ok(Value::Int(x.wrapping_shl(y as u32))),
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x.wrapping_shr(y as u32))),
+        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(f(x, y))),
         _ => Err(unmatching(a, b)),
     }
 }
@@ -662,20 +646,9 @@ fn target_to_value(t: Target) -> Value {
 
 impl Vm {
     /// Every argument array is shared with the caller's copy
-    /// ([`crate::heap::Heap::share`]).
+    /// ([`crate::heap::Heap::share`]). The locals and the operand stack reuse
+    /// a returned frame's buffers ([`Vm::recycle_frame`]).
     pub(crate) fn make_frame(
-        &mut self,
-        func_rc: Rc<Function>,
-        recv: Option<Target>,
-        args: Vec<Value>,
-    ) -> Frame {
-        self.make_frame_from(func_rc, recv, &args)
-    }
-
-    /// [`Self::make_frame`] off a slice: a call's arguments read in place
-    /// on the caller's stack. The locals and the operand stack reuse a
-    /// returned frame's buffers ([`Vm::recycle_frame`]).
-    pub(crate) fn make_frame_from(
         &mut self,
         func_rc: Rc<Function>,
         recv: Option<Target>,
@@ -701,7 +674,7 @@ impl Vm {
     }
 
     /// A returned frame's buffers, emptied, for the next call's
-    /// [`Self::make_frame_from`]. The pool keeps as many as the deepest
+    /// [`Self::make_frame`]. The pool keeps as many as the deepest
     /// call stack it has seen unwind, up to [`FRAME_POOL_MAX`].
     fn recycle_frame(&mut self, f: Frame) {
         if self.frame_pool.len() < FRAME_POOL_MAX {
@@ -749,20 +722,7 @@ impl Vm {
         // Retail's last switch key is a `VM_Execute` local: a step starts
         // without one, and a nested spawn's step leaves this one's alone.
         let outer = std::mem::replace(&mut self.switch_key, Value::Undefined);
-        let r = self.step_frames_inner(host, frames, remaining, thread_id, notifies);
-        self.switch_key = outer;
-        r
-    }
-
-    fn step_frames_inner(
-        &mut self,
-        host: &mut dyn Host,
-        frames: &mut Vec<Frame>,
-        remaining: &mut u32,
-        thread_id: Option<ThreadId>,
-        notifies: &mut Vec<(Target, Atom, Vec<Value>)>,
-    ) -> Result<Step, ScriptError> {
-        loop {
+        let r = loop {
             match self.step_ops(host, frames, remaining, thread_id, notifies) {
                 Err(e) if self.recover_errors && e.kind.recoverable() => {
                     // Retail below `developer 1` (`Scr_Init`'s flag,
@@ -792,9 +752,11 @@ impl Vm {
                         }
                     }
                 }
-                r => return r,
+                r => break r,
             }
-        }
+        };
+        self.switch_key = outer;
+        r
     }
 
     /// `step_frames` without the recovery: the first error ends the call.
@@ -860,6 +822,18 @@ impl Vm {
                     return Err(f.error(kind));
                 }
             }
+        }
+    }
+
+    /// The array an index write goes to: `cur` itself or its copy
+    /// ([`crate::heap::Heap::own`]), a new one for undefined
+    /// (`probe_autoviv`). The caller stores it where it read `cur`.
+    #[inline]
+    fn writable_array(&mut self, cur: Value) -> Result<Value, ErrorKind> {
+        match cur {
+            Value::Array(id) => Ok(Value::Array(self.heap.own(id))),
+            Value::Undefined => Ok(Value::Array(self.heap.new_array())),
+            _ => Err(not_writable(cur)),
         }
     }
 
@@ -985,6 +959,8 @@ impl Vm {
             ($obj:expr, $name:expr) => {{
                 let name = $name;
                 match $obj {
+                    // `.size` of any object but an array is 1 (cod_lnxded
+                    // 0x080a2f28; cod11-gsc-language.md section 9).
                     Value::Struct(_) | Value::Entity(_) if name == self.size_atom => {
                         Some(Value::Int(1))
                     }
@@ -998,6 +974,39 @@ impl Vm {
                     }
                     _ => None,
                 }
+            }};
+        }
+        macro_rules! binary {
+            ($eval:expr) => {{
+                let b = pop!();
+                let a = pop!();
+                push!(tri!($eval(a, b)));
+            }};
+        }
+        macro_rules! compare {
+            ($cmp:tt) => {{
+                let b = pop!();
+                let a = pop!();
+                let v = match (a, b) {
+                    (Value::Float(x), Value::Float(y)) => Value::Int((x $cmp y) as i32),
+                    _ => tri!(numeric_cmp!(a, b, $cmp)),
+                };
+                push!(v);
+            }};
+        }
+        // The receiver and the event a `waittill`, `notify` or `endon` names,
+        // checked in retail's order. Event names fold, string values do not.
+        macro_rules! event {
+            ($no_string:expr) => {{
+                let event = pop!();
+                let recv = pop!();
+                let Some(target) = as_target(recv) else {
+                    fail!(is_not(recv.object_name(), "an object"));
+                };
+                let Value::String(event) = event else {
+                    fail!($no_string);
+                };
+                (target, self.interner.fold_atom(event))
             }};
         }
         // A fused compare and `JumpIfFalse`: `Lt`'s two floats inline, any
@@ -1075,6 +1084,47 @@ impl Vm {
             #[cfg(test)]
             let dbg_left = left;
 
+            // A call of `target` with the stack's top `argc` values, the receiver
+            // under them; without one the callee inherits `self` (`probe_self`).
+            macro_rules! call {
+                ($target:expr, $argc:expr, $has_recv:expr, $threaded:expr) => {{
+                    let target = $target;
+                    let Some(callee) = self.functions.get(&target).cloned() else {
+                        fail!(self.no_such_function("no such function", target));
+                    };
+                    let base = sp - $argc as usize;
+                    let args = &stack[base..sp];
+                    sp = base - usize::from($has_recv);
+                    let recv = if $has_recv {
+                        as_target(stack[sp])
+                    } else {
+                        self_recv
+                    };
+                    if $threaded {
+                        if self.outer_frames as usize + depth >= MAX_FRAMES {
+                            fail!(ErrorKind::StackOverflow);
+                        }
+                        ceiling!();
+                        let spent = self.spawn_nested(host, callee, recv, args, depth, left);
+                        left -= spent;
+                        #[cfg(test)]
+                        {
+                            nested_spent += spent;
+                        }
+                        spawned = true;
+                        let v = self.thread_returned.take();
+                        let v = v.filter(|_| self.rules.thread_returns);
+                        push!(v.unwrap_or(Value::Undefined));
+                    } else {
+                        #[cfg(test)]
+                        {
+                            *stack_effect_check = Some(base_sp as i32 - dbg_pop + dbg_push);
+                        }
+                        break Exit::Call(self.make_frame(callee, recv, args));
+                    }
+                }};
+            }
+
             match *op {
                 Op::Const(idx) => push!(func.consts[idx as usize]),
                 Op::LoadLocal(slot) => push!(locals[slot as usize]),
@@ -1085,33 +1135,15 @@ impl Vm {
                 }
                 Op::LoadField(name) => {
                     let obj = pop!();
-                    let v = match obj {
-                        // `.size` of any object but an array is 1 on retail
-                        // (cod_lnxded 0x080a2f28; cod11-gsc-language.md §9).
-                        Value::Struct(_) | Value::Entity(_) if name == self.size_atom => {
-                            Value::Int(1)
-                        }
-                        Value::Struct(id) => self.heap.get_field(id, name),
-                        Value::Entity(id) => {
-                            match self.entity_field(host, notifies, field_spawns, id, name) {
-                                Some(v) => v,
-                                None => fail!(DEAD_OBJECT),
-                            }
-                        }
-                        // An array's key count, a string's length. `_load.gsc` loops on it.
-                        Value::Array(id) if name == self.size_atom => {
-                            Value::Int(self.heap.array_len(id) as i32)
-                        }
-                        Value::String(a) if name == self.size_atom => {
-                            Value::Int(self.interner.resolve(a).len() as i32)
-                        }
-                        _ if name == self.size_atom => fail!(ErrorKind::Custom(format!(
+                    match field_of!(obj, name) {
+                        Some(v) => push!(v),
+                        None if matches!(obj, Value::Entity(_)) => fail!(DEAD_OBJECT),
+                        None if name == self.size_atom => fail!(ErrorKind::Custom(format!(
                             "size cannot be applied to {}",
                             obj.type_name()
                         ))),
-                        _ => fail!(is_not(obj.object_name(), "an object")),
-                    };
-                    push!(v);
+                        None => fail!(is_not(obj.object_name(), "an object")),
+                    }
                 }
                 Op::StoreField(name) => {
                     let obj = pop!();
@@ -1123,14 +1155,7 @@ impl Vm {
                             if !host.is_live(id) {
                                 fail!(DEAD_OBJECT);
                             }
-                            let mut cx = Cx {
-                                interner: &mut self.interner,
-                                heap: &mut self.heap,
-                                level: self.level,
-                                game: self.game,
-                                notifies,
-                                spawns: field_spawns,
-                            };
+                            let mut cx = self.cx(notifies, field_spawns);
                             cx.interner.pin(v);
                             tri!(host.store_field(&mut cx, id, name, v));
                             debug_assert!(
@@ -1238,111 +1263,37 @@ impl Vm {
                     };
                     self.heap.clear_index(id, k);
                 }
-                // Retail auto-vivifies an `Undefined` index-assignment target
-                // into a new empty array (measured,
-                // tests/fixtures/semantics/retail-captures.txt `# probe_autoviv`);
-                // `_load.gsc`'s `add_to_array` ships on every stock map
-                // relying on exactly this for an uninitialised `level` field.
-                // Each also copies a shared array before the write
-                // (`Heap::own`) and stores the copy back where it was read.
+                // An index write's target, made an array the write may change
+                // and stored back where it was read.
                 Op::EnsureArrayLocal(slot) => {
-                    let id = match locals[slot as usize] {
-                        Value::Array(id) => {
-                            let own = self.heap.own(id);
-                            locals[slot as usize] = Value::Array(own);
-                            own
-                        }
-                        Value::Undefined => {
-                            let id = self.heap.new_array();
-                            locals[slot as usize] = Value::Array(id);
-                            id
-                        }
-                        v => fail!(not_writable(v)),
-                    };
+                    let v = tri!(self.writable_array(locals[slot as usize]));
+                    locals[slot as usize] = v;
                     ceiling!();
-                    push!(Value::Array(id));
+                    push!(v);
                 }
                 Op::EnsureArrayField(name) => {
                     let obj = pop!();
-                    let id = match obj {
-                        Value::Struct(sid) => match self.heap.get_field(sid, name) {
-                            Value::Array(id) => {
-                                let own = self.heap.own(id);
-                                if own != id {
-                                    self.heap.set_field(sid, name, Value::Array(own));
-                                }
-                                own
-                            }
-                            Value::Undefined => {
-                                let id = self.heap.new_array();
-                                self.heap.set_field(sid, name, Value::Array(id));
-                                id
-                            }
-                            v => fail!(not_writable(v)),
-                        },
-                        Value::Entity(eid) => {
-                            if !host.is_live(eid) {
-                                fail!(DEAD_OBJECT);
-                            }
-                            let mut cx = Cx {
-                                interner: &mut self.interner,
-                                heap: &mut self.heap,
-                                level: self.level,
-                                game: self.game,
-                                notifies,
-                                spawns: field_spawns,
-                            };
-                            let cur = host.get_field(&mut cx, eid, name);
-                            cx.heap.reach(cur);
-                            debug_assert!(
-                                field_spawns.is_empty(),
-                                "Cx::spawn is only honoured from a builtin"
-                            );
-                            match cur {
-                                Value::Array(id) => {
-                                    let own = self.heap.own(id);
-                                    if own != id {
-                                        let mut cx = Cx {
-                                            interner: &mut self.interner,
-                                            heap: &mut self.heap,
-                                            level: self.level,
-                                            game: self.game,
-                                            notifies,
-                                            spawns: field_spawns,
-                                        };
-                                        tri!(host.store_field(
-                                            &mut cx,
-                                            eid,
-                                            name,
-                                            Value::Array(own)
-                                        ));
-                                    }
-                                    own
-                                }
-                                Value::Undefined => {
-                                    let id = self.heap.new_array();
-                                    let mut cx = Cx {
-                                        interner: &mut self.interner,
-                                        heap: &mut self.heap,
-                                        level: self.level,
-                                        game: self.game,
-                                        notifies,
-                                        spawns: field_spawns,
-                                    };
-                                    tri!(host.store_field(&mut cx, eid, name, Value::Array(id)));
-                                    debug_assert!(
-                                        field_spawns.is_empty(),
-                                        "Cx::spawn is only honoured from a builtin"
-                                    );
-                                    id
-                                }
-                                v => fail!(not_writable(v)),
+                    let cur = match obj {
+                        Value::Struct(id) => self.heap.get_field(id, name),
+                        Value::Entity(id) => {
+                            match self.entity_field(host, notifies, field_spawns, id, name) {
+                                Some(v) => v,
+                                None => fail!(DEAD_OBJECT),
                             }
                         }
                         _ => fail!(is_not(obj.object_name(), "an object")),
                     };
+                    let v = tri!(self.writable_array(cur));
+                    if v != cur {
+                        if let Value::Struct(id) = obj {
+                            self.heap.set_field(id, name, v);
+                        } else if let Value::Entity(id) = obj {
+                            let mut cx = self.cx(notifies, field_spawns);
+                            tri!(host.store_field(&mut cx, id, name, v));
+                        }
+                    }
                     ceiling!();
-                    push!(Value::Array(id));
+                    push!(v);
                 }
                 Op::EnsureArrayIndex => {
                     let key = pop!();
@@ -1353,23 +1304,13 @@ impl Vm {
                     let Some(k) = array_key(key) else {
                         fail!(is_not(key.type_name(), "an array index"));
                     };
-                    let id = match self.heap.get_index(outer, k) {
-                        Value::Array(id) => {
-                            let own = self.heap.own(id);
-                            if own != id {
-                                self.heap.set_index(outer, k, Value::Array(own));
-                            }
-                            own
-                        }
-                        Value::Undefined => {
-                            let id = self.heap.new_array();
-                            self.heap.set_index(outer, k, Value::Array(id));
-                            id
-                        }
-                        v => fail!(not_writable(v)),
-                    };
+                    let cur = self.heap.get_index(outer, k);
+                    let v = tri!(self.writable_array(cur));
+                    if v != cur {
+                        self.heap.set_index(outer, k, v);
+                    }
                     ceiling!();
-                    push!(Value::Array(id));
+                    push!(v);
                 }
                 Op::LoadSelf => {
                     push!(self_recv.map(target_to_value).unwrap_or(Value::Undefined))
@@ -1403,50 +1344,7 @@ impl Vm {
                     argc,
                     has_recv,
                     threaded,
-                } => {
-                    let Some(callee) = self.functions.get(&target).cloned() else {
-                        fail!(self.no_such_function("no such function", target));
-                    };
-                    // The arguments are the stack's top `argc` values, the
-                    // receiver under them. A receiver-less call inherits the
-                    // caller's `self`, which is what carries the client
-                    // entity from `CodeCallback_PlayerConnect` into the
-                    // gametype's own callback (probe_self).
-                    let base = sp - argc as usize;
-                    let recv = if has_recv {
-                        as_target(stack[base - 1])
-                    } else {
-                        self_recv
-                    };
-                    if threaded {
-                        if self.outer_frames as usize + depth >= MAX_FRAMES {
-                            fail!(ErrorKind::StackOverflow);
-                        }
-                        ceiling!();
-                        let args = stack[base..sp].to_vec();
-                        sp = base - usize::from(has_recv);
-                        let spent = self.spawn_nested(host, callee, recv, args, depth, left);
-                        left -= spent;
-                        #[cfg(test)]
-                        {
-                            nested_spent += spent;
-                        }
-                        spawned = true;
-                        let v = self
-                            .thread_returned
-                            .take()
-                            .filter(|_| self.rules.thread_returns);
-                        push!(v.unwrap_or(Value::Undefined));
-                    } else {
-                        let frame = self.make_frame_from(callee, recv, &stack[base..sp]);
-                        sp = base - usize::from(has_recv);
-                        #[cfg(test)]
-                        {
-                            *stack_effect_check = Some(base_sp as i32 - dbg_pop + dbg_push);
-                        }
-                        break Exit::Call(frame);
-                    }
-                }
+                } => call!(target, argc, has_recv, threaded),
                 Op::CallBuiltin {
                     name,
                     argc,
@@ -1465,14 +1363,7 @@ impl Vm {
                     {
                         fail!(DEAD_ENTITY);
                     }
-                    let mut cx = Cx {
-                        interner: &mut self.interner,
-                        heap: &mut self.heap,
-                        level: self.level,
-                        game: self.game,
-                        notifies,
-                        spawns: pending_spawns,
-                    };
+                    let mut cx = self.cx(notifies, pending_spawns);
                     let v = tri!(super::call_builtin(
                         host,
                         &mut cx,
@@ -1511,45 +1402,7 @@ impl Vm {
                     let Value::Function(target) = ptr else {
                         fail!(is_not(ptr.type_name(), "a function pointer"));
                     };
-                    let base = sp - argc as usize;
-                    sp = base;
-                    // Same inheritance as `Op::Call`; `[[f]]()` is how
-                    // `_callbacksetup` reaches every gametype callback.
-                    let recv = if has_recv {
-                        as_target(pop!())
-                    } else {
-                        self_recv
-                    };
-                    let Some(callee) = self.functions.get(&target).cloned() else {
-                        fail!(self.no_such_function("no such function", target));
-                    };
-                    let args = &stack[base..base + argc as usize];
-                    if threaded {
-                        if self.outer_frames as usize + depth >= MAX_FRAMES {
-                            fail!(ErrorKind::StackOverflow);
-                        }
-                        ceiling!();
-                        let args = args.to_vec();
-                        let spent = self.spawn_nested(host, callee, recv, args, depth, left);
-                        left -= spent;
-                        #[cfg(test)]
-                        {
-                            nested_spent += spent;
-                        }
-                        spawned = true;
-                        let v = self
-                            .thread_returned
-                            .take()
-                            .filter(|_| self.rules.thread_returns);
-                        push!(v.unwrap_or(Value::Undefined));
-                    } else {
-                        let frame = self.make_frame_from(callee, recv, args);
-                        #[cfg(test)]
-                        {
-                            *stack_effect_check = Some(base_sp as i32 - dbg_pop + dbg_push);
-                        }
-                        break Exit::Call(frame);
-                    }
+                    call!(target, argc, has_recv, threaded)
                 }
                 // Two numbers inline, as `eval_*` answers them; any other
                 // pair through `eval_*`.
@@ -1583,11 +1436,7 @@ impl Vm {
                     };
                     push!(v);
                 }
-                Op::Div => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_div(a, b)));
-                }
+                Op::Div => binary!(eval_div),
                 Op::MulNumber => {
                     let b = pop!();
                     let a = pop!();
@@ -1600,57 +1449,15 @@ impl Vm {
                     };
                     push!(v);
                 }
-                Op::MulVector => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_vector_op(a, b, false)));
-                }
-                Op::DivVector => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_vector_op(a, b, true)));
-                }
-                Op::DivFloat => {
-                    let b = pop!();
-                    let a = pop!();
-                    let (a, b) = match (a, b) {
-                        (Value::Int(x), Value::Int(y)) => {
-                            (Value::Float(x as f32), Value::Float(y as f32))
-                        }
-                        ab => ab,
-                    };
-                    let v = match (a, b) {
-                        (_, Value::Float(0.0)) => fail!(DIVIDE_BY_0),
-                        (Value::Float(x), Value::Float(y)) => Value::Float(x / y),
-                        _ => tri!(eval_div(a, b)),
-                    };
-                    push!(v);
-                }
-                Op::Mod => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_mod(a, b)));
-                }
-                Op::BitAnd => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_bitand(a, b)));
-                }
-                Op::BitOr => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_bitor(a, b)));
-                }
-                Op::BitXor => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_bitxor(a, b)));
-                }
-                Op::Shl | Op::Shr => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_shift(a, b, matches!(op, Op::Shl))));
-                }
+                Op::MulVector => binary!(|a, b| eval_vector_op(a, b, false)),
+                Op::DivVector => binary!(|a, b| eval_vector_op(a, b, true)),
+                Op::DivFloat => binary!(div_as_floats),
+                Op::Mod => binary!(eval_mod),
+                Op::BitAnd => binary!(|a, b| int_op(a, b, |x, y| x & y)),
+                Op::BitOr => binary!(|a, b| int_op(a, b, |x, y| x | y)),
+                Op::BitXor => binary!(|a, b| int_op(a, b, |x, y| x ^ y)),
+                Op::Shl => binary!(|a, b| int_op(a, b, |x, y| x.wrapping_shl(y as u32))),
+                Op::Shr => binary!(|a, b| int_op(a, b, |x, y| x.wrapping_shr(y as u32))),
                 Op::Eq => {
                     let b = pop!();
                     let a = pop!();
@@ -1692,42 +1499,10 @@ impl Vm {
                     let a = pop!();
                     push!(Value::Int((a == b) as i32));
                 }
-                Op::Lt => {
-                    let b = pop!();
-                    let a = pop!();
-                    let v = match (a, b) {
-                        (Value::Float(x), Value::Float(y)) => Value::Int((x < y) as i32),
-                        _ => tri!(numeric_cmp!(a, b, <)),
-                    };
-                    push!(v);
-                }
-                Op::Gt => {
-                    let b = pop!();
-                    let a = pop!();
-                    let v = match (a, b) {
-                        (Value::Float(x), Value::Float(y)) => Value::Int((x > y) as i32),
-                        _ => tri!(numeric_cmp!(a, b, >)),
-                    };
-                    push!(v);
-                }
-                Op::Le => {
-                    let b = pop!();
-                    let a = pop!();
-                    let v = match (a, b) {
-                        (Value::Float(x), Value::Float(y)) => Value::Int((x <= y) as i32),
-                        _ => tri!(numeric_cmp!(a, b, <=)),
-                    };
-                    push!(v);
-                }
-                Op::Ge => {
-                    let b = pop!();
-                    let a = pop!();
-                    let v = match (a, b) {
-                        (Value::Float(x), Value::Float(y)) => Value::Int((x >= y) as i32),
-                        _ => tri!(numeric_cmp!(a, b, >=)),
-                    };
-                    push!(v);
-                }
+                Op::Lt => compare!(<),
+                Op::Gt => compare!(>),
+                Op::Le => compare!(<=),
+                Op::Ge => compare!(>=),
                 Op::Neg => {
                     let v = pop!();
                     push!(tri!(eval_neg(v)));
@@ -1780,23 +1555,13 @@ impl Vm {
                     }
                 }
                 Op::Jump(t) => ip = t as usize,
-                Op::JumpIfFalse(t) => {
+                Op::JumpIfFalse(t) | Op::JumpIfTrue(t) => {
                     let c = pop!();
                     let not = match c {
                         Value::Int(i) => i == 0,
                         _ => tri!(not_of(c, &self.interner)),
                     };
-                    if not {
-                        ip = t as usize;
-                    }
-                }
-                Op::JumpIfTrue(t) => {
-                    let c = pop!();
-                    let not = match c {
-                        Value::Int(i) => i == 0,
-                        _ => tri!(not_of(c, &self.interner)),
-                    };
-                    if !not {
+                    if not == matches!(op, Op::JumpIfFalse(_)) {
                         ip = t as usize;
                     }
                 }
@@ -1831,18 +1596,7 @@ impl Vm {
                     break Exit::Step(Step::Suspend(Suspend::FrameEnd));
                 }
                 Op::WaitTill { ref binds } => {
-                    let event = pop!();
-                    let recv = pop!();
-                    let Some(target) = as_target(recv) else {
-                        fail!(is_not(recv.object_name(), "an object"));
-                    };
-                    let Value::String(event) = event else {
-                        fail!(EVENT_WAITTILL);
-                    };
-                    // Event names fold, string values do not, so the name a
-                    // literal or a concatenation produced is folded here
-                    // rather than at the interner (atom.rs).
-                    let event = self.interner.fold_atom(event);
+                    let (target, event) = event!(EVENT_WAITTILL);
                     break Exit::Step(Step::Suspend(Suspend::WaitTill {
                         target,
                         event,
@@ -1854,15 +1608,7 @@ impl Vm {
                     let base = sp - argc as usize;
                     let matches: Box<[Value]> = stack[base..sp].into();
                     sp = base;
-                    let event = pop!();
-                    let recv = pop!();
-                    let Some(target) = as_target(recv) else {
-                        fail!(is_not(recv.object_name(), "an object"));
-                    };
-                    let Value::String(event) = event else {
-                        fail!(EVENT_WAITTILL);
-                    };
-                    let event = self.interner.fold_atom(event);
+                    let (target, event) = event!(EVENT_WAITTILL);
                     break Exit::Step(Step::Suspend(Suspend::WaitTill {
                         target,
                         event,
@@ -1878,19 +1624,7 @@ impl Vm {
                 Op::Notify { argc } => {
                     let base = sp - argc as usize;
                     sp = base;
-                    let event = pop!();
-                    let recv = pop!();
-                    let Value::String(event) = event else {
-                        fail!(EVENT_NOTIFY);
-                    };
-                    // Redundant, not load-bearing: every path that drains
-                    // `notifies` goes through `Vm::notify`, which folds
-                    // again. Kept so the queued atom matches what
-                    // `waittill`/`endon` stored.
-                    let event = self.interner.fold_atom(event);
-                    let Some(target) = as_target(recv) else {
-                        fail!(is_not(recv.object_name(), "an object"));
-                    };
+                    let (target, event) = event!(EVENT_NOTIFY);
                     // Resolved here, as retail's `VM_Notify` is: the endon
                     // kills land and the waiters turn runnable now, so a
                     // thread this step spawns after the notify neither
@@ -2173,15 +1907,7 @@ impl Vm {
                     }
                 }
                 Op::EndOn => {
-                    let event = pop!();
-                    let recv = pop!();
-                    let Value::String(event) = event else {
-                        fail!(EVENT_ENDON);
-                    };
-                    let event = self.interner.fold_atom(event);
-                    let Some(target) = as_target(recv) else {
-                        fail!(is_not(recv.object_name(), "an object"));
-                    };
+                    let (target, event) = event!(EVENT_ENDON);
                     // No thread to register against under `call_now`
                     // (`thread_id` is `None` there); the registration is
                     // simply dropped.
@@ -2242,14 +1968,7 @@ impl Vm {
         id: crate::value::EntId,
         name: Atom,
     ) -> Option<Value> {
-        let mut cx = Cx {
-            interner: &mut self.interner,
-            heap: &mut self.heap,
-            level: self.level,
-            game: self.game,
-            notifies,
-            spawns: field_spawns,
-        };
+        let mut cx = self.cx(notifies, field_spawns);
         let v = host.get_live_field(&mut cx, id, name);
         if let Some(v) = v {
             cx.heap.reach(v);
@@ -2269,7 +1988,7 @@ impl Vm {
         host: &mut dyn Host,
         callee: Rc<Function>,
         recv: Option<Target>,
-        args: Vec<Value>,
+        args: &[Value],
         depth: usize,
         left: u32,
     ) -> u32 {
@@ -2310,7 +2029,7 @@ impl Vm {
                 }
                 Some(f) => {
                     self.reach_all(queued.recv, &queued.args);
-                    self.spawn(host, f, queued.recv, queued.args);
+                    self.spawn(host, f, queued.recv, &queued.args);
                     spawned = true;
                 }
                 None => {
@@ -2324,14 +2043,7 @@ impl Vm {
                 }
             }
             if let Some(token) = queued.then {
-                let mut cx = Cx {
-                    interner: &mut self.interner,
-                    heap: &mut self.heap,
-                    level: self.level,
-                    game: self.game,
-                    notifies,
-                    spawns: field_spawns,
-                };
+                let mut cx = self.cx(notifies, field_spawns);
                 host.spawn_returned(&mut cx, token);
                 // The engine code after one `Scr_ExecEntThread` may start
                 // the next: those threads go ahead of the rest of the

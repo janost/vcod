@@ -195,7 +195,7 @@ impl Vm {
         // still logged by `step_thread` as they happen and kept in
         // `Vm::aborts`.
         self.reach_all(recv, &args);
-        self.spawn(host, f, recv, args)
+        self.spawn(host, f, recv, &args)
     }
 
     /// The host hands script a thread's `self` and arguments
@@ -227,7 +227,7 @@ impl Vm {
         host: &mut dyn Host,
         f: Rc<Function>,
         recv: Option<Target>,
-        args: Vec<Value>,
+        args: &[Value],
     ) -> ThreadId {
         let frame = self.make_frame(f, recv, args);
         let id = ThreadId(self.next_thread);
@@ -895,7 +895,7 @@ impl Vm {
                 kind: ErrorKind::Custom("no such function".to_string()),
             })?;
         self.reach_all(recv, &args);
-        let mut frames = vec![self.make_frame(f, recv, args)];
+        let mut frames = vec![self.make_frame(f, recv, &args)];
         let mut notifies = Vec::new();
         let mut left = self.budget;
         // No real thread to register an `endon` against here (`None`); a
