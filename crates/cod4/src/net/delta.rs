@@ -766,7 +766,8 @@ pub struct Objective {
 pub struct PlayerState {
     pub words: Vec<u32>,
     pub stats: [i32; 5],
-    pub ammo: [i32; 64],
+    /// The first 64 go on the wire (0x813fc39..0x813fd93, cod4-hud.md 9).
+    pub ammo: [i32; 128],
     pub ammoclip: [i32; 128],
     pub objectives: [Objective; MAX_OBJECTIVES],
     pub hud_archival: [HudElem; MAX_HUDELEMS],
@@ -783,7 +784,7 @@ impl Default for PlayerState {
         PlayerState {
             words: vec![0; PLAYER_WORDS],
             stats: [0; 5],
-            ammo: [0; 64],
+            ammo: [0; 128],
             ammoclip: [0; 128],
             objectives: [Objective::default(); MAX_OBJECTIVES],
             hud_archival: [HudElem::default(); MAX_HUDELEMS],

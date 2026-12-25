@@ -299,7 +299,7 @@ struct Dry {
     pm_type: i32,
     weapon: u32,
     held: [u32; 4],
-    ammo: [i32; 64],
+    ammo: [i32; 128],
     ammoclip: [i32; 128],
 }
 

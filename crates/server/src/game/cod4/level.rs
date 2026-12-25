@@ -1071,8 +1071,8 @@ impl Cod4Level {
         l.offhand = ps.off_hand_index as usize;
         l.weapons = ps.weapons;
         l.weaponold = ps.weaponold;
-        l.ammo[..ps.ammo.len()].copy_from_slice(&ps.ammo);
-        l.ammoclip.copy_from_slice(&ps.ammoclip);
+        l.ammo = ps.ammo;
+        l.ammoclip = ps.ammoclip;
         c.pm_flags = ps.pm_flags;
         c.view_angles = ps.view_angles;
         c.velocity = ps.velocity.to_array();
@@ -2358,10 +2358,8 @@ fn loadout_into(ps: &mut PlayerState, l: &super::weapons::Loadout) {
     ps.set(ps!("weapon"), l.weapon as u32);
     ps.set(ps!("offHandIndex"), l.offhand as u32);
     ps.set(ps!("offhandSecondary"), l.offhand_secondary);
-    let n = ps.ammo.len();
-    ps.ammo.copy_from_slice(&l.ammo[..n]);
-    let m = ps.ammoclip.len();
-    ps.ammoclip.copy_from_slice(&l.ammoclip[..m]);
+    ps.ammo = l.ammo;
+    ps.ammoclip = l.ammoclip;
     ps.weapon_models = l.weapon_models;
 }
 
@@ -2563,6 +2561,41 @@ mod tests {
         let ps = spawn_playerstate(&old, 7, 100, SpawnMode::Spectator);
         assert_eq!(ps.word(ps!("eFlags")), 0x2);
         assert_eq!(ps.pm_type(), pm_type::SPECTATOR);
+    }
+
+    /// 1.7's playerstate holds 128 reserves and sends 64 (cod4-hud.md 9).
+    #[test]
+    fn a_weapon_past_the_wires_64_ammo_names_reloads() {
+        use crate::game::cod4::weapons::{Cod4Weapons, Loadout, WeaponDef4};
+        let mut table = Cod4Weapons::new();
+        for i in 1..=127 {
+            table.register(WeaponDef4 {
+                name: format!("w{i}_mp"),
+                ammo_name: format!("ammo{i}"),
+                clip_name: format!("clip{i}"),
+                start_ammo: 40,
+                max_ammo: 40,
+                clip_size: 10,
+                ..Default::default()
+            });
+        }
+        for w in [63, 127] {
+            let mut l = Loadout::default();
+            l.give(&table, w, 0);
+            l.initialize_ammo(&table, w, false);
+            let mut ps = PlayerState::default();
+            loadout_into(&mut ps, &l);
+            let slot = table.defs[w].ammo_slot;
+            let mut moved = pmove::PlayerState::from_wire(&ps);
+            let left = moved.ammo.get(slot).copied();
+            assert_eq!(left, Some(l.ammo[slot]), "weapon {w}'s reserve");
+            let def = pmove::weapon::WeaponDef {
+                ammo_index: slot,
+                max_ammo: 40,
+                ..Default::default()
+            };
+            assert_eq!(pmove::weapon::add_reserve(&mut moved, &def, 5), 5);
+        }
     }
 
     #[test]
