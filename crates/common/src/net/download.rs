@@ -112,15 +112,8 @@ pub fn referenced_paks(systeminfo: &str) -> Vec<ReferencedPak> {
         .collect()
 }
 
-/// `sv_paks`, the checksums a pure server lets the client load; `None` when
-/// the server is not pure (the list is empty or absent).
-pub fn pure_paks(systeminfo: &str) -> Option<Vec<i32>> {
-    let sums = checksum_list(systeminfo, "sv_paks");
-    (!sums.is_empty()).then_some(sums)
-}
-
 /// A space-separated list of signed checksums (`"%i "` each).
-fn checksum_list(systeminfo: &str, key: &str) -> Vec<i32> {
+pub fn checksum_list(systeminfo: &str, key: &str) -> Vec<i32> {
     super::info_value_for_key(systeminfo, key)
         .map(|v| {
             v.split_whitespace()
@@ -689,8 +682,6 @@ mod tests {
                 .iter()
                 .all(|p| p.checksum.is_none())
         );
-        assert_eq!(pure_paks("\\sv_paks\\-5 7 \\sv_pure\\1"), Some(vec![-5, 7]));
-        assert_eq!(pure_paks("\\sv_paks\\\\sv_pure\\0"), None);
         // A wrong-checksum file in the way gets retail's hex suffix.
         let pak = ReferencedPak {
             name: "main/foo".into(),

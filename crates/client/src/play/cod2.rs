@@ -22,7 +22,7 @@ use vcod_cod2::ps;
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
-use vcod_common::pk3::Pk3Fs;
+use vcod_common::pk3::{Pk3Fs, ServerPaks};
 
 use crate::audio::cues::Cue;
 use crate::camera::FlyCamera;
@@ -1851,11 +1851,15 @@ impl Drop for Pump {
 }
 
 /// The search path over `home`'s `main/` and, when set, the `fs_game`
-/// directory beside it, as `FS_Startup` builds it.
-pub fn open_search(home: &Path, fs_game: Option<&str>) -> anyhow::Result<Pk3Fs> {
+/// directory beside it, as `FS_Startup` builds it, under a server's `lists`.
+pub fn open_search(
+    home: &Path,
+    fs_game: Option<&str>,
+    lists: &ServerPaks,
+) -> anyhow::Result<Pk3Fs> {
     use vcod_common::game_dir::{main_dir, resolve_ci};
     let game = fs_game.map(|g| resolve_ci(home, Path::new(g)));
-    Pk3Fs::open_iwd(&main_dir(home), game.as_deref())
+    Pk3Fs::open_iwd_on(&main_dir(home), game.as_deref(), lists)
 }
 
 /// The mod directory `fs` searches over `main/`.
@@ -1866,9 +1870,17 @@ pub fn fs_game_of(fs: &Pk3Fs) -> Option<String> {
 }
 
 impl Cod2Session {
-    /// `FS_ConditionalRestart` and `CL_DownloadsComplete`'s `FS_Restart`: a download landed or the
-    /// gamestate's `fs_game` is not `current`.
-    pub fn take_reopen(&mut self, current: Option<&str>) -> bool {
+    /// The newest gamestate's `sv_iwds` and `sv_referencedIwds`.
+    pub fn server_paks(&self) -> ServerPaks {
+        ServerPaks::of(
+            self.view.configstrings.get(1),
+            vcod_common::game::Game::Cod2,
+        )
+    }
+
+    /// `FS_ConditionalRestart` and `CL_DownloadsComplete`'s `FS_Restart`: a download landed, the
+    /// gamestate's `fs_game` is not `current` or its iwd lists read other files than `fs` does.
+    pub fn take_reopen(&mut self, fs: &Pk3Fs, current: Option<&str>) -> bool {
         // A demo keeps the player's search path (`CL_SystemInfoChanged`).
         if self.demo.is_some() {
             return false;
@@ -1878,7 +1890,7 @@ impl Cod2Session {
             (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
             (a, b) => a.is_none() && b.is_none(),
         };
-        let reopen = fetched || !same;
+        let reopen = fetched || !same || !fs.reads_same_under(&self.server_paks());
         // The files came off the old search path.
         if reopen {
             self.weapons.clear();
@@ -2353,29 +2365,106 @@ mod tests {
     fn the_search_path_reopens_over_the_mod_and_its_download() {
         let home = tempfile::tempdir().unwrap();
         write_iwd(&home.path().join("main/iw_00.iwd"), &[("a.txt", b"a")]);
-        let fs = open_search(home.path(), None).unwrap();
+        let none = ServerPaks::default();
+        let fs = open_search(home.path(), None, &none).unwrap();
         assert_eq!(fs_game_of(&fs), None);
         assert!(fs.read("maps/mp/mp_dltest.d3dbsp").is_none());
 
         let mut s = session_on("\\sv_pure\\0", home.path(), true);
-        assert!(!s.take_reopen(None));
-        assert!(s.take_reopen(Some("veteran")));
+        assert!(!s.take_reopen(&fs, None));
+        assert!(s.take_reopen(&fs, Some("veteran")));
         s.fs_game = Some("Veteran".into());
-        assert!(!s.take_reopen(Some("veteran")));
+        assert!(!s.take_reopen(&fs, Some("veteran")));
         s.fs_game = Some("mods/vet".into());
-        assert!(s.take_reopen(Some("vet")));
+        assert!(s.take_reopen(&fs, Some("vet")));
         let rt = home.path().join("mods/vet/rt.iwd");
         write_iwd(&rt, &[("maps/mp/mp_dltest.d3dbsp", b"IBSP")]);
         s.fetched.push(rt);
-        assert!(s.take_reopen(Some("mods/vet")));
-        assert!(!s.take_reopen(Some("mods/vet")));
+        assert!(s.take_reopen(&fs, Some("mods/vet")));
+        assert!(!s.take_reopen(&fs, Some("mods/vet")));
 
-        let fs = open_search(home.path(), s.fs_game()).unwrap();
+        let fs = open_search(home.path(), s.fs_game(), &none).unwrap();
         assert_eq!(fs_game_of(&fs).as_deref(), Some("mods/vet"));
         assert_eq!(
             fs.read("maps/mp/mp_dltest.d3dbsp").as_deref(),
             Some(&b"IBSP"[..])
         );
+
+        write_iwd(&home.path().join("main/z.iwd"), &[("b.txt", b"old")]);
+        let new = home.path().join("main/z.0000beef.iwd");
+        let new = write_iwd(&new, &[("b.txt", b"new")]);
+        let fs = open_search(home.path(), None, &none).unwrap();
+        let mut s = session_on(&format!("\\sv_referencedIwds\\{new}"), home.path(), true);
+        assert!(s.take_reopen(&fs, None), "the server's copy");
+        let fs = open_search(home.path(), None, &s.server_paks()).unwrap();
+        assert_eq!(fs.read("b.txt").as_deref(), Some(&b"new"[..]));
+        let next = format!("\\sv_referencedIwds\\{new} 5");
+        let mut s = session_on(&next, home.path(), true);
+        assert!(!s.take_reopen(&fs, None), "another level's list");
+    }
+
+    /// The updated file lands beside the old iwd; a pure path leaves the mod's loose files off.
+    #[test]
+    fn cod2_live_an_updated_mod_iwd_wins_over_the_old_one() {
+        use vcod_server::cod2::{Cod2Config, Cod2Server};
+        let Some(stock) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let install = home_of(&stock).unwrap();
+        let home = tempfile::tempdir().unwrap();
+        crate::harness::link_dirs(&install, home.path(), &["main"]);
+        for (version, pure) in [("0", "0"), ("1", "0"), ("1", "1")] {
+            let base = tempfile::tempdir().unwrap();
+            crate::harness::link_dirs(&install, base.path(), &["main"]);
+            let game = base.path().join("mods/test");
+            write_iwd(
+                &game.join("z_test.iwd"),
+                &[("vcod/f.txt", version.as_bytes())],
+            );
+            let fs = Pk3Fs::open_iwd(&base.path().join("main"), Some(&game)).unwrap();
+            let mut sv = Cod2Server::new(
+                Cod2Config {
+                    map: "mp_toujane".into(),
+                    gametype: "dm".into(),
+                    hostname: "mod".into(),
+                    max_clients: 4,
+                    gametype_script: None,
+                },
+                7,
+                Instant::now(),
+            );
+            sv.exec_default_cfg(&fs);
+            sv.set_cvar("sv_pure", pure);
+            sv.set_cvar("fs_game", "mods/test");
+            sv.set_cvar("fs_basepath", &base.path().to_string_lossy());
+            sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+            let root = home.path().to_path_buf();
+            let client = move |addr: std::net::SocketAddr| {
+                let fs = open_search(&root, None, &ServerPaks::default()).unwrap();
+                let opts = ConnectOpts {
+                    name: "joiner".into(),
+                    home: Some(root.clone()),
+                    allow_download: true,
+                    www_download: false,
+                    ..ConnectOpts::default()
+                };
+                let s = Cod2Session::connect(&addr.to_string(), &opts, Duration::from_secs(60))
+                    .unwrap();
+                let mut app = crate::tests::bare_app_on(fs);
+                (app.game_dir, app.mod_dir) = (root.clone(), "main".into());
+                std::fs::write(root.join("mods/test/loose.txt"), "").unwrap();
+                let client = crate::cod2_client::Cod2Client::new(Some(Box::new(s).pump()));
+                app.session = crate::session::Session::Cod2(Box::new(client));
+                app.session.finish_pump();
+                app.reopen_cod2_fs().unwrap();
+                let read = app.fs.read("vcod/f.txt");
+                (read, app.fs.contains("loose.txt"))
+            };
+            let (read, loose) = crate::harness::run_held(&mut sv, client, |_, _, _| true);
+            let case = format!("version {version}, sv_pure {pure}");
+            assert_eq!(read.as_deref(), Some(version.as_bytes()), "{case}");
+            assert_eq!(loose, pure == "0", "{case}");
+        }
     }
 
     #[test]

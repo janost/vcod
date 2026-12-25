@@ -2177,7 +2177,9 @@ spectator for 10-25 s each.
 - Paks match by checksum, with retail's `<name>.%08x.pk3` name when a
   same-named pak is in the way, and a pure server's `sv_paks` limits the
   search path (`cod11-server-handshake.md`, "Pak checksums and pure
-  servers").
+  servers"). That name sorts under the old pak's, so on an unpure path
+  retail reads the old one. INFERRED (from the sort). vcod keeps the one
+  `sv_referencedPaks` lists (`pk3::ServerPaks`).
 - A server's `fs_game` rebuilds the front end off the new search path at
   the gamestate, so Esc in that game opens the mod's menus, and the mod's
   `ui_mp/menus.txt` decides which files load.

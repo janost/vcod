@@ -84,8 +84,8 @@ impl App {
     }
 
     /// `FS_ConditionalRestart` / `FS_Restart`: the search path over the gamestate's `fs_game` (also
-    /// set as the cvar, as `CL_SystemInfoChanged` sets it) and whatever its downloads landed,
-    /// before the map loads.
+    /// set as the cvar, as `CL_SystemInfoChanged` sets it), its iwd lists and whatever its
+    /// downloads landed, before the map loads.
     pub(crate) fn reopen_cod2_fs(&mut self) -> Result<()> {
         let Some(s) = self
             .session
@@ -94,16 +94,16 @@ impl App {
         else {
             return Ok(());
         };
-        if !s.take_reopen(self.fs_game.as_deref()) {
+        if !s.take_reopen(&self.fs, self.fs_game.as_deref()) {
             return Ok(());
         }
-        let game = s.fs_game().map(str::to_string);
+        let (game, lists) = (s.fs_game().map(str::to_string), s.server_paks());
         log::info!(
             "cod2: search path opened again, fs_game {:?}",
             game.as_deref().unwrap_or("")
         );
         self.shell.force("fs_game", game.as_deref().unwrap_or(""));
-        self.reopen_search_path(game, None)?;
+        self.reopen_search_path(game, lists)?;
         if let Some(c) = self.session.cod2_mut() {
             c.search_path_reopened();
         }

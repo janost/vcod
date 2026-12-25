@@ -72,9 +72,23 @@ outside the list on an unpure path sets the fake checksum (0x422a68..
 0x422a82, `rand() + 1` into 0xb1a5c4), as CoD1's does
 (cod11-server-handshake.md, "Loose files"). VERIFIED (the instructions).
 `FS_ListFilteredFiles` lists a directory on a pure path only for a caller
-that asks (0x423d60..0x423d7e). VERIFIED (the instructions). vcod reads every
-loose file, as no CoD2 search path of its is pure (`pk3::Pk3Fs`, the
-`Cod2` rule); `open_iwd_stock` reads none.
+that asks (0x423d60..0x423d7e). VERIFIED (the instructions). vcod: the
+`Cod2` rule of `pk3::Pk3Fs`; `open_iwd_stock` reads no loose file.
+
+Iwds on a pure path, the same function: a non-localized iwd that holds the
+name gives it only when 0x4219e0 finds its checksum (`iwd+0x304`) among the
+server's (0xb1b6d8, `fs_numServerIwds` of them, any iwd while that is 0);
+the walk goes on past one that does not (0x422955..0x422973). When nothing
+else holds the name the game drops with `EXE_UNPURECLIENTDETECTED\x15\n%s`
+and the last such iwd's path (0x42292a..0x42293a, the string 0x5a5b64).
+VERIFIED (the instructions, the string). vcod leaves such an iwd off the
+search path and does not model the drop, as for UO
+(cod11-server-handshake.md, "Loose files").
+
+An updated iwd is saved beside the old one as `<name>.<checksum>.iwd`
+(cod2-protocol.md 11.5), which sorts under `<name>.iwd`, so on an unpure path
+retail reads the old one. INFERRED (from `iwdsort` and the insert). vcod
+keeps the one `sv_referencedIwds` lists (`pk3::ServerPaks`).
 
 ## 2. The `.iwi` header
 

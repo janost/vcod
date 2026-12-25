@@ -94,6 +94,17 @@ pub(crate) fn since(t: Instant) -> Duration {
     clk_now().saturating_duration_since(t)
 }
 
+/// `root`'s `dirs`, the install's own.
+#[cfg(test)]
+pub(crate) fn link_dirs(install: &std::path::Path, root: &std::path::Path, dirs: &[&str]) {
+    for d in dirs {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(install.join(d), root.join(d)).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_dir(install.join(d), root.join(d)).unwrap();
+    }
+}
+
 /// What [`serve`] runs a game's in-process server through.
 #[cfg(test)]
 pub(crate) trait Held {

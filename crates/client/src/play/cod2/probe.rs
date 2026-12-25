@@ -264,9 +264,9 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
     };
     let mut s = Cod2Session::connect(addr, &ConnectOpts::new(name, fs), Duration::from_secs(15))?;
     let reopened;
-    let fs = match (s.take_reopen(fs_game_of(fs).as_deref()), home_of(fs)) {
+    let fs = match (s.take_reopen(fs, fs_game_of(fs).as_deref()), home_of(fs)) {
         (true, Some(home)) => {
-            reopened = open_search(&home, s.fs_game())?;
+            reopened = open_search(&home, s.fs_game(), &s.server_paks())?;
             println!(
                 "cod2: search path opened again, fs_game {:?}",
                 s.fs_game().unwrap_or("")
