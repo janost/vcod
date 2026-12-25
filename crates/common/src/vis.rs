@@ -1169,17 +1169,6 @@ impl WorldVis {
         }
     }
 
-    /// Every soup the listed cells' trees and cull groups hold, unculled:
-    /// the most a walk that reaches those cells can mark.
-    pub fn cell_soups(&self, cells: &[bool]) -> Vec<bool> {
-        let mut vis = self.empty_visible();
-        let all = Frustum { planes: Vec::new() };
-        for (ci, _) in cells.iter().enumerate().filter(|&(_, &on)| on) {
-            self.mark_cell(ci, &all, &mut vis);
-        }
-        vis.soups
-    }
-
     /// The cell's AABB tree and cull groups under `frustum`
     /// (`R_AddVisibleSurfacesInCell`).
     fn mark_cell(&self, cell: usize, frustum: &Frustum, vis: &mut Visible) {

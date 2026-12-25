@@ -271,11 +271,8 @@ The scripts under `tools/` no other section names:
 | `cod4_perf.py` | Summarizes a `VCOD_FRAME_PROFILE` file or `cod4_perf.sh`'s output (Performance, below) |
 | `bsp_append_entities.py`, `bsp_worldspawn_key.py` | Copy a CoD1 `.bsp` with entities appended or a worldspawn key added, the bytes `vcod_common::testing`'s `bsp_with_*` builds |
 | `bsp_split_areas.py` | Copy a CoD1 `.bsp` with the open leafs under one node's front child moved to area 1, the bytes `vcod_common::testing::bsp_splitting_areas` builds |
-| `efx_chains.py` | A census of the stock `.efx` chaining keys (`efx-grammar.md`) |
 | `pair_sweep.py` | Pairs a `--probe-sweep` run's hits with the labels the server logged |
-| `cod4_handshake_probe.py` | Walks retail `cod4_lnxded` through the handshake and logs each datagram (`cod4-handshake.md`) |
 | `udp_relay.py` | The UDP relay `offlan_capture.sh` runs |
-| `reflow_md.py` | Rewraps a doc's prose to 78 columns in place |
 | `cod1_retail_demo.sh` | Records a demo with vcod against vcod-server and plays it in the build's retail client under Wine (1.1's or 1.5's `CoDMP.exe`, UO's `CoDUOMP.exe`), or plays `DEMO=<file.dm_N>`; fails without retail's `timedemo` line or on a drop, and counts the cgame's event-leak lines (`cod11-demos.md` 9.4). `COD_DIR=<1.1 install> tools/cod1_retail_demo.sh`, or `COD_DIR=<1.5/UO paks> COD_EXE_DIR=<1.5/UO install> tools/cod1_retail_demo.sh 1.5\|uo`, about 80 s; needs Wine and `kwin_wayland` (`docs/dev/retail.md`, "The CoD1 Windows clients") |
 
 `cod4_perf.sh` and `cod4_soak.sh` serve the other games too (`GAME=cod1`,
@@ -396,7 +393,7 @@ its doc comment says what it reads and which env vars drive it.
 
 | Test | Area | Doc |
 |---|---|---|
-| `recover_game_seed`, `recover_spread_seed`, `recover_rocket_seed` | CoD4 and CoD2 seed searches | their doc comments |
+| `recover_game_seed` | the CoD4 seed search | its doc comment |
 | `leaf_order_census` | CoD1 leaf walk order (`LEAF_MAPS`, `LEAF_SAMPLES`) | bsp-ibsp59-format.md |
 | `stock_sun_keep`, `regional_sun_keep` | CoD1 sun keep | cod11-light-grid-and-leaf-lights.md 12 |
 | `client_tools cod2_cull_profile`, `cod2_cell_walks_draw_alike` (lavapipe), `cell_walks_side_by_side` (`vcod-cod2`) | CoD2 cell walk (`VCOD_PROFILE_MAPS`) | cod2-client-perf.md 8, 9 |
@@ -410,10 +407,6 @@ and panics with that line when run without it.
 |---|---|---|---|
 | `cod4_browser_against_a_named_server` | `COD4_BROWSER_SERVER=ip:port` (and `COD4_BROWSER_BROADCAST`) | the CoD4 browser's Local and Server Info lists against one server, retail in its namespace | `play/cod4_menus/browser.rs` |
 | `bench_the_pose` | `SKEL_BENCH=1` | the CoD2 skeleton walk and build times (`COD2_DIR`) | `cod2/tests/skel_ab.rs` |
-| `cull_census` | `CULL_CENSUS=<map>` (`CULL_OLD`, `CULL_TURN`) | CoD4 culled triangles over the spawn views | `cod4/tests/cull_census.rs` |
-| `cull_census_view` | `CULL_VIEW=<spec>` | the same for one view | `cod4/tests/cull_census.rs` |
-| `cull_techsets` | `CULL_TECHSETS=<map>` | triangles and batches by techset (cod4-client-perf.md 21) | `cod4/tests/cull_census.rs` |
-| `cull_draws` | `CULL_DRAWS=<map>` (`CULL_DRAWS_VIEWS`) | 1.7's draw surface count over the views | `cod4/tests/cull_census.rs` |
 | `an_env_named_capture_reencodes` | `COD4_REENCODE=<capture>` | any capture through the reencode gate | `cod4/tests/net_decode.rs` |
 | `spawn_sweep` | `VIS_RAYS=<map>` | CoD4 visibility rays from the spawns | `cod4/tests/vis_rays.rs` |
 | `wire_capture_from_env` | `WIRE_GT_DIR=<dir>` (`WIRE_MAP`, `WIRE_GT`, `WIRE_SEED`, `WIRE_KILL`) | a CoD2 wire capture outside the fixtures through the wire gate (cod2-protocol.md) | `server/src/cod2/wire_ab.rs` |

@@ -60,12 +60,9 @@ confirmed on 1.7.
   menu (`menuDef_t` +160), and, with no fullscreen menu up, every visible
   loaded menu off the stack first. INFERRED. vcod paints
   the stack only (`ScriptMenus::drawn`), over black.
-- vcod keeps one stack for the front end and the server's menus in a
-  game alike (`ScriptMenus::push_open`, `close_named`); a server's `t`
-  starts a fresh one with its menu, and `u`, `L` and a `disconnect` clear
-  it (cod4-handshake.md 12.4). Its `close_all` runs each open menu's `onClose` bottom up and
-  leaves nothing open, the menus those scripts opened included; retail's
-  load-order walk can leave one a script opened up.
+- vcod keeps one stack for the front end and the server's menus in a game
+  alike. Its `close_all` leaves nothing open; retail's load-order walk can
+  leave a menu up that an `onClose` script opened.
 - `UI_SetActiveMenu(UIMENU_MAIN)` opens `main`, then `error_popmenu` over
   it when `com_errorMessage` is set and is not `;`. INFERRED. vcod closes every menu first
   (`Cod4Front::open_main`).
@@ -217,39 +214,15 @@ confirmed on 1.7.
   1024x768 and `r_aaSamples` 4 with every effect on. INFERRED (the
   wildcards matched by hand).
 - vcod has no autoconfigure: no `com_recommendedSet`, `sys_*` or
-  `setRecommended`, at start or on a profile change. Its CoD4 defaults
-  match the top rows' picks for the dvars it reads (`ragdoll_enable`,
-  `r_lodScaleRigid`, `r_lodBiasRigid`, `r_drawWater`, `sm_enable`,
-  `r_zFeather`, `r_glow_allowed`, `r_distortion`, `r_dof_enable`,
-  `r_specular`, `r_dlightLimit`) but not `r_aaSamples`, which vcod keeps
-  at the registered 1 for its cost (cod4-client-perf.md 19), or `r_mode`,
-  which vcod's window owns. Porting the check would turn MSAA on for a
-  new profile; that is left for a decision.
-- vcod runs those scripts as written (`play::cod4_menus::front`): the
-  list is `players/profiles/`' directories (`front::profile_list`, feeder
-  24, `player_profile`'s list; VERIFIED, the walk's `feeder`), a pick
-  sets `ui_playerProfileSelected`, create and delete make and remove the
-  directory, and a load hands the client `front::Request::LoadProfile`.
-  The client (`cod4_front::change_profile`) takes 1.7's order: it writes
-  `active.txt`, puts every cvar with a flag (archived, userinfo, cheat,
-  latched) back to its default through the console's set
-  (`Shell::reset_cvars`), runs `default_mp.cfg` and `language.cfg` off
-  the iwds, then the profile's `vcod_mp.cfg`, else its `config_mp.cfg`,
-  gives `name` the profile's name when it has no config or an empty
-  `name`, writes `vcod_mp.cfg` there at once, reloads the stats and runs
-  `snd_restart` when a latched cvar is left pending
-  (`cod4_profile_change_resets_then_runs_the_default_configs`). A file
-  that is not UTF-8 (1.7's config with a Latin-1 name) reads as Latin-1,
-  one char a byte. vcod's flags are fewer than 1.7's, so a 1.7 dvar
-  flagged only in ways vcod does not record is reset there and kept
-  here, and a value set on the command line keeps it (vcod's). The front
-  end has no connection to drop. With no profile on disk the main menu
-  asks for one as 1.7's does; vcod has no stand-in profile. A deleted
-  profile that held the config sends the config back to
-  `main/vcod_mp.cfg` until another loads. Create, delete and load
-  refuse a name that is not one plain directory name (a separator, `.`,
-  `..`, a `:`), and load takes only a listed name (the file field cannot
-  type one).
+  `setRecommended`. Its CoD4 defaults match the top rows' picks for the dvars
+  it reads but not `r_aaSamples`, which stays at the registered 1 for its cost
+  (cod4-client-perf.md 19), or `r_mode`, which vcod's window owns.
+- vcod's profile change (`cod4_front::change_profile`) takes 1.7's order. Its
+  flags are fewer than 1.7's, so a 1.7 dvar flagged only in ways vcod does not
+  record is reset there and kept here, and a value set on the command line
+  stays. A deleted profile that held the config sends the config back to
+  `main/vcod_mp.cfg` until another loads. Create, delete and load refuse a
+  name that is not one plain directory name.
 - vcod's config for a CoD4 install with an active profile is
   `players/profiles/<name>/vcod_mp.cfg`, read from 1.7's `config_mp.cfg`
   there until vcod has written its own; with none, `main/vcod_mp.cfg`.
@@ -300,12 +273,6 @@ confirmed on 1.7.
   VERIFIED (`menu_dump`). vcod (`ScriptMenus::stat_set`) stores the same
   ranges, checks 200..249 as 4.1 says, and refuses the rest with the
   message and no drop.
-- vcod's front end reads the active profile's `vcod_mpdata` each time the
-  main menu comes up and when a profile loads or is deleted
-  (`Cod4Front::reload_stats`), a fresh profile's block without one, and
-  writes a `statset` back to it two seconds on or as a join starts. A
-  game's `N`s reach the same file (cod4-netfields.md 10.2).
-  Gate: `cod4_front_create_a_class_unlocks_off_the_profiles_stats`.
 
 `main_text`'s `onOpen` runs `selectStringTableEntryInDvar
 mp/didyouknow.csv 0 didyouknow`. VERIFIED (the walk). vcod picks the row
@@ -413,22 +380,9 @@ a stock class's template. VERIFIED (`menu_dump ui_mp`, 290 menus).
   flags 1. VERIFIED. 0x56d0a0 registers the string dvar archived.
   INFERRED (`Dvar_RegisterString`'s arguments).
 
-vcod (`play::cod4_menus::cac`, `vcod_cod4::scriptmenu::Cmd`): the three
-commands, `statset`'s check, `setFromLocString` and `uploadstats` as
-above, each `Com_Error` logged with its message and the stat left
-alone, no drop. `updategamerprofile` is not run; `closemenu` is not run
-(only `saving_popup`, which no menu opens, runs it). `uploadstats`
-writes `vcod_mpdata` at the next frame, in the front end and in a game.
-`customclass1`..`5` are vcod's archived cvars (the config keeps the
-names); a profile loaded with no stats file takes the `CLASS_SLOT<n>`
-names once. The server reads the class off the stats the join sent
-(cod4-gsc.md 7.3). Gates:
-`cac::tests` (each command and refusal),
-`cod4_front_create_a_class_picks_reach_the_profile` (the editor's
-picks, the new marks, the file, the page drawn again) and
-`cod4_front_create_a_class_spawns_with_its_picks` (vcod-server's
-`custom1` spawns with the AK-47, the perk and the flash grenade the
-editor picked).
+vcod logs each `Com_Error` with its message and leaves the stat alone, with no
+drop. It does not run `updategamerprofile`, nor `closemenu` (only
+`saving_popup`, which no menu opens, runs it).
 
 ## 5. Start New Server
 
@@ -445,13 +399,9 @@ editor picked).
   zone walk). vcod keeps the server settings in the UI's table with no
   value until typed; retail's fields show the dvars' registered values.
   INFERRED (`Item_TextField_Paint` reads the dvar).
-- vcod has no listen server: the request (`front::Request::StartServer`)
-  starts `vcod-server --game cod4 <map> --gametype <gametype> --set
-  dedicated=<n>` beside `vcod`, with each settings dvar that has a value,
-  its output in `vcod-server.log` beside the config, as CoD1's and CoD2's
-  front ends do (`frontend::create`). Dedicated No (0) joins it once it
-  answers `getinfo`; LAN and Internet leave the client in the menu.
-  Leaving the game stops a server the client joined this way.
+- vcod has no listen server: Start New Server runs `vcod-server` as a child
+  and joins it once it answers `getinfo` when Dedicated is No (0). Leaving the
+  game stops a server the client joined this way.
 
 ## 6. Mods
 
@@ -476,12 +426,8 @@ editor picked).
   the file name from it and `mpdata` (0x6f5c64, through 0x4faf90), or
   `mpdata` alone for an empty one. VERIFIED (the disassembly); that
   0xcb199a4 is the `fs_game` dvar is INFERRED (the compare's use).
-- vcod loads the profile's `vcod_mpdata` under the `connectResponse`'s
-  `fs_game` before the stats packets, and the session writes back there:
-  the file the main menu reads after the game, once the systeminfo has
-  set `fs_game`. A `fs_game` that would leave the profile keeps the
-  menu's file. VERIFIED on ours
-  (`play::cod4::tests::join::cod4_live_a_modded_server_reads_the_mods_stats`).
+- In vcod a `fs_game` that would leave the profile keeps the menu's stats
+  file.
 
 ## 7. Joins, games and errors
 
@@ -509,18 +455,10 @@ editor picked).
   on the connect screen retail's Esc does not leave the server: the
   console's `disconnect` does.
   INFERRED.
-- vcod's Esc on the connect screen calls the join off, and so does the
-  console's `disconnect` (`App::cancel_cod4_join`): the worker's reads
-  fail at once (`conn::Join::cancel`, `conn::Cancelled`), its socket
-  closes, and the main menu comes back with no error. The Esc is vcod's
-  own; retail's waits out the join. A join past its gamestate (the map
-  loading) says `disconnect` at once, the load behind it running out
-  unheard, and the server frees the slot; one cancelled before it leaves
-  the slot to the server's timeout, since `disconnect` rides a message
-  keyed off the gamestate. Quitting vcod does the same (`Loader::leave`).
-  Gates: `cod4_connect_cancel_ends_a_join_to_a_silent_server`,
-  `cod4_connect_cancel_after_the_gamestate_frees_the_server_slot`
-  (vcod-server on loopback).
+- vcod's Esc on the connect screen calls the join off, which is its own:
+  retail's waits out the join. A join cancelled before its gamestate leaves
+  the slot to the server's timeout, since `disconnect` rides a message keyed
+  off the gamestate.
 - In a game Esc opens `g_scriptMainMenu` (cod4-hud.md 12.5). Leave Game's
   Yes runs `disconnect`, which leaves the server for the main menu.
 - A server's drop (`w`, an out-of-band `disconnect`, the timeout) or a map
@@ -577,14 +515,6 @@ editor picked).
   `music_mainmenu_mp` are in `localized_code_post_gfx_mp`'s alias lists.
   VERIFIED (the zone's strings). The music's file is on the iwds'
   search path. VERIFIED (`cod4_front_plays_its_menu_sounds_and_music`).
-- vcod builds the front end's alias table from `code_post_gfx_mp`,
-  `localized_code_post_gfx_mp` and `ui_mp` (and a mod's `mod.ff`), their
-  loaded sounds on the search path's overlay (`HudAssets::load_front`),
-  each time the front end comes up over a game's table. A `play` plays
-  its alias at the listener (`AudioSystem::play_local`); the topmost
-  drawn menu's `soundName` (`ScriptMenus::music`) runs on the music slot,
-  started again whenever the slot is idle, and stopped once no drawn menu
-  names one or a game starts.
 
 ## 9. The Options pages
 
@@ -798,16 +728,9 @@ row gives. vcod registers them on a CoD4 install
   per-picmip file size). VERIFIED (the disassembly). The stock iwds hold
   252 images flagged `NOPICMIP` alone, mipmapped and 32 or more a side
   (`blackhawk_body_color` among them).
-- vcod registers the four at those defaults, `r_picmip` no longer
-  latched, and `r_applyPicmip` rebuilds the renderer when the levels
-  moved, as a `vid_restart` that moves an image setting does
-  (`App::apply_picmip`); a `vid_restart` reads them too. Automatic
-  writes 0, 0, 0 back: vcod reads every machine as 1.7's top tier. The
-  world's colour maps drop `r_picmip` levels, its normal and specular
-  maps `r_picmip_bump` and `r_picmip_spec`, under the `.iwi` header's
-  refusal (`texture_settings::iwi_picmip`); detail maps none. Models keep
-  every level. A block-compressed map loses its top levels; a bitmap one
-  is halved by vcod's box filter where 1.7 reads the file's smaller level.
+- vcod counts every machine as 1.7's top tier, so Automatic writes 0, 0, 0
+  back. Where 1.7 reads a bitmap file's smaller level, vcod halves it with its
+  own box filter.
 - `r_texFilterAnisoMin` (0x629ff0: an int, default 1, range 1 to 16,
   flags 1, "Minimum anisotropy to use for texture filtering (overridden
   by max)") and `r_texFilterAnisoMax` (0x629f6a: an int, default 16,

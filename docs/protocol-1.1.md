@@ -230,8 +230,6 @@ Q3's caps, in 1.1d and UO alike (VERIFIED decompile, `cod_lnxded` 0x80908b0, `co
 - The link keeps the first 16 clusters among the listed leafs, repeats included (`MAX_ENT_CLUSTERS`, the 0x10 break). When it stops on the 16th it stores the last leaf's cluster as `lastCluster`, else 0.
 - The snapshot test (UO 0x8096b97) tries the 16 against the viewer's PVS row. With none seen and `lastCluster` non-zero it scans cluster numbers from the 16th up to `lastCluster`: stopping on a seen cluster below `lastCluster` sends the entity, stopping on `lastCluster` itself hides it, running past it sends it. So an entity past 16 clusters is hidden only when `lastCluster` is the first seen number of the range.
 
-vcod: `mapworld::Visibility::link_clusters` and `link_visible` (`crates/common/src/mapworld.rs`).
-
 The walk's side test is Q3's x87 `BoxOnPlaneSide`, which objdump reads where Ghidra does not: `cod_lnxded` 1.1d 0x80c8634, 1.5b 0x80d5f94, `coduo_lnxded` 0x80cb294. VERIFIED, the instructions: it jumps on the plane's sign bits (`+0x11`, a table of eight arms) to sum the box's two corners along the normal on the x87 stack, compares the first against `dist` (`+0xc`) and adds 1 unless it is below, then adds 2 when the second is below (0x80c87e9..0x80c8802). There is no axial case, and the leaf walk calls it on every node with no type check (1.1d 0x8053e1d, 0x8054006, 0x80541a6; 1.5b 0x805760a; UO 0x805743e). The sign bits are set for a normal component below 0 (1.1d's plane loader, 0x804af70..0x804af8c, and `SetPlaneSignbits` 0x8067204). INFERRED, off those: the farthest corner at or past the plane puts the box in front and the nearest strictly short of it puts it behind, an axial plane included. A box whose high side lies on an axial plane is on both sides, where Q3's C version (`p->dist >= emaxs` gives the back only) is not. vcod's `mapworld::box_on_plane_side` takes the sums in f64.
 
 1.5 and United Offensive add a broadcast time and a fog cull to this test (`docs/research/cod15-protocol-diff.md` 15).
@@ -365,8 +363,6 @@ Areas:
 - An entity's two areas are the first area its link's leafs carry and the last other one (UO `SV_LinkEntity` `0x8099dee`).
 - Every stock 1.1 MP map's leafs carry area -1 or 0. UO's mp_berlin, mp_ponyri, mp_rhinevalley and mp_uo_stanjel and 1.5's mp_bocage have small leaf groups in areas 1 to 7 (VERIFIED, lump 21). VERIFIED, lumps 21 and 28 of every MP map in the UO install and 1.5's `main/` (`crates/common/tests/area_census.rs`, 2026-11-15): none of those leaf groups shares a cluster with an area-0 leaf, and no PVS row joins one of their clusters to an area-0 cluster in either direction (mp_berlin's area 1 is one leaf in cluster 721, whose row sees only itself). INFERRED, off rule 6 above: on a stock map the area test sends nothing the PVS test does not, since an entity linked only in a small area's leafs is out of every area-0 eye's PVS anyway, and one whose box also reaches an area-0 leaf carries area 0 in its pair; only a broadcast entity (rule 5) skips both. So no stock spot can measure the area test apart from the PVS's.
 
-vcod-server ports both tests (`world::Viewer`, `mapworld::LinkClusters::areas`) and the floods (`Visibility::areas_connected`, `adjust_area_portal`).
-
 #### What links an entity, out of the game module
 
 `game.mp.i386.so` keeps its symbols, so the callers can be counted. VERIFIED: `trap_LinkEntity` (`0x63a40`, engine syscall `0x32`) has 65 call sites in 51 named functions.
@@ -439,8 +435,6 @@ Retail does not send a server command when it is issued. `SV_AddServerCommand` (
   - VERIFIED live, the same probe. One frame of `setClientCvar("sq_a", 1)`, `("sq_a", 2)`, `("sq_b", 1)`, `("sq_c", 1)`, two `iprintln("sq dup")`, two `closeMenu()`, `("sq_d", 1)`, `iprintln("sq between")`, `("sq_d", 2)` arrived as `v sq_a "2"`, `v sq_b "1"`, `v sq_c "1"`, `f "sq dup"` twice, one `u`, `f "sq between"`, `v sq_d "2"`. `("sq_a", 3)` and `("sq_a", 4)` half a second apart both arrived.
 - **Overflow.** VERIFIED: `0x808b7ea` compares `reliableAcknowledge` with `reliableSequence - 65`. On equality it prints the queue (`===== pending server commands =====`), calls `0x8087880` with `EXE_SERVERCOMMANDOVERFLOW` (`0x80d58c2`) and stores `w "EXE_SERVERCOMMANDOVERFLOW"` (`0x80d58dc`) in the slot. VERIFIED: `0x8087880` writes its argument to `client_t + 0x8` when the state is not 1 and that field is still 0. INFERRED: a drop deferred to later in the frame, so the client is dropped once a 65th unacked command would overwrite the oldest, and its last message carries the notice. vcod drops at once (`Queued::Overflow` in `send_server_command`), through the same zombie path as any drop, so the notice still rides the zombie's messages.
 
-vcod's server queues the same way and flushes the queue with each snapshot and gamestate.
-
 ### map_restart and sv_serverid
 
 `sv_serverid` is one byte with two fields:
@@ -491,7 +485,7 @@ byte  data[chunkLen]
 
 Field tables are arrays of `{ char *name; int offset; int bits }` (12 bytes per entry on i386), Q3's `netField_t`. The 1.1 binary is stripped but keeps every field-name string, so the tables come back by finding the name pointers in `.data` and walking the 12-byte stride: 59 entity fields (table at `0x080d1760`) and 103 playerState fields (table at `0x080d229c`). Wire order is array order; never sort them.
 
-`bits == 0` is a float field; a positive `bits` is an integer width. The playerState table also has negative widths (`-16`, `-8`). They are not sign flags: CoD 1.1 reads them as plain unsigned of width `|bits|` (`read_delta_playerstate` `0x807e2f0`, integer read at `0x807e5d7`, no `sar`). `weaponTime` (`-16`) written as `0xffff` reads back `65535`. Take the absolute value and read unsigned.
+`bits == 0` is a float field; a positive `bits` is an integer width. The playerState table also has negative widths (`-16`, `-8`). They are not sign flags: CoD 1.1 reads them as plain unsigned of width `|bits|` (`read_delta_playerstate` `0x807e2f0`, integer read at `0x807e5d7..0x807e70a`, no `sar`). `weaponTime` (`-16`) written as `0xffff` reads back `65535`. Take the absolute value and read unsigned.
 
 The binary has two incompatible bit-field codings that agree below 8 bits and part at 8 and above: one for entity numbers and small counts, and `read_packed_bits` (`0x807cb03`) for delta field values. Use the one the engine uses at each site, or the first wide field desyncs.
 
@@ -604,8 +598,6 @@ Which array an element lands in, and which client gets it, `HudElem_UpdateClient
 `SpectatorClientEndFrame` makes the same call with only `ps+0x5A8` selected (0x408bc, argument 2), right after copying the followed player's whole playerstate, so a following spectator inherits the archived half and gets its own unarchived one. VERIFIED, the call. INFERRED, off those two call sites: that is what `archived` means.
 
 The count is the leading run of records with a non-zero `type` in the array being written, capped at 31 (0x807cd8e), and the reader clears every element past the count (`bzero` at 0x807d0e9) instead of keeping it from the base. VERIFIED. A destroyed element leaves the screen by the array being rebuilt from the top and the count dropping. Per element the writer picks the index of the last field that differs from the base, 0 when none does, so an unchanged element still costs its 5 bits and one clear change bit (0x807ce85). VERIFIED. The block's single gate is one `memcmp` over both arrays at once, which are contiguous (0x1b20 bytes from `ps+0x5A8`, 0x807e233). VERIFIED.
-
-**As implemented.** `crates/common/src/net/msg.rs` decodes block 5 into `PsArrays::hud_archived` and `hud_current`, each a `Vec<HudElem>` of 28 raw field values in the wire order above, and re-encodes it with the same gate, count and last-changed rules. `crates/server/src/game/wire.rs`'s `hud_elems` is the filter `HudElem_UpdateClient` runs, over `crate::game::entity::HudState` plus the element's script fields. The `fadeOverTime`, `scaleOverTime` and `moveOverTime` methods (`crates/server/src/game/builtins/hud.rs`) fill entries 20..25 and 28..33.
 
 ##### A decoded frame
 
@@ -751,7 +743,7 @@ The `from` cmd the first usercmd of a message decodes against is not the last cm
 
 What that costs a client that chains from its own last sent cmd, measured 2026-09-05 with `--net-probe --save-ads` against retail: the sight release went out once as a full-branch cmd and lowered the fraction for one step (`1.0` to `0.96`). Every compact cmd after it, carrying no upper button bits, took the base's `0x10` off the still non-zero fraction and raised the sight again. With the full branch forced on every cmd the fraction ramped to 0 over the weapon's `adsTransOutTime` exactly. VERIFIED, both runs. vcod's writer therefore always sends the full branch with the absolute serverTime (`write_delta_usercmd`, `crates/common/src/net/msg.rs`).
 
-vcod's server still decodes against the last cmd it received (`parse_move`, `crates/server/src/server/client_msg.rs`). That matches retail's base whenever the playerstate says what the last cmd asked for, which is every case measured: a retail client that holds or releases the sight, changes stance or leans sends the full branch until its predicted state catches up, and by then the stored cmd and the state agree. It would not agree after a state the server changed on its own, such as a `delta_angles` rewrite outside a spawn (`setPlayerAngles`) or a stance the script forced.
+vcod's server decodes against the last cmd it received (`parse_move`). The two bases agree in every case measured, but would differ after a state the server changed on its own, such as a `delta_angles` rewrite outside a spawn (`setPlayerAngles`) or a stance the script forced.
 
 The same loop validates the weapon byte: after each decode it calls game export 14 with `cmd.weapon` (`0x80870f8`) and, when that returns 0, overwrites the byte with `ps.weapon` (`0x8087104`-`0x808710a`). VERIFIED, the call and the store; what export 14 tests is not read.
 
@@ -849,8 +841,6 @@ The vcod client predicts on the same rule. Each frame it rebuilds the sim player
 - What is left of the old error is scaled by `(cg_errordecay - (cg.time - errorTime)) / cg_errordecay`, floored at 0, the new correction added on, and `errorTime` set to the dword at `0x3020714c` (the store at `0x300298ea`), the one after `cg.time`'s `0x30207148`, which is `cg.oldTime`. INFERRED, the scaling off control flow and the two names off Q3's `cg_t` order.
 - The view (`0x300333b0`) adds the error times the same factor and drops it once the factor leaves (0, 1). INFERRED off control flow. So the ease starts a frame in, not at full strength.
 
-vcod does the same with local ms in place of `cg.time`; the clock below keeps the two within a couple of ms. The equivalence gate is `crates/server/tests/predict_ab.rs`: it steps the server's `ClientSim` and the predictor side by side through the wire codec and compares the fields prediction draws from.
-
 ## Spectator
 
 On a DM server the client auto-spawns as `GAME_SPECTATOR`; no team command is needed. Send usercmds (movement axes plus `ANGLE2SHORT` view angles) every frame. The server flies the spectator and the position comes back in the playerState. `forward = 127` moved the playerstate origin about 636 units over 2 seconds and stopped when the key stopped, the cheapest end-to-end proof the move path works.
@@ -942,7 +932,7 @@ vcod's server implements the RTCW scheme in three parts:
 
 Change the first two together: the client always subtracts `delta_angles` when it builds a cmd (`crates/common/src/net/mod.rs`), so a server that sets the delta but reads the raw cmd angle has the client compensating for an offset the server never applies, and the client walks at an angle to where it looks. The `viewangles` write is pinned by a pair of tests in `crates/server/src/spectate.rs`, one per path.
 
-A retail spectator's playerstate in the committed spectator captures also carries `bobCycle` 12, `eventSequence` 1 and `events[0]` 143 (`EV_STEP_VIEW`) with `eventParms[0]` 136: the marks of one air step like the sill step above. `crates/common/examples/snapshot_timing.rs` prints them. vcod's spectator step raises the same event and cycle (`a_spectator_steps_onto_the_sill_retail_s_did`). All four read 0 in the retail *player* captures stage 4 took (`crates/server/tests/fixtures/playerstate/*.txt`).
+A retail spectator's playerstate in the committed spectator captures also carries `bobCycle` 12, `eventSequence` 1 and `events[0]` 143 (`EV_STEP_VIEW`) with `eventParms[0]` 136: the marks of one air step like the sill step above. `crates/common/examples/snapshot_timing.rs` at commit `e4203eef5` prints them. vcod's spectator step raises the same event and cycle (`a_spectator_steps_onto_the_sill_retail_s_did`). All four read 0 in the retail *player* captures stage 4 took (`crates/server/tests/fixtures/playerstate/*.txt`).
 
 ### A spawned player's playerstate: what stage 4 settled
 
@@ -973,7 +963,7 @@ The general rule, which two vcod bugs came out of: **a field that only holds a v
 
 VERIFIED live 2026-08-28 against the retail 1.1 client, both directions. With `commandTime` clamped up to `serverTime - sv_fps_interval`, it sat 11-24 ms past the newest simulated cmd on 100% of 801 traced frames, and retail drew smooth movement with a view that juddered at snapshot rate: position was predicted while the view angles were reset from the stale snapshot 20 times a second. Reporting the true last-simulated time made `commandTime - last_simulated` exactly 0 on all 446 frames of the confirming trace, and the judder went away.
 
-The lead (`serverTime - commandTime`) is a consequence, not a target: it is however far behind the client's own clock runs. The committed captures (vcod's probe against retail) show 0-34 ms (mean 16); a retail client against vcod's server shows 63-74 ms, because a retail client runs its `serverTime` estimate behind on purpose so it always has frames to interpolate. Clamping the lead to hide that difference caused the bug. `crates/common/examples/snapshot_timing.rs` prints the capture side; `vcod-server --trace` prints the live side.
+The lead (`serverTime - commandTime`) is a consequence, not a target: it is however far behind the client's own clock runs. The committed captures (vcod's probe against retail) show 0-34 ms (mean 16); a retail client against vcod's server shows 63-74 ms, because a retail client runs its `serverTime` estimate behind on purpose so it always has frames to interpolate. Clamping the lead to hide that difference caused the bug. `crates/common/examples/snapshot_timing.rs` at commit `e4203eef5` prints the capture side; `vcod-server --trace` prints the live side.
 
 ## Clocks and rates
 
@@ -1030,8 +1020,6 @@ VERIFIED, those runs. The debug server's ticks took 3.5-6 ms (`--trace`) and its
 `CL_ReadyToSendPacket` (CoDMP.exe `0x40b940`) sends a packet every frame when `0x464be0` passes the server address, and otherwise one per `1000 / cl_maxpackets` ms. `cl_maxpackets` is clamped to 15..100, default `"30"`, archived. VERIFIED, the clamp strings at `0x568564`/`0x568550` and the registration in `CL_Init` (`0x411e60`). `0x464be0` is `Sys_IsLANAddress`: it passes loopback, `127.0.0.1` and addresses matching the table at `0x8e3c78`, the host's interfaces. INFERRED off control flow and Q3's function.
 
 Cmds are still built every frame. A packet carries every cmd since the one sent `cl_packetdup` packets before the last (`CL_WritePacket`, `0x40ba50`: `cl.cmdNumber - outPackets[(outgoingSequence - cl_packetdup - 1) & 31].p_cmdNumber`, at most 32 with the `MAX_PACKET_USERCMDS` print). `cl_packetdup` is clamped to 0..5, default `"1"`, archived. VERIFIED. So one lost packet loses nothing, and two in a row lose the first one's new cmds.
-
-vcod's client does the same (`crates/client/src/play/cmds.rs`, `CmdRing`), with `Sys_IsLANAddress`'s class match against the host's interface addresses (`vcod_common::net::lan`), as its server does.
 
 ### Simulating a bad link
 

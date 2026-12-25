@@ -129,7 +129,6 @@ are its `KNOBS` table's.
 | `VCOD_PROBE_SNAPS_AT=<secs>:<snaps>` | CoD2 probe | Changes the `snaps` userinfo mid-game. |
 | `VCOD_PROBE_REWEAPON=<weapon>`, `VCOD_PROBE_INGAME=<response>` | CoD2 probe | Answers the weapon menu, or the `ingame` menu, 17 s in (`ProbeScript`). |
 | `VCOD_PROBE_NO_BODIES`, `VCOD_PROBE_STILL` | CoD2 probe | No body prediction; no scripted movement (cod2-movement.md). |
-| `VCOD_COD2_HUD_DUMP=<prefix>`, `VCOD_COD2_HUD_AT=<secs>,...` | CoD2 probe | Writes the HUD's quads at those times as `<prefix>-<secs>.quads` for `VCOD_HUD_QUADS`. |
 | `VCOD_TICK_TRACE=<path or dir>` | `vcod-server`, `bot_match` | The tick's step log ([server-tick.md](server-tick.md#tracing-a-tick)). |
 | `VCOD_TICK_PROFILE_MS=<ms>` | `vcod-server` | Logs each tick past it with its phases and its unix start. |
 | `VCOD_BOT_THREADS=<n>` | `vcod-server`, `bot_match`, tests | The threads the bots' pass plans on, `1` serial ([server-tick.md](server-tick.md#the-bots-threads)). |
@@ -147,7 +146,6 @@ are its `KNOBS` table's.
 | `VCOD_CENSUS_MAPS`, `VCOD_CENSUS_SECS`, `VCOD_CENSUS_OUT`, `VCOD_CENSUS_FRAMES=0` | `client_tools cod2_map_census` | Its maps, time a map, output directory; no headless frame (`tools/cod2_census.rs`). |
 | `VCOD_CENSUS_VIEWS` | `renderer/cod4_draws_live.rs` | The views the joined-draws test holds byte for byte. |
 | `VCOD_PROFILE_MAPS`, `VCOD_WALK_SPAWNS=<n>` | `client_tools cod2_cull_profile`, `cod2_cell_walks_draw_alike`, `cell_walks_side_by_side` | Maps to measure; spawns a map (default 8). |
-| `VCOD_HUD_SHOT`, `VCOD_MENU_SHOT`, `VCOD_MENU_SHOT_CLICKS`, `VCOD_MENU_SHOT_WAIT`, `VCOD_HUD_QUADS`, `VCOD_UI_SHOT` | `client_tools`' CoD2 shots (`renderer/hud_shot.rs`) | Write CoD2 HUD, menu and scoreboard frames to look at; each test's doc comment says what. |
 | `VCOD_FRONT_PPM=<path>` | `cod4_front` test | Saves the drawn Start New Server frame. |
 | `VCOD_BODY_TGA`, `VCOD_LIGHTGRID_TGA`, `VCOD_PROBE_STAGE_TGA` | `cod2_light.rs` tests | Save the lit body, the light grid and the probe stage images. |
 | `VCOD_VERSION`, `VCOD_GIT_SHA` | the build (`crates/version.rs`) | The version string; its sha is `VCOD_GIT_SHA` (the nightly sets it), else `unknown`. |

@@ -1303,20 +1303,8 @@ but where marked:
     The model has no collision the trace meets.
   - Either weapon: the trace onto the thrower passing a grenade meets him
     (0.426786), so the pass entity's owner is met (record +9 0).
-- vcod: `cod4_trace::locational4` folds `entity_damage::grenade_boxes`
-  (every grenade whose `projectileModel` has collision, at its
-  `r.currentOrigin` and angles) with the script models, skipping what the
-  record skips (`combat::Pass` with the pass entity's owner off
-  `owner_num`: a missile's thrower or launching vehicle, a mantle block's
-  climber); `bulletTracePassed` skips with no owner, as `SV_TracePassed`.
-  `cod4_trace::tests::a_trace_passes_what_shares_the_pass_entitys_owner_as_retail`
-  places the take's grenades and the thrower's body and reads all 22 rows
-  retail's (fractions within 2e-5 of the printed six digits). VERIFIED
-  (the run, ours). Before, the trace met no grenade and 6 rows parted
-  (each C4's `none`, `other` and `player`); with the grenades in and no
-  shared-owner test, `a_other` and `b_other` meet the C4 they pass by; with
-  the shared-owner test in `bulletTracePassed` too, those two read clear.
-  VERIFIED (the runs, ours).
+- Trap: `bulletTracePassed` takes no shared-owner test, as `SV_TracePassed`.
+  With one, the `a_other` and `b_other` rows read clear.
 - `clip::Cod4Clip`'s bodies skip the pass entity and what it owns: a mantle
   block (contents 0x10000) is the only body with an owner, only pmove's
   mask holds 0x10000, and pmove's pass is a client, which has no owner in
@@ -1385,23 +1373,8 @@ but where marked:
     frag went on rising, at a third of its speed along x (-154.605,
     2522.58, 233.888 at 35200): off the C4's top, not the floor 1.5 under
     the C4's origin. The C4 went off 50 ms later.
-- vcod: `bullet::bullet_trace` folds `entity_damage::grenade_boxes`
-  under `MASK_SHOT` after the script models, skipping the pass entity and
-  a grenade sharing the pass entity's owner, and the bodies skip that
-  owner (`cod4_trace::owner_num`); a grenade the script opened to damage
-  takes the round through `damage_entity`, naming the struck bone.
-  `missile::run_trace` folds them into each of `G_RunMissile`'s traces
-  under 0x2806891, skipping the moving grenade and those its owner threw.
-  `missile_impact` damages any non-client entity open to damage with the
-  weapon's `damage` before the bounce or the burst.
-  `blast_tests::rounds_meet_a_c4_and_set_it_off` shoots the shooter's own
-  C4 and the target's: each takes 40, `MOD_RIFLE_BULLET`, `tag_origin`,
-  and goes off. `blast_tests::a_frag_meets_another_players_c4_but_not_its_throwers`
-  drops a frag onto each: it falls through the thrower's own to the floor
-  and turns up off the other's top, which takes 15. VERIFIED (the runs,
-  ours). Before, neither the round nor the frag met a C4. No take puts a
-  thrower's grenade onto his own C4 or shoots one's own; those two rest
-  on the instructions above.
+- No take puts a thrower's grenade onto his own C4 or shoots one's own; those
+  two rest on the instructions above.
 - A grenade with no owner traces with pass 0x3ff, no test, so its own
   DObj is in the walk; vcod skips it, taking a line out of its own model
   to meet nothing. INFERRED.
@@ -1483,25 +1456,6 @@ but where marked:
     `onLine` took 188, `aside` 187. The `bulletTrace` along the line met the
     shooter's C4 at fraction 0.557. So the C4 between them stopped all five
     lines to `onLine`'s 2-unit box.
-- vcod: `radius::victims` walks every entity open to damage but `ignore`
-  and the inflictor: a grenade by the link box above
-  (`entity_damage::blast_box`, `BlastBox::linked`), a script model with
-  model collision by its surfaces' bounds, a model-less one by its link
-  box. `radius::blast_share` folds the script models
-  (`entity_damage::script_model_boxes`), the grenades
-  (`entity_damage::grenade_boxes`) and the helicopters (`heli_trace`,
-  contents 0x2080, cod4-gsc.md 3.2) under the caller's mask into each line,
-  skipping the target, the inflictor and what each threw.
-  `combat::melee_contact` folds the script models and the entities open to
-  damage (`entity_damage::entity_boxes`), the grenades, skipping what the
-  swinger threw, and the brush entities under the melee's mask, and
-  `fire_melee` names the entity in the miss event and damages one open to
-  damage with the struck surface's names. `explode_missile` truncates the
-  point. `blast_tests::a_frag_beside_a_c4_sets_it_off`,
-  `a_c4_between_a_blast_and_its_target_shields_it` and
-  `a_knife_sets_off_another_players_c4_but_passes_its_own` replay the
-  three runs' shapes. VERIFIED (the runs, ours). Before, no blast or knife
-  reached a C4 and no grenade stopped a blast's line.
 - A script model in a blast's line stops it: the `radius_damage` take's
   sedan, not open to damage, stopped all five lines to a target past it
   (cod4-combat.md 10.10.1). VERIFIED (the take). Its contents 0x2080 share
@@ -1603,18 +1557,7 @@ ascends by number, and a push-down goes on past an entry it cannot move.
   (`crates/gsc/src/vm/sched.rs`). VERIFIED (the run, the instructions
   above). vcod's run logs the same lines. VERIFIED (the run, ours).
 
-vcod: `AreaTree::cod4` builds the tree under `Rules::Cod4` from the clip
-map's model 0 and its static models. A player, a script model (its DObj
-radius from `game::cod4::dobj_radius`), a grenade
-(`missile::grenade_link`) and a brush model (`Link::brush_cod4`) file as
-above. `radius::victims` walks `entities_in_box` over the blast's box and
-appends the helicopters, which vcod files in no tree, by number.
-`radius::tests::script_radius_damage_reaches_what_retails_reaches` reads
-each phase's `damage` lines in retail's order, and
-`blast_tests::the_c4_shield_blast_meets_its_victims_in_retails_order`
-meets 315 before 323. VERIFIED (the run, ours). Before, vcod walked the
-clients by slot, then the entities by number, and the probe test sorted
-each phase. A `fast_restart` keeps the tree: 3.4.1.5.1.1.
+A `fast_restart` keeps the tree: 3.4.1.5.1.1.
 
 ###### 3.4.1.5.1.1 Across a restart
 
@@ -1679,16 +1622,6 @@ stay with them. `map_restart` from the console builds a fresh one.
   logged the same order in both rounds. VERIFIED (the run). Most of
   mp_crash's tree is already as deep as it goes where its static models
   are thick. INFERRED.
-
-vcod: `Cod4Level::take_carry` hands the tree on through a `fast_restart`
-and the level load takes it instead of building one; the script
-runtime's load then unlinks every entity in number order
-(`AreaTree::unlink_all`), as `G_ShutdownGame` does. `map_restart` and a map change still build a fresh
-tree. `tree_restart_tests::the_tree_restart_probe_logs_retails_two_rounds`
-replays the run's 82 lines, and
-`area::tests::a_cod4_restart_keeps_the_static_models_where_the_round_left_them`
-pins the shape. VERIFIED (the run, ours). Before, a `fast_restart` built a
-fresh tree, and round 2 logged round 1's order.
 
 ##### 3.4.1.5.2 A knife on a sedan
 
@@ -1804,16 +1737,6 @@ fresh tree, and round 2 logged round 1's order.
   - `shield`: a blast 150 before `pt` and a target open to damage 150
     past it took 87, the falloff whole: `pt` stopped the middle line
     only.
-- vcod: `entity_damage::bare_script_models` lists them;
-  `cod4_trace::locational_passing` folds each into `bulletTrace` as
-  `movetrace::clip_body_kept`'s capsule of no size (`CM_Trace`'s temp box
-  arm, cod4-pmove.md 15), and blocks `bulletTracePassed` and
-  `radius::blast_share`'s lines through
-  `vcod_cod4::collision::sight_meets_point`.
-  `radius::tests::script_radius_damage_reaches_what_retails_reaches` reads
-  every row and `collision::tests::a_sight_sweep_aimed_at_a_bare_point_stops_short_of_it`
-  the sight rows. VERIFIED (the runs, ours). Before, vcod's script
-  traces and blast lines met no model-less script model.
 - Rounds (`Bullet_Trace` through 0x80b3fb2, 3.4.1.4) and the melee
   (0x80b4020) reach the same box arm through `SV_Trace`. VERIFIED (the
   instructions above). vcod: `bullet::bullet_trace` and
@@ -1898,19 +1821,9 @@ it blocks once it ends within its box grown by 1, short of it or not.
     clear.
   - `sightTracePassed` reads `bulletTracePassed`'s on every row, and with
     `hitCharacters` 0 every row is clear.
-- vcod: `vcod_cod4::collision::sight_meets_capsule` is the kernel's temp
-  box arm for a point sweep, `sight_meets_point` it with no box.
-  `cod4_trace::sight_body` stops `bulletTracePassed` and `sightTracePassed`
-  on a body through it. VERIFIED (the run, ours). Before, both clipped a
-  body through the trace kernel (`Cod4Clip`, `movetrace::clip_body_kept`)
-  and parted on 7 of the 21 rows: side 0.5, 0.875 and 1, the diagonal,
-  top 0.5, and the sphere's 0.5 and 1.5.
-  `cod4_trace::tests::passed_traces_meet_a_body_as_retail` reads every
-  row through the three builtins on a body at the ground point the
-  bullet trace finds, and
-  `collision::tests::a_sight_sweep_aimed_at_a_body_stops_within_its_grown_box`
-  the passed rows through the kernel. VERIFIED (the runs, ours). A blast's
-  lines (`radius::blast_share`) fold no body, as their mask says.
+- Trap: a body clipped through the trace kernel parts on 7 of the 21 rows:
+  side 0.5, 0.875 and 1, the diagonal, top 0.5, and the sphere's 0.5 and 1.5.
+  A blast's lines meet no body, as their mask says.
 - `crates/cod4/tests/fixtures/clip/body-passed-poses-mp_crash-1.7.txt`
   (2026-12-02): retail mp_crash with the `body_passed_poses` probe
   (`tests/fixtures/gsc/body_passed_poses/maps/mp/gametypes/war.gsc`) and
@@ -1951,13 +1864,6 @@ it blocks once it ends within its box grown by 1, short of it or not.
     top 0.5), with `hitCharacters` 0 as well; 1.5 short, 15.5 aside or 1.5
     over, clear. `bulletTrace` 0.999074, 0.449583 and 0.84833 where a
     client's reads them. `sightTracePassed` 1 on every row.
-- vcod: `cod4_trace::clones` lists the body queue's clones with the box
-  `clonePlayer` copied; `sight_body` stops the passed traces on one and
-  `locational_passing` folds it into `bulletTrace` as `CM_Trace`'s
-  capsule, each under the mask. Before, neither met a clone, parting on 6
-  of the 56 rows. `cod4_trace::tests::passed_traces_meet_posed_bodies_and_clones_as_retail`
-  reads every row, the dead ones off the origin the probe printed (to
-  1e-5: six digits). VERIFIED (the runs, ours).
 - Rounds and the knife meet a clone too: 3.4.1.8.
 
 #### 3.4.1.8 Rounds and the knife into a clone
@@ -2005,15 +1911,6 @@ boxes once posed: both masks hold 0x4000.
     the clone (entity 65) from the eye, went through it and met the third,
     which took 23 and 26 `MOD_RIFLE_BULLET` with `iDFlags` 8; the third met
     the clone and then the world.
-- vcod: `bullet::bullet_trace` folds `Cod4Level::shot_corpses` into every
-  leg (cod4-combat.md 5.3), and `combat::melee_contact` folds them into each
-  ray and cross trace through `Cod4Level::corpse_trace` under the melee's
-  priority map; `fire_melee` names the corpse in the miss event and deals
-  no damage. `blast_tests::a_knife_meets_a_fresh_corpse_until_its_fresh_bit_goes`
-  kills a client before the swinger: a swing 200 ms on raises a miss
-  naming the corpse, and one after `BodyEnd` meets nothing. VERIFIED (the
-  run, ours). Before, the knife passed every corpse. The take's rounds
-  are replayed in 3.4.1.8.1.
 
 #### 3.4.1.8.1 The clone take's rounds replayed
 
@@ -2061,16 +1958,9 @@ above was taken again with the anim logged and replayed on ours.
   one depth between 33.5 and 35.4: the cost `Bullet_FirePenetrate`
   charges a surface (cod4-combat.md 3.1), flesh's depth for the M16.
   INFERRED (the arithmetic off the legs and damage lines).
-- vcod: `blast_tests::rounds_through_a_fresh_clone_meet_it_as_retails`
-  kills the kill pair's target on retail's ground point with the take's
-  anim (the clause's one of its duration), in the probe's headless
-  `body_mp_usmc_assault`, `pos.trTime` set to the next frame's time as
-  the in-frame `suicide` sets it, and traces each retail leg through
-  `bullet_trace` on the same frames. The clone lands and drags to
-  retail's origin bits and angles, and every leg meets what retail's
-  met. The clone's entry and exit lie within 0.0023 of retail's along
-  the leg 250 ms past the kill and within 0.1 at 150 ms, and the client
-  behind takes retail's damage from then on. VERIFIED (the run, ours).
+- Replayed on the take's anim and frames, the clone lands and drags to
+  retail's origin and angles, and every leg meets what retail's met (vcod
+  measurement).
 - The first round, two frames into the death anim, parted by 0.16 to
   1.17 units and its damage by 1 or 2 (25 for 27, 37 for 36, 30 for
   29). Leading the clone's weights by 25 or 50 ms, or lagging them, fit
@@ -2143,17 +2033,8 @@ trees: `tools/re/cod4_body_stance_gdb.py` with `CLONE_TREE=1` and
   animates a dead one too. That changes a respawned player's server pose
   (his idle's phase), not only a corpse's. VERIFIED (the test). A
   spectator's end frame runs no anim: 3.4.1.8.2.1.
-- vcod: `blast_tests::rounds_through_a_fresh_clone_meet_it_as_retails`
-  kills the victim once and respawns it 500 ms before the kill, as the
-  probe does. Over the four takes every clone leg lies within 0.0024 of
-  retail's along the leg from the first round on (it was 0.16 to 1.17
-  at 50 ms and up to 0.1 at 150 ms), the client behind takes retail's
-  damage every round, and take 4's clone holds its leaves' node times
-  and weights bit for bit at each round. VERIFIED (the test). Take 4's
-  clone, dragged by anim 39's root, landed up to 2 ulps off retail's
-  origin bits until 3.4.1.8.2.2; its third round met no client on retail,
-  the knockback having taken him off the line, so ours stands him off it.
-  VERIFIED (the run, ours).
+- Take 4's third round met no client on retail, the knockback having taken him
+  off the line.
 
 #### 3.4.1.8.2.1 A spectator's end frame
 
@@ -2201,15 +2082,8 @@ script pass, `dead` dead throughout.
   at 0, as after a plain death; one made a spectator in the frame he dies
   keeps his last life's phase. VERIFIED (gdb). A gap of one to nine dead
   frames was not run.
-- vcod: `Cod4Level::client_end_frame`'s spectator arm runs
-  `spectator_end_frame` alone and animates no body, and `PlayerBody`'s
-  channels run on the level clock as the DObj pass steps the tree, so
-  ours matched before this was read.
-  `blast_tests::a_spectators_end_frame_leaves_his_tree_to_the_respawn`
-  replays the `late` and `early` rows and reads both idles' node times
-  and weights bit for bit. VERIFIED (the test). With the body animated
-  in the spectator arm the `early` idle restarts and reads 0x3d5cac46.
-  VERIFIED (the run, ours).
+- Trap: with the body animated in the spectator arm the `early` idle restarts
+  and reads 0x3d5cac46.
 
 #### 3.4.1.8.2.2 The drag's arithmetic
 
@@ -2265,15 +2139,8 @@ What `cod4_lnxded` 1.7 does, each item:
   0x80b9d9c). The drop's pace (0x80b9bc0..0x80b9c15) stores `forward * x`
   first, then adds the stored left's `left * y`. VERIFIED (the
   instructions).
-- vcod: `RootClip::delta` (`vcod_cod4::rootmotion`) is the leaf at weight
-  1 on `F80`, and `CorpseWorld::drag` for the clip map is the drag; CoD2
-  keeps `drag_stored`. The mantle samples through the same `RootClip`
-  (cod4-pmove.md 17.6). `blast_tests::rounds_through_a_fresh_clone_meet_it_as_retails`
-  holds every take's clone on retail's origin bits at every round, no
-  ulps allowed. VERIFIED (the test).
-- The bits parted at the drag's sum: ours stored `base + forward * x`
-  before adding `left * y`. With that store alone put back, take 4 lands
-  on the old misses: 0x4306b42b for z at 13150, 0x42fc010f and
+- Trap: a store of `base + forward * x` before `left * y` is added parts
+  the bits. With it take 4 lands on 0x4306b42b for z at 13150, 0x42fc010f and
   0x43068ef4 for y and z at 13250, 0x43cd9bdc and 0x42fc6959 for x and y
   at 13350. The other ports (CoD4's `sinf` and `cosf` for the
   `fsincos` sine and cosine, the left's x stored or kept, the leaf in
@@ -2422,12 +2289,9 @@ took the server's. VERIFIED (the capture), each item but where marked:
   the 2348 borders' wall tops, each coordinate in eighths. 220949 ended
   on a tagged arm; the probe takes 30 to 50 a tag, seeded. VERIFIED (the
   runs, ours).
-- `border_take_ab::the_client_border_takes_sweeps_trace_as_iw3mps`
-  replays both takes' 800 sweeps through `ClipMap::trace_client`: each
-  fraction, normal, `allsolid`, `startsolid`, `walkable`, contents,
-  surface flags and point retail's to the bit, with no port change. The
-  server's trace (`ClipMap::trace`) parts on 306 of the client take and
-  185 of the server sweeps. VERIFIED (the run, ours).
+- The server's trace is not this one: `ClipMap::trace` parts from
+  `ClipMap::trace_client` on 306 of the client take's sweeps and 185 of the
+  server's (vcod measurement).
 - The point is `start + (end - start) f` per component, kept and rounded
   once (0x4d11cf..0x4d121a), as the server's builtin; `x87::lerp_stored`
   gives all 800. VERIFIED (the instructions, the run, ours).

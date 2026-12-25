@@ -127,14 +127,9 @@ pub fn script_menu_response(
 
 /// Clicks the topmost shown item whose text or name is `what` on a `w` x
 /// `h` window, then runs the `set` lines it queued and a UI frame, as the
-/// app does. Tests and the offscreen menu shot walk the menus with it.
-#[cfg(any(test, feature = "testing"))]
-pub(crate) fn click_shown(
-    ui: &mut Ui,
-    shell: &mut Shell,
-    what: &str,
-    (w, h): (f32, f32),
-) -> Vec<UiEffect> {
+/// app does.
+#[cfg(test)]
+fn click_shown(ui: &mut Ui, shell: &mut Shell, what: &str, (w, h): (f32, f32)) -> Vec<UiEffect> {
     let found = ui.open.iter().rev().find_map(|&m| {
         (0..ui.menus[m].items.len())
             .find(|&i| {

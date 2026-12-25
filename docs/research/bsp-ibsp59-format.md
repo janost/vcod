@@ -295,7 +295,7 @@ The masks are retail's; `collision/masks.rs` names them.
 - Of the bits above 0x20000 only 0x800000 and 0x2000000 are in a mask, and no stock material carries either.
 - 0x2000 is in the shot and blast masks and 0x80 in the blast's. Both ride the kerb and floor brushes' 0x2080 word, so a bullet stops on a kerb a player walks over.
 - `collision/masks.rs` (`CLIP_BRUSH`) enters every brush whose word meets one of those masks or the item masks (0x81, 0x491), so the kerbs are in the clip and only the player mask passes them. UO's LMG mount brushes (0x404000) and vehicle clip brushes (0x200) enter too.
-- VERIFIED, `flag_census` over the stock paks: 0x2080 is the only word that meets a mask without SOLID, PLAYERCLIP or GLASS, and no 0x400-only brush exists.
+- VERIFIED, `crates/common/examples/flag_census.rs` at commit `e4203eef5` over the stock paks: 0x2080 is the only word that meets a mask without SOLID, PLAYERCLIP or GLASS, and no 0x400-only brush exists.
 - The shot mask's 0x20 is water. vcod keeps water as volumes, not clip brushes, so a bullet does not stop at mp_harbor's water as retail's does. Missiles find it through `CollisionWorld::water_hit` and `water_trace`.
 
 A census of every lump-0 material of all 49 stock maps (SP and MP) in `pak[0-4].pk3` pins two more bits:
@@ -305,7 +305,7 @@ A census of every lump-0 material of all 49 stock maps (SP and MP) in `pak[0-4].
 
 ### Soup-side content words
 
-The same census per soup material (the `flag_census` example, names printed for soup uses) sorts the world-model soups into these content words:
+The same census per soup material (`flag_census`, names printed for soup uses) sorts the world-model soups into these content words:
 
 | content word | soup use | materials |
 |---|---|---|
@@ -391,7 +391,7 @@ VERIFIED, the dispatch (`cod_lnxded`): `CM_TraceThroughPatchCollide` hands a poi
 
 VERIFIED, the same vcod census: every stock record builds, 303002 facets in all, none past a pool. The patch materials carry 0x1, 0x2080 (4915 records: rails and kerbs, which stop a shot and not a player), 0x20030000 and 0x20032080 (masked iron fences), 0x20001000 and 0x20003080 (flags), 0x20000001, 0x20000000 and 0x20020000; the trace tests each against its mask unchanged (0x8055608).
 
-vcod: `crates/common/src/patch.rs` ports the generation and the capsule, point and position-test arms with those roundings: `f64` where the x87 keeps a value, `f32` where it stores one. The box arm (`tw->offsets[signbits]`) is not ported; `patch::Sweep` is a point or a capsule. VERIFIED, vcod measurement 2026-10-07: a patch record whose rows run along +y and columns along +x faces +z, because the grid is transposed once before its facets are built. A patch hit replaces the trace's only when strictly closer, retail's own test. A sweep that meets a patch is clipped in retail's leaf order ("The leaf walk").
+VERIFIED, vcod measurement 2026-10-07: a patch record whose rows run along +y and columns along +x faces +z, because the grid is transposed once before its facets are built. A patch hit replaces the trace's only when strictly closer.
 
 ### Patch collision on 1.5 and UO
 
@@ -432,8 +432,6 @@ VERIFIED, the same probe's 790 segments through mp_carentan's patches (`client-p
 
 VERIFIED, 1.5b's brush clip (0x80590d6, the capsule arm a bullet takes, as 1.1d's 0x8054e90 does) stores what 1.1d's keeps: each side's `d1` and `d2` (0x8059166, 0x8059193 on the axial sides; 0x805947c, 0x80594a0 on the others), `d1 - d2` (0x80591af, 0x80592a4), `d1 - 0.125` (0x80591fa), the enter fraction before the leave test reads it back (0x8059215, 0x8059218) and the leave fraction (0x80592bf); the pushed-out distance (0x805933d) and the shifted start and end (0x8059391..0x80593eb) are floats in both builds.
 
-vcod: `patch::Arith` names the builds.
-
 | Arith | Build | Set by |
 |---|---|---|
 | `Kept` | 1.1d, gcc 2.95.2 | the server on protocol 1 |
@@ -449,12 +447,9 @@ VERIFIED, 1.5b disassembly: the patch capsule arm (`CM_TraceThroughPatchCollide`
 
 VERIFIED, `coduo_lnxded` 1.51b against 1.5b, instruction for instruction with absolute addresses masked: the brush clip 0x8058f0a matches 0x80590d6 (779 instructions), `CM_CheckFacetPlane` 0x8050216 matches 0x805036e, the capsule arm 0x80503b2 matches 0x805050a and the position test 0x8050fc6 matches 0x805111e; UO's 0.125 is the float at 0x80dc4fc.
 
-vcod: `PatchCollide::trace` rounds the capsule arm's `d1`, `d2` and both fractions under `Arith::Stored` (`patch::tests::the_stored_capsule_arm_rounds_where_1_5b_stores`: one slanted sweep lands a bit apart under the two builds); the position test needs no change.
-
 VERIFIED, retail player movement against patches (`client-probes/probe_patchwalk`, `--save-slope --probe-patchwalk`, 8 ms cmds, 2026-10-17; `crates/server/tests/fixtures/playerstate/mp_carentan-dm-slope-8ms-patchwalk-<spot>-<1.1|1.5|uo>.txt`). On 1.1d, 1.5b and UO 1.51b a player meets mp_carentan's pole (patch 4), a pillar on terrain (patch 11) and the row of posts round the square (patches 97, 98, 101, 133 and 136). At each he runs into it, slides along it both ways, runs at it turned 30 degrees, jumps at it, crouch walks and crawls along it and stands up beside it.
 
-- Ours, rebased on each snapshot under that build's rules and patch arithmetic (`moves_ab.rs`, `the_predictor_replays_walks_against_patches`), matches every snapshot of the nine captures within the gate's tolerance.
-- The snapshots in contact with a patch match to the bit but one: a last-bit x on floor patch 459 in a straight run at 224, the same drift its terrain and brush neighbours show on that run (13 of 372 origins on 1.5b's pole run and 42 on its post row leave the last bit, the rest on terrain or brush floors).
+- Replayed under that build's rules and patch arithmetic (`moves_ab.rs`), the snapshots in contact with a patch match to the bit but one: a last-bit x on floor patch 459 in a straight run at 224, the same drift its terrain and brush neighbours show on that run (13 of 372 origins on 1.5b's pole run and 42 on its post row leave the last bit, the rest on terrain or brush floors).
 - VERIFIED, the same replay of 1.5b's runs under `Arith::Kept`: 16 more origins on the pole run, 94 on the pillar and 55 on the posts leave the bit, and one `movementDir` goes wrong. The 1.5 and UO servers move players by the stored patch arithmetic.
 - UO's crawl along the brick wall at (956.9, 600) on the pillar run stops about 0.6 units sooner than 1.1d and 1.5b. That is UO's tighter prone bend bound, not a patch (coduo-movement.md, "The prone check").
 

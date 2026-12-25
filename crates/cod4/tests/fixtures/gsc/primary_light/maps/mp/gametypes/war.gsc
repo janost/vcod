@@ -2,7 +2,7 @@
 // cod4-world.md 3.5.2.1): each one's number, origin, angles and targetname,
 // then a client's gamestate carries their baselines.
 //   DEVELOPER=0 COD4_HOME=<fresh abs path, no +> PROBE_UNTIL='PROBE done' \
-//   CLIENT='python3 -I <checkout>/tools/cod4_handshake_probe.py 127.0.0.1:$PORT <out>' \
+//   CLIENT='<checkout>/target/debug/examples/cod4_probe 127.0.0.1:$PORT <out>' \
 //   tools/run_probe_cod4_gsc.sh crates/cod4/tests/fixtures/gsc/primary_light/maps/mp/gametypes/war.gsc <map>
 main()
 {

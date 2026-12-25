@@ -333,12 +333,6 @@ take, `-combat-15.txt` in git at 3d5a0e8a4, passed the same way
   the stream (live, VERIFIED). 1.1d's download path calls its `FS_idPak` the
   same way (0x80709c0 on client+0x10a64; decompile, INFERRED).
 
-vcod's client skips what the connection's protocol calls stock
-(`PakRules::id_pak_numbers` and `skips_svr_paks` on the `Transport`,
-`net::download::is_stock_pak`) and warns once per load which referenced stock
-paks no local pak matches by checksum. `vcod-server` serves a listed stock pak
-to a client that asks, on either protocol, as retail does.
-
 ## 11. Server browser
 
 1.5's `joinserver.menu` (`paka.pk3`) lists nine columns where 1.1's lists six
@@ -396,16 +390,12 @@ to a client that asks, on either protocol, as retail does.
   The UI's init sorts on key 10 (`0x5381f6`), and `ServerSort` flips
   `sortDir` on the sorted column (`0x535ac2`). VERIFIED (asm).
 - vcod sorts the nine- and the eleven-column list with `compare_v5` (`frontend::browser`),
-  the compare above to the tie chain; entries that compare equal keep the
-  list's order (`cod11-front-end.md` 6.4).
 - 1.5's master query asks `getservers 6`, so its list holds 1.5 servers only
   (INFERRED from section 1). No column marks a server's version (menu files,
   VERIFIED).
 
-vcod reads the layout off the loaded menu's list box (nine columns mean
-1.5's), fills the cells as above and sorts the extra columns by value. It
-lists 1.1 and 1.5 servers together and marks neither, as retail has no column
-for it.
+vcod lists 1.1 and 1.5 servers together and marks neither, as retail has no
+column for it.
 
 ## 12. Match timeout
 
@@ -468,12 +458,8 @@ the lineage). Over a frozen serverTime the adjusts pull the delta back as fast
 as local time pushes it, and the drawn time stops about 150 ms past the
 snapshot's (INFERRED, simulating the rule at 8 ms frames).
 
-vcod draws the banner (`hud::timeout`) at those sizes and steps, with style
-6's shadow, through the text styles every CoD1 HUD string takes
-(cod11-hud-protocol.md 6.2). It counts a new snapshot by
-message number, so the drawn time holds through a timeout. A 1.1 install lacks
-`CGAME_PAUSED` and the `PATCH_1_5_*` strings (`localized_english_pak5.pk3`)
-and shows the keys.
+A 1.1 install lacks `CGAME_PAUSED` and the `PATCH_1_5_*` strings
+(`localized_english_pak5.pk3`), so vcod shows the keys there.
 
 ### 12.1 The server's half
 
@@ -586,11 +572,6 @@ INFERRED, off those branches: the first map of a run (`com_sv_running` still
 lack keeps it too, and a `map_restart` that returns on the same-frame test
 (map-cycle doc 5.5.1 step 7) has reset it already.
 
-vcod: `Server::reset_timescale`, called from the `map` command of a running
-server ahead of the choice and from `Server::map_restart` after its running
-check, on 1.5 and UO only. `a_15_restart_resets_a_stopped_timescale` holds
-the first load and the restart on all three builds.
-
 ## 13. Server side
 
 What a server does differently to host 1.5 clients. `cod_lnxded` 1.5b
@@ -619,10 +600,8 @@ put cracks in different places along a patch's facet seams, and a round 1.1d
 stops goes through on 1.5b. Its terrain point clip is UO's (0x8055763, as
 `coduo_lnxded` 0x8055595).
 
-vcod's 1.5 server clips patches and terrain in 1.5b's arithmetic
-(`CollisionWorld::set_arith`; `bsp-ibsp59-format.md`, "Patch collision on 1.5
-and UO"). INFERRED: its brush clip keeps 1.1d's, which leaves a brush hit a bit or two
-off 1.5b's fraction.
+INFERRED: vcod's 1.5 server keeps 1.1d's brush clip, which leaves a brush hit
+a bit or two off 1.5b's fraction.
 
 ### 13.3 `getinfo` (`SVC_Info`, 0x8092a74)
 
@@ -897,8 +876,7 @@ decompiled):
   `InSameSquad` (0x69987) finds: on the speaker's team (`OnSameTeam`) and in
   his squad, which is not 0. UO's strings and `InSameSquad` are the same.
 
-vcod-server keeps the field on protocols 6 and 22 (`HostClient::squad`);
-on 1.1 the name is a plain script variable.
+On 1.1 the name is a plain script variable.
 
 VERIFIED live, 1.5b, `client-probes/probe_squad` on mp_carentan (2026-11-14,
 `crates/server/tests/fixtures/chat/mp_carentan-squad-1.5.txt`): the script
@@ -1304,10 +1282,9 @@ item VERIFIED live:
   loops, as without fog.
 - `setExpFog` brings every culled entity back on its frame.
 
-vcod-server matches every row, timing included (`cull15_ab`). Trap: a 1.5
-server must get its own `defs::Defs::of(proto)` set. Handed 1.1's, which
-carries `PROTOCOL_V1`, `playSound` runs 1.1's permanent `SVF_BROADCAST`
-(`cod11-sound-system.md` 9) and shows the script origins.
+Trap: a 1.5 server must get its own `defs::Defs::of(proto)` set. Handed 1.1's,
+`playSound` runs 1.1's permanent `SVF_BROADCAST` (`cod11-sound-system.md` 9)
+and shows the script origins.
 
 ## What vcod does with this
 

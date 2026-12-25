@@ -1,9 +1,8 @@
-//! The datagram logs `tools/cod4_handshake_probe.py`,
-//! `examples/cod4_probe.rs` and `tools/lo_capture.py` write: one `<ms>
-//! <c2s|s2c|auth> <peer> <hex>` line per datagram, raw; `#` lines are the
-//! recipe. [`Session`] walks one connection in both directions, each
-//! message unscrambled with the key the other direction set up; on CoD4x
-//! 21 the side channel's packets too.
+//! The datagram logs `examples/cod4_probe.rs` and `tools/lo_capture.py`
+//! write: one `<ms> <c2s|s2c|auth> <peer> <hex>` line per datagram, raw;
+//! `#` lines are the recipe. [`Session`] walks one connection in both
+//! directions, each message unscrambled with the key the other direction
+//! set up; on CoD4x 21 the side channel's packets too.
 
 use super::clmsg::{self, ClOp, ClientHeader, ClientMessage, UserCmd};
 use super::parse::{Client, Op, Parsed};

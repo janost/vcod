@@ -453,15 +453,8 @@ the fixture's `%g` print, the clamp does not take it, the landing is at
 tail's stores emulated over the 42 floats that print as -2.04889): 20
 take the clamp.
 
-vcod: `Terrain` keeps a second set of edge records built 1.5b's and UO's
-way (`edges_v22`), which the stored edge sweep reads, and a test's spawn
-pin takes the origin of the one entity its `%g` print rounds from
-(`client_spawn`'s `pinned_spot`). `placespawn_ab`'s three
-`placespawnpoint_*_to_the_bit` gates hold every stock map's spawnpoints
-to retail's float except the rows cod11-gsc-object-model.md 16.2 lists,
-and the replay of that capture held the shooter's eye with no
-offset. The 1.5b `-cmds` run's target spawned on the same point but lay
-down in the think, so no capture shows a standing 1.5b think on a slope.
+The 1.5b `-cmds` run's target spawned on the same point but lay down in the
+think, so no capture shows a standing 1.5b think on a slope.
 
 **The framed cadence elsewhere.** VERIFIED, vcod measurement
 (`ProbeHold::framed` forced on for every `ProbeHold` user):
@@ -623,10 +616,6 @@ script's `setOrigin` (cod11-combat.md 2.1.1.1).
   1.5b decompile `ClientEndFrame` then `ClientThink_real`), so the spawn's
   own think moves at that speed. `SpectatorThink` writes 400 (0 under
   1.5's refused free flight) ahead of the spectator's pmove. VERIFIED.
-- vcod: `PlayerState::speed`, mirrored onto `ClientSim::max_speed` by
-  `GameHost::client_speed` each frame and stored at the end frame and the
-  spawn; the predictor reads it off the wire (`predict::from_wire`), a
-  spectator's 400 included (`predict::predictable` takes `pm_type` 4).
 
 ### 5.2 The fly move
 
@@ -695,10 +684,6 @@ script's `setOrigin` (cod11-combat.md 2.1.1.1).
   only a later `set` or a script `setCvar` sticks, until the next load.
   No BSP in the stock 1.1, 1.5 or UO paks holds a `"gravity"` key
   (VERIFIED, a byte search of all 131).
-- vcod: `PlayerState::gravity`, mirrored onto `ClientSim::gravity` by
-  `GameHost::client_gravity` each frame and stored at the end frame and
-  the spawn; the predictor reads it off the wire (`predict::from_wire`).
-  `spawn::spawn_entities_from_string` writes the worldspawn key.
 
 #### The speedgrav captures
 
@@ -861,12 +846,6 @@ spring stepped by hand both ways; vcod's spring lands the same at each
 spacing). A gate whose held trigger fires under the kick sends the
 probe's 60 Hz cmds (`ProbeHold::sixty`).
 
-**As implemented.** `ClientSim::fire_recoil` (`crates/server/src/spectate.rs`)
-draws the four off the server's RNG for each fire event a cmd's pmove
-raised, under `MoveRules::v15()` only, and `ClientSim::update_aim` steps
-the spring (`pmove::aim::GunKick`) before each cmd's aim block and hands
-it in. A spawn clears it with the rest of the aim state.
-
 ## 7. Stored floats
 
 1.5b's and UO's modules store every float variable where 1.1d's keep the
@@ -922,16 +901,9 @@ percent points (INFERRED, the four tables computed both ways): 56, 63,
 18, 21, 59 up to crouch. At 62 up to standing the client predicts 54.08
 where the server sends 54.079998.
 
-vcod: `pmove::clamp_velocity_to_move`, `slide_move`'s gravity and the
-eye curve (`stance::view_curve_height`) take the stores under
-`MoveRules::v15()`, on the client's predictor as on the server, so the
-predictor's eye is the server's and not the Windows client's (one float
-bit apart at the points above). `collision::cm_endpos` takes the stored
-end under `Arith::Stored`, which the server sets on protocols 6 and 22
-(`Arith::for_protocol`). The client's world, `play::replay` and
-`play::loopback` run `Arith::for_client()` instead, the Windows client's
-build (section 8); `play::replay` runs the Linux build only to compare
-against it.
+vcod's predictor takes the server's stores here, not the Windows client's, so
+its eye is the server's (one float bit apart from that client's at the points
+above).
 
 - The terrain position test (1.5b `cod_lnxded` 0x8056941, UO
   `coduo_lnxded` 0x8056773) stores every distance, barycentric and edge
@@ -1150,14 +1122,6 @@ The rest of the walk, in 1.5b's `game.mp.i386.so` unless named:
     `ps+0x584`), as 1.5b does (0x1f1e0); 1.1's picks the run scale, then
     the lean's (`ps+0x364`).
 
-  vcod: `pmove::wish`'s `WishArith::Msvc` arm under `Arith::Msvc`, on
-  every protocol's client
-  (`pmove::tests::walk::the_windows_walk_scale_stores_the_run_product`: a
-  crouched diagonal run wishes a float step under 1.1d's). VERIFIED
-  (measured, `play::replay::the_windows_build_draws_no_new_correction`):
-  the springfield 1.1 capture goes from 0 to 2 last-bit corrections,
-  every other own-body capture reads as before (1.5 moves 44, turns 14,
-  UO sprint 126, 1.1 moves 3), none past 0.1.
 - The Windows cgames' `PM_Accelerate` (1.1 `cgame_mp_x86.dll` 0x30007560,
   1.5 0x30007cb0, UO `uo_cgame_mp_x86.dll` 0x300085d0) is one instruction
   sequence in all three, UO's with its own playerstate offsets: the wish
@@ -1209,22 +1173,10 @@ The rest of the walk, in 1.5b's `game.mp.i386.so` unless named:
   0x300093c1, 0x3000959d, 0x30009197. VERIFIED. The slide move's clips
   divide (1.1 0x3000cf90, 1.5 0x3000dd6e, UO 0x3000ed44). VERIFIED.
 
-  vcod, under `Arith::Msvc` only: `pmove::accelerate_msvc` in the walk,
-  air and ladder moves, `pmove::clip_velocity_msvc` in the walk and the
-  air, and the stored `VectorNormalize` and length in `pmove::wish` and
-  after the walk's clip on every protocol
-  (`pmove::tests::walk::the_windows_accelerate_stores_the_lack`,
-  `the_windows_walk_clip_takes_the_reciprocal_overclip`). The 1.1 ladder
-  keeps 1.1d's wish ahead of the call; its `VectorNormalize2`
-  (0x30039ef0) is not read. VERIFIED (measured,
-  `play::replay::the_windows_build_draws_no_new_correction`): 1.5 moves
-  44, turns 14 and UO sprint 126 read as before; 1.1 moves goes from 3 to
-  4, turns from 0 to 3, springfield from 2 to 0, none past 0.1. Taken out
-  one at a time, the accelerate and the clip constant move no capture;
-  the wish's stored normalize takes springfield's 2 away and the stored
-  normalize after the walk's clip adds moves' one and turns' three. The
-  captures are Linux servers', so the count measures the Windows build's
-  distance from them, not its fidelity.
+  The 1.1 ladder's `VectorNormalize2` (0x30039ef0) is not read; vcod keeps
+  1.1d's wish ahead of the call. The captures are Linux servers', so a count
+  of prediction corrections against them measures the Windows build's distance
+  from them, not its fidelity.
 - `pm_type` 2 and 3 in the walk scale: 1.5b multiplies the walk or run
   product by 3.0 (rodata 0x756b8, 0x1f221-0x1f229) or 6.0 (0x756bc,
   0x1f244-0x1f24c), stored, and skips the stance and wade factors; the
@@ -1370,16 +1322,11 @@ one site: its bevel test runs the winding's points four at a time
 for the other three (0x41f353, 0x41f3a7, 0x41f3fb), and y last for the
 points left over (0x41f470). VERIFIED, disassembly.
 
-vcod: `Arith::dot` names the last product at each site and sums z last
-off `Msvc`; `patch::bevel_last` holds UO's bevel order.
-`PatchCollide::generate_msvc` builds 1.1's and 1.5's patch, and UO's
-where one of its bevel tests reads otherwise in the other order
-(`WorldPatch::msvc_uo`, picked under `CollisionWorld::set_uo_client`,
-which the client sets off the install's protocol). A reordered sum parts
-in its last bit only and moves an outcome only where that bit crosses a
-compare or a float's rounding: every patch of every stock map, 16182 at
-the 1.5 and UO install and 15636 at 1.1's, builds the same with every
-`Arith::dot` sum taken z last, and none needs UO's own build. VERIFIED (measured, 2026-11-30).
+A reordered sum parts in its last bit only and moves an outcome only where
+that bit crosses a compare or a float's rounding. Every patch of every stock
+map, 16182 at the 1.5 and UO install and 15636 at 1.1's, builds the same with
+every sum taken z last, and none needs UO's own order. VERIFIED (measured,
+2026-11-30).
 
 **The patch position test** (`CM_PositionTestInPatchCollide`, 1.5
 0x41fa90, 1.1 0x41db90, UO 0x421510). VERIFIED, disassembly: each plane's

@@ -88,13 +88,11 @@ every 20 ms, the mate (client 1) records. The ignored test
 `play::cod4::tests::voice::cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit`
 reruns it (`docs/dev/testing.md`).
 
-- vcod's talker sent 8 `v` datagrams (its `CL_VoiceTransmit` batches of
-  10 frames, the first of 5): `FF FF FF FF 76 00`, the qport, the count
-  and length-prefixed frames. The server sent the mate 8 `v` datagrams of
-  the same counts: `FF FF FF FF 76 00`, the count, then per frame the
-  talker's client number (0), the length (0x14) and the bytes. Each
-  round-trips through vcod's `parse_server` and `server_packet` byte for
-  byte. VERIFIED live.
+- The talker sent 8 `v` datagrams (`CL_VoiceTransmit` batches of 10 frames,
+  the first of 5): `FF FF FF FF 76 00`, the qport, the count and
+  length-prefixed frames. The server sent the mate 8 `v` datagrams of the same
+  counts: `FF FF FF FF 76 00`, the count, then per frame the talker's client
+  number (0), the length (0x14) and the bytes. VERIFIED live.
 - Each server `v` went out in the same millisecond as a message to the
   mate, after it, as `SV_SendClientMessages` calls
   `SV_SendClientVoiceData` after the slot's message (section 2). VERIFIED
@@ -322,45 +320,20 @@ Each dvar's pointer is the register call's return (0x56c350), stored by
 
 ## 5. vcod
 
-- vcod-server relays as section 3 (`crates/server/src/voice.rs`), its dvars registered
-  at the defaults above. The listener's facing for Eavesdrop is his
-  playerstate's view angles; retail's `clientinfo.playerAngles` is the
-  body's, the same yaw on a live player. INFERRED.
-- The client sends `cl_voice\1` in its userinfo, encodes the microphone
-  (cpal, averaged down to 8000 Hz mono) through the system's libspeex,
-  opened at run time (`libspeex.so.1` and kin), and plays each talker on
-  a stream of its own. One decoder serves every talker, as on retail.
-  Without libspeex the client still joins, shows nothing it cannot hear,
-  and sends nothing. `VCOD_VOICE_INPUT=tone` swaps the
-  microphone for a 440 Hz tone.
-- The live gate `cod4_live_voice_reaches_the_team_and_voice_global_the_enemy`
-  runs three clients on vcod-server's `war`: a tone through the
-  session's batch reaches the teammate (Speex frames of 20 bytes that
-  decode back to the tone) and not the enemy, `voice_global 1` reaches
-  the enemy, the teammate's talker list names the talker, and the server
-  stamps `lastVoiceTime`. VERIFIED live (vcod against vcod).
-- The `winvoice_*` dvars register archived at 1.7's defaults
-  (`Shell::register_cod4_options`); the voice page's record level slider
-  sets `winvoice_mic_reclevel`, and the capture applies the level and the
-  scaler as CoD2's does (section 4, `voice::mic_gain`).
-- The compass pings a talking friendly (`cod4_radar`, cod4-hud.md 15.9).
-- Against vcod-server, the retail capture's inside run (2.1) passes the
-  same way: every frame in order from the talker, `eFlags` 0 talking and
-  quiet, talking until 300 ms past the last frame. VERIFIED live.
+- The server relays as section 3 (`crates/server/src/voice.rs`). The
+  listener's facing for Eavesdrop is his playerstate's view angles; retail's
+  `clientinfo.playerAngles` is the body's, the same yaw on a live player.
+  INFERRED.
+- The client takes the microphone through cpal, averaged down to 8000 Hz mono,
+  and the system's libspeex, opened at run time (`libspeex.so.1` and kin). One
+  decoder serves every talker, as on retail, and each talker plays on a stream
+  of its own. Without libspeex the client still joins and sends nothing.
 - `winvoice_mic_mute` stays registered and unread: it drives the mixer's
   speaker monitor of the microphone (4.1) and vcod plays none.
-- `winvoice_save_voice` appends each heard, unmuted packet's decoded frame
-  to `voice.wav` (`voice::append_voice`, the test
-  `save_voice_appends_raw_samples_to_voice_wav`), headerless as 4.1 reads
-  retail's. It lands in the base directory of the client's search path
-  rather than the working directory, through `vcod_common::game_dir::confined`.
-  CoD4 only; CoD2's client passes no directory. INFERRED (it follows 4.1).
-- The voice page's record level meter (`voice_meter`): the six-draw mean
-  of the batch's mean absolute sample, drawn as 4.1 reads it. The
-  microphone opens on the first paint of the item and closes after 500 ms
-  without one (retail records from init). The level comes through
-  `winvoice_mic_reclevel` and `winvoice_mic_scaler` (`MicGain`), where
-  retail's level is the mixer's. The bar and frame rects are tested
-  (`the_bar_starts_past_the_frame_and_stops_at_the_level`); how the meter
-  looks and moves against a real microphone is a pixel check still
-  pending.
+- `winvoice_save_voice`'s `voice.wav` lands in the base directory of the
+  client's search path, not the working directory. CoD4 only. INFERRED (it
+  follows 4.1).
+- The record level meter's microphone opens on the first paint of the item and
+  closes after 500 ms without one, where retail records from init. Its level
+  comes through `winvoice_mic_reclevel` and `winvoice_mic_scaler`, where
+  retail's is the mixer's.

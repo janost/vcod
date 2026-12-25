@@ -220,16 +220,10 @@ VERIFIED (the instructions 0x8060688..0x80609dc):
   the state once the scale times that place falls under 255, storing
   that product. The clamp to 0..255 comes last.
 
-vcod: `pmove::weapon::adjust_aim_spread` on `x87::F80`. It had kept each
-sum in a double, the stance's rate stored as a float, the flat speed
-squared stored and its root a float's, which put the swaying target's
-`aimSpreadScale` one or two ulps off retail's on eleven snapshots of
-`cod4_trace_read_ab`; ported, it matches every snapshot. VERIFIED (the
-gate). Every weapon the capture gates fire has `hipSpreadTurnAdd` 0,
-so the turn's arm rests on the instructions alone, and that the cmd's
-angle ints run 0..65535, not signed shorts, is INFERRED (the wire's 16
-bits read unsigned). The override arm runs on doubles; no capture holds
-it.
+Every weapon the capture gates fire has `hipSpreadTurnAdd` 0, so the turn's
+arm rests on the instructions alone, and that the cmd's angle ints run
+0..65535, not signed shorts, is INFERRED (the wire's 16 bits read unsigned).
+No capture holds the override arm.
 
 ## 3. The shot
 
@@ -892,18 +886,7 @@ client's 0x94.
   holds (the death anim's later frames move its root under a unit a frame,
   which the length test drops). The killcam replays the path from 51100.
   VERIFIED (the capture, the wire's rounded origins).
-- vcod: `game::cod4::corpse` (`launch` in `clonePlayer` with the live
-  box's height, `run_corpses`; the move is `game::corpse::step`, CoD2's
-  frame with 1.7's trace, second sweep (`CorpseWorld::unstick`) and
-  types; ahead of the body queue's thinks): node time stepped by `0.001 *
-  level.frametime` at rate 1, motion off the clip's root tracks
-  (`vcod_cod4::rootmotion::RootClip`) and the drag's sums
-  (`CorpseWorld::drag`) as 1.7's x87 rounds them (cod4-collision.md
-  3.4.1.8.2.2), then the anim update that starts a new legs anim at 0.
-  `cod4::combat_ab::the_corpse_drifts_on_its_death_anim_as_on_retail`
-  holds the rounded `pos.trBase` path to retail's, live and in the killcam
-  (a clone set down where a box trace under it meets the floor never
-  moves).
+- A clone set down where a box trace under it meets the floor never moves.
 
 ### 5.3 Rounds into a corpse
 
@@ -2258,22 +2241,8 @@ and clears the flag. VERIFIED (the disassembly).
   `_end_abort`, room `generic` and the channel volumes' 0.5 are INFERRED,
   unconfirmed on 1.7.
 
-Ours: `G_FlashbangBlast` over the playing clients in slot order (not the
-area tree's), the shellshock builtins as above with the flag written at
-the end frame, the 0.4 walk (`vcod_cod4::shock`, `Rules::shock_slows`). A
-flashbang 40 units before the target's eye gives the `flashbang` shock for
-6000 ms with the flag, which clears when it runs out; a concussion there
-gives `concussion_grenade_mp` for the distance's time. VERIFIED (the gates
-`a_flashbang_in_the_face_shocks_for_six_seconds`,
-`a_concussion_grenade_shocks_by_its_distance`,
-`a_slowing_shellshock_walks_at_four_tenths`). Live, a scratch run, not
-kept (vcod-server `--game cod4 mp_crash`, a `cod4_probe`
-`target` on allies at 207 2291 296, an axis `attacker` with `--script
-flash` (secondary offhand key 0x8000) from 123 2110 300, both
-`assault_mp,0`): the target shocked for 5286 ms (configstring slot 15)
-from 21150, `pm_flags` 0x10000 to the end and clear after. VERIFIED live
-(the probe's per-second lines). No retail flashbang capture exists yet.
-The client side is cod4-client-view.md 8.
+vcod walks the playing clients in slot order, not the area tree's. No retail
+flashbang capture exists yet. The client side is cod4-client-view.md 8.
 
 `setNormalHealth` (`ScrCmd_SetNormalHealth`, 0x80c3aa2) on a player caps
 its argument at 1, sets health to `floor(maxHealth * frac + 0.5)` when
@@ -2327,19 +2296,6 @@ the capture's 296.36 and 102.30 to the bit, 120..123 its four bounces'
 turns; the kill's draw 31 is `player_die`'s, 852869521 % 8 = 1, the
 clause's `pb_stand_death_headchest_topple` (36) the corpse plays.
 VERIFIED (the captures).
-
-vcod keeps the stream on the level (`Cod4HostState::rand`, a
-`GlibcRand`), seeded at each load ahead of the spawn pass, and draws it at
-every caller above: pickup ammo (draws only; the stock script deletes the
-pickups before the baselines), challenges once a level is up, pmove's
-anim events (`Pmove::rand`), the four recoil draws (the kick itself is
-the client's), drop spreads, the death anim, grenades and the melee's
-`G_rand() % 5`. A server seeds each level off its own draw;
-`Cod4Server::pin_game_seed` gives a gate retail's. On the pinned seeds
-`the_frag_flies_on_ours_as_on_retail` meets the spin and every bounce's
-turn, `cod4_combat_ab` the corpse's `legsAnim`, and
-`the_challenges_come_off_the_levels_rand` the spectator's and walker's
-challenges above `svs.time`'s bits. VERIFIED (the gates).
 
 `AngleNormalize360` (0x8190540): `x = a * 0.0027777778f` on the stack, its
 floor stored, `(x - floor) * 360` kept, less 360 at 360 or more; the wall
@@ -2444,21 +2400,6 @@ item:
 - `pass` and `shield`: the sweeps by a model-less script model and a blast
   across one, cod4-collision.md 3.4.1.6.
 
-vcod: `game::cod4::radius` holds `G_RadiusDamage` and `CanDamage` over
-the host, which a missile's burst (`Cod4Level::radius_damage`) and the
-builtin (`radius_damage`) share: one walk of the world sector tree over
-the blast's box, the helicopters after it by number, each measured at its
-turn (`victims`, cod4-collision.md 3.4.1.5.1). The builtin's client runs
-`CodeCallback_PlayerDamage` as a `spawn_then` before the next victim is
-measured, its playerstate the level's after his last cmd
-(`Cod4HostState::states`) at a `setOrigin`'s point; an entity's notifies
-wake their waiters once the call returns. The weapon is the held one,
-the offhand arm left out. `radius::tests::script_radius_damage_reaches_what_retails_reaches`
-runs the probe and reads every phase's `damage` lines retail's, in
-retail's order, and the `trace` and `pass` rows. VERIFIED (the run, ours).
-Before, the CoD4 host ran CoD1's walk: a two-argument `damage` notify, on
-which the probe's handler stopped.
-
 ## 11. The anim script
 
 The server's step runs 1.7's anim script in pmove
@@ -2516,16 +2457,6 @@ the `damage` notify alone, counting their own health per part.
   0x80b2f46, which returns 1). VERIFIED (the disassembly).
   `radius::LineScore` holds both. Trap: scored as a client, a sedan or
   barrel next to a frag takes only a third a line.
-- vcod: a frag's, a rocket's or a script's blast meets such an entity by
-  its model's collision surfaces' bounds (`Cod4HostState::model_coll`),
-  unturned, a grenade or a model-less script model by its link box, and
-  takes the arm above with empty names (`game::cod4::radius`,
-  `entity_damage::blast_box`); a round meets its collision triangles
-  (13.1). A blast sets off a C4 or claymore that `_weapons.gsc` opened to
-  damage, and a C4 or a script model lying in a blast's line stops it
-  (10.10.1; cod4-collision.md 3.4.1.5).
-  `rounds_shoot_a_backlot_sedan_until_it_blows` holds a player's fire on
-  an mp_backlot sedan until it burns and blows. VERIFIED (the test).
 - The car's explosion is the script's `self radiusDamage(origin, range,
   max, min, self.damageOwner)` (`_destructible.gsc`
   `destructible_explode`), attacker and inflictor as in 10.10; its walk
@@ -2567,18 +2498,8 @@ the `damage` notify alone, counting their own health per part.
   the target for 28 with `iDFlags` 8. VERIFIED live. The window's part
   breaks on the third (`_destructible.gsc` by part name), so later rounds
   pass where it was.
-- vcod: `Bullet_Trace` meets entities open to damage by their collision
-  triangles at the bind pose (`DamageBox::trace_surfs`, hidden bones
-  skipped) and every solid brush entity through `CM_TransformedBoxTrace`
-  (`ClipMap::trace_model`), each with its surface flags; a hit passes its
-  entity (`Hit::number`); a script model's notify names the struck bone.
-  On the capture ours gives retail's nine lines: times, damage, flags,
-  locations, means of death, points within 0.02 units, directions within
-  1e-4 (`cod4::shot_aim_ab::rounds_go_through_a_sedan_as_on_retail`; the
-  residue is the gsc's `anglesToRight` placement below the log's
-  thousandth). VERIFIED (the gate). Trap: a round stopped at the car's
-  bounds names no part, so the window never breaks and no round reaches
-  the target.
+- Trap: a round stopped at the car's bounds names no part, so the window never
+  breaks and no round reaches the target.
 - `SP_script_model` (0x809b8e2, spawn table row at rodata 0x821fa18) sets
   4 in byte +0xf6 (0x809b95d, `svFlags |= 4`) and contents 0x2080
   (0x809b964), then links. `notSolid` (0x8099fd2) writes contents 0 for a
@@ -2603,18 +2524,8 @@ the `damage` notify alone, counting their own health per part.
   same attached with ignoreCollision (the flag keeps nothing out of a
   round's trace). With no stand-in the rounds went on as in the
   penetration capture. VERIFIED live.
-- vcod: `Bullet_Trace` meets every linked script model whose contents
-  meet the mask, open to damage or not, plus the models `attach`ed to it
-  at their tag's bind pose whatever their ignoreCollision
-  (`Cod4Level::shot_boxes`, `ModelPart`); only one open to damage takes
-  damage, its notify naming the attachment. A hidden part counts on the
-  base model only. `notSolid` and `solid` write a script model's contents.
-  On the capture ours gives retail's lines up to 69400, where the target's
-  capture ends
-  (`cod4::shot_aim_ab::rounds_stop_on_script_models_as_on_retail`).
-  VERIFIED (the gate). The bots' sight test reads the same list (13), and
-  the client's own rounds meet script models too (cod4-effects.md 12). No
-  brush model capture (the same `Bullet_Trace`, INFERRED).
+- A hidden part counts on the base model only. No capture has a brush model
+  there (the same `Bullet_Trace`, INFERRED).
 
 ### 13.2 Glass
 
@@ -2652,16 +2563,11 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
   `war`, `_oldschool::deletePickups` (314..323, 368, 369) ahead of
   `_gameobjects::main`'s other gametypes' objects (80, 99..365). INFERRED
   (the script order; the numbers below agree).
-- vcod still frees the entity 100 ms on, so `death` waiters run on a live
-  `self` (`_hardpoints::delete_on_death` stops a jet's loop that way), but
-  CoD4's `delete()` puts the number on the list's tail inside the call,
-  stamped then (`HostProfile::delete_queues_number`,
-  `ObjectTable::queue_number`); a number whose entity has not gone yet is
-  not handed out. Every entity number `cod4_combat_ab` compares matches
-  retail's: flesh events 316 and 318, obituary 319, dropped rifle 320,
-  eType 58 events 315 and 317. VERIFIED (the gate). Trap: freeing by
-  number at 100 ms gave the kill's first temp entities 99..104 where
-  retail's took 315..320.
+- vcod frees the entity 100 ms on, so `death` waiters run on a live `self`
+  (`_hardpoints::delete_on_death` stops a jet's loop that way), but CoD4's
+  `delete()` puts the number on the list's tail inside the call
+  (`HostProfile::delete_queues_number`). Trap: freeing by number at 100 ms
+  gives the kill's first temp entities 99..104 where retail's take 315..320.
 - What a script sees of a deleted entity inside the frame is unmeasured on
   1.7. `Scr_FreeEntityNum` likely only marks the object dead and leaves
   its threads for later. INFERRED. vcod keeps CoD1's 100 ms.

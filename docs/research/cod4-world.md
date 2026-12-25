@@ -263,21 +263,8 @@ The `mc_l_*` sets' lit techniques are `lp_*` (light probe). VERIFIED
   `GfxStaticModelInst` bounds' centre. INFERRED
   (`R_SetModelGroundLighting`, `R_SetStaticModelLighting`).
 
-vcod: `vcod_cod4::mapworld::model_lighting` fills block `i` for static
-model `i` (retail hands blocks out as models come into view), tracing
-through the level's `ClipMap`; each static model vertex's lightmap coords
-are its block's centre. The renderer uploads a 256 x height x 4 RGBA
-volume (`renderer::cod2`'s `upload_volume`, the tables group's
-`model_volume` at binding 12, `renderer/tables.rs`), and
-`cod2_world.wgsl`'s `fs_cod4_model` reads it in one linearly filtered
-fetch, as `lp_*`'s `texld` of s4 does. mp_creek's 22311 models stand
-1396 texels, inside the 3D limit of 2048. The volume is one of the
-tables group's plain textures beside the image buckets' binding array
-(cod4-client-perf.md 54.1); the device asks for the adapter's
-sampled-texture limit (`renderer::device_limits`).
-Entities have their own volume (3.3). Gate:
-`cod4_model_shades_its_volume_block_as_the_hlsl_does` (lavapipe, against
-the HLSL in bytes).
+mp_creek's 22311 models stand 1396 texels, inside the 3D limit of 2048.
+Entities have their own volume (3.3).
 
 ### 3.3 Entities and the view model
 
@@ -321,35 +308,11 @@ the HLSL in bytes).
   0x3ff, render flags 3 (0x456dd7-0x456e3c). VERIFIED. That + 0x118 is
   `viewHeightCurrent` and + 0x5c `leanf` is INFERRED (`CG_AddViewWeapon`).
 
-vcod: `MapWorld::entity_lighting` (`vcod_cod4::mapworld::entity_lighter`)
-looks a block up per distinct lighting origin, traced through the clip
-map, into the frame's entity volume (`entity_material::Cod4Volume`, 256 x
-512 x 4: 8192 blocks; set `i` takes block `i`, the view model the last).
-1.7's limit is 1024 entries for one view (3.2). vcod goes past it on
-purpose: mp_shipment has 1901 dynents (cod4-client-perf.md 41), and an
-entity past the last block would read another one's light. A lookup whose
-origin and box held since the last frame is kept
-(`Cod4EntityLight::frame_sets`), as 1.7 keeps a block while the origin
-holds, and the frame writes only the block rows, light sets and instances
-that changed (cod4-client-perf.md 42). `entity_light::pack_cod4` packs the
-sun and the block's centre into the instance's light set;
-`cod2_model.wgsl`'s `cod4_model` (the entity and view model passes' probe
-path, `entity_material::cod4`) reads the block in one filtered fetch, as
-`fs_cod4_model` does. vcod keeps two volumes where 1.7 has one image: the
-world loader builds the static one, the entity pass writes its own each
-frame. The view weapon is lit at the eye before its floor
-(`Scene::light_eye`), a body at `BodyFrame::light_origin`, the rest at
-`cod4_client::light_origin`. The set carries the model's reflection probe
-(9.7), whose cube the specular adds; a spot or omni light the lookup
-settles on lights it in the sun's place (3.5). Entities receive the sun
-and spot shadow maps (3.5, 3.6). `entity_material::load` takes both games
-with iwds and tells a CoD4 set by its compiled `Cod4Lit`; trap: without
-that every CoD4 model material takes CoD2's path and draws unlit. Gates:
-`cod4_entity_set_lights_a_normal_mapped_sphere_as_the_hlsl_does`
-(lavapipe, against the HLSL), the census (9.5, through
-`entity_material::load` on the iwd path), `cod4_live`'s gun and body lit
-sunny against shaded (lavapipe, the session's loaders), and
-`lightgrid_census`: a player on any stock spawn point is never lit by the
+1.7's limit is 1024 entries for one view (3.2). vcod's entity volume goes past
+it on purpose, 8192 blocks: mp_shipment has 1901 dynents (cod4-client-perf.md
+41), and an entity past the last block would read another one's light. Trap: a
+CoD4 model material that is not told by its compiled `Cod4Lit` takes CoD2's
+path and draws unlit. A player on any stock spawn point is never lit by the
 missing colour. VERIFIED (census).
 
 #### 3.3.1 The sniper's ghillie, measured
@@ -441,15 +404,6 @@ pixels do not move. VERIFIED (our runs, RADV Renoir, Mesa 26.3.1).
   `mc_l_sm_flag_t0c0`'s `lp_flag_sun_t0c0_sm3`).
 - gameTime is `(sin 2pi frac t, cos 2pi frac t, frac t, t)`, `t` the
   scene's time in seconds. INFERRED (`R_SetGameTime`).
-
-vcod: `vcod_cod4::techset::classify` reads `flag` as a lit set's token
-(`TechClass::flag`), `Cod4Lit::flag` carries it, and `cod4_flag.wgsl`'s
-`cod4_flag_wave` runs the vertex shader for the entity pass
-(`dynamic_model.wgsl`, `DEFORM_COD4_FLAG`, model space) and for static
-models (`cod2_world.wgsl`, `M_FLAG`, on the baked world vertex; the push
-is not scaled by the static model's scale). The time is the renderer's
-shader clock. Gates: `cod4_flag_wave_matches_the_hlsl` (lavapipe, against
-the bytecode's arithmetic), the census (9.5).
 
 ### 3.5 Spot and omni primary lights
 
@@ -681,15 +635,6 @@ vcod: `crate::cod4_spotshadow` keeps retail's history (`History`).
 - `--example spot_lights` lists each map's spots and the surfaces that
   store them. A change of held lights logs `cod4 spot shadow: lights [..]`
   at debug.
-- Gates, VERIFIED (the tests, ours):
-  `cod4_live_spot_light_shadows_its_ground` joins vcod-server's war on
-  mp_crash, holds a bot on the tiles under light 3 (60 -684 255) and checks
-  the light is held and the bot's shadow darkens the tiles against
-  `r_spotLightEntityShadows` 0.
-  `cod4_live_spot_shadows_hold_several_lights_and_fade_out` looks over
-  mp_carentan's house lights from (-760 1900 230): lights 3, 8 and 5 take
-  tiles; at `sm_maxLights` 1 the other two keep theirs at fade 0.75 a
-  frame later and are gone after the fade.
 - Cost, VERIFIED (our runs): `tools/cod4_perf.sh` on mp_carentan's dm (40
   s, lavapipe, 1280x772, 4x MSAA, `sm_enable 1` set in game) read the sun
   and spot passes at 64.6 GPU ms with `sm_spotEnable` 1 and 60.7 with 0,
@@ -1146,13 +1091,6 @@ mp_crash and 29k on mp_bog at the picks, 70k and 78k at LOD 0
 (`caster_culling_from_the_spawn_views`). The sun shadow gate's world holds
 no static model, so the picks do not move its atlas.
 
-Gates: `cod4_floor_takes_the_sun_shadow_map_as_the_hlsl_does` (lavapipe:
-the atlas read back, three views against the bytecode's test),
-`vcod_cod4::sunshadow`'s unit tests (the scale's fraction, the half
-scale's square, the planes keeping the view's spot in the near partition
-and dropping what lies behind it under a sun ahead), `sunshadow_census`,
-`cod4_renderer_builds_and_draws_without_validation_errors`.
-
 ## 4. Technique sets by name
 
 The world surfaces of the 21 maps use 34 techsets. VERIFIED. The names
@@ -1277,8 +1215,8 @@ mp_crash (`map_spots`, VERIFIED):
 | static model 0 | `me_corrugated_metal4x8` at (1332, -14, 292.5) |
 | collision | 11400 planes, 10978 brushes, 21774 sides, 2130 nodes, 2165 leafs, 12075 leaf brush nodes, 19627 leaf brushes, 2508 AABB trees, 1028 partitions, 10220 verts, 14977 triangles, 34 submodels, 516 dynamic entities, 296199 indices checked |
 
-The `map_obj` example exports it to OBJ + MTL with the colour maps as TGA;
-its top-down view shows the town's streets and blocks.
+Exported to OBJ (`crates/cod4/examples/map_obj.rs` at commit
+`e4203eef5`), its top-down view shows the town's streets and blocks.
 
 ## 8. State bits
 
@@ -1349,10 +1287,9 @@ The other `b0` sets' shaders, stubs in the map zones, are INFERRED to
 match `lm_b0c0d0n0_sm3`.
 
 vcod's stage colour is not premultiplied: a premultiplying set's (One, d)
-draws as (SrcAlpha, d). (InvDestColor, One), where no factor can carry
-the alpha, draws through `fs_stage_premul`
-(`StageVariant::AdditiveInvDst`), which multiplies it in. The add shaders
-lerp to `fogColor` before the alpha; vcod fogs an additive stage to
+draws as (SrcAlpha, d), and (InvDestColor, One), where no factor can carry the
+alpha, multiplies it in the shader (`StageVariant::AdditiveInvDst`). The add
+shaders lerp to `fogColor` before the alpha; vcod fogs an additive stage to
 black, the same where the fog colour is black.
 
 ## 9. Fly mode: the map as vcod's world
@@ -1428,18 +1365,13 @@ the primary at twice the resolution, and rescales each surface's lightmap
 coords into its tile. INFERRED. On mp_crash no surface has triangles in
 two tiles, and 2 of its 115526 triangles touch a tile edge. VERIFIED.
 
-vcod splits each lightmap into its tiles, one CoD2 lightmap page each:
-the tile's `A` and `B` texels as stored in the page's first two
-coefficient images, the light above in the third and in the page's RGB
-form (the stage pipeline's), the tile's primary as the sun visibility,
-and comworld primary light `sunPrimaryLightIndex` as the sun. The lit
-pipeline reads them as 9.6 says. That `sunPosition` is that light's
-direction is INFERRED; `sunDiffuse` is `GfxWorld::sunLight`'s colour, not
-that light's (9.6.1). Its direction is
-worldspawn's `sundirection` as a vector (mp_crash: -50 240, (-0.321,
--0.557, 0.766)). VERIFIED. The RGB form clamps the light to 1; the lit
-pipeline does not. 1432 of mp_crash's 524288 secondary texel pairs exceed
-it, at most 1.876. VERIFIED.
+vcod makes each tile a CoD2 lightmap page and takes comworld primary light
+`sunPrimaryLightIndex` as the sun. That `sunPosition` is that light's
+direction is INFERRED; `sunDiffuse` is `GfxWorld::sunLight`'s colour, not that
+light's (9.6.1). Its direction is worldspawn's `sundirection` as a vector
+(mp_crash: -50 240, (-0.321, -0.557, 0.766)). VERIFIED. 1432 of mp_crash's
+524288 secondary texel pairs exceed 1, at most 1.876, so the light must not be
+clamped there. VERIFIED.
 
 ### 9.3 Materials
 
@@ -1787,13 +1719,6 @@ vcod:
   (the mip build). The time is the scene's `floatTime` in seconds.
   INFERRED.
 
-vcod: `Cod4Light::Water` draws `wc_water` through `cod2_world.wgsl`'s
-`fs_cod4_water` with its batch's probe (9.7); `vcod_cod2::water::
-WaterSetup::from_spectrum` and `levels_cod4` rebuild each water material's
-L8 height map at the frame's time, bound as its normal map. Gates:
-`cod4_water_shades_as_water_l_sun` (lavapipe, against the HLSL),
-`a_cod4_spectrum_of_one_wave_is_flat`.
-
 ### 9.9 The cell walk
 
 - `R_AddWorldSurfacesPortalWalk` is 0x60afd0. It clears the cell bits and
@@ -1804,14 +1729,9 @@ L8 height map at the frame's time, bound as its normal map. Gates:
   the portal walk (0x60a2f0) and returns. INFERRED (control flow,
   0x60aff6-0x60b094). No pass after the walk marks a cell the portals did
   not reach. INFERRED (the same).
-- vcod's cell walk (`vcod_common::vis`) adds two passes after its portal
-  walk for CoD1's mp_ship decks: cells under the eye are frustum-tested
-  whole, and so is every cell sharing a portal with a visited one. A CoD4
-  world sets `MapWorld::portals_only` and skips both. At the war spectator
-  spot on mp_crossfire (the intermission, 3804 -988 196, yaw 325) the walk
-  then reaches 18 cells instead of 30, and the live client draws 263289
-  triangles instead of 427247. VERIFIED (vcod's walk on the zone;
-  `tools/cod4_perf.sh`).
+- vcod's cell walk (`vcod_common::vis`) adds two passes after its portal walk
+  for CoD1's mp_ship decks. A CoD4 world has to skip both
+  (`MapWorld::portals_only`).
 - The portal walk queues portals; it does not recurse per path. A cell's
   portals still in view are chopped to its planes and their points added
   to the portal's hull. A portal not yet queued goes on a min-heap keyed by
@@ -1844,17 +1764,13 @@ L8 height map at the frame's time, bound as its normal map. Gates:
   the plane's distance in by it (0x606c21-0x606c38), then appends the far
   plane when one is set (0xd065394, 0x606c3f). VERIFIED (the stores). So a
   cell entered through a portal culls what lies nearer than the opening.
-- vcod's `walk_queued` keeps the camera's near plane. Moved as 1.7 moves
-  it, the drawn triangles across mp_crossfire's 5880 spawn views
-  (`cull_census`) fell 0.5% (34456 to 34299 mean, 110820 to 110451 over
-  the heaviest 5%), and the `vis_rays` ring sweep on mp_overgrown (2748
-  eyes) gained 15 missed rays in 2 views: wall and decal surfaces only the
-  sky cell (cell 0) lists, below its floor portal at z -64 in cell 1, from
-  -568.8 734.8 -116 yaw 45 pitch -20 (soups 2573, 2583, 2595) and -815.9
-  444.8 -112 yaw 225 pitch -20. Through portal 99 the sky cell's hull is a
-  sliver 600 units out, so its near plane moves past them. VERIFIED
-  (vcod's walk on the zone). Whether 1.7 drops them too is pending a
-  retail screenshot at those spots; until then vcod keeps them.
+- vcod's `walk_queued` keeps the camera's near plane. Moved as 1.7 moves it, a
+  few walls and decals vanish on mp_overgrown that only the sky cell (cell 0)
+  lists, below its floor portal at z -64 in cell 1, from -568.8 734.8 -116 yaw
+  45 pitch -20 (soups 2573, 2583, 2595) and -815.9 444.8 -112 yaw 225 pitch
+  -20: through portal 99 that cell's hull is a sliver 600 units out. Whether
+  1.7 drops them too needs a retail screenshot at those spots; until then vcod
+  keeps them.
 - The small-portal rule is CoD2's (cod2-client-perf.md 9).
   `r_portalMinClipArea` registers at 0x62b7f6 (name 0x706174, float,
   default 0.02 from 0x70b880, flags 0, dvar at 0xd569778), help text
@@ -1876,14 +1792,9 @@ L8 height map at the frame's time, bound as its normal map. Gates:
   keeps the depth of the visit that first queued it, lowered to a later
   visit's when that is shallower (0x60a289, 0x60a2aa); the walk starts at
   depth 0 (the push at 0x60a33c). VERIFIED.
-- vcod's queued walk takes both (`MapWorld::portal_min_clip_area`,
-  `portal_min_recurse_depth`). A portal the eye stands in is entered at
-  the visit's depth plus one, where 1.7 adds one to the portal's own
-  stored byte. INFERRED (the push at 0x60a0b9). Across the `cull_census`
-  spawn views the drawn triangles rise 0.4% on mp_crossfire (34456 to
-  34589 mean), 0.6% on mp_crash and 1.5% on mp_overgrown: the cells beyond
-  a small portal take the parent's frustum, not their own portal's.
-  VERIFIED (vcod's walk on the zones, `CULL_OLD=1` against the default).
+- In vcod a portal the eye stands in is entered at the visit's depth plus one,
+  where 1.7 adds one to the portal's own stored byte. INFERRED (the push at
+  0x60a0b9).
 - No stock map script sets a cull distance (`setCullDist`, configstring 6,
   `R_SetCullDist`): mp_crash's, mp_creek's, mp_crossfire's and
   mp_overgrown's rawfiles have none. VERIFIED (the zones). The far plane is
@@ -1896,8 +1807,8 @@ L8 height map at the frame's time, bound as its normal map. Gates:
   240, yaw 225 and 270): 22 to 24 cells, 554 static models at the 9.10
   picks (80k of the 150k triangles), each under its `cullDist` (1000000
   for these). 1.7's rules draw the same set except the near plane.
-  INFERRED (`cull_census`, vcod's walk against this section's and 9.10's
-  rules).
+  INFERRED (`cull_census`, cod4-client-perf.md 1: vcod's walk against this
+  section's and 9.10's rules).
 - With vis off the renderer draws every static model at LOD 0; with it on,
   at the 9.10 picks. The trees that change between the two modes change
   LOD, not visibility. VERIFIED (renderer `cull`; the same view's walk
@@ -1997,16 +1908,6 @@ the film tweak and glow of the vision set configstring 824 names
   while the drawn density is 0, snaps. INFERRED (`R_SwitchFog`,
   `R_UpdateFrameFog`). vcod fades the colour as floats.
 - `r_fog` defaults to 1. INFERRED (its registration).
-- vcod: the start rides `FogParams::start` into the camera's
-  `fog_range.w`; every shader's exp branch keeps `exp(-density * max(d -
-  start, 0))`, radial on CoD4 as on CoD2 (the lit world and static model
-  sets per vertex as retail's, `cod2_world.wgsl`'s `VsOut::fog`,
-  cod4-client-perf.md 26; entities and the rest per pixel). A session
-  fades to configstring 9 as the HUD sees it change; fly mode takes the
-  art script's call (`maps/createart/<map>_art.gsc`, else
-  `maps/mp/<map>.gsc`). Gates: `carentan_fog_keeps_82_percent_at_2000_units`
-  (mp_crash's fog keeps 74.3% at 2000) and
-  `the_prematch_capture_names_the_fog_and_both_sets`.
 - Census (`tests/look_census.rs`): 19 of the 21 stock maps' scripts set a
   fog; mp_cargoship's call is commented out and mp_killhouse has none.
   mp_strike spells its colour as `233/255`. VERIFIED (the zones).
@@ -2151,22 +2052,8 @@ the film tweak and glow of the vision set configstring 824 names
   on and `r_glow_allowed` is archived. INFERRED (as `r_zFeather`'s and
   `r_distortion`'s registrations read, cod4-effects.md 17).
 
-vcod: `cod2_glow::plan_cod4` lays the chain out and `Cod2Glow` runs it
-(`fs_setup4` the setup, reading the world as display values clamped to
-1); the post pass adds the result at the intensity after the film, the
-8-bit framebuffer's clamp before the add. A CoD4 level never runs CoD2's
-glow. vcod registers `r_glow` as 1.7 does, on and cheat protected, and
-draws the glow only with it and `r_glow_allowed` both on. Gates:
-`cod4_plan_scales_the_radius_twice`, `cod4_glow_matches_the_hlsl`
-(lavapipe, the chain against the HLSL in bytes),
-`post::tests::glow_adds_after_the_film`, the CoD4 `pipeline_check` frame
-under mp_bog's glow, and `cod4_live_bloc_vision_set_glows`: it joins
-vcod-server's war on mp_bloc (cutoff 0.23), waits for the 824 set to carry
-the glow and checks the frame blooms against `r_glow 0` (console, under
-`sv_cheats 1`, read by the frame's `cod4_options`): 88065 of 245760 pixels
-moved at the spawn's view. VERIFIED (the test, ours). mp_bog's cutoff of
-0.93 blooms only a fire's brightest flicker: one run moved 348 pixels, the
-next 0 over 395 frames round the spawn. VERIFIED (our runs).
+The cutoff decides how much blooms: mp_bloc's 0.23 blooms a third of the frame
+at the spawn's view, mp_bog's 0.93 only a fire's brightest flicker.
 
 ## 12. The draw-surf key and the lit list's order
 
@@ -2295,17 +2182,6 @@ wins. INFERRED (control flow):
   entities. The static models' list is sorted by the key
   (`R_SortDrawSurfs`). INFERRED.
 
-vcod: `MapMaterial::order` holds each material's keys and
-`Map::resolve_material_orders` fills a stub set's from the client's zones.
-`to_mapworld` gives every soup a key in `MapWorld::soup_order`
-(`drawsurf::soup_key`): the sort key, the list, then for the world the
-surface index, for the other two the primary light, the material's rank,
-`customIndex`, the probe and the static model or surface. The renderer
-orders a CoD4 map's world batches by their float sort, then their first
-soup's key (`cod4_places`), so the primary light comes before the
-material as in 1.7's key. `VCOD_C4_DRAW_ORDER=0` at load keeps the CoD1
-sorted shader list's order.
-
 ## 13. Dynamic entities
 
 A map's physics props (bottles, cans, cinder blocks, crates, tyres,
@@ -2389,12 +2265,8 @@ with `objdump`; `vcod_cod4::dynent` is vcod's.
   (`PhysWorld::run_to_time`, cod4-gsc.md 3.6.7). The relink is not
   ported: the walks read the pose directly.
 
-vcod: `dynent::defs` reads list 0 through the map zone and `common_mp`;
-`Cod4World::dynents` holds them; `Cod4Session::dynents` is the state,
-made again by `set_world`, a new gamestate and `n` / `B`; the scene
-draws each drawn one as an entity model at its pose, lit from 4 units
-above its origin (vcod's, as other entities). The F3 overlay counts
-them, the drawn ones and the woken ones.
+vcod lights each drawn dynent from 4 units above its origin, as its other
+entities; that is its own.
 
 ### 13.3 Blasts
 

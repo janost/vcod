@@ -222,13 +222,8 @@ two menus sends them apart.
   and re-sending its stats, `requeststats` by starting `CA_SENDINGSTATS`
   unless already sending, and `fastrestart` by marking the server as
   restarting. INFERRED.
-- vcod's connection keeps `loadingnewmap`'s map until the gamestate,
-  sends the stats on `requeststats` one packet at a time and nothing else
-  until the last `statResponse` (cod4-netfields.md 14.3), answers every new
-  gamestate with its own `cp`, and applies each `d <index> <string>`
-  newer than the table to the gamestate (so a `fast_restart`'s `d 1`
-  moves the next message's `serverId`). On retail the probe took the new
-  gamestate after `map mp_backlot`. VERIFIED (the cycle run).
+- On retail the probe took the new gamestate after `map mp_backlot`. VERIFIED
+  (the cycle run).
 - A gamestate naming another map makes vcod load it as the start-up does
   (`cod4_fly::load` over the gamestate's models and weapons) and start
   the level's prediction, event rings and menus over; one for the same

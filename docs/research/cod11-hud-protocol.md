@@ -400,10 +400,6 @@ of 1.5 `CoDMP.exe` and UO `CoDUOMP.exe`.
   `n` to the same case. So a `map_restart` empties the game and bold
   windows, kill lines included. vcod: `Hud::on_map_restart`.
 
-vcod: `Hud::on_game_event` builds a `messages::KillLine` and pushes it into
-the game message window; `messages::kill_line` draws it. There is no
-separate kill feed.
-
 ---
 
 ## 2. The icon rule
@@ -618,18 +614,6 @@ and the `tdm` pair, `cod11-combat.md` section 9). INFERRED:
 `level.teamScores[]` starts zeroed, and `-9999` is a value a gametype writes
 for itself, not the default of an unwritten total.
 
-**As implemented** (`GameHost::scoreboard`, `crates/server/src/game/scoreboard.rs`):
-one row per online client in `SortRanks`' order (connecting last, then
-spectators by `sessionteam`, score descending, deaths ascending), the
-slots listed in order and merged as glibc's `qsort` merges them
-(`item::msort`). The
-score, deaths and status icon come from the client's `.score`, `.deaths` and
-`.statusicon` script fields, the icon resolved to its 1-based slot in
-`CsRange::StatusIcon`. The team totals are the level's `setTeamScore`
-values, axis then allies. Ping is the link's `cl->ping`, `-1` while
-connecting, capped at 999. With no script running every row is zero
-(`server/sim_ops.rs` `scoreboard`).
-
 ### 3.1 How the cgame draws the board
 
 Addresses are 1.1 `cgame_mp_x86.dll`; constants are floats in its `.rdata`.
@@ -794,11 +778,6 @@ the traps renumber (UO's register is `0x59`, its game type and address
 (records `0x30076ed0`, `0x30085770`), a 1.5 match timeout
 (`cod15-protocol-diff.md`). UO's status icons run 1..16 (`0x30038060`).
 
-**As implemented** (`crates/client/src/hud/scoreboard.rs`): all of the
-above, in vcod's centred 640x480 space rather than retail's stretched one.
-`cg_hudAlpha` is not applied to the fade. Not drawn: the loading levelshot
-and bar in the objective step.
-
 ---
 
 ## 4. How `scores` is requested
@@ -930,14 +909,10 @@ reply carried axis 221 / allies 231. INFERRED: both are legitimate wire values; 
 for 5/6 and the next `b` (or the client's own `score` re-request, section 4)
 do not land in the same tick, so the two can read a few points apart.
 
-vcod's header prefers the latest `b` reply's totals while the board is up
-(held, or intermission) and a reply has come since the last gamestate
-(`Scoreboard::totals`, `status::read_status`'s `scoreboard_totals`), and
-reads CS 5/6 otherwise. INFERRED: while the board is up the client re-requests `score`
-every 2 s (section 4), and a `b` reply is answered in one round trip while
-CS 5/6 wait on a `d` push, so `b` is the more current; once the board is
-down no reply comes and CS 5/6 are. The header is vcod's own, drawn while the client's own team is 3 (`hud/mod.rs`), so not at a death or in a killcam;
-INFERRED, off section 3.1: retail draws team totals only on the scoreboard.
+vcod's header is its own, drawn while the client's own team is 3; INFERRED,
+off section 3.1: retail draws team totals only on the scoreboard. While the
+board is up it prefers the latest `b` reply's totals over CS 5/6, since a `b`
+reply is the more current (INFERRED, section 4's 2 s re-request).
 
 ### 5.3 There is no round-timer configstring
 
@@ -963,10 +938,6 @@ VERIFIED, live capture: the serverinfo has no `timelimit` key to fall back on:
 ```
 \g_gametype\tdm\gamename\Call of Duty\...\mapname\mp_carentan\...\sv_maxclients\64\...
 ```
-
-vcod draws the clock as the hudelem it is (`hud/hudelem.rs`). Its spectator
-header (`hud/status.rs`) shows elapsed time since level start
-(`server_time - cs[13]`).
 
 ### 5.4 How a hudelem reaches the client
 
@@ -1165,10 +1136,6 @@ writes file `+0x5000` to dword 0x1400 and `+0x5004` to 0x1401 of the
   character limit counts glyphs only. The Asian code pages (0xca26c0) scale
   a double-byte glyph by 0x4decd0 instead.
 
-vcod: `hud::font::trap_width` and `trap_height`, which the UI's `Painter`
-measures with on CoD1 (`frontend::Painter::width`, `height`); its draw
-still places a line's top the tallest glyph above the baseline.
-
 ### 6.2 Text styles
 
 VERIFIED (the instructions), `CoDMP.exe` 1.1: the text renderer
@@ -1221,16 +1188,6 @@ call):
   UI's owner draws (`0x40008760..0x400091c0`) forward the item's style,
   except the key-wait line (`0x40009180`), style 0. The download lines
   pass 3 (`0x4000dea0`) and the connect screen's helper 6 (`0x4000de50`).
-
-vcod: `hud::font::TextStyle` and `layout_styled` (with
-`layout_fixed_styled` for hud elements' fixed fonts) draw every CoD1 HUD
-and menu string: `hudelem::text` under `player::menu_text_rgba`, and the
-front end's `Painter::text` with the item's `text_style`. The draws above
-pass their retail style; owner draws vcod draws natively take the stock
-`hud.menu`'s. vcod's own spectator header (`hud::status`) keeps vcod's 1 px
-shadow at 0.8. CoD2's draws take `TextStyle::Cod2` (cod2-fonts-menus.md
-1.1). The UI's style 1 blink and focus pulse (`Item_TextColor`,
-cod11-front-end.md 20.12) are the front end's `paint::pulse`.
 
 ---
 
@@ -1316,11 +1273,6 @@ VERIFIED, the writers agree: 1.5's console and message writer (0x409760, UO
 0x409dc0), its length count (UO 0x470ee0) and its obituary line writer
 (0x409e60, UO 0x40a4a0) take `^0`..`^9`, as do 1.5's and UO's
 `CG_AddToTeamChat` (cgame 0x3002de50, UO 0x30039390; cod11-chat.md 3.2).
-
-vcod: `hud::font::set_team_colours`, called with
-`Cod1Wire::team_colour_codes` and the client cvars at each HUD build and
-with no cvars at a gamestate; `hud::font::is_colour_code`, which every text
-path asks.
 
 ---
 
@@ -1646,10 +1598,6 @@ overlay's call, `0x30016610` draws only when it is not 0, and `0x30016f70`
 returns only when it is negative. INFERRED, off `0x30016f70`'s test of
 `cg_drawCrosshairNames` (`0x301e0bec`) and its name lookup: that function
 draws the name of the player under the crosshair, which vcod does not draw.
-
-vcod reads both cvars as integers each frame (`hud::DrawToggles`):
-`cg_drawCrosshair 0` drops the weapon crosshair and the mounted reticle,
-`cg_drawStatus 0` the native HUD, the cursor hint and the hudelems.
 
 Multiplayer Options (`ui_mp/options_multi.menu`) also offers Show Compass
 (`cg_drawCompass`, Off/On) and Team Overlay (`cg_drawteamoverlay`,
@@ -1997,15 +1945,6 @@ or `0x3020c91c`, and the only other store to `0x3020c918` is a clear at
 pickup notice; the pickup's only visible effects are the weapon name and
 the autoswitch out of empty hands.
 
-vcod stamps on a change of `(clientNum, stats[5])`, the first playerstate
-included, on every weapon-select bind (`weaponslot`, `weapnext`,
-`weapprev`), on the `a` command and on a weapon pickup with the selection
-at 0, which also selects the weapon (`PlayInput::picked_up`). It fades the
-name and its backdrop by that rule (`WeaponNameFade`). The selection is
-`PlayInput::selected`, retail's `cg_weaponSelect` with every write
-`cod11-combat.md` 9.8 lists; the name, mode icon and ammo count read it as
-that section's readers do (`PlayerView`'s `name_weapon`, `ammo_weapon`).
-
 ### 9.6 Weapon mode icon
 
 VERIFIED: the weapon setup registers the def's `modeIcon` (`+0x190`) at
@@ -2080,11 +2019,6 @@ below up to y 8 growing to full size, and the mode left slides down,
 shrinking. INFERRED: a backward slide (-1), which no stock chain produces,
 reads the colour's alpha off the stack as its first row; vcod copies that.
 
-vcod: `hud::weapstrip`, pinned by its three tests, laid out in vcod's
-centred 640x480 space where retail stretches 640x480 over the window
-(`0x301d1fc4`, `0x301d1fc8`), as every native HUD piece in vcod. A look by
-eye is pending.
-
 United Offensive's strip, `uo_cgame_mp_x86.dll` `0x30046bb0`:
 
 - VERIFIED: it walks slots 7 down to 1 (`iStack_68` starts at 7, the scale
@@ -2105,11 +2039,6 @@ United Offensive's strip, `uo_cgame_mp_x86.dll` `0x30046bb0`:
   `0x30450a40`, integer `0x30450a4c` tested at `0x3001c066`; registration
   row at file offset `0x85290`) is non-zero. 1.1 does not read
   `cg_drawStatus` for the strip.
-
-vcod: `StripView::uo` walks 7..1, the slot lookup takes 1..7, a backward
-clock reads 0, and on UO the strip hides with `cg_drawStatus` 0
-(`weapstrip::tests::uo_draws_the_satchel_and_binocular_slots`). A look by
-eye is pending.
 
 ### 9.8 Weapon slots
 
@@ -2151,19 +2080,6 @@ The `weaponslot` command, per protocol (all three cgames load at
   7..1 back. The stock UO binds use `weaponslot
   satchel|binocular|smokegrenade` (`coduo-diff.md` 15).
 
-vcod: the console's `weaponslot` (`console::shell::weapon_slot`) takes UO's
-eight names, case-folded, falling back to `atol`, and always queues the
-slot, as retail stamps before it looks. `PlayInput::weapon_slot` refuses 0,
-a slot past the protocol's last (`Held::uo_slots`) and a UO seat that does
-not fire the rider's weapon (`Held::seat_refuses_slot`, read off the
-snapshot's `eFlags` where retail reads the predicted one). The cycle and
-slot lookup take UO's seven slots. Trap: vcod once refused
-`smokegrenade`, `satchel`, `binocular` and every number, with a usage line
-retail lacks; `play::loopback::every_slot_name_switches_the_held_weapon`
-runs each name through the shell, the input and vcod-server. On UO the
-satchel and binoculars move the server's `ps.weapon` to slots 6 and 7, and
-the strip draws them.
-
 The other binds, read off the disassembly (INFERRED, instruction order):
 
 - UO's `weapnext` `0x300474c0` and `weapprev` `0x30047550`: with the
@@ -2199,21 +2115,12 @@ The other binds, read off the disassembly (INFERRED, instruction order):
   snapshot's `clientNum`: for that snapshot retail would run our cmds on
   the followed player's playerstate, which vcod does not copy.
 
-vcod: `PlayInput::select_allowed` runs the view and seat gates before the
-cycle delay and the name stamp; a select they pass stamps even when its
-slot is empty or out of range, as retail's. `weapalt` refuses in a UO seat
-that does not fire the rider's weapon. vcod reads the predicted gates off
-the newest snapshot (retail's prediction base), and the own-view bit and
-`weaponslot`'s `vehType` and `vehPos` off `cg.snap`, the older snapshot of
-the drawn pair (`Held::cg_snap`; 1.1 reads `cg.snap` `0x301e2160` + 0x18
+The own-view bit and `weaponslot`'s `vehType` and `vehPos` come off `cg.snap`,
+the older snapshot of the drawn pair (1.1 reads `cg.snap` `0x301e2160` + 0x18
 at `0x3003830c`, UO `0x30459160` + 0x624, + 0x620 and + 0x18 at
-`0x30047778`..`0x30047792`, VERIFIED disassembly). Reading them off the
-newest snapshot instead is a snapshot early at a spawn, a follow or a seat
-change. `play::replay::the_jeep_drivers_binds_wait_for_cg_snap` replays
-`*-uo-jeep.bin`: the binds refuse on the frames before the first spawned
-snapshot (14100) turns `cg.snap`'s bit on; the `nextvehslot` branch runs
-first, off the newest snapshot. `play::input::tests::select_gates_run_before_the_stamp`
-and `uo_weapalt_refuses_in_a_seat` pin both.
+`0x30047778`..`0x30047792`, VERIFIED disassembly). Trap: read off the newest
+snapshot instead, they are a snapshot early at a spawn, a follow or a seat
+change.
 
 ### 9.9 Stance
 
@@ -2281,19 +2188,10 @@ alpha `|sin((until - now) * 0.00066667 * 540 * pi / 180)|` (`0x30069734`,
 `0x30069730`, `0x300693a8`, `0x30069494`): 0.36 degrees a millisecond,
 three blinks in the 1.5 s.
 
-vcod prints both off the flash's stamp (`stance_hints`, `ProneBlocked`),
-the key text through the console's binds (`Shell::key_text`), and reads
-`0x8000` off the predicted playerstate while predicting, else off the
-snapshot's `pm_flags`. Its pmove raises the bit as retail's does
-(`cod11-mantle.md`, "Prone Blocked"). All three draw before the icon, as on
-retail. INFERRED: the notice, the hints and the flash live in the stance
-owner draw, and the compass spring in the compass one, so `cg_drawStatus`
-0 hides them and freezes their stamps and the spring; the weapon name's
-stamp is set outside the draw and keeps running. vcod does the same.
-
-vcod reads the icon and the flash off `pm_flags`' two bits, the replay's
-while predicting. Its first frame counts as a change, as the -1 start makes
-it on retail.
+INFERRED: the notice, the hints and the flash live in the stance owner draw,
+and the compass spring in the compass one, so `cg_drawStatus` 0 hides them and
+freezes their stamps and the spring; the weapon name's stamp is set outside
+the draw and keeps running.
 
 ### 9.10 Compass
 
@@ -2535,14 +2433,7 @@ friendly icon goes through the turned pic call `0x30019330` with the angle
 icon turns as the compass face does, by the viewer's yaw less the
 teammate's.
 
-vcod draws the snapshot's teammates off their interpolated origins with the
-snapshot's yaw, and the packed one, with the compass turned by the view yaw
-(no spring). vcod-server writes `iCompassFriendInfo` and the `0x100000` bit
-from each playing or dead client's end frame (`crate::compass`,
-`compass_friend` in `server/snapshots.rs`). Its candidates are the clients
-whose `sessionstate` is `playing` and whose sim is a live player, what the
-probe saw retail answer for. It skips the area check, which stock maps never
-fail.
+vcod-server skips the area check, which stock maps never fail.
 
 VERIFIED, `ClientThink_real` (1.1d 0x405c4..0x40606): every cmd writes the
 player's `r.currentOrigin` from `ps.origin` and `r.currentAngles` as (0,
@@ -2766,14 +2657,6 @@ and the same 128/32/64/2000 defaults.
   and `fm_announce` whose `type 1` items read `scr_fm_tl_d`, `scr_fm_bl_d`,
   `scr_fm_mk` and the like, set per client with `v` (seen live: `v
   scr_fm_tl_d "^3King of the Day: ..."`). VERIFIED.
-- vcod (`crates/client/src/hud/hudmenu.rs`) loads `hud.txt`'s menus and
-  paints the visible items of visible menus that are not owner draws:
-  `WINDOW_STYLE_FILLED` and `WINDOW_STYLE_SHADER` backgrounds, then the
-  text or the cvar's value (a `v`, else the 140/204 mirror), placed as the
-  front end places text (`cod11-front-end.md` section 12), with `cvartest`
-  gates, right after the native items on the views that draw the native
-  HUD, each in its `textstyle` (6.2). `textfont`, borders and item
-  scripts are ignored.
 
 ### 9.15 What vcod does not draw
 

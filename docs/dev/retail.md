@@ -18,8 +18,6 @@ them on vcod.
   - `COD_VERSION=uo` runs the United Offensive 1.51b server (default map
     `mp_cassino`). Its `COD_DIR` needs the 1.5 `main/` and the UO `uo/`. The
     net probe joins it with the UO install as `--game-dir` and `--mod-dir uo`.
-    `cargo run -p vcod-common --example handshake_probe` is the standalone
-    decoder `coduo-diff.md` was written with.
 - `tools/run_probe_cod2.sh` runs retail `cod2_lnxded` with the CoD2 movement
   probe gametype inside `unshare -rn` beside
   `crates/cod2/examples/move_probe.rs`, which writes a
@@ -149,7 +147,7 @@ neither side prints `EXE_SERVER_IS_DIFFERENT_VER`.
 
 | Symptom | Suspect |
 |---|---|
-| `usercmd not parsed` at debug level | the full-field usercmd branch, INFERRED from disassembly only; table in `tools/re/net-notes.md` |
+| `usercmd not parsed` at debug level | the full-field usercmd branch, INFERRED from disassembly only; table in `docs/protocol-1.1.md` |
 | `Illegible server message N` right after the map loads | the missing `svc_EOF` terminator (`ServerNetchan::transmit`) |
 | the client disconnects right after the gamestate with another error | the configstring table in `crates/server/src/configstrings.rs` |
 | no `connectResponse` | `parse_connect` (`crates/common/src/net/connectionless.rs`) |

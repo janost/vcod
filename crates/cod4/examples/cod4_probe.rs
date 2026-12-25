@@ -2,7 +2,7 @@
 //! client does (challenge, connect, the seven stats packets), decodes the
 //! gamestate, then answers it with move messages carrying its `serverId`,
 //! `messageAcknowledge` and reliable ack, and logs every datagram both ways
-//! as raw hex, the line format of `tools/cod4_handshake_probe.py`. The join
+//! as raw hex, the line format of `vcod_cod4::net::capture`. The join
 //! and the move messages are `vcod_cod4::net::conn`'s, the client's own.
 //!
 //!     cargo run -p vcod-cod4 --example cod4_probe -- HOST:PORT OUT.txt [--secs 15] [--auth 127.0.0.2]
