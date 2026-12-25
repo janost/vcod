@@ -1049,13 +1049,8 @@ impl<G: ConnGame> Engine<G> {
             "unbanuser" => {
                 if args.len() != 2 {
                     out.print("Usage: unban <client name>\n");
-                } else {
-                    let name = crate::game::say::clean_name(arg(1));
-                    match self.core.bans.unban(&name) {
-                        None => {}
-                        Some(0) => out.print(&format!("no banned user has name {name}\n")),
-                        Some(n) => out.print(&format!("unbanned {n} user(s) named {name}\n")),
-                    }
+                } else if let Some(reply) = self.core.bans.unban_command(arg(1)) {
+                    out.print(&reply);
                 }
             }
             _ => return false,

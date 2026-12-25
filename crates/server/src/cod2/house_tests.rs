@@ -743,7 +743,7 @@ fn ban_txt_refuses_a_banned_guid_until_unbanned() {
         "Player badguy is not on the server\n"
     );
     assert_eq!(
-        h.sv.core.bans.unban("nobody"),
+        h.sv.core.bans.unban("nobody").unwrap(),
         Some(0),
         "the ban wrote a file"
     );

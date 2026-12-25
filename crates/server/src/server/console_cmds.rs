@@ -290,11 +290,8 @@ impl Server {
                     self.print("Usage: unban <client name>\n");
                     return true;
                 };
-                let name = crate::game::say::clean_name(&arg);
-                match self.core.bans.unban(&name) {
-                    Some(0) => self.print(&format!("no banned user has name {name}\n")),
-                    Some(n) => self.print(&format!("unbanned {n} user(s) named {name}\n")),
-                    None => {}
+                if let Some(reply) = self.core.bans.unban_command(&arg) {
+                    self.print(&reply);
                 }
             }
             console::Command::CvarList(filter) => {
@@ -1824,7 +1821,7 @@ mod tests {
         }
         assert_eq!(sv.client_count(), 1);
         // A LAN client has no guid: nothing is kept and nothing refused.
-        assert_eq!(sv.core.bans.unban("vcod"), None);
+        assert_eq!(sv.core.bans.unban("vcod").unwrap(), None);
         sv.handle_packet(addr(6), &oob("getchallenge"), at);
         assert_eq!(reply(&mut sv).1, "challengeResponse");
 
