@@ -1,6 +1,5 @@
-//! Live joins of the CoD4x 21.3 release server (cod4x-protocol.md 18.3 to
-//! 18.5): each test runs `tools/cod4x_capture.sh` on `$COD4X_DEDRUN` and
-//! itself again inside its namespace, where the second run joins.
+//! Live joins of the CoD4x 21.3 release server (cod4x-protocol.md 18.3 to 18.5): each test runs
+//! `tools/cod4x_capture.sh` on `$COD4X_DEDRUN` and itself again inside its namespace.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,8 +18,7 @@ use crate::play::cod4_menus::Join as MenuJoin;
 /// Each datagram's tap tag and bytes.
 type Datagrams = Vec<(String, Vec<u8>)>;
 
-/// The join's steps in the order `cap-noauth1` shows them
-/// (cod4x-protocol.md 6).
+/// In the order `cap-noauth1` shows them (cod4x-protocol.md 6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
     GetChallenge,
@@ -34,8 +32,7 @@ enum Step {
     GamestateFragment,
 }
 
-/// A datagram's step, `None` for one that marks none (a bare
-/// acknowledge, any other out-of-band line).
+/// `None` for a bare acknowledge or any other out-of-band line.
 fn step(tag: &str, d: &[u8]) -> Option<Step> {
     let s2c = tag == "s2c";
     if let Some(text) = d.strip_prefix(b"\xff\xff\xff\xff") {
@@ -66,9 +63,8 @@ fn step(tag: &str, d: &[u8]) -> Option<Step> {
     })
 }
 
-/// One move for a raw [`Conn`] once it has the gamestate: the newest
-/// snapshot's time run on by the wall since it came. The server sends no
-/// snapshot before the first move (cod4x-protocol.md 18.3).
+/// One move once the gamestate is in: the server sends no snapshot before it (cod4x-protocol.md
+/// 18.3).
 fn move_cmd(conn: &Conn, snap_at: Instant) -> Vec<UserCmd> {
     if conn.client.gamestate.is_none() {
         return Vec::new();
@@ -82,10 +78,8 @@ fn move_cmd(conn: &Conn, snap_at: Instant) -> Vec<UserCmd> {
     }]
 }
 
-/// The inside half: client A joins as a bare [`Conn`] and its datagrams
-/// and ops are checked against `cap-noauth1`'s order; client B then
-/// joins as the client's session, picks a team and class, spawns and
-/// leaves while A counts the `svc 11` entries B's join brings it.
+/// Client A joins as a bare [`Conn`], checked against `cap-noauth1`'s order; client B then joins as
+/// the client's session, spawns and leaves while A counts the `svc 11` entries B's join brings it.
 fn join_inside(addr: SocketAddr) {
     let seen: Arc<Mutex<Datagrams>> = Arc::default();
     let log = seen.clone();
@@ -135,8 +129,7 @@ fn join_inside(addr: SocketAddr) {
     );
     assert!(!si.to_ascii_lowercase().contains("cod4x"), "{si}");
 
-    // The steps' first datagrams, in order; the stats in 7 fragments
-    // (0..6), the gamestate in fragments 1.. up to its last.
+    // The stats come in 7 fragments (0..6), the gamestate in fragments 1.. up to its last.
     let seen = std::mem::take(&mut *seen.lock().unwrap());
     let steps: Vec<Step> = seen.iter().filter_map(|(t, d)| step(t, d)).collect();
     let first = |s: Step| steps.iter().position(|&x| x == s).unwrap_or(usize::MAX);
@@ -240,9 +233,7 @@ fn join_inside(addr: SocketAddr) {
     a.disconnect().unwrap();
 }
 
-/// Runs `tools/cod4x_capture.sh` on the CoD4x release (`$COD4X_DEDRUN`,
-/// `sv_noauth 1` and `sets`) with this module's test `test` as the client
-/// ([`run_bin_in_capture`]).
+/// On the release (`sv_noauth 1` and `sets`), with this module's test `test` as the client.
 fn run_in_capture(test: &str, sets: &str, prepare: impl FnOnce(&std::path::Path)) -> String {
     let bin =
         std::env::var("COD4X_DEDRUN").expect("set COD4X_DEDRUN to the release's cod4x18_dedrun");
@@ -251,13 +242,9 @@ fn run_in_capture(test: &str, sets: &str, prepare: impl FnOnce(&std::path::Path)
     run_bin_in_capture(&bin, name, &format!("+set sv_noauth 1 {sets}"), prepare)
 }
 
-/// Runs `tools/cod4x_capture.sh` on the server `bin` (`sets` before the
-/// map, mp_crash, the 1.7 data `$COD4_DIR`'s) with this binary's test
-/// `test` (its path past the crate) run again inside as the client, its
-/// `COD4X_INNER_OUT` the capture's directory, which `prepare` gets first;
-/// returns the server's log once the inside run passed. `$COD4X_OUT` keeps
-/// the capture (`lo.txt`, `server.log`, `client.log`), else a temporary
-/// directory does.
+/// Runs the server `bin` on mp_crash and this binary's test `test` again inside as the client;
+/// returns the server's log. `$COD4X_OUT` keeps the capture (`lo.txt`, `server.log`, `client.log`),
+/// else a temporary directory does.
 pub(super) fn run_bin_in_capture(
     bin: &str,
     test: &str,
@@ -291,9 +278,7 @@ pub(super) fn run_bin_in_capture(
     std::fs::read_to_string(out.join("server.log")).unwrap()
 }
 
-/// Whether the server's log has `who` connecting and leaving with
-/// `disconnect` before the server's own exit drops every client the same
-/// way.
+/// `who` leaves before the server's own exit, which drops every client the same way.
 fn connected_and_left(server: &str, who: &str) -> bool {
     let up = server.split("Received signal: Terminated").next().unwrap();
     up.contains(&format!("Going from CS_FREE to CS_CONNECTED for {who}"))
@@ -303,10 +288,6 @@ fn connected_and_left(server: &str, who: &str) -> bool {
         })
 }
 
-/// The CoD4x release under `tools/cod4x_capture.sh` ([`run_in_capture`]):
-/// two clients join as protocol 21 clients, the first's datagrams in
-/// `cap-noauth1`'s order and its `svc 11` entries stopping once
-/// acknowledged, the second through the session to its spawn; both leave.
 #[test]
 #[ignore = "live: the CoD4x release under tools/cod4x_capture.sh; set COD4X_DEDRUN and COD4_DIR, ~30 s"]
 fn cod4x_live_join_spawns_and_leaves() {
@@ -326,10 +307,9 @@ fn cod4x_live_join_spawns_and_leaves() {
     }
 }
 
-/// A relay on loopback between a client and `server` that drops every
-/// server side channel fragment past the stats request's: on the release
-/// those are the gamestate's (cod4x-protocol.md 7.3). Returns the relay's
-/// address and the count of fragments it dropped.
+/// A relay between a client and `server` that drops every side channel fragment past the stats
+/// request's, on the release the gamestate's (cod4x-protocol.md 7.3). Returns its address and the
+/// count it dropped.
 fn withholding_relay(server: SocketAddr) -> (SocketAddr, Arc<AtomicUsize>) {
     let front = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let back = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -395,12 +375,8 @@ fn withheld_inside(addr: SocketAddr) {
     std::thread::sleep(Duration::from_millis(500));
 }
 
-/// The CoD4x release under `tools/cod4x_capture.sh` ([`run_in_capture`])
-/// behind [`withholding_relay`], a server that never sends the gamestate
-/// after the stats, as an authenticating one would (cod4x-protocol.md 5):
-/// the session's join ends with [`NO_GAMESTATE`] once [`GAMESTATE_WAIT`]
-/// passed. The server keeps the slot past the client's `disconnect`
-/// (cod4x-protocol.md 18.4).
+/// As an authenticating server would do (cod4x-protocol.md 5). The server keeps the slot past the
+/// client's `disconnect` (18.4).
 #[test]
 #[ignore = "live: the CoD4x release under tools/cod4x_capture.sh; set COD4X_DEDRUN and COD4_DIR, ~25 s"]
 fn cod4x_live_withheld_gamestate_times_out() {
@@ -418,8 +394,7 @@ const X_MOD: &str = "mods/vcodx";
 /// The loopback HTTP server's port inside the capture's namespace.
 const X_WWW_PORT: u16 = 28991;
 
-/// The mod's files by name: a generated iwd, and a stock fastfile as its
-/// `mod.ff`, since the release with a mod and no `mod.ff` stops on its
+/// A generated iwd, and a stock fastfile as the `mod.ff`: without one the release stops on its
 /// missing `cod4x_patchv2` zone (cod4x-protocol.md 7.2.4).
 fn x_mod_files() -> Vec<(&'static str, Vec<u8>)> {
     let install = vcod_cod4::testing::cod4_install().expect("set COD4_DIR");
@@ -456,11 +431,9 @@ fn x_fetch(root: &std::path::Path, www: bool) -> Fetch<'_> {
     }
 }
 
-/// One client of the download gates, on a thread of its own: joins `addr`
-/// with an empty install and `www`, fetching the mod's files, and spawns;
-/// returns the spawn and the files as they landed. The session stays in
-/// the world, stepped, until `stop`, then leaves: an idle one would time
-/// out while the next client fetches.
+/// One client on a thread of its own: joins `addr` with an empty install and `www`, and spawns. The
+/// session stays in the world, stepped, until `stop`: an idle one would time out while the next
+/// client fetches.
 fn fetch_and_spawn(
     addr: SocketAddr,
     name: &'static str,
@@ -507,14 +480,9 @@ fn fetch_and_spawn(
     (client, spawned, landed)
 }
 
-/// The inside half of [`cod4x_live_download_fetches_the_mods_files`]: a
-/// client with `cl_wwwDownload` fetches the files over HTTP, then one
-/// without it answers the redirect with `www fail` and takes them over
-/// the side channel, then one whose HTTP iwd is off by a byte answers it
-/// with op 7 and takes it over the side channel; each lands them byte for
-/// byte and spawns. Each stays in until the last is done: the server
-/// refuses a connect from an address one of whose clients is still
-/// connecting or a zombie (cod4x-protocol.md 7.2.4).
+/// Three clients: over HTTP, over the side channel after `www fail`, and over it after op 7 (an iwd
+/// off by a byte). Each stays in: the server refuses a connect from an address one of whose clients
+/// is still connecting or a zombie (cod4x-protocol.md 7.2.4).
 fn download_inside(addr: SocketAddr, out: &std::path::Path) {
     let www_root = out.join("www");
     let http = super::www::http_server(X_WWW_PORT, www_root.clone(), &[], &[]);
@@ -553,12 +521,7 @@ fn download_inside(addr: SocketAddr, out: &std::path::Path) {
     }
 }
 
-/// The CoD4x release under `tools/cod4x_capture.sh` ([`run_in_capture`])
-/// running `fs_game mods/vcodx` with `sv_wwwDownload` on: one client fetches
-/// the mod's iwd and `mod.ff` over the www redirect, one over the side
-/// channel after `www fail`, one the iwd over the side channel after op 7,
-/// each byte for byte against the server's files, then spawns
-/// (cod4x-protocol.md 7.2, 18.5).
+/// cod4x-protocol.md 7.2, 18.5.
 #[test]
 #[ignore = "live: the CoD4x release under tools/cod4x_capture.sh; set COD4X_DEDRUN and COD4_DIR, ~55 s"]
 fn cod4x_live_download_fetches_the_mods_files() {
@@ -629,11 +592,7 @@ fn refused_inside(addr: SocketAddr) {
     std::thread::sleep(Duration::from_millis(500));
 }
 
-/// The CoD4x release under `tools/cod4x_capture.sh` ([`run_in_capture`])
-/// running `fs_game mods/vcodx` with `sv_allowDownload 0`: a client
-/// without the mod's files asks for the first, the server refuses it
-/// once, and the join ends with the refusal's text and a `disconnect`
-/// (cod4x-protocol.md 7.2.7).
+/// `sv_allowDownload 0` (cod4x-protocol.md 7.2.7).
 #[test]
 #[ignore = "live: the CoD4x release under tools/cod4x_capture.sh; set COD4X_DEDRUN and COD4_DIR, ~15 s"]
 fn cod4x_live_download_refused_ends_the_join() {
@@ -670,12 +629,7 @@ fn disconnected_inside(addr: SocketAddr, out: &std::path::Path) {
     client.join().unwrap();
 }
 
-/// The CoD4x release under `tools/cod4x_capture.sh` ([`run_in_capture`])
-/// running `fs_game mods/vcodx` with `sv_wwwDownload` and
-/// `sv_wwwDlDisconnected` on: the client answers each redirect with op 6,
-/// the server drops it, the file comes over HTTP and the client joins
-/// again on its qport, until it has both files and spawns
-/// (cod4x-protocol.md 7.2.8).
+/// `sv_wwwDlDisconnected` on: op 6 answers each redirect, once a file (cod4x-protocol.md 7.2.8).
 #[test]
 #[ignore = "live: the CoD4x release under tools/cod4x_capture.sh; set COD4X_DEDRUN and COD4_DIR, ~20 s"]
 fn cod4x_live_www_disconnected_reconnects() {

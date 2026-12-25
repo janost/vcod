@@ -7,10 +7,8 @@ use vcod_cod2::player::eflags as cod2_eflags;
 
 use super::*;
 
-/// A watched body shows its aim and its lean (cod4-player-anims.md 8):
-/// the spectator capture's walker, posed with its entity's pitch and
-/// `leanf` overridden, drops its head aiming down and swings it back
-/// aiming up, and moves it to the side it leans to.
+/// The spectator capture's walker with its entity's pitch and `leanf` overridden
+/// (cod4-player-anims.md 8).
 #[test]
 fn a_watched_body_aims_and_leans() {
     use crate::play::cod4_players::Cod4Players;
@@ -32,8 +30,7 @@ fn a_watched_body_aims_and_leans() {
         });
     }
     let (view, t, snap) = walker.unwrap();
-    // The head's model-space spot after a second of frames at `pitch`
-    // and `lean` (the controls ease at 0.36 degrees a ms).
+    // The controls ease at 0.36 degrees a ms.
     let head = |pitch: f32, lean: f32| {
         let mut v = view.clone();
         v.frame.angles[0] = pitch;
@@ -56,9 +53,7 @@ fn a_watched_body_aims_and_leans() {
     let right = head(0.0, 0.5);
     let left = head(0.0, -0.5);
     println!("head level {level:?} down {down:?} up {up:?} right {right:?} left {left:?}");
-    // The torso pitches toward twice the view, half of it on the
-    // spine with no `back_up`: the head swings 9 units each way (3.6
-    // at CoD2's 0.6 of the view).
+    // The torso pitches toward twice the view, half of it on the spine with no `back_up`.
     assert!(
         down.0 < level.0 - 6.0 && down.1 > level.1 + 8.0,
         "{down:?} {level:?}"
@@ -71,14 +66,8 @@ fn a_watched_body_aims_and_leans() {
     assert!(left.2 < level.2 - 3.0, "{left:?} {level:?}");
 }
 
-/// The drawn body turns its control bones in `tag_origin`'s frame as
-/// the server does (cod4-player-anims.md 8): the spectator capture's
-/// walker strafing 45 degrees off its view and aiming 30 down, so
-/// `tag_origin` yaws off the view. For the same pose and controls every
-/// bone of the drawn body sits within a thousandth of a unit of
-/// `cod4_lnxded`'s arithmetic, where CoD1's model-frame turn moves the
-/// head by more than a unit. The drawn body's locals are 1.7's
-/// sampler's (cod4-player-anims.md 11), word for word.
+/// cod4-player-anims.md 8: the walker strafes 45 degrees off its view and aims 30 down, so
+/// `tag_origin` yaws off the view. CoD1's model-frame turn moves the head by more than a unit.
 #[test]
 fn a_drawn_bodys_control_bones_turn_as_the_servers() {
     use crate::play::cod4_players::Cod4Players;
@@ -122,8 +111,7 @@ fn a_drawn_bodys_control_bones_turn_as_the_servers() {
         Some(&controls),
         Cod4Arith::Server,
     ));
-    // The drawn body takes `iw3mp.exe`'s sampler's locals (cod4-player-anims.md
-    // 11) on every bone a clip reaches, word for word.
+    // cod4-player-anims.md 11.
     assert!(bp.sampled.iter().filter(|l| l.is_some()).count() > 40);
     let client = worlds_of(&player_mats_sampled(
         &rig.skeleton,
@@ -147,8 +135,7 @@ fn a_drawn_bodys_control_bones_turn_as_the_servers() {
     assert!(off > 1.0, "{off}");
 }
 
-/// One body under two weapons is two rigs over one copy of its body
-/// and head: each rig baked its own before (cod4-client-perf.md 23).
+/// cod4-client-perf.md 23.
 #[test]
 fn a_body_under_two_weapons_shares_its_meshes() {
     use crate::play::cod4_players::Cod4Players;
@@ -196,11 +183,8 @@ fn a_body_under_two_weapons_shares_its_meshes() {
     }
 }
 
-/// A gunner drawn by another client stands where the server put him
-/// (`CG_PlayerTurretPositionAndBlend`, cod4-gsc.md 9.2): the spectator
-/// capture's walker given mp_backlot's crouch SAW 393 at (-720 68 290)
-/// and its gunner's legs anim (0x35) and wire origin, drawn at retail's
-/// placement for the barrel at 0 and -45 (`play-1.7-saw-gunner.txt`).
+/// mp_backlot's crouch SAW 393 and its gunner's legs anim (0x35) at retail's placement
+/// (`play-1.7-saw-gunner.txt`, cod4-gsc.md 9.2).
 #[test]
 fn a_watched_gunner_stands_on_his_gun() {
     use crate::play::cod4_players::{Cod4Players, GunInfo};
@@ -262,9 +246,8 @@ fn a_watched_gunner_stands_on_his_gun() {
         let out = players.posed(&src, &weapons, &[(2, &v)], &[Some(gun)], t, snap);
         out[0].2.transform.w_axis.truncate()
     };
-    // The wire's truncated origins of retail's placed gunner: the
-    // height off the truncated z blends the rows a little apart from
-    // the server's, as the cgame's does off the same origin.
+    // The wire truncates the gunner's origin: the height off the truncated z blends the rows a
+    // little apart from the server's.
     for (barrel, wire, placed) in [
         (0.0, [-754.0, 75.0, 258.0], [-754.039, 75.398]),
         (-45.0, [-738.0, 99.0, 258.0], [-738.634, 99.883]),
@@ -277,11 +260,7 @@ fn a_watched_gunner_stands_on_his_gun() {
     }
 }
 
-/// The spectator capture's bodies posed through `play::cod4_players`
-/// at 60 frames a second, with the zones' clips and models
-/// (`COD4_DIR`; vacuous without it): every anim the walker's entity
-/// names resolves to a clip, every frame it is drawn it is posed, and
-/// the pose moves it (cod4-player-anims.md 6).
+/// The walker of the spectator capture at 60 frames a second (cod4-player-anims.md 6).
 #[test]
 fn spectator_capture_poses_its_bodies() {
     use crate::play::cod4_players::Cod4Players;
@@ -339,8 +318,8 @@ fn spectator_capture_poses_its_bodies() {
                     .iter()
                     .all(|(_, m)| m.iter().all(|m| m.is_finite()))
             );
-            // The held weapon (model 1) in the right hand: the wrist
-            // behind the gun's `tag_weapon`, along its barrel.
+            // Model 1, the held weapon, in the right hand: the wrist behind the gun's `tag_weapon`,
+            // along its barrel.
             if views[*i].1.weapon.is_some() {
                 let body = &rig.models[0].1;
                 let b = body

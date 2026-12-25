@@ -8,13 +8,8 @@ use vcod_cod2::player::{Character, eflags as cod2_eflags};
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
-/// vcod-server's `war` with eight shooting bots, watched as a
-/// spectator and posed through `play::cod4_players` each frame: a
-/// corpse keeps the models it was copied with while its client
-/// respawns and changes its stowed weapons (`CG_ResetEntity`'s
-/// `CG_CopyCorpseInfo`), and the server's `BodyEnd` takes its fresh
-/// bit out, so nothing replays its death anim (cod4-player-anims.md
-/// 9). `None` without an install.
+/// `CG_CopyCorpseInfo`, and the server's `BodyEnd` takes the fresh bit out (cod4-player-anims.md
+/// 9).
 #[test]
 fn cod4_live_corpses_keep_their_models_and_go_stale() {
     use crate::play::cod4_players::Cod4Players;
@@ -53,8 +48,7 @@ fn cod4_live_corpses_keep_their_models_and_go_stale() {
         }
         let mut players = Cod4Players::default();
         let mut loaded = None;
-        // Per corpse (number, client, teleport bit): the models it
-        // was first posed with, and whether its fresh bit went out.
+        // Per corpse (number, client, teleport bit).
         let mut corpses: BTreeMap<(u32, i32, i32), (Character, bool)> = BTreeMap::new();
         let mut changed = Vec::new();
         let t0 = clk_now();
@@ -111,10 +105,8 @@ fn cod4_live_corpses_keep_their_models_and_go_stale() {
     );
 }
 
-/// Up to `n` spots of open, level floor on the map, searched on a
-/// 64-unit grid round each `mp_tdm_spawn` (in the map's order, nearest
-/// first): floor flat 48 units every way, clear of the world 48 units
-/// round and 72 up, 160 from another spot. Each is the floor point.
+/// Up to `n` spots of open, level floor round the `mp_tdm_spawn`s: flat 48 units every way, clear
+/// of the world 48 units round and 72 up, 160 from another spot. Each is the floor point.
 fn open_floor_spots(
     clip: &vcod_cod4::collision::ClipMap,
     map: &vcod_cod4::map::Map,
@@ -175,14 +167,12 @@ type Capsules = Vec<(Vec3, Vec3, f32)>;
 /// One corpse as [`Watch`] saw it.
 #[derive(Default, Debug)]
 struct Corpse {
-    /// Its ragdoll's state, the ms it simulated and its capsules on its
-    /// last step.
+    /// Its ragdoll's state, the ms it simulated and its capsules on its last step.
     last: Option<(vcod_cod4::ragdoll::State, i32, Capsules)>,
     /// Its entity read a ragdoll type; its ragdoll was refused.
     flipped: bool,
     refused: bool,
-    /// Its drawn bones on its first idle frame, and the farthest one lay
-    /// from there on a later one.
+    /// Its drawn bones on its first idle frame, and the farthest one moved from there later.
     held: Option<Vec<Vec3>>,
     moved: f32,
 }
@@ -193,8 +183,7 @@ struct Watch {
     players: crate::play::cod4_players::Cod4Players,
     /// By corpse (number, client, teleport bit), up to the blast.
     corpses: BTreeMap<(u32, i32, i32), Corpse>,
-    /// The ragdolls the blast's pushes reached, and each idle corpse's
-    /// drawn bones as it came.
+    /// The ragdolls the blast's pushes reached, and each idle corpse's drawn bones as it came.
     reached: usize,
     blasted: Vec<(u32, Vec<Vec3>)>,
 }
@@ -257,8 +246,7 @@ impl Watch {
         self.reached = self.players.explode(blast);
     }
 
-    /// The farthest a bone of a corpse the blast found idle lies from
-    /// where it lay then.
+    /// The farthest a bone of a corpse the blast found idle lies from where it lay then.
     fn thrown(&self) -> f32 {
         let far = self.blasted.iter().filter_map(|(n, was)| {
             let now = self.bones(*n)?;
@@ -274,22 +262,8 @@ fn farthest(a: &[Vec3], b: &[Vec3]) -> f32 {
     apart.fold(0.0, f32::max)
 }
 
-/// vcod-server's `war` with eight bots held still, watched as a
-/// spectator and posed through `play::cod4_players` with the level's
-/// ragdoll, on every frame and on every sixth (16 and 96 ms): every 3 s
-/// one bot is put on a spot of open, level floor ([`open_floor_spots`])
-/// and dies there by `kill`, so where a corpse falls is the test's, not a
-/// fight's. Each corpse whose entity takes `startRagdoll`'s type runs its
-/// ragdoll, which goes to sleep before `ragdoll_max_life` (or, for up to
-/// half of them, freezes there) and holds its pose from then on, every
-/// capsule clear of the world but for the layer its contacts sink into,
-/// each that slept resting on what is under it, every def bone's segment
-/// clear (cod4-player-anims.md 10, 10.7). Then a frag bursts beside the
-/// last of them: the server's explode turns into the push of the frag's
-/// `explosionRadius` ([`explosion_of`]), which throws the body that lay
-/// still (10.1). The places are checked at 16 ms. Returns at once without an install.
-///
-/// [`explosion_of`]: crate::play::cod4_players::explosion_of
+/// Bots held still and killed on open floor, at 16 and 96 ms frames; then a frag bursts beside the
+/// last of them (cod4-player-anims.md 10, 10.1, 10.7).
 #[test]
 fn cod4_live_corpses_ragdoll_onto_the_floor() {
     use crate::play::cod4_players::explosion_of;
@@ -377,9 +351,7 @@ fn cod4_live_corpses_ragdoll_onto_the_floor() {
         s.disconnect();
         watches.map(|w| (w.every * 16, w.thrown(), w.reached, w.corpses))
     });
-    // Bot `k` goes onto spot `k` at 6 s + 3 s k and dies there two
-    // frames later, once his feet are down; the frag bursts when the last
-    // has lain still a while.
+    // Bot `k` goes onto spot `k` at 6 s + 3 s k and dies two frames later, once his feet are down.
     let mut placed: Vec<Option<i32>> = vec![None; bots.len()];
     let mut killed = 0;
     let mut burst = false;
@@ -442,13 +414,11 @@ fn cod4_live_corpses_ragdoll_onto_the_floor() {
         assert!(problems.is_empty(), "{ms} ms: {problems:#?}");
         assert!(reached > 0, "{ms} ms: the blast reached no body");
         assert!(thrown > 8.0, "{ms} ms: thrown {thrown}");
-        // At 96 ms frames a limb can come to rest in a wall and more
-        // bodies run to their max life: where one lies is held at 16.
+        // At 96 ms frames a limb can come to rest in a wall and more bodies run to their max life.
         if ms > 16 {
             continue;
         }
-        // Retail freezes a body still moving at `ragdoll_max_life` too:
-        // counted, and held to half.
+        // Retail freezes a body still moving at `ragdoll_max_life` too.
         let timed_out = asleep.iter().filter(|(_, (_, ms, _))| *ms >= 4500).count();
         println!("{timed_out} frozen at their max life");
         assert!(
@@ -458,11 +428,8 @@ fn cod4_live_corpses_ragdoll_onto_the_floor() {
         );
         let z = Vec3::ZERO;
         for (key, (_, ms, caps)) in &asleep {
-            // A capsule rests sunk into what holds it: `phys_csl`'s unit
-            // surface layer and the soft contacts (cod4-player-anims.md 10.6;
-            // retail's captured ends sit up to 1.8 under their floor, these
-            // up to 2.6 where an end presses into a corner, 10.7), so each
-            // end's box less 3 units stays clear.
+            // A capsule rests sunk into what holds it, up to 2.6 where an end presses into a corner
+            // (cod4-player-anims.md 10.6, 10.7).
             for &(a, b, r) in caps {
                 for p in [a, b] {
                     let e = Vec3::splat((r - 3.0).max(0.0));
@@ -485,11 +452,8 @@ fn cod4_live_corpses_ragdoll_onto_the_floor() {
                     problems.push(format!("{key:?}: bone {a} {b} through the world"));
                 }
             }
-            // One that went to sleep rests on what is under it: some
-            // point whose sphere a 2-unit drop would put into the world.
-            // One frozen at `ragdoll_max_life` holds wherever it was,
-            // mid-fall too (`Ragdoll_CheckIdle`, cod4-player-anims.md
-            // 10): a body that slid off a ledge late froze 9 units up.
+            // One frozen at `ragdoll_max_life` holds wherever it was, mid-fall too
+            // (`Ragdoll_CheckIdle`, cod4-player-anims.md 10).
             let rests = *ms >= 4500
                 || caps
                     .iter()
@@ -506,14 +470,8 @@ fn cod4_live_corpses_ragdoll_onto_the_floor() {
     }
 }
 
-/// vcod-server's `war` on mp_backlot, a held bot's frags bursting on a
-/// destructible car until `_destructible.gsc` blows it up and
-/// `physicsLaunch`es its parts, watched by a spectator: each part this
-/// client sees launched flies off its spot (`play::cod4_physics`, world 1
-/// on the ODE port), and goes to sleep with its centre of mass out of
-/// the world, resting on what is under it (cod4-gsc.md 3.6); a round
-/// that meets a resting one pushes it on and it sleeps again. Returns at
-/// once without an install.
+/// A held bot's frags on a destructible car of mp_backlot: `_destructible.gsc` `physicsLaunch`es
+/// its parts (cod4-gsc.md 3.6).
 #[test]
 fn cod4_live_a_blown_up_cars_parts_fly_and_come_to_rest() {
     use vcod_cod4::ragdoll::CLIP_MASK;
@@ -552,9 +510,8 @@ fn cod4_live_a_blown_up_cars_parts_fly_and_come_to_rest() {
         let mut s = Cod4Session::connect(addr, Connect::new("watcher", join)).unwrap();
         s.set_world(world.clone());
         let mut parts: BTreeMap<u32, Seen> = BTreeMap::new();
-        // At 22 s a round slanting down onto the first resting part
-        // the shot's trace meets (`Phys_ObjBulletImpact` off 0x48df10):
-        // the part, where it was hit, whether it woke, its last origin.
+        // At 22 s a round slants down onto the first resting part its trace meets: the part, where
+        // it was hit, whether it woke, its last origin.
         let mut shot: Option<(u32, Vec3, bool, Vec3)> = None;
         let t0 = clk_now();
         while since(t0) < Duration::from_secs(30) {
@@ -670,12 +627,7 @@ fn cod4_live_a_blown_up_cars_parts_fly_and_come_to_rest() {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
-/// vcod-server's `war` on mp_crash, a held bot's frag bursting among
-/// the map's clutter at 4 s and another on a destructible plate at
-/// 6 s, watched by a spectator: the clutter the first reaches flies
-/// and comes to rest again, the plate breaks and stops drawing, and
-/// the scene draws every other dynamic entity at its def's pose
-/// (cod4-world.md 13). Returns at once without an install.
+/// cod4-world.md 13. Every other dynamic entity still draws at its def's pose.
 #[test]
 fn cod4_live_a_frag_flings_the_maps_clutter_and_breaks_a_plate() {
     use vcod_server::cod4::{Cod4Config, Cod4Server};
@@ -796,12 +748,8 @@ fn cod4_live_a_frag_flings_the_maps_clutter_and_breaks_a_plate() {
     }
 }
 
-/// The retail kill capture's corpse (64) as its shooter saw it: its
-/// entity turns ragdoll at 49550 (cod4-combat.md 5.1), when the death
-/// anim has put its hand into the wall it fell against, so the tunnel
-/// test refuses the ragdoll at its build two frames on and the corpse
-/// keeps its death anim's pose (cod4-player-anims.md 10, 10.7). Fixed
-/// 60 Hz frames, so it repeats.
+/// Corpse 64 turns ragdoll at 49550 with its hand already in the wall it fell against
+/// (cod4-player-anims.md 10, 10.7).
 #[test]
 fn the_kill_captures_corpse_fails_the_tunnel_test() {
     use crate::play::cod4_players::{Cod4Players, RagdollWorld};
@@ -848,8 +796,7 @@ fn the_kill_captures_corpse_fails_the_tunnel_test() {
             assert!(r.pose(id).is_none(), "a ragdoll ran");
         }
     }
-    // The slot waits for the corpse's DObj, takes two snapshots a frame
-    // apart and builds on the second: refused within those frames.
+    // The slot takes two snapshots a frame apart and builds on the second.
     assert_eq!(flipped_at, Some(49_550));
     assert!(
         refused_at.is_some_and(|t| (49_550..=49_650).contains(&t)),

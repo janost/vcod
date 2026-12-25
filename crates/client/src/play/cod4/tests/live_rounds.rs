@@ -5,11 +5,8 @@ use vcod_cod4::net::events::event_name;
 
 use super::*;
 
-/// Our own M16 rounds on vcod-server through the spawn's wall
-/// (the penetration walk, cod4-effects.md 12.1): turned east, each
-/// round's first contact is the 8-unit concrete wall ahead, its far
-/// side plays the large exit effect and sound, and the round goes on
-/// to the next surface, which plays its own impact.
+/// The penetration walk (cod4-effects.md 12.1): the spawn's wall is 8 units of concrete, to the
+/// east.
 #[test]
 fn cod4_live_own_rounds_pierce_the_wall_and_play_its_far_side() {
     use crate::cod4_fx::OwnView;
@@ -110,42 +107,28 @@ fn cod4_live_own_rounds_pierce_the_wall_and_play_its_far_side() {
     );
 }
 
-/// Our own M16 rounds on vcod-server at an axis bot kept standing
-/// 200 units ahead (cod4-effects.md 12.2): each round leaves along the
-/// direction the server's `Bullet_Fire` drew for it (the spread off
-/// the same `commandTime` seed), stops on the bot's box and plays no
-/// impact of its own; the server's `EV_BULLET_HIT` flesh events land
-/// on the bot where our rounds stopped, and they play the flesh hit.
+/// cod4-effects.md 12.2: the client draws the spread off the seed of the server's `Bullet_Fire`;
+/// the flesh hits are the server's `EV_BULLET_HIT`s.
 #[test]
 fn cod4_live_rounds_stop_on_the_bot_where_the_server_bleeds() {
     rounds_on_the_bot(false, false);
 }
 
-/// [`cod4_live_rounds_stop_on_the_bot_where_the_server_bleeds`] up the
-/// sight: the rounds leave along the gun's angles, the gun spring's
-/// kick in them (cod4-combat.md 3.2).
+/// Up the sight, along the gun's angles with the gun spring's kick (cod4-combat.md 3.2).
 #[test]
 fn cod4_live_sighted_rounds_stop_on_the_bot_where_the_server_bleeds() {
     rounds_on_the_bot(true, false);
 }
 
-/// [`cod4_live_rounds_stop_on_the_bot_where_the_server_bleeds`] with
-/// us hurt 280 ms before each burst, in turn from ahead, from the right
-/// and from no direction: the rounds leave along the damage kick the
-/// server's aim block eases in, which the predictor works out off the
-/// snapshot's `damageEvent` (cod4-combat.md 3.2).
+/// Hurt 280 ms before each burst, from ahead, from the right and from no direction: the kick comes
+/// off the snapshot's `damageEvent` (cod4-combat.md 3.2).
 #[test]
 fn cod4_live_hurt_rounds_take_the_servers_damage_kick() {
     rounds_on_the_bot(false, true);
 }
 
-/// The melee key with an axis bot standing 100 units ahead, past
-/// `player_meleeRange` and inside `aim_automelee_range`: our cmd asks
-/// for a 100-unit lunge along the yaw to him, vcod-server's pmove runs
-/// it (`PMF_MELEE_CHARGE`) and throws us at him, the charge swing kills
-/// him and we run on past where he stood, as the retail capture's
-/// attacker does (`play-1.7-lunge.txt`), and our prediction lands where
-/// the server put us (cod4-pmove.md 19).
+/// `play-1.7-lunge.txt` (cod4-pmove.md 19): the bot is 100 units ahead, past `player_meleeRange`
+/// and inside `aim_automelee_range`.
 #[test]
 fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
     use crate::play::input::Action;
@@ -251,11 +234,8 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
     assert!(predicted.distance(server) < 0.5, "{predicted} {server}");
 }
 
-/// Our own M16 rounds on vcod-server at an mp_crash destructible car
-/// (cod4-combat.md 13.1): a script mover with no `solid`, which the
-/// client traces by its model's collision (`CG_LocationalTraceDObj`)
-/// as the server's `Bullet_Trace` does, so each round stops on the car
-/// where the server's trace of the same line stops.
+/// A script mover with no `solid`, traced by its model's collision (`CG_LocationalTraceDObj`,
+/// cod4-combat.md 13.1).
 #[test]
 fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
     use crate::cod4_fx::OwnView;
@@ -414,10 +394,8 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
     let (car, rounds, server) = out;
     println!("car {car} rounds {rounds:?}\nserver {server:?}");
     assert!(rounds.len() >= 4, "{rounds:?}");
-    // The wire carries the car's origin in whole units, as retail's
-    // (car 153 reads 996 -1408 64 in `play-1.7-spec.txt`, where the
-    // server's stands at 995.9 -1407.9), so the client's car is a
-    // tenth of a unit off the server's on each axis.
+    // The wire carries the car's origin in whole units (`play-1.7-spec.txt`), so the client's car
+    // is a tenth of a unit off the server's on each axis.
     for ((_, end), (sv_end, sv_car)) in rounds.iter().zip(&server) {
         assert_eq!(*sv_car, Some(car), "the server's round missed the car");
         assert!(
@@ -427,8 +405,7 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
     }
 }
 
-/// Rounds up a scope, strafing and then with the breath held: each leaves
-/// along the view drawn before the shot, from the eye drawn with it.
+/// Strafing, then with the breath held.
 #[test]
 fn cod4_live_a_scoped_round_leaves_along_the_drawn_view() {
     use crate::play::input::Action;
@@ -507,12 +484,8 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
         let ((sounds, mut effects), _) =
             crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
         let world = s.world().unwrap().clone();
-        // A frame as the client's: the scene too, whose prediction
-        // runs the aim block on every cmd from the spawn on, as
-        // the server's think does; one first drawn at the burst
-        // started the idle drift's clock there, the server's
-        // seconds ahead, and a sighted round left up to 0.05
-        // degrees off by the join's length.
+        // The scene too: its prediction has to run the aim block on every cmd from the spawn on, as
+        // the server's think does, or the idle drift's clock starts late.
         let step = |s: &mut Cod4Session, ms: u64| {
             let end = clk_now() + Duration::from_millis(ms);
             let mut fired = Vec::new();
@@ -558,9 +531,7 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
         let d = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
         let at = feet + d * 200.0;
         tx.send(Ctl::PinBot(at.to_array())).unwrap();
-        // At his chest, 15 under the eye: level, the hip spread put
-        // a burst's rounds over his head by its seeds, the cmds'
-        // times, and the server's bones met none of them.
+        // At his chest, 15 under the eye: level, the hip spread puts rounds over his head.
         s.view = [15f32.atan2(200.0).to_degrees(), yaw];
         s.input.key(Action::Ads, sighted);
         step(s, 6000);
@@ -584,19 +555,14 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
                 hurts += 1;
             }
             s.input.key(Action::Ads, sighted);
-            // Hurt, the burst waits 280 ms: the snapshot with
-            // the hit reaches the predictor first, and the kick
-            // (out by 500 ms) still turns the rounds. A round
-            // fired before that snapshot leaves without it, on
-            // retail too.
+            // Hurt, the burst waits 280 ms: the snapshot with the hit has to reach the predictor
+            // first, and the kick (out by 500 ms) still turns the rounds.
             let burst_at = if hurt { 300..450 } else { 0..150 };
             s.input.key(Action::Attack, burst_at.contains(&ms));
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             s.take_commands();
-            // The scene first, as the client's frame takes it: its
-            // prediction fires our own shots this frame, which leave
-            // along this frame's view (the next frame's has moved on
-            // by the recoil).
+            // The scene first, as the client's frame takes it: our own shots leave along this
+            // frame's view, before the recoil moves it.
             let scene = s.scene();
             let fired = s.take_fired();
             let Some(scene) = scene else {
@@ -676,20 +642,12 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
     assert!(body.is_some(), "{rounds:?}");
     assert!(hurt || on_body * 2 >= rounds.len(), "{rounds:?}");
     assert_eq!(own_plays, 0, "a round into a bot played an impact on him");
-    // Each round is seeded by the time of the cmd that fired, the
-    // server's round of that cmd: the same disc point along the same
-    // view. The spread's scale is the client's last frame's and the
-    // server's last end frame's, which part during a burst by where
-    // the server's frames fall between the cmds' packets (round two of
-    // a burst read 3 against the client's 4.6 degrees in one phase and
-    // agreed in another), so a round leaves along the server's disc
-    // point scaled to the client's own spread, and exactly along the
-    // server's where the two scales agree.
+    // The spread's scale is the client's last frame's and the server's last end frame's, which part
+    // during a burst: compare at the client's own spread.
     let dir = |a: Vec3, b: Vec3| (b - a).normalize();
     let tan = |deg: f32| (deg * 0.017_453_292).tan();
-    // `Vec3::angle_between`'s f32 `acos` reads in steps near 0 (0.0396,
-    // 0.0442, 0.0484, 0.0523 degrees), so one step past a true 0.049
-    // read over the bound; the angle off the cross and dot in f64.
+    // `Vec3::angle_between`'s f32 `acos` reads in steps of 0.004 degrees near 0, so the angle comes
+    // off the cross and dot in f64.
     let degrees = |a: Vec3, b: Vec3| {
         let (a, b) = (a.as_dvec3(), b.as_dvec3());
         a.cross(b).length().atan2(a.dot(b)).to_degrees()
@@ -705,10 +663,8 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
         let range = aimed.distance(sv.1);
         let off = (sv_end - aimed).normalize_or_zero() * x.hypot(y) * range * tan(*spread);
         let deg = degrees(dir(*start, *end), dir(sv.1, aimed + off));
-        // Hurt, a round's kick is the server's to a frame: which frame
-        // runs a cmd depends on when its packet goes out (every 33 ms
-        // of the client's clock), up to 1.3 degrees in the kick's
-        // return (cod4-combat.md 3.2); 3.9 without the predictor's.
+        // Hurt, a round's kick is the server's to a frame: which frame runs a cmd depends on when
+        // its packet goes out, up to 1.3 degrees (cod4-combat.md 3.2).
         let bound = if hurt { 1.5 } else { 0.05 };
         assert!(
             deg < bound,
@@ -733,11 +689,8 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
     assert!(flesh.iter().any(|k| k.contains("flesh")), "{flesh:?}");
 }
 
-/// Our demolitions shotgun on vcod-server (cod4-effects.md 12.2): each
-/// shot's pellets leave along the server's pellets (the seed the cmd's
-/// time plus the pellet, the disc point scaled to our own spread), and
-/// the shot rolls its tracer once (`DrawBulletImpacts`, iw3mp.exe
-/// 0x4567f2): every pellet draws one or none does.
+/// cod4-effects.md 12.2: the pellet's seed is the cmd's time plus its index; `DrawBulletImpacts`
+/// (iw3mp.exe 0x4567f2) rolls the tracer once a shot.
 #[test]
 fn cod4_live_own_shotgun_pellets_share_one_tracer_roll() {
     use crate::cod4_fx::OwnView;
@@ -861,15 +814,8 @@ fn cod4_live_own_shotgun_pellets_share_one_tracer_roll() {
     assert!(rolled[0] > 0 && rolled[1] > 0, "rolls {rolled:?}");
 }
 
-/// An axis bot pinned 200 units ahead on vcod-server fires at us
-/// (cod4-effects.md 12.2): each of his fire events takes the spread
-/// of the stance and sight his entity's legs anim reads, as 1.7's
-/// `CG_GuessSpreadForWeapon` and 0x456200 read it, through the anim
-/// set's movetype bits; every legs anim he shoots in names a movetype
-/// but a `fireweapon` clause's (a throw's, which names none and reads
-/// standing) on a standing or crouched body, a standing body's never a
-/// crouched or prone one, a crouched one only on a crouched body (a
-/// crouched run reads standing).
+/// `CG_GuessSpreadForWeapon` and 0x456200 read the stance and sight off his legs anim's movetype
+/// bits (cod4-effects.md 12.2). A crouched run reads standing.
 #[test]
 fn cod4_live_a_bots_rounds_spread_by_his_legs_anim() {
     use crate::play::cod4_players::Cod4Players;
@@ -966,13 +912,8 @@ fn cod4_live_a_bots_rounds_spread_by_his_legs_anim() {
     assert!(shots.len() >= 3, "the bot fired {} rounds", shots.len());
     for ((wire, flags, aim, def), name) in shots.iter().zip(&names) {
         let mask = table[*wire as usize];
-        // A `fireweapon` clause's legs anim (`pb_stand_grenade_throw`
-        // on `movetype idle`, `pb_crouch_grenade_throw` on `idlecr`,
-        // which the next rounds still fire in) is in no state's block:
-        // movetype 0, read as standing (cod4-effects.md 12.2). Its
-        // timer holds it through a crouch or a stand: the script has no
-        // event between the two (cod4-player-anims.md 7). Lying down
-        // has one (`crouch_to_prone`'s `both pb_crouch2prone`).
+        // A `fireweapon` clause's legs anim names no movetype and reads standing (cod4-effects.md
+        // 12.2). Its timer holds it through a crouch (cod4-player-anims.md 7).
         if mask == 0 {
             assert!(
                 throws.contains(wire),
@@ -999,12 +940,9 @@ fn cod4_live_a_bots_rounds_spread_by_his_legs_anim() {
     }
 }
 
-/// `class`'s primary, `weapon`, on vcod-server, from the hip and then sighted,
-/// two presses each (held `hold` frames), in the window's frame order
-/// (step, scene, events): every predicted own `EV_FIRE_WEAPON`'s seed
-/// (the time of the cmd that fired it) with whether it was sighted, and
-/// the times of the rounds the server's `Bullet_Fire` fired for us. The
-/// last cmd still carries the spawn's weapon as its own pick.
+/// `class`'s primary, `weapon`, from the hip and then sighted, two presses each: every predicted
+/// own `EV_FIRE_WEAPON`'s seed with whether it was sighted, and the times of the rounds the server
+/// fired for us. The last cmd still carries the spawn's weapon as its own pick.
 #[allow(clippy::type_complexity)]
 fn own_rounds(
     class: &'static str,
@@ -1039,9 +977,8 @@ fn own_rounds(
                 let ps = &s.client().snapshots.last().unwrap().ps;
                 (ps.get(n).unwrap_or(0), ps_f32(ps, n))
             };
-            // Not frozen, the weapon ready on the server's clock, and our
-            // cmds past the spawn's `commandTime`, which the spawn's think
-            // put at the level's time, ahead of `cl.serverTime`.
+            // Our cmds have to be past the spawn's `commandTime`, which the spawn's think put ahead
+            // of `cl.serverTime`.
             let ready = |s: &Cod4Session| {
                 snap(s, "pm_flags").0 & 0x800 == 0
                     && snap(s, "weaponstate").0 == 0
@@ -1088,10 +1025,7 @@ fn own_rounds(
     )
 }
 
-/// Every round the server fires for our presses plays once on the
-/// client, the first of each burst included (cod4-effects.md 12.2):
-/// the M16's three-round bursts, the MP5 held, the M40A3's single
-/// shots, from the hip and sighted.
+/// The M16's three-round bursts, the MP5 held, the M40A3's single shots (cod4-effects.md 12.2).
 #[test]
 fn cod4_live_every_server_round_fires_once() {
     for (class, weapon, hold) in [
@@ -1112,13 +1046,8 @@ fn cod4_live_every_server_round_fires_once() {
     }
 }
 
-/// Our own shots on vcod-server fire off the prediction
-/// (`CG_CheckPlayerstateEvents` on the predicted state, cod4-effects.md
-/// 12): in the window's frame order (step, scene, events) each burst's
-/// first `EV_FIRE_WEAPON` fires on the frame `+attack` goes down, with
-/// its flash and its client-side impact, and every round fires once:
-/// as many own fire events as the server's snapshots carry in our ring,
-/// none of those again when they arrive a round trip later.
+/// `CG_CheckPlayerstateEvents` on the predicted state (cod4-effects.md 12): none fires again when
+/// the snapshot's copy arrives.
 #[test]
 fn cod4_live_own_shots_fire_the_frame_they_press() {
     use crate::cod4_fx::OwnView;
@@ -1135,9 +1064,8 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
                 .and_then(|x| x.ps.get("pm_flags"))
                 .is_some_and(|f| f & 0x800 != 0)
         };
-        // The weapon ready on the server's clock (`weaponstate` 0, no
-        // `weaponTime` left): a loaded machine spawns us late, so the
-        // spawn's raise can still run where a press would land.
+        // `weaponstate` 0, no `weaponTime` left: a late spawn's raise can still run where a press
+        // would land.
         let ready = |s: &Cod4Session| {
             s.client().snapshots.last().is_some_and(|x| {
                 let u = |n: &str| x.ps.get(n).unwrap_or(0);
@@ -1166,12 +1094,8 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
         let (mut ours, mut theirs) = (Vec::new(), Vec::new());
         let (mut flashes, mut impacts) = (0, 0);
         let t1 = clk_now();
-        // Two bursts of 30 frames (about 300..800 and 1300..1800 ms at
-        // 60 Hz), counted in frames as a loaded machine stretches
-        // them; the second waits for the weapon to settle after the
-        // first. 72 frames past the second, and on until the server's
-        // ring has every predicted round: a starved server sends the
-        // last bursts' late.
+        // Counted in frames, as a loaded machine stretches them; past the second burst until the
+        // server's ring has every predicted round, which a starved server sends late.
         let mut bursts = [(18usize, 48usize), (78, 108)];
         while frame < bursts[1].1 + 72
             || (theirs.len() < ours.len() && since(t1) < Duration::from_secs(30))

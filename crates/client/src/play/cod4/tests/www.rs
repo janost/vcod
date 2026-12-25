@@ -6,10 +6,9 @@ use vcod_cod4::net::download::DownloadProgress;
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
-/// A loopback HTTP server over `root` on `port` (0: any): each GET's path
-/// logged, the file sent (a byte longer for one under `pad`), or 404 for
-/// one under `deny` or not there. It runs on the wall, so [`live_www`]
-/// holds its sim clock on [`HttpServer::busy`] while an exchange is open.
+/// A loopback HTTP server over `root` on `port` (0: any): a file under `pad` goes out a byte
+/// longer, one under `deny` is a 404. It runs on the wall, so [`live_www`] holds its sim clock on
+/// [`HttpServer::busy`] while an exchange is open.
 pub(super) fn http_server(
     port: u16,
     root: std::path::PathBuf,
@@ -72,7 +71,6 @@ pub(super) fn http_server(
 /// [`http_server`]'s handles.
 pub(super) struct HttpServer {
     pub(super) port: u16,
-    /// The paths asked for.
     pub(super) asked: Arc<std::sync::Mutex<Vec<String>>>,
     pub(super) stop: Arc<std::sync::atomic::AtomicBool>,
     /// An exchange is open: accepted, not yet closed by the client.
@@ -81,9 +79,7 @@ pub(super) struct HttpServer {
 
 /// What [`live_www`] saw.
 struct Www {
-    /// The paths the HTTP server was asked for.
     pub(super) asked: Vec<String>,
-    /// Every progress report.
     progress: Vec<Option<DownloadProgress>>,
     /// The files as they landed in the client's install, and as served.
     landed: Vec<(Option<Vec<u8>>, Vec<u8>)>,
@@ -94,12 +90,9 @@ struct Www {
     newest: bool,
 }
 
-/// vcod-server on mp_crash under `fs_game mods/test` (a generated iwd
-/// holding the stock `weapons/mp/ak47_mp`, which the load reads off it
-/// so it is referenced, and a stock fastfile as its `mod.ff`), `sv_wwwDownload`
-/// on with `sets` and a loopback HTTP server under `sv_wwwBaseURL` that
-/// refuses `deny` and pads `pad`; a client with an empty install joins
-/// through `connect` and spawns.
+/// A client with an empty install joins vcod-server under `fs_game mods/test` (a generated iwd and
+/// a stock fastfile as its `mod.ff`) with `sv_wwwDownload` on, over [`http_server`] with `deny` and
+/// `pad`, and spawns.
 fn live_www(
     sets: &[(&str, &str)],
     deny: &'static [&'static str],
@@ -119,8 +112,7 @@ fn link_stock(install: &vcod_cod4::install::Install, root: &std::path::Path) {
     }
 }
 
-/// [`live_www`] with the client's install at `home`, the iwd's
-/// `vcod/f.bin` its `version`th.
+/// The client's install is at `home`; the iwd's `vcod/f.bin` is its `version`th.
 fn live_www_into(
     home: &std::path::Path,
     version: u32,
@@ -219,9 +211,8 @@ fn live_www_into(
         s.disconnect();
         (progress, spawned, None, reads)
     });
-    // The fetch runs on the wall while the client's waits cost it next
-    // to nothing: no server frame runs while one is in flight, or a
-    // slow machine would see war's time limit pass before the spawn.
+    // The fetch runs on the wall: no server frame runs while one is in flight, or a slow machine
+    // would see war's time limit pass before the spawn.
     serve(&mut sv, &sock, &clock, &client, |_, _, _| {
         let wall = Instant::now();
         while busy.load(std::sync::atomic::Ordering::SeqCst) {
@@ -250,10 +241,7 @@ fn live_www_into(
     })
 }
 
-/// A `sv_wwwDownload` redirect is fetched over HTTP: `wwwdl ack`, the
-/// GET, `wwwdl done` and the next file, then `donedl` and the join
-/// (cod4-handshake.md 11). The connect screen's progress ends at each
-/// file's size.
+/// cod4-handshake.md 11.
 #[test]
 fn cod4_live_www_redirect_fetches_over_http_and_joins() {
     let Some(w) = live_www(&[], &[], &[]) else {
@@ -278,8 +266,7 @@ fn cod4_live_www_redirect_fetches_over_http_and_joins() {
     assert!(w.spawned.is_some());
 }
 
-/// A game folder that takes no file ends the join at once with the reason:
-/// asked for again on each gamestate, it once kept the join going for ever.
+/// The file would be asked for again on each gamestate.
 #[test]
 fn cod4_live_a_folder_that_takes_no_file_ends_the_join() {
     let home = tempfile::tempdir().unwrap();
@@ -292,8 +279,7 @@ fn cod4_live_a_folder_that_takes_no_file_ends_the_join() {
     assert!(w.asked.is_empty(), "{:?}", w.asked);
 }
 
-/// A mod updated under its old name lands beside the old iwd, and the
-/// client reads the one the server lists.
+/// The updated file lands beside the old iwd.
 #[test]
 fn cod4_live_an_updated_mod_iwd_wins_over_the_old_one() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -312,8 +298,7 @@ fn cod4_live_an_updated_mod_iwd_wins_over_the_old_one() {
     }
 }
 
-/// An HTTP failure answers `wwwdl fail`; the server sends the
-/// gamestate again and the file comes over UDP (0x816fc72).
+/// `wwwdl fail`: the server sends the gamestate again (0x816fc72).
 #[test]
 fn cod4_live_www_failure_falls_back_to_udp() {
     let Some(w) = live_www(&[], &["/mods/test/z_test.iwd"], &[]) else {
@@ -326,8 +311,7 @@ fn cod4_live_www_failure_falls_back_to_udp() {
     assert!(w.spawned.is_some());
 }
 
-/// `sv_wwwDlDisconnected`: `wwwdl ack` and `wwwdl bbl8r`, the server
-/// drops us, the file lands and the client joins again, once a file.
+/// `sv_wwwDlDisconnected`: `wwwdl ack` and `wwwdl bbl8r`, and the server drops us.
 #[test]
 fn cod4_live_disconnected_www_reconnects_after_each_file() {
     let Some(w) = live_www(&[("sv_wwwDlDisconnected", "1")], &[], &[]) else {
@@ -340,9 +324,7 @@ fn cod4_live_disconnected_www_reconnects_after_each_file() {
     assert!(w.spawned.is_some());
 }
 
-/// A redirected file longer than the size the server announced fails
-/// its fetch: `wwwdl fail`, and it comes whole over UDP. 1.7 keeps the
-/// long file and fetches it again on every gamestate.
+/// 1.7 keeps the long file and fetches it again on every gamestate.
 #[test]
 fn cod4_live_www_file_past_its_size_falls_back_to_udp() {
     let Some(w) = live_www(&[], &[], &["/mods/test/mod.ff"]) else {

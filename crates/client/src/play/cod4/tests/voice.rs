@@ -3,15 +3,8 @@
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
-/// Three clients on vcod-server's war with `sv_voice 1`: we (allies)
-/// hold `+talk` with a tone for a microphone, through the session's
-/// batch (`CL_VoiceTransmit`) out of band to the server, which relays
-/// each frame to our teammate (allies) and not the enemy (axis); with
-/// `voice_global 1` the enemy hears too. The teammate's talker list
-/// names us, and the server stamps our `lastVoiceTime`. With the
-/// system's libspeex the frames are Speex: 20 bytes at quality 3,
-/// which decode back to the tone; without it the test sends fixed
-/// frames (cod4-voice.md 5).
+/// cod4-voice.md 5. With the system's libspeex a frame is 20 bytes at quality 3; without it the
+/// test sends fixed frames.
 #[test]
 fn cod4_live_voice_reaches_the_team_and_voice_global_the_enemy() {
     use crate::voice::{Speex, Tone, VoiceChat, VoiceFrame, VoiceInput, may_send};
@@ -170,11 +163,8 @@ fn cod4_live_voice_reaches_the_team_and_voice_global_the_enemy() {
     }
 }
 
-/// Retail 1.7's `cod4_lnxded` (`$COD4_LNXDED_DIR`, `sv_voice 1`) under
-/// `tools/cod4x_capture.sh`, this test run again inside
-/// ([`talk_inside`]). Every `v` the server sent round-trips through
-/// vcod's reader and writer byte for byte, and each follows a snapshot
-/// to the same client (cod4-voice.md 2.1).
+/// Retail's `cod4_lnxded` (`$COD4_LNXDED_DIR`) under `tools/cod4x_capture.sh`, this test run again
+/// inside ([`talk_inside`]; cod4-voice.md 2.1).
 #[test]
 #[ignore = "live: retail cod4_lnxded under tools/cod4x_capture.sh; set COD4_LNXDED_DIR and COD4_DIR, ~40 s"]
 fn cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit() {
@@ -245,11 +235,9 @@ fn cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit() {
     assert!(up > 0 && down > 0);
 }
 
-/// The inside run: a talker and a mate on allies. The talker holds
-/// `+talk` for 1.5 s and sends a numbered 20-byte frame each 20 ms. The
-/// mate hears every frame in order with the talker's client number, reads
-/// him talking while frames come and 300 ms past the last, and the
-/// talker's entity carries the same `eFlags` talking as quiet.
+/// A talker and a mate on allies. The talker sends a numbered 20-byte frame each 20 ms for 1.5 s;
+/// the mate hears each in order, and the talker's entity carries the same `eFlags` talking as
+/// quiet.
 fn talk_inside(addr: std::net::SocketAddr) {
     use crate::play::input::Action;
     use std::collections::BTreeSet;

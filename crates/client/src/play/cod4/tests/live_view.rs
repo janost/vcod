@@ -4,12 +4,7 @@
 use super::*;
 use crate::play::cod4::scene::model_cs;
 
-/// [`live_war_pair_in`] under `offscreen_waypoint`'s probe gsc: a
-/// client waypoint 2000 units behind us with an offscreen material
-/// (`setWaypoint(true, "waypoint_targetneutral")`) draws in the 2D
-/// pass, pushed to the screen's top edge padding with
-/// `hud_offscreenobjectivepointer` beside it, and never as a world
-/// sprite (cod4-hud.md 16.3).
+/// `offscreen_waypoint`'s probe gsc, 2000 units behind us (cod4-hud.md 16.3).
 #[test]
 fn cod4_live_offscreen_waypoint_sits_on_the_edge_with_its_pointer() {
     static GSC: vcod_common::manifest::ManifestPath =
@@ -58,10 +53,8 @@ fn cod4_live_offscreen_waypoint_sits_on_the_edge_with_its_pointer() {
     assert_eq!(quads[1].0, icon);
     let centre = |v: [[f32; 2]; 4]| [(v[0][0] + v[2][0]) * 0.5, (v[0][1] + v[2][1]) * 0.5];
     let [x, y] = centre(quads[1].1);
-    // Behind and above the eye: the projection (0x439320) sends it the
-    // way its height off the eye points, to the top edge's padding
-    // (6 + 30 of the 480 grid, 2 px a unit), the arrow over it; 0.9
-    // of 36 square at 2000 units (`waypointDistScale*`).
+    // Behind and above the eye, so to the top edge's padding (0x439320; 6 + 30 of the 480 grid, 2
+    // px a unit), the arrow over it; 0.9 of 36 square at 2000 units (`waypointDistScale*`).
     assert!(
         (x - 640.0).abs() < 40.0 && (y - 72.0).abs() < 1.0,
         "icon at ({x}, {y})"
@@ -71,12 +64,8 @@ fn cod4_live_offscreen_waypoint_sits_on_the_edge_with_its_pointer() {
     assert!((w - 64.8).abs() < 0.1, "icon {w} wide");
 }
 
-/// [`live_war_pair_as`] as Spec Ops (MP5, Steady Aim in `ps.perks`'s
-/// bit 1) and as Assault (M16, no Steady Aim): the crosshair draws its
-/// centre and four sides off the live playerstate, the sides as far
-/// out as `CG_CalcReticleSpread` puts them at the drawn fov, Spec
-/// Ops's spread scaled by `perk_weapSpreadMultiplier` 0.65
-/// (cod4-hud.md 17).
+/// `CG_CalcReticleSpread` at the drawn fov; Steady Aim scales it by `perk_weapSpreadMultiplier`
+/// 0.65 (cod4-hud.md 17).
 #[test]
 fn cod4_live_crosshair_spreads_by_the_weapon_and_steady_aim() {
     // The crosshair quads, the weapon's def and the playerstate, once
@@ -138,22 +127,14 @@ fn cod4_live_crosshair_spreads_by_the_weapon_and_steady_aim() {
     }
 }
 
-/// [`live_war_pair_on`]: the other player set down 100 ahead of us
-/// (`standBefore`), our view on his chest for a second and then
-/// turned away. The names over heads (`cod4_names`, cod4-hud.md 17.1)
-/// run off the frame's crosshair scan as the client's do: an enemy's
-/// crosshair name waits out `cg_enemyNameFadeIn` (250) and fades over
-/// `cg_enemyNameFadeOut` (250), with no friendly name; a teammate's
-/// friendly name is up at once and fades over
-/// `cg_friendlyNameFadeOut` (1500). Each draws in its team colour,
-/// across the point it projects to.
+/// cod4-hud.md 17.1: the enemy's name waits `cg_enemyNameFadeIn` (250) and fades over 250, a
+/// teammate's is up at once and fades over `cg_friendlyNameFadeOut` (1500).
 #[test]
 fn cod4_live_names_over_heads_fade_by_team() {
     use crate::cod4_names::{Dvars, OverheadNames, View, session_frame};
     use crate::cod4_waypoints::Eye;
-    /// A frame's sighting `(start, last)` of him, his names' alphas
-    /// (the crosshair's, the friendly loop's) and whether their glyphs
-    /// took the expected colour across his projected point.
+    /// A frame's sighting `(start, last)` of him, his names' alphas (the crosshair's, the friendly
+    /// loop's) and whether their glyphs took the expected colour across his projected point.
     type Log = Vec<(i32, Option<(i32, i32)>, Option<f32>, Option<f32>, bool)>;
     let run = |teams: [&'static str; 2]| {
         let enemy = teams[0] != teams[1];
@@ -316,10 +297,8 @@ fn cod4_live_names_over_heads_fade_by_team() {
     }
 }
 
-/// [`live_war_pair`]: the M16's sight raised, its crosshair drawn while
-/// the lerp runs. With `cg_crosshairDynamic` 1 the centre sits where
-/// the view weapon's turned gun points (`CG_CalcCrosshairPosition`,
-/// cod4-hud.md 17), off the centre the stock 0 keeps it on.
+/// `cg_crosshairDynamic` 1 (`CG_CalcCrosshairPosition`, cod4-hud.md 17); the stock 0 keeps the
+/// centre.
 #[test]
 fn cod4_live_dynamic_crosshair_follows_the_raised_gun() {
     use crate::play::input::Action;
@@ -390,11 +369,8 @@ fn cod4_live_dynamic_crosshair_follows_the_raised_gun() {
     assert!(want[0].abs() > 1.0, "the gun turned {dir:?}");
 }
 
-/// The camo and the rocket through vcod-server, live: the probe
-/// script's `camo` gives `ak47_mp` on `gunModel[3]` and then `rpg_mp`
-/// (whose slot 3 is empty: slot 0), switching to each. The snapshot's
-/// `weaponmodels[]` reaches the view weapon, which draws the AK-47's
-/// Blue Tiger materials and the RPG's rocket (cod4-client-view.md 4.7).
+/// `ak47_mp` on `gunModel[3]`, then `rpg_mp`, whose slot 3 is empty: slot 0 (cod4-client-view.md
+/// 4.7).
 #[test]
 fn cod4_live_a_given_camo_and_the_rocket_reach_the_view_weapon() {
     static GSC: vcod_common::manifest::ManifestPath =
@@ -455,11 +431,7 @@ fn cod4_live_a_given_camo_and_the_rocket_reach_the_view_weapon() {
     assert_eq!(rpg_parts, 3, "hands, launcher and rocket");
 }
 
-/// Another player's gun draws his camo, live on vcod-server: the probe
-/// script's `camo` gives the enemy `ak47_mp` on slot 3 and `near`
-/// stands him beside us. His entity in our snapshot carries
-/// `weaponModel` 3, and his posed rig holds `worldModel[3]`, whose
-/// materials are the Blue Tiger's (cod4-client-view.md 4.7).
+/// `weaponModel` 3, so his rig holds `worldModel[3]` (cod4-client-view.md 4.7).
 #[test]
 fn cod4_live_another_players_gun_draws_his_camo() {
     use crate::play::cod4_players::Cod4Players;
@@ -520,11 +492,7 @@ fn cod4_live_another_players_gun_draws_his_camo() {
     assert!(!mats.iter().any(|m| m == "mc/mtl_weapon_ak47"), "{mats:?}");
 }
 
-/// A dropped gun draws its camo, live on vcod-server: the enemy takes
-/// `ak47_mp` on slot 3 (`camo`), stands beside us and drops it. The
-/// item's `index` is the weapon plus 384, it draws as
-/// `worldModel[3]`, and that model's materials are the Blue Tiger's
-/// (cod4-client-view.md 4.7).
+/// The item's `index` is the weapon plus 384 (cod4-client-view.md 4.7).
 #[test]
 fn cod4_live_a_dropped_camo_gun_draws_its_camo() {
     static GSC: vcod_common::manifest::ManifestPath =
@@ -573,13 +541,8 @@ fn cod4_live_a_dropped_camo_gun_draws_its_camo() {
     assert!(!mats.iter().any(|m| m == "mc/mtl_weapon_ak47"), "{mats:?}");
 }
 
-/// [`live_war_pair_as`] with the enemy a demolitions class: the stock
-/// `_weapons` stows his RPG on `tag_stowed_back`, a tag first indexed
-/// by his client info at his spawn. Every snapshot that names an
-/// attachment's tag arrives with the tag's configstring already in
-/// the table, as retail's `G_UpdateClientInfo` indexes it inside the
-/// frame, so no body grafts an attachment by its root bone for a
-/// snapshot (cod4-player-anims.md 5).
+/// An RPG on `tag_stowed_back`: retail's `G_UpdateClientInfo` indexes the tag inside the frame, so
+/// no body grafts an attachment by its root bone for a snapshot (cod4-player-anims.md 5).
 #[test]
 fn cod4_live_a_new_attachment_tag_arrives_with_its_snapshot() {
     let mut stowed = false;
