@@ -1,10 +1,6 @@
-//! The sounds a CoD2 connection plays (docs/research/cod2-sound.md 7):
-//! [`Cod2Sounds::cues`] is `CG_EntityEvent`'s sound arms (the whizby
-//! included) over the events `play::cod2_events::EventTracker` found,
-//! [`Cod2Sounds::loops`] the entities' loop and projectile sounds,
-//! [`Cod2Sounds::blends`] the sound blend entities, [`ambient`]
-//! configstring 3, and [`sound_command`] `CG_ServerCommand`'s `s`, `o`,
-//! `p`, `q`, `r` and `D`.
+//! The sounds a CoD2 connection plays (docs/research/cod2-sound.md 7): `CG_EntityEvent`'s sound
+//! arms, the entities' loop and projectile sounds, the sound blend entities, configstring 3 and
+//! `CG_ServerCommand`'s `s`, `o`, `p`, `q`, `r` and `D`.
 
 use std::collections::HashMap;
 use vcod_common::net::Msec;
@@ -27,10 +23,9 @@ const CS_SOUND_ALIASES: usize = 0x24e;
 /// The `s` command's highest index (`CG_ServerCommand`, Mac 0x1e2ea4:
 /// `index - 1 < 0x100`).
 const MAX_LOCAL_SOUND: usize = 0x100;
-/// `CG_WhizbySound` (Mac 0x1d99ca): the shot's closest point to the eye
-/// must be this far from both ends (`FLOAT_00326344`), within
-/// [`WHIZBY_RADIUS`] of the eye (`FLOAT_0032662c`), and the sound plays
-/// [`WHIZBY_BACK`] along the shot from it (`FLOAT_00326630`).
+/// `CG_WhizbySound` (Mac 0x1d99ca): the shot's closest point to the eye must be this far from both
+/// ends (`FLOAT_00326344`), within [`WHIZBY_RADIUS`] of the eye (`FLOAT_0032662c`), and sounds
+/// [`WHIZBY_BACK`] back along the shot (`FLOAT_00326630`).
 const WHIZBY_MARGIN: f32 = 64.0;
 const WHIZBY_RADIUS: f32 = 140.0;
 const WHIZBY_BACK: f32 = -16.0;
@@ -40,8 +35,6 @@ const WHIZBY_BACK: f32 = -16.0;
 const MUZZLE_PRONE: f32 = 11.0;
 const MUZZLE_CROUCH: f32 = 40.0;
 const MUZZLE_STAND: f32 = 60.0;
-/// `CG_Missile` (Mac 0x1646da) plays no `projectileSound` under
-/// `EF_NODRAW`.
 use vcod_cod2::net::flags::{EF_CROUCHING, EF_NODRAW, EF_PRONE};
 
 /// A server command `CG_ServerCommand` (Mac 0x1e2ea4) turns into sound.
@@ -77,10 +70,8 @@ fn wire_ms(s: &str) -> i32 {
     v.max(0)
 }
 
-/// `CG_ServerCommand`'s sound arms, keyed like the rest on the first
-/// letter of the first word. `s` reads the configstring when the command
-/// runs; a bad index or argument count prints and plays nothing, as an
-/// empty slot does.
+/// `CG_ServerCommand`'s sound arms, keyed on the first letter of the first word. A bad index or
+/// argument count prints and plays nothing.
 pub fn sound_command(text: &str, cs: &ConfigStrings) -> Option<SoundCommand> {
     let words = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, text);
     let arg = |i: usize| words.get(i).map_or("", String::as_str);
@@ -127,9 +118,8 @@ pub fn sound_command(text: &str, cs: &ConfigStrings) -> Option<SoundCommand> {
     }
 }
 
-/// `CG_WhizbySound` (Mac 0x1d99ca): where a round from `muzzle` to `hit`
-/// is heard passing `view`, `None` when it passes too far or too near
-/// either end.
+/// `CG_WhizbySound` (Mac 0x1d99ca): where the round is heard passing `view`, `None` when it passes
+/// too far or too near either end.
 pub fn whizby(muzzle: Vec3, hit: Vec3, view: Vec3) -> Option<Vec3> {
     cues::whizby(
         muzzle,
@@ -141,10 +131,9 @@ pub fn whizby(muzzle: Vec3, hit: Vec3, view: Vec3) -> Option<Vec3> {
     )
 }
 
-/// `CG_CalcMuzzlePoint` (Mac 0x1d7f72) for `shooter`: the view for the
-/// first-person body, else the body's origin raised to its stance's
-/// height (retail's fallback when the model has no `tag_flash`; vcod
-/// poses no tag here). `None` for a shooter not in the snapshot.
+/// `CG_CalcMuzzlePoint` (Mac 0x1d7f72): the view for the first-person body, else the origin raised
+/// to the stance's height (retail's fallback without a `tag_flash`). `None` for a shooter not in
+/// the snapshot.
 pub(crate) fn muzzle_point(snap: &SnapshotView, shooter: i32, view: Vec3) -> Option<Vec3> {
     if snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && shooter == snap.ps.client_num {
         return Some(view);
@@ -162,18 +151,13 @@ pub(crate) fn muzzle_point(snap: &SnapshotView, shooter: i32, view: Vec3) -> Opt
     Some(origin + Vec3::Z * up)
 }
 
-/// What the sounds keep across frames; the weapon files' `*Sound` keys
-/// come off the session's [`LevelWeapons`].
 #[derive(Default)]
 pub struct Cod2Sounds {
-    /// The drawn bodies' world `tag_flash` by entity
-    /// (`cod2_scene::Cod2Draw::muzzles`), where a fire sound and a
-    /// whizby start.
+    /// The drawn bodies' world `tag_flash` by entity, where a fire sound and a whizby start.
     pub muzzles: HashMap<u32, Vec3>,
 }
 
-/// Weapon `index`'s string key `key`, trimmed, `None` when blank or the
-/// file did not load.
+/// Trimmed; `None` when blank or the file did not load.
 fn key(weapons: &LevelWeapons, index: i32, key: &str) -> Option<String> {
     Some(weapons.get(index)?.def.str(key).trim())
         .filter(|v| !v.is_empty())
@@ -186,11 +170,8 @@ fn first_key(weapons: &LevelWeapons, index: i32, keys: &[&str]) -> Option<String
 }
 
 impl Cod2Sounds {
-    /// `CG_EntityEvent`'s sounds (Mac 0x1e4650) for `e` on the snapshot
-    /// `snap`, heard at `view` (the whizby's eye). `weapons` holds the
-    /// weapon files; without one the weapon's sounds are skipped. An alias the table
-    /// lacks is left for the audio system to count as a miss, as
-    /// `Com_FindSoundAlias` leaves a null.
+    /// `CG_EntityEvent`'s sounds (Mac 0x1e4650) for `e`, heard at `view` (the whizby's eye). An
+    /// alias the table lacks is left for the audio system to count as a miss.
     pub fn cues(
         &mut self,
         e: &Event2,
@@ -294,10 +275,8 @@ impl Cod2Sounds {
         };
         let surf = surface_name(e.surf);
         let explosion = || pick(&["projExplosionSound"]);
-        // `CG_FireWeapon` (Mac 0x1d823c) plays on the entity from its world
-        // `tag_flash`, carried with it; the first-person body's is the
-        // view weapon's, and a body without the tag plays at its
-        // trajectory, the event's own position.
+        // `CG_FireWeapon` (Mac 0x1d823c) plays from the entity's world `tag_flash`, carried with
+        // it; a body without the tag plays at the event's own position.
         let flash = match self.muzzles.get(&e.entity) {
             Some(&pos) if !plr => Source::Tag { num: e.entity, pos },
             _ => on_ent(String::new()).source,
@@ -321,12 +300,8 @@ impl Cod2Sounds {
                     out.push(on_ent(name.to_string()));
                 }
             }
-            // `CG_BulletHitEvent` (Mac 0x1db1f4) and
-            // `CG_BulletHitClientEvent` (Mac 0x1d9b78): a shotgun's spray,
-            // a small or large round; a client hit's large row is read
-            // against 183, so 186 plays the spray (cod2-sound.md 6).
-            // Both then whizz past the eye off the shooter's muzzle
-            // (`cg_tracerChance` above 0, its default 0.4).
+            // `CG_BulletHitEvent` (Mac 0x1db1f4): a client hit's large row is read against 183, so
+            // 186 plays the spray (cod2-sound.md 7.2).
             ev::EV_SHOTGUN_HIT
             | ev::EV_BULLET_HIT_SMALL
             | ev::EV_BULLET_HIT_LARGE
@@ -380,13 +355,9 @@ impl Cod2Sounds {
 pub type LoopSounds = HashMap<u32, (i32, Option<String>, Vec3)>;
 
 impl Cod2Sounds {
-    /// The loops `frame`'s entities hold at the render time:
-    /// `CG_EntityEffects` (Mac 0x163dd0) plays every entity's `loopSound`
-    /// (configstring 590 + it) at its origin each frame, and `CG_Missile`
-    /// (Mac 0x1646da) a missile's weapon's `projectileSound` once its
-    /// `es.time` is reached, unless `eFlags` 0x20. The engine's looping
-    /// dedupe keeps one voice each. Returns the loop sounds keyed by
-    /// index and the missiles' keyed by weapon.
+    /// `CG_EntityEffects` (Mac 0x163dd0): every entity's `loopSound`, keyed by index; `CG_Missile`
+    /// (Mac 0x1646da): a missile's `projectileSound` once its `es.time` is reached, unless `eFlags`
+    /// 0x20, keyed by weapon.
     pub fn loops(&self, frame: &Frame, weapons: &LevelWeapons) -> (LoopSounds, LoopSounds) {
         let cs = frame.configstrings;
         let (mut loops, mut missiles) = (HashMap::new(), HashMap::new());
@@ -415,14 +386,9 @@ impl Cod2Sounds {
 }
 
 impl Cod2Sounds {
-    /// `CG_SoundBlend` (Mac 0x16351c) for every sound blend entity
-    /// (`eType` 7) of `frame`: the aliases at configstring 590 plus
-    /// `eventParms[0]` and `eventParms[1]` (either 0 plays nothing),
-    /// crossfaded by `leanf` lerped from the older snapshot to the newer,
-    /// at the entity's drawn origin. The engine plays the pair as one
-    /// voice through `SND_PlayBlendedSoundAliases` (Mac 0x4c1d0), which
-    /// [`crate::audio::AudioSystem::set_sound_blends`] models. No stock
-    /// 1.3 server makes one: the game has no script call that spawns it.
+    /// `CG_SoundBlend` (Mac 0x16351c): the aliases at `eventParms[0]` and `[1]` (either 0 plays
+    /// nothing), crossfaded by the lerped `leanf`. No stock 1.3 server makes such an entity: no
+    /// script call spawns it.
     pub fn blends(frame: &Frame) -> Vec<BlendSource> {
         let cs = frame.configstrings;
         let mut out = Vec::new();
@@ -458,9 +424,8 @@ impl Cod2Sounds {
     }
 }
 
-/// Configstring 3 as `CG_StartAmbient` (Mac 0x143de6) reads it at server
-/// time `now`: the text, the alias `n` (`None` when blank) and the ms left
-/// to `t`, 0 when past or before the first snapshot.
+/// Configstring 3 as `CG_StartAmbient` (Mac 0x143de6) reads it: the text, the alias (`None` when
+/// blank) and the ms left to `t`, 0 when past or before the first snapshot.
 pub fn ambient(cs: &ConfigStrings, now: i32) -> (String, Option<String>, i32) {
     let text = cs.get(3);
     let t = vcod_cod2::net::oob::info_value_for_key(text, "t")
@@ -477,9 +442,8 @@ pub fn ambient_alias(cs: &ConfigStrings) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// The alias a map script's first `ambientPlay("...")` call names: fly
-/// mode runs no script, so this stands in for configstring 3. `//`
-/// comments are skipped.
+/// Fly mode runs no script, so a map script's first `ambientPlay("...")` stands in for configstring
+/// 3.
 pub fn script_ambient(gsc: &str) -> Option<String> {
     gsc.lines()
         .map(|l| l.split("//").next().unwrap_or(""))
@@ -504,7 +468,6 @@ mod tests {
     use vcod_cod2::net::{Client, NetView};
     use vcod_common::pk3::Pk3Fs;
 
-    /// The weapon files `fs` gives `cs`'s CS 7.
     fn weapons_of(fs: &Pk3Fs, cs: &ConfigStrings) -> LevelWeapons {
         let mut w = LevelWeapons::default();
         w.ensure(fs, cs);
@@ -520,10 +483,8 @@ mod tests {
         assert_eq!(script_ambient("main() {}"), None);
     }
 
-    /// The retail capture (`crates/cod2/tests/replay.rs`) through the
-    /// receive path, each snapshot walked by the tracker as it becomes
-    /// current, every cue the dispatch starts listed with its snapshot's
-    /// time and entity, and the events by name.
+    /// The retail capture (`crates/cod2/tests/replay.rs`): every cue with its snapshot's time and
+    /// entity, and the events by name.
     #[allow(clippy::type_complexity)]
     fn replay(fs: Option<&Pk3Fs>) -> (NetView, Vec<(i32, u32, String)>, Vec<(u32, &'static str)>) {
         let cap = Capture::decode(FIXTURE).unwrap();
@@ -581,8 +542,7 @@ mod tests {
         (view, cues, events)
     }
 
-    /// The other client runs on mp_toujane's dirt: one step from his
-    /// entity's ring, with its gear rattle; the level's ambient is
+    /// One step from his entity's ring, with its gear rattle; the level's ambient is
     /// `ambientPlay`'s.
     #[test]
     fn retail_toujane_capture_plays_the_other_players_steps() {
@@ -601,8 +561,7 @@ mod tests {
         );
     }
 
-    /// The bullet hits by what `CG_BulletHitEvent` and
-    /// `CG_BulletHitClientEvent` play (cod2-efx.md 6.2, cod2-sound.md 6).
+    /// cod2-efx.md 6.2, cod2-sound.md 7.2.
     #[test]
     fn bullet_hits_play_their_rows_aliases() {
         let snap = vcod_cod2::net::SnapshotView {
@@ -649,10 +608,7 @@ mod tests {
         );
     }
 
-    /// With an install: every alias the dispatch names for a kar98k's
-    /// shots, reloads and steps, a frag's bounce and blast and the hits,
-    /// on the capture's last snapshot, is in mp_toujane's table, and its
-    /// files decode.
+    /// A kar98k's shots, reloads and steps, a frag's bounce and blast and the hits, on mp_toujane.
     #[test]
     fn stock_events_name_aliases_the_table_holds() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -785,9 +741,8 @@ mod tests {
         }
     }
 
-    /// Every arm that reads no weapon file plays `CG_RegisterSounds`' name
-    /// for the `cgs` slot `CG_EntityEvent` reads (Mac 0x1e4650,
-    /// 0x144cf8), third person and as the first-person body.
+    /// `CG_RegisterSounds`' name for the `cgs` slot `CG_EntityEvent` reads (Mac 0x1e4650,
+    /// 0x144cf8).
     #[test]
     fn each_event_plays_retails_alias() {
         let cs = table(&[(CS_SOUND_ALIASES + 5, "MP_bomb_plant")]);
@@ -919,8 +874,7 @@ mod tests {
         assert!(heard(event(70, ev::EV_CUSTOM_EXPLODE, 0), &third).is_empty());
     }
 
-    /// `CG_WhizbySound`'s window: 64 units clear of both ends, 140 from
-    /// the eye, heard 16 back toward the shooter.
+    /// 64 units clear of both ends, 140 from the eye, heard 16 back toward the shooter.
     #[test]
     fn a_round_whizzes_past_only_close_and_mid_flight() {
         let muzzle = Vec3::ZERO;
@@ -974,7 +928,6 @@ mod tests {
         assert_eq!(c.len(), 1);
     }
 
-    /// `CG_ServerCommand`'s sound letters.
     #[test]
     fn sound_server_commands_read_as_retail() {
         let cs = table(&[(CS_SOUND_ALIASES + 3, "MP_announcer_allies_win")]);
@@ -1002,8 +955,6 @@ mod tests {
         assert_eq!(sound_command("b 0 0", &cs), None);
     }
 
-    /// An entity's `loopSound` and a flying missile's `projectileSound`
-    /// loop at the entity; a missile not yet launched or hidden is quiet.
     #[test]
     fn loop_and_projectile_sounds_follow_their_entities() {
         let cs = table(&[(CS_SOUND_ALIASES + 7, "bomb_tick")]);
@@ -1039,9 +990,7 @@ mod tests {
         assert_eq!(missiles[&81].0, 4);
     }
 
-    /// With an install: the weapon arms pick each key, its `Player` twin
-    /// for the first-person body, and fall back as `CG_EntityEvent` and
-    /// `CG_FireWeapon` do (Mac 0x1e4650, 0x1d823c).
+    /// `CG_EntityEvent` and `CG_FireWeapon` (Mac 0x1e4650, 0x1d823c).
     #[test]
     fn stock_weapon_events_pick_retails_keys() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1235,8 +1184,7 @@ mod tests {
         "weap_ammo_pickup",
     ];
 
-    /// The string literals a gsc hands the sound builtins, directly or
-    /// through the variables the stock scripts route them by.
+    /// Directly or through the variables the stock scripts route them by.
     fn gsc_sound_literals(text: &str) -> Vec<String> {
         const CALLS: [&str; 7] = [
             "playsound",
@@ -1325,11 +1273,7 @@ mod tests {
         );
     }
 
-    /// With an install, the census of every alias the stock content names:
-    /// `CG_RegisterSounds`' names, every stock weapon file's alias keys and
-    /// every sound literal of the stock `maps/mp` scripts, each loaded on
-    /// every stock map it can play on with all its rows' columns read and
-    /// its loaded files decoding.
+    /// Each alias is loaded on every stock map it can play on.
     #[test]
     fn stock_content_names_aliases_the_table_holds() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1441,9 +1385,6 @@ mod tests {
         assert!(script_missing.is_empty(), "{script_missing:#?}");
     }
 
-    /// `CG_FireWeapon` plays from the shooter's world `tag_flash`, carried
-    /// with him; a body without one, and the first-person body, play on
-    /// the entity.
     #[test]
     fn fire_sounds_start_at_the_flash_tag() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1475,8 +1416,6 @@ mod tests {
         assert_eq!(source(&mut sounds, &first), body);
     }
 
-    /// The whizby starts at the shooter's drawn `tag_flash` when he has
-    /// one, else at his stance point.
     #[test]
     fn the_whizby_starts_at_the_drawn_muzzle() {
         let mut shooter = EntityState2::null(2);
@@ -1506,9 +1445,7 @@ mod tests {
         assert_eq!(whiz(&mut sounds), None);
     }
 
-    /// `CG_SoundBlend`: the two aliases at `eventParms[0]` and `[1]`, the
-    /// blend `leanf` lerped across the snapshot pair; a missing alias
-    /// plays nothing.
+    /// `CG_SoundBlend`.
     #[test]
     fn sound_blend_entities_lerp_their_blend() {
         let cs = table(&[
@@ -1545,8 +1482,7 @@ mod tests {
         assert_eq!((b.pitch_scale, b.pos), (1.0, Vec3::new(1.0, 2.0, 3.0)));
     }
 
-    /// `CG_StartAmbient`'s fade is the time left to `t`; `setReverb` and
-    /// `deactivateReverb` read as `CG_ServerCommand`'s `r` and `D`.
+    /// `CG_StartAmbient`, and `CG_ServerCommand`'s `r` and `D`.
     #[test]
     fn ambient_fade_and_reverb_commands_read_as_retail() {
         let cs = table(&[(3, "n\\ambient_france\\t\\3000")]);

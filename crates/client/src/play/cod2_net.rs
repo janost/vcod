@@ -1,8 +1,6 @@
-//! A CoD2 session's link counters for the F3 overlay and `--net-probe`:
-//! `cl.snap.ping` as `CL_ParseSnapshot` (Mac 0x1d5cb2) measures it, and
-//! the last second's snapshots, messages, packets sent, packets lost and
-//! fragments (docs/research/cod2-protocol.md 18.4); the lagometer's two
-//! rings and the frames' snapshot pairs (18.5, 18.6).
+//! A CoD2 session's link counters for the F3 overlay and `--net-probe`, `cl.snap.ping` as
+//! `CL_ParseSnapshot` (Mac 0x1d5cb2) measures it (docs/research/cod2-protocol.md 18.4), and the
+//! lagometer's two rings (18.5, 18.6).
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -14,8 +12,7 @@ pub const NO_PING: i32 = 999;
 
 #[derive(Default)]
 pub struct NetMeter {
-    /// Each sent packet's newest cmd time (`p_serverTime`, 0 for a packet
-    /// with none) and when it went (`p_realtime`), newest last.
+    /// Each sent packet's newest cmd time (0 for a packet with none) and when it went, newest last.
     out: VecDeque<(i32, Instant)>,
     /// `cl.snap.ping` of the newest snapshot.
     pub ping: i32,
@@ -41,8 +38,7 @@ pub struct Rates {
 }
 
 impl NetMeter {
-    /// A packet went out at `now`; `last_cmd` the time of the newest cmd
-    /// in it.
+    /// `last_cmd` is the time of the newest cmd in the packet.
     pub fn sent(&mut self, last_cmd: Option<i32>, now: Instant) {
         self.out.push_back((last_cmd.unwrap_or(0), now));
         while self.out.len() > PACKET_BACKUP {
@@ -52,8 +48,8 @@ impl NetMeter {
         self.prune(now);
     }
 
-    /// A datagram of a sequenced message came in; `fragment` when it is one
-    /// piece of a bigger one, `lost` the sequence numbers it skipped.
+    /// `fragment` when the datagram is one piece of a bigger message, `lost` the sequence numbers
+    /// it skipped.
     pub fn packet(&mut self, fragment: bool, lost: u32, now: Instant) {
         if fragment {
             self.fragments += 1;
@@ -66,16 +62,13 @@ impl NetMeter {
         self.prune(now);
     }
 
-    /// A whole message was parsed.
     pub fn message(&mut self, now: Instant) {
         self.messages.push_back(now);
         self.prune(now);
     }
 
-    /// A snapshot came in whose playerstate ran the cmds up to
-    /// `command_time`: the ping is the age of the newest kept packet none
-    /// of whose cmds is past it (`CL_ParseSnapshot`'s walk back over
-    /// `cl.outPackets`, at most 32).
+    /// The ping is the age of the newest kept packet none of whose cmds is past `command_time`
+    /// (`CL_ParseSnapshot`'s walk back over `cl.outPackets`).
     pub fn snapshot(&mut self, command_time: i32, now: Instant) {
         self.snaps.push_back(now);
         self.ping = self
@@ -87,8 +80,7 @@ impl NetMeter {
         self.prune(now);
     }
 
-    /// Drops the events older than a second before `now`; each push runs
-    /// it, so the queues hold one second whether or not anyone reads them.
+    /// Each push runs it, so the queues hold one second whether or not anyone reads them.
     fn prune(&mut self, now: Instant) {
         let since = now.checked_sub(Duration::from_secs(1)).unwrap_or(now);
         let prune = |q: &mut VecDeque<Instant>| {
@@ -105,7 +97,6 @@ impl NetMeter {
         }
     }
 
-    /// The counts of the second before `now`.
     pub fn rates(&mut self, now: Instant) -> Rates {
         self.prune(now);
         Rates {
@@ -121,10 +112,9 @@ impl NetMeter {
 /// The lagometer's rings' depth, `& 0x7f`.
 const LAG_RING: usize = 128;
 
-/// `CG_AddLagometerFrameInfo` and `CG_AddLagometerSnapshotInfo` (Mac
-/// 0x1cd7c0, 0x1cd7f2): each frame's `cg.time` less the newest snapshot's
-/// time as the last `CG_ProcessSnapshots` read it, and each snapshot the
-/// cgame asked for, its ping and `snapFlags`, or -1 for one refused.
+/// `CG_AddLagometerFrameInfo` and `CG_AddLagometerSnapshotInfo` (Mac 0x1cd7c0, 0x1cd7f2): each
+/// frame's `cg.time` less the newest snapshot's time, and each asked-for snapshot's ping and
+/// `snapFlags`, -1 for one refused.
 #[derive(Clone)]
 pub struct Lagometer {
     frames: [i32; LAG_RING],
@@ -133,8 +123,7 @@ pub struct Lagometer {
     snap_count: usize,
     /// `cg.latestSnapshotTime`.
     pub latest: i32,
-    /// Each parsed snapshot's message number, `cl.snap.ping` and
-    /// `snapFlags`, newest last, at most [`PACKET_BACKUP`].
+    /// Each parsed snapshot's message number, `cl.snap.ping` and `snapFlags`, newest last.
     parsed: VecDeque<(i32, i32, u8)>,
 }
 
@@ -160,7 +149,7 @@ impl Lagometer {
         }
     }
 
-    /// A frame at cg time `t`, before its `CG_ProcessSnapshots`.
+    /// `t` is the cg time before the frame's `CG_ProcessSnapshots`.
     pub fn frame(&mut self, t: i32) {
         self.frames[self.frame_count % LAG_RING] = t - self.latest;
         self.frame_count += 1;
@@ -191,9 +180,8 @@ impl Lagometer {
     }
 }
 
-/// How the frames drew their snapshot pair, counted since the session
-/// started: `CG_ProcessSnapshots`' pair, and for comparison the newest two
-/// alone, which vcod drew before.
+/// How the frames drew `CG_ProcessSnapshots`' pair, counted since the session started, and for
+/// comparison the newest two snapshots alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LerpStats {
     pub frames: u64,
@@ -207,9 +195,8 @@ pub struct LerpStats {
 }
 
 impl LerpStats {
-    /// One frame at clock time `t`, drawn at `drawn` between `cur` and
-    /// `next` (server times; the same when there is nothing to lerp to),
-    /// the newest two snapshots at `prev` and `newest`.
+    /// `t` is the clock, `drawn` the time drawn between `cur` and `next` (the same when there is
+    /// nothing to lerp to); `prev` and `newest` are the newest two snapshots.
     pub fn frame(
         &mut self,
         t: i32,
@@ -235,8 +222,6 @@ impl LerpStats {
 mod tests {
     use super::*;
 
-    /// Ten seconds of traffic with no one reading the rates leave about
-    /// one second in each queue.
     #[test]
     fn unread_queues_hold_one_second() {
         let t0 = Instant::now();
@@ -289,8 +274,6 @@ mod tests {
         assert_eq!((r.lost, r.fragments), (2, 1));
     }
 
-    /// Frames record how far the clock sat from the newest snapshot;
-    /// snapshots their ping, a refused one -1.
     #[test]
     fn lagometer_rings() {
         let mut l = Lagometer {

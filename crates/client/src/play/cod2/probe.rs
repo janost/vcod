@@ -1,20 +1,11 @@
-//! The headless probes `--probe-*` runs against a server or a demo: a
-//! scripted walk that prints the lines the capture recipes parse.
+//! The headless probes `--probe-*` runs against a server or a demo; they print the lines the
+//! capture recipes parse.
 
 use super::*;
 use vcod_common::net::Msec;
 
-/// The scripted player of `vcod --net-probe ADDR --game cod2 --probe-team
-/// T`: a 16 s loop of a walk, a strafe while turning, a jump, a back-up, a
-/// crouched walk, a stand, three semi-automatic taps, a sighted tap, a
-/// weapon switch and back, a reload and a still second, through the same
-/// binds a player presses ([`Cod2Input`]); the switch presses 2, the way
-/// back turns the wheel up, both through CoD2's stock binds. With
-/// `VCOD_PROBE_REWEAPON=<weapon>` it presses X (`openscriptmenu ingame
-/// changeweapon`) 17 s in and answers the weapon menu that opens with it.
-/// `VCOD_PROBE_INGAME=<response>` instead answers the `ingame` menu's
-/// button with that response 17 s in, as its click does. Every `t`, `u`,
-/// `K` and `v` left to the player prints as a `cod2: menu command` line.
+/// The scripted player of `--probe-team`: a 16 s loop of moves, taps, a weapon switch and a reload
+/// through the stock binds. The `VCOD_PROBE_*` variables are in docs/dev/running.md.
 struct ProbeScript {
     /// The impulses already sent this loop, by their time.
     done: Vec<u32>,
@@ -129,8 +120,8 @@ impl ProbeScript {
     }
 }
 
-/// Reads `map`'s world with `s` on the pump, as the windowed client
-/// loads; `stall` seconds are added to the load. Prints how it went.
+/// Reads `map`'s world with `s` on the pump, as the windowed client loads; `stall` seconds are
+/// added to the load.
 fn probe_load(s: Box<Cod2Session>, map: &str, fs: &Pk3Fs, stall: u64) -> Box<Cod2Session> {
     let pump = s.pump();
     let t0 = Instant::now();
@@ -153,10 +144,8 @@ fn probe_load(s: Box<Cod2Session>, map: &str, fs: &Pk3Fs, stall: u64) -> Box<Cod
     s
 }
 
-/// `vcod --game cod2 --probe-demo FILE [--probe-timedemo]`: play a `.dm_1`
-/// headless through the session's demo path (the same parse, clock, view,
-/// events, cues, effects and scene builders as the window's), a line a
-/// second, then the totals. Fails on a parse error or a demo with no
+/// `vcod --game cod2 --probe-demo FILE [--probe-timedemo]`: a `.dm_1` headless through the
+/// session's demo path, a line a second, then the totals. Fails on a parse error or a demo with no
 /// snapshot.
 pub fn demo_probe(path: &Path, fs: &Pk3Fs, timedemo: bool) -> anyhow::Result<()> {
     let data = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
@@ -264,17 +253,9 @@ pub fn demo_probe(path: &Path, fs: &Pk3Fs, timedemo: bool) -> anyhow::Result<()>
     Ok(())
 }
 
-/// `vcod --net-probe ADDR --game cod2`: spectate for `secs`, or with
-/// `join` answer the script menus and play, walking forward on a slow
-/// circle through usercmds; print a line a second (messages, snapshots,
-/// deltas, entities, the eye, `pm_type`, parse errors, and what the scene
-/// and the player poser built off the frame, CPU side:
-/// `cod2_scene::Cod2Draw::count`). The map is read under
-/// [`Cod2Session::pump`] as the windowed client does, and so is the map of
-/// a map change; `VCOD_COD2_LOAD_STALL=<secs>` stretches the first load,
-/// to check the pump against a short `sv_timeout`, and
-/// `VCOD_COD2_TIMEOUT=<secs>` shortens `cl_timeout`. Fails on a parse
-/// error or a drop.
+/// `vcod --net-probe ADDR --game cod2`: spectates for `secs`, or with `join` plays; a line a
+/// second. `VCOD_COD2_LOAD_STALL=<secs>` stretches the first load, to check the pump against a
+/// short `sv_timeout`. Fails on a parse error or a drop.
 pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::Result<()> {
     let name = if join.is_some() {
         "vcodplay"

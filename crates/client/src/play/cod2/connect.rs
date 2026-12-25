@@ -9,14 +9,12 @@ use super::*;
 pub struct Join {
     /// `allies`, `axis`, `autoassign` or `spectator`.
     pub team: String,
-    /// A weapon file name the weapon menu allows; `None` takes the
-    /// nation's bolt-action rifle.
+    /// A weapon file name; `None` takes the nation's bolt-action rifle.
     pub weapon: Option<String>,
 }
 
 impl Join {
-    /// The response to script menu `menu` (its configstring name), or
-    /// `None` for one a joining player leaves alone.
+    /// `menu` is the script menu's configstring name; `None` for one a joining player leaves alone.
     pub fn response(&self, menu: &str) -> Option<String> {
         if menu.starts_with("serverinfo_") {
             return Some("close".into());
@@ -41,15 +39,9 @@ impl Join {
     }
 }
 
-/// A connect running on its own thread ([`Cod2Session::connect_in_background`]).
-/// Dropped, it calls the connect off: a challenge still unanswered or a
-/// download ends at its next step, and a session already connected says
-/// `disconnect`. Once `connect` went out the server may hold a slot, which
-/// it frees only for a `disconnect` past the gamestate: the thread sends no
-/// further `connect` but waits for that gamestate, up to the timeout, to
-/// say it. A newer connect to the same server ends that wait: it goes out
-/// on the same qport, so the server gives it the slot (cod2-protocol.md
-/// 17.1 item 4).
+/// A connect on its own thread. Dropped before `connect` went out it just ends. After that the
+/// server may hold a slot, freed only by a `disconnect` past the gamestate: the thread waits for
+/// it, unless a newer connect takes the slot over by its qport (cod2-protocol.md 17.1 item 4).
 pub struct Connecting {
     pub addr: String,
     handoff: Arc<std::sync::Mutex<Handoff>>,
@@ -58,9 +50,8 @@ pub struct Connecting {
     progress: Arc<std::sync::Mutex<Option<Progress>>>,
 }
 
-/// The connect thread's result as [`Connecting`] and its thread hand it
-/// over: whichever side comes second sends `disconnect` for a session no
-/// one will take.
+/// Whichever of [`Connecting`] and its thread comes second sends `disconnect` for a session no one
+/// will take.
 enum Handoff {
     Running,
     Done(anyhow::Result<Box<Cod2Session>>),
@@ -112,26 +103,19 @@ impl<'a> Cancel<'a> {
     }
 }
 
-/// What the client sends and fetches on a connect: its name, and where
-/// and whether it downloads the server's iwds (`cl_allowDownload`,
-/// `cl_wwwDownload`).
 #[derive(Clone, Debug)]
 pub struct ConnectOpts {
     pub name: String,
-    /// `fs_homepath`, which on the Windows and Mac clients is the install
-    /// (`Sys_DefaultHomePath` returns nothing, cod2-protocol.md 17.5):
-    /// `main/` and the mod directories sit in it. `None` downloads nothing.
+    /// `fs_homepath`, the install on the Windows and Mac clients (`Sys_DefaultHomePath` returns
+    /// nothing, cod2-protocol.md 17.5). `None` downloads nothing.
     pub home: Option<PathBuf>,
     pub allow_download: bool,
     pub www_download: bool,
-    /// The `rate` and `snaps` userinfo dvars, and `password` (left out
-    /// when empty).
     pub rate: String,
     pub snaps: String,
     pub password: String,
-    /// `cl_voice` (default 1, flags 0x1003: archived, userinfo;
-    /// `CL_InitOnceForAllClients`, Mac 0x1485e2): the server relays voice
-    /// only to a client sending it on (cod2-voice.md 3).
+    /// `cl_voice`, a userinfo dvar (`CL_InitOnceForAllClients`, Mac 0x1485e2): the server relays
+    /// voice only to a client sending it on (cod2-voice.md 3).
     pub voice: bool,
 }
 
@@ -145,9 +129,8 @@ impl ConnectOpts {
         }
     }
 
-    /// The userinfo string: CoD2's stock keys (cod2-protocol.md 1.2), the
-    /// values [`vcod_common::net::Userinfo::cleaned`]. `connect` adds
-    /// `protocol`, `challenge` and `qport`.
+    /// CoD2's stock keys (cod2-protocol.md 1.2). `connect` adds `protocol`, `challenge` and
+    /// `qport`.
     pub fn userinfo(&self) -> String {
         let v = vcod_common::net::Userinfo {
             name: self.name.clone(),
@@ -173,8 +156,7 @@ impl ConnectOpts {
 }
 
 impl ConnectOpts {
-    /// These options with the console's userinfo dvars; an empty `rate` or
-    /// `snaps` keeps the default.
+    /// An empty `rate` or `snaps` keeps the default.
     pub fn with_userinfo(self, info: &vcod_common::net::Userinfo) -> Self {
         let or = |v: &str, d: String| if v.is_empty() { d } else { v.to_string() };
         let d = ConnectOpts::default();
@@ -226,8 +208,7 @@ impl Connecting {
         self.progress.lock().ok()?.clone()
     }
 
-    /// The session once the gamestate is in, or why the connect failed;
-    /// `None` while it runs.
+    /// `None` while the connect runs.
     pub fn poll(&self) -> Option<anyhow::Result<Cod2Session>> {
         let mut slot = self.handoff.lock().ok()?;
         match std::mem::replace(&mut *slot, Handoff::Running) {
@@ -275,17 +256,14 @@ impl Drop for Connecting {
 }
 
 impl Cod2Session {
-    /// Challenge, plain-text connect, then wait for the gamestate and its
-    /// downloads; the `cp` waits for the first [`Self::fly`], over the
-    /// search path the map loads from (`CL_DownloadsComplete` sends it
-    /// after `CL_InitCGame`). Blocks for at most `timeout` until the
-    /// gamestate.
+    /// Challenge, plain-text connect, then the gamestate and its downloads. The `cp` waits for the
+    /// first [`Self::fly`], over the search path the map loads from. Blocks for at most `timeout`
+    /// until the gamestate.
     pub fn connect(addr: &str, opts: &ConnectOpts, timeout: Duration) -> anyhow::Result<Self> {
         Self::connect_with(addr, opts, timeout, None, None)
     }
 
-    /// [`Self::connect`] on a thread of its own, for the front end's
-    /// `connect`; [`Connecting::progress`] follows its downloads.
+    /// [`Self::connect`] on a thread of its own.
     pub fn connect_in_background(addr: &str, opts: ConnectOpts, timeout: Duration) -> Connecting {
         let handoff = Arc::new(std::sync::Mutex::new(Handoff::Running));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -293,7 +271,6 @@ impl Cod2Session {
         let progress = Arc::new(std::sync::Mutex::new(None));
         let shown = progress.clone();
         let (slot, flag) = (handoff.clone(), cancel.clone());
-        // A live test's join runs on its clock (`crate::harness::sim`).
         #[cfg(test)]
         let clock = crate::harness::sim::current();
         let job = std::thread::spawn(move || {
@@ -320,8 +297,7 @@ impl Cod2Session {
         }
     }
 
-    /// The handshake, then the gamestate and every download it asks for:
-    /// the session comes back once the map can load (`CL_DownloadsComplete`).
+    /// The session comes back once the map can load (`CL_DownloadsComplete`).
     fn connect_with(
         addr: &str,
         opts: &ConnectOpts,
@@ -409,14 +385,9 @@ impl KeyAuth {
     }
 }
 
-/// Send `p` until an out-of-band reply `want` accepts comes back, each
-/// send after the key's authorization when `auth` is given, as it is for
-/// the challenge (`CL_CheckForResend`, CoD2MP_s.exe 0x40e316). A `needcdkey` without a
-/// key ends it with `EXE_ERR_INVALID_CD_KEY`, where retail stops before it
-/// sends; with one it sends the key again and keeps asking (0x40f07b),
-/// and a timeout then reads [`JoinError::KeyNotChecked`]. A cancel ends the
-/// challenge's ask; the connect's sends no more but waits out its time for
-/// the answer ([`Connecting`]).
+/// Sends `p`, after the key's authorization when `auth` is given, until `want` accepts a reply
+/// (`CL_CheckForResend`, CoD2MP_s.exe 0x40e316). `needcdkey` sends a held key again (0x40f07b),
+/// else ends with `EXE_ERR_INVALID_CD_KEY`.
 fn ask_keyed<T>(
     sock: &UdpSocket,
     p: &[u8],
@@ -494,8 +465,7 @@ fn ask_keyed_paced<T>(
 mod tests {
     use super::*;
 
-    /// What the challenge ask of a loopback server comes back with, `reply` in
-    /// the socket before the ask so that no thread has to run in time.
+    /// `reply` is in the socket before the ask, so that no thread has to run in time.
     fn challenge_with(reply: &str, key: Option<CdKey>) -> anyhow::Result<i32> {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         let addr = server.local_addr().unwrap();
@@ -549,8 +519,8 @@ mod tests {
         }
     }
 
-    /// How long a connect goes on by itself, and what counts as at once: a
-    /// CI machine once stood still for 13 s.
+    /// How long a connect goes on by itself, and what counts as at once: a CI machine can stand
+    /// still for seconds.
     const LONG: Duration = Duration::from_secs(120);
     const SOON: Duration = Duration::from_secs(40);
 
@@ -579,8 +549,6 @@ mod tests {
         std::mem::replace(&mut c.job, std::thread::spawn(|| ()))
     }
 
-    /// Esc with the challenge unanswered: the thread ends, and an answer
-    /// that comes after it brings no `connect`, so no slot is taken.
     #[test]
     fn a_connect_dropped_before_the_challenge_sends_nothing_more() {
         let (server, addr) = silent();
@@ -596,8 +564,6 @@ mod tests {
         assert!(more.is_err(), "a packet after the cancel");
     }
 
-    /// A quit waits for the thread's goodbye, and no longer than it was
-    /// told for one that waits on the server.
     #[test]
     fn a_quit_waits_for_the_connect_only_so_long() {
         let (server, addr) = silent();
@@ -620,9 +586,6 @@ mod tests {
         assert!(waited < SOON, "{waited:?}");
     }
 
-    /// Esc with `connect` sent: the server may hold a slot, so the thread
-    /// waits, without asking again, to say `disconnect`. A newer connect to
-    /// the same server takes the slot over by its qport and ends that wait.
     #[test]
     fn a_connect_dropped_after_its_request_waits_until_a_newer_one() {
         let (server, addr) = silent();
@@ -647,7 +610,6 @@ mod tests {
         assert!(ends_in(&job, SOON), "two connects on one qport");
     }
 
-    /// The wait for the gamestate counts from the server's last packet.
     #[test]
     fn a_connect_waits_while_the_server_still_sends() {
         let (server, addr) = silent();

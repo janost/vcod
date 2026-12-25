@@ -1,21 +1,6 @@
-//! The kick a CoD2 shot gives the client's own view and gun
-//! (docs/research/cod2-weapons.md, "The recoil"). CoD2 1.3's cgame runs
-//! CoD1's code with one addition, the reduced kick, so the state and the
-//! steps are [`Recoil`]'s:
-//!
-//! - `CG_FireWeapon` (Mac 0x1d823c) runs `BG_WeaponFireRecoil` (Mac
-//!   0x7b298) for a shot of the playerstate's own body: it sets the view
-//!   kick's speed (`cg + 0x2c030`) and adds to the gun spring's
-//!   (`cg + 0x2c0b0`).
-//! - `CG_DrawActiveFrame` (Mac 0x1d4a50) steps the view kick
-//!   (`cg + 0x2c03c`) back to centre in 5 ms slices, or zeroes it off the
-//!   body's own view, and `CG_DrawActive` (Mac 0x1cefca) hands it to
-//!   `CL_SetUserCmdAimValues`: `CL_CreateCmd` (Mac 0x189f0e) adds it to the
-//!   cmd's angles. The kick moves the aim; the server and the predictor
-//!   read it off the cmd like any turn.
-//! - `CG_AddViewWeapon` (Mac 0x1da2f8) steps the gun spring in
-//!   `BG_CalculateWeaponAngles` (Mac 0x7f226) and turns the view weapon by
-//!   it (`play::cod2_gun::GunInput::recoil`).
+//! The kick a CoD2 shot gives the client's own view and gun: CoD1's code ([`Recoil`]) with the
+//! reduced kick added (docs/research/cod2-weapons.md, "The recoil"). `CL_CreateCmd` (Mac 0x189f0e)
+//! adds the view kick to the cmd's angles, so the server and the predictor read it like any turn.
 
 use vcod_cod2::net::PlayerView;
 use vcod_cod2::net::events as ev;
@@ -24,10 +9,6 @@ use vcod_cod2::ps;
 use crate::play::cod2_events::Event2;
 use crate::play::recoil::{KickDef, Kicker};
 
-/// `CG_FireWeapon` kicks the playerstate's own shot under
-/// `PMF_FIRST_PERSON`; off `PMF_OWN_VIEW` the view kick is zeroed every
-/// frame; under `PMF_OFFHAND` `BG_GetViewmodelWeaponIndex` takes
-/// `offHandIndex`.
 use vcod_cod2::net::flags::{PMF_FIRST_PERSON, PMF_OFFHAND, PMF_OWN_VIEW};
 
 /// One weapon's kick keys off its parsed weapon file.
@@ -47,9 +28,8 @@ pub fn kick_def(def: &vcod_cod2::weapon::WeaponDef) -> KickDef {
     )
 }
 
-/// How many times `event` runs `CG_FireWeapon` (`CG_EntityEvent`, Mac
-/// 0x1e4650): once for 158..160 and 175, twice for the quad barrel's 176
-/// and 177.
+/// How many times `event` runs `CG_FireWeapon` (`CG_EntityEvent`, Mac 0x1e4650): twice for the quad
+/// barrel's 176 and 177.
 pub fn fire_calls(event: i32) -> usize {
     match event {
         ev::EV_FIRE_WEAPON
@@ -61,8 +41,7 @@ pub fn fire_calls(event: i32) -> usize {
     }
 }
 
-/// `BG_GetViewmodelWeaponIndex` less the binoculars, which fire nothing
-/// and whose index the kick does not need.
+/// `BG_GetViewmodelWeaponIndex` less the binoculars, which fire nothing.
 pub fn kick_weapon(ps: &PlayerView) -> i32 {
     if ps.pm_flags & PMF_OFFHAND != 0 {
         ps.raw.i32_at(ps!("offHandIndex"))
@@ -78,10 +57,8 @@ pub struct Cod2Recoil {
 }
 
 impl Cod2Recoil {
-    /// One frame at `time_ms` (`cg.time`): each of `events` that is a shot
-    /// of `ps`'s own body kicks, then both kicks step by the frame's
-    /// length. `def` is the held weapon's, `None` for weapon 0 or a file
-    /// that did not load.
+    /// One frame at `time_ms` (`cg.time`): each own shot in `events` kicks, then both kicks step by
+    /// the frame's length. `def` is the held weapon's.
     pub fn frame(
         &mut self,
         events: &[Event2],
@@ -107,8 +84,7 @@ impl Cod2Recoil {
             .step(time_ms, def, frac, ps.pm_flags & PMF_OWN_VIEW != 0);
     }
 
-    /// The view kick, degrees (pitch positive down, yaw, roll), which the
-    /// cmd's angles carry.
+    /// Degrees (pitch positive down, yaw, roll).
     pub fn view_kick(&self) -> [f32; 3] {
         self.kicker.view_kick()
     }
@@ -202,8 +178,6 @@ mod tests {
         assert_eq!([k.aim.gun_max_pitch, k.aim.gun_max_yaw], [3.0, 3.0]);
     }
 
-    /// The reduced percent only while `weaponRestrictKickTime` runs, the
-    /// sight's only at a full `frac`.
     #[test]
     fn the_reduced_kick_scale() {
         assert_eq!(kick_scale(0, 1.0, [25.0, 50.0]), 1.0);
@@ -221,9 +195,7 @@ mod tests {
         assert_eq!(fire_calls(161), 0);
     }
 
-    /// A BAR shot pitches the view up 60 to 65 degrees a second, the
-    /// centring speed of 1700 stops it within 40 ms, and it is back at the
-    /// centre well inside a second.
+    /// The BAR kicks 60 to 65 degrees a second; the centring speed of 1700 stops it within 40 ms.
     #[test]
     fn a_bar_shot_kicks_the_view_up_and_back() {
         let def = bar();
@@ -241,8 +213,6 @@ mod tests {
         assert_eq!(r.view_kick(), [0.0; 3]);
     }
 
-    /// Another body's shot, a followed view and a spectator's playerstate
-    /// kick nothing.
     #[test]
     fn only_the_own_body_kicks() {
         let def = bar();
@@ -261,11 +231,8 @@ mod tests {
         assert_eq!(r.gun_kick(), [0.0; 2]);
     }
 
-    /// A BAR burst at the hip springs the gun pitch positive (nose down
-    /// against the view) up to `gunMaxPitch`, and comes back to within a
-    /// few hundredths of a degree: the spring's 1000 a second squared turns
-    /// the speed by 5 a 5 ms slice, so it never falls under the 1 a second
-    /// that zeroes it, and the gun hovers there.
+    /// Pitch positive is nose down. The spring's 1000 a second squared turns the speed by 5 a 5 ms
+    /// slice, so it never falls under the 1 a second that zeroes it.
     #[test]
     fn the_gun_spring_kicks_and_settles() {
         let def = bar();

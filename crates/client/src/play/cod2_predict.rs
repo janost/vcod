@@ -1,38 +1,11 @@
-//! CoD2 client-side prediction: `CG_PredictPlayerState` (Mac 0x1ddafa).
-//! Every frame the newest snapshot's playerstate is rebuilt for
-//! `vcod_cod2::pmove` ([`PlayerState::from_wire`]) and every sent cmd past
-//! its `commandTime` is stepped on top through `player_step`, the server's
-//! own move, over the map's collision world. What a new snapshot corrects
-//! eases out over `cg_errordecay` (100 ms, Mac 0x1ddafa reads it twice,
-//! `CG_CalcViewValues` Mac 0x1d3b28 adds `f * predictedError` to the eye):
-//! a correction no longer than 0.1 (Mac 0x326388, VERIFIED, the float) is
-//! dropped, a longer one decays what is left of the last and adds itself.
+//! CoD2 client-side prediction: `CG_PredictPlayerState` (Mac 0x1ddafa) replays the sent cmds on the
+//! newest snapshot (cod2-movement.md 18).
 //!
-//! The arithmetic is the Linux server's stored floats (`Arith::Stored`
-//! and `vcod_cod2::pmove`'s `fpu`), not the Windows client's MSVC keep
-//! (cod2-movement.md 2): vcod predicts what the server will compute, so a
-//! replay against either server can be exact. INFERRED: retail's own
-//! client, keeping its intermediates, corrects in the last bits.
+//! The arithmetic is the Linux server's stored floats (`Arith::Stored`), not the Windows client's
+//! (cod2-movement.md 2): the result has to match what the server computes.
 //!
-//! `oldVelocity` is not on the wire. Retail's predictor starts every replay
-//! from the snapshot's copy, which the parser never writes (INFERRED, the
-//! open question of cod2-movement.md 14); vcod carries the value its own
-//! last replay reached at the snapshot's `commandTime`, as the A/B gate's
-//! resync does, which is what the server holds.
-//!
-//! The mantle is predicted when [`Rules::mantle_anims`] holds the anims.
-//! With the level's weapon table the weapon half runs beside the move
-//! (`vcod_cod2::pmove::weapon::armed_step`, as `PmoveSingle` runs
-//! `PM_Weapon` on the client too): `fWeaponPosFrac`, `weaponstate`,
-//! `weapAnim` and the timers advance every frame instead of every
-//! snapshot, so the sight's rise, its zoom and the view weapon's clips
-//! run at the frame rate. Other players and solid entities clip the
-//! replay as `CG_ClipMoveToEntities` clips them ([`solid_bodies`]); brush
-//! models and item pickups are not predicted.
-//! Events: the move's own (footsteps, jumps, landings, stance refusals,
-//! the step view) and the weapon's fire off the replay once each, keyed
-//! on the cmd that raised them; the snapshot's copies of them are skipped
-//! ([`predicted_event`]) and everything else plays off the snapshot.
+//! `oldVelocity` is not on the wire: the value the last replay reached at the snapshot's
+//! `commandTime` is carried over. Brush models and item pickups are not predicted.
 
 use crate::play::cmds::KEPT_CMDS;
 use crate::play::predict::{Correction, OldVelocity};
@@ -50,16 +23,11 @@ use vcod_cod2::pmove::{self, Bob, PlayerState, Rules, ev, pm_type};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
 
-/// `pm_flags` that make the cgame interpolate instead
-/// (`CG_PredictPlayerState`'s `snap->ps.pm_flags` byte 2 & 0x40): a
-/// spectator following someone.
+/// `CG_PredictPlayerState` interpolates instead (`snap->ps.pm_flags` byte 2 & 0x40): a spectator
+/// following someone.
 pub(crate) const PMF_FOLLOW: u32 = 0x40_0000;
-/// Whether `event` is one vcod's pmove raises, so the replay plays it
-/// and the snapshot's copy is skipped: the move's, and `PM_Weapon`'s
-/// (the shots, reloads, switches, offhands and binoculars) now that the
-/// weapon is predicted, so a shot's sound, flash and kick play with its
-/// predicted anim. Left to the snapshot: `EV_RESET_ADS` (149, which draws
-/// and plays nothing) and the grenade suicide (197, the server's kill).
+/// The replay plays these and the snapshot's copy is skipped. Left to the snapshot: `EV_RESET_ADS`
+/// (149, which draws and plays nothing) and the grenade suicide (197, the server's kill).
 pub fn predicted_event(event: i32) -> bool {
     use vcod_cod2::pmove::weapon::ev as wev;
     (ev::FOOTSTEP_RUN..=ev::STEP_VIEW).contains(&event)
@@ -73,11 +41,9 @@ pub fn predicted_event(event: i32) -> bool {
 pub struct Predicted2 {
     /// The replayed state at the newest sent cmd.
     pub ps: PlayerState,
-    /// Its weapon half: the snapshot's, stepped with `ps` when the
-    /// weapon table was handed in.
     pub ws: WeaponState,
-    /// What the camera draws from: the state stepped on to the frame's
-    /// own time (the cmd being built) when there is one, else `ps`.
+    /// The state stepped on to the frame's own time (the cmd being built) when there is one, else
+    /// `ps`.
     pub drawn: PlayerState,
     pub drawn_ws: WeaponState,
     /// `drawn.origin` less what is left of the correction.
@@ -92,8 +58,8 @@ pub struct PredictStats {
     /// Replays whose cmd history no longer reached the snapshot's
     /// `commandTime`.
     pub misses: u64,
-    /// Snapshots whose replay moved last frame's prediction at all, and
-    /// past [`crate::play::predict::MISS_EPSILON`].
+    /// Snapshots whose replay moved last frame's prediction: at all, and past
+    /// [`crate::play::predict::MISS_EPSILON`].
     pub corrected: u64,
     pub missed: u64,
     /// The longest correction since [`Cod2Predictor::take_max`].
@@ -111,8 +77,8 @@ pub struct Cod2Predictor {
     /// The snapshot last predicted from: its `commandTime` and teleport bit.
     from: Option<(i32, bool)>,
     correction: Correction,
-    /// The last frame's local ms (`cg.oldTime`): a miss eases from there,
-    /// so the frame that finds it already draws part of it.
+    /// The last frame's local ms (`cg.oldTime`): a miss eases from there, so the frame that finds
+    /// it already draws part of it.
     last_ms: Option<f64>,
     /// `oldVelocity` after each replayed cmd, oldest first.
     old_velocity: OldVelocity,
@@ -121,8 +87,8 @@ pub struct Cod2Predictor {
 }
 
 impl Cod2Predictor {
-    /// Predicts with the movement dvars the server's mirror carries (`cs`
-    /// its configstrings), the defaults for the rest (cod2-movement.md 13).
+    /// The movement dvars off the server's mirror (`cs` its configstrings), the defaults for the
+    /// rest (cod2-movement.md 13).
     pub fn read_mirror<'a>(&mut self, cs: impl Fn(usize) -> &'a [u8]) {
         let mut rules = Rules {
             mantle_anims: self.rules.mantle_anims,
@@ -134,14 +100,9 @@ impl Cod2Predictor {
         self.rules = rules;
     }
 
-    /// Predicts off `snap` (the newest snapshot's playerstate) with `cmds`,
-    /// every cmd sent and kept, oldest first, and `pending`, the cmd being
-    /// built this frame (drawn, never kept). `defs` is the level's weapon
-    /// table (`CS_WEAPONS`), which runs the weapon half beside the move;
-    /// without it only the move runs, at `move_scale`, the held weapon's
-    /// `moveSpeedScale` (0 for none). `None` for a state the cgame
-    /// interpolates (followed, intermission) or without a cmd. `bodies` are the
-    /// frame's [`solid_bodies`], clipped beside `world`.
+    /// `cmds` is oldest first, `pending` the cmd being built (drawn, never kept). Without the
+    /// weapon table `defs` only the move runs, at `move_scale` (0 for none). `None` for a state the
+    /// cgame interpolates (followed, intermission) or without a cmd.
     pub fn predict(
         &mut self,
         snap: &PlayerState2,
@@ -264,7 +225,6 @@ impl Cod2Predictor {
         std::mem::take(&mut self.stats.max_correction)
     }
 
-    /// The correction still drawn at `now_ms`.
     #[cfg(test)]
     fn drawn_error(&self, now_ms: f64) -> f32 {
         self.correction.drawn(now_ms).length()
@@ -281,12 +241,9 @@ impl Cod2Predictor {
 
 use vcod_cod2::net::flags::SOLID_BMODEL;
 
-/// The entities of `frame.snap` (`cg.nextSnap`) the prediction clips, at
-/// where the frame draws them: `CG_BuildSolidList` (Mac 0x1dea06) lists
-/// every one with a `solid` but an item, and `CG_ClipMoveToEntities`
-/// (Mac 0x1de5b8) passes over `own` and clips the rest as
-/// [`body_of_solid`]'s capsule (cod2-movement.md 20). Brush models are
-/// left out: the client's world never moves its submodels.
+/// `CG_BuildSolidList` (Mac 0x1dea06) and `CG_ClipMoveToEntities` (Mac 0x1de5b8, cod2-movement.md
+/// 20), where the frame draws them. Brush models are left out: the client's world never moves its
+/// submodels.
 pub fn solid_bodies(frame: &Frame, own: i32) -> Vec<Body> {
     frame
         .snap
@@ -313,9 +270,8 @@ pub fn solid_bodies(frame: &Frame, own: i32) -> Vec<Body> {
         .collect()
 }
 
-/// `CG_ClipMoveToEntities`' temp box of a packed `solid`: a unit inside the
-/// box the server packed on every side, `1 - x`..`x - 1` across, `2 - zd`
-/// up to `zu - 33` (Mac 0x1de5b8, the float 1.0 at 0x326188).
+/// `CG_ClipMoveToEntities`' temp box of a packed `solid` (Mac 0x1de5b8): a unit inside the box the
+/// server packed on every side.
 pub fn body_of_solid(entity: u32, origin: Vec3, solid: i32, contents: u32) -> Body {
     let x = (solid & 0xff) as f32;
     let zd = ((solid >> 8) & 0xff) - 1;
@@ -329,9 +285,8 @@ pub fn body_of_solid(entity: u32, origin: Vec3, solid: i32, contents: u32) -> Bo
     }
 }
 
-/// A gunner's eye: the gun's `tag_player` in the world, the barrel turned
-/// about `tag_aim` to where the view looks off the gun's `angles`, as the
-/// cgame's controller turns the drawn gun (`CG_mg42_DoControllers`).
+/// The gun's `tag_player` in the world, the barrel turned about `tag_aim` to where the view looks
+/// off the gun's `angles` (`CG_mg42_DoControllers`).
 pub fn gunner_eye(aim: Vec3, player: Vec3, origin: Vec3, angles: Vec3, view: [f32; 3]) -> Vec3 {
     use vcod_common::pmove::aim::angle_subtract;
     use vcod_common::turretpose::angles_quat;
@@ -343,18 +298,9 @@ pub fn gunner_eye(aim: Vec3, player: Vec3, origin: Vec3, angles: Vec3, view: [f3
     origin + angles_quat(angles.to_array()) * (aim + barrel * (player - aim))
 }
 
-/// The first-person eye `CG_CalcViewValues` (Mac 0x1d3b28) draws for
-/// `ps` with its body at `origin`: the view height, the vertical bob
-/// (`BG_GetVerticalBobFactor` Mac 0x7a0c8), the horizontal bob along the
-/// view's right (`BG_GetHorizontalBobFactor` Mac 0x7a1b2), the lean
-/// (`AddLeanToPosition` Mac 0x2923c with 16 and 20), and the floor at 8
-/// over the origin. `dips` are the landing's dip and the step's offset on
-/// the height, which go in after the bob (`play::cod2_view::Land::eye`,
-/// `Step::eye`). VERIFIED, the functions and their constants (Mac
-/// rodata 0x32618c 255, 0x340c08 pi, 0x340c78 2 pi, 0x3261c0 4, 0x340c80
-/// pi / 2, 0x3262dc 0.2, 0x326234 0.75, 0x3261e4 2, 0x3262f8 8).
-/// The damage kick, `BG_CalculateViewAngles`' sway and the camera shake
-/// are the view's angles (`play::cod2_view`).
+/// `CG_CalcViewValues`' first person eye (Mac 0x1d3b28): height, vertical bob (0x7a0c8), `dips`
+/// (the landing's and the step's), horizontal bob (0x7a1b2), lean (`AddLeanToPosition` 0x2923c), at
+/// least 8 over the origin.
 pub fn first_person_eye(
     ps: &PlayerState,
     origin: Vec3,
@@ -390,15 +336,8 @@ pub fn first_person_eye(
     eye
 }
 
-/// `CG_InterpolatePlayerState(0)` (Mac 0x1dd8b2), the playerstate a demo or
-/// a followed player draws: the newer snapshot's (`cg.nextSnap`), its
-/// origin, velocity, `viewHeightCurrent` and `leanf` lerped from the older
-/// by the frame's fraction, the view through `LerpAngle` (Mac 0x2b9ce: the
-/// short way round, rodata 0x326204 180, 0x3261f0 360) and `bobCycle` as
-/// the older's plus the int of the fraction of the step to the newer, 256
-/// added to the newer when it wrapped (cod2-movement.md 18). Across a
-/// follow switch or a teleport the newer stands as is, as [`Frame::eye`]
-/// draws it; retail's function tests neither.
+/// `CG_InterpolatePlayerState(0)` (Mac 0x1dd8b2, cod2-movement.md 18). Across a follow switch or a
+/// teleport the newer snapshot stands as is; retail's function tests neither.
 pub fn interpolated(f: &Frame) -> PlayerState {
     let mut ps = PlayerState::from_wire(&f.snap.ps.raw);
     let Some(prev) = f.prev.filter(|p| {
@@ -440,8 +379,6 @@ mod tests {
     use vcod_common::net::Msec;
     use vcod_common::patch::Arith;
 
-    /// The gunner's eye swings with the view about `tag_aim`, on a gun
-    /// turned by its own angles.
     #[test]
     fn a_gunners_eye_rides_tag_player_about_tag_aim() {
         let (aim, player) = (Vec3::new(0.0, 0.0, 10.0), Vec3::new(-20.0, 0.0, 10.0));
@@ -497,10 +434,8 @@ mod tests {
         assert!(e.y < -15.0, "{e}");
     }
 
-    /// A demo's or a followed body's playerstate lerps as
-    /// `CG_InterpolatePlayerState` does: the yaw the short way past 180,
-    /// the bob cycle over its wrap as an int, the rest straight; so a
-    /// running body's eye bobs.
+    /// `CG_InterpolatePlayerState`: the yaw goes the short way past 180, the bob cycle over its
+    /// wrap as an int.
     #[test]
     fn the_interpolated_playerstate_lerps_the_eye_and_the_bob() {
         use vcod_cod2::net::view::{ConfigStrings, PlayerView};
@@ -543,7 +478,6 @@ mod tests {
         assert_eq!((first.origin.x, first.bob_cycle), (10.0, 4));
     }
 
-    /// The mirror's configstrings for `pairs` of dvar name and value.
     fn mirror<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(usize) -> &'a [u8] {
         let (first, values) = (CS_LAYOUT_118.cvar_names.0, CS_LAYOUT_118.cvar_values);
         let at = move |i: usize, base| i.checked_sub(base).and_then(|k| pairs.get(k));
@@ -554,9 +488,7 @@ mod tests {
         }
     }
 
-    /// A server that moved `jump_height` and `jump_slowdownEnable` is
-    /// predicted without a correction once its mirror is read, at every
-    /// snapshot of a run and its jumps; on the defaults the jump is not.
+    /// On the default dvars the jump is corrected.
     #[test]
     fn a_jump_is_predicted_with_the_servers_dvars() {
         let world = vcod_common::collision::test_world(&[]);
@@ -635,8 +567,6 @@ mod tests {
         assert!(full > 50.0 && (x - full).abs() < 12.0, "{x}, {full}");
     }
 
-    /// Any case and only the names pmove reads; a value past the domain is
-    /// held to it, junk leaves the default.
     #[test]
     fn the_mirrors_rules_keep_their_domain() {
         let long = "x".repeat(100);
@@ -677,10 +607,8 @@ mod tests {
         assert_eq!(p.drawn_error(1050.0), 0.0);
     }
 
-    /// One retail capture of `crates/cod2/tests/fixtures/moves/` or
-    /// `combat/`: the map, the level's weapons (the `# weapons` line), every
-    /// cmd the probe sent and every snapshot's playerstate, and the weapon
-    /// held (the header's `probe_weapon`, else the kar98k).
+    /// One retail capture of `crates/cod2/tests/fixtures/moves/` or `combat/`. The weapon held is
+    /// the header's `probe_weapon`, else the kar98k.
     struct Capture {
         map: String,
         weapons: Option<Vec<String>>,
@@ -762,9 +690,8 @@ mod tests {
         }
     }
 
-    /// The capture's weapon table as `Cod2Session` builds it off
-    /// `CS_WEAPONS`; `probe_moves.gsc`'s captures log none, and hand out
-    /// their one weapon as weapon 3 with ammo and clip index 2 (moves_ab).
+    /// `probe_moves.gsc`'s captures log no weapons: they hand out their one weapon as weapon 3 with
+    /// ammo and clip index 2 (moves_ab).
     fn table(fs: &vcod_common::pk3::Pk3Fs, cap: &Capture) -> Vec<Option<WeaponParams>> {
         match &cap.weapons {
             Some(n) => weapon::table(fs, &n.iter().map(String::as_str).collect::<Vec<_>>()),
@@ -796,8 +723,7 @@ mod tests {
         )
     }
 
-    /// The playerstate words the prediction must land on, the weapon's
-    /// beside the move's; a 16-bit timer as its low half.
+    /// The playerstate words the prediction must land on; a 16-bit timer as its low half.
     const PREDICTED: &[&str] = &[
         "origin[0]",
         "origin[1]",
@@ -821,16 +747,8 @@ mod tests {
         }
     }
 
-    /// Each retail capture (c6-moveab's movement ones and the combat
-    /// captures' rifle, smg, bar, pistol, switch and breath, on
-    /// `cod2_lnxded`) played through the predictor as the client would have
-    /// run it: at each snapshot, the cmds sent up to the next snapshot's
-    /// `commandTime` on top of it, the weapon half beside the move. The
-    /// predicted origin, sight, weapon state and timers at that
-    /// `commandTime` must be the next snapshot's, bit for bit, in every
-    /// row, the mantles included (cod2-movement.md 9). The same with
-    /// the replay started from each snapshot's `oldVelocity` read as 0, as
-    /// retail's client would, is printed, not asserted. Needs `COD2_DIR`.
+    /// The mantles included (cod2-movement.md 9). The replay started from `oldVelocity` 0, as
+    /// retail's client would, is printed only.
     #[test]
     fn retail_captures_predict_bit_for_bit() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -941,13 +859,8 @@ mod tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
-    /// Between two snapshots the sight rises with every frame's cmd: the
-    /// rifle capture's kar98k, from a snapshot partway up, predicted after
-    /// each cmd the client sent before the next snapshot (and once more on
-    /// a cmd being built at a frame's own time), its `fWeaponPosFrac`
-    /// climbing each time while the snapshot's own stays put. Retail's
-    /// `CG_PredictPlayerState` (Mac 0x1ddafa) runs `PmoveSingle` with
-    /// `PM_Weapon` every frame the same way. Needs `COD2_DIR`.
+    /// The rifle capture's kar98k. `CG_PredictPlayerState` (Mac 0x1ddafa) runs `PM_Weapon` every
+    /// frame too.
     #[test]
     fn the_sight_rises_every_frame_between_snapshots() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1025,9 +938,8 @@ mod tests {
         assert_eq!(held.ws.pos_frac, pos(snap));
     }
 
-    /// A standing player's live packing (0x66010f: x 15, `1 - mins.z` 1,
-    /// `32 + maxs.z` 102, cod2-protocol.md 15.6) clips a unit inside the
-    /// server's (-15,-15,0)..(15,15,70).
+    /// 0x66010f: x 15, `1 - mins.z` 1, `32 + maxs.z` 102 (cod2-protocol.md 15.6), from the server's
+    /// (-15,-15,0)..(15,15,70).
     #[test]
     fn a_packed_body_clips_a_unit_inside_its_box() {
         let b = body_of_solid(1, Vec3::ZERO, 0x66010f, CONTENTS_BODY);
@@ -1035,9 +947,6 @@ mod tests {
         assert_eq!(b.maxs, Vec3::new(14.0, 14.0, 69.0));
     }
 
-    /// `CG_BuildSolidList` keeps what has a `solid` but items and brush
-    /// models, `CG_ClipMoveToEntities` passes over the own client, and a
-    /// player clips as a body, anything else as contents 1.
     #[test]
     fn the_solid_list_keeps_bodies_and_solids_but_self_items_and_brushes() {
         use vcod_cod2::net::EntityState2;
@@ -1081,9 +990,8 @@ mod tests {
         assert_eq!(got, [(1, 100.0, CONTENTS_BODY), (4, 400.0, 1)]);
     }
 
-    /// The walk capture replayed with a standing body half a run ahead of
-    /// it: the replay stops where the two capsules meet, 15 + 14 apart in
-    /// the plane, where the bare world's runs on through. Needs `COD2_DIR`.
+    /// The walk capture with a standing body half a run ahead: the capsules meet 15 + 14 apart in
+    /// the plane.
     #[test]
     fn a_body_ahead_stops_the_replay() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
