@@ -70,6 +70,100 @@ pub fn parse_size(s: &str) -> Option<(u32, u32)> {
     Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
 }
 
+/// A rectangle in the desktop's pixels: its corner and its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub at: (i32, i32),
+    pub size: (u32, u32),
+}
+
+/// `vc_window`, `WxH+X+Y`: the window's inner size and its frame's corner.
+/// Wayland names no corner, so there it is `WxH`, in logical pixels, which
+/// winit makes a Wayland window in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowPlace {
+    pub size: (u32, u32),
+    pub at: Option<(i32, i32)>,
+}
+
+impl std::fmt::Display for WindowPlace {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}x{}", self.size.0, self.size.1)?;
+        match self.at {
+            Some((x, y)) => write!(f, "+{x}+{y}"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// `None` also for a size no player can use: a side under the smallest of
+/// [`MODES`] or over the largest texture.
+pub fn parse_place(s: &str) -> Option<WindowPlace> {
+    let mut parts = s.split('+');
+    let size = parse_size(parts.next()?)?;
+    let at = match (parts.next(), parts.next(), parts.next()) {
+        (None, ..) => None,
+        (Some(x), Some(y), None) => Some((x.trim().parse().ok()?, y.trim().parse().ok()?)),
+        _ => return None,
+    };
+    let usable = (320..=16384).contains(&size.0) && (240..=16384).contains(&size.1);
+    usable.then_some(WindowPlace { size, at })
+}
+
+/// `place` on today's `monitors`, and the monitor it is on. The size is at
+/// most the monitor's. A window whose title or middle is off that monitor
+/// slides onto it, and one that touches none loses its corner.
+pub fn fit_place(place: WindowPlace, monitors: &[Rect]) -> (WindowPlace, Option<usize>) {
+    let spans = |r: &Rect| {
+        let span = |at: i32, len: u32| (i64::from(at), i64::from(at) + i64::from(len));
+        [span(r.at.0, r.size.0), span(r.at.1, r.size.1)]
+    };
+    let on = place.at.and_then(|at| {
+        let window = spans(&Rect {
+            at,
+            size: place.size,
+        });
+        let overlap = |m: &Rect| -> i64 {
+            let shared = |(a, b): ((i64, i64), (i64, i64))| (a.1.min(b.1) - a.0.max(b.0)).max(0);
+            window.into_iter().zip(spans(m)).map(shared).product()
+        };
+        let i = (0..monitors.len()).max_by_key(|&i| overlap(&monitors[i]))?;
+        (overlap(&monitors[i]) > 0).then_some((at, i))
+    });
+    let Some((at, i)) = on else {
+        // A Wayland output without a current mode is 0x0.
+        let most = |side: fn(&Rect) -> u32| {
+            let sides = monitors.iter().map(side).filter(|&s| s > 0);
+            sides.max().unwrap_or(u32::MAX)
+        };
+        let size = (
+            place.size.0.min(most(|m| m.size.0)),
+            place.size.1.min(most(|m| m.size.1)),
+        );
+        return (WindowPlace { size, at: None }, None);
+    };
+    let m = &monitors[i];
+    let size = (place.size.0.min(m.size.0), place.size.1.min(m.size.1));
+    let ([across, down], [mx, my]) = (spans(&Rect { at, size }), spans(m));
+    let holds = |span: (i64, i64), v: i64| (span.0..span.1).contains(&v);
+    let middle = |span: (i64, i64)| (span.0 + span.1) / 2;
+    let shown = holds(mx, middle(across)) && holds(my, down.0) && holds(my, middle(down));
+    let slide =
+        |at: i32, len: u32, m: (i64, i64)| i64::from(at).clamp(m.0, m.1 - i64::from(len)) as i32;
+    let at = match shown {
+        true => at,
+        false => (slide(at.0, size.0, mx), slide(at.1, size.1, my)),
+    };
+    (WindowPlace { size, at: Some(at) }, Some(i))
+}
+
+/// The first start's window, in logical pixels: 1600x900, or 90% of a
+/// smaller `monitor`. A session that knows no monitor names one of 0 or 1 px.
+pub fn default_size(monitor: (f64, f64)) -> (f64, f64) {
+    let side = |want: f64, of: f64| if of > 1.0 { want.min(of * 0.9) } else { want };
+    (side(1600.0, monitor.0), side(900.0, monitor.1))
+}
+
 /// The sizes [`cod2_mode_lists`] lists under a display that reports only
 /// its own: the usual 4:3, 16:10 and 16:9 desktop modes.
 const STANDARD_SIZES: [(u32, u32); 18] = [
@@ -225,6 +319,70 @@ mod tests {
         assert_eq!(closest_mode_at((1920, 1080), None, &modes), Some(1));
         assert_eq!(closest_mode_at((1920, 1080), Some(60), &modes), Some(0));
         assert_eq!(closest_mode_at((1280, 720), Some(144), &modes), Some(2));
+    }
+
+    #[test]
+    fn a_kept_window_place_opens_a_usable_window() {
+        let full_hd = Rect {
+            at: (0, 0),
+            size: (1920, 1080),
+        };
+        let left = Rect {
+            at: (-1280, 0),
+            size: (1280, 1024),
+        };
+        let both = [full_hd, left];
+        let open = |s: &str, monitors: &[Rect]| {
+            parse_place(s).map(|p| {
+                let (p, on) = fit_place(p, monitors);
+                (p.to_string(), on)
+            })
+        };
+        for (kept, opens, on, why) in [
+            ("1200x700+100+50", "1200x700+100+50", Some(0), "as it was"),
+            ("800x600+-1000+20", "800x600+-1000+20", Some(1), "left"),
+            ("960x1040+-7+0", "960x1040+-7+0", Some(0), "snapped"),
+            ("800x600+5000+20", "800x600", None, "its monitor is gone"),
+            ("1200x700+1800+900", "1200x700+720+380", Some(0), "a corner"),
+            ("800x600+100+-500", "800x600+100+0", Some(0), "title above"),
+            ("9000x9000+10+10", "1920x1080+10+10", Some(0), "too large"),
+            ("9000x9000", "1920x1080", None, "too large on Wayland"),
+            ("1200x700", "1200x700", None, "Wayland"),
+            (
+                "800x600+2147483647+-2147483648",
+                "800x600",
+                None,
+                "the ends of i32",
+            ),
+        ] {
+            let want = Some((opens.to_string(), on));
+            assert_eq!(open(kept, &both), want, "{kept}: {why}");
+        }
+        for bad in [
+            "",
+            "0x0+0+0",
+            "1200x0+0+0",
+            "-1200x-700+0+0",
+            "100000x700+0+0",
+            "99999999999x700",
+            "1200x700+5",
+            "1200x700+a+b",
+            "1200x700+1+2+3",
+        ] {
+            assert_eq!(parse_place(bad), None, "{bad:?}");
+        }
+        let no_mode = Rect {
+            at: (0, 0),
+            size: (0, 0),
+        };
+        for unknown in [&[][..], &[no_mode]] {
+            let as_kept = Some(("1200x700".to_string(), None));
+            assert_eq!(open("1200x700+5+5", unknown), as_kept, "{unknown:?}");
+        }
+        assert_eq!(default_size((1920.0, 1080.0)), (1600.0, 900.0));
+        let (w, h) = default_size((1280.0, 800.0));
+        assert!(w < 1280.0 && h < 800.0, "a small laptop: {w}x{h}");
+        assert_eq!(default_size((0.0, 0.0)), (1600.0, 900.0), "none known");
     }
 
     #[test]

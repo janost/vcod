@@ -498,7 +498,7 @@ Client cvars:
 | `cl_avidemo`, `cl_forceavidemo` | `cl_avidemo <fps>` moves the clock `1000 / fps` ms a frame, whatever the frame takes, and writes each frame in a game or demo as `screenshot silent` (UO: a negative count writes JPEGs). `cl_forceavidemo 1` writes outside a game too |
 | `cg_autoscreenshot` | 1.5, UO: 1 writes `<date-time>-<name>.jpg` when the server's script calls `autoScreenshot` |
 | `scr_conspeed`, `mss_volume` | Console slide speed, master volume |
-| `r_mode`, `r_fullscreen`, `r_aaSamples`, `vc_widescreen` | [Window and fullscreen](#window-and-fullscreen) |
+| `r_mode`, `r_fullscreen`, `vc_window`, `r_aaSamples`, `vc_widescreen` | [Window and fullscreen](#window-and-fullscreen) |
 | `password`, `rconPassword`, `rconAddress` | The last two are not saved |
 | `ui_netSource`, `ui_joinGametype`, `ui_browserShow*` | The browser's filters |
 
@@ -528,13 +528,20 @@ The same goes for a file marked read-only.
   fullscreen at the monitor mode closest to the `r_mode` size (the
   desktop's size when `r_mode` names none). Wayland has no exclusive
   mode, so `2` is borderless there. Alt+Enter flips between windowed and
-  `1` and runs `vid_restart`.
+  `1` and runs `vid_restart`. While the game is in the background the
+  desktop has its own resolution back (Windows and X11).
 - `r_mode` picks retail's 13 sizes (0 is 320x240, 3 640x480, 6 1024x768,
   11 856x480, 12 1920x1200). `r_mode -1` takes `r_customwidth` x
   `r_customheight`, or keeps the window's own size while either is 0
-  (the default). `r_customwidth 3440; r_customheight 1440; r_mode -1;
+  (the default); the first start's is 1600x900, or smaller on a small
+  screen. `r_customwidth 3440; r_customheight 1440; r_mode -1;
   vid_restart` asks for a 21:9 window or, with `r_fullscreen 2`, that
   mode.
+- The next start opens the window where it was and at its last size,
+  kept in `vc_window` (`WxH+X+Y`), and full screen comes up on that
+  monitor. A size from `r_mode` or `r_custom*` wins over the kept one. A
+  maximized window's size is not kept. Wayland tells no program where its
+  window is, so there only the size is.
 - `vid_restart` applies `r_mode` and `r_fullscreen` and reloads the
   menus closed. On CoD1, 1.5 and UO these and the `r_custom*` cvars latch
   as retail's do: a set waits for `vid_restart`.
