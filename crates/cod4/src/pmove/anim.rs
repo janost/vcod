@@ -664,8 +664,8 @@ mod tests {
             walk(z, WalkOptions { keep_bulk: true }).unwrap().assets
         };
         let (map, common) = (zone("mp_crash"), zone("common_mp"));
-        let src = crate::anim::BodySource::from_zones(&[&map, &common], Default::default()).ok()?;
-        PlayerAnims::load(&src).ok()
+        let src = crate::anim::BodySource::from_zones(&[&map, &common], Default::default());
+        Some(PlayerAnims::load(&src.expect("a body source")).expect("the player anims"))
     }
 
     struct Open;

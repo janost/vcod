@@ -1,15 +1,15 @@
 //! `BotView::enemy_from` on the stock maps: a bot's enemy comes from the
 //! mean of the other side's spawns for the level's gametype. Each test needs
 //! its install and returns early without it. Ignored for their cost: they
-//! build the nav graph.
+//! build the nav graph. The spawn classes of CoD1's gametypes:
+//! `nav::spawns`' unit tests.
 //!
 //! `cargo test -p vcod-server --test server -- --ignored bot_enemy_from::`
 
-use crate::common;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use vcod_server::nav::{Spawn, spawns};
+use vcod_server::nav::Spawn;
 
 const FRAME: Duration = Duration::from_millis(50);
 /// How far the dealt point may lie off the mean the test computes.
@@ -34,130 +34,6 @@ fn mean(all: &[Spawn], keep: impl Fn(&str) -> bool) -> [f32; 3] {
     assert!(!at.is_empty(), "no spawn of the class on the map");
     let n = at.len() as f32;
     std::array::from_fn(|i| at.iter().map(|p| p[i]).sum::<f32>() / n)
-}
-
-/// A CoD1 server with `bots` bots on `map` under `gametype`, ticked
-/// `TICKS` times; `check(sv, slot)` runs per bot per tick.
-fn cod1_run(
-    fs: vcod_common::pk3::Pk3Fs,
-    map: &str,
-    gametype: &str,
-    uo: bool,
-    mut check: impl FnMut(&mut vcod_server::Server, usize),
-) {
-    let cfg = vcod_server::ServerConfig {
-        max_clients: 8,
-        bots: 6,
-        bots_shoot: true,
-        ..common::cfg(map, gametype)
-    };
-    let (mut sv, mut now) = common::Boot {
-        proto: Some(match uo {
-            true => &vcod_common::net::protocol::PROTOCOL_V22,
-            false => &vcod_common::net::protocol::PROTOCOL_V1,
-        }),
-        cvars: &[("sv_pure", "0")],
-        ..common::Boot::on(cfg)
-    }
-    .start(fs);
-    for _ in 0..TICKS {
-        now += FRAME;
-        sv.tick(now);
-        for slot in sv.bot_slots() {
-            check(&mut sv, slot);
-        }
-    }
-}
-
-fn cod1_spawns(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> Vec<Spawn> {
-    let path = fs.resolve_map(map).expect("map in the mounted paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&path).expect("read the bsp")).expect("parse");
-    spawns(&bsp.entities)
-}
-
-/// Every bot's dealt point lies near the mean of the other side's spawns
-/// (`own` the classes of the axis side, `other` the allies'), at least one
-/// bot of each side checked.
-fn points_at_the_other_side(
-    fs: vcod_common::pk3::Pk3Fs,
-    map: &str,
-    gametype: &str,
-    uo: bool,
-    axis: impl Fn(&str) -> bool,
-    allies: impl Fn(&str) -> bool,
-) {
-    let all = cod1_spawns(&fs, map);
-    let (axis_mean, allies_mean) = (mean(&all, axis), mean(&all, allies));
-    let mut seen = [0u32; 2];
-    cod1_run(fs, map, gametype, uo, |sv, slot| {
-        let Some(from) = sv.test_enemy_from(slot) else {
-            return;
-        };
-        let (side, want) = match sv.bot_team(slot) {
-            t if t == vcod_common::net::flags::TEAM_AXIS => (0, allies_mean),
-            t if t == vcod_common::net::flags::TEAM_ALLIES => (1, axis_mean),
-            t => panic!("bot {slot} on team {t} has a point"),
-        };
-        assert!(
-            dist(from, want) < NEAR,
-            "{map} {gametype}: {from:?} vs {want:?}"
-        );
-        seen[side] += 1;
-    });
-    assert!(
-        seen[0] > 0 && seen[1] > 0,
-        "{map} {gametype}: checked {seen:?}"
-    );
-}
-
-/// An axis bot's point lies within 300 of the allied spawns' mean, an allied
-/// bot's of the axis'.
-#[test]
-#[ignore = "builds a nav graph; needs COD_DIR at 1.1"]
-fn enemy_from_points_at_the_enemy_spawns_on_carentan_sd() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    points_at_the_other_side(
-        fs,
-        "mp_carentan",
-        "sd",
-        false,
-        |c| c == "mp_searchanddestroy_spawn_axis",
-        |c| c == "mp_searchanddestroy_spawn_allied",
-    );
-}
-
-/// `bas` spawns, primary and secondary, by side.
-#[test]
-#[ignore = "builds a nav graph; needs COD_DIR at a UO install"]
-fn enemy_from_uses_the_bas_spawns_on_foy_bas() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    points_at_the_other_side(
-        fs,
-        "mp_foy",
-        "bas",
-        true,
-        |c| c.starts_with("mp_gmi_bas_") && c.contains("axis") && c.contains("_spawn"),
-        |c| c.starts_with("mp_gmi_bas_") && c.contains("allie") && c.contains("_spawn"),
-    );
-}
-
-/// No typed spawns and no flags: no bot is dealt a point.
-#[test]
-#[ignore = "builds a nav graph; needs COD_DIR at 1.1"]
-fn enemy_from_is_none_in_tdm() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    let mut ticked = 0;
-    cod1_run(fs, "mp_carentan", "tdm", false, |sv, slot| {
-        assert_eq!(sv.test_enemy_from(slot), None);
-        ticked += 1;
-    });
-    assert!(ticked > 0, "no bot ticked");
 }
 
 /// A defender's point lies at the attacker spawns and an attacker's at the

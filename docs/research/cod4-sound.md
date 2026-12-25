@@ -44,6 +44,10 @@ aliases, `channels.def`, the `.wav` wrap), `crates/client/src/cod4_audio.rs`
   `sound/<dir>/<file>` in the iwds (`iw_07`..`iw_11`, the
   `localized_english_iw*` voices), `.wav` or `.mp3`. Every streamed row
   of those zones finds its file. VERIFIED (the census).
+- mp_crash_snow's createfx names the loop `emt_christmas_heli_radio`, and no
+  stock zone carries an alias of that name: the string's only copy in
+  `zone/english/*.ff` is the script line. VERIFIED (the inflated zones). So
+  retail has nothing to play there either. INFERRED.
 - vcod wraps each loaded sound as a RIFF `.wav` and puts it on the
   search path's overlay at `sound/<name>`, where an alias row's file
   reads; the audio system's bank decodes all 749 and the mp_crash

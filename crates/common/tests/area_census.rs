@@ -8,10 +8,12 @@ use vcod_common::{bsp, testing};
 
 #[test]
 fn no_small_area_cluster_sees_or_is_seen_from_area_0() {
-    let fs = testing::uo_fs().or_else(testing::stock_fs);
-    let Some(fs) = fs else {
-        return;
-    };
+    if let Some(fs) = testing::stock_fs() {
+        areas_never_see_area_0(&fs);
+    }
+}
+
+fn areas_never_see_area_0(fs: &vcod_common::pk3::Pk3Fs) {
     let mut maps: Vec<String> = fs
         .find_maps()
         .into_iter()
@@ -42,6 +44,17 @@ fn no_small_area_cluster_sees_or_is_seen_from_area_0() {
                     "{map}: clusters {a} (area 0) and {s} see each other"
                 );
             }
+        }
+    }
+}
+
+mod uo {
+    use super::*;
+
+    #[test]
+    fn no_small_area_cluster_on_uo_sees_or_is_seen_from_area_0() {
+        if let Some(fs) = testing::uo_fs() {
+            areas_never_see_area_0(&fs);
         }
     }
 }

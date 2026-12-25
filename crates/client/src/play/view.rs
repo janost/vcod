@@ -1109,69 +1109,6 @@ mod tests {
         assert!(view.sync_rig(&fs, &cs, &ps(1, 82)).is_some());
     }
 
-    /// United Offensive's mg30cal through a deploy, the deployed rest, a
-    /// shot and a breakdown, as `mp_carentan-dm-slope-8ms-sprint-uo.txt`
-    /// sends them (`coduo-movement.md` 7.1): the deploy clip runs over
-    /// `adsTransInTime` from the hip to the sight, the gun rests at the sight
-    /// on `weapAnim` 0 while `pm_flags` 0x20 holds, where the shot left it,
-    /// and the breakdown runs back to the hip.
-    #[test]
-    fn a_deployed_uo_lmg_rests_at_its_sight() {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        let mut cs = configstrings();
-        cs[7] = "mg30cal_mp".to_string();
-        let weapons = vcod_common::weapon_table::from_configstring(&fs, &cs[7]);
-        let mut view = OnlineView::default();
-        view.sync_rig(&fs, &cs, &ps(1, 82)).expect("mg30cal rig");
-        let mut flash = |state: &ViewPs, now: f64| {
-            view.frame(CG_FOV, &weapons, Some(state), now, None, Vec3::Z);
-            view.flash.expect("the mg30cal has a tag_flash").0
-        };
-        let at = |weap_anim: i32, deployed: bool, frac: f32| {
-            let mut s = ps(1, 82);
-            s.weap_anim = weap_anim;
-            s.ads_frac = frac;
-            s.ammoclip[1] = 100;
-            if deployed {
-                s.pm_flags |= vcod_common::pmove::weapon::PMF_ADS;
-            }
-            s
-        };
-        let near = |a: Vec3, b: Vec3, what: &str| {
-            assert!(a.distance(b) < 0.5, "{what}: {a} against {b}");
-        };
-        let hip = flash(&at(0, false, 0.0), 0.0);
-        // The deploy (ct 48091 on): `weapAnim` 19, 1800 ms of `adsTransInTime`.
-        let deploy = at(19 | 512, true, 0.0);
-        near(flash(&deploy, 100.0), hip, "the deploy starts at the hip");
-        let mid = flash(&deploy, 1000.0);
-        let end = flash(&deploy, 1890.0);
-        assert!(mid.distance(end) > 1.0, "mid-deploy {mid}, its end {end}");
-        // Deployed and still (ct 49890): `weapAnim` 0 with 0x20.
-        let rest = flash(&at(0, true, 1.0), 2000.0);
-        near(rest, end, "the deploy ends where the deployed rest holds");
-        assert!(rest.distance(hip) > 3.0, "rest {rest}, hip {hip}");
-        near(flash(&at(0, true, 1.0), 9000.0), rest, "the rest holds");
-        // A shot (ct 57584, `weapAnim` 5) and its end (ct 57941).
-        let shot = flash(&at(5 | 512, true, 1.0), 9000.0 + 16.0);
-        assert!(
-            shot.distance(rest) < 2.0,
-            "the shot {shot} kicks from {rest}"
-        );
-        near(flash(&at(0, true, 1.0), 9400.0), rest, "after the shot");
-        // The breakdown (ct 58582): `weapAnim` 20, back at the hip.
-        let breakdown = at(20 | 512, false, 1.0);
-        near(
-            flash(&breakdown, 10_000.0),
-            rest,
-            "the breakdown starts sighted",
-        );
-        let off = flash(&at(0, false, 0.0), 12_000.0);
-        near(off, hip, "broken down");
-    }
-
     /// One retail shot of `tests/fixtures/kick-1.1-retail-client.txt`: its
     /// cmds' `serverTime`s and angles (signed shorts), and which cmd fired.
     struct Shot {
@@ -1344,6 +1281,73 @@ mod tests {
                 );
                 true
             });
+        }
+    }
+
+    mod uo {
+        use super::*;
+
+        /// United Offensive's mg30cal through a deploy, the deployed rest, a
+        /// shot and a breakdown, as `mp_carentan-dm-slope-8ms-sprint-uo.txt`
+        /// sends them (`coduo-movement.md` 7.1): the deploy clip runs over
+        /// `adsTransInTime` from the hip to the sight, the gun rests at the sight
+        /// on `weapAnim` 0 while `pm_flags` 0x20 holds, where the shot left it,
+        /// and the breakdown runs back to the hip.
+        #[test]
+        fn a_deployed_uo_lmg_rests_at_its_sight() {
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            let mut cs = configstrings();
+            cs[7] = "mg30cal_mp".to_string();
+            let weapons = vcod_common::weapon_table::from_configstring(&fs, &cs[7]);
+            let mut view = OnlineView::default();
+            view.sync_rig(&fs, &cs, &ps(1, 82)).expect("mg30cal rig");
+            let mut flash = |state: &ViewPs, now: f64| {
+                view.frame(CG_FOV, &weapons, Some(state), now, None, Vec3::Z);
+                view.flash.expect("the mg30cal has a tag_flash").0
+            };
+            let at = |weap_anim: i32, deployed: bool, frac: f32| {
+                let mut s = ps(1, 82);
+                s.weap_anim = weap_anim;
+                s.ads_frac = frac;
+                s.ammoclip[1] = 100;
+                if deployed {
+                    s.pm_flags |= vcod_common::pmove::weapon::PMF_ADS;
+                }
+                s
+            };
+            let near = |a: Vec3, b: Vec3, what: &str| {
+                assert!(a.distance(b) < 0.5, "{what}: {a} against {b}");
+            };
+            let hip = flash(&at(0, false, 0.0), 0.0);
+            // The deploy (ct 48091 on): `weapAnim` 19, 1800 ms of `adsTransInTime`.
+            let deploy = at(19 | 512, true, 0.0);
+            near(flash(&deploy, 100.0), hip, "the deploy starts at the hip");
+            let mid = flash(&deploy, 1000.0);
+            let end = flash(&deploy, 1890.0);
+            assert!(mid.distance(end) > 1.0, "mid-deploy {mid}, its end {end}");
+            // Deployed and still (ct 49890): `weapAnim` 0 with 0x20.
+            let rest = flash(&at(0, true, 1.0), 2000.0);
+            near(rest, end, "the deploy ends where the deployed rest holds");
+            assert!(rest.distance(hip) > 3.0, "rest {rest}, hip {hip}");
+            near(flash(&at(0, true, 1.0), 9000.0), rest, "the rest holds");
+            // A shot (ct 57584, `weapAnim` 5) and its end (ct 57941).
+            let shot = flash(&at(5 | 512, true, 1.0), 9000.0 + 16.0);
+            assert!(
+                shot.distance(rest) < 2.0,
+                "the shot {shot} kicks from {rest}"
+            );
+            near(flash(&at(0, true, 1.0), 9400.0), rest, "after the shot");
+            // The breakdown (ct 58582): `weapAnim` 20, back at the hip.
+            let breakdown = at(20 | 512, false, 1.0);
+            near(
+                flash(&breakdown, 10_000.0),
+                rest,
+                "the breakdown starts sighted",
+            );
+            let off = flash(&at(0, false, 0.0), 12_000.0);
+            near(off, hip, "broken down");
         }
     }
 }

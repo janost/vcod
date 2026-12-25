@@ -791,20 +791,6 @@ mod tests {
         assert!(is_colour_code('8'));
         set_front_end_colours(&Pk3Fs::empty(), &|_| None);
         assert!(!is_colour_code('8'));
-        if let Some(fs) = vcod_common::testing::uo_fs() {
-            set_front_end_colours(&fs, &|_| None);
-            assert!(is_colour_code('9'));
-            assert_eq!(split_color_codes("^9a", [1.0; 4])[0].1, [1.0; 4]);
-            // A game's mirrored colour outlives it.
-            set_front_end_colours(&fs, &|n: &str| {
-                (n == "g_TeamColor_Axis").then(|| "1 0.5 0.5".to_string())
-            });
-            assert_eq!(
-                split_color_codes("^9a", [1.0; 4])[0].1,
-                [1.0, 0.5, 0.5, 1.0]
-            );
-            set_team_colours(false, &|_| None);
-        }
     }
 
     #[test]
@@ -1011,5 +997,28 @@ mod tests {
             (dot_bottom - w_bottom).abs() < 1e-3,
             "{dot_bottom} vs {w_bottom}"
         );
+    }
+
+    mod uo {
+        use super::*;
+
+        #[test]
+        fn the_front_end_takes_a_uo_installs_codes() {
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            set_front_end_colours(&fs, &|_| None);
+            assert!(is_colour_code('9'));
+            assert_eq!(split_color_codes("^9a", [1.0; 4])[0].1, [1.0; 4]);
+            // A game's mirrored colour outlives it.
+            set_front_end_colours(&fs, &|n: &str| {
+                (n == "g_TeamColor_Axis").then(|| "1 0.5 0.5".to_string())
+            });
+            assert_eq!(
+                split_color_codes("^9a", [1.0; 4])[0].1,
+                [1.0, 0.5, 0.5, 1.0]
+            );
+            set_team_colours(false, &|_| None);
+        }
     }
 }

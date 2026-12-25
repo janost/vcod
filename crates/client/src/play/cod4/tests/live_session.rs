@@ -27,10 +27,9 @@ fn lean_and_move_direction_lerp_between_snapshots() {
 #[test]
 fn cod4_live_silence_interrupts_then_times_out() {
     const TIMEOUT: Duration = Duration::from_secs(6);
-    let Some((interrupted, dropped)) = live_join_ctl(|s, spawned, t0, tx| {
-        spawned.as_ref()?;
+    let Some((interrupted, dropped)) = live_join_ctl(|s, _, t0, tx| {
         s.timeout = TIMEOUT;
-        tx.send(Ctl::Silence).ok()?;
+        tx.send(Ctl::Silence).unwrap();
         let quiet = clk_now();
         let mut interrupted = None;
         let mut grid = FrameClock::new();
@@ -45,7 +44,7 @@ fn cod4_live_silence_interrupts_then_times_out() {
                 interrupted = Some((frame, since(quiet)));
             }
             if let Some(why) = s.take_dropped() {
-                return Some((interrupted, (why, frame, since(quiet))));
+                return (interrupted, (why, frame, since(quiet)));
             }
             if frame < 128 {
                 clk_sleep(Duration::from_millis(2));
@@ -54,9 +53,8 @@ fn cod4_live_silence_interrupts_then_times_out() {
                 grid.wait();
             }
         }
-        Some((interrupted, (String::new(), frame, since(quiet))))
-    })
-    .flatten() else {
+        (interrupted, (String::new(), frame, since(quiet)))
+    }) else {
         return;
     };
     println!("interrupted {interrupted:?}, dropped {dropped:?}");
@@ -70,21 +68,20 @@ fn cod4_live_silence_interrupts_then_times_out() {
 /// its reason, as `CL_DisconnectError` words it.
 #[test]
 fn cod4_live_w_drops_with_its_reason() {
-    let Some(why) = live_join_ctl(|s, spawned, t0, tx| {
-        spawned.as_ref()?;
-        tx.send(Ctl::Command("w \"EXE_SERVERQUIT\"".into())).ok()?;
+    let Some(why) = live_join_ctl(|s, _, t0, tx| {
+        tx.send(Ctl::Command("w \"EXE_SERVERQUIT\"".into()))
+            .unwrap();
         let sent = clk_now();
         while since(sent) < Duration::from_secs(3) {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             s.take_commands();
             if let Some(why) = s.take_dropped() {
-                return Some(why);
+                return why;
             }
             clk_sleep(Duration::from_millis(16));
         }
-        Some(String::new())
-    })
-    .flatten() else {
+        String::new()
+    }) else {
         return;
     };
     assert_eq!(why, "EXE_SERVERDISCONNECTREASON\u{15}EXE_SERVERQUIT");
@@ -102,8 +99,7 @@ fn cod4_live_w_drops_with_its_reason() {
 #[test]
 fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
     use crate::play::input::Action;
-    let Some(out) = live_join(|s, spawned, t0| {
-        spawned.as_ref()?;
+    let Some((got, shed, max_len, fired_late, scenes)) = live_join(|s, _, t0| {
         // The prematch freezes the weapon (`PMF_FROZEN` 0x800).
         let frozen = |s: &Cod4Session| {
             s.client()
@@ -156,17 +152,16 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
             clk_sleep(Duration::from_millis(16));
         }
         let c = s.client();
-        Some((
+        (
             c.total_snapshots() - start,
             c.shed_count,
             max_len,
             fired_late,
             scenes,
-        ))
+        )
     }) else {
         return;
     };
-    let (got, shed, max_len, fired_late, scenes) = out.expect("spawned");
     assert!(got >= 200, "{got} snapshots");
     assert!(shed + 80 >= got, "{shed} of {got} shed");
     assert!(max_len < 80, "{max_len} snapshots held");
@@ -183,8 +178,7 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
 /// and only one way.
 #[test]
 fn cod4_live_pitch_held_past_the_limit_stays_at_the_limit() {
-    let Some(out) = live_join(|s, spawned, t0| {
-        spawned.as_ref()?;
+    let Some(out) = live_join(|s, _, t0| {
         // (mouse degrees a frame, frames) phases, about 2, 0.5 and
         // 2.5 s at 60 Hz: counted in frames, as a loaded machine
         // stretches each; the drawn pitch of each.
@@ -228,9 +222,8 @@ fn cod4_live_pitch_held_past_the_limit_stays_at_the_limit() {
                 clk_sleep(Duration::from_millis(16));
             }
         }
-        Some((drawn, held, jumps))
-    })
-    .flatten() else {
+        (drawn, held, jumps)
+    }) else {
         return;
     };
     let (drawn, held, jumps) = out;
