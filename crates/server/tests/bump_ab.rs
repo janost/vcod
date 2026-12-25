@@ -3,9 +3,8 @@
 //! a walker's every usercmd and every snapshot, with the target player's
 //! entity (origin, `solid`) beside it, while the walker runs into, round and
 //! onto a standing, crouched and prone target. The replay runs the same cmds
-//! through `pmove` on our collision world with the target as a [`Body`], the
-//! `playerstate_slope_ab.rs` shape: free-running per phase and rebased on
-//! retail's playerstate at every snapshot, diffing the origin at every
+//! through `pmove` on our collision world with the target as a [`Body`],
+//! free-running per phase and rebased on retail's playerstate at every snapshot, diffing the origin at every
 //! snapshot's `commandTime`.
 //!
 //! The target is the body the latest snapshot showed, applied to the cmds

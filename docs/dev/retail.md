@@ -763,8 +763,8 @@ and in their crates (`crates/cod2/tests/*_ab.rs`, `crates/cod4/tests/moves_ab.rs
 
 - Where a gate tolerates rows, it names them in a `*GAPS` constant with the
   research section that explains each.
-- Debug env vars (`*_REPORT=1`, `*_TRACE=<ct>`, `*_DUMP=<path>`,
-  `SLOPE_FIXTURE=<path>`) are read near the top of each gate.
+- Debug env vars (`*_REPORT=1`, `*_TRACE=<ct>`, `*_DUMP=<path>`) are read
+  near the top of each gate.
 - Gates that need paks skip without `COD_DIR`.
 - A CoD1 gate boots through `common::Boot` (map, gametype or its own
   `common::cfg` config, a probe's gsc as the gametype script, cvars, the
