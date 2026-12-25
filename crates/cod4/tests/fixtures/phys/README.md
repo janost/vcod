@@ -19,8 +19,9 @@ and the driver's defaults (class `specops_mp,0`, `god`, the action at
 frame 700, contacts on steps 1-40), and was cut by
 `python3 -I tools/re/cod4_phys_summary.py DUMP --trim OUT [--steps N]
 [--every K]`. Then the contacts (`collide`, `cut` and `c` lines) went:
-nothing reads them. The files with them are at commit 3d5a0e8a4, their
-README has the lines' format.
+nothing reads them. So did a sleeping body's `body` lines between its
+first and its last, all the same. The files with both are at commit
+3d5a0e8a4, their README has the contact lines' format.
 
 | File | Map | World | `PHYS_*` | Scenario |
 |---|---|---|---|---|
