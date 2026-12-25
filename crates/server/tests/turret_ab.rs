@@ -1178,6 +1178,8 @@ const ANGLES2_EPS: f32 = 0.01;
 /// short.
 const REBASE_MAX_VICTIM: f32 = 4.5;
 
+/// `TURRET_REPORT=1` prints the gapped rows and how far each hit sits from
+/// retail's point (turrets doc 13.5).
 fn report() -> bool {
     std::env::var("TURRET_REPORT").is_ok_and(|v| v == "1")
 }

@@ -2,9 +2,13 @@
 //	`ClientDisconnect`, which notifies `menuresponse` before it runs the
 //	callback and frees the entity. Logs the callback's `getTime()`, every
 //	`menuresponse` the leaving entity's own thread or a level thread hears,
-//	the clock a frame later, and sends one `iPrintLn` a watching client
-//	times against the drop's `e` notice. See this directory's README.md,
-//	"probe_dropclient".
+//	the clock a frame later, and sends one `iPrintLn` a watching client times
+//	against the drop's `e` notice. Run: PROBE_SECS=45, mp_pavlov +set
+//	sv_timeout 3 (UO: mp_uo_carentan, since mp_cassino's tank script needs
+//	`level.ceasefire`). 8 s later --probe-edge watch --probe-secs 34, 2 s
+//	later --probe-edge silence --probe-secs 25, 12 s later --probe-edge
+//	zombie-active --probe-secs 12. The watcher's `EDGE cmd` lines carry the
+//	order.
 
 main()
 

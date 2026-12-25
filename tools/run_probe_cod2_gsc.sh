@@ -9,9 +9,14 @@
 #   COD2_LIB      directory with libstdc++.so.5 (default
 #                 private/retail/cod-lnxded-1.5b/lib)
 #   COD2_HOME     server homepath (default private/homes/cod2-gsc); no `+`
-#                 in it: the engine splits its command line on `+`
+#                 in it: the engine splits its command line on `+`. The
+#                 server archives dvars there (config_mp_server.cfg) and
+#                 reads them back: a run that sets sv_maxclients or
+#                 sv_hostname wants a fresh one
 #   PORT          the server's port (default 28970)
-#   SRV           extra engine arguments, placed before +map
+#   SRV           extra engine arguments, placed before +map. A long one loses
+#                 the +map and no level loads: an 834-byte command line did, a
+#                 749-byte one loaded
 #   PROBE_UNTIL   ERE: stop once games_mp.log has a matching line (default
 #                 `PROBE [a-z_]*done`); SECS (default 25) bounds the run
 #   RCON          `|`-separated console commands sent over rcon once the

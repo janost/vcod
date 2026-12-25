@@ -139,10 +139,10 @@ def report_kick(log_path, standin):
 
 
 def kick_fixture(log, slot, settle_ms=300, hold=20):
-    """The client kick gate's cut (docs/dev/retail.md, "Kick"): per clean
-    shot whose cmd angles come back to the ones before it within
-    `settle_ms` and stay there for `hold` cmds, its cmds from 3 before
-    the shot to the end of that hold, with the `ran` line after the
+    """The client kick gate's cut (docs/dev/retail.md, "Retail client
+    captures"): per clean shot whose cmd angles come back to the ones
+    before it within `settle_ms` and stay there for `hold` cmds, its cmds
+    from 3 before the shot to the end of that hold, with the `ran` line after the
     shot's cmd. A shot whose view does not come back had the mouse move
     under it and is left out. Returns the blocks, one list of lines per
     shot."""

@@ -1465,8 +1465,8 @@ pub(crate) fn step_event(event: i32, sprinting: bool) -> Option<bool> {
 }
 
 /// Lands one cmd's noises: the shots' from `heard` on pair with `lines` by
-/// index, so the cmd's step goes on after them, never between
-/// (docs/dev/traps.md, "Bots").
+/// index, so the cmd's step goes on after them. Between them it would take a
+/// shot's line.
 fn land_noises(
     noises: &mut Vec<crate::bots::Noise>,
     heard: usize,

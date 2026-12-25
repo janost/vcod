@@ -5,8 +5,10 @@
 //	into a wall, down a slope, and the non-weapon `item_health`), and three
 //	script spawns (one in the air, one dropHealth-style at the feet, one
 //	suspended with spawnflags 1). Every tracked item logs its `origin` and
-//	`angles` on each frame they change. Run by tools/run_probe.sh with a
-//	--probe-items --probe-team allies client.
+//	`angles` on each frame they change. Run: PROBE_SECS=115, mp_carentan. 15
+//	s later --probe-team allies --probe-items --probe-secs 90. The fixtures
+//	keep the SPAWNED and CMDS lines the client prints last: itemdrop_ab
+//	replays them.
 
 main()
 {

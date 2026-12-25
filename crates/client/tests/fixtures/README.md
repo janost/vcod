@@ -5,7 +5,7 @@ recordings cut from captures; each `#` header names its capture.
 
 | File | Written by | Read by |
 |---|---|---|
-| `kick-1.1-retail-client.txt` | `tools/capture/retail-client/analyze.py kick-fixture` (docs/dev/retail.md, "Kick") | `src/play/view.rs`, `the_retail_clients_kick_rides_its_cmds` |
+| `kick-1.1-retail-client.txt` | `tools/capture/retail-client/analyze.py kick-fixture` (docs/dev/retail.md, "Retail client captures") | `src/play/view.rs`, `the_retail_clients_kick_rides_its_cmds` |
 | `uo_fdc_retail.txt` | `tools/capture/retail-client/analyze.py fdc-fixture` on a retail-client capture's `client.log` | `src/fx/flame.rs`, `the_report_replays_a_retail_clients_flag_and_fdc_frames` |
 
 The `retail-client-*.txt` files are cut from retail client captures

@@ -1,10 +1,26 @@
 //	Player clip's server half. Under probe_teleport 1 it puts every axis
 //	player on a flat brush floor on mp_carentan and every allied player 200
 //	units behind it along -x, both facing +x, once per spawn. Under
-//	probe_overlap 1 it then setorigins the axis player onto the allied one 12 s
-//	and 30 s after both are placed, and logs both players' origins every frame
-//	from 1 s before to 3 s after each. Run by tools/run_probe.sh with a
-//	--probe-bump-target client (axis) and a --save-bump client (allies).
+//	probe_overlap 1 it then setorigins the axis player onto the allied one 12
+//	s and 30 s after both are placed, and logs both players' origins every
+//	frame from 1 s before to 3 s after each. Run: PROBE_SECS=200, mp_carentan
+//	+set probe_teleport 1. 12 s later the target, --probe-bump-target
+//	--probe-team axis --probe-secs 185; 10 s after it the walker, --save-bump
+//	--probe-team allies --probe-secs 170.
+//
+//	The target starts once it sees the walker on its mark: standing 35 s,
+//	crouched 25 s, standing 1.5 s (a prone straight out of a crouch is
+//	sometimes refused), prone 25 s, standing. The walker runs its script once
+//	per stance.
+//
+//	The other captures and the walker's --capture-tag: overlap (+set
+//	probe_overlap 1), overlap-spectator (a plain --probe-secs 185 client
+//	joins 3 s before the target and holds slot 0), overlap-wall (+set
+//	probe_bump_spot wall as well: the first push drives the walker into a +y
+//	wall, the second into its corner with a +x one, cod11-player-clip.md
+//	10.4), 15 and uo for the first run on 1.5 and UO, overlap-spectator-15.
+//	The PROBE lines and the target's BUMPT stdout lines are the -script.txt
+//	files.
 
 main()
 {

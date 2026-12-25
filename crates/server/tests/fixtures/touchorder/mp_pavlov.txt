@@ -1,5 +1,5 @@
-# retail 1.1d, 2026-10-17: client-probes/probe_touchorder on mp_pavlov (recipe in that
-# directory's README.md), probe client --probe-team allies; the games_mp.log PROBE lines.
+# retail 1.1d, 2026-10-17: client-probes/probe_touchorder on mp_pavlov (recipe in its
+# header), probe client --probe-team allies; the games_mp.log PROBE lines.
 PROBE spawned item a 77 (-10928.50, 12051.00, -29.59)
 PROBE spawned item b 78 (-10936.50, 12059.00, -30.06)
 PROBE spawned item c 79 (-10944.50, 12051.00, -29.75)

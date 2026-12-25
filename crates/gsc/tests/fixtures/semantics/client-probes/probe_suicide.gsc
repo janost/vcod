@@ -1,12 +1,14 @@
 //	`suicide()` on a player whose session stays `playing`: what
 //	`ClientEndFrame` does with a body at health 0 that is not `dead`
-//	(docs/research/cod11-combat.md 5.1, "A suicide that stays playing").
-//	Two `--net-probe --probe-compass` clients on mp_harbor: slot 0 watches,
-//	slot 1 suicides, stays playing, then takes the dead session and spawns
-//	again. Each `PROBE step` line carries slot 1's health and whether a
-//	trace from slot 0's eye stops on it; the `COMPASS` lines carry each
-//	client's `pm_type` and the players its snapshot holds. See this
-//	directory's README.md, "probe_suicide".
+//	(docs/research/cod11-combat.md 5.1, "A suicide that stays playing"). Two
+//	`--net-probe --probe-compass` clients on mp_harbor: slot 0 watches, slot
+//	1 suicides, stays playing, then takes the dead session and spawns again.
+//	Each `PROBE step` line carries slot 1's health and whether a trace from
+//	slot 0's eye stops on it; the `COMPASS` lines carry each client's
+//	`pm_type` and the players its snapshot holds. Run: PROBE_SECS=40,
+//	mp_harbor; the two clients 2 s apart, --probe-secs 30 and 28. +set
+//	probe_suicide_near 1 stands slot n 64 n units off the first spawn, since
+//	the first two spawns of UO's mp_uo_harbor share no PVS.
 
 main()
 {

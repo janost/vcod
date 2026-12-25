@@ -4,6 +4,10 @@ Each entry below cost a debugging session. Read All games and the section
 for the game and area you are touching before you change it. The research
 section an entry names holds the evidence.
 
+Add an entry only for a rule that code or tests elsewhere have to follow: the
+rule, its place in the code and what breaks, in at most five lines, with no
+map spot, seed or statistic. A rule about one function goes on that function.
+
 Research docs also mark a trap inline as `Trap:`, beside the fact it rests
 on. Most of CoD2's and CoD4's sit there: their sections below point at them
 by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
@@ -15,7 +19,7 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - [United Offensive 1.51](#united-offensive-151): wire, vehicles, movement,
   rendering and sound, bots
 - [CoD2 1.3](#cod2-13): wire, map cycle, movement, combat, script,
-  rendering, bots
+  rendering
 - [CoD4 1.7](#cod4-17): wire, map cycle, movement, combat, script, HUD,
   rendering, bots
 
@@ -172,851 +176,105 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 
 ### Bots
 
+What bots do is in `docs/bots.md`. A rule about one function stands on that
+function: read its doc comment. Here is what binds code elsewhere.
+
 - A bot probe or predictor calls the engine's own step, as
   `Missiles::predict_flight` does on CoD1. Where it cannot, a test runs the
   real thing and the probe side by side and compares the ends.
-- The per-tick driver (`bots::driver::step`) reads and writes the game only
-  through `BotWorld`, one call per point of the tick, in CoD1's old
-  `step_bots` order. A call moved across another moves rand draws, the enemy
-  cache and the plan budget. Its state (`BotDriver`) stays in the game for
-  the tick: the view builders, the vehicle code and the admin read `bots`,
-  `nav` and `paths` mid-tick. All three games run it in one order. What a
-  game's route leaves out the trait carries as a const (`YIELDS`,
-  `SHUNS_BODIES`, `PMOVE_PROBES`; CoD1 true, CoD2 and CoD4 false), and flipping one moves
-  that game's draws. A per-game step goes in a hook (`feel`, `pre_route`,
-  `routed`, `pre_think`, `keeps_alive`, `cmd`, `tick_done`), not in `step`.
-- A quick message holds the stock scripts' one `menuresponse` loop through
-  its `wait 2`, dead or alive, and any menu answer sent meanwhile is lost
-  (cod11-quick-chat.md 5). After a yell a bot's menu answers and its team
-  moves wait (`yell::Gate::holds_menus`, `BotWorld::menu_wait_ms`): a new
-  `mr` of a bot's needs the same check. Lost after `scr_teambalance` moved
-  the bot, the weapon answer left it dead for good; lost in `bel` behind
-  a yell just after the kill that made the bot allied, it kept the bot out
-  for 6 s more.
-- A bot answers a menu again once another was opened in between
-  (`Bot::answered`). Answered once a level, the weapon menu of a bot that
-  `scr_teambalance` moved there and back stayed open, and the bot dead.
-- Nav build: `Prim::Tri` is terrain only, and `under_ground`'s ray counts
-  terrain only, or a patch spar overhead makes a ladder foot read as
-  underground. Minefields, United Offensive's `deepwater` triggers and
-  `trigger_hurt` brushes are excluded. While the deep water was not, half
-  of mp_sicily's nodes lay on the sea bed, and bots walked in and drowned.
-  So is their brink, any spot whose body 16 units aside comes to rest in
-  one (`nav::build::deadly`): with nodes on the lip of mp_sicily's quays,
-  bots that stopped or turned there fell in.
-- A goal off the graph is walked to in a straight line from the graph's
-  last node, so an item lying in a hazard must be no goal
-  (`ScriptRuntime::in_hazard`): hurt bots walked into the sea after the
-  packs the drowned had left.
-- After a tick that spent the plan budget (`PLAN_BUDGET`), the bots of pass
-  3 take their turns, and with them the budget, in `driver::plan_turns`'
-  order, not by slot: the longest wait for a plan, then the bots with no
-  search under way, then the searches under way, newest first. The cmds
-  still land in slot order. In slot order the low slots' plans ate the
-  budget every tick, and at 60 bots slots 50 to 59 waited 4 to 12 times as
-  many ticks for a plan as slots 0 to 9, in every game. With the oldest
-  first throughout, a bot held up in its room's door planned again behind
-  the whole round's first plans: 16 mp_rhinevalley `dom` matches stalled
-  4439 bot-ticks to slot order's 746.
-- A body walks on while its plan is searched for, so a long plan can start
-  over `OFF_PATH_STEPS` behind it. The next plan then only leads onto the
-  found one (`Follower::tail`). Planned afresh, a bot on mp_rhinevalley
-  threw 20 plans of 120 000 expansions away in 60 s, half the budget all
-  the while.
-- A* is resumable under a shared per-tick expansion budget, so a plan can
-  take several ticks, and the body may have left the start's floor when it
-  lands (`Follower::proved_start`). A start `walkable_start` falls back to
-  in the air is not proved: counted as proved, bots that fell beside
-  mp_ship's mast walked at a node 496 over them until the plan gave up.
-- A plan round still bodies starts off them (`Follower::starts_clear`),
-  but not by a ladder: at mp_ship's crow's nest head the plan through the
-  climber just off the rungs is what makes the bot give way to him
-  (`shun_through`, read by `Follower::stand_aside`), and planned round him
-  the climber was pressed back down the hatch.
-  `walkable_start` looks past `keep` when no node it keeps is walked or
-  jumped to: mid-way down mp_arnhem's one-wide stair no node is within a
-  step of the feet, and the start kept was behind the stair's wall.
-- A still bot gives way to a teammate held up behind it (`give_way`): on
-  CoD2 and CoD4 when `mates_in_way` blocks its node, on CoD1 when the
-  teammate's follower shuns it (`Follower::shuns`), but not by a ladder
-  (`NavGraph::by_ladder`), where it walked a bot off mp_ship's crow's
-  nest plate. Without it a CoD1 guard pinned a teammate in
-  mp_dawnville's stair nook. Still, and the
-  teammate's held up, are read off the origin over half a second
-  (`driver::Rest`), not the velocity, and so are `mates_in_way`'s still
-  teammate and held up bot: a body pressed into a corner or a teammate
-  reads 51 and 6 units/s by turns where it stands, and the give way came
-  and went every tick.
-- A bot held up on its own way gives way too, to a bot behind it that
-  walks the same way: in a queue for a stair the one at the head steps
-  aside. Do not take it out: with only guards, holders and fighters giving
-  way, mp_ship's lethal falls went 15 to 31 over 216 `tdm` matches (10
-  better, 25 worse, p 0.008). An ordered queue in its place, each bot
-  standing behind the one ahead, jammed 11 of 32 crowded mp_carentan
-  matches against 6 without it: one bot held at the head held them all.
-- A give way holds its spot past the bot's first step off its rest
-  (`driver::Giving`), and the spot is a node off the teammate's way on
-  (`give_way_spot`), not straight away from him. Ended by the first
-  step, a bot walked back to its post every other tick; latched with the
-  step straight away, a guard at mp_dawnville's stair foot walked up the
-  pinned teammate's way out and back. The way is the one he was held up on (`Follower::held_way`),
-  not his plan round the bot. The latch ends once the bot has rested
-  aside and he is still held up, and a teammate giving way is not given
-  way to: held to its ticks, bots on mp_rocket's upper floor gave way to
-  each other and to a crowd for 4 s at a time.
-- A shun is let go, and the plan made again, once the bodies it keeps
-  off have left their spots (`Follower::bodies_in_way`); `stand_aside`'s
-  end clears them with the shun. Kept for `SHUN_TICKS`, the pinned bot in
-  mp_dawnville's nook stood out a guard who had given way. Not while another bot's plan keeps off
-  where this one stood when it was held up (`rounding`): two bots met
-  head-on each walked round the other, let go together and met again all
-  match. Nor while any body stands on the way it was held up
-  on, 160 units along it (`Follower::held_way_taken`): let go as the
-  teammate it met shifted on mp_arnhem's one-wide stair, a bot turned
-  back to him every 5 to 10 ticks for 12 s. A body walking on
-  down the way faster than `BODY_HELD_SPEED` does not count: kept off,
-  bots that met a teammate setting off down that stair turned back the
-  long way round. Past `LET_GO_REACH` (128) from where it was held, a
-  let-go keeps the plan round, as the shun's clock running out does: let
-  go 190 units down mp_arnhem's rise, a bot turned back up it to the
-  stair.
-- The graph has to reach each UO `hq` radio's own floor (`World::nav_goals`).
-  Where the flood leaves none there it starts from the radio, and a level
-  leap onto that floor is tried too (`NavGraph::link_leaps`). Where the
-  spawns do not reach a radio that has nodes, the ways out of its room are
-  walked back (`NavGraph::shut_goals`). Off the graph, the goal maps to the
-  floor under it: mp_berlin's radio at (-2747, 3485, 1056) lies past a
-  36-unit gap, and both sides gathered on the rubble 100 to 170 under it.
-  Four stock radios stay out of reach (`nav_census`'s `SHUT_RADIOS`).
-- A plan starts at the nearest node only where the body's capsule,
-  swept from a step over the feet, reaches it (`straight_sweep`), else at
-  `walkable_start`'s node. The stuck arm's walked start lasts one plan:
-  in mp_cassino's slot at (945, -775, 64) every new goal's plan started
-  past the wall again.
-- A plan begun off the rungs plans again once the body is caught on a
-  ladder short of its first node, unless that node is an end of a climb
-  there (`NavGraph::ladder_ends`). Planned in the air by mp_ship's
-  ladder at x 3354 to a crate 60 off the rungs, a bot climbed and let go
-  of them for it for 90 ticks.
-- A point goal that moves within `RETARGET` keeps its destination node,
-  which can stand across a wall from the goal's own node. Where the path
-  ends there and the body's capsule does not sweep to that node, the
-  follower plans on to it (`Follower::walled_off`). Walked at, documents
-  dropped behind mp_rocket's stair wall held an attacker against it for
-  22 s.
-- A guard keeps its post while the teammates dealt before it stand the
-  spread it was dealt at off (`posts::Held::spread`), not the rule's
-  first spread. Tested against the first, a post dealt at a looser one
-  was dropped the next tick, the pick took the other side of a door, and
-  the guard's goal swapped sides every tick.
-- The deal makes one anchor's post lists a tick (`posts::Posts::waits`):
-  a side whose anchor lacks a list another anchor's build already took
-  the tick for goes unposted that tick. Built all on the first tick, the
-  two 1.1 mp_carentan sites' surveys, outposts and cover lists made one
-  285 M instruction tick a round at 60 bots. A test that deals two new
-  anchors in one tick sees the second side's guards unposted on it.
-  Surveys are made at once: with them waiting too, the bots of a CoD4
-  mp_crash dom flag went up to two ticks at the round's start without
-  their ways in, exposure or posts, and the matches ran about 10% more
-  kills and 15% more bot instructions a tick (16 of 20 seeds, and 15 of
-  18 more).
-- A bot busy for long with a goal that comes before the objective gets no part
-  from the takers' deal (`takers::dealable`): not a tank's driver with a `bas`
-  base left to shell, nor a player's escort. A part goes to the one bot, or the
-  two or three, the objective needs, and stays with him while he lives and
-  `dealable` lets him have it. The side's others hold posts or play as before,
-  so nobody covers for him. Dealt the plant, a driver shells the next base
-  until his ride ends, 90 s (`RIDE_TICKS`) or more, and the breached one stays
-  bare with two guards in its room. In `dom` one player's two escorts could be
-  both takers of a flag. A new goal ranked over the objective needs its line in
-  `dealable`.
-- A side's deal has one want at a time (`takers::bas_case`), and a part
-  whose objective leaves it is gone that tick. In `bas` a charge set on
-  the side's own base turns the want from the plant to the defuse: the
-  planter was dealt as the nearest, so his rank may pick another base, and
-  he walks off a 15 s plant half done. The hold under way therefore goes on
-  without the part (`Bot::uo_target`, `obj.held`). A want that can turn
-  while its taker holds use needs the same.
-- A health item walked to stays picked out to `HEAL_PATH` across
-  (`nearest_pack`'s `held`), past the 1200 a fresh pick takes. Dropped at
-  the same reach, an item on mp_cassino 1200 off, whose way left away from
-  it, went out of reach and back each tick, and the bot paced between it
-  and a noise the other way.
-- A health item whose goal node the body's nearest node does not reach
-  is neither picked nor held (`nearest_pack`). Picked, the plan to one on
-  a mp_foy ledge ended a jump below it, the walk at it off the plan's end
-  fell back every 3.5 s, and `track_heal`, which counts only walked-out
-  ticks, never gave it up.
-- A cover spot is let go at a death (`Cover::end_life`). Kept, the next
-  life walked straight at it from its spawn, keys off the waypoint into a
-  wall, and the server rechecked it as the first spot against the next
-  threat whatever its distance.
-- A held cover spot and the fight's own keys are off the path
-  (`Bot::keys_off`): the walk's stall circle restarts on them and the
-  follower judges no progress (`Follower::keys_off`). Read as stuck, both
-  gave up the edge under way: a cover hold twice made the one jump out of
-  mp_ship's pocket at (5660, -335, 204) dead, and a fight holding its ground gave up one edge every 24
-  ticks, 80% of all give-ups on `ship4`.
-- The pin check (`Follower::way_out`, the CoD1 family's only) leaves out a
-  body lying down, and keeps a look that found no way out for a second for
-  a body that stays within a tenth of a unit. Its runs hold one heading each,
-  and a lying body turns its view only 85 degrees off the way it lies, 55
-  behind the bipod a UO LMG lays it down for: a run past that goes off at
-  the cap, so a bot that lay down to shoot well aside of its way read as
-  pinned with no way out. Each look then runs 84 moves, and it came on every
-  tick: 180 M instructions each at UO mp_rhinevalley's (-1086, -10188, 2217),
-  more than the rest of the bots' work put together.
-- A body on the last point of a walked-out plan has arrived
-  (`Bot::at_goal`): the stall circle restarts there. Its keys jiggle it a
-  few units about the point, which read as stuck, and on mp_ship's crow's
-  nest head the spell's random heading walked it down the hatch. The drop
-  probe there missed the hatch: it feels each octant along its centre
-  line only, where the standing capsule rides the plate's edge across the
-  hatch, and the heading drawn 10 degrees off that line fell through.
-- A climber holds under a still body over its rungs
-  (`Follower::under_hold`), but not under one standing on the ladder's
-  head: that is the bot waiting aside for it (`Follower::ladder_yield`).
-  Each waited on the other until the hold (`RISING_TICKS`) and the wait
-  (`YIELD_HUNG`) ran out on the same tick, and the waiter backed down
-  mp_ship's crow's nest hatch onto the climber and fell to the deck.
-- A drop deeper than a jump off a perch onto a beam's floor over a fall
-  that kills is risky (`NavGraph::mark_risky`, `on_a_beam`). Its walks
-  from 4 units aside all land, so the aside test passed mp_ship's drop
-  from the crow's nest rail onto the spar. Bots that took it slid or
-  jumped off the spar to the deck, and one walking from the head to the
-  rail crossed the hatch and fell down it. Marking every drop off a
-  perch, or every one onto a beam, also caught the rail's drops back
-  onto the head, the ladder's head and slopes elsewhere.
-- A point goal nearer a live frag than the bot, with the frag past the
-  flight's `FLEE_REACH` but within `FLEE_WAIT`, waits for it to go off
-  (`Bot::frag_ahead`), and the body stands for it
-  (`Bot::waits_on_frag`): a bare `Goal::Hold` takes a wander heading.
-  Walked on, a bot on mp_ship's east stair came into the reach, fled,
-  left it a tick later and turned back, and the flight's keys ran it off
-  the stair; a `Hold` with the heading paced the wait's edge.
-- A noise or a remembered spot inside a burning hull's reach is dropped
-  (`Bot::remember`), not held as a goal: the hull's reach turns a point
-  goal inside it into a hold, and a remembered first blast held a bot
-  still for its 9 s of memory.
-- A heard spot holds against another fight's noise until for 2 s its own was
-  never the noise the bot was given (`sight::loudest`, one a tick), unless
-  the other is well nearer or lies on the side a hit just came from
-  (`Bot::retunes`): each goal moved past `RETARGET` plans the way again.
-  Without the hit, a bot shot from 650 behind walked on toward a fight 1000
-  ahead; freed by a hit for any noise, it turned back to that fight at each
-  of its shots. With the newest noise taken, two fights that shot in turns
-  turned a bot round at mp_toujane's ledge at (1310, 1830) 40 times in 12 s,
-  turned climbs round on mp_ship's ladders, and swung a UO tank's route
-  every tick or two, its keys flipping against a wall. A 1.1 and UO `tdm`
-  bot's heard goal went back to a spot it had just left about 6 to 10 times
-  a minute, a CoD2 or CoD4 one's 15.
-- The hold on a heard spot needs the walk's look to go to the other fight
-  (`Bot::glance_at`). With the goal and the look both on the held one, 17%
-  more deaths came from behind in 156 `tdm` and `war` matches (1,301 to
-  1,525, p 0.009), most of them within 400 of the spot, where the bot stands
-  between the two. There the look goes to whichever shot last, at once; a
-  timed glance there got it shot from the fight ahead instead. Letting go of
-  the spot there brought all the turns back.
-- A walker's looks rank in this order: an enemy in sight, which also ends a
-  glance at a noise; the look toward a hit, 1.5 s; the view a run from a
-  frag holds; a pre-aim near a site while the held spot's look runs; the
-  glance (`Bot::glance_at`); the look at the remembered or held spot; a
-  heard step; an escort's watch; any other pre-aim; the side watch; a
-  careful walk in; the contact look. A glance that outlived an enemy turned
-  the view from where he was lost to the old noise. The glance and the spot's
-  look are not under `turn_free`: that gate also drops sprint legs, a fifth
-  of CoD4's glances. The glance stays off jumps and runs off an edge by its
-  own test.
-- A heard spot within 400 of the bot does not move with its fight's shots,
-  and one the body gets nowhere toward ends (`Bot::track_headway`): moved,
-  two men 361 apart sent a bot to and fro over that ledge for 7 s; held, a
-  bot pressed a step on mp_ship at (5201, 4, 414) for 17 s.
-- A point goal that moves on parks the plan and plans again
-  (`RETARGET`). The new plan keeps the progress of the edge the old one
-  was under way on; reset on every replan, a chase never gave up an edge
-  it could not climb.
-- A body on the rungs off the ground sends three to six cmds a tick, bots and
-  the graph's walks alike (`nav::tick_times`). The rungs let go 8 under a
-  ladder's top, and whether the step-up clears the lip depends on the frame
-  length. A walk that steps a ladder some other way proves edges no bot can
-  follow.
-- A plan made on the rungs starts at a ladder's end
-  (`NavGraph::nearest_ladder_end`): a node an edge that is neither jump
-  nor mantle climbs more than a jump from or to. Counted, a CoD4 climber
-  on mp_crash's ladder at (-91, -884, 220) planned from a mantle's foot
-  at (-31, -868, 272), off the ladder's top, and slid on the rungs. Only the ends of the climbs whose foot the
-  body stands over count, where there are any (`NavGraph::ladder_ends`):
-  all counted, a climber at 424 on mp_ship's ladder at (3454, 340) planned
-  from a ledge beside it at the foot of a 56-unit rise, and pressed for
-  it on the rungs while its goal moved. When the plan climbs from there, or from
-  another of the ends around the body, the ladder the body is on, the
-  bot heads for the far end: from mp_ship's foot at (3370, 508, 56) a
-  plan stepped to the foot beside it and up, and the bot climbed down,
-  off and up again.
-- On the rungs a strafe held under a full-rate climb never turns the sideways
-  pace the grab carried in. Only a released key bleeds it, so bots let the
-  key go while the body slides away from the rungs' middle.
-- On the rungs off the ground no fight, cover or look round takes the
-  climb's keys or view (`Bot::think_wander`): the hands are empty there.
-  Fighting, climbers hung 90 up mp_ship's hold ladder and held the bots
-  under them and at its foot.
-- By a ladder's head that a walk leaves down onto a ledge across the
-  shaft (`NavGraph::by_ladder_ledge`), with an enemy in view, the last
-  keys, whatever set them (footwork, cover, a give way, retreat, flight, a
-  duck, a frag's dodge, the route), step no octant where a drop that hurts
-  lies (`BotView::brink`, `keep_off_brink` in `Bot::think`). A body moving
-  at one over `BRAKE_PACE` brakes against its velocity; one drifting at it
-  slower keeps only keys against the drift. Bots strafed, closed in,
-  ducked and dodged off mp_ship's deck at x 3354 and fell past the 320
-  ledges, and keys only let go at the lip slid a run off it. The brink's
-  stop is still the fight's keys (`Bot::fight_left`), so a fight held there
-  is no stall. A back down onto the head's own rungs points at the brink
-  too and may wait out the enemy. Not at every deep ladder head: there the
-  same stop moved 190 of 1120 rows and failed.
-- Anywhere else, the fight's footwork keys on the ground turn off any drop
-  `nav::drop_ahead` reads along their heading, or along the slide off a
-  wall they meet square (`nav::wall_slide`; `turn_footwork` in the driver,
-  `fight::turn_off_drop`): the strafe the other way, else the close-in or
-  back-off alone, else a strafe alone either way. A body drifting over
-  `BRAKE_PACE` more than an octant off the keys at a drop brakes. Only a
-  drop every way stands the body. Zeroing both keys instead left bots
-  standing at lips and more than tripled the ship sets' stalled total. A
-  threshold of a drop that hurts missed runs off mp_ship's slopes launched
-  past a 242 drop to a lethal fall; `drop_ahead` alone missed a run into
-  the wall on the slope's crest at (4228, 348) that slid off its end.
-- A walk up or down more than a step and no more than a jump that passes
-  within a half width of a ladder's box is risky (`NavGraph::over_a_shaft`)
-  when the box's top is level with the walk and its foot a hurting fall
-  under the walk's lower end. The box is the rungs' brush at the shaft's
-  wall and the graph keeps no ladder face, so the test cannot tell a walk
-  across the shaft from one off the head away from it. mp_ship's
-  walks between the decks at 352 and the narrow 320 ledges cross the
-  heads' shafts; stops, turns and strays on them fell into the shaft.
-  Plans go round them.
-- A bot backs down a drop the way `Gait::Creep` walks (`Bot::steer`), not
-  `Gait::Backward`. Re-prove a backed drop with the creep.
-- A bot on a jump edge jumps by the walk's own rule (`nav::PinJump`: two
-  pinned ticks, a bob, or right under the top; no `jump_clear` room test;
-  pinned off its pace toward the top and, on the ground, off the distance
-  moved too) and steers at `NavGraph::aim`. A bot on CoD1 makes no pinned
-  jump where a box traced up from it stops short of the top
-  (`nav::capped_under`): under mp_rocket's ceiling at 442 a bot held up by
-  a body jumped, fell back and spent its jump. Every non-leap jump edge but
-  `link_pockets'` is walked again that way, aimed there
-  (`NavGraph::reprove_jumps`, `nav::as_a_bot`); the pockets' come after
-  the re-proof. A change to the bot's
-  jump goes in `PinJump` or `as_a_bot`, or the bot and the graph part. What a bot's jump adds (no room
-  test, the ramp wait) stays out of the flood's walks: in them it reshapes
-  the graph. A jump edge is run forward whatever its drop, its jump spent
-  too (`Follower::running_off`): only the forward walk jumps, so every
-  jump edge was proved that way. Backed once the jump was made, bots
-  fell short of mp_ship's stairwell drop into a crease beside the stair.
-- A walk edge `link_back` proved only aimed `SIDESTEP` beside its far
-  node keeps that aim (`Edge::aim`): the follower's `edge_holds` walks
-  every edge at `NavGraph::aim`, and a bot steers there
-  (`Follower::walk_aim`). Unaimed, the re-proof walked at the node, pinned
-  on UO mp_rocket's door jamb at (9264, 5854, 208), and every bot gave the
-  edge to the objective up and looped round the upper floor.
-- A leap's top is linked back to its foot by the same standing-start leap
-  where three edges of the graph before the leaps don't already join
-  them (`NavGraph::link_leaps`): `link_back` runs before the leaps and
-  walks, and a walk off a ledge a leap got onto over a low wall meets
-  the wall. UO mp_berlin's ledge at (-3361, 2838, 671) had no way down
-  but beside a tank's parking spot, and bots that leapt on while a tank
-  stood there were penned until it moved. `link_pockets` finds its
-  cut-off nodes without these leaps back: counted, they joined pockets
-  to the main component, and UO mp_foy and mp_kursk lost the 39 and 34
-  nodes that only those pockets' runs found.
-- A jump edge whose bot's jump falls from 2 units either side of its foot
-  or 4 short of it is dropped where walked edges reach its top in three
-  (`NavGraph::drop_shaky_jumps`); one with no way round stays. Kept, the
-  jumps up mp_pavlov's slope at UO landed only from their node, and bots
-  slid back down the face from theirs, one jump edge after another.
-- On CoD1 graphs, a jump edge up more than a step onto a top with less
-  than 0.875 of room over a standing box is dropped
-  (`NavGraph::drop_capped_jumps`). A body pinned on the face takes the
-  jump's step, which stops a unit under the ceiling, so under the top.
-  Kept, bots on mp_rocket's tops at 371, under the ceiling at 442, fell
-  back from 360 about one jump in seven.
-- A point goal is mapped to its node from the floor under it
-  (`Follower`'s `goal_floor`), not from the point: a noise is heard chest
-  high, and `NavGraph::goal_node` weighs height four times. Mapped from
-  the point, a gunshot over UO mp_arnhem's floor sent bots to a dead-end
-  top 113 across and level with the chest, onto it, off it toward the
-  point and back, until the noise was forgotten.
-- A walked edge on one floor whose walk from its foot, 4 units either side
-  of it or 4 short of it falls no more than a step into a pocket it leaves
-  only by a jump is dropped where walked edges reach its top in three
-  (`NavGraph::drop_shaky_walks`); one with no way round stays. Kept, the
-  edges by mp_cassino's roof dent at UO, a unit off its corner, dropped
-  bots that passed the node a few units off into it, fall after fall.
-  Dropping the edges whose walk falls further, off a ledge, raised 1.1
-  mp_ship's `tdm` stalls.
-- A node is not passed early while a walled-in pocket lies within 2 units
-  of the run on from the body and none lies beside the run from the node
-  itself (`Follower::pocket_ahead`): the body closes on the node first. A body that passes a unit off a
-  pocket's tail arrives or falls in by turns, so no walk from it decides.
-  Passed 18 to 21 off, bots turned over mp_cassino's roof dent at UO and
-  fell in. Without the wall test, every dip beside a run counted: the
-  check fired at mp_ship's ladder heads and stairs and raised its `tdm`
-  stalls.
-- A jump edge's top is held for the next edge (`creep_top`, `rest_top`)
-  only once the jump is made (`Follower::jump_made`). Held from the
-  foot's side, bots crept across mp_cassino's roof dent at UO, fell in
-  short of the top and jumped straight up with no key, again and again.
-- A jump edge whose walk on from where the body passed its first node
-  arrives without the jump cues none (`walked_jump`) only while the body
-  closes on the top. Held off for good, a bot on mp_chateau's stair at UO
-  missed the step that walk took and pressed the riser 29 under the top
-  at rest, no jump, until the plan gave up.
-  Nor once `jump_wait` has held the body on the foot
-  (`Follower::held_for_jump`): the walk on ran at the pace the hold took
-  away. Uncued from rest, a bot on mp_ship's stair at (2820, 32, 504)
-  walked off the step and stalled under the top.
-- A bot's move keys built off a heading go through `walk::full_keys`, the
-  larger key at 127. `PM_CmdScale` scales a move by its largest key over its
-  length: on a circle of 127 a diagonal runs at 0.71 of the pace.
-- A body no walk or bot's jump takes to a node near it reads stranded
-  (`Follower::boxed_in`) and asks for a `kill` after 10 s. The mark holds
-  through the resets of a moving goal: cleared by them, it never lasted the
-  10 s in mp_cassino's pit at (876, -784, 64), and the bot pressed its wall
-  75 s.
-- A bot's strand count holds on the rungs and in the air, and resets only
-  on the ground away from a pit: the pit test reads no node off the floor.
-  Reset on each climb, a bot off CoD4 mp_bloc's graph paced a ladder with
-  its ends to itself and never asked for its kill.
-- On CoD2 and CoD4 ladders whose climb presses into the face, a climber
-  more than 8 off the middle of the rungs stops climbing and strafes back
-  to within 2 (`Bot::recentring`). The press follows the grab's normal, so
-  on a slanted face like CoD4 mp_creek's it slides the body off the edge.
-  A climb resumed at 8 slid straight back out.
-  A strafe that moves nothing for `LADDER_HELD_TICKS` ends the pause: in
-  the corner a grab takes at mp_railyard's four turned ladders the middle is
-  10 off and out of reach, and no CoD2 bot got up any of them.
-- On 1.1, 1.5 and UO ladders (no `BotView::tops_out`), a climber climbs
-  over to a waypoint a step below only when the waypoint lies just across
-  the face and within a body's width along it (`Bot::steer`,
-  `OVER_TOP_ALONG`). Without the along test, a bot grabbed at the foot of
-  mp_ship's ladder at (3454, 340) climbed for the deck's next node 75
-  along the face, backed down, and wobbled over the deck at 352 for 2 s.
-  CoD2 and CoD4 ladders top out, so there any waypoint across the face is
-  climbed over, one up to a jump under the body too: a CoD2 bot on the rail
-  21 over the head of mp_matmata's ladder at (3488, 5692) backed off it and
-  fell to the foot. Both rules are CoD4's too: from 6 of 15 nodes, then
-  from all, a CoD4 bot got up mp_crossfire's ladder at (6235, -1254, 14).
-- No pickup side, the middle's either, counts from a floor under a sheet of
-  ground (`pickup_reach`, `nav::under_ground`): an eye there sees the middle
-  from under the terrain. Counted, mp_pavlov's documents in a crack read
-  three sides past the slope's face, and an attacker pressed it 42 s.
-- A plan round avoided edges takes no risky edge (`nav::Search`), a drop or
-  a walk by a gap. One is taken by a plan that avoids nothing, or by the
-  last one, round the dead edges only (`Search::risking`).
-- A* never opens an expanded node again (`Search::closed`). Route noise
-  costs an edge less than the straight line the heuristic reads; reopened,
-  plans across mp_brecourt spent 40 000 expansions on 1 100 nodes and
-  failed with a way there.
-- A bot at rest in the air for 4 ticks sends its tick as a climber's split
-  cmds (`Bot::held`): mp_rocket's crease holds a body under every key in
-  50 ms cmds, retail's too. Rest is read off the speed, not the origin: a
-  slow slide on mp_rhinevalley's slope, split, ran down it off its way.
-- A walk that re-proves an edge from the bot's body sets off at its whole
-  velocity on the ground (`Footing::pace`), z too: up a slope part of the
-  run is in it. Flattened, the walk up mp_pavlov's slope at UO arrived
-  where the bot fell, and mp_ship's dome crest walk landed where the bot
-  flew off.
-- A following bot runs at the graph's 190 units/s. On the ground its keys are
-  cut by the weapon's `moveSpeedScale` (`nav::paced_key`), never on a jump's
-  tick, in the air or on the rungs. A probe that runs the bot's own move
-  holds the same key.
-- `PM_CheckJump` refuses a jump inside 500 ms of the last, and the graph's
-  walks set off on every edge with one to hand. A bot on a jump edge waits on
-  its foot until the jump is ready (`Follower::jump_wait`), and on 1.5 and UO
-  until the jump penalty has run out (`nav::jump_ready`). One already down on
-  the top's floor, nearer the top than the foot, walks on: sent back to a foot
-  level with its top, it walks off the ledge it jumped onto.
-- A plan counts a jump edge down more than a jump at `JUMP_DOWN_COST` (200)
-  over its length: the bot takes it from rest on its foot, one body at a
-  time. Counted at its length, the jump over mp_carentan's stair rail beat
-  the stair for every bot that spawned upstairs, and at 60 bots 6 of 32
-  1.1 `tdm` matches jammed on the landing. mp_ship's lethal falls leaned up
-  with the cost, 31 to 45 over 432 1.1 `tdm` matches (27 better, 39 worse,
-  p 0.088), but it adds no cause of its own: no seed fell in both builds,
-  and traced, both fell from the same causes. A mantle down pays nothing,
-  though a CoD4 bot comes to rest before one too (`Follower::backs_short`);
-  no jam is measured there.
-- A bot that comes onto a jump down more than a jump deep, or onto a
-  deeper drop's top from the drop's own side, faster than
-  `CREEP_TOP_PACE` holds the node (`Follower::rest_top`) and takes the
-  edge from rest. Found not to hold only once in reach, the node was
-  closed on too late: bots slid off mp_ship's stair top past its jump
-  over the rail, and ran off the 320 ledge's lip into the ladder shaft. Only on the node's floor: held from a
-  step under it, bots stood still under mp_dawnville's drop at (-1631,
-  -18295, 92). Not on the head of a ladder whose fall kills: held on
-  mp_ship's crow's nest plate, a bot walked off the nest's rim. Held
-  with the body a step over it, the node is closed on to the node itself
-  (`Follower::stops_on`): let go 6 short, a bot stood on the step 12 over
-  mp_arnhem's stair lip, where the node is not passed.
-- A walk off a drop also arrives by flying past the floor, coming down on
-  another and running back. Taken so at 190 units/s, 80 to 120 units out,
-  bots missed mp_ship's ledges at 480, 415 and 400 and died in the hold.
-  Such a drop is keyed down from its top (`Follower::keyed`,
-  `nav::drop_move`), and re-proved from the body with the same keys
-  (`Gait::Drop`). A run from a live frag takes it at the full pace: keyed,
-  the bot closed on the lip at a third of it, in the blast. In the air off
-  any keyed drop no other key acts: not a fight's, cover's, a frag's, nor a
-  plan's made there (`BotView::down_on`). Keyed only where that walk comes
-  down on the floor first: a drop deeper than 250 holds for a run that
-  lands halfway (mp_ship's 352 to 56 over the crates), and keyed straight
-  down it hurt the bot.
-- A drop that kills the bot at its health costs a plan ten times a risky one
-  (`Search::falls_killing`, `DEATH_COST`), and one on the way no longer holds
-  once it is hurt so far. At the risky price bots at 4 and 6 health took the
-  319 off mp_ship's stern platform (4992, 513, 375): the way round has one
-  risky edge and is 220 to 440 longer. A back down a ladder is no fall
-  (`NavGraph::fall`).
-- A goal that moves in the air off a back down waits for the ladder or the
-  landing. A body backed off a ladder's head meets the rungs four ticks
-  later, and a plan made in between starts at the top: the keys turned round
-  and the bot fell past the rungs.
-- A health item only a risky edge leads to is not picked
-  (`NavGraph::reaches_safely`), as a roam ends at no such node.
-- A walk beside a fall that hurts that falls from 12 units off its line is
-  risky, level or up as well as down (`GAP_ASIDE`): the gaps between
-  mp_ship's crates at 400 and 415. Safer landings on the crates sent more
-  bots over them, and falls there more than doubled until the walks were
-  marked.
-- A body faster than its keys ask for, or running on more than an octant off
-  them, brakes where it would coast over a drop (`brake_at_drop` in the
-  driver). Friction alone slides a run some 20 units, and nodes stand 3 from
-  a lip: bots that stopped or turned there went over. It keeps off a way
-  that leads down, a back down always and a run off unless the fall hurts:
-  braked short of the lip, bots stood at the heads of mp_ship's hull ladders
-  (5240, 425) and (5240, -297), others queued behind them, and stalls rose
-  from 784 to 2817 over 632 matches.
-- A node a drop leaves from that the body flew over and landed past, more
-  than `DROP_PASS` under it and within a step of the next node, is passed
-  only while another body stands on the way back up
-  (`Follower::overshot`). Passed for every runner, mp_arnhem's stair lip
-  moved every run down the stair and twice the matches the narrow pass
-  moves; never passed, a runner walked back up the one-wide stair into
-  the next one coming down, which planned round the long way.
-- A bot comes to rest on a jump edge's foot node itself (`BotView::stop_on`),
-  not 6 short as on a leap's foot: from 5 off, a jump up mp_pavlov's slope
-  fell that the node's walk made. It jumps a jump edge once, as the walks
-  that proved it did, and walks on from where the jump left it
-  (`Follower::took_off`): no second cue, no hold on the foot. Held for a
-  second jump, or jumping again off the ledge it fell back onto, a UO bot on
-  mp_chateau's stair never took the step at 159 the proving walk took after
-  its own jump fell back.
-- A plan whose first node only a jump reaches (`walkable_start`'s jump flag)
-  plans again once the body stands more than a step over where that walk
-  set off (`Follower::start_z`). Held there for the jump instead, a UO bot
-  that jumped out of mp_cassino's roof dent onto the roof waited out the
-  penalty, dropped back off and jumped up again, round and round.
-- Every walk's body moves by the rules `nav::with_rules` set on its thread
-  (`nav::body`). The build, `par_map`'s workers and every server's bot pass
-  set them (CoD2's through its graph's `NavGraph::moving`). A walk that
-  builds its `PlayerState` with `PlayerState::spawn` instead proves the edge
-  under 1.1's rules. A game's own pmove goes in through `nav::with_step`
-  (`nav::WalkStep`); every `player_step` in a walk dispatches to it when one
-  is set. CoD2's (`bots::cod2::Cod2Walk`) is off.
-  CoD4's (`bots::cod4::Cod4Walk`) is off by default, on with `VC_NAV_COD4=1`.
-- The follower pulls its waypoint past grid nodes only along plain edges
-  (`Follower::pull`, `NavGraph::plain_edge`), and the walking view turns at
-  `Skill::walk_turn_deg` only on a plain run and a wander's heading
-  (`Bot::walk_turn`), and where it stands (`Bot::stand_turn`); a stuck
-  spell takes its heading at once. Its pitch comes level at two thirds of
-  that rate on all three (`Bot::pitch_turn`): pmove flattens the forward,
-  so the keys stand. Leave a new
-  edge kind or gait the bot must take as its walk proved it out of both, or
-  the bot meets it off the line and the view the graph proved it on. A view
-  set after the walk's is seen as owned (`Bot::view_owned`); one set before
-  it, as the recall look is, flags itself. Let go, it comes back at
-  `walk_turn_deg` (`Bot::handing_back`), except where the walk needs the view
-  on its path: a jump, a leap, a run off, a ladder, a mantle edge, a UO or
-  CoD4 sprint leg. Taken back in one tick, the crosshair jumped off the enemy onto the
-  path.
-- A slow hand-back once made bots that left cover see the same enemy again
-  and dig back in: on mp_depot `tdm` it shows as `bot_match`'s `held`,
-  `cover hold` and `re-engaged in 10 s` rising, which `stalled` does not
-  count.
-- The driver fills `BotView::drop_ahead` only on the ticks `Bot::reads_drops`
-  names. A new reader in the brain widens it.
-- The graph's cache keys on which submodels clip, and the server rebuilds it
-  once the script's brush links (`GameHost::brush_links`) hold still 2 s
-  (`Server::relink_nav`). A test that runs two gametypes on one map builds
-  two graphs, and one that deletes a brush mid-level waits on a build.
-- A rebuild takes each walk, `settle` and `beside_a_fall_that_hurts` of
-  the map's last build whose recorded box no changed submodel, instance or
-  world copy meets (`nav::memo`, `CollisionWorld::clip_state`). That is a full build's graph only while a
-  memoized call reads nothing but its key (its arguments, `BOB`,
-  `ROOMLESS`) and the collision through the query entry points that call
-  `collision::reach::sweep`. A new input to one of them goes in its
-  `memo::Key`, a new query entry point calls `sweep`, a new movable kind
-  of clip goes in `clip_state`; `nav::memo::tests` (UO) fails on a leak.
-- Every thread answers a sweep it already made from a table
-  (`collision::repeats`), keyed by `trace_shape`'s arguments and the
-  world's stamp. A sweep input that is no argument goes in the key. State
-  that moves an answer is a `Live` or a `LiveList` (`collision::live`),
-  whose writes end in a new stamp.
-- `vcod-server` keeps each graph it builds on disk (`nav::disk`), keyed by
-  the map file's checksum (`CollisionWorld::source`), the static models'
-  content (`CollisionWorld::statics_hash`; the paks hold them, not the map
-  file), the binary's own hash and the in-memory key. A world with no
-  source (`nav_build`, a test that builds its world itself) never reads or
-  writes one, and the library keeps none until `nav::set_disk_cache` names a
-  directory, which only `main.rs` does. A change to the build needs no
-  version bump: a new binary misses every file an old one wrote.
-- The measuring tools' and the tests' graphs (`NAVCACHE=`,
-  `set_disk_cache_by_sources`, `nav::testing::keep_graphs`) are keyed by a
-  hash of the graph code's sources in place of the binary's, so they load
-  into another build. What a game's graph is built by has to be in its list
-  in `crates/server/nav_sources.rs`: a file missing there loads stale graphs
-  into a measurement. What a graph reads beside the map file goes into the
-  key by content: `MantleProbe` hashes its rules, and CoD2's are the stock
-  ones whatever the movement dvars say (`nav::cod2::mantle_rules`).
-- A `ctf` carrier waits round his goal for teammates to bring his flag
-  back, but not when he is his side's only player (`CtfView::alone`): he
-  returns it from anywhere and hunts its carrier. Waiting, two lone
-  carriers each held the other's flag at home for good, and sent to the
-  other's goal they swapped bases.
-- A near miss crouches only a body at rest, under 60 units/s
-  (`Bot::hear_near_miss`); a runner keeps its pace and only its standing
-  watch turns. Crouched on the run, bots under fire slowed in the
-  chokepoints a fight crossed, mp_arnhem's one-wide stair and mp_ship's
-  deck ladders and bow ramp, and the teammates behind them jammed there:
-  over 480 `tdm` matches on 1.1 and UO, stalled bot-ticks went 138 to 645
-  with the duck on, eight matches over 25 against one. None of the stalled
-  bots was ducking in its own window; the jam came from the bots round it.
-- The tick's noises carry a kind (`NoiseKind`), and every reader takes an
-  allow-list of kinds: `loudest` (`BotView::noise`, a goal), the posts'
-  gunfire cue (`cue_at`) and `team::answers` read gunfire and blasts only
-  (`NoiseKind::fight`), `near_miss` reads only a shot's line, and only
-  `heard_step` and the posts' contact cue (`contact_heard`) read steps.
-  Only that cue and the eyes hand-back (`deal_posts_in`, `Bot::sees(eyes::Part::Guard)`: a
-  guard watching a way in turns back to the objective) read a plant or
-  defuse sound (`NoiseKind::Objective`). While the server has a bot, the games
-  record steps and `objective_noises` emits those sounds, whatever
-  `Bot::steps` (the step look) says: the contact cue never reads where an
-  enemy stands. The driver splits the steps and those sounds off before any of them runs
-  (`driver::pass`). A new kind, or a new reader, names the kinds it takes:
-  a footstep read as gunfire sends a side's bots to every footfall and
-  pulls guards back on every enemy walking past.
-- CoD1's `client_think` writes each shot's and rocket's line into the
-  noises `client_events` pushed for the cmd by index (`land_noises`):
-  the n-th loud attack fired takes the n-th noise from the cmd's first.
-  A noise of any other kind the cmd makes (its step) waits in a local
-  and goes on after the pairing, never between: there it takes a shot's
-  line, and the shot after it takes none.
-- A walker's look off its path at a heard step (`Bot::step_look`) runs only
-  where `walk_turn` would turn the view this tick, read ahead of the jump,
-  push off and unpin code that sets its inputs later: never on a jump or
-  leap edge, a leap's or creep's foot, a run off, the rungs, a mantle edge,
-  a seat, a push off, an unpin, a careful crouch, or a UO or CoD4 sprint
-  leg (`sprint_breath` with `SPRINT_ROOM`, `view.sprinting`), never under
-  `RECALL_PACE`, and never past `eyes::glance_cap`. Turned keys there
-  break the edge the walk proved, and never start the sprint. A side
-  watch on the openings beside the path (`eyes::Openings`) runs under the
-  same gate, after the step look.
-- No look turns a walker's keys on narrow footing (`BotView::narrow`,
-  `nav::narrow_footing`: a fall that hurts under the feet or 16 either side
-  of the path, here or 32 along it): not the recall look, a heard step's,
-  an escort's watch, a pushing attacker's pre-aim, the side watch, the walking
-  contact look or a careful walk in. Rekeyed to keep the path, a step
-  look still drifted a bot a few units off mp_ship's 4-unit crow's nest
-  rail, and it fell to the deck. A look already under way where the
-  footing turns narrow ends there: the hand-back takes the path at once,
-  as on a mantle edge, and the driver feels the footing on every
-  hand-back tick (`Bot::reads_footing`). Rekeyed by `walk_turn`, a look
-  started on wide ground handed back onto the beam for 1 to 3 ticks.
-- A wander or spell heading with a drop or hazard it shuns in an octant
-  beside its own runs on its octant's line (`Bot::pick_heading`): the drop probe
-  feels eight lines only, and a spell 18 degrees off one ran a bot off
-  mp_ship's crow's nest spar.
-- The driver probes the walls a heading draw reads only on a tick the
-  think draws (`Bot::reads_walls`, `Bot::reads_watch_walls`), so a gate
-  names every tick that resets a held heading. A post's way in that
-  changed (`GuardPost::approach`) redraws the guard's watch that tick;
-  gated on `heading_ticks` alone, that draw read no walls.
-- A bot's look at its side's contact is asked for only in
-  `think_wander`'s standing and patrol branches (`Bot::still_yaw`) and,
-  for a bot walking to its post or along its lane, in the walk's looks
-  (`Bot::walk_look_yaw`). So its end, once the bot neither stands nor
-  walks in (`Bot::reads_contact`), is read in `Bot::think` itself.
-  `Bot::stands` holds for a plant or defuse (`view.linked`, through
-  `objective_standing`): the look leaves that out by name
-  (`Bot::still_free`).
-- The walk starts a contact look only when it can turn to the cue: within
-  the glance cap and, on a whole-key game, where `eyes::whole_look` gives a
-  yaw (`Bot::walk_look_yaw`'s `glance`). Started first and tested after, a
-  cue out of the cap ran its hold down unseen and then counted as looked
-  at, so the guard never faced it on its post; on CoD4 at level 0, whose
-  cap is under 45, every walking look went that way.
-- `sight::pick_enemy` runs the retarget (an enemy under
-  `RETARGET_RATIO` of the target's range) before the switch to a central
-  newcomer (`eyes::SWITCH_RATIO`, 1.5). The other way round, a newcomer at
-  1.4 times the target's range took the fight from an enemy at 0.3 times
-  it, off the central view.
-- The driver probes the watch walls before the think
-  (`Bot::reads_watch_walls`), and `Bot::stands` can turn on inside it (a
-  retreat set by the body). The `enemy_from` heading draw reads the
-  probe's decision, taken at the think's start (`Bot::from_probed`), not a
-  fresh `stands`: drawn on unprobed walls, a watch can face a wall.
-- On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4: 1.7's
-  wire carries a key's sign alone, `to_cmd4`), a key goes out as its sign
-  times 127, so any strafe beside the forward key runs the body 45 off the
-  view. A view turned 10 off the path rekeys to (127, 22), goes out as
-  (127, 127) and runs the body 35 off the path. There a side watch turns
-  the view exactly `eyes::WHOLE_WATCH_DEG` (45) off, where both keys run
-  the path; a bot whose glance cap is under 45 does not watch; and on the
-  way out and back, under `eyes::WHOLE_FORWARD_DEG` (22.5) off, the
-  forward key goes alone (`eyes::whole_keys`: from any view the whole
-  keys whose 45-degree octant lies nearest the path). No watch starts while
-  another look's view comes back, and a fight, a throw or any other look
-  that takes the view from a watch ends it. A new look that turns a
-  walker's view off its path on such a game keeps to the same rule. The
-  heard step's look and a pushing attacker's pre-aim do
-  (`eyes::whole_look`): exactly 45 off for a target past 22.5 off, along
-  the path for a nearer one, none where the cap is under 45. The recall look's view stands on the multiple of 45 off the
-  path nearest the spot (`eyes::octant_look`). Every hand-back
-  (`walk_turn` while a let-go view comes round, a fight's included) keys
-  whole: rekeyed, (127, -4) went out as a full strafe. A guard's careful
-  walk in looking at its objective and a corner's `walk_turn` still send
-  fractional keys (the CoD4 section says why). A watch tick skips the plain
-  run's `walk_turn`: under 22.5 off its keys are the plain run's (127, 0),
-  and the walk would turn the view a second time at its own rate. That
-  second turn only matters for a skill whose walk turns slower than a look
-  (`walk_turn_deg` under `turn_deg`); every preset turns the walk faster.
-- `Server::test_seed_rng` xors its seed into each later load's script seed
-  (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
-  bot tally draws its own spawns. A call after the load reseeds `rand()`
-  only. From 2026-11-13 to 2026-12-01 the seed missed `holdrand`, and every
-  seed of a tally played one spawn layout.
-- CoD1's lob probe keeps each bot's flights (`server/lob_memo.rs`) under a
-  key of everything a flight reads: the thrower's muzzle, origin, box,
-  velocity and grenade, the clip's links and placements, the base models.
-  A new input to anything it keeps (the arc's world legs, `throw_velocity`,
-  `predict_flight`, the clear test) goes in that key, or a kept flight
-  answers for a world that has moved. A submodel's entity number is not in
-  it: only the map spawn sets one, and a level or restart drops the memo.
-  The bodies, teammates and target are read fresh each ask. Only the last
-  two asks' throws are kept: a still thrower's moving target brings new
-  yaws every tick. A moving UO vehicle changes the placements and drops
-  every bot's flights: on a 60-bot mp_rhinevalley `dom` 383 of 667 asks
-  found the world moved.
-- Every engine's bot asks for a lob (`Bot::wants_lob`) only where the answer
-  is read: before a throw from a body at rest (`at_rest_to_throw`, the
-  check a throw's start makes) or for a held room's wait, and while the frag
-  is in hand. A new reader of `BotView::lob` widens that check. Between
-  probes the last answer stands for 200 ms while the thrower and the
-  target stay near (`Bot::kept_lob`): before a throw only a failed one,
-  and the release is always probed afresh. On CoD1 and CoD2 the release
-  cmd throws the frag, so it leaves on a lob flown from where it is let
-  go. CoD4's leaves `fireDelay` (113 ms for `frag_grenade_mp`) later,
-  along the third cmd's view (cod4-combat.md 10.1): the switch back holds
-  the view until `GRENADE_THROW` ends (`BotView::grenade_leaving`).
-- CoD2's and CoD4's lob probe flies its frag as the missile code does
-  (`grenade::flight`): the frame's step, the 1.5 floor snap, the bounce's
-  mirror scaled by the surface's `parallelBounce` and
-  `perpendicularBounce`, the rest under 20 on a floor. A change to either
-  engine's missile step or `bounce_missile` goes into it too; each
-  engine's `a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it`
-  throws a real frag and the probe's at a wall and compares the bursts. A
-  probe that took the first contact for the burst threw frags that struck
-  cover near their target and rolled back onto their throwers. The trace
-  is the missile's (CoD2's `Combat::missile_world_trace`,
-  `bots::cod4::frag_trace`): the bot world's leaves out the static models,
-  and on mp_pipeline a probe threw under a pipe that dropped the frag back
-  at its thrower. The throw carries the thrower's pace along the toss, as
-  both engines add it (`grenade::launch`): flown from rest, the lobs of
-  two bots on the move on mp_toujane struck a wall and a roof the probe
-  had passed by. The frag must stay out of its radius of the thrower over
-  the whole window it may go off in (`fuse_window`: a CoD4 cook burns an
-  unknown part of the fuse), and the throw is aimed by where the frag
-  first lands on its whole fuse: aimed by the burst, a cooked steep lob
-  that goes off in the air on the way was never thrown, and CoD4 threw a
-  third fewer frags. A smoke's flight ends at its first contact
-  (`Lob::lands`): one flown on rolled into the foe's box. The probe
-  gives a pitch up once its frag can only land out of `LOB_MISS` of the
-  target, by the free arc (`grenade::last_by`), or once it comes within the
-  thrower's radius in the window, and flies only the nearest pitches'
-  neighbours. A change to the step `flight` flies goes into `last_by` too:
-  `the_lob_search_finds_what_every_pitch_flown_whole_finds` compares the
-  two searches. The tick's CoD2 and CoD4 probes share
-  `driver::LOB_TICK_TRACES`, and a bot whose turn comes after it is spent
-  gets no lob that tick: a change that keeps more flights alive spends it
-  faster.
-- A rule for one gametype reads the level's gametype
-  (`BotWorld::spawn_gametype`), not the objective views: a level can drop
-  them for a while. CoD4 `sd` leaves `BotView::sd` unset while a side has
-  no bomb zone and no planted bomb to play (`bots/cod4.rs`), and the
-  board-scored roam, gated first on "no objective view", acted there on 7
-  of 12 `sd.c4` matches (`driver::roams_by_board`).
-- A gunner on a CoD2 or CoD4 mounted gun is off the ground at rest
-  (`EF_TURRET`): any "held in the air" test (`Bot::wedged`, `Bot::held`)
-  reads `BotView::mounted` as it reads `linked`. Without it every CoD2
-  gunner on a target asked for a `kill` after 5 s: all 18 brain kills in
-  96 `tdm` matches.
-- CoD2's and CoD4's frag is offhand: letting its key go throws it, and
-  nothing puts it back (`BotView::frag_put_back` is CoD1's alone). A brain
-  rule that ends a throw by the switch back throws the frag wherever the
-  view is. So a CoD2 throw turned away is looked for all round
-  (`grenade::away`, `BotWorld::FANS_AWAY`): straight up and behind with no
-  probe it came back off a wall or a roof, and all 12 own frags in 144
-  `tdm` matches were such throws. The probe there reads the other bodies'
-  own boxes, not the grown ones. It leaves only once the view is on that
-  throw, in twice `AWAY_TICKS` counted from the turn: a held CoD2 frag
-  does not go off, and in one `AWAY_TICKS`, partly spent on a blocked lob,
-  25 of 447 left off it, one onto its thrower. A cooking frag (CoD4's,
-  UO's: `grenade_cooks`) has no fuse left for a turn away: sending it up
-  and behind after the wait took CoD4's own frags in 96 `c4.war` matches
-  from 8 to 13.
-- A steep lob hangs over `FLEE_HEIGHT` for most of its fuse, so a frag the
-  bot threw is out of `BotView::frag_near` while the bot walks to where it
-  will land. The brain keeps its own (`Bot::mark_own_frag`) for 4 s.
-- A run from a live frag keeps to the graph's way out of its reach
-  (`Goal::Clear`, `NavGraph::way_out`), past the frag from a dead end, and
-  `Bot::flee` keeps the walk's own keys. Run straight away from the frag,
-  a bot in a corner pressed at the wall until it went off: 921 of the
-  4,279 bots another's frag killed in 208 CoD2 matches had stood so for
-  0.6 s. Put at 3,142 random spots on four CoD2 maps with a frag of its
-  own in sight, one bot died at 51 on the old keys and at 13 on these.
-  (1,745 runs that had each ended in a death in those matches, run again,
-  killed it 827 and 269 times. They cannot show a run the old keys
-  survived and these do not.) A mantle counts as two seconds on the way
-  out: with none counted it was 373 of the 1,745.
-- The way out ends clear of every live frag the bot has
-  (`BotView::frags`), not only of the nearest, and stays while it does.
-  Planned round the nearest alone, it ended by the second frag, and the
-  bot turned round each time the other became the nearer: with two frags
-  164 died of 1,585, more than the 143 on the old keys, and 37 so. A bot
-  that every blast spares already runs through none and stands where there
-  is no other way (`Goal::spared`).
-- A bot has another's frag from the tick it notices it (`notices_frag`)
-  until that one goes off, or lies past 528 units across (`FLEE_WAIT`) or
-  160 up or down (`FLEE_HEIGHT`), and only where it last saw it
-  (`Bot::keep_frags`). Nothing may tell it of one it never noticed, one a
-  killed thrower dropped included, nor where one rolls out of its sight,
-  its own as little as another's. With no memory the view, turned along the
-  way out, lost the frag within a few ticks, and the bot went back to its
-  own goal in the blast. Put at 3,152 random spots on four CoD2 maps with
-  another's frag in sight, 694 bots were inside its blast as it went off,
-  for 434 on the old keys and 151 with the memory. A bench of the bot's own
-  frags shows none of this.
-- The server has to plan by the same frags the brain runs from, so the
-  driver marks the bot's own one in the view (`Bot::mark_own_frag`).
-  Planned without it, the run kept to the way on to the enemy, under the
-  frag, and own frags killed 43 bots for 6 in 64 `crowd.2` matches. Nor
-  may a rule that stands the body still outrank the run (`Bot::stands`).
-- A dead bot leaves the respawn alone until its own frag has gone off
-  (`Bot::own_frag`, set too by a death with a live frag up, which drops
-  it). The spawn the script picks may lie beside it: 13 of the 15 bots
-  their own frag killed in those matches had come back by it with under a
-  second left.
-- A throw may begin with the hands empty, on the way down from a CoD2
-  climb, so the gun to go back to is then the one put away (`Bot::rifle`).
-  Left at weapon 0 the brain went on asking for the frag in hand, and the
-  bot threw every one it had, unaimed.
+- The per-tick driver (`bots::driver::step`) touches the game only through
+  `BotWorld`, one call per point of the tick: a call moved across another
+  moves rand draws, the enemy cache and the plan budget. A per-game step goes
+  in a hook (`feel`, `pre_route`, `routed`, `pre_think`, `keeps_alive`, `cmd`,
+  `tick_done`), not in `step`.
+- After a yell the script's menu loop loses any menu answer for 2 s
+  (cod11-quick-chat.md 5): a new `mr` of a bot's asks
+  `yell::Gate::holds_menus` first, as its menu answers and team moves do.
+- An item or spot in a hazard is no goal (`ScriptRuntime::in_hazard`): a goal
+  off the graph is walked to in a straight line from the last node.
+- A bot held up in a queue gives way to the one behind it too (`give_way`).
+  Leave it in, and build no ordered queue in its place: both were measured,
+  with more lethal falls and more jams.
+- The deal makes one anchor's post lists a tick (`posts::Posts::waits`): a
+  test that deals two new anchors in one tick sees the second side's guards
+  unposted. Surveys are made at once: made to wait, they left a side without
+  its ways in and posts at the round's start.
+- A goal ranked over the objective needs its line in `takers::dealable`, or a
+  bot that will not play its part is dealt one. A want that can turn while its
+  taker holds use lets the hold run on without the part (`Bot::uo_target`).
+- A walker's looks rank: an enemy in sight; a hit; the view a run from a frag
+  holds; a pre-aim near a site while the held spot's look runs; the glance at
+  another fight; the remembered or held spot; a heard step; an escort's
+  watch; any other pre-aim; the side watch; a careful walk in; the contact.
+- A look turns a walker's view only where `walk_turn` would turn it that tick:
+  not on a jump, leap, ladder or mantle edge, a run off, a sprint leg or in a
+  seat, nor on narrow footing (`BotView::narrow`). Turned keys there break the
+  edge the walk proved.
+- On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4) a strafe
+  beside the forward key runs the body 45 off the view. A walker's look there
+  goes through `eyes::whole_look` or `eyes::octant_look`, its keys through
+  `eyes::whole_keys`. The careful walk in and a corner's `walk_turn` stay
+  fractional: keyed whole, bots stalled more.
+- A new edge kind or gait stays out of `NavGraph::plain_edge` and
+  `Bot::walk_turn`, or the bot meets it off the line and the view the graph
+  proved it on. A view set before the walk's flags itself as owned
+  (`Bot::view_owned`); one set after it is seen as owned.
+- A bot jumps on a jump edge by the walk's own rule (`nav::PinJump`), and the
+  graph walks its jump edges again that way (`NavGraph::reprove_jumps`,
+  `nav::as_a_bot`): a change to the jump goes there, or bot and graph part.
+  What only a bot's jump has stays out of the flood's walks.
+- A backed drop is proved with `Gait::Creep`, as the bot backs, not with
+  `Gait::Backward`.
+- Move keys built off a heading go through `walk::full_keys`: `PM_CmdScale`
+  scales by the largest key, so keys on a circle of 127 run a diagonal at 0.71.
+- The fight's footwork turns off any drop `nav::drop_ahead` reads, not only
+  one that hurts (`turn_footwork`): that threshold missed runs off slopes. It
+  turns the keys: zeroed, bots stood still at every lip.
+- Every walk moves by the rules and the step set on its thread
+  (`nav::with_rules`, `nav::with_step`). A walk that builds its body with
+  `PlayerState::spawn` instead proves the edge under 1.1's rules. CoD2's step
+  (`Cod2Walk`) is off, CoD4's (`Cod4Walk`) runs with `VC_NAV_COD4=1`.
+- The driver fills a probe's field of `BotView` only on the ticks its gate
+  names (`Bot::reads_drops`, `reads_walls`, `reads_watch_walls`,
+  `reads_footing`, `wants_lob`). A new reader widens the gate.
+- The server builds the graph again once the script's brush links hold still
+  2 s (`Server::relink_nav`): a test that runs two gametypes on one map or
+  breaches a `bas` base waits for a second build.
+- A rebuild takes walks from the last build (`nav::memo`). A new input to a
+  memoized call goes in its `memo::Key`, a new query entry point calls
+  `collision::reach::sweep`, a new movable kind of clip goes in `clip_state`.
+- Each thread answers a sweep it already made from a table
+  (`collision::repeats`): a sweep input that is no argument of `trace_shape`
+  goes in the key, state that moves an answer is a `Live` or a `LiveList`.
+- `crates/server/nav_sources.rs` lists what each game's graph is built by. A
+  file missing there loads stale graphs into a measurement (`NAVCACHE=`,
+  `nav::testing::keep_graphs`). What a graph reads beside the map file goes
+  into the key by content. The server's files (`nav::disk`) are keyed by the
+  binary too and need no version bump.
+- A near miss crouches only a body at rest (`Bot::hear_near_miss`): crouched on
+  the run, bots under fire jammed the teammates behind them.
+- Each reader of the tick's noises names the `NoiseKind`s it takes. A footstep
+  read as gunfire sends a side's bots to every footfall.
+- `Server::test_seed_rng` goes before the load, whose script seed (`holdrand`,
+  the spawn picks) takes it too. After the load it seeds `rand()` only.
+- CoD1's lob probe keeps a bot's flights (`server/lob_memo.rs`): a new input
+  to the arc, `throw_velocity`, `predict_flight` or the clear test goes in
+  that key.
+- A change to CoD2's or CoD4's missile step or `bounce_missile` goes into the
+  bots' `grenade::flight` and its shortcut `grenade::last_by`. Each engine's
+  `a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it` compares the two.
+- A rule for one gametype reads `BotWorld::spawn_gametype`, not the objective
+  views: a level can drop those for a while (`driver::roams_by_board`).
+- A gunner on a CoD2 or CoD4 mounted gun is off the ground at rest: a test for
+  a body held in the air reads `BotView::mounted` as it reads `linked`.
+- CoD2's and CoD4's frag is offhand: its key let go throws it
+  (`BotView::frag_put_back` is CoD1's alone). A rule that ends a throw by the
+  switch back throws the frag wherever the view is: turn it away
+  (`grenade::away`). A cooking one has no time for that and goes on its line.
+- The server plans by the frags the brain runs from, so the driver marks the
+  bot's own one in the view (`Bot::mark_own_frag`). No rule that stands the
+  body still outranks the run, and nothing tells a bot of a frag it never
+  noticed (`Bot::keep_frags`).
 
 ## CoD1 1.1 and 1.5
 
@@ -1775,183 +1033,18 @@ otherwise.
 
 ### UO bots
 
-- A bot sprints only along `Follower::straight_run`: level straights
-  that turn under 25 degrees into each other, no jump, leap or risky edge.
-  A straight under two grid steps, a jog to a parallel lane, is not judged:
-  judged, it read as a 45 degree corner once 240 units ran before it.
-  A sprint takes no weapon scale, so the graph's 190 is 304 there; a sharp
-  turn or a drop at that pace was never proved. The one sprint decision is
-  `Bot::is_sprint_leg`.
-- `bas` breaches delete a base's walls, so a bot test on a `bas` map runs a
-  second graph build.
-- The move lets a standing body into mp_cassino's ledge patch where no
-  body box fits in place, and laid down there it never rises again. Every
-  way a standing bot goes down passes `Bot::no_rise` (`BotView::stand_room`
-  clear or not): the stance keys and the LMG's prone deploy, which goes
-  down through the sight button. Without it, the deploy held a bot prone
-  on the ledge for 77 s.
-- The graph is built without the vehicles, and a vehicle's move does not
-  rebuild it. Once one holds still 20 ticks its nodes are blocked for the
-  followers (`Server::park_vehicles`, `Follower::blocked`), and a bot
-  hemmed in by them reads as stranded. A test that parks a vehicle by
-  hand waits those ticks before the bots see it.
-- A guard post on a node the guard's follower keeps off
-  (`BotWorld::blocked_nodes`: under a parked hull, or in a burning one's
-  reach) is neither dealt nor kept (`posts::assign`'s `covered`). Dealt
-  one under a hull, the follower walked to the clear node nearest it and
-  at the post from there into the hull, up to the 20 s a post goes
-  unreached.
-- A pen (`Follower::penned`) holds through a found plan that starts
-  inside it, until the body passes a node outside it, a plan starts
-  outside it, the blocked set changes or the goal holds (`Follower`'s
-  `Pen`). Cleared by any found plan, it lasted only until an exit's dead
-  edge ran out, short of the 10 s a stranded bot waits for its `kill`,
-  and a rider let out in front of a parked tank's nose on mp_kharkov
-  pressed the hull 51 s.
-- A stranded bot gets into a vehicle in its press's reach whatever its
-  rest after a ride and its objective (`Bot::way_out`). An exit lands
-  where the engine finds room beside the hull, which can be a pocket the
-  parked hull itself closes, and the rest kept the bot out of it: on
-  mp_berlin a rider let out between a tank and the rubble at
-  (-1143, 2872, 449) stood there to its `kill`, and one let out between
-  two tanks in `sd`, whose one-life rounds send no `kill`, stood 167 s.
-  A second try waits out the strand's ticks (`WAY_OUT_REST`), or a bot
-  let out into the same pocket again never came to its `kill`. The wait
-  counts stranded ticks only: a tank left rolling is read as a pen once
-  it has parked, and counted from the exit the second ride came first.
-  A ride that got the hull clear leaves two ticks of it: the first tick
-  on foot still reads the old pen, and with none the bot got back in.
-  The ride out roams and ends once the hull is `PROGRESS` off: a jeep's
-  route to an objective its hull cannot reach ended in the pocket on
-  mp_kharkov, and the bot got in and out of it on the spot every 12 s.
-  Not inside a burning hull's reach: the wreck's nodes and the bot's own
-  parked tank read as a pen for two ticks on mp_cassino, and the bot
-  running from the wreck got back into the tank and died with it.
-- The vehicle a bot walks to board stays in its `BotView::vehicles`
-  past the 900 a pick reaches (`Server::bot_vehicle_views`), until
-  another comes within the reach. Dropped at 900, a walk that set off
-  away from it swapped the bot's goal with another spot every second.
-- A roam's node takes the box of the hull's half length (`roam_node`,
-  `HullSize::long`): one with the hard fit only ended routes in pockets
-  and by the map's edge, where the next roam turned the hull round
-  against the walls.
-- A vehicle driver hunts a lost enemy's spot itself, never the vantage
-  over it (`Bot::hunts_vantage`): the vantage is a walker's node 160 to
-  480 across from the spot, and an enemy coming in and out of sight
-  swung a driver's goal between him and it, past `RETARGET` each way.
-- A hull passes its route's nodes from 110 (`PASS`), out of a body's
-  64-unit `arrived`: a driver is at its goal when the drive route runs
-  out, never by `arrived`. A rider's counters (`Rider`) carry across a
-  seat change.
-- A tank's yaw rate ramps: a turn in place keyed at speed brakes and
-  swings its spin round first, so a stall window opened then reads an
-  open turn as a wedge. `Bot::drive` judges it from where the hull
-  stops, out of contact.
-- In contact a wedged hull bounces, so its speed never settles: a stall
-  window reopened while it rolls there never closed, and the turns sat to
-  the contact back-off. A tank in contact is judged over its ticks of
-  contact instead, whatever its keys, and the contact back-off counts from where
-  the last back-off ended. The hull's clock runs on through a back-off
-  that grinds; read whole, the next back-off came at once, never trying
-  the turn. A turn blocked again after a
-  back-off that made no ground in contact gets the driver out: backed
-  off again, the riders sat to the 5 s of contact.
-- A tank's turn in place starts past 50 degrees off its waypoint
-  (`TURN_IN_PLACE`) and ends inside 30 (`TURN_IN_PLACE_END`). With one
-  edge, a hull that coasted into a wall as its turn began sat on it: the
-  wall bounced the nose back across, and the keys flipped between the
-  turn and a drive into the wall every 10 to 20 ticks. The coast is
-  not a brake to add: a tank with its throttle let go already slows at
-  its full `accel` (the physics' `targets`), so no key stops it sooner.
-- A tank driven into a face backs off steered, and its far end can
-  swing into the walls beside it: the contact runs on through the
-  back-off, and the next contact back-off, counted from its end, comes
-  after the riders' 5 s exit. A straight back-off was measured and not
-  kept. Every probe sweeps every think
-  whichever way the hull moves, and a hull whose two passes strike faces
-  on opposite corners keeps its committed pose under every key.
-- A hull with no room for the box of its half length where it stands
-  plans first with the nodes behind it within `LOOK_AHEAD` shut out
-  (`plan_route`'s `behind`). Set off behind, it turned in place in
-  mp_cassino's lane and on its raised road against the walls to the 5 s
-  of contact. Backing to a waypoint behind,
-  steered by the back, a look-ahead cut short at a bend, and braking into
-  bends at speed were measured and not kept; the braking moved a seeded
-  mp_cassino match into the roof dent fall. Measured
-  again later, the braking, a brake on tight nodes ahead and a shut-out
-  widened to 50 degrees off the nose cut no contact clocks.
-- A hull whose probe strikes an underside (normal straight down) stands
-  dead under every key: `collide` puts back the committed pose and
-  velocity and pushes along the normal only. The fit's box (18 to 66
-  over a node) does not reach what a pitched hull's probes reach, so
-  mp_cassino's hill under a building's overhang holds tanks that leave
-  their route for it. The suspension's wheel
-  ray starts 100 over the wheel: a wheel under an overhang lower than
-  that reads its top as ground, and the tilt it eases toward lifts that
-  side's probes into the underside every think. Routes that refuse the
-  edges where a tilted hull's probes strike from above cut no clocks:
-  the hulls reached the hill off their route.
-- A node with no room for the full half width costs `TIGHT_STEPS` to
-  enter, so a route into a corridor of them takes the fewest: on
-  mp_cassino's raised road, where no x has room for the hull, that is a
-  diagonal into the corridor's mouth, and the hull entered at 45 degrees
-  and ground there to the 5 s of contact. A further cost on a node with
-  two or more such neighbours, `CORRIDOR_STEPS` (held), cut the road's
-  clocks but no stalls and is not merged.
-- A roam's drive route keeps to the nodes with room for the full half
-  width as far as they go, and a route short of its goal ends where that
-  room does (`plan_route`); a route that reaches its goal is unchanged.
-  Searching the roomy nodes first for every goal cut more clocks but
-  doubled the worst drive-plan tick on mp_kharkov, and cutting a roam
-  short instead left it ending within `PASS` and planning again each tick,
-  the hull sitting still. mp_cassino's lane from (3024, -719) to (2736,
-  -429) has room for the hard fit only, a wall on one side and a parapet
-  on the other: hulls sent down it on a roam or toward a spot past it
-  struck at its first bend, by (2850, -550), and the next goal behind
-  turned them round between the walls to the 5 s of contact.
-- UO's friendly fire is on in every stock gametype: UO's `default_mp.cfg`
-  sets `scr_friendlyfire 1`, and `_teams.gsc`'s `"0"` applies only to an
-  empty cvar (coduo-vehicles.md 13.10). A tank's shell takes the teammates
-  within its splash with the enemy, so a driver holds the gun while one
-  stands within the splash of the shell's path, not only round its end
-  (`Server::friend_in_shell_splash`): a shell grazing a slope a degree
-  lower than the traced line burst 185 units out on mp_berlin, by a
-  teammate the line passed over.
-- A tank driver sees from the chase camera, and the shell leaves the
-  muzzle, lower and ahead of it: a clear view of an enemy is no clear line
-  for the shell. A driver fires at a hull when the shell's path meets it
-  (`ArmorView::shell_on`) and at an enemy on foot when the path strikes
-  him or the blast could hurt him (`SeatView::shell_on`). On the gun's yaw
-  alone, a fifth of the shells at enemies on foot burst on the world short
-  of the splash. The distance alone is no test either: a shell into the
-  low wall he looks over bursts within the splash and takes nothing off
-  him, so the burst needs a line to him (`combat::can_damage`).
-- A turret's yaw (`angles2[1]`) and its gunner's (`origin2[1]`) are kept in
-  the hull's own frame (coduo-vehicles.md 2). Added to the hull's yaw they
-  give the gun's world yaw on level ground only: on a hull tilted 20 degrees
-  the sum is 4 to 5 degrees off, past what a bot fires at (`LAID_DEG`), and
-  a driver sat silent with his shell's line on an enemy tank. Turn the gun
-  out of the hull's frame (`Physics::world_yaw`).
-- A tank's driver holds for a shot at enemies on one clock
-  (`Rider::silent`), however many the gun goes after in it, and only a shell
-  that leaves starts it again. A clock a target began again with each change
-  of target, and a teammate in the line or a trigger held while the gun
-  reloads (`SeatView::loaded`) counted on none. Once the hull has moved, a line on an enemy starts a new
-  hold, or he drives past enemies he could shell. With a `bas` base in shot
-  the driver's goal is where he stands, so the end of a hold there got him
-  out of the tank: the gun goes to the base instead. The base counts on a
-  clock of its own (`Rider::base_silent`), or the time spent on it is taken
-  from the next enemy and the driver gets out in front of him.
-  Stock `tank_capture_think` holds the other side's tank 15 s for its new
-  driver, and that silence is right.
-- A launcher's hip cone barely closes on the move: UO's bazooka adds 2.3
-  a second for the keys and decays by 2.5, and drawing it opens the cone to
-  its 12 degrees. Level ground meets that edge inside the rocket's splash,
-  so a bot that walked until the cone was clear walked up to the tank
-  without a shot. Whether to stand for a rocket is read off the settled
-  cone (`ArmorView::rest_clear`), whether to fire off the cone as it is
-  (`ArmorView::muzzle_clear`). Nothing ends the stand but the shot, so the
-  bot takes it only with no teammate in the rocket's line.
+- A standing body can stand where no box fits, and laid down there it never
+  rises: every way a bot goes down passes `Bot::no_rise`, the LMG's prone
+  deploy through the sight button included.
+- The graph is built without the vehicles. One that holds still 20 ticks
+  blocks its nodes (`Server::park_vehicles`): a test that parks one by hand
+  waits those ticks.
+- Friendly fire is on in every stock gametype: UO's `default_mp.cfg` sets
+  `scr_friendlyfire 1`, and `_teams.gsc`'s `"0"` applies only to an empty cvar
+  (coduo-vehicles.md 13.10).
+- A turret's yaw (`angles2[1]`) and its gunner's (`origin2[1]`) are in the
+  hull's own frame (coduo-vehicles.md 2). Turn the gun out of it with
+  `Physics::world_yaw`: added to the hull's yaw it is degrees off on a slope.
 
 ## CoD2 1.3
 
@@ -2049,29 +1142,6 @@ otherwise.
   weapon's tags exist only once the gun is placed, after the view
   effects, so `cod2_client` spawns the view's flash and brass in its
   `view` step, not with the other effects (cod2-efx.md 6.8).
-
-### CoD2 bots
-
-- A CoD2 bot's jump at a `MANTLE_OVER` wall is a mantle past the top, as
-  on CoD4 ([CoD4 bots](#cod4-bots)), and the graph's jump edges cannot say
-  so: 644 of the 13,316 up more than a step, on 14 of the 15 stock maps,
-  carry the body over (`mantle_walk` along each). `BotWorld::climbing`
-  tells the follower of the climb, so it plans again from behind the wall
-  (`Follower::carried_over`). Without it a bot on mp_burgundy climbed the
-  wall at (-188, 2304, 40) to and fro for its top, 13 s in `tdm`. A goal on
-  such a top still sends it to and fro: the next plan takes the jump edge up
-  the wall's back. Avoiding the edge there (`Follower::avoid_edge`) left 154
-  of 161 loops over the 644 edges, avoiding every jump edge onto the top 131.
-- The jump key of a CoD2 mantle edge goes down in the air only before the
-  edge's climb (`Cod2Bots::cmd`, `Follower::mantle_climbed`). The climb
-  over lets a body down in the air past the edge's node; it turns back for
-  the node there, and pmove offers it the wall's back. Pressed from the
-  ground alone, 23 of mp_rhine's 918 mantle edges were never climbed: pmove
-  offers those only to a body in the air. It stays up while the bot's keys
-  are off the path (`Bot::keys_off`) or a frag is up: on mp_toujane a bot in
-  a fight held the back key under the ledge at (1539, 1696, 66), climbed it
-  and came off backwards six times in 5 s.
-- The walk rules (`Cod2Walk`) are under [Bots](#bots) in All games.
 
 ## CoD4 1.7
 
@@ -2302,76 +1372,14 @@ otherwise.
 
 ### CoD4 bots
 
-- A CoD4 nav graph clips the brush entities standing once the level has run a
+- A CoD4 graph clips the brush entities that stand once the level has run a
   frame (`nav::cod4::BrushedClip`), and its cache key carries their set. A
-  level on the same map keeps the world and graph only while that set reads
-  the same after its first frame: another gametype rebuilds them. A test's
-  `bot_world(.., Vec::new())` and `nav_build` clip the clip map alone.
-- The graph floods on into each stock objective trigger (`koth` radio,
-  `dom` flag, bomb zones, `sab` bomb) its spawns' flood left without a
-  node (`World::nav_goals`, `NavGraph::flood_goals`); `link_pockets`
-  joins that floor and `walk_into` walks its way out back in. mp_bloc's
-  radio room opens only by a door off every lattice line, and without it
-  the stand fell outside the room's wall.
-- A jump edge adds 64 to a plan (`BotWorld::JUMP_COST`): at 0, `dom` and
-  `koth` bots stalled on runs of jump edges they jumped from rest and
-  fell back from.
-- Jump edges stay as CoD1's walks prove them. Walked again under 1.7's
-  pmove and dropped where it missed, the spawns stayed joined, but bots
-  stalled by the dropped edges: 276 to 920 stalled bot-ticks over the
-  census.
-- A CoD4 cmd's move keys go out whole (`to_cmd4`, the wire's sign), so keys
-  the brain mixes off its view run a multiple of 45 degrees from it.
-  Sent as signs, (127, -30) ran bots 32 degrees off their path and off
-  mp_overgrown's slope, 105 stalled bot-ticks in one match. Keying the
-  walk's turned views whole was measured and held, because the census's
-  stalls rose. Measured one look at a time over the census (360 matches),
-  the recall look and every hand-back keyed whole cut stalled bot-ticks
-  (195 to 35 and to 39 alone, to 52 together as kept) with no measure
-  worse match by match. The careful walk in raised them to 354 and leaned
-  worse on deaths over kills (29 better, 49 worse matches against the
-  narrow-footing fix alone), and every
-  `walk_turn` keyed whole, corners included, to 440: those two stay
-  fractional.
-- 1.7's `kill` wants `sv_cheats`, so a CoD4 bot held in a crease leaves
-  through the team menu (`BotWorld::respawn`): `spectator`, then its team
-  once the level has it spectating. The stock menu thread waits on one
-  `menuresponse` at a time, and a second `mr` in the same frame is lost.
-  After a yell of the bot's own these answers wait (All games, "Bots"),
-  40 frames here. A bot that comes free or dies meanwhile no longer
-  leaves (`Cod4Bots::take_rejoins`).
-  A dry bot's `kill` still goes out and is refused. mp_strike's crease at
-  (-1763.1, -905.7, 22.0) holds a body on retail too. Each such respawn
-  adds a suicide.
-- A CoD4 bot on a mantle edge runs at the probe's landing until it stands
-  within `MANTLE_LANDED` of it, flat, and up within `STEPSIZE` of its
-  height (`mantle_landed`). Under a thin lip the foot is already near
-  flat: on mp_carentan's wall at (1071, 155, 27..68) a flat test alone
-  sent a bot at the foot at the node over its head, not into the face.
-  The height test moves 1014 of the census's 1260 matches.
-- A CoD4 bot's jump at a `MANTLE_OVER` wall is a mantle, and whether it
-  ends on the top or on the floor behind turns on a few units along the
-  wall: mp_bloc's at (2212, -6672, 35) alternates every 20 or so. The
-  graph's jump edges onto such a top cannot say which; a climb that left
-  the body past the top and under it plans again from there
-  (`Follower::carried_over`).
-- A CoD4 bot held at rest in the air jumps when pmove offers a mantle
-  (`BotView::climb_offered`, the mantle hint). mp_citystreets' curb pin
-  at (4735.4, 612.6, -3.6) holds a body under every move key, on retail
-  too, and lets it go only up the mantle north of it. Its
-  `groundEntityNum` reads 1023, `ENTITYNUM_NONE`: the body is off the
-  ground.
-- A CoD4 sprint runs on after its key comes up and ends on a fresh press
-  (`cod4-pmove.md` 11.1), so `bots::cod4::sprint_key` holds the key to
-  start one, lets it up while it runs and presses it to end it. Held
-  through, as UO's key is, it ends no sprint at the run's tail or on
-  sight of an enemy. The ask holds only with the forward key alone: keys
-  go whole, so a strafe beside it runs at full. The decision is UO's
-  (`Bot::is_sprint_leg`, `BotView::breath`); a gun lowered for the
-  sprint reads busy for its `sprintOutTime` (`gun_busy`), so the trigger
-  waits for it.
-- The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
-  All games.
+  test's `bot_world(.., Vec::new())` and `nav_build` clip the clip map alone.
+- Jump edges stay as CoD1's walks prove them: walked again under 1.7's pmove
+  and dropped where it missed, bots stalled by the dropped ones.
+- 1.7's `kill` wants `sv_cheats`, so a bot held in a crease leaves through the
+  team menu (`BotWorld::respawn`). The menu thread waits on one `menuresponse`
+  at a time: a second `mr` in one frame is lost.
 
 ### CoD4 tests
 

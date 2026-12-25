@@ -1,12 +1,20 @@
 //	The order threads woken from inside one client packet run in: the
 //	`menuresponse` waiters a `mr` wakes, the level waiter a `kill`'s
-//	`Callback_PlayerKilled` wakes, and the threads that callback starts,
-//	when two commands ride one packet (docs/research/cod11-gsc-language.md,
-//	"The packet pass"). One plain `--net-probe` client sends the commands
-//	in pairs with one `--probe-say` time each. Every line carries
-//	`getTime()` and the last time a ticker, queued a frame earlier, ran.
-//	A second client sending the same commands at the same moments puts two
-//	packets in one frame. See this directory's README.md, "probe_threadorder".
+//	`Callback_PlayerKilled` wakes, and the threads that callback starts, when
+//	two commands ride one packet (docs/research/cod11-gsc-language.md, "The
+//	packet pass"). One plain `--net-probe` client sends the commands in pairs
+//	with one `--probe-say` time each. Every line carries `getTime()` and the
+//	last time a ticker, queued a frame earlier, ran. A second client sending
+//	the same commands at the same moments puts two packets in one frame.
+//
+//	Run: PROBE_SECS=45, mp_pavlov. 8 s later one client, --probe-secs 24,
+//	with a --probe-say "<s>:<line>" each: 6 `mr {sid} 0 a`; 9 `mr {sid} 0 b`
+//	and `kill`; 12 `kill` and `mr {sid} 0 c`; 15 `mr {sid} 0 d` and `mr {sid}
+//	0 e`.
+//
+//	The -pair logs: PROBE_SECS=70, two clients started together, --probe-secs
+//	53, a `kill` at 6 + 3 k s on one and at 6 + 3.017 k s on the other for k
+//	0 to 14, so that some rounds put both packets in one frame.
 
 main()
 {

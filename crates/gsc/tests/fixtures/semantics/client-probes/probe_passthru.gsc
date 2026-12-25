@@ -1,10 +1,14 @@
-//	Rifle-round pass-through. Under probe_teleport 1 on mp_carentan it puts the
-//	lower-numbered axis player on probe_bump's flat brush floor, the other 100
-//	units behind it along +x, and every allied player 200 units in front along -x,
-//	all facing +x, once per spawn. Every damage callback is logged with the
-//	frame's time, the victim, the damage and where it landed, ahead of dm's
-//	own. Run by tools/run_probe.sh with two --probe-target clients (axis)
-//	started first and one --save-hit --probe-sweep client (allies).
+//	Rifle-round pass-through. Under probe_teleport 1 on mp_carentan it puts
+//	the lower-numbered axis player on probe_bump's flat brush floor, the
+//	other 100 units behind it along +x, and every allied player 200 units in
+//	front along -x, all facing +x, once per spawn. Every damage callback is
+//	logged with the frame's time, the victim, the damage and where it landed,
+//	ahead of dm's own. Run: PROBE_SECS=200, mp_carentan +set probe_teleport
+//	1. 8 s and 14 s later the targets, --probe-target --probe-team axis
+//	--probe-secs 180. 18 s after, once both have killed themselves and
+//	respawned, the shooter, --save-hit --probe-sweep --probe-team allies
+//	--probe-secs 150; its taps last about 20 s. The targets' fixture is no
+//	evidence: delete it.
 
 main()
 {

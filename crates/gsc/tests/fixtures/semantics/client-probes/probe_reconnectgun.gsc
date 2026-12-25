@@ -1,10 +1,10 @@
 //	A client that reconnects into its held slot while on a mounted gun
-//	(`SV_DirectConnect`'s reconnect arm; on 1.1 no `ClientDisconnect`
-//	runs): each connect is spawned behind mp_carentan's gun at
-//	(1712 1830 8) and mounted on it through `useby` a second after it
-//	begins. Paired with a `--probe-edge reconnect` client, whose `EDGE
-//	snap` lines carry the mount fields. See this directory's README.md,
-//	"probe_reconnectgun".
+//	(`SV_DirectConnect`'s reconnect arm; on 1.1 no `ClientDisconnect` runs):
+//	each connect is spawned behind mp_carentan's gun at (1712 1830 8) and
+//	mounted on it through `useby` a second after it begins. Run:
+//	PROBE_SECS=32, mp_carentan (UO: mp_uo_carentan). 8 s later --probe-edge
+//	reconnect --probe-secs 20, whose `EDGE snap` lines carry the mount fields
+//	(eflags=, viewlocked=, viewlocked_ent=).
 
 main()
 {

@@ -1,13 +1,15 @@
-//	A linked corpse (pm_type 7) on 1.1d, 1.5b and UO, for predict_ab (tools/run_probe.sh,
-//	mp_carentan, a --save-slope --slope-every-state --probe-moves client).
-//	It puts every allied player on mp_carentan's street at (900 1930) facing
-//	world yaw 90, once per spawn, as probe_states does, then times one
-//	timeline on the first against the moves script: inside the diagonal runs
-//	it links him to a script_origin where he stands, kills him half a second
-//	later and leaves the corpse linked until the moves script's first shot
-//	respawns him (ClientSpawn unlinks). cod11-player-clip.md 1.1.
-//	+set probe_link_wait <s> moves the link (43.8 s after the placement by
-//	default).
+//	A linked corpse (pm_type 7) on 1.1d, 1.5b and UO, for predict_ab
+//	(tools/run_probe.sh, mp_carentan, a --save-slope --slope-every-state
+//	--probe-moves client). It puts every allied player on mp_carentan's
+//	street at (900 1930) facing world yaw 90, once per spawn, as probe_states
+//	does, then times one timeline on the first against the moves script:
+//	inside the diagonal runs it links him to a script_origin where he stands,
+//	kills him half a second later and leaves the corpse linked until the
+//	moves script's first shot respawns him (ClientSpawn unlinks).
+//	cod11-player-clip.md 1.1. +set probe_link_wait <s> moves the link (43.8 s
+//	after the placement by default). The captures took 49.95: if the
+//	capture's velocity at the link reads 0, move it. Run: PROBE_SECS=100, 10
+//	s later the client the fixture header names, --probe-secs 75.
 
 main()
 {

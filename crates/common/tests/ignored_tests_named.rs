@@ -1,12 +1,8 @@
-//! Every test has a run that starts it. An `#[ignore]`d one is named in
-//! `docs/dev/testing.md`, gives cargo a reason and matches a filter of
-//! `tools/gate.sh` or `tools/render_gate.sh`, or its reason says who runs it
-//! by hand (`tool:`, `live:`). One that asks for the UO or 1.5 paks matches
-//! the gate's UO pass, and an example with tests sets `test = true`.
-//!
-//! A test counts as named when the doc spells its name, a prefix of it in
-//! backticks (`cod2_live_`), or a filter that reaches it: its file's stem
-//! or its parent module followed by `::` (`bots::`, `cod4::bots::`).
+//! Every test has a run that starts it. An `#[ignore]`d one gives cargo a
+//! reason and matches a filter of `tools/gate.sh` or `tools/render_gate.sh`,
+//! or its reason says who runs it by hand (`tool:`, `live:`). One that asks
+//! for the UO or 1.5 paks matches the gate's UO pass, and an example with
+//! tests sets `test = true`.
 
 use std::path::{Path, PathBuf};
 
@@ -99,30 +95,6 @@ fn ignored_filters(script: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Whether `doc` names the test `name` in `file`.
-fn named(doc: &str, file: &Path, name: &str) -> bool {
-    if doc.contains(name) {
-        return true;
-    }
-    let stem = file.file_stem().unwrap().to_string_lossy();
-    let parent = file
-        .parent()
-        .unwrap()
-        .file_name()
-        .unwrap()
-        .to_string_lossy();
-    if doc.contains(&format!("{stem}::")) && stem != "mod" && stem != "tests" {
-        return true;
-    }
-    if (stem == "mod" || stem == "tests") && doc.contains(&format!("{parent}::")) {
-        return true;
-    }
-    doc.split('`')
-        .skip(1)
-        .step_by(2)
-        .any(|code| code.len() > 4 && code.ends_with('_') && name.starts_with(code))
-}
-
 /// Every `.rs` file under `crates/` with its path from there and its text,
 /// but this one, whose samples are no tests.
 fn sources() -> Vec<(PathBuf, String, String)> {
@@ -146,20 +118,16 @@ fn read(rel: &str) -> String {
 }
 
 #[test]
-fn every_ignored_test_is_named_in_testing_md_and_has_a_run() {
-    let doc = read("../../docs/dev/testing.md");
+fn every_ignored_test_has_a_reason_and_a_run() {
     let gates = read("../../tools/gate.sh") + &read("../../tools/render_gate.sh");
     let filters = ignored_filters(&gates);
     let mut seen = 0;
     let mut wrong = Vec::new();
-    for (file, rel, src) in sources() {
+    for (_, rel, src) in sources() {
         for (at, name, reason) in ignored(&src) {
             seen += 1;
             if reason.is_empty() {
                 wrong.push(format!("{rel}: {name} has a bare #[ignore]"));
-            }
-            if !named(&doc, &file, &name) {
-                wrong.push(format!("{rel}: {name} is not in docs/dev/testing.md"));
             }
             let (_, in_crate) = rel.split_once('/').unwrap();
             let path = module_of(in_crate, &src, at) + &name;
@@ -252,13 +220,4 @@ fn the_check_reads_names_reasons_and_filters() {
     let gate = "\nuo_tests=(uo:: a::)\n# x --ignored no::\n\tcheck -- --ignored b:: c --skip d\nx.sh --ignored >> log\n";
     assert_eq!(array(gate, "uo_tests"), ["uo::", "a::"]);
     assert_eq!(ignored_filters(gate), ["b::", "c"]);
-    let doc = "run `bots::`, `cod2_live_` and `cod4::bots::`";
-    assert!(named(doc, Path::new("server/tests/bots.rs"), "a_bot"));
-    assert!(named(
-        doc,
-        Path::new("client/play/cod2_soak.rs"),
-        "cod2_live_x"
-    ));
-    assert!(named(doc, Path::new("server/src/cod4/bots.rs"), "join"));
-    assert!(!named(doc, Path::new("server/src/game/x.rs"), "other"));
 }

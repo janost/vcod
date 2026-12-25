@@ -5,6 +5,9 @@
 //	runs one timeline on the first: a death, a respawn, a spell as a
 //	spectator, a respawn, a link to a moving script_origin and the unlink.
 //	coduo-movement.md 15.
+//
+//	Run: PROBE_SECS=90, 10 s later the client the fixture header names,
+//	--probe-secs 80.
 
 main()
 {

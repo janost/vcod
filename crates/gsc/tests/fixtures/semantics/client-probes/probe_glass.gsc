@@ -2,9 +2,11 @@
 //	every axis player 76 units behind the glass brush at x -772..-764 (whose
 //	outer face draws a SOLID-contents material) and every allied player 16
 //	units in front of it, 100 apart along -x, once per spawn. Every damage
-//	callback is logged ahead of dm's own. Run by tools/run_probe.sh with one
-//	--probe-target client (axis) started first and one --save-hit
-//	--probe-sweep client (allies).
+//	callback is logged ahead of dm's own. Run: PROBE_SECS=200, mp_depot +set
+//	probe_teleport 1. 8 s later the target, --probe-target --probe-team axis
+//	--probe-secs 180; 14 s after it the shooter, --save-hit --probe-sweep
+//	--probe-team allies --probe-secs 150, whose `bullethit` lines carry the
+//	pane's impact. The target's fixture is no evidence: delete it.
 
 main()
 {

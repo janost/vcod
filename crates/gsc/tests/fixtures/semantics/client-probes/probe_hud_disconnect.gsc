@@ -2,8 +2,9 @@
 //	`ClientDisconnect` calls `HudElem_ClientDisconnect` ahead of
 //	`Scr_PlayerDisconnect`, so a `newClientHudElem` record should already be
 //	freed (isdefined 0) when the callback runs, while a `newHudElem` one is
-//	left alone. Needs one client to connect, then leave; see this
-//	directory's README.md for the recipe and the measurement.
+//	left alone. Run: mp_pavlov; one client, --probe-secs 8, whose leaving is
+//	the measurement (cod11-hud-protocol.md, "A client's elements die with
+//	it").
 
 main()
 {

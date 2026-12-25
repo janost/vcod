@@ -846,7 +846,7 @@ impl NavGraph {
     /// rest there where the climb tips it over, a few units off the spot
     /// the leap would be proved from (mp_ship's hold ladder). Each leap's
     /// top is run back at its foot the same way where three edges of the
-    /// graph before the leaps don't already join them (traps.md, Bots).
+    /// graph before the leaps don't already join them.
     /// Returns those leaps back, as `(top, foot)`. Onto one of the nodes
     /// `goals` ([`Self::flood_goals`]) a level leap is run at too: UO
     /// mp_berlin's `hq` radio at (-2747, 3485, 1056) stands on a broken

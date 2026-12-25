@@ -313,7 +313,7 @@ impl NavGraph {
 
 /// What a mantle costs a run from a frag over its length: about two seconds
 /// at the graph's 190 units/s. A body off the edge's foot slides along the
-/// wall before pmove offers the climb (traps.md, Bots).
+/// wall before pmove offers the climb.
 const RUN_MANTLE_COST: f32 = 400.0;
 
 impl NavGraph {

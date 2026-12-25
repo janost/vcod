@@ -157,32 +157,8 @@ Vehicles ([coduo-vehicles.md](../research/coduo-vehicles.md) 10-14):
 
 ### Bots
 
-Everything from [cod1.md](cod1.md#bots), plus ([bots.md](../bots.md)):
-
-- The nav graph is proven under UO's movement and rebuilt when the script
-  deletes walls, as `bas` does to a breached base.
-- They sprint long level legs, gentle bends included, while they have the
-  breath and no enemy in view (a `ctf` carrier also runs from one), pick
-  from UO's weapon menus and deploy an LMG's bipod to fire it.
-- They hear a sprinting enemy from farther off than a running one.
-- They cook frags to burst near landing, throw only along a flight clear
-  of bodies, and run from live ones or wait out of reach for one on their
-  way.
-- Objectives: `sd`; `ctf` (take, carry, return); `dom` (two take each
-  open flag, two guard each held one, the rest stand in an open flag's
-  zone); `hq` (take and neutralize the radio); `bas` (fetch a bazooka or
-  panzerschreck, or take a tank, and breach a base with rockets or shells
-  from a spot with a shot at it, plant on a breached base, defuse; one
-  bot plants while up to two teammates hold the room, and one defuses
-  while others guard it; the
-  defenders keep their own bases, the one under fire first).
-- Vehicles (`vc_bot_vehicles`): a driver steers along the graph over
-  ground its hull fits and waits for a teammate in its way; a tank driver
-  stops to lay the turret on an enemy and fires when the shell would reach
-  him; a gunner fires the MG; a
-  bot on foot with a launcher fires at an enemy-crewed vehicle.
-- A bot jumps through a window too low for a standing body with crouch
-  held in the air (mp_cassino's axis room, two rooms on mp_streets).
+Bots play every stock gametype and crew the vehicles
+([bots.md](../bots.md#cod-11-15-and-united-offensive)).
 
 ### Tools
 

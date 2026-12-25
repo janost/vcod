@@ -22,6 +22,9 @@
 //	PROBE edge <name> <radius> <damage>
 //	PROBE fell <origin>
 //	PROBE verdict <set|cmd> <which>
+//
+//	Run: SECS=30, mp_carentan. 8 s later --probe-team axis --probe-weapon
+//	kar98k_mp --probe-uo-weapon direct --probe-secs 20.
 
 main()
 {

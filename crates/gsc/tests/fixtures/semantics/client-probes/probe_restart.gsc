@@ -9,9 +9,9 @@
 //		PROBE restart <n> <time> <persist>
 //		PROBE start <time>
 //
-//	Run by tools/run_probe.sh with one `--net-probe --probe-edge watch`
-//	client; its `EDGE snap` lines around each restart frame are the
-//	measurement (docs/research/cod11-map-cycle.md, 4.7).
+//	Run: SECS=28, mp_carentan +set probe_persist 1. 5 s later --probe-edge
+//	watch --probe-secs 20; its `EDGE snap` lines around each restart frame
+//	are the measurement (docs/research/cod11-map-cycle.md, 4.7).
 
 main()
 {
