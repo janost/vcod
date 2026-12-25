@@ -648,45 +648,20 @@ fn the_grenade_channels_match_retail_with_the_thrower_knocked_down() {
     check("mp_carentan", "tdm", "grenade-knock");
 }
 
-/// 1.5b's carbine under the same combat script (`--save-combat
-/// --capture-tag 15` beside `COD_VERSION=1.5 tools/run_server.sh
-/// mp_carentan`, cod15-protocol-diff.md), replayed on a protocol 6 server.
-/// Needs `COD_DIR` at a 1.5 install (a UO one's `main/` is 1.5's).
+/// 1.5b's carbine under the same script; the probe turned its stalled
+/// `advance` walk twice (cod15-protocol-diff.md 9).
 #[test]
 fn the_weapon_channel_matches_retail_on_15_mp_carentan() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check_on(&PROTOCOL_V6, fs, "mp_carentan", "dm", "combat-15");
-}
-
-/// A second 1.5b take whose `advance` walk stalled twice: the probe turned
-/// the walk 45 degrees, then 90, and the `!cmds` line's `a=` names the cmd
-/// of each turn, so the walk is compared too.
-#[test]
-fn the_weapon_channel_matches_retail_on_15_mp_carentan_after_a_stall_turn() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
         return;
     };
     check_on(&PROTOCOL_V6, fs, "mp_carentan", "dm", "combat-15-stall");
 }
 
-/// United Offensive 1.51b's kar98k under the same combat script
-/// (`--save-combat --capture-tag uo --probe-team axis` beside
-/// `COD_VERSION=uo tools/run_server.sh`, docs/research/coduo-diff.md 20),
-/// replayed on a protocol 22 server. Needs `COD_DIR` at a UO install.
+/// UO's kar98k under the same script; its stalled `advance` walk turned, so
+/// `idle` opens turned and its first cmd turns back (coduo-diff.md 20).
 #[test]
 fn the_weapon_channel_matches_retail_on_uo_mp_cassino() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check_on(&PROTOCOL_V22, fs, "mp_cassino", "dm", "combat-uo");
-}
-
-/// A second UO take whose `advance` walk stalled: the probe turned the walk
-/// 45 degrees, so `idle` opens turned and its first cmd turns back.
-#[test]
-fn the_weapon_channel_matches_retail_on_uo_mp_cassino_after_a_stall_turn() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
         return;
     };

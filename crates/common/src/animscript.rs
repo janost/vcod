@@ -8,8 +8,8 @@
 //! netcode. The file it reads and the index its names resolve to are in
 //! docs/research/player-model-anim-system.md.
 
-use crate::animtree::strip_comments;
 use crate::net::flags::ANIM_TOGGLEBIT;
+use crate::text::strip_comments;
 use anyhow::{Result, bail};
 use std::collections::{HashMap, HashSet};
 

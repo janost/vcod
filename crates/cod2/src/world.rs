@@ -471,7 +471,7 @@ pub fn sun_light(entities: &str) -> SunLight {
 /// outside comments, as the fog configstring would carry it (exp fog's
 /// near and far unused). What fly mode, which runs no script, draws with.
 pub fn script_fog(gsc: &str) -> Option<FogParams> {
-    let code = strip_comments(gsc);
+    let code = vcod_common::text::strip_comments(gsc);
     let lower = code.to_ascii_lowercase();
     let call = |name: &str| -> Option<(usize, Vec<f32>)> {
         let at = lower.find(&format!("{name}("))?;
@@ -517,24 +517,6 @@ pub fn script_fog(gsc: &str) -> Option<FogParams> {
             start: 0.0,
         },
     })
-}
-
-/// `src` with `//` and `/* */` comments blanked out.
-fn strip_comments(src: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    let mut rest = src;
-    while !rest.is_empty() {
-        if let Some(r) = rest.strip_prefix("//") {
-            rest = r.find('\n').map_or("", |i| &r[i..]);
-        } else if let Some(r) = rest.strip_prefix("/*") {
-            rest = r.find("*/").map_or("", |i| &r[i + 2..]);
-        } else {
-            let c = rest.chars().next().unwrap();
-            out.push(c);
-            rest = &rest[c.len_utf8()..];
-        }
-    }
-    out
 }
 
 /// The sun colour the fixed-function lightmap path adds per texel:

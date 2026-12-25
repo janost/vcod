@@ -55,7 +55,7 @@ fn hostile_files_never_panic_hang_or_fill_memory() {
                 l.get("UI_MAIN_MENU").is_some()
             }),
             ("sun", sun.into(), |b| {
-                sun::SunFile::parse(&text(b)).is_some()
+                sun::SunFile::parse(&text(b), "a.sun").is_some()
             }),
             (
                 "weapon",

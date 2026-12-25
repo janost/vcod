@@ -1,10 +1,9 @@
 //! Retrieval's pickup, drop, return and capture and Behind Enemy Lines' team
 //! swap, against the retail captures in `tests/fixtures/gametypes/`, and
-//! United Offensive's Capture the Flag pickup and capture, Domination flag
-//! capture and Headquarters radio capture and neutralize against the UO
-//! 1.51b ones (`*-uo.txt`, `client-probes/probe_ctf`, `probe_dom`,
-//! `probe_hq`; docs/research/coduo-diff.md 22), and each of the four UO
-//! modes played to its map end and the restart after it (`probe_ctfend`,
+//! United Offensive's Domination flag capture and Headquarters radio
+//! capture and neutralize against the UO 1.51b ones (`*-uo.txt`,
+//! `client-probes/probe_dom`, `probe_hq`; docs/research/coduo-diff.md 22),
+//! and each of the four UO modes played to its map end and the restart after it (`probe_ctfend`,
 //! `probe_domend`, `probe_hqend`, `probe_basend`; same section, "Round and
 //! map ends"), and the clock ends: `ctf`'s round clock and time limit with
 //! a defender's flag return and a rotation to mp_foy (`probe_ctftime`),
@@ -1151,18 +1150,8 @@ fn uo_gametype(setup: &Setup, gametype: &str, secs: u64, end_ms: i64) {
 }
 
 #[test]
-fn uo_capture_the_flag_matches_retail() {
-    uo_gametype(&UO, "ctf", 75, 70_000);
-}
-
-#[test]
 fn uo_domination_matches_retail() {
     uo_gametype(&UO, "dom", 75, 70_000);
-}
-
-#[test]
-fn uo_base_assault_matches_retail() {
-    uo_gametype(&UO_FOY, "bas", 80, 75_000);
 }
 
 #[test]

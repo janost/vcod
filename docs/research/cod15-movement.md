@@ -420,9 +420,9 @@ vcod:
   lines.
 
 **The think on a slope, standing.** VERIFIED, live (retail UO 1.51b,
-`client-probes/probe_leanhit`, fixture
-`crates/server/tests/fixtures/leanhit/mp_carentan-leanhit-cmds-uo.txt`
-and the target probe's raw log): the shooter spawned standing on the tdm
+`client-probes/probe_leanhit`, `leanhit/mp_carentan-leanhit-cmds-uo.txt`
+in git at faf40d01d and the target probe's raw log): the shooter spawned
+standing on the tdm
 point (976, -792, -2.04889) facing 180, his last cmd a spectator's with
 no keys or buttons, and the spawn frame's snapshot carried his `trDelta`
 as (6, 3, -1).
@@ -459,7 +459,7 @@ pin takes the origin of the one entity its `%g` print rounds from
 (`client_spawn`'s `pinned_spot`). `placespawn_ab`'s three
 `placespawnpoint_*_to_the_bit` gates hold every stock map's spawnpoints
 to retail's float except the rows cod11-gsc-object-model.md 16.2 lists,
-and `leanhit_ab`'s UO `-cmds` replay holds the shooter's eye with no
+and the replay of that capture held the shooter's eye with no
 offset. The 1.5b `-cmds` run's target spawned on the same point but lay
 down in the think, so no capture shows a standing 1.5b think on a slope.
 
@@ -1258,9 +1258,8 @@ The rest of the walk, in 1.5b's `game.mp.i386.so` unless named:
 
 ### 8.3 The stores against the captures
 
-**Which stores move a snapshot.** `moves_ab`'s `MOVES_EXACT=1` counts how
-many snapshots' predicted origins are retail's to the bit, past the
-gate's 0.05 tolerance. Before the slope work below: the 1.5 moves capture
+**Which stores move a snapshot.** The count is of snapshots whose origin
+`moves_ab` predicts to retail's bit. Before the slope work below: the 1.5 moves capture
 1152 of 1222, its turns 1033 of 1100, UO's sprint 876 of 900, both seat
 captures and the three uofoot ones the same, with and without each of
 these stores ported (each tried alone: the accelerate, the friction, the

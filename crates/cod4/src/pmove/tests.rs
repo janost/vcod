@@ -2808,9 +2808,8 @@ fn digest(mut ps: PlayerState, script: &Script, rules: Rules, weapon: WeaponMove
     p
 }
 
-/// Pins `PmoveSingle`'s head, every arm's call order, the sprint and the
-/// foliage sounds to the behaviour `cod4_moves_ab` left them at; no
-/// capture sprints yet (cod4-pmove.md 11).
+/// Pins `PmoveSingle`'s head, every arm's call order, the foliage sounds and
+/// the sprints no capture runs (`cod4_moves_ab` holds the rest).
 #[test]
 fn pmove_single_and_the_sprint_hold_their_pinned_traces() {
     const SPRINT: u32 = button::SPRINT;
@@ -2828,11 +2827,6 @@ fn pmove_single_and_the_sprint_hold_their_pinned_traces() {
     let state = |w: i32| {
         let mut ps = standing();
         ps.weapon_state = w;
-        ps
-    };
-    let longer = {
-        let mut ps = standing();
-        ps.perks = 0x400;
         ps
     };
     let ducked = {
@@ -2860,13 +2854,6 @@ fn pmove_single_and_the_sprint_hold_their_pinned_traces() {
         hold(4, 0, 127),
         hold(60, SPRINT, 127),
     ]);
-    let repress = cat(&[
-        hold(10, SPRINT, 127),
-        hold(3, 0, 127),
-        hold(5, SPRINT, 127),
-        hold(2, 0, 127),
-        hold(10, SPRINT, 127),
-    ]);
     let enders = cat(&[
         hold(6, SPRINT, 127),
         hold(4, SPRINT, 100),
@@ -2892,28 +2879,12 @@ fn pmove_single_and_the_sprint_hold_their_pinned_traces() {
     let walk = cat(&[hold(30, 0, 127), hold(30, 0, 40), hold(30, SPRINT, 127)]);
     let cases: Vec<(&str, PlayerState, Script, Rules, WeaponMove, u64)> = vec![
         (
-            "runout",
-            standing(),
-            runout.clone(),
-            Rules::default(),
-            RIFLE,
-            0xb49a3bb4b6b82e26,
-        ),
-        (
             "pause",
             standing(),
             runout.clone(),
             pause,
             RIFLE,
             0x1372f82bddb58844,
-        ),
-        (
-            "perk",
-            longer,
-            runout.clone(),
-            Rules::default(),
-            RIFLE,
-            0x1d3074ba34b90b5c,
         ),
         (
             "half",
@@ -2930,14 +2901,6 @@ fn pmove_single_and_the_sprint_hold_their_pinned_traces() {
             Rules::default(),
             WeaponMove::NONE,
             0x5d4b7ea3a4f3a6d3,
-        ),
-        (
-            "repress",
-            standing(),
-            repress,
-            Rules::default(),
-            RIFLE,
-            0xe7f1431cf4087ace,
         ),
         (
             "enders",

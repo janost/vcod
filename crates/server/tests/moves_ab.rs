@@ -19,9 +19,7 @@
 //! must fail: that is what shows the gate can tell the two apart.
 //!
 //! `MOVES_REPORT=1` prints every miss, `MOVES_TRACE=<commandTime>` the
-//! prediction cmd by cmd up to that snapshot, `MOVES_EXACT=1` how many
-//! snapshots' origins match retail's to the bit, and `MOVES_INEXACT=1`
-//! each one that does not.
+//! prediction cmd by cmd up to that snapshot.
 //!
 //! Needs `COD_DIR`; without the paks it returns early, save the taped
 //! replays at the end (docs/dev/testing.md, "Trace tapes").
@@ -40,6 +38,7 @@ use vcod_common::tracetape::Tape;
 
 use crate::common::tapes;
 use vcod_common::weapon::WeaponDef;
+use vcod_common::x87::angle_subtract;
 
 static FIXTURE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/playerstate");
@@ -95,10 +94,10 @@ fn compare(pred: &Predicted, truth: &Predicted) -> Vec<Field> {
     // (`G_PlayerVehiclePositionAndBlend`), and nothing writes the velocity.
     if a.seat.is_none() && b.seat.is_none() {
         let d = a.origin - b.origin;
-        f("origin.xy", d.truncate().length(), 0.0, 0.05);
-        f("origin.z", d.z, 0.0, 0.05);
+        f("origin.xy", d.truncate().length(), 0.0, 0.0);
+        f("origin.z", d.z, 0.0, 0.0);
         let dv = a.velocity - b.velocity;
-        f("velocity", dv.length(), 0.0, 1.5);
+        f("velocity", dv.length(), 0.0, 0.0);
     }
     f("viewHeightCurrent", a.view_height(), b.view_height(), 0.0);
     f("fJumpPeak", a.jump_origin_z, b.jump_origin_z, 0.01);
@@ -115,7 +114,45 @@ fn compare(pred: &Predicted, truth: &Predicted) -> Vec<Field> {
         0.001,
     );
     f("pm_time", a.knockback_ms, b.knockback_ms, 0.5);
-    f("proneDirection", a.prone_direction, b.prone_direction, 0.01);
+    f("proneDirection", a.prone_direction, b.prone_direction, 1e-6);
+    // At the cap of a UO bipod or seat retail's view lies less than a short under ours.
+    let view_eps = if a.rules == MoveRules::Uo {
+        0.0055
+    } else {
+        1.6e-5
+    };
+    for (name, a, b, eps) in [
+        (
+            "proneDirectionPitch",
+            a.prone_direction_pitch,
+            b.prone_direction_pitch,
+            3.1e-5,
+        ),
+        (
+            "proneTorsoPitch",
+            a.prone_torso_pitch,
+            b.prone_torso_pitch,
+            3.1e-5,
+        ),
+        (
+            "viewangles[0]",
+            a.pitch.to_degrees(),
+            b.pitch.to_degrees(),
+            view_eps,
+        ),
+        (
+            "viewangles[1]",
+            a.yaw.to_degrees(),
+            b.yaw.to_degrees(),
+            view_eps,
+        ),
+    ] {
+        f(name, angle_subtract(a, b), 0.0, eps);
+    }
+    let (ab, bb) = (a.prone_body, b.prone_body);
+    f("fTorsoHeight", ab.torso_height, bb.torso_height, 0.0);
+    f("fTorsoPitch", ab.torso_pitch, bb.torso_pitch, 0.0);
+    f("fWaistPitch", ab.waist_pitch, bb.waist_pitch, 0.0);
     // Only 1.5's rules step the target; 1.1's set it with the flags.
     if a.rules.v15() {
         f("viewHeightTarget", a.view_target, b.view_target, 0.0);
@@ -213,10 +250,6 @@ fn compare(pred: &Predicted, truth: &Predicted) -> Vec<Field> {
 /// Per field, the snapshots predicted wrong, and how many were compared.
 struct Report {
     compared: usize,
-    /// Snapshots whose predicted origin is retail's to the bit, past the
-    /// gate's tolerance: what `MOVES_EXACT=1` prints, the measure for an
-    /// arithmetic port too small for `compare` to see.
-    exact: usize,
     misses: BTreeMap<&'static str, Vec<String>>,
 }
 
@@ -308,7 +341,6 @@ fn replay_taped(
     let mw = tape.map_or(mw, |t| mw.with_tape(t));
     let mut report = Report {
         compared: 0,
-        exact: 0,
         misses: BTreeMap::new(),
     };
     for pair in snaps.windows(2) {
@@ -350,19 +382,6 @@ fn replay_taped(
         }
         server_writes(p, &mut pred, (&from, pair[0].0), (&to, pair[1].0));
         report.compared += 1;
-        if pred.ps.origin == to.ps.origin {
-            report.exact += 1;
-        } else if std::env::var_os("MOVES_INEXACT").is_some() {
-            println!(
-                "inexact ct {} ours {} retail {} d {} vel {} ground {}",
-                to.command_time,
-                pred.ps.origin,
-                to.ps.origin,
-                pred.ps.origin - to.ps.origin,
-                to.ps.velocity,
-                to.ps.on_ground
-            );
-        }
         let mut bad = compare(&pred, &to);
         // UO's new events by id, both rings in 1.1's numbering: the spoon, the throw,
         // the breaths and the sprint's own footsteps.
@@ -395,8 +414,8 @@ fn replay_taped(
 /// what the later snapshot `to` shows of its inputs. `vehicle_ab` compares
 /// the server's own writes (coduo-vehicles.md 7, 11.3).
 /// - A seat change (`nextvehslot`): `SetClientViewAngle` (game 0x44301)
-///   writes `delta_angles` as the new seat's view less the last cmd's
-///   angles; the seat's view is the hull's tag, so `to`'s stand in.
+///   writes the new seat's view and `delta_angles` as it less the last
+///   cmd's angles; the seat's view is the hull's tag, so `to`'s stand in.
 /// - A new `damageEvent`: `P_DamageFeedback` (game 0x3f65a) adds its
 ///   `damageCount` to `aimSpreadScale` and raises `EV_PAIN`, whose parm
 ///   (the health left) is `to`'s.
@@ -410,6 +429,7 @@ fn server_writes(
         && a.pos != b.pos
     {
         pred.delta_angles = to.delta_angles;
+        (pred.ps.pitch, pred.ps.yaw) = (to.ps.pitch, to.ps.yaw);
     }
     let event = |w: &msg::PlayerState| w.field_i32(p, "damageEvent");
     if event(from_w) != event(to_w) {
@@ -424,12 +444,6 @@ fn server_writes(
 
 fn print(name: &str, r: &Report) {
     println!("{name}: {} snapshots compared", r.compared);
-    if std::env::var_os("MOVES_EXACT").is_some() {
-        println!(
-            "exact {name}: origin to the bit {} of {}",
-            r.exact, r.compared
-        );
-    }
     for (field, misses) in &r.misses {
         println!("  {field}: {} wrong, first {}", misses.len(), misses[0]);
         if std::env::var_os("MOVES_REPORT").is_some() {
@@ -507,8 +521,35 @@ const CAPTURES: &[Capture] = &[
         protocol: &PROTOCOL_V6,
         rules: MoveRules::V1_5,
     },
+    Capture {
+        file: ROUTE_8MS_1_1,
+        protocol: &PROTOCOL_V1,
+        rules: MoveRules::V1_1,
+    },
+    Capture {
+        file: ROUTE_25MS_1_1,
+        protocol: &PROTOCOL_V1,
+        rules: MoveRules::V1_1,
+    },
+    Capture {
+        file: PRONE_STREET_1_1,
+        protocol: &PROTOCOL_V1,
+        rules: MoveRules::V1_1,
+    },
+    Capture {
+        file: PRONE_MOUND_1_1,
+        protocol: &PROTOCOL_V1,
+        rules: MoveRules::V1_1,
+    },
 ];
 
+/// The `--probe-pvs` route over the map's grades with the sight held.
+const ROUTE_8MS_1_1: &str = "mp_carentan-dm-slope-8ms.txt";
+const ROUTE_25MS_1_1: &str = "mp_carentan-dm-slope-25ms.txt";
+/// `--probe-prone`: crawls, dives and a turn past the yaw cap
+/// (cod11-mantle.md, "What the prone crawl capture measured").
+const PRONE_STREET_1_1: &str = "mp_carentan-dm-slope-8ms-prone-street-1.1.txt";
+const PRONE_MOUND_1_1: &str = "mp_carentan-dm-slope-8ms-prone-mound-1.1.txt";
 const MOVES_1_1: &str = "mp_carentan-dm-slope-8ms-moves-1.1.txt";
 const MOVES_1_5: &str = "mp_carentan-dm-slope-8ms-moves-1.5.txt";
 const TURNS_1_1: &str = "mp_carentan-dm-slope-8ms-turns-1.1.txt";
@@ -558,7 +599,11 @@ const PRONEMOVE_DEPLOY_CROUCH_UO: &str = "mp_carentan-dm-slope-8ms-pronemove-dep
 /// Fields a capture's replay may miss, with how many snapshots and why.
 /// The 1.5 captures replay under 1.5b's stored arithmetic
 /// (cod15-movement.md 7).
-const GAPS: &[(&str, &str, &[i32])] = &[];
+const GAPS: &[(&str, &str, &[i32])] = &[
+    // One short (0.0055 degrees) under retail's.
+    (PRONE_MOUND_1_1, "proneDirectionPitch", &[40999]),
+    (PRONE_MOUND_1_1, "fTorsoPitch", &[86833, 86899]),
+];
 
 fn setup() -> Option<(CollisionWorld, Vec<Option<WeaponDef>>)> {
     let fs = vcod_common::testing::game_fs()?;
@@ -1259,7 +1304,7 @@ const TAPED_WEAPONS: &str = "weapons-moves-1.1.txt";
 
 /// A report as the tape's header keeps it: the replay must give it back.
 fn summary(r: &Report) -> Vec<String> {
-    let mut out = vec![format!("report compared {} exact {}", r.compared, r.exact)];
+    let mut out = vec![format!("report compared {}", r.compared)];
     for (field, misses) in &r.misses {
         out.extend(misses.iter().map(|m| format!("miss {field} {m}")));
     }

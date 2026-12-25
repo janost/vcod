@@ -1,4 +1,4 @@
-//! `--save-slope`: every cmd and snapshot of a scripted walk, for `playerstate_slope_ab.rs`.
+//! `--save-slope`: every cmd and snapshot of a scripted walk, for `moves_ab.rs` and `predict_ab.rs`.
 
 use super::fixture::{
     PLAYERSTATE_FIXTURE_DIR, cmd_fields, serverinfo_key, tagged_name, write_fixture_file,
@@ -8,9 +8,7 @@ use vcod_common::net::msg::{EsField, PsField};
 
 /// What `--save-slope` records: every usercmd as it went on the wire and every
 /// snapshot's movement fields, in the order they happened, from the first
-/// spawned snapshot on. `crates/server/tests/playerstate_slope_ab.rs` replays
-/// the cmds on our mover from the first snapshot's origin and diffs the
-/// origin at every snapshot's `commandTime`.
+/// spawned snapshot on.
 #[derive(Default)]
 pub(super) struct SlopeCapture {
     /// Every `pm_type`'s snapshots, not only a playing or linked body's.

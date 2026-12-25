@@ -10,7 +10,8 @@
 
 use std::collections::BTreeMap;
 use vcod_common::fguard;
-use vcod_common::text::with_ascii_lowercase;
+use vcod_common::game::Game;
+use vcod_common::text::{cmd_tokenize, split_commands, with_ascii_lowercase};
 use vcod_gsc::ErrorKind;
 
 mod no_effect;
@@ -349,11 +350,8 @@ impl Cvars {
         let mut cv = Cvars {
             vars: BTreeMap::new(),
             modified_flags: 0,
-            mirror: vcod_common::net::protocol::Cod1Wire::by_version(
-                vcod_common::game::Game::Cod1,
-                protocol,
-            )
-            .map_or(&vcod_common::net::protocol::PROTOCOL_V1.cs, |p| &p.cs),
+            mirror: vcod_common::net::protocol::Cod1Wire::by_version(Game::Cod1, protocol)
+                .map_or(&vcod_common::net::protocol::PROTOCOL_V1.cs, |p| &p.cs),
         };
         let mirrored = ENGINE_MIRRORED
             .iter()
@@ -477,12 +475,7 @@ impl Cvars {
     /// What to tell an admin whose `--set` of `name` does nothing on
     /// `game`: a cvar without effect, or a name that no script (`scripted`)
     /// and nothing else knows, with the nearest one that is known.
-    pub fn idle_set(
-        &self,
-        game: vcod_common::game::Game,
-        name: &str,
-        scripted: bool,
-    ) -> Option<String> {
+    pub fn idle_set(&self, game: Game, name: &str, scripted: bool) -> Option<String> {
         if let Some(line) = no_effect(game, name) {
             return Some(format!("--set {line}"));
         }
@@ -846,21 +839,21 @@ impl Cvars {
     /// 140/204 mirror: a `scr_*` value from the file reaches the mirror
     /// only if a script later calls `makeCvarServerInfo` on that name,
     /// which keeps the existing value.
-    pub fn exec_cfg(&mut self, text: &str) -> usize {
-        self.exec_cfg_lines(text, false)
+    pub fn exec_cfg(&mut self, game: Game, text: &str) -> usize {
+        self.exec_cfg_lines(game, text, false)
     }
 
     /// [`Self::exec_cfg`] under the command line: a cvar the operator or a
     /// script already set (`+set` runs after the startup configs) keeps its
     /// value, its default value included.
-    pub fn exec_cfg_under_sets(&mut self, text: &str) -> usize {
-        self.exec_cfg_lines(text, true)
+    pub fn exec_cfg_under_sets(&mut self, game: Game, text: &str) -> usize {
+        self.exec_cfg_lines(game, text, true)
     }
 
-    fn exec_cfg_lines(&mut self, text: &str, under_sets: bool) -> usize {
+    fn exec_cfg_lines(&mut self, game: Game, text: &str, under_sets: bool) -> usize {
         let mut applied = 0;
-        for line in text.lines() {
-            let argv = crate::game::say::tokenize(line);
+        for line in split_commands(text) {
+            let argv = cmd_tokenize(game, &line);
             let Some(cmd) = argv.first().map(|c| c.to_ascii_lowercase()) else {
                 continue;
             };
@@ -1246,14 +1239,17 @@ mod tests {
     fn exec_cfg_applies_set_lines_only() {
         let mut cv = Cvars::new();
         cv.set("scr_allow_fg42", "1");
-        let applied = cv.exec_cfg(concat!(
-            "// Hello Dave, Would you like to play a game?\r\n",
-            "unbindall\r\n",
-            "bind\tPAUSE\t\t\"toggle cl_paused\"\r\n",
-            "//set scr_allow_mp40 0\r\n",
-            "set scr_allow_fg42 0\r\n",
-            "set m_pitch \"0.022\"\r\n",
-        ));
+        let applied = cv.exec_cfg(
+            Game::Cod1,
+            concat!(
+                "// Hello Dave, Would you like to play a game?\r\n",
+                "unbindall\r\n",
+                "bind\tPAUSE\t\t\"toggle cl_paused\"\r\n",
+                "//set scr_allow_mp40 0\r\n",
+                "set scr_allow_fg42 0\r\n",
+                "set m_pitch \"0.022\"\r\n",
+            ),
+        );
         assert_eq!(applied, 2);
         assert_eq!(cv.get("scr_allow_fg42"), "0");
         assert_eq!(cv.get("m_pitch"), "0.022");
@@ -1275,7 +1271,7 @@ mod tests {
         cv.set("scr_dm_scorelimit", "30");
         let cfg =
             "set scr_dm_scorelimit 50\nset scr_dm_timelimit 20\nseta scr_motd \"a\" b c\nset g_x\n";
-        assert_eq!(cv.exec_cfg_under_sets(cfg), 2);
+        assert_eq!(cv.exec_cfg_under_sets(Game::Cod2, cfg), 2);
         assert_eq!(cv.get("scr_dm_scorelimit"), "30");
         assert_eq!(cv.get("scr_dm_timelimit"), "20");
         assert_eq!(cv.get("scr_motd"), "a b c");
@@ -1285,7 +1281,7 @@ mod tests {
             Some(flag::ARCHIVE)
         );
         assert_eq!(
-            cv.exec_cfg_under_sets("set scr_dm_timelimit 25\n"),
+            cv.exec_cfg_under_sets(Game::Cod2, "set scr_dm_timelimit 25\n"),
             1,
             "a cfg's own value is not the operator's"
         );
@@ -1293,8 +1289,8 @@ mod tests {
         cv.set("g_pasword", "x");
         cv.set("unlike", "x");
         cv.set("scr_tdm_timelimit", "5");
-        cv.exec_cfg_under_sets("set scr_tdm_timelimit 30\n");
-        let idle = |name| cv.idle_set(vcod_common::game::Game::Cod2, name, false);
+        cv.exec_cfg_under_sets(Game::Cod2, "set scr_tdm_timelimit 30\n");
+        let idle = |name| cv.idle_set(Game::Cod2, name, false);
         for known in ["scr_dm_scorelimit", "scr_tdm_timelimit", "G_Speed"] {
             assert_eq!(idle(known), None, "{known}");
         }
@@ -1320,7 +1316,10 @@ mod tests {
     #[test]
     fn a_cfg_value_enters_the_mirror_only_when_a_script_flags_it() {
         let mut cv = Cvars::new();
-        cv.exec_cfg("set scr_allow_fg42 0\nset scr_dm_scorelimit 50\n");
+        cv.exec_cfg(
+            Game::Cod1,
+            "set scr_allow_fg42 0\nset scr_dm_scorelimit 50\n",
+        );
         let mut cs = vec![String::new(); 2048];
         cv.write_mirror(&mut cs).unwrap();
         assert!(!cs[MIRROR_NAMES].iter().any(|n| n == "scr_allow_fg42"));
@@ -1565,7 +1564,7 @@ mod tests {
     #[test]
     fn a_registration_takes_over_a_set_cvar_s_default() {
         let mut cv = Cvars::new();
-        cv.exec_cfg("set scr_allow_fg42 0\n");
+        cv.exec_cfg(Game::Cod1, "set scr_allow_fg42 0\n");
         cv.make_server_info("scr_allow_fg42", "1");
         assert_eq!(
             cv.lookup("scr_allow_fg42"),

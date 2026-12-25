@@ -403,11 +403,9 @@ up to the crouch, and is flat otherwise.
 VERIFIED, the two prone crawl captures (below), which carry the three
 playerstate fields on every snapshot: the street's body reads -0.02, -4.09,
 -4.09 lying on the 4-degree street and up to 8.0 units of height over a
-kerb; the mound's pitches reach 19.3 degrees. Replayed on ours
-(`playerstate_slope_ab`, rebased): the street on retail's to the printed
-hundredth on every row, the mound `fTorsoHeight` within 0.0001 and both
-pitches within 0.11 degrees, where our terrain trace names the other of two
-facets (one row).
+kerb; the mound's pitches reach 19.3 degrees. Replayed on ours (`moves_ab`,
+the `-1.1` retakes) all three are retail's to the bit, but for `fTorsoPitch`
+one short off on two mound snapshots.
 
 `PM_VerifyPronePosition` is "Step-up and steep slopes" ("The step event and
 the velocity scale"): a prone move past the entry gate that no longer fits
@@ -615,12 +613,12 @@ UO), and what vcod runs at each:
 
 VERIFIED, the addresses; the "1.5b / UO" function names come from Ghidra
 exports of those modules, whose static functions are unnamed. VERIFIED live
-(`playerstate_slope_ab`,
-the two prone crawls `mp_carentan-dm-slope-8ms-prone-street.txt` and
-`-mound.txt`): with the view yaw placed by a float, our view sat up to
+(the two prone crawls `mp_carentan-dm-slope-8ms-prone-street.txt` and
+`-mound.txt`, in git at 3d5a0e8a4): with the view yaw placed by a float, our view sat up to
 0.0055 degrees (one short) off retail's on the snapshots where the cap
 held the view (street ct 37392-37934, mound ct 42437-42831); placed
-through `AngleNormalize360` it is on retail's.
+through `AngleNormalize360` it is on retail's (`moves_ab` holds it on the
+`-1.1` retakes).
 
 The view vcod holds is radians, which do not round-trip the degrees; a
 view one ulp under the grid truncates a whole short away in `AngleDelta`.
@@ -1071,10 +1069,10 @@ term, `PlayerState::effective_stance` the stance test, `view_lerp_frac` 0x308cc 
 `stance_speed_scale` the blend; `pmove::weapon::hip_spread_min` reads the
 same legs for the hip cone (`cod11-combat.md` 2.1). `PlayerState::view_lerp_ms` is `cmd.serverTime
 - viewHeightLerpTime`; the server and the predictor turn it into the wire
-stamp. The prone captures do not record the three lerp fields, so the gate
-carries our own leg across each rebase and holds the eye to retail's `vh`
-instead. VERIFIED, vcod measurement (`playerstate_slope_ab.rs` with
-`SLOPE_REPORT=1`, rebased): the street's max dxy 0.429 (2.736 without the
+stamp. The first prone captures do not record the three lerp fields, so their
+replay carried our own leg across each rebase; the `-1.1` retakes do.
+VERIFIED, vcod measurement on the first (`playerstate_slope_ab.rs` in git at 3d5a0e8a4,
+rebased): the street's max dxy 0.429 (2.736 without the
 port), p99 0.048, no row past a unit; the mound 0.522, none past a unit;
 the eye matches retail's printed `vh` on all 2851 prone rows.
 
@@ -1089,10 +1087,10 @@ past the cap, a crawl with the view swinging, a pitch sweep to +/-80, a crawl
 looking down, a turn and crawl downhill, and prone presses while running
 forward, back and sideways, with the sight held and from a crouch. The
 street is the 4-degree street at (900 1930), the mound the 19-degree terrain
-at (-224 60). `playerstate_slope_ab.rs` replays the cmds on our mover,
-rebased on retail's state at every snapshot.
+at (-224 60). `moves_ab.rs` replays the cmds on our mover, rebased on
+retail's state at every snapshot.
 
-VERIFIED, vcod measurement: origin |dz| at most 0.17 on the mound up to
+VERIFIED, vcod measurement on the first captures (in git at 3d5a0e8a4): origin |dz| at most 0.17 on the mound up to
 `commandTime` 84000, no row past a unit on either spot, `proneDirection`
 within 0.5 degrees, both pitches within 1.42, the view and `delta_angles`
 within one 16-bit step and the eye on retail's. A mover without the
@@ -1107,12 +1105,12 @@ Still apart, not modelled:
 - which of two terrain facets the ground trace names under a crawl, 1.4
   degrees of prone pitch on the mound;
 - a prone player wedged airborne against the `clip_nosight` brush behind
-  the mound's crest, where the capture's last three presses ended; the gate
-  stops at 84000 for that reason;
+  the mound's crest, where the first capture's last three presses ended (the
+  retake replays whole);
 - `pm_flags` 0x400.
 
-VERIFIED, vcod measurement (`playerstate_slope_ab.rs`, `PRONE`), the gate's
-earlier readings: on 2026-09-27 origin |dz| at most 0.173 and dxy at most
+VERIFIED, vcod measurement (`playerstate_slope_ab.rs` in git at 3d5a0e8a4), the
+replay's earlier readings: on 2026-09-27 origin |dz| at most 0.173 and dxy at most
 0.52, both prone pitches 1.42 degrees off, before the dive, the landing damp,
 the body swing, the pitch cap, the fit trace at 24 and the eye's legs
 ("Prone: the fit check, the body swing and the yaw cap", "The eye through a
@@ -1665,7 +1663,7 @@ runs ahead of retail along the face's direction (y) from the landing at
 39950, 0.29 growing to 1.1 where the refused phase rests (retail (1678.6,
 1952.4), ours (1678.61, 1953.50)), and raises landing event 29 where
 retail raised 6 (fixture line 1526). The same change moved the 25 ms
-route's rebased p95 dxy in `playerstate_slope_ab.rs` from 0.004 to 0.001
+route's rebased p95 dxy in the slope replay from 0.004 to 0.001
 and the prone mound's free run from median 0.176, max 19.79 to 0.163,
 19.49; `bump_ab.rs` and the other statistics did not move.
 
@@ -1711,7 +1709,7 @@ listed (0x34b89). 1.5b's (0x28d7d) loads its 0.999 from 0x75b80
 (0x291e4) and UO's (`game.mp.uo.i386.so` 0x2e563) from 0x9ba40
 (0x2ead8), both keeping the dot on the stack. Q3's 0.99 is not CoD's.
 
-VERIFIED, vcod measurement (`moves_ab.rs`, `MOVES_EXACT=1`): the band
+VERIFIED, vcod measurement (`moves_ab.rs`): the band
 0.99..0.999 is a ground plane against a terrain or patch facet a few
 degrees off it (mp_carentan's slope captures, dots 0.9961-0.9989). 0.999
 over 0.99 moves the 1.1 moves capture from 1217 to 1218 of 1222 bit-exact
@@ -1759,7 +1757,7 @@ itself drops a walker pushing against steps.
 
 Where retail's origin sits on a grade. Replaying retail's cmd stream on a
 box mover from retail's state at every snapshot
-(`crates/server/tests/playerstate_slope_ab.rs`, rebased) lands 1.08 units
+(`playerstate_slope_ab.rs` in git at 3d5a0e8a4, rebased) lands 1.08 units
 above retail on mp_carentan's 3.3-degree street (799, 1800-1900) and 1.07
 on the 4-degree grade (1190-1218, 2047-2073); at the kerb at (1672, 928)
 retail steps down with its centre 15 units past the straight edge where a
@@ -1802,8 +1800,8 @@ take the shape retail gives them, below. A zero box is still a point, so
 the bullet sweep is unchanged.
 
 What the replay measured, rebased on retail's state at every snapshot
-(`playerstate_slope_ab.rs`, the two committed captures, 1463 and 1469
-snapshots). VERIFIED, with the capsule and the three rules below: the 8 ms
+(`playerstate_slope_ab.rs` in git at 3d5a0e8a4, the 8 and 25 ms captures, 1463
+and 1469 snapshots). VERIFIED, with the capsule and the three rules below: the 8 ms
 capture reads |dz| p95 0.005, p99 0.026, max 0.129, dxy p95 0.130, p99
 0.178, max 2.9, 2 rows past a unit; the 25 ms one |dz| 0 on every row, dxy
 p95 0.146, p99 0.449, max 4.5, 12 rows past a unit; no ground disagreement
@@ -1816,18 +1814,17 @@ effect is under "The walk's accel floor". The 4.5 row is one 50 ms
 interval at 90 units/s beside a diagonal post brush at (-776, 2000), a
 cmd's worth, and is not chased.
 
-VERIFIED, vcod measurement 2026-11-13 (`playerstate_slope_ab.rs`, both
-captures and both prone crawls, the mound to its strafe at 84000): the free
-and the rebased run land on retail's origin to the bit on every snapshot,
-with no ground disagreement, and the gate holds them there. The street
+VERIFIED, vcod measurement 2026-11-13 (both captures and both prone
+crawls, the mound to its strafe at 84000): the free and the rebased run land
+on retail's origin to the bit on every snapshot, with no ground disagreement.
+`moves_ab` and `predict_ab` hold the rebased run there, on the `-1.1` crawls. The street
 crawl's rebase had read dxy up to 0.71 over its last 35 snapshots, a crawl
 with the sight button held: the capture records no weapon state, a rebase
 built a ready weapon, the sight rose where the prone move holds it down, and
-the crawl slowed to the sighted speed. The replay now carries its own weapon
-state across a rebase, as it carries the eye's leg.
+the crawl slowed to the sighted speed. The retakes log the weapon state.
 
-VERIFIED, vcod measurement 2026-11-17 (`playerstate_slope_ab.rs`, the 8 ms
-route, `mp_carentan-dm-slope-8ms.txt`): the 151 snapshots the route spends
+VERIFIED, vcod measurement 2026-11-17 (`playerstate_slope_ab.rs` in git at 3d5a0e8a4,
+the 8 ms route, `mp_carentan-dm-slope-8ms.txt`): the 151 snapshots the route spends
 airborne and wedged against a `clip_nosight` brush near (882, 553, 9), from
 `commandTime` 496743 on, replay to the bit free and rebased, and so does
 the walk after them (max dz and dxy 0.000 over 1232 rows). The wedge no
@@ -2188,7 +2185,7 @@ and every other `script_brushmodel` keeps its brushes.
 vcod: `BrushPlanes` carries its model, `CollisionWorld::set_model_linked`
 drops a model's brushes out of every trace, the `delete`, `solid` and
 `notSolid` builtins call it for an entity whose `model` is a `*N`, and
-`playerstate_slope_ab.rs` applies the `_gameobjects` rule itself since the
+`moves_ab.rs` applies the `_gameobjects` rule itself since the
 replay runs no script. mp_depot's `*1` is both an exploder and a
 `bombzone`, so under every gametype but `sd` it is unlinked twice over: by
 `_load.gsc`'s `notsolid()` and by `_gameobjects::main`'s `delete()`.
@@ -2330,8 +2327,8 @@ rest reads `vel` -8, -18, -32, -42, -56 and -63 per axis on consecutive
 snapshots, 2 per axis per 8 ms cmd, where the unfloored rate less the
 100-floored friction's 4.4 leaves 1.46 per axis and the floored one 1.98.
 
-VERIFIED, vcod measurement (`playerstate_slope_ab.rs` with
-`SLOPE_REPORT=1`, rebased on retail's state at every snapshot):
+VERIFIED, vcod measurement (`playerstate_slope_ab.rs` in git at 3d5a0e8a4, rebased on
+retail's state at every snapshot):
 
 | | 8 ms dxy p95 / p99 | 25 ms dxy p95 / p99 | 8 ms free-run dxy median |
 |---|---|---|---|
@@ -2351,7 +2348,8 @@ The friction's own floor stays the flat 100 of 0x2e500 (`PM_STOPSPEED`),
 not scaled by stance: without the accel floor a crawl's 4.33 gain per frame
 would lose to that friction's 4.40.
 
-VERIFIED, vcod measurement 2026-09-23 (`playerstate_slope_ab.rs`, rebased),
+VERIFIED, vcod measurement 2026-09-23 (`playerstate_slope_ab.rs` in git at 3d5a0e8a4,
+rebased),
 before the velocity snap of "The tail of the default arm" and this floor:
 origin |dz| at most 0.125 and dxy at most 4.5, with up to 12 rows past a
 unit. With both in, the walks land on retail's origin to the bit on every
@@ -2383,7 +2381,7 @@ the push at crouch/jump 70633 the walker lands under the knockback timer at
 reads `vel=-186,8,0` with up and forward released. A mover that clipped
 without the rescale read `-93,4,0` there and 4.75 units short; with it the
 row, and prone/land's likewise, match to 0.000. VERIFIED, vcod measurement
-(`playerstate_slope_ab.rs` with `SLOPE_REPORT=1`): the rescale
+(`playerstate_slope_ab.rs` in git at 3d5a0e8a4): the rescale
 takes the 8 ms route's free-run median dxy from 0.024 to 0.021 and its rows
 past a unit from 2 to 1, the prone street's free-run median from 0.021 to
 0.010, and moves nothing on the 25 ms route.

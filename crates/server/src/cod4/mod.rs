@@ -790,7 +790,9 @@ impl Cod4Server {
         let iwds = vcod_common::pk3::Pk3Fs::open_iwd_layers(&dirs[0], &dirs[1..])?;
         let cfg = iwd_cfg(&iwds, "default_mp.cfg", 0);
         let (gametype, mapname) = (self.game.cfg.gametype.clone(), self.game.cfg.map.clone());
-        self.game.cvars_mut().exec_cfg_under_sets(&cfg);
+        self.game
+            .cvars_mut()
+            .exec_cfg_under_sets(vcod_common::game::Game::Cod4, &cfg);
         self.game.cvars_mut().set("g_gametype", &gametype);
         self.game.cvars_mut().set("mapname", &mapname);
         if let Some(spot) = intermission_spot(&map.entities) {
@@ -1138,7 +1140,9 @@ impl Cod4Server {
         };
         let svs = self.core.sv_time_ms;
         let stale = i32::from(m.server_id) != self.game.server_id & 0xff;
+        let restarted = i32::from(m.server_id) & 0xf0 == self.game.server_id & 0xf0;
         let c = self.core.clients[slot].as_ref().unwrap();
+        let resend = m.message_ack > c.gamestate_message;
         // A message of the running level reads to its `clc_EOF` before the
         // netchan takes it (`engine::conn::incoming`): a forged or garbled
         // one runs nothing and moves neither the sequence nor the address.
@@ -1177,6 +1181,19 @@ impl Cod4Server {
                     return;
                 }
             }
+        } else if c.state > State::Connected && !restarted {
+            // Another level's message: only its commands, which run as from
+            // the old server (its usercmds are keyed to the last feed).
+            let ops = clmsg::read_commands(self.game.huff.decompress(&m.ops));
+            let new = new_commands(&ops, c.link.last_client_command);
+            if commands(&ops) > c.link.netchan.max_commands()
+                || new.is_none_or(|n| n == 0 && !resend)
+            {
+                return;
+            }
+            ops
+        } else if c.state == State::Active {
+            return;
         } else {
             Vec::new()
         };
@@ -1203,25 +1220,16 @@ impl Cod4Server {
             }
             return;
         }
-        if stale && i32::from(m.server_id) & 0xf0 == self.game.server_id & 0xf0 {
+        if stale && restarted {
             // A message from before a `fast_restart` (0x816c466 kept the
             // high nibble): nothing read, a loading client into the world
             // (`SV_ExecuteClientMessage`, cod4-map-cycle.md 2).
-            if c.state == State::Primed {
-                self.enter_world(slot);
-            }
+            self.enter_world(slot);
             return;
         }
         if stale {
-            // Another level's message: only its commands, which run as from
-            // the old server (its usercmds are keyed to the last feed), then
-            // the gamestate again once the client has acknowledged past the
-            // last one (VERIFIED live).
-            let plain = self.game.huff.decompress(&m.ops);
-            let ops = clmsg::read_commands(plain);
-            if commands(&ops) > c.link.netchan.max_commands() {
-                return;
-            }
+            // The commands, then the gamestate again once the client has
+            // acknowledged past the last one (VERIFIED live).
             for op in ops {
                 if let ClOp::Command { sequence, text } = op
                     && !self.client_command(slot, sequence, &text, true)
@@ -1229,8 +1237,7 @@ impl Cod4Server {
                     return;
                 }
             }
-            let c = self.core.clients[slot].as_ref().unwrap();
-            if m.message_ack > c.gamestate_message {
+            if resend {
                 self.send_gamestate(slot);
             }
             return;
@@ -1274,7 +1281,7 @@ impl Cod4Server {
         let c = self.core.clients[slot].as_mut().unwrap();
         log::debug!("cod4: client {slot} command {seq} {text:?}");
         let game_ok = flood_check(c, floodprotect, svs, &text) && !from_old;
-        let args = crate::game::say::tokenize(&text);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &text);
         match args.first().map(String::as_str) {
             Some(c) if from_old && c != "disconnect" && c != "userinfo" => {}
             Some("cp") => {
@@ -1421,7 +1428,9 @@ impl Cod4Server {
                     .trim_start()
                     .split_once(char::is_whitespace)
                     .map_or("", |(_, r)| r);
-                if let Some(line) = crate::game::say::concat_args(rest) {
+                if let Some(line) =
+                    crate::game::say::concat_args(vcod_common::game::Game::Cod4, rest)
+                {
                     for (to, line) in level.rt.say(slot, None, mode, &line) {
                         self.send_to(to, &line);
                     }
@@ -1882,14 +1891,14 @@ fn iwd_cfg(fs: &dyn vcod_common::asset_source::AssetSource, name: &str, depth: u
         return String::new();
     };
     let mut out = String::new();
-    for line in vcod_common::text::utf8_or_latin1(raw).lines() {
-        let t = crate::game::say::tokenize(line);
+    for line in vcod_common::text::split_commands(&vcod_common::text::utf8_or_latin1(raw)) {
+        let t = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &line);
         match t.as_slice() {
             [exec, file, ..] if exec.eq_ignore_ascii_case("exec") && depth < 8 => {
                 out.push_str(&iwd_cfg(fs, file, depth + 1));
             }
             _ => {
-                out.push_str(line);
+                out.push_str(&line);
                 out.push('\n');
             }
         }
@@ -1915,6 +1924,21 @@ fn commands(ops: &[ClOp]) -> usize {
     ops.iter()
         .filter(|op| matches!(op, ClOp::Command { .. }))
         .count()
+}
+
+/// How many of a stale message's commands are past `last`. `None` when one
+/// skips a sequence, as garbage does: the message is dropped, not the client.
+fn new_commands(ops: &[ClOp], last: i32) -> Option<i32> {
+    let mut next = last;
+    for op in ops {
+        if let ClOp::Command { sequence, .. } = op {
+            if *sequence > next.saturating_add(1) {
+                return None;
+            }
+            next = next.max(*sequence);
+        }
+    }
+    Some(next - last)
 }
 
 /// `MSG_WriteDeltaPlayerstate`'s test for leaving origin and velocity out
@@ -1972,7 +1996,10 @@ fn listed_gametypes(zones: &crate::game::cod4::Cod4Zones) -> Vec<String> {
     use vcod_common::asset_source::AssetSource;
     let list = format!("{}_gametypes.txt", crate::engine::gametype::DIR);
     let text = zones.source.read(&list).unwrap_or_default();
-    crate::game::say::tokenize(&String::from_utf8_lossy(&text))
+    vcod_common::text::cmd_tokenize(
+        vcod_common::game::Game::Cod4,
+        &String::from_utf8_lossy(&text),
+    )
 }
 
 /// `mp_global_intermission`'s origin and angles.

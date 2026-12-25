@@ -2001,7 +2001,7 @@ fn trunc(x: f64) -> i32 {
 
 /// `AngleNormalize180` (0x3dcdf): through a 16-bit angle truncated off an
 /// unrounded product, so every step quantizes.
-pub fn an180(a: f32) -> f32 {
+fn an180(a: f32) -> f32 {
     let units = trunc(f64::from(a) * f64::from(65536.0f32 / 360.0)) & 0xffff;
     let a = units as f32 * (360.0 / 65536.0);
     if 180.0 < a { a - 360.0 } else { a }

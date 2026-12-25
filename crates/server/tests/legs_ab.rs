@@ -32,22 +32,20 @@
 //! too, the second on the spawn point the first UO walk drew: their spawn
 //! idle is set on a snapshot the capture shows (cod11-movers.md 15.7.7).
 //!
-//! `movers/mp_carentan-dm-both.txt` and `-legs-client-both.txt` are the
-//! torso capture's tags under `client-probes/probe_both.gsc` while the
-//! client throws the frag and fires the colt aimed: the animscript's `both`
-//! lines (cod11-movers.md 15.8). `-legs-client-both-1.5.txt` and
-//! `-both-uo.txt` are its client half on 1.5b and UO, for the selection.
-//! `-both-handoff.txt` and `-both-runthrow.txt` (client halves
-//! `-legs-client-both-*.txt`) are two more 1.1d takes of it whose third
-//! throw ends another way (cod11-movers.md 15.8.1). `-jump.txt` and
+//! `movers/mp_carentan-dm-both-drop.txt` and `-legs-client-both-drop.txt`
+//! are the torso capture's tags under `client-probes/probe_both.gsc` while
+//! the client throws the frag and fires the colt aimed: the animscript's
+//! `both` lines (cod11-movers.md 15.8), with `probe_drop 1`, a `dropItem`
+//! start every frame (cod11-items.md 14.1.1); `-both-drop-1.5.txt` and
+//! `-both-drop-uo.txt` (client halves `-legs-client-both-drop-*.txt`) are
+//! that walk on 1.5b and UO (14.1.2). `-both-handoff.txt` and
+//! `-both-runthrow.txt` (client halves `-legs-client-both-*.txt`) are two
+//! more 1.1d takes, without the drops, whose third throw ends another way
+//! (cod11-movers.md 15.8.1). `-jump.txt` and
 //! `-legs-client-jump.txt` are the same tags while the client jumps on the
 //! run with the frag, the colt and empty hands (15.8.2); `-jump-1.5.txt`
 //! and `-jump-uo.txt` (client halves `-legs-client-jump-*.txt`) are that
-//! walk on 1.5b and UO. `-both-drop.txt` and `-legs-client-both-drop.txt`
-//! are the both walk again with `probe_drop 1`: a `dropItem` start every
-//! frame (cod11-items.md 14.1.1); `-both-drop-1.5.txt` and
-//! `-both-drop-uo.txt` (client halves `-legs-client-both-drop-*.txt`) are
-//! that walk on 1.5b and UO (14.1.2).
+//! walk on 1.5b and UO.
 //!
 //! `-legs-client-torso-1.5.txt` and `-torso-uo.txt` are the torso walk's
 //! client half on 1.5b and UO, compared for the anim selection alone: there
@@ -92,10 +90,6 @@ const STOPGO_15: &str = "tests/fixtures/movers/mp_carentan-dm-legs-stopgo-1.5.tx
 const STOPGO_CLIENT_15: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client-stopgo-1.5.txt";
 const STOPGO_UO: &str = "tests/fixtures/movers/mp_carentan-dm-legs-stopgo-uo.txt";
 const STOPGO_CLIENT_UO: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client-stopgo-uo.txt";
-const BOTH_SERVER: &str = "tests/fixtures/movers/mp_carentan-dm-both.txt";
-const BOTH_CLIENT: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client-both.txt";
-const BOTH_CLIENT_15: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client-both-1.5.txt";
-const BOTH_CLIENT_UO: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client-both-uo.txt";
 
 /// The player's origin, to `logPrint`'s hundredth.
 const ORIGIN_TOL: f32 = 0.02;
@@ -451,29 +445,6 @@ fn ours_torso() -> Option<&'static Ours> {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(TORSO_IDLE_MS),
-            None,
-            &[],
-        )
-    })
-    .as_ref()
-}
-
-/// The both capture's [`TORSO_IDLE_MS`]: its join is logged, and the first
-/// snapshot carrying the spawn idle is message 5 at 14350.
-const BOTH_IDLE_MS: i32 = 14350;
-
-fn ours_both() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| {
-        run_ours(
-            vcod_common::testing::game_fs_11()?,
-            "probe_both",
-            BOTH_GSC,
-            BOTH_CLIENT,
-            std::env::var("TORSO_IDLE_MS")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(BOTH_IDLE_MS),
             None,
             &[],
         )
@@ -1041,18 +1012,14 @@ const TORSO_GSC: &str =
 const BOTH_GSC: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_both.gsc");
 
-/// A torso or both walk's anim selection on 1.5b or UO, snapshot by
+/// The torso walk's anim selection on 1.5b or UO, snapshot by
 /// snapshot: the legs, the movement direction and the torso, each without
 /// its toggle bit, and `legsTimer` where the capture logs it. Returns how
 /// many snapshots ours sent of retail's.
-fn check_torso_selection(
-    fs: vcod_common::pk3::Pk3Fs,
-    client: &str,
-    (gametype, script): (&str, &str),
-) -> usize {
+fn check_torso_selection(fs: vcod_common::pk3::Pk3Fs, client: &str) -> usize {
     let walk = walk(&std::fs::read_to_string(client).unwrap());
     let idle_ms = retail_idle_ms(&walk, SPAWN_MSG);
-    let run = run_ours(fs, gametype, script, client, idle_ms, None, &[]).unwrap();
+    let run = run_ours(fs, "probe_torso", TORSO_GSC, client, idle_ms, None, &[]).unwrap();
     let mut bad = Vec::new();
     let mut compared = 0;
     for s in &walk.snaps {
@@ -1094,7 +1061,7 @@ fn a_body_firing_on_the_move_selects_retails_anims_on_15() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
         return;
     };
-    assert!(check_torso_selection(fs, TORSO_CLIENT_15, ("probe_torso", TORSO_GSC)) > 500);
+    assert!(check_torso_selection(fs, TORSO_CLIENT_15) > 500);
 }
 
 /// [`a_body_firing_on_the_move_selects_retails_anims_on_15`] on UO
@@ -1104,26 +1071,7 @@ fn a_body_firing_on_the_move_selects_retails_anims_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
         return;
     };
-    assert!(check_torso_selection(fs, TORSO_CLIENT_UO, ("probe_torso", TORSO_GSC)) > 500);
-}
-
-/// The both walk on 1.5b: each `both` line writes the legs and toggles the
-/// torso to no anim, both timers set, as on 1.1 (cod11-movers.md 15.8).
-#[test]
-fn a_body_playing_both_lines_selects_retails_anims_on_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    assert!(check_torso_selection(fs, BOTH_CLIENT_15, ("probe_both", BOTH_GSC)) > 400);
-}
-
-/// [`a_body_playing_both_lines_selects_retails_anims_on_15`] on UO.
-#[test]
-fn a_body_playing_both_lines_selects_retails_anims_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    assert!(check_torso_selection(fs, BOTH_CLIENT_UO, ("probe_both", BOTH_GSC)) > 400);
+    assert!(check_torso_selection(fs, TORSO_CLIENT_UO) > 500);
 }
 
 /// Fire, reload and aim on the move: the anim selection on every snapshot
@@ -1136,18 +1084,6 @@ fn a_body_firing_and_reloading_on_the_move_is_posed_like_retail() {
         return;
     };
     check_torso_pose(run, TORSO_SERVER, TORSO_CLIENT, 500);
-}
-
-/// The frag's throws and the colt's aimed shots, whose animscript lines are
-/// `both`: retail writes the clip to the legs and toggles the torso to no
-/// anim, so the clip plays under `legs` alone (cod11-movers.md 15.8).
-#[test]
-fn a_body_playing_both_lines_is_posed_like_retail() {
-    let Some(run) = ours_both() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
-        return;
-    };
-    check_torso_pose(run, BOTH_SERVER, BOTH_CLIENT, 400);
 }
 
 /// A 1.1d take beside `probe_both` whose join is logged: the selection,
@@ -1264,11 +1200,8 @@ fn drops<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<i32, [f32; 3]> {
         .collect()
 }
 
-/// The both walk with the garand given and dropped every frame
-/// (`probe_drop 1`): the fourteen tags as the other takes, and every drop's
-/// start at `tag_weapon_right` on retail's, the blends between the throws'
-/// clips included, where two clips at near-equal weights sum short of a
-/// unit rotation (cod11-items.md 14.1.1, cod11-movers.md 15.8.1).
+/// The throws and the aimed shots play `both` lines, which pose under `legs`
+/// alone (cod11-movers.md 15.8); the drops are cod11-items.md 14.1.1's.
 #[test]
 fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does() {
     let Some((run, server)) = run_probe_both_take("both-drop", &[("probe_drop", "1")]) else {

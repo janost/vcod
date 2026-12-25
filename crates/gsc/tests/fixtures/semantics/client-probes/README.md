@@ -84,7 +84,7 @@ stays: `tools/cod1_retail_demo.sh` walks it.
 | `--probe-pitch-flip` | `turret/mp_carentan-dm-pitch-ease.txt` (the server's log) | 1.5, UO |
 | `--save-bump`, `--probe-bump-target` | `playerstate/mp_carentan-dm-bump-*{walker,script}.txt` | the overlap runs on UO, the one at the wall on 1.5 |
 | `--probe-ladder`, `--save-ladder` | `playerstate/mp_ship-dm-ladder*.txt` | the crow's nest on 1.5, UO |
-| `--probe-weapsel` | `playerstate/mp_carentan-dm-weapsel{,-raise}.txt`; the shooters of `net/*-panzer{,-wall}.bin` and `net/*-uo-{flame,bazooka,bazooka-draw}.bin` | 1.5, UO (ran) |
+| `--probe-weapsel` | `playerstate/mp_carentan-dm-weapsel-raise.txt`; the shooters of `net/*-panzer{,-wall}.bin` and `net/*-uo-{flame,bazooka,bazooka-draw}.bin` | 1.5, UO (ran) |
 | `--save-turret`, `--probe-turret-target-ms` | `turret/mp_carentan-dm-turret*.txt`, `turret/mp_carentan-dm-pitch-ease.txt`, `seatspawn/mp_carentan-turret{,-uo}.txt`, `net/*-{15-turret,uo-turret,turret-hit}.bin` | none |
 | `--save-legs` | `movers/mp_carentan-dm-{legs,torso,both,jump}*.txt` but the `-gdb` ones | `stopgo` on 1.1 |
 | `--save-combat` | `playerstate/{mp_carentan,mp_pavlov}-dm-combat.txt`, `playerstate/mp_carentan-dm-combat-15*.txt`, `playerstate/mp_cassino-dm-combat-uo*.txt`; the shooter of `net/*-uo-quake.bin` | none |
@@ -94,7 +94,7 @@ stays: `tools/cod1_retail_demo.sh` walks it.
 | `--probe-melee`, `--probe-grenade`, `--probe-grenade-death` | `playerstate/mp_carentan-tdm-{melee,grenade,grenade-death}-{shooter,target}.txt` (the headers name `--save-hit` and `--probe-target` alone) | 1.5, UO |
 | `--probe-sway` | none, the table is `cod11-combat.md` 15.6 | 1.5, UO |
 | `--probe-killcam`, `--probe-killcam-skip-ms` | none, the readings are `cod11-spectator-follow.md` 12 | 1.5, UO |
-| `--probe-prone` | `playerstate/mp_carentan-dm-slope-8ms-prone-{mound,street}{,-1.1}.txt` | 1.5, UO |
+| `--probe-prone` | `playerstate/mp_carentan-dm-slope-8ms-prone-{mound,street}-1.1.txt` | 1.5, UO |
 | `--probe-turns` | `playerstate/mp_carentan-dm-slope-8ms-turns-*.txt` | UO |
 | `--probe-sprint` | `playerstate/mp_carentan-dm-slope-8ms-sprint-uo.txt` | none (UO's alone) |
 | `--probe-autofire` | `playerstate/mp_carentan-dm-slope-8ms-{gunkick,autofire,springfield-held}-*.txt` | none |
@@ -413,12 +413,12 @@ COD_LNXDED_HOME=<absolute, no '+'> PROBE_SECS=118 \
     tools/run_probe.sh client-probes/probe_prone mp_carentan +set probe_teleport 1 +set probe_spot street
 # second shell, about 10 s later:
 cargo run -p vcod -- --net-probe 127.0.0.1:28970 --save-slope --probe-prone 90 \
-    --probe-cmd-ms 8 --capture-tag prone-street --probe-secs 105
+    --probe-cmd-ms 8 --capture-tag prone-street-1.1 --probe-secs 105
 ```
 
 The mound run is the same with `probe_spot mound`, `--probe-prone 270` and
-`--capture-tag prone-mound`. It writes
-`crates/server/tests/fixtures/playerstate/mp_carentan-dm-slope-8ms-prone-<spot>.txt`,
+`--capture-tag prone-mound-1.1`. It writes
+`crates/server/tests/fixtures/playerstate/mp_carentan-dm-slope-8ms-prone-<spot>-1.1.txt`,
 named `dm` because retail runs the probe as gametype `probe_prone`.
 
 ## probe_speedgrav
@@ -2296,11 +2296,10 @@ COD_LNXDED_HOME=<absolute, no '+'> PORT=33882 SECS=45 \
 cargo run -p vcod -- --net-probe 127.0.0.1:33882 --probe-team allies --probe-ride --probe-secs 32
 ```
 
-The 2026-10-20 runs are
-`crates/server/tests/fixtures/movers/mp_harbor-dm-tiltslab.txt` (before the
-`PROBE r` line) and `-tiltslab-ride.txt`, each the `PROBE` lines and then the
-client's `CMDS` lines (`--probe-ride` logs them);
-`crates/server/tests/worldcopy_ab.rs` replays both. The same recipe under
+The 2026-10-20 run is
+`crates/server/tests/fixtures/movers/mp_harbor-dm-tiltslab-ride.txt`, the
+`PROBE` lines and then the client's `CMDS` lines (`--probe-ride` logs them);
+`crates/server/tests/worldcopy_ab.rs` replays it. The same recipe under
 `COD_VERSION=1.5` and `COD_VERSION=uo`, the client given the install as
 `--game-dir` (UO's with `--mod-dir uo`), wrote `-tiltslab-1.5.txt` and
 `-tiltslab-uo.txt` (2026-10-21), replayed by the same file.
@@ -2823,7 +2822,8 @@ apart; the gsc sends each its buttons, lean and stance through
 target standing, crouched and prone, each level and leaning both ways, then
 the shooter leaning both ways. Each phase logs a grid of `bulletTrace`
 cells across the target and the damage of one sighted round. The recipe is
-in the header of `crates/server/tests/fixtures/leanhit/mp_carentan-leanhit.txt`,
+in the header of
+`crates/server/tests/fixtures/leanhit/mp_carentan-leanhit-press.txt`,
 gated by `crates/server/tests/leanhit_ab.rs`.
 
 Two things its first runs taught: the target's torso yaw stays where his

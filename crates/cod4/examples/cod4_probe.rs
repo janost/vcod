@@ -899,10 +899,15 @@ fn main() -> Result<()> {
             auth.push(UdpSocket::bind((ip.as_str(), port))?);
         }
     }
-    // Every datagram both ways, `<ms> <dir> <peer> <hex>`.
+    // Every datagram both ways, `<ms> <dir> <peer> <hex>`, but the join's
+    // stats packets and their answers, which no reader decodes.
     let mut file = std::fs::File::create(out)?;
     let t0 = Instant::now();
     let tap = Box::new(move |tag: &str, peer: SocketAddr, data: &[u8]| {
+        let stats = |d: &[u8]| d.starts_with(b"stats\0") || d.starts_with(b"statResponse");
+        if data.strip_prefix(&[0xff; 4]).is_some_and(stats) {
+            return Ok(());
+        }
         let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
         writeln!(file, "{} {tag} {peer} {hex}", t0.elapsed().as_millis())?;
         Ok(())

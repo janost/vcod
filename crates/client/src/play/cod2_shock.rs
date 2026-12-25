@@ -10,7 +10,8 @@ use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::atoi;
 
-use crate::play::shock::{ShellShock, ShockParams, atof, parse_named};
+use crate::play::shock::{ShellShock, ShockParams, atof};
+use vcod_common::text::parse_named;
 
 /// One dvar of `_cg_shock_dvar_names` (Mac `.data` 0x34d680, 29 names):
 /// its `CG_RegisterDvars` default and range.

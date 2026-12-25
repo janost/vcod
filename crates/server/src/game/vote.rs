@@ -7,7 +7,7 @@
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
 use vcod_common::asset_source::RawFile;
-use vcod_common::text::atoi;
+use vcod_common::text::{atoi, cmd_tokenize};
 use vcod_gsc::Cx;
 
 /// The two clients of `allowComplaint`, by field so a caller cannot swap
@@ -347,7 +347,7 @@ impl GameHost {
             .map(|b| b.text().into_owned())
             .unwrap_or_default();
         Some(
-            crate::game::say::tokenize(&text)
+            cmd_tokenize(self.ext.game(), &text)
                 .into_iter()
                 .next()
                 .unwrap_or_default(),
@@ -365,12 +365,12 @@ impl GameHost {
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
         };
         let list = read("maps/mp/gametypes/_gametypes.txt")?;
-        crate::game::say::tokenize(&list)
+        cmd_tokenize(self.ext.game(), &list)
             .iter()
             .find(|g| g.eq_ignore_ascii_case(name))?;
         let text = read(&format!("maps/mp/gametypes/{name}.txt")).unwrap_or_default();
         Some(
-            crate::game::say::tokenize(&text)
+            cmd_tokenize(self.ext.game(), &text)
                 .into_iter()
                 .next()
                 .unwrap_or_default(),
@@ -870,7 +870,7 @@ mod tests {
     }
 
     fn call(vm: &mut vcod_gsc::Vm, host: &mut GameHost, slot: usize, line: &str) -> Sends {
-        let argv = crate::game::say::tokenize(line);
+        let argv = cmd_tokenize(host.ext.game(), line);
         vm.with_cx(|cx| host.call_vote(cx, slot, &argv, 0))
     }
 

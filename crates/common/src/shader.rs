@@ -2677,22 +2677,25 @@ textures/sfx/test_water
              r_sunblind_fadeout \"3\"\nr_sunglare_min_angle \"30\"\n\
              r_sunglare_max_angle \"5\"\nr_sunglare_max_lighten \".005\"\r\n\
              r_sunglare_fadein \".1\"\nr_sunglare_fadeout \"3\"\nr_bogus 3\n";
-        let sf = SunFile::parse(moon).expect("a full file loads");
+        let sf = SunFile::parse(moon, "x").expect("a full file loads");
         assert_eq!(sf.sprite.as_deref(), Some("gfx/sun/moon_full"));
         assert_eq!(sf.sprite_size, 32.0);
         assert_eq!(sf.flare.as_deref(), Some("gfx/sun/moon_flare"));
         assert_eq!((sf.flare_max_size, sf.flare_fade_out), (120.0, 0.2));
         assert_eq!((sf.blind.min_angle, sf.blind.max), (1.0, 0.01));
         assert_eq!((sf.glare.max, sf.glare.fade_in), (0.005, 0.1));
-        // "0" draws no disc (mp_harbor.sun); a value atof reads no number in is 0
+        // "0" draws no disc (mp_harbor.sun); a value atof reads no number in is
+        // 0; a comment behind a value is no part of it
         let harbor = moon
+            .replace("max_alpha \"1\"", "max_alpha .5 // px")
             .replace("\"gfx/sun/moon_full\"", "\"0\"")
             .replace("max_size \"120\"", "max_size \"big\"");
-        let sf = SunFile::parse(&harbor).unwrap();
+        let sf = SunFile::parse(&harbor, "x").unwrap();
         assert_eq!((sf.sprite, sf.flare_max_size), (None, 0.0));
+        assert_eq!(sf.flare_max_alpha, 0.5, "a comment behind a value");
         // 0x438eb0 fails a file that leaves any cvar out, so no sun draws
         let partial = moon.replace("r_sunglare_fadeout \"3\"\n", "");
-        assert_eq!(SunFile::parse(&partial), None);
+        assert_eq!(SunFile::parse(&partial, "x"), None);
     }
 
     #[test]

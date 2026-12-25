@@ -12,8 +12,7 @@ use crate::mesh::{self, MaterialKind};
 
 /// `scripts/<name>.sun`, the cvar dump a sky block's `sunfile <name>` token
 /// names (loaded by CoDMP.exe via `"scripts/%s.sun"`, 0x4e7f30). The file
-/// sets every field ([`SunFile::parse`]); `Default` holds the cvars'
-/// registration strings (the `r_sun*` block of 0x4b3300 from 0x4b41b1 on).
+/// sets every field ([`SunFile::parse`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SunFile {
     /// `r_sunsprite_shader`; `None` draws no disc ("0" is how mp_harbor.sun
@@ -51,32 +50,6 @@ pub struct SunFade {
     pub fade_out: f32,
 }
 
-impl Default for SunFile {
-    fn default() -> Self {
-        let fade = SunFade {
-            min_angle: 30.0,
-            max_angle: 5.0,
-            max: 0.75,
-            fade_in: 0.5,
-            fade_out: 3.0,
-        };
-        SunFile {
-            sprite: None,
-            sprite_size: 16.0,
-            flare: Some("sunFlareShader".into()),
-            flare_min_size: 0.0,
-            flare_max_size: 2500.0,
-            flare_min_angle: 45.0,
-            flare_max_angle: 2.0,
-            flare_max_alpha: 1.0,
-            flare_fade_in: 1.0,
-            flare_fade_out: 1.0,
-            blind: fade,
-            glare: fade,
-        }
-    }
-}
-
 impl SunFile {
     /// The cvars a `.sun` file must set, in retail's table order (0x5713c8).
     pub(crate) const KEYS: [&'static str; 20] = [
@@ -105,61 +78,33 @@ impl SunFile {
     /// `None` unless the file sets all twenty `r_sun*` cvars: retail's
     /// loader (CoDMP.exe 0x438eb0) then prints the missing ones and fails,
     /// and 0x4e7f30 skips the refill that would draw a sun.
-    pub fn parse(text: &str) -> Option<SunFile> {
-        let mut sf = SunFile::default();
-        let mut seen = [false; 20];
-        let shader = |v: &str| (!v.is_empty() && v != "0").then(|| v.to_string());
-        for line in text.lines() {
-            let Some((key, value)) = line.trim().split_once(char::is_whitespace) else {
-                continue;
-            };
-            let value = value.trim().trim_matches('"');
-            let n = crate::text::float_prefix(value);
-            let key = key.trim().to_ascii_lowercase();
-            let Some(k) = Self::KEYS.iter().position(|&n| n == key) else {
-                continue;
-            };
-            seen[k] = true;
-            let num = match key.as_str() {
-                "r_sunsprite_shader" => {
-                    sf.sprite = shader(value);
-                    continue;
-                }
-                "r_sunflare_shader" => {
-                    sf.flare = shader(value);
-                    continue;
-                }
-                "r_sunsprite_size" => &mut sf.sprite_size,
-                "r_sunflare_min_size" => &mut sf.flare_min_size,
-                "r_sunflare_max_size" => &mut sf.flare_max_size,
-                "r_sunflare_min_angle" => &mut sf.flare_min_angle,
-                "r_sunflare_max_angle" => &mut sf.flare_max_angle,
-                "r_sunflare_max_alpha" => &mut sf.flare_max_alpha,
-                "r_sunflare_fadein" => &mut sf.flare_fade_in,
-                "r_sunflare_fadeout" => &mut sf.flare_fade_out,
-                "r_sunblind_min_angle" => &mut sf.blind.min_angle,
-                "r_sunblind_max_angle" => &mut sf.blind.max_angle,
-                "r_sunblind_max_darken" => &mut sf.blind.max,
-                "r_sunblind_fadein" => &mut sf.blind.fade_in,
-                "r_sunblind_fadeout" => &mut sf.blind.fade_out,
-                "r_sunglare_min_angle" => &mut sf.glare.min_angle,
-                "r_sunglare_max_angle" => &mut sf.glare.max_angle,
-                "r_sunglare_max_lighten" => &mut sf.glare.max,
-                "r_sunglare_fadein" => &mut sf.glare.fade_in,
-                "r_sunglare_fadeout" => &mut sf.glare.fade_out,
-                _ => continue,
-            };
-            // Cvar_Set keeps the string; its value reads 0 where atof finds no number
-            *num = n.unwrap_or(0.0);
-        }
-        let missing: Vec<&str> = (Self::KEYS.iter().zip(seen))
-            .filter_map(|(&k, s)| (!s).then_some(k))
-            .collect();
-        if !missing.is_empty() {
-            log::warn!("sunfile: cvars not specified: {}", missing.join(" "));
-            return None;
-        }
-        Some(sf)
+    pub fn parse(text: &str, file: &str) -> Option<SunFile> {
+        let v = crate::text::parse_named(text, file, &Self::KEYS)
+            .inspect_err(|m| log::warn!("sunfile: cvars not specified: {}", m.join(" ")))
+            .ok()?;
+        let shader = |i: usize| (!v[i].is_empty() && v[i] != "0").then(|| v[i].clone());
+        let num = |i: usize| crate::text::cvar_float(&v[i]);
+        let fade = |i: usize| SunFade {
+            min_angle: num(i),
+            max_angle: num(i + 1),
+            max: num(i + 2),
+            fade_in: num(i + 3),
+            fade_out: num(i + 4),
+        };
+        Some(SunFile {
+            sprite: shader(0),
+            sprite_size: num(1),
+            flare: shader(2),
+            flare_min_size: num(3),
+            flare_min_angle: num(4),
+            flare_max_size: num(5),
+            flare_max_angle: num(6),
+            flare_max_alpha: num(7),
+            flare_fade_in: num(8),
+            flare_fade_out: num(9),
+            blind: fade(10),
+            glare: fade(15),
+        })
     }
 }
 
@@ -244,11 +189,12 @@ pub struct MapSun {
 /// sun light.
 pub fn load(fs: &dyn AssetSource, sky: &Material, bsp: &MapWorld) -> Option<MapSun> {
     let name = sky.sunfile.as_ref()?;
-    let Some(bytes) = fs.read(&format!("scripts/{name}.sun")) else {
-        log::debug!("sunfile: scripts/{name}.sun not found");
+    let path = format!("scripts/{name}.sun");
+    let Some(bytes) = fs.read(&path) else {
+        log::debug!("sunfile: {path} not found");
         return None;
     };
-    let file = SunFile::parse(&String::from_utf8_lossy(&bytes))?;
+    let file = SunFile::parse(&String::from_utf8_lossy(&bytes), &path)?;
     let light_dir = sun_light(bsp)?;
     Some(MapSun {
         file,

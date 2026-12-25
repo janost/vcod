@@ -336,10 +336,9 @@ constants; the algebra between them is INFERRED.
   surface takes `Bullet_GetDamage` (range falloff off the round's start)
   times the multiplier, truncated, with `iDFLAGS_PENETRATION` (8,
   `_callbacksetup.gsc`, VERIFIED).
-- Wall capture (`play-1.7-wall-target.txt`): `cod4_probe`, `+devmap
-  mp_crash` `war`, a target (`--script idle --goto "207 2380 296"`,
-  allies) outside the room's north wall, a shooter (`--script shoot --goto
-  "207 2250 296"`, axis) inside, both assault class (M16, Stopping Power).
+- Through a wall (`play-1.7-csb0corpse-target.txt`, 5.3): on mp_crash a
+  target at 207 2380 296 outside the room's north wall, a shooter at 207
+  2250 296 inside, both assault class (M16, Stopping Power).
   The wall is a metal plate (surface 13) from y 2331.875 to 2336.125. Each
   of the first two rounds took 43 (100, 57, 14). VERIFIED live. Ours: `1 -
   4.27 / 20` of 40 is 31, Stopping Power's 140 per cent makes 43; Deep
@@ -536,8 +535,7 @@ constants; the algebra between them is INFERRED.
   predictor's kick one read 3.9 off. VERIFIED (the test).
 - `cod4_probe`'s sight key is 0x800 (`net::clmsg::buttons::ADS`; the sway
   capture's `fWeaponPosFrac` rises to 1). VERIFIED live. Trap: 0x80000 is
-  the detonator's; the wall capture (3.1) was taken with it, so it fired
-  from the hip.
+  the detonator's; a run that held it fired from the hip.
 
 ### 3.3 The hit pose on the server
 

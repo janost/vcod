@@ -1040,7 +1040,7 @@ fn run() -> Result<()> {
         (None, Some(d)) => d.join(CONFIG_FILE),
         (None, None) => dir.join(CONFIG_FILE),
     };
-    let mut shell = console::shell::Shell::new();
+    let mut shell = console::shell::Shell::of(game);
     let retail_config = cod4_profile
         .as_ref()
         .map(|d| d.join("config_mp.cfg"))

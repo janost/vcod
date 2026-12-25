@@ -403,8 +403,9 @@ fourteen rechambers, a sample reading `weaponstate` 0 with the idle index
 between the shot's 3 and the rechamber's 4 (`mp_pavlov-dm-combat.txt`
 `single_shot` and `crouch_fire`, `mp_pavlov-dm-ads.txt` `ads_shot`,
 `mp_carentan-tdm-ads-sniper.txt` `hip_shot`, `mp_cassino-dm-combat-uo.txt`
-`sustained_fire` and `crouch_fire`: six of fourteen on the committed
-captures, four on older takes); whether a snapshot lands on it is the cmd
+`sustained_fire` and `crouch_fire`: six of fourteen on the captures in git
+at 3d5a0e8a4, four on older takes; `-combat-uo-stall.txt` stands for the UO
+one now); whether a snapshot lands on it is the cmd
 grid's business. `playerstate_combat_ab`, whose 1.1 and UO captures all log their
 cmds (1.13) and which replays them frame for frame, keeps it and compares
 it. UO's jeep passenger
@@ -516,15 +517,16 @@ step 2 (`0x38bbc`), so a dry trigger has already stored `fireTime` into
 `weaponTime`, 3 into `weaponstate` and the weapon's `weaponrechamber` bit
 (for a `boltAction` weapon) when step 2 adds its 500. VERIFIED, `0x38c46`:
 step 2's idle write is the index-preserving one (`weapAnim & ~0x200` tested
-first). VERIFIED, live, `mp_carentan-dm-weapsel.txt` (local 1.1d,
+first). VERIFIED, live, `mp_carentan-dm-weapsel-raise.txt` (local 1.1d,
 `client-probes/probe_weapsel`): the first dry pull's snapshot reads
-`EV_NOAMMO`, `weaponstate` 3, `weaponTime` 615 and `weapAnim` 0 on the
-carbine (`fireTime` 0.135 plus 500, 20 ms in; another run read 618), and
-state 3 holds until the time runs out. Trap: step 2 alone leaves
+`EV_NOAMMO`, `weaponstate` 3, `weaponTime` 635 and `weapAnim` 0 on the
+carbine (`fireTime` 0.135 plus 500; two runs a cmd further in read 618 and
+615), and state 3 holds until the time runs out. Trap: step 2 alone leaves
 `weaponstate` 0, `weaponTime` 500 less a frame and the idle written with the
 toggle flipped. vcod: `pmove::weapon::fire`, pinned by
 `an_empty_weapon_with_no_reserve_clicks` and `weapsel_ab`'s
-`the_dry_pull_holds_the_firing_state`. INFERRED: step 7's condition is what
+`the_weapon_selection_matches_retail_on_mp_carentan`. INFERRED: step 7's
+condition is what
 `player-model-anim-system.md` observed on the mosin's fifth round.
 
 VERIFIED: `EV_EMPTYCLIP` (150) is never pushed as an event argument anywhere in
@@ -674,8 +676,8 @@ conditions.
   the next snapshot (45696) reads state 2, `weaponTime` 349 (the
   thompson's `dropTime` 0.35, `weapon::stored_ms`) and `WEAP_DROP`, so a
   running raise is cut short; the pistol is up at 46058 and idle at 46443.
-  vcod: `begin_change` lets state 1 through, and `weapsel_ab` replays both
-  captures.
+  vcod: `begin_change` lets state 1 through, and `weapsel_ab` replays the
+  capture.
 - Same function: with `pm_flags & 0x10` set and `ps->weapon` non-zero it
   begins a change to weapon 0. VERIFIED, cgame `0x300112e0`: with the bit set
   and `ps->weapon` 0 it returns before `cmd.weapon` is read, so a climber
@@ -1093,8 +1095,9 @@ file) folds the stall into the first cmd, on the grenade script the whole
 swing in one chopped cmd (`weaponDelay` 15 on its first sample); the probe
 starts the first step an iteration after the read.
 
-UO's `mp_cassino-dm-combat-uo` and `-combat-uo-stall` (whose `advance` walk
-stalled) and 1.5b's `mp_carentan-dm-combat-15` replay through the same
+UO's `mp_cassino-dm-combat-uo-stall` and 1.5b's
+`mp_carentan-dm-combat-15-stall` (whose `advance` walks stalled; the first
+takes, `-combat-uo` and `-combat-15`, are in git at 3d5a0e8a4) replay through the same
 exact comparison on protocol 22 and 6, with no gap (VERIFIED, gate;
 `coduo-diff.md` 20, `cod15-protocol-diff.md`). A step whose line carries
 `a=` replays retail's view and movement cmd for cmd (`common::CmdLog::aim`),
@@ -1459,7 +1462,7 @@ second and as each frag shows): the thrower slid from the site to
 (1368.0339, 2608.136, -23.874777) and both frags leave from (1368.034,
 2608.136, 36.125), z bits 0x4210803a: his origin plus 60, nothing
 truncated. VERIFIED (capture). The earlier
-`mp_carentan-scriptmodel-prone-1.5.txt` throws left from (1368, 2608,
+`mp_carentan-scriptmodel-prone-1.5.txt` (in git at 3d5a0e8a4) throws left from (1368, 2608,
 36.148) on the same site, so that thrower's feet stood at -23.852 (where
 1.1d's point is 37.0); INFERRED, off the rule. UO's
 `mp_carentan-scriptmodel-throw-uo.txt` (1.51b): the thrower slid to
@@ -3483,8 +3486,8 @@ is `float` in the same type vocabulary the weapon-def table uses.
 ### 3.6 Measured: a leaning body, and the helmet's own box
 
 VERIFIED, live (retail 1.1d, mp_carentan tdm,
-`client-probes/probe_leanhit`, fixture
-`crates/server/tests/fixtures/leanhit/mp_carentan-leanhit.txt`): an axis
+`client-probes/probe_leanhit`, `leanhit/mp_carentan-leanhit.txt`, in git
+at 3d5a0e8a4): an axis
 target held 256 units from an allies shooter, 13 phases from level time
 20000 (standing, crouched and prone, each level and full lean either way,
 then the shooter leaning either way). Each phase a grid of level
@@ -3550,12 +3553,12 @@ the lean:
   second 1.1d capture (below) does to 0.0007.
 
 VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b,
-`probe_leanhit` with `probe_bones 1`, fixtures `mp_carentan-leanhit-bones.txt`,
-`-1.5.txt` and `-uo.txt`): before each grid the probe links a
+`probe_leanhit` with `probe_bones 1`, `mp_carentan-leanhit-bones.txt`,
+`-1.5.txt` and `-uo.txt`, in git at 3d5a0e8a4): before each grid the probe links a
 script_origin to eleven of the target's bones (pelvis, spine2, neck,
 head, both upper arms, forearms and hands, `tag_weapon_right`) and logs
 them and his origin, each as an offset from his spot, on three frames.
-Against ours (`leanhit_ab`, cmds as above, each capture's join times):
+Against ours (cmds as above, each capture's join times):
 
 - 1.1d: every bone and the origin within 0.0007 units, every cell and
   round as retail's.
@@ -3576,8 +3579,8 @@ Against ours (`leanhit_ab`, cmds as above, each capture's join times):
 
 VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b, `probe_leanhit`
 with `probe_bones`, `probe_fall`, `probe_pin` and `probe_stamp` set,
-fixtures `mp_carentan-leanhit-cmds.txt`, `-cmds-1.5.txt` and
-`-cmds-uo.txt`, each with both net probe clients' `CMDS` lines, reruns
+`mp_carentan-leanhit-cmds.txt`, and `-cmds-1.5.txt` and `-cmds-uo.txt`, in
+git at 3d5a0e8a4, each with both net probe clients' `CMDS` lines, reruns
 with `probe_tapwait 1`, below):
 
 - The drop. `probe_fall` logs each player's height off his spot for ten
@@ -3621,9 +3624,9 @@ with `probe_tapwait 1`, below):
   "The cmd that fires"), and these runs tapped in the grid's frame.
 
 VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b, the same
-recipe with `probe_tapwait 1`, ports 33251-33253, now the `-cmds`
-fixtures): a second run of the `-press` recipe, which `leanhit_ab`
-replays on the `PROBE_IN` lines rather than the logged inputs.
+recipe with `probe_tapwait 1`, ports 33251-33253, the `-cmds`
+captures): a second run of the `-press` recipe, replayed on the
+`PROBE_IN` lines rather than the logged inputs unless a line says else.
 
 - 1.5b: every row matches, every round's direction within 2e-5. VERIFIED,
   vcod measurement.
@@ -3650,8 +3653,8 @@ replays on the `PROBE_IN` lines rather than the logged inputs.
   and all 13 rounds leave within 2e-5 of retail's direction. Each piece alone leaves the two rounds off: the
   `PROBE_IN` press holds the trigger on the whole batch, so cmd 27732
   fires, and the plain windows run it before the frame. A second 1.1d run
-  (port 33371, `-cmds-ct`, `ct=` printed by the probe) has
-  every cmd before a trigger ahead of the frame and replays the same way;
+  (port 33371, `-cmds-ct`, in git at 3d5a0e8a4, `ct=` printed by the probe) had
+  every cmd before a trigger ahead of the frame and replayed the same way;
   its `ct=` matched its `VEH` lines on all 3269 snapshots.
 - UO: every row matches, the shooter's `PROBE eye` included. He spawned
   standing on the sloped point (976, -792, -2.04889); VERIFIED, live: the
@@ -3702,7 +3705,9 @@ beside it).
   earlier 1.1d ones matches.
 
 VERIFIED, live (retail 1.5b, port 33621, `probe_bones 1` alone, both net probes logging `CMDS` with
-`ct=`): the rerun that replaced `mp_carentan-leanhit-1.5.txt`. The target
+`ct=`): the rerun `mp_carentan-leanhit-1.5.txt`, in git at 3d5a0e8a4. Its
+target wore his own draw (head `b_07`), as `-uo.txt`'s did (`load3`); in the
+kept captures he wears `probe_pin`'s set. The target
 stood 0.1132 over his spot after the drop (0.0096 in the cmd-time-free
 replay), the third height this recipe has given on 1.5b. VERIFIED, vcod
 measurement: replayed on `ProbeHold::ran` and the logged inputs, every
@@ -5970,7 +5975,8 @@ of its modes stands in and drops the whole chain. vcod:
 `PlayerWeapons::give_chain` / `take_chain`, with `WeaponTable::load` linking
 `altWeapon`.
 
-VERIFIED, live, `mp_carentan-dm-weapsel.txt` (local 1.1d): `probe_weapsel`
+VERIFIED, live, `mp_carentan-dm-weapsel.txt` (local 1.1d, in git at 3d5a0e8a4;
+`-weapsel-raise.txt` is the recipe's kept run): `probe_weapsel`
 puts a loaded thompson in the primary slot and switches to it; the client's
 `weapalt` sends `thompson_semi_mp` (32) from the thompson (31). The next
 snapshot reads `EV_WEAPON_ALT` (157) with parm 0, `weaponstate` 2,
@@ -5987,7 +5993,7 @@ written back to the script host (`ScriptRuntime::set_client_slots`).
 `weapsel_ab` replays the capture's cmds verbatim and matches every
 transition.
 
-VERIFIED, the 2026-11-14 recapture (the fixture since, its `!trace` lines
+VERIFIED, the 2026-11-14 recapture (that file, its `!trace` lines
 carrying `commandTime`): every time above lands 3450 ms earlier (the
 putaway at 11350, the colt's raise at 12000, the dry pull at 25700 with
 `weaponTime` 618, the two `weapalt`s at 36300 and 40300 with 682 and 699).
@@ -6390,10 +6396,10 @@ INFERRED: the ordering and the conditions in it.
   `game.mp.uo.i386.so`: the same compare at 0x5f44d. VERIFIED, 1.1d:
   nothing between the fraction test after the call at 0x542a4 and the
   store. So 1.5 and UO snap a missile down onto the world only, never onto
-  a body, a script model or a brush entity. VERIFIED, live (retail 1.5b, `mp_carentan-scriptmodel-prone-rest-1.5.txt`): the frag that
+  a body, a script model or a brush entity. VERIFIED, live (retail 1.5b, `mp_carentan-scriptmodel-prone-rest-1.5.txt`, in git at 3d5a0e8a4): the frag that
   strikes the prone target's back takes the strike point itself as its
   base, z -10.667, on the move's chord. INFERRED, from the frames of
-  `mp_carentan-scriptmodel-prone.txt` (1.1d): its strike at z -4.74 sits
+  `mp_carentan-scriptmodel-prone.txt` (1.1d, in git at 3d5a0e8a4): its strike at z -4.74 sits
   1.49 above the chord between the frames either side. vcod keys the test on `Missile::falls`
   (`the_15_ground_snap_takes_the_world_only`); a body snap on 1.5 sets the
   frag 1.5 above his back.
@@ -6570,16 +6576,17 @@ arm keeps 1.1's 0.125 (0x7b1a8), and the reflection's -2.0 (0x7b198), the
 0.1 nudge (0x7b1b4) and the 100.0 event gate (0x7b1bc) are 1.1's. 1.5
 has no tangential and normal split. United Offensive scales the same way
 by 0.4 and 0.1 (coduo-diff.md 21.1, "Missiles"). VERIFIED, live (retail
-1.5b, mp_carentan, `mp_carentan-scriptmodel-prone-rest-1.5.txt`
-and `mp_carentan-scriptmodel-prone-1.5.txt`): the frag that falls off the
+1.5b, mp_carentan, `mp_carentan-scriptmodel-prone-rest-1.5-cmds.txt`
+and `mp_carentan-scriptmodel-prone-1.5.txt`, the latter in git at
+3d5a0e8a4): the frag that falls off the
 prone target (12.6) strikes the floor at z -22.375 and is airborne two
 snapshots before it bounces again and rests, a rise of 1.0 at the first
 (40 units/s off the 80 it struck at); the second frag's floor and wall
 bounces land on the same snapshots. `Missile::bounce` scales by
 `BOUNCE_15` (1.1's split here makes the fallen frag rise 0.21 and rest a
 snapshot early, and the wall rebound reach z -16.84 against -2.64);
-`a_frag_rests_on_a_prone_players_back_on_15` holds every snapshot of both
-frags to retail's `trType` and ground, each base within 0.3.
+`a_frag_rests_on_a_prone_players_back_like_retail_on_15` holds every snapshot
+of both frags to retail's `trType`, ground and base bits.
 
 VERIFIED, live (retail UO, mp_carentan, `probe_scriptmodel`'s grenade
 part with `+set probe_contents`, `mp_carentan-scriptmodel-grenade-body-uo.txt`
@@ -6619,24 +6626,22 @@ VERIFIED, `game.mp.i386.so`: the
 `groundEntityNum` store at 0x5388a takes the word at `tr+0x28`
 (`tr.entityNum`), behind the `tr.normal[2] > 0.7` test at 0x53879.
 VERIFIED, live (retail 1.1d, mp_carentan,
-`probe_scriptmodel`'s prone part, fixture
-`crates/server/tests/fixtures/scriptmodel/mp_carentan-scriptmodel-prone.txt`):
+`probe_scriptmodel`'s prone part,
+`mp_carentan-scriptmodel-prone.txt` in git at 3d5a0e8a4):
 a frag thrown onto a prone player's back, 20 past his origin, bounces once
 with `groundEntityNum` 0 (his number) on the wire, flies on with 1023, and
 rests on him at (1459.67, 2702.32, -1.35), 22.5 above his origin, with
 `groundEntityNum` 0. The second frag, thrown with him moved off, rests on
-the floor with 1022. VERIFIED, live, mp_brecourt (fixture
-`mp_brecourt-scriptmodel-prone.txt`): 0 on him on a slope, 1022 on the
-terrain. VERIFIED, live, mp_brecourt with the target lying still (fixture
-`mp_brecourt-scriptmodel-prone-rest.txt`; the older capture dropped him
+the floor with 1022. VERIFIED, live, mp_brecourt
+(`mp_brecourt-scriptmodel-prone.txt` in git at 3d5a0e8a4): 0 on him on a slope, 1022 on the
+terrain. VERIFIED, live, mp_brecourt with the target lying still
+(`mp_brecourt-scriptmodel-prone-rest.txt` in git at 3d5a0e8a4; the older capture dropped him
 onto the grade every frame, player-model-anim-system.md, "The prone body
 on a grade"): the first frag strikes his back with 0, bounces on with
 1023 and rests on him at (1657.12, 817.81, -80.92) with 0. vcod writes the
 struck entity (the player, the script model, or
-`CollisionWorld::entity_num`). `scriptmodel_ab`'s prone gates hold both throws: every frame
-within a unit of retail's on carentan (his prone pose strikes half a unit
-off retail's) and on the brecourt retake, each frag's resting ground, and
-the brecourt retake's rests within a unit. INFERRED: 1.1 never reads a
+`CollisionWorld::entity_num`). `scriptmodel_ab`'s prone gates hold both throws on
+both maps to the bit, on the retakes below. INFERRED: 1.1 never reads a
 missile's `groundEntityNum` again (12.6), so on 1.1 it changes the wire
 field only.
 
@@ -6649,8 +6654,8 @@ capture's (1459.67, 2702.32, -1.35). With each client's cmds sent on
 their logged stamps, three a frame as the net probe sends them, ours
 matches every snapshot of both carentan frags to the bit, `trType` and
 ground included (`scriptmodel_ab::a_frag_rests_on_a_prone_players_back_like_retail`),
-so the unit the older gates allow is the even 16 ms cadence's, not the
-prone pose's. On brecourt the target settles on retail's origin
+so the unit the older captures' replays read off retail's was the even 16 ms
+cadence's, not the prone pose's. On brecourt the target settles on retail's origin
 (1659.001, 780.999, -104.091) with the logged cmds, and that capture's
 first frag strikes him 1.47 further along its flight than ours (snapshot
 2: y 803.85 against 802.38). That was not the pose:
@@ -6685,11 +6690,10 @@ both frags on retail's snapshots to the bit, `trType` and ground included.
 Open: ours sends 876 on the 875 run's cmds, so the thrower's aim on that
 run is not retail's; the fixture logs no cmd angles to tell which input
 moved it. VERIFIED, vcod measurement against the grenade part retaken the
-same way (`mp_carentan-scriptmodel-grenade-cmds.txt`, the target a
-`--probe-fall` client, the thrower's `SPAWNED` line kept), replayed on
-both clients' stamps with the times plumbing the prone gate uses
-(`scriptmodel_ab::a_frag_bounces_off_a_script_model_and_a_players_bones_like_retail`,
-2026-11-27, the thrower joined on the capture's `PROBE rphase` frame):
+same way (`mp_carentan-scriptmodel-grenade-cmds.txt` in git at 3d5a0e8a4, the
+target a `--probe-fall` client, the thrower's `SPAWNED` line kept),
+replayed on both clients' stamps with the times plumbing the prone gate uses
+(2026-11-27, the thrower joined on the capture's `PROBE rphase` frame):
 `trType` and ground match on all 158 missile snapshots, and every base but
 76 to the bit. The first frag's strike on the barrel (its snapshots 1 and
 2) reads z 11.350475 against 11.350476, one float step, and the next
@@ -6801,12 +6805,13 @@ vcod: `Terrain::point_clip` is 0x8052894 in `f64`, which an exact
 the mp_brecourt run below (`the_point_clip_rounds_only_the_fraction_it_stores`
 pins one case). Trap: clipping terrain as a static model triangle (a normal
 recomputed from the corners, distances off a corner) lands about 20 float
-steps off in the fraction. VERIFIED, live (retail 1.1d, mp_brecourt, fixture
-`mp_brecourt-scriptmodel-prone.txt`): the prone part's second frag
+steps off in the fraction. VERIFIED, live (retail 1.1d, mp_brecourt,
+`mp_brecourt-scriptmodel-prone-rest-gear.txt`): the prone part's second frag
 bounces down the field's terrain and rolls to rest on it; ours lands every
 contact on retail's snapshot with retail's `groundEntityNum`, every
-`trBase` retail's to the bit (below; `a_frag_rolls_down_terrain_like_retail`
-compares the bits).
+`trBase` retail's to the bit (below;
+`a_frag_rests_on_a_prone_players_back_on_a_grade_like_retail` compares the
+bits).
 
 **The x87 arithmetic of the bounce and the arc (1.1d).** Read in the
 disassembly of `game.mp.i386.so` 1.1d. VERIFIED: none of the steps below stores an
@@ -6899,7 +6904,7 @@ bit (plain `f32` puts every base from the second contact a float step off in
 `y`). VERIFIED, live (retail 1.5b, `mp_carentan-scriptmodel-throw-1.5.txt`):
 the second frag's wall bounce at x 1583.775 is exact with them (4 steps off
 in `z` without). VERIFIED, live (retail UO, mp_brecourt,
-`mp_brecourt-scriptmodel-roll-uo.txt`): the second frag's four terrain
+`mp_brecourt-scriptmodel-roll-uo-cmds.txt`): the second frag's four terrain
 contacts are retail's to the bit either way, as are mp_foy's,
 mp_dawnville's, the carentan throws' and the harbor water frag's. VERIFIED, live (retail UO,
 `missiles/mp_brecourt-frag-roll-uo-45.txt`, `-135.txt` and
@@ -6973,7 +6978,7 @@ normalized `start - end` (0x54a5e-0x54ab0). VERIFIED: every trace in 1.5's
 0x54fe0), so 1.5 scores posed bones under the same map 1.1 does.
 
 VERIFIED, live (retail 1.5b, mp_carentan, the prone part,
-fixture `mp_carentan-scriptmodel-prone-1.5.txt`): the first frag strikes
+`mp_carentan-scriptmodel-prone-1.5.txt` in git at 3d5a0e8a4): the first frag strikes
 the prone target (`groundEntityNum` 0 on the bounce) and rests on his back
 with 0; the snapshot after the script moves him it reads `trType` 5 with
 its base unchanged and ground still 0, and it falls to the floor and rests
@@ -6983,15 +6988,13 @@ there with 1022. The same capture's throws leave from z 36.148 where
 
 vcod: `Missile::falls`, set for 1.5 and UO, runs the test through the
 missile's own trace (`a_frag_left_hanging_falls_on_15_and_uo_only`). Ours'
-1.5 throw now leaves from 1.5's muzzle (2.1); this capture's thrower's
-feet sat at a height ours' never settles at, so its throw leaves 0.25
-off ours', and the same gate holds its strike and rest on the target
-within 0.3. `mp_carentan-scriptmodel-throw-1.5.txt` replays the prone part
+1.5 throw now leaves from 1.5's muzzle (2.1).
+`mp_carentan-scriptmodel-throw-1.5.txt` replays the prone part
 (`a_frag_leaves_15s_untruncated_muzzle`), and
-`mp_carentan-scriptmodel-prone-rest-1.5.txt`, which logs the target's
+`mp_carentan-scriptmodel-prone-rest-1.5-cmds.txt`, which logs the target's
 prone body too, holds the rest on him: retail's frag strikes his back at
-(1455.86, 2695.97, -10.67) and rests on it at (1469.11, 2713.16, -16.47);
-vcod's within 0.12 of each (`a_frag_rests_on_a_prone_players_back_on_15`).
+(1456.40, 2696.51, -10.99) and rests on it at (1469.74, 2713.82, -17.03);
+vcod's match to the bit (`a_frag_rests_on_a_prone_players_back_like_retail_on_15`).
 The ground snap onto the world only (12.2) and the airborne prone body
 (cod15-movement.md 4) are what put it there.
 

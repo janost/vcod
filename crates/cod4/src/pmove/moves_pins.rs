@@ -1,7 +1,7 @@
 //! Pins on the walk's scales, the fly, the movement direction and the
 //! footstep cycle where no retail capture reaches: a damage slowdown, a
-//! back strafe, the prone blend, a sprint, the sighted walk, the inertia
-//! clamp, a flying spectator and the ladder's bob. Each runs cmds on a flat
+//! back strafe, the prone blend, the sighted walk, the inertia clamp, a
+//! flying spectator and the ladder's bob. Each runs cmds on a flat
 //! floor and folds every cmd's moved fields into one digest; `cod4_moves_ab`
 //! holds the covered arms to retail.
 
@@ -136,19 +136,6 @@ fn going_prone_and_back_up_blends_the_stance_scale() {
     }
     assert!(prone);
     pin.check("moves_prone_blend", 0x28a1_12fe_b1a8_991d);
-}
-
-#[test]
-fn a_sprint_bobs_at_the_camera_bob_and_steps_as_a_sprint() {
-    let mut ps = armed();
-    let keys = [
-        key(4, 0, 127, 0),
-        key(30, button::SPRINT, 127, 0),
-        key(10, button::SPRINT, 127, 90),
-    ];
-    let pin = play(&mut ps, &keys, Rules::default(), RIFLE);
-    assert!(ps.events.contains(&ev::FOOTSTEP_SPRINT));
-    pin.check("moves_sprint", 0x271d_96a1_8b74_f364);
 }
 
 #[test]

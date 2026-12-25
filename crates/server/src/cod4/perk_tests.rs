@@ -573,19 +573,10 @@ fn a_round_goes_through_a_wall_and_deep_impact_goes_further() {
     let off = through_the_wall(&[("bullet_penetrationEnabled", "0")], 0).unwrap();
     assert_eq!(off, 0);
     // The assault class's Stopping Power on top, `int(31 * 140 / 100)`:
-    // what retail's first round took through the same plate
-    // (`play-1.7-wall-target.txt`, cod4-combat.md 3.1).
-    let retail = side(&super::test_harness::retail("wall-target"));
-    let health: Vec<i32> = retail
-        .snaps
-        .iter()
-        .filter(|f| f.ps.get("pm_type") == Some(0) && f.ps.stats[2] == 100)
-        .map(|f| f.ps.stats[0])
-        .collect();
-    let retail_first = first_drop(&health[health.iter().position(|&h| h == 100).unwrap()..]);
-    assert_eq!(retail_first, 43, "{health:?}");
+    // what each of retail's first two rounds took through the same plate
+    // (`play-1.7-csb0corpse-target.txt`, cod4-combat.md 3.1).
     let assault = bit("specialty_bulletdamage") | bit("specialty_longersprint");
-    assert_eq!(through_the_wall(&[], assault), Some(retail_first));
+    assert_eq!(through_the_wall(&[], assault), Some(43));
 }
 
 /// How far the shooter's first M16 round fired from the hip at 47800

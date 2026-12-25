@@ -688,6 +688,7 @@ mod tests {
              r_sunblind_fadeout \"3\"\nr_sunglare_min_angle \"30\"\n\
              r_sunglare_max_angle \"5\"\nr_sunglare_max_lighten \".1\"\n\
              r_sunglare_fadein \".5\"\nr_sunglare_fadeout \"3\"\n",
+            "x",
         );
         FlareParams::of(&sf.expect("mp_harbor.sun sets every cvar"))
     }

@@ -754,11 +754,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `collision::reach::sweep`. A new input to one of them goes in its
   `memo::Key`, a new query entry point calls `sweep`, a new movable kind
   of clip goes in `clip_state`; `nav::memo::tests` (UO) fails on a leak.
-- A graph build answers a sweep it already made from a per-thread table
-  (`collision::memoize_traces`), keyed by `trace_shape`'s arguments and
-  the world's address. A sweep input that is no argument goes in the
-  key, and the build changes no collision: a debug build asserts its
-  `clip_state` holds across the build.
+- Every thread answers a sweep it already made from a table
+  (`collision::repeats`), keyed by `trace_shape`'s arguments and the
+  world's stamp. A sweep input that is no argument goes in the key. State
+  that moves an answer is a `Live` or a `LiveList` (`collision::live`),
+  whose writes end in a new stamp.
 - `vcod-server` keeps each graph it builds on disk (`nav::disk`), keyed by
   the map file's checksum (`CollisionWorld::source`), the static models'
   content (`CollisionWorld::statics_hash`; the paks hold them, not the map

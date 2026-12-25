@@ -1850,7 +1850,8 @@ walks the one tree. INFERRED from the tree and the walk.
 **A `both` line poses under `legs` alone.** VERIFIED, live (retail 1.1d,
 2026-11-28, `client-probes/probe_both` with a `--save-legs --capture-tag
 both` client; `movers/mp_carentan-dm-both.txt` beside
-`-legs-client-both.txt`, recipe in each header): the frag thrown standing
+`-legs-client-both.txt`, in git at 3d5a0e8a4; `-both-drop.txt` is the same
+walk with a `dropItem` a frame): the frag thrown standing
 and crouched (`both pb_stand_grenade_throw`, `both pb_crouch_grenade_throw`)
 and the colt fired aimed (`both pb_stand__shoot_ads_pistol`, five shots)
 each write the clip to `legsAnim` and flip the torso's toggle on index 0
@@ -1859,13 +1860,13 @@ throw, 550 for the 500 ms crouched throw and the 466 ms shot (its record
 raised to 500, 15.7), each the clip plus 50 (`BG_ExecuteCommand` 0x298d5,
 `+0x48` at 0x29910). No `both` line puts one node on the two lerp frames,
 so the shared node above has no stock trigger. VERIFIED, vcod measurement,
-`legs_ab::a_body_playing_both_lines_is_posed_like_retail`: ours replays the
-cmds and matches the selection and `legsTimer` on every snapshot and all
-fourteen tags within 0.01 units and 0.09 degrees on all 438 frames (0.13
-before 15.8.1), blends in and out of every `both` clip included. VERIFIED,
-live (retail 1.5b and UO 1.51b, the same recipe, client halves
-`-legs-client-both-1.5.txt` and `-both-uo.txt`): the same writes and timers;
-ours selects them on every snapshot (`..._selects_retails_anims_on_15`,
+`legs_ab::a_weapon_dropped_off_a_blending_body_starts_where_retails_does`:
+ours replays the cmds and matches the selection and `legsTimer` on every
+snapshot and all fourteen tags within 0.01 units and 0.09 degrees on all 438
+frames (0.13 before 15.8.1), blends in and out of every `both` clip included.
+VERIFIED, live (retail 1.5b and UO 1.51b, the same recipe,
+`-both-drop-1.5.txt` and `-both-drop-uo.txt`): the same writes and timers;
+ours selects them on every snapshot and poses the tags (`..._on_15`,
 `_on_uo`). Other takes, where the third throw's legs give way to a run clip
 that holds one snapshot, are 15.8.1; the `jump` event's run clauses, also
 `both` lines, are 15.8.2.
@@ -2379,7 +2380,7 @@ victim rows' velocity misses are the same cause.
 VERIFIED, the same capture: retail's target, placed 300 units along the
 linked gun's forward, stands at x 1515.182373047, y 1603.587280273, one
 float step above the 1515.182250977, 1603.587158203 the unlinked gun's
-`-hitbody` capture gives on both axes. VERIFIED, `objdump` of game.mp 1.1d:
+`-hitbody2` capture gives on both axes. VERIFIED, `objdump` of game.mp 1.1d:
 `G_CalcTagAxis` (0x663d4) inverts the parent through
 `MatrixInverseOrthogonal43` (0x3e1a4), which transposes the axis and turns
 the negated origin through it by `MatrixTransformVector` (0x3e220), each
@@ -3256,7 +3257,7 @@ capsule as it stands in the world.
 
 Evidence: one capture on retail 1.1d, mp_harbor, one `--probe-team allies`
 client, 2026-10-12, retaken 2026-10-20 by a `--probe-ride` client logging its
-cmds: `crates/server/tests/fixtures/movers/mp_harbor-dm-tiltslab.txt`, off
+cmds: `movers/mp_harbor-dm-tiltslab.txt`, in git at 3d5a0e8a4, off
 `client-probes/probe_tiltslab.gsc`. The same slab `*9` is posed over
 (-11000, -7656) four ways and the player dropped onto it from z 110:
 
@@ -3311,10 +3312,10 @@ vcod: `clip_brush_capsule` takes the axial sides' half extents off the sphere
 offset it is handed. `ModelPose::to_local` and `WorldCopy::to_local` keep each
 dot unrounded until the store. `mover::run_one` poses a brush model's clip at
 the angles `Reached_ScriptMover` writes back. `worldcopy_ab.rs`'s
-`a_capsule_lands_on_a_pitched_and_a_rolled_submodel_like_retail` (second
-capture) and `a_capsule_lands_on_a_tilted_submodel_like_retail_again` (third,
-`PROBE r` lines included) replay each with its cmds: every row matches to the
-ten-thousandth, no separate tolerance for the tilted faces.
+`a_capsule_lands_on_a_tilted_submodel_like_retail` replays the third capture
+(`PROBE r` lines included) with its cmds: every row matches to the
+ten-thousandth, no separate tolerance for the tilted faces, as every row of
+the second did.
 
 ### 22.2 A rolled submodel's non-axial side
 

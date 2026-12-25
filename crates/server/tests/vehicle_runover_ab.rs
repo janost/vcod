@@ -513,28 +513,7 @@ fn a_prone_player_under_a_jeep_takes_ten_a_cmd() {
     compare_impacts(&r, &o);
 }
 
-/// A teammate's jeep under friendly fire 0: each cmd's crush is refused,
-/// so the prone victim deals himself the second 10 (`MOD_SUICIDE`, his own
-/// weapon), and once dead keeps taking both until his end frame.
-#[test]
-fn a_teammate_s_jeep_makes_a_prone_player_hurt_himself() {
-    let text = read("tests/fixtures/vehicles/mp_kharkov-jeep-runover-prone-team-uo.txt");
-    let r = retail(&text);
-    let Some(o) = ours(
-        "prone",
-        "allies",
-        &[("scr_friendlyfire", "0")],
-        false,
-        &text,
-    ) else {
-        return;
-    };
-    compare_first_drop(&r, &o);
-    compare(&r, &o, 1000);
-    compare_impacts(&r, &o);
-}
-
-/// A 2026-11-14 run of the same probe whose driver's drive step opens on a
+/// A run of the prone teammate probe whose driver's drive step opens on a
 /// cmd repeating the last one's `serverTime`: the server skips it, so the throttle first runs on
 /// the next cmd, a frame later (coduo-vehicles.md 11.6.1).
 #[test]
@@ -555,10 +534,11 @@ fn a_teammate_s_jeep_whose_throttle_opens_on_a_repeated_cmd_time() {
     compare_impacts(&r, &o);
 }
 
-/// A 2026-11-29 run of the same probe whose `CMDS` lines log the driver's
-/// move (`mv=`), replayed as sent.
+/// A teammate's jeep under friendly fire 0: each cmd's crush is refused,
+/// so the prone victim deals himself the second 10 (`MOD_SUICIDE`, his own
+/// weapon), and once dead keeps taking both until his end frame.
 #[test]
-fn a_teammate_s_jeep_whose_throttle_is_logged() {
+fn a_teammate_s_jeep_makes_a_prone_player_hurt_himself() {
     let text = read("tests/fixtures/vehicles/mp_kharkov-jeep-runover-prone-team-mv-uo.txt");
     let r = retail(&text);
     let Some(o) = ours(

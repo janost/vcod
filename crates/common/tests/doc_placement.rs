@@ -82,10 +82,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "Samples vcod knowingly does not reproduce, as `(map, label, reason)`.",
     ),
     (
-        "crates/server/tests/leanhit_ab.rs",
-        "The 1.1d `-cmds` recipe's second run, its `ct=` printed by the probe.",
-    ),
-    (
         "crates/server/tests/moves_ab.rs",
         "Fields a capture's replay may miss, with how many snapshots and why.",
     ),

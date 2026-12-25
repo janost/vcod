@@ -372,8 +372,11 @@ instructions). That +0x20e20 is `lastPacketTime` is INFERRED. Every
 other netchan check in vcod-server commits nothing: the sequence and the
 address move only once a message is read to its end
 (`engine::conn::commit`), so a forged one cannot stall the slot behind a
-huge sequence or redirect its replies (vcod's). The clamp keeps the
-sequence as retail does, which a forgery could use to stall the slot, so
+huge sequence or redirect its replies (vcod's). A message with a stale
+`serverId` reads nothing, so it counts only when something comes of it: a
+primed client enters the world, or the gamestate goes out again (CoD4 also
+runs its commands, and drops one whose commands skip a sequence). The clamp
+keeps the sequence as retail does, which a forgery could use to stall the slot, so
 vcod keeps it only when it is at most `CLAMP_SEQUENCE_WINDOW` (32) past
 the last one (`Link::take_ack_clamp`). A client's sequence steps by one a
 packet, so a real client's clamp message lands in the window unless more
@@ -998,7 +1001,7 @@ a `g_gametype` or `typemap` vote on the running map queues
 `g_gametype <type>; map_restart`, two commands. INFERRED, the buffer walk at
 lnxded 0x805feb6 (beside `Cbuf_ExecuteText` 0x805fe3c) ends a command at a `;`
 outside quotes or a newline. vcod's console drain splits it the same way
-(`console::split_commands`). Run as one line, the restart becomes
+(`text::split_commands`). Run as one line, the restart becomes
 `g_gametype`'s argument and the passed vote changes nothing.
 
 The cgame (`CG_ConfigStringModified`, `CG_Draw2D` Mac 0x1d114a) keeps the four
@@ -4287,7 +4290,7 @@ bytes past the challenge number, live and in `cod2::house_tests`. Where retail
 answers every query, vcod rate limits `getinfo`, `getstatus` and
 `getchallenge` per source address and server-wide as on CoD1
 (`engine::ratelimit`, protocol-1.1.md's last section;
-`cod2::house_tests::query_bursts_are_rate_limited`).
+`engine::contract_tests::status_queries_have_a_burst_and_a_rate`).
 
 ### 17.2 Pacing
 
@@ -4355,7 +4358,7 @@ zombie turn; anyone else's count is reset. VERIFIED (defaults at `SV_Init`
 
 vcod-server holds a slot no netchan message has been taken from yet to 15 s
 when `sv_timeout` is longer (`slot::NO_NETCHAN_TIMEOUT_S`, shared with CoD1;
-`a_slot_that_never_sent_a_netchan_message_times_out_early`). Retail holds it
+`engine::contract_tests::a_silent_client_times_out`). Retail holds it
 the whole `sv_timeout`, so a host that sends `getchallenge` and `connect` from
 many ports and nothing after keeps the slots for four minutes. That a retail
 client sends its first netchan message well inside 15 s of `connectResponse`
@@ -4369,7 +4372,8 @@ server logged `Going from CS_ZOMBIE to CS_FREE` 2 s after
 `sv_timeout 3` a client that went silent was sent messages until 3.2 s after
 its last packet, then nothing. vcod's server gave 41 and 2 messages and 3.2 s
 (VERIFIED live); `a_zombie_is_sent_its_reason_until_sv_zombietime` and
-`a_silent_client_times_out_with_no_zombie_turn` pin 40, 2 and 3250 ms.
+`engine::contract_tests::a_silent_client_times_out` pin 40, 2 and the drop
+3300 ms after the last packet.
 
 The order of a frame's messages. `SV_SendClientMessages` (0x809bcce) runs once
 over the slots, in slot order. Any slot whose state is not 0 and whose time

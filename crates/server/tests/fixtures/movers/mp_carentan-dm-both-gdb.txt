@@ -1,6 +1,6 @@
 # Retail CoD 1.1d dedicated server under gdb (tools/re/gdb_animsel.py, read only): what the
 # legs selection reads on the cmd that raises a weapon. The both capture's recipe
-# (mp_carentan-dm-both.txt) with the server run as
+# (mp_carentan-dm-both-drop.txt, without probe_drop) with the server run as
 #   GDB_PY=tools/re/gdb_animsel.py GDB_OUT=<file> COD_LNXDED_HOME=<absolute, no '+'> \
 #       PORT=32581 PROBE_SECS=80 tools/run_probe.sh client-probes/probe_both mp_carentan
 # and the client as there (--capture-tag both-h), 2026-11-28. Two stretches of the log:

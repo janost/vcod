@@ -5,7 +5,7 @@
 //! cod2-demos.md 8, cod4-demos.md 10). The frame comes
 //! from `Renderer::request_capture` and `take_capture`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 use vcod_common::fguard;
 
@@ -144,18 +144,7 @@ impl Shooter {
             }
             Command::Savegame(name) => (format!("{name}.jpg"), savegame(game, cap)),
         };
-        let mut lines = Vec::new();
-        let written = match vcod_common::game_dir::confined(gamedir, &path) {
-            Some(full) => full
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|_| std::fs::write(&full, bytes)),
-            None => Err(outside()),
-        };
-        if let Err(e) = written {
-            log::warn!("{path}: {e}");
-            lines.push(format!("Failed to open {path}"));
-        }
+        let mut lines = write(gamedir, &path, &path, &bytes);
         // the levelshot's line follows whatever the write did; the save
         // game's picture prints none
         if *cmd == Command::Level {
@@ -168,37 +157,20 @@ impl Shooter {
     /// `screenshots/`). Returns the console lines.
     pub fn save(&mut self, game: Game, dir: &Path, req: &Request, cap: &Capture) -> Vec<String> {
         let rules = rules(game);
-        let (path, shown) = match &req.name {
-            Some(name) => {
-                let file = format!("{name}.{}", req.format.ext());
-                (
-                    vcod_common::game_dir::confined(dir, &file),
-                    format!("screenshots/{file}"),
-                )
-            }
+        let ext = req.format.ext();
+        let file = match &req.name {
+            Some(name) => format!("{name}.{ext}"),
             None => match self.next_free(dir, req.format, rules) {
-                Some(p) => {
-                    let shown = shown(&p);
-                    (Some(p), shown)
-                }
+                Some(file) => file,
                 None => return vec!["ScreenShot: Couldn't create a file".into()],
             },
         };
-        let written = match &path {
-            Some(path) => {
-                let bytes = match req.format {
-                    Format::Tga => tga(cap, rules.tga_top_down),
-                    Format::Jpeg => jpeg(cap, rules.jpeg_quality),
-                };
-                std::fs::create_dir_all(dir).and_then(|_| std::fs::write(path, bytes))
-            }
-            None => Err(outside()),
+        let bytes = match req.format {
+            Format::Tga => tga(cap, rules.tga_top_down),
+            Format::Jpeg => jpeg(cap, rules.jpeg_quality),
         };
-        let mut lines = Vec::new();
-        if let Err(e) = written {
-            log::warn!("{shown}: {e}");
-            lines.push(format!("Failed to open {shown}"));
-        }
+        let shown = format!("screenshots/{file}");
+        let mut lines = write(dir, &file, &shown, &bytes);
         // printed whether the write took or not, as retail's
         if !req.silent {
             lines.push(format!("Wrote {shown}"));
@@ -207,7 +179,7 @@ impl Shooter {
     }
 
     /// The first `shotNNNN` from the counter on that no file holds.
-    fn next_free(&mut self, dir: &Path, format: Format, rules: Rules) -> Option<PathBuf> {
+    fn next_free(&mut self, dir: &Path, format: Format, rules: Rules) -> Option<String> {
         let slot = if rules.one_counter {
             0
         } else {
@@ -216,28 +188,34 @@ impl Shooter {
         let last = rules.last_shot[format as usize];
         let next = &mut self.next[slot];
         while *next <= last {
-            let path = dir.join(format!("shot{:04}.{}", *next, format.ext()));
+            let file = format!("shot{:04}.{}", *next, format.ext());
             *next += 1;
-            if !path.exists() {
-                return Some(path);
+            if !dir.join(&file).exists() {
+                return Some(file);
             }
         }
         None
     }
 }
 
-/// A name that would leave the game folder fails as an open does.
-fn outside() -> std::io::Error {
-    std::io::Error::other("the name leaves the game folder")
-}
-
-/// `screenshots/<file>`, as the game names it in its line.
-fn shown(path: &Path) -> String {
-    let file = path
-        .file_name()
-        .map(|f| f.to_string_lossy())
-        .unwrap_or_default();
-    format!("screenshots/{file}")
+/// Writes `file` under `dir` and makes the folders it names (cod11-demos.md
+/// 10.4). A failed write, or a name that would leave `dir`, returns the
+/// failed open's line.
+fn write(dir: &Path, file: &str, shown: &str, bytes: &[u8]) -> Vec<String> {
+    let written = match vcod_common::game_dir::confined(dir, file) {
+        Some(full) => full
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|_| std::fs::write(&full, bytes)),
+        None => Err(std::io::Error::other("the name leaves the game folder")),
+    };
+    match written {
+        Ok(()) => Vec::new(),
+        Err(e) => {
+            log::warn!("{shown}: {e}");
+            vec![format!("Failed to open {shown}")]
+        }
+    }
 }
 
 /// An uncompressed 24-bit TGA: the 18-byte header (type 2, the size, 24
@@ -707,24 +685,30 @@ mod tests {
         for bad in ["../x", "a/../../x", "C:x", abs.to_str().unwrap()] {
             let shot = parse(false, &[bad.to_string()]);
             let lines = s.run(Game::Cod1, &game, None, &shot, &c);
-            assert_eq!(lines[0], format!("Failed to open screenshots/{bad}.tga"));
+            let shown = format!("screenshots/{bad}.tga");
+            assert_eq!(
+                lines,
+                [format!("Failed to open {shown}"), format!("Wrote {shown}")]
+            );
             let save = parse(true, &["savegame".to_string(), bad.to_string()]);
             let lines = s.run(Game::Cod1, &game, None, &save, &c);
             assert_eq!(lines, [format!("Failed to open {bad}.jpg")]);
         }
         let files: Vec<_> = walk(root.path());
         assert!(files.is_empty(), "{files:?}");
-        let shot = parse(false, &["plain".to_string()]);
-        let lines = s.run(Game::Cod1, &game, None, &shot, &c);
-        assert_eq!(lines, ["Wrote screenshots/plain.tga"]);
-        assert!(shots.join("plain.tga").is_file());
+        for name in ["sub/plain", "plain"] {
+            let shot = parse(false, &[name.to_string()]);
+            let lines = s.run(Game::Cod1, &game, None, &shot, &c);
+            assert_eq!(lines, [format!("Wrote screenshots/{name}.tga")]);
+            assert!(shots.join(format!("{name}.tga")).is_file());
+        }
         let save = parse(true, &["savegame".to_string(), "s1".to_string()]);
         assert!(s.run(Game::Cod1, &game, None, &save, &c).is_empty());
         assert!(game.join("s1.jpg").is_file());
     }
 
     /// Every file under `dir`.
-    fn walk(dir: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
         let mut out = Vec::new();
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             if e.path().is_dir() {

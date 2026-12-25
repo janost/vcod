@@ -1,9 +1,9 @@
 //! The two-client rig for the mounted MG on carentan: an allied gunner
 //! placed 40 units behind the gun and an axis target 300 units in front of
 //! it, both by `probe_turret.gsc`'s `watch_teleports` under
-//! `probe_teleport 1`. The tests below drive the mount, the arc clamp, the
-//! fire path and the release against this rig, and the gate at the end of
-//! this file replays a retail fixture on top of it.
+//! `probe_teleport 1`. The replays of the retail captures at the
+//! end of this file hold the mount, the arc clamp, the fire path and the
+//! release; the tests before them drive what no capture holds.
 //!
 //! Stock turret facts (global constraints): `mg42_bipod_stand_mp`, arcs
 //! ±45 yaw and -40..+40 pitch, 60 damage, 50 ms `fireTime`, stance 0
@@ -22,8 +22,7 @@ use common::{CMD_MS, ClientEnd, FRAME_MS, PROBE_CMD_MS, Queues, holding};
 use vcod_common::animtree::PlayerAnims;
 use vcod_common::net::NetClient;
 use vcod_common::net::event_ids::{
-    EV_BULLET_HIT_LARGE, EV_BULLET_HIT_SMALL, EV_BULLET_TRACER, EV_FIRE_WEAPON_MG42, EV_PAIN,
-    EV_SOUND_ALIAS,
+    EV_BULLET_HIT_LARGE, EV_BULLET_HIT_SMALL, EV_BULLET_TRACER, EV_PAIN,
 };
 use vcod_common::net::events::EventTracker;
 use vcod_common::net::flags::{ANIM_TOGGLEBIT, ET_TURRET};
@@ -138,8 +137,6 @@ struct Sample {
     turret_e_flags: i32,
     turret_other: i32,
     turret_event_seq: i32,
-    /// The gun's own ring, oldest first, as far as `eventSequence` has filled it.
-    turret_events: Vec<i32>,
     /// The gun's four ring slots and parms as they sit.
     turret_ring: [i32; 4],
     turret_parms: [i32; 4],
@@ -554,12 +551,6 @@ impl Rig {
             turret_e_flags: g("eFlags"),
             turret_other: g("otherEntityNum"),
             turret_event_seq: g("eventSequence"),
-            turret_events: gun.map_or(Vec::new(), |e| {
-                let seq = e.field_i32(p, "eventSequence");
-                ((seq - 4).max(0)..seq)
-                    .map(|i| ev_v1(p, e.field_i32(p, &format!("events[{}]", i & 3))))
-                    .collect()
-            }),
             turret_ring: [0, 1, 2, 3].map(|i| ev(&format!("events[{i}]"))),
             turret_parms: [0, 1, 2, 3].map(|i| g(&format!("eventParms[{i}]"))),
             events: Vec::new(),
@@ -601,88 +592,6 @@ fn nearest_v1(event: i32) -> i32 {
         vcod_common::net::event_ids::EV_UO_BULLET_HIT => EV_BULLET_HIT_SMALL,
         e => e,
     }
-}
-
-/// Behind the gun and facing it the hint is `HINT_MG42`; the use key mounts
-/// it, and the mounted frames read the lock, the stand bits and no hint
-/// (`docs/research/cod11-turrets.md` 12.1 and 12.10).
-#[test]
-fn standing_behind_the_gun_shows_hint_mg42_and_use_mounts_it() {
-    let Some(mut rig) = rig_with(&[]) else {
-        return;
-    };
-    assert_eq!(rig.hold(1).hint, 6);
-    rig.tap(BUTTON_USE);
-    let s = rig.hold(2);
-    assert_eq!(s.viewlocked, 1);
-    assert_eq!(s.viewlocked_ent, rig.gun as i32);
-    assert_eq!(s.e_flags & 0xC000, 0xC000);
-    assert_eq!(s.hint, 0);
-}
-
-/// A view turned past the arc drags the barrel to the edge, 15 degrees a
-/// frame, and holds it and the view there (`docs/research/cod11-turrets.md`
-/// 6.2 and 12.3).
-#[test]
-fn a_manned_gun_follows_the_view_and_stops_at_the_edge() {
-    let Some(mut rig) = rig_with(&[]) else {
-        return;
-    };
-    rig.tap(BUTTON_USE);
-    let yaw = rig.gun_yaw();
-    for _ in 0..10 {
-        rig.look([0.0, yaw + 90.0]);
-    }
-    let s = rig.hold(1);
-    assert!(
-        (s.turret_angles2[1] - 45.0).abs() < 0.01,
-        "{:?}",
-        s.turret_angles2
-    );
-    assert!(
-        (angle_subtract(s.viewangles[1], yaw) - 45.0).abs() < 0.1,
-        "view {:?} gun yaw {yaw}",
-        s.viewangles
-    );
-}
-
-/// A held trigger fires on every frame, the frame reads `viewlocked` 2 and
-/// 0x400 on both the gun and the gunner, and the loop stays one frame past
-/// the last shot before the cooldown alias ends it (turrets doc 6.3, 6.4 and
-/// 12.4).
-#[test]
-fn holding_attack_fires_and_the_loop_sound_follows() {
-    let Some(mut rig) = rig_with(&[]) else {
-        return;
-    };
-    rig.tap(BUTTON_USE);
-    let h = rig.still();
-    let fire = UserCmd {
-        buttons: h.buttons | BUTTON_ATTACK,
-        ..h
-    };
-    let s = rig.frame([fire, fire]);
-    assert_ne!(s.turret_loop, 0);
-    assert_eq!(s.turret_e_flags & 0x400, 0x400);
-    assert_eq!(s.e_flags & 0x400, 0x400);
-    assert_eq!(s.viewlocked, 2);
-    assert_eq!(s.turret_events.last(), Some(&EV_FIRE_WEAPON_MG42));
-    let s = rig.frame([fire, fire]);
-    assert_eq!(s.viewlocked, 2, "a second shot on the next frame");
-    let s = rig.hold(1);
-    assert_ne!(
-        s.turret_loop, 0,
-        "the loop outlasts the last shot by a frame"
-    );
-    assert_eq!(
-        (s.viewlocked, s.e_flags & 0x400, s.turret_e_flags & 0x400),
-        (1, 0, 0)
-    );
-    let s = rig.hold(1);
-    assert_eq!(s.turret_loop, 0);
-    assert_eq!(s.turret_events.last(), Some(&EV_SOUND_ALIAS));
-    let s = rig.hold(5);
-    assert_eq!(s.turret_loop, 0);
 }
 
 /// A round's world impact names the gun, `Bullet_Fire`'s inflictor
@@ -732,46 +641,6 @@ fn a_turret_round_is_heard() {
     let heard = rig.sv.bot_noises();
     assert_eq!(heard.len(), 1, "{heard:?}");
     assert_eq!(heard[0].source, 0, "not the gunner's");
-}
-
-/// A round on the target takes its health on the snapshot of the frame it
-/// was fired on, not the next one (turrets doc 12.5).
-#[test]
-fn a_round_on_the_target_lands_in_the_frame_it_was_fired() {
-    let Some(mut rig) = rig_with(&[]) else {
-        return;
-    };
-    rig.tap(BUTTON_USE);
-    let p = &PROTOCOL_V1;
-    let gun = rig.gun_origin();
-    let target = rig
-        .target
-        .snapshots()
-        .newest()
-        .map(|s| s.ps.origin(p))
-        .expect("the target's snapshot");
-    // From about `tag_player`'s height to the target's chest.
-    let (dx, dy, dz) = (
-        target[0] - gun[0],
-        target[1] - gun[1],
-        target[2] + 40.0 - (gun[2] + 21.0),
-    );
-    let yaw = dy.atan2(dx).to_degrees();
-    let pitch = -dz.atan2(dx.hypot(dy)).to_degrees();
-    for _ in 0..4 {
-        rig.look([pitch, yaw]);
-    }
-    let before = rig.target.snapshots().newest().unwrap().ps.health();
-    assert_eq!(before, 100);
-    let h = rig.still();
-    let fire = UserCmd {
-        buttons: h.buttons | BUTTON_ATTACK,
-        ..h
-    };
-    let s = rig.frame([fire, fire]);
-    assert_eq!(s.viewlocked, 2);
-    let after = rig.target.snapshots().newest().unwrap().ps.health();
-    assert!(after < before, "health {after} on the shot's own snapshot");
 }
 
 /// A round fired from `ClientEndFrame` at `aim_z` over the feet of a target
@@ -1009,55 +878,6 @@ fn target_gun_angles2(rig: &Rig) -> Option<[f32; 3]> {
         .get(&rig.gun)?
         .clone();
     Some([0, 1, 2].map(|i| gun.field_f32(p, &format!("angles2[{i}]"))))
-}
-
-/// The gunner's use press on the gun lets go in the frame of the use cmd:
-/// back a unit above where it stood to mount, the lock and the stand bits
-/// gone, `viewlocked_entNum` 1023 (turrets doc 12.7); the barrel keeps its
-/// place on that snapshot and walks home 10 degrees a frame after it (12.8).
-#[test]
-fn use_on_the_gun_lets_go_and_the_barrel_walks_home() {
-    let Some(mut rig) = rig_with(&[]) else {
-        return;
-    };
-    let before = rig.hold(1).origin;
-    rig.tap(BUTTON_USE);
-    let yaw = rig.gun_yaw();
-    for _ in 0..3 {
-        rig.look([0.0, yaw + 30.0]);
-    }
-    let held = rig.hold(1);
-    assert_eq!(held.viewlocked, 1);
-    let h = rig.still();
-    let s = rig.frame([
-        UserCmd {
-            buttons: h.buttons | BUTTON_USE,
-            ..h
-        },
-        h,
-    ]);
-    assert_eq!((s.viewlocked, s.viewlocked_ent), (0, 1023));
-    assert_eq!(s.e_flags & 0xC000, 0);
-    assert!(
-        (s.origin[2] - (before[2] + 1.0)).abs() < 0.01
-            && (s.origin[0] - before[0]).abs() < 0.01
-            && (s.origin[1] - before[1]).abs() < 0.01,
-        "released at {:?}, mounted from {before:?}",
-        s.origin
-    );
-    assert_eq!(
-        s.turret_angles2[1], held.turret_angles2[1],
-        "the release snapshot keeps the barrel"
-    );
-    let next = rig.hold(1);
-    assert!(
-        (next.turret_angles2[1] - (held.turret_angles2[1] - 10.0)).abs() < 0.01,
-        "{:?} after {:?}",
-        next.turret_angles2,
-        held.turret_angles2
-    );
-    let s = rig.hold(20);
-    assert_eq!(s.turret_angles2[1], 0.0);
 }
 
 /// `TeleportPlayer`'s link (combat doc 14.7): the release files the gunner
@@ -1371,69 +1191,6 @@ fn a_gunner_spawned_as_a_spectator_lets_go() {
     assert_eq!(target_gun_angles2(&rig).map(|a| a[1]), Some(0.0));
 }
 
-/// A mounted gunner plays the `mounted mg42` clauses off `mp/playeranim.script`:
-/// `standMG42_aim` at rest and `standMG42_fire` while the attack bit is held
-/// (`docs/research/cod11-turrets.md` 10 and 12.9).
-#[test]
-fn a_mounted_player_plays_the_mg42_aim_and_fire_clauses() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    let anims = PlayerAnims::load(&fs).unwrap();
-    let Some(mut rig) = rig_with(&[]) else {
-        return;
-    };
-    rig.tap(BUTTON_USE);
-    let s = rig.hold(3);
-    assert_eq!(
-        s.legs_anim & !ANIM_TOGGLEBIT,
-        anims.wire_of("standMG42_aim").unwrap()
-    );
-    let mut fire = rig.still();
-    fire.buttons |= BUTTON_ATTACK;
-    rig.frame([fire, fire]);
-    let s = rig.frame([fire, fire]);
-    assert_eq!(
-        s.legs_anim & !ANIM_TOGGLEBIT,
-        anims.wire_of("standMG42_fire").unwrap()
-    );
-}
-
-/// The use pass runs inside the cmd that pressed it, so the frame's later
-/// cmd runs mounted and the first snapshot that reads the lock already has
-/// the body on the gun and the mounted anim, as retail's first stand-mount
-/// snapshot does (`docs/research/cod11-turrets.md` 12.1).
-#[test]
-fn the_first_locked_snapshot_is_already_placed() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    let anims = PlayerAnims::load(&fs).unwrap();
-    let Some(mut rig) = rig_with(&[]) else {
-        return;
-    };
-    let before = rig.hold(1);
-    assert_eq!(before.viewlocked, 0);
-    let h = rig.still();
-    let used = UserCmd {
-        buttons: h.buttons | BUTTON_USE,
-        ..h
-    };
-    let s = rig.frame([used, h]);
-    assert_eq!(
-        s.viewlocked, 1,
-        "the use frame's snapshot is the first locked one"
-    );
-    assert_eq!(s.ground, 1023);
-    assert_eq!(
-        s.legs_anim & !ANIM_TOGGLEBIT,
-        anims.wire_of("standMG42_aim").unwrap()
-    );
-    let moved = dist_xy(s.origin, [before.origin[0], before.origin[1]]);
-    assert!(moved > 1.0, "still at the mount spot: {:?}", s.origin);
-    assert!(dist_xy(s.origin, GUN_NEAR) < 60.0, "{:?}", s.origin);
-}
-
 // ------------------------------------------------------------ the retail gate
 //
 // The retail captures replayed on ours. `turret/mp_carentan-dm-turret-<tag>.txt`
@@ -1458,11 +1215,6 @@ fn the_first_locked_snapshot_is_already_placed() {
 
 static FIXTURE_FULL: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/turret/mp_carentan-dm-turret-full.txt");
-static FIXTURE_VICTIM: vcod_common::manifest::ManifestPath =
-    vcod_common::manifest_const!("/tests/fixtures/turret/mp_carentan-dm-turret-victim-ct.txt");
-static FIXTURE_VICTIM_SCRIPT: vcod_common::manifest::ManifestPath = vcod_common::manifest_const!(
-    "/tests/fixtures/turret/mp_carentan-dm-turret-victim-ct-script.txt"
-);
 /// The 2026-10-19 run of the same recipe, from before `ct=`: its gunner
 /// stood where the strafe's step reads parm 142 (turrets doc 13.3).
 static FIXTURE_VICTIM_19: vcod_common::manifest::ManifestPath =
@@ -2148,37 +1900,6 @@ fn finish(rows: Vec<String>, gaps: &[(&str, &str)]) {
     );
 }
 
-/// The mount, sweep, fire and release recipe (turrets doc 12) with the
-/// target's entity logged (`!victim`) on
-/// each fire and target snapshot: its `pos.trTime` drives the target's cmd
-/// clock and its trajectory, anims and `solid` are diffed, with every
-/// other phase. Ours starts at the gunner's `exact=` origin and runs on
-/// retail's level clock off the `-script` half's `PROBE place`, so the
-/// target's run clip meets the kill round at retail's phase, each gunner
-/// cmd on the frame its `ct=` names (`docs/research/cod11-turrets.md` 13.1,
-/// 13.3).
-#[test]
-fn the_victim_capture_matches_retail_on_mp_carentan() {
-    if vcod_common::testing::game_fs_11().is_none() {
-        return;
-    }
-    let cap = parse(&read(&FIXTURE_VICTIM));
-    let place = place_ms(read(&FIXTURE_VICTIM_SCRIPT).lines(), 0).expect("retail's PROBE place");
-    let Some(mut rig) = rig_aligned(
-        &cap,
-        &vcod_common::testing::game_fs_11,
-        &PROTOCOL_V1,
-        REBASE_MAX_VICTIM,
-        place,
-        None,
-    ) else {
-        return;
-    };
-    let ours = replay(&mut rig, &cap);
-    let fs = vcod_common::testing::game_fs_11().unwrap();
-    finish(diff(&cap, &ours, &fs), &[]);
-}
-
 static FIXTURE_LINKMG: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/turret/mp_carentan-dm-turret-linkmg.txt");
 static FIXTURE_LINKMG_SCRIPT: vcod_common::manifest::ManifestPath =
@@ -2220,8 +1941,8 @@ fn the_linked_gun_capture_matches_retail_on_mp_carentan() {
 /// The phases after the 2026-10-19 run's dismount, which puts the gunner
 /// back on his spot: the 142 step off the sandbags and the slide down the
 /// face (turrets doc 13.3). Its sweep logs no `ct=`, so which frame ran a
-/// cmd stamped at a snapshot's own time is unknown there; the `-victim-ct`
-/// gate above holds every phase.
+/// cmd stamped at a snapshot's own time is unknown there; the `-spawn`
+/// gate holds every phase.
 const AFTER_DISMOUNT: [&str; 5] = ["dismount", "crouch", "uncrouch", "strafe", "refused"];
 
 #[test]
@@ -2734,25 +2455,13 @@ fn the_spawn_capture_matches_uo_on_mp_carentan() {
     spawn_gate("spawn-uo", vcod_common::testing::uo_fs, &PROTOCOL_V22, &[]);
 }
 
-/// The `-spawn-uo` recipe rerun with `probe_hitlog`, whose hits the gate
-/// also pairs line by line (turrets doc 13.5).
-#[test]
-fn the_hitlog_capture_matches_uo_on_mp_carentan() {
-    spawn_gate(
-        "hitfine-uo",
-        vcod_common::testing::uo_fs,
-        &PROTOCOL_V22,
-        &[],
-    );
-}
-
 /// The 1.1d hit-grid capture's head: the capture predates the gsc's
 /// `PROBE models` line, and its head cells read the boxes of the `a` axis
 /// heads (`xmodelparts/basehead_axis11`) to 0.002 where ours' own draw, a
 /// `b` head, reads them 0.12 off (cod11-turrets.md 13.6).
 const HEAD_HITGRID: &[(&str, &str)] =
     &[("probe_hitgrid", "1"), ("probe_head", "basehead_axis_a_01")];
-/// The other hit-grid captures' cvars.
+/// The 1.5b hit-grid capture's cvars.
 const HITGRID: &[(&str, &str)] = &[("probe_hitgrid", "1")];
 /// The gunner-grid captures' cvars: the hit-grid recipe with
 /// `probe_gungrid`, the target wearing the head retail drew him.
@@ -2812,7 +2521,7 @@ fn the_gunner_grid_capture_matches_15b_on_mp_carentan() {
     );
 }
 
-/// The `-hitfine-uo` recipe with `probe_hitwho`: a UO turret round's
+/// The `-spawn-uo` recipe with `probe_hitlog` and `probe_hitwho`: a UO turret round's
 /// damage callback reads the gun as `eInflictor` and the gunner as
 /// `eAttacker` (`Bullet_Fire_Extended`'s inflictor argument, game.mp.uo
 /// 0x7b13c; cod11-turrets.md 6.3), every hit's point as `hit_gate` holds it.
@@ -2869,42 +2578,6 @@ fn the_hitgrid_capture_matches_15b_on_mp_carentan() {
     );
 }
 
-#[test]
-fn the_hitgrid_capture_matches_uo_on_mp_carentan() {
-    hit_gate(
-        "hitgrid-uo",
-        vcod_common::testing::uo_fs,
-        &PROTOCOL_V22,
-        HITGRID,
-        &[],
-    );
-}
-
-/// The 1.1d hit recipe with the struck body's origin and angles logged,
-/// the server under gdb: the knockback kill's body stands where retail's
-/// does to the bit, so the round's float step there is the pose's and
-/// the trace's, not the move's (`cod11-turrets.md` 13.6). Its hit rows
-/// are the gapped kill the hit-grid gates already hold, and are not held
-/// here.
-#[test]
-fn the_hitbody_capture_matches_retail_on_mp_carentan() {
-    let cvars = &[
-        ("probe_bodylog", "1"),
-        ("probe_spawnlog", "1"),
-        ("probe_head", "basehead_axis_a_09"),
-    ];
-    let Some((script, log, mut rows)) = hit_replay(
-        "hitbody",
-        vcod_common::testing::game_fs_11,
-        &PROTOCOL_V1,
-        cvars,
-    ) else {
-        return;
-    };
-    rows.extend(hitbody_rows(script.lines(), log.iter().map(String::as_str)));
-    finish(rows, &[]);
-}
-
 /// The linked-gun recipe rerun with the target logging its cmds and every
 /// struck body logged (`-linkmg2`): the bodies the rounds strike retail's to
 /// the bit and every hit within [`HIT_NEAR`] of retail's point. The points
@@ -2942,8 +2615,8 @@ fn the_linked_gun_hits_match_retail_on_mp_carentan() {
     finish(rows, &[]);
 }
 
-/// The hitbody recipe rerun with the skeleton build's records dumped as
-/// well (`common/tests/fixtures/skel11`): the wound and the knockback kill,
+/// The 1.1d hit recipe with the struck body logged and the skeleton build's
+/// records dumped (`common/tests/fixtures/skel11`): the wound and the knockback kill,
 /// every hit row and the struck body held to retail's bits
 /// (`cod11-turrets.md` 13.6).
 #[test]
@@ -2966,26 +2639,13 @@ fn the_hitbody2_capture_matches_retail_on_mp_carentan() {
     finish(rows, &[]);
 }
 
-/// The UO hit-grid recipe rerun with the target's spawn point logged and
-/// pinned, and once more with the target placed on the ground instead of
+/// The UO hit-grid recipe with the target placed on the ground instead of
 /// falling onto it: every cell matches either way (turrets doc 13.7).
-const HITGRID_SPAWNLOG: &[(&str, &str)] = &[("probe_hitgrid", "1"), ("probe_spawnlog", "1")];
 const HITGRID_GROUND: &[(&str, &str)] = &[
     ("probe_hitgrid", "1"),
     ("probe_spawnlog", "1"),
     ("probe_ground", "1"),
 ];
-
-#[test]
-fn the_spawnlog_hitgrid_capture_matches_uo_on_mp_carentan() {
-    hit_gate(
-        "hitgrid-uo-spawn2",
-        vcod_common::testing::uo_fs,
-        &PROTOCOL_V22,
-        HITGRID_SPAWNLOG,
-        &[],
-    );
-}
 
 #[test]
 fn the_grounded_hitgrid_capture_matches_uo_on_mp_carentan() {
@@ -2998,7 +2658,7 @@ fn the_grounded_hitgrid_capture_matches_uo_on_mp_carentan() {
     );
 }
 
-/// The `-hitgrid-uo` recipe rerun with the target's cmd log, its spawn and
+/// The UO hit-grid recipe with the target's cmd log, its spawn and
 /// the struck body logged, no debugger: the knockback kill, every cell and
 /// the body land on retail's bits (`cod11-turrets.md` 13.6).
 #[test]

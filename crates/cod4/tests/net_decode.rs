@@ -28,7 +28,7 @@ pub struct Walk {
 /// A 1.7 capture walked. No snapshot names a player outside it
 /// (`iCompassPlayerInfo` 0, cod4-hud.md 15.3).
 pub fn walk(name: &str) -> Walk {
-    let w = walk_as(name, Dialect::V17, None);
+    let w = walk_as(name, Dialect::V17);
     for s in &w.client.snapshots {
         let info = s.ps.word(vcod_cod4::ps_word!("iCompassPlayerInfo"));
         assert_eq!(info, 0, "{name} at {:?}", s.server_time);
@@ -36,8 +36,8 @@ pub fn walk(name: &str) -> Walk {
     w
 }
 
-/// [`walk`] in `dialect`, keeping only the lines of `peer` when named.
-pub fn walk_as(name: &str, dialect: Dialect, peer: Option<&str>) -> Walk {
+/// [`walk`] in `dialect`.
+pub fn walk_as(name: &str, dialect: Dialect) -> Walk {
     // A bare name is a fixture's; a path reads as it is.
     let path = if name.contains('/') {
         name.to_string()
@@ -45,11 +45,6 @@ pub fn walk_as(name: &str, dialect: Dialect, peer: Option<&str>) -> Walk {
         format!("{FIXTURES}/{name}")
     };
     let text = std::fs::read_to_string(path).unwrap();
-    let text: String = text
-        .lines()
-        .filter(|l| peer.is_none_or(|p| l.starts_with('#') || l.split(' ').nth(2) == Some(p)))
-        .map(|l| format!("{l}\n"))
-        .collect();
     let lines = capture::parse(&text).unwrap();
     let mut session = Session::with_dialect(dialect);
     let mut parsed = Vec::new();
@@ -187,41 +182,6 @@ fn server_commands_ahead_of_the_gamestate_decode() {
     assert_eq!(client.server_command_sequence, 2);
 }
 
-#[test]
-fn spectator_snapshots_decode_to_svc_eof() {
-    let Walk { client, .. } = walk("snapshots-1.7.txt");
-    let gs = client.gamestate.as_ref().expect("a gamestate");
-    let snaps = &client.snapshots;
-    assert_eq!(snaps.len(), 301);
-    assert_eq!(snaps[0].delta_num, 0);
-    assert!(snaps[1..].iter().all(|s| s.delta_num > 0), "the rest delta");
-    for s in snaps {
-        let ct = s.ps.get("commandTime").unwrap() as i32;
-        assert!(
-            ct <= s.server_time.raw() && ct > (s.server_time - 1000).raw(),
-            "msg {}",
-            s.message_num
-        );
-        assert_eq!(s.ps.get("clientNum"), Some(gs.client_num as u32));
-        assert!(s.ps.origin_sent);
-        let nums: Vec<u32> = s.entities.iter().map(|e| e.number()).collect();
-        assert!(
-            nums.windows(2).all(|w| w[0] < w[1]),
-            "msg {}",
-            s.message_num
-        );
-        assert!(s.entities.iter().all(|e| e.etype() < 18));
-        assert_eq!(s.clients.len(), 1);
-        assert_eq!(s.clients[0].0[0], 0);
-    }
-    // Time moves 50 ms a frame.
-    assert!(
-        snaps
-            .windows(2)
-            .all(|w| w[1].server_time > w[0].server_time)
-    );
-}
-
 /// The gamestate leaves out the slots that hold their
 /// `constantConfigStrings` default, and sends an empty string for a
 /// defaulted slot that is empty on this server (cod4-handshake.md,
@@ -266,188 +226,40 @@ fn configstring_defaults_fill_the_slots_left_out() {
     );
 }
 
-/// The free spectator's capture (`play-1.7-fly.txt`, its recipe in its
-/// `#` header; cod4-pmove.md 13): both ways re-encode, and it flies at
-/// spectator speed 400.
+/// Every op, netfield and form of a field code that the committed 1.7
+/// captures hold, in as few of them as carry it all.
 #[test]
-fn fly_capture_decodes_and_reencodes() {
-    let w = walk("play-1.7-fly.txt");
-    let ps = |s: &vcod_cod4::net::parse::Snapshot, n: &str| s.ps.get(n).unwrap();
-    let snaps = &w.client.snapshots;
-    assert!(
-        snaps.iter().all(|s| ps(s, "pm_type") == 4),
-        "a spectator throughout"
-    );
-    assert!(snaps.iter().any(|s| ps(s, "speed") == 400));
-    let x: Vec<f32> = snaps
-        .iter()
-        .map(|s| f32::from_bits(ps(s, "origin[0]")))
-        .collect();
-    let (lo, hi) = x
-        .iter()
-        .fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
-    assert!(hi - lo > 500.0, "it flew: x {lo}..{hi}");
-}
-
-/// The playing capture (cod4-netfields.md 8): a walker on allies and a
-/// spectator, both decoded both ways and re-encoded byte for byte.
-#[test]
-fn play_captures_decode_and_reencode() {
-    use std::collections::BTreeMap;
-    use vcod_cod4::net::clmsg::ClOp;
-    for t in ["walk", "spec"] {
-        let w = walk(&format!("play-1.7-{t}.txt"));
-        let mut types: BTreeMap<u32, usize> = BTreeMap::new();
-        let mut events: BTreeMap<u32, usize> = BTreeMap::new();
-        for s in &w.client.snapshots {
-            for e in &s.entities {
-                *types.entry(e.etype()).or_default() += 1;
-            }
-        }
-        for s in &w.client.snapshots {
-            for (n, _) in &s.wire.entities {
-                if let Some(e) = s.entities.iter().find(|e| e.number() == *n)
-                    && e.etype() >= 17
-                {
-                    *events.entry(e.etype() - 17).or_default() += 1;
-                }
-            }
-        }
-        let mut ring: BTreeMap<u32, usize> = BTreeMap::new();
-        let mut missiles = std::collections::BTreeSet::new();
-        let pf = |n: &str| {
-            vcod_cod4::net::fields::ENTITY_PLAYER
-                .iter()
-                .find(|f| f.name == n)
-                .unwrap()
-                .word()
-        };
-        for s in &w.client.snapshots {
-            for i in 0..4 {
-                let v = s.ps.get(&format!("events[{i}]")).unwrap();
-                if v != 0 {
-                    *ring.entry(v).or_default() += 1;
-                }
-            }
-            for e in &s.entities {
-                if e.etype() == 1 {
-                    for i in 0..4 {
-                        let v = e.0[pf(&format!("events[{i}]"))];
-                        if v != 0 {
-                            *ring.entry(1000 + v).or_default() += 1;
-                        }
-                    }
-                }
-                if e.etype() == 4 {
-                    missiles.insert((e.number(), e.0[pf("weapon")]));
-                }
-            }
-        }
-        let (mut full, mut short, mut same, mut cmds) = (0, 0, 0, Vec::new());
-        for m in &w.sent {
-            for op in &m.ops {
-                match op {
-                    ClOp::Move { cmds: c, .. } => {
-                        for (_, wire) in c {
-                            match wire.branch {
-                                clmsg::Branch::Same => same += 1,
-                                clmsg::Branch::Long => full += 1,
-                                clmsg::Branch::Short => short += 1,
-                            }
-                        }
-                    }
-                    ClOp::Command { text, .. } => {
-                        cmds.push(String::from_utf8_lossy(text).into_owned())
-                    }
-                    ClOp::Eof => {}
-                }
-            }
-        }
-        // Players (1), the frag (4, weapon 40), script movers (6) and
-        // temp entities (17 + 61); the walker's events on its own
-        // playerstate, its body's on the spectator's.
-        assert!(
-            types.contains_key(&1) && types.contains_key(&6),
-            "{t}: {types:?}"
-        );
-        assert_eq!(missiles.len(), 1, "{t}: {missiles:?}");
-        assert_eq!(events.get(&61), Some(&3), "{t}: {events:?}");
-        assert!(
-            full > 0 && short > 0 && same > 0,
-            "{t}: {full} {short} {same}"
-        );
-        if t == "walk" {
-            for id in [26, 32, 33, 73, 76] {
-                assert!(ring.contains_key(&id), "walk ring {ring:?}");
-            }
-            assert_eq!(
-                cmds.last().map(String::as_str),
-                Some("say \"vcod probe here\"")
-            );
-        } else {
-            assert!(ring.contains_key(&(1000 + 73)), "spec ring {ring:?}");
-        }
+fn captures_decode_and_reencode() {
+    for name in [
+        "handshake-1.7-broadcast",
+        "play-1.7-claymore-shooter",
+        "play-1.7-hardpoint",
+        "play-1.7-kcent-shooter",
+        "play-1.7-kick-target",
+        "play-1.7-lunge",
+        "play-1.7-mantle",
+        "play-1.7-models-shooter",
+        "play-1.7-planefx",
+        "play-1.7-prone-target",
+        "play-1.7-saw-gunner",
+        "play-1.7-saw-watcher",
+        "play-1.7-spec",
+        "play-1.7-sprint-sprinter",
+        "play-1.7-sticky-shooter",
+        "play-1.7-svfps40",
+        "play-1.7-menus-together",
+        "play-1.7-throwback-shooter",
+        "play-1.7-sprintend-sprinter",
+    ] {
+        walk(&format!("{name}.txt"));
     }
 }
 
-/// Event ids of a decoded snapshot run: the playerstate ring's entries
-/// and each event entity's (`eType` - 17), by name.
-fn event_names(w: &Walk) -> std::collections::BTreeSet<&'static str> {
-    use vcod_cod4::net::events::event_name;
-    let mut out = std::collections::BTreeSet::new();
-    for s in &w.client.snapshots {
-        for i in 0..4 {
-            if let Some(n) = event_name(s.ps.get(&format!("events[{i}]")).unwrap()) {
-                out.insert(n);
-            }
-        }
-        for e in &s.entities {
-            if e.etype() >= 17 {
-                out.insert(event_name(e.etype() - 17).unwrap());
-            }
-        }
-    }
-    out
-}
-
-/// The round-3 walker's events read as 1.7's names (cod4-netfields.md,
-/// "Event names").
+/// The kill capture (cod4-netfields.md 10) on a pure server: the shooter's
+/// `cp` with every iwd's checksum and the target's bare one pass the server's
+/// check, and the obituary names the victim, the attacker and the weapon.
 #[test]
-fn walk_capture_events_have_1_7_names() {
-    use vcod_cod4::net::events::{EVENT_NAMES, event_name};
-    assert_eq!(EVENT_NAMES.len(), 135);
-    let names: Vec<_> = [6, 14, 26, 32, 33, 34, 73, 76, 99]
-        .map(|id| event_name(id).unwrap())
-        .into();
-    assert_eq!(
-        names,
-        [
-            "EV_STANCE_FORCE_STAND",
-            "EV_RESET_ADS",
-            "EV_FIRE_WEAPON",
-            "EV_PREP_OFFHAND",
-            "EV_USE_OFFHAND",
-            "EV_SWITCH_OFFHAND",
-            "EV_FOOTSTEP_RUN",
-            "EV_JUMP",
-            "EV_LANDING_ASPHALT",
-        ]
-    );
-    let seen = event_names(&walk("play-1.7-walk.txt"));
-    for n in &names {
-        assert!(seen.contains(n), "{n} not in {seen:?}");
-    }
-    // The frag's explode shakes the screen: the temp entity 17 + 61.
-    assert!(seen.contains("EV_EARTHQUAKE"), "{seen:?}");
-}
-
-/// The kill capture (cod4-netfields.md 10): on a pure `devmap` server the
-/// shooter (axis, `cp` with every iwd's pure checksum) teleports beside the
-/// target (allies, the bare `cp` key) and kills it. Both decode and
-/// re-encode byte for byte; the target sees its death, its corpse, its
-/// dropped rifle, the obituary, the killcam and its respawn.
-#[test]
-fn kill_captures_decode_and_reencode() {
+fn a_retail_cp_verifies_and_the_obituary_reads() {
     use vcod_cod4::net::clmsg::ClOp;
     use vcod_cod4::net::pure::verify_cp;
     let target = walk("play-1.7-kill-target.txt");
@@ -477,37 +289,9 @@ fn kill_captures_decode_and_reencode() {
         // Neither was dropped: snapshots run to the capture's end.
         assert!(w.client.snapshots.len() > 300);
     }
-
-    let snaps = &target.client.snapshots;
-    let pm = |s: &vcod_cod4::net::parse::Snapshot| s.ps.get("pm_type").unwrap();
-    let died = snaps.iter().position(|s| pm(s) == 7).expect("a death");
-    let back = died
-        + snaps[died..]
-            .iter()
-            .position(|s| pm(s) == 0)
-            .expect("a respawn");
-    let at = |i: usize| snaps[i].ps.get_f32("origin[0]").unwrap();
-    assert!((at(back) - at(died)).abs() > 500.0, "respawned elsewhere");
-    let types: std::collections::BTreeSet<u32> = snaps
-        .iter()
-        .flat_map(|s| s.entities.iter().map(|e| e.etype()))
-        .collect();
-    // Player, corpse, item, script mover; the bullet's hit on a client and
-    // the obituary as temp entities.
-    for t in [1, 2, 3, 6, 17 + 43, 17 + 66] {
-        assert!(types.contains(&t), "eType {t} not in {types:?}");
-    }
-    let body = snaps
-        .iter()
-        .flat_map(|s| &s.entities)
-        .find(|e| e.etype() == 2)
-        .unwrap();
-    assert!(
-        (64..72).contains(&body.number()),
-        "body queue {}",
-        body.number()
-    );
-    let ob = snaps
+    let ob = target
+        .client
+        .snapshots
         .iter()
         .flat_map(|s| &s.entities)
         .find(|e| e.etype() == 17 + 66)
@@ -525,11 +309,6 @@ fn kill_captures_decode_and_reencode() {
         (f("otherEntityNum"), f("attackerEntityNum"), f("eventParm")),
         (0, 1, 27)
     );
-    // The shooter's own client sees its rounds as plain bullet hits
-    // (`sv_clientSideBullets`), the target as hits on a client.
-    let seen = event_names(&shooter);
-    assert!(seen.contains("EV_BULLET_HIT") && !seen.contains("EV_BULLET_HIT_CLIENT_LARGE"));
-    assert!(event_names(&target).contains("EV_BULLET_HIT_CLIENT_LARGE"));
 }
 
 /// `sv_iwds` lists each iwd's unkeyed checksum: the CRC-32 of its entries'
@@ -656,65 +435,13 @@ fn a_teleport_sends_only_the_view_rows_that_changed() {
     );
 }
 
-/// The bullet hit events (`EV_BULLET_HIT` and the victim's
-/// `EV_BULLET_HIT_CLIENT_*`) of a capture: per event its `surfType`, `un1`
-/// and `lerp.u` words 0 to 2.
-fn bullet_hits(w: &Walk) -> Vec<(u32, u32, [u32; 3])> {
-    let mut out = Vec::new();
-    let mut last = std::collections::BTreeSet::new();
-    for s in &w.client.snapshots {
-        let now: std::collections::BTreeSet<_> =
-            s.entities.iter().map(|e| (e.number(), e.etype())).collect();
-        for e in &s.entities {
-            let t = e.etype();
-            // An event entity plays once, in the first snapshot it is in.
-            if !(17 + 41..=17 + 43).contains(&t) || last.contains(&(e.number(), t)) {
-                continue;
-            }
-            let table = vcod_cod4::net::delta::EntityState::table(t);
-            let f = |n: &str| e.0[table.iter().find(|f| f.name == n).unwrap().word()];
-            let u = |k: usize| f(&format!("lerp.u.anonymous.data[{k}]"));
-            out.push((f("surfType"), f("un1"), [u(0), u(1), u(2)]));
-        }
-        last = now;
-    }
-    out
-}
-
-/// Retail under `+set sv_clientSideBullets 0` (cod4-effects.md 12.4):
-/// the systeminfo carries the 0, and the server's `EV_BULLET_HIT`s carry
-/// every contact of the shooter's 90 rounds over the target's head: the
-/// metal plate's entry (`un1` 0) and exit (`un1` 4) and the cloth beyond,
-/// one each a round; none sets `lerp.u`. Under 1 the shooter sees only the
-/// flesh hits.
-#[test]
-fn server_side_bullets_send_every_contact() {
-    let w = walk("play-1.7-csb0-shooter.txt");
-    let gs = w.client.gamestate.as_ref().unwrap();
-    assert_eq!(gs.systeminfo("sv_clientSideBullets").as_deref(), Some("0"));
-    let hits = bullet_hits(&w);
-    let mut kinds = std::collections::BTreeMap::new();
-    for h in &hits {
-        *kinds.entry((h.0, h.1)).or_insert(0) += 1;
-    }
-    // Metal (13) in and out, cloth (4).
-    let want = std::collections::BTreeMap::from([((4, 0), 90), ((13, 0), 90), ((13, 4), 90)]);
-    assert_eq!(kinds, want);
-    assert!(hits.iter().all(|h| h.2 == [0; 3]), "{hits:?}");
-    let w = walk("play-1.7-kill-shooter.txt");
-    let gs = w.client.gamestate.as_ref().unwrap();
-    assert_eq!(gs.systeminfo("sv_clientSideBullets").as_deref(), Some("1"));
-    let hits = bullet_hits(&w);
-    assert!(!hits.is_empty() && hits.iter().all(|h| h.0 == 7 && h.2 == [0; 3]));
-}
-
 /// CoD4x 21's join (cod4x-protocol.md 6, 9): the side channel's stats
 /// request, the client's mode 2 stats and the gamestate, every slot sent
 /// and origins as whole floats, then the snapshots and the client's
 /// 16-byte headers, each to its last byte and back.
 #[test]
 fn x21_join_decodes_and_reencodes() {
-    let w = walk_as("handshake-x21.txt", Dialect::X21, None);
+    let w = walk_as("handshake-x21.txt", Dialect::X21);
     let cmds: Vec<(bool, i32)> = w
         .side
         .iter()
@@ -772,7 +499,7 @@ fn x21_join_decodes_and_reencodes() {
 /// (cod4x-protocol.md 11.1).
 #[test]
 fn x21_client_config_rides_the_snapshots() {
-    let w = walk_as("two-x21-first.txt", Dialect::X21, None);
+    let w = walk_as("two-x21-first.txt", Dialect::X21);
     let config = |p: &Parsed| {
         p.ops.iter().find_map(|o| match o {
             Op::ClientConfig { sequence, config } => Some((*sequence, config.clone())),
