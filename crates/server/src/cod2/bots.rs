@@ -749,7 +749,7 @@ mod tests {
         let mut frames = |sv: &mut Cod2Server, n: u64| {
             for _ in 0..n {
                 t += 50;
-                sv.drain_console(now);
+                sv.drain_console();
                 sv.tick_frames(now + std::time::Duration::from_millis(t), 1);
             }
         };

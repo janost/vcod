@@ -197,6 +197,7 @@ fn a_latched_dvar_waits_for_the_next_load_like_retail() {
     };
     let mut sv = probe_server(fs, &[]);
     for (cmd, reply) in rcon_blocks(LATCH) {
+        sv.tick_frames(Instant::now(), 1);
         let ours = exec(&mut sv, cmd);
         if cmd == "map_restart" {
             assert_eq!(sv.game.cfg.gametype, "sd", "the latched gametype loads");

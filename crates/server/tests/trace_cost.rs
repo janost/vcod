@@ -118,7 +118,7 @@ fn cod2() {
     sv.bots_mut().unwrap().wait_for_graph();
     for _ in 0..4 {
         now += FRAME;
-        sv.drain_console(now);
+        sv.drain_console();
         sv.tick_frames(now, 1);
         sv.take_outgoing();
     }

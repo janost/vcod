@@ -105,12 +105,10 @@ pub(super) const SV_INIT_DOMAINS: &[(&str, Domain, u16)] = &[
     ("sv_serverid", Domain::Int(i32::MIN, i32::MAX), 0x1048),
 ];
 
-/// The engine's registrations with a flag the console refuses or holds on that
+/// The dvars of vcod's table with a flag the console refuses or holds on that
 /// no domain table here carries: name and flags, OR'd over a dvar's
 /// registrations (`tools/re/cod2_dvars.py`, cod2-protocol.md 15.4.1.2).
 pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
-    ("com_errorMessage", 0x1040),
-    ("com_errorTitle", 0x1040),
     ("fixedtime", 0x1080),
     ("viewlog", 0x1080),
     ("sv_paused", 0x1040),
@@ -121,10 +119,6 @@ pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
     ("fs_game", 0x101c),
     ("g_gametype", 0x1024),
     ("mapname", 0x1044),
-    ("sv_iwds", 0x1048),
-    ("sv_iwdNames", 0x1048),
-    ("sv_referencedIwds", 0x1048),
-    ("sv_referencedIwdNames", 0x1048),
     ("com_expectedHunkUsage", 0x1040),
     ("fs_copyfiles", 0x1010),
     ("fs_cdpath", 0x1010),
@@ -132,7 +126,6 @@ pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
     ("fs_basegame", 0x1010),
     ("fs_homepath", 0x1010),
     ("fs_restrict", 0x1010),
-    ("fs_ignoreLocalized", 0x10a0),
     ("com_hunkMegs", 0x1021),
     ("arch", 0x1040),
     ("username", 0x1040),
@@ -143,9 +136,6 @@ pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
     ("gamename", 0x1044),
     ("gamedate", 0x1040),
     ("sv_mapname", 0x1044),
-    ("loc_language", 0x1021),
-    ("loc_forceEnglish", 0x1021),
-    ("loc_translate", 0x1020),
 ];
 
 /// Configstring 0's engine dvars besides the map, gametype, hostname and slot
@@ -276,8 +266,8 @@ impl Cod2Server {
             "getinfo" => {
                 crate::engine::answer_status(self, from, crate::engine::StatusQuery::Info, arg(1))
             }
-            "getchallenge" => self.get_challenge(from, now),
-            "connect" => self.direct_connect(from, &conn::kept_userinfo(arg(1)), now),
+            "getchallenge" => self.get_challenge(from),
+            "connect" => self.direct_connect(from, &conn::kept_userinfo(arg(1))),
             "rcon" => self.remote_command(from, &args, now),
             // Matched and ignored (1).
             "disconnect" => {}
@@ -288,7 +278,7 @@ impl Cod2Server {
     /// `SV_GetChallenge` (0x808d18e) on its LAN path. Off the LAN retail waits
     /// on the authorize server first (cod2-protocol.md 1.1, 1.3), which vcod
     /// does not ask.
-    fn get_challenge(&mut self, from: SocketAddr, _now: Instant) {
+    fn get_challenge(&mut self, from: SocketAddr) {
         if self.refuse_banned(from, "") || self.refuse_per_ip(from, true) {
             return;
         }
@@ -307,15 +297,14 @@ impl Cod2Server {
     /// `SV_DirectConnect` (0x808e2aa) on a plain-text `connect "<userinfo>"`
     /// (cod2-protocol.md 1.2, 17.1), then `SV_Heartbeat_f` when the clients
     /// past `CS_ZOMBIE` number 1 or `sv_maxclients`.
-    fn direct_connect(&mut self, from: SocketAddr, userinfo: &str, now: Instant) {
+    fn direct_connect(&mut self, from: SocketAddr, userinfo: &str) {
         let Some(a) = self.connect_slot(from, userinfo) else {
             return;
         };
         self.admit(a.slot, from, a.qport, a.challenge, userinfo);
         // The connect took a client: the stored ping goes (0x808e2aa).
         self.core.challenges.taken(a.ci);
-        if let Some(c) = self.core.clients[a.slot].as_mut() {
-            c.extra.last_heard = now;
+        if let Some(c) = self.core.clients[a.slot].as_ref() {
             log::info!("cod2: {from} connected as client {} ({})", a.slot, c.name);
         }
         self.send_oob(from, "connectResponse");
@@ -517,7 +506,7 @@ impl Cod2Server {
                     crate::engine::bans::guid_of(crate::engine::Lan::Cod2, c.link.addr)
                 },
                 " ".repeat(pad),
-                c.extra.last_heard.elapsed().as_millis(),
+                self.core.sv_time_ms - c.link.last_packet_ms,
                 " ".repeat(22usize.saturating_sub(addr.len())),
                 c.link.netchan.qport,
             ));

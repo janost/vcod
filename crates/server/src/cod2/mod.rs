@@ -76,7 +76,6 @@ pub struct Cod2Client {
     /// A bare server's spectator; with a level the playerstate is the
     /// level's (`Cod2Level::players`).
     ps: PlayerState,
-    last_heard: Instant,
     download: house::Download,
     /// An `addTestClient` client: the bots' pass thinks for it on a
     /// random cmd, where a vcod bot (`bot` alone) has its brain.
@@ -245,8 +244,8 @@ impl crate::engine::GameModule for Cod2Game {
         }
     }
 
-    fn drain_console(e: &mut Cod2Server, now: Instant) {
-        e.drain_console(now);
+    fn drain_console(e: &mut Cod2Server, _now: Instant) {
+        e.drain_console();
     }
 
     fn configstrings_head(e: &mut Cod2Server) {
@@ -936,7 +935,7 @@ impl Cod2Server {
     /// Runs the queued console lines (`quit` from Ctrl-C), each split on
     /// `;` as `Cbuf_ExecuteText` does: a passed `g_gametype` vote queues
     /// `g_gametype tdm; map_restart`.
-    pub fn drain_console(&mut self, _now: Instant) {
+    pub fn drain_console(&mut self) {
         if self.game.retired.is_some() {
             let _p = crate::tick_profile::phase("drop level");
             self.game.retired = None;
@@ -983,7 +982,6 @@ impl Cod2Server {
         if zombie {
             return;
         }
-        c.extra.last_heard = now;
         if stale {
             // `SV_ExecuteClientMessage` (0x809114e): an id from before a `fast_restart`
             // lets a primed client in, any other stale one gets the gamestate again.
@@ -1755,7 +1753,6 @@ impl Cod2Server {
             voice::client_voice(userinfo, rates.rate),
             Cod2Client {
                 ps,
-                last_heard: Instant::now(),
                 download: house::Download::default(),
                 test: false,
             },

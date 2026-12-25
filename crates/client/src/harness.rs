@@ -153,7 +153,7 @@ impl Held for vcod_server::cod2::Cod2Server {
 
     /// The binary's frame: `Cbuf_Execute`, then `SV_Frame`.
     fn frame(&mut self, at: Instant) {
-        self.drain_console(at);
+        self.drain_console();
         self.tick_frames(at, 1);
     }
 

@@ -107,7 +107,7 @@ impl SoakServer for vcod_server::cod2::Cod2Server {
     }
 
     fn tick(&mut self, now: Instant) {
-        self.drain_console(now);
+        self.drain_console();
         self.tick_frames(now, 1);
     }
 
