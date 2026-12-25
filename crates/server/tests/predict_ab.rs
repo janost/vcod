@@ -747,7 +747,7 @@ const UO_RUNS: &[(&str, &str)] = &[
     ("mp_carentan-dm-slope-8ms-autofire-uo.txt", "mp_carentan"),
     ("mp_foy-dm-slope-8ms-uofoot-stand.txt", "mp_foy"),
     ("mp_foy-dm-slope-8ms-uofoot-crouch.txt", "mp_foy"),
-    ("mp_foy-dm-slope-8ms-uofoot-mount.txt", "mp_foy"),
+    ("mp_foy-dm-slope-8ms-uofoot-mount-fires.txt", "mp_foy"),
     ("mp_carentan-dm-slope-8ms-uostates-uo.txt", "mp_carentan"),
     ("mp_carentan-dm-slope-8ms-deadlink-uo.txt", "mp_carentan"),
     ("mp_carentan-dm-slope-8ms-uoturret-uo.txt", "mp_carentan"),
