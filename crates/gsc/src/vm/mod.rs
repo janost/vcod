@@ -11,7 +11,7 @@ use crate::bytecode::Function;
 use crate::fxhash::FxHashMap;
 use crate::heap::{ArrayKey, Heap};
 use crate::value::{ArrayId, EntId, FuncRef, StructId, Value};
-use profile::{NumberEq, SwitchOther};
+use profile::VmProfile;
 use sched::Thread;
 
 mod interp;
@@ -826,19 +826,10 @@ pub struct Vm {
     /// (`probe_anim_dot`, cod11-gsc-language.md "Why: the compiler types
     /// the bare globals").
     anim: StructId,
-    /// 1.5b's bracket read on a struct reads undefined, where 1.1d and UO
-    /// fail it (`probe_level_bracket_read`).
-    struct_index_reads_undefined: bool,
-    /// How `==` and `!=` round the difference of two numbers.
-    number_eq: NumberEq,
-    /// `!=` on a NaN difference holds (CoD2, CoD4).
-    nan_ne: bool,
-    /// A `switch` on another type than an int or a string.
-    switch_other: SwitchOther,
-    /// The lowest int key a `switch` takes (`VmProfile::switch_index_min`).
-    switch_index_min: Option<i32>,
+    /// The game's rules ([`Vm::apply_profile`]).
+    rules: VmProfile,
     /// The thread step's last `switch` key, `Undefined` before one
-    /// ([`SwitchOther::LastKey`]).
+    /// ([`profile::SwitchOther::LastKey`]).
     switch_key: Value,
     /// `.size` on an array or string, interned once here rather than per
     /// `LoadField`: `_load.gsc` reads it inside three loops.
@@ -893,25 +884,12 @@ pub struct Vm {
     /// instruction's results undefined and the thread runs on
     /// (`step_frames`). Off, as at `developer 1`, the thread dies.
     recover_errors: bool,
-    /// CoD2's notify order: waiters resume newest `waittill` first
-    /// ([`Vm::set_newest_waiter_first`]); CoD1's resume in start order.
-    newest_waiter_first: bool,
-    /// [`Vm::set_frame_waits`].
-    frame_waits: bool,
     /// The frame a frame-counted `wait` counts ([`Vm::set_frame_ms`]).
     frame_ms: i32,
-    /// [`Vm::set_endons_end_with_call`].
-    endons_end_with_call: bool,
-    /// CoD2: a `thread` call reads what the thread returned when it ended
-    /// before its first suspend ([`Vm::set_thread_returns`]).
-    thread_returns: bool,
     /// What the last spawned thread returned on its immediate run.
     thread_returned: Option<Value>,
     /// Stamps each `waittill` as it parks, for `newest_waiter_first`.
     next_wait: u64,
-    /// CoD2: a thread another thread's notify ends while it is on the
-    /// call stack stops at once ([`Vm::set_kill_mid_step`]).
-    kill_mid_step: bool,
     /// Threads a notify ended since the outermost step began, for
     /// `kill_mid_step`'s check.
     killed: Vec<sched::ThreadId>,
@@ -966,11 +944,7 @@ impl Vm {
             level,
             game,
             anim,
-            struct_index_reads_undefined: false,
-            number_eq: NumberEq::Kept,
-            nan_ne: false,
-            switch_other: SwitchOther::ErrorSkips,
-            switch_index_min: Some(-0x7e_0000),
+            rules: VmProfile::COD1,
             switch_key: Value::Undefined,
             size_atom,
             threads: Vec::new(),
@@ -987,14 +961,9 @@ impl Vm {
             game_error: false,
             error_log: FxHashMap::default(),
             recover_errors: false,
-            newest_waiter_first: false,
-            frame_waits: false,
             frame_ms: 50,
-            endons_end_with_call: false,
-            thread_returns: false,
             thread_returned: None,
             next_wait: 0,
-            kill_mid_step: false,
             killed: Vec::new(),
             frame_pool: Vec::new(),
             notify_index: Default::default(),
@@ -1012,68 +981,7 @@ impl Vm {
         self.recover_errors = on;
     }
 
-    /// CoD2's `x = thread f()`: the value `f` returned when it ran to its end
-    /// without suspending, else undefined. VERIFIED live on retail 1.3
-    /// (cod2-protocol.md 15.7); CoD1's reads undefined (not measured).
-    pub fn set_thread_returns(&mut self, on: bool) {
-        self.thread_returns = on;
-    }
-
-    /// A bracket read on a struct (`level["k"]`) reads undefined (1.5b)
-    /// instead of failing `struct is not an array` (1.1d, UO; VERIFIED live,
-    /// `probe_level_bracket_read`, cod11-gsc-language.md "Why: the compiler
-    /// types the bare globals").
-    pub fn set_struct_index_reads_undefined(&mut self, on: bool) {
-        self.struct_index_reads_undefined = on;
-    }
-
-    /// How `==`, `!=` and `waittillmatch` round the difference of two
-    /// numbers (VERIFIED live, `probe_eq_tol`, cod11-gsc-object-model.md 9.3.1).
-    pub fn set_number_eq(&mut self, eq: NumberEq) {
-        self.number_eq = eq;
-    }
-
-    /// `!=` on two numbers whose difference is NaN: true on CoD2 and CoD4
-    /// (`!(a == b)`), false on 1.1d, 1.5b and UO, whose `!=` is an ordered
-    /// `|a - b| >= 1e-6` (VERIFIED live, `probe_nan`,
-    /// cod11-gsc-object-model.md 9.3.1).
-    pub fn set_nan_ne(&mut self, on: bool) {
-        self.nan_ne = on;
-    }
-
-    /// What a `switch` on a value other than an int or a string does
-    /// (VERIFIED live, `probe_switch`, cod11-gsc-object-model.md 9.3.1).
-    pub fn set_switch_other(&mut self, rule: SwitchOther) {
-        self.switch_other = rule;
-    }
-
-    /// The int range a `switch` key may take: `min..=SWITCH_INDEX_MAX`, or
-    /// unchecked on `None` (VERIFIED, cod11-gsc-object-model.md 9.3.1).
-    pub fn set_switch_index_min(&mut self, min: Option<i32>) {
-        self.switch_index_min = min;
-    }
-
-    /// CoD2's notify wake order: the waiter whose `waittill` parked last
-    /// resumes first. Live on mp_toujane, the stock gametypes' `connecting`
-    /// waiters (`_teams`, `_weapons`, `_grenadeindicators`, parked in that
-    /// order at init) answered the first connect newest first and the
-    /// second, after each had parked again in that wake order, oldest
-    /// first (cod2-protocol.md 15.5).
-    pub fn set_newest_waiter_first(&mut self, on: bool) {
-        self.newest_waiter_first = on;
-    }
-
-    /// CoD4's `wait`: the seconds times 20 rounded half up to whole 50 ms
-    /// frames, a wait under half a frame (but not `wait 0`) one frame.
-    /// Measured on retail 1.7 (cod4-gsc.md 4): 0.624 wakes 12 frames on,
-    /// 0.626 and 0.643 13, 0.01 one, 1.025 (1.02499997 as a float) 20.
-    /// CoD1's counts milliseconds, a wait due between two frames running
-    /// on the later one.
-    pub fn set_frame_waits(&mut self, on: bool) {
-        self.frame_waits = on;
-    }
-
-    /// The server frame's length under [`Vm::set_frame_waits`], 50 ms by
+    /// The server frame's length under [`VmProfile::frame_waits`], 50 ms by
     /// default (`sv_fps` 20). Retail's script clock counts `G_RunFrame`s,
     /// so a `wait 5` at `sv_fps` 40 is 100 frames of 25 ms: 2.5 s of
     /// `level.time` (VERIFIED live, cod4-server-frame.md 8). A wait
@@ -1082,36 +990,15 @@ impl Vm {
         self.frame_ms = ms.max(1);
     }
 
-    /// CoD4's `endon` belongs to the call that ran it: a return drops it,
-    /// and its notify ends that call alone, its caller reading `undefined`
-    /// from it and running on; only a thread's own body's ends the thread.
-    /// Stock `hardpointItemWaiter` lives on past
-    /// `selectAirstrikeLocation`'s `endon("stop_location_selection")`
-    /// (cod4-gsc.md 4.2). CoD1's and CoD2's end the thread.
-    pub fn set_endons_end_with_call(&mut self, on: bool) {
-        self.endons_end_with_call = on;
-    }
-
     /// Drops the endons of the calls above `depth` on `thread`, under
-    /// [`Self::set_endons_end_with_call`].
+    /// [`VmProfile::endons_end_with_call`].
     pub(crate) fn end_call_endons(&mut self, thread: Option<sched::ThreadId>, depth: usize) {
-        if !self.endons_end_with_call {
+        if !self.rules.endons_end_with_call {
             return;
         }
         if let Some(i) = thread.and_then(|id| self.thread_index(id)) {
             self.threads[i].endons.retain(|e| e.2 <= depth);
         }
-    }
-
-    /// CoD2: a thread an `endon` ends while it waits on a nested spawn
-    /// (`self thread f()` whose run notifies) runs no further instruction.
-    /// Retail's stock tdm ends the killed callback that way: its
-    /// `checkScoreLimit` threads `endMap`, whose `spawnIntermission`
-    /// notifies the victim's `spawned`, and the callback's `K;` line never
-    /// reached `games_mp.log` (cod2-protocol.md 16.6). CoD1's VM runs such
-    /// a thread on to its next suspend (cod11-gsc-language.md section 10).
-    pub fn set_kill_mid_step(&mut self, on: bool) {
-        self.kill_mid_step = on;
     }
 
     /// What counts against `interp::MAX_VARIABLES`: the heap's variables

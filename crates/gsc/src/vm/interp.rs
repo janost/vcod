@@ -190,7 +190,7 @@ fn floats_equal(rule: NumberEq, a: f32, b: f32) -> bool {
 }
 
 /// Two numbers, not both ints, whose difference is NaN: a NaN operand or
-/// two like infinities. Never equal; `!=` reads them per `Vm::set_nan_ne`.
+/// two like infinities. Never equal; `!=` reads them per `VmProfile::nan_ne`.
 fn nan_difference(a: Value, b: Value) -> bool {
     match (a, b) {
         (Value::Int(_), Value::Int(_)) => false,
@@ -780,7 +780,9 @@ impl Vm {
                     f.sp = f.sp.min((base as i32 - pops).max(0) as u32);
                     match f.func_rc.code[at] {
                         // 1.1d and UO go on past the switch.
-                        Op::SwitchKey(end) if self.switch_other == SwitchOther::ErrorSkips => {
+                        Op::SwitchKey(end)
+                            if self.rules.switch_other == SwitchOther::ErrorSkips =>
+                        {
                             f.ip = end;
                         }
                         _ => {
@@ -806,7 +808,7 @@ impl Vm {
         thread_id: Option<ThreadId>,
         notifies: &mut Vec<(Target, Atom, Vec<Value>)>,
     ) -> Result<Step, ScriptError> {
-        // CoD2: ended by a nested spawn's notify (`Vm::set_kill_mid_step`);
+        // CoD2: ended by a nested spawn's notify (`VmProfile::kill_mid_step`);
         // the thread's entry is gone, so its frames are dropped.
         if self.was_killed(thread_id) {
             return Ok(Step::Returned(Value::Undefined));
@@ -1184,7 +1186,9 @@ impl Vm {
                         // `level["k"]`, `self["k"]` on `level`, `anim["k"]`
                         // compile and fail here on 1.1d and UO; 1.5b reads
                         // undefined (`probe_level_bracket_read`).
-                        Value::Struct(_) if self.struct_index_reads_undefined => Value::Undefined,
+                        Value::Struct(_) if self.rules.struct_index_reads_undefined => {
+                            Value::Undefined
+                        }
                         Value::Struct(_) | Value::Entity(_) => {
                             fail!(is_not(obj.object_name(), "an array"))
                         }
@@ -1428,7 +1432,10 @@ impl Vm {
                             nested_spent += spent;
                         }
                         spawned = true;
-                        let v = self.thread_returned.take().filter(|_| self.thread_returns);
+                        let v = self
+                            .thread_returned
+                            .take()
+                            .filter(|_| self.rules.thread_returns);
                         push!(v.unwrap_or(Value::Undefined));
                     } else {
                         let frame = self.make_frame_from(callee, recv, &stack[base..sp]);
@@ -1530,7 +1537,10 @@ impl Vm {
                             nested_spent += spent;
                         }
                         spawned = true;
-                        let v = self.thread_returned.take().filter(|_| self.thread_returns);
+                        let v = self
+                            .thread_returned
+                            .take()
+                            .filter(|_| self.rules.thread_returns);
                         push!(v.unwrap_or(Value::Undefined));
                     } else {
                         let frame = self.make_frame_from(callee, recv, args);
@@ -1644,14 +1654,14 @@ impl Vm {
                 Op::Eq => {
                     let b = pop!();
                     let a = pop!();
-                    let eq = tri!(values_equal(&self.interner, self.number_eq, a, b));
+                    let eq = tri!(values_equal(&self.interner, self.rules.number_eq, a, b));
                     push!(Value::Int(eq as i32));
                 }
                 Op::Ne => {
                     let b = pop!();
                     let a = pop!();
-                    let eq = tri!(values_equal(&self.interner, self.number_eq, a, b));
-                    let ne = !eq && (self.nan_ne || !nan_difference(a, b));
+                    let eq = tri!(values_equal(&self.interner, self.rules.number_eq, a, b));
+                    let ne = !eq && (self.rules.nan_ne || !nan_difference(a, b));
                     push!(Value::Int(ne as i32));
                 }
                 Op::SwitchKey(_) => {
@@ -1659,6 +1669,7 @@ impl Vm {
                     let key = match v {
                         Value::Int(n)
                             if self
+                                .rules
                                 .switch_index_min
                                 .is_some_and(|min| !(min..=SWITCH_INDEX_MAX).contains(&n)) =>
                         {
@@ -1668,7 +1679,7 @@ impl Vm {
                             self.switch_key = v;
                             v
                         }
-                        _ if self.switch_other == SwitchOther::LastKey => self.switch_key,
+                        _ if self.rules.switch_other == SwitchOther::LastKey => self.switch_key,
                         _ => fail!(ErrorKind::Custom(format!(
                             "cannot switch on {}",
                             v.type_name()

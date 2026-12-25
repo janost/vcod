@@ -155,7 +155,7 @@ pub(crate) struct Thread {
     pub frames: Vec<Frame>,
     pub state: ThreadState,
     /// Each with the depth of the call that registered it: under
-    /// [`Vm::set_endons_end_with_call`] a return drops its call's.
+    /// [`VmProfile::endons_end_with_call`] a return drops its call's.
     pub endons: Vec<(Target, Atom, usize)>,
     /// When it was last queued: among threads due at the same time, the
     /// latest queued runs first (`Vm::step_runnable`).
@@ -269,7 +269,7 @@ impl Vm {
     /// passes read the threads `NotifyIndex` holds for `(target, event)`.
     /// Every endon kill lands before any notify wake, and waiters resume in
     /// start order (newest `waittill` first under
-    /// `Vm::set_newest_waiter_first`). Waking only flips a thread's state to `Runnable`;
+    /// `VmProfile::newest_waiter_first`). Waking only flips a thread's state to `Runnable`;
     /// it does not run here, so a notify can never reenter the VM.
     ///
     /// The event folds first: `waittill`/`endon` store the folded atom, and
@@ -323,7 +323,7 @@ impl Vm {
             let parked = !self.threads[i].frames.is_empty();
             if Some(id) == from {
                 keep.push(id);
-            } else if self.endons_end_with_call && d > 1 && parked {
+            } else if self.rules.endons_end_with_call && d > 1 && parked {
                 // CoD4: only that call ends; its caller reads `undefined`
                 // from it and runs on (`probe_endon_return`).
                 let seq = self.next_seq;
@@ -339,7 +339,7 @@ impl Vm {
                 self.queue_ready(id);
             } else {
                 let t = self.threads.remove(i);
-                if self.kill_mid_step {
+                if self.rules.kill_mid_step {
                     self.killed.push(t.id);
                 }
             }
@@ -364,7 +364,7 @@ impl Vm {
         let mut keep = Vec::new();
         let mut order: Vec<usize> = Vec::new();
         let interner = &self.interner;
-        let number_eq = self.number_eq;
+        let number_eq = self.rules.number_eq;
         for id in cands {
             let Some(i) = thread_index_in(&self.threads, id) else {
                 continue;
@@ -394,7 +394,7 @@ impl Vm {
         if !keep.is_empty() {
             self.notify_index.waits.insert(key, keep);
         }
-        if self.newest_waiter_first {
+        if self.rules.newest_waiter_first {
             order.sort_by_key(|&i| match self.threads[i].state {
                 ThreadState::WaitingNotify { parked, .. } => parked,
                 _ => 0,
@@ -583,7 +583,7 @@ impl Vm {
                 // `wait` does (docs/research/cod11-gsc-language.md, "The
                 // script clock"); the opcode has already refused a negative
                 // wait and one past the 24-bit range.
-                let delay_ms = if self.frame_waits {
+                let delay_ms = if self.rules.frame_waits {
                     let frames = (f64::from(seconds) * 20.0 + 0.5) as i32;
                     let frames = if frames == 0 && seconds > 0.0 {
                         1
@@ -1078,7 +1078,7 @@ mod tests {
     fn cod4_waits_count_whole_frames() {
         let resumes = |secs: &str, frames: bool| {
             let mut vm = vm_with(&format!("main() {{ wait {secs}; done(); }}"));
-            vm.set_frame_waits(frames);
+            vm.rules.frame_waits = frames;
             let mut host = TestHost::default();
             let f = vm.func_ref("test/script", "main");
             vm.start_thread(&mut host, f, None, vec![]);
@@ -1171,7 +1171,7 @@ mod tests {
                    helper() { self endon("stop"); }
                    inner() { self endon("stop2"); wait 1; }"#,
             );
-            vm.set_endons_end_with_call(scoped);
+            vm.rules.endons_end_with_call = scoped;
             let mut host = TestHost::default();
             let f = vm.func_ref("test/script", "main");
             vm.start_thread(&mut host, f, Some(Target::Entity(EntId(7, 0))), vec![]);
@@ -1360,7 +1360,7 @@ mod tests {
         assert!(host.calls.iter().any(|(n, _)| n == "ok"));
     }
 
-    /// CoD2's order (`Vm::set_newest_waiter_first`): the newest `waittill`
+    /// CoD2's order (`VmProfile::newest_waiter_first`): the newest `waittill`
     /// resumes first, so two looping waiters swap turns each notify, as
     /// mp_toujane's `connecting` waiters did live (cod2-protocol.md 15.5).
     #[test]
@@ -1369,7 +1369,7 @@ mod tests {
             r#"a() { for(;;) { self waittill("e"); first(); } }
                b() { for(;;) { self waittill("e"); second(); } }"#,
         );
-        vm.set_newest_waiter_first(true);
+        vm.rules.newest_waiter_first = true;
         let mut host = TestHost::default();
         let fa = vm.func_ref("test/script", "a");
         let fb = vm.func_ref("test/script", "b");
@@ -1398,7 +1398,7 @@ later() { wait 0.05; return 9; }"#;
             let mut vm = Vm::new();
             let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
             vm.install(fns).unwrap();
-            vm.set_thread_returns(on);
+            vm.rules.thread_returns = on;
             let mut host = TestHost::default();
             let f = vm.func_ref("test/script", "main");
             vm.start_thread(&mut host, f, None, vec![]);
@@ -1836,7 +1836,7 @@ later() { wait 0.05; return 9; }"#;
         );
     }
 
-    /// CoD2 (`Vm::set_kill_mid_step`): the same nested notify ends the
+    /// CoD2 (`VmProfile::kill_mid_step`): the same nested notify ends the
     /// spawner before its next instruction, as retail's stock tdm showed
     /// (cod2-protocol.md 16.6).
     #[test]
@@ -1849,7 +1849,7 @@ later() { wait 0.05; return 9; }"#;
             }
             killer() { self notify("die"); after(); }"#,
         );
-        vm.set_kill_mid_step(true);
+        vm.rules.kill_mid_step = true;
         let mut host = TestHost::default();
         let f = vm.func_ref("test/script", "main");
         vm.start_thread(&mut host, f, Some(Target::Entity(EntId(1, 0))), vec![]);

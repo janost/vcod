@@ -3138,7 +3138,7 @@ Kept out, with no take and no stock data reaching them:
   call; `Scr_KillThread` on return drops the endons registered on it).
   INFERRED.
 - vcod: `VmProfile::COD4.endons_end_with_call`
-  (`Vm::set_endons_end_with_call`). An endon records the depth of the call
+  (`VmProfile::endons_end_with_call`). An endon records the depth of the call
   that ran it; a return drops its call's; a notify of one at depth `d > 1`
   truncates the parked thread to its caller, pushes `undefined` and makes
   it runnable; one in the thread's own body still ends the thread. A
