@@ -100,7 +100,7 @@ impl Server {
         let Some(rt) = self.game.module.script.as_mut() else {
             return;
         };
-        if crate::game::builtins::cvar::atof(rt.host.cvars.get("timescale")) <= 0.0 {
+        if rt.host.cvars.float("timescale") <= 0.0 {
             rt.host.cvars.set("timescale", "1");
         }
     }
@@ -630,15 +630,14 @@ impl Server {
     /// flush, which carries them in slot 1 to the clients that predict with
     /// them. Both tables, as [`Self::refresh_serverinfo`].
     pub(super) fn refresh_fall_heights(&mut self) {
-        use crate::game::builtins::cvar::atof;
         let v6 = self.systeminfo_v6();
         let Some(rt) = self.game.module.script.as_mut() else {
             return;
         };
         let cvars = rt.cvars();
         let fall = FallHeights {
-            min: atof(cvars.get("bg_fallDamageMinHeight")),
-            max: atof(cvars.get("bg_fallDamageMaxHeight")),
+            min: cvars.float("bg_fallDamageMinHeight"),
+            max: cvars.float("bg_fallDamageMaxHeight"),
         };
         self.game.module.fall_heights = fall;
         // Rebuilt only when an input moved or something else wrote slot 1.

@@ -245,7 +245,7 @@ fn drop_cooking_grenade(host: &mut GameHost, cx: &mut Cx, slot: usize) {
 /// `obituary(victim, attacker, weapon, meansOfDeath)` (0x5a750; cod11-hud-protocol.md 1, 2). UO's
 /// (0x6a819) does nothing under `sv_obituary 0`.
 pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    if host.profile.combat.obituary_cvar && super::cvar::atoi(host.cvars.get("sv_obituary")) == 0 {
+    if host.profile.combat.obituary_cvar && !host.cvars.on("sv_obituary") {
         return Ok(Value::Undefined);
     }
     let (

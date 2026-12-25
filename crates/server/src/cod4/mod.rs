@@ -1412,9 +1412,7 @@ impl Cod4Server {
                     self.send_server_command(slot, &reply);
                 }
             }
-            "setviewpos"
-                if crate::game::builtins::cvar::atoi(level.rt.host.cvars.get("sv_cheats")) != 0 =>
-            {
+            "setviewpos" if level.rt.host.cvars.on("sv_cheats") => {
                 let n = |i: usize| {
                     args.get(i)
                         .map_or(0.0, |a| crate::game::builtins::cvar::atof(a))

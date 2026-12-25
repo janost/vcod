@@ -598,7 +598,7 @@ impl Cod4Level {
         if !matches!(state, Some(SessionState::Playing | SessionState::Dead)) {
             return Inactivity::Keep;
         }
-        let secs = crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("g_inactivity"));
+        let secs = self.rt.host.cvars.int("g_inactivity");
         let now = self.level_time;
         let Some(p) = self.players[slot].as_mut() else {
             return Inactivity::Keep;
@@ -913,7 +913,7 @@ impl Cod4Level {
             .map_or(SessionState::Spectator, |s| s.state);
         let level_time = self.level_time;
         let freelook = self.rt.host.clients[slot].no_spectate & NO_SPECTATE_FREELOOK == 0;
-        let g_speed = crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("g_speed"));
+        let g_speed = self.rt.host.cvars.int("g_speed");
         let bodies = self.bodies(slot);
         self.combat.anims();
         self.sync_anim_names();
@@ -1373,8 +1373,8 @@ impl Cod4Level {
     fn client_spawn(&mut self, slot: usize, origin: [f32; 3], angles: [f32; 3], mode: SpawnMode) {
         crate::tick_trace::step!("ClientSpawn slot {slot}");
         let now = self.level_time;
-        let cvar = |name: &str| crate::game::builtins::cvar::atoi(self.rt.host.cvars.get(name));
-        let (idle_secs, gravity) = (cvar("g_inactivity"), cvar("g_gravity"));
+        let cvars = &self.rt.host.cvars;
+        let (idle_secs, gravity) = (cvars.int("g_inactivity"), cvars.int("g_gravity"));
         let max_health = self.rt.host.clients[slot].vitals.max_health;
         // A gunner still on a gun lets go first, so the release's
         // teleport lands before the spawn spot (0x80a7b8c..0x80a7ecf).
@@ -1529,8 +1529,8 @@ impl Cod4Level {
         let health = host.clients[slot].vitals.health;
         let max_health = host.clients[slot].vitals.max_health;
         let viewmodel = host.clients[slot].viewmodel as u32;
-        let speed = crate::game::builtins::cvar::atoi(host.cvars.get("g_speed")) as u32;
-        let gravity = crate::game::builtins::cvar::atoi(host.cvars.get("g_gravity")) as u32;
+        let speed = host.cvars.int("g_speed") as u32;
+        let gravity = host.cvars.int("g_gravity") as u32;
         let perks = c4.perks;
         let weap_flags = c4.weap_flags;
         let last_stand = c4.last_stand;
@@ -1930,7 +1930,7 @@ impl Cod4Level {
         if !playing {
             return None;
         }
-        if crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("sv_cheats")) == 0 {
+        if !self.rt.host.cvars.on("sv_cheats") {
             return Some("e \"GAME_CHEATSNOTENABLED\"".into());
         }
         if self.rt.client_vitals(slot).health <= 0 {
@@ -2023,12 +2023,17 @@ impl Cod4Level {
     pub fn scoreboard(&mut self, pings: &[Option<i32>]) -> String {
         crate::game::scoreboard::count_build();
         let gametype = self.rt.host.cvars.get("g_gametype").to_string();
-        let int = |h: &crate::game::host::GameHost, n: &str| {
-            crate::game::builtins::cvar::atoi(h.cvars.get(n))
-        };
-        let mut limit = int(&self.rt.host, &format!("scr_{gametype}_scorelimit"));
+        let mut limit = self
+            .rt
+            .host
+            .cvars
+            .int(&format!("scr_{gametype}_scorelimit"));
         if limit == 0 {
-            limit = int(&self.rt.host, &format!("scr_{gametype}_roundlimit"));
+            limit = self
+                .rt
+                .host
+                .cvars
+                .int(&format!("scr_{gametype}_roundlimit"));
         }
         let mut rows = Vec::new();
         for (slot, ping) in pings.iter().enumerate() {

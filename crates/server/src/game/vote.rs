@@ -397,7 +397,7 @@ impl GameHost {
     /// `Cmd_CallVote_f`. `argv` is the whole command, `callvote` first.
     pub fn call_vote(&mut self, cx: &mut Cx, slot: usize, argv: &[String], svs_ms: i32) -> Sends {
         let reply = |m: &str| vec![(Some(slot), m.to_string())];
-        if crate::game::builtins::cvar::atoi(self.cvars.get("g_allowVote")) == 0 {
+        if !self.cvars.on("g_allowVote") {
             return reply("e \"GAME_VOTINGNOTENABLED\"");
         }
         let connected = self
@@ -451,7 +451,7 @@ impl GameHost {
                 (Some(slot), list.into()),
             ];
         };
-        if crate::game::builtins::cvar::atoi(self.cvars.get(gate)) == 0 {
+        if !self.cvars.on(gate) {
             return reply("e \"GAME_VOTINGNOTENABLED\"");
         }
         // A passed vote still waiting runs now, before this one replaces it.
@@ -474,7 +474,7 @@ impl GameHost {
         }
         let time = match self.profile.votes.time {
             VoteTime::EndAndServerId => {
-                let id = crate::game::builtins::cvar::atoi(self.cvars.get("sv_serverid"));
+                let id = self.cvars.int("sv_serverid");
                 format!("{} {id}", self.vote.end_ms)
             }
             VoteTime::Length => VOTE_MS.to_string(),
@@ -676,7 +676,7 @@ impl GameHost {
             return Some(vec![(Some(slot), "m -2".into())]);
         }
         self.clients[target].complaint.count += 1;
-        let limit = atoi(self.cvars.get("g_complaintlimit"));
+        let limit = self.cvars.int("g_complaintlimit");
         let left = limit.wrapping_sub(self.clients[target].complaint.count);
         if left <= 0 {
             self.complaint_drop = Some(target);

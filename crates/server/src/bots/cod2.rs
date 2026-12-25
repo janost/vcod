@@ -368,9 +368,7 @@ impl Cod2Bots {
             .bounds(CsRange::Menu)
             .0;
         let cvars = level.rt.cvars();
-        let allowed = |name: &str| {
-            crate::game::builtins::cvar::atof(cvars.get(name)) != 0.0 || name.is_empty()
-        };
+        let allowed = |name: &str| cvars.float(name) != 0.0 || name.is_empty();
         let Some(texts) = self.own.pass.inbox.get(&slot) else {
             return;
         };
@@ -1609,7 +1607,7 @@ fn bodies_beside(level: &Cod2Level, slot: usize, grow: f32) -> Vec<(Vec3, Vec3)>
 /// With friendly fire on, the live players but `slot` a blast may not
 /// reach, as [`super::mate_in_blast`] reads them.
 fn mates_at_risk(level: &Cod2Level, slot: usize, teams: &[i32]) -> Vec<(i32, Vec3)> {
-    if crate::game::builtins::cvar::atoi(level.rt.cvars().get("scr_friendlyfire")) == 0 {
+    if !level.rt.cvars().on("scr_friendlyfire") {
         return Vec::new();
     }
     (level.players.iter().enumerate())

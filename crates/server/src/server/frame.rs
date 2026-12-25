@@ -115,7 +115,7 @@ impl Server {
         let Some(rt) = self.game.module.script.as_mut() else {
             return FRAME_MS;
         };
-        let mut scale = crate::game::builtins::cvar::atof(rt.cvars().get("timescale"));
+        let mut scale = rt.cvars().float("timescale");
         if scale < 0.0 {
             rt.host.cvars.set("timescale", "0");
             scale = 0.0;

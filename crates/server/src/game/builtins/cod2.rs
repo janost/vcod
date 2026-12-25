@@ -73,7 +73,7 @@ fn is_split_screen(_host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Val
 /// (500 ms) of `level.time`, a negative age not (cod2-voice.md 3).
 pub(super) fn is_talking(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let window = crate::game::builtins::cvar::atoi(host.cvars.get("g_voiceChatTalkingDuration"));
+    let window = host.cvars.int("g_voiceChatTalkingDuration");
     let now = host.level_time_ms;
     let on = host
         .last_voice_time(slot)

@@ -198,7 +198,7 @@ fn auto_capture(host: &mut GameHost, recv: Recv, args: &[Value], cvar: &str, com
     if !args.is_empty() {
         return Err(ErrorKind::BadType("takes no arguments"));
     }
-    if super::cvar::atoi(host.cvars.get(cvar)) == 0 {
+    if !host.cvars.on(cvar) {
         return Ok(Value::Undefined);
     }
     host.client_commands.push(slot, command.to_string());

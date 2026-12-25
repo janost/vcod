@@ -488,9 +488,7 @@ impl ScriptRuntime {
         host.movers.stored = profile.stored_movers;
         host.allocators = crate::configstrings::Allocators::seeded(&host.configstrings, &proto.cs);
         host.items = crate::items::Items::new(host.defs);
-        host.timeout = crate::game::timeout::MatchTimeout::new(crate::game::builtins::cvar::atoi(
-            host.cvars.get("g_timeoutBank"),
-        ));
+        host.timeout = crate::game::timeout::MatchTimeout::new(host.cvars.int("g_timeoutBank"));
         host.world = world;
         // The level's entities go, and the world copies with them.
         if let Some(w) = &host.world {

@@ -1067,11 +1067,11 @@ impl Cod1Module {
         let uo_round = match self.script.as_ref() {
             Some(rt) if eng.proto.is_uo() => {
                 let heavy = matches!(def.ammo_type.as_str(), "lmg" | "hmg" | "umg");
-                let chance = crate::game::builtins::cvar::atof(rt.cvars().get(if heavy {
+                let chance = rt.cvars().float(if heavy {
                     "g_tracerChanceLMG"
                 } else {
                     "g_tracerChance"
-                }));
+                });
                 Some(crate::game::combat::UoRound {
                     weapon: i32::from(weapon),
                     tracer_chance: chance,

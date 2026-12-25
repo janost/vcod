@@ -359,7 +359,7 @@ pub(super) fn mirror_vitals(clients: &mut [Option<Client>], rt: &script::ScriptR
 fn mirror_vitals_of(sim: &mut ClientSim, rt: &script::ScriptRuntime, slot: usize) {
     sim.max_speed = rt.host.client_speed(slot);
     sim.gravity = rt.host.client_gravity();
-    sim.knockback = crate::game::builtins::cvar::atof(rt.host.cvars.get("g_knockback"));
+    sim.knockback = rt.host.cvars.float("g_knockback");
     sim.ps.bg = rt.host.bg_cvars();
     // Only a playing sim: the intermission and spectator end frames copy no
     // health (map-cycle doc 6.2).

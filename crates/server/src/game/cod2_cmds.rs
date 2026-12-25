@@ -156,7 +156,7 @@ impl Cod2Level {
 
     /// `sv_cheats`, the dvar `g_cheats` reads (lnxded 0x8111795).
     fn cheats(&self) -> bool {
-        atoi(self.rt.host.cvars.get("sv_cheats")) != 0
+        self.rt.host.cvars.on("sv_cheats")
     }
 
     /// `CheatsOk` (Mac 0x1a5190): `sv_cheats` on and the entity's health
@@ -712,7 +712,7 @@ impl Cod2Level {
 
     /// `sv_maxclients`, where the follow cycle wraps (`level.maxclients`).
     fn max_clients(&self) -> usize {
-        match atoi(self.rt.host.cvars.get("sv_maxclients")) {
+        match self.rt.host.cvars.int("sv_maxclients") {
             n if n > 0 => (n as usize).min(self.players.len()),
             _ => self.players.len(),
         }

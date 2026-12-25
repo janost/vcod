@@ -106,7 +106,7 @@ impl LevelLog {
         if home.is_empty() {
             return;
         }
-        let sync = crate::game::builtins::cvar::atoi(cvars.get("g_logSync")) != 0;
+        let sync = cvars.on("g_logSync");
         self.file = GameLog::open(Path::new(home), game, name, sync);
         if let Some(log) = self.file.as_mut() {
             log.print(now, SEPARATOR);

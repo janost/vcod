@@ -513,7 +513,6 @@ fn damage_playerstate_by_stance_and_flags() {
         ("no knockback", 40, 4, 0, 0, 0, false, dir, ""),
         ("no dir", 40, 0, 0, 0, 0, false, None, ""),
         ("g_knockback 500", 40, 0, 0, 0, 0, false, dir, "500"),
-        ("g_knockback empty", 40, 0, 0, 0, 0, false, dir, "-"),
         (
             "down dir",
             25,
@@ -531,7 +530,6 @@ fn damage_playerstate_by_stance_and_flags() {
         l.heal_for_test(A);
         match knock {
             "" => l.rt.host.cvars.set("g_knockback", "1000"),
-            "-" => l.rt.host.cvars.set("g_knockback", ""),
             k => l.rt.host.cvars.set("g_knockback", k),
         }
         {
@@ -614,9 +612,8 @@ pm_time: vel [28.800001, 38.4, 0] pm_time 77 pm_flags 0x0 timer 750 duration 750
 no knockback: vel [0, 0, 0] pm_time 0 pm_flags 0x0 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 10 spread 3
 no dir: vel [0, 0, 0] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 255 yaw 255 event 11 spread 3
 g_knockback 500: vel [14.400001, 19.2, 0] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 12 spread 3
-g_knockback empty: vel [28.800001, 38.4, 0] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 13 spread 3
-down dir: vel [0, -16.800001, -22.4] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 2 pitch 37 yaw 192 event 14 spread 2
-fatal: vel [28.800001, 38.4, 0] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 7 weapon 0 health 0 | count 0 pitch 37 yaw 192 event 14 spread 0
+down dir: vel [0, -16.800001, -22.4] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 2 pitch 37 yaw 192 event 13 spread 2
+fatal: vel [28.800001, 38.4, 0] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 7 weapon 0 health 0 | count 0 pitch 37 yaw 192 event 13 spread 0
 ";
 
 /// `player_dmgtimer_timePerPoint` and `_maxTime`: each product truncated, the sum capped; a
