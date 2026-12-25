@@ -1,23 +1,8 @@
-//! The object table as packet entities.
+//! The object table as packet entities: what retail links and does not mark `NOCLIENT`, before any
+//! cull (protocol doc, "Which entities a client is sent").
 //!
-//! What reaches a client is what retail links and does not mark `NOCLIENT`,
-//! and the traces say a stock map's static set is items, scriptmovers and
-//! turrets (`docs/protocol-1.1.md`, "Which entities a client is sent"). This
-//! module builds that set; the culling that decides which of them one client
-//! is sent is the caller's business.
-//!
-//! # How the entity numbers are split
-//!
-//! - `0..63`: client slots (`crate::game::entity::ObjectTable::spawn_client`).
-//! - `64..71`: the body queue, retail's own numbers
-//!   (`crate::game::bodies`, `docs/research/cod11-combat.md` section 5.2).
-//! - `72..`: map and script entities and temp entities, from
-//!   `entity::FIRST_MAP_ENTITY` up, off `G_Spawn`'s free list
-//!   (`crate::game::temp_entity`).
-//! - `1022`: `ENTITYNUM_WORLD`, `1023`: `ENTITYNUM_NONE`.
-//!
-//! Bodies and temp entities are appended by `crate::server`, not here: the
-//! A/B gates read `packet_entities` for the map's own static set.
+//! Bodies (`64..71`), temp entities and missiles are added by the server, not here: the A/B gates
+//! read `packet_entities` for the map's own static set.
 
 use super::host::GameHost;
 use crate::game::entity::{HUD_OWNER_ALL, HudState};
@@ -38,9 +23,7 @@ use vcod_gsc::{Cx, Host, Value};
 const EF_TRIGGER: i32 = 2;
 /// CoD2's: `InitTrigger` (0x811c504) ORs in 1.
 const COD2_EF_TRIGGER: i32 = 1;
-/// CoD4's: 1 and the nodraw 0x20 of a trigger with no model: the walk
-/// capture's triggers read 0x21 in their baselines (VERIFIED live), the
-/// bits `InitTrigger` sets.
+/// CoD4's: 1 and the nodraw 0x20 of a trigger with no model.
 const COD4_EF_TRIGGER: i32 = 0x21;
 /// `eFlags` as the traces carry it on every item, and `clientNum` on one no
 /// dropper's lockout holds: 0x3fe through the 8-bit netfield
@@ -50,11 +33,8 @@ const ITEM_CLIENTNUM: i32 = 254;
 /// A turret's `apos.trType` in both maps' traces.
 const TURRET_APOS_TRTYPE: i32 = 3;
 
-/// The numbers [`build`] writes an entity in: the game's own `eType`s,
-/// `eFlags` bits and `trType`s, and the events of its ring. vcod's shared
-/// code keeps 1.1's (a mover's trajectories, the events the builtins
-/// raise); a game that numbers them otherwise maps them here, as each
-/// entity is built (`HostProfile::entities`; CoD2's are
+/// The numbers [`build`] writes an entity in. vcod's shared code keeps 1.1's; a game that numbers
+/// them otherwise maps them here, as each entity is built (`HostProfile::entities`; CoD2's are
 /// `cod2_wire::COD2_ENTITY_NUMBERS`, cod2-protocol.md 14.1).
 pub struct EntityNumbers {
     pub et_item: i32,
@@ -96,21 +76,18 @@ pub const COD1_ENTITY_NUMBERS: EntityNumbers = EntityNumbers {
 /// field until [`entity_to_protocol`] takes the marker off.
 pub const ET_RAW: i32 = 0x100;
 
-/// The vehicle a United Offensive sound blend belongs to. The snapshot
-/// builder (coduo_lnxded 0x8096c6a) tests a blend whose `otherEntityNum`
-/// is not 1023 as that entity: its flags, its broadcast time and its
-/// clusters, never the blend's own (coduo-vehicles.md 10.2).
+/// The vehicle a UO sound blend belongs to: the snapshot builder (coduo_lnxded 0x8096c6a;
+/// coduo-vehicles.md 10.2) tests the blend by that entity's flags, broadcast time and clusters,
+/// never its own.
 pub fn sound_blend_vehicle(p: &Cod1Wire, es: &EntityState) -> Option<u32> {
     let other = es.get(p, EsField::OtherEntityNum);
     (es.get(p, EsField::EType) == (ET_RAW | ET_SOUND_BLEND_V22) && other != ENTITYNUM_NONE as i32)
         .then_some(other as u32)
 }
 
-/// An entity the server built in vcod's (1.1's) numbering, put into the
-/// protocol's: the `eFlags` layout, the event ids in the ring and an event
-/// entity's `eType` (`ET_EVENTS` 16 on United Offensive). Identity on 1.1
-/// and 1.5, which share 1.1's numbers. The obituary's means of death is
-/// already the protocol's: the builtin indexes the running `Defs`.
+/// An entity in vcod's (1.1's) numbering, put into the protocol's: the `eFlags` layout, the event
+/// ids and an event entity's `eType`. Identity on 1.1 and 1.5. The obituary's means of death is
+/// already the protocol's.
 pub fn entity_to_protocol(p: &Cod1Wire, es: &mut EntityState) {
     if p.et_events == vcod_common::net::events::ET_EVENTS {
         return;
@@ -129,9 +106,8 @@ pub fn entity_to_protocol(p: &Cod1Wire, es: &mut EntityState) {
         es.set(p, EsField::EType, etype & !ET_RAW);
         return;
     }
-    // UO's `G_DObjUpdate` (game.mp.uo 0x77df9) puts a model entity's model in
-    // `s.xmodel` where 1.1's (0x66054) writes `s.index`; a brush model keeps
-    // its inline number in `index` (coduo-diff.md 22).
+    // UO's `G_DObjUpdate` (0x77df9) puts a model entity's model in `s.xmodel`, 1.1's (0x66054) in
+    // `s.index`; a brush model keeps its number in `index` (coduo-diff.md 22).
     if EsField::Xmodel.slot(p).is_some()
         && matches!(
             etype,
@@ -164,14 +140,9 @@ pub fn ps_to_protocol(p: &Cod1Wire, ps: &mut vcod_common::net::msg::PlayerState)
     }
 }
 
-/// The `r.mins`/`r.maxs` an entity's spawn function leaves on it. The clusters
-/// it links with come from this grown by the engine's link epsilon, which is
-/// the caller's business (`crate::archive::WorldFrame::entities_for`).
-///
-/// VERIFIED from the module: `G_SpawnItem` (0x4e6ed) writes (-1, -1, -1) to
-/// (1, 1, 1) for a weapon row (any other row takes (-1, -1, 0) to (1, 1, 2),
-/// docs/research/cod11-items.md 14, a unit off for the clusters), and
-/// `G_SpawnTurret` (0x52f75) writes (-32, -32, 0) to (32, 32, 56).
+/// The `r.mins`/`r.maxs` an entity's spawn function leaves on it, before the engine's link epsilon:
+/// `G_SpawnItem` (0x4e6ed) a unit each way for a weapon row (items doc 14), `G_SpawnTurret`
+/// (0x52f75) (-32, -32, 0) to (32, 32, 56).
 pub fn link_box(etype: i32) -> ([f32; 3], [f32; 3]) {
     link_box_of(match etype {
         ET_TURRET => LinkBox::Turret,
@@ -191,22 +162,13 @@ pub enum LinkBox {
     Point,
 }
 
-/// [`link_box`] by the spawn's box.
 pub fn link_box_of(class: LinkBox) -> ([f32; 3], [f32; 3]) {
     match class {
         LinkBox::Turret => crate::game::turret::TURRET_BOX,
-        // A script model is spawned with a zero box and nothing on the
-        // `SP_script_model` path ever writes one, so its clusters come from
-        // the engine's link epsilon alone. A `script_brushmodel` shares this
-        // `eType` but links with its inline model's bounds, which
-        // `crate::world` reads off the entity's `solid` and `index`.
+        // `SP_script_model` never writes one. A `script_brushmodel` links with its inline model's
+        // bounds instead (`crate::world`).
         LinkBox::ScriptMover => ([0.0; 3], [0.0; 3]),
-        // A player links with its own movement box, the one pmove collides
-        // with (`vcod_common::pmove`). A corpse keeps the player's box: the
-        // clone copies the dying entity's bounds, which `player_die` has
-        // already flattened to 30 units tall (cod11-combat.md 5.2). The
-        // extra height only widens the cluster set, so the taller box is
-        // the conservative one to cull with.
+        // A corpse is 30 high (combat doc 5.2); the taller player's box only widens the cull.
         LinkBox::Body => (
             [
                 -vcod_common::pmove::HALF_WIDTH,
@@ -223,16 +185,8 @@ pub fn link_box_of(class: LinkBox) -> ([f32; 3], [f32; 3]) {
     }
 }
 
-/// What one client is sent of the HUD element pool: the archived array and
-/// the current one, in that order, which is the order block 5 writes them
-/// (docs/protocol-1.1.md, "Block 5").
-///
-/// This is `HudElem_UpdateClient` (`game.mp.i386.so` 0x4be8c), which
-/// `G_RunFrame` calls once per in-use client (0x50a80). It walks
-/// `g_hudelems` from slot 0, skips a record whose team is set and does not
-/// match this client's, skips one whose owner is neither `ENTITYNUM_NONE`
-/// nor this client, and appends the rest to the array its `archived` flag
-/// picks, 31 elements each.
+/// `HudElem_UpdateClient` (0x4be8c): what one client is sent of the pool, the archived array and
+/// the current one, 31 each, in block 5's order (protocol doc, "Block 5").
 pub fn hud_elems(host: &GameHost, slot: usize, team: i32) -> (Vec<HudElem>, Vec<HudElem>) {
     let mut archived = Vec::new();
     let mut current = Vec::new();
@@ -248,10 +202,8 @@ pub fn hud_elems(host: &GameHost, slot: usize, team: i32) -> (Vec<HudElem>, Vec<
     (archived, current)
 }
 
-/// `HudElem_UpdateClient`'s walk and filter, the same in all three games
-/// (1.1 0x4be8c, CoD2 0x8104882, cod4-hud.md 5): the pool from slot 0, an
-/// element with a team kept for that team, an owned one for its owner.
-/// CoD2 and CoD4 also pass over a free element (`skip_free`, type 0).
+/// `HudElem_UpdateClient`'s walk and filter in all three games (1.1 0x4be8c, CoD2 0x8104882,
+/// cod4-hud.md 5), from slot 0. CoD2 and CoD4 also pass over a free element (`skip_free`).
 pub(crate) fn hud_visible(
     host: &GameHost,
     slot: usize,
@@ -315,11 +267,8 @@ fn build_hud_elem(host: &GameHost, id: EntId, state: &HudState) -> HudElem {
     e
 }
 
-/// One HUD engine slot as the integer the wire wants. The enum fields
-/// (`font`, `alignx`, `aligny`) are stored as retail's index and read back
-/// as a name, so this takes the slot rather than going through `get_field`.
-/// `pub(crate)`: the tween builtins in `builtins::hud` read `color`/`x`/`y`
-/// through it before they overwrite the state those slots snapshot.
+/// One HUD engine slot as the integer the wire wants. The enum fields are stored as retail's index
+/// but read back as a name, so this takes the slot rather than going through `get_field`.
 pub(crate) fn hud_field_i32(host: &GameHost, id: EntId, name: &str) -> i32 {
     match hud_slot_value(host, id, name) {
         Some(Value::Int(i)) => i,
@@ -354,10 +303,8 @@ pub fn packet_entities(
     linked_entities(host, cx, p, false)
 }
 
-/// What `SV_CreateBaseline` writes: [`packet_entities`] plus the linked
-/// `SVF_NOCLIENT` entities no snapshot carries, the map's triggers and
-/// `script_origin`s. The pass tests `r.linked` alone (map-cycle doc 3
-/// step 21).
+/// What `SV_CreateBaseline` writes: [`packet_entities`] plus the linked `SVF_NOCLIENT` entities no
+/// snapshot carries. The pass tests `r.linked` alone (map-cycle doc 3 step 21).
 pub fn baseline_entities(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -402,10 +349,8 @@ fn build(
         None => return None,
     };
     let kind = kind_of(host, cx, id, &classname)?;
-    // `playSound` clears `SVF_NOCLIENT` (game.mp 0x5d95d). CoD2's builder
-    // takes a set `r.broadcastTime` ahead of the `SVF_NOCLIENT` test
-    // (`SV_AddEntitiesVisibleFromPoint`, lnxded 0x8098b98): a looping
-    // `script_origin` goes out (cod2-protocol.md 15.7).
+    // `playSound` clears `SVF_NOCLIENT` (0x5d95d). CoD2's builder takes a set `r.broadcastTime`
+    // ahead of that test, so a looping `script_origin` goes out (0x8098b98; cod2-protocol.md 15.7).
     let sends = host.profile.broadcast_time_sends;
     let broadcast = host
         .ents
@@ -421,15 +366,10 @@ fn build(
     let seti = |e: &mut EntityState, f: EsField, v: i32| e.set(p, f, v);
     let setf = |e: &mut EntityState, f: EsField, v: f32| e.set_f32(p, f, v);
 
-    // A mover's own trajectory groups, which are what the client
-    // extrapolates between the two updates a move produces
-    // (`crate::game::mover`, docs/research/cod11-movers.md section 9). An
-    // entity no verb has touched is stationary at its `origin`/`angles`.
+    // The client extrapolates off these between the two updates a move produces (movers doc 9).
     match host.movers.wire(id, host.level_time_ms) {
         Some((pos, mut apos)) => {
-            // A group no verb has run on stands at the entity's own field:
-            // a `moveTo` alone leaves `apos` at the angles script set
-            // (cod4-gsc.md 3.2, the plane's 90).
+            // A `moveTo` alone leaves `apos` at the angles script set (cod4-gsc.md 3.2).
             if host
                 .movers
                 .pose_at(id, host.level_time_ms)
@@ -456,9 +396,7 @@ fn build(
                 .and_then(|e| e.apos_base)
                 .or_else(|| field_vec(host, cx, id, "angles"))
                 .unwrap_or([0.0; 3]);
-            // A link re-anchors the entity every frame and sends both groups
-            // `TR_INTERPOLATE` at the pose (`G_GeneralLink` 0x68568,
-            // docs/research/cod11-movers.md 15).
+            // `G_GeneralLink` (0x68568; movers doc 15) sends both groups at the pose of each frame.
             if host.links.contains(id) {
                 seti(&mut e, EsField::PosTrType, (n.tr_type)(TR_INTERPOLATE));
                 seti(&mut e, EsField::AposTrType, (n.tr_type)(TR_INTERPOLATE));
@@ -486,9 +424,7 @@ fn build(
         ring.write_entity(p, &mut e);
     }
 
-    // `es.loopSound`, what `playLoopSound` left on the entity. State rather
-    // than an event, so it rides every snapshot until `stopLoopSound` clears
-    // it (sound doc, section 9).
+    // State, not an event: it rides every snapshot until `stopLoopSound` clears it (sound doc 9).
     if let Some(idx) = host.ents.get(id).map(|e| e.loop_sound) {
         seti(&mut e, EsField::LoopSound, idx);
     }
@@ -538,27 +474,22 @@ fn build(
             seti(&mut e, EsField::Solid, SOLID_BMODEL);
             seti(&mut e, EsField::EFlags, eflags_hidden(host, id));
         }
-        // `InitScriptMover` (0x60214): `eType` 8, `svFlags` 0x80, which
-        // `SP_script_origin` links (0x61055) with contents 0, so it has
-        // no clusters and rides no snapshot until a `playSound` makes it
-        // broadcast.
+        // `SP_script_origin` (0x61055) links with contents 0, so it has no clusters and rides no
+        // snapshot until a `playSound` makes it broadcast.
         Kind::ScriptOrigin => seti(&mut e, EsField::EType, n.et_scriptmover),
         // `SP_light` sets no `eFlags` (0x80b88da); the level writes its
         // type, light and seed.
         Kind::PrimaryLight => seti(&mut e, EsField::EFlags, eflags_hidden(host, id)),
-        // A trigger's spawn sets `SVF_NOCLIENT` and, but on a
-        // `trigger_use`, `eFlags` 2 (`InitTrigger` 0x65784,
-        // `SP_trigger_use` 0x5742c, map-cycle doc 3.3).
+        // `InitTrigger` (0x65784) sets `eFlags` 2, but not on a `trigger_use` (0x5742c; map-cycle
+        // doc 3.3).
         Kind::Trigger(t) => {
             if let Some(model) = host.ents.get(id).and_then(|e| e.brush_model) {
                 seti(&mut e, EsField::Index, model as i32);
                 seti(&mut e, EsField::Solid, SOLID_BMODEL);
             }
             if host.profile.trigger_wire != TriggerWire::Cod1 {
-                // CoD2's `InitTrigger` (0x811c504) ORs in `eFlags` 1;
-                // `trigger_radius` never calls it, nor does `SP_trigger_use`
-                // (0x810fe50), which stores the hint string slot and the
-                // cursor hint in `s+0xd8` and `s+0xdc` (cod2-protocol.md 15.6).
+                // CoD2's `InitTrigger` (0x811c504) ORs in `eFlags` 1; `trigger_radius` and
+                // `SP_trigger_use` (0x810fe50) never call it (cod2-protocol.md 15.6).
                 if t.kind == crate::game::trigger::TriggerKind::Use {
                     seti(&mut e, EsField::Scale, t.hint_string & 0xff);
                     seti(&mut e, EsField::DmgFlags, t.cursor_hint);
@@ -605,18 +536,14 @@ fn build(
             // The turret's own weapon, from its `weaponinfo` key: both gate
             // maps place `mg42_bipod_stand_mp`, configstring 7's 16.
             seti(&mut e, EsField::Weapon, weapon);
-            // Transcribed from the traces, not derived: every turret in both
-            // captures carries 3 here and nothing in the module has been read
-            // that says why. A link writes 1 instead, and its `G_EntUnlink`
-            // 0 for good (movers doc 16).
+            // Read off the captures, no reason known; a link writes 1, and its `G_EntUnlink` 0 for
+            // good (movers doc 16).
             let angle_set = host.turrets.get(&id).is_some_and(|r| r.angle_set);
             if !host.links.contains(id) && !angle_set {
                 seti(&mut e, EsField::AposTrType, (n.tr_type)(TURRET_APOS_TRTYPE));
             }
-            // The barrel's own record, built at spawn (`game::turret`). A
-            // host with no collision world built no record and sends the
-            // entity with everything else at its zeroed default: rest pitch
-            // 0, no view lock, no firing bit.
+            // A host with no collision world built no record: the barrel then goes out at its
+            // zeroed default.
             if let Some(rec) = host.turrets.get(&id) {
                 setf(&mut e, EsField::Angles2_0, rec.angles2[0]);
                 setf(&mut e, EsField::Angles2_1, rec.angles2[1]);
@@ -645,11 +572,8 @@ fn build(
 
 /// What one classname puts on the wire, if anything.
 enum Kind {
-    /// An item.
     Item(crate::game::item::ItemState),
-    /// A script model, by its model configstring index, 0 for none.
     ScriptMover(i32),
-    /// A `script_brushmodel`, by its inline model number.
     BrushModel(i32),
     /// A `func_bobbing`, `func_pendulum` or `func_static`, by its inline
     /// model number, 0 for a script-spawned one (docs/research/cod11-movers.md
@@ -719,9 +643,8 @@ fn kind_of(host: &mut GameHost, cx: &mut Cx, id: EntId, classname: &str) -> Opti
         if e.think == Some(crate::game::entity::ThinkFn::Free) {
             return None;
         }
-        // `SV_AddEntitiesVisibleFromPoint` skips an entity `r.linked` is
-        // clear on: a `func_rotating` slave its own `G_RunMover` turn
-        // unlinked after its master's push linked it (movers doc 26.4).
+        // A `func_rotating` slave's own `G_RunMover` turn unlinked it after its master's push
+        // linked it (movers doc 26.4).
         if crate::game::mover::door::is_door(host, id) && host.area.last_link(id.0).is_none() {
             return None;
         }
@@ -747,7 +670,6 @@ fn kind_of(host: &mut GameHost, cx: &mut Cx, id: EntId, classname: &str) -> Opti
     None
 }
 
-/// `EF_NODRAW` when script has hidden the entity, else 0.
 fn eflags_hidden(host: &GameHost, id: EntId) -> i32 {
     if host.ents.get(id).is_some_and(|e| e.hidden) {
         host.profile.entities.ef_nodraw
@@ -756,11 +678,8 @@ fn eflags_hidden(host: &GameHost, id: EntId) -> i32 {
     }
 }
 
-/// The `N` of a brush model's `*N`, which retail sends as its `index`
-/// (movers doc, section 14). `None` once `delete()` has unlinked it: the
-/// entity leaves the snapshot on the frame of the call, a tenth of a second
-/// before the free. A script-spawned one has no `*N` and goes out with
-/// index 0, the world's model (movers doc 20).
+/// The `N` of a brush model's `*N`, sent as its `index` (movers doc 14); 0 for a script-spawned one
+/// (movers doc 20). `None` once `delete()` has unlinked it, a tenth of a second before the free.
 fn brush_model(host: &GameHost, id: EntId) -> Option<i32> {
     let e = host.ents.get(id)?;
     if e.think == Some(crate::game::entity::ThinkFn::Free) {
@@ -803,10 +722,7 @@ mod tests {
     use super::*;
     use crate::game::testing::fixture;
 
-    /// The eleven tween fields each land at their own `hud_field` wire index
-    /// (docs/research/cod11-gsc-object-model.md 23.4): a round-trip with
-    /// eleven distinct values catches a copy-pasted index the way the two
-    /// builtin tests, each exercising only their own tween, cannot.
+    /// Eleven distinct values catch a copy-pasted index (object model doc 23.4).
     #[test]
     fn build_hud_elem_writes_every_tween_field_at_its_own_index() {
         let (mut vm, mut host) = fixture();

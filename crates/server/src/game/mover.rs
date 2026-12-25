@@ -1,28 +1,7 @@
-//! The scriptent mover verbs' state and integrator.
-//!
-//! Everything here is measured, not guessed: `docs/research/cod11-movers.md`
-//! is one paired capture against the retail 1.1d server, the per-frame
-//! `getorigin()` on one side and the `pos`/`apos` trajectory groups on the
-//! other. The three facts that shape this module are its sections 4 and 9.
-//!
-//! A verb builds a **plan**: the first [`Trajectory`] segment of the
-//! trapezoidal velocity profile and the ends its setup stores for the rest,
-//! plus the notify to raise when the last one settles. Retail sends exactly
-//! those segments and nothing between them, so the plan is both the
-//! simulation and the wire format; there is no second representation to
-//! keep in sync.
-//!
-//! Each frame the integrator steps a segment whose duration has elapsed into
-//! the next, which starts on that frame from the end the setup stored
-//! (movers doc 24), and writes the evaluated origin and angles back into the
-//! entity's own fields, which is what the capture shows retail doing:
-//! `getorigin()` and `.angles` both read the interpolated value on every
-//! frame of a move.
-//!
-//! A brush model's clip follows its trajectory one frame ahead of what
-//! script reads, on retail's `G_MoverTeam` clock, and each move is handed to
-//! the server as a [`Step`] whose riders and blocked players it pushes
-//! (docs/research/cod11-movers.md, sections 11 and 12).
+//! The scriptent mover verbs (cod11-movers.md). A verb builds a plan, the [`Trajectory`] segments
+//! retail sends, which is both the simulation and the wire format. Each frame the entity pass steps
+//! it and writes the origin and angles back into the entity's fields. A brush model's clip runs one
+//! frame ahead of what script reads (11, 12).
 
 use crate::game::host::GameHost;
 use glam::Vec3;
@@ -60,11 +39,8 @@ struct Plan {
     stored: bool,
 }
 
-/// The seven fields a verb's setup writes per group (game.mp `pos`: speed
-/// `ent+0x1e0`, cruise seconds `+0x268`, decel seconds `+0x274`, the ends
-/// `+0x1a4`, `+0x1b0`, `+0x1bc`; `apos`: `+0x1e4`, `+0x1d0`, `+0x26c`,
-/// `+0x1e8`, `+0x280`, `+0x28c`, movers doc 24). A verb with no ramps
-/// writes only the cruise, decel and destination.
+/// The seven fields a verb's setup writes per group (game.mp `pos` `ent+0x1e0`, `apos` `ent+0x1e4`
+/// and on; movers doc 24). A verb with no ramps writes only the cruise, decel and destination.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Segs {
     speed: f32,
@@ -83,19 +59,14 @@ impl Plan {
         bg_evaluate(self.stored, &self.current, t)
     }
 
-    /// `G_MoverTeam`'s blocked arm: the running segment starts a frame later,
-    /// so the group holds where it was for this frame. Retail shifts both
-    /// groups whether or not they are moving: the stationary `apos` of the
-    /// crush capture advances its `trTime` 50 a frame too (movers doc,
-    /// section 12).
+    /// `G_MoverTeam`'s blocked arm: the running segment starts a frame later. Retail shifts a
+    /// stationary group's `trTime` too (movers doc 12).
     fn stall(&mut self) {
         self.current.tr_time = self.current.tr_time.wrapping_add(crate::server::FRAME_MS);
     }
 
-    /// `G_MoverTeam`'s tail for one group at level time `now_ms`: when the
-    /// running segment's time is up, `Reached_ScriptMover` steps to the
-    /// next one, at most one a frame (0x5f9a2..0x5f9f8). Returns the notify
-    /// owed, once, on the frame the last one settles.
+    /// `G_MoverTeam`'s tail for one group (0x5f9a2): at most one segment a frame. Returns the
+    /// notify owed, once, on the frame the last one settles.
     fn advance(&mut self, now_ms: i32) -> Option<&'static str> {
         if self.notify.is_none()
             || self.current.tr_type == TR_STATIONARY
@@ -110,13 +81,9 @@ impl Plan {
         }
     }
 
-    /// The segment step `Reached_ScriptMover` calls (0x5f7b0): an ended
-    /// accelerating segment goes on into the cruise when it lasts, an ended
-    /// cruise (or an accelerating segment with none) into the decelerating
-    /// one when there is one, each starting at `now_ms`, the frame that saw
-    /// the end, not at the end itself. Anything else settles stationary on
-    /// the destination, a `movegravity` where its arc is at `now_ms`
-    /// (0x5f93b). Returns whether the group settled.
+    /// `Reached_ScriptMover`'s segment step (0x5f7b0): the next segment starts at `now_ms`, the
+    /// frame that saw the end, not at the end itself. A `movegravity` settles where its arc is at
+    /// `now_ms` (0x5f93b). Returns whether the group settled.
     fn step(&mut self, now_ms: i32) -> bool {
         let s = self.segs;
         let tr = &mut self.current;
@@ -166,10 +133,8 @@ impl Plan {
         true
     }
 
-    /// The move and rotate verbs' setup (0x5fb38) toward `dest` from `cur`,
-    /// `r.currentOrigin` or `r.currentAngles`: the displacement is taken off
-    /// `cur` as script left it, then a running trajectory is evaluated at
-    /// `now_ms` into `cur`, where the first segment starts. Returns the
+    /// The verbs' setup (0x5fb38) toward `dest` from `cur`: the displacement is taken off `cur` as
+    /// script left it, then a running trajectory is evaluated at `now_ms` into `cur`. Returns the
     /// start, which the verb writes back and links.
     fn start_toward(&mut self, now_ms: i32, cur: Vec3, dest: Vec3, m: Ramp) -> Vec3 {
         let d = dest - cur;
@@ -196,9 +161,8 @@ impl Plan {
         let dist = x87::dot(d, d).sqrt() as f32;
         let speed = ((f64::from(dist) * 2.0) / (secs * 2.0 - accel - decel)) as f32;
         let dir = normalize2(self.stored, d);
-        // The velocity stays on the stack for the cruise's delta; its
-        // stored copy feeds the accelerating delta and the cruise's end.
-        // 1.5b stores it at once (0x63753).
+        // 1.1d's velocity stays on the x87 stack for the cruise's delta; its stored copy feeds the
+        // rest. 1.5b stores it at once (0x63753).
         let vf = (dir.as_dvec3() * f64::from(speed)).as_vec3();
         let v = if stored {
             vf.as_dvec3()
@@ -249,10 +213,8 @@ impl Plan {
         self.begin(now_ms)
     }
 
-    /// `rotateVelocity`'s setup (0x5feb0): the delta is the velocity on
-    /// every segment, the cruise lasts what the ramps leave, and the
-    /// destination is where the segments run out, so ramps shorten the turn
-    /// to `v * (T - ta/2 - td/2)`.
+    /// `rotateVelocity`'s setup (0x5feb0): the delta is the velocity on every segment, so ramps
+    /// shorten the turn to `v * (T - ta/2 - td/2)`.
     fn start_velocity(&mut self, now_ms: i32, cur: Vec3, v: Vec3, m: Ramp) -> Vec3 {
         let cur = self.running_start(now_ms, cur);
         let segment = |tr_type: i32, secs: f32, base: Vec3| Trajectory {
@@ -357,10 +319,8 @@ fn normalize_in_place(stored: bool, v: Vec3) -> Vec3 {
     }
 }
 
-/// `BG_EvaluateTrajectory` as the build runs it: 1.1d's on the x87 stack
-/// (`Trajectory::evaluate_kept`), 1.5b's and UO's stored
-/// (`Trajectory::evaluate_stored`). A linear turn lands a float step off an
-/// `f32` evaluation (movers doc 12.1).
+/// `BG_EvaluateTrajectory` as the build runs it: 1.1d's on the x87 stack, 1.5b's and UO's stored. A
+/// linear turn lands a float step off an `f32` evaluation (movers doc 12.1).
 fn bg_evaluate(stored: bool, tr: &Trajectory, t: i32) -> Vec3 {
     if stored {
         tr.evaluate_stored(t)
@@ -402,10 +362,8 @@ struct Mover {
     /// The groups whose running segment ended this frame: one
     /// `Reached_ScriptMover` link each (0x5fa17, 0x5faba).
     reach_links: u8,
-    /// Both plans as they stood before this frame retired a segment, and
-    /// the notifies that owed: `G_MoverTeam` calls `reached` only after a
-    /// push that went through (0x558a0..0x558e9), so a blocked push on the
-    /// last frame of a move puts them back and the move runs on.
+    /// Both plans before this frame retired a segment, and the notifies owed: `G_MoverTeam` calls
+    /// `reached` only after a push that went through (0x558a0), so a blocked push puts them back.
     unreached: Option<(Plan, Plan, Vec<&'static str>)>,
     /// A `func_door`, `func_door_rotating` or `func_rotating` ([`door`]).
     door: Option<door::Door>,
@@ -451,11 +409,9 @@ pub struct Done {
 }
 
 impl Movers {
-    /// The trajectory pair to put on the wire at level time `t`, or `None`
-    /// for an entity no verb has ever touched. The plans retire segments on
-    /// script's clock, a frame behind; the wire is on `G_MoverTeam`'s, so a
-    /// move reads stationary on the snapshot of the frame it ends, as the
-    /// ride capture's trajectory lines show (movers doc, section 14).
+    /// The trajectory pair for the wire at level time `t`, `None` for an entity no verb has
+    /// touched. The wire is on `G_MoverTeam`'s clock, a frame ahead of script's, so a move reads
+    /// stationary on the snapshot of the frame it ends (movers doc 14).
     pub fn wire(&self, id: EntId, t: i32) -> Option<(Trajectory, Trajectory)> {
         let at = |p: &Plan| {
             let mut p = p.clone();
@@ -485,11 +441,8 @@ impl Movers {
         self.rows.remove(&id);
     }
 
-    /// A script `.origin` write (`Scr_SetOrigin`'s `G_SetOrigin`) on a
-    /// group that has settled: the plan stands at `at`, so the next entity
-    /// pass and the wire keep it there, and the clip's pose moves with the
-    /// write's link. A group still moving is left to its plan: what retail
-    /// does to a running move is unmeasured.
+    /// A script `.origin` write on a group that has settled: the plan stands at `at`. A group still
+    /// moving is left to its plan; what retail does to it is not measured.
     pub fn set_origin(&mut self, id: EntId, at: Vec3) {
         let Some(m) = self.rows.get_mut(&id) else {
             return;
@@ -523,16 +476,9 @@ impl Movers {
         Some((at(&m.pos), at(&m.apos)))
     }
 
-    /// `moveto` and the three axis verbs, which differ only in how the
-    /// caller builds `dest` (movers doc, section 3: the axis verbs take a
-    /// delta, `moveto` a destination), from `from`, the origin script
-    /// reads ([`Plan::start_toward`]). A verb on a moving entity starts its
-    /// `trBase` where the running trajectory has it at `now_ms`, a frame
-    /// further on: the ride capture's `moveto` on the descending slab sent
-    /// `trBase` z 28 with a velocity of -30 from the 30 script read, ran out
-    /// 2 units short and settled on `dest` (movers doc, section 14). Returns
-    /// the start, which the verb writes into `r.currentOrigin` and links:
-    /// `getorigin()` reads it straight after the call (movers doc 12.3).
+    /// `moveto` and the axis verbs (movers doc 3). A moving entity starts where its trajectory has
+    /// it at `now_ms`, a frame ahead of `from`, the origin script reads (14). Returns the start,
+    /// which the verb writes and links (12.3).
     pub fn move_to(&mut self, id: EntId, now_ms: i32, from: Vec3, dest: Vec3, m: Ramp) -> Vec3 {
         let row = self.row(id);
         let start = row.pos.start_toward(now_ms, from, dest, m);
@@ -540,12 +486,9 @@ impl Movers {
         start
     }
 
-    /// `rotateto` and the three axis verbs, per component from `from`,
-    /// `r.currentAngles`, to `dest` (`rotateto`'s caller folds `dest` within
-    /// 180 of `from`, movers doc 23), on the moves' setup. A stationary group
-    /// starts from `from`, not from its settled `trBase`: the two differ by
-    /// the quantization `Reached_ScriptMover` leaves (movers doc 12.1). Returns the start, which the verb's own link snaps
-    /// into `r.currentAngles` ([`snap_angles`]).
+    /// The rotate verbs, per component from `from`, `r.currentAngles`; `rotateto`'s caller folds
+    /// `dest` within 180 (movers doc 23). A stationary group starts from `from`, not from its
+    /// settled `trBase`, which is not quantized (12.1).
     pub fn rotate_to(&mut self, id: EntId, now_ms: i32, from: Vec3, dest: Vec3, m: Ramp) -> Vec3 {
         let row = self.row(id);
         let start = row.apos.start_toward(now_ms, from, dest, m);
@@ -587,26 +530,9 @@ impl Movers {
     }
 }
 
-/// `G_RunMover` for one entity on its turn in the entity pass: retire the
-/// segments whose duration has elapsed, write the origin and angles at the
-/// level time back onto the entity, move a brush model's clip, and hand
-/// back the notifies owed and the push the clip's move asks for.
-///
-/// The pass runs after the frame's threads, so script reads this frame's
-/// result on the next one: retail's `moveto((600,0,100), 1)` called at level
-/// time 1050 put `trTime` 1050 on the wire and yet `getorigin()` still read
-/// the start origin at 1100 and the first moved value at 1150, and
-/// `movedone` came at 2100 rather than 2050, raised on the 2050 pass and
-/// run by the next frame's threads (docs/research/cod11-movers.md, section
-/// 8; combat doc 14.7.3).
-///
-/// The write-back is what the capture shows retail doing (`getorigin()` and
-/// `.angles` both read the interpolated value on every frame of a move), and
-/// it is also what keeps this to one representation: `istouching`, the touch
-/// pass, `getorigin` and the wire build all go on reading the entity's own
-/// fields. `.angles` is `r.currentAngles`: raw while a rotate runs, through
-/// `AngleNormalize360`/`180` once it ends, while the wire keeps the
-/// trajectory (movers doc 8, and 12 "The residual yaw").
+/// `G_RunMover` for one entity on its turn in the entity pass, after the frame's threads, so script
+/// reads the result on the next frame (movers doc 8). `.angles` is raw while a rotate runs and
+/// normalized once it ends, while the wire keeps the trajectory (12, "The residual yaw").
 pub fn run_one(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>, Option<Step>) {
     match run_turn(host, cx, id) {
         (done, Turn::Push(step)) => (done, Some(step)),
@@ -708,10 +634,8 @@ fn evaluate(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>
     let before = host.vec_field_at(cx, id, angles_atom);
     let origin_atom = cx.intern_folded("origin");
     let before_origin = host.vec_field_at(cx, id, origin_atom);
-    // `G_MoverTeam`: `move` and `amove` are the trajectories less
-    // `r.currentOrigin` and `r.currentAngles`, each stored as a float, which
-    // `G_MoverPush` adds back (0x650f0) and the link snaps (movers doc 12.1; 23). A group whose segment ended this frame is
-    // then evaluated into place by `Reached_ScriptMover` (0x5fa0e, 0x5fab1).
+    // `move` and `amove` are the trajectories less the current pose, stored as floats, which
+    // `G_MoverPush` adds back (0x650f0; movers doc 12.1).
     let origin = bg_evaluate(m.pos.stored, &m.pos.current, level_ms);
     let origin = if moving && !pos_reached {
         before_origin + (origin - before_origin)
@@ -748,9 +672,8 @@ fn evaluate(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>
         let _ = host.write_field(cx, id, atom, vcod_gsc::Value::Vector(v.into()));
     }
     let mut step = clip_step(host, cx, id, &mut m, level_ms, (before, turned));
-    // `G_MoverPush` unlinks the pusher (0x55315), lists what the move
-    // sweeps (0x5533c) and links it where it now is (0x553ae), so a moving
-    // mover goes to the head of its node's list every frame.
+    // `G_MoverPush` unlinks and relinks the pusher (0x55315), so a moving mover heads its node's
+    // list every frame.
     if moving {
         let boxes = step.as_ref().and_then(|s| push_boxes(host, s));
         host.area.unlink(id.0);
@@ -765,8 +688,7 @@ fn evaluate(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>
     }
     if let Some(a) = reached_at {
         let _ = host.write_field(cx, id, angles_atom, vcod_gsc::Value::Vector(a.into()));
-        // A trace turns a brush model by `r.currentAngles` as it finds them
-        // (0x8090f18 hands 0x80568d8 the entity's +0x140), so the quantized
+        // A trace turns a brush model by `r.currentAngles` as it finds them, so the quantized
         // angles clip from here on with no link (movers doc 22).
         let model = host
             .ents
@@ -798,18 +720,9 @@ pub fn verb_linked(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
     }
 }
 
-/// `G_MoverTeam`'s tail (0x558a0..0x558e9), after the move went through:
-/// `pos`, then `apos` as the first call left it, each calls the entity's
-/// `reached` when its `trType` is not 0 and the level time has reached its
-/// `trTime + trDuration`. Only a sine mover's is `Reached_BinaryMover`
-/// (0x55c9c), which ends a door leg and `G_Error`s on any other state, so
-/// an unused sine mover drops the level at its first period's end
-/// (docs/research/cod11-movers.md 18); the verbs' plans retire their own
-/// segments. Then `G_RunThink`'s `ReturnToPos1` when it is due.
-///
-/// A verb's `Reached_ScriptMover` links again where `G_MoverPush` just
-/// linked, once per group whose segment ended: the entity keeps its place
-/// in the area tree, but each link runs the node's push-down.
+/// `G_MoverTeam`'s tail (0x558a0), after the move went through: each group's `reached` once its
+/// time is up, then `ReturnToPos1` when it is due. A sine mover in any state but a leg is retail's
+/// `G_Error` (movers doc 18). A verb's `Reached_ScriptMover` links again.
 pub fn reached(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
     reached_part(host, cx, id);
     run_think(host, cx, id);
@@ -863,11 +776,9 @@ pub fn run_think(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
     }
 }
 
-/// `Reached_BinaryMover` (0x55c9c) on a sine mover: a 1-to-2 leg settles
-/// at `pos2` and arms `ReturnToPos1` `wait` on (never at a `wait` of
-/// -1000, 0x75c84), a 2-to-1 leg settles at `pos1`, and any other state
-/// drops the level. Its sounds are the mover's alias bytes, 0 on a sine
-/// mover, which `G_PlaySoundAlias` (0x67b30) skips.
+/// `Reached_BinaryMover` (0x55c9c) on a sine mover: a 1-to-2 leg settles at `pos2` and arms
+/// `ReturnToPos1` `wait` on (never at -1000), a 2-to-1 leg settles at `pos1`, and any other state
+/// drops the level.
 fn reached_binary(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
     let t = host.level_time_ms;
     match host.movers.rows.get(&id).map(|m| m.binary) {
@@ -905,13 +816,9 @@ fn return_to_pos1(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
     set_mover_state(host, cx, id, Binary::TwoToOne, t);
 }
 
-/// `SetMoverState` (0x55904) on a sine mover, whose `pos1` and `pos2` are
-/// both the world origin and whose leg time (`ent+0x1f4`, `+0x1f8`) is
-/// `InitMover`'s 1 ms: `pos` stationary at the origin for `POS1` and
-/// `POS2`, a `TR_LINEAR_STOP` of no distance for a leg; `trTime` of both
-/// groups set to `t`, which restarts a pendulum's swing; then
-/// `r.currentOrigin` off `pos` at the level time and a link (0x55c5d).
-/// `r.currentAngles` keeps what the last frame wrote.
+/// `SetMoverState` (0x55904) on a sine mover, whose `pos1` and `pos2` are both the world origin and
+/// whose leg lasts 1 ms. `t` restarts a pendulum's swing; `r.currentAngles` keeps what the last
+/// frame wrote.
 fn set_mover_state(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId, state: Binary, t: i32) {
     let level = host.level_time_ms;
     let Some(m) = host.movers.rows.get_mut(&id) else {
@@ -941,12 +848,9 @@ fn set_mover_state(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId, state:
     verb_linked(host, cx, id);
 }
 
-/// `Use_BinaryMover` (0x560ec), every sine mover's `use` (`InitMover`,
-/// 0x565d0), on `useBy`: at `pos1` the 1-to-2 leg starts 50 ms on; at
-/// `pos2` `ReturnToPos1` is put `wait` on. A use during a leg runs
-/// `Blocked_Door`'s reversal, which vcod does not model: a script sees a
-/// leg only for 100 ms after a use. Returns false for anything not a sine
-/// mover (cod11-combat.md 5.9.3).
+/// `Use_BinaryMover` (0x560ec; combat doc 5.9.3), every sine mover's `use`. A use during a leg runs
+/// `Blocked_Door`'s reversal, which vcod does not model: a script sees a leg only for 100 ms after
+/// a use. False for anything else.
 pub fn use_binary(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> bool {
     let Some(state) = host
         .movers
@@ -971,10 +875,8 @@ pub fn use_binary(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> bool
     true
 }
 
-/// `SV_LinkEntity`'s snap (cod_lnxded `0x080908b0`): each component of
-/// `r.currentAngles` within a thousandth of an integer becomes that
-/// integer, `(n - a)^2 < 1e-6` with `n` the truncation of `a + 0.5`
-/// (movers doc 12.1).
+/// `SV_LinkEntity`'s snap (cod_lnxded 0x080908b0; movers doc 12.1): a component within a thousandth
+/// of an integer becomes that integer, `n` the truncation of `a + 0.5`.
 pub fn snap_angles(a: Vec3) -> Vec3 {
     let snap = |c: f32| {
         let n = (f64::from(c) + 0.5).trunc();
@@ -988,10 +890,8 @@ pub fn snap_angles(a: Vec3) -> Vec3 {
     Vec3::new(snap(a.x), snap(a.y), snap(a.z))
 }
 
-/// 1.7's `SV_LinkEntity` snap (`cod4_lnxded` 0x817e426..0x817e5ba,
-/// cod4-gsc.md 3.2.6): as [`snap_angles`], but `n =
-/// floor(a + 0.5)` (`frndint` rounding down, then `fistp`) against the
-/// float 0x358637be (0x8212470), so a negative angle snaps too.
+/// 1.7's `SV_LinkEntity` snap (0x817e426; cod4-gsc.md 3.2.6): `n` is the floor of `a + 0.5`, so a
+/// negative angle snaps too.
 pub fn snap_angles4(a: Vec3) -> Vec3 {
     let snap = |c: f32| {
         let n = (f64::from(c) + 0.5).floor();
@@ -1005,11 +905,9 @@ pub fn snap_angles4(a: Vec3) -> Vec3 {
     Vec3::new(snap(a.x), snap(a.y), snap(a.z))
 }
 
-/// `Reached_ScriptMover`'s angular half (0x5fa57..0x5fb13): the settled
-/// trajectory's base, linked (`a`, snapped by the caller), then pitch and roll through
-/// `AngleNormalize180` and yaw through `AngleNormalize360`, both truncated
-/// to 65536ths. Nothing links the entity after, so `r.currentAngles`
-/// keeps the quantized value while `apos.trBase` keeps the target.
+/// `Reached_ScriptMover`'s angular half (0x5fa57): pitch and roll through `AngleNormalize180`, yaw
+/// through `AngleNormalize360`, truncated to 65536ths. Nothing links after, so the quantized value
+/// stays while `apos.trBase` keeps the target.
 fn reached_angles(a: Vec3) -> Vec3 {
     use vcod_common::pmove::aim::{angle_normalize_180, angle_normalize_360};
     Vec3::new(
@@ -1019,12 +917,8 @@ fn reached_angles(a: Vec3) -> Vec3 {
     )
 }
 
-/// `InitMover`'s and `InitMoverRotate`'s `light` and `color` keys (1.1d
-/// 0x56495..0x565a0 and 0x56769..0x56863): with either key in the block,
-/// each `color` component times 255 and the `light` (default 100) times
-/// 0.25, each truncated and capped at 255, go to `s.constantLight` as
-/// `r | g << 8 | b << 16 | i << 24`. A script spawn reads no key
-/// (docs/research/cod11-movers.md 26.7).
+/// `InitMover`'s and `InitMoverRotate`'s `light` and `color` keys (1.1d 0x56495, 0x56769; movers
+/// doc 26.7) as `s.constantLight`: `r | g << 8 | b << 16 | i << 24`. A script spawn reads no key.
 pub fn constant_light(keys: Option<&[(String, String)]>) -> i32 {
     use crate::game::builtins::cvar::atof;
     let key = |name: &str| keys.and_then(|b| vcod_common::bsp::spawn_string(b, name));
@@ -1045,7 +939,6 @@ pub fn constant_light(keys: Option<&[(String, String)]>) -> i32 {
     q(c[0], 255.0) | q(c[1], 255.0) << 8 | q(c[2], 255.0) << 16 | q(light, 0.25) << 24
 }
 
-/// [`constant_light`] onto the entity.
 pub fn set_constant_light(host: &mut GameHost, id: EntId, keys: Option<&[(String, String)]>) {
     let light = constant_light(keys);
     if let Some(e) = host.ents.get_mut(id) {
@@ -1053,15 +946,9 @@ pub fn set_constant_light(host: &mut GameHost, id: EntId, keys: Option<&[(String
     }
 }
 
-/// `SP_func_bobbing` (0x583d0) and `SP_func_pendulum` (0x56fe0), from a map
-/// block's keys or, for a script `spawn`, none (`G_SpawnFloat` reads the
-/// spawn vars the last map block left, which `G_ParseSpawnVars` clears).
-/// Both run `InitMover` (0x56454), which moves the entity to `pos1`: no
-/// `SP_` function but `SP_func_door`'s writes it, so both sit at the world
-/// origin whatever their `origin` key, and both link with the model's
-/// bounds and `trap_SetBrushModel`'s contents -1. A script-spawned one has
-/// no `*N` and takes model 0's, the world's. Returns false for any other
-/// classname (docs/research/cod11-movers.md 18).
+/// `SP_func_bobbing` (0x583d0) and `SP_func_pendulum` (0x56fe0; movers doc 18), from a map block's
+/// keys or a script `spawn`. `InitMover` leaves both at the world origin whatever their `origin`
+/// key. False for any other classname.
 pub fn spawn_sine(
     host: &mut GameHost,
     cx: &mut vcod_gsc::Cx,
@@ -1199,14 +1086,9 @@ pub fn spawn_sine(
     true
 }
 
-/// `SP_func_static` (0x5820c): `trap_SetBrushModel`, `InitMover` (the
-/// world origin, `eType` 5, contents -1, a link), `s.pos.trBase` from
-/// `r.currentOrigin`, and an unlink under spawnflags 1. No stock map places
-/// one; a script `spawn` makes a world copy at the world origin, which
-/// clips exactly where the world does (movers doc 20). Spawnflags 2 or 4,
-/// or a `health` key, give it `takedamage` and `Use_Static`
-/// ([`use_static`]); `Static_Pain` never runs, since `G_Damage` takes the
-/// `use` arm for an `eType` 5 entity first (movers doc 21).
+/// `SP_func_static` (0x5820c; movers doc 20, 21). A script `spawn` makes a world copy at the world
+/// origin, which clips exactly where the world does. `Static_Pain` is left out: `G_Damage` takes
+/// the `use` arm first.
 fn spawn_static(
     host: &mut GameHost,
     cx: &mut vcod_gsc::Cx,
@@ -1247,8 +1129,7 @@ fn spawn_static(
         host.area.unlink(id.0);
         host.unlink_world_copy(id);
     }
-    // The `health` key, then the pain arm: either sets `takedamage`, and the
-    // pain arm writes `health` 9999 (0x5828a..0x582d7). A script spawn reads
+    // Either sets `takedamage`; the pain arm writes `health` 9999 (0x5828a). A script spawn reads
     // no key.
     let health_key = keys
         .and_then(|b| vcod_common::bsp::spawn_string(b, "health"))
@@ -1313,25 +1194,18 @@ pub fn damageable_statics(host: &GameHost) -> Vec<EntId> {
     ids
 }
 
-/// Whether `id` is one of [`damageable_statics`].
 pub fn is_damageable_static(host: &GameHost, id: EntId) -> bool {
     host.movers.rows.get(&id).is_some_and(|m| m.use_static) && host.area.last_link(id.0).is_some()
 }
 
-/// `G_Damage`'s arm for an `eType` 5 entity (game.mp `0x49e93`): with a
-/// `use` and `moverState` 0 it notifies `"trigger"` with the attacker and
-/// calls the `use`, and touches no `health`. A `func_static`'s is
-/// `Use_Static`, which unlinks a linked entity and links an unlinked one
-/// (movers doc 21); a blast only reaches a linked one. Returns whether `id`
-/// took that arm.
+/// `G_Damage`'s arm for an `eType` 5 entity (0x49e93; movers doc 21): it notifies `"trigger"` with
+/// the attacker and calls the `use`, and touches no `health`. Returns whether `id` took that arm.
 pub fn use_static(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> bool {
     host.movers.rows.get(&id).is_some_and(|m| m.use_static) && toggle_static(host, cx, id)
 }
 
-/// `Use_Static` (1.1d 0x58070, 1.5b 0x697a3, UO 0x742e7), which
-/// `SP_func_static` installs as every `func_static`'s `use`, takedamage or
-/// not, so a script `useBy` reaches it too (cod11-combat.md 5.9.3).
-/// Returns false for anything not a `func_static`.
+/// `Use_Static` (1.1d 0x58070, 1.5b 0x697a3, UO 0x742e7; combat doc 5.9.3), every `func_static`'s
+/// `use`, takedamage or not. False for anything else.
 pub fn toggle_static(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> bool {
     if !host
         .movers
@@ -1420,10 +1294,8 @@ pub fn stall(host: &mut GameHost, cx: &mut vcod_gsc::Cx, step: &Step) {
     host.link_entity_at(cx, step.ent, Some((origin.into(), angles.into())));
 }
 
-/// `G_MoverTeam`'s blocked arm over a whole team (0x557f4..0x5585d): every
-/// part from the master runs a frame later, re-evaluated and linked. A part
-/// that moved this frame (`steps`) goes back to where it was as [`stall`]
-/// puts it; one the walk never reached is shifted where it stands.
+/// `G_MoverTeam`'s blocked arm over a whole team (0x557f4): every part runs a frame later, one that
+/// moved this frame back where it was, one the walk never reached shifted where it stands.
 pub fn stall_team(host: &mut GameHost, cx: &mut vcod_gsc::Cx, parts: &[EntId], steps: &[Step]) {
     for &part in parts {
         if let Some(step) = steps.iter().find(|s| s.ent == part) {
@@ -1453,10 +1325,9 @@ pub fn stall_team(host: &mut GameHost, cx: &mut vcod_gsc::Cx, parts: &[EntId], s
 /// `0x2000000`, an item's `0x100` and `0x80`.
 const PUSH_LIST_MASK: i32 = 0x2000180;
 
-/// `G_MoverPush`'s two boxes (0x550f0..0x5530a), `(swept, moved)`: the
-/// pusher's last link box, or a cube of `RadiusFromBounds` about its origin
-/// when its angles or `amove` are not all zero; `moved` is that box plus
-/// `move`, `swept` the box stretched along `move` on each axis.
+/// `G_MoverPush`'s two boxes (0x550f0), `(swept, moved)`: off the pusher's last link box, or a cube
+/// about its origin when it is or gets turned; `moved` is shifted by `move`, `swept` stretched
+/// along it.
 fn push_boxes(host: &GameHost, step: &Step) -> Option<((Vec3, Vec3), (Vec3, Vec3))> {
     let amove = step.to.1 - step.from.1;
     let here = if step.from.1 == Vec3::ZERO && amove == Vec3::ZERO {
@@ -1491,11 +1362,8 @@ fn pose(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec3, Vec3) {
     (field("origin"), field("angles"))
 }
 
-/// A brush model mover's clip, moved to where its plans have it at the
-/// level time and handed on as a [`Step`] when it moved. That is
-/// `G_MoverTeam`'s clock: the entity pass runs after the script frame, so
-/// the clip is a frame ahead of the `getorigin()` above (movers doc,
-/// sections 8 and 11).
+/// A brush model mover's clip at the level time, handed on as a [`Step`] when it moved: a frame
+/// ahead of what script reads (movers doc 8, 11).
 fn clip_step(
     host: &mut GameHost,
     cx: &mut vcod_gsc::Cx,
@@ -1575,10 +1443,8 @@ impl Ramp {
         Ramp { secs, accel, decel }
     }
 
-    /// The verbs' argument checks (game.mp 0x60467..0x60514 on `moveTo`,
-    /// the same on every verb): the error each raises, in retail's order.
-    /// The sum of the ramps is taken on the stack against the float time,
-    /// so ramps that fill the time exactly pass.
+    /// The verbs' argument checks (0x60467), in retail's order. The ramps are summed on the x87
+    /// stack against the float time, so ramps that fill the time exactly pass.
     pub fn check(&self) -> Result<(), &'static str> {
         if self.secs <= 0.0 {
             return Err("total time must be positive");
@@ -1609,10 +1475,7 @@ fn stationary(at: Vec3) -> Trajectory {
 mod tests {
     use super::*;
 
-    /// `movez(96, 2, 0.5, 0.5)` from z 592: the three segments retail sends
-    /// (movers doc 9), 500/1000/500 ms, each carrying the cruise velocity
-    /// 64 and starting where the last ran out, then the destination and the
-    /// notify once.
+    /// Movers doc 9: `movez(96, 2, 0.5, 0.5)` from z 592.
     #[test]
     fn a_ramped_move_is_the_three_segments_retail_sends() {
         let mut plan = Plan::default();
@@ -1642,9 +1505,6 @@ mod tests {
         assert_eq!(plan.advance(4000), None, "the notify comes once");
     }
 
-    /// A script time past i32 milliseconds saturates the duration and
-    /// the segment ends wrap as retail's C ints do, with no overflow
-    /// panic (BUG-098).
     #[test]
     fn a_huge_move_time_wraps_without_a_panic() {
         for ramp in [Ramp::new(3e6, 1e6, 1e6), Ramp::new(3e6, 0.0, 0.0)] {
@@ -1658,8 +1518,7 @@ mod tests {
         }
     }
 
-    /// The accel-only case says the two ends are independent:
-    /// `500 / (2 - 0.25)` is 285.71, not `500 / 1.5`.
+    /// `500 / (2 - 0.25)`: the two ends are independent.
     #[test]
     fn the_cruise_speed_is_the_measured_formula() {
         let mut plan = Plan::default();
@@ -1674,9 +1533,7 @@ mod tests {
         assert_eq!(plan.segs.decel, 0.0);
     }
 
-    /// A segment that ends between frames hands over on the frame that sees
-    /// it end, from where it ran out: `movex(100, 1.7, 0.33, 0.27)`'s accel
-    /// lasts 330 ms and its cruise starts at 350 (movers doc 24).
+    /// Movers doc 24: an accel of 330 ms ends between frames.
     #[test]
     fn a_segment_hands_over_on_the_frame_that_sees_it_end() {
         let mut plan = Plan::default();
@@ -1697,8 +1554,7 @@ mod tests {
         assert_eq!((plan.current.tr_time, plan.current.base), (350, end));
     }
 
-    /// A stall holds the running segment a frame, and the notify comes that
-    /// much later (movers doc, section 12).
+    /// Movers doc 12.
     #[test]
     fn a_stall_holds_the_plan_a_frame() {
         let mut plan = Plan::default();
@@ -1716,8 +1572,6 @@ mod tests {
         assert_eq!(plan.advance(2050), Some(MOVEDONE));
     }
 
-    /// Ramps that overrun the time, a time that is not positive and a
-    /// negative ramp are retail's script errors, not trimmed.
     #[test]
     fn the_verbs_argument_checks_are_retails() {
         assert_eq!(Ramp::new(1.0, 0.5, 0.5).check(), Ok(()));
@@ -1725,8 +1579,7 @@ mod tests {
         assert!(Ramp::new(0.0, 0.0, 0.0).check().is_err());
         assert!(Ramp::new(1.0, -0.1, 0.0).check().is_err());
     }
-    /// `movegravity` notifies on the frame its time runs out and stops there,
-    /// the arc evaluated at that frame (`probe_moverreads`, movers doc 5).
+    /// `probe_moverreads` (movers doc 5).
     #[test]
     fn movegravity_stops_where_its_time_runs_out() {
         let mut movers = Movers::default();
@@ -1750,9 +1603,7 @@ mod tests {
         assert!((row.pos.current.evaluate_f32(3500).z + 2600.0).abs() < 0.01);
     }
 
-    /// `G_MoverPush`'s boxes for an unrotated pusher: the list box grows
-    /// only on the side `move` points to, the test box is shifted whole
-    /// (0x55260..0x5530a).
+    /// 0x55260..0x5530a.
     #[test]
     fn push_boxes_stretch_and_shift_along_the_move() {
         let here = (Vec3::new(-1.0, -1.0, -1.0), Vec3::new(11.0, 11.0, 11.0));

@@ -225,7 +225,6 @@ fn clones(host: &GameHost, mask: u32) -> Vec<crate::game::cod4::clip::Body4> {
     host.bodies.corpses().map(body).collect()
 }
 
-/// [`trace4`] over `bodies`.
 fn trace4_with(
     host: &GameHost,
     start: Vec3,

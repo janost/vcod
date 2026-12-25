@@ -385,7 +385,6 @@ impl MapSpots {
 }
 
 impl MapParts {
-    /// Whether these are `map`'s over `fs`.
     fn fits(&self, fs: &Rc<Pk3Fs>, map: &str) -> bool {
         std::ptr::eq(self.fs.as_ptr(), Rc::as_ptr(fs)) && self.map.eq_ignore_ascii_case(map)
     }

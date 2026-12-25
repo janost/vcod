@@ -37,7 +37,6 @@ impl GameHost {
     }
 }
 
-/// How long a vote runs.
 const VOTE_MS: i32 = 30_000;
 /// How long after a pass the command runs.
 const EXECUTE_DELAY_MS: i32 = 3_000;
@@ -84,10 +83,8 @@ impl Default for Complaint {
     }
 }
 
-/// What a vote command or the frame check sends: `Some(slot)` to one
-/// client, `None` to everyone, in send order. The caller sends the vote
-/// configstrings after them, as the `trap_SetConfigstring`s follow the
-/// `trap_SendServerCommand`s in all three functions.
+/// In send order: `Some(slot)` to one client, `None` to everyone. The caller sends the vote
+/// configstrings after them, as all three retail functions do.
 pub type Sends = Vec<(Option<usize>, String)>;
 
 /// `Cmd_Vote_f`'s yes test, which reads the second character for two of
@@ -125,9 +122,8 @@ const KINDS_V6: &[(&str, &str)] = &[
     ("friendlyfire", "g_allowVoteFriendlyFire"),
 ];
 
-/// CoD2's kinds under `g_oldVoting` (its default): 1.1's and the two
-/// temporary bans, all behind `g_allowVote` (`Cmd_CallVote_f`, lnxded
-/// 0x80ffbb2, VERIFIED).
+/// CoD2's kinds under `g_oldVoting`, all behind `g_allowVote` (`Cmd_CallVote_f` 0x80ffbb2): 1.1's
+/// and the two temporary bans.
 const KINDS_COD2: &[&str] = &[
     "map_restart",
     "map_rotate",
@@ -193,18 +189,14 @@ pub struct VoteRules {
     pub gametype_list: bool,
 }
 
-/// [`VoteRules::kinds`].
 #[derive(Clone, Copy)]
 pub enum VoteKinds {
-    /// 1.1's, all behind `g_allowVote`.
     V1,
-    /// 1.5's, each behind its own `g_allowVote*` gate.
     V6,
     /// One list behind `g_allowVote` and its usage line.
     Own(&'static [&'static str], &'static str),
 }
 
-/// [`VoteRules::time`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum VoteTime {
     /// The vote's end on its clock (1.1's).
@@ -216,7 +208,6 @@ pub enum VoteTime {
 }
 
 impl VoteRules {
-    /// 1.1's.
     pub const COD1: VoteRules = VoteRules {
         checks_third_arg: false,
         kinds: VoteKinds::V1,
@@ -263,12 +254,9 @@ impl VoteRules {
         gametype_list: false,
     };
 
-    /// CoD4 1.7's (`Cmd_CallVote_f` 0x80adbf2, `Cmd_Vote_f` 0x80ada2a,
-    /// `CheckVote` 0x80b423a; cod4-map-cycle.md 4): CoD2's kinds, strings,
-    /// verdict and `g_oldVoting`, two clients connected and the server id
-    /// beside the vote's end. Its complaint pass takes
-    /// 1.5's rule, off the `protocol` dvar 1.7 shares with 1.5
-    /// (unmeasured).
+    /// CoD4 1.7's (`Cmd_CallVote_f` 0x80adbf2, `Cmd_Vote_f` 0x80ada2a, `CheckVote` 0x80b423a;
+    /// cod4-map-cycle.md 4): CoD2's, with the server id beside the vote's end. That its complaint
+    /// pass takes 1.5's rule is not measured.
     pub const COD4: VoteRules = VoteRules {
         min_connected: 2,
         time: VoteTime::EndAndServerId,
@@ -312,11 +300,9 @@ impl GameHost {
             .is_some_and(|r| r.active)
     }
 
-    /// `level.numVotingClients` as `CalculateRanks` (0x50c60) counts it:
-    /// clients in the world off the spectator team. `CalculateRanks` runs
-    /// at every connect, begin, disconnect and `sessionteam` write, so a
-    /// count taken now is the one it last left. Unlike retail it skips
-    /// bots, which never vote and would hold every vote short of a pass.
+    /// `level.numVotingClients`: clients in the world off the spectators. Unlike retail
+    /// (`CalculateRanks` 0x50c60), bots do not count: they never vote and would hold every vote
+    /// short of a pass.
     fn voting_clients(&mut self, cx: &mut Cx) -> i32 {
         let mut n = 0;
         for slot in 0..self.clients.len() {
@@ -328,10 +314,9 @@ impl GameHost {
         n
     }
 
-    /// `Scr_GetGameTypeNameForScript` for a name `Scr_IsValidGameType`
-    /// accepts: the first token of `maps/mp/gametypes/<name>.txt` for a
-    /// `<name>.gsc` not starting with `_` (`Scr_ParseGameTypeList`
-    /// 0x5c21c). `None` for a gametype the paks lack.
+    /// `Scr_GetGameTypeNameForScript` for a name `Scr_IsValidGameType` accepts: the first token of
+    /// `maps/mp/gametypes/<name>.txt` for a `<name>.gsc` not starting with `_`
+    /// (`Scr_ParseGameTypeList` 0x5c21c). `None` for a gametype the paks lack.
     fn gametype_name(&self, name: &str) -> Option<String> {
         let name = name.to_ascii_lowercase();
         if self.profile.votes.gametype_list {
@@ -629,10 +614,9 @@ impl GameHost {
         ))
     }
 
-    /// `self allowComplaint(attacker)` (1.1 0x43578, 1.5 0x3e86c): the
-    /// victim may answer `vote` about `attacker` for 20.5 s, and is told
-    /// with `m <attacker>`. Nothing when the two are one. Retail's `m -4`
-    /// for a listen server's own client never goes: vcod has none.
+    /// `self allowComplaint(attacker)` (1.1 0x43578, 1.5 0x3e86c): the victim may answer `vote`
+    /// about `attacker` for 20.5 s. Retail's `m -4` for a listen server's own client never goes:
+    /// vcod has none.
     pub fn allow_complaint(&mut self, ComplaintParties { victim, attacker }: ComplaintParties) {
         if victim == attacker {
             return;
@@ -648,11 +632,9 @@ impl GameHost {
         }
     }
 
-    /// `ClientDisconnect`'s complaint pass (1.1 0x42b78, UO 0x45433): the
-    /// lowest slot whose window names the slot going away loses it and
-    /// hears `m -2`; a later one keeps its window. 1.5 and UO skip slots
-    /// not connected, 1.1 does not, so there a stale window on a slot
-    /// since left can take the clear.
+    /// `ClientDisconnect`'s complaint pass (1.1 0x42b78, UO 0x45433): only the lowest slot whose
+    /// window names the leaver hears `m -2`. 1.1 does not skip slots not connected, so a stale
+    /// window there can take the clear.
     pub fn complaints_about_gone(&mut self, gone: usize) {
         let v15 = self.profile.votes.complaints_connected_only;
         let hit = (0..self.clients.len()).find(|&slot| {
@@ -672,18 +654,15 @@ impl GameHost {
         }
     }
 
-    /// `Cmd_Vote_f`'s complaint arm, taken while the voter's window is
-    /// open: a yes files a complaint against the window's client, a no
-    /// withdraws. At `g_complaintlimit` complaints the offender is dropped
-    /// (`complaint_drop`); short of it they are warned with the count
-    /// left. `None` when the window is shut, which `vote` then closes.
+    /// `Cmd_Vote_f`'s complaint arm: a yes files a complaint against the window's client, a no
+    /// withdraws; at `g_complaintlimit` complaints he is dropped (`complaint_drop`). `None` when
+    /// the window is shut, which `vote` then closes.
     fn complain(&mut self, slot: usize, arg: &str) -> Option<Sends> {
         let c = *self.clients.get(slot).map(|c| &c.complaint)?;
         if c.end_ms.wrapping_sub(self.level_time_ms) <= 0 {
             return None;
         }
-        // A window on a client no longer in the world is left open and the
-        // vote is ignored (0x480bc..0x480c9).
+        // A window on a client no longer in the world stays open and the vote is ignored (0x480bc).
         let target = usize::try_from(c.against)
             .ok()
             .filter(|&t| self.in_world(t));
@@ -752,12 +731,8 @@ impl GameHost {
         reply("GAME_VOTECAST")
     }
 
-    /// CoD2's `CheckVote` verdict (Mac 0x1aeb2a): while the vote runs a
-    /// majority of `n / 2 + 1` passes it and a `no` count past
-    /// `n - majority` fails it; at its end it passes when the yes count
-    /// beats the no count with the abstainers' share
-    /// (`ceil(abstained * g_voteAbstainWeight)`, default 0.5) added.
-    /// VERIFIED. `None` while undecided.
+    /// CoD2's `CheckVote` verdict (Mac 0x1aeb2a), `None` while undecided: a running majority; at
+    /// the end the abstainers count against it by `g_voteAbstainWeight`.
     fn cod2_vote_verdict(&self, now: i32, n: i32) -> Option<&'static str> {
         let (yes, no) = (self.vote.yes, self.vote.no);
         let pass = Some("e \"GAME_VOTEPASSED\"");
@@ -784,11 +759,9 @@ impl GameHost {
         }
     }
 
-    /// `CheckVote`, once a frame after `CheckTeamStatus`: a passed vote's
-    /// command goes to the console once its delay is up, and a running vote
-    /// passes, fails or times out. Returns the lines for everyone (none
-    /// under [`VoteRules::queues_lines`]); true in the second slot when
-    /// configstring 15 was written.
+    /// `CheckVote`, once a frame after `CheckTeamStatus`. Returns the lines for everyone (none
+    /// under [`VoteRules::queues_lines`]); true in the second slot when configstring 15 was
+    /// written.
     pub fn check_vote(&mut self, cx: &mut Cx, svs_ms: i32) -> (Vec<String>, bool) {
         let now = self.vote_clock(svs_ms);
         if self.vote.execute_ms != 0 && self.vote.execute_ms < now {
@@ -890,9 +863,7 @@ mod tests {
         (Some(slot), format!("e \"{m}\""))
     }
 
-    /// A newline, carriage return or other control byte in any argument
-    /// refuses the call, on every game's rules: a passed vote's command is
-    /// one console line.
+    /// A passed vote's command is one console line.
     #[test]
     fn a_control_byte_in_a_vote_argument_refuses_the_call() {
         use crate::game::profile::{COD1_15, COD2, COD4};
@@ -927,9 +898,7 @@ mod tests {
         assert_eq!(h.vote.command, "fast_restart");
     }
 
-    /// CoD2's engine vote (cod2-protocol.md 3.4.2): the third argument's
-    /// `;`, its kind list, `fast_restart` for a restart, no complaint arm,
-    /// and the running majority.
+    /// cod2-protocol.md 3.4.2.
     #[test]
     fn cod2_votes_take_their_own_rules() {
         let mut vm = vcod_gsc::Vm::new();
@@ -968,7 +937,6 @@ mod tests {
         assert!(queued[0].0 < writes[0].0);
     }
 
-    /// At its end a CoD2 vote counts half the abstainers against it.
     #[test]
     fn a_cod2_vote_weighs_the_abstainers_at_its_end() {
         for (weight, line) in [
@@ -991,7 +959,6 @@ mod tests {
         assert!(!is_yes("Yes") && !is_yes("1") && !is_yes("no") && !is_yes(""));
     }
 
-    /// The 1.1d capture's refusals, in its order.
     #[test]
     fn a_call_is_refused_as_11d_refused_it() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1027,9 +994,7 @@ mod tests {
         );
     }
 
-    /// The kick vote of the 1.1d capture: called by name, the configstrings
-    /// as it sent them, a spectator turned away, and one no of two voters
-    /// failing it.
+    /// The 1.1d capture's kick, called by name.
     #[test]
     fn a_kick_vote_fails_on_one_no_of_two() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1065,8 +1030,6 @@ mod tests {
         );
     }
 
-    /// A pass queues its command 3 s on, and a vote nobody answers fails
-    /// 30 s after the call.
     #[test]
     fn a_pass_runs_its_command_after_the_delay() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1089,8 +1052,7 @@ mod tests {
         assert_eq!(check(&mut vm, &mut host), ["e \"GAME_VOTEFAILED\""]);
     }
 
-    /// A map vote for a map the server lacks is refused on 1.1 as on 1.5,
-    /// where retail 1.1 passes it and the load then fails.
+    /// Retail 1.1 passes it and the load then fails.
     #[test]
     fn a_map_vote_needs_the_map() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1102,8 +1064,6 @@ mod tests {
         assert_eq!(host.configstrings[15], "");
     }
 
-    /// Bots are not voters: one human against two bots passes on the
-    /// caller's own yes.
     #[test]
     fn bots_do_not_hold_a_vote() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1115,10 +1075,7 @@ mod tests {
         assert_eq!(check(&mut vm, &mut host), ["e \"GAME_VOTEPASSED\""]);
     }
 
-    /// The 1.1d complaint run (cod11-votes.md section 3): a no withdraws,
-    /// a closed window falls through to the vote, two yeses warn the
-    /// offender with the count left and the third drops them; an offender
-    /// leaving shuts the window with `m -2`.
+    /// cod11-votes.md 3.
     #[test]
     fn a_complaint_warns_then_drops_as_11d_did() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1182,9 +1139,7 @@ mod tests {
         );
     }
 
-    /// `ClientDisconnect` clears one window, the lowest slot's: 1.1 takes a
-    /// slot since left, 1.5 and UO only a connected one (1.1d 0x42baa,
-    /// UO 0x45602).
+    /// 1.1d 0x42baa, UO 0x45602.
     #[test]
     fn an_offender_leaving_clears_the_lowest_window_only() {
         for v15 in [false, true] {
@@ -1212,7 +1167,6 @@ mod tests {
         }
     }
 
-    /// With three voters 1.1 fails on the first no and 1.5 waits for two.
     #[test]
     fn three_voters_split_the_two_versions() {
         for (v15, after_one_no) in [(false, true), (true, false)] {
@@ -1231,8 +1185,7 @@ mod tests {
         }
     }
 
-    /// 1.5's per-kind gates and its settings votes, as the 1.5b capture
-    /// answered them.
+    /// The 1.5b capture's answers.
     #[test]
     fn a_15_vote_reads_its_own_gate() {
         let mut vm = vcod_gsc::Vm::new();

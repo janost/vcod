@@ -353,7 +353,6 @@ impl Cod4Level {
         self.rt.gun_list()
     }
 
-    /// The gun `slot` mans, if any.
     pub fn manned_gun(&self, slot: usize) -> Option<EntId> {
         self.rt.host.manned_gun(slot)
     }

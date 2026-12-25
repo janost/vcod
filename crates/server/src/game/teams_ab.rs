@@ -1,20 +1,7 @@
-//! `G_FindTeams` and the team pick against retail: mp_carentan with
-//! `tests/fixtures/teams/mp_carentan-teams.ent` appended to its entity lump,
-//! on 1.1d, 1.5b and UO (`tests/fixtures/teams/mp_carentan-dm-teams*.txt`,
-//! recipes in their headers). The banner's team line must read retail's,
-//! and `client-probes/probe_teams.gsc`'s `useBy`s, on retail's draws, must
-//! respawn what retail's picks did, in order, up to the master's `G_Error`
-//! (cod11-items.md 14.8).
-//!
-//! `FinishSpawningItem` against retail: `client-probes/probe_startsolid.gsc`
-//! logs a classname's items a frame at a time from the load on the teams
-//! lump (all three), on 1.1's mp_railyard (suspended panzerfausts) and on
-//! UO's mp_kursk (a panzerschreck freed) and mp_rhinevalley (satchels
-//! dropped off the second trace) (`tests/fixtures/items/*-finish*.txt`,
-//! cod11-items.md 14.9).
-//!
-//! Needs `COD_DIR` at the capture's install; without it the test returns
-//! early.
+//! `G_FindTeams`, the team pick and `FinishSpawningItem` against retail on all three versions:
+//! mp_carentan with `tests/fixtures/teams/mp_carentan-teams.ent` appended to its entity lump,
+//! `probe_teams.gsc`'s `useBy`s on retail's draws up to the master's `G_Error` (cod11-items.md
+//! 14.8), and `probe_startsolid.gsc`'s items a frame at a time (14.9).
 
 use crate::server::{Server, ServerConfig};
 use std::net::SocketAddr;

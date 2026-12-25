@@ -34,7 +34,6 @@ pub struct Death {
     pub dir: [f32; 3],
 }
 
-/// One death's walk over the seats.
 #[derive(Clone, Copy, Debug)]
 pub struct Walk {
     death: Death,
@@ -90,10 +89,9 @@ pub fn step(host: &mut GameHost, cx: &mut Cx) -> Option<Callback> {
     }
 }
 
-/// `G_DamageClient` (0x4fd4b) for the probe hit, inflictor and attacker
-/// both the vehicle's attacker, no direction, the rider's origin as the
-/// point: `None` where it never reaches the callback (no `takedamage`, a
-/// tank's driver shielded from anything but his own tank).
+/// `G_DamageClient` (0x4fd4b) for the probe hit, from the vehicle's attacker with no direction.
+/// `None` where it never reaches the callback: no `takedamage`, or a tank's driver, shielded from
+/// anything but his own tank.
 fn probe_args(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -124,10 +122,9 @@ fn probe_args(
     Some(args.into_args())
 }
 
-/// The rider's health back as it was; a hit that left the padded health
-/// whole marks him shielded, and `VEH_UnlinkPlayer` searches a dismount
-/// spot for him (a blocked search leaves him seated), the rest get out in
-/// place. Then `G_SetOrigin` lifts his `r.currentOrigin` [`LIFT`] units.
+/// The rider's health back as it was. One whose padded health is whole was shielded and gets a
+/// dismount spot searched (a blocked search leaves him seated), the rest get out in place. Then
+/// `G_SetOrigin` lifts him [`LIFT`] units.
 fn finish_rider(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, health: i32) {
     let shielded = host.clients[slot].vitals.health == health + PROBE_PAD;
     host.clients[slot].vitals.health = health;
@@ -187,8 +184,8 @@ fn jolt(host: &mut GameHost, death: Death) {
     }
 }
 
-/// Every death queued outside a builtin, walked with each callback run
-/// through `run`, which starts the thread and runs it to its first `wait`.
+/// The next callback of the deaths queued outside a builtin; `None` once the
+/// current walk is done.
 pub fn drain(host: &mut GameHost, cx: &mut Cx) -> Option<Callback> {
     if host.vehicles.dying.is_empty() {
         let death = host.vehicles.deaths.first().copied()?;
@@ -205,11 +202,7 @@ mod tests {
     use crate::game::vehicle::info::{KIND_FOUR_WHEEL, VehicleInfo};
     use vcod_gsc::{Host, Vm};
 
-    /// A four-wheel's two riders: the driver's probe hurts him, so he is
-    /// put out where he sits; the passenger's does not, so he looks for a
-    /// dismount spot (none without a world) and stays seated. Each gets
-    /// his health back, padded by 10 for his own callback only
-    /// (coduo-vehicles.md 11.2).
+    /// coduo-vehicles.md 11.2. No world, so the passenger's search finds no spot.
     #[test]
     fn the_die_walk_pads_each_rider_and_puts_out_the_hurt_one() {
         let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);
@@ -270,8 +263,6 @@ mod tests {
         });
     }
 
-    /// A rider who cannot be hurt (no `takedamage`) runs no callback: the
-    /// walk goes straight on to finish him, shielded.
     #[test]
     fn a_rider_without_takedamage_runs_no_callback() {
         let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);

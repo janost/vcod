@@ -804,7 +804,6 @@ pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
         .map_err(|e| ErrorKind::Custom(e.message()))
 }
 
-/// [`link_to`] on a client.
 fn link_client(
     host: &mut GameHost,
     cx: &mut Cx,

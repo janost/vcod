@@ -1592,7 +1592,6 @@ impl Cod4Level {
         out
     }
 
-    /// The bodies the last end frame posed ([`Self::posed_bodies`]).
     pub fn end_frame_poses(&self) -> &[PosedBody4] {
         &self.rt.host.cod4().posed_bodies
     }

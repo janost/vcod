@@ -40,7 +40,6 @@ pub enum UseKind {
     },
 }
 
-/// One entry of the use list.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UseEntry {
     pub id: EntId,

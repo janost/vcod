@@ -77,10 +77,9 @@ impl GameHost {
         (state.as_deref() == Some("playing") && team != 3).then_some(team)
     }
 
-    /// `Cmd_MatchTimeout_f`. Returns the server commands in send order:
-    /// `Some(slot)` to the caller, `None` to everyone. The configstrings
-    /// and `timescale` are written here; the caller sends the configstring
-    /// updates ahead of the commands, as `trap_SetConfigstring` does.
+    /// `Cmd_MatchTimeout_f`. Returns the server commands in send order: `Some(slot)` to the caller,
+    /// `None` to everyone. The caller sends the configstring updates ahead of them, as
+    /// `trap_SetConfigstring` does.
     pub fn match_timeout(
         &mut self,
         cx: &mut Cx,
@@ -166,10 +165,8 @@ impl GameHost {
         )]
     }
 
-    /// `CheckMatchTimeout`, once a frame after the vote check: the end of a
-    /// recovery puts `timescale` back to 1 and clears the banner's count;
-    /// a timeout that ran its length out charges the caller's bank and
-    /// starts the recovery. True when it wrote a configstring.
+    /// `CheckMatchTimeout`, once a frame after the vote check: a recovery ends, or a timeout that
+    /// ran out charges the caller's bank and starts one. True when it wrote a configstring.
     pub fn check_match_timeout(&mut self, now_ms: i32) -> bool {
         let t = &mut self.timeout;
         if t.recovery_until_ms != 0 && t.recovery_until_ms < now_ms {
@@ -248,8 +245,7 @@ mod tests {
         })
     }
 
-    /// The 1.5b capture's sequence: a call, a second call refused, the
-    /// side's own timein, then the recovery ending on the clock.
+    /// The 1.5b capture's sequence.
     #[test]
     fn a_timeout_runs_as_the_15b_capture_did() {
         let mut vm = vcod_gsc::Vm::new();
@@ -308,8 +304,6 @@ mod tests {
         assert_eq!(host.cvars.get("timescale"), "1");
     }
 
-    /// A timeout left to run out charges its own side's bank, says so to
-    /// everyone and starts the recovery; the side's allowance then runs out.
     #[test]
     fn a_timeout_that_runs_out_charges_its_side() {
         let mut vm = vcod_gsc::Vm::new();

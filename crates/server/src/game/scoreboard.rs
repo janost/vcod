@@ -70,18 +70,15 @@ pub fn cod4_text(
     head(count) + &body
 }
 
-/// `b <numRows> <axis> <allies>{ <client> <score> <ping> <time> <icon>}*`,
-/// one row per online client (`docs/research/cod11-hud-protocol.md` section
-/// 3) up to [`BOARD_BYTES`]. `ping` is `-1` for a client still connecting,
-/// else capped at 999.
+/// `b <numRows> <axis> <allies>{ <client> <score> <ping> <time> <icon>}*` (cod11-hud-protocol.md
+/// 3), up to [`BOARD_BYTES`]. `ping` is `-1` for a client still connecting, else capped at 999.
 pub fn text(rows: Vec<Row>, scores: [i32; 2]) -> String {
     text_capped(rows, scores, BOARD_BYTES)
 }
 
 fn text_capped(mut rows: Vec<Row>, [axis, allies]: [i32; 2], cap: usize) -> String {
-    // `level.sortedClients[]`'s order: `CalculateRanks` lists the slots in
-    // order and glibc's `qsort` sorts them by `SortRanks` (hud protocol
-    // doc, section 3).
+    // `CalculateRanks` lists the slots in order and glibc's `qsort` sorts them by `SortRanks`
+    // (cod11-hud-protocol.md 3).
     crate::game::item::msort(&mut rows, |a, b| sort_ranks(a, b) <= 0);
     let rows = rows.iter().map(|r| {
         let ping = if r.connecting { -1 } else { r.ping.min(999) };
@@ -91,10 +88,9 @@ fn text_capped(mut rows: Vec<Row>, [axis, allies]: [i32; 2], cap: usize) -> Stri
     format!("b {count} {axis} {allies}{body}")
 }
 
-/// `SortRanks` (1.1d 0x50078, 1.5b 0x4f818, UO 0x58e44): a connecting
-/// client after anyone, two connecting ones included, which is no order,
-/// so glibc's merge puts the right run's first; spectators after the rest,
-/// among themselves by slot; then score down, deaths up, 0 on a tie.
+/// `SortRanks` (1.1d 0x50078, 1.5b 0x4f818, UO 0x58e44): a connecting client after anyone, another
+/// connecting one too, which is no order, so glibc's merge puts the right run's first; spectators
+/// after the rest, by slot.
 fn sort_ranks(a: &Row, b: &Row) -> i32 {
     use std::cmp::Ordering::*;
     if a.connecting {
@@ -123,18 +119,14 @@ pub(crate) fn built() -> u32 {
     BUILT.get()
 }
 
-/// Counts one for [`built`].
 pub(crate) fn count_build() {
     #[cfg(test)]
     BUILT.set(BUILT.get() + 1);
 }
 
 impl GameHost {
-    /// `DeathmatchScoreboardMessage` (`.so` 0x459c0) over the mirrored
-    /// roster. The score, the deaths, the team and the status icon come from
-    /// the script's own client fields, which is where every gametype writes
-    /// them; tokens 2 and 3 are the two team scores, axis before allies
-    /// (map-cycle doc, 6.3).
+    /// `DeathmatchScoreboardMessage` (0x459c0), off the script's own client fields. Tokens 2 and 3
+    /// are the team scores, axis before allies (map-cycle doc 6.3).
     pub fn scoreboard(&mut self, cx: &mut Cx) -> String {
         count_build();
         let roster: Vec<(usize, bool, i32)> = self
@@ -199,10 +191,8 @@ impl GameHost {
     }
 }
 
-/// A client's `.statusicon` as the 1-based index into `CsRange::StatusIcon`
-/// the scoreboard row carries, or 0 when there is none or it names an icon
-/// nothing precached. The client resolves `20 + n` for an `n` in `1..8`
-/// (hud protocol doc, section 3).
+/// A client's `.statusicon` as the 1-based index into `CsRange::StatusIcon`, 0 for none or one
+/// nothing precached (cod11-hud-protocol.md 3).
 pub(crate) fn status_icon_index(
     configstrings: &[String],
     layout: &vcod_common::net::protocol::CsLayout,
@@ -232,9 +222,6 @@ mod tests {
         }
     }
 
-    /// `SortRanks` puts a connecting client after anyone, another
-    /// connecting one too, so glibc's merge takes the right run first and
-    /// connecting clients come out against slot order; spectators keep it.
     #[test]
     fn connecting_clients_sort_as_glibc_merges_them() {
         let mut rows: Vec<Row> = (0..6).map(|s| row(s, 0)).collect();
@@ -252,8 +239,7 @@ mod tests {
         assert_eq!(slots, ["5", "3", "4", "2", "1", "0"]);
     }
 
-    /// Every game's board stops at its last whole row and counts the rows
-    /// it wrote (1.1 `game_mp_x86.dll` 0x2001d21c, CoD2 Mac 0x1a4f98).
+    /// 1.1 `game_mp_x86.dll` 0x2001d21c, CoD2 Mac 0x1a4f98.
     #[test]
     fn a_board_stops_at_its_last_whole_row() {
         // Each row " <slot> 1000000000000 50 0 0" is 26 or 27 bytes.

@@ -258,7 +258,6 @@ impl Loadout {
         bit(&self.weapons, w)
     }
 
-    /// The weapons held whose reserve is ammo slot `slot`.
     fn held_on<'a>(
         &'a self,
         t: &'a Cod4Weapons,

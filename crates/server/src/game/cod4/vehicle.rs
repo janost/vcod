@@ -151,7 +151,6 @@ impl VehInfo {
     }
 }
 
-/// Where `setTurretTargetEnt` or `setTurretTargetVec` points the gun.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TurretTarget {
     Ent(EntId, Vec3),

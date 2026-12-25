@@ -9,16 +9,9 @@ use vcod_common::bsp::{field_value, spawn_string};
 use vcod_common::x87::angles_to_axis;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
-/// The `spawns` table at 0x7eb30, dumped by `tools/re/dump_builtins.py`.
-/// A classname here gets an engine spawn function in retail; one that is not
-/// takes `G_CallSpawn`'s fourth case and becomes a live, script-visible
-/// entity, which is what keeps the gametype spawn markers alive.
-///
-/// Of the `SP_` functions, vcod reproduces whether one frees the entity it
-/// was handed (`SPAWN_FREES`), the trigger, script entity, item and turret
-/// ones, `func_bobbing`/`func_pendulum` (`crate::game::mover::spawn_sine`)
-/// and `func_door`, `func_door_rotating`, `func_rotating`
-/// (`crate::game::mover::door::spawn`).
+/// The `spawns` table at 0x7eb30, dumped by `tools/re/dump_builtins.py`. A classname not in it
+/// becomes a live, script-visible entity all the same, which keeps the gametype spawn markers
+/// alive.
 pub const SPAWN_CLASSNAMES: &[&str] = &[
     "info_null",
     "info_notnull",
@@ -49,33 +42,20 @@ pub const SPAWN_CLASSNAMES: &[&str] = &[
     "script_origin",
 ];
 
-/// The five `spawns` classnames whose `SP_` function is nothing but
-/// `G_FreeEntity(self)`, so the block leaves no live entity behind. Four
-/// distinct functions cover them: `SP_info_null` 0x531cc (`info_null` and
-/// `func_group`), `SP_light` 0x53204, `SP_misc_model` 0x53224 and
-/// `SP_corona` 0x53274, each a single unconditional call.
-/// docs/research/cod11-gsc-object-model.md section 13 has the evidence and
-/// the live per-classname counts.
+/// The `spawns` classnames whose `SP_` function only frees the entity (`SP_info_null` 0x531cc,
+/// `SP_light` 0x53204, `SP_misc_model` 0x53224, `SP_corona` 0x53274; object model doc 13).
 pub const SPAWN_FREES: &[&str] = &["info_null", "func_group", "light", "misc_model", "corona"];
 
-/// One object per entity block with a classname, in lump order, then
-/// `G_CallSpawn`'s third case: a classname whose `SP_` function frees is
-/// spawned, keyed and freed again, and `G_Spawn` hands the slot straight
-/// back out. The net effect is that such a block consumes no entity number,
-/// which is what makes vcod's numbers retail's numbers.
-///
-/// The classname match is `strcmp` in retail, so it is case-sensitive here
-/// too, unlike the key names `parse_field` folds.
+/// Spawns every block after worldspawn in lump order (object model doc 7). A block whose `SP_`
+/// function frees takes no entity number, which keeps vcod's numbers retail's. The classname match
+/// is case-sensitive.
 pub fn spawn_entities_from_string(
     host: &mut GameHost,
     cx: &mut Cx,
     entities: &str,
 ) -> Result<(), ErrorKind> {
-    // `G_ParseSpawnVars` keeps each block's pairs in lump order and
-    // `G_CallSpawn` applies them in that order (object-model doc 7), so
-    // the keys go on in `pairs` order. A spawn function's own read is
-    // `G_SpawnString`'s (`spawn_string`: strcmp, the first copy); one of an
-    // entity field the pass set is `field_value` (folded, the last copy).
+    // Keys go on in lump order (object model doc 7). A spawn function's own read is `spawn_string`
+    // (strcmp, the first copy), one of an entity field `field_value` (folded, the last copy).
     let mut blocks = vcod_common::bsp::entity_block_pairs(entities).into_iter();
     let world = blocks
         .next()
@@ -84,8 +64,7 @@ pub fn spawn_entities_from_string(
     if !spawn_string(&world, "classname").is_some_and(|c| c.eq_ignore_ascii_case("worldspawn")) {
         return Err(ErrorKind::BadType("first entity block is not worldspawn"));
     }
-    // `SP_worldspawn` (0x61cec) writes 2, the start time, 3, 4 (the
-    // `message` key, 0x61dcc), `g_motd` (0x61dde), `g_gravity` (0x61e0a)
+    // `SP_worldspawn` (0x61cec) writes 2, the start time, 3, 4 (`message`), `g_motd`, `g_gravity`
     // and 11, in that order.
     let layout = host.allocators.layout();
     // CoD2's `SP_worldspawn` (0x811b56a) opens with configstring 2, `cod`
@@ -247,9 +226,8 @@ pub fn spawn_entities_from_string(
             world.collision.set_model_entity(n, id.0);
             // A restart puts a mover's brushes back where the map has them.
             world.collision.reset_model_pose(n);
-            // A restart links what the last round deleted again (a bas
-            // base's walls). A collmap never links; its vehicle carries
-            // the brushes.
+            // A restart links what the last round deleted again. A collmap never links: its vehicle
+            // carries the brushes.
             world
                 .collision
                 .set_model_linked(n, classname != "script_vehicle_collmap");
@@ -260,10 +238,8 @@ pub fn spawn_entities_from_string(
     Ok(())
 }
 
-/// `spawnDuplicate`'s `G_CallSpawn` on restored spawn vars (game.mp.uo
-/// 0x6e2c4): a fresh entity keyed from `vars`, spawned as the level
-/// spawns, after load. Only a vehicle keeps its vars, so only a vehicle
-/// comes back out.
+/// `spawnDuplicate`'s `G_CallSpawn` on restored spawn vars (game.mp.uo 0x6e2c4): spawned as the
+/// level spawns, after load. Only a vehicle keeps its vars.
 pub fn spawn_from_vars(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -294,10 +270,9 @@ fn brush_shape(host: &GameHost, block: &[(String, String)]) -> ([f32; 3], [f32; 
         .unwrap_or(([0.0; 3], [0.0; 3]))
 }
 
-/// `SP_script_brushmodel` (0x60fb8): the brush-model setter's link, then
-/// contents 1 and a link; `SP_script_model` (0x60ff4): contents 0x2080 and a
-/// link, filed under its model's bounds. A `script_origin` writes contents 0
-/// (0x61047) and so never enters the tree.
+/// `SP_script_brushmodel` (0x60fb8): contents 1 and a link. `SP_script_model` (0x60ff4): contents
+/// 0x2080 and a link, filed under its model's bounds. A `script_origin` has contents 0 and never
+/// enters the tree.
 pub fn link_script_entity(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -335,7 +310,6 @@ pub fn link_script_entity(
 /// and `solid` puts back.
 pub const CONTENTS_SCRIPT_BRUSHMODEL: i32 = 1;
 
-/// `SP_script_model`'s contents and link, from the map or a script `spawn`.
 pub fn link_script_model(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     use crate::game::entity::{LinkKind, LinkShape};
     let shape = LinkShape {
@@ -375,27 +349,17 @@ fn worldspawn_northyaw(world: &[(String, String)]) -> String {
     }
 }
 
-/// `SP_trigger_hurt` (0x64ef8): the `sound` key, `world_hurt_me` when it is
-/// absent (cod11-gsc-object-model.md 19). An empty key is kept, unlike
-/// `northyaw`'s: no empty check was seen and no stock map has one, so that
-/// branch is unmeasured.
+/// `SP_trigger_hurt` (0x64ef8): the `sound` key, `world_hurt_me` when it is absent (object model
+/// doc 19). An empty key is kept; retail's answer to one is not measured.
 fn trigger_hurt_sound(block: &[(String, String)]) -> String {
     spawn_string(block, "sound")
         .unwrap_or("world_hurt_me")
         .to_string()
 }
 
-/// A trigger's shape is its submodel's (`"model" "*N"`): the box for the
-/// cheap reject and the model number the exact test takes its brushes from,
-/// and its `wait` key is seconds on the wire. A trigger with no
-/// brush model, or one naming a model the BSP has no bounds for, is registered
-/// with a zero box and no model: it then touches nothing, which is what
-/// retail's unset `r.mins`/`r.maxs` do.
-///
-/// A `trigger_hurt` takes no `wait`: its cadence, damage and damage flags
-/// come from its `dmg` and `spawnflags` fields at each touch, which
-/// `Triggers::register_hurt` documents; it keeps its sound alias, `START_OFF`
-/// and `life`.
+/// A trigger's row off its submodel and keys, the `wait` key in seconds. With no brush model it has
+/// a zero box and touches nothing. A `trigger_hurt`'s cadence and damage are read at each touch
+/// ([`Triggers::arm_hurt`](crate::game::trigger::Triggers::arm_hurt)).
 fn register_trigger(
     host: &mut GameHost,
     block: &[(String, String)],
@@ -452,11 +416,9 @@ fn register_trigger(
     host.triggers.register(id, kind, shape, wait_ms);
 }
 
-/// A CoD2 `trigger_radius` or `trigger_disk`'s box and radius off its
-/// `radius` and `height` keys (`SP_trigger_radius` 0x811c6e0,
-/// `SP_trigger_disk` 0x811c880, VERIFIED; [`crate::game::trigger::Round`]).
-/// A missing key is retail's `Com_Error`, which fails the load. `None` for
-/// any other classname or game.
+/// A CoD2 `trigger_radius` or `trigger_disk`'s box and radius (`SP_trigger_radius` 0x811c6e0,
+/// `SP_trigger_disk` 0x811c880; [`crate::game::trigger::Round`]). A missing key fails the load, as
+/// on retail.
 fn round_trigger(
     host: &GameHost,
     block: &[(String, String)],
@@ -499,14 +461,8 @@ fn round_trigger(
     Ok(Some((shape, crate::game::trigger::Round { radius: r })))
 }
 
-/// `G_SpawnTurret` (0x52c84): the `loopFireSound` and `stopFireSound`
-/// aliases of the `weaponinfo` weapon file, the name `spawn_item_name`
-/// resolved (cod11-gsc-object-model.md 19).
-///
-/// CoD2's `G_SpawnTurret` (0x810c6b2) indexes four, the weapon def's words
-/// at 0xb0..0xbc: `loopFireSound`, `loopFireSoundPlayer`, `stopFireSound`,
-/// `stopFireSoundPlayer`, as mp_toujane's 591..594 read live
-/// (cod2-protocol.md 15.3, cod2-turrets.md 2).
+/// `G_SpawnTurret`'s sound aliases off the `weaponinfo` weapon file, in its order: two on CoD1
+/// (0x52c84; object model doc 19), four on CoD2 (0x810c6b2; cod2-turrets.md 2).
 fn turret_sound_aliases(
     fs: Option<&dyn vcod_common::asset_source::AssetSource>,
     weaponinfo: &str,
@@ -552,13 +508,8 @@ fn turret_def(
     crate::game::turret::TurretDef::parse(&String::from_utf8_lossy(&bytes))
 }
 
-/// The `leftarc`/`rightarc`/`toparc`/`bottomarc`/`damage` spawn keys off the
-/// entity's raw BSP pairs, matched as `G_SpawnFloat`/`G_SpawnInt` match a
-/// key name: `G_SpawnString` (1.1d 0x61390, CoD2 0x80f415e) `strcmp`s the
-/// pairs in lump order and takes the first. None of the five reaches
-/// script: neither `fields::ENTITY_FIELDS` nor `radiant/keys.txt` names
-/// any of them (docs/dev/traps.md, "Script", "A BSP key reaches script"),
-/// so they are read here rather than through `host.get_field`.
+/// The arc and `damage` spawn keys off the raw BSP pairs, the first copy of each (`G_SpawnString`,
+/// 1.1d 0x61390, CoD2 0x80f415e). Script never sees them, so `host.get_field` cannot.
 fn turret_keys(pairs: &[(String, String)]) -> crate::game::turret::TurretKeys {
     let f = |key: &str| -> Option<f32> { spawn_string(pairs, key).map(atof) };
     crate::game::turret::TurretKeys {
@@ -579,13 +530,8 @@ fn register_sound_alias(host: &mut GameHost, name: String) {
     }
 }
 
-/// A placed weapon's `bg_itemlist` classname (its weapon file's
-/// `radiantName`) and the weapon it names. 1.1's rows are all 23 weapons with
-/// a non-empty `radiantName`; a table, since four are no transform of the
-/// file name (cod11-gsc-object-model.md 17).
-///
-/// United Offensive's own weapons follow, read the same way from UO's
-/// `weapons/mp/` (pakuo*): a name 1.1's `Defs` lacks finds no item there.
+/// A placed weapon's `radiantName` and the weapon it names, 1.1's 23, then UO's own. A table, since
+/// four are no transform of the file name (object model doc 17).
 const RADIANT_NAMES: &[(&str, &str)] = &[
     ("mpweapon_bar", "bar_mp"),
     ("mpweapon_bren", "bren_mp"),
@@ -627,20 +573,9 @@ const RADIANT_NAMES: &[(&str, &str)] = &[
     ("mpweapon_webley", "webley_mp"),
 ];
 
-/// CoD2's and CoD4's placement, at the spawn (CoD1's is
-/// [`finish_spawning_item`]). `FinishSpawningItem` (0x4e284) traces the
-/// item straight down from where Radiant put it and sets its origin to where that trace ends, so a placed
-/// weapon rests on the floor rather than at the mapper's z. VERIFIED from the
-/// module: the trace box is (-1, -1, -1) to (1, 1, 1) (rodata `0x74dac`), the
-/// drop is 4096 units (`0x74db4`), and the endpoint is passed to `G_SetOrigin`
-/// with nothing added, so the item rests one unit clear of the floor because
-/// its box does. A `spawnflags & 1` item is suspended and keeps its origin;
-/// neither gate map has one.
-///
-/// Skipped for a turret, which goes through `G_SpawnTurret` instead. A drop
-/// and a script `spawn` of an item fall through `G_RunItem` instead
-/// (`crate::game::item::run_items`). `weapon` adds the 90 degrees of roll a
-/// weapon row takes (docs/research/cod11-items.md section 9).
+/// CoD2's and CoD4's placement, at the spawn (CoD1's is [`finish_spawning_item`]): traced 4096
+/// down, the item rests one unit clear of the floor because its box does (`FinishSpawningItem`
+/// 0x4e284). `weapon` adds 90 degrees of roll (items doc 9).
 pub fn drop_item_to_floor(host: &mut GameHost, cx: &mut Cx, id: EntId, weapon: bool) {
     const DROP: f32 = 4096.0;
     const R: f32 = 1.0;
@@ -658,9 +593,7 @@ pub fn drop_item_to_floor(host: &mut GameHost, cx: &mut Cx, id: EntId, weapon: b
         [-R, -R, -R].into(),
         [R, R, R].into(),
     );
-    // A trace that starts inside geometry lands nowhere useful; retail
-    // retries once and then complains. An item ours cannot place keeps the
-    // origin the mapper gave it rather than moving to a meaningless endpoint.
+    // Retail retries once and then complains; an item ours cannot place keeps the mapper's origin.
     if tr.startsolid || tr.allsolid {
         return;
     }
@@ -688,13 +621,9 @@ const RETRY_DROP: f32 = 15.0;
 /// (`level.time + 200`, 0x4e7dc).
 pub const FINISH_SPAWNING_MS: i32 = 200;
 
-/// CoD1's `FinishSpawningItem` (1.1d 0x4e284), a map item's think: a
-/// `spawnflags & 1` item stays where Radiant put it, `groundEntityNum` 0;
-/// any other traces its own box ([`crate::game::item::bounds`]) as a
-/// capsule 4096 down under mask 0x411, again from 15 lower when that starts
-/// solid, and rests at the end of the first that does not, grounded on
-/// what it hit, a weapon rolled 90. Then the link. One that starts solid
-/// twice is printed and freed instead (cod11-items.md 14.9).
+/// CoD1's `FinishSpawningItem` (1.1d 0x4e284; items doc 14.9), a map item's think: suspended under
+/// `spawnflags & 1`, else dropped to the floor, from 15 lower when that starts solid. One that
+/// starts solid twice is printed and freed.
 pub fn finish_spawning_item(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     const DROP: f32 = 4096.0;
     let Some(index) = host.ents.get(id).and_then(|e| e.item).map(|i| i.index) else {
@@ -772,17 +701,9 @@ pub(crate) fn is_weapon_row(defs: &crate::defs::Defs, row: usize) -> bool {
     )
 }
 
-/// The barrel pitch an unmanned turret comes to rest at, for
-/// `TurretRecord::new`'s `rest_pitch`/`angles2[0]` seed. Retail's
-/// `turret_think_init` (0x5268c) finds it by swinging the stock down in -3
-/// degree steps until the segment from `tag_aim` to it hits the world; the
-/// evidence is in `docs/protocol-1.1.md`, "A turret's `angles2[0]` is where
-/// its barrel came to rest".
-///
-/// Two divergences, both bounded: the 10-degrees-a-frame walk retail takes
-/// toward the pitch is not modelled, so a turret here is settled from map
-/// load, and the ray stops on SOLID where retail's mask is 0x11. Neither
-/// moves either carentan turret off retail's value.
+/// Where an unmanned barrel comes to rest: `turret_think_init` (0x5268c) swings the stock down by 3
+/// degrees until it meets the world (protocol-1.1.md, "A turret's `angles2[0]` is where its barrel
+/// came to rest"). The ray stops on SOLID, retail's mask is 0x11.
 fn settle_turret_pitch(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -800,18 +721,15 @@ fn settle_turret_pitch(
         return DEFAULT_TURRET_PITCH;
     };
     let tag = |n: &str| bones.iter().find(|b| b.name == n).map(|b| b.pos);
-    // A model missing either tag keeps the seed: `turret_think_init` returns
-    // before the sweep when either lookup fails.
+    // `turret_think_init` returns before the sweep when either lookup fails.
     let (Some(aim), Some(butt)) = (tag("tag_aim"), tag("tag_butt")) else {
         return DEFAULT_TURRET_PITCH;
     };
     sweep_rest_pitch(&world.collision, origin, angles, aim, butt)
 }
 
-/// A turret's `model` as a model name. The key is the pak path;
-/// `model::load_bones` wants the name. UO's mp_foy spells it
-/// `xmodel\mg42_bipod`; Q3's `FS_HashFileName` folds `\` into `/`, so
-/// retail finds it (INFERRED).
+/// A turret's `model` as a model name. The key is the pak path, which UO's mp_foy spells
+/// `xmodel\mg42_bipod`: Q3's `FS_HashFileName` folds `\` into `/`.
 fn turret_model(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<String> {
     let model_at = cx.intern_folded("model");
     let Value::String(model) = host.get_field(cx, id, model_at) else {
@@ -858,8 +776,7 @@ fn turret_bones(
         .ok()
 }
 
-/// `G_SpawnTurret`'s seed (rodata `0x75a10`), which a sweep that hits nothing
-/// leaves in place.
+/// `G_SpawnTurret`'s seed (0x75a10), which a sweep that hits nothing leaves in place.
 const DEFAULT_TURRET_PITCH: f32 = -90.0;
 
 /// The sweep itself, geometry only: the first of 31 steps of -3 degrees whose
@@ -897,15 +814,8 @@ pub(crate) fn transform(v: glam::Vec3, axis: &[glam::Vec3; 3]) -> glam::Vec3 {
     axis[0] * v.x + axis[1] * v.y + axis[2] * v.z
 }
 
-/// The item's angles once it has landed: retail lies it on the surface it
-/// dropped onto rather than keeping the mapper's.
-///
-/// Read out of `FinishSpawningItem` (0x4e284): the surface normal is the new
-/// up, `AngleVectors` of the Radiant angles gives a reference forward (so the
-/// mapper's yaw survives and the mapper's roll does not), two cross products
-/// orthogonalise that forward against the normal, and `AxisToAngles` turns the
-/// axis into angles. Then 90 degrees of roll (rodata `0x74dbc`) for an item
-/// whose `bg_itemlist` type is 1, which every placeable weapon is.
+/// A landed item's angles (`FinishSpawningItem` 0x4e284; items doc 14): the surface normal is the
+/// new up, the mapper's yaw survives and his roll does not. Then 90 degrees of roll for a weapon.
 pub fn align_to_surface(radiant: [f32; 3], normal: [f32; 3], weapon: bool) -> [f32; 3] {
     const WEAPON_ROLL: f32 = 90.0;
     let up = normal;
@@ -942,10 +852,8 @@ pub(crate) fn angle_forward(angles: [f32; 3]) -> [f32; 3] {
     [cp * cy, cp * sy, -sp]
 }
 
-/// `AxisToAngles` (0x3c808). Yaw and pitch come off the forward axis, roll off
-/// the right axis once it has been rotated back through both. The constants
-/// are the module's: 180 over pi, 360 for the wrap, and 90/270 for an axis
-/// pointing straight up (rodata `0x7293c`, `0x72940`, `0x72958`).
+/// `AxisToAngles` (0x3c808): yaw and pitch off the forward axis, roll off the right one once it has
+/// been rotated back through both.
 pub(crate) fn axis_to_angles(axis: [[f32; 3]; 3]) -> [f32; 3] {
     let [fwd, right, _up] = axis;
     let (pitch, yaw);
@@ -956,9 +864,8 @@ pub(crate) fn axis_to_angles(axis: [[f32; 3]; 3]) -> [f32; 3] {
         pitch = if fwd[2] > 90.0 { 270.0 } else { 90.0 };
         return [pitch, yaw, 0.0];
     }
-    // `fpatan` and the scaling run on the x87 stack; each angle is rounded
-    // to a float once, after the divide by pi, and the length before its
-    // `fpatan` (0x3c869..0x3c8c9). The f32 path is a last bit off.
+    // `fpatan` and the scaling run on the x87 stack; each angle is stored once, after the divide by
+    // pi, and the length before its `fpatan`. The f32 path is a last bit off.
     let degrees = |y: f32, x: f32, scale: f64| {
         ((f64::from(y).atan2(f64::from(x)) * scale) / std::f64::consts::PI) as f32
     };
@@ -975,16 +882,11 @@ pub(crate) fn axis_to_angles(axis: [[f32; 3]; 3]) -> [f32; 3] {
     yaw = y;
     pitch = p;
 
-    // Roll: rotate `right` back through yaw and pitch, then read the pitch of
-    // what is left. Unlike yaw and pitch it is not wrapped into [0, 360): the
-    // module picks a sign from the rotated y and from the raw angle
-    // (rodata `0x7296c`, `0x72970`), which is what leaves a negative roll
-    // negative and keeps `+90` for a weapon inside one turn.
+    // Not wrapped into [0, 360), unlike yaw and pitch: a negative roll stays negative.
     let (sy, cy) = (-yaw).to_radians().sin_cos();
     let (x, ry) = (right[0] * cy - right[1] * sy, right[0] * sy + right[1] * cy);
-    // Right-handed about +y by -pitch, which is what takes the forward axis
-    // back to the horizon. The opposite turn reads the roll off by up to a
-    // quarter degree on a tilted landing (docs/research/cod11-items.md 14).
+    // By -pitch, right-handed about +y; the opposite turn is up to a quarter degree off on a tilted
+    // landing (items doc 14).
     let (sp, cp) = (-pitch).to_radians().sin_cos();
     let (rx, rz) = (x * cp + right[2] * sp, right[2] * cp - x * sp);
     if ry == 0.0 && rz == 0.0 {
@@ -1002,11 +904,8 @@ pub(crate) fn axis_to_angles(axis: [[f32; 3]; 3]) -> [f32; 3] {
     [pitch, yaw, roll]
 }
 
-/// The Radiant classname that places a weapon, the reverse of
-/// [`radiant_weapon`]. A dropped weapon's entity carries it as its
-/// classname, which is what script reads off a retail drop
-/// (docs/research/cod11-items.md 12.6). `None`
-/// for the weapons no map can place, which is most of the pistols and every
+/// The Radiant classname that places a weapon, the reverse of [`radiant_weapon`]; script reads it
+/// off a drop (items doc 12.6). `None` for the weapons no map can place: most pistols and every
 /// mounted MG.
 pub fn radiant_name(weapon: &str) -> Option<&'static str> {
     RADIANT_NAMES
@@ -1024,31 +923,9 @@ pub fn radiant_weapon(classname: &str) -> Option<&'static str> {
         .map(|(_, weapon)| *weapon)
 }
 
-/// The item a spawned entity registers, if any: `G_CallSpawn`'s second
-/// case, before `spawns` (section 17 of the object model doc): a classname
-/// matched against `bg_itemlist` calls `G_SpawnItem` -> `RegisterItem`
-/// straight after the entity is built, before any script runs, and neither
-/// function frees the entity, so a later script `delete()` still finds it.
-///
-/// An item's classname goes through `items::classname_index`: a placed
-/// weapon's is looked up in `RADIANT_NAMES`, the five compiled-in rows
-/// (`item_health` and its siblings) match by name. Both gate
-/// maps place `mpweapon_fg42`/`mpweapon_panzerfaust` entities that
-/// `_teams.gsc`'s `restrictPlacedWeapons` later deletes by that same
-/// classname (VERIFIED, read from the shipped BSPs and script).
-///
-/// `misc_mg42`/`misc_turret` reach `RegisterItem` too, through their own
-/// `SP_turret` (0x533b0, section 8) rather than `bg_itemlist`: the item
-/// name is their `weaponinfo` key's value directly, no lookup needed
-/// (VERIFIED: mp_carentan's two mounted mg42s carry
-/// `"weaponinfo" "mg42_bipod_stand_mp"` in the shipped BSP).
-///
-/// One divergence, on section 17's reading of `SP_turret`'s branches: a
-/// `misc_mg42`/`misc_turret` with no `weaponinfo` key takes retail's
-/// `Com_Error` ("no weaponinfo specified for turret") and fails the map
-/// load, where we return `None` and spawn the entity without an item. No
-/// stock map has one, so the two differ only on a broken BSP, which ours
-/// loads and retail does not.
+/// The item a block registers before any script runs (object model doc 17): a `bg_itemlist`
+/// classname's, or a gun's `weaponinfo` through `SP_turret` (0x533b0). A gun without the key is
+/// fatal on retail; here it is no item.
 fn spawn_item_name(
     host: &GameHost,
     pairs: &[(String, String)],
@@ -1070,12 +947,8 @@ fn spawn_item_name(
     None
 }
 
-/// What a spawned entity registers. `row` carries which of the two paths
-/// above matched: the `bg_itemlist` row `G_SpawnItem` makes the entity an
-/// item of, or `None` for `SP_turret`, the one that also registers sound
-/// aliases. Deciding that at the call site would mean repeating the
-/// classname test, and a third turret classname added to one copy and not
-/// the other would silently lose the aliases.
+/// What a spawned entity registers. `row`: the `bg_itemlist` row, `None` for a gun, which also
+/// registers sound aliases.
 struct SpawnItem {
     name: String,
     row: Option<usize>,
@@ -1105,11 +978,8 @@ fn parse_field(host: &mut GameHost, cx: &mut Cx, id: EntId, key: &str, raw: &str
         return;
     }
     if ty == FieldType::ModelIndex && !raw.is_empty() {
-        // `G_ParseField`'s type-8 branch (call at 0x61505) indexes the name
-        // and stores the byte at `gentity_t+0x175`; we keep the name as the
-        // storage, so only the slot allocation is reproduced here. An empty
-        // name is index 0 and takes no slot (`G_ModelIndex`, UO 0x77b37):
-        // mp_foy's `"model" ""` effect origins.
+        // `G_ParseField` (0x61505) stores the index; the name is the storage here, so only the slot
+        // is taken. An empty name is index 0 and takes none (`G_ModelIndex`, UO 0x77b37).
         if let Err(e) = host
             .allocators
             .index(&mut host.configstrings, CsRange::Model, raw)
@@ -1155,20 +1025,15 @@ fn scan_vector(raw: &str) -> [f32; 3] {
     out
 }
 
-/// The string-to-value conversions `G_ParseField` performs, one per field
-/// type. `sscanf("%f %f %f")` for a vector, `strtol` for an int, `strtod`
-/// for a float, an interned string otherwise. `strtol` reads what number
-/// leads the string and 0 for none: mp_foy's `"script_idnumber" "foo"`
-/// reads 0 on retail UO (`client-probes/probe_spawnint`), and `bas.gsc`
-/// deletes a breached base's walls on `isdefined` of it.
+/// `G_ParseField`'s conversions, one per field type. `strtol` reads 0 for a text with no leading
+/// number, as mp_foy's `"script_idnumber" "foo"` does on retail UO
+/// (`client-probes/probe_spawnint`).
 pub(crate) fn convert(cx: &mut Cx, ty: FieldType, raw: &str) -> Option<Value> {
     Some(match ty {
         FieldType::Int => Value::Int(atoi(raw)),
         FieldType::Float => Value::Float(atof(raw)),
         FieldType::Vector | FieldType::YawVector => Value::Vector(scan_vector(raw)),
-        // A model name is stored as a model index in retail and read back
-        // through `G_ModelName`; here the string is the storage and the
-        // index is allocated on demand by `setModel`.
+        // A model name is the storage here; `setModel` allocates the index on demand.
         FieldType::CString | FieldType::IString | FieldType::ModelIndex => {
             Value::String(cx.intern_exact(raw))
         }
@@ -1178,10 +1043,8 @@ pub(crate) fn convert(cx: &mut Cx, ty: FieldType, raw: &str) -> Option<Value> {
     })
 }
 
-/// `G_SpawnTurret` on `id` for the turret weapon `weaponinfo`: the map
-/// load's `SP_turret` with the entity's spawn keys, or CoD2's
-/// `spawnTurret` builtin (lnxded 0x811138c) with none, whose spawn vars are
-/// not valid there (cod2-turrets.md 2).
+/// `G_SpawnTurret` on `id` for the turret weapon `weaponinfo`: `SP_turret` with the entity's spawn
+/// keys, or CoD2's `spawnTurret` builtin (0x811138c) with none (cod2-turrets.md 2).
 pub(crate) fn spawn_turret(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -1210,9 +1073,7 @@ pub(crate) fn spawn_turret(
         return Ok(());
     };
     if host.turrets.len() >= MAX_TURRETS {
-        // Retail's `Com_Error` here is fatal
-        // (`docs/research/cod11-turrets.md`'s turret record table); we log
-        // and spawn no record.
+        // Retail's `Com_Error` here is fatal (turrets doc, the record table).
         log::error!("G_SpawnTurret: max number of turrets ({MAX_TURRETS}) exceeded");
         return Ok(());
     }
@@ -1281,8 +1142,6 @@ mod tests {
     use crate::items::Items;
     use vcod_gsc::{EntId, Host, Value};
 
-    /// A vector key reads as `sscanf("%f %f %f")` does: the components
-    /// it read stand, the rest are 0 (BUG-138).
     #[test]
     fn a_short_vector_key_keeps_what_it_read() {
         use crate::game::fields::FieldType;
@@ -1296,11 +1155,8 @@ mod tests {
         });
     }
 
-    /// The sweep stops at the first -3 degree step whose barrel-to-stock
-    /// segment reaches the floor. A stock 40 units behind the aim tag and 16
-    /// units up clears a floor at z = 0 until sin(pitch) <= -0.4, which is
-    /// -23.6 degrees, so the first step that hits is -24. Runs without the
-    /// paks, unlike the carentan values the entity gate checks.
+    /// 40 behind the aim tag and 16 up, the stock clears z = 0 until sin(pitch) <= -0.4, -23.6
+    /// degrees.
     #[test]
     fn the_rest_pitch_is_the_first_step_whose_stock_reaches_the_floor() {
         let world = vcod_common::collision::test_world(&[]);
@@ -1315,8 +1171,6 @@ mod tests {
         }
     }
 
-    /// Nothing under the gun: the sweep runs out and leaves `G_SpawnTurret`'s
-    /// seed.
     #[test]
     fn a_sweep_that_hits_nothing_keeps_the_spawn_seed() {
         let world = vcod_common::collision::test_world(&[]);
@@ -1328,10 +1182,8 @@ mod tests {
         );
     }
 
-    /// `G_CallSpawn`'s fourth case: a classname in neither the item list nor
-    /// `spawns` still produces a live entity with its keys applied. That is why
-    /// `mp_deathmatch_spawn` survives for `_spawnlogic.gsc` to find
-    /// (docs/research/cod11-gsc-object-model.md section 7).
+    /// `G_CallSpawn`'s fourth case (object model doc 7): `_spawnlogic.gsc` looks for
+    /// `mp_deathmatch_spawn`.
     #[test]
     fn an_unknown_classname_still_spawns_a_live_entity() {
         let (mut vm, mut host) = fixture();
@@ -1357,8 +1209,6 @@ mod tests {
         });
     }
 
-    /// `G_DObjUpdate` gives a map item and a `script_model` with a model an
-    /// object at the spawn; a `script_model` with none gets none.
     #[test]
     fn a_map_item_and_a_modelled_script_model_have_objects_from_the_spawn() {
         let (mut vm, mut host) = fixture();
@@ -1378,8 +1228,7 @@ mod tests {
         assert_eq!(reached, [true, false, true]);
     }
 
-    /// A key that is neither an engine field nor a radiant key is dropped at
-    /// load and script never sees it, which is `G_ParseField`'s third case.
+    /// `G_ParseField`'s third case.
     #[test]
     fn an_unknown_key_is_dropped_not_stashed() {
         let (mut vm, mut host) = fixture();
@@ -1401,8 +1250,6 @@ mod tests {
         });
     }
 
-    /// A radiant key carries its declared type through the conversion, so
-    /// `script_exploder` reads as an int and `script_noteworthy` as a string.
     #[test]
     fn radiant_keys_convert_by_their_declared_type() {
         let (mut vm, mut host) = fixture();
@@ -1430,9 +1277,7 @@ mod tests {
         });
     }
 
-    /// An int key whose value spells no number reads 0, as `strtol` leaves
-    /// it: mp_foy's base walls carry `"script_idnumber" "foo"`, and retail
-    /// UO reads `isdefined` and 0 there (`client-probes/probe_spawnint`).
+    /// mp_foy's base walls; retail UO reads `isdefined` and 0 (`client-probes/probe_spawnint`).
     #[test]
     fn an_int_key_that_spells_no_number_reads_zero() {
         let (mut vm, mut host) = fixture();
@@ -1454,8 +1299,6 @@ mod tests {
         });
     }
 
-    /// The first block must be worldspawn and does not consume an entity
-    /// number; the map's entities start at 72 in lump order.
     #[test]
     fn worldspawn_is_first_and_consumes_no_number() {
         let (mut vm, mut host) = fixture();
@@ -1473,7 +1316,6 @@ mod tests {
         });
     }
 
-    /// A first block that is not worldspawn is a hard error, matching
     /// `G_SpawnEntitiesFromString`'s `G_Error`.
     #[test]
     fn a_missing_worldspawn_is_an_error() {
@@ -1490,10 +1332,7 @@ mod tests {
         });
     }
 
-    /// A trace that ends on a `script_brushmodel`'s brushes reports the
-    /// entity the map load spawned for it, which is what a player standing
-    /// there carries as `groundEntityNum`: carentan's bombzone clip is 177 on
-    /// retail's wire (docs/research/cod11-gsc-object-model.md, 23.2).
+    /// carentan's bombzone clip is 177 on retail's wire (object model doc 23.2).
     #[test]
     fn a_brush_model_names_its_entity_to_the_clip() {
         let lump = "{\n\"classname\" \"worldspawn\"\n}\n\
@@ -1531,8 +1370,6 @@ mod tests {
         assert_eq!(down(0.0), crate::game::entity::ENTITYNUM_WORLD);
     }
 
-    /// A map-placed `item_health` is `G_SpawnItem`'s too: it becomes an item
-    /// of row 68, not a bare entity.
     #[test]
     fn a_placed_item_health_is_an_item_of_row_sixty_eight() {
         let (mut vm, mut host) = fixture();
@@ -1546,11 +1383,7 @@ mod tests {
         assert!(!item.dropped);
     }
 
-    /// Pins the exact bit: `fg42_mp` is configstring 7 index 6, and
-    /// `RegisterItem`'s alt-fire link sets `fg42_semi_mp` (index 7) along
-    /// with it, so nibble 1 (bits 4-7) comes out `0b1100` = `c`. A wrong
-    /// item index would still flip `assert_ne`'s inequality but land on the
-    /// wrong character here.
+    /// `fg42_mp` is index 6 and `fg42_semi_mp` 7, so nibble 1 is `c`.
     #[test]
     fn a_placed_fg42_sets_its_own_bit_and_its_alt_fires() {
         let (mut vm, mut host) = fixture();
@@ -1562,9 +1395,7 @@ mod tests {
         assert_eq!(host.items.bitstring().chars().nth(1), Some('c'));
     }
 
-    /// `misc_mg42`/`misc_turret` reach `RegisterItem` through `SP_turret`
-    /// instead of `bg_itemlist`: the item comes from the `weaponinfo` key,
-    /// not the classname, matching mp_carentan's mounted mg42s.
+    /// mp_carentan's mounted mg42s.
     #[test]
     fn a_mounted_mg42_registers_the_item_named_by_its_weaponinfo_key() {
         let (mut vm, mut host) = fixture();
@@ -1577,13 +1408,8 @@ mod tests {
         assert_eq!(host.items.bitstring().chars().nth(4), Some('1'));
     }
 
-    /// Four placed weapons whose `radiantName` a prefix-and-suffix rule
-    /// cannot recover: three drop an underscore from their own file name,
-    /// and `rgd-33russianfrag_mp`'s `radiantName` is not any spelling of it
-    /// at all. This pins `RADIANT_NAMES` against the four names that
-    /// disproved the transform this table replaced: a regression back to
-    /// deriving the name from the classname would silently stop registering
-    /// all four.
+    /// Three drop an underscore from their own file name; `rgd-33russianfrag_mp`'s is no spelling
+    /// of it at all.
     #[test]
     fn placed_weapons_whose_radiant_name_is_not_a_simple_transform_still_register() {
         let (mut vm, mut host) = fixture();
@@ -1627,7 +1453,6 @@ mod tests {
         assert_eq!(host.items.bitstring(), expected.bitstring());
     }
 
-    /// The dumped classname table, so a transcription slip is caught.
     #[test]
     fn the_spawn_classname_table_is_the_dumped_one() {
         assert_eq!(super::SPAWN_CLASSNAMES.len(), 27);
@@ -1637,12 +1462,8 @@ mod tests {
         assert!(!super::SPAWN_CLASSNAMES.contains(&"worldspawn"));
     }
 
-    /// The entity lump fills the model configstring block before any script
-    /// runs, in lump order and deduped, and a block whose `SP_` function
-    /// frees still takes its slot: the index happens while the fields are
-    /// parsed, which is before the classname is dispatched
-    /// (docs/research/cod11-gsc-object-model.md section 7). Only one live
-    /// entity survives this lump, yet the freed `misc_model` owns slot 269.
+    /// The index happens while the fields are parsed, before the classname is dispatched (object
+    /// model doc 7).
     #[test]
     fn entity_model_keys_take_model_slots_in_lump_order() {
         let (mut vm, mut host) = fixture();
@@ -1663,10 +1484,7 @@ mod tests {
         assert_eq!(host.configstrings[271], "");
     }
 
-    /// A `model` value starting with `*` is a brush model: its number goes
-    /// straight into the entity and `G_ModelIndex` is never called, so it
-    /// takes no configstring slot. Both gate maps' lumps carry them, so
-    /// indexing them would offset the whole block.
+    /// Both gate maps' lumps carry them.
     #[test]
     fn a_brush_model_takes_no_model_slot() {
         let (mut vm, mut host) = fixture();
@@ -1683,12 +1501,8 @@ mod tests {
         assert_eq!(host.configstrings[269], "xmodel/barrels");
     }
 
-    /// `RegisterItem` precaches the item's two model fields as well as
-    /// setting its bit; for a weapon those are the weapon file's
-    /// `worldModel` and `projectileModel`. The panzerfaust's world model is
-    /// already the placed block's own `model` key, so the rocket is the
-    /// slot the registration adds: retail's mp_carentan capture has the
-    /// two adjacent.
+    /// The placed block's own `model` key is the panzerfaust's world model, so the rocket is the
+    /// slot the registration adds.
     #[test]
     fn a_placed_weapon_precaches_its_world_and_projectile_models() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1706,10 +1520,7 @@ mod tests {
         assert_eq!(host.configstrings[271], "");
     }
 
-    /// The registration keeps the weapon file's own `xmodel/` prefix and
-    /// `WeaponDef` strips it, so a projectile is only found again through
-    /// [`crate::configstrings::weapon_model_index`]. A miss here is a grenade
-    /// the client has no model to draw.
+    /// The registration keeps the weapon file's `xmodel/` prefix and `WeaponDef` strips it.
     #[test]
     fn a_thrown_grenades_projectile_model_resolves_to_its_slot() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1731,11 +1542,7 @@ mod tests {
         );
     }
 
-    /// A block whose `SP_` function frees consumes no entity number: the
-    /// slot goes back on the free list and the next block takes it. Measured
-    /// on the retail server, where `light` and `misc_model` report zero live
-    /// entities on every stock map (docs/research/cod11-gsc-object-model.md
-    /// section 13).
+    /// Measured on the retail server (object model doc 13).
     #[test]
     fn a_freeing_classname_consumes_no_entity_number() {
         let (mut vm, mut host) = fixture();
@@ -1758,8 +1565,6 @@ mod tests {
         });
     }
 
-    /// Every classname that frees is also in the `spawns` table, since the
-    /// free is the table's `SP_` function running.
     #[test]
     fn the_freeing_classnames_are_a_subset_of_the_spawn_table() {
         assert_eq!(super::SPAWN_FREES.len(), 5);
@@ -1772,10 +1577,7 @@ mod tests {
         assert!(!super::SPAWN_FREES.contains(&"info_notnull"));
     }
 
-    /// The map's own lump opens the model block, before a line of script
-    /// runs: slot 269 is mp_pavlov's first `model` key, pinned against the
-    /// committed retail capture. Before this, 269 held whatever the
-    /// gametype script precached first and the whole block was offset.
+    /// Pinned against the committed retail capture.
     #[test]
     fn mp_pavlov_opens_the_model_block_with_its_lumps_first_model() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1798,10 +1600,7 @@ mod tests {
         assert_eq!(host.configstrings[269], retail_269);
     }
 
-    /// mp_pavlov's lump has 345 blocks, four of them `script_origin` at lump
-    /// indices 2, 3, 4 and 344 named auto5, auto4, auto3 and auto6. That order
-    /// is what retail's `getEntArray` returned, and it is the whole basis of
-    /// `probe_ents` (docs/research/cod11-gsc-object-model.md section 10).
+    /// The order retail's `getEntArray` returned (`probe_ents`, object model doc 10).
     #[test]
     fn mp_pavlov_loads_its_entities_in_lump_order() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1831,11 +1630,7 @@ mod tests {
         });
     }
 
-    /// `SP_worldspawn` (0x61cec) copies `northyaw` verbatim into configstring
-    /// 11: a `G_SpawnString` read with an empty default, and if the result is
-    /// the empty string it substitutes the literal `"0"`: no numeric parse
-    /// at any point, so a present key reproduces retail byte for byte
-    /// whatever text it holds.
+    /// `SP_worldspawn` 0x61cec: no numeric parse at any point.
     #[test]
     fn worldspawns_northyaw_is_copied_verbatim_into_cs_11() {
         let (mut vm, mut host) = fixture();
@@ -1850,8 +1645,7 @@ mod tests {
         assert_eq!(host.configstrings[11], "90");
     }
 
-    /// `SP_worldspawn` writes `g_gravity` from the map's `gravity` key, 800
-    /// without one (0x61df6-0x61e0a), over whatever was set before the load.
+    /// 0x61df6-0x61e0a.
     #[test]
     fn worldspawn_sets_g_gravity_from_its_key_or_800() {
         for (block, want) in [
@@ -1869,9 +1663,7 @@ mod tests {
         }
     }
 
-    /// `SP_worldspawn` writes the `message` key into 4 and `g_motd` into
-    /// the slot after the start time (0x61dcc, 0x61dde), between the
-    /// ambient's 3 and `northyaw`'s 11.
+    /// 0x61dcc, 0x61dde.
     #[test]
     fn worldspawn_writes_the_message_and_the_motd() {
         let (mut vm, mut host) = fixture();
@@ -1896,10 +1688,7 @@ mod tests {
         assert_eq!(slots, [13, 3, 4, 14, 11]);
     }
 
-    /// A worldspawn block with no `northyaw` key at all is `mp_carentan`'s
-    /// own case (checked against its shipped BSP): retail's capture reads
-    /// `"0"` there, which the disassembly shows is a literal substituted
-    /// for the empty `G_SpawnString` result, not a rendered zero.
+    /// mp_carentan's own case.
     #[test]
     fn a_missing_northyaw_key_writes_the_literal_zero() {
         let (mut vm, mut host) = fixture();
@@ -1910,9 +1699,6 @@ mod tests {
         assert_eq!(host.configstrings[11], "0");
     }
 
-    /// Every trigger classname in the lump gets a row, with the submodel's
-    /// bounds and its `wait` key in milliseconds. A non-trigger block gets
-    /// none.
     #[test]
     fn the_entity_lump_registers_its_triggers() {
         let (mut vm, mut host) = crate::game::testing_world_fixture();
@@ -1946,9 +1732,7 @@ mod tests {
         );
     }
 
-    /// `G_CallSpawn` applies a block's keys in lump order (object-model doc
-    /// 7): a repeated `model` indexes both names, first the first, and of
-    /// two spellings of one field the later write stays.
+    /// Object model doc 7.
     #[test]
     fn a_blocks_keys_apply_in_lump_order() {
         let (mut vm, mut host) = fixture();
@@ -1978,9 +1762,7 @@ mod tests {
         assert!(b < a, "in the lump's order");
     }
 
-    /// A key a block repeats: a spawn function's `G_SpawnString` (strcmp)
-    /// takes the first exact copy, the field pass (`Q_stricmp`) leaves the
-    /// last spelling of any case (object-model doc 7).
+    /// Object model doc 7.
     #[test]
     fn spawn_string_reads_the_first_copy_and_the_field_the_last() {
         let (mut vm, mut host) = fixture();
@@ -2007,11 +1789,7 @@ mod tests {
         assert_eq!(target, "b");
     }
 
-    /// `SP_trigger_hurt` (0x64ef8) always registers a sound alias, its own
-    /// `sound` key or the compiled-in default `"world_hurt_me"` when the key
-    /// is absent: both gate maps place exactly one `trigger_hurt` with no
-    /// `sound` key, which is why `world_hurt_me` takes slot 525 on both, one
-    /// with no `misc_mg42` at all.
+    /// 0x64ef8.
     #[test]
     fn a_trigger_hurt_with_no_sound_key_registers_the_default_alias() {
         let (mut vm, mut host) = fixture();
@@ -2027,8 +1805,6 @@ mod tests {
         assert_eq!(host.configstrings[525], "world_hurt_me");
     }
 
-    /// A `trigger_hurt` with its own `sound` key registers that alias
-    /// instead of the default, matching `G_SpawnString`'s key-found branch.
     #[test]
     fn a_trigger_hurts_own_sound_key_overrides_the_default() {
         let (mut vm, mut host) = fixture();
@@ -2045,12 +1821,7 @@ mod tests {
         assert_eq!(host.configstrings[526], "");
     }
 
-    /// `G_SpawnTurret` (0x52c84), reached from `SP_turret` for both
-    /// `misc_mg42` and `misc_turret`, reads its weapon file's
-    /// `loopFireSound`/`stopFireSound` keys and registers each as a sound
-    /// alias right after `RegisterItem`. Two `misc_mg42` blocks naming the
-    /// same weapon file intern onto the same pair of slots, matching
-    /// `mp_carentan`'s two mounted mg42s landing on exactly 526 and 527.
+    /// `G_SpawnTurret` 0x52c84; mp_carentan's two mounted mg42s share 526 and 527.
     #[test]
     fn a_mounted_mg42_registers_its_weapon_files_loop_and_cooldown_aliases() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -2070,9 +1841,7 @@ mod tests {
         assert_eq!(host.configstrings[528], "");
     }
 
-    /// The full pipeline against both gate maps' own BSPs, pinned to the
-    /// exact retail values in the committed captures: the residual four
-    /// slots `configstrings_ab` measures.
+    /// The retail captures' values.
     #[test]
     fn both_gate_maps_reproduce_the_residual_configstrings() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -2104,9 +1873,7 @@ mod tests {
         }
     }
 
-    /// Both carentan turrets load the five tags the mounted frame reads, off
-    /// the model the entity names; the muzzle needs `tag_flash` ahead of
-    /// `tag_player`.
+    /// The muzzle needs `tag_flash` ahead of `tag_player`.
     #[test]
     fn carentans_turrets_carry_their_model_tags() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -2126,10 +1893,8 @@ mod tests {
         }
     }
 
-    /// A flat floor keeps the mapper's yaw, flattens the pitch, and leaves the
-    /// weapon's 90 degrees of roll. The mapper's own roll (180 here) is
-    /// dropped, because only `AngleVectors`' forward feeds the alignment and
-    /// forward does not depend on roll.
+    /// Only `AngleVectors`' forward feeds the alignment, and it does not depend on the mapper's
+    /// roll.
     #[test]
     fn a_flat_floor_keeps_the_yaw_and_adds_the_weapon_roll() {
         let out = align_to_surface([0.0, 90.0, 180.0], [0.0, 0.0, 1.0], true);
@@ -2138,11 +1903,7 @@ mod tests {
         assert!((out[2] - 90.0).abs() < 1e-3, "roll {}", out[2]);
     }
 
-    /// A floor tilted about x tips the item into it. The retail capture this
-    /// was measured against carries pitch 359.09 and roll 89.65 for a
-    /// panzerfaust on carentan's sloped floor, so a roll that wrapped to 449
-    /// would be wrong by a whole turn: the roll is signed, unlike yaw and
-    /// pitch.
+    /// The retail capture's panzerfaust on carentan's slope: pitch 359.09, roll 89.65.
     #[test]
     fn a_tilted_floor_tips_the_item_and_leaves_the_roll_inside_one_turn() {
         let tilt = 2f32.to_radians();

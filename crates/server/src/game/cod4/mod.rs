@@ -718,7 +718,6 @@ pub struct Fx4 {
 }
 
 impl Fx4 {
-    /// Its entity state under number `n`.
     pub fn entity(&self, n: u32) -> vcod_cod4::net::delta::EntityState {
         use vcod_cod4::net::delta::EntityState;
         let mut e = EntityState::default();
