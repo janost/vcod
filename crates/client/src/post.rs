@@ -11,6 +11,7 @@
 
 use crate::renderer::SCENE_FORMAT;
 use crate::renderer::gpu_util;
+use vcod_common::fguard;
 
 /// The user's settings, read every frame (`vc_hdr` only at renderer build).
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -209,9 +210,9 @@ impl PostPass {
         let p = [
             identity_light,
             if hdr { 1.0 } else { 0.0 },
-            s.grade.clamp(0.0, 2.0),
-            s.vignette.clamp(0.0, 2.0),
-            s.grain.clamp(0.0, 2.0),
+            fguard::clamp(s.grade, 0.0, 2.0),
+            fguard::clamp(s.vignette, 0.0, 2.0),
+            fguard::clamp(s.grain, 0.0, 2.0),
             seed,
             glow,
             0.0,
@@ -473,7 +474,9 @@ mod tests {
         let il = 0.5;
         for display in [[0.5, 0.5, 0.5], [0.8, 0.1, 0.1]] {
             let px = one_pixel(&device, &queue, display, Some(film), None, il);
-            let want = c.apply(display).map(|v| v.clamp(0.0, 1.0) * il * 255.0);
+            let want = c
+                .apply(display)
+                .map(|v| fguard::clamp(v, 0.0, 1.0) * il * 255.0);
             for k in 0..3 {
                 assert!(
                     (f32::from(px[k]) - want[k]).abs() <= 2.0,
@@ -513,7 +516,7 @@ mod tests {
                 Some(_) => c.apply(display),
                 None => display,
             };
-            let want = before.map(|v| (v.clamp(0.0, 1.0) + glow).min(1.0) * il * 255.0);
+            let want = before.map(|v| (fguard::clamp(v, 0.0, 1.0) + glow).min(1.0) * il * 255.0);
             for k in 0..3 {
                 assert!(
                     (f32::from(px[k]) - want[k]).abs() <= 2.0,

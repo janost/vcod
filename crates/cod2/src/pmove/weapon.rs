@@ -27,6 +27,7 @@ use crate::pmove::anim::{self, AnimInput, AnimTable, Event};
 use crate::pmove::fpu::angle_subtract;
 use crate::pmove::{Arm, Breath, PlayerState, Pmove, Rules, button, ef, pm_type, pmf};
 use crate::weapon::WeaponDef;
+use vcod_common::fguard;
 
 /// `weaponstate` (ps+0xd8), as `PM_Weapon` numbers them.
 pub mod state {
@@ -766,7 +767,7 @@ pub(crate) fn update_sight_lerp(
         ws.ads_delay_time = 0;
         if ws.pos_frac != 1.0 {
             let f = (msec * f64::from(w.ads_in_rate) + f64::from(ws.pos_frac)) as f32;
-            ws.pos_frac = f.clamp(0.0, 1.0);
+            ws.pos_frac = fguard::clamp(f, 0.0, 1.0);
         }
         return;
     }
@@ -781,7 +782,7 @@ pub(crate) fn update_sight_lerp(
     ws.ads_delay_time = 0;
     if ws.pos_frac != 0.0 {
         let f = (f64::from(ws.pos_frac) - msec * f64::from(w.ads_out_rate)) as f32;
-        ws.pos_frac = f.clamp(0.0, 1.0);
+        ws.pos_frac = fguard::clamp(f, 0.0, 1.0);
     }
 }
 
@@ -909,7 +910,7 @@ pub(crate) fn adjust_aim_spread(
         }
         _ => (0.0, 1.0),
     };
-    ps.aim_spread_scale = (ps.aim_spread_scale + 255.0 * (inc - dec)).clamp(0.0, 255.0);
+    ps.aim_spread_scale = fguard::clamp(ps.aim_spread_scale + 255.0 * (inc - dec), 0.0, 255.0);
 }
 
 /// `BG_GetSpreadForWeapon` (0x80ec8cc): the hip spread's min and max at the

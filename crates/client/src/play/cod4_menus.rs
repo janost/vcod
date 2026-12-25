@@ -29,6 +29,7 @@ pub mod front;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use vcod_common::fguard;
 
 pub use controls::Lists;
 
@@ -829,7 +830,10 @@ impl ScriptMenus {
             let d = d.unwrap_or_default();
             [c[0] + d[0], c[1] + d[1]]
         });
-        self.cursor = Some([c[0].clamp(0.0, size.0), c[1].clamp(0.0, size.1)]);
+        self.cursor = Some([
+            fguard::clamp(c[0], 0.0, size.0),
+            fguard::clamp(c[1], 0.0, size.1),
+        ]);
         let mut out = Vec::new();
         if let Some(i) = self.capture {
             self.drag(i, size);

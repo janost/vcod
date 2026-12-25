@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use vcod_common::fguard;
 
 use anyhow::{Context, Result};
 
@@ -125,7 +126,7 @@ impl LoadProgress {
     }
 
     pub fn set_loaded(&self, f: f32) {
-        self.with(|s| s.loaded = f.clamp(0.0, 1.0));
+        self.with(|s| s.loaded = fguard::clamp(f, 0.0, 1.0));
     }
 
     /// What the join tells the screen ([`JoinNote`]): a new join clears

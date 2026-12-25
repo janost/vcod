@@ -20,6 +20,7 @@ use crate::renderer::{CastFrame, Geometry, GeometryBufs, RunEncoder, RunKey, gpu
 use glam::{Mat4, Vec3, Vec4};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use vcod_common::fguard;
 use vcod_common::static_light::{RegionKeep, Sun};
 
 /// The cut casters' reads of the world vertex: position, uv, normal, colour.
@@ -652,7 +653,7 @@ pub(crate) fn sun_ratio(sun: &Sun, keep: Option<f32>) -> f32 {
     let up = sun.dir.normalize_or_zero().z;
     match keep {
         Some(keep) if up > 0.0 => {
-            let keep = keep.clamp(KEEP_MIN, 1.0);
+            let keep = fguard::clamp(keep, KEEP_MIN, 1.0);
             (1.0 - keep) / (keep * up)
         }
         _ => sun.sun / (sun.sky + sun.ambient).max(1e-4),
@@ -680,7 +681,7 @@ fn keep_texels(k: &RegionKeep) -> Option<(Vec<u8>, [f32; 4])> {
     if lo.0 == usize::MAX || hi.0 - lo.0 >= KEEP_SIDE || hi.1 - lo.1 >= KEEP_SIDE {
         return None;
     }
-    let byte = |keep: f32| (keep.clamp(KEEP_MIN, 1.0) * 255.0).round() as u8;
+    let byte = |keep: f32| (fguard::clamp(keep, KEEP_MIN, 1.0) * 255.0).round() as u8;
     let mut texels = vec![byte(k.whole.keep()); KEEP_SIDE * KEEP_SIDE];
     for y in lo.1..=hi.1 {
         for x in lo.0..=hi.0 {

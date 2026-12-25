@@ -548,7 +548,8 @@ mod tests {
             let c = Dof { far_blur, ..dof }.consts(480, 4.0, 0.1);
             let blur = c.viewmodel[3];
             for (k, want) in want.into_iter().enumerate() {
-                let w = (blur * c.lerp_scale[k] + c.lerp_bias[k]).clamp(0.0, 1.0);
+                let w =
+                    vcod_common::fguard::clamp(blur * c.lerp_scale[k] + c.lerp_bias[k], 0.0, 1.0);
                 assert!((w - want).abs() < 1e-5, "{far_blur} pixels, {k}: {w}");
             }
         }

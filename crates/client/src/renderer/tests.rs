@@ -1,5 +1,6 @@
 use super::*;
 use glam::Mat4;
+use vcod_common::fguard;
 use vcod_common::shader::{
     BlendFactor, Bundle, DepthFunc, PolygonOffset, SORT_ADDITIVE, Stage, TcMod, Wave, WaveForm,
 };
@@ -318,7 +319,7 @@ fn fx_stage_rgba_follows_the_stage_gens() {
     let RgbGen::Wave(w) = &sh.stages[0].rgb_gen else {
         panic!("wave gen");
     };
-    let k = (rgb_wave_value(w, 0.3) * 0.5).clamp(0.0, 1.0);
+    let k = fguard::clamp(rgb_wave_value(w, 0.3) * 0.5, 0.0, 1.0);
     assert_eq!(
         fx_stage_rgba(Some(&sh.stages[0]), v, 0.5, 0.3),
         [k, k, k, 1.0]

@@ -344,7 +344,7 @@ pub fn usable(
     }
     let dot = (centre.cos() * dx + centre.sin() * dy) / len;
     // Retail's compare lets a NaN through; the clamp keeps `acos` off one.
-    dot.clamp(-1.0, 1.0).acos().to_degrees() <= half
+    fguard::clamp(dot, -1.0, 1.0).acos().to_degrees() <= half
 }
 
 /// `turret_use` (0x52a9c)'s record half (turrets doc 4.4): the gun is
@@ -365,8 +365,11 @@ pub fn mount(
     rec.mount_stance = Some(stance);
     let ranges = [rec.pitch_range, rec.yaw_range];
     for i in 0..2 {
-        rec.angles2[i] =
-            angle_subtract(view[i], turret_angles[i]).clamp(ranges[i][0], ranges[i][1]);
+        rec.angles2[i] = fguard::clamp(
+            angle_subtract(view[i], turret_angles[i]),
+            ranges[i][0],
+            ranges[i][1],
+        );
     }
     [
         rec.angles2[0] + turret_angles[0],
@@ -740,10 +743,10 @@ pub fn slew_home(rec: &mut TurretRecord) {
     rec.angles2[0] += rec.angles2[2];
     let target = [rec.rest_pitch, 0.0];
     for (i, t) in target.into_iter().enumerate() {
-        rec.angles2[i] += angle_subtract(t, rec.angles2[i]).clamp(-SLEW_STEP, SLEW_STEP);
+        rec.angles2[i] += fguard::clamp(angle_subtract(t, rec.angles2[i]), -SLEW_STEP, SLEW_STEP);
     }
     let stepped = rec.angles2[0];
-    rec.angles2[0] = entry + angle_subtract(stepped, entry).clamp(-SLEW_STEP, SLEW_STEP);
+    rec.angles2[0] = entry + fguard::clamp(angle_subtract(stepped, entry), -SLEW_STEP, SLEW_STEP);
     rec.angles2[2] = stepped - rec.angles2[0];
 }
 

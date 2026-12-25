@@ -6,7 +6,7 @@
 use crate::assets::{Image, ImageData, MAX_IMAGE_DIM, TextureFormat};
 use anyhow::{Context, Result, bail, ensure};
 
-mod wavelet;
+pub(crate) mod wavelet;
 pub use wavelet::{WaveletTables, load_tables as load_wavelet_tables};
 
 /// `GfxImageFileHeader`: 28 bytes ahead of the pixels.
@@ -397,10 +397,10 @@ fn bitmap_to_rgba(format: IwiFormat, src: &[u8]) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn header(format: u8, flags: u8, w: u16, h: u16, ends: [u32; 4]) -> Vec<u8> {
+    pub(crate) fn header(format: u8, flags: u8, w: u16, h: u16, ends: [u32; 4]) -> Vec<u8> {
         let mut b = b"IWi\x05".to_vec();
         b.extend_from_slice(&[format, flags]);
         for v in [w, h, 1] {

@@ -28,6 +28,7 @@
 
 use std::collections::HashMap;
 use vcod_common::clipmap::SURF_NOIMPACT;
+use vcod_common::fguard;
 use vcod_common::net::msg::{EsField, PsField};
 
 use glam::{Vec2, Vec3};
@@ -301,7 +302,11 @@ fn lift(c: &Chunk) -> f32 {
         return c.a8;
     }
     let v = c.speed / START_SPEED;
-    let p = (0.35 * (1.0 - c.size * 0.003_448_276) + 0.65 * v * v).clamp(0.0, 1.0);
+    let p = fguard::clamp(
+        0.35 * (1.0 - c.size * 0.003_448_276) + 0.65 * v * v,
+        0.0,
+        1.0,
+    );
     c.a8 * (1.0 - 1.5 * (1.0 - p))
 }
 
@@ -376,7 +381,7 @@ fn trail_share(own: bool, run_ms: f32, turn_rate: f32) -> f64 {
     };
     let held = 0.75 + 0.25 * (1.0 - f64::from(run_ms.min(1000.0)) * 0.001);
     let turning = (k * f64::from(turn_rate.min(cap))).min(20.0);
-    (0.35 / held.max(turning)).clamp(floor, 100.0)
+    fguard::clamp64(0.35 / held.max(turning), floor, 100.0)
 }
 
 /// The streams fired this frame or the last, by owner: the stream, the
@@ -772,7 +777,7 @@ impl FlameSystem {
             let far = if n.own_view {
                 1.0
             } else {
-                (n.pos.distance(eye).clamp(2048.0, 6000.0)) / 2048.0
+                (fguard::clamp(n.pos.distance(eye), 2048.0, 6000.0)) / 2048.0
             };
             let mut spacing = f64::from((k * SPACING_MS * far).max(1.0));
             // A new stream's frame lays only its type 1 head, never drawn
@@ -795,7 +800,7 @@ impl FlameSystem {
                 // plain angles, no wrap (0x300248e4..0x30024947).
                 let (pos, at, fwd, v) = match last {
                     Some((pos0, aim0, vel0, born0, _)) if now > born0 => {
-                        let f = ((now - t) / (now - born0)).clamp(0.0, 1.0) as f32;
+                        let f = fguard::clamp64((now - t) / (now - born0), 0.0, 1.0) as f32;
                         let fwd = dir_of(aim0).lerp(dir_of(aim), 1.0 - f);
                         (
                             pos0.lerp(n.pos, 1.0 - f),
@@ -914,9 +919,11 @@ impl FlameSystem {
                 * (3.0 * self.rand() + 16.0 * (flame.size / MAX_SIZE).powi(2) + 10.0 * frac);
             // A draw times 0 (0x30028a4b).
             self.rand();
-            flame.size_rand =
-                ((0.25 * flame.size_rand + 105.0) * 0.75 * (0.5 * (1.0 - frac).powi(5) + 0.2))
-                    .clamp(0.0, MAX_SIZE);
+            flame.size_rand = fguard::clamp(
+                (0.25 * flame.size_rand + 105.0) * 0.75 * (0.5 * (1.0 - frac).powi(5) + 0.2),
+                0.0,
+                MAX_SIZE,
+            );
             if streams.contains_key(&c.owner) {
                 flame.size += (1.0 - (1.0 - frac).powi(4)) * 20.0;
             }
@@ -990,7 +997,7 @@ impl FlameSystem {
             life,
             roll,
             moved: at,
-            a8: ((frac * 1.85 + 0.55) * flame.a8).clamp(-15.0, -2.0),
+            a8: fguard::clamp((frac * 1.85 + 0.55) * flame.a8, -15.0, -2.0),
             ..*flame
         });
     }
@@ -1084,7 +1091,8 @@ impl FlameSystem {
                 r.a8 = -0.3 - 2.0 * self.rand();
             }
             let lag = self.rand() * RESIDUE_FLAME_LAG_MS;
-            let size_max = ((r.size * 1.5).clamp(60.0, 120.0) + self.rand() * 25.0).min(MAX_SIZE);
+            let size_max =
+                (fguard::clamp(r.size * 1.5, 60.0, 120.0) + self.rand() * 25.0).min(MAX_SIZE);
             // The direction: a random share of `right` off the face's
             // angles on each axis, plus, off a wall, 0.25..0.7 of the
             // normal on each axis; normalized (0x3004a000 vectoangles,
@@ -1425,11 +1433,12 @@ impl FlameSystem {
             .filter(|c| c.drawn)
             .filter_map(|c| {
                 let (p, r) = sprite(c, view.eye, view.forward, &mut near)?;
-                let frac = ((now - c.born) as f32 / c.life).clamp(0.0, 1.0);
+                let frac = fguard::clamp((now - c.born) as f32 / c.life, 0.0, 1.0);
                 let shader = match c.kind {
                     Kind::Smoke(n) => format!("flameSmoke{n}"),
                     _ => {
-                        let frame = (frac * FRAMES).floor().clamp(0.0, FRAMES - 1.0) as i32 + 2;
+                        let frame =
+                            fguard::clamp((frac * FRAMES).floor(), 0.0, FRAMES - 1.0) as i32 + 2;
                         format!("flamethrowerFire{frame}")
                     }
                 };

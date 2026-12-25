@@ -27,6 +27,7 @@ use glam::Vec3;
 use vcod_cod4::es_word;
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::pmove::weapon::{WEAPTYPE_GRENADE, WeaponDef};
+use vcod_common::fguard;
 use vcod_common::pmove::cmd::EventRing;
 use vcod_common::rng::GlibcRand;
 use vcod_common::x87::F80;
@@ -2172,7 +2173,7 @@ impl Bearing {
                 return (0.0, 0.0);
             }
             let fs = f64::from(self.flat_speed);
-            let accel = (2.0 * fs * fs / radius).clamp(-max_accel, max_accel);
+            let accel = fguard::clamp64(2.0 * fs * fs / radius, -max_accel, max_accel);
             (
                 f64::from((hy * accel * FRAME_S) as f32),
                 -hx * accel * FRAME_S,
@@ -2201,7 +2202,11 @@ impl Bearing {
         }
         let rise = (self.flat_speed * toward).abs();
         let want = (f64::from(rise) * f64::from(self.above) / f64::from(dist)) as f32;
-        ((f64::from(want) - f64::from(vz)) * 20.0).clamp(-max_accel, max_accel) * FRAME_S
+        fguard::clamp64(
+            (f64::from(want) - f64::from(vz)) * 20.0,
+            -max_accel,
+            max_accel,
+        ) * FRAME_S
     }
 
     /// A Hellfire's climb (0x80968eb): a frame of the push toward the
@@ -2745,6 +2750,16 @@ mod tests {
             (Vec3::new(2999.6667, 109.99945, 0.0), false),
         ];
         assert_eq!(got, want);
+        // A mod's zone holds any max steering acceleration.
+        for max_steering_accel in [-1.0, f32::NAN] {
+            for &(g, _, v, tp) in &cases {
+                let d = WeaponDef {
+                    max_steering_accel,
+                    ..def(g)
+                };
+                rocket_at(Vec3::new(10.0, 20.0, 30.0), v).steer_at(&d, tp);
+            }
+        }
     }
 
     #[test]

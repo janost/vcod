@@ -9,6 +9,7 @@ use vcod_cod4::net::delta::PlayerState;
 use vcod_cod4::net::parse::{Client, Snapshot};
 use vcod_cod4::pmove::weapon::WeaponDef;
 use vcod_cod4::pmove::{self as pm, Cmd};
+use vcod_common::fguard;
 
 use super::events::{origin_of, source_client};
 use super::scene::weapon_name;
@@ -65,8 +66,8 @@ impl Cod4Session {
     pub fn move_selector(&mut self, [pitch, yaw]: [f32; 2]) {
         let k = SELECTOR_SPEED / 100.0;
         let at = &mut self.selector.at;
-        at[0] = (at[0] - yaw * k).clamp(0.0, 1.0);
-        at[1] = (at[1] + pitch * k).clamp(0.0, 1.0);
+        at[0] = fguard::clamp(at[0] - yaw * k, 0.0, 1.0);
+        at[1] = fguard::clamp(at[1] + pitch * k, 0.0, 1.0);
     }
 
     /// A live frame: the new server commands' menus and weapon picks, the

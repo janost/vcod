@@ -6,6 +6,7 @@
 
 use crate::bsp;
 use crate::clipmap::SURF_SKY;
+use crate::fguard;
 
 use crate::collision::{CollisionWorld, StaticModels};
 use crate::mapworld;
@@ -82,7 +83,7 @@ impl Light {
             spot_exponent: 0.0,
             spot_cutoff: NO_CONE,
         };
-        let cone = |cos: f32| cos.clamp(-1.0, 1.0).acos().to_degrees();
+        let cone = |cos: f32| fguard::clamp(cos, -1.0, 1.0).acos().to_degrees();
         match l.kind {
             1 => {
                 l.ambient = Vec3::ZERO;
@@ -190,7 +191,7 @@ impl WorldLight {
         };
         let float = |k: &str, d: f32| {
             get(k)
-                .and_then(|s| s.trim().parse::<f32>().ok())
+                .and_then(|s| crate::text::float_prefix(s.trim()))
                 .unwrap_or(d)
         };
         let vec = |k: &str| get(k).and_then(bsp::parse_vec3).map(Vec3::from_array);
@@ -961,7 +962,7 @@ pub fn identity_byte() -> u8 {
 /// A colour as `rgbGen lightingPrecalc` / `constLighting` store it:
 /// halved by `identityLight`, scaled, truncated (0x504ea7).
 pub fn precalc_byte(c: f32) -> u8 {
-    (c * IDENTITY_LIGHT * 255.0).clamp(0.0, 255.0) as u8
+    fguard::clamp(c * IDENTITY_LIGHT * 255.0, 0.0, 255.0) as u8
 }
 
 /// Q3's 1024-entry sine table read as a cosine, as the cone test does.
@@ -1002,9 +1003,11 @@ fn shade_vertex(world: &WorldLight, m: &ModelLights, p: Vec3, n: Vec3) -> [u8; 4
         c += (l.diffuse * ndl + l.ambient) * atten;
     }
     let b = |v: f32| {
-        ((v * 255.0) as f64 + 9.313226e-10)
-            .round_ties_even()
-            .clamp(0.0, 255.0) as u8
+        fguard::clamp64(
+            ((v * 255.0) as f64 + 9.313226e-10).round_ties_even(),
+            0.0,
+            255.0,
+        ) as u8
     };
     [b(c.x), b(c.y), b(c.z), 255]
 }

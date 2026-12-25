@@ -1,6 +1,7 @@
 //! The compass ticker: the heading tape, its marks and distance text.
 
 use vcod_cod4::hud as h;
+use vcod_common::fguard;
 
 use super::assets::Loaded;
 use super::compass::OBJECTIVE_SIZE;
@@ -102,7 +103,7 @@ fn ticker_mark(eye: [f32; 2], goal: [f32; 2], yaw: f32) -> (f32, f32) {
     let to = [goal[0] - eye[0], goal[1] - eye[1]];
     let metres = to[0].hypot(to[1]) * METRES_PER_UNIT;
     let leftward = angle_normalize_180(to[1].atan2(to[0]).to_degrees() - yaw);
-    ((0.5 - leftward / 180.0).clamp(0.0, 1.0), metres)
+    (fguard::clamp(0.5 - leftward / 180.0, 0.0, 1.0), metres)
 }
 
 /// A distance under a tape icon: whole metres from 10 out, tenths

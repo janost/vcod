@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::fguard;
 use vcod_common::{model, skeleton, weapon, xanim, xmodel};
 
 /// A weapon's clips, each bound to the rig's skeleton.
@@ -241,7 +242,7 @@ impl ViewWeapon {
             .then(|| anims.get(&which))
             .flatten()
             .map(|(clip, binding)| {
-                let t = t.clamp(0.0, 1.0) * clip.duration();
+                let t = fguard::clamp(t, 0.0, 1.0) * clip.duration();
                 (&**clip, binding, f64::from(clip.frame_pos(t, false)), 1.0)
             });
         let (main, main_pos) = match main {

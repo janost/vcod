@@ -2,6 +2,7 @@
 //! and F3 lines, capture requests.
 
 use super::*;
+use vcod_common::fguard;
 
 /// CoD4's Options switches the renderer reads (cod4-front-end.md 9):
 /// `r_glow_allowed` (the level's glow), `r_specular` (the lit sets'
@@ -454,10 +455,8 @@ impl Renderer {
     /// `sm_enable` and the dvars the partitions read (CoD4's sun shadow
     /// map), clamped to their registered ranges.
     pub fn set_sun_shadow(&mut self, on: bool, mut settings: vcod_cod4::sunshadow::Settings) {
-        settings.sample_size_near = settings.sample_size_near.clamp(0.0625, 32.0);
-        settings.scale = settings
-            .scale
-            .clamp(vcod_cod4::sunshadow::SHADOW_SCALE_MIN, 1.0);
+        settings.sample_size_near = fguard::clamp(settings.sample_size_near, 0.0625, 32.0);
+        settings.scale = fguard::clamp(settings.scale, vcod_cod4::sunshadow::SHADOW_SCALE_MIN, 1.0);
         self.sun_shadow_set = (on, settings);
     }
 

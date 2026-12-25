@@ -968,13 +968,14 @@ impl DynamicShadows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::fguard;
 
     /// The receiver's darkening at a world point: what retail's blend
     /// multiplies the scene by, one cookie's `texel` (rgba, 0..1) being
     /// the bilinear sample at the point's cookie texture position
     /// (`shadowcookie_receiver.hlsl`).
     fn receiver_keep(depth: f32, texel: [f32; 4], fade: f32) -> f32 {
-        let clip = ((depth - texel[2]) * 64.0 + 0.5).clamp(0.0, 1.0);
+        let clip = fguard::clamp((depth - texel[2]) * 64.0 + 0.5, 0.0, 1.0);
         1.0 - texel[3] * fade * clip
     }
 
@@ -1636,8 +1637,8 @@ mod tests {
                     }
                     let (ox, oy) = tile_origin(i);
                     let q = [
-                        t[0].clamp(0.5, 127.5) + ox as f32,
-                        t[1].clamp(0.5, 127.5) + oy as f32,
+                        fguard::clamp(t[0], 0.5, 127.5) + ox as f32,
+                        fguard::clamp(t[1], 0.5, 127.5) + oy as f32,
                     ];
                     keep *= receiver_keep(lp.z, bilinear(&atlas, q), ck.fade);
                 }

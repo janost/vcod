@@ -8,6 +8,7 @@ pub use crate::game::hulls::{BrushHull, model_brush_hulls};
 use crate::game::slot::ClientSlot;
 use glam::Vec3;
 use std::collections::BTreeMap;
+use vcod_common::fguard;
 use vcod_gsc::{Atom, Cx, EntId, Host, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,8 +120,8 @@ impl Round {
     /// Does a box `lo..hi` reach within `radius` of the vertical axis
     /// through `origin`? Its closest point in the horizontal plane.
     pub fn contacts(&self, origin: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> bool {
-        let dx = origin[0].clamp(lo[0], hi[0]) - origin[0];
-        let dy = origin[1].clamp(lo[1], hi[1]) - origin[1];
+        let dx = fguard::clamp(origin[0], lo[0], hi[0]) - origin[0];
+        let dy = fguard::clamp(origin[1], lo[1], hi[1]) - origin[1];
         dx * dx + dy * dy <= self.radius * self.radius
     }
 }

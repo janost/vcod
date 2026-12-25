@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use vcod_common::fguard;
 
 use glam::{Quat, Vec3};
 use vcod_common::clipmap::ClipTrace;
@@ -453,7 +454,11 @@ impl DynEnts {
             let Some(coll) = &d.coll else { continue };
             // The ray against the sphere about its origin (0x4f6e70).
             let to = e.origin - start;
-            let t = (to.dot(seg) / seg.length_squared().max(1e-6)).clamp(0.0, tr.fraction);
+            let t = fguard::clamp(
+                to.dot(seg) / seg.length_squared().max(1e-6),
+                0.0,
+                tr.fraction,
+            );
             if (start + seg * t).distance_squared(e.origin) > d.radius * d.radius {
                 continue;
             }

@@ -5,7 +5,7 @@ import re, subprocess, sys
 
 LIMIT = {"//": 2, "///": 3, "//!": 10, "test": 2}
 ADDED = [
-    (r"//.*(\u2014| -- (?!.*cargo)| --$)", "a dash in a comment: colon, comma or full stop"),
+    (r"//(.*\u2014|(?!.*cargo ).*( -- | --$))", "a dash in a comment: colon, comma or full stop"),
     (r".*eprintln!\(.*(_DIR|install).*\bskip", "the install helper reports this skip: delete the line; no helper: testing::skip"),
 ]
 diff = subprocess.run(["git", "diff", "-U20", *(sys.argv[1:] or ["--cached"]), "--", "*.rs"],

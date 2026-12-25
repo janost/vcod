@@ -578,7 +578,7 @@ impl ScriptMenus {
                     &sp,
                     ([s.x + THUMB_INSET, s.y, THUMB_TRAVEL, SLIDER_H], align),
                 );
-                let frac = ((c[0] - x) / w).clamp(0.0, 1.0);
+                let frac = fguard::clamp((c[0] - x) / w, 0.0, 1.0);
                 let v = format_g(slider_value(frac, e.min, e.max));
                 if self.dvar(d).as_deref() != Some(v.as_str()) {
                     self.set_dvar(d, &v);

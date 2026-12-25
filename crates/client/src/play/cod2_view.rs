@@ -7,6 +7,7 @@
 //! kick 1.1's (`play::shock`).
 
 use crate::play::cod2_weapons::LevelWeapons;
+use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_cod2::net::Frame;
@@ -311,7 +312,7 @@ impl Step {
         } else {
             0.0
         };
-        self.change = (left + (parm - 128) as f32).clamp(-16.0, 24.0);
+        self.change = fguard::clamp(left + (parm - 128) as f32, -16.0, 24.0);
         self.time_ms = now;
     }
 

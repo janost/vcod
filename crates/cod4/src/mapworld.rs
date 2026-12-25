@@ -9,6 +9,7 @@ use crate::map::{Map, NO_LIGHTMAP};
 use anyhow::{Result, bail, ensure};
 use std::collections::HashMap;
 use vcod_common::assets::{Image, ImageData};
+use vcod_common::fguard;
 use vcod_common::mapworld::{
     self, AabbNode, Cell, CullGroup, DrawVert, LIGHTMAP_SIZE, Leaf, LightmapBasis, MapSun,
     MapWorld, Material, Model, Node, Plane, Portal, StaticLod, SunCaster, TriangleSoup,
@@ -93,8 +94,8 @@ fn pages(
                 };
                 let a = px(t.y * lm + row);
                 let b = px((high + t.y) * lm + row);
-                let light =
-                    secondary_light(a, b).map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
+                let light = secondary_light(a, b)
+                    .map(|v| fguard::clamp((v * 255.0).round(), 0.0, 255.0) as u8);
                 coeffs[0].extend(a);
                 coeffs[1].extend(b);
                 coeffs[2].extend([light[0], light[1], light[2], 255]);

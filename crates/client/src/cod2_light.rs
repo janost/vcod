@@ -10,6 +10,7 @@
 
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_cod2::lightgrid::{self, GridSample, SIGHT_MASK, StaticModelKeys};
@@ -259,7 +260,7 @@ impl SmodelCache {
 /// Corner `j`'s cached texel: each value `floor(v * 255 + 0.5)` clamped
 /// to a byte, as `R_CacheStaticModelLighting` stores them.
 pub fn smodel_texel(s: &GridSample, j: usize) -> [u8; 4] {
-    let byte = |v: f32| (v * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8;
+    let byte = |v: f32| fguard::clamp((v * 255.0 + 0.5).floor(), 0.0, 255.0) as u8;
     [
         byte(s.rgb[0][j]),
         byte(s.rgb[1][j]),
@@ -303,7 +304,7 @@ pub fn ambient_prop_colour(s: &GridSample, sun: &SunLight, model: [u8; 4]) -> [u
 /// the model's alpha.
 fn stored(light: Vec3, model: [u8; 4]) -> [u8; 4] {
     let c = light * Vec3::new(model[0].into(), model[1].into(), model[2].into()) / 255.0;
-    let byte = |v: f32| (v * 0.5 * 255.0).clamp(0.0, 255.0) as u8;
+    let byte = |v: f32| fguard::clamp(v * 0.5 * 255.0, 0.0, 255.0) as u8;
     [byte(c.x), byte(c.y), byte(c.z), model[3]]
 }
 
@@ -601,7 +602,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                         + Vec3::from_array(sun.colour) * (s.sun * n.dot(sun_dir).max(0.0)));
                 let at = ((y * W + x) * 4) as usize;
                 for k in 0..3 {
-                    let w = (want[k].clamp(0.0, 1.0) * 255.0).round();
+                    let w = (fguard::clamp(want[k], 0.0, 1.0) * 255.0).round();
                     assert!(
                         (f32::from(px[at + k]) - w).abs() <= 2.0,
                         "({x}, {y}) n {n}: {:?} vs {want}",
@@ -1549,7 +1550,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
                 }
                 let at = ((y * W + x) * 4) as usize;
                 for k in 0..3 {
-                    let w = (want[k].clamp(0.0, 1.0) * 255.0).round();
+                    let w = (fguard::clamp(want[k], 0.0, 1.0) * 255.0).round();
                     assert!(
                         (f32::from(px[at + k]) - w).abs() <= 2.0,
                         "({x}, {y}) n {n} mapped {nm}: {:?} vs {want}",
@@ -1694,11 +1695,11 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
                 let (t, b) = sphere_frame(n);
                 let nm = (n + nt.0 * t + nt.1 * b).normalize();
                 let ml = volume(Vec3::splat(2.0) + 1.5 * nm / nm.abs().max_element());
-                let n_dot_l = nm.dot(sun_dir).clamp(0.0, 1.0);
+                let n_dot_l = fguard::clamp(nm.dot(sun_dir), 0.0, 1.0);
                 let vn = v.dot(nm);
                 let r = v - 2.0 * vn * nm;
                 let power = (unorm(spec[3]) * 9.377_518).exp2() + 7.0;
-                let glint = ((r.dot(sun_dir) - 0.99925) * power).exp().clamp(0.0, 1.0);
+                let glint = fguard::clamp(((r.dot(sun_dir) - 0.99925) * power).exp(), 0.0, 1.0);
                 let fresnel = env[0] + (env[1] - env[0]) * (1.0 - vn.abs()).powf(env[2]);
                 // the cube face along r: +x -x +y -y +z -z; skip its seams
                 let ra = r.abs().to_array();
@@ -1721,7 +1722,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
                 });
                 let at = ((y * W + x) * 4) as usize;
                 for k in 0..3 {
-                    let w = (want[k].clamp(0.0, 1.0) * 255.0).round();
+                    let w = (fguard::clamp(want[k], 0.0, 1.0) * 255.0).round();
                     assert!(
                         (f32::from(px[at + k]) - w).abs() <= 2.0,
                         "({x}, {y}) n {n} mapped {nm}: {:?} vs {want:?}",
@@ -1846,15 +1847,18 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                 let nm = (n + nt.0 * t + nt.1 * b).normalize();
                 let lv = Vec3::from(l.origin) - world;
                 let ld = lv.normalize();
-                let u = (lv.length() * l.inv_radius).clamp(0.0, 1.0);
-                let xa = (u * 32.0 - 0.5).clamp(0.0, 31.0);
+                let u = fguard::clamp(lv.length() * l.inv_radius, 0.0, 1.0);
+                let xa = fguard::clamp(u * 32.0 - 0.5, 0.0, 31.0);
                 let (i0, f) = (xa.floor() as usize, xa.fract());
                 let i1 = (i0 + 1).min(31);
                 let mut att: [f32; 3] =
                     std::array::from_fn(|k| unorm(row[i0][k]) * (1.0 - f) + unorm(row[i1][k]) * f);
                 if l.spot {
-                    let s = (ld.dot(Vec3::from(l.dir)) * l.spot_factors[0] + l.spot_factors[1])
-                        .clamp(0.0, 1.0);
+                    let s = fguard::clamp(
+                        ld.dot(Vec3::from(l.dir)) * l.spot_factors[0] + l.spot_factors[1],
+                        0.0,
+                        1.0,
+                    );
                     let sf = if s <= 0.0 {
                         0.0
                     } else {
@@ -1863,12 +1867,12 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                     att = att.map(|a| a * sf);
                 }
                 let vis = unorm(200);
-                let n_dot_l = nm.dot(ld).clamp(0.0, 1.0);
+                let n_dot_l = fguard::clamp(nm.dot(ld), 0.0, 1.0);
                 let v = (world - eye).normalize();
                 let vn = v.dot(nm);
                 let r = v - 2.0 * vn * nm;
                 let power = (unorm(spec[3]) * 9.377_518).exp2() + 7.0;
-                let glint = ((r.dot(ld) - 0.99925) * power).exp().clamp(0.0, 1.0);
+                let glint = fguard::clamp(((r.dot(ld) - 0.99925) * power).exp(), 0.0, 1.0);
                 let fresnel = env[0] + (env[1] - env[0]) * (1.0 - vn.abs()).powf(env[2]);
                 let want: [f32; 3] = std::array::from_fn(|k| {
                     let col = vis * att[k] * l.colour[k];
@@ -1880,7 +1884,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                 });
                 let at = ((y * W + x) * 4) as usize;
                 for k in 0..3 {
-                    let w = (want[k].clamp(0.0, 1.0) * 255.0).round();
+                    let w = (fguard::clamp(want[k], 0.0, 1.0) * 255.0).round();
                     assert!(
                         (f32::from(px[at + k]) - w).abs() <= 2.0,
                         "({x}, {y}) n {n}: {:?} vs {want:?}",
@@ -1963,7 +1967,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                 let want = (lo + (hi - lo) * k) * (lum + 0.5);
                 let at = ((y * W + x) * 4) as usize;
                 for c in 0..3 {
-                    let w = (want[c].clamp(0.0, 1.0) * 255.0).round();
+                    let w = (fguard::clamp(want[c], 0.0, 1.0) * 255.0).round();
                     assert!(
                         (f32::from(px[at + c]) - w).abs() <= 2.0,
                         "({x}, {y}) facing {facing}: {:?} vs {want}",
@@ -2081,7 +2085,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                 let want = [off / 32.0 + 0.5, n[0] * 0.5 + 0.5, n[1] * 0.5 + 0.5, n[2]];
                 let at = ((y * W + x) * 4) as usize;
                 for c in 0..4 {
-                    let w = (want[c].clamp(0.0, 1.0) * 255.0).round();
+                    let w = (fguard::clamp(want[c], 0.0, 1.0) * 255.0).round();
                     assert!(
                         (f32::from(px[at + c]) - w).abs() <= 1.0,
                         "({x}, {y}) {c}: {:?} vs {want:?}",
@@ -2182,7 +2186,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                 ];
                 let at = ((y * W + x) * 4) as usize;
                 for c in 0..4 {
-                    let w = (want[c].clamp(0.0, 1.0) * 255.0).round();
+                    let w = (fguard::clamp(want[c], 0.0, 1.0) * 255.0).round();
                     assert!(
                         (f32::from(px[at + c]) - w).abs() <= 1.0,
                         "({x}, {y}) {c}: {:?} vs {want:?}",

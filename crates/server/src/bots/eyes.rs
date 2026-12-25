@@ -4,6 +4,8 @@
 //! small, far or seen only by its head. And where a walking bot's eyes may
 //! turn off its path.
 
+use vcod_common::fguard;
+
 /// Off the view this far, degrees: the central view, where an enemy in the
 /// sight cone is spotted at once, unless the looker moves ([`spot`]).
 pub const CENTRAL_DEG: f32 = 40.0;
@@ -159,7 +161,7 @@ impl Candidate {
         let line = chest - eye;
         let range = line.length();
         let to = line.normalize_or_zero();
-        let off = |f: glam::Vec3| to.dot(f).clamp(-1.0, 1.0).acos().to_degrees();
+        let off = |f: glam::Vec3| fguard::clamp(to.dot(f), -1.0, 1.0).acos().to_degrees();
         let off_deg = ahead.map_or(off(forward), |a| off(forward).min(off(a)));
         Candidate {
             off_deg,
@@ -178,7 +180,11 @@ impl Candidate {
         } else {
             0.4
         };
-        let far = ((self.range - NEAR_REACH) / (FAR_REACH - NEAR_REACH)).clamp(0.0, 1.0);
+        let far = fguard::clamp(
+            (self.range - NEAR_REACH) / (FAR_REACH - NEAR_REACH),
+            0.0,
+            1.0,
+        );
         stance * (1.0 - (1.0 - FAR_SIZE) * far)
     }
 

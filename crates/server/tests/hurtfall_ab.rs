@@ -32,6 +32,7 @@
 //! early.
 
 use crate::common;
+use vcod_common::fguard;
 
 use common::{ADDR, ClientEnd, FRAME_MS, Join, Queues, holding, step_at};
 use std::cell::RefCell;
@@ -646,7 +647,7 @@ fn spawner_draws(items: &[(u32, ItemPath)], negative: bool) -> Vec<i32> {
             let vz = (lo + hi) / 2.0;
             let u = ((vz - 200.0) / 50.0 + 1.0) / 2.0;
             let u = if negative { -u } else { u };
-            (u * 2_147_483_648.0).round().clamp(0.0, 2_147_483_647.0) as i32
+            fguard::clamp64((u * 2_147_483_648.0).round(), 0.0, 2_147_483_647.0) as i32
         })
         .collect()
 }

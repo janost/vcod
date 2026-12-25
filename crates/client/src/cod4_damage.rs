@@ -7,6 +7,7 @@
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_common::fguard;
 use vcod_common::net::Msec;
 
 /// `hud_healthOverlay_pulseStart`: the health fraction under which the
@@ -122,7 +123,8 @@ impl Throb {
             return;
         };
         let (scale, ms) = LEGS[self.leg];
-        self.ease.then((magnitude * scale).clamp(0.0, 1.0), ms, now);
+        self.ease
+            .then(fguard::clamp(magnitude * scale, 0.0, 1.0), ms, now);
         self.leg = (self.leg + 1) % LEGS.len();
         // A beat's last leg moves on once the regen pause, less three
         // beats, has run since the hurt.
@@ -329,7 +331,7 @@ fn health_frac(snap: &Snapshot) -> f32 {
     if hp == 0 || max == 0 || ps.word(vcod_cod4::ps_word!("pm_type")) == PM_DEAD {
         return 0.0;
     }
-    (hp as f32 / max as f32).clamp(0.0, 1.0)
+    fguard::clamp(hp as f32 / max as f32, 0.0, 1.0)
 }
 
 #[cfg(test)]

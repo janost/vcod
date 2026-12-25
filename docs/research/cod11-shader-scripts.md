@@ -219,6 +219,11 @@ and CoDUOMP.exe (0x4fea30) parse stages with the same keyword strings:
   `alphaGen entity` (0x4f9014) is a form it knows. INFERRED from Q3's
   `AGEN_ENTITY`: the entity's `shaderRGBA` alpha; vcod draws it opaque,
   the world entity's.
+- VERIFIED, 0x4f8f94..0x4f8fcc: `alphaGen const` hands its token to
+  0x526353, multiplies by 255 (0x5690c0) and stores the byte at `+0x683`;
+  nothing looks at the text past the number. INFERRED: 0x526353 is the
+  CRT's `atof` (xmodel-v14-format.md 5.3.2). So `textures/common/mirror`'s
+  `alphaGen const 0.1f` is 0.1.
 - VERIFIED, 0x4fa950, the shader keywords outside stages: `qer` and
   `q3map` prefixes (3 and 5 letters), `radialNormals`, `tesssize`,
   `fogParms` skip their line; `clampTime` and `light` read one token;

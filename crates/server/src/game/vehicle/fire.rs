@@ -9,6 +9,7 @@ use crate::game::builtins::math::vectoangles;
 use crate::game::combat::{UO_BULLET_RANGE, gun_random, rocket_dir, spread_point};
 use crate::game::host::GameHost;
 use glam::{Quat, Vec3};
+use vcod_common::fguard;
 use vcod_common::net::event_ids::{EV_FIRE_WEAPON, EV_FIRE_WEAPONB, EV_UO_FIRE_WEAPONC};
 use vcod_common::patch::Arith;
 use vcod_common::x87::angle_subtract;
@@ -65,8 +66,8 @@ fn bend(barrel: Vec3, muzzle: Vec3, aim: [f32; 3]) -> Vec3 {
     let want = vcod_common::x87::normalize_stored(Vec3::from(aim) - muzzle);
     let have = vectoangles(barrel.to_array());
     let want = vectoangles(want.to_array());
-    let dp = angle_subtract(have[0], want[0]).clamp(-NUDGE_PITCH, NUDGE_PITCH);
-    let dy = angle_subtract(have[1], want[1]).clamp(-NUDGE_YAW, NUDGE_YAW);
+    let dp = fguard::clamp(angle_subtract(have[0], want[0]), -NUDGE_PITCH, NUDGE_PITCH);
+    let dy = fguard::clamp(angle_subtract(have[1], want[1]), -NUDGE_YAW, NUDGE_YAW);
     Vec3::from(crate::game::spawn::angle_forward([
         angle_subtract(have[0], dp),
         angle_subtract(have[1], dy),

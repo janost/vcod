@@ -8,6 +8,7 @@ use vcod_cod2::net::Frame;
 use vcod_cod2::net::flags::{SOLID_BMODEL, TEAM_SPECTATOR};
 use vcod_cod2::{cs, es};
 use vcod_common::collision::CollisionWorld;
+use vcod_common::fguard;
 
 /// The trace's reach (Mac 0x3265c8).
 const RANGE: f32 = 8192.0;
@@ -146,7 +147,7 @@ impl CrosshairNames {
 
 /// A health of 0..100 as red (0) through yellow (50) to green (100).
 fn health_rgb(health: i32) -> [f32; 3] {
-    let h = (health as f32 / 100.0).clamp(0.0, 1.0);
+    let h = fguard::clamp(health as f32 / 100.0, 0.0, 1.0);
     if h <= 0.5 {
         [1.0, h * 2.0, 0.0]
     } else {

@@ -2,8 +2,10 @@
 //! 1). Columns bind by header name; `dialog_generic.csv` shuffles them.
 
 use std::collections::HashMap;
+use vcod_common::fguard;
 
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
+use vcod_common::text::float_prefix;
 
 /// Blank `dist_min`; `FUN_00432ad0` @ `CoDMP.exe 0x432ad0` (research doc,
 /// section 1c).
@@ -320,7 +322,7 @@ impl AliasTable {
                     .map(|s| s.trim())
                     .unwrap_or("")
             };
-            let f = |key: &str| -> Option<f32> { cell(key).parse::<f32>().ok() };
+            let f = |key: &str| float_prefix(cell(key));
             let name = cell("name").to_ascii_lowercase();
             let file = cell("file").to_string();
             if name.is_empty() || file.is_empty() {
@@ -364,14 +366,12 @@ impl AliasTable {
             let master_slave = match ms.as_str() {
                 "" => MasterSlave::None,
                 "master" => MasterSlave::Master,
-                other => MasterSlave::Slave(other.parse::<f32>().unwrap_or(0.0)),
+                other => MasterSlave::Slave(float_prefix(other).unwrap_or(0.0)),
             };
 
-            // Clamped so up to 4294 rows' weights sum in u32; NaN falls to 1 via max.
-            let probability = cell("probability")
-                .parse::<f32>()
-                .map(|p| p.round().max(1.0).min(MAX_PROBABILITY as f32) as u32)
-                .unwrap_or(1);
+            // Held so up to 4294 rows' weights sum in u32.
+            let probability = f("probability")
+                .map_or(1, |p| p.round().max(1.0).min(MAX_PROBABILITY as f32) as u32);
 
             let row = AliasRow {
                 name: name.clone(),
@@ -604,7 +604,7 @@ fn draw(rows: &[AliasRow], roll: f32, open: impl Fn(usize) -> bool) -> (Pick<'_>
         // `probability` parses to at least 1.
         return (Pick::Silent, None);
     }
-    let mut target = (roll.clamp(0.0, 0.999_999) * total as f32) as u64;
+    let mut target = (fguard::clamp(roll, 0.0, 0.999_999) * total as f32) as u64;
     for (i, r) in rows.iter().enumerate() {
         if !open(i) {
             continue;

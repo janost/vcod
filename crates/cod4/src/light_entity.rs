@@ -4,6 +4,7 @@
 //! the entity's two states each frame.
 
 use crate::map::PrimaryLight;
+use vcod_common::fguard;
 use vcod_common::x87::F80;
 
 /// `ET_PRIMARY_LIGHT`, on the general field table.
@@ -35,7 +36,8 @@ impl LightState {
     pub fn spawn(l: &PrimaryLight) -> LightState {
         let (norm, intensity) = normalize(l.color);
         LightState {
-            colour: norm.map(|c| (f64::from(c) * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8),
+            colour: norm
+                .map(|c| fguard::clamp64((f64::from(c) * 255.0 + 0.5).floor(), 0.0, 255.0) as u8),
             exponent: l.exponent,
             intensity,
             radius: l.radius,

@@ -846,7 +846,7 @@ fn float_binary(op: i32, lhs: &Value, rhs: &Value) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use ExpEntry::{Int as I, Op, Str as S};
 
@@ -1129,6 +1129,23 @@ mod tests {
             assert_eq!(range(1), Some(Value::Int(1)));
         });
         assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+    }
+
+    /// Noise's way in: two bytes an entry, its kind and its value.
+    pub(crate) fn read(b: &[u8]) -> bool {
+        let entries: Vec<ExpEntry> = b
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| match c[0] {
+                0 => Op(c[1].into()),
+                1 => I(i32::from(c[1]) - 128),
+                2 => ExpEntry::Float(f32::from_bits(u32::from(c[1]) << 24)),
+                3 => S(c[1].to_string()),
+                _ => ExpEntry::Unknown,
+            })
+            .collect();
+        eval(&entries, &E).is_some()
     }
 
     /// A run of 100,000 `)`s, with and without their `(`s, closes in a

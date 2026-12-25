@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
+use vcod_common::fguard;
 
 use super::HudQuad;
 use super::font::{self, Font, Slot, TextStyle, UiFonts};
@@ -134,8 +135,8 @@ impl Virtual {
     /// Window px back to the grid, clamped to it: the menu cursor's map.
     pub fn grid_point(&self, px: f32, py: f32) -> [f32; 2] {
         [
-            ((px - self.x0) / self.scale).clamp(0.0, 640.0),
-            ((py - self.y0) / self.scale).clamp(0.0, 480.0),
+            fguard::clamp((px - self.x0) / self.scale, 0.0, 640.0),
+            fguard::clamp((py - self.y0) / self.scale, 0.0, 480.0),
         ]
     }
 
@@ -474,7 +475,7 @@ fn lerp_over(from: f32, to: f32, now: i32, start: i32, time: i32) -> f32 {
     if time <= 0 || since >= time {
         return to;
     }
-    let t = (since as f32 / time as f32).clamp(0.0, 1.0);
+    let t = fguard::clamp(since as f32 / time as f32, 0.0, 1.0);
     from + (to - from) * t
 }
 

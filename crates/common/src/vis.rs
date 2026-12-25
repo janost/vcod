@@ -3,6 +3,7 @@
 //! (docs/research/bsp-ibsp59-format.md, "How the retail client draws the
 //! world", the passes and their cost in its last item).
 
+use crate::fguard;
 use crate::mapworld;
 use crate::mapworld::MapWorld;
 use glam::{BVec4A, Mat4, Vec3, Vec4};
@@ -105,10 +106,10 @@ impl Frustum {
             t1 = t1.max(t);
         }
         let (s0, s1, t0, t1) = (
-            s0.clamp(-1.0, 1.0),
-            s1.clamp(-1.0, 1.0),
-            t0.clamp(-1.0, 1.0),
-            t1.clamp(-1.0, 1.0),
+            fguard::clamp(s0, -1.0, 1.0),
+            fguard::clamp(s1, -1.0, 1.0),
+            fguard::clamp(t0, -1.0, 1.0),
+            fguard::clamp(t1, -1.0, 1.0),
         );
         let inv = view_proj.inverse();
         // unproject the clip-space point (mind the perspective divide), then

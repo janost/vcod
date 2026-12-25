@@ -2,6 +2,7 @@
 //! line, frags near, gunfire, the hits it takes, noises, and the spots it remembers.
 
 use super::*;
+use vcod_common::fguard;
 
 /// A burning UO hull is kept this far off, across and up or down, until
 /// its second blast: `tank_death`'s `radiusDamage` of 300 from 25 over its
@@ -166,7 +167,7 @@ pub(crate) fn gunfire(
     let line = (eye.into(), end.into());
     let near = |c| line_pass(line, c).is_some_and(|d| d < 2.0 * NEAR_MISS);
     if chests.into_iter().any(near) {
-        end = eye.lerp(end, stop(eye, end).clamp(0.0, 1.0));
+        end = eye.lerp(end, fguard::clamp(stop(eye, end), 0.0, 1.0));
     }
     Noise {
         at: chest(origin, view_height),
@@ -570,7 +571,7 @@ pub(crate) fn sight_enemy(
         }
         let off_deg = forward.map_or(0.0, |f| {
             let line = (glam::Vec3::from(chest) - me.eye).normalize_or_zero();
-            line.dot(f).clamp(-1.0, 1.0).acos().to_degrees()
+            fguard::clamp(line.dot(f), -1.0, 1.0).acos().to_degrees()
         });
         let spotted = match (looks.filter(|e| e.spot && !known), forward) {
             (Some(e), Some(f)) => {
@@ -702,7 +703,11 @@ pub(crate) fn friend_in_splash(
 ) -> bool {
     let path = to - from;
     friends.into_iter().any(|f| {
-        let t = ((f - from).dot(path) / path.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        let t = fguard::clamp(
+            (f - from).dot(path) / path.length_squared().max(1e-6),
+            0.0,
+            1.0,
+        );
         (from + path * t).distance(f) < radius
     })
 }

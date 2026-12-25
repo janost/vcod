@@ -17,6 +17,7 @@ use crate::play::cod4::{Cod4Session, Connect};
 use crate::play::input::Action;
 use glam::Vec3;
 use std::time::{Duration, Instant};
+use vcod_common::fguard;
 
 const SIZE: (u32, u32) = (640, 384);
 
@@ -106,7 +107,7 @@ impl Live<'_> {
         self.eye = at + normal * dist;
         let d = -normal;
         self.yaw = d.y.atan2(d.x);
-        self.pitch = d.z.clamp(-1.0, 1.0).asin();
+        self.pitch = fguard::clamp(d.z, -1.0, 1.0).asin();
     }
 }
 

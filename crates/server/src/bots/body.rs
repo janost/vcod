@@ -5,6 +5,7 @@
 
 use vcod_cod2::net::UserCmd2;
 use vcod_cod4::net::clmsg::UserCmd as UserCmd4;
+use vcod_common::fguard;
 use vcod_common::net::msg::{self, UserCmd};
 
 use super::BotView;
@@ -159,7 +160,8 @@ impl BotCmd {
     /// following; returns the view it came to.
     pub fn turn_toward(&mut self, view: &BotView, want: [f32; 2], turn_deg: f32) -> [f32; 2] {
         let look = std::array::from_fn(|i| {
-            view.view[i] + super::yaw_diff(want[i], view.view[i]).clamp(-turn_deg, turn_deg)
+            view.view[i]
+                + fguard::clamp(super::yaw_diff(want[i], view.view[i]), -turn_deg, turn_deg)
         });
         self.turn_cmd(view, look, MoveKeys::Follow);
         look

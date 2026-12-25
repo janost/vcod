@@ -16,6 +16,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::fguard;
 
 use glam::{Mat4, Quat, Vec3, Vec4};
 use vcod_cod2::net::protocol::CS_WEAPONS;
@@ -336,7 +337,7 @@ pub fn pose(rig: &Rig, pose: &mut skeleton::PoseBuffer, anim: &ViewAnim, ads: [f
             .filter(|&(_, w)| w > 0.0)
             .filter_map(|((n, t), w)| {
                 let (c, b) = rig.clip(n)?;
-                let t = t.clamp(0.0, 1.0) * c.duration();
+                let t = fguard::clamp(t, 0.0, 1.0) * c.duration();
                 Some((&**c, b, f64::from(c.frame_pos(t, false)), w))
             })
             .collect();

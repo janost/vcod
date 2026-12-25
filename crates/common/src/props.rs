@@ -173,7 +173,7 @@ pub fn placements(entities: &str) -> Vec<Placement> {
             .get("angles")
             .and_then(|s| bsp::parse_vec3(s))
             .or_else(|| {
-                let yaw: f32 = e.get("angle")?.trim().parse().ok()?;
+                let yaw = crate::text::float_prefix(e.get("angle")?.trim())?;
                 Some([0.0, yaw, 0.0])
             })
             .unwrap_or([0.0; 3]);

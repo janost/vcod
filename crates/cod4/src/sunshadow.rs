@@ -11,6 +11,7 @@
 //! Matrices here take column vectors: `m * (p, 1)`.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
+use vcod_common::fguard;
 use vcod_common::mapworld::MapWorld;
 
 /// A partition's side in texels; the atlas stacks the near partition over
@@ -730,7 +731,7 @@ pub fn visibility(sh: &SunShadow, s: Vec4, baked: f32, depth: impl Fn(u32, u32) 
         return baked;
     }
     let far = pcf(far_at, s.z, &depth);
-    let t = (edge - 7.0).clamp(0.0, 1.0);
+    let t = fguard::clamp(edge - 7.0, 0.0, 1.0);
     t * baked + (1.0 - t) * far
 }
 

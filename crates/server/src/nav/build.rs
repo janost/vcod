@@ -2,6 +2,7 @@
 //! prove, link and drop its edges, ladders among them.
 
 use super::*;
+use vcod_common::fguard;
 
 /// Grid pitch bounds in world units. The finest is about a capsule width
 /// plus the slack a doorway leaves; a large map coarsens toward the other
@@ -206,7 +207,7 @@ impl NavGraph {
             edges: Vec::new(),
             perches: HashSet::new(),
             seeds: Vec::new(),
-            spacing: spacing.clamp(SPACING_MIN, SPACING_MAX),
+            spacing: fguard::clamp(spacing, SPACING_MIN, SPACING_MAX),
             columns: Columns::default(),
             comp: Vec::new(),
             members: Vec::new(),

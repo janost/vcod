@@ -15,6 +15,7 @@ pub mod voices;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use vcod_common::asset_source::AssetSource;
+use vcod_common::fguard;
 use vcod_common::net::msg::EsField;
 
 use glam::{Mat3, Vec3};
@@ -400,7 +401,7 @@ impl DeviceWatch {
     fn lose(&mut self) -> bool {
         let news = self.retry_ms == 0.0;
         self.silent_ms = 0.0;
-        self.retry_ms = (self.retry_ms * 2.0).clamp(RETRY_MS.0, RETRY_MS.1);
+        self.retry_ms = fguard::clamp(self.retry_ms * 2.0, RETRY_MS.0, RETRY_MS.1);
         news
     }
 
@@ -547,7 +548,7 @@ impl AudioSystem {
             pick_counts: HashMap::new(),
             weapon_sounds: HashMap::new(),
             rng: Rng::new(0x5eed_a11a5),
-            master_volume: opts.volume.clamp(0.0, 1.0),
+            master_volume: fguard::clamp(opts.volume, 0.0, 1.0),
             stats: AudioStats::default(),
             missed: HashSet::new(),
             ambient: None,
@@ -583,7 +584,7 @@ impl AudioSystem {
 
     /// `mss_volume`, linear 0..1; live voices pick it up on their next step.
     pub fn set_master_volume(&mut self, v: f32) {
-        self.master_volume = v.clamp(0.0, 1.0);
+        self.master_volume = fguard::clamp(v, 0.0, 1.0);
     }
 
     /// A mixer on a device of its own; `None` when none opens or none is

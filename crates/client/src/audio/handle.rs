@@ -5,6 +5,7 @@ use kira::sound::static_sound::StaticSoundHandle;
 use kira::sound::streaming::StreamingSoundHandle;
 use kira::sound::{FromFileError, PlaybackState};
 use kira::{Decibels, Panning, PlaybackRate, Tween};
+use vcod_common::fguard;
 
 pub(super) enum Handle {
     Static(StaticSoundHandle),
@@ -77,14 +78,14 @@ pub(crate) fn gain_db(db: f32) -> f32 {
     if db.is_nan() {
         -60.0
     } else {
-        db.clamp(-60.0, MAX_DB)
+        fguard::clamp(db, -60.0, MAX_DB)
     }
 }
 
 /// `rate` held to 0..=[`MAX_RATE`]; a non-finite one plays at 1.
 pub(crate) fn playback_rate(rate: f64) -> f64 {
     if rate.is_finite() {
-        rate.clamp(0.0, MAX_RATE)
+        fguard::clamp64(rate, 0.0, MAX_RATE)
     } else {
         1.0
     }

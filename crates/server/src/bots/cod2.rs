@@ -37,6 +37,7 @@ mod fetch;
 mod gun;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_cod2::net::UserCmd2;
@@ -1415,7 +1416,7 @@ impl Cod2Bots {
 /// The nearest `p` comes to the segment `a` to `b`.
 fn segment_dist(a: Vec3, b: Vec3, p: Vec3) -> f32 {
     let ab = b - a;
-    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    let t = fguard::clamp((p - a).dot(ab) / ab.length_squared().max(1e-6), 0.0, 1.0);
     (a + ab * t).distance(p)
 }
 

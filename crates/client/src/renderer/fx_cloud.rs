@@ -577,6 +577,7 @@ mod tests {
     use super::*;
     use crate::fx::cod2_cloud::FxCloud;
     use glam::{Vec2, Vec4};
+    use vcod_common::fguard;
 
     /// Past the cap a group keeps the part that fits with all its stages,
     /// the far end left out, and later groups still get what room is
@@ -888,7 +889,10 @@ mod tests {
                     if near_edge || on_seam || flake_unsure {
                         unsure[y * n + x] = true;
                     }
-                    let (tx, ty) = (t.x.floor().clamp(0.0, 1.0), t.y.floor().clamp(0.0, 1.0));
+                    let (tx, ty) = (
+                        fguard::clamp(t.x.floor(), 0.0, 1.0),
+                        fguard::clamp(t.y.floor(), 0.0, 1.0),
+                    );
                     let texel = TEX[ty as usize * 2 + tx as usize].map(|b| f32::from(b) / 255.0);
                     let rgba = Vec4::from(inst.rgba);
                     let src = Vec3::from_slice(&texel[..3]) * rgba.truncate();

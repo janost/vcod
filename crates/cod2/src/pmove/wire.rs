@@ -4,6 +4,7 @@
 //! conditions are not on the wire.
 
 use glam::Vec3;
+use vcod_common::fguard;
 
 use super::PlayerState;
 use crate::net::PlayerState2;
@@ -215,7 +216,7 @@ impl super::weapon::WeaponState {
             weapon_delay: short(ps!("weaponDelay")),
             state: word(w, ps!("weaponstate")) as i32,
             weap_anim: word(w, ps!("weapAnim")) as i32,
-            pos_frac: float(w, ps!("fWeaponPosFrac")).clamp(0.0, 1.0),
+            pos_frac: fguard::clamp(float(w, ps!("fWeaponPosFrac")), 0.0, 1.0),
             hold_breath_scale: float(w, ps!("holdBreathScale")),
             hold_breath_timer: word(w, ps!("holdBreathTimer")) as i32,
             grenade_time_left: short(ps!("grenadeTimeLeft")),

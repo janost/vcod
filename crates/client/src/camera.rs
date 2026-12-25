@@ -1,4 +1,5 @@
 use glam::{Mat4, Quat, Vec3};
+use vcod_common::fguard;
 
 /// Default (non-ADS) horizontal FOV, degrees.
 pub const DEFAULT_FOV_DEG: f32 = vcod_common::weapon::CG_FOV;
@@ -255,7 +256,7 @@ impl FlyCamera {
             _ => return Err(format!("{s:?}: x y z yaw [pitch]")),
         };
         let mut cam = FlyCamera::new(Vec3::new(*x, *y, *z), *yaw);
-        cam.pitch = pitch.to_radians().clamp(PITCH_MIN, PITCH_MAX);
+        cam.pitch = fguard::clamp(pitch.to_radians(), PITCH_MIN, PITCH_MAX);
         Ok(cam)
     }
 
@@ -297,11 +298,11 @@ impl FlyCamera {
     /// (`play::input::MouseLook::degrees`).
     pub fn look(&mut self, [pitch, yaw]: [f32; 2]) {
         self.yaw += yaw.to_radians();
-        self.pitch = (self.pitch - pitch.to_radians()).clamp(PITCH_MIN, PITCH_MAX);
+        self.pitch = fguard::clamp(self.pitch - pitch.to_radians(), PITCH_MIN, PITCH_MAX);
     }
 
     pub fn adjust_speed(&mut self, scroll: f32) {
-        self.speed = (self.speed * 1.2f32.powf(scroll)).clamp(10.0, 20000.0);
+        self.speed = fguard::clamp(self.speed * 1.2f32.powf(scroll), 10.0, 20000.0);
     }
 
     /// `fov_x` horizontal degrees across a viewport `aspect` wide.

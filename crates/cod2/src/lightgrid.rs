@@ -5,6 +5,7 @@
 //! docs/research/cod2-materials.md 9.2).
 
 use std::collections::HashMap;
+use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_common::mapworld::{LightGrid, LightGridEntry};
@@ -84,9 +85,9 @@ impl GridSample {
     /// to [0, 1] (`R_CacheStaticModelLighting`, Mac 0x107512).
     pub fn clamped(mut self) -> Self {
         for c in self.rgb.iter_mut().flatten() {
-            *c = c.clamp(0.0, 1.0);
+            *c = fguard::clamp(*c, 0.0, 1.0);
         }
-        self.sun = self.sun.clamp(0.0, 1.0);
+        self.sun = fguard::clamp(self.sun, 0.0, 1.0);
         self
     }
 }
@@ -283,7 +284,7 @@ pub fn weight_texel(dir: Vec3, image: usize) -> [u8; 4] {
     let gyz = (1.0 - fy) * fz;
     let gx = 1.0 - fx;
     let yz = fz * fy;
-    let q = |w: f32| (w * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8;
+    let q = |w: f32| fguard::clamp((w * 255.0 + 0.5).floor(), 0.0, 255.0) as u8;
     [q(gx * yz), q(fx * gyz), q(gyz * gx), q(fx * yz)]
 }
 
@@ -409,7 +410,11 @@ impl StaticModelKeys {
             let b = |i: usize| u8::from_str_radix(v.get(i..i + 2)?, 16).ok();
             Some([b(0)?, b(2)?, b(4)?, b(6)?].map(|x| f32::from(x) / 255.0))
         });
-        let scale = |key| get(key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+        let scale = |key| {
+            get(key)
+                .and_then(vcod_common::text::float_prefix)
+                .unwrap_or(1.0)
+        };
         StaticModelKeys {
             ground,
             direct: scale("directLightScale"),

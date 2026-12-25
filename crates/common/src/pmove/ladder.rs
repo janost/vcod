@@ -17,6 +17,7 @@ use super::walk::{
 };
 use super::{PMF_TIME_DAMAGE, PMF_TIME_KNOCKBACK};
 use crate::collision::MASK_PLAYERSOLID;
+use crate::fguard;
 use crate::movetrace::MoveWorld;
 use crate::x87;
 use glam::Vec3;
@@ -240,10 +241,12 @@ pub(super) fn ladder_move(
     // (cod11-mantle.md, "Ladders", "The ladder move's arithmetic").
     let r32 = |x: f64| x as f32;
     let (forward, right) = view_vectors(ps, world.world.arith());
-    let upscale =
+    let upscale = fguard::clamp(
         r32((f64::from(forward.z) + f64::from(LADDER_UPSCALE_BIAS))
-            * f64::from(LADDER_UPSCALE_GAIN))
-        .clamp(-1.0, 1.0);
+            * f64::from(LADDER_UPSCALE_GAIN)),
+        -1.0,
+        1.0,
+    );
     // `ProjectPointOnPlane(pml.right, flat right, vLadderVec)` (0x339fa):
     // strafing slides along the face instead of into or off it.
     let flat_right = x87::normalize(right.with_z(0.0));

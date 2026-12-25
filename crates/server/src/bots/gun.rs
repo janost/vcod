@@ -6,6 +6,7 @@
 
 use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
+use vcod_common::fguard;
 
 use super::BotView;
 use super::body::{BotCmd, MoveKeys};
@@ -88,7 +89,7 @@ pub(crate) fn look_at(eye: Vec3, at: Vec3) -> [f32; 2] {
 
 /// `from` turned toward `to` by at most `step` degrees an axis.
 pub(crate) fn turn(from: [f32; 2], to: [f32; 2], step: f32) -> [f32; 2] {
-    std::array::from_fn(|i| from[i] + angle_180(to[i] - from[i]).clamp(-step, step))
+    std::array::from_fn(|i| from[i] + fguard::clamp(angle_180(to[i] - from[i]), -step, step))
 }
 
 /// The gunner's view this tick, turned from `cur` toward `target` seen from

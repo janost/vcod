@@ -4,6 +4,7 @@
 
 use glam::Vec3;
 use vcod_common::clipmap::SURF_SLICK;
+use vcod_common::fguard;
 
 use super::anim::Event;
 use super::fpu::{self, d};
@@ -213,7 +214,11 @@ pub(crate) fn lerp_frac(ps: &PlayerState, from: i32, to: i32, time: i32) -> f32 
     let down = ps.view_height_lerp_down;
     if to == target && (to != 40 || (from == 11 && !down) || (from == 60 && down)) {
         let dur = super::stance::lerp_duration(target, down);
-        ((time - ps.view_height_lerp_time) as f32 / dur as f32).clamp(0.0, 1.0)
+        fguard::clamp(
+            (time - ps.view_height_lerp_time) as f32 / dur as f32,
+            0.0,
+            1.0,
+        )
     } else {
         0.0
     }

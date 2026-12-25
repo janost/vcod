@@ -5,6 +5,7 @@
 //! coduo-diff.md 19.5, "The turret view".
 
 use glam::Vec3;
+use vcod_common::fguard;
 /// On a playerstate: riding a mounted gun, one bit pair per gun stance.
 pub use vcod_common::net::flags::EF_MOUNTED;
 use vcod_common::net::msg::EsField;
@@ -53,7 +54,7 @@ impl<A: Copy + PartialEq> GunClock<A> {
     /// The clips to pose at `now_ms`, each with its start and weight, the
     /// left one first while the goal fades in over `blend_ms`.
     pub fn layers(&self, now_ms: i32, blend_ms: i32) -> impl Iterator<Item = (A, i32, f32)> {
-        let w = ((now_ms - self.since_ms) as f32 / blend_ms as f32).clamp(0.0, 1.0);
+        let w = fguard::clamp((now_ms - self.since_ms) as f32 / blend_ms as f32, 0.0, 1.0);
         let from = self.from.filter(|_| w < 1.0);
         let goal_w = if from.is_some() { w } else { 1.0 };
         from.map(|(a, start)| (a, start, 1.0)).into_iter().chain([(

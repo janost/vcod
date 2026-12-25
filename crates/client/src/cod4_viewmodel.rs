@@ -813,8 +813,13 @@ impl ViewPs {
     /// How far past `min_speed` toward full speed the body runs, 0..1;
     /// `None` below it or reloading.
     fn run_share(&self, min_speed: f32) -> Option<f32> {
-        (self.weaponstate != WEAPON_RELOADING && self.xyspeed > min_speed)
-            .then(|| ((self.xyspeed - min_speed) / (self.speed - min_speed)).clamp(0.0, 1.0))
+        (self.weaponstate != WEAPON_RELOADING && self.xyspeed > min_speed).then(|| {
+            clamp(
+                (self.xyspeed - min_speed) / (self.speed - min_speed),
+                0.0,
+                1.0,
+            )
+        })
     }
 }
 
@@ -1327,7 +1332,7 @@ impl Cod4View {
             }
         }
         let worlds = rig.worlds(&tree.tree);
-        let frac = ps.pos_frac.clamp(0.0, 1.0);
+        let frac = clamp(ps.pos_frac, 0.0, 1.0);
         // `CG_AddViewWeapon` (`iw3mp.exe` 0x457010): no gun while the
         // sight's overlay is in (`CG_GetWeapReticleZoom`, 0x430120, called
         // at 0x45707b before the lerp's direction updates); the pose, the

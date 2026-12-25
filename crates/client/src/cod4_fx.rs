@@ -2360,6 +2360,7 @@ pub fn earthquake(f: &Fired) -> Option<crate::play::quake::Quake> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::fguard;
 
     /// The penetration walk's contacts for a fan of rounds on mp_crash,
     /// through its walls and two boxes (a player's and a solid's), with
@@ -3290,7 +3291,7 @@ mod tests {
         assert!(!seen.is_empty(), "no fire smoke drawn");
         for (dist, alpha) in &seen {
             // the fade's ramp at the sprite's own distance, a step over
-            let fade = (1.0 - (dist - 1000.0) / 200.0).clamp(0.0, 1.0);
+            let fade = fguard::clamp(1.0 - (dist - 1000.0) / 200.0, 0.0, 1.0);
             assert!(*alpha <= fade + 1.0 / 255.0, "{dist} {alpha}");
         }
         let max = seen.iter().map(|s| s.1).fold(0.0, f32::max);

@@ -2,6 +2,7 @@
 //! (`net::delta::PlayerState`, docs/research/cod4-netfields.md 1).
 
 use glam::Vec3;
+use vcod_common::fguard;
 
 use super::{PlayerState, SprintState};
 use crate::net::delta;
@@ -120,7 +121,7 @@ impl PlayerState {
             client_num: word(w, ix!("clientNum")),
             weapon: word(w, ix!("weapon")),
             weapon_state: int(w, ix!("weaponstate")),
-            weapon_pos_frac: float(w, ix!("fWeaponPosFrac")).clamp(0.0, 1.0),
+            weapon_pos_frac: fguard::clamp(float(w, ix!("fWeaponPosFrac")), 0.0, 1.0),
             view_angles: ix!(3 "viewangles").map(|i| angle(w, i)),
             view_height_target: int(w, ix!("viewHeightTarget")),
             view_height_current: float(w, ix!("viewHeightCurrent")),
@@ -357,8 +358,11 @@ fn prone_pitches(ps: &delta::PlayerState) -> (f32, f32) {
     } else {
         let down = word(ps, ix!("viewHeightLerpDown")) != 0;
         let dur = super::view_height_lerp_duration(int(ps, ix!("viewHeightLerpTarget")), down);
-        let f =
-            (f64::from(int(ps, ix!("commandTime")) - lerp_time) / f64::from(dur)).clamp(0.0, 1.0);
+        let f = fguard::clamp64(
+            f64::from(int(ps, ix!("commandTime")) - lerp_time) / f64::from(dur),
+            0.0,
+            1.0,
+        );
         if down { f } else { 1.0 - f }
     };
     let wrap = |i: usize| {

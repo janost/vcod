@@ -12,7 +12,7 @@ use super::{
     GRAVITY, HALF_WIDTH, HEIGHT_CROUCH, HEIGHT_PRONE, HEIGHT_STAND, SCALE_CROUCH, SCALE_PRONE,
     SPECTATOR_MAXS, SPECTATOR_MINS, SPEED_RUN, VIEW_CROUCH, VIEW_PRONE, VIEW_STAND, aim, weapon,
 };
-use crate::fguard::finite;
+use crate::fguard::{clamp, finite};
 use crate::net::protocol::{ENTITYNUM_NONE, ENTITYNUM_WORLD};
 use glam::Vec3;
 
@@ -814,7 +814,11 @@ impl PlayerState {
         }
         let scale = if lerping {
             let len = view_lerp_length(self.view_lerp_target, self.view_lerp_down, self.prone_dive);
-            let f = (command_time.wrapping_sub(lerp_time) as f32 / len as f32).clamp(0.0, 1.0);
+            let f = clamp(
+                command_time.wrapping_sub(lerp_time) as f32 / len as f32,
+                0.0,
+                1.0,
+            );
             if self.view_lerp_down { f } else { 1.0 - f }
         } else {
             1.0

@@ -58,6 +58,8 @@ mod gamma;
 #[cfg(any(test, feature = "testing"))]
 mod harness;
 mod head_icon;
+#[cfg(test)]
+mod hostile_files;
 mod hud;
 mod hud_text;
 mod input_events;
@@ -104,6 +106,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 use vcod_common::asset_source::{AssetSource, RawFile};
+use vcod_common::fguard;
 use vcod_common::game_dir::resolve_ci;
 use vcod_common::net::Msec;
 use vcod_common::net::msg::PsField;
@@ -4964,7 +4967,7 @@ fn bound_key(
 
 /// `cg_fov` as cgame reads it, clamped to 80..160 (0x30032e20).
 fn cg_fov(shell: &console::shell::Shell) -> f32 {
-    shell.cvar_f32("cg_fov").clamp(weapon::CG_FOV, 160.0)
+    fguard::clamp(shell.cvar_f32("cg_fov"), weapon::CG_FOV, 160.0)
 }
 
 /// `CL_SystemInfoChanged` (CoDMP.exe 0x415eb0) at a gamestate or a `d 1`:
@@ -5014,7 +5017,7 @@ fn parse_probe_say(s: &str) -> Result<(f32, String), String> {
 /// The `sc_*` dvars as the cookies read them, each clamped to its
 /// registered range (cod2-materials.md 9.8).
 fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
-    let f = |name: &str, lo: f32, hi: f32| shell.cvar_f32(name).clamp(lo, hi);
+    let f = |name: &str, lo: f32, hi: f32| fguard::clamp(shell.cvar_f32(name), lo, hi);
     let n = |name: &str| f(name, 0.0, 24.0) as i32;
     renderer::CookieSettings {
         enable: shell.cvar_f32("sc_enable") != 0.0,

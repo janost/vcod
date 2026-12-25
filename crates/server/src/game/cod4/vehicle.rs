@@ -9,6 +9,7 @@
 //! controller does (0x80bab1e).
 
 use std::collections::BTreeMap;
+use vcod_common::fguard;
 
 use super::combat::WEAPTYPE_PROJECTILE;
 use glam::{Quat, Vec3};
@@ -99,7 +100,7 @@ impl VehInfo {
         let mut v = VehInfo::default();
         let mut parts = text.split('\\').skip(1);
         while let (Some(k), Some(val)) = (parts.next(), parts.next()) {
-            let Ok(x) = val.trim().parse::<f32>() else {
+            let Some(x) = vcod_common::text::float_prefix(val.trim()) else {
                 continue;
             };
             match k {
@@ -443,8 +444,11 @@ pub(crate) fn heli_trace(
             .map(|v| v.abs().length())
             .fold(0.0f32, f32::max);
         let seg = end - start;
-        let t =
-            ((h.origin - start).dot(seg) / seg.length_squared().max(1e-6)).clamp(0.0, tr.fraction);
+        let t = fguard::clamp(
+            (h.origin - start).dot(seg) / seg.length_squared().max(1e-6),
+            0.0,
+            tr.fraction,
+        );
         if (start + seg * t).distance(h.origin) > radius {
             continue;
         }
@@ -641,7 +645,7 @@ fn angle_sub4(a: f32, b: f32) -> f32 {
 /// a think unless the gap is within a thousandth or the step would pass
 /// it (then the target itself), normalised on the stack.
 fn track4(tgt: f32, cur: f32, rate: f32) -> f32 {
-    let (mut a, b) = (d(tgt), d(cur));
+    let (mut a, b) = (d(vcod_common::fguard::near(tgt, cur)), d(cur));
     while a - b > 180.0 {
         a -= 360.0;
     }
@@ -1487,6 +1491,11 @@ mod tests {
         assert!((10..20).contains(&i), "{i}");
         let f = h.gun_forward();
         assert!(f.dot(target.normalize()) > 0.999, "{f:?}");
+        // A mod's span that holds the gun at 1e30 leaves it there.
+        h.info = VehInfo::parse("VEHICLEFILE\\turretVertSpanUp\\-1e30");
+        for _ in 0..2 {
+            h.aim(Vec3::ZERO, h.angles, target);
+        }
     }
 
     /// A gun's chain: the root, `tag_turret` at x 100, the turret joint at

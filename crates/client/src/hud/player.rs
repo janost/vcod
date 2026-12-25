@@ -12,6 +12,7 @@ use super::scope::{self, GunAim, GunPose};
 use super::uo::{self, CompassVehicles, UoView};
 use super::weapstrip::{StripView, WeaponStrip};
 use crate::turret::EF_MOUNTED;
+use vcod_common::fguard;
 use vcod_common::localize::Localized;
 use vcod_common::net::msg::{Objective, PsField};
 use vcod_common::pmove::aim::DamageKick;
@@ -650,7 +651,7 @@ impl CompassSpring {
                     continue;
                 }
             }
-            self.speed = self.speed.clamp(-30000.0, 30000.0);
+            self.speed = fguard::clamp(self.speed, -30000.0, 30000.0);
         }
         self.yaw = angle_mod(delta + target);
         self.yaw
@@ -662,7 +663,7 @@ pub fn health_fraction(health: i32, max_health: i32) -> f32 {
     if health == 0 || max_health == 0 {
         return 0.0;
     }
-    (health as f32 / max_health as f32).clamp(0.0, 1.0)
+    fguard::clamp(health as f32 / max_health as f32, 0.0, 1.0)
 }
 
 /// `lag` is the red tail left by health just lost.
@@ -1004,7 +1005,7 @@ pub fn compass_point(view_yaw: f32, eye: [f32; 3], target: [f32; 3]) -> (f32, f3
 pub fn compass_offset(view_yaw: f32, eye: [f32; 3], target: [f32; 3]) -> (f32, f32) {
     let (dx, dy) = (target[0] - eye[0], target[1] - eye[1]);
     let bearing = (dy.atan2(dx).to_degrees() - view_yaw).to_radians();
-    let r = COMPASS_RADIUS * ((dx * dx + dy * dy).sqrt() / 1024.0).clamp(0.0, 1.0);
+    let r = COMPASS_RADIUS * fguard::clamp((dx * dx + dy * dy).sqrt() / 1024.0, 0.0, 1.0);
     (-bearing.sin() * r, -bearing.cos() * r)
 }
 
