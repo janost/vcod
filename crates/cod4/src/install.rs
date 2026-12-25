@@ -1,10 +1,6 @@
-//! A CoD4 install on disk: `zone/<language>/*.ff` fastfiles beside
-//! `main/*.iwd`. `COD4_DIR` names it, as `COD2_DIR` names CoD2's.
-//!
-//! An install may carry an `fs_game` (`mods/<name>`): its `mod.ff` loads
-//! after the common zones and its iwds sit over `main/`'s. A zone missing
-//! from `zone/<language>/` is looked for under `usermaps/`. The search
-//! rules are `docs/research/cod4-fastfile.md` 13.
+//! A CoD4 install on disk: `zone/<language>/*.ff` fastfiles beside `main/*.iwd`, with an optional
+//! `fs_game` (`mods/<name>`): its `mod.ff` loads after the common zones and its iwds sit over
+//! `main/`'s. The search rules are `docs/research/cod4-fastfile.md` 13.
 
 use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
@@ -33,10 +29,9 @@ pub struct Install {
     language: String,
 }
 
-/// The `allocFlags` each zone loads with. A later zone's asset replaces
-/// an earlier one of the same type and name only when its flags are at
-/// least the earlier zone's (`DB_OverrideAsset`), so the mod's assets win
-/// over every zone but a map's `_load`.
+/// The `allocFlags` each zone loads with. A later zone's asset replaces an earlier one of the same
+/// type and name only when its flags are at least the earlier zone's (`DB_OverrideAsset`): the
+/// mod's win over every zone but a map's `_load`.
 pub mod zone_flags {
     pub const LOCALIZED_CODE: u8 = 0;
     pub const LOCALIZED_COMMON: u8 = 1;
@@ -129,10 +124,8 @@ impl Install {
         resolve_dir(&self.root, &format!("usermaps/{map}"))
     }
 
-    /// Where zone `name` loads from: `mod` from the `fs_game` directory;
-    /// any other from `zone/<language>/`, else from
-    /// `usermaps/<map>/<name>.ff` (iw3mp.exe 0x48a7a0). `None` when none
-    /// of those holds it.
+    /// `mod` comes from the `fs_game` directory, any other zone from `zone/<language>/`, else from
+    /// `usermaps/<map>/<name>.ff` (iw3mp.exe 0x48a7a0).
     pub fn zone_file(&self, language: &str, name: &str) -> Option<ZoneFile> {
         if !is_zone_name(name) {
             return None;
@@ -208,11 +201,8 @@ impl Install {
         out
     }
 
-    /// The directories whose iwds the search path holds, lowest priority
-    /// first: `main/`, then under an `fs_game` the level's
-    /// `usermaps/<map>/` and the `fs_game` directory (`FS_Startup` adds
-    /// them in that order, each over the last; `DB_AddUserMapDir` only
-    /// under a set `fs_game`, cod4-fastfile.md 13).
+    /// The directories whose iwds the search path holds, lowest priority first (`FS_Startup`;
+    /// `DB_AddUserMapDir` only under a set `fs_game`, cod4-fastfile.md 13).
     pub fn iwd_dirs(&self) -> Vec<PathBuf> {
         let mut out = vec![main_dir(&self.root)];
         if self.fs_game.is_some() {
@@ -320,8 +310,6 @@ fn zone_language(zone: &Path) -> String {
 mod tests {
     use super::{Install, ZoneOrigin, zone_flags};
 
-    /// A localized install holds only `zone/<its language>/`: the zones
-    /// load from there whatever language a caller names.
     #[test]
     fn a_localized_install_reads_its_own_zone_directory() {
         let dir = tempfile::tempdir().unwrap();
@@ -338,8 +326,6 @@ mod tests {
         assert_eq!(i.zones("english").unwrap().len(), 2);
     }
 
-    /// A fake install: a stock map zone, a mod with `mod.ff` under `Mods/`
-    /// and a usermap with its `_load` zone.
     #[test]
     fn zone_search_follows_db_build_os_path() {
         let tmp = tempfile::tempdir().unwrap();

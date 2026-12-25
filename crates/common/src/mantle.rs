@@ -1,9 +1,7 @@
-//! What CoD2's and CoD4's mantle share: the state, the flag bits, the anim
-//! and transition tables, the scalars both `Mantle_*` ports read, and the
-//! root-motion arithmetic over a game's clips. Each game keeps its clip
-//! storage, ledge and surface traces, `Mantle_Move` and `Mantle_CapView`
-//! (`vcod_cod2::pmove::mantle`, `vcod_cod4::pmove::mantle`; the differences
-//! are cod4-pmove.md 17.1).
+//! What CoD2's and CoD4's mantle share: the state, the flag bits, the anim and transition tables,
+//! the scalars both `Mantle_*` ports read, and the root-motion arithmetic. Each game keeps its clip
+//! storage, its traces, `Mantle_Move` and `Mantle_CapView` (the differences are
+//! cod4-pmove.md 17.1).
 
 use glam::Vec3;
 
@@ -154,9 +152,8 @@ impl<C: Clip> MantleAnims<C> {
         C::turn(v, st.yaw)
     }
 
-    /// Where the anims end a mantle under way from `origin`, and their whole
-    /// length in ms. INFERRED: retail stores the start's end and the two
-    /// anims' lengths.
+    /// Where the anims end a mantle under way from `origin`, and their whole length in ms. Not
+    /// measured: retail stores the start's end and the two anims' lengths.
     pub fn end_and_duration(&self, st: &MantleState, origin: Vec3) -> (Vec3, i32) {
         let (up, over) = self.lengths(st);
         let total = up + over;

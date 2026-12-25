@@ -15,11 +15,7 @@ fn stock_shader_corpus_census() {
     };
     // parses every .shader entry in the stock paks without panicking
     let lib = ShaderLib::load(&fs);
-    // Measured 604 distinct authored blocks across the Deluxe 1.5 stock paks
-    // (all of them in pak4/5/8/9); the plan's ">1200" estimate matches no
-    // counting of main/ - even every pak including third-party ones totals
-    // 1150 raw blocks. Floor sits well under the measurement so pak churn
-    // cannot trip it while still catching parsers that silently drop blocks.
+    // The floor sits well under the stock 1.5 paks' 604 blocks, so pak churn cannot trip it.
     assert!(
         lib.len() > 500,
         "only {} distinct authored blocks in stock paks",
@@ -61,18 +57,12 @@ fn stock_shader_corpus_census() {
     );
 }
 
-/// Stage image paths allowed to miss every stock pak.
-/// - `$dlight` is CoD's engine-generated dlight blob (perlight stages, e.g.
-///   pak9 window.shader:29), never a file.
-/// - `textures/battleship/deckflag_np.tga` (mp_ship flagfore/flagaft second
-///   bundle, pak4 jeff.shader:603) ships in no stock pak under any extension;
-///   retail binds its default image there too.
+/// Stage image paths allowed to miss every stock pak: `$dlight` is CoD's engine-made dlight blob,
+/// never a file, and mp_ship's flag texture ships in no stock pak (retail binds its default image
+/// there too).
 const UNRESOLVED_STAGE_IMAGES: &[&str] = &["$dlight", "textures/battleship/deckflag_np.tga"];
 
-/// Every stage image path of every authored material on every stock MP map
-/// must resolve through the renderer's probe chain
-/// (`assets::resolve_bundle_image`). Fails listing unresolved paths - catches
-/// probe regressions and silent default-image fallbacks.
+/// Through the renderer's probe chain (`assets::resolve_bundle_image`).
 #[test]
 fn stock_mp_stage_images_resolve() {
     let Some(fs) = vcod_common::testing::stock_fs_11() else {
@@ -130,10 +120,8 @@ fn stock_mp_stage_images_resolve() {
     );
 }
 
-/// What the dlight pass draws for the stock MP maps' scripted materials
-/// (`Shader::dlight_draw`; shader doc 3), counted per (map, material): the
-/// `perLight` blocks take their own stages, blended ones too (mp_ship's
-/// bridge windows and see-through doors), and `dlightshader` is the blob.
+/// Shader doc 3: the `perLight` blocks take their own stages, blended ones too, and `dlightshader`
+/// is the blob.
 #[test]
 fn stock_mp_dlight_draws() {
     let Some(fs) = vcod_common::testing::stock_fs_11() else {
@@ -186,10 +174,8 @@ fn stock_mp_dlight_draws() {
     assert_eq!((copies, blobs, none), (31, 7, 2));
 }
 
-/// Every stock `.shader` script and `.stype` template of the install parses
-/// without a warning: retail's own complaints about stock scripts and the
-/// keywords vcod approximates are debug notes, so a warning here is syntax
-/// vcod misreads. Stock paks only; `SHADER_WARNS=1` prints them.
+/// Retail's own complaints about stock scripts and the keywords vcod approximates are debug notes,
+/// so a warning here is syntax vcod misreads. `SHADER_WARNS=1` prints them.
 fn parses_without_warnings(fs: &Pk3Fs) {
     let mut warns = WarnSet::new();
     let lib = ShaderLib::load_with(fs, &mut warns);

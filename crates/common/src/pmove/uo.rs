@@ -19,9 +19,8 @@ use glam::Vec3;
 /// United Offensive's `ps.sprintSpeedScale`, in place of the run scale while
 /// sprinting (docs/research/coduo-movement.md, 3).
 pub const SCALE_SPRINT: f32 = 1.6;
-/// `pm_sprintFatigue`, `pm_fatigueRegen` and `pm_fatigueRegenDelay` (UO
-/// 0x9b4e8..0x9b4f0): a full bar lasts 3 s of sprint and refills in 7 s,
-/// 1 s after the last sprinting cmd (coduo-movement.md, 4).
+/// `pm_sprintFatigue`, `pm_fatigueRegen` and `pm_fatigueRegenDelay` (UO 0x9b4e8..0x9b4f0;
+/// coduo-movement.md, 4).
 const SPRINT_FATIGUE: f32 = 1.0 / 3.0;
 const FATIGUE_REGEN: f32 = 1.0 / 7.0;
 const FATIGUE_REGEN_DELAY_MS: i32 = 1000;
@@ -31,9 +30,8 @@ const SPRINT_START_FATIGUE: f32 = 0.25;
 /// Under this the body is winded (UO 0x9b900).
 const WINDED_FATIGUE: f32 = 0.5;
 
-/// United Offensive's `PmoveSingle` ahead of everything else (0x2d530):
-/// the held weapon looked up and a sprint on the previous cmd cutting a
-/// deploy short (docs/research/coduo-movement.md, 1).
+/// United Offensive's `PmoveSingle` ahead of everything else (0x2d530): a sprint on the previous
+/// cmd cuts a deploy short (docs/research/coduo-movement.md, 1).
 pub(super) fn uo_prologue(ps: &mut PlayerState, weapons: &[Option<WeaponDef>]) {
     ps.lmg = weapons
         .get(ps.weapon as usize)
@@ -44,14 +42,9 @@ pub(super) fn uo_prologue(ps: &mut PlayerState, weapons: &[Option<WeaponDef>]) {
     }
 }
 
-/// The sight flag: [`weapon::update_ads_flag`], or under UO's rules
-/// `PM_UpdateAimDownSightFlag` (0x32c0b) with its LMG deploy. An LMG sights
-/// only by deploying: on a mount surface 15 ahead (the `hmgstanding` and
-/// `hmgcrouching` brushes, contents 0x404000), which sets the stance the
-/// surface names, or else by going prone where a body fits; one refused
-/// tells the client to stand up again. The server's mount hint
-/// ([`PlayerState::mount_hint`]) deploys where the probe misses. A deploy
-/// holds while the button is down (docs/research/coduo-movement.md, 7, 11).
+/// The sight flag, under UO's rules `PM_UpdateAimDownSightFlag` (0x32c0b): an LMG sights only by
+/// deploying, on a mount 15 ahead (contents 0x404000) or [`PlayerState::mount_hint`]'s, in the
+/// stance it names, else prone where a body fits (docs/research/coduo-movement.md, 7, 11).
 pub(super) fn ads_flag(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -155,12 +148,9 @@ pub(super) fn ads_flag(
 pub const CONTENTS_HMG_CROUCH: u32 = 0x40_0000;
 pub const CONTENTS_HMG: u32 = 0x4000 | CONTENTS_HMG_CROUCH;
 
-/// UO's `PM_UpdatePlayerSprintingFlag` (0x2c74a), per cmd: the button held
-/// with a move key, standing, off the sight, the ladder and any gun, with
-/// fatigue left. Starting needs ground and more than a quarter of the bar;
-/// a sprint already running keeps going in the air and down to empty.
-/// A grenade in the hand must not be firing or cooking (coduo-movement.md,
-/// 2).
+/// UO's `PM_UpdatePlayerSprintingFlag` (0x2c74a), per cmd (coduo-movement.md, 2). A start needs
+/// ground and more than a quarter of the bar; a running sprint goes on in the air and down to
+/// empty. A grenade in the hand must not be firing or cooking.
 pub(super) fn update_sprint_flag(ps: &mut PlayerState, input: &PmInput, def: Option<&WeaponDef>) {
     let was = ps.sprinting;
     ps.sprinting = false;
@@ -184,14 +174,9 @@ pub(super) fn update_sprint_flag(ps: &mut PlayerState, input: &PmInput, def: Opt
         && !ps.on_ladder;
 }
 
-/// UO's `PM_UpdateFatigue` (0x2aa22): a sprinting cmd stamps
-/// `lastSprintTime` and drains the bar, winding the body and raising
-/// `EV_FATIGUE_LAST_SOUND` on every cmd under half; one that neither
-/// sprints nor holds the button refills it from a second after the last
-/// sprint, and a full bar clears the wind. Either way a cmd that does not
-/// sprint goes on to [`fatigue_sound`], unless it is still inside the
-/// refill's delay without the button. Under `bg_nofatigue` a sprinting
-/// cmd does none of it. The products stay on the x87 stack until the store.
+/// UO's `PM_UpdateFatigue` (0x2aa22): the bar drains under a sprint, winding the body under half,
+/// and refills from a second after the last one unless the button is held. Under `bg_nofatigue` a
+/// sprinting cmd does none of it. The products stay on the x87 stack.
 pub(super) fn update_fatigue(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -226,9 +211,8 @@ pub(super) fn update_fatigue(
     }
 }
 
-/// UO's `PM_PlayFatigueSound` (0x2a968): a winded body breathes
-/// (`EV_FATIGUE_LAST_SOUND` again) once `iFatigueSoundTime` is more than
-/// 1700 ms old, stamping it; a rested one clears a stamp that old.
+/// UO's `PM_PlayFatigueSound` (0x2a968): a winded body breathes again once `iFatigueSoundTime` is
+/// more than 1700 ms old; a rested one clears a stamp that old.
 fn fatigue_sound(ps: &mut PlayerState, server_time: i32, events: &mut Vec<PmEvent>) {
     let stale = ps.fatigue_sound_time.wrapping_add(FATIGUE_SOUND_MS) < server_time;
     if !ps.winded {

@@ -1,12 +1,9 @@
 //! Contains routines ported from the RTCW-MP GPL source, Copyright (C) 1999-2010 id Software LLC, a ZeniMax Media company.
 //! See NOTICE.
 //!
-//! `trajectory_t` / `BG_EvaluateTrajectory`. The per-branch arithmetic is
-//! RTCW-MP's (`bg_misc.c:3510ff`); the enumeration is not. CoD 1.1 dispatches
-//! it through an eleven-entry jump table (`game.mp.i386.so` 0x2c600, cgame
-//! `cgame_mp_x86.dll` 0x30005470) and `Com_Error`s on anything above 10.
-//! Three forms, named for their rounding: `evaluate_kept` (1.1d's server),
-//! `evaluate_stored` (1.5b's, UO's and CoD2's lnxded) and `evaluate_f32`.
+//! `trajectory_t` and `BG_EvaluateTrajectory` (`game.mp.i386.so` 0x2c600, `cgame_mp_x86.dll`
+//! 0x30005470; RTCW-MP `bg_misc.c:3510ff`). Three forms by rounding: `evaluate_kept` (1.1d's
+//! server), `evaluate_stored` (1.5b's, UO's and CoD2's lnxded) and `evaluate_f32`.
 
 use super::msg::EntityState;
 use super::protocol::Cod1Wire;
@@ -14,12 +11,9 @@ use crate::net::msg::EsField;
 use crate::x87;
 use glam::Vec3;
 
-/// `trType_t`. CoD 1.1 has no `TR_LINEAR_STOP_BACK`, `TR_SPLINE` or
-/// `TR_LINEAR_PATH`, so every value from 4 up sits one index below the RTCW
-/// header codextended's `shared.h:460` pastes. VERIFIED off the eleven-entry
-/// jump tables at `.so` 0x700a8 (evaluate) and 0x7012c (delta), both entered
-/// through `cmp $0xa; ja Com_Error` (`docs/protocol-1.1.md`, divergence 8).
-/// A `trType` above 10 is fatal in retail; here it falls back to `trBase`.
+/// `trType_t`: eleven types, one below RTCW's number from 4 up (`docs/protocol-1.1.md`, divergence
+/// 8; the jump tables at `.so` 0x700a8 and 0x7012c). Retail stops on a `trType` above 10; here it
+/// falls back to `trBase`.
 pub const TR_STATIONARY: i32 = 0;
 pub const TR_INTERPOLATE: i32 = 1;
 pub const TR_LINEAR: i32 = 2;
@@ -32,9 +26,8 @@ pub const TR_GRAVITY_PAUSED: i32 = 8;
 pub const TR_ACCELERATE: i32 = 9;
 pub const TR_DECCELERATE: i32 = 10;
 
-/// `g_pmove.c` `DEFAULT_GRAVITY`. No per-entity gravity is on the wire.
-/// VERIFIED as the literal the `TR_GRAVITY` delta branch reads
-/// (`.so` .rodata 0x70120); evaluate carries the halved 400.0 at 0x70098.
+/// `g_pmove.c`'s, as the `TR_GRAVITY` delta branch reads it (`.so` .rodata 0x70120; evaluate has
+/// the halved 400.0 at 0x70098). No per-entity gravity is on the wire.
 pub const DEFAULT_GRAVITY: f32 = 800.0;
 
 /// A server build's `dt`: the ms times the float 0.001, left on the x87
@@ -43,9 +36,8 @@ pub fn secs_kept(ms: i32) -> f64 {
     f64::from(ms) * f64::from(0.001_f32)
 }
 
-/// [`secs_kept`] stored to a float (1.5b 0x1b8f5 on a line, 0x1ba87 on an
-/// arc). The `f64` product is exact below 2^29 ms, so this is the `fstp`'s
-/// one rounding.
+/// [`secs_kept`] stored to a float (1.5b 0x1b8f5 on a line, 0x1ba87 on an arc). The `f64` product
+/// is exact below 2^29 ms, so this is the one rounding.
 pub fn secs_stored(ms: i32) -> f64 {
     f64::from(secs_kept(ms) as f32)
 }
@@ -100,9 +92,8 @@ impl Trajectory {
         }
     }
 
-    /// `BG_EvaluateTrajectory` at `at_ms` with every product and sum rounded
-    /// to a float: what the cgame draws, and the server sites that no capture
-    /// pins to the bit. Unhandled types fall back to `base`.
+    /// Every product and sum rounded to a float: what the cgame draws, and the server sites that no
+    /// capture pins to the bit. Unhandled types fall back to `base`.
     pub fn evaluate_f32(&self, at_ms: i32) -> Vec3 {
         match self.tr_type {
             TR_STATIONARY | TR_INTERPOLATE | TR_GRAVITY_PAUSED => self.base,
@@ -166,13 +157,9 @@ impl Trajectory {
         }
     }
 
-    /// 1.1d's server `BG_EvaluateTrajectory` (`.so` 0x2c600): `dt` the ms
-    /// times the float 0.001 ([`secs_kept`]), each product and sum on the
-    /// x87 stack, every component rounded once into its store. A line is
-    /// `delta * dt + base` (0x2c640), a stop the same with the time clamped
-    /// to its end and `dt` to no less than 0 (0x2c673..0x2c69e), an arc's `z`
-    /// less `400 * dt * dt` (0x2c6c0), the ramps [`Trajectory::ramp_kept`]'s
-    /// (0x2c767, 0x2c800). Other types are [`Trajectory::evaluate_f32`]'s.
+    /// 1.1d's server (`.so` 0x2c600): every product and sum on the x87 stack, each component
+    /// rounded once into its store. A stop's `dt` is no less than 0 (0x2c673..0x2c69e), an arc's
+    /// `z` term is `400 * dt * dt` (0x2c6c0). Other types are [`Trajectory::evaluate_f32`]'s.
     pub fn evaluate_kept(&self, at_ms: i32) -> Vec3 {
         let dt = |t: i32| secs_kept(t.wrapping_sub(self.tr_time));
         match self.tr_type {
@@ -193,14 +180,9 @@ impl Trajectory {
         }
     }
 
-    /// 1.5b's and United Offensive's server `BG_EvaluateTrajectory` (1.5b
-    /// `.so` 0x1b877, UO 0x1fe63): `dt` stored as a float ([`secs_stored`],
-    /// 0x1ba87), each component's `base + delta * dt` rounded once into its
-    /// store (0x1b8da, 0x1ba6c), a stop clamped as 1.1d's, then an arc's
-    /// stored `z` less `dt * 400 * dt` on the stack, rounded once (0x1bade);
-    /// the ramps [`Trajectory::ramp_stored`]'s (0x1bc0a, 0x1bd22). CoD2's
-    /// lnxded (0x80df5d4) runs the line, the stop and the arc alike
-    /// (cod2-combat.md 9.4). Other types are [`Trajectory::evaluate_f32`]'s.
+    /// 1.5b's and UO's server (1.5b `.so` 0x1b877, UO 0x1fe63) and CoD2's lnxded (0x80df5d4,
+    /// cod2-combat.md 9.4): `dt` is stored as a float, each component rounded once, then an arc's
+    /// stored `z` less `dt * 400 * dt`, rounded again (0x1bade).
     pub fn evaluate_stored(&self, at_ms: i32) -> Vec3 {
         let dt = |t: i32| secs_stored(t.wrapping_sub(self.tr_time));
         match self.tr_type {
@@ -227,11 +209,8 @@ impl Trajectory {
         (self.delta.as_dvec3() * dt + self.base.as_dvec3()).as_vec3()
     }
 
-    /// 1.1d's `TR_ACCELERATE` and `TR_DECCELERATE` arms (0x2c767, 0x2c800):
-    /// the time clamped at the segment's end, `phase` the stored length of the
-    /// delta over the duration, both kept on the stack, the direction
-    /// `VectorNormalize2`'s; `base + dir * (phase/2 dt^2)` accelerating,
-    /// `(base + delta dt) - dir * (phase/2 dt^2)` decelerating, one rounding.
+    /// 1.1d's ramps (0x2c767, 0x2c800): the length and `phase` stored, the rest on the stack, one
+    /// rounding at the end. The time stops at the segment's end.
     fn ramp_kept(&self, at_ms: i32) -> Vec3 {
         let dt = secs_kept(at_ms.min(self.end()).wrapping_sub(self.tr_time));
         let len = x87::dot(self.delta, self.delta).sqrt() as f32;
@@ -248,9 +227,8 @@ impl Trajectory {
         out.as_vec3()
     }
 
-    /// 1.5b's ramp arms (game.mp 0x1bc0a, 0x1bd22), which UO shares: `dt`,
-    /// the length and `phase` each stored as a float, the decelerating
-    /// segment's `base + delta dt` stored before the ramp term is added.
+    /// 1.5b's and UO's ramps (game.mp 0x1bc0a, 0x1bd22): `dt`, the length and `phase` each stored
+    /// as a float, and the decelerating `base + delta dt` before the ramp term is added.
     fn ramp_stored(&self, at_ms: i32) -> Vec3 {
         let dt = secs_stored(at_ms.min(self.end()).wrapping_sub(self.tr_time));
         let len = x87::dot(self.delta, self.delta).sqrt() as f32;
@@ -318,9 +296,8 @@ mod tests {
         }
     }
 
-    /// 1.5b's `dt` is `fildl`, `fmulp` by the float 0.001 and `fstps`
-    /// (0x1b8e6..0x1b8f5): the exact product rounded once, the ms never a
-    /// float first. Past 2^24 ms the two part.
+    /// 1.5b's `fildl`, `fmulp`, `fstps` (0x1b8e6..0x1b8f5): the ms are never a float first, which
+    /// shows past 2^24 ms.
     #[test]
     fn stored_dt_rounds_the_ms_product_once() {
         let tr = traj(TR_LINEAR, 0, 0, Vec3::ZERO, Vec3::X);
@@ -369,10 +346,8 @@ mod tests {
         assert_eq!(tr.evaluate_f32(0).z, 0.0);
     }
 
-    /// The numbering retail's eleven-entry jump tables give, and the one
-    /// value a corpse and a launched item are sent under: 5 is gravity, and
-    /// it reads no `trDuration`. Retail's own `z` term is `-400*dt*dt`
-    /// (cgame 0x30005470, `.rodata` 0x30069528).
+    /// Retail's jump tables; a corpse and a launched item are sent under 5. Its `z` term is
+    /// `-400*dt*dt` (cgame 0x30005470, `.rodata` 0x30069528).
     #[test]
     fn five_is_gravity_and_reads_no_duration() {
         assert_eq!(

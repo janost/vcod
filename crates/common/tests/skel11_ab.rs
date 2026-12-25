@@ -149,9 +149,8 @@ fn build_off(
     call: &Call,
     build: fn(&Skeleton, &[Record]) -> Vec<StoredBone>,
 ) -> (usize, Vec<String>) {
-    // Each of our bones takes the record of the first retail bone that is
-    // it; a later part's copy is the copy retail's build makes. A second
-    // box our rig hangs off its bone (`extra_box`) rides it at identity.
+    // A later part's copy of a bone is the copy retail's build makes. A second box our rig hangs
+    // off its bone (`extra_box`) rides it at identity.
     let mut records = vec![
         Record {
             q: [0.0, 0.0, 0.0, 1.0],
@@ -205,9 +204,8 @@ fn none_off(what: &str, off: &[String]) {
     );
 }
 
-/// 1.1d's four idle frames and the knockback kill, whose legs blend the
-/// run (anim 94) in at 0.001 before the idle (anim 122): the walk visits
-/// them in anim index order, the order the pose sorts its layers into.
+/// The knockback kill's legs blend the run (anim 94) in at 0.001 before the idle (anim 122): the
+/// walk visits them in anim index order.
 #[test]
 fn the_targets_records_match_11ds_word_for_word() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -243,9 +241,8 @@ fn the_targets_skeleton_matches_11ds_word_for_word() {
 mod uo {
     use super::*;
 
-    /// 1.5b's knockback kill: the stored walk over the two clips in the order
-    /// retail's sampler took them (the run first, `0x80c47de`'s call log), and
-    /// its stored build (cod11-combat.md 3.1.2).
+    /// cod11-combat.md 3.1.2: the clips in the order retail's sampler took them, the run first
+    /// (`0x80c47de`'s call log).
     #[test]
     fn the_knockback_kill_matches_15bs_word_for_word() {
         let Some(fs) = vcod_common::testing::game_fs_15() else {

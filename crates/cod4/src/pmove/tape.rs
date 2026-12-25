@@ -1,9 +1,7 @@
-//! [`PmWorld`] on a trace tape (`vcod_common::tracetape`): every trace
-//! pmove asks, recorded off a live world or answered from the tape.
-//!
-//! `t sx sy sz ex ey ez mins maxs pass mask = fraction normal surfaceflags
-//! contents flags entity`, `flags` from `s` (startsolid), `a` (allsolid)
-//! and `w` (walkable), `-` for none; a trace that met nothing answers `1`.
+//! [`PmWorld`] on a trace tape (`vcod_common::tracetape`): every trace pmove asks, recorded off a
+//! live world or answered from the tape. A line is `t sx sy sz ex ey ez mins maxs pass mask =
+//! fraction normal surfaceflags contents flags
+//! entity`, `flags` from `s` (startsolid), `a` (allsolid) and `w` (walkable), `-` for none; a trace that met nothing answers `1`.
 //! Masks, flags and contents are hex, entities decimal.
 
 use glam::Vec3;
@@ -85,7 +83,6 @@ mod tests {
     use super::*;
     use crate::pmove::testing::FLOOR;
 
-    /// A floor's answers come back to the bit with no world behind them.
     #[test]
     fn a_taped_floor_answers_as_the_floor() {
         let asks = [

@@ -1,9 +1,7 @@
-//! A raw packet log: every datagram of a session in order, both directions,
-//! out of band ones included, so a replay rebuilds the challenge and the
-//! netchan state from the bytes alone.
-//!
-//! Format: `VC2CAP1\n`, then per packet a direction byte (`<` from the
-//! server, `>` to it), a little-endian u32 length and the bytes.
+//! A raw packet log: every datagram of a session in order, out of band ones included, so a replay
+//! rebuilds the challenge and the netchan state from the bytes alone. Format: `VC2CAP1
+//! `, then per packet a direction byte (`<` from the server, `>` to it), a little-endian u32 length
+//! and the bytes.
 
 const MAGIC: &[u8] = b"VC2CAP1\n";
 
@@ -71,10 +69,9 @@ pub struct Replayed {
     pub messages: Vec<(i32, Vec<u8>)>,
 }
 
-/// Every server message of `cap` through a [`super::Parser`], the client
-/// side rebuilt from the bytes: the challenge and qport key the netchan,
-/// and the client's reliable commands (decoded from its own packets) key
-/// the server's later messages (`SV_Netchan_Encode`, cod2-protocol.md 2.4).
+/// Every server message of `cap` through a [`super::Parser`]: the challenge and qport key the
+/// netchan, and the client's reliable commands, decoded from its own packets, key the server's
+/// later messages (`SV_Netchan_Encode`, cod2-protocol.md 2.4).
 pub fn replay(cap: &Capture) -> anyhow::Result<Replayed> {
     use super::oob::{self, Reply};
     use super::ops::{CLC_BITS, Clc, MAX_RELIABLE_COMMANDS};

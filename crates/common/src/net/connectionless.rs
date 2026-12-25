@@ -16,10 +16,9 @@ pub fn build_oob(cmd: &str) -> Vec<u8> {
     v
 }
 
-/// `connect "<userinfo>"` with everything from byte 12 (the opening quote)
-/// huffman-compressed, so the server matches the command word before it
-/// decompresses. Plaintext gets `error\nEXE_SERVER_IS_DIFFERENT_VER`.
-/// docs/protocol-1.1.md, divergence #1.
+/// Everything from byte 12 (the opening quote) is huffman-compressed, so the server matches the
+/// command word first. Plaintext gets `EXE_SERVER_IS_DIFFERENT_VER` (docs/protocol-1.1.md,
+/// divergence #1).
 pub fn build_connect(userinfo: &str) -> Vec<u8> {
     let mut v = build_oob(CONNECT_CMD);
     v.push(b'"');
@@ -29,9 +28,8 @@ pub fn build_connect(userinfo: &str) -> Vec<u8> {
     v
 }
 
-/// `MSG_ReadStringLine` (cod_lnxded 0x807f3fc), which reads a packet's line:
-/// to a NUL, a newline or 1023 bytes, 0x92 as `'`, `%` and every other byte
-/// past 127 as `.`.
+/// `MSG_ReadStringLine` (cod_lnxded 0x807f3fc): to a NUL, a newline or 1023 bytes, 0x92 as `'`, `%`
+/// and every other byte past 127 as `.`.
 pub fn string_line(body: &[u8]) -> String {
     body.iter()
         .take_while(|&&b| b != 0 && b != b'\n')
@@ -44,9 +42,7 @@ pub fn string_line(body: &[u8]) -> String {
         .collect()
 }
 
-/// Server half of [`build_connect`]; returns the userinfo without its quotes
-/// (`SV_DirectConnect`'s `Cmd_Argv(1)`), read as every query's line
-/// ([`string_line`]).
+/// The userinfo without its quotes, `SV_DirectConnect`'s `Cmd_Argv(1)`, read by [`string_line`].
 pub fn parse_connect(packet: &[u8]) -> anyhow::Result<String> {
     let start = CONNECT_COMPRESS_START;
     anyhow::ensure!(
@@ -87,9 +83,8 @@ impl Info {
         Self::default()
     }
 
-    /// The value loses its `\ ; "`, as `Cvar_InfoString` (0x806fc30) has
-    /// `Info_SetValueForKey` do, and an empty one leaves the key out. A key
-    /// holding one is a `Com_Error` there; here the pair is refused.
+    /// The value loses its `\ ; "`, as in `Cvar_InfoString` (0x806fc30); an empty one leaves the
+    /// key out. Retail stops with a `Com_Error` at a key that holds one.
     pub fn set(&mut self, key: &str, value: impl std::fmt::Display) -> &mut Self {
         if key.contains(['\\', ';', '"']) {
             log::warn!("info: refusing key {key:?}");
@@ -107,12 +102,9 @@ impl Info {
         self
     }
 
-    /// The engine's own `Info_SetValueForKey` (cod_lnxded 0x80827d4; 1.5b
-    /// and UO behave the same): the value loses every `\`, `;` and `"`,
-    /// the key comes out and goes back on the end, an empty value leaves it
-    /// out, and a pair that would take the string past `MAX_INFO_STRING`
-    /// is refused, returning false (docs/research/cod11-server-handshake.md,
-    /// "The challenge key"). The key is a constant of the caller's.
+    /// `Info_SetValueForKey` (cod_lnxded 0x80827d4, 1.5b's and UO's the same): the value loses
+    /// every `\`, `;` and `"`, the key moves to the end, an empty value removes it, and a pair past
+    /// `MAX_INFO_STRING` is refused (docs/research/cod11-server-handshake.md, "The challenge key").
     pub fn set_value_for_key(&mut self, key: &str, value: impl std::fmt::Display) -> bool {
         let value = info_value(value);
         self.pairs.retain(|(k, _)| k != key);
@@ -164,9 +156,8 @@ pub fn info_value_for_key<'a>(info: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
-/// `Info_NextPair` run to the end, as `CL_SystemInfoChanged` walks the
-/// systeminfo (CoDMP.exe 0x415f90): one leading `\` skipped per pair, an
-/// empty key ends the walk, a key with no value reads `""`.
+/// As `CL_SystemInfoChanged` walks the systeminfo (CoDMP.exe 0x415f90): one leading `\` skipped per
+/// pair, an empty key ends the walk, a key with no value reads `""`.
 pub fn info_pairs(info: &str) -> Vec<(&str, &str)> {
     let mut out = Vec::new();
     let mut rest = info;
@@ -255,8 +246,6 @@ mod tests {
         assert!(parse_connect(b"\xff\xff\xff\xffconnect ").is_err());
     }
 
-    /// The engine's setter: separators stripped, the key moved to the end,
-    /// an empty value removing it, and nothing past 1024 bytes.
     #[test]
     fn set_value_for_key_strips_moves_and_caps() {
         let mut i = Info::new();
@@ -288,8 +277,7 @@ mod tests {
         assert!(info_pairs("").is_empty());
     }
 
-    /// Retail over rcon: `sv_hostname a;b\c` came back as `abc` (1.1d,
-    /// 1.5b, UO 1.51b) and `"x y;z"` as `x yz` (1.1d)
+    /// Retail over rcon: `sv_hostname a;b\c` came back as `abc`, `"x y;z"` as `x yz`
     /// (cod11-server-handshake.md, "The challenge key").
     #[test]
     fn info_strips_separators_from_a_value() {

@@ -1,16 +1,11 @@
-//! The server's aim block and the shot's eye (docs/research/cod4-combat.md
-//! 3.2). `ClientThink_real` (`cod4_lnxded` 0x80a5c1a) works out, before
-//! `Pmove`, the pitch and yaw a cmd's rounds leave along (the gun
-//! pitch and yaw, gclient +0x30a4, +0x30a8): the view as the last cmd left it
-//! plus `BG_CalculateViewAngles` (0x806523e), and on a sighted
-//! `aimDownSight` weapon without an overlay that turned by
-//! `BG_CalculateWeaponAngles` (0x80659d0: the lean's roll, the sight's
-//! pitch, the movement tilt, the idle drift, the walk bob, the gun spring,
-//! less the turn sway of `BG_CalculateWeaponPosition_Sway`, 0x8060f20).
-//! `BG_WeaponFireRecoil` (0x80609fc) kicks the spring off each fire event.
-//! `BG_GetPlayerViewOrigin` (0x805399c) is the eye a round starts at.
-//! Both blocks ease in the damage kick `P_DamageFeedback` (0x80a5156)
-//! leaves ([`DamageKick`]), so a hit shooter's next rounds turn with it.
+//! The server's aim block and the shot's eye (docs/research/cod4-combat.md 3.2).
+//!
+//! `ClientThink_real` (`cod4_lnxded` 0x80a5c1a) works out, before `Pmove`, the pitch and yaw a
+//! cmd's rounds leave along (gclient +0x30a4, +0x30a8): the view as the last cmd left it plus
+//! `BG_CalculateViewAngles` (0x806523e), and on a sighted `aimDownSight` weapon without an overlay
+//! that turned by `BG_CalculateWeaponAngles` (0x80659d0). `BG_WeaponFireRecoil` (0x80609fc) kicks
+//! the spring off each fire event; `BG_GetPlayerViewOrigin` (0x805399c) is the eye a round starts
+//! at.
 
 use glam::Vec3;
 
@@ -117,9 +112,8 @@ const VIEW_KICK_SCALE: f32 = 0.2;
 const VIEW_KICK_MIN: f32 = 5.0;
 const VIEW_KICK_MAX: f32 = 90.0;
 
-/// The damage kick `P_DamageFeedback` (0x80a5156) leaves in the gclient:
-/// `damageTime` (+0x310c), `v_dmg_roll` (+0x3110), `v_dmg_pitch`
-/// (+0x3114).
+/// What `P_DamageFeedback` (0x80a5156) leaves in the gclient: `damageTime` (+0x310c), `v_dmg_roll`
+/// (+0x3110), `v_dmg_pitch` (+0x3114).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DamageKick {
     /// `level.time - 20` at the hit; 0 for none.
@@ -129,10 +123,9 @@ pub struct DamageKick {
 }
 
 impl DamageKick {
-    /// A hit of `count` (the damage's share of the max health, at most
-    /// 127) on a view at `view`: `count * bg_viewKickScale` within its min
-    /// and max, along the view's forward as pitch and against its left as
-    /// roll; with no direction (`damage_fromWorld`) the pitch is `-kick`.
+    /// `count` is the damage's share of the max health, at most 127. The kick lies along the view's
+    /// forward as pitch and against its left as roll; with no direction (`damage_fromWorld`) the
+    /// pitch is `-kick`.
     pub fn feedback(count: i32, from: Option<Vec3>, view: [f32; 3], level_time: i32) -> Self {
         let kick = clamp(count as f32 * VIEW_KICK_SCALE, VIEW_KICK_MIN, VIEW_KICK_MAX);
         let (pitch, roll) = match from {
@@ -163,9 +156,8 @@ impl DamageKick {
         (r > 0.0).then(|| 1.0 - lean_fraction(1.0 - r))
     }
 
-    /// `BG_CalculateView_DamageKick` (inlined in 0x806523e): factor `1 -
-    /// frac / 2`, times `1 + frac / 2` up an overlay's sight; in over
-    /// 100 ms, out over 400; pitch and roll.
+    /// `BG_CalculateView_DamageKick` (inlined in 0x806523e): in over 100 ms, out over 400; pitch
+    /// and roll.
     fn view(&self, a: &mut [f32; 3], frac: f32, overlay: bool, time: i32) {
         if self.time == 0 {
             return;
@@ -181,10 +173,8 @@ impl DamageKick {
         a[2] = (l * d(f) * d(self.roll) + d(a[2])) as f32;
     }
 
-    /// `BG_CalculateWeaponPosition_DamageKick` (inlined in 0x80659d0): `k =
-    /// frac / 2 + 0.5`, in over `100 k` ms, out over `400 k`, scaled by
-    /// `k` (times `1 - frac * 0.75` up an overlay's sight); half the
-    /// pitch, the roll against the yaw, half the roll.
+    /// `BG_CalculateWeaponPosition_DamageKick` (inlined in 0x80659d0): in over `100 k` ms, out over
+    /// `400 k`, with `k = frac / 2 + 0.5`; half the pitch, the roll against the yaw, half the roll.
     fn gun(&self, a: &mut [f32; 3], frac: f32, overlay: bool, time: i32) {
         if self.time == 0 {
             return;
@@ -205,11 +195,9 @@ impl DamageKick {
     }
 }
 
-/// The gclient's aim state, which `ClientSpawn`'s memset zeroes: the damage
-/// kick (+0x310c..+0x3114), the sway's last view, offset and angles
-/// (+0x3118, +0x3124, +0x3130), the movement tilt (+0x313c), the idle
-/// factor (+0x3148), the gun spring's angles and speeds (+0x314c, +0x3158)
-/// and the idle clock (+0x3164).
+/// The gclient's aim state, zeroed by `ClientSpawn`: the damage kick, then the sway's last view,
+/// offset and angles (+0x3118, +0x3124, +0x3130), the tilt (+0x313c), the idle factor (+0x3148),
+/// the spring's angles and speeds (+0x314c, +0x3158) and the idle clock (+0x3164).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AimState {
     pub kick: DamageKick,
@@ -282,11 +270,9 @@ fn lean_fraction(f: f32) -> f64 {
     (2.0 - d(f.abs())) * d(f)
 }
 
-/// `BG_GetPlayerViewOrigin` (0x805399c) off a turret: the eye
-/// `viewHeightCurrent` over the origin, the vertical bob on z, the
-/// horizontal along the view's right, `AddLeanToPosition` (0x81a9f8e: the
-/// lean fraction times 20 along the right of (0, yaw, 16 times it)), never
-/// under 8 above the feet.
+/// `BG_GetPlayerViewOrigin` (0x805399c) off a turret: the eye, the vertical bob on z, the
+/// horizontal along the view's right, then `AddLeanToPosition` (0x81a9f8e), never under 8 above the
+/// feet.
 pub fn view_origin(ps: &PlayerState, time: i32) -> Vec3 {
     let mut o = ps.origin;
     o.z += ps.view_height_current;
@@ -371,9 +357,8 @@ fn ease_idle_factor(cur: &mut f32, target: f32, dt: f32) {
     }
 }
 
-/// The weapon bob's three angles (`..._BobOffset`, `View_BobAngles`): the
-/// cycle a quarter turn on, at 0.16 of the speed, capped at 10, scaled by
-/// `adsBobFactor` up the sight.
+/// The weapon bob's angles (`..._BobOffset`, `View_BobAngles`): the cycle a quarter turn on, 0.16
+/// of the speed, capped at 10, scaled by `adsBobFactor` up the sight.
 fn bob_angles(ps: &PlayerState, k: &AimKeys, xyspeed: f32) -> [f64; 3] {
     let cycle =
         (f64::from(std::f32::consts::FRAC_PI_4) + d(bob_cycle(ps)) + std::f64::consts::TAU) as f32;
@@ -395,9 +380,8 @@ fn bob_angles(ps: &PlayerState, k: &AimKeys, xyspeed: f32) -> [f64; 3] {
 }
 
 impl AimState {
-    /// `BG_CalculateViewAngles` (0x806523e): the damage kick, an overlay
-    /// weapon's idle drift and walk bob up the sight, and the sighted view
-    /// bob off a turret. The client's 0x41bf10 is the same (cod4-client-view.md 17).
+    /// `BG_CalculateViewAngles` (0x806523e); the client's 0x41bf10 is the same
+    /// (cod4-client-view.md 17).
     pub fn view_offsets(
         &mut self,
         ps: &PlayerState,
@@ -440,9 +424,8 @@ impl AimState {
         a
     }
 
-    /// `BG_CalculateWeaponPosition_Sway` (0x8060f20) at scale 1 (1.7 passes
-    /// no shellshock scale): the view's turn since the last cmd, per 60th
-    /// of a second and clamped, tracked into an offset and angles.
+    /// `BG_CalculateWeaponPosition_Sway` (0x8060f20) at scale 1: 1.7 passes no shellshock scale.
+    /// The view's turn counts per 60th of a second.
     fn sway(&mut self, ps: &PlayerState, k: &AimKeys, msec: i32) {
         if msec == 0 {
             return;
@@ -533,7 +516,6 @@ impl AimState {
             let s = frac * -2.0 + 1.0;
             (0..3).for_each(|i| a[i] += self.move_ang[i] * s);
         }
-        // The idle drift.
         let (amount, speed) = idle_amount(k, frac);
         if !k.overlay || frac == 0.0 {
             ease_idle_factor(&mut self.idle_factor, idle_target(k, ps), dt);
@@ -596,10 +578,9 @@ impl AimState {
         a
     }
 
-    /// `ClientThink_real`'s block before `Pmove`, on the playerstate as the
-    /// last cmd left it, `msec` the cmd's (1..200): the pitch and yaw the
-    /// cmd's rounds leave along. `view` and `held` are the view weapon's and
-    /// `ps.weapon`'s keys.
+    /// `ClientThink_real`'s block before `Pmove`: the pitch and yaw the cmd's rounds leave along.
+    /// `msec` is the cmd's (1..200); `view` and `held` are the view weapon's and `ps.weapon`'s
+    /// keys.
     pub fn fire_angles(
         &mut self,
         ps: &PlayerState,
@@ -622,12 +603,9 @@ impl AimState {
         [sum[0], sum[1]]
     }
 
-    /// `BG_WeaponFireRecoil` (0x80609fc) off a fire event: four `G_random`
-    /// draws (the view's pitch and yaw, which the client keeps, then the
-    /// gun's), the gun's added to the spring's speeds. The ranges are the
-    /// sight's at a full sight, the hip's otherwise (the gun's at any sight
-    /// above 0 the sight's); a kick-restricted weapon scales by its
-    /// reduced percent.
+    /// `BG_WeaponFireRecoil` (0x80609fc) off a fire event: four `G_random` draws, the view's pitch
+    /// and yaw (which the client keeps), then the gun's. The gun takes the sight's ranges at any
+    /// sight above 0, the view only at a full one.
     pub fn fire_recoil(&mut self, ps: &PlayerState, k: &AimKeys, mut random: impl FnMut() -> f64) {
         let frac = ps.weapon_pos_frac;
         let scale = if ps.weapon_restrict_kick_time < 1 {
@@ -709,8 +687,7 @@ fn matrix_multiply(a: [Vec3; 3], b: [Vec3; 3]) -> [Vec3; 3] {
     std::array::from_fn(|i| Vec3::new(el(i, 0), el(i, 1), el(i, 2)))
 }
 
-/// `AxisToAngles`' pitch and yaw (0x81951fe): `vectoangles` (0x8191a72)
-/// of the forward, the same arithmetic as `vectopitch` and `vectoyaw`
+/// `AxisToAngles`' pitch and yaw (0x81951fe) through `vectoangles` (0x8191a72) of the forward
 /// (cod4-combat.md 6.1).
 fn axis_to_angles(m: [Vec3; 3]) -> [f32; 2] {
     [super::fpu::vectopitch(m[0]), super::fpu::vectoyaw(m[0])]
@@ -758,9 +735,7 @@ mod tests {
         assert_eq!(s.fire_angles(&ps, &k, &k, 0, 16), [3.0, 40.0]);
     }
 
-    /// A hit of 40 with no direction kicks a hip shot 8 degrees up, whole
-    /// 100 ms past the hit's `level.time - 20`, gone 400 ms later; one from
-    /// the right rolls the view, which leaves the hip shot alone.
+    /// The hit's clock is its `level.time - 20`.
     #[test]
     fn a_hit_kicks_the_next_hip_shots_and_eases_out() {
         let ps = PlayerState {
@@ -814,9 +789,7 @@ mod tests {
         assert_eq!((crouched(1.0), crouched(0.0)), (1.0, 0.5));
     }
 
-    /// A NaN or out-of-range sight fraction and a weapon's negative or NaN
-    /// sway and spring maxima step the block without a panic; a view of
-    /// 1e30 without a hang (SEC-031).
+    /// Negative or NaN sway and spring maxima too, and a view of 1e30.
     #[test]
     fn hostile_fractions_and_keys_fire() {
         let k = AimKeys {

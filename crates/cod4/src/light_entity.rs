@@ -29,10 +29,8 @@ pub struct LightState {
 }
 
 impl LightState {
-    /// `SP_light`'s seed (`cod4_lnxded` 0x80b88da): the colour normalized
-    /// by 0x8193bcc in the server's 64-bit x87, each channel
-    /// `floor(c * 255 + 0.5)` clamped to a byte, the exponent, radius and
-    /// cosines copied.
+    /// `SP_light`'s seed (`cod4_lnxded` 0x80b88da): the colour normalized by 0x8193bcc in the
+    /// server's 64-bit x87, each channel `floor(c * 255 + 0.5)` clamped to a byte.
     pub fn spawn(l: &PrimaryLight) -> LightState {
         let (norm, intensity) = normalize(l.color);
         LightState {
@@ -102,12 +100,9 @@ pub struct Slot {
     pub exponent: u32,
 }
 
-/// `iw3mp.exe` 0x4346c0 in the client's 53-bit x87: light `base`'s slot
-/// between the entity's states `from` and `to` at `frac`
-/// (`cg.frameInterpolation`). `angles` and `origin` are `to`'s
-/// trajectories at `cg.time`: below a rotation limit of 1 the angles turn
-/// the light (0x4345e0 holds it within the limit), above a translation
-/// limit of 0 the origin moves it (0x434530); else the comworld's stand.
+/// `iw3mp.exe` 0x4346c0 in the client's 53-bit x87, `frac` `cg.frameInterpolation`. `angles` and
+/// `origin` are `to`'s at `cg.time`: they stand in for the comworld's only below a rotation limit
+/// of 1 (0x4345e0) and above a translation limit of 0 (0x434530).
 pub fn client_slot(
     base: &PrimaryLight,
     from: &LightState,
@@ -221,8 +216,6 @@ mod tests {
         }
     }
 
-    /// The seed's words: the colour over its largest channel in bytes,
-    /// the exponent in the fourth, then the intensity, radius and cosines.
     #[test]
     fn the_spawn_normalizes_and_quantizes_the_colour() {
         let s = LightState::spawn(&light([2.0, 1.0, 0.5]));
@@ -244,9 +237,6 @@ mod tests {
         assert_eq!((s.colour, s.intensity), ([255; 3], 0.0));
     }
 
-    /// Between two states the colour, radius and cosines lerp; the
-    /// exponent steps by the truncated lerp; at the limits 1 and 0 the
-    /// comworld's direction and origin stand.
     #[test]
     fn the_slot_lerps_between_the_two_states() {
         let base = light([1.0, 1.0, 1.0]);
@@ -271,9 +261,6 @@ mod tests {
         assert_eq!((s.colour, s.exponent), ([0.0, 3.0, 3.0], 6));
     }
 
-    /// Below the limits the entity's angles turn the light, held within
-    /// the rotation limit of its comworld direction, and its origin moves
-    /// it, held within the translation limit.
     #[test]
     fn the_entity_turns_and_moves_the_light_within_its_limits() {
         let mut base = light([1.0; 3]);

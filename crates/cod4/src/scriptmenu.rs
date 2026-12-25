@@ -1,10 +1,7 @@
-//! The server's script menus as the zones' `menuDef_t`s give them
-//! (`assets::ui::Menu`): what each answers (each item's
-//! `scriptMenuResponse`, the menu's `onEsc` one, the menus its `onOpen`
-//! opens in its place) and, in [`Layout`], what 1.7's UI draws and runs:
-//! every item's rect, colours, material, text, expressions and scripts
-//! (docs/research/cod4-hud.md 12). The scripts are read into [`Cmd`]s;
-//! the expressions are [`crate::menuexp`]'s.
+//! The server's script menus as the zones' `menuDef_t`s give them (`assets::ui::Menu`,
+//! docs/research/cod4-hud.md 12): what each answers (an item's `scriptMenuResponse`, the menu's
+//! `onEsc` one, the menus its `onOpen` opens in its place) and, in [`Layout`], what 1.7's UI draws
+//! and runs. The scripts are read into [`Cmd`]s; the expressions are [`crate::menuexp`]'s.
 
 use crate::assets::Assets;
 use crate::assets::ui::{ItemExps, Menu, Statement, TypeData};
@@ -329,11 +326,9 @@ impl Cmd {
     }
 }
 
-/// The `uiScript`s that read words after their name, and how many:
-/// `UI_RunMenuScript` (iw3mp.exe 0x545bc0) reads one for `update`
-/// (0x546b2c), an int for `ServerSort` and `setPbClStatus` (0x5467aa,
-/// 0x546b70) and three for the four menu-on-dvar scripts (0x5459e0); any
-/// other reads none (`tools/re/cod4_menu_commands.py`, cod4-front-end.md 2).
+/// The `uiScript`s that read words after their name, and how many: `UI_RunMenuScript` (iw3mp.exe
+/// 0x545bc0) at 0x546b2c, 0x5467aa, 0x546b70 and 0x5459e0 (`tools/re/cod4_menu_commands.py`,
+/// cod4-front-end.md 2).
 const UI_SCRIPT_ARGS: [(&str, usize); 5] = [
     ("update", 1),
     ("closeMenuOnDvar", 3),
@@ -372,10 +367,8 @@ impl Args {
     }
 }
 
-/// A stat command's arguments out of its words `a`, read as its handler
-/// reads them (cod4-front-end.md 4.1): an opening `(` skipped, then each
-/// argument past the `,`s before it (and, for the table, past
-/// `tablelookup` and its `(`), any case; `None` for another command.
+/// A stat command's arguments (cod4-front-end.md 4.1): an opening `(` and the `,`s between them
+/// skipped, for the table also `tablelookup` and its `(`, any case; `None` for another command.
 fn stat_command(word: &str, a: &[String]) -> Option<Cmd> {
     let mut words = a.iter().map(String::as_str);
     let mut next = || words.next().unwrap_or_default().to_string();
@@ -404,11 +397,9 @@ fn stat_command(word: &str, a: &[String]) -> Option<Cmd> {
     })
 }
 
-/// The rest of `commandList` (iw3mp.exe 0x6b4940, 42 rows), lowercased,
-/// with what each handler reads (`tools/re/cod4_menu_commands.py`,
-/// cod4-front-end.md 2): commands vcod skips, but for the three stat
-/// commands, read by [`stat_command`]. `setcolor` and `setitemcolor` read
-/// up to four colour words after one and two.
+/// The rest of `commandList` (iw3mp.exe 0x6b4940, 42 rows), lowercased, with what each handler
+/// reads (`tools/re/cod4_menu_commands.py`, cod4-front-end.md 2). vcod skips them, but for the
+/// three stat commands ([`stat_command`]).
 const COMMANDS: [(&str, Args); 22] = [
     ("fadein", Args::Words(1)),
     ("fadeout", Args::Words(1)),
@@ -557,10 +548,8 @@ impl Layout {
     }
 }
 
-/// A map of the arena file (`mp/cod2maps.arena`, a `code_post_gfx_mp`
-/// rawfile): its `map`, `longname` (a localized key) and the game types
-/// its `gametype` lists. The call vote's map lists read them
-/// (`UI_LoadArenas`, cod4-hud.md 12.6).
+/// A map of the arena file (`mp/cod2maps.arena`, a `code_post_gfx_mp` rawfile), which the call
+/// vote's lists read (`UI_LoadArenas`, cod4-hud.md 12.6). `longname` is a localized key.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Arena {
     pub map: String,
@@ -618,7 +607,6 @@ impl Raw<'_> {
     }
 }
 
-/// The `scriptMenuResponse` of an action script.
 fn response(script: &str) -> Option<String> {
     let t = tokens(script);
     t.windows(2)
@@ -662,8 +650,6 @@ fn tokens(s: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// `options_graphics`' onClose and the video restart popup's Yes
-    /// (`ui_mp`): a console line on a dvar's value.
     #[test]
     fn exec_on_dvar_reads_its_test_and_line() {
         let c = Cmd::parse(
@@ -790,9 +776,6 @@ mod tests {
         );
     }
 
-    /// The stat commands as `ui_mp`'s create-a-class menus write them: a
-    /// list in parentheses or two bare words, read into their arguments,
-    /// the next command after.
     #[test]
     fn stat_commands_read_their_lists() {
         let cmds = Cmd::parse(concat!(

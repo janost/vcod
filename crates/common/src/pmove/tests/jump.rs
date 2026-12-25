@@ -56,9 +56,6 @@ fn neither_a_crouch_nor_a_prone_jumps() {
     }
 }
 
-/// The takeoff anim each arm raises (`Takeoff`): the jump forced and
-/// after the move's timers drop, the dive's kickoff unforced and ahead
-/// of them, a step off a drop past 64 forced, a shorter drop none.
 #[test]
 fn each_takeoff_raises_its_own_anim_event() {
     let w = flat();
@@ -130,9 +127,8 @@ fn each_takeoff_raises_its_own_anim_event() {
 
 #[test]
 fn a_standing_jump_needs_no_forward_input() {
-    // The forwardmove gate once read off fn 0x316F4 @0x31CC0 is not there:
-    // a retail server jumps a probe holding upmove alone
-    // (docs/research/cod11-mantle.md, "Jumps").
+    // A retail server jumps a probe that holds upmove alone (docs/research/cod11-mantle.md,
+    // "Jumps").
     let w = flat();
     let w = MoveWorld::bare(&w);
     let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
@@ -157,8 +153,7 @@ fn a_standing_jump_needs_no_forward_input() {
     );
 }
 
-/// At 8 ms a frame's gravity is 6.4 and the snap keeps 6 of it, so a
-/// 125 fps jump tops out over two units above the 39 a 20 ms one reaches.
+/// A frame's gravity is 6.4 at 8 ms and the snap keeps 6 of it.
 #[test]
 fn a_125_fps_jump_goes_higher() {
     let apex = |dt: f32| {
@@ -183,9 +178,7 @@ fn a_125_fps_jump_goes_higher() {
     assert!(fast - slow > 1.5, "8 ms apex {fast}, 20 ms {slow}");
 }
 
-/// A held key jumps once: the latch (`pm_flags` 0x8) holds until the key
-/// is released, and a press inside 500 ms of the last jump is refused
-/// (`PM_CheckJump` 0x2ebb3, 0x2ec0d).
+/// `PM_CheckJump` 0x2ebb3 (the 500 ms), 0x2ec0d (the latch, `pm_flags` 0x8).
 #[test]
 fn a_held_jump_does_not_chain_and_a_repress_waits_out_the_cooldown() {
     let w = flat();
@@ -248,9 +241,7 @@ fn jump_apex(ps: &mut PlayerState, w: &MoveWorld) -> f32 {
     apex - start
 }
 
-/// 1.5's jump penalty (docs/research/cod15-movement.md, "The jump
-/// penalty"): a landing starts an 1800 ms timer, a jump inside it takes
-/// off at the squared speed over the curve, and 1.1 has none of it.
+/// docs/research/cod15-movement.md, "The jump penalty".
 #[test]
 fn a_1_5_jump_inside_the_penalty_is_lower() {
     let w = flat();

@@ -256,11 +256,9 @@ pub fn white_1x1() -> Image {
     }
 }
 
-/// The engine-generated `$dlight` image, never a file on disk: CoDMP.exe
-/// 0x4f0150 fills 64x64 grey texels with `K / (d^2 + s^2) - K / (1 + s^2)`
-/// clamped to 0..255, `d` the distance from the centre in half-widths,
-/// `s` `r_dlightShift` (0.3162278) and `K` chosen so `d = r_dlightRadius`
-/// (0.1124278) reads 255; alpha is 255. The edge and corners are black.
+/// The engine-generated `$dlight` (CoDMP.exe 0x4f0150): 64x64 grey texels of
+/// `K / (d^2 + s^2) - K / (1 + s^2)` clamped to 0..255, `d` the distance from the centre in
+/// half-widths, `s` `r_dlightShift` and `K` set so `d = r_dlightRadius` reads 255. Alpha is 255.
 pub fn dlight_blob() -> Image {
     const DIM: u32 = 64;
     let (radius, shift) = (0.1124278f64, 0.3162278f64);
@@ -298,11 +296,8 @@ pub fn probe_image_path(fs: &dyn AssetSource, base: &str) -> Option<String> {
         .find(|path| fs.exists(path))
 }
 
-/// The image probe the renderer and the corpus test share, retail's
-/// (CoDMP.exe 0x4edf20): a dotted three-letter extension is dropped and
-/// [`IMAGE_EXTS`] probed in order, so a `.tga` path loads the `.dds` beside
-/// it (UO's `hud@health.dds` over 1.1's `hud@health.tga`). A path no probe
-/// finds is tried as-is.
+/// Retail's image probe (CoDMP.exe 0x4edf20): the extension is dropped and [`IMAGE_EXTS`] probed in
+/// order, so a `.tga` path loads the `.dds` beside it. A path no probe finds is tried as it is.
 pub fn resolve_bundle_image(fs: &dyn AssetSource, path: &str) -> Option<String> {
     let base = match path.len().checked_sub(4) {
         Some(i) if i > 0 && path.as_bytes()[i] == b'.' => &path[..i],
@@ -349,10 +344,8 @@ fn decode_image(ext: &str, raw: &[u8]) -> Result<Image> {
 /// far as a JPEG keeps its size behind the usual metadata.
 const HEAD_LEN: usize = 64 << 10;
 
-/// The bytes the image at `path` takes decoded, with a mip chain, by its
-/// header alone. A small file of one flat colour can take 340 MB. 0 for a
-/// file that is missing or past [`MAX_IMAGE_DIM`], which no decoder takes;
-/// the largest image's when the header does not tell.
+/// The bytes the image at `path` takes decoded, with a mip chain, by its header alone. 0 for a file
+/// that is missing or past [`MAX_IMAGE_DIM`]; the largest image's when the header does not tell.
 pub fn decoded_size(fs: &Pk3Fs, path: &str) -> u64 {
     if !fs.contains(path) {
         return 0;
@@ -407,10 +400,9 @@ fn header_size(ext: &str, head: &[u8]) -> Option<(u32, u32, u64)> {
 /// a run of a stock map's, so only a pak of huge ones is held back.
 pub const DECODE_CHUNK: u64 = 512 << 20;
 
-/// `items` cut into the runs a load decodes on every core before it uploads
-/// them: a few images a core and at most [`DECODE_CHUNK`] bytes by `size`
-/// ([`decoded_size`]), so what is held at once stays bounded. An image over
-/// that is a run alone.
+/// `items` cut into the runs a load decodes on every core before it uploads them, at most
+/// [`DECODE_CHUNK`] bytes each by `size` ([`decoded_size`]), so what is held at once stays bounded.
+/// An image over that is a run alone.
 pub fn decode_chunks<T: Sync>(items: &[T], size: impl Fn(&T) -> u64 + Sync) -> Vec<&[T]> {
     let most = 4 * std::thread::available_parallelism().map_or(1, |n| n.get());
     let sizes = crate::laps::par_map(items, size);
@@ -441,13 +433,9 @@ impl std::fmt::Display for ImageMissing {
 
 impl std::error::Error for ImageMissing {}
 
-/// An image by its file's path, decoded by the path's extension. The read
-/// goes through [`AssetSource::read`], so a [`Pk3Fs`] marks the pak. A
-/// missing file fails with [`ImageMissing`], an undecodable one with the
-/// decoder's error. The loaders below build through [`Asset::find`], not
-/// the cached [`crate::asset_source::load`]: the client's texture caches
-/// own a decoded image's lifetime, and the source's cache would keep every
-/// texture of a level resident.
+/// Fails with [`ImageMissing`] without a file, else with the decoder's error. Not cached here: the
+/// client's texture caches own an image's lifetime, and the source's cache would keep every texture
+/// of a level resident.
 impl Asset for Image {
     const KIND: AssetKind = AssetKind::Image;
 
@@ -494,10 +482,8 @@ pub fn load_material_image(fs: &dyn AssetSource, shaders: &ShaderLib, name: &str
     default_image()
 }
 
-/// The pak read [`load_material_image`] of `name` marks, made without
-/// reading or decoding: the first image its probe finds, by name, then by
-/// the script's image. (A file that fails to decode, where the load reads
-/// on, marks only itself.)
+/// Marks the pak [`load_material_image`] of `name` would read, without the read: the first image
+/// its probe finds, by name, then by the script's image.
 pub fn mark_material_image(fs: &Pk3Fs, shaders: &ShaderLib, name: &str) {
     let found = probe_image_path(fs, name)
         .or_else(|| shaders.image(name).and_then(|m| probe_image_path(fs, m)));
@@ -538,10 +524,9 @@ pub fn invert_mask_alpha(data: &mut ImageData) {
     }
 }
 
-/// Inverts one BC3 alpha block to exactly 255 minus its old values. The
-/// endpoints invert and swap, which keeps the block's mode; codes 0/1 swap,
-/// the interpolated codes reverse (k -> 9-k in the a0 > a1 mode, k -> 7-k in
-/// the other, whose literal 0/255 codes 6/7 swap).
+/// Every value to 255 minus it. The endpoints invert and swap, which keeps the block's mode; codes
+/// 0/1 swap, the interpolated codes reverse (k -> 9-k in the a0 > a1 mode, k -> 7-k in the other,
+/// whose literal 0/255 codes 6/7 swap).
 fn invert_bc3_alpha(b: &mut [u8]) {
     let map: [u64; 8] = if b[0] > b[1] {
         [1, 0, 7, 6, 5, 4, 3, 2]
@@ -559,10 +544,9 @@ fn invert_bc3_alpha(b: &mut [u8]) {
     b[2..8].copy_from_slice(&out.to_le_bytes()[..6]);
 }
 
-/// Sets every texel's alpha to 255, for an image an opaque stage draws: its
-/// alpha is a gloss or spare channel no alpha test or blend reads
-/// (docs/research/cod11-shader-scripts.md, "World shader types"). BC1 keeps
-/// its transparent code, which only a re-encode could make opaque.
+/// Every texel's alpha to 255, for an opaque stage: its alpha is a gloss or spare channel
+/// (docs/research/cod11-shader-scripts.md, "World shader types"). BC1 keeps its transparent code,
+/// which only a re-encode could make opaque.
 pub fn force_opaque(img: &mut Image) {
     match &mut img.data {
         ImageData::Rgba8(px) => {
@@ -636,11 +620,8 @@ pub fn skin_image_path(fs: &dyn AssetSource, filename: &str) -> String {
     resolve_bundle_image(fs, &named).unwrap_or(named)
 }
 
-/// Loads `skins/<filename>` through retail's image probe
-/// ([`resolve_bundle_image`]): `R_FindShader` (CoDMP.exe 0x4fc5c0) hands a
-/// skin to 0x4eeae0 and so to 0x4edf20, which tries `.dds` first whatever
-/// extension the model names. Missing or undecodable warns and returns
-/// retail's default image.
+/// `skins/<filename>` as `R_FindShader` (CoDMP.exe 0x4fc5c0, 0x4eeae0, 0x4edf20) loads it
+/// ([`resolve_bundle_image`]). Missing or undecodable warns and gives retail's default image.
 pub fn load_skin_image(fs: &dyn AssetSource, filename: &str) -> Image {
     let path = skin_image_path(fs, filename);
     // some prop skins spell the extension in caps ("wood@pine1.TGA")
@@ -674,16 +655,9 @@ pub fn load_path_image(fs: &dyn AssetSource, path: &str) -> Image {
     default_image()
 }
 
-/// Decoded images by path, filled ahead of need on every core
-/// ([`DecodedImages::prefetch`]) and on a miss. A taker gets what
-/// [`load_path_image`] would have given and its read marked on the pak as
-/// that read would ([`Pk3Fs::mark_read`]): a path decoded ahead and never
-/// taken leaves no mark, and one taken again marks again. The first take of
-/// an image decoded ahead moves it out, so its bytes go with the taker's; a
-/// later one decodes it again and leaves a copy for the rest. A path that
-/// failed to read or decode is not kept, so each taker reads it again and
-/// warns as before. Past [`DECODED_BUDGET`] bytes nothing more is kept: the
-/// rest decode on each take.
+/// Images decoded ahead of need by path, up to [`DECODED_BUDGET`] bytes. A take marks the pak as a
+/// read would ([`Pk3Fs::mark_read`]); the first one moves the image out, a later one decodes it
+/// again and leaves a copy. A path that failed is not kept, so each taker warns.
 pub struct DecodedImages {
     images: std::sync::Mutex<HashMap<String, Held>>,
     budget: usize,
@@ -705,7 +679,6 @@ impl Default for DecodedImages {
 /// textures: a pak's images decode up to `MAX_IMAGE_DIM` square each.
 pub const DECODED_BUDGET: usize = 2 << 30;
 
-/// The bytes `img` holds.
 pub fn image_bytes(img: &Image) -> usize {
     match &img.data {
         ImageData::Rgba8(v) => v.len(),
@@ -940,7 +913,6 @@ mod tests {
         }
     }
 
-    // uncompressed 8-bit grayscale TGA, w x h
     fn gray_tga(w: u16, h: u16) -> Vec<u8> {
         let mut d = vec![0u8; 18];
         d[2] = 3;
@@ -964,8 +936,6 @@ mod tests {
         d
     }
 
-    /// A run of images to decode at once is cut by the bytes their headers
-    /// promise, not only by their count.
     #[test]
     fn huge_images_decode_a_few_at_a_time() {
         let dir = tempfile::tempdir().unwrap();
@@ -1031,8 +1001,6 @@ mod tests {
         assert_eq!(missing("gfx/bad.dds"), Some(false));
     }
 
-    /// A material or skin load the renderer skips marks the paks its read
-    /// would have.
     #[test]
     fn skipped_image_loads_mark_the_paks_their_reads_would() {
         let dir = tempfile::tempdir().unwrap();
@@ -1078,8 +1046,6 @@ mod tests {
         assert_eq!(marked(&|| mark_skin_image(&fs, "s.dds")).len(), 1);
     }
 
-    /// The decoded cache stops keeping images at its byte budget; a path
-    /// past it still loads, decoded again on each take.
     #[test]
     fn decoded_images_hold_no_more_than_their_budget() {
         let dir = tempfile::tempdir().unwrap();
@@ -1526,8 +1492,6 @@ gfx/effects/second_stage_only
         assert_eq!((fb.width, fb.height), (16, 16));
     }
 
-    /// The format sniffer cannot detect TGA, so the decoder must be picked by
-    /// the lowercased extension.
     #[test]
     fn skin_extension_matching_is_case_insensitive() {
         // 1x1 uncompressed 24-bit TGA
@@ -1667,9 +1631,8 @@ gfx/effects/second_stage_only
         assert!(!has_cutout_alpha(&bc(TextureFormat::Bc3RgbaUnorm, &b3)));
     }
 
-    /// Retail drops a named extension and probes `.dds` first: UO's
-    /// hud.menu names `hud@health.tga`, which 1.1's pak5 ships as a white
-    /// disc, and UO's `hud@health.dds` is the one drawn.
+    /// UO's hud.menu names `hud@health.tga`, which 1.1's pak5 ships as a white disc; UO's
+    /// `hud@health.dds` is the one drawn.
     #[test]
     fn a_named_tga_loads_the_dds_beside_it() {
         let dir = tempfile::tempdir().unwrap();
@@ -1782,7 +1745,6 @@ gfx/effects/second_stage_only
         }
     }
 
-    /// A 8x8 DXT1 and DXT5, mutated: the decode returns on every input.
     #[test]
     fn a_hostile_dds_never_panics() {
         for (fourcc, block) in [(b"DXT1", 8), (b"DXT5", 16)] {

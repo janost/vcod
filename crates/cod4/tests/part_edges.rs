@@ -1,11 +1,7 @@
-//! Launched car parts against mp_backlot's steps and dynamic entities
-//! against mp_crash's in worlds 1 and 0 on the ODE port (`vcod_cod4::ode`,
-//! cod4-gsc.md 3.6.7): each dropped edge-first across a step's edge
-//! sleeps within 60 s with its centre of mass out of the world and over
-//! a floor, on the step or down the stairs it rolled off, sunk into what
-//! it meets less than 1.5 units: `phys_csl`'s unit lets a resting geom
-//! sink about that far (cod4-gsc.md 3.6.9 has the table). `COD4_DIR`
-//! unset passes vacuously.
+//! Launched car parts against mp_backlot's steps and dynamic entities against mp_crash's, in worlds
+//! 1 and 0 on the ODE port (`vcod_cod4::ode`, cod4-gsc.md 3.6.7): each dropped edge-first across a
+//! step's edge sleeps within 60 s over a floor, sunk less than 1.5 units into what it meets, about
+//! as far as `phys_csl`'s unit lets a resting geom sink (3.6.9). Vacuous without `COD4_DIR`.
 
 use glam::{Mat3, Quat, Vec3};
 use vcod_cod4::assets::Assets;
@@ -57,12 +53,9 @@ fn spawns(m: &Map) -> Vec<Vec3> {
     out
 }
 
-/// Steps near the spawns: two floors 8 units apart, both level, the
-/// upper 6 to 18 above the lower, with room over the edge that no brush
-/// touches: the trace's capsule of a 72 by 72 by 56 box, a 56-unit cube
-/// against a brush's bounds and a sphere of 28 against its other sides.
-/// Each is the point over the edge at the upper floor's height and the
-/// level direction up the step; one per 192 units.
+/// Steps near the spawns: two level floors 6 to 18 apart with room over the edge. Each is the point
+/// over the edge at the upper floor's height and the level direction up the step; one per 192
+/// units.
 fn steps(m: &Map, clip: &ClipMap) -> Vec<(Vec3, Vec3)> {
     let mut out: Vec<(Vec3, Vec3)> = Vec::new();
     for s in spawns(m) {
@@ -84,13 +77,8 @@ fn steps(m: &Map, clip: &ClipMap) -> Vec<(Vec3, Vec3)> {
                     // Room for a door or a hood tipped over it.
                     let room = Vec3::new(36.0, 36.0, 28.0);
                     let over = at + Vec3::Z * (room.z + 1.0);
-                    // 1.7's position test passes a brush the box only
-                    // touches (cod4-collision.md 3.3); the slack keeps one
-                    // out of the room, and with it mp_crash's doorway
-                    // threshold at (130, 1985), whose door frame the
-                    // cube meets: a cylinder dropped there at 45 degrees
-                    // sinks into the threshold on retail too (cod4-gsc.md
-                    // 3.6.10).
+                    // Slack for a brush the box only touches, which the test passes
+                    // (cod4-collision.md 3.3), and for a doorway's threshold (cod4-gsc.md 3.6.10).
                     let reach = room + Vec3::splat(0.125);
                     if clip.trace(over, over, -reach, reach, CLIP_MASK).startsolid {
                         continue;
@@ -121,8 +109,7 @@ fn make(pw: &mut PhysWorld, m: &PhysModel, at: Vec3, rot: Quat, dynent: bool) ->
     id
 }
 
-/// The six turns a drop takes over an edge facing `up`: across, along
-/// and at 45 degrees, tipped 30 so an edge leads.
+/// Across, along and at 45 degrees to an edge facing `up`, tipped 30 so an edge leads.
 fn turns(up: Vec3) -> [(f32, Quat); 3] {
     let yaw = up.y.atan2(up.x).to_degrees();
     [(0.0, 30.0), (90.0, 30.0), (45.0, -30.0)].map(|(turn, roll)| {
@@ -165,7 +152,6 @@ struct Solid {
     inside: Box<dyn Fn(Vec3) -> Option<f32>>,
 }
 
-/// Body `id`'s geoms as [`Solid`]s.
 fn solids(pw: &PhysWorld, id: BodyId) -> Vec<Solid> {
     use vcod_cod4::ode::geom::Geom;
     let b = pw.world.body(id);
@@ -250,11 +236,8 @@ fn solids(pw: &PhysWorld, id: BodyId) -> Vec<Solid> {
         .collect()
 }
 
-/// How far the world reaches into body `id`: over a grid through each
-/// geom's bounds (nine even planes an axis, and planes 0.1 to 4 in from
-/// each side), the deepest point inside the geom (its distance to the
-/// geom's surface) that is in the world, and the deepest any point
-/// inside lies, the most the first can read.
+/// The deepest point inside the geom that is in the world, by its distance to the geom's surface
+/// over a grid, and the deepest any point inside lies, the most the first can read.
 fn sink(clip: &ClipMap, pw: &PhysWorld, id: BodyId) -> (f32, f32) {
     let (mut deepest, mut most) = (0.0f32, 0.0f32);
     for s in solids(pw, id) {
@@ -358,8 +341,7 @@ fn backlot() -> Option<(
 const HOOD: &str = "vehicle_80s_sedan1_green_hood";
 const DOOR: &str = "vehicle_80s_sedan1_green_door_lf";
 
-/// mp_backlot's sedan hood (a brush geom) and left front door (its bounds
-/// box) through [`drop_on_steps`] in world 1, as the client launches them.
+/// A brush geom and a bounds box.
 #[test]
 fn parts_dropped_edge_first_on_backlots_steps_come_to_rest() {
     let Some((m, clip, parts)) = backlot() else {
@@ -401,10 +383,7 @@ fn dropped_together(
     bodies
 }
 
-/// The 36 drops in one world 1 at 16 ms frames: the world's `msecStep`
-/// off the count awake after each step (0x5a6738) is 28 ms while all 36
-/// fly and comes down to 17 as they sleep, and each comes to rest as it
-/// did alone.
+/// 0x5a6738: 28 ms while all 36 fly, down to 17 as they sleep.
 #[test]
 fn parts_dropped_together_step_at_world_ones_msec_step() {
     let Some((m, clip, parts)) = backlot() else {
@@ -431,11 +410,8 @@ fn parts_dropped_together_step_at_world_ones_msec_step() {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
-/// A round on a launched part names world 0 (0x48e043) while world 1 steps
-/// the part: `Phys_ObjBulletImpact` (0x5a5a20) puts its push on as a force
-/// at world 0's `msecStep`. With the 36 parts in flight world 1 steps 28
-/// ms, so a round at world 0's 17 moves a part 28 / 17 times what the
-/// same round at world 1's own 28 does.
+/// `Phys_ObjBulletImpact` (0x5a5a20) for world 0 (0x48e043) pushes at that world's 17 ms, while
+/// world 1 steps 28: 28 / 17 times the push.
 #[test]
 fn a_round_on_a_flying_part_is_a_force_at_world_zeros_msec_step() {
     let Some((m, clip, parts)) = backlot() else {
@@ -497,9 +473,7 @@ fn cylinder(m: &PhysModel) -> bool {
             .is_some_and(|g| g.geoms.iter().any(|g| g.brush.is_none() && g.kind != 1))
 }
 
-/// mp_crash's dynamic entities, one def of each model with no cylinder,
-/// through [`drop_on_steps`] in world 0 on mp_crash's steps (cod4-world.md
-/// 13).
+/// One def of each model with no cylinder (cod4-world.md 13).
 #[test]
 fn dynents_dropped_edge_first_on_crashs_steps_come_to_rest() {
     let (Some(install), Some(common)) = (cod4_install(), zone("common_mp")) else {
@@ -519,9 +493,6 @@ fn dynents_dropped_edge_first_on_crashs_steps_come_to_rest() {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
-/// The stock dynamic entities with a cylinder (barrels, cans, bottles,
-/// pots, tires, hub caps, fruit), one def of each model from the first
-/// `mp_` zone placing it, through [`drop_on_steps`] on mp_crash's steps.
 #[test]
 fn cylinder_props_dropped_edge_first_come_to_rest() {
     let (Some(install), Some(common)) = (cod4_install(), zone("common_mp")) else {
@@ -570,12 +541,8 @@ fn open_floor(m: &Map, clip: &ClipMap) -> Vec3 {
         .unwrap()
 }
 
-/// mp_crash's plastic crate come to rest flat on its open floor in world
-/// 0, then woken under one `physicsJitter` region over it whose least and
-/// most push are the same, so each contact the pass keeps with a normal z
-/// of 0.7 or more lifts it by the same `v1` (cod4-world.md 13.8): the
-/// step's lift over `v1`, against the same step with no region, counts
-/// them. On the box collider (0x59a610) and 0x5a2320's cut it reads 4.
+/// cod4-world.md 13.8: every contact the pass keeps (normal z 0.7 or more) lifts it by the same
+/// `v1`. The box collider (0x59a610) and 0x5a2320's cut keep 4.
 #[test]
 fn a_crate_flat_on_the_floor_takes_a_jitter_at_its_kept_contacts() {
     let (Some(install), Some(common)) = (cod4_install(), zone("common_mp")) else {

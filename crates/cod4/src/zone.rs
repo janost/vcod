@@ -1,10 +1,7 @@
-//! CoD4 1.7 fastfiles (`zone/<language>/*.ff`): the container, the `XFile`
-//! header, the script strings and the asset list. Asset bodies follow the
-//! list in the inflated stream; [`Zone::stream`] is left positioned at the
-//! first one. Layout and sources: `docs/research/cod4-fastfile.md`.
-//!
-//! The zone is inflated as it is read, never held whole: a map zone runs
-//! to a quarter gigabyte inflated.
+//! CoD4 1.7 fastfiles (`zone/<language>/*.ff`): the container, the `XFile` header, the script
+//! strings and the asset list (`docs/research/cod4-fastfile.md`). [`Zone::stream`] is left at the
+//! first asset body. The zone is inflated as it is read, never held whole: a map zone runs to a
+//! quarter gigabyte inflated.
 
 use anyhow::{Context, Result, bail, ensure};
 use flate2::bufread::ZlibDecoder;
@@ -255,7 +252,7 @@ impl AssetType {
     }
 }
 
-/// One `XAsset` of the list: its type and its header pointer slot.
+/// `header` is the pointer slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AssetEntry {
     pub kind: AssetType,

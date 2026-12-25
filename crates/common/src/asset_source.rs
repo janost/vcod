@@ -12,7 +12,6 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-/// The asset kinds [`Asset`] is implemented for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AssetKind {
     /// A weapon file, by its configstring 7 name (`kar98k_mp`).
@@ -138,10 +137,8 @@ pub trait Asset: Any + Send + Sync + Sized {
     fn find(src: &dyn AssetSource, name: &str) -> Result<Self>;
 }
 
-/// A file's bytes as stored, by path. The load reads through
-/// [`AssetSource::read`], so a [`Pk3Fs`] marks the pak it came from as a
-/// plain read would; [`Pk3Fs::clear_references`] drops the cache with the
-/// flags, so the first load after it reads (and marks) again.
+/// A file's bytes as stored, by path. [`Pk3Fs::clear_references`] drops the cache with the flags,
+/// so the first load after it marks the pak again.
 pub struct RawFile {
     bytes: Vec<u8>,
 }
@@ -242,10 +239,8 @@ impl AssetSource for Pk3Fs {
     }
 }
 
-/// `game`'s search path over `base` (the install's `main/`), `game_dir`'s
-/// archives on top: CoD1's pk3s (UO's `uo/` over its sibling `main/`,
-/// [`crate::pk3::base_dirs`]), CoD2's iwds. CoD4 has no path-based
-/// storage, so it fails; its assets come through `vcod_cod4`'s source.
+/// `game`'s search path over `base` (the install's `main/`), `game_dir`'s archives on top. CoD4 has
+/// no path-based storage and fails here: its assets come through `vcod_cod4`'s source.
 pub fn open_game_fs(game: Game, base: &Path, game_dir: Option<&Path>) -> Result<Pk3Fs> {
     match game {
         Game::Cod1 => Pk3Fs::open_layered(base, game_dir),

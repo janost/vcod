@@ -203,9 +203,8 @@ fn the_jump_step_never_reaches_past_the_jump_height() {
 
 #[test]
 fn the_step_down_refuses_a_plane_under_0_3() {
-    // A grounded body on a face rising +x, sliding 1 unit off it down the
-    // slope: the down pass lands on the face. At 75 degrees (normal z 0.26)
-    // the plain slide stands; at 60 (0.5) the body is snapped onto it.
+    // At 75 degrees (normal z 0.26) the plain slide stands; at 60 (0.5) the body is snapped onto
+    // the face.
     let slide_off = |deg: f32| {
         let w = ramp_test_world(deg, 0.0, 100.0);
         w.set_arith(Arith::Stored);
@@ -272,9 +271,7 @@ fn the_pitch_holds_at_85_degrees() {
     assert_eq!(ps.view_angles[0], -15473.0 * 360.0 / 65536.0);
 }
 
-/// The cmd's roll lands in the view as its pitch and yaw do, so the
-/// client's view kick roll, sent in the cmd, is drawn off the predicted
-/// view (cod2-weapons.md, "The recoil").
+/// cod2-weapons.md, "The recoil".
 #[test]
 fn the_cmd_roll_rides_into_the_view() {
     let w = world(&[]);
@@ -318,9 +315,8 @@ fn the_stances_take_their_box_and_eye() {
 
 #[test]
 fn prone_needs_66_units_behind_the_view() {
-    // A wall 50 units behind the body: CoD1's 54-unit body would lie down
-    // short of it on a block that passes its sill test; CoD2's 66 sweep is
-    // blocked under the 64.8 sill and refused.
+    // CoD1's 54-unit body would lie down short of the wall; CoD2's 66 sweep is blocked under the
+    // 64.8 sill and refused.
     let w = world(&[(Vec3::new(-80.0, -64.0, 0.0), Vec3::new(-50.0, 64.0, 128.0))]);
     let mut ps = standing(&w);
     run(&mut ps, &w, 12, button::PRONE, 0);
@@ -346,9 +342,8 @@ fn the_run_speeds_follow_the_stance() {
         ps.velocity.x
     };
     assert_eq!(speed(0), 190.0);
-    // 123.5 and 28.5 as the stored scales leave them (190 / 127 per key
-    // unit, times the floats 0.64999998 and 0.15000001, times 127), snapped
-    // by `rint`.
+    // 123.5 and 28.5 as the stored scales leave them (190 / 127 per key unit, times 0.64999998 and
+    // 0.15000001), snapped by `rint`.
     assert_eq!(speed(button::CROUCH), 123.0);
     assert_eq!(speed(button::PRONE), 28.0);
 }
@@ -412,9 +407,8 @@ fn the_flat_cmd_scale_is_speed_over_127() {
     assert_eq!(moves::jump_curve(&ps, &Rules::default()), 1.0);
 }
 
-/// A gunner looking past the arcs is held on their edge: the view at
-/// `base ± range`, the excess in `delta_angles`, so the next cmd reads the
-/// edge off the short grid and is left alone (cod2-turrets.md 5).
+/// The excess goes into `delta_angles`, so the next cmd reads the edge off the short grid and is
+/// left alone (cod2-turrets.md 5).
 #[test]
 fn a_gunners_view_is_held_inside_the_turret_clamp() {
     let w = world(&[]);
@@ -579,9 +573,7 @@ impl vcod_common::collision::WorldClip for Bush {
     }
 }
 
-/// `PM_FoliageSounds` (0x80e6784): a full run through foliage raises
-/// `EV_FOLIAGE_SOUND` once past each 500 ms; standing still clears the
-/// timer after 500; outside foliage nothing.
+/// `PM_FoliageSounds` (0x80e6784).
 #[test]
 fn a_run_through_foliage_rustles_every_half_second() {
     let mut w = world(&[]);
@@ -710,7 +702,6 @@ fn a_mantle_view_cap_of_zero_holds_the_view_on_the_mantle() {
     }
 }
 
-/// An aimed rifle as weapon 1.
 fn rifle() -> Vec<Option<weapon::WeaponParams>> {
     vec![
         None,
@@ -761,9 +752,8 @@ fn run_armed(
     }
 }
 
-/// The sight flag and the spread read the cmd the prone sight zeroed
-/// (0x80e8b64 before 0x80e8d17 and 0x80ecb42): the held key neither drops
-/// the sight nor opens the spread.
+/// The sight flag and the spread read the cmd the prone sight zeroed (0x80e8b64 before 0x80e8d17
+/// and 0x80ecb42).
 #[test]
 fn a_prone_player_aims_with_the_forward_key_held() {
     let w = world(&[]);
@@ -830,9 +820,7 @@ fn a_held_sight_key_raises_the_sight_at_the_end_of_a_reload() {
     }
 }
 
-/// The weapon runs on the masked buttons: a talking or a frozen player
-/// fires nothing, the same cmds without either do; a linked player fires
-/// (0x80e907b).
+/// A linked player fires (0x80e907b).
 #[test]
 fn a_talking_or_frozen_player_does_not_fire() {
     let w = world(&[]);
@@ -851,8 +839,6 @@ fn a_talking_or_frozen_player_does_not_fire() {
     assert_eq!(fired(pm_type::NORMAL, pmf::FROZEN, 0), (0, false));
 }
 
-/// The weapon runs once a chopped step, so a long cmd takes its whole
-/// length off the timers.
 #[test]
 fn a_long_cmd_runs_the_weapon_for_all_of_it() {
     let w = world(&[]);
@@ -863,9 +849,7 @@ fn a_long_cmd_runs_the_weapon_for_all_of_it() {
     assert_eq!(ws.weapon_time, 50);
 }
 
-/// The mounted arm interrupts in place of `PM_Weapon` (0x80e9138): every
-/// step readies the weapon and restarts anim 0, so the toggle flips cmd by
-/// cmd and no round leaves the hands. A linked gunner's is left alone.
+/// The mounted arm interrupts in place of `PM_Weapon` (0x80e9138): the toggle flips cmd by cmd.
 #[test]
 fn a_gunner_restarts_the_idle_every_step() {
     let w = world(&[]);
@@ -887,9 +871,6 @@ fn a_gunner_restarts_the_idle_every_step() {
     assert_eq!(ws.clip[1], 30);
 }
 
-/// A server's playerstate with a turret clamp base, a prone heading or a
-/// view of 1e30 (or a NaN or infinity, which the wire read zeroes) steps
-/// without spinning in the 360-degree folds (SEC-043).
 #[test]
 fn hostile_playerstate_angles_step() {
     let w = world(&[]);

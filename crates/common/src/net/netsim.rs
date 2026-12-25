@@ -1,10 +1,7 @@
-//! A bad network on demand, for measuring the client off loopback without
-//! root: `VCOD_NETSIM="ping=100,jitter=20,loss=2"` delays, jitters and drops
-//! every datagram a [`super::UdpTransport`] sends or receives. `ping` is the
-//! added round trip in ms, half of it each way; each datagram's one-way delay
-//! varies by up to `jitter / 2` either side of that; `loss` is the percentage
-//! dropped in each direction. Datagrams keep their order, as queueing jitter
-//! does.
+//! A bad network on demand for a [`super::UdpTransport`]:
+//! `VCOD_NETSIM="ping=100,jitter=20,loss=2"`. `ping` is the added round trip in ms, half each way;
+//! a datagram's one-way delay varies by up to `jitter / 2` either side; `loss` is a percentage a
+//! direction. Datagrams keep their order.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -150,7 +147,6 @@ mod tests {
         assert_eq!(NetSimConfig::parse("lag=5"), None);
     }
 
-    /// What is still held goes at once, in order, and nothing is left.
     #[test]
     fn drain_hands_over_the_held_datagrams() {
         let cfg = NetSimConfig {

@@ -1,10 +1,6 @@
-//! The map's light grid and the static models' lighting off it, as 1.7's
-//! `R_CalcModelLighting` (0x628990) fills the model lighting volume the
-//! `lp_*` model techniques sample (`docs/research/cod4-world.md` 3.1,
-//! 3.2): the eight grid corners around a point, the run-length rows that
-//! find them, the sight traces a `needsTrace` corner waits on, the
-//! corners' 56-colour sets blended in fixed point, and the 4 x 4 x 4 block
-//! of texels a set fills.
+//! The map's light grid and the static models' lighting off it, as 1.7's `R_CalcModelLighting`
+//! (0x628990) fills the model lighting volume the `lp_*` model techniques sample
+//! (`docs/research/cod4-world.md` 3.1, 3.2).
 
 use crate::assets::world::GfxLightGrid;
 use anyhow::{Result, ensure};
@@ -111,10 +107,8 @@ impl LightGrid {
         }))
     }
 
-    /// Walks every row's runs: their columns add up to the row's
-    /// `colCount`, a run's entries stay inside the entries, and each row's
-    /// entries start where the last row's ended. Returns the entries the
-    /// rows cover.
+    /// A row's runs add up to its `colCount` and stay inside the entries, and each row's entries
+    /// start where the last row's ended. Returns the entries the rows cover.
     pub fn check_rows(&self) -> Result<usize> {
         let mut next = None;
         let mut covered = 0usize;
@@ -182,9 +176,8 @@ impl LightGrid {
         })
     }
 
-    /// 0x6279b0: the entries at the grid point `cell` and the three
-    /// beside it on the column axis and up, as [`Quad`]. Every compare is
-    /// on `u32`s as 1.7's: a height one under the row's lowest wraps to
+    /// 0x6279b0: the entries at grid point `cell` and the three beside it on the column axis and
+    /// up. Every compare is on `u32`s as 1.7's: a height one under the row's lowest wraps to
     /// `u32::MAX` and reads as no floor.
     fn quad(&self, cell: [u32; 3]) -> Quad {
         let mut q = Quad::default();
@@ -233,13 +226,9 @@ impl LightGrid {
         q
     }
 
-    /// `R_LightGridLookup` (0x627e90): the grid cell around `p`, its eight
-    /// corners' weights, the corners kept, and the primary light they vote
-    /// for. A corner under 0.001 of weight is dropped. One whose
-    /// `needsTrace` bit is set and that cannot see `p` is kept only until
-    /// a corner that sees `p` turns up: that one drops every corner before
-    /// it and restarts the vote, and from then on such a corner is
-    /// dropped.
+    /// `R_LightGridLookup` (0x627e90, cod4-world.md 3.2). A corner under 0.001 of weight is
+    /// dropped. A `needsTrace` one that cannot see `p` is kept only until a corner that sees `p`
+    /// turns up: that one drops every corner before it and restarts the vote.
     fn lookup(&self, p: [f32; 3], blocked: &dyn Fn([f32; 3], [f32; 3]) -> bool) -> Lookup {
         let (ra, ca) = (self.row_axis, self.col_axis);
         // floored to an int, then shifted arithmetically
@@ -312,16 +301,9 @@ impl LightGrid {
         !blocked(p, end)
     }
 
-    /// `R_CalcModelLighting` (0x628990) for a model whose own primary
-    /// light is `non_sun_light`, extrapolating where no corner is found (a
-    /// static model's mode): the corners' colour sets blended by weight,
-    /// and the share of the corners that see the primary light the lookup
-    /// voted for. A primary of 255 is the sun; with light regions a vote
-    /// for anything but the sun takes the model's own light. A corner on
-    /// the light counts as seeing it, one on no light or (under a light)
-    /// on 255 as not; 1.7 counts the latter only when 0x6288a0 finds the
-    /// light reaches the point, which vcod does not port, so they all
-    /// count.
+    /// `R_CalcModelLighting` (0x628990) in a static model's mode. A primary of 255 is the sun; with
+    /// light regions a vote for anything else takes `non_sun_light`. A corner on 255 under another
+    /// light counts as blind; 1.7 first tests the light's reach (0x6288a0), not ported.
     pub fn lighting_at(
         &self,
         p: [f32; 3],
@@ -370,10 +352,9 @@ impl LightGrid {
         }
     }
 
-    /// No corner found: the colour set of entry 1, or of entry 0 under the
-    /// floor, with the sun in full; the last set, lit by nothing, when the
-    /// grid has no such set (0x628b10-0x628b67, `r_showMissingLightGrid`
-    /// off).
+    /// No corner found: the colour set of entry 1, or of entry 0 under the floor, with the sun in
+    /// full; the last set, lit by nothing, when the grid has no such set (0x628b10-0x628b67,
+    /// `r_showMissingLightGrid` off).
     fn extrapolated(&self, under_floor: bool) -> ModelLighting {
         let want = usize::from(!under_floor);
         let (set, light) = if want < self.colors.len() {
@@ -567,8 +548,6 @@ pub fn ground_texels(packed: [u8; 4]) -> [[u8; 4]; 64] {
 mod tests {
     use super::*;
 
-    /// The 64 texels name every one of the 56 colours, the 56 faces' own
-    /// once each in order of first use.
     #[test]
     fn block_layout_covers_the_56_colours() {
         let mut seen = [false; 56];
@@ -583,8 +562,6 @@ mod tests {
         }
     }
 
-    /// An origin past the grid's 32-bit cell math wraps as 1.7's adds do
-    /// instead of overflowing (BUG-150).
     #[test]
     fn a_far_origin_looks_up_without_an_overflow() {
         let g = LightGrid::default();
@@ -593,8 +570,6 @@ mod tests {
         }
     }
 
-    /// Three samples at weights 0.5, 0.3 and 0.2 blend in 256ths as the
-    /// fixed point does: 128, 77 and 51 sum to 256.
     #[test]
     fn blend_rounds_in_fixed_point() {
         let g = LightGrid {

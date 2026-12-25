@@ -1,15 +1,9 @@
-//! 1.7's lit draw order against every stock MP map's zone
-//! (cod4-world.md 12). The zone stores the world's surfaces sorted by
-//! `R_CompareSurfaces` (iw3mp.exe 0x5ff060): within one primary sort key
-//! and primary light the surfaces of a material sit together, the
-//! materials in `materialSortedIndex` order, and within a material the
-//! reflection probe, the lightmap and the first vertex rise (the world's
-//! surfaces, model 0's run; the brush models' follow). So the order
-//! `vcod_cod4::drawsurf::MaterialOrder` gives (`Material_Compare`,
-//! 0x621250) must name the zone's material runs in the zone's order, with
-//! the stub technique sets resolved from `common_mp`. Prints a line per
-//! map. `COD4_MAPS=a,b` keeps only maps whose name holds one of those
-//! words.
+//! 1.7's lit draw order against every stock MP map's zone (cod4-world.md 12). The zone stores the
+//! world's surfaces sorted by `R_CompareSurfaces` (iw3mp.exe 0x5ff060), so the order
+//! `vcod_cod4::drawsurf::MaterialOrder` gives (`Material_Compare`, 0x621250) must name the zone's
+//! material runs in the zone's order, with the stub technique sets resolved from `common_mp`.
+//!
+//! Prints a line per map. `COD4_MAPS=a,b` keeps only maps whose name holds one of those words.
 
 use std::collections::BTreeMap;
 use vcod_cod4::drawsurf::{MaterialOrder, ranks};

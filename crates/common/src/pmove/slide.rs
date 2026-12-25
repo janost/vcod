@@ -11,9 +11,6 @@ use super::state::{MoveRules, PlayerState, PmEvent, Stance};
 use super::walk::clip_velocity;
 use super::{MAX_CLIENTS, MAX_CLIP_PLANES, STEP_REVERT_EPS, STEPSIZE, STEPSIZE_PRONE};
 use crate::movetrace::MoveWorld;
-/// `EV_STEP_VIEW`: the vertical jump the step machinery added this frame,
-/// which the client smooths the eye over
-/// (docs/research/cod11-mantle.md, "The step event and the velocity scale").
 use crate::net::event_ids::EV_STEP_VIEW;
 use crate::x87;
 use glam::Vec3;
@@ -25,14 +22,12 @@ const STEP_VIEW_EPS: f32 = 0.5;
 const STEP_VIEW_MIN: i32 = -16;
 const STEP_VIEW_MAX: i32 = 24;
 pub(super) const STEP_VIEW_BIAS: i32 = 128;
-/// Post-step velocity scale `0.2 + 0.8 * (1 - |dz| / stepSize)`
-/// (rodata 0x70f14/0x70f10, applied @0x35770). The 0.2 is 0x3e4ccccc, a
-/// bit under `0.2f32`; 1.5b and UO reach the same bits as `1.0 - 0.8f`
-/// (1.5b 0x2a4fb, 0x2a5d9).
+/// The step's velocity scale is `0.2 + 0.8 * (1 - |dz| / stepSize)` (rodata 0x70f14/0x70f10,
+/// 0x35770). The 0.2 is 0x3e4ccccc, a bit under `0.2f32`; 1.5b and UO reach the same bits as
+/// `1.0 - 0.8f` (1.5b 0x2a4fb, 0x2a5d9).
 const STEP_SCALE_BASE: f32 = f32::from_bits(0x3e4c_cccc);
 const STEP_SCALE_GAIN: f32 = 0.8;
 
-/// What [`slide_move`] ran into.
 #[derive(Clone, Copy)]
 pub(super) struct Slide {
     pub(super) blocked: bool,
@@ -56,15 +51,13 @@ pub(super) fn slide_move(
     let mut primal = ps.velocity;
     let mut end_velocity = ps.velocity;
     if gravity {
-        // The average of start and end velocity, matching the analytic
-        // parabola. The x87 keeps `v - g * frametime` unrounded into it and
-        // rounds each store once (0x34811-0x34838).
+        // The average of start and end velocity. The x87 keeps `v - g * frametime` unrounded into
+        // it and rounds each store once (0x34811-0x34838).
         let mut end_z = f64::from(ps.velocity.z) - f64::from(ps.gravity) * f64::from(dt);
         end_velocity.z = end_z as f32;
         if ps.rules.v15() || world.world.arith() == crate::patch::Arith::Msvc {
-            // 1.5b stores it first (0x28e34) and averages the float
-            // (cod15-movement.md 7), and so does every Windows cgame
-            // (8).
+            // 1.5b (0x28e34) and every Windows cgame store it first and average the float
+            // (cod15-movement.md 7 and 8).
             end_z = f64::from(end_velocity.z);
         }
         primal.z = end_velocity.z;
@@ -142,11 +135,8 @@ pub(super) fn slide_move(
                 if x87::dot(clipped, plane_i) >= 0.0 {
                     continue;
                 }
-                // two planes: slide along their crease
-                // Two opposed planes cross to a zero vector, which
-                // `VectorNormalize` leaves signed: head-on into a wall the
-                // velocity comes out (0, 0, -0) (protocol doc, "Spectator").
-                // 1.5b stores the normalize's steps and each dot (0x29667-0x29714).
+                // Two opposed planes cross to a signed zero: head-on into a wall the velocity is
+                // (0, 0, -0) (protocol doc, "Spectator"). 1.5b stores each step (0x29667-0x29714).
                 let cross = x87::cross(plane_i, plane_j);
                 let crease = if v15 {
                     x87::normalize_stored(cross)
@@ -190,11 +180,9 @@ pub(super) fn slide_move(
     }
 }
 
-/// Q3 `bg_slidemove.c` `PM_StepSlideMove`. Step height 18, or 10 while prone
-/// (retail picks the height off pm_flags bit 0x1 @0x35045, not ladder state).
-/// A prone move ends in `PM_VerifyPronePosition` (0x346e0): a body that no
-/// longer fits where the move left it goes back to where it started, with
-/// no step event (docs/research/cod11-mantle.md, "The ground samples").
+/// `PM_StepSlideMove`: a step of 18, or 10 while prone (`pm_flags` 0x1, 0x35045). A prone body that
+/// no longer fits where the move left it (`PM_VerifyPronePosition` 0x346e0) goes back to the start,
+/// with no step event (docs/research/cod11-mantle.md, "The ground samples").
 pub(super) fn step_slide_move(
     ps: &mut PlayerState,
     world: &MoveWorld,
@@ -266,12 +254,8 @@ fn step_slide(
             ps.jump_penalty.then_some(ps.jump_origin_z + JUMP_HEIGHT)
         }
     };
-    // The entry gate (0x35057-0x35112). Retail takes the down pass on every
-    // grounded frame, not only a blocked one, where Q3 returns as soon as the
-    // slide succeeded (docs/research/cod11-mantle.md, "The ground snap"). In
-    // the air it steps only a blocked move: one still under its jump's origin,
-    // with the step cut to reach no higher than that origin, or a climb up a
-    // ladder ("The jump's step").
+    // The entry gate (0x35057-0x35112): a grounded frame always goes on, in the air only a jump's
+    // or a climb's blocked move (docs/research/cod11-mantle.md, "The jump's step").
     let mut jump_step = false;
     if let Some(peak) = peak.filter(|&p| blocked && !ps.on_ground && start_o.z < p) {
         let reach = peak - start_o.z;
@@ -281,9 +265,8 @@ fn step_slide(
         step_size = reach.min(STEPSIZE);
         jump_step = true;
     }
-    // A spectator's `groundEntityNum` is never ground traced and reads 0,
-    // not `ENTITYNUM_NONE`, so the gate (0x3507f) always lets it through.
-    // 1.5 takes a rising climber through blocked or not (0x29a70).
+    // A spectator's `groundEntityNum` reads 0, not `ENTITYNUM_NONE`, so the gate (0x3507f) lets it
+    // through. 1.5 takes a rising climber through blocked or not (0x29a70).
     let climbing = ps.on_ladder && ps.velocity.z > 0.0 && (blocked || v15);
     let through = ps.on_ground || ps.spectator || jump_step || climbing;
     if !through {
@@ -302,12 +285,8 @@ fn step_slide(
     // 1.5 (rodata 0x75cb4).
     let snap = if v15 { 9.0 } else { step_size * 0.5 };
 
-    // The step-up runs on a blocked slide only (0x35166): the up trace over
-    // `stepSize + 1`, `stepUp` a unit under what it reached and nothing under
-    // 1 (0x351ca-0x351e8), the slide again from up there
-    // (docs/research/cod11-mantle.md, "The step-up stops a unit short").
-    // The Linux builds keep `stepSize + 1` and its product with the
-    // fraction on the stack (1.1d 0x35173-0x351d8, 1.5b 0x29ccf, 0x29d46).
+    // `stepUp` is a unit under what the trace reached, nothing under 1 (0x35166, 0x351ca-0x351e8;
+    // cod11-mantle.md, "The step-up stops a unit short"). Linux keeps the products on the stack.
     let linux = world.world.arith() != crate::patch::Arith::Msvc;
     let lift = f64::from(step_size) + 1.0;
     let mut step = 0.0;
@@ -331,10 +310,8 @@ fn step_slide(
         }
     }
 
-    // The down pass: past the step by half a step size more on a ground
-    // plane (0x352e8), and taken on an unblocked grounded frame too, where
-    // it reaches 9 units under the plain slide (docs/research/cod11-mantle.md,
-    // "The ground snap").
+    // Half a step size past the step on a ground plane (0x352e8), so 9 units under the plain slide
+    // on an unblocked frame (docs/research/cod11-mantle.md, "The ground snap").
     if ground_plane || step != 0.0 {
         // `end[2] -= stepUp`, then the snap: 1.1d keeps the difference on
         // the stack (0x352d8-0x352f6), 1.5b stores it (0x29e89, 0x29eaa).
@@ -367,15 +344,8 @@ fn step_slide(
         }
     }
 
-    // Retail's revert (0x353f7-0x3546e): the plain slide's displacement and
-    // the stepped one's, both projected on the velocity the down pass left,
-    // and the plain slide's state comes back whenever it got as far, so a
-    // step that cleared nothing is undone together with its down pass
-    // (docs/research/cod11-mantle.md, "The ground snap").
-    // A jump's step that ends at or above the jump's origin is reverted too
-    // (0x35450-0x35468).
-    // The Linux builds take both dots on the stack; 1.1d's stepped x stays
-    // there too, unrounded (0x353ff-0x35447), 1.5b stores it (0x2a04e).
+    // The revert (0x353f7-0x3546e, 1.5b 0x2a04e): the plain slide got as far, or a jump's step
+    // reached the origin (0x35450). 1.1d's stepped x stays unrounded (0x353ff-0x35447).
     let v = ps.velocity.truncate();
     let flat_d = (down_o - start_o).truncate();
     let reverted = match world.world.arith() {
@@ -402,10 +372,8 @@ fn step_slide(
     if reverted || jump_step && ps.origin.z >= peak {
         ps.origin = down_o;
         ps.velocity = down_v;
-        // The ground snap proper (0x354cc-0x3557b): a reverted move on a
-        // ground plane is pulled down by half a step size from the plain
-        // slide's end, which is what walks a player down a kerb without a
-        // fall and raises the negative step events the captures carry.
+        // The ground snap (0x354cc-0x3557b): a reverted move is pulled down by half a step size
+        // from the plain slide's end, which walks a player down a kerb without a fall.
         if ground_plane {
             let down = pm_trace(
                 ps,
@@ -422,11 +390,8 @@ fn step_slide(
             }
         }
     }
-    // A jump's step that rose is held to the speed that just reaches the
-    // jump's origin, and to none within 0.1 of it (0x355a4-0x35655).
-    // 1.1d keeps `left` and the root's argument on the stack
-    // (0x355cd-0x355f9), 1.5b stores `left` (0x2a3a3) and takes the root of
-    // the double product (0x2a3d4-0x2a3f5).
+    // Held to the speed that just reaches the jump's origin, none within 0.1 of it
+    // (0x355a4-0x35655). 1.1d keeps `left` on the stack (0x355cd), 1.5b stores it (0x2a3a3).
     if jump_step && ps.origin.z > down_o.z {
         let left = f64::from(peak) - f64::from(ps.origin.z);
         let left = match world.world.arith() {
@@ -444,11 +409,8 @@ fn step_slide(
             ps.velocity.z.min((2.0 * left * ps.gravity).sqrt())
         };
     }
-    // The step-up and the snap both reach this, and so does a reverted step:
-    // retail's tail is past every arm of the move (@0x35659), so everything
-    // the entry gate let through announces its step.
-    // 1.5 gates the tail, and the prone check with it, on the ground plane
-    // the move started on (0x2a46f).
+    // The tail is past every arm (0x35659), so a reverted step announces itself too. 1.5 gates it,
+    // and the prone check, on the ground plane the move started on (0x2a46f).
     let tail = if v15 { ground_plane } else { through };
     if !tail {
         return false;
@@ -459,12 +421,9 @@ fn step_slide(
     true
 }
 
-/// The vertical jump the step machinery added, told to the client and paid
-/// for in speed. Retail measures the event against the position the plain
-/// slide left (@0x3568d) and the velocity scale against the frame's start
-/// (@0x35761), and skips both when the step moved the eye by half a unit or
-/// less (docs/research/cod11-mantle.md, "The step event and the velocity
-/// scale").
+/// The step's event and its cost in speed: the event is measured against the plain slide's end
+/// (0x3568d), the velocity scale against the frame's start (0x35761). Neither for half a unit or
+/// less (docs/research/cod11-mantle.md, "The step event and the velocity scale").
 pub(super) fn step_view(
     ps: &mut PlayerState,
     events: &mut Vec<PmEvent>,
@@ -488,9 +447,8 @@ pub(super) fn step_view(
     });
     ps.velocity *=
         STEP_SCALE_BASE + STEP_SCALE_GAIN * (1.0 - (ps.origin.z - start_z).abs() / step_size);
-    // 0x3579c-0x3585c: a step of more than 3 on the ground pushes the bob
-    // cycle on by 7 plus 1.25 per two units (at most 4), truncated, and
-    // may land a footstep.
+    // A step of more than 3 on the ground pushes the bob cycle on (0x3579c-0x3585c) and may land a
+    // footstep.
     if units.abs() > 3 && (ps.on_ground || ps.spectator) && footsteps_audible(ps) {
         let old = ps.bob_cycle;
         let push = (units.abs() / 2).min(4) as f32 * 1.25 + 7.0;

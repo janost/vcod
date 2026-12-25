@@ -2,9 +2,7 @@
 
 use super::*;
 
-/// A shellshocked client's `wbuttons` 0x4 takes the walk's wish speed to
-/// 0.4: retail's shocked carbine runs at 89.6 and backs at 62.72
-/// (`server/tests/shellshock_ab.rs`).
+/// Retail's shocked carbine runs at 89.6 and backs at 62.72 (`server/tests/shellshock_ab.rs`).
 #[test]
 fn shellshock_bit_slows_the_walk_wish() {
     let ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.1), 0.0);
@@ -21,10 +19,8 @@ fn shellshock_bit_slows_the_walk_wish() {
     assert!((slow - free * 0.4).abs() < 1e-4, "{slow} {free}");
 }
 
-/// 1.5b's walk scale (0x1f08b) stores the length, the base scale and
-/// each factor, where 1.1d rounds the whole product once: a diagonal
-/// run at 190 wishes a float step more (cod15-movement.md 8.2, "The
-/// walk's cmd scale").
+/// 0x1f08b, where 1.1d rounds the whole product once: a diagonal run at 190 wishes a float step
+/// more (cod15-movement.md 8.2, "The walk's cmd scale").
 #[test]
 fn the_1_5_walk_scale_rounds_each_step() {
     let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.1), 0.0);
@@ -74,10 +70,8 @@ fn the_windows_walk_clip_takes_the_reciprocal_overclip() {
     );
 }
 
-/// The Windows cgames' walk scale (1.5 0x30007e40) stores the run
-/// scale's product before the stance's, where 1.1d rounds once: a
-/// crouched diagonal run wishes a float step less on every protocol's
-/// client (cod15-movement.md 8.2, "The walk's cmd scale").
+/// 1.5 0x30007e40, before the stance's product, on every protocol's client: a crouched diagonal run
+/// wishes a float step less (cod15-movement.md 8.2, "The walk's cmd scale").
 #[test]
 fn the_windows_walk_scale_stores_the_run_product() {
     let run = PmInput {
@@ -115,9 +109,8 @@ fn knockback_quarters_accel_and_softens_friction() {
     let mut kb = free;
     kb.knockback_ms = 300.0;
     kb.knockback_flags = PMF_TIME_KNOCKBACK;
-    // One frame can't separate a 0.25 accel scale from snap_velocity's
-    // rounding, which alone moves either side by up to 0.5; ten frames
-    // of walk accel put both well clear of that noise floor.
+    // One frame cannot separate a 0.25 accel scale from the velocity snap, which moves either side
+    // by up to 0.5.
     for _ in 0..10 {
         pmove(&mut free, &run, &mw, 0.016, &[]);
         pmove(&mut kb, &run, &mw, 0.016, &[]);
@@ -139,9 +132,8 @@ fn knockback_quarters_accel_and_softens_friction() {
     assert!(slide_kb.velocity.x > slide.velocity.x);
 }
 
-/// A hit's knockback timer (`pm_flags` 0x200) takes the ground friction
-/// away, and the gravity `PM_WalkMove` adds under it is folded into
-/// ground speed by the clip; the drop ends it ahead of the walk.
+/// `pm_flags` 0x200: the gravity `PM_WalkMove` adds under it is folded into ground speed by the
+/// clip.
 #[test]
 fn a_damage_knockback_slides_free_of_friction() {
     let w = flat();
@@ -166,9 +158,6 @@ fn a_damage_knockback_slides_free_of_friction() {
     assert!(ps.velocity.x < 80.0, "friction is back, {}", ps.velocity.x);
 }
 
-/// Slick ground takes the ground friction away, walks at an accel of 1
-/// where standing on dirt takes 9, and adds the gravity the clip folds
-/// back into speed, so a slide keeps going where dirt stops it.
 #[test]
 fn slick_ground_has_no_friction_and_an_accel_of_one() {
     let floor = |flags| {
@@ -208,21 +197,15 @@ fn slick_ground_has_no_friction_and_an_accel_of_one() {
     let (mut run_ice, mut run_dirt) = (on_ice, on_dirt);
     pmove(&mut run_ice, &run, &ice, 0.016, &[]);
     pmove(&mut run_dirt, &run, &dirt, 0.016, &[]);
-    // Ice: the accel's 1 * 0.016 * 190 = 3.04 plus the gravity's 12.8
-    // down, which the clip's rescale turns into |(3.04, 12.8)| = 13.16
-    // of ground speed. An accel of 9 would read 30, no gravity 3.
+    // The accel's 1 * 0.016 * 190 = 3.04 plus the gravity's 12.8 down, which the clip turns into
+    // |(3.04, 12.8)| = 13.16 of ground speed.
     assert_eq!(run_ice.velocity, Vec3::new(13.0, 0.0, 0.0));
     // Dirt: 9 * 0.016 * 190 = 27.36.
     assert_eq!(run_dirt.velocity, Vec3::new(27.0, 0.0, 0.0));
 }
 
-/// The air accelerate floors its rate at 100 as the walk's does: 1.1d's
-/// inline one at 0x2f159 (rodata 0x708ec), 1.5b's and UO's
-/// `PM_Accelerate` (0x1ed62, `pm_stopspeed`). 1.5's air wish takes a
-/// lean as the walk (0x1eec9): a jump while leaning wishes 76 until
-/// the lean has eased back, and gains 100's 5 units in a 50 ms frame,
-/// not Q3's 3.8 (the snap rounds that to 4). 1.1's walk key does the
-/// same.
+/// 1.1d inline at 0x2f159 (rodata 0x708ec), 1.5b's and UO's `PM_Accelerate` (0x1ed62). A jump in a
+/// lean (1.5's 0x1eec9) wishes 76 and gains 100's 5 units in 50 ms, not 3.8.
 #[test]
 fn a_wish_under_100_in_the_air_accelerates_at_100s_rate() {
     let world = test_world(&[]);
@@ -249,9 +232,6 @@ fn a_wish_under_100_in_the_air_accelerates_at_100s_rate() {
     }
 }
 
-/// `movementDir` is the legs' heading off the view, which the player
-/// entity carries as `angles2[1]`. Straight ahead is 0, a pure strafe is
-/// the 90-degree cap, and a backpedal folds by 180.
 #[test]
 fn movement_dir_is_the_legs_yaw_off_the_view() {
     let w = flat();
@@ -302,10 +282,8 @@ fn movement_dir_is_the_legs_yaw_off_the_view() {
         "backpedalling"
     );
 
-    // Prone reads the body's own yaw instead of the move, so turning the
-    // view inside the prone cone turns the legs away from it. Retail
-    // settles at -59 for a 60-degree turn the other way: `AngleDelta`
-    // folds 60 through the shorts to 59.996 and the cast truncates.
+    // Prone reads the body's yaw instead of the move. Retail settles at -59 for a 60-degree turn:
+    // `AngleDelta` folds 60 through the shorts to 59.996 and the cast truncates.
     let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
     tick(&mut ps, &PmInput::default(), &w, 50);
     let prone = PmInput {
@@ -339,8 +317,6 @@ fn accelerates_to_run_speed_cap() {
     assert!(ps.velocity.x > 100.0 && ps.velocity.y == 0.0);
 }
 
-/// The walk wishes `ps.speed`, not a fixed 190: a `g_speed` 250
-/// server runs its bodies at 250, and a speed of 0 stands still.
 #[test]
 fn the_run_takes_the_playerstate_s_speed() {
     let w = flat();

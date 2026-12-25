@@ -5,8 +5,6 @@
 use vcod_common::iwi::{self, Iwi, IwiFormat, IwiHeader};
 use vcod_common::testing::cod2_fs;
 
-/// All 25 stock wavelet images: every level the header implies, each a
-/// picture rather than a flat fill, alpha opaque where the format has none.
 #[test]
 fn cod2_wavelet_images_decode() {
     let Some(fs) = cod2_fs() else { return };

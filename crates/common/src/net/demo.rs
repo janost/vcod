@@ -1,9 +1,7 @@
-//! Retail demo files (docs/research/cod11-demos.md): `demos/<name>.dm_<n>`,
-//! one record per server message the client parsed, the sequence and the
-//! length as little-endian longs ahead of the message as the netchan
-//! delivered it (the plain `reliableAcknowledge`, then the unscrambled,
-//! still compressed op block), closed by two -1 longs. Recording opens on
-//! a gamestate the client builds out of its own state.
+//! Retail demo files, `demos/<name>.dm_<n>` (docs/research/cod11-demos.md): per server message its
+//! sequence and length as little-endian longs, then the message as the netchan delivered it (the
+//! plain `reliableAcknowledge`, then the unscrambled, still compressed op block). Two -1 longs end
+//! the file.
 
 use super::gamestate::{self, Gamestate};
 use super::huffman::Huffman;
@@ -12,9 +10,8 @@ use super::protocol::Cod1Wire;
 use crate::net::msg::EsField;
 use std::io::{self, Write};
 
-/// The `.dm_<n>` number `CL_Record_f` formats in: 1 on 1.1 (CoDMP.exe
-/// 0x40e540), 2 on 1.5 (CoDMP15.exe 0x40f210), 3 on UO (CoDUOMP.exe
-/// 0x40fb80).
+/// `CL_Record_f`'s number: 1 on 1.1 (CoDMP.exe 0x40e540), 2 on 1.5 (CoDMP15.exe 0x40f210), 3 on UO
+/// (CoDUOMP.exe 0x40fb80).
 pub fn extension_number(p: &Cod1Wire) -> u32 {
     match p.transport.version {
         6 => 2,
@@ -55,11 +52,9 @@ pub fn auto_name(exists: impl Fn(&str) -> bool) -> String {
         .unwrap_or_else(|| "demo9999".to_string())
 }
 
-/// The message `CL_Record_f` opens a demo with: the client's
-/// `reliableSequence` where a server message has its acknowledge, then
-/// the gamestate as the client holds it now (its configstrings with every
-/// `d` applied, the baselines but entity 0's, `serverCommandSequence`),
-/// compressed, with the `svc_EOF` a server message ends on.
+/// The message `CL_Record_f` opens a demo with: the client's `reliableSequence` in place of the
+/// acknowledge, then the gamestate as the client holds it now (every baseline but entity 0's),
+/// compressed, with its `svc_EOF`.
 pub fn gamestate_message(
     p: &Cod1Wire,
     huff: &Huffman,
@@ -240,8 +235,7 @@ mod tests {
         assert_eq!(auto_name(|_| true), "demo9999");
     }
 
-    /// A UO baseline's eFlags, held in 1.1's layout, goes into the file in
-    /// protocol 22's: 1.1's 0x100 (`hide()`) is UO's 0x80 on the wire.
+    /// 1.1's 0x100 (`hide()`) is UO's 0x80 on the wire.
     #[test]
     fn a_uo_demo_writes_baseline_eflags_in_uo_layout() {
         let p = &PROTOCOL_V22;

@@ -37,13 +37,9 @@ const FACING: f64 = -0.100_000_001_490_116_12;
 const ROOM_BRUSH: usize = 0x100;
 const ROOM_TRIS: usize = 0x400;
 
-/// A brush geom as the world collider's context holds it after 0x5a8513:
-/// the model's origin, the body's position less its rotation times the
-/// geom's centre (+0x50) (context +0x38); the body's rotation (its columns
-/// the context's axes at +0x44); half the walk box's side (`sqrt 3` times
-/// the brush's largest bound); narrow when
-/// `phys_narrowObjMaxLength` is over the brush's top (context +0xa4); and
-/// the brush's faces in the model's frame and turned into the world's.
+/// A brush geom in the world collider's context (0x5a8513): origin (+0x38), rotation (+0x44), half
+/// the walk box's side (`sqrt 3` times the largest bound), narrow when `phys_narrowObjMaxLength` is
+/// over the brush's top (+0xa4), the faces in both frames.
 #[derive(Clone, Debug)]
 pub struct BrushGeom {
     pub pos: V3,
@@ -55,12 +51,9 @@ pub struct BrushGeom {
 }
 
 impl BrushGeom {
-    /// 0x5a8513..0x5a86a8 for `brush` on a body at `pos` turned by `r`
-    /// sitting at `offset` in the model's frame: the position less
-    /// `R offset` (0x431440, each stored), the largest of the brush's six
-    /// bounds' magnitudes (0x401000, a later one only when strictly
-    /// larger) times `sqrt 3`; then 0x59b370's planes turned by the body
-    /// (0x59b120 and its inlined copy).
+    /// 0x5a8513..0x5a86a8 for `brush` on a body at `pos` turned by `r`, sitting at `offset` in the
+    /// model's frame: the position less `R offset` (0x431440, stored), the largest bound (0x401000,
+    /// a later one only when strictly larger), 0x59b370's planes turned (0x59b120).
     pub fn new(brush: &PhysBrush, offset: V3, pos: V3, r: &M3, narrow_max: f32) -> BrushGeom {
         let r = *r;
         let pos = sub(pos, mul0_331(&r, offset));
@@ -151,10 +144,9 @@ fn least_height(pts: &[V3], (n, d): Plane) -> f32 {
     least
 }
 
-/// 0x5974b0: 1 when the first edge crossed with the first later edge
-/// longer than 0.1 squared (the float at 0x6df494 on the cross's square)
-/// points against `n` (under the float 0 at 0x6ffa44), 0 when it does not,
-/// 2 when no edge pair is that long.
+/// 0x5974b0: 1 when the first edge crossed with the first later edge longer than 0.1 squared
+/// (0x6df494) points against `n` (under the float 0 at 0x6ffa44), 0 when not, 2 when no edge pair
+/// is that long.
 fn orientation(p: &[V3], n: V3) -> u8 {
     if p.len() <= 2 {
         return 2;
@@ -197,10 +189,9 @@ fn edge_plane(cur: V3, prev: V3, n: V3, flip: bool) -> Option<Plane> {
     Some((o, dot(prev, o)))
 }
 
-/// 0x597e70: the incident polygon cut by each edge plane of the reference
-/// winding (0x5975e0, turned by 0x5974b0's sense), from its last corner
-/// round; none when the reference's sense cannot be read or a cut leaves
-/// fewer than three.
+/// 0x597e70: the incident polygon cut by the reference winding's edge planes (0x5975e0), from its
+/// last corner round; none when the winding's sense (0x5974b0) cannot be read or a cut leaves fewer
+/// than three.
 fn clip_to(inc: &[V3], r: &[V3], n: V3) -> Vec<V3> {
     let mut out = inc.to_vec();
     let o = orientation(r, n);
@@ -286,10 +277,9 @@ impl Wound<'_> {
     }
 }
 
-/// 0x59b010 and the world side's loop: no contact once a face's least
-/// height over the other's points reads 0 or more, else the least deep
-/// face with edges (a later one only when strictly less deep) and its
-/// depth.
+/// 0x59b010 and the world side's loop: no contact once a face's least height over the other's
+/// points reads 0 or more, else the least deep face with edges, a later one only when strictly less
+/// deep, and its depth.
 fn reference(f: &BrushFaces, other: &[V3]) -> Option<(Option<usize>, f32)> {
     let (mut best, mut at) = (-f32::MAX, None);
     for (k, &p) in f.planes.iter().enumerate() {
@@ -360,17 +350,9 @@ fn survives(pts: &[V3], planes: &[Plane]) -> bool {
     planes.iter().all(|&pl| clip(&mut p, pl) != 0)
 }
 
-/// 0x59b370: the geom's faces in the world (0x59b120) wound (0x599cb0);
-/// no contact once a world face's least height over the geom's corners
-/// (0x59acb0) or a geom face's over the world brush's (0x59b010) reads 0
-/// or more. Of the two least deep faces with windings, the world's is the
-/// reference when the geom's is deeper (or has none), its face most
-/// against it the incident one (0x59b1a0); else the geom's, the world face
-/// facing it most incident (0x59b240). A narrow geom then takes as
-/// references the world brush's other faces its position lies past (an
-/// axial one by the bounds, a side by its plane) whose windings the geom's
-/// planes leave something of (0x59b2f0), axial pairs skipping the other
-/// once one is taken.
+/// 0x59b370, cod4-gsc.md 3.6.4 (0x59b120, 0x599cb0, 0x59acb0, 0x59b010, 0x59b1a0, 0x59b240). The
+/// world's face is the reference when the geom's is deeper or has none. A narrow geom takes further
+/// ones (0x59b2f0).
 pub fn brush(out: &mut Vec<ContactGeom>, max: usize, g: &BrushGeom, wf: &BrushFaces) {
     let (gpts, gruns) = windings(&g.placed, ROOM_BRUSH);
     if gpts.is_empty() {
@@ -439,10 +421,9 @@ fn tri_plane(t: &[V3; 3]) -> Plane {
     (n, dot(t[0], n))
 }
 
-/// 0x59ae80: a brush face's least height over the triangle (0x59acb0), or
-/// `-FLT_MAX` (0x70af5c) when the triangle is sound (both edges off `t0`
-/// and their cross over 0.1 squared) and its normal `e2 x e1` leans with
-/// the face's (over the float 0 at 0x6ffa44).
+/// 0x59ae80: a brush face's least height over the triangle (0x59acb0), or `-FLT_MAX` (0x70af5c)
+/// when the triangle is sound (both edges off `t0` and their cross over 0.1 squared) and its normal
+/// `e2 x e1` leans with the face's (0x6ffa44).
 fn tri_face_depth(p: Plane, t: &[V3; 3]) -> f32 {
     let e1 = sub(t[1], t[0]);
     let e2 = sub(t[2], t[0]);
@@ -453,14 +434,9 @@ fn tri_face_depth(p: Plane, t: &[V3; 3]) -> f32 {
     least_height(t, p)
 }
 
-/// 0x59bd00, in the model's frame: no contact once a brush face's depth
-/// against the triangle (0x59ae80) or the triangle's plane's least height
-/// over the brush's corners (0x59acb0, its windings 0x599d30 in 0x400)
-/// reads 0 or more. The least deep brush face with edges is the reference
-/// when it is strictly less deep than the triangle and has a winding, the
-/// triangle incident, each contact along the face's normal; else the
-/// triangle is, the brush face facing it most incident (0x598d60), each
-/// contact along the triangle's normal negated.
+/// 0x59bd00, in the model's frame (0x59ae80, 0x59acb0, 0x599d30): the least deep brush face with
+/// edges is the reference when strictly less deep than the triangle; else the triangle is, against
+/// the brush face facing it most (0x598d60), each contact along its normal negated.
 fn local_tri(out: &mut Vec<ContactGeom>, max: usize, f: &BrushFaces, t: &[V3; 3], surface: u32) {
     let (mut best, mut at) = (-f32::MAX, None);
     for (k, &p) in f.planes.iter().enumerate() {
@@ -495,11 +471,9 @@ fn local_tri(out: &mut Vec<ContactGeom>, max: usize, f: &BrushFaces, t: &[V3; 3]
     contacts(out, max, &pts[runs[k].clone()], t, neg(tp.0), tp, surface);
 }
 
-/// 0x59c300: each triangle of a partition while `out` has room that
-/// 0x596c70 passes against the sphere round the geom (the context's +0x30,
-/// [`cull::radius`] of the walk's box), taken into the model's frame
-/// (0x59c050), collided there (0x59bd00) and its contacts' normals and
-/// points turned back.
+/// 0x59c300: each triangle of a partition that 0x596c70 passes against the sphere round the geom
+/// ([`cull::radius`] of the walk's box), taken into the model's frame (0x59c050) and collided there
+/// (0x59bd00), while `out` has room.
 pub fn tris(
     out: &mut Vec<ContactGeom>,
     max: usize,
@@ -526,10 +500,9 @@ pub fn tris(
     }
 }
 
-/// `dCollide(o1 = the brush geom, o2 = the world)` (0x5a95a0) with room
-/// for `max`: 0x5a8110 walks the world pieces round [`BrushGeom::bounds`]
-/// under `mask`, a brush only while there is room (0x5a79b0), and every
-/// normal is turned round (0x5a9651..), so each points out of the world.
+/// `dCollide(o1 = the brush geom, o2 = the world)` (0x5a95a0): 0x5a8110 walks the world pieces
+/// round [`BrushGeom::bounds`] under `mask`, a brush only while there is room (0x5a79b0). Every
+/// normal is turned round (0x5a9651), so it points out of the world.
 pub fn collide_world(world: &dyn Pieces, g: &BrushGeom, mask: u32, max: usize) -> Vec<ContactGeom> {
     let (lo, hi) = g.bounds();
     let mut out = Vec::new();

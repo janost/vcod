@@ -192,11 +192,9 @@ pub struct MultiDef {
     pub str_def: bool,
 }
 
-/// `listBoxDef_s`'s drawn parts: `elementWidth` +16, `elementHeight`
-/// +20, `elementStyle` +24, `numColumns` +28, `columnInfo` +32 (16 of
-/// `pos`, `width`, `maxChars`, `alignment`), `doubleClick` +288,
-/// `notselectable` +292, `noScrollBars` +296, `usePaging` +300,
-/// `selectBorder` +304, `disableColor` +320.
+/// `listBoxDef_s`: `elementWidth` +16, `elementHeight` +20, `elementStyle` +24, `numColumns` +28,
+/// `columnInfo` +32 (16 of 4 words), `doubleClick` +288, `notselectable` +292, `noScrollBars` +296,
+/// `usePaging` +300, `selectBorder` +304, `disableColor` +320.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ListBox {
     pub element_width: f32,

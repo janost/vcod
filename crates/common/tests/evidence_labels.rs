@@ -77,7 +77,6 @@ fn excerpt(s: &str) -> String {
     flat.join(" ").chars().take(120).collect()
 }
 
-/// `UNVERIFIED` is a label of its own.
 fn has_verified(s: &str) -> bool {
     s.match_indices("VERIFIED")
         .any(|(i, _)| !s[..i].ends_with("UN"))
@@ -111,7 +110,6 @@ const EVERY: [&str; 5] = [
     "Each bullet is",
 ];
 
-/// A lead-in for one list reads "each VERIFIED", which is allowed.
 fn is_blanket(clause: &str) -> bool {
     let has = |phrases: &[&str]| phrases.iter().any(|p| clause.contains(p));
     let labelled = has_verified(clause) || clause.contains("INFERRED");

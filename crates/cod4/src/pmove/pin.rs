@@ -12,9 +12,7 @@ use glam::Vec3;
 const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0100_0000_01b3;
 
-/// A digest with its step lines. [`Pin::words`] folds each 32-bit word at
-/// once, [`Pin::bytes`] each little-endian byte: the two forms the pins
-/// were first written in.
+/// [`Pin::words`] folds each 32-bit word at once, [`Pin::bytes`] each little-endian byte.
 #[derive(Default)]
 pub(crate) struct Pin {
     pub h: u64,

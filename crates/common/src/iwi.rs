@@ -173,7 +173,7 @@ pub struct IwiLevel {
     pub faces: Vec<Vec<u8>>,
 }
 
-/// A parsed `.iwi`: the header and its levels, largest first.
+/// A parsed `.iwi`, its levels largest first.
 pub struct Iwi {
     pub header: IwiHeader,
     pub levels: Vec<IwiLevel>,
@@ -183,16 +183,13 @@ pub struct Iwi {
 }
 
 impl Iwi {
-    /// Splits the pixel data into levels and faces. The file holds the
-    /// smallest level first, each level's faces together. A wavelet file
-    /// decodes through the tables [`load_wavelet_tables`] read, and fails
-    /// without them.
+    /// The file holds the smallest level first, each level's faces together. A wavelet file decodes
+    /// through the tables [`load_wavelet_tables`] read, and fails without them.
     pub fn parse(data: &[u8]) -> Result<Self> {
         let tables = wavelet::tables();
         Self::parse_with(data, tables)
     }
 
-    /// [`Iwi::parse`] with the wavelet tables given.
     pub fn parse_with(data: &[u8], tables: Option<&WaveletTables>) -> Result<Self> {
         Self::parse_version_with(data, 5, tables)
     }
@@ -293,11 +290,8 @@ impl Iwi {
         self.take_face(0)
     }
 
-    /// Face `face` (`D3DCUBEMAP_FACES` order on a cube) as [`into_image`]
-    /// builds the first, its bytes moved out: a face is taken once. Panics
-    /// past the file's faces.
-    ///
-    /// [`into_image`]: Iwi::into_image
+    /// Face `face` (`D3DCUBEMAP_FACES` order on a cube) as [`Iwi::into_image`] builds the first.
+    /// Its bytes move out, so a face is taken once. Panics past the file's faces.
     pub fn take_face(&mut self, face: usize) -> Image {
         let (width, height) = (self.levels[0].width, self.levels[0].height);
         let mut bc = |format| ImageData::Bc {
@@ -434,7 +428,6 @@ pub(crate) mod tests {
         assert_eq!((img.width, img.height), (8, 4));
     }
 
-    /// A DXT file whose largest level is not whole blocks goes up as RGBA.
     #[test]
     fn dxt1_of_part_blocks_decodes_to_rgba() {
         // 6x6: levels 6x6 (4 blocks), 3x3 (1), 1x1 (1), stored 1x1 first

@@ -1,8 +1,6 @@
-//! One usercmd through the mover: the input words, the view, `Pmove`'s chop
-//! and a live player's step with its event ring. The server's
-//! `ClientSim::step` and the client's predictor (`super::predict`) both run
-//! a playing client's cmds through here, so a prediction replays the
-//! server's own code.
+//! One usercmd through the mover: the input words, the view, `Pmove`'s chop and a step with its
+//! event ring. The server's `ClientSim::step` and the client's predictor (`super::predict`) both
+//! run through here.
 
 use super::{MAX_FRAME_MS, MoveRules, PlayerState, PmEvent, PmInput, weapon};
 use crate::movetrace::MoveWorld;
@@ -12,11 +10,9 @@ use crate::weapon::WeaponDef;
 
 /// ANGLE2SHORT units per degree.
 pub const ANGLE2SHORT: f32 = crate::x87::SHORT_PER_DEG;
-/// `Pmove`'s catch-up (`game.mp.i386.so` 0x34492): a client further in arrears
-/// than this has the excess dropped rather than simulated, which also bounds
-/// the chop to 16 steps per cmd. `docs/protocol-1.1.md`, "How long a cmd is
-/// simulated for", has the rest of retail's rule, including the two clamps
-/// vcod does not apply.
+/// `Pmove`'s catch-up (`game.mp.i386.so` 0x34492): what a client is behind past this is dropped,
+/// which bounds the chop to 16 steps. `docs/protocol-1.1.md`, "How long a cmd is simulated for",
+/// has the two clamps vcod does not apply.
 pub const MAX_PMOVE_ARREARS_MS: i32 = 1000;
 
 fn short_deg(v: i32) -> f32 {
@@ -24,12 +20,9 @@ fn short_deg(v: i32) -> f32 {
     (deg + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// A usercmd's input words as pmove's per-frame input. The stance bits are
-/// level, and a crouched or prone client holds `up` at -127 for as long as it
-/// is down, so only a positive `up` is a jump. `walk_slow` has no wire source:
-/// CoD 1 has one move speed and no walk key, and pmove's walk scale is
-/// reachable only from the client's own fly mode. Bit table and evidence:
-/// docs/protocol-1.1.md, "Usercmd input bits".
+/// The stance bits are levels, and a crouched or prone client holds `up` at -127, so only a
+/// positive `up` is a jump. Nothing sets `walk_slow`: CoD 1 has no walk key (docs/protocol-1.1.md,
+/// "Usercmd input bits").
 pub fn pm_input(cmd: &UserCmd) -> PmInput {
     PmInput {
         forward: f32::from(cmd.forward) / 127.0,
@@ -57,13 +50,9 @@ pub fn pm_input(cmd: &UserCmd) -> PmInput {
     }
 }
 
-/// `PmoveSingle`'s talk arm, ahead of every `pm_type` dispatch: a cmd with
-/// `BUTTON_TALK` (the console, a menu or the chat line up) keeps only the
-/// talk bit on 1.1 (`buttons = 2`, game.mp.i386.so 0x34004), the talk and
-/// sight bits on 1.5 and UO (`buttons &= 0x12`, 1.5b 0x27f5e, UO 0x2d5d7),
-/// keeps the stance bits of `wbuttons` (`&= 0xc2`) and zeroes the three
-/// moves. Only `pm->cmd` is masked: `pm->oldcmd` stays the raw cmd
-/// (docs/research/cod15-movement.md 5, "The talk button").
+/// `PmoveSingle`'s talk arm, ahead of every `pm_type`: `BUTTON_TALK` leaves itself (1.1 0x34004) or
+/// itself and the sight (1.5b 0x27f5e, UO 0x2d5d7), the stance `wbuttons` and no move. `pm->oldcmd`
+/// stays raw (docs/research/cod15-movement.md 5, "The talk button").
 pub fn talk_masked(cmd: &UserCmd, rules: MoveRules) -> UserCmd {
     if cmd.buttons & msg::BUTTON_TALK == 0 {
         return *cmd;
@@ -83,9 +72,7 @@ pub fn talk_masked(cmd: &UserCmd, rules: MoveRules) -> UserCmd {
     }
 }
 
-/// `PM_UpdateViewAngles`: `ps.viewangles[i] = SHORT2ANGLE(cmd.angles[i] +
-/// delta_angles[i])`, per axis, wire convention (pitch positive down).
-/// docs/protocol-1.1.md, "View angles".
+/// `PM_UpdateViewAngles`, per axis, wire convention (docs/protocol-1.1.md, "View angles").
 pub fn view_angles(cmd_angles: [i32; 3], delta_angles: [i32; 3]) -> [f32; 3] {
     [
         short_deg(cmd_angles[0] + delta_angles[0]),
@@ -105,11 +92,9 @@ pub fn apply_view(ps: &mut PlayerState, cmd_angles: [i32; 3], delta_angles: [i32
     view
 }
 
-/// `PM_UpdateViewAngles`' clamps (UO game 0x2b15c, cgame 0x3000c8e0;
-/// coduo-vehicles.md 3): the pitch held at 16000 shorts, 12000 in a
-/// vehicle seat, by rewriting `delta_angles[0]`, then a seat's arcs around
-/// the vehicle's angles, each excess pushed onto `delta_angles` and the
-/// view set on the arc's edge.
+/// `PM_UpdateViewAngles`' clamps (UO game 0x2b15c, cgame 0x3000c8e0; coduo-vehicles.md 3): the
+/// pitch at 16000 shorts, 12000 in a vehicle seat, then a seat's arcs around the vehicle's angles.
+/// Each excess is pushed onto `delta_angles`.
 fn clamp_view(
     ps: &mut PlayerState,
     cmd_angles: [i32; 3],
@@ -152,9 +137,8 @@ fn clamp_view(
     }
 }
 
-/// The four-slot event ring a playerstate or an entity carries: written at
-/// `events[seq & 3]` with the counter bumped after it, so the new slots of a
-/// frame are the ones *below* the sequence
+/// A playerstate's or an entity's event ring: written at `events[seq & 3]` with the counter bumped
+/// after it, so a frame's new slots are the ones below the sequence
 /// (`docs/research/cod11-combat.md` section 7).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EventRing {
@@ -207,23 +191,15 @@ impl EventRing {
     }
 }
 
-/// `pml.frametime`: `msec` times the float 0.001, rounded once into the float
-/// store (`PmoveSingle` 0x340b8). It is not `msec / 1000` for 32 of the 66
-/// lengths a step can have, 18 ms among them.
+/// `pml.frametime`: `msec` times the float 0.001, rounded once (`PmoveSingle` 0x340b8), not
+/// `msec / 1000`: the two differ for 32 of the 66 step lengths.
 pub fn frametime(msec: i32) -> f32 {
     (f64::from(msec) * f64::from(0.001f32)) as f32
 }
 
-/// `Pmove`'s walk from `command_time` up to the cmd's clock: steps of at most
-/// `MAX_FRAME_MS`, each its own `PmoveSingle` on a cmd stamped at the step's
-/// end (0x344e4, and 0x34074 for what lands in `commandTime`), with the
-/// arrears past `MAX_PMOVE_ARREARS_MS` dropped. Runs `step` on each step's
-/// cmd and its length in seconds, and nothing for a cmd already run
-/// (docs/protocol-1.1.md, "How long a cmd is simulated for"). `step` returns
-/// the held-jump latch (`pm_flags` 0x8) it left: while that is set `Pmove`
-/// writes 20 into the cmd's `upmove` (0x344f2-0x344f8, 1.5b 0x28ad5, UO
-/// 0x2e29a), so every later step's air and ladder wish reads 20, not the
-/// key's 127 (cod11-mantle.md, "The gates").
+/// `Pmove`'s steps up to the cmd's clock, at most `MAX_FRAME_MS` each, on a cmd stamped at the
+/// step's end (0x344e4, 0x34074). `step` returns the held-jump latch, which makes the later steps
+/// read `upmove` 20 (0x344f2, 1.5b 0x28ad5, UO 0x2e29a; cod11-mantle.md, "The gates").
 pub fn chop(command_time: i32, cmd: &UserCmd, mut step: impl FnMut(&UserCmd, f32) -> bool) {
     let mut cmd = *cmd;
     let dt_ms = cmd.server_time.wrapping_sub(command_time);
@@ -260,11 +236,9 @@ pub struct PlayerStep {
     pub view_lerp_start: i32,
 }
 
-/// One `PmoveSingle` for a free-flying spectator (`pm_type` 4), on one of
-/// [`chop`]'s steps; returns the view. `PM_CheckDuck`'s `pm_type` 4 arm
-/// (0x31749-0x31767) takes a prone key off the cmd and raises
-/// `EV_STANCE_FORCE_STAND`. `world` `None` flies unclipped (a host with no
-/// map); `spectator` false skips the prone arm, for a player flying there.
+/// One `PmoveSingle` for `pm_type` 4; returns the view. `PM_CheckDuck` (0x31749) takes a prone key
+/// off the cmd and raises `EV_STANCE_FORCE_STAND`, unless `spectator` is false (a player flying
+/// there). `world` `None` flies unclipped.
 pub fn spectator_step(
     ps: &mut PlayerState,
     delta_angles: [i32; 3],
@@ -290,16 +264,9 @@ pub fn spectator_step(
     view
 }
 
-/// One `PmoveSingle` for a dead body, on one of [`chop`]'s steps:
-/// [`super::dead_move`] and its landing events into the ring for `pm_type`
-/// 6, [`super::dead_linked_move`] for 7 (`ps.linked`, the caller's), and
-/// `PM_Weapon`'s `pm_type > 5` arm, which drops the weapon behind its
-/// `PMF_RESPAWNED` return (0x390ee..0x390fe). The server's dead arm and the
-/// client's prediction of its own corpse both run it
-/// (cod11-player-clip.md 1.1). `PmoveSingle`'s head runs ahead of the
-/// dispatch for every `pm_type` (`frame::head`; UO 0x3d530): the cone, which
-/// empties once the weapon is 0, and the backpedal and held-jump latches off
-/// the cmd's keys.
+/// One `PmoveSingle` of a dead body: [`super::dead_linked_move`] when `ps.linked`, else
+/// [`super::dead_move`], after `frame::head` (UO 0x3d530; cod11-player-clip.md 1.1). `PM_Weapon`
+/// drops the weapon behind its `PMF_RESPAWNED` return (0x390ee..0x390fe).
 pub fn dead_step(
     ps: &mut PlayerState,
     ring: &mut EventRing,
@@ -335,9 +302,8 @@ pub fn keep_cmd(ps: &mut PlayerState, cmd: &UserCmd) {
     ps.last_cmd_moves = [cmd.forward, cmd.right];
 }
 
-/// One `PmoveSingle` for a live player, on one of [`chop`]'s steps.
-/// `delta_angles` are the raw wire values the cmd's angles are offset by, and
-/// `ps.linked` is the caller's to set.
+/// One `PmoveSingle` for a live player. `delta_angles` are the raw wire values; `ps.linked` is the
+/// caller's to set.
 pub fn player_step(
     ps: &mut PlayerState,
     delta_angles: &mut [i32; 3],
@@ -358,11 +324,8 @@ pub fn player_step(
         weapons,
     );
     keep_cmd(ps, cmd);
-    // Retail holds a prone view inside the cone around the body and the pitch
-    // cap off the ground by pushing `delta_angles`, so the client's own
-    // prediction lands in the same place, and the view the snapshot and the
-    // aim carry is the capped one (docs/research/cod11-mantle.md, "Prone").
-    // Each push is the excess times 182.04445 on the x87 stack, truncated.
+    // A capped view goes out as a push on `delta_angles`, so the client's prediction lands there
+    // too (docs/research/cod11-mantle.md, "Prone"): the excess times 182.04445, truncated.
     let corrections = [ps.view_pitch_correction, ps.view_yaw_correction];
     let capped = [
         ps.view_capped[0].unwrap_or(-ps.pitch.to_degrees()),
@@ -379,9 +342,7 @@ pub fn player_step(
         delta_angles[1] = (delta_angles[1] + shorts) & 0xffff;
         view[1] = capped[1];
     }
-    // The fire event's parm is vcod's internal fuse channel, and
-    // `eventParms[i]` is 8 bits: a 4000 ms fuse would reach a client as 160
-    // where retail writes 0.
+    // The fire event's parm is vcod's own fuse channel; retail writes 0.
     for e in &events {
         let parm = match e.event {
             weapon::EV_FIRE_WEAPON | weapon::EV_FIRE_WEAPON_LASTSHOT => 0,
@@ -416,9 +377,7 @@ mod tests {
         out
     }
 
-    /// The bit table measured off a retail 1.1 client on 2026-09-01, one case
-    /// per movement verb. Evidence and the full table:
-    /// docs/protocol-1.1.md, "Usercmd input bits".
+    /// Measured off a retail 1.1 client (docs/protocol-1.1.md, "Usercmd input bits").
     #[test]
     fn wire_bits_map_to_movement_verbs() {
         let of = |buttons: u8, wbuttons: u8, up: i8| {
@@ -441,10 +400,7 @@ mod tests {
         assert!(!crouch.jump && !prone.jump);
     }
 
-    /// The weapon bits reach the weapon half of pmove, and nothing else: CoD 1
-    /// has a single move speed with no walk key, so no input reaches pmove's
-    /// walk scale. UO's sprint bit (0x8) rides beside them; only UO's rules
-    /// read it.
+    /// Only UO's rules read the sprint bit (0x8).
     #[test]
     fn weapon_bits_reach_the_weapon_input_only() {
         let all = pm_input(&UserCmd {

@@ -1,12 +1,8 @@
-//! A player DObj's per-channel clock: when the clip on a channel started, at
-//! which phase and rate it plays, and the clips it is still blending out of.
-//! Retail keeps it in the client info's two lerp frames (`ci+0x37c` legs,
-//! `ci+0x3ac` torso) and the XAnim tree's node times and weights;
-//! `BG_PlayerAnimation`'s per-channel updater (`game.mp.i386.so` 0x2aba0) and
-//! its anim setter (0x2a600) drive it once an end frame, and the cgame's copy
-//! of the two (`cgame_mp_x86.dll` 0x30003be0, 0x300036b0) once a drawn frame
-//! (docs/research/cod11-movers.md, section 15.7 and
-//! "The drawn body's clip").
+//! A player DObj's clock per channel: each clip's start, phase, rate and blend, as
+//! `BG_PlayerAnimation`'s updater (`game.mp.i386.so` 0x2aba0) and setter (0x2a600) keep them in the
+//! client info's two lerp frames (`ci+0x37c` legs, `ci+0x3ac` torso) once an end frame, and the
+//! cgame's copies (`cgame_mp_x86.dll` 0x30003be0, 0x300036b0) once a drawn frame
+//! (docs/research/cod11-movers.md, section 15.7 and "The drawn body's clip").
 
 use crate::animscript::{movetype_bit, movetype_bit_hi};
 use crate::animtree::{AnimMotion, PlayerAnims};
@@ -33,10 +29,8 @@ const TOGGLE: i32 = 0x200;
 /// last frame at once (0x2a600, `cgame_mp_x86.dll` 0x300036b0).
 const EF_FRESH_CORPSE: i32 = 0x800;
 
-/// The two clocks an update reads. The server's end frame passes
-/// `level.time` for both; the cgame plays its clips and starts its blends on
-/// `cg.time` and measures the rate whenever the newest snapshot's
-/// `serverTime` (`bg+0x4`, `cg.latestSnapshotTime`) moves.
+/// The two clocks an update reads: `level.time` for both in an end frame; in the cgame `cg.time`
+/// for clips and blends, and the newest snapshot's `serverTime` (`bg+0x4`) for the rate.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Times {
     pub clock_ms: i32,
@@ -44,7 +38,6 @@ pub struct Times {
 }
 
 impl Times {
-    /// An end frame at level time `now_ms`.
     pub fn end_frame(now_ms: i32) -> Times {
         Times {
             clock_ms: now_ms,
@@ -98,34 +91,25 @@ impl Flavour {
         self == Flavour::Cod2
     }
 
-    /// CoD2's and CoD4's tree handling: a KnobAll clears beside the death's
-    /// path at once, and a setter starting a node the other lerp frame
-    /// holds starts its own (cod2-player-anims.md 7 and 12 hold those
-    /// weights against gdb dumps). CoD1's engine keeps a cleared node's
-    /// weight until the next step (cod11-movers.md 15), unread on CoD2.
+    /// CoD2's and CoD4's tree: a KnobAll clears beside the death's path at once, and a setter
+    /// starts its own node beside the other lerp frame's (cod2-player-anims.md 7, 12). CoD1 keeps a
+    /// cleared node's weight until the next step (cod11-movers.md 15).
     fn cod2_tree(self) -> bool {
         matches!(self, Flavour::Cod2 | Flavour::Cod4)
     }
 }
 
-/// How many clips a channel keeps blending out at once. A change lands at
-/// most once an end frame; with blends of 250 ms at most, a sixth one is at
-/// weight 0 by the time it would be pushed out. A blend stretched to 400 ms
-/// by 1.5's and UO's crouch window ([`blend_ms_windowed`]) may still carry
-/// weight then; changing the count changes poses.
+/// How many clips a channel blends out at once: with blends of 250 ms at most a sixth is at
+/// weight 0. One stretched to 400 ms ([`blend_ms_windowed`]) may still carry weight then;
+/// changing the count changes poses.
 const FADES: usize = 5;
 /// The sync groups a clock remembers past their blend out: the aim and
 /// fire groups of one stance and the other's.
 const HELD: usize = 4;
 
-/// One clip on a channel: the clip's time in seconds at level time `t` is
-/// `base_s + (t - base_ms) * rate / 1000`. The engine advances a node by
-/// `frametime * rate` at each frame's start, and the rate only changes at an
-/// end frame, so the clock rebases there.
-///
-/// Beside the seconds it keeps the engine's own node time, the fraction of
-/// the clip a float sum of per-frame steps has reached ([`Play::time`]),
-/// which 1.5's and UO's stored pose samples at (cod11-combat.md 3.1.4).
+/// A clip's seconds at level time `t` are `base_s + (t - base_ms) * rate / 1000`; the rate only
+/// changes at an end frame, where the clock rebases. [`Play::time`] is the engine's own fraction, a
+/// float sum of per-frame steps (cod11-combat.md 3.1.4).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Play {
     /// The anim index, toggle off.
@@ -169,15 +153,9 @@ impl Play {
         t
     }
 
-    /// One frame of the leaf arm of 1.5b's 0x80c84f0 (UO 0x80bd884): the
-    /// node time plus `dtime * rate * frequency` on the x87 stack, stored;
-    /// a looping clip wraps by 1, any other stops at 1, and a step that
-    /// would leave it at or under 0 is dropped.
-    ///
-    /// A sync node's arm (1.5b 0x80c86dc..0x80c86f8) stores the increment
-    /// `frequency * rate * dtime` as a float first, then the sum. 1.1d's
-    /// leaf arm (`cod_lnxded` 0x80bbab0) keeps the sum and a looping clip's
-    /// wrap by 1 on the stack and stores the result once.
+    /// One 50 ms frame of a leaf (1.5b 0x80c84f0, UO 0x80bd884): a step that would leave the time
+    /// at or under 0 is dropped. A sync node (1.5b 0x80c86dc..0x80c86f8) stores the increment
+    /// before the sum; 1.1d (0x80bbab0) stores once, after the wrap.
     fn step(&self, t: f32, f: Flavour) -> f32 {
         let dt = f64::from(STEP_MS as f32 * 0.001);
         let inc = dt * f64::from(self.rate) * f64::from(self.frequency);
@@ -222,11 +200,9 @@ impl Play {
     }
 }
 
-/// A leaf's own node time under a plain (not sync) group, as a UO seat's
-/// leaves keep it: 0 when the leaf is first given weight, then stepped by
-/// [`Play::step`] at rate 1 each frame (the seat's legs anims carry no
-/// `moveSpeed`, and the groups and leaves are set at rate 1), a nested
-/// node passing its children `dtime * rate` (cod11-combat.md 3.1.4).
+/// A leaf's own node time under a plain group, as a UO seat's leaves keep it
+/// (cod11-combat.md 3.1.4): 0 when first given weight, then stepped at rate 1, since the seat's
+/// legs anims carry no `moveSpeed`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LeafTime(Play);
 
@@ -234,7 +210,6 @@ pub struct LeafTime(Play);
 const LEAF: Flavour = Flavour::Cgame15;
 
 impl LeafTime {
-    /// A leaf allocated at level time `start_ms`.
     pub fn new(start_ms: i32, frequency: f32, looping: bool) -> LeafTime {
         LeafTime(Play {
             rate: 1.0,
@@ -261,11 +236,8 @@ impl LeafTime {
     }
 }
 
-/// A node's weight easing to its goal: `XAnimSetGoalWeight` (`cod_lnxded`
-/// 0x080bd674) gives it `|goal - weight| * time` to get there and the
-/// per-frame step (0x080bb130) moves it the remaining distance over the
-/// remaining goal time, which is a straight line from where the setter found
-/// it at a slope of one over the blend time.
+/// A node's weight easing to its goal in a straight line: `XAnimSetGoalWeight` (`cod_lnxded`
+/// 0x080bd674) gives it `|goal - weight| * time`, and the per-frame step is 0x080bb130.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Ramp {
     from: f32,
@@ -292,13 +264,8 @@ impl Ramp {
         }
     }
 
-    /// `cod2_lnxded` 1.3's `XAnimSetGoalWeight` (0x80c20de) on a node at
-    /// `weight` whose goal was `old_goal`, to `to` over `ms`: a node at 0
-    /// starts at `0.001 * to`, and the goal time is the part of `ms` the
-    /// distance from that weight takes, `(to - w) * time / to` up or `(w -
-    /// to) * time / w` down, each on the stack and stored; to 0 it is the
-    /// whole time when the old goal was not 0, else the sooner of the two.
-    /// cod2-player-anims.md 7.
+    /// CoD2 1.3's `XAnimSetGoalWeight` (`cod2_lnxded` 0x80c20de; cod2-player-anims.md 7): a node at
+    /// 0 starts at `0.001 * to`, and the goal time is the share of `ms` the distance takes, stored.
     fn cod2(weight: f32, old_goal: f32, to: f32, start_ms: i32, ms: f32, gt: f32) -> Ramp {
         let time = (f64::from(ms) * f64::from(0.001f32)) as f32;
         let w = if ms == 0.0 {
@@ -332,11 +299,9 @@ impl Ramp {
         self.cod2_stepped(since / STEP_MS).1
     }
 
-    /// The weight and goal time after `steps` frames of `cod2_lnxded`
-    /// 1.3's step (0x80bf112): the goal once the frame's `dt` reaches the
-    /// goal time, else `(goal - w) * dt / gt + w` on the stack, stored (one
-    /// under 1e-6 raised to `0.001 * goal`), the goal time less `dt`,
-    /// stored.
+    /// CoD2 1.3's step (0x80bf112), `steps` times: onto the goal once the frame's `dt` reaches the
+    /// goal time, a weight under 1e-6 raised to `0.001 * goal`. Weight and goal time are stored
+    /// each frame.
     fn cod2_stepped(&self, steps: i32) -> (f32, f32) {
         let dt = STEP_MS as f32 * 0.001;
         let (mut w, mut gt) = (self.from, self.cod2.unwrap_or(0.0));
@@ -354,10 +319,9 @@ impl Ramp {
         (w, gt)
     }
 
-    /// The setter's ramp from a weight of `from` over `ms`: a node at 0 with
-    /// a goal starts at `0.001 * to` (1.1d 0x080bd7e9, 1.5b 0x80cb20e, UO
-    /// 0x80c05a2), its time still the whole distance's. A body traced before
-    /// the next frame's step reads that, not 0 (cod11-turrets.md 13.9).
+    /// A node at 0 with a goal starts at `0.001 * to` (1.1d 0x080bd7e9, 1.5b 0x80cb20e, UO
+    /// 0x80c05a2), its time still the whole distance's: a body traced before the next step reads
+    /// that, not 0 (cod11-turrets.md 13.9).
     fn raised(from: f32, to: f32, start_ms: i32, ms: f32) -> Ramp {
         let start = if from == 0.0 && ms > 0.0 {
             (f64::from(0.001f32) * f64::from(to)) as f32
@@ -380,12 +344,9 @@ impl Ramp {
         last
     }
 
-    /// A goal of 0 at goal time 0 on a node that still has weight: the
-    /// clear writes the goal and its time but not the weight (`cod_lnxded`
-    /// 0x080bd35c, the weight kept when 0x080bd0ec reads the node weighted),
-    /// so the weight reads `from` until the next frame's step lands it
-    /// (0x080bb130). The goal setter's time 0 writes the weight itself
-    /// (0x080bd674), so a raised node's time-0 ramp is [`Ramp::new`]'s.
+    /// A goal of 0 at goal time 0 on a weighted node: the clear leaves the weight (`cod_lnxded`
+    /// 0x080bd35c, 0x080bd0ec), so it reads `from` until the next frame's step (0x080bb130). The
+    /// setter's own time 0 writes the weight (0x080bd674).
     fn cleared_next_step(from: f32, start_ms: i32) -> Ramp {
         Ramp::new(from, 0.0, start_ms, f32::MIN_POSITIVE)
     }
@@ -394,10 +355,8 @@ impl Ramp {
         Ramp { stored, ..self }
     }
 
-    /// The weight after `steps` frames of 1.5b's 0x80c788a (UO 0x80bcc1e):
-    /// it lands on the goal once the goal time is under the step plus
-    /// 0.001, else takes `(goal - weight) * dt / goalTime` on the x87
-    /// stack, stores the sum, and takes `dt` off the stored goal time.
+    /// 1.5b's step (0x80c788a, UO 0x80bcc1e), `steps` times: onto the goal once the goal time is
+    /// under the step plus 0.001. The sum and the goal time are stored each frame.
     fn stepped(&self, steps: i32) -> f32 {
         let dt = STEP_MS as f32 * 0.001;
         let (mut w, mut gt) = (self.from, self.ms * 0.001);
@@ -436,10 +395,8 @@ impl Ramp {
 /// 0x6eee4).
 const LEGS_UNDER_TORSO: f32 = 0.01;
 
-/// The weights of `main`'s two children in the player's anim tree, which
-/// only the torso setter moves (0x2aa62..0x2ab5b): a torso anim sends the
-/// `torso` node to 1 and the `legs` node to 0.01, no torso anim sends them
-/// to 0 and 1, each over the torso's blend.
+/// `main`'s two children, which only the torso setter moves (0x2aa62..0x2ab5b): a torso anim sends
+/// `torso` to 1 and `legs` to 0.01, no torso anim to 0 and 1, each over the torso's blend.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Nodes {
     torso: Ramp,
@@ -499,10 +456,8 @@ pub struct ChannelClock {
     fading: [Option<(Play, Ramp)>; FADES],
     /// The engine the clock imitates, as the last [`update_body`] named it.
     flavour: Flavour,
-    /// 1.5's and UO's sync groups (a gunner's turret anims) a blend took
-    /// to weight 0, at the node time their last weighted step left: the
-    /// group's rows keep their weights, so its record lives on and a later
-    /// set plays on from that time (cod11-turrets.md 13.10).
+    /// 1.5's and UO's sync groups that a blend took to weight 0, at their last weighted step's node
+    /// time: a later set plays on from there (cod11-turrets.md 13.10).
     held: [Option<Play>; HELD],
     /// `lf+0x2c` and `lf+0x1c`: the snapshot time and `pos.trBase` the rate
     /// was last measured from; 0 is unset, as the zeroed lerp frame reads.
@@ -519,10 +474,8 @@ pub struct ChannelClock {
 }
 
 impl ChannelClock {
-    /// Reads every weight `ms` ahead of the node times: the frame after an
-    /// end frame sets a goal, 1.7's server reads its weight a step on and
-    /// its new clip at node time 0 (0.5005 into a 100 ms blend,
-    /// cod4-player-anims.md 3), so `ms` is `level.frametime`.
+    /// Reads every weight `ms` ahead of the node times: 1.7's server reads a new clip's weight a
+    /// step on while its node time is 0 (cod4-player-anims.md 3).
     pub fn set_weight_lead(&mut self, ms: i32) {
         self.lead_ms = ms;
     }
@@ -546,11 +499,9 @@ impl ChannelClock {
         }
     }
 
-    /// The current clip is a sync group's node stepping at `frequency` from
-    /// `now_ms` on: the weighted mean its leaves' weights gave at this end
-    /// frame (`turretpose::GunnerPlacement::frequency`), which the next
-    /// frame's step reads (cod11-turrets.md 13.9); `looping` is the node's
-    /// `loopsync`. A clip other than `index` is left alone.
+    /// The current clip steps at `frequency` from `now_ms` on: a sync group's weighted mean at this
+    /// end frame, which the next frame's step reads (cod11-turrets.md 13.9). `looping` is the
+    /// node's `loopsync`. A clip other than `index` is left alone.
     pub fn set_sync_frequency(&mut self, index: i32, now_ms: i32, frequency: f32, looping: bool) {
         if self.current.index != index & !TOGGLE {
             return;
@@ -647,11 +598,9 @@ impl ChannelClock {
         self.update_in(anims, legs, wire, seen, at, window, None);
     }
 
-    /// 0x2aba0 (and the cgame's 0x30003be0) for one channel: start the clip
-    /// when `wire` differs from the last one set, then, when the snapshot
-    /// time moved, measure the rate off how far `seen.tr_base`, the entity's
-    /// snapped origin, moved since the last measurement. `legs` picks the
-    /// legs lerp frame, whose setter blends by stance (0x2a6ff).
+    /// 0x2aba0 (cgame 0x30003be0) for one channel: starts the clip when `wire` differs from the
+    /// last one, then measures the rate off `seen.tr_base`, the entity's snapped origin, when the
+    /// snapshot time moved. The legs' setter blends by stance (0x2a6ff).
     fn update_in(
         &mut self,
         anims: &PlayerAnims,
@@ -728,22 +677,17 @@ impl ChannelClock {
             self.old_ms = now_ms;
             self.old_pos = tr_base;
         }
-        // `trap_XAnimSetAnimRate` with `lf+0x28` on every call (0x2adef,
-        // cgame 0x30003e2e), so a clip the setter just started takes the last
-        // measured rate even on a frame that measured nothing.
+        // `trap_XAnimSetAnimRate` runs on every call (0x2adef, cgame 0x30003e2e), so a clip just
+        // started takes the last measured rate.
         if self.current.rate != self.rate {
             self.set_rate(at.clock_ms, self.rate);
         }
         touches
     }
 
-    /// The setter 0x2a600: the old clip blends out and the new one in over
-    /// [`blend_ms`], the new one restarting at 0 or, for a looping movement
-    /// clip, at the phase of the looping movement clip it replaces, else at
-    /// one the level time and the client number spread out (0x2a858..0x2a919,
-    /// `trap_XAnimSetTime` 0x2aa5a; 1.5's and UO's [`spread_phase_15`]). A death anim on a body not freshly
-    /// cloned goes straight to its last frame at full weight, every other
-    /// clip on the channel dropped (0x2a97b..0x2aa5a, cgame 0x3000395d..0x300039f5).
+    /// The setter 0x2a600: the new clip starts at 0, at the phase of the movement clip it replaces,
+    /// or spread by time and client (0x2a858..0x2a919, 0x2aa5a; [`spread_phase_15`]). A death on a
+    /// body not fresh goes to its last frame alone (0x2a97b, cgame 0x3000395d..0x300039f5).
     fn set(
         &mut self,
         anims: &PlayerAnims,
@@ -852,9 +796,8 @@ impl ChannelClock {
         if windowed {
             self.hold_faded(now_ms);
         }
-        // A node already blending out comes back from the weight it had, in
-        // the part of the blend time that distance takes; one the other lerp
-        // frame holds is the same node, at its weight there.
+        // A node already blending out comes back from its weight, in the part of the blend time
+        // that distance takes; so does one the other lerp frame holds.
         let back = fading
             .iter()
             .position(|(p, _)| p.index == new_index)
@@ -868,10 +811,8 @@ impl ChannelClock {
             *slot = Some(f);
         }
         self.anim = wire;
-        // 1.5's and UO's setter (1.5b 0x28ced, UO 0x2ce5f) sets the phase
-        // only on a node whose weight read 0, and restarts a weighted one
-        // only from the torso (a fresh corpse's death never), so a weighted
-        // legs clip plays on from where it stands (cod11-combat.md 3.1.5).
+        // 1.5's and UO's setter (1.5b 0x28ced, UO 0x2ce5f) sets the phase only on a node at weight
+        // 0; only the torso restarts a weighted one (cod11-combat.md 3.1.5).
         let (phase, phase_t) = if keeps && back.is_some() {
             (0.0, 0.0)
         } else {
@@ -920,9 +861,8 @@ impl ChannelClock {
             };
             let mut torso_node = self.nodes.torso;
             if new_index != 0 && torso_node.to == 0.0 && !f.cod2_tree() {
-                // The leaf's complete goal weight raises `torso`, its ancestor
-                // at goal 0, first (0x2aa3e); the node's own call then times the
-                // ramp off that 0.001 (0x2aaa5).
+                // The leaf's complete goal weight raises `torso` at goal 0 first (0x2aa3e); the
+                // node's own call then times its ramp off that 0.001 (0x2aaa5).
                 torso_node = goal(torso_node, 1.0, now_ms, blend, false);
             }
             self.nodes = Nodes {
@@ -937,10 +877,8 @@ impl ChannelClock {
         }
     }
 
-    /// Keeps each sync group the blends have taken to 0 by `now_ms` in
-    /// [`Self::held`], its time frozen at the last frame its weight read
-    /// above 0: the step moves a node's time only while it has weight
-    /// (UO 0x80bd884, 1.5b 0x80c84f0).
+    /// Keeps each sync group the blends have taken to 0 in [`Self::held`]: a node's time moves only
+    /// while it has weight (UO 0x80bd884, 1.5b 0x80c84f0).
     fn hold_faded(&mut self, now_ms: i32) {
         for (p, w) in self.fading.iter().flatten().copied() {
             if !p.sync || p.index == 0 || w.at(now_ms) > 0.0 {
@@ -974,13 +912,9 @@ impl ChannelClock {
             .and_then(Option::take)
     }
 
-    /// 0x30003e50 (1.5 0x300040b0, UO 0x300042c0; the server's
-    /// `BG_PlayerAnimation` 0x2c25d..0x2c287) ahead of the channel's update:
-    /// a lerp frame whose anim's node reads weight 0 is zeroed, so the
-    /// update sets the wire anim again as if nothing had played. Only the
-    /// other channel's setter takes a node this lerp frame holds to 0
-    /// ([`ChannelClock::touched`]); a goal weight raises a zero weight to
-    /// `0.001 * goal`, so a node this channel set never reads 0.
+    /// 0x30003e50 (1.5 0x300040b0, UO 0x300042c0, the server's 0x2c25d..0x2c287) ahead of the
+    /// update: a lerp frame whose node the other channel took to 0 ([`ChannelClock::touched`]) sets
+    /// the wire anim again from its start.
     fn clear_unweighted(&mut self, now_ms: i32) {
         if self.anim & !TOGGLE != 0 && self.weight.to == 0.0 && self.weight.at(now_ms) == 0.0 {
             self.anim = 0;
@@ -989,11 +923,9 @@ impl ChannelClock {
         }
     }
 
-    /// The other channel's setter touched nodes this lerp frame may hold:
-    /// both channels' anims live in one tree, so a `both` line's node is
-    /// one node under the two lerp frames, and a death's
-    /// `XAnimSetCompleteGoalWeightKnobAll` under `root` zeroes every node
-    /// beside its path at the next frame's step.
+    /// Both channels' anims live in one tree: a `both` line's node is one node under the two lerp
+    /// frames, and a death's KnobAll under `root` zeroes every node beside its path at the next
+    /// frame's step.
     fn touched(&mut self, anims: &PlayerAnims, t: &Touches, now_ms: i32) {
         let index = self.current.index;
         if let Some((cleared, blend)) = t.cleared
@@ -1054,10 +986,8 @@ impl ChannelClock {
             .find(|(p, w)| p.index == index && w.at(now_ms) > 0.0)
     }
 
-    /// What `own`'s setter finds of `wire`'s node in `other`'s lerp frame
-    /// when it starts it: both channels' anims live in one tree, so a
-    /// `both` line's node the other channel holds, or still blends out,
-    /// is the node the setter raises, from its weight there.
+    /// The node of `wire` that `other` holds or still blends out, with its weight: the one `own`'s
+    /// setter raises.
     fn shared(own: &Self, other: &Self, wire: i32, now_ms: i32) -> Option<(Play, Ramp)> {
         let index = wire & !TOGGLE;
         if own.flavour.cod2_tree()
@@ -1128,12 +1058,9 @@ impl ChannelClock {
     }
 }
 
-/// `cod2_lnxded` 1.3's rate (0x80da52f..0x80da6ec), from `old` to `new`
-/// over `ms`: the distance (0x80a40ea: the difference stored, its squares
-/// summed on the stack and stored, libm `sqrt` stored), over `ms * 0.001`
-/// on the stack, stored, over the float `moveSpeed`, stored; the clamps
-/// read the float `moveSpeed`, the cap `3 - (moveSpeed - 20) / 130` on the
-/// stack, stored. cod2-player-anims.md 7.
+/// CoD2 1.3's rate (`cod2_lnxded` 0x80da52f..0x80da6ec, cod2-player-anims.md 7) from `old` to `new`
+/// over `ms`: the distance (0x80a40ea) and each quotient stored, the clamps against the float
+/// `moveSpeed` and `3 - (moveSpeed - 20) / 130`.
 fn rate_cod2(motion: &AnimMotion, old: Vec3, new: Vec3, ms: i32) -> f32 {
     use crate::x87::F80;
     let x = F80::from_f32;
@@ -1181,14 +1108,9 @@ struct Touches {
     knob_all: Option<i32>,
 }
 
-/// One body's two lerp frames as `BG_PlayerAnimation` (`game.mp.i386.so`
-/// 0x2c1f4) and the cgame's 0x30004e40 step them: each lerp frame whose
-/// node reads weight 0 cleared, then the legs and the torso updated, each
-/// setter's touch on the shared tree passed to the other lerp frame, both
-/// under `flavour`'s engine. `window` is the client's end of the stance
-/// stretch the windowed setter keeps (`ci+0x4a4` 1.5b, `ci+0x4c0` UO,
-/// `ci+0x4ac` CoD2), shared by both channels, the legs first; 1.1 reads
-/// none.
+/// `BG_PlayerAnimation` (`game.mp.i386.so` 0x2c1f4, cgame 0x30004e40): legs, then torso, each
+/// setter's touch on the shared tree passed on. `window` is the end of the stance stretch
+/// (`ci+0x4a4` 1.5b, `ci+0x4c0` UO, `ci+0x4ac` CoD2), shared by both channels; 1.1 has none.
 pub fn update_body(
     (legs, torso): (&mut ChannelClock, &mut ChannelClock),
     anims: &PlayerAnims,
@@ -1233,12 +1155,9 @@ pub fn update_body(
     }
 }
 
-/// The two lerp frames' clips as the tree holds them, legs then torso: each
-/// under the `main` child (`legs` or `torso`) its anim sits under in the
-/// tree, whichever lerp frame set it, and a node both carry once, at the
-/// copy a lerp frame holds as its current clip (the torso's when both do).
-/// CoD2's and CoD4's bodies keep each lerp frame's clips under its own node
-/// ([`Flavour::cod2_tree`]). cod11-movers.md 15.8.
+/// The clips as the tree holds them, legs then torso, each under the `main` child its anim sits
+/// under; a node both lerp frames carry comes once, from the one that holds it as current
+/// (cod11-movers.md 15.8). CoD2 and CoD4 keep each lerp frame's own.
 pub fn body_layers(
     legs: &ChannelClock,
     torso: &ChannelClock,
@@ -1312,11 +1231,9 @@ fn goal(ramp: Ramp, to: f32, now_ms: i32, blend_ms: f32, cod2: bool) -> Ramp {
     Ramp::raised(from, to, now_ms, (to - from).abs() * blend_ms)
 }
 
-/// `lf->animationTime`, the blend a new anim gets (0x2a698..0x2a855). The
-/// legs blend in at once from no anim at all; a stance change takes 200 ms
-/// into a movement or turn clip and 250 into a still one; otherwise a
-/// movement clip takes 120 ms, and a still one 250 out of a movement clip
-/// and 170 out of anything else. Going to no anim is never under 200.
+/// `lf->animationTime` (0x2a698..0x2a855), ms: a stance change 200 into a movement or turn clip and
+/// 250 into a still one; else 120 into a movement clip, 250 out of one, 170 between still ones; to
+/// no anim never under 200. The legs start at once from no anim.
 fn blend_ms(anims: &PlayerAnims, old: i32, new: i32, legs: bool) -> i32 {
     let motion =
         |i: i32| -> Option<AnimMotion> { (i != 0).then(|| anims.motion(i).unwrap_or_default()) };
@@ -1360,12 +1277,9 @@ fn blend_ms(anims: &PlayerAnims, old: i32, new: i32, legs: bool) -> i32 {
     }
 }
 
-/// The blend of 1.5's and UO's setter (1.5b 0x28ced, UO 0x2ce5f): the
-/// anim's own, else 170 into a still clip, 250 into one out of a movement
-/// clip and 120 into a movement clip, 200 into no anim, and never under
-/// what is left of `window`. A legs change of crouch or prone class opens a
-/// new 400 ms one, which the torso's change in the same end frame reads
-/// too. The legs blend in at once from no anim at all.
+/// 1.5's and UO's (1.5b 0x28ced, UO 0x2ce5f): the anim's own, else 170, 250 or 120, never under
+/// what is left of `window`. A legs change of crouch or prone class opens a new one of 400 ms,
+/// which the torso's change in the same end frame reads too.
 fn blend_ms_windowed(
     anims: &PlayerAnims,
     old: i32,
@@ -1380,10 +1294,8 @@ fn blend_ms_windowed(
         let crouched = movetype_bit("idlecr") | movetype_bit("walkcr") | movetype_bit("walkcrbk");
         let prone =
             movetype_bit("idleprone") | movetype_bit("walkprone") | movetype_bit("walkpronebk");
-        // CoD2 counts its crouched stumbles crouched too (lnxded 0x80d9c02:
-        // `+0x58 & 0x180`), so an anim a crouched stumble block also
-        // plays, `pb_stumble_forward` among them, opens the window from a
-        // standing idle (cod2-combat.md 9.3).
+        // CoD2 counts its crouched stumbles as crouched (lnxded 0x80d9c02: `+0x58 & 0x180`), so
+        // `pb_stumble_forward` opens the window from a standing idle (cod2-combat.md 9.3).
         let crouched_hi =
             movetype_bit_hi("stumble_crouch_forward") | movetype_bit_hi("stumble_crouch_backward");
         let class = |i: i32| {
@@ -1416,20 +1328,16 @@ fn spread_phase(now_ms: i32, client_num: i32) -> f32 {
     ((now_ms / 100 + client_num * 360) % 1000) as f32 * 0.001
 }
 
-/// 1.5b's and UO's spread (`game.mp` 1.5b 0x18fa2..0x19036, UO
-/// 0x1d114..0x1d1a8): `clientNum * 0.36f + (bg.time % period) / period`
-/// stored as a float, less its integer part. `period` is the old anim's
-/// `XAnimGetLength` + 200, or 1000 when the old anim is no clip (none).
-/// The sum runs on the x87 stack; `f64` here.
+/// 1.5b's and UO's spread (`game.mp` 1.5b 0x18fa2..0x19036, UO 0x1d114..0x1d1a8): the sum is stored
+/// as a float before its integer part goes. `period` is the old anim's length + 200, or 1000
+/// without a clip.
 fn spread_phase_15(now_ms: i32, client_num: i32, period: i32) -> f32 {
     let x = ((now_ms % period) as f64 / period as f64 + client_num as f64 * 0.36f32 as f64) as f32;
     x - x.trunc()
 }
 
-/// The same spread in the 1.5 and UO cgames (1.5 0x30003acc..0x30003af6,
-/// UO 0x30003cce..0x30003cf8): the sum stays on the x87 stack, `_ftol`
-/// takes its integer part there, and only the fraction is stored, so it
-/// rounds to a float once where the server's rounds the sum first.
+/// The cgames' form (1.5 0x30003acc..0x30003af6, UO 0x30003cce..0x30003cf8): the sum stays on the
+/// x87 stack and only the fraction is stored, one rounding where the server has two.
 fn spread_phase_15_cgame(now_ms: i32, client_num: i32, period: i32) -> f32 {
     let x = (now_ms % period) as f64 / period as f64 + client_num as f64 * 0.36f32 as f64;
     (x - x.trunc()) as f32
@@ -1439,8 +1347,6 @@ fn spread_phase_15_cgame(now_ms: i32, client_num: i32, period: i32) -> f32 {
 mod tests {
     use super::*;
 
-    /// A default clock settled at the end of time takes no step walk: rate
-    /// 0 leaves the time where it is on the first step.
     #[test]
     fn a_default_play_settles_at_once() {
         let took = crate::testing::fastest(|| {
@@ -1459,8 +1365,6 @@ mod tests {
         assert!(took < std::time::Duration::from_millis(50), "{took:?}");
     }
 
-    /// A looping clip of a frequency no clip has steps at once, whichever
-    /// engine's step it takes.
     #[test]
     fn a_hostile_frequency_steps_at_once() {
         use Flavour::*;
@@ -1478,11 +1382,8 @@ mod tests {
         }
     }
 
-    /// `cod2_lnxded`'s rates for `pb_combatrun_left_loop` (`moveSpeed`
-    /// 0x43363ead) off three snapped steps of 50 ms, read under gdb at the
-    /// legs lerp frame's +0x28 (cod2-player-anims.md 7). The seconds kept
-    /// on the stack move the first and the last a word from a stored
-    /// `0.05`'s.
+    /// `pb_combatrun_left_loop` (`moveSpeed` 0x43363ead) over three snapped 50 ms steps, read under
+    /// gdb (cod2-player-anims.md 7).
     #[test]
     fn a_cod2_rate_divides_by_the_seconds_on_the_stack() {
         let motion = AnimMotion {
@@ -1529,9 +1430,8 @@ mod tests {
 
     #[test]
     fn a_cod2_node_set_from_0_takes_the_goal_time_off_its_raised_weight() {
-        // The weights `cod2_lnxded` stepped after a strafe's clip set at
-        // 10200 (120 ms) and an idle set out of a run at 10450 (250 ms),
-        // read under gdb (cod2-player-anims.md 7).
+        // Read under gdb after a strafe's clip set (120 ms) and an idle set out of a run (250 ms;
+        // cod2-player-anims.md 7).
         let words = |blend: f32, n: i32| -> Vec<u32> {
             let r = Ramp::cod2(0.0, 0.0, 1.0, 0, blend, 0.0);
             (0..n).map(|i| r.at(i * STEP_MS).to_bits()).collect()
@@ -1619,9 +1519,7 @@ mod tests {
         }
     }
 
-    /// The cgames' fraction rounds once: past the first client the sum's
-    /// own float rounding is gone, so the two forms part by an ulp of the
-    /// sum while agreeing where the sum is below 1.
+    /// Past the first client the sum's own float rounding is gone; below 1 the two forms agree.
     #[test]
     fn the_cgame_spread_rounds_the_fraction_once() {
         assert_eq!(
@@ -1686,9 +1584,6 @@ mod tests {
         }
     }
 
-    /// The cgame's update runs every drawn frame but measures only when the
-    /// newest snapshot moved, and the clip's time runs on the drawn clock
-    /// without a jump across the rate change.
     #[test]
     fn a_drawn_clock_measures_once_a_snapshot() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1741,8 +1636,6 @@ mod tests {
         assert_eq!(c.rate(), 200.0 / speed);
     }
 
-    /// A run out of the idle starts at the spread phase: 1.1's off the
-    /// tenth of a second, 1.5's and UO's off the idle's own length.
     #[test]
     fn a_run_out_of_the_idle_starts_at_the_protocols_spread() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1770,8 +1663,6 @@ mod tests {
         }
     }
 
-    /// A death anim plays from its start on a body `cloneplayer` just made
-    /// and shows its last frame, alone, on any other.
     #[test]
     fn a_death_anim_starts_only_on_a_fresh_body() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1805,8 +1696,6 @@ mod tests {
         }
     }
 
-    /// A torso anim sends the torso node to 1 and the legs node to 0.01 over
-    /// its blend, each from where it stood; clearing it sends them back.
     #[test]
     fn a_torso_anim_weights_the_torso_node_over_the_legs() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1843,9 +1732,7 @@ mod tests {
         assert!((w.legs - 0.51).abs() < 1e-6, "{w:?}");
     }
 
-    /// 1.5's and UO's setter: a legs change into a crouch opens a 400 ms
-    /// window, and a fire anim the torso starts inside it blends in over
-    /// what is left of it instead of its own 30 ms (UO 0x2ce5f).
+    /// UO 0x2ce5f: the fire anim's own blend is 30 ms.
     #[test]
     fn a_crouch_stretches_the_next_blends_to_400_ms() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1872,9 +1759,7 @@ mod tests {
         assert_eq!(weight(&plain, 2130), 1.0);
     }
 
-    /// 1.5's and UO's setter keeps the time of a legs node that still has
-    /// weight, where 1.1's restarts it at the spread phase; the torso's
-    /// restarts it at 0 (1.5b 0x28ced, UO 0x2ce5f).
+    /// 1.5b 0x28ced, UO 0x2ce5f; 1.1's setter restarts it at the spread phase.
     #[test]
     fn a_weighted_node_keeps_its_time_on_15() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1930,13 +1815,8 @@ mod tests {
         assert_eq!(blend_ms(&anims, 0, fire, false), 30);
     }
 
-    /// A death shown at its last frame loads under `root` with `KnobAll`
-    /// (cgame 0x300039e1, `cod_lnxded` 0x080bf8ac): the legs node comes
-    /// back to 1 at once, and the clear of the torso node beside it at goal
-    /// time 0 keeps its weight (0x080bd35c) until the next frame's step.
-    /// A torso setter in the same update sets the node's goal again, its
-    /// time off that kept weight (0x080bd674), so a torso going to no anim
-    /// with the death fades the node over its blend.
+    /// The death's `KnobAll` (cgame 0x300039e1, `cod_lnxded` 0x080bf8ac) keeps the weight at goal
+    /// time 0 (0x080bd35c); a torso setter times off it (0x080bd674).
     #[test]
     fn a_shown_death_clears_the_torso_node_at_the_next_step() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1982,10 +1862,7 @@ mod tests {
         assert_eq!(torso.node_weights(2000 + blend), NodeWeights::default());
     }
 
-    /// A `both` line puts one node under the two lerp frames. The torso
-    /// leaving it clears the node over its blend; once the node reads 0 the
-    /// legs lerp frame is cleared (0x30003e50) and the next update starts
-    /// the clip again from its start.
+    /// 0x30003e50.
     #[test]
     fn a_shared_node_cleared_by_the_torso_restarts_the_legs_clip() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -2020,9 +1897,6 @@ mod tests {
         assert_eq!(l.last().unwrap().weight, 1.0);
     }
 
-    /// A node the legs still blend out is the node a `both` line's torso
-    /// raises: the torso's setter takes it from its weight there, not from
-    /// 0, and the legs lerp frame no longer carries it.
     #[test]
     fn a_node_the_other_channel_fades_is_raised_from_its_weight() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -2055,9 +1929,6 @@ mod tests {
         assert!(l.iter().all(|x| x.index != throw), "{l:?}");
     }
 
-    /// A `both` line's node is one node under the two lerp frames: it
-    /// poses once, under `legs` where the tree has it, and a restart from
-    /// either lerp frame moves the time the other carries.
     #[test]
     fn a_node_both_lerp_frames_hold_poses_once_under_its_own_node() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -2092,7 +1963,6 @@ mod tests {
         assert_eq!(l.iter().filter(|x| x.index == throw).count(), 1, "{l:?}");
     }
 
-    /// A paused clock's clips and ramps stand still for the pause.
     #[test]
     fn a_pause_holds_the_clips_where_they_stood() {
         let mut c = ChannelClock::started(122, 1000);

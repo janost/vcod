@@ -7,7 +7,6 @@ use super::ops::PROTOCOL;
 
 const PREFIX: [u8; 4] = [0xff; 4];
 
-/// `FF FF FF FF` then `text`.
 pub fn packet(text: &str) -> Vec<u8> {
     let mut v = PREFIX.to_vec();
     v.extend(vcod_common::text::latin1_bytes(text));
@@ -50,7 +49,6 @@ pub fn connect(userinfo: &str, challenge: i32, qport: u16) -> Vec<u8> {
 pub enum Reply {
     Challenge(i32),
     Connect,
-    /// `infoResponse\n<info>`.
     Info(String),
     /// `statusResponse\n<serverinfo>\n` and one `score ping "name"` line a player.
     Status {
@@ -110,8 +108,7 @@ pub fn parse_reply(payload: &[u8]) -> Reply {
 mod tests {
     use super::*;
 
-    /// A char above U+00FF goes out as `.`, never its low byte: U+1F600's
-    /// is a NUL, U+305C's a `\`. Latin-1 text keeps every byte.
+    /// U+1F600's low byte is a NUL, U+305C's a `\`.
     #[test]
     fn a_char_past_latin1_is_a_dot_on_the_wire() {
         let text = "a\u{1f600}b\u{305c}c\u{4e00}";

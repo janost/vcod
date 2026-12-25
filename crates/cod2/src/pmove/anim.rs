@@ -1,13 +1,7 @@
-//! The legs and torso anims pmove writes into the playerstate:
-//! `PM_Footsteps`' `BG_AnimScriptAnimation` calls, the jump and land
-//! `BG_AnimScriptEvent`s, and `BG_ExecuteCommand`'s channel rule
-//! (docs/research/cod2-player-anims.md 9). The script is CoD2's
-//! `mp/playeranim.script` through vcod-common's parser; the conditions and
-//! the clause pick are CoD2's.
-//!
-//! Only a [`super::Pmove`] handed an [`AnimInput`] selects anims (the
-//! server's); without one the timers still run down, as `PM_DropTimers`
-//! does on every arm, and the anims hold what the snapshot said.
+//! The anims pmove writes into the playerstate (docs/research/cod2-player-anims.md 9):
+//! `PM_Footsteps`' `BG_AnimScriptAnimation` calls, the jump and land `BG_AnimScriptEvent`s, and
+//! `BG_ExecuteCommand`'s channel rule. Without an [`AnimInput`] only the timers run down, as
+//! `PM_DropTimers` does on every arm.
 
 use anyhow::Result;
 use vcod_common::animscript::{AnimRef, Clause, CondKind, Condition};
@@ -114,11 +108,7 @@ fn flinch(flinch_yaw: i32) -> u8 {
     }
 }
 
-/// The script events pmove raises, by their name in `animEventTypesStr`
-/// (0x8184a20: `FIREWEAPON` 2, `JUMP` 3, `JUMPBK` 4, `LAND` 5,
-/// `DROPWEAPON` 6, `RAISEWEAPON` 7, `RELOAD` 10, `PRONE_TO_CROUCH` 12,
-/// `STAND_TO_CROUCH` 13, `CROUCH_TO_STAND` 14, `PRONE_TO_STAND` 16,
-/// `MELEEATTACK` 17).
+/// The script events pmove raises, by their name in `animEventTypesStr` (0x8184a20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     FireWeapon,
@@ -186,18 +176,14 @@ impl AnimTable {
         })
     }
 
-    /// `name`'s wire index.
     pub fn index(&self, name: &str) -> Option<i32> {
         self.anims.wire_of(name)
     }
 }
 
-/// What one cmd's anim calls read beside the playerstate: the table and the
-/// held weapon's `playerAnimType` and `weaponClass` (`WeaponDef` +0x74 and
-/// +0x7c, which `BG_AnimUpdatePlayerStateConditions` (Mac 0x182666) writes
-/// into conditions 0 and 1 before each step), and the game's `rand() % n`
-/// the events' clause picks draw, `None` drawing nothing and picking the
-/// first (a client's prediction).
+/// What one cmd's anim calls read beside the playerstate: the held weapon's `playerAnimType` and
+/// `weaponClass` (`WeaponDef` +0x74 and +0x7c, conditions 0 and 1, Mac 0x182666), and the game's
+/// `rand() % n` the clause picks draw, `None` picking the first (a client's prediction).
 #[derive(Clone, Copy)]
 pub struct AnimInput<'a> {
     pub table: &'a AnimTable,
@@ -206,10 +192,9 @@ pub struct AnimInput<'a> {
     pub pick: Option<&'a dyn Fn(usize) -> usize>,
 }
 
-/// Whether `c` holds. `PLAYERANIMTYPE`, `WEAPONCLASS` and `MOVETYPE` are bit
-/// sets over their names; `MOUNTED`, `FIRING`, `WEAPON_POSITION` and
-/// `STRAFING` one value each (`animConditionsTable` 0x8184c60). Every value
-/// the script lists is a name, so both read as "the current name is listed".
+/// `PLAYERANIMTYPE`, `WEAPONCLASS` and `MOVETYPE` are bit sets over their names, `MOUNTED`,
+/// `FIRING`, `WEAPON_POSITION` and `STRAFING` one value each (`animConditionsTable` 0x8184c60);
+/// both read as "the current name is listed".
 fn holds(ps: &PlayerState, buttons: i32, input: &AnimInput, c: &Condition) -> bool {
     let listed = |name: &str| c.values.iter().any(|v| v == name);
     let named = |names: &[&str], i: i32| names.get(i as usize).is_some_and(|n| listed(n));
@@ -219,10 +204,8 @@ fn holds(ps: &PlayerState, buttons: i32, input: &AnimInput, c: &Condition) -> bo
         // 1 under a turret's stance bits, the only value past `** UNUSED **`.
         CondKind::Mounted => ps.e_flags & ef::TURRET != 0 && listed("mg42"),
         CondKind::Firing => buttons & super::button::ATTACK != 0,
-        // The code reads `eFlags` 0x40000 (Linux 0x80d9a1c), which no store
-        // puts on a playerstate; retail's clauses go `ads` exactly while
-        // `pm_flags` 0x40 is up (anim_ab's `fire` and `hurt` captures), the
-        // bit `BG_PlayerStateToEntityState` turns into the entity's 0x40000.
+        // The code reads `eFlags` 0x40000 (Linux 0x80d9a1c), which no store puts on a playerstate;
+        // retail's clauses go `ads` exactly while `pm_flags` 0x40 is up.
         CondKind::WeaponPosition => listed(if ps.pm_flags & pmf::SIGHT != 0 {
             "ads"
         } else {
@@ -280,11 +263,9 @@ fn set_channel(
     }
 }
 
-/// `BG_ExecuteCommand` for the clause's `n`-th command: a `both` line puts
-/// its anim on the legs and no anim (0) on the torso. The duration is the
-/// line's `duration`, else the anim's own: `BG_ParseCommands` copies the
-/// record's +0x48, the clip's ms floored at 500 (INFERRED from
-/// `BG_LoadAnim`'s store), plus 50. Returns the duration.
+/// `BG_ExecuteCommand`: a `both` line puts its anim on the legs and no anim (0) on the torso. The
+/// duration is the line's, else the anim's own (`BG_ParseCommands`): the clip's ms floored at 500
+/// (not measured) plus 50.
 fn execute(
     ps: &mut PlayerState,
     table: &AnimTable,
@@ -318,12 +299,9 @@ fn execute(
     duration
 }
 
-/// `BG_AnimScriptAnimation(ps, COMBAT, movetype, 1)` (Mac 0x1873d2): the
-/// movetype's first matching clause, its command picked by `clientNum`,
-/// continuing and setting no timer. The `MOVETYPE` condition takes the
-/// movetype once a clause with a command matched. Returns whether one did
-/// (retail's `-1` is none). `RELAXED` and `ALERT`, which the loop falls
-/// back to, are empty in the stock script.
+/// `BG_AnimScriptAnimation(ps, COMBAT, movetype, 1)` (Mac 0x1873d2): the first matching clause's
+/// command, picked by `clientNum`; it sets no timer. Returns whether one matched. `RELAXED` and
+/// `ALERT`, which retail falls back to, are empty in the stock script.
 fn animation(pm: &mut Pmove, input: &AnimInput, movetype: u8) -> bool {
     if pm.ps.pm_type >= pm_type::DEAD {
         return false;
@@ -374,12 +352,9 @@ pub(crate) fn event(pm: &mut Pmove, event: Event, is_continue: bool, force: bool
     }
 }
 
-/// `BG_AnimScriptEvent(ps, event, isContinue, force)` (Mac 0x18729a) for
-/// the event block named `event` (the script's lowercase name): the first
-/// matching clause sets its anims and their timers. `pick` draws the
-/// command among the clause's `n` (retail's `rand() % n`). Only `death`
-/// runs for a body past `pm_type` 5. Returns the duration the command
-/// set, `None` when no clause with a command matched.
+/// `BG_AnimScriptEvent` (Mac 0x18729a) for the event block named `event` (lowercase); `pick` is
+/// retail's `rand() % n`. Only `death` runs for a body past `pm_type` 5. Returns the duration set,
+/// `None` when no clause with a command matched.
 pub fn script_event(
     ps: &mut PlayerState,
     buttons: i32,
@@ -407,14 +382,9 @@ pub fn script_event(
     ))
 }
 
-/// `PM_Footsteps`' anim half (0x80e572c, Mac 0x6ed5c), called once
-/// `xyspeed` is measured: the gunner's stance idle, the climb on a ladder,
-/// then the idle under `player_moveThreshhold` or the move clip by stance,
-/// the back key and the sighted walk, with the `STRAFING` condition the
-/// keys set. Inside `stumble_time` of a hit (`damageTimer` above
-/// `damageDuration - player_dmgtimer_stumbleTime`) a standing idle flinches
-/// by `flinchYaw` and a standing or crouched move stumbles.
-/// `player_turnAnims` registers 0 (`Dvar_RegisterBool`), so no turn anim.
+/// `PM_Footsteps`' anim half (0x80e572c, Mac 0x6ed5c), called once `xyspeed` is measured. Inside
+/// `stumble_time` of a hit a standing idle flinches by `flinchYaw` and a standing or crouched move
+/// stumbles. `player_turnAnims` registers 0, so no turn anim.
 pub(crate) fn footsteps(pm: &mut Pmove) {
     use movetype::*;
     let Some(input) = pm.anim else {
@@ -511,9 +481,8 @@ pub(crate) fn footsteps(pm: &mut Pmove) {
         }
         return;
     }
-    // No key held: the move clip plays on past 120 (rodata 0x8155104); under
-    // it a crouched or prone body takes its idle, a standing one keeps the
-    // move clip.
+    // No key held, under 120 (rodata 0x8155104): a crouched or prone body takes its idle, a
+    // standing one keeps the move clip.
     if pm.xyspeed > 120.0 {
         return;
     }

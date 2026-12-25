@@ -142,9 +142,7 @@ fn hud_assets_come_out_of_the_ui_zones() {
     assert_eq!(a.localize["MPUI_WAR"], "Team Deathmatch");
 }
 
-/// The team and class menus' responses, which `vcod --game cod4` lists and
-/// answers with `mr` (cod4-hud.md 12): `changeclass_marines`, the one the
-/// server opens after a team pick, opens `changeclass` on an online game.
+/// cod4-hud.md 12.
 #[test]
 fn the_team_and_class_menus_list_their_responses() {
     let Some(install) = cod4_install() else {
@@ -175,11 +173,7 @@ fn the_team_and_class_menus_list_their_responses() {
     );
 }
 
-/// The in-game pages' controls as `common_mp` gives them (cod4-hud.md
-/// 12.6): `options_look`'s sensitivity slider (an `editFieldDef_s` of 1..30,
-/// default 5) and its bind rows, `options_graphics`' antialiasing list,
-/// the call vote's and mute list's list boxes and their feeders, and the
-/// arena file's maps and `_gametypes.txt`'s order the votes pick from.
+/// cod4-hud.md 12.6.
 #[test]
 fn the_in_game_pages_carry_their_controls() {
     use vcod_cod4::assets::ui::{EditField, TypeData};
@@ -261,8 +255,6 @@ fn the_in_game_pages_carry_their_controls() {
     assert_eq!(a.arenas[0].longname, "MPUI_CONVOY");
 }
 
-/// The client's startup configs set the team menu's
-/// `scr_game_spectatetype` 1 (`default_mp_gamesettings.cfg`).
 #[test]
 fn startup_configs_set_the_spectate_type() {
     let Some(install) = cod4_install() else {
@@ -282,11 +274,7 @@ fn startup_configs_set_the_spectate_type() {
     assert!(d.len() > 100, "{} dvars", d.len());
 }
 
-/// Pins `menuexp::eval` over every expression of the stock menus (the HUD
-/// zones with mp_crash, and the front end's), under an empty env and a
-/// full one whose dvars, locals, stats and game view vary with the name
-/// asked. A change to the evaluator that moves any value moves the digest;
-/// `MENUEXP_PIN_DUMP=<path>` writes the lines it hashes.
+/// The pin moves when any value does; `MENUEXP_PIN_DUMP=<path>` writes the lines it hashes.
 #[test]
 fn menu_expression_values_hold() {
     use vcod_cod4::assets::ui::ExpEntry;

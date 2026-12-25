@@ -93,11 +93,8 @@ fn mp_crash_aliases_all_name_a_playable_file() {
     }
 }
 
-/// 1.7's master volume: `snd_volume` registers at 0.8 (the float at
-/// iw3mp.exe 0x6cdd4c, `SND_Init`'s `Dvar_RegisterFloat` at 0x5c6be0..0x5c6c3e,
-/// range 0..1, archived) and the master is it times the double at
-/// 0x70b0c8, 0.75 (0x5c4fb6, 0x5c6ff3). The bytes of the install's
-/// `iw3mp.exe` (cod4-sound.md 5).
+/// The float at iw3mp.exe 0x6cdd4c (`SND_Init` at 0x5c6be0..0x5c6c3e) and the double at 0x70b0c8
+/// (0x5c4fb6, 0x5c6ff3), off the install's `iw3mp.exe` (cod4-sound.md 5).
 #[test]
 fn master_volume_is_snd_volume_times_three_quarters() {
     let Some(install) = cod4_install() else {
@@ -116,9 +113,8 @@ fn master_volume_is_snd_volume_times_three_quarters() {
     assert_eq!(f64::from_le_bytes(exe[o..o + 8].try_into().unwrap()), 0.75);
 }
 
-/// What the falloff and the speaker fields of the mp_crash zones' rows
-/// hold (cod4-sound.md 2, 5): the curves, the speaker maps and the LFE and
-/// centre sends, printed; the asserts pin what vcod plays off them.
+/// cod4-sound.md 2, 5: prints the curves, the speaker maps and the sends; the asserts pin what vcod
+/// plays off them.
 #[test]
 fn mp_crash_falloff_and_speaker_fields() {
     if cod4_install().is_none() {
@@ -138,9 +134,8 @@ fn mp_crash_falloff_and_speaker_fields() {
                 Some(k) => *curves.entry(format!("{k:?}")).or_default() += 1,
                 None => no_curve += 1,
             }
-            // On a stereo output (index 0): every map sends a mono source
-            // half to each front speaker, and a stereo one whole, but
-            // `amb_rear`, which halves it and rides only 2D rows.
+            // On a stereo output (index 0) `amb_rear` halves a source and rides only 2D rows; every
+            // other map sends a mono source half to each front speaker, a stereo one whole.
             if let Some(m) = &r.speaker_map {
                 let lv = |s: usize, k: usize| {
                     m.maps[s][0].iter().map(|l| l.levels[k]).collect::<Vec<_>>()

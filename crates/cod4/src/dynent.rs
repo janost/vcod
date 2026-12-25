@@ -55,10 +55,9 @@ fn step_state(state: &mut u32) -> u32 {
     *state
 }
 
-/// What the type table (0x6bdb70, 8 bytes a type) says of `kind`: whether
-/// it starts live for the walks (byte 4, client flag 1, 0x48d088), takes
-/// pushes (byte 6, 0x48e967, 0x48e2f7) and takes damage (byte 7,
-/// 0x48eaac, 0x48e359).
+/// The type table (0x6bdb70, 8 bytes a type): whether `kind` starts live for the walks (byte 4,
+/// 0x48d088), takes pushes (byte 6, 0x48e967, 0x48e2f7) and takes damage (byte 7, 0x48eaac,
+/// 0x48e359).
 fn traits(kind: u32) -> (bool, bool, bool) {
     match kind {
         CLUTTER => (true, true, false),
@@ -364,10 +363,9 @@ impl DynEnts {
         (self.step_rand() >> 17) as f32 * 2.0 / 32768.0 - 1.0
     }
 
-    /// `DynEntCl_ExplosionEvent` (0x48e670): `e` pushes every live entity
-    /// whose cube it reaches, the nearest `dynEnt_explodeMaxEnts` when more
-    /// do, and damages the destructible ones from `damage[0]` (inner) to
-    /// `damage[1]` (outer) at `now`. Returns those it broke.
+    /// `DynEntCl_ExplosionEvent` (0x48e670): pushes every live entity `e` reaches, the nearest
+    /// `dynEnt_explodeMaxEnts` when more do, and damages the destructible ones from `damage[0]`
+    /// (inner) to `damage[1]` (outer).
     pub fn explode(&mut self, e: &Explosion, damage: [i32; 2], now: i32) -> Vec<Broken> {
         let mut broken = Vec::new();
         if !self.dvars.active || e.outer == 0.0 {
@@ -477,11 +475,9 @@ impl DynEnts {
         best
     }
 
-    /// `DynEntCl_EntityImpactEvent` (0x48e0f0): a round from `start` to
-    /// `end` of a weapon doing `damage` pushes the first entity it meets
-    /// by `Phys_ObjBulletImpact` at `dynEnt_bulletForce` and the preset's
-    /// `bulletForceScale`, and damages a destructible one. Returns what it
-    /// met and what broke.
+    /// `DynEntCl_EntityImpactEvent` (0x48e0f0): a round pushes the first entity it meets by
+    /// `Phys_ObjBulletImpact` at `dynEnt_bulletForce` times the preset's `bulletForceScale`, and
+    /// damages a destructible one.
     pub fn bullet(
         &mut self,
         start: Vec3,
@@ -516,13 +512,9 @@ impl DynEnts {
         (Some(s), broken)
     }
 
-    /// The knife's swing on the dynamic entities (0x48e3a0, from
-    /// `EV_FIRE_MELEE` at 0x4367a9): five rays from the swinger's `eye`
-    /// along `view` (forward, right, up) to `player_meleeRange` ahead and
-    /// the corners of a `..Width` by `..Height` box, each through
-    /// [`Self::bullet`] with the weapon's `meleeDamage` until one meets an
-    /// entity. Its contact plays `melee_knife_hit_other` there (0x48e2c8)
-    /// in place of a round's impact.
+    /// The knife's five rays (0x48e3a0, from `EV_FIRE_MELEE` at 0x4367a9): straight ahead by
+    /// `player_meleeRange`, then to the corners of a `..Width` by `..Height` box, until one meets
+    /// an entity. `melee_knife_hit_other` plays there (0x48e2c8), no round's impact.
     pub fn melee(
         &mut self,
         eye: Vec3,
@@ -541,12 +533,9 @@ impl DynEnts {
         (None, Vec::new())
     }
 
-    /// `EV_PHYS_JITTER` (0x48eb50, from `CG_EntityEvent` at 0x4373ab): a
-    /// body for every live entity that takes pushes and whose cube meets
-    /// the box `origin +- outer sqrt 2`, unbounded in z, the nearest
-    /// `dynEnt_explodeMaxEnts` of them when more do (0x48db30, 0x48ef40);
-    /// then the region held for world 0's next step
-    /// ([`PhysWorld::add_jitter`], 0x5a7730).
+    /// `EV_PHYS_JITTER` (0x48eb50, from 0x4373ab): a body for every live entity whose cube meets
+    /// the box `origin +- outer sqrt 2`, unbounded in z, the nearest `dynEnt_explodeMaxEnts`
+    /// (0x48db30, 0x48ef40); world 0's next step then holds the region (0x5a7730).
     pub fn jitter(&mut self, j: JitterRegion, now: i32) {
         if !self.dvars.active || j.outer == 0.0 {
             return;
@@ -598,10 +587,9 @@ impl DynEnts {
         })
     }
 
-    /// `DynEntCl_ProcessEntities` (0x48d110): each entity with a body
-    /// posed at its body's drawn state, the body dropped once it sleeps,
-    /// then world 0 run to `time` against `clip` (`Phys_RunToTime`), its
-    /// jitter drawing on `rand`, the CRT's stream.
+    /// `DynEntCl_ProcessEntities` (0x48d110): each entity posed at its body's drawn state, a
+    /// sleeping body dropped, then world 0 run to `time` (`Phys_RunToTime`). `rand` is the CRT's
+    /// stream.
     pub fn advance(&mut self, time: i32, clip: &dyn Clip, rand: &mut MsvcRand) {
         for e in &mut self.ents {
             let Some(id) = e.body else { continue };
@@ -693,7 +681,6 @@ mod tests {
         }
     }
 
-    /// Entity `i`'s body.
     fn body(d: &DynEnts, i: usize) -> &crate::ode::Body {
         d.pw.world.body(d.ents[i].body.unwrap())
     }
@@ -836,8 +823,7 @@ mod tests {
         assert!(d.ents[0].body.is_some(), "a body for the near can");
         assert!(d.ents[1].body.is_none(), "none past the box");
         d.advance(17, &floor(), &mut rand);
-        // Each floor contact of a 1-unit mass takes about
-        // (1 - 1/200^3) 1000 / 17 straight up, the falloff 0.9 at 10 of
+        // Each floor contact of a 1-unit mass takes about 1000 / 17 up, the falloff 0.9 at 10 of
         // 100, as a force at 17 ms: the can leaves the floor.
         let v = body(&d, 0).lvel;
         assert!(v[2] > 50.0, "{v:?}");

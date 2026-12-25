@@ -144,9 +144,7 @@ mod tests {
         }
     }
 
-    /// A body held on the rungs in the air whose probe meets no ladder
-    /// lets go and raises the jump anim, forced past the legs' timer
-    /// (cod4-pmove.md 7, 0x805a0a7..0x805a0cc).
+    /// cod4-pmove.md 7, 0x805a0a7..0x805a0cc.
     #[test]
     fn letting_go_in_the_air_forces_the_jump_anim() {
         let fs = Text(

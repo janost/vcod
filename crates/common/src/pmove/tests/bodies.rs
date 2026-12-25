@@ -40,10 +40,8 @@ fn a_run_into_a_prone_player_does_not_step_onto_it() {
     for _ in 0..60 {
         pmove(&mut ps, &run, &mw, 0.008, &[]);
     }
-    // A push this slow creeps inside the backoff through the step's down
-    // pass, which misses the bare radius; nothing gets past that. The
-    // down pass's float fraction leaves the floor a few millionths under
-    // 0.125, as retail's does.
+    // A push this slow creeps inside the backoff through the step's down pass, which misses the
+    // bare radius.
     assert!(
         (ps.origin.z - 0.125).abs() < 1e-5 && (30.0..30.2).contains(&(60.0 - ps.origin.x)),
         "{:?}",
@@ -89,9 +87,8 @@ fn lands_on_a_body() {
 
 #[test]
 fn lean_is_blocked_by_a_body() {
-    // yaw 0's right vector is -Y, where lean_right swings the eye; a body
-    // there should cut the lean short the way a wall does (INFERRED,
-    // PM_UpdateLean's 0x2810011 == MASK_PLAYERSOLID, docs/research/cod11-player-clip.md 1.1).
+    // yaw 0's right vector is -Y: lean_right swings the eye there, and `PM_UpdateLean`'s mask holds
+    // bodies (docs/research/cod11-player-clip.md 1.1).
     let w = flat();
     let bodies = [body(0.0, -35.0, 0.0)];
     let mw = MoveWorld::new(&w, &bodies, 0);

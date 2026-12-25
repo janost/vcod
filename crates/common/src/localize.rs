@@ -35,10 +35,8 @@ const MAX_VALUE: usize = 8 << 10;
 const MAX_MESSAGE: usize = 32 << 10;
 
 impl Localized {
-    /// Every `.str` of `language`'s directory
-    /// ([`crate::ui_menu::language_of`] a `cl_language`); a missing or
-    /// unreadable file is skipped, so a stripped install still resolves what
-    /// it has.
+    /// Every `.str` of `language`'s directory ([`crate::ui_menu::language_of`] a `cl_language`); a
+    /// missing or unreadable file is skipped, so a stripped install resolves what it has.
     pub fn load(fs: &(impl AssetSource + ?Sized), language: &str) -> Localized {
         let dir = match fs.game() {
             Game::Cod1 => format!("localizedstrings/{}/", language.to_ascii_lowercase()),
@@ -129,18 +127,9 @@ impl Localized {
         }
     }
 
-    /// `SEH_LocalizeTextMessage` (CoDMP.exe 0x4aa040), the cgame's trap
-    /// 0x39: a server message built by `Scr_ConstructMessageString` or
-    /// `G_Say`, as text. `\x14` opens a part that is a localization key,
-    /// `\x15` one that is literal, and the message opens on a key. A part
-    /// fills the first `%s` still open in what came before it, or is
-    /// appended when none is open; only a part's first `%s` opens. A `\x16`
-    /// after a separator, or as one, keeps the next part's `%s` literal. A
-    /// key the table lacks shows as itself, as retail does with
-    /// `loc_warnings` 0 (docs/research/cod11-chat.md). CoD2's strings
-    /// number their slots `&&1`..`&&9` instead (`SEH_LocalizeTextMessage`
-    /// Mac 0x31d6c): each part fills the next number still in the text
-    /// before it; no 1.1, 1.5 or UO string spells `&&`.
+    /// `SEH_LocalizeTextMessage` (CoDMP.exe 0x4aa040; docs/research/cod11-chat.md): `\x14` opens a
+    /// key, `\x15` a literal part. A part fills the first `%s` still open (CoD2, Mac 0x31d6c: the
+    /// next of `&&1`..`&&9`) or is appended; `\x16` keeps the next part's `%s` literal.
     pub fn message(&self, text: &str) -> String {
         const ESCAPED: char = '\u{16}';
         let mut out = String::new();
@@ -285,7 +274,6 @@ pub(crate) mod tests {
         assert_eq!(l.message("\u{15}\u{16}100%s"), "100%s");
     }
 
-    /// CoD2's numbered slots: the scoreboard's count, and two in order.
     #[test]
     fn a_cod2_message_fills_its_numbered_slots() {
         let mut l = Localized::default();
@@ -303,7 +291,6 @@ pub(crate) mod tests {
         assert_eq!(l.message("X_KILL\u{15}a\u{15}b"), "a killed b");
     }
 
-    /// Two sizes a table can hide: one string, and one key used many times.
     #[test]
     fn a_hostile_table_stays_bounded() {
         let mut l = Localized::default();
@@ -321,9 +308,7 @@ pub(crate) mod tests {
         assert_eq!(out.len(), MAX_MESSAGE);
     }
 
-    /// A German CoD1 table: its own lines in either encoding, the English
-    /// text for `#same` and for a reference it lacks, never another
-    /// language's over them.
+    /// Never another language's lines over them.
     #[test]
     fn a_table_loads_in_the_installs_language() {
         let mut fs = crate::pk3::Pk3Fs::empty();
@@ -380,8 +365,8 @@ pub(crate) mod tests {
         assert!(l.get("MPMENU_1_M1A1_CARBINE").is_some());
     }
 
-    /// The drop reasons `NetClient` hands on, through the stock tables:
-    /// `w <key>`, a bare `w`, an OOB `error` message and vcod's own text.
+    /// `w <key>`, a bare `w`, an OOB `error` message and vcod's own text, as `NetClient` hands them
+    /// on.
     #[test]
     fn stock_tables_localize_drop_reasons() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -421,8 +406,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// The CD key refusals the clients drop with (`net::cdkey`), in each
-    /// install's own words.
     #[test]
     fn stock_tables_localize_cd_key_refusals() {
         let keys = [

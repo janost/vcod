@@ -1,12 +1,8 @@
-//! A 1.7 client's connection to a retail server: the join the 1.7 client
-//! makes (challenge, connect, the seven stats packets), the `cp` answer to
-//! the gamestate, then move messages keyed and scrambled as the client's
-//! and server messages parsed into [`Client`]
-//! (docs/research/cod4-handshake.md, cod4-netfields.md 5 and 8). On an
-//! `xproto` challenge it joins as a CoD4x 21 client instead: protocol 21,
-//! the stats and the gamestate over the side channel ([`reliable::Link`]),
-//! the 16-byte header (docs/research/cod4x-protocol.md 6 to 11, 18.3).
-//! `examples/cod4_probe.rs` and the vcod client both join through it.
+//! A 1.7 client's connection to a retail server: join, stats, moves, server messages
+//! (docs/research/cod4-handshake.md, cod4-netfields.md 5, 8 and 14). On an `xproto` challenge it
+//! joins as a CoD4x 21 client instead: protocol 21, the stats and the gamestate over the side
+//! channel ([`reliable::Link`]), the 16-byte header (docs/research/cod4x-protocol.md 6 to 11,
+//! 18.3).
 
 use super::clmsg::{self, ClOp, ClientHeader, CmdWire, UserCmd};
 use super::demo::Archive;
@@ -167,10 +163,8 @@ thread_local! {
     static CLOCK: std::cell::Cell<Option<ThreadClock>> = const { std::cell::Cell::new(None) };
 }
 
-/// Puts this thread's connections on `now` and `sleep` instead of the
-/// wall clock, so a test that runs its server on a clock of its own
-/// joins in step with it: every wait and deadline of the join on that
-/// clock, none on how fast the machine runs.
+/// Puts this thread's connections on `now` and `sleep` instead of the wall clock, so a test joins
+/// in step with its server's clock, whatever the machine's speed.
 pub fn set_thread_clock(now: fn() -> Instant, sleep: fn(Duration)) {
     CLOCK.with(|c| c.set(Some((now, sleep))));
 }
@@ -381,9 +375,7 @@ pub struct Conn {
     /// An out-of-band `disconnect` from the server and its reason (empty
     /// for none), until the session takes it ([`Conn::take_disconnect`]).
     disconnect: Option<String>,
-    /// [`Join::cancel`].
     cancel: Option<Arc<AtomicBool>>,
-    /// [`Join::notes`].
     notes: Option<Notes>,
     /// `clc.demowaiting`: moves go as `clc_moveNoDelta` (`CL_WritePacket`,
     /// `iw3mp.exe` 0x4640e1), so the server sends a full frame.
@@ -551,10 +543,9 @@ impl Conn {
         now().saturating_duration_since(self.heard)
     }
 
-    /// Queues a reliable command; returns its sequence. Past
-    /// [`KEPT_COMMANDS`] unacknowledged, `CL_AddReliableCommand` drops the
-    /// connection (cod4-handshake.md 4), here with [`JoinError::Overflow`]:
-    /// nothing queues and the next [`Self::send`] or [`Self::poll`] fails.
+    /// Queues a reliable command; returns its sequence. Past [`KEPT_COMMANDS`] unacknowledged,
+    /// `CL_AddReliableCommand` drops the connection (cod4-handshake.md 4): here nothing queues and
+    /// the next [`Self::send`] or [`Self::poll`] fails with [`JoinError::Overflow`].
     pub fn command(&mut self, text: impl AsRef<str>) -> usize {
         if i64::from(self.reliable_sequence()) - i64::from(self.commands_acked)
             > KEPT_COMMANDS as i64
@@ -649,12 +640,8 @@ impl Conn {
         }
     }
 
-    /// `CL_ReadyToSendPacket` (`iw3mp.exe` 0x463e60): whether a packet
-    /// goes this frame. None while stats go or the level loads; before the
-    /// gamestate or after `loadingnewmap`, one a second; while downloading,
-    /// none within 50 ms of the last; then every frame to a LAN server,
-    /// else `1000 / cl_maxpackets` ms after the previous sequence
-    /// (cod4-netfields.md 14.1, 14.3).
+    /// `CL_ReadyToSendPacket` (`iw3mp.exe` 0x463e60, cod4-netfields.md 14.1, 14.3): whether a
+    /// packet goes this frame.
     pub fn ready_to_send(&self) -> bool {
         if matches!(self.state, ConnState::SendingStats | ConnState::Loading) {
             return false;
@@ -677,15 +664,9 @@ impl Conn {
         .due()
     }
 
-    /// One move message: the unacked commands and the cmds made since the
-    /// sequence `cl_packetdup` + 1 back went out, `cmds` the new ones (the
-    /// newest 32 at most), each the fewest bits off the one before, the
-    /// first off `cl.snap.ps`'s base (no move op without cmds). Before the gamestate it is the
-    /// bare header the client sends while it waits. The move carries
-    /// `origin`'s predicted origin and time and files it in
-    /// `cl.clientArchive` (`CL_WritePacket`, `iw3mp.exe` 0x4641cd..0x46428c);
-    /// without one it carries an origin far off at time 0, so the server
-    /// always sends origin and velocity (cod4-netfields.md 13).
+    /// `CL_WritePacket` (`iw3mp.exe` 0x4641cd..0x46428c): the unacked commands, then the cmds
+    /// [`CmdRing::packet`] picks, each off the one before. Without `origin` the move carries one
+    /// far off at time 0, so the server always sends origin and velocity (cod4-netfields.md 13).
     pub fn send(&mut self, cmds: &[UserCmd], origin: Option<Archive>) -> Result<()> {
         self.check_overflow()?;
         // `CL_WritePacket` returns in `CA_SENDINGSTATS` (0x463f9d).
@@ -774,11 +755,9 @@ impl Conn {
         self.send_raw(&pkt)
     }
 
-    /// `CL_DownloadsComplete` past `CL_InitCGame` (`iw3mp.exe`
-    /// 0x46aad8..0x46aaef): the level is loaded, cmds are made from here on,
-    /// the `cp` is queued (`CL_SendPureChecksums` 0x46a0f0) and three
-    /// packets go at once past the gate (cod4-netfields.md 14.3). Only in
-    /// `CA_LOADING`, so a gamestate whose files download sends no `cp`.
+    /// `CL_DownloadsComplete` past `CL_InitCGame` (`iw3mp.exe` 0x46aad8..0x46aaef,
+    /// cod4-netfields.md 14.3): cmds are made from here on, the `cp` is queued (0x46a0f0) and three
+    /// packets go at once. Only in `CA_LOADING`, so a gamestate whose files download sends no `cp`.
     pub fn cgame_up(&mut self) -> Result<()> {
         if self.state != ConnState::Loading {
             return Ok(());
@@ -791,10 +770,8 @@ impl Conn {
         Ok(())
     }
 
-    /// `disconnect` as a reliable command, sent in three moves as
-    /// `CL_Disconnect` sends it (`iw3mp.exe` 0x469776..0x46978d); the
-    /// server frees the slot at once. A CoD4x server takes it before the
-    /// gamestate too (cod4x-protocol.md 19.1).
+    /// `disconnect` in three moves, as `CL_Disconnect` sends it (`iw3mp.exe` 0x469776..0x46978d). A
+    /// CoD4x server takes it before the gamestate too (cod4x-protocol.md 19.1).
     pub fn disconnect(&mut self) -> Result<()> {
         if self.client.gamestate.is_none() && self.client.dialect == Dialect::V17 {
             return Ok(());
@@ -857,9 +834,8 @@ impl Conn {
             let rack = i32::from_le_bytes(msg[..4].try_into().unwrap());
             let kept = (self.ack, self.commands_acked);
             self.ack = s as i32;
-            // `CL_PacketEvent` drops a message acknowledging less than the
-            // ring and takes every command as acknowledged (`iw3mp.exe`
-            // 0x46c502..0x46c50e, cod4-handshake.md 10).
+            // `CL_PacketEvent` drops a message that acknowledges less than the ring and takes every
+            // command as acknowledged (`iw3mp.exe` 0x46c502..0x46c50e, cod4-handshake.md 10).
             if rack < self.reliable_sequence() - KEPT_COMMANDS as i32 {
                 self.commands_acked = self.reliable_sequence();
                 self.drop_acked_commands();
@@ -868,11 +844,8 @@ impl Conn {
             let key = self.command_text(rack).to_vec();
             self.chan.decode(s, &key, &mut msg);
             self.commands_acked = self.commands_acked.max(rack);
-            // `CL_PacketEvent` warns `ignoring illegible message` and goes
-            // on (`iw3mp.exe` 0x46c53c..0x46c548, cod4-handshake.md 4); one
-            // it marked overflowed puts both acknowledges back (0x46c550,
-            // 0x46c556), so the next move acknowledges the message before
-            // it and resends the commands it acknowledged.
+            // `ignoring illegible message` (`iw3mp.exe` 0x46c53c..0x46c548, cod4-handshake.md 4);
+            // an overflowed one puts both acknowledges back (0x46c550, 0x46c556).
             let parsed = match self.client.parse(s, &msg[4..]) {
                 Ok(p) => p,
                 Err(e) => {
@@ -913,14 +886,9 @@ impl Conn {
         JoinError::Refused(why.into()).into()
     }
 
-    /// One side channel packet: its acknowledge, and the messages it
-    /// completed answered. The stats request gets the profile's block in
-    /// mode 2 (cod4x-protocol.md 7.1); the gamestate goes into the client
-    /// and comes back as a [`Received`] holding [`Op::Gamestate`] alone,
-    /// with no message for a demo. The authentication library's message
-    /// ahead of the stats request ends the join with [`AUTH_REFUSAL`]
-    /// (cod4x-protocol.md 19.2). A download message waits for
-    /// [`Conn::take_side_downloads`]; any other is logged and left.
+    /// Acknowledges a side channel packet and answers its messages (cod4x-protocol.md 7.1): the
+    /// gamestate comes back as a [`Received`] with no message for a demo. The authentication
+    /// library's message ahead of the stats request ends the join with [`AUTH_REFUSAL`] (19.2).
     fn side_packet(&mut self, d: &[u8]) -> Result<Option<Received>> {
         let p = match Packet::read(d) {
             Ok(p) => p,
@@ -975,10 +943,8 @@ impl Conn {
         Ok(got)
     }
 
-    /// A side channel gamestate's table takes the server commands from its
-    /// sequence on: the netchan may have brought newer ones while the
-    /// fragments came, and the reset of [`apply_configstrings`] on a
-    /// netchan gamestate is this one's.
+    /// A side channel gamestate's table takes the server commands from its sequence on: the netchan
+    /// may have brought newer ones while the fragments came.
     fn side_gamestate(&mut self) {
         let Some(from) = self
             .client
@@ -1060,10 +1026,8 @@ impl Conn {
         self.disconnect.take()
     }
 
-    /// The userinfo dvars: `CL_CheckUserinfo` (`iw3mp.exe` 0x46c680) sends
-    /// `userinfo "<info>"` on the frame one changed, from `CA_CHALLENGING`
-    /// on. The info is the dvars', without the connect's `protocol`,
-    /// `challenge` and `qport`. Nothing goes when nothing changed.
+    /// `CL_CheckUserinfo` (`iw3mp.exe` 0x46c680): sends `userinfo "<info>"` when a dvar changed,
+    /// from `CA_CHALLENGING` on, without the connect's `protocol`, `challenge` and `qport`.
     pub fn set_userinfo(&mut self, info: &Userinfo) {
         let ui = userinfo_string(info, self.voice);
         if ui == self.userinfo {
@@ -1085,10 +1049,9 @@ impl Conn {
         self.oob(text)
     }
 
-    /// The block a later `requeststats` sends: the profile's as the
-    /// server's `N`s and the menus' `statset`s left it. Retail's packets
-    /// read the live `LiveStorage` buffer those write (`iw3mp.exe`
-    /// 0x46af95; cod4-netfields.md 10.2).
+    /// The block a later `requeststats` sends. Retail's packets read the live `LiveStorage` buffer
+    /// the server's `N`s and the menus' `statset`s write (`iw3mp.exe` 0x46af95;
+    /// cod4-netfields.md 10.2).
     pub fn set_stats(&mut self, stats: &Stats) {
         if self.stats.0[..] != stats.0[..] {
             self.stats.0.copy_from_slice(&stats.0[..]);
@@ -1136,11 +1099,9 @@ impl Conn {
         Ok(())
     }
 
-    /// The server's out-of-band lines once joined: `loadingnewmap` (a map
-    /// change, `CA_CONNECTED` with its map kept until the gamestate),
-    /// `requeststats` (`CA_SENDINGSTATS`), `statResponse` (the packets its
-    /// mask still wants; 0 ends the stats). A download in flight ignores
-    /// the first two (cod4-netfields.md 14.3).
+    /// The server's out-of-band lines once joined (cod4-netfields.md 14.3): `loadingnewmap`,
+    /// `requeststats`, `statResponse` (the packets its mask still wants; 0 ends the stats). A
+    /// download in flight ignores the first two.
     fn connectionless(&mut self, text: &[u8]) -> Result<()> {
         let line = latin1(text);
         if let Some(body) = line.strip_prefix("print\n") {
@@ -1320,12 +1281,9 @@ impl Conn {
         }
     }
 
-    /// `CL_CheckForResend`'s challenge (iw3mp.exe 0x46b1d7): every 3 s the
-    /// key to the authorize server ([`cdkey::request_authorization`],
-    /// nothing for a LAN server), then `ask`, for 30 s. `needcdkey`
-    /// without a key refuses with `EXE_ERR_INVALID_CD_KEY`, where retail
-    /// stops before it sends; with one the key goes again, and a timeout
-    /// then reads [`JoinError::KeyNotChecked`] (docs/research/cod4-handshake.md).
+    /// `CL_CheckForResend`'s challenge (iw3mp.exe 0x46b1d7, docs/research/cod4-handshake.md): every
+    /// 3 s the key to the authorize server ([`cdkey::request_authorization`]), then `ask`, for 30
+    /// s. No key refuses with `EXE_ERR_INVALID_CD_KEY`, where retail stops before it sends.
     fn challenge_reply(&mut self, ask: &[u8], key: Option<&CdKey>) -> Result<Vec<u8>> {
         let end = now() + Duration::from_secs(30);
         let mut awaiting_key = false;
@@ -1410,10 +1368,8 @@ pub const XPROTO: &str = "18";
 pub const AUTH_REFUSAL: &str =
     "This CoD4x server requires CoD4x client authentication, which vcod does not support.";
 
-/// How long a CoD4x join waits for the gamestate once its stats went: the
-/// largest (0x20000 bytes, 110 fragments) takes 5.5 s at 20 fragments a
-/// second, the release's 44 came 2.5 s after the stats (cod4x-protocol.md
-/// 7.4, 18.4).
+/// How long a CoD4x join waits for the gamestate after its stats: the largest (0x20000 bytes, 110
+/// fragments) takes 5.5 s at 20 fragments a second (cod4x-protocol.md 7.4, 18.4).
 pub const GAMESTATE_WAIT: Duration = Duration::from_secs(15);
 
 /// Why a CoD4x join ends when no gamestate came within [`GAMESTATE_WAIT`].
@@ -1456,12 +1412,9 @@ pub fn angle2short(deg: f32) -> u16 {
     ((deg * 65536.0 / 360.0) as i32 & 0xffff) as u16
 }
 
-/// A cmd's angles as the 1.7 client makes them off a view net of the
-/// playerstate's float `delta_angles`: `(int)` of the x87 double `deg *
-/// 182.04445f + 0.5`, masked (`iw3mp.exe` 0x463aa9..0x463acf,
-/// cod4-client-view.md 14.1). The difference wraps into 0..360 first, as
-/// the truncation would carry a negative one a short toward 0 each time a
-/// caller feeds the server's view back in.
+/// `(int)` of the x87 double `deg * 182.04445f + 0.5`, masked (`iw3mp.exe` 0x463aa9..0x463acf,
+/// cod4-client-view.md 14.1). The difference wraps into 0..360 first: the truncation would carry a
+/// negative one a short toward 0 each time a caller feeds the server's view back in.
 pub fn cmd_angles(view: [f32; 3], delta: [f32; 3]) -> [u16; 3] {
     let k = f64::from(vcod_common::x87::SHORT_PER_DEG);
     std::array::from_fn(|i| {
@@ -1509,8 +1462,7 @@ pub fn apply_configstrings(client: &mut Client, applied: &mut i32, parsed: &Pars
 mod tests {
     use super::*;
 
-    /// The half rounds the float difference up, where two truncated shorts
-    /// lose it, and a negative difference rounds as its wrap does.
+    /// Two truncated shorts lose the half.
     #[test]
     fn cmd_angles_round_the_float_difference() {
         let c = cmd_angles([0.003, -0.004, 0.0], [-0.003, 0.0, 0.0]);
@@ -1533,7 +1485,7 @@ mod tests {
         }
     }
 
-    /// A joined connection to `server`, as [`Conn::join`] leaves one.
+    /// As [`Conn::join`] leaves one.
     fn joined(server: SocketAddr) -> Conn {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.set_nonblocking(true).unwrap();
@@ -1599,8 +1551,7 @@ mod tests {
         }
     }
 
-    /// A server that sends snapshots all through a download fills nothing:
-    /// a joining poll keeps the 32 a delta can reach.
+    /// It keeps the 32 a delta can reach.
     #[test]
     fn a_joining_poll_keeps_only_the_snapshots_a_delta_reaches() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -1621,8 +1572,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
     }
 
-    /// A flood from the server is read `max` datagrams a poll; one from
-    /// another sender ends a wait at its deadline.
+    /// One datagram from another sender ends a wait at its deadline.
     #[test]
     fn a_flood_cannot_hold_the_receive_loop() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -1644,9 +1594,7 @@ mod tests {
         assert_eq!(waiting(&c), 49);
     }
 
-    /// A message that does not parse is skipped and acknowledged, as
-    /// retail's `ignoring illegible message`; the ones around it come
-    /// through in the same poll.
+    /// Retail's `ignoring illegible message`.
     #[test]
     fn an_illegible_message_is_skipped_not_fatal() {
         use super::super::huffman::Huffman;
@@ -1690,10 +1638,8 @@ mod tests {
         assert!(c.commands()[1].ends_with(b"\\rate\\9000\\name\\J\xf6rg's ab\\password\\x\""));
     }
 
-    /// A message the parse marks overflowed (an unknown op, a read past
-    /// the end) puts `serverMessageSequence` and `reliableAcknowledge`
-    /// back (`iw3mp.exe` 0x46c550, 0x46c556): the next move acknowledges
-    /// the message before it and resends the command it acknowledged.
+    /// `serverMessageSequence` and `reliableAcknowledge` (`iw3mp.exe` 0x46c550, 0x46c556): the next
+    /// move resends the command the message acknowledged.
     #[test]
     fn an_illegible_message_rolls_its_acknowledges_back() {
         use super::super::huffman::Huffman;
@@ -1731,10 +1677,7 @@ mod tests {
         assert_eq!((c.ack, c.commands_acked), (4, 1));
     }
 
-    /// A `reliableAcknowledge` at either end of `int`: `i32::MIN` is below
-    /// the ring and its message dropped, as `CL_PacketEvent` drops it
-    /// (`iw3mp.exe` 0x46c502); `i32::MAX` acks every command, and the next
-    /// move resends none.
+    /// `i32::MIN` is below the ring (`iw3mp.exe` 0x46c502); `i32::MAX` acks every command.
     #[test]
     fn an_acknowledge_at_the_ends_of_int_is_survived() {
         use super::super::huffman::Huffman;
@@ -1761,10 +1704,7 @@ mod tests {
         c.send(&[], None).unwrap();
     }
 
-    /// A `reliableAcknowledge` more than the ring behind drops its message
-    /// and acknowledges every command, as `CL_PacketEvent` stores
-    /// `reliableSequence` over it (`iw3mp.exe` 0x46c50e): the next move
-    /// resends none.
+    /// `iw3mp.exe` 0x46c50e stores `reliableSequence` over it.
     #[test]
     fn an_acknowledge_behind_the_ring_acknowledges_every_command() {
         use super::super::huffman::Huffman;
@@ -1791,8 +1731,6 @@ mod tests {
         assert_eq!(c.commands_acked, 2);
     }
 
-    /// Acknowledged commands past the reliable ring are dropped; the
-    /// sequence numbering and the newest ring's texts hold.
     #[test]
     fn acknowledged_commands_are_dropped_past_the_ring() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -1864,10 +1802,8 @@ mod tests {
         }
     }
 
-    /// `cl_packetdup` N: a packet carries the cmds made since the packet
-    /// N + 1 sequences back went out, the newest 32 at most, oldest first
-    /// (`CL_WritePacket`, cod4-netfields.md 14), on 1.7's header and CoD4x
-    /// 21's.
+    /// `CL_WritePacket`, cod4-netfields.md 14: the cmds made since the packet N + 1 sequences back,
+    /// the newest 32 at most, oldest first.
     #[test]
     fn each_packet_resends_the_cmds_of_the_last_packet_dup_packets() {
         let cmd = |t: i32| UserCmd {
@@ -1925,10 +1861,8 @@ mod tests {
         }
     }
 
-    /// `CL_ReadyToSendPacket` (cod4-netfields.md 14.1): in the world a LAN
-    /// server takes every frame's packet and one off it a packet
-    /// `1000 / cl_maxpackets` ms after the previous sequence; out of it one
-    /// a second, LAN or not; downloading, 50 ms and then the same test.
+    /// `CL_ReadyToSendPacket` (cod4-netfields.md 14.1): out of the world one a second, LAN or not;
+    /// downloading, 50 ms and then the same test.
     #[test]
     fn a_lan_server_gets_every_frame_and_one_off_it_cl_maxpackets() {
         let clock = |in_world, downloading, since_sent, since_row, lan, max_packets| {
@@ -1963,11 +1897,8 @@ mod tests {
         assert!(dl(50, 50, false));
     }
 
-    /// The gate on a connection: the row a send leaves holds the next
-    /// packet back off the LAN; `loadingnewmap` puts it on the second's
-    /// wait, the stats hold every packet, their last `statResponse` ends
-    /// that wait; a download takes the 50 ms arm; `cl_maxpackets` clamps
-    /// to 15..=100.
+    /// `loadingnewmap` puts it on the second's wait, the stats hold every packet, a download takes
+    /// the 50 ms arm; `cl_maxpackets` clamps to 15..=100.
     #[test]
     fn a_conn_paces_its_packets_by_the_server_and_its_state() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -2024,11 +1955,8 @@ mod tests {
             .map(|b| b[2])
     }
 
-    /// A map change's stats (cod4-netfields.md 14.3): `requeststats` starts
-    /// `CA_SENDINGSTATS`; one packet goes a frame, the next 100 ms on or at
-    /// once on a `statResponse`, never-sent ones first; no netchan packet
-    /// goes meanwhile, a move included; a second `requeststats` changes
-    /// nothing; `statResponse 0` ends it, and the next packet goes at once.
+    /// cod4-netfields.md 14.3: one packet a frame, the next 100 ms on or at once on a
+    /// `statResponse`, never-sent ones first; `statResponse 0` ends it.
     #[test]
     fn a_map_change_sends_one_stats_packet_at_a_time_and_nothing_else() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -2079,9 +2007,7 @@ mod tests {
         assert_eq!(next_stat(0x02, &sent, now), None);
     }
 
-    /// The level up (`CL_DownloadsComplete`, cod4-netfields.md 14.3):
-    /// nothing goes while it loads; then three packets at once, each with
-    /// the `cp` and no move, and cmds from then on.
+    /// `CL_DownloadsComplete`, cod4-netfields.md 14.3: none of the three carries a move.
     #[test]
     fn the_cgame_up_sends_three_packets_with_the_cp() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -2105,9 +2031,7 @@ mod tests {
         assert_eq!(queued(&server), 0, "once a level");
     }
 
-    /// A gamestate whose files then download queues no `cp`: the download
-    /// starts before `CL_DownloadsComplete` (cod4-netfields.md 14.3.1). The
-    /// gamestate `donedl` brings does, once its cgame is up.
+    /// cod4-netfields.md 14.3.1. The gamestate `donedl` brings queues one, once its cgame is up.
     #[test]
     fn a_gamestate_whose_files_download_sends_no_cp() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -2126,11 +2050,8 @@ mod tests {
         assert!(c.command_text(seq + 2).starts_with(b"cp "));
     }
 
-    /// `clc_move` (op 0) only when the newest snapshot came in the newest
-    /// message read, no full frame is owed and `cl_nodelta` is 0, else
-    /// `clc_moveNoDelta`
-    /// (`CL_WritePacket` 0x4640e1..0x464117, cod4-netfields.md 14.2), on
-    /// both headers.
+    /// `CL_WritePacket` 0x4640e1..0x464117 (cod4-netfields.md 14.2): also no full frame owed and
+    /// `cl_nodelta` 0, else `clc_moveNoDelta`.
     #[test]
     fn the_delta_move_needs_the_snapshot_in_the_newest_message() {
         for dialect in [Dialect::V17, Dialect::X21] {
@@ -2168,9 +2089,7 @@ mod tests {
         }
     }
 
-    /// A move's first cmd deltas off `MSG_SetDefaultUserCmd` of the newest
-    /// snapshot's playerstate, which a gamestate clears (`CL_WritePacket`
-    /// 0x463fa6..0x463fb9, cod4-netfields.md 14.5): a cmd that holds the
+    /// `CL_WritePacket` 0x463fa6..0x463fb9 (cod4-netfields.md 14.5): a cmd that holds the
     /// snapshot's weapon, view and stance sends only its time.
     #[test]
     fn the_first_cmd_deltas_off_the_snapshots_playerstate() {
@@ -2228,9 +2147,7 @@ mod tests {
         );
     }
 
-    /// A side channel gamestate's table takes the `d` commands the
-    /// netchan brought past its sequence while its fragments came, and
-    /// none from before it.
+    /// None from before its sequence.
     #[test]
     fn a_side_gamestate_takes_the_newer_configstring_commands() {
         use super::super::parse::{Gamestate, MAX_CONFIGSTRINGS};
@@ -2256,9 +2173,7 @@ mod tests {
         assert_eq!(c.applied, 7);
     }
 
-    /// A restart's stepped `sv_serverid` in a systeminfo past 1019 bytes,
-    /// which 1.7 sends in pieces (cod4-handshake.md 5): the next packet's
-    /// header carries it, or the server answers with a gamestate.
+    /// 1.7 sends a systeminfo past 1019 bytes in pieces (cod4-handshake.md 5).
     #[test]
     fn a_long_systeminfo_in_pieces_moves_the_server_id() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();

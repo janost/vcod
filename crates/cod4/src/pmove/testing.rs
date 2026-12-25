@@ -13,7 +13,7 @@ pub struct Floor {
 /// A floor with no surface type.
 pub const FLOOR: Floor = Floor { surface_flags: 0 };
 
-/// Asphalt (surface type 22), so the footsteps carry a surface.
+/// Surface type 22, so the footsteps carry a surface.
 pub const ASPHALT: Floor = Floor {
     surface_flags: 22 << 20,
 };

@@ -17,18 +17,16 @@ use crate::net::event_ids::{EV_STANCE_FORCE_CROUCH, EV_STANCE_FORCE_PRONE, EV_ST
 use glam::Vec3;
 
 /// The eye's lerp times in ms, per leg (`PM_ViewHeightAdjust` 0x309d8,
-/// docs/research/cod11-mantle.md, "The eye through a stance change"): the
-/// `bg_duck2prone_time`/`bg_prone2duck_time` defaults into and out of prone,
-/// and the immediates of the other legs.
+/// docs/research/cod11-mantle.md, "The eye through a stance change"): `bg_duck2prone_time` and
+/// `bg_prone2duck_time`'s defaults, and the other legs' immediates.
 const VIEW_LERP_PRONE_MS: i32 = 400;
 const VIEW_LERP_DIVE_MS: i32 = 200;
 const VIEW_LERP_DUCK_MS: i32 = 150;
 const VIEW_LERP_DIVE_DUCK_MS: i32 = 100;
 const VIEW_LERP_STAND_MS: i32 = 200;
 
-/// The eye's curve per leg, `(percent, height)` waypoints from `.data`
-/// 0x7c730..0x7c8f0; the third word of each record, an origin offset, is 0
-/// throughout.
+/// The eye's curve per leg, `(percent, height)` waypoints from `.data` 0x7c730..0x7c8f0; each
+/// record's third word, an origin offset, is 0.
 const VIEW_CURVE_STAND_CROUCH: &[(i32, f32)] = &[
     (0, 60.0),
     (1, 59.5),
@@ -72,11 +70,9 @@ const VIEW_CURVE_PRONE_CROUCH: &[(i32, f32)] = &[
     (100, 40.0),
 ];
 
-/// `PM_CheckDuck`'s stance arms (0x31840-0x31b80): a prone press the body
-/// does not fit in is refused, and a rise without headroom stays down. Each
-/// refusal tells the client which stance to fall back to through
-/// `EV_STANCE_FORCE_*`, unless the cmd's stance came from a held key
-/// (docs/research/cod11-mantle.md, "Prone Blocked").
+/// `PM_CheckDuck`'s stance arms (0x31840-0x31b80; docs/research/cod11-mantle.md, "Prone Blocked").
+/// A refused press or rise tells the client which stance to fall back to through
+/// `EV_STANCE_FORCE_*`, unless the cmd's stance came from a held key.
 pub(super) fn update_stance(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -195,9 +191,8 @@ pub(super) fn update_stance(
         view_height_adjust_v15(ps, msec);
         return;
     }
-    // 0x31c1d-0x31c9b: the prone box stays the crouch's until the eye is
-    // down or past half its leg, `(cmd.serverTime - viewHeightLerpTime) /
-    // duration` read before this cmd's adjust (0x308cc, 0 with no leg).
+    // 0x31c1d-0x31c9b: the prone box stays the crouch's until the eye is down or past half its leg,
+    // read before this cmd's adjust (0x308cc, 0 with no leg).
     ps.prone_box_crouch = ps.stance == Stance::Prone && ps.view_height_cur != VIEW_PRONE && {
         let frac = ps.view_lerp_ms.map_or(0.0, |ms| {
             fguard::clamp64(
@@ -216,10 +211,9 @@ pub(super) fn update_stance(
     view_height_adjust(ps, msec);
 }
 
-/// 1.5's `PM_CheckDuck` tail (0x23e3c..0x24049): while no leg of the eye
-/// runs, the target moves one stance toward the flags' stance. Reaching
-/// prone starts the jump penalty's timer, so a body that just lay down
-/// jumps low once it stands (docs/research/cod15-movement.md, "Stance").
+/// 1.5's `PM_CheckDuck` tail (0x23e3c..0x24049): while no leg of the eye runs, the target moves one
+/// stance toward the flags'. Reaching prone starts the jump penalty's timer
+/// (docs/research/cod15-movement.md, "Stance").
 pub(super) fn step_view_target(ps: &mut PlayerState) {
     if ps.view_lerp_ms.is_some() {
         return;
@@ -246,9 +240,7 @@ pub(super) fn step_view_target(ps: &mut PlayerState) {
     };
 }
 
-/// The two arms of [`step_view_target`] that take the eye's target into or
-/// out of prone mark the move and clear the torso
-/// ([`PlayerState::prone_flip_clears_torso`]).
+/// The eye's target goes into or out of prone.
 pub(super) fn prone_flip(ps: &mut PlayerState) {
     ps.prone_flip = true;
     ps.prone_flip_clears_torso = !(ps.rules == MoveRules::Uo
@@ -258,9 +250,8 @@ pub(super) fn prone_flip(ps: &mut PlayerState) {
         ));
 }
 
-/// 1.5's `PM_ViewHeightAdjust` (0x226a6) for a live player: the running leg
-/// advances, and a new one starts toward the target only once none runs.
-/// The target never moves mid-leg, so 1.1's turn back never happens.
+/// 1.5's `PM_ViewHeightAdjust` (0x226a6): a new leg starts only once none runs, so 1.1's turn back
+/// mid-leg never happens.
 pub(super) fn view_height_adjust_v15(ps: &mut PlayerState, msec: i32) {
     if let Some(ms) = ps.view_lerp_ms.as_mut() {
         *ms = ms.wrapping_add(msec);
@@ -285,10 +276,9 @@ pub(super) fn push_event(events: &mut Vec<PmEvent>, event: i32) {
     events.push(PmEvent { event, parm: 0 });
 }
 
-/// Retail's `PM_ViewHeightAdjust` (0x309d8), called at the end of
-/// `PM_CheckDuck`: the eye walks a curve per leg, and a leg only ever spans
-/// neighbouring stances, so standing to prone is two legs through the crouch
-/// height (docs/research/cod11-mantle.md, "The eye through a stance change").
+/// `PM_ViewHeightAdjust` (0x309d8), at the end of `PM_CheckDuck`: a leg spans neighbouring stances,
+/// so standing to prone is two legs (docs/research/cod11-mantle.md, "The eye through a stance
+/// change").
 fn view_height_adjust(ps: &mut PlayerState, msec: i32) {
     let target = ps.stance.view_height();
     let mut pct = 0;
@@ -395,9 +385,8 @@ fn view_curve(ps: &PlayerState) -> &'static [(i32, f32)] {
     }
 }
 
-/// The eye at `pct` of a leg: linear between the waypoints either side.
-/// 1.5b and UO store the fraction as a float (`stored_frac`), 1.1d keeps it
-/// on the x87 stack (cod15-movement.md 7).
+/// Linear between the waypoints either side of `pct`. 1.5b and UO store the fraction as a float
+/// (`stored_frac`), 1.1d keeps it on the x87 stack (cod15-movement.md 7).
 fn view_curve_height(curve: &[(i32, f32)], pct: i32, stored_frac: bool) -> f32 {
     let Some(i) = curve.iter().position(|&(p, _)| p >= pct) else {
         return curve[0].1;
@@ -432,9 +421,8 @@ fn view_lerp_frac(ps: &PlayerState, from: f32, to: f32) -> f32 {
     fguard::clamp(ms as f32 / view_lerp_duration(ps) as f32, 0.0, 1.0)
 }
 
-/// The walk scale's stance factor (0x2e7a1-0x2e8d2): across a leg between
-/// crouch and prone the two scales blend by the leg's progress, otherwise
-/// [`PlayerState::effective_stance`]'s own.
+/// The walk scale's stance factor (0x2e7a1-0x2e8d2): blended by the leg's progress between crouch
+/// and prone, else [`PlayerState::effective_stance`]'s own.
 pub(super) fn stance_speed_scale(ps: &PlayerState) -> f32 {
     let f = view_lerp_frac(ps, VIEW_CROUCH, VIEW_PRONE);
     if f != 0.0 {

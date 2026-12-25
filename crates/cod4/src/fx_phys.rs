@@ -74,11 +74,9 @@ pub fn one_shot_count(def: &ElemDef, effect_seed: u16) -> i32 {
     draw_int(def.spawn, effect_seed as usize + 19)
 }
 
-/// `FX_SpawnElem`'s start and seed (0x4a25fb..0x4a2660) for the
-/// `sequence`th of an element spawned at `msec`: the start takes
-/// `spawnDelayMsec`, its amplitude drawn at `(296 sequence + effect seed +
-/// start) % 479` off the whole sequence, and the seed is the same sum off
-/// its low byte (the `movzx` at 0x4a263a).
+/// `FX_SpawnElem`'s start and seed (0x4a25fb..0x4a2660) for the `sequence`th spawn at `msec`:
+/// `spawnDelayMsec`'s amplitude is drawn at `(296 sequence + effect seed + start) % 479` off the
+/// whole sequence, the seed is the same sum off its low byte (the `movzx` at 0x4a263a).
 pub fn elem_seed(def: &ElemDef, effect_seed: u16, msec: i32, sequence: u32) -> (i32, u16) {
     let mix = |sequence: u32, begin: i32| {
         (sequence
@@ -103,13 +101,9 @@ fn max_life(def: &ElemDef) -> i32 {
     d.0.wrapping_add(d.1).wrapping_add(l.0).wrapping_add(l.1)
 }
 
-/// 0x4a30e0: the sequences and times an update over `(from, to]` spawns of
-/// looping element `def`, on the grid of its `intervalMsec` from the
-/// effect's start `start` and under its count (0x4a314b..0x4a3207). An
-/// update past 128 ms first moves `from` up to `to` less the element's
-/// longest life plus 1 (0x4a310f..0x4a3147). Sequence 0 is the effect's own
-/// spawn (0x4a33b0). vcod's own: an interval of 0, which retail divides by,
-/// spawns nothing more, and an update at most [`MAX_BODIES`].
+/// Looping element `def`'s (sequence, time) spawns in `(from, to]` (0x4a30e0, 0x4a314b..0x4a3207).
+/// Past 128 ms `from` moves up to what still lives (0x4a310f..0x4a3147). Sequence 0 is the effect's
+/// own (0x4a33b0). vcod's: none at interval 0, [`MAX_BODIES`] at most.
 pub fn looping_spawns(def: &ElemDef, start: i32, mut from: i32, to: i32) -> Vec<(u32, i32)> {
     let (interval, count) = def.spawn;
     if interval <= 0 {
@@ -188,11 +182,9 @@ fn sphere_dir(seed: usize) -> V3 {
     [f(w(cos) * w(s)), f(w(s) * w(sin)), z]
 }
 
-/// `FX_GetSpawnOffset` (0x4a5ab0): `out` moved by the spawn offset. A
-/// sphere (spawn bits 0x10) along [`sphere_dir`] by the radius drawn at
-/// entry 11, in the world's axes; a cylinder (0x20) round the effect's x
-/// axis at the angle `r9 * 2 pi`, the radius at 11 and the height at 10
-/// along it; none, nothing.
+/// `FX_GetSpawnOffset` (0x4a5ab0): a sphere (spawn bits 0x10) along [`sphere_dir`] in the world's
+/// axes; a cylinder (0x20) round the effect's x axis at `r9 * 2 pi`. The radius is drawn at entry
+/// 11, the height at 10.
 fn spawn_offset(def: &ElemDef, frame: &EffectFrame, seed: usize, out: &mut V3) {
     match def.flags & flags::SPAWN_OFFSET_MASK {
         0 => {}
@@ -242,10 +234,9 @@ fn cross(a: V3, b: V3) -> V3 {
     ]
 }
 
-/// The element's frame (0x4a5d30) by its run bits: the world's at 0, the
-/// effect's under 0x40 and 0x80, and under 0xc0 one at the spawn origin
-/// moved by the offset, forward along the offset (`(1, 0, 0)` for none;
-/// 0x4a5dcc..0x4a5eb6).
+/// The element's frame (0x4a5d30) by its run bits: the world's at 0, the effect's under 0x40 and
+/// 0x80; under 0xc0 at the spawn origin moved by the offset, forward along it (`(1, 0, 0)` for
+/// none; 0x4a5dcc..0x4a5eb6).
 fn elem_frame(def: &ElemDef, frame: &EffectFrame, seed: usize) -> EffectFrame {
     match def.flags & flags::RUN_MASK {
         0 => EffectFrame {
@@ -388,11 +379,9 @@ pub fn axis_to_quat(a: &M3) -> iw::IwQuat {
     c.map(|x| f(w(x) * w(k)))
 }
 
-/// 0x4a5f30 at 0 ms into a life of `life` ms: the velocity graph's first
-/// interval at `u = 0`, its two samples weighted `count (1 - u)` and
-/// `count u`, each axis's amplitude by entries 0..2; the world graph's
-/// (flag 0x2000000) and the local one's turned into `frame` (0x1000000),
-/// each times 1000.
+/// 0x4a5f30 at 0 ms into a life of `life` ms: the velocity graph's two first samples weighted
+/// `count (1 - u)` and `count u` at `u = 0`, amplitudes by entries 0..2; the world graph's (flag
+/// 0x2000000) and the local one's in `frame` (0x1000000), each times 1000.
 fn elem_velocity(def: &ElemDef, frame: &M3, seed: usize, life: f32) -> V3 {
     let r: V3 = std::array::from_fn(|k| random(seed + k));
     let mut out = [0.0f32; 3];
@@ -448,10 +437,8 @@ pub struct Spawn {
     pub life: i32,
 }
 
-/// 0x4a1ff0 for element `def` with `visuals` models at `seed`: the
-/// element's frame and its origin in it, the axes the angles at 0 ms give
-/// through `AxisToQuat` and back (0x562980, 0x560fb0), the velocity at 0
-/// ms of the life drawn at entry 17, the visual at entry 21, and the
+/// 0x4a1ff0 at `seed`: the axes the angles at 0 ms give through `AxisToQuat` and back (0x562980,
+/// 0x560fb0), the velocity at 0 ms of the life drawn at entry 17, the visual at entry 21, the
 /// angular velocity per second as `(roll, pitch, yaw)` (0x4a21d1..0x4a21ef).
 pub fn spawn(def: &ElemDef, visuals: usize, frame: &EffectFrame, seed: u16) -> Spawn {
     let s = seed as usize;
@@ -503,10 +490,9 @@ pub fn scale_at(def: &ElemDef, seed: u16, ms: i32, life: i32) -> f32 {
 }
 
 impl PhysWorld {
-    /// 0x4a21b4..0x4a21ef: `Phys_ObjCreate` in world 1 at the spawn, the
-    /// collision off the visual's model (0x5a5710), then the spin written
-    /// over the body's. None when the pool is full: retail frees the
-    /// element then (0x4a2851..0x4a286f).
+    /// 0x4a21b4..0x4a21ef: `Phys_ObjCreate` in world 1, the visual's collision (0x5a5710), then the
+    /// spin over the body's. `None` when the pool is full: retail frees the element then
+    /// (0x4a2851..0x4a286f).
     pub fn fx_body(
         &mut self,
         s: &Spawn,
@@ -521,11 +507,8 @@ impl PhysWorld {
     }
 }
 
-/// A physics model element of an effect: its def, its place among the
-/// effect's elements, its visuals' model names, whether it loops, and
-/// whether it names an impact, death or emitted effect, which keeps
-/// `FX_SpawnElem` from refusing it when its life is already past (0x4a0c60
-/// at 0x4a26e5).
+/// A physics model element of an effect. One that names an impact, death or emitted effect spawns
+/// even when its life is already past (0x4a0c60 at 0x4a26e5).
 #[derive(Clone, Debug)]
 pub struct PhysElem {
     pub def: ElemDef,
@@ -550,11 +533,8 @@ fn raw_flags(e: &crate::assets::fx::FxElem) -> u32 {
     u32::from_le_bytes(e.raw[0..4].try_into().unwrap())
 }
 
-/// 0x4a0ea0: whether an element of `fx`, or of an effect one of them
-/// plays (its death, impact and emitted effects, a runner's visuals), has
-/// flag 0x1000 (0x4a0ed4..0x4a0f9f). `find` names an effect by name;
-/// `seen` stops a cycle, which retail would recurse through for ever
-/// (vcod's).
+/// 0x4a0ea0: whether an element of `fx`, or of an effect one of them plays, has flag 0x1000
+/// (0x4a0ed4..0x4a0f9f). `seen` stops a cycle, which retail would recurse through for ever.
 fn timed_seed<'a>(
     fx: &'a Fx,
     find: &dyn Fn(&str) -> Option<&'a Fx>,
@@ -685,10 +665,7 @@ mod tests {
         }
     }
 
-    /// 0x4a30e0 on `explosions/grenadeexp_wood`'s element 1 (every 5 ms,
-    /// 30 of them, a life of 1 s): each update spawns the grid's times
-    /// past its start up to its end, under the count, and one past 128 ms
-    /// first drops the spawns whose life would be over.
+    /// 0x4a30e0 on `explosions/grenadeexp_wood`'s element 1: every 5 ms, 30 of them, a life of 1 s.
     #[test]
     fn looping_spawns_walk_the_interval_grid_under_the_count() {
         let def = ElemDef::of(&elem(flags::PHYSICS, &[(4, 5), (8, 30), (0x30, 1000)]));
@@ -708,7 +685,6 @@ mod tests {
         assert!(looping_spawns(&none, 0, 0, 100).is_empty());
     }
 
-    /// Every hostile schedule ends, a clock at `i32::MAX` included.
     #[test]
     fn looping_spawns_are_bounded() {
         let ends = [i32::MIN, -1, 0, 1, i32::MAX - 1, i32::MAX];

@@ -203,11 +203,9 @@ impl Ragdolls {
         }
     }
 
-    /// `Phys_Shutdown` then `Phys_Init` (0x44b3dd, 0x44b3e2) as `CG_MapRestart`
-    /// runs them: world 2 anew (its bodies, its step clock and `msecStep`,
-    /// the reorder seed), every slot free. The ragdoll clock is not reset
-    /// (0xd5ec534: `Phys_Init`'s clear stops at 0xcc78148, and only
-    /// `Ragdoll_Update` writes it).
+    /// `Phys_Shutdown` then `Phys_Init` (0x44b3dd, 0x44b3e2) as `CG_MapRestart` runs them: world 2
+    /// anew, every slot free. The ragdoll clock is not reset (0xd5ec534: `Phys_Init`'s clear stops
+    /// at 0xcc78148).
     pub fn restart_world(&mut self) {
         let others = self.pw.others;
         self.pw = PhysWorld::new(WorldId::Ragdoll);
@@ -277,10 +275,9 @@ impl Ragdolls {
             .is_some_and(|s| matches!(s.state, State::WaitDObj | State::Snapshots | State::Build))
     }
 
-    /// The corpse's DObj this frame, fed every frame: [`Self::update`] reads
-    /// it until the slot simulates, and from then on the bones the slot does
-    /// not set take its locals at once, as `DObjCalcSkel` puts the anim's
-    /// under the ragdoll's each frame (cod4-player-anims.md 10.7.2).
+    /// The corpse's DObj, fed every frame: [`Self::update`] reads it until the slot simulates; from
+    /// then on the bones the slot does not set take its locals at once
+    /// (cod4-player-anims.md 10.7.2).
     pub fn feed(&mut self, id: SlotId, d: &DObj) {
         if self.slot(id).is_none() {
             return;
@@ -925,10 +922,8 @@ impl Ragdolls {
         }
     }
 
-    /// State 4's pose (0x5bc4f0): each body's bone root and turn lerped
-    /// between where the last frame's steps began and ended
-    /// (`Phys_ObjGetInterpolatedState` 0x5a6ec0, `timeNowLerpFrac`), then
-    /// the base lerp bones.
+    /// State 4's pose (0x5bc4f0): each body's bone root and turn lerped between where the last
+    /// frame's steps began and ended (0x5a6ec0, `timeNowLerpFrac`), then the base lerp bones.
     fn save_pose(&mut self, i: usize) {
         let def = self.def.clone();
         let frac = self.pw.clock.frac;
@@ -997,12 +992,9 @@ impl Ragdolls {
         }
     }
 
-    /// `Ragdoll_ExplosionEvent` (0x5bdc10, cod4-player-anims.md 10.1): each
-    /// simulating or idle ragdoll whose root is inside the outer radius
-    /// wakes (an idle one rebuilt, 0x5beaa0), its clock restarts, and each
-    /// bone whose jittered centre is inside takes its share of
-    /// `ragdoll_explode_force` at that centre ([`phys::obj_add_force`]
-    /// with world 2's `msecStep`, 0x5bdfe0). How many it reached.
+    /// `Ragdoll_ExplosionEvent` (0x5bdc10, 0x5bdfe0, cod4-player-anims.md 10.1): each ragdoll whose
+    /// root is inside the outer radius wakes (an idle one rebuilt, 0x5beaa0), and each bone whose
+    /// jittered centre is inside takes its share of `ragdoll_explode_force`. How many it reached.
     pub fn explode(&mut self, e: &Explosion, rand: &mut dyn FnMut() -> f32) -> usize {
         let Some(reach) = Reach::of(e) else { return 0 };
         let mut hit = 0;
@@ -1135,10 +1127,8 @@ impl Ragdolls {
         &self.pw.world
     }
 
-    /// A slot built straight off two snapshots `dt` ms apart, the latest
-    /// first (each def bone's, then the base lerp bones'), over `base` (the
-    /// skeleton's base pose) under the entity at `origin` turned by `turn`:
-    /// what the capture's gate starts from.
+    /// A slot built straight off two snapshots `dt` ms apart, the latest first (each def bone's,
+    /// then the base lerp bones'), over the skeleton's base pose `base`.
     #[cfg(any(test, feature = "testing"))]
     pub fn start_from(
         &mut self,

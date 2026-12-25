@@ -71,9 +71,8 @@ pub fn reorder(order: &mut [usize], seed: &mut u32) {
     }
 }
 
-/// The two Jacobian halves' dot with `v[b1]` and `v[b2]`, IW's sum: each
-/// three-term dot stored, added to the running sum and stored again,
-/// linear block before angular (`multiply_J`, 0x5b79f0; the diagonal at
+/// The two Jacobian halves' dot with `v[b1]` and `v[b2]`, IW's sum: each three-term dot stored,
+/// added and stored again, linear block before angular (`multiply_J`, 0x5b79f0; the diagonal at
 /// 0x5b80db).
 fn row_dot(a: [V3; 4], v: [[V3; 2]; 2], two: bool) -> f32 {
     let b1 = v[0];

@@ -17,10 +17,7 @@ fn spectator_flies_forward_at_spectator_speed() {
     assert!(ps.velocity.y > 350.0 && ps.velocity.x.abs() < 1e-3);
 }
 
-/// `PM_FlyMove` wishes along the full view and scales by
-/// `PM_CmdScale`: looking down flies down, half a key flies at half
-/// speed, and no key leaves the velocity alone, a -0 included
-/// (docs/protocol-1.1.md, "Spectator").
+/// docs/protocol-1.1.md, "Spectator". No key leaves a -0 in the velocity too.
 #[test]
 fn spectator_flies_along_the_view_at_the_key_s_speed() {
     let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
@@ -49,11 +46,8 @@ fn spectator_flies_along_the_view_at_the_key_s_speed() {
     assert_eq!(ps.velocity.z.to_bits(), 0x8000_0000);
 }
 
-/// The lean bits fly a spectator with no key down 512 (right) and up
-/// 256 (left), and down 256 with both. Retail's ramp under both, from
-/// `--probe-edge lean-fly` on mp_carentan (docs/protocol-1.1.md,
-/// "Spectator"): the cmd times it sent and the `velocity[2]` bits of the
-/// three snapshots that followed, from 0.9565565 at rest.
+/// Retail's ramp under both bits, from `--probe-edge lean-fly` (docs/protocol-1.1.md, "Spectator"):
+/// the cmd times it sent and the `velocity[2]` bits of the three snapshots after.
 #[test]
 fn spectator_lean_bits_fly_down_512_and_up_256() {
     use crate::net::msg::{WBUTTON_LEAN_LEFT, WBUTTON_LEAN_RIGHT};
@@ -102,10 +96,7 @@ fn spectator_rises_with_upmove_and_stops_on_friction() {
     assert!(ps.velocity.length() < 1.0, "friction must stop the fly");
 }
 
-/// A spectator flies in its own 16-unit hull and stops on a wall, with
-/// its centre 8.125 short of the face; a ledge under its hull it steps
-/// onto, in the air, and announces the step (docs/protocol-1.1.md,
-/// "Spectator").
+/// The 16-unit hull's centre stops 8.125 short of the face (docs/protocol-1.1.md, "Spectator").
 #[test]
 fn a_spectator_stops_on_a_wall_and_steps_onto_a_ledge() {
     let wall = (

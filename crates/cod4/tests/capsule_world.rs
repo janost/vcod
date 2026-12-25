@@ -15,11 +15,8 @@ fn crash() -> Option<(Map, ClipMap)> {
     Some((map, clip))
 }
 
-/// Every face of mp_crash's brushes with edges winds (0x5998e0) on its
-/// plane and clockwise seen from outside, but the few whose corners fall
-/// within a unit of each other (178 of 54109): the fan's `(w0, w2, w1)`
-/// then runs counterclockwise round the outward normal, as the triangle
-/// collider's edge planes need.
+/// 0x5998e0. The few exceptions have corners within a unit of each other. The triangle collider's
+/// edge planes need the order.
 #[test]
 fn crashs_brush_windings_run_clockwise_from_outside() {
     let Some((_, clip)) = crash() else { return };
@@ -50,12 +47,8 @@ fn crashs_brush_windings_run_clockwise_from_outside() {
     assert_eq!((faces, empty), (54109, 178));
 }
 
-/// A level capsule laid half a unit under the trace's floor under each of
-/// mp_crash's `mp_tdm_spawn`s: wherever the floor under its length is one
-/// flat plane, both ends of its segment meet it straight up, 0.375 deep
-/// over a brush (the trace stops its 0.125 skin over one) and 0.5 over
-/// terrain. Terrain a tenth of a unit under a floor brush (by spawn
-/// (1504, 512)) adds its own contacts, its triangles' normals.
+/// 0.375 deep over a brush, as the trace stops its 0.125 skin over one, 0.5 over terrain. Terrain
+/// just under a floor brush adds its triangles' normals.
 #[test]
 fn a_capsule_on_crashs_floors_takes_their_normal() {
     let Some((map, clip)) = crash() else { return };

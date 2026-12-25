@@ -1,10 +1,6 @@
-//! Pins the indexed-triangle trace kernels (`clipmap/mesh4.rs`) and the
-//! terrain border arm on real 1.7 clip maps: point and capsule sweeps at
-//! every 16th collision triangle's face, past its edges and onto its
-//! corners, sideways capsules at its borders' tops, and capsule position
-//! tests beside the face (`docs/research/cod4-collision.md` 2, 3). Each
-//! map's digest folds every result's fraction, normal, flags and
-//! material bit for bit, so a rewrite of the kernels that moves any of
+//! Pins the indexed-triangle trace kernels (`clipmap/mesh4.rs`) and the terrain border arm on real
+//! 1.7 clip maps (`docs/research/cod4-collision.md` 2, 3). Each map's digest folds every result's
+//! fraction, normal, flags and material bit for bit, so a rewrite of the kernels that moves any of
 //! them by a last bit fails here. `--nocapture` prints the counts.
 
 use glam::Vec3;
@@ -152,9 +148,7 @@ fn pin(clip: &ClipMap) -> Pin {
             trace(&mut p, at, at, SMALL_MINS, SMALL_MAXS, MASK_PLAYERSOLID);
         }
     }
-    // Sideways capsules at every 4th border, toward its wall, at heights
-    // that put the top beside the straight part, at either sphere and
-    // clear of both.
+    // At heights that put the top beside the straight part, at either sphere and clear of both.
     for b in w.borders.iter().step_by(4) {
         let [a, bb, cc] = b.dist_eq;
         let wall = Vec3::new(a, bb, 0.0);
@@ -189,14 +183,9 @@ fn pin(clip: &ClipMap) -> Pin {
     p
 }
 
-/// Each map's digest under 1.7's float model: `CM_Trace`'s set-up, the
-/// brush kernel and the triangle arm's capsule kernels keep what
-/// `cod4_lnxded` keeps on the x87 stack (cod4-collision.md 2, 3), which
-/// the walk replay matches bit for bit (cod4-pmove.md 15.1); the tree
-/// walk splits with the box's radius, the border arm, the border sphere
-/// and the position test are the server's (2, 3, 3.1, 3.3: its brushes
-/// culled on strict bounds), and the edge kernel, the border sphere's ends
-/// and its corner answer at the server's 64 bits (3.2).
+/// Each map's digest under 1.7's float model (cod4-collision.md 2, 3): what `cod4_lnxded` keeps on
+/// the x87 stack stays unrounded, the edge kernel and the border sphere at its 64 bits (3.2). The
+/// walk replay matches the model bit for bit (cod4-pmove.md 15.1).
 const PINS: [(&str, u64); 3] = [
     ("mp_crash", 0x5651_7253_0dad_49e9),
     ("mp_backlot", 0x926b_f528_be67_3ef9),

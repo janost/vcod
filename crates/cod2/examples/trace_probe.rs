@@ -1,12 +1,9 @@
-//! Writes the gsc gametype behind `tests/fixtures/traces/<map>.txt`: a fixed
-//! set of segments and spawn placements for the retail CoD2 server to trace
-//! with `bulletTrace`, `physicsTrace` and `placeSpawnPoint`, every float
-//! printed as its bits (`docs/research/cod2-d3dbsp-format.md`, "The trace
-//! A/B"). Needs `COD2_DIR`.
+//! Writes the gsc gametype behind `tests/fixtures/traces/<map>.txt`: segments and spawn placements
+//! for the retail CoD2 server to trace, every float printed as its bits
+//! (`docs/research/cod2-d3dbsp-format.md`, "The trace A/B"). Needs `COD2_DIR`. `--spawns-only`
+//! traces nothing.
 //!
-//!   cargo run -p vcod-cod2 --example trace_probe -- mp_toujane > probe_trace.gsc
-//!
-//! `--spawns-only` places the map's spawn points and traces nothing.
+//! cargo run -p vcod-cod2 --example trace_probe -- mp_toujane > probe_trace.gsc
 
 use std::fmt::Write as _;
 

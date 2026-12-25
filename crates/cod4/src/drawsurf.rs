@@ -48,11 +48,9 @@ pub struct MaterialOrder {
     pub table: Vec<(u32, [f32; 4])>,
 }
 
-/// A pass's pixel constants as 0x64cbf0 compares them: past the
-/// per-primitive and per-object arguments and those of a type below 5,
-/// the code constants' indices (type 5), then (0x64cb30) the material's
-/// named constants (type 6, looked up by hash) and the literals (type 7)
-/// by destination register, a later one after an earlier on a tie.
+/// A pass's pixel constants as 0x64cbf0 compares them, past the per-primitive and per-object ones:
+/// the code constants (type 5), then (0x64cb30) the material's by name hash (type 6) and the
+/// literals (type 7) by register, the later one after on a tie.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PixelConsts {
     pub code: Vec<u16>,
@@ -154,7 +152,6 @@ impl MaterialOrder {
         !self.techset.is_empty()
     }
 
-    /// The technique set's keys off `t` (in `a`'s techniques).
     pub fn set_techset(&mut self, a: &Assets, t: &TechSet) {
         let tech = |slot: usize| Some(&a.techniques[(*t.techniques.get(slot)?)?.index()]);
         let (lit, emissive) = (tech(TECH_LIT), tech(TECH_EMISSIVE));
@@ -177,12 +174,8 @@ impl MaterialOrder {
         self.techset = crate::map::stub_name(&t.name).to_owned();
     }
 
-    /// 0x621250's order: lit first, then (lit) sort key and lightmapped
-    /// first or (unlit) emissive first and sort key; the prepass key,
-    /// depth writers first, the pixel shader's name, the vertex shader's,
-    /// the technique set's and the material's; between the two shader
-    /// names the pixel constants (0x621200), for a lit material only when
-    /// it writes depth.
+    /// 0x621250's order. Between the two shader names come the pixel constants (0x621200), for a
+    /// lit material only when it writes depth.
     pub fn compare(&self, o: &MaterialOrder) -> Ordering {
         o.lit
             .cmp(&self.lit)
@@ -222,12 +215,9 @@ pub fn ranks(orders: &[MaterialOrder]) -> Vec<u32> {
     rank
 }
 
-/// Which of the lit stage's lists a soup is drawn from: the world's
-/// surfaces, the static models', the brush models' (scene entities). The
-/// lit stage merges its lists 0..2 (iw3mp.exe 0x5fa2a6) through 0x63cce0,
-/// which emits each primary sort key's run from every list in list order;
-/// that the lists are these three in this order is INFERRED
-/// (cod4-world.md 12.3).
+/// The lit stage's lists of soups, which it merges as lists 0..2 (iw3mp.exe 0x5fa2a6) through
+/// 0x63cce0: each primary sort key's run from every list in list order. That the lists are these
+/// three in this order is not measured (cod4-world.md 12.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum List {
     World,
@@ -235,13 +225,9 @@ pub enum List {
     BrushModel,
 }
 
-/// One soup's place in the lit list as a key that sorts as 1.7 draws:
-/// the material's primary sort key, then the list, then within the world
-/// the surface's index (the zone's surfaces are stored in
-/// `R_CompareSurfaces`' order, 0x5ff060), within the other two the draw-surf
-/// key's own fields below the sort key: primary light, material order,
-/// `customIndex`, reflection probe, then `id` (`objectId`, the static
-/// model or surface).
+/// One soup's place in the lit list: the material's primary sort key, the list, then in the world
+/// the surface's index (stored in `R_CompareSurfaces`' order, 0x5ff060), in the other two the
+/// draw-surf key's fields below the sort key; `id` is its `objectId`, the static model or surface.
 pub fn soup_key(
     list: List,
     sort_key: u8,
@@ -270,7 +256,6 @@ pub fn soup_key(
 mod tests {
     use super::*;
 
-    /// A NaN literal sorts after every number, so the order stays total.
     #[test]
     fn a_nan_literal_keeps_the_order_total() {
         let c = |v: f32| PixelConsts {
@@ -283,8 +268,6 @@ mod tests {
         assert_eq!(c(-0.0).cmp(&c(0.0)), Ordering::Equal);
     }
 
-    /// A soup key sorts by sort key, then list, then (world) surface or
-    /// (the other lists) primary light ahead of the material.
     #[test]
     fn soup_keys_sort_by_sort_key_list_then_light() {
         let world = |sk, id| soup_key(List::World, sk, 9, 900, true, 7, id);

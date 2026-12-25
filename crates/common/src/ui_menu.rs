@@ -1,9 +1,6 @@
-//! The front end's menu files: `ui_mp/*.menu` and `ui/*.menu`, the full
-//! `menuDef` / `itemDef` grammar the UI module reads, as far as the main menu
-//! the server browser and the options screens use it
-//! (docs/research/cod11-front-end.md): rects, colours, styles, text
-//! placement and the item scripts. [`crate::menu`] holds the tokenizer and
-//! the item cvar test.
+//! The front end's menu files, `ui_mp/*.menu` and `ui/*.menu`: the full `menuDef` / `itemDef`
+//! grammar the UI module reads, as far as the stock menus use it
+//! (docs/research/cod11-front-end.md). [`crate::menu`] holds the tokenizer and the item cvar test.
 
 use crate::asset_source::{Asset, AssetKind, AssetSource};
 use crate::game::Game;
@@ -280,9 +277,8 @@ pub fn parse_menu_file(text: &str, include: &dyn Fn(&str) -> Option<String>) -> 
     parse_menu_file_in(Game::Cod1, "menu", text, include)
 }
 
-/// [`parse_menu_file`] in `game`'s grammar. CoD2's renames each `cvar`
-/// keyword `dvar` (read onto the same fields), gives `rect` two optional
-/// alignment numbers and adds keywords vcod skips by their arguments
+/// [`parse_menu_file`] in `game`'s grammar. CoD2's renames each `cvar` keyword `dvar`, gives `rect`
+/// two optional alignment numbers and adds keywords vcod skips by their arguments
 /// (docs/research/cod2-fonts-menus.md, section 2).
 pub fn parse_menu_file_in(
     game: Game,
@@ -314,10 +310,9 @@ pub fn parse_menu_file_in(
     file
 }
 
-/// The menu list `path`'s (`ui_mp/menus.txt`) file names in order, as `UI_LoadMenus`
-/// (`ui_mp_x86.dll` 0x400085b0) reads a menu list: tokens up to the first
-/// bare `}`, each `loadMenu { ... }` block naming one or more files, other
-/// tokens skipped (docs/research/cod11-front-end.md, section 1).
+/// The files a menu list (`ui_mp/menus.txt`) names, as `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0)
+/// reads it: tokens up to the first bare `}`, each `loadMenu { ... }` block naming one or more,
+/// others skipped (docs/research/cod11-front-end.md, section 1).
 pub fn menu_list(path: &str, text: &str) -> Vec<String> {
     let tokens = expand(path, text, &|_| None);
     let mut files = Vec::new();
@@ -355,13 +350,9 @@ pub struct GameType {
     pub name: String,
 }
 
-/// `UI_LoadGameTypes` (`ui_mp_x86.dll` 0x4000cf80): every
-/// `maps/mp/gametypes/*.gsc` whose name does not start with `_`, at most 31
-/// (the join list's 32 slots hold "All" first), each named by the first
-/// token of its `.txt` (docs/research/cod11-front-end.md, "The game type
-/// filter"), in `FS_GetFileList`'s search-path order ([`Pk3Fs::file_list`]).
-///
-/// [`Pk3Fs::file_list`]: crate::pk3::Pk3Fs::file_list
+/// `UI_LoadGameTypes` (`ui_mp_x86.dll` 0x4000cf80; docs/research/cod11-front-end.md, "The game type
+/// filter"): every `maps/mp/gametypes/*.gsc` whose name does not start with `_`, at most 31, named
+/// by the first token of its `.txt`, in [`crate::pk3::Pk3Fs::file_list`]'s order.
 pub fn game_types(fs: &crate::pk3::Pk3Fs) -> Vec<GameType> {
     const DIR: &str = "maps/mp/gametypes/";
     const MAX: usize = 31;
@@ -414,11 +405,9 @@ const LANGUAGES: [&str; 14] = [
     "leet",
 ];
 
-/// The path the UI tries before a menu file's own (`ui_mp_x86.dll`
-/// 0x400084f7..0x40008566 for a list's files, 0x400083d6 for a script
-/// menu): `<dir>/<language>/<file>` when `cl_language` reads non-zero
-/// through `atoi`, else none. English is 0, so stock installs never try it
-/// (docs/research/cod11-front-end.md, section 1).
+/// The path the UI tries before a menu file's own, `<dir>/<language>/<file>` (`ui_mp_x86.dll`
+/// 0x400084f7..0x40008566 for a list's files, 0x400083d6 for a script menu). `None` for English,
+/// language 0 (docs/research/cod11-front-end.md, section 1).
 pub fn localized_menu_path(path: &str, cl_language: &str) -> Option<String> {
     let index = language_index(cl_language);
     if index == 0 {
@@ -445,13 +434,9 @@ fn language_name(index: i32) -> &'static str {
         .unwrap_or(&LANGUAGES[0])
 }
 
-/// The language check (CoDMP.exe 0x4a9b10, run at start-up, `FS_Restart`
-/// and `vid_restart`): how many languages a `localized_<language>_*` pak
-/// carries, and the `cl_language` it forces when the chosen language's
-/// strings do not load: the first such language in table order whose do,
-/// else English (`"0"`). `None` keeps the value. A table loads when
-/// `localizedstrings/<language>/` holds a `.str` (0x4a9d00; front-end doc
-/// 1).
+/// The language check (CoDMP.exe 0x4a9b10, 0x4a9d00; front-end doc 1): how many languages a
+/// `localized_<language>_*` pak carries, and the `cl_language` it forces when the chosen one's
+/// strings do not load: the first in table order whose do, else English. `None` keeps the value.
 pub fn check_language(fs: &crate::pk3::Pk3Fs, cl_language: &str) -> (usize, Option<String>) {
     let flagged: Vec<usize> = (0..LANGUAGES.len())
         .filter(|&i| {
@@ -995,9 +980,8 @@ mod cod2 {
         }
     }
 
-    /// CoD2's `ITEM_TYPE_*` onto vcod's: 0..12 are CoD1's, its bind (14)
-    /// is CoD1's 13, its file name field (16) an edit field
-    /// ([`super::UiItem::file_name_only`]), its upper-case field (18)
+    /// CoD2's `ITEM_TYPE_*` onto vcod's: 0..12 are CoD1's, the bind (14) CoD1's 13, the file name
+    /// field (16) an edit field ([`super::UiItem::file_name_only`]), the upper-case field (18)
     /// CoD1's 15, the rest `100 +` their number.
     pub(super) fn item_type(t: i32) -> i32 {
         match t {
@@ -1010,10 +994,8 @@ mod cod2 {
     }
 }
 
-/// A script's commands: the token stream split on `;`. Retail splits by
-/// each command's argument count instead, so a missing `;` is fine there;
-/// [`script_commands`] handles that case by starting a new command at any
-/// known command word.
+/// Splits on `;`, and before any known command word: retail splits by each command's argument
+/// count, so a missing `;` is fine there.
 pub fn script_commands(script: &[String]) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
     let mut cur: Vec<String> = Vec::new();
@@ -1263,9 +1245,6 @@ mod tests {
         assert_eq!(cod1.menus[0].align, [0, 0]);
     }
 
-    /// Every stock CoD2 MP menu parses with no keyword its tables lack:
-    /// the files `ui_mp/menus.txt`, `ingame.txt` and `hud.txt` load and
-    /// every other `ui_mp/` menu (the script menus).
     #[test]
     fn stock_cod2_menus_parse_without_errors() {
         use crate::asset_source::AssetSource;
@@ -1470,8 +1449,6 @@ mod tests {
         );
     }
 
-    /// An English install: one language, and a `cl_language` naming one
-    /// with no strings falls back to English.
     #[test]
     fn the_language_check_falls_back_to_a_language_with_strings() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1566,8 +1543,7 @@ mod tests {
         );
     }
 
-    /// Every stock script menu parses into one menu of its file's name whose
-    /// scripts answer the server, through an item's action or an `execKey`.
+    /// Through an item's action or an `execKey`.
     #[test]
     fn every_stock_script_menu_answers_the_server() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1601,8 +1577,7 @@ mod tests {
         assert!(checked >= 15, "{checked}");
     }
 
-    /// Every unknown keyword names its menu: a long name over many of them
-    /// must not multiply.
+    /// A long name over many unknown keywords must not multiply.
     #[test]
     fn a_menu_keeps_a_bounded_error_list() {
         let text = format!(

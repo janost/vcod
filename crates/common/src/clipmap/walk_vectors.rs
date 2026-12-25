@@ -45,7 +45,6 @@ impl Tokens<'_> {
     fn vec(&mut self) -> Vec3 {
         Vec3::new(self.float(), self.float(), self.float())
     }
-    /// A section's tag and count.
     fn section(&mut self, tag: &str) -> usize {
         assert_eq!(self.next(), tag);
         self.int()
@@ -230,8 +229,6 @@ fn cases() -> Vec<Case> {
         .collect()
 }
 
-/// Every case leaves the trace the server's position test leaves at its
-/// 64 bits, through its leaves, brushes and triangles.
 #[test]
 fn the_servers_position_walk_answers_as_cod4_lnxded() {
     let (mut brush, mut tri, mut clear) = (0, 0, 0);
@@ -250,8 +247,6 @@ fn the_servers_position_walk_answers_as_cod4_lnxded() {
     );
 }
 
-/// CoD2's walk in its place parts from some: the vectors tell the two
-/// apart.
 #[test]
 fn cod2s_position_walk_parts_from_the_servers() {
     let parted = cases()
@@ -265,8 +260,6 @@ fn cod2s_position_walk_parts_from_the_servers() {
 /// its position walk (`pcull`), run likewise on generated nodes.
 const CULLS: &str = include_str!("../../../cod4/tests/fixtures/clip/cull-1.7-server.txt");
 
-/// Each node is culled or let through as the server's walk does at its 64
-/// bits.
 #[test]
 fn the_servers_cull_answers_as_cod4_lnxded() {
     // Any map: the cull reads the sweep alone.
@@ -419,7 +412,6 @@ fn leaf_cases() -> Vec<LeafCase> {
     out
 }
 
-/// Every case lists the leaves, in order, that the client's walk lists.
 #[test]
 fn the_clients_leaf_list_answers_as_iw3mp() {
     let cases = leaf_cases();
@@ -429,8 +421,6 @@ fn the_clients_leaf_list_answers_as_iw3mp() {
     assert!(cases.len() >= 150, "{} cases", cases.len());
 }
 
-/// CoD2's list and the server's in its place part from some: the vectors
-/// tell the three apart.
 #[test]
 fn cod2s_and_the_servers_leaf_lists_part_from_the_clients() {
     let parted = |floats| {

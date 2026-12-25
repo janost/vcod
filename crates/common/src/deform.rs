@@ -1,10 +1,8 @@
-//! The load-time half of the sprite deforms (CoDMP.exe 0x514080 autosprite,
-//! 0x514330 autosprite2; docs/research/cod11-shader-scripts.md section 8).
-//! Retail rebuilds each quad on the CPU every frame from the view axes. vcod
-//! moves everything view-independent to load: the quad's centre and size go
-//! into the vertex, and `vs_stage` (client shader.wgsl) finishes the quad on
-//! the GPU. `autosprite_corner` and `autosprite2_corner` are the CPU mirrors
-//! of that vertex-shader step, for the tests.
+//! The load-time half of the sprite deforms (CoDMP.exe 0x514080 autosprite, 0x514330 autosprite2;
+//! docs/research/cod11-shader-scripts.md section 8). Retail rebuilds each quad on the CPU every
+//! frame; here its centre and size go into the vertex at load and `vs_stage` (client shader.wgsl)
+//! finishes it on the GPU. `autosprite_corner` and `autosprite2_corner` are the tests' CPU copies
+//! of that step.
 
 use crate::mapworld::DrawVert;
 use glam::Vec3;
@@ -20,12 +18,9 @@ const STAMP_ST: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
 /// The stamp's two triangles.
 const STAMP_INDICES: [u32; 6] = [0, 1, 3, 3, 1, 2];
 
-/// Rewrites every four vertices as one autosprite quad: position the
-/// four's centre, uv the stamp corner, `lm_uv[0]` the half-width, colour
-/// the first vertex's (retail stamps that colour on all four). Returns the
-/// stamp indices for the quads, offset by `base`. A trailing partial quad
-/// is left untouched and gets no indices; retail warns "Autosprite shader
-/// %s had odd vertex count" there.
+/// Rewrites every four vertices as one autosprite quad: position the four's centre, uv the stamp
+/// corner, `lm_uv[0]` the half-width, colour the first vertex's. Returns the quads' indices, offset
+/// by `base`. A trailing partial quad gets none; retail warns there.
 pub fn encode_autosprite(verts: &mut [DrawVert], base: u32) -> Vec<u32> {
     let quads = verts.len() / 4;
     let mut out = Vec::with_capacity(quads * 6);
@@ -51,15 +46,9 @@ pub fn autosprite_corner(v: &DrawVert, left: Vec3, up: Vec3) -> Vec3 {
     Vec3::from(v.pos) + left * ((1.0 - 2.0 * v.uv[0]) * r) + up * ((1.0 - 2.0 * v.uv[1]) * r)
 }
 
-/// Rewrites each quad (six indices, two triangles, relative to `base`) for
-/// autosprite2. The two shortest of the six triangle edges are the quad's
-/// ends; each end's vertices move to its midpoint, take the axis between
-/// the two midpoints as their normal and their signed half end-length in
-/// `lm_uv[0]`. Retail keeps the indices and picks each vertex's side from
-/// the edge's direction in the index list; vcod picks the side that puts
-/// the vertex back where it was when the quad is seen face on, which keeps
-/// the texture unmirrored the same way. A quad whose two shortest edges
-/// share a vertex is not a ribbon and is left alone.
+/// Rewrites each quad (six indices, relative to `base`) for autosprite2. The two shortest edges are
+/// the ribbon's ends: their vertices move to the midpoints, with the axis as normal and the signed
+/// half width in `lm_uv[0]`. If the two share a vertex, the quad is left alone.
 pub fn encode_autosprite2(verts: &mut [DrawVert], indices: &[u32], base: u32) {
     for tri2 in indices.as_chunks::<6>().0 {
         let local = tri2.map(|i| i.wrapping_sub(base) as usize);

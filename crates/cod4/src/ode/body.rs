@@ -26,8 +26,7 @@ pub struct AutoDisable {
     pub idle_steps: i32,
 }
 
-/// One entry of a body's joint list (`dxJointNode`): the joint and the body
-/// at its other end.
+/// An entry of a body's joint list (`dxJointNode`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Node {
     pub joint: JointId,

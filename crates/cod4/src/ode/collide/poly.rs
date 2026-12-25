@@ -25,13 +25,9 @@ fn meet(a: V3, b: V3, (n, d): Plane) -> Option<V3> {
     }))
 }
 
-/// 0x597800: the polygon cut to `n . p <= d` in place (a point is out when
-/// `d < n . p`, NaN included: the `fcompp` at 0x597854 sets C0 unordered),
-/// its count; 0, the points left, when none is in. The last vertex in
-/// before the cut and the first in after it (`exit`, `entry`) bound the run
-/// out: one vertex out becomes its two meets, its neighbours' first; a
-/// longer run its ends' meets with the vertices between dropped
-/// (0x597440). A meet whose edge lies along the plane leaves its vertex.
+/// 0x597800: the polygon cut to `n . p <= d` in place (a NaN is out: the `fcompp` at 0x597854 sets
+/// C0 unordered) and its count, 0 when none is in. One vertex out becomes its two meets, a longer
+/// run its ends' meets (0x597440). A meet whose edge lies along the plane leaves its vertex.
 pub fn clip(p: &mut Vec<V3>, plane: Plane) -> usize {
     let len = p.len();
     if len == 0 {
@@ -95,8 +91,6 @@ pub fn clip(p: &mut Vec<V3>, plane: Plane) -> usize {
 mod tests {
     use super::clip;
 
-    /// One corner of a square past the plane `x + y <= 3`: a corner goes in
-    /// after it, and the two take the meets on its edges.
     #[test]
     fn a_clip_past_one_corner_puts_a_corner_in() {
         let mut p = vec![
@@ -118,8 +112,6 @@ mod tests {
         );
     }
 
-    /// Two corners past `x <= 1`: each moves onto the plane along its edge
-    /// to the corner kept beside it.
     #[test]
     fn a_clip_past_two_corners_moves_them_onto_the_plane() {
         let mut p = vec![

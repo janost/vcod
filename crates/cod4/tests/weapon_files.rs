@@ -1,14 +1,9 @@
-//! Every stock `weapons/mp/*` file of the install's iwds read through the
-//! 1.7 loader's field table (`vcod_cod4::weapon_file`) against the
-//! `common_mp` zone's compiled weapon of the same name: every number,
-//! string, sound alias, model and material the struct carries must match, which
-//! proves the table, the name tables and the post-load steps. A
-//! millisecond field (type 7) is computed both ways off the file's
-//! seconds: the zone must hold the compiler's product truncated unstored,
-//! the loader 1.7's runtime one, stored as a float first, so a field reads
-//! one over the zone's exactly where the arithmetic says
-//! (cod4-fastfile.md, "Weapon files"); the inverse sight times follow
-//! each side's own stored ms. Passes vacuously without `$COD4_DIR`.
+//! Every stock `weapons/mp/*` file of the install's iwds read through the 1.7 loader's field table
+//! (`vcod_cod4::weapon_file`) equals the `common_mp` zone's compiled weapon of the same name. A
+//! millisecond field (type 7) is computed both ways off the file's seconds: the zone holds the
+//! compiler's product truncated unstored, the loader 1.7's stored as a float first, so a field
+//! reads one over the zone's exactly where the arithmetic says (cod4-fastfile.md, "Weapon files").
+//! Vacuous without `$COD4_DIR`.
 
 use std::collections::BTreeMap;
 use vcod_cod4::source::Cod4Source;

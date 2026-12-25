@@ -1,16 +1,8 @@
-//! The mantle: `Mantle_Check` (0x80de088), `Mantle_CheckLedge` (0x80dd65a),
-//! `Mantle_Move` (0x80de260), `Mantle_CapView` (0x80de47a) and
-//! `Mantle_IsWeaponInactive` (0x80de5d4) of `cod2_lnxded`, with the root
-//! motion of the `mp_mantle_*` anims they step the body along
-//! (docs/research/cod2-movement.md 9).
-//!
-//! `Mantle_Move` also picks the body's legs and torso anim (the mantle
-//! movetypes of [`super::anim`]) when the step has an anim table.
-//!
-//! The anims are the engine's `PLAYER_MANTLE` set (`Mantle_CreateAnims`
-//! 0x80ddaa4), loaded once per process off the paks ([`anims`]) and handed
-//! to pmove through [`Rules::mantle_anims`](super::Rules); without them no
-//! mantle starts.
+//! The mantle of `cod2_lnxded` (docs/research/cod2-movement.md 9): `Mantle_Check` (0x80de088),
+//! `Mantle_CheckLedge` (0x80dd65a), `Mantle_Move` (0x80de260), `Mantle_CapView` (0x80de47a) and
+//! `Mantle_IsWeaponInactive` (0x80de5d4), stepped along the root motion of the `PLAYER_MANTLE`
+//! anims (`Mantle_CreateAnims` 0x80ddaa4, [`anims`]). Without them in
+//! [`Rules::mantle_anims`](super::Rules) no mantle starts.
 
 use std::sync::Mutex;
 use vcod_common::asset_source::AssetSource;
@@ -30,9 +22,8 @@ use vcod_common::mantle::{
     CROUCH_TOP, LEDGE_FLOOR, LEDGE_HEIGHTS, LEDGE_REACH, MIN_NORMAL_LEN, OVER_LOW, OVER_REACH,
     RAD_TO_DEG, add, row, sub,
 };
-// The shared scalars' addresses: `LEDGE_FLOOR` rodata 0x81535a4,
-// `MIN_NORMAL_LEN` 0x8153814, `RAD_TO_DEG` 0x8153818, `DEG_TO_RAD` 0x814d140,
-// `OVER_REACH` immediate 0x41f80000.
+// `LEDGE_FLOOR` rodata 0x81535a4, `MIN_NORMAL_LEN` 0x8153814, `RAD_TO_DEG` 0x8153818, `DEG_TO_RAD`
+// 0x814d140, `OVER_REACH` immediate 0x41f80000.
 
 /// rodata 0x81535a8: the flattest ledge normal.
 const LEDGE_MIN_NORMAL_Z: f32 = f32::from_bits(0x3f33_3333);
@@ -201,10 +192,8 @@ struct Results {
     flags: u32,
 }
 
-/// `Mantle_Check` (0x80de088): refused dead, mantling, crouched or prone
-/// (`eFlags` 0xc) or on the binoculars (weapon states 17..22); else a wall
-/// flagged `MANTLE_ON` or `MANTLE_OVER` ahead, and a ledge on it at 60, 40
-/// or 20 up.
+/// `Mantle_Check` (0x80de088): refused dead, mantling, crouched or prone (`eFlags` 0xc) or on the
+/// binoculars (weapon states 17..22); a ledge is tried at 60, 40 and 20 up.
 pub(crate) fn check(pm: &mut Pmove, pml: &Pml) {
     let Some(anims) = enabled(pm) else {
         return;
@@ -238,10 +227,9 @@ pub(crate) fn check(pm: &mut Pmove, pml: &Pml) {
     }
 }
 
-/// 0x80dddfe: a thin box (`mantle_check_radius`) swept flat along the view
-/// from inside the body to `mantle_check_range` past it, under
-/// `CONTENTS_MANTLE`. Returns the surface flags and the wall's inward
-/// normal, flat.
+/// 0x80dddfe: a thin box (`mantle_check_radius`) swept flat along the view to `mantle_check_range`
+/// past the body, under `CONTENTS_MANTLE`. Returns the surface flags and the wall's inward normal,
+/// flat.
 fn find_surface(pm: &mut Pmove, forward: Vec3) -> Option<(u32, Vec3)> {
     let ps = &*pm.ps;
     let r = pm.rules.mantle_check_radius;
@@ -270,10 +258,9 @@ fn find_surface(pm: &mut Pmove, forward: Vec3) -> Option<(u32, Vec3)> {
     Some((t.surface_flags, normal))
 }
 
-/// `Mantle_CheckLedge` (0x80dd65a) at `height` over the body: a box pushed
-/// 16 into the wall clear, a floor under it within 18 of the feet no
-/// steeper than 0.7, and room to crouch there. Sets the hint; with the jump
-/// key held, starts the mantle.
+/// `Mantle_CheckLedge` (0x80dd65a) at `height` over the body: a box pushed 16 into the wall clear,
+/// a floor within 18 under it no steeper than 0.7, room to crouch there. Sets the hint; the jump
+/// key held starts the mantle.
 fn check_ledge(pm: &mut Pmove, anims: &MantleAnims, res: &mut Results, height: f32) -> bool {
     let r = pm.ps.maxs.x;
     let mins = Vec3::new(-r, -r, 0.0);
@@ -382,10 +369,8 @@ fn start_mantle(pm: &mut Pmove, anims: &MantleAnims, res: &Results) {
     ps.e_flags |= ef::MANTLE;
 }
 
-/// `Mantle_Move` (0x80de260): the timer steps by the frame, the body by the
-/// anims' offset over it, the velocity is that offset over the frame; at
-/// the end `pm_flags` 4 goes, and where the body can stand, `eFlags`
-/// 0x4000 with `EV_STANCE_FORCE_STAND`.
+/// `Mantle_Move` (0x80de260): the velocity is the anims' offset over the frame. At the end
+/// `pm_flags` 4 goes, and where the body can stand, `eFlags` 0x4000 with `EV_STANCE_FORCE_STAND`.
 pub(crate) fn mantle_move(pm: &mut Pmove, pml: &Pml) {
     let Some(anims) = enabled(pm) else {
         return;
@@ -481,8 +466,6 @@ mod tests {
         assert_eq!(dense.abs_delta(0.75), Vec3::new(2.0, 0.0, 0.0));
     }
 
-    /// A wire playerstate mid-mantle with a timer at either end of i32 and a
-    /// huge mantle yaw steps without a panic or a hang (SEC-027, SEC-043).
     #[test]
     fn a_hostile_mantle_state_steps() {
         use crate::net::PlayerState2;
@@ -531,8 +514,6 @@ mod tests {
         }
     }
 
-    /// A negative or NaN fraction (a wire timer under 0) takes the first
-    /// key, never key -1 (SEC-027).
     #[test]
     fn a_negative_fraction_takes_the_first_key() {
         let dense = clip(
@@ -545,9 +526,7 @@ mod tests {
         }
     }
 
-    /// Two search paths whose `mp_mantle_up_57` differ give two sets of
-    /// clips in one process; the same files give the same set back. Needs
-    /// `COD2_DIR`.
+    /// Needs `COD2_DIR`.
     #[test]
     fn each_search_path_gets_its_own_clips() {
         let (Some(stock), Some(mut modded)) = (
@@ -574,9 +553,7 @@ mod tests {
         assert!(std::ptr::eq(anims(&stock).unwrap(), a));
     }
 
-    /// `Mantle_CreateAnims`' load check (0x80ddaa4): every up anim ends
-    /// (16, 0, its row's height) along, every over anim (31, 0, -18), within
-    /// a unit. Needs `COD2_DIR`.
+    /// `Mantle_CreateAnims`' load check (0x80ddaa4): the travel within a unit. Needs `COD2_DIR`.
     #[test]
     fn the_stock_anims_pass_the_engines_load_check() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

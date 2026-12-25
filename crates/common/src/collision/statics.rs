@@ -148,11 +148,9 @@ impl CollisionWorld {
         h.finish()
     }
 
-    /// The static models' pass of a locational trace, after the world:
-    /// each placement the segment reaches, nearest first, walks its
-    /// surfaces with the segment moved into its frame (`cod_lnxded`
-    /// 0x8051984). The surface gate reads the fraction the world and the
-    /// models before it left (combat doc 2.7.2).
+    /// The static models' pass of a locational trace, after the world: each placement the segment
+    /// reaches, nearest first (`cod_lnxded` 0x8051984). The surface gate reads the fraction the
+    /// world and the models before it left (combat doc 2.7.2).
     pub(super) fn clip_statics(&self, sw: &TraceInput, trace: &mut Trace) {
         if self.models_root != u32::MAX {
             self.static_node(self.models_root, sw, trace);
@@ -186,10 +184,9 @@ impl CollisionWorld {
         self.static_node(far, sw, trace);
     }
 
-    /// One placement's surface walk. `SV_Trace` clips the static models
-    /// after the world and before the entities, each pass taking only a
-    /// nearer fraction, so a static model wins a tie with a submodel and
-    /// loses one with model 0 (bsp-ibsp59-format.md, "The leaf walk").
+    /// `SV_Trace` clips the static models after the world and before the entities, each taking only
+    /// a nearer fraction, so a static model wins a tie with a submodel and loses one with model 0
+    /// (bsp-ibsp59-format.md, "The leaf walk").
     fn clip_static(&self, p: usize, sw: &TraceInput, trace: &mut Trace) {
         let s = &self.statics[p];
         let (start, end) = (

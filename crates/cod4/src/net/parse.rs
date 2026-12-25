@@ -20,10 +20,8 @@ use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::configstring::ConfigstringJoin;
 use vcod_common::net::huffman::Huffman as Cod1Huffman;
 
-/// `MsgWriter` wants a CoD1 tree for `finish`, which these writers never
-/// call (1.7's code is [`Huffman`]); built once, as it costs tens of
-/// milliseconds, so a client builds it with the gamestate (`Conn`'s
-/// `new_gamestate`), not in the first frame's send.
+/// `MsgWriter` wants a CoD1 tree for `finish`, which these writers never call. Built once, as it
+/// costs tens of milliseconds: with the gamestate, not in the first frame's send.
 pub static UNUSED_HUFF: std::sync::LazyLock<Cod1Huffman> =
     std::sync::LazyLock::new(Cod1Huffman::new);
 
@@ -37,9 +35,9 @@ pub const SVC_EOF: u8 = 7;
 /// CoD4x 21's client config (`SV_WriteClientConfigInfo` 0x1234e2,
 /// cod4x-protocol.md 11).
 pub const SVC_CLIENT_CONFIG: u8 = 11;
-/// `SV_SetConfigstring` (0x8173e54) refuses an index above 0x989 (the
-/// compare at 0x8173e60, `SV_SetConfigstring: bad index` at 0x82320d4),
-/// and `SV_SendClientGameState`'s loops stop at 0x98a. VERIFIED.
+/// `SV_SetConfigstring` (0x8173e54) refuses an index above 0x989 (0x8173e60,
+/// `SV_SetConfigstring: bad index` at 0x82320d4), and `SV_SendClientGameState`'s loops stop at
+/// 0x98a.
 pub const MAX_CONFIGSTRINGS: u32 = 2442;
 pub const CS_SYSTEMINFO: u16 = 1;
 pub const CS_MAPCENTER: u16 = 12;
@@ -53,12 +51,9 @@ const PARSE_RING_REACH: i32 = 0x780;
 /// the 128-command reliable ring.
 const KEPT_SERVER_COMMANDS: i32 = 256;
 
-/// What a parse fails with when `CL_ParseServerMessage` would mark the
-/// message overflowed (`iw3mp.exe` 0x474874..0x474881): a read past its
-/// end, an unknown op, a delta base the ring does not hold.
-/// `CL_PacketEvent` then rolls the message's acknowledges back
-/// (cod4-handshake.md 10, "An illegible message rolls back"). Context on
-/// the error, so `err.downcast_ref::<Illegible>()` finds it.
+/// The context on an error where `CL_ParseServerMessage` would mark the message overflowed
+/// (`iw3mp.exe` 0x474874..0x474881): a read past its end, an unknown op, a lost delta base.
+/// `CL_PacketEvent` then rolls the acknowledges back (cod4-handshake.md 10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Illegible;
 
@@ -109,7 +104,6 @@ impl ClientConfig {
     }
 }
 
-/// One gamestate op in wire order.
 #[derive(Clone, Debug)]
 pub enum GamestateOp {
     /// One `svc_configstring`: its slots and strings as sent.
@@ -184,7 +178,6 @@ impl Gamestate {
             .collect()
     }
 
-    /// A key of the systeminfo string (`sv_serverid`).
     pub fn systeminfo(&self, key: &str) -> Option<String> {
         let s = self.text(CS_SYSTEMINFO);
         vcod_common::net::info_value_for_key(&s, key).map(str::to_string)
@@ -368,10 +361,9 @@ impl Client {
         self.shed_count + self.snapshots.len()
     }
 
-    /// Drops all but the newest `keep` snapshots (at least
-    /// `PACKET_BACKUP`, which a delta can reach) and returns how many went:
-    /// every index into [`Self::snapshots`] moves down by that. A live
-    /// connection sheds; a capture keeps its every snapshot.
+    /// Drops all but the newest `keep` snapshots, at least `PACKET_BACKUP`, which a delta can
+    /// reach, and returns how many went: every index into [`Self::snapshots`] moves down by that. A
+    /// capture sheds none.
     pub fn shed(&mut self, keep: usize) -> usize {
         let keep = keep.max(PACKET_BACKUP);
         let n = self.snapshots.len().saturating_sub(keep);
@@ -399,17 +391,14 @@ impl Client {
         self.server_command(self.server_command_sequence)
     }
 
-    /// Text of server command `seq`, `""` before any.
+    /// `""` before any.
     pub fn server_command(&self, seq: i32) -> &[u8] {
         self.server_commands.get(&seq).map_or(&[], Vec::as_slice)
     }
 
-    /// Walks one message's block (the bytes past the plain
-    /// `reliableAcknowledge`, unscrambled) as `CL_ParseServerMessage` does.
-    /// A message retail marks overflowed fails with [`Illegible`] in its
-    /// chain: one read past its end, an unknown op, or a delta base the
-    /// ring does not hold. So does one retail would take but no server
-    /// writes: numbers that do not rise, or a second snapshot.
+    /// One message's block (the bytes past the plain `reliableAcknowledge`, unscrambled) as
+    /// `CL_ParseServerMessage` walks it. What retail marks overflowed fails with [`Illegible`] in
+    /// its chain; so does what no server writes: numbers that do not rise, or a second snapshot.
     pub fn parse(&mut self, sequence: u32, block: &[u8]) -> Result<Parsed> {
         let plain = self.huff.decompress(block);
         let mut r = MsgReader::from_plain(plain);
@@ -514,9 +503,8 @@ impl Client {
         let server_time = Msec::from_raw(r.read_long());
         let delta = r.read_byte() as i32;
         let snap_flags = r.read_byte();
-        // Retail's wrapping `int` (iw3mp.exe 0x47378a): a demo's sequence
-        // is any word. A zero byte reads as -1, and a base of 0 or less
-        // takes the no-base arm (`jg` at 0x4737d1).
+        // Retail's wrapping `int` (iw3mp.exe 0x47378a). A zero byte reads as -1, and a base of 0 or
+        // less takes the no-base arm (`jg` at 0x4737d1).
         let num = if delta == 0 {
             -1
         } else {
@@ -634,10 +622,9 @@ impl Client {
         })
     }
 
-    /// The plain bytes of a message just parsed, `svc_EOF` included: the
-    /// ops of `parsed` written back from the states and wire choices they
-    /// recorded. Call it before the next message's parse, which may replace
-    /// the gamestate. Compressed with [`Self::huff`], it is the block.
+    /// The plain bytes of a message just parsed, `svc_EOF` included, off the states and wire
+    /// choices `parsed` recorded. Call it before the next message's parse, which may replace the
+    /// gamestate.
     pub fn write(&self, parsed: &Parsed) -> Result<Vec<u8>> {
         let mut w = MsgWriter::new(&UNUSED_HUFF);
         for op in &parsed.ops {
@@ -806,11 +793,9 @@ pub fn parse_gamestate(r: &mut MsgReader, dialect: Dialect) -> Result<Gamestate>
     Ok(gs)
 }
 
-/// `SV_SendClientGameState`'s body, after the server commands: each
-/// configstring's index explicit when it does not follow the last one or
-/// when its string is empty (the server writes an emptied default that
-/// way, INFERRED), then the baselines. CoD4x 21's as [`parse_gamestate`]
-/// reads it.
+/// `SV_SendClientGameState`'s body, after the server commands: a configstring's index is explicit
+/// when it does not follow the last one or when its string is empty, then the baselines. CoD4x 21's
+/// as [`parse_gamestate`] reads it.
 pub fn write_gamestate(w: &mut MsgWriter, gs: &Gamestate) {
     let x21 = gs.dialect == Dialect::X21;
     w.write_byte(SVC_GAMESTATE);
@@ -874,10 +859,7 @@ pub fn write_gamestate(w: &mut MsgWriter, gs: &Gamestate) {
 mod tests {
     use super::*;
 
-    /// A delta snapshot sent without origin (its playerstate's first bit
-    /// 0) takes origin, velocity, view, `bobCycle` and `movementDir` off
-    /// the archive row for its `commandTime`, as 1.7's reader does
-    /// (`iw3mp.exe` 0x507252; cod4-netfields.md 13), not the base's.
+    /// `iw3mp.exe` 0x507252 (cod4-netfields.md 13).
     #[test]
     fn a_playerstate_sent_without_origin_takes_the_archive_row() {
         use super::super::demo::Archive;
@@ -953,9 +935,7 @@ mod tests {
         assert_eq!(ps.word(ps_word!("commandTime")), 1050);
     }
 
-    /// CoD4x 21's table holds no defaults: a slot no string reached reads
-    /// empty where 1.7's reads its `constantConfigStrings` default, and a
-    /// `d` reaches slots past 2441.
+    /// 1.7's table reads its `constantConfigStrings` default for a slot no string reached.
     #[test]
     fn an_x21_table_has_no_defaults_and_4883_slots() {
         let mut c = Client::with_dialect(Dialect::X21);
@@ -978,8 +958,6 @@ mod tests {
         assert_eq!(c.gamestate.as_ref().unwrap().configstring(4882), b"z");
     }
 
-    /// A long connection keeps a bounded window of server commands, and a
-    /// `d` past the configstring table changes nothing.
     #[test]
     fn server_commands_and_configstrings_stay_bounded() {
         let mut c = Client::new();
@@ -1045,9 +1023,7 @@ mod tests {
         w.write_bits(0, 1);
     }
 
-    /// Entity and client numbers rise through a snapshot, clients stay
-    /// under 64 and a message holds one snapshot; anything else is
-    /// illegible, so no message grows past its lists' bounds.
+    /// Else a message could grow past its lists' bounds.
     #[test]
     fn a_snapshot_that_repeats_itself_is_illegible() {
         let parse = |snapshots: &[(&[u32], &[u32])]| {

@@ -125,6 +125,27 @@ snapshot after its `setviewpos` (47550) with the weapon half: 275 rows,
 event ring, `ammo`, `ammoclip`, `eFlags` 0x40) exact on all 275, free and
 resynced. VERIFIED (the gate).
 
+- What each `ps.weaponstate` (ps +0xec) means, read off where 1.7 stores it.
+  VERIFIED (the instructions). The timer switch at 0x80636c4 jumps through
+  27 slots (rodata 0x820e524).
+
+| State | Stored | With |
+|---|---|---|
+| 6 | 0x806362c | `EV_RECHAMBER_WEAPON` |
+| 8, 10 | 0x8061597, 0x8061694 | the trigger cuts a segmented reload |
+| 9 | 0x806132d | `EV_RELOAD_START` |
+| 11 | 0x8063e76 | `EV_RELOAD_END` |
+| 12 | 0x806350c | `EV_MELEE_SWIPE` |
+| 13 | 0x8063f16 | `EV_FIRE_MELEE` |
+| 15 | 0x806491e | after `EV_SWITCH_OFFHAND` |
+| 16 | 0x8063bd5 | at `iHoldFireTime` |
+| 17 | 0x8064b81 | at `iFireTime` |
+| 18 | 0x8063c2a | the pin's timer ran out, the fuse is set; held while both cmds hold the offhand keys |
+| 19 | 0x8063ce3 | after `EV_USE_OFFHAND` |
+| 20 | 0x8063a9e | after 19 |
+| 22, 23 | 0x806313f, 0x8063d52 | the sprint |
+| 24 | 0x8064d1b | the sprint's way out |
+
 ### 2.1 The fire clock
 
 From `PM_Weapon` (0x8062df0, `PM_Weapon_WeaponTimeAdjust` inlined) and

@@ -463,8 +463,8 @@ surface, as on CoD2. INFERRED.
 - The prone test is inlined at 0x8058f20 and also built alone at
   0x8056a7e: a prone body passes, one off the ground fails, else
   `BG_CheckProneValid` with the box's half width, height 30, the view's
-  yaw and the feet 50 behind (immediate 0x42480000 at 0x8058f56).
-  VERIFIED (the immediates); the order is INFERRED.
+  yaw and the feet 50 behind (immediate 0x42480000 at 0x8058f56 and
+  0x80566ea). VERIFIED (the immediates); the order is INFERRED.
 - `BG_CheckProneValid` is 0x8054fa2 behind a forwarding wrapper at
   0x8055ad8, INFERRED off its callers and constants. Its arguments, in
   order: the entity, the origin, the half width, the height, the yaw, the
@@ -507,10 +507,10 @@ surface, as on CoD2. INFERRED.
   only if the 45-feet fit passes at the view and at the heading. The turned
   fit (`BG_CheckProneTurned`, inlined at 0x8057944 and 0x8057c28) blends
   the heading back toward the view by `turn / 240` (0x820debc) and the feet
-  between 45 (0x820dec0) and 50 (0x8209670). A body still off the view
-  that does not fit drags the view a degree a step; then the yaw cap and
-  the 45-degree torso pitch cap (0x820dec0, -45 at 0x820dec8) push their
-  overshoot into `delta_angles`. A refusal sets 0x1000 and eases a turn
+  between 45 (0x820dec0) and 50 (0x8209670, read at 0x8057982). A body
+  still off the view that does not fit drags the view a degree a step; then
+  the yaw cap and the 45-degree torso pitch cap (0x820dec0, -45 at
+  0x820dec8) push their overshoot into `delta_angles`. A refusal sets 0x1000 and eases a turn
   of a degree or less back by 0.98 (0x820dec4). VERIFIED (the constants);
   the order is INFERRED. The pitch cap's view goes through an inline
   `AngleNormalize180` of the kept sum (0x8057dd2). VERIFIED.

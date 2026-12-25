@@ -1,9 +1,7 @@
-//! The border takes (cod4-collision.md 3.4, 3.6): 400 retail
-//! `playerPhysicsTrace` sweeps over mp_crash's terrain each, aimed at the
-//! triangle arm's face, edge and corner, the border arm and its border
-//! sphere, replayed through the server's trace (`cod4_lnxded`) and the
-//! client's (`iw3mp.exe`'s listen server). `COD4_DIR` unset passes
-//! vacuously.
+//! The border takes (cod4-collision.md 3.4, 3.6): retail `playerPhysicsTrace` sweeps over
+//! mp_crash's terrain, aimed at the triangle arm's face, edge and corner, the border arm and its
+//! border sphere, replayed through the server's trace (`cod4_lnxded`) and the client's
+//! (`iw3mp.exe`'s listen server). Vacuous without `COD4_DIR`.
 
 use glam::Vec3;
 use vcod_cod4::collision::ClipMap;
@@ -77,9 +75,8 @@ fn replay(take: &str, trace: impl Fn(&ClipMap, Vec3, Vec3) -> ClipTrace) {
     );
 }
 
-/// Each sweep's fraction, normal, flags, contents and surface flags are
-/// retail's to the bit, and so is the point the builtin returns, `start +
-/// (end - start) f` rounded once (0x80c1ecb..0x80c1ef8).
+/// The point is what the builtin returns, `start + (end - start) f` rounded once
+/// (0x80c1ecb..0x80c1ef8).
 #[test]
 fn the_border_takes_sweeps_trace_as_retails() {
     replay(TAKE, |clip, s, e| {

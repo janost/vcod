@@ -45,9 +45,8 @@ pub struct ConfigstringJoin {
 }
 
 impl ConfigstringJoin {
-    /// The slot and the text a server command completes. `None` for any
-    /// other command, a piece before the last, a `y` or `z` of a slot no
-    /// `x` opened, and a join past retail's 8192-byte buffer.
+    /// The slot and the text a server command completes. `None` for a piece before the last, a `y`
+    /// or `z` no `x` opened, and a join past retail's 8192-byte buffer.
     pub fn feed(&mut self, cmd: &[u8]) -> Option<(usize, Vec<u8>)> {
         let (&[letter @ (b'd' | b'x' | b'y' | b'z'), b' '], rest) = cmd.split_first_chunk()? else {
             return None;

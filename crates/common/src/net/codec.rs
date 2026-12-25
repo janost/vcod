@@ -1,32 +1,20 @@
 //! Contains routines ported from the RTCW-MP GPL source, Copyright (C) 1999-2010 id Software LLC, a ZeniMax Media company.
 //! See NOTICE.
 //!
-//! The engine-neutral message codec: the bit reader and writer and the
-//! table-driven delta field codec every game's netfield tables run through.
-//! Ported from RTCW-MP `qcommon/msg.c` and corrected against cod_lnxded 1.1d
-//! and cod2_lnxded 1.3. Wire layout: `docs/protocol-1.1.md`, "The
-//! message-block model" and "Delta field encoding"; CoD2's field codes:
-//! docs/research/cod2-protocol.md 5.2.
-//!
-//! The body is block-decompressed up front and read as plain bytes with two
-//! cursors, `readcount` for whole bytes and `bit` for bit fields, as `msg_t`
-//! does. A raw byte read in the middle of a run of bit fields lands after the
-//! byte those bits are still filling.
-//!
-//! A game's tables are `&[NetField]`; what a field's `bits` means is
-//! [`NetField`]'s doc, and the one rule that differs between games, whether
-//! a negative width sign-extends, is the [`FieldCodec`] the caller reads
-//! with. Nothing here knows a game's numbering.
+//! The bit reader and writer and the table-driven delta field codec of CoD1 and CoD2. Ported from
+//! RTCW-MP `qcommon/msg.c`, corrected against cod_lnxded 1.1d and cod2_lnxded 1.3
+//! (`docs/protocol-1.1.md`, "The message-block model" and "Delta field encoding";
+//! docs/research/cod2-protocol.md 5.2). Two cursors as in `msg_t`, `readcount` for whole bytes and
+//! `bit` for bit fields: a raw byte read in the middle of a bit run lands after the byte those bits
+//! still fill.
 
 use super::huffman::{Huffman, add_bit, get_bit};
 use std::borrow::Cow;
 
 const MAX_STRING_CHARS: usize = 1024;
 
-/// What [`MsgWriter::write_string`] puts on the wire for `s`, the NUL
-/// aside: the first 1023 bytes (one char each), each over 127 as `.` ("get
-/// rid of 0xff chars, because old clients don't like them"). A netchan ring
-/// keeps this copy so its key walks the bytes the peer read.
+/// What [`MsgWriter::write_string`] puts on the wire, the NUL aside: the first 1023 bytes, each
+/// over 127 as `.`. A netchan ring keeps this copy, so its key walks the bytes the peer read.
 pub fn wire_string(s: &str) -> Cow<'_, str> {
     if s.is_ascii() {
         return Cow::Borrowed(&s[..s.len().min(MAX_STRING_CHARS - 1)]);
@@ -38,11 +26,9 @@ pub fn wire_string(s: &str) -> Cow<'_, str> {
         .into()
 }
 
-/// What a CoD1 client's `MSG_ReadBigString` returns for
-/// [`MsgWriter::write_string`] of `cmd`: [`wire_string`] with `%` read as
-/// `.` (CoDMP.exe 0x444e00, docs/protocol-1.1.md divergence 14). The server
-/// rings a server command in this form, so the usercmd key and the client
-/// op scramble hash what the client hashes.
+/// [`wire_string`] with `%` read as `.`, as a CoD1 client's `MSG_ReadBigString` returns it
+/// (CoDMP.exe 0x444e00, docs/protocol-1.1.md divergence 14). The server rings its commands in this
+/// form: the usercmd key and the client op scramble hash it.
 pub fn client_read_string(cmd: &str) -> Cow<'_, str> {
     match wire_string(cmd) {
         Cow::Borrowed(t) if !t.contains('%') => Cow::Borrowed(t),
@@ -57,18 +43,9 @@ pub(crate) const FLOAT_INT_BIAS: i32 = 1 << (FLOAT_INT_BITS - 1);
 /// (cod2_lnxded `MSG_ReadDeltaField` 0x8069960).
 const FLOAT10_INT_BITS: i32 = 10;
 
-/// One netfield, as retail's `netField_t` `{name, offset, bits}`. `bits`
-/// is the table's own code, kept verbatim:
-///
-/// - `0`: a float. Behind the zero flag, a 13-bit biased integer or the raw
-///   32 bits ([`read_field_value`]).
-/// - [`ANGLE_BITS`] (-100): a 16-bit angle.
-/// - [`FLOAT10_BITS`] (-99): a float with a 10-bit integral form (CoD2).
-/// - any other: an integer `|bits|` wide, `|bits| & 7` loose bits then whole
-///   bytes. A negative width is unsigned on CoD1 and sign-extends on CoD2
-///   ([`FieldCodec`]).
-///
-/// `offset` is the engine struct offset, used only as a stable identity.
+/// One `netField_t`. `bits` is the table's own code: 0 a float, [`ANGLE_BITS`], [`FLOAT10_BITS`],
+/// else an integer `|bits|` wide, `|bits| & 7` loose bits before the whole bytes, a negative width
+/// as [`FieldCodec`] says. `offset` is the engine's, used only as a stable identity.
 #[derive(Clone, Copy, Debug)]
 pub struct NetField {
     pub name: &'static str,
@@ -76,25 +53,21 @@ pub struct NetField {
     pub bits: i32,
 }
 
-/// A 16-bit angle field: a zero flag, then a short of `deg * 65536 / 360`
-/// truncated toward zero (coduo_lnxded 0x8080815, cod2_lnxded 0x8069960).
-/// Decoded, it holds the f32 bit pattern of the degrees, as a float field
-/// does.
+/// A 16-bit angle: a zero flag, then a short of `deg * 65536 / 360` truncated toward zero
+/// (coduo_lnxded 0x8080815, cod2_lnxded 0x8069960). Decoded, it holds the degrees' f32 bits.
 pub const ANGLE_BITS: i32 = -100;
 
-/// CoD2's small float: a zero flag, then a bit: clear, a 10-bit integer
-/// biased by 0x200 (an integral float in [-512, 511]); set, the raw 32 bits
-/// (cod2_lnxded `MSG_ReadDeltaField` 0x8069960; cod2-protocol.md 5.2). No
-/// CoD1 table uses it. Decoded, it holds the f32 bit pattern.
+/// CoD2's small float: a zero flag, then a bit: clear, a 10-bit integer biased by 0x200; set, the
+/// raw 32 bits (cod2_lnxded `MSG_ReadDeltaField` 0x8069960; cod2-protocol.md 5.2). Decoded, it
+/// holds the f32 bits.
 pub const FLOAT10_BITS: i32 = -99;
 
 /// The rule that differs between games' field codecs: how an integer field
 /// with a negative width reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldCodec {
-    /// CoD1 reads a negative width as a plain unsigned width (cod_lnxded
-    /// 0x807c904); CoD2 sign-extends from bit `|bits| - 1` (cod2_lnxded
-    /// 0x8069960, the `| -1 << bits` after the read).
+    /// A negative width: unsigned on CoD1 (cod_lnxded 0x807c904), sign-extended from bit
+    /// `|bits| - 1` on CoD2 (cod2_lnxded 0x8069960).
     pub signed_widths: bool,
 }
 
@@ -113,9 +86,8 @@ impl FieldCodec {
         sign_extend(v as u32, width, self.signed_widths && bits < 0)
     }
 
-    /// One delta field (cod_lnxded 0x807c904, cod2_lnxded 0x8069960): the
-    /// change bit, then [`Self::read_field_value`]. The entity, client,
-    /// objective and hud element codec.
+    /// One delta field (cod_lnxded 0x807c904, cod2_lnxded 0x8069960): the change bit, then
+    /// [`Self::read_field_value`].
     pub fn read_delta_field(self, r: &mut MsgReader, from_val: i32, bits: i32) -> i32 {
         if r.read_bits(1) == 0 {
             return from_val;
@@ -137,18 +109,13 @@ impl FieldCodec {
         }
     }
 
-    /// The playerState's field value past its change bit (cod_lnxded
-    /// 0x807e2f0, coduo_lnxded 0x8082826, cod2_lnxded 0x806aaca): floats and
-    /// integers carry no zero flag; an angle is [`ANGLE_BITS`]' as anywhere.
+    /// A playerState field past its change bit (cod_lnxded 0x807e2f0, coduo_lnxded 0x8082826,
+    /// cod2_lnxded 0x806aaca): floats and integers carry no zero flag.
     pub fn read_ps_value(self, r: &mut MsgReader, from_val: i32, bits: i32) -> i32 {
         if bits == 0 {
             let v = read_ps_float(r);
-            // The change bit says the C saw two different ints, but this codec
-            // has no zero flag, so a `-0.0` comes back `+0.0` and would
-            // re-encode as unchanged. Keep the sign the entity codec keeps
-            // (docs/protocol-1.1.md, "PlayerState delta"). The integral path
-            // is exact for everything else, so `v == base` can only mean the
-            // two zeroes; the guard says so rather than trusting it.
+            // No zero flag here, so a changed 0 from a 0 base can only be `-0.0`; as `+0.0` it
+            // would re-encode as unchanged (docs/protocol-1.1.md, "PlayerState delta").
             if v == 0 && from_val == 0 {
                 (-0f32).to_bits() as i32
             } else {
@@ -162,12 +129,9 @@ impl FieldCodec {
         }
     }
 
-    /// A whole struct delta, `MSG_ReadDeltaStruct`'s shape (cod_lnxded
-    /// 0x807f758, cod2_lnxded 0x8069d4a) past whatever the caller read
-    /// before it: a remove bit, a no-change bit, an `lc` byte, then `lc`
-    /// fields of `table` (at most all of them), the rest kept from `from`.
-    /// `to` takes the struct unless it was removed; the `lc` comes back
-    /// as sent, for a caller that refuses one past the table.
+    /// `MSG_ReadDeltaStruct` (cod_lnxded 0x807f758, cod2_lnxded 0x8069d4a): a remove bit, a
+    /// no-change bit, an `lc` byte, then `lc` fields of `table`. `to` is not written on a remove;
+    /// the `lc` comes back as sent, so the caller can refuse one past the table.
     pub fn read_delta_struct<T: Word>(
         self,
         r: &mut MsgReader,
@@ -224,8 +188,7 @@ impl Word for u32 {
     }
 }
 
-/// Inverse of [`FieldCodec::read_delta_struct`]; `None` writes the remove
-/// bit. Slots compare as raw ints, as in the C.
+/// `None` writes the remove bit. Slots compare as raw ints, as in the C.
 pub fn write_delta_struct<T: Word>(
     w: &mut MsgWriter,
     table: &[NetField],
@@ -255,8 +218,7 @@ pub fn write_delta_struct<T: Word>(
     }
 }
 
-/// Inverse of [`FieldCodec::read_delta_field`]. The writer masks to the
-/// width, so it needs no [`FieldCodec`].
+/// The writer masks to the width, so it needs no [`FieldCodec`].
 pub fn write_delta_field(w: &mut MsgWriter, from_val: i32, to_val: i32, bits: i32) {
     if from_val == to_val {
         w.write_bits(0, 1);
@@ -275,7 +237,6 @@ pub fn write_delta_field(w: &mut MsgWriter, from_val: i32, to_val: i32, bits: i3
     }
 }
 
-/// Inverse of [`FieldCodec::read_ps_value`], past the change bit.
 pub fn write_ps_value(w: &mut MsgWriter, v: i32, bits: i32) {
     if bits == 0 {
         write_ps_float(w, v);
@@ -286,12 +247,9 @@ pub fn write_ps_value(w: &mut MsgWriter, v: i32, bits: i32) {
     }
 }
 
-/// A packed integer the change bit (and for an entity the zero flag) says
-/// the sender's int held differently from the base and from 0, read back
-/// as the base or as 0 because the difference sat above the field's width:
-/// flip bits above the width until it differs, so the writer, which masks to
-/// the width, sends the same bits for it. A flip, not a set: a sign-extended
-/// value already has every bit above its width set.
+/// The change bit (and an entity's zero flag) says the sender's int differed above the field's
+/// width: flip bits there until it does, so the value re-encodes as changed. A flip, not a set: a
+/// sign-extended value has them all set.
 fn above_width(v: i32, from_val: i32, bits: i32, nonzero: bool) -> i32 {
     let width = bits.unsigned_abs();
     if width > 28 {
@@ -309,13 +267,9 @@ fn above_width(v: i32, from_val: i32, bits: i32, nonzero: bool) -> i32 {
 /// Degrees per unit of a 16-bit wire angle.
 const ANGLE_UNIT: f32 = 360.0 / 65536.0;
 
-/// [`ANGLE_BITS`]' reader (coduo_lnxded 0x8081850): a zero flag, then a raw
-/// short. The change bit says the sender's two floats differed, which two
-/// angles one short apart need not after quantizing; a value equal to the
-/// base is nudged off it in its last mantissa bit, which the writer still
-/// rounds to the same short, so a capture re-encodes byte for byte. A short
-/// of 0 behind a set zero flag (an angle under half a unit) decodes to the
-/// smallest float above zero for the same reason.
+/// [`ANGLE_BITS`]' reader (coduo_lnxded 0x8081850). Two different angles can share a short, so a
+/// value equal to the base is moved one mantissa bit, and a short of 0 behind a set zero flag reads
+/// the smallest float above zero: both re-encode as changed.
 pub(crate) fn read_angle_field(r: &mut MsgReader, from_val: i32) -> i32 {
     let v = if r.read_bits(1) == 0 {
         0
@@ -336,10 +290,8 @@ pub(crate) fn read_angle_field(r: &mut MsgReader, from_val: i32) -> i32 {
     }
 }
 
-/// Inverse of [`read_angle_field`]: `deg * 65536 / 360` truncated toward
-/// zero, the constant the f32 at coduo_lnxded 0x80e292c, stored under
-/// control word 0xc00 (0x8080815). A short the reader decoded comes back
-/// as itself: the f32 constant is a hair over 65536 / 360.
+/// Truncates toward zero (coduo_lnxded 0x8080815, control word 0xc00). The f32 constant (0x80e292c)
+/// is a hair over 65536 / 360, so a decoded short comes back as itself.
 pub(crate) fn write_angle_field(w: &mut MsgWriter, raw: i32) {
     let f = f32::from_bits(raw as u32);
     if f == 0.0 {
@@ -351,10 +303,9 @@ pub(crate) fn write_angle_field(w: &mut MsgWriter, raw: i32) {
     w.write_short(units as u16 as i16);
 }
 
-/// Zero flag, then an `int_bits` biased integer or the raw 32 bits. A clear
-/// zero flag from a `+0.0` base means the sender held `-0.0` (the C compares
-/// slots as ints); keeping it lets a writer round-trip a capture byte for
-/// byte. docs/protocol-1.1.md, "Entity delta".
+/// Zero flag, then an `int_bits` biased integer or the raw 32 bits. A clear zero flag from a `+0.0`
+/// base means the sender held `-0.0`: the C compares slots as ints (docs/protocol-1.1.md, "Entity
+/// delta").
 fn read_float_field(r: &mut MsgReader, from_val: i32, int_bits: i32) -> i32 {
     if r.read_bits(1) == 0 {
         return if from_val == 0 {
@@ -400,8 +351,7 @@ fn read_ps_float(r: &mut MsgReader) -> i32 {
     }
 }
 
-/// Inverse of [`read_ps_float`]: integral selector unless out of the biased
-/// 13-bit range.
+/// The integral selector unless out of the biased 13-bit range.
 fn write_ps_float(w: &mut MsgWriter, raw: i32) {
     let f = f32::from_bits(raw as u32);
     let trunc = f as i32;
@@ -480,9 +430,8 @@ impl MsgReader {
         sign_extend(value, width, bits < 0)
     }
 
-    /// The delta codec's inlined bit read (cod_lnxded 0x807c904): `bits & 7`
-    /// loose bits, then whole bytes off `readcount`. Differs from
-    /// [`Self::read_bits`] at `bits >= 8`; never swap one for the other.
+    /// The delta codec's inlined bit read (cod_lnxded 0x807c904): `bits & 7` loose bits, then whole
+    /// bytes off `readcount`. Differs from [`Self::read_bits`] at `bits >= 8`: never swap them.
     pub fn read_packed_bits(&mut self, bits: i32) -> i32 {
         debug_assert!(bits != 0 && (-32..=32).contains(&bits), "bad bits {bits}");
         if self.overflowed {
@@ -535,10 +484,9 @@ impl MsgReader {
         self.read_string_capped(BIG_INFO_STRING)
     }
 
-    /// The dedicated server's `MSG_ReadString` (cod_lnxded 0x807f320), what
-    /// a client command is read with: the client's byte map less the `%`
-    /// one (0x8083394). The netchan keys server-to-client traffic on this
-    /// copy, so a `%` mapped here desyncs a retail client that typed one.
+    /// The dedicated server's `MSG_ReadString` (cod_lnxded 0x807f320, map 0x8083394): `%` stays.
+    /// The netchan keys server-to-client traffic on this copy, so mapping it desyncs a retail
+    /// client that typed one.
     pub fn read_server_string(&mut self) -> String {
         let mut s = String::new();
         while s.len() < MAX_STRING_CHARS - 1 {
@@ -555,14 +503,9 @@ impl MsgReader {
         s
     }
 
-    /// CoD 1.1 maps `%` -> `.`, 0x92 -> `'` and every other byte over 127 ->
-    /// `.` in BOTH readers, unlike Q3/RTCW where the big reader keeps high
-    /// bytes. Faithfulness matters beyond display: the usercmd delta key
-    /// hashes the stored server-command string (`Com_HashKey` on raw bytes),
-    /// so a client keeping high bytes - worse, re-encoded as two-byte UTF-8 -
-    /// hashes differently from the server and every move it sends decodes as
-    /// garbage until an ASCII-only command rotates into the acked slot
-    /// (docs/protocol-1.1.md, divergence list).
+    /// In both readers `%` and every byte over 127 read as `.`, 0x92 as `'` (docs/protocol-1.1.md,
+    /// divergence list). The usercmd key hashes the stored string, so a client that keeps a high
+    /// byte sends moves the server cannot read.
     fn read_string_capped(&mut self, cap: usize) -> String {
         let mut s = String::new();
         let mut n = 0;
@@ -583,8 +526,7 @@ impl MsgReader {
         s
     }
 
-    /// CoD2's `MSG_ReadString` (Mac 0x1737fe) as bytes: read to the NUL, the
-    /// first 1023 kept, each through `I_CleanChar` (0x92 reads `'`); every
+    /// CoD2's `MSG_ReadString` (Mac 0x1737fe) as bytes, the first 1023 kept: 0x92 reads `'`, every
     /// other high byte survives, unlike CoD1's [`Self::read_string`].
     pub fn read_string_bytes(&mut self) -> Vec<u8> {
         self.read_clean_bytes(MAX_STRING_CHARS, false)
@@ -644,8 +586,7 @@ fn sign_extend(value: u32, width: usize, signed: bool) -> i32 {
     }
 }
 
-/// Mirror of [`MsgReader`]: assembled plain, block-compressed by
-/// [`Self::finish`].
+/// Assembled plain, block-compressed by [`Self::finish`].
 pub struct MsgWriter<'a> {
     huff: &'a Huffman,
     out: Vec<u8>,
@@ -667,7 +608,6 @@ impl<'a> MsgWriter<'a> {
         self.bit.max(self.out.len() * 8)
     }
 
-    /// Mirror of [`MsgReader::read_bits`].
     pub fn write_bits(&mut self, value: i32, bits: i32) {
         debug_assert!(bits != 0 && (-31..=32).contains(&bits), "bad bits {bits}");
         let width = (bits.unsigned_abs() as usize).min(32);
@@ -678,7 +618,6 @@ impl<'a> MsgWriter<'a> {
         }
     }
 
-    /// Mirror of [`MsgReader::read_packed_bits`].
     pub fn write_packed_bits(&mut self, value: i32, bits: i32) {
         debug_assert!(bits != 0 && (-32..=32).contains(&bits), "bad bits {bits}");
         let width = (bits.unsigned_abs() as usize).min(32);
@@ -829,7 +768,6 @@ mod tests {
         }
     }
 
-    /// A negative width sign-extends on CoD2 and reads unsigned on CoD1.
     #[test]
     fn negative_widths_sign_extend_only_on_cod2() {
         let h = Huffman::new();
@@ -862,7 +800,6 @@ mod tests {
         );
     }
 
-    /// The angle code is a zero flag and a short off the byte cursor.
     #[test]
     fn angle_reads_a_short() {
         let h = Huffman::new();
@@ -886,9 +823,6 @@ mod tests {
         }
     }
 
-    /// A struct of every code round-trips through the writer, and a value
-    /// read back equal to its base (a difference above the width) re-encodes
-    /// as the change it was, signed or not.
     #[test]
     fn struct_deltas_round_trip_on_both_codecs() {
         let h = Huffman::new();

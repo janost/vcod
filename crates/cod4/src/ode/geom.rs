@@ -82,11 +82,9 @@ impl Geom {
         }
     }
 
-    /// 0x5a9a20's box about the body, `-m..m` on each axis: a box's half
-    /// its least side (0x5a9a44, ties keep the earlier), a cylinder's
-    /// `min(r sqrt(1/2), +0x54)` (0x5a688b), a capsule's `r sqrt(1/2)`
-    /// unless `2 r + h` is less (0x5a68b7), a transform its inner geom's
-    /// (0x5aed10); a brush's [`brush_bounds`].
+    /// 0x5a9a20's box about the body, `-m..m` on each axis: `m` is half a box's least side
+    /// (0x5a9a44), a cylinder's `min(r sqrt(1/2), +0x54)` (0x5a688b), a capsule's `r sqrt(1/2)`
+    /// unless `2 r + h` is less (0x5a68b7), a transform's inner geom's (0x5aed10).
     pub fn bounds(&self) -> (V3, V3) {
         let m = match self {
             Geom::Box { sides } => {

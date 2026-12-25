@@ -18,9 +18,6 @@ fn zone(name: &str) -> Option<Assets> {
     Some(walk(z, WalkOptions { keep_bulk: true }).unwrap().assets)
 }
 
-/// mp_crash holds 516 dynamic entities in list 0: 498 clutter, 18
-/// destructible plates at 75 health, every one with a preset and a
-/// collision model, at a unit pose quaternion.
 #[test]
 fn mp_crash_dynents_load_with_their_presets_and_models() {
     let (Some(map), Some(common)) = (zone("mp_crash"), zone("common_mp")) else {
@@ -70,10 +67,6 @@ fn settle(d: &mut DynEnts, clip: &ClipMap, ms: i32) -> i32 {
     t
 }
 
-/// A frag's blast (`EV_GRENADE_EXPLODE`, `explosionRadius` 256) beside a
-/// cluster of mp_crash's clutter wakes at most 20 of them, flings them,
-/// and every one comes to rest again within 10 s, its centre of mass out
-/// of the world's solid and not fallen through the map.
 #[test]
 fn a_blast_flings_mp_crashs_clutter_and_it_settles() {
     let (Some(map), Some(common)) = (zone("mp_crash"), zone("common_mp")) else {
@@ -135,12 +128,8 @@ fn a_blast_flings_mp_crashs_clutter_and_it_settles() {
     }
 }
 
-/// mp_crash's props whose centre of mass starts inside world contents
-/// the bodies meet (`0x2806c91`): the pots in the item clip brush over
-/// their table (cod4-world.md 13.7). Each woken alone by a jolt straight
-/// up (`physicsJolt`'s direction) settles within 10 s on world 0's
-/// colliders, which push it out of the brush, and none falls through the
-/// map.
+/// The bodies meet contents `0x2806c91` (cod4-world.md 13.7). Each is woken alone by a jolt
+/// straight up (`physicsJolt`'s direction).
 #[test]
 fn mp_crashs_props_started_in_clip_wake_and_settle() {
     let (Some(map), Some(common)) = (zone("mp_crash"), zone("common_mp")) else {
@@ -183,9 +172,6 @@ fn mp_crashs_props_started_in_clip_wake_and_settle() {
     }
 }
 
-/// A round fired down onto one of mp_crash's soup cans meets its model,
-/// and throws it; two of a 40-damage weapon's rounds break a 75-health
-/// plate, which then neither draws nor meets a third.
 #[test]
 fn rounds_throw_mp_crashs_clutter_and_break_a_plate() {
     let (Some(map), Some(common)) = (zone("mp_crash"), zone("common_mp")) else {
@@ -226,8 +212,6 @@ fn rounds_throw_mp_crashs_clutter_and_break_a_plate() {
     assert!(!d.ents[plate].drawn && !d.ents[plate].live);
 }
 
-/// mp_broadcast's televisions (`com_tv1_screen`, 1 health) break on a
-/// round into their `destroyFx`, at their pose.
 #[test]
 fn a_round_breaks_a_television_into_its_effect() {
     let (Some(map), Some(common)) = (zone("mp_broadcast"), zone("common_mp")) else {

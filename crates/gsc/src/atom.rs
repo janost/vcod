@@ -1,29 +1,13 @@
-//! Interned script strings; `Atom` equality is a `u32` compare.
+//! Interned script strings (docs/research/cod11-gsc-language.md, "Atom identity and case folding").
+//! Identifiers fold case (`intern_folded`), string values and array keys do not (`intern_exact`);
+//! `resolve` returns the spelling interned first.
 //!
-//! Two entry points over one storage vector, because retail folds case for
-//! identifier-role names and not for string values or array keys.
-//! `intern_folded` dedups on the lowercased text, `intern_exact` on the
-//! exact text; both store the spelling they were given verbatim, and
-//! `resolve` returns it. Which role takes which, the measurements behind
-//! the split and the corpus counts are in
-//! docs/research/cod11-gsc-language.md, "Atom identity and case folding".
+//! Whichever entry point sees a folded key first owns it, and `fold_atom` maps any atom onto that
+//! owner. Event names arrive as case-preserved values, so `Op::WaitTill`, `Op::EndOn` and
+//! `Vm::notify` fold before matching, or a waiting thread hangs with nothing logged.
 //!
-//! The invariant everything else leans on: whichever entry point sees a
-//! folded key first owns it, so the two can never hand out different atoms
-//! for one identifier, and `fold_atom` maps any atom onto that owner. Event
-//! names reach the VM as case-preserved string values, so `Op::WaitTill`,
-//! `Op::EndOn` and `Vm::notify` fold before matching: if one stopped, a
-//! waiting thread would hang with nothing logged.
-//!
-//! A string the VM builds at run time (`s = s + "x"`) takes a *temporary*
-//! atom (`intern_temp`), which a sweep between frames frees once no script
-//! value names it (`Interner::sweep`, from `Vm::collect`). Every other
-//! atom is permanent: the compiler's, and every one the host interns or is
-//! handed. A temporary atom becomes permanent the moment it reaches the
-//! host (`Interner::pin`: a builtin's argument, an entity field write, a
-//! value read through `Cx`), so an `Atom` a host keeps in a Rust struct or
-//! keys a cache on never comes back as other text. The measurement behind
-//! it is in docs/research/cod2-gsc-diff.md 3.7.
+//! A string built at run time is temporary until the host sees it (`Interner::pin`); a sweep
+//! between frames frees it once no script value names it (cod2-gsc-diff.md 3.7).
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,7 +30,6 @@ enum Kind {
 }
 
 pub struct Interner {
-    /// [`Interner::id`].
     id: u64,
     /// Exact-text lookup, for string values and array keys.
     by_exact: FxHashMap<String, Atom>,
@@ -70,16 +53,12 @@ pub struct Interner {
     /// A vector renders as `(%g, %g, %g)`, CoD2's `SL_GetStringForVector`,
     /// not 1.1's two decimals (`value::format_number`).
     pub vectors_g: bool,
-    /// [`Interner::bytes`].
     bytes: usize,
-    /// [`Interner::memory`].
     memory: usize,
 }
 
-/// What an atom of `len` bytes takes, about: `text`, `folded` and both maps'
-/// keys each hold the text, and the slots, the map entries and the
-/// allocator's rounding take some 256 bytes (measured on 4.5 million short
-/// strings).
+/// About what an atom of `len` bytes takes: `text`, `folded` and both maps' keys each hold the
+/// text; the slots, the map entries and the allocator's rounding take some 256 bytes.
 fn atom_memory(len: usize) -> usize {
     len * 4 + 256
 }
@@ -88,7 +67,6 @@ fn atom_memory(len: usize) -> usize {
 /// before [`Interner::collect_due`] asks for the next.
 const COLLECT_FLOOR: usize = 1 << 20;
 
-/// The next [`Interner::id`].
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 impl Default for Interner {
@@ -134,10 +112,8 @@ impl Clone for Interner {
 }
 
 impl Interner {
-    /// This interner's own number, unique in the process: a host that
-    /// caches what it worked out per atom keys the cache on it, since an
-    /// atom only means one text within one interner, which never takes back
-    /// an atom the host was given.
+    /// Unique in the process: a host that caches what it worked out per atom keys the cache on it,
+    /// since an atom only means one text within one interner.
     pub fn id(&self) -> u64 {
         self.id
     }
@@ -163,10 +139,8 @@ impl Interner {
         a
     }
 
-    /// An atom for `s` by exact text, with the folded key claimed if
-    /// nothing holds it yet, so `intern_exact` and `intern_folded` can
-    /// never disagree about which atom a folded key resolves to, whichever
-    /// role saw the text first.
+    /// Claims the folded key if nothing holds it yet, so `intern_exact` and `intern_folded` never
+    /// disagree about which atom a folded key resolves to.
     fn new_exact(&mut self, s: &str, kind: Kind) -> Atom {
         let folded = s.to_ascii_lowercase();
         let owner = self.by_folded.get(&folded).copied();
@@ -252,10 +226,8 @@ impl Interner {
         &self.folded[a.0 as usize]
     }
 
-    /// The atom `intern_folded` would return for this atom's text. Every
-    /// spelling of one event name folds to the same atom through this, which
-    /// is what lets a `notify` reach a `waittill` that spelled the event
-    /// differently.
+    /// The atom that owns this atom's folded key. This lets a `notify` reach a `waittill` that
+    /// spelled the event differently.
     pub fn fold_atom(&self, a: Atom) -> Atom {
         self.canon[a.0 as usize]
     }
@@ -361,10 +333,8 @@ impl Interner {
 mod tests {
     use super::*;
 
-    /// Retail folds identifiers and field names but not string values:
-    /// `level.myField` and `level.myfield` are one field, while `"ABC"` and
-    /// `"abc"` are two distinct strings
-    /// (tests/fixtures/semantics/retail-captures.txt).
+    /// `level.myField` and `level.myfield` are one field on retail, `"ABC"` and `"abc"` two
+    /// strings.
     #[test]
     fn folding_is_per_role_not_global() {
         let mut i = Interner::default();
@@ -376,10 +346,6 @@ mod tests {
         assert_eq!(i.resolve(a), "MedFire");
     }
 
-    /// gsc identifiers, paths and event names are matched case-insensitively
-    /// by the engine, so two spellings of one key still intern to the same
-    /// atom in those roles. `resolve` does not fold, though: it returns
-    /// whichever spelling was interned first, verbatim.
     #[test]
     fn interning_folded_keeps_the_first_spelling() {
         let mut i = Interner::default();
@@ -398,9 +364,6 @@ mod tests {
         assert_eq!(i.resolve_folded(a), "main");
     }
 
-    /// The bridge the notify machinery runs on: an event name that reached
-    /// the VM as a case-preserving string value still folds onto the atom
-    /// every other spelling of it shares.
     #[test]
     fn fold_atom_maps_every_spelling_onto_one_atom() {
         let mut i = Interner::default();
@@ -414,8 +377,6 @@ mod tests {
         assert_eq!(i.fold_atom(once), once);
     }
 
-    /// Whichever role interns a spelling first owns the folded key, so the
-    /// two interns can never hand out different atoms for one identifier.
     #[test]
     fn an_exact_intern_claims_the_folded_key_it_is_the_first_spelling_of() {
         let mut i = Interner::default();
@@ -424,10 +385,7 @@ mod tests {
         assert_eq!(i.resolve(literal), "Panzerfaust");
     }
 
-    /// The mirror: a folded intern claims its own exact spelling, so a later
-    /// string literal with that exact text is the same atom rather than a
-    /// second atom holding identical text (which would make `==` on two
-    /// equal strings false).
+    /// A second atom with identical text would make `==` on two equal strings false.
     #[test]
     fn a_folded_intern_claims_its_own_exact_spelling() {
         let mut i = Interner::default();
@@ -436,9 +394,6 @@ mod tests {
         assert_ne!(i.intern_exact("medfire"), field);
     }
 
-    /// A sweep frees the temporary atoms nothing marked and their keys, and
-    /// keeps a pinned one, a marked one and the temporary atom owning a
-    /// marked one's folded key; a freed atom goes to the next intern.
     #[test]
     fn a_sweep_frees_only_unmarked_temporary_atoms() {
         let mut i = Interner::default();

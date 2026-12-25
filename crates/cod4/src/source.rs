@@ -1,9 +1,7 @@
-//! CoD4's [`AssetSource`]: the walked zones' pools in load order over the
-//! install's iwds. Files by path come from the zones' rawfiles, then the
-//! iwds (the iwds first under an `fs_game`); an image by name from a zone
-//! that carries its pixels, then `images/<name>.iwi` ([`Cod4Source::image`]).
-//! A zone's assets shadow those of zones with lower load flags
-//! ([`crate::install::zone_flags`]).
+//! CoD4's [`AssetSource`]: the walked zones' pools over the install's iwds. Files by path come from
+//! the zones' rawfiles, then the iwds (the iwds first under an `fs_game`); an image by name from a
+//! zone that carries its pixels, then `images/<name>.iwi`. A zone's assets shadow those of zones
+//! with lower load flags ([`crate::install::zone_flags`]).
 
 use crate::assets::Assets;
 use crate::image::{decode_iwi, decode_zone, has_pixels, iwi_path};
@@ -36,9 +34,7 @@ pub struct Cod4Source {
 }
 
 impl Cod4Source {
-    /// The install's `main/*.iwd`, the level's usermap and `fs_game`
-    /// directories' over them ([`Install::open_iwds`]),
-    /// with no zone yet. Opening the iwds reads the wavelet tables out of
+    /// Holds no zone yet. Opening the iwds ([`Install::open_iwds`]) reads the wavelet tables out of
     /// `iw3mp.exe` beside `main/`.
     pub fn open(install: &Install) -> Result<Self> {
         let iwds = install.open_iwds()?;
@@ -123,9 +119,8 @@ impl Cod4Source {
 }
 
 impl Cod4Source {
-    /// Material `name`'s colour map image (its 2D or colour texture, else
-    /// its first), by name, off the highest-priority zone that holds the
-    /// material with its textures: `$levelbriefing` names a map's loading
+    /// Material `name`'s colour map image (its 2D or colour texture, else its first), off the first
+    /// zone that holds the material with its textures: `$levelbriefing` names a map's loading
     /// screen out of its `_load` zone.
     pub fn material_image(&self, name: &str) -> Option<String> {
         self.zones().find_map(|z| {
@@ -153,7 +148,6 @@ impl Cod4Source {
     }
 }
 
-/// Where [`Cod4Source::image_origin`] found an image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageOrigin {
     Zone,

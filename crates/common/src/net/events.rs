@@ -8,9 +8,8 @@ use crate::net::msg::{EntityState, EsField, PsField};
 use crate::net::protocol::Cod1Wire;
 use crate::net::snapshot::Snapshot;
 
-/// `ET_EVENTS`, the base an event entity's `eType` is offset from. 12 on
-/// CoD 1.1 MP, not Q3's 13 (CoDExtended shared.h:445; section 1); 16 on
-/// United Offensive ([`Cod1Wire::et_events`]).
+/// `ET_EVENTS`: an event entity's `eType` minus this is its event. 12 on CoD 1.1 MP, not Q3's 13;
+/// 16 on United Offensive ([`Cod1Wire::et_events`]).
 pub const ET_EVENTS: i32 = 12;
 /// Slots in an entity's or the playerstate's event ring.
 pub const EVENT_RING: i32 = 4;
@@ -30,13 +29,11 @@ pub struct GameEvent {
     pub pos: [f32; 3],
     /// origin2. Zero on bullet-hit events, whose normal is in `parm`.
     pub dir: [f32; 3],
-    /// `es.scale` (offset 216, 8 bits): `EV_BULLET_HIT_*`'s reflected
-    /// direction and `EV_PLAY_FX_DIR`'s forward, each a byte dir (doc
-    /// sections 2 and 3). 0 on playerState events.
+    /// `es.scale`: a byte dir, `EV_BULLET_HIT_*`'s reflected direction or `EV_PLAY_FX_DIR`'s
+    /// forward (doc sections 2 and 3). 0 on playerState events.
     pub scale: i32,
-    /// `otherEntityNum`: the shooter on `EV_BULLET_HIT_*` (doc section 2),
-    /// the victim on `EV_OBITUARY` (docs/research/cod11-hud-protocol.md
-    /// section 1). u32::MAX on playerState events.
+    /// The shooter on `EV_BULLET_HIT_*` (doc section 2), the victim on `EV_OBITUARY`
+    /// (docs/research/cod11-hud-protocol.md section 1). u32::MAX on playerState events.
     pub other_entity_num: u32,
     /// `attackerEntityNum`: `EV_OBITUARY`'s attacker, 1022 (`ENTITYNUM_WORLD`)
     /// for a world kill (hud-protocol doc section 1). -1 on playerState events.
@@ -144,25 +141,16 @@ pub struct EventTracker {
     last_message: Option<u32>,
 }
 
-/// New events between `prev` and `cur`. `eventSequence` is 8 bits on the wire
-/// and wraps; a plain `cur > prev` would stop replaying after the first wrap.
-/// The ring size divides 256, so `seq & 3` stays aligned across a wrap.
-///
-/// The counter is incremented *after* the write (`G_AddEvent`,
-/// docs/research/cod11-combat.md section 7), so the events new in this frame
-/// sit at sequences `prev ..= cur - 1`, not `prev + 1 ..= cur`. Reading the
-/// latter is one slot high and drops the oldest of them: a death frame
-/// arriving as `eventSequence` 2 with `events` `[189, 155]` read as 155 and an
-/// empty slot, and `EV_DEATH` never reached a consumer.
+/// `eventSequence` is 8 bits and wraps; the ring size divides 256, so `seq & 3` survives that. The
+/// counter goes up after the write (`G_AddEvent`, docs/research/cod11-combat.md section 7): the new
+/// events sit at `prev ..= cur - 1`, not `prev + 1 ..= cur`.
 fn seq_diff(cur: i32, prev: i32) -> i32 {
     (cur - prev) & 0xff
 }
 
-/// Whether `CG_ResetEntity` starts this entity's ring over from 0, so an
-/// entity first seen with events on it plays them: a general entity, a
-/// missile, and a corpse while its fresh bit is up. Every other type starts
-/// from the sequence it arrives with (cod11-events-and-fx.md 1, "An entity
-/// that enters the snapshot").
+/// `CG_ResetEntity`: these start their ring over from 0 and play what is on it, every other type
+/// starts at the sequence it arrives with (cod11-events-and-fx.md 1, "An entity that enters the
+/// snapshot").
 fn replays_on_reset(etype: i32, eflags: i32) -> bool {
     match etype {
         ET_GENERAL | ET_MISSILE => true,
@@ -171,12 +159,9 @@ fn replays_on_reset(etype: i32, eflags: i32) -> bool {
     }
 }
 
-/// Whether the playerstate ring's slot at sequence `i` plays: the ring half
-/// of `CG_TransitionPlayerState` (cgame 1.1 0x30028be0, 1.5 0x30029f50, UO
-/// 0x30034ec0) plays a slot at or past the old `eventSequence`, or one
-/// within the old ring whose event differs from the old playerstate's.
-/// Compared raw on the 8-bit wire values, so a follow switch onto a lower
-/// sequence plays nothing old (cod11-spectator-follow.md 11.1).
+/// The ring half of `CG_TransitionPlayerState` (cgame 1.1 0x30028be0, 1.5 0x30029f50, UO
+/// 0x30034ec0), on the raw 8-bit values, so a follow switch onto a lower sequence plays nothing old
+/// (cod11-spectator-follow.md 11.1).
 fn ps_slot_plays(i: i32, prev: i32, event: i32, old_event: i32) -> bool {
     i >= prev || (i > prev - EVENT_RING && event != old_event)
 }
@@ -387,9 +372,6 @@ mod tests {
         assert!(t.drain(&s2, p).is_empty());
     }
 
-    /// A missile first seen already exploded (a tank shell striking within
-    /// its first step) plays the explode; a general entity's ring replays
-    /// from 0 too, capped at the ring; a corpse only while fresh.
     #[test]
     fn an_entering_missile_general_or_fresh_corpse_replays_its_ring() {
         let p = &PROTOCOL_V1;
@@ -460,8 +442,6 @@ mod tests {
         );
     }
 
-    /// A toggled teleport bit resets the ring as a first sight does: a
-    /// respawned player's stale slots stay quiet.
     #[test]
     fn a_toggled_teleport_bit_resets_the_ring() {
         let p = &PROTOCOL_V1;
@@ -596,10 +576,8 @@ mod tests {
         );
     }
 
-    /// The retail death frame, verbatim off the committed hit fixture:
-    /// `eventSequence` 2 with `events` `[189, 155, 0, 0]` after a frame that
-    /// read 0. Both are new, in that order. Reading the ring one slot high
-    /// dropped `EV_DEATH` and handed the consumer an empty slot instead.
+    /// The committed hit fixture's death frame: `eventSequence` 2 with `[189, 155, 0, 0]` after a
+    /// frame that read 0.
     #[test]
     fn playerstate_death_frame_drains_both_events_in_order() {
         let p = &PROTOCOL_V1;
@@ -615,8 +593,6 @@ mod tests {
         assert_eq!(evs.iter().map(|e| e.event).collect::<Vec<_>>(), [189, 155]);
     }
 
-    /// The sequence each playerstate-ring event was written at; entity
-    /// events carry none.
     #[test]
     fn drain_seq_names_the_ring_sequence() {
         let p = &PROTOCOL_V1;
@@ -654,11 +630,8 @@ mod tests {
         assert!(t.drain(&s2, p).is_empty());
     }
 
-    /// A follow switch onto a player whose sequence is lower plays none of
-    /// his old events: the retail 1.1d follow capture's switch from client
-    /// 2's ring (sequence 19) onto client 0's (cod11-spectator-follow.md
-    /// 11.1), here with shots left in the new ring. A slot of the old window
-    /// that changed still plays, as `CG_TransitionPlayerState` plays it.
+    /// The retail 1.1d follow capture's switch from sequence 19 to a lower one
+    /// (cod11-spectator-follow.md 11.1), with shots left in the new ring.
     #[test]
     fn a_switch_onto_a_lower_sequence_plays_nothing_old() {
         let p = &PROTOCOL_V1;

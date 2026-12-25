@@ -36,11 +36,8 @@ pub fn radius(lo: Vec3, hi: Vec3, c: V3) -> f32 {
     w(l2).sqrt() as f32
 }
 
-/// 0x596c70: the plane of the triangle `t` and whether a sphere of `r`
-/// round `c` can meet it; `None` when the triangle's bounds lie `r` or
-/// more off `c` along an axis, its plane `r` or more from `c`, or `c` `r`
-/// or more outside one of its edges. The plane is `(t0 - t1) x (t2 - t0)`
-/// normalized (0x4076d0) and its distance at `t0` (0x5a18c0); the
+/// 0x596c70: the plane of the triangle `t`, `None` when a sphere of `r` round `c` cannot meet it.
+/// The plane is `(t0 - t1) x (t2 - t0)` normalized (0x4076d0), its distance at `t0` (0x5a18c0); the
 /// operands' order sets the sign of a zero part.
 pub fn tri(t: &[V3; 3], c: V3, r: f32) -> Option<(V3, f32)> {
     let d = sub(t[0], t[1]);

@@ -93,10 +93,9 @@ pub fn parse_fog(cs: &str) -> FogCs {
     })
 }
 
-/// The first live `setExpFog(start, halfway, r, g, b, time)` of a map
-/// script (`maps/createart/<map>_art.gsc`), its arguments numbers or a
-/// quotient of two, as the configstring it writes would read: fly mode
-/// has no server to run it.
+/// The first live `setExpFog(start, halfway, r, g, b, time)` of a map script
+/// (`maps/createart/<map>_art.gsc`), an argument a number or a quotient of two: fly mode has no
+/// server to run it.
 pub fn script_fog(gsc: &str) -> Option<ExpFog> {
     let code = vcod_common::text::strip_comments(gsc);
     let at = code.to_ascii_lowercase().find("setexpfog(")?;
@@ -332,7 +331,7 @@ impl Vision {
     }
 }
 
-/// A line's tokens: words, or a quoted string's inside.
+/// A quoted string is one token, without its quotes.
 fn tokens(line: &str) -> impl Iterator<Item = String> + '_ {
     let mut rest = line;
     std::iter::from_fn(move || {
@@ -376,11 +375,9 @@ pub struct FilmConsts {
 }
 
 impl Film {
-    /// The film's three shader constants, `None` with the film off
-    /// (cod4-world.md 11.3): `R_SetFilmInfo` (0x5f9070) folds in
-    /// `r_desaturation`, `r_contrast` and `r_brightness` at their defaults,
-    /// then `R_UpdateColorManipulation` (0x5f8e90) takes the desaturation
-    /// no lower than 1/4096 as the gain on the tints.
+    /// The film's shader constants, `None` with the film off (cod4-world.md 11.3): `R_SetFilmInfo`
+    /// (0x5f9070) at the defaults of its three dvars, then `R_UpdateColorManipulation` (0x5f8e90),
+    /// which takes the desaturation no lower than 1/4096.
     pub fn consts(&self) -> Option<FilmConsts> {
         const R_DESATURATION: f32 = 1.0;
         const R_CONTRAST: f32 = 1.0;
@@ -428,7 +425,6 @@ pub struct VisionBlend {
 }
 
 impl VisionBlend {
-    /// Starts toward `v` at `now_ms` over `ms`.
     pub fn set(&mut self, v: Vision, ms: i32, now_ms: i32) {
         if ms <= 0 || !self.set {
             self.fade = None;
@@ -440,7 +436,6 @@ impl VisionBlend {
         self.set = true;
     }
 
-    /// What draws at `now_ms`.
     pub fn at(&self, now_ms: i32) -> Vision {
         match self.fade {
             Some((start, ms)) if start.saturating_add(ms) >= now_ms => {
@@ -583,8 +578,6 @@ mod tests {
         assert_eq!(b.at(4000), intro);
     }
 
-    /// A configstring fade near i32::MAX holds the fade instead of
-    /// overflowing its end time (BUG-150).
     #[test]
     fn a_fade_past_i32_max_does_not_overflow() {
         let mut b = VisionBlend::default();
@@ -601,8 +594,6 @@ mod tests {
         })
     }
 
-    /// The film constants of a spread of films, inverted ones and a
-    /// desaturation under the 1/4096 floor included, bit for bit.
     #[test]
     fn pins_the_film_constants() {
         let mut out = Vec::new();
@@ -626,9 +617,6 @@ mod tests {
     }
     const PIN_FILM: u64 = 4427718347994114573;
 
-    /// What a vision file's odd lines read: a malformed value leaves its
-    /// key to a later line, `%i` stops at the first non-digit, a vec3
-    /// short a number is skipped, a comment ends a line.
     #[test]
     fn pins_the_vision_parse_edges() {
         let v = Vision::parse(concat!(

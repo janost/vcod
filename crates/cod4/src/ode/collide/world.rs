@@ -15,10 +15,8 @@ fn w(x: f32) -> f64 {
     x as f64
 }
 
-/// A capsule geom as the world collider's context holds it: the geom's
-/// position (context +0x38), the rotation column the geom names
-/// (context +4, the column at +0x44 + 12 (k - 1)), the radius (+0x8c)
-/// and the half length of its segment (+0x94).
+/// A capsule geom as the world collider's context holds it: position (+0x38), its axis's rotation
+/// column (named at +4, from +0x44), radius (+0x8c) and half length (+0x94).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Capsule {
     pub centre: V3,
@@ -84,14 +82,9 @@ fn touches((n, d): ([f32; 3], f32), s: &Seg) -> bool {
 /// The most corners 0x59ea10 lets 0x5998e0 build (the 0x100 it pushes).
 const MAX_WINDING: usize = 0x100;
 
-/// 0x59ea10: no contact once a face's depth (0x59e940) reads 0 or more;
-/// else the deepest face with edges whose plane the centre lies in front
-/// of is the reference, and when the capsule touches it (0x59e790) its
-/// winding (0x5998e0, clockwise from outside) goes to the triangle
-/// collider as `(w0, w2, w1)` when it has three corners, else as a fan:
-/// `(w0, w2, w1)` and `(w[n-3], w[n-1], w[n-2])` as ends, `(w0, w[k],
-/// w[k-1])` for `k` from 3 to `n - 2` between. The last end starts at
-/// `w[n-3]`, not `w0` (0x59ecbc: `eax` is `&w[n-3]`).
+/// 0x59ea10 (cod4-player-anims.md 10.6): the deepest face with edges whose plane the centre lies in
+/// front of (0x59e940, 0x59e790, winding 0x5998e0), as a triangle or a fan. Retail's slip: the
+/// fan's last end starts at `w[n-3]`, not `w0` (0x59ecbc: `eax` is `&w[n-3]`).
 pub fn brush(out: &mut Vec<ContactGeom>, max: usize, s: &Seg, f: &BrushFaces) {
     let mut locals: Vec<Local> = Vec::new();
     let mut best = -f32::MAX;
@@ -143,11 +136,9 @@ pub(super) fn normalize(v: V3) -> V3 {
     v.map(|x| (w(x) * w(inv)) as f32)
 }
 
-/// 0x59ed10: nothing when `out` is full; else each triangle that 0x596c70
-/// passes against a sphere of `cull` (the context's +0x30) round the
-/// centre and whose plane, out of that cull, the capsule touches
-/// (0x59e790) goes to 0x59dd90 as `(t0, t2, t1)`, their contacts through
-/// one 0x59c710.
+/// 0x59ed10: each triangle that 0x596c70 passes against a sphere of `cull` round the centre and
+/// whose plane the capsule touches (0x59e790) goes to 0x59dd90 as `(t0, t2, t1)`, their contacts
+/// through one 0x59c710. Nothing when `out` is full.
 pub fn tris(
     out: &mut Vec<ContactGeom>,
     max: usize,
@@ -190,12 +181,9 @@ impl Pieces for ClipMap {
     }
 }
 
-/// `dCollide(o1 = the capsule's geom, o2 = the world)` (0x5a95a0) as the
-/// near callback (0x5a5f20) calls it with room for `max`: 0x5a8110 walks
-/// the world pieces round [`Capsule::bounds`] under `mask` (0x5a882c), a
-/// brush only while there is room (0x5a79b0), and the reversed collider's
-/// normals are turned round (0x5a9651..), so each points out of the world
-/// into the capsule.
+/// `dCollide(o1 = the capsule's geom, o2 = the world)` (0x5a95a0) for the near callback (0x5a5f20):
+/// 0x5a8110 walks the world pieces round [`Capsule::bounds`] under `mask` (0x5a882c), a brush only
+/// while there is room (0x5a79b0). Each normal points out of the world (0x5a9651).
 pub fn collide_world(world: &dyn Pieces, cap: &Capsule, mask: u32, max: usize) -> Vec<ContactGeom> {
     let s = cap.seg();
     let (lo, hi) = cap.bounds();

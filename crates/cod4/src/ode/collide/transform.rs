@@ -20,11 +20,9 @@ pub fn final_pose(t: &Transform, body_pos: V3, body_r: &M3) -> (V3, M3) {
     (pos, r)
 }
 
-/// 0x5aee10 on a transform at its body's pose `pos`, `r`: its inner geom
-/// pointed at the final pose (+0xc4, +0x94), given the transform's body
-/// and collided by 0x5a95a0 ([`super::collide_geom`]); `infomode` (+0x54)
-/// is 0 on every transform 0x5aeb50 makes, so the contacts keep the inner
-/// geom as theirs.
+/// 0x5aee10: the transform's inner geom at its final pose (+0xc4, +0x94), collided by 0x5a95a0.
+/// `infomode` (+0x54) is 0 on every transform 0x5aeb50 makes, so the contacts keep the inner geom
+/// as theirs.
 pub fn collide(
     world: &dyn Pieces,
     t: &Transform,

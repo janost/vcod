@@ -1,13 +1,6 @@
-//! Which stock world and static model materials cast into the sun's shadow
-//! map (a `build_shadowmap_color` state, `vcod_cod4::state::caster_state`)
-//! and with what state, over every stock map; `--nocapture` prints the
-//! techsets by how they cast (docs/research/cod4-world.md 3.6).
-//!
-//! Every caster draws both faces with no polygon offset of its own state's
-//! kind past the decal one, alpha-tested at 128 exactly when its set is a
-//! `t0` (or the `ambient_t0c0` and `mc_shadowcaster` sets); the lit `r0`
-//! and `t0` sets, both `shadowcaster` sets and `ambient_t0c0` cast, and no
-//! blended, additive, unlit, effect, sky, water or flag set does.
+//! Which stock world and static model materials cast into the sun's shadow map (a
+//! `build_shadowmap_color` state, `vcod_cod4::state::caster_state`) and with what state, over every
+//! stock map (docs/research/cod4-world.md 3.6); `--nocapture` prints the techsets by how they cast.
 
 use std::collections::BTreeMap;
 use vcod_cod4::map::Map;
@@ -77,9 +70,7 @@ fn casters_by_techset() {
     }
 }
 
-/// Every stock map's lit world surfaces by their `primaryLightIndex`: the
-/// sun's, a spot or omni light past it, or 0; `--nocapture` prints the
-/// counts (docs/research/cod4-world.md 3.5).
+/// docs/research/cod4-world.md 3.5; `--nocapture` prints the counts.
 #[test]
 fn world_surfaces_by_primary_light() {
     let Some(install) = cod4_install() else {
@@ -158,15 +149,8 @@ fn world_surfaces_by_primary_light() {
     }
 }
 
-/// The world's sun casters each partition draws from every spawn point's
-/// standing view, looking along the spawn's yaw: the cells whose box
-/// reaches the partition's square (C4-31's cull) against the cells the
-/// partition's planes keep (`R_SetupShadowSurfacesDpvs`), at 512 and at
-/// `CASTER_CELL` units. `--nocapture` prints the triangles a view draws
-/// on average per map; `COD4_MAPS=a,b` keeps maps naming one of those.
-/// The planes keep no more than the square (within a hundredth of all
-/// casters) and never drop a cell around the eye; the static models'
-/// camera-picked LODs cast fewer triangles than LOD 0.
+/// The partition's square against its planes (`R_SetupShadowSurfacesDpvs`), at 512 and at
+/// `CASTER_CELL` units. `--nocapture` prints the averages.
 #[test]
 fn caster_culling_from_the_spawn_views() {
     use glam::{Mat4, Vec3};
@@ -318,10 +302,9 @@ fn caster_culling_from_the_spawn_views() {
     }
 }
 
-/// `R_CopyLightDefAttenuationImage`'s row: at zoom 1 the def's texels with
-/// its first and last once more on each side; at zoom `z` (a page `z`
-/// lightmaps wide) `z + z / 2` of the first, each pair lerped at `(2j + 1)
-/// / 2z` rounding to nearest, then as many of the last.
+/// `R_CopyLightDefAttenuationImage`'s row: at zoom 1 the def's texels with the first and last once
+/// more on each side; at zoom `z` (a page `z` lightmaps wide) `z + z / 2` of the first, each pair
+/// lerped at `(2j + 1) / 2z` rounding to nearest, then as many of the last.
 fn copied_row(row: &[[u8; 4]], z: usize) -> Vec<[u8; 4]> {
     let (first, last) = (row[0], row[row.len() - 1]);
     if z == 1 {
@@ -341,13 +324,8 @@ fn copied_row(row: &[[u8; 4]], z: usize) -> Vec<[u8; 4]> {
     out
 }
 
-/// The world's spot and omni falloff (cod4-world.md 3.5): every stock
-/// lightmap page's secondary holds each light def's attenuation row in its
-/// first row at `lmapLookupStart`, as `R_CopyLightDefAttenuationImage`
-/// lays it out for the page's width, and the lookup at
-/// `lightFalloffPlacement` (the page's linear, clamped sampler) reads it
-/// within 1.5 / 255 of the def's own row through a linear clamped filter
-/// (the zoomed copy's lerps round).
+/// cod4-world.md 3.5: `R_CopyLightDefAttenuationImage` lays a row out for the page's width. The
+/// zoomed copy's lerps round, hence 1.5 / 255.
 #[test]
 fn secondary_lightmaps_hold_the_falloff_rows() {
     let Some(install) = cod4_install() else {

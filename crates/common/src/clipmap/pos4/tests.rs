@@ -67,11 +67,8 @@ fn the_position_test_kernels_answer_as_iw3mps() {
     assert!(runs.iter().all(|&n| n > 50), "{runs:?}");
 }
 
-/// The server's test answers every case as cod4_lnxded's 64-bit stack does.
-/// Its capsule arm in doubles answers as the 53-bit run, which parts only on
-/// triangles with two equal corners, and at 64 bits as the server; the
-/// client's test parts from it on such triangles too (cod4-collision.md
-/// 3.1).
+/// The doubles part from the 64-bit stack only on triangles with two equal corners
+/// (cod4-collision.md 3.1).
 #[test]
 fn the_servers_position_test_answers_as_cod4_lnxded() {
     let (mut cases, mut solid, mut parted, mut client) = (0, 0, 0, 0);
@@ -113,9 +110,7 @@ fn the_servers_position_test_answers_as_cod4_lnxded() {
     );
 }
 
-/// The sphere arm at a radius on the distance: in doubles it answers as the
-/// 53-bit run, which parts from the 64-bit server only over triangles with
-/// two equal corners, and the server's test answers as the server.
+/// The sphere arm at a radius on the distance.
 #[test]
 fn the_servers_sphere_arm_answers_as_cod4_lnxded_at_the_reach() {
     let (mut cases, mut solid, mut parted) = (0, 0, 0);

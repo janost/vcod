@@ -45,9 +45,8 @@ pub fn build(b: &ClipLumps) -> Result<ClipMap> {
     Ok(build_with_submodels(b, &[])?.0)
 }
 
-/// [`build`], and each inline model's leaf as `CMod_LoadSubmodelBrushNodes`
-/// builds it (inline in Mac `CM_LoadMapFromBsp` 0x78638), index-aligned with
-/// `models` for [`ClipMap::trace_in_leaf`]. Model 0's is empty: the world
+/// [`build`], and each inline model's leaf as `CMod_LoadSubmodelBrushNodes` builds it (inline in
+/// Mac `CM_LoadMapFromBsp` 0x78638), index-aligned with `models`. Model 0's is empty: the world
 /// traces through its tree.
 pub fn build_with_submodels(b: &ClipLumps, models: &[Model]) -> Result<(ClipMap, Vec<CLeaf>)> {
     let planes = b
@@ -196,10 +195,9 @@ pub fn build_with_submodels(b: &ClipLumps, models: &[Model]) -> Result<(ClipMap,
     Ok((clip, submodels))
 }
 
-/// One runtime leaf over the brushes `leaf_brush_list[run]` and the AABB
-/// trees `aabbs` (`(first, count)`): their contents, the brushes' union
-/// widened by 0.125 and their tree (`CMod_PartionLeafBrushes`), which
-/// rewrites the run in place.
+/// One runtime leaf over `leaf_brush_list[run]` and the AABB trees `aabbs` (`(first, count)`): the
+/// brushes' union widened by 0.125 and their tree (`CMod_PartionLeafBrushes`), which rewrites the
+/// run in place.
 fn leaf_of(
     b: &ClipLumps,
     brushes: &[CBrush],
@@ -247,11 +245,8 @@ fn leaf_of(
     Ok(leaf)
 }
 
-/// The engine's [`CollisionWorld`] for a CoD2 map: the world through
-/// `clip`, the submodels and `model_tris` through the shared clip. `world`
-/// is the map's [`MapWorld`] and `clip` its [`ClipMap`] (both off one
-/// load, `crate::map::LoadedMap`); model 0 is left out of the shared clip,
-/// and the submodels' brushes take the loader's contents mask.
+/// `world` and `clip` come off one load (`crate::map::LoadedMap`). Model 0 is left out of the
+/// shared clip, and the submodels' brushes take the loader's contents mask.
 pub fn collision_world(
     world: &MapWorld,
     clip: Arc<ClipMap>,
@@ -290,7 +285,7 @@ pub fn collision_world(
     cw
 }
 
-/// A `(first, count)` run as a range.
+/// `(first, count)`.
 fn first_run(first: i32, count: i32) -> std::ops::Range<usize> {
     first as usize..(first + count) as usize
 }

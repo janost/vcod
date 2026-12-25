@@ -181,8 +181,7 @@ pub(crate) fn surface_type(t: &Tr) -> u32 {
     }
 }
 
-/// The soft landings, lowest first: under each height the event that
-/// plays, with the surface in its parm (4, 8 and 12 at 0x8209660,
+/// Lowest first: the event under each height, the surface in its parm (4, 8 and 12 at 0x8209660,
 /// 0x820aac4, 0x820dee0).
 const SOFT_LANDINGS: [(f64, u32); 2] = [(8.0, ev::FOOTSTEP_WALK), (12.0, ev::FOOTSTEP_RUN)];
 const SILENT_FALL: f64 = 4.0;
@@ -192,9 +191,8 @@ const HARD_FALL: f64 = 12.0;
 const DIP_PER: f64 = 26.0;
 const DIP_MAX: i32 = 24;
 
-/// The speed a hurt landing keeps through its stun: half up to 500 ms, a
-/// fifth (0x8209690) from 1500, losing 0.3 per second between, all on the
-/// x87 stack (0x805bca4).
+/// The share of the speed a hurt landing keeps: half up to 500 ms of stun, a fifth (0x8209690) from
+/// 1500, on the x87 stack (0x805bca4).
 fn stun_keep(stun_ms: i32) -> f64 {
     match stun_ms {
         ..=500 => 0.5,
@@ -203,21 +201,9 @@ fn stun_keep(stun_ms: i32) -> f64 {
     }
 }
 
-/// `PM_CrashLand`, inlined in `PM_GroundTrace` at 0x805b7bd: the height
-/// fallen, read back off this frame's start z and vz under the body's
-/// gravity (only the impact time is stored; the rest stays on the x87
-/// stack), then what the landing does with it.
-///
-/// - Hurt: the share of the way from `bg_fallDamageMinHeight` to
-///   `MaxHeight`, as a percentage stored as a float and truncated; none
-///   below the minimum, on a no-damage surface (flag 1), for the dead, or
-///   when the minimum is not under the maximum. A fatal fall (100) or a
-///   slick floor damps the speed to 0.67 (0x820df1c); anything less stuns
-///   for 35 ms a point over 500, capped at 2000, and slows by
-///   [`stun_keep`]. `EV_LANDING_PAIN_*` carries the damage.
-/// - Unhurt: silent to 4 high, a walk or run footstep below 8 and 12, a
-///   damped `EV_LANDING_*` with the view's dip above.
-/// - Over 12 the land anim plays, hurt or not.
+/// `PM_CrashLand`, inlined in `PM_GroundTrace` at 0x805b7bd (cod4-pmove.md 4): only the impact time
+/// is stored, the rest stays on the x87 stack. The percentage is stored as a float, then truncated;
+/// the damp is 0.67 (0x820df1c).
 pub(crate) fn crash_land(pm: &mut Pmove, pml: &mut Pml) {
     let Some(height) = fall_height(pm.ps, pml) else {
         return;
@@ -275,10 +261,8 @@ pub(crate) fn crash_land(pm: &mut Pmove, pml: &mut Pml) {
     }
 }
 
-/// How high the body fell this frame: solve `z0 + v t + g t^2 / 2` for
-/// the moment it reached the ground, take the speed there and turn it
-/// back into a height (`v^2 / 2g`). None when the frame's start cannot
-/// reach the ground (no real root).
+/// The height that gives this frame's impact speed: solves `z0 + v t + g t^2 / 2` for the impact,
+/// then `v^2 / 2g`. `None` with no real root.
 fn fall_height(ps: &super::PlayerState, pml: &Pml) -> Option<f64> {
     let g = f64::from(ps.gravity);
     let dropped = d(pml.previous_origin.z) - d(ps.origin.z);

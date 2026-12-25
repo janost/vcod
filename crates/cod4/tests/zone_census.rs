@@ -1,10 +1,8 @@
-//! Every stock 1.7 fastfile, client (`$COD4_DIR/zone/english`) and
-//! dedicated (`$COD4_LNXDED_DIR/zone/english`), read to its asset bodies,
-//! every body walked and the stream inflated to its end
-//! (`docs/research/cod4-fastfile.md`). The walk must end on the last byte
-//! and leave every block where the `XFile`'s `blockSize` says. Prints each
-//! zone's assets by type; `--nocapture` shows them. `COD4_ZONES=a,b` keeps
-//! only the zones whose name holds one of those words.
+//! Every stock 1.7 fastfile, client (`$COD4_DIR/zone/english`) and dedicated
+//! (`$COD4_LNXDED_DIR/zone/english`), walked body by body (`docs/research/cod4-fastfile.md`): the
+//! walk must end on the stream's last byte and leave every block where the `XFile`'s `blockSize`
+//! says. Prints each zone's assets by type; `--nocapture` shows them. `COD4_ZONES=a,b` keeps only
+//! the zones whose name holds one of those words.
 
 use anyhow::{Result, ensure};
 use std::collections::BTreeMap;

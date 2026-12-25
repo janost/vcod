@@ -154,10 +154,8 @@ pub fn resolve_dir(base: &Path, rel: &str) -> Option<PathBuf> {
     at.is_dir().then_some(at)
 }
 
-/// `rel` under `base` with each component that exists on disk, matched
-/// case-blind, spelled as it is there, and the rest as given: where a
-/// server's `mods/modwarfare/z.iwd` lands in an install holding
-/// `Mods/ModWarfare/`.
+/// `rel` under `base` with each component that exists on disk, matched case-blind, spelled as it is
+/// there, and the rest as given.
 pub fn resolve_ci(base: &Path, rel: &Path) -> PathBuf {
     let mut at = base.to_path_buf();
     let mut found = true;
@@ -250,10 +248,8 @@ fn holds_a_mod(dir: &Path) -> bool {
     })
 }
 
-/// Whether Windows opens the file or directory `part` under that name alone:
-/// it drops a trailing dot or space, and reads a device's name, with any
-/// extension, as the device. Asked on every platform, so a name that one
-/// client takes the others take too.
+/// Whether Windows opens `part` under that name alone: it drops a trailing dot or space, and reads
+/// a device's name, with any extension, as the device. Asked on every platform.
 pub fn plain_component(part: &str) -> bool {
     const DEVICES: [&str; 6] = ["con", "prn", "aux", "nul", "conin$", "conout$"];
     if part.ends_with(['.', ' ']) {
@@ -271,10 +267,8 @@ pub fn plain_component(part: &str) -> bool {
 
 /// `name` as a relative path that cannot leave the directory it is joined to, or `None`.
 pub fn confined_rel_path(name: &str) -> Option<PathBuf> {
-    // Retail's file layer refuses `..` and `::` anywhere in a path it
-    // creates (CoD4 1.7 0x8186c78, docs/research/cod4-handshake.md 14.1);
-    // vcod adds a root, a drive prefix, any colon (a file stream's too),
-    // control characters and what [`plain_component`] refuses.
+    // Retail's file layer refuses `..` and `::` (CoD4 1.7 0x8186c78, cod4-handshake.md 14.1); the
+    // rest, any colon included (a file stream's), is vcod's.
     if name.contains("..")
         || name.starts_with(['/', '\\'])
         || name.bytes().any(|b| b < b' ' || b == 0x7f || b == b':')
@@ -288,7 +282,6 @@ pub fn confined_rel_path(name: &str) -> Option<PathBuf> {
     (!parts.is_empty() && parts.iter().all(|p| plain_component(p))).then(|| parts.iter().collect())
 }
 
-/// `dir/name` when `name` passes [`confined_rel_path`].
 pub fn confined(dir: &Path, name: &str) -> Option<PathBuf> {
     Some(dir.join(confined_rel_path(name)?))
 }
@@ -306,8 +299,6 @@ pub fn confined_component(dir: &Path, name: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    /// A CoD2 `main/` without 1.3's `iw_15.iwd` warns; one with it, in any
-    /// case, does not.
     #[test]
     fn a_cod2_install_short_of_iw_15_warns() {
         use crate::game::Game;
@@ -321,8 +312,7 @@ mod tests {
         assert_eq!(patch_warning(root.path(), Game::Cod2), None);
     }
 
-    /// CoD4's exe says which patch it is; a folder without one is judged by
-    /// 1.7's `iw_13.iwd`.
+    /// A folder without an exe is judged by 1.7's `iw_13.iwd`.
     #[test]
     fn a_cod4_install_off_1_7_warns() {
         use crate::game::Game;

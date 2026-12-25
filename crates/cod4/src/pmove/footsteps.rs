@@ -6,9 +6,8 @@ use super::anim::Gait;
 use super::fpu::{self, d};
 use super::{ENTITYNUM_NONE, Pml, Pmove, Stance, ef, ev, pm_type, pmf};
 
-/// The bob rates (rodata 0x820e220, read at 0x805ac99): the cycle's rate per
-/// unit of the speed asked for, at `2 * stance code + walking` (the codes
-/// of [`stance_code`], backwards three on).
+/// The bob rates (rodata 0x820e220, read at 0x805ac99) per unit of the speed asked for, at
+/// `2 * stance code + walking` ([`stance_code`], backwards three on).
 const BOB_RATES: [f32; 12] = [
     f32::from_bits(0x3eab_851f), // standing: run, walk
     f32::from_bits(0x3e9c_28f6),
@@ -25,9 +24,8 @@ const BOB_RATES: [f32; 12] = [
 ];
 /// The sighted walk's share of the speed (0x820969c).
 const WALK_SCALE: f32 = f32::from_bits(0x3ecc_cccd);
-/// The climb's cycle: vz over 95.25 (0x820def8) times 0.45 (0x820defc); in
-/// the sighted walk over 38.1 (0x820def0, a float near 95.25 * 0.4) times
-/// 0.35 (0x820def4).
+/// The climb's cycle: vz over 95.25 (0x820def8) times 0.45 (0x820defc); in the sighted walk over
+/// 38.1 (0x820def0, a float near 95.25 * 0.4) times 0.35 (0x820def4).
 const CLIMB_SPEED: f32 = 95.25;
 const CLIMB_WALK_SPEED: f32 = f32::from_bits(0x4218_6667);
 const CLIMB_RATE: f32 = f32::from_bits(0x3ee6_6666);
@@ -51,12 +49,9 @@ pub(crate) fn should_make_footsteps(pm: &Pmove) -> bool {
         && pm.rules.footsteps_threshold <= pm.xyspeed
 }
 
-/// `PM_FootstepEvent` (0x805a2a8): when the cycle's step from `old` to
-/// `new` crosses a quarter (bit 7 of `cycle + 64` flips) and `make` asks
-/// for it, a footstep with the surface in its parm. On the ground the
-/// event is 0 on a silent surface, else prone, walk (sighted or leaning),
-/// sprint or run, in that order of precedence; off it only a climber
-/// steps, on the rung.
+/// `PM_FootstepEvent` (0x805a2a8): a quarter is bit 7 of `cycle + 64` flipping. On the ground 0 on
+/// a silent surface, else prone, walk (sighted or leaning), sprint or run, in that order; off it
+/// only a climber steps.
 pub(crate) fn footstep(pm: &mut Pmove, pml: &Pml, old: i32, new: i32, make: bool) {
     let quarter = |cycle: i32| (cycle + 64) & 0x80;
     if !make || quarter(old) == quarter(new) {
@@ -80,16 +75,9 @@ pub(crate) fn footstep(pm: &mut Pmove, pml: &Pml, old: i32, new: i32, make: bool
     pm.ps.add_event(event, surface);
 }
 
-/// `PM_GetMaxSpeed`, inlined at 0x805a727: the speed the keys, the gait,
-/// the weapon and the stance ask for, which the bob's rate is measured
-/// against. A side key takes three quarters (0x820a328) of
-/// `player_strafeSpeedScale`'s cut, a diagonal half that, a back key
-/// `player_backSpeedScale` (halved on a diagonal); the sighted walk 0.4,
-/// else the sprint `player_sprintSpeedScale`; the weapon its
-/// `moveSpeedScale`, or its `adsMoveSpeedScale` while sighted or with
-/// none; then the stance ([`super::moves::stance_speed`]). The value
-/// stays on the x87 stack but where a call spills it: before the weapon
-/// def's lookup (0x805acc1) and the stance's (0x805a790).
+/// `PM_GetMaxSpeed`, inlined at 0x805a727 (cod4-pmove.md 9): what the bob's rate is measured
+/// against. It stays on the x87 stack but where a call spills it: before the weapon def's lookup
+/// (0x805acc1) and the stance's (0x805a790).
 fn bob_speed(pm: &Pmove, walking: bool, sprinting: bool) -> f64 {
     let ps = &*pm.ps;
     let rules = &pm.rules;
@@ -135,10 +123,8 @@ fn advance_bob(pm: &mut Pmove, pml: &Pml, rate: f64, make: bool) {
     footstep(pm, pml, old, new, make);
 }
 
-/// `PM_Footsteps`: `xyspeed`, then a gunner's idle, a climber's bob, a
-/// body at rest or with no key held, or the walk: the cycle at `xyspeed`
-/// over [`bob_speed`] times [`BOB_RATES`] (a standing sprint's
-/// `player_sprintCameraBob` instead), a footstep each quarter.
+/// `PM_Footsteps`: the cycle runs at `xyspeed` over [`bob_speed`] times [`BOB_RATES`]; a standing
+/// sprint's rate is `player_sprintCameraBob`.
 pub(crate) fn footsteps(pm: &mut Pmove, pml: &Pml) {
     if pm.ps.pm_type >= pm_type::DEAD {
         return;

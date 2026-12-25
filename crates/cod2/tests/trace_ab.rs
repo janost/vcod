@@ -1,11 +1,8 @@
-//! The clip map against retail: `tests/fixtures/traces/<map>.txt` holds
-//! what `cod2_lnxded` 1.3 returned for `bulletTrace`, `physicsTrace` and
-//! `placeSpawnPoint` over a fixed set of segments and spots
-//! (`examples/trace_probe.rs`), every float as its bits: mp_toujane and
-//! mp_carentan the full set, the other stock maps their spawn points. Each
-//! is replayed through [`ClipMap::trace`] and the solid brush models'
-//! leafs with the builtin's mask and diffed bit for bit (`docs/research/cod2-d3dbsp-format.md`, "The trace
-//! A/B"). Needs `COD2_DIR`.
+//! The clip map against retail: `tests/fixtures/traces/<map>.txt` holds what `cod2_lnxded` 1.3
+//! returned for `bulletTrace`, `physicsTrace` and `placeSpawnPoint` over a fixed set of segments
+//! and spots (`examples/trace_probe.rs`), every float as its bits: mp_toujane and mp_carentan the
+//! full set, the other stock maps their spawn points (`docs/research/cod2-d3dbsp-format.md`, "The
+//! trace A/B"). Needs `COD2_DIR`.
 
 use glam::Vec3;
 use vcod_cod2::collision::{CLeaf, ClipMap, ClipTrace, MASK_PLAYERSOLID};
@@ -81,10 +78,9 @@ struct World {
 }
 
 impl World {
-    /// `SV_Trace` without static models: the world (`CM_BoxTrace`), then
-    /// each brush model whose contents (1, `SP_script_brushmodel`) meet the
-    /// mask through `CM_TransformedBoxTrace` at its origin; a nearer hit
-    /// takes the trace, a start in solid anywhere marks it.
+    /// `SV_Trace` without static models: the world, then each brush model whose contents (1,
+    /// `SP_script_brushmodel`) meet the mask; a nearer hit takes the trace, a start in solid
+    /// anywhere marks it.
     fn trace(&self, s: Vec3, e: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> ClipTrace {
         let mut t = self.clip.trace(s, e, mins, maxs, mask);
         if mask & 1 == 0 {
@@ -104,10 +100,9 @@ impl World {
     }
 }
 
-/// Each `script_brushmodel` the probe's map leaves solid: `_load.gsc`
-/// makes one with a `script_exploder` and the `targetname` `exploder` or
-/// `exploderchunk` `notsolid()`, and the probe deletes none. One at an
-/// angle would need the transformed trace's rotation: none stock has one.
+/// Each `script_brushmodel` the probe's map leaves solid: `_load.gsc` makes one with a
+/// `script_exploder` and the `targetname` `exploder` or `exploderchunk` `notsolid()`. None stock
+/// stands at an angle, which would need the transformed trace's rotation.
 fn brush_models(entities: &str, submodels: &[CLeaf]) -> Vec<(CLeaf, Vec3)> {
     let mut out = Vec::new();
     for e in vcod_common::bsp::entity_blocks(entities) {
@@ -139,10 +134,8 @@ fn brush_models(entities: &str, submodels: &[CLeaf]) -> Vec<(CLeaf, Vec3)> {
     out
 }
 
-/// Each `misc_model` whose xmodel has collision, as a sphere about its
-/// origin that holds the model at its scale: `bulletTrace` clips static
-/// models (`SV_Trace` with `locational` set calls 0x0805ec2c), the clip map
-/// does not.
+/// Each `misc_model` whose xmodel has collision, as a sphere that holds it: `bulletTrace` clips
+/// static models (`SV_Trace` with `locational` set calls 0x0805ec2c), the clip map does not.
 fn static_models(fs: &vcod_common::pk3::Pk3Fs, entities: &str) -> Vec<(Vec3, f32)> {
     let mut cache: std::collections::HashMap<String, Option<f32>> = Default::default();
     let mut out = Vec::new();

@@ -1,11 +1,7 @@
-//! CoD4 1.7 demo files (docs/research/cod4-demos.md): `demos/<name>.dm_1`,
-//! a stream of typed records. Type 0 is a server message as the client
-//! parsed it (its sequence, its length, the plain `reliableAcknowledge`
-//! and the unscrambled, still compressed op block), type 1 one row of the
-//! client archive (the predicted origin, velocity, view and bob at a
-//! client time); a type 0 record with a -1 sequence and length closes the
-//! file. Recording opens on a gamestate the client builds out of its own
-//! state, then the whole archive.
+//! CoD4 1.7 demo files (docs/research/cod4-demos.md): `demos/<name>.dm_1`, a stream of typed
+//! records. Type 0 is a server message as the client parsed it (its sequence, its length, the plain
+//! `reliableAcknowledge` and the unscrambled, still compressed op block), type 1 one row of the
+//! client archive; a type 0 with a -1 sequence and length closes the file.
 
 use std::io::{self, Write};
 
@@ -67,10 +63,9 @@ pub struct Archive {
 }
 
 impl Archive {
-    /// The row a client that predicts nothing files and its move carries:
-    /// the newest snapshot's playerstate `snap` at `server_time`
-    /// (`cl.serverTime`, the newest cmd's), its view the newest cmd's
-    /// `angles` over `snap`'s `delta_angles` (cod4-netfields.md 13).
+    /// The row a client that predicts nothing files: the newest snapshot's playerstate `snap` at
+    /// `server_time` (`cl.serverTime`), its view the newest cmd's `angles` over `snap`'s
+    /// `delta_angles` (cod4-netfields.md 13).
     pub fn unpredicted(
         snap: &delta::PlayerState,
         angles: Option<[u16; 3]>,
@@ -132,10 +127,9 @@ impl ArchiveRing {
             .find(|r| r.server_time <= time)
     }
 
-    /// `MSG_ReadDeltaPlayerstate` on a playerstate sent without origin
-    /// (its first bit 0, 0x507252..0x5072fd): origin, velocity, view
-    /// angles, `bobCycle` and `movementDir` come off the row for its
-    /// `commandTime`, else, none found, off `from` (cod4-netfields.md 13).
+    /// `MSG_ReadDeltaPlayerstate` on a playerstate sent without origin (its first bit 0,
+    /// 0x507252..0x5072fd; cod4-netfields.md 13): origin, velocity, view, `bobCycle` and
+    /// `movementDir` come off the row for its `commandTime`, else off `from`.
     pub fn fill_unsent(&self, ps: &mut delta::PlayerState, from: &delta::PlayerState) {
         use crate::ps_word;
         let words = [
@@ -168,13 +162,9 @@ impl ArchiveRing {
     }
 }
 
-/// What `CL_Record_f` (0x468960) writes as the first record's message:
-/// `clc.reliableSequence` where a server message has its acknowledge,
-/// then, compressed, `svc_gamestate`, `serverCommandSequence`, one
-/// `svc_configstring` op carrying every slot the client holds a string in
-/// (a default included), each behind an explicit 12-bit index, every
-/// baseline but entity 0's whole from nothing, `svc_EOF`, `clientNum`,
-/// `checksumFeed` and the `svc_EOF` that ends a message.
+/// The first record's message, as `CL_Record_f` (0x468960) writes it (cod4-demos.md 3):
+/// `clc.reliableSequence` in place of the acknowledge, then every slot the client holds a string
+/// in, a default included, and every baseline but entity 0's whole.
 pub fn gamestate_message(
     huff: &Huffman,
     reliable_sequence: i32,
@@ -390,7 +380,7 @@ impl Recording {
         self.put(msg)
     }
 
-    /// `CL_WriteDemoClientArchive` (0x468750), the names INFERRED.
+    /// `CL_WriteDemoClientArchive` (0x468750).
     fn archive_row(&mut self, index: usize, a: &Archive) -> io::Result<()> {
         let mut b = vec![REC_ARCHIVE];
         b.extend((index as i32).to_le_bytes());
@@ -439,9 +429,8 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
 
-    /// `CL_GetPredictedOriginForServerTime` walks back from the newest row
-    /// to the first at or before the time; with every row past it, none,
-    /// and the playerstate keeps the base's fields (0x472d00, 0x50728c).
+    /// With every row past it, none, and the playerstate keeps the base's fields (0x472d00,
+    /// 0x50728c).
     #[test]
     fn the_archive_lookup_takes_the_newest_row_at_or_before() {
         let row = |t: i32| Archive {
@@ -492,7 +481,6 @@ mod tests {
         assert!(big_string(&[b'a'; 0x2000]).is_empty());
     }
 
-    /// Unknown record bytes are skipped in a loop, not one call deep each.
     #[test]
     fn a_long_run_of_unknown_record_bytes_ends_the_demo() {
         let mut rd = DemoReader::new(vec![0x02; 8 << 20]);
@@ -591,8 +579,6 @@ mod tests {
         );
     }
 
-    /// Two message records and the end marker, mutated: the reader ends
-    /// on every input without a panic.
     #[test]
     fn a_hostile_demo_never_panics() {
         let mut b = Vec::new();

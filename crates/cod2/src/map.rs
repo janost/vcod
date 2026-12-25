@@ -14,13 +14,11 @@ use vcod_common::mapworld::MapWorld;
 use crate::collision::{ClipLumps, ClipMap};
 use crate::d3dbsp::D3dBsp;
 
-/// A map's file, parsed once.
 pub struct MapFile {
     bsp: D3dBsp,
 }
 
 impl MapFile {
-    /// Parses a `.d3dbsp` ([`D3dBsp::parse`]).
     pub fn parse(data: &[u8]) -> Result<MapFile> {
         Ok(MapFile {
             bsp: D3dBsp::parse(data)?,
@@ -63,10 +61,9 @@ impl MapFile {
     }
 }
 
-/// A map by its name (`mp_toujane`), `maps/mp/<name>.d3dbsp` read through
-/// [`AssetSource::read`] (so a `Pk3Fs` marks the map's iwd) and parsed.
-/// Built through [`Asset::find`], uncached: the level keeps what it builds
-/// off the file, and the source's cache would keep the bytes' parse resident.
+/// `maps/mp/<name>.d3dbsp`, read so that a `Pk3Fs` marks the map's iwd. Built through
+/// [`Asset::find`], uncached: the level keeps what it builds off the file, and the source's cache
+/// would keep the parse resident.
 impl Asset for MapFile {
     const KIND: AssetKind = AssetKind::Cod2Map;
 
@@ -124,13 +121,11 @@ pub fn clip_lumps(b: &D3dBsp) -> ClipLumps<'_> {
     }
 }
 
-/// A parsed map's [`ClipMap`].
 pub fn clip_map(b: &D3dBsp) -> Result<ClipMap> {
     crate::collision::build(&clip_lumps(b))
 }
 
-/// [`crate::collision::collision_world`] over a parsed map, `world` its
-/// `crate::world::from_bsp`.
+/// `world` is `b`'s own, off `crate::world::from_bsp`.
 pub fn collision_world(
     b: &D3dBsp,
     world: &MapWorld,

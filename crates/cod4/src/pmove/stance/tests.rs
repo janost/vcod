@@ -1,8 +1,6 @@
-//! Pins for the prone fits, the prone view, the lean and the gunner's
-//! clamp, which no 1.7 capture covers yet (cod4-pmove.md 8, 18): each
-//! records what the model does on a box world, so a rewrite that moves a
-//! result shows here. The world is axis-aligned boxes and tilted floors,
-//! not the capsule clip, so the numbers are the model's, not retail's.
+//! Pins for the prone fits, the prone view, the lean and the gunner's clamp, which no 1.7 capture
+//! covers yet (cod4-pmove.md 8, 18). The world is axis-aligned boxes and tilted floors, not the
+//! capsule clip: the numbers are the model's, not retail's.
 
 use glam::Vec3;
 
@@ -227,7 +225,7 @@ fn prone_refused_on_a_steep_slope() {
     );
 }
 
-/// A wall behind: the body faces +x, its feet lie toward -x.
+/// The body faces +x, its feet lie toward -x.
 #[test]
 fn prone_against_a_wall_behind() {
     let mut out = Vec::new();
@@ -243,7 +241,7 @@ fn prone_against_a_wall_behind() {
     );
 }
 
-/// A sill behind at a few heights: the sweep retried 22 higher.
+/// The sweep is retried 22 higher.
 #[test]
 fn prone_over_a_sill_behind() {
     let mut out = Vec::new();
@@ -265,7 +263,6 @@ fn prone_over_a_sill_behind() {
 /// walkable and feet distance.
 type Case = (&'static str, World, Vec3, f32, bool, bool, bool, f32);
 
-/// The fit itself, each argument arm, its pitches.
 #[test]
 fn check_prone_arms() {
     let cases: [Case; 8] = [
@@ -388,7 +385,6 @@ fn check_prone_arms() {
     );
 }
 
-/// Prone on the flat, the view swung past the cap and the body after it.
 #[test]
 fn turning_while_prone() {
     let w = flat();
@@ -408,7 +404,6 @@ fn turning_while_prone() {
     );
 }
 
-/// Prone beside a wall on the right (-y): a swing toward it is refused.
 #[test]
 fn turning_while_prone_into_a_wall() {
     let w = World(vec![
@@ -431,7 +426,6 @@ fn turning_while_prone_into_a_wall() {
     );
 }
 
-/// Lean out and back in the open, then into a wall on the right.
 #[test]
 fn lean_in_the_open_and_against_a_wall() {
     let w = flat();
@@ -478,7 +472,6 @@ fn lean_in_the_open_and_against_a_wall() {
     );
 }
 
-/// The gunner's arcs: inside, past each edge, wrapped, and an open arc.
 #[test]
 fn gunner_arcs_at_each_edge() {
     let mut out = Vec::new();

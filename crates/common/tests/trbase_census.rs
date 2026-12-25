@@ -1,9 +1,7 @@
-//! Which entity kinds retail sends with `pos.trBase` in whole units, over
-//! every committed snapshot capture (`tests/fixtures/net/snapshots*.bin`):
-//! players (`BG_PlayerStateToEntityState`) and temp entities
-//! (`G_TempEntity`) always; corpses, items, missiles, script movers, fx,
-//! and on UO vehicles, each off a whole unit somewhere (docs/protocol-1.1.md,
-//! "A player's `pos.trBase` is whole units").
+//! Which entity kinds retail sends with `pos.trBase` in whole units, over every committed snapshot
+//! capture (`tests/fixtures/net/snapshots*.bin`): players (`BG_PlayerStateToEntityState`) and temp
+//! entities (`G_TempEntity`) always, every other kind off one somewhere (docs/protocol-1.1.md, "A
+//! player's `pos.trBase` is whole units").
 
 use std::collections::BTreeMap;
 use vcod_common::net::cod1::flags::{

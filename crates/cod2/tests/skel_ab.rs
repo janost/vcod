@@ -327,7 +327,7 @@ fn the_skeleton_matches_retail_word_for_word() {
     report("skeleton", n, &all);
 }
 
-/// `SKEL_BENCH=1`: the walk and the build's time a call over the dump.
+/// `SKEL_BENCH=1` runs it.
 #[test]
 #[ignore = "tool: set SKEL_BENCH=1"]
 fn bench_the_pose() {
@@ -367,8 +367,6 @@ fn bench_the_pose() {
     );
 }
 
-/// A pose built for the box bones alone leaves each of them, and its
-/// parents, the words the whole build gives.
 #[test]
 fn a_masked_pose_keeps_the_words_of_the_bones_it_builds() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {

@@ -24,9 +24,8 @@ pub struct TextWeapon {
     pub model_lists: HashMap<&'static str, Vec<Option<String>>>,
 }
 
-/// `BG_ParseWeaponDefSpecificFieldType`'s name tables, by field type
-/// (cod4_lnxded 1.7 0x826b8e8.., VERIFIED); 20 (`playerAnimType`) is
-/// `mp/playeranimtypes.txt`'s list, 23, 33 and 34 are not tables.
+/// `BG_ParseWeaponDefSpecificFieldType`'s name tables, by field type (cod4_lnxded 1.7 0x826b8e8..);
+/// 20 (`playerAnimType`) is `mp/playeranimtypes.txt`'s list, 23, 33 and 34 are not tables.
 fn names(ty: u8) -> Option<&'static [&'static str]> {
     Some(match ty {
         12 => &["bullet", "grenade", "projectile", "binoculars"],
@@ -97,12 +96,9 @@ fn names(ty: u8) -> Option<&'static [&'static str]> {
     })
 }
 
-/// `BG_LoadWeaponDefInternal` on a file's text: the `WEAPONFILE` tag,
-/// fewer than 0x2800 bytes after it, an info string. Each [`FIELDS`] row,
-/// in order, takes the first value under its key (any case); an empty
-/// value leaves the zero. Then the loader's last steps ([`finish`]).
-/// `anim_types` is `mp/playeranimtypes.txt`'s list. The table and the name
-/// tables are 1.7's.
+/// `BG_LoadWeaponDefInternal` on a file's text, fewer than 0x2800 bytes after its `WEAPONFILE` tag:
+/// the first value under each key (any case) wins, an empty one leaves the zero; then [`finish`].
+/// `anim_types` is `mp/playeranimtypes.txt`'s list.
 pub fn parse(name: &str, text: &[u8], anim_types: &[&str]) -> Result<TextWeapon> {
     let body = text
         .strip_prefix(b"WEAPONFILE")
@@ -220,20 +216,12 @@ pub fn parse(name: &str, text: &[u8], anim_types: &[&str]) -> Result<TextWeapon>
     })
 }
 
-/// What cod4_lnxded's text weapon loader does once the fields are read
-/// (0x8066eb1..0x806705f), in its order: the sounds a weapon names none of
-/// (0x8066f16..0x8066f4c) take the stock aliases; the inverse sight times are
-/// `1 / adsTransInTime` and `1 / adsTransOutTime` (+0x484, +0x488 into
-/// +0x7f8, +0x7fc), 1/300 and 1/500 for a time of 0 or less; a range of 0
-/// or less is 999999 (`maxDamageRange` +0x808, 0x497423f0) or 999999.125
-/// (`minDamageRange` +0x80c, 0x497423f2); then, past checks that only
-/// warn, the ammo and clip names are lowercased. The loader also gives a
-/// missing last-shot eject effect the shell eject's (0x8066ecc..0x8066ee8),
-/// which a text weapon here does not keep.
+/// The loader's last steps (0x8066eb1..0x806705f): stock sound aliases (0x8066f16..0x8066f4c),
+/// inverse sight times, a range of 0 or less unlimited, lower-case ammo and clip names. The
+/// last-shot eject effect's default (0x8066ecc..0x8066ee8) is not kept here.
 fn finish(weapon: &mut Weapon, raw: &mut [u8]) {
-    // 0x8066eb1 skips this for `defaultweapon_mp`; 1.7's `common_mp`
-    // carries the aliases on it all the same, so vcod gives them every
-    // weapon.
+    // 0x8066eb1 skips this for `defaultweapon_mp`, but 1.7's `common_mp` carries the aliases on it
+    // too.
     for (key, alias) in [
         ("raiseSound", "weap_raise"),
         ("putawaySound", "weap_putaway"),
@@ -302,12 +290,9 @@ fn load_with(
     Some(parse(name, &text, &types))
 }
 
-/// Under a set `fs_game`, the weapons `BG_LoadWeaponDef` reads off `fs`'s
-/// weapon files in place of the zones' structs (cod4-fastfile.md 13):
-/// every name in `zone` and every `weapons/mp/` file in `iwds`, lowercased;
-/// a missing or broken file takes `defaultweapon_mp`'s under its own name.
-/// A name left out (that fails too) keeps its zone struct. `fs` is `iwds`
-/// itself or a source over it (the server's `Cod4Source`).
+/// Under a set `fs_game`, the weapons `BG_LoadWeaponDef` reads off `fs` in place of the zones'
+/// structs (cod4-fastfile.md 13): `zone`'s names and `iwds`' `weapons/mp/` files, lowercased. A
+/// missing or broken file takes `defaultweapon_mp`'s; a name left out keeps its zone struct.
 pub fn load_overlay(
     fs: &(impl AssetSource + ?Sized),
     iwds: &vcod_common::pk3::Pk3Fs,
@@ -357,19 +342,16 @@ fn info_pairs(s: &str) -> Vec<(&str, &str)> {
     out
 }
 
-/// Field type 7, seconds to milliseconds as 1.7's parser stores them
-/// (0x81aa9fa..0x81aaa24): the `(float)strtod`, times the float 1000
-/// (0x8209664), stored as a float, then truncated (`cvttss2si`). So 0.065
-/// reads 65 where CoD1's unstored product, and the zone's compiled
-/// `m16_mp`, give 64.
+/// Field type 7, seconds to ms (0x81aa9fa..0x81aaa24): times the float 1000 (0x8209664), stored as
+/// a float, then truncated (`cvttss2si`). So 0.065 reads 65 where CoD1's unstored product, and the
+/// zone's compiled `m16_mp`, give 64.
 pub fn stored_ms(seconds: f32) -> i32 {
     (f64::from(seconds) * 1000.0) as f32 as i32
 }
 
-/// `weaponDefFields`: name, offset into `WeaponDef`, `cspFieldType`, in
-/// the loader's order (cod4_lnxded 1.7 0x826a160, 502 rows, VERIFIED;
-/// dumped by `tools/re/cod4_weapon_fields.py`). Three bounce rows share an
-/// offset with another, as retail's do; the later wins.
+/// `weaponDefFields`: name, offset into `WeaponDef`, `cspFieldType`, in the loader's order
+/// (cod4_lnxded 1.7 0x826a160; dumped by `tools/re/cod4_weapon_fields.py`). Three bounce rows share
+/// an offset with another, as retail's do; the later wins.
 pub const FIELDS: [(&str, u16, u8); 502] = [
     ("displayName", 4, 0),
     ("AIOverlayDescription", 8, 0),
@@ -892,10 +874,6 @@ mod tests {
         parse("t_mp", &file(body), &PLAYER_ANIM_TYPES).unwrap()
     }
 
-    /// One field of each kind lands at its offset: an int, a bool, a
-    /// float, seconds as stored milliseconds, a name table's index, the
-    /// anim type list's, a string; keys in any case, the first value
-    /// under a key, an empty value leaving the zero.
     #[test]
     fn each_field_type_lands_at_its_offset() {
         let w = parsed(
@@ -914,8 +892,6 @@ mod tests {
         assert_eq!(w.weapon.strings["name"], "t_mp");
     }
 
-    /// The loader's last steps: stock sound aliases, the inverse sight
-    /// times' fallbacks for no time, the range fallbacks for none.
     #[test]
     fn finish_fills_what_the_file_left_out() {
         let w = parsed("\\adsTransInTime\\0.25");
@@ -955,7 +931,6 @@ mod tests {
         assert!(err(&file("\\playerAnimType\\sword")).contains("anim type sword"));
     }
 
-    /// Field type 7's store: the float product, truncated.
     #[test]
     fn stored_ms_truncates_the_stored_product() {
         assert_eq!(stored_ms(0.065), 65);
@@ -964,7 +939,6 @@ mod tests {
         assert_eq!(stored_ms(0.0), 0);
     }
 
-    /// A mod's weapon file is untrusted: mutated, it parses or is refused.
     #[test]
     fn a_hostile_weapon_file_never_panics() {
         let good = file(

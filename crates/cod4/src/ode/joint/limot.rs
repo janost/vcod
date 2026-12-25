@@ -58,10 +58,9 @@ impl LimitMotor {
         }
     }
 
-    /// `addLimot` (0x5b3250) for a rotational axis: fills `row` when the
-    /// axis is powered or at a stop and says whether it did. Against a stop
-    /// the motor turns into a constant torque on the bodies; IW reverses it
-    /// at the high stop when `vel` is 0, so it presses into either stop.
+    /// `addLimot` (0x5b3250) for a rotational axis: whether it filled `row`. Against a stop the
+    /// motor becomes a constant torque on the bodies; IW reverses it at the high stop when `vel` is
+    /// 0, so it presses into either stop.
     pub(crate) fn add_limot(
         &self,
         b: [Option<&Body>; 2],

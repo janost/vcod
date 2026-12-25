@@ -8,19 +8,13 @@ use super::state::{MoveRules, PlayerState, PmInput};
 use crate::movetrace::MoveWorld;
 use glam::Vec3;
 
-// Water. Retail 1.1 MP has no swim and no water jump: `PmoveSingle`
-// dispatches to the ladder, walk and air moves only (0x34305-0x34322), and
-// the water level reaches the move through the wade scale, the friction and
-// the fall damage (docs/research/cod11-mantle.md, "Water").
+// No swim and no water jump in 1.1 MP (0x34305-0x34322): the level acts through the wade scale, the
+// friction and the fall damage (docs/research/cod11-mantle.md, "Water").
 pub const WATER_FRICTION: f32 = 1.0;
 
-/// A `jump` (`jumpbk` on a backward cmd) anim event raised inside a move:
-/// by `PM_CheckJump`, forced, by `PM_GroundTrace`'s kickoff, unforced (it
-/// takes the legs only once their timer reads under 50), or by
-/// `PM_GroundTraceMissed` over a drop of more than 64, forced. The event's
-/// timer is the clause's duration + 50; one raised by the move's first
-/// ground trace is run down by the same move's `PM_DropTimers`
-/// (player-model-anim-system.md, "The takeoff and the landing").
+/// A `jump` (`jumpbk` backward) anim event raised inside a move, its timer the clause's
+/// duration + 50. `forced` but for `PM_GroundTrace`'s kickoff, which takes the legs only once
+/// their timer is under 50 (player-model-anim-system.md, "The takeoff and the landing").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Takeoff {
     pub forced: bool,
@@ -40,10 +34,8 @@ impl Takeoff {
     }
 }
 
-/// Q3 `bg_pmove.c` `PM_GroundTrace`'s kickoff test: the player's own velocity
-/// is carrying it off the plane it is standing on. A plain `velocity.z <= 0.0`
-/// test fails in its place: OVERCLIP leaves a hair of positive z after a floor
-/// clip and the player would stay airborne.
+/// `PM_GroundTrace`'s kickoff test. A plain `velocity.z <= 0.0` fails: OVERCLIP leaves a hair of
+/// positive z after a floor clip.
 fn thrown_off_ground(ps: &PlayerState, normal: Vec3) -> bool {
     ps.velocity.z > 0.0 && ps.velocity.dot(normal) > 10.0
 }
@@ -96,12 +88,9 @@ pub(super) fn pm_trace(
     }
 }
 
-/// `PM_CorrectAllSolid` (`game.mp.i386.so` 0x30214): the first one-unit
-/// nudge whose box is clear, the origin moved there and dropped up to a
-/// unit, and that drop's trace as the ground trace. `None` when every nudge
-/// is in solid, which leaves the player in the air with no jump origin, so
-/// the slide's allsolid return and the step's gate hold it where it is
-/// (docs/research/cod11-mantle.md, "A start inside a solid").
+/// `PM_CorrectAllSolid` (`game.mp.i386.so` 0x30214): the first one-unit nudge whose box is clear,
+/// dropped up to a unit; that drop is the ground trace. `None`, every nudge in solid, holds the
+/// player where it is, in the air (docs/research/cod11-mantle.md, "A start inside a solid").
 fn correct_all_solid(
     ps: &mut PlayerState,
     world: &MoveWorld,
@@ -117,10 +106,9 @@ fn correct_all_solid(
     Some(t)
 }
 
-/// `PM_GroundTraceMissed`'s `pml.almostGroundPlane` on 1.5 (0x21a17) and
-/// UO (0x2656d): a body already off the ground is near it when a unit's
-/// drop meets a floor, one that has just left it when a 64-unit drop
-/// meets one within that unit. 1.1's (0x3037c) clears the field it lacks.
+/// `PM_GroundTraceMissed`'s `pml.almostGroundPlane` on 1.5 (0x21a17) and UO (0x2656d): a drop of a
+/// unit meets a floor, or for a body that has just left the ground a drop of 64 does within that
+/// unit. 1.1 (0x3037c) has no such field.
 fn near_ground_missed(ps: &PlayerState, world: &MoveWorld, mask: u32) -> bool {
     if !ps.rules.v15() {
         return false;
@@ -142,9 +130,8 @@ fn near_ground_missed(ps: &PlayerState, world: &MoveWorld, mask: u32) -> bool {
 
 /// Q3 `bg_pmove.c` `PM_GroundTrace`.
 pub(super) fn ground_trace(ps: &mut PlayerState, world: &MoveWorld, mask: u32, input: &PmInput) {
-    // From a quarter unit above the origin to a quarter below (0x304c0..
-    // 0x304d3, `.rodata 0x70ba8`): a box resting on a face starts clear. On
-    // a mounted gun from the origin to a unit below (0x304a5..0x304b6).
+    // A quarter unit up to a quarter down (0x304c0..0x304d3, `.rodata 0x70ba8`), so a box resting
+    // on a face starts clear; on a mounted gun the origin to a unit below (0x304a5..0x304b6).
     let reach = if ps.mounted.is_some() {
         (0.0, 1.0)
     } else {
@@ -172,12 +159,8 @@ pub(super) fn ground_trace(ps: &mut PlayerState, world: &MoveWorld, mask: u32, i
             }
         }
     }
-    // A start in solid that is not all solid (a terrain clip's, which never
-    // reads all solid) is traced again from a thousandth under the origin
-    // (0x30540..0x3058c, `.rodata 0x70bac`); a start in solid there too
-    // leaves the ground, the jump's origin kept (0x3065e). 1.5 0x21e26 and
-    // UO alike (cod11-mantle.md, "A start in solid on the ground trace").
-    // The x, y and end are the first trace's, the z the corrected origin's.
+    // Traced again from a thousandth below (0x30540..0x3058c, 1.5 0x21e26, `.rodata 0x70bac`), then
+    // off the ground (cod11-mantle.md, "A start in solid on the ground trace").
     if t.startsolid {
         let from = Vec3::new(x, y, ps.origin.z - 0.001);
         t = pm_trace(ps, world, from, end, ps.mins(), ps.maxs(), mask);
@@ -186,24 +169,21 @@ pub(super) fn ground_trace(ps: &mut PlayerState, world: &MoveWorld, mask: u32, i
             return;
         }
     }
-    // Any hit ends the jump's step allowance, thrown off or not (0x305c8).
-    // 1.5 keeps the takeoff height through a landing (docs/research/
-    // cod15-movement.md, "The jump penalty").
+    // Any hit ends the step allowance, thrown off or not (0x305c8). 1.5 keeps the height through a
+    // landing (docs/research/cod15-movement.md, "The jump penalty").
     if t.fraction < 1.0 && ps.rules == MoveRules::V1_1 {
         ps.jump_origin_z = 0.0;
     }
-    // The thrown-off arm opens with `pm_flags` 0x10 (1.1 0x305d1, 1.5
-    // 0x21f2c): a body on the rungs rising off the floor keeps the ground
-    // (cod11-mantle.md, "Ladders").
+    // A body on the rungs rising off the floor keeps the ground (1.1 0x305d1, 1.5 0x21f2c;
+    // cod11-mantle.md, "Ladders").
     let thrown_off = !ps.on_ladder && thrown_off_ground(ps, t.normal);
     // 1.5's steep branch ends the penalty (0x220f5, 0x22107).
     if ps.rules.v15() && t.fraction < 1.0 && !thrown_off && t.normal.z < MIN_WALK_NORMAL {
         ps.jump_penalty = false;
         ps.jump_origin_z = 0.0;
     }
-    // The kickoff raises the takeoff anim unforced, a step off a drop of
-    // more than 64 forced (`PM_GroundTrace` 1.1 0x30474, 1.5 0x31ccd's
-    // caller, UO alike; `PM_GroundTraceMissed` 1.1 0x3037c, 1.5 0x31a17).
+    // The kickoff is unforced (`PM_GroundTrace` 1.1 0x30474, 1.5 0x31ccd's caller), a step off a
+    // drop over 64 forced (`PM_GroundTraceMissed` 1.1 0x3037c, 1.5 0x31a17).
     if t.fraction < 1.0 && thrown_off {
         ps.takeoff.get_or_insert(Takeoff::raised(false, input));
     } else if t.fraction >= 1.0 && ps.on_ground && !ps.on_ladder {

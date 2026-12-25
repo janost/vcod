@@ -145,10 +145,8 @@ fn mp_crash_spot_values() {
     assert!(matches!(img.data, ImageData::Bc { .. }));
 }
 
-/// mp_crash's doorway lighteners (`wc/hdrportal_lighten`, `distfalloff`):
-/// their constants, and texture coordinates that hold one xy point per
-/// triangle (its opening's centre), which the falloff measures the eye from
-/// (`docs/research/cod4-world.md` 9.4).
+/// `docs/research/cod4-world.md` 9.4: one xy point per triangle, its opening's centre, which the
+/// falloff measures the eye from.
 #[test]
 fn mp_crash_doorway_lighteners() {
     let Some(install) = cod4_install() else {

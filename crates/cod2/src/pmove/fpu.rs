@@ -1,10 +1,7 @@
-//! The vector helpers `bg_pmove` and `bg_slidemove` call out of line, as
-//! `cod2_lnxded`'s unoptimized gcc 3.3 build rounds them: every expression
-//! runs on the x87 stack (here `f64`) and every assignment to a float is
-//! stored, so rounded to `f32` (docs/research/cod2-movement.md 2). A
-//! function that returns a float through `st(0)` (a dot product, a length)
-//! hands its caller the unrounded value; the caller rounds it only where it
-//! stores it.
+//! The vector helpers `bg_pmove` and `bg_slidemove` call out of line, as `cod2_lnxded`'s
+//! unoptimized gcc 3.3 build rounds them (docs/research/cod2-movement.md 2): expressions run on the
+//! x87 stack (here `f64`), every assignment to a float is stored. A float returned through `st(0)`
+//! (a dot product, a length) reaches the caller unrounded.
 
 use glam::Vec3;
 pub(crate) use vcod_common::x87::{

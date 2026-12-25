@@ -1,12 +1,7 @@
-//! CoD4's wire descriptors [`Cod4Wire`]: 1.7's ([`PROTOCOL_17`], protocol 6
-//! of [`Game::Cod4`]) and CoD4x 21's ([`PROTOCOL_X21`]), told apart in the
-//! codec by their [`Dialect`]; and the server's half of the 1.7 codec: a gamestate built
-//! from a configstring table by retail's omission rule, and a snapshot
-//! whose change bits the server picks off its own states
-//! (docs/research/cod4-handshake.md 5, cod4-netfields.md).
-//!
-//! The reader and the capture re-encoder are `parse` and `delta`; this
-//! module only decides what they are told.
+//! CoD4's wire descriptors [`Cod4Wire`], 1.7's ([`PROTOCOL_17`]) and CoD4x 21's ([`PROTOCOL_X21`]),
+//! told apart in the codec by their [`Dialect`]; and the server's half of the 1.7 codec: a
+//! gamestate by retail's omission rule, and a snapshot whose change bits the server picks off its
+//! own states (docs/research/cod4-handshake.md 5, cod4-netfields.md).
 
 use super::constant_cs;
 use super::delta::{
@@ -25,18 +20,13 @@ use vcod_common::net::netchan::NetchanParams;
 use vcod_common::net::protocol::{CsLayout, PakRules, SnapshotHead, Transport, WireGame, WireId};
 use vcod_common::text::{latin1, latin1_bytes};
 
-/// From this slot on a string equal to its default but for case is still
-/// its default: `SV_SendClientGameState` (0x816e10a) compares a slot past
-/// 820 (`cmpl $0x334` at 0x816e2e2 and 0x816e3f2) with 0x81aa3b2's
-/// case-blind compare, the rest with `strcmp`, and `SV_SetConfigstring`
-/// (0x8173e54) interns a string past 820 (0x8173eca) through its own
-/// string call. VERIFIED (the constants); the rule INFERRED (the branches).
+/// From this slot on `SV_SendClientGameState` (0x816e10a) compares a string with its default
+/// case-blind (`cmpl $0x334` at 0x816e2e2 and 0x816e3f2, 0x81aa3b2; `SV_SetConfigstring` 0x8173e54,
+/// 0x8173eca; cod4-handshake.md 5).
 pub const CS_CASE_INSENSITIVE: u16 = 821;
 
-/// The configstring blocks, each the first slot and the last its indexer
-/// scans in `cod4_lnxded` 1.7. VERIFIED (the constants); every index the
-/// 1.7 captures carry sits inside its kind's block (VERIFIED live,
-/// cod4-handshake.md 5).
+/// The configstring blocks, each the first slot and the last its indexer scans in `cod4_lnxded` 1.7
+/// (cod4-handshake.md 5).
 pub const CS_LAYOUT_17: CsLayout = CsLayout {
     ranges: [
         // An unrolled scan of 0x8d3..0x8da (0x80bc95d..0x80bca91, then
@@ -63,10 +53,8 @@ pub const CS_LAYOUT_17: CsLayout = CsLayout {
         // 0x80cae70 from 0x7d2, 256 slots (0x80cb202).
         (2002, 2257), // materials
     ],
-    // The mirrored dvars' names and values (0x8175017, 0x8174378), the
-    // hint strings (0x80c6270), the vote (0x80ae074) and the motd
-    // (0x80c82bd) are their writers' slots; fog, the end time and the
-    // winner the slots the captures carry (cod4-handshake.md 5).
+    // Off their writers: the mirrored dvars (0x8175017, 0x8174378), the hint strings (0x80c6270),
+    // the vote (0x80ae074), the motd (0x80c82bd); the rest off the captures (cod4-handshake.md 5).
     cvar_names: (20, 147),
     cvar_values: 148,
     hint_strings: 277,
@@ -88,12 +76,9 @@ pub struct Cod4Wire {
     pub dialect: Dialect,
 }
 
-/// What the codec reads differently on each CoD4 wire: retail 1.7, or
-/// CoD4x 21 (docs/research/cod4x-protocol.md 8 to 12): origins as whole
-/// floats, the gamestate over the side channel ([`super::reliable`]),
-/// `svc 11` client config, the 16-byte client header and 4883
-/// configstring slots with no defaults. [`Self::wire`] names its wire;
-/// two wires never share one.
+/// What the codec reads differently on CoD4x 21 (docs/research/cod4x-protocol.md 8 to 12): origins
+/// as whole floats, the gamestate over the side channel ([`super::reliable`]), `svc 11`, the
+/// 16-byte client header and 4883 configstring slots with no defaults.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Dialect {
     #[default]
@@ -143,9 +128,8 @@ const PAKS_17: PakRules = PakRules {
     skips_svr_paks: false,
 };
 
-/// Protocol 6 of CoD4: `shortversion` 1.7 (`EXE_SERVER_IS_DIFFERENT_VER`
-/// names it, VERIFIED live), CoD2's netchan framing (cod4-handshake.md 4),
-/// the stock `iw_00`..`iw_13` iwds.
+/// Protocol 6 of CoD4: `shortversion` 1.7 (`EXE_SERVER_IS_DIFFERENT_VER` names it), CoD2's netchan
+/// framing (cod4-handshake.md 4), the stock `iw_00`..`iw_13` iwds.
 pub static PROTOCOL_17: Cod4Wire = Cod4Wire {
     transport: Transport {
         game: Game::Cod4,
@@ -161,15 +145,13 @@ pub static PROTOCOL_17: Cod4Wire = Cod4Wire {
     dialect: Dialect::V17,
 };
 
-/// `SV_WriteGameState`'s slot count on CoD4x 21: every slot of 0..0x1312
-/// goes out (cod4x-protocol.md 9). VERIFIED (the instructions) and live.
+/// `SV_WriteGameState`'s slot count on CoD4x 21: every slot of 0..0x1312 goes out
+/// (cod4x-protocol.md 9).
 pub const MAX_CONFIGSTRINGS_X21: u32 = 4883;
 
-/// CoD4x 21's wire: `connect` with protocol 21 after an `xproto`
-/// challenge, `shortversion` `x21` (cod4x-protocol.md 2, 3), 1.7's netchan
-/// framing, Huffman code, netfield tables and configstring layout below
-/// slot 2442 (8, 10, 12). The snapshot it writes picks fields by 1.7's
-/// equality test (10.1); vcod-server does not speak this wire (18).
+/// CoD4x 21's wire: `connect` with protocol 21 after an `xproto` challenge, `shortversion` `x21`
+/// (cod4x-protocol.md 2, 3), the rest 1.7's below slot 2442 (8, 10, 12). The snapshot it writes
+/// picks fields by 1.7's equality test (10.1); vcod-server does not speak this wire (18).
 pub static PROTOCOL_X21: Cod4Wire = Cod4Wire {
     transport: Transport {
         game: Game::Cod4,
@@ -217,7 +199,7 @@ impl WireGame for Cod4Wire {
         &self.cs
     }
 
-    /// The text's bytes as they are, no trailing NUL (VERIFIED live).
+    /// The text's bytes as they are, no trailing NUL.
     fn oob_packet(&self, text: &str) -> Vec<u8> {
         let mut p = vec![0xff; 4];
         p.extend(latin1_bytes(text));
@@ -248,11 +230,9 @@ fn is_default(i: u16, value: &str) -> Option<bool> {
 }
 
 impl Gamestate {
-    /// `SV_SendClientGameState`'s gamestate for a server holding `table`
-    /// (index = slot): a slot equal to its default is left out, an empty one
-    /// that has a default goes out empty, an empty one without is left out
-    /// (INFERRED; on the 1.7 captures no carried slot holds
-    /// its default, VERIFIED live). The baselines go out whole from nothing.
+    /// `SV_SendClientGameState`'s gamestate for a server holding `table` (index = slot): a slot
+    /// equal to its default is left out, an empty one goes out only when it has a default. The
+    /// baselines go out whole.
     pub fn from_table(
         server_command_sequence: i32,
         table: &[String],
@@ -329,11 +309,9 @@ pub(crate) fn entity_wire(from: &EntityState, to: &EntityState, force: bool) -> 
     }
 }
 
-/// `SV_WriteSnapshotToClient` from `svc_snapshot` on: the playerstate
-/// deltaed from `base`'s (origin and velocity left out when its
-/// `origin_sent` is clear, cod4-netfields.md 3), every entity and
-/// client against `base`'s or, new to the frame, its baseline or nothing.
-/// The caller writes the `svc_EOF` terminator. 1.7's wire.
+/// `SV_WriteSnapshotToClient` from `svc_snapshot` on, 1.7's wire: origin and velocity are left out
+/// when the playerstate's `origin_sent` is clear (cod4-netfields.md 3); an entity new to the frame
+/// deltas from its baseline or nothing. The caller writes the `svc_EOF`.
 pub fn write_snapshot(
     w: &mut MsgWriter,
     base: Option<&Frame4>,
@@ -453,8 +431,6 @@ mod tests {
         t
     }
 
-    /// What the server writes, the client's parser reads back to the same
-    /// table and re-encodes byte for byte.
     #[test]
     fn a_built_gamestate_and_snapshots_parse_back() {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
@@ -531,8 +507,7 @@ mod tests {
         assert!(s.clients.is_empty());
     }
 
-    /// A wire is its game and version together: CoD4 1.7 and CoD1 1.5 both
-    /// speak protocol 6, and only CoD4's two map to a dialect.
+    /// CoD4 1.7 and CoD1 1.5 both speak protocol 6.
     #[test]
     fn each_dialect_names_its_own_wire() {
         use vcod_common::game::Game;
@@ -629,10 +604,8 @@ mod tests {
         }
     }
 
-    /// A base whose entities the 2048-row parse ring wrote over is one
-    /// retail no longer holds: more than 0x780 entities parsed since it
-    /// and the message is illegible (`iw3mp.exe` 0x47389f), 0x780 itself
-    /// still reads.
+    /// More than 0x780 entities parsed since it (`iw3mp.exe` 0x47389f): the 2048-row parse ring
+    /// wrote over its own.
     #[test]
     fn a_base_past_the_parse_rings_reach_is_illegible() {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
@@ -679,8 +652,6 @@ mod tests {
         assert_eq!(client.snapshots.last().unwrap().entities.len(), 960);
     }
 
-    /// Frames at `i32::MAX` and, one delta on, `i32::MIN`: the parser
-    /// reads both times back and re-encodes each message byte for byte.
     #[test]
     fn frames_at_the_ends_of_int_round_trip() {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);

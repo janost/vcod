@@ -111,11 +111,9 @@ impl Default for PhysDvars {
 }
 
 impl Params {
-    /// What `Phys_RunFrame` stores into a world each step: ERP (+0x20), CFM
-    /// (+0x24), the world's `phys_mcv` as the contacts' most correcting
-    /// velocity (+0x34), `phys_csl` as their surface layer (+0x38),
-    /// `phys_qsi` (+0x28), the sleep speeds squared and its time
-    /// (+0x3c..+0x44), and gravity down at `-phys_gravity`.
+    /// What `Phys_RunFrame` stores into a world each step: ERP (+0x20), CFM (+0x24), `phys_qsi`
+    /// (+0x28), the world's `phys_mcv` (+0x34), `phys_csl` (+0x38), the sleep speeds squared and
+    /// its time (+0x3c..+0x44), and gravity down at `-phys_gravity`.
     pub fn apply_phys_frame(&mut self, d: &PhysDvars, world: WorldId) {
         self.cfm = d.cfm;
         self.erp = d.erp;
@@ -134,10 +132,8 @@ impl Params {
         self.gravity = [0.0, 0.0, -t];
     }
 
-    /// A world after `Phys_Init` and one `Phys_RunFrame` at the dvars'
-    /// defaults. `Phys_Init` leaves the sleep on for new bodies and its
-    /// steps at 0 in every world (0x5a2d75, 0x5a2d83), so the sleep is time
-    /// alone.
+    /// A world after `Phys_Init` and one `Phys_RunFrame` at the dvars' defaults. `Phys_Init` leaves
+    /// the sleep on and its steps at 0 (0x5a2d75, 0x5a2d83), so the sleep is time alone.
     pub fn phys_init(world: WorldId) -> Params {
         let mut p = Params {
             adis_flag: true,
@@ -344,7 +340,6 @@ impl World {
         self.joint_list.len()
     }
 
-    /// The contact group's contacts.
     pub fn contact_count(&self) -> usize {
         self.contacts.len()
     }
@@ -359,10 +354,8 @@ impl World {
         &self.body_list
     }
 
-    /// One step of `h` seconds over every awake island: the sleep test,
-    /// then `dxProcessIslands` with IW's stepper (0x5b9d40; IW has no
-    /// `dWorldQuickStep` wrapper). The bodies' forces stay accumulated:
-    /// [`World::zero_forces`] is `Phys_PostStep`'s.
+    /// One step of `h` seconds over every awake island (0x5b9d40; IW has no `dWorldQuickStep`
+    /// wrapper). The bodies' forces stay accumulated: [`World::zero_forces`] is `Phys_PostStep`'s.
     pub fn quick_step(&mut self, h: f32) {
         if self.body_list.is_empty() {
             return;
@@ -501,11 +494,9 @@ impl World {
     }
 }
 
-/// IW's split (0x5b9cc0): past 14 bodies the last ones are dropped, then
-/// one more at a time while 74 joints or more remain. A dropped body's
-/// joint goes with it when its other end is dropped too or is the world;
-/// one to a kept body stays, its dropped end reading index 0
-/// (0x5b9c60). Dropped bodies and joints are untagged for a later island.
+/// IW's split (0x5b9cc0): past 14 bodies the last ones are dropped, then one more at a time while
+/// 74 joints or more remain. A joint from a dropped body to a kept one stays, its dropped end
+/// reading index 0 (0x5b9c60); the rest wait for a later island.
 fn split(
     bodies: &mut [Option<Body>],
     joints: &mut [Option<Joint>],

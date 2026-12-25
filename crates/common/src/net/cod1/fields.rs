@@ -397,9 +397,6 @@ mod tests {
     use super::*;
     use crate::net::msg::{ClientState, EntityState, PlayerState};
 
-    /// Every protocol's slots are its own tables', and the only fields one
-    /// of them lacks are the ones named here: what reads 0 there and is
-    /// never written.
     #[test]
     fn slots_match_the_tables() {
         for p in Cod1Wire::ALL {
@@ -439,7 +436,6 @@ mod tests {
         }
     }
 
-    /// The enums name every word the tables hold.
     #[test]
     fn every_netfield_has_a_name() {
         for p in Cod1Wire::ALL {

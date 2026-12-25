@@ -8,13 +8,9 @@ use crate::asset_source::AssetSource;
 use crate::pmove::weapon::NUM_AMMO;
 use crate::weapon::WeaponDef;
 
-/// The only classnames `bg_itemlist` (`game.mp.i386.so` `.data` 0x7b9d8)
-/// carries compiled into the binary, indices 65-69, each with the world model at its record's +0x8. Indices
-/// 1-64 are `emptyitem_"wNN"` placeholders whose model fields are the empty
-/// string; a weapon's real classname and models reach its slot at runtime
-/// from the mounted paks' weapon files, so a weapon's index comes from
-/// configstring 7 and its models from the weapon file
-/// (`crates/server/src/items.rs`). All five rows carry a null +0xc.
+/// The classnames `bg_itemlist` (`game.mp.i386.so` `.data` 0x7b9d8) carries compiled in, with their
+/// world models. Indices 1-64 are `emptyitem_"wNN"` placeholders: a weapon's index comes from
+/// configstring 7 and its models from the weapon file.
 pub const STATIC_ITEMS: &[(usize, &str, &str)] = &[
     (
         65,
@@ -68,10 +64,8 @@ pub fn link_alts<'a>(defs: &mut [Option<WeaponDef>], names: impl Iterator<Item =
     }
 }
 
-/// The modes along `start`'s `altWeapon` chain (`alt_of` gives a weapon's
-/// `alt_index`), `start` excluded. The walk ends at an index 0, back at
-/// `start`, or at the first index seen twice, so a loop that skips `start`
-/// (a hostile configstring 7 naming a weapon twice) ends too.
+/// The modes along `start`'s `altWeapon` chain, `start` excluded. The walk ends at an index 0, back
+/// at `start`, or at the first index seen twice (a hostile configstring 7 naming a weapon twice).
 pub fn alt_chain(start: u8, alt_of: impl Fn(u8) -> u8) -> impl Iterator<Item = u8> {
     let mut seen = [0u64; 4];
     let mut first_visit = move |w: u8| {
@@ -89,10 +83,8 @@ pub fn alt_chain(start: u8, alt_of: impl Fn(u8) -> u8) -> impl Iterator<Item = u
     .fuse()
 }
 
-/// Assigns the ammo, clip and shared-cap indexes in index order. Ammo and
-/// clip names each get their own table, so the two indexes never share a
-/// namespace. A def whose ammo or clip would index past the playerstate's
-/// `NUM_AMMO` slots, which no wire can carry, is dropped to `None`.
+/// Assigns the ammo, clip and shared-cap indexes in index order; ammo and clip names have a table
+/// each. A def past the playerstate's `NUM_AMMO` slots is dropped to `None`.
 pub fn assign_indices(defs: &mut [Option<WeaponDef>]) {
     let mut ammo_names: Vec<String> = Vec::new();
     let mut clip_names: Vec<String> = Vec::new();
@@ -122,10 +114,8 @@ pub fn assign_indices(defs: &mut [Option<WeaponDef>]) {
     }
 }
 
-/// A lowercased name's index, or the one it would take. The first name
-/// handed out is 1, not 0: the retail hit capture's spawn line reads the
-/// colt's clip at 3 and the carbine's at 10, one above where a 0-based walk
-/// puts them.
+/// A lowercased name's index, or the one it would take. The first is 1, not 0, as the retail hit
+/// capture's spawn line shows.
 fn name_index(table: &[String], lower: &str) -> usize {
     table.iter().position(|n| n == lower).unwrap_or(table.len()) + 1
 }
@@ -211,9 +201,7 @@ mod tests {
         assert_eq!(alt("m1carbine_mp"), 0);
     }
 
-    /// A stock pair walks to its mode and stops back at the start; a loop
-    /// that skips the start (`A B B` in configstring 7 gives 1->2, 2->1,
-    /// 3->1) and a one-way link both end.
+    /// `A B B` in configstring 7 gives 1->2, 2->1, 3->1.
     #[test]
     fn the_alt_chain_ends_on_any_table() {
         let walk = |alt: &[u8], from: u8| -> Vec<u8> {

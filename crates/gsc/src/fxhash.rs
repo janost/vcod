@@ -1,11 +1,6 @@
-//! A multiply-rotate hasher (rustc's FxHash) for the VM's maps keyed by
-//! atoms, ids and short strings, and for the server bots' nav maps (the
-//! graph's column index, the vehicle hull fit cache). SipHash's flood
-//! resistance buys nothing on script or map data, and hashing was a tenth
-//! of the interpreter's time in the spawn wave (cod4-server-frame.md 9.7)
-//! and most of a vehicle driver's route search (cod4-server-frame.md
-//! 15.2). No map keyed by it is iterated where the order shows, so a
-//! change to the hasher moves no script and no bot.
+//! A multiply-rotate hasher (rustc's FxHash) for maps with trusted keys: script atoms and ids, the
+//! server bots' nav maps (cod4-server-frame.md 9.7, 15.2). Never iterate a map keyed by it where
+//! the order shows.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};

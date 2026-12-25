@@ -32,10 +32,9 @@ fn keyword_text(tok: &Tok) -> Option<&'static str> {
     })
 }
 
-/// How deep the tree may nest: statements in statements, operands in
-/// operators, and a chain of binary operators or postfixes one level a
-/// link. The parser and every pass over its tree recurse once a level, so
-/// this bounds their native stack. Stock scripts reach 37 (CoD2 and CoD4).
+/// How deep the tree may nest, a chain of binary operators or postfixes counting one level a link.
+/// The parser and every pass over its tree recurse once a level, so this bounds their native stack.
+/// Stock scripts reach 37 (CoD2 and CoD4).
 pub const MAX_DEPTH: u32 = 256;
 
 pub struct Parser<'a> {
@@ -126,12 +125,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    // A field name after `.`: any of the language's keywords is also a
-    // legal field name, since the engine doesn't reserve them there
-    // (`self.Wait`, maps/_load.gsc:1416). The keyword form loses its
-    // original case, folding to the lexer's canonical spelling; this
-    // matches every other identifier-like token in the grammar, which is
-    // already compared case-insensitively.
+    // Any keyword is also a legal field name (`self.Wait`, `maps/_load.gsc`). It folds to the
+    // lexer's spelling.
     fn field_name(&mut self) -> Result<String, ParseError> {
         if let Some(kw) = keyword_text(self.peek()) {
             self.bump();
@@ -144,9 +139,8 @@ impl<'a> Parser<'a> {
         self.binary(0)
     }
 
-    // Precedence-climbing over the left-associative binary levels, loosest
-    // first, in C's order (`# probe_bitops`: `|` below `^` below `&` below
-    // `==`).
+    // Precedence climbing, loosest first, in C's order: `|` below `^` below `&` below `==`
+    // (`probe_bitops`).
     fn binary(&mut self, min_prec: u8) -> Result<Expr, ParseError> {
         let mut lhs = self.unary()?;
         let mut links = 0;
@@ -212,9 +206,7 @@ impl<'a> Parser<'a> {
         self.postfix(base)
     }
 
-    // Looks ahead for `(` ident `)` where ident is int/float/vector
-    // case-insensitively, without consuming unless the whole pattern
-    // matches.
+    // Consumes `(` int/float/vector `)`, any case, only when the whole pattern matches.
     fn try_cast(&mut self) -> Option<Cast> {
         if self.t.get(self.i)?.tok != Tok::LParen {
             return None;
@@ -235,10 +227,8 @@ impl<'a> Parser<'a> {
         Some(cast)
     }
 
-    // `.ident` and `[expr]` chaining, plus the method-call form: an
-    // expression directly followed by an identifier (no operator between)
-    // makes that expression the receiver. A call paren never attaches to a
-    // field access or an index result, only to this receiver form.
+    // An expression directly followed by an identifier is a method call's receiver. A call paren
+    // never attaches to a field access or an index result, only to this form.
     fn postfix(&mut self, mut base: Expr) -> Result<Expr, ParseError> {
         let mut links = 0;
         loop {
@@ -255,9 +245,8 @@ impl<'a> Parser<'a> {
                     let name = self.field_name()?;
                     base = Expr::Field(Box::new(base), name);
                 }
-                // Two adjacent `[` is a method-style call through a
-                // dereferenced pointer (`self [[anim.SetPoseMovement]](...)`),
-                // not indexing; a single `[` is `Expr::Index` as usual.
+                // Two adjacent `[` are a method call through a pointer
+                // (`self [[anim.SetPoseMovement]](...)`), not indexing.
                 Tok::LBracket if self.t.get(self.i + 1).map(|s| &s.tok) == Some(&Tok::LBracket) => {
                     let (target, at) = self.call_target()?;
                     base = self.finish_call(Some(Box::new(base)), target, false, at)?;
@@ -286,15 +275,8 @@ impl<'a> Parser<'a> {
         Ok(base)
     }
 
-    // A call target starting from an already-consumed leading identifier:
-    // optional backslash path segments and a closing `::name`, else the
-    // bare name. Shared by method calls on a receiver and `thread` targets,
-    // both of which are always followed by a call, unlike `ident_primary`'s
-    // own copy of this logic, which also has to produce a bare `FuncRef` or
-    // local variable when no call follows. A path with segments but no
-    // closing `::` (`self a\b\c(1);`) is a genuine syntax error, not a call
-    // to `a` with the rest silently dropped: every valid script closes a
-    // multi-segment path with `::`.
+    // `name`, or `a\b::name`, always followed by a call. A path must close with `::`, or
+    // `self a\b\c(1);` would call `a` and drop the rest.
     fn call_target_from(&mut self, first: String) -> Result<CallTarget, ParseError> {
         let mut path = vec![first];
         while self.eat(&Tok::Backslash) {
@@ -313,10 +295,8 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    // A call target in callee position generally: `[[ expr ]]` (a
-    // dereferenced function pointer, e.g. `thread [[shoot]](turret);`) or
-    // an identifier, optionally namespaced via `call_target_from`. Used
-    // wherever a bare callee is expected, not attached to a `.`/`[]` chain.
+    // `[[ expr ]]` (`thread [[shoot]](turret);`) or an identifier, not attached to a `.`/`[]`
+    // chain.
     fn call_target(&mut self) -> Result<(CallTarget, Pos), ParseError> {
         if *self.peek() == Tok::LBracket
             && self.t.get(self.i + 1).map(|s| &s.tok) == Some(&Tok::LBracket)
@@ -331,10 +311,9 @@ impl<'a> Parser<'a> {
         Ok((self.call_target_from(name)?, at))
     }
 
-    /// The pointer expression of a `[[ ]]` call, its closing `]]` eaten,
-    /// and the call's position: the name ending the expression
-    /// (`[[ptr]]` at `ptr`, `[[level.callback]]` at `callback`, both
-    /// captured on 1.1d), else its first token.
+    /// A `[[ ]]` call's pointer, its `]]` eaten, and the call's position: the name ending the
+    /// expression (`[[ptr]]` at `ptr`, `[[level.callback]]` at `callback`, both captured on 1.1d),
+    /// else its first token.
     fn deref_inner(&mut self) -> Result<(Expr, Pos), ParseError> {
         let first = self.pos();
         let inner = self.expr()?;
@@ -386,11 +365,8 @@ impl<'a> Parser<'a> {
         Ok(args)
     }
 
-    // Literals; `[]`; `[[ expr ]]` deref, itself optionally called; `(`
-    // grouping or a 3-element `Expr::VectorLit`; the `self`/`level`/`game`/
-    // `anim`/`undefined` reference keywords, matched case-insensitively
-    // like every other identifier in the engine; and an identifier, which
-    // may open a call, a backslash path, or stand for a local variable.
+    // The reference keywords (`self`, `level`, `game`, `anim`, `undefined`) match in any case, like
+    // every other identifier.
     fn primary(&mut self) -> Result<Expr, ParseError> {
         match self.peek().clone() {
             Tok::Int(n) => {
@@ -424,10 +400,8 @@ impl<'a> Parser<'a> {
                 self.bump();
                 self.ident_primary(name, at)
             }
-            // A bare local function pointer, e.g. `::Callback_StartGameType`:
-            // no file segment, unlike the `path\path::name` form in
-            // `ident_primary`. All five stock gametypes register their
-            // engine callbacks this way.
+            // `::Callback_StartGameType`: no file segment, unlike `ident_primary`'s
+            // `path\path::name`.
             Tok::ColonColon => {
                 self.bump();
                 let name = self.ident_name()?;
@@ -440,9 +414,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    // `[]` (empty array) or `[[ expr ]]` (function-pointer deref), the
-    // latter immediately called if a `(` follows: there is no `[[` token,
-    // so this is the only place two adjacent `[` are read as one form.
+    // There is no `[[` token: two adjacent `[` are read as one form only here.
     fn bracket_primary(&mut self) -> Result<Expr, ParseError> {
         self.bump(); // first `[`
         if self.eat(&Tok::RBracket) {
@@ -478,9 +450,7 @@ impl<'a> Parser<'a> {
         Ok(first)
     }
 
-    // `first` is already consumed. Either a reference keyword, a backslash
-    // path closed by `::name` (called or a bare `Expr::FuncRef`), or a
-    // plain identifier: a call when `(` follows, a local variable otherwise.
+    // `first` is already consumed.
     fn ident_primary(&mut self, first: String, at: Pos) -> Result<Expr, ParseError> {
         match first.to_ascii_lowercase().as_str() {
             "self" => return Ok(Expr::SelfRef),
@@ -495,9 +465,8 @@ impl<'a> Parser<'a> {
         while self.eat(&Tok::Backslash) {
             path.push(self.ident_name()?);
         }
-        // A bare `name::func`, with zero backslash segments, takes this
-        // branch too: a census over all 799 shipped scripts found no such
-        // occurrence, so the rule is permissive rather than load-bearing.
+        // A bare `name::func`, without a backslash, takes this branch too; no shipped script has
+        // one.
         if *self.peek() == Tok::ColonColon {
             self.bump();
             let name = self.ident_name()?;
@@ -508,9 +477,6 @@ impl<'a> Parser<'a> {
             return Ok(Expr::FuncRef { file, name });
         }
 
-        // A path with segments but no closing `::` (`maps\_load(1);`, or
-        // just `maps\_load` as a bare value) is a syntax error, not a local
-        // variable named `maps` with the rest of the path silently dropped.
         if path.len() > 1 {
             return Err(self.err("expected :: to close a namespaced path"));
         }
@@ -590,9 +556,8 @@ impl<'a> Parser<'a> {
         self.statement()
     }
 
-    // Almost always produces exactly one statement. A nested `{ ... }`
-    // block has no `Stmt` variant of its own, so it flattens into its
-    // contained statements; a bare `;` produces none.
+    // A nested `{ ... }` block has no `Stmt` of its own and flattens into its statements; a bare
+    // `;` gives none.
     fn statement(&mut self) -> Result<Vec<Stmt>, ParseError> {
         self.enter()?;
         let stmts = self.statement_at()?;
@@ -672,11 +637,8 @@ impl<'a> Parser<'a> {
                     kind: StmtKind::Wait(e),
                 }])
             }
-            // `expr()` has no branch for a leading `thread`: the only form
-            // it handles is the receiver-attached one in `postfix`. A
-            // receiverless `thread f();` only occurs in statement position,
-            // so this is the one place that consumes the keyword itself.
-            // The target may itself be a deref, e.g. `thread [[shoot]]();`.
+            // A receiverless `thread f();` stands only in statement position; `postfix` handles the
+            // other form. The target may be a deref (`thread [[shoot]]();`).
             Tok::Thread => {
                 let (line, col) = (self.line(), self.col());
                 self.bump();
@@ -787,11 +749,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // Statements accumulate into the most recently seen label's body, so a
-    // label immediately followed by another label leaves that arm's body
-    // empty: this IS the fallthrough representation, not a bug to fix later.
-    // `default` becomes an arm like any other case, in source position,
-    // since where it sits among the cases is semantically load-bearing.
+    // An arm with no body falls into the next. `default` keeps its place.
     fn switch_stmt(&mut self) -> Result<Stmt, ParseError> {
         let (line, col) = (self.line(), self.col());
         self.bump(); // `switch`
@@ -838,18 +796,16 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // One expression-or-assignment statement, desugaring compound
-    // assignment and increment/decrement into `Assign`, without consuming a
-    // trailing `;`: a `for` clause needs none, everywhere else adds one.
+    // Compound assignment and increment/decrement desugar into `Assign`. The trailing `;` stays: a
+    // `for` clause has none.
     fn simple_stmt(&mut self) -> Result<Stmt, ParseError> {
         let (line, col) = (self.line(), self.col());
         let target = self.expr()?;
         let kind = match self.peek().clone() {
             Tok::Assign => {
                 self.bump();
-                // CoD2 takes `x = thread f();`, which stores what `f`
-                // returned if it never suspended, else undefined
-                // (cod2-gsc-diff.md 3.5); 1.1 has no such form.
+                // CoD2 takes `x = thread f();`, which stores what `f` returned if it never
+                // suspended, else undefined (cod2-gsc-diff.md 3.5).
                 let value = if self.dialect.cod2_family() && *self.peek() == Tok::Thread {
                     self.bump();
                     let (target, at) = self.call_target()?;
@@ -950,11 +906,7 @@ mod tests {
         assert_eq!(name, "wait");
     }
 
-    // `keyword_text` is a hand-maintained inverse of `lex::keyword`, with
-    // nothing tying the two together; a keyword added to the lexer and
-    // forgotten here would only surface as a much later census regression.
-    // Pins the round trip for all thirteen: `keyword_text`'s spelling must
-    // re-lex to the same token.
+    // `keyword_text` is a hand-kept inverse of `lex::keyword`.
     #[test]
     fn keyword_text_round_trips_every_keyword() {
         let keywords = [
@@ -984,9 +936,6 @@ mod tests {
         }
     }
 
-    // A multi-segment path that never closes with `::` is not valid gsc;
-    // it must not silently resolve to a local variable named for the first
-    // segment with the rest of the path dropped.
     #[test]
     fn a_namespaced_path_without_double_colon_is_an_error() {
         expr_err(r#"maps\_load(1)"#);
@@ -1034,9 +983,6 @@ mod tests {
         assert_eq!(args.len(), 1);
     }
 
-    // `self a\b\c(1);` must not become a call to `a` with `\b\c` silently
-    // dropped; a receiver-attached path is held to the same `::`-closes-it
-    // rule as `ident_primary`'s copy, above.
     #[test]
     fn a_namespaced_receiver_call_without_double_colon_is_an_error() {
         expr_err(r#"self a\b\c(1)"#);
@@ -1052,9 +998,6 @@ mod tests {
         parse_file(src).unwrap()
     }
 
-    /// Nesting and chains past [`MAX_DEPTH`] are a parse error, not a
-    /// native stack overflow: 100,000 parens, `!`s, blocks, `if`s, a sum's
-    /// terms and a field chain.
     #[test]
     fn nesting_past_the_cap_is_a_parse_error() {
         let n = 100_000;
@@ -1072,8 +1015,6 @@ mod tests {
         }
     }
 
-    /// A tree just under the cap parses and compiles, CoD2's
-    /// definite-assignment pass included, on a test thread's stack.
     #[test]
     fn nesting_under_the_cap_compiles() {
         let n = MAX_DEPTH as usize - 8;
@@ -1124,7 +1065,6 @@ mod tests {
         assert_eq!(body.len(), 1);
     }
 
-    /// All five stock gametypes use `|=` on the iDFLAGS_* damage flags.
     #[test]
     fn pipe_assign_desugars_to_bitwise_or() {
         let f = file("m() { iDFlags |= level.iDFLAGS_NO_KNOCKBACK; }");
@@ -1162,13 +1102,6 @@ mod tests {
         };
     }
 
-    // A bare (receiverless) `thread` at statement level whose target is a
-    // namespaced path, not a plain name or a deref: this shape accounted
-    // for the largest single share of the corpus census's parse failures
-    // (76 of 138, all "expected LParen, found Backslash") before this rule
-    // was handled, and is pinned here as a focused unit test rather than
-    // relying on the census alone: the deref form is covered above, and
-    // the receiver-attached form by `method_call_target_can_be_namespaced`.
     #[test]
     fn statement_level_thread_can_target_a_namespaced_path() {
         let f = file(r#"m() { thread maps\_utility::foo(); }"#);

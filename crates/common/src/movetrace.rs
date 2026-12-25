@@ -62,7 +62,6 @@ pub struct ContentsBox {
 }
 
 impl ContentsBox {
-    /// The contents of every box in `boxes` holding `p`.
     pub fn contents_at(boxes: &[ContentsBox], p: Vec3) -> u32 {
         boxes
             .iter()
@@ -71,11 +70,9 @@ impl ContentsBox {
     }
 }
 
-/// What one `Pmove` keeps beside the playerstate across its steps:
-/// `pm->tracemask` once [`MoveWorld::pm_trace`] dropped the bodies from it,
-/// and `pm->touchents`, which `ClientImpacts` notifies after the move
-/// (docs/research/cod11-player-clip.md 13). A caller makes one per cmd and
-/// hands it to every step's world through [`MoveWorld::in_pmove`].
+/// What one `Pmove` keeps across its steps (docs/research/cod11-player-clip.md 13): `pm->tracemask`
+/// once [`MoveWorld::pm_trace`] dropped the bodies from it, and `pm->touchents`. One per cmd,
+/// handed to every step's world through [`MoveWorld::in_pmove`].
 #[derive(Debug, Default)]
 pub struct Pm {
     bodies_off: Cell<bool>,
@@ -190,11 +187,9 @@ impl<'a> MoveWorld<'a> {
         }
     }
 
-    /// 1.5's and UO's `PM_trace` (1.5b 0x1e738, UO 0x23174) under
-    /// `pm->tracemask` `mask`: a trace that starts inside a body adds it
-    /// to the touch list, drops bodies from the mask for the rest of the
-    /// `Pmove` and is traced again without them
-    /// (docs/research/cod11-player-clip.md 13).
+    /// 1.5's and UO's `PM_trace` (1.5b 0x1e738, UO 0x23174; docs/research/cod11-player-clip.md 13):
+    /// a trace that starts inside a body lists it as touched, drops bodies from the mask for the
+    /// rest of the `Pmove` and runs again.
     pub fn pm_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> Trace {
         let mask = self.pm_mask(mask);
         let t = self.box_trace(start, end, mins, maxs, mask);
@@ -252,9 +247,8 @@ impl<'a> MoveWorld<'a> {
         }
         let world_fraction = t.fraction;
         let mover = Capsule::of(mins, maxs);
-        // Broad phase: a body whose padded box misses the padded swept AABB
-        // can't be hit, since the backoff only ever shortens a real hit and
-        // startsolid needs overlap.
+        // Broad phase: the backoff only ever shortens a real hit and startsolid needs overlap, so a
+        // body off the padded swept box cannot be hit.
         const PAD: Vec3 = Vec3::splat(1.0);
         let swept_min = start.min(end) + mins - PAD;
         let swept_max = start.max(end) + maxs + PAD;
@@ -284,9 +278,8 @@ impl<'a> MoveWorld<'a> {
                 &mut t, start, end, mins, maxs, b.mins, b.maxs, b.contents, b.entity,
             );
         }
-        // `SV_Trace` recomputes the end point only when an entity cut the
-        // world's fraction, from the unshifted points in one rounding
-        // (`cod_lnxded` 0x8091a06-0x8091a51).
+        // `SV_Trace` recomputes the end point only when an entity cut the world's fraction, in one
+        // rounding (`cod_lnxded` 0x8091a06-0x8091a51).
         if t.fraction < world_fraction {
             let f = f64::from(t.fraction);
             let lerp = |s: f32, e: f32| (f64::from(s) + (f64::from(e) - f64::from(s)) * f) as f32;
@@ -331,13 +324,9 @@ pub fn body_trace(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, body: &Body) -
     t
 }
 
-/// A capsule sweep from `start` to `end` with the box `mins..maxs` against
-/// `body`'s temp capsule model, clipped into `t` as `SV_ClipMoveToEntities`
-/// does, in [`MoveWorld::box_trace`]'s kept arm's float model under 1.5b's
-/// dispatch: a start wholly above the body's top sphere or below its bottom
-/// tries that sphere first. CoD4 1.7's server traces another client this
-/// way (`CM_Trace`'s temp box arm, `cod4_lnxded` 0x811d29c,
-/// docs/research/cod4-pmove.md 15).
+/// A capsule sweep against `body`'s temp capsule model, clipped into `t` as `SV_ClipMoveToEntities`
+/// does, in the kept arm's float model under 1.5b's dispatch. CoD4 1.7's server traces another
+/// client so (`CM_Trace`'s temp box arm, `cod4_lnxded` 0x811d29c, docs/research/cod4-pmove.md 15).
 pub fn clip_body_kept(t: &mut Trace, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, body: &Body) {
     kept::clip_capsule(t, start, end, mins, maxs, body, true);
 }
@@ -440,10 +429,9 @@ fn set_startsolid(t: &mut Trace, entity: u32, rel: Vec3, end_inside: bool) {
     }
 }
 
-/// 1.1d's capsule through capsule, in the body's own frame and rounded as
-/// its x87 code rounds: `CM_TransformedBoxTrace` (`cod_lnxded` 0x80568d8),
-/// `CM_Trace` (0x8056310) and the sphere and cylinder primitives
-/// (0x8055794, 0x8055980) (docs/research/cod11-player-clip.md 2.4).
+/// 1.1d's capsule through capsule, rounded as its x87 code rounds: `CM_TransformedBoxTrace`
+/// (`cod_lnxded` 0x80568d8), `CM_Trace` (0x8056310), the sphere and cylinder (0x8055794, 0x8055980;
+/// docs/research/cod11-player-clip.md 2.4).
 mod kept {
     use super::{BODY_RADIUS_EPS, Body};
     use crate::collision::{Prim, Trace};
@@ -563,10 +551,9 @@ mod kept {
         });
     }
 
-    /// The backed-off entry root, compared and stored (0x80558d5-0x8055942,
-    /// 0x8055b0d-0x8055bbb): the raw root stored as a float, the 0.125
-    /// backoff along the start normal added on the stack. `None` when it is
-    /// no nearer than the fraction so far.
+    /// The backed-off entry root (0x80558d5-0x8055942, 0x8055b0d-0x8055bbb): the raw root is
+    /// stored, the 0.125 backoff along the start normal added on the stack. `None` when no nearer
+    /// than the fraction so far.
     fn root(tw: &Work, rel: Vec3, b: f64, disc: f64, a: f64) -> Option<(f64, f64)> {
         let len = f64::from(x87::dot(rel, rel).sqrt() as f32);
         let back = len * f64::from(BODY_RADIUS_EPS) / b;
@@ -614,10 +601,8 @@ mod kept {
         false
     }
 
-    /// 0x8055980: the sweep of the mover's centre against the body's
-    /// upright cylinder about `o`, half height `h` plus the mover's half
-    /// height less its radius, in the plane; the squared summed radius and
-    /// the squared delta stay on the stack.
+    /// 0x8055980: the sweep of the mover's centre against the body's upright cylinder about `o`,
+    /// half height `h`. The squared summed radius and the squared delta stay on the stack.
     fn cylinder(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, h: f32, r: f32) -> bool {
         let rel = s.as_dvec3() - o.as_dvec3();
         let rel_f = rel.as_vec3();
@@ -656,12 +641,9 @@ mod kept {
     }
 }
 
-/// 1.5b's and United Offensive's capsule through capsule, every float
-/// variable stored: the dispatcher (`cod_lnxded` 1.5b 0x805a181, UO
-/// `coduo_lnxded` 0x8059fb5) picks the end spheres and the cylinder off the
-/// two capsules' z relation, and its sphere (0x8059bb2, UO 0x80599e6) and
-/// cylinder (0x8059e37, UO 0x8059c6b) report a hit by returning 0, which
-/// ends the dispatch (docs/research/cod11-player-clip.md 2.5).
+/// 1.5b's and UO's, every float variable stored (docs/research/cod11-player-clip.md 2.5): the
+/// dispatcher (1.5b 0x805a181, UO `coduo_lnxded` 0x8059fb5), its sphere (0x8059bb2, UO 0x80599e6)
+/// and cylinder (0x8059e37, UO 0x8059c6b), whose hit ends the dispatch.
 mod stored {
     use super::{BODY_RADIUS_EPS, Body};
     use crate::collision::{Prim, Trace};
@@ -698,10 +680,8 @@ mod stored {
         maxs: Vec3,
         b: &Body,
     ) {
-        // `CM_TransformedBoxTrace` (1.5b 0x805b366, UO 0x805b19a) and
-        // `CM_Trace` (0x805aba1, UO 0x805a9d5): the box made symmetric, the
-        // points shifted into the body's frame, the capsule off the half
-        // size, each step stored.
+        // `CM_TransformedBoxTrace` (1.5b 0x805b366, UO 0x805b19a) and `CM_Trace` (0x805aba1, UO
+        // 0x805a9d5), each step stored.
         let off = ((mins.as_dvec3() + maxs.as_dvec3()) * 0.5).as_vec3();
         let half = maxs - off;
         let s = (start + off) - b.origin;
@@ -744,10 +724,8 @@ mod stored {
         }
     }
 
-    /// 0x805a181: the mover's spheres at its centre plus and less `off_m`,
-    /// the body's off its bounds; a start wholly above the body's top
-    /// sphere (or below its bottom) tries that sphere first and stops there
-    /// on a hit or a move away.
+    /// 0x805a181: a start wholly above the body's top sphere, or below its bottom, tries that
+    /// sphere first and stops there on a hit or a move away.
     fn dispatch(tw: &mut Work, b: &Body, off_m: f32) {
         let (st, sb) = (up(tw.start, off_m), up(tw.start, -off_m));
         let (et, eb) = (up(tw.end, off_m), up(tw.end, -off_m));
@@ -1108,9 +1086,7 @@ mod tests {
         );
         assert!(fall.fraction < 1.0);
         let rest = fall.endpos;
-        // pmove's 0.25-unit down probe for on_ground: still resting on the
-        // sphere, so it should stop short with the sphere's normal, not
-        // fall through or register stuck.
+        // pmove's 0.25-unit down probe, still resting on the sphere.
         let ground = mw.box_trace(rest, rest - Vec3::Z * 0.25, STAND.0, STAND.1, LIVE);
         assert!(
             ground.fraction < 1.0 && ground.normal.z > 0.7 && !ground.startsolid,
@@ -1170,9 +1146,6 @@ mod tests {
         );
     }
 
-    /// `PM_trace`: a start inside a body retraces without bodies, lists the
-    /// body as touched and keeps bodies out of the rest of the `Pmove`; a
-    /// later sweep into another body passes it.
     #[test]
     fn a_trace_starting_in_a_body_drops_bodies_for_the_rest_of_the_move() {
         let w = test_world(&[]);

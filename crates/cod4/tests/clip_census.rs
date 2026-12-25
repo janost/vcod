@@ -1,19 +1,10 @@
-//! `cod4_clip_census`: every stock MP map's clip map built
-//! ([`ClipMap::from_assets`]) and checked against itself
-//! (`docs/research/cod4-collision.md`, "The census"):
+//! `cod4_clip_census`: every stock MP map's clip map built ([`ClipMap::from_assets`]) and checked
+//! against itself (`docs/research/cod4-collision.md`, "The census"): spawns land clear, brush
+//! centres read their contents, sweeps end with a fraction in 0..=1, plane types follow
+//! `CMod_LoadPlanes`' rule.
 //!
-//! - every `mp_*_spawn` stands where `placeSpawnPoint` puts it (a capsule
-//!   sweep 128 up, then down to the ground): the sweep down lands and the
-//!   capsule there starts clear;
-//! - a point inside each brush (its bounds' centre, when no side plane
-//!   cuts it off) reads the brush's contents through `CM_PointContents`
-//!   on the model that lists it;
-//! - point and capsule sweeps between spawn pairs end with a fraction in
-//!   0..=1, and the static models' point clip finishes;
-//! - every stored plane type and sign byte equals `CMod_LoadPlanes`' rule.
-//!
-//! Prints a line per map; `--nocapture` shows them. `COD4_MAPS=a,b` keeps
-//! only maps whose name holds one of those words.
+//! Prints a line per map; `--nocapture` shows them. `COD4_MAPS=a,b` keeps only maps whose name
+//! holds one of those words.
 
 use glam::Vec3;
 use std::collections::BTreeMap;
@@ -26,10 +17,7 @@ use vcod_common::clipmap::ClipTrace;
 const PLAYER_MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);
 const PLAYER_MAXS: Vec3 = Vec3::new(15.0, 15.0, 70.0);
 
-/// Spawns retail's data leaves inside a brush wherever `placeSpawnPoint`
-/// puts them: mp_strike's two axis spawns at (1312, 152x) overlap the
-/// playerclip brushes 12874..12877 (x up to 1297.5) by half a unit, which
-/// the capsule meets as its box on an axial side
+/// Spawns retail's data leaves inside a playerclip brush wherever `placeSpawnPoint` puts them
 /// (`docs/research/cod4-collision.md`, "The census").
 const STUCK_SPAWNS: [(&str, &str, [f32; 3]); 2] = [
     (
@@ -138,10 +126,8 @@ fn census(map: &Map, clip: &ClipMap) -> Counts {
             c.brushes_unlisted += 1;
             continue;
         };
-        // Off the centre a little, three ways: a point on a node's plane
-        // reads the front leaf, which need not list a brush that only
-        // touches it (mp_backlot brush 12195 at x 24). A brush passes when
-        // one inside point reads it.
+        // A point on a node's plane reads the front leaf, which need not list a brush that only
+        // touches it: a brush passes when one of these points reads it.
         let points: Vec<Vec3> = [
             Vec3::new(0.013, 0.017, 0.011),
             Vec3::new(-0.021, 0.007, -0.019),

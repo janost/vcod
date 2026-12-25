@@ -10,9 +10,8 @@ use super::state::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
 use crate::net::event_ids::EV_JUMP_BASE;
 use glam::Vec3;
 
-/// `PM_CheckJump` (0x2eb98): vz = sqrt(g * 78) and `fJumpOriginZ` 39 above
-/// the takeoff (rodata 0x708c8/0x708cc), so the jump's apex and its origin
-/// are one height (docs/research/cod11-mantle.md, "Jumps").
+/// `PM_CheckJump` (0x2eb98): vz = sqrt(g * 78) and `fJumpOriginZ` 39 above the takeoff (rodata
+/// 0x708c8/0x708cc; docs/research/cod11-mantle.md, "Jumps").
 pub const JUMP_HEIGHT: f32 = 39.0;
 /// The jump's `aimSpreadScale` kick and its cap (rodata 0x708dc/0x708e0).
 pub(super) const JUMP_SPREAD_ADD: f32 = 64.0;
@@ -21,17 +20,9 @@ const JUMP_SPREAD_MAX: f32 = 255.0;
 /// Re-jump gate on every jump: cmd.serverTime - ps.jumpTime > 499 (@0x2ebb3).
 pub const JUMP_COOLDOWN_MS: f32 = 500.0;
 
-/// Retail `PM_CheckJump` (0x2eb98), called from `PM_WalkMove` and
-/// `PM_LadderMove`; `ladder` is the ladder plane when the latter. Refused
-/// inside 500 ms of the last jump, on a held key and to anything but a
-/// standing player. vz = sqrt(g * 78) with horizontal velocity kept, and
-/// `fJumpOriginZ` 39 up. Off a ladder, vz is scaled 0.75 and the horizontal
-/// reset to 128 along the forward, reflected off the plane while facing it.
-/// A held key refused here is taken off the cmd for the rest of the move, as
-/// retail zeroes `cmd.upmove` (0x2ec13), which the ladder's wish reads. Not
-/// modelled: the `PMF_RESPAWNED` gate (0x800), which the spawn's own think
-/// clears before any cmd of a live player (docs/research/cod11-mantle.md,
-/// "Jumps").
+/// `PM_CheckJump` (0x2eb98; docs/research/cod11-mantle.md, "Jumps"); `ladder` is the plane when
+/// `PM_LadderMove` calls. A refused held key comes off the cmd (0x2ec13), which the ladder's wish
+/// reads. Not modelled: the `PMF_RESPAWNED` gate, which the spawn's own think clears first.
 pub(super) fn check_jump(
     ps: &mut PlayerState,
     input: &mut PmInput,
@@ -59,9 +50,8 @@ pub(super) fn check_jump(
             ps.jump_origin_z = ps.origin.z + JUMP_HEIGHT;
         }
         MoveRules::V1_5 | MoveRules::Uo => {
-            // 1.5's takeoff (0x1f882): the penalty divides the squared
-            // speed, then restarts with the timer stopped until the landing,
-            // and the origin is the takeoff height itself.
+            // 1.5's takeoff (0x1f882): the penalty divides the squared speed, then restarts, its
+            // timer stopped until the landing; the origin is the takeoff height itself.
             let mut v2 = 2.0 * JUMP_HEIGHT * ps.gravity;
             if ps.jump_penalty && ps.knockback_ms <= JUMP_PENALTY_MS {
                 v2 = (f64::from(v2) / f64::from(jump_penalty_scale(ps.knockback_ms))) as f32;
@@ -116,9 +106,8 @@ const JUMP_PENALTY_HIGH_MS: f32 = 1200.0;
 const JUMP_PENALTY_LANDING_SCALE: f32 = 0.65;
 const JUMP_PENALTY_HIGH_SCALE: f32 = 0.5;
 
-/// 1.5's penalty curve, the friction multiplier and the jump's divisor
-/// alike (0x1e9f1, 0x1ea52): 1 at `pm_time` 0 rising linearly to 2.5 at
-/// 1700, and 2.5 from there (rodata 0x7566c..0x75678).
+/// 1.5's penalty, the friction multiplier and the jump's divisor alike (0x1e9f1, 0x1ea52): 1 at
+/// `pm_time` 0, linear to 2.5 at 1700 (rodata 0x7566c..0x75678).
 pub(super) fn jump_penalty_scale(pm_time: f32) -> f32 {
     if pm_time > 1699.0 {
         2.5
@@ -127,9 +116,8 @@ pub(super) fn jump_penalty_scale(pm_time: f32) -> f32 {
     }
 }
 
-/// The top of 1.5's `PM_WalkMove` (0x2003d..0x201e2): the first walking
-/// frame after a jump starts the penalty's timer and takes speed off, a
-/// timer over the penalty's (a landing stun) ends it instead.
+/// The top of 1.5's `PM_WalkMove` (0x2003d..0x201e2): the first walking frame after a jump starts
+/// the penalty's timer; a longer timer (a landing stun) ends the penalty.
 pub(super) fn jump_penalty_landing(ps: &mut PlayerState) {
     if !ps.jump_penalty {
         return;

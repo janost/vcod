@@ -22,10 +22,9 @@ pub fn block_checksum_key32(data: &[u8], key: u32) -> u32 {
     !crc
 }
 
-/// An iwd's checksum keyed with `checksum_feed`: the CRC-32s of its
-/// non-empty entries as little-endian words, through
-/// [`block_checksum_key32`]. Feed 0 gives the unkeyed checksum `sv_iwds`
-/// lists; the gamestate's feed gives the pure checksum `cp` carries.
+/// The CRC-32s of an iwd's non-empty entries as little-endian words through
+/// [`block_checksum_key32`]. Feed 0 gives the unkeyed checksum `sv_iwds` lists, the gamestate's
+/// feed the pure one `cp` carries.
 pub fn iwd_checksum(crcs: &[u32], checksum_feed: i32) -> i32 {
     let words: Vec<u8> = crcs.iter().flat_map(|c| c.to_le_bytes()).collect();
     block_checksum_key32(&words, checksum_feed as u32) as i32
@@ -94,9 +93,8 @@ pub fn iwd_crcs(path: &Path) -> anyhow::Result<Vec<u32>> {
     entry_crcs(std::io::BufReader::new(std::fs::File::open(path)?))
 }
 
-/// The `cp` for a gamestate: the pure checksum of every `*.iwd` in `main`
-/// whose unkeyed checksum the server lists in `sv_iwds`, in that list's
-/// order. With no match it is the bare key, which the server's check also
+/// The `cp` for a gamestate: the pure checksum of every `*.iwd` in `main` the server lists in
+/// `sv_iwds`, in that order. With no match it is the bare key, which the server's check also
 /// passes.
 pub fn pure_command(main: &Path, systeminfo: &str, checksum_feed: i32) -> String {
     let listed = loaded_iwds(systeminfo);
@@ -120,7 +118,6 @@ mod tests {
         assert_eq!(block_checksum_key32(b"123456789", 0), 0xcbf4_3926);
     }
 
-    /// An `.iwd` that is no zip costs its own sum, not the whole `cp`.
     #[test]
     fn an_unreadable_iwd_is_left_out_of_the_cp() {
         let main = tempfile::tempdir().unwrap();

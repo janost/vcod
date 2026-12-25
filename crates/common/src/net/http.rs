@@ -21,9 +21,8 @@ const MAX_REDIRECTS: usize = 5;
 const MAX_HEAD: u64 = 64 * 1024;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// A socket whose reads fail once `cancel` is set or, while reading the
-/// head, once `deadline` passes: a host dripping bytes no longer holds the
-/// thread past the read timeout's reach.
+/// Reads fail once `cancel` is set or, in the head, once `deadline` passes: the read timeout alone
+/// never stops a host that drips bytes.
 pub struct Guarded<'a> {
     pub sock: TcpStream,
     pub deadline: Option<Instant>,
@@ -125,9 +124,8 @@ pub fn parse_url(url: &str) -> anyhow::Result<Url> {
     })
 }
 
-/// Whether `ip` is this machine's or a private network's, or nobody's:
-/// where a server on the internet has no web server for its players.
-/// 100.64/10 is a provider's inner network or a VPN's.
+/// This machine's, a private network's or nobody's: no internet server has a web server for its
+/// players there. 100.64/10 is a provider's inner network or a VPN's.
 fn is_local(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(a) => {
@@ -150,9 +148,8 @@ fn is_local(ip: IpAddr) -> bool {
     }
 }
 
-/// The address of `url`'s host to fetch from. The server chose the URL, so
-/// one on the player's own network ([`is_local`]) is refused, unless the
-/// game server `from` sits on such a network itself. Retail asks any.
+/// The server chose the URL, so a host on the player's own network ([`is_local`]) is refused,
+/// unless the game server `from` is on such a network itself. Retail asks any.
 fn address(url: &Url, from: Option<IpAddr>) -> anyhow::Result<SocketAddr> {
     let mut found = (url.host.as_str(), url.port)
         .to_socket_addrs()
@@ -179,10 +176,8 @@ pub struct Fetch {
 }
 
 impl Fetch {
-    /// Start fetching `url` into `out` for the game server at `from`
-    /// ([`address`]; `None` counts as one on the internet). A body longer
-    /// than `limit` bytes, or shorter than its `Content-Length`, fails the
-    /// transfer.
+    /// `from` is the game server's address ([`address`]; `None` counts as one on the internet). A
+    /// body over `limit` bytes, or shorter than its `Content-Length`, fails.
     pub fn spawn(url: &str, out: File, limit: u64, from: Option<IpAddr>) -> anyhow::Result<Fetch> {
         Self::spawn_timed(url, out, limit, from, CONNECT_TIMEOUT)
     }
@@ -448,8 +443,6 @@ mod tests {
         }
     }
 
-    /// A server on the internet sends nobody to an address on the player's
-    /// own network: no connection reaches the listener there.
     #[test]
     fn a_public_server_cannot_point_at_the_players_network() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -468,8 +461,6 @@ mod tests {
         assert!(l.accept().is_err(), "a connection reached the listener");
     }
 
-    /// Each Location's address is judged like the first URL's: a local
-    /// server's players follow it anywhere, others only to public ones.
     #[test]
     fn a_locations_address_is_checked_like_the_first() {
         let url = |host: &str| parse_url(&format!("http://{host}/x")).unwrap();
@@ -523,8 +514,6 @@ mod tests {
         assert!(res.is_err());
     }
 
-    /// A relative Location holding a bare CR or a space is refused, not
-    /// spliced into the next request line.
     #[test]
     fn a_relative_location_with_control_bytes_is_refused() {
         for loc in ["/a\rX-Injected: 1", "/a b"] {
@@ -538,8 +527,6 @@ mod tests {
         }
     }
 
-    /// A head that never ends its line, or never ends at all, fails once it
-    /// passes 64 KiB instead of growing with what the host sends.
     #[test]
     fn an_endless_head_fails_bounded() {
         let endless_line = [b"HTTP/1.0 200 OK\r\nX: ".as_slice(), &[b'a'; 1 << 20]].concat();

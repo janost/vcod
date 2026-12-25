@@ -3,8 +3,7 @@
 
 use vcod_cod2::net::pure;
 
-/// `sv_iwds` and `sv_iwdNames` of a stock 1.3 `cod2_lnxded` on mp_toujane,
-/// read off its systeminfo on 2026-10-22.
+/// `sv_iwds` and `sv_iwdNames` of a stock 1.3 `cod2_lnxded` on mp_toujane.
 const SV_IWDS: &str = "181429573 -1449716526 780394069 -1333623355 -1980843666 1334775335 \
      -621896007 1101180720 1046874969 1053665859 1842349204 -1652414412 1659111092 \
      -1085686032 -2025394354 178615151";

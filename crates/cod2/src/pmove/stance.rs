@@ -219,10 +219,9 @@ pub(crate) struct ProneCheck {
     pub outputs: bool,
 }
 
-/// `BG_CheckProneValid` (0x80e01f4): whether a body may lie at `origin`
-/// facing `yaw`. The sweep runs behind the facing; the hips sample 48 out
-/// (immediate 0x42400000) with a sill limit of `48 + 0.7 h`; the torso
-/// pitches off the origin itself. Writes `prone_valid` on a fit.
+/// `BG_CheckProneValid` (0x80e01f4). The sweep runs behind the facing; the hips sample 48 out
+/// (immediate 0x42400000) with a sill limit of `48 + 0.7 h`; the torso pitches off the origin
+/// itself. Writes `prone_valid` on a fit.
 pub(crate) fn check_prone(pm: &mut Pmove, q: ProneCheck) -> bool {
     let r = 15.0f32;
     let mask = super::MASK_DEADSOLID;
@@ -461,10 +460,8 @@ pub(crate) fn update_view_angles(pm: &mut Pmove, msec: f32) {
     }
 }
 
-/// The gunner's arm of `PM_UpdateViewAngles` (0x80e6eb8, its `eFlags &
-/// 0x300` branch): pitch then yaw, a view more than
-/// `viewAngleClampRange` off `viewAngleClampBase` is put back on the edge,
-/// the excess pushed into `delta_angles` unmasked (cod2-turrets.md 5).
+/// The gunner's arm of `PM_UpdateViewAngles` (0x80e6eb8, `eFlags & 0x300`): pitch then yaw; the
+/// excess past the edge is pushed into `delta_angles` unmasked (cod2-turrets.md 5).
 fn turret_clamp(ps: &mut PlayerState) {
     for i in 0..2 {
         let (base, range) = (ps.view_angle_clamp_base[i], ps.view_angle_clamp_range[i]);
@@ -485,12 +482,9 @@ fn turret_clamp(ps: &mut PlayerState) {
     }
 }
 
-/// The prone arm of `PM_UpdateViewAngles` (0x80e70c0..0x80e7a6c): the body
-/// swings toward the view at 55 deg/s, stepping back a degree at a time
-/// while the swing does not fit; a body still off the view that does not
-/// fit turns the view toward it; the view is capped `bg_prone_yawcap` off
-/// the body, and the torso 45 off its ground pitch. A refusal sets 0x10000
-/// and eases a turn of at most a degree 98% back.
+/// The prone arm of `PM_UpdateViewAngles` (0x80e70c0..0x80e7a6c): the body swings toward the view
+/// at 55 deg/s and steps back a degree at a time while it does not fit; the view stays
+/// `bg_prone_yawcap` off the body, the torso 45 off its ground pitch.
 fn prone_view(pm: &mut Pmove, msec: f32, old_yaw: f32, new_yaw: f32) {
     let cap = pm.rules.prone_yawcap;
     let mut refused = false;
@@ -842,10 +836,9 @@ pub(crate) fn check_duck(pm: &mut Pmove, pml: &mut Pml) {
     }
 }
 
-/// The first frame prone (0x80e4b6e..0x80e4e1a): a move key leaves the
-/// sight; the body settles up 10 and back down; the heading takes the view's
-/// yaw, the ground's pitch along it the plane under, and the torso that
-/// pitch held within 45 of the view.
+/// The first frame prone (0x80e4b6e..0x80e4e1a): the body settles up 10 and back down; the heading
+/// takes the view's yaw, the ground's pitch the plane under it, the torso that pitch held within 45
+/// of the view.
 fn enter_prone(pm: &mut Pmove, mask: u32) {
     if pm.cmd.forward_move != 0 || pm.cmd.right_move != 0 {
         pm.ps.pm_flags &= !pmf::PRONE_SIGHT;
@@ -882,12 +875,9 @@ fn enter_prone(pm: &mut Pmove, mask: u32) {
 const PRONE_STEEP_Z: f32 = f32::from_bits(0x3f33_3333);
 const PRONE_PITCH_DEG_PER_SEC: f32 = 70.0;
 
-/// `PM_UpdatePronePitch` (0x80e7c00), every prone frame after the sight
-/// walk: off the ground the body must still fit (else `EV_STANCE_FORCE_CROUCH`
-/// and the refused flag), on a plane steeper than 0.7 it is forced to crouch;
-/// then the body's and the torso's pitch ease at 70 a second toward the
-/// ground's pitch along the body's heading and the view's yaw (0 with no
-/// ground plane).
+/// `PM_UpdatePronePitch` (0x80e7c00): off the ground the body must still fit (else
+/// `EV_STANCE_FORCE_CROUCH`), on a plane steeper than 0.7 it is forced to crouch; then its pitch
+/// eases at 70 a second toward the ground's along its heading, the torso's along the view's yaw.
 pub(crate) fn update_prone_pitch(pm: &mut Pmove, pml: &Pml) {
     if pm.ps.pm_flags & pmf::PRONE == 0 {
         return;

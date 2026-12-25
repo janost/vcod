@@ -1,15 +1,11 @@
-//! The CoD2 anim A/B: every movement capture in `tests/fixtures/moves/`
-//! (moves_ab.rs's, a kar98k on retail `cod2_lnxded`) replayed through
-//! `vcod_cod2::pmove` and its `PM_Weapon` with the anim script on (the
-//! weapon's torso events too), resynced each snapshot as
-//! moves_ab's second run is (the `MOVETYPE` and `STRAFING` conditions,
-//! which are not on the wire, carry over), and the playerstate's
-//! `legsAnim`, `torsoAnim`, `legsTimer` and `torsoTimer` compared with the
-//! wire's. A field ours gets wrong must be named in [`GAPS`] with its row
-//! count. A capture made under `RAND_TRACE=1` carries retail's `rand()`
-//! draws, and its clause picks take `BG_AnimScriptEvent`'s in order (each
-//! one consumed: the counts must agree); the others pick the first
-//! command. Needs `COD2_DIR`.
+//! The CoD2 anim A/B: moves_ab.rs's captures replayed through `vcod_cod2::pmove` with the anim
+//! script on, resynced each snapshot (the `MOVETYPE` and `STRAFING` conditions, which are not on
+//! the wire, carry over), and the playerstate's anim words compared with the wire's. A field ours
+//! gets wrong must stand in [`GAPS`] with its row count.
+//!
+//! A capture made under `RAND_TRACE=1` carries retail's `rand()` draws, and its clause picks take
+//! `BG_AnimScriptEvent`'s in order, each one consumed; the others pick the first command. Needs
+//! `COD2_DIR`.
 
 use std::cell::Cell;
 

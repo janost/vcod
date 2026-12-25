@@ -12,11 +12,9 @@ use vcod_common::net::Msec;
 static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/net");
 
-/// A capture walked both ways. Each server message must end exactly at its
-/// block's last byte and re-encode to its block byte for byte, each client
-/// message too, its plain header included. On CoD4x 21 each side channel
-/// packet re-encodes to its datagram and each message it completes to its
-/// bytes (the gamestate, the stats).
+/// A capture walked both ways: each message must end exactly at its block's last byte and re-encode
+/// to it byte for byte, a client's with its plain header; on CoD4x 21 each side channel packet
+/// re-encodes to its datagram.
 pub struct Walk {
     pub client: Client,
     pub parsed: Vec<Parsed>,
@@ -182,10 +180,7 @@ fn server_commands_ahead_of_the_gamestate_decode() {
     assert_eq!(client.server_command_sequence, 2);
 }
 
-/// The gamestate leaves out the slots that hold their
-/// `constantConfigStrings` default, and sends an empty string for a
-/// defaulted slot that is empty on this server (cod4-handshake.md,
-/// "Configstring defaults").
+/// cod4-handshake.md, "Configstring defaults".
 #[test]
 fn configstring_defaults_fill_the_slots_left_out() {
     use vcod_cod4::net::constant_cs::{CONSTANT_CONFIGSTRINGS, default_of};
@@ -255,9 +250,7 @@ fn captures_decode_and_reencode() {
     }
 }
 
-/// The kill capture (cod4-netfields.md 10) on a pure server: the shooter's
-/// `cp` with every iwd's checksum and the target's bare one pass the server's
-/// check, and the obituary names the victim, the attacker and the weapon.
+/// The kill capture (cod4-netfields.md 10) on a pure server: the target's `cp` is the bare one.
 #[test]
 fn a_retail_cp_verifies_and_the_obituary_reads() {
     use vcod_cod4::net::clmsg::ClOp;
@@ -311,10 +304,8 @@ fn a_retail_cp_verifies_and_the_obituary_reads() {
     );
 }
 
-/// `sv_iwds` lists each iwd's unkeyed checksum: the CRC-32 of its entries'
-/// CRC-32s (cod4-handshake.md 8). With `$COD4_DIR` the
-/// install's iwds give the capture's list, and the shooter's `cp` carries
-/// exactly their checksums keyed with the gamestate's feed.
+/// The CRC-32 of the iwd's entries' CRC-32s (cod4-handshake.md 8); the `cp` keys them with the
+/// gamestate's feed.
 #[test]
 fn iwd_checksums_match_the_server() {
     use vcod_cod4::net::pure::{loaded_iwds, pure_command};
@@ -359,9 +350,7 @@ fn an_env_named_capture_reencodes() {
     assert!(!w.parsed.is_empty());
 }
 
-/// `record`'s opening gamestate (cod4-demos.md 3) off the handshake's
-/// parsed one parses back to the same table, baselines, clientNum and
-/// checksumFeed, every slot explicit, and ends on its block's last byte.
+/// cod4-demos.md 3.
 #[test]
 fn a_demo_gamestate_parses_back_to_the_live_one() {
     use vcod_cod4::net::demo;
@@ -376,10 +365,8 @@ fn a_demo_gamestate_parses_back_to_the_live_one() {
         "svc_EOF at byte {} is not the block's end",
         p.eof_at
     );
-    // The plain bytes `CL_Record_f` stores ahead of the bit stream
-    // (0x468b2a..0x468bd0) and after the baselines (0x468d03..0x468d32):
-    // svc_gamestate, serverCommandSequence, svc_configstring, the count;
-    // svc_EOF, clientNum, checksumFeed, svc_EOF.
+    // What `CL_Record_f` stores ahead of the bit stream (0x468b2a..0x468bd0) and after the
+    // baselines (0x468d03..0x468d32).
     let plain = client.huff.decompress(&msg[4..]);
     let held = back.gamestate.as_ref().unwrap().configstrings.len() as i16;
     let mut head = vec![1u8];
@@ -404,10 +391,8 @@ fn a_demo_gamestate_parses_back_to_the_live_one() {
     assert_eq!(b.map_center, gs.map_center);
 }
 
-/// 1.7 writes a `-87` view row only when it differs from the server's
-/// base, even where it must consider the row (`MSG_WriteDeltaPlayerstate`'s
-/// field writer, 0x813e268; cod4-netfields.md 7): the kcent shooter's
-/// `setviewpos` frame sends its yaw alone, its pitch and roll staying 0.
+/// `MSG_WriteDeltaPlayerstate`'s field writer (0x813e268, cod4-netfields.md 7); the shooter's
+/// `setviewpos` frame sends its yaw alone.
 #[test]
 fn a_teleport_sends_only_the_view_rows_that_changed() {
     use vcod_cod4::net::delta::Change;
@@ -435,10 +420,7 @@ fn a_teleport_sends_only_the_view_rows_that_changed() {
     );
 }
 
-/// CoD4x 21's join (cod4x-protocol.md 6, 9): the side channel's stats
-/// request, the client's mode 2 stats and the gamestate, every slot sent
-/// and origins as whole floats, then the snapshots and the client's
-/// 16-byte headers, each to its last byte and back.
+/// cod4x-protocol.md 6, 9.
 #[test]
 fn x21_join_decodes_and_reencodes() {
     let w = walk_as("handshake-x21.txt", Dialect::X21);
@@ -493,10 +475,7 @@ fn x21_join_decodes_and_reencodes() {
     );
 }
 
-/// With a second client on, the first's snapshot messages carry `svc 11`,
-/// its config entry under `configDataSequence` 2, until the client
-/// acknowledges it; this capture's probe kept sending 1
-/// (cod4x-protocol.md 11.1).
+/// cod4x-protocol.md 11.1; this capture's probe kept sending 1.
 #[test]
 fn x21_client_config_rides_the_snapshots() {
     let w = walk_as("two-x21-first.txt", Dialect::X21);

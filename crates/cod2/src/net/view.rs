@@ -1,33 +1,6 @@
-//! What a CoD2 connection shows the rest of the client, decoded once per
-//! snapshot out of the wire states ([`super::Parser`]).
-//!
-//! The client's renderer-side code reads it through
-//! `vcod::play::cod2::Cod2Session::frame()`, a [`Frame`]: the newest
-//! [`SnapshotView`], the one before it and the render time between them.
-//! Everything is in CoD2's own numbering ([`super::events`],
-//! [`super::flags`]); angles are degrees, positions world units, times the
-//! server's milliseconds.
-//!
-//! - [`Frame::entity_place`] places an entity at the render time: a
-//!   `TR_INTERPOLATE` one, or a client's `TR_LINEAR_STOP` (players), lerps
-//!   between the two snapshots as `CG_CalcEntityLerpPositions` does; every
-//!   other one evaluates its trajectory at the render time
-//!   ([`Trajectory2::evaluate_f32`]), riding the script mover under it. An
-//!   entity new in the snapshot or whose teleport bit flipped starts from
-//!   its newer state ([`teleported`]).
-//! - [`EntityView`] carries what a draw needs: `etype`, `model_index` (a
-//!   1-based [`ConfigStrings::model`] index for general entities, script
-//!   models, items and turrets), `eflags`, `legs_anim` / `torso_anim`
-//!   (10-bit, the toggle bit 0x200 included), `weapon` (1-based into
-//!   [`ConfigStrings::weapon_name`]), `client_num` for a player or corpse,
-//!   and `raw`, the full 59-word state for anything else
-//!   (`raw.i32("fTorsoPitch")`).
-//! - [`PlayerView`] is the local playerstate: origin, eye height, view
-//!   angles, `pm_type`, `client_num` and [`PlayerView::followed`].
-//! - [`ConfigStrings`] is the live table: the gamestate's strings with every
-//!   `d` / `x` `y` `z` update applied. Models and materials are looked up by
-//!   their 1-based index, through the protocol's layout
-//!   ([`super::protocol::CS_LAYOUT_118`]).
+//! What a CoD2 connection shows the client, decoded once per snapshot out of the wire states
+//! ([`super::Parser`]), in CoD2's own numbering ([`super::events`], [`super::flags`]). Angles are
+//! degrees, positions world units, times the server's milliseconds.
 
 use std::collections::VecDeque;
 
@@ -45,7 +18,6 @@ use vcod_common::net::Msec;
 use vcod_common::net::configstring::ConfigstringJoin;
 use vcod_common::net::protocol::CsRange;
 
-/// One entity of a snapshot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EntityView {
     pub number: u32,
@@ -142,7 +114,6 @@ impl PlayerView {
     }
 }
 
-/// One decoded snapshot.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SnapshotView {
     pub message_num: i32,
@@ -202,10 +173,9 @@ impl ConfigStrings {
         &self.strings
     }
 
-    /// A server command: `d <index> <text>` (`SV_SetConfigstring`
-    /// 0x8092780, `%c %i %s`, the text unquoted to the end), or a long one
-    /// in `x` `y` `z` chunks (cod2-protocol.md 3.4). Returns the slot it
-    /// changed; any other command is left alone.
+    /// A server command: `d <index> <text>` (`SV_SetConfigstring` 0x8092780, `%c %i %s`, the text
+    /// unquoted to the end), or a long one in `x` `y` `z` chunks (cod2-protocol.md 3.4). Returns
+    /// the slot it changed.
     pub fn apply_command(&mut self, text: &[u8]) -> Option<usize> {
         let (i, val) = self.join.feed(text)?;
         *self.strings.get_mut(i)? = super::latin1(&val);
@@ -344,8 +314,8 @@ impl NetView {
         }
     }
 
-    /// Keep `v` as the newest snapshot, its entities and clients parsed from
-    /// `start`; drop what `CL_GetSnapshot` can no longer return.
+    /// `start` is where `v`'s entities and clients were parsed from; what `CL_GetSnapshot` can no
+    /// longer return is dropped.
     pub fn push(&mut self, v: SnapshotView, start: (u64, u64)) {
         self.starts.push_back((v.message_num, start.0, start.1));
         if let Some(p) = self.prev.take() {
@@ -409,14 +379,9 @@ impl NetView {
             .find(|s| self.readable(s))
     }
 
-    /// `CG_ProcessSnapshots` (Mac 0x1df762) at cg time `t` from `from`:
-    /// the cursor it leaves and the frame's time. With no snapshot read yet
-    /// the cgame starts on the first readable one not flagged
-    /// `SNAPFLAG_NOT_ACTIVE`. While `cg.nextSnap` is `cg.snap` it reads the
-    /// next; one whose `SNAPFLAG_SERVERCOUNT` flipped becomes both
-    /// (`CG_SetInitialSnapshot`), and with none to read the time is held at
-    /// least at `cg.snap`'s. Otherwise it is done once `t` sits in
-    /// `[cg.snap, cg.nextSnap)`, else `cg.nextSnap` becomes `cg.snap`.
+    /// `CG_ProcessSnapshots` (Mac 0x1df762) at cg time `t`: the cursor `from` leaves and the
+    /// frame's time. A `SNAPFLAG_SERVERCOUNT` flip starts over on that snapshot
+    /// (`CG_SetInitialSnapshot`); with none to read, the time is held at least at `cg.snap`'s.
     fn select(&self, from: Option<Cursor>, t: Msec) -> Option<(Cursor, Msec)> {
         let mut c = match from.filter(|c| self.by_num(c.cur).is_some()) {
             Some(c) => c,
@@ -461,11 +426,9 @@ impl NetView {
         }
     }
 
-    /// `CG_ProcessSnapshots` once a frame at cg time `t`: moves the cursor
-    /// and returns the frame's time and the message numbers it asked
-    /// `CL_GetSnapshot` for, each with whether one came back (what
-    /// `CG_AddLagometerSnapshotInfo` records). Message numbers no
-    /// snapshot was kept for (lost, or refused as invalid) count as refused.
+    /// Moves the cursor to `t`: the frame's time and the message numbers asked of `CL_GetSnapshot`,
+    /// each with whether one came back (what `CG_AddLagometerSnapshotInfo` records). A lost or
+    /// invalid one counts as refused.
     pub fn process(&mut self, t: i32) -> (i32, Vec<(i32, bool)>) {
         let Some((c, time)) = self.select(self.cgame, Msec::from_raw(t)) else {
             return (t, Vec::new());
@@ -492,10 +455,8 @@ impl NetView {
         self.cgame
     }
 
-    /// The view at cg time `t`: the pair [`Self::process`] left the cgame
-    /// on, carried on to `t` the same way (without moving the cursor).
-    /// Before any process it starts as the cgame would. With no readable
-    /// snapshot to start on, the newest alone.
+    /// The view at `t` from [`Self::process`]'s cursor, which does not move; before any process it
+    /// starts as the cgame would. With no readable snapshot to start on, the newest alone.
     pub fn frame(&self, t: i32) -> Option<Frame<'_>> {
         let t = Msec::from_raw(t);
         let newest = self.snap.as_ref()?;
@@ -565,10 +526,9 @@ fn lerp_angles(a: Vec3, b: Vec3, f: f32) -> Vec3 {
 }
 
 impl Frame<'_> {
-    /// The older snapshot's state of the same entity, the one the cgame
-    /// draws from (`cent->currentState`); the newest's for an entity new in
-    /// [`Self::snap`] or whose teleport bit flipped (`CG_SetNextSnap`'s
-    /// `CG_ResetEntity`, cod2-protocol.md 12.3).
+    /// The state the cgame draws `e` from (`cent->currentState`): the older snapshot's; the
+    /// newest's for an entity new in [`Self::snap`] or whose teleport bit flipped
+    /// (`CG_ResetEntity`, cod2-protocol.md 12.3).
     fn current<'s>(&'s self, e: &'s EntityView) -> &'s EntityView {
         self.prev
             .and_then(|p| p.entity(e.number))
@@ -588,15 +548,9 @@ impl Frame<'_> {
         e.pos.tr_type == TR_INTERPOLATE || (e.pos.tr_type == TR_LINEAR_STOP && e.number < 64)
     }
 
-    /// Where an entity of [`Self::snap`] is drawn, origin and angles
-    /// (degrees). An interpolated one sits at the lerp of its two states,
-    /// each evaluated at its own snapshot's time
-    /// (`CG_InterpolateEntityPosition`, Mac 0x1636d2). Anything else
-    /// evaluates its older state at the render time, carried by the script
-    /// mover it stands on (`CG_AdjustPositionForMover`, Mac 0x163b00,
-    /// translation only).
-    /// Retail then hands a player's yaw to his client info and zeroes the
-    /// pitch and roll; that is the player drawer's.
+    /// Where `e` is drawn, origin and angles in degrees: lerped (Mac 0x1636d2), else its older
+    /// state at the render time, moved with the script mover under it (Mac 0x163b00, translation
+    /// only). Retail hands a player's yaw to his client info: the player drawer's work.
     pub fn entity_place(&self, e: &EntityView) -> (Vec3, Vec3) {
         let cur = self.current(e);
         if Self::interpolates(cur) {
@@ -624,7 +578,6 @@ impl Frame<'_> {
         (origin, cur.apos.evaluate_f32(self.time_ms))
     }
 
-    /// [`Self::entity_place`]'s origin.
     pub fn entity_origin(&self, e: &EntityView) -> Vec3 {
         self.entity_place(e).0
     }
@@ -691,9 +644,6 @@ mod tests {
         }
     }
 
-    /// Half way between two snapshots a body lerps, unless its teleport bit
-    /// flipped between them (a spawn, a teleport) or it was not in the
-    /// older one: then it stands where the newer puts it.
     #[test]
     fn teleport_bit_and_entering_snap_to_the_newer_state() {
         let cs = ConfigStrings {
@@ -772,9 +722,6 @@ mod tests {
         )
     }
 
-    /// A time before the newest two lerps the two around it, as the cgame
-    /// walks its kept snapshots one at a time; past the newest it holds it
-    /// and the time runs on.
     #[test]
     fn the_cgame_lerps_the_pair_around_its_time() {
         let mut v = view_of(&[(1, 0), (2, 0), (3, 0), (4, 0)]);
@@ -787,9 +734,6 @@ mod tests {
         assert_eq!(at(&mut v, 210), (Some(4), 5, 0.2, 210));
     }
 
-    /// A lost message's number is refused and skipped: the pair straddles
-    /// it. The cgame never starts on a `SNAPFLAG_NOT_ACTIVE` snapshot, and a
-    /// `SNAPFLAG_SERVERCOUNT` flip starts it over on the flipped one.
     #[test]
     fn lost_inactive_and_restarted_snapshots() {
         let mut v = view_of(&[(1, SNAPFLAG_NOT_ACTIVE), (2, 0), (4, 0)]);
@@ -818,7 +762,6 @@ mod tests {
         assert_eq!(v.frame(460).unwrap().prev.unwrap().message_num, 9);
     }
 
-    /// A jump in message numbers lists at most the lagometer's ring.
     #[test]
     fn a_sequence_jump_lists_a_short_range() {
         let mut v = view_of(&[(100, 0)]);

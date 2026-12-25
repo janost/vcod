@@ -1,9 +1,7 @@
-//! The vector helpers `bg_pmove` and `bg_slidemove` call, every expression
-//! on the x87 stack (here `f64`). Most round each assignment to a float as
-//! CoD2's `cod2_lnxded` does (docs/research/cod2-movement.md 2); the `_kept`
-//! forms, `normalize`, `vectopitch` and `vectoyaw` keep the scalar on the
-//! stack, as `cod4_lnxded` does (cod4-pmove.md 1), and round only the stored
-//! components. The angle folds are 1.7's own, off `floor`.
+//! The vector helpers `bg_pmove` and `bg_slidemove` call, on the x87 stack (here `f64`). Most round
+//! each assignment to a float as CoD2's server does (docs/research/cod2-movement.md 2); the `_kept`
+//! forms, `normalize`, `vectopitch` and `vectoyaw` round only what they store, as `cod4_lnxded`
+//! does (cod4-pmove.md 1).
 
 use glam::Vec3;
 use vcod_common::x87::F80;
@@ -40,27 +38,24 @@ pub(crate) fn angle_normalize180_kept(deg: f64) -> f64 {
     angle_normalize180_x87(F80::from_f64(deg)).to_f64()
 }
 
-/// [`angle_normalize180_kept`] at the x87's 64 bits: near a whole turn the
-/// turns' rounding is what is left (the SAW gunner's view 1.3e-7 off the
-/// gun, cod4-gsc.md 9.2.1).
+/// [`angle_normalize180_kept`] at the x87's 64 bits, for a view near a whole turn (the SAW
+/// gunner's, cod4-gsc.md 9.2.1).
 pub(crate) fn angle_normalize180_x87(deg: F80) -> F80 {
     let s = deg * F80::from_f64(INV_360);
     let fl = (s + F80::from_f32(0.5)).floor();
     (s - fl) * F80::from_f32(360.0)
 }
 
-/// `AngleDelta` (0x8190590), out of line: `a - b` in turns, kept, less
-/// `floor` of it plus a half, times 360, returned on the stack. The stored
-/// form inlined elsewhere is [`angle_delta`].
+/// `AngleDelta` (0x8190590) out of line, returned on the stack. The stored form inlined elsewhere
+/// is [`angle_delta`].
 pub(crate) fn angle_delta_kept(a: f32, b: f32) -> f64 {
     let s = (d(a) - d(b)) * INV_360;
     let fl = (s + 0.5).floor() as f32;
     (s - d(fl)) * 360.0
 }
 
-/// `AngleNormalize360` (0x8190540), out of line: the turns kept, their
-/// fraction off `floor` times 360, less 360 once more at a whole turn,
-/// returned on the stack. The stored form is [`angle_normalize360`].
+/// `AngleNormalize360` (0x8190540) out of line, returned on the stack. The stored form is
+/// [`angle_normalize360`].
 pub(crate) fn angle_normalize360_kept(a: f32) -> f64 {
     let s = d(a) * INV_360;
     let fl = s.floor() as f32;

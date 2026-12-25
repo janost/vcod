@@ -21,10 +21,9 @@ pub const CS_TAGS: u16 = 110;
 pub struct Character {
     pub body: String,
     pub attachments: Vec<(String, Option<String>)>,
-    /// Bit `i` set: attachment `i` was attached with `ignoreCollision`, and
-    /// its hit boxes take no round (`DObjTraceline`, Mac 0x76600, skips a
-    /// model whose bit is set in the DObj's `+0x1a` mask). The server's
-    /// alone; a client state does not carry it.
+    /// Bit `i` set: attachment `i` was attached with `ignoreCollision`, and its hit boxes take no
+    /// round (`DObjTraceline`, Mac 0x76600, the DObj's `+0x1a` mask). A client state does not carry
+    /// it.
     pub ignore_collision: u32,
 }
 
@@ -33,10 +32,9 @@ fn strip_xmodel(name: &str) -> &str {
 }
 
 impl Character {
-    /// What a client state names: `modelindex` and the six
-    /// `attachModelIndex`/`attachTagIndex` pairs through the model and tag
-    /// configstrings, as `ClientEndFrame`'s client info update (0x80f72f8)
-    /// wrote them. `None` while `modelindex` is 0 or names nothing.
+    /// `modelindex` and the six `attachModelIndex`/`attachTagIndex` pairs through the model and tag
+    /// configstrings, as `ClientEndFrame`'s client info update (0x80f72f8) wrote them. `None` while
+    /// `modelindex` is 0 or names nothing.
     pub fn from_client_state<'a>(
         cs: &ClientState2,
         configstring: impl Fn(u16) -> Option<&'a str>,
@@ -81,13 +79,8 @@ impl Character {
         .with_context(|| path)
     }
 
-    /// vcod's stand-in for a client whose state names no body yet: the
-    /// first character of the stock Normandy mptype of its side,
-    /// `mp_german_normandy` for axis and free (team 0 and 1),
-    /// `mp_american_normandy_braeburn` for allies (2). The stock
-    /// `mp_axis_default` and `mp_allies_default` name bodies no pak ships
-    /// (`playerbody_german_wehrmacht`, `playerbody_american_ranger`). Retail
-    /// draws no body it has no model for; this is ours.
+    /// vcod's stand-in for a client whose state names no body yet; retail draws none. The stock
+    /// `mp_axis_default` and `mp_allies_default` name bodies no pak ships.
     pub fn default_for_team(fs: &dyn AssetSource, team: i32) -> Result<Character> {
         let mptype = if team == 2 {
             "american_normandy"
@@ -147,12 +140,8 @@ fn alias_call(line: &str) -> Option<&str> {
     rest.split("::").next()
 }
 
-/// A stock character script's `main()`, the statements the generator
-/// writes: `setModel`, `setModelFromArray` and `attachFromArray` over an
-/// alias, `self.hatModel = ...` and `attach`. Where retail picks an alias
-/// entry at random (`randomElement`, the two `FromArray` helpers) this takes
-/// the first, so a load is deterministic. `alias` resolves an alias name to
-/// its entries.
+/// A stock character script's `main()`. Where retail picks an alias entry at random
+/// (`randomElement`, the two `FromArray` helpers) this takes the first, so a load is deterministic.
 pub fn parse_character(
     text: &str,
     alias: impl Fn(&str) -> Result<Vec<String>>,

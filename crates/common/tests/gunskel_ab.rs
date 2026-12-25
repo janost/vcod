@@ -1,8 +1,6 @@
-//! The turret gun's skeleton and muzzle tags against 1.5b's and UO's own,
-//! read under gdb at the round's muzzle (`fixtures/skel11/`, each header
-//! the recipe): every built bone's matrix, `tag_player`'s and
-//! `tag_flash`'s world matrices word for word (cod11-turrets.md 13.8).
-//! Both servers wrote the same dump. Needs `COD_DIR` at a 1.5 or a UO
+//! The turret gun's skeleton and muzzle tags against 1.5b's and UO's own, read under gdb at the
+//! round's muzzle (`fixtures/skel11/`, each header the recipe), word for word
+//! (cod11-turrets.md 13.8). Both servers wrote the same dump. Needs `COD_DIR` at a 1.5 or a UO
 //! install.
 
 use glam::Vec3;

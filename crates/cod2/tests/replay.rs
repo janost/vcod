@@ -1,10 +1,7 @@
-//! Replays `fixtures/mp_toujane-spectate.bin`, a session against the retail
-//! CoD2 1.3 `cod2_lnxded` on loopback (`examples/spectate.rs --fly --save
-//! ... --save-messages 40`, with a second `--join --fly` client on the
-//! server so a player entity moves): challenge, connect, a seven-fragment
-//! gamestate, then `clc_move` snapshots deltaed from acknowledged frames.
-//! Every server message must decode to its last bit: the block re-compressed
-//! from the bytes the parse consumed equals what the server sent.
+//! Replays `fixtures/mp_toujane-spectate.bin`, a session against the retail CoD2 1.3 `cod2_lnxded`
+//! on loopback (`examples/spectate.rs --fly --save ... --save-messages 40`, with a second `--join
+//! --fly` client on the server so a player entity moves). Every server message must decode to its
+//! last bit: the block re-compressed from the bytes the parse consumed equals what the server sent.
 
 use vcod_cod2::net::Parser;
 use vcod_cod2::net::capture::{Capture, Dir};

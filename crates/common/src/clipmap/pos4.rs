@@ -1,11 +1,8 @@
-//! The 1.7 client's position test of a capsule in an indexed triangle
-//! (`iw3mp.exe` 0x4f1930, cod4-collision.md 3.1): a sphere against the
-//! triangle's nearest point, a capsule's axis against its face and edges.
-//! The client runs at 53-bit precision, so a kept value is an `f64` here
-//! and a stored one goes through `f32` (`st`). The server's test
-//! (`cod4_lnxded` 0x81158fd) runs the same tests but keeps more:
-//! `capsule_in_tri_server`, its kept values in `f64`, or at the server's
-//! 64 bits ([`Kept`]) where doubles part from them (doc 3.1).
+//! 1.7's position test of a capsule in an indexed triangle (cod4-collision.md 3.1): a sphere
+//! against the triangle's nearest point, a capsule's axis against its face and edges. The client's
+//! (`iw3mp.exe` 0x4f1930) runs at 53 bits: a kept value is an `f64`, a stored one goes through
+//! `st`. The server's (`cod4_lnxded` 0x81158fd, `capsule_in_tri_server`) keeps more, at 64 bits
+//! ([`Kept`]) where doubles part from them.
 
 // A test written `!(a < b)` keeps the branch a NaN takes.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -55,11 +52,8 @@ pub(super) fn capsule_in_tri(start: Vec3, radius: f32, sphere_z: f32, tri: [Vec3
     segment_meets_tri(top, bottom, r2, tri)
 }
 
-/// [`capsule_in_tri`] as `cod4_lnxded` runs it (0x81158fd): the sphere
-/// arm [`point_dist2_server`] against the kept `r^2`, the capsule arm
-/// [`segment_meets_tri_server`], each at the server's 64 bits ([`F80`]) on
-/// a triangle with two equal corners, where doubles answer otherwise, and
-/// in doubles on any other, where the two agree (doc 3.1, 3.2).
+/// [`capsule_in_tri`] as `cod4_lnxded` runs it (0x81158fd): at the server's 64 bits ([`F80`]) on a
+/// triangle with two equal corners, in doubles on any other, where the two agree (doc 3.1, 3.2).
 pub(super) fn capsule_in_tri_server(
     start: Vec3,
     radius: f32,
@@ -90,11 +84,9 @@ fn sphere_in_tri_server<K: Kept>(p: Vec3, radius: f32, tri: [Vec3; 3]) -> bool {
     point_dist2_server(p, tri).is_some_and(|d2| r * r > d2)
 }
 
-/// The server's sphere arm (0x81156c1..0x81158c7): [`point_dist2`] with
-/// `v2.x - v0.x` and `v2.z - v0.z` kept in `b` and `c`, `a` and `c` off
-/// stored partial sums, `p - v0`, the region values, the point and the
-/// distance kept, and the offset's y and z stored. `None` where the FPU's
-/// is NaN.
+/// The server's sphere arm (0x81156c1..0x81158c7, doc 3.1): [`point_dist2`] with `v2.x - v0.x`,
+/// `v2.z - v0.z`, `p - v0`, the region values, the point and the distance kept. `None` where the
+/// FPU's is NaN.
 fn point_dist2_server<K: Kept>(p: Vec3, [v0, v1, v2]: [Vec3; 3]) -> Option<K> {
     let k = kf::<K>;
     let (e1, e2) = (sub(v1, v0), sub(v2, v0));
@@ -198,10 +190,9 @@ fn point_dist2(p: Vec3, [v0, v1, v2]: [Vec3; 3]) -> f32 {
     dot(d, d)
 }
 
-/// 0x4f0b70: the triangle `v0`, `v0 + e1`, `v0 + e2`'s point nearest
-/// `2 v0 - p`, not `p`: it takes `p - v0` where the regions it then picks
-/// need `v0 - p` (cod4-collision.md 3.1). Each product sum is stored; the
-/// region tests' sums are kept.
+/// 0x4f0b70: the triangle's point nearest `2 v0 - p`, not `p`: it takes `p - v0` where the regions
+/// it then picks need `v0 - p` (cod4-collision.md 3.1). Each product sum is stored; the region
+/// tests' sums are kept.
 fn nearest(p: Vec3, v0: Vec3, e1: Vec3, e2: Vec3) -> Vec3 {
     let (a, b, c) = (dot(e1, e1), dot(e1, e2), dot(e2, e2));
     let dp = sub(p, v0);
@@ -400,12 +391,9 @@ impl<K: Kept> ServerFace<K> {
     }
 }
 
-/// The server's capsule arm (`cod4_lnxded` 0x8115919..0x8115e01): the
-/// client's tests in its order, but the top's z, `v1.x - v0.x`, `v2.z -
-/// v0.z`, the normal's x, the plane, both ends' distances, the crossing's
-/// point and the inside tests' dots kept, and the edges' dots stored as
-/// doubles. So a triangle with two equal corners keeps a normal off zero
-/// (doc 3.1).
+/// The server's capsule arm (`cod4_lnxded` 0x8115919..0x8115e01, doc 3.1): the client's tests in
+/// its order, with more kept and the edges' dots stored as doubles, so a triangle with two equal
+/// corners keeps a normal off zero.
 fn segment_meets_tri_server<K: Kept>(
     start: Vec3,
     sphere_z: f32,
@@ -491,10 +479,8 @@ fn segment_meets_tri_server<K: Kept>(
         .any(|(from, along)| r2 > segment_dist2_server::<K>(top, axis, from, along))
 }
 
-/// 0x4f10e0: the squared distance between the segments `b0 + s d0` and
-/// `b1 + t d1`, `s` and `t` in 0..1, as the region it picks evaluates it.
-/// Its dots are stored; the determinant, the numerators and the sums are
-/// kept.
+/// 0x4f10e0: the squared distance between the segments `b0 + s d0` and `b1 + t d1`, `s` and `t` in
+/// 0..1. The dots are stored; the determinant, the numerators and the sums are kept.
 fn segment_dist2(b0: Vec3, d0: Vec3, b1: Vec3, d1: Vec3) -> f32 {
     let diff = sub(b0, b1);
     let [a, b, c] = [dot(d0, d0), dot(d0, d1), dot(d1, d1)].map(f64::from);

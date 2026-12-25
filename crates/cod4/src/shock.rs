@@ -1,9 +1,6 @@
-//! CoD4 1.7's shellshock records: `shock/<name>.shock`, a rawfile of
-//! `bg_shock_*` dvar lines, read into the `shellshock_parms_t` the server's
-//! pmove and the client's view, screen and sound read
-//! (docs/research/cod4-combat.md 10.8). `BG_LoadShellShockDvars` resets every
-//! dvar to its default before the file sets its own lines, so a line the
-//! file leaves out reads the registered default.
+//! CoD4 1.7's shellshock records: `shock/<name>.shock`, a rawfile of `bg_shock_*` dvar lines
+//! (docs/research/cod4-combat.md 10.8). `BG_LoadShellShockDvars` resets every dvar before the file
+//! sets its own, so a line the file leaves out reads the registered default.
 
 use std::collections::HashMap;
 use vcod_common::fguard;
@@ -71,9 +68,8 @@ fn ms(seconds: f32) -> i32 {
 pub const DEFAULT_VOLUME: f32 = 0.5;
 
 impl Default for ShockParms {
-    /// Every dvar at its registered default: the floats and bools as
-    /// `cod4_lnxded` registers them (VERIFIED, `tools/re/cod4_dvars.py`),
-    /// the screen type, strings and room INFERRED.
+    /// The registered defaults: floats and bools as `cod4_lnxded` has them
+    /// (`tools/re/cod4_dvars.py`); the screen type, strings and room are not measured.
     fn default() -> Self {
         ShockParms::from_text("")
     }
@@ -162,10 +158,9 @@ pub fn path(name: &str) -> String {
     format!("shock/{name}.shock")
 }
 
-/// The configstring slots' shellshocks, `ps.shellshockIndex` 1..=15 to
-/// slot `index - 1`, whose record slows the walk (`bg_shock_movement`):
-/// bit `index` set. `read` hands back a file's text by path; a name with
-/// no file reads `shock/default.shock`, as `BG_LoadShellShockDvars` does.
+/// Bit `index` is `ps.shellshockIndex` 1..=15, slot `index - 1`, set where the record slows the
+/// walk (`bg_shock_movement`). A name with no file reads `shock/default.shock`, as
+/// `BG_LoadShellShockDvars` does.
 pub fn movement_bits(names: &[String], read: &dyn Fn(&str) -> Option<String>) -> u16 {
     let mut bits = 0;
     for (i, name) in names.iter().enumerate().take(15) {

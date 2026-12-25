@@ -1,11 +1,8 @@
-//! 1.7's DObj skeleton for a model with no anim tree: the base locals
-//! `DObjCalcAnim` writes (`cod4_lnxded` 0x81b4c8c), the locals a
-//! controller sets (0x81b00de), and `DObjCalcSkel`'s composition of them
-//! into model-space bones (0x81af4f8, 0x81ae164), each float rounded where
-//! the binary stores it. docs/research/cod4-gsc.md 3.2.5.
-//! `iw3mp.exe`'s `DObjCalcSkel` runs the same quat sums, its x87 at double
-//! precision, with its own stores and its own translation's order
-//! ([`Cod4Arith::Client`], cod4-player-anims.md 8).
+//! 1.7's DObj skeleton (docs/research/cod4-gsc.md 3.2.5): the base locals `DObjCalcAnim` writes
+//! (`cod4_lnxded` 0x81b4c8c), the locals a controller sets (0x81b00de), and `DObjCalcSkel`'s
+//! composition into model-space bones (0x81af4f8, 0x81ae164), each float rounded where the binary
+//! stores it. `iw3mp.exe` runs the same quat sums at double precision, with its own stores and its
+//! own translation's order ([`Cod4Arith::Client`], cod4-player-anims.md 8).
 
 use crate::assets::model::XModel;
 use std::ops::{Add, Mul, Neg, Sub};
@@ -30,10 +27,9 @@ impl AnimMat {
         trans_weight: 0.0,
     };
 
-    /// The bone's rotation rows as `G_DObjGetWorldTagMatrix` builds them
-    /// (0x80cbef3..0x80cbf8a): each component times the weight kept on
-    /// the stack, `xx` and `yy` stored, the diagonals' sums stored before
-    /// the `1 -`.
+    /// The rotation rows as `G_DObjGetWorldTagMatrix` builds them (0x80cbef3..0x80cbf8a): each
+    /// component times the weight kept on the stack, `xx` and `yy` stored, the diagonals' sums
+    /// stored before the `1 -`.
     pub fn axis(&self) -> [[f32; 3]; 3] {
         let [x, y, z, w] = self.quat.map(d);
         let t = d(self.trans_weight);
@@ -157,7 +153,6 @@ impl Sub<X> for f64 {
     }
 }
 
-/// `x`'s `baseMat`, one per bone it keeps.
 pub fn base_mats(x: &XModel) -> Vec<AnimMat> {
     x.base_mat
         .as_chunks::<32>()
@@ -193,10 +188,9 @@ pub fn angles_to_quat(angles: [f32; 3]) -> [f32; 4] {
     angles_to_quat_in(angles, Cod4Arith::Server)
 }
 
-/// [`angles_to_quat`] in `a`'s arithmetic: `iw3mp.exe`'s (0x580a40) takes
-/// its half angles off a float `M_PI / 360` through `fsincos` at double
-/// precision, stores each sine and cosine and the four products, and keeps
-/// the sums.
+/// [`angles_to_quat`] in `a`'s arithmetic: `iw3mp.exe` (0x580a40) takes its half angles off a float
+/// `M_PI / 360` through `fsincos`, stores each sine and cosine and the four products, and keeps the
+/// sums.
 pub fn angles_to_quat_in(angles: [f32; 3], a: Cod4Arith) -> [f32; 4] {
     let client = a == Cod4Arith::Client;
     let k = match a {
@@ -292,10 +286,8 @@ impl SkelModel {
         out
     }
 
-    /// `DObjCalcSkel` over every bone of `mats`, the locals in, the bones
-    /// in model space out: a root keeps its local and takes its weight
-    /// (0x81af7ab..0x81af7da), each other bone in order is its parent's
-    /// world times its local ([`compose`]).
+    /// `DObjCalcSkel` over every bone of `mats`, the locals in, the bones in model space out: a
+    /// root keeps its local and takes its weight (0x81af7ab..0x81af7da).
     pub fn calc_skel(&self, mats: &mut [AnimMat]) {
         for m in mats.iter_mut().take(self.roots) {
             m.trans_weight = root_weight(&mut m.quat);
@@ -330,12 +322,9 @@ pub struct PosedLocal {
     pub control: bool,
 }
 
-/// `DObjCalcSkel` over a pose another sampler left: each bone's parent
-/// (-1 a root, a parent ahead of its child), its local, and the model's own
-/// translation off the parent (`bind`). A root keeps its local; each other
-/// bone composes its local's shift with `bind` added ([`compose`], [`compose_controlled`] for a control
-/// bone), as 1.7 adds the model's `trans` to the anim's; all in `a`'s
-/// arithmetic (`iw3mp.exe`'s 0x57f550 for the roots, 0x57fbd0 for the rest).
+/// `DObjCalcSkel` over a pose: `parents` (-1 a root) stand ahead of their children, `bind` is the
+/// models' own offset, added to each local's shift ([`compose_controlled`] for a control bone).
+/// `iw3mp.exe`: 0x57f550 for the roots, 0x57fbd0 for the rest.
 pub fn calc_posed(
     parents: &[i32],
     locals: &[PosedLocal],
@@ -376,12 +365,8 @@ pub fn calc_posed(
     out
 }
 
-/// A player body's `DObjAnimMat`s: the locals `pose` left, with 1.7's
-/// sampler's ([`crate::xanimcalc::calc`]) in their place for each bone it
-/// reached (`sampled[b]` some), its quat as summed and its shift;
-/// `controls`' bones set as 1.7's controller sets them ([`set_controls`]),
-/// composed by [`calc_posed`] in `a`'s arithmetic. The client's drawn
-/// bodies and the server's hit poses take it.
+/// The body's bones: `sampled` where 1.7's sampler ([`crate::xanimcalc::calc`]) reached, `pose`
+/// elsewhere, `controls` set over both ([`set_controls`]).
 pub fn player_mats_sampled(
     skel: &Skeleton,
     pose: &PoseBuffer,
@@ -431,11 +416,9 @@ pub fn worlds_of(mats: &[AnimMat]) -> Vec<(glam::Vec3, glam::Quat)> {
         .collect()
 }
 
-/// The tags `BG_Player_DoControllers` sets (`cod4_lnxded` 0x8056b48,
-/// `iw3mp.exe` 0x446280; cod4-player-anims.md 8): the spine's and head's
-/// six control bones take their angles' quat (`AnglesToQuat`) and no shift
-/// off the model's, marked to turn in bone 0's frame, in place of the
-/// anim's local; `tag_origin` takes its angles' quat and translation.
+/// The tags `BG_Player_DoControllers` sets (`cod4_lnxded` 0x8056b48, `iw3mp.exe` 0x446280;
+/// cod4-player-anims.md 8): the six control bones take their angles' quat and no shift off the
+/// model's, turned in bone 0's frame; `tag_origin` its angles' quat and translation.
 fn set_controls(skel: &Skeleton, locals: &mut [PosedLocal], c: &Controllers, a: Cod4Arith) {
     for (name, angles) in [
         ("pelvis", c.pelvis),
@@ -514,11 +497,9 @@ fn compose_in(parent: &AnimMat, local: &AnimMat, trans: [f32; 3], a: Cod4Arith) 
     }
 }
 
-/// A control bone of `DObjCalcSkel` (its bit at skeleton +0x24, set by
-/// 0x81b01e8; the arm at 0x81ae5da..0x81ae819): the control's quat `l`
-/// turns the parent `p` in bone 0's frame `r`, `r * (l * (r^-1 * p))`,
-/// each step's components stored as the binary stores them, the bone's own
-/// anim dropped; the weight and translation as [`compose`]'s.
+/// A control bone of `DObjCalcSkel` (its bit at skeleton +0x24, set by 0x81b01e8; the arm at
+/// 0x81ae5da..0x81ae819): the control's quat `l` turns parent `p` in bone 0's frame `r`,
+/// `r * (l * (r^-1 * p))`, each step stored; weight and translation as [`compose`]'s.
 pub fn compose_controlled(
     root: &AnimMat,
     parent: &AnimMat,
@@ -528,10 +509,8 @@ pub fn compose_controlled(
     compose_controlled_in(root, parent, local, trans, Cod4Arith::Server)
 }
 
-/// [`compose_controlled`] in `a`'s arithmetic. `iw3mp.exe`'s arm
-/// (0x57fd4e..0x57ff15, the bit tested at 0x57fcb0) sums in the server's
-/// order, keeps every partial sum and stores each component of the three
-/// quats once.
+/// [`compose_controlled`] in `a`'s arithmetic. `iw3mp.exe`'s arm (0x57fd4e..0x57ff15, the bit
+/// tested at 0x57fcb0) keeps every partial sum and stores each component of the three quats once.
 pub fn compose_controlled_in(
     root: &AnimMat,
     parent: &AnimMat,
@@ -621,10 +600,8 @@ fn client_weighted(q: [f32; 4]) -> ([f32; 4], f32) {
     }
 }
 
-/// A bone's translation (0x81ae3de..0x81ae54d): the local's plus `trans`
-/// (x and y stored, z kept) turned by the parent's weighted matrix and
-/// added to the parent's, each row's partial sums stored as the binary
-/// stores them.
+/// 0x81ae3de..0x81ae54d: the local's translation plus `trans` (x and y stored, z kept) turned by
+/// the parent's weighted matrix and added to the parent's, each row's partial sums stored.
 fn place(parent: &AnimMat, local: &AnimMat, trans: [f32; 3]) -> [f32; 3] {
     let [px, py, pz, pw] = X::quat(parent.quat);
     let [ltx, lty, ltz] = local.trans.map(X::kept);
@@ -662,10 +639,9 @@ fn place(parent: &AnimMat, local: &AnimMat, trans: [f32; 3]) -> [f32; 3] {
     [nx, ny, nz]
 }
 
-/// `iw3mp.exe`'s translation (0x57ff70..0x58014c): the local's plus `trans`,
-/// each stored; the parent's weighted matrix with every product and entry
-/// stored; each row summed `y`, `x`, `z` and the parent's added on the stack,
-/// then stored.
+/// `iw3mp.exe`'s (0x57ff70..0x58014c): the local's plus `trans` stored; the parent's weighted
+/// matrix with every product and entry stored; each row summed `y`, `x`, `z` and the parent's added
+/// on the stack, then stored.
 fn place_client(parent: &AnimMat, local: &AnimMat, trans: [f32; 3]) -> [f32; 3] {
     let [px, py, pz, pw] = X::quat(parent.quat);
     let l = [0, 1, 2].map(|k| (X::kept(local.trans[k]) + X::kept(trans[k])).st());
@@ -695,8 +671,6 @@ fn place_client(parent: &AnimMat, local: &AnimMat, trans: [f32; 3]) -> [f32; 3] 
 mod tests {
     use super::*;
 
-    /// A quat from `angles_to_quat` turns as the axis 1.7 builds off it:
-    /// yaw 90 takes x to y, pitch 90 takes x to -z.
     #[test]
     fn angles_turn_as_their_axis() {
         let m = |q: [f32; 4]| {
@@ -713,8 +687,6 @@ mod tests {
         assert!((pitch[0][2] + 1.0).abs() < 1e-6, "{pitch:?}");
     }
 
-    /// A child 10 along its parent's x, the parent yawed 90 and 5 up:
-    /// the child stands at (0, 10, 5), turned with it.
     #[test]
     fn a_child_rides_its_parents_turn() {
         let mut parent = AnimMat {

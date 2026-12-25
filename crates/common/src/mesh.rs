@@ -39,13 +39,9 @@ pub fn material_kind(name: &str, has_block: bool, nodraw: bool, sky: bool) -> Ma
     }
 }
 
-/// Name rules for materials without an authored block: the `textures/common`
-/// gameplay families never draw (other common materials do: water renders);
-/// unscripted `textures/sky/` (CoD's sky directory) and `textures/skies/`
-/// stay invisible. Everything else draws, as
-/// retail builds a texture-times-lightmap shader for a surface with no
-/// script (cod11-shader-scripts.md, 0x4fc440), whatever its name. Public for
-/// lib-less callers (bounds, submodels, the asset census).
+/// A material without an authored block draws, as retail builds a texture-times-lightmap shader for
+/// it (cod11-shader-scripts.md, 0x4fc440), except the `textures/common` gameplay families and the
+/// `textures/sky/` and `textures/skies/` directories.
 pub fn implicit_kind(name: &str) -> MaterialKind {
     let skip = if let Some(rest) = name.strip_prefix("textures/common/") {
         let base = rest.split('@').next().unwrap_or(rest);

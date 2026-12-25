@@ -1,13 +1,7 @@
-//! The frame scheduler. A thread suspends by being left unstepped, which is
-//! the whole reason the compiler emits bytecode rather than walking the AST.
-//!
-//! `threads` stays in start order, which is id order, so a thread is found
-//! by binary search. Two indexes stand in for walks of every thread: the
-//! threads registered on each notify's (target, event) (`NotifyIndex`) and
-//! the scheduler's next pick (`ReadyIndex`). Each holds every thread that
-//! could qualify and some that no longer do; a candidate is checked against
-//! the thread itself, so the order and the result are the walk's
-//! (docs/research/cod4-server-frame.md 9.7).
+//! The frame scheduler (docs/research/cod4-server-frame.md 9.7). `threads` stays in id order, which
+//! is start order, so a thread is found by binary search. `NotifyIndex` and `ReadyIndex` stand in
+//! for walks of every thread: each holds every thread that could qualify and some that stopped, so
+//! a candidate is checked against the thread itself.
 
 use std::cmp::Reverse;
 use std::rc::Rc;
@@ -22,23 +16,18 @@ use super::{ErrorKind, Host, ScriptError, Target, Vm};
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ThreadId(pub u32);
 
-/// The script clock and every `wait` deadline are 24-bit: they wrap every
-/// 16,777,216 ms of `level.time`, about 4.7 hours
-/// (docs/research/cod11-gsc-language.md, "The script clock").
+/// The script clock and every `wait` deadline are 24-bit and wrap after about 4.7 hours of
+/// `level.time` (docs/research/cod11-gsc-language.md, "The script clock").
 pub const CLOCK_MASK: i32 = 0x00ff_ffff;
 
-// `Thread`/`ThreadState` are `pub(crate)`, not `pub`: `Vm` never hands one
-// out (only a `ThreadId`, to name a thread without exposing its innards),
-// so nothing outside this crate can obtain one to act on.
 #[derive(Debug)]
 pub(crate) enum ThreadState {
     Runnable,
     /// The script clock reading ([`CLOCK_MASK`]-wrapped) at which this
     /// thread becomes runnable again.
     WaitingUntil(i32),
-    /// CoD2's `waittillframeend`, reached at this clock reading: due then,
-    /// behind every thread a `wait` or a notify made due then, oldest
-    /// first (docs/research/cod2-gsc-diff.md 3.2).
+    /// CoD2's `waittillframeend`, reached at this clock reading: due then, behind every `wait` and
+    /// notify wake due then, oldest first (docs/research/cod2-gsc-diff.md 3.2).
     FrameEnd(i32),
     WaitingNotify {
         target: Target,
@@ -64,25 +53,20 @@ impl ThreadState {
     }
 }
 
-/// A thread's place among those due at one clock reading: retail's list
-/// for that time takes a `wait` or a notify's wake at its head and a
-/// `waittillframeend` at its tail (cod2-gsc-diff.md 3.2).
+/// A thread's place among those due at one clock reading: a `wait` or a notify's wake at the list's
+/// head, a `waittillframeend` at its tail (cod2-gsc-diff.md 3.2).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Turn {
     Newest(Reverse<u64>),
     FrameEnd(u64),
 }
 
-/// [`Vm::thread_index`] over `threads`.
 fn thread_index_in(threads: &[Thread], id: ThreadId) -> Option<usize> {
     threads.binary_search_by_key(&id, |t| t.id).ok()
 }
 
-/// The threads that registered an endon, or parked a `waittill`, on each
-/// (target, event): every one that has, and some that since stopped, which
-/// a notify checks against the thread before it acts. A notify reads its
-/// own entry instead of walking every thread; the walk was most of CoD4's
-/// script time (cod4-server-frame.md 9.7).
+/// The threads that registered an endon, or parked a `waittill`, on each (target, event), and some
+/// that since stopped: check the thread before acting.
 #[derive(Default)]
 pub(crate) struct NotifyIndex {
     pub endons: crate::fxhash::FxHashMap<(Target, Atom), Vec<ThreadId>>,
@@ -114,12 +98,8 @@ impl NotifyIndex {
     }
 }
 
-/// The keys `step_runnable` picks by, one pushed each time a thread turns
-/// runnable or parks on the clock: a runnable thread's queue stamp, a
-/// parked one's due time and turn. A key whose thread has since moved on is
-/// dropped when it comes up. The pick was a walk of every thread each step,
-/// most of CoD4's script time once the notifies were indexed
-/// (cod4-server-frame.md 9.7).
+/// What `step_runnable` picks by: a runnable thread's queue stamp, a parked one's due time and
+/// turn. A key whose thread has moved on is dropped when it comes up.
 #[derive(Default)]
 pub(crate) struct ReadyIndex {
     /// `Runnable` threads, the latest queued first.
@@ -163,21 +143,8 @@ pub(crate) struct Thread {
 }
 
 impl Vm {
-    /// Starts a new thread running `func` from its first instruction and
-    /// returns its id. The function must already be installed. Runs the
-    /// thread immediately, to its own suspend/return/error, before
-    /// returning (see `spawn`). A `wait` the new thread's first
-    /// instructions hit counts from the script clock ([`Vm::time`]), which
-    /// between frames is the last frame's `level.time`, not the caller's.
-    ///
-    /// The returned `ThreadId` can already refer to a finished, errored,
-    /// or killed thread by the time this returns: the immediate run can
-    /// carry the thread all the way to completion (or a nested `spawn`
-    /// during that run can get it killed by its own endon), and this API
-    /// has no liveness query. A caller that needs to know only cares once
-    /// it goes looking for the thread again (e.g. to `notify` something
-    /// it expects still to be listening), at which point a vanished id is
-    /// already handled the same way a genuinely-later removal is.
+    /// Runs `func` as a new thread to its first suspend; the function must be installed. A `wait`
+    /// counts from the script clock ([`Vm::time`]). The id may already be dead on return.
     pub fn start_thread(
         &mut self,
         host: &mut dyn Host,
@@ -190,10 +157,7 @@ impl Vm {
             .get(&func)
             .cloned()
             .expect("start_thread target must be installed");
-        // Errors from this immediate run have nowhere to go through this
-        // signature (`-> ThreadId`, matching the public API); they are
-        // still logged by `step_thread` as they happen and kept in
-        // `Vm::aborts`.
+        // Errors are logged and kept in `Vm::aborts`: this signature has nowhere to put them.
         self.reach_all(recv, &args);
         self.spawn(host, f, recv, &args)
     }
@@ -209,19 +173,9 @@ impl Vm {
         }
     }
 
-    /// Pushes a new `Runnable` thread and immediately steps it to its own
-    /// suspend, return, or error, never leaving it merely `Runnable` for
-    /// a later scheduling pass to discover cold. Retail scripts pair a
-    /// `thread` statement with a `notify` a line or two later expecting
-    /// the spawned thread to have already reached its `waittill`
-    /// (`animscripts/predict.gsc:102-108`; 246 corpus sites do this within
-    /// three lines): a deferred spawn would let the notify fire before the
-    /// thread registers for it, dropping the event and hanging the
-    /// `waittill` forever. Spawning is therefore recursive: the spawned
-    /// thread's own immediate run may itself spawn and immediately run a
-    /// further thread, each level on the native stack. A spawn from a
-    /// running step counts the spawner's frames against `interp::MAX_FRAMES`
-    /// first, which bounds that nesting, and runs on the step's budget.
+    /// The new thread runs at once: scripts notify it a line or two later
+    /// (`animscripts/predict.gsc`). Nesting counts against `interp::MAX_FRAMES`, and the run draws
+    /// on the spawner's budget.
     pub(crate) fn spawn(
         &mut self,
         host: &mut dyn Host,
@@ -251,45 +205,26 @@ impl Vm {
         id
     }
 
-    /// Kills every thread suspended in a frame whose `self` is `target`, for
-    /// a host freeing that entity: retail never resumes them
-    /// (`probe_stale_self`, `probe_self_free_hud`, cod11-gsc-language.md 9).
-    /// A thread asleep over any other free is dropped when it is next picked
-    /// (`step_runnable`). One suspended in a frame on another object runs on
-    /// and ends when it returns into a frame on `target` (`step_ops`).
+    /// For a host that frees an entity: retail never resumes a thread suspended in a frame whose
+    /// `self` it was (`probe_stale_self`, `probe_self_free_hud`, cod11-gsc-language.md 9). One
+    /// suspended in a frame on another object ends when it returns into a frame on `target`.
     pub fn kill_threads_of(&mut self, target: impl Into<Target>) {
         let target = target.into();
         self.threads
             .retain(|t| t.frames.last().and_then(|f| f.recv) != Some(target));
     }
 
-    /// Kills every thread endon-registered against `(target, event)`, then
-    /// wakes every thread waiting on it, binding `args` into the locals the
-    /// `waittill` recorded (a missing argument writes `Undefined`). Both
-    /// passes read the threads `NotifyIndex` holds for `(target, event)`.
-    /// Every endon kill lands before any notify wake, and waiters resume in
-    /// start order (newest `waittill` first under
-    /// `VmProfile::newest_waiter_first`). Waking only flips a thread's state to `Runnable`;
-    /// it does not run here, so a notify can never reenter the VM.
-    ///
-    /// The event folds first: `waittill`/`endon` store the folded atom, and
-    /// the name here may have arrived as any spelling of it (atom.rs).
+    /// Kills every thread with that endon, then turns every waiter runnable, in start order (newest
+    /// first under `VmProfile::newest_waiter_first`), `args` bound to its locals. Nothing runs
+    /// here. The event folds first: it may arrive in any spelling.
     pub fn notify(&mut self, target: impl Into<Target>, event: Atom, args: &[Value]) {
         self.reach_all(None, args);
         self.notify_from(None, target, event, args);
     }
 
-    /// [`Vm::notify`] knowing which thread executed the `notify`, which its
-    /// own endons do not kill: a thread that notifies an event it is itself
-    /// registered against runs on and resumes past its next `wait`
-    /// (`probe_endon_self`). Stock `dm.gsc`'s `endMap` depends on it: it
-    /// runs inside a `Callback_PlayerKilled` thread that opened with
-    /// `self endon("spawned")`, calls `spawnIntermission` (which notifies
-    /// "spawned") on every player including that one, and only then waits
-    /// ten seconds and calls `exitLevel`. An endon fired by any *other*
-    /// thread still kills, which is what
-    /// `a_thread_killed_by_its_own_endon_mid_step_still_runs_to_its_next_suspend`
-    /// measures.
+    /// [`Vm::notify`] from thread `from`, which its own endons do not kill (`probe_endon_self`).
+    /// Stock `dm.gsc`'s `endMap` relies on it: `spawnIntermission` notifies "spawned" on the player
+    /// whose thread opened with `self endon("spawned")`.
     pub(crate) fn notify_from(
         &mut self,
         from: Option<ThreadId>,
@@ -352,12 +287,8 @@ impl Vm {
         for a in args {
             self.heap.share(*a);
         }
-        // Queued newest first, so that the pick, last in first out, resumes
-        // them in start order (`probe_notify`, `probe_notify_frame`); on
-        // CoD2 queued oldest `waittill` first, so the newest resumes first.
-        // The waiters this notify wakes, picked before they are ordered:
-        // waking one changes no other's match, and the stable sort keeps
-        // their order as it would among all the threads.
+        // Queued newest first: the pick is last in, first out, so they resume in start order
+        // (`probe_notify`, `probe_notify_frame`); on CoD2 the newest `waittill` resumes first.
         let mut cands = self.notify_index.waits.remove(&key).unwrap_or_default();
         cands.sort_unstable_by(|a, b| b.cmp(a));
         cands.dedup();
@@ -422,9 +353,8 @@ impl Vm {
         }
     }
 
-    /// Pushes thread `id`'s key as its state and stamp now give it
-    /// ([`ReadyIndex`]), rebuilding the index once the keys outnumber the
-    /// threads well past what a frame's churn leaves behind.
+    /// Pushes thread `id`'s key as its state and stamp give it, rebuilding the index once the keys
+    /// far outnumber the threads.
     fn queue_ready(&mut self, id: ThreadId) {
         let Some(i) = self.thread_index(id) else {
             return;
@@ -448,13 +378,9 @@ impl Vm {
         }
     }
 
-    /// The thread `step_runnable` picks with the clock at `now` and the
-    /// frame's `level.time` at `level`, its key taken out of the index: the
-    /// earliest due, among those due together the latest queued, a
-    /// `waittillframeend` behind them; a runnable thread counts as due now.
-    /// A thread is due on the clock or between it and `level`; one due on
-    /// `level` itself waits a frame, and one behind the clock waits for it
-    /// to come round again. With no `level` only a runnable thread counts.
+    /// The earliest due; among those due together the latest queued, a `waittillframeend` behind
+    /// them. A runnable thread is due now. One due on `level` itself waits a frame, one behind the
+    /// clock until it comes round again. With no `level` only a runnable thread counts.
     fn next_ready(&mut self, now: i32, level: Option<i32>) -> Option<(i32, Turn, ThreadId)> {
         let runnable = loop {
             let Some(&(Reverse(seq), id)) = self.ready.runnable.first() else {
@@ -506,10 +432,8 @@ impl Vm {
         Some(next)
     }
 
-    /// Counts an entry pushed onto `notify_index`, rebuilding it once the
-    /// entries pushed reach twice the live ones of the last rebuild: those
-    /// no notify read back (a dead thread's, a freed entity's) would
-    /// otherwise pile up.
+    /// Rebuilds the index once the entries pushed reach twice the live ones of the last rebuild: a
+    /// dead thread's or a freed entity's would pile up.
     pub(crate) fn notify_index_pushed(&mut self) {
         let index = &mut self.notify_index;
         index.pushed += 1;
@@ -524,31 +448,9 @@ impl Vm {
         thread_index_in(&self.threads, id)
     }
 
-    /// Steps the thread `id`, assumed `Runnable`, a no-op otherwise or if
-    /// it no longer exists (see below), until it suspends, returns, or
-    /// errors, then updates its stored state or removes it, and flushes
-    /// any notify a builtin queued along the way (`Op::Notify` resolves
-    /// where it executes; neither runs a thread, so a notify can't reenter
-    /// the VM). A threaded call reached during the step recursively spawns and
-    /// immediately runs the new thread to *its* suspend/return/error
-    /// before this call returns (`spawn`), so by the time control comes
-    /// back here `self.threads` may have gained, lost, or reordered
-    /// entries; every write-back below re-resolves `id` to its current
-    /// index rather than trusting the one taken before the step, and
-    /// tolerates it having vanished: a thread killed by an endon fired
-    /// from a thread it itself spawned, mid-step, is simply gone by the
-    /// time we look again, and there is nothing left to write back to.
-    /// Errors, whether this thread's own or a nested spawn's, are recorded as
-    /// they occur ([`Vm::record_error`]). `Op::EndOn` inside `step_frames`
-    /// writes straight into `self.threads[..].endons` as soon as it executes
-    /// (passed this thread's own id), not through an accumulate-then-write-back
-    /// vec like `notifies`: an endon registered earlier in this very step has
-    /// to be visible to a notify a nested spawn fires later in the same step
-    /// (`main() { self endon("x"); thread killer(); ... }`, where `killer`'s
-    /// immediate run notifies `"x"` before this call ever reaches its own
-    /// suspend point to write anything back).
-    ///
-    /// The value the thread returned, when this step ran it to its end.
+    /// Steps thread `id`, if `Runnable`, to its suspend, return or error; the value it returned. A
+    /// nested spawn's notify can remove the thread during the step, so every write-back looks `id`
+    /// up again.
     fn step_thread(&mut self, host: &mut dyn Host, id: ThreadId) -> Option<Value> {
         let idx = self.thread_index(id)?;
         if !matches!(self.threads[idx].state, ThreadState::Runnable) {
@@ -579,10 +481,8 @@ impl Vm {
                 returned = Some(v);
             }
             Ok(Step::Suspend(Suspend::Wait { seconds })) => {
-                // Rounded half up on the x87's wider product, as retail's
-                // `wait` does (docs/research/cod11-gsc-language.md, "The
-                // script clock"); the opcode has already refused a negative
-                // wait and one past the 24-bit range.
+                // Rounded half up on the x87's wider product (docs/research/cod11-gsc-language.md,
+                // "The script clock"); the opcode has refused a negative wait and one past 24 bits.
                 let delay_ms = if self.rules.frame_waits {
                     let frames = (f64::from(seconds) * 20.0 + 0.5) as i32;
                     let frames = if frames == 0 && seconds > 0.0 {
@@ -666,23 +566,13 @@ impl Vm {
         returned
     }
 
-    /// A ceiling on how many thread steps one pass takes. Retail has none: a
-    /// thread looping on `wait 0` stalls its frame for good, printing
-    /// `WARNING: potential infinite loop in script.` about once a second
-    /// (`cod_lnxded` 0x80a5b8c; docs/research/cod11-gsc-language.md). The
-    /// cap keeps a server here alive through such a script, and a spawn
-    /// bomb, at the cost of moving the rest of the frame's threads to the
-    /// head of the next pass (`Vm::deferred`). It sits well above what a real frame steps: the stock
-    /// scripts step a few hundred at most, and `probe_wait0_loop`'s
-    /// thousand `wait 0` turns in one frame have to fit.
+    /// vcod's cap on a pass's thread steps; the rest go first in the next pass (`Vm::deferred`).
+    /// Retail stalls on a `wait 0` loop (`cod_lnxded` 0x80a5b8c;
+    /// docs/research/cod11-gsc-language.md). `probe_wait0_loop` needs 1000.
     const MAX_THREADS_PER_FRAME: u32 = 10_000;
 
-    /// A ceiling on the instructions one pass runs, its threads' nested
-    /// spawns counted, past which the threads still due run first in the
-    /// next pass, as past [`Self::MAX_THREADS_PER_FRAME`]. A step may still run
-    /// its whole budget once the pass is past the ceiling, so a pass stops
-    /// within `MAX_PASS_INSTRUCTIONS + budget`. The heaviest stock pass the
-    /// tests run, CoD4's included, runs 1.43 million.
+    /// vcod's cap on a pass's instructions, nested spawns counted; a pass stops within
+    /// `MAX_PASS_INSTRUCTIONS + budget`. The heaviest stock pass runs 1.43 million.
     const MAX_PASS_INSTRUCTIONS: u64 = 10_000_000;
 
     fn queue_seq(&mut self) -> u64 {
@@ -691,9 +581,8 @@ impl Vm {
         seq
     }
 
-    /// The script clock: the `level.time` of the last frame
-    /// [`Vm::run_frame`] ran, or what [`Vm::set_time`] set, wrapped to 24
-    /// bits.
+    /// The `level.time` of the last frame [`Vm::run_frame`] ran, or what [`Vm::set_time`] set,
+    /// wrapped to 24 bits.
     pub fn time(&self) -> i32 {
         self.now_ms
     }
@@ -704,21 +593,9 @@ impl Vm {
         self.now_ms = ms & CLOCK_MASK;
     }
 
-    /// One server frame's threads, the way `G_RunFrame` runs them
-    /// (docs/research/cod11-gsc-language.md, "The script clock"): whatever
-    /// is due on the clock the last frame left, then the clock walks up to
-    /// `level_ms`, each thread due before it running on its own due time,
-    /// so a `wait` it takes counts from there. A thread due at `level_ms`
-    /// itself waits for the next frame. A thread a notify woke runs on the
-    /// clock of the moment. An error ends its own thread and never the rest
-    /// of the server: the pass's errors come back as the part of
-    /// [`Vm::aborts`] it added, none past that list's cap. Once enough has been allocated it ends with a sweep of the
-    /// heap and the temporary strings ([`Vm::collect`]).
-    ///
-    /// The clock is 24-bit. On the frame `level.time` wraps it the walk's
-    /// target is behind the clock, so the clock jumps there and only the
-    /// current millisecond's threads run: one due in the gap waits until a
-    /// later walk crosses its due time, hours on, as on retail.
+    /// docs/research/cod11-gsc-language.md, "The script clock": each thread due before `level_ms`
+    /// runs on its own due time. When `level.time` wraps, a thread due in the gap waits hours, as
+    /// on retail. Returns this pass's errors.
     pub fn run_frame(&mut self, host: &mut dyn Host, level_ms: i32) -> &[ScriptError] {
         let before = self.aborts.len();
         self.step_runnable(host, Some(level_ms & CLOCK_MASK));
@@ -731,42 +608,25 @@ impl Vm {
         &self.aborts[before..]
     }
 
-    /// The first part of [`Vm::run_frame`], `Scr_RunCurrentThreads`: the
-    /// threads due on the clock itself and any a notify woke, before the
-    /// clock walks.
+    /// `Scr_RunCurrentThreads`: the threads due on the clock itself and any a notify woke, before
+    /// the clock walks.
     pub fn run_current(&mut self, host: &mut dyn Host) -> &[ScriptError] {
         let before = self.aborts.len();
         self.step_runnable(host, Some(self.now_ms));
         &self.aborts[before..]
     }
 
-    /// The threads a notify woke since the last pass, and what they wake in
-    /// turn, on the clock as it stands; none due on the clock runs. CoD4's
-    /// last pass of a frame, after its per-frame notifies.
+    /// The threads a notify woke since the last pass, and what they wake in turn; none due on the
+    /// clock. CoD4's last pass of a frame.
     pub fn run_woken(&mut self, host: &mut dyn Host) -> &[ScriptError] {
         let before = self.aborts.len();
         self.step_runnable(host, None);
         &self.aborts[before..]
     }
 
-    /// The pick both passes share, measured against retail by
-    /// `probe_wait0_yield`, `probe_wait0_loop` and `probe_notify_frame`: the
-    /// earliest due time first, a notify's wake counting as due now, and
-    /// among threads due at the same time the one queued last. A `wait 0`
-    /// is due now and queued last, so it resumes at once, ahead of every
-    /// other thread due this frame; a notify's waiters are queued newest
-    /// first, so they resume in start order after the notifier's step.
-    /// `level` is the frame's `level.time`, the end of the clock's walk.
-    ///
-    /// Nothing runs between frames: a thread a client packet's callback or
-    /// command woke waits, `Runnable` under its wake stamp, for the frame's
-    /// first pass, and a `wait 0` the callback took is due there too, so
-    /// both join that pass's pick with the threads due on the clock
-    /// (`client-probes/probe_threadorder`, cod11-gsc-language.md, "The
-    /// packet pass").
-    ///
-    /// The threads a capped pass left (`Vm::deferred`) run first, in the
-    /// order it would have picked them, on the clock as it stands.
+    /// The pick both passes share ([`Self::next_ready`]; `probe_wait0_yield`, `probe_wait0_loop`,
+    /// `probe_notify_frame`). A thread a client packet woke joins the next frame's first pass
+    /// (`probe_threadorder`, cod11-gsc-language.md, "The packet pass").
     fn step_runnable(&mut self, host: &mut dyn Host, level: Option<i32>) {
         let mut steps = 0;
         let start = self.spent;
@@ -792,9 +652,8 @@ impl Vm {
             let Some(idx) = self.thread_index(tid) else {
                 continue;
             };
-            // A thread never resumes in a frame whose `self` was freed
-            // (`probe_stale_self`, `probe_self_free_hud`); one asleep in such
-            // a frame over the free is dropped here, before it runs a step.
+            // A thread never resumes in a frame whose `self` was freed (`probe_stale_self`,
+            // `probe_self_free_hud`).
             if let Some(Target::Entity(e)) = self.threads[idx].frames.last().and_then(|f| f.recv)
                 && !host.is_live(e)
             {
@@ -850,9 +709,8 @@ impl Vm {
         None
     }
 
-    /// Every thread still due this pass, in pick order, behind any an
-    /// earlier capped pass left: runnable now, so the clock can move past
-    /// their due times without stranding them.
+    /// Every thread still due this pass, in pick order, behind any an earlier capped pass left.
+    /// They turn runnable, so the clock can move past their due times.
     fn defer_due(&mut self, level: Option<i32>) {
         let now = self.now_ms;
         let mut queued: std::collections::HashSet<ThreadId, crate::fxhash::FxBuildHasher> =
@@ -869,14 +727,8 @@ impl Vm {
         }
     }
 
-    /// Runs `func` to completion on a fresh one-frame stack. A `wait` or
-    /// `waittill` it reaches on *this* frame stack is a script error, not
-    /// a hang: there is no scheduler here to come back to it later. But a
-    /// threaded call inside `func` spawns and immediately runs a real,
-    /// independent thread (`spawn`), and that thread's own `wait` is not
-    /// an error: it's an ordinary suspend, resolved into a
-    /// `WaitingUntil` deadline the same way `run_frame`/`start_thread`
-    /// would, counted from the script clock ([`Vm::time`]).
+    /// Runs `func` to its end on a fresh frame stack. A `wait` or `waittill` in it is an error, one
+    /// in a thread it starts is not.
     pub fn call_now(
         &mut self,
         host: &mut dyn Host,
@@ -937,10 +789,6 @@ mod tests {
         vm_from(src, &VmProfile::COD1)
     }
 
-    /// `start_thread` hands back a `ThreadId` and has no error channel, so
-    /// a thread that dies during a host's map-load bootstrap reached nothing
-    /// but `log::warn!`, invisible to a test harness with no logger.
-    /// `Vm::aborts` is that missing surface.
     #[test]
     fn a_thread_that_dies_inside_start_thread_is_recorded() {
         let mut vm = vm_with(r#"main() { double("not an int"); }"#);
@@ -954,11 +802,7 @@ mod tests {
         assert_eq!(vm.thread_count(), 0);
     }
 
-    /// Below `developer 1` retail runs on past a runtime error: the failed
-    /// instruction's results read undefined and a conditional jump is not
-    /// taken, so `if (undefined)` and `if (!undefined)` both take their
-    /// branch, and `wait undefined` does not wait
-    /// (`client-probes/probe_undef_if`, 1.1d and UO 1.51b).
+    /// `client-probes/probe_undef_if`, 1.1d and UO 1.51b.
     #[test]
     fn below_developer_1_a_thread_runs_on_past_an_error() {
         let mut vm = vm_with(
@@ -987,9 +831,7 @@ mod tests {
         assert_eq!(vm.thread_count(), 0, "the thread ran to its end");
     }
 
-    /// The record is capped, so a run that blows through it must not hand
-    /// back a list that passes for complete: the count keeps going. The log
-    /// gets the loop's error once.
+    /// The log gets the loop's error once.
     #[test]
     fn the_abort_record_is_capped_but_the_count_is_not() {
         let mut vm =
@@ -1007,9 +849,7 @@ mod tests {
         assert_eq!(vm.error_log.len(), 1);
     }
 
-    /// `G_Error` ends the pass though the thread that raised it was spawned
-    /// by one that fails after it: the other thread due waits for the next
-    /// pass. A plain error leaves the pass running.
+    /// A plain error leaves the pass running.
     #[test]
     fn a_game_error_in_a_nested_spawn_ends_the_pass() {
         for (call, ran) in [("fatal", false), ("double", true)] {
@@ -1031,8 +871,6 @@ mod tests {
         }
     }
 
-    /// A cast error whose text names a new script string each time is one
-    /// error to the log: the dedup keys on its place and kind.
     #[test]
     fn a_loop_of_distinct_cast_errors_logs_as_one() {
         let mut vm = vm_with(
@@ -1088,11 +926,8 @@ mod tests {
         assert_eq!(vm.thread_count(), 1, "still waiting");
     }
 
-    /// An `endon` run inside a called function, notified after it
-    /// returned: CoD4's caller lives on (the call's endons went with it),
-    /// CoD1's and CoD2's dies. One notified while the call still waits
-    /// ends that call alone on CoD4, the caller running on at once
-    /// (retail 1.7's `probe_endon_return`, cod4-gsc.md 4.2).
+    /// Retail 1.7's `probe_endon_return` (cod4-gsc.md 4.2); the endon is notified after the called
+    /// function returned, and while it still waits.
     #[test]
     fn cod4_endons_end_with_their_call() {
         let run = |scoped: bool| {
@@ -1119,17 +954,8 @@ mod tests {
         assert_eq!(run(false), (false, false, 0));
     }
 
-    /// The failure this whole case-folding split has to not cause: string
-    /// values are case-sensitive now, so the two event-name literals below
-    /// are two atoms, and only `Interner::fold_atom` at the op keeps them
-    /// matching. If it stopped, the waiter would hang forever and nothing
-    /// would error. `brecourt.gsc` ships exactly this shape.
-    ///
-    /// `pump` compiles first on purpose: that makes `"explode"` the
-    /// canonical atom and the `waittill`'s `"EXPLODE"` a second one. With
-    /// the two the other way round the `waittill` matches whether or not
-    /// `Op::WaitTill` folds, and this test cannot fail under the mutation
-    /// it names.
+    /// `brecourt.gsc` ships this shape. `pump` compiles first, so the waittill's spelling is not
+    /// the canonical atom.
     #[test]
     fn a_notify_wakes_a_waittill_that_spelled_the_event_differently() {
         let mut vm = vm_with(
@@ -1147,11 +973,7 @@ mod tests {
         assert!(host.called("done"), "woken");
     }
 
-    /// The same rule from the host side: a host interning an event name
-    /// case-sensitively still reaches a `waittill` and an `endon` spelled
-    /// the other way. `dier`'s `"PLAYERCONNECT"` is deliberately not the
-    /// canonical spelling (`waiter` compiles first and claims it), so the
-    /// kill below lands only if `Op::EndOn` folds.
+    /// `waiter` compiles first, so `dier`'s `"PLAYERCONNECT"` is not the canonical spelling.
     #[test]
     fn a_host_notify_folds_the_event_name_it_was_given() {
         let mut vm = vm_with(
@@ -1174,9 +996,6 @@ mod tests {
         assert_eq!(vm.thread_count(), 0);
     }
 
-    /// Under `contain_builtin_panics` a builtin's panic ends the thread
-    /// that called it as a runtime error, in both error modes; a thread
-    /// beside it runs on, this frame and the next.
     #[test]
     fn a_panicking_builtin_ends_only_its_thread() {
         for recover in [false, true] {
@@ -1219,9 +1038,7 @@ mod tests {
         assert_eq!(vm.thread_count(), 0, "aborted, not left runnable");
     }
 
-    /// CoD2's order (`VmProfile::newest_waiter_first`): the newest `waittill`
-    /// resumes first, so two looping waiters swap turns each notify, as
-    /// mp_toujane's `connecting` waiters did live (cod2-protocol.md 15.5).
+    /// As mp_toujane's two looping `connecting` waiters did live (cod2-protocol.md 15.5).
     #[test]
     fn cod2_notify_wakes_the_newest_waittill_first() {
         let mut vm = vm_with(
@@ -1244,9 +1061,7 @@ mod tests {
         assert_eq!(order, ["second", "first", "first", "second"]);
     }
 
-    /// CoD2's `x = thread f()` reads what `f` returned when it ran to its
-    /// end without suspending, undefined once it waits (retail 1.3,
-    /// cod2-protocol.md 15.7; `_fx::soundfx` writes a field on it).
+    /// Retail 1.3, cod2-protocol.md 15.7; `_fx::soundfx` writes a field on it.
     #[test]
     fn cod2_thread_call_reads_an_unsuspended_return() {
         let src = r#"main() { r = thread seven(); got(r); w = thread later(); got(w); }
@@ -1264,10 +1079,7 @@ later() { wait 0.05; return 9; }"#;
         }
     }
 
-    /// A `waittill` whose own index entry sets off the notify index's
-    /// rebuild is still woken. The rebuild once ran before the thread was
-    /// parked and dropped it: CoD4's stock killcam then never ended, its
-    /// `waittill("end_killcam")` deaf to `waitKillcamTime`.
+    /// The rebuild once ran before the thread was parked: CoD4's stock killcam never ended.
     #[test]
     fn a_waittill_that_rebuilds_the_notify_index_is_still_woken() {
         // 4096 endons, then the `waittill` as the push past the threshold.
@@ -1297,11 +1109,6 @@ later() { wait 0.05; return 9; }"#;
         assert!(host.called("seen"));
     }
 
-    /// A thread whose first act is spawning another, unboundedly, recurses
-    /// through the native Rust stack (`spawn` -> `step_thread` ->
-    /// `step_frames` -> `spawn` -> ...). Every spawner's frame counts
-    /// against `MAX_FRAMES`, so the thread call at the cap is a stack
-    /// overflow, the nest unwinds and nothing is left running.
     #[test]
     fn a_spawn_bomb_stops_at_the_frame_cap() {
         let mut vm = vm_with("main() { thread main(); }");
@@ -1313,10 +1120,6 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(vm.aborts()[0].kind, crate::vm::ErrorKind::StackOverflow);
     }
 
-    /// A spawn runs on what its spawner's step has left, so a loop of
-    /// spawns whose threads each loop, or a spawn tree as deep as the frame
-    /// cap allows, ends within one step's budget instead of each spawn
-    /// drawing a fresh one.
     #[test]
     fn spawned_threads_share_their_spawners_budget() {
         for src in [
@@ -1333,8 +1136,6 @@ later() { wait 0.05; return 9; }"#;
         }
     }
 
-    /// A pass stops taking steps once its threads have run
-    /// `MAX_PASS_INSTRUCTIONS`, leaving the rest due for the next pass.
     #[test]
     fn a_pass_stops_at_its_instruction_ceiling() {
         let mut vm = vm_with(
@@ -1359,23 +1160,10 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(level_string(&mut vm, "ran"), "Int(200)");
     }
 
-    // --- Divergences kept as documentation
-    // (docs/research/cod11-gsc-language.md §10), pinned so a later change to
-    // notify/kill ordering is deliberate rather than accidental. ---
+    // Divergences kept on purpose (docs/research/cod11-gsc-language.md §10).
 
-    /// A thread killed by its own `endon` mid-step (via a nested spawn's
-    /// notify, run synchronously inside `main`'s own `Op::Call{threaded:
-    /// true}`) keeps executing to its next suspend: the kill removes it from
-    /// `self.threads`, but the `step_frames` call already running its
-    /// `frames` has no way to notice mid-instruction, so it runs on. `main`
-    /// registers its endon, threads `killer` (which notifies "die"
-    /// synchronously, killing `main`'s entry in `self.threads` before
-    /// `main`'s own step ever returns to the outer loop), then still runs
-    /// both side effects and reaches its own `wait 5` before the outer
-    /// `step_thread` looks for `main`'s entry again to write back the
-    /// suspended frames, finds it already gone, and simply drops them:
-    /// the side effects already ran for real, but `main` never resumes to
-    /// call `done()`.
+    /// CoD1: `main` is off `self.threads` once `killer`'s notify lands, but the step running its
+    /// frames goes on to the `wait 5`; `done()` never runs.
     #[test]
     fn a_thread_killed_by_its_own_endon_mid_step_still_runs_to_its_next_suspend() {
         let mut vm = vm_with(
@@ -1402,9 +1190,7 @@ later() { wait 0.05; return 9; }"#;
         );
     }
 
-    /// CoD2 (`VmProfile::kill_mid_step`): the same nested notify ends the
-    /// spawner before its next instruction, as retail's stock tdm showed
-    /// (cod2-protocol.md 16.6).
+    /// Retail's stock tdm (cod2-protocol.md 16.6).
     #[test]
     fn cod2_a_thread_killed_by_a_nested_spawn_s_notify_stops_at_once() {
         let mut vm = vm_with(
@@ -1424,11 +1210,7 @@ later() { wait 0.05; return 9; }"#;
         assert!(!host.called("sideeffecta"));
     }
 
-    /// A thread looping on `wait 0` is picked again after every turn, so it
-    /// takes the whole pass; retail stalls the frame on it for good, and the
-    /// cap here ends the pass instead, the other threads due waiting for the
-    /// next one. The log names the spinning script once, not every pass, and
-    /// the thread counts as no abort.
+    /// Retail stalls the frame on it for good. The thread counts as no abort.
     #[test]
     fn a_wait_0_spin_ends_the_pass_at_the_cap() {
         let mut vm = vm_with(
@@ -1455,9 +1237,6 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(*again, 4);
     }
 
-    /// The threads a capped pass did not reach run first in the next pass,
-    /// so a `wait 0.05` loop beside a `wait 0` spin keeps counting, and the
-    /// clock keeps up with `level.time`.
     #[test]
     fn a_capped_pass_defers_the_threads_still_due() {
         let mut vm = vm_with(
@@ -1478,11 +1257,7 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(vm.thread_count(), 2);
     }
 
-    /// A level's script clock starts on its `level.time` (`set_time`), and
-    /// a thread due at a frame's `level.time` runs the frame after
-    /// (`probe_startclock`: a `wait 1` from `Callback_StartGameType` at 0
-    /// wakes at 1050). `f`'s `wait 1` taken at 5_000 is due at 6_000, so
-    /// the 6_000 frame leaves it and the 6_050 one runs it.
+    /// `probe_startclock`: a `wait 1` from `Callback_StartGameType` at 0 wakes at 1050.
     #[test]
     fn a_wait_counts_from_the_script_clock_and_wakes_after_its_due_frame() {
         let mut vm = vm_with("main() { thread f(); } f() { wait 1; done(); }");
@@ -1502,10 +1277,8 @@ later() { wait 0.05; return 9; }"#;
         assert!(host.called("done"), "due now");
     }
 
-    /// `probe_startclock`'s settle frames: frames 100 ms apart walk the
-    /// clock through every 50 ms step, and a thread resumed on its due
-    /// time counts its next `wait` from there, so a `wait 0.05` loop
-    /// started at 0 logs 100, 200, 200, 300, 300, then one per 50 ms frame.
+    /// `probe_startclock`'s settle frames, 100 ms apart: 100, 200, 200, 300, 300, then one per 50
+    /// ms frame.
     #[test]
     fn a_frame_walks_the_clock_through_each_due_time() {
         let mut vm = vm_with("f() { for (;;) { wait 0.05; tick(); } }");
@@ -1521,12 +1294,8 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(seen, [100, 200, 200, 300, 300, 350, 400]);
     }
 
-    /// The frame `level.time` crosses 2^24 ms: the walk's target lands
-    /// behind the 24-bit clock, so the clock jumps to it and a thread due in
-    /// the gap (16,777,210 here, and 9, the masked 16,777,225) waits for a
-    /// later walk to cross it, hours on. A `wait 0.05` due on the target
-    /// itself runs the frame after, and its next one counts on the wrapped
-    /// clock.
+    /// The gap holds 16,777,210 and 9 (16,777,225 masked). A `wait 0.05` due on the target itself
+    /// runs the frame after.
     #[test]
     fn the_wrap_frame_strands_the_threads_due_in_its_gap() {
         const WRAP: i32 = 1 << 24;
@@ -1593,8 +1362,7 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(vm.thread_count(), 1);
     }
 
-    /// A host whose builtins start threads: `spawnkiller` runs `killed` on
-    /// its own receiver, `again` re-enters itself through `bomb`, and
+    /// `spawnkiller` runs `killed` on its own receiver, `again` re-enters itself through `bomb`,
     /// `spawnmissing` names a function nothing installed.
     #[derive(Default)]
     struct SpawnHost(TestHost);
@@ -1696,12 +1464,8 @@ later() { wait 0.05; return 9; }"#;
         })
     }
 
-    /// A builtin that spawns a thread sees that thread run before its own
-    /// caller continues: `killed` sets `level.state = "dead"` and waits, and
-    /// `main`'s very next read of `level.state` is "dead". That is what
-    /// retail's `finishPlayerDamage` (which runs `CodeCallback_PlayerKilled`
-    /// through `Scr_ExecEntThread`) followed by `Callback_PlayerDamage`'s own
-    /// `self.sessionstate` read relies on.
+    /// Stock `Callback_PlayerDamage` reads `self.sessionstate` right after `finishPlayerDamage`,
+    /// which ran `CodeCallback_PlayerKilled`.
     #[test]
     fn a_thread_a_builtin_spawns_runs_before_the_builtin_returns_to_its_caller() {
         let mut vm = vm_with(
@@ -1717,9 +1481,6 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(level_string(&mut vm, "state"), "buried");
     }
 
-    /// `spawn_then`'s hook runs once its thread has run to its first
-    /// suspend, before the next queued thread and before the builtin's caller
-    /// continues; a function nothing installed still gets its hook.
     #[test]
     fn spawn_then_returns_to_the_host_after_its_thread_and_before_the_caller() {
         let mut vm = vm_with(
@@ -1733,9 +1494,7 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(vm.aborts().len(), 1, "the missing function is recorded");
     }
 
-    /// A thread the hook queues starts next, ahead of the builtin's other
-    /// queued threads and before its caller continues: the loop shape of
-    /// `G_RadiusDamage`, one damage callback per pass.
+    /// The loop shape of `G_RadiusDamage`, one damage callback per pass.
     #[test]
     fn a_spawn_from_the_hook_runs_before_the_rest_of_the_queue() {
         let mut vm = vm_with(
@@ -1748,11 +1507,6 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(level_string(&mut vm, "seen"), "1239");
     }
 
-    /// A builtin that spawns a thread whose first act is the same builtin is
-    /// a spawn bomb reached through `Cx::spawn` rather than a `thread`
-    /// statement; the frame cap bounds that path too, refusing the spawn at
-    /// the cap with a stack overflow instead of overflowing the native
-    /// stack.
     #[test]
     fn a_builtin_spawn_bomb_stops_at_the_frame_cap() {
         let mut vm = vm_with("main() { level again(); } bomb() { level again(); }");
@@ -1764,9 +1518,6 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(vm.aborts()[0].kind, crate::vm::ErrorKind::StackOverflow);
     }
 
-    /// A `FuncRef` no installed function answers is a recorded abort naming
-    /// the function, not a panic, and the thread whose builtin asked for it
-    /// carries on.
     #[test]
     fn a_builtin_spawn_of_an_uninstalled_function_is_recorded_not_a_panic() {
         let mut vm = vm_with(r#"main() { level spawnmissing(); level.seen = "ran on"; }"#);
@@ -1779,8 +1530,6 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(level_string(&mut vm, "seen"), "ran on");
     }
 
-    /// CoD4's `waittillmatch` wakes only on a notify whose first arguments
-    /// equal its values; a notify that differs leaves it waiting.
     #[test]
     fn cod4_waittillmatch_wakes_on_matching_arguments_only() {
         let mut vm = vm_from(
@@ -1807,9 +1556,6 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(host.marks(&vm), ["woke"]);
     }
 
-    /// CoD4 scales a vector by a number either way round and divides one
-    /// per component; two ints still divide as floats, a zero divisor
-    /// component is an error.
     #[test]
     fn cod4_scales_vectors_both_ways() {
         let mut vm = vm_from(
@@ -1831,8 +1577,6 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(vm.abort_count(), 1);
     }
 
-    /// CoD4's `<<` and `>>` bind between the relations and the sums, and
-    /// `prof_begin` / `prof_end` compile to nothing.
     #[test]
     fn cod4_shifts_and_profile_statements() {
         let mut vm = vm_from(
@@ -1866,10 +1610,8 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(level_string(&mut vm, "q"), "Int(1)");
     }
 
-    /// CoD2's `Scr_EvalMultiply` (lnxded 0x807e290) multiplies numbers
-    /// only: retail's server died on `anglesToForward(a) * 200` with `pair
-    /// '(1, 0, -0)' and '200' has unmatching types 'vector' and 'int'`
-    /// (cod2-protocol.md 16.5). CoD1's VM keeps its scaling.
+    /// `Scr_EvalMultiply` (cod2_lnxded 0x807e290): retail's server died on
+    /// `anglesToForward(a) * 200` (cod2-protocol.md 16.5). CoD1's VM scales.
     #[test]
     fn cod2_refuses_a_vector_times_a_number() {
         let src = r#"main() { level.n = 2 * 1.5; level.v = (1, 2, 3) * 2; }"#;
@@ -1886,10 +1628,7 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(level_string(&mut vm, "v"), "Vector([2.0, 4.0, 6.0])");
     }
 
-    /// CoD2's `probe_c2a` on retail `cod2_lnxded` (cod2-gsc-diff.md 3.2):
-    /// `wait 0` resumes newest first, then the frame-end waiters oldest
-    /// first, and a frame-end wait reached while that list runs still runs
-    /// this frame; `wait 0.05` waits for the next.
+    /// `probe_c2a` on retail `cod2_lnxded` (cod2-gsc-diff.md 3.2).
     #[test]
     fn waittillframeend_runs_behind_the_frame_s_wait_0s() {
         let mut vm = vm_from(

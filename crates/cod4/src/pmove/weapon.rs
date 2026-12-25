@@ -1,46 +1,18 @@
-//! The weapon half of 1.7's `PmoveSingle`: `PM_AdjustAimSpreadScale`,
-//! `PM_UpdateAimDownSightFlag` and `PM_Weapon` with what it calls for a
-//! shot, a burst, a reload, a rechamber, a switch and the sprint's states
-//! (docs/research/cod4-combat.md 2). The kill capture's shooter replays
-//! through it (`cod4_moves_ab`'s `shooter` rows).
+//! The weapon half of 1.7's `PmoveSingle`: the hip spread, the sight, `PM_Weapon`, the offhand and
+//! the melee (docs/research/cod4-combat.md 2, 10). The melee charge's lunge is [`super::charge`].
 //!
-//! The offhand (frag, smoke, flash: states 15..20, the cook and the
-//! suicide) and the melee (12..14) run here too; the walk capture's
-//! frag throw replays through them (`cod4_moves_ab`'s `walk` rows, armed).
+//! Not here: detonation (state 21), `ViewModelOverride` and the anim script's events. A state this
+//! module does not run holds until the server's cmds move it on.
 //!
-//! The melee charge's swing (`meleeChargeTime`, anim 9) starts here, its
-//! lunge is `super::charge`. The night vision press toggles its flag
-//! ([`night_vision`]); 1.7 MP never enters states 25 and 26. Not here:
-//! detonation (21), `ViewModelOverride` and the anim script's events. A
-//! state this module does not run holds until the server's cmds move it on.
-//!
-//! A retail name marked "unverified on 1.7" is the step vcod takes the
-//! function for; no address or doc section backs the name or its body.
-//! Where no capture reaches such a branch (segmented and no-partial
-//! reloads, a bolt's brass inside a reload, the clip-only take, the alt
-//! switch, the sight's blocks, the spread override, the sprint cutting a
-//! reload), `pmove::tests::weapon_pins` pins vcod's own output.
+//! A retail name marked "unverified on 1.7" is the step vcod takes the function for; no address or
+//! doc section backs it.
 
 use super::{Pml, Pmove, button, ef, pm_type, pmf};
 use vcod_common::fguard;
 use vcod_common::x87::F80;
 
-/// `ps.weaponstate` (ps+0xec), vcod's names. `PM_Weapon`'s timer switch
-/// at 0x80636c4 jumps through 27 slots (rodata 0x820e524). What each value
-/// means is read off where 1.7 stores it, VERIFIED (the disassembly): 9
-/// with `EV_RELOAD_START` (0x806132d), 8 and 10 when the trigger cuts a
-/// segmented reload (0x8061597, 0x8061694), 11 with `EV_RELOAD_END`
-/// (0x8063e76), 6 with `EV_RECHAMBER_WEAPON` (0x806362c), 12 with
-/// `EV_MELEE_SWIPE` (0x806350c), 13 with `EV_FIRE_MELEE` (0x8063f16), 15
-/// after `EV_SWITCH_OFFHAND` (0x806491e), 16 at `iHoldFireTime`
-/// (0x8063bd5), 18 when the pin's timer runs out (0x8063c2a, the fuse
-/// set), held there while both cmds hold the offhand keys, then 17 at
-/// `iFireTime` (0x8064b81), 19 after `EV_USE_OFFHAND` (0x8063ce3), 20
-/// next (0x8063a9e), 22 and 23 the sprint's (0x806313f, 0x8063d52), 24
-/// its way out (0x8064d1b). The kill capture's shooter reads 5 firing and
-/// 7 reloading (VERIFIED live). Nothing in `cod4_lnxded` stores 25 or 26
-/// (VERIFIED, every store to ps+0xec); their slots run out to ready
-/// (0x8063a68). Which puts the goggles on is INFERRED.
+/// `ps.weaponstate` (ps+0xec), vcod's names. `PM_Weapon`'s timer switch at 0x80636c4 jumps through
+/// 27 slots (rodata 0x820e524); what stores each value: cod4-combat.md 2.
 pub mod state {
     pub const READY: i32 = 0;
     pub const RAISE: i32 = 1;
@@ -70,8 +42,7 @@ pub mod state {
     pub const NVG_OFF: i32 = 26;
 }
 
-/// The weapon events, 1.7's numbers (`net::events`, VERIFIED off the name
-/// table).
+/// The weapon events, 1.7's numbers (`net::events`).
 pub mod ev {
     pub const STOP_WEAPON_SOUND: u32 = 2;
     pub const NOAMMO: u32 = 11;
@@ -121,14 +92,12 @@ pub mod wf {
     pub const USING_OFFHAND: u32 = 2;
     pub const HOLDING_BREATH: u32 = 4;
     pub const NO_ADS: u32 = 0x20;
-    /// Night vision on: the action slot's press toggles it
-    /// ([`super::night_vision`]), `G_ClientDoPerFrameNotifies` notifies
-    /// the edge (0x80b64c1).
+    /// Night vision on ([`super::night_vision`]); `G_ClientDoPerFrameNotifies` notifies the edge
+    /// (0x80b64c1).
     pub const NIGHT_VISION: u32 = 0x40;
     /// `disableWeapons`.
     pub const DISABLED: u32 = 0x80;
-    /// A fresh trigger pull on a burst weapon (the capture's 0x100 after a
-    /// burst whose key went up, VERIFIED live).
+    /// A fresh trigger pull on a burst weapon.
     pub const TRIGGER_PULLED: u32 = 0x100;
 }
 
@@ -144,10 +113,8 @@ pub const WEAPTYPE_GRENADE: i32 = 1;
 pub const WEAPCLASS_PISTOL: i32 = 4;
 pub const WEAPCLASS_ITEM: i32 = 9;
 
-/// The `WeaponDef` fields the weapon half reads, at their 1.7 offsets in
-/// the zone's 0x878-byte struct (the field order INFERRED, anchored as
-/// cod4-gsc.md 7 says; the table in cod4-combat.md 1), with the ammo and
-/// clip slots the level's registration gave it.
+/// The fields the weapon half reads, at their 1.7 offsets in the zone's 0x878-byte struct
+/// (cod4-combat.md 1), with the ammo and clip slots the level's registration gave it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WeaponDef {
     pub name: String,
@@ -216,9 +183,8 @@ pub struct WeaponDef {
     pub rechamber_while_ads: bool,
     pub clip_only: bool,
     pub ads_fire_only: bool,
-    /// `cancelAutoHolsterWhenEmpty` (+1288): an empty magazine neither
-    /// clicks nor switches away (`CG_EntityEvent`'s EV_NOAMMO, `iw3mp.exe`
-    /// 0x43633b).
+    /// +1288: an empty magazine neither clicks nor switches away (`CG_EntityEvent`'s EV_NOAMMO,
+    /// `iw3mp.exe` 0x43633b).
     pub cancel_auto_holster_when_empty: bool,
     /// `inventoryType` (+316): 0 primary, 3 an alt mode (a grenade
     /// launcher).
@@ -249,20 +215,14 @@ pub struct WeaponDef {
     pub melee_delay: i32,
     pub melee_time: i32,
     pub knife_model: bool,
-    /// The charge's swing: `meleeChargeDelay`, `meleeChargeTime` and
-    /// whether `meleeChargeAnim` (view anim 8) names an anim, which only
-    /// [`WeaponDef::of`] reads (the raw struct holds a pointer).
+    /// The charge's swing. `melee_charge_anim` says whether view anim 8 is named, which only
+    /// [`WeaponDef::of`] reads: the raw struct holds a pointer.
     pub melee_charge_delay: i32,
     pub melee_charge_time: i32,
     pub melee_charge_anim: bool,
     /// `cookOffHold`: the fuse runs while the grenade is held.
     pub cook_off_hold: bool,
-    /// The projectile: `explosionRadius`, `..RadiusMin`, `..InnerDamage`,
-    /// `..OuterDamage`, `damageConeAngle`, `projectileSpeed`, `..SpeedUp`,
-    /// `..SpeedForward`, `projectileActivateDist`, `projLifetime`,
-    /// `projExplosion`, `projExplosionEffectForceNormalUp`,
-    /// `projImpactExplode`, `stickiness`, `timedDetonation`, `rotate`,
-    /// and the bounce factors by surface type.
+    /// The projectile, under the weapon file's names; the bounce factors go by surface type.
     pub explosion_radius: i32,
     pub explosion_radius_min: i32,
     pub explosion_inner_damage: i32,
@@ -283,10 +243,7 @@ pub struct WeaponDef {
     pub perpendicular_bounce: [f32; 29],
     /// `guidedMissileType`.
     pub guided_missile_type: i32,
-    /// A rocket's flight (cod4-gsc.md 3.2, "Missiles under 1.7"):
-    /// `timeToAccelerate`, `projectileCurvature`, `maxSteeringAccel`,
-    /// `destabilizationRateTime`, `destabilizationCurvatureMax` and
-    /// `destabilizeDistance`.
+    /// A rocket's flight (cod4-gsc.md 3.2, "Missiles under 1.7").
     pub time_to_accelerate: f32,
     pub projectile_curvature: f32,
     pub max_steering_accel: f32,
@@ -427,10 +384,8 @@ impl WeaponDef {
 }
 
 impl WeaponDef {
-    /// `G_FireGrenade`'s fuse arm (`cod4_lnxded` 0x8094595..0x80945c8): a
-    /// grenade thrown with `fuse` is timed, and its thrower's
-    /// `grenadeTimeLeft` goes to 0, unless it arms by distance
-    /// (`projectileActivateDist`, +0x574) with no fuse of its own.
+    /// `G_FireGrenade`'s fuse arm (`cod4_lnxded` 0x8094595..0x80945c8): no fuse for a grenade that
+    /// arms by distance (`projectileActivateDist`, +0x574) and has none of its own.
     pub fn takes_fuse(&self, fuse: i32) -> bool {
         self.projectile_activate_dist == 0 || fuse > 0
     }
@@ -478,10 +433,8 @@ impl WeaponDefs for Vec<WeaponDef> {
     }
 }
 
-// `player_adsExitDelay` (see `ads_lerp`), `player_breath_fire_delay`,
-// `player_scopeExitOnDamage` and `player_sustainAmmo` run at 1.7's
-// registered 0 (`tools/re/cod4_dvars.py`, VERIFIED); the dvars pmove
-// reads are [`super::Rules`]'s.
+// `player_adsExitDelay`, `player_breath_fire_delay`, `player_scopeExitOnDamage` and
+// `player_sustainAmmo` run at 1.7's registered 0; the other dvars are [`super::Rules`]'s.
 
 fn bit(bits: &[u32; 4], i: u32) -> bool {
     i < 128 && bits[(i / 32) as usize] >> (i % 32) & 1 != 0
@@ -499,9 +452,8 @@ fn set_bit(bits: &mut [u32; 4], i: u32, on: bool) {
 }
 
 impl super::PlayerState {
-    /// `PM_StartWeaponAnim` (name unverified on 1.7): the anim with the
-    /// restart toggle flipped, as the shooter's `weapAnim` 2 and 0x202 per
-    /// shot read (cod4-combat.md 2).
+    /// `PM_StartWeaponAnim` (unverified on 1.7): the anim with the restart toggle flipped
+    /// (cod4-combat.md 2).
     pub fn start_weapon_anim(&mut self, anim: u32) {
         if self.pm_type < pm_type::DEAD {
             self.weap_anim = anim | ((self.weap_anim & 0x200) ^ 0x200);
@@ -514,16 +466,13 @@ impl super::PlayerState {
         }
     }
 
-    /// `ps.weapons` holds `w`.
     pub fn has_weapon(&self, w: u32) -> bool {
         bit(&self.weapons, w)
     }
 }
 
-/// `Touch_Item`'s ammo take (`cod4_lnxded` 0x8091d44) on a dropped `weapon`
-/// (def `d`) whose ammo slot `ps` holds a weapon on: the item's `rounds`
-/// into the reserve up to `maxAmmo`, and `EV_ITEM_PICKUP` with the weapon
-/// when any went in (cod4-combat.md 6.2.1). The rounds that went in.
+/// `Touch_Item`'s ammo take (`cod4_lnxded` 0x8091d44, cod4-combat.md 6.2.1) on a dropped `weapon`,
+/// whose ammo slot `ps` holds a weapon on: up to `maxAmmo`. The rounds that went in.
 pub fn take_ammo(ps: &mut super::PlayerState, d: &WeaponDef, weapon: u32, rounds: i32) -> i32 {
     let took = add_reserve(ps, d, rounds);
     if took != 0 {
@@ -551,7 +500,6 @@ fn reserve(ps: &super::PlayerState, d: &WeaponDef) -> i32 {
     ps.ammo.get(d.ammo_index).copied().unwrap_or(0)
 }
 
-/// The held weapon's def, or the empty hand's.
 fn held<'d>(pm: &Pmove<'d>) -> Option<&'d WeaponDef> {
     pm.defs?.def(pm.ps.weapon)
 }
@@ -573,16 +521,11 @@ fn is_melee(s: i32) -> bool {
     matches!(s, state::MELEE_SWING..=state::MELEE_RECOVER)
 }
 
-/// The hip spread's step (`PM_AdjustAimSpreadScale`, 0x8060688,
-/// cod4-combat.md 2.3): the scale (0..255) eases back by the stance's decay
-/// rate and opens up with the view's turn, a run and the air, on the x87
-/// stack ([`F80`]); through the sight it only eases back. The script's
-/// spread override arm (state 1) runs on doubles: no capture holds it.
+/// `PM_AdjustAimSpreadScale` (0x8060688, cod4-combat.md 2.3), on the x87 stack ([`F80`]). The
+/// script's spread override arm (state 1) runs on doubles: no capture holds it.
 pub(super) fn adjust_aim_spread(pm: &mut Pmove, pml: &Pml) {
     let Some(d) = held(pm) else {
-        // The empty hand's def has no decay rate: the scale drops a whole
-        // 255 a step (the mantle capture's 0 at 48850, the cmd after its
-        // weapon went to 0, VERIFIED live).
+        // The empty hand's def has no decay rate: the scale drops a whole 255 a step.
         if pm.defs.is_some() {
             pm.ps.aim_spread_scale = fguard::clamp(pm.ps.aim_spread_scale - 255.0, 0.0, 255.0);
         }
@@ -627,9 +570,7 @@ pub(super) fn adjust_aim_spread(pm: &mut Pmove, pml: &Pml) {
     pm.ps.aim_spread_scale = fguard::clamp(scale, 0.0, 255.0);
 }
 
-/// The stance's hip spread decay rate a second, kept: on the ground the
-/// prone and crouched stances scale the weapon's by their own decay, in
-/// the air it halves.
+/// A second, kept: on the ground the stance scales the weapon's rate, in the air it halves.
 fn spread_rate(ps: &super::PlayerState, d: &WeaponDef, grounded: bool) -> F80 {
     let f = F80::from_f32;
     let base = f(d.hip_spread_decay_rate);
@@ -653,20 +594,16 @@ fn spread_place(ps: &super::PlayerState, d: &WeaponDef, grounded: bool) -> f64 {
     (f64::from(ps.spread_override) - min) / (max - min)
 }
 
-/// What opens the hip spread a second: the view's turn in pitch and yaw
-/// since the last cmd (`hipSpreadTurnAdd` a hundredth of a degree), the
-/// run with a move key down past the threshold (`hipSpreadMoveAdd` of the
-/// flat speed over `ps.speed`), and twice 1.28 in the air. `None` for a run
-/// at `ps.speed` 0, whose growth has no bound. `ft` is never 0.
+/// What opens the hip spread a second: the turn since the last cmd (`hipSpreadTurnAdd` a hundredth
+/// of a degree), a run past the threshold, and twice 1.28 in the air. `None` for a run at
+/// `ps.speed` 0, whose growth has no bound. `ft` is never 0.
 fn spread_growth(pm: &Pmove, d: &WeaponDef, ft: F80, grounded: bool) -> Option<F80> {
     let f = F80::from_f32;
     let int = |i: i32| F80::from_f64(f64::from(i));
     let mut grow = f(0.0);
     if d.hip_spread_turn_add != 0.0 {
-        // The cmd's angles are 0..65535; the difference of their degrees,
-        // in turns, folds about the nearest whole turn (`floor` of it plus
-        // a half, under round-down). The yaw's turns go out stored before
-        // the fold's subtraction, the pitch's stay kept (0x8060840..0x8060911).
+        // The difference folds about the nearest whole turn, under round-down. The yaw's turns go
+        // out stored before the fold's subtraction, the pitch's stay kept (0x8060840..0x8060911).
         let per_short = F80::from_f64(super::fpu::DEG_PER_SHORT);
         for axis in 0..2 {
             let a = per_short * int(i32::from(pm.cmd.angles[axis]));
@@ -713,12 +650,8 @@ fn sight_barred_state(st: i32) -> bool {
         || matches!(st, state::NVG_ON | state::NVG_OFF)
 }
 
-/// Whether the sight may come up (`PM_IsAdsAllowed`, unverified on 1.7;
-/// `weapon_pins::hands` pins the blocks, cod4-combat.md 2): a player in
-/// the world (`POF_PLAYER`) walking or linked to something with
-/// ground under him, holding a weapon that sights, off a turret, not
-/// barred by the script (`weapFlags` 0x20), in a state that shows it, and
-/// with a round where the weapon wants one (`noADSWhenMagEmpty`).
+/// `PM_IsAdsAllowed` (unverified on 1.7; cod4-combat.md 2): whether the sight may come up.
+/// `weapFlags` 0x20 is the script's bar, and `noADSWhenMagEmpty` wants a round.
 fn ads_allowed(pm: &Pmove, pml: &Pml) -> bool {
     let ps = &*pm.ps;
     let body_ok = match ps.pm_type {
@@ -748,12 +681,9 @@ fn exit_ads(ps: &mut super::PlayerState) {
     ps.pm_flags &= !pmf::SIGHT;
 }
 
-/// The sight flag for this cmd (`PM_UpdateAimDownSightFlag`, run on every
-/// `PmoveSingle` arm before the sprint, cod4-combat.md 2): set while the held sight key
-/// (0x800) asks and [`ads_allowed`] lets it. The sprint key drops the
-/// sight (`EV_RESET_ADS` each cmd) unless a scope's breath key (0x2000) is
-/// down with it. Prone, a sight that is not a scope part way up comes up
-/// on the key's press or a still body, and holds the prone body still.
+/// `PM_UpdateAimDownSightFlag`, on every `PmoveSingle` arm ahead of the sprint (cod4-combat.md 2).
+/// The sprint key drops the sight unless a scope's breath key (0x2000) is down with it. Prone, a
+/// sight that is no scope comes up on the key's press or a still body.
 pub(super) fn update_ads_flag(pm: &mut Pmove, pml: &Pml) {
     let Some(defs) = pm.defs else { return };
     pm.ps.pm_flags &= !pmf::SIGHT;
@@ -785,10 +715,8 @@ pub(super) fn using_sniper_scope(pm: &Pmove) -> bool {
     held(pm).is_some_and(|d| d.overlay_reticle != 0) && pm.ps.weapon_pos_frac > 0.0
 }
 
-/// Whether a reload or a rechamber holds the gun down out of the sight: a
-/// plain reload until its last `adsReloadTransTime` ms, a segmented
-/// one through its start and rounds and until that point of its end, and
-/// a rechamber on a weapon without `rechamberWhileAds`.
+/// A plain reload holds the gun down until its last `adsReloadTransTime` ms, a segmented one until
+/// that point of its end, a rechamber on a weapon without `rechamberWhileAds`.
 fn sight_lowered(ps: &super::PlayerState, d: &WeaponDef) -> bool {
     let st = ps.weapon_state;
     let before_trans = ps.weapon_time - d.position_reload_trans_time > 0;
@@ -801,13 +729,8 @@ fn sight_lowered(ps: &super::PlayerState, d: &WeaponDef) -> bool {
     reload_down || (st == state::RECHAMBER && !d.rechamber_while_ads)
 }
 
-/// `fWeaponPosFrac`'s step (`PM_UpdateAimDownSightLerp`; the shooter rows
-/// replay `fWeaponPosFrac` exact, cod4-combat.md 2): toward 1 at the def's
-/// in rate while the sight flag is up and nothing lowers the gun (an
-/// `adsFireOnly` weapon's delayed shot raises it whatever the flag),
-/// toward 0 at the out rate otherwise, clamped to 0..1. Without a sighting
-/// weapon it reads 0 (a turret never gets here). `player_adsExitDelay`'s
-/// default 0 leaves `adsDelayTime` at 0.
+/// `PM_UpdateAimDownSightLerp` (cod4-combat.md 2). An `adsFireOnly` weapon's delayed shot raises
+/// the sight whatever the flag. `player_adsExitDelay`'s default 0 leaves `adsDelayTime` at 0.
 fn ads_lerp(pm: &mut Pmove, pml: &Pml) {
     let d = held(pm).filter(|d| d.aim_down_sight);
     let ps = &mut *pm.ps;
@@ -862,18 +785,15 @@ fn pull_spent(ps: &super::PlayerState, d: &WeaponDef) -> bool {
     }
 }
 
-/// A burst has fired some of its rounds and owes the rest: the cmd's
-/// requests (sprint, change, reload, melee, offhand) wait for it and the
-/// trigger needs no key (the shooter's `weaponShotCount` 1..3, cod4-combat.md 2).
+/// A burst owes rounds: the cmd's requests wait for it and the trigger needs no key
+/// (cod4-combat.md 2).
 fn mid_burst(ps: &super::PlayerState, d: Option<&WeaponDef>) -> bool {
     let n = ps.weapon_shot_count;
     d.is_some_and(|d| matches!(d.trigger(), Trigger::Burst(rounds) if n > 0 && n < rounds))
 }
 
-/// The gun at rest: no offhand on the view, the prone move given back, both
-/// clocks cleared, ready with its idle anim restarted (`cod4_lnxded`
-/// 0x8060d8e). Where a melee, an offhand throw or a sprint's lowered gun
-/// ends, and every step of a gunner's.
+/// The gun at rest, ready with its idle anim restarted (`cod4_lnxded` 0x8060d8e): where a melee, an
+/// offhand throw or a sprint's lowered gun ends, and every step of a gunner's.
 pub(super) fn settle_ready(ps: &mut super::PlayerState) {
     ps.weap_flags &= !wf::USING_OFFHAND;
     ps.pm_flags &= !pmf::PRONE_STILL;
@@ -908,10 +828,9 @@ fn perk_msec(msec: i32, multiplier: f32) -> i32 {
     (f64::from(msec) / f64::from(multiplier) + 0.5).floor() as i32
 }
 
-/// The milliseconds this cmd takes off both weapon clocks: a reload's run
-/// faster under Sleight of Hand, a shot's and a rechamber's under Double
-/// Tap (cod4-combat.md 2.1; the `doubletap` rows). A multiplier of 0 steps
-/// by the larger clock (0x806394f).
+/// The ms this cmd takes off both weapon clocks: a reload's run faster under Sleight of Hand, a
+/// shot's and a rechamber's under Double Tap (cod4-combat.md 2.1). A multiplier of 0 steps by the
+/// larger clock (0x806394f).
 pub(super) fn clock_step(ps: &super::PlayerState, rules: &super::Rules, msec: i32) -> i32 {
     let (perk, multiplier) = match ps.weapon_state {
         s if is_reloading(s) => (PERK_FAST_RELOAD, rules.perk_weap_reload_multiplier),
@@ -927,9 +846,8 @@ pub(super) fn clock_step(ps: &super::PlayerState, rules: &super::Rules, msec: i3
     }
 }
 
-/// Runs a clock down by `step`; true on the cmd it reaches 0. What it
-/// overshoots is dropped, so the next round waits whole cmds
-/// (cod4-combat.md 2.1, 0x8064592 and 0x80645b5).
+/// True on the cmd the clock reaches 0. What it overshoots is dropped, so the next round waits
+/// whole cmds (cod4-combat.md 2.1, 0x8064592 and 0x80645b5).
 fn run_down(clock: &mut i32, step: i32) -> bool {
     if *clock == 0 {
         return false;
@@ -938,11 +856,9 @@ fn run_down(clock: &mut i32, step: i32) -> bool {
     *clock == 0
 }
 
-/// The cmd's clocks (`PM_Weapon_WeaponTimeAdjust`, inlined in `PM_Weapon`
-/// at `cod4_lnxded` 0x8062df0, cod4-combat.md 2.1): the kick window on the plain msec, then
-/// `weaponTime` and `weaponDelay` on [`clock_step`]. True when the delay
-/// ran out this cmd: a delayed shot, a bolt's brass or a reload's rounds
-/// land now.
+/// `PM_Weapon_WeaponTimeAdjust`, inlined in `PM_Weapon` at `cod4_lnxded` 0x8062df0
+/// (cod4-combat.md 2.1): the kick window on the plain msec, the two clocks on [`clock_step`]. True
+/// when the delay ran out this cmd.
 fn run_clocks(pm: &mut Pmove, pml: &Pml) -> bool {
     let ps = &mut *pm.ps;
     if ps.weapon_restrict_kick_time > 0 {
@@ -961,11 +877,9 @@ fn burst_cooldown_ms(rules: &super::Rules) -> i32 {
     (f64::from(rules.burst_fire_cooldown) * 1000.0).round_ties_even() as i32
 }
 
-/// `weaponTime` just ran out. A finished burst starts its cooldown and
-/// returns false: the delay is not stepped on that cmd. A trigger still
-/// held on a spent pull (or on a hold-to-throw grenade) keeps the gun shut
-/// a millisecond at a time and takes it out of its shot, rechamber or
-/// melee; otherwise a released (or freshly pulled) trigger ends the pull.
+/// `weaponTime` just ran out. False when a finished burst starts its cooldown: the delay is not
+/// stepped on that cmd. A trigger held on a spent pull, or on a hold-to-throw grenade, keeps the
+/// gun shut a millisecond at a time.
 fn weapon_time_out(pm: &mut Pmove) -> bool {
     let d = held(pm);
     let cmd = pm.cmd;
@@ -1017,12 +931,9 @@ fn note_trigger_pull(pm: &mut Pmove) {
     }
 }
 
-/// The gun and the sprint (`PM_Weapon_CheckForSprint`, unverified on 1.7;
-/// the states' stores are [`state`]'s addresses): the sprint's start
-/// lowers it over the def's `sprintInTime` (anim 23), its end brings it
-/// back over `sprintOutTime` (anim 25). A gun moving, firing, rechambering,
-/// in a melee, the offhand or night vision is left alone; a reload is not,
-/// and the sprint cuts it short (`weapon_pins`' `SPRINT`).
+/// `PM_Weapon_CheckForSprint` (unverified on 1.7): lowered over `sprintInTime` (anim 23), back over
+/// `sprintOutTime` (anim 25). A gun that is moving, firing, rechambering, in a melee or an offhand
+/// throw is left alone; a reload is cut short.
 fn sprint_request(pm: &mut Pmove) {
     let Some(d) = held(pm) else { return };
     let ps = &mut *pm.ps;
@@ -1046,14 +957,9 @@ fn sprint_request(pm: &mut Pmove) {
     ps.start_weapon_anim(anim);
 }
 
-/// The night vision press (`cmd.buttons` 0x40000 down this cmd and up the
-/// last; the cgame's action slot puts it in one cmd) toggles `weapFlags`
-/// 0x40 with `EV_NIGHTVISION_WEAR` or `EV_NIGHTVISION_REMOVE`, parm 0,
-/// and nothing else: the gun's state, clocks and anim stay. `cod4_lnxded`
-/// inlines it in `PM_Weapon` ahead of the sprint (0x80630c6..0x80630d9,
-/// 0x8063987..0x80639a7, 0x8064492..0x80644a3) and in the gunner arm
-/// (0x805c23a..0x805c26a, 0x805d265); `iw3mp.exe` calls it (0x41a270) from
-/// both. VERIFIED (the instructions). cod4-combat.md 10.2.3.1.
+/// Toggles `weapFlags` 0x40 with its event and touches nothing else (cod4-combat.md 10.2.3.1).
+/// Inlined in `PM_Weapon` (0x80630c6..0x80630d9, 0x8063987..0x80639a7, 0x8064492..0x80644a3) and in
+/// the gunner arm (0x805c23a..0x805c26a, 0x805d265).
 pub(super) fn night_vision(pm: &mut Pmove) {
     let pressed = pm.cmd.buttons & !pm.oldcmd.buttons & super::button::NIGHT_VISION != 0;
     if !pressed {
@@ -1079,14 +985,9 @@ enum Change {
     To(u32, bool),
 }
 
-/// `PM_Weapon_CheckForChangeWeapon` (unverified on 1.7): the gun may
-/// change outside a melee,
-/// the offhand and night vision, once its clocks allow (a reload and a
-/// rechamber always may, a shot never before its time). A mantle on a high
-/// row, the ladder and `disableWeapons` take it away (the first two
-/// quick, cod4-pmove.md 16); otherwise the cmd's byte names the weapon, and
-/// the first change after a mantle is quick (`mantleState.flags` 0x10,
-/// cod4-combat.md 2).
+/// `PM_Weapon_CheckForChangeWeapon` (unverified on 1.7). A mantle on a high row and the ladder put
+/// the gun away quick (cod4-pmove.md 16), `disableWeapons` plainly; the first change after a mantle
+/// is quick (`mantleState.flags` 0x10, cod4-combat.md 2).
 fn change_request(pm: &mut Pmove) {
     let Some(defs) = pm.defs else { return };
     let wanted = u32::from(pm.cmd.weapon);
@@ -1142,13 +1043,8 @@ fn change_request(pm: &mut Pmove) {
     }
 }
 
-/// `PM_BeginWeaponChange` (`cod4_lnxded` 0x805fd22): the held weapon goes
-/// down on its way to `next` (unowned: no change; already going down:
-/// no restart). A pistol always comes quick. A reload's sound stops
-/// (`EV_STOP_WEAPON_SOUND`, its state the parm); the drop is the alt
-/// switch's when `next` is the held weapon's alt (`EV_WEAPON_ALT`, anim
-/// 17), else `EV_PUTAWAY_WEAPON` with the empty, quick or plain drop (21,
-/// 19, 10; no anim while sprinting), each its own def time. With nothing
+/// `PM_BeginWeaponChange` (`cod4_lnxded` 0x805fd22): anim 17 for the alt switch, 21, 19 or 10 for
+/// an empty, quick or plain drop, none while sprinting. A pistol always comes quick. With nothing
 /// owned in hand, or a cooking grenade, the drop takes no time.
 fn put_away(ps: &mut super::PlayerState, defs: &dyn WeaponDefs, next: u32, quick: bool) {
     let going_down = matches!(ps.weapon_state, state::LOWER | state::LOWER_QUICK);
@@ -1195,16 +1091,9 @@ fn put_away(ps: &mut super::PlayerState, defs: &dyn WeaponDefs, next: u32, quick
     pin_prone(ps);
 }
 
-/// The old weapon is down (`PM_Weapon_FinishWeaponChange`, unverified on
-/// 1.7): the cmd's byte
-/// is taken up, or the empty hand where the change would have refused it.
-/// The weapon already in hand just goes ready. A new one rises by the alt
-/// switch (anim 18, its sway kept at least 128) or by the empty, first
-/// (`weaponold` not yet set for it), quick or plain raise (22, 12, 20, 11,
-/// sway reset to 255) with `EV_FIRST_RAISE_WEAPON` or `EV_RAISE_WEAPON`
-/// when something was in hand. The old weapon, a clip-only one with
-/// nothing left and no detonator, is then taken
-/// (`BG_TakeClipOnlyWeaponIfEmpty`, unverified on 1.7).
+/// `PM_Weapon_FinishWeaponChange` (unverified on 1.7): anim 18 for the alt switch, which keeps
+/// the sway at 128 or more; 22, 12, 20 or 11 for an empty, first, quick or plain raise, the sway
+/// at 255. A clip-only old weapon with nothing left is then taken.
 fn bring_up(pm: &mut Pmove, quick: bool) {
     let Some(defs) = pm.defs else { return };
     let wanted = u32::from(pm.cmd.weapon);
@@ -1275,11 +1164,9 @@ fn bring_up(pm: &mut Pmove, quick: bool) {
 /// `usercmd.buttons` 0x10, the reload key.
 pub const RELOAD_BUTTON: u32 = 0x10;
 
-/// How far into a segmented reload's start the trigger may cut it: past
-/// this fraction of `reloadStartTime` the start ends early (state 10).
-/// The float at `cod4_lnxded` 0x82095bc, compared at 0x8061682 against
-/// `(start - weaponTime) / start`, strictly greater; VERIFIED (the
-/// disassembly). `weapon_pins`' `INTERRUPT` puts a start exactly on it.
+/// The fraction of `reloadStartTime` past which the trigger cuts a segmented reload's start (state
+/// 10): the float at `cod4_lnxded` 0x82095bc, compared at 0x8061682 against
+/// `(start - weaponTime) / start`, strictly greater.
 const START_CUT_FRACTION: f32 = 0.4;
 
 fn in_reload_start(s: i32) -> bool {
@@ -1296,10 +1183,8 @@ fn interrupted(s: i32) -> i32 {
     }
 }
 
-/// `PM_Weapon_AllowReload` (unverified on 1.7): a reload has rounds to
-/// take and room to put
-/// them. A no-partial weapon also needs room for its whole `reloadAmmoAdd`
-/// (when that is less than a clip) or else an empty clip.
+/// `PM_Weapon_AllowReload` (unverified on 1.7). A no-partial weapon also needs room for its whole
+/// `reloadAmmoAdd` (when that is less than a clip) or else an empty clip.
 fn may_reload(ps: &super::PlayerState, d: &WeaponDef) -> bool {
     let room = d.clip_size - clip(ps, d);
     if reserve(ps, d) == 0 || room <= 0 {
@@ -1312,13 +1197,9 @@ fn may_reload(ps: &super::PlayerState, d: &WeaponDef) -> bool {
     }
 }
 
-/// `PM_Weapon_CheckForReload` (`cod4_lnxded` 0x806148e). Outside the
-/// offhand and a melee: the trigger's edge cuts a segmented reload (its
-/// start only past [`START_CUT_FRACTION`]); the reload key (0x10) or the
-/// script's flag (consumed here) starts a reload the clip has room for,
-/// and an empty clip with a reserve starts one unasked except mid-shot
-/// and in the sprint (cod4-combat.md 2: the shooter's 58900). A gun
-/// moving or already reloading starts nothing.
+/// `PM_Weapon_CheckForReload` (`cod4_lnxded` 0x806148e, cod4-combat.md 2): the trigger's edge cuts
+/// a segmented reload; an empty clip with a reserve reloads unasked except mid-shot and in the
+/// sprint.
 fn reload_request(pm: &mut Pmove) {
     let Some(d) = held(pm) else { return };
     let pulled = pm.cmd.buttons & !pm.oldcmd.buttons & button::ATTACK != 0;
@@ -1356,12 +1237,9 @@ fn reload_request(pm: &mut Pmove) {
     }
 }
 
-/// `PM_BeginWeaponReload` (name unverified on 1.7): from ready, a shot, a
-/// rechamber or the sprint, holding a weapon. The burst count clears and
-/// the sight resets (`EV_RESET_ADS`, then `EV_RELOAD_START_NOTIFY`, the
-/// shooter's 58900 in cod4-combat.md 2); a segmented weapon
-/// with a start plays it (anim 15, `EV_RELOAD_START`), any other goes
-/// straight to its first segment.
+/// `PM_BeginWeaponReload` (unverified on 1.7; cod4-combat.md 2): `EV_RESET_ADS`, then
+/// `EV_RELOAD_START_NOTIFY`. A segmented weapon with a start plays it (anim 15, `EV_RELOAD_START`),
+/// any other goes to its first segment.
 fn start_reload(ps: &mut super::PlayerState, d: &WeaponDef) {
     let from = ps.weapon_state;
     let idle = matches!(from, state::READY | state::FIRE | state::RECHAMBER)
@@ -1383,9 +1261,8 @@ fn start_reload(ps: &mut super::PlayerState, d: &WeaponDef) {
     arm_add_delay(ps, d);
 }
 
-/// A clip with rounds in it reloads (anim 13, `reloadTime`,
-/// `EV_RELOAD`); an empty one, a bullet weapon's only, from empty (14,
-/// `reloadEmptyTime`, `EV_RELOAD_FROM_EMPTY`; cod4-combat.md 2's 58900).
+/// Anim 13 with `EV_RELOAD`; else anim 14 with `EV_RELOAD_FROM_EMPTY`, a bullet weapon's only
+/// (cod4-combat.md 2).
 fn reloads_partial(ps: &super::PlayerState, d: &WeaponDef) -> bool {
     clip(ps, d) != 0 || d.weap_type != 0
 }
@@ -1409,10 +1286,8 @@ fn load_segment(ps: &mut super::PlayerState, d: &WeaponDef) {
     arm_add_delay(ps, d);
 }
 
-/// When into the segment its rounds go in. A start's is its
-/// `reloadStartAddTime` within its `reloadStartTime`, `None` when it has
-/// none; a segment's its `reloadAddTime` when shorter than its time (the
-/// M16's 1500 of 2365, cod4-combat.md 2), else the whole time.
+/// When into the segment its rounds go in: a start's `reloadStartAddTime`, `None` when it has none;
+/// a segment's `reloadAddTime` when shorter than its time, else the whole time (cod4-combat.md 2).
 fn add_moment(ps: &super::PlayerState, d: &WeaponDef) -> Option<i32> {
     if in_reload_start(ps.weapon_state) {
         return (d.reload_start_add_time != 0)
@@ -1434,11 +1309,9 @@ fn unchambered(ps: &super::PlayerState, d: &WeaponDef) -> bool {
     d.bolt_action && bit(&ps.weaponrechamber, ps.weapon)
 }
 
-/// `PM_SetWeaponReloadAddAmmoDelay` (name unverified on 1.7): `weaponDelay`
-/// runs to the add moment (the shooter's 1500 at 58900, cod4-combat.md 2).
-/// An unchambered bolt's runs to its brass instead, `rechamberBoltTime`
-/// at most (the segment's time if it adds nothing), never under 1. No add
-/// moment otherwise leaves the delay alone.
+/// `PM_SetWeaponReloadAddAmmoDelay` (unverified on 1.7): `weaponDelay` runs to the add moment, an
+/// unchambered bolt's to its brass instead, never under 1. No add moment otherwise leaves the delay
+/// alone.
 fn arm_add_delay(ps: &mut super::PlayerState, d: &WeaponDef) {
     let moment = add_moment(ps, d).unwrap_or(0);
     if unchambered(ps, d) {
@@ -1449,13 +1322,9 @@ fn arm_add_delay(ps: &mut super::PlayerState, d: &WeaponDef) {
     }
 }
 
-/// `PM_Weapon_ReloadDelayedAction` (`cod4_lnxded` 0x80624a6, the name by
-/// its shape): a reload's delay ran out. An unchambered bolt ejects its
-/// brass (`EV_EJECT_BRASS`, 0x806257b); in a start without
-/// `reloadStartAddTime` that is all (0x806258b..0x8062714), as CoD2's
-/// copy does. Else, while the segment still runs, it waits again for the
-/// rest of the add moment past `rechamberBoltTime` (when that is at least
-/// a millisecond, 0x80625e8..0x8062602); otherwise the rounds go in now.
+/// `PM_Weapon_ReloadDelayedAction` (`cod4_lnxded` 0x80624a6, cod4-combat.md 2.2): an unchambered
+/// bolt ejects its brass (0x806257b), then waits again for the rest of the add moment past
+/// `rechamberBoltTime` (when that is at least 1 ms, 0x80625e8..0x8062602).
 pub(super) fn reload_delay_out(ps: &mut super::PlayerState, d: &WeaponDef) {
     if unchambered(ps, d) {
         set_bit(&mut ps.weaponrechamber, ps.weapon, false);
@@ -1478,11 +1347,8 @@ pub(super) fn reload_delay_out(ps: &mut super::PlayerState, d: &WeaponDef) {
     top_up_clip(ps, d);
 }
 
-/// `PM_ReloadClip` (unverified on 1.7): rounds from the reserve into the
-/// clip, what fits and
-/// the reserve holds, a start's `reloadStartAdd` or a segment's
-/// `reloadAmmoAdd` at most when less than a clip; `EV_RELOAD_ADDAMMO` if
-/// any moved. A start adding no rounds moves none.
+/// `PM_ReloadClip` (unverified on 1.7): what fits and the reserve holds, a start's `reloadStartAdd`
+/// or a segment's `reloadAmmoAdd` at most when less than a clip.
 fn top_up_clip(ps: &mut super::PlayerState, d: &WeaponDef) {
     let start = in_reload_start(ps.weapon_state);
     if start && d.reload_start_add == 0 {
@@ -1509,17 +1375,9 @@ fn top_up_clip(ps: &mut super::PlayerState, d: &WeaponDef) {
     }
 }
 
-/// A reload state's clocks are out (`PM_Weapon_FinishReloadStart` for 9
-/// and 10, `PM_Weapon_FinishReload` for 7 and 8; both unverified on 1.7).
-/// The delay running out
-/// first does [`reload_delay_out`]; the segment then waits for its time.
-/// A held trigger marks a segmented reload interrupted. Another segment
-/// follows while [`may_reload`]: after a start unless it was interrupted
-/// with rounds already in, after a segment only on a segmented weapon not
-/// interrupted. Otherwise a start or a segmented weapon plays its
-/// `reloadEndTime` (anim 16, `EV_RELOAD_END`) when it has one, and the
-/// gun goes ready. Each end, and every segment's, clears the bolt's
-/// chamber bit; a start's next segment keeps it for its own brass.
+/// `PM_Weapon_FinishReloadStart` for states 9 and 10, `PM_Weapon_FinishReload` for 7 and 8 (both
+/// unverified on 1.7). Each end, and every segment's, clears the bolt's chamber bit; a start's next
+/// segment keeps it for its own brass.
 fn segment_done(pm: &mut Pmove, delay_done: bool) {
     let Some(d) = held(pm) else { return };
     let attack = pm.cmd.buttons & button::ATTACK != 0;
@@ -1556,12 +1414,9 @@ fn segment_done(pm: &mut Pmove, delay_done: bool) {
     }
 }
 
-/// A bolt action's chamber (`weaponrechamber`'s bit for the weapon, set by
-/// its shot). From ready the bolt runs for `rechamberTime` with
-/// `EV_RECHAMBER_WEAPON` (28, `cod4_lnxded` 0x806365c); the brass goes
-/// (`EV_EJECT_BRASS`, 29, 0x80646bb) when the delay, `rechamberBoltTime`,
-/// runs out, and the gun is ready once the time does. True ends
-/// `PM_Weapon` for the cmd: the brass went while the bolt still runs.
+/// A bolt's chamber, `weaponrechamber`'s bit, set by its shot: `EV_RECHAMBER_WEAPON` (0x806365c)
+/// from ready, `EV_EJECT_BRASS` (0x80646bb) after `rechamberBoltTime`. True, while the bolt still
+/// runs past its brass, ends `PM_Weapon` for the cmd.
 fn check_rechamber(pm: &mut Pmove, delay_done: bool) -> bool {
     let Some(d) = held(pm).filter(|d| d.bolt_action) else {
         return false;
@@ -1611,11 +1466,9 @@ fn fire_key(d: &WeaponDef) -> u32 {
     }
 }
 
-/// Whether the ready, firing or rechambering gun shoots this cmd: its
-/// trigger is down (a detonator grenade's is the 0x80000 key), unless the
-/// def freezes the body and it is in the air; or a shot's delay just ran
-/// out; or a burst owes rounds. A gun that does not shoot goes ready, the
-/// shot's anim run on.
+/// Whether the gun shoots this cmd: its trigger is down (a detonator grenade's is the 0x80000 key),
+/// a shot's delay just ran out, or a burst owes rounds. One whose def freezes the body does not
+/// shoot in the air.
 fn trigger_fires(pm: &mut Pmove, d: &WeaponDef, delay_done: bool) -> bool {
     let ps = &mut *pm.ps;
     let grounded = ps.ground_entity_num != super::ENTITYNUM_NONE;
@@ -1631,10 +1484,8 @@ fn trigger_fires(pm: &mut Pmove, d: &WeaponDef, delay_done: bool) -> bool {
     false
 }
 
-/// An empty clip under the trigger (`PM_Weapon_CheckFiringAmmo`, name
-/// unverified on 1.7): a reserve reloads; with none a gun clicks
-/// (`EV_NOAMMO`) and waits 500 ms (cod4-combat.md 2's dry burst), and
-/// either drops its chamber and goes to its idle anim (a grenade silently).
+/// `PM_Weapon_CheckFiringAmmo` (unverified on 1.7): a reserve reloads; with none a gun clicks
+/// (`EV_NOAMMO`) and waits 500 ms (cod4-combat.md 2), a grenade silently.
 fn dry_fire(ps: &mut super::PlayerState, d: &WeaponDef) {
     if reserve(ps, d) >= 1 {
         start_reload(ps, d);
@@ -1651,13 +1502,9 @@ fn dry_fire(ps: &mut super::PlayerState, d: &WeaponDef) {
     }
 }
 
-/// The clocks a shot sets (`PM_Weapon_StartFiring`, inlined at 0x80640af).
-/// A bullet weapon stores `fireTime` and `fireDelay` (0x80640be,
-/// 0x80640b5; an ADS-only weapon's delay is the rest of its sight lerp),
-/// marks a bolt for its rechamber and, on a pull's first round, opens the
-/// kick window over the reduced-kick rounds. A main-hand grenade's first
-/// cmd pulls the pin instead (`EV_PULLBACK_WEAPON`, anim 26) and its round
-/// waits for `holdFireTime`. True when the anim script hears a shot.
+/// `PM_Weapon_StartFiring`, inlined at 0x80640af: `fireDelay` (0x80640b5) and `fireTime`
+/// (0x80640be); an ADS-only weapon's delay is the rest of its sight lerp. A main-hand grenade's
+/// first cmd pulls the pin instead. True when the anim script hears a shot.
 fn load_round(ps: &mut super::PlayerState, d: &WeaponDef, delay_done: bool) -> bool {
     if d.weap_type == WEAPTYPE_GRENADE {
         if delay_done {
@@ -1690,11 +1537,9 @@ fn load_round(ps: &mut super::PlayerState, d: &WeaponDef, delay_done: bool) -> b
     true
 }
 
-/// The round leaves once no delay holds it: one off the clip, the fire
-/// anim by the sight and the last round (2 and 3 from the hip, 5 and 6
-/// sighted), `EV_FIRE_WEAPON` or `EV_FIRE_WEAPON_LASTSHOT`
-/// (0x8064273), a held breath let go on a sighted scope, the hip spread's
-/// kick, and `EV_NOAMMO` once clip and reserve are both dry.
+/// One round off the clip once no delay holds it: anims 2 and 3 (the last round) from the hip, 5
+/// and 6 sighted, `EV_FIRE_WEAPON` or `EV_FIRE_WEAPON_LASTSHOT` (0x8064273), and `EV_NOAMMO` once
+/// clip and reserve are both dry.
 fn release_round(ps: &mut super::PlayerState, d: &WeaponDef) {
     use_ammo(ps, d, 1);
     if d.weap_type == WEAPTYPE_GRENADE {
@@ -1725,10 +1570,8 @@ fn release_round(ps: &mut super::PlayerState, d: &WeaponDef) {
     }
 }
 
-/// A shot (`PM_Weapon_FireWeapon`, name unverified on 1.7): an empty clip goes to [`dry_fire`];
-/// otherwise the round is loaded, the gun goes to `FIRE`, a pull's
-/// rounds are counted (the count capped at 4, a pull's first clearing the
-/// fresh-pull flag) and the round leaves now unless a delay holds it.
+/// `PM_Weapon_FireWeapon` (unverified on 1.7). A pull's rounds are counted up to 4, its first
+/// clearing the fresh-pull flag; the round leaves now unless a delay holds it.
 fn fire(pm: &mut Pmove, d: &WeaponDef, delay_done: bool) {
     if clip(pm.ps, d) < 1 {
         let seq = pm.ps.event_sequence;
@@ -1753,9 +1596,8 @@ fn fire(pm: &mut Pmove, d: &WeaponDef, delay_done: bool) {
     }
 }
 
-/// What a state does once its clocks are out (or its delay ran out this
-/// cmd). The second argument is that delay. Each state names its handler
-/// in [`on_expiry`]; a state with none holds until the server moves it.
+/// What a state does once its clocks are out, or its delay ran out this cmd (the second argument).
+/// A state with none holds until the server moves it.
 type Expiry = fn(&mut Pmove, bool);
 
 fn on_expiry(st: i32) -> Expiry {
@@ -1804,9 +1646,7 @@ fn on_lowered(pm: &mut Pmove, quick: bool) {
     }
 }
 
-/// The ready, firing and rechambering states: the trigger. Nothing fires
-/// on empty hands, with a main-hand grenade held back for its throw, or
-/// while frozen.
+/// Nothing fires on empty hands, with a main-hand grenade held back for its throw, or while frozen.
 fn on_trigger(pm: &mut Pmove, delay_done: bool) {
     let Some(d) = held(pm) else {
         return;
@@ -1824,10 +1664,7 @@ fn on_trigger(pm: &mut Pmove, delay_done: bool) {
     }
 }
 
-/// The requests a cmd may make of an idle gun, in 1.7's order: night
-/// vision, sprint, offhand, change (the anim script's `DROPWEAPON` for a put-away outside a
-/// mantle), reload (its `RELOAD`), melee, a grenade's cancel. A burst owing
-/// rounds takes none.
+/// In 1.7's order. A burst owing rounds takes no request.
 fn take_requests(pm: &mut Pmove, delay_done: bool) {
     night_vision(pm);
     sprint_request(pm);
@@ -1844,12 +1681,8 @@ fn take_requests(pm: &mut Pmove, delay_done: bool) {
     throw_cancel(pm);
 }
 
-/// `PM_Weapon` (`cod4_lnxded` 0x8062df0): a live player off a turret and
-/// past his respawn cmd runs the sight's lerp and the breath, a cooking
-/// grenade (which may end the cmd here), the trigger's edge and the clocks;
-/// then the cmd's requests unless mid-burst, the rechamber, the hip spread
-/// pinned open crawling or in a melee, and, once the clocks are out, the
-/// state's [`on_expiry`] handler. The dead hold no weapon.
+/// `PM_Weapon` (`cod4_lnxded` 0x8062df0), in its order. A cooking grenade may end the cmd; the hip
+/// spread is pinned open crawling or in a melee. The dead hold no weapon.
 pub(super) fn pm_weapon(pm: &mut Pmove, pml: &Pml) {
     if pm.ps.pm_type >= pm_type::DEAD {
         pm.ps.weapon = 0;
@@ -1908,12 +1741,9 @@ fn use_ammo(ps: &mut super::PlayerState, d: &WeaponDef, amount: i32) {
     }
 }
 
-/// A grenade's fuse running in the hand (cod4-combat.md 10.1): the
-/// offhand's while it shows (`weapFlags` 2), else the main hand's. Under
-/// `cookOffHold` it counts the cmd down; once out it reads -1,
-/// `EV_GRENADE_SUICIDE` (the offhand in the parm) rides the ring and the
-/// round is spent, unless it was someone else's grenade thrown back. True
-/// ends `PM_Weapon` for the cmd.
+/// A grenade's fuse running in the hand (cod4-combat.md 10.1): the offhand's while it shows
+/// (`weapFlags` 2), else the main hand's. Once out it reads -1, with `EV_GRENADE_SUICIDE` (the
+/// offhand in the parm). True ends `PM_Weapon` for the cmd.
 fn fuse_in_hand(pm: &mut Pmove, pml: &Pml) -> bool {
     let w = if pm.ps.weap_flags & wf::USING_OFFHAND != 0 {
         pm.ps.off_hand_index
@@ -1940,9 +1770,7 @@ fn fuse_in_hand(pm: &mut Pmove, pml: &Pml) -> bool {
     true
 }
 
-/// The first weapon of offhand `class` the player holds, by number; with
-/// `loaded` only one with a round (or any while a grenade is being thrown
-/// back).
+/// By number; `loaded` asks for a round, or any while a grenade is being thrown back.
 fn offhand_of(pm: &Pmove, class: i32, loaded: bool) -> Option<u32> {
     let defs = pm.defs?;
     let ps = &*pm.ps;
@@ -1967,9 +1795,7 @@ fn offhand_key_class(buttons: u32, secondary: u32) -> Option<i32> {
     }
 }
 
-/// Whether the offhand keys are heard: weapons on, not
-/// sprinting, no cocked main-hand grenade, not mid-throw (the throw's
-/// raise, 20, is free) and not under night vision.
+/// Whether the offhand keys are heard; the throw's own raise (20) is free.
 fn offhand_free(pm: &Pmove) -> bool {
     let ps = &*pm.ps;
     let grenade_down = held(pm).is_some_and(|d| {
@@ -1982,12 +1808,9 @@ fn offhand_free(pm: &Pmove) -> bool {
     ps.weap_flags & wf::DISABLED == 0 && ps.pm_flags & pmf::SPRINTING == 0 && !busy && !grenade_down
 }
 
-/// The offhand request (`PM_Weapon_CheckForOffHand`, cod4-combat.md 10.1).
-/// The cmd's equipped offhand is taken where held. A key whose class has a
-/// round switches to it (`EV_SWITCH_OFFHAND`) and starts the throw: at the
-/// pin with empty hands or the last throw's raise and no use hint showing,
-/// else by putting the gun away. A spent class clicks (`EV_EMPTY_OFFHAND`),
-/// with the frag or special grenade hint where one is held.
+/// `PM_Weapon_CheckForOffHand` (cod4-combat.md 10.1). A key whose class has a round switches to it
+/// and starts the throw, at the pin with empty hands or during the last throw's raise and no use
+/// hint showing, else by putting the gun away. A spent class clicks.
 fn offhand_request(pm: &mut Pmove) {
     if !offhand_free(pm) {
         return;
@@ -2020,20 +1843,9 @@ fn offhand_request(pm: &mut Pmove) {
     }
 }
 
-/// Enters stage `to` of an offhand throw (cod4-combat.md 10.1; the walk
-/// capture's frag reads 15, 16, 17, 19, 20, VERIFIED live):
-///
-/// - 15: the gun goes down at its quick drop (100 ms on empty hands), the
-///   sight let go, any throw back forgotten.
-/// - 16: the pin, for the offhand's `holdFireTime` (`EV_PREP_OFFHAND`
-///   with anim 26, or anim 18 for a grenade thrown back).
-/// - 18: the pin is out and the fuse starts; held there while the key is.
-/// - 17: the throw, anim 2 for `fireTime`, the release at `fireDelay`.
-/// - 19: the release (`EV_USE_OFFHAND`) and its round, or a click.
-/// - 20: the gun back up at its quick raise.
-///
-/// The offhand shows on the view model (`weapFlags` 2) from the pin to
-/// the release.
+/// Enters stage `to` of a throw (cod4-combat.md 10.1): 15 the gun goes down (100 ms on empty
+/// hands), 16 the pin for `holdFireTime`, 18 the pin is out and the fuse starts, 17 the throw, 19
+/// the release, 20 the gun back up. The offhand shows (`weapFlags` 2) from 16 to 19.
 fn throw_stage(pm: &mut Pmove, to: i32) {
     let gun = held(pm);
     let off = def_of(pm, pm.ps.off_hand_index);
@@ -2100,9 +1912,8 @@ fn throw_stage(pm: &mut Pmove, to: i32) {
     }
 }
 
-/// Stage 18's turn: a grenade that goes on the key's release stays in the
-/// hand (its delay at 1) while an offhand key holds from the last cmd,
-/// then the throw.
+/// Stage 18: a grenade that goes on the key's release stays in the hand, its delay at 1, while an
+/// offhand key holds from the last cmd.
 fn cooked_throw(pm: &mut Pmove) {
     let Some(d) = def_of(pm, pm.ps.off_hand_index) else {
         return;
@@ -2116,10 +1927,8 @@ fn cooked_throw(pm: &mut Pmove) {
     }
 }
 
-/// A `holdButtonToThrow` grenade let go early goes back: the offhand
-/// still at its pin with no offhand key down skips to the raise, and a
-/// main-hand one in its shot with the attack key up returns to ready on
-/// anim 1.
+/// A `holdButtonToThrow` grenade let go early goes back: the offhand at its pin skips to the raise,
+/// a main-hand one returns to ready on anim 1.
 fn throw_cancel(pm: &mut Pmove) {
     let keys_up = |mask| pm.cmd.buttons & mask == 0;
     if pm.ps.weapon_state == state::GRENADE_PIN {
@@ -2137,11 +1946,7 @@ fn throw_cancel(pm: &mut Pmove) {
     }
 }
 
-/// Whether this cmd's melee key starts a swing (`PM_Weapon_CheckForMelee`,
-/// cod4-combat.md 10.4): its press edge, a weapon with `meleeDamage`, no
-/// delayed action due this cmd, no delay pending but a reload's, not
-/// through a scope's sight, and a state outside the swing, the offhand,
-/// night vision and the raise and drop states.
+/// `PM_Weapon_CheckForMelee` (cod4-combat.md 10.4). No delay may be pending but a reload's.
 fn swing_allowed(pm: &Pmove, d: &WeaponDef, delay_done: bool) -> bool {
     let ps = &*pm.ps;
     let st = ps.weapon_state;
@@ -2159,10 +1964,8 @@ fn swing_allowed(pm: &Pmove, d: &WeaponDef, delay_done: bool) -> bool {
         && !scoped
 }
 
-/// The melee request: an allowed press starts or clears the lunge
-/// (`charge::start`), then the swing, the charge swing where the lunge is
-/// on and the weapon has one (cod4-pmove.md 19), with its anim script
-/// event.
+/// An allowed press starts or clears the lunge (`charge::start`), then the swing, the charge's
+/// where the lunge is on (cod4-pmove.md 19).
 fn melee_request(pm: &mut Pmove, delay_done: bool) {
     let Some(d) = held(pm) else { return };
     if !swing_allowed(pm, d, delay_done) {
@@ -2212,7 +2015,6 @@ fn after_swing(pm: &mut Pmove) {
     pin_prone(ps);
 }
 
-/// Whether the events since `seq` hold `event`.
 fn raised(ps: &super::PlayerState, seq: i32, event: u32) -> bool {
     (seq.max(ps.event_sequence - 4)..ps.event_sequence)
         .any(|k| ps.events[(k & 3) as usize] == event)

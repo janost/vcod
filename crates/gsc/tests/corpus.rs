@@ -86,11 +86,8 @@ fn loader_resolves_the_transitive_closure_of_real_gametype_and_map_scripts() {
 mod uo {
     use super::*;
 
-    /// Every multiplayer script a United Offensive install mounts (`uo/` over
-    /// `main/`) compiles. UO's `dom.gsc` is what needed binary `^` (`#
-    /// probe_bitops`). Two single-player scripts (`bastogne1_anim`,
-    /// `credits_anim`) call `setanimknobrestart(,x)` and stay out of scope.
-    /// Needs `COD_DIR` at a UO install; skips otherwise.
+    /// `uo/` over `main/`. UO's `dom.gsc` needs binary `^` (`probe_bitops`); two single-player
+    /// scripts that call `setanimknobrestart(,x)` stay out of scope.
     #[test]
     fn every_uo_script_compiles() {
         let Some(fs) = vcod_common::testing::uo_fs() else {

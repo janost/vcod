@@ -1,13 +1,11 @@
-//! The cell walk against rays: from an eye, every soup whose front face a
-//! ray through the view meets first must be in the walk's visible set. A
-//! soup the frustum alone keeps but the walk drops, seen along a clear
-//! ray, is geometry the portal walk lost (`cod4-world.md` 9.1, "The portal
-//! walk"). `VIS_RAYS=<map>` sweeps that map's spawn points and prints every
-//! miss (`VIS_RING=1`: points 200 and 400 units round each spawn instead,
-//! `VIS_CELLGRID=1`: a grid over every cell; `VIS_GRID=1` casts 16 x 9 rays
-//! a view, not 32 x 18). Eyes inside a wall or a model are skipped. What a
-//! sweep still prints are sight lines through fences and hedges the map's
-//! cells have no portal for, which retail cannot draw either.
+//! The cell walk against rays: from an eye, every soup whose front face a ray through the view
+//! meets first must be in the walk's visible set (`cod4-world.md` 9.1, "The portal walk"). Eyes
+//! inside a wall or a model are skipped.
+//!
+//! `VIS_RAYS=<map>` sweeps that map's spawn points and prints every miss (`VIS_RING=1`: points 200
+//! and 400 units round each spawn instead, `VIS_CELLGRID=1`: a grid over every cell; `VIS_GRID=1`
+//! casts 16 x 9 rays a view, not 32 x 18). What it still prints are sight lines through fences and
+//! hedges the map's cells have no portal for, which retail cannot draw either.
 
 use glam::{Mat4, Vec3};
 use vcod_cod4::map::Map;
@@ -298,10 +296,7 @@ fn spawn_sweep() {
     println!("{name}: {total} misses");
 }
 
-/// mp_overgrown's two-storey house: from the ground floor (cell 24) the
-/// stair hole's portal shows the upper floor's walls (cell 21). The
-/// recursive walk spent its visit cap in the sky cell first and dropped
-/// them, the playtest's missing house tops.
+/// The stair hole's portal shows the upper floor from the ground floor.
 #[test]
 fn overgrown_stair_hole_shows_the_upper_floor() {
     let Some(w) = load("mp_overgrown") else {

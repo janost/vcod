@@ -21,10 +21,9 @@ use std::collections::HashMap;
 use vcod_common::game::Game;
 use vcod_common::text::{atoi, cmd_tokenize, split_commands};
 
-/// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each
-/// value `CS_CODINFO_VALUE - CS_CODINFO` slots on. The scoreboard's dvars
-/// (`g_ScoresColor_*`, `g_TeamIcon_*`, `g_TeamName_*`) come through it;
-/// `sv_hostname` lives in the serverinfo.
+/// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each value
+/// `CS_CODINFO_VALUE - CS_CODINFO` slots on. `sv_hostname` is not in it, it lives in the
+/// serverinfo.
 pub const CS_CODINFO: u16 = 20;
 pub const CS_CODINFO_VALUE: u16 = 148;
 /// Localized string `n` is configstring `CS_LOCALIZED_STRINGS + n`.
@@ -53,9 +52,7 @@ pub const HUD_ZONES: [&str; 4] = [
     "localized_common_mp",
 ];
 
-/// The zones the front end's assets come from, in the order iw3mp.exe
-/// 0x5f3c00 loads the names 0x46ccb0 sets: the code zones, `ui_mp` (the
-/// main menu and the screens behind it), then the common zones
+/// The front end's zones in the order iw3mp.exe 0x5f3c00 loads the names 0x46ccb0 sets
 /// (cod4-front-end.md 1). vcod walks a mod's `mod.ff` after them.
 pub const FRONT_ZONES: [&str; 5] = [
     "code_post_gfx_mp",
@@ -70,12 +67,9 @@ pub const FRONT_ZONES: [&str; 5] = [
 /// (cod4-front-end.md 8).
 const FRONT_SOUND_ZONES: [&str; 3] = ["code_post_gfx_mp", "localized_code_post_gfx_mp", "ui_mp"];
 
-/// The dvars the client's startup `exec default_mp.cfg` sets, in order
-/// (`iw3mp.exe` 0x4ff130 queues it ahead of `language.cfg` and the
-/// player's config, cod4-hud.md 12.2): each `set`, `seta` or `sets` line
-/// as name and the rest of its tokens, an `exec` read through `read` in
-/// its place. `default_mp_gamesettings.cfg` is where the team menu's
-/// `scr_game_spectatetype` 1 comes from.
+/// The dvars `default_mp.cfg` and the cfgs it execs set, in order, as (name, rest of the tokens)
+/// (`iw3mp.exe` 0x4ff130, cod4-hud.md 12.2). The team menu's `scr_game_spectatetype` 1 comes from
+/// `default_mp_gamesettings.cfg`.
 pub fn startup_dvars(read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<(String, String)> {
     fn exec(
         name: &str,
@@ -187,10 +181,9 @@ pub enum Command {
 }
 
 impl Command {
-    /// The command `text` is, `None` for one the HUD ignores. The first
-    /// token's first character picks it, as the cgame's switch does: a
-    /// leading space (1.7's `MP_CONNECTED` lines, cod4-hud.md 2) makes the
-    /// quoted message the first token, whose `M` is no command.
+    /// `None` for a command the HUD ignores. The first token's first character picks it: a leading
+    /// space (1.7's `MP_CONNECTED` lines, cod4-hud.md 2) makes the quoted message the first token,
+    /// whose `M` is no command.
     pub fn parse(text: &[u8]) -> Option<Command> {
         let text = vcod_common::text::latin1(text);
         let args = cmd_tokenize(Game::Cod4, &text);
@@ -247,12 +240,9 @@ impl Command {
     }
 }
 
-/// `ReplaceDirective` (`iw3mp.exe` 0x4380d0), run until it finds none:
-/// each `[{directive}]` in a hudelem's text becomes `binding(directive)`,
-/// the brackets and braces dropped, the search going on past what it put
-/// in. An empty directive or a `[{` with no `}]` after it ends the
-/// search and leaves the rest as it is (1.7 returns there).
-/// cod4-hud.md 8.
+/// `ReplaceDirective` (`iw3mp.exe` 0x4380d0, cod4-hud.md 8): each `[{directive}]` becomes
+/// `binding(directive)`, the search going on past what it put in. An empty directive or an unclosed
+/// `[{` ends the search.
 pub fn replace_directives(text: &str, binding: &dyn Fn(&str) -> String) -> String {
     let mut s = text.to_string();
     let mut from = 0;
@@ -271,10 +261,8 @@ pub fn replace_directives(text: &str, binding: &dyn Fn(&str) -> String) -> Strin
     s
 }
 
-/// The label and text merge (`iw3mp.exe` 0x438a00, called from
-/// `GetHudElemInfo` at 0x438d6f only when both are non-empty): the
-/// label's first `&&1` gives way to the text; a label without one is
-/// followed by it. cod4-hud.md 5.
+/// The label and text merge (`iw3mp.exe` 0x438a00, called at 0x438d6f only when both are non-empty;
+/// cod4-hud.md 5): the label's first `&&1` gives way to the text, else the text follows.
 pub fn consolidate(label: &str, text: &str) -> String {
     if label.is_empty() || text.is_empty() {
         return format!("{label}{text}");
@@ -449,7 +437,6 @@ pub mod scoreboard {
     /// The list's text scale (`CG_DrawClientScore`'s 0.35).
     pub const LIST_SCALE: f32 = 0.35;
 
-    /// What a column draws.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Column {
         RankIcon,
@@ -576,7 +563,7 @@ pub struct HudAssets {
     pub arenas: Vec<crate::scriptmenu::Arena>,
 }
 
-/// A string table's cells, row by row.
+/// The cells row by row.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Table {
     pub columns: usize,
@@ -606,12 +593,11 @@ impl Table {
 /// file's) its [`WeaponDef`] comes from.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WeaponHud {
-    /// What the HUD shares with prediction and the server: `weapType`,
-    /// `weapClass`, `inventoryType`, `offhandClass`, `maxAmmo`,
-    /// `clipSize`, `clipOnly`, `cookOffHold`, the hip spread, the
-    /// grenade's explosion fields and `adsOverlayReticle`.
+    /// `weapClass` 7 is a turret, 9 an item (no hold breath hint); `inventoryType` 0 a primary (the
+    /// cursor hint, cod4-hud.md 20); `projExplosion` 0 a grenade, 2 a flashbang, 6 heavy (the
+    /// grenade indicator, cod4-hud.md 21).
     pub def: WeaponDef,
-    /// `displayName`, a localized string key.
+    /// A localized string key.
     pub display_name: String,
     /// `hudIcon`'s material.
     pub hud_icon: Option<String>,
@@ -641,11 +627,7 @@ pub struct WeaponHud {
     /// `silenced` (+1360): a shot of a silenced weapon or a grenade
     /// (`weapType` 1) pings no compass (cod4-hud.md 15.7).
     pub silenced: bool,
-    /// `hudIconRatio` (+784): 0 square, 1 2:1, 2 4:1. `weapClass` 7 a
-    /// turret, 9 an item (no hold breath hint); `inventoryType` 0 a
-    /// primary (the cursor hint, cod4-hud.md 20); `explosionRadius`,
-    /// `projExplosion` (0 a grenade, 2 a flashbang, 6 heavy) and
-    /// `timedDetonation` what the grenade indicator tests (cod4-hud.md 21).
+    /// `hudIconRatio` (+784): 0 square, 1 2:1, 2 4:1.
     pub hud_icon_ratio: i32,
     /// What the crosshair and the sight's overlay draw with.
     pub reticle: Reticle,
@@ -747,11 +729,9 @@ impl KillIcon {
     }
 }
 
-/// Each weapon's slots in the playerstate's `ammo` and `ammoclip`
-/// (`BG_SetupAmmoIndexes`, `BG_SetupClipIndexes`): in the weapon
-/// list's order, a weapon takes the slot of the first one before it with
-/// its ammo (clip) name, else the next free one; slot 0 is the default
-/// weapon's. `list[0]` is weapon 1. cod4-hud.md 9.
+/// Each weapon's `ammo` and `ammoclip` slots (`BG_SetupAmmoIndexes`, `BG_SetupClipIndexes`,
+/// cod4-hud.md 9). In list order a weapon takes the slot of the first one with its ammo (clip)
+/// name, else the next free one; slot 0 is the default weapon's.
 pub fn ammo_slots(list: &[String], defs: &HashMap<String, WeaponHud>) -> Vec<(usize, usize)> {
     let none = WeaponHud::default();
     let mut ammo = vec![none.ammo_name.clone()];
@@ -771,7 +751,6 @@ pub fn ammo_slots(list: &[String], defs: &HashMap<String, WeaponHud>) -> Vec<(us
         .collect()
 }
 
-/// A HUD menu item: its rect, owner draw and text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuItem {
     pub rect: MenuRect,
@@ -795,7 +774,6 @@ pub struct MenuRect {
     pub background: Option<String>,
 }
 
-/// The compass's menu.
 pub const COMPASS_MENU: &str = "compass_old";
 /// The ammo counter, weapon name and offhand menu, and the stance menu.
 pub const WEAPON_INFO_MENU: &str = "weaponinfo";
@@ -804,11 +782,8 @@ const STANCE_MENU: &str = "stance";
 const KILLCAM_MENU: &str = "killcam";
 
 impl HudAssets {
-    /// Walks the HUD zones and `map`'s (later zones override), then under
-    /// an `fs_game` its `mod.ff`, whose assets win over both
-    /// (cod4-fastfile.md 13).
-    ///
-    /// Under an `fs_game` the weapons then come off its weapon files.
+    /// The HUD zones and `map`'s, later ones over earlier, then under an `fs_game` its `mod.ff` and
+    /// its weapon files (cod4-fastfile.md 13).
     pub fn load(install: &Install, map: &str) -> Result<HudAssets> {
         let mod_zone = install.mod_zone().map(|_| "mod");
         let mut out = Self::load_zones(
@@ -854,10 +829,8 @@ impl HudAssets {
         Ok(out)
     }
 
-    /// The weapons a set `fs_game` reads off its weapon files
-    /// ([`crate::weapon_file::load_overlay`]) in place of the zones'
-    /// structs, as prediction and the server take them (cod4-fastfile.md
-    /// 13).
+    /// The weapons an `fs_game`'s weapon files ([`crate::weapon_file::load_overlay`]) put in place
+    /// of the zones' structs, as prediction and the server take them (cod4-fastfile.md 13).
     pub fn overlay_weapon_files(&mut self, files: &[(String, TextWeapon)]) {
         for (name, t) in files {
             let w = &t.weapon;
@@ -1011,7 +984,7 @@ impl HudAssets {
         }
     }
 
-    /// Font `name` (`fonts/normalFont`), any case.
+    /// `name` (`fonts/normalFont`) in any case.
     pub fn font(&self, name: &str) -> Option<&(Font, Option<String>)> {
         self.fonts
             .iter()
@@ -1019,7 +992,6 @@ impl HudAssets {
     }
 }
 
-/// The material zone weapon `w`'s field `field` points at, by name.
 fn zone_material(a: &Assets, w: &Weapon, field: &str) -> Option<String> {
     let m = w.materials.get(field)?;
     Some(stub_name(&a.materials[m.index()].name).to_string())
@@ -1041,10 +1013,6 @@ pub fn colour_image(a: &Assets, m: &Material) -> Option<String> {
 mod tests {
     use super::*;
 
-    /// Under a mod the HUD takes the weapon files prediction and the
-    /// server take: a file that moves `clipName` to another weapon's moves
-    /// its clip slot with it, and its numbers and materials replace the
-    /// zone's.
     #[test]
     fn weapon_files_replace_the_zone_weapons_hud() {
         let file = |name: &str, body: &str| {
@@ -1128,8 +1096,6 @@ mod tests {
         }
     }
 
-    /// A string table whose rows times columns pass u32 reads its cells
-    /// without an overflow (BUG-150).
     #[test]
     fn a_huge_string_table_reads_without_an_overflow() {
         let a = Assets {
@@ -1143,8 +1109,6 @@ mod tests {
         HudAssets::default().add(&a);
     }
 
-    /// A later zone's weaponinfo or compass_old menu replaces the earlier
-    /// one whole: an item only the stock menu has is gone (BUG-129).
     #[test]
     fn a_later_zones_hud_menu_replaces_the_earlier_ones_items() {
         let mut hud = HudAssets::default();
@@ -1173,7 +1137,6 @@ mod tests {
         assert!(hud.weapon_info.contains_key("weapname"));
     }
 
-    /// A ragged last row (cells not a multiple of the columns) reads "".
     #[test]
     fn a_ragged_table_reads_empty() {
         let t = Table {
@@ -1184,7 +1147,6 @@ mod tests {
         assert_eq!(t.lookup(2, "c", 0), "a");
     }
 
-    /// The stock killstreak and promotion splashes' labels.
     #[test]
     fn a_label_takes_its_text_at_its_first_placeholder() {
         assert_eq!(consolidate("&&1 Kill Streak!", "3"), "3 Kill Streak!");

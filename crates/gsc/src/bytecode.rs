@@ -22,10 +22,8 @@ pub enum Op {
     /// which must already be an array, and removes the key
     /// (`probe_array_undef`, `probe_undef_into_unset`).
     ClearIndex,
-    /// Auto-vivifying counterpart to `LoadLocal` for an index-assignment
-    /// target: an `Undefined` local becomes a new empty array, written back
-    /// to the slot; an existing array is left alone; anything else is a
-    /// `BadType` error. Either way pushes the array.
+    /// `LoadLocal` for an index-assignment target: an `Undefined` local becomes a new empty array,
+    /// written back to the slot; anything but an array is a `BadType` error.
     EnsureArrayLocal(u16),
     /// Pushes a local as `LoadLocal` does, a shared array in it copied
     /// first (`Heap::own`) and written back: the local under
@@ -71,11 +69,9 @@ pub enum Op {
     /// CoD2's `*`: numbers only, so a vector operand is an error
     /// (`Scr_EvalMultiply`, lnxded 0x807e290).
     MulNumber,
-    /// CoD4's `*` and `/`: a number against a vector is cast up to one
-    /// (`Scr_CastWeakerPair`) and the pair works per component; two ints
-    /// divide as floats (`Scr_EvalMultiply`, `Scr_EvalDivide`;
-    /// the stock scripts scale vectors both ways, `_helicopter.gsc` 393,
-    /// `_hardpoints.gsc` 287).
+    /// CoD4's `*` and `/`: a number against a vector is cast up to one (`Scr_CastWeakerPair`) and
+    /// the pair works per component; two ints divide as floats (`Scr_EvalMultiply`,
+    /// `Scr_EvalDivide`).
     MulVector,
     DivVector,
     Mod,
@@ -133,9 +129,8 @@ pub enum Op {
     /// Pops the receiver and the event name.
     EndOn,
 
-    // Fused ops: never compiled, only placed by [`fuse`] in
-    // `Prepared::fast`, each in place of the run of ops it names, which
-    // stay in `Function::code` behind it.
+    // Never compiled: [`fuse`] puts each in `Prepared::fast` in place of the run of ops it names,
+    // which stay in `Function::code` behind it.
     /// `LoadLocal a; LoadLocal b`.
     LoadLocal2(u16, u16),
     /// `StoreLocal a; LoadLocal b`.
@@ -174,10 +169,9 @@ pub enum Op {
     /// JumpIfTrue t; Pop`, an `||`'s.
     AndJump(u32),
     OrJump(u32),
-    /// `AddConst` on a loop's `i` (`dst` and `src` both `i`), with or
-    /// without its `Jump`, then the `LtSizeJumpIfFalse` it reaches on `i`:
-    /// a loop's step and condition. `body` is the op past the condition,
-    /// `exit` its jump, `extra` the run's length less one.
+    /// A loop's step and condition: `AddConst` on `i` (`dst` and `src`), with or without its
+    /// `Jump`, then the `LtSizeJumpIfFalse` it reaches. `body` is the op past the condition, `exit`
+    /// its jump, `extra` the run's length less one.
     StepLtSize {
         i: u16,
         c: u16,
@@ -237,10 +231,8 @@ pub struct Function {
     pub at: Vec<crate::ast::Pos>,
 }
 
-/// (pops, pushes) for one instruction, independent of the values involved.
-/// `pub(crate)` rather than private: `step_frames` (`vm/interp.rs`) checks
-/// the instruction loop against this same table under `#[cfg(test)]`, the
-/// only mechanical tripwire keeping this table and the loop in agreement.
+/// (pops, pushes) of one op; under `#[cfg(test)]` `step_frames` (`vm/interp.rs`) checks the
+/// instruction loop against it.
 pub(crate) fn stack_effect(op: &Op) -> (i32, i32) {
     match op {
         Op::Const(_)
@@ -334,13 +326,9 @@ pub(crate) fn stack_effect(op: &Op) -> (i32, i32) {
     }
 }
 
-/// The ops `Vm::run_ops` runs (`Prepared::fast`): `code` with a fused op
-/// in place of each op that starts one of the runs the fused ops name,
-/// longest first. The ops a run covers stay behind it, so a jump into the
-/// run's middle lands where it always did, and a fused op that cannot take
-/// its fast path (a type it does not handle, a budget too short for its
-/// whole run) runs its first op alone. `size` is the interner's `size`.
-/// The runs are the spawn wave's commonest (cod4-server-frame.md 9.2).
+/// `code` with a fused op in place of each op that starts a run, longest first
+/// (cod4-server-frame.md 9.2). The run's ops stay behind it: a jump into its middle lands as
+/// before, and a fused op off its fast path runs its first op alone. `size` is the interner's.
 pub(crate) fn fuse(code: &[Op], size: Atom) -> Vec<Op> {
     (0..code.len())
         .map(|i| fused_at(code, i, size).unwrap_or_else(|| code[i].clone()))
@@ -513,14 +501,9 @@ fn visit(
     }
 }
 
-/// Walks every instruction reachable from entry, along every jump and
-/// fallthrough edge, and confirms the operand stack depth on entry to each
-/// one agrees no matter which edge reached it, and never goes negative.
-/// This is the check that catches a miscompile that leaves a value behind
-/// on one path but not another: exactly the shape of bug a jump-target or
-/// terminator error produces, and the reason to run it on every function a
-/// loader accepts, not just in the compiler's own tests. Answers the
-/// deepest the operand stack gets.
+/// The deepest the operand stack gets, over every jump and fallthrough edge; an error when two
+/// edges reach one op at different depths or a pop underflows. A loader runs it on every function:
+/// it catches a miscompile that leaves a value behind on one path.
 pub fn stack_depth(f: &Function) -> Result<usize, String> {
     let entry = entry_depths(f)?;
     Ok(deepest(f, &entry))
@@ -587,11 +570,8 @@ fn entry_depths(f: &Function) -> Result<Vec<Option<i32>>, String> {
         let depth_out = depth_in - pop + push;
 
         match op {
-            // Terminal: function exits, no successor. Also the check for a
-            // miscompile that leaves a value behind (or drops one) evenly
-            // on every straight-line path, which no join disagreement would
-            // ever catch: `Return` must leave exactly its return value, and
-            // `ReturnUndef` must leave nothing.
+            // No join sees a value left behind on every path: `Return` must leave its return value
+            // alone, `ReturnUndef` nothing.
             Op::Return if depth_in != 1 => {
                 return Err(format!(
                     "instruction {ip} (Return) exits with stack depth {depth_in}, expected 1"
@@ -676,34 +656,22 @@ mod tests {
         assert!(stack_depth(&f).is_err());
     }
 
-    /// A value pushed on every path and never popped or returned: no join
-    /// ever disagrees on the depth, so only a terminal-depth check catches
-    /// this leak.
     #[test]
     fn return_undef_with_a_value_still_on_the_stack_is_rejected() {
         let f = func(vec![Op::Const(0), Op::ReturnUndef]);
         assert!(stack_depth(&f).is_err());
     }
 
-    /// The mirror leak for `Return`: it must exit with exactly its return
-    /// value on the stack, not that value plus something left behind.
     #[test]
     fn return_with_an_extra_value_still_on_the_stack_is_rejected() {
         let f = func(vec![Op::Const(0), Op::Const(0), Op::Return]);
         assert!(stack_depth(&f).is_err());
     }
 
-    /// The shape of the switch double-pop bug this checker exists to catch:
-    /// one path into an instruction leaves a value behind, another path
-    /// into the very same instruction does not.
     #[test]
     fn two_paths_disagreeing_on_depth_at_the_same_instruction_is_rejected() {
-        // 0: Const        (depth 0 -> 1)
-        // 1: JumpIfTrue 4  (depth 1 -> 0, taken: jump to 4 at depth 0)
-        // 2: Const        (depth 0 -> 1, not taken: falls through)
-        // 3: Jump 4        (falls into 4 at depth 1)
-        // 4: Pop           (reached at depth 0 from ip 1, depth 1 from ip 3)
-        // 5: ReturnUndef
+        // 0: Const (0 -> 1), 1: JumpIfTrue 4 (1 -> 0), 2: Const (0 -> 1), 3: Jump 4 (at depth 1),
+        // 4: Pop (reached at depth 0 from 1 and at depth 1 from 3), 5: ReturnUndef.
         let f = func(vec![
             Op::Const(0),
             Op::JumpIfTrue(4),

@@ -114,11 +114,9 @@ const REACH_SLACK: f32 = 1.0;
 const SLANT: f32 = 128.0;
 
 impl Sweep {
-    /// CoD4 1.7's server set-up (`CM_Trace`, `cod4_lnxded`
-    /// 0x811ce9f..0x811cfb8): the box's centre offset and the shifted end
-    /// stay on the x87 stack, so the sweep is the unrounded end less the
-    /// stored start, rounded once (cod4-collision.md 2). CoD2 1.3
-    /// (0x0805b414) and the 1.7 client (0x4f4e1f..0x4f4e65) store each.
+    /// 1.7's server (`CM_Trace`, `cod4_lnxded` 0x811ce9f..0x811cfb8; cod4-collision.md 2) keeps the
+    /// centre offset and the shifted end, so the sweep is rounded once. CoD2 1.3 (0x0805b414) and
+    /// the 1.7 client (0x4f4e1f..0x4f4e65) store each.
     pub fn new(
         start: Vec3,
         end: Vec3,
@@ -350,13 +348,9 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// `CM_TraceThroughTree` (0x0805b058): Q3's split with the box's extent
-    /// plus 0.125 on axial planes and 2048 (0.125 for a point) on the rest.
-    /// 1.7's slack there is the box's radius plus 0.125 (`cod4_lnxded`
-    /// 0x811c19c, `iw3mp.exe` 0x4f4920), and the client stores a non-axial
-    /// plane's dot before taking `dist` off it (cod4-collision.md 2). A
-    /// node the sweep passes holds no leaf test that passes
-    /// (cod4-server-frame.md 11): the caller has tested `num`'s.
+    /// `CM_TraceThroughTree` (0x0805b058, 1.7 `cod4_lnxded` 0x811c19c, `iw3mp.exe` 0x4f4920;
+    /// cod4-collision.md 2). A node the sweep passes holds no leaf test that passes
+    /// (cod4-server-frame.md 11), so it is skipped: the caller has tested `num`'s.
     fn trace_tree(&mut self, mut num: i32, mut p1: [f32; 4], p2: [f32; 4], tr: &mut ClipTrace) {
         let map = self.map;
         let client = self.sw.floats == TraceFloats::Cod4Client;
@@ -571,11 +565,9 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// `CM_TraceThroughBrush` (0x08059dc0): the axial sides against the
-    /// capsule's box, every other side against the sphere nearer it. The
-    /// 1.7 client's (`iw3mp.exe` 0x4f37e0) also stores each side's dot
-    /// before taking the distance off it, and a sweep all inside clears the
-    /// surface flags (cod4-collision.md 2).
+    /// `CM_TraceThroughBrush` (0x08059dc0): the axial sides against the capsule's box, every other
+    /// side against the sphere nearer it. The 1.7 client's (`iw3mp.exe` 0x4f37e0) also stores each
+    /// side's dot, and a sweep all inside clears the surface flags (cod4-collision.md 2).
     fn trace_brush(&self, b: &CBrush, tr: &mut ClipTrace) {
         let sw = &self.sw;
         if sw.floats == TraceFloats::Cod4Server {
@@ -694,12 +686,9 @@ impl<'a> Cx<'a> {
         tr.walkable = false;
     }
 
-    /// CoD4 1.7's `CM_TraceThroughBrush`, inlined in its leaf brush walk
-    /// (`cod4_lnxded` 0x811ad67..0x811b40e): [`Self::trace_brush`]'s tests
-    /// in its order, but every distance and the enter fraction stay on the
-    /// x87 stack (an `f64` here), the leave fraction is stored at each
-    /// update, the fraction goes out in one store, and a brush the sweep
-    /// starts all inside clears the surface flags (cod4-collision.md 2).
+    /// [`Self::trace_brush`] as the 1.7 server rounds it, inlined in its leaf brush walk
+    /// (`cod4_lnxded` 0x811ad67..0x811b40e; cod4-collision.md 2): the distances and the enter
+    /// fraction kept, the leave fraction stored at each update, the fraction out in one store.
     fn trace_brush_kept(&self, b: &CBrush, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let eps = f64::from(CLIP_EPS);
@@ -812,12 +801,9 @@ impl<'a> Cx<'a> {
         tr.walkable = false;
     }
 
-    /// The still arm of `CM_Trace` on model 0 (0x08059c4c): the leaves the
-    /// box grown by 1 touches, in `CM_BoxLeafnums` order, until one holds
-    /// it. 1.7's server (`cod4_lnxded` 0x811d76b..0x811d7e1) keeps `start
-    /// -+ half` and rounds each bound once (cod4-collision.md 3.3); its
-    /// client (0x4f36c0) stores each step, as CoD2's, and lists the leaves
-    /// its own way (3.5).
+    /// The still arm of `CM_Trace` on model 0 (0x08059c4c): the leaves of the box grown by 1, until
+    /// one holds it. 1.7's server (`cod4_lnxded` 0x811d76b..0x811d7e1) rounds each bound once, its
+    /// client (0x4f36c0) stores each step and has its own leaf order (cod4-collision.md 3.3, 3.5).
     pub fn position_test(&mut self, tr: &mut ClipTrace) {
         let (s, h) = (self.sw.start, self.sw.half_box);
         let (lo, hi) = if self.sw.floats == TraceFloats::Cod4Server {
@@ -920,12 +906,9 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// `CM_TestBoxInBrush` (0x080594f6): the capsule's box against the
-    /// brush's bounds, its spheres against the other sides. 1.7's (the
-    /// client's `iw3mp.exe` 0x4f3140, the server's inlined in
-    /// `cod4_lnxded` 0x811a8ee) culls on strict bounds and clears the
-    /// surface flags; the client stores the dot and the grown distance
-    /// (cod4-collision.md 2, 3.3).
+    /// `CM_TestBoxInBrush` (0x080594f6). 1.7's (`iw3mp.exe` 0x4f3140, inlined in `cod4_lnxded`
+    /// 0x811a8ee) culls on strict bounds and clears the surface flags; the client stores the dot
+    /// and the grown distance (cod4-collision.md 2, 3.3).
     fn test_brush(&self, b: &CBrush, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let client = sw.floats == TraceFloats::Cod4Client;
@@ -1015,11 +998,9 @@ fn lerp4(p1: [f32; 4], p2: [f32; 4], f: f32) -> [f32; 4] {
     })
 }
 
-/// `BoxOnPlaneSide` (0x080aa17e): 1 in front, 2 behind, 3 across. 1.7
-/// takes every plane through its sign bits and keeps both corners' `(x +
-/// y) + z` dots: the client's (`iw3mp.exe` 0x562300) is in front when the
-/// far one is at or over `dist`, the server's (inlined in `cod4_lnxded`
-/// 0x8118dee) only when it is over (cod4-collision.md 3.3, 3.5).
+/// `BoxOnPlaneSide` (0x080aa17e): 1 in front, 2 behind, 3 across. 1.7 goes by the sign bits: the
+/// client's (`iw3mp.exe` 0x562300) is in front when the far corner is at or over `dist`, the
+/// server's (inlined, `cod4_lnxded` 0x8118dee) only over it (cod4-collision.md 3.3, 3.5).
 fn box_on_plane_side(lo: Vec3, hi: Vec3, p: &super::CPlane, floats: TraceFloats) -> u8 {
     let n = p.normal;
     let pick = |bit: u8, k: usize, near: bool| {

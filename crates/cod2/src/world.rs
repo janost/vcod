@@ -1,16 +1,8 @@
-//! A CoD2 `.d3dbsp` as the engine's neutral [`MapWorld`]: the render
-//! geometry, cells and portals, the BSP tree and PVS, brushes, and the
-//! collision triangles as one terrain partition per lump-33 partition
-//! (`docs/research/cod2-d3dbsp-format.md`). Built on [`D3dBsp::parse`],
-//! which has already range-checked every index used here.
-//!
-//! The light grid (lumps 2, 3) goes in as stored (`MapWorld::light_grid`,
-//! sampled by [`crate::lightgrid`]). The collision AABB trees,
-//! edges, borders and the leaf brush trees are `crate::collision`'s, which
-//! traces the world in place of the terrain partitions here
-//! (`crate::collision::collision_world`). Lightmaps go in twice: as an RGB
-//! approximation, [`lightmap_rgb`], and as stored
-//! (`MapWorld::lightmap_basis`) for the shader path.
+//! A CoD2 `.d3dbsp` as the engine's neutral [`MapWorld`] (`docs/research/cod2-d3dbsp-format.md`).
+//! [`D3dBsp::parse`] has range-checked every index used here. The light grid (lumps 2, 3) goes in
+//! as stored, sampled by [`crate::lightgrid`]. `crate::collision` traces the world in place of the
+//! terrain partitions here. Lightmaps go in twice: as an RGB approximation, [`lightmap_rgb`], and
+//! as stored (`MapWorld::lightmap_basis`) for the shader path.
 
 use std::collections::HashMap;
 
@@ -30,7 +22,6 @@ pub fn from_bytes(data: &[u8]) -> Result<MapWorld> {
     Ok(from_bsp(&D3dBsp::parse(data)?))
 }
 
-/// A parsed map as a [`MapWorld`].
 pub fn from_bsp(b: &D3dBsp) -> MapWorld {
     from_bsp_with(b, true)
 }
@@ -339,11 +330,9 @@ impl<'a> TreePartitions<'a> {
     }
 }
 
-/// Lumps 29, 31 and 33 as [`TerrainPart`]s, one per partition, with their
-/// own vertex and index lists. A partition's material is the first lump-34
-/// tree leaf's that names it (0 for one no tree names). Each triangle is
-/// wound so that `cross(c - a, b - a)`, the plane the terrain clip builds,
-/// faces along the record's plane.
+/// Lumps 29, 31 and 33 as [`TerrainPart`]s. A partition's material is the first lump-34 tree leaf's
+/// that names it (0 for none). Each triangle is wound so that `cross(c - a, b - a)`, the plane the
+/// terrain clip builds, faces along the record's plane.
 fn collision_terrain(b: &D3dBsp) -> (Vec<[f32; 3]>, Vec<u16>, Vec<TerrainPart>) {
     let mut material = vec![None; b.coll_partitions.len()];
     for n in b.coll_aabb_trees.iter().filter(|n| n.child_count == 0) {
@@ -466,10 +455,9 @@ pub fn sun_light(entities: &str) -> SunLight {
     }
 }
 
-/// The fog a map's own script sets: the first `setExpFog(density, r, g, b,
-/// time)` or `setCullFog(near, far, r, g, b, time)` in `maps/mp/<map>.gsc`
-/// outside comments, as the fog configstring would carry it (exp fog's
-/// near and far unused). What fly mode, which runs no script, draws with.
+/// The fog a map's own script sets, which fly mode draws with: the first
+/// `setExpFog(density, r, g, b, time)` or `setCullFog(near, far, r, g, b, time)` in
+/// `maps/mp/<map>.gsc` outside comments.
 pub fn script_fog(gsc: &str) -> Option<FogParams> {
     let code = vcod_common::text::strip_comments(gsc);
     let lower = code.to_ascii_lowercase();
@@ -519,12 +507,9 @@ pub fn script_fog(gsc: &str) -> Option<FogParams> {
     })
 }
 
-/// The sun colour the fixed-function lightmap path adds per texel:
-/// worldspawn's `(sunlight - ambient) * (1 - diffuseFraction)` times
-/// `suncolor` scaled to a largest component of 1 (`R_ParseSunLight` mac
-/// 0xe22e4, `R_InterpretSunLightParseParamsIntoLights` mac 0xe25de;
-/// `diffuseFraction` defaults to 0.5, an `ambient` over 2 is read as 0-255
-/// and scaled by 4/255).
+/// What the fixed-function lightmap path adds per texel:
+/// `(sunlight - ambient) * (1 - diffuseFraction)` in `suncolor` (`R_ParseSunLight` mac 0xe22e4,
+/// `R_InterpretSunLightParseParamsIntoLights` mac 0xe25de). An `ambient` over 2 is scaled by 4/255.
 pub fn sun_colour(entities: &str) -> [f32; 3] {
     let world = vcod_common::bsp::entity_blocks(entities)
         .into_iter()
@@ -560,13 +545,9 @@ pub fn sun_colour(entities: &str) -> [f32; 3] {
     norm.map(|c| c * scale)
 }
 
-/// One lump-1 page as the 512x512 RGB page the CoD1 renderer takes. This is
-/// retail's own fallback, the fixed-function path's page build (`r_rendererInUse`
-/// 2, `R_LoadWorldInternal` mac 0xe4fa0): channel `k` is byte 0 of
-/// coefficient image `k`'s texel plus `sun[k]` times the sun image at twice
-/// the coordinates, `floor((c + sun * v) * 0.5 + 0.5)` clamped to 255. That
-/// halves the light as CoD1's pages are stored (the overbright doubles it
-/// back). The shader path's per-normal basis weights are not modelled.
+/// One lump-1 page as CoD1's 512x512 RGB page, the way retail's fixed-function path builds it
+/// (`r_rendererInUse` 2, `R_LoadWorldInternal` mac 0xe4fa0), which halves the light as CoD1's pages
+/// are stored. The per-normal basis weights are not modelled.
 pub fn lightmap_rgb(page: &LightmapPage, sun: [f32; 3]) -> Vec<u8> {
     const S: usize = LightmapPage::SUN_SIZE;
     debug_assert_eq!(LightmapPage::RGBA_SIZE, LIGHTMAP_SIZE);
@@ -618,8 +599,7 @@ mod tests {
         }
     }
 
-    /// On every triangle of mp_toujane whose three vertices lump 29 names,
-    /// the solved corners land on them. Needs `COD2_DIR`.
+    /// Needs `COD2_DIR`.
     #[test]
     fn solved_corners_match_toujane_verts() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

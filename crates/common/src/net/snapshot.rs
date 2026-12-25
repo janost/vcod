@@ -22,9 +22,8 @@ pub use super::msg::{
 /// `PACKET_BACKUP`.
 const RING_CAP: usize = 32;
 
-/// One frame. `E` holds an entity and `C` the roster: owned where a client
-/// parses them, shared where a server sends one frame's states to every
-/// client ([`SentSnapshot`]).
+/// One frame. `E` holds an entity and `C` the roster: owned in a client, shared where a server
+/// sends one frame's states to every client ([`SentSnapshot`]).
 #[derive(Clone, Debug)]
 pub struct Snapshot<E = EntityState, C = BTreeMap<u32, ClientState>> {
     pub server_time: Msec,
@@ -148,9 +147,8 @@ impl SnapshotRing {
     ) -> anyhow::Result<&Snapshot> {
         let server_time = Msec::from_raw(r.read_long());
         let delta_byte = r.read_byte();
-        // 0 means uncompressed; otherwise the base is this many messages back,
-        // in retail's wrapping `int` (CoDMP.exe 0x415c36): a demo's sequence
-        // is any word.
+        // 0 means uncompressed; else the base is this many messages back, in retail's wrapping
+        // `int` (CoDMP.exe 0x415c36).
         let delta_num = if delta_byte == 0 {
             -1
         } else {
@@ -204,15 +202,13 @@ impl SnapshotRing {
         }
     }
 
-    /// `(a, b)` with `a.server_time <= t < b.server_time` and nothing valid
-    /// between. Outside the buffered range, the nearest valid frame as both,
-    /// so a snapshot arriving late holds the scene rather than emptying it.
-    /// `None` only with no valid frame.
+    /// `(a, b)` with `a.server_time <= t < b.server_time`. Outside the buffered range the nearest
+    /// valid frame comes twice, so a late snapshot holds the scene. `None` only with no valid
+    /// frame.
     pub fn two_for_time(&self, t: i32) -> Option<(&Snapshot, &Snapshot)> {
         let t = Msec::from_raw(t);
-        // One scan for what a stable sort by time and its windows would
-        // pick: among equal times the first slot is the lower end of a
-        // pair and the last slot the upper.
+        // As a stable sort by time would pick: among equal times the first slot is a pair's lower
+        // end, the last slot its upper.
         let (mut first, mut last): (Option<&Snapshot>, Option<&Snapshot>) = (None, None);
         let (mut below, mut above): (Option<&Snapshot>, Option<&Snapshot>) = (None, None);
         for s in self.slots.iter().flatten().filter(|s| s.valid) {
@@ -241,9 +237,8 @@ impl SnapshotRing {
     }
 }
 
-/// `CL_ParsePacketEntities`. Ascending numbers, `ENTITYNUM_NONE` terminates.
-/// An entity absent from the base frame deltas from its baseline; base-frame
-/// entities not mentioned carry forward.
+/// `CL_ParsePacketEntities`: ascending numbers up to `ENTITYNUM_NONE`. An entity absent from the
+/// base frame deltas from its baseline; one not mentioned carries forward.
 fn parse_packet_entities(
     r: &mut MsgReader,
     p: &Cod1Wire,
@@ -288,11 +283,9 @@ fn parse_packet_entities(
     new
 }
 
-/// The clientState stream: repeated `[1 bit][CLIENTNUM_BITS index][delta]`, a 0 bit
-/// terminates (`SV_WriteSnapshotToClient` 0x808e1fd;
-/// docs/research/clientstate-wire-format.md). Unmentioned clients carry
-/// forward; a removed delta drops the client. On an uncompressed frame the
-/// caller passes no oldframe, so the roster restarts from null.
+/// Repeated `[1 bit][CLIENTNUM_BITS index][delta]` up to a 0 bit (`SV_WriteSnapshotToClient`
+/// 0x808e1fd; docs/research/clientstate-wire-format.md). Unmentioned clients carry forward; an
+/// uncompressed frame has no oldframe, so its roster starts empty.
 fn parse_clients(
     r: &mut MsgReader,
     p: &Cod1Wire,
@@ -318,9 +311,8 @@ fn parse_clients(
     new
 }
 
-/// `SV_WriteSnapshotToClient`. `from` is the base frame the client acked, or
-/// `None` for an uncompressed frame. No areamask on CoD 1.1: the header goes
-/// straight into the playerstate delta (docs/protocol-1.1.md, divergence 6).
+/// `SV_WriteSnapshotToClient`; `from` is `None` for an uncompressed frame. CoD 1.1 has no areamask:
+/// the header runs straight into the playerstate delta (docs/protocol-1.1.md, divergence 6).
 pub fn write<E: Borrow<EntityState>, C: Borrow<BTreeMap<u32, ClientState>>>(
     w: &mut MsgWriter,
     p: &Cod1Wire,
@@ -335,9 +327,7 @@ pub fn write<E: Borrow<EntityState>, C: Borrow<BTreeMap<u32, ClientState>>>(
     let delta_byte = match from {
         Some(base) => {
             let back = to.message_num.wrapping_sub(base.message_num);
-            // The offset has to fit the wire byte and can't be 0 (that reads
-            // as "uncompressed"); the server caller already filters this, but
-            // the invariant belongs on the public API, not just its one caller.
+            // The offset has to fit the wire byte, and 0 reads as "uncompressed".
             debug_assert!(
                 (1..=255).contains(&back),
                 "delta offset {back} out of the u8 wire range (to {}, base {})",
@@ -391,10 +381,9 @@ pub fn write<E: Borrow<EntityState>, C: Borrow<BTreeMap<u32, ClientState>>>(
     w.write_bits(0, 1);
 }
 
-/// `SV_EmitPacketEntities`. Ascending numbers, `ENTITYNUM_NONE` terminates.
-/// An entity unchanged from the base frame is omitted and the reader carries
-/// it forward; one absent from the base is always written, even unchanged
-/// from its baseline, or the reader never learns it exists.
+/// `SV_EmitPacketEntities`: ascending numbers up to `ENTITYNUM_NONE`. An unchanged entity is
+/// omitted; one absent from the base is written even when equal to its baseline, or the reader
+/// never learns it exists.
 fn write_packet_entities<E: Borrow<EntityState>>(
     w: &mut MsgWriter,
     p: &Cod1Wire,
@@ -408,11 +397,7 @@ fn write_packet_entities<E: Borrow<EntityState>>(
 
     let nums: BTreeSet<u32> = base.keys().chain(to.keys()).copied().collect();
     for num in nums {
-        // A number at or past ENTITYNUM_WORLD is either the reserved world
-        // slot or indistinguishable on the wire from the packet-entities
-        // terminator: the former is never a legitimate dynamic entity, and
-        // the latter would truncate the stream mid-run and desync every
-        // entity read after it, silently.
+        // 1022 is the world, 1023 the terminator: either would cut the stream short for the reader.
         debug_assert!(
             num < ENTITYNUM_WORLD,
             "entity {num} not below ENTITYNUM_WORLD"
@@ -420,9 +405,7 @@ fn write_packet_entities<E: Borrow<EntityState>>(
         let old = base.get(&num).map(E::borrow);
         let new = to.get(&num).map(E::borrow);
         match (old, new) {
-            // Compare fields only, not the whole EntityState: `number` is not
-            // meaningful in `o` unless it came off the same construction path
-            // as `n`, and retail's own unchanged test is `lc == 0` over fields.
+            // Fields only, as retail's own test is `lc == 0`; `number` need not be set in `o`.
             (Some(o), Some(n)) if o.fields == n.fields => continue,
             (Some(o), Some(n)) => {
                 w.write_bits(num as i32, GENTITYNUM_BITS as i32);
@@ -749,8 +732,6 @@ pub(crate) mod tests {
         assert_eq!(held(999), 200);
     }
 
-    /// Frames that share a time pair up as a stable sort of the ring by
-    /// time pairs them: the scan picks the same slots.
     #[test]
     fn two_for_time_picks_tied_frames_as_the_sort_did() {
         let mut ring = SnapshotRing::new();
@@ -796,12 +777,8 @@ pub(crate) mod tests {
         );
     }
 
-    /// Replay the committed snapshot capture through a `SnapshotRing` the way
-    /// `NetClient::handle_message` does. snapshots.bin is a run of
-    /// `[u32 message_num][u32 len][len bytes]`, each `[u32 reliableAck][huffman
-    /// block]` like gamestate.bin; baselines come from the gamestate fixture of
-    /// the same map. A wrong header framing desyncs the delta and overruns the
-    /// reader.
+    /// A run of `[u32 message_num][u32 len][len bytes]`, each `[u32 reliableAck][huffman block]`;
+    /// the baselines come from the same map's gamestate fixture.
     #[test]
     fn parses_captured_snapshot_run() {
         use crate::net::gamestate;
@@ -880,16 +857,12 @@ pub(crate) mod tests {
                             max_clients = max_clients.max(s.clients.len());
                             let o = s.ps.origin(p);
                             assert!(o.iter().all(|c| c.abs() < 65536.0), "origin {o:?}");
-                            // The doc's worked example: block 1 carries
-                            // stats[3] = 63 ("no teammate") and stats[5] = 1,
-                            // and this spectator has no ammo at all
-                            // (docs/protocol-1.1.md, "A decoded frame").
+                            // The worked example of docs/protocol-1.1.md, "A decoded frame":
+                            // stats[3] = 63 is "no teammate".
                             assert_eq!(s.ps.arrays.stats, [0, 0, 0, 63, 0, 1]);
                             assert!(s.ps.arrays.ammo.iter().all(|&v| v == 0));
                             assert!(s.ps.arrays.ammoclip.iter().all(|&v| v == 0));
-                            // A spectator carries none of these, which is what
-                            // the server's own spectator wire rests on
-                            // (`ClientSim::to_wire`, crates/server).
+                            // The server's own spectator wire rests on this (`ClientSim::to_wire`).
                             for f in [
                                 "viewHeightCurrent",
                                 "viewHeightTarget",
@@ -993,10 +966,6 @@ pub(crate) mod tests {
         assert!(ring.two_for_time(0).is_none());
     }
 
-    /// A `serverTime` at either end of `int` decodes and re-encodes byte
-    /// for byte. Two frames across the wrap are 50 ms apart by
-    /// [`Msec::since`], and [`SnapshotRing::two_for_time`] orders them by
-    /// the plain signed compare the cgame makes.
     #[test]
     fn server_time_at_the_ends_of_int_round_trips() {
         let p = &PROTOCOL_V1;
@@ -1034,10 +1003,6 @@ pub(crate) mod tests {
         assert_eq!((a.message_num, b.message_num), (2, 1));
     }
 
-    /// Three frames through one ring: a join, a shortening rename plus a
-    /// second join, then a disconnect with a surviving client whose team
-    /// clears to zero. Entries go out as full states from null, so every
-    /// frame decodes standalone.
     #[test]
     fn written_snapshot_client_lifecycle_round_trips() {
         let p = &PROTOCOL_V1;
@@ -1096,11 +1061,8 @@ pub(crate) mod tests {
         assert!(!r.is_overflowed());
         assert_eq!(r.bits_read(), bits);
 
-        // Frame C: client 0 leaves by omission. An uncompressed frame
-        // restarts the reader's roster, so no removal bit exists; the
-        // survivor is re-sent as a full state from null with its team cleared
-        // back to zero, and that field must decode as zero rather than the
-        // roster carry-forward a non-null resolve would produce.
+        // Client 0 leaves by omission: an uncompressed frame restarts the reader's roster. The
+        // survivor's cleared team must read zero, not the old value.
         let mut eve_cleared = ClientState::named(p, 3, 1, "eve");
         let ti = ClientState::field_index(p, "team").unwrap();
         eve_cleared.fields[ti] = 0;
@@ -1126,8 +1088,6 @@ pub(crate) mod tests {
         assert_eq!(r.bits_read(), bits);
     }
 
-    /// A delta frame's roster: an unchanged client is omitted, a changed one
-    /// deltas against the base entry, a departed one gets the removal bit.
     #[test]
     fn delta_roster_omits_unchanged_and_removes_departed() {
         let p = &PROTOCOL_V1;
@@ -1181,8 +1141,6 @@ pub(crate) mod tests {
         assert_eq!(got.clients[&3], to.clients[&3], "new client from null");
     }
 
-    /// The four packet-entity cases: new-from-baseline, changed, unchanged
-    /// (omitted, carried forward), removed.
     #[test]
     fn delta_entities_cover_new_changed_unchanged_and_removed() {
         let p = &PROTOCOL_V1;
@@ -1208,9 +1166,8 @@ pub(crate) mod tests {
             ..Default::default()
         };
         base.entities.insert(4, ent(400)); // unchanged
-        // Changed, with a second field (o1: 42 -> 0) that only the correct
-        // base (the base-frame entity, not the unrelated baseline/null) makes
-        // `lc` reach far enough to write.
+        // The second field (o1: 42 -> 0) is written only when the delta runs against the base
+        // frame's entity.
         let mut e5 = ent(500);
         e5.fields[o1] = 42;
         base.entities.insert(5, e5);
@@ -1262,13 +1219,8 @@ pub(crate) mod tests {
         assert!(!r.is_overflowed());
         assert_eq!(r.bits_read(), bits);
 
-        // Identical frames must emit nothing but the terminator: an entity
-        // unchanged from the base is omitted, not re-sent as a no-delta entry.
-        // Compared against a reference writer that only writes the
-        // terminator, not a literal bit count: a fresh MsgWriter rounds
-        // bits_written() up to the next byte on a pure-bits write (out.len()
-        // pre-allocates a byte at each 8-bit boundary), so GENTITYNUM_BITS
-        // itself is not what a correct call reports.
+        // Against a writer of the terminator alone, not a bit count: bits_written() rounds a
+        // pure-bits write up to the next byte.
         let mut w2 = MsgWriter::new(&h);
         write_packet_entities(&mut w2, p, Some(&base.entities), &base.entities, &baselines);
         let mut w_ref = MsgWriter::new(&h);
@@ -1280,12 +1232,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// A number at or past ENTITYNUM_WORLD is either the reserved world slot
-    /// or indistinguishable on the wire from the terminator; unguarded, the
-    /// latter truncates the packet-entity stream mid-run and every entity
-    /// after it silently vanishes rather than erroring (`{32, 1022, 1023,
-    /// 1055}` parses back as `[32]`). The debug_assert! turns that into a
-    /// loud test failure instead.
     #[test]
     #[should_panic(expected = "not below ENTITYNUM_WORLD")]
     fn write_packet_entities_rejects_a_number_at_entitynum_world() {
@@ -1312,9 +1258,6 @@ pub(crate) mod tests {
         write_packet_entities(&mut w, p, None, &to, &HashMap::new());
     }
 
-    /// The caller (`server.rs`) already filters the base to a 1..=255 offset
-    /// from the frame it sends, but `write` is the public API and shouldn't
-    /// rely on being the only caller to keep that filter correct.
     #[test]
     #[should_panic(expected = "out of the u8 wire range")]
     fn write_rejects_a_zero_delta_offset() {
@@ -1337,9 +1280,6 @@ pub(crate) mod tests {
         write(&mut w, p, Some(&base), &to, &HashMap::new());
     }
 
-    /// Testing layer 2 from the design doc: parse a committed capture
-    /// snapshot to full state, rebuild it uncompressed with our writers from
-    /// null, parse again, and hold the result against retail's bytes.
     #[test]
     fn reencoded_capture_snapshot_round_trips() {
         use crate::net::gamestate;
@@ -1465,9 +1405,8 @@ pub(crate) mod tests {
                         let end_bits = r.bits_read();
                         each(&snap);
 
-                        // Both cursors interleave bits and bytes the same way,
-                        // and the terminator's unused high bits are zero on
-                        // both sides, so the span compares as whole bytes.
+                        // The terminator's unused high bits are zero on both sides, so the span
+                        // compares as whole bytes.
                         let original = r.plain()[start_bits / 8..end_bits.div_ceil(8)].to_vec();
 
                         let base = if snap.delta_num > 0 {
@@ -1499,38 +1438,8 @@ pub(crate) mod tests {
         (checked, delta_frames)
     }
 
-    /// Every captured retail frame re-encodes to the identical byte string,
-    /// the bar `writer_reproduces_the_captured_gamestate_byte_for_byte` sets
-    /// for the gamestate.
-    ///
-    /// Two captured runs. `snapshots.bin` is the first 24 messages of a
-    /// connection, every frame uncompressed: the server has no acked frame to
-    /// delta against yet, so that run pins nothing about deltas.
-    /// `snapshots-delta.bin` is 400 messages off the retail 1.1d dedicated
-    /// server on mp_carentan, past the point where the client's acks start
-    /// arriving, so every frame but the first is a delta.
-    ///
-    /// What the two runs actually pin, since a capture only exercises the
-    /// arms its own contents reach: the header, the playerState scalar delta
-    /// (`lc`, the change bits, the integral/full float path selection), the
-    /// omission of an entity unchanged from the base frame, an entity delta
-    /// taken against its gamestate baseline, and the roster's uncompressed
-    /// arm, a client written full from null, plus its terminator. What
-    /// they do not: an entity delta against a base-frame entity, the removal
-    /// bit, and the roster's delta-against-a-base-entry arm. Both captures
-    /// are of a lone spectator on a map whose twelve entities never move, so
-    /// no entity ever differs from its base and the roster never changes.
-    /// Those arms are covered by round trip against scripted moving entities,
-    /// not here.
-    ///
-    /// The playerState array blocks are pinned unevenly. Blocks 1 to 3 are
-    /// re-derived: the writer computes block 1's gate and 6-bit mask, block
-    /// 2's group gate and block 3's four sub-gates from what differs against
-    /// the base, so this gate checks that predicate against the masks retail
-    /// actually sent. Blocks 4 and 5 are still replayed as a tape of
-    /// primitives, so there they are pinned only as far as their bit widths
-    /// reach: a wrong width would misalign everything after it, a wrong
-    /// reading of a mask would not.
+    /// The captures hold a lone spectator, so no entity delta against a base frame, no removal and
+    /// no roster delta: the round-trip tests cover those.
     #[test]
     fn writer_reproduces_the_captured_snapshots_byte_for_byte() {
         let (connect, delta) = regate("net/gamestate.bin", "net/snapshots.bin");
@@ -1540,9 +1449,7 @@ pub(crate) mod tests {
             "the connect-time capture changed"
         );
 
-        // Floors, not bounds: a refreshed capture may be longer, but one that
-        // shrank back to connect-time frames would pin nothing about deltas
-        // while staying green.
+        // Floors: a capture that shrank back to connect-time frames would say nothing about deltas.
         let (steady, delta_frames) = regate("net/gamestate-delta.bin", "net/snapshots-delta.bin");
         assert_eq!(
             steady, 400,
@@ -1554,14 +1461,8 @@ pub(crate) mod tests {
         );
     }
 
-    /// The 1.5 pair: `tools/run_server.sh` with `COD_VERSION=1.5` on
-    /// mp_carentan dm, an axis probe joined first, then this capture's
-    /// allies probe (`--probe-team allies --save-snapshots --capture-tag
-    /// 1.5`), both spawned and standing once their menus are answered.
-    /// Parsed with `pm_flags` left raw,
-    /// every frame re-encodes byte for byte through protocol 6's tables,
-    /// which pins the 21-bit width; parsed as protocol 6 proper, the own
-    /// view lands on 1.1's bit.
+    /// Retail 1.5 on mp_carentan dm: an allies probe beside an axis one. With `pm_flags` left raw
+    /// the frames pin the 21-bit width.
     #[test]
     fn protocol_6_capture_reencodes_and_maps_pm_flags() {
         use crate::net::flags::{
@@ -1615,14 +1516,8 @@ pub(crate) mod tests {
         assert_eq!(mapped[spawn], PMF_OWN_VIEW);
     }
 
-    /// The United Offensive pair: `COD_VERSION=uo tools/run_server.sh`
-    /// on mp_cassino dm, an axis probe running the combat script
-    /// (`--probe-team axis --save-combat`), then this capture's spectator
-    /// (`--probe-team spectator --probe-follow --save-snapshots
-    /// --capture-tag uo`), which follows the axis player for stretches.
-    /// The UO events captures (`client-probes/probe_uofx.gsc`: a kar98k, a
-    /// flamethrower, the artillery binoculars, a smoke grenade and a bipod
-    /// mg34, each beside a following spectator) re-encode byte for byte.
+    /// `client-probes/probe_uofx.gsc`: a kar98k, a flamethrower, the artillery binoculars, a smoke
+    /// grenade and a bipod mg34, each beside a following spectator.
     #[test]
     fn the_uo_events_capture_reencodes() {
         use crate::net::protocol::PROTOCOL_V22;
@@ -1632,10 +1527,8 @@ pub(crate) mod tests {
             eflags_to_v1: |f| f,
             ..PROTOCOL_V22
         };
-        // The flame pair's frame 523, where the follow lands, sends a
-        // `delta_angles[1]` that differs from its base only above 16 bits,
-        // and the smoke pair's grenade an `eFlags` whose 24 wire bits are 0
-        // (`msg::above_width`).
+        // The flame pair sends a `delta_angles[1]` that differs from its base only above 16 bits,
+        // the smoke pair's grenade an `eFlags` whose 24 wire bits are 0 (`msg::above_width`).
         for tag in [
             "uo-quake",
             "uo-flame",
@@ -1657,11 +1550,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// Every frame re-encodes byte for byte through protocol 22's tables
-    /// with the flag maps left raw: the vehicle table and its select bit,
-    /// the 16-bit angles, the 6-bit HUD count and the grown playerState.
-    /// Parsed as protocol 22 proper, the follow lands on 1.1's bit and the
-    /// bullet impacts on `EV_UO_BULLET_HIT`.
+    /// An mp_cassino spectator that follows the axis player for stretches. The flag maps are left
+    /// raw for the re-encoding.
     #[test]
     fn protocol_22_capture_reencodes_and_maps() {
         use crate::net::event_ids::EV_UO_BULLET_HIT;
@@ -1735,9 +1625,7 @@ pub(crate) mod tests {
         assert!(ring_events.contains(&EV_UO_BULLET_HIT), "{ring_events:?}");
     }
 
-    /// The driven tank and jeep captures (docs/research/coduo-diff.md 18)
-    /// re-encode byte for byte, the vehicle table carrying every frame the
-    /// vehicle moved in.
+    /// The driven tank and jeep captures (docs/research/coduo-diff.md 18).
     #[test]
     fn uo_vehicle_captures_reencode() {
         use crate::net::flags::ET_VEHICLE_V22;

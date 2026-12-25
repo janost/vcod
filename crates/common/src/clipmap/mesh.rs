@@ -136,11 +136,9 @@ impl Cx<'_> {
         Some(self.map.partitions[p])
     }
 
-    /// `CM_CullBox` (0x08055404): the sweep's box against the node's,
-    /// on the axes and, unless the sweep is short against its box, the
-    /// three cross axes of the sweep. The 1.7 client's (`iw3mp.exe`
-    /// 0x4efb10) stores each bound before its compare (cod4-collision.md 3);
-    /// the server's trace walk keeps more ([`Self::cull_box_server`]).
+    /// `CM_CullBox` (0x08055404): the sweep's box against the node's, on the axes and, for a long
+    /// sweep, the three cross axes. The 1.7 client's (`iw3mp.exe` 0x4efb10) stores each bound
+    /// (cod4-collision.md 3), the server's keeps more ([`Self::cull_box_server`]).
     pub(super) fn cull_box(&self, origin: Vec3, half: Vec3) -> bool {
         let sw = &self.sw;
         if sw.floats == super::TraceFloats::Cod4Server {
@@ -170,14 +168,9 @@ impl Cx<'_> {
             || sum(e.y, ha.x, e.x, ha.y) < f64::from(cross(hd.x, d.y, hd.y, d.x).abs())
     }
 
-    /// `cod4_lnxded`'s cull, inlined at the head of the AABB trace walk
-    /// (0x811673a..0x8116937) and the position walk (0x811546a..0x8115644,
-    /// `still`): `mid - origin` and `half + half_box` kept, each `|d|` and
-    /// cross product stored before its compare. The trace walk stores `d.z`
-    /// for its cross products and `e.y` for its third sum, the position walk
-    /// `e.y` for its first and third. A position test's sweep is the
-    /// set-up's residue, `end + off` less the stored `start + off`, so its
-    /// cross axes can cull too (cod4-collision.md 2, 3.3).
+    /// `cod4_lnxded`'s cull, inlined in the AABB trace walk (0x811673a..0x8116937) and the position
+    /// walk (0x811546a..0x8115644, `still`), each with its own stores (cod4-collision.md 2, 3.3). A
+    /// position test's sweep is the set-up's rounding residue, so its cross axes can cull too.
     pub(super) fn cull_box_server(&self, origin: Vec3, half: Vec3, still: bool) -> bool {
         let sw = &self.sw;
         let k = f64::from;
@@ -239,10 +232,9 @@ impl Cx<'_> {
         }
     }
 
-    /// `CM_TraceCapsuleThroughTriangle` (0x08056490): the sphere `oz` below
-    /// the capsule's centre against the face, then, off the face, its
-    /// edges and vertices. A downward face is met by the upper sphere too
-    /// (`-oz`).
+    /// `CM_TraceCapsuleThroughTriangle` (0x08056490): the sphere `oz` below the capsule's centre
+    /// against the face, then its edges and vertices. A downward face is met by the upper sphere
+    /// too (`-oz`).
     fn capsule_tri(&mut self, i: usize, oz: f32, tr: &mut ClipTrace) {
         let t = &self.map.tris[i];
         let n = tri_normal(t);
@@ -408,11 +400,9 @@ impl Cx<'_> {
         }
     }
 
-    /// `CM_TraceCapsuleThroughBorder` (0x08057046): a sideways capsule
-    /// against the vertical wall along a terrain partition's outer edge,
-    /// its two ends rounded. A wall top that passes beside the capsule's
-    /// straight part is let through; 1.7 meets it with an end sphere
-    /// (`mesh4`, cod4-collision.md 2).
+    /// `CM_TraceCapsuleThroughBorder` (0x08057046): the vertical wall along a terrain partition's
+    /// outer edge, its ends rounded. A wall top beside the capsule's straight part is let through;
+    /// 1.7 meets it with an end sphere (`mesh4`, cod4-collision.md 2).
     pub(super) fn capsule_border(&self, b: &CollBorder, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let ab = [b.dist_eq[0], b.dist_eq[1]];

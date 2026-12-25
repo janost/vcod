@@ -1,12 +1,6 @@
-//! CoD2 1.3's wire descriptor [`Cod2Wire`], protocol 118
-//! (docs/research/cod2-protocol.md; the per-field choices are section 13):
-//! its [`Transport`] (version, codec, netchan, the stock iwd names), the
-//! netfield tables, the configstring layout, `ET_EVENTS` and the HUD
-//! block. CoD2 keeps its own numbering ([`super::events`],
-//! [`super::flags`]). [`Cod2Wire::as_cod1_shim`] is the same wire as a
-//! CoD1 descriptor with identity maps, for the server code that still
-//! takes a `Cod1Wire`: `Defs::COD2` and the `EntityState` CoD2's entities
-//! sit in, built in CoD2's numbers, until the engine takes `EntityState2`.
+//! CoD2 1.3's wire descriptor [`Cod2Wire`], protocol 118 (docs/research/cod2-protocol.md; the
+//! per-field choices are section 13). CoD2 keeps its own numbering ([`super::events`],
+//! [`super::flags`]).
 
 use vcod_common::game::Game;
 use vcod_common::net::cod1::{CsField, EsField, PsField};
@@ -20,10 +14,9 @@ use super::delta::{HUD_FIELDS, MAX_HUDELEMS};
 use super::fields::{CLIENT_STATE_FIELDS, ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};
 use super::ops::{MAX_CONFIGSTRINGS, PROTOCOL};
 
-/// The configstring blocks of section 6. A block `G_FindConfigstringIndex`
-/// or `G_ModelIndex` fills starts one past its base (models at 335, live);
-/// the ones the precache builtins fill start at the base (status icons at
-/// 23, menus at 1246, live).
+/// The configstring blocks of section 6. A block `G_FindConfigstringIndex` or `G_ModelIndex` fills
+/// starts one past its base (models at 335); the ones the precache builtins fill start at the base
+/// (status icons at 23, menus at 1246).
 pub const CS_LAYOUT_118: CsLayout = CsLayout {
     ranges: [
         (23, 30),     // StatusIcon, GScr_PrecacheStatusIcon 0x81134dc
@@ -118,17 +111,13 @@ pub const PROTOCOL_118: Cod2Wire = Cod2Wire {
     // SV_MapRestart 0x808be3e: `B` when `G_GetSavePersist` is 0, else `n`.
     map_restart_command: "B",
     usercmd_weapon_bits: 7,
-    // INFERRED: the 7-bit `weapon` fields and CS 8's 33 hex digits (132
-    // items) leave room for 128 weapon rows.
+    // Not measured: the 7-bit `weapon` fields and CS 8's 33 hex digits (132 items) leave room for
+    // 128 rows.
     max_weapons: 128,
 };
 
-/// [`PROTOCOL_118`] dressed as a CoD1 descriptor, for the server code that
-/// still takes a `Cod1Wire` (vcod-server's `Defs::COD2`, and the
-/// `EntityState` its CoD2 entities, built in CoD2's numbers, sit in until
-/// the engine takes `EntityState2`): 118's tables and layout, identity
-/// numbering maps,
-/// and nothing for what only CoD1 reads (cursor hints, `pure_dlls`,
+/// [`PROTOCOL_118`] as a CoD1 descriptor with identity maps, for server code that keeps CoD2
+/// entities in CoD1's `EntityState`. What only CoD1 reads is empty (cursor hints, `pure_dlls`,
 /// vehicle tables, `^8`/`^9`).
 static COD1_SHIM_118: Cod1Wire = Cod1Wire {
     transport: TRANSPORT_118,
@@ -169,10 +158,7 @@ impl Cod2Wire {
         (etype > self.et_events).then(|| etype - self.et_events)
     }
 
-    /// This descriptor as a [`Cod1Wire`] with identity maps
-    /// ([`COD1_SHIM_118`]): for code that holds CoD2 entities in CoD1's
-    /// `EntityState` over 118's tables. Drop a caller once it builds
-    /// [`super::EntityState2`] itself.
+    /// [`COD1_SHIM_118`]. Drop a caller once it builds [`super::EntityState2`] itself.
     pub const fn as_cod1_shim(&self) -> &'static Cod1Wire {
         &COD1_SHIM_118
     }
@@ -238,8 +224,7 @@ pub fn shader_slot(index: i32) -> Option<usize> {
 mod tests {
     use super::*;
 
-    /// The shim's slots are 118's tables', by the names CoD1's enums give:
-    /// CoD2 lacks some of them, and spells `_union.scale` `scale`.
+    /// CoD2 lacks some of the names CoD1's enums give, and spells `_union.scale` `scale`.
     #[test]
     fn the_shim_s_slots_match_118_s_tables() {
         use vcod_common::net::msg::{ClientState, EntityState, PlayerState};

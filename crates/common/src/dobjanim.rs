@@ -1,10 +1,7 @@
-//! `DObjCalcAnim`'s walk of a DObj's anim tree and its folds, as CoD2 1.3
-//! (`cod2_lnxded` 0x80bfc04) and 1.7 (`cod4_lnxded` 0x81b2578, `iw3mp.exe`
-//! 0x5872c0) run it: each leaf adds its clip's keys into the bones, and a
-//! node of two or more live children folds their sums
-//! (cod2-player-anims.md 11, cod4-player-anims.md 11). Each game brings its
-//! arithmetic and its leaf sampler ([`Calc`]); the walk, the sum orders and
-//! the store points of the folds are the same in all three binaries.
+//! `DObjCalcAnim`'s walk of a DObj's anim tree and its folds, as CoD2 1.3 (`cod2_lnxded` 0x80bfc04)
+//! and 1.7 (`cod4_lnxded` 0x81b2578, `iw3mp.exe` 0x5872c0) run it (cod2-player-anims.md 11,
+//! cod4-player-anims.md 11): the walk, the sum orders and the store points are the same in all
+//! three. Each game brings its arithmetic and its leaf sampler ([`Calc`]).
 
 use std::ops::{Add, Div, Mul, Sub};
 
@@ -36,7 +33,6 @@ pub trait Calc: Copy {
     /// A factor the folds pass on: `cod2_lnxded` and `iw3mp.exe` store it
     /// and load it back, `cod4_lnxded` keeps it on the stack.
     fn pass(self, v: Self::V) -> Self::V;
-    /// `v`, as [`Self::pass`] left it, is zero.
     fn is_zero(self, v: Self::V) -> bool;
     /// One leaf's sums: `clip` at node time `t`, times `w`, added into
     /// `mats` through `remap` (the clip's bone to the DObj's), the bones
@@ -76,10 +72,8 @@ impl<C> Tree<'_, C> {
     }
 }
 
-/// The walk from the root (weight 1, the bones cleared, its children's sums
-/// divided by their weight): the locals of `bones` bones and which a leaf
-/// reached. Only the bones `need` holds are summed and folded; each bone's
-/// words are its own.
+/// The walk from the root (weight 1, its children's sums divided by their weight): the locals of
+/// `bones` bones and which a leaf reached. Only the bones `need` holds are summed and folded.
 pub fn calc<C: Calc>(
     c: C,
     root: &Tree<C::Clip>,
@@ -166,12 +160,9 @@ pub fn divide<C: Calc>(c: C, mats: &mut [C::Mat], need: &[bool]) {
     }
 }
 
-/// `|q|^2` summed `((x^2 + y^2) + z^2) + w^2` on the stack and passed, and
-/// the `0x5f3759df` step off its stored bits with one Newton step (0.5 and
-/// 1.5 at `cod2_lnxded` 0x815042c, 0x8150428; `cod4_lnxded` 0x8209628,
-/// 0x820962c), its half and its result passed (`cod2_lnxded` 0x80c38e6,
-/// 0x80c34fe; `iw3mp.exe` 0x586f07, 0x586f2f, 0x586f51): `None` for a zero
-/// quat.
+/// The `0x5f3759df` root off `|q|^2`'s stored bits, one Newton step (0.5 and 1.5 at `cod2_lnxded`
+/// 0x815042c, 0x8150428; `cod4_lnxded` 0x8209628, 0x820962c), both passed (`cod2_lnxded` 0x80c38e6,
+/// 0x80c34fe; `iw3mp.exe` 0x586f07, 0x586f2f, 0x586f51). `None` for a zero quat.
 pub fn rsqrt<C: Calc>(c: C, q: [f32; 4]) -> Option<C::V> {
     let [x, y, z, w] = q.map(|v| c.ld(v));
     let s = c.pass(((x * x + y * y) + z * z) + w * w);

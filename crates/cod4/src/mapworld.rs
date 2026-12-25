@@ -59,11 +59,9 @@ pub fn secondary_light(a: [u8; 4], b: [u8; 4]) -> [f32; 3] {
     [0, 1, 2].map(|c| (f32::from(a[c]) + f32::from(b[c]) * w) / 255.0)
 }
 
-/// The pages of every lightmap's tiles: the basis form, which the CoD4
-/// lit sets read as `lm_*_sm3.hlsl` does (its first two coefficient
-/// images the secondary's halves `A` and `B` as stored, the third the flat
-/// light, the primary as the sun visibility), and the RGB form of the flat
-/// light.
+/// The lightmap tiles' pages in the basis form `lm_*_sm3.hlsl` reads (images 0 and 1 the
+/// secondary's halves `A` and `B` as stored, 2 the flat light, the primary the sun visibility), and
+/// the flat light's RGB form.
 fn pages(
     lightmaps: &[LightmapImages],
     tiles: &[Tile],
@@ -206,9 +204,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         })
         .collect();
 
-    // Each surface's vertices once: the span its triangles use (a
-    // surface's `vertexCount` reaches far past it), its indices rebased on
-    // the span and its lightmap coordinates moved into its tile's page.
+    // Only the span a surface's triangles use is copied: its `vertexCount` reaches far past it.
     let mut verts: Vec<DrawVert> = Vec::new();
     let mut tangents: Vec<[[f32; 3]; 2]> = Vec::new();
     let mut indices = map.indices.clone();
@@ -405,9 +401,8 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         });
     }
 
-    // The cells: each tree in preorder, an inner node holding no soups of
-    // its own (only a leaf's range is drawn), the cull groups after the
-    // map's own, one per static model a cell's trees list.
+    // An inner node holds no soups of its own: only a leaf's range is drawn. The static models'
+    // cull groups follow the map's own.
     let mut aabb_nodes = Vec::new();
     let mut cells = Vec::with_capacity(map.cells.len());
     let mut portals = Vec::new();
@@ -435,9 +430,8 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         })
         .collect();
 
-    // Static models: each placement's LODs as world-space soups, LOD 0's
-    // first, one cull group a placement over them all; the frame keeps one
-    // LOD's (`StaticLod`).
+    // Each placement's LODs as world-space soups, LOD 0's first, under one cull group; the frame
+    // keeps one LOD's (`StaticLod`).
     let mut smodel_group: Vec<Option<u32>> = vec![None; map.static_models.len()];
     let mut static_lods = Vec::new();
     for (i, sm) in map.static_models.iter().enumerate() {
@@ -682,11 +676,9 @@ pub fn block_centre(i: usize, count: usize) -> [f32; 2] {
     ]
 }
 
-/// The model lighting volume of `map`'s static models, model `i` in
-/// block `i` ([`block_centre`]): a ground lit model's packed colour, else
-/// the light grid at its lighting origin, a `needsTrace` corner kept only
-/// where `blocked` finds the line from the origin clear (cod4-world.md
-/// 3.2). `None` without a grid.
+/// Model `i` in block `i` ([`block_centre`]): a ground lit model's packed colour, else the light
+/// grid at its lighting origin, `blocked` tracing the `needsTrace` corners (cod4-world.md 3.2).
+/// `None` without a grid.
 pub fn model_lighting(
     map: &Map,
     blocked: &(dyn Fn([f32; 3], [f32; 3]) -> bool + Sync),
@@ -721,13 +713,9 @@ pub fn model_lighting(
     })
 }
 
-/// The lookup an entity's block comes from (`R_AllocModelLighting`,
-/// cod4-world.md 3.3): the grid at its lighting origin, the corners
-/// traced through `blocked`, the probe nearest it in its cell and the
-/// first spot or omni light reaching the model's box
-/// (`primarylight::PrimaryLights::for_box`), which the lookup takes where
-/// its corners vote a non-sun light; the entities' mode 1 reads as a
-/// static model's mode 0 while `r_showMissingLightGrid` is off.
+/// `R_AllocModelLighting` (cod4-world.md 3.3): the grid at the entity's lighting origin, the
+/// nearest probe of its cell, the first spot or omni light that reaches its box. The entities' mode
+/// 1 reads as a static model's mode 0 while `r_showMissingLightGrid` is off.
 pub fn entity_lighter(
     map: &Map,
     blocked: std::sync::Arc<
@@ -753,10 +741,8 @@ pub fn entity_lighter(
     )))
 }
 
-/// Each primary light's shader constants (`R_SetLightProperties`, 1.7
-/// 0x649200, cod4-world.md 3.5): the spot and omni lights past the sun,
-/// `attenuation` naming a light def's attenuation row; `None` for the
-/// sun, light 0 and a light of another type.
+/// `R_SetLightProperties` (1.7 0x649200, cod4-world.md 3.5) for each spot and omni light,
+/// `attenuation` reading a light def's row by name; `None` for the sun, light 0 and any other type.
 pub fn model_lights(
     map: &Map,
     attenuation: &dyn Fn(&str) -> Option<Vec<[u8; 4]>>,
@@ -784,8 +770,7 @@ pub fn model_lights(
         .collect()
 }
 
-/// `base`'s constants with a light entity's slot over it
-/// (`light_entity::client_slot`), as [`model_lights`] builds them.
+/// As [`model_lights`] builds it, with a light entity's slot over `base`.
 pub fn slot_source(
     base: &mapworld::ModelLightSource,
     s: &crate::light_entity::Slot,
@@ -845,10 +830,8 @@ fn preorder(
     Ok(())
 }
 
-/// `dpvsPlanes.nodes` as a BSP tree of [`Node`]s over the dpvs planes,
-/// each leaf a [`Leaf`] naming its cell (-1 for none): what
-/// `WorldVis::cell_for_point` walks, the same descent as
-/// [`Map::cell_at`].
+/// `dpvsPlanes.nodes` as [`Node`]s over the dpvs planes, a [`Leaf`] naming its cell (-1 for none):
+/// the same descent as [`Map::cell_at`].
 fn cell_tree(map: &Map) -> Result<(Vec<Node>, Vec<Leaf>)> {
     let cells = map.cells.len();
     let n = &map.dpvs_nodes;
@@ -983,8 +966,6 @@ mod tests {
         assert!(format!("{e:#}").contains("21846 triangles"), "{e:#}");
     }
 
-    /// Brush models over one run of surfaces, and one mesh placed until its
-    /// copies pass what a map may bake: both refused before a copy is made.
     #[test]
     fn records_that_copy_one_run_over_and_over_are_refused() {
         let refused = |m: &Map| format!("{:#}", to_mapworld(m, &[]).unwrap_err());
@@ -1019,8 +1000,6 @@ mod tests {
         m.cells = vec![GfxCell::default(); n];
     }
 
-    /// A root entry naming a cell is a one-leaf tree: one node whose sides
-    /// both reach that leaf.
     #[test]
     fn a_one_leaf_cell_tree_is_one_node() {
         let mut m = map(vec![]);
@@ -1032,9 +1011,6 @@ mod tests {
         assert_eq!(leafs[0].cell, 1);
     }
 
-    /// One plane node over two cell leaves: entry `cells + 1 + plane`, the
-    /// offset to its back child, then the front child's entry. An offset
-    /// back onto itself is refused, not walked for ever.
     #[test]
     fn a_three_entry_cell_tree_splits_two_cells() {
         let mut m = map(vec![]);
@@ -1056,8 +1032,6 @@ mod tests {
         assert!(cell_tree(&m).is_err(), "plane 1 of 1");
     }
 
-    /// A cell's surface tree flattens in preorder, a leaf keeping its
-    /// surfaces; a chain past 128 deep is refused.
     #[test]
     fn a_cell_surface_tree_flattens_in_preorder_and_stops_past_128() {
         let node = |child_count, children_offset| GfxAabbTree {

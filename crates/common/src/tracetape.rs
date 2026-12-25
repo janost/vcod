@@ -1,24 +1,11 @@
-//! A trace tape: every collision query a move asks and the answer it got,
-//! recorded against a real map and replayed with no map at all, so an A/B
-//! gate that needs a retail install can also run in CI
-//! (docs/dev/testing.md, "Trace tapes").
+//! A trace tape: every collision query a move asks and the answer it got, recorded against a real
+//! map and replayed with no map, so a gate that needs an install also runs in CI
+//! (docs/dev/testing.md, "Trace tapes"). A replay panics on the first query that is not the one
+//! recorded there.
 //!
-//! The tape is text, one query per line, `<query> = <answer>`, floats in
-//! their shortest round-trip form so the bits come back exact. It holds
-//! numbers only: no map geometry beyond the answers. A replay answers each
-//! query from the next line and panics on the first query that is not the
-//! one recorded there, so a change to what pmove asks fails at the query
-//! that moved.
-//!
-//! Two shorthands keep it small. `^k` is the query and answer of the
-//! entry `k` back, asked again. A query's first token is its kind, and a
-//! `.` in its place `i` is token `i` of the last query of that kind, as
-//! is each token past the end of a shortened line: a kind's queries all
-//! carry the same number of tokens.
-//!
-//! The core is game-agnostic: each engine's seam formats its query and
-//! answer ([`cod1`] for [`crate::movetrace::MoveWorld`], which CoD2's pmove
-//! traces through too; `vcod_cod4::pmove::tape` for CoD4's `PmWorld`).
+//! Text, one `<query> = <answer>` a line, floats in their shortest round-trip form. `^k` is the
+//! entry `k` back, asked again. A query's first token is its kind; a `.` in place `i` is token `i`
+//! of the last query of that kind, as is each token past the end of a shortened line.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -238,18 +225,9 @@ pub fn push_vec3(out: &mut String, v: glam::Vec3) {
     push_f32(out, v.z);
 }
 
-/// CoD1's seam: [`crate::movetrace::MoveWorld`]'s box traces and point
-/// contents.
-///
-/// - `t sx sy sz ex ey ez mins maxs mask pass = fraction endpos normal
-///   surfaceflags flags entity`, where `flags` is `s` (startsolid), `a`
-///   (allsolid), `b` (stopped on a body) and `w` (on water, a mask with
-///   `CONTENTS_WATER`), `-` for none, and a trace
-///   that reached `end` untouched answers `1`.
-/// - `c x y z = contents`.
-///
-/// Masks, surface flags and contents are hex; `pass` and the entity are
-/// decimal, `w` for the world and `n` for none.
+/// `t sx sy sz ex ey ez mins maxs mask pass = fraction endpos normal surfaceflags flags
+/// entity` (`flags` `s` startsolid, `a` allsolid, `b` on a body, `w` on water, `-` none; `1` reached `end`) and `c
+/// x y z = contents`. Masks and contents are hex; entities decimal, `w` the world, `n` none.
 pub mod cod1 {
     use super::{Tape, push_f32 as f, push_vec3 as v3};
     use crate::collision::{CONTENTS_WATER, Prim, Trace};
@@ -461,8 +439,6 @@ mod tests {
         )
     }
 
-    /// The answers come back to the bit, and a replay never runs the live
-    /// world.
     #[test]
     fn a_replay_gives_back_what_was_recorded() {
         let end = Vec3::new(1.0, 2.0, 3.0);
@@ -504,7 +480,6 @@ mod tests {
         }
     }
 
-    /// A query that is not the next one recorded stops the replay there.
     #[test]
     #[should_panic(expected = "query 2 (line 3) asked")]
     fn a_replay_refuses_a_query_it_did_not_record() {

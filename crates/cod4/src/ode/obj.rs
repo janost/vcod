@@ -23,10 +23,9 @@ fn w(x: f32) -> f64 {
     x as f64
 }
 
-/// What `Phys_ObjCreate` and the dynamic entities' collision read off a
-/// `PhysPreset`: the impact sound row (+4, written at registration,
-/// [`impact_sound_rows`]), mass (+8), bounce (+0xc), friction (+0x10) and
-/// the dynamic entity's cylinder byte (+0x28, 0x490292).
+/// What is read off a `PhysPreset`: the impact sound row (+4, written at registration,
+/// [`impact_sound_rows`]), mass (+8), bounce (+0xc), friction (+0x10) and the dynamic entity's
+/// cylinder byte (+0x28, 0x490292).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ObjPreset {
     pub sound: i32,
@@ -69,11 +68,9 @@ pub struct Presets {
 }
 
 impl Presets {
-    /// The presets of `zones`, highest priority first, the first zone
-    /// holding one winning; the rows registered in load order, the lowest
-    /// priority zone first. A stub (`,name`) is the asset another zone
-    /// holds. A preset past the registered 50 takes row -1, which plays
-    /// nothing.
+    /// The presets of `zones`, highest priority first; the rows are registered in load order, the
+    /// lowest priority zone first. A stub (`,name`) is the asset another zone holds. A preset past
+    /// the registered 50 takes row -1, which plays nothing.
     pub fn of(zones: &[&Assets]) -> Presets {
         fn held<'a>(z: &&'a Assets) -> Vec<&'a crate::assets::misc::PhysPreset> {
             z.phys_presets
@@ -139,10 +136,9 @@ impl PhysModel {
     }
 }
 
-/// Every xmodel of `zones` (highest priority first) whose own preset
-/// (`XModel` +0xd4) `presets` holds, by lower-case name, the first zone
-/// naming one winning: what `CG_CreatePhysicsObject` builds a launched
-/// part from (cod4-gsc.md 3.6).
+/// Every xmodel of `zones` (highest priority first) whose own preset (`XModel` +0xd4) `presets`
+/// holds, by lower-case name: what `CG_CreatePhysicsObject` builds a launched part from
+/// (cod4-gsc.md 3.6).
 pub fn part_models(zones: &[&Assets], presets: &Presets) -> HashMap<String, Arc<PhysModel>> {
     let mut out = HashMap::new();
     for z in zones {
@@ -167,10 +163,8 @@ pub struct Part {
     pub transform: Option<M3>,
 }
 
-/// 0x5a4ab0's types as worlds 0 and 1 reach them. Type 2 (a brush model,
-/// 0x5a8d50, class 11) comes only from a brush dynamic entity (0x5a53a0)
-/// and type 5 (the capsule) only from the ragdoll (0x5a56a0); neither is
-/// here.
+/// 0x5a4ab0's types. Not here: type 2 (a brush model, 0x5a8d50, class 11), only from a brush
+/// dynamic entity (0x5a53a0), and type 5 (the capsule), only from the ragdoll (0x5a56a0).
 #[derive(Clone, Debug, PartialEq)]
 pub enum PartKind {
     /// 0: a sphere's mass of radius 1 (0x5b5c70), no geom.
@@ -200,15 +194,9 @@ fn transpose(m: &M3) -> M3 {
 }
 
 impl PhysWorld {
-    /// `Phys_ObjCreate` (0x5a4fb0) into 0x5a4d90: the world's sleep
-    /// thresholds off the dvars (0x5a4d93..0x5a4dfa, as each frame stores
-    /// them), `dBodyCreate`, the position, `vel` and no spin, the rotation
-    /// through `dBodySetRotation` from `axes` (by rows: 0x596b80 makes them
-    /// `R`'s columns), the phys object (its offset 0, the preset's
-    /// friction, bounce and sound row, state 0), and a type 0 part of the
-    /// preset's mass about `-0` (0x5a4f05..0x5a4f57). The object's pose is
-    /// then `pos` and `axes` as given (0x5a4f5f..0x5a4f7c). None when the
-    /// body pool is full (0x5a4e10).
+    /// `Phys_ObjCreate` (0x5a4fb0) into 0x5a4d90 (cod4-gsc.md 3.6.3): limits (0x5a4d93..0x5a4dfa),
+    /// type 0 parts about `-0` (0x5a4f05..0x5a4f57), pose (0x5a4f5f..0x5a4f7c). `axes` rows are
+    /// `R`'s columns (0x596b80). `None`: full (0x5a4e10).
     pub fn obj_create(
         &mut self,
         pos: V3,
@@ -277,12 +265,9 @@ impl PhysWorld {
         Some(id)
     }
 
-    /// 0x5a4ab0: the body moved to sit at `centre` in its model's frame
-    /// ([`Self::move_to`]), then the part's mass of `total` and its geom,
-    /// wrapped in a transform turned by the part's axes when it has them
-    /// (0x5aeb50: the inner geom out of the space and off the body,
-    /// 0x5a9850; the frame's position 0); the geom goes first on the body,
-    /// the mass replaces the body's (0x5a4d5a).
+    /// 0x5a4ab0: the body moved to `centre` ([`Self::move_to`]), then the part's geom first on the
+    /// body, in a transform when the part has axes (0x5aeb50, 0x5a9850), and its mass in place of
+    /// the body's (0x5a4d5a).
     pub fn add_part(&mut self, id: BodyId, total: f32, part: &Part, centre: V3) {
         self.move_to(id, centre);
         let (mass, geom) = match &part.kind {
@@ -329,12 +314,9 @@ impl PhysWorld {
         self.world.body_mut(id).set_mass(mass);
     }
 
-    /// 0x5a47c0: the body moved so its model's origin stays where its
-    /// offset puts it (`pos + R offset`, 0x5a4740) and the body sits at
-    /// `centre` in the model's frame: `origin + R centre`, the offset
-    /// becoming `-centre`; each transform's frame moves by `-offset -
-    /// centre`, each step stored (0x5a4911..0x5a4994); the object's
-    /// position (+0x10) follows.
+    /// 0x5a47c0: the body moved to `origin + R centre`, its model's origin staying where its offset
+    /// puts it (0x5a4740) and the offset becoming `-centre`; each transform's frame moves by
+    /// `-offset - centre`, each step stored (0x5a4911..0x5a4994).
     pub fn move_to(&mut self, id: BodyId, centre: V3) {
         let b = self.world.body(id);
         let axes = axes_of(&b.r);
@@ -355,14 +337,9 @@ impl PhysWorld {
         o.prev.0 = pos;
     }
 
-    /// `Phys_ObjSetCollisionFromXModel` (0x5a5710): with `physGeoms`, each
-    /// geom in its order at the body's mass, a brush (0x5a5420) about the
-    /// list's mass centre, a type 1 a box of twice `halfLengths` (0x5a52e0)
-    /// and any other type a cylinder along x of radius `halfLengths` y and
-    /// length x (0x5a55f0), those two turned by `orientation` about their
-    /// `offset`; then the list's `PhysMass` and the body moved to its centre
-    /// (0x5a57bd..0x5a57fc). With none, [`Self::bounds_box`] on the model's
-    /// bounds, a flat axis making them -50..50 (0x5a5847..0x5a589a).
+    /// `Phys_ObjSetCollisionFromXModel` (0x5a5710, 0x5a57bd..0x5a57fc; cod4-gsc.md 3.6.3) with
+    /// `physGeoms`: brushes (0x5a5420), boxes (0x5a52e0), cylinders (0x5a55f0). With none, a box on
+    /// the model's bounds, a flat axis making them -50..50 (0x5a5847..0x5a589a).
     pub fn set_collision_from_xmodel(&mut self, id: BodyId, model: &XModel) {
         match &model.phys_geoms {
             Some(list) => self.collision_from_geoms(id, list),
@@ -376,10 +353,9 @@ impl PhysWorld {
         }
     }
 
-    /// A dynamic entity's collision (0x490240): [`Self::set_collision_from_xmodel`]
-    /// with `physGeoms`; else its model's bounds as they are (0x48fd00), a
-    /// cylinder on them when the preset's +0x28 is set (0x5a54a0), a box
-    /// otherwise. Its brush model arm (0x5a53a0) is not here.
+    /// A dynamic entity's collision (0x490240): `physGeoms`, else the model's bounds as they are
+    /// (0x48fd00), a cylinder on them when the preset's +0x28 is set (0x5a54a0), a box otherwise.
+    /// Its brush model arm (0x5a53a0) is not here.
     pub fn dynent_collision(&mut self, id: BodyId, model: &XModel, cylinder: bool) {
         if model.phys_geoms.is_some() {
             self.set_collision_from_xmodel(id, model);
@@ -498,13 +474,9 @@ pub struct SoundRows {
     pub prefixes: Vec<String>,
 }
 
-/// The impact sound row each preset's +4 holds once the cgame registers
-/// them (0x43e030): the loaded `PhysPreset`s (asset type 1) in the asset
-/// hash's order (0x489120: buckets up, each chain newest first, 0x489442),
-/// the first 50 (0x43e053); each takes its `sndAliasPrefix`'s index among
-/// those met before it, compared without case, a new one appended
-/// (0x43dfb0). `presets` are `(name, prefix)` in load order; a name met
-/// again is the asset already in the table.
+/// The impact sound row of each preset (0x43e030, 0x43dfb0, cod4-gsc.md 3.6.7): the first 50
+/// (0x43e053) in the asset hash's order (0x489120: buckets up, each chain newest first, 0x489442).
+/// `presets` are `(name, prefix)` in load order; a name met again is one asset.
 pub fn impact_sound_rows<'a>(
     presets: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
 ) -> SoundRows {
@@ -569,14 +541,9 @@ pub const SURFACE_NAMES: [&str; SURFACE_TYPES] = [
     "paintedmetal",
 ];
 
-/// The impact sound handles 0x43de60 fills for each row (0x74 bytes from
-/// 0x84db98), by slot `row 29 + surface type`, each the sound alias list
-/// it names or none: `<prefix>_<surface>` (`%s_%s`, 0x6c2518) when
-/// `exists` finds it (0x565560: a sound asset by name that is not the
-/// zone's default), else `<prefix>_default` (`%s_default`, 0x6c4d30, the
-/// same lookup with a warning, 0x565590); a row with an empty prefix
-/// warns "no alias prefix defined, using default" and takes
-/// `collision_default` (0x6cb7e0) in every slot.
+/// The impact sound handles 0x43de60 fills for each row (0x84db98), by slot
+/// `row 29 + surface type`: `<prefix>_<surface>` (0x6c2518) when `exists` finds it (0x565560), else
+/// `<prefix>_default` (0x6c4d30, 0x565590); an empty prefix takes `collision_default` (0x6cb7e0).
 pub fn impact_aliases(prefixes: &[String], exists: impl Fn(&str) -> bool) -> Vec<Option<String>> {
     let find = |name: String| exists(&name).then_some(name);
     let mut out = Vec::with_capacity(prefixes.len() * SURFACE_TYPES);

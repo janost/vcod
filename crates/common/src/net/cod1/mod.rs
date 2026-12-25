@@ -130,10 +130,7 @@ const HEX_PAK_NUMBERS: &[&str] = &[
     "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f",
 ];
 
-/// United Offensive 1.51: 1.1's transport with grown and partly re-encoded
-/// netfield tables, a second entity table for vehicles, 63 HUD elements,
-/// rebased configstrings and renumbered events (docs/research/coduo-diff.md,
-/// sections 3 to 8).
+/// United Offensive 1.51 (docs/research/coduo-diff.md, sections 3 to 8).
 pub const PROTOCOL_V22: Cod1Wire = Cod1Wire {
     transport: Transport {
         game: Game::Cod1,
@@ -191,12 +188,9 @@ pub const PROTOCOL_V22: Cod1Wire = Cod1Wire {
     team_colour_codes: true,
 };
 
-/// United Offensive's means of death as 1.1's: `modNames`
-/// (game.mp.uo.i386.so 0xacf20) drops `KICKED`, `GRABBER`, `AIRSTRIKE`,
-/// `SLIME` and `LAVA` and adds the artillery, tank and jeep crush,
-/// collision, flame and binoculars kills, which have no 1.1 id
-/// (docs/research/coduo-diff.md, section 12). The obituary switch in
-/// `uo_cgame_mp_x86.dll` (0x3002231e) reads the same ids.
+/// United Offensive's means of death as 1.1's (`modNames`, game.mp.uo.i386.so 0xacf20;
+/// docs/research/coduo-diff.md, section 12). The artillery, tank and jeep crush, collision, flame
+/// and binoculars kills have no 1.1 id.
 fn mod_v22_to_v1(m: i32) -> i32 {
     match m {
         0..=10 => m,
@@ -216,9 +210,8 @@ const PAK0_V6_CHECKSUM: i32 = 1_048_127_331;
 /// "The checksum").
 const PAK0_V1_CHECKSUM: i32 = -363_972_028;
 
-/// The protocol an install hosts: 22 when United Offensive's `uo/` paks are
-/// mounted, 6 when its `main/pak0.pk3` is 1.5's, whose checksum differs
-/// from 1.1's (docs/research/cod15-protocol-diff.md 10), 1 otherwise.
+/// The protocol an install hosts: 22 with United Offensive's `uo/` paks, 6 with 1.5's
+/// `main/pak0.pk3` (told by its checksum, docs/research/cod15-protocol-diff.md 10), else 1.
 pub fn install_protocol(fs: &crate::pk3::Pk3Fs) -> &'static Cod1Wire {
     install_protocol_of(fs.paks())
 }
@@ -239,8 +232,7 @@ pub fn install_protocol_of<'a>(
     if v6 { &PROTOCOL_V6 } else { &PROTOCOL_V1 }
 }
 
-/// A warning for an install whose `main/pak0.pk3` is neither 1.1's nor
-/// 1.5's, which [`install_protocol_of`] runs as 1.1 all the same. A patch
+/// A warning for a `main/pak0.pk3` that is neither 1.1's nor 1.5's and still runs as 1.1. A patch
 /// that kept 1.1's pak0 passes; United Offensive's paks are not checked.
 pub fn patch_warning_of<'a>(
     paks: impl IntoIterator<Item = &'a crate::pk3::PakInfo>,
@@ -272,10 +264,8 @@ pub const CS_MODELS_V1: usize = 268;
 /// game.mp.i386.so 0x66fda).
 pub const CS_TAGS_V1: usize = 108;
 
-/// Global fog parameters, configstring 12. Written by the game dll's
-/// `setCullFog` / `setExpFog` builtins; field order per RTCW-MP
-/// cg_servercmds.c `CG_ParseFog` and two live captures
-/// (docs/research/cod11-server-handshake.md, "Map-dependent, index < 140").
+/// Global fog, from `setCullFog` and `setExpFog` (docs/research/cod11-server-handshake.md,
+/// "Map-dependent, index < 140").
 pub const CS_FOG_V1: usize = 12;
 
 /// `setTeamScore("axis", ...)` writes here, "allies" to the next slot
@@ -293,18 +283,16 @@ pub const CS_LEVEL_START_TIME_V1: usize = 13;
 pub const CS_CVAR_NAMES_V1: std::ops::RangeInclusive<usize> = 140..=203;
 pub const CS_CVAR_VALUES_V1: std::ops::RangeInclusive<usize> = 204..=267;
 
-/// `CS_SOUNDS`: a sound-alias index (`EV_SOUND_ALIAS`'s parm, `loopSound`,
-/// `s <idx>`) counts from here, so the alias range's first slot travels as 1
-/// and 0 means no alias (docs/protocol-1.1.md, `s <idx>`).
+/// `CS_SOUNDS`: a sound-alias index counts from here, so the range's first slot travels as 1 and 0
+/// means no alias (docs/protocol-1.1.md, `s <idx>`).
 pub const CS_SOUNDS_V1: usize = CsRange::SoundAlias.bounds().0 - 1;
 /// A hudelem's `text`/`label` index counts from here, 1-based like
 /// `CS_SOUNDS`.
 pub const CS_LOCALIZED_V1: usize = CsRange::Localized.bounds().0 - 1;
 /// A hudelem's `shaderIndex` and the objective icons count from here, 1-based.
 pub const CS_SHADERS_V1: usize = CsRange::Shader.bounds().0 - 1;
-/// An effect id (`loadFx`'s return, `EV_PLAY_FX`'s parm, an `ET_FX`
-/// entity's `scale`) counts from here, 1..63 (`CG_PlayFx`, cgame
-/// 0x3001db20, docs/research/cod11-events-and-fx.md 5c).
+/// An effect id counts from here, 1..63 (`CG_PlayFx`, cgame 0x3001db20,
+/// docs/research/cod11-events-and-fx.md 5c).
 pub const CS_EFFECTS_V1: usize = CsRange::Effect.bounds().0 - 1;
 /// `EV_PLAY_FX_ON_TAG`'s parm counts from here: configstring `844 + parm`
 /// holds `"%02d%s"` of the effect id and the tag (cgame 0x3001db80).
@@ -312,10 +300,9 @@ pub const CS_FX_TAGS_V1: usize = CsRange::FxTag.bounds().0 - 1;
 /// The first of the 32 hint-string configstrings `G_GetHintStringIndex`
 /// (0x5a238) fills; `serverCursorHintString` indexes from here.
 pub const CS_HINT_STRINGS_V1: usize = 1212;
-/// 1.5's match timeout: the ms left (`%i`, empty once over) and the message
-/// under it, written by `Cmd_MatchTimeout_f`, `Cmd_MatchTimein_f` and
-/// `CheckMatchTimeout` (game.mp.i386.so 1.5b 0x4fea8). No 1.1 module writes
-/// either (docs/research/cod15-protocol-diff.md, "Match timeout").
+/// 1.5's match timeout, the ms left (`%i`, empty once over) and the message under it
+/// (`CheckMatchTimeout`, game.mp.i386.so 1.5b 0x4fea8; docs/research/cod15-protocol-diff.md, "Match
+/// timeout"). 1.1 writes neither.
 pub const CS_MATCH_TIMEOUT_V6: usize = 1628;
 pub const CS_MATCH_TIMEOUT_TEXT_V6: usize = 1629;
 
@@ -366,9 +353,8 @@ pub const CS_LAYOUT_V22: CsLayout = CsLayout {
     cvar_values: 277,
     hint_strings: 1365,        // trigger_use, i + 0x555
     match_timeout: Some(1909), // Cmd_MatchTimeout_f 0x775
-    // UO put `setWind` at 12 (0x6ca27) and moved 12..20 up one: `G_setfog`
-    // writes 13 (0x4a59a), `SP_worldspawn` the start time 14, `G_InitGame`
-    // the winner 21 (coduo-diff.md 7).
+    // UO put `setWind` at 12 and moved 12..20 up one; `G_InitGame` writes the winner at 21
+    // (coduo-diff.md 7).
     vote: 16,
     fog: 13,
     level_start: 14,

@@ -1,9 +1,7 @@
-//! Load-time proof that a map's node arrays are trees. The loaders run these
-//! once so the hot walkers (`LeafWalk`, the clip map kernels, the vis and
-//! partition walks) can follow child links with no visited set and no step
-//! bound: a file with a cycle, a shared child or a deep chain is refused.
-//! Beside them, the limit on how often records may name one run of data,
-//! which every loader copies or walks once per record.
+//! Load-time proof that a map's node arrays are trees, run once by the loaders so the hot walkers
+//! can follow child links with no visited set and no step bound: a file with a cycle, a shared
+//! child or a deep chain is refused. Beside them, the limit on how often records may name one run
+//! of data, which every loader copies or walks once per record.
 
 use anyhow::{Result, ensure};
 
@@ -157,8 +155,7 @@ mod tests {
         assert!(check_runs("runs", [u64::MAX, u64::MAX], 10, RUN_FOLD).is_err());
     }
 
-    /// One root over a wide tree, named by run after run: the walk counts
-    /// what lies under it, not the root alone.
+    /// The walk counts what lies under the root, not the root alone.
     #[test]
     fn walks_over_one_shared_tree_are_refused() {
         let children = |n: usize| if n == 0 { 1..100 } else { 0..0 };

@@ -1,12 +1,8 @@
-//! Struct and array storage for script values.
-//!
-//! Retail frees a variable when its reference count drops to zero. vcod's
-//! values are plain ids, so the heap is swept instead: between frames the VM
-//! marks what its threads, its globals and the host still hold
-//! ([`Heap::collect`]) and frees the rest for the next allocation to reuse.
-//! [`Heap::vars`] counts what is allocated, and the VM ends a thread that
-//! takes it past its ceiling (`interp::MAX_VARIABLES`), as retail's variable
-//! pool runs out.
+//! Struct and array storage for script values. Values are plain ids, so where retail counts
+//! references the heap is swept between frames: the VM marks what its threads, its globals and the
+//! host still hold ([`Heap::collect`]) and the rest goes to the next allocations. The VM ends a
+//! thread that takes [`Heap::vars`] past `interp::MAX_VARIABLES`, as retail's variable pool runs
+//! out.
 
 use std::collections::BTreeMap;
 
@@ -15,13 +11,8 @@ use crate::fxhash::{FxHashMap, FxHashSet};
 use crate::atom::Atom;
 use crate::value::{ArrayId, EntId, StructId, Value};
 
-/// An array index: gsc arrays are associative, keyed by either a string
-/// (`a["allies"]`) or an integer (`a[0]`). Ordered so iteration over an
-/// array is deterministic. The derived `Ord` puts every `Int` before every
-/// `Str`, and orders `Str(Atom)` by atom number, not lexicographically by
-/// the text it names: deterministic, which is all iteration needs, though a
-/// string built after a sweep may take a freed, lower number.
-/// `getArrayKeys` does not read this order; it takes insertion order
+/// An array key. Ordered for a stable walk: every `Int` before every `Str`, and `Str` by atom
+/// number, not by text. `getArrayKeys` takes insertion order instead
 /// ([`Heap::array_keys_newest_first`]).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum ArrayKey {
@@ -29,21 +20,15 @@ pub enum ArrayKey {
     Str(Atom),
 }
 
-/// One array's elements: the int keys 0, 1, 2, ... in a vector while they
-/// run unbroken from 0, every other key in a `BTreeMap`. Most script arrays
-/// are lists, and the spawn wave reads and copies them in its inner loops
-/// (cod4-server-frame.md 9.7). Walked in `ArrayKey` order:
-/// the negative ints, the vector, then the rest. `sparse` never holds an
-/// int key in `0..=dense.len()`.
+/// The int keys 0, 1, 2, ... in a vector while they run unbroken from 0, every other key in a
+/// `BTreeMap` (cod4-server-frame.md 9.7). Walked in `ArrayKey` order. `sparse` never holds an int
+/// key in `0..=dense.len()`.
 #[derive(Clone, Default)]
 struct Elems {
     dense: Vec<Value>,
     sparse: BTreeMap<ArrayKey, Value>,
-    /// The keys in the order they were first written, for
-    /// [`Heap::array_keys_newest_first`]; `None` while that is
-    /// `0..dense.len()` (each key appended in turn, none cleared but the
-    /// last), which a list never leaves and so never allocates. `None`
-    /// implies `sparse` is empty.
+    /// The keys in the order they were first written; `None` while that is `0..dense.len()`, which
+    /// a list never leaves and so never allocates. `None` implies `sparse` is empty.
     order: Option<Vec<ArrayKey>>,
 }
 
@@ -113,7 +98,6 @@ impl Elems {
             }
         }
         let i = self.dense_index(k).expect("a dense key");
-        // The keys after it no longer run unbroken from 0.
         for (j, v) in self.dense.drain(i + 1..).enumerate() {
             self.sparse.insert(ArrayKey::Int((i + 1 + j) as i32), v);
         }
@@ -163,10 +147,8 @@ impl Elems {
     }
 }
 
-/// How many objects may be allocated past the last sweep's survivors before
-/// [`Heap::collect_due`] asks for the next: a sweep costs a walk of the live
-/// heap, so it waits for as many new objects as survived, and for at least
-/// this many: about two and a half minutes of stock CoD4 `war` with 12 bots
+/// The least objects allocated past the last sweep's survivors before [`Heap::collect_due`] asks
+/// for the next: a sweep walks the live heap, so it waits for as many new objects as survived
 /// (cod2-gsc-diff.md 3.7).
 const COLLECT_FLOOR: usize = 16_384;
 
@@ -184,7 +166,6 @@ pub struct Heap {
     /// Objects allocated since the last sweep, and how many it kept.
     allocated: usize,
     survivors: usize,
-    /// [`Heap::vars`].
     vars: u64,
     /// The entities script has been handed ([`Heap::reach`]).
     reached: FxHashSet<EntId>,
@@ -224,10 +205,8 @@ impl Heap {
         id
     }
 
-    /// Every struct and array allocated, plus their fields and elements:
-    /// what the last sweep kept and everything allocated since. One per
-    /// variable retail's pool would hold for them, plus the garbage since
-    /// the sweep.
+    /// Every struct and array allocated, plus their fields and elements, garbage since the last
+    /// sweep included: one per variable retail's pool would hold.
     pub fn vars(&self) -> u64 {
         self.vars
     }
@@ -244,15 +223,9 @@ impl Heap {
         self.allocated >= self.survivors.max(COLLECT_FLOOR)
     }
 
-    /// Frees every struct and array `roots` cannot reach, at any depth, for
-    /// the next allocations to reuse, and recounts [`Heap::vars`] over what
-    /// is left. `roots` must name every value held outside the heap: a
-    /// thread's locals and operand stack, the globals, and the host's. The
-    /// same walk counts each array's holders, retail's `refCount` plus one,
-    /// so an array one place holds is no longer [`Heap::share`]d and its
-    /// next write goes to it in place, as retail's does. Every atom a value,
-    /// an array key or a field name reached names is set in `atoms`, for
-    /// the interner's sweep.
+    /// `roots` must name every value held outside the heap: a thread's locals and operand stack,
+    /// the globals, the host's. An array one place holds is no longer [`Heap::share`]d after it.
+    /// Sets in `atoms` every atom a live value, key or field names.
     pub fn collect(&mut self, roots: impl IntoIterator<Item = Value>, atoms: &mut [bool]) {
         let mut struct_live = vec![false; self.structs.len()];
         let mut holders = vec![0u8; self.arrays.len()];
@@ -356,10 +329,8 @@ impl Heap {
         false
     }
 
-    /// A copy of `a` and of every array it holds, at any depth, none of them
-    /// sharing storage with what they copy; structs and other values are
-    /// held as they are. What `a[0] = a` stores: the array as it stood,
-    /// not a cycle through it.
+    /// A copy of `a` and of every array it holds, at any depth. What `a[0] = a` stores: the array
+    /// as it stood, not a cycle through it.
     pub fn snapshot(&mut self, a: ArrayId) -> ArrayId {
         let root = self.new_array();
         let mut copies = FxHashMap::default();
@@ -389,11 +360,9 @@ impl Heap {
         root
     }
 
-    /// An array value stored somewhere new (a variable, a field, an
-    /// element, an argument): from here on two places may hold it. Retail
-    /// counts the references (`Scr_EvalArrayRef`'s `refCount`); vcod keeps
-    /// the flag until the next sweep counts the holders ([`Heap::collect`]),
-    /// which only costs a copy nobody could tell apart.
+    /// Call it when a value is stored somewhere new (a variable, a field, an element, an argument):
+    /// from here on two places may hold the array. The flag stays until the next sweep counts the
+    /// holders, which costs at most a copy.
     pub fn share(&mut self, v: Value) {
         if let Value::Array(a) = v
             && let Some(f) = self.shared.get_mut(a.0 as usize)
@@ -402,12 +371,9 @@ impl Heap {
         }
     }
 
-    /// The array a write through `a` goes to: `a` itself when nothing else
-    /// holds it, else a fresh copy the caller stores back where it read
-    /// `a`. gsc arrays are values: `b = a; b[1] = x;` leaves `a` alone, on
-    /// every engine (`probe_array_copy`, 1.1d; `CopyArray` under
-    /// `Scr_EvalArrayRef`, cod4-gsc.md 10). The copy is deep as retail's is,
-    /// lazily: the arrays it holds are now held twice, so they are shared.
+    /// The array a write through `a` goes to: `a` when nothing else holds it, else a copy the
+    /// caller stores back where it read `a`. gsc arrays are values (`probe_array_copy`;
+    /// `CopyArray`, cod4-gsc.md 10). The copy is lazy: the arrays it holds are now shared.
     pub fn own(&mut self, a: ArrayId) -> ArrayId {
         let i = a.0 as usize;
         if !self.shared.get(i).copied().unwrap_or(false) {
@@ -462,7 +428,6 @@ impl Heap {
         }
     }
 
-    /// Removes `f` from `s` (`Cx::clear_field`).
     pub fn clear_field(&mut self, s: StructId, f: Atom) {
         if let Some(fields) = self.structs.get_mut(s.0 as usize)
             && fields.remove(&f).is_some()
@@ -492,10 +457,9 @@ impl Heap {
         }
     }
 
-    /// `a[k] = undefined` with the literal: the key goes, so `.size` drops,
-    /// the stock `a[a.size - 1] = undefined` shrink (`probe_array_undef`).
-    /// An undefined value from anywhere else is stored by [`Self::set_index`]
-    /// and counted (`probe_undef_call_into_unset`).
+    /// `a[k] = undefined` with the literal: the key goes, so `.size` drops (`probe_array_undef`).
+    /// An undefined value from anywhere else is stored by [`Self::set_index`] and counted
+    /// (`probe_undef_call_into_unset`).
     pub fn clear_index(&mut self, a: ArrayId, k: ArrayKey) {
         if let Some(elems) = self.arrays.get_mut(a.0 as usize)
             && elems.remove(k)
@@ -504,10 +468,9 @@ impl Heap {
         }
     }
 
-    /// Notes that script was handed `v` if it is an entity: retail makes an
-    /// entity's object the first time it goes on the script stack
-    /// (`Scr_AddEntity`, a thread's `self`), and `scriptUsage` counts the
-    /// entities with one (cod11-server-handshake.md, "The entity line").
+    /// Script was handed `v`: retail makes an entity's object the first time it goes on the script
+    /// stack (`Scr_AddEntity`, a thread's `self`), and `scriptUsage` counts those
+    /// (cod11-server-handshake.md, "The entity line").
     pub fn reach(&mut self, v: Value) {
         if let Value::Entity(e) = v {
             self.reached.insert(e);
@@ -551,10 +514,8 @@ impl Heap {
             .unwrap_or_default()
     }
 
-    /// How many struct fields and array elements hold each array, by id:
-    /// the heap's share of retail's `refCount` plus one, which
-    /// `scriptUsage` divides an array's usage by (`Vm::thread_usage`).
-    /// Garbage since the last sweep counts too.
+    /// How many struct fields and array elements hold each array, by id, garbage included: the
+    /// heap's share of the count `scriptUsage` divides an array's usage by (`Vm::thread_usage`).
     pub fn array_holders(&self) -> FxHashMap<u32, u32> {
         let mut n = FxHashMap::default();
         let values = self
@@ -586,8 +547,6 @@ mod tests {
     use super::*;
     use crate::atom::Interner;
 
-    /// The vector of keys run from 0 and the map of the rest read and walk
-    /// as one map would: every write order, gaps filled and keys cleared.
     #[test]
     fn an_array_reads_and_walks_as_one_map_whatever_the_write_order() {
         let mut i = Interner::default();
@@ -634,8 +593,6 @@ mod tests {
         }
     }
 
-    /// A list's keys come back newest first without a written order, and
-    /// clearing its last key keeps it a list.
     #[test]
     fn a_list_lists_its_keys_newest_first() {
         let mut h = Heap::new();
@@ -654,9 +611,7 @@ mod tests {
         assert_eq!(h.array_len(a), 4);
     }
 
-    /// A `StructId`/`ArrayId` can now be minted outside this crate (`Vm::heap`),
-    /// so an out-of-range one from a bug on the embedder's side must read
-    /// and write as a no-op, not panic.
+    /// An embedder can mint one (`Vm::heap`).
     #[test]
     fn an_out_of_range_id_reads_undefined_and_a_write_is_a_no_op() {
         let mut h = Heap::new();

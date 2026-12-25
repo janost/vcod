@@ -133,11 +133,9 @@ pub fn game_fs() -> Option<Pk3Fs> {
     Some(opened(&dir, Pk3Fs::open(&dir)))
 }
 
-/// [`game_fs`] for a test that reads only 1.1's 12 stock maps and the
-/// models they place: `None` at a UO install (`uo/` beside `main/`) as
-/// without one. A UO install's `main/` is 1.5's, which ships those `.bsp`
-/// and xmodel files byte for byte, so the pass at the base install ran the
-/// test on the same data.
+/// [`game_fs`] for a test that reads only 1.1's 12 stock maps and their models. `None` at a UO
+/// install: its `main/` is 1.5's, which ships those files byte for byte, so the pass at the base
+/// install ran the test on the same data.
 pub fn stock_maps_fs() -> Option<Pk3Fs> {
     let root = install_root("COD_DIR", "cod1", "main")?;
     if root.join("uo").is_dir() {
@@ -147,10 +145,8 @@ pub fn stock_maps_fs() -> Option<Pk3Fs> {
     Some(opened(&dir, Pk3Fs::open(&dir)))
 }
 
-/// A CoD2 install's stock `main/` iwds ([`Pk3Fs::open_iwd_stock`]), from
-/// `$COD2_DIR`; `None` without it, so CI (no game data) passes vacuously.
-/// The CoD2 tests assert stock 1.3 (its gametype and map scripts, retail's
-/// `sv_iwdNames`), which a map pack's iwd in `main/` would override.
+/// A CoD2 install's stock `main/` iwds ([`Pk3Fs::open_iwd_stock`]), from `$COD2_DIR`; `None`
+/// without it. The CoD2 tests assert stock 1.3, which a map pack's iwd in `main/` would override.
 pub fn cod2_fs() -> Option<Pk3Fs> {
     let root = install_root("COD2_DIR", "cod2", "main")?;
     crate::iwi::load_wavelet_tables(&root);
@@ -238,10 +234,8 @@ pub fn real_bsp() -> Option<Vec<u8>> {
     Some(stock_file(&game_fs()?, "maps/mp/mp_pavlov.bsp"))
 }
 
-/// An IBSP59 map with `"<key>" "<value>"` added to its worldspawn, as
-/// `tools/bsp_worldspawn_key.py` builds it for a retail run: the grown
-/// entity lump (29) goes at the end of the file and the directory points
-/// there.
+/// An IBSP59 map with `"<key>" "<value>"` added to its worldspawn, as `tools/bsp_worldspawn_key.py`
+/// builds it: the grown entity lump (29) goes at the end of the file.
 pub fn bsp_with_worldspawn_key(bsp: &[u8], key: &str, value: &str) -> Vec<u8> {
     let dir = 8 + 29 * 8;
     let word = |o: usize| u32::from_le_bytes(bsp[o..o + 4].try_into().unwrap()) as usize;
@@ -287,10 +281,8 @@ pub fn bsp_with_entities(bsp: &[u8], blocks: &str) -> Vec<u8> {
     out
 }
 
-/// [`bsp_with_entities`] after dropping every stock block whose `"model"
-/// "*N"` one of `blocks` also names, the blocks
-/// `tools/bsp_append_entities.py --replace` keeps: a stock submodel under a
-/// new classname.
+/// [`bsp_with_entities`] after dropping every stock block whose `"model" "*N"` one of `blocks` also
+/// names, as `tools/bsp_append_entities.py --replace` does: a stock submodel under a new classname.
 pub fn bsp_replacing_models(bsp: &[u8], blocks: &str) -> Vec<u8> {
     let models = |text: &str| -> Vec<String> {
         crate::bsp::entity_block_pairs(text)

@@ -39,9 +39,8 @@ pub struct NetchanParams {
     pub max_msglen: usize,
     /// `MAX_RELIABLE_COMMANDS`, the size of both command rings.
     pub reliable_commands: usize,
-    /// Whether the server-to-client key string reads as the server's
-    /// `MSG_ReadString` stored it, 0x92 as `'` and every other high byte as
-    /// `.` (CoD1), or raw (CoD2).
+    /// Whether the server-to-client key reads 0x92 as `'` and every other high byte as `.`, as
+    /// CoD1's `MSG_ReadString` stored it, or raw (CoD2).
     pub clean_server_key: bool,
 }
 
@@ -62,9 +61,8 @@ impl NetchanParams {
     };
 }
 
-/// The key rings hold each command as a Latin-1 `String`, one char per wire
-/// byte; the scramble keys on those bytes ([`latin1_bytes`]), never on the
-/// UTF-8, so a byte over 127 keys as the peer sent it.
+/// The key rings hold each command as a Latin-1 `String`, one char a wire byte; the scramble keys
+/// on those bytes ([`latin1_bytes`]), never on the UTF-8.
 pub struct Netchan {
     pub params: NetchanParams,
     pub qport: u16,
@@ -81,7 +79,6 @@ pub struct Netchan {
     pub server_command_sequence: u32,
     /// Packets dropped between the last two accepted sequences.
     pub dropped: u32,
-    /// Total over the connection.
     pub total_dropped: u64,
     frag_buf: Vec<u8>,
     frag_seq: u32,
@@ -112,12 +109,9 @@ impl Netchan {
         }
     }
 
-    /// `Netchan_Process` framing, then `CL_Netchan_Decode` keyed on
-    /// [`Self::reliable`]. Returns the payload past the 4-byte sequence;
-    /// `None` for stale, duplicate or non-final fragment packets; `Err` only
-    /// when too short to be a netchan packet. The codec is unused here
-    /// (CoD1's acknowledge is plain, see [`Self::decode`]) and kept for
-    /// symmetry with [`Self::build_out`].
+    /// `Netchan_Process`, then `CL_Netchan_Decode` keyed on [`Self::reliable`]: the payload past
+    /// the sequence. `None` for a stale, duplicate or unfinished packet, `Err` for one too short.
+    /// The codec is unused (CoD1's acknowledge is plain).
     pub fn process_in(
         &mut self,
         packet: &[u8],
@@ -131,10 +125,8 @@ impl Netchan {
             .map(|(_, payload)| payload))
     }
 
-    /// [`Self::process_in`] with the sequence, keyed on `key(self,
-    /// reliableAcknowledge)` (0 for a payload too short to hold one): a
-    /// capture's replay, which keys on the commands it read off the
-    /// client's packets.
+    /// [`Self::process_in`] with the sequence, keyed on `key(self, reliableAcknowledge)`, 0 for a
+    /// payload too short to hold one: for a capture's replay.
     pub fn process_keyed(
         &mut self,
         packet: &[u8],
@@ -153,9 +145,8 @@ impl Netchan {
         Ok(Some((sequence, payload)))
     }
 
-    /// `Netchan_Process` alone: the sequence and the payload past it, the
-    /// fragments joined, still scrambled. `None` and `Err` as in
-    /// [`Self::process_in`].
+    /// `Netchan_Process` alone: the sequence and the joined payload, still scrambled. `None` and
+    /// `Err` as in [`Self::process_in`].
     pub fn frame(&mut self, packet: &[u8]) -> anyhow::Result<Option<(u32, Vec<u8>)>> {
         if packet.len() < 4 {
             anyhow::bail!("netchan packet of {} bytes", packet.len());
@@ -215,13 +206,9 @@ impl Netchan {
         Ok(Some((sequence, std::mem::take(&mut self.frag_buf))))
     }
 
-    /// `CL_Netchan_Decode` (cl_net_chan.c:99) over a [`Self::frame`]
-    /// payload: bytes 4.. (packet bytes 8..) unscrambled in place, seeded
-    /// `challenge ^ sequence` and keyed on `key`, the client's
-    /// `reliableCommands[reliableAcknowledge]`. The `reliableAcknowledge`
-    /// at 0..4 is plain on CoD1 (`SV_Netchan_Transmit` cod_lnxded
-    /// 0x808f680) and CoD2, so it can be read before decoding.
-    /// docs/protocol-1.1.md, "Message headers".
+    /// `CL_Netchan_Decode`: bytes 4.. unscrambled in place, seeded `challenge ^ sequence`, keyed on
+    /// the client command `reliableAcknowledge` names. That one is plain at 0..4
+    /// (`SV_Netchan_Transmit` cod_lnxded 0x808f680; docs/protocol-1.1.md, "Message headers").
     pub fn decode(&self, sequence: u32, key: &[u8], payload: &mut [u8]) {
         if payload.len() <= 4 {
             return;
@@ -246,16 +233,9 @@ impl Netchan {
         self.build_out_keyed(server_id, message_ack, reliable_ack, &key, ops, huff)
     }
 
-    /// `[u32 sequence][u16 qport][9 plain header bytes][scrambled
-    /// Huff_Compress(ops)]`. The header is plain with a one-byte `serverId`
-    /// (`SV_PacketEvent` cod_lnxded 0x808c9d1) and the scramble covers the
-    /// compressed block from its byte 0 (`SV_Netchan_Decode` 0x808de60),
-    /// seeded `challenge ^ serverId ^ messageAcknowledge` and keyed on `key`,
-    /// the client's `serverCommands[reliableAcknowledge]`.
-    /// docs/protocol-1.1.md, "Message headers" and "XOR scramble".
-    ///
-    /// Outgoing fragmentation is not ported; an oversized message is an error
-    /// rather than a packet the server drops silently.
+    /// `[u32 sequence][u16 qport][u8 serverId][i32 ack][i32 reliableAck][scrambled block]`
+    /// (cod_lnxded 0x808c9d1, 0x808de60; docs/protocol-1.1.md, "XOR scramble"). vcod does not
+    /// fragment: an oversized message is an error.
     pub fn build_out_keyed(
         &mut self,
         server_id: i32,
@@ -297,9 +277,8 @@ fn fits_compressed(len: usize) -> bool {
     CLIENT_HEADER_LEN + len < FRAGMENT_SIZE
 }
 
-/// One client's netchan on the server, the mirror of [`Netchan`]:
-/// `SV_Netchan_Decode` (cod_lnxded 0x808de60) and `SV_Netchan_Encode` (RTCW
-/// sv_net_chan.c:43).
+/// One client's netchan on the server: `SV_Netchan_Decode` (cod_lnxded 0x808de60) and
+/// `SV_Netchan_Encode` (RTCW sv_net_chan.c:43).
 pub struct ServerNetchan {
     pub params: NetchanParams,
     pub qport: u16,
@@ -326,11 +305,9 @@ pub struct ClientMessage {
     pub ops: Vec<u8>,
 }
 
-/// A client packet's plain header past its sequence and qport, and its op
-/// block unscrambled under `key(reliableAcknowledge)`, the server command
-/// it names (`SV_Netchan_Decode`); `None` for a packet shorter than the
-/// header. [`ServerNetchan::process_in`] runs it once the packet passed its
-/// checks, a capture's replay on every client packet.
+/// A client packet's plain header past its sequence and qport, and its op block unscrambled under
+/// `key(reliableAcknowledge)`, the server command it names. `None` for a packet shorter than the
+/// header.
 pub fn read_client_message(
     packet: &[u8],
     challenge: i32,
@@ -376,16 +353,9 @@ impl ServerNetchan {
         }
     }
 
-    /// `Netchan_Process` then `SV_Netchan_Decode`. `None` for stale, truncated
-    /// or fragmented packets (client messages never fragment), and for one
-    /// past [`MAX_PACKETLEN`]: a client fragments anything that long, so only a
-    /// forgery sends it (vcod's bound; retail reads up to `MAX_MSGLEN`). The
-    /// caller already matched the qport.
-    ///
-    /// Unlike `Netchan_Process` this commits nothing: the sequence only
-    /// advances in [`Self::accept`], once the caller has checked the message.
-    /// A packet forged with the client's address and qport otherwise stalls
-    /// the real client behind a huge sequence until it times out.
+    /// Moves nothing: [`Self::accept`] does, once the caller has read the message, or a forged
+    /// packet would stall the real client. `None` for a stale or fragmented packet and one past
+    /// [`MAX_PACKETLEN`] (vcod's bound; retail reads up to `MAX_MSGLEN`).
     pub fn process_in(&self, packet: &[u8]) -> Option<ClientMessage> {
         if !(CLIENT_PACKET_PREFIX + CLIENT_HEADER_LEN..=MAX_PACKETLEN).contains(&packet.len()) {
             return None;
@@ -402,9 +372,8 @@ impl ServerNetchan {
         read_client_message(packet, self.challenge, ring)
     }
 
-    /// The most `clc_clientCommand`s one message may carry: twice what a
-    /// client's ring holds unacknowledged, which no client reaches. vcod's
-    /// bound; retail runs any number.
+    /// The most `clc_clientCommand`s one message may carry: twice what a client's ring holds
+    /// unacknowledged. vcod's bound; retail runs any number.
     pub fn max_commands(&self) -> usize {
         2 * self.params.reliable_commands
     }
@@ -418,10 +387,9 @@ impl ServerNetchan {
         self.incoming_sequence = m.sequence;
     }
 
-    /// `SV_Netchan_Transmit`: `[reliableAcknowledge][Huff_Compress(ops ++ svc_EOF)]`
-    /// scrambled from byte 4, fragmented at `FRAGMENT_SIZE` under one sequence
-    /// with a zero-length terminator on an exact multiple. Packets in send order.
-    /// CoD1's `svc_EOF`; [`Self::transmit_eof`] takes the game's.
+    /// `SV_Netchan_Transmit`: `[reliableAcknowledge][Huff_Compress(ops ++
+    /// svc_EOF)]` scrambled from byte 4, fragmented at `FRAGMENT_SIZE` under one sequence, with a
+    /// zero-length terminator on an exact multiple. Packets in send order.
     pub fn transmit(&mut self, reliable_ack: i32, ops: &[u8], huff: &Huffman) -> Vec<Vec<u8>> {
         self.transmit_eof(reliable_ack, ops, SVC_EOF, huff)
     }
@@ -435,18 +403,16 @@ impl ServerNetchan {
         eof: u8,
         huff: &Huffman,
     ) -> Vec<Vec<u8>> {
-        // The retail client needs the trailing `svc_EOF`; without it, it reads
-        // the decompressor's pad symbol as an op and drops with "Illegible
-        // server message" (docs/protocol-1.1.md, svc_gamestate).
+        // Without it the retail client reads the decompressor's pad symbol as an op and drops
+        // (docs/protocol-1.1.md, svc_gamestate).
         let mut body = Vec::with_capacity(ops.len() + 1);
         body.extend_from_slice(ops);
         body.push(eof);
         self.transmit_block(reliable_ack, &huff.compress_block(&body))
     }
 
-    /// [`Self::transmit`] of a block the caller compressed itself, its
-    /// `svc_EOF` inside: CoD4 1.7's Huffman code is not [`Huffman`]'s
-    /// (cod4-handshake.md 4).
+    /// A block the caller compressed, its `svc_EOF` inside: CoD4 1.7's Huffman code is not
+    /// [`Huffman`]'s (cod4-handshake.md 4).
     pub fn transmit_block(&mut self, reliable_ack: i32, block: &[u8]) -> Vec<Vec<u8>> {
         let mut msg = reliable_ack.to_le_bytes().to_vec();
         msg.extend_from_slice(block);
@@ -495,13 +461,9 @@ impl ServerNetchan {
     }
 }
 
-/// One scramble key step over the server's copy of the keyed client command.
-/// Retail CoD1's `SV_Netchan_Transmit` walks `lastClientCommandString` raw
-/// (cod_lnxded 0x808dc74), and that copy came through `MSG_ReadString`
-/// (0x807f320), which maps 0x92 to `'` and every other byte over 127 to `.`
-/// but keeps `%`. Mapping the client's raw copy the same way here gives both
-/// ends one key stream; `clean` off walks it raw. An empty ring slot is all
-/// NULs in the C and contributes nothing.
+/// CoD1's `SV_Netchan_Transmit` keys on its own copy of the client command (cod_lnxded 0x808dc74),
+/// which `MSG_ReadString` (0x807f320) stored with 0x92 as `'` and other high bytes as `.`, `%`
+/// kept: `clean` maps the client's copy alike.
 fn advance_key(key: &mut u8, string: &[u8], index: &mut usize, i: usize, clean: bool) {
     if *index >= string.len() {
         *index = 0;
@@ -515,11 +477,8 @@ fn advance_key(key: &mut u8, string: &[u8], index: &mut usize, i: usize, clean: 
     *index += 1;
 }
 
-/// The server-to-client XOR walk over a message's block, the bytes past its
-/// `reliableAcknowledge`, its own inverse: `CL_Netchan_Decode` and
-/// `SV_Netchan_Transmit` both. Parity counts from the block's byte 0, which
-/// is packet byte 8, so it matches the C's packet index. `clean` is
-/// [`NetchanParams::clean_server_key`].
+/// The server-to-client XOR walk over the bytes past `reliableAcknowledge`, its own inverse. Parity
+/// counts from the block's byte 0, packet byte 8, so it matches the C's packet index.
 pub fn scramble_server_block(mut key: u8, string: &[u8], clean: bool, block: &mut [u8]) {
     let mut index = 0;
     for (i, b) in block.iter_mut().enumerate() {
@@ -528,10 +487,8 @@ pub fn scramble_server_block(mut key: u8, string: &[u8], clean: bool, block: &mu
     }
 }
 
-/// The client op block's XOR walk, its own inverse, so
-/// [`Netchan::build_out_keyed`] and [`ServerNetchan::process_in`] share it:
-/// bare NUL wrap, no substitution, parity from the block's first byte
-/// (`SV_Netchan_Decode` cod_lnxded 0x808de60, cod2-protocol.md 2.4).
+/// The client op block's XOR walk, its own inverse: bare NUL wrap, no substitution, parity from the
+/// block's first byte (`SV_Netchan_Decode` cod_lnxded 0x808de60, cod2-protocol.md 2.4).
 pub fn scramble_client_ops(mut key: u8, string: &[u8], ops: &mut [u8]) {
     let mut index = 0usize;
     for (i, byte) in ops.iter_mut().enumerate() {
@@ -558,9 +515,8 @@ mod tests {
         p
     }
 
-    /// With an empty ring and challenge 0 the decode key is the constant
-    /// `seq as u8`; pre-applying it lets the framing tests assert on the exact
-    /// payload.
+    /// With an empty ring and challenge 0 the decode key is `seq as u8`; applied beforehand, the
+    /// tests see the exact payload.
     fn scramble(seq: u32, payload: &mut [u8]) {
         let key = seq as u8;
         for b in payload.iter_mut().skip(CL_DECODE_START) {
@@ -653,7 +609,6 @@ mod tests {
         assert!(nc.frame(&6u32.to_le_bytes()).unwrap().is_none());
     }
 
-    /// An exactly-`FRAGMENT_SIZE` message still needs the zero-length terminator.
     #[test]
     fn zero_length_terminal_fragment() {
         let h = Huffman::new();
@@ -736,9 +691,7 @@ mod tests {
     #[test]
     fn decode_matches_hand_rolled_encode() {
         let h = Huffman::new();
-        // `%` stays in the server's copy, so it keys as itself: a chat line
-        // with one used to desync every later message. A high byte keys as
-        // the `.` the server read it as.
+        // A chat line with a `%` once desynced every later message.
         for key_string in [
             "vstr nextmap",
             "",
@@ -828,7 +781,6 @@ mod tests {
         assert_eq!(got[..ops.len()], ops);
     }
 
-    /// An oversized packet is dropped by the server with no diagnostic.
     #[test]
     fn build_out_refuses_oversized_payload() {
         let h = Huffman::new();
@@ -871,9 +823,8 @@ mod tests {
         assert_eq!(plain[ops.len()], SVC_EOF, "the netchan terminator");
     }
 
-    /// CoD2's server side: 4-byte fragment starts, a raw key with a high
-    /// byte in it, the game's `svc_EOF`, and a 128-slot ring keying the
-    /// client's messages.
+    /// 4-byte fragment starts, a raw key with a high byte in it, the game's `svc_EOF`, and a
+    /// 128-slot ring keying the client's messages.
     #[test]
     fn cod2_server_transmit_reaches_the_cod2_client() {
         let h = Huffman::new();
@@ -907,9 +858,7 @@ mod tests {
         assert_eq!(&h.decompress_block(&m.ops)[..3], &[1, 2, 3]);
     }
 
-    /// A retail CoD2 or CoD4 peer keys on the bytes it sent and read; the
-    /// server holds them as Latin-1 `String`s, so its keys must be those
-    /// bytes, not their UTF-8.
+    /// Latin-1 `String`s: the key is their wire bytes, not their UTF-8.
     #[test]
     fn server_keys_on_the_wire_bytes_of_a_latin1_command() {
         let h = Huffman::new();
@@ -1004,8 +953,6 @@ mod tests {
         assert!(sv.process_in(&pkt[..8]).is_none());
     }
 
-    /// The largest message a client sends whole is short of `FRAGMENT_SIZE`;
-    /// a packet past `MAX_PACKETLEN` is refused before any of it is read.
     #[test]
     fn server_process_in_refuses_a_packet_past_max_packetlen() {
         let h = Huffman::new();

@@ -1,10 +1,7 @@
-//! A menu expression's value (`exp text(...)`, `visible when(...)`), as
-//! 1.7's evaluator (`iw3mp.exe` 0x53f640) computes it: the statement's
-//! entries in source order onto an operator stack ranked by
-//! `s_operatorPrecedence` (0x7245c0) and a stack of operand lists, which a
-//! comma joins and a call takes whole (docs/research/cod4-hud.md 12.2).
-//! What the dvars, local variables, stats, team and string tables hold
-//! comes from an [`Env`].
+//! A menu expression's value (`exp text(...)`, `visible when(...)`) as 1.7's evaluator (`iw3mp.exe`
+//! 0x53f640) computes it: an operator stack ranked by `s_operatorPrecedence` (0x7245c0) over a
+//! stack of operand lists, which a comma joins and a call takes whole
+//! (docs/research/cod4-hud.md 12.2).
 
 use crate::assets::ui::ExpEntry;
 pub use vcod_common::text::{atof, atoi};
@@ -111,7 +108,7 @@ pub trait Env {
     fn dvar(&self, name: &str) -> Option<String>;
     /// A UI local variable (`setLocalVarInt` and kin).
     fn local(&self, name: &str) -> Option<Value>;
-    /// `stat(n)`: the profile's stat `n`, 0 outside `0..=STAT_INDEX_MAX`.
+    /// 0 outside `0..=STAT_INDEX_MAX`.
     fn stat(&self, index: i32) -> i32;
     /// The local player's `team_t`: 0 free, 1 axis, 2 allies, 3
     /// spectator.
@@ -272,11 +269,9 @@ fn rank(op: i32) -> i32 {
 
 const CALL_RANK: i32 = 5;
 
-/// Whether the operator on top of the stack runs before `incoming` goes on
-/// (`iw3mp.exe` 0x53f5d0): a tighter one does, a call never does (it waits
-/// for its `)`), and a repeated `/`, `%` or `-` does, so those chain left
-/// to right (the test at 0x53f5b0) where the rest of a rank chains right
-/// to left.
+/// Whether the stacked operator runs before `incoming` goes on (`iw3mp.exe` 0x53f5d0): a tighter
+/// one does, a call waits for its `)`, a repeated `/`, `%` or `-` does (0x53f5b0), so those chain
+/// left to right where the rest of a rank chains right to left.
 fn runs_before(stacked: i32, incoming: i32) -> bool {
     let tighter = rank(stacked) < rank(incoming) && rank(stacked) != CALL_RANK;
     let chained = stacked == incoming && matches!(incoming, op::DIV | op::MOD | op::SUB);
@@ -321,10 +316,9 @@ fn takes(call: i32) -> Takes {
     }
 }
 
-/// The statement's value; `None` where 1.7's evaluator (`iw3mp.exe`
-/// 0x53f640) fails: no operand list left, more than one ("stray
-/// operands", 0x6e960c), or one list of several ("More than one operand",
-/// 0x6e9634), and for an entry the zone holds damaged.
+/// `None` where 1.7's evaluator (`iw3mp.exe` 0x53f640) fails: no operand list left, more than one
+/// ("stray operands", 0x6e960c) or one of several ("More than one operand", 0x6e9634), and for an
+/// entry the zone holds damaged.
 pub fn eval(statement: &[ExpEntry], env: &dyn Env) -> Option<Value> {
     let damaged = |e: &ExpEntry| match e {
         ExpEntry::Op(n) => !(0..op::COUNT).contains(n),
@@ -427,10 +421,8 @@ impl Stacks<'_> {
         };
         match top {
             op::NOOP | op::OPEN => {}
-            // A `)` runs everything down to and including the `(` or the
-            // call it closes. A `)` met on the way closes its own first,
-            // counted here rather than run nested, so a run of `)`s costs
-            // no native stack.
+            // Runs everything down to the `(` or the call it closes. A `)` met on the way is
+            // counted here, not run nested, so a run of `)`s costs no native stack.
             op::CLOSE => {
                 let mut open = 1u32;
                 while open > 0 {
@@ -695,10 +687,9 @@ fn player_field(env: &dyn Env, field: &Value) -> Value {
     }
 }
 
-/// The message `locString( ... )` hands the localizer (cod4-hud.md 12.2):
-/// a string is a reference key behind its `@`, joined to what precedes it
-/// by `\x14` (a one-character string adds nothing); any other value is
-/// plain text behind `\x15`. A separator inside a piece reads as `.`.
+/// What `locString( ... )` hands the localizer (cod4-hud.md 12.2): a string is a reference key
+/// behind its `@`, joined by `\\x14` (a one-character string adds nothing); any other value is
+/// plain text behind `\\x15`. A separator inside a piece reads as `.`.
 fn loc_message(args: &[Value]) -> String {
     let mut msg = String::new();
     let append = |msg: &mut String, text: &str| {
@@ -755,11 +746,9 @@ fn number_of(text: &str) -> Value {
     }
 }
 
-/// A binary operator's value (cod4-hud.md 12.2). Strings keep their own
-/// meaning under `+` (joined as text), `==` and `!=` of two strings (any
-/// case) and `&&` / `||` beside a number (a string is true when not
-/// empty); anywhere else a string reads as [`number_of`]. Two ints stay
-/// ints except under `/`; any float makes the operation float.
+/// cod4-hud.md 12.2: strings stay strings under `+`, under `==` and `!=` of two (any case) and
+/// under `&&` and `||`, true when not empty; elsewhere a string reads as [`number_of`]. Two ints
+/// stay ints except under `/`.
 fn binary(op: i32, lhs: Value, rhs: Value) -> Value {
     use Value::Str;
     let text = |v: &Value| matches!(v, Str(_));
@@ -892,9 +881,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_stock_shapes_evaluate() {
-        // `( localVarInt( ui_highlight ) == 2 && localVarString(
-        // ui_choicegroup ) == ""`, the closing paren left off as the zone
-        // stores it.
+        // The zone stores it without the closing paren.
         let highlight = [
             Op(16),
             Op(58),
@@ -968,8 +955,6 @@ pub(crate) mod tests {
         assert_eq!(eval(&max, &E), Some(Value::Int(25)));
     }
 
-    /// The `class` menu's header: `exp text( gameTypeName() )` and
-    /// `exp text( gameTypeDescription() )`, calls of no operand.
     #[test]
     fn the_game_type_calls_read_the_env() {
         assert_eq!(string(&[Op(16), Op(0x44), Op(1)], &E), "Team Deathmatch");
@@ -1048,7 +1033,7 @@ pub(crate) mod tests {
         assert_eq!(call(0x4b, s("+actionslot 1")), Some(Value::Str("N".into())));
         assert_eq!(call(0x4c, I(1)), Some(Value::Int(1)));
         assert_eq!(call(0x4c, I(5)), Some(Value::Int(0)));
-        // A slot of i32::MIN is no slot, not an overflow (BUG-150).
+        // A slot of i32::MIN is no slot, not an overflow.
         assert_eq!(call(0x4c, I(i32::MIN)), Some(Value::Int(0)));
         assert_eq!(call(0x4d, s("weapon")), Some(Value::Float(0.5)));
         assert_eq!(eval(&[Op(16), Op(0x3e), Op(1)], &g), Some(Value::Int(125)));
@@ -1106,8 +1091,6 @@ pub(crate) mod tests {
         assert_eq!(eval(&[Op(81), s("x"), Op(1)], &E), None);
     }
 
-    /// `statRangeAnyBitsSet` over the whole int range reads only the stats
-    /// block: one call, at once, no bit of 2 set in stat 201's 25.
     #[test]
     fn a_huge_stat_range_reads_only_the_block() {
         let range = |mask| {
@@ -1148,8 +1131,6 @@ pub(crate) mod tests {
         eval(&entries, &E).is_some()
     }
 
-    /// A run of 100,000 `)`s, with and without their `(`s, closes in a
-    /// loop, not one native frame each.
     #[test]
     fn a_long_run_of_closes_returns() {
         let n = 100_000;
@@ -1175,7 +1156,6 @@ pub(crate) mod tests {
         assert_eq!(eval(&mixed, &E), Some(Value::Int(9)));
     }
 
-    /// Operator edges no stock menu reaches, pinned on their values.
     #[test]
     fn operator_edges_hold() {
         use Value::{Float as F, Int as N, Str as T};

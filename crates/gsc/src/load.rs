@@ -34,7 +34,6 @@ pub struct LoadError {
     pub msg: String,
 }
 
-/// One file as the source answered it, and its parse.
 struct SourceFile {
     text: String,
     parsed: Parsed,
@@ -59,11 +58,9 @@ impl SourceFile {
     }
 }
 
-/// What a [`Loader`] has done so far, without its source or builtin
-/// table: [`Loader::state`] takes one after some loads and
-/// [`Loader::resume`] carries on from it, as the loader that took it
-/// would have. A host keeps one beside the matching [`crate::Program`]
-/// to skip compiling a closure it compiled before.
+/// What a [`Loader`] has done so far, without its source or builtin table. A host keeps one
+/// ([`Loader::state`]) beside the matching [`crate::Program`] to skip compiling a closure it
+/// compiled before ([`Loader::resume`]).
 #[derive(Clone, Default)]
 pub struct LoaderState {
     loaded: HashSet<String>,
@@ -132,10 +129,9 @@ impl Loader {
         Self::resume(source, dialect, LoaderState::default())
     }
 
-    /// A loader that carries on from `state` (taken by [`Loader::state`]
-    /// under the same dialect) over `source`, which should answer as the
-    /// one that built it did ([`LoaderState::current`]). The builtin table
-    /// is not part of the state: set it again.
+    /// A loader that carries on from `state`, taken under the same dialect, over a `source` that
+    /// answers as the first one did ([`LoaderState::current`]). The builtin table is not part of
+    /// the state: set it again.
     pub fn resume(source: Box<dyn ScriptSource>, dialect: Dialect, state: LoaderState) -> Self {
         Loader {
             source,
@@ -186,18 +182,9 @@ impl Loader {
         self.loaded.len()
     }
 
-    /// Loads `path` and, transitively, every file it references by a static
-    /// call target or a bare `::name` function pointer. `path` need not be
-    /// canonical; every path discovered from compiled output already is
-    /// (the compiler canonicalizes both halves of a `FuncRef`).
-    ///
-    /// Atomic at this entry point: if any file reached from `path` fails to
-    /// load, every function this call installed is removed again and every
-    /// path it newly marked loaded is unmarked, so a failed load leaves the
-    /// `Vm` exactly as it found it (a half-loaded gametype that still looks
-    /// loaded is worse than a clean refusal) and a retry (e.g. once a
-    /// missing file exists) does not silently no-op on a path this call
-    /// already gave up on.
+    /// Loads `path` (in any spelling) and every file it names in a call target or a bare `::name`,
+    /// or nothing: a failure removes what this call installed and unmarks what it marked loaded, so
+    /// a retry starts over.
     pub fn load(&mut self, vm: &mut Vm, path: &str) -> Result<(), LoadError> {
         let mut installed = Vec::new();
         let mut visited = Vec::new();
@@ -229,12 +216,9 @@ impl Loader {
         Ok(())
     }
 
-    /// `path` and every file it reaches, depth first: a file installs
-    /// before the files it names, which load in sorted order. A stack of
-    /// each open file's remaining references stands in for recursion, so a
-    /// long reference chain costs no native stack. `installed` and
-    /// `visited` accumulate across the walk so `load` can undo exactly what
-    /// this call did, and nothing older.
+    /// Depth first: a file installs before the files it names, which load in sorted order. A stack
+    /// of open files stands in for recursion, so a long chain costs no native stack. `installed`
+    /// and `visited` tell `load` what to undo.
     fn load_one(
         &mut self,
         vm: &mut Vm,
@@ -270,9 +254,7 @@ impl Loader {
         installed: &mut Vec<FuncRef>,
         visited: &mut Vec<String>,
     ) -> Result<Option<BTreeSet<String>>, LoadError> {
-        // Marked loaded before compiling, not after: two stock scripts
-        // referencing each other is ordinary, and marking after would
-        // loop forever on the cycle.
+        // Marked before compiling: two scripts may reference each other.
         if !self.loaded.insert(path.to_string()) {
             return Ok(None);
         }
@@ -323,18 +305,8 @@ impl Loader {
             },
         )?;
 
-        // Collected before `install` consumes `fns`. A cross-file call is
-        // an `Op::Call` whose target names another file; a bare `::name`
-        // pointer lowers to a `Value::Function` constant instead, since
-        // `Expr::FuncRef` is an AST node compilation resolves away. Both
-        // already carry a canonical file, resolved at compile time.
-        // A `BTreeSet`, not a `HashSet`: this drives the load order in
-        // `load_one`, so hash iteration order would make which file a broken
-        // reference gets blamed on, and which spelling of a folded key
-        // `resolve` keeps (`atom.rs`'s "whichever the compiler saw first"),
-        // nondeterministic run to run.
-        // An included file loads whether or not anything calls into it,
-        // as retail's include pass loads it.
+        // Sorted, so load order and errors do not depend on hashing. An included file loads even
+        // when nothing calls it, as on retail.
         let mut refs: BTreeSet<String> = ast.includes.iter().map(|i| i.path.clone()).collect();
         for f in &fns {
             for op in &f.code {
@@ -377,11 +349,8 @@ impl Loader {
         Ok(Some(refs))
     }
 
-    /// Every distinct builtin name an installed function calls, for which
-    /// `known` returns false, sorted. `waittill`, `notify` and `endon`
-    /// never appear here: the compiler gives them dedicated ops rather
-    /// than `Op::CallBuiltin`, and a call to another script function
-    /// compiles to `Op::Call`, not `Op::CallBuiltin`.
+    /// Every builtin name an installed function calls that `known` refuses, sorted. `waittill`,
+    /// `notify` and `endon` have their own ops and never appear.
     pub fn missing_builtins(&self, vm: &Vm, known: &dyn Fn(&str) -> bool) -> Vec<String> {
         let mut missing: BTreeSet<String> = BTreeSet::new();
         for f in vm.functions() {
@@ -443,8 +412,6 @@ mod tests {
         }
     }
 
-    /// A reference chain thousands of files long loads off the native
-    /// stack; a missing link names the file that referenced it.
     #[test]
     fn a_long_reference_chain_loads() {
         let n = 5_000;
@@ -473,9 +440,6 @@ mod tests {
         assert_eq!(l.loaded_count(), 0);
     }
 
-    /// A loaded file keeps its text and names, not its AST; a later file
-    /// including it still resolves its functions, and a failed load
-    /// compiles again on retry.
     #[test]
     fn a_compiled_file_keeps_its_names_and_drops_its_ast() {
         let src = Shared::default();
@@ -513,9 +477,6 @@ mod tests {
         assert_eq!(src.reads(), 3);
     }
 
-    /// A loader resumed from another's state, on a `Vm` built from that
-    /// one's program, ends where the first would have: same functions,
-    /// same atoms, same file order.
     #[test]
     fn a_resumed_loader_carries_on_as_the_one_it_was_taken_from() {
         let src = source(&[
@@ -616,11 +577,8 @@ mod tests {
         assert!(host.calls.iter().any(|(n, _)| n == "loaded"));
     }
 
-    /// A bare `::name` pointer with no call around it (`x = file::fn;`)
-    /// lowers to a `Value::Function` constant, not an `Op::Call`: the shape
-    /// every stock gametype uses to register its engine callbacks. Deleting
-    /// the constant-pool scan in `load_one` would still pass every other
-    /// test in this file; only this one would catch it.
+    /// `x = file::fn;` lowers to a `Value::Function` constant, not an `Op::Call`: only the constant
+    /// scan in `load_file` finds it.
     #[test]
     fn a_bare_function_pointer_pulls_in_its_file() {
         let src = source(&[
@@ -648,11 +606,6 @@ mod tests {
         assert_eq!(l.loaded_count(), 2);
     }
 
-    /// `refs` (the set driving the load order) is a `BTreeSet`, so with
-    /// several broken references from one file, the one reported is always
-    /// the alphabetically first: deterministic run to run, not whichever a
-    /// `HashSet`'s hash-seed-dependent iteration order happened to visit
-    /// first.
     #[test]
     fn several_broken_references_always_blame_the_alphabetically_first() {
         let src = source(&[(
@@ -665,11 +618,7 @@ mod tests {
         assert_eq!(e.path, "a/gone");
     }
 
-    /// A second `load` call that fails must not undo the first call's
-    /// success: `load_one`'s early return on an already-`loaded` path means
-    /// the failing call never re-visits "a", so it stays both marked loaded
-    /// and installed. Nothing pinned this before; it is correct only by
-    /// construction of the early return above.
+    /// The failing call never visits "a" again, as `load_one` returns early on a loaded path.
     #[test]
     fn a_failed_second_load_does_not_undo_an_earlier_successful_one() {
         let src = source(&[

@@ -204,8 +204,6 @@ fn point_traces_match_a_brute_force_clip() {
         );
     }
 }
-/// The engine's collision world for a CoD2 map traces the world through the
-/// clip map: the same fraction, flags and contents for a player's drop.
 #[test]
 fn the_engine_world_traces_through_the_clip_map() {
     let Some(fs) = testing::cod2_fs() else {
@@ -240,10 +238,8 @@ fn the_engine_world_traces_through_the_clip_map() {
     }
 }
 
-/// Foliage brushes (contents 2) reach the clip, and `PM_FoliageSounds`'
-/// position test (lnxded 0x80e6784: the body's box at 0.75, 0.9 tall,
-/// under mask 2) starts solid inside one and clear of the player mask's
-/// solids there. Prints each map's count.
+/// `PM_FoliageSounds`' position test (lnxded 0x80e6784): the body's box at 0.75, 0.9 tall, under
+/// mask 2.
 #[test]
 fn foliage_brushes_answer_the_foliage_sound_test() {
     let Some(fs) = testing::cod2_fs() else {

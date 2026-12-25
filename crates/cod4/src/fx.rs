@@ -311,11 +311,9 @@ pub enum Role {
     Emitted,
 }
 
-/// The map's createfx ambience as a 1.7 client reads it at load
-/// (`clientSideEffects`, cod4-effects.md 11): `maps/mp/<map>_fx.gsc`'s
-/// `level._effect[...] = loadfx(...)` lines name the effects, and
-/// `maps/createfx/<map>_fx.gsc` places the one-shot effects and loop
-/// sounds.
+/// The map's createfx ambience as a 1.7 client reads it at load (`clientSideEffects`,
+/// cod4-effects.md 11): the `loadfx` lines of `maps/mp/<map>_fx.gsc` name the effects,
+/// `maps/createfx/<map>_fx.gsc` places them.
 pub mod createfx {
     /// `CG_AddPairToMap`'s limit (`MAX_CLIENT_EFFECT_DEFS`).
     pub const MAX_EFFECT_DEFS: usize = 32;
@@ -411,11 +409,9 @@ pub mod createfx {
     const ONESHOT: &str = "ent = maps\\mp\\_utility::createOneshotEffect( ";
     const LOOPSOUND: &str = "ent = maps\\mp\\_createfx::createLoopSound();";
 
-    /// The createfx file's entries, read as `CG_ParseClientEffects` reads
-    /// them: the generated header, then each entry's keys in their fixed
-    /// order (origin, angles, fxid, delay and an optional soundalias for an
-    /// effect; origin, angles, soundalias for a sound). The first line out
-    /// of that order ends the parse.
+    /// The createfx file's entries as `CG_ParseClientEffects` reads them: each entry's keys in
+    /// their fixed order (origin, angles, fxid, delay, an optional soundalias; for a sound origin,
+    /// angles, soundalias). The first line out of that order ends the parse.
     pub fn placed(text: &str) -> Placed {
         let mut out = Placed::default();
         let mut lines = text
@@ -515,7 +511,6 @@ pub mod createfx {
             format!("{HEAD}{}}}\n", oneshot("fire"))
         }
 
-        /// The first mapping of a name wins and the 33rd name is dropped.
         #[test]
         fn effect_map_keeps_the_first_of_a_name_and_32_names() {
             let mut text = String::from("level._effect[ \"a\" ] = loadfx( \"fx/one\" );\n");
@@ -530,8 +525,6 @@ pub mod createfx {
             assert_eq!(m[31].0, "e30");
         }
 
-        /// An entry out of order ends the parse with an error and keeps
-        /// what it read before.
         #[test]
         fn placed_stops_at_a_bad_entry_and_keeps_the_ones_before() {
             let good = oneshot("fire");

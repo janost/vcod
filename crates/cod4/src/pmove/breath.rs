@@ -1,8 +1,6 @@
-//! `PM_UpdateHoldBreath`: the breath's sway scale tracks its target every
-//! step (cod4-pmove.md 15). With the level's weapon defs a sighted scope
-//! (`overlayReticle`, cod4-pmove.md 16) holds the breath on the 0x2000 key
-//! for `player_breath_hold_time`, `perk_extraBreath` more under
-//! `specialty_holdbreath` (perk 0x10); no capture holds it yet.
+//! `PM_UpdateHoldBreath` (cod4-pmove.md 15, 16). A sighted scope (`overlayReticle`) holds the
+//! breath on the 0x2000 key for `player_breath_hold_time`, `perk_extraBreath` more under
+//! `specialty_holdbreath` (perk 0x10). No capture holds the breath.
 
 use super::{Pml, Pmove, ef, pm_type, pmf};
 
@@ -10,8 +8,7 @@ use super::{Pml, Pmove, ef, pm_type, pmf};
 const WEAPFLAG_HOLDING_BREATH: u32 = 4;
 /// `usercmd.buttons` 0x2000, the breath key.
 const HOLD_BREATH_KEY: u32 = 0x2000;
-/// `perk_extraBreath`'s 1.7 default, 5 s (`tools/re/cod4_dvars.py`,
-/// VERIFIED).
+/// `perk_extraBreath`'s 1.7 default, 5 s (`tools/re/cod4_dvars.py`).
 const PERK_EXTRA_BREATH: f32 = 5.0;
 /// `perks` bit of `specialty_holdbreath`.
 const PERK_HOLD_BREATH: u32 = 0x10;
@@ -22,18 +19,9 @@ fn ms(seconds: f32) -> i32 {
     (f64::from(seconds) * 1000.0) as f32 as i32
 }
 
-/// The breath's step, run by `PM_Weapon` and on the arms that skip it
-/// (cod4-combat.md 2). Only a live player off a turret (`eFlags` 0x300)
-/// past his respawn cmd breathes. With no hold time, the perk's included,
-/// the breath never holds and the sway sits at 1. Otherwise a scope (not an
-/// item) all the way into its sight holds on the breath key once the
-/// timer has run back to 0; the hold spends the timer up to the hold time
-/// (the perk's 5 s more), past which the body gasps: the timer jumps to
-/// hold plus `player_breath_gasp_time` and runs back down. The sway eases
-/// toward 0 held, else toward `player_breath_gasp_scale` by what the
-/// timer has left, both scaled by `fWeaponPosFrac`. INFERRED; no capture
-/// holds the breath (`pmove::tests`' `a_sighted_scope_holds_its_breath_until_it_gasps`
-/// pins it).
+/// Run by `PM_Weapon` and on the arms that skip it (cod4-combat.md 2), for a live player off a
+/// turret past his respawn cmd. A hold starts once the timer is back at 0; past the hold time the
+/// body gasps, the timer jumping up by `player_breath_gasp_time`. No capture holds the breath.
 pub(super) fn update(pm: &mut Pmove, pml: &Pml) {
     let r = pm.rules;
     let msec = pml.msec;
@@ -90,11 +78,8 @@ pub(super) fn update(pm: &mut Pmove, pml: &Pml) {
     ps.hold_breath_scale = diff_track(goal as f32, ps.hold_breath_scale, rate, pml.frametime);
 }
 
-/// `DiffTrack`: `cur` a step of `rate * gap * dt` toward `tgt`, or `tgt`
-/// itself once within `EQUAL_EPSILON` or where the step would pass it.
-/// The gap and the step stay on the x87 stack; the sum is stored. The
-/// walk capture's spawn reads 0.519216, two steps (66 and 34 ms) at rate
-/// 6 from 0 (VERIFIED live).
+/// `DiffTrack`: onto `tgt` once within `EQUAL_EPSILON` or where the step would pass it. The gap and
+/// the step stay on the x87 stack; the sum is stored.
 pub(super) fn diff_track(tgt: f32, cur: f32, rate: f32, dt: f32) -> f32 {
     let gap = f64::from(tgt) - f64::from(cur);
     let step = f64::from(rate) * gap * f64::from(dt);

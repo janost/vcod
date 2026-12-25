@@ -19,12 +19,9 @@ pub fn referenced_pak_names(systeminfo: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// `FS_idPak` under the protocol's [`crate::net::wire::PakRules::id_pak_dirs`] (`main`, and
-/// `uo` for United Offensive): `mp_bin`, one of its
-/// [`crate::net::wire::PakRules::id_pak_prefixes`] then one of its
-/// [`crate::net::wire::PakRules::id_pak_numbers`], and a `localized_*` whose rest holds `_`
-/// and such a name (CoDMP.exe 1.1 0x43b6b0, 1.5 0x43e310). Names compare
-/// without case.
+/// `FS_idPak` (CoDMP.exe 1.1 0x43b6b0, 1.5 0x43e310) under the protocol's
+/// [`crate::net::wire::PakRules`], without case: a stock pak's name, or a `localized_*` one that
+/// ends in `_` and such a name.
 pub fn is_stock_pak(name: &str, t: &Transport) -> bool {
     let lower = name.to_ascii_lowercase().replace('\\', "/");
     let Some(base) = t
@@ -61,9 +58,8 @@ fn compare_skips(name: &str, t: &Transport) -> bool {
     is_stock_pak(name, t) || (t.paks.skips_svr_paks && name.to_ascii_lowercase().contains("_svr_"))
 }
 
-/// A directory or file name a server may name: ASCII letters, digits, `_`,
-/// `-` and `.`, not empty and not hidden, so it cannot climb out of its
-/// parent, and one Windows reads as given ([`plain_component`]).
+/// A name a server may give: it cannot climb out of its parent, and Windows reads it as given
+/// ([`plain_component`]).
 fn safe_name(s: &str) -> bool {
     !s.is_empty()
         && !s.starts_with('.')
@@ -72,20 +68,17 @@ fn safe_name(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
 }
 
-/// Validate a server-supplied pak name into `<dir>/<file>.pk3`. The name gets
-/// joined onto a local directory, so traversal and odd characters are
-/// rejected, and the directory must be one of `dirs` (the client's base dir
-/// and the connection's `fs_game`), whose spelling the path takes, so a
-/// server cannot drop files anywhere else under the install.
+/// A server's pak name as `<dir>/<file>.pk3`. `dir` must be one of `dirs` (the client's base dir
+/// and the connection's `fs_game`) and takes its spelling, so nothing lands elsewhere under the
+/// install.
 pub fn safe_rel_path(name: &str, dirs: &[&str]) -> Option<PathBuf> {
     let (dir, file) = name.split_once('/')?;
     let ours = dirs.iter().find(|d| d.eq_ignore_ascii_case(dir))?;
     safe_name(file).then(|| PathBuf::from(ours).join(format!("{file}.pk3")))
 }
 
-/// The systeminfo's `fs_game`, which `CL_SystemInfoChanged` sets on the
-/// client (docs/research/cod11-front-end.md, section 16). `None` when unset,
-/// when it names `base` itself, or when it is not a plain directory name.
+/// The systeminfo's `fs_game` (docs/research/cod11-front-end.md, section 16). `None` when unset,
+/// when it is `base`, or when it is no plain directory name.
 pub fn fs_game(systeminfo: &str, base: &str) -> Option<String> {
     mod_dir(super::info_value_for_key(systeminfo, "fs_game")?, base)
 }
@@ -137,15 +130,9 @@ fn checksum_list(systeminfo: &str, key: &str) -> Vec<i32> {
         .unwrap_or_default()
 }
 
-/// What a client lacks of one referenced pak: `None` when it has it, else the
-/// relative path the download lands in.
-///
-/// `FS_ComparePaks` (CoDMP.exe 0x43b830) skips stock paks and calls a pak
-/// present when any loaded pak has its checksum, whatever the name. When a
-/// file of that name exists with another checksum, the download is saved as
-/// `<name>.<checksum %08x>.pk3` instead. `have` asks whether a local pak has
-/// a checksum, `exists` whether a relative path exists. A server whose lists
-/// don't pair up is matched by name.
+/// `None` when the client has the pak, else where the download lands: `<name>.<checksum>.pk3` when
+/// a file of that name has another checksum (`FS_ComparePaks`, CoDMP.exe 0x43b830). A checksum
+/// counts whatever the pak's name; lists that do not pair up match by name.
 fn lacking(
     pak: &ReferencedPak,
     proto: &Cod1Wire,
@@ -168,10 +155,8 @@ fn lacking(
     }
 }
 
-/// Referenced non-stock paks the client lacks, `name.pk3` each: what
-/// retail's "You are missing some files" warning lists when it may not
-/// download them. A pak in a directory the client won't write to counts as
-/// missing.
+/// Referenced non-stock paks the client lacks, for retail's "You are missing some files" warning. A
+/// pak in a directory the client won't write to counts as missing.
 pub fn missing_paks(
     systeminfo: &str,
     proto: &Cod1Wire,
@@ -190,9 +175,8 @@ pub fn missing_paks(
         .collect()
 }
 
-/// Referenced stock paks no local pak carries the checksum of. Nothing
-/// fetches them; a 1.1 install on a 1.5 server lacks `pak8` and up and has
-/// another `pak0` (docs/research/cod15-protocol-diff.md, "Paks").
+/// Referenced stock paks no local pak has the checksum of; nothing fetches them
+/// (docs/research/cod15-protocol-diff.md, "Paks").
 pub fn missing_stock_paks(
     systeminfo: &str,
     proto: &Cod1Wire,
@@ -205,9 +189,8 @@ pub fn missing_stock_paks(
         .collect()
 }
 
-/// Referenced paks worth downloading for `map`, most likely first, each with
-/// the relative path it lands in (see `lacking`); paks sharing a name token
-/// with the map sort ahead of the rest.
+/// Referenced paks worth downloading for `map`, those that share a name token with it first, each
+/// with its landing path ([`lacking`]).
 pub fn candidates_for_map(
     systeminfo: &str,
     proto: &Cod1Wire,
@@ -216,10 +199,8 @@ pub fn candidates_for_map(
     have: impl Fn(i32) -> bool,
     exists: impl Fn(&Path) -> bool,
 ) -> Vec<(String, PathBuf)> {
-    // Pak names rarely match the map exactly (`main/n_dufresne` holds
-    // `dufresne_final`, `main/BunkerCourt2AvsG` holds `BunkerCourt2_A_vs_G`),
-    // so match on a shared `_`-separated token or on the names with their
-    // separators dropped.
+    // A pak rarely has the map's exact name: match on a shared `_`-separated token, or on both
+    // names without separators.
     let map = map.to_lowercase();
     let map_tokens: Vec<&str> = map.split('_').filter(|t| t.len() >= 4).collect();
     let squash = |s: &str| s.replace(['_', '-'], "");
@@ -282,17 +263,13 @@ pub fn listed_checksum(systeminfo: &str, remote: &str) -> Option<i32> {
 /// pak is under 300 MiB.
 pub const MAX_DOWNLOAD_SIZE: u32 = 512 << 20;
 
-/// The most a downloaded pak may hold inflated. The largest archive of the
-/// four games and of 28 third-party paks holds 619 MB (CoD1's `pak4.pk3`,
-/// 3.7 times its packed size).
+/// The most a downloaded pak may hold inflated. The largest archive of the four games and of 28
+/// third-party paks holds 619 MB (CoD1's `pak4.pk3`).
 pub const MAX_INFLATED_SIZE: u64 = 4 << 30;
 
-/// Refuses a downloaded pak made to inflate without end: entries that share
-/// their compressed bytes, or more than [`MAX_INFLATED_SIZE`] in all. The
-/// sizes are the central directory's (local headers may leave them to a data
-/// descriptor), and a read stops an entry at its size there. An entry whose
-/// local header does not read is no entry a load can read, so it counts for
-/// nothing.
+/// Refuses entries that share their compressed bytes, or more than [`MAX_INFLATED_SIZE`] in all by
+/// the central directory's sizes, where a read stops too. An entry whose local header does not read
+/// cannot be loaded, so it does not count.
 pub fn refuse_zip_bomb<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> anyhow::Result<()> {
     let mut total = 0u64;
     let mut spans = Vec::with_capacity(zip.len());
@@ -322,9 +299,7 @@ pub fn check_archive(path: &Path) -> anyhow::Result<()> {
     ))?)
 }
 
-/// The block a 16-bit wire number names: the one nearest `due`, the block
-/// expected next. Below 0 it is the www redirect's -1, which no server sends
-/// once blocks run.
+/// The block a 16-bit wire number names: the one nearest `due`. Below 0 is the www redirect's -1.
 pub fn full_block(wire: i16, due: i32) -> i32 {
     due + i32::from(wire.wrapping_sub(due as i16))
 }
@@ -410,10 +385,9 @@ impl Download {
         Ok(())
     }
 
-    /// Validate the spooled file as a zip ([`check_archive`]) and, when the server lists one,
-    /// its checksum against `want` (`sv_referencedPaks`), then rename it into
-    /// place. A file that fails is deleted so a bad transfer never poisons
-    /// the search path; a wrong checksum comes back as [`WrongChecksum`].
+    /// Checks the spooled zip ([`check_archive`]) and its checksum against `want`
+    /// (`sv_referencedPaks`), then renames it into place. A file that fails is deleted; a wrong
+    /// checksum comes back as [`WrongChecksum`].
     pub fn finish(mut self, want: Option<i32>) -> anyhow::Result<()> {
         self.file = None;
         if let Err(e) = check_archive(&self.tmp) {
@@ -453,8 +427,7 @@ impl Drop for Download {
     }
 }
 
-/// One file coming over UDP into its spool: `clc.downloadBlock`, the block
-/// due, and `clc.downloadSize`, block 0's announced size (CoD2
+/// One file coming over UDP into its spool: `clc.downloadBlock` and `clc.downloadSize` (CoD2
 /// `CL_ParseDownload` Mac 0x1d59c8, CoD4 iw3mp.exe 0x474440).
 pub struct UdpFile {
     pub spool: Download,
@@ -569,8 +542,8 @@ mod tests {
     #[test]
     fn a_15_server_paks_are_never_fetched_over_protocol_6() {
         use crate::net::protocol::PROTOCOL_V6;
-        // The 1.5b server on mp_carentan tdm, 2026-10-13, plus a `_svr_`
-        // pak; the install carries pak1, pak4 and pak5 of them.
+        // The 1.5b server's list plus a `_svr_` pak; the install carries pak1, pak4 and pak5 of
+        // them.
         let info = "\\sv_referencedPakNames\\main/pakb main/pak9 main/pak8 main/pak5 main/pak4 \
                     main/pak1 main/pak0 main/x_svr_rules\\sv_referencedPaks\\-1730142177 \
                     1622099944 -858314597 77111478 -1825805837 1265884747 1048127331 7 ";
@@ -817,9 +790,6 @@ mod tests {
         );
     }
 
-    /// A pak that names one compressed block twice, or declares more than
-    /// the cap, is refused and its spool goes; the same pak without the
-    /// trick lands.
     #[test]
     fn finish_rejects_a_zip_bomb() {
         let finish = |zip: &[u8]| {
@@ -866,8 +836,6 @@ mod tests {
         assert!(!dir.join("main/foo.pk3.tmp").exists());
     }
 
-    /// The block step: a resend is ignored, a block ahead asks again, the
-    /// announced size and the cap bound the bytes, the empty block ends it.
     #[test]
     fn udp_blocks_land_in_order_and_inside_the_announced_size() {
         let tmp = tempfile::tempdir().unwrap();

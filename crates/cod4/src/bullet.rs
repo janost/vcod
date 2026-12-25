@@ -15,10 +15,9 @@ pub const BULLET_RANGE: f32 = 8192.0;
 /// `WEAPCLASS_SPREAD`.
 pub const WEAPCLASS_SPREAD: i32 = 3;
 
-/// One step of the Park-Miller "minimal standard" generator, `seed *
-/// 16807 mod (2^31 - 1)`, as 32-bit arithmetic that wraps: iw3mp.exe
-/// takes `seed / 127773` by a magic multiply and subtracts that many
-/// moduli from `seed * 16807` (0x4562d2..0x4562f5).
+/// A step of the Park-Miller generator, `seed * 16807 mod (2^31 - 1)`, as 32-bit arithmetic that
+/// wraps: iw3mp.exe takes `seed / 127773` by a magic multiply and subtracts that many moduli
+/// (0x4562d2..0x4562f5).
 fn park_miller(seed: i32) -> i32 {
     const MODULUS: i32 = 0x7fff_ffff;
     let n = seed
@@ -27,15 +26,12 @@ fn park_miller(seed: i32) -> i32 {
     if n < 0 { n.wrapping_add(MODULUS) } else { n }
 }
 
-/// `G_GoodRandomFloat` (iw3mp.exe 0x4562b0): a draw in [0, 1) off
-/// `seed`, which it steps 41 times. The seed is negated, eight steps are
-/// thrown away, the next 32 fill a shuffle table from its last entry
-/// down, and one more step is left in `seed`; the draw is the entry the
-/// first entry's top five bits pick, times 2^-31, kept under 1.
+/// `G_GoodRandomFloat` (iw3mp.exe 0x4562b0): a draw in [0, 1) off `seed`, which it steps 41 times:
+/// eight thrown away, 32 to fill a shuffle table from its last entry down, one left in `seed`. The
+/// first entry's top five bits pick the draw.
 pub fn good_random(seed: &mut i32) -> f32 {
-    // 2^-31 as a float: iw3mp.exe multiplies the integer by the double at
-    // 0x70b500 on the x87, which lands a bit off this product for about
-    // one draw in seventy
+    // 2^-31 as a float: iw3mp.exe multiplies by the double at 0x70b500 on the x87, a bit off this
+    // product for about one draw in seventy.
     const SCALE: f32 = 4.656_613e-10;
     // 0x70b4f8
     const BELOW_ONE: f32 = 0.999_999_9;
@@ -78,12 +74,9 @@ pub fn spread_for_weapon(ps: &PlayerState, d: &WeaponDef) -> (f32, f32) {
     )
 }
 
-/// `BG_GetSpreadForWeapon` (`iw3mp.exe` 0x416c70): the hip spread's two
-/// ends by the eye's height between prone (11), crouched (40) and
-/// standing (60); a `spreadOverride` of state 2 pins both, of state 1 the
-/// max; then Steady Aim (`perks` bit 1) scales both by
-/// [`PERK_SPREAD_MULTIPLIER`], a pinned spread too (state 2 jumps to the
-/// store at 0x416d35, ahead of the perk test at 0x416d45).
+/// `BG_GetSpreadForWeapon` (`iw3mp.exe` 0x416c70): the hip spread's min and max by eye height (11,
+/// 40, 60). A `spreadOverride` of state 2 pins both, of 1 the max; Steady Aim (`perks` bit 1)
+/// scales both, pinned too (0x416d35 ahead of the test at 0x416d45).
 pub fn hip_spread(
     d: &WeaponDef,
     view_height: f32,
@@ -137,10 +130,8 @@ pub fn shots_and_range(d: &WeaponDef) -> (i32, f32) {
     }
 }
 
-/// `CG_BulletEndpos` / `Bullet_Endpos` (`iw3mp.exe` 0x456470, which draws
-/// the spread disc at 0x4a66e0; cod4-effects.md 12.2): `range` along
-/// `axis[0]` from `start`,
-/// pushed along the right and up axes by the disc's point times
+/// `CG_BulletEndpos` / `Bullet_Endpos` (`iw3mp.exe` 0x456470, the disc drawn at 0x4a66e0;
+/// cod4-effects.md 12.2): `range` along `axis[0]`, pushed right and up by the disc's point times
 /// `tan(spread) * range`.
 pub fn bullet_end(seed: i32, spread: f32, start: Vec3, axis: &[Vec3; 3], range: f32) -> Vec3 {
     let aim = (spread * 0.017_453_292).tan() * range;
@@ -173,8 +164,6 @@ mod tests {
         assert!(off > 0.0 && off <= (3.0f32).to_radians().tan() * 100.0 + 1e-3);
     }
 
-    /// The pinned spread of `spreadOverride` state 2 still takes Steady
-    /// Aim's scale; state 1 pins only the max.
     #[test]
     fn steady_aim_scales_a_pinned_spread() {
         let d = WeaponDef {
@@ -195,7 +184,6 @@ mod tests {
         })
     }
 
-    /// The shuffle's draws and the seed it leaves, bit for bit.
     #[test]
     fn pins_the_good_random_draws() {
         let mut out = Vec::new();

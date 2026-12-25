@@ -1,13 +1,11 @@
-//! CoD2's definite-assignment rule: reading a local that is not assigned
-//! on every path to the read is a compile error, `uninitialised variable`
-//! (docs/research/cod2-gsc-diff.md 3.5). 1.1 reads such a local as
-//! undefined, so only a CoD2 compile runs this.
+//! CoD2's definite-assignment rule: reading a local that is not assigned on every path to the read
+//! is a compile error, `uninitialised variable` (docs/research/cod2-gsc-diff.md 3.5). 1.1 reads
+//! such a local as undefined.
 //!
-//! A forward pass over the AST. The set of locals assigned so far meets
-//! (intersects) where paths join; `None` is a point no path reaches, which
-//! meets as everything. A loop body is checked against the set on entry,
-//! the smallest of its iterations' sets; the loop's exit is its condition
-//! failing (never for a constant true one) and each `break`.
+//! The set of locals assigned so far intersects where paths join; `None` is a point no path
+//! reaches, which meets as everything. A loop body is checked against the set on entry, the
+//! smallest of its iterations' sets; the loop's exit is its condition failing (never for a constant
+//! true one) and each `break`.
 
 use std::collections::HashSet;
 

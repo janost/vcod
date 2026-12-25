@@ -1,9 +1,6 @@
-//! The outdoor map (`$outdoor`): the height of the first solid under the
-//! sky over a 512 x 512 grid of the world's surface bounds, which
-//! `particle_cloud_outdoor` tests a snowflake against, so snow stops at
-//! roofs. `R_RegisterOutdoorImage` (Mac 0x00108248) and
-//! `R_GenerateOutdoorImage` (Mac 0x00108460); docs/research/cod2-materials.md
-//! 9.14.
+//! The outdoor map (`$outdoor`): the height of the first solid under the sky over a 512 x 512 grid
+//! of the world's surface bounds, so snow stops at roofs. `R_RegisterOutdoorImage` (Mac 0x00108248)
+//! and `R_GenerateOutdoorImage` (Mac 0x00108460); docs/research/cod2-materials.md 9.14.
 
 use crate::collision::ClipMap;
 use crate::d3dbsp::D3dBsp;
@@ -40,10 +37,8 @@ pub fn bounds(b: &D3dBsp, sky: impl Fn(usize) -> bool) -> (Vec3, Vec3) {
     box_of(points)
 }
 
-/// [`bounds`] with the sky read off the bsp: surface flag 0x4, which on
-/// the stock maps that snow says what the material file's `gameFlags & 8`
-/// says. The load takes it ([`crate::map::MapFile::outdoor_bounds`]) and
-/// [`OutdoorMap::generate`] traces it through the level's one `ClipMap`.
+/// [`bounds`] with the sky read off the bsp: surface flag 0x4, which on the stock maps that snow
+/// says what the material file's `gameFlags & 8` says.
 pub fn sky_bounds(b: &D3dBsp) -> (Vec3, Vec3) {
     bounds(b, |m| {
         b.materials.get(m).is_some_and(|m| m.surface_flags & 4 != 0)
@@ -127,7 +122,6 @@ mod tests {
         assert_eq!((lo, hi), (Vec3::splat(-0.5), Vec3::splat(0.5)));
     }
 
-    /// mp_downtown's map: a height per texel, nothing under the corner.
     #[test]
     fn mp_downtown_is_open_over_its_street() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -150,9 +144,8 @@ mod tests {
         assert_eq!(map.heights[0], 0);
     }
 
-    /// On the four maps that snow, a material's sky surface flag (0x4)
-    /// says what its file's `gameFlags & 8` says, so `sky_bounds` reads the
-    /// bounds off the bsp alone.
+    /// [`sky_bounds`] reads the bounds off the bsp alone, so the flag must say what the material's
+    /// file says.
     #[test]
     fn the_sky_flag_matches_the_material_files_on_the_snow_maps() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

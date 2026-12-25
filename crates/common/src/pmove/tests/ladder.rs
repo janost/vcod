@@ -64,9 +64,7 @@ fn ladder_push_off_ran(ps: &PlayerState) -> bool {
     ps.jump_latched && ps.since_jump_ms == 0.0
 }
 
-/// `PM_LadderMove` (0x33daa) takes the legs' angle off `AngleDelta`
-/// before the `(int)`: a ladder 30.001 degrees round from the view
-/// reads 5461 shorts, 29.998 degrees, and the legs 29.
+/// `PM_LadderMove` (0x33daa): 30.001 degrees read 5461 shorts, 29.998 degrees, and the legs 29.
 #[test]
 fn the_ladder_legs_angle_truncates_through_the_shorts() {
     let w = crate::collision::test_world(&[]);
@@ -81,10 +79,8 @@ fn the_ladder_legs_angle_truncates_through_the_shorts() {
     assert_eq!(ps.movement_dir, 29);
 }
 
-/// `bg_ladder_yawcap` (1.1 0x32e7d, 1.5 0x26270): off the ground on
-/// the rungs facing 90, a view at 200 is pushed back 10 degrees and
-/// placed at 190, on the shorts grid on 1.1 and exactly on 1.5; on the
-/// ground, or inside the cap, it stays (mp_ship-dm-ladder-turn*.txt).
+/// 1.1 0x32e7d, 1.5 0x26270 (mp_ship-dm-ladder-turn*.txt). Placed on the shorts grid on 1.1,
+/// exactly on 1.5.
 #[test]
 fn a_climber_looking_away_is_held_100_off_the_rungs() {
     let w = crate::collision::test_world(&[]);
@@ -188,9 +184,8 @@ fn climb_rate_follows_pitch() {
         forward: 1.0,
         ..Default::default()
     };
-    // two units off the face; settled climb speeds, no friction on the
-    // rungs: 0.5 * upscale * 190, 0.625 level, clamped to 1 at 30 up
-    // (snapped to whole units at the frame's end)
+    // Settled climb speeds two units off the face, no friction on the rungs: 0.5 * upscale * 190,
+    // upscale 0.625 level and 1 at 30 up.
     let mut level = PlayerState::spawn(Vec3::new(33.0, 0.0, 5.0), 0.0);
     tick(&mut level, &input, &w, 100);
     let mut up = PlayerState::spawn(Vec3::new(33.0, 0.0, 5.0), 0.0);
@@ -227,9 +222,8 @@ fn diagonal_input_climbs_slower_than_pure_forward() {
     let solo = climb(0.0);
     let diag = climb(1.0);
     let ratio = diag / solo;
-    // Unsnapped the ratio is the cmd scale's 1/sqrt(2); at 8 ms steps the
-    // velocity snap takes a rounding share off both terminal speeds,
-    // 53.4 -> 50 and 37.8 -> 34.
+    // Unsnapped the ratio is 1/sqrt(2); at 8 ms steps the velocity snap takes 53.4 -> 50 and 37.8
+    // -> 34.
     assert!(
         diag < solo && (0.6..0.95).contains(&ratio),
         "W+D must climb slower than W alone, {solo} -> {diag} (x{ratio})"
@@ -326,9 +320,8 @@ fn facing_away_mid_climb_keeps_the_grab() {
 fn dropping_onto_the_ladder_from_above_catches() {
     let w = ladder_world();
     let w = MoveWorld::bare(&w);
-    // past the face plane, above the wall top region, falling; facing the
-    // wall so the first trace hits it more than a unit away and the
-    // grab-from-above guard pushes back into it
+    // Past the face plane and above the wall's top, falling: the first trace hits more than a unit
+    // away, so the grab-from-above guard pushes back.
     let mut ps = PlayerState::spawn(Vec3::new(75.0, 0.0, 80.0), 180.0);
     let input = PmInput {
         forward: 1.0,
@@ -502,9 +495,8 @@ fn ladder_regrab_locks_for_300ms_after_a_push_off() {
 
 #[test]
 fn airborne_ladder_glue_presses_back_into_the_wall() {
-    // PM_LadderMove tail @0x33cf1: while airborne on a ladder, strip
-    // velocity along the ladder normal and press into the wall at 250,
-    // or 500 holding forward (rodata 0x70cd4/0x70cd8)
+    // `PM_LadderMove`'s tail (0x33cf1): the velocity along the normal goes, then 250 into the wall,
+    // or 500 while the wish climbs (0x70cd4/0x70cd8).
     let w = flat();
     let w = MoveWorld::bare(&w);
     let n = Vec3::new(-1.0, 0.0, 0.0); // wall to the east, normal west
@@ -558,9 +550,8 @@ fn airborne_ladder_glue_presses_back_into_the_wall() {
 
 #[test]
 fn glue_strength_follows_the_climb_rate_sign() {
-    // selector @0x33d2e reads the climb-rate slot's sign: forward *
-    // 0.5 * upscale * cmdScale (@0x33a50), so W past the fz=-0.25 pitch
-    // falls back to 250 and S below it strengthens to 500
+    // The selector (0x33d2e) reads the climb rate's sign (0x33a50): W past the pitch where it turns
+    // down falls to 250, S below it rises to 500.
     let w = flat();
     let w = MoveWorld::bare(&w);
     let n = Vec3::new(-1.0, 0.0, 0.0);
@@ -590,10 +581,8 @@ fn glue_strength_follows_the_climb_rate_sign() {
 
 #[test]
 fn push_off_is_pitch_invariant_on_a_vertical_wall() {
-    // the composition dots the FLAT normalized forward against the ladder
-    // vec (locals built @0x2ec7e-0x2ec90 with a literal-zero z lane; the
-    // pitched forward feeds only the facing gate @0x2eca2-0x2ecd3), so a
-    // vertical wall pushes 128 horizontally at any look pitch
+    // The push-off dots the flat forward against the ladder vec (0x2ec7e-0x2ec90); the pitched one
+    // feeds only the facing gate (0x2eca2-0x2ecd3).
     let n = Vec3::new(-1.0, 0.0, 0.0);
     let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
     ps.pitch = 45f32.to_radians();
@@ -636,9 +625,6 @@ fn push_off_normalizes_the_3d_reflection_before_scaling_xy() {
     assert!(ps.velocity.y.abs() < 0.1);
 }
 
-/// Stock maps carry real SURF_LADDER brushes; find one from the BSP like
-/// collision/tests.rs does for harbor water, stand outside its thinnest axis and
-/// climb.
 #[test]
 fn climbs_a_real_map_ladder() {
     let Some(fs) = crate::testing::game_fs() else {

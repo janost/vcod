@@ -15,7 +15,6 @@ use crate::static_light::{self, ModelLights, StaticLighting};
 use glam::{Mat3, Vec3};
 use std::collections::{BTreeMap, HashMap};
 
-/// One `misc_model` placement.
 #[derive(Debug, PartialEq)]
 pub struct Placement {
     /// xmodel entry name, `xmodel/` prefix stripped.
@@ -66,10 +65,8 @@ pub struct SkinDraw {
     pub sprite: Option<Sprite>,
     /// Takes `tcGen environment`: batched per placement.
     pub reflects: bool,
-    /// Draws its model's own vertex colours, unlit: a CoD2 material with no
-    /// light probe technique (a `vertcol_mul` decal, an `effect_add` glow),
-    /// whose stage reads the colour the xmodelsurfs store
-    /// (cod2-materials.md 9).
+    /// A CoD2 material with no light probe technique (a `vertcol_mul` decal, an `effect_add` glow):
+    /// its stage reads the vertex colours the xmodelsurfs store, unlit (cod2-materials.md 9).
     pub model_colour: bool,
     /// A CoD2 `ambient_*` set: a static model takes `lprobe_smc_amb`, its
     /// light at the model's centre and the sun without `N.L`
@@ -118,10 +115,8 @@ pub struct Props {
     pub lods: Vec<PropLod>,
 }
 
-/// A placement's LOD inputs: the refEntity origin and scale retail's static
-/// model draws with, and the model's LOD table (`Model::lod_dists`, empty
-/// for a placement that draws nothing). docs/research/xmodel-v14-format.md,
-/// "LOD selection".
+/// A placement's LOD inputs: the refEntity origin and scale, and the model's LOD table, empty for a
+/// placement that draws nothing (docs/research/xmodel-v14-format.md, "LOD selection").
 #[derive(Clone, Debug, Default)]
 pub struct PropLod {
     pub origin: Vec3,
@@ -138,9 +133,7 @@ pub fn rotation(angles: Vec3) -> Mat3 {
         * Mat3::from_rotation_x(angles.z.to_radians())
 }
 
-/// A scale key's value as retail keeps it, zero included: CoDMP.exe's and
-/// `cod_lnxded`'s key reads test none for 0, the clip loader does
-/// ([`static_model_error`], xmodel-v14-format.md 5.3.2.1). A
+/// A scale key's value as retail keeps it, zero included (xmodel-v14-format.md 5.3.2.1). A
 /// non-finite one, which Rust's parse takes and the C reads do not, is 1.
 fn finite_or_one(v: f32) -> f32 {
     if v.is_finite() { v } else { 1.0 }
@@ -177,11 +170,8 @@ pub fn placements(entities: &str) -> Vec<Placement> {
                 Some([0.0, yaw, 0.0])
             })
             .unwrap_or([0.0; 3]);
-        // "modelscale" seeds all axes, then "modelscale_vec" overwrites
-        // them, as CoDMP.exe's drawn-model pass 0x4dbae0 does
-        // (cod11-gsc-object-model.md, "The order of a block's keys"). Retail
-        // maps carry both keys. `modelscale` is read with `atof`, so
-        // mp_uo_stanjel's "1.25'" is 1.25 (xmodel-v14-format.md 5.3.2).
+        // "modelscale" seeds all axes, then "modelscale_vec" overwrites them (CoDMP.exe 0x4dbae0;
+        // cod11-gsc-object-model.md, "The order of a block's keys").
         let uniform = e
             .get("modelscale")
             .map_or(1.0, |s| finite_or_one(crate::text::atof(s) as f32));
@@ -229,17 +219,12 @@ fn clip_scale_key(scale: &mut [f32; 3], key: &str, value: &str) -> bool {
     true
 }
 
-/// The text the CoD1 clip map load drops with on a bad `misc_model`, as
-/// every engine's `CM_LoadMap` pass and its loader test it
-/// (xmodel-v14-format.md 5.3.2.3): each block whose `classname` is
-/// `misc_model` without case, in entity order, up to the first empty key or
-/// value, which ends the pass. The name is the `model` buffer past its
-/// seventh byte; then each clip scale axis at 0, x before y before z. `uo`
-/// takes United Offensive's name text, which adds the block's origin.
+/// The text the CoD1 clip map load drops with on a bad `misc_model` (`CM_LoadMap`,
+/// xmodel-v14-format.md 5.3.2.3): blocks in entity order up to the first empty key or value; the
+/// name, then a clip scale axis at 0, x, y, z. `uo` adds the block's origin.
 pub fn static_model_error(entities: &str, uo: bool) -> Option<String> {
-    // The pass's `model` buffer: `{` clears only its first byte, so a value
-    // under eight bytes, or none, leaves the name an earlier block wrote.
-    // Retail's buffer starts as stack garbage; this one starts empty.
+    // `{` clears only the buffer's first byte, so a value under eight bytes leaves the name an
+    // earlier block wrote. Retail's buffer starts as stack garbage, this one empty.
     let mut buf: Vec<u8> = Vec::new();
     for pairs in bsp::entity_block_pairs(entities) {
         if let Some(b) = buf.first_mut() {
@@ -299,10 +284,8 @@ pub fn static_model_error(entities: &str, uo: bool) -> Option<String> {
     None
 }
 
-/// Scale, rotate, translate. Normals use the inverse-transpose (`R * S⁻¹`) so
-/// a non-uniform `modelscale_vec` doesn't skew them; with an axis at 0 it
-/// takes the cofactors, which keep the flattened model's face normal. The
-/// colour is filled in by `build` once the lighting is known.
+/// Normals use the inverse-transpose (`R * S⁻¹`), so a non-uniform `modelscale_vec` does not skew
+/// them; with an axis at 0 the cofactors, which keep the flattened model's face normal.
 fn bake(p: &Placement, rot: Mat3, v: &model::Vertex) -> DrawVert {
     let pos = rot * (p.scale * Vec3::from_array(v.pos)) + p.origin;
     let s = p.scale;
@@ -323,10 +306,8 @@ fn bake(p: &Placement, rot: Mat3, v: &model::Vertex) -> DrawVert {
     }
 }
 
-/// How a prop skin's stage colours its vertices: the `rgbGen` of its
-/// `shadertypes/model/<type>.stype`, `<type>` being the skin name before
-/// `@`. A skin without one is an implicit model skin, `lightingDiffuse`
-/// (0x4fc440).
+/// The `rgbGen` of the skin's `shadertypes/model/<type>.stype`, `<type>` being its name before `@`.
+/// A skin without one is an implicit model skin, `lightingDiffuse` (0x4fc440).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SkinGen {
     Diffuse,
@@ -404,10 +385,8 @@ fn load_models<'a>(
         .collect()
 }
 
-/// Bakes every placed prop into world geometry, one batch per skin,
-/// lit from the map's lights. `lighting` keeps the grid samples it filled,
-/// which entity models go on to share.
-/// `skin_draw` says how each skin's shader deforms and reflects.
+/// Every placed prop as world geometry, one batch per skin. `lighting` keeps the grid samples it
+/// filled, which entity models share. `skin_draw` says how each skin's shader deforms and reflects.
 pub fn build(
     fs: &dyn AssetSource,
     bsp: &MapWorld,
@@ -439,10 +418,8 @@ fn skin_lookup_name(skin: &str) -> &str {
     skin.split('.').next().unwrap_or(skin)
 }
 
-/// The script block a model skin resolves to: the model loader formats
-/// `"skins/%s"` (CoDMP.exe 0x504352) and `R_FindShader` cuts the name at
-/// the first `.`. A name whose cut holds an `@` takes its `.stype` instead
-/// and never looks a script up (shader doc 8.2).
+/// The script block a model skin resolves to: `"skins/%s"` (CoDMP.exe 0x504352) cut at the first
+/// `.`. A name whose cut holds an `@` takes its `.stype` instead (shader doc 8.2).
 pub fn skin_script(skin: &str) -> Option<String> {
     let stem = skin_lookup_name(skin);
     (!stem.contains('@')).then(|| format!("skins/{stem}"))
@@ -454,10 +431,8 @@ pub fn is_typed_skin(skin: &str) -> bool {
     skin_lookup_name(skin).contains('@')
 }
 
-/// `<type>` of a `<type>@<image>` skin, lowercased: what lies between the
-/// last slash and the last `@` of the cut name (0x4fc0c0); `None` without
-/// an `@` there, or with a slash after it, which retail refuses ("found '/'
-/// or '\' after '@'").
+/// `<type>` of a `<type>@<image>` skin, lowercased, between the last slash and the last `@` of the
+/// cut name (0x4fc0c0). `None` without an `@`, or with a slash after it, which retail refuses.
 pub fn skin_type(skin: &str) -> Option<String> {
     let stem = skin_lookup_name(skin);
     let at = stem.rfind('@')?;
@@ -631,11 +606,8 @@ fn build_with(
             model_lights[pi] = Some(l.model_lights((lo + hi) * 0.5));
         }
     }
-    // Vertex alpha 255 marks a `lightingDiffuse` skin, which dynamic lights
-    // relight (the client's `prop_relight`); the other gens read 0,
-    // but a model's own colours keep the alpha they store, as a CoD2 lit
-    // model's do once the client lights it from the grid (its `_a`
-    // techniques output it; cod2-materials.md 9.2).
+    // Vertex alpha 255 marks a `lightingDiffuse` skin, which dynamic lights relight (the client's
+    // `prop_relight`). A model's own colours keep the alpha they store (cod2-materials.md 9.2).
     let identity = static_light::identity_byte();
     for (pi, first, end, sg) in surf_runs {
         let p = &placements[pi];
@@ -710,10 +682,8 @@ fn build_with(
     }
 }
 
-/// World-space triangles of one placement's collision surfaces, placed like
-/// `bake` places render vertices, each with its surface's `contents` and
-/// flags for the trace mask and the sound material. A surface with contents
-/// 0 (a tree canopy, a hanging sign) can match no mask and is left out.
+/// World-space triangles of one placement's collision surfaces, placed as `bake` places render
+/// vertices. A surface with contents 0 can match no mask and is left out.
 pub fn placed_collision_tris(p: &Placement, model: &model::Model, out: &mut Vec<ModelTri>) {
     let rot = rotation(p.angles);
     let place = |v: Vec3| rot * (p.scale * v) + p.origin;
@@ -729,10 +699,9 @@ pub fn placed_collision_tris(p: &Placement, model: &model::Model, out: &mut Vec<
     }
 }
 
-/// A model's collision triangles in its own frame, unposed, with each
-/// surface's run, bind bone frame and stored bounds for
-/// [`crate::collision::clip_model_surfs`]: how the engine clips a script
-/// model, a surface at a time (docs/research/cod11-combat.md 2.7.1).
+/// A model's collision triangles in its own frame, unposed, with each surface's run, bind bone
+/// frame and stored bounds: the engine clips a script model a surface at a time
+/// (docs/research/cod11-combat.md 2.7.1).
 pub fn bind_collision_surfs(model: &model::Model) -> (Vec<ModelTri>, Vec<ModelSurf>) {
     let (mut tris, mut surfs) = (Vec::new(), Vec::new());
     for surf in model.collision.iter().filter(|s| s.contents != 0) {
@@ -805,19 +774,16 @@ impl Placed {
         out
     }
 
-    /// Every placed prop with collision, each model's surfaces once in its
-    /// own frame at the bind of their bones, for
-    /// `CollisionWorld::with_statics`: the engine clips a static model as a
-    /// script model, a surface at a time (docs/research/cod11-combat.md
-    /// 2.7.2).
+    /// Every placed prop with collision, each model's surfaces once in its own frame at the bind of
+    /// their bones: the engine clips a static model as a script model
+    /// (docs/research/cod11-combat.md 2.7.2).
     pub fn static_models(&self) -> StaticModels {
         let mut out = StaticModels::default();
         let mut runs: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
         for (p, model) in self.each() {
             let axis = rotation(p.angles) * Mat3::from_diagonal(p.clip_scale);
-            // a scale axis at 0, which the CoD1 engines refuse before this
-            // (`static_model_error`) and only the tools still load: clip
-            // nothing (xmodel-v14-format.md 5.3.2.1)
+            // The CoD1 engines refuse a scale axis at 0 before this (`static_model_error`); only
+            // the tools still load one (xmodel-v14-format.md 5.3.2.1).
             if axis.determinant() == 0.0 {
                 continue;
             }
@@ -846,14 +812,9 @@ impl Placed {
         out
     }
 
-    /// The world box the engine files each collidable `misc_model` under in
-    /// its entity area tree, in entity-string order. VERIFIED, `cod_lnxded`:
-    /// the loader (0x8051420) takes the eight corners of every collision
-    /// surface's stored bounds through the scaled axis (0x80c241c), adds the
-    /// origin, and links the model (0x80594c4) only when the OR of its
-    /// surfaces' contents, masked `& 0xdfff7ffb`, is non-zero. INFERRED: the
-    /// stored bounds are read unbaked, in the bone's space, which is model
-    /// space for a rigid prop.
+    /// The world box each collidable `misc_model` is filed under in the entity area tree
+    /// (docs/research/cod11-combat.md 14.7), in entity order: `cod_lnxded` 0x8051420, 0x80c241c,
+    /// 0x80594c4, contents masked `& 0xdfff7ffb`.
     pub fn area_bounds(&self) -> Vec<(Vec3, Vec3)> {
         let mut out = Vec::new();
         for (p, model) in self.each() {
@@ -970,9 +931,7 @@ mod tests {
         assert!(t[2].abs_diff_eq(Vec3::new(8.0, 0.0, 0.0), 1e-4), "{t:?}");
     }
 
-    /// End to end on retail data: a shot dropped onto a placed prop stops
-    /// earlier with the prop mesh than without it, for at least one prop,
-    /// and a movement trace never does.
+    /// Retail data; true of at least one prop.
     #[test]
     fn mp_pavlov_props_stop_shots_and_not_moves() {
         use crate::collision::CollisionWorld;
@@ -1171,8 +1130,6 @@ mod tests {
         assert_eq!(out.lm_uv, [0.0, 0.0]);
     }
 
-    /// A `modelscale_vec` with an axis at 0 flattens the model onto a
-    /// plane, whose normal every baked normal takes: none is NaN.
     #[test]
     fn a_flattened_prop_bakes_its_face_normal() {
         let p = Placement {
@@ -1276,9 +1233,7 @@ mod tests {
         assert_eq!(err(not_a_model), None);
     }
 
-    /// The pass reads the name seven bytes into a buffer that `{` clears
-    /// only the first byte of, tests blocks `placements` leaves out, and
-    /// stops at an empty token (xmodel-v14-format.md 5.3.2.3).
+    /// xmodel-v14-format.md 5.3.2.3; `{` clears only the buffer's first byte.
     #[test]
     fn the_clip_pass_tests_every_misc_model_block_it_reaches() {
         let block = |keys: &str| format!("{{\n\"classname\" \"MISC_Model\"\n{keys}}}\n");
@@ -1394,8 +1349,6 @@ mod tests {
         }
     }
 
-    /// Past the vertex cap a placement bakes nothing, as an unloadable
-    /// model does; the ones before it bake whole.
     #[test]
     fn build_stops_baking_at_the_vertex_cap() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1425,8 +1378,7 @@ mod tests {
         assert_eq!(props.bounds[2], (Vec3::ZERO, Vec3::ZERO));
     }
 
-    /// A client load's one decode, which keeps the `shadow_*` models the
-    /// collision reads, bakes what a bake of its own does.
+    /// It keeps the `shadow_*` models the collision reads.
     #[test]
     fn a_shared_placed_bakes_as_build_does() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1496,8 +1448,7 @@ mod tests {
         }
     }
 
-    /// A reflecting skin batches per placement, each with its model's left
-    /// and up axes; the chateau staff car's body is `metal_env`.
+    /// The chateau staff car's body is `metal_env`.
     #[test]
     fn a_reflecting_skin_batches_per_placement_with_its_axes() {
         let Some(fs) = crate::testing::game_fs() else {

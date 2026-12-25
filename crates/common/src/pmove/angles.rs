@@ -25,12 +25,9 @@ pub(super) fn vectopitch(v: Vec3) -> f32 {
     if p < 0.0 { p + 360.0 } else { p }
 }
 
-/// A view angle in degrees off the sim's radians. Retail holds degrees,
-/// and every view the prone, ladder and entry code reads is on the shorts
-/// grid (`SHORT2ANGLE` of the cmd, or a 1.1 cap's
-/// `AngleNormalize180/360`), which the radians miss by up to 0.005 of a
-/// short near 360 degrees: one under the grid truncates a whole short away
-/// in `AngleDelta`. An angle further off the grid is kept.
+/// A view angle in degrees off the sim's radians. Retail's are on the shorts grid, which the
+/// radians miss by up to 0.005 of a short: one under it truncates a whole short away in
+/// `AngleDelta`, so snap. An angle further off the grid is kept.
 pub(crate) fn view_deg(rad: f32) -> f32 {
     let deg = rad.to_degrees();
     let shorts = f64::from(deg) * (65536.0 / 360.0);
@@ -42,16 +39,13 @@ pub(crate) fn view_deg(rad: f32) -> f32 {
     }
 }
 
-/// Degrees to the sim's radians as `AngleVectors` takes them, by the double
-/// pi / 180 rounded to a float (game.mp 0x3b234), as [`super::cmd::apply_view`]
-/// does.
+/// By the double pi / 180 rounded to a float, as `AngleVectors` takes them (game.mp 0x3b234).
 pub(super) fn view_rad(deg: f32) -> f32 {
     (f64::from(deg) * (std::f64::consts::PI / 180.0)) as f32
 }
 
-/// `vectoyaw` (1.1 0x3dccc, 1.5 0x338ab): the double atan2's degrees
-/// rounded to a float, 360 added to a negative one, 0 straight up or down.
-/// 1.1 hands the sum back on the x87 stack, so it is left unrounded here.
+/// `vectoyaw` (1.1 0x3dccc, 1.5 0x338ab): degrees rounded to a float, 360 added to a negative one,
+/// 0 straight up or down. 1.1 hands the sum back on the x87 stack, so it is not rounded here.
 pub(super) fn vectoyaw(v: Vec3) -> f64 {
     if v.x == 0.0 && v.y == 0.0 {
         return 0.0;
@@ -60,12 +54,9 @@ pub(super) fn vectoyaw(v: Vec3) -> f64 {
     if yaw < 0.0 { yaw + 360.0 } else { yaw }
 }
 
-/// `AngleDelta`: `a - b` through a truncated 16-bit angle, in -180..180.
-/// 1.1d's (0x3ec9c) subtracts on the x87 stack; 1.5b's (0x36c0a) and UO's
-/// (0x3de5a) store the float difference and call `AngleNormalize180`, which
-/// truncates the same way, and so does every Windows cgame, whose
-/// `AngleNormalize180` takes the difference as a float argument
-/// ([`delta_stored`]; cod11-mantle.md, "AngleDelta").
+/// `AngleDelta` through a truncated 16-bit angle, in -180..180. 1.1d's (0x3ec9c) subtracts on the
+/// x87 stack; `stored`, 1.5b's (0x36c0a), UO's (0x3de5a) and every Windows cgame's, rounds the
+/// difference to a float first (cod11-mantle.md, "AngleDelta").
 pub(crate) fn angle_delta(a: f32, b: f32, stored: bool) -> f32 {
     if stored {
         crate::x87::angle_delta_short(a, b)

@@ -1,9 +1,7 @@
-//! `ragdoll_ab`: retail 1.7's ragdoll against `vcod_cod4::ragdoll`'s ODE
-//! world, on the kill captures (`fixtures/ragdoll/`, cod4-player-anims.md
-//! 10.5, 10.7): each capture's start bodies and seed are built into the
-//! port's world over mp_crash's clip map, stepped as retail stepped them,
-//! and compared step by step; the max-life take's drawn bones are compared
-//! frame by frame (10.7.2).
+//! `ragdoll_ab`: retail 1.7's ragdoll against `vcod_cod4::ragdoll`'s ODE world, on the kill
+//! captures (`fixtures/ragdoll/`, cod4-player-anims.md 10.5, 10.7): each capture's start bodies and
+//! seed go into the port's world over mp_crash's clip map and step as retail stepped them; the
+//! max-life take's drawn bones are compared frame by frame (10.7.2).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -232,9 +230,7 @@ fn dump(name: &str) -> Dump {
     parse(&std::fs::read_to_string(format!("{FIXTURES}/{name}")).expect("the ragdoll fixture"))
 }
 
-/// The capture as cod4-player-anims.md 10.5 reads it: 12 bodies from seed
-/// 0x89abcdef, 17 ms steps, every body asleep on step 79, the slot idle
-/// on step 80.
+/// cod4-player-anims.md 10.5.
 #[test]
 fn the_kill_capture_reads_as_its_summary() {
     let d = dump(SLEPT);
@@ -252,12 +248,9 @@ fn the_kill_capture_reads_as_its_summary() {
     assert!(d.steps[79].bodies.is_empty());
 }
 
-/// A take's after-frame sweeps (0x5a6aea, any world: the ragdolls' and
-/// worlds 0 and 1's) replayed through `map`'s clip map: each trace's
-/// fraction, normal, `startsolid` and `walkable` (trace_t +0x29, +0x2a)
-/// retail's to the bit through the client's trace. `take` is the fixture's
-/// path. Returns the sweeps, the hits and how many the server's float
-/// model parts on, or `None` with no install.
+/// A take's after-frame sweeps (0x5a6aea, any world) through `map`'s clip map: fraction, normal,
+/// `startsolid` and `walkable` (trace_t +0x29, +0x2a) must be retail's to the bit. Returns the
+/// sweeps, the hits and how many the server's float model parts on, `None` with no install.
 pub(crate) fn sweeps_as_retails(map: &str, take: &str) -> Option<(usize, usize, usize)> {
     let install = cod4_install()?;
     let (_, walked) = Map::load(&install, "english", map).unwrap();
@@ -297,8 +290,7 @@ pub(crate) fn sweeps_as_retails(map: &str, take: &str) -> Option<(usize, usize, 
     Some((sweeps, hits, server_parts))
 }
 
-/// The fall take's sweeps met only brushes; the server's float model parts
-/// on 6 of its 29 hits (measured).
+/// They met only brushes.
 #[test]
 fn the_ragdoll_sweeps_trace_as_retails() {
     if let Some(counts) = sweeps_as_retails("mp_crash", &format!("{FIXTURES}/{FALL_TRACES}")) {
@@ -306,10 +298,7 @@ fn the_ragdoll_sweeps_trace_as_retails() {
     }
 }
 
-/// The roof take's corpse slid down mp_carentan's tiled roof, triangles
-/// of the clip map, to the street: the client's capsule against them
-/// (0x4f05c0) gives retail's every hit, the server's model parts on 94 of
-/// the 126 (cod4-gsc.md 3.6.9).
+/// The client's capsule against triangles (0x4f05c0, cod4-gsc.md 3.6.9).
 #[test]
 fn the_roof_sweeps_trace_as_retails() {
     if let Some(counts) = sweeps_as_retails("mp_carentan", &format!("{FIXTURES}/{ROOF_TRACES}")) {
@@ -317,11 +306,8 @@ fn the_roof_sweeps_trace_as_retails() {
     }
 }
 
-/// The tunnel test's 19 point traces (`Ragdoll_BoneTrace`) of a corpse
-/// killed by a wall on mp_crash: the one that hits meets a terrain
-/// triangle through the client's point kernel (0x4efce0), retail's to the
-/// bit, where the server's model puts the normal's z an ulp off
-/// (cod4-gsc.md 3.6.9).
+/// `Ragdoll_BoneTrace`: the one hit meets a terrain triangle through the client's point kernel
+/// (0x4efce0, cod4-gsc.md 3.6.9).
 #[test]
 fn the_bone_traces_trace_as_retails() {
     if let Some(counts) = sweeps_as_retails("mp_crash", &format!("{FIXTURES}/{BONE_TRACES}")) {
@@ -387,10 +373,8 @@ fn iwq(q: [f32; 4]) -> [f32; 4] {
     [q[1], q[2], q[3], q[0]]
 }
 
-/// The port's slot built off the capture's start: a snapshot whose bone
-/// roots and turns place each body where the capture's stood, then every
-/// body set to the capture's bits (position, quaternion, velocities,
-/// flags, idle time), the seed the capture's.
+/// The port's slot off the capture's start: a snapshot places each body, then every body and the
+/// seed take the capture's bits.
 fn start(l: &Level, d: &Dump) -> (Ragdolls, ragdoll::SlotId) {
     let mut r = Ragdolls::new(l.def.clone(), Dvars::default());
     let snap: Vec<Record> = (0..l.def.bones.len())
@@ -564,7 +548,6 @@ fn report_in(l: &Level, name: &str) -> (Dump, Run) {
     (d, run)
 }
 
-/// The worst of `diffs[range]`.
 fn worst(diffs: &[Diff]) -> Diff {
     diffs.iter().fold(Diff::default(), |a, d| Diff {
         pos: a.pos.max(d.pos),
@@ -579,14 +562,7 @@ fn close(ours: [f32; 3], theirs: [f32; 3], tol: f32) -> bool {
     (0..3).all(|k| (ours[k] - theirs[k]).abs() <= tol)
 }
 
-/// The take that slept, from its start's bits: no step's body more than
-/// 0.25 units or 5 degrees from retail's (measured 0.20 and 4.1, from the
-/// first step's 2e-4, cod4-player-anims.md 10.7), the reorder's seed
-/// retail's through step 15 (measured), every body's flags
-/// retail's on every step (the sleep timers' bit included), asleep on
-/// retail's step 79 and idle on its 80 within 2 steps (measured: on
-/// them), at rest the root within 0.05 of retail's height and the
-/// centres' spread within 0.1 on each axis.
+/// Within these limits of retail on every step (cod4-player-anims.md 10.7).
 #[test]
 fn the_kill_capture_against_the_port() {
     let Some((d, run)) = report(SLEPT) else {
@@ -614,15 +590,8 @@ fn the_kill_capture_against_the_port() {
     assert!(close(spread(&run.rest), spread(&theirs), 0.1));
 }
 
-/// The take that ran to `ragdoll_max_life`, its joints built in the base
-/// pose under its corpse's entity (`ent`, 0x5bc930) as 1.7 builds them
-/// (10.7.2): the first step's bodies within 5e-5 units of retail's
-/// (measured 1.5e-5; 2e-4 built at the origin) and 0.003 through step 50
-/// (0.0015; 0.0041 at the origin), awake throughout as retail's, idle on
-/// its step 266, within 0.02 units to step 165 (0.015) and 0.5 units and
-/// 10 degrees after (0.31, 7.4; its bodies jitter at rest over 1 rad/s),
-/// the seed retail's through step 195 (measured), its flags retail's every
-/// step, the rest pose's spread within 0.2.
+/// The take that ran to `ragdoll_max_life`, its joints built under its corpse's entity (`ent`,
+/// 0x5bc930; cod4-player-anims.md 10.7.2). Its bodies jitter at rest.
 #[test]
 fn the_max_life_capture_against_the_port() {
     let Some(l) = level_of(&MAX_LIFE_MODELS) else {
@@ -649,13 +618,8 @@ fn the_max_life_capture_against_the_port() {
     assert!(close(spread(&run.rest), spread(&theirs), 0.2));
 }
 
-/// The build off the max-life take's two snapshots (17 ms apart): each
-/// body against the capture's start within a few float steps (the dump's
-/// latest snapshot is the pose state 4 saved over it that frame,
-/// 0x5bc4f0, so it carries that rounding: measured at most 1 ulp on a
-/// position, 11 on a quaternion, 9e-4 u/s and 5e-5 rad/s), its mass and
-/// inertia retail's bit for bit, built under the corpse's entity as 1.7
-/// builds it (built at the origin, within 1e-5: 10.7.2).
+/// cod4-player-anims.md 10.7.2: the dump's latest snapshot is the pose state 4 saved over it that
+/// frame (0x5bc4f0), so it carries that rounding.
 #[test]
 fn the_build_off_retails_snapshots() {
     let Some(l) = level_of(&MAX_LIFE_MODELS) else {
@@ -730,14 +694,8 @@ fn the_build_off_retails_snapshots() {
     }
 }
 
-/// The max-life take drawn frame by frame (10.7.2). Retail's: the bones the
-/// slot does not set move under their parents for 20 frames after the
-/// build (the death anim playing on: `j_ball_ri` turns 26.8 degrees), then
-/// hold. The port's: the corpse built under its entity off the take's
-/// start and stepped as retail stepped it, fed each drawn frame's skeleton
-/// as its DObj, draws every such bone under its parent within 1e-3 units
-/// and 1e-3 degrees of retail's that frame (measured 1.2e-4, 2e-5), the
-/// bones it sets its own.
+/// cod4-player-anims.md 10.7.2: a bone the slot does not set moves under its parent while the death
+/// anim plays on.
 #[test]
 fn the_unset_bones_take_the_frames_locals_under_the_ragdoll() {
     let Some(l) = level_of(&MAX_LIFE_MODELS) else {

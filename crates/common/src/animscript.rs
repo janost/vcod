@@ -1,26 +1,18 @@
 //! Contains routines ported from the RTCW-MP GPL source, Copyright (C) 1999-2010 id Software LLC, a ZeniMax Media company.
 //! See NOTICE.
 //!
-//! `mp/playeranim.script`: which animation a player plays, given its state.
-//!
-//! RTCW's character animation script format verbatim, ported from
-//! `bg_animation.c` in the RTCW-MP sources (GPLv3), the same lineage as the
-//! netcode. The file it reads and the index its names resolve to are in
-//! docs/research/player-model-anim-system.md.
+//! `mp/playeranim.script`: which animation a player plays, given its state
+//! (docs/research/player-model-anim-system.md). RTCW's character animation script format, ported
+//! from its `bg_animation.c`.
 
 use crate::net::flags::ANIM_TOGGLEBIT;
 use crate::text::strip_comments;
 use anyhow::{Result, bail};
 use std::collections::{HashMap, HashSet};
 
-/// Which condition a clause tests. `leaning`, `position`, `underwater` and
-/// `underhand` are in the format's legend and in no clause the shipped
-/// multiplayer script carries, so they have no variant; anything else the file
-/// names becomes `Unknown`, which never holds, so a clause the machine cannot
-/// evaluate never matches instead of matching unconditionally. The shipped
-/// script reaches that path nowhere (its `enemy_weapon` and `impact_point`
-/// clauses are all commented out), so `Unknown` is what a downloaded pak or a
-/// later revision lands in.
+/// What a clause tests. `Unknown` never holds, so a clause vcod cannot read never matches.
+/// `leaning`, `position`, `underwater` and `underhand` are in the format's legend and in no shipped
+/// clause.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CondKind {
     Weapons,
@@ -85,11 +77,8 @@ pub struct AnimRef {
     pub both: bool,
 }
 
-/// A condition list and what it selects. An empty `conditions` is the file's
-/// `default`, which always matches. A channel can list more than one anim
-/// (death, pain and melee blocks do); which one plays is the selection's
-/// business ([`AnimScript::select_event_random`]), not this parser's. Both
-/// vectors keep file order and nothing else.
+/// A condition list and what it selects, in file order; no conditions is the file's `default`. A
+/// channel can list several anims (death, pain, melee): [`AnimScript::select_event_random`] picks.
 #[derive(Clone, Debug, Default)]
 pub struct Clause {
     pub conditions: Vec<Condition>,
@@ -110,7 +99,6 @@ pub struct Block {
 pub struct AnimScript {
     states: HashMap<String, Vec<Block>>,
     events: HashMap<String, Block>,
-    /// [`AnimScript::blend_records`].
     blends: HashMap<String, i32>,
 }
 
@@ -158,7 +146,7 @@ impl AnimScript {
         self.states.values().flatten()
     }
 
-    /// One event block, by lowercased name.
+    /// `name` in lower case.
     pub fn event(&self, name: &str) -> Option<&Block> {
         self.events.get(name)
     }
@@ -190,11 +178,9 @@ impl AnimScript {
             .any(|a| a.turret && a.name == name)
     }
 
-    /// What `BG_ParseCommands` (`game.mp.i386.so` 0x28650) folds into the
-    /// anim record of every legs or both line under a state's movetype
-    /// block: the block's bit in `movetypes` (`+0x54`, 0x287f1) and, under
-    /// a `strafing left` or `right` clause, `strafe` (`+0x50` 0x10 or 0x20,
-    /// 0x286e4 and 0x2885a). Event blocks and torso lines add nothing.
+    /// What `BG_ParseCommands` (`game.mp.i386.so` 0x28650) folds into the record of every legs or
+    /// both anim under a movetype block: its bit in `movetypes` (`+0x54`, 0x287f1) and, under a
+    /// `strafing` clause, `strafe` (`+0x50` 0x10 or 0x20, 0x286e4 and 0x2885a).
     pub fn anim_records(&self) -> HashMap<String, AnimRecord> {
         let mut out: HashMap<String, AnimRecord> = HashMap::new();
         for blocks in self.states.values() {
@@ -217,12 +203,9 @@ impl AnimScript {
         out
     }
 
-    /// Each anim's record `+0x40` as the parse leaves it, for the anims a
-    /// line wrote: `BG_ParseCommands` stores 30 on naming an anim under
-    /// `FIREWEAPON` (1.1d 0x2888d, 1.5b 0x16ebf, UO 0x1ad2f) and a
-    /// `blendtime`'s value after it (0x28a0b, 0x170a4, 0x1af14), each line in
-    /// file order over the last. The setter takes only a positive one
-    /// (cod11-movers.md 15.8.2), so `blendtime 0` plays as none.
+    /// Each anim's record `+0x40`: 30 under `FIREWEAPON` (1.1d 0x2888d, 1.5b 0x16ebf, UO 0x1ad2f),
+    /// then a `blendtime`'s value (0x28a0b, 0x170a4, 0x1af14), in file order. The setter takes only
+    /// a positive one (cod11-movers.md 15.8.2).
     pub fn blend_records(&self) -> &HashMap<String, i32> {
         &self.blends
     }
@@ -396,14 +379,9 @@ fn parse_conditions(line: &str, defines: &Defines) -> Vec<Condition> {
         .collect()
 }
 
-/// `both|legs|torso <name> [duration <n>] [blendtime <n>] [turretanim]`,
-/// the channel word in any case. Anything else on the line is ignored. A
-/// clause may list more than one line per channel (death and melee do), so
-/// this pushes rather than overwrites; United Offensive's script also puts
-/// a legs and a torso anim on one line (`legs c_mp_jeep_passenger_idle
-/// torso pt_stand_ads_pistol`), each its own anim with the modifiers after
-/// it. Each anim's record `+0x40` goes into `blends` as the line writes it
-/// ([`AnimScript::blend_records`]).
+/// `both|legs|torso <name> [duration <n>] [blendtime <n>] [turretanim]`, the channel word in any
+/// case, the rest ignored. United Offensive's script also puts a legs and a torso anim on one line,
+/// each with the modifiers after it.
 fn apply_anim_line(line: &str, clause: &mut Clause, fire: bool, blends: &mut HashMap<String, i32>) {
     let mut w = line.split_whitespace().peekable();
     let Some(first) = w.peek() else { return };
@@ -452,10 +430,8 @@ fn apply_anim_line(line: &str, clause: &mut Clause, fire: bool, blends: &mut Has
     }
 }
 
-/// The movetypes the machine derives, each named exactly as the script's
-/// block keys spell it. `turnright` and `turnleft` are in the file and not
-/// here: entering them needs a model of the body yaw lagging the view, which
-/// this stage does not build.
+/// Named as the script's block keys spell them. `turnright` and `turnleft` are left out: they need
+/// a body yaw that lags the view.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Movetype {
     #[default]
@@ -498,10 +474,9 @@ impl Movetype {
     }
 }
 
-/// A movetype's bit in the record's condition word: its index in the name
-/// block at `game.mp.i386.so` 0x6e260, which is stored in reverse with
-/// `** UNUSED **` at 0 (player-model-anim-system.md, "How retail picks the
-/// movetype"). 0 for a name the block does not carry.
+/// Its index in the name block at `game.mp.i386.so` 0x6e260, stored in reverse with `** UNUSED **`
+/// at 0 (player-model-anim-system.md, "How retail picks the movetype"). 0 for a name the block
+/// lacks.
 pub fn movetype_bit(name: &str) -> u32 {
     const NAMES: [&str; 17] = [
         "idle",
@@ -528,10 +503,8 @@ pub fn movetype_bit(name: &str) -> u32 {
         .map_or(0, |i| 1 << (i + 1))
 }
 
-/// A CoD2 movetype's bit in the record's second word (`animation_t +0x58`,
-/// movetypes 32 and up): its index less 32 in CoD2's `animMoveTypesStr`
-/// (cod2-player-anims.md 3). 0 for any other name, so a CoD1 script's
-/// records keep the word clear.
+/// A CoD2 movetype's bit in the record's second word (`animation_t +0x58`): its index in
+/// `animMoveTypesStr` less 32 (cod2-player-anims.md 3). 0 for any other name.
 pub fn movetype_bit_hi(name: &str) -> u32 {
     const NAMES: [&str; 9] = [
         "flinch_backward",
@@ -655,10 +628,8 @@ impl AnimScript {
         pick(block, c)
     }
 
-    /// The same, for one of the `EVENTS` blocks. The events that reach it
-    /// (`fireweapon`, `reload`, `dropweapon`, `raiseweapon`, `jump`, `jumpbk`,
-    /// `land`) list one anim per channel per clause in the shipped file, so
-    /// the first line is the whole answer.
+    /// For the events that list one anim per channel per clause; the others:
+    /// [`Self::select_event_random`].
     pub fn select_event(&self, event: &str, c: &Conditions) -> Selection {
         let Some(block) = self.event(event) else {
             return Selection::default();
@@ -666,13 +637,9 @@ impl AnimScript {
         pick(block, c)
     }
 
-    /// The same, as `BG_AnimScriptEvent` picks: one `rand()` (`rand`) for
-    /// a clause that matched and lists a line, the line `rand() %
-    /// numCommands`. `death`, `pain` and `meleeattack` list several; the
-    /// rest one, so the draw leaves the pick alone but still takes its
-    /// place in the stream (map-cycle doc 4.8.1). One draw per clause, not
-    /// one per channel, so a clause of `both` lines keeps its two channels
-    /// on the same line.
+    /// `BG_AnimScriptEvent`'s pick: one `rand()` for a clause that matched and lists a line, the
+    /// line `rand() % numCommands`, the same for both channels. The draw counts in the stream even
+    /// with one line to pick (map-cycle doc 4.8.1).
     pub fn select_event_random(
         &self,
         event: &str,
@@ -721,22 +688,13 @@ fn pick(block: &Block, c: &Conditions) -> Selection {
     })
 }
 
-/// What `BG_PlayAnim` adds to an event anim's duration when it sets the
-/// channel's timer (RTCW's `duration + 50 // account for lerping between
-/// anims`). The continuous anim takes the channel back once the timer reads
-/// under this (game.mp.i386.so 0x3c338, game.mp.uo 0x2bfb9), so an event
-/// holds for its duration alone (player-model-anim-system.md, "The weapon
-/// channel").
+/// What `BG_PlayAnim` adds to an event anim's duration. The continuous anim takes the channel back
+/// once the timer reads under this (game.mp.i386.so 0x3c338, game.mp.uo 0x2bfb9;
+/// player-model-anim-system.md, "The weapon channel").
 const LERP_MS: i32 = 50;
 
-/// The floor under a derived hold. A clause with no `duration` over a clip
-/// shorter than this holds for this instead, which is what the only putaway
-/// measurement there is says: `pt_stand_pullout_pose` is a single frame, 0 ms
-/// long, and the torso held it for about 500 ms
-/// (player-model-anim-system.md, "The weapon channel"). It is a floor and not
-/// `max(clip, state length)`: the carbine's reload clip is 1000 ms inside a
-/// 2650 ms state and the capture clears at the clip, so the state's length
-/// cannot be what holds a channel. A clause's own `duration` never takes it.
+/// The least a hold without a `duration` takes: `pt_stand_pullout_pose`, one frame long, held the
+/// torso about 500 ms (player-model-anim-system.md, "The weapon channel").
 const MIN_EVENT_HOLD_MS: u32 = 500;
 
 /// One channel's live anim: the index, the toggle, and when an event anim
@@ -798,10 +756,9 @@ pub struct AnimState {
 }
 
 impl AnimState {
-    /// The continuous state's choice. A channel an event anim still holds
-    /// at `hold_ms` keeps it until the duration runs out. `now_ms` stamps
-    /// an anim's phase; `hold_ms` is the clock the timers run on, the
-    /// cmd's `serverTime`, as retail's run down in pmove.
+    /// A channel an event anim still holds at `hold_ms` keeps it. `now_ms` stamps an anim's phase;
+    /// `hold_ms` is the clock the timers run on, the cmd's `serverTime`, as retail's run down in
+    /// pmove.
     pub fn set(
         &mut self,
         sel: &Selection,
@@ -819,10 +776,8 @@ impl AnimState {
         );
     }
 
-    /// An event's choice, raised at `hold_ms` on the hold clock, which takes
-    /// the channel for the clause's own `duration`, or for the clip's own
-    /// length when the clause carries none. `length` is that clip length in
-    /// ms, which only the animtree knows.
+    /// An event's choice takes the channel for the clause's `duration`, or for the clip's own
+    /// length (`length`, ms) when it has none.
     pub fn event(
         &mut self,
         sel: &Selection,
@@ -840,11 +795,9 @@ impl AnimState {
         apply_event(&mut self.torso, sel.torso.as_ref(), at, &resolve, &hold);
     }
 
-    /// An unforced event's choice (`dropweapon`, `raiseweapon`: 1.1d
-    /// game.mp and UO pass `BG_AnimScriptEvent` force 0): `BG_PlayAnim`
-    /// takes a channel only while its timer reads under [`LERP_MS`], so
-    /// a breakdown or a reload still held keeps the torso through a weapon
-    /// change.
+    /// `BG_AnimScriptEvent` with force 0 (`dropweapon`, `raiseweapon`; 1.1d game.mp and UO): takes
+    /// a channel only while its timer reads under [`LERP_MS`], so a reload still held keeps the
+    /// torso through a weapon change.
     pub fn event_unforced(
         &mut self,
         sel: &Selection,
@@ -864,20 +817,17 @@ impl AnimState {
         self.event(&sel, now_ms, hold_ms, resolve, length);
     }
 
-    /// The continuous torso choice, which every settled retail pose reads as
-    /// index 0 (docs/research/player-model-anim-system.md, "The weapon
-    /// channel"): an event anim that ran out gives the channel back to no
-    /// anim at all, flipping the toggle doing it.
+    /// Every settled retail pose reads the torso as index 0
+    /// (docs/research/player-model-anim-system.md, "The weapon channel"): an event anim that ran
+    /// out leaves no anim, and flips the toggle.
     pub fn clear_torso(&mut self, now_ms: i32, hold_ms: i32) {
         if self.torso.released(hold_ms) && self.torso.index != 0 {
             self.torso.start(0, None, now_ms);
         }
     }
 
-    /// 1.5's and UO's prone flip: `BG_PlayAnim(ps, 0, torso, 0, 0, 1, 1)`,
-    /// forced and a continue with no timer, so a torso on another anim
-    /// restarts on index 0 while its timer runs on, and one already on 0
-    /// is left alone.
+    /// 1.5's and UO's prone flip, `BG_PlayAnim(ps, 0, torso, 0, 0, 1, 1)`: a torso on another anim
+    /// restarts on index 0 while its timer runs on; one already on 0 is left alone.
     pub fn clear_torso_held(&mut self, now_ms: i32) {
         if self.torso.index != 0 {
             self.torso.index = 0;
@@ -886,10 +836,8 @@ impl AnimState {
         }
     }
 
-    /// A continue on the anim the torso already plays, whose clip loops:
-    /// `BG_PlayAnim` sets the timer again (record flag 0x80, which
-    /// `BG_FinalizePlayerAnims` sets off `XAnimIsLooped`) and leaves the
-    /// index and the toggle.
+    /// A continue on a looping clip the torso already plays: the timer is set again (record flag
+    /// 0x80, off `XAnimIsLooped`), the index and the toggle stay.
     pub fn reset_torso_timer(
         &mut self,
         sel: &Selection,
@@ -909,11 +857,9 @@ impl AnimState {
         }
     }
 
-    /// The torso restarted on no anim at all, toggle flipped whatever it
-    /// held: what a death leaves the channel reading (512 beside the death
-    /// `legsAnim` in both retail deaths, cod11-combat.md section 8).
-    /// The `both` line that raised it set `torsoTimer` beside `legsTimer`
-    /// (retail's death frames read the two equal, combat doc 16.4).
+    /// The torso restarted on no anim, toggle flipped whatever it held: what a death leaves the
+    /// channel reading (cod11-combat.md section 8). The `both` line that raised it set `torsoTimer`
+    /// beside `legsTimer` (combat doc 16.4).
     pub fn restart_torso_empty(&mut self, now_ms: i32) {
         self.torso = Channel {
             index: 0,
@@ -1092,8 +1038,6 @@ land
         );
     }
 
-    /// A DEFINES alias is expanded where it is used, so nothing downstream
-    /// has to know the alias table exists.
     #[test]
     fn defines_expand_into_condition_values() {
         let text = SAMPLE.replace("weaponclass pistol,", "weaponclass autofire,");
@@ -1102,8 +1046,6 @@ land
         assert_eq!(c.conditions[0].values, ["mg", "smg"]);
     }
 
-    /// 5000 uses of a set of 5000 copy no more than the budget; the uses
-    /// past it keep the define's name.
     #[test]
     fn defines_stop_expanding_at_the_budget() {
         let set = vec!["a"; 5000].join(" AND ");
@@ -1141,9 +1083,7 @@ land
         );
     }
 
-    /// The record's `+0x40` takes each write in file order: a `FIREWEAPON`
-    /// line's 30, then its `blendtime`, so `blendtime 0` clears the 30 and a
-    /// later fire line takes back an earlier `blendtime` (movers doc 15.8.2).
+    /// The record's `+0x40`: a `FIREWEAPON` line's 30, then its `blendtime` (movers doc 15.8.2).
     #[test]
     fn a_blendtime_and_the_fire_blend_write_the_record_in_file_order() {
         let s = AnimScript::parse(
@@ -1175,9 +1115,6 @@ land
         assert_eq!(idle.clauses[0].legs[0].duration_ms, Some(50));
     }
 
-    /// The anim record's movetype bits and strafe flag: idle is bit 1, run
-    /// bit 10, a `strafing` clause marks its anim, and an event line marks
-    /// nothing.
     #[test]
     fn anim_records_carry_the_movetype_bits_and_the_strafe_flag() {
         let r = AnimScript::parse(SAMPLE).unwrap().anim_records();
@@ -1197,8 +1134,6 @@ land
         assert_eq!(Movetype::IdleCr.bit(), 1 << 2);
     }
 
-    /// A clause may list more than one anim line per channel (death and melee
-    /// blocks do); the parser keeps every one rather than only the last.
     #[test]
     fn a_clause_keeps_every_anim_line_in_a_channel() {
         let text = SAMPLE.replace(
@@ -1224,8 +1159,6 @@ land
         assert!(referenced.contains("pb_stand_alert2"));
     }
 
-    /// Every anim name the script names, which is what decides the animtree
-    /// index order.
     #[test]
     fn referenced_names_are_lowercased_and_deduplicated() {
         let s = AnimScript::parse(SAMPLE).unwrap();
@@ -1267,8 +1200,6 @@ land
             Some("pb_stand_ads_pistol".to_string())
         );
 
-        // The same pistol, hip-fired: the ads clause no longer holds, so the
-        // default does.
         let mut hip_pistol = ads_pistol.clone();
         hip_pistol.ads = false;
         assert_eq!(
@@ -1302,10 +1233,7 @@ land
         assert!(sel.torso.is_none());
     }
 
-    /// The `EVENTS` clauses gate on movetype *categories* (`crouching`,
-    /// `prone`, `moving`) which the file itself defines as `set movetype`
-    /// aliases over the movetype names the machine produces. So a category
-    /// needs no separate condition kind: the alias expands where it is used.
+    /// The file's own `set movetype` aliases, expanded where they are used.
     #[test]
     fn a_movetype_category_holds_for_every_movetype_it_names() {
         let text = SAMPLE.replace("movetype run\n", "movetype moving\n");
@@ -1345,10 +1273,8 @@ land
         );
     }
 
-    /// The two values the retail capture pins, read out of the shipped file.
-    /// `mp_carentan-dm-motion.txt` has `legsAnim` 634 standing (index 122,
-    /// `pb_stand_alert`, toggle set) and 94 running
-    /// (`pb_combatrun_forward_loop`). Needs the paks.
+    /// `mp_carentan-dm-motion.txt`: `legsAnim` 634 standing (index 122, the toggle set) and 94
+    /// running. Needs the paks.
     #[test]
     fn the_real_script_picks_what_retail_played() {
         let Some(fs) = crate::testing::game_fs_11() else {
@@ -1380,11 +1306,7 @@ land
         assert_eq!(anims.wire_of(&crouch.name), Some(111));
     }
 
-    /// Every torso index the two retail combat captures read, back out of the
-    /// shipped script's own `EVENTS` clauses. This is what says the weapon
-    /// channel needs no table of its own
-    /// (docs/research/player-model-anim-system.md, "The weapon channel").
-    /// Needs the paks.
+    /// docs/research/player-model-anim-system.md, "The weapon channel". Needs the paks.
     #[test]
     fn the_event_blocks_pick_the_indices_the_combat_captures_read() {
         let Some(fs) = crate::testing::game_fs_11() else {
@@ -1455,10 +1377,7 @@ land
         );
     }
 
-    /// The shipped `death` clauses list several anims each; retail draws one
-    /// of them (`commands[rand() % numCommands]`, RTCW's `bg_animation.c`).
-    /// Over many draws every listed anim comes up and nothing else does, and
-    /// a `both` line keeps the two channels on the same anim. Needs the paks.
+    /// Retail's `commands[rand() % numCommands]`. Needs the paks.
     #[test]
     fn a_multi_line_death_clause_is_drawn_at_random() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1489,9 +1408,7 @@ land
         assert_eq!(seen.len(), listed.len(), "every listed anim was drawn");
     }
 
-    /// `pain`'s prone clause is the only other multi-line one; the clauses a
-    /// standing or crouched player reaches list one anim, so those draws are
-    /// the same anim every time. Needs the paks.
+    /// Needs the paks.
     #[test]
     fn a_prone_pain_draws_from_two_anims_and_a_standing_one_from_one() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1526,10 +1443,8 @@ land
         assert_eq!(drawn, "pb_crouch_pain_holdstomach");
     }
 
-    /// What lets `select_event` take the first line and still be the whole
-    /// answer: every clause of the events it serves lists one anim per
-    /// channel. `death`, `pain` and `meleeattack` are the three blocks that
-    /// list more, and they go through `select_event_random`. Needs the paks.
+    /// `select_event` takes the first line of a clause, so every other event must list one anim per
+    /// channel. Needs the paks.
     #[test]
     fn only_the_random_events_list_more_than_one_anim_per_clause() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1615,8 +1530,6 @@ land
         assert_eq!(st.torso(), first, "the torso did not change");
     }
 
-    /// An event anim holds for its own duration and then lets the continuous
-    /// state take the channel back.
     #[test]
     fn an_event_anim_expires() {
         let mut st = AnimState::default();
@@ -1647,9 +1560,7 @@ land
         assert_eq!(st.legs() & 511, 122, "the event expired");
     }
 
-    /// What carentan's `sustained_fire` step reads: six shots, one index, the
-    /// toggle flipping on every one of them, and the channel clearing to index
-    /// 0 with one more flip when the last one's clip runs out.
+    /// Carentan's `sustained_fire` step: six shots, one index.
     #[test]
     fn a_repeated_event_anim_restarts_and_then_clears_the_torso() {
         let mut st = AnimState::default();
@@ -1657,9 +1568,8 @@ land
             legs: None,
             torso: Some(anim("pt_stand_shoot", None)),
         };
-        // The sample the step opens on, before the first shot: the capture
-        // carries one and the flip into the first shot is only visible
-        // against it.
+        // The sample the step opens on, before the first shot: the first flip shows only against
+        // it.
         let mut wire = vec![st.torso()];
         // Six shots 200 ms apart, near the capture's own 183 ms tap period,
         // sampled every 50 ms the way its snapshots sampled it.
@@ -1677,8 +1587,6 @@ land
         assert_eq!(*wire.last().unwrap() & 511, 0, "the channel ends cleared");
     }
 
-    /// A clause with no `duration` holds for the clip's own length, floored
-    /// at [`MIN_EVENT_HOLD_MS`], and nothing takes the channel before that.
     #[test]
     fn an_event_clause_without_a_duration_holds_for_the_clip_length() {
         // 400 is under the floor, so the shot takes the floor.
@@ -1693,9 +1601,7 @@ land
         st.clear_torso(501, 501);
         assert_eq!(st.torso() & 511, 0);
 
-        // 1000 is over it, so the reload holds for its own clip: the
-        // floor must not shorten a long anim, and the 2650 ms state it runs
-        // inside must not lengthen it.
+        // The reload's 1000 ms clip runs inside a 2650 ms state, which must not lengthen it.
         let mut st = AnimState::default();
         let reload = Selection {
             legs: None,
@@ -1708,8 +1614,6 @@ land
         assert_eq!(st.torso() & 511, 0);
     }
 
-    /// A name the tree does not index leaves the channel where it was, rather
-    /// than sending an index that plays the wrong clip.
     #[test]
     fn an_unresolvable_name_changes_nothing() {
         let mut st = AnimState::default();
@@ -1735,9 +1639,7 @@ land
         assert_eq!(st.legs(), before);
     }
 
-    /// UO's script puts a legs and a torso anim on one line and spells a
-    /// channel in capitals (`BOTH C_MP_BINOCULAR_ADS`); both name anims the
-    /// retail server indexes (docs/research/coduo-diff.md 20).
+    /// UO's `BOTH C_MP_BINOCULAR_ADS` (docs/research/coduo-diff.md 20).
     #[test]
     fn a_line_may_carry_two_channels_in_any_case() {
         let s = AnimScript::parse(
@@ -1759,11 +1661,8 @@ land
         assert!(both.torso[0].both, "a `both` line's torso half");
     }
 
-    /// A condition the machine has no kind for makes its clause unselectable.
-    /// Dropping the condition instead would make the clause match everything
-    /// it was written to gate: the shipped `DEATH` and `pain` blocks test
-    /// `enemy_weapon` and `impact_point`, and reading those as unconditional
-    /// would hand every death the first listed clause.
+    /// The shipped `DEATH` and `pain` blocks test `enemy_weapon` and `impact_point`: taken as met,
+    /// every death would get the first clause.
     #[test]
     fn a_clause_with_an_unknown_condition_never_matches() {
         let script = r#"
@@ -1800,12 +1699,7 @@ STATE COMBAT
         );
     }
 
-    /// The shipped script names no condition this parser has no kind for, so
-    /// nothing in it is silently unselectable. `enemy_weapon` and
-    /// `impact_point` are the two the legend lists and the `DEATH` and `pain`
-    /// blocks would use, and every clause carrying them is commented out
-    /// (script lines 1032-1094 and 1116-1167). A name appearing here later is
-    /// a clause some stage will never reach. Needs the paks.
+    /// Script lines 1032-1094 and 1116-1167 would, but are commented out. Needs the paks.
     #[test]
     fn the_shipped_script_names_no_condition_we_cannot_evaluate() {
         let Some(fs) = crate::testing::game_fs() else {

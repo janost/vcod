@@ -88,10 +88,8 @@ pub(crate) fn friction(ps: &mut PlayerState, pml: &Pml, rules: &super::Rules) {
     ps.velocity = fpu::scale_kept(ps.velocity, k);
 }
 
-/// The slowdown's factor `pm_time` into a penalty: rising from 1 by 1.5
-/// over 1700 ms (1/1700 as the float 0x820a320), then held at 2.5
-/// (0x820a31c); 1 with `jump_slowdownEnable` off. Returned on the x87
-/// stack (cod4-pmove.md 1).
+/// `pm_time` into a penalty: from 1 up by 1.5 over 1700 ms (1/1700 as the float 0x820a320), then
+/// 2.5 (0x820a31c). Returned on the x87 stack (cod4-pmove.md 1).
 fn slowdown_factor(pm_time: i32, rules: &super::Rules) -> f64 {
     const RAMP_MS: i32 = 1700;
     let per_ms = d(f32::from_bits(0x3a1a_33cd));
@@ -102,9 +100,8 @@ fn slowdown_factor(pm_time: i32, rules: &super::Rules) -> f64 {
     }
 }
 
-/// The friction's multiplier on a jumping body (0x80509e6): the slowdown
-/// factor while the penalty runs; once `pm_time` is past the longest one
-/// the jump is over and friction is plain.
+/// The friction's multiplier on a jumping body (0x80509e6); past the longest penalty the jump is
+/// over.
 fn penalty_friction(ps: &mut PlayerState, rules: &super::Rules) -> f64 {
     match ps.pm_time {
         t if t > LOW_LANDING.ms => {
@@ -115,15 +112,9 @@ fn penalty_friction(ps: &mut PlayerState, rules: &super::Rules) -> f64 {
     }
 }
 
-/// The inertia clamp inside `PM_Accelerate` (`cod4_lnxded` 0x80592e8,
-/// `inertiaMax` and `inertiaAngle` read at 0x8059372 and 0x80594cb): a
-/// step longer than `inertiaMax` comes back as `inertiaMax` when the flat
-/// velocity it would leave turns from `oldVelocity` by more than
-/// `inertiaAngle` allows, the turn read as the dot against the lengths'
-/// product. A noclip body, or an `oldVelocity` under 0.01 long
-/// (0x820dff8), keeps its step. Inlined: the step, the velocity it would
-/// leave, both squares, their product's root and the dot all stay on the
-/// stack (0x805937e..0x80594db).
+/// The clamp inside `PM_Accelerate` (0x80592e8; `inertiaMax` 0x8059372, `inertiaAngle` 0x80594cb):
+/// a longer step is cut to `inertiaMax` when the flat velocity would turn from `oldVelocity` past
+/// the angle. The step, the root and the dot stay on the stack (0x805937e..0x80594db).
 pub(crate) fn inertia_clamp(ps: &PlayerState, step: f64, wishdir: Vec3, rules: &Rules) -> f64 {
     if ps.pm_type == pm_type::NOCLIP || step <= d(rules.inertia_max) {
         return step;
@@ -163,13 +154,9 @@ fn sighted(ps: &PlayerState, prone_sighted: bool) -> Option<f64> {
     (ps.pm_flags & pmf::SIGHT_WALK != 0 || ps.leanf != 0.0 || prone_sighted).then(|| d(SCALE_SIGHT))
 }
 
-/// The scale off the keys for every move but the walk: `PM_CmdScale` (the
-/// air, the ladder and the fly) on the move keys, `PM_MoveScale` (noclip,
-/// the fly's rise) on three. The sighted walk and the lean take 0.4, noclip
-/// 3 (0x8209658), UFO 6 (0x820aacc) and the spectator
-/// `player_spectateSpeedScale`. Returned unrounded (cod4-pmove.md 1).
-/// Inlined in `PM_AirMove` (0x805958c, its 127 read at 0x80597e1) and in
-/// `PmoveSingle`'s fly and noclip (0x805bd14).
+/// `PM_CmdScale` (the air, the ladder and the fly) on two keys, `PM_MoveScale` (noclip, the fly's
+/// rise) on three: noclip 3 (0x8209658), UFO 6 (0x820aacc). Returned unrounded (cod4-pmove.md 1);
+/// inlined in `PM_AirMove` (0x805958c, 0x80597e1) and `PmoveSingle` (0x805bd14).
 pub(crate) fn free_scale(ps: &PlayerState, rules: &Rules, keys: &[f32]) -> f64 {
     let longest = keys.iter().fold(0f32, |m, k| m.max(k.abs()));
     let Some(base) = key_share(ps.speed, d(longest), keys) else {
@@ -184,10 +171,9 @@ pub(crate) fn free_scale(ps: &PlayerState, rules: &Rules, keys: &[f32]) -> f64 {
     apply(base, [sighted(ps, false), kind])
 }
 
-/// `PM_CmdScaleForStance` (0x8056c72): prone 0.15 (0x820deac), crouch 0.65
-/// (0x820a310), standing 1. While the eye lerps down to prone, or up from
-/// prone to the crouch, the two crouch-prone scales mix over the lerp's
-/// 400 ms (0x820dea8); a lerp not yet started reads the stance.
+/// `PM_CmdScaleForStance` (0x8056c72): prone 0.15 (0x820deac), crouch 0.65 (0x820a310), standing 1;
+/// the two mix over the eye's 400 ms between crouch and prone (0x820dea8). A lerp not yet started
+/// reads the stance.
 pub(crate) fn stance_speed(ps: &PlayerState, time: i32) -> f32 {
     let mix = match (ps.view_height_lerp_target, ps.view_height_lerp_down) {
         _ if ps.view_height_lerp_time == 0 => None,
@@ -209,11 +195,8 @@ pub(crate) fn stance_speed(ps: &PlayerState, time: i32) -> f32 {
     }
 }
 
-/// `PM_DamageScale_Walk` (0x8056046, inlined at 0x8059a8f): a hurt body
-/// walks slower by `player_dmgtimer_minScale` for every
-/// `player_dmgtimer_maxTime` ms of `damageTimer` left. 1 at the stock
-/// minimum 0, with no timer or with no maximum. Only the result is
-/// stored (0x8059d81).
+/// `PM_DamageScale_Walk` (0x8056046, inlined at 0x8059a8f), by `damageTimer`: 1 at the stock
+/// minimum 0, with no timer or no maximum. Only the result is stored (0x8059d81).
 fn hurt_scale(timer: i32, rules: &Rules) -> f32 {
     if timer == 0 || rules.dmgtimer_max_time == 0.0 {
         return 1.0;
@@ -222,15 +205,8 @@ fn hurt_scale(timer: i32, rules: &Rules) -> f32 {
     (1.0 + f64::from(timer) * per_ms) as f32
 }
 
-/// `PM_CmdScale_Walk`, inlined in `PM_WalkMove` (0x805987e..0x8059a89).
-/// The keys' share takes `player_backSpeedScale` on a back key and
-/// `player_strafeSpeedScale` on a side key; then, in turn, the sighted
-/// 0.4 (also prone with the weapon raised), the sprint's
-/// `player_sprintSpeedScale`, noclip's 3, UFO's 6 or the stance's scale,
-/// the weapon's `moveSpeedScale` (its `adsMoveSpeedScale` while sighted or
-/// when it has none), a slowing shellshock's 0.4 and
-/// `moveSpeedScaleMultiplier`. The product goes through memory around
-/// each call and at the end, so it comes back a float (cod4-pmove.md 6).
+/// `PM_CmdScale_Walk`, inlined in `PM_WalkMove` (0x805987e..0x8059a89, cod4-pmove.md 6). The
+/// product goes through memory around each call and at the end, so it comes back a float.
 fn walk_scale(pm: &Pmove, fm: i8, rm: i8) -> f32 {
     let ps = &*pm.ps;
     let rules = &pm.rules;
@@ -277,9 +253,8 @@ fn walk_scale(pm: &Pmove, fm: i8, rm: i8) -> f32 {
     (s * d(ps.move_speed_scale_multiplier)) as f32
 }
 
-/// The walk's ground acceleration: 1 on a slick surface or under
-/// knockback, else 19, 12 or 9 by stance (0x820dedc, 0x820dee0, 0x820dee4),
-/// a quarter of it while a hard landing lasts.
+/// 1 on a slick surface or under knockback, else 19, 12 or 9 by stance (0x820dedc, 0x820dee0,
+/// 0x820dee4), a quarter of it while a hard landing lasts.
 fn walk_accel(ps: &PlayerState, slick: bool) -> f32 {
     let accel = if slick {
         1.0
@@ -309,9 +284,8 @@ fn flat_wish(pml: &mut Pml, fm: i8, rm: i8) -> (Vec3, f32) {
     fpu::normalize_to(Vec3::new(along(0), along(1), 0.0))
 }
 
-/// `PM_Accelerate` off a ladder: Q3's, the rate floored at `stopspeed`, the
-/// step through the inertia clamp. On a ladder Q2's: the velocity moved
-/// toward `wishdir * wishspeed` by at most `accel * frametime * wishspeed`.
+/// `PM_Accelerate`: off a ladder Q3's, the rate floored at `stopspeed`, through the inertia clamp;
+/// on one Q2's, the velocity moved toward the wish by at most `accel * frametime * wishspeed`.
 pub(crate) fn accelerate(pm: &mut Pmove, pml: &Pml, wishdir: Vec3, wishspeed: f32, accel: f32) {
     let ps = &mut *pm.ps;
     if ps.pm_flags & pmf::LADDER != 0 {
@@ -399,11 +373,9 @@ pub(crate) fn air_move(pm: &mut Pmove, pml: &mut Pml) {
     update_movement_dir(pm, pml);
 }
 
-/// The spectator's fly, inlined in `PmoveSingle` (0x805bd14; the wish at
-/// 0x805db62): the move keys along a forward that is `(0, 0, 1) x right`,
-/// so the pitch never lifts it, and the right; the lean keys fly down
-/// (0x40) and up (0x80) at the three-key rate of a full key; accel 8
-/// (0x820aac4), clipped by the step slide (cod4-pmove.md 6).
+/// The spectator's fly, inlined in `PmoveSingle` (0x805bd14; the wish at 0x805db62;
+/// cod4-pmove.md 6): the forward is `(0, 0, 1) x right`, so the pitch never lifts it. The lean keys
+/// fly down (0x40) and up (0x80); accel 8 (0x820aac4).
 pub(crate) fn fly_move(pm: &mut Pmove, pml: &mut Pml) {
     friction(pm.ps, pml, &pm.rules);
     let (wishdir, wishspeed) = fpu::normalize(fly_wish(pm, pml));
@@ -434,9 +406,7 @@ fn fly_wish(pm: &Pmove, pml: &Pml) -> Vec3 {
     wish
 }
 
-/// The noclip move: its own friction at 1.5x, accel 9, the origin moved by
-/// the velocity with nothing in the way. UFO is flown the same here, at its
-/// x6 scale.
+/// Its own friction at 1.5x, accel 9, nothing in the way. UFO flies the same here, at its x6 scale.
 pub(crate) fn noclip_move(pm: &mut Pmove, pml: &mut Pml) {
     let ps = &mut *pm.ps;
     ps.view_height_target = super::VIEW_STAND;
@@ -482,11 +452,9 @@ pub(crate) fn dead_move(ps: &mut PlayerState, pml: &Pml) {
     }
 }
 
-/// `Jump_ApplySlowdown` (0x8050958), run by each walked cmd while the
-/// jump flag is up. The first (`pm_time` 0) starts the penalty its
-/// landing height picks; a timer past the longest penalty ends the jump
-/// with the low landing's cut; a running penalty cuts nothing. The cut
-/// scales each velocity component, and only with `jump_slowdownEnable`.
+/// `Jump_ApplySlowdown` (0x8050958), on each walked cmd while the jump flag is up. The first
+/// (`pm_time` 0) starts the penalty its landing height picks; a timer past the longest ends the
+/// jump with the low landing's cut.
 fn landing_penalty(ps: &mut PlayerState, rules: &super::Rules) {
     let cut = match ps.pm_time {
         0 => {
@@ -506,9 +474,8 @@ fn landing_penalty(ps: &mut PlayerState, rules: &super::Rules) {
     }
 }
 
-/// `Jump_Check`: the jump key's edge against `oldcmd`, 500 ms after the
-/// last, no `PMF_NO_JUMP`, no respawn latch, no mantle, alive and standing.
-/// A held key is taken off the cmd.
+/// `Jump_Check`: the key's edge against `oldcmd`, 500 ms after the last. A held key is taken off
+/// the cmd.
 pub(crate) fn jump_check(pm: &mut Pmove, pml: &mut Pml) -> bool {
     let ps = &*pm.ps;
     if ps.pm_flags & pmf::NO_JUMP != 0
@@ -545,13 +512,9 @@ pub(crate) fn jump_check(pm: &mut Pmove, pml: &mut Pml) -> bool {
     true
 }
 
-/// The takeoff `Jump_Check` inlines (0x8050aac..0x8050b5a): the speed
-/// that rises `jump_height` under the body's gravity, its square divided
-/// by the slowdown factor when a penalty still runs, kept on the stack
-/// to `fsqrt` and stored once (cod4-pmove.md 1). The body leaves the
-/// ground with the jump flagged from here, the stun and knockback timers
-/// dropped, and the aim spread widened by `jump_spreadAdd` up to 255
-/// (0x820a324).
+/// The takeoff `Jump_Check` inlines (0x8050aac..0x8050b5a): the squared speed, over the slowdown
+/// factor when a penalty still runs, is kept on the stack to `fsqrt` and stored once
+/// (cod4-pmove.md 1). The aim spread widens by `jump_spreadAdd` up to 255 (0x820a324).
 fn take_off(pm: &mut Pmove, pml: &mut Pml) {
     let ps = &mut *pm.ps;
     let rise = d(pm.rules.jump_height);
@@ -574,12 +537,9 @@ fn take_off(pm: &mut Pmove, pml: &mut Pml) {
     pml.almost_ground_plane = false;
 }
 
-/// `PM_SetMovementDir` (0x8056d88): the move's yaw against the view, whole
-/// degrees, at most 90 either way (`movementDir`, which the legs read). A
-/// prone body off a turret takes its heading, a climber the ladder's
-/// facing; otherwise a body on the ground with a key held that moved more
-/// than 5 units a second (0x820aae0) takes its own move, turned round when
-/// it backs. Anything else reads 0.
+/// `PM_SetMovementDir` (0x8056d88): whole degrees, at most 90 either way (the legs read
+/// `movementDir`): a prone body's heading, a climber's facing, or the move of a body on the ground
+/// over 5 units a second (0x820aae0), turned round when it backs.
 fn update_movement_dir(pm: &mut Pmove, pml: &Pml) {
     let dir = movement_yaw(pm, pml).map_or(0, |a| a.clamp(-90, 90));
     pm.ps.movement_dir = dir;

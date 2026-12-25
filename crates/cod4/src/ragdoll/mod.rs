@@ -172,9 +172,8 @@ fn apply(defs: &mut [RagdollDef; RAGDOLL_DEFS], cmd: &str, a: &[&str]) -> Result
         }
         "ragdoll_joint" => {
             full("joints", def.joints.len(), MAX_JOINTS)?;
-            // 0x5badb0 refuses bone 0 and one past the count; vcod also a
-            // bone with no parent, whose joint 1.7's build would read
-            // through a null parent (0x5bcb4f).
+            // 0x5badb0 refuses bone 0 and one past the count; vcod also a bone without a parent,
+            // which 1.7 would read through a null pointer (0x5bcb4f).
             let bone = usize::try_from(int(1)?)
                 .ok()
                 .filter(|&b| b < def.bones.len() && def.bones[b].parent.is_some())

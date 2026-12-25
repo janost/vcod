@@ -49,9 +49,8 @@ impl Node {
 pub struct Huffman {
     nodes: Vec<Node>,
     root: i32,
-    /// Each byte's code, bit `i` the `i`-th bit sent, and its length: the
-    /// tree is frozen, so `Huff_offsetTransmit`'s leaf-to-root walk is done
-    /// once here.
+    /// Each byte's code (bit `i` is the `i`-th sent) and its length: the tree is frozen, so
+    /// `Huff_offsetTransmit`'s walk is done once.
     codes: [(u64, u8); 256],
 }
 
@@ -352,7 +351,6 @@ pub fn compress(buf: &mut Vec<u8>, offset: usize) {
     buf.extend_from_slice(&seq);
 }
 
-/// Inverse of [`compress`].
 pub fn decompress(buf: &mut Vec<u8>, offset: usize) {
     if buf.len() <= offset + 1 {
         return;
@@ -395,9 +393,8 @@ pub fn decompress(buf: &mut Vec<u8>, offset: usize) {
 }
 
 impl Huffman {
-    /// `MSG_initHuffman`. One tree serves both directions, since neither side
-    /// adapts afterwards. The first call builds it, over a million inserts;
-    /// every call copies that one.
+    /// `MSG_initHuffman`. One tree serves both directions, since neither adapts. The first call
+    /// builds it with over a million inserts; every call copies it.
     pub fn new() -> Self {
         static TREE: LazyLock<Huffman> = LazyLock::new(Huffman::build);
         TREE.clone()
@@ -591,10 +588,7 @@ mod tests {
 
     #[test]
     fn hdata_checksum() {
-        // Sum of the C table's 256 counts:
-        //   python3 -c "import re; \
-        //     l=open('RTCW-MP/src/qcommon/msg.c').read().split('\n')[1815:2071]; \
-        //     print(sum(int(re.match(r'\s*(-?\d+),',x).group(1)) for x in l))"
+        // The sum of the C table's 256 counts (RTCW-MP `src/qcommon/msg.c`).
         const EXPECTED: u64 = 1053340;
         assert_eq!(MSG_HDATA.iter().map(|&v| v as u64).sum::<u64>(), EXPECTED);
     }
@@ -610,7 +604,7 @@ mod tests {
         assert_eq!(buf, plain.to_vec());
     }
 
-    /// Exercises the NYT escape for every byte value.
+    /// Every byte value goes through the NYT escape.
     #[test]
     fn adaptive_roundtrip_all_bytes() {
         let mut plain: Vec<u8> = (0..=255u8).collect();

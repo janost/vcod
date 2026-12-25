@@ -5,7 +5,7 @@ use anyhow::{Result, bail, ensure};
 
 /// The file's 16-byte header; the glyphs follow it.
 const HEADER: usize = 16;
-/// One glyph record.
+/// Bytes a glyph record takes.
 const GLYPH: usize = 24;
 /// Glyphs 0x20..0x7f sit first, one per letter in order; the rest are
 /// sorted by letter (`R_GetCharacterGlyph`).
@@ -21,7 +21,6 @@ pub struct Glyph {
     pub x0: i8,
     /// Baseline to the glyph's top; negative above the baseline.
     pub y0: i8,
-    /// Advance.
     pub dx: u8,
     pub pixel_width: u8,
     pub pixel_height: u8,

@@ -236,7 +236,6 @@ impl Curves {
     }
 }
 
-/// The aliases and loaded sounds of a set of zones, by name.
 #[derive(Default)]
 pub struct SoundSet {
     /// Lowercased list name to its rows; a later zone's list replaces an
@@ -360,8 +359,6 @@ mod tests {
         assert_eq!(c[2].priority, 1);
     }
 
-    /// A zone rate whose byte rate passes u32 is an error, not a panic
-    /// (BUG-130).
     #[test]
     fn a_byte_rate_past_u32_is_refused() {
         let l = LoadedSound {
@@ -378,9 +375,7 @@ mod tests {
         assert!(wav(&l).is_err());
     }
 
-    /// A map zone's `,weapon1` curve is the one `localized_common_mp`
-    /// linked by that name, and a reference nothing linked takes
-    /// `default` (cod4-sound.md 2.1).
+    /// cod4-sound.md 2.1.
     #[test]
     fn a_comma_curve_takes_the_linked_curve_of_its_name() {
         use crate::assets::Id;

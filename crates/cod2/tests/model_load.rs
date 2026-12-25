@@ -77,9 +77,7 @@ fn every_stock_model_loads() {
     assert_eq!(locations, (0..19).collect(), "every hit location is used");
 }
 
-/// The body the format doc's hit-box census reads: every location but
-/// `helmet` (the helmet model's) and `gun` (the weapon tags classify as
-/// hands), boxes on the doc's bones.
+/// The format doc's hit-box census: `helmet` is the helmet model's, `gun` the weapon tags'.
 #[test]
 fn player_body_hit_rig() {
     let Some(fs) = cod2_fs() else {

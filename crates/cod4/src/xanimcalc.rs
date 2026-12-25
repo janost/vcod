@@ -1,14 +1,9 @@
-//! 1.7's anim sampler (cod4-player-anims.md 11): `DObjCalcAnim`
-//! (`cod4_lnxded` 0x81b4c8c, `iw3mp.exe` 0x5875f0) walks the DObj's anim
-//! tree (0x81b2578, 0x5872c0), each leaf adding its clip's keys at the node
-//! time, times the weight it was handed, into the bones' `DObjAnimMat`s
-//! without normalizing them, and each node of two or more live children
-//! folding their sums. The locals it leaves are what `DObjCalcSkel`
-//! composes ([`crate::skel`]). Both binaries run the same sums in the same
-//! order; either binary's x87 stack is an `f64` here, one rounding to `f32`
-//! where the binary stores, `iw3mp.exe` storing a few values `cod4_lnxded`
-//! keeps ([`Cod4Arith`]). The walk and the folds are CoD2's too
-//! ([`dobjanim`]); the leaf's sums ([`Parts::accum`]) are 1.7's own.
+//! 1.7's anim sampler, `DObjCalcAnim` (`cod4_lnxded` 0x81b4c8c, `iw3mp.exe` 0x5875f0;
+//! cod4-player-anims.md 11): each leaf of the DObj's anim tree (0x81b2578, 0x5872c0) adds its
+//! clip's keys times its weight into the bones, not normalized. Both binaries run the same sums in
+//! the same order; an x87 value is an `f64` here until its store, and [`Cod4Arith`] says whose
+//! stores. The walk and the folds are CoD2's too ([`dobjanim`]); the leaf's sums ([`Parts::accum`])
+//! are 1.7's own.
 
 use anyhow::{Context, Result, ensure};
 
@@ -178,10 +173,8 @@ impl Parts {
         })
     }
 
-    /// The leaf's sums (0x81b2629..0x81b2e4a, 0x81b1534 under 256 frames):
-    /// the clip at node time `t`, times `w`, added into `mats` by `remap`
-    /// (the clip's bone to the DObj's, `None` a bone the model lacks), in
-    /// `a`'s arithmetic.
+    /// The leaf's sums (0x81b2629..0x81b2e4a, 0x81b1534 under 256 frames) at node time `t` and
+    /// weight `w`; `remap` takes the clip's bone to the DObj's, `None` a bone the model lacks.
     pub fn accum(
         &self,
         remap: &[Option<usize>],
@@ -199,9 +192,7 @@ impl Parts {
             };
             let m = &mut mats[m];
             let add4 = |m: &mut AnimMat, q0: [f32; 4], q1: Option<([f32; 4], X)>| match q1 {
-                // `b = frac * w`, `a = w - b`, kept on the server, stored
-                // on the client (0x587f07, 0x587f17); `(q0 * a + acc) + q1
-                // * b`.
+                // `(q0 * a + acc) + q1 * b`; the client stores `a` and `b` (0x587f07, 0x587f17).
                 Some((q1, frac)) => {
                     let bw = st(frac * w, a);
                     let aw = st(w - bw, a);
@@ -250,9 +241,8 @@ impl Parts {
                     let fv = |i: usize, c: usize| x(f32::from(v[i][c]));
                     let key = at.key(keys);
                     for c in 0..3 {
-                        // `((v0 + (v1 - v0) * frac) * size + mins) * w + acc`,
-                        // the client storing the lerp and the shift
-                        // (0x58546b, 0x5854a2).
+                        // `((v0 + (v1 - v0) * frac) * size + mins) * w + acc`, the client storing
+                        // the lerp and the shift (0x58546b, 0x5854a2).
                         let p = match key {
                             Key::At(i, frac) => fv(i, c) + (fv(i + 1, c) - fv(i, c)) * frac,
                             Key::Last(i) => fv(i, c),
@@ -325,10 +315,8 @@ impl Frame {
         }
     }
 
-    /// The key at or below the frame (`keys` ascending from 0 to
-    /// `numframes`) and the fraction past it: on the server kept under 256
-    /// frames, stored by 0x81b02b6 at or past it; the client's key search
-    /// stores it (0x587b8a, 0x587c6a).
+    /// The key at or below the frame and the fraction past it: on the server kept under 256 frames,
+    /// stored by 0x81b02b6 past it; the client's key search stores it (0x587b8a, 0x587c6a).
     fn key(&self, keys: &[u16]) -> Key {
         let n = keys.len() - 1;
         if self.last || n == 0 {
@@ -417,14 +405,9 @@ pub fn calc(root: &Tree, bones: usize, a: Cod4Arith) -> (Vec<AnimMat>, Vec<bool>
     dobjanim::calc(Stack(a), root, bones, &vec![true; bones])
 }
 
-/// A player body's locals as 1.7's sampler leaves them, by `skel`'s bone:
-/// `DObjCalcAnim` over `root` and `main` over the legs and torso nodes at
-/// their weights, each over its clips at their node times and weights
-/// (`channels`, `playerpose::player_leaves`; cod4-player-anims.md 11), a
-/// bone no leaf reached its own local in the first of `models` that holds
-/// it. `None` where
-/// a clip is not in `src`. The server's hit poses and the client's drawn
-/// bodies both take it.
+/// A player body's locals by `skel`'s bone (cod4-player-anims.md 11), `channels` off
+/// `playerpose::player_leaves`. A bone no leaf reached takes its own local in the first of `models`
+/// that holds it. `None` where a clip is not in `src`.
 pub fn player_locals(
     src: &BodySource,
     skel: &Skeleton,
@@ -540,9 +523,6 @@ pub(crate) mod tests {
         Parts::of(&Assets::default(), &x).is_ok()
     }
 
-    /// The sampler divides by each key gap and takes the last key for
-    /// `numframes`: a key list out of order or short of the clip, a bone
-    /// translated twice and bytes left over are refused.
     #[test]
     fn parts_refuse_what_the_sampler_cannot_read() {
         let a = Assets::default();

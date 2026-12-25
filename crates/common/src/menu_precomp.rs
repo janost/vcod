@@ -162,10 +162,9 @@ impl<'a> Pre<'a> {
         self.conds.last().is_none_or(|c| c.active)
     }
 
-    /// Copies `text` to `out`, expanding macros, and with `directives` runs
-    /// a `#` outside a string or comment as a directive to the end of its
-    /// line, as botlib reads a `#` token anywhere. An inactive `#if` branch
-    /// writes nothing but its newlines.
+    /// Copies `text` to `out`, expanding macros; `directives` runs a `#` outside a string or
+    /// comment as a directive, anywhere on a line, as botlib does. An inactive `#if` branch writes
+    /// only its newlines.
     fn scan(&mut self, text: &str, depth: u32, directives: bool, out: &mut String) {
         let b = text.as_bytes();
         let mut i = 0;
@@ -379,7 +378,7 @@ impl<'a> Pre<'a> {
         Some(s)
     }
 
-    /// One directive line, the `#` stripped.
+    /// The `#` is stripped.
     fn directive(&mut self, line: &str, depth: u32, out: &mut String) {
         let line = line.trim();
         let b = line.as_bytes();
@@ -455,10 +454,8 @@ impl<'a> Pre<'a> {
         }
     }
 
-    /// `#define NAME body` or `#define NAME(a, b) body`: parameters only
-    /// when the `(` touches the name. A body's own name is dropped from it
-    /// ("recursive define (removed recursion)"), and a second define of a
-    /// name replaces the first.
+    /// Parameters only when the `(` touches the name. A body's own name is dropped from it
+    /// ("recursive define (removed recursion)"), and a second define of a name replaces the first.
     fn define(&mut self, rest: &str) {
         let b = rest.as_bytes();
         if b.first().is_none_or(|&c| !is_ident_start(c)) {
@@ -624,10 +621,8 @@ fn drop_ident(body: &str, name: &str) -> String {
     out
 }
 
-/// A call's arguments from `at`, past whitespace and newlines to its `(`:
-/// split at commas outside nested parentheses and strings, each trimmed.
-/// `None` without a `(` or a `)` within `limit` bytes. Also where the read
-/// stopped: past the `)`, or past `limit` when that ended it.
+/// A call's arguments from `at`, split at commas outside nested parentheses and strings, each
+/// trimmed. `None` without a `(` or a `)` within `limit` bytes. Also where the read stopped.
 fn read_args(src: &str, at: usize, limit: usize) -> (Option<Vec<&str>>, usize) {
     let b = src.as_bytes();
     let mut i = at;
@@ -966,9 +961,7 @@ mod tests {
         );
     }
 
-    /// What each of these small files asks for is trillions of steps or
-    /// gigabytes, most of it behind an empty output. Each spends its fuel
-    /// and ends there.
+    /// Most of the trillions of steps or gigabytes each asks for lie behind an empty output.
     #[test]
     fn a_hostile_file_stops_at_the_work_budget() {
         let wide = |head: &dyn Fn(u32) -> String, body: &dyn Fn(u32) -> String, levels: u32| {
@@ -1030,7 +1023,7 @@ mod tests {
         assert_eq!(words(&define(129)), [format!("F({})", ",".repeat(128))]);
     }
 
-    /// Included files count too: 256 of 8 KB pass the budget.
+    /// 256 files of 8 KB pass the budget.
     #[test]
     fn included_text_is_paid_for() {
         let body = "a ".repeat(4096);
@@ -1043,7 +1036,6 @@ mod tests {
         assert!(out.len() <= MAX_WORK + 200);
     }
 
-    /// A file that includes itself on every line stops at the include cap.
     #[test]
     fn self_includes_stop_at_the_include_cap() {
         let body = "#include \"self.h\"\n".repeat(100);
@@ -1056,8 +1048,7 @@ mod tests {
         assert_eq!(reads.get(), MAX_INCLUDES);
     }
 
-    /// 100,000 `(`, or as many `!`, read 0 past the depth cap instead of
-    /// recursing once each.
+    /// 100,000 `(`, or as many `!`.
     #[test]
     fn a_deep_if_expression_reads_zero() {
         for open in ["(", "!", "-"] {

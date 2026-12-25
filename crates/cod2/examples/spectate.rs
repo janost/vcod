@@ -1,45 +1,10 @@
-//! Headless CoD2 1.3 spectator: challenge, plain-text connect, gamestate,
-//! then `clc_move` cmds against each acknowledged snapshot, printing a
-//! summary a second (docs/research/cod2-protocol.md 9).
-//!
-//!     cargo run -p vcod-cod2 --example spectate -- 127.0.0.1:28970 [--secs N]
-//!         [--save capture.bin] [--save-messages K] [--fly] [--join [--no-vote]]
-//!
-//! `--fly` holds forward and turns, so the playerstate deltas move;
-//! `--join` autoassigns a team and takes the rifle, so another client sees
-//! a player entity move; it answers the stock menus each time a level opens
-//! them (`menu_reply`), so it joins again after a map change or a restart. `--anims` prints a line per snapshot: the own
-//! playerstate's anim words, then every player entity's
-//! (`a <serverTime> ps <legsAnim> <torsoAnim> <legsTimer> <torsoTimer> |
-//! e <num> t<eType> tr<pos.trType> <legsAnim> <torsoAnim> <eFlags hex>
-//! <groundEntityNum> <x y z>`), corpses (`eType` 2) included. A joined
-//! client taps use while dead, which stock dm respawns on. A joined
-//! client also answers every vote with `vote yes` a second after it
-//! starts (configstring 15 set: the gamestate's or a `d 15`), so it never
-//! holds one short of a pass; `--no-vote` leaves votes alone.
-//! After each gamestate it sends the `cp` a pure server checks
-//! (`net::pure`, cod2-protocol.md 11), over the iwds of `$COD2_DIR` (or
-//! `--game-dir`) with the map's `.d3dbsp` read; without either it sends the
-//! bare key, which a pure server also takes. `--systeminfo` prints the pure
-//! server's iwd lists; `--bad-cp` sends a wrong key, which a pure server
-//! drops at the first `clc_move`.
-//! Housekeeping (cod2-protocol.md 17): `--rate N`, `--snaps N`,
-//! `--password P` and `--www` (`cl_wwwDownload 1`) go in the userinfo;
-//! `--log-packets` prints every datagram as `pkt <ms> <bytes> <sequence>`;
-//! `--silent-after S` stops sending after S seconds and keeps listening
-//! (a timeout); `--linger S` keeps listening S seconds after the
-//! `disconnect` (a zombie); `--say-burst` sends three `say`s 100 ms apart
-//! at 5 s (flood protection), or at `--say-at S`; `--score-at S` asks
-//! for the scoreboard (the reply prints as a `cmd` line); `--kill-at S` sends `kill` at S s (a death
-//! and what it sends, cod2-protocol.md 15.7); `--download-dir D` fetches the referenced
-//! iwds the install lacks into `D/main/` (`net::download`), or
-//! `--download NAME` asks for that one file whatever the lists say;
-//! `--ask NAME` sends `download NAME` as typed beside the `cp` and prints
-//! the server's answer without writing anything (the name rules).
-//! `--save` writes the session's raw datagrams (`net::capture`) up to the
-//! K-th sequenced server message (default all). Run a retail server only in
-//! a loopback-only namespace (`unshare -rn`): it heartbeats regardless of
+//! Headless CoD2 1.3 spectator: challenge, connect, gamestate, then `clc_move` cmds against each
+//! acknowledged snapshot, printing a summary a second (docs/research/cod2-protocol.md 9). Run a
+//! retail server only in a loopback-only namespace (`unshare -rn`): it heartbeats regardless of
 //! `dedicated`.
+//!
+//! cargo run -p vcod-cod2 --example spectate -- 127.0.0.1:28970 [--secs N] [--save capture.bin]
+//! [--save-messages K] [--fly] [--join [--no-vote]], the other options in `main`
 
 mod common;
 
@@ -70,31 +35,46 @@ fn main() -> anyhow::Result<()> {
             .and_then(|i| args.get(i + 1))
     };
     let secs: u64 = opt("--secs").map_or(Ok(30), |s| s.parse())?;
+    // The session's raw datagrams (`net::capture`) up to the K-th sequenced server message.
     let save = opt("--save").cloned();
     let save_messages = opt("--save-messages").map_or(Ok(usize::MAX), |s| s.parse())?;
+    // Holds forward and turns, so the playerstate deltas move.
     let fly = args.iter().any(|a| a == "--fly");
+    // Autoassigns a team, takes the rifle, answers the stock menus each time a level opens them
+    // (`menu_reply`) and taps use while dead.
     let join = args.iter().any(|a| a == "--join");
+    // `vote yes` a second after each vote starts, so the client never holds one short of a pass.
     let auto_vote = join && !args.iter().any(|a| a == "--no-vote");
     let name = opt("--name").map_or("vcodspec", |s| s.as_str());
+    // Prints the pure server's iwd lists.
     let show_systeminfo = args.iter().any(|a| a == "--systeminfo");
+    // A wrong key, which a pure server drops at the first `clc_move`.
     let bad_cp = args.iter().any(|a| a == "--bad-cp");
+    // A line per snapshot: the own playerstate's anim words, then every player's and corpse's.
     let anims = args.iter().any(|a| a == "--anims");
     let rate = opt("--rate").map_or("25000", |s| s.as_str());
     let snaps = opt("--snaps").map_or("20", |s| s.as_str());
     let password = opt("--password");
     let www = args.iter().any(|a| a == "--www");
     let log_packets = args.iter().any(|a| a == "--log-packets");
+    // Stops sending after this many seconds and keeps listening: a timeout (cod2-protocol.md 17).
     let silent_after: Option<u64> = opt("--silent-after").map(|s| s.parse()).transpose()?;
+    // Keeps listening this many seconds after the `disconnect`: a zombie.
     let linger: u64 = opt("--linger").map_or(Ok(0), |s| s.parse())?;
     let say_at: Option<u64> = opt("--say-at").map(|s| s.parse()).transpose()?;
+    // Three `say`s 100 ms apart at `--say-at` or 5 s: the flood protection.
     let say_burst = say_at.is_some() || args.iter().any(|a| a == "--say-burst");
     let kill_at: Option<u64> = opt("--kill-at").map(|s| s.parse()).transpose()?;
     let score_at: Option<u64> = opt("--score-at").map(|s| s.parse()).transpose()?;
     let mut killed = false;
     let mut scored = false;
+    // Fetches the referenced iwds the install lacks into DIR's `main/` (`net::download`).
     let download_dir = opt("--download-dir").map(std::path::PathBuf::from);
+    // That one file, whatever the lists say.
     let download_one = opt("--download").cloned();
+    // `download NAME` as typed beside the `cp`; prints the answer, writes nothing (the name rules).
     let mut ask = opt("--ask").cloned();
+    // Its iwds make the `cp` a pure server checks (cod2-protocol.md 11), none the bare key.
     let fs = common::game_fs(opt("--game-dir").cloned())?;
 
     let mut s = Session::open(addr, save.is_some(), save_messages)?;
@@ -334,8 +314,7 @@ fn main() -> anyhow::Result<()> {
                     cmd.forward_move = 127;
                     cmd.angles[1] = (cmd.angles[1] + 500) & 0xffff;
                 }
-                // Dead, a joined client taps use every other cmd: stock dm
-                // respawns on `useButtonPressed` (cmd buttons 0x28) unless
+                // Stock dm respawns on `useButtonPressed` (cmd buttons 0x28) unless
                 // `scr_forcerespawn` is set.
                 if join && dead && (t / 100) % 2 == 0 {
                     cmd.buttons |= 0x20;
@@ -451,13 +430,9 @@ fn print_anims(f: &vcod_cod2::net::Snapshot2) {
     println!("{line}");
 }
 
-/// The answer to a `t <menu>` (`mr <serverId> <menu> <response>`, the
-/// handler at 0x8100d16): `close` to `serverinfo_<gametype>`, which
-/// `_menus.gsc` answers with the team menu, `autoassign` to that, the
-/// class's rifle to a weapon menu. Stock scripts open the serverinfo menu
-/// on every connect that has no `pers["team"]`: the first, a map change,
-/// a `map_restart` and a `fast_restart` that sent `B`; an `n` keeps
-/// `pers` and opens none.
+/// The answer to a `t <menu>` (`mr <serverId> <menu> <response>`, the handler at 0x8100d16). Stock
+/// scripts open the serverinfo menu on every connect that has no `pers["team"]`: the first, a map
+/// change, a `map_restart` and a `fast_restart` that sent `B`; an `n` keeps `pers` and opens none.
 fn menu_reply(cl: &Client, text: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(text).ok()?;
     let n: u16 = text.strip_prefix("t ")?.trim().parse().ok()?;

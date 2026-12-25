@@ -1,14 +1,8 @@
-//! CoD4 1.7's sun shadow map: where `R_SetupSunShadowMaps` (0x639900)
-//! puts its two partitions for a view, the planes it culls each one's
-//! casters by, and the constants the technique 9 shaders read
-//! (`shadowLookupMatrix`, `shadowmapSwitchPartition`, `shadowmapScale`)
-//! and the caster pass writes with (`shadowmapPolygonOffset`).
-//! `docs/research/cod4-world.md` 3.6 has the addresses. The renderer is
-//! the shader model 3 one (`r_rendererInUse` 1), so `rg.sunShadowFull` is
-//! set: `sm_sunShadowScale` shrinks the far partition's square and the far
-//! partition reaches past the near one's end to its square's edge.
-//!
-//! Matrices here take column vectors: `m * (p, 1)`.
+//! CoD4 1.7's sun shadow map: its two partitions (`R_SetupSunShadowMaps`, 0x639900), the planes
+//! that cull each one's casters and the shaders' constants (`docs/research/cod4-world.md` 3.6). It
+//! is the shader model 3 renderer's (`r_rendererInUse` 1), so `rg.sunShadowFull` is set:
+//! `sm_sunShadowScale` shrinks the far partition's square, which reaches past the near one's end to
+//! its edge. Matrices take column vectors: `m * (p, 1)`.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use vcod_common::fguard;
@@ -51,9 +45,8 @@ impl Default for Settings {
     }
 }
 
-/// What `R_GenerateSortedDrawSurfs` makes of `sm_sunShadowScale`
-/// (0x5f9966-0x5f9afe): the nearest fraction `num / den` with `den` in
-/// 1..=10, the far partition's used side `ceil(scale * 1024)` and the
+/// What `R_GenerateSortedDrawSurfs` makes of `sm_sunShadowScale` (0x5f9966-0x5f9afe): the nearest
+/// fraction `num / den`, `den` in 1..=10, the far partition's used side `ceil(scale * 1024)`, the
 /// partition ratio `4 / scale`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scale {
@@ -65,9 +58,7 @@ pub struct Scale {
 
 impl Scale {
     pub fn of(dvar: f32) -> Scale {
-        // each denominator's nearest numerator, `floor(den * dvar + 0.5)`;
-        // a later fraction wins only on a strictly smaller error, which
-        // starts at 1 for 1/1
+        // A later fraction wins only on a strictly smaller error, which starts at 1 for 1/1.
         let candidate = |den: u32| {
             let num = (den as f32 * dvar + 0.5).floor() as u32;
             (num, den, (num as f32 / den as f32 - dvar).abs())
@@ -89,10 +80,8 @@ impl Scale {
     }
 }
 
-/// The view the partitions are fitted around (`GfxViewParms`): its origin,
-/// forward axis, near plane's distance and that plane's four corners, and
-/// its four side planes (`dpvsGlob.sideFrustumPlanes`, each positive
-/// inside).
+/// The view the partitions are fitted around (`GfxViewParms`), its side planes
+/// `dpvsGlob.sideFrustumPlanes`, each positive inside.
 #[derive(Clone, Copy, Debug)]
 pub struct View {
     pub origin: Vec3,
@@ -103,10 +92,9 @@ pub struct View {
 }
 
 impl View {
-    /// The view of a camera whose view-projection (depth 0 at the near
-    /// plane) is `view_proj`: the corners are its inverse at clip depth 0
-    /// (`R_GetFrustumNearClipPoints`), the side planes clip x and y at
-    /// plus and minus w brought back to the world.
+    /// `view_proj` has depth 0 at the near plane. The corners are its inverse there
+    /// (`R_GetFrustumNearClipPoints`), the side planes clip x and y at plus and minus w brought
+    /// back to the world.
     pub fn of(view_proj: Mat4, origin: Vec3, forward: Vec3, z_near: f32) -> View {
         let inv = view_proj.inverse();
         let near_corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
@@ -133,10 +121,9 @@ fn normalized(p: Vec4) -> Vec4 {
     p / p.truncate().length()
 }
 
-/// The world planes a partition culls its casters by
-/// (`R_SetupShadowSurfacesDpvs`, 0x60b850), each positive inside: the
-/// bounding polygon's edges, then the near and far region planes and the
-/// view's side planes that face against the sun.
+/// The planes a partition culls its casters by (`R_SetupShadowSurfacesDpvs`, 0x60b850), positive
+/// inside: the bounding polygon's edges, the near and far region planes, the view's side planes
+/// that face against the sun.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CullPlanes {
     pub count: usize,
@@ -238,11 +225,9 @@ fn convex_hull(points: &[Vec2]) -> Vec<(Vec2, usize)> {
     hull
 }
 
-/// A partition's bounding polygon in its clip space and which of its
-/// points are the far partition's inner ones (`R_SetupSunShadowBoundingPoly`,
-/// 0x637e80): the hull of `points` in the sun's plane, scaled about the
-/// view by `2 / max_size`; `R_SunShadowMapBoundingPoly` (0x637fc0) then
-/// moves it onto the partition's view.
+/// A partition's bounding polygon in its clip space, true for the far one's inner points
+/// (`R_SetupSunShadowBoundingPoly`, 0x637e80); `R_SunShadowMapBoundingPoly` (0x637fc0) then moves
+/// it onto the partition's view.
 fn bounding_poly(points: &[Vec2], org: Vec2, max_size: f32) -> Vec<(Vec2, bool)> {
     let to_clip = 2.0 / max_size;
     convex_hull(points)
@@ -251,10 +236,9 @@ fn bounding_poly(points: &[Vec2], org: Vec2, max_size: f32) -> Vec<(Vec2, bool)>
         .collect()
 }
 
-/// The polygon's edge planes in clip x and y, positive inside
-/// (`R_SunShadowMapClipSpaceClipPlanes`, 0x638040): every edge for the near
-/// partition; for the far one only the edges that touch an inner point,
-/// then its square's four sides at plus and minus `scale`.
+/// The polygon's edge planes in clip x and y, positive inside (`R_SunShadowMapClipSpaceClipPlanes`,
+/// 0x638040): for the far partition only the edges that touch an inner point, then its square's
+/// four sides at plus and minus `scale`.
 fn clip_planes(poly: &[(Vec2, bool)], far: bool, scale: f32) -> Vec<Vec4> {
     let mut out = Vec::new();
     let n = poly.len();
@@ -507,9 +491,8 @@ pub fn setup(view: &View, to_sun: Vec3, bounds: (Vec3, Vec3), settings: &Setting
     ];
     let depth_scale = 1.0 / (depth_hi - depth_lo + 2.0);
     let partitions: [Partition; 2] = std::array::from_fn(|p| {
-        // 0x638240: texels of `samples[p]` units, the view's texel at
-        // its clip position, depth 0..1 over the world's reach plus one
-        // each side
+        // 0x638240: texels of `samples[p]` units, depth 0..1 over the world's reach plus one each
+        // side.
         let texel = 2.0 / (samples[p] * side);
         let origin = Vec2::new(uv[p].x * 2.0 - 1.0, 1.0 - uv[p].y * 2.0);
         let ortho = Mat4::from_cols(
@@ -554,9 +537,8 @@ pub fn setup(view: &View, to_sun: Vec3, bounds: (Vec3, Vec3), settings: &Setting
         }
     });
 
-    // 0x6397a0: clip x onto 0..1 and y onto 0.5..0 (the atlas's top
-    // half), each plus half a texel; z as the near partition's; w the
-    // reach fraction
+    // 0x6397a0: clip x onto 0..1 and y onto 0.5..0 (the atlas's top half), each plus half a texel;
+    // z as the near partition's; w the reach fraction.
     let near_vp = partitions[0].view_proj;
     let lookup = Mat4::from_cols(
         near_vp.row(0) * 0.5 + near_vp.row(3) * (0.5 + 1.0 / 2048.0),
@@ -587,13 +569,9 @@ pub struct CasterGroup {
     pub hi: Vec3,
 }
 
-/// The casting soups of `w`'s world surfaces (`soup_model` 0, no static
-/// model), whose material has a caster entry, grouped by the `cell`-unit
-/// square their bounds' centre falls in: solid ones first, then by
-/// alpha-tested material. Retail culls each surface on its own
-/// (`R_AddCellSurfacesAndCullGroupsInFrustumDelayed`); the groups trade
-/// that for fewer draws. The static models cast through
-/// [`smodel_casters`], a LOD picked each frame.
+/// The world's casters by `cell`-unit square, solid ones first, then by alpha-tested material.
+/// Retail culls each surface on its own (`R_AddCellSurfacesAndCullGroupsInFrustumDelayed`); the
+/// groups trade that for fewer draws.
 pub fn caster_groups(w: &MapWorld, soup_model: &[u32], cell: f32) -> Vec<CasterGroup> {
     let mut groups: std::collections::BTreeMap<(Option<u16>, i32, i32), CasterGroup> =
         Default::default();
@@ -655,10 +633,8 @@ pub struct SmodelCaster {
     pub hi: Vec3,
 }
 
-/// Every static model of `w` with a casting surface on some LOD, in
-/// `MapWorld::static_lods`' order. Retail's sun and spot shadow passes
-/// draw each at the LOD the camera's distance picks through the rigid
-/// ramp, none past its `cullDist` (cod4-world.md 9.10, 3.6).
+/// In `MapWorld::static_lods`' order. Retail draws each at the LOD the camera's distance picks
+/// through the rigid ramp, none past its `cullDist` (cod4-world.md 9.10, 3.6).
 pub fn smodel_casters(w: &MapWorld) -> Vec<SmodelCaster> {
     w.static_lods
         .iter()
@@ -707,12 +683,9 @@ pub fn pcf(at: Vec2, z: f32, depth: impl Fn(u32, u32) -> f32) -> f32 {
     lit.count() as f32 * 0.25
 }
 
-/// The sun's visibility the technique 9 pixel shaders take, at the
-/// lookup's output `s` (`lookup * (p, 1)`), with `baked` the visibility the
-/// surface stores (the primary lightmap's red, a model's lighting block
-/// alpha): near the view the near partition's test alone, blended into the
-/// far partition's over the last quarter of its reach; past it the far
-/// partition's, faded into `baked` toward its edge.
+/// CPU copy of the technique 9 pixel shaders' visibility at `s` = `lookup * (p, 1)`: the near
+/// partition blends into the far one over the last quarter of its reach, the far one into `baked`
+/// toward its edge.
 pub fn visibility(sh: &SunShadow, s: Vec4, baked: f32, depth: impl Fn(u32, u32) -> f32) -> f32 {
     let far_at =
         s.truncate().truncate() * sh.switch_partition.w + sh.switch_partition.truncate().truncate();
@@ -777,9 +750,6 @@ mod tests {
         }
     }
 
-    /// The near partition takes a quarter unit a texel and the far one a
-    /// unit, both draw the view's own spot, and the lookup lands it where
-    /// the near partition drew it.
     #[test]
     fn the_lookup_finds_the_view_where_the_partitions_drew_it() {
         let sh = setup(&view(), to_sun(), bounds(), &Settings::default());
@@ -813,8 +783,6 @@ mod tests {
         assert!(s.w > 0.0 && s.w < 1.0, "{}", s.w);
     }
 
-    /// The far partition fades into the baked visibility over its last
-    /// texel of `shadowmapScale` and reads it past.
     #[test]
     fn far_past_the_partitions_the_baked_visibility_reads() {
         let sh = setup(&view(), to_sun(), bounds(), &Settings::default());
@@ -850,10 +818,6 @@ mod tests {
         (at - half, at + half)
     }
 
-    /// The view's own spot casts into the near partition and the ground
-    /// past its reach into the far one, which leaves out what the near one
-    /// covers alone; with the sun ahead a box behind the view casts into
-    /// neither, and one far ahead not into the near partition.
     #[test]
     fn the_partitions_cull_casters_outside_their_regions() {
         let v = view();

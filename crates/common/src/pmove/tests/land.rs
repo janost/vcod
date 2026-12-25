@@ -28,9 +28,8 @@ fn landing_plays_one_event_from_the_impact_bands() {
     assert_eq!(ids, vec![EV_LANDING_BASE + 6], "a long fall lands once");
 }
 
-/// The ladder reads the fall height, not the speed: the one-unit drop a
-/// turret release ends in lands in silence, as the retail turret capture
-/// reads it (`crates/server/tests/turret_ab.rs`).
+/// As the retail turret capture reads a release's one-unit drop
+/// (`crates/server/tests/turret_ab.rs`).
 #[test]
 fn a_one_unit_drop_lands_silently() {
     let w = dirt_flat();
@@ -46,9 +45,6 @@ fn a_one_unit_drop_lands_silently() {
     assert!(events.is_empty(), "{events:?}");
 }
 
-/// The land anim's speed half: a 200-unit fall lands faster than
-/// `LAND_ANIM_SPEED` and reports it on the landing move only; a
-/// one-unit drop never does.
 #[test]
 fn only_a_fast_landing_reports_the_land_anim() {
     let w = dirt_flat();
@@ -117,9 +113,7 @@ fn land_from(height: f32, sf: u32) -> (PlayerState, Vec<PmEvent>) {
     panic!("never landed");
 }
 
-/// A fall past `bg_fallDamageMinHeight` (256) lands with the damage in
-/// the pain event's parm, `pm_time` 35 * damage + 500 under 0x100 and
-/// the velocity scaled by the stun's multiplier.
+/// `pm_time` is 35 * damage + 500, under 0x100.
 #[test]
 fn a_damaging_landing_starts_the_stun() {
     let dirt = 6 << 20;
@@ -151,8 +145,6 @@ fn a_damaging_landing_starts_the_stun() {
     assert!((ps.velocity.x - 20.0).abs() < 0.01, "{}", ps.velocity.x);
 }
 
-/// Under the min height, on a no-damage or slick surface, and at 100
-/// percent there is no stun; the last three damp by 0.67.
 #[test]
 fn a_soft_landing_starts_no_stun() {
     let dirt = 6 << 20;
@@ -226,9 +218,7 @@ fn the_bob_cvars_are_read_as_atof_and_stay_finite() {
     assert_eq!(BobCvars::from_cvars(get), want);
 }
 
-/// A corpse dropped onto the floor lands like a live player on a soft
-/// fall, whatever the height: the damp and the land event, no pain and
-/// no stun (`pm_type > 5` at 0x2feba).
+/// `pm_type > 5` at 0x2feba.
 #[test]
 fn a_corpse_lands_with_no_damage() {
     let w = crate::collision::synthetic_world(

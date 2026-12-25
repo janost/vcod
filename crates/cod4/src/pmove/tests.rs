@@ -49,8 +49,7 @@ fn a_run_settles_at_the_speed_times_the_weapons_and_the_players_scales() {
     assert!(ps.on_ground());
 }
 
-/// A shellshock whose record slows the walk (the concussion's) runs at
-/// 0.4 of the speed; one that does not (the flashbang's) at the full speed.
+/// The concussion's record slows the walk, the flashbang's does not.
 #[test]
 fn a_slowing_shellshock_walks_at_four_tenths() {
     let rules = Rules {
@@ -137,10 +136,7 @@ fn a_held_sprint_forces_the_stand_on_every_cmd() {
     }
 }
 
-/// 1.7 refuses a sprint to a sighted body (`PM_UpdateSprint` 0x80571b0
-/// tests 0x10 among the refusing flags) and leaves the sight alone.
-/// A gunner runs no `PM_Weapon`; his arm takes the night vision press
-/// itself, once per press.
+/// A gunner runs no `PM_Weapon`: his arm takes the press itself.
 #[test]
 fn a_gunner_flips_night_vision_on_the_press() {
     let mut ps = standing();
@@ -166,8 +162,7 @@ fn a_sighted_body_does_not_start_a_sprint() {
     assert_ne!(ps.pm_flags & pmf::SPRINTING, 0);
 }
 
-/// A 96-unit lunge sideways: `sqrt(2 * 96 * 1200)` = 480 along its yaw,
-/// 1200 a second of friction, 400 ms; the forced forward key walks on.
+/// `sqrt(2 * 96 * 1200)` = 480, at 1200 a second of friction 400 ms.
 #[test]
 fn a_melee_charge_throws_the_body_along_its_yaw_until_friction_stops_it() {
     let mut ps = standing();
@@ -189,12 +184,9 @@ fn a_melee_charge_throws_the_body_along_its_yaw_until_friction_stops_it() {
     assert!((dy - 96.0).abs() < 1.0, "{dy}");
 }
 
-/// The weapon state machine (`weapon::pm_weapon`) driven on its own, one
-/// line a cmd: state, `weaponTime`, `weaponDelay`, shot count, anim,
-/// `weapFlags`, clip, reserve, the prone override, the kick clock and the
-/// events the cmd raised. These pin the cases no capture fires: a bolt
-/// action's rechamber, a burst's cooldown and fresh pull, the perks'
-/// steps, an empty clip, a prone shot and the held grenade.
+/// The weapon state machine driven on its own, one line a cmd: state, `weaponTime`, `weaponDelay`,
+/// shot count, anim, `weapFlags`, clip, reserve, the prone override, the kick clock and the events.
+/// The cases are those no capture fires, so the values are the model's own.
 mod weapon_pins {
     use super::*;
     use crate::pmove::weapon::{self, WeaponDef};
@@ -241,9 +233,8 @@ mod weapon_pins {
         trace_cmds(defs, ps, &steps, false)
     }
 
-    /// [`trace`] with each step's cmd weapon byte (`None` echoes
-    /// `ps.weapon`); `wide` adds the held weapon, the `weapons`,
-    /// `weaponold` and `weaponrechamber` words and slot 2's clip and reserve.
+    /// `None` echoes `ps.weapon`; `wide` adds the held weapon, the `weapons`, `weaponold` and
+    /// `weaponrechamber` words and slot 2's clip and reserve.
     fn trace_cmds(
         defs: &[WeaponDef],
         ps: &mut PlayerState,
@@ -618,9 +609,7 @@ mod weapon_pins {
         assert_eq!(got, BOLTRELOAD, "{got}");
     }
 
-    /// The perk divisors come off the rules: Double Tap at a rate
-    /// multiplier of 0.5 steps the fire clock twice the msec, and a
-    /// multiplier of 0 steps by the larger clock (0x806394f).
+    /// A multiplier of 0 steps by the larger clock (0x806394f).
     #[test]
     fn the_perk_multipliers_are_rules() {
         let mut ps = armed(2, 10);
@@ -638,9 +627,7 @@ mod weapon_pins {
         assert_eq!(weapon::clock_step(&ps, &rules, 50), 50);
     }
 
-    /// 1.7's `PM_Weapon_ReloadDelayedAction` (0x806258b..0x8062714): an
-    /// unchambered bolt's brass at a start with no `reloadStartAddTime`
-    /// ends the step; the start's rounds do not go in.
+    /// `PM_Weapon_ReloadDelayedAction` (0x806258b..0x8062714): the brass ends the step.
     #[test]
     fn an_unchambered_start_without_an_add_time_adds_no_rounds() {
         let d = WeaponDef {
@@ -752,9 +739,6 @@ mod weapon_pins {
         assert_eq!(got, SPRINT, "{got}");
     }
 
-    /// The night vision press flips `weapFlags` 0x40 with its event and
-    /// leaves the gun's state, clocks and anim: the key held flips nothing
-    /// more, a press inside a burst is lost, one after it lands.
     #[test]
     fn the_night_vision_press_flips_its_flag_and_leaves_the_gun_alone() {
         const NV: u32 = button::NIGHT_VISION;
@@ -1366,13 +1350,9 @@ mod weapon_pins {
         "s0 t0 d0 n0 a0 f0 c1 r9 p0 k0 g0 []\n",
     );
 
-    /// The offhand, the melee, the sight, the hip spread and the breath:
-    /// one line a cmd as [`trace`] prints it, then the offhand, slot 2's
-    /// clip, the sight flag and the prone override, `fWeaponPosFrac`,
-    /// `adsDelayTime`, `aimSpreadScale`, the breath's scale and timer and
-    /// the charge's flag, distance and yaw. Each cmd runs
-    /// `PM_AdjustAimSpreadScale`, `PM_UpdateAimDownSightFlag` and
-    /// `PM_Weapon` in `PmoveSingle`'s order.
+    /// One line a cmd as [`trace`] prints it, then the offhand, slot 2's clip, the sight flag and
+    /// the prone override, `fWeaponPosFrac`, `adsDelayTime`, `aimSpreadScale`, the breath's scale
+    /// and timer and the charge's flag, distance and yaw. Each cmd runs in `PmoveSingle`'s order.
     mod hands {
         use super::*;
 
@@ -3081,9 +3061,8 @@ fn pmove_single_and_the_sprint_hold_their_pinned_traces() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A mantle cap of 0, -1 or 1e-30 off the server's dvar mirror, and a
-/// mantle yaw of 1e30 or infinity off its playerstate, step without a hang
-/// in `Mantle_CapView`'s loops (SEC-046).
+/// A cap of 0, -1 or 1e-30 off the server's dvar mirror, a yaw of 1e30 or infinity off its
+/// playerstate.
 #[test]
 fn hostile_mantle_caps_and_yaws_step() {
     for (cap, yaw) in [
@@ -3112,8 +3091,7 @@ fn hostile_mantle_caps_and_yaws_step() {
     }
 }
 
-/// A prone body in the air under a server's huge `proneDirection` steps: the
-/// view's drag onto it a degree at a time ends.
+/// The view's drag onto it goes a degree at a time.
 #[test]
 fn a_hostile_prone_direction_steps() {
     for dir in [323_396_416.0, 1_178_548_736.0, -2_190_096_896.0, 1e30] {
@@ -3131,9 +3109,8 @@ fn a_hostile_prone_direction_steps() {
     }
 }
 
-/// The sprint ends take's corner (cod4-pmove.md 13.2): the snap's clip of
-/// a nudged velocity off a near-flat floor, retail's bits off its gdb log.
-/// `|dot|` taken unstored lands z an ulp low (0x3a8d2adf).
+/// Retail's bits off its gdb log (cod4-pmove.md 13.2). `|dot|` taken unstored lands z an ulp low
+/// (0x3a8d2adf).
 #[test]
 fn the_clip_stores_the_dots_magnitude_as_1_7_does() {
     let v =

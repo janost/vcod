@@ -37,9 +37,8 @@ pub fn bone_segment(b: &Body, offset: V3, length: f32) -> [V3; 2] {
     ]
 }
 
-/// 0x5bd4e0: the parameters `(s, t)` of the nearest points of segments
-/// `a` and `b`, Dan Sunday's clamped solve: parallel under a determinant
-/// of 1e-6 (the double at 0x70b508), and a numerator under 1e-4 in size
+/// 0x5bd4e0: the parameters `(s, t)` of the nearest points of segments `a` and `b`, Dan Sunday's
+/// clamped solve: parallel under a determinant of 1e-6 (0x70b508), and a numerator under 1e-4
 /// (0x70b000) reads 0.
 pub fn closest(a: [V3; 2], b: [V3; 2]) -> (f32, f32) {
     let u = sub(a[1], a[0]);
@@ -98,13 +97,9 @@ pub fn closest(a: [V3; 2], b: [V3; 2]) -> (f32, f32) {
     (div(sn, sd), div(tn, td))
 }
 
-/// One self pair as 0x5bd9c0 runs it: the nearest points `pa`, `pb`
-/// (0x5bdab1), each radius times `ragdoll_self_collision_scale`; with the
-/// points no farther apart than the two radii (0x5bdb99) and not within
-/// `sqrt(0.002)` (0x70b070), one contact at the middle of the overlap
-/// along `pb - pa`, half the overlap deep, `mu` bone `a`'s friction,
-/// bounce 0, `phys_contact_erp` and `_cfm`, `b1` bone `b`'s body and `b2`
-/// bone `a`'s, through the contact pass (0x5a2b50 into 0x5a2760).
+/// One self pair as 0x5bd9c0 runs it (0x5bdab1, 0x5bdb99, 0x5a2b50 into 0x5a2760): one contact at
+/// the middle of the overlap along `pb - pa`, half the overlap deep, unless the points are within
+/// `sqrt(0.002)` (0x70b070). `b1` is bone `b`'s body, `mu` bone `a`'s friction.
 // A NaN distance makes no contact, as the compare's flags do.
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn self_pair(world: &mut World, a: &Bone, oa: &mut Obj, b: &Bone, ob: &mut Obj, dv: &Dvars) {

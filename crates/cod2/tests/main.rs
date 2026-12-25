@@ -22,7 +22,6 @@ mod view_rigs;
 mod weapons;
 mod world_maps;
 
-/// A test file left out of the list above would never build or run.
 #[test]
 fn every_test_file_is_a_module() {
     let dir = vcod_common::manifest_path!("/tests");

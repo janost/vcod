@@ -21,7 +21,7 @@ pub struct XModel {
     pub parent_list: Vec<u8>,
     /// `XModelQuat` (4 x i16) per non-root bone.
     pub quats: Vec<u8>,
-    /// Four floats per non-root bone.
+    /// 16 bytes per non-root bone in the zone; both readers take three floats every 12 bytes.
     pub trans: Vec<u8>,
     pub part_classification: Vec<u8>,
     /// `DObjAnimMat`, 0x20 per bone.
@@ -72,12 +72,9 @@ pub struct PhysGeom {
     pub half_lengths: [f32; 3],
 }
 
-/// A `physGeoms` brush in the model's frame: `BrushWrapper`'s bounds and
-/// its plane array at +0x4c (normal, dist), solid where every
-/// `n . p <= dist`, empty where the walker dropped it; each side's own
-/// plane, which the brush colliders read; and each face's neighbours as
-/// they wind it, faces `0..6` the axial ones in 0x596ae0's order, then
-/// the sides.
+/// A `physGeoms` brush in the model's frame: `BrushWrapper`'s bounds, its plane array at +0x4c
+/// (solid where every `n . p <= dist`, empty where the walker dropped it), each side's own plane,
+/// and each face's neighbours as they wind it, faces `0..6` the axial ones in 0x596ae0's order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PhysBrush {
     pub mins: [f32; 3],

@@ -1,13 +1,8 @@
-//! The scripted gametype capture: a client that does what a gsc probe tells
-//! it through the client cvar `probe_use`, and the lines it records. The
-//! retail probe (`vcod --net-probe --save-scripted`) and the A/B gate in
-//! `crates/server/tests/gametypes_ab.rs` both run this, so a fixture line and
-//! the line ours produces come out of the same formatter.
-//!
-//! Every index the wire carries into a configstring range (a HUD string or
-//! shader, an objective icon, a head icon, a model, a sound alias) is written
-//! as the name it resolves to: the two servers may allocate a name at
-//! different slots, and the name is what the client draws or plays.
+//! The scripted gametype capture: a client that does what a gsc probe tells it through the client
+//! cvar `probe_use`, and the lines it records. The retail probe and the A/B gate both run it, so
+//! both sides' lines come out of one formatter. An index into a configstring range (a HUD string or
+//! shader, an icon, a model, a sound alias) is written as the name it resolves to: two servers may
+//! put a name in different slots.
 
 use super::flags::{ET_CORPSE, ET_FX, ET_ITEM, ET_PLAYER, ET_SCRIPTMOVER};
 use super::msg::{BUTTON_USE, HudElem, NULL_USERCMD, Objective, UserCmd, hud_field as h};
@@ -72,11 +67,9 @@ impl ScriptedCapture {
         self.last_trace = None;
     }
 
-    /// `cmds` are what `NetClient::take_server_commands` returned, verbatim.
-    /// A `s <idx>` (playLocalSound) or `S <idx>` (UO's
-    /// playLocalAnnouncerSound, marked `announcer`) gets a `!sound` line with
-    /// the alias, and
-    /// a `v probe_use "<mode>"` switches the input.
+    /// `cmds` as `NetClient::take_server_commands` returned them. `s <idx>` (playLocalSound) and
+    /// `S <idx>` (UO's playLocalAnnouncerSound) each give a `!sound` line; `v probe_use "<mode>"`
+    /// switches the input.
     pub fn on_commands(&mut self, ms: i64, cmds: &[String], cs: &[String]) {
         for text in cmds {
             self.lines.push(format!("!cmd ms={ms} text={text}"));
@@ -147,9 +140,8 @@ impl ScriptedCapture {
 }
 
 impl ScriptedCapture {
-    /// One `!fx` line per effect event (`play`, `dir`, `tag`) and per
-    /// `ET_FX` entity as it arrives, changes (`looped`) and leaves
-    /// (`gone`), effect ids written as the paths they name.
+    /// One `!fx` line per effect event, and per `ET_FX` entity as it arrives, changes (`looped`)
+    /// and leaves (`gone`).
     fn sample_fx(&mut self, ms: i64, snap: &Snapshot, cs: &[String]) {
         use super::event_ids::{EV_PLAY_FX, EV_PLAY_FX_DIR, EV_PLAY_FX_ON_TAG};
         let p = self.protocol;
@@ -226,9 +218,7 @@ fn cs_name(cs: &[String], base: usize, idx: i32) -> String {
     }
 }
 
-/// Everything the trace records, as `key=value` words: the playerstate's
-/// vitals and origin, both HUD arrays, the objective block, the client roster and the
-/// players, corpses, items and script models in the snapshot.
+/// The trace body as `key=value` words.
 pub fn trace_body(snap: &Snapshot, cs: &[String], p: &Cod1Wire) -> String {
     let ps = &snap.ps;
     let f = |n: PsField| ps.get(p, n);
@@ -278,11 +268,9 @@ fn join_or_dash(v: &[String], sep: &str) -> String {
     }
 }
 
-/// A player as `num:p:headicon:headiconteam:weapon`, a corpse as
-/// `num:c:clientNum`, an item as `num:i:index`, a script model as
-/// `num:m:model:eFlags:x,y,z` with the base of its trajectory (`hide` is an
-/// eFlags bit, not an absence). Nothing else: a map's
-/// other entities do not move under these gametypes.
+/// A player as `num:p:headicon:headiconteam:weapon`, a corpse as `num:c:clientNum`, an item as
+/// `num:i:index`, a script model as `num:m:model:eFlags:x,y,z` at its trajectory's base (`hide` is
+/// an eFlags bit). Nothing else.
 fn entity_str(e: &super::msg::EntityState, cs: &[String], p: &Cod1Wire) -> Option<String> {
     let f = |n: EsField| e.get(p, n);
     let n = e.number;
@@ -316,11 +304,9 @@ fn entity_str(e: &super::msg::EntityState, cs: &[String], p: &Cod1Wire) -> Optio
     })
 }
 
-/// The non-empty elements of both arrays, archived first, `|` between. One
-/// element is `type:x,y:label:text:value:shader:w,h:timer:color`, with the
-/// strings and the shader resolved. `timer` is `T` when the element carries a
-/// timer's server time and `-` when not: the time itself is the server's own
-/// clock, which two servers never share.
+/// The non-empty elements, archived first, `|` between:
+/// `type:x,y:label:text:value:shader:w,h:timer:color`. `timer` is `T` for any server time and `-`
+/// for none: two servers share no clock.
 pub fn hud_str(archived: &[HudElem], current: &[HudElem], cs: &[String], p: &Cod1Wire) -> String {
     let half = |elems: &[HudElem]| {
         let v: Vec<String> = elems

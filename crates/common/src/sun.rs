@@ -183,10 +183,8 @@ pub struct MapSun {
     pub dir: Vec3,
 }
 
-/// `None` where retail draws no sun: no `sunfile` on the sky block, a
-/// `.sun` file that does not load or leaves a cvar out (the world load
-/// zeroes the sun state and only a loaded file refills it), or no lump-30
-/// sun light.
+/// `None` where retail draws no sun: no `sunfile` on the sky block, a `.sun` file that does not
+/// load or leaves a cvar out (the world load zeroes the sun state first), or no lump-30 sun light.
 pub fn load(fs: &dyn AssetSource, sky: &Material, bsp: &MapWorld) -> Option<MapSun> {
     let name = sky.sunfile.as_ref()?;
     let path = format!("scripts/{name}.sun");
@@ -203,11 +201,9 @@ pub fn load(fs: &dyn AssetSource, sky: &Material, bsp: &MapWorld) -> Option<MapS
     })
 }
 
-/// Whether retail's sky stage iterator (0x4e84d0, where the sun's disc and
-/// flare are added) runs this frame: a sky surface came through the cell
-/// walk, or, under a far plane (`r_zfar` or linear fog, 0x4e1670), a sky
-/// surface's box lies wholly past it along the view: the plane culled it
-/// from the walk and 0x4e4b70 adds it back (cod11-shader-scripts.md 8.4.1).
+/// Whether retail's sky stage iterator (0x4e84d0) runs this frame (cod11-shader-scripts.md 8.4.1):
+/// a sky surface came through the cell walk, or its box lies wholly past the far plane (0x4e1670),
+/// which culled it from the walk, and 0x4e4b70 adds it back.
 pub fn sky_drawn(
     walked: bool,
     far: Option<f32>,

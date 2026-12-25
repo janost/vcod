@@ -1,15 +1,12 @@
-//! CoD2 1.3 `xmodel` / `xmodelparts` / `xmodelsurfs`, version 20, as raw
-//! file records, plus the engine's base-pose composition. Layouts and the
-//! evidence for each rule: `docs/research/cod2-xmodel-v20-format.md`.
-//!
-//! A descriptor ends with one hit box per bone of its LOD 0 `xmodelparts`,
-//! so [`parse_descriptor`] asks the caller for that bone count.
+//! CoD2 1.3 `xmodel` / `xmodelparts` / `xmodelsurfs`, version 20, as raw file records, plus the
+//! engine's base-pose composition (`docs/research/cod2-xmodel-v20-format.md`). A descriptor ends
+//! with one hit box per bone of its LOD 0 `xmodelparts`, so [`parse_descriptor`] asks the caller
+//! for that bone count.
 use anyhow::{Result, bail, ensure};
 use glam::{Quat, Vec3};
 
 /// The version all three files carry.
 pub const VERSION: u16 = 20;
-/// LOD slots in a descriptor.
 pub const LOD_SLOTS: usize = 4;
 /// The loader refuses a skeleton of this many bones or more.
 pub const MAX_BONES: usize = 128;
@@ -132,11 +129,9 @@ pub struct PartBone {
     pub classification: u8,
 }
 
-/// The quaternion's `w` short the engine derives from x, y, z (Linux
-/// 0x080c613c, and an xanim key's at 0x80c3cf4 and 0x80c3dd6): `32767^2`
-/// less the squares, converted to a float, its root through libm stored
-/// as a float (0x80c77cc, 0x80c522a), plus 0.5, floored; 0 once the
-/// squares reach 32767^2.
+/// The quaternion's `w` short off x, y, z (Linux 0x080c613c; an xanim key's at 0x80c3cf4 and
+/// 0x80c3dd6): the root through libm stored as a float (0x80c77cc, 0x80c522a), plus 0.5, floored; 0
+/// once the squares reach 32767^2.
 pub fn quat_w(x: i16, y: i16, z: i16) -> i16 {
     let rest = 0x3fff_0001i64 - [x, y, z].iter().map(|&c| c as i64 * c as i64).sum::<i64>();
     if rest < 1 {
@@ -484,11 +479,9 @@ fn trans_weight(q: Quat) -> f32 {
     if len2 == 0.0 { 2.0 } else { 2.0 / len2 }
 }
 
-/// The base pose the loader builds (Linux 0x080c621e): roots at identity,
-/// each child in file order `QuatMultiply(local, parent)`, the Hamilton
-/// product `parent * local`, never normalized, translated by its `trans`
-/// turned through the parent's matrix. f32 throughout; not checked to the
-/// last bit against retail.
+/// The base pose the loader builds (Linux 0x080c621e): `QuatMultiply(local, parent)` is the
+/// Hamilton product `parent * local`, never normalized; `trans` turns through the parent's matrix.
+/// f32 throughout; not checked to the last bit against retail.
 pub fn base_pose(parts: &Parts) -> Vec<AnimMat> {
     let mut out: Vec<AnimMat> = Vec::with_capacity(parts.bones.len());
     for bone in &parts.bones {

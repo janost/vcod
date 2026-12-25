@@ -15,9 +15,7 @@ use crate::net::event_ids::{
 /// move started with (`game.mp.i386.so` rodata 0x70a08).
 pub const LAND_ANIM_SPEED: f32 = -220.0;
 
-/// `PM_CrashLand` (0x2fd68): the fall height off the move's start, the fall
-/// damage, and either the landing stun or the damage-free ladder
-/// (docs/research/cod11-player-clip.md 8, cod11-sound-system.md "Landing").
+/// `PM_CrashLand` (0x2fd68; docs/research/cod11-player-clip.md 8, cod11-sound-system.md "Landing").
 /// `dead` is `pm_type > 5`, which lands with no damage.
 pub(super) fn crash_land(
     ps: &mut PlayerState,
@@ -70,9 +68,8 @@ pub(super) const SURF_NODAMAGE: u32 = 0x1;
 pub const EV_LANDING_PAIN_LAST: i32 =
     EV_LANDING_PAIN_BASE + crate::net::event_ids::SURFACE_GROUP_SIZE - 1;
 
-/// The fall damage percent: linear from 0 at the min height to 100 at the
-/// max, truncated, halved (truncated again) at water level 2. Bounds out of
-/// order or a negative min take none (0x2fe6c).
+/// Percent, linear from the min height to the max, truncated, halved (truncated again) at water
+/// level 2. Bounds out of order or a negative min take none (0x2fe6c).
 pub(super) fn fall_damage(height: f32, sf: u32, water_level: u32, h: FallHeights) -> i32 {
     let bad_bounds = h.max <= h.min || h.min < 0.0;
     let damage = if bad_bounds || height <= h.min || sf & SURF_NODAMAGE != 0 {
@@ -109,9 +106,9 @@ fn landing_material(sf: u32) -> i32 {
     }
 }
 
-/// The damage-free ladder (0x30130): nothing at or under 4 units, a walk-step
-/// to 8 and a run-step to 12, both silent on material 0, and from 12 the land
-/// event, which plays the default on material 0 and carries the view bob.
+/// The damage-free landing (0x30130): nothing up to 4 units, a walk step to 8 and a run step to 12,
+/// both silent on material 0, then the land event, which plays the default there and carries the
+/// view bob.
 pub(super) fn landing_event(height: f32, ps: &PlayerState) -> Option<PmEvent> {
     let mat = landing_material(ps.ground_surface_flags);
     if height >= LANDING_DAMP_HEIGHT {

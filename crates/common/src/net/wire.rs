@@ -1,20 +1,14 @@
-//! What every game's wire shares: the version and master a connection
-//! speaks to, the codec and netchan framing, and the stock pak rules
-//! ([`Transport`]), and the [`WireGame`] trait each game's descriptor
-//! implements ([`crate::net::cod1::Cod1Wire`] for CoD1, `vcod_cod2`'s
-//! `Cod2Wire` for CoD2). The netchan, the master query, the pak lists and
-//! the browser read only the transport.
+//! What every game's wire shares: the version, master, codec, netchan framing and stock pak rules
+//! ([`Transport`]), and the [`WireGame`] trait each game's descriptor implements.
 
 use super::codec::{FieldCodec, MsgWriter};
 use super::netchan::NetchanParams;
 use super::protocol::CsLayout;
 use crate::game::Game;
 
-/// One game's wire descriptor: its [`Transport`], its configstring layout,
-/// and what the engine's generic code writes through it: the status reply
-/// (`engine::answer_status`) and the snapshot (`engine::conn::write_snapshot`).
-/// Each game keeps its own numbering in its frame. The gamestate writer is
-/// each wire's own method: every caller names its game.
+/// One game's wire descriptor, and what the engine's generic code writes through it. Each game
+/// keeps its own numbering in its frame. The gamestate writer is no method here: every caller names
+/// its game.
 pub trait WireGame: Sync + 'static {
     /// One snapshot frame, the unit a delta is taken against.
     type Frame;
@@ -34,10 +28,8 @@ pub trait WireGame: Sync + 'static {
     /// encoding.
     fn oob_packet(&self, text: &str) -> Vec<u8>;
 
-    /// `SV_WriteSnapshotToClient` from `svc_snapshot` on: `frame` deltaed
-    /// from `base`, which went out `head.delta_num` messages back (`None`
-    /// for a full frame); an entity new to the frame deltas from its
-    /// baseline.
+    /// `SV_WriteSnapshotToClient` from `svc_snapshot` on. `base` went out `head.delta_num` messages
+    /// back (`None` for a full frame); an entity new to the frame deltas from its baseline.
     fn write_snapshot(
         &self,
         w: &mut MsgWriter,
@@ -97,7 +89,6 @@ pub struct PakRules {
 }
 
 impl Transport {
-    /// This wire's [`WireId`].
     pub const fn id(&self) -> WireId {
         WireId {
             game: self.game,
@@ -110,10 +101,9 @@ impl Transport {
         self.own_master.unwrap_or(self.game.master())
     }
 
-    /// Whether a client on one's install can play the other's server: one
-    /// game, listed on one master. 1.1 and 1.5 share `pak1`-`pak4` and cross
-    /// over; United Offensive's `uo/` paks override `main/`'s weapons and
-    /// menus and its servers list apart, so it plays only itself.
+    /// One game, listed on one master. 1.1 and 1.5 share `pak1`-`pak4` and cross over; United
+    /// Offensive's `uo/` paks override `main/`'s weapons and menus and its servers list apart, so
+    /// it plays only itself.
     pub fn same_game(&self, other: &Transport) -> bool {
         self.game == other.game && self.master() == other.master()
     }

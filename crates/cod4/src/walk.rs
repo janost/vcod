@@ -1,10 +1,7 @@
-//! The asset body walk: every body of a zone read as 1.7's `Load_*` stream
-//! functions read it, block by block. Layouts and sources:
-//! `docs/research/cod4-fastfile.md`, sections 9 and on.
-//!
-//! The walk keeps each block's position, as `DB_SetStreamIndex` does, so
-//! an offset token can be resolved against what landed there and the
-//! final positions can be held against the `XFile`'s `blockSize`.
+//! The asset body walk: every body of a zone read as 1.7's `Load_*` stream functions read it, block
+//! by block (`docs/research/cod4-fastfile.md` 9 and on). The walk keeps each block's position, as
+//! `DB_SetStreamIndex` does, to resolve an offset token against what landed there and to hold the
+//! final positions against the `XFile`'s `blockSize`.
 
 use crate::assets::{AssetRef, Assets};
 use crate::install::Install;
@@ -151,7 +148,6 @@ pub fn product(parts: &[usize]) -> Result<usize> {
         .with_context(|| format!("array size {parts:?} overflows"))
 }
 
-/// Little-endian u16s.
 pub fn u16s(b: &[u8]) -> Vec<u16> {
     b.as_chunks::<2>()
         .0
@@ -520,11 +516,9 @@ impl<'z, R: BufRead> W<'z, R> {
         self.read(n)
     }
 
-    /// Data a slot may share with an earlier struct: `n` bytes inline at
-    /// `align`, pooled by address, or copied from pooled `kind` data an
-    /// offset token names. `bulk` data is kept only under
-    /// [`WalkOptions::keep_bulk`], and an offset to dropped data reads
-    /// `None`.
+    /// Data a slot may share with an earlier struct: `n` bytes inline at `align`, or a copy of the
+    /// pooled `kind` data an offset token names. `bulk` data is kept only under
+    /// [`WalkOptions::keep_bulk`], and an offset to dropped data reads `None`.
     pub fn shared(
         &mut self,
         p: Pointer,
@@ -681,11 +675,9 @@ impl<'z, R: BufRead> W<'z, R> {
         *self.stats.unresolved.entry(what).or_default() += 1;
     }
 
-    /// An asset handle (`Load_*Ptr`): `temp` pushes [`Block::Temp`] around
-    /// it, as the reusable types' loaders do, and a -2 token reserves the
-    /// alias slot first. An offset token reads the asset recorded at that
-    /// slot (`DB_ConvertOffsetToAlias`), or, for `alias == false`, at that
-    /// struct address. `slot` is where the handle itself sits.
+    /// An asset handle (`Load_*Ptr`) at `slot`: `temp` pushes [`Block::Temp`] around it, a -2 token
+    /// reserves the alias slot first. An offset token names that slot (`DB_ConvertOffsetToAlias`)
+    /// or, without `alias`, the struct's address.
     pub fn handle(
         &mut self,
         p: Pointer,
@@ -931,8 +923,6 @@ mod tests {
         ff(&[64, 0, 0, 0, 1 << 20, 0, 0, 0, 0], &body, &[])
     }
 
-    /// Cells of four bytes that name one string again and again are charged
-    /// for each copy: 100,000 of 64 KB would take 6 GB.
     #[test]
     fn a_string_named_over_and_over_is_refused() {
         let walked = |data: &[u8]| walk(Zone::open(data).unwrap(), WalkOptions::default());
@@ -950,8 +940,6 @@ mod tests {
         assert!(e.contains("again and again"), "{e}");
     }
 
-    /// The first bytes of a struct count, and what it named again itself,
-    /// but not an asset it holds by id.
     #[test]
     fn a_recalled_struct_is_charged_what_it_was_read_from() {
         let data = zone();
@@ -1001,9 +989,6 @@ mod tests {
         assert!(w.stats.unresolved.is_empty());
     }
 
-    /// The localize and rawfile zones' inflated streams, mutated (counts,
-    /// tokens, sizes, truncations), through the walk both ways: every input
-    /// ends in a zone or an error.
     #[test]
     fn a_hostile_zone_never_panics() {
         let inflated = |blocks: &[u32; 9], body: &[u8]| {

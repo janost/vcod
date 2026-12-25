@@ -228,7 +228,6 @@ impl super::weapon::WeaponState {
         }
     }
 
-    /// [`Self::from_wire`]'s fields written over `w`.
     pub fn write_wire(&self, w: &mut PlayerState2) {
         set(w, ps!("weapon"), u32::from(self.weapon));
         set(w, ps!("weaponstate"), self.state as u32);
@@ -267,8 +266,6 @@ mod tests {
         w
     }
 
-    /// Every field `from_wire` reads comes back through `to_wire`: a field
-    /// added to one side alone, or written to another word, fails here.
     #[test]
     fn to_wire_writes_back_what_from_wire_reads() {
         let w = distinct();
@@ -277,7 +274,6 @@ mod tests {
         assert_eq!(PlayerState::from_wire(&back), want);
     }
 
-    /// The same for the weapon's half and `write_wire`.
     #[test]
     fn write_wire_writes_back_what_the_weapons_from_wire_reads() {
         let w = distinct();

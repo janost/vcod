@@ -1,20 +1,15 @@
-//! A crate's directory at run time. `env!("CARGO_MANIFEST_DIR")` is frozen at
-//! compile time, and a worktree seeded with another checkout's `target/` keeps
-//! workspace units that name the seed's path, so tests read the seed's docs
-//! and fixtures. `cargo test` and `cargo run` set `CARGO_MANIFEST_DIR` in the
-//! process environment; these macros read it first and fall back to the
-//! compiled-in value for a binary run straight from `target/`.
-//!
-//! `crates/common/tests/manifest_dir.rs` fails on a bare `env!` use elsewhere.
+//! A crate's directory at run time. `env!("CARGO_MANIFEST_DIR")` is frozen at compile time, and a
+//! worktree seeded with another checkout's `target/` keeps units that name that checkout, so tests
+//! would read its docs and fixtures. These macros read the process environment first, which
+//! `cargo test` and `cargo run` set, and fall back to the compiled-in value.
 
 use std::ops::Deref;
 use std::path::Path;
 use std::sync::OnceLock;
 
-/// The directory of the crate that compiled in `compiled`. The run-time value
-/// names whichever package cargo is running, so only its parent is taken and
-/// the compiled-in crate's own directory name is kept (code of one crate can
-/// run inside another's test binary).
+/// The directory of the crate that compiled in `compiled`. The run-time value names the package
+/// cargo is running, so only its parent is taken: one crate's code can run inside another's test
+/// binary.
 pub fn resolve(compiled: &str) -> String {
     let runtime = std::env::var_os("CARGO_MANIFEST_DIR").map(std::path::PathBuf::from);
     let name = Path::new(compiled).file_name();

@@ -22,10 +22,8 @@ pub struct Gamestate {
     pub server_command_sequence: i32,
 }
 
-/// Parse from the `svc_gamestate` op byte. The caller has stripped the plain
-/// `reliableAcknowledge` (docs/protocol-1.1.md, message headers); leading
-/// `svc_serverCommand` ops are skipped here. [`parse_body`] takes over once
-/// the op byte is consumed.
+/// From the `svc_gamestate` op byte, the plain `reliableAcknowledge` already stripped
+/// (docs/protocol-1.1.md, message headers). Leading `svc_serverCommand` ops are skipped.
 pub fn parse(r: &mut MsgReader, p: &Cod1Wire) -> anyhow::Result<Gamestate> {
     loop {
         match r.read_byte() {
@@ -84,9 +82,8 @@ pub fn parse_body(r: &mut MsgReader, p: &Cod1Wire) -> anyhow::Result<Gamestate> 
     Ok(gs)
 }
 
-/// `SV_SendClientGameState` from the op on, inverse of [`parse_body`]. The
-/// caller writes the plain `reliableAcknowledge` and any leading server
-/// commands.
+/// `SV_SendClientGameState` from the op on. The caller writes the plain `reliableAcknowledge` and
+/// any leading server commands.
 pub fn write(w: &mut MsgWriter, p: &Cod1Wire, gs: &Gamestate) {
     w.write_byte(SVC_GAMESTATE);
     w.write_long(gs.server_command_sequence);
@@ -162,8 +159,7 @@ mod tests {
         assert_eq!(e.field_i32(&PROTOCOL_V1, "eType"), 8);
     }
 
-    /// Round trip of the retail capture. The body is `svc_serverCommand 0 ""`
-    /// then the gamestate; the capture then carries the netchan `svc_EOF` and
+    /// The capture's body is `svc_serverCommand 0 ""`, the gamestate, the netchan's `svc_EOF` and
     /// one decompressor pad byte (protocol doc, svc_gamestate).
     #[test]
     fn writer_reproduces_the_captured_gamestate_byte_for_byte() {

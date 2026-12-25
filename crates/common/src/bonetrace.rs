@@ -66,18 +66,9 @@ fn slab(start: Vec3, dir: Vec3, lo: Vec3, hi: Vec3) -> Option<(f32, bool, Vec3)>
     Some((t0, inside, normal))
 }
 
-/// The bone the segment `start..end` scores on `pose`, both in the skeleton's
-/// own frame (the entity's origin and angles are the caller's to undo).
-///
-/// The rules are retail's, in its order (combat doc, section 3): a bone with
-/// a zero-size box is skipped, a bone whose priority is below the best found
-/// so far is skipped before any geometry runs, a box is clipped to the
-/// fraction found so far (`limit` before any), so it scores only where the
-/// segment enters it no farther, a higher priority then takes the hit, an
-/// equal one only when nearer. A segment inside a box end to end returns
-/// at once; one that starts inside a box and leaves it scores nothing on
-/// that bone and the walk goes on (1.1d `cod_lnxded` 0x80c4bc5, UO
-/// 0x80c7a8a). A higher priority beats distance only in bone order.
+/// The bone `start..end` scores, in the skeleton's frame (combat doc 3): a box is clipped to the
+/// best fraction, a higher priority wins, an equal one only when nearer. A segment inside a box
+/// ends the walk; one that only starts in it scores nothing (1.1d 0x80c4bc5, UO 0x80c7a8a).
 pub fn bone_trace(
     skel: &Skeleton,
     pose: &PoseBuffer,
@@ -102,12 +93,9 @@ pub fn bone_trace_worlds(
     trace_worlds(skel, worlds, start, end, priority, limit, false)
 }
 
-/// [`bone_trace_worlds`] under CoD4 1.7's `DObjTraceline` (`cod4_lnxded`
-/// 0x81acb18): a box of higher priority than the best so far is clipped to
-/// the trace's own `limit`, not the best's fraction (0x81ad293..0x81ad2a5),
-/// and takes the hit wherever along it; an equal one only nearer
-/// (0x81ad8a1..0x81ad907). So the highest priority crossed wins in any bone
-/// order (cod4-combat.md 5.3).
+/// 1.7's `DObjTraceline` (`cod4_lnxded` 0x81acb18, cod4-combat.md 5.3): a box of higher priority is
+/// clipped to the trace's own `limit` (0x81ad293..0x81ad2a5) and wins wherever along it, an equal
+/// one only nearer (0x81ad8a1..0x81ad907): the order of the bones does not matter.
 pub fn bone_trace_worlds_cod4(
     skel: &Skeleton,
     worlds: &[(Vec3, Quat)],
@@ -179,13 +167,9 @@ fn trace_worlds(
     best
 }
 
-/// [`bone_trace`] in `arith`'s build, `SV_LocationalTraceModel` over the
-/// engine's own skeleton build. 1.1d's (`cod_lnxded` 0x80c4564) keeps its
-/// floats on the x87 stack and stores each point moved into a bone's frame
-/// and the fraction; 1.5b's and United Offensive's (1.5b 0x80d2000, UO
-/// `coduo_lnxded` 0x80c7394) store every assignment: each point, each slab
-/// distance, each denominator and each fraction (cod11-combat.md 3.1.1 and 3.1.3). The Windows
-/// cgames' stand in [`bone_trace`].
+/// [`bone_trace`] in `arith`'s build (`SV_LocationalTraceModel`; cod11-combat.md 3.1.1 and 3.1.3):
+/// 1.1d's (`cod_lnxded` 0x80c4564) stores each moved point and the fraction, 1.5b's and UO's (1.5b
+/// 0x80d2000, UO 0x80c7394) every assignment. The Windows cgames' stand in [`bone_trace`].
 pub fn bone_trace_in(
     skel: &Skeleton,
     pose: &PoseBuffer,
@@ -225,11 +209,9 @@ pub fn into_frame_kept(p: Vec3, rows: &[Vec3; 3], origin: Vec3) -> Vec3 {
     Vec3::new(dot(rows[0]), dot(rows[1]), dot(rows[2]))
 }
 
-/// The engine's slab test: 1.5b's and UO's store for store (UO
-/// 0x80c788a..0x80c7a8a), or 1.1d's (`kept`, 0x80c4ad0..0x80c4bce), which
-/// keeps each `(p - plane) * sign`, each `d1 - d2`, each `d1 / (d1 - d2)`
-/// and both bounds on the stack, its exit starting at the stored fraction,
-/// and rounds the entry once into the result (0x80c4c4f).
+/// The engine's slab test: 1.5b's and UO's store for store (UO 0x80c788a..0x80c7a8a), or 1.1d's
+/// (`kept`, 0x80c4ad0..0x80c4bce), all on the stack, its exit starting at the stored fraction and
+/// the entry rounded once into the result (0x80c4c4f).
 fn bone_trace_engine(
     skel: &Skeleton,
     pose: &PoseBuffer,
@@ -305,9 +287,8 @@ fn bone_trace_engine(
                 }
             }
         }
-        // One that starts inside and leaves flags the trace start-solid,
-        // which nothing reads, and scores nothing here (UO 0x80c7a8a, 1.1d
-        // 0x80c4bc5).
+        // Flags the trace start-solid, which nothing reads, and scores nothing here (UO 0x80c7a8a,
+        // 1.1d 0x80c4bc5).
         if starts_in && !ends_in {
             continue;
         }
@@ -391,8 +372,7 @@ mod tests {
         assert!((hit.fraction - 0.18).abs() < 1e-3, "{}", hit.fraction);
     }
 
-    /// The stored build ranks bones as the kept one does; its fractions sit
-    /// within float steps of the kept ones.
+    /// The stored build's fractions sit within float steps of the kept ones.
     #[test]
     fn the_stored_build_ranks_alike() {
         let arm = bone("arm", Vec3::new(20.0, 0.0, 0.0), Vec3::splat(2.0), 6);
@@ -409,7 +389,6 @@ mod tests {
         }
     }
 
-    /// UO's matrix off a quarter turn about z: its axes to the float step.
     #[test]
     fn stored_axes_follow_the_quaternion() {
         let q = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
@@ -475,8 +454,6 @@ mod tests {
         assert!(shoot(&skel, &pose, Vec3::ZERO).is_none());
     }
 
-    /// A segment that starts inside a box and leaves it scores nothing on
-    /// that bone: the walk goes on to the head behind it, on both builds.
     #[test]
     fn a_segment_leaving_a_box_it_starts_in_goes_on() {
         let (skel, pose) = rig(vec![
@@ -492,8 +469,6 @@ mod tests {
         }
     }
 
-    /// A segment inside a box end to end is all-solid at fraction 0, and the
-    /// walk stops there.
     #[test]
     fn a_segment_inside_a_box_is_all_solid() {
         let (skel, pose) = rig(vec![
@@ -508,8 +483,6 @@ mod tests {
         }
     }
 
-    /// The link box is only a broad phase: a ray can cross the column a
-    /// player occupies and hit no bone at all.
     #[test]
     fn a_ray_through_the_column_that_meets_no_box_misses() {
         let (skel, pose) = rig(vec![bone(
@@ -521,7 +494,6 @@ mod tests {
         assert!(shoot(&skel, &pose, Vec3::new(0.0, 0.0, 10.0)).is_none());
     }
 
-    /// The box is in the bone's own frame, so posing the bone moves it.
     #[test]
     fn the_box_follows_the_posed_bone() {
         let head = Bone {

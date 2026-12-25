@@ -115,13 +115,9 @@ pub fn lerp(cur: &VehicleFields, next: &VehicleFields, f: f32) -> VehiclePose {
     }
 }
 
-/// The client's own gunner (cgame 0x300207c0..0x30020a2b, when `cg.snap`'s
-/// player sits in seat 2 of this vehicle): his gun follows `view`, the
-/// predicted view, instead of the wire. `hull` is the vehicle's drawn
-/// angles (`lerpAngles`) with the lerped body pitch and roll added; the view
-/// is taken into its frame, the pitch clamped to `-spans[0]..spans[1]`
-/// (`fTorsoPitch`, `fWaistPitch` of `cg.snap`'s state), and the yaw left
-/// free. The base turns by the yaw less the turret's.
+/// The client's own gunner (cgame 0x300207c0..0x30020a2b): his gun follows `view`, the predicted
+/// view, instead of the wire. It is taken into the hull's frame, the pitch clamped to
+/// `-spans[0]..spans[1]` (`fTorsoPitch`, `fWaistPitch`) and the yaw left free.
 pub fn own_gunner(pose: &mut VehiclePose, view: [f32; 3], angles: [f32; 3], spans: [f32; 2]) {
     let hull = [
         angles[0] + pose.body[0],
@@ -165,14 +161,9 @@ pub const STEERING_RATIO: f32 = 0.75;
 pub const STEERING_RATIO_OWN: f32 = 4.0;
 const STEERING_SHIFT: Vec3 = Vec3::new(2.0, 0.0, 0.0);
 
-/// Sets the control tags on `pose`. A control replaces the bone's local
-/// rotation in its parent's frame, and its translation adds to the local
-/// one; every vehicle tag binds unrotated, so that is also the bind turned
-/// by the control. Missing tags are skipped, as `DObjGetBoneIndex` -1 is.
-///
-/// Not posed: each wheel's suspension, which traces `time2 / 1000` units
-/// either way of the wheel (8 or 24 on the wire, so under 0.03 units), and
-/// a front wheel off a zero steer, which takes the same offset.
+/// Sets the control tags on `pose`, each in its parent's frame, its translation added to the local
+/// one; missing tags are skipped. Not posed: each wheel's suspension (under 0.03 units) and a front
+/// wheel off a zero steer, which takes the same offset.
 pub fn apply(pose: &mut PoseBuffer, skel: &Skeleton, v: &VehiclePose) {
     apply_hull(pose, skel, v);
     let mut set = |name: &str, angles: [f32; 3], shift: Vec3| {
@@ -195,10 +186,9 @@ pub fn apply(pose: &mut PoseBuffer, skel: &Skeleton, v: &VehiclePose) {
     }
 }
 
-/// The server's controls, `Scr_Vehicle_Controller` (game.mp.uo 0x8c2d2):
-/// the body, the turret and its barrel, the gunner's base and gun. The
-/// steering wheel and the front wheels stay at their bind there, so a
-/// trace meets them unturned (docs/research/coduo-vehicles.md 13).
+/// The server's controls, `Scr_Vehicle_Controller` (game.mp.uo 0x8c2d2;
+/// docs/research/coduo-vehicles.md 13): the steering wheel and the front wheels stay at their bind
+/// there, so a trace meets them unturned.
 pub fn apply_hull(pose: &mut PoseBuffer, skel: &Skeleton, v: &VehiclePose) {
     let mut set = |name: &str, angles: [f32; 3]| {
         if let Some(bi) = skel.bone_index(name) {
@@ -285,9 +275,8 @@ pub fn seat_drawn(kind: i32, seat: i32) -> bool {
     !(kind == KIND_TANK && seat == 1)
 }
 
-/// Where a seated player draws: the seat tag of the vehicle as posed this
-/// frame, shifted by [`seat_offset`], turned with the tag (0x30032fe0).
-/// `veh` is the vehicle's drawn origin and rotation, `worlds` its posed
+/// Where a seated player draws: the vehicle's seat tag, shifted by [`seat_offset`] and turned with
+/// the tag (0x30032fe0). `veh` is the vehicle's drawn origin and rotation, `worlds` its posed
 /// model-space bones.
 pub fn seat_frame(
     skel: &Skeleton,
@@ -301,12 +290,9 @@ pub fn seat_frame(
     Some((veh.0 + veh.1 * lp + rot * seat_offset(kind, seat), rot))
 }
 
-/// A model's collision triangles as its posed bones carry them, in the
-/// model's own frame: each surface moved off its bone's bind onto the
-/// bone's entry in `worlds` (the posed model-space bones). The engine's
-/// xmodel clip walks every surface in its bone's posed frame, so a tank's
-/// turret stops a round where it is turned (docs/research/coduo-vehicles.md
-/// 13). Surfaces with contents 0 meet no mask and are left out.
+/// A model's collision triangles as its posed bones carry them: the engine's xmodel clip walks
+/// every surface in its bone's frame, so a tank's turret stops a round where it is turned
+/// (docs/research/coduo-vehicles.md 13). Surfaces with contents 0 are left out.
 pub fn posed_collision(model: &Model, worlds: &[(Vec3, Quat)], out: &mut Vec<ModelTri>) {
     posed_collision_surfs(model, worlds, out, &mut Vec::new());
 }
@@ -403,8 +389,6 @@ mod tests {
         assert_eq!(v.body, [30.0, 0.0, -30.0]);
     }
 
-    /// A tank's barrel pitches about its turret's turned axis: the tags
-    /// compose in their parents' frames.
     #[test]
     fn a_barrel_pitches_about_its_turned_turret() {
         let m = tag_model(&[
@@ -427,8 +411,6 @@ mod tests {
         assert!(fwd.abs_diff_eq(want, 1e-5), "{fwd}");
     }
 
-    /// A collision surface rides its bone: a turret's surface turned 90
-    /// degrees with the turret lands where the turned bone carries it.
     #[test]
     fn a_turret_surface_turns_with_its_turret() {
         let mut m = tag_model(&[
@@ -469,9 +451,6 @@ mod tests {
         );
     }
 
-    /// The server's pose turns the gunner's base with the hull's controls
-    /// and leaves the steering wheel and the front wheels at their bind,
-    /// which the drawn pose turns with the steer.
     #[test]
     fn the_servers_pose_leaves_the_steering_at_its_bind() {
         let m = jeep();
@@ -504,8 +483,6 @@ mod tests {
         );
     }
 
-    /// A hull posed again only on a new key poses as a fresh one: what
-    /// the key leaves out moves no bone, each field it holds moves it.
     #[test]
     fn the_hull_key_holds_what_the_hull_pose_reads() {
         for (m, kind) in [(panzer(), KIND_TANK), (jeep(), KIND_FOUR_WHEEL)] {
@@ -590,12 +567,8 @@ mod tests {
         }
     }
 
-    /// The retail captures of a driven, crewed Panzer IV and Willys jeep
-    /// (`snapshots-uo-tank.bin`, `snapshots-uo-jeep.bin`, coduo-diff.md
-    /// 18): every frame pair poses the tags off the fields the callback
-    /// reads, at the snapshot and halfway to the next, and the gunner's
-    /// seat turns with the hull, the turret and the gunner's yaw. The runs
-    /// moved every part, so none of it holds vacuously.
+    /// The retail captures of a crewed Panzer IV and Willys jeep (`snapshots-uo-tank.bin`,
+    /// `snapshots-uo-jeep.bin`, coduo-diff.md 18), at each snapshot and halfway to the next.
     #[test]
     fn posed_tags_follow_the_captured_fields() {
         use crate::net::flags::{EF_IN_VEHICLE_V22, ET_PLAYER, ET_VEHICLE_V22};
@@ -740,8 +713,7 @@ mod tests {
         }
     }
 
-    /// The own gunner's gun off the view: the yaw off the turret's, the
-    /// pitch held to `-fTorsoPitch..fWaistPitch` in the hull's frame.
+    /// The pitch is held to `-fTorsoPitch..fWaistPitch`.
     #[test]
     fn the_own_gunner_s_gun_follows_the_view_inside_its_spans() {
         let mut f = fields(KIND_FOUR_WHEEL);

@@ -21,10 +21,8 @@ pub fn with_ascii_lowercase<R>(s: &str, f: impl FnOnce(&str) -> R) -> R {
     }
 }
 
-/// `atoi` as glibc and Darwin libc read it on i386, `(int)strtol(s, 0,
-/// 10)`: leading blanks, a sign, then digits up to the first non-digit, 0
-/// with none; past `i32`'s range it saturates. The Linux servers' reading
-/// (1.1d, 1.5b, UO 1.51b, CoD2 lnxded) and the CoD2 Mac client's.
+/// `atoi` as glibc and Darwin libc read it on i386: 0 with no digits; past `i32`'s range it
+/// saturates. The Linux servers' reading and the CoD2 Mac client's.
 pub fn atoi(s: &str) -> i32 {
     let (neg, digits) = sign(s);
     let mut n: i64 = 0;
@@ -35,10 +33,8 @@ pub fn atoi(s: &str) -> i32 {
     n.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
-/// `atol` as the Windows CoD1 modules link it (Visual Studio 2003 CRT:
-/// CoDMP.exe 0x005253bd, cgame_mp_x86.dll 0x3004af56, ui_mp_x86.dll
-/// 0x40019b68): the same prefix as [`atoi`], but the digits accumulate in
-/// an `int` with no overflow check, so a long number wraps.
+/// `atol` as the Windows CoD1 modules link it (CoDMP.exe 0x005253bd, cgame_mp_x86.dll 0x3004af56,
+/// ui_mp_x86.dll 0x40019b68): as [`atoi`], but with no overflow check, so a long number wraps.
 pub fn atoi_msvc(s: &str) -> i32 {
     let (neg, digits) = sign(s);
     let n = digits
@@ -314,11 +310,9 @@ pub fn escape_controls(s: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
-/// C's `atof` over the decimal forms the games' files and commands use:
-/// leading blanks, a sign, digits with at most one point, then an exponent
-/// only when digits follow it; the longest such prefix, 0 with none. The
-/// result is the double `atof` returns; a caller that stores a float casts
-/// it, as the binaries do. `inf`, `nan` and hex forms read as 0.
+/// C's `atof` over the decimal forms the games use: the longest prefix that is a number, 0 with
+/// none. The result is a double, as `atof`'s; a caller that stores a float casts it. `inf`, `nan`
+/// and hex forms read as 0.
 pub fn atof(s: &str) -> f64 {
     let t = s.trim_start();
     let b = t.as_bytes();

@@ -36,10 +36,7 @@ fn stock_materials_compile() {
     assert_eq!(brick.feather, None);
 }
 
-/// The scene fog (cod2-materials.md 4.1): every stock material's linear
-/// and exp fog techniques agree on whether it fogs, and mp_carentan's
-/// world fogs under its `setExpFog` save its sky, triangle for triangle
-/// the bulk of what it draws.
+/// cod2-materials.md 4.1. mp_carentan's script sets `setExpFog`.
 #[test]
 fn carentan_world_fogs_under_the_fogged_techniques() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {

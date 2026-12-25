@@ -106,8 +106,6 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    /// Every model whose box a segment meets is a candidate, in index
-    /// order, so the walk over them is the flat walk's.
     #[test]
     fn the_candidates_hold_every_box_the_segment_meets_in_order() {
         let mut seed = 7u32;

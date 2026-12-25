@@ -16,12 +16,9 @@ pub fn loaded_iwds(systeminfo: &str) -> Option<Vec<i32>> {
     (!sums.is_empty()).then_some(sums)
 }
 
-/// The `cp` to queue as a reliable command once a gamestate is parsed, after
-/// the level's files are read (retail sends it after `CL_InitCGame`):
-/// `fs`'s referenced non-localized iwds keyed with the gamestate's
-/// `checksum_feed`. Against a pure server (`sv_iwds` in configstring 1's
-/// `systeminfo`) only the iwds it lists count: the server refuses a sum it
-/// did not load (11.4). Retail sends one to every server; an unpure one ignores it.
+/// The `cp` to queue once the level's files are read (after `CL_InitCGame` on retail): the
+/// referenced non-localized iwds keyed with the gamestate's `checksum_feed`. Under a pure
+/// `systeminfo` only the iwds it lists count: the server refuses a sum it did not load (11.4).
 pub fn pure_command(fs: &Pk3Fs, checksum_feed: i32, systeminfo: &str) -> String {
     let allowed = loaded_iwds(systeminfo);
     let sums: Vec<i32> = fs

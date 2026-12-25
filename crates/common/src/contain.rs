@@ -45,7 +45,6 @@ pub fn job() {
     JOB.set(true);
 }
 
-/// Whether this thread is a [`job`].
 pub fn in_job() -> bool {
     JOB.get()
 }

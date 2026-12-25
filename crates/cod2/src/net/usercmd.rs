@@ -282,8 +282,7 @@ mod tests {
         assert_eq!(roundtrip(key, from, f), f);
     }
 
-    /// A cmd clock at either end of `int`: the one-byte step wraps past
-    /// `i32::MAX` as retail's `int` add does, and a step past 255 or
+    /// The one-byte step wraps past `i32::MAX` as retail's `int` add does; a step past 255 or
     /// backwards goes out whole.
     #[test]
     fn the_clock_wraps_at_the_ends_of_int() {

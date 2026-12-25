@@ -150,9 +150,8 @@ fn a_mask_without_solid_passes_everything() {
     assert_eq!(t, ClipTrace::clear());
 }
 
-/// A box resting exactly on the brush's top: CoD2's `CM_TestBoxInBrush`
-/// takes the touch as solid, 1.7's, the server's and the client's, culls
-/// on strict bounds (cod4-collision.md 2, 3.3).
+/// CoD2's `CM_TestBoxInBrush` takes the touch as solid; 1.7's culls on strict bounds
+/// (cod4-collision.md 2, 3.3).
 #[test]
 fn cod4s_box_test_passes_a_touch() {
     let p = Vec3::new(32.0, 0.0, 64.0);
@@ -166,8 +165,7 @@ fn cod4s_box_test_passes_a_touch() {
     assert!(!solid(TraceFloats::Cod4Client));
 }
 
-/// One test map per shape `check_trees` refuses: the kernels would spin,
-/// recurse without end, or index past an array on each.
+/// One test map per shape: the kernels would spin, recurse without end, or index past an array.
 #[test]
 fn check_trees_refuses_what_the_kernels_cannot_walk() {
     assert!(map().check_trees().is_ok());
@@ -207,14 +205,9 @@ fn check_trees_refuses_what_the_kernels_cannot_walk() {
     }));
 }
 
-/// A map with every record kind the loaders fill, in both triangle forms:
-/// a BSP split at x 0 and one on `x - y = 0` under it; west of 0 a creased
-/// two-triangle terrain patch (x -256..-64, the diagonal from v0 to v2 a
-/// ridge) under a two-child AABB tree, with edges, vertices and a border
-/// along its east edge; east of 0 an axial box A (x 32..96), a wedge B
-/// (x 128..256) cut by a slope rising 0.5 a unit along x and by the plane
-/// `x + y = 256`, and a pillar C (x 104..120) across a k-d split at 112.
-/// `kd` puts the brushes under that split, else in one flat leaf.
+/// Every record kind, in both triangle forms. West of x 0 a creased terrain patch (the diagonal
+/// from v0 to v2 a ridge) with a border along its east edge; east of it a box A, a wedge B cut by a
+/// slope rising 0.5 a unit along x and by `x + y = 256`, and a pillar C across a k-d split at 112.
 mod rich {
     use super::*;
 
@@ -478,9 +471,7 @@ fn the_rich_map_is_a_tree_in_both_forms() {
     }
 }
 
-/// A point and a capsule onto the wedge's slope, and a capsule into its
-/// cut corner: the non-axial sides lead the contact, the capsule's sides
-/// pushed out by its radius and, on the slope, by the end sphere's height.
+/// The capsule's sides are pushed out by its radius and, on the slope, by the end sphere's height.
 #[test]
 fn a_wedge_meets_a_sweep_on_its_non_axial_sides() {
     let slope = rich::slope();
@@ -515,8 +506,6 @@ fn a_wedge_meets_a_sweep_on_its_non_axial_sides() {
     }
 }
 
-/// The k-d tree's split and straddler: a sweep along x meets A, then the
-/// pillar across the split, then the wedge, each from its near side.
 #[test]
 fn the_brush_tree_walks_both_sides_and_the_straddler() {
     for indexed in [false, true] {
@@ -546,9 +535,6 @@ fn the_brush_tree_walks_both_sides_and_the_straddler() {
     }
 }
 
-/// The CoD2 and CoD4 triangle kernels on the terrain patch: a point onto a
-/// face, a capsule onto the ridge edge and onto the high corner's vertex,
-/// and a capsule moving west into the border along the patch's east edge.
 #[test]
 fn a_capsule_meets_the_terrain_faces_edges_vertex_and_border() {
     let v = rich::verts();
@@ -573,10 +559,8 @@ fn a_capsule_meets_the_terrain_faces_edges_vertex_and_border() {
             "{t:?}"
         );
 
-        // Over the ridge, both faces' contacts fall on the other face: the
-        // lower sphere (15 over the feet) meets the edge when it is the
-        // reach off the edge's line. 0.85 along, near enough an end that
-        // the edge's own bounds count.
+        // Both faces' contacts fall on the other face: the lower sphere meets the ridge edge when
+        // it is the reach off its line. 0.85 along, the edge's own bounds count.
         let mid = v[0] + (v[2] - v[0]) * 0.85;
         let d = (v[2] - v[0]).normalize();
         let reach = 15.125;
@@ -634,9 +618,7 @@ fn a_capsule_meets_the_terrain_faces_edges_vertex_and_border() {
             "{indexed} over the vertex"
         );
 
-        // West at y 0, where the wall's top is 16: the straight part
-        // (centre 25 +- 20) spans it, and the capsule stops a reach off
-        // x -64.
+        // At y 0 the wall's top is 16: the capsule's straight part (centre 25 +- 20) spans it.
         let (s, e) = (Vec3::new(-20.0, 0.0, -10.0), Vec3::new(-120.0, 0.0, -10.0));
         let t = m.trace(s, e, PLAYER.0, PLAYER.1, MASK_PLAYERSOLID);
         assert!(
@@ -653,9 +635,6 @@ fn a_capsule_meets_the_terrain_faces_edges_vertex_and_border() {
     }
 }
 
-/// The position tests and the point contents across both BSP levels, the
-/// wedge's non-axial sides and the straddler; and the leaves a box
-/// touches across the diagonal split.
 #[test]
 fn positions_and_contents_follow_the_sides_and_the_tree() {
     for indexed in [false, true] {
@@ -675,9 +654,8 @@ fn positions_and_contents_follow_the_sides_and_the_tree() {
             );
             assert!(solid(Vec3::new(112.0, 0.0, 100.0)));
             assert!(solid(Vec3::new(200.0, 0.0, 0.0)));
-            // The lower sphere 10 and 17 off the slope at x 160: in, then
-            // clear. The side is pushed out by the sphere's height too, or
-            // the first would pass.
+            // The lower sphere 10 and 17 off the slope: in, then clear. The side is pushed out by
+            // the sphere's height too, or the first would pass.
             let n = rich::slope().normal;
             let feet = |off: f32| Vec3::new(160.0, 0.0, 16.0) + n * off - Vec3::new(0.0, 0.0, 15.0);
             assert!(solid(feet(10.0)));

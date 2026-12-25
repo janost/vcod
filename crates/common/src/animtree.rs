@@ -166,11 +166,9 @@ impl AnimTree {
 }
 
 impl AnimIndex {
-    /// Flattens `tree` into the engine's animation array. Leaves that
-    /// `referenced` (from [`crate::animscript::AnimScript::referenced_names`])
-    /// does not name are dropped, as the engine drops anims whose names were
-    /// never interned. Verified against a live 1.1d server's `animations[]`
-    /// (research doc, "Animation indices: the animtree").
+    /// Leaves that `referenced` does not name are dropped, as the engine drops anims whose names
+    /// were never interned. Matches a live 1.1d server's `animations[]` (research doc, "Animation
+    /// indices: the animtree").
     pub fn build(tree: &AnimTree, referenced: &HashSet<String>) -> AnimIndex {
         let mut entries = vec![0usize];
         expand(tree, 0, false, referenced, &mut entries);
@@ -210,12 +208,9 @@ impl AnimIndex {
     }
 }
 
-/// Appends `parent`'s kept children in reverse file order, then expands each.
-/// `anc_ref`: an ancestor is script-referenced, which keeps the whole subtree.
-/// A node with children is kept when something under it is referenced: UO's
-/// unreferenced `vehicleJeepGunnerDriving` group takes no index on the
-/// retail server (its captures' binocular and prone indices,
-/// docs/research/coduo-diff.md 20); 1.1's tree has no such group.
+/// Appends `parent`'s kept children in reverse file order, then expands each. A node stays when it,
+/// an ancestor (`anc_ref`) or a descendant is referenced: UO's unreferenced
+/// `vehicleJeepGunnerDriving` group takes no index (docs/research/coduo-diff.md 20).
 fn expand(
     tree: &AnimTree,
     parent: usize,
@@ -249,10 +244,8 @@ pub struct PlayerAnims {
     pub tree: AnimTree,
     pub index: AnimIndex,
     pub script: crate::animscript::AnimScript,
-    /// Each `EVENTS` anim's own length in ms, from the xanim header. An event
-    /// clause without a `duration` holds its channel for this
-    /// (`animscript::AnimState::event`); a name the paks carry no clip for is
-    /// not in here and holds nothing.
+    /// Each `EVENTS` anim's length in ms, which an event clause without a `duration` holds its
+    /// channel for. A name without a clip is absent and holds nothing.
     lengths: HashMap<String, u32>,
     /// Each state anim's record flags (`AnimScript::anim_records`).
     records: HashMap<String, crate::animscript::AnimRecord>,
@@ -300,21 +293,16 @@ pub struct AnimMotion {
     /// `animation_t +0x44`: the root's whole travel, truncated, in units per
     /// second of the clip's truncated ms length (0x27f59..0x27fa5).
     pub move_speed: i32,
-    /// CoD2's `animation_t +0x44`, a float: the root's travel over the
-    /// clip's float length (lnxded `BG_LoadAnim` fill 0x80d72e6), 268.47
-    /// for `pb_stumble_forward` where [`Self::move_speed`] reads 268. Read
-    /// in its place by CoD2's and CoD4's clocks
-    /// (`animclock::Flavour::Cod2`, `Flavour::Cod4`).
+    /// CoD2's `animation_t +0x44`, a float: the root's travel over the clip's float length (lnxded
+    /// `BG_LoadAnim` fill 0x80d72e6). CoD2's and CoD4's clocks read it in place of
+    /// [`Self::move_speed`].
     pub move_speed_f: f32,
     /// `animation_t +0x50` bit 2: a `climbup` or `climbdown` anim with a
     /// `moveSpeed`, whose rate reads the vertical travel alone (0x287f5).
     pub vertical: bool,
-    /// `animation_t +0x40`: the blend a change into this anim takes in place
-    /// of the setter's own: what the script's lines left there, a
-    /// `blendtime` or 30 for a `FIREWEAPON` anim
-    /// ([`AnimScript::blend_records`](crate::animscript::AnimScript::blend_records)),
-    /// and 0 for none: the engine's -1, or any value not positive, which the
-    /// setter passes over as it does -1 (0x2a6f7).
+    /// `animation_t +0x40`: the blend a change into this anim takes in place of the setter's own
+    /// ([`AnimScript::blend_records`](crate::animscript::AnimScript::blend_records)). 0 for none:
+    /// the engine's -1, or any value not positive (0x2a6f7).
     pub blend_ms: i32,
     /// `animation_t +0x50` bit 0x40: a `DEATH` anim (0x288bb), whose
     /// `moveSpeed` the parser zeroes (0x288a9).
@@ -504,8 +492,7 @@ turning
         assert_eq!(t.nodes[0].children, vec![1, 11]);
     }
 
-    /// A plain `complete` group's leaves keep their own time; a sync
-    /// group's take the group's, and a leaf under no group is the clock's.
+    /// A leaf under no group is the clock's.
     #[test]
     fn only_a_plain_complete_group_s_leaves_keep_their_own_time() {
         let t = AnimTree::parse(
@@ -573,8 +560,7 @@ turning
         assert!(t.nodes.len() < 512, "{} nodes", t.nodes.len());
     }
 
-    /// Pairs read off the wire from a local 1.1d server; the full table matches
-    /// its dumped `animations[]`.
+    /// Pairs read off the wire of a 1.1d server.
     #[test]
     fn player_anim_index_matches_the_wire() {
         let Some(fs) = crate::testing::game_fs_11() else {
@@ -598,8 +584,6 @@ turning
         assert_eq!(anims.name(122 | 512), Some("pb_stand_alert"));
     }
 
-    /// The reverse of `node_id`: the wire value that plays a named anim.
-    /// Case-folded, because the engine folds anim names.
     #[test]
     fn a_name_resolves_back_to_its_wire_index() {
         let tree = AnimTree::parse(SAMPLE).unwrap();
@@ -618,10 +602,7 @@ turning
         assert_eq!(index.wire_of(&tree, "not_in_the_tree"), None);
     }
 
-    /// Every anim the real script names must exist in the real tree. A name
-    /// that does not resolve is either a parser bug or a fact about the
-    /// engine we have not recorded, and either way the machine cannot play
-    /// it. Needs the paks.
+    /// Needs the paks.
     #[test]
     fn every_scripted_anim_resolves_in_the_multiplayer_tree() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -641,9 +622,7 @@ turning
         );
     }
 
-    /// The movement records `BG_FinalizePlayerAnims` would build: a run loop
-    /// has a `moveSpeed` and loops, an idle has none, a ladder clip reads
-    /// its rate off the vertical travel. Needs the paks.
+    /// A ladder clip reads its rate off the vertical travel. Needs the paks.
     #[test]
     fn movement_clips_carry_a_move_speed() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -662,11 +641,8 @@ turning
     mod uo {
         use super::*;
 
-        /// United Offensive's indices as its retail server sends them: the
-        /// committed UO captures' binocular, prone, stand and LMG anims and the
-        /// kar98k's fire and reload in `mp_cassino-dm-combat-uo-stall.txt`
-        /// (docs/research/coduo-diff.md 20). Runs only with `COD_DIR` at a UO
-        /// install.
+        /// `mp_cassino-dm-combat-uo-stall.txt` and the committed UO captures
+        /// (docs/research/coduo-diff.md 20). Runs only with `COD_DIR` at a UO install.
         #[test]
         fn uo_indices_match_the_retail_captures() {
             let Some(fs) = crate::testing::uo_fs() else {

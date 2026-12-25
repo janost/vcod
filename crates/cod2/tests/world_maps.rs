@@ -130,7 +130,6 @@ fn check(map: &str, w: &MapWorld) {
         }
     }
 
-    // Collision.
     for (i, b) in w.brushes.iter().enumerate() {
         assert!(b.num_sides >= 6, "{map} brush {i}");
         assert!((b.material as usize) < w.materials.len(), "{map} brush {i}");
@@ -257,10 +256,8 @@ fn stock_maps_convert_to_a_world() {
     }
 }
 
-/// The frustum culls soups: from the spawns, looking round the compass,
-/// a view marks under half of each map's soups. A soup bounded by its
-/// whole vertex run (a material batch) is map-sized, and every view drew
-/// 70-85% of them (cod2-d3dbsp-format.md, "Surface bounds").
+/// A soup bounded by its whole vertex run (a material batch) is map-sized and in almost every view
+/// (cod2-d3dbsp-format.md, "Surface bounds").
 #[test]
 fn the_frustum_culls_soups_from_the_spawns() {
     let Some(fs) = testing::cod2_fs() else {
@@ -299,11 +296,8 @@ fn the_frustum_culls_soups_from_the_spawns() {
     }
 }
 
-/// Not a check: the CoD1 recursive cell walk against retail's queued one
-/// (`WorldVis::walk_queued`, CoD2's `R_VisitPortals`, cod2-client-perf.md
-/// 9) from every spawn looking round the compass: soups each marks, the
-/// soups only one of them marks, cells visited and the walk's time.
-/// Maps from `VCOD_PROFILE_MAPS`, every stock map without.
+/// Not a check: prints the CoD1 recursive walk against retail's queued one
+/// (`WorldVis::walk_queued`, cod2-client-perf.md 9). `VCOD_PROFILE_MAPS` picks the maps.
 #[test]
 #[ignore = "tool: a profile, COD2_DIR, VCOD_PROFILE_MAPS"]
 fn cell_walks_side_by_side() {
@@ -406,8 +400,6 @@ fn cell_walks_side_by_side() {
     }
 }
 
-/// A dedicated server's world ([`vcod_cod2::map::MapFile::world_unlit`])
-/// holds no lightmap page and everything else the client's does.
 #[test]
 fn an_unlit_world_drops_only_the_lightmap_pages() {
     let Some(fs) = testing::cod2_fs() else {

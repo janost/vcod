@@ -37,7 +37,6 @@ mod weapon_files;
 mod weapon_view;
 mod zone_census;
 
-/// A test file left out of the list above would never build or run.
 #[test]
 fn every_test_file_is_a_module() {
     let dir = vcod_common::manifest_path!("/tests");

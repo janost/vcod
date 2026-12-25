@@ -1,21 +1,13 @@
-//! The CoD2 movement A/B: each retail capture in `tests/fixtures/moves/`
-//! (made by `examples/move_probe.rs` through `tools/run_probe_cod2.sh`, the
-//! recipe in each file's header) replayed through `vcod_cod2::pmove`, cmd
-//! for cmd, on the same map, and every snapshot's pmove fields compared with
-//! the wire's words bit for bit (an angle as the short the wire carries).
+//! The CoD2 movement A/B: each retail capture in `tests/fixtures/moves/` (made by
+//! `examples/move_probe.rs` through `tools/run_probe_cod2.sh`, the recipe in its header) replayed
+//! through `vcod_cod2::pmove`, and every snapshot's pmove fields compared with the wire's words.
+//! The free run never looks back at retail; the resynced run restarts every row from retail's
+//! snapshot, keeping only `oldVelocity`, which the wire lacks, and a field it finds wrong must
+//! stand in [`GAPS`].
 //!
-//! Two replays per capture. The free run starts from the first snapshot
-//! after the spawn and never looks back at retail: its first divergence is
-//! the report. The resynced run takes each snapshot's state as the next
-//! row's start (keeping only `oldVelocity`, which is not on the wire), so
-//! each row tests one snapshot's worth of cmds; a field it finds wrong must
-//! be named in [`GAPS`] for that script. Needs `COD2_DIR`.
-//! Each cmd runs the weapon inside the step, as vcod-server does
-//! (`armed_step`), on the weapon table the capture's `# weapons` line names
-//! (`probe_moves.gsc`'s kar98k at retail's index 3 without one), with
-//! `ammo[]` and `ammoclip[]` compared too.
-//! What the server writes into the playerstate outside pmove, the replay
-//! writes at the same point ([`server_writes`]).
+//! Each cmd runs the weapon inside the step (`armed_step`) on the weapon table the capture's
+//! `# weapons` line names. What the server writes into the playerstate outside pmove, the replay
+//! writes at the same point ([`server_writes`]). Needs `COD2_DIR`.
 
 use std::collections::BTreeMap;
 
@@ -51,17 +43,13 @@ pub(crate) const CAPTURES: &[&str] = &[
     "stance_colt",
 ];
 
-/// The weapon captures, each `<name>.txt` beside
-/// `fixtures/combat/probe_combat.gsc`: a bolt rifle, an smg, the BAR's
-/// bursts (the recoil's: cod2-weapons.md, "The recoil"), a pistol, the
-/// primary slots' switches and the frag key, each with its weapon table in
-/// the `# weapons` line.
+/// The weapon captures, each `<name>.txt` beside `fixtures/combat/probe_combat.gsc` with its weapon
+/// table in the `# weapons` line; `bar` is the recoil's (cod2-weapons.md, "The recoil").
 const WEAPON_CAPTURES: &[&str] = &["rifle", "smg", "bar", "pistol", "switch", "frag", "breath"];
 
-/// What the resynced replay still gets wrong: (capture, field, rows, why).
-/// The rows are exact: a fix that rights one fails the gate until the
-/// entry shrinks. Each reason names its section of
-/// docs/research/cod2-movement.md, or of cod2-combat.md where it says so.
+/// What the resynced replay still gets wrong: (capture, field, rows, why). The rows are exact: a
+/// fix that rights one fails the gate until the entry shrinks. Each reason names its section of
+/// cod2-movement.md or cod2-combat.md.
 const GAPS: &[(&str, &str, usize, &str)] = &[];
 
 /// `EV_GRENADE_EXPLODE`, the burst's event (cod2-combat.md 7).
@@ -263,13 +251,9 @@ pub(crate) fn parse(text: &str) -> Capture {
     }
 }
 
-/// The level's weapon table off `CS_WEAPONS` (1-based), each weapon's ammo
-/// and clip index by `vcod_cod2::weapon::clip_indices` (an empty name
-/// shares the default def's 0, cod2-combat.md 9.1).
-/// `probe_moves.gsc`'s captures carry no table: their one weapon,
-/// `probe` (the kar98k, or the bar or colt of `walk_bar` and
-/// `stance_colt`), is weapon 3 (`weapon=3`, `weapons[0]=8`), its ammo and
-/// clip index 2 (the `fire` capture's `A[2]`, `C[2]`).
+/// The level's weapon table off `CS_WEAPONS` (1-based), indexes by
+/// `vcod_cod2::weapon::clip_indices` (cod2-combat.md 9.1). `probe_moves.gsc`'s captures carry no
+/// table: their one weapon, `probe`, is weapon 3, its ammo and clip index 2.
 pub(crate) fn weapons(
     fs: &vcod_common::pk3::Pk3Fs,
     names: Option<&[String]>,
@@ -305,9 +289,8 @@ fn on_wire(name: &str, v: u32) -> u32 {
     let bits = PLAYER_STATE_FIELDS[field_index(&PLAYER_STATE_FIELDS, name)].bits;
     match bits {
         -100 => angle_short(v) as u16 as u32,
-        // A float goes integral or raw with no zero flag (`read_ps_float`),
-        // so -0 reads back as +0 unless the base was +0: the sign of a zero
-        // is not something the wire reliably carries.
+        // -0 reads back as +0 unless the base was +0 (`read_ps_float`): the wire does not reliably
+        // carry a zero's sign.
         0 if v == 0x8000_0000 => 0,
         0 | 32 => v,
         b if b > 0 => v & ((1u32 << b) - 1),
@@ -353,16 +336,9 @@ fn show(name: &str, v: u32) -> String {
     }
 }
 
-/// The server's write into the body after snapshot `k`'s cmds, in the
-/// frame that built it: a grenade's burst beside the thrower knocks him
-/// back. `G_RunFrame` runs the missiles after the frame's cmds;
-/// `G_RadiusDamage` aims from the burst at the origin raised 24 and
-/// `finishPlayerDamage` normalizes that and pushes
-/// ([`pmove::knock_back`], `g_knockback` 1000). The damage is the frame's
-/// `damageCount` (`P_DamageFeedback`: `damage * 100 / maxhealth`, the
-/// damage itself at a max health of 100) on a new `damageEvent`: the
-/// captures predate the gametype's `PROBE damage` line, and the health
-/// regenerates off the wire (cod2-combat.md 9.1.1).
+/// The server's write after snapshot `k`'s cmds (cod2-combat.md 9.1.1): a grenade's burst beside
+/// the thrower knocks him back, aimed at his origin raised 24. The damage is `damageCount` on a new
+/// `damageEvent`, as the captures predate the `PROBE damage` line.
 fn server_writes(cap: &Capture, k: usize, ps: &mut PlayerState) {
     let word = |p: &PlayerState2, n: &str| p.f[field_index(&PLAYER_STATE_FIELDS, n)];
     let (snap, before) = (&cap.snaps[k].ps, &cap.snaps[k - 1].ps);

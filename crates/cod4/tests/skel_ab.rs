@@ -1,10 +1,7 @@
-//! `vcod_cod4::skel` against 1.7's own skeleton: the cobra's DObj as
-//! `cod4_lnxded` built it on each of 159 helicopter thinks, read under gdb
-//! (`fixtures/skel/cobra-idle-gdb.txt`, its header the recipe), rebuilt
-//! here from the zone's model and the think's two gun angles: the base
-//! locals, the controller's three tags and `DObjCalcSkel`'s composition,
-//! word for word (docs/research/cod4-gsc.md 3.2.5). Needs
-//! `COD4_DIR`.
+//! `vcod_cod4::skel` against 1.7's own skeleton, word for word (docs/research/cod4-gsc.md 3.2.5):
+//! the cobra's DObj as `cod4_lnxded` built it on each helicopter think, read under gdb
+//! (`fixtures/skel/cobra-idle-gdb.txt`, its header the recipe), rebuilt from the zone's model and
+//! the think's two gun angles. Needs `COD4_DIR`.
 
 use vcod_cod4::assets::model::XModel;
 use vcod_cod4::skel::{
@@ -102,10 +99,8 @@ fn the_cobras_skeleton_matches_retails_word_for_word() {
 /// `cod4_lnxded` built them under gdb (its header the recipe).
 const PLAYER_DUMP: &str = include_str!("fixtures/skel/player-mp_crash-gdb.txt");
 
-/// A player body's control bones as 1.7 composed them: each one the dump
-/// shows its controller set rebuilt off retail's own bone 0, parent and
-/// angles through [`compose_controlled`], word for word; `iw3mp.exe`'s
-/// arithmetic off the same inputs within 1e-7.
+/// Off retail's own bone 0, parent and angles; `iw3mp.exe`'s arithmetic off the same inputs within
+/// 1e-7.
 #[test]
 fn a_players_control_bones_match_retails_word_for_word() {
     use vcod_common::playerpose::Cod4Arith;
@@ -199,10 +194,8 @@ fn a_players_control_bones_match_retails_word_for_word() {
     );
 }
 
-/// 1.7's controller (`BG_Player_DoControllersInternal`, 0x804cf90) on each
-/// body the dump caught: its `clientInfo_t` inputs through
-/// `Controllers::cod4` and one ease from the controls it held, word for word
-/// with the controls it left.
+/// `BG_Player_DoControllersInternal` (0x804cf90): the dump's `clientInfo_t` inputs, one ease from
+/// the controls it held.
 #[test]
 fn a_players_controls_match_retails_word_for_word() {
     use vcod_common::net::cod1::flags::{EF_CROUCH, EF_DEAD, EF_PRONE};
@@ -280,10 +273,7 @@ fn a_players_controls_match_retails_word_for_word() {
 /// the locals `DObjCalcAnim` left (its header the recipe).
 const ANIM_DUMP: &str = include_str!("fixtures/skel/player-anim-gdb.txt");
 
-/// 1.7's sampler (`vcod_cod4::xanimcalc`, cod4-player-anims.md 11) on each
-/// tree the dump caught: the leaves' clips at their node times and weights,
-/// the folds of two or more live children, every needed bone's local word
-/// for word.
+/// cod4-player-anims.md 11.
 #[test]
 fn a_players_anim_locals_match_retails_word_for_word() {
     let Some((calcs, words, off)) = anim_locals(Cod4Arith::Server) else {
@@ -298,11 +288,8 @@ fn a_players_anim_locals_match_retails_word_for_word() {
     );
 }
 
-/// The same trees in `iw3mp.exe`'s arithmetic, what the drawn bodies
-/// take: the same sums, its x87 at double precision and storing a few
-/// values the server keeps (cod4-player-anims.md 11). No client dump
-/// exists, so this bounds how far the two binaries' words part: a shift
-/// whose `mins` and `size` nearly cancel parts most.
+/// No client dump exists, so this bounds how far the two binaries' words part
+/// (cod4-player-anims.md 11): a shift whose `mins` and `size` nearly cancel parts most.
 #[test]
 fn a_players_drawn_anim_locals_part_from_retails_by_their_stores() {
     let Some((calcs, words, off)) = anim_locals(Cod4Arith::Client) else {
@@ -324,11 +311,7 @@ fn anim_locals(a: Cod4Arith) -> Option<Sampled> {
     anim_locals_in(a, false)
 }
 
-/// Each tree of `ANIM_DUMP` as `main`'s nodes and their leaves, through
-/// `xanimcalc::player_locals` over a skeleton of its models, what the
-/// server's hit poses and the drawn bodies sample by: every needed bone's
-/// local word for word, but a head's copies of body bones, which the
-/// skeleton merges into the body's.
+/// Every needed bone but a head's copies of body bones, which the skeleton merges into the body's.
 #[test]
 fn a_players_anim_locals_through_the_shared_sampler_match_retails() {
     let Some((calcs, words, off)) = anim_locals_in(Cod4Arith::Server, true) else {
@@ -557,9 +540,8 @@ fn anim_locals_in(a: Cod4Arith, shared: bool) -> Option<Sampled> {
                 assert_eq!(skel.bones()[dobj[b]].name, names[b]);
                 *m = locals[dobj[b]].unwrap_or_else(|| panic!("{} has no local", names[b]));
             }
-            // A head's own copy of a body bone (its spine, neck and wrists)
-            // is that body bone in the skeleton: its drawn place is the
-            // body's, its own unkeyed local not one vcod keeps.
+            // A head's own copy of a body bone (its spine, neck and wrists) is that body bone in
+            // the skeleton.
             copies = (0..names.len())
                 .filter(|&b| dobj[..b].contains(&dobj[b]))
                 .collect();
