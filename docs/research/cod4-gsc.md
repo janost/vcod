@@ -1981,9 +1981,9 @@ The impact sound row (the preset's +4, the object's +0x40):
 What the port matches:
 
 - `phys_create::fixture_bodies_build_word_for_word` builds every body
-  of the four takes of 3.6.2 at its captured pose through
-  `PhysWorld::obj_create` and `set_collision_from_xmodel` or
-  `dynent_collision`. All 24 equal the capture word for word: the 17
+  of the four takes of 3.6.2 and the copy paper box's two at its captured
+  pose through `PhysWorld::create_from`, off `dynent::defs` or
+  `obj::part_models`. All 26 equal the capture word for word: the 17
   `dMass` words, the 13 of the inverse, the object's offset, sound row,
   friction, bounce and state, the geom's words from +4 to its class's
   last field, the inner geom's and the brush's bounds. VERIFIED (the
@@ -1992,7 +1992,8 @@ What the port matches:
   sedans' parts that builds it, the silver sedan's named (the other
   colours' build alike, and both tyres are `_wheel_lf`); an FX chunk's
   the one watermelon visual that builds it (the FX system picks the
-  visual at random). VERIFIED (the run).
+  visual at random). VERIFIED (a search over them, ours; the test keeps
+  its answers).
 - The sound rows come out of the hash order over the zones loaded
   (`code_post_gfx_mp`, `localized_code_post_gfx_mp`, `common_mp`,
   `localized_common_mp`, the map) on all three maps: mp_crash's
