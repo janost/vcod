@@ -1,19 +1,8 @@
 //! CoD2 1.3's player movement: `Pmove` and `PmoveSingle` of `cod2_lnxded`
-//! (docs/research/cod2-movement.md), a path of its own beside vcod-common's
-//! CoD1 `pmove` rather than a `MoveRules` arm in it. The usercmd, the
-//! playerstate, the flag numbering, the clip, the slide's plane order and
-//! the float model all differ from CoD1's (the doc's section 15), so the
-//! two share only the collision world they trace through and the
-//! [`Stance`]. What CoD4's port shares with this one is in
-//! `vcod_common::pmshared`.
-//!
-//! Arithmetic is the Linux server's: every float assignment stored
-//! ([`fpu`]). The Windows client's MSVC build keeps intermediates, so a
-//! client replay of a server capture will correct in the last bits.
-//!
-//! The weapon half (`PM_Weapon`, the sight flag and lerp, the aim spread)
-//! is [`weapon`], which the step runs when the caller hands it an [`Arm`];
-//! the legs and torso anims are [`anim`].
+//! (docs/research/cod2-movement.md). It shares only the collision world and the [`Stance`] with
+//! CoD1's (section 15); what CoD4's port shares is in `vcod_common::pmshared`. Arithmetic is the
+//! Linux server's, every float assignment stored ([`fpu`]); the Windows client keeps intermediates,
+//! so a client replay of a server capture corrects in the last bits.
 
 pub mod aim;
 pub mod anim;
@@ -50,13 +39,9 @@ pub fn vec3_normalize_to(v: Vec3) -> Vec3 {
     fpu::normalize_to(v).0
 }
 
-/// `PlayerCmd_finishPlayerDamage`'s knockback (`cod2_lnxded`
-/// 0x80fb390..0x80fb518, cod2-combat.md 4): `damage` times 0.02 prone, 0.15
-/// crouched, 0.3 standing, truncated off the x87 product, at most 60; none
-/// on a turret (`eFlags` 0x300). `dir` (normalized) times `knock *
-/// g_knockback / 250`, stored once, joins the velocity, and with no timer
-/// running `pm_time` takes `2 knock` in 50..200 under `PMF_TIME_KNOCKBACK`.
-/// The server's write, outside pmove.
+/// `PlayerCmd_finishPlayerDamage`'s knockback (`cod2_lnxded` 0x80fb390..0x80fb518,
+/// cod2-combat.md 4); `dir` is normalized. None on a turret (`eFlags` 0x300). The server's write,
+/// outside pmove.
 pub fn knock_back(ps: &mut PlayerState, damage: i32, dir: Vec3, g_knockback: f32) {
     let scale: f32 = if ps.pm_flags & pmf::PRONE != 0 {
         0.02
@@ -128,9 +113,9 @@ pub mod button {
     pub const JUMP: i32 = 0x400;
     pub const SHELLSHOCK: i32 = 0x800;
     pub const ADS: i32 = 0x1000;
-    /// Kept beside the stance keys by the frozen and talk masks, and
-    /// silences `PM_CheckDuck`'s refused-stance events (0x80e4644). Its name
-    /// is INFERRED: 1.1's held-stance bit plays the same part.
+    /// Kept beside the stance keys by the frozen and talk masks; silences `PM_CheckDuck`'s
+    /// refused-stance events (0x80e4644). The name is not measured: 1.1's held-stance bit plays the
+    /// same part.
     pub const STANCE_HELD: i32 = 0x2000;
     /// `eFlags` 0x200000 follows it (`PmoveSingle` 0x80e8934): the console,
     /// a menu or the chat line.
@@ -312,7 +297,6 @@ impl Default for PlayerState {
 }
 
 impl PlayerState {
-    /// A living player standing at `origin`, its clock at `time`.
     pub fn spawn(origin: Vec3, yaw: f32, time: i32) -> PlayerState {
         let mut ps = PlayerState {
             command_time: time,
@@ -444,12 +428,9 @@ pub struct Arm<'a> {
     pub anims: Option<weapon::WeaponAnims<'a>>,
 }
 
-/// `pmove_t`: one cmd's move over `world`. `oldcmd` is the cmd before
-/// (`Pmove` copies `cmd` into it after each chopped step); `tracemask` is
-/// the caller's (`MASK_PLAYERSOLID`, `MASK_DEADSOLID` or `MASK_SPECTATOR`)
-/// and loses the bodies once a trace starts in one; `move_scale` is the
-/// held weapon's `moveSpeedScale` (`WeaponDef` +0x264), 0 for none. With an
-/// `arm` each step sets `move_scale` and `anim` off the weapon it starts on.
+/// `pmove_t`: one cmd's move over `world`. `tracemask` is `MASK_PLAYERSOLID`, `MASK_DEADSOLID` or
+/// `MASK_SPECTATOR` and loses the bodies once a trace starts in one; `move_scale` is `WeaponDef`
+/// +0x264, 0 for none. With an `arm` each step sets `move_scale` and `anim`.
 pub struct Pmove<'a> {
     pub ps: &'a mut PlayerState,
     pub cmd: UserCmd2,
@@ -572,13 +553,9 @@ pub fn pmove(pm: &mut Pmove) {
     }
 }
 
-/// One cmd for a living or dead player, a spectator or a noclip flyer:
-/// [`pmove`] on a fresh `pmove_t`. `oldcmd` is the previous cmd as it came
-/// from the client and comes back as `cmd`, untouched by the step:
-/// `ClientThink` (0x80f65f8) copies `pers.cmd` to `pers.oldcmd` before it
-/// reads the next, and `ClientThink_real` (0x80f5d2e) seeds `pm.oldcmd` from
-/// that copy, so a jump the step cleared off a held key stays held.
-/// Returns the touch list.
+/// One cmd on a fresh `pmove_t`. `oldcmd` comes back as `cmd` was sent, as `ClientThink`
+/// (0x80f65f8) and `ClientThink_real` (0x80f5d2e) keep it: a jump the step cleared off a held key
+/// still counts as held. Returns the touch list.
 pub fn player_step(
     ps: &mut PlayerState,
     cmd: &UserCmd2,
@@ -603,10 +580,8 @@ fn grew(now: i8, before: i8) -> bool {
     now != before && f32::from(before).abs() < f32::from(now).abs()
 }
 
-/// `PM_InteruptWeaponWithProneMove` (0x80ed2de): whether a prone move leaves
-/// the sight. Firing, the melee's relax and the offhand states keep it; the
-/// melee's start and the binoculars are cut off first by the weapon
-/// interrupt (0x80ef946).
+/// `PM_InteruptWeaponWithProneMove` (0x80ed2de): whether a prone move leaves the sight. The melee's
+/// start and the binoculars are cut off first by the weapon interrupt (0x80ef946).
 fn prone_move_interrupts(pm: &mut Pmove) -> bool {
     use weapon::state;
     match pm.ps.weapon_state {
@@ -824,12 +799,9 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
 /// 0.75 (immediate 0x3f400000).
 const FOLIAGE_BOX_Z: f32 = f32::from_bits(0x3f66_6666);
 
-/// `PM_FoliageSounds` (lnxded 0x80e6784, inlined in the Mac's
-/// `PmoveSingle`), after `PM_Weapon`: at `xyspeed` 40 or more, once the
-/// interval ([`Foliage`]: 1500 ms at 40 down to 500 at 180, truncated) has passed since
-/// the last, a box of the body's shrunk to 0.75 (0.9 tall) that starts in
-/// foliage (contents 2) raises `EV_FOLIAGE_SOUND`. Slower, the timer goes to
-/// 0 once 500 ms have passed.
+/// `PM_FoliageSounds` (lnxded 0x80e6784), after `PM_Weapon`: a box of the body's shrunk to 0.75
+/// (0.9 tall) that starts in foliage (contents 2) raises `EV_FOLIAGE_SOUND` at the [`Foliage`]
+/// interval. Slower than 40, the timer goes to 0 once 500 ms have passed.
 fn foliage_sound(pm: &mut Pmove) {
     use fpu::d;
     let now = pm.cmd.server_time;
@@ -905,9 +877,7 @@ fn drop_timers(ps: &mut PlayerState, pml: &Pml) {
     }
 }
 
-/// The default arm's tail: a velocity well over what the frame moved is
-/// cut to the displacement, `oldVelocity` eases toward the velocity by the
-/// frame (at most all the way), and the velocity is snapped with libc
+/// A velocity well over what the frame moved is cut to the displacement, then snapped with libc
 /// `rint`, which keeps the sign of a zero (0x80d5e94).
 fn tail(ps: &mut PlayerState, pml: &Pml) {
     let ft = fpu::d(pml.frametime);

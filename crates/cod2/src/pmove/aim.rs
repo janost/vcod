@@ -1,17 +1,9 @@
-//! The server's aim block: what `ClientThink_real` (lnxded 0x80f5d2e, Mac
-//! 0x1a3d00) works out before `Pmove`, the pitch and yaw a cmd's shots
-//! leave along (`gclient+0x27d8`). The view's offsets
-//! (`BG_CalculateViewAngles`, 0x80f24c8), the turn sway
-//! (`BG_CalculateWeaponPosition_Sway`, 0x80f2524) and the weapon's angles
-//! (`BG_CalculateWeaponAngles`, 0x80f1c60: the sight's pitch, the movement
-//! tilt, the idle drift, the walk bob, the damage kick, the gun spring, the
-//! sway), the two multiplied through their axes on a sighted gun without an
-//! overlay. The gun spring is kicked by `BG_WeaponFireRecoil` (0x80f095a)
-//! off each fire event. docs/research/cod2-combat.md 9.6 has the evidence.
-//!
-//! `cod2_lnxded` is an unoptimized gcc build: every expression runs on the
-//! x87 stack (here `f64`) and every assignment to a float is stored, so
-//! rounded to `f32` ([`super::fpu`]).
+//! The aim block `ClientThink_real` (lnxded 0x80f5d2e, Mac 0x1a3d00) runs before `Pmove`
+//! (docs/research/cod2-combat.md 9.6): the pitch and yaw a cmd's shots leave along
+//! (`gclient+0x27d8`). The view's offsets are `BG_CalculateViewAngles` (0x80f24c8), the turn sway
+//! `BG_CalculateWeaponPosition_Sway` (0x80f2524), the weapon's angles `BG_CalculateWeaponAngles`
+//! (0x80f1c60). `cod2_lnxded` is an unoptimized gcc build: every expression runs on the x87 stack
+//! (here `f64`) and every assignment to a float is stored ([`super::fpu`]).
 
 use glam::Vec3;
 use vcod_common::rng::GlibcRand;
@@ -289,10 +281,8 @@ impl AimState {
                 }
             }
         }
-        // 0x80f1ede and 0x80f21ba, the overlay's idle drift and walk bob,
-        // are left out: no overlay sight's shot is multiplied through the
-        // weapon's angles, and the view's own stays the client's.
-        // 0x80f237e: the sighted view bob.
+        // 0x80f1ede and 0x80f21ba, the overlay's idle drift and walk bob, are left out: no overlay
+        // sight's shot takes the weapon's angles. 0x80f237e: the sighted view bob.
         if ps.e_flags & ef::TURRET == 0 && pos != 0.0 && k.ads_view_bob_mult != 0.0 {
             let cycle = bob_cycle(ps);
             let v = vertical_bob(ps, inp.bob, cycle, xyspeed, 45.0);
@@ -440,10 +430,9 @@ impl AimState {
         }
     }
 
-    /// 0x80f11b0: the idle drift. The stance factor eases at 0.5 a second
-    /// (not down an overlay's sight), the clock steps by the idle speed's
-    /// ms, truncated, and three sines of it at 0.5, 0.7 and 1 mrad a ms
-    /// move roll, yaw and pitch by a hundredth of the amount.
+    /// 0x80f11b0: the idle drift. The stance factor eases at 0.5 a second (not down an overlay's
+    /// sight); the clock steps by the idle speed's ms, truncated, its three sines at 0.5, 0.7 and 1
+    /// mrad a ms.
     fn idle(&mut self, inp: &AimInput, k: &AimKeys, dt: f32, out: &mut [f32; 3]) {
         let pos = inp.pos();
         let (mut amount, speed) = if !k.ads {
@@ -559,11 +548,9 @@ impl AimState {
         }
     }
 
-    /// `BG_WeaponFireRecoil` (0x80f095a) for a fire event: view pitch, view
-    /// yaw, gun pitch, gun yaw, each `min + G_random() * (max - min)`; the
-    /// view kick is dropped, the gun's adds to the spring's speed. The view
-    /// kick takes the sight's ranges only at a frac of 1, the gun's at any
-    /// frac above 0.
+    /// `BG_WeaponFireRecoil` (0x80f095a): four `min + G_random() * (max - min)` draws in the order
+    /// view pitch, view yaw, gun pitch, gun yaw; the view kick is dropped. It takes the sight's
+    /// ranges only at a frac of 1, the gun's at any frac above 0.
     pub fn fire_recoil(
         &mut self,
         ws: &WeaponState,
@@ -671,10 +658,9 @@ fn spring_axis(angle: &mut f32, speed: &mut f32, dt: f32, max: f32, k: [f32; 4])
     false
 }
 
-/// 0x80f14aa: the walk bob on the gun, a quarter turn and `2 pi` past the
-/// cycle, at 0.16 of the speed; its roll a 0.4712 turn back at 1.5 times
-/// that and never up; toward `adsBobFactor` by the sight, gone down an
-/// overlay's.
+/// 0x80f14aa: the walk bob on the gun, a quarter turn and `2 pi` past the cycle, at 0.16 of the
+/// speed; its roll a 0.4712 turn back at 1.5 times that and never up; toward `adsBobFactor` by the
+/// sight, gone down an overlay's.
 fn walk_bob(ps: &PlayerState, bob: &Bob, k: &AimKeys, pos: f32, xyspeed: f32, out: &mut [f32; 3]) {
     let t = turn(ps);
     let c = (t + t + std::f64::consts::TAU) as f32;
@@ -760,7 +746,6 @@ pub fn bobbed_eye(ps: &PlayerState, bob: &Bob, level_time: i32) -> Vec3 {
 mod tests {
     use super::*;
 
-    /// The spring zeroes an axis that has settled and stops the slices.
     #[test]
     fn a_settled_spring_zeroes() {
         let (mut a, mut s) = (0.2f32, 0.5f32);
@@ -783,8 +768,6 @@ mod tests {
         assert_eq!(a, 0.25);
     }
 
-    /// A still body's view takes no bob and no offset: the shot is the
-    /// view's at the hip.
     #[test]
     fn a_still_hip_shot_leaves_along_the_view() {
         let ps = PlayerState {

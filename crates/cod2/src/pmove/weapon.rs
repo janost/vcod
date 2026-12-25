@@ -1,25 +1,9 @@
-//! The weapon half of CoD2's `PmoveSingle`: `PM_Weapon` (Mac 0x7cbb2,
-//! Linux's split helpers around 0x80ef1ac) and what it calls for a shot, a
-//! reload, a switch, a melee swing and an offhand grenade, plus
-//! `PM_UpdateAimDownSightFlag` / `Lerp` and `PM_AdjustAimSpreadScale`.
-//! docs/research/cod2-combat.md section 1 has the states and the events.
-//!
-//! The state lives beside the movement's [`PlayerState`] in a
-//! [`WeaponState`], so the server can mirror its ammo arrays and held
-//! weapons in and out of the script's tables. The events go on the
-//! playerstate's ring, where `ClientEvents` reads the fire events back.
-//!
-//! The binoculars (states 17..22) are [`binoculars`]' arm.
-//!
-//! The sniper's breath hold is [`update_hold_breath`].
-//!
-//! Not ported: the weapon slots' alt-weapon bookkeeping (`ps+0x555`).
-//! Elsewhere in pmove: the prone sight flag (`pm_flags` 0x800) is set by
-//! [`update_sight_flag`] and cleared by `PmoveSingle`'s prone check
-//! (cod2-movement.md 17.3); the jump's `jump_spreadAdd` is `moves.rs`'s
-//! jump start. The torso events (`BG_AnimScriptEvent` for the fire,
-//! reload, melee, drop and raise) run when the caller hands
-//! [`WeaponCmd::anim`] the script.
+//! The weapon half of CoD2's `PmoveSingle`: `PM_Weapon` (Mac 0x7cbb2, Linux's split helpers around
+//! 0x80ef1ac) and what it calls (docs/research/cod2-combat.md 1). The state lives beside the
+//! movement's [`PlayerState`] in a [`WeaponState`], so the server can mirror its ammo arrays and
+//! held weapons in and out of the script's tables. Not ported: the weapon slots' alt-weapon
+//! bookkeeping (`ps+0x555`). The prone sight flag (`pm_flags` 0x800) is cleared by `PmoveSingle`'s
+//! prone check (cod2-movement.md 17.3), `jump_spreadAdd` is `moves.rs`'s.
 
 use crate::net::UserCmd2;
 use crate::pmove::aim::diff_track;
@@ -89,10 +73,8 @@ pub mod ev {
     pub const GRENADE_SUICIDE: i32 = 197;
 }
 
-/// The cmd buttons `PM_Weapon` reads beside `button::ATTACK` and
-/// `button::ADS`: the melee key (0x4), the reload key (0x10) and the two
-/// offhand keys, frag 0x10000 and smoke 0x20000 (the `local_24` class
-/// pick). INFERRED names, VERIFIED masks.
+/// The cmd buttons `PM_Weapon` reads beside `button::ATTACK` and `button::ADS` (the offhand pair is
+/// its `local_24` class pick). The names are not measured.
 pub mod key {
     pub const MELEE: i32 = 0x4;
     pub const RELOAD: i32 = 0x10;
@@ -398,10 +380,9 @@ impl WeaponParams {
         self.weap_type == 1
     }
 
-    /// `Bullet_CalcDamageRange` (0x811fb7c): full damage inside
-    /// `maxDamageRange`, `minDamage` past `minDamageRange`, between them
-    /// the stored fraction `t` into `(1 - t) * damage + t * minDamage`
-    /// (0x8120e7e) on the stack, truncated (`fistp` under `| 0xc00`).
+    /// `Bullet_CalcDamageRange` (0x811fb7c): between the two ranges the stored fraction `t` goes
+    /// into `(1 - t) * damage + t * minDamage` (0x8120e7e) on the stack, truncated (`fistp` under
+    /// `| 0xc00`).
     pub fn damage_at(&self, dist: f32) -> i32 {
         if dist < self.max_damage_range {
             return self.damage;
@@ -555,11 +536,9 @@ pub struct WeaponAnims<'a> {
     pub pick: &'a dyn Fn(usize) -> usize,
 }
 
-/// The anim conditions `BG_AnimUpdatePlayerStateConditions` (Mac 0x182666)
-/// sets before each step: `playerAnimType` and `weaponClass` of the
-/// viewmodel weapon (`BG_GetViewmodelWeaponIndex`, Mac 0x7b226: the
-/// binoculars while up, the offhand while one is in hand), weapon 0's
-/// `none` with nothing up.
+/// `BG_AnimUpdatePlayerStateConditions` (Mac 0x182666) before each step: the viewmodel weapon's
+/// (`BG_GetViewmodelWeaponIndex`, Mac 0x7b226: the binoculars while up, the offhand while one is in
+/// hand), weapon 0's `none` with nothing up.
 pub fn anim_input<'t>(
     table: &'t AnimTable,
     ps: &PlayerState,
@@ -575,10 +554,8 @@ pub fn anim_input<'t>(
     }
 }
 
-/// `BG_AnimScriptEvent(ps, event, 0, force)` from `PM_Weapon` (Linux
-/// 0x80d96ee), on the conditions of the weapon in view: the raise updates
-/// them to the new weapon before its event (0x80ede6c), and nothing else
-/// moves the viewmodel weapon between the step's start and an event.
+/// `BG_AnimScriptEvent(ps, event, 0, force)` from `PM_Weapon` (Linux 0x80d96ee) on the conditions
+/// of the weapon in view; the raise updates them to the new weapon before its event (0x80ede6c).
 fn torso_event(
     ps: &mut PlayerState,
     ws: &WeaponState,
@@ -614,10 +591,8 @@ fn idle_anim(ps: &PlayerState, ws: &mut WeaponState) {
     }
 }
 
-/// The weapon interrupt's playerstate half (lnxded 0x80ef946, Mac
-/// 0x7cbb2): `pm_flags` 0x10 and 0x800 off and, from `state` 17..22, the
-/// binoculars left at once (`PM_ExitBinocularsQuick` 0x80effda): the sight
-/// reset, `pm_flags` 0x20000 off and the exit event.
+/// The weapon interrupt's playerstate half (lnxded 0x80ef946, Mac 0x7cbb2); from `state` 17..22 the
+/// binoculars are left at once (`PM_ExitBinocularsQuick` 0x80effda).
 pub(crate) fn interrupt_flags(ps: &mut PlayerState, state: i32) {
     ps.pm_flags &= !(wpf::OFFHAND | pmf::PRONE_SIGHT);
     if in_binoculars(state) {
@@ -667,11 +642,8 @@ pub(crate) fn view_weapon(ps: &PlayerState, ws: &WeaponState, defs: &dyn Weapons
     }
 }
 
-/// `PmoveSingle`'s `EF_FIRING` (lnxded 0x80e8934, past 0x80e8b56): cleared,
-/// then set on a cmd holding the attack, out of the intermission and the
-/// respawn hold, with the weapon ready or firing and rounds in its clip
-/// (`PM_WeaponAmmoAvailable`). A gunner's carried rifle counts: the flag
-/// is the mounted body's firing anim (cod2-turrets.md 6). VERIFIED.
+/// `PmoveSingle`'s `EF_FIRING` (lnxded 0x80e8934, past 0x80e8b56). A gunner's carried rifle counts:
+/// the flag is the mounted body's firing anim (cod2-turrets.md 6).
 pub(crate) fn update_firing_flag(
     ps: &mut PlayerState,
     ws: &WeaponState,
@@ -691,10 +663,8 @@ pub(crate) fn update_firing_flag(
     }
 }
 
-/// `PM_UpdateAimDownSightFlag` (Mac 0x7bc60): `pm_flags` 0x40 follows the
-/// sight key on a weapon with `aimDownSight`, alive, not raising, dropping,
-/// meleeing or on an offhand. Prone it takes 0x840, and only on the key's
-/// press or a still body.
+/// `PM_UpdateAimDownSightFlag` (Mac 0x7bc60): `pm_flags` 0x40 follows the sight key. Prone it takes
+/// 0x840, and only on the key's press or a still body.
 pub(crate) fn update_sight_flag(
     ps: &mut PlayerState,
     ws: &mut WeaponState,
@@ -726,10 +696,9 @@ pub(crate) fn update_sight_flag(
     }
 }
 
-/// `PM_UpdateAimDownSightLerp` (Mac 0x7c762): `fWeaponPosFrac` toward 1 at
-/// `1 / adsTransInTime` a ms while sighted, back at `1 / adsTransOutTime`,
-/// held at the hip through a reload until its last `adsReloadTransTime` ms
-/// (cod2-combat.md 1.6) and a rechamber unless `rechamberWhileAds`.
+/// `PM_UpdateAimDownSightLerp` (Mac 0x7c762, cod2-combat.md 1.6): `fWeaponPosFrac` by
+/// `1 / adsTransInTime` or `1 / adsTransOutTime` a ms, held at the hip through a reload until its
+/// last `adsReloadTransTime` ms and through a rechamber unless `rechamberWhileAds`.
 pub(crate) fn update_sight_lerp(
     ps: &mut PlayerState,
     ws: &mut WeaponState,
@@ -796,13 +765,9 @@ fn breath_weapon(ps: &PlayerState, ws: &WeaponState, defs: &dyn Weapons) -> bool
             .is_some_and(|w| w.ads_overlay_reticle != 0 && w.weap_class != 9)
 }
 
-/// The breath hold (0x80ed084, after the sight lerp in `PM_Weapon`): the
-/// hold key down the sight of a scoped weapon holds the breath while the
-/// timer is 0, the timer counts the hold up and back down, a hold past
-/// `player_breath_hold_time` ends in a gasp (the timer set to hold plus
-/// gasp time), and `holdBreathScale` tracks 0 while held, else
-/// `1 + (gasp_scale - 1) * timer / (hold + gasp)`, both scaled by
-/// `fWeaponPosFrac`. VERIFIED (cod2-movement.md 18).
+/// The breath hold (0x80ed084, cod2-movement.md 18): the timer counts the hold up and back down;
+/// past `player_breath_hold_time` it is set to hold plus gasp. `holdBreathScale` tracks 0 while
+/// held, else `1 + (gasp_scale - 1) * timer / (hold + gasp)`.
 fn update_hold_breath(
     ps: &mut PlayerState,
     ws: &mut WeaponState,
@@ -843,9 +808,8 @@ fn update_hold_breath(
     ws.hold_breath_scale = diff_track(goal, ws.hold_breath_scale, rate, dt);
 }
 
-/// A shot's breath (0x80ecf9c, after its fire event): down a scoped sight
-/// it lets the breath go, adding `player_breath_fire_delay` to the timer up
-/// to the hold time. VERIFIED.
+/// 0x80ecf9c, after the shot's fire event: `player_breath_fire_delay` joins the timer up to the
+/// hold time.
 fn breath_on_fire(ps: &mut PlayerState, ws: &mut WeaponState, defs: &dyn Weapons, b: &Breath) {
     if !breath_weapon(ps, ws, defs) {
         return;
@@ -857,10 +821,9 @@ fn breath_on_fire(ps: &mut PlayerState, ws: &mut WeaponState, defs: &dyn Weapons
     ps.pm_flags &= !wpf::HOLD_BREATH;
 }
 
-/// `PM_AdjustAimSpreadScale` (0x80ee9ee): `aimSpreadScale` (0..255) decays
-/// by `hipSpreadDecayRate` (halved in the air, scaled crouched or prone)
-/// and grows by the turn, the move and the air; down the sight it only
-/// decays. VERIFIED, constants rodata 0x8155764..0x8155774.
+/// `PM_AdjustAimSpreadScale` (0x80ee9ee, constants rodata 0x8155764..0x8155774): 0..255, decaying
+/// by `hipSpreadDecayRate`, growing by the turn, the move and the air; down the sight it only
+/// decays.
 pub(crate) fn adjust_aim_spread(
     ps: &mut PlayerState,
     ws: &mut WeaponState,
@@ -913,9 +876,8 @@ pub(crate) fn adjust_aim_spread(
     ps.aim_spread_scale = fguard::clamp(ps.aim_spread_scale + 255.0 * (inc - dec), 0.0, 255.0);
 }
 
-/// `BG_GetSpreadForWeapon` (0x80ec8cc): the hip spread's min and max at the
-/// eye's height, stand to crouch above 40, crouch to prone below. VERIFIED,
-/// rodata 0x8155714..0x8155720.
+/// `BG_GetSpreadForWeapon` (0x80ec8cc, rodata 0x8155714..0x8155720): the hip spread's min and max
+/// at the eye's height, stand to crouch above 40, crouch to prone below.
 pub fn spread_for_weapon(view_height: f32, w: &WeaponParams) -> (f32, f32) {
     if view_height > 40.0 {
         let f = (view_height - 40.0) / 20.0;
@@ -1230,9 +1192,8 @@ pub(crate) fn pm_weapon(
         false
     };
     binoculars(ps, ws, c, defs);
-    // The offhand keys: select the offhand the cmd names, then start a
-    // throw with the first held grenade of the key's class. Disabled
-    // weapons read neither (0x80efd0d).
+    // The offhand keys: the first held grenade of the key's class. Disabled weapons read neither
+    // (0x80efd0d).
     if ps.pm_flags & wpf::DISABLED == 0
         && !(state::OFFHAND_INIT..=state::OFFHAND_START).contains(&ws.state)
         && !in_binoculars(ws.state)
@@ -1341,7 +1302,6 @@ pub(crate) fn pm_weapon(
             torso_event(ps, ws, c, defs, Event::Reload, true);
         }
     }
-    // The melee key.
     if let Some(w) = cur.as_ref()
         && w.melee_damage != 0
         && !delay_fired
@@ -1477,9 +1437,8 @@ fn run_state(
                 ws.weapon_time = w.map_or(0, |w| if alt { w.alt_raise_time } else { w.raise_time });
                 if old != 0 && !alt {
                     ps.add_event(ev::RAISE_WEAPON, 0);
-                    // The conditions take the new weapon, then the unforced
-                    // `raiseweapon` event (0x80ede6c; empty in the stock
-                    // script). Out of empty hands neither runs.
+                    // The conditions take the new weapon ahead of the unforced event (0x80ede6c).
+                    // Out of empty hands neither runs.
                     torso_event(ps, ws, c, defs, Event::RaiseWeapon, false);
                 }
                 if !alt {
@@ -1553,10 +1512,8 @@ fn run_state(
                 ps.pm_flags |= wpf::OFFHAND;
                 ps.add_event(ev::USE_OFFHAND, i32::from(ws.offhand));
                 start_anim(ps, ws, 2);
-                // The throw takes its grenade out of the clip here, in
-                // pmove (`PM_Weapon` Mac 0x7cbb2, state 14's arm), before
-                // the forced `fireweapon` torso event (Linux 0x80efb12);
-                // `G_UseOffHand` takes nothing.
+                // The throw takes its grenade out of the clip here, in pmove (state 14's arm),
+                // before the forced torso event (Linux 0x80efb12); `G_UseOffHand` takes nothing.
                 if let Some(o) = &o {
                     ws.clip[o.clip_index] -= 1;
                 }
@@ -1610,22 +1567,8 @@ pub fn binocular_weapon(defs: &dyn Weapons) -> u8 {
         .unwrap_or(0)
 }
 
-/// `PM_Weapon`'s binocular block (Mac 0x7cbb2, before the offhand keys):
-/// from ready (not down a scoped sight, no fire, melee, reload or offhand
-/// key) or inside the binoculars. Inside, a changed weapon or offhand byte
-/// or one of those keys drops them at once (a fire key leaves a
-/// `weaponTime` of 1). Without the fire key, held up (20) the use key's
-/// press and release raise `BINOCULAR_FIRE` and `_RELEASE`; the
-/// `+binoculars` press (`player_toggleBinoculars` 1, its default) goes in
-/// from ready and out from 18..20. In: with no weapon the binoculars come
-/// up (19) at once, `adsTransInTime`, `pm_flags` 0x20000 and
-/// `BINOCULAR_ENTER`; down the sight the sight is left first (17) for the
-/// weapon's `adsTransOutTime`; else the weapon goes down (18) for its
-/// `quickDropTime`. Out: still dropping the weapon (18) it comes straight
-/// back (22) with `BINOCULAR_EXIT`; else the binoculars go down (21) for
-/// their `adsTransOutTime` with `BINOCULAR_DROP`. VERIFIED, the stores;
-/// the hold mode (`player_toggleBinoculars` 0) and the interrupt's
-/// `ps+0x128` test are not read.
+/// `PM_Weapon`'s binocular block (Mac 0x7cbb2, cod2-combat.md 1.8), ahead of the offhand keys. The
+/// hold mode (`player_toggleBinoculars` 0) and the interrupt's `ps+0x128` test are not read.
 pub fn binoculars(ps: &mut PlayerState, ws: &mut WeaponState, c: &WeaponCmd, defs: &dyn Weapons) {
     const KEYS: i32 = button::ATTACK | key::MELEE | key::RELOAD | key::FRAG | key::SMOKE;
     let (buttons, old) = (c.cmd.buttons, c.oldcmd.buttons);
@@ -1886,11 +1829,8 @@ fn fire(
     }
 }
 
-/// The level's weapon table off `CS_WEAPONS`' names (weapon `n` is
-/// `names[n - 1]`), each weapon's ammo and clip index by
-/// [`crate::weapon::clip_indices`] (`BG_SetupAmmoIndexes`,
-/// `BG_SetupClipIndexes`) and its `altWeapon` by name. A file that does not
-/// load is `None`, and so is index 0.
+/// The level's weapon table off `CS_WEAPONS`' names (weapon `n` is `names[n - 1]`), indexes by
+/// [`crate::weapon::clip_indices`]. A file that does not load is `None`, and so is index 0.
 pub fn table(
     fs: &(impl vcod_common::asset_source::AssetSource + ?Sized),
     names: &[&str],
@@ -1921,11 +1861,8 @@ pub fn table_of(names: &[&str], defs: &[Option<&WeaponDef>]) -> Vec<Option<Weapo
     out
 }
 
-/// One cmd of `Pmove` with the weapon `ws` in hand ([`Arm`]), then
-/// `ClientEvents`' zeroing of a thrown grenade's fuse (cod2-combat.md 2.6).
-/// The client predicts with it and the movement A/B replays retail's
-/// captures through it, both without the anim script; vcod-server's
-/// `client_think` (`game::cod2`) runs [`armed_step_with`].
+/// One cmd of `Pmove` with `ws` in hand ([`Arm`]), then `ClientEvents`' zeroing of a thrown
+/// grenade's fuse (cod2-combat.md 2.6), without the anim script ([`armed_step_with`] takes it).
 pub fn armed_step(
     ps: &mut PlayerState,
     ws: &mut WeaponState,
@@ -2127,11 +2064,9 @@ mod tests {
         assert_eq!(ws.state, state::READY);
     }
 
-    /// The stock trench gun's reload (`weapons/mp/shotgun_mp`) in slot 1:
-    /// an 800 ms start whose round lands at its end (`reloadStartAddTime`
-    /// 1.3 s capped by the start), 600 ms segments landing one round each
-    /// at their end (`reloadAddTime` 0.8 s capped by the segment), an
-    /// 800 ms end.
+    /// The stock trench gun's reload (`weapons/mp/shotgun_mp`) in slot 1: an 800 ms start whose
+    /// round lands at its end (`reloadStartAddTime` 1.3 s capped by the start), 600 ms segments
+    /// (`reloadAddTime` 0.8 s capped alike), an 800 ms end.
     fn with_pump(clip: i32, reserve: i32) -> (Vec<Option<WeaponParams>>, WeaponState) {
         let pump = WeaponParams {
             name: "pump".into(),
@@ -2183,7 +2118,6 @@ mod tests {
         assert_eq!((ws.clip[1], ws.ammo[1], ws.state), (6, 7, state::READY));
     }
 
-    /// The reserve running dry ends the loop with the clip short.
     #[test]
     fn a_segmented_reload_ends_when_the_reserve_runs_out() {
         let (defs, mut ws) = with_pump(3, 2);
@@ -2198,8 +2132,6 @@ mod tests {
         assert_eq!((ws.clip[1], ws.ammo[1], ws.state), (5, 0, state::READY));
     }
 
-    /// A fire press during a segment marks it interrupted: its round still
-    /// lands, then the reload ends instead of looping.
     #[test]
     fn a_fire_press_ends_a_segmented_reload_after_its_segment() {
         let (defs, mut ws) = with_pump(1, 10);
@@ -2215,9 +2147,7 @@ mod tests {
         assert_eq!((ws.clip[1], ws.ammo[1], ws.state), (3, 8, state::READY));
     }
 
-    /// Interrupted in its start, the reload ends when the start left rounds
-    /// in the clip; a start that lands none (`reloadStartAdd` 0) on an
-    /// empty clip runs one segment first.
+    /// `reloadStartAdd` 0 lands no round in the start.
     #[test]
     fn an_interrupted_start_segments_only_on_a_clip_still_empty() {
         for (clip, start_add, segments, want) in [(2, 1, 0, (3, 9)), (0, 0, 1, (1, 9))] {
@@ -2365,12 +2295,6 @@ mod tests {
         defs
     }
 
-    /// The `+binoculars` press puts the smg down (18), brings the
-    /// binoculars up (19, `BINOCULAR_ENTER`, `pm_flags` 0x20000) and holds
-    /// them (20), where the use key fires and releases; a second press puts
-    /// them down (21, `BINOCULAR_DROP`), the smg comes back (22,
-    /// `BINOCULAR_EXIT`) and goes ready with the sight reset and a second
-    /// exit.
     #[test]
     fn the_binoculars_come_up_look_and_go_down() {
         let defs = with_binoculars();
@@ -2413,8 +2337,6 @@ mod tests {
         assert_eq!(ws.clip[2], 30, "nothing fired");
     }
 
-    /// The fire key drops the binoculars at once and fires nothing that
-    /// step.
     #[test]
     fn the_fire_key_drops_the_binoculars() {
         let defs = with_binoculars();

@@ -4,10 +4,9 @@
 use super::{VIEW_CROUCH, VIEW_PRONE, mantle};
 use vcod_common::fguard;
 
-/// The `bg_`, `jump_`, `player_`, `inertia` and `mantle_` dvars pmove reads,
-/// at their `*_RegisterDvars` defaults. A server mirrors its own to every
-/// client (flag 0x100), whose prediction runs with them: [`Rules::set`]
-/// takes one by name.
+/// The `bg_`, `jump_`, `player_`, `inertia` and `mantle_` dvars pmove reads, at their
+/// `*_RegisterDvars` defaults. A server mirrors its own to every client (flag 0x100), whose
+/// prediction runs with them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rules {
     pub friction: f32,
@@ -328,8 +327,6 @@ impl Rules {
 mod tests {
     use super::*;
 
-    /// Every name moves one field and no two the same one; a value past the
-    /// domain is held to it, junk changes nothing.
     #[test]
     fn each_dvar_sets_its_own_field_within_its_domain() {
         let base = Rules::default();

@@ -95,9 +95,8 @@ fn jump_reduce_friction(ps: &mut PlayerState, rules: &super::Rules) -> f32 {
     }
 }
 
-/// The inertia clamp (0x80e17fe, test 0x80e170c): unless noclipping, a step
-/// over `inertiaMax` is cut to it when the flat velocity it would make turns
-/// past `inertiaAngle` (dot of the normalized flat directions) from
+/// The inertia clamp (0x80e17fe, test 0x80e170c): unless noclipping, a step over `inertiaMax` is
+/// cut to it when it would turn the flat velocity past `inertiaAngle` (a dot product) from
 /// `oldVelocity`.
 pub(crate) fn inertia_clamp(
     ps: &PlayerState,
@@ -124,10 +123,9 @@ pub(crate) fn inertia_clamp(
     }
 }
 
-/// `PM_Accelerate` (0x80e188e) off a ladder: Q3's, the rate floored at
-/// `stopspeed`, the step through the inertia clamp. On a ladder (`pm_flags`
-/// 0x20) Q2's: the velocity moved toward `wishdir * wishspeed` by at most
-/// `accel * frametime * wishspeed`.
+/// `PM_Accelerate` (0x80e188e): Q3's off a ladder, the rate floored at `stopspeed`, the step
+/// through the inertia clamp; Q2's on one (`pm_flags` 0x20), at most
+/// `accel * frametime * wishspeed` toward the wish velocity.
 pub(crate) fn accelerate(pm: &mut Pmove, pml: &Pml, wishdir: Vec3, wishspeed: f32, accel: f32) {
     let ps = &mut *pm.ps;
     if ps.pm_flags & pmf::LADDER != 0 {
@@ -186,10 +184,9 @@ fn type_scale(ps: &PlayerState, mut s: f32, rules: &super::Rules) -> f32 {
     s
 }
 
-/// Where an eye lerp between crouch and prone stands at `time`:
-/// `(from, to, fraction)` over a caller's `crouch` and `prone` shares,
-/// down to prone first; `None` with no such lerp running. `PM_CmdScale`'s
-/// and the footstep rate's blends each keep their own rodata.
+/// An eye lerp between crouch and prone at `time`: `(from, to, fraction)` over the caller's
+/// `crouch` and `prone` shares, `None` with none running. `PM_CmdScale` and the footstep rate each
+/// keep their own rodata.
 pub(crate) fn prone_lerp(
     ps: &PlayerState,
     time: i32,

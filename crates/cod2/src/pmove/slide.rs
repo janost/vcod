@@ -37,10 +37,9 @@ pub fn clip_velocity(v: Vec3, normal: Vec3) -> Vec3 {
     fpu::ma(v, back, normal)
 }
 
-/// `PM_PermuteRestrictiveClipPlanes` (0x80e9b7c): the planes' indices in
-/// ascending order of `velocity . plane` (each dot stored), an insertion
-/// sort that puts a tie ahead of the earlier plane; returns the order and
-/// the smallest dot.
+/// `PM_PermuteRestrictiveClipPlanes` (0x80e9b7c): the planes' order by ascending `velocity . plane`
+/// (each dot stored) and the smallest dot. The insertion sort puts a tie ahead of the earlier
+/// plane.
 pub(crate) fn permute_planes(v: Vec3, planes: &[Vec3]) -> ([usize; MAX_CLIP_PLANES + 1], f32) {
     let mut dots = [0f32; MAX_CLIP_PLANES + 1];
     let mut order = [0usize; MAX_CLIP_PLANES + 1];
