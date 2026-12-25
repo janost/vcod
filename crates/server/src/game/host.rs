@@ -686,6 +686,9 @@ pub struct ClientLife {
     /// What the last look met, for `isLookingAt` (1.1 `client+0x2260`,
     /// CoD2 +0x282c).
     pub lookat: Option<EntId>,
+    /// `g_inactivity`'s, and UO's `g_inactivityspectator`'s.
+    pub idle: crate::game::inactivity::Timer,
+    pub watched: crate::game::inactivity::Timer,
 }
 
 /// One client slot's share of the `gclient_t`: what the builtins write and what `Server` mirrors
@@ -3819,6 +3822,7 @@ mod tests {
             ping_until: 9,
             frozen: true,
             lookat: Some(id),
+            ..ClientLife::default()
         };
         host.clients[s].ammo.ammo[1] = 30;
         host.clients[s].vitals = Vitals {

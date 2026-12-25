@@ -2142,3 +2142,44 @@ VERIFIED (same census): the spawn classes an MP map carries are `mp_deathmatch_s
 ### 10.1 Ladders outside the world model on UO's maps
 
 Every UO `bas` map keeps its bunkers' ladders in the base's own `script_brushmodel`, two a base, and no other stock map has a ladder (`SURF_LADDER`) outside model 0: mp_foy `*15`, `*60`, `*63`, `*66`, `*69`, `*72`; mp_italy `*2` to `*7`; mp_kursk `*73` to `*98` by fives; mp_ponyri `*27` to `*42` by threes; mp_rhinevalley `*28` to `*33`. mp_italy's allied base `*4` (targetname `ps5`, 73 `clip_nosight_rock` brushes, one `clip_metal`, two `common/ladder` with contents 0x28010000) closes the bunker round (6682, -2624, -714) on every side, at a prone body's height too. Its ladders at x 6720 to 6764, y -2742 to -2730 and x 6546 to 6588, y -2814 to -2804 (z -716 up to -582 and -546) are the way out. VERIFIED (the BSPs, UO install).
+
+## 11. `g_inactivity`
+
+Off the binaries (disassembly of 1.1d, the decompilations of the rest); no
+retail run of 1.1, 1.5, UO or CoD2 has been captured dropping an idle client.
+CoD4's was, with the same lines ([cod4-server-gaps.md](cod4-server-gaps.md) 5).
+
+- `ClientInactivityTimer`: 1.1d 0x3fc44, 1.5b 0x38c8c, UO 0x4013c, CoD2 1.3
+  0x80f511e. The deadline and the warned flag sit in the `gclient_t` at
+  +0x2234 and +0x2238 (1.1d), +0x223c and +0x2240 (1.5b), +0x4678 and
+  +0x4680 (UO), +0x2800 and +0x2804 (CoD2). VERIFIED.
+- Under `g_inactivity` 0 the deadline goes 60 s ahead and the flag is
+  cleared. A cmd that moves or fires puts it `g_inactivity` seconds ahead.
+  Else, unless `pers.localClient` is set: past the deadline
+  `trap_DropClient(client, "GAME_DROPPEDFORINACTIVITY")` and 0, so the cmd is
+  not thought; within 10 s of it, once, `c "GAME_INACTIVEDROPWARNING"`.
+  VERIFIED. Every game's letter is `c`; CoD2 prints it through `%c`.
+- What counts as a move or a shot: on 1.1d, 1.5b and UO any of `forwardmove`,
+  `rightmove` and `upmove`, or `buttons` 0x1 (1.1d 0x3fc63, 0x3fc6f). On CoD2
+  `forwardmove` or `rightmove`, or `buttons` 0x401, as on CoD4. Turning the
+  view, the stance and the use key do not. VERIFIED.
+- `ClientThink_real` (1.1d 0x3fee0, 1.5b 0x39116, UO 0x40c91; CoD2's call at
+  0x80f5e64) asks it only for a session state other than 2 and 3, spectating
+  and the intermission. A dead player is timed. VERIFIED.
+- `ClientSpawn` sets the deadline `g_inactivity` seconds past `level.time`
+  (1.1d 0x42a06, 1.5b 0x3cecf, UO 0x45365, CoD2 0x80f942a). VERIFIED.
+- `pers.localClient` is set for a userinfo `ip` of `localhost` (1.1d
+  `ClientUserinfoChanged`). VERIFIED (1.1d). A dedicated server writes the
+  client's address there, so it times everybody. INFERRED.
+- UO alone times spectators: `ClientSpectatorInactivityTimer` (0x402c0), asked
+  ahead of the other for every state but the intermission, with its own
+  deadline (+0x467c) and flag (+0x4684) and `g_inactivityspectator`. The
+  deadline goes 60 s ahead under a 0, for a client who is not a spectator, and
+  for one in a slot below `sv_privateClients`. The client field
+  `noInactivityKick` (+0x4614, 0x403d6) counts as a move: the stock sd and re
+  set it on a dead player until he spawns. `player_die` clears the deadline
+  (0x4fa0c), which the next cmd puts 60 s ahead. VERIFIED.
+
+vcod (`game::inactivity`, all four games) times the cmds of network clients
+only, so its bots are never dropped. A life's deadline starts at its first cmd,
+at most a frame after the spawn.

@@ -11,11 +11,6 @@ const DEBUG: &str = "vcod has none of the retail server's debug output";
 const NO_EFFECT: &[(&[Game], &[&str], &str)] = &[
     (
         &[Cod1, Cod2],
-        &["g_inactivity", "g_inactivityspectator"],
-        "idle players stay; remove one with `clientkick`",
-    ),
-    (
-        &[Cod1, Cod2],
         &["sv_fps", "com_maxfps"],
         "the server always runs 20 frames a second",
     ),

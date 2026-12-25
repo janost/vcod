@@ -1366,7 +1366,14 @@ impl Cod2Server {
                 continue;
             }
             match self.game.level.as_mut() {
-                Some(level) => level.client_think(slot, &cmd),
+                Some(level) => {
+                    let active =
+                        cmd.forward_move != 0 || cmd.right_move != 0 || cmd.buttons & 0x401 != 0;
+                    if level.rt.inactivity_timer(slot, active) {
+                        return self.drop_client(slot, crate::game::inactivity::DROPPED);
+                    }
+                    level.client_think(slot, &cmd);
+                }
                 // A bare server: the cmds advance the clock and nothing else.
                 None => c.extra.ps.command_time = c.extra.ps.command_time.max(cmd.server_time),
             }

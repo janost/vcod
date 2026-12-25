@@ -1502,16 +1502,9 @@ impl Cod4Server {
             c.last_cmd_time = cmd.server_time;
             c.extra.command_time = cmd.server_time;
             if let Some(level) = self.game.level.as_mut() {
-                use crate::game::cod4::level::Inactivity;
-                match level.inactivity_timer(slot, cmd) {
-                    Inactivity::Drop => return self.drop_client(slot, "GAME_DROPPEDFORINACTIVITY"),
-                    // `SV_GameSendServerCommand(.., "%c \"GAME_INACTIVEDROPWARNING\"", 'c')`
-                    // (0x80a4e10), VERIFIED live.
-                    Inactivity::Warn => level
-                        .rt
-                        .host
-                        .command_to(slot, "c \"GAME_INACTIVEDROPWARNING\"".to_string()),
-                    Inactivity::Keep => {}
+                let active = cmd.forwardmove != 0 || cmd.rightmove != 0 || cmd.buttons & 0x401 != 0;
+                if level.rt.inactivity_timer(slot, active) {
+                    return self.drop_client(slot, crate::game::inactivity::DROPPED);
                 }
                 level.client_think(slot, cmd);
             }

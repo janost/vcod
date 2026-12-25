@@ -347,6 +347,9 @@ The flags `--bots` and `--bots-peaceful`, the rcon commands and the
   server info screen before it (1.5, UO), in vcod and the retail clients.
   `g_motd` reaches the client as configstring 14 (UO 15), which no retail
   client draws.
+- `g_inactivity <secs>` drops a player who neither moves nor fires that long,
+  with a warning 10 seconds ahead. 0, the default, is off. Bots and
+  spectators stay; UO's `g_inactivityspectator <secs>` drops idle spectators.
 - `sv_maxclients` is latched: `/rcon set sv_maxclients 32` then `/rcon
   map_restart`. Everyone keeps his slot: a value under the highest slot in
   use is raised to it. `--set sv_maxclients=32` is `--max-clients 32`.
@@ -713,7 +716,6 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
   its iwds go over `main/`'s (a usermap's between them), and
   configstrings 0 and 1 name it, as retail does. A client lacking the
   mod's files downloads them.
-- `g_inactivity <secs>` drops a player idle that long.
 - `sv_maxRate` starts at 1.7's own 5000 bytes a second, which leaves
   internet players 7 to 10 snapshots a second in a full round. `--set
   sv_maxRate=25000` lifts it. The LAN is not capped.

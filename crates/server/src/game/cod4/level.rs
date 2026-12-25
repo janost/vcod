@@ -221,10 +221,6 @@ pub struct Player4 {
     /// end frame (the gunner's placement, the release), after the end
     /// frame's (`super::turret`).
     pub turret_entity: Option<EntityState>,
-    /// `client->inactivityTime` and `inactivityWarning`
-    /// ([`Cod4Level::inactivity_timer`]).
-    pub inactivity_time: i32,
-    pub inactivity_warned: bool,
 }
 
 impl Player4 {
@@ -243,8 +239,6 @@ impl Player4 {
             turret_active: 0,
             trigger_down: false,
             turret_entity: None,
-            inactivity_time: 0,
-            inactivity_warned: false,
         }
     }
 
@@ -259,16 +253,6 @@ impl Player4 {
             ..Player4::new(ps)
         };
     }
-}
-
-/// [`Cod4Level::inactivity_timer`]'s verdict on one cmd.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Inactivity {
-    Keep,
-    /// Ten seconds left: `c "GAME_INACTIVEDROPWARNING"`, once.
-    Warn,
-    /// Time is up: `GAME_DROPPEDFORINACTIVITY`, and the cmd is not thought.
-    Drop,
 }
 
 /// The player entity's event ring, refilled each end frame from the playerstate's
@@ -588,39 +572,6 @@ impl Cod4Level {
         place(&mut ps, spot.0, spot.1, None);
         self.players[slot] = Some(Player4::new(ps));
         self.archive[slot] = None;
-    }
-
-    /// `ClientInactivityTimer` (0x80a4d56; cod4-server-gaps.md 5) for a playing or dead client: a
-    /// warning ten seconds before the deadline. Network clients only: `pers.localClient` exempts
-    /// bots and loopback.
-    pub fn inactivity_timer(&mut self, slot: usize, cmd: &UserCmd) -> Inactivity {
-        let state = self.rt.client_session(slot).map(|s| s.state);
-        if !matches!(state, Some(SessionState::Playing | SessionState::Dead)) {
-            return Inactivity::Keep;
-        }
-        let secs = self.rt.host.cvars.int("g_inactivity");
-        let now = self.level_time;
-        let Some(p) = self.players[slot].as_mut() else {
-            return Inactivity::Keep;
-        };
-        if secs == 0 {
-            p.inactivity_time = now + 60_000;
-            p.inactivity_warned = false;
-            return Inactivity::Keep;
-        }
-        if cmd.forwardmove != 0 || cmd.rightmove != 0 || cmd.buttons & 0x401 != 0 {
-            p.inactivity_time = now.wrapping_add(secs.wrapping_mul(1000));
-            p.inactivity_warned = false;
-            return Inactivity::Keep;
-        }
-        if now > p.inactivity_time {
-            return Inactivity::Drop;
-        }
-        if now > p.inactivity_time - 10_000 && !p.inactivity_warned {
-            p.inactivity_warned = true;
-            return Inactivity::Warn;
-        }
-        Inactivity::Keep
     }
 
     /// The GUID the client's `getchallenge` named, after [`Self::connect`].
@@ -1373,8 +1324,7 @@ impl Cod4Level {
     fn client_spawn(&mut self, slot: usize, origin: [f32; 3], angles: [f32; 3], mode: SpawnMode) {
         crate::tick_trace::step!("ClientSpawn slot {slot}");
         let now = self.level_time;
-        let cvars = &self.rt.host.cvars;
-        let (idle_secs, gravity) = (cvars.int("g_inactivity"), cvars.int("g_gravity"));
+        let gravity = self.rt.host.cvars.int("g_gravity");
         let max_health = self.rt.host.clients[slot].vitals.max_health;
         // A gunner still on a gun lets go first, so the release's
         // teleport lands before the spawn spot (0x80a7b8c..0x80a7ecf).
@@ -1393,7 +1343,6 @@ impl Cod4Level {
         ps.set(ps!("gravity"), gravity as u32);
         ps.set(ps!("commandTime"), now.wrapping_sub(100) as u32);
         p.respawned(ps);
-        p.inactivity_time = now.wrapping_add(idle_secs.wrapping_mul(1000));
         let mut think = Cmd::from(&p.cmd);
         think.server_time = now;
         self.combat.bodies[slot].life = Default::default();

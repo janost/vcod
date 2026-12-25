@@ -271,7 +271,11 @@ impl Server {
     pub(super) fn replay_moves(&mut self) -> Vec<MoveSummary> {
         let svs = self.svs_time_ms();
         let (game, mut eng) = self.split(svs);
-        game.client_think_cod1(&mut eng)
+        let (moved, inactive) = game.client_think_cod1(&mut eng);
+        for slot in inactive {
+            self.drop_client(slot, crate::game::inactivity::DROPPED);
+        }
+        moved
     }
 }
 

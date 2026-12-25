@@ -311,6 +311,7 @@ over ([usage.md](../usage.md)).
   player's playerstate).
 - `callvote` and `vote`, `g_oldVoting`'s engine vote or the script's.
   Bots never vote.
+- `g_inactivity` warns and drops idle players.
 - Under `sv_cheats`: `god`, `demigod`, `notarget`, `noclip`, `ufo`,
   `give`, `take`, `setviewpos`, `entitycount`, and `printentities`, which
   retail runs for anybody.

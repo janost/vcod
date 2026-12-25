@@ -335,6 +335,28 @@ fn pos(log: &[String], what: &str) -> usize {
         .unwrap_or_else(|| panic!("no {what:?} in {log:#?}"))
 }
 
+/// cod11-map-cycle.md 11; the second player holds the trigger.
+#[test]
+fn an_idle_cod2_player_is_warned_then_dropped() {
+    let Some(mut rig) = Rig::new("mp_toujane", "dm", &[("g_inactivity", "12")]) else {
+        return;
+    };
+    rig.players[1].buttons = 1;
+    let (mut warned, mut dropped) = (None, None);
+    for at in 0..30 * 20 {
+        rig.run(0.05);
+        let log = &rig.players[0].log;
+        let says = |line: &str| log.iter().any(|l| l == line).then_some(at);
+        warned = warned.or_else(|| says("c \"GAME_INACTIVEDROPWARNING\""));
+        dropped = dropped.or_else(|| says("w \"GAME_DROPPEDFORINACTIVITY\""));
+    }
+    let (warned, dropped) = (warned.expect("no warning"), dropped.expect("no drop"));
+    assert_eq!(dropped - warned, 10 * 20, "{warned} {dropped}");
+    let log = &rig.players[1].log;
+    assert!(!log.iter().any(|l| l.contains("DROPWARNING")), "{log:#?}");
+    assert_eq!(rig.sv.client_count(), 1);
+}
+
 /// cod2-protocol.md 3.4.3: dm sets `auto_change`, sd `manual_change`, which
 /// holds a name until the next level.
 #[test]

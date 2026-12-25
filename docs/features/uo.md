@@ -154,6 +154,8 @@ Vehicles ([coduo-vehicles.md](../research/coduo-vehicles.md) 10-14):
   its sound blends leave a client's snapshots where retail's do.
 - Map triggers include UO shells: a `trigger_damage` fires off them,
   measured on mp_uo_stanjel and mp_foy's belltower.
+- `g_inactivityspectator` warns and drops idle spectators, as
+  `g_inactivity` does players.
 
 ### Bots
 
