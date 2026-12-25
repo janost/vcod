@@ -369,8 +369,8 @@ pub enum SimOp {
     },
     /// `disableWeapon` (true) and `enableWeapon` (false) of 1.5, UO and CoD2.
     WeaponDisabled(bool),
-    /// UO's `viewKick(force, origin)`: damage feedback with no damage.
-    ViewKick { force: i32, from: [f32; 3] },
+    /// `viewKick(force, origin)` of UO, CoD2 and CoD4: damage feedback with no damage.
+    ViewKick { damage: i32, from: [f32; 3] },
     /// UO's `Scr_Vehicle_Pain` on the driver: feedback for `damage` with
     /// no damage, from `from` (`None`: no direction).
     VehiclePain { damage: i32, from: Option<[f32; 3]> },

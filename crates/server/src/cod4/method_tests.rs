@@ -161,6 +161,12 @@ fn named(t: &mut Two, name: &str, n: usize) -> i32 {
     i32::from(t.level.rt.level_field_str(name) == want)
 }
 
+/// `damageCount`, `damageYaw` and the health, three digits each.
+fn kicked(t: &mut Two) -> i32 {
+    let hit = word(t, ps!("damageCount")) * 1000 + word(t, ps!("damageYaw"));
+    hit * 1000 + stat(t, 0)
+}
+
 fn frozen(t: &mut Two) -> i32 {
     word(t, ps!("pm_flags")) & pmf::FROZEN as i32
 }
@@ -284,6 +290,7 @@ const ROWS: &[Row<Two>] = rows! {
     dropitem: "self dropItem(\"uzi_mp\");" => guns, By(-1);
     takeweapon: "self takeWeapon(\"frag_grenade_mp\");" => guns, By(-1);
     takeallweapons: "self takeAllWeapons();" => guns, Is(0);
+    viewkick: "self viewKick(40, self.origin + (100, 0, 0));" => kicked, Is(40_128_100);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"

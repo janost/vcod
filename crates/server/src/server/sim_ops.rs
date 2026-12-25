@@ -122,7 +122,7 @@ fn apply_sim_op(
             crate::game::turret::mount_sim(sim, rule, turret, stance, view);
         }
         SimOp::WeaponDisabled(on) => sim.ps.weapon_disabled = on,
-        SimOp::ViewKick { force, from } => sim.view_kick(force, from),
+        SimOp::ViewKick { damage, from } => sim.view_kick(damage, from),
         SimOp::VehiclePain { damage, from } => sim.vehicle_pain(damage, from),
         // CoD2's alone.
         SimOp::ShellshockAnim => {}

@@ -190,6 +190,7 @@ const ROWS: &[Row<Fight>] = rows! {
     setspawnweapon: "self setSpawnWeapon(\"mp40_mp\");" => |f| ps(f, "weapon"), Moves;
     dropitem: "self dropItem(\"mp40_mp\");" => guns, By(-1);
     // Last, what ends the life.
+    viewkick: "self viewKick(40, self.origin + (100, 0, 0));" => kicked, Is(40_128_100);
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"
         => |f| stat(f, 0), By(-20);
@@ -208,6 +209,13 @@ const ROWS: &[Row<Fight>] = rows! {
 };
     // All seven slots taken, of which the wire has room for six.
     attach: "for (i = self getAttachSize(); i < 7; i++) self attach(level.head, \"tag_\" + i);"
+    detachall: "self detachAll();" => attached, Is(0);
+};
+
+/// `damageCount`, `damageYaw` and the health, three digits each.
+fn kicked(f: &mut Fight) -> i32 {
+    (ps(f, "damageCount") * 1000 + ps(f, "damageYaw")) * 1000 + stat(f, 0)
+}
         => attached, Is(6);
 
 fn frozen(f: &mut Fight) -> i32 {
