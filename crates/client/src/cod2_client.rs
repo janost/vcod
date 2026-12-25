@@ -154,7 +154,11 @@ impl Cod2Client {
             self.hud.scoreboard.on_server_command(&b);
         }
         let chat_ms = s.frame().map_or(0, |f| f.time_ms);
-        for (_, line) in s.take_chat() {
+        let team_only = cx.shell.cvar("cg_teamChatsOnly");
+        for (team, line) in s.take_chat() {
+            if !hud::chat::takes(team, team_only) {
+                continue;
+            }
             let line = cx.localized.message(&line);
             console::log::print(&line);
             self.hud.chat.push(&line, chat_ms);
@@ -291,6 +295,7 @@ impl Cod2Client {
             .cvar("cg_drawMantleHint")
             .is_none_or(|v| cvar_float(v) != 0.0);
         self.hud.draw_gun = shell.cvar_f32("cg_drawGun") != 0.0;
+        self.hud.draw_crosshair = shell.cvar_f32("cg_drawCrosshair") != 0.0;
         self.hud.use_key = shell
             .key_text("+activate", cx.localized)
             .unwrap_or_default();

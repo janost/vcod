@@ -135,6 +135,8 @@ pub struct Cod2Hud {
     pub mantle_hint: bool,
     /// `cg_drawGun`, set by the session each frame.
     pub draw_gun: bool,
+    /// `cg_drawCrosshair`.
+    pub draw_crosshair: bool,
     /// The session's [`crate::play::cod2::Cod2Session::interrupted`], set
     /// each frame.
     pub interrupted: bool,
@@ -261,6 +263,7 @@ impl Default for Cod2Hud {
             use_key: String::new(),
             mantle_hint: true,
             draw_gun: true,
+            draw_crosshair: true,
             interrupted: false,
             lagometer: None,
             scoreboard,
@@ -597,6 +600,7 @@ impl Cod2Hud {
             use_key: &self.use_key,
             mantle_hint: self.mantle_hint,
             draw_gun: self.draw_gun,
+            draw_crosshair: self.draw_crosshair,
             stance_keys: self.dvars.stance_keys.as_ref().map(|_| &lookup as _),
             hint_fade_ms: self.dvars.hint_fade_ms,
             voice: &self.voice,

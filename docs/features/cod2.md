@@ -140,8 +140,9 @@ rects placed by their screen alignment
 - The quick message menu (V, `mp_QuickMessage`): 1 commands (Follow me),
   2 statements, 3 responses; the gametype script plays the voice line and
   sends the chat line.
-- `cg_drawMantleHint`, `cg_hudStanceHintPrints`, `cg_chatHeight`,
-  `cg_chatTime`, `cg_hudChatPosition`, `cg_hudSayPosition`.
+- `cg_drawCrosshair`, `cg_drawMantleHint`, `cg_hudStanceHintPrints`,
+  `cg_chatHeight`, `cg_chatTime`, `cg_teamChatsOnly`, `cg_hudChatPosition`,
+  `cg_hudSayPosition`.
 - No health bar, as retail's default.
 
 **View effects.** Damage kick, the scope's idle sway and bob, the shot's

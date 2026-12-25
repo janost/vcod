@@ -324,7 +324,10 @@ draws.
   `weaponstate` 1, 2, 5, 10 or 11 (raising, dropping, reloading and two
   offhand states), or with `cg_drawCrosshair` 0. The weapon is
   `BG_GetViewmodelWeaponIndex`'s. INFERRED, the tests' flow, no address
-  range.
+  range. On Windows the dvar (0x14b5bf4) and the states are one test
+  (`CoD2MP_s.exe` 0x4c8eb0), called at 0x4c9617 past the scope's overlay
+  (0x4c95b9) and the turret's arm (0x4c957a), so the dvar hides neither.
+  VERIFIED (the code).
 - The colour is white, or (0.25, 1, 0.25) with `pm_flags & 0x100000`. The
   alpha multiplies `cg_crosshairAlpha` (1) by what `CG_DrawWeapReticle`
   (0x1d0320) leaves in `xmm0`: 1 with no overlay drawn (0x1d0365), else
@@ -525,6 +528,10 @@ mirror row leaves the client's dvar as the cgame finds it.
 
 vcod reads `cg_chatHeight`, `cg_chatTime` and both positions each frame
 (`cod2_hud::HudDvars`).
+
+A nonzero `cg_teamChatsOnly` (`CoD2MP_s.exe` 0x4beb2f, default 0) drops a
+public line (`h`, 0x4d1c9f) before it is localized or printed; `i`
+(0x4d1d0b) has no such test. VERIFIED (the code). vcod: `hud::chat::takes`.
 
 `Con_DrawSay` (0x15d074), called last in `CG_Draw2D` with
 `cg_hudSayPosition`'s y plus 24: while the chat field is open, `"%s: "` of
