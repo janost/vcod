@@ -3628,6 +3628,10 @@ Gates: `cod4::gametype_tests` (`COD4_DIR`) and the bot soak in
   (`ObjectiveStateIndexFromString`). `_gameobjects::updateCompassIcon`
   sets `active` on every flag, bomb and radio, so 1.1's reading (no
   `active`) raised a script error on each.
+- `sab.gsc`'s `onTimeLimit` always starts `onOvertime`, which ends the match
+  in a tie after 90 s of unplanted time and stops its count while a bomb is
+  planted (`level.bombTimer`, dvar `bombtimer`, 45 s by default). VERIFIED
+  (the rawfile, `common_mp.ff`).
 - `precacheLocationSelector` is 0x80bc4a6: it compares the name with
   configstrings 827 .. 829 (0x33b .. 0x33d); a match goes to the print at
   0x80bc5f2 with the string at 0x821d6d4 and returns. VERIFIED (the

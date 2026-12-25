@@ -396,7 +396,7 @@ fn custom_class(
     let classes = ["mr {sid} 15 custom1,0", "mr {sid} 15 assault_mp,0"];
     let (_, aborts, _) = ours_set_up(&install, &cs0(), &[], classes, None, &[], &mut hook);
     assert!(aborts.is_empty(), "{aborts:?}");
-    out
+    Some(out.expect("the target's playerstate at 47500"))
 }
 
 /// A weapon's number, its clip and its reserve on `ps`, `None` when it

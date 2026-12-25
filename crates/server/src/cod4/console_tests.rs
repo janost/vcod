@@ -241,6 +241,13 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
         challenge(&mut sv, &mut back, ""),
         "error\n\u{15}You are temporarily banned from this server"
     );
+    console(&mut sv, "killserver");
+    sv.load(None).unwrap();
+    let text = challenge(&mut sv, &mut back, "");
+    assert!(
+        text.starts_with("challengeResponse"),
+        "after a shutdown: {text}"
+    );
 }
 
 /// A bot has no GUID, as 1.7's test clients (`Connecting player #1 has an

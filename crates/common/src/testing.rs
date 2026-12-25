@@ -232,7 +232,7 @@ pub fn stock_file(fs: &Pk3Fs, path: &str) -> Vec<u8> {
 
 /// `maps/mp/mp_pavlov.bsp` from the retail paks.
 pub fn real_bsp() -> Option<Vec<u8>> {
-    game_fs()?.read("maps/mp/mp_pavlov.bsp")
+    Some(stock_file(&game_fs()?, "maps/mp/mp_pavlov.bsp"))
 }
 
 /// An IBSP59 map with `"<key>" "<value>"` added to its worldspawn, as

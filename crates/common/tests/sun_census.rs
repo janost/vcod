@@ -93,21 +93,9 @@ const SUNS_UO: &[Row] = &[
 ];
 
 /// Runs over the install's stock paks alone (`--vanilla`), so a third-party
-/// `.sun` file cannot move it; 1.1's table at a 1.1 install, UO's at a UO one.
-#[test]
-fn stock_mp_suns() {
-    let dir = vcod_common::testing::game_dir();
-    let (base, want, total) = if vcod_common::testing::uo_fs().is_some() {
-        (dir.join("uo"), SUNS_UO, 35)
-    } else if vcod_common::testing::game_fs_11().is_some() {
-        (dir.join("main"), SUNS_11, 12)
-    } else {
-        return;
-    };
-    let Ok(fs) = Pk3Fs::open_search(&base, None, None, true) else {
-        return;
-    };
-    let rows = census(&fs);
+/// `.sun` file cannot move it.
+fn suns_are(fs: &Pk3Fs, want: &[Row], total: usize) {
+    let rows = census(fs);
     assert_eq!(rows.len(), total, "{rows:?}");
     assert!(
         rows.iter().all(|r| !r.1.is_empty()),
@@ -119,6 +107,13 @@ fn stock_mp_suns() {
         .map(|r| (r.0.as_str(), r.2.as_deref(), r.3.as_deref()))
         .collect();
     assert_eq!(got, want);
+}
+
+#[test]
+fn stock_mp_suns() {
+    if let Some(fs) = vcod_common::testing::stock_fs_11() {
+        suns_are(&fs, SUNS_11, 12);
+    }
 }
 
 /// mp_carentan's spawns, all outdoors: a sky soup comes through the cell
@@ -165,5 +160,19 @@ fn carentan_spawns_walk_to_the_sky() {
     for dir in [Vec3::Z, -Vec3::Z] {
         let n = spawns.iter().filter(|&&e| sees_sky(e, dir)).count();
         assert_eq!(n, spawns.len(), "looking {dir}");
+    }
+}
+
+mod uo {
+    use super::*;
+
+    #[test]
+    fn uo_mp_suns() {
+        if vcod_common::testing::uo_fs().is_none() {
+            return;
+        }
+        let uo = vcod_common::testing::game_dir().join("uo");
+        let fs = Pk3Fs::open_search(&uo, None, None, true).unwrap();
+        suns_are(&fs, SUNS_UO, 35);
     }
 }

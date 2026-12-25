@@ -5,7 +5,6 @@
 //! Needs a 1.5 `COD_DIR` for the 1.5b dump and a UO one for UO's.
 
 use glam::Vec3;
-use vcod_common::net::protocol::{PROTOCOL_V6, install_protocol};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::turretpose::{GunSkel, WorldTag};
 
@@ -94,20 +93,22 @@ fn gate(fs: &Pk3Fs, dump: &str) {
     }
 }
 
-#[test]
-fn the_gun_skeleton_matches_15b_under_gdb() {
-    let Some(fs) = vcod_common::testing::game_fs()
-        .filter(|fs| install_protocol(fs).transport.version == PROTOCOL_V6.transport.version)
-    else {
-        return;
-    };
-    gate(&fs, DUMP_15);
-}
+mod uo {
+    use super::*;
 
-#[test]
-fn the_gun_skeleton_matches_uo_under_gdb() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    gate(&fs, DUMP_UO);
+    #[test]
+    fn the_gun_skeleton_matches_15b_under_gdb() {
+        let Some(fs) = vcod_common::testing::game_fs_15() else {
+            return;
+        };
+        gate(&fs, DUMP_15);
+    }
+
+    #[test]
+    fn the_gun_skeleton_matches_uo_under_gdb() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        gate(&fs, DUMP_UO);
+    }
 }

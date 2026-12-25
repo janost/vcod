@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# render_gate.sh: every client test that needs an adapter, red without one
+# render_gate.sh [--ignored]: every client test that needs an adapter, red without one
 # and without the installs. In a suite with no adapter each of them passes as
 # skipped. tools/gate.sh's render area.
 #
@@ -7,6 +7,7 @@
 # session. Each of those holds a loaded map, up to 3.6 GB, and a process
 # plays one at a time, so LIVE_JOBS processes share them out. On 16 cores
 # four took 92 s; four sessions at once in one process took 166 s.
+# --ignored adds the CoD2 sessions (play::cod2_soak::cod2_live_).
 #
 # Env: COD_DIR, COD2_DIR, COD4_DIR (docs/dev/testing.md); set
 #   VCOD_REQUIRE_INSTALL to run with fewer
@@ -90,3 +91,8 @@ set +m
 status=0
 for p in "${pids[@]}"; do wait "$p" || status=$?; done
 verdict "live render" "$status" "$out"/live*
+
+if [[ ${1:-} == --ignored ]]; then
+	client_tests "$out/cod2" --ignored play::cod2_soak::cod2_live_
+	verdict "cod2 live render" $? "$out/cod2"
+fi

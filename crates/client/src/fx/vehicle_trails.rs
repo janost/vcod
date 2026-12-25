@@ -336,139 +336,143 @@ mod tests {
         assert_eq!(down(8, 200.0, 50.0), None, "nothing under its own");
     }
 
-    /// The driver captures (`*-uo-tank.bin` on mp_cassino, `*-uo-jeep.bin`
-    /// on mp_peaks) replayed through the posed wheels over each map's own
-    /// ground, ten frames a snapshot: the driven vehicle throws its kind's
-    /// dust on the surface under it, the parked ones none, and every effect
-    /// the table names is in the paks. Needs `COD_DIR` at a UO install.
-    #[test]
-    fn the_uo_driver_captures_throw_dust_off_the_ground_they_cross() {
-        use crate::entities::{EntityVisual, resolve_visual};
-        use std::collections::{BTreeMap, BTreeSet};
-        use vcod_common::collision::CollisionWorld;
-        use vcod_common::net::flags::ET_VEHICLE_V22;
-        use vcod_common::net::protocol::PROTOCOL_V22;
-        use vcod_common::skeleton::{PoseBuffer, Skeleton};
-        use vcod_common::turretpose::angles_quat;
-        use vcod_common::vehiclepose::{self, VehicleFields};
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        for path in EFFECTS {
-            let text = fs
-                .read(path)
-                .unwrap_or_else(|| panic!("{path} not in the paks"));
-            crate::fx::efx::parse(&String::from_utf8_lossy(&text)).unwrap();
-        }
-        let p = &PROTOCOL_V22;
-        // mp_cassino's square is cobblestone (rock), mp_peaks' road snow.
-        for (tag, map, driven) in [
-            ("uo-tank", "mp_cassino", "fx/map_mp/mp_tanktread_rock.efx"),
-            ("uo-jeep", "mp_peaks", "fx/map_mp/mp_jeepwheel_snow.efx"),
-        ] {
-            let bsp =
-                vcod_common::bsp::parse(&fs.read(&format!("maps/mp/{map}.bsp")).unwrap()).unwrap();
-            let world = CollisionWorld::build(&bsp, &[]);
-            for model in 1..world.model_count() {
-                world.set_model_linked(model, false);
+    mod uo {
+        use super::*;
+
+        /// The driver captures (`*-uo-tank.bin` on mp_cassino, `*-uo-jeep.bin`
+        /// on mp_peaks) replayed through the posed wheels over each map's own
+        /// ground, ten frames a snapshot: the driven vehicle throws its kind's
+        /// dust on the surface under it, the parked ones none, and every effect
+        /// the table names is in the paks. Needs `COD_DIR` at a UO install.
+        #[test]
+        fn the_uo_driver_captures_throw_dust_off_the_ground_they_cross() {
+            use crate::entities::{EntityVisual, resolve_visual};
+            use std::collections::{BTreeMap, BTreeSet};
+            use vcod_common::collision::CollisionWorld;
+            use vcod_common::net::flags::ET_VEHICLE_V22;
+            use vcod_common::net::protocol::PROTOCOL_V22;
+            use vcod_common::skeleton::{PoseBuffer, Skeleton};
+            use vcod_common::turretpose::angles_quat;
+            use vcod_common::vehiclepose::{self, VehicleFields};
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            for path in EFFECTS {
+                let text = fs
+                    .read(path)
+                    .unwrap_or_else(|| panic!("{path} not in the paks"));
+                crate::fx::efx::parse(&String::from_utf8_lossy(&text)).unwrap();
             }
-            let gs =
-                vcod_common::testing::fixture_gamestate(p, &format!("net/gamestate-{tag}.bin"));
-            let frames = vcod_common::testing::fixture_frames(
-                p,
-                &format!("net/gamestate-{tag}.bin"),
-                &format!("net/snapshots-{tag}.bin"),
-            );
-            let ridden = frames
-                .iter()
-                .map(|f| f.snapshot.ps.field_i32(p, "viewlocked_entNum"))
-                .find(|&n| n > 0)
-                .unwrap() as u32;
-            let mut skels: BTreeMap<String, Skeleton> = BTreeMap::new();
-            let mut trails = VehicleTrails::default();
-            let mut plays: BTreeMap<u32, Vec<TrailPlay>> = BTreeMap::new();
-            let mut materials = BTreeSet::new();
-            for pair in frames.windows(2) {
-                let (a, b) = (&pair[0].snapshot, &pair[1].snapshot);
-                for step in 0..10 {
-                    let f = step as f32 / 10.0;
-                    let mut wheels = Vec::new();
-                    for (&num, eb) in &b.entities {
-                        if eb.field_i32(p, "eType") != ET_VEHICLE_V22 {
-                            continue;
+            let p = &PROTOCOL_V22;
+            // mp_cassino's square is cobblestone (rock), mp_peaks' road snow.
+            for (tag, map, driven) in [
+                ("uo-tank", "mp_cassino", "fx/map_mp/mp_tanktread_rock.efx"),
+                ("uo-jeep", "mp_peaks", "fx/map_mp/mp_jeepwheel_snow.efx"),
+            ] {
+                let bsp = vcod_common::bsp::parse(&fs.read(&format!("maps/mp/{map}.bsp")).unwrap())
+                    .unwrap();
+                let world = CollisionWorld::build(&bsp, &[]);
+                for model in 1..world.model_count() {
+                    world.set_model_linked(model, false);
+                }
+                let gs =
+                    vcod_common::testing::fixture_gamestate(p, &format!("net/gamestate-{tag}.bin"));
+                let frames = vcod_common::testing::fixture_frames(
+                    p,
+                    &format!("net/gamestate-{tag}.bin"),
+                    &format!("net/snapshots-{tag}.bin"),
+                );
+                let ridden = frames
+                    .iter()
+                    .map(|f| f.snapshot.ps.field_i32(p, "viewlocked_entNum"))
+                    .find(|&n| n > 0)
+                    .unwrap() as u32;
+                let mut skels: BTreeMap<String, Skeleton> = BTreeMap::new();
+                let mut trails = VehicleTrails::default();
+                let mut plays: BTreeMap<u32, Vec<TrailPlay>> = BTreeMap::new();
+                let mut materials = BTreeSet::new();
+                for pair in frames.windows(2) {
+                    let (a, b) = (&pair[0].snapshot, &pair[1].snapshot);
+                    for step in 0..10 {
+                        let f = step as f32 / 10.0;
+                        let mut wheels = Vec::new();
+                        for (&num, eb) in &b.entities {
+                            if eb.field_i32(p, "eType") != ET_VEHICLE_V22 {
+                                continue;
+                            }
+                            let ea = a.entities.get(&num).unwrap_or(eb);
+                            let EntityVisual::Vehicle(model) =
+                                resolve_visual(eb, &BTreeMap::new(), &gs.configstrings, p)
+                            else {
+                                panic!("{tag}: vehicle {num} has no model");
+                            };
+                            let skel = skels.entry(model.clone()).or_insert_with(|| {
+                                Skeleton::build(&[&vcod_common::model::load(&fs, &model).unwrap()])
+                            });
+                            let pos = Vec3::from(ea.origin(p)).lerp(Vec3::from(eb.origin(p)), f);
+                            let (aa, ab) = (ea.angles(p), eb.angles(p));
+                            let ang = std::array::from_fn(|k| {
+                                let d = (ab[k] - aa[k] + 540.0).rem_euclid(360.0) - 180.0;
+                                aa[k] + d * f
+                            });
+                            let rot = angles_quat(ang);
+                            let pose = vehiclepose::lerp(
+                                &VehicleFields::read(ea, p),
+                                &VehicleFields::read(eb, p),
+                                f,
+                            );
+                            let mut bones = PoseBuffer::new(skel);
+                            vehiclepose::apply(&mut bones, skel, &pose);
+                            let worlds = bones.bone_worlds(skel);
+                            wheels.push(Wheels {
+                                entity: num,
+                                four_wheel: pose.kind == vehiclepose::KIND_FOUR_WHEEL,
+                                forward: rot * Vec3::X,
+                                up: rot * Vec3::Z,
+                                reach: eb.field_i32(p, "time2") as f32 / 1000.0,
+                                points: vehiclepose::wheel_points(skel, &worlds, (pos, rot)),
+                                collmap: Some((
+                                    eb.field_i32(p, "index") as usize,
+                                    pos,
+                                    Vec3::from(ang),
+                                )),
+                            });
                         }
-                        let ea = a.entities.get(&num).unwrap_or(eb);
-                        let EntityVisual::Vehicle(model) =
-                            resolve_visual(eb, &BTreeMap::new(), &gs.configstrings, p)
-                        else {
-                            panic!("{tag}: vehicle {num} has no model");
-                        };
-                        let skel = skels.entry(model.clone()).or_insert_with(|| {
-                            Skeleton::build(&[&vcod_common::model::load(&fs, &model).unwrap()])
-                        });
-                        let pos = Vec3::from(ea.origin(p)).lerp(Vec3::from(eb.origin(p)), f);
-                        let (aa, ab) = (ea.angles(p), eb.angles(p));
-                        let ang = std::array::from_fn(|k| {
-                            let d = (ab[k] - aa[k] + 540.0).rem_euclid(360.0) - 180.0;
-                            aa[k] + d * f
-                        });
-                        let rot = angles_quat(ang);
-                        let pose = vehiclepose::lerp(
-                            &VehicleFields::read(ea, p),
-                            &VehicleFields::read(eb, p),
-                            f,
-                        );
-                        let mut bones = PoseBuffer::new(skel);
-                        vehiclepose::apply(&mut bones, skel, &pose);
-                        let worlds = bones.bone_worlds(skel);
-                        wheels.push(Wheels {
-                            entity: num,
-                            four_wheel: pose.kind == vehiclepose::KIND_FOUR_WHEEL,
-                            forward: rot * Vec3::X,
-                            up: rot * Vec3::Z,
-                            reach: eb.field_i32(p, "time2") as f32 / 1000.0,
-                            points: vehiclepose::wheel_points(skel, &worlds, (pos, rot)),
-                            collmap: Some((
-                                eb.field_i32(p, "index") as usize,
-                                pos,
-                                Vec3::from(ang),
-                            )),
-                        });
-                    }
-                    place_collmaps(&world, &wheels);
-                    for play in trails.frame(true, &wheels, |n, s, e| {
-                        let t = wheel_trace(&world, n, s, e);
-                        (t.fraction < 1.0).then(|| {
-                            materials.insert(sound_material(t.surface_flags));
-                            t.surface_flags
-                        })
-                    }) {
-                        let num = wheels
-                            .iter()
-                            .find(|w| w.points.iter().flatten().any(|q| q.x == play.pos.x))
-                            .unwrap()
-                            .entity;
-                        plays.entry(num).or_default().push(play);
+                        place_collmaps(&world, &wheels);
+                        for play in trails.frame(true, &wheels, |n, s, e| {
+                            let t = wheel_trace(&world, n, s, e);
+                            (t.fraction < 1.0).then(|| {
+                                materials.insert(sound_material(t.surface_flags));
+                                t.surface_flags
+                            })
+                        }) {
+                            let num = wheels
+                                .iter()
+                                .find(|w| w.points.iter().flatten().any(|q| q.x == play.pos.x))
+                                .unwrap()
+                                .entity;
+                            plays.entry(num).or_default().push(play);
+                        }
                     }
                 }
-            }
-            let own = plays.remove(&ridden).unwrap_or_default();
-            assert!(
-                plays.is_empty(),
-                "{tag}: parked vehicles threw dust: {plays:?}"
-            );
-            // 191 and 179 plays at this writing
-            assert!(
-                own.len() >= 100,
-                "{tag}: {} plays over {materials:?}",
-                own.len()
-            );
-            for play in &own {
-                assert_eq!(play.path, driven, "{tag}");
+                let own = plays.remove(&ridden).unwrap_or_default();
                 assert!(
-                    play.dir.length() > 0.2 && play.dir.length() < 0.8,
-                    "{tag}: {play:?}"
+                    plays.is_empty(),
+                    "{tag}: parked vehicles threw dust: {plays:?}"
                 );
+                // 191 and 179 plays at this writing
+                assert!(
+                    own.len() >= 100,
+                    "{tag}: {} plays over {materials:?}",
+                    own.len()
+                );
+                for play in &own {
+                    assert_eq!(play.path, driven, "{tag}");
+                    assert!(
+                        play.dir.length() > 0.2 && play.dir.length() < 0.8,
+                        "{tag}: {play:?}"
+                    );
+                }
             }
         }
     }

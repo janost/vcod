@@ -521,7 +521,7 @@ impl Server {
         {
             self.print(&format!("{name} (guid {guid}) was kicked for cheating\n"));
             // 0x80890f5 stamps the game clock (0x83ccd84).
-            self.core.temp_bans.add(guid, self.core.sv_time_ms);
+            self.core.run.temp_bans.add(guid, self.core.sv_time_ms);
         }
     }
 
@@ -1854,7 +1854,7 @@ mod tests {
         let wan = SocketAddr::from((ip, 28960));
         let now = sv.core.sv_time_ms;
         let guid = guid_of(crate::engine::Lan::Cod1, wan);
-        sv.core.temp_bans.add(guid, now.wrapping_sub(300_000));
+        sv.core.run.temp_bans.add(guid, now.wrapping_sub(300_000));
         sv.handle_packet(wan, &oob("getchallenge"), t);
         let (_, cmd, rest) = reply(&mut sv);
         assert_eq!(
@@ -1864,8 +1864,8 @@ mod tests {
                 &b"\x15You are temporarily banned from this server"[..]
             )
         );
-        sv.core.temp_bans = crate::engine::bans::TempBans::default();
-        sv.core.temp_bans.add(guid, now.wrapping_sub(300_001));
+        sv.core.run.temp_bans = crate::engine::bans::TempBans::default();
+        sv.core.run.temp_bans.add(guid, now.wrapping_sub(300_001));
         sv.handle_packet(wan, &oob("getchallenge"), t);
         assert_eq!(reply(&mut sv).1, "challengeResponse");
         sv.set_cvar("sv_kickBanTime", "400");
