@@ -1,29 +1,10 @@
 //! CoD2 1.3's keys -> `UserCmd2` buttons, moves and weapon bytes, as
-//! `CL_CreateCmd` (Mac 0x189f0e) builds them: `CL_CmdButtons` (Mac
-//! 0x188ee2) for the held keys, `CL_KeyMove` (Mac 0x18996e) for the stance,
-//! the sight and the move keys, and the cgame's `cg_weaponSelect` (cg
-//! +0x2be50) and equipped offhand (cg +0x2be70) for the two weapon bytes
-//! (`CG_DrawActive`'s `CL_SetUserCmdValue`, Mac 0x1cefca). The keys come
-//! through vcod's console binds as [`Action`]s; CoD1's [`super::input`]
-//! is not involved.
+//! `CL_CreateCmd` (Mac 0x189f0e) builds them; every bit, handler and the
+//! weapon cycle: cod2-protocol.md 4.2. The keys come through vcod's console
+//! binds as [`Action`]s; CoD1's [`super::input`] is not involved.
 //!
-//! Every button bit, VERIFIED off `CL_CmdButtons`' `kb[]` offsets and the
-//! `IN_*` handlers `CL_InitInput` registers: `+attack` 0x1, `+melee` 0x4,
-//! `+activate` 0x8, `+reload` 0x10, `+usereload` 0x20, `+leanleft` 0x40,
-//! `+leanright` 0x80, `+binoculars` 0x4000, `+holdbreath` 0x8000, `+frag`
-//! 0x10000, `+smoke` 0x20000, `+melee_breath` both 0x4 and 0x8000. The
-//! jump 0x400 is `kb` 200, which `+gostand` and `+moveup` press only
-//! standing (`IN_GoStandDown`, `IN_UpDown`); held, either also sets 0x400
-//! for a noclip, UFO or spectator `pm_type`. A held `+prone` sends 0x100
-//! and a held `+movedown` 0x200, each with 0x2000; otherwise `cl_stance`
-//! (legacyHacks +8) 1 sends 0x200, 2 0x100. The stance binds move
-//! `cl_stance` as 1.1's do ([`super::input::stance_press`]). 0x1000
-//! (the sight) is `toggleads` XOR a held `+speed`; selecting another
-//! weapon clears the toggle (`CL_SetADS(0)` in `CG_SelectWeaponIndex`).
-//! The console or chat line adds 0x40000.
-//!
-//! Not modelled: `+stance`'s hold timer, the binoculars' sight, `CG_CycleWeap`'s ammo and alt-mode tests (the
-//! cycle here walks the two `weaponslots`) and the offhand switch command.
+//! Not modelled: `+stance`'s hold timer, the binoculars' sight, the weapon
+//! cycle's delay and flag tests and the offhand switch command.
 
 use vcod_cod2::net::PlayerState2;
 
