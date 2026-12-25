@@ -3,8 +3,7 @@
 How 1.7 carries, relays and shows voice: the two out-of-band packets, the
 server's relay rules, the client's codec, push to talk, the talker list,
 the scoreboard's icon, Eavesdrop and the mute list. vcod's server relay is
-`crates/server/src/cod4/voice.rs` over the rules CoD2 shares
-(`crates/server/src/voice.rs`), the wire `vcod_common::net::voice` (CoD4's
+the one CoD2 shares (`crates/server/src/voice.rs`), the wire `vcod_common::net::voice` (CoD4's
 rate in `vcod_cod4::net::voice`), the client `crates/client/src/voice.rs`.
 CoD2 1.3's voice, which 1.7 inherits, is cod2-voice.md.
 
@@ -43,8 +42,9 @@ Both directions ride out of band (`FF FF FF FF`), never the netchan.
   zombie (state 1), sets `lastPacketTime` to `svs.time` (0x8177a47), then
   calls `SV_PreGameUserVoice` (0x817bc58) for a state up to 3 and
   `SV_UserVoice` (0x817b95e) for an active client. INFERRED (the branches
-  at 0x8177a39..0x8177b26). vcod refreshes `lastPacketTime` only for a packet
-  from the slot's own port, and takes no new port (`Cod4Server::voice_packet`).
+  at 0x8177a39..0x8177b26). vcod takes a packet from the slot's own port
+  only, and no new port (`Engine::voice_packet`): anyone on the client's IP
+  who walks the qport could otherwise speak as him.
 - `SV_UserVoice` returns at once with `sv_voice` (dvar 0x13ed7c78) off,
   reads the count, then per packet a length byte, refuses one outside
   1..256 with `Received invalid voice packet of size %i from %s`
@@ -322,7 +322,7 @@ Each dvar's pointer is the register call's return (0x56c350), stored by
 
 ## 5. vcod
 
-- vcod-server relays as section 3 (`cod4/voice.rs`), its dvars registered
+- vcod-server relays as section 3 (`crates/server/src/voice.rs`), its dvars registered
   at the defaults above. The listener's facing for Eavesdrop is his
   playerstate's view angles; retail's `clientinfo.playerAngles` is the
   body's, the same yaw on a live player. INFERRED.

@@ -524,6 +524,17 @@ impl conn::ConnGame for Cod4Game {
     fn answers(e: &Cod4Server) -> bool {
         !e.game.killed
     }
+    fn voicer(e: &Cod4Server, slot: usize) -> Option<crate::voice::Voicer> {
+        let level = e.game.level.as_ref()?;
+        let ps = &level.players.get(slot)?.as_ref()?.ps;
+        let clients = &level.rt.host.cod4().clients;
+        Some(crate::voice::Voicer {
+            perks: clients.get(slot).map_or(0, |c| c.perks),
+            origin: vcod_cod4::ps_word!(3 "origin").map(|w| ps.word_f32(w)),
+            angles: vcod_cod4::ps_word!(3 "viewangles").map(|w| ps.word_f32(w)),
+            ..Default::default()
+        })
+    }
     /// `SV_GetChallenge`'s checks of the hex (0x816f13b), vcod's of the
     /// address beside it ([`oob::address_guid`]).
     fn ban_on(e: &mut Cod4Server, from: SocketAddr, guid: &str) -> Option<(&'static str, String)> {

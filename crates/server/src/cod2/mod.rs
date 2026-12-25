@@ -490,6 +490,12 @@ impl conn::ConnGame for Cod2Game {
             e.int("sv_privateClients").max(0) as usize
         }
     }
+    const VOICE_QPORT_SIGNED: bool = true;
+    fn voicer(e: &Cod2Server, slot: usize) -> Option<crate::voice::Voicer> {
+        let level = e.game.level.as_ref()?;
+        level.players.get(slot)?.as_ref()?;
+        Some(crate::voice::Voicer::default())
+    }
     /// `SV_AuthorizeIpPacket`'s checks at the `accept` (0x808da2a), on the
     /// stand-in guid ([`crate::engine::bans::guid_of`]).
     fn ban_on(e: &mut Cod2Server, from: SocketAddr, _: &str) -> Option<(&'static str, String)> {

@@ -112,6 +112,12 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     fn first_slot(_e: &Engine<Self>, _password: &str) -> usize {
         0
     }
+    /// CoD2 reads a voice packet's qport as a signed short, so a client on
+    /// 0x8000 or more is never heard (cod2-voice.md 3).
+    const VOICE_QPORT_SIGNED: bool = false;
+    /// `slot` as a voice listener where he stands in the level, the rest of
+    /// the row the caller's; `None` when he is not in it.
+    fn voicer(e: &Engine<Self>, slot: usize) -> Option<crate::voice::Voicer>;
     /// The ban on `from` or `guid`, the hex CoD4's challenge kept:
     /// `permanently` or `temporarily`, and the GUID as the log names it.
     fn ban_on(e: &mut Engine<Self>, from: SocketAddr, guid: &str)
