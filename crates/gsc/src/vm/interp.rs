@@ -606,9 +606,9 @@ impl Vm {
         }
     }
 
-    /// Runs the top frame until the outermost returns, suspends, or `budget` instructions are spent
-    /// (`Step::Running`). `frames` must not be empty. `thread_id` is `None` under `call_now`, which
-    /// drops endons; `notifies` takes what builtins queue, for the caller to apply.
+    /// Runs the top frame until the outermost returns, suspends, or `remaining` instructions are
+    /// spent (`Step::Running`). `frames` must not be empty. `thread_id` is `None` under `call_now`,
+    /// which drops endons; `notifies` takes what builtins queue, for the caller to apply.
     pub(crate) fn step_frames(
         &mut self,
         host: &mut dyn Host,
