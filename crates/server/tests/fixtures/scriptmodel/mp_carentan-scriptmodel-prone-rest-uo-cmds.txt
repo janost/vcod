@@ -1,6 +1,6 @@
-# Retail United Offensive 1.51b dedicated server, 2026-10-20: the recipe of
-# mp_carentan-scriptmodel-prone-rest-uo.txt with the target's own lines
-# kept, as mp_brecourt-scriptmodel-roll-uo-cmds.txt keeps them: the PROBE
+# Retail United Offensive 1.51b dedicated server, 2026-10-20:
+# client-probes/probe_scriptmodel's prone part on mp_carentan, the lines
+# kept as mp_brecourt-scriptmodel-roll-uo-cmds.txt keeps them: the PROBE
 # lines, the thrower's VEH missile lines, then the target client's FALL and
 # CMDS lines prefixed `target` (his spawn, his drop, the cmd times he sent)
 # and the thrower client's CMDS lines prefixed `thrower`. The first frag

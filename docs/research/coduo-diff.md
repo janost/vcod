@@ -3388,11 +3388,11 @@ carriers against the section 19 captures.
   - `tr+0x20` is the trace's `contents` (`G_RunMissile` reads the material
     bits 0x1f00000 off `tr+0x1c`, the surface flags), so 0x2000000 is
     `CONTENTS_BODY`: a frag off a player keeps a tenth (INFERRED).
-  - Retail UO 1.51b, `mp_carentan-scriptmodel-prone-rest-uo.txt`: a frag
+  - Retail UO 1.51b, `mp_carentan-scriptmodel-prone-rest-uo-cmds.txt`: a frag
     that strikes a prone player's back moves under 3 units a frame after
     it, strikes him again 8 units lower and slides off him to the floor
     (VERIFIED, live). Taking 0.4 off a player throws the frag 50 units up,
-    the trap `a_frag_strikes_a_prone_players_back_on_uo` holds.
+    the trap `a_frag_strikes_a_prone_players_back_like_retail_on_uo` holds.
   - The only store of the constant 0x2000000 into an entity's `r.contents`
     (`+0x120`) is `G_SetClientContents`'s; a script model gets it only
     through `setContents(int)` (0x696b9; 1.1d and 1.5b have the method too),
