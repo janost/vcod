@@ -2190,16 +2190,16 @@ impl Cod4Level {
             ));
         }
         rows.sort_by_key(|r| (r.0, r.1, r.2, r.3, r.4));
-        let mut body = String::new();
-        for &(connecting, _, score, deaths, slot, ping, kills, assists, icon) in &rows {
-            let ping = if connecting { -1 } else { ping };
-            body.push_str(&format!(
-                " {slot} {} {ping} {deaths} {icon} {kills} {assists}",
-                -score
-            ));
-        }
-        let [axis, allies] = self.rt.host.team_scores;
-        format!("b {} {axis} {allies} {limit}{body}", rows.len())
+        let rows = rows.into_iter().map(
+            |(connecting, _, score, deaths, slot, ping, kills, assists, icon)| {
+                let ping = if connecting { -1 } else { ping };
+                format!(
+                    " {slot} {} {ping} {deaths} {icon} {kills} {assists}",
+                    -score
+                )
+            },
+        );
+        crate::game::scoreboard::cod4_text(rows, self.rt.host.team_scores, limit)
     }
 
     /// A client's playerstate as its next snapshot carries it.

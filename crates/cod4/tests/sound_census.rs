@@ -11,7 +11,6 @@ use vcod_cod4::testing::cod4_install;
 use vcod_cod4::walk::{WalkOptions, walk};
 use vcod_cod4::zone::Zone;
 use vcod_common::asset_source::AssetSource;
-use vcod_common::pk3::Pk3Fs;
 
 fn zone(name: &str) -> Option<Assets> {
     let install = cod4_install()?;
@@ -37,7 +36,7 @@ fn mp_crash_aliases_all_name_a_playable_file() {
     for z in MP_ZONES {
         set.add(&zone(z).unwrap());
     }
-    let fs = Pk3Fs::open_iwd(&install.root().join("main"), None).unwrap();
+    let fs = install.open_iwds().unwrap();
     assert_eq!(set.channels.len(), 33);
     assert_eq!(set.channels[11].name, "body");
     assert_eq!(set.channels[24].name, "ambient");

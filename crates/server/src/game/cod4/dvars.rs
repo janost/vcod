@@ -6,7 +6,7 @@
 
 use crate::cvars::{Cvars, Domain, dvar_flag};
 
-const DVARS: &[(&str, &str, Domain, u16)] = &[
+pub(crate) const DVARS: &[(&str, &str, Domain, u16)] = &[
     ("jump_height", "39", Domain::Float(0.0, 1000.0), 0x180),
     ("jump_stepSize", "18", Domain::Float(0.0, 64.0), 0x180),
     ("jump_slowdownEnable", "1", Domain::Bool, 0x180),

@@ -220,9 +220,19 @@ called builtin without a handler; `LEFT_OUT` is empty. VERIFIED (the test).
   the player and the best other.
 - INFERRED: `kick(n)` queues `tempBanClient n` (`GScr_KickPlayer`);
   `detonate([attacker])` explodes a grenade on the next missile pass;
-  `damageConeTrace` / `sightConeTrace` count `CanDamage`'s five body
-  points in clear sight (non-client: origin only); `physicsTrace` /
-  `playerPhysicsTrace` stop a point or the player box at the map.
+  `physicsTrace` / `playerPhysicsTrace` stop a point or the player box at
+  the map.
+- `ent damageConeTrace(origin, passed)` and `sightConeTrace` return
+  `CanDamage` (0x80b1f60, called at 0x80c5cfc) of the receiver: inflictor
+  argument 1, `origin` argument 0, cone cosine 1.0, no cone direction, the
+  mask below (0x80c5cae..0x80c5d04). So the lines and the score are a
+  blast's (cod4-combat.md 13): script models, grenades and helicopters the
+  mask meets stop them, and a script model's or a grenade's contents
+  (0x2080, 0x2100) meet `damageConeTrace`'s 0x802011, not
+  `sightConeTrace`'s 0x801. With one argument the read of the second is a
+  script error (0x80c5cb5 tests the count for 0 only, 0x815fab4). VERIFIED
+  (the instructions). `_weapons.gsc` `claymoreDetonation` asks `player
+  damageConeTrace(self.origin, self) > 0`. VERIFIED (the rawfile).
 - Trace masks (loaded immediates): 0x802011 (`damageConeTrace`, 0x80c5d3a)
   and 0x801 (`sightConeTrace`, 0x80c5d28) into the body at 0x80c5c80;
   0x820011 (`physicsTrace` 0x80be7e0, `playerPhysicsTrace` 0x80c1e98, box
@@ -1159,7 +1169,10 @@ vcod, INFERRED (the code):
   collision (`cod4_trace::locational4`). A player's capsule reads surface
   flags 0, `default`; the surface 1.7's capsule arm copies from its trace
   work (0x811bbda, 0x811deea) is unread, and the probe prints none.
-- Sight, cone traces and `physicsTrace` meet a body as its link box.
+- Sight traces and `physicsTrace` meet a body as its link box.
+- The cone traces run a blast's lines (3.1); a receiver with no box of
+  vcod's (`entity_damage::blast_box`) is aimed at by a point's link box at
+  its origin.
 - `getTagOrigin` / `getTagAngles` on a playing body read its posed bone,
   attachments included (`G_DObjGetWorldTagPos`), placed at the body's
   origin and yaw at the call and its controls eased once a frame
@@ -3128,7 +3141,7 @@ Kept out, with no take and no stock data reaching them:
   6000 at 650; a `moveGravity` (1000, 0, 0) from z 5000 read x 800 z 4744
   at 850, x 950 z 4639 at 1000. VERIFIED (the log). vcod-server reads the
   same (`VmProfile::COD4.frame_waits`, gate
-  `vm::sched::tests::cod4_waits_count_whole_frames`).
+  `crates/gsc/tests/cod4_waits.rs`).
 - The airstrike times its bomb by these waits (`callStrike_bombEffect`'s
   `wait (bombTime - 1.0)`, 2.643 s: 53 frames, not 2643 ms). A frame late,
   the bomb opened 100 to 250 units past its mark and the bomblets'
@@ -3159,7 +3172,7 @@ Kept out, with no take and no stock data reaching them:
   call; `Scr_KillThread` on return drops the endons registered on it).
   INFERRED.
 - vcod: `VmProfile::COD4.endons_end_with_call`
-  (`Vm::set_endons_end_with_call`). An endon records the depth of the call
+  (`VmProfile::endons_end_with_call`). An endon records the depth of the call
   that ran it; a return drops its call's; a notify of one at depth `d > 1`
   truncates the parked thread to its caller, pushes `undefined` and makes
   it runnable; one in the thread's own body still ends the thread. A
@@ -4641,8 +4654,8 @@ takes it to 0 (a `PROBE players` line every 2 s from the same mod, one
 live. Trap: a shared array grows `level.players` two string keys, its
 `size` counts them, and `_spawnlogic::spawnPerFrameUpdate` (1555, `if (
 player.sessionstate != "playing" )`) reads an undefined player every frame:
-the `field access needs a struct or entity`, `cannot compare undefined
-against a value` and `cannot cast undefined to bool` flood. VERIFIED (the
+the `undefined is not an object`, `pair has unmatching types 'undefined'
+and 'string'` and `cannot cast undefined to bool` flood. VERIFIED (the
 regression tests below fail with exactly those three without the copy).
 
 vcod copies at the write, with a flag for the count (`Heap::share`,
@@ -4678,9 +4691,9 @@ errors, so the function returns its first `return` (here "self",
 `isSpeakerInRange`'s `true`) and the level keeps running. VERIFIED live.
 So on retail the freed speaker quietly silences the team's battle chatter.
 vcod-server does the same and logs each error, rate-limited (`dead entity
-is not an object`, `distanceSquared takes two vectors`, `< > <= >= need
-numbers`, `cannot cast undefined to bool`). VERIFIED (a server log). This
-`developer 0` pair-type error ran on where section 8's `koth` one ended
+is not an object`, `distanceSquared takes two vectors`, the
+ordering's unmatching pair, `cannot cast undefined to bool`). VERIFIED (a
+server log). This `developer 0` pair-type error ran on where section 8's `koth` one ended
 its level: that one fell inside the load, this one 7 s past it (8.1).
 VERIFIED (both consoles, 8.1's table).
 

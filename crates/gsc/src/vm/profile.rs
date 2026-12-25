@@ -38,27 +38,36 @@ pub struct VmProfile {
     pub dialect: Dialect,
     /// A vector prints with `g` formatting (`Interner::vectors_g`).
     pub vectors_g: bool,
-    /// One notify's waiters resume newest first ([`super::Vm::set_newest_waiter_first`]).
+    /// The waiter whose `waittill` parked last resumes first; else they
+    /// resume in start order. Live on mp_toujane (cod2-protocol.md 15.5).
     pub newest_waiter_first: bool,
-    /// An `endon` a nested spawn's notify fires ends the waiting thread
-    /// mid-step ([`super::Vm::set_kill_mid_step`]).
+    /// A thread an `endon` ends while it waits on a nested spawn runs no
+    /// further instruction (retail's stock tdm, cod2-protocol.md 16.6); else
+    /// it runs on to its next suspend (cod11-gsc-language.md section 10).
     pub kill_mid_step: bool,
-    /// `x = thread f()` takes the thread's value ([`super::Vm::set_thread_returns`]).
+    /// `x = thread f()` reads what `f` returned when it ran to its end
+    /// without suspending (live on 1.3, cod2-protocol.md 15.7), else
+    /// undefined (1.1 not measured).
     pub thread_returns: bool,
-    /// A `wait` counts whole server frames ([`super::Vm::set_frame_waits`]).
+    /// A `wait` counts whole server frames, its seconds times 20 rounded half
+    /// up, one at least but for `wait 0` (live on 1.7, cod4-gsc.md 4); else
+    /// milliseconds.
     pub frame_waits: bool,
-    /// A function's `endon`s end when it returns
-    /// ([`super::Vm::set_endons_end_with_call`]).
+    /// An `endon` belongs to the call that ran it: a return drops it, and its
+    /// notify ends that call alone, the caller running on (cod4-gsc.md 4.2);
+    /// else it ends the thread.
     pub endons_end_with_call: bool,
-    /// A bracket read on a struct reads undefined
-    /// ([`super::Vm::set_struct_index_reads_undefined`]).
+    /// A bracket read on a struct reads undefined instead of failing (live,
+    /// `probe_level_bracket_read`, cod11-gsc-language.md "Why: the compiler
+    /// types the bare globals").
     pub struct_index_reads_undefined: bool,
-    /// How `==` rounds the difference of two numbers ([`super::Vm::set_number_eq`]).
+    /// How `==`, `!=` and `waittillmatch` round the difference of two numbers
+    /// (live, `probe_eq_tol`).
     pub number_eq: NumberEq,
-    /// `!=` holds when the difference of two numbers is NaN, as
-    /// `!(a == b)` does ([`super::Vm::set_nan_ne`]).
+    /// `!=` holds when the difference of two numbers is NaN, as `!(a == b)`
+    /// does; else it is an ordered `|a - b| >= 1e-6` (live, `probe_nan`).
     pub nan_ne: bool,
-    /// A `switch` on a float, a vector or undefined ([`super::Vm::set_switch_other`]).
+    /// A `switch` on a float, a vector or undefined (live, `probe_switch`).
     pub switch_other: SwitchOther,
     /// The lowest int a `switch` takes; the highest is [`SWITCH_INDEX_MAX`].
     /// An int outside raises `switch index %d out of range`, and then goes as
@@ -133,16 +142,7 @@ impl VmProfile {
 impl super::Vm {
     /// Sets every rule `p` names. The dialect is the loader's, not the VM's.
     pub fn apply_profile(&mut self, p: &VmProfile) {
-        self.interner_mut().vectors_g = p.vectors_g;
-        self.set_newest_waiter_first(p.newest_waiter_first);
-        self.set_kill_mid_step(p.kill_mid_step);
-        self.set_thread_returns(p.thread_returns);
-        self.set_frame_waits(p.frame_waits);
-        self.set_endons_end_with_call(p.endons_end_with_call);
-        self.set_struct_index_reads_undefined(p.struct_index_reads_undefined);
-        self.set_number_eq(p.number_eq);
-        self.set_nan_ne(p.nan_ne);
-        self.set_switch_other(p.switch_other);
-        self.set_switch_index_min(p.switch_index_min);
+        self.interner.vectors_g = p.vectors_g;
+        self.rules = *p;
     }
 }

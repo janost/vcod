@@ -234,34 +234,31 @@ impl Cod4Hud {
     /// minimap image and the strings of its gametype scripts ride its own
     /// zone. True when it loaded.
     pub(crate) fn load_under(&mut self, main_dir: &Path, map: &str, at: &ServerPath) -> bool {
-        self.load_zones(main_dir, Some(map), at)
-    }
-
-    /// The front end's zones (`HudAssets::load_front`) under `fs_game`,
-    /// for the main menu (`cod4_front`); loaded again when `fs_game`
-    /// changes. True when it loaded.
-    pub(crate) fn load_front(&mut self, main_dir: &Path, fs_game: Option<&str>) -> bool {
-        self.load_zones(main_dir, None, &ServerPath::of_mod(fs_game))
-    }
-
-    /// `map`'s zones over the HUD's, or with none the front end's.
-    pub(super) fn load_zones(
-        &mut self,
-        main_dir: &Path,
-        map: Option<&str>,
-        at: &ServerPath,
-    ) -> bool {
         if self.loaded.is_some()
             && self.at.fs_game == at.fs_game
-            && self.zones_map.as_deref() == map
+            && self.zones_map.as_deref() == Some(map)
         {
             return false;
         }
-        self.zones_map = map.map(str::to_string);
-        self.load_with(main_dir, at, |i| match map {
-            Some(map) => HudAssets::load(i, map),
-            None => HudAssets::load_front(i),
-        })
+        self.zones_map = Some(map.to_string());
+        self.load_with(main_dir, at, |i| HudAssets::load(i, map))
+    }
+
+    /// The front end's zones (`HudAssets::load_front`) under `fs_game`,
+    /// for the main menu (`cod4_front`), and their sounds.
+    pub(crate) fn load_front(
+        &mut self,
+        main_dir: &Path,
+        fs_game: Option<&str>,
+    ) -> Option<vcod_cod4::sound::SoundSet> {
+        self.zones_map = None;
+        let mut sounds = None;
+        self.load_with(main_dir, &ServerPath::of_mod(fs_game), |i| {
+            let (assets, set) = HudAssets::load_front(i)?;
+            sounds = Some(set);
+            Ok(assets)
+        });
+        sounds
     }
 
     /// The stock HUD zones alone, no map's: what the connect screen draws

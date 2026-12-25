@@ -147,10 +147,10 @@ pub fn pack_cod4(
 /// Blocks along a row of the entity model lighting volume: its 256 texels
 /// across, as 1.7's (cod4-world.md 3.2).
 pub const COD4_VOLUME_ROW: u32 = 64;
-/// Rows of blocks in the entity volume: 1024 blocks, 1.7's
-/// `xmodelEntryLimit` for one client view (`maxClientViews << 10`).
-/// cod2_model.wgsl's `COD4_LOOKUP_SCALE` reads its height.
-pub const COD4_VOLUME_ROWS: u32 = 16;
+/// Rows of blocks in the entity volume: 8192 blocks, past 1.7's 1024
+/// (cod4-world.md 3.3), which mp_shipment's dynents overrun. A power of
+/// two, so [`cod4_block_base`] and `COD4_LOOKUP_SCALE` are exact.
+pub const COD4_VOLUME_ROWS: u32 = 128;
 /// The entity volume's blocks; the last is the view model's.
 pub const COD4_VOLUME_BLOCKS: u32 = COD4_VOLUME_ROW * COD4_VOLUME_ROWS;
 
@@ -223,7 +223,8 @@ mod tests {
         assert_eq!(set.ambient, [0.5, 0.5, 0.5, COD4_BLOCK]);
         assert_eq!(set.lights[0].pos, [0.0, 0.0, 1.0, 1.0]);
         // block 65: the second row's second block, its centre texel 6, 6
-        assert_eq!(set.lights[0].diffuse[1..], [3.0, 6.0 / 256.0, 6.0 / 64.0]);
+        let v = 6.0 / (4 * COD4_VOLUME_ROWS) as f32;
+        assert_eq!(set.lights[0].diffuse[1..], [3.0, 6.0 / 256.0, v]);
         let mut blocks = vec![[[0; 4]; 64]; 66];
         blocks[65] = block;
         let (rows, rgba) = cod4_volume_rows(&blocks);

@@ -14,6 +14,8 @@ use super::client::client_receiver;
 use super::entity::entity_receiver;
 use super::sound::sound_temp;
 use crate::game::cod4::Fx4;
+use crate::game::cod4::entity_damage::{BlastBox, blast_box};
+use crate::game::cod4::radius::{self, Blast4};
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
 use crate::game::temp_entity::{Scope, TempEntity};
@@ -465,24 +467,13 @@ fn get_team_radar(
     Ok(Value::Int(i32::from(host.cod4().team_radar[t])))
 }
 
-/// A trace through the level's world (`cod4_trace::trace4`: the clip
-/// map, the brush entities and, under a body mask, the bodies), `None`
-/// without a clip map.
-fn world_trace(
-    host: &GameHost,
-    s: Vec3,
-    e: Vec3,
-    mins: Vec3,
-    maxs: Vec3,
-    mask: u32,
-) -> Option<f32> {
-    super::cod4_trace::trace4(host, s, e, mins, maxs, 1023, mask).map(|t| t.fraction)
-}
-
+/// A trace from `a[0]` to `a[1]` through the level's world
+/// (`cod4_trace::trace4`), the end itself without a clip map.
 fn traced(host: &GameHost, a: &[Value], mins: Vec3, maxs: Vec3) -> Result<Value, ErrorKind> {
     const USAGE: &str = "takes a start and an end";
     let (s, e) = (vector(a.first(), USAGE)?, vector(a.get(1), USAGE)?);
-    let f = world_trace(host, s, e, mins, maxs, MASK_PHYSICS).unwrap_or(1.0);
+    let f = super::cod4_trace::trace4(host, s, e, mins, maxs, 1023, MASK_PHYSICS)
+        .map_or(1.0, |t| t.fraction);
     // `start + (end - start) f`, rounded once (0x80be813.., 0x80c1ecb..).
     Ok(Value::Vector(
         vcod_common::x87::lerp_stored(s, e, f).to_array(),
@@ -510,10 +501,9 @@ fn player_physics_trace(
     traced(host, a, PLAYER_MINS, PLAYER_MAXS)
 }
 
-/// `CanDamage` from `origin` to `ent`: a client's five points (the middle
-/// of the body and four 15 to the sides, half the eye's height up and
-/// down; `radius::body_share`'s), any other entity's origin; the
-/// share of them in clear sight, 0 / 1/3 / 2/3 / 1.
+/// `damageConeTrace` and `sightConeTrace` (0x80c5c80): `CanDamage`'s share
+/// of the receiver in clear sight of `origin`, the entity given after it
+/// passed.
 fn cone_trace(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -522,36 +512,32 @@ fn cone_trace(
     mask: u32,
 ) -> Result<Value, ErrorKind> {
     let id = entity_receiver(recv)?;
-    let from = vector(a.first(), "takes an origin")?;
-    let (origin, _) = place(host, cx, id);
-    let points: Vec<Vec3> = if let Some(slot) = ClientSlot::of_entity(&host.ents, id) {
-        let eye = Vec3::from(host.clients[slot.index()].aim.0);
-        let half = (eye.z - origin.z) * 0.5;
-        let mut fwd = from - origin;
-        fwd.z = 0.0;
-        let fwd = fwd.normalize_or_zero();
-        let right = Vec3::new(-fwd.y, fwd.x, 0.0);
-        let mid = (eye + origin) * 0.5;
-        vec![
-            mid,
-            mid + right * 15.0 + Vec3::Z * half,
-            mid + right * 15.0 - Vec3::Z * half,
-            mid - right * 15.0 + Vec3::Z * half,
-            mid - right * 15.0 - Vec3::Z * half,
-        ]
-    } else {
-        vec![origin]
+    let origin = vector(a.first(), "takes an origin")?;
+    let Some(&Value::Entity(inflictor)) = a.get(1) else {
+        return Err(ErrorKind::BadType("takes an entity to pass"));
     };
-    let hits = points
-        .iter()
-        .filter(|&&p| {
-            world_trace(host, from, p, Vec3::ZERO, Vec3::ZERO, mask).unwrap_or(1.0) == 1.0
-        })
-        .count();
-    let share = match (hits, points.len()) {
-        (0, _) => 0.0,
-        (h, n) if h == n || h > 3 => 1.0,
-        (h, _) => h as f32 / 3.0,
+    let blast = Blast4 {
+        origin,
+        inflictor: Some(inflictor),
+        inner: 0.0,
+        outer: 0.0,
+        radius: 0.0,
+        cone: radius::NO_CONE,
+        cone_dir: Vec3::ZERO,
+    };
+    let pass = [Some(id.0), Some(inflictor.0)];
+    let brushes = host.cod4().trace_brushes.clone();
+    let ps = ClientSlot::of_entity(&host.ents, id)
+        .and_then(|slot| radius::script_state(host, slot.index()));
+    let share = if let Some(ps) = ps {
+        let now = host.level_time_ms;
+        radius::body_share(host, cx, &brushes, &ps, now, &blast, mask, pass)
+    } else {
+        let target = blast_box(host, cx, id).unwrap_or_else(|| {
+            let (at, _) = place(host, cx, id);
+            BlastBox::linked(at, Vec3::ZERO, Vec3::ZERO)
+        });
+        radius::entity_share(host, cx, &brushes, &target, &blast, mask, pass)
     };
     Ok(Value::Float(share))
 }

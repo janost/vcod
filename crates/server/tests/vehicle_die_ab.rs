@@ -285,9 +285,7 @@ fn freeing_the_occupied_tank_trips_the_stock_rider_thread() {
     assert_eq!(r, o[..r.len().min(o.len())]);
     assert_eq!(
         aborts,
-        [
-            "maps/mp/_tankdrive_gmi::tank_death_player_damage:461: BadType(\"dead entity is not an object\")"
-        ]
+        ["maps/mp/_tankdrive_gmi::tank_death_player_damage:461: dead entity is not an object"]
     );
 }
 

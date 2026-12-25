@@ -375,6 +375,12 @@ impl crate::engine::GameModule for Cod2Game {
     fn gametype_exists(e: &Cod2Server, name: &str) -> bool {
         e.gametype_valid(name)
     }
+    fn level_script(e: &Cod2Server) -> Option<&crate::game::script::ScriptRuntime> {
+        e.game.level.as_ref().map(|l| &l.rt)
+    }
+    fn cvars(e: &Cod2Server) -> Option<&crate::cvars::Cvars> {
+        Some(e.game.cvars())
+    }
     fn rotation(e: &Cod2Server) -> &str {
         e.game.cvars().get("sv_mapRotation")
     }

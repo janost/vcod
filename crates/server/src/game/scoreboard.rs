@@ -38,8 +38,37 @@ pub struct Row {
 
 /// The rows' text stops at the first row that would take it past this
 /// many bytes, and `numRows` counts only the rows written: 1.1, 1.5, UO
-/// (cod11-hud-protocol.md 3), CoD2 (cod2-protocol.md 3.4) and CoD4 alike.
+/// (cod11-hud-protocol.md 3) and CoD2 (cod2-protocol.md 3.4) alike.
 const BOARD_BYTES: usize = 1024;
+/// What 1.7 keeps of a server command (cod4-hud.md 7.2).
+const COD4_COMMAND_BYTES: usize = 1023;
+
+/// The rows that fit `room` bytes whole, joined, and how many they are.
+fn rows_within(rows: impl IntoIterator<Item = String>, room: usize) -> (usize, String) {
+    let mut body = String::new();
+    let mut count = 0;
+    for row in rows {
+        if body.len() + row.len() > room {
+            break;
+        }
+        body.push_str(&row);
+        count += 1;
+    }
+    (count, body)
+}
+
+/// CoD4's `b <count> <axis> <allies> <limit>` and the `rows` the command
+/// holds whole. Retail counts the rows its own cut loses too, which its
+/// client reads as client 0 with zeros (cod4-hud.md 7.2).
+pub fn cod4_text(
+    rows: impl IntoIterator<Item = String>,
+    [axis, allies]: [i32; 2],
+    limit: i32,
+) -> String {
+    let head = |count: usize| format!("b {count} {axis} {allies} {limit}");
+    let (count, body) = rows_within(rows, COD4_COMMAND_BYTES - head(64).len());
+    head(count) + &body
+}
 
 /// `b <numRows> <axis> <allies>{ <client> <score> <ping> <time> <icon>}*`,
 /// one row per online client (`docs/research/cod11-hud-protocol.md` section
@@ -54,17 +83,11 @@ fn text_capped(mut rows: Vec<Row>, [axis, allies]: [i32; 2], cap: usize) -> Stri
     // order and glibc's `qsort` sorts them by `SortRanks` (hud protocol
     // doc, section 3).
     crate::game::item::msort(&mut rows, |a, b| sort_ranks(a, b) <= 0);
-    let mut body = String::new();
-    let mut count = 0;
-    for r in rows {
+    let rows = rows.iter().map(|r| {
         let ping = if r.connecting { -1 } else { r.ping.min(999) };
-        let row = format!(" {} {} {ping} {} {}", r.slot, r.score, r.deaths, r.icon);
-        if body.len() + row.len() > cap {
-            break;
-        }
-        body.push_str(&row);
-        count += 1;
-    }
+        format!(" {} {} {ping} {} {}", r.slot, r.score, r.deaths, r.icon)
+    });
+    let (count, body) = rows_within(rows, cap);
     format!("b {count} {axis} {allies}{body}")
 }
 
@@ -229,10 +252,10 @@ mod tests {
         assert_eq!(slots, ["5", "3", "4", "2", "1", "0"]);
     }
 
-    /// Every game's board stops at the row past 1024 bytes and counts the
-    /// rows it wrote (1.1 `game_mp_x86.dll` 0x2001d21c, CoD2 Mac 0x1a4f98).
+    /// Every game's board stops at its last whole row and counts the rows
+    /// it wrote (1.1 `game_mp_x86.dll` 0x2001d21c, CoD2 Mac 0x1a4f98).
     #[test]
-    fn a_board_stops_at_the_row_past_1024_bytes() {
+    fn a_board_stops_at_its_last_whole_row() {
         // Each row " <slot> 1000000000000 50 0 0" is 26 or 27 bytes.
         let rows = || {
             (0..64)
@@ -249,5 +272,16 @@ mod tests {
         assert_eq!(body.split(' ').count(), n * 5);
         // The rows kept are the full board's first `n`.
         assert!(full.splitn(5, ' ').nth(4).unwrap().starts_with(body));
+
+        let rows = (0..64).map(|s| format!(" {s} 12500 999 25 1 40 12"));
+        let command = cod4_text(rows, [7500, 7490], 7500);
+        let kept = &command[..command.len().min(1023)];
+        let args: Vec<String> = kept.split(' ').map(str::to_string).collect();
+        let board = vcod_cod4::hud::Scores::parse(&args);
+        assert!((30..64).contains(&board.rows.len()), "CoD4: {command}");
+        for (slot, r) in (0..).zip(&board.rows) {
+            let got = (r.client, r.score, r.kills, r.assists);
+            assert_eq!(got, (slot, 12500, 40, 12), "CoD4: a false row in {command}");
+        }
     }
 }

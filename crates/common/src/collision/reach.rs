@@ -149,7 +149,7 @@ impl CollisionWorld {
     /// partitions, patches) cover; empty for one with none.
     pub fn model_boxes(&self) -> Vec<Reach> {
         let mut boxes = vec![Reach::EMPTY; self.model_count()];
-        for &(prim, lo, hi) in &self.prims {
+        for &(prim, bounds) in &self.prims {
             let m = match prim {
                 Prim::Brush(b) => self.brushes[b as usize].model,
                 Prim::Terrain(p) => self.terrain_model[p as usize],
@@ -157,7 +157,10 @@ impl CollisionWorld {
                 _ => 0,
             } as usize;
             if let Some(b) = boxes.get_mut(m) {
-                *b = b.union(Reach { lo, hi });
+                *b = b.union(Reach {
+                    lo: bounds.lo.into(),
+                    hi: bounds.hi.into(),
+                });
             }
         }
         boxes

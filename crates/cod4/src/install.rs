@@ -169,6 +169,16 @@ impl Install {
             && self.zone_file(language, &name).is_some()
     }
 
+    /// The stock maps [`Self::has_mp_map`] finds.
+    pub fn mp_maps(&self, language: &str) -> Result<Vec<String>> {
+        let zones = self.zones(language)?;
+        let stems = zones.iter().filter_map(|p| p.file_stem()?.to_str());
+        Ok(stems
+            .filter(|n| self.has_mp_map(language, n))
+            .map(str::to_string)
+            .collect())
+    }
+
     /// [`Self::zone_file`]'s path, else the stock path (for the error).
     /// A name that is no plain zone name ([`is_zone_name`]) is refused.
     pub fn zone_path(&self, language: &str, name: &str) -> Result<PathBuf> {

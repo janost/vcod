@@ -220,8 +220,8 @@ fn objective_colour(tex: vec4<f32>, n: vec3<f32>, fwd: vec3<f32>, game_time: f32
 // block per lit model, R, G, B and the primary light's weight.
 
 // `lightingLookupScale` for the entity volume: 1.5 texels across, down and
-// deep (entity_material::COD4_VOLUME_ROWS, cod4-world.md 3.2).
-const COD4_LOOKUP_SCALE: vec3<f32> = vec3<f32>(1.5 / 256.0, 1.5 / 64.0, 0.375);
+// deep (entity_light::COD4_VOLUME_ROWS, cod4-world.md 3.2).
+const COD4_LOOKUP_SCALE: vec3<f32> = vec3<f32>(1.5 / 256.0, 1.5 / 512.0, 0.375);
 
 // The block read as `lp_*` reads it: one filtered fetch at the block's
 // centre plus `q` (in [-1, 1]) times the lookup scale.

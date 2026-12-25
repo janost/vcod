@@ -1196,7 +1196,7 @@ fn run() -> Result<()> {
             // 1.7's (cod4-handshake.md 11).
             let allow = shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
             let www = shell.cvar("cl_wwwDownload").is_none_or(|v| v != "0");
-            cod4_loading = Some(cod4_loading::Loader::start(cod4_loading::JoinArgs {
+            let join = cod4_loading::Loader::start(cod4_loading::JoinArgs {
                 addr,
                 server,
                 info: shell.userinfo(),
@@ -1208,7 +1208,8 @@ fn run() -> Result<()> {
                 allow_download: allow,
                 www_download: www,
                 max_packets: shell.cvar_f32("cl_maxpackets") as i32,
-            }));
+            });
+            cod4_loading = Some(join.with_hud(&args.game_dir));
             None
         }
         (None, None) => None,
@@ -1267,20 +1268,9 @@ fn run() -> Result<()> {
         && let Some(map) = map_arg.as_deref()
     {
         let Some(path) = fs.resolve_map(map) else {
-            let all = fs.find_maps();
-            let needle = map.to_lowercase();
-            let similar: Vec<String> = all
-                .iter()
-                .filter(|m| m.to_lowercase().contains(&needle))
-                .cloned()
-                .collect();
-            let suggestions = if similar.is_empty() { all } else { similar };
-            let hint = vcod_common::game_dir::uo_map_hint(&args.game_dir, &args.mod_dir)
-                .map_or(String::new(), |h| format!(" ({h})"));
-            bail!(
-                "map '{map}' not found{hint}; similar: {}",
-                suggestions.join(", ")
-            );
+            use vcod_common::game_dir::{no_such_map, uo_map_hint};
+            let hint = uo_map_hint(&args.game_dir, &args.mod_dir);
+            bail!(no_such_map(map, fs.find_maps(), hint));
         };
         let t0 = Instant::now();
         let data = fs
@@ -1336,12 +1326,7 @@ fn run() -> Result<()> {
         volume: shell.cvar_f32("mss_volume"),
         rate: audio::bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
     };
-    // CoD4's aliases come off its zones (`cod4_audio`) once the session
-    // runs; its search path has no `soundaliases/`.
-    let mut audio = match game {
-        Game::Cod4 => audio::AudioSystem::with_aliases(&fs, audio_opts, Default::default()),
-        _ => audio::AudioSystem::new(&fs, audio_opts),
-    };
+    let mut audio = audio::AudioSystem::new(&fs, audio_opts);
     if !audio.enabled() {
         println!("audio: silent (no output device, or --no-audio)");
     }
@@ -1475,7 +1460,7 @@ fn run() -> Result<()> {
             )),
             (false, None) => session::Session::Cod1,
         },
-        ..App::new(&args, game, fs, shell, config, audio)
+        ..App::new(&args, fs, shell, config, audio)
     };
     // A CoD2 `--connect` runs the handshake and its downloads beside the
     // window, as the console's `connect` does, under the connect screen.
@@ -1616,7 +1601,7 @@ fn image_gamma(
 ) -> Option<[u8; 256]> {
     let scale = match game {
         vcod_common::game::Game::Cod1 => shell.cvar_f32("r_intensity"),
-        _ => 1.0,
+        vcod_common::game::Game::Cod2 | vcod_common::game::Game::Cod4 => 1.0,
     };
     gamma::texture_table(scale, ignore_hw.then(|| gamma_cvar(shell)))
 }
@@ -2184,11 +2169,11 @@ fn restart_ui(
 /// The front end off `fs`, with the favourites file and the Mods menu's
 /// directory listing under `game_dir`.
 fn new_ui(fs: &Pk3Fs, game_dir: &std::path::Path, mod_dir: &str, language: &str) -> frontend::Ui {
+    use vcod_common::game::Game;
     use vcod_common::net::server_cache::Layout;
     // Each game's own cache file and shape (cod11-front-end.md 8).
     let layout = match fs.game() {
-        vcod_common::game::Game::Cod2 => Layout::Cod2,
-        _ => match vcod_common::net::protocol::install_protocol(fs)
+        Game::Cod1 => match vcod_common::net::protocol::install_protocol(fs)
             .transport
             .version
         {
@@ -2196,10 +2181,12 @@ fn new_ui(fs: &Pk3Fs, game_dir: &std::path::Path, mod_dir: &str, language: &str)
             22 => Layout::Uo,
             _ => Layout::Cod11,
         },
+        Game::Cod2 => Layout::Cod2,
+        Game::Cod4 => return frontend::Ui::without_menus(fs),
     };
     let mut ui = frontend::Ui::new(fs, language)
         .with_server_cache(game_dir.join(layout.file_name()), layout);
-    if fs.game() == vcod_common::game::Game::Cod2 {
+    if fs.game() == Game::Cod2 {
         ui.set_profiles_dir(game_dir.join(mod_dir).join("players"));
     }
     // `--vanilla` loads no mod, so the Mods menu lists none.
@@ -2251,10 +2238,11 @@ fn reopen_fs(
     fx: &mut fx::sim::FxSystem,
     quick_chat: &mut quick_chat::QuickChat,
 ) -> Result<()> {
-    let cod2 = fs.game() == vcod_common::game::Game::Cod2;
-    let new = match cod2 {
-        true => Pk3Fs::open_iwd(base, game)?,
-        false => Pk3Fs::open_search(base, game, pure, fs.vanilla())?,
+    use vcod_common::game::Game;
+    let new = match fs.game() {
+        Game::Cod1 => Pk3Fs::open_search(base, game, pure, fs.vanilla())?,
+        Game::Cod2 => Pk3Fs::open_iwd(base, game)?,
+        Game::Cod4 => Pk3Fs::open_iwd_layers(base, &Vec::from_iter(game.map(Into::into)))?,
     };
     new.keep_fake_checksum(fs);
     *fs = new;
@@ -2265,7 +2253,7 @@ fn reopen_fs(
                 log::warn!("hud: {e}, keeping the fonts already loaded");
             }
         }
-        None if !cod2 => *hud = hud::Hud::new(fs).ok(),
+        None if fs.game() == Game::Cod1 => *hud = hud::Hud::new(fs).ok(),
         None => {}
     }
     audio.reopen(fs);
@@ -2531,9 +2519,6 @@ fn walk_mode(
 struct App {
     title: String,
     world: Option<World>,
-    /// The install's game. A CoD4 search path is an iwd one, whose
-    /// `Pk3Fs::game` reads CoD2, so a CoD4 check reads this.
-    game: vcod_common::game::Game,
     fs: Pk3Fs,
     /// Where downloads land and the pk3 path reopens from.
     game_dir: std::path::PathBuf,
@@ -2689,14 +2674,12 @@ impl App {
     /// command line starts.
     fn new(
         args: &Args,
-        game: vcod_common::game::Game,
         fs: Pk3Fs,
         shell: console::shell::Shell,
         config: config_file::ConfigFile,
         audio: audio::AudioSystem,
     ) -> App {
-        use vcod_common::game::Game;
-        let console = if game == Game::Cod4 {
+        let console = if fs.game() == vcod_common::game::Game::Cod4 {
             let font = fs.dirs().first().and_then(|d| cod4_hud::console_font(d));
             if font.is_none() {
                 log::warn!("console: the zones lack fonts/consoleFont, drawing no text");
@@ -2707,15 +2690,11 @@ impl App {
         };
         let language = shell.cvar("cl_language").unwrap_or("").to_string();
         // Retail keeps the favourites beside CoDMP.exe; vcod shares the file.
-        let ui = match game {
-            Game::Cod4 => frontend::Ui::without_menus(&fs),
-            _ => new_ui(&fs, &args.game_dir, &args.mod_dir, &language),
-        };
+        let ui = new_ui(&fs, &args.game_dir, &args.mod_dir, &language);
         let localized = vcod_common::localize::Localized::load(&fs, "english");
         App {
             title: version_tag(),
             world: None,
-            game,
             fs,
             game_dir: args.game_dir.clone(),
             mod_dir: args.mod_dir.clone(),
@@ -3461,15 +3440,11 @@ impl App {
                     }
                     _ => console::log::print("Not recording a demo."),
                 },
-                Effect::Demo { name, timedemo } => {
-                    if self.game == vcod_common::game::Game::Cod4 {
-                        self.play_cod4_demo(&name, timedemo);
-                    } else if self.fs.game() == vcod_common::game::Game::Cod2 {
-                        self.play_cod2_demo(&name, timedemo);
-                    } else {
-                        self.play_demo(&name);
-                    }
-                }
+                Effect::Demo { name, timedemo } => match self.fs.game() {
+                    vcod_common::game::Game::Cod1 => self.play_demo(&name),
+                    vcod_common::game::Game::Cod2 => self.play_cod2_demo(&name, timedemo),
+                    vcod_common::game::Game::Cod4 => self.play_cod4_demo(&name, timedemo),
+                },
                 // A CoD4 session's `disconnect` (Leave Game's Yes) leaves
                 // the server for the main menu.
                 Effect::Disconnect if matches!(self.session, session::Session::Cod4(_)) => {
@@ -3812,7 +3787,7 @@ impl App {
     /// vcod reloads by rebuilding the renderer, as a `vid_restart` that
     /// moved an image setting does.
     fn apply_picmip(&mut self, event_loop: &ActiveEventLoop) {
-        if self.game != vcod_common::game::Game::Cod4 {
+        if self.fs.game() != vcod_common::game::Game::Cod4 {
             return;
         }
         self.shell.cod4_set_picmip();
@@ -3847,7 +3822,7 @@ impl App {
     /// UO's filters the level.
     fn texture_settings(&self) -> texture_settings::TextureSettings {
         let mut t = texture_cvars(&self.shell, self.textures.filter);
-        let cod1 = self.game == vcod_common::game::Game::Cod1;
+        let cod1 = self.fs.game() == vcod_common::game::Game::Cod1;
         t.refuse_bad_levels = cod1 && !net::protocol::install_protocol(&self.fs).is_uo();
         // 0x4ebf20 reads its integer (0x4ec256)
         t.color_mips = cod1 && self.shell.cvar_f32("r_colorMipLevels") as i32 != 0;
@@ -4216,17 +4191,13 @@ impl App {
         {
             self.stop_joined_server();
         }
-        // A CoD4 install's search path reads as CoD2's (`iw_*.iwd`); its
-        // session says which it is.
-        if matches!(
-            self.session,
-            session::Session::Cod4(_) | session::Session::Cod4Menu(_)
-        ) {
-            let password = self.shell.cvar("password").unwrap_or("").to_string();
-            return self.connect_cod4(addr, password);
-        }
-        if self.fs.game() == vcod_common::game::Game::Cod2 {
-            return self.connect_cod2(addr);
+        match self.fs.game() {
+            vcod_common::game::Game::Cod1 => {}
+            vcod_common::game::Game::Cod2 => return self.connect_cod2(addr),
+            vcod_common::game::Game::Cod4 => {
+                let password = self.shell.cvar("password").unwrap_or("").to_string();
+                return self.connect_cod4(addr, password);
+            }
         }
         let install = net::protocol::install_protocol(&self.fs);
         let mut net = match net::NetClient::connect_from(&to.to_string(), install) {
@@ -4299,7 +4270,7 @@ impl App {
             // A menu script or an exec cut short leaves its count of
             // nested ones up, which would refuse the error popup.
             self.ui.close_all();
-            if self.game != vcod_common::game::Game::Cod4 {
+            if self.fs.game() != vcod_common::game::Game::Cod4 {
                 restart_ui(
                     &mut self.ui,
                     &mut self.shell,
@@ -4375,11 +4346,7 @@ impl App {
         }
         self.unload_world();
         // CoD4's search path is its own (`cod4_front::leave_cod4`).
-        let cod4 = matches!(
-            self.session,
-            session::Session::Cod4(_) | session::Session::Cod4Menu(_)
-        );
-        if !cod4 {
+        if self.fs.game() != vcod_common::game::Game::Cod4 {
             self.leave_fs_game();
         }
         self.mode = Mode::Idle;
@@ -4407,7 +4374,7 @@ impl App {
             None => 1.0,
         };
         let f = screenshot::avidemo(
-            self.game,
+            self.fs.game(),
             net::protocol::install_protocol(&self.fs).is_uo(),
             frames,
             timescale,
@@ -4870,7 +4837,7 @@ impl App {
     /// CoDMP.exe's with no game: the main menu, or the console over it.
     fn cod1_front_end(&self) -> bool {
         matches!(self.mode, Mode::Idle)
-            && self.game == vcod_common::game::Game::Cod1
+            && self.fs.game() == vcod_common::game::Game::Cod1
             && self.cod4_loading.is_none()
     }
 
@@ -5552,12 +5519,12 @@ mod tests {
     }
 
     /// An app over an empty search path: no window, no renderer, no menus.
-    fn bare_app(game: vcod_common::game::Game) -> App {
-        bare_app_on(game, Pk3Fs::empty())
+    pub(crate) fn bare_app(game: vcod_common::game::Game) -> App {
+        bare_app_on(Pk3Fs::empty_of(game))
     }
 
     /// [`bare_app`] over `fs`.
-    pub(crate) fn bare_app_on(game: vcod_common::game::Game, fs: Pk3Fs) -> App {
+    pub(crate) fn bare_app_on(fs: Pk3Fs) -> App {
         // A folder that is not there: nothing of it is read or written.
         let dir = std::path::Path::new("/nonexistent/vcod-test");
         let args = Args::parse_from(["vcod".as_ref(), "--game-dir".as_ref(), dir.as_os_str()]);
@@ -5566,15 +5533,10 @@ mod tests {
             volume: 1.0,
             rate: 0,
         };
-        let audio = match game {
-            vcod_common::game::Game::Cod4 => {
-                audio::AudioSystem::with_aliases(&fs, opts, Default::default())
-            }
-            _ => audio::AudioSystem::new(&fs, opts),
-        };
+        let audio = audio::AudioSystem::new(&fs, opts);
         let shell = console::shell::Shell::new();
         let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
-        App::new(&args, game, fs, shell, config, audio)
+        App::new(&args, fs, shell, config, audio)
     }
 
     /// The quit writes the config and says `disconnect` once, however often
@@ -5869,7 +5831,7 @@ mod tests {
             return;
         };
         let (game, _server) = app_in_game();
-        let mut app = bare_app_on(vcod_common::game::Game::Cod1, fs);
+        let mut app = bare_app_on(fs);
         app.mode = game.mode;
         assert!(contained(&mut app, |app| {
             app.ui.cut_short();

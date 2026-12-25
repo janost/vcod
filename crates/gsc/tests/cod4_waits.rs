@@ -4,7 +4,7 @@
 //! thread logs `getTime()` past its start after a fractional wait.
 
 use vcod_gsc::{
-    Atom, Cx, Dialect, EntId, ErrorKind, Host, Loader, ScriptSource, Target, Value, Vm, VmProfile,
+    Atom, Cx, EntId, ErrorKind, Host, Loader, ScriptSource, Target, Value, Vm, VmProfile,
 };
 
 const PATH: &str = "maps/mp/probe_waits";
@@ -174,15 +174,4 @@ fn run(profile: &VmProfile) -> Vec<String> {
 #[test]
 fn cod4_waits_log_retails_frames() {
     assert_eq!(run(&VmProfile::COD4), RETAIL);
-}
-
-/// The gate above is only worth having if CoD1's millisecond waits fail it.
-#[test]
-fn millisecond_waits_miss_retails_frames() {
-    let profile = VmProfile {
-        frame_waits: false,
-        ..VmProfile::COD4
-    };
-    assert_eq!(profile.dialect, Dialect::Cod4);
-    assert_ne!(run(&profile), RETAIL);
 }

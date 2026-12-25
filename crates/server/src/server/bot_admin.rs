@@ -491,7 +491,7 @@ impl AdminHost for Server {
         }
     }
 
-    /// Starts from `--bots-shoot` and the default level, and forgets the
+    /// Starts from `--bots-peaceful` and the default level, and forgets the
     /// pins, levels and landings of bots gone since the last pass.
     fn apply_settings(&mut self, s: Settings) {
         if s.shoot != self.game.module.bot_admin.shoot {

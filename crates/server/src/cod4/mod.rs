@@ -408,6 +408,12 @@ impl crate::engine::GameModule for Cod4Game {
     fn gametype_exists(e: &Cod4Server, name: &str) -> bool {
         (e.game.zones4.as_ref()).is_none_or(|z| e.gametype_valid(z, name))
     }
+    fn level_script(e: &Cod4Server) -> Option<&crate::game::script::ScriptRuntime> {
+        e.game.level.as_ref().map(|l| &l.rt)
+    }
+    fn cvars(e: &Cod4Server) -> Option<&crate::cvars::Cvars> {
+        Some(e.game.cvars())
+    }
     fn rotation(e: &Cod4Server) -> &str {
         e.game.cvars().get("sv_mapRotation")
     }
@@ -765,11 +771,8 @@ impl Cod4Server {
         let lang = "english";
         if self.game.common.is_empty() {
             let mod_zone = install.mod_zone().map(|_| "mod");
-            for name in COMMON_ZONES.into_iter().chain(mod_zone) {
-                let path = install.zone_path(lang, name)?;
-                let zone = vcod_cod4::walk::walk_file(&path, Default::default())?;
-                self.game.common.push(zone.assets);
-            }
+            let zones: Vec<&str> = COMMON_ZONES.into_iter().chain(mod_zone).collect();
+            self.game.common = vcod_cod4::walk::walk_zones(install, &zones, |_| false)?;
         }
         let mut zones = self.game.common.clone();
         let (map, walked) = match zone {

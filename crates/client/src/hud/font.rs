@@ -142,7 +142,7 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
 }
 
 pub fn load_font(fs: &dyn AssetSource, size: u32) -> Result<Font, String> {
-    if fs.game() == vcod_common::game::Game::Cod2 {
+    if fs.game().uses_iwds() {
         return load_cod2_font(fs, size);
     }
     let name = format!("fonts/fontImage_{size}.dat");
@@ -425,7 +425,7 @@ pub fn trap_height(font: &Font, scale: f32) -> f32 {
 
 /// Names decode as latin-1 (`ClientState::name`), so every byte has its own
 /// record; anything above 0xFF becomes `?`.
-fn glyph_index(c: char) -> usize {
+pub(crate) fn glyph_index(c: char) -> usize {
     let cp = c as u32;
     if cp <= 0xFF {
         cp as usize

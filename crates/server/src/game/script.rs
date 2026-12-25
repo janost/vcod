@@ -583,6 +583,11 @@ impl ScriptRuntime {
         )
     }
 
+    /// Whether a loaded script holds `name` as a string, in any case.
+    pub fn names(&self, name: &str) -> bool {
+        self.vm.interner().get_folded(name).is_some()
+    }
+
     /// The `stringUsage` console command's report (`crate::game::usage`).
     pub fn string_usage(&self) -> String {
         crate::game::usage::string_usage(&self.vm.string_lengths())
@@ -596,7 +601,7 @@ impl ScriptRuntime {
     }
 
     /// Every thread that has died of an error since map load, rendered
-    /// `file::func:line: Kind`. The bootstrap starts its threads with
+    /// `file::func:line: text`. The bootstrap starts its threads with
     /// `Vm::start_thread`, whose signature has no error channel, so this is
     /// the only way a caller sees an aborted bootstrap thread; `run_frame`
     /// logs the errors from its own pass and they land here too.

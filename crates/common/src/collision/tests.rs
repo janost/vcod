@@ -724,7 +724,7 @@ fn brute_trace(world: &CollisionWorld, start: Vec3, end: Vec3, mins: Vec3, maxs:
     let capsule = Capsule::of(mins, maxs);
     let sweep = capsule_sweep(start, end, mins, maxs);
     for brushes in [true, false] {
-        for (prim, _, _) in &world.prims {
+        for (prim, _) in &world.prims {
             if trace.fraction <= 0.0 || brushes != matches!(prim, Prim::Brush(_)) {
                 continue;
             }
@@ -743,7 +743,8 @@ fn brute_trace(world: &CollisionWorld, start: Vec3, end: Vec3, mins: Vec3, maxs:
                     );
                 }
                 Prim::Terrain(i) => {
-                    world.clip_terrain(i, start, end, mins, maxs, capsule, u32::MAX, &mut trace);
+                    let sw = TraceInput::new(start, end, mins, maxs, capsule, u32::MAX);
+                    world.clip_terrain(i, &sw, &mut trace);
                 }
                 Prim::Tri(_) => unreachable!(),
                 Prim::Patch(i) => {
@@ -961,23 +962,12 @@ fn leaf_order_trace(
         Capsule::of(mins, maxs)
     };
     let sweep = TraceInput {
-        start,
-        end,
-        mins,
-        maxs,
-        capsule,
-        mask: MASK_PLAYERSOLID,
-        skip: None,
-        world_only: false,
         boxed,
-        sphere: capsule.offset,
-        sight: false,
+        ..TraceInput::new(start, end, mins, maxs, capsule, MASK_PLAYERSOLID)
     };
     let mut trace = Trace::clear(end);
     world.clip_leaf_walk(world.leaf_walk.as_ref().unwrap(), &sweep, &mut trace);
-    let mut rest = Walk::new(sweep, false, true);
-    world.trace_node(0, &mut rest, true, &mut trace);
-    world.trace_node(0, &mut rest, false, &mut trace);
+    world.trace_world(&mut Walk::new(sweep, true), &mut trace);
     trace
 }
 
@@ -1152,7 +1142,8 @@ fn leaf_order_census() {
                 (maxs - mid).to_array(),
                 false,
                 1.0,
-                |leaf, _| {
+                |_| crate::bounds::Bounds::ALL,
+                |leaf, _, _| {
                     open |= bsp.leafs[leaf as usize].cluster >= 0;
                     1.0
                 },
@@ -1789,7 +1780,7 @@ fn point_contents_matches_a_scan_of_every_brush() {
         world
             .prims
             .iter()
-            .filter_map(|(prim, _, _)| match prim {
+            .filter_map(|(prim, _)| match prim {
                 Prim::Brush(b) => Some(&world.brushes[*b as usize]),
                 _ => None,
             })
@@ -1799,7 +1790,8 @@ fn point_contents_matches_a_scan_of_every_brush() {
             })
     };
     let mut hits = 0;
-    for &(_, lo, hi) in world.prims.iter().step_by(7) {
+    for (_, b) in world.prims.iter().step_by(7) {
+        let (lo, hi) = (Vec3::from(b.lo), Vec3::from(b.hi));
         for p in [(lo + hi) * 0.5, lo, hi, hi + Vec3::ONE] {
             let want = scan(p);
             hits += usize::from(want != 0);

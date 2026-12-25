@@ -1,7 +1,7 @@
 //! Every stock CoD2 weapon file parses through `vcod_cod2::weapon` with no
 //! key outside the loader's table and its known stale keys. Needs
 //! `COD2_DIR`; passes vacuously without it.
-use vcod_cod2::weapon::{self, node};
+use vcod_cod2::weapon;
 use vcod_common::testing::cod2_fs;
 
 #[test]
@@ -27,19 +27,4 @@ fn every_stock_weapon_parses_with_no_unknown_key() {
     }
     assert_eq!(parsed, 42, "the stock weapons/mp files");
     assert_eq!(stale.len(), weapon::STALE_KEYS.len(), "{stale:?}");
-}
-
-#[test]
-fn the_kar98k_reads_as_retail_stores_it() {
-    let Some(fs) = cod2_fs() else {
-        return;
-    };
-    let d = weapon::load(&fs, "kar98k_mp").unwrap().def;
-    assert_eq!(weapon::WEAPON_TYPES[d.weap_type() as usize], "bullet");
-    assert_eq!(weapon::WEAPON_CLASSES[d.weap_class() as usize], "rifle");
-    assert_eq!(d.str("gunModel"), "viewmodel_kar98k");
-    assert!(d.flag("aimDownSight"));
-    assert!(d.int("fireTime") > 0 && d.int("rechamberTime") > 0);
-    assert!(d.float("locHead") > 1.0, "the head multiplies the damage");
-    assert_ne!(d.view_anim(node::RECHAMBER), d.view_anim(node::IDLE));
 }

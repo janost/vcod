@@ -89,6 +89,14 @@ impl Session {
         matches!(self, Session::Cod4Menu(f) if f.active())
     }
 
+    /// The CoD4 front end's zones, once loaded.
+    pub(crate) fn cod4_front_hud(&self) -> Option<&crate::cod4_hud::Cod4Hud> {
+        match self {
+            Session::Cod4Menu(f) => f.loaded_hud(),
+            Session::Cod1 | Session::Cod2(_) | Session::Cod4(_) => None,
+        }
+    }
+
     /// The CoD4 front end's quads on a `size` window.
     pub(crate) fn cod4_front_quads(&self, size: (f32, f32)) -> Vec<hud::HudQuad> {
         match self {

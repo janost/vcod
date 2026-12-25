@@ -68,8 +68,8 @@ pub enum AssetKind {
     Cod2Map,
 }
 
-/// A game's asset storage. [`Pk3Fs`] is the path-based one: CoD1's pk3s
-/// and CoD2's iwds. Shared across threads: the parallel loaders
+/// A game's asset storage. [`Pk3Fs`] is the path-based one: CoD1's pk3s,
+/// CoD2's and CoD4's iwds. Shared across threads: the parallel loaders
 /// ([`crate::laps::par_map`]) read through one source on every core.
 pub trait AssetSource: Send + Sync {
     /// The game whose assets these are; an [`Asset`] picks its path by it.
