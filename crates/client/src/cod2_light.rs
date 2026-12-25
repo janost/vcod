@@ -1,12 +1,6 @@
-//! CoD2 model lighting off the map's light grid (docs/research/
-//! cod2-materials.md 9.2): an entity's grid sample packed into the light
-//! set `dynamic_model.wgsl` reads, whose probe arm weights the eight corner
-//! colours by the normal as the `lightprobe` techniques do and adds the
-//! sun, and a static model's sample cached per model. An entity's probe
-//! stage evaluates it per pixel at its normal mapped normal with the sun's
-//! specular (cod2_model.wgsl), a static model's `lprobe_smc*` stage the
-//! same off the cache (cod2_world.wgsl's `fs_smodel`); the other static
-//! model sets (`ambient_*`, an additive pass) bake it per vertex.
+//! CoD2 model lighting off the map's light grid (docs/research/cod2-materials.md 9.2): an entity's
+//! grid sample packed into the light set the shaders read, and a static model's sample cached per
+//! model (cod2_world.wgsl's `fs_smodel`) or baked per vertex.
 
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
@@ -24,14 +18,9 @@ use crate::entity_light::{GpuLight, GpuLightSet};
 /// `LightSet.ambient.w` of a probe set: the shader's probe arm.
 pub const PROBE_SET: f32 = -1.0;
 
-/// The light set of an entity lit by `s`, its colours and the sun's
-/// already times `identity_light` as the scene target holds them:
-/// `ambient` the sun's colour times its visibility (`lightColor0` and its
-/// alpha) with w [`PROBE_SET`]; light 0's five vectors and light 1's `pos`
-/// `lightGridColorsR0`, `R1`, `G0`, `G1`, `B0`, `B1`; light 1's `diffuse`
-/// the unit vector toward the sun (`lightPosition0`), its `ambient` the
-/// sun's specular colour (`lightSpecular0`, the colour times
-/// `r_specularColorScale` 1) with w the visibility (cod2_model.wgsl).
+/// Colours already times `identity_light`. `ambient` is the sun by its visibility, w [`PROBE_SET`];
+/// light 0's vectors and light 1's `pos` are `lightGridColorsR0`, `R1`, `G0`, `G1`, `B0`, `B1`;
+/// light 1's `diffuse` points at the sun, its `ambient` is the sun's specular, w the visibility.
 pub fn probe_set(s: &GridSample, sun: &SunLight, identity_light: f32) -> GpuLightSet {
     let k = identity_light;
     let half =
@@ -72,8 +61,7 @@ impl Cod2Lighting {
         Self::with_clip(bsp, CollisionWorld::build(bsp, &[]))
     }
 
-    /// [`Self::new`] over `clip`, `bsp`'s world built already
-    /// (`CollisionWorld::build(bsp, &[])`).
+    /// `clip` is `bsp`'s world built already (`CollisionWorld::build(bsp, &[])`).
     pub fn with_clip(bsp: &MapWorld, clip: CollisionWorld) -> Option<Self> {
         let grid = bsp.light_grid.clone()?;
         Some(Cod2Lighting {
@@ -88,27 +76,21 @@ impl Cod2Lighting {
         &self.sun
     }
 
-    /// The grid at `p`, a corner flagged occluded used only when the world
-    /// does not cut the sight line to it.
+    /// A corner flagged occluded counts only when the world does not cut the sight line to it.
     pub fn sample(&self, p: Vec3) -> GridSample {
         let blocked =
             |a: Vec3, b: Vec3| self.clip.point_trace(a, b, SIGHT_MASK, false).fraction < 1.0;
         lightgrid::sample(&self.grid, p, Some(&blocked))
     }
 
-    /// An entity's light set, sampled at its lighting point.
+    /// At its lighting point.
     pub fn entity_set(&self, point: Vec3, identity_light: f32) -> GpuLightSet {
         probe_set(&self.sample(point), &self.sun, identity_light)
     }
 
-    /// Rewrites the colour of every `lightingDiffuse` prop vertex
-    /// (`vert_lit`) from its placement's cached sample, `vert_placement`
-    /// naming each vertex's index into `props::placements`, whose world
-    /// box (`bounds`) is sampled at its centre, times the colour the model
-    /// stores (`vert_colour`). An unlit material's vertices keep the
-    /// model's colours. A per pixel static model's (`vert_smodel`) keep
-    /// them too and take their block's centre in the returned cache as
-    /// their lightmap coords; `None` when no vertex is one.
+    /// Lights every `vert_lit` prop vertex off its placement's sample, taken at the centre of its
+    /// box; `vert_placement` indexes `props::placements`. Returns the per-pixel static models'
+    /// (`vert_smodel`) cache, `None` when no vertex is one.
     pub fn light_props(
         &self,
         fs: &dyn AssetSource,
@@ -120,10 +102,7 @@ impl Cod2Lighting {
         })
     }
 
-    /// [`Self::light_props`] with the placements' samples taken by
-    /// `map`, which runs `f` over every placement a vertex needs and
-    /// keeps their order: on every core in a load, one at a time in the
-    /// test that holds the two to the same bytes.
+    /// `map` runs `f` over every placement a vertex needs and keeps their order.
     fn light_props_on(
         &self,
         fs: &dyn AssetSource,
@@ -198,12 +177,9 @@ impl Cod2Lighting {
     }
 }
 
-/// The static model lighting cache as vcod uploads it: retail's 3D
-/// texture (`R_CacheStaticModelLighting`, Mac 0x107512) of a 2 x 2 x 2
-/// block per model, model `i` at block (i % 128, i / 128) by its
-/// placement index, split into its two z layers, each RGBA8 with the
-/// corner's red, green and blue and the sun visibility in alpha
-/// (cod2-materials.md 9.6).
+/// Retail's 3D texture (`R_CacheStaticModelLighting`, Mac 0x107512, cod2-materials.md 9.6) of a 2 x
+/// 2 x 2 block per model, model `i` at block (i % 128, i / 128), split into its two z layers:
+/// RGBA8, the corner's colour and the sun visibility in alpha.
 pub struct SmodelCache {
     pub width: u32,
     pub height: u32,
@@ -215,8 +191,7 @@ impl SmodelCache {
     /// Blocks along a row.
     pub const ROW: usize = 128;
 
-    /// The cache of `samples`, by placement index; `None` leaves a block
-    /// black.
+    /// By placement index; `None` leaves a block black.
     pub fn of(samples: &[Option<GridSample>]) -> SmodelCache {
         Self::grid(samples.len()).fill(samples)
     }
@@ -233,8 +208,7 @@ impl SmodelCache {
         }
     }
 
-    /// The texture coords of placement `pi`'s block centre: retail's
-    /// `baseLightingCoords` in x and y (its z is the layers' middle).
+    /// Retail's `baseLightingCoords` in x and y (its z is the layers' middle).
     pub fn centre(&self, pi: usize) -> [f32; 2] {
         let (bx, by) = ((pi % Self::ROW) as f32, (pi / Self::ROW) as f32);
         [
@@ -257,8 +231,8 @@ impl SmodelCache {
     }
 }
 
-/// Corner `j`'s cached texel: each value `floor(v * 255 + 0.5)` clamped
-/// to a byte, as `R_CacheStaticModelLighting` stores them.
+/// Corner `j`'s cached texel: `floor(v * 255 + 0.5)` clamped to a byte, as
+/// `R_CacheStaticModelLighting` stores it.
 pub fn smodel_texel(s: &GridSample, j: usize) -> [u8; 4] {
     let byte = |v: f32| fguard::clamp((v * 255.0 + 0.5).floor(), 0.0, 255.0) as u8;
     [
@@ -269,8 +243,7 @@ pub fn smodel_texel(s: &GridSample, j: usize) -> [u8; 4] {
     ]
 }
 
-/// Whether a model's descriptor sets flag bit 0, which lets `gndLt` light
-/// it.
+/// Its descriptor's flag bit 0 lets `gndLt` light it.
 fn ground_lit(fs: &dyn AssetSource, model: &str) -> bool {
     let name = model.replace('\\', "/");
     fs.read(&name)
@@ -278,30 +251,24 @@ fn ground_lit(fs: &dyn AssetSource, model: &str) -> bool {
         .is_some_and(|f| f & 1 != 0)
 }
 
-/// A static model's vertex colour as the prop path stores it (display
-/// value times identityLight 0.5, `vs_prop` scales by the current one):
-/// the cached probe at the normal plus the sun's diffuse by its cached
-/// visibility, times the colour the model stores (`lprobe_smc.hlsl`,
-/// `lib/lightprobe_sm.hlsl`: the colour map times the vertex colour is
-/// the diffuse), and the model's alpha, which the `_a` techniques output
-/// (`lib/lightprobe_sm.hlsl` under `USE_ALPHA`).
+/// A static model's vertex colour (`lprobe_smc.hlsl`, `lib/lightprobe_sm.hlsl`), at identityLight
+/// 0.5, which `vs_prop` scales by the current one: the cached probe at the normal plus the sun,
+/// times the model's colour, and the model's alpha.
 pub fn prop_colour(s: &GridSample, sun: &SunLight, n: Vec3, model: [u8; 4]) -> [u8; 4] {
     let probe = s.light(&lightgrid::static_weights(n));
     let ndl = n.dot(Vec3::from_array(sun.dir)).max(0.0);
     stored(probe + Vec3::from_array(sun.colour) * (s.sun * ndl), model)
 }
 
-/// [`prop_colour`] for an `ambient_*` set's `lprobe_smc_amb`
-/// (`lib/lightprobe_sm_ambient.hlsl`): the lighting texture read at the
-/// model's base coords, the middle of its 2 x 2 x 2 block, so the eight
-/// corners' mean, plus the sun's colour by the visibility, no `N.L`.
+/// [`prop_colour`] for an `ambient_*` set (`lib/lightprobe_sm_ambient.hlsl`): the lighting texture
+/// read at the middle of the block, so the eight corners' mean, plus the sun by its visibility, no
+/// `N.L`.
 pub fn ambient_prop_colour(s: &GridSample, sun: &SunLight, model: [u8; 4]) -> [u8; 4] {
     let mean = s.light(&[0.125; 8]);
     stored(mean + Vec3::from_array(sun.colour) * s.sun, model)
 }
 
-/// `light` times the model's colour, at identityLight 0.5 in bytes, and
-/// the model's alpha.
+/// At identityLight 0.5 in bytes, with the model's alpha.
 fn stored(light: Vec3, model: [u8; 4]) -> [u8; 4] {
     let c = light * Vec3::new(model[0].into(), model[1].into(), model[2].into()) / 255.0;
     let byte = |v: f32| fguard::clamp(v * 0.5 * 255.0, 0.0, 255.0) as u8;
@@ -355,8 +322,7 @@ mod tests {
         near(l[1].ambient, [0.5, 0.25, 0.125, 0.5]);
     }
 
-    /// A normal straight up reads corner 7 and the whole sun; straight down
-    /// corner 0 and no sun.
+    /// Straight up reads corner 7, straight down corner 0.
     #[test]
     fn prop_colour_reads_the_corner_and_the_sun() {
         let s = sample();
@@ -367,9 +333,7 @@ mod tests {
         assert_eq!(down, [0, 6, 127, 255]);
     }
 
-    /// The model's stored colour scales the whole lit colour, the probe
-    /// and the sun alike (`lprobe_smc.hlsl`): the crate's 125 grey keeps
-    /// 125/255 of the white model's.
+    /// `lprobe_smc.hlsl`: the crate's 125 grey keeps 125/255 of the white model's.
     #[test]
     fn prop_colour_multiplies_the_model_colour() {
         let s = sample();
@@ -387,8 +351,7 @@ mod tests {
         assert_eq!(tint, [153, 0, 27, 255]);
     }
 
-    /// `lprobe_smc_amb`: the corners' mean and the sun by its visibility,
-    /// whatever the normal, times the model's colour.
+    /// `lprobe_smc_amb`: whatever the normal.
     #[test]
     fn ambient_prop_colour_reads_the_block_centre() {
         let s = sample();
@@ -399,14 +362,12 @@ mod tests {
         assert_eq!(half, [54, 19, 49, 255]);
     }
 
-    /// A device off a headless adapter (Vulkan or Metal), `None` where the
-    /// machine has none.
+    /// Vulkan or Metal; `None` where the machine has no adapter.
     fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
         crate::renderer::headless::test_device()
     }
 
-    /// The lines between `src`'s `// @region <name>` and `// @end <name>`
-    /// markers: what a test splices into its own shader.
+    /// What a test splices into its own shader.
     fn region<'a>(src: &'a str, name: &str) -> &'a str {
         let (open, close) = (format!("// @region {name}\n"), format!("// @end {name}\n"));
         let a = src
@@ -419,8 +380,7 @@ mod tests {
         &src[a..b]
     }
 
-    /// Every region the GPU tests splice is marked, so they fail here on a
-    /// machine with no adapter rather than nowhere (TEST-060).
+    /// So a missing marker fails also on a machine with no adapter.
     #[test]
     fn the_spliced_shader_regions_are_marked() {
         let dm = include_str!("dynamic_model.wgsl");
@@ -433,8 +393,7 @@ mod tests {
     const W: u32 = 128;
     const H: u32 = 64;
 
-    /// The sphere's normal under pixel (x, y) of a `H` x `H` half, seen
-    /// from -y: screen right +x, screen up +z. `None` off the sphere.
+    /// Of a `H` x `H` half, seen from -y: screen right +x, screen up +z. `None` off the sphere.
     fn sphere_normal(x: u32, y: u32) -> Option<Vec3> {
         let u = ((x % H) as f32 + 0.5) / H as f32 * 2.0 - 1.0;
         let v = 1.0 - (y as f32 + 0.5) / H as f32 * 2.0;
@@ -442,15 +401,8 @@ mod tests {
         (r < 0.9).then(|| Vec3::new(u, -(1.0 - r).sqrt(), v))
     }
 
-    /// Two spheres drawn offscreen through `dynamic_model.wgsl`'s own
-    /// `probe_lighting` and `stage_colour`, each lit by one light set over
-    /// a white colour map: every covered pixel is `lprobe.hlsl`'s colour
-    /// computed on the CPU, the vertex colour times the probe at its normal
-    /// plus the sun, in display units at identityLight 1. The first sphere
-    /// stores white, the second the 125 grey of `prop_crate_dak1`'s body.
-    /// With `COD2_DIR` the sets are mp_carentan's sunlit street and
-    /// upstairs room (lightgrid_maps.rs), else two made-up samples.
-    /// `VCOD_LIGHTGRID_TGA` names a TGA to write the picture to.
+    /// `lprobe.hlsl` on the CPU: one sphere stores white, the other `prop_crate_dak1`'s 125 grey.
+    /// No `COD2_DIR`: the sets are made up. `VCOD_LIGHTGRID_TGA` names a TGA to write.
     #[test]
     fn probe_shader_lights_a_model_as_the_cpu_does() {
         let Some((device, queue)) = headless() else {
@@ -623,9 +575,6 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
 
-    /// The placements sampled on every core light the props to the same
-    /// bytes as sampled one at a time: every vertex colour and lightmap
-    /// coord and the static model cache. Needs `COD2_DIR`.
     #[test]
     fn props_lit_on_every_core_match_one_at_a_time() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -664,10 +613,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
 
-    /// mp_toujane's props lit from the grid: every `lightingDiffuse` vertex
-    /// takes its placement's sample, the colours vary over the map, and a
-    /// placement's vertices facing the sun outshine those facing away.
-    /// Needs `COD2_DIR`.
+    /// A placement's vertices facing the sun outshine those facing away.
     #[test]
     fn toujane_props_take_the_grid() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -730,8 +676,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         assert!(t > a, "{t} {a}");
     }
 
-    /// The world material with the most near-vertical area within 384
-    /// units of `p`: the walls around a spot.
+    /// The world material with the most near-vertical area within 384 units of `p`.
     fn nearby_wall(bsp: &MapWorld, p: Vec3) -> String {
         let mut area: std::collections::HashMap<u16, f32> = Default::default();
         for soup in &bsp.soups {
@@ -754,19 +699,8 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         bsp.materials[m as usize].name.clone()
     }
 
-    /// The axis default soldier at mp_toujane's sunlit dm spawn (2326,
-    /// 485), posed by the client's body path: every part draws its own
-    /// colour map, probe lit, under the grid sample at his lighting
-    /// origin. He is drawn offscreen facing the sun, in front of a quad of
-    /// the alley's wall material lit by the same sample. Retail draws both
-    /// as colour map times light (`lightprobe.hlsl`; the wall's lightmap
-    /// bakes the sun and bounce the grid stores), so the body's share of
-    /// the wall's luminance is their colour maps' albedo ratio, 0.34 for
-    /// the field grey against `toujane_plasterwall_white`, a little less
-    /// lit (0.29: his sides turn from the sun, the wall clamps). The
-    /// default image the parts drew before (mean 24 of 255) gave 0.11, the
-    /// near-black silhouette, so the floor is 0.2. Needs `COD2_DIR`;
-    /// `VCOD_BODY_TGA` names a TGA to write the picture to.
+    /// The body's share of a wall's luminance under the same grid sample is their colour maps'
+    /// albedo ratio, 0.34 here; default images give 0.11. `VCOD_BODY_TGA` names a TGA to write.
     #[test]
     fn toujane_sunlit_body_takes_its_colour_maps() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1113,11 +1047,9 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         assert!(body_y > wall_y * 0.2, "body {body_y} wall {wall_y}");
     }
 
-    /// Draws `wgsl`'s full-screen `fs` into a `W` x `H` RGBA8 target with
-    /// group 0 binding 0 the light sets, bindings 9..16 one linear sampler,
-    /// group 3 binding 0 a zeroed stage params block but `eye_off` (the
-    /// detail scale, 1) and bindings 1..4 the given textures, each `(w, h,
-    /// format, bytes)`.
+    /// Draws `wgsl`'s full-screen `fs` into a `W` x `H` RGBA8 target: group 0 binding 0 the light
+    /// sets, 9..16 one linear sampler; group 3 binding 0 a zeroed stage params block but `eye_off`
+    /// (1), 1..4 the textures, each `(w, h, format, bytes)`.
     fn draw_harness(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1142,11 +1074,9 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         draw_harness_probes(device, queue, wgsl, sets, maps, params, &[[[0; 4]; 6]], &[])
     }
 
-    /// [`draw_harness_with`] with `ent_probes` a cube array of 8 x 8 faces
-    /// of one colour each, `probes[layer][face]` in D3D's face order (one
-    /// texel would blend its neighbours across the seams), and the entity
-    /// volume holding `blocks` from block 0 on; binding 7 the light grid
-    /// weight cubes.
+    /// [`draw_harness_with`] with binding 7 the light grid weight cubes, `probes[layer][face]` in
+    /// D3D's face order (8 x 8 of one colour, as one texel would blend its neighbours across the
+    /// seams) and the entity volume holding `blocks`.
     fn draw_harness_probes(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1340,8 +1270,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         readback.slice(..).get_mapped_range().unwrap().to_vec()
     }
 
-    /// The harness's declarations: what the view model gives
-    /// cod2_model.wgsl (its stage as a group 3 uniform), and the image
+    /// What the view model gives cod2_model.wgsl (its stage as a group 3 uniform), and the image
     /// samplers.
     fn harness_wgsl(fs: &str) -> String {
         let dm = include_str!("dynamic_model.wgsl");
@@ -1370,8 +1299,7 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
         )
     }
 
-    /// The tangent frame the harness gives a sphere normal: the tangent
-    /// round the z axis, the binormal completing it, both unit.
+    /// The tangent round the z axis, the binormal completing it, both unit.
     fn sphere_frame(n: Vec3) -> (Vec3, Vec3) {
         let t = Vec3::Z.cross(n).normalize_or(Vec3::X);
         (t, n.cross(t))
@@ -1394,17 +1322,8 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
         top * (1.0 - fy) + bot * fy
     }
 
-    /// Two spheres through cod2_model.wgsl's `cod2_probe`, lit by one light
-    /// set under a constant normal map texel and specular texel: the left
-    /// with `_s`, the right without. Every pixel is `lprobe_s.hlsl`'s
-    /// colour computed on the CPU: the normal `N + (2x - 1)T + (2y - 1)B`
-    /// normalized, the weight cubes read bilinearly and the sun's `N.L` there,
-    /// times the colour map times the vertex colour, plus `lerp(0.3, 1,
-    /// vis) * lightSpecular0 * spec.rgb * $specularity(spec.a, N.H)`, with
-    /// the eye along -y (lib/lightprobe.hlsl, lib/phong.hlsl,
-    /// lib/normalmap.hlsl). With `COD2_DIR` the set is mp_carentan's sunlit
-    /// street (as the sphere test), else a made-up sample with the sun
-    /// overhead and to the side.
+    /// `lprobe_s.hlsl` on the CPU (lib/lightprobe.hlsl, lib/phong.hlsl, lib/normalmap.hlsl), the
+    /// eye along -y: the left with `_s`, the right without. Without `COD2_DIR` the set is made up.
     #[test]
     fn probe_stage_lights_a_normal_mapped_sphere_as_the_hlsl_does() {
         let Some((device, queue)) = headless() else {
@@ -1526,18 +1445,8 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
         }
     }
 
-    /// A sphere through cod2_model.wgsl's probe path under a CoD4 entity's
-    /// set (`entity_light::pack_cod4`), whose `cod4_model` is
-    /// `lp_sun_r0c0n0s0_sm3.hlsl` (cod4-world.md 3.2, 3.3): every pixel is
-    /// the block read on the CPU as the volume's linear filter reads it,
-    /// 1.5 texels from its centre along the normal mapped normal over its
-    /// longest axis, twice its colour plus its alpha on the sun's `N.L`,
-    /// times the vertex colour, plus the sun's glint and the set's
-    /// reflection probe (layer 1 of two, its face along the reflected
-    /// view, times its alpha) times the specular map and envMapParms'
-    /// fresnel on the left half; the eye along -y. Every texel of the
-    /// block and every face of the probe differs, so a misplaced word
-    /// shows.
+    /// `lp_sun_r0c0n0s0_sm3.hlsl` (cod4-world.md 3.2, 3.3) under a CoD4 entity's set. Every texel
+    /// of the block and every face of the probe differs, so a misplaced word shows.
     #[test]
     fn cod4_entity_set_lights_a_normal_mapped_sphere_as_the_hlsl_does() {
         let Some((device, queue)) = headless() else {
@@ -1693,15 +1602,8 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
         assert!(spec_seen > 0.05, "{spec_seen}");
     }
 
-    /// Two spheres of radius 50 at the origin through cod2_model.wgsl's
-    /// probe path under CoD4 entity sets that settled on a spot light (the
-    /// left, with the specular map) and an omni light (the right), each
-    /// pixel `lp_spot_r0c0n0s0_sm3.hlsl` and `lp_omni_r0c0n0s0_sm3.hlsl`
-    /// on the CPU (cod4-world.md 3.5): the light toward its origin from the
-    /// surface, its colour by its attenuation row read linearly at the
-    /// distance over its radius, a spot's by its cone factors, all by the
-    /// block's alpha, on `N.L` and the glint off the reflected view, plus
-    /// twice the block; the eye 200 down -y. Flat normal map, black probe.
+    /// `lp_spot_r0c0n0s0_sm3.hlsl` and `lp_omni_r0c0n0s0_sm3.hlsl` on the CPU (cod4-world.md 3.5),
+    /// the eye 200 down -y.
     #[test]
     fn cod4_spot_and_omni_light_a_sphere_as_the_hlsl_does() {
         let Some((device, queue)) = headless() else {
@@ -1867,10 +1769,8 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         );
     }
 
-    /// cod2_model.wgsl's `objective_colour` against `objective_base.hlsl`
-    /// on the CPU: the facing is the view-space normal's z toward the eye,
-    /// here the world normal against the view forward +y, at a clock of
-    /// 0.3 s, over a colour map texel of (0.6, 0.4, 0.2, 0.7).
+    /// `objective_base.hlsl`: the facing is the view-space normal's z toward the eye, here the
+    /// world normal against the view forward +y.
     #[test]
     fn objective_pulse_matches_the_hlsl() {
         let Some((device, queue)) = headless() else {
@@ -1942,9 +1842,8 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         assert!(brightest - darkest > 0.3, "{darkest} {brightest}");
     }
 
-    /// `lib/flag.hlsl`'s `Flap` on the CPU, its macros expanded: the
-    /// offset along the normal and the new normal's tangent, binormal and
-    /// normal parts for texcoords `uv`, vertex alpha `a`, at `time` s.
+    /// `lib/flag.hlsl`'s `Flap`: the offset along the normal and the new normal's tangent, binormal
+    /// and normal parts for texcoords `uv`, vertex alpha `a`, at `time` s.
     #[allow(clippy::approx_constant)]
     fn hlsl_flap(uv: [f32; 2], a: f32, time: f32) -> (f32, [f32; 3]) {
         const PI: f32 = 3.141_592_7; // the HLSL's 3.14159265 as an f32
@@ -1973,10 +1872,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         )
     }
 
-    /// cod2_model.wgsl's `cod2_flap` against [`hlsl_flap`] over a grid of
-    /// texcoords and vertex alphas, its colour swizzle, and the flag
-    /// techniques' two-sided sun (cod2-materials.md 9.7). Vulkan or Metal
-    /// only.
+    /// cod2-materials.md 9.7, the two-sided sun included.
     #[test]
     fn flag_flap_matches_the_hlsl() {
         let Some((device, queue)) = headless() else {
@@ -2058,12 +1954,8 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         assert!(hi - lo > 10.0, "{lo} {hi}");
     }
 
-    /// `lp_flag_sun_s_tc0n0_dtex_sm3.hlsl`'s waves (cod4-world.md 3.4),
-    /// read off the bytecode in its own order: the phases of (1 - u,
-    /// 1 - v) and gameTime.w wrapped by `frc` into [-pi, pi), their sines'
-    /// push along the normal and cosines' slopes times the vertex alpha,
-    /// the slopes times 0.025 along the tangent and cross(N, T) times the
-    /// handedness. Returns the push and the tilted normal (unnormalized).
+    /// `lp_flag_sun_s_tc0n0_dtex_sm3.hlsl`'s waves (cod4-world.md 3.4), in the bytecode's own
+    /// order. Returns the push along the normal and the tilted normal (unnormalized).
     fn hlsl_cod4_wave(uv: [f32; 2], a: f32, hand: f32, time: f32) -> (f32, [f32; 3]) {
         use std::f32::consts::{FRAC_1_PI, PI, TAU};
         let (fu, fv) = (1.0 - uv[0], 1.0 - uv[1]);
@@ -2082,10 +1974,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         (push, [st, sbn * hand, 1.0])
     }
 
-    /// cod4_flag.wgsl's `cod4_flag_wave` against [`hlsl_cod4_wave`] over
-    /// a grid of texcoords, two vertex alphas and both handednesses: the
-    /// push, the tilted normal and the binormal handed on, cross(tilted N,
-    /// T) times the handedness. Vulkan or Metal only.
+    /// The binormal handed on is cross(tilted N, T) times the handedness.
     #[test]
     fn cod4_flag_wave_matches_the_hlsl() {
         let Some((device, queue)) = headless() else {

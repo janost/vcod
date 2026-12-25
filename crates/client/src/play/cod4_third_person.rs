@@ -49,8 +49,8 @@ pub struct ThirdPerson {
 }
 
 /// `cg.renderingThirdPerson` (0x451d70, cod4-client-view.md 16.2): `cg_thirdPerson`, or a dead
-/// playerstate (`pm_type` 7 and up). The arms for a vehicle seat and a killcam on an entity reach
-/// nothing 1.7's stock MP sends.
+/// playerstate (`pm_type` 7 and up, 0x451d80..0x451d8a). The arms for a vehicle seat and a killcam
+/// on an entity reach nothing 1.7's stock MP sends.
 pub fn rendering(dvars: Dvars, pm_type: u32) -> bool {
     dvars.on || pm_type >= 7
 }

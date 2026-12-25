@@ -1,7 +1,5 @@
-//! A CoD2 session's client state, `App`'s `Session::Cod2`: the session
-//! (or its load-time pump), the connect in flight, and what is drawn or
-//! read off it, with the frame's steps over them. Field order is drop
-//! order.
+//! A CoD2 session's client state, `App`'s `Session::Cod2`, with the frame's steps over it. Field
+//! order is drop order.
 
 use anyhow::{Result, bail};
 use glam::{Mat4, Vec3};
@@ -23,30 +21,26 @@ use crate::renderer::{self, Renderer};
 use crate::session::{ClientFrame, DrawView};
 use crate::{cod2_hud, cod2_scene, cod2_viewmodel, cod2_world_hud, hud, play};
 
-/// A map to load, which one frame announces first: the load holds the main
-/// thread, and the picture under it stands still.
+/// One frame announces it first: the load holds the main thread, and the picture under it stands
+/// still.
 pub(crate) struct PendingLevel {
     pub(crate) map: String,
-    /// A join's or a demo's session on its way into its first map; `None`
-    /// when the session that is up changes maps.
+    /// `None` when the session that is up changes maps.
     pub(crate) joined: Option<Box<play::cod2::Cod2Session>>,
     /// A frame that says `Loading <map>` was drawn.
     pub(crate) drawn: bool,
 }
 
 pub(crate) struct Cod2Client {
-    /// A CoD2 server this fly-mode camera spectates or plays on (`play::cod2`, whose
-    /// module doc is the interface for drawing its entities).
+    /// The CoD2 server this fly-mode camera spectates or plays on.
     pub(crate) session: Option<Box<play::cod2::Cod2Session>>,
-    /// The session while it is read on its own thread through the startup
-    /// load; the first redraw (or a renderer build) takes it back.
+    /// The session while it is read on its own thread; the first redraw (or a renderer build) takes
+    /// it back.
     pub(crate) pump: Option<play::cod2::Pump>,
     /// The CoD2 session's entities and bodies.
     pub(crate) draw: cod2_scene::Cod2Draw,
     /// The CoD2 view weapon of the followed or own body.
     pub(crate) view: cod2_viewmodel::Cod2View,
-    /// A CoD2 session's view effects: damage kick, scope sway, shake,
-    /// shellshock, the sight's zoom (`play::cod2_view`).
     pub(crate) view_fx: play::cod2_view::ViewFx,
     /// The shellshock's turn caps on a CoD2 session's mouse.
     pub(crate) turn: play::shock::TurnCap,
@@ -56,34 +50,26 @@ pub(crate) struct Cod2Client {
     pub(crate) connecting: Option<play::cod2::Connecting>,
     /// The map the next frames load (`App::cod2_level`).
     pub(crate) pending_level: Option<PendingLevel>,
-    /// The CoD2 session's script menus and server cvars, the player's
-    /// side (the session answers `--team`'s itself), and the gamestate
-    /// count their menus were loaded under.
+    /// The script menus and server cvars of the player's side (the session answers `--team`'s
+    /// itself), and the gamestate count they were loaded under.
     pub(crate) menus: play::join::Join,
     pub(crate) menus_for: u32,
-    /// The gamestate count the level's models were loaded under.
     pub(crate) models_for: u32,
-    /// The frame's effects on the view weapon's tags, held from
-    /// [`Self::effects`] until [`Self::view`] has placed the gun.
+    /// Held from [`Self::effects`] until [`Self::view`] has placed the gun.
     view_plays: Vec<FxPlay>,
-    /// vcod's own lines for the chat window (`App::tell_player`), shown by
-    /// the next [`Self::pump`].
+    /// vcod's own lines for the chat window (`App::tell_player`).
     pub(crate) notices: Vec<String>,
-    /// The predicted player entity's flash flag (`cent + 0x1e2`): set by
-    /// the playerstate's shot, cleared the next time the gun is placed.
+    /// `cent + 0x1e2`: set by the playerstate's shot, cleared the next time the gun is placed.
     view_flash: bool,
-    /// `cg_drawGun`, read each [`Self::view`]: off, the view weapon and
-    /// its flash are not drawn.
+    /// `cg_drawGun`: off, the view weapon and its flash are not drawn.
     draw_gun: bool,
-    /// The view weapon's effects [`Self::view`] spawned: the path, the tag
-    /// and its world pose.
+    /// The path, the tag and its world pose of each.
     #[cfg(test)]
     pub(crate) view_spawned: Vec<(String, ViewTag, TagPose)>,
     /// The bodies' tag effects [`Self::effects`] spawned.
     #[cfg(test)]
     pub(crate) tag_spawned: Vec<(String, TagBolt, TagPose)>,
-    /// Voice chat's codec, microphone and talker streams, made on the
-    /// first live frame (`crate::voice`).
+    /// Made on the first live frame.
     voice: Option<crate::voice::VoiceChat>,
 }
 
@@ -115,9 +101,8 @@ impl Cod2Client {
         }
     }
 
-    /// Ends the session, or the connect still running, with `disconnect`
-    /// to the server, and starts the client over as a new connection
-    /// finds it, as retail builds a new cgame on every connect.
+    /// Ends the session, or the connect still running, with `disconnect`, and starts the client
+    /// over, as retail builds a new cgame on every connect.
     pub(crate) fn leave(&mut self) {
         if let Some(p) = self.pump.take() {
             self.session = Some(p.finish());
@@ -131,17 +116,14 @@ impl Cod2Client {
 }
 
 impl Cod2Client {
-    /// The startup or renderer-build pump hands the session back; first
-    /// in every frame that reads the session.
+    /// First in every frame that reads the session.
     pub(crate) fn finish_pump(&mut self) {
         if let Some(p) = self.pump.take() {
             self.session = Some(p.finish());
         }
     }
 
-    /// The session's frame read off the wire: the camera flies or follows,
-    /// a restart ends the effects, marks and sounds, scores and chat land in the HUD and
-    /// the console. False with no session (the caller flies freely).
+    /// Reads the wire and moves the camera. False with no session (the caller flies freely).
     pub(crate) fn pump(&mut self, cx: &mut ClientFrame, cam: &mut FlyCamera) -> bool {
         let Some(s) = self.session.as_deref_mut() else {
             return false;
@@ -191,10 +173,8 @@ impl Cod2Client {
         true
     }
 
-    /// Voice chat's frame (cod2-voice.md 4): `+talk`'s frames encoded onto
-    /// the session's batch while [`crate::voice::may_send`] holds, the
-    /// batch sent on `CL_VoiceTransmit`'s clock, the heard ones played.
-    /// `cl_voice` goes to the server in the userinfo when it changes.
+    /// Voice chat's frame (cod2-voice.md 4). `cl_voice` goes to the server in the userinfo when it
+    /// changes.
     fn voice_frame(&mut self, cx: &mut ClientFrame) {
         use crate::voice::may_send;
         let Some(s) = self.session.as_deref_mut() else {
@@ -233,17 +213,15 @@ impl Cod2Client {
         };
     }
 
-    /// The mute list's `uiScript mutePlayer` (`CL_MutePlayer`): flips
-    /// `client`'s mute.
+    /// The mute list's `uiScript mutePlayer` (`CL_MutePlayer`).
     pub(crate) fn toggle_mute(&mut self, client: u32) {
         if let Some(s) = self.session.as_deref_mut() {
             s.toggle_mute(client);
         }
     }
 
-    /// The mute list's rows (`UI_BuildPlayerList`, Mac 0x14f5e2): every
-    /// client the newest snapshot names, by number, and whether each is
-    /// muted.
+    /// `UI_BuildPlayerList` (Mac 0x14f5e2): every client the newest snapshot names, by number, and
+    /// whether he is muted.
     pub(crate) fn mute_rows(&self) -> Vec<(u32, String, bool)> {
         let Some(s) = self.session.as_deref() else {
             return Vec::new();
@@ -264,11 +242,9 @@ impl Cod2Client {
         rows
     }
 
-    /// The session's frame drawn: its entities and bodies into the
-    /// renderer, the view weapon's frame, the HUD's fields off the session
-    /// and the console and its quads, then a follower's camera onto the
-    /// followed view (a demo draws its recorder as a follower is drawn).
-    /// One `frame()` for all of it, as its time can move between reads.
+    /// Draws the entities, the view weapon and the HUD, then puts a follower's camera onto the
+    /// followed view (a demo draws its recorder as a follower is drawn). One `frame()` for all of
+    /// it, as its time can move between reads.
     pub(crate) fn scene(
         &mut self,
         cx: &mut ClientFrame,
@@ -350,8 +326,7 @@ impl Cod2Client {
         (vm, quads)
     }
 
-    /// The frame's one list of events for the sounds and the effects,
-    /// after the recoil and the HUD read it.
+    /// Once a frame, after the recoil and the HUD read it.
     pub(crate) fn events(&mut self, cx: &mut ClientFrame) -> Vec<Event2> {
         let Some(s) = self.session.as_deref_mut() else {
             return Vec::new();
@@ -366,8 +341,6 @@ impl Cod2Client {
         events
     }
 
-    /// The events' sound cues, subtitles, the ambient, blends, the
-    /// server's sound commands and the loops.
     pub(crate) fn audio(&mut self, cx: &mut ClientFrame, events: &[Event2], cam_pos: Vec3) {
         let Some(s) = self.session.as_deref_mut() else {
             return;
@@ -420,9 +393,8 @@ impl Cod2Client {
         };
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Fx);
         cx.fx.set_view(cam_pos);
-        // The level's effect files, sprite images and mark materials build
-        // with the gamestate, not in an effect's or a surface's first
-        // frame (cod2-client-perf.md, "The soak").
+        // With the gamestate, not in an effect's or a surface's first frame (cod2-client-perf.md,
+        // "The soak").
         if let Some(paths) = s.take_level_effects(cx.fs) {
             let t0 = std::time::Instant::now();
             let (marks, sprites) = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
@@ -449,9 +421,8 @@ impl Cod2Client {
         }
     }
 
-    /// `CG_CalcViewValues`' angles, shake, shellshock and fov over the
-    /// predicted (or followed) view, with the shock's sound, turn caps,
-    /// breath cues and screen blend. None without a frame.
+    /// `CG_CalcViewValues` over the predicted (or followed) view, with the shock's sound, turn
+    /// caps, breath cues and screen blend. None without a frame.
     pub(crate) fn view(
         &mut self,
         cx: &mut ClientFrame,
@@ -526,13 +497,9 @@ impl Cod2Client {
         Some(out)
     }
 
-    /// `CG_AddPlayerWeapon`'s (Mac 0x1d9c8e) half of the effects: the view
-    /// weapon's tags placed as the gun draws this frame, the bodies' and
-    /// its tags handed to the effects as their bolts, and the frame's view
-    /// effects spawned on them. A placed gun clears the held flash flag
-    /// and plays `flash`, its weapon's view flash, only when it draws: not
-    /// under `cg_drawGun 0` or a scope's overlay. The own brass plays
-    /// either way, only on the weapon placed (cod2-efx.md 6.8).
+    /// `CG_AddPlayerWeapon` (Mac 0x1d9c8e, cod2-efx.md 6.8): places the view weapon's tags and
+    /// spawns its effects on them. A placed gun clears the held flash flag and plays `flash` only
+    /// when it draws; the own brass plays either way.
     fn view_weapon_fx(
         &mut self,
         cx: &mut ClientFrame,
@@ -629,13 +596,9 @@ impl Cod2Client {
         self.turn = Default::default();
     }
 
-    /// The draw's angles and fov: the view effects' when they ran, else
-    /// the predicted view's (the pitch cap included; `cam` keeps the
-    /// input's), else the camera's at `fly_fov`. The view weapon draws at
-    /// the zoomed fov, as the scene's one view parms carry it
-    /// (`R_SetViewParmsForScene`, Mac 0xc5a9a, cod2-hud.md 18.1), and hides
-    /// under a scope overlay or `cg_drawGun 0` (`CG_AddViewWeapon`, Mac
-    /// 0x1da2f8).
+    /// The view effects' angles and fov, else the predicted view's (the pitch cap included; `cam`
+    /// keeps the input's), else the camera's at `fly_fov`. The view weapon draws at the zoomed fov
+    /// (`R_SetViewParmsForScene`, Mac 0xc5a9a, cod2-hud.md 18.1).
     pub(crate) fn draw_view(
         &self,
         fs: &Pk3Fs,
@@ -684,14 +647,12 @@ impl Cod2Client {
         }
     }
 
-    /// `CG_AddViewWeapon`'s draw flag (Mac 0x1da2f8): `cg_drawGun` on and
-    /// no scope overlay up. The gun is still placed and posed without it.
+    /// `CG_AddViewWeapon` (Mac 0x1da2f8): the gun is still placed and posed when it does not draw.
     pub(crate) fn gun_drawn(&self, fx: Option<&play::cod2_view::ViewOut>) -> bool {
         self.draw_gun && fx.is_none_or(|o| o.overlay.is_none())
     }
 
-    /// The session's waypoints and head icons, put under `quads` (the 2D
-    /// HUD).
+    /// Under `quads` (the 2D HUD).
     pub(crate) fn world_hud(
         &self,
         quads: &mut Vec<hud::HudQuad>,
@@ -720,8 +681,7 @@ impl Cod2Client {
     }
 }
 
-/// The view weapon's model to view space: the gun's sway, bob and lag off
-/// the view (`play::cod2_gun`) when the view effects ran, else `rest`.
+/// Model to view space, `rest` when the view effects did not run.
 fn gun_transform(fx: Option<&play::cod2_view::ViewOut>, rest: Mat4) -> Mat4 {
     match fx.and_then(|o| o.gun) {
         Some(g) => {
@@ -749,8 +709,8 @@ impl Cod2Client {
         self.session.as_deref().is_some_and(|s| s.is_demo())
     }
 
-    /// The quit: the session back off its pump, then `disconnect`; a
-    /// connect still running is called off.
+    /// The session comes back off its pump, then says `disconnect`; a connect still running is
+    /// called off.
     pub(crate) fn shutdown(&mut self) {
         if let Some(c) = self.connecting.take() {
             c.leave(crate::cod4_loading::LEAVE_WAIT);
@@ -764,8 +724,7 @@ impl Cod2Client {
         }
     }
 
-    /// The session onto its pump while the renderer builds; the build's
-    /// end hands it back through [`Self::finish_pump`].
+    /// While the renderer builds; [`Self::finish_pump`] hands it back.
     pub(crate) fn park(&mut self) {
         self.pump = self
             .pump
@@ -780,8 +739,7 @@ impl Cod2Client {
         self.models_for = 0;
     }
 
-    /// What the draw, the view weapon and the HUD parsed came off the old
-    /// search path, misses included.
+    /// What was parsed came off the old search path, misses included.
     pub(crate) fn search_path_reopened(&mut self) {
         self.draw = cod2_scene::Cod2Draw::new();
         self.view = cod2_viewmodel::Cod2View::default();
@@ -795,16 +753,14 @@ impl Cod2Client {
         }
     }
 
-    /// The session's scoreboard, which takes the wheel and page keys
-    /// while held.
+    /// Takes the wheel and page keys while held.
     pub(crate) fn scoreboard_mut(&mut self) -> Option<&mut crate::hud::scoreboard::Scoreboard> {
         self.session.as_ref()?;
         Some(&mut self.hud.scoreboard)
     }
 
-    /// The chat field's keys while a session is up: Enter sends
-    /// `say`/`say_team`, Escape drops the line. None with no session;
-    /// false when the key is not the field's.
+    /// Enter sends `say`/`say_team`, Escape drops the line. None with no session; false when the
+    /// key is not the field's.
     pub(crate) fn chat_key(
         &mut self,
         code: winit::keyboard::KeyCode,
@@ -832,9 +788,7 @@ impl Cod2Client {
         true
     }
 
-    /// A console effect the session takes before `App::apply` sees it: the
-    /// gameplay binds (`play::cod2_input`), the board's cycle, `score`,
-    /// forwarded lines, the chat field, script menus. True when taken.
+    /// A console effect the session takes before `App::apply` sees it. True when taken.
     pub(crate) fn apply(
         &mut self,
         effect: &Effect,
@@ -844,8 +798,7 @@ impl Cod2Client {
         let Some(s) = self.session.as_deref_mut() else {
             return false;
         };
-        // A held board takes `weapnext` (up) and `weapprev` (down)
-        // first (`CG_NextWeapon_f`, `CG_PrevWeapon_f`, Mac 0x1dc352,
+        // A held board takes them first (`CG_NextWeapon_f`, Mac 0x1dc352, `CG_PrevWeapon_f`,
         // 0x1dc2d8).
         if let Effect::Impulse(
             a @ (play::input::Action::NextWeapon | play::input::Action::PrevWeapon),
@@ -913,8 +866,7 @@ impl Cod2Client {
         Some(self.session.as_deref_mut()?.stop_recording())
     }
 
-    /// `cg_shellshock`'s arguments for the view effects; handed back with
-    /// no session.
+    /// Handed back with no session.
     pub(crate) fn shellshock(&mut self, args: Vec<String>) -> Result<(), Vec<String>> {
         if self.session.is_none() {
             return Err(args);
@@ -929,9 +881,8 @@ impl Cod2Client {
         }
     }
 
-    /// The session's drop or level change, before the frame: the drop's
-    /// bare reason (which the error popup localizes, `EXE_*`), or the map
-    /// a new gamestate names.
+    /// Before the frame: the drop's bare reason (which the error popup localizes, `EXE_*`), or the
+    /// map a new gamestate names.
     pub(crate) fn take_level_change(&mut self) -> Result<Option<String>> {
         let Some(s) = self.session.as_deref_mut() else {
             return Ok(None);
@@ -943,15 +894,13 @@ impl Cod2Client {
         Ok(s.take_map_change())
     }
 
-    /// A demo played out (`CL_DemoCompleted`, Mac 0x14c096): its
-    /// `timedemo` line, if any.
+    /// `CL_DemoCompleted` (Mac 0x14c096): the `timedemo` line, if any.
     pub(crate) fn demo_over(&self) -> Option<Option<String>> {
         let s = self.session.as_deref()?;
         s.demo_over().then(|| s.timedemo_report())
     }
 
-    /// The recording's name and size while a frame is up
-    /// (`SCR_UpdateFrame`, Mac 0x172d88).
+    /// While a frame is up (`SCR_UpdateFrame`, Mac 0x172d88).
     pub(crate) fn recording_status(&self) -> Option<(&str, u64)> {
         let s = self.session.as_deref()?;
         s.frame()?;
@@ -971,10 +920,9 @@ impl Cod2Client {
         Some(self.session.as_deref_mut()?.debug_lines())
     }
 
-    /// Esc with no menu up (`UI_SetActiveMenu` case 2, Mac 0x15118e):
-    /// the menu `g_scriptMainMenu` names, else the main menu over the
-    /// game; a demo's opens the main menu (`CL_KeyEvent`, Mac 0x1412e2,
-    /// `UI_SetActiveMenu` 1). False with no session.
+    /// `UI_SetActiveMenu` case 2 (Mac 0x15118e): the menu `g_scriptMainMenu` names, else the main
+    /// menu over the game; a demo's opens the main menu (`CL_KeyEvent`, Mac 0x1412e2). False with
+    /// no session.
     pub(crate) fn escape(
         &mut self,
         ui: &mut Ui,
@@ -994,9 +942,8 @@ impl Cod2Client {
         true
     }
 
-    /// `mp_QuickMessage` (`UI_SetActiveMenu` case 8): the `quickmessage`
-    /// menu opens over a live game, not a demo and not while following
-    /// another player. False when nothing was asked of the UI.
+    /// `mp_QuickMessage` (`UI_SetActiveMenu` case 8): not in a demo and not while following another
+    /// player. False when nothing was asked of the UI.
     pub(crate) fn quick_message(
         &mut self,
         ui: &mut Ui,
@@ -1017,11 +964,8 @@ impl Cod2Client {
         true
     }
 
-    /// The script menus, once a frame: each gamestate loads the
-    /// precached ones into the UI (closing what was up), the `v` the
-    /// session left to the player set cvars, its `t`, `u` and `K` go
-    /// through `frontend::cod2::menu_command`, and a refused `t` is
-    /// offered again. False with no session.
+    /// Once a frame: each gamestate loads the precached menus into the UI (closing what was up),
+    /// and a refused `t` is offered again. False with no session.
     pub(crate) fn script_menus(
         &mut self,
         ui: &mut Ui,
@@ -1088,8 +1032,6 @@ impl Cod2Client {
 mod tests {
     use super::*;
 
-    /// Leaving starts the client over: the next connection preloads its
-    /// level's models and parses its view effects afresh.
     #[test]
     fn leaving_starts_the_client_over() {
         let mut c = Cod2Client::new(None);

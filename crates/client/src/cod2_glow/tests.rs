@@ -2,9 +2,7 @@ use super::*;
 use vcod_common::fguard;
 use wgpu::util::DeviceExt;
 
-/// At radius 1.25 (glow level 0 at a width divisible by four) the first
-/// pair shares the centre texel: 0.5 * 1 at 0 and exp(-0.32) at 1, the
-/// second pair exp(-1.28) at 2 and exp(-2.88) at 3, normalised to 0.5.
+/// 0.5 * 1 at 0 and exp(-0.32) at 1, exp(-1.28) at 2 and exp(-2.88) at 3, normalised to 0.5.
 #[test]
 fn points_follow_the_gaussian_and_share_the_centre() {
     let t = points_1d(1.25, 160, 160, 2);
@@ -21,8 +19,7 @@ fn points_follow_the_gaussian_and_share_the_centre() {
     assert!((d[0][0] * 640.0 - (0.5 * w(0.5) + 1.5 * w(1.5)) / (w(0.5) + w(1.5))).abs() < 1e-4);
 }
 
-/// Eight pairs at a radius of 2.7 run past 0.01 by the sixth: the trim
-/// keeps the first pair under the floor and drops the rest.
+/// Eight pairs at a radius of 2.7 run past 0.01 by the sixth.
 #[test]
 fn points_trim_after_the_first_small_pair() {
     let t = points_1d(2.7, 160, 160, 8);
@@ -31,10 +28,8 @@ fn points_trim_after_the_first_small_pair() {
     assert!(t.len() < 8);
 }
 
-/// Retail's defaults at 1280 wide: level 0's 1.25 quarter texels in one
-/// 2D pass, level 1's remaining sqrt(3^2 - 1.25^2) as a vertical then a
-/// horizontal 1D pass; with a sky the first apply bleeds it at 0.5, the
-/// second blooms only. Without a sky both bloom.
+/// Retail's defaults at 1280 wide: level 0's 1.25 quarter texels in one 2D pass, level 1's sqrt(3^2
+/// - 1.25^2) in two 1D ones. Without a sky both bloom.
 #[test]
 fn default_plan_is_two_levels() {
     let p = plan(1280, 720, true);
@@ -75,7 +70,7 @@ fn default_plan_is_two_levels() {
     assert!((sum - 0.5).abs() < 1e-6, "{sum}");
 }
 
-/// A radius past one 1D pass takes several, each 6.5 off in quadrature.
+/// Each takes 6.5 off in quadrature.
 #[test]
 fn wide_radius_splits_into_passes() {
     let c = chain(20.0, 20.0, 400, 300);
@@ -84,11 +79,8 @@ fn wide_radius_splits_into_passes() {
     assert!(c.len() <= MAX_CHAIN);
 }
 
-/// CoD4's radius is a quarter of the quarter's virtual units: mp_bog's
-/// 25.27 at 1080 high is 3.55 quarter texels, past one 2D pass, so a
-/// vertical and a horizontal 1D pass; mp_crash_snow's 7 at 768 high is
-/// 0.7, one 2D pass; mp_citystreets' 1 at 480 high is under the least
-/// radius, the setup alone. Off at intensity or radius 0.
+/// mp_bog's 25.27 at 1080 high is 3.55 quarter texels, mp_crash_snow's 7 at 768 high 0.7,
+/// mp_citystreets' 1 at 480 high under the least radius.
 #[test]
 fn cod4_plan_scales_the_radius_twice() {
     let g = |radius| Cod4Glow {
@@ -129,8 +121,6 @@ fn cod4_plan_scales_the_radius_twice() {
     assert!(plan_cod4(&g(0.0), film, 640, 480).is_none());
 }
 
-// ---- the chain on a software adapter against the HLSL on the CPU ----
-
 #[derive(Clone)]
 struct Img {
     w: usize,
@@ -147,8 +137,7 @@ impl Img {
         }
     }
 
-    /// `tex2D` with a linear filter and a clamped edge, texel i's centre at
-    /// (i + 0.5) / size.
+    /// Texel i's centre is at (i + 0.5) / size.
     fn sample(&self, uv: [f32; 2]) -> [f32; 4] {
         let fx = uv[0] * self.w as f32 - 0.5;
         let fy = uv[1] * self.h as f32 - 0.5;
@@ -168,8 +157,7 @@ impl Img {
         out
     }
 
-    /// Every pixel of a target the size of this one, through `f(uv)`,
-    /// stored as an 8-bit target stores it.
+    /// Stored as an 8-bit target stores it.
     fn draw(&mut self, f: impl Fn([f32; 2]) -> [f32; 4]) {
         for y in 0..self.h {
             for x in 0..self.w {
@@ -219,8 +207,7 @@ fn hlsl_setup(scene: &Img, uv: [f32; 2], q: (usize, usize), g: [f32; 4]) -> [f32
     ]
 }
 
-/// CoD4's glow_consistent_setup.hlsl at `uv` of a `q`-sized target, the
-/// film constants as `Plan::film` holds them (identityLight 1).
+/// CoD4's glow_consistent_setup.hlsl at `uv` of a `q`-sized target, identityLight 1.
 fn hlsl_setup4(
     scene: &Img,
     uv: [f32; 2],
@@ -327,8 +314,7 @@ fn cpu_glow(scene: &Img, p: &Plan) -> Img {
     want
 }
 
-/// The blur of `b` from `source` (the scene before the glow) drawn over
-/// `onto` with `feedbackblend`'s SrcAlpha, InvSrcAlpha.
+/// `feedbackblend`'s SrcAlpha, InvSrcAlpha over `onto`; `source` is the scene before the glow.
 fn cpu_blur(source: &Img, onto: &Img, b: &BlurPlan) -> Img {
     let (qw, qh) = quarter(W as u32, H as u32);
     let mut cur = Img::new(qw as usize, qh as usize);
@@ -467,8 +453,8 @@ fn gpu_post(
         .collect()
 }
 
-/// The largest colour error of `got` against `want` in byte steps, where,
-/// and a histogram of the errors by whole steps (the last bin 7 and up).
+/// The largest colour error in byte steps, where, and a histogram of the errors by whole steps (the
+/// last bin 7 and up).
 fn compare(got: &[[u8; 4]], want: &Img) -> (f32, String, [usize; 8]) {
     let (mut max_err, mut worst, mut hist) = (0.0f32, String::new(), [0usize; 8]);
     for (i, g) in got.iter().enumerate() {
@@ -490,9 +476,7 @@ fn compare(got: &[[u8; 4]], want: &Img) -> (f32, String, [usize; 8]) {
     (max_err, worst, hist)
 }
 
-/// The glow's default plan on the test scene, compared texel by texel
-/// after both applies, the CPU side storing every target in bytes as the
-/// GPU does.
+/// The CPU side stores every target in bytes as the GPU does.
 #[test]
 fn glow_chain_matches_the_hlsl() {
     let Some((device, queue)) = headless() else {
@@ -525,10 +509,8 @@ fn glow_chain_matches_the_hlsl() {
     assert!(glowed > W * H / 4, "{glowed}");
 }
 
-/// CoD4's setup and chain on the test scene (mp_bog's set through
-/// mp_crash's film, its radius raised to take two 1D passes at this
-/// size), drawn back with the bloom apply at 1 so the quarter target can
-/// be read: the post pass adds it the same way (`crate::post`).
+/// mp_bog's set through mp_crash's film, its radius raised to take two 1D passes at this size,
+/// drawn back with the bloom apply at 1.
 #[test]
 fn cod4_glow_matches_the_hlsl() {
     let Some((device, queue)) = headless() else {
@@ -575,9 +557,8 @@ fn cod4_glow_matches_the_hlsl() {
     assert!(glowed > W * H / 4, "{glowed}");
 }
 
-/// The menus' `blurWorld 5.0` at 480 high: 5 pixels, the downsample's
-/// 1.39 off, the rest a quarter as wide in one 2D pass at full alpha.
-/// Under three pixels the radius stays at three and the alpha ramps.
+/// `blurWorld 5.0` at 480 high: 5 pixels, the downsample's 1.39 off. Under three pixels the alpha
+/// ramps.
 #[test]
 fn blur_plan_scales_and_ramps() {
     assert!(blur_plan(0.0, 640, 480).is_none());
@@ -605,8 +586,7 @@ fn blur_plan_scales_and_ramps() {
     );
 }
 
-/// The blur alone at full alpha, then the glow and a ramped blur together:
-/// the blur reads the scene from before the glow and fades over it.
+/// The blur reads the scene from before the glow and fades over it.
 #[test]
 fn blur_matches_the_hlsl() {
     let Some((device, queue)) = headless() else {

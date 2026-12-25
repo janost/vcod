@@ -1,4 +1,3 @@
-
 use vcod_cod4::hud as h;
 use vcod_cod4::net::parse::Snapshot;
 

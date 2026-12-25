@@ -1,7 +1,6 @@
-//! CoD2's crosshair names (`CG_DrawCrosshairNames`, Mac 0x1cddb4): a
-//! trace 8192 units along the view finds a client's body, and his name
-//! stays up 150 ms past the last frame that found him, fading over the
-//! last 100, for a viewer on his team or a spectator (cod2-hud.md 19.6).
+//! CoD2's crosshair names (`CG_DrawCrosshairNames`, Mac 0x1cddb4, cod2-hud.md 19.6): 8192 units
+//! along the view; the name stays up 150 ms past the last frame that found him, fading over the
+//! last 100.
 
 use glam::Vec3;
 use vcod_cod2::net::Frame;
@@ -58,10 +57,8 @@ fn ray_box(start: Vec3, end: Vec3, lo: Vec3, hi: Vec3) -> Option<f32> {
     Some(t0)
 }
 
-/// The entity under the crosshair this frame, when it is a client's (a
-/// number under 64): a point traced from the drawn eye along `forward`
-/// through the world and the snapshot's solid entities' boxes, passing
-/// the viewed client's own. Brush models are not clipped.
+/// The entity under the crosshair when it is a client's (a number under 64), passing the viewed
+/// client's own. Brush models are not clipped.
 pub fn scan(
     frame: &Frame,
     eye: Vec3,
@@ -102,19 +99,16 @@ pub struct CrosshairNames {
 }
 
 impl CrosshairNames {
-    /// This frame's scan at cgame time `now`.
+    /// `now` is the cgame time.
     pub fn update(&mut self, hit: Option<u32>, now: i32) {
         if let Some(client) = hit {
             *self = CrosshairNames { client, time: now };
         }
     }
 
-    /// The name to draw and its colour, or `None`: the fade has run out,
-    /// either side has no client info, the viewer is in no team, or the
-    /// target is on another team and the viewer is not a spectator. White,
-    /// or for the client in `ps.stats[3]` his `stats[4]` health as red
-    /// through yellow to green; the alpha 0.6 of the fade's (Mac
-    /// 0x326500).
+    /// The name to draw and its colour, white, or for the client in `ps.stats[3]` his `stats[4]`
+    /// health as red through yellow to green; the alpha 0.6 of the fade's (Mac 0x326500). `None`
+    /// off the viewer's team unless he spectates.
     pub fn shown(&self, frame: &Frame, now: i32) -> Option<(String, [f32; 4])> {
         let since = now - self.time;
         if self.time == 0 || since >= SHOW_MS {
