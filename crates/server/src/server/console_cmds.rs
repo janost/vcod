@@ -528,11 +528,6 @@ impl Server {
         crate::game::builtins::cvar::atof(&self.live_cvar("sv_kickBanTime", "300"))
     }
 
-    /// Replaces `ban.txt`; the binary opens it from `--ban-file`.
-    pub fn set_bans(&mut self, bans: BanFile) {
-        self.core.bans = bans;
-    }
-
     /// The console's commands for this version, then every cvar, for the
     /// tty console's tab ([`crate::tty_console`]).
     pub(crate) fn console_names(&self) -> Vec<String> {

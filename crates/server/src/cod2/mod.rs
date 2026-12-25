@@ -647,12 +647,6 @@ impl Cod2Server {
         }
     }
 
-    /// Keeps `ban.txt` at `path` (`--ban-file`); without it the bans last
-    /// for the run.
-    pub fn set_ban_file(&mut self, path: std::path::PathBuf) {
-        self.core.bans = crate::engine::bans::BanFile::open(path);
-    }
-
     pub fn cvar(&self, name: &str) -> &str {
         self.game.cvars().get(name)
     }

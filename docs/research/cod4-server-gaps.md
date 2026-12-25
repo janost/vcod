@@ -202,7 +202,7 @@ and `bravo` (a spectator); the console commands went over rcon, then
   (cod4-handshake.md 14).
 - The console: `say`, `tell`, `kick` with no name and `kick all`,
   `kick`'s brief ban, `banUser`, `banClient`, `unbanUser` with
-  `ban.txt` (`--ban-file`) read at the `getchallenge`, `dumpuser`,
+  `ban.txt` read at the `getchallenge` and the `connect`, `dumpuser`,
   `killserver`, `heartbeat`, the dvar commands, `vstr`, `exec`, `wait`,
   `cmdlist` (14, 14.1).
 - `games_mp.log`: `g_log`, `g_logSync`, `logPrint`, the engine's own

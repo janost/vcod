@@ -881,12 +881,6 @@ impl Cod4Server {
         (!self.gametype_valid(zones, gametype)).then(|| listed_gametypes(zones))
     }
 
-    /// Keeps `ban.txt` at `path` (`--ban-file`); without it the bans last
-    /// for the run.
-    pub fn set_ban_file(&mut self, path: std::path::PathBuf) {
-        self.core.bans = crate::engine::bans::BanFile::open(path);
-    }
-
     /// A forced set: `+set name value` before the level loads, the map
     /// cycle's own writes, or a console `set` no flag holds
     /// ([`Self::console_set`]).
