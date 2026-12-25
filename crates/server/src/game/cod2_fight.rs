@@ -509,6 +509,68 @@ fn a_kill_plays_the_death_anim_on_the_corpse_and_use_respawns() {
     assert_no_script_errors(&mut f);
 }
 
+/// `ClientSpawn`'s memset (0x80f928f; cod2-combat.md 9.2) after the script's spawn and after the
+/// killcam's end.
+#[test]
+fn a_spawn_drops_what_the_last_life_left_on_the_client() {
+    for killcam in [false, true] {
+        let Some(mut f) = fight() else {
+            return;
+        };
+        f.face_off();
+        f.buttons[0] = ADS;
+        f.frames(20);
+        f.buttons[0] = ADS | 1;
+        f.frame();
+        f.buttons[0] = 0;
+        assert_eq!(f.field(1, "sessionstate"), "dead");
+        let old = f.level.players[1].as_mut().unwrap();
+        assert_ne!(old.damage_blood, 0, "the killing blow is never fed back");
+        old.damage_event = 7;
+        old.damage_count = 40;
+        old.gunner.use_target = Some(vcod_gsc::EntId(80, 0));
+        old.spectator_client = 0;
+        f.level.rt.host.cod2_mut().clients[1].noclip = true;
+        f.buttons[1] = 1;
+        if killcam {
+            // A mod's killcam that ends into play.
+            f.level.players[1].as_mut().unwrap().follow = Some(super::cod2_cmds::FollowView {
+                target: 0,
+                team: 0,
+                forced: true,
+            });
+            f.level.rt.set_client_state_for_test(1, "playing");
+        }
+        let mut frames = 0;
+        while f.field(1, "sessionstate") != "playing" || frames == 0 {
+            f.frame();
+            frames += 1;
+            assert!(frames < 100, "no respawn");
+        }
+        let p = f.level.players[1].as_ref().unwrap();
+        assert_eq!(
+            (p.damage_blood, p.damage_event, p.damage_count),
+            (0, 0, 0),
+            "the last life's blow, killcam {killcam}"
+        );
+        assert_eq!(p.gunner.use_target, None, "killcam {killcam}");
+        assert_eq!(p.spectator_client, -1, "killcam {killcam}");
+        assert_eq!(p.dead_yaw, 0, "killcam {killcam}");
+        let held = f.level.rt.host.clients[1].buttons;
+        assert_eq!(
+            held,
+            vcod_common::net::msg::BUTTON_ATTACK,
+            "a key held across the spawn, killcam {killcam}"
+        );
+        let state = f.level.rt.host.cod2().clients[1];
+        assert_eq!(
+            (state.noclip, state.death_anim),
+            (false, 0),
+            "killcam {killcam}"
+        );
+    }
+}
+
 /// `_killcam.gsc`'s `waitSkipKillcamButton` wants a press after a release (cod2-killcam.md 1.1).
 #[test]
 fn a_use_press_skips_the_killcam() {

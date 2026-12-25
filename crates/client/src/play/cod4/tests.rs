@@ -68,6 +68,64 @@ fn a_command_past_the_reliable_ring_drops_the_session() {
     );
 }
 
+/// A live session on a server that answers the connect and nothing after it.
+fn silent_session() -> (Cod4Session, std::net::UdpSocket) {
+    use vcod_cod4::net::conn::{Conn, Join};
+    let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    server
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    let addr = server.local_addr().unwrap();
+    let conn = std::thread::scope(|s| {
+        let join = s.spawn(|| Conn::join(addr, Join::default()));
+        let mut buf = [0u8; 2048];
+        while !join.is_finished() {
+            let Ok((n, from)) = server.recv_from(&mut buf) else {
+                continue;
+            };
+            let answer = match buf[..n].get(4..).unwrap_or_default() {
+                b if b.starts_with(b"getchallenge") => "challengeResponse 1",
+                b if b.starts_with(b"connect") => "connectResponse ",
+                b if b.starts_with(b"stats") => "statResponse 0",
+                _ => continue,
+            };
+            let answer = [&[0xff; 4], answer.as_bytes()].concat();
+            server.send_to(&answer, from).unwrap();
+        }
+        join.join().unwrap().unwrap()
+    });
+    let s = Cod4Session::new(Source::Live {
+        conn: Box::new(conn),
+        last_msg: clock_now(),
+    });
+    (s, server)
+}
+
+#[test]
+fn a_connection_that_cannot_go_on_ends_the_session_with_its_reason() {
+    let (mut s, _server) = silent_session();
+    // `CL_AddReliableCommand` compares with more than 0x80 (cod4-handshake.md 4).
+    for _ in 0..129 {
+        s.command("say x");
+    }
+    s.step(0.0).unwrap();
+    assert_eq!(s.take_dropped(), None, "the ring is not over-full yet");
+    s.command("say x");
+    s.step(16.0).unwrap();
+    let why = s.take_dropped();
+    assert_eq!(why.as_deref(), Some("EXE_ERR_CLIENT_CMD_OVERFLOW"));
+
+    let (mut s, _server) = silent_session();
+    let Source::Live { conn, .. } = &mut s.source else {
+        unreachable!()
+    };
+    conn.client.gamestate = Some(Default::default());
+    let e = s.step(2000.0).expect_err("a gamestate without sv_serverid");
+    s.fail(&e);
+    let unread = JoinError::BadData(String::new()).to_string();
+    assert_eq!(s.take_dropped(), Some(unread));
+}
+
 #[test]
 fn the_crosshair_scan_names_the_client_it_meets() {
     struct Hits(u32);

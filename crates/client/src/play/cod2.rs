@@ -585,6 +585,9 @@ impl Cod2Session {
         {
             self.dropped = Some(JoinError::TimedOut.to_string());
         }
+        if self.client.overflowed() && self.dropped.is_none() {
+            self.dropped = Some(JoinError::Overflow.to_string());
+        }
         if self.cp_owed
             && let Some(fs) = fs
         {
@@ -1799,7 +1802,7 @@ impl Cod2Session {
         let Some(sock) = &mut self.sock else {
             return;
         };
-        self.client.add_reliable("disconnect");
+        self.client.add_disconnect();
         for _ in 0..3 {
             for p in self.client.build_packets(&[]).into_iter().flatten() {
                 sock.send(&p);
@@ -2807,6 +2810,20 @@ mod tests {
         assert_eq!(s.stats.restarts, 2);
         s.server_command(b"w \"EXE_PLAYERKICKED\"");
         assert_eq!(s.dropped.as_deref(), Some("EXE_PLAYERKICKED"));
+
+        let mut s = session(None);
+        for i in 1..=128 {
+            s.send_command(&format!("say {i}"));
+        }
+        s.poll(None);
+        assert_eq!(s.dropped, None, "the ring holds 128 commands");
+        s.send_command("say 129");
+        assert_eq!(s.client.reliable_command(1), b"say 1", "an unread command");
+        s.poll(None);
+        assert_eq!(s.dropped.as_deref(), Some("EXE_ERR_CLIENT_CMD_OVERFLOW"));
+        s.disconnect();
+        let last = s.client.reliable_command(s.client.reliable_sequence);
+        assert_eq!(last, b"disconnect", "the slot is not freed");
     }
 
     /// cod2-protocol.md 2.2.

@@ -234,17 +234,6 @@ impl Cod2Level {
                 self.release_gunner(slot, origin, stance);
             }
         }
-        // A gunner gone lets the gun go (0x80f910e); a spawn releases before its placement
-        // (`Cod2Level::run_frame`).
-        let stale: Vec<EntId> = (self.rt.host.turrets.iter())
-            .filter_map(|(id, r)| {
-                let p = self.players.get(r.owner?).and_then(Option::as_ref);
-                p.is_none().then_some(*id)
-            })
-            .collect();
-        for id in stale {
-            self.stop_using_turret(id);
-        }
         for slot in 0..self.players.len() {
             if self.players[slot].is_none() {
                 continue;

@@ -359,6 +359,11 @@ Both are 1.1's shape. VERIFIED:
 one whose `reliableSequence - reliableAcknowledge` is 128 or more (1.1: 64),
 setting the acknowledge to the sequence. VERIFIED. A datagram from an address
 and qport no client holds is answered with an OOB `disconnect`. VERIFIED.
+The client's side is `CoD2MP_s.exe` 0x40c010, inline again at 0x40d710:
+`reliableSequence` (0x60a118) minus `reliableAcknowledge` (0x60a11c) over
+0x80, signed, is `Com_Error(1, "EXE_ERR_CLIENT_CMD_OVERFLOW")` (string
+0x5a3ec8). VERIFIED (the instructions). `Client::add_reliable` refuses one
+command earlier, at 128 unacknowledged: retail's 129th overwrites the oldest.
 The test is a signed 32-bit difference, so an acknowledge past
 `reliableSequence` passes. vcod-server takes the clamp and lets an
 acknowledge past the sequence through (`Link::reliable_ack_behind`, shared

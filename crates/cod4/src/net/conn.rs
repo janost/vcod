@@ -551,7 +551,7 @@ impl Conn {
 
     /// Queues a reliable command; returns its sequence. Past [`KEPT_COMMANDS`] unacknowledged,
     /// `CL_AddReliableCommand` drops the connection (cod4-handshake.md 4): here nothing queues and
-    /// the next [`Self::send`] or [`Self::poll`] fails with [`JoinError::Overflow`].
+    /// [`Self::overflowed`] says so.
     pub fn command(&mut self, text: impl AsRef<str>) -> usize {
         if i64::from(self.reliable_sequence()) - i64::from(self.commands_acked)
             > KEPT_COMMANDS as i64
@@ -604,11 +604,9 @@ impl Conn {
         self.ack
     }
 
-    fn check_overflow(&self) -> Result<()> {
-        if self.overflowed {
-            return Err(JoinError::Overflow.into());
-        }
-        Ok(())
+    /// A command found the ring full: the connection is over ([`JoinError::Overflow`]).
+    pub fn overflowed(&self) -> bool {
+        self.overflowed
     }
 
     /// The newest usercmd sent since the newest gamestate.
@@ -674,7 +672,6 @@ impl Conn {
     /// [`CmdRing::packet`] picks, each off the one before. Without `origin` the move carries one
     /// far off at time 0, so the server always sends origin and velocity (cod4-netfields.md 13).
     pub fn send(&mut self, cmds: &[UserCmd], origin: Option<Archive>) -> Result<()> {
-        self.check_overflow()?;
         // `CL_WritePacket` returns in `CA_SENDINGSTATS` (0x463f9d).
         if self.state == ConnState::SendingStats {
             return Ok(());
@@ -799,12 +796,13 @@ impl Conn {
     }
 
     /// `disconnect` in three moves, as `CL_Disconnect` sends it (`iw3mp.exe` 0x469776..0x46978d). A
-    /// CoD4x server takes it before the gamestate too (cod4x-protocol.md 19.1).
+    /// CoD4x server takes it before the gamestate too (cod4x-protocol.md 19.1). It goes past a full
+    /// ring as well, so the server frees the slot.
     pub fn disconnect(&mut self) -> Result<()> {
         if self.client.gamestate.is_none() && self.client.dialect == Dialect::V17 {
             return Ok(());
         }
-        self.command("disconnect");
+        self.commands.push(client_command_bytes("disconnect"));
         for _ in 0..3 {
             self.send(&[], None)?;
         }
@@ -819,8 +817,12 @@ impl Conn {
     }
 
     /// [`Conn::poll`] before a session holds the snapshots: only those a
-    /// delta can reach stay, and a read [`Op::Snapshot`] names none of them.
+    /// delta can reach stay, and a read [`Op::Snapshot`] names none of them. Fails once
+    /// [`Self::overflowed`].
     pub fn poll_joining(&mut self, until: Instant) -> Result<Vec<Received>> {
+        if self.overflowed {
+            return Err(JoinError::Overflow.into());
+        }
         let got = self.poll(until)?;
         self.client.shed(0);
         Ok(got)
@@ -829,7 +831,6 @@ impl Conn {
     /// [`Conn::poll`] reading at most `max` datagrams, so a flood cannot
     /// hold the frame.
     fn poll_at_most(&mut self, until: Instant, max: usize) -> Result<Vec<Received>> {
-        self.check_overflow()?;
         let mut out = Vec::new();
         let mut read = 0;
         while read < max
@@ -1242,8 +1243,11 @@ impl Conn {
         }
     }
 
+    /// A datagram the socket refuses is a lost one: the timeout ends a dead connection.
     fn send_raw(&mut self, data: &[u8]) -> Result<()> {
-        self.sock.send_to(data, self.server)?;
+        if let Err(e) = self.sock.send_to(data, self.server) {
+            log::debug!("cod4: send: {e}");
+        }
         self.tap("c2s", self.server, data)
     }
 
@@ -1297,9 +1301,8 @@ impl Conn {
                 // past `until`.
                 Ok(_) if now() < until => continue,
                 Ok(_) => return Ok(None),
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {}
-                Err(e) => return Err(e.into()),
+                // Nothing waits, or an ICMP error came (Windows' `ConnectionReset`).
+                Err(_) => {}
             }
             let now = now();
             if now >= until {
@@ -1781,15 +1784,39 @@ mod tests {
     #[test]
     fn unacknowledged_commands_past_the_ring_overflow() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = joined(server.local_addr().unwrap());
+        let mut c = moving(&server, Dialect::V17);
         for i in 1..=KEPT_COMMANDS + 1 {
             assert_eq!(c.command("x"), i);
         }
-        c.send(&[], None).unwrap();
+        assert!(c.poll_joining(Instant::now()).is_ok() && !c.overflowed());
         assert_eq!(c.command("x"), KEPT_COMMANDS + 1);
-        let e = c.send(&[], None).unwrap_err();
+        assert!(c.overflowed());
+        let e = c.poll_joining(Instant::now()).err().expect("the join ends");
         assert_eq!(e.downcast_ref(), Some(&JoinError::Overflow));
-        assert!(c.poll(Instant::now()).is_err());
+        c.disconnect().unwrap();
+        let ops = sent_ops(&server, &c);
+        let last = ops.iter().rev().find_map(|o| match o {
+            ClOp::Command { text, .. } => Some(text.as_slice()),
+            _ => None,
+        });
+        assert_eq!(last, Some(&b"disconnect"[..]), "the slot is not freed");
+    }
+
+    /// A listening TCP socket in the UDP one's place fails each send and receive.
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_error_reads_as_silence() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut c = moving(&server, Dialect::V17);
+        let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        c.sock = std::os::fd::OwnedFd::from(tcp).into();
+        c.sock.set_nonblocking(true).unwrap();
+        let e = c.sock.recv_from(&mut [0]).unwrap_err();
+        assert_ne!(e.kind(), std::io::ErrorKind::WouldBlock);
+        assert!(c.sock.send_to(b"x", c.server).is_err());
+        c.send(&[], None).expect("a send error is a lost packet");
+        let got = c.poll(Instant::now()).expect("a receive error is silence");
+        assert!(got.is_empty());
     }
 
     /// `c` with a gamestate in `dialect`, and the move ops of each packet
