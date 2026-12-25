@@ -17,8 +17,8 @@ use crate::game::cod2::Cod2Level;
 static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod2/tests/fixtures/combat");
 
-/// Each a shooter's `<name>.txt` and its target's `<name>-b.txt`; the header of each says what it
-/// shows (cod2-combat.md 9.7).
+/// Each a shooter's `<name>.txt` and its target's `<name>-b.txt`, the recipe in its header
+/// (cod2-combat.md 9.7).
 const CAPTURES: &[&str] = &[
     "hit-head",
     "hit-legs",
