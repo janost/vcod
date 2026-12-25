@@ -4,6 +4,7 @@
 use anyhow::{Result, bail};
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
+use vcod_cod2::net::flags::{EF_TURRET_STANCE, PMF_FROZEN};
 use vcod_common::game::Game;
 use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
@@ -581,9 +582,22 @@ impl Cod2Client {
         }
     }
 
-    /// The mouse's turn in degrees under the shellshock's caps.
-    pub(crate) fn turn(&mut self, degrees: [f32; 2]) -> [f32; 2] {
-        self.turn.turn(degrees)
+    /// The mouse's turn in degrees under the shellshock's caps, its move counts queued for the
+    /// next cmd. A frozen player's does neither (`CL_MouseMove`, Mac 0x18908e).
+    pub(crate) fn mouse_move(&mut self, m: play::input::MouseMove) -> [f32; 2] {
+        if let Some(s) = self.session.as_deref_mut() {
+            if s.view_flags().0 & PMF_FROZEN != 0 {
+                return [0.0; 2];
+            }
+            s.input.keys.mouse_counts(m);
+        }
+        self.turn.turn(m.turn)
+    }
+
+    /// On a mounted gun, whose mouse has its own scale.
+    pub(crate) fn mounted(&self) -> bool {
+        let session = self.session.as_deref();
+        session.is_some_and(|s| s.view_flags().1 & EF_TURRET_STANCE != 0)
     }
 
     /// A level change drops the view effects.

@@ -24,7 +24,7 @@ use crate::play::cod4::{
     BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, weapon_list,
 };
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
-use crate::play::input::Action;
+use crate::play::input::{Action, AngleSpeeds, MouseMove};
 use crate::play::quake::Quakes;
 use crate::renderer::{DynamicModelInstance, ModelHandle, Renderer};
 use crate::session::ClientFrame;
@@ -865,11 +865,30 @@ impl Cod4Client {
             .set(cx.dt * 1000.0, [f.look.max_pitch, f.look.max_yaw]);
     }
 
-    /// The mouse's turn in degrees under the shellshock's sensitivity and
-    /// caps (`CL_MouseMove`, `CL_CapTurnRate`).
-    pub(crate) fn turn(&mut self, degrees: [f32; 2]) -> [f32; 2] {
-        let s = self.shock_look.sensitivity;
-        self.turn.turn(degrees.map(|d| d * s))
+    /// The mouse's turn in degrees under the shellshock's caps (`CL_CapTurnRate`), its move counts
+    /// queued for the next cmd.
+    pub(crate) fn mouse_move(&mut self, m: MouseMove) -> [f32; 2] {
+        self.turn.turn(self.session.mouse_move(m))
+    }
+
+    /// `[pitch, yaw]` degrees of the turn keys, whose speeds the shellshock's caps hold too
+    /// (`CL_AdjustAngles`, `iw3mp.exe` 0x463048..0x463104).
+    pub(crate) fn turn_keys(&self, frame_ms: i32, speeds: AngleSpeeds) -> [f32; 2] {
+        let cap = |v: f32, max: f32| if max > 0.0 { v.min(max) } else { v };
+        let speeds = AngleSpeeds {
+            yaw: cap(speeds.yaw, self.shock_look.max_yaw),
+            pitch: cap(speeds.pitch, self.shock_look.max_pitch),
+            ..speeds
+        };
+        self.session.turn_keys(frame_ms, speeds)
+    }
+
+    /// The mouse's scale: `cg.zoomSensitivity`, the fov's half tangent over 65 degrees' (0x450573),
+    /// times the shellshock's (0x42f7f0).
+    pub(crate) fn look_zoom(&self) -> f32 {
+        let half_tan = |fov: f32| (fov.to_radians() / 2.0).tan();
+        let zoom = |fov| half_tan(fov) / half_tan(crate::cod4_viewmodel::CG_FOV);
+        self.fov.map_or(1.0, zoom) * self.shock_look.sensitivity
     }
 
     fn events(&mut self, cx: &mut ClientFrame, now: f64) {
@@ -2968,6 +2987,42 @@ mod new_map_tests {
             c.session.legs_movetypes.is_none(),
             "no bodies, no movetypes"
         );
+    }
+
+    /// The turn keys under a concussion's caps, the mouse under the sight's zoom (`iw3mp.exe`
+    /// 0x463048, 0x450573).
+    #[test]
+    fn a_shellshock_caps_the_turn_keys_and_a_sight_slows_the_mouse() {
+        let text =
+            std::fs::read_to_string(format!("{FIXTURES}/play-1.7-csb0-shooter.txt")).unwrap();
+        let s = Cod4Session::open_capture(&text).unwrap();
+        let mut c = Cod4Client::new(s, Default::default());
+        c.session.input.key(Action::TurnLeft, true);
+        c.session.input.key(Action::LookDown, true);
+        let speeds = AngleSpeeds::default();
+        assert_eq!(c.turn_keys(100, speeds), [14.0, 14.0]);
+        assert_eq!(c.look_zoom(), 1.0, "no gun drawn");
+        c.shock_look.max_yaw = 35.0;
+        assert_eq!(c.turn_keys(100, speeds), [14.0, 3.5]);
+        c.fov = Some(65.0);
+        assert_eq!(c.look_zoom(), 1.0);
+        c.fov = Some(40.0);
+        c.shock_look.sensitivity = 0.5;
+        assert!((c.look_zoom() - 0.2857).abs() < 1e-3, "{}", c.look_zoom());
+    }
+
+    /// `iw3mp.exe` 0x4674a1..0x467547.
+    #[test]
+    fn a_console_line_without_a_slash_is_chat_in_a_match() {
+        let text =
+            std::fs::read_to_string(format!("{FIXTURES}/play-1.7-csb0-shooter.txt")).unwrap();
+        let s = Cod4Session::open_capture(&text).unwrap();
+        let mut c = Cod4Client::new(s, Default::default());
+        c.view = Some((Vec3::ZERO, 0.0));
+        let mut app = crate::tests::bare_app(Game::Cod4);
+        assert_eq!(app.line_command("hello all").as_deref(), Some("hello all"));
+        app.session = crate::session::Session::Cod4(Box::new(c));
+        crate::tests::console_lines_are_chat(&mut app);
     }
 
     /// Each name is warned of once.

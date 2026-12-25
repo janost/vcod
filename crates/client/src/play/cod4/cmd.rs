@@ -20,7 +20,7 @@ use super::{
 use crate::console::shell::Effect;
 use crate::play::cod4_input::{Cod4Input, weapon_keys_live};
 use crate::play::cod4_predict;
-use crate::play::input::Action;
+use crate::play::input::{Action, AngleSpeeds, MouseMove};
 
 /// `cg.selectedLocation` (0..1 east and south on the full map) and `locSelInputState`: a confirm or
 /// cancel the next cmd carries.
@@ -57,6 +57,39 @@ impl Cod4Session {
     /// the full map.
     pub fn selecting_location(&self) -> u32 {
         location_selection(self.level_snapshot())
+    }
+
+    /// A frozen player's view takes neither the turn keys (`iw3mp.exe` 0x463002) nor the mouse
+    /// (0x463577).
+    fn view_frozen(&self) -> bool {
+        let flags = self.level_snapshot().and_then(|s| s.ps.get("pm_flags"));
+        self.is_live() && flags.is_some_and(|f| f & pm::pmf::FROZEN != 0)
+    }
+
+    /// `[pitch, yaw]` degrees the turn keys turn the view: none under the selector, which would take
+    /// them for the mouse's.
+    pub fn turn_keys(&self, frame_ms: i32, speeds: AngleSpeeds) -> [f32; 2] {
+        if self.view_frozen() || self.selecting_location() != 0 {
+            return [0.0; 2];
+        }
+        self.input.keys.turn_keys(frame_ms, speeds)
+    }
+
+    /// Whether `+mlook` and `+strafe` steer the mouse: never the selector's nor a capture's camera.
+    pub fn mlook_strafe(&self) -> (bool, bool) {
+        if !self.is_live() || self.selecting_location() != 0 {
+            return (true, false);
+        }
+        self.input.keys.mlook_strafe()
+    }
+
+    /// Queues the mouse's move counts for the next cmd and returns its turn.
+    pub fn mouse_move(&mut self, m: MouseMove) -> [f32; 2] {
+        if self.view_frozen() && self.selecting_location() == 0 {
+            return [0.0; 2];
+        }
+        self.input.keys.mouse_counts(m);
+        m.turn
     }
 
     /// The mouse's turn, `[pitch, yaw]` degrees, moves the cursor: a degree is
@@ -129,6 +162,7 @@ impl Cod4Session {
                 buttons: c.buttons | self.input.take_extra(),
                 ..c
             };
+            self.input.keys.mouse_axes = [0; 2];
             let world = self.world.as_ref().map(|w| &*w.clip);
             (c.melee_charge_yaw, c.melee_charge_dist) = melee_charge(
                 level,

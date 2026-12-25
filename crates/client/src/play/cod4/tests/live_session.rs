@@ -93,6 +93,18 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
         s.key_effect(&Effect::Impulse(Action::NextWeapon), 0);
         s.input.weapons().0 != was
     };
+    // What 100 ms of `+left` and a mouse move give the view.
+    let look = |s: &mut Cod4Session| {
+        s.input.key(Action::TurnLeft, true);
+        let keys = s.turn_keys(100, Default::default());
+        s.input.key(Action::TurnLeft, false);
+        let moved = crate::play::input::MouseMove {
+            turn: [1.0, 0.0],
+            forward: 0,
+            side: 9,
+        };
+        (keys, s.mouse_move(moved))
+    };
     let Some((got, shed, max_len, fired_late, scenes)) = live_join(move |s, _, t0| {
         // The prematch freezes the weapon (`PMF_FROZEN` 0x800).
         let frozen = |s: &Cod4Session| {
@@ -109,11 +121,28 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
             s.take_fired();
             if frozen(s) {
                 assert!(!wheel(s), "a frozen player switched");
+                assert_eq!(look(s), ([0.0; 2], [0.0; 2]), "a frozen player turned");
                 frozen_turns += 1;
             }
             clk_sleep(Duration::from_millis(16));
         }
         assert!(frozen_turns > 0, "no prematch freeze");
+        // `+left`, and the mouse under `+strafe`, in the cmd (0x462ff0, 0x4635d4).
+        s.input.key(Action::Strafe, true);
+        assert_eq!(s.mlook_strafe(), (false, true));
+        let yaw = |s: &Cod4Session| s.sent_cmds.back().unwrap().angles[1];
+        s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+        let was = yaw(s);
+        s.input.key(Action::Strafe, false);
+        let (keys, mouse) = look(s);
+        assert_eq!((keys, mouse), ([0.0, 14.0], [1.0, 0.0]));
+        s.turn(keys);
+        s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+        let turned = yaw(s).wrapping_sub(was) as i16;
+        assert!((turned - 2548).abs() <= 2, "14 degrees, {turned}");
+        assert_eq!(s.sent_cmds.back().unwrap().right_move, 9);
+        s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+        assert_eq!(s.sent_cmds.back().unwrap().right_move, 0, "one cmd's");
         s.keep_snapshots = 40;
         let (mut fired_late, mut scenes, mut max_len) = (0, 0, 0);
         let (mut last_time, mut stuck, mut held) = (0, 0, false);

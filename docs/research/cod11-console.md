@@ -287,6 +287,57 @@ retail's 5000 (section 8); `snaps` is 20. The userinfo carries both from
 the cvars and resends on a change. The probes keep 25000, so a retail
 server never throttles a capture.
 
+### 5.1 CoD2 1.3 and CoD4 1.7
+
+CoD2 is the Mac client, CoD4 `iw3mp.exe`. VERIFIED (the instructions): the
+order is 1.1's on both, `CL_AdjustAngles`, `CL_CmdButtons`, `CL_KeyMove`,
+`CL_MouseMove` (CoD2 `CL_CreateCmd` 0x189f0e; CoD4 0x463d22, 0x463d61,
+0x463d68, 0x463d70).
+
+- VERIFIED (the instructions), the cvars: `cl_yawspeed` and `cl_pitchspeed`
+  140, `cl_anglespeedkey` 1.5, `cl_freelook` 1, `m_forward` and `m_side`
+  0.25 on both, as on 1.1 (CoD2 `CL_InitOnceForAllClients` 0x1485e2, CoD4
+  0x46dd00..0x46df2b, 0x46e17d, 0x46e6b5..0x46e81c).
+- VERIFIED (the instructions), the turn keys on CoD2 (`CL_AdjustAngles`
+  0x1895bc), 1.1's function: the held `+speed` multiplies by
+  `cl_anglespeedkey`, `+strafe` stops the yaw and not the pitch, a frozen
+  player still turns and no shellshock cap applies.
+- VERIFIED (the instructions), the turn keys on CoD4 (0x462ff0): it returns
+  at once for a frozen player (`pm_flags` 0x800 at 0x463002), and lowers
+  `cl_yawspeed` and `cl_pitchspeed` to the shellshock's caps (0xc84f94,
+  0xc84f90) where those are over 0 (0x463048..0x463104).
+- VERIFIED (the instructions): under `+strafe` the turn keys add to
+  `rightmove` (CoD2 0x18996e). On CoD4 they do not while the cmd carries
+  the sprint bit 0x2 (0x4632fe..0x46330b).
+- VERIFIED (the instructions), the mouse on CoD2 (`CL_MouseMove` 0x18908e):
+  1.1's branches on `+strafe`, `+mlook` and `cl_freelook`, each count
+  truncated. On a mounted gun (`eFlags` 0x300) the rate is 2.5 for the
+  horizontal and 2 for the vertical motion, as on 1.1. A frozen player's
+  mouse (`pm_flags` 0x8000) does nothing.
+- VERIFIED (the instructions), the mouse on CoD4 (0x463490): the same
+  branches, each count rounded (`fistp` at 0x4635f5 and 0x46379c after
+  adding 2^-30 at 0x70b088), nothing for a frozen player (0x463577), and no
+  rate of its own on a mounted gun.
+- VERIFIED (the instructions), the rate's scale on CoD2: the fov over
+  `cg_fov` times the shellshock's (`CG_DrawActive` 0x1cefca).
+- VERIFIED (the instructions), the rate's scale on CoD4: 0x450510 stores
+  `tan(fov_x / 2) / 0.6370702` (the double at 0x70b538, tan 32.5 degrees,
+  so half of `cg_fov`'s default 65) into 0x79d6d4, and 0x42f7f0 multiplies
+  it by the shellshock's scale. So a wider `cg_fov` turns faster and a
+  sight slower, and a mounted gun's 55 slows the mouse through the fov
+  alone.
+- VERIFIED (the instructions): `-mlook` (CoD2 0x18957e, CoD4 0x462690)
+  clears the key and, while `cl_freelook` is 0, sets the view's pitch to
+  `-delta_angles[PITCH]`, which is level. CoD4 does it, and clears the key,
+  only from client state 5 on.
+- VERIFIED (the instructions): CoD4's location selector takes the mouse
+  (0x463b50) in place of the buttons, the move keys and the view's mouse,
+  after the turn keys turned the view. vcod's turn keys do nothing under
+  it.
+
+vcod: `play::input::AngleSpeeds::turn`, `move_axes` and `MouseLook::moves`
+for every game, `Cod4Client::look_zoom`.
+
 The options screens' cvars (`mss_volume`, `r_mode`, `r_fullscreen` and the
 inert ones), `setfromcvar`, `exec` and `vid_restart` are in
 `cod11-front-end.md`, section 14; `ui_load` and `ui_menuFiles` in its

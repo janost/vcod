@@ -2511,7 +2511,7 @@ impl App {
         event_loop.exit();
     }
 
-    /// Once a frame: `CL_AdjustAngles` (CoDMP.exe 0x40ade0) online, then `CL_MouseMove` (0x40b240)
+    /// Once a frame: `CL_AdjustAngles` (CoDMP.exe 0x40ade0), then `CL_MouseMove` (0x40b240)
     /// with the motion since the last frame, or with `m_filter` its mean with the last frame's.
     fn mouse_frame(&mut self) {
         let filter = self.shell.cvar_f32("m_filter") as i32 != 0;
@@ -2526,13 +2526,15 @@ impl App {
             .saturating_duration_since(self.last_frame)
             .as_millis()
             .min(200) as i32;
-        if let Mode::Online { input, .. } = &mut self.mode {
-            let speeds = play::input::AngleSpeeds {
-                yaw: self.shell.cvar_f32("cl_yawspeed"),
-                pitch: self.shell.cvar_f32("cl_pitchspeed"),
-                anglespeedkey: self.shell.cvar_f32("cl_anglespeedkey"),
-            };
-            input.adjust_angles(frame_ms, speeds);
+        let speeds = play::input::AngleSpeeds {
+            yaw: self.shell.cvar_f32("cl_yawspeed"),
+            pitch: self.shell.cvar_f32("cl_pitchspeed"),
+            anglespeedkey: self.shell.cvar_f32("cl_anglespeedkey"),
+        };
+        match &mut self.mode {
+            Mode::Online { input, .. } => input.adjust_angles(frame_ms, speeds),
+            Mode::Cod2(cam) => cam.look(self.session.turn_keys(frame_ms, speeds)),
+            Mode::Idle | Mode::Fly(_) => {}
         }
         if dx == 0.0 && dy == 0.0 {
             return;
@@ -2546,20 +2548,19 @@ impl App {
             freelook: self.shell.cvar_f32("cl_freelook") as i32 != 0,
             accel: self.shell.cvar_f32("cl_mouseAccel"),
             frame_ms,
+            rounds: self.fs.game() == vcod_common::game::Game::Cod4,
         };
+        let (zoom, mounted) = self.look_zoom;
         match &mut self.mode {
             Mode::Idle => {}
-            Mode::Fly(cam) => cam.look(look.degrees(dx, dy, self.look_zoom.0, false)),
-            // The session's zoom and shellshock scale the turn.
+            Mode::Fly(cam) => cam.look(look.degrees(dx, dy, zoom, false)),
             Mode::Cod2(cam) => {
-                cam.look(
-                    self.session
-                        .turn(look.degrees(dx, dy, self.look_zoom.0, false)),
-                )
+                let (mlook, strafe) = self.session.mlook_strafe();
+                let moved = look.moves(dx, dy, zoom, mounted, mlook, strafe);
+                cam.look(self.session.mouse_move(moved));
             }
             Mode::Online { join, .. } if join.stray_catcher() => {}
             Mode::Online { input, .. } => {
-                let (zoom, mounted) = self.look_zoom;
                 let (mlook, strafe) = input.mlook_strafe();
                 input.mouse_move(look.moves(dx, dy, zoom, mounted, mlook, strafe));
             }
@@ -3045,6 +3046,24 @@ impl App {
         }
     }
 
+    /// `-mlook` under `cl_freelook` 0 levels the view (CoDMP.exe 0x40a460, CoD2 Mac 0x18957e,
+    /// iw3mp.exe 0x462690).
+    fn mlook_up(&mut self, effect: &console::shell::Effect) {
+        let up = console::shell::Effect::Button(play::input::Action::MLook, false);
+        if *effect == up && self.shell.cvar_f32("cl_freelook") as i32 == 0 {
+            self.center_view();
+        }
+    }
+
+    /// True when a CoD2 or CoD4 session took `effect` (play::cod2_input, play::cod4_input).
+    fn session_effect(&mut self, effect: &console::shell::Effect) -> bool {
+        let taken = self.session.apply(effect, &self.shell, self.start);
+        if taken {
+            self.mlook_up(effect);
+        }
+        taken
+    }
+
     /// Carries out what the console's commands asked for.
     fn apply(&mut self, event_loop: &ActiveEventLoop, effects: Vec<console::shell::Effect>) {
         use console::shell::Effect;
@@ -3053,8 +3072,7 @@ impl App {
             if matches!(effect, Effect::MessageMode { .. }) {
                 self.reset_dead_keys();
             }
-            // A CoD2 session takes the gameplay binds (play::cod2_input).
-            if self.session.apply(&effect, &self.shell, self.start) {
+            if self.session_effect(&effect) {
                 continue;
             }
             match effect {
@@ -3140,12 +3158,9 @@ impl App {
                     self.input.stance_or_sight(action);
                 }
                 Effect::Button(action, down) => {
-                    let freelook = self.shell.cvar_f32("cl_freelook") as i32 != 0;
                     if let Mode::Online { input, .. } = &mut self.mode {
                         input.key(action, down);
-                        if action == play::input::Action::MLook && !down && !freelook {
-                            self.center_view();
-                        }
+                        self.mlook_up(&effect);
                     }
                 }
                 Effect::CenterView => self.center_view(),

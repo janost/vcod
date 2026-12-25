@@ -19,6 +19,7 @@ use crate::console::shell::{Effect, Shell};
 use crate::frontend::{Ui, UiEffect};
 use crate::fx::sim::FxSystem;
 use crate::play::cod2_events::Event2;
+use crate::play::input::{AngleSpeeds, MouseMove};
 use crate::renderer::{self, Renderer};
 use crate::{cod2_viewmodel, console, hud, play};
 
@@ -444,12 +445,48 @@ impl Session {
         }
     }
 
-    /// The mouse's turn under a CoD2 or CoD4 shellshock's caps.
-    pub(crate) fn turn(&mut self, degrees: [f32; 2]) -> [f32; 2] {
+    /// `[pitch, yaw]` degrees the held turn keys turn the view (`CL_AdjustAngles`).
+    pub(crate) fn turn_keys(&self, frame_ms: i32, speeds: AngleSpeeds) -> [f32; 2] {
         match self {
-            Session::Cod4(c) => c.turn(degrees),
-            Session::Cod2(c) => c.turn(degrees),
-            Session::Cod1 | Session::Cod4Menu(_) => degrees,
+            Session::Cod4(c) => c.turn_keys(frame_ms, speeds),
+            Session::Cod2(c) => c
+                .session
+                .as_deref()
+                .map_or([0.0; 2], |s| s.input.keys.turn_keys(frame_ms, speeds)),
+            Session::Cod1 | Session::Cod4Menu(_) => [0.0; 2],
+        }
+    }
+
+    /// Whether `+mlook` and `+strafe` are held; with no player to steer the mouse only turns.
+    pub(crate) fn mlook_strafe(&self) -> (bool, bool) {
+        match self {
+            Session::Cod4(c) => c.session.mlook_strafe(),
+            Session::Cod2(c) => c
+                .session
+                .as_deref()
+                .map_or((true, false), |s| s.input.keys.mlook_strafe()),
+            Session::Cod1 | Session::Cod4Menu(_) => (true, false),
+        }
+    }
+
+    /// The mouse's turn under a CoD2 or CoD4 shellshock's caps; its move counts go to the next cmd.
+    pub(crate) fn mouse_move(&mut self, m: MouseMove) -> [f32; 2] {
+        match self {
+            Session::Cod4(c) => c.mouse_move(m),
+            Session::Cod2(c) => c.mouse_move(m),
+            Session::Cod1 | Session::Cod4Menu(_) => m.turn,
+        }
+    }
+
+    /// The mouse's scale for the frame drawn and whether the player is on a gun with its own.
+    pub(crate) fn look_zoom(&self, cod2: Option<&play::cod2_view::ViewOut>) -> (f32, bool) {
+        match (self, cod2) {
+            (Session::Cod4(c), _) => (c.look_zoom(), false),
+            (Session::Cod2(c), Some(out)) => (
+                out.fov / crate::camera::DEFAULT_FOV_DEG * out.shock.mouse.sensitivity,
+                c.mounted(),
+            ),
+            _ => (1.0, false),
         }
     }
 
