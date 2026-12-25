@@ -223,7 +223,9 @@ impl Cod2Players {
             let mut frame = p.frame;
             let placed = p.gun.as_ref().and_then(|gun| {
                 let tags = *self.gun_tags.entry(gun.model.clone()).or_insert_with(|| {
-                    let bones = vcod_common::model::load_bones(fs, &gun.model).ok()?;
+                    let path = format!("xmodel/{}", gun.model);
+                    let bones = vcod_common::model::load_bones(fs, &gun.model);
+                    let bones = vcod_common::asset_source::warn_broken(fs, &path, bones)?;
                     let tag = |n: &str| bones.iter().find(|b| b.name == n).map(|b| b.pos);
                     Some((tag("tag_aim")?, tag("tag_weapon")?))
                 });

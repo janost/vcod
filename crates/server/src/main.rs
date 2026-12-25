@@ -161,6 +161,7 @@ fn main() -> Result<()> {
     set_port(&mut args, from_command_line(&matches, "port"))?;
     check_args(&args)?;
     vcod_server::nav::set_disk_cache(nav_cache_dir(&args));
+    vcod_server::nav::keep_running_maps_memo_only();
     if game == Game::Cod1 {
         set_protocol(&args.set)?;
     }

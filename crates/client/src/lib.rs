@@ -140,6 +140,12 @@ const FOCUS_GONE: Duration = Duration::from_millis(250);
 /// The GPU backend the renderer picked, once it has one.
 static BACKEND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+fn load_hud(fs: &Pk3Fs) -> Option<hud::Hud> {
+    hud::Hud::new(fs)
+        .inspect_err(|e| log::warn!("hud: {e}, disabling the on-screen HUD"))
+        .ok()
+}
+
 /// The localized strings off `fs` in the player's language.
 fn load_strings(fs: &Pk3Fs, shell: &console::shell::Shell) -> vcod_common::localize::Localized {
     let chosen = shell.cvar("cl_language").unwrap_or("");
@@ -1187,13 +1193,7 @@ fn run() -> Result<()> {
     };
 
     let hud = if net_client.is_some() {
-        match hud::Hud::new(&fs) {
-            Ok(hud) => Some(hud),
-            Err(e) => {
-                log::warn!("hud: {e}, disabling the on-screen HUD");
-                None
-            }
-        }
+        load_hud(&fs)
     } else {
         None
     };
@@ -2068,7 +2068,7 @@ fn reopen_fs(
                 log::warn!("hud: {e}, keeping the fonts already loaded");
             }
         }
-        None if fs.game() == Game::Cod1 => *hud = hud::Hud::new(fs).ok(),
+        None if fs.game() == Game::Cod1 => *hud = load_hud(fs),
         None => {}
     }
     audio.reopen(fs);
@@ -3686,9 +3686,7 @@ impl App {
         log::info!("playing {}", path.display());
         let net = net::NetClient::play_demo(net::UdpTransport::none(), Instant::now(), proto, data);
         if self.hud.is_none() {
-            self.hud = hud::Hud::new(&self.fs)
-                .map_err(|e| log::warn!("hud: {e}, disabling the on-screen HUD"))
-                .ok();
+            self.hud = load_hud(&self.fs);
             self.localized = load_strings(&self.fs, &self.shell);
         }
         self.unload_world();
@@ -3866,9 +3864,7 @@ impl App {
         log::info!("connecting to {addr}");
         vcod_common::laps::begin_load(format!("cod1 connect {addr}"));
         if self.hud.is_none() {
-            self.hud = hud::Hud::new(&self.fs)
-                .map_err(|e| log::warn!("hud: {e}, disabling the on-screen HUD"))
-                .ok();
+            self.hud = load_hud(&self.fs);
             self.localized = load_strings(&self.fs, &self.shell);
         }
         self.unload_world();

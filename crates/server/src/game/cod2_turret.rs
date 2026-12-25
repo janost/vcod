@@ -6,11 +6,12 @@
 //! shared [`TurretRecord`] `G_SpawnTurret` built; an unmanned gun's walk
 //! home stays the shared entity pass's (`GameHost::run_turret_think`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_cod2::pmove::{PlayerState, ef, ev, pmf};
+use vcod_common::asset_source::warn_broken;
 use vcod_common::pmove::aim::angle_subtract;
 use vcod_common::xanim::XAnim;
 use vcod_gsc::EntId;
@@ -86,6 +87,8 @@ pub(super) struct GunKeys {
 pub struct Turrets {
     keys: HashMap<EntId, GunKeys>,
     clips: HashMap<String, Option<Arc<XAnim>>>,
+    /// Weapons whose file would not load: warned once, not read again.
+    broken: HashSet<String>,
 }
 
 /// `G_GetHintStringIndex` (0x8112432): the slot holding `name`, or the first empty one, written; -1
@@ -115,7 +118,15 @@ impl Cod2Level {
         }
         let name = self.rt.host.turrets.get(&id)?.weapon.clone();
         let fs = self.rt.host.fs.clone()?;
-        let def = vcod_cod2::weapon::load(&*fs, &name).ok()?.def;
+        if self.turrets.broken.contains(&name) {
+            return None;
+        }
+        let path = format!("weapons/mp/{name}");
+        let Some(parsed) = warn_broken(&*fs, &path, vcod_cod2::weapon::load(&*fs, &name)) else {
+            self.turrets.broken.insert(name);
+            return None;
+        };
+        let def = parsed.def;
         let weapon = crate::game::builtins::cod2::register_weapon(&mut self.rt.host, &name)?;
         let cs = &mut self.rt.host.configstrings;
         let mut hint = |key: &str| match def.str(key) {
@@ -376,7 +387,10 @@ impl Cod2Level {
             |n| {
                 clips
                     .entry(n.to_string())
-                    .or_insert_with(|| vcod_common::xanim::load(&*fs, n).ok().map(Arc::new))
+                    .or_insert_with(|| {
+                        let path = format!("xanim/{n}");
+                        warn_broken(&*fs, &path, vcod_common::xanim::load(&*fs, n)).map(Arc::new)
+                    })
                     .clone()
             },
             legs,

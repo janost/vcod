@@ -597,12 +597,12 @@ impl Cod2Session {
             && let Some(model) = self.ridden_gun().map(|(m, _)| m)
             && !self.gun_tags.of(fs).contains_key(&model)
         {
-            let tags = vcod_common::model::load_bones(fs, &model)
-                .ok()
-                .and_then(|b| {
-                    let tag = |n: &str| b.iter().find(|x| x.name == n).map(|x| x.pos);
-                    Some((tag("tag_aim")?, tag("tag_player")?))
-                });
+            let path = format!("xmodel/{model}");
+            let bones = vcod_common::model::load_bones(fs, &model);
+            let tags = vcod_common::asset_source::warn_broken(fs, &path, bones).and_then(|b| {
+                let tag = |n: &str| b.iter().find(|x| x.name == n).map(|x| x.pos);
+                Some((tag("tag_aim")?, tag("tag_player")?))
+            });
             self.gun_tags.of(fs).insert(model, tags);
         }
     }

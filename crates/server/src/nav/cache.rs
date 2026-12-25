@@ -31,6 +31,15 @@ pub(super) struct Cache {
     memos: Vec<(CacheKey, Arc<WalkMemo>)>,
 }
 
+impl Cache {
+    /// Drops the memos of every map but `key`'s.
+    fn keep_memos_of(&mut self, key: &CacheKey) {
+        // [`memo_base`] ends a memo's map name in ` #<checksum>`.
+        self.memos
+            .retain(|(k, _)| k.0.rsplit_once(" #").is_some_and(|(m, _)| m == key.0));
+    }
+}
+
 static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(Cache {
     graphs: Vec::new(),
     building: Vec::new(),
@@ -104,8 +113,16 @@ fn hazards_hash(hazards: &[BrushHull]) -> u64 {
 }
 
 /// The heap [`Cache::memos`] keeps at most, the newest always: the largest stock map's memo
-/// (mp_rhinevalley) is 142 MB.
+/// (UO's mp_rhinevalley) is 178 MB.
 const MEMO_BYTES: usize = 256 << 20;
+
+static RUNNING_MAP_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From here each [`NavJob`] drops the memos of every other map: a server's rotation builds for one
+/// map at a time, and no one reads the others' until it is back.
+pub fn keep_running_maps_memo_only() {
+    RUNNING_MAP_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// `key` without what only picks a build's walks (spawn points, cover, goals) or is checked walk by
 /// walk ([`memo::build_reusing`]: links, placements), with the map file's checksum: every
@@ -316,6 +333,9 @@ impl NavJob {
             key.0.push_str(" (no lip)");
         }
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if RUNNING_MAP_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
+            cache().keep_memos_of(&key);
+        }
         // A build in progress holds no lock; the job's thread waits on one
         // for the same key, never the tick.
         if let Some((_, g)) = cache().graphs.iter().find(|(k, _)| *k == key) {
@@ -518,6 +538,31 @@ mod tests {
         world.nav_goals.push(([0.0; 3], [8.0; 3]));
         assert_eq!(base(&world, MoveRules::V1_1), bare);
         assert_ne!(base(&world, MoveRules::V1_5), bare);
+    }
+
+    #[test]
+    fn keeping_a_maps_memos_drops_the_others() {
+        let world = vcod_common::collision::test_world(&[]);
+        let (_, memo) = memo::build_reusing(None, &world, MoveRules::V1_1, false, tiny);
+        let memo = Arc::new(memo.unwrap());
+        let mut c = Cache {
+            graphs: Vec::new(),
+            building: Vec::new(),
+            memos: Vec::new(),
+        };
+        for map in ["mp_here", "mp_left"] {
+            c.memos.push((memo_base(&test_key(map), 1), memo.clone()));
+        }
+        // Another gametype's key: other submodels clip.
+        let mut here = test_key("mp_here");
+        here.10 = vec![false];
+        c.keep_memos_of(&here);
+        let kept: Vec<&str> = c.memos.iter().map(|(k, _)| k.0.as_str()).collect();
+        assert_eq!(
+            kept,
+            ["mp_here #0000000000000001"],
+            "the running map's alone"
+        );
     }
 
     #[test]

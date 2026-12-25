@@ -248,6 +248,17 @@ pub fn load<T: Asset>(src: &dyn AssetSource, name: &str) -> Result<Arc<T>> {
         .map_err(|_| anyhow::anyhow!("{:?} {name}: cached under another type", T::KIND))
 }
 
+/// `r`'s value; a failure warns where `src` has `path`, so a file a stock install lacks stays
+/// silent.
+pub fn warn_broken<T>(src: &(impl AssetSource + ?Sized), path: &str, r: Result<T>) -> Option<T> {
+    r.inspect_err(|e| {
+        if src.exists(path) {
+            log::warn!("{path}: {e:#}");
+        }
+    })
+    .ok()
+}
+
 impl AssetSource for Pk3Fs {
     fn game(&self) -> Game {
         Pk3Fs::game(self)
@@ -346,6 +357,36 @@ mod tests {
     }
 
     const KAR: &str = "WEAPONFILE\\displayName\\WEAPON_KAR98K\\damage\\100";
+
+    static WARNED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    struct Collect;
+
+    impl log::Log for Collect {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, r: &log::Record) {
+            WARNED.lock().unwrap().push(r.args().to_string());
+        }
+        fn flush(&self) {}
+    }
+
+    #[test]
+    fn a_broken_file_is_warned_and_a_missing_one_is_not() {
+        log::set_logger(&Collect).unwrap();
+        log::set_max_level(log::LevelFilter::Warn);
+        let src = MemSource::new(Game::Cod1, &[("animtrees/broken_case.atr", "{")]);
+        for name in ["broken_case", "missing_case"] {
+            let path = format!("animtrees/{name}.atr");
+            let tree = crate::animtree::AnimTree::load(&src, name);
+            assert!(warn_broken(&src, &path, tree).is_none(), "{name}");
+        }
+        let warned = WARNED.lock().unwrap();
+        let of = |name| warned.iter().filter(|l| l.contains(name)).count();
+        assert_eq!(of("broken_case"), 1, "a file that does not parse");
+        assert_eq!(of("missing_case"), 0, "a file the source lacks");
+    }
 
     #[test]
     fn load_caches_by_kind_and_name() {
