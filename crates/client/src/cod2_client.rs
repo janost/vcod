@@ -134,6 +134,10 @@ impl Cod2Client {
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Net);
         s.talking = cx.console_open || cx.ui.active() || self.hud.chat_field.is_some();
         s.set_freeze_demo(cx.shell.cvar_f32("cl_freezeDemo") != 0.0);
+        s.set_packet_rates(
+            cx.shell.cvar_f32("cl_packetdup") as i32,
+            cx.shell.cvar_f32("cl_maxpackets") as i32,
+        );
         s.fly(cam, cx.fs);
         self.voice_frame(cx);
         let Some(s) = self.session.as_deref_mut() else {

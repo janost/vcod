@@ -68,8 +68,8 @@ rects placed by their screen alignment
 - The clock is CoD2's `CL_AdjustTimeDelta`, one snapshot behind the
   newest. The last 32 snapshots are kept and each entity is drawn
   between the two around the frame's time.
-- One packet a frame on a LAN, 30 a second off it, each repeating the
-  last packet's cmds (`cl_packetdup` 1). `Connection Interrupted` and the
+- One packet a frame on a LAN, `cl_maxpackets` a second (30) off it, each
+  repeating the last packet's cmds (`cl_packetdup` 1). `Connection Interrupted` and the
   `net_disconnect` icon show when the server stops running cmds;
   `cg_drawLagometer` draws the lagometer. A changed `name`, `rate` or
   `snaps` goes out as `userinfo` (cod2-protocol.md 18).
