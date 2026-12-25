@@ -309,7 +309,7 @@ fn a_cod2_server_restarts_at_the_clocks_limit() {
     sv.set_cvar("dedicated", "2");
     sv.core.sv_time_ms = LIMIT_MS - 5000;
     sv.load(Some(Rc::new(fs))).unwrap();
-    sv.add_bots(2, false);
+    sv.add_peaceful_bots(2);
     restarts_at_the_limit::<Cod2Player>(sv);
 }
 
@@ -329,6 +329,6 @@ fn a_cod4_server_restarts_at_the_clocks_limit() {
     sv.set_cvar("dedicated", "2");
     sv.core.sv_time_ms = LIMIT_MS - 5000;
     sv.load(Some(&install)).unwrap();
-    sv.add_bots(2, false);
+    sv.add_peaceful_bots(2);
     restarts_at_the_limit::<Probe>(sv);
 }

@@ -249,7 +249,7 @@ fn cod2_match() -> (Vec<u64>, [u32; 6]) {
         };
         let mut sv = Cod2Server::new(cfg, 3, now);
         sv.load(Some(fs)).expect("load the level");
-        let mut slots = sv.add_bots(10, true);
+        let mut slots = sv.add_bots(10);
         slots.sort_unstable();
         sv.bots_mut().unwrap().wait_for_graph();
         let (mut dealt, mut hashes) = (Dealt::default(), Vec::new());
@@ -312,7 +312,7 @@ fn cod4_match(install: &vcod_cod4::install::Install) -> (Vec<u64>, [u32; 6]) {
         };
         let mut sv = Cod4Server::new(cfg, 3);
         sv.load(Some(install)).expect("load the level");
-        let mut slots = sv.add_bots(10, true);
+        let mut slots = sv.add_bots(10);
         slots.sort_unstable();
         sv.bots_mut().unwrap().wait_for_graph();
         let (mut dealt, mut hashes) = (Dealt::default(), Vec::new());

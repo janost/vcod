@@ -306,6 +306,14 @@ impl Args {
     fn bots_fire(&self) -> bool {
         self.bots_shoot || !self.bots_peaceful
     }
+
+    /// CoD2's and CoD4's cvars off the command line in order: the one
+    /// `--bots-peaceful` stands for, then every `--set`, which outranks it.
+    fn cvars(&self) -> impl Iterator<Item = (&str, &str)> {
+        let peaceful = self.bots > 0 && !self.bots_fire();
+        let sets = self.set.iter().filter_map(|p| p.split_once('='));
+        (peaceful.then_some(("vc_bot_shoot", "0")).into_iter()).chain(sets)
+    }
 }
 
 /// `--set sv_maxclients=` over `--max-clients`, held to the same range.
@@ -613,7 +621,7 @@ fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Se
     server.core.bans = open_bans(&args, &args.mod_dir);
     // `games_mp.log` goes under the home path; `--set` outranks it.
     server.set_cvar("fs_homepath", &args.game_dir.to_string_lossy());
-    for (name, value) in args.set.iter().filter_map(|p| p.split_once('=')) {
+    for (name, value) in args.cvars() {
         server.set_cvar(vcod_server::rcon::login_cvar_name(name), value);
     }
     server.set_cvar("net_port", &args.port.to_string());
@@ -621,7 +629,7 @@ fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Se
     server.set_cvar("fs_basepath", &args.game_dir.to_string_lossy());
     server.load(Some(fs)).context("loading the level")?;
     if args.bots > 0 {
-        server.add_bots(args.bots, args.bots_fire());
+        server.add_bots(args.bots);
     }
     let (sock, packets) = listen(sock)?;
     let out = sock.try_clone().context("cloning the socket")?;
@@ -661,7 +669,7 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     let base = args.game_dir.display().to_string();
     server.set_cvar("fs_basepath", &base);
     server.set_cvar("fs_homepath", &base);
-    for (name, value) in args.set.iter().filter_map(|p| p.split_once('=')) {
+    for (name, value) in args.cvars() {
         server.set_cvar(vcod_server::rcon::login_cvar_name(name), value);
     }
     server.set_cvar("net_port", &args.port.to_string());
@@ -676,7 +684,7 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
         return Err(no_such_gametype(gametype, &have));
     }
     if args.bots > 0 {
-        server.add_bots(args.bots, args.bots_fire());
+        server.add_bots(args.bots);
     }
     let (sock, packets) = listen(sock)?;
     let out = sock.try_clone().context("cloning the socket")?;
@@ -1288,6 +1296,11 @@ mod tests {
         assert!(fire(&["mp_crash", "--bots", "2"]));
         assert!(!fire(&["mp_crash", "--bots", "2", "--bots-peaceful"]));
         assert!(fire(&["mp_crash", "--bots", "2", "--bots-shoot"]));
+        let (_, a) = parse(&["mp_crash", "--bots", "2", "--bots-peaceful", "--set", "a=1"]);
+        let cvars: Vec<_> = a.cvars().collect();
+        assert_eq!(cvars, [("vc_bot_shoot", "0"), ("a", "1")], "peaceful");
+        let (_, a) = parse(&["mp_crash", "--bots", "2", "--set", "a=1"]);
+        assert_eq!(a.cvars().collect::<Vec<_>>(), [("a", "1")], "fighting");
     }
 
     /// The checks that need no game data, and clap's slot range.

@@ -119,7 +119,7 @@ fn cod2() {
     };
     let mut sv = Cod2Server::new(cfg, 3, now);
     sv.load(Some(std::rc::Rc::new(fs))).expect("load the level");
-    sv.add_bots(2, true);
+    sv.add_bots(2);
     sv.bots_mut().unwrap().wait_for_graph();
     for _ in 0..4 {
         now += FRAME;
@@ -148,7 +148,7 @@ fn cod4() {
     };
     let mut sv = Cod4Server::new(cfg, 3);
     sv.load(Some(&install)).expect("load the level");
-    sv.add_bots(2, true);
+    sv.add_bots(2);
     sv.bots_mut().unwrap().wait_for_graph();
     for _ in 0..4 {
         now += FRAME;

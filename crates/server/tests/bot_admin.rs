@@ -180,6 +180,14 @@ fn addbot_removebot_and_listbots_over_rcon() {
         assert!(list.contains(n.as_str()), "{list}");
     }
     assert!(list.contains("4 bot(s), 0 human player(s)"), "{list}");
+    for cvar in ["vc_bot_shoot 0", "vc_bot_names 1", "vc_bot_follow 1"] {
+        assert!(list.contains(cvar), "{cvar}: {list}");
+    }
+    assert!(!list.contains("vc_bot_vehicles"), "UO's alone: {list}");
+    for zero in ["addbot 0", "removebot 0"] {
+        let said = rcon(&mut sv, &mut now, zero);
+        assert!(said.contains("usage: "), "{zero}: {said}");
+    }
 
     // By name, prefix optional and case folded.
     let bare = names[0]
