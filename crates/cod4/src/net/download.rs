@@ -5,6 +5,7 @@
 //! queue runs over the side channel's `cmd 5` ([`XDownloadMsg`], [`XAsk`];
 //! docs/research/cod4x-protocol.md 7.2).
 
+use std::collections::HashSet;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
@@ -316,7 +317,7 @@ fn in_stock_dir(root: &Path, rel: &Path) -> bool {
 
 /// What `FS_CompareWithServerFiles` puts on the download list: every referenced iwd under the
 /// server's `fs_game` or `usermaps/` whose checksum `have_iwd` lacks, and every fastfile there
-/// whose size `ff_size` does not match. A stock `main` iwd is never fetched.
+/// whose size `ff_size` does not match, by a file's first entry. A stock `main` iwd never is.
 pub fn missing_files(
     systeminfo: &str,
     have_iwd: impl Fn(i32) -> bool,
@@ -330,12 +331,18 @@ pub fn missing_files(
         });
         (in_game || lower.starts_with("usermaps/")) && confined_rel_path(name).is_some()
     };
+    let mut seen = HashSet::new();
+    let mut first = |remote: &str| {
+        confined_rel_path(remote)
+            .is_some_and(|path| seen.insert(path.to_string_lossy().to_lowercase()))
+    };
     let mut out = Vec::new();
     for (name, sum) in pairs(systeminfo, "sv_referencedIwdNames", "sv_referencedIwds") {
         let sum = sum as i32;
-        if ours(&name) && !fs_iw_iwd(&name, "main") && !have_iwd(sum) {
+        let remote = format!("{name}.iwd");
+        if ours(&name) && first(&remote) && !fs_iw_iwd(&name, "main") && !have_iwd(sum) {
             out.push(Wanted {
-                remote: format!("{name}.iwd"),
+                remote,
                 checksum: Some(sum),
                 size: None,
             });
@@ -346,9 +353,10 @@ pub fn missing_files(
         "sv_referencedFFNames",
         "sv_referencedFFCheckSums",
     ) {
-        if ours(&name) && ff_size(&name).is_none_or(|s| s as i64 != size) {
+        let remote = format!("{name}.ff");
+        if ours(&name) && first(&remote) && ff_size(&name).is_none_or(|s| s as i64 != size) {
             out.push(Wanted {
-                remote: format!("{name}.ff"),
+                remote,
                 checksum: None,
                 size: Some(size),
             });
@@ -996,6 +1004,19 @@ mod tests {
         assert_eq!(got[1].size, Some(100));
         let got = missing_files(si, |_| true, |n| (n == "mods/mw/mod").then_some(100));
         assert!(got.is_empty());
+        let si = "\\sv_referencedIwds\\1 1 2 \\sv_referencedIwdNames\\usermaps/x/z usermaps/x//z usermaps/X/Z\
+                  \\sv_referencedFFCheckSums\\5 5 6 \\sv_referencedFFNames\\usermaps/x/z usermaps/x//z usermaps/X/Z";
+        let names = |iwd: i32, ff: Option<u64>| -> Vec<String> {
+            let got = missing_files(si, |s| s == iwd, |_| ff);
+            got.into_iter().map(|w| w.remote).collect()
+        };
+        let one = ["usermaps/x/z.iwd", "usermaps/x/z.ff"];
+        assert_eq!(names(0, None), one, "a file listed twice is one download");
+        let none = names(1, Some(5));
+        assert!(
+            none.is_empty(),
+            "the server sends the version it lists first: {none:?}"
+        );
     }
 
     /// Empty components fold; `..` anywhere and a drive colon list nothing.
