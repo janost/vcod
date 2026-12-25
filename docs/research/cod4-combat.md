@@ -2076,6 +2076,35 @@ Elsewhere: the live grenade's pickup and throw back (cod4-gsc.md 9.3),
 damage to entities other than players (13), rockets (12), the flashbang
 and concussion (10.8). Not run: water and glass.
 
+#### 10.3.1 A missile whose thrower left
+
+- `ClientDisconnect` (`cod4_lnxded` 0x80a7eda) frees the client's entity
+  through `G_FreeEntity` (0x80a7fcc). That calls 0x808af06 (0x80cc1d7),
+  which walks the entity's list of `EntHandle`s and stores 0 in each. A
+  missile's `r.ownerNum` (+0x154) and `parent` (+0x198) are such handles,
+  so both are gone before the slot's next client connects; a freed
+  helicopter's rockets lose theirs the same way. VERIFIED (the
+  instructions). A dropped item's `s.clientNum` is a plain number and nothing in `G_FreeEntity` or `ClientDisconnect`
+  touches it: the item stays closed to that number for the rest of its
+  second. INFERRED (no such store).
+- A fuse's burst: `G_ExplodeMissile` hands `G_RadiusDamage` NULL for a
+  missile with no `parent` (0x8093c96..0x8093cea, the call at 0x8093cf7), and
+  `G_RadiusDamage` (0x80b2f8c) returns 0 at once on a NULL attacker
+  (0x80b2f9b..0x80b2fa0). The splash hurts nobody. VERIFIED (the
+  instructions).
+- An impact's burst: `MissileImpact` skips `G_RadiusDamage` and
+  `projectile_impact` with no `parent` (0x809568f..0x80956a0). VERIFIED (the
+  instructions).
+- A direct hit still counts: `MissileImpact` calls `G_Damage` with NULL
+  for an unset `r.ownerNum` (0x809532e..0x80953c5). On a client
+  `Scr_PlayerDamage` (0x80c27d6) pushes `eAttacker` undefined (0x80c2920);
+  on anything else `G_Damage` puts `g_entities[1022]`, the world, in its
+  place (0x80b1738..0x80b1754). VERIFIED (the instructions).
+- The flash still blinds, its thrower undefined (0x8093d15..0x8093d51,
+  0x80b36ac). VERIFIED (the instructions).
+- vcod: `Cod4HostState::free_owner_refs`. VERIFIED (ours,
+  `a_new_client_inherits_nothing_of_the_slots_last_one`).
+
 ### 10.4 The melee
 
 `PM_Weapon_CheckForMelee`, INFERRED: the melee key's edge (0x4) on a

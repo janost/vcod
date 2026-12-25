@@ -10,9 +10,11 @@ use vcod_cod4::net::clmsg::UserCmd;
 use vcod_gsc::{EntId, Host, Value};
 
 use super::level::{Cod4Level, ps};
+use super::missile::RocketShot;
 use crate::cod4::hardpoint_tests::call_builtin;
 use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
 use crate::engine::GameModule;
+use crate::game::combat::Attacker;
 
 /// mp_backlot's upstairs crouch SAW.
 const GUN: u32 = 393;
@@ -308,6 +310,75 @@ fn a_gunner_respawned_on_the_gun_stays_at_his_spawn_with_a_clean_life() {
     assert_eq!(mirrored, [0.0; 3], "the last life's getVelocity");
     let kept = level.combat.bodies[slot].life.gun_angles;
     assert_ne!(kept, [9.0; 2], "the last life's gun angles");
+}
+
+/// `ClientConnect`'s clears (0x80a8453, 0x80a8492) and `G_FreeEntity`'s of a missile's owner:
+/// `G_RadiusDamage` does nothing with no attacker (0x80b2f9e), a direct hit names none (0x80c2920).
+#[test]
+fn a_new_client_inherits_nothing_of_the_slots_last_one() {
+    let Some(mut run) = Run::backlot(2) else {
+        return;
+    };
+    let [left, stays] = run.slots[..] else {
+        panic!("two bots");
+    };
+    let replace = |level: &mut Cod4Level| {
+        level.disconnect(left);
+        level.connect(left, "new", ([0.0, 0.0, 400.0], [0.0; 3]));
+        level.begin(left);
+    };
+    let level = run.level();
+    let feet = level.pm_state(stays).unwrap().origin;
+    level
+        .rest_grenade_for_test(left, "frag_grenade_mp", feet + Vec3::X * 40.0, 200)
+        .unwrap();
+    let c = &mut level.rt.host.cod4_mut().clients[left];
+    assert!(c.corpse_source.is_some() && c.state.is_some() && !c.death_anims.is_empty());
+    (c.buttons, c.buttons_since, c.pm_flags) = (1, 1, vcod_cod4::pmove::pmf::LADDER);
+    (c.velocity, c.view_angles) = ([190.0, 0.0, 0.0], [10.0, 20.0, 0.0]);
+    level.combat.bodies[left].life.gun_angles = [9.0, 9.0];
+    replace(level);
+    let fresh = super::Cod4ClientState::default();
+    assert!(level.rt.host.cod4().clients[left] == fresh, "a clean slot");
+    assert_eq!(level.combat.bodies[left].life.gun_angles, [0.0; 2]);
+    let health = |level: &Cod4Level| level.rt.client_vitals(stays).health;
+    let whole = health(level);
+    for _ in 0..8 {
+        run.tick();
+    }
+    let level = run.level();
+    assert!(level.rt.host.cod4().missiles.is_empty(), "the frag burst");
+    assert_eq!(health(level), whole, "the frag of a client who left");
+
+    let aim = level.pm_state(stays).unwrap().origin + Vec3::Z * 40.0;
+    let from = clear_spot(level, aim);
+    let rpg = level.combat.defs.iter().position(|d| d.name == "rpg_mp");
+    let rpg = rpg.unwrap();
+    let def = level.combat.defs[rpg].clone();
+    let id = (level.rt.with_host(|h, cx| h.ents.spawn(cx).ok())).unwrap();
+    let shot = RocketShot {
+        owner: Attacker::Client(left),
+        team: String::new(),
+        start: from,
+        dir: aim - from,
+        gun_vel: Vec3::ZERO,
+        target: None,
+        target_offset: Vec3::ZERO,
+    };
+    level.g_fire_rocket(id, rpg as u32, &def, shot);
+    replace(level);
+    level.rt.host.clients[stays].vitals.health = 1;
+    let mut killers = Vec::new();
+    for _ in 0..40 {
+        run.tick();
+        killers.extend(
+            (run.level().rt.temp_entities())
+                .filter(|(_, te)| te.event == super::combat::ev::OBITUARY)
+                .map(|(_, te)| te.attacker),
+        );
+    }
+    assert!(!killers.is_empty(), "the rocket's direct hit");
+    assert!(!killers.contains(&(left as i32)), "{killers:?}");
 }
 
 #[test]

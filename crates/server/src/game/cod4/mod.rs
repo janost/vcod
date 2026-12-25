@@ -16,6 +16,7 @@ use vcod_common::net::protocol::{Cod1Wire, CsLayout, CursorHints};
 use vcod_gsc::ScriptSource;
 
 use crate::defs::Defs;
+use crate::game::combat::Attacker;
 use crate::game::script::{Carry, LevelMap, ScriptRuntime};
 use crate::server::MAX_CLIENTS;
 
@@ -850,6 +851,14 @@ pub fn frame_ms(cvars: &crate::cvars::Cvars) -> i32 {
 impl Cod4HostState {
     pub fn rand(&mut self) -> i32 {
         self.rand.next_u31() as i32
+    }
+
+    /// `G_FreeEntity` clears every `EntHandle` on the freed entity (0x80cc1d7), a missile's
+    /// `r.ownerNum` and `parent` among them (cod4-combat.md 10.3.1).
+    pub fn free_owner_refs(&mut self, freed: Attacker) {
+        for m in &mut self.missiles {
+            m.owner = m.owner.filter(|&o| o != freed);
+        }
     }
 }
 

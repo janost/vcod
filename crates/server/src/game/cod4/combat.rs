@@ -871,18 +871,27 @@ impl Cod4Level {
         let offset = self.level_time() - game_time;
         self.rt.host.cod4_mut().callback.time_offset = offset;
         self.damage_from(
-            victim, attacker, None, d, damage, dflags, mod_, dir, point, hitloc,
+            victim,
+            Some(attacker),
+            None,
+            d,
+            damage,
+            dflags,
+            mod_,
+            dir,
+            point,
+            hitloc,
         );
         self.rt.host.cod4_mut().callback = Default::default();
     }
 
     /// `G_DamageClient`: the weapon's location multiplier (not on a melee), at least 1, into
     /// `CodeCallback_PlayerDamage`, then the playerstate half the script's `finishPlayerDamage`
-    /// queued.
+    /// queued. `None` goes to the script undefined (0x80c2920).
     pub(super) fn damage_from(
         &mut self,
         victim: usize,
-        attacker: Attacker,
+        attacker: Option<Attacker>,
         inflictor: Option<EntId>,
         d: &WeaponDef,
         damage: i32,
@@ -918,7 +927,7 @@ impl Cod4Level {
         };
         let hit = crate::game::combat::Hit {
             victim,
-            attacker: Some(attacker),
+            attacker,
             inflictor,
             damage,
             dflags,
@@ -1006,7 +1015,7 @@ impl Cod4Level {
         self.rt.host.cod4_mut().callback.time_offset = self.level_time() - game_time;
         self.damage_from(
             victim,
-            Attacker::Client(slot),
+            Some(Attacker::Client(slot)),
             None,
             &d,
             damage,
@@ -1201,7 +1210,7 @@ impl Cod4Level {
         };
         self.damage_from(
             slot,
-            Attacker::Client(attacker),
+            Some(Attacker::Client(attacker)),
             None,
             &d,
             health.max(1) + 100_000,

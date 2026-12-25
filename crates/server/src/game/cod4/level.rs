@@ -22,6 +22,7 @@ use vcod_common::pmove::cmd::EventRing;
 use super::Cod4Zones;
 use super::clip::{Body4, Brush4, Cod4Clip};
 use crate::follow::SessionState;
+use crate::game::combat::Attacker;
 use crate::game::host::{ClientEvent, SpawnMode};
 use crate::game::script::{
     MenuRef, ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE, TEAM_SPECTATOR,
@@ -651,6 +652,10 @@ impl Cod4Level {
     /// `ClientDisconnect`, inside the drop.
     pub fn disconnect(&mut self, slot: usize) {
         self.rt.client_disconnect(slot);
+        self.rt
+            .host
+            .cod4_mut()
+            .free_owner_refs(Attacker::Client(slot));
         self.rt.host.clients[slot].roster = None;
         self.players[slot] = None;
         self.archive[slot] = None;
