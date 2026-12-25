@@ -891,6 +891,7 @@ fn serve<G: GameModule>(
     // frames owed run in one tick with one round of snapshots (map-cycle doc 4.7).
     let mut schedule = Schedule::new(Instant::now());
     let mut stats = TickStats::default();
+    let mut lag = Lag::default();
     // When retail's event loop would be free for the next packet: the end of the last one
     // handled. A tick does not hold it, an rcon `map_restart` does.
     let mut free_at = schedule.next;
@@ -923,7 +924,12 @@ fn serve<G: GameModule>(
         server.exec_console(now);
         // CoD4's `sv_fps`, read every `SV_Frame` (cod4-server-frame.md 8).
         schedule.frame = Duration::from_millis(G::wall_frame_ms(server).max(1) as u64);
-        let frames = schedule.owed(Instant::now());
+        let counted = Instant::now();
+        let behind = counted.saturating_duration_since(schedule.next);
+        let frames = schedule.owed(counted);
+        if let Some(line) = lag.hitch(counted, behind, frames) {
+            log::warn!("{line}");
+        }
         server.tick_frames(now, frames);
         if let Some(min) = profile_ms {
             let ms = now.elapsed().as_secs_f32() * 1000.0;
@@ -942,8 +948,19 @@ fn serve<G: GameModule>(
                 );
             }
         }
+        let took = now.elapsed();
         if trace {
-            stats.add(now.elapsed(), late, frames);
+            stats.add(took, late, frames);
+        }
+        if behind <= HITCH {
+            lag.stats.add(took, late, frames);
+        }
+        if lag.stats.due(LAG_WINDOW, schedule.frame) {
+            let clients = server.core.clients.iter().flatten();
+            let bots = clients.clone().filter(|c| G::is_bot(c)).count();
+            if let Some(line) = lag.look(Instant::now(), clients.count(), bots) {
+                log::warn!("{line}");
+            }
         }
         // No map loads any more, or the level panicked too often to load it
         // again (`engine::contain`): the server is shut down by now.
@@ -961,7 +978,7 @@ fn serve<G: GameModule>(
             return traced;
         }
         schedule.ran(frames);
-        if trace && stats.due() {
+        if trace && stats.due(Duration::from_secs(1), schedule.frame) {
             stats.log_and_reset();
         }
         // Between frames a packet is answered as it arrives, as in `NET_Sleep`:
@@ -1009,6 +1026,63 @@ impl Schedule {
     fn ran(&mut self, frames: u32) {
         self.next += self.frame * frames;
     }
+}
+
+/// A loop further behind its slot than this logs the hitch, retail's `msec`
+/// above 500 (cod_lnxded 0x806d0a0).
+const HITCH: Duration = Duration::from_millis(500);
+
+/// The frames [`Lag::look`] judges at once.
+const LAG_WINDOW: Duration = Duration::from_secs(10);
+
+/// What tells the admin that the loop falls behind its schedule.
+#[derive(Default)]
+struct Lag {
+    /// The window's ticks but for the hitches, which have their own line: a
+    /// map load or a stalled disk is no overload.
+    stats: TickStats,
+    hitch_logged: Option<Instant>,
+    slow_logged: Option<Instant>,
+}
+
+impl Lag {
+    /// `Com_Frame`'s hitch line, at most every 10 s.
+    fn hitch(&mut self, now: Instant, behind: Duration, frames: u32) -> Option<String> {
+        let log = behind > HITCH && log_again(&mut self.hitch_logged, now, Duration::from_secs(10));
+        log.then(|| {
+            let ms = behind.as_millis();
+            format!("Hitch warning: {ms} msec frame time, {frames} frames owed")
+        })
+    }
+
+    /// Ends the window: a line, at most once a minute, when its ticks are
+    /// under 80% of its frames and somebody but the bots is there to notice.
+    fn look(&mut self, now: Instant, clients: usize, bots: usize) -> Option<String> {
+        let s = std::mem::take(&mut self.stats);
+        let log = s.ticks * 100 < s.frames * 80
+            && clients > bots
+            && log_again(&mut self.slow_logged, now, Duration::from_secs(60));
+        log.then(|| {
+            format!(
+                "server cannot keep up: {} ticks for {} frames, mean {:.0} ms, max {:.0} ms, \
+                 {clients} clients of which {bots} bots",
+                s.ticks,
+                s.frames,
+                s.mean_ms(),
+                s.max.as_secs_f64() * 1000.0
+            )
+        })
+    }
+}
+
+/// Whether a line last logged at `last` may be logged at `now`, which then is
+/// its last.
+fn log_again(last: &mut Option<Instant>, now: Instant, every: Duration) -> bool {
+    let again = last.is_none_or(|t| now.saturating_duration_since(t) >= every);
+    if again {
+        *last = Some(now);
+    }
+    again
 }
 
 /// A packet off the reader thread: its arrival time, sender and bytes.
@@ -1086,9 +1160,9 @@ fn set_protocol(sets: &[String]) -> Result<Option<&'static Cod1Wire>> {
         })
 }
 
-/// `--trace`'s tick summary, once 20 frames have run: the ticks and the frames
-/// they ran, the slowest tick and the worst lag of a tick's start behind its
-/// slot.
+/// A stretch of the loop, `--trace`'s second or [`Lag`]'s window: the ticks and
+/// the frames they ran, the slowest tick and the worst lag of a tick's start
+/// behind its slot.
 #[derive(Default)]
 struct TickStats {
     ticks: u32,
@@ -1107,9 +1181,13 @@ impl TickStats {
         self.late = self.late.max(late);
     }
 
-    /// A second of frames has run, however many ticks it took.
-    fn due(&self) -> bool {
-        self.frames >= 1000 / FRAME.as_millis() as u32
+    /// Frames of `slot` worth `span` have run, however many ticks it took.
+    fn due(&self, span: Duration, slot: Duration) -> bool {
+        slot * self.frames >= span
+    }
+
+    fn mean_ms(&self) -> f64 {
+        self.sum.as_secs_f64() * 1000.0 / f64::from(self.ticks.max(1))
     }
 
     fn log_and_reset(&mut self) {
@@ -1117,7 +1195,7 @@ impl TickStats {
             "tick: {} ticks {} frames mean {:.2} ms max {:.2} ms late {:.2} ms",
             self.ticks,
             self.frames,
-            self.sum.as_secs_f64() * 1000.0 / f64::from(self.ticks.max(1)),
+            self.mean_ms(),
             self.max.as_secs_f64() * 1000.0,
             self.late.as_secs_f64() * 1000.0
         );
@@ -1416,15 +1494,16 @@ mod tests {
     #[test]
     fn tick_stats_count_frames_not_ticks() {
         let mut stats = TickStats::default();
+        let due = |s: &TickStats| s.due(Duration::from_secs(1), FRAME);
         for _ in 0..9 {
             stats.add(Duration::from_millis(3), Duration::ZERO, 2);
         }
-        assert!(!stats.due());
+        assert!(!due(&stats));
         stats.add(Duration::from_millis(5), Duration::ZERO, 2);
-        assert!(stats.due());
+        assert!(due(&stats));
         assert_eq!((stats.ticks, stats.frames), (10, 20));
         stats.log_and_reset();
-        assert!(!stats.due());
+        assert!(!due(&stats));
     }
 
     /// On a simulated clock: each wake overshoots by up to 4 ms, each tick
@@ -1473,6 +1552,56 @@ mod tests {
         assert_eq!(schedule.owed(stalled), 1);
         schedule.ran(1);
         assert_eq!(schedule.next, stalled + FRAME);
+    }
+
+    /// On a simulated clock, as [`serve`] runs it.
+    #[test]
+    fn a_loop_that_falls_behind_says_so() {
+        // The lines logged over a minute of ticks, the `n`th `took(n)` ms long.
+        let run = |clients: usize, bots: usize, took: &dyn Fn(u32) -> u64| {
+            let start = Instant::now();
+            let (mut schedule, mut lag) = (Schedule::new(start), Lag::default());
+            let (mut now, mut lines) = (start, Vec::new());
+            for n in 0.. {
+                now = now.max(schedule.next);
+                if now >= start + Duration::from_secs(60) {
+                    break;
+                }
+                let behind = now - schedule.next;
+                let frames = schedule.owed(now);
+                lines.extend(lag.hitch(now, behind, frames));
+                let took = Duration::from_millis(took(n));
+                now += took;
+                if behind <= HITCH {
+                    lag.stats.add(took, behind, frames);
+                }
+                if lag.stats.due(LAG_WINDOW, FRAME) {
+                    lines.extend(lag.look(now, clients, bots));
+                }
+                schedule.ran(frames);
+            }
+            lines
+        };
+        let slow = run(9, 8, &|_| 100);
+        assert_eq!(slow.len(), 1, "100 ms a tick, once a minute: {slow:?}");
+        let want = "server cannot keep up: 101 ticks for 201 frames, mean 100 ms, max 100 ms, \
+                    9 clients of which 8 bots";
+        assert_eq!(slow[0], want);
+        let none: [String; 0] = [];
+        assert_eq!(run(9, 8, &|_| 40), none, "40 ms a tick");
+        assert_eq!(run(8, 8, &|_| 100), none, "nobody but bots");
+        assert_eq!(run(0, 0, &|_| 100), none, "an empty server");
+        let once = |n, ms| run(1, 0, &move |k| if k == n { ms } else { 3 });
+        let hitch = |ms, frames| {
+            [format!(
+                "Hitch warning: {ms} msec frame time, {frames} frames owed"
+            )]
+        };
+        assert_eq!(once(100, 600), hitch(550, 12), "one stall");
+        assert_eq!(once(100, 4000), hitch(3950, 80), "a map load");
+        assert_eq!(once(100, 9000), hitch(8950, 1), "a load past the catch-up");
+        let stalls = run(1, 0, &|_| 700);
+        assert_eq!(stalls.len(), 6, "700 ms a tick, every 10 s: {stalls:?}");
     }
 
     fn bare_server() -> Server {
