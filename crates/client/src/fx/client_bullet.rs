@@ -101,18 +101,9 @@ fn angle_sub(a: f32, b: f32) -> f32 {
 }
 
 impl ClientBullets {
-    /// The round `round.entity` fires from `round.tag`, posed at `pose`
-    /// this frame (`frame` names the frame), `None` when it is the entity's second this
-    /// frame or every spread found a player. `trace(start, end, skip)` is
-    /// `CG_Trace` under [`MASK_CLIENT_SHOT`], returning the hit entity;
-    /// `vehicles(start, end, skip)` is its second trace under
-    /// [`MASK_VEHICLE_SHOT`], `Some` only when it stopped on a vehicle
-    /// (`eType` 12), which then replaces the first when it is shorter
-    /// (0x300459fc..0x30045a46). Only the coaxial gun's second trace skips
-    /// the shooter.
-    /// The coaxial gun's `tag_altfire` aims off `view`: toward where the
-    /// view's line meets the world, turned at most [`ALTFIRE_TURN`] off the
-    /// tag (0x30045638..0x30045806).
+    /// The round `round.entity` fires this frame; `None` for its second one, or when
+    /// eight spreads all met a player (coduo-diff.md 19.2). Only the coaxial gun aims off
+    /// `view` (0x30045638) and has its `vehicles` trace skip the shooter.
     pub fn fire(
         &mut self,
         frame: u64,
@@ -183,10 +174,9 @@ impl ClientBullets {
     }
 }
 
-/// The bullet hit a round's [`Outcome::Hit`] raises, as the server's
-/// `EV_BULLET_HIT` would carry it: the shooter in `otherEntityNum`, the
-/// normal and the reflection as byte dirs, the surface. Retail hands the
-/// vectors over whole (0x30045b72); the byte dirs round them.
+/// The bullet hit a round raises, as the server's `EV_BULLET_HIT` would carry
+/// it. Retail hands the vectors over whole (0x30045b72); the byte dirs round
+/// them.
 pub fn hit_event(
     round: &ClientRound,
     pos: Vec3,
@@ -255,9 +245,6 @@ mod tests {
         WeaponDef::from_map(&map)
     }
 
-    /// A round into a wall hits it with the wall's normal and surface,
-    /// inside the turret file's spread; a second round of the entity in
-    /// the same frame is not traced.
     #[test]
     fn a_round_hits_the_wall_inside_its_spread_once_a_frame() {
         let def = turret_def();
@@ -312,8 +299,6 @@ mod tests {
         );
     }
 
-    /// A round that finds a player draws again, eight times at most; the
-    /// sky and an open shot are misses.
     #[test]
     fn a_player_hit_redraws_and_the_sky_is_a_miss() {
         let def = turret_def();
@@ -368,8 +353,6 @@ mod tests {
         assert!((end.x - RANGE).abs() < 1.0);
     }
 
-    /// The coaxial gun turns toward the view's aim point, two degrees of
-    /// yaw at most.
     #[test]
     fn the_coaxial_gun_turns_toward_the_view_at_most_two_degrees() {
         let mut b = ClientBullets::default();
@@ -403,10 +386,6 @@ mod tests {
         assert!((shot(&mut b, 3, -30.0) + 2.0).abs() < 1e-3);
     }
 
-    /// A vehicle's collmap the first trace passed stops the round when it
-    /// is nearer than what the first trace hit, and draws the hit on it;
-    /// a farther one leaves the wall's. Only the coaxial gun's second
-    /// trace skips its own vehicle.
     #[test]
     fn a_vehicle_nearer_than_the_wall_stops_the_round() {
         let def = turret_def();
@@ -456,11 +435,8 @@ mod tests {
     mod uo {
         use super::*;
 
-        /// mp_cassino's tanks in the retail tank capture (`net/snapshots-uo-
-        /// tank.bin`), their collmaps placed off the snapshot as the client
-        /// places them: a round across a hull passes it under the shot mask
-        /// (the collmap brushes carry 0x28031640), stops on it under the second
-        /// trace's and names the tank, and the coaxial's skip passes its own.
+        /// `net/snapshots-uo-tank.bin` on mp_cassino. The collmap brushes carry
+        /// 0x28031640, which the shot mask passes.
         #[test]
         fn the_uo_tank_capture_collmaps_stop_only_the_second_trace() {
             use vcod_common::collision::{CollisionWorld, Pusher};

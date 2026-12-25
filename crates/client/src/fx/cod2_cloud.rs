@@ -71,11 +71,9 @@ pub fn spin(deg: f32, axis: Vec3) -> [Vec3; 3] {
     ]
 }
 
-/// `particleCloudMatrix` from the flake's `width` and `length` and the
-/// cloud's motion over the frame in the view's right and up (`None` when
-/// it held still). A square flake faces the view; a longer one stretches
-/// along the motion, at least `width` long, only when the motion has a
-/// right or up part of 0.001 or more (the test is signed, as retail's).
+/// `particleCloudMatrix`; `motion` is the cloud's move in the view's right and
+/// up. A flake longer than wide stretches along it only when a part is 0.001 or
+/// more, a signed test as retail's.
 pub fn cloud_matrix(width: f32, length: f32, motion: Option<Vec2>) -> [f32; 4] {
     if width != length
         && let Some(v) = motion
@@ -90,11 +88,9 @@ pub fn cloud_matrix(width: f32, length: f32, motion: Option<Vec2>) -> [f32; 4] {
 }
 
 impl FxCloud {
-    /// A cloud particle at `pos` moving along `vel`, `t` through its life,
-    /// turned `rot_deg` about `spin_axis`. `size` is the cube's half-extent;
-    /// `width` is `size2` under `nonUniformScale`, else `size`; `length`
-    /// is the `length` channel under `useLength`, else `width`
-    /// (`Cloud::Update`, Mac 0x000a6638).
+    /// A cloud particle `t` through its life (`Cloud::Update`, Mac 0x000a6638).
+    /// `size` is the cube's half-extent, `width` `size2` under
+    /// `nonUniformScale`, `length` the `length` channel under `useLength`.
     pub fn new(
         pos: Vec3,
         vel: Vec3,
@@ -138,11 +134,9 @@ impl FxCloud {
     }
 }
 
-/// `R_CreateParticleCloudBuffer` (Mac 0x000ca59a): flake `i * 128 + j * 16
-/// + k` sits at a random point of cell (i, j, k) of the -1..1 cube, 8 x 8
-/// x 16 cells, its four corners at texcoords (0,0), (0,1), (1,0), (1,1)
-/// and two triangles 0 1 2, 2 1 3. `rand01` stands in for retail's
-/// `rand() / 2^31`, whose sequence at renderer start vcod cannot know.
+/// `R_CreateParticleCloudBuffer` (Mac 0x000ca59a): flake `i * 128 + j * 16 + k` sits at a
+/// random point of cell (i, j, k) of the -1..1 cube, 8 x 8 x 16 cells. `rand01` stands in
+/// for retail's `rand()`, whose sequence vcod cannot know.
 pub fn buffer(mut rand01: impl FnMut() -> f32) -> (Vec<CloudVertex>, Vec<u16>) {
     const CORNERS: [[f32; 2]; 4] = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]];
     const QUAD: [u16; 6] = [0, 1, 2, 2, 1, 3];
