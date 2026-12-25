@@ -380,8 +380,8 @@ fn own_shots_strike_mark_and_trace() {
     let mut s = Cod4Session::open_capture(&text).unwrap();
     let mut map =
         crate::cod4_fly::load(install.root(), None, "mp_crash", &s.entity_assets()).unwrap();
-    let (mut sounds, mut effects) = map.av.take().unwrap();
-    let world = map.world.clone().unwrap();
+    let (mut sounds, mut effects) = map.level.av.take().unwrap();
+    let world = map.level.world.clone().unwrap();
     let fs = vcod_common::pk3::Pk3Fs::empty();
     let mut fx = FxSystem::new();
     for (k, v) in effects.take_effects().unwrap() {

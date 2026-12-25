@@ -175,10 +175,6 @@ impl MarkWorld {
         }
         MarkWorld::new(out.surfaces, out.tris)
     }
-
-    pub fn triangle_count(&self) -> usize {
-        self.tris.len()
-    }
 }
 
 /// `CG_ImpactMark`'s basis: the normal, then `axis[1] = axis[0] x axis[2]`
@@ -754,8 +750,8 @@ pub(crate) mod tests {
             }
         }
         assert!(frags > 1000, "{frags}");
-        assert!(all.triangle_count() > 0);
-        assert_eq!(none.triangle_count(), 0);
+        assert!(!all.tris.is_empty());
+        assert!(none.tris.is_empty());
         let world_soups = bsp.models[0].num_soups as usize;
         assert!(all.surfaces.len() < world_soups, "nomarks soups dropped");
         // the retail facing normal agrees with the stored vertex normals,

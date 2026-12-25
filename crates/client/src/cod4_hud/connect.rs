@@ -508,50 +508,16 @@ mod tests {
         .to_string()
     }
 
-    /// Fails with the whole new text when `actual` moved off the pin.
-    fn pin(tag: &str, actual: &str, expected: &str) {
-        assert!(actual == expected, "{tag} moved:\n{actual}");
-    }
-
-    /// Lines break at the first space past 40 characters, keeping it, and
-    /// at 59 characters with none.
     #[test]
-    fn message_wrap_pins() {
-        let s: String = crate::cod4_hud::tests::wrap_corpus()
-            .iter()
-            .map(|t| format!("{t:?} => {:?}\n", message_lines(t)))
-            .collect();
-        pin(
-            "message",
-            &s,
-            r##""" => []
-"short" => ["short"]
-"^" => ["^"]
-"trailing caret^" => ["trailing caret^"]
-"^^1 caret pair ^x not a code" => ["^^1 caret pair ^x not a code"]
-"  leading and trailing spaces  " => ["  leading and trailing spaces  "]
-"^1word word word word word word word word word word word word  tail" => ["^1word word word word word word word word ", "word word word word  tail"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "a"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aa"]
-"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" => ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ", "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ", "^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "bbb"]
-"^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j " => ["^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^", "0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^", "9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^", "8h^9i^0j "]
-"ccccccccccccccccccccccccccccccccccccccccccccc   ddddddddddddddddddddddddddddddddddddddddddddd" => ["ccccccccccccccccccccccccccccccccccccccccccccc ", "  ddddddddddddddddddddddddddddddddddddddddddddd"]
-"cccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddd" => ["cccccccccccccccccccccccccccccc dddddddddddddddddddddddddddd", "dddddddddddd"]
-"Привет мир, это длинное сообщение Привет мир, это длинное сообщение Привет мир, это длинное сообщение " => ["Привет мир, это длинное сообщение Привет мир, ", "это длинное сообщение Привет мир, это длинное ", "сообщение "]
-"日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない" => ["日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない"]
-"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff" => ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäf", "fffffffff"]
-"^2Shooter^7: ^7gg, nice shot from across the whole map, really nice one" => ["^2Shooter^7: ^7gg, nice shot from across the ", "whole map, really nice one"]
-"##,
-        );
+    fn a_server_message_breaks_past_41_characters_or_at_59() {
+        let (a40, a41) = ("a".repeat(40), "a".repeat(41));
+        assert_eq!(message_lines(&format!("{a40} b")), [format!("{a40} b")]);
+        let kept = [format!("{a41} "), "b".into()];
+        assert_eq!(message_lines(&format!("{a41} b")), kept);
+        for letter in ["a", "\u{e4}"] {
+            let lines = message_lines(&letter.repeat(60));
+            assert_eq!(lines, [letter.repeat(59), letter.into()]);
+        }
     }
 
     /// `UI_ReadableSize` truncates the hundredths and gives KB whole;

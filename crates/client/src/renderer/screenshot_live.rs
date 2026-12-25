@@ -34,18 +34,10 @@ fn command(line: &str) -> Request {
 
 /// One frame from `eye` along `yaw` and `pitch` (radians, pitch up).
 fn draw(r: &mut Renderer, eye: Vec3, yaw: f32, pitch: f32, time: f32) {
-    let fov = 80.0;
-    let (fwd, _, up) = crate::camera::basis(yaw, pitch);
     r.render(
         Frame {
-            view_proj: crate::camera::view_proj_from(eye, yaw, pitch, 0.0, fov, r.aspect()),
-            eye,
-            fwd,
-            up,
-            time: f64::from(time),
-            fov_x: fov,
-            cull: CullMode::On,
             hud_lines: vec!["screenshot".into()],
+            ..Frame::new(eye, (yaw, pitch), 80.0, r.aspect(), f64::from(time))
         },
         None,
     );
@@ -219,7 +211,7 @@ fn cod4_screenshot_writes_a_top_down_tga_and_a_named_jpeg() {
     let map = crate::cod4_fly::load(&root, None, "mp_crash", &ents).unwrap();
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
-    r.set_level_look(Some(map.look.at(1000, false)));
+    r.set_level_look(Some(map.level.look.at(1000, false)));
     // `r_gamma` 1.4: the front buffer 1.7 reads holds no ramp
     r.set_gamma(1.4, 0);
     // mp_crash's sunny street (cod4_live.rs)

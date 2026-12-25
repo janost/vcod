@@ -9,7 +9,7 @@ use vcod_common::asset_source::AssetSource;
 use glam::Vec3;
 use vcod_common::voicechat::{self, VoiceChat};
 
-use crate::audio::cues::{Cue, Source};
+use crate::audio::cues::Cue;
 use crate::fx::sim::Rng;
 
 const AXIS_FILE: &str = "mp/axis_chat.voice";
@@ -148,14 +148,7 @@ impl QuickChat {
             client_num: q.client_num,
             head_icon: q.head_icon,
             text: q.text,
-            cue: Cue {
-                alias: q.alias,
-                source: Source::Entity {
-                    num: q.client_num,
-                    pos: q.pos,
-                },
-                delay_s: 0.0,
-            },
+            cue: Cue::on(q.alias, q.client_num, q.pos),
         })
     }
 
@@ -241,6 +234,7 @@ fn load_table(fs: &dyn AssetSource, path: &str) -> Option<VoiceChat> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::cues::Source;
     use vcod_common::pk3::Pk3Fs;
     use vcod_common::voicechat::Category;
 

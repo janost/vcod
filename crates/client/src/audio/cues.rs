@@ -88,6 +88,22 @@ pub struct Cue {
     pub delay_s: f32,
 }
 
+impl Cue {
+    /// `alias` at `source` now.
+    pub fn new(alias: impl Into<String>, source: Source) -> Cue {
+        Cue {
+            alias: alias.into(),
+            source,
+            delay_s: 0.0,
+        }
+    }
+
+    /// `alias` on entity `num`, now at `pos`.
+    pub fn on(alias: impl Into<String>, num: u32, pos: Vec3) -> Cue {
+        Cue::new(alias, Source::Entity { num, pos })
+    }
+}
+
 pub struct CueCtx<'a> {
     pub configstrings: &'a [String],
     /// The connection's `CS_SOUNDS` (`Cod1Wire::cs`).
@@ -113,14 +129,6 @@ fn surface(index: i32) -> &'static str {
 
 fn with_surface(prefix: &str, surf: i32) -> String {
     format!("{prefix}_{}", surface(surf))
-}
-
-fn cue(alias: impl Into<String>, source: Source) -> Cue {
-    Cue {
-        alias: alias.into(),
-        source,
-        delay_s: 0.0,
-    }
 }
 
 /// Playerstate-ring events (`entity_num == u32::MAX`) land on the ridden
@@ -271,9 +279,9 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 (prefix, extra)
             };
             let src = entity_source(ev, ctx);
-            out.push(cue(with_surface(prefix, e - base), src));
+            out.push(Cue::new(with_surface(prefix, e - base), src));
             if let Some(extra) = extra {
-                out.push(cue(extra, src));
+                out.push(Cue::new(extra, src));
             }
             return out;
         }
@@ -281,10 +289,10 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
 
     match e {
         // body / movement, section 7c
-        EV_FOLIAGE_SOUND => out.push(cue("movement_foliage", entity_source(ev, ctx))),
-        EV_WATER_TOUCH => out.push(cue("player_water_in", entity_source(ev, ctx))),
-        EV_WATER_LEAVE => out.push(cue("player_water_out", entity_source(ev, ctx))),
-        EV_FLAMEBARREL_BOUNCE => out.push(cue("flamebarrel_bounce", entity_source(ev, ctx))),
+        EV_FOLIAGE_SOUND => out.push(Cue::new("movement_foliage", entity_source(ev, ctx))),
+        EV_WATER_TOUCH => out.push(Cue::new("player_water_in", entity_source(ev, ctx))),
+        EV_WATER_LEAVE => out.push(Cue::new("player_water_out", entity_source(ev, ctx))),
+        EV_FLAMEBARREL_BOUNCE => out.push(Cue::new("flamebarrel_bounce", entity_source(ev, ctx))),
 
         // pickups, section 7d. `eventParm` is the item index; 1-64 are weapons.
         // `EV_AMMO_PICKUP` reads the same column, so `ammoPickupSound` is never heard.
@@ -305,14 +313,14 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 _ => None,
             };
             if let Some(alias) = alias {
-                out.push(cue(alias, entity_source(ev, ctx)));
+                out.push(Cue::new(alias, entity_source(ev, ctx)));
             }
         }
 
         // weapon handling, sections 7c and 8
         EV_NOAMMO => {
             if !weapon(ctx, ev.weapon).is_some_and(|w| w.clip_only) {
-                out.push(cue("player_out_of_ammo", entity_source(ev, ctx)));
+                out.push(Cue::new("player_out_of_ammo", entity_source(ev, ctx)));
             }
         }
         EV_RELOAD | EV_RELOAD_FROM_EMPTY | EV_RELOAD_START | EV_RELOAD_END | EV_RAISE_WEAPON
@@ -338,7 +346,7 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 _ => w.and_then(|w| w.rechamber.clone()),
             };
             if let Some(alias) = alias {
-                out.push(cue(alias, entity_source(ev, ctx)));
+                out.push(Cue::new(alias, entity_source(ev, ctx)));
             }
         }
         // `CG_FireWeapon` (section 8): twice for the quad-barrel's two tags.
@@ -363,7 +371,7 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                     _ => 1,
                 };
                 for _ in 0..barrels {
-                    out.push(cue(alias.clone(), src));
+                    out.push(Cue::new(alias.clone(), src));
                 }
             }
         }
@@ -375,10 +383,10 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
             } else {
                 "melee_swing_small"
             };
-            out.push(cue(alias, entity_source(ev, ctx)));
+            out.push(Cue::new(alias, entity_source(ev, ctx)));
         }
         // On the victim (`otherEntityNum`).
-        EV_MELEE_HIT => out.push(cue(
+        EV_MELEE_HIT => out.push(Cue::new(
             "melee_hit",
             Source::Entity {
                 num: ev.other_entity_num,
@@ -396,7 +404,7 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                     .map(String::as_str)
                     .unwrap_or("");
                 if !name.is_empty() {
-                    out.push(cue(name, entity_source(ev, ctx)));
+                    out.push(Cue::new(name, entity_source(ev, ctx)));
                 }
             }
         }
@@ -415,14 +423,14 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 "bullet_large"
             };
             let impact = Vec3::from(ev.pos);
-            out.push(cue(
+            out.push(Cue::new(
                 with_surface(prefix, ev.surf_type),
                 Source::Point(impact),
             ));
             if let Some(start) = shot_origin(ctx.muzzles, ctx.shot_fallbacks, ev.other_entity_num)
                 && let Some(at) = whizby_point(start, impact, ctx.listener_pos)
             {
-                out.push(cue("whizby", Source::Point(at)));
+                out.push(Cue::new("whizby", Source::Point(at)));
             }
         }
         // United Offensive's satchel (`cloth`) bounces with its own alias
@@ -432,7 +440,7 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 true => "satchel_bounce".to_string(),
                 false => with_surface("grenade_bounce", ev.surf_type),
             };
-            out.push(cue(alias, Source::Point(Vec3::from(ev.pos))));
+            out.push(Cue::new(alias, Source::Point(Vec3::from(ev.pos))));
         }
         EV_GRENADE_EXPLODE | EV_ROCKET_EXPLODE | EV_ROCKET_EXPLODE_NOMARKS => {
             let prefix = if e == EV_GRENADE_EXPLODE {
@@ -441,28 +449,28 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 "rocket_explode"
             };
             let at = Source::Point(Vec3::from(ev.pos));
-            out.push(cue(with_surface(prefix, ev.surf_type), at));
+            out.push(Cue::new(with_surface(prefix, ev.surf_type), at));
             if let Some(alias) = weapon(ctx, ev.weapon).and_then(|w| w.proj_explosion.clone()) {
-                out.push(cue(alias, at));
+                out.push(Cue::new(alias, at));
             }
         }
 
         // United Offensive (`CG_EntityEvent`, uo cgame 0x30022810, and its
         // `CG_RegisterSounds` 0x3002b560; docs/research/coduo-diff.md 8).
-        EV_UO_FATIGUE_LAST_SOUND => out.push(cue("fatigue_breath", entity_source(ev, ctx))),
-        EV_UO_FATIGUE_SOUND => out.push(cue("sprint_breath_last", entity_source(ev, ctx))),
+        EV_UO_FATIGUE_LAST_SOUND => out.push(Cue::new("fatigue_breath", entity_source(ev, ctx))),
+        EV_UO_FATIGUE_SOUND => out.push(Cue::new("sprint_breath_last", entity_source(ev, ctx))),
         EV_UO_DEPLOY_WEAPON | EV_UO_BREAKDOWN_WEAPON => {
             let alias = weapon(ctx, ev.weapon).and_then(|w| match e {
                 EV_UO_DEPLOY_WEAPON => w.deploy.clone(),
                 _ => w.breakdown.clone(),
             });
             if let Some(alias) = alias {
-                out.push(cue(alias, entity_source(ev, ctx)));
+                out.push(Cue::new(alias, entity_source(ev, ctx)));
             }
         }
         EV_UO_FIRE_WEAPONC => {
             if let Some(alias) = weapon(ctx, fire_weapon(ev)).and_then(|w| w.fire.clone()) {
-                out.push(cue(alias, entity_source(ev, ctx)));
+                out.push(Cue::new(alias, entity_source(ev, ctx)));
             }
         }
         // `smg` and `pistol` rounds hit small, the rest large (0x30048ef3).
@@ -475,17 +483,20 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 "bullet_large"
             };
             let impact = Vec3::from(ev.pos);
-            out.push(cue(
+            out.push(Cue::new(
                 with_surface(prefix, ev.surf_type),
                 Source::Point(impact),
             ));
             if let Some(start) = shot_origin(ctx.muzzles, ctx.shot_fallbacks, ev.other_entity_num)
                 && let Some(at) = whizby_point(start, impact, ctx.listener_pos)
             {
-                out.push(cue("whizby", Source::Point(at)));
+                out.push(Cue::new("whizby", Source::Point(at)));
             }
         }
-        EV_UO_GRENADE_SPOON => out.push(cue("us_grenade_lever", Source::Point(Vec3::from(ev.pos)))),
+        EV_UO_GRENADE_SPOON => out.push(Cue::new(
+            "us_grenade_lever",
+            Source::Point(Vec3::from(ev.pos)),
+        )),
         // The parm is the explosion type; only artillery (4) and mortar (5)
         // register a sound.
         EV_UO_PROJECTILE_LAUNCH | EV_UO_PROJECTILE_INCOMING if matches!(ev.parm, 4 | 5) => {
@@ -493,15 +504,15 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 EV_UO_PROJECTILE_LAUNCH => "shell_flash",
                 _ => "barrage_incoming",
             };
-            out.push(cue(alias, Source::Point(Vec3::from(ev.pos))));
+            out.push(Cue::new(alias, Source::Point(Vec3::from(ev.pos))));
         }
         EV_UO_PROJECTILE_EXPLODE | EV_UO_PROJECTILE_EXPLODE_NOMARKS => {
             let at = Source::Point(Vec3::from(ev.pos));
             if let Some(prefix) = uo_explode_prefix(ev.scale) {
-                out.push(cue(with_surface(prefix, ev.surf_type), at));
+                out.push(Cue::new(with_surface(prefix, ev.surf_type), at));
             }
             if let Some(alias) = weapon(ctx, ev.weapon).and_then(|w| w.proj_explosion.clone()) {
-                out.push(cue(alias, at));
+                out.push(Cue::new(alias, at));
             }
         }
         // A carrier whose `eType` has a bit of 0xc (a turret, a vehicle)
@@ -512,7 +523,7 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
             } else {
                 "mg_overheat"
             };
-            out.push(cue(alias, Source::Point(Vec3::from(ev.pos))));
+            out.push(Cue::new(alias, Source::Point(Vec3::from(ev.pos))));
         }
 
         // Everything else is silent in the 1.1 MP client (section 7c).

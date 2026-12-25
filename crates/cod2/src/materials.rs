@@ -224,15 +224,6 @@ pub fn compile_all(fs: &dyn AssetSource) -> Result<(MaterialLib, Report)> {
         });
         out.push((m, image));
     }
-    let fallbacks: usize = report.fallbacks.values().sum();
-    log::info!(
-        "cod2 materials: {} compiled, {} errors, {} fallbacks over {} sets, {} warnings",
-        report.compiled,
-        report.errors.len(),
-        fallbacks,
-        report.fallbacks.len(),
-        report.warnings.len()
-    );
     for (set, n) in &report.fallbacks {
         match fallback_use(set) {
             FallbackUse::Visible(why) => {

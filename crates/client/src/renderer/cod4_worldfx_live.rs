@@ -40,24 +40,8 @@ pub(super) struct Live<'a> {
 
 impl Live<'_> {
     fn frame(&self) -> Frame {
-        let (fwd, _, up) = crate::camera::basis(self.yaw, self.pitch);
-        Frame {
-            view_proj: crate::camera::view_proj_from(
-                self.eye,
-                self.yaw,
-                self.pitch,
-                0.0,
-                self.fov,
-                self.r.aspect(),
-            ),
-            eye: self.eye,
-            fwd,
-            up,
-            time: self.time,
-            fov_x: self.fov,
-            cull: CullMode::On,
-            hud_lines: Vec::new(),
-        }
+        let view = (self.yaw, self.pitch);
+        Frame::new(self.eye, view, self.fov, self.r.aspect(), self.time)
     }
 
     /// One frame under `options` with this frame's fx quads, its BGRA
@@ -243,16 +227,7 @@ fn play(
         Default::default(),
     );
     let mut fx = crate::fx::sim::FxSystem::new();
-    let mut c = crate::cod4_client::Cod4Client::new(
-        s,
-        map.models,
-        map.parts,
-        map.weapons,
-        map.bodies,
-        map.av,
-        map.world,
-        map.look,
-    );
+    let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
     let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
     let start = clk_now();
     let mut last = start;

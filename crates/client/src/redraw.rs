@@ -145,34 +145,15 @@ impl App {
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
-        // The scene lives in the online phase, so pull it back
-        // out for the overlay after the mode's mutable borrows end.
-        let scene = match &self.mode {
-            Mode::Online {
-                phase: Phase::Live(live),
-                ..
-            } => Some(&live.scene),
-            _ => None,
-        };
-        self.hud_stats.frame(
-            dt,
-            scene.map_or(0, |s| s.stats.anim_restarts),
-            self.interp_misses,
-        );
+        self.hud_stats.frame(dt);
         if self.debug_overlay {
             frame.hud_lines = hud_lines(
                 &self.mode,
                 self.session.cam_tag(),
-                scene,
                 &self.hud_stats,
                 (self.build_ms, self.render_ms, self.fx_ms),
-                (self.ev_seen, self.ev_unknown),
                 self.fx.counts(),
-                (
-                    r.hud_quad_count(),
-                    self.hud_ms,
-                    self.hud.as_ref().map_or(0, |h| h.unknown),
-                ),
+                (r.hud_quad_count(), self.hud_ms),
                 self.audio.stats(),
                 r,
             );
@@ -631,21 +612,14 @@ impl App {
 /// projection works.
 pub(crate) fn empty_frame(tick: &Tick) -> renderer::Frame {
     renderer::Frame {
-        view_proj: camera::view_proj_from(
+        cull: tick.cull,
+        ..renderer::Frame::new(
             Vec3::ZERO,
-            0.0,
-            0.0,
-            0.0,
+            (0.0, 0.0),
             camera::DEFAULT_FOV_DEG,
             tick.aspect,
-        ),
-        eye: Vec3::ZERO,
-        fwd: camera::basis(0.0, 0.0).0,
-        up: Vec3::Z,
-        time: tick.time,
-        fov_x: camera::DEFAULT_FOV_DEG,
-        cull: tick.cull,
-        hud_lines: Vec::new(),
+            tick.time,
+        )
     }
 }
 

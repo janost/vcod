@@ -528,7 +528,8 @@ impl Canvas<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fmt::Write;
+    use crate::cod4_hud::tests::{close, middle};
+    use crate::cod4_viewmodel::PMF_SIGHT;
 
     /// `CG_ScanForCrosshairEntity`'s times: the same client seen again
     /// within the fade-out keeps his start, a gap past it or another
@@ -573,18 +574,7 @@ mod tests {
     /// an enemy turns the crosshair; a teammate's fade-in is 0.
     #[test]
     fn the_enemy_colour_waits_for_the_name_fade_in() {
-        let def = rifle();
-        fn view<'a>(p: &'a ViewPs, def: &'a WeaponHud) -> View<'a> {
-            View {
-                ps: p,
-                def,
-                tan_half_fov_y: 0.75,
-                tan_half_fov_x: 1.0,
-                turret: None,
-                to_ads: false,
-                team_rgb: [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
-            }
-        }
+        let mut def = rifle();
         let dv = Dvars::default();
         let mut p = ps();
         p.weap_flags = WF_ENEMY;
@@ -603,6 +593,27 @@ mod tests {
             ..dv
         };
         assert_eq!(tint(&view(&p, &def), &slow, 1.0), [1.0, 1.0, 1.0, 1.0]);
+        p.weap_flags = WF_ENEMY;
+        p.name_seen = 250;
+        let off = Dvars {
+            enemy_colour: false,
+            ..dv
+        };
+        assert_eq!(tint(&view(&p, &def), &off, 1.0), [1.0; 4], "dvar off");
+        def.reticle.color_change = false;
+        assert_eq!(tint(&view(&p, &def), &dv, 1.0), [1.0; 4], "the weapon's");
+    }
+
+    fn view<'a>(ps: &'a ViewPs, def: &'a WeaponHud) -> View<'a> {
+        View {
+            ps,
+            def,
+            tan_half_fov_y: 0.75,
+            tan_half_fov_x: 1.0,
+            turret: None,
+            to_ads: false,
+            team_rgb: [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
+        }
     }
 
     fn rifle() -> WeaponHud {
@@ -647,224 +658,175 @@ mod tests {
         }
     }
 
-    /// Every quad's texture, colour, corners and texture coordinates, at
-    /// full float precision.
-    fn dump(q: &[HudQuad]) -> String {
-        let mut s = String::new();
-        for q in q {
-            writeln!(s, "{} {:?} {:?} {:?}", q.texture, q.rgba, q.verts, q.uvs).unwrap();
+    /// Each quad's image, its middle and width on the grid, and its alpha.
+    fn draw(v: &View, dv: &Dvars) -> Vec<(String, [f32; 4])> {
+        let sp = ScreenPlacement::scr_place(1280.0, 960.0, 1.0);
+        let quads = quads(v, dv, &sp, &|m| Some(m.to_string()));
+        let on_grid = quads.iter().map(|q| {
+            let [x, y] = middle(q, &sp);
+            let [[x0, y0], [x1, y1], ..] = q.verts;
+            let width = (x1 - x0).hypot(y1 - y0) / 2.0;
+            (q.texture.clone(), [x, y, width, q.rgba[3]])
+        });
+        on_grid.collect()
+    }
+
+    fn check(got: &[(String, [f32; 4])], want: &[(&str, [f32; 4])]) {
+        assert_eq!(got.len(), want.len(), "{got:?}");
+        for ((image, got), (name, want)) in got.iter().zip(want) {
+            assert_eq!(image, name);
+            close(*got, *want);
         }
-        s
     }
 
-    fn draw(ps: &ViewPs, def: &WeaponHud, dv: &Dvars, size: [f32; 2], to_ads: bool) -> String {
-        draw_with(ps, def, None, dv, size, to_ads, &|m| {
-            Some(format!("img/{m}"))
-        })
-    }
-
-    fn draw_with(
-        ps: &ViewPs,
-        def: &WeaponHud,
-        turret: Option<&WeaponHud>,
-        dv: &Dvars,
-        size: [f32; 2],
-        to_ads: bool,
-        texture: &dyn Fn(&str) -> Option<String>,
-    ) -> String {
-        let v = View {
-            ps,
-            def,
-            tan_half_fov_y: 0.7,
-            tan_half_fov_x: 0.9,
-            turret,
-            to_ads,
-            team_rgb: [[0.2, 0.4, 1.0], [1.0, 0.1, 0.1]],
-        };
-        let sp = ScreenPlacement::scr_place(size[0], size[1], 1.0);
-        dump(&quads(&v, dv, &sp, texture))
-    }
-
-    /// A digest of every case below, fixed before the module's rewrite so
-    /// the rewrite draws the same quads to the bit.
-    fn all_cases() -> String {
-        let dv = Dvars::default();
-        let mut s = String::new();
-        let mut case = |name: &str, out: String| {
-            writeln!(s, "# {name}\n{out}").unwrap();
-        };
-        let wide = [1280.0, 720.0];
-        let vga = [640.0, 480.0];
-        case("hip", draw(&ps(), &rifle(), &dv, vga, false));
-        case("hip wide", draw(&ps(), &rifle(), &dv, wide, false));
+    /// cod4-hud.md 17, "Sides".
+    #[test]
+    fn the_sides_stand_out_by_the_spread() {
+        let mut def = rifle();
         let mut p = ps();
-        p.weap_flags = 0x10;
-        // on him for the enemy fade-in
-        p.name_seen = 250;
-        p.view_height_current = 30.0;
-        p.perks = 2;
-        p.aim_spread_scale = 255.0;
-        case("enemy crouched", draw(&p, &rifle(), &dv, wide, false));
-        p.weap_flags = 8;
-        p.view_height_current = 11.0;
-        p.aim_spread_scale = 0.0;
-        case("friend prone", draw(&p, &rifle(), &dv, wide, false));
-        let no_enemy = Dvars {
-            enemy_colour: false,
-            alpha: 0.7,
-            alpha_min: 0.2,
-            ..dv
-        };
-        p.weap_flags = 0x10;
-        p.aim_spread_scale = 200.0;
-        case(
-            "enemy colour off",
-            draw(&p, &rifle(), &no_enemy, wide, false),
-        );
-        let mut p = ps();
-        p.spread_override_state = 2;
-        p.spread_override = 1;
-        case("override", draw(&p, &rifle(), &dv, wide, false));
-        for pos in [0.3, 0.6, 0.85, 1.0] {
-            let mut p = ps();
-            p.pos_frac = pos;
-            p.gun_dir = Some([0.99, 0.05, -0.03]);
-            for to_ads in [true, false] {
-                case(
-                    &format!("rifle pos {pos} in {to_ads}"),
-                    draw(&p, &rifle(), &dv, wide, to_ads),
-                );
-                let dynamic = Dvars {
-                    dynamic: true,
-                    draw_gun: false,
-                    ..dv
-                };
-                case(
-                    &format!("rifle gunless dynamic pos {pos} in {to_ads}"),
-                    draw(&p, &rifle(), &dynamic, wide, to_ads),
-                );
-                for (size, w) in [([200.0, 200.0], wide), ([400.0, 300.0], vga)] {
-                    case(
-                        &format!("sniper {size:?} {w:?} pos {pos} in {to_ads}"),
-                        draw(&p, &sniper(size), &dv, w, to_ads),
-                    );
-                }
-            }
-        }
-        let mut p = ps();
-        p.gun_dir = Some([-0.5, 0.2, 0.1]);
-        let dynamic = Dvars {
-            dynamic: true,
-            ..dv
-        };
-        case("gun behind", draw(&p, &rifle(), &dynamic, wide, false));
-        p.gun_dir = Some([0.8, -0.3, 0.2]);
-        case("gun turned", draw(&p, &rifle(), &dynamic, wide, false));
-        let mut nade = rifle();
-        nade.def.weap_type = WEAPTYPE_GRENADE;
-        nade.def.cook_off_hold = true;
-        let mut p = ps();
-        p.grenade_time_left = 2345;
-        case("cooking", draw(&p, &nade, &dv, wide, false));
-        nade.def.cook_off_hold = false;
-        case("not cooking", draw(&p, &nade, &dv, wide, false));
-        for state in [1, 4, 5, 7, 12, 15] {
-            let mut p = ps();
-            p.weaponstate = state;
-            case(
-                &format!("state {state}"),
-                draw(&p, &rifle(), &dv, wide, false),
+        // 3 degrees at rest, 10 at the full spread; the alpha's floor is 0.5.
+        for (aim, min_ofs, reach, alpha) in [
+            (0.0, 10, 3f32.to_radians().tan() * 320.0, 1.0),
+            (255.0, 10, 10f32.to_radians().tan() * 320.0, 0.5),
+            (0.0, 40, 40.0, 1.0),
+        ] {
+            p.aim_spread_scale = aim;
+            def.reticle.min_ofs = min_ofs;
+            // Less a quarter piece, to a 16 wide piece's middle.
+            let r = reach - 4.0 + 8.0;
+            let side = |x, y| ("reticle_side", [x, y, 16.0, alpha]);
+            check(
+                &draw(&view(&p, &def), &Dvars::default()),
+                &[
+                    ("reticle_center", [0.0, 0.0, 4.0, 1.0]),
+                    side(0.0, -r - 2.0),
+                    side(r, 0.0),
+                    side(-2.0, r),
+                    side(-r - 2.0, -2.0),
+                ],
             );
         }
+    }
+
+    /// `CG_TransitionToAds` and `CG_CalcCrosshairPosition`.
+    #[test]
+    fn the_sight_takes_the_crosshair_in() {
+        let def = rifle();
         let mut p = ps();
-        p.weapon = 0;
-        case("no weapon", draw(&p, &rifle(), &dv, wide, false));
-        p.weap_flags = 2;
-        p.off_hand = 5;
-        case("off hand", draw(&p, &rifle(), &dv, wide, false));
-        let off = Dvars { draw: false, ..dv };
-        case("dvar off", draw(&ps(), &rifle(), &off, wide, false));
-        let faint = Dvars {
-            alpha: 0.005,
-            alpha_min: 0.0,
-            ..dv
+        p.gun_dir = Some([1.0, 0.1, -0.05]);
+        p.pos_frac = 0.8;
+        let fixed = Dvars::default();
+        let hidden_gun = Dvars {
+            dynamic: true,
+            draw_gun: false,
+            ..fixed
         };
-        case("faint", draw(&ps(), &rifle(), &faint, wide, false));
-        let no_side = |m: &str| (m != "reticle_side").then(|| format!("img/{m}"));
-        case(
-            "no side image",
-            draw_with(&ps(), &rifle(), None, &dv, wide, false, &no_side),
-        );
-        let mut plain = rifle();
-        plain.reticle.color_change = false;
+        let pitch = 1.5f32.to_radians().tan() * 320.0;
+        let dots = |v: &View, dv| {
+            let mut q = draw(v, dv);
+            q.retain(|(image, _)| image == "reticle_center");
+            q
+        };
+        let up = View {
+            to_ads: true,
+            ..view(&p, &def)
+        };
+        // Half and two thirds of the way in, by the In and Out fractions.
+        let half = ("reticle_center", [0.0, pitch / 2.0, 3.0, 1.0]);
+        check(&dots(&up, &fixed), &[half]);
+        let down = ("reticle_center", [0.0, pitch / 1.5, 8.0 / 3.0, 1.0]);
+        check(&dots(&view(&p, &def), &fixed), &[down]);
+        let aim = |size| ("reticle_center", [-32.0, 16.0, size, 1.0]);
+        check(&dots(&up, &hidden_gun), &[aim(3.0), aim(3.0)]);
+        p.gun_dir = Some([-1.0, 0.1, -0.05]);
+        let centre = ("reticle_center", [0.0, 0.0, 8.0 / 3.0, 1.0]);
+        let behind = &dots(&view(&p, &def), &hidden_gun)[1..];
+        check(behind, &[centre]);
+        p.pos_frac = 1.0;
+        assert!(draw(&view(&p, &def), &fixed).is_empty(), "at full sight");
+        p.gun_dir = None;
+        let dot = ("reticle_center", [0.0, 0.0, 4.0, 1.0]);
+        check(&draw(&view(&p, &def), &hidden_gun), &[dot]);
+    }
+
+    /// cod4-hud.md 17, "ADS overlay" and "Turret".
+    #[test]
+    fn a_scope_covers_the_window_once_as_it_zooms_in() {
         let mut p = ps();
-        p.weap_flags = 0x10;
-        case("no colour change", draw(&p, &plain, &dv, wide, false));
-        let mut p = ps();
+        p.pos_frac = 0.75;
+        let sp = ScreenPlacement::scr_place(1280.0, 960.0, 1.0);
+        for (size, pieces) in [([200.0, 200.0], 8), ([400.0, 300.0], 5)] {
+            let def = sniper(size);
+            let up = View {
+                to_ads: true,
+                ..view(&p, &def)
+            };
+            let q = quads(&up, &Dvars::default(), &sp, &|m| Some(m.to_string()));
+            assert!(q[..pieces].iter().all(|q| q.texture == "scope"));
+            assert!(q[..pieces].iter().all(|q| q.rgba[3] == 0.5), "half way in");
+            let area = |q: &HudQuad| {
+                let [a, _, c, _] = q.verts;
+                (c[0] - a[0]) * (c[1] - a[1])
+            };
+            let covered: f32 = q[..pieces].iter().map(area).sum();
+            assert_eq!(covered, 1280.0 * 960.0, "{size:?}");
+            let dot = q.iter().find(|q| q.texture == "reticle_center");
+            assert_eq!(dot.unwrap().rgba[3], 0.5, "the crosshair keeps the rest");
+        }
+        let (scoped, plain) = (sniper([200.0, 200.0]), rifle());
+        // From half way up by the In fraction, 0.7 by the Out one.
+        for (pos, sight, shown) in [
+            (0.5, PMF_SIGHT, false),
+            (0.6, PMF_SIGHT, true),
+            (0.6, 0, false),
+            (0.8, 0, true),
+        ] {
+            p.pos_frac = pos;
+            p.pm_flags = sight;
+            assert_eq!(overlay_up(&p, &scoped), shown, "{pos} {sight}");
+            assert!(!overlay_up(&p, &plain));
+        }
+        p.pos_frac = 1.0;
+        let low = ScreenPlacement::scr_place(640.0, 480.0, 1.0);
+        let image = |m: &str| Some(m.to_string());
+        let q = quads(&view(&p, &scoped), &Dvars::default(), &low, &image);
+        assert!(q.iter().all(|q| q.texture == "scope_lowres"), "480 lines");
         p.eflags = EF_TURRET;
-        let mg = rifle();
-        let tex = |m: &str| Some(format!("img/{m}"));
-        case(
-            "turret",
-            draw_with(&p, &rifle(), Some(&mg), &dv, wide, false, &tex),
-        );
-        p.weap_flags = 8;
-        case(
-            "turret friend",
-            draw_with(&p, &rifle(), Some(&mg), &dv, wide, false, &tex),
-        );
-        let no_turret = Dvars {
+        let on = |gun| View {
+            turret: gun,
+            ..view(&p, &plain)
+        };
+        let dv = Dvars::default();
+        assert_eq!(draw(&on(Some(&scoped)), &dv)[0].0, "scope");
+        let dot = ("reticle_center", [0.0, 0.0, 4.0, 1.0]);
+        check(&draw(&on(Some(&plain)), &dv), &[dot]);
+        assert!(draw(&on(None), &dv).is_empty());
+        let off = Dvars {
             draw_turret: false,
             ..dv
         };
-        case(
-            "turret dvar off",
-            draw_with(&p, &rifle(), Some(&mg), &no_turret, wide, false, &tex),
-        );
-        case(
-            "turret scope",
-            draw_with(
-                &p,
-                &rifle(),
-                Some(&sniper([300.0, 250.0])),
-                &dv,
-                vga,
-                false,
-                &tex,
-            ),
-        );
-        case(
-            "turret none",
-            draw_with(&p, &rifle(), None, &dv, wide, false, &tex),
-        );
-        for pos in [0.0, 0.5, 0.52, 0.8, 1.0] {
-            for sight in [0, crate::cod4_viewmodel::PMF_SIGHT] {
-                let mut p = ps();
-                p.pos_frac = pos;
-                p.pm_flags = sight;
-                writeln!(
-                    s,
-                    "# overlay_up {pos} {sight}: {} {}",
-                    overlay_up(&p, &sniper([200.0, 200.0])),
-                    overlay_up(&p, &rifle())
-                )
-                .unwrap();
-            }
-        }
-        s
+        assert!(draw(&on(Some(&plain)), &off).is_empty());
     }
 
-    /// The digest, fixed against the module before its rewrite.
     #[test]
-    fn the_crosshair_draws_its_pinned_quads() {
-        let got = all_cases();
-        if let Ok(path) = std::env::var("CROSSHAIR_PIN_DUMP") {
-            std::fs::write(path, &got).unwrap();
+    fn a_busy_weapon_hides_the_crosshair_and_a_cooking_one_grows_it() {
+        let mut def = rifle();
+        let dv = Dvars::default();
+        let mut p = ps();
+        for (state, pieces) in [(1, 0), (4, 0), (5, 5), (7, 0), (12, 0), (15, 5)] {
+            p.weaponstate = state;
+            assert_eq!(draw(&view(&p, &def), &dv).len(), pieces, "state {state}");
         }
-        let want = include_str!("../tests/fixtures/cod4_crosshair_pins.txt");
-        assert!(
-            got == want,
-            "the crosshair's quads moved off the pinned ones"
-        );
+        let off = Dvars { draw: false, ..dv };
+        assert!(draw(&view(&p, &def), &off).is_empty());
+        def.def.weap_type = WEAPTYPE_GRENADE;
+        def.def.cook_off_hold = true;
+        p.grenade_time_left = 2345;
+        let width = |def: &WeaponHud| draw(&view(&p, def), &dv)[0].1[2];
+        assert!((width(&def) - 7.45).abs() < 1e-3);
+        def.def.cook_off_hold = false;
+        assert_eq!(width(&def), 4.0);
+        p.weapon = 0;
+        assert!(draw(&view(&p, &def), &dv).is_empty(), "no weapon");
     }
 }

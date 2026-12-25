@@ -484,7 +484,6 @@ pub struct EntityScene {
     /// The view this frame draws, wire degrees, which a ridden UO gun turns
     /// with (uo cgame 0x3001e9f0); the caller sets it before the pass.
     pub view: Option<[f32; 3]>,
-    pub stats: SceneStats,
     /// Where each entity with an xmodel drew this frame, for
     /// [`EntityScene::tag_pose`].
     drawn: HashMap<u32, Drawn>,
@@ -661,15 +660,6 @@ struct TurretAnim {
     worlds: Vec<(Vec3, Quat)>,
 }
 
-/// Debug-overlay counters. `anim_restarts` is cumulative; `pending_assemblies`
-/// is a snapshot of the last pass.
-#[derive(Default)]
-pub struct SceneStats {
-    /// Wire anim changes across all entities, legs and torso.
-    pub anim_restarts: u64,
-    pub pending_assemblies: usize,
-}
-
 impl EntityScene {
     /// An effect's debris model (`fx::sim::FxModel`) by its `xmodel/...`
     /// path, through the entity model cache.
@@ -826,7 +816,6 @@ impl EntityScene {
             last_render_ms: None,
             swing_speed: BG_SWING_SPEED,
             view: None,
-            stats: SceneStats::default(),
             drawn: HashMap::new(),
             model_rigs: HashMap::new(),
             vehicle_rigs: HashMap::new(),
@@ -1730,7 +1719,6 @@ pub fn build_instances(
         last_render_ms,
         swing_speed,
         view,
-        stats,
         drawn,
         model_rigs: _,
         vehicle_rigs,
@@ -1802,7 +1790,6 @@ pub fn build_instances(
         turret_rigs,
         turret_anims,
         shake,
-        stats,
         drawn,
         vehicle_rigs,
         vehicle_worlds,
@@ -1821,7 +1808,6 @@ pub fn build_instances(
         weapon_cache,
         states,
         turret_anims,
-        stats,
         ..
     } = c;
     stale_shot_points(
@@ -1847,7 +1833,6 @@ pub fn build_instances(
     // `abs` so a render clock that jumps backwards prunes instead of keeping everything.
     turret_anims.retain(|_, s| (render_time - s.last_seen_ms).abs() < STATE_TTL_MS);
     assemblies.prune_stale(render_time);
-    stats.pending_assemblies = assemblies.pending.len();
     out
 }
 
@@ -1889,7 +1874,6 @@ struct Caches<'a> {
     turret_rigs: &'a mut HashMap<String, Option<TurretRig>>,
     turret_anims: &'a mut HashMap<u32, TurretAnim>,
     shake: &'a mut MsvcRand,
-    stats: &'a mut SceneStats,
     drawn: &'a mut HashMap<u32, Drawn>,
     vehicle_rigs: &'a mut HashMap<String, Option<VehicleRig>>,
     vehicle_worlds: &'a mut HashMap<u32, Vec<(Vec3, Quat)>>,
@@ -2411,7 +2395,6 @@ fn draw_player(
         warned_items,
         clips,
         states,
-        stats,
         drawn,
         renderer,
         load_budget,
@@ -2493,8 +2476,6 @@ fn draw_player(
         ent.get(p, EsField::LegsAnim),
         ent.get(p, EsField::TorsoAnim),
     );
-    stats.anim_restarts +=
-        u64::from(legs_wire != st.legs.anim()) + u64::from(torso_wire != st.torso.anim());
 
     st.held = None;
     if let Some(anims) = anims {

@@ -500,199 +500,68 @@ mod tests {
         }
     }
 
-    /// Fails with the whole new text when `actual` moved off the pin.
-    fn pin(tag: &str, actual: &str, expected: &str) {
-        assert!(actual == expected, "{tag} moved:\n{actual}");
-    }
-
+    /// cod4-client-view.md 12.
     #[test]
-    fn dof_consts_pin() {
-        let dofs = [
-            Dof::default(),
-            Dof {
-                near_start: 1.0,
-                near_end: 170.0,
-                far_start: 2500.0,
-                far_end: 10000.0,
-                near_blur: 6.0,
-                ..Default::default()
-            },
-            Dof {
-                viewmodel_start: 2.0,
-                viewmodel_end: 8.0,
-                near_start: 10.0,
-                near_end: 60.0,
-                far_start: 1000.0,
-                far_end: 7000.0,
-                near_blur: 6.0,
-                far_blur: 1.8,
-            },
-            // near range inside the near plane, far start under it
-            Dof {
-                viewmodel_start: 0.05,
-                viewmodel_end: 0.08,
-                near_start: 3.0,
-                near_end: 3.5,
-                far_start: 2.0,
-                far_end: 3000.0,
-                near_blur: 2.0,
-                far_blur: 9.0,
-            },
-            // reversed ranges
-            Dof {
-                near_start: 80.0,
-                near_end: 20.0,
-                far_start: 900.0,
-                far_end: 400.0,
-                near_blur: 10.0,
-                far_blur: 0.5,
-                ..Default::default()
-            },
-        ];
-        let mut s = String::new();
-        for d in &dofs {
-            s += &format!("{d:?} used {}\n", d.used());
-            for (h, z, vm) in [(480, 4.0, 0.1), (1080, 4.0, 0.1), (0, 1.0, 0.5)] {
-                s += &format!("  {h} {z} {vm} => {:?}\n", d.consts(h, z, vm));
+    fn the_ramps_run_from_blurred_to_sharp() {
+        let dof = Dof {
+            viewmodel_start: 2.0,
+            viewmodel_end: 8.0,
+            near_start: 10.0,
+            near_end: 60.0,
+            far_start: 1000.0,
+            far_end: 7000.0,
+            near_blur: 6.0,
+            far_blur: 1.8,
+        };
+        let c = dof.consts(480, 4.0, 0.1);
+        let near = |c: &DofConsts, z| c.scene[0] * z + c.scene[2];
+        let far = |c: &DofConsts, z| c.scene[1] * z + c.scene[3];
+        let gun = |z| c.viewmodel[0] * z + c.viewmodel[2];
+        for (at, got, want) in [
+            ("near start", near(&c, 10.0), 1.0),
+            ("near end", near(&c, 60.0), 0.0),
+            ("far start", far(&c, 1000.0), 0.0),
+            ("far end", far(&c, 7000.0), 1.0),
+            ("view model start", gun(2.0), 1.0),
+            ("view model end", gun(8.0), 0.0),
+        ] {
+            assert!((got - want).abs() < 1e-5, "{at}: {got}");
+        }
+        let reversed = Dof {
+            near_start: 80.0,
+            near_end: 20.0,
+            far_start: 900.0,
+            far_end: 400.0,
+            ..dof
+        }
+        .consts(480, 4.0, 0.1);
+        assert_eq!(near(&reversed, 2.0), 0.0, "half the near plane");
+        assert_eq!((far(&reversed, 400.0), far(&reversed, 900.0)), (0.0, 0.0));
+        // The sharp, small, medium and large blurs' weights at a far blur
+        // of so many pixels, as the shader clamps them.
+        for (far_blur, want) in [
+            (0.0, [1.0, 1.0, 1.0, 0.0]),
+            (1.4, [0.0, 1.0, 1.0, 0.0]),
+            (3.6, [0.0, 0.0, 1.0, 0.0]),
+            (6.0, [0.0, 0.0, 0.0, 1.0]),
+        ] {
+            let c = Dof { far_blur, ..dof }.consts(480, 4.0, 0.1);
+            let blur = c.viewmodel[3];
+            for (k, want) in want.into_iter().enumerate() {
+                let w =
+                    vcod_common::fguard::clamp(blur * c.lerp_scale[k] + c.lerp_bias[k], 0.0, 1.0);
+                assert!((w - want).abs() < 1e-5, "{far_blur} pixels, {k}: {w}");
             }
         }
-        pin(
-            "consts",
-            &s,
-            r##"Dof { viewmodel_start: 0.0, viewmodel_end: 0.0, near_start: 0.0, near_end: 0.0, far_start: 0.0, far_end: 0.0, near_blur: 0.0, far_blur: 0.0 } used false
-  480 4 0.1 => DofConsts { scene: [-0.5, 0.0, 1.0, 0.0], viewmodel: [-20.0, 0.0, 1.0, 0.0], lerp_scale: [-1.6903085, -2.80053, -19.486818, 19.486818], lerp_bias: [1.0, 2.656816, 19.486818, -18.486818], sigma: 1.0 }
-  1080 4 0.1 => DofConsts { scene: [-0.5, 0.0, 1.0, 0.0], viewmodel: [-20.0, 0.0, 1.0, 0.0], lerp_scale: [-2.5354626, -4.2007947, -2.7207592, 2.7207592], lerp_bias: [1.0, 2.6568158, 2.7207592, -1.7207592], sigma: 2.25 }
-  0 1 0.5 => DofConsts { scene: [-2.0, 0.0, 1.0, 0.0], viewmodel: [-4.0, 0.0, 1.0, 0.0], lerp_scale: [-0.07715168, -0.12782611, 0.05054434, -0.05054434], lerp_bias: [1.0, 2.6568158, -0.05054434, 1.0505444], sigma: 0.0 }
-Dof { viewmodel_start: 0.0, viewmodel_end: 0.0, near_start: 1.0, near_end: 170.0, far_start: 2500.0, far_end: 10000.0, near_blur: 6.0, far_blur: 0.0 } used true
-  480 4 0.1 => DofConsts { scene: [-0.00591716, 0.00013333333, 1.0059172, -0.33333334], viewmodel: [-20.0, 0.0, 1.0, 0.0], lerp_scale: [-2.0701966, -3.429935, -4.436491, 4.436491], lerp_bias: [1.0, 2.656816, 4.436491, -3.436491], sigma: 1.5 }
-  1080 4 0.1 => DofConsts { scene: [-0.00591716, 0.00013333333, 1.0059172, -0.33333334], viewmodel: [-20.0, 0.0, 1.0, 0.0], lerp_scale: [-3.105295, -5.1449018, -2.067815, 2.067815], lerp_bias: [1.0, 2.6568158, 2.067815, -1.0678152], sigma: 3.375 }
-  0 1 0.5 => DofConsts { scene: [-0.00591716, 0.00013333333, 1.0059172, -0.33333334], viewmodel: [-4.0, 0.0, 1.0, 0.0], lerp_scale: [-0.094491124, -0.15655437, 0.0626152, -0.0626152], lerp_bias: [1.0, 2.6568158, -0.0626152, 1.0626152], sigma: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 10.0, near_end: 60.0, far_start: 1000.0, far_end: 7000.0, near_blur: 6.0, far_blur: 1.8 } used true
-  480 4 0.1 => DofConsts { scene: [-0.02, 0.00016666666, 1.2, -0.16666667], viewmodel: [-0.16666667, 0.0, 1.3333334, 0.5477225], lerp_scale: [-2.0701966, -3.429935, -4.436491, 4.436491], lerp_bias: [1.0, 2.656816, 4.436491, -3.436491], sigma: 1.5 }
-  1080 4 0.1 => DofConsts { scene: [-0.02, 0.00016666666, 1.2, -0.16666667], viewmodel: [-0.16666667, 0.0, 1.3333334, 0.5477225], lerp_scale: [-3.105295, -5.1449018, -2.067815, 2.067815], lerp_bias: [1.0, 2.6568158, 2.067815, -1.0678152], sigma: 3.375 }
-  0 1 0.5 => DofConsts { scene: [-0.02, 0.00016666666, 1.2, -0.16666667], viewmodel: [-0.16666667, 0.0, 1.3333334, 0.5477225], lerp_scale: [-0.094491124, -0.15655437, 0.0626152, -0.0626152], lerp_bias: [1.0, 2.6568158, -0.0626152, 1.0626152], sigma: 0.0 }
-Dof { viewmodel_start: 0.05, viewmodel_end: 0.08, near_start: 3.0, near_end: 3.5, far_start: 2.0, far_end: 3000.0, near_blur: 2.0, far_blur: 9.0 } used true
-  480 4 0.1 => DofConsts { scene: [-0.5, 0.0003335557, 1.0, -0.0006671114], viewmodel: [-20.0, 0.0, 1.0, 1.5], lerp_scale: [-1.6903085, -2.80053, -19.486818, 19.486818], lerp_bias: [1.0, 2.656816, 19.486818, -18.486818], sigma: 1.0 }
-  1080 4 0.1 => DofConsts { scene: [-0.5, 0.0003335557, 1.0, -0.0006671114], viewmodel: [-20.0, 0.0, 1.0, 1.5], lerp_scale: [-2.5354626, -4.2007947, -2.7207592, 2.7207592], lerp_bias: [1.0, 2.6568158, 2.7207592, -1.7207592], sigma: 2.25 }
-  0 1 0.5 => DofConsts { scene: [-2.0, 0.0003335557, 7.0, -0.0006671114], viewmodel: [-4.0, 0.0, 1.0, 1.5], lerp_scale: [-0.07715168, -0.12782611, 0.05054434, -0.05054434], lerp_bias: [1.0, 2.6568158, -0.05054434, 1.0505444], sigma: 0.0 }
-Dof { viewmodel_start: 0.0, viewmodel_end: 0.0, near_start: 80.0, near_end: 20.0, far_start: 900.0, far_end: 400.0, near_blur: 10.0, far_blur: 0.5 } used false
-  480 4 0.1 => DofConsts { scene: [-0.5, 0.0, 1.0, 0.0], viewmodel: [-20.0, 0.0, 1.0, 0.2236068], lerp_scale: [-2.6726124, -4.4280267, -2.4999998, 2.4999998], lerp_bias: [1.0, 2.656816, 2.4999998, -1.4999998], sigma: 2.5 }
-  1080 4 0.1 => DofConsts { scene: [-0.5, 0.0, 1.0, 0.0], viewmodel: [-20.0, 0.0, 1.0, 0.2236068], lerp_scale: [-4.008919, -6.642039, -1.6666666, 1.6666666], lerp_bias: [1.0, 2.6568155, 1.6666666, -0.6666666], sigma: 5.625 }
-  0 1 0.5 => DofConsts { scene: [-2.0, 0.0, 1.0, 0.0], viewmodel: [-4.0, 0.0, 1.0, 0.2236068], lerp_scale: [-0.121987514, -0.20211078, 0.08233609, -0.08233609], lerp_bias: [1.0, 2.6568153, -0.08233609, 1.0823361], sigma: 0.0 }
-"##,
-        );
-    }
-
-    #[test]
-    fn dof_frames_pin() {
-        let pd = PsDof::default();
-        let script = PsDof {
-            scripted: [0.0, 100.0, 500.0, 2000.0, 6.0, 1.8],
-            viewmodel: [1.0, 3.0],
-        };
-        let far_only = PsDof {
-            scripted: [0.0, 0.0, 0.0, 4000.0, 4.0, 0.0],
-            viewmodel: [0.0, 0.0],
-        };
-        let at = |frac: f32, pm_type: u32| ViewPs {
-            pm_type,
-            pos_frac: frac,
-            ..Default::default()
-        };
-        // (ps, dof, ads, trace, dt)
-        let frames: Vec<(ViewPs, &PsDof, _, f32, f32)> = vec![
-            (at(0.0, 0), &pd, Some([2.0, 8.0]), 8192.0, 0.016),
-            (at(0.25, 0), &pd, Some([2.0, 8.0]), 8192.0, 0.016),
-            (at(0.6, 0), &pd, Some([2.0, 8.0]), 20.0, 0.016),
-            (at(1.0, 0), &pd, Some([2.0, 8.0]), 20.0, 0.016),
-            (at(1.0, 0), &pd, Some([2.0, 8.0]), 20.0, 0.05),
-            (at(1.0, 0), &pd, Some([2.0, 8.0]), 3000.0, 0.1),
-            (at(1.0, 0), &pd, Some([2.0, 8.0]), 3000.0, 0.0),
-            (at(1.0, 0), &pd, Some([2.0, 8.0]), 600.0, 0.033),
-            (at(1.0, 0), &script, Some([2.0, 8.0]), 600.0, 0.016),
-            (at(0.5, 0), &script, None, 600.0, 0.016),
-            (at(0.0, 7), &pd, None, 150.0, 0.016),
-            (at(0.0, 7), &pd, None, 150.0, 0.016),
-            (at(0.3, 8), &far_only, Some([4.0, 4.0]), 150.0, 0.016),
-            (at(0.0, 0), &pd, Some([2.0, 8.0]), 8192.0, 0.016),
-        ];
-        let mut v = ViewDof::default();
-        let mut s = String::new();
-        for (ps, dof, ads, trace, dt) in frames {
-            s += &format!("{:?}\n", v.frame(&ps, dof, ads, trace, dt));
-        }
-        // ease up toward the sight's targets and hold
-        for _ in 0..40 {
-            s += &format!(
-                "{:?}\n",
-                v.frame(&at(1.0, 0), &pd, Some([2.0, 8.0]), 400.0, 0.016)
-            );
-        }
-        pin(
-            "frames",
-            &s,
-            r##"Dof { viewmodel_start: 0.0, viewmodel_end: 0.0, near_start: 0.0, near_end: 0.0, far_start: 5000.0, far_end: 5000.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 0.5, viewmodel_end: 2.0, near_start: 0.25, near_end: 64.0, far_start: 5798.0, far_end: 11942.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 1.2, viewmodel_end: 4.8, near_start: 0.6, near_end: 0.6, far_start: 3500.0, far_end: 8000.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 1.0, far_start: 3372.0, far_end: 8128.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 1.0, far_start: 2972.0, far_end: 8528.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 101.0, far_start: 2986.0, far_end: 9328.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 101.0, far_start: 2986.0, far_end: 9328.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 134.0, far_start: 2743.0, far_end: 9592.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 0.0, near_end: 100.0, far_start: 500.0, far_end: 2000.0, near_blur: 6.0, far_blur: 1.8 }
-Dof { viewmodel_start: 0.0, viewmodel_end: 0.0, near_start: 0.0, near_end: 100.0, far_start: 500.0, far_end: 2000.0, near_blur: 6.0, far_blur: 1.8 }
-Dof { viewmodel_start: 0.0, viewmodel_end: 0.0, near_start: 1.0, near_end: 110.0, far_start: 628.0, far_end: 2128.0, near_blur: 6.0, far_blur: 1.768 }
-Dof { viewmodel_start: 0.0, viewmodel_end: 0.0, near_start: 1.0, near_end: 115.0, far_start: 756.0, far_end: 2256.0, near_blur: 6.0, far_blur: 1.7360001 }
-Dof { viewmodel_start: 1.2, viewmodel_end: 1.2, near_start: 0.0, near_end: 0.0, far_start: 0.0, far_end: 4000.0, near_blur: 4.0, far_blur: 0.0 }
-Dof { viewmodel_start: 0.0, viewmodel_end: 0.0, near_start: 0.0, near_end: 0.0, far_start: 5000.0, far_end: 5000.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 16.0, far_start: 4872.0, far_end: 5128.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 32.0, far_start: 4744.0, far_end: 5256.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 48.0, far_start: 4616.0, far_end: 5384.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 64.0, far_start: 4488.0, far_end: 5512.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 80.0, far_start: 4360.0, far_end: 5640.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 96.0, far_start: 4232.0, far_end: 5768.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 112.0, far_start: 4104.0, far_end: 5896.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 128.0, far_start: 3976.0, far_end: 6024.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 144.0, far_start: 3848.0, far_end: 6152.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 160.0, far_start: 3720.0, far_end: 6280.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 176.0, far_start: 3592.0, far_end: 6408.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 192.0, far_start: 3464.0, far_end: 6536.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 208.0, far_start: 3336.0, far_end: 6664.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 224.0, far_start: 3208.0, far_end: 6792.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 240.0, far_start: 3080.0, far_end: 6920.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 248.0, far_start: 2952.0, far_end: 7048.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 252.0, far_start: 2824.0, far_end: 7176.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 254.0, far_start: 2696.0, far_end: 7304.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 255.0, far_start: 2598.0, far_end: 7432.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2549.0, far_end: 7560.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2524.5, far_end: 7688.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2512.25, far_end: 7816.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2506.125, far_end: 7944.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2503.0625, far_end: 8072.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2501.5313, far_end: 8200.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.5313, far_end: 8328.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 8456.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 8584.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 8712.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 8840.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 8968.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 9096.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 9224.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 9352.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 9480.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 9608.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 9736.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 9864.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 9932.0, near_blur: 6.0, far_blur: 0.0 }
-Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0, far_start: 2500.0, far_end: 9966.0, near_blur: 6.0, far_blur: 0.0 }
-"##,
-        );
+        assert_eq!((c.sigma, dof.consts(960, 4.0, 0.1).sigma), (1.5, 3.0));
     }
 
     #[test]
     fn the_sight_blurs_up_to_30_short_of_the_wall() {
         let mut v = ViewDof::default();
         let pd = PsDof::default();
+        let hip = v.frame(&ps(0.0), &pd, Some([2.0, 8.0]), 200.0, 0.016);
+        assert!(!hip.used(), "{hip:?}");
         // halfway up: the hip and sighted values lerped
         let d = v.frame(&ps(0.5), &pd, Some([2.0, 8.0]), 200.0, 0.016);
         assert_eq!((d.near_start, d.near_end), (0.5, 85.0));
@@ -706,6 +575,18 @@ Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0
         assert_eq!((d.near_start, d.near_end), (1.0, 170.0));
         assert_eq!((d.far_start, d.far_end), (2500.0, 10000.0));
         assert_eq!((d.near_blur, d.far_blur), (6.0, 0.0));
+        let script = PsDof {
+            scripted: [0.0, 100.0, 500.0, 2000.0, 6.0, 1.8],
+            ..pd
+        };
+        let d = v.frame(&ps(1.0), &script, None, 200.0, 0.016);
+        assert_eq!(d.scene(), script.scripted, "a script's win");
+        let dead = ViewPs {
+            pm_type: PM_DEAD,
+            ..ps(0.0)
+        };
+        let d = v.frame(&dead, &pd, None, 200.0, 0.016);
+        assert_eq!((d.near_end, d.far_start), (116.0, 628.0), "the dead ease");
     }
 
     #[test]

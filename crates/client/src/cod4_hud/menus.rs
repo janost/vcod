@@ -127,16 +127,16 @@ impl Cod4Hud {
         let Some(layout) = l.script_menus.get(name).and_then(|m| m.layout.as_ref()) else {
             return texts;
         };
-        if !(layout.visible.is_empty() || menuexp::truth(&layout.visible, env).unwrap_or(false)) {
+        if !(layout.visible.is_empty() || menuexp::truth(&layout.visible, env)) {
             return texts;
         }
         let a = MenuAssets { fonts: &l.fonts, l };
-        let f = |st: &vcod_cod4::assets::ui::Statement| menuexp::float(st, env).unwrap_or(0.0);
+        let f = |st: &vcod_cod4::assets::ui::Statement| menuexp::float(st, env);
         let strip = strip_align(&layout.items, sp);
         for it in &layout.items {
             let e = &it.exps;
             if it.dynamic_flags & WINDOW_VISIBLE == 0
-                || !(e.visible.is_empty() || menuexp::truth(&e.visible, env).unwrap_or(false))
+                || !(e.visible.is_empty() || menuexp::truth(&e.visible, env))
             {
                 continue;
             }
@@ -174,12 +174,12 @@ impl Cod4Hud {
             let material = if e.material.is_empty() {
                 it.background.clone()
             } else {
-                menuexp::string(&e.material, env).ok()
+                Some(menuexp::string(&e.material, env))
             }
             .map(|m| material_name(l, &m));
             let text = match (&it.text, e.text.is_empty()) {
                 (Some(t), _) => Some(t.clone()),
-                (None, false) if matches!(it.kind, 0 | 1) => menuexp::string(&e.text, env).ok(),
+                (None, false) if matches!(it.kind, 0 | 1) => Some(menuexp::string(&e.text, env)),
                 _ => None,
             };
             let drawn = crate::cod4_menu::hud_item(

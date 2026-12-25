@@ -257,40 +257,6 @@ pub(super) enum ShadowCast {
     Deformed(u32),
 }
 
-/// The load's own stage textures, which its bind groups hold, and what
-/// the image buckets hold after it, in layers and bytes.
-fn log_world_images(views: &BundleViews, images: &image_buckets::ImageBuckets) {
-    let own: Vec<&wgpu::Texture> = views
-        .views
-        .values()
-        .filter_map(|b| b.view.as_ref().map(wgpu::TextureView::texture))
-        .collect();
-    let own_bytes: u64 = own
-        .iter()
-        .map(|t| {
-            let shape = image_buckets::Shape {
-                format: t.format(),
-                width: t.width(),
-                height: t.height(),
-                mips: t.mip_level_count(),
-            };
-            shape.layer_bytes()
-        })
-        .sum();
-    let u = images.usage();
-    let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
-    log::info!(
-        "world images: {} own textures {:.1} MiB; {} buckets, {} of {} layers, {:.1} of {:.1} MiB",
-        own.len(),
-        mb(own_bytes),
-        u.buckets,
-        u.layers,
-        u.capacity,
-        mb(u.bytes),
-        mb(u.capacity_bytes)
-    );
-}
-
 /// Which of [`cod2::Cod2Builder`]'s binds a world stage takes, if any.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum LitWay {
@@ -627,7 +593,6 @@ impl Renderer {
             prefetched.prefetch(fs, prefetch_paths(fs, mats));
         }
         laps.lap("prefetch");
-        let fallback_px = fallback_pixels();
         let shaders = ShaderLib::load(fs);
         let mut material_views: HashMap<u16, wgpu::TextureView> = HashMap::new();
         // materials whose image has texels the 0.5 alpha test cuts
@@ -635,7 +600,6 @@ impl Renderer {
         // CoD1 materials no level of whose image the cut drops a texel of
         let cod1 = fs.game() == vcod_common::game::Game::Cod1;
         let mut solid_materials: HashSet<u16> = HashSet::new();
-        let (mut loaded, mut fallbacks) = (0usize, 0usize);
         let load_level = texture_settings::path_levels(fs);
         let lib = &self.shader_lib;
         let (textures, gamma) = (self.textures, self.image_gamma.as_ref());
@@ -688,7 +652,6 @@ impl Renderer {
                 } else {
                     texture_settings::Mips::chain(name, &load_level)
                 };
-                let fallback = is_fallback(&img, &fallback_px);
                 if sh.is_none() && !mesh::is_overlay(mat) && world_type_draws_opaque(fs, name) {
                     assets::force_opaque(&mut img);
                 }
@@ -696,14 +659,9 @@ impl Renderer {
                 let levels =
                     texture_settings::prepare(&mut img, picmip, gamma, textures.store(), mips);
                 let solid = cod1 && !uploads_cutout(&img, &levels);
-                (img, levels, fallback, cut, solid)
+                (img, levels, cut, solid)
             });
-            for (&m, (img, levels, fallback, cut, solid)) in chunk.iter().zip(prepared) {
-                if fallback {
-                    fallbacks += 1;
-                } else {
-                    loaded += 1;
-                }
+            for (&m, (img, levels, cut, solid)) in chunk.iter().zip(prepared) {
                 if cut {
                     cut_materials.insert(m);
                 }
@@ -750,9 +708,6 @@ impl Renderer {
             lightmap_views.clone(),
         );
         self.level.coronas = bsp::coronas(&bsp.entities);
-        if !self.level.coronas.is_empty() {
-            log::info!("coronas: {}", self.level.coronas.len());
-        }
 
         laps.lap("marks");
         let mut bind_groups: Vec<wgpu::BindGroup> = Vec::new();
@@ -968,23 +923,6 @@ impl Renderer {
         }
 
         laps.lap("prop skins");
-        let count = |p: fn(Pass) -> bool| batch_draws.iter().filter(|d| p(d.pass)).count();
-        log::info!(
-            "{} batches ({} opaque, {} prop, {} layer, {} overlay), {} draw indices, {} vertices",
-            batch_draws.len(),
-            count(|p| matches!(p, Pass::Opaque | Pass::Solid)),
-            count(|p| matches!(p, Pass::Prop { .. })),
-            count(|p| p == Pass::Layer),
-            count(|p| p == Pass::Overlay),
-            indices.len(),
-            vertices.len()
-        );
-        log::info!(
-            "{} textures loaded, {} missing, {} lightmap pages",
-            loaded,
-            fallbacks,
-            lightmap_views.len()
-        );
 
         // One dynamic-offset slot per authored stage of every map material
         // that resolves in the shader lib; batches of one material share the
@@ -1136,10 +1074,6 @@ impl Renderer {
                 );
             }
         }
-        log::info!(
-            "stage params: {} slots x {STAGE_PARAMS_SIZE} B (stride {stage_params_stride})",
-            stage_slots.len()
-        );
 
         laps.lap("stage slots");
         // Expand authored materials: one StageBatch per parsed stage sharing
@@ -1455,18 +1389,7 @@ impl Renderer {
                 stage: AnimFrames::static_(implicit_stage_bg.groups[0].clone()),
             });
         }
-        log::info!(
-            "dlight pass: {} stage draws over {} batches",
-            dlight_batches.len(),
-            dlights_of_batch.iter().filter(|d| !d.is_empty()).count()
-        );
         self.shader_dropped = dropped_stages;
-        log::info!(
-            "shader scripts: {} stage batches, {} dropped stages, {} lib warnings",
-            stage_batches.len(),
-            dropped_stages,
-            self.shader_lib.warn_count()
-        );
 
         // ---- sky pass: farbox now, cloud dome through the stage path ----
         self.level.sky = None;
@@ -1479,13 +1402,7 @@ impl Renderer {
                 .expect("sky candidate comes from the lib");
             let parms = sh.sky.as_ref().expect("sky_blocks only yields skyparms");
             let rule = ImageRule::world(&self.textures, sh);
-            log::info!(
-                "sky: {name}  env {}  cloud height {}  stages {}",
-                parms.env,
-                parms.cloud_height,
-                sh.stages.len()
-            );
-            // no box when outerbox[0] fails to load (`SkyBox`)
+            // no box when outerbox[0] is `-` or fails to load (`SkyBox`)
             let mut farbox = None;
             if iwds {
                 farbox = cod2::build_sky_cube(
@@ -1496,9 +1413,7 @@ impl Renderer {
                     &self.camera_layout,
                     &parms.env,
                 );
-            } else if parms.env.is_empty() {
-                log::info!("sky {name}: skyParms '-' outerbox, drawing no farbox");
-            } else {
+            } else if !parms.env.is_empty() {
                 let rt = format!("{}_rt", parms.env);
                 if assets::resolve_bundle_image(fs, &rt).is_some() {
                     // skyParms loads its sides with flags 0x33 whatever the
@@ -1577,11 +1492,6 @@ impl Renderer {
                     });
                 }
                 if !dome_stages.is_empty() {
-                    log::info!(
-                        "cloud dome: {} stage(s), {} verts",
-                        dome_stages.len(),
-                        verts.len()
-                    );
                     dome = Some(DomeLayer {
                         vertex_buf,
                         index_buf,
@@ -1602,7 +1512,6 @@ impl Renderer {
             {
                 let (light_dir, dir) = (*light_dir, *dir);
                 if let Some(sprite) = &sf.sprite {
-                    log::info!("sky {name}: sun sprite {sprite} size {}", sf.sprite_size);
                     // a shader of its own (0x4e7930); stock ones say
                     // `nomipmaps` and `nopicmip`
                     let rule =
@@ -1625,24 +1534,20 @@ impl Renderer {
                     let path = self.shader_lib.image(f).unwrap_or(f).to_string();
                     assets::resolve_bundle_image(fs, &path).map(|_| path)
                 });
-                match image {
-                    Some(path) => {
-                        log::info!("sky {name}: sun flare {path}");
-                        let flare_sh = sf.flare.as_ref().and_then(|f| self.shader_lib.get(f));
-                        let rule = ImageRule::world_or_bare(&self.textures, flare_sh);
-                        let view =
-                            upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
-                        flare = Some(SunFlareGpu::new(
-                            device,
-                            (self.world_format, self.samples),
-                            FlareParams::of(sf),
-                            light_dir,
-                            dir,
-                            &view,
-                            &self.tex_samplers,
-                        ));
-                    }
-                    None => log::info!("sky {name}: no sun flare image, drawing no flare"),
+                if let Some(path) = image {
+                    let flare_sh = sf.flare.as_ref().and_then(|f| self.shader_lib.get(f));
+                    let rule = ImageRule::world_or_bare(&self.textures, flare_sh);
+                    let view =
+                        upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
+                    flare = Some(SunFlareGpu::new(
+                        device,
+                        (self.world_format, self.samples),
+                        FlareParams::of(sf),
+                        light_dir,
+                        dir,
+                        &view,
+                        &self.tex_samplers,
+                    ));
                 }
             }
             self.level.sky = Some(SkyRender {
@@ -1660,22 +1565,15 @@ impl Renderer {
                 .shader_lib
                 .image(crate::corona::SHADER)
                 .map(str::to_string);
-            match path.filter(|p| assets::resolve_bundle_image(fs, p).is_some()) {
-                Some(path) => {
-                    let rule = ImageRule::world_or_bare(&self.textures, sh);
-                    let view =
-                        upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
-                    self.level.light_flares = Some(crate::light_flare::LightFlareGpu::new(
-                        device,
-                        (self.world_format, self.samples),
-                        &view,
-                        &self.tex_samplers,
-                    ));
-                }
-                None => log::info!(
-                    "no {} image, drawing no dlight flares",
-                    crate::corona::SHADER
-                ),
+            if let Some(path) = path.filter(|p| assets::resolve_bundle_image(fs, p).is_some()) {
+                let rule = ImageRule::world_or_bare(&self.textures, sh);
+                let view = upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
+                self.level.light_flares = Some(crate::light_flare::LightFlareGpu::new(
+                    device,
+                    (self.world_format, self.samples),
+                    &view,
+                    &self.tex_samplers,
+                ));
             }
         }
 
@@ -1868,7 +1766,6 @@ impl Renderer {
             bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0
         });
         bundle_views.fill_from_layers(&self.tables.images, (device, queue));
-        log_world_images(&bundle_views, &self.tables.images);
         let cookie_bounds = soup_ranges
             .iter()
             .enumerate()
@@ -2090,7 +1987,7 @@ impl Renderer {
         };
         let after = self.tables.images.usage();
         let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
-        log::info!(
+        log::debug!(
             "image buckets fit: {} buckets, {} of {} layers to {}, {:.1} of {:.1} MiB to {:.1}, in {:.1} ms",
             after.buckets,
             before.layers,

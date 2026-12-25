@@ -47,28 +47,13 @@ const TAP_FLOOR: f32 = 0.01;
 const MIN_TOTAL: f32 = 0.001;
 
 /// The glow dvars at their registered defaults (`gfx_d3d_mp_x86_s.dll`
-/// 0x1000b75e..0x1000b883). A map's `setcvar` of them runs on the server
-/// and never reaches a client of a dedicated one (9.9).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GlowSettings {
-    pub cutoff: f32,
-    pub desaturation: f32,
-    pub radius: [f32; 2],
-    pub bloom: [f32; 2],
-    pub sky_bleed: [f32; 2],
-}
-
-impl Default for GlowSettings {
-    fn default() -> Self {
-        GlowSettings {
-            cutoff: 0.9,
-            desaturation: 0.75,
-            radius: [5.0, 12.0],
-            bloom: [1.0, 1.0],
-            sky_bleed: [0.5, 0.0],
-        }
-    }
-}
+/// 0x1000b75e..0x1000b883), the pairs by level. A map's `setcvar` of them
+/// runs on the server and never reaches a client of a dedicated one (9.9).
+const CUTOFF: f32 = 0.9;
+const DESATURATION: f32 = 0.75;
+const RADIUS: [f32; 2] = [5.0, 12.0];
+const BLOOM: [f32; 2] = [1.0, 1.0];
+const SKY_BLEED: [f32; 2] = [0.5, 0.0];
 
 /// One `filter_symmetric_N` pass: N taps of (s, t, 0, weight), each read
 /// at `uv + (s, t)` and `uv - (s, t)`.
@@ -257,82 +242,24 @@ pub fn blur_plan(radius: f32, width: u32, height: u32) -> Option<BlurPlan> {
     Some(BlurPlan { chain, alpha })
 }
 
-/// A glow step's texture: the scene or one of the quarter targets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Target {
-    Scene,
-    T9,
-    T11,
-    T12,
-}
-
-/// The glow chains' `(src, dst)` per step, `totals` passes each, from the
-/// scene: each chain ping-pongs 11 and 12 and ends in 9 (cod2-materials.md
-/// 9.9); a step never writes the target it reads, so a one-pass chain that
-/// starts from 9 ends in 11. Also the target the last chain ended in, which
-/// the applies read.
-fn glow_route(totals: &[usize]) -> (Vec<(Target, Target)>, Target) {
-    let mut src = Target::Scene;
-    let mut out = Vec::new();
-    for &n in totals {
-        for i in 0..n {
-            let dst = match (i + 1 == n, src) {
-                (true, Target::T9) => Target::T11,
-                (true, _) => Target::T9,
-                (false, Target::T11) => Target::T12,
-                (false, _) => Target::T11,
-            };
-            out.push((src, dst));
-            src = dst;
-        }
-    }
-    (out, src)
-}
-
 /// The frame's glow for a `width`-wide view (`RB_ApplyLatePostEffectsCmd`
-/// and `RB_GlowFilterImage`): `None` when no level glows. `sky` is whether
-/// the level has a sky, without which no sky bleed counts.
-pub fn plan(s: &GlowSettings, width: u32, height: u32, sky: bool) -> Option<Plan> {
-    let mut r: [f32; 2] = std::array::from_fn(|i| {
-        if s.bloom[i] > 0.0 || (sky && s.sky_bleed[i] > 0.0) {
-            s.radius[i]
-        } else {
-            0.0
-        }
-    });
-    // the smaller radius blurs first; `swap` picks which level's
-    // intensities the first apply takes
-    let swap = !(r[1] == 0.0 || (r[0] != 0.0 && r[0] <= r[1]));
-    if swap {
-        r.swap(0, 1);
-    }
-    if r[0] == 0.0 {
-        return None;
-    }
+/// and `RB_GlowFilterImage`). `sky` is whether the level has a sky, without
+/// which no sky bleed counts.
+pub fn plan(width: u32, height: u32, sky: bool) -> Plan {
     let (qw, qh) = quarter(width, height);
-    let scale = qw as f32 / width as f32;
-    let (r0, r1) = (r[0] * scale, r[1] * scale);
-    let mut chains = vec![chain(r0, r0, qw, qh)];
-    if r1 != 0.0 {
-        let more = (r1 * r1 - r0 * r0).sqrt();
-        chains.push(chain(more, more, qw, qh));
-    }
-    // both levels read the one quarter target the last chain ended in
-    let applies = (0..chains.len())
-        .map(|i| {
-            let set = usize::from(swap) ^ (i & 1);
-            Apply {
-                sky_bleed: if sky { s.sky_bleed[set] } else { 0.0 },
-                bloom: s.bloom[set],
-            }
-        })
-        .collect();
-    Some(Plan {
-        setup: [s.cutoff, 1.0 / (1.0 - s.cutoff), 0.0, s.desaturation],
+    let [r0, r1] = RADIUS.map(|r| r * (qw as f32 / width as f32));
+    let more = (r1 * r1 - r0 * r0).sqrt();
+    Plan {
+        setup: [CUTOFF, 1.0 / (1.0 - CUTOFF), 0.0, DESATURATION],
         film: None,
-        chains,
-        applies,
-    })
+        chains: vec![chain(r0, r0, qw, qh), chain(more, more, qw, qh)],
+        applies: (0..2)
+            .map(|i| Apply {
+                sky_bleed: if sky { SKY_BLEED[i] } else { 0.0 },
+                bloom: BLOOM[i],
+            })
+            .collect(),
+    }
 }
 
 /// A CoD4 vision set's glow as `R_SetGlowInfo` (iw3mp.exe 0x5f9190) keeps
@@ -624,20 +551,10 @@ impl Cod2Glow {
             }
         }
         if let Some(plan) = glow {
-            let view = |t: Target| match t {
-                Target::Scene => scene,
-                Target::T9 => t9,
-                Target::T11 => t11,
-                Target::T12 => t12,
-            };
-            let totals: Vec<usize> = (plan.chains.iter().enumerate())
-                .map(|(c, passes)| passes.len() + usize::from(c == 0))
-                .collect();
-            let (route, ended) = glow_route(&totals);
-            let mut route = route.into_iter();
-            // the setup is the first chain's first pass
-            // (`RB_ApplyGlowFilter` from the resolved scene)
+            let mut src = scene;
             for (c, passes) in plan.chains.iter().enumerate() {
+                // the setup is the first chain's first pass
+                // (`RB_ApplyGlowFilter` from the resolved scene)
                 let setup = (c == 0).then_some((
                     if plan.film.is_some() {
                         &self.setup4
@@ -650,18 +567,20 @@ impl Cod2Glow {
                         ..blank
                     },
                 ));
+                let n = passes.len() + usize::from(c == 0);
                 let all = setup
                     .into_iter()
                     .chain(passes.iter().map(|p| (&self.filter, filter(p))));
-                for (pipeline, params) in all {
-                    let (src, dst) = route.next().expect("a route step per pass");
+                for (i, (pipeline, params)) in all.enumerate() {
+                    let dst = pong(i, n, t9);
                     steps.push(Step {
                         pipeline,
-                        src: view(src),
-                        dst: view(dst),
+                        src,
+                        dst,
                         load: false,
                         params,
                     });
+                    src = dst;
                 }
             }
             for a in &plan.applies {
@@ -672,7 +591,7 @@ impl Cod2Glow {
                 };
                 steps.push(Step {
                     pipeline,
-                    src: view(ended),
+                    src: t9,
                     dst: scene,
                     load: true,
                     params: Params {

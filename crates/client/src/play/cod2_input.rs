@@ -7,29 +7,13 @@
 //! cycle's delay and flag tests and the offhand switch command.
 
 use vcod_cod2::net::PlayerState2;
+use vcod_cod2::ps;
 
 use super::input::{Action, KeyState, StanceBits};
 use crate::console::shell::Effect;
 
-// Netfield indices, resolved at compile time.
-const PS_CLIENT_NUM: usize =
-    vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, "clientNum");
-const PS_OFF_HAND_INDEX: usize =
-    vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, "offHandIndex");
-const PS_WEAPON: usize = vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, "weapon");
-const PS_WEAPONS: [usize; 2] =
-    vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, 2 "weapons");
 /// `weaponslots[0]` and `[4]`, the two words of the slot bytes.
-const PS_WEAPONSLOTS: [usize; 2] = [
-    vcod_cod2::field!(
-        vcod_cod2::net::fields::PLAYER_STATE_FIELDS,
-        "weaponslots[0]"
-    ),
-    vcod_cod2::field!(
-        vcod_cod2::net::fields::PLAYER_STATE_FIELDS,
-        "weaponslots[4]"
-    ),
-];
+pub(crate) const PS_WEAPONSLOTS: [usize; 2] = [ps!("weaponslots[0]"), ps!("weaponslots[4]")];
 
 pub mod bit {
     pub const ATTACK: i32 = 0x1;
@@ -83,7 +67,7 @@ pub struct Cod2Input {
 /// The weapons a playerstate holds, `weapons[0..1]` as one mask.
 fn holds(ps: &PlayerState2, w: u8) -> bool {
     let (word, b) = (usize::from(w) / 32, u32::from(w) % 32);
-    word < 2 && w != 0 && ps.i32_at(PS_WEAPONS[word]) as u32 >> b & 1 != 0
+    word < 2 && w != 0 && ps.i32_at(ps!(2 "weapons")[word]) as u32 >> b & 1 != 0
 }
 
 /// `weaponslots` byte `slot` (1 primary, 2 primaryb).
@@ -174,8 +158,8 @@ impl Cod2Input {
     /// (`CG_DrawActive`'s range check, here any weapon not held).
     pub fn sync(&mut self, ps: &PlayerState2) {
         let spawn = spawn_key(ps);
-        let weapon = ps.i32_at(PS_WEAPON) as u8;
-        let offhand = ps.i32_at(PS_OFF_HAND_INDEX) as u8;
+        let weapon = ps.i32_at(ps!("weapon")) as u8;
+        let offhand = ps.i32_at(ps!("offHandIndex")) as u8;
         let holds_selected = holds(ps, self.keys.selected);
         self.keys.respawn(spawn, weapon, offhand, holds_selected);
     }
@@ -225,7 +209,7 @@ impl Cod2Input {
 /// The life a playerstate shows, `(clientNum, stats[5])`: `CG_Respawn` runs
 /// when it changes (`CG_SetNextSnap`, Mac 0x1dee08).
 pub fn spawn_key(ps: &PlayerState2) -> (i32, i32) {
-    (ps.i32_at(PS_CLIENT_NUM), ps.stats[5])
+    (ps.i32_at(ps!("clientNum")), ps.stats[5])
 }
 
 #[cfg(test)]

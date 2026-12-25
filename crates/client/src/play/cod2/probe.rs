@@ -148,7 +148,7 @@ fn probe_load(s: Box<Cod2Session>, map: &str, fs: &Pk3Fs, stall: u64) -> Box<Cod
         t0.elapsed().as_secs_f32()
     );
     if let Some((_, cw)) = world {
-        s.install_world(fs, map, cw, t0);
+        s.install_world(fs, map, cw);
     }
     s
 }
@@ -475,28 +475,24 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
         }
         if let Some(b) = s.take_scores() {
             println!("cod2: score reply {:?}", b.join(" "));
-            match crate::hud::scoreboard::parse_scores(&b) {
-                Ok(m) => {
-                    // Each row's name and team as the drawn board resolves it.
-                    let frame = s.frame();
-                    let named = |c: u32| {
-                        frame
-                            .as_ref()
-                            .and_then(|f| crate::cod2_hud::board_client(&f.snap.clients, c))
-                    };
-                    println!(
-                        "cod2: scores rows {} axis {} allies {} {:?}",
-                        m.entries.len(),
-                        m.axis,
-                        m.allies,
-                        m.entries
-                            .iter()
-                            .map(|e| (e.client, e.score, e.ping, e.deaths, named(e.client)))
-                            .collect::<Vec<_>>()
-                    )
-                }
-                Err(e) => println!("cod2: bad scores {e}: {b:?}"),
-            }
+            let m = crate::hud::scoreboard::parse_scores(&b);
+            // Each row's name and team as the drawn board resolves it.
+            let frame = s.frame();
+            let named = |c: u32| {
+                frame
+                    .as_ref()
+                    .and_then(|f| crate::cod2_hud::board_client(&f.snap.clients, c))
+            };
+            println!(
+                "cod2: scores rows {} axis {} allies {} {:?}",
+                m.entries.len(),
+                m.axis,
+                m.allies,
+                m.entries
+                    .iter()
+                    .map(|e| (e.client, e.score, e.ping, e.deaths, named(e.client)))
+                    .collect::<Vec<_>>()
+            );
         }
         if trace_weapon
             && let Some(snap) = &s.view.snap

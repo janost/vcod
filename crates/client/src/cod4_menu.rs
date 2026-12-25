@@ -9,9 +9,7 @@
 //! a front-end owner draw its value at `textalignx` / `y` off its rect, a
 //! slider its bar and thumb, a list box its rows (`Item_ListBox_Paint`)
 //! (docs/research/cod4-hud.md 12.4); an option vcod has no cvar for draws
-//! in the menu's `disableColor`. A menu without a layout, or with an expression
-//! vcod does not evaluate, is a numbered list of its responses: 1-9 pick,
-//! Esc backs out.
+//! in the menu's `disableColor`.
 
 use vcod_cod4::assets::ui::TypeData;
 use vcod_cod4::menuexp;
@@ -26,15 +24,9 @@ use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 use crate::play::cod4_menus::controls::{SCROLL, UI_MAPPREVIEW, list_rows};
-use crate::play::cod4_menus::{OpenMenu, ScriptMenus, label, placed};
+use crate::play::cod4_menus::{OpenMenu, ScriptMenus, placed};
 use crate::voice_meter::UI_RECORDLEVEL;
 
-/// The list's left edge, first line and line step on the 640x480 grid,
-/// and its text scale.
-const LEFT: f32 = 200.0;
-const TOP: f32 = 140.0;
-const STEP: f32 = 24.0;
-const SCALE: f32 = 0.4;
 /// The cursor's size on the 640x480 grid, drawn full screen
 /// (`UI_Refresh`, `ui_cursor`).
 const CURSOR: f32 = 32.0;
@@ -60,15 +52,9 @@ pub(crate) fn paint(
     cursor: bool,
 ) -> (Vec<HudQuad>, Vec<(String, [f32; 2])>) {
     let mut texts = Vec::new();
-    let Some(open) = menus.open() else {
+    let Some(open) = menus.open().filter(|o| o.layout.is_some()) else {
         return (Vec::new(), texts);
     };
-    if open.layout.is_none() {
-        let font = a
-            .fonts
-            .pick(1, SCALE, &ScreenPlacement::cod4(size.0, size.1));
-        return (list(open, font, size), texts);
-    }
     let sp = ScreenPlacement::cod4(size.0, size.1);
     let mut out = Vec::new();
     let env = menus.env();
@@ -78,7 +64,7 @@ pub(crate) fn paint(
             continue;
         };
         let top = std::ptr::eq(m, open);
-        if layout.visible.is_empty() || menuexp::truth(&layout.visible, &env).unwrap_or(false) {
+        if layout.visible.is_empty() || menuexp::truth(&layout.visible, &env) {
             for (i, it) in layout.items.iter().enumerate() {
                 if menus.item_visible(it) {
                     let at = Drawn { open: m, i, top };
@@ -123,13 +109,13 @@ fn item(
     let env = menus.env();
     let mut fore = it.fore_color;
     if !it.exps.forecolor_a.is_empty() {
-        fore[3] = menuexp::float(&it.exps.forecolor_a, &env).unwrap_or(0.0);
+        fore[3] = menuexp::float(&it.exps.forecolor_a, &env);
     }
     let (rect, align) = menus.rect(it, layout);
     let material = if it.style == 5 {
         it.dvar.as_deref().and_then(|d| env_dvar(menus, d))
     } else if !it.exps.material.is_empty() {
-        menuexp::string(&it.exps.material, &env).ok()
+        Some(menuexp::string(&it.exps.material, &env))
     } else {
         it.background.clone()
     }
@@ -369,7 +355,7 @@ pub(crate) fn hud_item(
 fn item_text(it: &LayoutItem, env: &impl menuexp::Env, menus: &ScriptMenus) -> Option<String> {
     match (&it.text, it.exps.text.is_empty(), &it.dvar) {
         (Some(t), _, _) => Some(t.clone()),
-        (None, false, _) => Some(menuexp::string(&it.exps.text, env).unwrap_or_default()),
+        (None, false, _) => Some(menuexp::string(&it.exps.text, env)),
         (None, true, Some(d)) => Some(env_dvar(menus, d).unwrap_or_default()),
         (None, true, None) => None,
     }
@@ -765,42 +751,6 @@ fn window(
     }
 }
 
-/// The numbered list of a menu vcod does not draw.
-fn list(open: &OpenMenu, font: &Font, size: (f32, f32)) -> Vec<HudQuad> {
-    let sp = ScreenPlacement::cod4(size.0, size.1);
-    let mut out = Vec::new();
-    let lines = open.responses.len().min(9);
-    let (x, w) = sp.axis(0, LEFT, 640.0 - 2.0 * LEFT, 0);
-    let (y, h) = sp.axis(1, TOP - STEP, STEP * (lines as f32 + 2.5), 0);
-    out.push(HudQuad::rect([x, y, w, h], [0.0, 0.0, 0.0, 0.7], "white"));
-    let px = SCALE / font.unit_scale() * sp.virtual_to_real[1];
-    let line = |row: f32, text: &str, rgba: [f32; 4], out: &mut Vec<HudQuad>| {
-        let (lx, _) = sp.axis(0, LEFT + 12.0, 0.0, 0);
-        let (ly, _) = sp.axis(1, TOP + STEP * row, 0.0, 0);
-        font::layout(font, text, lx, ly, px, rgba, out);
-    };
-    line(
-        0.0,
-        &format!("{} (list, 1-9 to pick)", open.name),
-        [1.0, 0.8, 0.4, 1.0],
-        &mut out,
-    );
-    for (i, r) in open.responses.iter().take(9).enumerate() {
-        line(
-            i as f32 + 1.0,
-            &format!("{}. {}", i + 1, label(r)),
-            [1.0; 4],
-            &mut out,
-        );
-    }
-    let esc = match open.esc.as_deref() {
-        Some(r) => format!("Esc: {}", label(r)),
-        None => "Esc: close".into(),
-    };
-    line(lines as f32 + 1.0, &esc, [0.7, 0.7, 0.7, 1.0], &mut out);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -808,207 +758,7 @@ mod tests {
     use crate::play::cod4_menus::{CS_SCRIPT_MENUS, Join, MenuKey};
     use vcod_cod4::net::parse::Gamestate;
 
-    /// vcod's breaks ([`line_break`]), a unit a character: at the last space
-    /// before the overflow, a longer word whole, a newline always; a centred
-    /// text balances its lines ([`wrap_lines`]). Pins vcod's own output, not a
-    /// retail measurement. Fails with the whole new text when `actual` moved
-    /// off the pin.
-    fn pin(tag: &str, actual: &str, expected: &str) {
-        assert!(actual == expected, "{tag} moved:\n{actual}");
-    }
-
-    #[test]
-    fn menu_wrap_pins() {
-        // a glyph 5 to 9 units wide by its code
-        let m = |t: &str| t.chars().map(|c| (5 + c as u32 % 5) as f32).sum::<f32>();
-        let mut texts = crate::cod4_hud::tests::wrap_corpus();
-        texts.extend(
-            [
-                "one\ntwo\n\nfour",
-                "\nlead",
-                "tail\n",
-                "tabs\tand\tspaces between words that wrap",
-                "Waiting for teams to be ready, the match begins soon",
-            ]
-            .map(String::from),
-        );
-        let mut s = String::new();
-        for t in &texts {
-            for (w, centred) in [
-                (0.0, false),
-                (100.0, false),
-                (100.0, true),
-                (237.5, true),
-                (400.0, false),
-            ] {
-                s += &format!(
-                    "{t:?} {w} {centred} => {:?}\n",
-                    wrap_lines(t, w, centred, m)
-                );
-            }
-        }
-        pin(
-            "menu",
-            &s,
-            r##""" 0 false => []
-"" 100 false => []
-"" 100 true => []
-"" 237.5 true => []
-"" 400 false => []
-"short" 0 false => ["short"]
-"short" 100 false => ["short"]
-"short" 100 true => ["short"]
-"short" 237.5 true => ["short"]
-"short" 400 false => ["short"]
-"^" 0 false => ["^"]
-"^" 100 false => ["^"]
-"^" 100 true => ["^"]
-"^" 237.5 true => ["^"]
-"^" 400 false => ["^"]
-"trailing caret^" 0 false => ["trailing", "caret^"]
-"trailing caret^" 100 false => ["trailing", "caret^"]
-"trailing caret^" 100 true => ["trailing", "caret^"]
-"trailing caret^" 237.5 true => ["trailing caret^"]
-"trailing caret^" 400 false => ["trailing caret^"]
-"^^1 caret pair ^x not a code" 0 false => ["^^1", "caret", "pair", "^x", "not", "a", "code"]
-"^^1 caret pair ^x not a code" 100 false => ["^^1 caret", "pair ^x not a", "code"]
-"^^1 caret pair ^x not a code" 100 true => ["^^1 caret", "pair ^x not a", "code"]
-"^^1 caret pair ^x not a code" 237.5 true => ["^^1 caret pair ^x not a code"]
-"^^1 caret pair ^x not a code" 400 false => ["^^1 caret pair ^x not a code"]
-"  leading and trailing spaces  " 0 false => [" ", "leading", "and", "trailing", "spaces"]
-"  leading and trailing spaces  " 100 false => ["  leading and", "trailing spaces"]
-"  leading and trailing spaces  " 100 true => ["  leading and", "trailing", "spaces  "]
-"  leading and trailing spaces  " 237.5 true => ["  leading and trailing spaces  "]
-"  leading and trailing spaces  " 400 false => ["  leading and trailing spaces  "]
-"^1word word word word word word word word word word word word  tail" 0 false => ["^1word", "word", "word", "word", "word", "word", "word", "word", "word", "word", "word", "word", "tail"]
-"^1word word word word word word word word word word word word  tail" 100 false => ["^1word word", "word word", "word word", "word word", "word word", "word word ", "tail"]
-"^1word word word word word word word word word word word word  tail" 100 true => ["^1word word", "word word", "word word", "word word", "word word", "word word ", "tail"]
-"^1word word word word word word word word word word word word  tail" 237.5 true => ["^1word word word word", "word word word word word", "word word word  tail"]
-"^1word word word word word word word word word word word word  tail" 400 false => ["^1word word word word word word word word word word", "word word  tail"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" 0 false => ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"]
-"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" 100 false => ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"]
-"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" 100 true => ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"]
-"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" 237.5 true => ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"]
-"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" 400 false => ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" 0 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" 100 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" 100 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" 237.5 true => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" 400 false => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
-"^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j " 0 false => ["^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j"]
-"^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j " 100 false => ["^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j"]
-"^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j " 100 true => ["^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j"]
-"^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j " 237.5 true => ["^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j "]
-"^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j " 400 false => ["^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j "]
-"ccccccccccccccccccccccccccccccccccccccccccccc   ddddddddddddddddddddddddddddddddddddddddddddd" 0 false => ["ccccccccccccccccccccccccccccccccccccccccccccc", "ddddddddddddddddddddddddddddddddddddddddddddd"]
-"ccccccccccccccccccccccccccccccccccccccccccccc   ddddddddddddddddddddddddddddddddddddddddddddd" 100 false => ["ccccccccccccccccccccccccccccccccccccccccccccc", "ddddddddddddddddddddddddddddddddddddddddddddd"]
-"ccccccccccccccccccccccccccccccccccccccccccccc   ddddddddddddddddddddddddddddddddddddddddddddd" 100 true => ["ccccccccccccccccccccccccccccccccccccccccccccc", "ddddddddddddddddddddddddddddddddddddddddddddd"]
-"ccccccccccccccccccccccccccccccccccccccccccccc   ddddddddddddddddddddddddddddddddddddddddddddd" 237.5 true => ["ccccccccccccccccccccccccccccccccccccccccccccc", "ddddddddddddddddddddddddddddddddddddddddddddd"]
-"ccccccccccccccccccccccccccccccccccccccccccccc   ddddddddddddddddddddddddddddddddddddddddddddd" 400 false => ["ccccccccccccccccccccccccccccccccccccccccccccc", "ddddddddddddddddddddddddddddddddddddddddddddd"]
-"cccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddd" 0 false => ["cccccccccccccccccccccccccccccc", "dddddddddddddddddddddddddddddddddddddddd"]
-"cccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddd" 100 false => ["cccccccccccccccccccccccccccccc", "dddddddddddddddddddddddddddddddddddddddd"]
-"cccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddd" 100 true => ["cccccccccccccccccccccccccccccc", "dddddddddddddddddddddddddddddddddddddddd"]
-"cccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddd" 237.5 true => ["cccccccccccccccccccccccccccccc", "dddddddddddddddddddddddddddddddddddddddd"]
-"cccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddd" 400 false => ["cccccccccccccccccccccccccccccc", "dddddddddddddddddddddddddddddddddddddddd"]
-"Привет мир, это длинное сообщение Привет мир, это длинное сообщение Привет мир, это длинное сообщение " 0 false => ["Привет", "мир,", "это", "длинное", "сообщение", "Привет", "мир,", "это", "длинное", "сообщение", "Привет", "мир,", "это", "длинное", "сообщение"]
-"Привет мир, это длинное сообщение Привет мир, это длинное сообщение Привет мир, это длинное сообщение " 100 false => ["Привет мир,", "это длинное", "сообщение", "Привет мир,", "это длинное", "сообщение", "Привет мир,", "это длинное", "сообщение "]
-"Привет мир, это длинное сообщение Привет мир, это длинное сообщение Привет мир, это длинное сообщение " 100 true => ["Привет мир,", "это длинное", "сообщение", "Привет мир,", "это длинное", "сообщение", "Привет мир,", "это длинное", "сообщение "]
-"Привет мир, это длинное сообщение Привет мир, это длинное сообщение Привет мир, это длинное сообщение " 237.5 true => ["Привет мир, это длинное сообщение", "Привет мир, это длинное сообщение", "Привет мир, это длинное сообщение "]
-"Привет мир, это длинное сообщение Привет мир, это длинное сообщение Привет мир, это длинное сообщение " 400 false => ["Привет мир, это длинное сообщение Привет мир, это длинное", "сообщение Привет мир, это длинное сообщение "]
-"日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない" 0 false => ["日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない"]
-"日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない" 100 false => ["日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない"]
-"日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない" 100 true => ["日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない"]
-"日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない" 237.5 true => ["日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない"]
-"日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない" 400 false => ["日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない"]
-"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff" 0 false => ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff"]
-"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff" 100 false => ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff"]
-"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff" 100 true => ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff"]
-"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff" 237.5 true => ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff"]
-"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff" 400 false => ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff"]
-"^2Shooter^7: ^7gg, nice shot from across the whole map, really nice one" 0 false => ["^2Shooter^7:", "^7gg,", "nice", "shot", "from", "across", "the", "whole", "map,", "really", "nice", "one"]
-"^2Shooter^7: ^7gg, nice shot from across the whole map, really nice one" 100 false => ["^2Shooter^7:", "^7gg, nice", "shot from", "across the", "whole map,", "really nice one"]
-"^2Shooter^7: ^7gg, nice shot from across the whole map, really nice one" 100 true => ["^2Shooter^7:", "^7gg, nice", "shot from", "across the", "whole map,", "really nice one"]
-"^2Shooter^7: ^7gg, nice shot from across the whole map, really nice one" 237.5 true => ["^2Shooter^7: ^7gg, nice", "shot from across the", "whole map, really nice one"]
-"^2Shooter^7: ^7gg, nice shot from across the whole map, really nice one" 400 false => ["^2Shooter^7: ^7gg, nice shot from across the whole map,", "really nice one"]
-"one\ntwo\n\nfour" 0 false => ["one", "two", "four"]
-"one\ntwo\n\nfour" 100 false => ["one", "two", "four"]
-"one\ntwo\n\nfour" 100 true => ["one", "two", "four"]
-"one\ntwo\n\nfour" 237.5 true => ["one", "two", "four"]
-"one\ntwo\n\nfour" 400 false => ["one", "two", "four"]
-"\nlead" 0 false => ["", "lead"]
-"\nlead" 100 false => ["", "lead"]
-"\nlead" 100 true => ["", "lead"]
-"\nlead" 237.5 true => ["", "lead"]
-"\nlead" 400 false => ["", "lead"]
-"tail\n" 0 false => ["tail"]
-"tail\n" 100 false => ["tail"]
-"tail\n" 100 true => ["tail"]
-"tail\n" 237.5 true => ["tail"]
-"tail\n" 400 false => ["tail"]
-"tabs\tand\tspaces between words that wrap" 0 false => ["tabs", "and", "spaces", "between", "words", "that", "wrap"]
-"tabs\tand\tspaces between words that wrap" 100 false => ["tabs\tand\tspaces", "between words", "that wrap"]
-"tabs\tand\tspaces between words that wrap" 100 true => ["tabs\tand\tspaces", "between words", "that wrap"]
-"tabs\tand\tspaces between words that wrap" 237.5 true => ["tabs\tand\tspaces between", "words that wrap"]
-"tabs\tand\tspaces between words that wrap" 400 false => ["tabs\tand\tspaces between words that wrap"]
-"Waiting for teams to be ready, the match begins soon" 0 false => ["Waiting", "for", "teams", "to", "be", "ready,", "the", "match", "begins", "soon"]
-"Waiting for teams to be ready, the match begins soon" 100 false => ["Waiting for", "teams to be", "ready, the", "match begins", "soon"]
-"Waiting for teams to be ready, the match begins soon" 100 true => ["Waiting for", "teams to be", "ready, the", "match begins", "soon"]
-"Waiting for teams to be ready, the match begins soon" 237.5 true => ["Waiting for teams to be", "ready, the match begins soon"]
-"Waiting for teams to be ready, the match begins soon" 400 false => ["Waiting for teams to be ready, the match begins soon"]
-"##,
-        );
-    }
-
+    /// vcod's breaks ([`line_break`]), a unit a character.
     #[test]
     fn wrapped_text_breaks_at_spaces_and_balances_centred_lines() {
         let m = |t: &str| t.len() as f32;

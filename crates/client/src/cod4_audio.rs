@@ -28,28 +28,14 @@ pub const CS_SOUND_ALIASES: u16 = 1342;
 /// handle at 0x84db74, registered at 0x43e5dd) at the point on the world
 /// (`DynEntCl_EntityImpactEvent`'s melee arm, 0x48e2b9).
 pub fn swing_cue(pos: Vec3) -> Cue {
-    Cue {
-        alias: "melee_knife_hit_other".into(),
-        source: Source::Entity {
-            num: ENTITYNUM_WORLD,
-            pos,
-        },
-        delay_s: 0.0,
-    }
+    Cue::on("melee_knife_hit_other", ENTITYNUM_WORLD, pos)
 }
 
 /// A physics body's impact (cod4-gsc.md 3.6.7): 0x5c8db0 queues the
 /// handle and the contacts' mean point, and 0x5c6020 plays each on the
 /// world entity there (0x3fe pushed into 0x5c38a0).
 pub fn impact_cue(alias: &str, pos: Vec3) -> Cue {
-    Cue {
-        alias: alias.into(),
-        source: Source::Entity {
-            num: ENTITYNUM_WORLD,
-            pos,
-        },
-        delay_s: 0.0,
-    }
+    Cue::on(alias, ENTITYNUM_WORLD, pos)
 }
 
 /// The weapon fields the event arms read, by weapon name.
@@ -526,14 +512,7 @@ pub fn bullet_cues(
     hit: &crate::cod4_fx::BulletHit,
     eye: Option<Vec3>,
 ) -> Vec<Cue> {
-    let at_point = |alias: String, pos: Vec3| Cue {
-        alias,
-        source: Source::Entity {
-            num: ENTITYNUM_WORLD,
-            pos,
-        },
-        delay_s: 0.0,
-    };
+    let at_point = |alias: String, pos: Vec3| Cue::on(alias, ENTITYNUM_WORLD, pos);
     let mut out = Vec::new();
     let weapon = crate::play::cod4::weapon_name(weapons, f.weapon).and_then(|w| defs.get(w));
     // A player's box plays nothing here: the server's `EV_BULLET_HIT`
@@ -563,14 +542,7 @@ pub fn bullet_cues(
 /// `whizby` where a round from `muzzle` to `end` passes `eye`
 /// ([`whizby_at`]), on the world.
 pub fn whizby_cue(muzzle: Vec3, end: Vec3, eye: Vec3) -> Option<Cue> {
-    whizby_at(muzzle, end, eye).map(|pos| Cue {
-        alias: "whizby".into(),
-        source: Source::Entity {
-            num: ENTITYNUM_WORLD,
-            pos,
-        },
-        delay_s: 0.0,
-    })
+    whizby_at(muzzle, end, eye).map(|pos| Cue::on("whizby", ENTITYNUM_WORLD, pos))
 }
 
 /// Where a round from `muzzle` to `end` is heard passing `eye`
@@ -607,19 +579,8 @@ pub fn event_cues(
 ) -> Vec<Cue> {
     let plr = f.entity.is_none();
     let num = f.entity.unwrap_or(0);
-    let on_ent = |alias: String| Cue {
-        alias,
-        source: Source::Entity { num, pos: f.origin },
-        delay_s: 0.0,
-    };
-    let at_point = |alias: String, pos: Vec3| Cue {
-        alias,
-        source: Source::Entity {
-            num: ENTITYNUM_WORLD,
-            pos,
-        },
-        delay_s: 0.0,
-    };
+    let on_ent = |alias: String| Cue::on(alias, num, f.origin);
+    let at_point = |alias: String, pos: Vec3| Cue::on(alias, ENTITYNUM_WORLD, pos);
     let weapon = crate::play::cod4::weapon_name(weapons, f.weapon).and_then(|w| defs.get(w));
     // The player's view plays the `Player` field alone: an empty one is
     // silent (EV_RELOAD at `iw3mp.exe` 0x43625b, EV_NOAMMO at 0x43633b).
@@ -747,14 +708,11 @@ pub fn event_cues(
                 (false, None, false) => "melee_hit_other",
             };
             let other = state_u32("otherEntityNum");
-            out.push(Cue {
-                alias: alias.to_string(),
-                source: Source::Entity {
-                    num: if hit { other } else { ENTITYNUM_WORLD },
-                    pos: f.origin,
-                },
-                delay_s: 0.0,
-            });
+            out.push(Cue::on(
+                alias,
+                if hit { other } else { ENTITYNUM_WORLD },
+                f.origin,
+            ));
         }
         "EV_NOAMMO" if !weapon.is_some_and(|w| w.quiet_empty) => {
             out.extend(pick("emptyFireSound", "emptyFireSoundPlayer").map(on_ent))
@@ -1081,11 +1039,7 @@ mod tests {
             own: Some(3),
             flash: &flash,
         };
-        let cue = |num, pos| Cue {
-            alias: "a".into(),
-            source: Source::Entity { num, pos },
-            delay_s: 0.0,
-        };
+        let cue = |num, pos| Cue::on("a", num, pos);
         let one = |f: &Fired, c: Cue| place(f, vec![c], &at).pop().unwrap();
         assert_eq!(
             one(&f, cue(0, Vec3::X)),
@@ -1097,10 +1051,7 @@ mod tests {
             entity: Some(7),
             ..f.clone()
         };
-        let tagged = |num, pos| Cue {
-            source: Source::Tag { num, pos },
-            ..cue(0, Vec3::ZERO)
-        };
+        let tagged = |num, pos| Cue::new("a", Source::Tag { num, pos });
         assert_eq!(
             one(&shot, cue(7, Vec3::X)),
             SoundOp::Play(tagged(7, Vec3::splat(7.0)))
@@ -1630,16 +1581,7 @@ mod tests {
         probe.set_cod4_aliases(sounds.take_table().unwrap());
         probe.mock_mixer();
         let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = crate::cod4_client::Cod4Client::new(
-            s,
-            map.models,
-            map.parts,
-            map.weapons,
-            map.bodies,
-            map.av,
-            map.world,
-            map.look,
-        );
+        let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
         let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
         let mut voice = None;
         let mut frames = Vec::new();
@@ -1680,14 +1622,13 @@ mod tests {
             {
                 probe.set_listener(o, Vec3::X, -Vec3::Y, Vec3::Z, u32::MAX);
                 let id = *voice.get_or_insert_with(|| {
-                    let cue = Cue {
-                        alias: "mp_cobra_helicopter".into(),
-                        source: Source::Tag {
+                    let cue = Cue::new(
+                        "mp_cobra_helicopter",
+                        Source::Tag {
                             num: n,
                             pos: o + Vec3::Y * 100.0,
                         },
-                        delay_s: 0.0,
-                    };
+                    );
                     probe.play(&fs, cue).expect("the probe voice never started")
                 });
                 probe.step(&positions, &angles, None);
@@ -1752,16 +1693,7 @@ mod tests {
         audio.on_gamestate("mp_crash");
         audio.mock_mixer();
         let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = crate::cod4_client::Cod4Client::new(
-            s,
-            map.models,
-            map.parts,
-            map.weapons,
-            map.bodies,
-            map.av,
-            map.world,
-            map.look,
-        );
+        let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
         let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
         let mut frames: Vec<Vec<String>> = Vec::new();
         let start = clk_now();

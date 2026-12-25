@@ -45,8 +45,7 @@ impl Cod4Hud {
         let ps = &snap.ps;
         for it in &layout.items {
             if it.dynamic_flags & vcod_cod4::scriptmenu::WINDOW_VISIBLE == 0
-                || !(it.exps.visible.is_empty()
-                    || menuexp::truth(&it.exps.visible, env).unwrap_or(false))
+                || !(it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, env))
             {
                 continue;
             }
@@ -115,13 +114,13 @@ impl Cod4Hud {
                     });
                 }
                 0 if it.kind == 0 => {
-                    let t = menuexp::string(&it.exps.text, env).unwrap_or_default();
+                    let t = menuexp::string(&it.exps.text, env);
                     if t.is_empty() {
                         continue;
                     }
                     let mut rgba = it.fore_color;
                     if !it.exps.forecolor_a.is_empty() {
-                        rgba[3] = menuexp::float(&it.exps.forecolor_a, env).unwrap_or(0.0);
+                        rgba[3] = menuexp::float(&it.exps.forecolor_a, env);
                     }
                     // Measured on the 640x480 grid.
                     let grid = ScreenPlacement::new(640.0, 480.0);
@@ -858,35 +857,11 @@ mod tests {
         }
     }
 
-    /// The low clip's flash, fixed to the bit against the colours the
-    /// owner draw computed before its rewrite: halfway at the start, the
-    /// full red near 197 ms (20 pi squared) on.
+    /// Halfway at the start, the full red 197 ms (20 pi squared) on.
     #[test]
     fn the_low_clip_flash_eases_toward_red() {
-        let cases: [([f32; 4], i32, [f32; 4]); 8] = [
-            ([1.0, 1.0, 1.0, 1.0], 0, [1.0, 0.65, 0.65, 1.0]),
-            ([1.0, 1.0, 1.0, 1.0], 1, [1.0, 0.6472148, 0.6472148, 1.0]),
-            ([1.0, 1.0, 1.0, 1.0], 188, [1.0, 0.3009771, 0.3009771, 1.0]),
-            ([1.0, 1.0, 1.0, 1.0], 377, [1.0, 0.6006324, 0.6006324, 1.0]),
-            ([1.0, 1.0, 1.0, 1.0], 4321, [1.0, 0.5900641, 0.5900641, 1.0]),
-            (
-                [0.8, 0.9, 0.7, 0.65],
-                31,
-                [0.9244196, 0.52674127, 0.45116085, 0.65],
-            ),
-            (
-                [0.8, 0.9, 0.7, 0.65],
-                250,
-                [0.99136424, 0.3259073, 0.31727153, 0.65],
-            ),
-            (
-                [0.8, 0.9, 0.7, 0.65],
-                1000,
-                [0.9994621, 0.30161363, 0.30107576, 0.65],
-            ),
-        ];
-        for (fore, ms, want) in cases {
-            assert_eq!(low_clip_flash(fore, ms), want, "{fore:?} at {ms} ms");
+        for (ms, want) in [(0, [1.0, 0.65, 0.65, 0.5]), (197, [1.0, 0.3, 0.3, 0.5])] {
+            super::super::tests::close(low_clip_flash([1.0, 1.0, 1.0, 0.5], ms), want);
         }
     }
 

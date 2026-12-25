@@ -312,8 +312,7 @@ impl Cod4Hud {
         };
         for it in &layout.items {
             if it.owner_draw != OD_CURSOR_HINT
-                || !(it.exps.visible.is_empty()
-                    || menuexp::truth(&it.exps.visible, env).unwrap_or(false))
+                || !(it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, env))
             {
                 continue;
             }

@@ -207,19 +207,14 @@ pub fn layout_lines(lines: &[String], screen_w: f32, screen_h: f32, scale: f32) 
     verts
 }
 
-/// Frame-time smoothing and per-second rates for the debug overlay, published
+/// Frame-time smoothing for the debug overlay, the worst frame published
 /// once per [`Self::WINDOW`] so the readout holds still.
 pub struct HudStats {
     /// Seconds, 0 until the first frame.
     pub dt_smooth: f32,
     win_time: f32,
     win_worst: f32,
-    last_restarts: u64,
-    last_misses: u64,
-    /// Published once per window:
     pub worst_ms: f32,
-    pub restarts_per_s: f32,
-    pub misses_per_s: f32,
 }
 
 impl HudStats {
@@ -231,17 +226,11 @@ impl HudStats {
             dt_smooth: 0.0,
             win_time: 0.0,
             win_worst: 0.0,
-            last_restarts: 0,
-            last_misses: 0,
             worst_ms: 0.0,
-            restarts_per_s: 0.0,
-            misses_per_s: 0.0,
         }
     }
 
-    /// `restarts` and `misses` are cumulative; the rates are their growth over
-    /// the window.
-    pub fn frame(&mut self, dt: f32, restarts: u64, misses: u64) {
+    pub fn frame(&mut self, dt: f32) {
         self.dt_smooth = if self.dt_smooth == 0.0 {
             dt
         } else {
@@ -251,11 +240,6 @@ impl HudStats {
         self.win_worst = self.win_worst.max(dt);
         if self.win_time >= Self::WINDOW {
             self.worst_ms = self.win_worst * 1000.0;
-            self.restarts_per_s =
-                restarts.saturating_sub(self.last_restarts) as f32 / self.win_time;
-            self.misses_per_s = misses.saturating_sub(self.last_misses) as f32 / self.win_time;
-            self.last_restarts = restarts;
-            self.last_misses = misses;
             self.win_time = 0.0;
             self.win_worst = 0.0;
         }
@@ -267,28 +251,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stats_publish_worst_frame_and_rates_per_window() {
+    fn stats_publish_the_worst_frame_per_window() {
         let mut s = HudStats::new();
         // 0.4 s of 10 ms frames leaves the window open
-        let mut restarts = 0u64;
         for _ in 0..40 {
-            s.frame(0.010, restarts, 0);
+            s.frame(0.010);
         }
         assert_eq!(s.worst_ms, 0.0);
-        // one 50 ms spike and 5 restarts close the window past 0.5 s
-        restarts += 5;
+        // one 50 ms spike closes the window past 0.5 s
         for _ in 0..9 {
-            s.frame(0.010, restarts, 0);
+            s.frame(0.010);
         }
-        s.frame(0.050, restarts, 0);
+        s.frame(0.050);
         assert!((s.worst_ms - 50.0).abs() < 0.01, "worst {}", s.worst_ms);
-        assert!((s.restarts_per_s - 5.0 / 0.54).abs() < 0.5);
         assert!((s.dt_smooth - 0.010).abs() < 0.005);
         for _ in 0..51 {
-            s.frame(0.010, restarts, 0);
+            s.frame(0.010);
         }
         assert!((s.worst_ms - 10.0).abs() < 0.01);
-        assert_eq!(s.restarts_per_s, 0.0);
     }
 
     /// Pixel-space (min_x, min_y, max_x, max_y) of the quads with `color`.

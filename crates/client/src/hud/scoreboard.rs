@@ -10,6 +10,7 @@ use super::font::{Slot, TextStyle, UiFonts};
 use super::hudelem::Virtual;
 use super::player::{menu_text_rgba, text_height, text_width};
 use vcod_common::localize::Localized;
+use vcod_common::text::atoi_msvc;
 
 /// The stock client's re-request cadence while the board is up (doc section 4).
 pub const REQUEST_INTERVAL: f64 = 2.0;
@@ -138,69 +139,35 @@ pub struct ScoreEntry {
 }
 
 /// A parsed `b` command. Totals are axis then allies (doc section 5).
-/// `truncated`: `numRows` claimed more rows than the message carried.
 pub struct ScoresMessage {
     pub axis: i32,
     pub allies: i32,
     pub entries: Vec<ScoreEntry>,
-    pub truncated: bool,
 }
 
 /// `b <numRows> <axis> <allies> {<client> <score> <ping> <deaths> <statusIcon>}*`
-/// (doc section 3). A bad header is an `Err`; a short row sequence keeps the
-/// rows that parsed and sets `truncated`.
-pub fn parse_scores(tokens: &[String]) -> Result<ScoresMessage, String> {
-    if tokens.first().map(String::as_str) != Some("b") {
-        return Err(format!("not a scores command: {:?}", tokens.first()));
-    }
-    let int = |i: usize, what: &str| -> Result<i32, String> {
-        tokens
-            .get(i)
-            .ok_or_else(|| format!("missing {what}"))?
-            .parse::<i32>()
-            .map_err(|_| format!("bad {what}: {:?}", tokens.get(i)))
-    };
+/// (doc section 3), each token read off `Argv` as an int: 0 where none came.
+pub fn parse_scores(tokens: &[String]) -> ScoresMessage {
+    let int = |i: usize| tokens.get(i).map_or(0, |t| atoi_msvc(t));
     // The cgame keeps 64 rows at most (0x3002b920).
-    let num_rows = int(1, "numRows")?.clamp(0, 64) as usize;
-    let axis = int(2, "axisScore")?;
-    let allies = int(3, "alliesScore")?;
-
-    let mut entries = Vec::with_capacity(num_rows);
-    let mut truncated = false;
-    let mut idx = 4;
-    for _ in 0..num_rows {
-        if idx + 5 > tokens.len() {
-            truncated = true;
-            break;
-        }
-        let field = |off: usize, what: &str| -> Result<i32, String> {
-            tokens[idx + off]
-                .parse::<i32>()
-                .map_err(|_| format!("bad {what}: {}", tokens[idx + off]))
-        };
-        let client = field(0, "client")?;
-        entries.push(ScoreEntry {
-            // Outside 0..63 reads as client 0.
-            client: if (0..64).contains(&client) {
-                client as u32
-            } else {
-                0
-            },
-            score: field(1, "score")?,
-            ping: field(2, "ping")?,
-            deaths: field(3, "deaths")?,
-            status_icon: field(4, "statusIcon")?,
-            team: 0,
-        });
-        idx += 5;
+    let rows = int(1).clamp(0, 64) as usize;
+    let row = |at: usize| ScoreEntry {
+        // Outside 0..63 reads as client 0.
+        client: match int(at) {
+            c @ 0..64 => c as u32,
+            _ => 0,
+        },
+        score: int(at + 1),
+        ping: int(at + 2),
+        deaths: int(at + 3),
+        status_icon: int(at + 4),
+        team: 0,
+    };
+    ScoresMessage {
+        axis: int(2),
+        allies: int(3),
+        entries: (0..rows).map(|n| row(4 + 5 * n)).collect(),
     }
-
-    Ok(ScoresMessage {
-        axis,
-        allies,
-        entries,
-        truncated,
-    })
 }
 
 /// What the board reads besides the `b` reply.
@@ -230,8 +197,7 @@ pub struct BoardView<'a> {
     pub voice: &'a dyn Fn(u32) -> Option<&'static str>,
 }
 
-/// The last parsed `b` reply and the board's own state. A malformed reply
-/// keeps the previous table.
+/// The last parsed `b` reply and the board's own state.
 pub struct Scoreboard {
     entries: Vec<ScoreEntry>,
     pub axis_score: i32,
@@ -246,8 +212,6 @@ pub struct Scoreboard {
     /// Render-clock seconds of the next due `score` request; `f32::MIN` so
     /// the first check fires at once.
     next_request: f64,
-    warned_malformed: bool,
-    warned_truncated: bool,
     /// A `b` reply came since the last gamestate; gates [`Self::totals`] so
     /// an unrequested board does not override the header with `(0, 0)`.
     received: bool,
@@ -275,8 +239,6 @@ impl Scoreboard {
             released_at: None,
             intermission: false,
             next_request: f64::MIN,
-            warned_malformed: false,
-            warned_truncated: false,
             received: false,
             scroll: 0,
             overflowed: false,
@@ -301,33 +263,16 @@ impl Scoreboard {
             .then_some((self.axis_score, self.allies_score))
     }
 
-    /// Ignores anything but `b`. A parse failure keeps the last table and
-    /// warns once.
+    /// Ignores anything but `b`.
     pub fn on_server_command(&mut self, tokens: &[String]) {
         if tokens.first().map(String::as_str) != Some("b") {
             return;
         }
-        match parse_scores(tokens) {
-            Ok(msg) => {
-                if msg.truncated && !self.warned_truncated {
-                    self.warned_truncated = true;
-                    log::warn!(
-                        "scores command: numRows claimed more rows than were present; kept the {} rows that parsed",
-                        msg.entries.len()
-                    );
-                }
-                self.axis_score = msg.axis;
-                self.allies_score = msg.allies;
-                self.entries = msg.entries;
-                self.received = true;
-            }
-            Err(e) => {
-                if !self.warned_malformed {
-                    self.warned_malformed = true;
-                    log::warn!("malformed scores command, keeping the last table: {e}");
-                }
-            }
-        }
+        let msg = parse_scores(tokens);
+        self.axis_score = msg.axis;
+        self.allies_score = msg.allies;
+        self.entries = msg.entries;
+        self.received = true;
     }
 
     /// `+scores` at HUD time `now` (cgame 0x30013ce0). True when `score`
@@ -1034,8 +979,7 @@ mod tests {
     fn parses_grammar_derived_scores_command() {
         // Synthetic, from doc section 3's grammar.
         let tokens = toks("b 3 5 8 0 12 45 100 0 1 9 60 250 3 2 3 80 400 0");
-        let msg = parse_scores(&tokens).unwrap();
-        assert!(!msg.truncated);
+        let msg = parse_scores(&tokens);
         assert_eq!(msg.axis, 5);
         assert_eq!(msg.allies, 8);
         assert_eq!(msg.entries.len(), 3);
@@ -1046,27 +990,11 @@ mod tests {
         assert_eq!(msg.entries[1].client, 1);
         assert_eq!(msg.entries[1].status_icon, 3);
         assert_eq!(msg.entries[2].client, 2);
-    }
-
-    #[test]
-    fn tolerates_a_trailing_partial_row() {
-        // Same fixture as net::tests::unhandled_server_commands_surface_as_tokens:
-        // numRows says 2, only one full row plus a stray "80" is present.
-        let tokens = toks("b 2 0 1 0 5 60 1 12 80");
-        let msg = parse_scores(&tokens).unwrap();
-        assert!(msg.truncated);
-        assert_eq!(msg.entries.len(), 1);
-        assert_eq!(msg.entries[0].client, 0);
-        assert_eq!(msg.entries[0].score, 5);
-    }
-
-    #[test]
-    fn malformed_scores_keeps_last_table() {
-        let mut b = Scoreboard::new();
-        b.on_server_command(&toks("b 1 5 8 0 10 40 100 0"));
-        let before = b.entries.len();
-        b.on_server_command(&toks("b garbage"));
-        assert_eq!(b.entries.len(), before);
+        // A token that is missing or no number reads 0.
+        let short = parse_scores(&toks("b 2 x 1 7 5 60 1 0 80")).entries;
+        let row = short.iter().map(|e| (e.client, e.score, e.ping));
+        assert_eq!(row.collect::<Vec<_>>(), [(7, 5, 60), (0, 0, 0)]);
+        assert!(parse_scores(&toks("b garbage")).entries.is_empty());
     }
 
     /// Server-sent pings near the i32 limit wrap instead of panicking

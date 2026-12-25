@@ -261,63 +261,6 @@ fn the_in_game_pages_carry_their_controls() {
     assert_eq!(a.arenas[0].longname, "MPUI_CONVOY");
 }
 
-/// Every expression of every menu the HUD zones and mp_crash carry (288
-/// menus) evaluates (cod4-hud.md 12.2): none falls back to the list.
-#[test]
-fn every_menu_expression_evaluates() {
-    use vcod_cod4::menuexp::{self, Env, Value};
-    let Some(install) = cod4_install() else {
-        return;
-    };
-    struct Empty;
-    impl Env for Empty {
-        fn dvar(&self, _: &str) -> Option<String> {
-            None
-        }
-        fn local(&self, _: &str) -> Option<Value> {
-            None
-        }
-        fn stat(&self, _: i32) -> i32 {
-            0
-        }
-        fn team(&self) -> i32 {
-            0
-        }
-        fn table_lookup(&self, _: &str, _: i32, _: &str, _: i32) -> String {
-            String::new()
-        }
-    }
-    let a = HudAssets::load(&install, "mp_crash").unwrap();
-    let mut fails = Vec::new();
-    let mut drawn = 0;
-    for (name, menu) in &a.script_menus {
-        let Some(l) = &menu.layout else {
-            continue;
-        };
-        drawn += 1;
-        let statements = std::iter::once(&l.visible).chain(l.items.iter().flat_map(|it| {
-            let e = &it.exps;
-            [
-                &e.visible,
-                &e.text,
-                &e.material,
-                &e.rect_x,
-                &e.rect_y,
-                &e.rect_w,
-                &e.rect_h,
-                &e.forecolor_a,
-            ]
-        }));
-        for st in statements {
-            if let Err(e) = menuexp::eval(st, &Empty) {
-                fails.push(format!("{name}: {}", e.0));
-            }
-        }
-    }
-    assert!(drawn >= 288, "{drawn} menus");
-    assert!(fails.is_empty(), "{fails:#?}");
-}
-
 /// The client's startup configs set the team menu's
 /// `scr_game_spectatetype` 1 (`default_mp_gamesettings.cfg`).
 #[test]
@@ -346,6 +289,7 @@ fn startup_configs_set_the_spectate_type() {
 /// `MENUEXP_PIN_DUMP=<path>` writes the lines it hashes.
 #[test]
 fn menu_expression_values_hold() {
+    use vcod_cod4::assets::ui::ExpEntry;
     use vcod_cod4::menuexp::{self, Env, GameView, ScoreRow, Value};
     let Some(install) = cod4_install() else {
         return;
@@ -471,9 +415,14 @@ fn menu_expression_values_hold() {
                 ]
             }));
             for (i, st) in statements.enumerate().filter(|(_, st)| !st.is_empty()) {
+                let whole = st.iter().all(|e| match e {
+                    ExpEntry::Op(n) => (0..81).contains(n),
+                    e => *e != ExpEntry::Unknown,
+                });
+                assert!(whole, "{name}: {st:?}");
                 let empty = menuexp::eval(st, &Empty);
                 let rich = menuexp::eval(st, &full);
-                lines.push(format!("{zones} {name} {i} {empty:?} {rich:?}"));
+                lines.push(format!("{zones} {name} {i} Ok({empty:?}) Ok({rich:?})"));
             }
         }
     }

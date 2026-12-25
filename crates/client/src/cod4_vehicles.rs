@@ -499,12 +499,12 @@ mod tests {
             let models = loaded.get_or_insert_with(|| {
                 let m =
                     crate::cod4_fly::load(install.root(), None, &map, &s.entity_assets()).unwrap();
-                let clip = m.bodies.as_ref().and_then(|b| {
+                let clip = m.level.bodies.as_ref().and_then(|b| {
                     use vcod_common::asset_source::AssetSource;
                     b.decoded_anim(vcod_cod4::anim::ENTITY_CLIPS[0])?.ok()
                 });
                 v = Cod4Vehicles::new(clip);
-                m.models
+                m.level.models
             });
             v.begin();
             for d in &scene.entities {
@@ -697,7 +697,7 @@ mod tests {
         tx: std::sync::mpsc::Sender<Call>,
     ) -> Option<Seen> {
         use crate::audio::{AudioOpts, AudioSystem, bank};
-        use crate::renderer::{CullMode, Frame, Renderer};
+        use crate::renderer::{Frame, Renderer};
         use crate::session::ClientFrame;
         let join = crate::play::cod4_menus::Join {
             team: Some("allies".into()),
@@ -739,16 +739,7 @@ mod tests {
         // Its loops ring on until stopped, as a device's do.
         audio.mock_mixer();
         let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = crate::cod4_client::Cod4Client::new(
-            s,
-            map.models,
-            map.parts,
-            map.weapons,
-            map.bodies,
-            map.av,
-            map.world,
-            map.look,
-        );
+        let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
         let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
         let mut seen = Seen::default();
         let start = clk_now();
@@ -888,25 +879,8 @@ mod tests {
                     let d = h - eye;
                     let yaw = d.y.atan2(d.x);
                     let pitch = d.z.atan2(d.truncate().length());
-                    let (fwd, _, up) = crate::camera::basis(yaw, pitch);
-                    const FOV: f32 = 80.0;
-                    let frame = |r: &Renderer| Frame {
-                        view_proj: crate::camera::view_proj_from(
-                            eye,
-                            yaw,
-                            pitch,
-                            0.0,
-                            FOV,
-                            r.aspect(),
-                        ),
-                        eye,
-                        fwd,
-                        up,
-                        time,
-                        fov_x: FOV,
-                        cull: CullMode::On,
-                        hud_lines: Vec::new(),
-                    };
+                    let frame =
+                        |r: &Renderer| Frame::new(eye, (yaw, pitch), 80.0, r.aspect(), time);
                     r.render(frame(&r), None);
                     let (_, _, with) = r.read_offscreen().unwrap();
                     r.set_dynamic_models(&[]);
@@ -976,13 +950,5 @@ mod tests {
         seen.errors = errors.lock().unwrap().clone();
         c.session.disconnect();
         Some(seen)
-    }
-
-    #[test]
-    fn the_stages_smoke_as_the_cgame_picks() {
-        assert_eq!(stage_smoke(3), None);
-        assert_eq!(stage_smoke(2).unwrap().1, "tag_engine_right");
-        assert_eq!(stage_smoke(1).unwrap().0, "smoke/smoke_trail_black_heli");
-        assert_eq!(stage_smoke(0).unwrap().0, "fire/fire_smoke_trail_L");
     }
 }

@@ -1323,11 +1323,6 @@ impl Renderer {
         self.prefetch_skins(fs, models.iter().flat_map(|m| m.materials()));
         let uploaded: Vec<_> = models.iter().filter_map(|m| self.vm_upload(m)).collect();
 
-        let surfaces: usize = uploaded.iter().map(|m| m.surfaces.len()).sum();
-        log::debug!(
-            "viewmodel: {} models, {surfaces} drawn surfaces",
-            uploaded.len()
-        );
         self.vm_pass.models = uploaded;
         self.resolve_viewmodel_skins(fs);
         let after = self.vm_pass.cache.len();

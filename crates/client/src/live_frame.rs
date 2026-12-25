@@ -67,12 +67,9 @@ impl App {
             client_bullets: &mut self.client_bullets,
             hud: &mut self.hud,
             foreign_events: &mut self.foreign_events,
-            interp_misses: &mut self.interp_misses,
             build_ms: &mut self.build_ms,
             viewmodel: &mut self.viewmodel,
             look_zoom: &mut self.look_zoom,
-            ev_seen: &mut self.ev_seen,
-            ev_unknown: &mut self.ev_unknown,
             fx_ms: &mut self.fx_ms,
             quick_chat: &self.quick_chat,
         };
@@ -464,12 +461,9 @@ struct LiveCx<'a> {
     client_bullets: &'a mut fx::client_bullet::ClientBullets,
     hud: &'a mut Option<hud::Hud>,
     foreign_events: &'a mut HashSet<i32>,
-    interp_misses: &'a mut u64,
     build_ms: &'a mut f32,
     viewmodel: &'a mut Arc<[model::Model]>,
     look_zoom: &'a mut (f32, bool),
-    ev_seen: &'a mut u64,
-    ev_unknown: &'a mut u64,
     fx_ms: &'a mut f32,
     quick_chat: &'a crate::quick_chat::QuickChat,
 }
@@ -533,10 +527,6 @@ impl LiveCx<'_> {
         if let Some(render_time) = render_time
             && let Some((a, b)) = net.snapshots().two_for_time(render_time)
         {
-            // No straddling pair: one frame, held.
-            if std::ptr::eq(a, b) {
-                *self.interp_misses += 1;
-            }
             let oa = Vec3::from(a.ps.origin(p));
             let ob = Vec3::from(b.ps.origin(p));
             let f = fguard::clamp(
@@ -1574,7 +1564,6 @@ impl LiveCx<'_> {
                         None => {}
                     }
                 }
-                *self.ev_seen += 1;
                 if let Some(hud) = &mut self.hud {
                     hud.on_game_event(&ev, hud_frame);
                 }
@@ -1671,7 +1660,6 @@ impl LiveCx<'_> {
                         }
                         fx::registry::Resolved::Known => {}
                         fx::registry::Resolved::Unknown => {
-                            *self.ev_unknown += 1;
                             let foreign = ev.event & net::event_ids::EV_FOREIGN;
                             if foreign != 0 && self.foreign_events.insert(ev.event & !foreign) {
                                 log::info!(
@@ -1889,16 +1877,12 @@ impl LiveCx<'_> {
                 }),
             );
             for s in sounds {
+                use audio::cues::Cue;
                 use fx::flame::FlameSound;
-                let cue = |alias: &str, owner: u32, pos: Vec3| audio::cues::Cue {
-                    alias: alias.to_string(),
-                    source: audio::cues::Source::Entity { num: owner, pos },
-                    delay_s: 0.0,
-                };
                 match s {
                     FlameSound::Start { owner, pos } => {
                         self.audio
-                            .play(self.fs, cue("flamethrower_start", owner, pos));
+                            .play(self.fs, Cue::on("flamethrower_start", owner, pos));
                     }
                     FlameSound::Fire { owner, pos } => {
                         self.audio.hold(self.fs, owner, "flamethrower_fire", pos)
@@ -1906,7 +1890,7 @@ impl LiveCx<'_> {
                     FlameSound::Stop { owner, pos } => {
                         self.audio.release(owner);
                         self.audio
-                            .play(self.fs, cue("flamethrower_cooldown", owner, pos));
+                            .play(self.fs, Cue::on("flamethrower_cooldown", owner, pos));
                     }
                 }
             }

@@ -733,11 +733,6 @@ impl Cod4Effects {
             })
             .unwrap_or_default();
         let (ambience, client_sounds) = createfx(zones, map);
-        log::info!(
-            "cod4: {} effects, {} createfx, element types left out {gaps:?}",
-            effects.len(),
-            ambience.len()
-        );
         Cod4Effects {
             names: effects.keys().cloned().collect(),
             effects: Some(effects),

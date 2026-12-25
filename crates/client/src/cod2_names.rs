@@ -6,12 +6,9 @@
 use glam::Vec3;
 use vcod_cod2::net::Frame;
 use vcod_cod2::net::flags::{SOLID_BMODEL, TEAM_SPECTATOR};
+use vcod_cod2::{cs, es};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::fguard;
-
-// Netfield indices the draw reads, resolved at compile time.
-const CS_TEAM: usize = vcod_cod2::field!(vcod_cod2::net::fields::CLIENT_STATE_FIELDS, "team");
-const ES_SOLID: usize = vcod_cod2::field!(vcod_cod2::net::fields::ENTITY_STATE_FIELDS, "solid");
 
 /// The trace's reach (Mac 0x3265c8).
 const RANGE: f32 = 8192.0;
@@ -83,7 +80,7 @@ pub fn scan(
         .iter()
         .filter(|e| e.number as i32 != own && e.etype != ET_TRIGGER)
         .filter_map(|e| {
-            let solid = e.raw.i32_at(ES_SOLID);
+            let solid = e.raw.i32_at(es!("solid"));
             if solid == 0 || solid == SOLID_BMODEL {
                 return None;
             }
@@ -126,12 +123,12 @@ impl CrosshairNames {
         let fade = ((SHOW_MS - since) as f32 / FADE_MS as f32).min(1.0);
         let client = |n: u32| frame.snap.clients.iter().find(|c| c.number == n);
         let ps = &frame.snap.ps;
-        let viewer = client(u32::try_from(ps.client_num).ok()?)?.f[CS_TEAM];
+        let viewer = client(u32::try_from(ps.client_num).ok()?)?.f[cs!("team")];
         if viewer == 0 {
             return None;
         }
         let target = client(self.client)?;
-        if viewer != TEAM_SPECTATOR as u32 && viewer != target.f[CS_TEAM] {
+        if viewer != TEAM_SPECTATOR as u32 && viewer != target.f[cs!("team")] {
             return None;
         }
         let name = vcod_common::net::strip_colors(&target.name());

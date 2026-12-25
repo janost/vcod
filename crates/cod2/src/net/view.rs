@@ -34,21 +34,8 @@ use std::collections::VecDeque;
 use glam::Vec3;
 
 use super::delta::{ClientState2, EntityState2, PlayerState2};
-use super::fields::{ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};
+use crate::{es, ps};
 
-/// An entity field's index (or `N` indices), resolved at compile time.
-macro_rules! es2 {
-    ($($t:tt)*) => {
-        crate::field!(ENTITY_STATE_FIELDS, $($t)*)
-    };
-}
-
-/// A playerstate field's index (or `N` indices), resolved at compile time.
-macro_rules! ps2 {
-    ($($t:tt)*) => {
-        crate::field!(PLAYER_STATE_FIELDS, $($t)*)
-    };
-}
 use super::events::{ET_SCRIPTMOVER, event_of};
 use super::flags::EF_TELEPORT_BIT;
 use super::parse::{Gamestate2, Parsed, Parser, Snapshot2};
@@ -81,20 +68,20 @@ pub struct EntityView {
 impl EntityView {
     pub fn new(es: &EntityState2) -> Self {
         let f = |ix: usize| es.i32_at(ix);
-        let etype = f(es2!("eType"));
+        let etype = f(es!("eType"));
         EntityView {
             number: es.number,
             etype,
             event: event_of(etype),
             pos: Trajectory2::pos(es),
             apos: Trajectory2::apos(es),
-            model_index: f(es2!("index")),
-            eflags: f(es2!("eFlags")),
-            legs_anim: f(es2!("legsAnim")),
-            torso_anim: f(es2!("torsoAnim")),
-            weapon: f(es2!("weapon")),
-            client_num: f(es2!("clientNum")),
-            ground_entity: f(es2!("groundEntityNum")),
+            model_index: f(es!("index")),
+            eflags: f(es!("eFlags")),
+            legs_anim: f(es!("legsAnim")),
+            torso_anim: f(es!("torsoAnim")),
+            weapon: f(es!("weapon")),
+            client_num: f(es!("clientNum")),
+            ground_entity: f(es!("groundEntityNum")),
             raw: *es,
         }
     }
@@ -126,18 +113,18 @@ impl PlayerView {
     pub fn new(ps: &PlayerState2, own_client_num: i32) -> Self {
         let f = |ix: usize| ps.i32_at(ix);
         PlayerView {
-            command_time: Msec::from_raw(f(ps2!("commandTime"))),
+            command_time: Msec::from_raw(f(ps!("commandTime"))),
             origin: ps.origin(),
-            velocity: ps.vec3_at(ps2!(3 "velocity")),
+            velocity: ps.vec3_at(ps!(3 "velocity")),
             viewangles: ps.viewangles(),
-            delta_angles: ps2!(3 "delta_angles").map(f),
-            view_height: ps.f32_at(ps2!("viewHeightCurrent")),
-            pm_type: f(ps2!("pm_type")),
-            pm_flags: f(ps2!("pm_flags")),
-            eflags: f(ps2!("eFlags")),
-            client_num: f(ps2!("clientNum")),
+            delta_angles: ps!(3 "delta_angles").map(f),
+            view_height: ps.f32_at(ps!("viewHeightCurrent")),
+            pm_type: f(ps!("pm_type")),
+            pm_flags: f(ps!("pm_flags")),
+            eflags: f(ps!("eFlags")),
+            client_num: f(ps!("clientNum")),
             own_client_num,
-            weapon: f(ps2!("weapon")),
+            weapon: f(ps!("weapon")),
             raw: ps.clone(),
         }
     }

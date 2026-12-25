@@ -219,9 +219,7 @@ impl MapLoaded {
         let m = self.map;
         c.install_hud(self.hud);
         crate::cod4_fly::swap_fs(fs, self.fs, r.as_deref_mut());
-        c.new_map(
-            m.models, m.parts, m.weapons, m.bodies, m.av, m.world, m.look,
-        );
+        c.new_map(m.level);
         if let Some(r) = r {
             r.set_material_lib(m.materials.clone());
             crate::fatal::contained(&self.name, || r.load_world(&m.bsp, fs))?;
@@ -768,7 +766,13 @@ mod tests {
         .unwrap();
         let want_fs = crate::cod4_fly::open_fs(&dir, None, Some("mp_crash")).unwrap();
         let names = |m: &crate::cod4_fly::Cod4Map| {
-            let mut v: Vec<String> = m.models.keys().chain(m.weapons.keys()).cloned().collect();
+            let mut v: Vec<String> = m
+                .level
+                .models
+                .keys()
+                .chain(m.level.weapons.keys())
+                .cloned()
+                .collect();
             v.sort();
             v
         };

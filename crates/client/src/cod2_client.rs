@@ -283,13 +283,12 @@ impl Cod2Client {
         if self.models_for != s.gamestates() {
             self.models_for = s.gamestates();
             let mut laps = vcod_common::laps::Laps::new("cod2 level models");
-            let n = self.draw.preload(f.configstrings, cx.fs, cx.r);
+            self.draw.preload(f.configstrings, cx.fs, cx.r);
             laps.lap("models");
             let views = cod2_viewmodel::level_view_models(f.configstrings, cx.fs);
             cx.r.preload_viewmodel(cx.fs, &views);
             laps.lap("view models");
             laps.finish();
-            log::debug!("cod2: {n} level models, {} view models loaded", views.len());
         }
         self.draw.draw(&f, cx.fs, cx.r);
         let vm_prof = crate::frame_prof::span(crate::frame_prof::Stage::Vm);
@@ -427,12 +426,6 @@ impl Cod2Client {
         if let Some(paths) = s.take_level_effects(cx.fs) {
             let t0 = std::time::Instant::now();
             let (marks, sprites) = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
-            log::debug!(
-                "cod2: {} level effects, {} mark materials, {} sprite materials built",
-                paths.len(),
-                marks.len(),
-                sprites.len()
-            );
             cx.r.prewarm_marks(cx.fs, marks.iter().map(|m| &**m));
             let tracer = crate::fx::cod2_tracer::MATERIAL;
             cx.r.prewarm_fx(cx.fs, sprites.iter().map(|m| &**m).chain([tracer]));

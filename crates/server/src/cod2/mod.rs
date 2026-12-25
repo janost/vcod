@@ -50,12 +50,12 @@ use vcod_common::net::Msec;
 use glam::Vec3;
 use vcod_cod2::net::PROTOCOL_118;
 use vcod_cod2::net::delta::{ClientState2, EntityState2, PlayerState2};
-use vcod_cod2::net::fields::{CLIENT_STATE_FIELDS, PLAYER_STATE_FIELDS};
 use vcod_cod2::net::ops::{CLC_BITS, Clc, ENTITYNUM_NONE, MAX_RELIABLE_COMMANDS, Svc};
 use vcod_cod2::net::usercmd::{MAX_PACKET_USERCMDS, default_usercmd, read_delta_usercmd};
 use vcod_cod2::net::write::{Frame2, latin1_bytes, write_server_command};
 use vcod_cod2::net::{Gamestate2, UserCmd2, latin1};
 use vcod_cod2::pmove::{PlayerState, pm_type};
+use vcod_cod2::{cs, ps};
 use vcod_common::mapworld::MapWorld;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::com_hash_key_bytes;
@@ -1677,9 +1677,7 @@ impl Cod2Server {
             clients
                 .iter()
                 .find(|cs| cs.number as usize == slot)
-                .map_or(TEAM_SPECTATOR as i32, |cs| {
-                    cs.f[vcod_cod2::field!(CLIENT_STATE_FIELDS, "team")] as i32
-                })
+                .map_or(TEAM_SPECTATOR as i32, |cs| cs.f[cs!("team")] as i32)
         };
         let dl_cvars = house::DownloadCvars {
             allow: self.game.cvars().get("sv_allowDownload") != "0",
@@ -1893,30 +1891,25 @@ fn angle_to_short(a: f32) -> i32 {
 /// A spectator's playerstate on the wire: the fields a retail spectator's
 /// carries (cod2-protocol.md 9), from the pmove state.
 fn spectator_wire(ps: &PlayerState, slot: usize) -> PlayerState2 {
-    macro_rules! ix {
-        ($($t:tt)*) => {
-            vcod_cod2::field!(PLAYER_STATE_FIELDS, $($t)*)
-        };
-    }
     let mut out = PlayerState2::default();
     let f = &mut out.f;
-    f[ix!("commandTime")] = ps.command_time as u32;
+    f[ps!("commandTime")] = ps.command_time as u32;
     for i in 0..3 {
-        f[ix!(3 "origin")[i]] = ps.origin[i].to_bits();
-        f[ix!(3 "velocity")[i]] = ps.velocity[i].to_bits();
-        f[ix!(3 "viewangles")[i]] = ps.view_angles[i].to_bits();
-        f[ix!(3 "delta_angles")[i]] = ps.delta_angles[i] as u32 & 0xffff;
-        f[ix!(3 "mins")[i]] = ps.mins[i].to_bits();
-        f[ix!(3 "maxs")[i]] = ps.maxs[i].to_bits();
+        f[ps!(3 "origin")[i]] = ps.origin[i].to_bits();
+        f[ps!(3 "velocity")[i]] = ps.velocity[i].to_bits();
+        f[ps!(3 "viewangles")[i]] = ps.view_angles[i].to_bits();
+        f[ps!(3 "delta_angles")[i]] = ps.delta_angles[i] as u32 & 0xffff;
+        f[ps!(3 "mins")[i]] = ps.mins[i].to_bits();
+        f[ps!(3 "maxs")[i]] = ps.maxs[i].to_bits();
     }
-    f[ix!("pm_type")] = ps.pm_type as u32;
-    f[ix!("pm_flags")] = ps.pm_flags;
-    f[ix!("pm_time")] = ps.pm_time as u32;
-    f[ix!("eFlags")] = ps.e_flags;
-    f[ix!("speed")] = ps.speed as u32;
-    f[ix!("gravity")] = ps.gravity as u32;
-    f[ix!("clientNum")] = slot as u32;
-    f[ix!("viewlocked_entNum")] = ENTITYNUM_NONE;
+    f[ps!("pm_type")] = ps.pm_type as u32;
+    f[ps!("pm_flags")] = ps.pm_flags;
+    f[ps!("pm_time")] = ps.pm_time as u32;
+    f[ps!("eFlags")] = ps.e_flags;
+    f[ps!("speed")] = ps.speed as u32;
+    f[ps!("gravity")] = ps.gravity as u32;
+    f[ps!("clientNum")] = slot as u32;
+    f[ps!("viewlocked_entNum")] = ENTITYNUM_NONE;
     // `stats[3]` and `stats[5]` as a retail spectator's read (9).
     out.stats[3] = 63;
     out.stats[5] = 1;
