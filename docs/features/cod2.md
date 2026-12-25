@@ -317,40 +317,7 @@ over ([usage.md](../usage.md)).
 
 ### Bots
 
-`--bots N [--bots-peaceful]` adds bots that join through the stock menus and
-play every stock gametype with vcod's shared bot brain
-([bots.md](../bots.md#cod2)):
-
-- Plant and defuse in sd; take, return and capture flags in ctf; take
-  and hold the radio in hq.
-- Enter an sd site a few seconds apart and look at the spots defenders
-  hold.
-- Watch the defenders' ways back while one plants and after, one keeping
-  a line to the bomb from a distance.
-- Retake a planted sd bomb together over two ways in, the defuser behind
-  the first man in.
-- Throw offhand frags; throw smoke to cover a plant, a defuse or a
-  retreat.
-- Man a mounted gun with an enemy in its arc in dm and tdm.
-- Climb the ladders and mantles their graph proved.
-- Fight from cover with CoD2's leans, retreat when hurt, turn on a hit
-  from out of sight.
-- Spot an enemy at the edge of their view by his motion, stance and
-  range, a head over a wall later than a body; in a fight turn on an
-  enemy who walks into view at about their target's range or nearer.
-- Walkers glance into side streets. A bot holding still faces where its
-  side last met the enemy, or where the enemy comes from.
-- In tdm a bot with nothing to do heads toward where its side last saw
-  or heard the enemy.
-- Guards patrol covered posts round an objective and glance at the other
-  ways in. A near miss makes a bot at rest crouch and turn to the shooter.
-- Hear enemies running near them and turn toward them. Walking,
-  crouching and prone are silent. S&D attackers often crouch the last
-  stretch to a site so the defenders hear no step.
-- Answer a player's "Follow me" (V menu): one or two walk behind him and
-  watch his back (`vc_bot_follow`).
-- `addbot`, `removebot` (`kickbot`), `listbots` and the `vc_bot_*` cvars
-  work as on CoD1.
+Bots play every stock gametype ([bots.md](../bots.md#cod2)).
 
 ### Tools and test gates
 
@@ -395,8 +362,7 @@ a GPU, and sound and voice chat have not been compared by ear.
 
 ## Beyond retail
 
-- Bots, on every stock gametype. Their smoke throws are vcod's own rule:
-  CoD1's bots throw none ([bots.md](../bots.md#cod2)).
+- Bots (above). Retail has none.
 - The browser asks `master.cod.pm` for its Internet list.
 - `VCOD_NETSIM`, the F3 net and prediction lines, and the headless
   `--net-probe` and `--probe-demo` clients.

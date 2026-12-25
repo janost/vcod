@@ -376,45 +376,8 @@ Game:
 
 ### Bots
 
-`--bots N [--bots-peaceful]` and rcon's `addbot`, `removebot`, `listbots`
-([bots.md](../bots.md)).
-
-- They join through the stock menus and roam a nav graph built from
-  pmove runs, ladders and jumps, proven under the patch's movement.
-- Objectives: S&D plants and defuses, Retrieval carries and escorts,
-  Behind Enemy Lines hunts. Only the two teammates nearest a shot go to
-  it, and a bot on its way to one fight keeps to it.
-- S&D attackers enter a site a few seconds apart and look at the spots
-  defenders hold.
-- S&D attackers watch the defenders' ways back while one plants and
-  after, one keeping a line to the bomb from a distance.
-- S&D defenders retake a planted bomb together over two ways in, the
-  defuser behind the first man in.
-- Unless `--bots-peaceful`, they fight: a reaction delay, a turn cap, aim that
-  settles and trails a crossing target, strafing on their sights. They
-  spot an enemy at the edge of their view by his motion, stance and
-  range, a head over a wall later than a body, keep their target but
-  turn on an enemy who walks into view at about their target's range or
-  nearer, and turn on whoever shoots them.
-- Walkers glance into side streets. A bot holding still faces where its
-  side last met the enemy, or where the enemy comes from.
-- In tdm a bot with nothing to do heads toward where its side last saw
-  or heard the enemy.
-- Guards patrol covered posts round an objective and glance at the other
-  ways in. A near miss makes a bot at rest crouch and turn to the shooter.
-- They hear enemies running near them and turn toward them. Walking,
-  crouching and prone are silent. S&D attackers often crouch the last
-  stretch to a site so the defenders hear no step.
-- A player's "Follow me" (V menu) gets a "Yes sir" and one or two bots
-  that walk behind him and watch his back (`vc_bot_follow`).
-- They fight from low walls and corners, vary their peeks, hunt a lost
-  enemy, back off hurt or dry to reload, fetch a nearby health pack, and
-  throw frags at enemies behind cover (never at a teammate with friendly
-  fire on). They run from a live frag they notice, remember where it lay
-  until it goes off, and wait out of reach for one on their way.
-- Names drawn without repeats, team balance that moves only dead bots, a
-  `vc_bot_minplayers` floor, a skill dial from 0 to 3 with four presets (`vc_bot_skill` or
-  `addbot ... skill N`). The `vc_bot_*` cvars apply live.
+Bots play every stock gametype
+([bots.md](../bots.md#cod-11-15-and-united-offensive)).
 
 They are still bad at it. So am I.
 
