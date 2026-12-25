@@ -44,8 +44,8 @@ pub use land::{EV_LANDING_PAIN_LAST, LAND_ANIM_SPEED};
 pub use lean::{LEAN_TIME_FROM_MS, LEAN_TIME_TO_MS};
 pub use prone::{
     LMG_YAWCAP, PRONE_BODY_LENGTH, PRONE_CHECK_LENGTH, PRONE_PITCH_DEG_PER_SEC, PRONE_PITCHCAP,
-    PRONE_SOFT_EDGE, PRONE_SWING_DEG_PER_SEC, PRONE_YAWCAP, ProneBody, ProneCone, ProneQuery,
-    check_prone, pitch_for_yaw_on_normal, prone_view_angle,
+    PRONE_SWING_DEG_PER_SEC, PRONE_YAWCAP, ProneBody, ProneCone, ProneQuery, check_prone,
+    pitch_for_yaw_on_normal, prone_view_angle,
 };
 pub use spectator::spectator_move;
 use stance::view_lerp_length;

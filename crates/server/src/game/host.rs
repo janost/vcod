@@ -810,6 +810,9 @@ pub struct ClientLife {
     pub ping_until: i32,
     /// `freezeControls` on CoD2 (`gclient+0x27b4`) and CoD4 (+0x3080).
     pub frozen: bool,
+    /// What the last look met, for `isLookingAt` (1.1 `client+0x2260`,
+    /// CoD2 +0x282c).
+    pub lookat: Option<EntId>,
 }
 
 /// One client slot's share of the `gclient_t` the script and the engine
@@ -872,9 +875,6 @@ pub struct HostClient {
     /// left them, for the aim trace `Cod1Module::run_frame_cod1` runs after
     /// the script frame.
     pub aim: ([f32; 3], [f32; 2], bool),
-    /// What the last aim trace entered, for `isLookingAt`
-    /// (`docs/research/cod11-gsc-object-model.md`, 23.1).
-    pub lookat: Option<EntId>,
     /// The previous cmd's buttons, for the use key's rising edge
     /// (`ClientThink_real` 0x40106..0x4011d).
     pub old_buttons: u8,
@@ -885,6 +885,9 @@ pub struct HostClient {
     /// The box height (`maxs.z - mins.z`, by stance), mirrored in with the
     /// entity state, for the height `Drop_Weapon` launches from.
     pub height: f32,
+    /// The eye off the feet, lean included, mirrored in with the height:
+    /// what `CanDamage` probes a client from (combat doc 14.3).
+    pub eye_offset: glam::Vec3,
     /// `r.currentOrigin` at the last link, mirrored with the height and
     /// moved by `setOrigin`: where the `radiusDamage` walk finds the box
     /// (combat doc 14.3).
@@ -941,10 +944,10 @@ impl Default for HostClient {
             stance: vcod_common::pmove::Stance::Stand,
             prone_cone: None,
             aim: ([0.0; 3], [0.0; 2], false),
-            lookat: None,
             old_buttons: 0,
             grenade_ms: 0,
             height: vcod_common::pmove::HEIGHT_STAND,
+            eye_offset: glam::Vec3::Z * vcod_common::pmove::Stance::Stand.view_height(),
             link_origin: [0.0; 3],
             entity_state: None,
             body: None,
@@ -970,10 +973,10 @@ impl HostClient {
             roster: old.roster,
             name: old.name,
             // Mirrored in from the sim by `Server` every tick
-            // (`replay_moves`) or rewritten by the next aim trace.
+            // (`replay_moves`).
             prone_cone: old.prone_cone,
-            lookat: old.lookat,
             height: old.height,
+            eye_offset: old.eye_offset,
             link_origin: old.link_origin,
             entity_state: old.entity_state,
             body: old.body,
@@ -1522,6 +1525,52 @@ impl GameHost {
                 SHOOTABLE_CONTENTS,
             );
             self.area.link(id.0, &link);
+        }
+    }
+
+    /// `fire_grenade` (UO 0x5f7ad), which a throw and `player_die`'s drop
+    /// both call: the missile, then what UO's reads off the weapon file.
+    #[expect(clippy::too_many_arguments)]
+    pub fn fire_grenade(
+        &mut self,
+        cx: &mut Cx,
+        model: i32,
+        owner: usize,
+        weapon: u8,
+        origin: glam::Vec3,
+        velocity: glam::Vec3,
+        carried: glam::Vec3,
+        fuse_left_ms: i32,
+        now_ms: i32,
+    ) {
+        let spawned = self.missiles.fire_grenade(
+            &mut self.ents,
+            &mut self.holdrand,
+            cx,
+            model,
+            owner,
+            weapon,
+            origin,
+            velocity,
+            carried,
+            fuse_left_ms,
+            now_ms,
+        );
+        let id = match spawned {
+            Ok(id) => id,
+            Err(e) => {
+                log::warn!("the grenade of client {owner} was not spawned: {e:?}");
+                return;
+            }
+        };
+        let (kind, take_damage) = self.weapons.get(weapon as usize).map_or((0, false), |d| {
+            (
+                crate::game::missile::explosion_type(&d.proj_explosion_type),
+                d.take_damage,
+            )
+        });
+        if self.missiles.set_uo_kind(id, kind, take_damage, now_ms) {
+            self.link_shootable(id);
         }
     }
 
@@ -4104,10 +4153,10 @@ mod tests {
             "stance": h.clients[s].stance,
             "prone_cone": h.clients[s].prone_cone,
             "aim": h.clients[s].aim,
-            "lookat": h.clients[s].lookat,
             "old_buttons": h.clients[s].old_buttons,
             "grenade_ms": h.clients[s].grenade_ms,
             "height": h.clients[s].height,
+            "eye_offset": h.clients[s].eye_offset,
             "link_origin": h.clients[s].link_origin,
             "entity_state": h.clients[s].entity_state,
             "body": h.clients[s].body,
@@ -4149,6 +4198,7 @@ mod tests {
             shellshock: [1, 2, 3],
             ping_until: 9,
             frozen: true,
+            lookat: Some(id),
         };
         host.clients[s].ammo.ammo[1] = 30;
         host.clients[s].vitals = Vitals {
@@ -4174,10 +4224,10 @@ mod tests {
             rules: MoveRules::default(),
         });
         host.clients[s].aim = ([1.0, 2.0, 3.0], [4.0, 5.0], true);
-        host.clients[s].lookat = Some(id);
         host.clients[s].old_buttons = 1;
         host.clients[s].grenade_ms = 500;
         host.clients[s].height = 30.0;
+        host.clients[s].eye_offset = glam::Vec3::ONE;
         host.clients[s].link_origin = [1.0, 2.0, 3.0];
         host.clients[s].entity_state = Some(vcod_common::net::msg::EntityState::null(
             &vcod_common::net::protocol::PROTOCOL_V1,
@@ -4203,8 +4253,8 @@ mod tests {
             "roster",
             "name",
             "prone_cone",
-            "lookat",
             "height",
+            "eye_offset",
             "link_origin",
             "entity_state",
             "body",

@@ -7275,7 +7275,7 @@ VERIFIED: on the committed take the first traces of `cook_release`
 it the other way round, `pin_out` alone opening on the pullback).
 VERIFIED: `to_frag`'s last trace is `serverTime` 16700 at `weaponstate` 0,
 so no snapshot is missing between the two steps. INFERRED, off
-`CombatProbe::step` in `crates/client/src/probe/combat.rs`: a step's clock starts
+`CombatProbe::step` in `crates/client/src/probe/combat.rs` at commit 33aed57a1: a step's clock starts
 on the probe's first iteration after the step before it ended, and a
 snapshot already traced is not traced again, so a step's first trace is
 whichever snapshot arrives next, before or after its first cmd reached the
@@ -7840,8 +7840,8 @@ players in range. INFERRED: the builtin's write of 0 lands on its own copy,
 and the flag stays set until script clears it.
 
 What is left of the `radiusDamage` divergence entry in
-`cod11-gsc-language.md` after this: the victim walk's order and reach, the
-standing box the builtin measures a victim with. The flag is not among them,
+`cod11-gsc-language.md` after this: the victim walk's order and reach.
+The flag is not among them,
 and neither is the attacker: vcod hands the callbacks the world entity too.
 
 ### 14.3 `CanDamage`
@@ -7897,6 +7897,13 @@ the body centre plus four points at the corners of a 30-unit-wide, body-tall
 rectangle held broadside to the blast. UNVERIFIED: which of the four corners
 gets which sign pair, which the register shuffling did not make legible and
 which does not matter to a symmetric set.
+
+VERIFIED (the instructions): 1.5b and UO add the same field of the target's
+own playerstate, 1.1d's `client+0xD0` at 0x4a0d9, 1.5b's `+0xd0` at
+0x47613, UO's `+0xf8` at 0x50460, each ahead of its `G_AddLean` call.
+INFERRED: it is `viewHeightCurrent`, so a crouched or prone player behind
+low cover is probed no higher than his eye, by a script's blast as by a
+grenade's.
 
 **Which origin a client is read at.** The muzzle starts from the snapped
 origin because `FireWeapon` runs inside the window where
@@ -7961,8 +7968,11 @@ any of this, which 4.6 already said.
 `Cod1Module::run_frame_cod1` walking each of the frame's explosions where it delivers
 damage, so a grenade damages on the frame it goes off, and the
 `radiusDamage` builtin (`builtins/combat.rs`) walking the same `Blast` for a
-script's own; both walks are 14.5's. The divergences left are listed in
-`cod11-gsc-language.md`'s `radiusDamage` entry. Every victim is measured
+script's own; both walks are 14.5's. The builtin takes the box and the eye
+off `HostClient::height` and `eye_offset`, mirrored from the sim after the
+tick's cmds (`a_script_s_blast_measures_a_player_in_his_stance`). The
+divergences left are listed in `cod11-gsc-language.md`'s `radiusDamage`
+entry. Every victim is measured
 and probed at its unsnapped origin, and the second chance's midpoint is
 taken at `BlastVictim::link_origin`: `ClientSim::link_origin` for a
 grenade's blast, the truncated origin unless the client is linked or its last
@@ -9722,7 +9732,7 @@ centre.
 
 ### 15.6 Measured: the scoped kar98k on retail, and on ours
 
-The `--probe-sway` run: join axis on `mp_carentan` under `tdm` with
+The `--probe-sway` run (a probe mode of commit 33aed57a1): join axis on `mp_carentan` under `tdm` with
 `kar98k_sniper_mp`, turn to the longest clear sightline from the spawn, raise
 the sight, tap eight shots standing still, and print every bullet-impact
 temp entity's origin beside the eye and view. The file spells `adsSpread 0`,
@@ -11064,9 +11074,8 @@ steps the sway, the angles and the movement term once a frame, called by
 posed (not on pm_type 4 or 5, dead or on a mounted gun; vcod has no
 `cg_thirdPerson`), and returns a `GunPose`; `OnlineView::frame` adds the lean, the landing's quarter and
 draws the model with `AnglesToAxis(angles)` as its axes in the view's
-frame. The scope overlay centres on the same step's angles. `--walk`
-draws off `GunAim` too, without lean or landing. `OnlineView::draw_gun`
-carries `cg_drawGun`.
+frame. The scope overlay centres on the same step's angles.
+`OnlineView::draw_gun` carries `cg_drawGun`.
 
 ### 17.5 The landing dip
 

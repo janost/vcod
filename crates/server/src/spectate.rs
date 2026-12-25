@@ -2294,6 +2294,11 @@ impl ClientSim {
         self.anim.legs()
     }
 
+    /// The eye off the feet, lean included.
+    pub fn eye_offset(&self) -> Vec3 {
+        self.ps.view().eye - self.ps.origin
+    }
+
     /// This client as a blast candidate, where its last cmd left it.
     pub fn blast_victim(&self, slot: usize) -> crate::game::combat::BlastVictim {
         crate::game::combat::BlastVictim {

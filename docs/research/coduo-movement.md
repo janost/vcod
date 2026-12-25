@@ -259,7 +259,9 @@ INFERRED (decompile):
 runs its prone block for a prone body and for a deployed LMG.
 
 - Yaw cap: `bg_lmg_yawcap` (55, a mirrored cvar) whenever the held weapon
-  is an LMG, prone and undeployed included; `bg_prone_yawcap` otherwise.
+  is an LMG, prone and undeployed included; `bg_prone_yawcap` otherwise,
+  each the cvar's integer (cod11-mantle.md, "The body swing and the yaw
+  cap").
 - The body swings toward the view only for a prone body not deployed.
 - The view is pulled toward the body only for a prone body without an LMG.
 - The cap and pitch clamp then run as in 1.5.
@@ -435,8 +437,8 @@ names).
 ## 9. The capture
 
 `crates/server/tests/fixtures/playerstate/mp_carentan-dm-slope-8ms-sprint-uo.txt`
-(2026-10-14). Recipe: `sprint_script` (`--probe-sprint` in
-`crates/client/src/probe/scripts.rs`) from `client-probes/probe_prone`'s street
+(2026-10-14). Recipe: `sprint_script` (`--probe-sprint`, in
+`crates/client/src/probe/scripts.rs` at commit 33aed57a1) from `client-probes/probe_prone`'s street
 placement on `COD_VERSION=uo tools/run_probe.sh`, `--probe-weapon
 mg30cal_mp`, cmds every 8 ms, every snapshot's whole playerstate.
 
@@ -512,7 +514,7 @@ Every stock UO map has both mount brushes (VERIFIED, the material lumps).
 Captures (VERIFIED, 2026-10-14):
 `crates/server/tests/fixtures/playerstate/mp_foy-dm-slope-8ms-uofoot-{stand,crouch,mount}.txt`.
 Recipe: `--save-slope --probe-uofoot <yaw>` (`uofoot_script` in
-`crates/client/src/probe/scripts.rs`) on `COD_VERSION=uo tools/run_probe.sh
+`crates/client/src/probe/scripts.rs` at commit 33aed57a1) on `COD_VERSION=uo tools/run_probe.sh
 client-probes/probe_uofoot mp_foy +set probe_teleport 1 +set probe_spot
 <spot>`, `--probe-weapon mg30cal_mp`, cmds every 8 ms.
 
@@ -794,7 +796,8 @@ the predicted sprint flag.
 ## 15. Automatic fire and the view kick
 
 Capture: `mp_carentan-dm-slope-8ms-autofire-uo.txt`, `--probe-autofire`
-(`autofire_script` in `crates/client/src/probe/scripts.rs`) with `mp44_mp` on
+(`autofire_script` in `crates/client/src/probe/scripts.rs` at commit
+33aed57a1) with `mp44_mp` on
 retail 1.51b, from `probe_prone`'s street placement. `moves_ab.rs`
 (`the_predictor_replays_uo_automatic_fire`) replays it under UO's rules.
 

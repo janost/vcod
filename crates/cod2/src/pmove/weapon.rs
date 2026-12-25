@@ -1947,7 +1947,7 @@ pub struct StepHooks<'a> {
     pub client_events: bool,
 }
 
-/// [`armed_step`] under `hooks`.
+/// [`armed_step`] under `hooks`. Returns the touch list.
 #[allow(clippy::too_many_arguments)]
 pub fn armed_step_with(
     ps: &mut PlayerState,
@@ -1958,7 +1958,7 @@ pub fn armed_step_with(
     rules: Rules,
     defs: &dyn Weapons,
     hooks: StepHooks,
-) {
+) -> Vec<u32> {
     let seq = ps.event_sequence;
     let mut pm = Pmove::new(ps, *cmd, *oldcmd, world, rules);
     pm.arm = Some(Arm {
@@ -1967,12 +1967,14 @@ pub fn armed_step_with(
         anims: hooks.anims,
     });
     crate::pmove::pmove(&mut pm);
+    let touched = pm.touch.into_vec();
     *oldcmd = *cmd;
     let thrown = (seq.max(ps.event_sequence - 4)..ps.event_sequence)
         .any(|i| ps.events[(i & 3) as usize] == ev::USE_OFFHAND);
     if thrown && !hooks.client_events {
         ws.grenade_time_left = 0;
     }
+    touched
 }
 
 #[cfg(test)]

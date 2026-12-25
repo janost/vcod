@@ -161,6 +161,13 @@ fn fx_stage_draw_follows_the_stage_blend_and_nofog() {
         draw("{ map a.tga rgbGen vertex alphaGen vertex alphaFunc GE128 depthWrite }"),
         (FxBlend::Opaque, FX_VERT_ALPHA_GE128)
     );
+    // CoD4's gfx_fire_ball_atlas_sa: its shader writes colour times alpha
+    let mut sh = parse_fx("{ map a.tga blendFunc GL_ONE_MINUS_DST_COLOR GL_ONE rgbGen vertex }");
+    sh.premultiplied = true;
+    assert_eq!(
+        fx_stage_draw(&sh, &sh.stages[0]),
+        (FxBlend::AddInvDst, FX_VERT_TEX_ALPHA)
+    );
 }
 
 /// The view weapon's light pick reads the same list as every other
@@ -319,7 +326,7 @@ fn fx_stage_rgba_follows_the_stage_gens() {
 }
 
 /// Each fx pipeline's colour blend is retail's glBlendFunc for its
-/// `FxBlend`; the additive two leave the target's alpha alone.
+/// `FxBlend`; the additive ones leave the target's alpha alone.
 #[test]
 fn fx_blend_states_match_the_gl_pairs() {
     use wgpu::BlendFactor as W;
@@ -330,8 +337,9 @@ fn fx_blend_states_match_the_gl_pairs() {
     assert_eq!(pair(FxBlend::Alpha), (W::SrcAlpha, W::OneMinusSrcAlpha));
     assert_eq!(pair(FxBlend::Add), (W::One, W::One));
     assert_eq!(pair(FxBlend::Screen), (W::One, W::OneMinusSrc));
+    assert_eq!(pair(FxBlend::AddInvDst), (W::OneMinusDst, W::One));
     assert_eq!(fx_blend_state(FxBlend::Opaque), None);
-    for b in [FxBlend::Add, FxBlend::Screen] {
+    for b in [FxBlend::Add, FxBlend::Screen, FxBlend::AddInvDst] {
         let a = fx_blend_state(b).unwrap().alpha;
         assert_eq!((a.src_factor, a.dst_factor), (W::One, W::One));
     }

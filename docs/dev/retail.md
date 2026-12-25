@@ -567,8 +567,7 @@ target client, shooter client, `+set` cvars, start order, `--probe-secs`) is
 in the header of the fixture it produced. Some header text is fixed, not
 read off the run: the "Retail CoD <build>" label (picked from the protocol
 version, so a vcod-server gets it too), most `sv_maxclients 8, sv_pure 0`
-lines, the slope recipes' `<spot>` and `<yaw>`, and the mp_carentan and
-port 28970 recipes in the sd, pickup, turret and weapsel headers. Correct
+lines, and the slope recipes' `<probe>`, `<script>` and `<type>`. Correct
 them by hand before committing a fixture. `--net-probe --game cod2` and
 `--game cod4` probe those servers through `play::cod2` and `play::cod4`.
 Every probe flag needs `--net-probe` (clap rejects it alone), and a CoD2 or
@@ -586,9 +585,10 @@ CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
 - Build a new mode on the probe's helpers, which encode retail's input rules:
   - the loop echoes `ps.weapon` in every cmd (a different byte reads as a
     holster request);
-  - a switch goes through `WeaponSwitch`;
-  - fire goes through `Pulse` (stock rifles and pistols are semi-automatic,
-    so taps at least `fireTime` apart);
+  - a weapon switch rides every cmd until `ps.weapon` carries it
+    (`VehicleProbe::weapon`);
+  - fire is tapped at least `fireTime` apart (`HitProbe::cmd`; stock rifles
+    and pistols are semi-automatic);
   - joining goes through `JoinProbe`, which re-answers the team menu after
     every gamestate and `n`.
 
@@ -602,7 +602,7 @@ CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
   snapshot, not a settled sample.
 - Two probes on one server see each other's entities, so a two-client
   question doesn't need two retail clients. The entity list is
-  position-dependent (`--probe-pvs`).
+  position-dependent (protocol-1.1.md, "Which entities a client is sent").
 
 ### Fixtures are retail evidence
 
@@ -611,9 +611,13 @@ A write onto a file that is already there, tagged or not, is refused
 without `--overwrite-fixture`, so a run against vcod cannot replace the
 evidence by accident; the refused capture is kept under `tmp/` with the
 fixture's file name. Retaking a fixture is `--overwrite-fixture`;
-`--capture-tag` names a second run. `--save-entities` is the exception:
-each run's samples join its file's. A probe that ends on an error still
+`--capture-tag` names a second run. A probe that ends on an error still
 sends `disconnect`, so the server does not hold a ghost player.
+
+A mode leaves the probe once a gate replays its captures. A recipe that names
+such a flag runs at the commit that
+`crates/gsc/tests/fixtures/semantics/client-probes/README.md` gives, "Modes
+that left the probe".
 
 `--save-fixture` / `--save-snapshots` rewrite the parser's byte-exact
 captures in `crates/common/tests/fixtures/net/`.
@@ -670,7 +674,9 @@ the wire's numbering.
   (`coduo-vehicles.md` 13).
 - `--probe-uo-weapon direct` does the same and takes its buttons, lean and
   stance from the gsc's `iPrintLn("PROBE_IN ...")` lines, so a phase starts on
-  the server's clock (`client-probes/probe_leanhit`).
+  the server's clock (`client-probes/probe_leanhit`). Take a new combat scene
+  this way: the script places the players, turns their view and pulls their
+  triggers. `client-probes/probe_ownline` mounts and sweeps a gunner.
 - `--probe-vehicle seats|drive --save-slope` writes a seated capture whose
   snapshot lines carry the vehicle's whole entity state (`veh=`), what
   `vehicle_ab` replays on vcod (recipe in `coduo-vehicles.md` 8 and 14). It
@@ -705,8 +711,7 @@ one `recv` line per packet in the order the server ran them
 captures that checked it).
 
 - The print names no client. Each probe's `CMDS` lines carry the netchan
-  sequence of each cmd's message (`q=`, `--save-turret`'s `!cmd` lines
-  too), and the line's `s=` is that sequence; two clients joined seconds
+  sequence of each cmd's message (`q=`), and the line's `s=` is that sequence; two clients joined seconds
   apart sit about 180 sequences apart. `Client <n> connecting` marks
   where slot n's sequences start.
 - `tools/recv_order.sh <homepath>/<game dir>/console_mp_server.log`
@@ -731,18 +736,12 @@ ring and temp entities, means of death.
 - A fixture-writing mode also ends at the gamestate when the serverinfo's
   `mapname` or `g_gametype` holds anything but letters, digits and `_`: the
   two name the fixture file.
-- Run on both retail servers: the join, `--save-playerstate`, `-motion`,
-  `-combat`, `-grenade`, `-configstrings`, `--probe-target` with
-  `--save-hit`, `--probe-follow`, `--probe-pvs`, `--probe-weapsel`,
-  `--probe-compass`, `--probe-edge watch`. On 1.5 also `--probe-items` beside
+- Run on both retail servers: the join, `--save-playerstate`,
+  `--save-configstrings`, `--probe-target` with `--save-hit`,
+  `--probe-follow`, `--probe-compass`, `--probe-edge watch`. On 1.5 also `--probe-items` beside
   `COD_VERSION=1.5 tools/run_probe.sh client-probes/probe_itemdrop`.
 - `run_probe.sh` takes `COD_VERSION=uo`. Of the modes that pair with a
   `client-probes/` gametype these have run there:
-  - `--save-combat` beside `probe_uofx`;
-  - `--save-turret` beside `probe_turret` (its
-    `mp_carentan-dm-turret-uo.txt` committed, as 1.5's `-15.txt`) and beside
-    `probe_turretheat`, UO's alone, whose server log is
-    `mp_carentan-dm-turret-heat-uo.txt` (`coduo-diff.md` 21.3.1);
   - `--probe-flame` beside `probe_flame` (`coduo-diff.md` 19, "The flame
     report");
   - `--probe-items` beside `probe_itemdrop`, `probe_respawnsign` and `probe_fragcount`
@@ -754,8 +753,6 @@ ring and temp entities, means of death.
     `probe_menuclock`;
   - `--probe-say` beside `probe_threadorder`;
   - `--probe-uo-weapon direct` beside `probe_rise`.
-- On UO's mp_carentan the grenade script throws its one frag and the steps
-  after it hold nothing.
 
 ## The A/B gates
 

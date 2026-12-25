@@ -29,6 +29,11 @@ struct Seen {
     hard: u64,
     sprite_pixels: usize,
     material: String,
+    /// A second fireball over the first, in the channels the first lifted
+    /// by 32 or more: how far its frame is from (InvDestColor, One) and
+    /// from a plain add, summed.
+    fire_off_inv: f64,
+    fire_off_add: f64,
 }
 
 #[test]
@@ -70,6 +75,12 @@ fn cod4_live_sight_blurs_and_smoke_feathers() {
         "{} feathered, {} hard",
         seen.feathered,
         seen.hard
+    );
+    assert!(
+        seen.fire_off_inv * 2.0 < seen.fire_off_add,
+        "a fireball dims over a bright background: {} off that, {} off a plain add",
+        seen.fire_off_inv,
+        seen.fire_off_add
     );
 }
 
@@ -255,9 +266,9 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
     Some(seen)
 }
 
-/// A `zfeather` smoke sprite 80 units square, standing half in the ground
-/// 120 ahead of `eye`, seen 30 degrees down: drawn feathered and hard,
-/// each against the frame without it.
+/// A `zfeather` smoke sprite 80 units square, half in the ground 120
+/// ahead of `eye`, seen 30 degrees down: none, feathered and hard. Then
+/// one fireball there and two.
 fn feather(
     r: &mut Renderer,
     c: &crate::cod4_client::Cod4Client,
@@ -292,7 +303,7 @@ fn feather(
         .trace(ahead, ahead - Vec3::Z * 500.0, Vec3::ZERO, Vec3::ZERO, 1);
     let ground = ahead - Vec3::Z * 500.0 * down.fraction;
     let corner = |dx: f32, dz: f32| (ground + right * dx + Vec3::Z * dz).to_array();
-    let quad = || crate::fx::sim::FxQuad {
+    let quad = |shader: &str| crate::fx::sim::FxQuad {
         verts: [
             corner(-40.0, -40.0),
             corner(40.0, -40.0),
@@ -301,13 +312,15 @@ fn feather(
         ],
         uvs: [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
         rgba: [1.0; 4],
-        shader: name.as_str().into(),
+        shader: shader.into(),
     };
     let pitch = (-30f32).to_radians();
     let draw = |r: &mut Renderer, zfeather: bool, quads: Vec<_>, label: &str| {
         r.set_cod4_options(Cod4Options {
             zfeather,
             dof: false,
+            glow: false,
+            film: false,
             ..Default::default()
         });
         r.set_fx_quads(fs, quads, time);
@@ -315,10 +328,21 @@ fn feather(
         shot(r, label)
     };
     let none = draw(r, true, Vec::new(), "smoke_none");
-    let feathered = draw(r, true, vec![quad()], "smoke_feathered");
-    let hard = draw(r, false, vec![quad()], "smoke_hard");
+    let feathered = draw(r, true, vec![quad(&name)], "smoke_feathered");
+    let hard = draw(r, false, vec![quad(&name)], "smoke_hard");
     let (n, hard_sum) = diff(&hard, &none);
     seen.sprite_pixels = n;
     seen.hard = hard_sum;
     seen.feathered = diff(&feathered, &none).1;
+
+    let fire = "gfx_fire_ball_atlas_sa";
+    let one = draw(r, true, vec![quad(fire)], "fire_one");
+    let two = draw(r, true, vec![quad(fire), quad(fire)], "fire_two");
+    for ((b, o), t) in none.iter().zip(&one).zip(&two) {
+        let [b, o, t] = [b, o, t].map(|v| f64::from(*v));
+        if o - b >= 32.0 {
+            seen.fire_off_inv += (t - (o + (o - b) * (255.0 - o) / (255.0 - b))).abs();
+            seen.fire_off_add += (t - (2.0 * o - b).min(255.0)).abs();
+        }
+    }
 }

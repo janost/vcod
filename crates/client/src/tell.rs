@@ -33,7 +33,7 @@ impl App {
         };
         let shown = match &self.mode {
             // No menu and no message window: the console has it.
-            Mode::Fly(_) | Mode::Walk { .. } => true,
+            Mode::Fly(_) => true,
             _ if self.joining() => false,
             _ if self.in_game() && !self.ui.players_menu() => self.message_line(&text),
             _ => match self.session.cod4_front_mut() {

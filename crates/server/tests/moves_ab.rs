@@ -8,7 +8,7 @@
 //! 1.5's jump penalty, crouch, prone, the prone press while running,
 //! strafes, hip and sighted shots) against the retail 1.1d server and the
 //! retail 1.5b server, tagged `moves-1.1` and `moves-1.5`, and two
-//! `--probe-turns` runs of `turns_script` (prone turns where the legs meet the
+//! `--probe-turns` runs (prone turns where the legs meet the
 //! kerb, a turn past the yaw cap, lean, sighted and crouched gaits), tagged
 //! `turns-1.1` and `turns-1.5`. Every snapshot
 //! carries its whole decoded playerstate, so each one is rebuilt through
@@ -529,15 +529,13 @@ const SPRINGFIELD_HELD_1_1: &str = "mp_carentan-dm-slope-8ms-springfield-held-1.
 const SPEEDGRAV_1_1: &str = "mp_carentan-dm-slope-8ms-speedgrav-1.1.txt";
 const SPEEDGRAV_1_5: &str = "mp_carentan-dm-slope-8ms-speedgrav-1.5.txt";
 const SPEEDGRAV_UO: &str = "mp_carentan-dm-slope-8ms-speedgrav-uo.txt";
-/// The talk script (`--probe-talk`, `talk_script` in
-/// `crates/client/src/probe/scripts.rs`): the talk bit over the sight, a run, a
+/// The talk script (`--probe-talk`): the talk bit over the sight, a run, a
 /// shot, a jump, a crouch and a prone crawl. 1.1 drops the sight under it,
 /// 1.5 and UO keep it (cod15-movement.md 5, "The talk button").
 const TALK_1_1: &str = "mp_carentan-dm-slope-8ms-talk-1.1.txt";
 const TALK_1_5: &str = "mp_carentan-dm-slope-8ms-talk-1.5.txt";
 const TALK_UO: &str = "mp_carentan-dm-slope-8ms-talk-uo.txt";
-/// The prone move key (`--probe-pronemove rifle`, `pronemove_script` in
-/// `crates/client/src/probe/scripts.rs`, springfield_mp): pressed prone under the
+/// The prone move key (`--probe-pronemove rifle`, springfield_mp): pressed prone under the
 /// sight, in a rechamber and in a swing's windup, which
 /// `PM_InteruptWeaponWithProneMove` answers per patch (cod11-combat.md
 /// 1.13), then a prone press from a crouched walk back.
@@ -772,8 +770,8 @@ fn the_predictor_replays_uo_talk() {
 
 const SPRINT_UO: &str = "mp_carentan-dm-slope-8ms-sprint-uo.txt";
 
-/// United Offensive's sprint and bipod (`--probe-sprint`, `sprint_script`
-/// in `crates/client/src/probe/scripts.rs`, docs/research/coduo-movement.md): a
+/// United Offensive's sprint and bipod (`--probe-sprint`,
+/// docs/research/coduo-movement.md): a
 /// sprint to exhaustion, its regeneration, sprint with every other gait,
 /// the bipod deployed prone, swung past its yaw cap, moved and fired, and
 /// broken down. The weapon defs are UO's, so this runs only with `COD_DIR`
@@ -800,8 +798,7 @@ fn the_predictor_replays_uo_sprint_and_bipod() {
 }
 
 /// The windows out of United Offensive's walled-in spawn rooms
-/// (`--probe-crouchjump`, `crouchjump_script` in `crates/client/src/probe/scripts.rs`,
-/// `client-probes/probe_crouchjump`):
+/// (`--probe-crouchjump`, `client-probes/probe_crouchjump`):
 /// a run at the wall under the window, a jump, crouch held in the air for
 /// a second (none in the `-stand` controls), then on through the window and
 /// down outside. At 8 ms cmds every run gets out; at 50 ms, a bot's frame,
@@ -871,8 +868,8 @@ fn the_predictor_replays_uo_jumps_through_low_windows() {
 
 const AUTOFIRE_UO: &str = "mp_carentan-dm-slope-8ms-autofire-uo.txt";
 
-/// United Offensive's automatic fire (`--probe-autofire`, `autofire_script`
-/// in `crates/client/src/probe/scripts.rs`, docs/research/coduo-movement.md): the
+/// United Offensive's automatic fire (`--probe-autofire`,
+/// docs/research/coduo-movement.md): the
 /// mp44 held from the hip, held down the sight, then tapped. Needs
 /// `COD_DIR` at a UO install, as the sprint gate does.
 #[test]
@@ -1062,8 +1059,7 @@ const UOFOOT: [&str; 3] = [
 ];
 
 /// United Offensive's mounts and grenade cook (`--probe-uofoot`,
-/// `uofoot_script` in `crates/client/src/probe/scripts.rs`, `client-probes/
-/// probe_uofoot`, docs/research/coduo-movement.md 11 and 12) on mp_foy: the
+/// `client-probes/probe_uofoot`, docs/research/coduo-movement.md 11 and 12) on mp_foy: the
 /// mg30cal deployed standing on an `hmgstanding` brush, crouched on an
 /// `hmgcrouching` one and crouched at a script `trigger_mount` the client
 /// knows only through `serverCursorHint` 7, swung past its cap, fired and
@@ -1112,8 +1108,7 @@ fn the_predictor_replays_uo_mounts_and_cook() {
 const UOFOOT_GAPS: &[(&str, &str, &[i32])] = &[];
 
 /// Runs at, along and over mp_carentan's patches (`--probe-patchwalk`,
-/// `patchwalk_script` in `crates/client/src/probe/scripts.rs`, `client-probes/
-/// probe_patchwalk`): a pole (patch 4), a pillar on terrain (11) and the
+/// `client-probes/probe_patchwalk`): a pole (patch 4), a pillar on terrain (11) and the
 /// row of posts round the square (97, 98, 133, 136 and their neighbours),
 /// on each server build, replayed under that build's rules and patch
 /// arithmetic (bsp-ibsp59-format.md, "Patch collision on 1.5 and UO").

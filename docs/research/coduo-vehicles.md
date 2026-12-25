@@ -3299,7 +3299,7 @@ vehicle's: coduo-diff.md 19.5, "The turret view".
 ## 16. Clearing and verifying a vehicle's spot
 
 VERIFIED, `game.mp.uo.i386.so` `VEH_GetMinsMaxs` (0x8d5a6): the box the
-two methods search is the vehicle file's `mins` and `maxs` (`info+0x36c`,
+two methods start from is the vehicle file's `mins` and `maxs` (`info+0x36c`,
 `+0x378`) times 1.2 (the float at 0xa75f4), each component plus
 `tv(-50, -50, 0)` for the mins (0x8d648..0x8d6af) and `tv(50, 50, 20)` for
 the maxs (0x8d716..0x8d77d).
@@ -3312,11 +3312,31 @@ of `death` (0x69646), `trap_UnlinkEntity` (0x69654), the touch and use
 handlers cleared (`+0x220`, `+0x21c`), `think = G_FreeEntity` and
 `nextthink = level.time + 100` (0x6968b..0x696a0).
 
-VERIFIED, `verifyPosition` (0x692e8): the same `VEH_GetMinsMaxs` box
-(0x69336) searched under mask 0x2800000 (0x69420), then the optional reset
-(`VEH_InitPhysics`, 0x6946a) and a `trap_Trace` (0x694da). vcod's
-`position_clear` still tests the file's own box against the bodies and
-the other vehicles and runs no trace; not measured.
+VERIFIED (the instructions), `verifyPosition` (0x692e8) on a vehicle
+(`eType` 12, 0x6930e): the same `VEH_GetMinsMaxs` box (0x69336), every
+component times 1.2 again (0x6933b..0x6938c, the float at 0xa2e08), moved
+to `r.currentOrigin` (0x6938f..0x693e6) and its `mins[2]` taken 32 lower
+(0x693e9..0x693f4, 0xa2e0c). `trap_EntitiesInBox` for at most ten under
+mask 0x2800000 (0x69420) must find nothing (0x6942b) or one entity whose
+number is the vehicle's own (0x69434..0x69446): then the answer is 1, else
+0 (0x69480). A hull 140 wide and centred so looks 160.8 to each side. With
+exactly one argument that is not 0 a clear spot also runs
+`VEH_InitPhysics` (0x6944a..0x6946a).
+
+VERIFIED (the instructions): on any other entity it is one `trap_Trace`
+(0x694da) from `r.currentOrigin` to itself with the entity's `r.mins`,
+`r.maxs` (`+0x108`, `+0x114`), number and clipmask (`+0x1a0`): 1 when both
+bytes tested at 0x694df and 0x694e5 are 0. INFERRED: those are
+`startsolid` and `allsolid`.
+
+vcod: `position_clear` walks the area tree over that box under that mask,
+so an unlinked vehicle and one with no collmap (contents without 0x800000)
+hold no spot
+(`a_vehicle_s_spot_is_free_once_nobody_stands_in_the_padded_box`). The
+argument is ignored and any other entity answers 1: the stock MP scripts
+call it on vehicles only, with the argument only in `spawnVehicle`, whose
+one caller, `_teams.gsc`'s `purchase_vehicle`, reads a `supply_base` that
+no stock script sets (VERIFIED, `pakuo*`'s scripts).
 
 VERIFIED live, `client-probes/probe_clearveh` on mp_cassino (2026-11-14,
 `clearveh_uo_ab`): a test client stood over the first tank (186,

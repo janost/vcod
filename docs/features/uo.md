@@ -139,7 +139,9 @@ Vehicles ([coduo-vehicles.md](../research/coduo-vehicles.md) 10-14):
 - Hulls posed per bone stop rounds, grenades, shells and blasts. A jeep
   takes bullets and a struck vehicle takes a shell's whole damage. One
   driven into another shoves it; one wedged seven seconds destroys
-  itself (retail's rule, not mine), and the wreck respawns.
+  itself (retail's rule, not mine), and the wreck respawns once no player
+  and no other vehicle is near its spot. A mod's `verifyPosition` on
+  anything but a vehicle, or with its reset argument, is not ported.
 - A vehicle's death puts its riders out: each takes the 5-point probe hit
   through his damage callback, a survivor looks for a dismount spot, and
   the corpses slide out of the hull.
