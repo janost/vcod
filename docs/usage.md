@@ -619,7 +619,7 @@ Client:
   at the top left, and Esc's Mute Players menu mutes a player for the
   session. `VCOD_VOICE_INPUT=tone` sends a test tone (below).
 - `vcod <map>` flies a map.
-- A flag that CoD2 does not read (`--walk`, `--list`, `--vanilla`) is
+- A flag that CoD2 does not read (`--list`, `--vanilla`) is
   refused at start.
 
 Server (`vcod-server <map> --game cod2`, or a CoD2 install):
@@ -707,10 +707,8 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
 
 ## Debug and developer modes
 
-- `vcod <map> --walk` (CoD1): an early offline walk mode on the binds,
-  as in a game: move, stance, jump, lean, fire, sight and reload.
-  `weaponslot N` (1-4 by default) picks loadout weapon N of 7 and the
-  weapon cycle (the wheel) steps through them.
+- To walk a map alone, run `vcod-server <map>` and `vcod --connect
+  127.0.0.1`, or use Start New Server.
 - `vcod --net-probe <host[:port]>` is a headless client that joins, prints a
   line a second and writes captures. `vcod --help` documents its modes
   under "Probe flags"; each needs `--net-probe`.

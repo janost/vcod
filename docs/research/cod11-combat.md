@@ -11068,9 +11068,8 @@ steps the sway, the angles and the movement term once a frame, called by
 posed (not on pm_type 4 or 5, dead or on a mounted gun; vcod has no
 `cg_thirdPerson`), and returns a `GunPose`; `OnlineView::frame` adds the lean, the landing's quarter and
 draws the model with `AnglesToAxis(angles)` as its axes in the view's
-frame. The scope overlay centres on the same step's angles. `--walk`
-draws off `GunAim` too, without lean or landing. `OnlineView::draw_gun`
-carries `cg_drawGun`.
+frame. The scope overlay centres on the same step's angles.
+`OnlineView::draw_gun` carries `cg_drawGun`.
 
 ### 17.5 The landing dip
 

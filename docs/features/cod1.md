@@ -558,6 +558,5 @@ Server:
 
 ## Debug and developer modes
 
-- `vcod <map>` flies the map offline; `vcod <map> --walk` spawns an
-  offline soldier with a seven-weapon loadout, an early proof of concept
+- `vcod <map>` flies the map offline
   ([usage.md](../usage.md#fly-mode)).
