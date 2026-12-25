@@ -1,57 +1,136 @@
 //! `PmoveSingle`'s arms, the knockback timer and the default arm's tail.
 
 use super::*;
+use crate::net::msg::UserCmd;
 
-/// `PM_DropTimers` zeroes the timer once the frame's ms reach it, and
-/// otherwise subtracts.
+/// `PM_DropTimers` and `PM_UpdateLean` run in every arm of `PmoveSingle`:
+/// the timer falls by the step and is zeroed once the step reaches it, and
+/// a lean eases back.
 #[test]
-fn knockback_runs_out() {
+fn every_arm_drops_the_timer_and_eases_a_lean_back() {
     let w = flat();
-    let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
-    ps.knockback_ms = 20.0;
-    pmove(
-        &mut ps,
-        &PmInput::default(),
-        &MoveWorld::bare(&w),
-        0.016,
-        &[],
-    );
-    assert_eq!(ps.knockback_ms, 4.0);
-    pmove(
-        &mut ps,
-        &PmInput::default(),
-        &MoveWorld::bare(&w),
-        0.016,
-        &[],
-    );
-    assert_eq!(ps.knockback_ms, 0.0);
+    let w = MoveWorld::bare(&w);
+    let seat = VehicleSeat {
+        kind: 2,
+        pos: 1,
+        angles: [0.0; 3],
+    };
+    for arm in ["free", "linked", "mounted", "seat", "dead", "dead linked"] {
+        let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0);
+        ps.rules = MoveRules::Uo;
+        ps.linked = matches!(arm, "linked" | "seat" | "dead linked");
+        ps.mounted = (arm == "mounted").then_some(Stance::Stand);
+        ps.seat = (arm == "seat").then_some(seat);
+        ps.knockback_ms = 20.0;
+        ps.lean = 0.5;
+        let step = |ps: &mut PlayerState| match arm {
+            "dead" | "dead linked" => dead_cmd(ps, &UserCmd::default(), &w, 0.016),
+            _ => drop(pmove(ps, &PmInput::default(), &w, 0.016, &[])),
+        };
+        step(&mut ps);
+        assert_eq!(ps.knockback_ms, 4.0, "{arm}");
+        assert!(ps.lean < 0.5, "{arm}: {}", ps.lean);
+        step(&mut ps);
+        assert_eq!(ps.knockback_ms, 0.0, "{arm}");
+    }
 }
 
-/// `PM_DropTimers` runs from `PmoveSingle` for every `pm_type`, so a
-/// linked player (an S&D planter) still drops the timer even though
-/// `linked_move` skips the move, ground and weapon dispatch.
+/// A body that got into a vehicle crouched, leaning and inside a jump
+/// penalty stands up, leans back and runs the penalty out in the seat,
+/// whether or not the keys are still down.
 #[test]
-fn a_linked_player_still_drops_knockback() {
+fn a_vehicle_seat_stands_the_body_up_and_drops_its_lean() {
     let w = flat();
+    let w = MoveWorld::bare(&w);
+    let held = PmInput {
+        crouch: true,
+        lean_right: true,
+        ..Default::default()
+    };
+    for input in [PmInput::default(), held] {
+        for stance in [Stance::Crouch, Stance::Prone] {
+            let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0);
+            ps.rules = MoveRules::Uo;
+            ps.settle_stance(stance);
+            ps.linked = true;
+            ps.seat = Some(VehicleSeat {
+                kind: 2,
+                pos: 1,
+                angles: [0.0; 3],
+            });
+            ps.lean = 0.5;
+            ps.jump_penalty = true;
+            ps.knockback_ms = 1800.0;
+            tick(&mut ps, &input, &w, 100);
+            assert_eq!((ps.stance, ps.ducked), (Stance::Stand, false));
+            assert_eq!(ps.view_height(), VIEW_STAND, "from {stance:?}");
+            assert_eq!(ps.lean, 0.0);
+            assert_eq!(ps.knockback_ms, 1000.0);
+            tick(&mut ps, &input, &w, 125);
+            assert!(!ps.jump_penalty);
+        }
+    }
+}
+
+fn dead_cmd(ps: &mut PlayerState, cmd: &UserCmd, w: &MoveWorld, dt: f32) {
+    cmd::dead_step(ps, &mut cmd::EventRing::default(), cmd, dt, w, &[], false);
+}
+
+/// The held-jump latch goes with the key on a corpse too: retail drops it
+/// (0x34135) ahead of its test for a dead `pm_type` (0x3416a).
+#[test]
+fn a_dead_body_drops_the_held_jump_with_the_key() {
+    let w = flat();
+    let w = MoveWorld::bare(&w);
+    for linked in [false, true] {
+        let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
+        ps.linked = linked;
+        ps.jump_latched = true;
+        let held = UserCmd {
+            up: 127,
+            ..Default::default()
+        };
+        dead_cmd(&mut ps, &held, &w, 0.016);
+        assert!(ps.jump_latched, "linked {linked}");
+        dead_cmd(&mut ps, &UserCmd::default(), &w, 0.016);
+        assert!(!ps.jump_latched, "linked {linked}");
+    }
+}
+
+/// A gunner's turn opens the cone once, by the angle since the last cmd:
+/// the mounted arm keeps its cmd as every arm does, so the cone shuts again
+/// while he holds still. He counts as airborne, so the decay has to beat
+/// the airborne add.
+#[test]
+fn a_mounted_gunners_cone_shuts_after_a_turn() {
+    let w = flat();
+    let w = MoveWorld::bare(&w);
+    let bar = WeaponDef {
+        hip_spread_decay_rate: 10.0,
+        hip_spread_turn_add: 0.8,
+        ..WeaponDef::default()
+    };
+    let weapons = [None, Some(bar)];
     let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
-    ps.linked = true;
-    ps.knockback_ms = 20.0;
-    pmove(
-        &mut ps,
-        &PmInput::default(),
-        &MoveWorld::bare(&w),
-        0.016,
-        &[],
-    );
-    assert_eq!(ps.knockback_ms, 4.0);
-    pmove(
-        &mut ps,
-        &PmInput::default(),
-        &MoveWorld::bare(&w),
-        0.016,
-        &[],
-    );
-    assert_eq!(ps.knockback_ms, 0.0);
+    ps.weapon = 1;
+    ps.mounted = Some(Stance::Stand);
+    let turned = UserCmd {
+        weapon: 1,
+        angles: [0, 60 * 65536 / 360, 0],
+        ..Default::default()
+    };
+    let cone = |ps: &mut PlayerState| {
+        let ring = &mut cmd::EventRing::default();
+        cmd::player_step(ps, &mut [0; 3], ring, &turned, 0.016, &w, &weapons);
+        ps.aim_spread_scale
+    };
+    let open = cone(&mut ps);
+    assert!(open > 50.0, "{open}");
+    assert!(cone(&mut ps) < open);
+    for _ in 0..20 {
+        cone(&mut ps);
+    }
+    assert_eq!(ps.aim_spread_scale, 0.0);
 }
 
 /// `PmoveSingle` clears `pm_flags` 0x8000 at its top whatever the
@@ -65,9 +144,9 @@ fn every_move_arm_clears_the_prone_blocked_flag() {
         let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
         ps.prone_blocked = true;
         ps.prone_flip = true;
+        ps.linked = arm == 1;
         match arm {
-            0 => drop(dead_move(&mut ps, &w, 0.05)),
-            1 => dead_linked_move(&mut ps, &w, 0.05),
+            0 | 1 => dead_cmd(&mut ps, &UserCmd::default(), &w, 0.05),
             _ => drop(spectator_move(&mut ps, Some(&w), 0.0, 0.0, 0.0, 0, 0.05)),
         }
         assert!(!ps.prone_blocked, "arm {arm}");

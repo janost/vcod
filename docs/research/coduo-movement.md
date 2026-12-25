@@ -1021,7 +1021,10 @@ VERIFIED: with the 14th argument 0 the trace mask is 0x810031, 1.5b's
 0x810011 plus water. A feet or chest sample that lands in water misses
 before the steep test (17.1), and a chest sample more than 24 (0x9a9e0, a
 double) off the origin plus 6 refuses. `PM_VerifyPronePosition` (0x2e3b0) passes the 14th
-as 0, so the prone move's check sees water.
+as 0, so the prone move's check sees water. So do the two checks of the
+prone view's turn (`uo_game_mp_x86.dll` 0x2000cdbb, 0x2000cedf) and every
+other pmove caller there: a turn never stores a heading the crawl refuses
+(vcod: `ProneQuery::of`).
 
 VERIFIED, rodata: the bend test after the chest sample (the legs' pitch,
 feet less hips, `AngleSubtract`ed from the torso's, hips less chest):

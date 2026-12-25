@@ -540,3 +540,53 @@ fn a_uo_lie_down_refuses_a_body_starting_in_water() {
     assert!(check_prone(&w, query(false, MoveRules::Uo)).is_some());
     assert!(check_prone(&w, query(true, MoveRules::V1_5)).is_some());
 }
+
+/// A prone turn is checked by the body's own rules, as the move behind it
+/// is (UO's `PM_UpdateViewAngles` passes the pmove callers' 0 at 0x2000cdbb
+/// and 0x2000cedf): turned until its feet would lie in the pool, UO's body
+/// stops short of it and still crawls. 1.5's lies down across the water.
+#[test]
+fn a_prone_turn_stops_where_the_crawl_would_refuse_the_body() {
+    let pool = pool_world([-40.0, -80.0], [40.0, -35.0]);
+    let w = MoveWorld::bare(&pool);
+    for rules in [MoveRules::V1_5, MoveRules::Uo] {
+        let mut ps = PlayerState {
+            rules,
+            ..PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0)
+        };
+        let prone = PmInput {
+            prone: true,
+            ..Default::default()
+        };
+        tick(&mut ps, &prone, &w, 100);
+        let mut blocked = false;
+        // A body on the move swings all the way to the view; side to side it
+        // stays where it is.
+        for i in 0..250 {
+            ps.prev_yaw = ps.yaw;
+            ps.yaw = 90f32.to_radians();
+            let right = if i % 2 == 0 { 1.0 } else { -1.0 };
+            tick(&mut ps, &PmInput { right, ..prone }, &w, 1);
+            blocked |= ps.prone_blocked;
+        }
+        let uo = rules == MoveRules::Uo;
+        assert_eq!(blocked, uo, "{rules:?}");
+        assert_eq!(
+            ps.prone_direction < 80.0,
+            uo,
+            "{rules:?}: {}",
+            ps.prone_direction
+        );
+        let from = ps.origin;
+        let crawl = PmInput {
+            forward: 1.0,
+            ..prone
+        };
+        tick(&mut ps, &crawl, &w, 20);
+        assert!(
+            (ps.origin - from).length() > 2.0,
+            "{rules:?}: {}",
+            ps.origin
+        );
+    }
+}

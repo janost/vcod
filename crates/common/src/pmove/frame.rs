@@ -45,7 +45,7 @@ fn drop_knockback(ps: &mut PlayerState, dt: f32) {
 }
 
 /// The per-move outputs `PmoveSingle` clears at its top whatever the
-/// pm_type (`pm_flags` 0x8000 at 0x33e5a): every move arm calls it first.
+/// pm_type (`pm_flags` 0x8000 at 0x33e5a).
 pub(super) fn begin_move(ps: &mut PlayerState) {
     ps.view_yaw_correction = 0.0;
     ps.view_pitch_correction = 0.0;
@@ -60,7 +60,30 @@ pub(super) fn begin_move(ps: &mut PlayerState) {
     ps.prone_flip_clears_torso = false;
 }
 
-/// `dt` in seconds, clamped to `MAX_FRAME_MS`. Returns the frame's events
+/// What `PmoveSingle` does ahead of the dispatch for every `pm_type`: the
+/// outputs cleared, the held-jump latch dropped with the key (0x34135), the
+/// backpedal latch, and the cone.
+pub(super) fn head(ps: &mut PlayerState, input: &PmInput, weapons: &[Option<WeaponDef>], dt: f32) {
+    begin_move(ps);
+    ps.since_jump_ms += msec(dt);
+    if !input.jump {
+        ps.jump_latched = false;
+    }
+    // Decided before the move from the cmd alone, RTCW's `PmoveSingle`
+    // block verbatim (`bg_pmove.c:3915`).
+    if input.forward < 0.0 {
+        ps.backwards_run = true;
+    } else if input.forward > 0.0 || input.right != 0.0 {
+        ps.backwards_run = false;
+    }
+    // `PM_AdjustAimSpreadScale` runs ahead of the view-angle update and of
+    // every flag this frame writes, so it reads the previous frame's ground
+    // state and ADS fraction (combat doc, 2.1).
+    weapon::adjust_aim_spread_scale(ps, input, weapon::weapon_def(weapons, ps.weapon), dt);
+}
+
+/// `dt` in seconds, clamped to `MAX_FRAME_MS`. The caller keeps the cmd for
+/// the next move ([`super::cmd::keep_cmd`]). Returns the frame's events
 /// (movement, stance and weapon) in wire `EV_*` numbering.
 pub fn pmove(
     ps: &mut PlayerState,
@@ -70,27 +93,11 @@ pub fn pmove(
     weapons: &[Option<WeaponDef>],
 ) -> Vec<PmEvent> {
     let dt = dt.min(MAX_FRAME_MS / 1000.0);
-    begin_move(ps);
-    ps.since_jump_ms += msec(dt);
     if ps.rules == MoveRules::Uo {
         uo_prologue(ps, weapons);
     }
     let input = &hold_still_sighted(ps, input);
-    // retail clears the held-jump latch post-move when upmove drops (@0x34135)
-    if !input.jump {
-        ps.jump_latched = false;
-    }
-    // The backpedal latch, decided before the move from the cmd alone, RTCW's
-    // `PmoveSingle` block verbatim (`bg_pmove.c:3915`).
-    if input.forward < 0.0 {
-        ps.backwards_run = true;
-    } else if input.forward > 0.0 || input.right != 0.0 {
-        ps.backwards_run = false;
-    }
-    // `PM_AdjustAimSpreadScale` runs first of all, ahead of the view-angle
-    // update and of every flag this frame writes, so it reads the previous
-    // frame's ground state and ADS fraction (combat doc, 2.1).
-    weapon::adjust_aim_spread_scale(ps, input, weapon::weapon_def(weapons, ps.weapon), dt);
+    head(ps, input, weapons, dt);
     let weapon_def = weapon::weapon_def(weapons, ps.weapon);
     let mut events = Vec::new();
     let was_on_ground = ps.on_ground;
@@ -103,7 +110,7 @@ pub fn pmove(
     // weapon dispatch below ever runs; the turret moves the body
     // (docs/research/cod11-turrets.md, section 5).
     if let Some(seat) = ps.seat {
-        seat_move(ps, input, seat, dt, weapons, &mut events);
+        seat_move(ps, input, seat, world, dt, weapons, &mut events);
         return events;
     }
     if let Some(gun) = ps.mounted {
@@ -217,9 +224,6 @@ pub fn pmove(
         footsteps(ps, input, world, dt, &mut events);
         weapon::pm_weapon(ps, input, weapons, dt_ms, &mut events);
     }
-    // Retail's `pm->oldcmd`: what the next step subtracts this one from.
-    ps.last_cmd_angles = input.angles;
-    ps.last_cmd_ads = input.ads;
     clamp_velocity_to_move(ps, world, dt);
     snap_velocity(ps);
     events
@@ -259,22 +263,24 @@ fn linked_move(
     drop_knockback(ps, dt);
     update_fatigue(ps, input, dt, events);
     weapon::pm_weapon(ps, input, weapons, (dt * 1000.0).round() as i32, events);
-    ps.last_cmd_angles = input.angles;
-    ps.last_cmd_ads = input.ads;
 }
 
 /// UO's arm for a vehicle seat, `PmoveSingle`'s `eFlags & 0x106000` branch
 /// (game 0x2de0a; coduo-vehicles.md 3): nothing moves, the vehicle carries
-/// the body. The sight is the button alone, and only a four-wheel's seat 3
-/// runs `PM_Weapon`; every other seat steps the sight's fraction.
+/// the body, which stands up and eases a lean back whatever the keys. The
+/// sight is the button alone, and only a four-wheel's seat 3 runs
+/// `PM_Weapon`; every other seat steps the sight's fraction.
 fn seat_move(
     ps: &mut PlayerState,
     input: &PmInput,
     seat: VehicleSeat,
+    world: &MoveWorld,
     dt: f32,
     weapons: &[Option<WeaponDef>],
     events: &mut Vec<PmEvent>,
 ) {
+    let dt_ms = (dt * 1000.0).round() as i32;
+    update_lean(ps, input, true, world, dt);
     ps.on_ladder = false;
     leave_ground(ps);
     // `PM_UpdateAimDownSightFlag`'s first clause (0x32c0b).
@@ -282,15 +288,19 @@ fn seat_move(
     ps.walking = walking_flag(ps, input);
     let def = weapon::weapon_def(weapons, ps.weapon);
     update_sprint_flag(ps, input, def);
+    // `PM_CheckDuck` reads no stance key in a seat and clears `pm_flags` 1
+    // and 2 (uo_game_mp_x86.dll 0x2000af2b..0x2000af68).
+    ps.stance = Stance::Stand;
+    ps.ducked = false;
+    step_view_target(ps);
+    view_height_adjust_v15(ps, dt_ms);
+    drop_knockback(ps, dt);
     update_fatigue(ps, input, dt, events);
-    let dt_ms = (dt * 1000.0).round() as i32;
     if seat.own_weapon() {
         weapon::pm_weapon(ps, input, weapons, dt_ms, events);
     } else {
         weapon::seat_ads_lerp(ps, seat, def, dt_ms);
     }
-    ps.last_cmd_angles = input.angles;
-    ps.last_cmd_ads = input.ads;
 }
 
 /// `PmoveSingle`'s early zeroing of the cmd's forward and right moves under
@@ -410,7 +420,6 @@ pub fn dead_move(ps: &mut PlayerState, world: &MoveWorld, dt: f32) -> Vec<PmEven
     let dt = dt.min(MAX_FRAME_MS / 1000.0);
     let idle = PmInput::default();
     let mut events = Vec::new();
-    begin_move(ps);
     ps.move_start = ps.origin;
     let start_vz = ps.velocity.z;
     // `PM_ClearAimDownSightFlag` (`game.mp.i386.so` 0x3abd4), which
@@ -472,7 +481,6 @@ fn dead_eye(ps: &mut PlayerState, dt: f32) {
 /// `cmd::dead_step`'s (cod11-player-clip.md 1.1).
 pub fn dead_linked_move(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
     let dt = dt.min(MAX_FRAME_MS / 1000.0);
-    begin_move(ps);
     ps.move_start = ps.origin;
     ps.ads_active = false;
     update_lean(ps, &PmInput::default(), false, world, dt);

@@ -365,6 +365,43 @@ fn a_grenade_at_the_feet_kills_by_its_blast() {
     assert_no_script_errors(&mut f);
 }
 
+/// The bots' lob search drops a pitch once its frag can only land off the
+/// target, and finds what flying every pitch to its end finds: at 200
+/// points about a spawn, on CoD2's fuse and on a cooked one that may go off
+/// in the air over them. It flies under half the traces.
+#[test]
+fn the_lob_search_finds_what_every_pitch_flown_whole_finds() {
+    let Some(f) = fight() else {
+        return;
+    };
+    let offhand = f.level.rt.host.cod2().clients[0].offhand;
+    let def = (f.level.combat.weapons[usize::from(offhand)].as_ref()).unwrap();
+    let p = f.level.players[0].as_ref().unwrap();
+    let trace = |a, b| f.level.combat.missile_world_trace(a, b);
+    let own = crate::bots::cod2::frag_lob(&p.ps, &p.ws, def, Vec::new());
+    let mut cooked = crate::bots::cod2::frag_lob(&p.ps, &p.ws, def, Vec::new());
+    (cooked.fuse_ms, cooked.fuse_early_ms) = (1500, 1200);
+    let mut rand = vcod_common::rng::HoldRand(1);
+    let mut to = |lo, hi| rand.flrand(lo, hi);
+    let (mut found, mut pruned, whole) = ([0; 2], 0, std::cell::Cell::new(0));
+    for _ in 0..200 {
+        let (s, c) = to(0.0, std::f32::consts::TAU).sin_cos();
+        let far = Vec3::new(c, s, 0.0) * to(200.0, 1500.0) + Vec3::Z * to(-50.0, 300.0);
+        let at = p.ps.origin + far;
+        for (k, throw) in [&own, &cooked].into_iter().enumerate() {
+            let lob = crate::bots::lob_counted(&trace, throw, at, &mut pruned);
+            let every = |a, b| {
+                whole.set(whole.get() + 1);
+                trace(a, b)
+            };
+            assert_eq!(lob, crate::bots::lob_unpruned(&every, throw, at), "at {at}");
+            found[k] += usize::from(lob.is_some());
+        }
+    }
+    assert!(found.iter().all(|&n| n > 20), "{found:?} found");
+    assert!(pruned * 2 < whole.get(), "{pruned} of {}", whole.get());
+}
+
 /// A frag thrown at a wall a short way off goes off where the bots' lob
 /// probe flies it (`bots::flight`): off the wall and back, not where it
 /// first met the wall.
@@ -395,7 +432,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
         (dir * def.projectile_speed as f32 + Vec3::Z * def.projectile_speed_up as f32).trunc();
     let mut throw = crate::bots::cod2::frag_lob(&ps, &ws, &def, Vec::new());
     throw.fuse_ms = def.fuse_time;
-    let path = crate::bots::flight(&trace, &throw, from, velocity, None)
+    let path = crate::bots::flight(&trace, &throw, from, velocity, None, None)
         .expect("a flight")
         .path;
     let probe = *path.last().unwrap();

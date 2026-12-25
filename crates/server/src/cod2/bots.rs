@@ -130,6 +130,13 @@ impl Cod2Server {
         (self.game.bots.as_mut()).map_or_else(Vec::new, |b| b.driver.test_heard_steps())
     }
 
+    /// Test-facing: how the loop took the routes walked ahead
+    /// (`BotDriver::route_plans`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_route_plans(&self) -> [u32; 6] {
+        (self.game.bots.as_ref()).map_or([0; 6], |b| b.driver.route_plans)
+    }
+
     /// Test-facing: both sides' boards written in every gametype, read or
     /// not (`BotDriver::board_always`).
     #[cfg(any(test, feature = "testing"))]
