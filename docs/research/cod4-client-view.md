@@ -261,7 +261,8 @@ and `walker_draws_its_view_weapon`; the zones' census is
 - vcod: `play::cod4_kick::Cod4Kick::sway` steps the server's port
   (`vcod_cod4::pmove::aim`) by the frame for the angles and the sway, the
   recoil's spring handed in; `cod4_viewmodel` adds the rest of the offset.
-  Left out: the shellshock's sway scale.
+  The int at +0x14 is 3000 in every shock (0x40d840), so the shellshock's
+  scale is CoD1's curve (`play::shock::sway_scale`). VERIFIED (the store).
   Predicted, `xyspeed`, `bobCycle`, the eye's height and lerp,
   `leanf`, `pm_flags` and `eFlags` are the predicted state's (section 5);
   unpredicted, `xyspeed` is the lerped playerstate velocity's.
