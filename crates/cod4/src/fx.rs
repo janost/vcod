@@ -512,7 +512,7 @@ pub mod createfx {
     }
 
     #[cfg(test)]
-    mod tests {
+    pub(crate) mod tests {
         use super::*;
 
         const HEAD: &str = "//_createfx generated. Do not touch!!\nmain()\n{\n";
@@ -523,6 +523,10 @@ pub mod createfx {
                  ent.v[ \"angles\" ] = ( 270, 0, 0 );\nent.v[ \"fxid\" ] = \"{fxid}\";\n\
                  ent.v[ \"delay\" ] = -15;\n"
             )
+        }
+
+        pub(crate) fn one_effect() -> String {
+            format!("{HEAD}{}}}\n", oneshot("fire"))
         }
 
         /// The first mapping of a name wins and the 33rd name is dropped.

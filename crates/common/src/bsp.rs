@@ -1495,44 +1495,78 @@ mod tests {
         assert!(err.contains("occluder index"), "{err}");
     }
 
-    /// A two-leaf tree beside a soup of three verts, mutated, through the
-    /// parse and what a loaded map runs first: the collision build, a trace
-    /// and the vis walk. Each returns on every input.
+    /// Two cells with a portal and an occluder between them, a soup, a brush,
+    /// a terrain and a patch partition and a light, mutated, through the parse
+    /// and what a loaded map runs first. Each returns on every input.
     #[test]
     fn a_hostile_bsp_never_panics_its_first_users() {
         use crate::collision::{CollisionWorld, MASK_PLAYERSOLID};
+        use crate::static_light::StaticLighting;
         use crate::vis::{Frustum, WorldVis};
         use glam::Vec3;
-        let mut soup = Vec::new();
-        soup.extend(0u16.to_le_bytes());
-        soup.extend(0u16.to_le_bytes());
-        soup.extend(0u32.to_le_bytes());
-        soup.extend(3u16.to_le_bytes());
-        soup.extend(3u16.to_le_bytes());
-        soup.extend(0u32.to_le_bytes());
-        let mut leaf = [0u8; 36];
-        leaf[24..28].copy_from_slice(&(-1i32).to_le_bytes());
-        let mut node = vec![0u8; 36];
-        node[4..8].copy_from_slice(&(-1i32).to_le_bytes());
-        node[8..12].copy_from_slice(&(-2i32).to_le_bytes());
-        let mut plane = 1f32.to_le_bytes().to_vec();
-        plane.extend([0u8; 12]);
+        let le = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let f = f32::to_bits;
+        let (lo, hi) = (f(-64.0), f(64.0));
+        // What a cell and a model start with.
+        let bounds = [lo, lo, lo, hi, hi, hi];
+        let cell = |rest: [u32; 7]| le(&[&bounds[..], &rest].concat());
+        let model = |rest: [u32; 6]| le(&[&bounds[..], &rest].concat());
+        let leaf = |i: u32| le(&[0, 0, 0, 2, 0, 1, i, 0, 1]);
+        let square = [[lo, lo], [hi, lo], [hi, hi], [lo, hi]];
+        let bowl = (0..9).flat_map(|i| {
+            let mid = f(if i == 4 { 32.0 } else { 0.0 });
+            [f(32.0 * (i % 3) as f32), f(32.0 * (i / 3) as f32), mid]
+        });
+        let side = |d: f32| [f(d), 0];
         let good = build_bsp(&[
             (LUMP_MATERIALS, &[0u8; 72]),
-            (LUMP_PLANES, &plane),
-            (LUMP_SOUPS, &soup),
+            (LUMP_PLANES, &le(&[f(1.0), 0, 0, 0])),
+            (
+                LUMP_BRUSHSIDES,
+                &le(&[-8.0, 8.0, -8.0, 8.0, -8.0, 8.0].map(side).concat()),
+            ),
+            (LUMP_BRUSHES, &le(&[6])),
+            (LUMP_SOUPS, &le(&[0, 0, 3 << 16 | 3, 0])),
             (LUMP_DRAWVERTS, &[0u8; 3 * 44]),
             (LUMP_DRAWINDICES, &[0, 0, 1, 0, 2, 0]),
-            (LUMP_NODES, &node),
-            (LUMP_LEAFS, &[leaf, leaf].concat()),
-            (LUMP_MODELS, &[0u8; 48]),
+            (LUMP_CULL_GROUPS, &le(&[&bounds[..], &[0, 1]].concat())),
+            (LUMP_CULL_INDICES, &le(&[0])),
+            (
+                LUMP_PORTAL_VERTS,
+                &le(&square.map(|[y, z]| [0, y, z]).concat()),
+            ),
+            (LUMP_OCCLUDERS, &le(&[0, 1 << 16 | 2, 0, 0, 4])),
+            (LUMP_OCCLUDER_PLANES, &le(&[0, 0])),
+            (LUMP_OCCLUDER_EDGES, &[0, 1, 0, 1]),
+            (LUMP_OCCLUDER_INDICES, &[0, 0]),
+            (LUMP_AABB_NODES, &le(&[0, 1, 0])),
+            (
+                LUMP_CELLS,
+                &[cell([0, 0, 1, 0, 1, 0, 1]), cell([0, 1, 1, 0, 0, 0, 0])].concat(),
+            ),
+            (LUMP_PORTALS, &le(&[0, 1, 0, 4, 0, 0, 0, 4])),
+            (LUMP_LIGHT_INDICES, &[0, 0]),
+            (LUMP_NODES, &le(&[0, !0, !1, 0, 0, 0, 0, 0, 0])),
+            (LUMP_LEAFS, &[leaf(0), leaf(1)].concat()),
+            (LUMP_LEAF_BRUSHES, &le(&[0])),
+            (LUMP_LEAF_PARTITIONS, &le(&[0, 1])),
+            (
+                LUMP_COLLISION_PARTS,
+                &le(&[1 << 16, 3 << 16 | 4, 0, 0, 0, 3 << 16 | 3, 4, 0]),
+            ),
+            (LUMP_COLLISION_VERTS, &le(&bowl.collect::<Vec<_>>())),
+            (LUMP_COLLISION_INDICES, &[0, 0, 1, 0, 3, 0]),
+            (
+                LUMP_MODELS,
+                &[model([0, 1, 0, 2, 0, 1]), model([0, 0, 0, 0, 0, 1])].concat(),
+            ),
+            (LUMP_ENTITIES, b"{\n\"classname\" \"worldspawn\"\n}\n"),
+            (LUMP_LIGHTS, &[0u8; 72]),
         ]);
-        assert!(parse(&good).is_ok());
         let frustum = Frustum::from_view_proj(glam::Mat4::IDENTITY);
-        crate::testing::fuzz("ibsp 59", &good, 1500, |b| {
-            let Ok(bsp) = parse(b) else {
-                return;
-            };
+        let eye = Vec3::new(1.0, 2.0, 48.0);
+        let run = |b: &[u8]| {
+            let bsp = parse(b)?;
             let world = CollisionWorld::build(&bsp, &[]);
             let (a, z) = (Vec3::new(-64.0, 0.0, 32.0), Vec3::new(64.0, 0.0, -32.0));
             world.move_trace(
@@ -1542,8 +1576,15 @@ mod tests {
                 Vec3::splat(15.0),
                 MASK_PLAYERSOLID,
             );
-            WorldVis::build(&bsp).visible(Vec3::ZERO, &frustum, None);
+            let vis = WorldVis::build(&bsp).visible(eye, &frustum, None);
             (bsp.visibility()).link_clusters([-64.0; 3], [64.0; 3]);
+            let clip = StaticLighting::collision_for(&bsp)?;
+            StaticLighting::with_collision(&bsp, clip).model_lights(eye);
+            anyhow::Ok(vis)
+        };
+        assert_ne!(run(&good).unwrap().stats.occluders, 0);
+        crate::testing::fuzz("ibsp 59", &good, 1500, |b| {
+            let _ = run(b);
         });
     }
 }

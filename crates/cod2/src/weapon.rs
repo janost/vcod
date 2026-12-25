@@ -929,7 +929,7 @@ pub fn clip_indices<'a>(clip_names: impl IntoIterator<Item = &'a str>) -> Vec<us
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -963,14 +963,16 @@ mod tests {
         assert_eq!(field_index("firetime"), field_index("fireTime"));
     }
 
-    #[test]
-    fn parses_like_the_loader() {
-        let text = b"WEAPONFILE\\displayName\\X\\weaponType\\Projectile\\fireTime\\1.8\
+    pub(crate) const ROCKET: &[u8] =
+        b"WEAPONFILE\\displayName\\X\\weaponType\\Projectile\\fireTime\\1.8\
 \\damage\\120abc\\FIRETIME\\9\\maxDamageRange\\-1\\projectileSpeed\\100\
 \\destabilizationAngleMax\\5\\destabilizationBaseTime\\1\
 \\destabilizationTimeReductionRatio\\2\\playerAnimType\\MP40\\twoHanded\\1\\gunModel\\\\bogus\\2";
+
+    #[test]
+    fn parses_like_the_loader() {
         let types = player_anim_types("none\r\nother\r\nmp40\r\n");
-        let p = parse("x_mp", text, &types).unwrap();
+        let p = parse("x_mp", ROCKET, &types).unwrap();
         let d = &p.def;
         assert_eq!(d.str("displayName"), "X");
         assert_eq!(d.weap_type(), 2);

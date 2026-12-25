@@ -26,7 +26,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   # Pinned so a new stable's clippy cannot turn master red by itself; bump it
-  # on purpose, together with macos.yml's and nightly-build.yml's.
+  # on purpose, together with macos.yml's, nightly.yml's and nightly-build.yml's.
   RUST_TOOLCHAIN: "1.100.0"
 
 # Each timeout is about four times a warm-cache run (check 12 min, the

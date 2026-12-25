@@ -1289,7 +1289,7 @@ pub fn effect_key(name: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn close(a: f32, b: f32) -> bool {
@@ -1362,10 +1362,11 @@ mod tests {
         assert_eq!(e.primitives[1].kind, Kind::Tail);
     }
 
+    pub(crate) const CURVE: &[u8] = b"Particle\n{\n\tflags useAlpha useRandomSize\n\tcount 2 3\n\tshaders\n\t[\n\t\tgfx_x\n\t]\n\tsize\n\t{\n\t\tcurve\n\t\t[\n\t\t\t0 0.5 0 0\n\t\t\t1 1 0 0\n\t\t]\n\t\tscale 8 16\n\t}\n}\n";
+
     #[test]
     fn a_curve_block_and_its_scale() {
-        let text = b"Particle\n{\n\tflags useAlpha useRandomSize\n\tcount 2 3\n\tshaders\n\t[\n\t\tgfx_x\n\t]\n\tsize\n\t{\n\t\tcurve\n\t\t[\n\t\t\t0 0.5 0 0\n\t\t\t1 1 0 0\n\t\t]\n\t\tscale 8 16\n\t}\n}\n";
-        let e = parse(text).unwrap();
+        let e = parse(CURVE).unwrap();
         let p = &e.primitives[0];
         assert_eq!(p.count, (2.0, 3.0));
         assert!(p.has(attr::USE_ALPHA | attr::USE_RANDOM_SIZE));

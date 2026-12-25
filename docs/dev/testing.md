@@ -177,6 +177,12 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
   (`tools/third_party_licenses.py`) and `SHA256SUMS`. The function names of
   a build are not in its archive but in the run's `symbols-<platform>`
   artifact ([running.md](running.md#crash-reports)).
+- `testing::fuzz` runs a reader of outside bytes over seeded noise, and
+  fails on a panic, 5 s without an answer or 256 MB held. A crate's
+  `hostile_files.rs` is the table for a file reader without a test of its
+  own. The suite's seeds are fixed. `nightly.yml`'s `fuzz` job draws new ones
+  and runs 50 times the rounds: repeat a failure with the
+  `VCOD_FUZZ_SEED` and `VCOD_FUZZ_ROUNDS` it prints.
 - Each crate's integration tests are one binary named after the crate
   (`--test common`, `--test cod2`, `--test cod4`, `--test gsc`, `--test
   server`; `tests/main.rs`). A file's tests filter by its name (`--

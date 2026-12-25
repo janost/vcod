@@ -58,6 +58,8 @@ mod gamma;
 #[cfg(any(test, feature = "testing"))]
 mod harness;
 mod head_icon;
+#[cfg(test)]
+mod hostile_files;
 mod hud;
 mod hud_text;
 mod input_events;

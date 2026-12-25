@@ -24,3 +24,6 @@ pub mod water;
 pub mod weapon;
 pub mod world;
 pub mod xmodel;
+
+#[cfg(test)]
+mod hostile_files;

@@ -48,7 +48,7 @@ const MAX_ARENAS: usize = 64;
 const MAX_ARENA_FILE: usize = 0x1fff;
 
 /// Every `{ key value ... }` block of an info file, as key/value pairs.
-fn info_blocks(text: &str) -> Vec<Vec<(String, String)>> {
+pub(crate) fn info_blocks(text: &str) -> Vec<Vec<(String, String)>> {
     let tokens = tokens(text);
     let mut out = Vec::new();
     let mut it = tokens.into_iter();

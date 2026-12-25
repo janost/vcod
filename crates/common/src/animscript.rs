@@ -999,11 +999,11 @@ fn apply_event(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    const SAMPLE: &str = r#"
+    pub(crate) const SAMPLE: &str = r#"
 DEFINES
 
 set weaponclass autofire = mg AND smg

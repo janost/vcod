@@ -44,3 +44,6 @@ pub mod xanimcalc;
 pub mod xanimtree;
 pub mod zone;
 pub mod zone_cache;
+
+#[cfg(test)]
+mod hostile_files;

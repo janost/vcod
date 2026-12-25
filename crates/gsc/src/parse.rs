@@ -1093,6 +1093,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn hostile_scripts_never_panic_hang_or_fill_memory() {
+        let script = "main( n ) {\n level.x[ \"k\" ] = ( 1, -2.5, n * 7 );\n\
+            for ( i = 0; i < 9; i++ ) { if ( !isdefined( n ) || i & 1 ) continue; wait 0.5; }\n\
+            switch ( n ) { case 1: self thread a\\b::c( &\"REF\" ); break; default: return n; }\n}\n";
+        let compiles = |b: &[u8]| {
+            let text = String::from_utf8_lossy(b);
+            [Dialect::Cod1, Dialect::Cod2, Dialect::Cod4].map(|dialect| {
+                let opts = crate::compile::CompileOptions {
+                    dialect,
+                    ..Default::default()
+                };
+                parse_file_dialect(&text, dialect).is_ok_and(|ast| {
+                    let mut names = crate::atom::Interner::default();
+                    crate::compile::compile_file_with(&ast, "t", &mut names, &opts).is_ok()
+                })
+            }) == [true; 3]
+        };
+        vcod_common::testing::fuzz_files(&[("gsc", script.into(), compiles)], 3000);
+    }
+
     /// One script in the corpus uses this, animscripts/predict.gsc.
     #[test]
     fn do_while_runs_its_body_before_testing() {
