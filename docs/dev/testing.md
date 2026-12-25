@@ -391,6 +391,9 @@ heap profile per level (cod4-client-perf.md 23).
   `cmp` every `.tga`, `.ppm`, `.png` and `.f32` file against the other build's.
   Two runs of one build write the same bytes (`cod4-client-perf.md` 39), so a
   differing file is the change. Do it on lavapipe and on a real card.
+- Thin LTO with one codegen unit is not worth its build: `bot_match` plays
+  3.6% more ticks per second (2% on CoD2, 4% elsewhere; 2 to 3% fewer
+  instructions), and a server edit rebuilds it in 158 to 196 s, not 48 to 72.
 - What the measurements decided: `cod4-client-perf.md`,
   `cod2-client-perf.md`, `cod11-client-perf.md`.
 
