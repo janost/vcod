@@ -1,9 +1,6 @@
-//! The front end's half of the menus: the `uiScript`s the main menu's
-//! screens run with no game up (Start New Server, the Mods list, the
-//! player profiles, Quit) and the feeders their list boxes read
-//! (cod4-front-end.md 3, 5 and 6; what is not labelled VERIFIED there is
-//! INFERRED, not yet confirmed on 1.7). What the client has to carry out
-//! goes into [`Front::requests`]; the menu sounds into [`Front::sounds`].
+//! The front end's half of the menus (cod4-front-end.md 3, 5 and 6): the `uiScript`s the main
+//! menu's screens run with no game up and the feeders their list boxes read. What the client has to
+//! carry out goes into [`Front::requests`], the menu sounds into [`Front::sounds`].
 
 use std::path::{Path, PathBuf};
 
@@ -13,8 +10,7 @@ use vcod_common::net::cdkey::{self, KeyGame};
 
 use super::ScriptMenus;
 
-/// `FEEDER_MODS` and `FEEDER_PLAYER_PROFILES`, the feeders `mods_menu`'s
-/// and `player_profile`'s list boxes name (the `ui_mp` menus' `feeder`).
+/// The `ui_mp` menus' `feeder` numbers of `mods_menu`'s and `player_profile`'s list boxes.
 pub const FEEDER_MODS: f32 = 9.0;
 pub const FEEDER_PROFILES: f32 = 24.0;
 /// The bytes of a mod's `description.txt` the list shows (`FS_GetModList`
@@ -39,9 +35,7 @@ pub const SERVER_DVARS: [&str; 9] = [
     "sv_punkbuster",
 ];
 
-/// A dvar the front end keeps in the UI's table, vcod having no cvar for
-/// it: its own `ui_*` ones, the server settings Start New Server sets and
-/// the CD key menu's five fields.
+/// A dvar the front end keeps in the UI's table, vcod having no cvar for it.
 pub fn ui_table_dvar(name: &str) -> bool {
     name.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("ui_"))
         || SERVER_DVARS.iter().any(|d| d.eq_ignore_ascii_case(name))
@@ -54,10 +48,8 @@ const CDKEY_DVARS: [&str; 5] = ["cdkey1", "cdkey2", "cdkey3", "cdkey4", "cdkey5"
 /// What a front-end script asks the client to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-    /// `uiScript StartServer`: `dedicated` set to `ui_dedicated`,
-    /// `g_gametype` to the picked game type, then `map <map>`; vcod
-    /// starts `vcod-server --game cod4` with them, and the settings
-    /// `cvars` names (`(name, value)`).
+    /// `uiScript StartServer`: `ui_dedicated`, the picked game type and map, and the settings
+    /// `cvars` as (name, value).
     StartServer {
         map: String,
         gametype: String,
@@ -67,9 +59,7 @@ pub enum Request {
     /// `uiScript RunMod` (`fs_game` `mods/<dir>` and a `vid_restart`), or
     /// `ClearMods` (`None`).
     RunMod(Option<String>),
-    /// `uiScript loadPlayerProfile` (`Com_ChangePlayerProfile`): the
-    /// profile becomes the active one, `active.txt` names it and its
-    /// config takes over.
+    /// `uiScript loadPlayerProfile` (`Com_ChangePlayerProfile`).
     LoadProfile(String),
     /// `uiScript deletePlayerProfile` removed this profile's directory.
     ProfileDeleted(String),
@@ -81,22 +71,18 @@ pub enum Request {
 #[derive(Clone, Debug, Default)]
 pub struct Front {
     pub requests: Vec<Request>,
-    /// `error_popmenu` holds an `App::tell_player` line, over a menu it
-    /// goes back to ([`ScriptMenus::tell`]).
+    /// `error_popmenu` holds an `App::tell_player` line, over a menu it goes back to.
     told: bool,
     /// The aliases the menus' `play` played.
     pub sounds: Vec<String>,
     /// The install root, whose `mods/` the list reads.
     pub root: Option<PathBuf>,
-    /// The directory holding `players/profiles/` (the install root; a
-    /// test's own directory).
+    /// The directory holding `players/profiles/`.
     pub players_root: Option<PathBuf>,
-    /// `mods/`' directories and what each lists as (its
-    /// `description.txt`, else its name), and the pick.
+    /// Each directory under `mods/` and what it lists as (its `description.txt`, else its name).
     pub mods: Vec<(String, String)>,
     mod_pick: usize,
-    /// `players/profiles/`' directories, by name; the pick is
-    /// `ui_playerProfileSelected`.
+    /// By name; the pick is `ui_playerProfileSelected`.
     pub profiles: Vec<String>,
 }
 
@@ -128,7 +114,7 @@ pub fn mod_list(root: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// The profiles under `<root>/players/profiles`, by name.
+/// By name.
 pub fn profile_list(root: &Path) -> Vec<String> {
     let Some(dir) = find_dir(root, "players").and_then(|p| find_dir(&p, "profiles")) else {
         return Vec::new();
@@ -155,8 +141,7 @@ pub fn active_profile(root: &Path) -> Option<String> {
         .find(|p| p.eq_ignore_ascii_case(name))
 }
 
-/// Profile `name`'s directory under `<root>/players/profiles`, if it
-/// exists.
+/// `None` without the directory.
 pub fn profile_dir(root: &Path, name: &str) -> Option<PathBuf> {
     let dir = find_dir(root, "players").and_then(|p| find_dir(&p, "profiles"))?;
     find_dir(&dir, name)
@@ -169,10 +154,8 @@ pub fn profiles_root(root: &Path) -> PathBuf {
     find_dir(&players, "profiles").unwrap_or_else(|| players.join("profiles"))
 }
 
-/// `Com_NewPlayerProfile`: the directory `players/profiles/<name>/`; false
-/// when it cannot be made. A name that would leave the directory (a
-/// separator, `.` or `..`) is refused, where retail's file field never
-/// lets one be typed.
+/// `Com_NewPlayerProfile`: false when the directory cannot be made. A name that would leave it (a
+/// separator, `.` or `..`) is refused; retail's file field never lets one be typed.
 pub fn create_profile(root: &Path, name: &str) -> bool {
     let Some(dir) = vcod_common::game_dir::confined_component(&profiles_root(root), name) else {
         log::warn!("cod4 front end: profile name {name:?} refused");
@@ -187,8 +170,7 @@ pub fn create_profile(root: &Path, name: &str) -> bool {
     }
 }
 
-/// `Com_DeletePlayerProfile`: the profile's directory and what it holds;
-/// false when there is none or it cannot be removed.
+/// `Com_DeletePlayerProfile`: false when there is no such directory or it cannot be removed.
 pub fn delete_profile(root: &Path, name: &str) -> bool {
     let Some(dir) = profile_dir(root, name).filter(|_| !name.is_empty()) else {
         return false;
@@ -198,10 +180,8 @@ pub fn delete_profile(root: &Path, name: &str) -> bool {
         .is_ok()
 }
 
-/// `dir/name` as it is on disk, matched case-insensitively, an exact match
-/// first; `None` for a name that is not one plain component. Read off the
-/// listing: on a case-folding file system `alpha` is a directory too, under
-/// the wrong name.
+/// `dir/name` as it is on disk, an exact match first. Read off the listing: on a case-folding file
+/// system `alpha` is a directory too, under the wrong name.
 fn find_dir(dir: &Path, name: &str) -> Option<PathBuf> {
     let exact = vcod_common::game_dir::confined_component(dir, name)?;
     let Ok(list) = std::fs::read_dir(dir) else {
@@ -222,9 +202,8 @@ fn find_dir(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 impl ScriptMenus {
-    /// `text` in `error_popmenu` over the menu that is up, which the popup
-    /// goes back to. False with no such menu in the zones, or while it
-    /// shows another text.
+    /// `text` in `error_popmenu` over the menu that is up. False with no such menu in the zones, or
+    /// while it shows another text.
     pub fn tell(
         &mut self,
         title: String,
@@ -246,8 +225,8 @@ impl ScriptMenus {
         true
     }
 
-    /// The popup's `open main` (its Exit and Esc) after a [`Self::tell`]:
-    /// left out, once, so that the menu under it stays.
+    /// The popup's `open main` (its Exit and Esc) after a [`Self::tell`] is left out once, so that
+    /// the menu under it stays.
     pub(super) fn keeps_menu(&mut self, from: &str, opens: &str) -> bool {
         from.eq_ignore_ascii_case(crate::cod4_front::ERROR_POPUP)
             && opens.eq_ignore_ascii_case("main")
@@ -294,10 +273,8 @@ impl ScriptMenus {
             }
             "createplayerprofile" => self.create_profile(gs, out, depth),
             "deleteplayerprofile" => self.delete_profile(gs, out, depth),
-            // `UI_LoadPlayerProfile` / `Com_ChangePlayerProfile`: the picked
-            // profile, when it is listed, not the active one and its
-            // directory is there, becomes `com_playerProfile`; the client
-            // writes `active.txt` and switches to its config.
+            // `Com_ChangePlayerProfile`: the client writes `active.txt` and switches to the
+            // profile's config.
             "loadplayerprofile" => {
                 let picked = self.dvar("ui_playerProfileSelected").unwrap_or_default();
                 let active = self.dvar("com_playerProfile").unwrap_or_default();
@@ -329,9 +306,8 @@ impl ScriptMenus {
                     self.close_named(&menu, gs, out, depth + 1);
                 }
             }
-            // `getCDKey` (`iw3mp.exe` 0x545cdf): the five fields cleared,
-            // then the key's quarters with 16 characters and the check with
-            // 4 (`CL_GetCDKey` 0x475ef0).
+            // `iw3mp.exe` 0x545cdf, `CL_GetCDKey` 0x475ef0: the quarters show with 16 characters,
+            // the check with 4.
             "getcdkey" => {
                 let (key, check) = cdkey::menu_key(KeyGame::Cod4);
                 for i in 1..=5 {
@@ -346,11 +322,8 @@ impl ScriptMenus {
                     self.set_dvar("cdkey5", &check);
                 }
             }
-            // `verifyCDKey` (0x545e8a): the first four fields are the key,
-            // the fifth its check (`CL_CDKeyValidate` 0x4712e0);
-            // `ui_cdkeyvalid` takes the localized verdict and a valid key
-            // is set (`CL_SetCDKey` 0x475f70, whose registry write vcod
-            // leaves out).
+            // 0x545e8a, `CL_CDKeyValidate` 0x4712e0, `CL_SetCDKey` 0x475f70, whose registry write
+            // vcod leaves out.
             "verifycdkey" => {
                 let field = |i: u32| self.dvar(&format!("cdkey{i}")).unwrap_or_default();
                 let key: String = (1..=4).map(field).collect();
@@ -381,13 +354,12 @@ impl ScriptMenus {
         true
     }
 
-    /// `ui_playerProfileCount`, the listed profiles.
     fn profile_count(&mut self) {
         let n = self.front.profiles.len().to_string();
         self.ui.dvars.insert("ui_playerprofilecount".into(), n);
     }
 
-    /// The listed profile `name`'s row, in any case.
+    /// Matches `name` in any case.
     fn profile_row(&self, name: &str) -> Option<usize> {
         (!name.is_empty())
             .then(|| {
@@ -399,8 +371,7 @@ impl ScriptMenus {
             .flatten()
     }
 
-    /// `UI_SelectPlayerProfileIndex`: every open profile list box picks
-    /// `row`, which `ui_playerProfileSelected` names.
+    /// Every open profile list box picks `row`.
     fn select_profile(&mut self, row: usize) {
         for m in self.below.iter_mut().chain(self.open.as_mut()) {
             let Some(layout) = &m.layout else {
@@ -416,8 +387,7 @@ impl ScriptMenus {
         self.front_feeder_select(FEEDER_PROFILES, row);
     }
 
-    /// `UI_CreatePlayerProfile`: `ui_playerProfileNameNew` (cleared) as a
-    /// new profile, listed and picked; a popup says why when the list is
+    /// `UI_CreatePlayerProfile` of `ui_playerProfileNameNew`; a popup says why when the list is
     /// full, the name is taken or the directory cannot be made.
     fn create_profile(&mut self, gs: &Gamestate, out: &mut Vec<String>, depth: u32) {
         let new = self.dvar("ui_playerProfileNameNew").unwrap_or_default();
@@ -458,9 +428,8 @@ impl ScriptMenus {
         }
     }
 
-    /// `UI_DeletePlayerProfile`: `ui_playerProfileSelected`'s directory
-    /// goes, the active profile with it clearing `com_playerProfile`; the
-    /// next row is picked, or none when it was the last.
+    /// `UI_DeletePlayerProfile` of `ui_playerProfileSelected`; the active profile's delete clears
+    /// `com_playerProfile`.
     fn delete_profile(&mut self, gs: &Gamestate, out: &mut Vec<String>, depth: u32) {
         if self.front.profiles.is_empty() {
             return;
@@ -495,8 +464,7 @@ impl ScriptMenus {
         self.profile_count();
     }
 
-    /// `uiScript StartServer`: the picked map and game type and
-    /// `ui_dedicated` clamped to 0..2, for the client to start.
+    /// `uiScript StartServer`; `ui_dedicated` is clamped to 0..2.
     fn start_server(&mut self) {
         let at = |m: &ScriptMenus, d: &str| usize::try_from(atoi(&m.dvar(d).unwrap_or_default()));
         let map = at(self, "ui_currentNetMap")
@@ -547,7 +515,6 @@ impl ScriptMenus {
         }
     }
 
-    /// A front-end feeder's row text.
     pub(super) fn front_feeder_text(&self, feeder: f32, row: usize) -> Option<String> {
         if feeder == FEEDER_MODS {
             Some(
@@ -584,9 +551,7 @@ impl ScriptMenus {
 mod tests {
     use super::*;
 
-    /// The lists read an install laid out as 1.7 writes it: `mods/<dir>`
-    /// with an optional `description.txt` (its first 0x30 bytes), and
-    /// `players/profiles/<name>` with `active.txt` naming one.
+    /// As 1.7 writes them; a description shows its first 0x30 bytes.
     #[test]
     fn cod4_front_lists_read_mods_and_profiles() {
         let root = tempfile::tempdir().unwrap();
@@ -618,10 +583,6 @@ mod tests {
         assert_eq!(active_profile(r), None);
     }
 
-    /// A menu script that sets `ui_playerProfileSelected` or
-    /// `ui_playerProfileNameNew` to a path outside `players/profiles`
-    /// reaches no directory: load asks nothing of the client, create makes
-    /// nothing, delete removes nothing. A listed name still loads.
     #[test]
     fn cod4_profile_scripts_stay_in_players_profiles() {
         let root = tempfile::tempdir().unwrap();
@@ -656,9 +617,8 @@ mod tests {
     }
 }
 
-/// A 16-byte key's four 4-byte fields, as `CL_GetCDKey` copies them: by
-/// bytes, so a key a menu verified with a multi-byte character splits
-/// where retail's does instead of off a character boundary.
+/// As `CL_GetCDKey` copies them: by bytes, so a key with a multi-byte character splits where
+/// retail's does.
 fn key_quarters(key: &str) -> Option<[String; 4]> {
     let b = key.as_bytes();
     (b.len() == 16).then(|| {
@@ -668,8 +628,6 @@ fn key_quarters(key: &str) -> Option<[String; 4]> {
 
 #[cfg(test)]
 mod key_tests {
-    /// A 16-byte key holding a two-byte character splits by bytes without
-    /// a panic (BUG-087).
     #[test]
     fn a_key_with_a_two_byte_character_splits_by_bytes() {
         let q = super::key_quarters("ABC\u{e9}DEFGHIJKLMN").unwrap();

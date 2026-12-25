@@ -1,6 +1,5 @@
-//! The client rig the CoD4 map sweep and soak (`vcod::tools::cod4_sweep`)
-//! play through, and the live gates on it: a client joined through the
-//! stock menus into a headless renderer, as `main` joins.
+//! The client rig the CoD4 map sweep and soak (`vcod::tools::cod4_sweep`) play through, and the
+//! live gates on it.
 
 #[cfg(test)]
 use std::net::SocketAddr;
@@ -29,9 +28,8 @@ pub(crate) struct Rig {
     pub(crate) fx: crate::fx::sim::FxSystem,
 }
 
-/// Joins `addr` through the stock menus and loads `map` as `main` does,
-/// into a headless 320 x 240 renderer when there is an adapter. Waits on
-/// the thread's `sim` clock under `run_held`, else the wall.
+/// Joins `addr` through the stock menus and loads `map` into a headless 320 x 240 renderer when
+/// there is an adapter. Waits on the thread's `sim` clock under `run_held`, else the wall.
 pub(crate) fn rig(root: &Path, map: &str, addr: std::net::SocketAddr) -> anyhow::Result<Rig> {
     use crate::audio::{AudioOpts, AudioSystem, bank};
     use crate::renderer::Renderer;
@@ -74,8 +72,7 @@ pub(crate) fn rig(root: &Path, map: &str, addr: std::net::SocketAddr) -> anyhow:
     audio.mock_mixer();
     let mut fx = crate::fx::sim::FxSystem::new();
     let mut c = crate::cod4_client::Cod4Client::new(s, std::mem::take(&mut m.level));
-    // The level's first-use builds behind the load, as `main`'s join runs
-    // them (`App::cod4_prewarm`).
+    // The level's first-use builds behind the load (`App::cod4_prewarm`).
     if let Some((r, _)) = &mut renderer {
         c.prewarm(&mut crate::session::ClientFrame {
             fs: &fs,
@@ -102,8 +99,8 @@ pub(crate) fn rig(root: &Path, map: &str, addr: std::net::SocketAddr) -> anyhow:
     })
 }
 
-/// A menu left up past its auto answer (a new gametype's team menu)
-/// takes auto-assign, or the first class.
+/// A menu left up past its auto answer (a new gametype's team menu) takes auto-assign, or the first
+/// class.
 pub(crate) fn answer_menu(c: &mut crate::cod4_client::Cod4Client, since: &mut Option<Instant>) {
     let now = clk_now();
     let at = *since.get_or_insert(now);
@@ -124,8 +121,7 @@ pub(crate) fn answer_menu(c: &mut crate::cod4_client::Cod4Client, since: &mut Op
     }
 }
 
-/// What the tools' `Player` reads off and does to a game's client; the
-/// gates drive a few of its methods themselves.
+/// What the tools' `Player` reads off and does to a game's client.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) trait Pilot {
     /// The gametype the client's gamestate names.
@@ -135,7 +131,7 @@ pub(crate) trait Pilot {
     /// Playing in the world (not dead, spectating or in a menu's team pick).
     fn spawned(&self) -> bool;
     fn menu_open(&self) -> bool;
-    /// A menu left up: answered (or closed) once it was up a while.
+    /// Answered or closed once it was up a while.
     fn answer_menu(&mut self, since: &mut Option<Instant>);
     /// A `+button` bind's edge.
     fn key(&mut self, action: Action, down: bool);
@@ -201,8 +197,7 @@ pub(crate) fn warm_counts(r: &crate::renderer::Renderer) -> (usize, usize) {
     (r.mark_shaders(), r.fx_images())
 }
 
-/// vcod-server's war on mp_crash for a live test, loaded: `hostname`
-/// names it, `bots` non-shooting bots join.
+/// vcod-server's war on mp_crash: `hostname` names it, `bots` non-shooting bots join.
 #[cfg(test)]
 fn crash_war(
     install: &vcod_cod4::install::Install,
@@ -233,8 +228,7 @@ fn crash_war(
     sv
 }
 
-/// [`run_held`]'s frame hook for these tests: the console each frame, as
-/// the dedicated server's loop drains it.
+/// [`run_held`]'s frame hook: the console each frame, as the dedicated server's loop drains it.
 #[cfg(test)]
 fn drain(sv: &mut vcod_server::cod4::Cod4Server, at: Instant, _: &mut Instant) -> bool {
     use vcod_server::engine::GameModule;
@@ -242,14 +236,8 @@ fn drain(sv: &mut vcod_server::cod4::Cod4Server, at: Instant, _: &mut Instant) -
     true
 }
 
-/// The soak's first-use hitches: a surface's first bullet mark built its
-/// material (images, stages, pipelines) in the frame it landed, and an
-/// effect's first play loaded its sprite images, 15 to 250 ms each on
-/// lavapipe. With the level's effects taken the client builds both up
-/// front: a live client on vcod-server's mp_crash then fires into the
-/// ground, its tracers fly and marks land, and no mark shader registers
-/// and no fx image loads in play. Runs on [`run_held`]'s clock. Needs
-/// `COD4_DIR` and an adapter.
+/// A surface's first bullet mark and an effect's first play register no shader and load no image.
+/// Needs an adapter.
 #[test]
 fn cod4_live_first_impact_marks_build_nothing_in_play() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -280,8 +268,7 @@ struct MarksSeen {
     images: usize,
 }
 
-/// [`cod4_live_first_impact_marks_build_nothing_in_play`]'s client; `None`
-/// without an adapter.
+/// `None` without an adapter.
 #[cfg(test)]
 fn first_marks(root: &Path, addr: SocketAddr) -> Option<MarksSeen> {
     use crate::session::ClientFrame;
@@ -365,13 +352,8 @@ fn first_marks(root: &Path, addr: SocketAddr) -> Option<MarksSeen> {
     })
 }
 
-/// The level's first-use builds run with the load, not in its first frames
-/// (cod4-client-perf.md 17): a live client joins vcod-server's mp_crash
-/// war beside two bots, and once [`rig`]'s prewarm has run the script
-/// menus are loaded and every model the play then draws (bodies, heads,
-/// weapons) was uploaded already; only a model with parts hidden (a
-/// shot-up car) or the stand-in box may upload in play. Runs on
-/// [`run_held`]'s clock. Needs `COD4_DIR` and an adapter.
+/// cod4-client-perf.md 17. Only a model with parts hidden (a shot-up car) or the stand-in box may
+/// upload in play. Needs an adapter.
 #[test]
 fn cod4_live_join_builds_its_models_with_the_load() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -401,7 +383,6 @@ fn cod4_live_join_builds_its_models_with_the_load() {
 
 #[cfg(test)]
 struct JoinSeen {
-    /// The script menus were loaded with the level.
     menus: bool,
     /// The models uploaded with the load, and by the end.
     warm: std::collections::BTreeSet<String>,
@@ -410,8 +391,7 @@ struct JoinSeen {
     bodies: usize,
 }
 
-/// [`cod4_live_join_builds_its_models_with_the_load`]'s client; `None`
-/// without an adapter.
+/// `None` without an adapter.
 #[cfg(test)]
 fn join_models(root: &Path, addr: SocketAddr) -> Option<JoinSeen> {
     use crate::session::ClientFrame;
@@ -476,14 +456,8 @@ fn join_models(root: &Path, addr: SocketAddr) -> Option<JoinSeen> {
     })
 }
 
-/// A shot-up car builds no GPU data in play (cod4-client-perf.md 18): a
-/// live client on vcod-server's mp_crash war walks (`setviewpos`) to
-/// 160 units off the nearest destructible sedan and fires bursts at its
-/// doors until its `partBits` take new states, and no dynamic model
-/// uploads past the prewarm's, the stand-in box aside: each hidden-part
-/// state draws the prewarmed upload less its hidden surfaces. Prints the
-/// client frame of each new state. Runs on [`run_held`]'s clock. Needs
-/// `COD4_DIR` and an adapter.
+/// cod4-client-perf.md 18: each `partBits` state draws the prewarmed upload less its hidden
+/// surfaces. Needs an adapter.
 #[test]
 fn cod4_live_shot_car_uploads_nothing_in_play() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -517,7 +491,6 @@ fn cod4_live_shot_car_uploads_nothing_in_play() {
 
 #[cfg(test)]
 struct CarSeen {
-    /// A car spot was found.
     target: bool,
     /// (state, the frame's pump wall ms) per new state drawn.
     firsts: Vec<([u32; 4], f64)>,
@@ -528,8 +501,7 @@ struct CarSeen {
     keys: std::collections::BTreeSet<String>,
 }
 
-/// [`cod4_live_shot_car_uploads_nothing_in_play`]'s client; `None` without
-/// an adapter.
+/// `None` without an adapter.
 #[cfg(test)]
 fn shoot_car(root: &Path, addr: SocketAddr) -> Option<CarSeen> {
     use super::cod4::Visual;
@@ -654,9 +626,8 @@ fn shoot_car(root: &Path, addr: SocketAddr) -> Option<CarSeen> {
 #[cfg(test)]
 const BOX_KEY: &str = "<box>";
 
-/// The nearest destructible sedan the client draws and an eye 160 units
-/// off it, on the floor with room to stand, that sees its doors over
-/// open air: (its entity number, the eye, the point aimed at).
+/// The nearest destructible sedan the client draws and an eye 160 units off it, on the floor with
+/// room to stand, that sees its doors: (its entity number, the eye, the point aimed at).
 #[cfg(test)]
 fn car_spot(c: &mut crate::cod4_client::Cod4Client) -> Option<(u32, Vec3, Vec3)> {
     use super::cod4::Visual;

@@ -1,11 +1,7 @@
-//! The kicks CoD4 1.7 gives the own view and gun (docs/research/
-//! cod4-client-view.md 14): a shot's recoil, which rides the cmd's angles
-//! (`CG_KickAngles`, `CL_SetUserCmdAimValues`), a hit's damage kick, which
-//! only turns the drawn view and gun (`CG_DamageFeedback`,
-//! `BG_CalculateView_DamageKick`, `BG_CalculateWeaponPosition_DamageKick`),
-//! and the landing's dip of the eye and the gun. The recoil's state and
-//! steps are CoD1's (`play::recoil::Recoil`): 1.7's `CG_KickAngles`
-//! (`iw3mp.exe` 0x44fe20) and the gun spring keep its constants.
+//! The kicks CoD4 1.7 gives the own view and gun (docs/research/cod4-client-view.md 14). A shot's
+//! recoil rides the cmd's angles; a hit's damage kick only turns the drawn view and gun. The
+//! recoil's state and steps are CoD1's (`play::recoil::Recoil`): 1.7's `CG_KickAngles` (`iw3mp.exe`
+//! 0x44fe20) and the gun spring keep its constants.
 
 use vcod_cod4::pmove::PlayerState;
 use vcod_cod4::pmove::aim::{self, AimKeys, AimState};
@@ -14,10 +10,8 @@ use vcod_common::fguard;
 
 use crate::play::recoil::{KickDef, Kicker};
 
-/// One weapon's kick keys off its 0x878-byte `WeaponDef`: CoD1's names
-/// at their 1.7 offsets (`vcod_cod4::weapon_file::FIELDS`), and
-/// `hipGunKickReducedKickPercent` (+1828), `adsGunKickReducedKickPercent`
-/// (+1756).
+/// CoD1's names at their 1.7 `WeaponDef` offsets (`vcod_cod4::weapon_file::FIELDS`), and
+/// `hipGunKickReducedKickPercent` (+1828), `adsGunKickReducedKickPercent` (+1756).
 pub fn kick_def(raw: &[u8]) -> KickDef {
     let word = |o: u16| {
         raw.get(o as usize..o as usize + 4)
@@ -36,8 +30,7 @@ pub fn kick_def(raw: &[u8]) -> KickDef {
     KickDef::from_lookup(&field, [1828, 1756].map(|o| f32::from_le_bytes(word(o))))
 }
 
-/// Whether a fired event's name runs `CG_FireWeapon`'s recoil for the
-/// own body (`G_PlayerEvent`'s list).
+/// `G_PlayerEvent`'s list, whose events run `CG_FireWeapon`'s recoil for the own body.
 pub fn is_fire(name: &str) -> bool {
     matches!(
         name,
@@ -65,8 +58,7 @@ pub struct Cod4Kick {
 }
 
 impl Cod4Kick {
-    /// `CG_Respawn` when the view's client or spawn count changes: both
-    /// kicks and the sway zeroed.
+    /// `CG_Respawn`: both kicks and the sway zeroed.
     pub fn check_respawn(&mut self, client: u32, spawn_count: i32) {
         if self.spawn.is_some_and(|s| s != (client, spawn_count)) {
             self.kicker.zero();
@@ -75,9 +67,8 @@ impl Cod4Kick {
         self.spawn = Some((client, spawn_count));
     }
 
-    /// One own shot (`CG_FireWeapon` with `isPlayer`, 0x457d2e) of a body
-    /// whose `otherFlags` are `other`: `BG_WeaponFireRecoil`, its draws
-    /// cut to the reduced percent while `weaponRestrictKickTime` runs.
+    /// One own shot (`CG_FireWeapon`, 0x457d2e) of a body whose `otherFlags` are `other`:
+    /// `BG_WeaponFireRecoil`, cut to the reduced percent while `weaponRestrictKickTime` runs.
     pub fn fire(&mut self, def: &KickDef, other: u32, frac: f32, restrict_kick_time: i32) {
         if other & OF_VIEW_BODY == 0 {
             return;
@@ -85,16 +76,14 @@ impl Cod4Kick {
         self.kicker.fire(def, frac, restrict_kick_time);
     }
 
-    /// One frame at cg time `now`: `CG_KickAngles` while `other` names our
-    /// own view, else the view kick zeroed; then the gun spring.
+    /// `CG_KickAngles` while `other` names our own view, else the view kick zeroed; then the gun
+    /// spring.
     pub fn step(&mut self, now: i32, def: Option<&KickDef>, frac: f32, other: u32) {
         self.kicker.step(now, def, frac, other & OF_OWN_VIEW != 0);
     }
 
-    /// An own landing event at cg time `now` (`CG_EntityEvent`, 0x435e43
-    /// and 0x435eb7): a plain one dips by its parm, a hurt one by
-    /// `(h - 12) / 26 * 4 + 4` (at most 24) for the fall height `h` its
-    /// parm's share of the fall damage range gives, none under 12.
+    /// `CG_EntityEvent` (0x435e43 and 0x435eb7): a plain landing dips by its parm, a hurt one by
+    /// the fall height its parm's share of the fall damage range gives.
     pub fn land(&mut self, name: &str, parm: u32, fall_heights: (f32, f32), now: i32) {
         if name.starts_with("EV_LANDING_PAIN_") {
             let (lo, hi) = fall_heights;
@@ -110,8 +99,7 @@ impl Cod4Kick {
         }
     }
 
-    /// The view kick, degrees (pitch positive down, yaw, roll), which the
-    /// next cmd's angles carry (0x463aa9).
+    /// Degrees (pitch positive down, yaw, roll); the next cmd's angles carry it (0x463aa9).
     pub fn view_kick(&self) -> [f32; 3] {
         self.kicker.view_kick()
     }
@@ -121,9 +109,8 @@ impl Cod4Kick {
         self.kicker.gun_kick()
     }
 
-    /// What `BG_CalculateViewAngles` turns the view of `ps` by at cg time
-    /// `now` (cod4-client-view.md 17), eased by `hit`. The clock is the
-    /// server's: `predicted`'s, else one stepped here by the frame.
+    /// What `BG_CalculateViewAngles` turns the view of `ps` by (cod4-client-view.md 17), eased by
+    /// `hit`. The clock is the server's: `predicted`'s, else one stepped here by the frame.
     pub fn view_offsets(
         &mut self,
         ps: &PlayerState,
@@ -153,14 +140,13 @@ impl Cod4Kick {
         drawn.view_offsets(ps, view, aim::get_speed(ps, now), 0.0, now)
     }
 
-    /// `landChange` and the ms since `landTime` at `now`.
+    /// `landChange` and the ms since `landTime`.
     pub fn landing(&self, now: i32) -> (f32, i32) {
         (self.land.0, now - self.land.1)
     }
 }
 
-/// `CG_OffsetFirstPersonView`'s dip of the eye (0x4502b2): down to the
-/// change over 150 ms, back over the next 300.
+/// `CG_OffsetFirstPersonView`'s dip of the eye (0x4502b2).
 pub fn eye_dip((change, t): (f32, i32)) -> f32 {
     let t = t as f32;
     if t > 0.0 && t < 150.0 {
@@ -206,9 +192,8 @@ pub struct DamageKick {
 }
 
 impl DamageKick {
-    /// A hit of `count` from `yaw` and `pitch` (bytes, 255 and 255 none)
-    /// on a view at `view` (pitch, yaw, degrees): `count * 0.2` within
-    /// 5..90, along the view's forward as pitch and its left as roll.
+    /// A hit from `yaw` and `pitch` (bytes, 255 and 255 none) on a view at `view` (pitch, yaw,
+    /// degrees): along the view's forward as pitch and its left as roll.
     pub fn feedback(&mut self, count: u32, yaw: u32, pitch: u32, view: [f32; 2], time: i32) {
         let kick = fguard::clamp(count as f32 * VIEW_KICK_SCALE, VIEW_KICK_MIN, VIEW_KICK_MAX);
         if (yaw, pitch) == (255, 255) {
@@ -225,10 +210,8 @@ impl DamageKick {
         self.time = time;
     }
 
-    /// `BG_CalculateWeaponPosition_DamageKick` (0x41b2b0): the gun's, in
-    /// over `100 * k` ms and out over `400 * k` for `k = frac / 2 + 0.5`,
-    /// scaled by `k` (times `1 - frac * 0.75` under a scope's overlay);
-    /// half the pitch, the roll as yaw against it, half the roll.
+    /// `BG_CalculateWeaponPosition_DamageKick` (0x41b2b0): half the pitch, the roll as yaw against
+    /// it, half the roll.
     pub fn gun(&self, t: i32, frac: f32, overlay: bool) -> [f32; 3] {
         let t = t.max(0);
         if self.time == 0 {
@@ -245,8 +228,7 @@ impl DamageKick {
     }
 }
 
-/// The damage kick's share at `t` ms: `GetLeanFraction` up over `deflect`,
-/// then down over `ret`, 0 after.
+/// `GetLeanFraction`: up over `deflect` ms, then down over `ret`, 0 after.
 fn ramp(t: f32, deflect: f32, ret: f32) -> f32 {
     if t < deflect {
         lean_fraction(t / deflect)
@@ -264,8 +246,7 @@ fn ramp(t: f32, deflect: f32, ret: f32) -> f32 {
 mod tests {
     use super::*;
 
-    /// A hit from the left (the push toward -y, yaw byte 191) on a view
-    /// at yaw 0 rolls it right and does not pitch it.
+    /// The push toward -y is yaw byte 191.
     #[test]
     fn a_side_hit_rolls_the_view() {
         let mut d = DamageKick::default();
@@ -278,8 +259,7 @@ mod tests {
         assert_eq!((d.pitch, d.roll), (-5.0, 0.0));
     }
 
-    /// A plain landing of 8 dips the eye 8 at 150 ms and the gun 2, back
-    /// by 450; a hurt one from 200 units dips 28 capped to 24.
+    /// The eye is back by 450 ms; a fall of 200 units would dip 28, capped to 24.
     #[test]
     fn the_landing_dips() {
         let mut k = Cod4Kick::default();
