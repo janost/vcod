@@ -48,14 +48,9 @@ in 1.5 (`CoDMP15.exe` `0x40f210`), 3 in UO (`CoDUOMP.exe` `0x40fb80`)
 (VERIFIED, the `push` before each `demos/%s.dm_%d` format). Each retail
 client reads only its own.
 
-vcod writes `demos/` under the server's `fs_game` directory, else under
-the player's mod directory, else under the base directory its config sits
-in, and reads from the same list. Its `demo` plays all three: a bare name
-takes the first of `.dm_1`, `.dm_2`, `.dm_3` that exists, and the number
-picks the protocol the file is parsed under. A `record` or `demo` name
-that is rooted, names a drive or holds `..` reaches no file:
-`record` prints `ERROR: couldn't open.`, `demo` finds nothing. vcod's
-CoD2 and CoD4 `record` and `demo` refuse the same.
+vcod's `demo` plays all three: a bare name takes the first of `.dm_1`,
+`.dm_2`, `.dm_3` that exists. A `record` or `demo` name that is rooted, names
+a drive or holds `..` reaches no file.
 
 ## 2. The file
 
@@ -116,14 +111,6 @@ table as it stands, every `d` already applied. UO sizes the buffer 32768
 and writes a vehicle (`eType` 12) baseline through its vehicle field
 table (VERIFIED, `CoDUOMP.exe` `0x40fb80`); 1.5's is 1.1's (VERIFIED,
 `CoDMP15.exe` `0x40f210`).
-
-vcod builds it with `gamestate::write` and the trailing `svc_EOF`. Its ops
-are byte for byte the retail server's gamestate past that message's
-leading empty `svc_serverCommand` (VERIFIED, the committed
-`gamestate.bin` in `demo.rs`'s test). The client holds a baseline's
-`eFlags` in 1.1's layout, so `gamestate_message` maps it back through the
-protocol's `eflags_from_v1` first: UO's `hide()` bit goes out as 0x80, as
-the server sent it (`demo.rs`'s `a_uo_demo_writes_baseline_eflags_in_uo_layout`).
 
 ## 4. Waiting for a full frame
 
@@ -246,20 +233,8 @@ player off the snapshots: no prediction, the playerstate's events and
 damage feedback off the snapshot. vcod has no `EV_STEP_VIEW` smoothing
 online either.
 
-vcod reads through `play::demos::read_frame`: `NetClient::pump_demo` up
-to the first gamestate, nothing while the map loads, then
-`NetClient::pump_demo_primed` (the playback's one skipped frame, then a
-message a frame) until a snapshot seeds the clock, and in that frame and
-every later one while the newest snapshot is no later than the frame's
-time (`ServerClock::time_at`, one snapshot past the drawn time),
-breaking at a gamestate. Its frames are paced by `com_maxfps` (archived;
-"0" in vcod, "85" on retail) as `Com_Frame`'s are. The clock runs `ServerClock::update_demo`,
-which never adjusts, holds under `cl_freezeDemo` and steps 50 ms a frame
-under `timedemo` (`play::demos::TimeDemo` keeps the count for the whole
-demo). It answers no script menu, sends nothing, and on the demo's end
-prints the `timedemo` line, returns to the main menu and runs `nextdemo`.
-A key under 0x80 or `MOUSE1` with no menu, console or chat field up opens
-the main menu and clears `nextdemo`.
+vcod's `com_maxfps` defaults to "0" where retail's is "85", so its playback
+runs unpaced by default.
 
 ### The systeminfo and a missing map
 
@@ -343,11 +318,6 @@ and only when `UI_IS_FULLSCREEN` returns 0 (VERIFIED: `CoDMP15.exe`
 `CL_CGameRendering` for states 4 to 6, but not the line (VERIFIED, the
 second switch).
 
-vcod draws it in the online frame's live phase over the HUD and under
-the menus, none of them fullscreen (`Console::recording_line`,
-`Ui::fullscreen`), its size the bytes the
-`DemoWriter` has written.
-
 ## 9. Interchange with retail
 
 `cargo run -p vcod-common --example demo_dump -- <file.dm_N>` prints a
@@ -427,11 +397,6 @@ gate) for each patch:
 - The opening's plain ops match the server's gamestate past its leading
   commands, with `serverCommandSequence` the client's. UO's included,
   whose tank baselines go through the vehicle field table.
-- vcod's recorder, replayed on the same messages, writes `RetailDemo`'s
-  file byte for byte, and so did the live probe.
-- vcod's `demo` plays the file frame for frame as the capture parsed. Its
-  closing configstring table matches, it ends on the trailer and it sends
-  nothing.
 
 | Patch | File | Messages captured | Frames played |
 |---|---|---|---|
@@ -618,9 +583,8 @@ the same in all three unless a bullet says otherwise. vcod:
   screenshot's JPEG (VERIFIED). It prints nothing (VERIFIED).
 - INFERRED: 1.5 and UO run the same two functions; their addresses are
   not read.
-- vcod writes both as above (`screenshot::levelshot`, `savegame`), the map
-  named as the base name the client loaded; with no world it writes
-  nothing, where retail reads a null world.
+- With no world vcod's two commands write nothing, where retail reads a null
+  world.
 
 ### 10.2 Names
 
@@ -751,9 +715,8 @@ of `crates/common/tests/fixtures/net/demo.dm_1` (`cl_freezeDemo 1`) at
 - UO (`0x41391f`) takes `fabs(cl_avidemo)` in the step and runs
   `screenshot silent` for a positive count and `screenshotjpeg silent`
   (`0x593ddc`) for a negative one (VERIFIED).
-- vcod: the frame clock moves the step a frame, the demo and the
-  session reading it, and the next frame is written. A negative count on
-  1.1 and 1.5 steps the clock back on retail; vcod holds it at 1 ms.
+- A negative count on 1.1 and 1.5 steps the clock back on retail; vcod holds
+  it at 1 ms.
 - INFERRED (Q3's `ui_shared`): the 1.1 cgame's menu key handler queues
   `screenshot` (`0x300613c0`) on F12 while `developer` is set
   (`0x300451a8`). vcod has no such key.

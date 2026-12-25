@@ -153,15 +153,12 @@ show twice as bright full screen as windowed, up to the clamp.
 
 ## 4. What vcod does
 
-vcod's frame holds retail's framebuffer bytes. Every pass draws into an
-`Rgba8Unorm` scene target (`renderer::SCENE_FORMAT`). Textures upload as
-`Rgba8Unorm` and `Bc1`..`Bc3RgbaUnorm` with no sRGB decode, and vertex
-colours are raw bytes, so products, blends, fog and the clamp at 1.0 work
-in byte space as in retail's GL 1.x framebuffer. `gamma.wgsl` maps every
-frame onto the swapchain through retail's 256-entry table
-(`gamma::ramp(r_gamma, overbrightBits)`), indexed by the framebuffer byte,
-and linearises the result where the swapchain is sRGB. The display
-doubling happens once, at the end, as retail's hardware ramp does it:
+vcod's frame holds retail's framebuffer bytes: no texture is decoded from sRGB
+and the scene target is `Rgba8Unorm`, so products, blends, fog and the clamp
+at 1.0 work in byte space as in retail's GL 1.x framebuffer. `gamma.wgsl` maps
+every frame onto the swapchain through retail's 256-entry table
+(`gamma::ramp(r_gamma, overbrightBits)`). The display doubling happens once,
+at the end, as retail's hardware ramp does it:
 
 - `overbrightBits` 1 (full screen with device gamma,
   `gamma::overbright_bits`): the shifted ramp. Below gamma 1, framebuffer
@@ -238,14 +235,14 @@ Divergences:
 - `r_aaSamples` above 1 resolves MSAA to the 8-bit target. Retail ran
   without it; the default is retail's single sample
   (`cod11-client-perf.md` 4).
-- vcod's implicit vertex-lit world surfaces multiply the raw vertex colour
-  in both modes, as retail does. VERIFIED (the instructions), `CoDMP.exe`
-  0x4da376..0x4da399: the triangle soup loader (0x4dab70, strings
-  "Bad index in triangle soup surface" 0x54d4e8 and "First index is not
-  0 in triangle soup surface" 0x54d50c) hands each 44-byte draw vertex to
-  0x4da2e0 (call 0x4daca6), which copies its colour bytes (`+0x28..+0x2b`)
-  into the surface's colour array (`+0x3c`) unchanged; `0x4d9af0`'s one
-  caller is the lightmap page loop 0x4d9f30 (call 0x4d9f66).
+- Implicit vertex-lit world surfaces multiply the raw vertex colour in both
+  modes. VERIFIED (the instructions), `CoDMP.exe` 0x4da376..0x4da399: the
+  triangle soup loader (0x4dab70, strings "Bad index in triangle soup surface"
+  0x54d4e8 and "First index is not 0 in triangle soup surface" 0x54d50c) hands
+  each 44-byte draw vertex to 0x4da2e0 (call 0x4daca6), which copies its
+  colour bytes (`+0x28..+0x2b`) into the surface's colour array (`+0x3c`)
+  unchanged; `0x4d9af0`'s one caller is the lightmap page loop 0x4d9f30 (call
+  0x4d9f66).
 - The HUD scale comes from the material's first stage; a scripted material
   whose later stages use other gens draws with the first one's. The fx
   pass takes each stage's own gens (`cod11-shader-scripts.md` section 3).

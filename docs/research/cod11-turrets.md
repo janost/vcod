@@ -974,11 +974,6 @@ offsets one word down: the `+0x1a0` word is `parent` (cod11-combat.md
 11.1's `fire_grenade`) and the client word the lookat trigger
 `G_CheckForPreventFriendlyFire` stores (cod11-gsc-object-model.md).
 
-vcod: a gunner's disconnect drops his turret's owner and busy byte
-(`ScriptRuntime::client_disconnect`), and `GameHost::free_ground_refs` runs the
-`groundEntityNum` part on every protocol, and `Missiles::free_owner_refs`
-the missile `r.ownerNum` and `parent` part (cod11-combat.md 13.7).
-
 VERIFIED: `StopFollowing` (0x46b8c) clears `eFlags` 0xC000, `viewlocked`,
 `viewlocked_entNum` and `gunfx` on a spectator's playerstate. INFERRED: a
 spectator following a gunner inherits those fields through the follow copy
@@ -2480,19 +2475,11 @@ the gunner's own `--save-turret` file discarded. `play::replay`'s
 `a_followed_1_5_gunner_sees_down_the_gun` replays it through
 `turret::v15_eye`.
 
-vcod: `turret::v15_eye` on protocol 6, the gun turned by the same clamp in
-the entity pass (`entities.rs`, as UO's), the eye at `tag_player`, the
-damage kick on top (`TurretEye::kicks`), the jitter on `viewlocked` 2 off
-the gun's `vertViewJitter`/`horizViewJitter`, and the held or jittered
-view handed to the cmd (`TurretEye::snap`). vcod-server sends the arcs on
-protocol 6 and 22 from a gun's first aim (`TurretRecord::aimed`).
 VERIFIED, disassembly 1.5 0x3001c2b0..0x3001c55c: the controller reads
-`eFlags` (0x3020af94), `viewlocked_entNum` (0x3020b28c) and 0x3020af10
-twice each and never `viewlocked` (0x3020b288). vcod's entity pass picks
-the ridden gun on 1.5 without the `viewlocked` test too
-(`turret::ridden`'s `any_lock`), so a mounted frame with `viewlocked` 0
-turns the gun by the unheld view's clamp, where the eye (0x300348c0) is
-not the gun's.
+`eFlags` (0x3020af94), `viewlocked_entNum` (0x3020b28c) and 0x3020af10 twice
+each and never `viewlocked` (0x3020b288). So a mounted frame with `viewlocked`
+0 turns the gun by the unheld view's clamp, where the eye (0x300348c0) is not
+the gun's.
 
 UO's manned aim is the same clamp. VERIFIED decompile, `game.mp.uo.i386.so`
 0x6b950 (called first from the fire tick 0x6bb49, which

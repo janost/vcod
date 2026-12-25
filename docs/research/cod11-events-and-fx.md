@@ -247,15 +247,9 @@ to: it prints `Event %s just for client %i was sent to other clients`
 when an entity carries one with another `clientNum` (the paragraph after
 "Others worth knowing" below; `cod11-demos.md` 9.4).
 
-vcod: `ClientSim::body_ring` is the entity's ring and `body_mark` the
-mark, fed by `write_entity` (each cmd, `SetClientOrigin`, the end frame's
-`commit_pose`) through the 1.1 numbering the wire maps later, so one list
-serves all three builds. A spawn keeps the ring and zeroes the mark.
-Writing the playerstate's ring onto the body made retail 1.1's
-`CoDMP.exe` log the line 48 times over a 40 s demo of three bots
-(VERIFIED, `tools/cod1_retail_demo.sh`); with the copy, a rerun logged
-none (VERIFIED, the same script). Test:
-`spectate::tests::a_body_never_carries_the_playerstate_only_events`.
+Trap: a body that carries the playerstate's own ring makes retail 1.1's
+`CoDMP.exe` log the line 48 times over a 40 s demo of three bots, and none
+with the copy (VERIFIED, `tools/cod1_retail_demo.sh`).
 
 #### 2.1.1 The body's `eventParm`
 
@@ -311,17 +305,9 @@ the cgame's own copy of this function; the player (0x30028210) and corpse
 wire it changes only the delta's bytes and what a demo holds (INFERRED,
 from the reads listed).
 
-vcod: `ClientSim::body_parm` and `parm_mark`, stepped by `write_entity`
-ahead of the copy; a spawn clears both. `body_mark`, `parm_mark` and
-`EventRing::count` run past the wire's 8 bits as retail's ints do: a
-script's `playSound` loop on a player can put 256 events on the ring
-inside one frame, between two copies, and 8-bit marks then read the
-ring as caught up. A 40 s `tools/cod1_retail_demo.sh` recording of three
-bots carries five non-zero bot `eventParm`s, each an `EV_PAIN` percent in
-the newest slot, as the captures above do, and retail 1.1 plays it with
-no event-leak line and the same warnings as before (VERIFIED, the
-script). Tests: `spectate::tests::a_body_carries_one_event_parm_per_copy`,
-`spectate::tests::a_body_copies_past_256_events_between_copies`.
+Trap: the marks and the count run past the wire's 8 bits, as retail's ints do.
+A script's `playSound` loop on a player can put 256 events on the ring between
+two copies, and 8-bit marks then read the ring as caught up.
 
 Per event, source (`game.mp.i386.so`) and consumer (`cgame_mp_x86.dll`):
 
@@ -518,9 +504,7 @@ against zero at 0x5b1c1: the error is the arm a zero-length vector takes.
 VERIFIED: nothing in the function writes `svFlags`. INFERRED: the event is
 sent by PVS like any bare temp entity.
 
-vcod plays both in `fx::registry` off configstring `780 + parm`
-(`CS_EFFECTS`), on syscall `0xe3`'s up axis or `0xe4`'s along the byte dir
-(`efx-grammar.md` R11). `EV_PLAY_FX_ON_TAG` is "`playFxOnTag`" below.
+`EV_PLAY_FX_ON_TAG` is "`playFxOnTag`" below.
 
 VERIFIED: the id is `G_EffectIndex`'s (0x65fa4), which `loadFx` (0x5ef88)
 returns unchanged: the scan runs `i` from 1 while `i < 0x40`, compares
@@ -547,9 +531,6 @@ configstring number.
   with `effect "fx/smoke/chimneysmoke.efx" not precached`. INFERRED: the
   first `Scr_Error` ends the call, so the 0x77980 message is never seen.
 
-vcod: `GameHost::initializing`, set around `ScriptRuntime::start_bootstrap`,
-and `Allocators::effect_index`'s `strcasecmp` scan; the probe's A/B is
-`probe_loadfx_wait_matches_retail` in `crates/server/tests/semantics_ents.rs`.
 The other precache builtins' "before any wait" errors (strings at
 0x77580..0x77740) are in `cod11-gsc-language.md` 9, "Precache builtins".
 
@@ -609,9 +590,6 @@ The client half is `CG_AddCEntity` case 10 (the `eType` switch in cgame
   `"CG_PlayFx called with invalid effect id %i"` print. A non-zero
   `origin2` plays through syscall `0xe4` with it as the direction, a zero
   one through `0xe3` (`efx-grammar.md` R11 has the axes).
-
-vcod: `crates/server/src/game/builtins/fx.rs` `play_looped_fx` and
-`wire.rs`'s `Kind::Fx`; the client's `crates/client/src/fx/looped.rs`.
 
 ### `playFxOnTag`
 
@@ -701,15 +679,7 @@ arguments, not an entity method:
   so a spectator who never drew a view weapon sees cases only within 100
   units of the world origin.
 
-vcod plays it through `fx::registry::Resolved::OnTag`:
-`entities::EntityScene::tag_pose` reads the tag off the entity as it was
-drawn this frame, bone matched without regard to case as the server's tag
-check does, and `FxSystem::spawn_on_tag` plays the effect on that axis
-(`SpawnAt::Oriented`), its `relative` elements bolted to the tag and
-re-posed every frame (`FxSystem::tag_bolts`, `set_tag_bolts`). A delayed
-element, and a delayed `FxRunner`'s effect, waits in the tag's frame and
-is posed on the tag as it stands the frame it falls due (`Particle::repose`,
-`Chain::repose`); with the tag gone it spawns nothing. Where it differs:
+vcod differs from retail here:
 
 - A plain model (`script_model`, item, missile) is posed in its bind
   pose, which is how vcod draws it.
@@ -982,13 +952,9 @@ server-side, and adds its own `projExplosionEffect` on top for
   `-corpseblast.bin`, `-panzer.bin` and `-panzer-wall.bin`: each carries
   one missile whose ring holds an explode, and no temp entity carries a
   second.
-- vcod: `play::replay::each_retail_explode_plays_one_effect` runs those
-  captures through the event drain and the resolver, one explode played and
-  one effect resolved per missile; `play::loopback::each_thrown_frag_explodes_once`
-  throws two frags on vcod-server through the client's input and drain and
-  plays two explodes. A frag flash that reads too bright and white is not a
-  doubled effect; see the flash's shape and fade in `efx-grammar.md` R4, "`nonUniformScale` and `size2`, in detail" and "A
-  sprite's vertex colour".
+- Trap: a frag flash that reads too bright and white is not a doubled effect;
+  see its shape and fade in `efx-grammar.md` R4, "`nonUniformScale` and
+  `size2`, in detail" and "A sprite's vertex colour".
 
 `CG_BulletHitWall` @ `0x30039640` picks the small pair of handle tables
 (`bullet_small_normal`, `bullet_small_reflect`) when the event is 173 and the
@@ -1097,11 +1063,6 @@ The name is vcod's; the cgame prints none for it. It takes the entity's
   every axis, so the effect's `size` scales it to about 0.9 units (pistol)
   and 1.5 units (rifle) half-length.
 
-vcod: `fx::registry::eject_brass` resolves the effect onto the posed
-`tag_brass` (the viewmodel's for the ridden body, the held weapon's on
-every drawn player), `fx::sim` flies it, and `cg_brass 0` resolves
-nothing. Not modelled: the `eType` test, which no event vcod sees fails.
-
 ---
 
 ## 6. How tracers are triggered
@@ -1155,10 +1116,6 @@ follow-spectator never sees the followed player's. vcod applies the same test
 (`fx::registry::view_body`). The test never suppresses a 175/176: those reach only the victim's
 `ps.clientNum` (section 2), and INFERRED, the shooter of the round is never the
 player it hit, since a bullet trace skips its own shooter.
-
-vcod draws tracers off `EV_BULLET_HIT_*`: `es.otherEntityNum` is the
-shooter, the streak runs from that entity's muzzle to `es.pos.trBase`, gated
-on a tracer-chance roll (`fx::registry`; the start point is below).
 
 ### Where a round starts: `CG_CalcMuzzlePoint`
 
@@ -1238,20 +1195,10 @@ client-traced vehicle and turret rounds start at their gun's tag
 starts at the `trBase` the server sent, which is the server's muzzle
 point (case 0x30023172, with no view-body test).
 
-vcod: `fx::registry::shot_origin` starts the tracer and the whizby at the
-shooter's posed `tag_flash` (`entities::BuiltScene::muzzles`, the gun's
-own for a turret), else at `fx::registry::muzzle_fallback` for a drawn
-player body without one (`BuiltScene::shot_fallbacks`); a body without
-the tag plays no flash. A player the frame did not draw but whose body
-vcod has posed before (his `EntityAnim`, kept as long as retail's DObj)
-gets `entities::stale_shot_points`: his last drawn `tag_flash` in his
-current frame, his stance point without one, or the last world point
-while he is out of the snapshot, which UO skips. For the ridden body vcod keys the viewmodel's
-`tag_flash` instead of the eye-and-lean point: the whizby needs the
-listener 64 units past the start along the shot (`cues::WHIZBY_MARGIN`),
-and the listener is the view itself, so neither point ever whizzes
-(INFERRED, off the margin test), UO's bipod step included. The fire sound plays on the entity,
-not the tag (not modelled).
+vcod differs for the ridden body: it takes the viewmodel's `tag_flash`, not
+the eye-and-lean point. The whizby needs the listener 64 units past the start
+along the shot and the listener is the view itself, so neither point ever
+whizzes (INFERRED, off the margin test), UO's bipod step included.
 
 ---
 
@@ -1413,10 +1360,10 @@ mark. Addresses are `cgame_mp_x86.dll` 1.1 unless they say `CoDMP.exe`.
   syscall 0x40.
 - VERIFIED: `CG_PlayerShadow` 0x30027630 is the cgame's one other
   caller (0x3002778d); section 9.7.
-- vcod (`marks::Mark::rgba_at`, `mark_pass`): the faded alpha reaches the
-  screen through the mark shader's `alphaGen vertex`, which its `rgbGen
-  vertex` implies (cod11-shader-scripts.md section 3). A parse that misses
-  that leaves a scripted mark opaque until it is freed.
+- Trap: the faded alpha reaches the screen through the mark shader's `alphaGen
+  vertex`, which its `rgbGen vertex` implies (cod11-shader-scripts.md section
+  3). A parse that misses that leaves a scripted mark opaque until it is
+  freed.
 
 ### 9.4 `R_MarkFragments` (`CoDMP.exe` 0x4e8db0)
 
@@ -1623,13 +1570,8 @@ The order of the mark runs among themselves (`renderer::mark_pass`,
   `blendFunc GL_ZERO GL_ONE_MINUS_SRC_COLOR`, `rgbGen exactVertex`. The
   grey level darkens the ground by the image times that level.
 
-vcod: `crates/client/src/blob_shadow.rs` runs the trace and the fade per
-drawn player (`entities::BuiltScene::shadow_casters`) through
-`CollisionWorld::world_point_trace`, inline model 0 alone: no submodel,
-world copy, model instance or static model, so a player on a door or a
-vehicle casts his blob on the ground under it. The marks go into the frame's mark list ahead of the pooled marks.
-INFERRED from `CG_DrawActiveFrame`'s Q3 order: the packet entities, and so
-the shadows, are added before `CG_AddMarks`.
+INFERRED from `CG_DrawActiveFrame`'s Q3 order: the packet entities, and so the
+shadows, are added before `CG_AddMarks`.
 
 ### 9.8 `map_restart`: `CG_MapRestart` (0x3002ca60)
 
@@ -1759,36 +1701,6 @@ quakes (0x3020cff4, 0x24 dwords) and 0x3020948c..0x30209494; then it
 sets `cg_weaponSelect` to the playerstate's weapon, `cl_stance` 0 and
 `cl_run` 1. It leaves the damage flash's end (0x3020c9e0) alone.
 
-vcod's client runs its part on `n` and `B` (`play::join::is_map_restart`):
-`FxSystem::clear` (live particles, lights and pending decals),
-`Renderer::clear_marks`, `AudioSystem::stop_all`, the ambient from CS 3 and
-the script menu rearm. The cvar resets go to the
-`v` cvars (`ClientCvars::on_map_restart`: the scoreboard's objective text
-empties), `cl_run` and the input's stance, which stands. The HUD
-(`Hud::on_map_restart`) drops the centre print, the complaint, the vote
-lines (`Vote::on_map_restart`), a held scoreboard, the weapon strip's
-scales and clock, the hit icons and the flash. The view, the input and
-the HUD forget the spawn count (`OnlineView::map_restart`,
-`PlayInput::map_restart`, `Hud::spawn`), so the next snapshot runs the
-respawn reset, as `cg.mapRestart` does on retail. vcod has no local
-entities and no third person view; `fx::flame` keeps its chunks, as UO's
-does. The cursor hint draws straight off the playerstate in vcod, with
-no fade to clear. The menus close as each build's `CG_MapRestart` closes
-them (`play::join::RestartCloses`, `Ui::map_restart`): 1.1's `n` closes
-the script popup twice with its responses dropped, then sends three Escs
-unless the UI's active type is `UIMENU_MAIN`; 1.5's `B` does the same with
-a fullscreen menu as the guard, and its `n` closes nothing; UO's `B` sends
-two sets of Escs, its `n` one. The clock re-pegs at the end of the next
-frame (`ServerClock::map_restart`) unless the newest snapshot is
-`SNAPFLAG_NOT_ACTIVE`. vcod runs a server command when its packet
-arrives, which is up to a snapshot sooner than the cgame reaches it, so
-the re-peg lands on a snapshot one interval older than retail's might.
-INFERRED (vcod's own command timing; the restart's other effects share
-it).
-
-vcod's respawn reset runs on a new `(clientNum, stats[5])`, the first
-snapshot of a gamestate and the first after a restart: the selection,
-`cl_run` and the stance (`PlayInput::sync`), the recoil and the quakes
-(`OnlineView::track_spawn`), the hit icons and the gun's sway, tilt,
-movement and damage kick (`Hud::track_spawn`, `GunAim::respawn`), and
-the weapon name's stamp (`WeaponNameFade`).
+vcod runs a server command when its packet arrives, up to a snapshot sooner
+than the cgame reaches it, so its re-peg can land on a snapshot one interval
+older than retail's (INFERRED, vcod's own command timing).

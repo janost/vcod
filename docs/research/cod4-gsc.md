@@ -2209,12 +2209,11 @@ collide parts the car take.
 
 #### 3.6.5 The box collider, as ported
 
-I ported 1.7's box (class 1) collider against the world into
-`ode::collide::boxes`, P3a of the world 0/1 port. Addresses are
-`iw3mp.exe`'s (3.6), read with `objdump` and decompiled. The triangle
-test is ODE 0.5's box against a triangle list (`collision_trimesh_box.cpp`)
-as IW rebuilt it; that 0x5b1620 and its callees are that file's is
-INFERRED (their shape against the upstream source).
+`ode::collide::boxes` is 1.7's box (class 1) collider against the world.
+Addresses are `iw3mp.exe`'s (3.6), read with `objdump` and decompiled. The
+triangle test is ODE 0.5's box against a triangle list
+(`collision_trimesh_box.cpp`) as IW rebuilt it; that 0x5b1620 and its callees
+are that file's is INFERRED (their shape against the upstream source).
 
 The arm (0x5a8237), `BoxGeom`:
 
@@ -2369,12 +2368,11 @@ without the narrow pass, the edge arm or either triangle face arm.
 
 #### 3.6.6 The cylinder geom collider and the transform, as ported
 
-I ported IW's collider for a class 13 geom, a `physGeoms` cylinder, into
-`ode::collide::cylinder` and ODE 0.5's geom transform collide (class 6)
-into `ode::collide::transform`: P3c of the world 0/1 port. Addresses are
-`iw3mp.exe`'s (3.6), read with `objdump`; every function stores where
-the binary writes a DWORD and keeps the x87's 53 bits between
-(`cod4-player-anims.md` 10.4). The context and the walk's box are
+`ode::collide::cylinder` is IW's collider for a class 13 geom, a `physGeoms`
+cylinder, and `ode::collide::transform` ODE 0.5's geom transform collide
+(class 6). Addresses are `iw3mp.exe`'s (3.6), read with `objdump`; every
+function stores where the binary writes a DWORD and keeps the x87's 53 bits
+between (`cod4-player-anims.md` 10.4). The context and the walk's box are
 3.6.1's.
 
 The transform:
@@ -3171,14 +3169,8 @@ Kept out, with no take and no stock data reaching them:
 - That fits a child thread per call (`AllocChildThread` on every script
   call; `Scr_KillThread` on return drops the endons registered on it).
   INFERRED.
-- vcod: `VmProfile::COD4.endons_end_with_call`
-  (`VmProfile::endons_end_with_call`). An endon records the depth of the call
-  that ran it; a return drops its call's; a notify of one at depth `d > 1`
-  truncates the parked thread to its caller, pushes `undefined` and makes
-  it runnable; one in the thread's own body still ends the thread. A
-  thread mid-step under a nested spawn's notify is still ended whole. CoD1
-  and CoD2 keep thread-wide endons. Gate:
-  `vm::sched::tests::cod4_endons_end_with_their_call`.
+- CoD1's and CoD2's endons stay thread-wide
+  (`VmProfile::endons_end_with_call`).
 - Trap if reverted: `hardpointItemWaiter` died once an airstrike was
   called (`selectAirstrikeLocation`'s `self endon("stop_location_selection")`
   stayed on the waiter, and `finishAirstrikeUsage` notified it 50 ms
@@ -3602,13 +3594,6 @@ VERIFIED (the instructions) where no label says otherwise:
   (`play-1.7-walk.txt` 46800, above); a spectator floating or in the team
   menu reads 4 with `otherFlags` 0 or 8 (`play-1.7-spec.txt` and every
   probe before its team). VERIFIED live.
-- vcod-server writes the same: 4 at `connect`, `begin`, a spectator spawn
-  and each free spectator's think; the copy in `watch` and the killcam;
-  5 at the intermission's end frame. The damage soak's spectators at
-  `pm_type` 0 are in their killcams, as retail's are. VERIFIED (a
-  `SOAK_REPORT` run, ours). The client predicts and draws the native HUD
-  off `otherFlags` 2 and `clientNum`, not `pm_type` (`play::cod4::cmd`).
-  INFERRED (the code).
 
 ### 7.6 Open
 
@@ -4617,12 +4602,9 @@ part a sedan loses, spawns a `script_origin` at `getTagOrigin(tag)` and
   window's `tag_glass_left_front`. VERIFIED (the zone's xmodels,
   `vcod-cod4`'s `bone_dump`). So retail finds every tag the script asks
   for. INFERRED (not shot on retail).
-- vcod reads a CoD4 parent's tag off the zones' bind-pose bone, the
-  body's first, then each attached model's placed on the body tag it hangs
-  on (`link::cod4_model_tag`). VERIFIED (`cod4::destructible_tests`, which
-  breaks mp_backlot's sedans with the gsc `radiusDamage`). Trap: the pk3
-  rigs hold no CoD4 model, so a lookup there fails every tagged `linkTo`
-  on a CoD4 script model.
+- Trap: the pk3 rigs hold no CoD4 model, so a tag lookup there fails every
+  tagged `linkTo` on a CoD4 script model; the zones' bind-pose bones have to
+  serve it.
 - vcod's CoD4 rounds and blasts also damage entities a script opened to
   damage (`setCanDamage`, `GameHost::script_takedamage`), so a player's
   fire breaks cars and barrels as a script's `radiusDamage` does
@@ -4659,17 +4641,10 @@ and 'string'` and `cannot cast undefined to bool` flood. VERIFIED (the
 regression tests below fail with exactly those three without the copy).
 
 vcod copies at the write, with a flag for the count (`Heap::share`,
-`Heap::own`): an array stored into a variable, field, element, argument or
-a `waittill`'s bound locals is flagged, and the `EnsureArray*` and
-`OwnLocal` ops that resolve an index write's target copy a flagged array
-and store the copy back. The flag stays until a sweep between frames
-counts each array's holders (`Heap::collect`, cod2-gsc-diff.md 3.7) and
-clears it on an array one place holds; until then it costs a copy retail
-would skip and no script can see. A write through `game` itself
-(`game["k"] = v` after `g = game`) still reaches `g`. INFERRED
-(unmeasured on retail). Gates: `semantics_ab`'s `probe_array_copy`,
-`cod4::disconnect_tests::an_autoassigned_player_beside_bots_times_out_without_script_errors`
-and its `disconnects_` twin (`COD4_DIR`).
+`Heap::own`): the flag stays until a sweep between frames finds the array in
+one place, and until then it costs a copy retail would skip and no script can
+see. A write through `game` itself (`game["k"] = v` after `g = game`) still
+reaches `g`. INFERRED (unmeasured on retail).
 
 ## 11. A freed player in a script array
 

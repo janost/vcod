@@ -24,10 +24,6 @@ syntax is Q3's `{ keyword args ... { stage } }`. CoD-specific placements:
   `uo/pakuo01.pk3 : scripts/gmi_sky.shader` (VERIFIED: the
   `textures/skies/noville` block read out of that archive).
 
-vcod parses every script entry into `ShaderLib` at load
-(`shader.rs` `ShaderLib::load`, once per search path through
-`asset_source::load`). An unused block costs only memory.
-
 The renderer never reads a `Shader`: `ShaderLib::materials` compiles each
 block into the game-neutral `material::Material` (`Material::from_shader`),
 which resolves the sort (section 5), the polygon offset, the dlight draw
@@ -340,14 +336,6 @@ The dlight pass in detail, all CoDMP.exe 1.1:
   is still 0; `alphaGen identity` stores 0 (0x4f9009). INFERRED: so every
   stock fx stage, all `rgbGen vertex` or `exactVertex`, takes the sprite's
   vertex alpha, as Q3's parser does.
-- vcod: the shared parse applies the rule (`shader::apply_gen`,
-  `vertex_alpha_unless_set`), so the world's, the marks' and the fx
-  pass's stages agree. An `alphaGen identity` before the rgbGen is
-  overridden, one after it stays, and `const` or `wave` either side
-  stays. The entity and viewmodel passes read no vertex colour, the static
-  props' stage path draws with `vs_prop`'s alpha 1, the cloud dome's
-  vertices are white and the HUD draws no script stages, so the rule
-  changes none of them.
 - VERIFIED, the stock 1.1, 1.5 and UO `scripts/`, `fxshaders/` and
   `shadertypes/` blocks parsed with and without the rule: no stock stage
   writes `alphaGen identity` after a vertex rgbGen, so 0x4ffa60's
@@ -375,12 +363,8 @@ The dlight pass in detail, all CoDMP.exe 1.1:
   `CG_AddMarks` (events-and-fx 9.3): their alpha fade draws (without the
   rule they stay opaque to the end of their life), and so does the
   corona's `zfadeout` ramp (`flareShader`, section 8).
-- vcod, the fx pass (`renderer::fx_stage_draw`, `fx.wgsl`): a stage draws
-  straight alpha, additive onto `GL_ONE` (the texture's alpha read only
-  under `GL_SRC_ALPHA GL_ONE`), `GL_ONE GL_ONE_MINUS_SRC_COLOR`
-  (`fs_screen`) or unblended with depth written, and a `nofog` material
-  is never fogged. vcod ignores the stage flag 4 that 0x4fbc6b also
-  tests, as the world's `STAGE_FLAG_NOFOG` does.
+- vcod ignores the stage flag 4 that 0x4fbc6b also tests, as the world's
+  `STAGE_FLAG_NOFOG` does.
 - VERIFIED, string search of the stock 1.1, 1.5 and UO paks' `scripts/`
   and `fxshaders/` blocks against the `.efx` `shaders` lists and
   `fx::flame`'s names: the fx materials whose draw depends on those
@@ -439,21 +423,9 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   frame picks `fistp(shaderTime (0x197ff98) * fps * 1024) >> 10`, at
   least 0, modulo the frame count (or held on the last frame when byte
   `+0xc6` is set).
-- vcod: `renderer::fx_stage_draws` lists a material's base stages and
-  `set_fx_quads` writes each run's quads once per stage, the stages back
-  to back, each with the stage's image (the anim frame at the frame's
-  shader time), blend, `alphaFunc` (`FX_VERT_ALPHA_*`), bundle 0's wrap
-  (repeat unless `clamp`, so `jh_animfire`'s `tcMod scale -1 1` mirrors;
-  a material without a script stays clamped) and bundle 0's tcMods
-  folded on the CPU (`bundle_affine`; `turb` is not drawn); the
-  colour is the stage's gens over the sprite's colour
-  (`fx_stage_rgba`), an alphaGen identity under `rgbGen vertex` or
-  `exactVertex` taking the vertex alpha as the parser rule gives it. An
-  unblended stage (`FxBlend::Opaque`) writes depth. A stage whose bundle 0
-  is not an image file (`$whiteimage`, `$lightmap`) draws nothing, and
-  bundle 1 is never drawn. Blended stages keep `LessEqual` with no depth
-  write: no stock effect stage has `depthFunc` or a blended `depthWrite`.
-  The quad buffers hold `MAX_FX_DRAWN`, twice the sim's quad cap.
+- No stock effect stage has `depthFunc` or a blended `depthWrite`.
+  `jh_animfire`'s `tcMod scale -1 1` mirrors, so bundle 0 repeats unless
+  `clamp`.
 - VERIFIED, string search of the 1.1, 1.5 and UO paks' `.efx` materials,
   what the stage loop draws beyond a first-image-stage-only pass: the second stage
   draws on `gfx/effects/smoke/roller` and `smoke_bck` (two blended
@@ -542,42 +514,13 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   here fills. The default iterators give it the dlight pass instead
   (3.1.3), as vcod does.
 
-vcod: the parser keeps `perLight` stages apart (`Shader::per_light`) and
-`Shader::dlight_draw` (`shader.rs`) picks what the pass draws per
-material: the `perLight` stages, the copy (after the collapse of the
-lightmap-then-`filter` pair), or `dlightshader`, or nothing for sky,
-`nodlight` and a sort past opaque with neither of the first two (3.1.3).
-The renderer gives a script-less
-surface the copy (texture times the dlight image, rgbGen identity; the
-masked overlays alpha-tested at 128) or, vertex-lit, `dlightshader`.
-Per frame, each scene light (the cgame's lights, then the fx `Light`
-blocks, at most 32, as the entity pick sees them; 3.1.4) gathers the
-visible soups whose bounds it reaches by the cube test of 0x4b59f0,
-moved brush models with the light carried into their frame, and draws
-the material's dlight stages over them right after each batch's own
-stages (3.1.2)
-(`vs_dlight`/`fs_dlight` in `shader.wgsl`, `crates/client/src/dlight.rs`).
-The vertex shader projects as 0x4ff690 does on the soup's load-time s
-axis (`dlight::soup_s_axes`, a second vertex buffer), and the fragment
-shader drops what a culled triangle would have covered: an outcode bit
-interpolates to 1 only where all three vertices carry it. The pass
-writes no depth; positions are `@invariant` so `depthFunc equal`
-matches the base pass. A dlight stage whose shader is not `nofog` (the
-copy, a fogged material's `perLight` stages) fogs towards black, its
-colour times one minus the fog amount (`fs_dlight`); the blob is
-`dlightshader`'s own stage under its `nofog` (`dlight::stage_shaders`).
-Unlike RTCW-MP's `ProjectDlightTexture`, which draws unfogged and so adds
-a light's full brightness in fog. A `nextbundle`'s `blendFunc` is the
-bundle's texture environment (`TexEnv`; `fs_stage` adds or decals by the
-flags), never the stage's blend, or terrain.shader's trench blocks draw
-`filter`.
+`Shader::dlight_draw` picks what the pass draws per material, and `dlight.rs`
+with `vs_dlight`/`fs_dlight` draws it; a light reaches a soup by the cube test
+of 0x4b59f0. RTCW-MP's `ProjectDlightTexture` differs: it draws unfogged and
+so adds a light's full brightness in fog.
 
-vcod: `TcGen::Environment` and `DepthFunc` in `shader.rs`. The env UV is
-computed in the vertex shader (`env_uv` in `shader.wgsl`,
-`dynamic_model.wgsl`, `viewmodel.wgsl`) with the eye and normal turned
-into the model's frame (the moved brush model's pose, the entity's axes,
-the viewmodel's motion transform; a world-baked static prop dots the
-reflection with its model's axes, section 8), before the bundle's tcMods.
+Trap: a `nextbundle`'s `blendFunc` is the bundle's texture environment, never
+the stage's blend, or terrain.shader's trench blocks draw `filter`.
 
 VERIFIED, string search of the 12 stock `maps/MP/*.bsp` against the stock
 script blocks: one map references a world block with an
@@ -650,12 +593,8 @@ on blended surfaces. All CoDMP.exe 1.1 unless named.
   0x50c9d0 or 0x50d460 by 0x16d8888), otherwise `dlightshader`'s stage
   (0x16c4e14, `+0x154`).
 
-vcod: `WorldGpu::dlight_runs` sorted by set, batch and light, and
-`Renderer::encode_world_items` draws a batch's runs after the last of its
-stage draws in its set (`emit_batch_dlights`). With `vc_shadows` on, the
-runs of the batches and the lights of the marks before its split wait for
-the shadow mask, which must not darken them (`emit_held_dlights`, a vcod
-extra).
+With `vc_shadows` on, vcod holds back the lights of the batches and marks
+before its split until after the shadow mask, which must not darken them.
 
 #### 3.1.3 Blended surfaces with a perLight stage
 
@@ -678,8 +617,6 @@ extra).
   GL_ONE`. One with neither draws no light; `dlightshader` never draws
   past sort 5.
 
-vcod: `Shader::dlight_draw`.
-
 #### 3.1.4 The light queue's order
 
 - VERIFIED (the instructions), `cgame_mp_x86.dll` 0x30033deb..0x30033e16:
@@ -696,9 +633,6 @@ vcod: `Shader::dlight_draw`.
   (vtable 0x559f64, `+0x10` 0x490600) queues its light (0x490625).
 - INFERRED: so the cgame's lights queue first and the efx lights after
   them, and the 32 cap of 0x4e9b00 drops efx lights first.
-
-vcod: `queued_scene_lights` (`renderer/dynamic.rs`), for the world, the
-marks and the model pick alike.
 
 #### 3.1.5 Marks
 
@@ -729,11 +663,6 @@ marks and the model pick alike.
   (its sort past 5.0, its 0x80 flag, 3.1.3), projected on the world axes.
   0x4ff690 overwrites the colours, so the light's stage draws at the
   light's colour and alpha 255, without the mark's fade.
-
-vcod: `MarkPass::draw_dlights` after each run's stages (after the
-`vc_shadows` mask for a run before it, 3.1.2), its lights picked by
-`dlight::touches`, on the world-axes light slots
-(`DlightPass::world_axes_offset`).
 
 #### 3.1.6 The light list branch and models
 
@@ -849,18 +778,10 @@ take a dynamic light. All CoDMP.exe 1.1.
   b, alpha 0xff. The clamp follows the identityLight scale, so with
   overbright on (identityLight 0.5) a wave of 1.5 draws 0.75 and only
   past 2 does it saturate.
-- vcod: `stage_params` clamps a table wave below at 0 only and the
-  stage shaders clamp `tint * identityLight` at 1 (`F_TINT_LIGHT`).
-  Clamping to 1 before the scale is the trap: 1.5 then draws 0.5.
-- vcod: the time is seconds since the client started, f64
-  (`material::ShaderClock`). Past 3840 s each term `rate * t` reads it less
-  a whole number of its own cycles (`ShaderClock::at_every`: 1 for scroll
-  and the table waves, 360 for rotate, 2 pi for turb and bulge, 256 for
-  noise, the frame count for animMap), so an uptime of days keeps every
-  phase where the f64 time puts it; under 3840 s every term reads the plain
-  f32 time. The shaders' own time terms (the CoD2 flap, the CoD4 flag, the
-  CoD2 scroll and objective pulse, the film grain's seed) read it wrapped
-  at 3840 s (`renderer::gpu_time`), a whole number of each of their cycles.
+- Trap: clamping a wave to 1 before the identityLight scale draws 0.5 for 1.5.
+- vcod keeps the time as an `f64` (`material::ShaderClock`) and past 3840 s
+  hands each term the time less a whole number of its own cycles, so an uptime
+  of days keeps every phase.
 
 ### The noise wave
 
@@ -886,10 +807,7 @@ take a dynamic light. All CoDMP.exe 1.1.
 - Census: UO `ba.shader` (pakuo01) `textures/ardennes/windows/firewindow`
   (`rgbgen wave noise 0.4 0.1 0 10`) and `firewindow1` (`0.4 0.05 0 12`);
   no 1.1 block.
-- vcod: `shader::noise_get4f` and `rgb_wave_value` (tables built at
-  compile time from the same LCG); `stage_params` leaves a noise glow out
-  of `STAGE_FLAG_TINT_LIGHT`. Elsewhere a noise wave holds its base where
-  retail errors.
+- On 1.1 and 1.5 a noise wave holds its base in vcod, where retail errors.
 
 ## 5. Sort tokens and the draw order
 
@@ -984,20 +902,12 @@ surfaces load, in the shader lump's first-use order, after the lightmap
 images; so shaders of one sort order by their texture's first load, then
 by lightmap page.
 
-vcod (`sorted_places`, `ImageNumbers`, `order_draws`, `merge_by_place`
-in `renderer/draw_list.rs`): at map load each batch (material x lightmap) is one
-shader, registered in batch order; image numbers go to white, the
-lightmap pages, then every stage's bundle images (animMap frames
-included) as each shader registers; `sorted_places` replays 0x4fb790
-over the batches' sorts and `Shader::sorting_stage` images. Each frame
-the world's draws, across the world and the moved brush models, order by
-that place with a batch's stages back to back in stage order, a moved
-model before the world on one shader. Still vcod's own: the props and
-the script-less overlays (`decal@`, `*_masked@`) keep sort 5 and sort
-after every other opaque; the UI's and the console's images, loaded
-before the map, are not numbered, so a world shader whose image reuses one
-of them sorts later than in retail; `collapse` covers only the
-lightmap-then-filter row of CollapseMultitexture's table.
+vcod's `sorted_places` replays this order at the map load. Three things are
+its own: the props and the script-less overlays (`decal@`, `*_masked@`) keep
+sort 5 and sort after every other opaque; images loaded before the map (the
+UI's, the console's) are not numbered, so a world shader that reuses one sorts
+later than in retail; and `collapse` covers only the lightmap-then-filter row
+of CollapseMultitexture's table.
 
 Entity surfaces (CoD1, `ShaderList`, `EntSkin::order` and `anchor`): the
 world's list stays past the load, and each entity or viewmodel skin
@@ -1123,24 +1033,15 @@ Four pieces of the corpus have no RTCW parser counterpart:
 - CoD sort names (§5).
 - `sunfile <map>` on sky blocks.
 
-vcod evaluates gates against a fixed low-spec profile: the six NV/ATI/cubemap
-extensions count absent (`CAPS_ABSENT`, `shader.rs`), GL_MAX_TEXTURE_UNITS_ARB
-is 2 (`TEXTURE_UNITS`: a stage draws two bundles, and `nextbundle` opens the
-second and last), `sys_cpuMHz >= N` is false and other cvars true. At 4
+vcod evaluates gates against a fixed low-spec profile, which keeps the stages
+the scripts carry for machines without the extensions: the six NV/ATI/cubemap
+extensions count absent (`CAPS_ABSENT`), GL_MAX_TEXTURE_UNITS_ARB is 2
+(`TEXTURE_UNITS`), `sys_cpuMHz >= N` is false and other cvars true. Trap: at 4
 units six three-bundle stages pass (`ash_embers`, `charred_embers`,
-`solidcharred_embers`, `sewercaustic` and mp_ship's two deck flags'
-`perLight` stage) and draw their third bundle's blend over the second's; at
-2 those surfaces take the two-unit stages the scripts carry for them, and the
-deck flags take `dlightshader`. No other stock stage differs between 2 and 4
-(diff of every parsed block, 1.1 and UO). The profile drops the
-hardware-specific stages and keeps the fallbacks, what retail did on machines
-without the extensions: the gated stages exist because the ungated fallback
-had to render the surface. A failed gate skips the stage body to its closing
-brace, so hw-path fields (register combiner setup and the like) are never
-parsed. Unit tests pin each rule (`shader.rs`, `eval_requires`). The profile
-is INFERRED from assets, not disassembled; retail's evaluation order is
-unread, but the kept and dropped stages on stock assets are deterministic
-under it and match the fallback shapes.
+`solidcharred_embers`, `sewercaustic` and mp_ship's two deck flags' `perLight`
+stage) and would draw their third bundle's blend over the second's. No other
+stock stage differs between 2 and 4 (every parsed block, 1.1 and UO). The
+profile is INFERRED from the assets; retail's evaluation order is unread.
 
 ## 8. What vcod leaves out, and what it draws past the grammar
 
@@ -1343,19 +1244,11 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   as world surfaces do; the deform reads the tess positions, which for
   a model are its own frame's (the entity's transform rides the GL
   modelview).
-- vcod: `Shader::deforms` keeps the records in script order, three at
-  most (`MAX_SHADER_DEFORMS`); `StageParams.deform` carries the drawable
-  ones with `deform_kinds` (retail's numbers) and `deform.wgsl`'s
-  `deform_vertex` runs them in order on the position and normal, in the
-  world pass, the dlight pass, the shadow cutouts, the entity pass and
-  the viewmodel. The entity pass deforms the posed model-space vertex
-  before the instance transform; the viewmodel's bones are view space,
-  so there the wave's `x + y + z` and the normal's noise read view-space
-  coordinates (no stock viewmodel skin deforms). The sprites stay
-  load-time encodings (world soups, props and entity models, not the
-  viewmodel) and hold their slot without a GPU record. Records run in script order on the normal the
-  previous one wrote, never one per kind in a fixed order on the
-  undeformed normal.
+- `deform.wgsl` runs the records. The viewmodel's bones are view space, so
+  there the wave's `x + y + z` and the normal's noise read view-space
+  coordinates; no stock viewmodel skin deforms. Trap: each record runs on the
+  normal the previous one wrote, in script order, never one per kind in a
+  fixed order.
 - Inert: syncNormal, projectionShadow, text0-7. None has a stock user.
 
 #### 8.1.1 Deforms on an entity
@@ -1375,13 +1268,6 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   (0x5139b4, 0x5139fc, 0x513a46) read 0x197ff98, so an entity's own
   clock moves them. Bulge (0x513ad1) reads the integer at 0x16d8a08,
   which only 0x4d6d98 writes, once a frame: no entity moves it.
-- vcod: an instance's `time_offset` (its material clock less the frame's,
-  `DynamicModelInstance::shader_time`; UO's vehicles set one,
-  `coduo-diff.md` 9) reaches `deform_vertex` as `dt`, and each record's
-  rate rides `StageParams::deform_ext`: the wave and flap phase, the
-  normal's noise time and the move's wave run `rate * dt` further; the
-  bulge does not. The world, the viewmodel and the world shadow cutouts
-  pass 0.
 - VERIFIED (the instructions), 0x514080 (autosprite): with the current
   entity (0x16d8e5c) not the world's (0x16c508c, 0x5140e1), the view's
   left and up (0x16d8b60, 0x16d8b6c) go through 0x514010, three dot
@@ -1395,15 +1281,8 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   entity's orientation, `+0x40` its non-normalized flag, `+0x1c` its
   first axis; so the quad faces the view in world space whatever the
   entity's turn, at the entity's scale.
-- vcod: an entity surface whose skin's material carries a sprite deform
-  uploads encoded in model space (`renderer::encode_entity_sprite`,
-  through `vcod_common::deform`'s encoders): autosprite's centre, stamp
-  corner and half-width (`tangent[0]`), its four vertices on the first
-  one's bones; autosprite2's end midpoints, axis (the normal) and signed
-  half end-length. `dynamic_model.wgsl` poses the centre, brings the
-  view's axes into the entity's frame through its axes and makes them
-  unit, steps out there, and the entity's axes carry the step back out,
-  scale included. The viewmodel uploads its surfaces as they are. No stock MP entity skin carries a sprite (8.2, "Entity models").
+- No stock MP entity skin carries a sprite (8.2, "Entity models"); vcod's
+  viewmodel would draw one undeformed.
 
 ### 8.2 Model skin scripts
 
@@ -1452,22 +1331,13 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   blend), its rgbGen word (stage `+0x664`) left 0, which the colour
   switch at 0x4ffa60 takes through its default case: identityLight's
   byte (0x16c55b4) in all four channels.
-- vcod: `props::skin_script` and `props::skin_type` cut at the first `.`
-  before either test; `skin_type` refuses a slash after the `@`.
-  `entity_material::load` draws `shader::default_shader` (the
-  `*default` image under `identityLighting`) for a typed skin whose
-  template is missing, has no stage, or names `$texturename` without the
-  skin's image, and so does a static prop (`prop_skin_draw`). For the
-  stageless template that departs from retail, which drops the game.
-  VERIFIED, census 2026-11-17 of every `shadertypes/**/*.stype` in the
-  stock paks (129 files in 1.1's `pak*.pk3`, 159 in 1.5's and UO's): each
-  has a stage, so only a mod's template can take that path. VERIFIED,
-  census (`a_typed_skin_retail_cannot_build_draws_the_default_shader`):
-  the 5171 typed skin slots of the 1012 stock 1.1 xmodels all build, so
-  no stock model draws it. Drawing the implicit skin there would be
-  wrong.
-  The default shader is kept on purpose: a mod's stageless template
-  draws instead of dropping the game.
+- For a stageless template vcod departs from retail on purpose: a typed skin
+  whose template has no stage draws `*default` (`shader::default_shader`),
+  where retail drops the game. VERIFIED, census 2026-11-17 of every
+  `shadertypes/**/*.stype` in the stock paks (129 files in 1.1's `pak*.pk3`,
+  159 in 1.5's and UO's): each has a stage, so only a mod's template can take
+  that path. VERIFIED, census: the 5171 typed skin slots of the 1012 stock 1.1
+  xmodels all build.
 - VERIFIED, census: 12 skins placed on stock MP maps have a `skins/` block:
   `light_sprite` (autosprite, additive), `lightbulb_on`, `ceilinglight1on`,
   `ind_lamp1_on`, `lantern_on`, `exteriorlamp2_on` (all `rgbGen
@@ -1476,11 +1346,6 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   `shipflag2_np` (flap, `lightingDiffuse`, alpha-tested),
   `yacht_int_floor` and `yacht_int_side` (`sort boathull`, `depthfunc
   always`).
-- vcod: prop batches whose skin has such a block draw through the stage
-  path (`prop_scripts` in `load_world`), slotted after the map's
-  materials and sorted like them. A `lightingDiffuse` stage there takes
-  the prop's baked grid colour (`F_LIT` in `stage_colour`, the same
-  rescale as `vs_prop`).
 
 #### Static props and `type@` templates
 
@@ -1525,26 +1390,10 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   `Wtallpinevert#0`, `bushfront`, `pinebranch`). INFERRED: retail reads
   the skin as stored and the `LT128` test keeps the leaves; nothing
   inverts the image.
-- vcod: `fs_prop` drops texels under alpha 0.5, which suits only a
-  template with one alpha-testing stage. A prop skin without a `skins/`
-  block draws by its template
-  (`renderer::prop_skin_draw`): more than one stage or a blend goes
-  through the stage path with `$texturename` bound to `skins/<skin>`
-  (`entity_material::bind_texture_name`); one `GE128` stage keeps the cut;
-  one `LT128` stage keeps it on the skin uploaded with its alpha inverted
-  after its mip levels are built (`world_load::flip_alpha`), whatever the
-  image's name; one opaque stage, or the implicit skin, has its image
-  alpha set to 255 at load, as the world types are. Through the cut alone
-  the staff car draws only the chrome and the glass blends draw as
-  cutouts. `assets::load_skin_image` returns the image as stored, so a
-  snapshot entity's `LT128` stage tests the stored alpha as retail does.
-  Before 2026-11-23 the load inverted every `foliage_masked@` and
-  `foliage_detail@` image but `treeshdw_*` by name (those three skin only
-  the never-drawn `shadow_tree_*` models), so UO's
-  `foliage_masked_cullnone@` props drew inside out (`bushfront.dds` on
-  the shrubs of mp_ponyri, mp_kursk and mp_kharkov; the fir cards of
-  mp_peaks' `o_us_nat_lumpobranches`), and so did an entity's `LT128`
-  foliage skin.
+- Trap: one alpha cut at 0.5 suits only a template with a single alpha-testing
+  stage. Through it the staff car draws only the chrome and the glass blends
+  draw as cutouts, and an `LT128` template needs the test turned round by its
+  template, not by the image's name.
 - VERIFIED, 0x505580 (`RB_SurfaceStaticModel( %s )`, string 0x5463e8):
   the uncached static-model surface copies its vertex positions
   (surface `+0x1c`), texture coordinates (`+0x14`) and, when the shader
@@ -1577,19 +1426,13 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   unscaled; 64 models are placed with a non-uniform `modelscale_vec`
   (mp_brecourt's hedgerows and others), none reflecting. So vcod's unit
   `model_axes` (below) differ from retail on no stock prop.
-- vcod: a skin whose script or template takes `tcGen environment`
-  (`Shader::reflects`) batches per placement (`props::Batch::model_axes`,
-  the model's left and up axes in the world), and that batch's copy of
-  the shader carries them (`Shader::model_axes`) into `StageParams`'
-  `vec*_s`/`vec*_t`, which `env_uv` dots the world reflection with.
-  Reflecting in the world's frame is wrong: the staff car stands at yaw
+- Trap: reflecting in the world's frame is wrong. The staff car stands at yaw
   93, so its side panels (model normal +/-y, world +/-x) seen straight on
-  would reflect `s` 0.5, the middle of `environmap_1day.jpg` (128x128,
-  luminance 254 there), where retail's reflect `s` 0 or 1, the tree line
-  (luminance 25 and 38). VERIFIED, asset: the body skin's alpha
-  averages 43 of 255 and sits near 64..100 on the panels, so the panels
-  take 25..40% of the map; the column bands of the map average 69, 168,
-  180, 104 and 51 left to right.
+  would reflect `s` 0.5, the bright middle of `environmap_1day.jpg`, where
+  retail's reflect `s` 0 or 1, the tree line. VERIFIED, asset: the body skin's
+  alpha averages 43 of 255 and sits near 64..100 on the panels, so the panels
+  take 25..40% of the map; the map (128x128) has column bands that average 69,
+  168, 180, 104 and 51 left to right.
 - VERIFIED, the rest of the template against the renderer: both stages
   `rgbGen lightingDiffuse` (gen 10), which 0x4ffa60 writes white under
   `GL_LIGHTING` on a map with lump-19 lights and the cache's lit bytes
@@ -1635,14 +1478,6 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   (`tcMod rotate 5000`, blended), the parachutes, `wallfire` (flap),
   `holophane_lamp*` (`green_corona`, autosprite), the lit lamp models and
   the flags listed above.
-- vcod: `entity_material::load` returns the `skins/` block before the
-  implicit skin for any skin without an `@`, for snapshot entities and the
-  viewmodel alike. A stage image a block names samples through a
-  clamp-to-edge sampler when its bundle is `clamp`. The entity and
-  viewmodel shaders run a block's wave, flap, bulge, move and normal
-  deforms ("Vertex deforms" above); an entity's autosprite and
-  autosprite2 face the view (8.1.1), the viewmodel's draw undeformed (no
-  stock MP entity or viewmodel carries one).
 
 ##### A model registered after the precache
 
@@ -1729,11 +1564,6 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   INFERRED (Q3's `RE_Shutdown(qfalse)` and `CL_StartHunkUsers` shape):
   the shaders and images go with it, and the new map registers every
   model skin again.
-- vcod: `EntityMaterials::clear` drops the entity materials at
-  `Renderer::unload_world`, and the viewmodel's skins resolve again at the
-  end of `load_world`, before the new map's first frame. Until then no
-  map is loaded and the viewmodel's draw is skipped (the skin count test
-  in `Renderer::upload_view_model`).
 
 ### 8.3 World shader types
 
@@ -1753,17 +1583,11 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
 - VERIFIED, asset: `textures/austria/doors/wood@chateau_exteriordoor.tga`
   (pak1, 256x512, 32-bit) carries alpha 255 on the six panes and 0 on the
   wood; `wood@chateau_extdoorborder.tga` is mostly 0.
-- vcod: `fs_main` drops texels under alpha 0.5, which would leave
-  mp_chateau's glazed doors only their panes. So the renderer sets a
-  script-less, non-overlay material's image alpha to 255 at load when its
-  world type draws opaque (no stage alpha-tests, the first does not blend;
-  `stype_draws_opaque`, `assets::force_opaque`), which also keeps it out of
-  the shadow cut.
-  The other alpha-tested types still cut through `fs_main`. VERIFIED, a
-  census of every stock `.bsp`'s script-less, non-overlay materials whose
-  image has alpha under 128: on the MP maps this turns
-  `wood@chateau_exteriordoor`, `wood@chateau_extdoorborder` and
-  mp_depot's `glass@window2a` opaque.
+- Trap: an alpha cut at 0.5 on these leaves mp_chateau's glazed doors only
+  their panes. VERIFIED, a census of every stock `.bsp`'s script-less,
+  non-overlay materials whose image has alpha under 128: on the MP maps the
+  world type draws `wood@chateau_exteriordoor`, `wood@chateau_extdoorborder`
+  and mp_depot's `glass@window2a` opaque.
 - VERIFIED (the instructions), `CoDMP.exe` 0x4fc72e..0x4fc779: the shader
   lookup calls strchr (0x528700) on the name for `@` (push 0x40 at
   0x4fc732); with one it builds the shader from its type (0x4fc0c0, called
@@ -1783,11 +1607,6 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   `glass_blend_out@window_broken` (mp_peaks), `cloth_blend@curtains2`
   (mp_sicily), `cloth_blend@clothesline-02` (mp_streets) and
   `dirt_blend@roadgutter_b2` / `riverbank_foy` (mp_foy, mp_peaks).
-- vcod: such a material takes its template with `$texturename` bound to
-  its image (`blended_world_types`), added to the material library at the
-  map's load, so it draws through the stage path and blends where
-  `fs_main` cut it at 0.5. Decals and `*_masked` overlays keep their own
-  pass, and the other types `fs_main`.
 
 ### 8.4 The sun: disc, flare, blind and glare
 
@@ -1932,21 +1751,11 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
 - INFERRED: UO's client draws its sun by 1.1's rules; its client binary
   is unread.
 
-vcod (`sun_flare.rs`, `vcod_common::sun`): the same flare, fades and
-washes, in the scene pass after the 3D draws and before the HUD.
-`sun::sky_drawn` gates the disc and the flare's add each frame: a world
-sky soup in the walk's visible set, or under a far plane one whose box
-lies wholly past it; `r_drawSun` gates both too. A sky
-soup's box spans most of the map, so on every stock map the walk reaches
-it from anywhere the sky can be seen (`carentan_spawns_walk_to_the_sky`);
-only a sealed interior drops the flare. The visibility test is an occlusion
-query over the same window at depth 1.0 (`LessEqual`, no writes), its
-passed samples over `n * n * MSAA_SAMPLES`; the result is read back a frame
-or more late, so the fades start from a stale fraction. The flare draws
-with the stock flare stage hard-coded and the image of the named block's
-first stage. A missing `.sun` file draws no sun at all, as retail does,
-so the seven stock MP skies above draw no disc, flare or wash; nor does
-a file that leaves a cvar out (`SunFile::parse`).
+vcod reads its visibility test back a frame or more late, so its fades start
+from a stale fraction. It gates the flare on a sky soup in the walk's visible
+set; a sky soup's box spans most of the map, so only a sealed interior drops
+the flare. A missing `.sun` file, or one that leaves a cvar out, draws no sun
+at all, so the seven stock MP skies above draw no disc, flare or wash.
 
 #### 8.4.1 r_zfar
 
@@ -2033,24 +1842,6 @@ All CoDMP.exe 1.1.
   from each corner and hands the triangle to 0x4e6450. INFERRED: Q3's
   `RB_ClipSkyPolygons`. What the box and the cloud layer draw from it,
   and what shows where neither draws, is 8.4.2.
-
-vcod (`vis::far_plane`, `vis::Frustum::with_far`): on a CoD1 world the
-far plane, a non-zero `r_zfar` or else a linear fog's end, moves the
-camera frustum's far plane for the cell walk, the static models and the
-coronas, and picks the sky add for the sun's gate (`sun::sky_drawn`); a
-set `r_zfar` is also the fog's end in the camera uniform. What a region
-the plane empties shows is 8.4.2. Measured on lavapipe at 320 by 192 under each map's
-own `setCullFog`, from every other TDM spawn at eye height and 600, 1500
-and 3000 units above it, eight yaws each, the most pixels the cull
-changed in one frame: none on mp_depot, mp_dawnville, mp_powcamp,
-mp_railyard and mp_ship, 2 on mp_rocket, 57 on mp_hurtgen (at eye
-height), 181 on mp_harbor (600 up), 827 on mp_brecourt and 6348 on
-mp_pavlov (3000 up). What it drops at eye height is hidden behind nearer
-soups or fully fogged against a sky of about the fog's colour. The
-3000-up views and pavlov's below sit above the map's sky ceiling, outside
-the world (8.4.2). From 1200 units above mp_pavlov its ruins past the end give way to the
-sky (`cheat_cvars_live::cod1_linear_fog_end_culls_the_world_walk`), one
-byte at most, since its fog matches the sky's horizon.
 
 #### 8.4.2 The sky's cells and the clear colour
 
@@ -2154,24 +1945,10 @@ All CoDMP.exe 1.1. The sky stage iterator is 0x4e84d0 (8.4.1).
 
 vcod (`Renderer::draw_sky`) draws the whole farbox and dome every frame on
 purpose, not the cells. Retail's cells leave stale pixels (hall of mirrors)
-wherever neither world nor sky draws, a glitch not worth reproducing, and
-the whole fill shows sky there instead. Inside the sky's cells the two give
-the same pixels. A port of the cells was built and measured on lavapipe at
-320 by 192 under each map's own `setCullFog` (mp_chateau has none), from
-four TDM spawns at eye height and 600, 1500 and 3000 units above it, eight
-yaws each, cells against the whole sky, with vcod's clear colour standing
-in for the stale pixels. Inside the world (below `models[0]`'s top): at eye
-height only mp_harbor changed, 161 pixels at most in 2 of 32 frames, none by
-more than 8 in a channel. At 600 up, mp_brecourt 8, mp_dawnville 5157,
-mp_harbor 588 and mp_railyard 1373 at most. At 1500 up, a little under the
-ceiling, mp_carentan (up to 9169 pixels: ground) and mp_dawnville (up to
-half the frame: the sky above the horizon) showed the clear colour where
-the walk reaches neither world nor a sky soup. mp_depot, mp_hurtgen,
-mp_powcamp, mp_rocket, mp_pavlov and mp_ship changed in no frame inside the
-world. Above a map's sky ceiling every map changed, up to the whole frame:
-the ceiling lies below the eye, so no cell covers the sky above the
-horizon. 8.4.1's views from 3000 up are such views (mp_brecourt's ceiling
-is at 1472, mp_pavlov's at 1224).
+wherever neither world nor sky draws, a glitch not worth reproducing. Inside
+the sky's cells the two give the same pixels. They part mostly above a map's
+sky ceiling (mp_brecourt's at 1472, mp_pavlov's at 1224), where no cell covers
+the sky above the horizon.
 
 ### 8.5 Coronas
 
@@ -2214,13 +1991,8 @@ flares. None of the 1.1 flare machinery draws them.
   mp_hurtgen 13, mp_powcamp 60, mp_railyard 33, mp_rocket 53 and mp_ship
   36 coronas (every mp_ship one at scale .3 under a cage light).
 
-vcod (`crate::corona`, `bsp::coronas`): the same sprite each frame through
-the marks' stage path (`mark_pass::MarkPass::set_sprites`), so it takes
-the shader's sort in the frame's draw list and its alpha from the sprite
-(the vertex alphaGen rule of section 3; without it the `zfadeout` ramp
-never draws). The cull is the frustum and
-the visited cells' bounds (`Vis::prop_visible`), not retail's portal
-planes.
+vcod culls by the frustum and the visited cells' bounds (`Vis::prop_visible`),
+not retail's portal planes.
 
 ### 8.6 r_flares
 
@@ -2305,14 +2077,8 @@ All CoDMP.exe 1.1.
   (0x4d94b9..0x4d9512) and alpha `_ftol2(intensity * 255)`
   (0x4d9517..0x4d953e).
 
-vcod (`crate::light_flare`): the queue is the dlight pass's
-(`queued_scene_lights`, 3.1.4), whatever `r_dynamiclight` says. Each on-screen flare
-probes its pixel with an occlusion query, queries 1 to 32 of the set the
-sun's probe uses query 0 of, and reads the newest finished result, a frame
-or two late, kept per queue slot so a new flare's first steps read its
-slot's last result. The quads draw after the sun's flare, with the sun
-flare's pipeline and `flareShader`'s image. The colour bytes wrap as
-`_ftol2`'s low byte does.
+vcod reads its visibility probe a frame or two late, kept per queue slot, so a
+new flare's first steps read its slot's last result.
 
 ### 8.7 vc_sunShafts (vcod only)
 

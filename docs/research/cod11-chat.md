@@ -56,8 +56,6 @@ VERIFIED live, same servers: the console's `say` over rcon reads the line twice 
 | `a/*/b` | `console: a b` |
 | `//x` | nothing |
 
-vcod's server (`text::cmd_tokenize`) gives the same line for every row of both tables.
-
 VERIFIED, `Cmd_Tell_f`: `argv[1]` is a client number below `level.maxclients` whose entity is in use and has a client. The text is `argv[2..]` joined the same way. It logs `tell: %s to %s: %s`, then calls `G_Say(ent, target, 2, text)` and `G_Say(ent, ent, 2, text)`.
 
 VERIFIED, `sayAll` (0x45884, method slot 19) and `sayTeam` (0x45920, slot 20): `Scr_ConstructMessageString` packs the arguments into a 0x3ff-byte buffer behind a leading `\x14`, then `G_Say(self, NULL, 0 or 1, buffer)`. VERIFIED live: `self sayAll("plain words")` reaches clients as `...^7\x14plain words`, `self sayAll(&"MPSCRIPT_WINS", self)` as `...^7\x14MPSCRIPT_WINS\x15vcod^7`.
@@ -82,10 +80,8 @@ VERIFIED off the function body, each branch confirmed by the live captures in 2.
 - Recipients: with no target, every entity slot below `level.maxclients`; with one, that one. A recipient must be in use, have a client, be `CON_CONNECTED` (`client+0x20ec` == 2), pass `OnSameTeam` (0x64aec: teams equal and not 0) in mode 1, and, when the speaker's `sessionState` (`client+0x20d0`) is not 0 (playing), have a nonzero `sessionState` too. A dead or spectating speaker reaches only clients out of play.
 - `G_LogPrintf` writes `say: %s: %s` or `sayteam: %s: %s`.
 - vcod writes each control character of the text as a space in its
-  `games_mp.log` lines and its server log, in `say`, `sayteam` and `tell`
-  alike (`game::say::log_text`): a quoted line feed would otherwise start a
-  record the client wrote, stamp included. Retail writes the bytes. The
-  chat line on the wire keeps them.
+  `games_mp.log` and server log lines, where retail writes the bytes: a quoted
+  line feed would start a record of the client's own making.
 
 INFERRED: the location forms never appear on a stock map. `Team_GetLocationMsg` (0x647c0) walks `level.locationHead`, which only `target_location` entities fill, and a byte search over `pak*.pk3` finds that classname in no stock `.bsp`. vcod leaves them out.
 
@@ -114,8 +110,6 @@ VERIFIED live, `probe_say.gsc` on a playing allied speaker with an axis listener
 | `sessionteam` `spectator` | `GAME_SPECTATOR` prefix, `sayTeam` becomes an `h` to both |
 | `sessionteam` `none` | `sayTeam` becomes a plain `h` |
 | `pingPlayer` | nothing on the reliable stream |
-
-vcod's server gives the same lines to the same clients in both recipes.
 
 ### 2.2 The netchan key and `%`
 
@@ -147,8 +141,6 @@ INFERRED, off the loop:
 - A key the table lacks comes back as itself, or as `^1UNLOCALIZED(^7%s^1)^7` when `loc_warnings` is set (0x4a9f80).
 - In each part the first `%s` opens a slot; any later one is escaped. A part fills the first open slot before it, or is appended when there is none.
 - A `\x16` after a separator (or standing as one) makes the next part's `%s` literal.
-
-vcod: `Localized::message`.
 
 VERIFIED, 0x300229b0's body: after localizing (trap `0x39`), the cgame finds the first `[{` with at least five bytes from it, then the first `}]` after it, and replaces the command between them with its key text, brackets kept. Only that first one is tried. No `}]`, a command with no key, or a result past 1023 bytes (`String too long to add key binding: %s`) returns the text unchanged. Callers: the centre print, the game and bold game messages, hudelem text and labels (`"hudelem string"`), the cursor hint string and the scoreboard's objective.
 
@@ -183,8 +175,6 @@ INFERRED, the ring's text:
 - Lines beyond the height drop the oldest. Each frame drops at most one line older than `cg_chatTime`.
 
 VERIFIED, 1.5's `CG_AddToTeamChat` (cgame 0x3002de50): the same 0x10f ring and `> 0x59` wrap, taking `^0`..`^9` as codes; UO's (0x30039390, ring at 0x3044ade8) likewise. VERIFIED, UO's continuation line opens with two codes: `^` and the first colour the line read, then `^` and the last one. The first starts as byte 0xff, which the renderer does not read as a code. VERIFIED: that first code is the message's, set on the first code read and never reset at a wrap. 1.5's continuation opens with the last code only, as 1.1's. vcod: `hud::chat::wrap` under `Rules::uo`.
-
-vcod reads `cg_chatHeight`, `cg_chatTime` and `cg_teamChatsOnly` off its console cvars each frame (`hud::chat::Rules`, `hud::chat::takes`).
 
 VERIFIED, the ring's counters (0x3002c920, 0x300150b0, both disassembled): the head 0x301d5a58 (the next line's number) and the tail 0x301d5a5c (the oldest held) only count up. Each call takes `h = min(cg_chatHeight, 8)` afresh and reads or writes line `n` in slot `n % h` of the text ring 0x301d51c0 and the time ring 0x301d5a38. A push writes each wrapped part at `head % h`, stamps it and steps the head; after the message, a head more than `h` past the tail pulls the tail to `head - h`. The draw does nothing on `h < 1` or an empty ring; else it steps the tail once when `cg_chatTime`'s integer (0x30297cac) is under the time since the tail's slot was stamped, then walks `n` from `head - 1` down to the tail. So lowering `cg_chatHeight` under the lines held reads 8 lines out of 3 slots: 8 lines then height 3 draws slots 1, 0, 2, 1, 0, 2, 1, 0 newest first, until the next push moves the tail. vcod: `hud::chat::Chat` keeps the same counters and modulus.
 
@@ -251,10 +241,6 @@ So the `y + 12` is the y that the text call takes, which is the baseline as for 
 VERIFIED (the instructions): 1.5's CoDMP.exe (0x40a140) and UO's CoDUOMP.exe (0x40a780) build the same call: 0.25, font 4 at 1/3, `add eax,0xc`, style 3. Both take the line height `* 4 + 12` (1.5 0x40a211, UO 0x40a851).
 
 VERIFIED (the instructions), font handle 4 (the bold window's): the text call hands its handle to the UI module's font pick (`cod11-hud-protocol.md` 8.2). 1.1's `ui_mp_x86.dll` 0x400079e0 returns `bigFont` for handle 2, `smallFont` for 3 and `consoleFont` for 5. For handle 4 (`cmp eax,4` at 0x40007a01) it scales the size by `0x401c3dc0` and returns `smallFont` up to `ui_smallFont` 0.25 (`test ah,0x41; jnp`, 0x40007a12), `font` below `ui_bigFont` 0.4 (0x40007a17..0x40007a22), and `boldFont` from 0.4 (0x40007a24). 1.5's `ui_mp_x86.dll` 0x40007dd0 and UO's `uo_ui_mp_x86.dll` 0x40008930 make the same compares. At 480 lines the bold window's 1/3 picks `font` (`fontImage_16`), at 720 `boldFont` (`fontImage_30`).
-
-vcod draws both at `y + 12` (`messages::Window::build`) and takes font handle 4 as `font::Slot::BigFixed`, whose pick is the one above (`UiFonts::pick`); test `the_bold_window_draws_its_baseline_in_the_handle_4_font`.
-
-vcod: `messages::wrap`, with `^0`..`^9` on 1.5 and UO (`hud::font::is_colour_code`, cod11-hud-protocol.md 7). The client registers both width cvars with the cgame's defaults and flags and reads them each frame (`messages::line_width` holds the clamp).
 
 ## 4. The chat field
 

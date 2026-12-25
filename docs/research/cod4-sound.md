@@ -135,12 +135,6 @@ output. VERIFIED (ours).
   asset. VERIFIED (the instructions). The default's name for type 8
   (`sndcurve`, the table at 0x726840) is `default` (the table at
   0x726678, its string at 0x69d934). VERIFIED (the bytes).
-- vcod: `sound::Curves` keeps each walked zone's named curves, and
-  `SoundSet::add` resolves a `,name` curve to the curve of that name
-  linked before it, else to `default`. All 8457 rows now carry a curve;
-  vcod played the 139 straight before. Gates
-  `sound::tests::a_comma_curve_takes_the_linked_curve_of_its_name` and
-  the census above (`no_curve` 0). VERIFIED (ours).
 
 ## 3. The channels
 
@@ -159,14 +153,11 @@ restricted. VERIFIED (the zone). The promotion's `mp_level_up`,
 `MP_hit_alert`, `mp_killstreak_jet` and `mp_challenge_complete` ride
 `auto2d` (channel 7). VERIFIED (their alias flags).
 
-vcod plays a 2D row (`is3d` blank or `2d`) flat on its `Local`, `Menu`,
-`Music`, `Announcer` or `Shellshock` channel by name, an unrestricted 2D
-row on `Auto2d`, which never replaces a voice, and a 3D one on `Weapon`,
-`Voice`, `Item`, `Body` or `Auto`. Before `Auto2d`, every 2D row on our
-own entity shared `Local`, so the next kill's hit alert cut the
-promotion's sting a frame after it began (gate
-`an_unrestricted_2d_cue_does_not_cut_the_last`). The mapping is vcod's;
-retail's per-channel voice limits and priorities are not modelled.
+vcod plays a 2D row flat on its `Local`, `Menu`, `Music`, `Announcer` or
+`Shellshock` channel by name, an unrestricted 2D row on `Auto2d`, which never
+replaces a voice, and a 3D one on `Weapon`, `Voice`, `Item`, `Body` or `Auto`.
+The mapping is vcod's; retail's per-channel voice limits and priorities are
+not modelled.
 
 ## 4. The event sounds
 
@@ -403,21 +394,9 @@ replay gate resolves each it meets).
   its own and was refused). Gate:
   `audio::tests::a_cod4_loop_starts_its_whole_secondary_chain`. VERIFIED
   (ours). How the strike sounds is pending a hand check.
-- vcod: the loop path keeps a loop's secondary voice with it and stops
-  both when the entity leaves the snapshot or its `loopSound` changes
-  (`AudioSystem::reconcile_loops`), drops a secondary whose primary did
-  not start, and `Cod4Client` runs `AudioSystem::reap_loops` once a frame
-  after the loops: every looping voice that no loop, ambient, music,
-  held, blend or shellshock owns stops. Before, a secondary was started
-  untracked: it rang on after its entity left (`cobra_helicopter_dying_layer`
-  after the crash, `veh_mig29_close_loop2` after each strike, one more
-  each time), and a primary past its range started its secondary again
-  every snapshot; a looping row an event or effect started rang on as
-  well (INFERRED, the code before). Gates: `audio::tests::a_loops_secondary_ends_with_it`,
-  `audio::tests::cod4_reaps_the_loops_nothing_refreshed` and the live
-  `cod4_vehicles::tests::cod4_live_hardpoints_draw_smoke_and_sound`,
-  which plays its sounds on kira's mock backend (`AudioSystem::mock_mixer`)
-  and finds none but the ambient 25 s after the strike. VERIFIED (ours).
+- Trap: a secondary voice has to stop with its loop. Left alone it rings on
+  after its entity has gone (`cobra_helicopter_dying_layer` after the crash,
+  `veh_mig29_close_loop2` after each strike).
 
 - A looping voice tied to an entity stops once the entity is freed,
   leaves the snapshot (`hide`) or drops its `loopSound`, its secondaries
@@ -443,16 +422,6 @@ replay gate resolves each it meets).
   vector at 0xd8b2ed0. VERIFIED (the instructions). That +0x1c and +0x28
   are `pose.origin` and `pose.angles`, the drawn ones, is INFERRED
   (`CG_CopyEntityOrientation`).
-- vcod: `Cod4Client::entity_angles` hands the mixer each entity's drawn
-  angles where it drew, else its angle trajectory at the drawn time, and
-  `lib.rs`' CoD4 frame passes them to `AudioSystem::step`, so a voice
-  started off its entity (a fire sound at a helicopter's or a gun's
-  `tag_flash`, a brush model's loop at its middle) swings round it as
-  it turns. Before, the frame passed no angles and every offset stayed
-  in world axes. Gate: `cod4_audio::tests::cod4_live_voice_turns_with_its_entity`
-  (vcod-server running `crates/cod4/tests/fixtures/gsc/sound_turn`, a
-  `script_origin` turning a full circle, our client through
-  `Cod4Client::pump`). VERIFIED (ours).
 
 ### 4.2 The output's speakers
 
@@ -558,13 +527,6 @@ replay gate resolves each it meets).
   sits at +0xb0 of it. VERIFIED (the instructions). That +0xc is the
   snapshot's `ps` is INFERRED (the same pointer's +0xdc compared with the
   entity's number at 0x435d45 as its `clientNum`).
-- vcod: `cod4_audio::event_cues`' night vision arm, the gun bit off
-  `Fired::ps_eflags` (the `eFlags` of the playerstate in the snapshot
-  that fired the event, for a predicted event the newest snapshot's).
-  Gates `night_vision_events_pick_the_item_or_the_weapons_sound` (the
-  anims, both gun bits, another player) and
-  `night_vision_presses_play_the_item_sounds` (the night vision capture
-  through the session: on, off, on, off, on). VERIFIED (ours).
 
 ## 5. What vcod does not do yet
 

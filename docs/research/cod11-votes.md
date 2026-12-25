@@ -129,8 +129,6 @@ United Offensive 1.51 (`game.mp.uo.i386.so`, file addresses) has the same three 
 
 INFERRED: UO's `Cmd_Vote_f` adds one step, a second test of the offender's local-client flag (`+0x4554`) before the drop, which can never fail there since step 2 returned on it.
 
-vcod's `complaints_about_gone` clears the lowest slot only, with 1.1's rule or 1.5's (`VoteRules::complaints_connected_only`, which UO's profile sets too).
-
 The retail run: 1.1d, `tools/run_probe.sh client-probes/probe_complaint mp_carentan` and two `--net-probe` clients (recipe in that directory's `README.md`), `g_complaintlimit` 3. VERIFIED, what the clients printed:
 
 | Step | Result |
@@ -142,7 +140,7 @@ The retail run: 1.1d, `tools/run_probe.sh client-probes/probe_complaint mp_caren
 | three windows, each answered `vote yes` | the offender got `GAME_COMPLAINTFILEDAGAINST` with 2, then 1, and was dropped on the third with `EXE_SERVERDISCONNECTREASON\x14GAME_KICKEDFROMCOMPLAINTS`; the voter got `m -1` each time, after the `e "\x15Able^7 \x14GAME_KICKEDFROMCOMPLAINTS"` drop notice on the third |
 | the offender leaves with a window open on it | the voter got `m -2`; its next `vote yes` was a plain vote |
 
-vcod runs the same arm (`GameHost::cast_vote`, `allow_complaint`, `complaints_about_gone` in `crates/server/src/game/vote.rs`). VERIFIED: the same recipe against `vcod-server --gametype-script` printed the same lines in both clients. `m -3` and `m -4` never go, as vcod has no listen server. vcod's disconnect pass runs inside the drop, as retail's does inside `SV_DropClient` (`ScriptRuntime::client_disconnect`, handshake doc "When the game hears a drop").
+`m -3` and `m -4` never go from vcod, which has no listen server.
 
 Two windows on the leaver, 2026-11-16, on 1.1d and 1.5b mp_carentan and UO mp_uo_carentan: the same probe with `+set probe_players 3`, offender Able in slot 0, Baker in slot 1 and Charlie in slot 2, both handed a window on Able; Able left with both open (recipe in the probes' `README.md`). VERIFIED (capture), alike on all three: Baker got `m -2` and his later `vote yes` and `vote no` each `e "GAME_NOVOTEINPROGRESS"`; Charlie got nothing, and his `vote yes` and `vote no` got no answer, the open window naming a client no longer connected (step 1). vcod's server under the same recipe sent the same lines on all three. VERIFIED (capture).
 
@@ -179,7 +177,7 @@ The complaint prompt (1.1 cgame, VERIFIED asm):
 - -4 to -1, through the table at 0x3001851c, show `CGAME_SERVERHOSTTEAMKILLED`, `CGAME_COMPLAINTSERVERHOST`, `CGAME_COMPLAINTDISMISSED` and `CGAME_COMPLAINTFILED` at y 200.
 - A client with valid info shows `CGAME_COMPLAINTTEAMKILLFILE` with its name at y 200 and `CGAME_PRESSYESNO` with the keys bound to `vote yes` and `vote no` (0x300618e8, 0x300618e0) at y 210.
 
-vcod: `hud::vote::Complaint`. `n` clears the prompt through `CG_MapRestart`, which 1.5 (0x3002df90) and UO (0x30039500) also reach from `B` (VERIFIED, decompile: cases 0x42 and 0x6e of `CG_ServerCommand`, both setting the slot to -1 and the time to 0), so vcod clears it on either letter.
+`n` clears the prompt through `CG_MapRestart`, which 1.5 (0x3002df90) and UO (0x30039500) also reach from `B` (VERIFIED, decompile: cases 0x42 and 0x6e of `CG_ServerCommand`, both setting the slot to -1 and the time to 0).
 
 VERIFIED (asm), UO's cgame (`uo_cgame_mp_x86.dll`) has the same prompt: `m` (0x3003af23 in `CG_ServerCommand` 0x3003ac90) keeps the client at 0x3044caf4 and `cg.time + 20000` (or `+ 10000` when negative) at 0x3044caf8. The draw (0x3001b7d0) holds it while that time is past `cg.time` (0x304831b0), with the four outcomes through the table at 0x3001bbb8 and the prompt's two lines at y 200 and 210 (0x43480000, 0x43520000), x 8, scale 0x3e555555, style 3. No UO-only letter or string.
 
@@ -193,7 +191,7 @@ VERIFIED (pak0): the stock `ui_mp/scriptmenus/callvote.menu` sends `cmd callvote
 - VERIFIED (asm): `voteKick` (0x4000afc7) checks that index against the count and sends `callvote kick "<row>"`.
 - VERIFIED (asm): 1.5's `ui_mp_x86.dll` adds `voteTempBan` (string 0x4002fcb4; arm 0x4000b3b1, right after `voteKick`'s at 0x4000b375). It checks the same row index (0x401e4a44) against the same count (0x401e4a34) and formats row 0x401e4a50 + 32 n through `callvote tempBanUser "%s"\n` (0x4002fc98). VERIFIED (strings): 1.1's ui has no `voteTempBan`; 1.5's `pak8.pk3` and `pakb.pk3` and UO's `pakuo03.pk3` `callvote.menu` call it, 1.1's `pak0.pk3` one does not. vcod's arm sends it from any game, as no 1.1 menu calls it.
 
-vcod builds the same rows from the newest snapshot's client states (`frontend/players.rs`) on the same 3 s clock, which runs only while an open menu shows a player or mute listbox (`Ui::player_list_shown`), as only that listbox asks `UI_FeederCount`. It drops `"`, CR and LF from the name, and `;` too from a map or game type, before it builds the line, so a server-sent name runs no console command of its own (`console::shell::quotable`, `bare`); vcod's rule.
+vcod drops `"`, CR and LF from the name, and `;` too from a map or game type, before it builds the line, so a server-sent name runs no console command of its own (`console::shell::quotable`, `bare`).
 
 ## 6. The retail runs
 

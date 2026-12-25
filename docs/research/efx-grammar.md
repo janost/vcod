@@ -188,7 +188,8 @@ R7 reads the template initializer; this table states the result per key, with th
 
 ## 6. Working set: effects the event mapping references
 
-vcod needs the `.efx` files the wire's event table reaches (events doc section 5), not all 460.
+The wire's event table reaches the `.efx` files below (events doc section 5),
+not all 460.
 
 ### 6a. `fx/iw_impacts.csv` format
 
@@ -472,8 +473,6 @@ Cvar defaults, from the cgame's cvar table at 0x30074e54..0x30074e8c:
 | `cg_tracerlength` | 0x302999e0 | 0x302999e8 | `160` (the full streak length) |
 
 0x30039340 is the flesh tracer's segment setup, not `CG_BloodSpray` as the events doc once named it. Using it for every tracer anchors a moving streak's head 50 units out, putting its tail 110 units behind the muzzle for its first two frames.
-
-vcod: `FxSystem::spawn_tracer` (`fx/sim.rs`), fed by `Resolved::Tracer` (`fx/registry.rs`) from events 173 to 176.
 
 ## R9. Physics, `bounce`, and the `Emitter` debris model
 
