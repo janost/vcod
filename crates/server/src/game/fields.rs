@@ -34,177 +34,49 @@ pub struct EngineField {
     pub ty: FieldType,
 }
 
+const fn f(name: &'static str, offset: u16, ty: FieldType) -> EngineField {
+    EngineField { name, offset, ty }
+}
+
 use FieldType::*;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use vcod_common::fguard;
 
 pub const ENTITY_FIELDS: &[EngineField] = &[
-    EngineField {
-        name: "classname",
-        offset: 374,
-        ty: IString,
-    },
-    EngineField {
-        name: "origin",
-        offset: 308,
-        ty: Vector,
-    },
-    EngineField {
-        name: "model",
-        offset: 373,
-        ty: ModelIndex,
-    },
-    EngineField {
-        name: "spawnflags",
-        offset: 376,
-        ty: Int,
-    },
-    EngineField {
-        name: "speed",
-        offset: 480,
-        ty: Float,
-    },
-    EngineField {
-        name: "closespeed",
-        offset: 484,
-        ty: Float,
-    },
-    EngineField {
-        name: "target",
-        offset: 468,
-        ty: IString,
-    },
-    EngineField {
-        name: "targetname",
-        offset: 470,
-        ty: IString,
-    },
-    EngineField {
-        name: "message",
-        offset: 456,
-        ty: IString,
-    },
-    EngineField {
-        name: "teamname",
-        offset: 472,
-        ty: IString,
-    },
-    EngineField {
-        name: "wait",
-        offset: 616,
-        ty: Float,
-    },
-    EngineField {
-        name: "random",
-        offset: 620,
-        ty: Float,
-    },
-    EngineField {
-        name: "count",
-        offset: 592,
-        ty: Int,
-    },
-    EngineField {
-        name: "health",
-        offset: 560,
-        ty: Int,
-    },
-    EngineField {
-        name: "dmg",
-        offset: 568,
-        ty: Int,
-    },
-    EngineField {
-        name: "angles",
-        offset: 320,
-        ty: Vector,
-    },
-    EngineField {
-        name: "duration",
-        offset: 636,
-        ty: Float,
-    },
-    EngineField {
-        name: "rotate",
-        offset: 640,
-        ty: Vector,
-    },
-    EngineField {
-        name: "degrees",
-        offset: 464,
-        ty: Float,
-    },
-    EngineField {
-        name: "time",
-        offset: 480,
-        ty: Float,
-    },
-    EngineField {
-        name: "_color",
-        offset: 668,
-        ty: Vector,
-    },
-    EngineField {
-        name: "color",
-        offset: 668,
-        ty: Vector,
-    },
-    EngineField {
-        name: "key",
-        offset: 680,
-        ty: Int,
-    },
-    EngineField {
-        name: "harc",
-        offset: 684,
-        ty: Float,
-    },
-    EngineField {
-        name: "varc",
-        offset: 688,
-        ty: Float,
-    },
-    EngineField {
-        name: "delay",
-        offset: 628,
-        ty: Float,
-    },
-    EngineField {
-        name: "radius",
-        offset: 624,
-        ty: Int,
-    },
-    EngineField {
-        name: "missionlevel",
-        offset: 692,
-        ty: Int,
-    },
-    EngineField {
-        name: "start_size",
-        offset: 700,
-        ty: Int,
-    },
-    EngineField {
-        name: "end_size",
-        offset: 704,
-        ty: Int,
-    },
-    EngineField {
-        name: "shard",
-        offset: 592,
-        ty: Int,
-    },
-    EngineField {
-        name: "spawnitem",
-        offset: 712,
-        ty: IString,
-    },
-    EngineField {
-        name: "track",
-        offset: 732,
-        ty: IString,
-    },
+    f("classname", 374, IString),
+    f("origin", 308, Vector),
+    f("model", 373, ModelIndex),
+    f("spawnflags", 376, Int),
+    f("speed", 480, Float),
+    f("closespeed", 484, Float),
+    f("target", 468, IString),
+    f("targetname", 470, IString),
+    f("message", 456, IString),
+    f("teamname", 472, IString),
+    f("wait", 616, Float),
+    f("random", 620, Float),
+    f("count", 592, Int),
+    f("health", 560, Int),
+    f("dmg", 568, Int),
+    f("angles", 320, Vector),
+    f("duration", 636, Float),
+    f("rotate", 640, Vector),
+    f("degrees", 464, Float),
+    f("time", 480, Float),
+    f("_color", 668, Vector),
+    f("color", 668, Vector),
+    f("key", 680, Int),
+    f("harc", 684, Float),
+    f("varc", 688, Float),
+    f("delay", 628, Float),
+    f("radius", 624, Int),
+    f("missionlevel", 692, Int),
+    f("start_size", 700, Int),
+    f("end_size", 704, Int),
+    f("shard", 592, Int),
+    f("spawnitem", 712, IString),
+    f("track", 732, IString),
 ];
 
 /// `Route::Client(i)` indexes this table by raw position, not through
@@ -217,129 +89,33 @@ pub const ENTITY_FIELDS: &[EngineField] = &[
 /// offset the way `ENTITY_FIELDS` does would silently merge those five
 /// distinct fields into one storage cell.
 pub const CLIENT_FIELDS: &[EngineField] = &[
-    EngineField {
-        name: "name",
-        offset: 8628,
-        ty: CString,
-    },
-    EngineField {
-        name: "sessionteam",
-        offset: 0,
-        ty: IString,
-    },
-    EngineField {
-        name: "sessionstate",
-        offset: 0,
-        ty: IString,
-    },
-    EngineField {
-        name: "maxhealth",
-        offset: 8528,
-        ty: Int,
-    },
-    EngineField {
-        name: "handicap",
-        offset: 8524,
-        ty: Int,
-    },
-    EngineField {
-        name: "score",
-        offset: 8416,
-        ty: Int,
-    },
-    EngineField {
-        name: "deaths",
-        offset: 8420,
-        ty: Int,
-    },
-    EngineField {
-        name: "statusicon",
-        offset: 0,
-        ty: IString,
-    },
-    EngineField {
-        name: "headicon",
-        offset: 0,
-        ty: IString,
-    },
-    EngineField {
-        name: "headiconteam",
-        offset: 0,
-        ty: IString,
-    },
-    EngineField {
-        name: "spectatorclient",
-        offset: 8404,
-        ty: Int,
-    },
-    EngineField {
-        name: "archivetime",
-        offset: 8412,
-        ty: Float,
-    },
-    EngineField {
-        name: "pers",
-        offset: 8424,
-        ty: Object,
-    },
+    f("name", 8628, CString),
+    f("sessionteam", 0, IString),
+    f("sessionstate", 0, IString),
+    f("maxhealth", 8528, Int),
+    f("handicap", 8524, Int),
+    f("score", 8416, Int),
+    f("deaths", 8420, Int),
+    f("statusicon", 0, IString),
+    f("headicon", 0, IString),
+    f("headiconteam", 0, IString),
+    f("spectatorclient", 8404, Int),
+    f("archivetime", 8412, Float),
+    f("pers", 8424, Object),
 ];
 
 pub const HUD_FIELDS: &[EngineField] = &[
-    EngineField {
-        name: "x",
-        offset: 4,
-        ty: Int,
-    },
-    EngineField {
-        name: "y",
-        offset: 8,
-        ty: Int,
-    },
-    EngineField {
-        name: "fontscale",
-        offset: 12,
-        ty: Float,
-    },
-    EngineField {
-        name: "font",
-        offset: 16,
-        ty: Enum(FONTS),
-    },
-    EngineField {
-        name: "alignx",
-        offset: 20,
-        ty: Enum(ALIGN_X),
-    },
-    EngineField {
-        name: "aligny",
-        offset: 24,
-        ty: Enum(ALIGN_Y),
-    },
-    EngineField {
-        name: "color",
-        offset: 28,
-        ty: Int,
-    },
-    EngineField {
-        name: "alpha",
-        offset: 28,
-        ty: Int,
-    },
-    EngineField {
-        name: "label",
-        offset: 44,
-        ty: Int,
-    },
-    EngineField {
-        name: "sort",
-        offset: 108,
-        ty: Float,
-    },
-    EngineField {
-        name: "archived",
-        offset: 120,
-        ty: Int,
-    },
+    f("x", 4, Int),
+    f("y", 8, Int),
+    f("fontscale", 12, Float),
+    f("font", 16, Enum(FONTS)),
+    f("alignx", 20, Enum(ALIGN_X)),
+    f("aligny", 24, Enum(ALIGN_Y)),
+    f("color", 28, Int),
+    f("alpha", 28, Int),
+    f("label", 44, Int),
+    f("sort", 108, Float),
+    f("archived", 120, Int),
 ];
 
 /// The packed RGBA word `color` and `alpha` share (`hudelem_t+0x1c`): byte
@@ -404,37 +180,6 @@ pub fn engine_slot_count() -> usize {
     slot_count(ENTITY_FIELDS)
 }
 
-/// `Route::Client`'s index for `.pers`, the one client field the engine
-/// fills in itself rather than leaving for script. Panics if the name ever
-/// leaves the table, which is the right answer: `spawn_client` cannot make
-/// a usable client entity without it.
-pub fn pers_index() -> usize {
-    CLIENT_FIELDS
-        .iter()
-        .position(|f| f.name == "pers")
-        .expect("CLIENT_FIELDS carries pers")
-}
-
-/// `Route::Client`'s index for `.score`, which `ExitLevel` zeroes on every
-/// connected client without going through the field setter (map-cycle doc,
-/// section 2). Panics for the same reason [`pers_index`] does.
-pub fn score_index() -> usize {
-    CLIENT_FIELDS
-        .iter()
-        .position(|f| f.name == "score")
-        .expect("CLIENT_FIELDS carries score")
-}
-
-/// `Route::Client`'s index for `.spectatorclient`, which the follow pass
-/// writes back to -1 the way the engine does. Panics for the same reason
-/// [`pers_index`] does.
-pub fn spectator_client_index() -> usize {
-    CLIENT_FIELDS
-        .iter()
-        .position(|f| f.name == "spectatorclient")
-        .expect("CLIENT_FIELDS carries spectatorclient")
-}
-
 /// A client field's position in [`CLIENT_FIELDS`], the index of its cell in
 /// a client's store.
 pub fn client_index(name: &str) -> usize {
@@ -442,21 +187,6 @@ pub fn client_index(name: &str) -> usize {
         .iter()
         .position(|f| f.name == name)
         .expect("a CLIENT_FIELDS name")
-}
-
-/// `Route::Client`'s index for `.archivetime`, which holds milliseconds
-/// behind the seconds script reads (`GameHost`'s field accessors).
-pub fn archive_time_index() -> usize {
-    CLIENT_FIELDS
-        .iter()
-        .position(|f| f.name == "archivetime")
-        .expect("CLIENT_FIELDS carries archivetime")
-}
-
-/// The same count over the HUD table, which is one shorter than the table:
-/// `color` and `alpha` share an offset and so share a slot.
-pub fn hud_slot_count() -> usize {
-    slot_count(HUD_FIELDS)
 }
 
 fn slot_count(table: &[EngineField]) -> usize {
@@ -550,81 +280,21 @@ const COD2_ENTITY_FIELDS: &[&str] = &[
 /// `vertalign` and `foreground` follow at offsets past 1.1's table (CoD2's
 /// own are `+12`, `+28` packed twice and `+124`), on slots of their own.
 pub const COD2_HUD_FIELDS: &[EngineField] = &[
-    EngineField {
-        name: "x",
-        offset: 4,
-        ty: Float,
-    },
-    EngineField {
-        name: "y",
-        offset: 8,
-        ty: Float,
-    },
-    EngineField {
-        name: "fontscale",
-        offset: 12,
-        ty: Float,
-    },
-    EngineField {
-        name: "font",
-        offset: 16,
-        ty: Enum(FONTS),
-    },
-    EngineField {
-        name: "alignx",
-        offset: 20,
-        ty: Enum(ALIGN_X),
-    },
-    EngineField {
-        name: "aligny",
-        offset: 24,
-        ty: Enum(ALIGN_Y),
-    },
-    EngineField {
-        name: "color",
-        offset: 28,
-        ty: Int,
-    },
-    EngineField {
-        name: "alpha",
-        offset: 28,
-        ty: Int,
-    },
-    EngineField {
-        name: "label",
-        offset: 44,
-        ty: Int,
-    },
-    EngineField {
-        name: "sort",
-        offset: 108,
-        ty: Float,
-    },
-    EngineField {
-        name: "archived",
-        offset: 120,
-        ty: Int,
-    },
-    EngineField {
-        name: "z",
-        offset: 1012,
-        ty: Float,
-    },
-    EngineField {
-        name: "horzalign",
-        offset: 1028,
-        ty: Enum(HORZ_ALIGN),
-    },
-    EngineField {
-        name: "vertalign",
-        offset: 1029,
-        ty: Enum(VERT_ALIGN),
-    },
-    EngineField {
-        name: "foreground",
-        offset: 1124,
-        ty: Int,
-    },
+    f("x", 4, Float),
+    f("y", 8, Float),
+    f("fontscale", 12, Float),
+    f("font", 16, Enum(FONTS)),
+    f("alignx", 20, Enum(ALIGN_X)),
+    f("aligny", 24, Enum(ALIGN_Y)),
+    f("color", 28, Int),
+    f("alpha", 28, Int),
+    f("label", 44, Int),
+    f("sort", 108, Float),
+    f("archived", 120, Int),
+    f("z", 1012, Float),
+    f("horzalign", 1028, Enum(HORZ_ALIGN)),
+    f("vertalign", 1029, Enum(VERT_ALIGN)),
+    f("foreground", 1124, Int),
 ];
 
 /// CoD2's `horzalign` and `vertalign` names, in index order: the pointer
@@ -654,7 +324,7 @@ const VERT_ALIGN: &[&str] = &[
 
 /// The HUD engine slots an element carries: enough for either game's table.
 pub fn hud_slot_count_any() -> usize {
-    hud_slot_count()
+    slot_count(HUD_FIELDS)
         .max(slot_count(COD2_HUD_FIELDS))
         .max(slot_count(COD4_HUD_FIELDS))
 }
@@ -667,101 +337,25 @@ pub fn hud_slot_count_any() -> usize {
 /// word each; the three flags sit at offsets of their own here so each
 /// keeps its own slot.
 pub const COD4_HUD_FIELDS: &[EngineField] = &[
-    EngineField {
-        name: "x",
-        offset: 0x4,
-        ty: Float,
-    },
-    EngineField {
-        name: "y",
-        offset: 0x8,
-        ty: Float,
-    },
-    EngineField {
-        name: "z",
-        offset: 0xc,
-        ty: Float,
-    },
-    EngineField {
-        name: "fontscale",
-        offset: 0x14,
-        ty: Float,
-    },
-    EngineField {
-        name: "font",
-        offset: 0x18,
-        ty: Enum(COD4_FONTS),
-    },
-    EngineField {
-        name: "alignx",
-        offset: 0x1c,
-        ty: Enum(ALIGN_X),
-    },
-    EngineField {
-        name: "aligny",
-        offset: 0x1d,
-        ty: Enum(ALIGN_Y),
-    },
-    EngineField {
-        name: "horzalign",
-        offset: 0x20,
-        ty: Enum(HORZ_ALIGN),
-    },
-    EngineField {
-        name: "vertalign",
-        offset: 0x21,
-        ty: Enum(VERT_ALIGN),
-    },
-    EngineField {
-        name: "color",
-        offset: 0x24,
-        ty: Int,
-    },
-    EngineField {
-        name: "alpha",
-        offset: 0x24,
-        ty: Int,
-    },
-    EngineField {
-        name: "label",
-        offset: 0x34,
-        ty: Int,
-    },
-    EngineField {
-        name: "sort",
-        offset: 0x80,
-        ty: Float,
-    },
-    EngineField {
-        name: "foreground",
-        offset: 0x9c,
-        ty: Int,
-    },
-    EngineField {
-        name: "hidewhendead",
-        offset: 0x9d,
-        ty: Int,
-    },
-    EngineField {
-        name: "hidewheninmenu",
-        offset: 0x9e,
-        ty: Int,
-    },
-    EngineField {
-        name: "glowcolor",
-        offset: 0x84,
-        ty: Int,
-    },
-    EngineField {
-        name: "glowalpha",
-        offset: 0x84,
-        ty: Int,
-    },
-    EngineField {
-        name: "archived",
-        offset: 0xa8,
-        ty: Int,
-    },
+    f("x", 0x4, Float),
+    f("y", 0x8, Float),
+    f("z", 0xc, Float),
+    f("fontscale", 0x14, Float),
+    f("font", 0x18, Enum(COD4_FONTS)),
+    f("alignx", 0x1c, Enum(ALIGN_X)),
+    f("aligny", 0x1d, Enum(ALIGN_Y)),
+    f("horzalign", 0x20, Enum(HORZ_ALIGN)),
+    f("vertalign", 0x21, Enum(VERT_ALIGN)),
+    f("color", 0x24, Int),
+    f("alpha", 0x24, Int),
+    f("label", 0x34, Int),
+    f("sort", 0x80, Float),
+    f("foreground", 0x9c, Int),
+    f("hidewhendead", 0x9d, Int),
+    f("hidewheninmenu", 0x9e, Int),
+    f("glowcolor", 0x84, Int),
+    f("glowalpha", 0x84, Int),
+    f("archived", 0xa8, Int),
 ];
 
 /// CoD4's `font` names in index order, the pointer table at cod4_lnxded

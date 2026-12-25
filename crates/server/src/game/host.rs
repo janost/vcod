@@ -2662,7 +2662,7 @@ impl GameHost {
     /// the `map_rotate` the same builtin queues reads a connection state, so
     /// the demotion would be invisible on the wire.
     pub fn zero_client_scores(&mut self) {
-        let i = fields::score_index();
+        let i = fields::client_index("score");
         for slot in 0..MAX_CLIENTS {
             if let Some(c) = self
                 .ents
@@ -3236,7 +3236,7 @@ fn read_route(
         // read has no error channel, so a client-less entity reads
         // undefined and the write path carries the error.
         Route::Client(i) => match &e.client {
-            Some(c) if i == fields::archive_time_index() => {
+            Some(c) if i == fields::client_index("archivetime") => {
                 Value::Float(archive_time_seconds(archive_time_ms(c[i])))
             }
             Some(c) => c[i],
@@ -3755,7 +3755,7 @@ impl GameHost {
                 // `archivetime` is milliseconds behind the float script
                 // sees (0x41db8, 0x41dfc), and the engine trims it in place
                 // (`crate::archive`).
-                c[i] = if i == fields::archive_time_index() {
+                c[i] = if i == fields::client_index("archivetime") {
                     Value::Int(archive_time_from_seconds(value))
                 } else {
                     value
@@ -4719,7 +4719,7 @@ mod tests {
             let ms = |host: &GameHost| {
                 archive_time_ms(
                     host.ents.get(c).unwrap().client.as_ref().unwrap()
-                        [fields::archive_time_index()],
+                        [fields::client_index("archivetime")],
                 )
             };
             host.set_field(cx, c, atom, Value::Int(9)).unwrap();

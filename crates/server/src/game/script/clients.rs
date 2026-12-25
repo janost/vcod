@@ -761,7 +761,7 @@ impl ScriptRuntime {
     /// A client's `archivetime` in the milliseconds the engine reads, 0 for
     /// a slot with no client entity.
     pub fn client_archive_ms(&mut self, slot: usize) -> i32 {
-        let i = crate::game::fields::archive_time_index();
+        let i = crate::game::fields::client_index("archivetime");
         self.client_entity(slot)
             .and_then(|ent| self.host.ents.get(ent))
             .and_then(|e| e.client.as_ref())
@@ -775,7 +775,7 @@ impl ScriptRuntime {
         let Some(ent) = self.client_entity(slot) else {
             return;
         };
-        let i = crate::game::fields::archive_time_index();
+        let i = crate::game::fields::client_index("archivetime");
         if let Some(c) = self.host.ents.get_mut(ent).and_then(|e| e.client.as_mut()) {
             c[i] = Value::Int(ms);
         }
@@ -813,7 +813,7 @@ impl ScriptRuntime {
         let Some(ent) = self.client_entity(slot) else {
             return;
         };
-        let i = crate::game::fields::spectator_client_index();
+        let i = crate::game::fields::client_index("spectatorclient");
         if let Some(c) = self.host.ents.get_mut(ent).and_then(|e| e.client.as_mut()) {
             c[i] = Value::Int(v);
         }
@@ -1010,7 +1010,11 @@ impl ScriptRuntime {
     fn client_pers_array(&self, slot: usize) -> Option<vcod_gsc::ArrayId> {
         let id = self.client_entity(slot)?;
         let e = self.host.ents.get(id)?;
-        match e.client.as_ref()?.get(crate::game::fields::pers_index())? {
+        match e
+            .client
+            .as_ref()?
+            .get(crate::game::fields::client_index("pers"))?
+        {
             Value::Array(a) => Some(*a),
             _ => None,
         }
