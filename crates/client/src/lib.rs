@@ -3354,11 +3354,20 @@ impl App {
                 Effect::SaveConfig => self.config.mark(),
                 Effect::Exec { file, origin } => self.exec_file(event_loop, &file, origin),
                 // after the exec'd file, ahead of what was queued behind it
-                Effect::Then { rest, origin } => {
-                    for e in self.shell.execute_as(&rest, origin).into_iter().rev() {
+                Effect::Then(rest) => {
+                    for e in self.shell.resume(rest).into_iter().rev() {
                         queue.push_front(e);
                     }
                 }
+                Effect::Wait { frames, rest } => {
+                    for e in self.shell.hold(frames, rest).into_iter().rev() {
+                        queue.push_front(e);
+                    }
+                }
+                Effect::WriteConfig(name) => match self.config.write_copy(&self.shell, &name) {
+                    Ok(file) => console::log::print(&format!("Writing {file}.")),
+                    Err(why) => self.tell_player(why),
+                },
                 // CoD2's; a CoD1 client has no such command.
                 Effect::OpenScriptMenu { .. } => {}
                 // cgame 0x300140e0: only with the client's own view (`pm_flags` 0x40000) and
@@ -3620,18 +3629,6 @@ impl App {
     /// Off the paks (`default_mp.cfg` lives in `localized_english_pak0.pk3`) or else beside the
     /// config. A file that execs itself stops at a fixed depth.
     fn exec_file(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        file: &str,
-        origin: console::shell::Origin,
-    ) {
-        self.exec_nested(event_loop, file, origin);
-        if self.exec_depth == 0 {
-            self.shell.execs_done();
-        }
-    }
-
-    fn exec_nested(
         &mut self,
         event_loop: &ActiveEventLoop,
         file: &str,
@@ -3946,7 +3943,6 @@ impl App {
             self.ui_pending.clear();
             self.key_releases.clear();
             self.exec_depth = 0;
-            self.shell.execs_done();
             self.shot = None;
             self.timedemo = Default::default();
             self.fx = fx::sim::FxSystem::new();
@@ -3992,7 +3988,7 @@ impl App {
         }
         self.leave_cod2();
         self.config.flush(&self.shell);
-        self.shell.forget_server_cvars();
+        self.shell.connection_ended();
         let mut reason = reason.map(|r| self.localized.message(&r));
         // A server Start New Server launched that died says why in its log.
         if let (Some(r), Some(server)) = (&mut reason, &mut self.server_process)
@@ -5402,9 +5398,11 @@ mod tests {
     /// The renderer goes with the game; the main menu says why.
     #[test]
     fn a_panic_in_a_game_ends_the_game_not_the_client() {
+        use console::shell::{Origin, Rest};
         use fatal::inject::{Site, arm, fire};
         let (mut app, server) = app_in_game();
         app.exec_depth = 2;
+        app.shell.hold(1, Rest::new("quit", Origin::Console));
         app.ui_pending
             .push(frontend::UiEffect::Command("quit".into()));
         arm(Site::Frame);
@@ -5413,6 +5411,7 @@ mod tests {
         assert!(!app.game_or_join());
         assert!(app.renderer.is_none(), "rebuilt by `guarded`");
         assert_eq!(app.exec_depth, 0);
+        assert_eq!(app.shell.next_frame(), [], "a `wait` ends with its game");
         assert!(
             !app.ui_pending
                 .iter()
