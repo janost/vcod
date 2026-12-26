@@ -56,6 +56,8 @@ pub(crate) struct Cod2Client {
     /// itself), and the gamestate count they were loaded under.
     pub(crate) menus: play::join::Join,
     pub(crate) menus_for: u32,
+    /// What the menus of that gamestate draw.
+    menu_images: std::collections::BTreeSet<String>,
     pub(crate) models_for: u32,
     /// Held from [`Self::effects`] until [`Self::view`] has placed the gun.
     view_plays: Vec<FxPlay>,
@@ -90,6 +92,7 @@ impl Cod2Client {
             pending_level: None,
             menus: play::join::Join::new(None, None),
             menus_for: 0,
+            menu_images: Default::default(),
             models_for: 0,
             view_plays: Vec::new(),
             view_flash: false,
@@ -266,7 +269,8 @@ impl Cod2Client {
             let views = cod2_viewmodel::level_view_models(f.configstrings, cx.fs);
             cx.r.preload_viewmodel(cx.fs, &views);
             laps.lap("view models");
-            let images = self.hud.level_images(f.configstrings, cx.fs);
+            let mut images = self.hud.level_images(f.configstrings, cx.fs);
+            images.extend(self.menu_images.iter().cloned());
             cx.r.prewarm_hud(cx.fs, &images);
             laps.lap("hud images");
             laps.finish();
@@ -1007,6 +1011,7 @@ impl Cod2Client {
             for name in ui.load_script_menus(fs, &names, &language) {
                 log::warn!("cod2: could not load script menu file '{name}'");
             }
+            self.menu_images = ui.script_menu_images(shell);
         }
         for tokens in s.take_menu_commands() {
             // A `v` lands in the console's cvars; a userinfo dvar set so
