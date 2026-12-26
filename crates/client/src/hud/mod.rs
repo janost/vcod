@@ -9,6 +9,7 @@ pub mod friends;
 pub mod hudelem;
 pub mod hudmenu;
 pub mod killfeed;
+pub mod level_images;
 pub mod messages;
 pub mod player;
 pub mod scope;
@@ -110,6 +111,18 @@ pub const DEFAULT_SHADER: &str = "$default";
 /// 0x4fcae0), which `RE_StretchPic` draws as the default shader.
 pub fn default_if_missing(name: &str) -> String {
     format!("{DEFAULT_SHADER}:{name}")
+}
+
+/// The icons `CG_RegisterWeapon` (cgame 0x30034cf0) registers of a weapon.
+pub fn weapon_icons(def: &WeaponDef) -> impl Iterator<Item = &String> {
+    [
+        &def.hud_icon,
+        &def.kill_icon,
+        &def.mode_icon,
+        &def.ammo_icon,
+    ]
+    .into_iter()
+    .flatten()
 }
 
 pub struct Hud {
@@ -1492,7 +1505,12 @@ pub(crate) mod tests {
                 own_client: Some(4),
                 ..frame(&ps, None, &loc, &clients)
             };
-            hud.build(&f).into_iter().map(|q| q.texture).collect()
+            let drawn: Vec<String> = hud.build(&f).into_iter().map(|q| q.texture).collect();
+            let images = hud.level_images(&PROTOCOL_V1, &cs, &[], &|_| None);
+            for t in &drawn {
+                assert!(images.contains(t), "{t} is read in play");
+            }
+            drawn
         };
         let native = |t: &[String]| t.iter().any(|t| t.contains("health_back"));
         let header = hud_header_page(&fs);

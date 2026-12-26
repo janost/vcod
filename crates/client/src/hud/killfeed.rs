@@ -67,6 +67,11 @@ fn mod_icon(mod_: i32, uo: bool) -> &'static str {
     }
 }
 
+/// Every icon [`mod_icon`] can give.
+pub fn mod_icons(uo: bool) -> impl Iterator<Item = &'static str> {
+    (0..=0x7f).map(move |m| mod_icon(m, uo))
+}
+
 /// The weapon's `killIcon` when non-empty, else the MOD icon; `uo` picks United
 /// Offensive's switch.
 pub fn icon_for(ob: &Obituary, kill_icon: Option<&str>, uo: bool) -> String {
@@ -88,6 +93,11 @@ pub fn iw_mod_icon(mod_: u32, cod4: bool) -> &'static str {
         15 if cod4 => "killiconimpact",
         _ => "killicondied",
     }
+}
+
+/// Every icon [`iw_mod_icon`] can give.
+pub fn iw_mod_icons(cod4: bool) -> impl Iterator<Item = &'static str> {
+    (0..=0x7f).map(move |m| iw_mod_icon(m, cod4))
 }
 
 /// A name as the kill line draws it: cut by `CG_Obituary` to 31 bytes (a

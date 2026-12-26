@@ -753,6 +753,9 @@ impl Cod4Client {
         let mut laps = vcod_common::laps::Laps::new("cod4 level prewarm");
         self.load_hud(cx);
         laps.lap("hud");
+        let images = self.hud.level_images(&self.session, cx.shell);
+        cx.r.prewarm_hud(cx.fs, &images);
+        laps.lap("hud images");
         if let Some(e) = &mut self.effects {
             take_level_effects(e, cx);
         }

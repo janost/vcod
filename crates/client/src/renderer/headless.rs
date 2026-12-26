@@ -354,13 +354,19 @@ mod tests {
             r.unload_world();
             assert_eq!((r.fx_images(), r.hud_images()), (0, 0));
             r.prewarm_fx(fs, [IMAGE]);
+            r.prewarm_hud(fs, &[IMAGE, "gfx/absent"].map(String::from).into());
+            let warm = r.hud_images();
             r.set_hud_quads(fs, vec![hud_quad()]);
             assert_eq!((r.fx_images(), r.hud_images()), (1, 1));
-            middle(&mut r)
+            (warm, middle(&mut r))
         };
-        let bare = hud(&empty);
-        let dark = hud(&fs_with(0x20));
-        let light = hud(&fs_with(0xe0));
+        let (0, bare) = hud(&empty) else {
+            panic!("a missing image is kept from the quad that warns of it");
+        };
+        let (1, dark) = hud(&fs_with(0x20)) else {
+            panic!("the image waits for its first frame");
+        };
+        let (_, light) = hud(&fs_with(0xe0));
         assert!(dark[0] < 0x60 && light[0] > 0xa0, "{dark:?} {light:?}");
         assert!(bare != dark && bare != light, "{bare:?}");
         assert!(errors.lock().unwrap().is_empty());

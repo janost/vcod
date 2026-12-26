@@ -4,7 +4,7 @@
 //! United Offensive's vehicle and owner icons (uo cgame 0x30021771,
 //! coduo-diff.md 9 and 19.4.1).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use glam::Vec3;
 use vcod_common::net::flags::{
@@ -15,6 +15,8 @@ use vcod_common::net::msg::{ClientState, CsField, EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, CsRange, ENTITYNUM_NONE};
 
 use crate::fx::sim::FxQuad;
+use crate::hud::level_images::announced;
+use crate::quick_chat::VOICE_SHADER;
 
 /// Above the `Bip01 Head` bone.
 const ABOVE_HEAD: f32 = 18.0;
@@ -95,6 +97,22 @@ pub fn anchor(head: Option<Vec3>, origin: Vec3, height: f32) -> Vec3 {
 fn distance_scaled(centre: Vec3, eye: Vec3) -> (Vec3, f32) {
     let scale = (centre.distance(eye) * (1.0 / 256.0) + 0.2).max(0.6);
     (centre + Vec3::Z * (8.0 * scale - 8.0), RADIUS * scale)
+}
+
+/// Every icon a level may draw over a head or a UO vehicle.
+pub fn level_shaders(p: &Cod1Wire, configstrings: &[String]) -> BTreeSet<String> {
+    let announced = announced(configstrings, &p.cs, &[CsRange::HeadIcon]).cloned();
+    [
+        TALK_SHADER,
+        DISCONNECTED_SHADER,
+        KILLCAM_SHADER,
+        VOICE_SHADER,
+    ]
+    .into_iter()
+    .chain(p.is_uo().then_some(OWNER_SHADER))
+    .map(str::to_string)
+    .chain(announced)
+    .collect()
 }
 
 /// A `RADIUS` sprite at `centre`, texture top-left at the view's top-left.

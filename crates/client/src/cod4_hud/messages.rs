@@ -413,7 +413,7 @@ mod tests {
     use super::*;
 
     use super::super::CHAT_POS;
-    use super::super::tests::{replay, replay_on};
+    use super::super::tests::{not_prewarmed, replay, replay_on};
 
     /// Configstring 13's second number is `sv_serverid`; one naming another server draws nothing.
     #[test]
@@ -500,11 +500,13 @@ mod tests {
     fn kill_capture_draws_the_killcam_letterbox_title_and_timer() {
         let (mut frames, mut drawn, mut outside) = (0, 0, 0);
         let mut timers = std::collections::BTreeSet::new();
+        let mut images = None;
         let shell = Shell::new();
         let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
+            let images = images.get_or_insert_with(|| hud.level_images(s, &shell));
             let sp = ScreenPlacement::new(1280.0, 960.0);
             let mut q = Vec::new();
             if in_killcam(snap) {
@@ -518,6 +520,7 @@ mod tests {
                 }
             }
             let all = hud.build(s, (1280.0, 960.0), now, None, &shell);
+            assert_eq!(not_prewarmed(images, &all), [""; 0], "read in play");
             let bars = |q: &[HudQuad]| {
                 q.iter()
                     .filter(|q| q.rgba == [0.49, 0.05, 0.03, 0.5])

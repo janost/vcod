@@ -782,7 +782,7 @@ pub const COMPASS_MENU: &str = "compass_old";
 pub const WEAPON_INFO_MENU: &str = "weaponinfo";
 const STANCE_MENU: &str = "stance";
 /// The killcam's letterbox and title.
-const KILLCAM_MENU: &str = "killcam";
+pub const KILLCAM_MENU: &str = "killcam";
 
 impl HudAssets {
     /// The HUD zones and `map`'s, later ones over earlier, then under an `fs_game` its `mod.ff` and

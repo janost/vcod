@@ -217,6 +217,11 @@ fn font_slot(e: &HudElem) -> (Slot, f32) {
     }
 }
 
+/// The hand a clock element turns over its material `face`.
+pub fn clock_needle(face: &str) -> String {
+    format!("{face}needle")
+}
+
 /// A clock's needle without a `duration` turns once a minute (Mac
 /// 0x326644).
 const CLOCK_DEG_PER_MS: f32 = 0.006;
@@ -306,7 +311,7 @@ pub fn build(
                     ms * 360.0 / e.duration as f32
                 }
                 .rem_euclid(360.0);
-                let needle = format!("{name}needle");
+                let needle = clock_needle(&name);
                 out.push(quad(0.0, name));
                 out.push(quad(angle, needle));
             }

@@ -2,12 +2,12 @@
 //! kill lines (cod2-hud.md 13-15). The board's team names, colours and banners are the server dvar
 //! mirror's.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use vcod_cod2::hudelem::HudElem;
-use vcod_cod2::net::Frame;
 use vcod_cod2::net::delta::ClientState2;
 use vcod_cod2::net::protocol::{CS_GAME_TYPE, CS_LAYOUT_118, CS_MAP_NAME};
+use vcod_cod2::net::{ConfigStrings, Frame};
 use vcod_cod2::{cs, es, ps};
 use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::Localized;
@@ -19,9 +19,10 @@ pub use crate::cod2_player_hud::VoiceShown;
 use crate::cod2_player_hud::{HudInput, PlayerHud};
 use crate::hud::centerprint::{CenterPrint, OBITUARY_Y};
 use crate::hud::chat::{self, Chat};
-use crate::hud::cod2elem::{self, ScreenPlacement};
+use crate::hud::cod2elem::{self, ScreenPlacement, clock_needle};
 use crate::hud::font::{self, Slot, TextStyle, UiFonts};
 use crate::hud::hudelem::Virtual;
+use crate::hud::level_images::announced;
 use crate::hud::messages::{KillLine, Kind, Window};
 use crate::hud::scoreboard::{self, BoardView, Scoreboard};
 use crate::hud::{ChatField, HudQuad};
@@ -98,6 +99,34 @@ fn map_display_name(arenas: &[crate::frontend::create::Arena], map: &str) -> Str
     let map = strip(map, "maps").unwrap_or_else(|| map.to_string());
     strip(&map, "mp").unwrap_or(map)
 }
+
+/// What the HUD draws under names of its own (`CG_RegisterGraphics`, Mac 0x14374a).
+const GRAPHICS: [&str; 24] = [
+    "white",
+    "black",
+    "hudColorBar",
+    "net_disconnect",
+    "lagometer",
+    "voice_on",
+    "voice_off",
+    "stance_prone",
+    "stance_crouch",
+    "stance_stand",
+    "stance_flash",
+    "hit_direction",
+    "hint_mantle",
+    "hint_health",
+    "hint_friendly",
+    "gfx/icons/hint_usable",
+    "objective",
+    "objective_friendly",
+    "objective_friendly_chat",
+    "compassping_friendlyfiring",
+    "compassping_enemyfiring",
+    "headiconyouinkillcam",
+    "headicondisconnected",
+    "headicontalkballoon",
+];
 
 /// `killIcon`, `wideKillIcon` and `flipKillIcon` by weapon name: an index means another weapon
 /// once configstring 7 changes.
@@ -259,6 +288,12 @@ impl Default for Cod2Hud {
             voice: VoiceShown::default(),
         }
     }
+}
+
+fn load_fonts(fs: &dyn AssetSource) -> Option<UiFonts> {
+    UiFonts::load(fs)
+        .inspect_err(|e| log::warn!("cod2 hud: no UI fonts: {e}"))
+        .ok()
 }
 
 /// `CG_DrawDisconnect` (Mac 0x1cd848), after the board; the icon shows while `cg.time & 0x200` is
@@ -515,6 +550,28 @@ impl Cod2Hud {
         )
     }
 
+    /// The images a level's HUD may draw, for [`crate::renderer::Renderer::prewarm_hud`].
+    pub fn level_images(&mut self, cs: &ConfigStrings, fs: &dyn AssetSource) -> BTreeSet<String> {
+        let all = cs.all();
+        let mut out: BTreeSet<String> = GRAPHICS
+            .into_iter()
+            .chain(crate::hud::killfeed::iw_mod_icons(false))
+            .chain(scoreboard::SCROLL_IMAGES.into_iter().flatten())
+            .map(str::to_string)
+            .collect();
+        let banners = scoreboard::BANNERS.iter();
+        out.extend(banners.filter_map(|b| server_dvar(all, b).map(str::to_string)));
+        out.extend(self.player.level_images(cs, fs));
+        let fonts = self.fonts.of(fs).get_or_insert_with(|| load_fonts(fs));
+        out.extend(fonts.iter().flat_map(|f| f.pages()).cloned());
+        let blocks = [CsRange::Shader, CsRange::StatusIcon, CsRange::HeadIcon];
+        for name in announced(all, &CS_LAYOUT_118, &blocks) {
+            out.insert(clock_needle(name));
+            out.insert(name.clone());
+        }
+        out
+    }
+
     /// `now` is the server time; `clock` the HUD clock in seconds the scoreboard fades on.
     pub fn build(
         &mut self,
@@ -530,13 +587,7 @@ impl Cod2Hud {
         let fonts = self
             .fonts
             .of(fs)
-            .get_or_insert_with(|| match UiFonts::load(fs) {
-                Ok(f) => Some(f),
-                Err(e) => {
-                    log::warn!("cod2 hud: no UI fonts: {e}");
-                    None
-                }
-            })
+            .get_or_insert_with(|| load_fonts(fs))
             .as_ref();
         let Some(fonts) = fonts else {
             return out;
