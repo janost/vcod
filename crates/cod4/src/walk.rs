@@ -158,18 +158,22 @@ pub fn u16s(b: &[u8]) -> Vec<u16> {
 
 /// The little-endian `u16` at `o` in a raw blob; panics past its end, as
 /// every reader here does.
+#[inline]
 pub fn u16_at(b: &[u8], o: usize) -> u16 {
     u16::from_le_bytes([b[o], b[o + 1]])
 }
 pub fn i16_at(b: &[u8], o: usize) -> i16 {
     u16_at(b, o) as i16
 }
+#[inline]
 pub fn u32_at(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
+#[inline]
 pub fn i32_at(b: &[u8], o: usize) -> i32 {
     u32_at(b, o) as i32
 }
+#[inline]
 pub fn f32_at(b: &[u8], o: usize) -> f32 {
     f32::from_bits(u32_at(b, o))
 }
@@ -184,34 +188,41 @@ pub struct S {
 }
 
 impl S {
+    #[inline]
     pub fn u8(&self, o: usize) -> u8 {
         self.b[o]
     }
     pub fn i8(&self, o: usize) -> i8 {
         self.b[o] as i8
     }
+    #[inline]
     pub fn u16(&self, o: usize) -> u16 {
         u16_at(&self.b, o)
     }
     pub fn i16(&self, o: usize) -> i16 {
         i16_at(&self.b, o)
     }
+    #[inline]
     pub fn u32(&self, o: usize) -> u32 {
         u32_at(&self.b, o)
     }
+    #[inline]
     pub fn i32(&self, o: usize) -> i32 {
         i32_at(&self.b, o)
     }
+    #[inline]
     pub fn f32(&self, o: usize) -> f32 {
         f32_at(&self.b, o)
     }
     pub fn vec3(&self, o: usize) -> [f32; 3] {
         vec3_at(&self.b, o)
     }
+    #[inline]
     pub fn ptr(&self, o: usize) -> Pointer {
         Pointer::from_token(self.u32(o))
     }
     /// The address of the field at `o`, for slots later tokens may name.
+    #[inline]
     pub fn slot(&self, o: usize) -> u32 {
         self.at + o as u32
     }
@@ -640,7 +651,10 @@ impl<'z, R: BufRead> W<'z, R> {
                 let room = self.limit[b].saturating_sub(self.pos[b]);
                 let bytes = self.s.read_cstr(u64::from(room.saturating_sub(1)))?;
                 self.advance(bytes.len() + 1)?;
-                let s: String = bytes.iter().map(|&c| c as char).collect();
+                let s = match bytes.is_ascii() {
+                    true => String::from_utf8(bytes)?,
+                    false => vcod_common::text::latin1(&bytes),
+                };
                 let start = self.text.len();
                 self.text.push_str(&s);
                 self.strings.insert(at, start..self.text.len());

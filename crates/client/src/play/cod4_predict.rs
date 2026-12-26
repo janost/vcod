@@ -115,7 +115,7 @@ impl Cod4World {
             {
                 model_coll
                     .entry(x.name.to_ascii_lowercase())
-                    .or_insert_with(|| Arc::new(x.coll.clone()));
+                    .or_insert_with(|| x.coll.clone());
             }
         }
         let all: Vec<&Assets> = std::iter::once(map).chain(zones.iter().copied()).collect();

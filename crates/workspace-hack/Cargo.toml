@@ -17,6 +17,7 @@ description = "Pins the features of vcod's third-party crates; holds no code"
 # `tools/feature_drift.sh` fails when a selection drifts and names the crate.
 [target.'cfg(target_os = "linux")'.dependencies]
 bitflags = { version = "2", features = ["std"] }
+flate2.workspace = true
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "inline-more"] }
 jiff.workspace = true
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "system", "xdp"] }

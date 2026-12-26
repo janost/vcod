@@ -924,10 +924,8 @@ Tail
         assert!(parse("FxRunner\n{\n\tdelay\t1e30\n}\n").is_ok());
         let mut fs = vcod_common::pk3::Pk3Fs::empty();
         let mut found = |size: usize| {
-            fs.overlay(
-                "fx/a.efx",
-                TRACER.bytes().chain(vec![b'\n'; size]).take(size).collect(),
-            );
+            let text = TRACER.bytes().chain(vec![b'\n'; size]);
+            fs.overlay("fx/a.efx", text.take(size).collect::<Vec<u8>>());
             Effect::find(&fs, "fx/a.efx")
                 .map(|_| ())
                 .map_err(|e| e.to_string())

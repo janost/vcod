@@ -263,9 +263,9 @@ pub fn table(set: &SoundSet) -> AliasTable {
     t
 }
 
-/// As `(path, .wav bytes)`, at the `sound/` path an alias row's file reads; those that do not
-/// convert are logged and left out.
-pub fn overlay_files(set: &SoundSet) -> Vec<(String, Vec<u8>)> {
+/// As `.wav` files at the `sound/` path an alias row's file reads; those that do not convert are
+/// logged and left out.
+pub fn overlay_files(set: &SoundSet) -> crate::cod4_fly::OverlayFiles {
     set.loaded
         .iter()
         .filter_map(|(name, l)| match vcod_cod4::sound::wav(l) {

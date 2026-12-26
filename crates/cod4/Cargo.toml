@@ -18,7 +18,7 @@ testing = ["vcod-common/testing"]
 [dependencies]
 anyhow.workspace = true
 # The zlib backend zip already builds (zlib-rs), so no second inflater.
-flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+flate2.workspace = true
 vcod-common = { path = "../common" }
 glam.workspace = true
 # CoD4x 21's mode 2 stats block is AES-128-CBC (net::reliable, cod4x-protocol.md 7.1).

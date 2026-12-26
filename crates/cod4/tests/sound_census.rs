@@ -49,7 +49,7 @@ fn mp_crash_aliases_all_name_a_playable_file() {
                 AliasFile::Loaded(f) => {
                     assert!(!r.streamed(), "{name}");
                     match set.wav(f) {
-                        Some(Ok(w)) => assert!(w.len() > 44, "{name}: {f}"),
+                        Some(Ok(w)) => assert!(w.size() > 44, "{name}: {f}"),
                         Some(Err(e)) => panic!("{name}: {e:#}"),
                         None => {
                             missing.insert(name.clone(), f.clone());

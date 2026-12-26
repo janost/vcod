@@ -1072,7 +1072,7 @@ mod tests {
             on_close: None,
             on_esc: None,
             on_key: Vec::new(),
-            visible_exp: Vec::new(),
+            visible_exp: Default::default(),
             sound_name: None,
             items: items
                 .iter()

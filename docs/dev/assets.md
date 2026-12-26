@@ -47,8 +47,11 @@ A CoD4 level load walks its zones through the client's zone cache
 `mod.ff`, each kept as the `Arc<Assets>` of its walk under its path,
 length, modification time and bulk flag. A load takes what the cache holds
 and walks the rest; once its zones are in hand the cache keeps those alone,
-so between loads it holds one level's zones, about 220 MB of heap on a
-stock map. The level's `Cod4Source` shares the same `Arc`s. The `_load`
+so between loads it holds one level's zones, about 210 MB of heap on a
+stock map. The level's `Cod4Source` shares the same `Arc`s, its search path
+the loaded sounds' samples. Beside the cache `cod4_fly::STOCK_HUD` keeps the
+HUD assets of the stock zones while their walks hold: about 30 MB between
+loads, 2 MB in a level, which shares its menus. The `_load`
 zone is walked each time, and the front end's zones when the menu first
 comes up and when its mod changes. The cache is off in the client's unit
 tests (cod4-client-perf.md 34.7).

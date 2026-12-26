@@ -313,7 +313,7 @@ pub(crate) mod tests {
     fn a_table_loads_in_the_installs_language() {
         let mut fs = crate::pk3::Pk3Fs::empty();
         // one byte a character, as the retail files
-        let file = |text: &str| text.chars().map(|c| c as u8).collect();
+        let file = |text: &str| text.chars().map(|c| c as u8).collect::<Vec<u8>>();
         fs.overlay(
             "localizedstrings/german/mpmenu.str",
             file(
@@ -324,7 +324,9 @@ pub(crate) mod tests {
         );
         fs.overlay(
             "localizedstrings/german/game.str",
-            "REFERENCE T\u{dc}R\nLANG_GERMAN \"T\u{fc}r\"\nLANG_ENGLISH \"Door\"\n".into(),
+            "REFERENCE T\u{dc}R\nLANG_GERMAN \"T\u{fc}r\"\nLANG_ENGLISH \"Door\"\n"
+                .as_bytes()
+                .to_vec(),
         );
         fs.overlay(
             "localizedstrings/english/mpmenu.str",
