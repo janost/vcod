@@ -127,6 +127,8 @@ pub struct Cod2HostState {
     /// The seed `G_InitGame` gave `srand`, which `Rand_Init` gives
     /// `holdrand` too (cod2-combat.md 2.6.1); `None` before a seeded level.
     pub game_seed: Option<u32>,
+    /// The player anim script and tree, `None` without paks.
+    pub anims: Option<Rc<vcod_cod2::pmove::AnimTable>>,
     /// Test-facing: per client slot, the death anims (`legsAnim` without
     /// the toggle) its kills take in turn over the drawn one, the draw
     /// still made: a gate replays retail's clock-seeded picks with it.
@@ -205,6 +207,7 @@ impl Default for Cod2HostState {
             clients: vec![Default::default(); MAX_CLIENTS],
             rand: Default::default(),
             game_seed: None,
+            anims: None,
             death_pins: Vec::new(),
             drop_pins: Default::default(),
             tag_drops: Vec::new(),

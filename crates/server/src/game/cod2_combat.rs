@@ -2593,14 +2593,12 @@ impl Cod2Level {
         p.died_at = now;
         // Then `BG_AnimScriptEvent(ps, ANIM_ET_DEATH, 0, 1)` on the line
         // `finishPlayerDamage` drew: legs the death anim, torso none.
-        let state = self.rt.host.cod2().clients[slot];
-        let live = &state.death_anims[..usize::from(state.death_anim_count)];
+        let drawn = self.rt.host.cod2().clients[slot].death_anim;
         // `player_die` returns for a body already dead (`pm_type` past 1).
-        if let (false, Some(table), Some(k)) = (
-            was_dead,
-            self.anims.as_deref(),
-            live.iter().position(|a| a.0 == state.death_anim),
-        ) {
+        if let (false, Some(table)) = (was_dead, self.anims.as_deref())
+            && let Some(k) = (super::builtins::cod2::death_choices(&self.rt.host, slot).iter())
+                .position(|a| a.0 == drawn)
+        {
             let held = self
                 .combat
                 .weapons
@@ -2612,7 +2610,8 @@ impl Cod2Level {
                 weapon_class: held.map_or(0, |w| w.weap_class),
                 pick: None,
             };
-            super::cod2::death_event(&mut p.ps, &input, |_| k);
+            let flags = (false, true);
+            vcod_cod2::pmove::anim::script_event(&mut p.ps, 0, &input, "death", |_| k, flags);
         }
         if fuse != 0 {
             let v = Vec3::new(

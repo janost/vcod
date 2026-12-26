@@ -8,6 +8,7 @@ use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_cod2::net::UserCmd2;
+use vcod_cod2::pmove::anim::Conditions;
 use vcod_cod2::pmove::{PlayerState, Rules, ef, pm_type, pmf};
 use vcod_common::asset_source::Asset;
 use vcod_common::movetrace::CONTENTS_BODY;
@@ -34,10 +35,9 @@ pub struct Cod2ClientState {
     /// `SV_ClientThink` (0x8090dac) moves to each cmd's `serverTime`
     /// through 0x80f5614 ([`lag_time`]).
     pub lag_time: i32,
-    /// The `death` clause's anims for the client's movetype, as wire index and duration (the clip's
-    /// length plus 50); `finishPlayerDamage` draws from the first `death_anim_count` on a kill.
-    pub death_anims: [(i32, i32); 8],
-    pub death_anim_count: u8,
+    /// The body's anim conditions as its last cmd left them, which a kill picks the death anim by;
+    /// `None` before the first.
+    pub anim_conditions: Option<Conditions>,
     /// The death anim the kill drew, the dead body's `legsAnim` and
     /// `torsoAnim` (0 for none).
     pub death_anim: i32,
@@ -668,6 +668,7 @@ impl Cod2Level {
         combat.rand = rt.host.cod2().rand.clone();
         rt.host.cod2_mut().hitloc_none = parts.hitloc_mult[0];
         let anims = parts.anims.clone();
+        rt.host.cod2_mut().anims = anims.clone();
         drop(p);
         laps.lap("combat and anims");
         laps.finish();
@@ -1019,7 +1020,7 @@ impl Cod2Level {
         self.rt.set_client_origin(slot, origin);
         // `r.currentAngles` after `Pmove`: what a corpse and a drop take (cod2-protocol.md 15.7).
         self.rt.set_client_angles(slot, [0.0, aim[1], 0.0]);
-        self.set_death_anims(slot);
+        self.keep_anim_conditions(slot);
         let body = self.body_entity(slot);
         self.rt.host.clients[slot].entity_state = body;
         for &(e, _) in &events {
@@ -1038,42 +1039,22 @@ impl Cod2Level {
         self.update_activate(slot, cmd, &oldcmd);
     }
 
-    /// The `death` event's candidates for `slot` as its last step left it, each as wire index and
-    /// duration: `finishPlayerDamage` draws one before the playerstate takes it.
-    fn set_death_anims(&mut self, slot: usize) {
-        let mut anims = Vec::new();
-        if let (Some(table), Some(p)) = (self.anims.as_deref(), self.players[slot].as_ref()) {
-            let held = self
-                .combat
-                .weapons
-                .get(usize::from(p.ws.weapon))
-                .and_then(Option::as_ref);
-            let input = vcod_cod2::pmove::AnimInput {
-                table,
-                player_anim_type: held.map_or(0, |w| w.player_anim_type),
-                weapon_class: held.map_or(0, |w| w.weap_class),
-                pick: None,
-            };
-            let mut n = 1;
-            let mut k = 0;
-            while k < n.min(8) {
-                let mut ps = p.ps.clone();
-                let pick = |count| {
-                    n = count;
-                    k
-                };
-                match death_event(&mut ps, &input, pick) {
-                    Some(d) => anims.push((ps.legs_anim & !ANIM_TOGGLEBIT, d)),
-                    None => break,
-                }
-                k += 1;
-            }
-        }
-        let state = &mut self.rt.host.cod2_mut().clients[slot];
-        state.death_anim_count = anims.len() as u8;
-        for (to, from) in state.death_anims.iter_mut().zip(anims) {
-            *to = from;
-        }
+    /// What the `death` event reads of `slot` as its last step left it: `finishPlayerDamage` draws
+    /// an anim before the playerstate takes it.
+    fn keep_anim_conditions(&mut self, slot: usize) {
+        let (Some(table), Some(p)) = (self.anims.as_deref(), self.players[slot].as_ref()) else {
+            return;
+        };
+        let held = self.combat.weapons.get(usize::from(p.ws.weapon));
+        let held = held.and_then(Option::as_ref);
+        let input = vcod_cod2::pmove::AnimInput {
+            table,
+            player_anim_type: held.map_or(0, |w| w.player_anim_type),
+            weapon_class: held.map_or(0, |w| w.weap_class),
+            pick: None,
+        };
+        self.rt.host.cod2_mut().clients[slot].anim_conditions =
+            Some(Conditions::of(&p.ps, 0, &input));
     }
 
     /// One `G_RunFrame` at `now_ms`: the script threads and the entity
@@ -1566,8 +1547,7 @@ impl Cod2Level {
             offhand: state.offhand,
             // The last think's, until the next one.
             view_angles: state.view_angles,
-            death_anims: state.death_anims,
-            death_anim_count: state.death_anim_count,
+            anim_conditions: state.anim_conditions,
             ..Default::default()
         };
         self.rt.set_client_origin(slot, at);
@@ -1714,20 +1694,6 @@ fn sync_weapons_out(host: &mut GameHost, slot: usize, ws: &vcod_cod2::pmove::wea
             a.clip[i] = ws.clip[i].clamp(i16::MIN.into(), i16::MAX.into()) as i16;
         }
     }
-}
-
-/// `legsAnim`'s restart toggle.
-const ANIM_TOGGLEBIT: i32 = vcod_cod2::pmove::anim::ANIM_TOGGLEBIT;
-
-/// `player_die`'s `BG_AnimScriptEvent(ps, ANIM_ET_DEATH, 0, 1)` (Mac
-/// 0x1c4a7c): the `death` block's command `pick` chooses, forced, onto
-/// the playerstate; returns its duration.
-pub fn death_event(
-    ps: &mut PlayerState,
-    input: &vcod_cod2::pmove::AnimInput,
-    pick: impl FnOnce(usize) -> usize,
-) -> Option<i32> {
-    vcod_cod2::pmove::anim::script_event(ps, 0, input, "death", pick, (false, true))
 }
 
 /// The server's step: the anim script with its picks off `pick`, and the
