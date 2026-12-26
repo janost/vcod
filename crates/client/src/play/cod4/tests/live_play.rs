@@ -33,7 +33,7 @@ fn cod4_live_sprint_out_of_a_crouch_stays_standing() {
                 f.and_then(|f| f.ps.get("pm_flags")).unwrap_or(0)
             };
             step(s, 3000);
-            s.input.effect(&Effect::Impulse(Action::Crouch), &[]);
+            s.input.effect(&Effect::Impulse(Action::Crouch), &[], &[]);
             step(s, 800);
             let crouched = (s.input.keys.stance, flags(s) & pmf::DUCKED != 0);
             s.input.key(Action::Forward, true);

@@ -383,10 +383,9 @@ Click to capture the mouse, Esc to release it.
 
 A first start takes over the keys of your retail config, if there is one
 ([Console](#console)), else the game's own `default_mp.cfg` binds, but
-for two keys. The sight on the right mouse button is held (`+speed`) on CoD1 and
-UO, where `/bind MOUSE2 "toggle cl_run"` makes it a toggle. UO's G
-(`mp_quickmap`) is free, as vcod has no such command. Once `vcod_mp.cfg` is
-there its keys stay as they are; Reset Controls in the options takes the
+for one key. The sight on the right mouse button is held (`+speed`) on CoD1 and
+UO, where `/bind MOUSE2 "toggle cl_run"` makes it a toggle. Once `vcod_mp.cfg`
+is there its keys stay as they are; Reset Controls in the options takes the
 game's file. The table is CoD1's and UO's; the changes of CoD2 and CoD4 are
 below it.
 
@@ -408,6 +407,7 @@ below it.
 | Tab, F4 | Scoreboard (held); Page Up / Page Down or the wheel scroll a long one |
 | T / Y | Chat to everyone / your team |
 | V | Quick message menu |
+| G | UO: the map's layout (`mp_quickmap`); any key closes it |
 | F1 / F2 | Vote yes / no |
 | F12 | Screenshot (`screenshotJPEG`) |
 | Esc | Script menu, as retail (team, or weapon once you have a team); its Main Menu tab opens the main menu (Back to Game, Disconnect, Quit) |

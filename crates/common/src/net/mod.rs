@@ -886,16 +886,20 @@ impl<T: Transport> NetClient<T> {
             self.drop(JoinError::Overflow);
             return;
         }
-        self.netchan.reliable_sequence += 1;
-        let slot = self.netchan.reliable_sequence as usize & (self.netchan.reliable.len() - 1);
-        // The copy the server reads, which keys its scramble of our messages.
-        self.netchan.reliable[slot] = codec::wire_string(cmd).into_owned();
+        self.push_reliable(cmd);
         if !["team ", "score ", "mr "]
             .iter()
             .any(|x| cmd.starts_with(x))
         {
             self.flood_until = self.now + FLOOD_WINDOW;
         }
+    }
+
+    fn push_reliable(&mut self, cmd: &str) {
+        self.netchan.reliable_sequence += 1;
+        let slot = self.netchan.reliable_sequence as usize & (self.netchan.reliable.len() - 1);
+        // The copy the server reads, which keys its scramble of our messages.
+        self.netchan.reliable[slot] = codec::wire_string(cmd).into_owned();
     }
 
     /// Whether a command not exempt from the server's flood window would
@@ -942,8 +946,6 @@ impl<T: Transport> NetClient<T> {
         self.last_send = self.now;
     }
 
-    /// `CL_Disconnect` (CoDMP.exe 0x40ef90): the command rides three packets,
-    /// so one lost datagram does not leave the slot held until `sv_timeout`.
     pub fn disconnect(&mut self) {
         self.end_recording();
         if self.demo.is_some() {
@@ -954,13 +956,26 @@ impl<T: Transport> NetClient<T> {
         if let Some(dl) = self.download.take() {
             dl.abort();
         }
-        if matches!(self.state, NetState::LoadingGamestate | NetState::Active) {
-            self.send_reliable("disconnect");
-            for _ in 0..3 {
-                self.send_message(&[]);
+        self.hang_up();
+    }
+
+    /// `CL_Disconnect` (CoDMP.exe 0x40ef90), also a `Com_Error`'s (0x4358a0): the command rides
+    /// three packets, so one lost datagram does not leave the slot held until `sv_timeout`. It goes
+    /// past a full ring too, which the server ends for the command it lost.
+    fn hang_up(&mut self) {
+        let joined = matches!(self.state, NetState::LoadingGamestate | NetState::Active);
+        self.state = NetState::Disconnected;
+        if !joined {
+            return;
+        }
+        self.push_reliable("disconnect");
+        for _ in 0..3 {
+            if self.transmit(&[]).is_err() {
+                // Too long a queue would hold it back: alone, the gap before it frees the slot.
+                self.netchan.reliable_acknowledge = self.netchan.reliable_sequence - 1;
+                let _ = self.transmit(&[]);
             }
         }
-        self.state = NetState::Disconnected;
     }
 
     /// A fresh handshake on the same socket and qport with no `disconnect` sent: to the server a
@@ -1140,8 +1155,8 @@ impl<T: Transport> NetClient<T> {
             self.silent_frames = SilentFrames::default();
             return;
         }
-        self.state = NetState::Disconnected;
         self.end_recording();
+        self.hang_up();
     }
 
     fn handle_packet(&mut self, pkt: &[u8]) {
@@ -1786,30 +1801,32 @@ impl<T: Transport> NetClient<T> {
         self.events.push(NetEvent::ConfigstringChanged(i));
     }
 
-    /// Unacked commands, `cmds` as one `clc_move`, `clc_EOF`.
+    /// [`Self::transmit`], a failure being `Netchan_Transmit`'s `ERR_DROP` (CoDMP.exe 0x448b70).
     fn send_message(&mut self, cmds: &[UserCmd]) {
+        if let Err(e) = self.transmit(cmds) {
+            self.drop(JoinError::Refused(format!("Connection lost: {e:#}.")));
+        }
+    }
+
+    /// Unacked commands, `cmds` as one `clc_move`, `clc_EOF`.
+    fn transmit(&mut self, cmds: &[UserCmd]) -> anyhow::Result<()> {
         // `CL_WritePacket` sends nothing while a demo plays.
         if self.demo.is_some() {
-            return;
+            return Ok(());
         }
         let message_ack = self.netchan.incoming_sequence as i32;
         let reliable_ack = self.command_sequence;
         let ops = self.message_ops(cmds, message_ack, reliable_ack);
-        match self
-            .netchan
-            .build_out(self.server_id, message_ack, reliable_ack, &ops, &self.huff)
-        {
-            Ok(pkts) => {
-                for pkt in &pkts {
-                    self.transport.send(pkt);
-                }
-                if let Some(to) = cmds.last() {
-                    self.last_sent_cmd = *to;
-                }
-            }
-            // `Netchan_Transmit`'s `ERR_DROP` (CoDMP.exe 0x448b70).
-            Err(e) => self.drop(JoinError::Refused(format!("Connection lost: {e:#}."))),
+        let pkts =
+            self.netchan
+                .build_out(self.server_id, message_ack, reliable_ack, &ops, &self.huff)?;
+        for pkt in &pkts {
+            self.transport.send(pkt);
         }
+        if let Some(to) = cmds.last() {
+            self.last_sent_cmd = *to;
+        }
+        Ok(())
     }
 
     /// The reliable command ringed at `seq`.
@@ -1817,7 +1834,7 @@ impl<T: Transport> NetClient<T> {
         &self.netchan.reliable[seq as usize & (self.netchan.reliable.len() - 1)]
     }
 
-    /// The op block of [`Self::send_message`].
+    /// The op block of [`Self::transmit`].
     fn message_ops(&self, cmds: &[UserCmd], message_ack: i32, reliable_ack: i32) -> Vec<u8> {
         let mut w = MsgWriter::new(&self.huff);
         // `reliable_acknowledge` comes off the wire; an all-ones ack must not

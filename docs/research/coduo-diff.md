@@ -1070,8 +1070,13 @@ The shader keyword's flag and its one reader, in `CoDUOMP.exe`:
   `serverinfo_{bas,ctf,dom}`, settings menus for the new gametypes and
   `options_shoot.menu` (VERIFIED, `ui_mp/`).
 - New keywords against 1.1: `disableCvar` (also 1.5), `execOnCvarIntValue`,
-  `onAnyKey` (VERIFIED). vcod handles `execOnCvarIntValue`; its menu parser
-  skips `onAnyKey`, so that behaviour is missing.
+  `onAnyKey` (VERIFIED). vcod handles the last two.
+- `onAnyKey`: `Menu_HandleKey` (`uo_ui_mp_x86.dll`) hands a key to the focused
+  item first (0x40016da8), then to the menu's `execKey` slot (0x40016de6);
+  only a key neither took runs the script (`+0x4e4`, 0x40016df5), and then
+  the key's own case still runs (the switch at 0x40016e15). VERIFIED (the
+  instructions). The ten stock menus with it (`viewmap` and the nine
+  `serverinfo_*`) send `close` and close themselves (VERIFIED, the files).
 - `menudef.h` renumbers the owner draws: `CG_PLAYER_COMPASS_TANKS` takes 89
   and pushes `CG_PLAYER_BAR_HEALTH`, `_TITLE` and `CG_DRAW_SHADER` one up;
   the tank, jeep and vehicle ammo owner draws take 93..106 (VERIFIED).
@@ -1079,6 +1084,26 @@ The shader keyword's flag and its one reader, in `CoDUOMP.exe`:
 - The stock binds add `+sprint` (ALT), `+melee` (SHIFT), `weaponslot
   satchel|binocular|smokegrenade` and `mp_quickmap` (`default_mp.cfg`,
   VERIFIED).
+
+### 15.1 The quick map (`mp_quickmap`, G)
+
+- VERIFIED (the bytes): the cgame's command table row at `0x30071820` pairs
+  `mp_quickmap` with `0x30017750`, which calls syscall 0x7c with
+  `UIMENU_QUICKMAP` only while `cg.snap`'s `pm_flags` has UO's own-view bit
+  0x80000: not for a spectator or a follower. It draws nothing itself.
+- VERIFIED (the instructions): `CoDUOMP.exe` 0x403a31 takes the syscall with
+  the connection state 6, no demo playing and no fullscreen menu up (UI call
+  6), and sends the UI `UI_SetActiveMenu` 12.
+- VERIFIED (the instructions): case 12 (`uo_ui_mp_x86.dll` 0x40010142) sets
+  the UI key catcher, closes every menu, opens the menu the cvar
+  `g_scriptQuickMap` names, `main` when none of that name is loaded, and puts
+  the cursor at 639, 479.
+- VERIFIED (the files): every stock gametype script sets `g_scriptQuickMap` to
+  `viewmap` when a player connects. `ui_mp/scriptmenus/viewmap.menu` draws
+  one item, the image `scr_layoutimage` names at 64 32 512 416, and closes on
+  a click or any key. It is the menu the team menu's View Map opens, so no
+  compass and no player marks are on it.
+- vcod: `App::quick_map`.
 
 ## 16. Sound
 

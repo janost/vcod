@@ -53,7 +53,7 @@ const MAX_MODELS: u16 = 512;
 pub const CS_WEAPONS: u16 = 2258;
 /// `weapInventoryType_t`'s alt mode (`WeaponDef` +316 = 3, the test at
 /// `iw3mp.exe` 0x4575c6).
-const INVENTORY_ALT_MODE: i32 = 3;
+pub(super) const INVENTORY_ALT_MODE: i32 = 3;
 /// An attachment's tag is configstring `CS_TAGS + attachTagIndex`
 /// (cod4-player-anims.md 5).
 pub const CS_TAGS: u16 = 2282;
@@ -298,7 +298,6 @@ pub struct Cod4Session {
 struct Dry {
     pm_type: i32,
     weapon: u32,
-    held: [u32; 4],
     ammo: [i32; 128],
     ammoclip: [i32; 128],
 }
@@ -308,7 +307,6 @@ impl Dry {
         Dry {
             pm_type: ps.pm_type,
             weapon: ps.weapon,
-            held: ps.weapons,
             ammo: ps.ammo,
             ammoclip: ps.ammoclip,
         }

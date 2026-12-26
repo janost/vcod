@@ -203,17 +203,6 @@ pub fn hud_elems(
     (archival, current)
 }
 
-/// The host's element type (1.1's tags) in 1.7's `he_type_t`, which is
-/// CoD2's: material 6, the four timers 7..10, the two clocks 11 and 12
-/// (the capture's elements are 1 and 6, cod4-hud.md 5).
-fn elem_type(t: i32) -> u32 {
-    use crate::game::builtins::cod4_script::HOST_PLAYERNAME;
-    (match t {
-        HOST_PLAYERNAME => 3,
-        t => crate::game::cod2_wire::cod2_elem_type(t),
-    }) as u32
-}
-
 /// One element as its `hudelem_s` words. `targetEntNum` reads `ENTITYNUM_NONE` until
 /// `setTargetEnt`; `fromAlignOrg` and `fromAlignScreen` are 0 until `moveOverTime`, which vcod
 /// snapshots as the current alignment (not measured).
@@ -222,7 +211,8 @@ fn hud_elem(e: &crate::game::entity::GEntity, s: &crate::game::entity::HudState)
     let f = |v: f32| v.to_bits();
     let org = (hud_i32(e, hf!("alignx")) << 2 | hud_i32(e, hf!("aligny"))) as u32;
     let screen = (hud_i32(e, hf!("horzalign")) << 3 | hud_i32(e, hf!("vertalign"))) as u32;
-    h.0[hw!("type")] = elem_type(s.elem_type);
+    // 1.7's `he_type_t` is CoD2's (cod4-hud.md 5).
+    h.0[hw!("type")] = crate::game::cod2_wire::cod2_elem_type(s.elem_type) as u32;
     h.0[hw!("x")] = f(hud_f32(e, hf!("x")));
     h.0[hw!("y")] = f(hud_f32(e, hf!("y")));
     h.0[hw!("z")] = f(hud_f32(e, hf!("z")));

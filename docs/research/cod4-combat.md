@@ -509,7 +509,8 @@ constants; the algebra between them is INFERRED.
   and angles: the predictor runs the aim block on each kept cmd's
   playerstate before its step, on the view the last kept cmd left (a
   snapshot's `viewangles` is not the server's to the bit), and hands each
-  fire event its cmd's eye and angles (`play::cod4_predict::ShotAim`).
+  fire event its cmd's angles and the eye its step left
+  (`play::cod4_predict::ShotAim`; retail's: cod4-effects.md 12.2).
   1.7's cgame fires along `cg.gunPitch`/`gunYaw`, set by
   `CalculateWeaponPosition_SaveOffsetAngles` in the last frame's view
   weapon (the view a frame back, the gun's axis up a sight). INFERRED. The

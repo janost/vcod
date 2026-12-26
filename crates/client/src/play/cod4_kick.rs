@@ -8,6 +8,7 @@ use vcod_cod4::pmove::aim::{self, AimKeys, AimState, DamageKick};
 use vcod_cod4::pmove::weapon::WeaponDefs;
 
 use crate::play::recoil::{KickDef, Kicker};
+use crate::play::shock::sway_scale;
 
 /// CoD1's names at their 1.7 `WeaponDef` offsets (`vcod_cod4::weapon_file::FIELDS`), and
 /// `hipGunKickReducedKickPercent` (+1828), `adsGunKickReducedKickPercent` (+1756).
@@ -104,13 +105,15 @@ impl Cod4Kick {
     }
 
     /// The frame's aim block on `ps` (cod4-client-view.md 4.3, 17), its kick eased from `hit`. The
-    /// view turns by `predicted`'s idle clock, the server's, where there is one.
+    /// view turns by `predicted`'s idle clock, the server's, where there is one. `shock_left_ms`
+    /// widens the turn sway.
     pub fn sway(
         &mut self,
         ps: &PlayerState,
         defs: Option<&dyn WeaponDefs>,
         predicted: Option<AimState>,
         hit: DamageKick,
+        shock_left_ms: i32,
         now: i32,
     ) -> Swayed {
         let none = AimKeys::default();
@@ -130,7 +133,8 @@ impl Cod4Kick {
             p.kick = self.sway.kick;
             p.view_offsets(ps, keys, xyspeed, 0.0, now)
         });
-        self.sway.sway(ps, keys, msec);
+        let shock = sway_scale(keys.sway_shellshock_scale, shock_left_ms);
+        self.sway.sway(ps, keys, msec, shock);
         let [pitch, yaw] = self.kicker.gun_kick();
         Swayed {
             view,
@@ -202,7 +206,7 @@ mod tests {
         let d = damage_kick(50, 191, 0, [0.0, 0.0], 1000);
         assert!((d.roll - 10.0).abs() < 0.05 && d.pitch.abs() < 0.1, "{d:?}");
         let mut k = Cod4Kick::default();
-        let s = k.sway(&PlayerState::default(), None, None, d, 1050);
+        let s = k.sway(&PlayerState::default(), None, None, d, 0, 1050);
         assert!(s.view[2] > 0.0, "{s:?}");
         assert!(s.gun[1] < 0.0 && s.gun[2] > 0.0, "{s:?}");
         // The kick is at least 5, at most 90.
@@ -218,7 +222,14 @@ mod tests {
             let mut most = 0.0f32;
             for _ in 0..frames {
                 now += 16;
-                let s = k.sway(&PlayerState::default(), None, None, Default::default(), now);
+                let s = k.sway(
+                    &PlayerState::default(),
+                    None,
+                    None,
+                    Default::default(),
+                    0,
+                    now,
+                );
                 most = most.max(s.gun[0].abs());
             }
             most

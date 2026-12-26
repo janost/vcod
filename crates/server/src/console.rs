@@ -5,10 +5,6 @@
 
 use std::collections::VecDeque;
 
-/// `SNAPFLAG_SERVERCOUNT`, toggled by every map load and restart (doc 3
-/// step 13, doc 4 step 4).
-pub const SNAPFLAG_SERVERCOUNT: u32 = 4;
-
 /// `sv_serverid` after a map load: the high nibble climbs by one and skips
 /// zero on wrap, the low nibble (restarts) is kept (doc 3, step 16).
 pub fn next_map_id(id: u8) -> u8 {

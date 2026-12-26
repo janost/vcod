@@ -201,9 +201,9 @@ called builtin without a handler; `LEFT_OUT` is empty. VERIFIED (the test).
   `value` the int as float, `offscreenMaterialIdx` (+0x44) the material
   index or 0; `not a hud element` (0x82155a4) otherwise. VERIFIED (the
   instructions).
-- `setTargetEnt`, `clearTargetEnt`, `setPlayerNameString` (type 3, client
-  in `value`), `clearAllTextAfterHudElem` write `type`, `value`,
-  `targetEntNum`. INFERRED (`HECmd_*`).
+- `setTargetEnt`, `clearTargetEnt` and `clearAllTextAfterHudElem` write
+  `type`, `value`, `targetEntNum`. INFERRED (`HECmd_*`). The three name
+  strings: cod4-hud.md 5.
 - `beginLocationSelection(material[, radius])` writes
   `ps.locationSelectionInfo`: the selector's 1-based slot among 827..829
   plus six radius bits over the minimap height. While set, fire notifies
