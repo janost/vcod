@@ -35,8 +35,10 @@ and the resident set at the level's ends. A tick that was long because the
 client shares the process counts apart (cod4-server-frame.md 9). Lavapipe's
 raster is not counted: it says nothing about a GPU.
 
-- A live session drops old snapshots (`Client::shed`). With every one kept
-  the client grew 100 to 250 MB a three-minute level. Retail's client holds
+- A live session drops old snapshots (`Client::shed`) before a step reads
+  the queue: the frame's HUD looks a kill's snapshot up by its time, and the
+  step after a stall can read 256 datagrams. With every one kept the client
+  grew 100 to 250 MB a three-minute level. Retail's client holds
   `cl.snapshots[PACKET_BACKUP]`, a ring of 32. INFERRED (the Q3 lineage;
   not read out of iw3mp.exe).
 - The images and mark materials of the level's effects build with the load

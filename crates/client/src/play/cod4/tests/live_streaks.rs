@@ -94,10 +94,10 @@ fn cod4_live_grenade_launcher_fires_along_the_view() {
         }
         // Every snapshot since the last frame, not the newest alone: the
         // burst rides its entity 300 ms, and one frame may read more.
-        let snaps = &f.s.client().snapshots;
-        let from = seen.read.max(snaps.len().saturating_sub(64));
-        seen.read = snaps.len();
-        for snap in &snaps[from..] {
+        let (snaps, total) = (&f.s.client().snapshots, f.s.client().total_snapshots());
+        let new = (total - seen.read).min(snaps.len());
+        seen.read = total;
+        for snap in &snaps[snaps.len() - new..] {
             for e in snap.entities.iter().filter(|e| e.etype() == 4) {
                 let v = |n: &str| vec3(|k| ent_f32(e, &format!("lerp.pos.{n}[{k}]")));
                 let events = std::array::from_fn(|k| ent_u32(e, &format!("events[{k}]")));

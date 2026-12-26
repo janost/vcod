@@ -191,8 +191,9 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
         return;
     };
     assert!(got >= 200, "{got} snapshots");
-    assert!(shed + 80 >= got, "{shed} of {got} shed");
-    assert!(max_len < 80, "{max_len} snapshots held");
+    assert!(shed + 120 >= got, "{shed} of {got} shed");
+    // Twice 40, and what a late step reads on top.
+    assert!(max_len < 120, "{max_len} snapshots held");
     assert!(fired_late > 0, "no shot fired after a shed");
     assert!(scenes > 100, "{scenes} scenes");
 }

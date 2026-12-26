@@ -4,6 +4,9 @@
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
+/// [`Cod4Session::keep_snapshots`] for a test that compares every snapshot.
+const ALL: usize = 100_000;
+
 /// Four shooting bots, watched as a spectator (cod4-demos.md 6): every snapshot from the session's
 /// first full frame on, state for state.
 #[test]
@@ -38,6 +41,7 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
             class: None,
         };
         let mut s = Cod4Session::connect(addr, Connect::new("recorder", join)).unwrap();
+        s.keep_snapshots = ALL;
         let t0 = clk_now();
         let mut started = None;
         let mut fired = Vec::new();
@@ -105,7 +109,7 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
     }
     let report = t.timedemo_report(steps * 3).unwrap();
     let frames: usize = report.split(' ').next().unwrap().parse().unwrap();
-    let snaps = t.client().snapshots.len();
+    let snaps = t.client().total_snapshots();
     assert!(frames.abs_diff(snaps) <= 2, "{report}: {snaps} snapshots");
     assert!(
         report.contains(" frames, ") && report.ends_with(" fps"),
@@ -113,6 +117,7 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
     );
 
     let mut d = Cod4Session::play_demo(data, false).unwrap();
+    d.keep_snapshots = ALL;
     assert!(d.is_demo() && !d.is_live());
     assert_eq!(d.map_name().as_deref(), Some("mp_crash"));
     let mut fired = Vec::new();
@@ -341,6 +346,7 @@ fn cod4_retail_framed_demo_plays_and_vcod_writes_it_alike() {
     }
 
     let mut d = Cod4Session::play_demo(retail, false).unwrap();
+    d.keep_snapshots = ALL;
     assert_eq!(d.map_name(), live.map_name());
     let mut fired = Vec::new();
     let mut now = 0.0;
@@ -556,11 +562,9 @@ fn cod4_timedemo_writes_a_row_a_frame_after_the_first() {
 #[test]
 fn cod4_demo_sheds_old_snapshots_and_plays_on() {
     let (retail, _, _) = capture_demo("play-1.7-spec.txt");
-    let play = |keep: Option<usize>| {
+    let play = |keep: usize| {
         let mut d = Cod4Session::play_demo(retail.clone(), false).unwrap();
-        if let Some(k) = keep {
-            d.keep_snapshots = k;
-        }
+        d.keep_snapshots = keep;
         let (mut fired, mut most, mut now) = (Vec::new(), 0, 0.0);
         while !d.demo_over() && now < 600_000.0 {
             d.step(now).unwrap();
@@ -581,13 +585,48 @@ fn cod4_demo_sheds_old_snapshots_and_plays_on() {
             d.client().total_snapshots(),
         )
     };
-    let (all, _, none_shed, total) = play(None);
-    let (shed, most, shed_count, total_shed) = play(Some(40));
+    let (all, _, none_shed, total) = play(ALL);
+    let (shed, most, shed_count, total_shed) = play(40);
     assert_eq!(none_shed, 0);
     assert!(total > 2 * 40, "{total} snapshots");
-    assert!(shed_count > 0 && most < 2 * 40, "held {most}");
+    assert!(shed_count > 0 && most <= 2 * 40, "held {most}");
     assert_eq!(total_shed, total);
     assert_eq!(shed, all);
+}
+
+/// The HUD looks both up in the snapshots after the step that read them.
+#[test]
+fn a_stall_loses_no_kill_line_and_no_hit() {
+    let (demo, _, _) = capture_demo("play-1.7-kill-target.txt");
+    // A step and the HUD's update at each of `times`, until 1.7 s past the kill line, short of the
+    // killcam, which clears the hit: that time, the kill lines and the last hit.
+    let play = |times: &mut dyn Iterator<Item = f64>| {
+        let mut d = Cod4Session::play_demo(demo.clone(), false).unwrap();
+        d.keep_snapshots = 32;
+        let mut hud = crate::cod4_hud::Cod4Hud::default();
+        let (mut killed, mut end) = (f64::MAX, 0.0);
+        for now in times.take_while(|&t| t < 600_000.0) {
+            d.step(now).unwrap();
+            let fired = d.take_fired();
+            let time = d.cg_time.unwrap_or(0);
+            hud.update(&mut d, &fired, time, (1280.0, 960.0));
+            end = now;
+            if hud.counts.kill_lines > 0 {
+                killed = killed.min(now);
+            }
+            if now > killed + 1700.0 {
+                break;
+            }
+        }
+        (end, hud.counts.kill_lines, hud.damage_kick())
+    };
+    let steady = || (0..).map(|i| f64::from(i) * 16.0);
+    let (end, lines, hit) = play(&mut steady());
+    assert_eq!(lines, 1);
+    assert_ne!(hit.time, 0, "no hit");
+    let mut stall = steady().take_while(|&t| t < end - 5000.0).chain([end]);
+    let (_, stalled, stalled_hit) = play(&mut stall);
+    assert_eq!((stalled, stalled_hit), (lines, hit));
 }
 
 /// Played back at 144 frames a second (cod4-demos.md 5).

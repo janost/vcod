@@ -151,9 +151,9 @@ pub fn info_value(info: &[u8], key: &str) -> Option<String> {
         .map(|(_, v)| v.to_string())
 }
 
-/// The snapshots a live session keeps once it sheds (one minute at
-/// `sv_fps` 20); it sheds at twice that.
-const KEEP_SNAPSHOTS: usize = 1200;
+/// The snapshots kept from before a step, shed at twice that: the 32 a delta reaches, and the
+/// 500 ms the drawn time lags before the clock resets.
+const KEEP_SNAPSHOTS: usize = 64;
 
 enum Source {
     Capture {
@@ -715,6 +715,18 @@ impl Cod4Session {
         let upload = self.menus.take_upload_stats();
         self.save_profile(upload);
         let now = clock_now();
+        // Before the reads: the frame looks up what a stall queued (cod4-map-sweep.md 5).
+        let client = match &mut self.source {
+            Source::Live { conn, .. } => Some(&mut conn.client),
+            Source::Demo(d) => Some(&mut d.client),
+            Source::Capture { .. } => None,
+        };
+        if let Some(c) = client
+            && c.snapshots.len() >= 2 * self.keep_snapshots
+        {
+            let n = c.shed(self.keep_snapshots);
+            self.walked = self.walked.saturating_sub(n);
+        }
         match &mut self.source {
             Source::Capture {
                 lines,
@@ -895,19 +907,6 @@ impl Cod4Session {
             self.live_frame(&new)?;
         }
         self.walk();
-        // A live connection and a demo keep the snapshots they still draw, delta and walk
-        // (cod4-map-sweep.md 5).
-        let client = match &mut self.source {
-            Source::Live { conn, .. } => Some(&mut conn.client),
-            Source::Demo(d) => Some(&mut d.client),
-            Source::Capture { .. } => None,
-        };
-        if let Some(c) = client
-            && c.snapshots.len() >= 2 * self.keep_snapshots
-        {
-            let n = c.shed(self.keep_snapshots);
-            self.walked = self.walked.saturating_sub(n);
-        }
         Ok(())
     }
 
