@@ -142,7 +142,7 @@ mod tests {
         };
         let font = console_font(&install.root().join("main")).expect("consoleFont");
         let mut c = crate::console::Console::with_font(Some(font), vcod_common::game::Game::Cod4);
-        let glyphs = |c: &crate::console::Console| {
+        let glyphs = |c: &mut crate::console::Console| {
             c.build(640.0, 480.0, 512)
                 .iter()
                 .filter(|q| q.texture == "images/gamefonts_pc.iwi")
@@ -150,12 +150,12 @@ mod tests {
         };
         c.toggle();
         c.update(1000.0, 3.0, false);
-        let empty = glyphs(&c);
+        let empty = glyphs(&mut c);
         assert!(empty > 0, "the prompt and the version draw");
         for (k, t) in [(KeyCode::KeyH, "h"), (KeyCode::KeyI, "i")] {
             assert_eq!(c.key(k, Some(t), |_| Vec::new()), None);
         }
-        assert_eq!(glyphs(&c), empty + 2);
+        assert_eq!(glyphs(&mut c), empty + 2);
         let line = c.key(KeyCode::Enter, None, |_| Vec::new());
         assert_eq!(line.as_deref(), Some("hi"));
     }
