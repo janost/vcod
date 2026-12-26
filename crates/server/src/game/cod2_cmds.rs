@@ -503,10 +503,7 @@ impl Cod2Level {
         if forced >= 0 {
             return false;
         }
-        let Some(current) = self.players.get(slot).and_then(Option::as_ref) else {
-            return false;
-        };
-        let current = usize::try_from(current.spectator_client).ok();
+        let current = self.rt.host.following(slot);
         let n = self.max_clients();
         let mut ok = vec![false; n];
         for (t, ok) in ok.iter_mut().enumerate() {
@@ -515,9 +512,7 @@ impl Cod2Level {
         let Some(t) = crate::follow::cycle(current, dir, n, |t| ok[t]) else {
             return false;
         };
-        if let Some(p) = self.players[slot].as_mut() {
-            p.spectator_client = t as i32;
-        }
+        self.rt.host.set_following(slot, Some(t));
         true
     }
 
@@ -528,11 +523,7 @@ impl Cod2Level {
         let Some((forced, mask)) = self.spectator_session(slot) else {
             return true;
         };
-        let following = self
-            .players
-            .get(slot)
-            .and_then(Option::as_ref)
-            .is_some_and(|p| p.spectator_client >= 0);
+        let following = self.rt.host.following(slot).is_some();
         if forced < 0 && mask & NO_FREELOOK == 0 && following && (buttons ^ old) & 4 != 0 {
             self.stop_following(slot);
         }
@@ -552,10 +543,11 @@ impl Cod2Level {
     /// left 40 behind and 10 above the followed eye, swept with an 8-unit capsule, looking 15
     /// lower.
     pub fn stop_following(&mut self, slot: usize) {
+        self.rt.set_client_spectator_client(slot, -1);
+        self.rt.host.set_following(slot, None);
         let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
             return;
         };
-        p.spectator_client = -1;
         let copy = p.follow_copy.take();
         let Some(f) = p.follow.take() else {
             return;
@@ -591,11 +583,6 @@ impl Cod2Level {
     /// answers writes -1 to `spectatorclient`. The wire half is [`Self::wire_playerstate`].
     pub fn spectator_end_frame(&mut self, slot: usize) {
         let Some((forced, mask)) = self.spectator_session(slot) else {
-            if let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) {
-                p.spectator_client = -1;
-                p.follow = None;
-                p.follow_copy = None;
-            }
             return;
         };
         let offset = self
@@ -604,9 +591,7 @@ impl Cod2Level {
             .and_then(|v| v.parse::<i32>().ok())
             .unwrap_or(0);
         if let Ok(t) = usize::try_from(forced) {
-            if let Some(p) = self.players[slot].as_mut() {
-                p.spectator_client = forced;
-            }
+            self.rt.host.set_following(slot, Some(t));
             loop {
                 let mut archive = self.rt.client_archive_ms(slot);
                 if archive < 0 {
@@ -625,20 +610,12 @@ impl Cod2Level {
                 self.rt.set_client_archive_ms(slot, archive - 50);
             }
             self.rt.set_client_spectator_client(slot, -1);
-            if let Some(p) = self.players[slot].as_mut() {
-                p.spectator_client = -1;
-            }
+            self.rt.host.set_following(slot, None);
         }
-        let following = self.players[slot]
-            .as_ref()
-            .is_some_and(|p| p.spectator_client >= 0);
-        if !following && mask & NO_FREELOOK != 0 {
+        if self.rt.host.following(slot).is_none() && mask & NO_FREELOOK != 0 {
             self.follow_cycle(slot, 1);
         }
-        let target = self.players[slot]
-            .as_ref()
-            .and_then(|p| usize::try_from(p.spectator_client).ok());
-        if let Some(t) = target {
+        if let Some(t) = self.rt.host.following(slot) {
             let age = self.rt.client_archive_ms(slot) + offset;
             if let Some((copy, team)) = self.client_info(slot, t, age)
                 && crate::follow::can_spectate(mask, team)
@@ -939,15 +916,33 @@ mod tests {
         assert_eq!(v.health, v.max_health);
     }
 
+    /// `player_die` sends his followers the scoreboard (0x810175a).
     #[test]
     fn a_spectator_follows_the_player() {
         let Some((mut level, now)) = level() else {
             return;
         };
+        let boards = |level: &mut Cod2Level| -> Vec<usize> {
+            let v = &mut level.rt.host.clients[0].vitals;
+            (v.health, v.dead) = (100, false);
+            level.rt.host.client_commands.take();
+            level.kill(0);
+            level.rt.set_client_state_for_test(0, "playing");
+            (level.rt.host.client_commands.take().into_iter())
+                .filter_map(|(to, text)| match to {
+                    crate::game::commands::Recipient::One(c) if text.starts_with("b ") => {
+                        Some(c.index())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let following = |level: &Cod2Level| level.rt.host.following(1);
+        assert_eq!(boards(&mut level), [0usize; 0], "followed by nobody");
         // The player cannot cycle.
         assert!(!level.follow_cycle(0, 1));
         level.client_command(1, &argv("follownext"));
-        assert_eq!(level.players[1].as_ref().unwrap().spectator_client, 0);
+        assert_eq!(following(&level), Some(0));
         level.run_frame(now + 50);
         let follow = level.players[1].as_ref().unwrap().follow;
         assert_eq!(follow.map(|f| f.target), Some(0));
@@ -957,14 +952,29 @@ mod tests {
         };
         assert_eq!(f("clientNum"), 0);
         assert_eq!(f("pm_flags") & 0x3c0_0000, 0x340_0000);
+        assert_eq!(boards(&mut level), [1], "followed");
         // Melee lets go, the spectator stays behind the player's eye.
         level.spectator_buttons(1, 4, 0);
-        assert_eq!(level.players[1].as_ref().unwrap().spectator_client, -1);
+        assert_eq!(following(&level), None);
+        assert_eq!(boards(&mut level), [0usize; 0], "let go");
         let w = level.wire_playerstate(1, 3).unwrap();
         let f = |n: &str| {
             w.f[vcod_cod2::net::delta::field_index(&vcod_cod2::net::fields::PLAYER_STATE_FIELDS, n)]
         };
         assert_eq!(f("clientNum"), 1);
+        // The script's own target, as a killcam has it.
+        let force = |level: &mut Cod2Level, to: i32| {
+            let to = vcod_gsc::Value::Int(to);
+            (level.rt).set_client_field_for_test(1, "spectatorclient", to);
+        };
+        force(&mut level, 0);
+        level.run_frame(now + 100);
+        assert_eq!(following(&level), Some(0));
+        assert_eq!(boards(&mut level), [1], "followed by the script's word");
+        level.disconnect(0);
+        assert_eq!(following(&level), None, "he left");
+        let forced = level.rt.client_field(1, "spectatorclient");
+        assert_eq!(forced.as_deref(), Some("-1"), "he left");
     }
 
     /// The stock killcam's skip key polls it.

@@ -600,6 +600,10 @@ impl Cod4Level {
 
     /// `ClientDisconnect`, inside the drop.
     pub fn disconnect(&mut self, slot: usize) {
+        for follower in self.rt.followers_of(slot) {
+            let cmd = self.players[follower].as_ref().map(|p| p.cmd);
+            self.stop_following(follower, cmd.as_ref());
+        }
         self.rt.client_disconnect(slot);
         self.rt
             .host
@@ -722,7 +726,7 @@ impl Cod4Level {
         }
         let no_spectate = self.rt.host.clients[slot].no_spectate;
         let free = no_spectate & NO_SPECTATE_FREELOOK == 0;
-        let following = self.following(slot).is_some();
+        let following = self.rt.host.following(slot).is_some();
         if free && following && (buttons ^ old) & 4 != 0 {
             self.stop_following(slot, Some(cmd));
         }
@@ -736,18 +740,7 @@ impl Cod4Level {
         };
         let can = |team: i32| crate::follow::can_spectate(no_spectate, team);
         if let Some(t) = self.follow_cycle(slot, dir, &can) {
-            self.set_following(slot, Some(t));
-        }
-    }
-
-    /// `client->spectatorClient` (+0x3074), the killcam's client included.
-    fn following(&self, slot: usize) -> Option<usize> {
-        self.rt.host.clients[slot].roster?.following
-    }
-
-    fn set_following(&mut self, slot: usize, target: Option<usize>) {
-        if let Some(r) = self.rt.host.clients[slot].roster.as_mut() {
-            r.following = target;
+            self.rt.host.set_following(slot, Some(t));
         }
     }
 
@@ -755,7 +748,8 @@ impl Cod4Level {
     /// short of a wall (an 8 capsule under 0x810011), looking 15 lower, as itself again. The view
     /// goes through `delta_angles` off `cmd`.
     fn stop_following(&mut self, slot: usize, cmd: Option<&UserCmd>) {
-        self.set_following(slot, None);
+        self.rt.set_client_spectator_client(slot, -1);
+        self.rt.host.set_following(slot, None);
         let Some(p) = self.players[slot].as_mut() else {
             return;
         };
@@ -802,6 +796,7 @@ impl Cod4Level {
         ] {
             p.ps.set(f, 0);
         }
+        p.ps.set_pm_type(pm_type::SPECTATOR);
         place(&mut p.ps, pos, angles, cmd);
     }
 
@@ -1390,7 +1385,7 @@ impl Cod4Level {
         p.respawned(ps);
         let mut think = Cmd::from(&p.cmd);
         think.server_time = now;
-        self.set_following(slot, None);
+        self.rt.host.set_following(slot, None);
         self.combat.bodies[slot].life = Default::default();
         // The spawn's own `ClientEndFrame` (0x80a7e66) swings the body's angles at `legsAnim` 0;
         // the level's end frame swings them again (cod4-player-anims.md 8).
@@ -1668,7 +1663,7 @@ impl Cod4Level {
         let refused = Refused(self.rt.host.clients[slot].no_spectate);
         let session = self.rt.client_session(slot);
         if let Some(t) = session.and_then(|s| usize::try_from(s.spectator_client).ok()) {
-            self.set_following(slot, Some(t));
+            self.rt.host.set_following(slot, Some(t));
             if self.killcam_end_frame(slot, t) {
                 return;
             }
@@ -1677,13 +1672,13 @@ impl Cod4Level {
                 return;
             }
             self.rt.set_client_spectator_client(slot, -1);
-            self.set_following(slot, None);
+            self.rt.host.set_following(slot, None);
         }
-        if self.following(slot).is_none() && refused.free_flight() {
+        if self.rt.host.following(slot).is_none() && refused.free_flight() {
             let t = self.follow_cycle(slot, 1, &|team| !refused.team(team));
-            self.set_following(slot, t);
+            self.rt.host.set_following(slot, t);
         }
-        let followed = self.following(slot);
+        let followed = self.rt.host.following(slot);
         let Some(theirs) = followed.and_then(|t| self.watchable(t, refused)) else {
             self.float(slot, refused);
             return;
@@ -1732,9 +1727,8 @@ impl Cod4Level {
             self.stop_following(slot, Some(&cmd));
             let p = self.players[slot].as_mut().unwrap();
             p.ps.set(ps!("otherFlags"), 0);
-            p.ps.set_pm_type(pm_type::SPECTATOR);
         }
-        self.set_following(slot, None);
+        self.rt.host.set_following(slot, None);
         let p = self.players[slot].as_mut().unwrap();
         let team = if refused.every_team() {
             0
@@ -1987,7 +1981,7 @@ impl Cod4Level {
     /// allows, round the slots from the one followed. "Playing" stands for
     /// `SV_GetArchivedClientInfo` finding it (not measured).
     fn follow_cycle(&mut self, slot: usize, dir: i32, can: &dyn Fn(i32) -> bool) -> Option<usize> {
-        crate::follow::cycle(self.following(slot), dir, self.players.len(), |u| {
+        crate::follow::cycle(self.rt.host.following(slot), dir, self.players.len(), |u| {
             u != slot
                 && self.players[u].is_some()
                 && self
@@ -2652,7 +2646,7 @@ mod tests {
         let p = level.players[slot].as_ref().unwrap();
         (
             p.ps.word(ps!("otherFlags")),
-            level.following(slot),
+            level.rt.host.following(slot),
             p.ps.word(ps!("clientNum")),
             p.ps.word(ps!("eFlags")),
         )
@@ -2734,8 +2728,8 @@ mod tests {
         force(&mut level, 7);
         put(&mut level, 1, "playing", "allies");
         assert_eq!(watch(&mut level, 0, 0x10), (0xa, Some(1), 1, 0x10_0022));
-        let forced = level.rt.client_field(0, "spectatorclient");
-        assert_eq!(forced.as_deref(), Some("-1"));
+        let forced = |level: &mut Cod4Level| level.rt.client_field(0, "spectatorclient");
+        assert_eq!(forced(&mut level).as_deref(), Some("-1"));
         // What frames share: the HUD and the ammo, both changed since the last one.
         let theirs = &mut level.players[1].as_mut().unwrap().ps;
         theirs.hud_archival[0].0[HE_TYPE] += 1;
@@ -2745,6 +2739,14 @@ mod tests {
         let [ours, theirs] = [0, 1].map(|s| &level.players[s].as_ref().unwrap().ps);
         assert_eq!(ours.ammo, theirs.ammo, "changed ammo");
         assert_eq!(ours.hud_archival, theirs.hud_archival, "a changed HUD");
+        // The player he is made to watch leaves.
+        force(&mut level, 1);
+        watch(&mut level, 0, 0);
+        level.disconnect(1);
+        assert_eq!(level.rt.host.following(0), None);
+        assert_eq!(forced(&mut level).as_deref(), Some("-1"));
+        let ps = &level.players[0].as_ref().unwrap().ps;
+        assert_eq!(ps.pm_type(), pm_type::SPECTATOR);
     }
 
     #[test]
@@ -2757,7 +2759,7 @@ mod tests {
         put(&mut level, 2, "playing", "axis");
         let all = |_: i32| true;
         let cycle = |level: &mut Cod4Level, from: i32, dir: i32, can: &dyn Fn(i32) -> bool| {
-            level.set_following(0, usize::try_from(from).ok());
+            level.rt.host.set_following(0, usize::try_from(from).ok());
             level.follow_cycle(0, dir, can)
         };
         assert_eq!(cycle(&mut level, -1, 1, &all), Some(1));
