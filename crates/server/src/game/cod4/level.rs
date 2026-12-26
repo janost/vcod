@@ -1130,17 +1130,18 @@ impl Cod4Level {
         self.rt.run_frame(now_ms);
         _p = crate::tick_profile::phase("frame/script ops");
         self.apply_turret_releases();
-        self.apply_set_origins();
-        self.apply_link_ops();
-        self.per_frame_notifies();
-        for id in std::mem::take(&mut self.rt.host.cod4_mut().free_next) {
-            self.rt.host.free_entity(id);
-        }
         // The script's `finishPlayerDamage`s and `suicide`s wrote their
         // victims' playerstates inside the call, ahead of any `spawn` after.
         self.apply_damage_ops();
         for s in std::mem::take(&mut self.rt.host.client_spawns) {
             self.client_spawn(s.slot, s.origin, [0.0, s.yaw_deg, 0.0], s.mode);
+        }
+        // What the spawn's memset takes of these the builtin has dropped.
+        self.apply_set_origins();
+        self.apply_link_ops();
+        self.per_frame_notifies();
+        for id in std::mem::take(&mut self.rt.host.cod4_mut().free_next) {
+            self.rt.host.free_entity(id);
         }
         self.sync_defs();
         _p = crate::tick_profile::phase("frame/entities");
@@ -1247,9 +1248,10 @@ impl Cod4Level {
                 // `setPlayerAngles`' `SetClientViewAngle`: the view
                 // and `delta_angles` off the last cmd, where it stands.
                 SimOp::SetViewAngles { angles } => {
-                    let o = std::array::from_fn(|k| f32::from_bits(p.ps.word(ps!(3 "origin")[k])));
+                    let ps = pmove::PlayerState::from_wire(&p.ps);
+                    let angles = pmove::prone_view_angle(&ps, self.rules.prone_yawcap, angles);
                     let cmd = p.cmd;
-                    place(&mut p.ps, o, angles, Some(&cmd));
+                    place(&mut p.ps, ps.origin.to_array(), angles, Some(&cmd));
                     continue;
                 }
                 SimOp::ViewKick { damage, from } => {
@@ -1789,6 +1791,8 @@ impl Cod4Level {
         let e = p.ps.word(ps!("eFlags")) ^ 2;
         p.ps.set(ps!("eFlags"), e);
         let cmd = p.cmd;
+        let ps = pmove::PlayerState::from_wire(&p.ps);
+        let angles = pmove::prone_view_angle(&ps, self.rules.prone_yawcap, angles);
         place(&mut p.ps, o, angles, Some(&cmd));
         let ps = pmove::PlayerState::from_wire(&p.ps);
         self.relink(slot, &ps);
@@ -1967,73 +1971,6 @@ impl Cod4Level {
                     .is_some_and(|s| s.state == SessionState::Playing)
                 && can(self.rt.client_team(u))
         })
-    }
-
-    /// The reply to `score` (cod4-hud.md 7): `b <rows> <team 1> <team 2> <score limit>`, then per
-    /// client in `SortRanks`' order number, score, ping (-1 connecting), deaths, status icon, kills
-    /// and assists. `pings` is by slot, `None` for a free one.
-    pub fn scoreboard(&mut self, pings: &[Option<i32>]) -> String {
-        crate::game::scoreboard::count_build();
-        let gametype = self.rt.host.cvars.get("g_gametype").to_string();
-        let mut limit = self
-            .rt
-            .host
-            .cvars
-            .int(&format!("scr_{gametype}_scorelimit"));
-        if limit == 0 {
-            limit = self
-                .rt
-                .host
-                .cvars
-                .int(&format!("scr_{gametype}_roundlimit"));
-        }
-        let mut rows = Vec::new();
-        for (slot, ping) in pings.iter().enumerate() {
-            let Some(ping) = *ping else { continue };
-            let Some(r) = self.rt.host.clients.get(slot).and_then(|c| c.roster) else {
-                continue;
-            };
-            let num = |v: Option<String>| v.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
-            let score = num(self.rt.client_field(slot, "score"));
-            let deaths = num(self.rt.client_field(slot, "deaths"));
-            let kills = num(self.rt.client_field(slot, "kills"));
-            let assists = num(self.rt.client_field(slot, "assists"));
-            let spectator = self
-                .rt
-                .client_field(slot, "sessionteam")
-                .is_some_and(|t| t == "spectator");
-            let icon = self
-                .rt
-                .client_field(slot, "statusicon")
-                .filter(|n| !n.is_empty());
-            let icon = crate::game::scoreboard::status_icon_index(
-                &self.rt.host.configstrings,
-                self.rt.host.allocators.layout(),
-                icon.as_deref(),
-            );
-            rows.push((
-                r.connecting,
-                spectator,
-                -score,
-                deaths,
-                slot,
-                ping,
-                kills,
-                assists,
-                icon,
-            ));
-        }
-        rows.sort_by_key(|r| (r.0, r.1, r.2, r.3, r.4));
-        let rows = rows.into_iter().map(
-            |(connecting, _, score, deaths, slot, ping, kills, assists, icon)| {
-                let ping = if connecting { -1 } else { ping };
-                format!(
-                    " {slot} {} {ping} {deaths} {icon} {kills} {assists}",
-                    -score
-                )
-            },
-        );
-        crate::game::scoreboard::cod4_text(rows, self.rt.host.team_scores, limit)
     }
 
     /// A client's playerstate as its next snapshot carries it.
@@ -2264,6 +2201,18 @@ fn spawn_playerstate(
     ps.stats[2] = max_health;
     ps.stats[4] = old.stats[4] + 1;
     ps
+}
+
+/// What a script reads of a client between its `spawn` and the level's.
+pub(crate) fn spawn_state(
+    slot: usize,
+    origin: [f32; 3],
+    angles: [f32; 3],
+    mode: SpawnMode,
+) -> pmove::PlayerState {
+    let mut ps = spawn_playerstate(&PlayerState::default(), slot, 0, mode);
+    place(&mut ps, origin, angles, None);
+    pmove::PlayerState::from_wire(&ps)
 }
 
 /// `G_SetOrigin` and `SetClientViewAngle`: `delta_angles` is the spot's view less the last cmd's,

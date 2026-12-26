@@ -8,10 +8,11 @@ use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_cod2::net::UserCmd2;
-use vcod_cod2::pmove::{PlayerState, Rules, pm_type};
+use vcod_cod2::pmove::{PlayerState, Rules, ef, pm_type, pmf};
 use vcod_common::asset_source::Asset;
 use vcod_common::movetrace::CONTENTS_BODY;
 use vcod_common::pk3::Pk3Fs;
+use vcod_common::pmove::{MoveRules, ProneCone};
 
 use crate::game::host::{ClientEvent, GameHost, SimOp, SpawnMode};
 use crate::game::scoreboard::RosterSlot;
@@ -829,13 +830,6 @@ impl Cod2Level {
         }
     }
 
-    /// `cl->ping` as `SV_CalcPings` left it, which the scoreboard sends.
-    pub fn set_ping(&mut self, slot: usize, ping: i32) {
-        if let Some(r) = self.rt.host.clients[slot].roster.as_mut() {
-            r.ping = ping;
-        }
-    }
-
     /// `Cmd_Kill_f`: nothing unless `sessionstate` is playing, then the
     /// death the `suicide` builtin gives.
     pub fn kill(&mut self, slot: usize) {
@@ -1016,9 +1010,11 @@ impl Cod2Level {
         let origin = ps.origin.to_array();
         let eye = [origin[0], origin[1], origin[2] + ps.view_height_current];
         let aim = [ps.view_angles[0], ps.view_angles[1]];
+        let cone = prone_cone(ps);
         let c = &mut self.rt.host.clients[slot];
         c.pm_type = pm;
         c.on_ground = on_ground;
+        c.prone_cone = cone;
         c.aim = (eye, aim, false);
         self.rt.set_client_origin(slot, origin);
         // `r.currentAngles` after `Pmove`: what a corpse and a drop take (cod2-protocol.md 15.7).
@@ -1777,9 +1773,21 @@ fn set_spectator(ps: &mut PlayerState) {
     ps.ground_entity_num = 0;
 }
 
+/// What `SetClientViewAngle` (0x80f85d8) holds a prone player's view in: 1.5's cone, folds
+/// included.
+fn prone_cone(ps: &PlayerState) -> Option<ProneCone> {
+    let prone = ps.pm_flags & pmf::PRONE != 0 && ps.e_flags & ef::TURRET == 0;
+    prone.then_some(ProneCone {
+        direction: ps.prone_direction,
+        torso_pitch: ps.prone_torso_pitch,
+        rules: MoveRules::V1_5,
+    })
+}
+
 /// `SetClientViewAngle`: the view at `angles`, the cmd's own angles kept
 /// out through `delta_angles`.
 pub(crate) fn set_view_angles(ps: &mut PlayerState, cmd: &UserCmd2, angles: [f32; 3]) {
+    let angles = prone_cone(ps).map_or(angles, |cone| cone.hold(angles));
     for (i, a) in angles.into_iter().enumerate() {
         ps.delta_angles[i] = (angle_to_short(a) - cmd.angles[i]) & 0xffff;
     }

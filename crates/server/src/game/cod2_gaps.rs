@@ -634,3 +634,28 @@ fn a_shot_past_the_archive_start_strikes_no_rewound_body() {
     ));
     assert_no_script_errors(&mut f);
 }
+
+/// `HECmd_SetPlayerNameString`, `_SetMapNameString`, `_SetGameTypeString` (0x8103ea2, 0x8103fa4,
+/// 0x8103f14).
+#[test]
+fn a_hudelem_names_a_player_a_map_and_a_gametype() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    let src = super::builtins::hud::tests::name_strings("mp_carentan");
+    f.level.rt.install_for_test(&src);
+    let ent = f.level.rt.client_entity(1).unwrap();
+    f.level.rt.start_thread_for_test(ent, "names");
+    f.frame();
+    let host = &f.level.rt.host;
+    let (sent, _) = super::cod2_wire::hud_elems(host, 0, 0);
+    let elems = sent.iter().map(vcod_cod2::hudelem::HudElem::from_wire);
+    let names: Vec<_> = elems
+        .filter(|e| (901.0..905.0).contains(&e.sort))
+        .map(|e| (e.kind, e.value))
+        .collect();
+    assert_eq!(names, [(3, 1.0), (4, 0.0), (5, 20.0), (2, 3.0)]);
+    assert_eq!(host.configstrings[19], "mp_carentan");
+    assert_eq!(host.configstrings[20], "sd");
+    assert_no_script_errors(&mut f);
+}

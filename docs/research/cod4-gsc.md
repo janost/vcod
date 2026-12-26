@@ -201,9 +201,9 @@ called builtin without a handler; `LEFT_OUT` is empty. VERIFIED (the test).
   `value` the int as float, `offscreenMaterialIdx` (+0x44) the material
   index or 0; `not a hud element` (0x82155a4) otherwise. VERIFIED (the
   instructions).
-- `setTargetEnt`, `clearTargetEnt`, `setPlayerNameString` (type 3, client
-  in `value`), `clearAllTextAfterHudElem` write `type`, `value`,
-  `targetEntNum`. INFERRED (`HECmd_*`).
+- `setTargetEnt`, `clearTargetEnt` and `clearAllTextAfterHudElem` write
+  `type`, `value`, `targetEntNum`. INFERRED (`HECmd_*`). The three name
+  strings: cod4-hud.md 5.
 - `beginLocationSelection(material[, radius])` writes
   `ps.locationSelectionInfo`: the selector's 1-based slot among 827..829
   plus six radius bits over the minimap height. While set, fire notifies
@@ -4660,6 +4660,23 @@ Read off the handlers in `cod4_lnxded`. VERIFIED (the instructions):
 | `attach(model, tag, ignore)` | 0x80c4360 | `G_EntAttach` 0x80cc686 has nineteen slots (`cmp esi, 0x13` at 0x80cc6a9) and a 32-bit word of ignoreCollision bits (+0x178); no free slot and an empty model are one error, `failed to attach model '%s' to tag '%s'` (0x821eb78) |
 | `viewKick(force, origin)` | 0x80c455c | CoD2's (cod2-gsc-diff.md 5.2.2): `damage_blood` at `gclient+0x30ac`, `damage_from` at +0x30b0, `damage_fromWorld` (+0x30bc) left alone |
 | `setPlayerAngles(a)`, `getPlayerAngles()` | 0x80ab7b0, 0x80ab6c2 | the first writes `ps.viewangles` (`gclient+0x108`) at once, the second reads it |
+| `clientPrint(player, text)`, `allClientsPrint(text)` | 0x80bbc20, 0x80bbc8c | `%c "%s"` (0x8219213) with 0x65 through `SV_GameSendServerCommand` (0x817c712), to the entity's number or -1; nothing without arguments |
+| `map(name[, savePersist])` | 0x80bb628 | nothing for a map `SV_MapExists` (0x817c18c) lacks; else `map already called` (0x821bfb8) or `exitlevel already called` (0x821bfcb) as an error when `level.exitLevel` (0x837249c) is set, then 2 in it, `savePersist` (0x8370c00) and `map %s` on the console (0x80bb6ac) |
+| `ban(n)`, `kick(n)` | 0x80bb5a2, 0x80bb5e8 | `banClient %i`, `tempBanClient %i` on the console (0x821bf98, 0x821bfa6); nothing without an argument |
+| `playerADS()` | 0x80ab916 | `ps.fWeaponPosFrac` (`gclient+0xf4`) |
+| `showScoreboard()` | 0x80ab142 | a jump to 0x80af242, which `player_die`'s walk calls too (0x80b1cd0): `DeathmatchScoreboardMessage` (0x80aef64) for the player, the `b` line of `score` |
+| `openFile`, `closeFile`, `fPrintLn`, `fPrintFields`, `fReadLn`, `fGetArg` | 0x80bb016, 0x80bb01c, 0x80bb022, 0x80c1c16, 0x80bb028, 0x80bb02e | empty: undefined, no file |
+| `precacheTurret(weapon)` | 0x80bcd46 | an error past the level's first wait (0x821d8c0), then `G_GetWeaponIndexForName` (0x80a2182), which registers while `level.initializing` (0x836f6dc) is set and only looks up after |
+| `spawnTurret(classname, origin, weapon)` | 0x80c0f52 | `G_Spawn` (0x80cbbe8), the classname, `r.currentOrigin` (+0x13c), `G_SpawnTurret` (0x80b6e9a), the entity |
+
+`G_SpawnTurret` takes the weapon's number first. 0 is a `Com_Error` that drops
+the server (`bad weaponinfo '%s' specified for turret`, 0x821aef0), a class
+(def+0x130) other than 7 the script error `G_SpawnTurret: weapon '%s' isn't a
+turret...` (0x821af1c). The arcs, `damage` and `playerSpread` come from the
+spawn keys only while 0x83701f4 is set, else from the def (0x80b6fe4,
+0x80b7011, 0x80b7038, 0x80b7064, 0x80b70a6, 0x80b70cd). VERIFIED (the
+instructions). CoD2 has the same two tests (cod2-turrets.md 2). vcod fails the
+script's thread on both and keeps the server up.
 
 ## 10. Arrays are values
 

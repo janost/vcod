@@ -287,9 +287,15 @@ pub fn set_player_angles(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[V
     let Some(&Value::Vector(angles)) = args.first() else {
         return Err(ErrorKind::BadType("setPlayerAngles takes a vector"));
     };
-    let held = host.clients[slot]
-        .prone_cone
-        .map_or(angles, |cone| cone.hold(angles));
+    let held = match host.as_cod4().and_then(|c| c.clients[slot].state.as_ref()) {
+        Some(ps) => {
+            let yaw_cap = host.cvars.float("bg_prone_yawcap");
+            vcod_cod4::pmove::prone_view_angle(ps, yaw_cap, angles)
+        }
+        None => host.clients[slot]
+            .prone_cone
+            .map_or(angles, |cone| cone.hold(angles)),
+    };
     let field = cx.intern_folded("angles");
     host.set_field(cx, entity_receiver(recv)?, field, Value::Vector(held))?;
     match &mut host.ext {

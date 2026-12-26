@@ -77,10 +77,7 @@ pub struct Trigger {
     /// A `Hurt`'s sound alias (`ent+0x16e`), counted from `CS_SOUNDS` as
     /// `EV_SOUND_ALIAS`'s parm is; 0 on every other kind.
     pub sound: i32,
-    /// A `trigger_use`'s cursor hint (`ent+0xdc`): `SP_trigger_use` stores 2,
-    /// `HINT_ACTIVATE`. 0 on every other kind.
-    pub cursor_hint: i32,
-    /// Its hint-string slot (`ent+0xd8`) as `serverCursorHintString` carries
+    /// A `trigger_use`'s hint-string slot (`ent+0xd8`) as `serverCursorHintString` carries
     /// it, -1 for none (retail's 0xff). Written by `setHintString`.
     pub hint_string: i32,
     /// A `trigger_damage`'s keys; `None` on every other kind.
@@ -185,11 +182,6 @@ impl Triggers {
                 hurt_flags: 0,
                 life: 0.0,
                 sound: 0,
-                cursor_hint: if kind == TriggerKind::Use {
-                    HINT_ACTIVATE
-                } else {
-                    0
-                },
                 hint_string: -1,
                 spec: None,
                 round: None,
@@ -1073,7 +1065,6 @@ mod tests {
             hurt_flags: 0,
             life: 0.0,
             sound: 0,
-            cursor_hint: 0,
             hint_string: -1,
             spec: None,
             round: None,

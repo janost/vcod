@@ -4,7 +4,7 @@
 
 use super::args::{float, int, noop, string_or_localized, vector};
 use crate::game::commands::Recipient;
-use crate::game::host::{GameHost, WeaponOp};
+use crate::game::host::{GameHost, HostExt, WeaponOp};
 use crate::game::slot::ClientSlot;
 use glam::Vec3;
 use vcod_common::net::msg::EsField;
@@ -59,6 +59,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("setstablemissile", set_stable_missile),
     ("setteamscore", set_team_score),
     ("setwaypoint", set_waypoint),
+    ("setplayernamestring", super::hud::set_player_name_string),
+    ("setmapnamestring", super::hud::set_map_name_string),
+    ("setgametypestring", super::hud::set_game_type_string),
     ("setweaponclipammo", set_weapon_clip_ammo),
     ("shellshock", shell_shock),
     ("switchtooffhand", switch_to_offhand),
@@ -69,29 +72,46 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getsubstr", super::string::get_substr),
     ("isstring", super::string::is_string),
     ("playerads", player_ads),
-    ("kick", |h, _, _, a| client_command(h, "tempBanClient", a)),
-    ("ban", |h, _, _, a| client_command(h, "banClient", a)),
+    ("kick", kick),
+    ("ban", ban),
     ("map", load_map),
     ("allclientsprint", all_clients_print),
     ("clientprint", client_print),
 ];
 
-/// `self playerADS()` (0x80fac4a): `ps.fWeaponPosFrac`, 0 at the hip and 1 down the sight.
-fn player_ads(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+/// `self playerADS()` (0x80fac4a, CoD4 0x80ab916): `ps.fWeaponPosFrac`, 0 at the hip and 1 down
+/// the sight.
+pub(super) fn player_ads(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    Ok(Value::Float(host.cod2().clients[slot].ads))
+    Ok(Value::Float(match host.as_cod4() {
+        Some(c4) => (c4.clients[slot].state.as_ref()).map_or(0.0, |ps| ps.weapon_pos_frac),
+        None => host.cod2().clients[slot].ads,
+    }))
 }
 
-/// `kick(n)` (0x8117022) and `ban(n)` (0x8117068): the console's command on client `n`.
+/// `kick(n)` (0x8117022, CoD4 0x80bb5e8).
+pub(super) fn kick(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    client_command(host, "tempBanClient", args)
+}
+
+/// `ban(n)` (0x8117068, CoD4 0x80bb5a2).
+pub(super) fn ban(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    client_command(host, "banClient", args)
+}
+
+/// The console's command on client `n`.
 fn client_command(host: &mut GameHost, command: &str, args: &[Value]) -> Ret {
+    if args.is_empty() {
+        return Ok(Value::Undefined);
+    }
     let n = int(args.first(), "kick and ban take a client number")?;
     host.console.push(format!("{command} {n}"));
     Ok(Value::Undefined)
 }
 
-/// `map(name[, savePersist])` (0x8116ab4): nothing for a map the server lacks, else `map_restart`'s
+/// `map(name[, savePersist])` (0x8116ab4, CoD4 0x80bb628): nothing for a map the server lacks, else `map_restart`'s
 /// latch and the console's `map`.
-fn load_map(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+pub(super) fn load_map(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let name = super::args::string(cx, args.first(), "map takes a map name")?;
     if !host.map_exists(name) {
         return Ok(Value::Undefined);
@@ -102,14 +122,14 @@ fn load_map(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
-/// `clientPrint(player, text)` (0x81170ae) and `allClientsPrint(text)` (0x8116d4c): the reliable
-/// command `e "<text>"`.
+/// `clientPrint(player, text)` (0x81170ae, CoD4 0x80bbc20) and `allClientsPrint(text)` (0x8116d4c,
+/// CoD4 0x80bbc8c): the command `e "<text>"`.
 fn print_command(cx: &Cx, text: Option<&Value>) -> Result<String, ErrorKind> {
     let text = super::args::string(cx, text, "the print takes a string")?;
     Ok(format!("e \"{}\"", text.replace('"', "'")))
 }
 
-fn client_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+pub(super) fn client_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let Some(&Value::Entity(id)) = args.first() else {
         return Err(ErrorKind::BadType("clientPrint takes a player"));
     };
@@ -120,7 +140,7 @@ fn client_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
     Ok(Value::Undefined)
 }
 
-fn all_clients_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+pub(super) fn all_clients_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let cmd = print_command(cx, args.first())?;
     host.client_commands.push(Recipient::All, cmd);
     Ok(Value::Undefined)
@@ -290,7 +310,7 @@ fn precache_item(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) 
     Ok(Value::Undefined)
 }
 
-/// `precacheTurret(weapon)` (0x811141a, 1.5b 0x5cacc, UO 0x67b4b).
+/// `precacheTurret(weapon)` (0x811141a, 1.5b 0x5cacc, UO 0x67b4b, CoD4 0x80bcd46).
 pub(super) fn precache_turret(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -299,20 +319,49 @@ pub(super) fn precache_turret(
 ) -> Ret {
     before_any_wait(host, "precacheTurret")?;
     let name = name_arg(cx, args, "precacheTurret takes a weapon name")?;
-    if host.weapon_index(&name).is_some_and(|i| i != 0) {
+    if host.as_cod4().is_some() {
+        super::cod4::weapon_index(host, &name)?;
+    } else if host.weapon_index(&name).is_some_and(|i| i != 0) {
         host.register_item(&name)?;
     }
     Ok(Value::Undefined)
 }
 
-/// `spawnTurret(classname, origin, weapon)` (0x811138c, 1.5b 0x5ca21, UO 0x67aa0):
-/// `G_SpawnTurret` with no spawn keys. The model comes from a later `setModel`.
+/// `G_SpawnTurret`'s tests of its weapon (0x810c6b2, CoD4 0x80b6e9a). Retail's unknown one ends
+/// the server, here the script's thread.
+fn turret_weapon(host: &mut GameHost, name: &str) -> Result<String, ErrorKind> {
+    let turret = match host.ext {
+        HostExt::Cod1 => Some(true),
+        HostExt::Cod2(_) => {
+            let i = host.weapon_index(name);
+            i.map(|i| host.weapons.class(i) == "turret")
+        }
+        HostExt::Cod4(_) => {
+            let i = super::cod4::weapon_index(host, name)?;
+            let class = |i| host.cod4().table.get(i).map_or(0, |d| d.weap_class);
+            i.map(|i| class(i) == crate::game::cod4::weapons::WEAPCLASS_TURRET)
+        }
+    };
+    match turret {
+        Some(true) => Ok(name.to_ascii_lowercase()),
+        Some(false) => Err(ErrorKind::Custom(format!(
+            "G_SpawnTurret: weapon '{name}' isn't a turret. This usually indicates that the weapon \
+             failed to load."
+        ))),
+        None => Err(ErrorKind::Custom(format!(
+            "bad weaponinfo '{name}' specified for turret"
+        ))),
+    }
+}
+
+/// `spawnTurret(classname, origin, weapon)` (0x811138c, 1.5b 0x5ca21, UO 0x67aa0, CoD4
+/// 0x80c0f52): `G_SpawnTurret` with no spawn keys. The model comes from a later `setModel`.
 pub(super) fn spawn_turret(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let classname =
         string_or_localized(cx, args.first(), "spawnTurret takes a classname")?.to_owned();
     let origin = vector(args.get(1), "spawnTurret takes an origin")?.to_array();
-    let weapon =
-        string_or_localized(cx, args.get(2), "spawnTurret takes a weapon name")?.to_owned();
+    let weapon = string_or_localized(cx, args.get(2), "spawnTurret takes a weapon name")?;
+    let weapon = turret_weapon(host, weapon)?;
     use vcod_gsc::Host;
     let id = host.ents.spawn(cx)?;
     for (f, v) in [

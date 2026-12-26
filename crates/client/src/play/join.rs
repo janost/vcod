@@ -214,10 +214,16 @@ impl Join {
         }
     }
 
-    /// `g_scriptMainMenu`, the menu Esc opens in a live game.
-    pub fn main_menu(&self, configstrings: &[String], shell: &Shell) -> Option<String> {
+    /// The menu the server's `cvar` names: `g_scriptMainMenu` for Esc in a live game,
+    /// `g_scriptQuickMap` for UO's `mp_quickmap`.
+    pub fn server_menu(
+        &self,
+        cvar: &str,
+        configstrings: &[String],
+        shell: &Shell,
+    ) -> Option<String> {
         self.cvars
-            .get("g_scriptMainMenu", configstrings, shell)
+            .get(cvar, configstrings, shell)
             .filter(|n| !n.is_empty())
     }
 
@@ -329,7 +335,7 @@ mod tests {
             popup("team_russiangerman", 0, false)
         );
         assert_eq!(
-            j.main_menu(&cs(), &shell).as_deref(),
+            j.server_menu("g_scriptMainMenu", &cs(), &shell).as_deref(),
             Some("team_russiangerman")
         );
         assert_eq!(

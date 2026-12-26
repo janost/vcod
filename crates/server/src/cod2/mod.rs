@@ -964,13 +964,18 @@ impl Cod2Server {
             }
             conn::Incoming::Dropped => return,
         };
-        let ops = self.core.huff.decompress_block(&m.ops);
         let id = i32::from(m.server_id);
+        let (running, svs) = (self.game.server_id, self.core.sv_time_ms);
         let c = self.core.clients[slot].as_ref().unwrap();
+        if id != running && c.link.reads_under(running as u8, svs) {
+            log::debug!("cod2: client {slot}: message from {from} under serverId {id}");
+            return;
+        }
+        let ops = self.core.huff.decompress_block(&m.ops);
         // A downloading client's messages are read whatever their serverId
         // (`SV_ExecuteClientMessage` 0x809114e).
-        let stale = id != self.game.server_id && c.extra.download.name.is_empty();
-        let restarted = id & 0xf0 == self.game.server_id & 0xf0;
+        let stale = id != running && c.extra.download.name.is_empty();
+        let restarted = id & 0xf0 == running & 0xf0;
         // Nothing comes of any other stale message, so the netchan does not
         // take it: vcod's, a forged one is no client's (cod2-protocol.md 2.2).
         let taken = match c.state {
@@ -985,7 +990,7 @@ impl Cod2Server {
         }
         let c = self.core.clients[slot].as_mut().unwrap();
         let zombie = c.state == State::Zombie;
-        conn::commit(c, from, &m, !stale && !zombie, self.core.sv_time_ms);
+        conn::commit(c, from, &m, !stale && !zombie, svs);
         if zombie {
             return;
         }
@@ -1571,7 +1576,7 @@ impl Cod2Server {
         };
         for (slot, c) in self.core.clients.iter().enumerate() {
             if let Some(c) = c {
-                level.set_ping(slot, c.link.ping);
+                level.rt.set_ping(slot, c.link.ping);
             }
         }
     }

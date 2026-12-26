@@ -562,8 +562,10 @@ fn parse_curve_body(p: &mut Cursor, em: &mut Emitter) -> Result<CurveRaw, String
                 match key.to_ascii_lowercase().as_str() {
                     "start" => raw.start = Some(parse_f32_list(&vals, line)?),
                     "end" => raw.end = Some(parse_f32_list(&vals, line)?),
-                    "flags" => raw.linear = vals.iter().any(|v| v.eq_ignore_ascii_case("linear")),
-                    "parm" => {} // wave-mode parameters, not modeled
+                    "flags" | "flag" => {
+                        raw.linear = vals.iter().any(|v| v.eq_ignore_ascii_case("linear"))
+                    }
+                    "parm" | "parms" => {} // wave-mode parameters, not modeled
                     _ => em.unknown_keys.push(key.to_string()),
                 }
             }
@@ -625,23 +627,24 @@ fn dispatch_curve(p: &mut Cursor, em: &mut Emitter, key: &str, line: usize) -> R
     match key.to_ascii_lowercase().as_str() {
         "rgb" => em.rgb = curve_v3_from_raw(raw, [1.0; 3], line)?,
         "alpha" => em.alpha = curve_from_raw(raw, 1.0, line)?,
-        "size" => em.size = curve_from_raw(raw, 0.0, line)?,
-        "length" => em.length = curve_from_raw(raw, 0.0, line)?,
-        "size2" => em.size2 = curve_from_raw(raw, 0.0, line)?,
+        "size" | "width" => em.size = curve_from_raw(raw, 0.0, line)?,
+        "length" | "height" => em.length = curve_from_raw(raw, 0.0, line)?,
+        "size2" | "width2" => em.size2 = curve_from_raw(raw, 0.0, line)?,
         _ => em.unknown_keys.push(key.to_string()),
     }
     Ok(())
 }
 
+/// A repeated list key adds to the list (CoDMP.exe 0x49c8b0 and its siblings).
 fn dispatch_list(em: &mut Emitter, key: &str, items: Vec<String>) {
     match key.to_ascii_lowercase().as_str() {
-        "shaders" => em.shaders = items.into_iter().map(Into::into).collect(),
-        "sounds" => em.sounds = items,
-        "models" => em.models = items,
-        "impactfx" => em.impact_fx = items,
-        "emitfx" => em.emit_fx = items,
-        "deathfx" => em.death_fx = items,
-        "playfx" => em.play_fx = items,
+        "shaders" | "shader" => em.shaders.extend(items.into_iter().map(Into::into)),
+        "sounds" | "sound" => em.sounds.extend(items),
+        "models" | "model" => em.models.extend(items),
+        "impactfx" => em.impact_fx.extend(items),
+        "emitfx" => em.emit_fx.extend(items),
+        "deathfx" => em.death_fx.extend(items),
+        "playfx" => em.play_fx.extend(items),
         _ => em.unknown_keys.push(key.to_string()),
     }
 }
@@ -650,7 +653,7 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
     match key.to_ascii_lowercase().as_str() {
         "name" => em.name = Some(vals.join(" ")),
         // A repeated key replaces its own tokens only.
-        "flags" => {
+        "flags" | "flag" => {
             em.flags &= SPAWN_ATTR;
             for &v in vals {
                 match FLAG_BITS.iter().find(|(n, _)| n.eq_ignore_ascii_case(v)) {
@@ -659,7 +662,7 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
                 }
             }
         }
-        "spawnflags" => {
+        "spawnflags" | "spawnflag" => {
             em.flags &= !SPAWN_ATTR;
             em.spawn_flags = 0;
             for &v in vals {
@@ -680,14 +683,14 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
         "delay" => em.delay = r1_from_tokens(vals, line)?,
         "radius" => em.radius = r1_from_tokens(vals, line)?,
         "height" => em.height = r1_from_tokens(vals, line)?,
-        "velocity" => em.velocity = r3_from_tokens(vals, line)?,
-        "acceleration" => em.accel = r3_from_tokens(vals, line)?,
+        "velocity" | "vel" => em.velocity = r3_from_tokens(vals, line)?,
+        "acceleration" | "accel" => em.accel = r3_from_tokens(vals, line)?,
         "gravity" => em.gravity = r1_from_tokens(vals, line)?,
         "rotation" => em.rotation = r1_from_tokens(vals, line)?,
         "rotationdelta" => em.rotation_delta = r1_from_tokens(vals, line)?,
         "cullrange" => em.cullrange = scalar_from_tokens(vals, line)?,
         "origin" => em.origin = r3_from_tokens(vals, line)?,
-        "angle" => em.angle = r3_from_tokens(vals, line)?,
+        "angle" | "angles" => em.angle = r3_from_tokens(vals, line)?,
         "angledelta" => em.angle_delta = r3_from_tokens(vals, line)?,
         "bounce" => em.bounce = Some(r1_from_tokens(vals, line)?),
         "intensity" => em.intensity = Some(r1_from_tokens(vals, line)?),
@@ -698,7 +701,11 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
         }
         // Census keys without a field, kept out of unknown_keys.
         "origin2" | "wind" => {}
-        _ => em.unknown_keys.push(key.to_string()),
+        // A list key also takes one value on its own line, spaces and all.
+        _ => {
+            let value = (!vals.is_empty()).then(|| vals.join(" "));
+            dispatch_list(em, key, value.into_iter().collect());
+        }
     }
     Ok(())
 }
@@ -881,6 +888,31 @@ Tail
         assert_eq!(read(&text.to_lowercase()), read(&text), "lower case");
         let upper = read(&text.to_uppercase()).to_lowercase();
         assert_eq!(upper, read(&text).to_lowercase(), "upper case");
+
+        // 0x49d8b0 and its curve parsers: each second name, and a list key's one value on its line.
+        let body = |b: &str| read(&format!("Particle\n{{\n{b}\n}}\n"));
+        for (second, first) in [
+            ("shader gfx/a", "shaders [\ngfx/a\n]"),
+            ("shaders gfx/a", "shaders [\ngfx/a\n]"),
+            ("shader gfx/a\nshader gfx/b", "shaders [\ngfx/a\ngfx/b\n]"),
+            ("model [\nxmodel/a\n]", "models [\nxmodel/a\n]"),
+            ("sound a", "sounds [\na\n]"),
+            ("impactfx fx/a", "impactfx [\nfx/a\n]"),
+            ("angles 1 2 3", "angle 1 2 3"),
+            ("vel 1 2 3", "velocity 1 2 3"),
+            ("accel 1 2 3", "acceleration 1 2 3"),
+            ("flag useAlpha", "flags useAlpha"),
+            ("spawnFlag orgOnSphere", "spawnFlags orgOnSphere"),
+            ("width\n{\nend 2\n}", "size\n{\nend 2\n}"),
+            ("width2\n{\nend 2\n}", "size2\n{\nend 2\n}"),
+            ("height\n{\nend 2\n}", "length\n{\nend 2\n}"),
+            (
+                "size\n{\nflag linear\nparms 1\n}",
+                "size\n{\nflags linear\nparm 1\n}",
+            ),
+        ] {
+            assert_eq!(body(second), body(first), "{second:?}");
+        }
     }
 
     #[test]

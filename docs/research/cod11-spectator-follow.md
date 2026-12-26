@@ -527,6 +527,22 @@ follower's view weapon sways off the target's view lerped frame by frame.
 Trap: on the newest snapshot as it came, the sway sees the target's turn in
 one step per snapshot.
 
+**What lerps nothing.** VERIFIED (the instructions), `CG_SetNextSnap`
+(1.1 `0x3002ffda..0x300300d2`, 1.5 around `0x30031743`, UO
+`0x3003cfda..0x3003d0d2`) copies `nextSnap`'s playerstate over `cg.snap`'s,
+0x834 dwords on 1.1 and 0x1141 on UO, so both ends of the lerp are the new one:
+
+- when `cg.mapRestart` (`0x30207154`, UO `0x304831bc`) is set, or the spawn
+  count (`stats[5]`) or `clientNum` differs;
+- with `pm_flags & 0x50000` (UO 0xc0000: a follow or the own view) on the new
+  playerstate, also when that client's entity was not valid or its `eFlags`
+  bit 0x8, the teleport bit, differs from its last state's.
+
+No distance is compared. vcod: `play::view::cg_snap_ps`. It takes the
+restart off a flip of `SNAPFLAG_SERVERCOUNT` between the two snapshots, as
+the `n` command and the flip come from the same `SV_MapRestart_f`
+(`cod11-map-cycle.md` 4).
+
 ## 12. The killcam
 
 A killcam is a forced follow whose copy comes from the engine's frame
