@@ -509,7 +509,8 @@ constants; the algebra between them is INFERRED.
   and angles: the predictor runs the aim block on each kept cmd's
   playerstate before its step, on the view the last kept cmd left (a
   snapshot's `viewangles` is not the server's to the bit), and hands each
-  fire event its cmd's eye and angles (`play::cod4_predict::ShotAim`).
+  fire event its cmd's angles and the eye its step left
+  (`play::cod4_predict::ShotAim`; retail's: cod4-effects.md 12.2).
   1.7's cgame fires along `cg.gunPitch`/`gunYaw`, set by
   `CalculateWeaponPosition_SaveOffsetAngles` in the last frame's view
   weapon (the view a frame back, the gun's axis up a sight). INFERRED. The
@@ -2635,9 +2636,10 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
   `_gameobjects::main`'s other gametypes' objects (80, 99..365). INFERRED
   (the script order; the numbers below agree).
 - vcod frees the entity 100 ms on, so `death` waiters run on a live `self`
-  (`_hardpoints::delete_on_death` stops a jet's loop that way), but CoD4's
-  `delete()` puts the number on the list's tail inside the call
-  (`HostProfile::delete_queues_number`). Trap: freeing by number at 100 ms
+  (`_hardpoints::delete_on_death` stops a jet's loop that way), but CoD2's
+  and CoD4's `delete()` puts the number on the list's tail and lets a gun's
+  gunner go (`G_FreeTurret` 0x80b8b8c) inside the call
+  (`HostProfile::delete_frees_in_call`). Trap: freeing by number at 100 ms
   gives the kill's first temp entities 99..104 where retail's take 315..320.
 - What a script sees of a deleted entity inside the frame is unmeasured on
   1.7. `Scr_FreeEntityNum` likely only marks the object dead and leaves

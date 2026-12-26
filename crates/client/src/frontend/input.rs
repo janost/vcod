@@ -366,6 +366,9 @@ impl Ui {
             self.run(top, &script, Trigger::Player, shell, out);
             return;
         }
+        if !handled {
+            self.any_key(top, Trigger::Player, shell, out);
+        }
         let Some(i) = focused else {
             return;
         };
@@ -566,6 +569,9 @@ impl Ui {
             self.run(top, &script, trigger, shell, &mut out);
             return (true, out);
         }
+        // Enter's item may take the key: `press` asks it first.
+        let enter = matches!(code, KeyCode::Enter | KeyCode::NumpadEnter);
+        let taken = !enter && self.any_key(top, trigger, shell, &mut out);
         match code {
             KeyCode::Escape => {
                 let s = self.menus[top].on_esc.clone();
@@ -598,9 +604,22 @@ impl Ui {
             KeyCode::ArrowUp | KeyCode::ArrowLeft | KeyCode::Numpad8 => {
                 self.step_focus(top, false, shell, &mut out);
             }
-            _ => return (false, out),
+            _ => return (taken, out),
         }
         (true, out)
+    }
+
+    /// Runs the menu's `onAnyKey`; false when it has none.
+    pub(super) fn any_key(
+        &mut self,
+        top: usize,
+        trigger: Trigger,
+        shell: &Shell,
+        out: &mut Vec<UiEffect>,
+    ) -> bool {
+        let script = self.menus[top].on_any_key.clone();
+        self.run(top, &script, trigger, shell, out);
+        !script.is_empty()
     }
 
     /// A key or button coming up while a menu is up: it ends a capture and,

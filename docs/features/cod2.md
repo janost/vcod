@@ -374,8 +374,7 @@ Ranked by how much a player notices, worst first.
   `getnorthyaw`, `getnumparts`, `getpartname`, `getweaponmodel`,
   `isvalidgametype`, `mapexists`, `playsoundasmaster`, `reset`,
   `setbottomarc`, `setchannelvolumes`, `setcursorhint`,
-  `setentertime`, `setgametypestring`, `setleftarc`, `setmapnamestring`,
-  `setplayernamestring`, `setreverb`, `setrightarc`, `settoparc`,
+  `setentertime`, `setleftarc`, `setreverb`, `setrightarc`, `settoparc`,
   `setvotenocount`, `setvotestring`, `setvotetime`, `setvoteyescount`,
   `setwinningplayer`, `setwinningteam`, `showtoplayer`,
   `soundexists`, `updateclientnames`.

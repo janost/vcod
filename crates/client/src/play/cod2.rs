@@ -1972,7 +1972,7 @@ impl Cod2Session {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -2557,7 +2557,7 @@ mod tests {
         }
     }
 
-    fn app_in_match() -> crate::App {
+    pub(crate) fn app_in_match() -> crate::App {
         let mut s = session(None);
         s.view.snap = Some(snapshot(0, 0));
         let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod2);

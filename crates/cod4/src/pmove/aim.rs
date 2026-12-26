@@ -57,6 +57,8 @@ pub struct AimKeys {
     /// `YawScale`, `HorizScale`, `VertScale`.
     pub sway: [f32; 6],
     pub ads_sway: [f32; 6],
+    /// +0x4c4.
+    pub sway_shellshock_scale: f32,
     /// `GunKick` `Accel`, `SpeedMax`, `SpeedDecay`, `StaticDecay`: ads
     /// +0x6f0.., hip +0x738...
     pub ads_spring: [f32; 4],
@@ -96,6 +98,7 @@ impl AimKeys {
             gun_max: [f(0x4a4), f(0x4a8)],
             sway: n6(0x4ac),
             ads_sway: n6(0x4c8),
+            sway_shellshock_scale: f(0x4c4),
             ads_spring: n4(0x6f0),
             hip_spring: n4(0x738),
             ads_gun_kick: n4(0x6e0),
@@ -439,10 +442,10 @@ impl AimState {
         a
     }
 
-    /// `BG_CalculateWeaponPosition_Sway` (0x8060f20) at scale 1: 1.7's server passes no
-    /// shellshock scale.
-    /// The view's turn counts per 60th of a second.
-    pub fn sway(&mut self, ps: &PlayerState, k: &AimKeys, msec: i32) {
+    /// `BG_CalculateWeaponPosition_Sway` (0x8060f20), its targets times `shock`: 1 on a server, the
+    /// client's `swayShellShockScale` eased in a shellshock (cod4-client-view.md 4.3). The view's
+    /// turn counts per 60th of a second.
+    pub fn sway(&mut self, ps: &PlayerState, k: &AimKeys, msec: i32, shock: f32) {
         if msec == 0 {
             return;
         }
@@ -455,7 +458,8 @@ impl AimState {
         } else {
             k.sway
         };
-        let [max, lerp, pitch, yaw, horiz, vert] = s;
+        let [max, lerp, targets @ ..] = s;
+        let [pitch, yaw, horiz, vert] = targets.map(|t| t * shock);
         let dt = 0.001f32 * msec as f32;
         let scale = 1.0 / (dt * 60.0);
         let delta: [f32; 2] = std::array::from_fn(|i| {
@@ -601,7 +605,7 @@ impl AimState {
         let dt = 0.001f32 * msec as f32;
         let off = self.view_offsets(ps, view, xyspeed, dt, level_time);
         let sum: [f32; 3] = std::array::from_fn(|i| ps.view_angles[i] + off[i]);
-        self.sway(ps, view, msec);
+        self.sway(ps, view, msec, 1.0);
         if view.ads {
             self.spring_step(view, ps.weapon_pos_frac, dt);
         }

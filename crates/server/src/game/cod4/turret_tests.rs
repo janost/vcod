@@ -317,11 +317,9 @@ fn a_gunner_lets_go_at_his_respawn_and_when_a_script_deletes_the_gun() {
     assert_ne!(kept, [9.0; 2], "the last life's gun angles");
 
     mount(&mut run);
-    // `delete()` less its `death` notify, and the frames its free is put off.
+    // `delete()` less its `death` notify.
     crate::game::builtins::entity::unlink_and_free(&mut run.level().rt.host, gun);
-    for _ in 0..3 {
-        run.tick();
-    }
+    run.tick();
     let level = run.level();
     let ps = level.pm_state(slot).unwrap();
     assert_eq!(ps.e_flags & vcod_cod4::pmove::ef::TURRET, 0, "deleted gun");

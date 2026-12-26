@@ -289,6 +289,10 @@ CoD2 effect path:
   the same physics as the launched parts, spawned where 1.7 spawns it,
   looping ones on their interval, and its body goes when its life ends
   ([cod4-effects.md](../research/cod4-effects.md) 9.1.1).
+- Elements that collide bounce off the world, and those that die on touch
+  (casings, brick and mud chunks, burning wreckage) end there and play their
+  impact effect. The trace is a point where 1.7 takes a small box
+  ([cod4-effects.md](../research/cod4-effects.md) 2.1).
 - Looping effects for their whole life: `spawnFx`, `playLoopedFx` and
   the map's createfx ambience (mp_crash's fires start settled). Each
   element spawns inside its `spawnRange` and fades over its distances.
@@ -563,6 +567,8 @@ Ranked by how much a player notices.
    address holds at most `vc_maxClientsPerIP` slots (4). No PunkBuster (a stock
    dedicated server runs none either).
 
+- The moving texture of the single-player `scroll` sets (tank treads, a
+  ship's wake) on a custom map: vcod lights them and the texture stands still.
 - Script functions a mod may call and vcod lacks: `allclientsprint`,
   `allowads`, `allowjump`, `allowsprint`, `ambientstop`, `ban`,
   `clientprint`, `closefile`, `createprintchannel`,
@@ -578,8 +584,8 @@ Ranked by how much a player notices.
   `playsoundtoplayer`, `precacheturret`, `quitlobby`, `quitparty`,
   `reset`, `resetspreadoverride`, `searchforonlinegames`,
   `sendleaderboards`, `setbottomarc`, `setchannelvolumes`,
-  `setcursorhint`, `setentertime`, `setgametypestring`, `setleftarc`,
-  `setmapnamestring`, `setreverb`, `setrightarc`, `setspreadoverride`,
+  `setcursorhint`, `setentertime`, `setleftarc`, `setreverb`,
+  `setrightarc`, `setspreadoverride`,
   `setstablemissile`, `settoparc`, `setvehicleteam`,
   `setviewmodeldepthoffield`, `setvotenocount`, `setvotestring`,
   `setvotetime`, `setvoteyescount`, `setwinningplayer`,

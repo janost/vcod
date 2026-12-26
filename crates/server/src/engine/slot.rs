@@ -17,6 +17,10 @@ pub const PACKET_BACKUP: usize = 32;
 /// (cod2-protocol.md 2.2).
 const UNREAD_SEQUENCE_WINDOW: u32 = 32;
 
+/// How long after his last message under the running `serverId` one under another counts as
+/// forged ([`Link::reads_under`]): the longest a client can go unanswered for it.
+const READ_UNDER_MS: i32 = 3000;
+
 /// `F` is the game's sent frame, filed by message number.
 pub struct Link<F> {
     pub addr: SocketAddr,
@@ -56,6 +60,9 @@ pub struct Link<F> {
     /// frames, the last frame's, when the packet was taken. What frees a
     /// zombie.
     pub last_packet_ms: i32,
+    /// The `serverId` and server time of the last message read to its end, once the level's
+    /// gamestate went out: before it a forged one would cost the client his answer.
+    pub read_under: Option<(u8, i32)>,
     /// `timeoutCount`: consecutive frames past `sv_timeout`; the sixth
     /// drops the client (`SV_CheckTimeouts`, cod_lnxded 0x808cbc0).
     pub timeout_count: u32,
@@ -85,6 +92,7 @@ impl<F> Link<F> {
             unsent: VecDeque::new(),
             rate_delayed: false,
             last_packet_ms: 0,
+            read_under: None,
             timeout_count: 0,
             was_active: false,
         }
@@ -112,6 +120,15 @@ impl<F> Link<F> {
     /// sequence, which would stall the client behind it.
     pub fn in_window(&self, m: &ClientMessage) -> bool {
         m.sequence.wrapping_sub(self.netchan.incoming_sequence) <= UNREAD_SEQUENCE_WINDOW
+    }
+
+    /// Whether the client plays under `server_id`. His own only moves on and the netchan takes
+    /// no older sequence, so a message under another one is forged: vcod's, retail answers it
+    /// (cod2-protocol.md 2.2).
+    pub fn reads_under(&self, server_id: u8, svs: i32) -> bool {
+        self.read_under.is_some_and(|(id, at)| {
+            id == server_id && (0..READ_UNDER_MS).contains(&svs.wrapping_sub(at))
+        })
     }
 
     /// Retail's clamp on a message [`Self::reliable_ack_behind`] names: every command taken as

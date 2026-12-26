@@ -565,8 +565,9 @@ per master host a second.
   0/10. VERIFIED (live, 1.1d, 2026-10-17).
 - vcod keeps the 500 ms window per source address, so a flood from one address
   cannot hold the admin's requests out, and drops an address that sends 8
-  wrong passwords in a burst (`rcon::Rcon`, the same on CoD2 and CoD4). Retail
-  has one window for the whole server and no count.
+  wrong passwords in a burst (`rcon::Rcon`, the same on CoD2 and CoD4). It
+  tracks 4096 addresses; a new one past that takes the place of the oldest.
+  Retail has one window for the whole server and no count.
 - Replies. VERIFIED (capture):
 
 | case | reply |
@@ -584,6 +585,10 @@ per master host a second.
   after `print\n`).
 - The rest goes at the redirect's end, even empty. INFERRED (fits the bare
   `print\n` replies).
+- While a redirect is open `Com_Printf` writes its buffer and returns, so no
+  console, stdout or log file gets the text: 1.1d 0x806b53e jumps past them at
+  0x806b610, 1.5b 0x806f841 at 0x806f8b0, UO 1.51b 0x806fe79 at 0x806fee8.
+  VERIFIED (disassembly). vcod's `Server::print` does the same.
 - `Rcon from <addr>:\n<argv 2>` / `Bad rcon from ...` (0x80d5ae3, 0x80d5acd)
   print before the redirect, so not in the reply. INFERRED. vcod logs a command
   that runs whole, on one line, for the log to say who was kicked and what was

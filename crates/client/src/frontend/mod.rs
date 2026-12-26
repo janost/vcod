@@ -123,6 +123,8 @@ pub const UIMENU_MAIN: i32 = 1;
 pub const UIMENU_INGAME: i32 = 2;
 pub const UIMENU_WM_QUICKMESSAGE: i32 = 8;
 pub const UIMENU_SCRIPT_POPUP: i32 = 10;
+/// UO's.
+pub const UIMENU_QUICKMAP: i32 = 12;
 
 /// What a menu script asks of the app.
 #[derive(Debug, Clone, PartialEq)]

@@ -121,11 +121,15 @@ pub(crate) fn of_session(s: &super::cod4::Cod4Session) -> (Option<ShockParms>, i
     (parms, start, duration)
 }
 
+/// The shock's ms left at `now`, 0 or less with none.
+pub(crate) fn left_ms(parms: Option<&ShockParms>, start: i32, duration: i32, now: i32) -> i32 {
+    parms.map_or(0, |_| start.wrapping_sub(now).wrapping_add(duration))
+}
+
 /// `CG_Flashbanged` (`iw3mp.exe` 0x42c6f3): a shock still running at `now` whose record blends the
 /// screen (cod4-hud.md 19).
 pub(crate) fn flashbanged(parms: Option<&ShockParms>, start: i32, duration: i32, now: i32) -> bool {
-    start.wrapping_sub(now).wrapping_add(duration) > 0
-        && parms.is_some_and(|p| p.screen != ScreenType::None)
+    left_ms(parms, start, duration, now) > 0 && parms.is_some_and(|p| p.screen != ScreenType::None)
 }
 
 /// What `cg.shellshock` carries from frame to frame.

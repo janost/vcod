@@ -24,7 +24,7 @@ use super::{
 };
 use crate::play::cod4_predict::{self, MirrorDvars, Solid};
 use crate::play::cod4_third_person::{self, ThirdPerson};
-use crate::play::{cod4_kick, cod4_physics};
+use crate::play::{cod4_kick, cod4_physics, cod4_shock};
 
 /// What an entity draws as.
 #[derive(Clone, Debug, PartialEq)]
@@ -545,7 +545,9 @@ impl Cod4Session {
             let defs = self.level_defs.as_ref().map(|(_, d)| d as &dyn WeaponDefs);
             let aim = predicted.as_ref().map(|p| p.aim);
             let hit = self.damage_kick;
-            swayed = self.kick.sway(&ps, defs, aim, hit, render_time);
+            let (shock, start, duration) = cod4_shock::of_session(self);
+            let shock_left = cod4_shock::left_ms(shock.as_ref(), start, duration, render_time);
+            swayed = (self.kick).sway(&ps, defs, aim, hit, shock_left, render_time);
             drawn_angles += Vec3::from(swayed.view);
             let raised = pm::PlayerState {
                 view_height_current: view_height + cod4_kick::eye_dip(land),
