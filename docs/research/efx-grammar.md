@@ -201,6 +201,7 @@ From `pak5.pk3`, its header comments and its rows:
 - `effect_path` may be blank, with a trailing comma (`grenade_bounce,gravel,`) or without (`bullet_small_reflect,foliage`). Blank plays nothing.
 - A (type, surface) pair can repeat within the file: `bullet_small_normal,bark` appears twice, both `fx/impacts/default_hit.efx`.
 - Stock ships one CSV, so the events doc's alphabetical override across files never triggers on retail assets.
+- VERIFIED, cgame 0x3001a570: a row is three columns, read through the tokenizer 0x3003d9b0, which takes a column's quotes off; the rest of the line is skipped.
 - The 50 `molotov_explode_normal`/`_reflect` rows (25 each, the duplicate `bark`/`brick` rows included) are dead in MP: `EV_MOLOTOV_EXPLODE`/`_NOMARKS` have no case in the MP `CG_EntityEvent` jump table (events doc section 1). vcod skips them.
 
 ### 6b. The working-set `.efx` list
@@ -271,6 +272,8 @@ The binary's arithmetic for the keys that decide what is drawn and where.
 | 7 | `decal` | | |
 
 VERIFIED (the calls): the block loop (0x4931b0, from 0x493208), the key handler 0x49d8b0 and the `flags`, `spawnFlags` and curve `flags` parsers compare every keyword through 0x53549f, `stricmp`, so a file may write them in any letter case. The loader refuses a file of 0xffff bytes or more (0x4930cf, "file too large"; CoDUOMP.exe 0x4a682d the same).
+
+VERIFIED, 0x49d8b0: these value keys have a second name: `shaders`/`shader`, `models`/`model`, `sounds`/`sound`, `angle`/`angles`, `velocity`/`vel` (0x559604), `acceleration`/`accel`, `flags`/`flag`, `spawnFlags`/`spawnFlag`. The curve parsers (0x49d040, 0x49d1d0, 0x49d380, 0x49d530, 0x49d6e0) take `parm`/`parms` and `flags`/`flag`. The list parsers (0x49c8b0, 0x49c9a0, 0x49cae0, 0x49cbd0..0x49cf20) take one value on the key's line in place of a `[ ]` list, and append to the template's list, so a repeated key adds to it.
 
 A template is 0x25c bytes. The census's 10 keywords are a subset; `electricity` parses but its renderer is a stub (`"FXPORT RT_ELECTRICITY TDB\n"` at 0x5128a0).
 
