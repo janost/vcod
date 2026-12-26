@@ -196,11 +196,15 @@ struct PortalQueue {
     heap: std::collections::BinaryHeap<std::cmp::Reverse<(OrdF32, usize)>>,
     /// The portals the eye stands in that the current visit nests in.
     direct: u32,
+    /// The steps the walk may take ([`VisStats::work`]).
+    limit: usize,
 }
 
-/// The steps one queued walk may take ([`VisStats::work`]). A stock map
-/// takes up to 780,000 from a spawn point (CoD2's mp_breakout) and 5.1
-/// million from inside a portal (CoD4's mp_crossfire).
+/// The steps ([`VisStats::work`]) after which a view is walked again with the moved near plane.
+/// Stock maps take up to 1.03 million from spawn points and cell middles (CoD2's mp_harbor).
+const FIRST_WALK_MAX: usize = 5 << 18;
+
+/// The steps of that second walk: a stock map takes up to 440,000 (CoD4's mp_pipeline).
 const PORTAL_WORK_MAX: usize = 1 << 23;
 
 /// How deep portals the eye stands in may nest: a stock map nests two.
@@ -329,16 +333,15 @@ fn point_in_winding(p: Vec3, verts: &[Vec3], n: Vec3) -> bool {
     sign != 0.0
 }
 
-/// `poly` cut by `planes`, all but `near`, until it has no area or `work`
-/// runs out.
-fn clip_to_frustum(
+/// `poly` cut by `planes` until it has no area or `work` passes `limit`.
+fn clip_to_planes(
     mut poly: Vec<Vec3>,
     planes: &[(Vec3, f32)],
-    near: Option<(Vec3, f32)>,
     work: &mut usize,
+    limit: usize,
 ) -> Vec<Vec3> {
-    for &plane in planes.iter().filter(|&&p| Some(p) != near) {
-        if poly.len() < 3 || *work > PORTAL_WORK_MAX {
+    for &plane in planes {
+        if poly.len() < 3 || *work > limit {
             break;
         }
         *work += poly.len();
@@ -740,7 +743,7 @@ impl WorldVis {
         let Some(cell) = self.cell_for_point(eye) else {
             return self.visible_fallback(frustum);
         };
-        let mut w = Walk {
+        let start = || Walk {
             eye,
             camera: frustum,
             view_proj,
@@ -750,27 +753,38 @@ impl WorldVis {
             volumes: vec![None; self.cells.len()],
         };
         if self.portals_only {
-            self.walk_queued(cell, frustum, &mut w);
-            // too much drawn, never too little
-            if w.vis.stats.work > PORTAL_WORK_MAX {
-                if !self
-                    .cut_logged
-                    .swap(true, std::sync::atomic::Ordering::Relaxed)
-                {
-                    log::warn!(
-                        "map {}: its portals take over {PORTAL_WORK_MAX} steps a view; the frustum alone decides what such a view draws",
-                        self.name
-                    );
+            // retail's near plane, 0.1 behind the eye
+            let near = (frustum.planes.get(4)).map(|&(fwd, _)| (fwd, 0.1 - fwd.dot(eye)));
+            let mut work = 0;
+            // retail's rule loses soups a player sees, so it only takes the
+            // views that do not end without it (cod2-client-perf.md 9)
+            for (near, limit) in [(None, FIRST_WALK_MAX), (near, PORTAL_WORK_MAX)] {
+                let mut w = start();
+                self.walk_queued(cell, frustum, near, limit, &mut w);
+                work += w.vis.stats.work;
+                if w.vis.stats.work <= limit {
+                    self.mark_brush_models(frustum, &mut w.vis);
+                    w.vis.stats.soups = w.vis.soups.iter().filter(|&&s| s).count();
+                    w.vis.stats.work = work;
+                    return w.vis;
                 }
-                let mut vis = self.visible_fallback(frustum);
-                vis.stats.work = w.vis.stats.work;
-                vis.stats.cut = true;
-                return vis;
             }
-            self.mark_brush_models(frustum, &mut w.vis);
-            w.vis.stats.soups = w.vis.soups.iter().filter(|&&s| s).count();
-            return w.vis;
+            if !self
+                .cut_logged
+                .swap(true, std::sync::atomic::Ordering::Relaxed)
+            {
+                log::warn!(
+                    "map {}: its portals take over {PORTAL_WORK_MAX} steps a view; the frustum alone decides what such a view draws",
+                    self.name
+                );
+            }
+            // too much drawn, never too little
+            let mut vis = self.visible_fallback(frustum);
+            vis.stats.work = work;
+            vis.stats.cut = true;
+            return vis;
         }
+        let mut w = start();
         self.walk(cell, frustum, &mut w, 0);
         // above a cell's top the eye looks over its portal-less walls, which
         // the graph treats as full height: such cells are open from above
@@ -899,10 +913,17 @@ impl WorldVis {
         }
     }
 
-    /// The queued walk of CoD4 1.7 and CoD2 (`R_VisitPortals`, docs/research/cod4-world.md 9.9,
-    /// cod2-client-perf.md 9): each portal opens once, nearest first, through the hull of all
-    /// points that reached it. [`Self::walk`] opens a portal once per path.
-    fn walk_queued(&self, cell: usize, frustum: &Frustum, w: &mut Walk) {
+    /// `R_VisitPortals` (cod4-world.md 9.9, cod2-client-perf.md 9): each portal opens once, nearest
+    /// first, through the hull of all points that reached it. `near` moves to each opening, as in
+    /// retail; without it no near plane cuts a portal. The walk ends past `limit` steps.
+    fn walk_queued(
+        &self,
+        cell: usize,
+        frustum: &Frustum,
+        near: Option<(Vec3, f32)>,
+        limit: usize,
+        w: &mut Walk,
+    ) {
         let n = self.portals.len();
         let mut q = PortalQueue {
             points: vec![Vec::new(); n],
@@ -912,8 +933,9 @@ impl WorldVis {
             ancestor: vec![false; n],
             heap: std::collections::BinaryHeap::new(),
             direct: 0,
+            limit,
         };
-        self.visit_queued(cell, None, 0, frustum, w, &mut q, true);
+        self.visit_queued(cell, None, 0, frustum, near, w, &mut q, true);
         // retail stops at 256 queued portals (`Com_Error`); a hostile graph
         // that requeues forever stops at the work budget instead
         while let Some((_, pi)) = q.pop() {
@@ -923,8 +945,8 @@ impl WorldVis {
             let hull = convex_hull_on_plane(&points, pn);
             // `angular_width` measures every pair of its points
             let pairs = hull.len() * hull.len();
-            w.vis.stats.work += points.len() + pairs.min(PORTAL_WORK_MAX);
-            if w.vis.stats.work > PORTAL_WORK_MAX {
+            w.vis.stats.work += points.len() + pairs.min(limit);
+            if w.vis.stats.work > limit {
                 return;
             }
             if hull.len() < 3 || angular_width(w.eye, &hull) < SLIVER_EPS {
@@ -937,6 +959,12 @@ impl WorldVis {
             child
                 .planes
                 .extend_from_slice(w.camera.planes.get(4..6).unwrap_or_default());
+            // what lies nearer than the opening is not seen through it, the
+            // portals around the eye above all (`R_PortalClipPlanes`)
+            let near = near.map(|(fwd, d)| {
+                let nearest = hull.iter().map(|&p| fwd.dot(p)).fold(f32::MAX, f32::min);
+                (fwd, d.min(-nearest))
+            });
             // CoD4's `r_portalMinRecurseDepth`: shallow portals always
             // queue their cell's portals (iw3mp.exe 0x60a6ca..0x60a6e0)
             let depth = q.depth[pi];
@@ -950,6 +978,7 @@ impl WorldVis {
                 Some(pi),
                 depth.saturating_add(1),
                 &child,
+                near,
                 w,
                 &mut q,
                 clip_children,
@@ -966,6 +995,7 @@ impl WorldVis {
         parent: Option<usize>,
         depth: u8,
         frustum: &Frustum,
+        near: Option<(Vec3, f32)>,
         w: &mut Walk,
         q: &mut PortalQueue,
         clip_children: bool,
@@ -979,7 +1009,10 @@ impl WorldVis {
             .get_or_insert_with(|| std::rc::Rc::new(self.occluder_volumes(cell, w.eye)))
             .clone();
         w.vis.stats.occluders += volumes.len();
-        let near = w.camera.planes.get(4).copied();
+        // `near` cuts portals; surfaces keep the camera's (cod4-world.md 9.9)
+        let camera_near = w.camera.planes.get(4);
+        let sides = frustum.planes.iter().filter(|&p| Some(p) != camera_near);
+        let planes: Vec<(Vec3, f32)> = sides.chain(&near).copied().collect();
         // a portal too small on screen to queue its cell's portals: the
         // cells beyond under this frustum instead (`DpvsClipChildren` 0)
         if let (false, Some(pp)) = (clip_children, parent) {
@@ -989,8 +1022,7 @@ impl WorldVis {
             self.further_cells(
                 cell,
                 (pn, -pd),
-                frustum,
-                near,
+                &planes,
                 &volumes,
                 w.eye,
                 q,
@@ -1007,7 +1039,7 @@ impl WorldVis {
         }
         let occluder_planes: usize = volumes.iter().map(Vec::len).sum();
         for pi in c.first_portal as usize..(c.first_portal + c.portal_count) as usize {
-            if w.vis.stats.work > PORTAL_WORK_MAX {
+            if w.vis.stats.work > q.limit {
                 return;
             }
             w.vis.stats.work += 1;
@@ -1027,12 +1059,15 @@ impl WorldVis {
                 w.vis.stats.portals_occluded += 1;
                 continue;
             }
+            if near.is_some_and(|(n, d)| verts.iter().all(|&v| n.dot(v) + d <= 0.0)) {
+                continue;
+            }
             if side > -0.125 {
                 // the eye stands in the portal: enter it unnarrowed when the
                 // eye lies inside its winding
                 if point_in_winding(w.eye, verts, n) && !w.on_stack[pi] {
                     if q.direct == DIRECT_DEPTH_MAX {
-                        w.vis.stats.work = PORTAL_WORK_MAX + 1;
+                        w.vis.stats.work = q.limit + 1;
                         return;
                     }
                     q.direct += 1;
@@ -1042,6 +1077,7 @@ impl WorldVis {
                         Some(pi),
                         depth.saturating_add(1),
                         frustum,
+                        near,
                         w,
                         q,
                         clip_children,
@@ -1052,13 +1088,11 @@ impl WorldVis {
                 continue;
             }
             let mut poly = verts.to_vec();
-            // the entering portal's plane, then the frustum (its near plane
-            // left out, as in `walk`)
             if let Some(pp) = parent {
                 let (pn, pd) = self.planes[self.portals[pp].plane as usize];
                 poly = clip_polygon(&poly, (pn, -pd));
             }
-            let poly = clip_to_frustum(poly, &frustum.planes, near, &mut w.vis.stats.work);
+            let poly = clip_to_planes(poly, &planes, &mut w.vis.stats.work, q.limit);
             if poly.len() < 3 {
                 continue;
             }
@@ -1085,13 +1119,12 @@ impl WorldVis {
 
     /// `R_GetFurtherCellList_r` (CoD2 Mac 0xef68a): the cells beyond `cell`'s portals that face
     /// away from the eye, off the walk's path and clear of `volumes`, each once, with area left
-    /// after `enter` and `frustum` (its near plane left out). Retail's list holds 384.
+    /// after `enter` and `planes`. Retail's list holds 384.
     fn further_cells(
         &self,
         cell: usize,
         enter: (Vec3, f32),
-        frustum: &Frustum,
-        near: Option<(Vec3, f32)>,
+        planes: &[(Vec3, f32)],
         volumes: &Volumes,
         eye: Vec3,
         q: &PortalQueue,
@@ -1101,7 +1134,7 @@ impl WorldVis {
         let c = &self.cells[cell];
         let occluder_planes: usize = volumes.iter().map(Vec::len).sum();
         for pi in c.first_portal as usize..(c.first_portal + c.portal_count) as usize {
-            if *work > PORTAL_WORK_MAX {
+            if *work > q.limit {
                 return;
             }
             *work += 1 + list.len() / 8;
@@ -1121,12 +1154,12 @@ impl WorldVis {
             let verts =
                 &self.portal_verts[p.first_vert as usize..(p.first_vert + p.vert_count) as usize];
             let poly = clip_polygon(verts, enter);
-            let poly = clip_to_frustum(poly, &frustum.planes, near, work);
+            let poly = clip_to_planes(poly, planes, work, q.limit);
             if poly.len() < 3 || list.len() >= 384 {
                 continue;
             }
             list.push(next);
-            self.further_cells(next, enter, frustum, near, volumes, eye, q, list, work);
+            self.further_cells(next, enter, planes, volumes, eye, q, list, work);
         }
     }
 
@@ -1987,6 +2020,24 @@ mod tests {
         let v = vis.visible(eye, &frustum_at(eye, -Vec3::X), None);
         assert!(!v.soups[2], "B behind the eye");
 
+        // the eye stands in two portals to B; two more, one behind the
+        // other, lead from B back to A
+        let plane = |dist: f32| Plane {
+            normal: [1.0, 0.0, 0.0],
+            dist,
+        };
+        let mut b = many_portals(2, plane(0.0), square());
+        for (i, x) in [50.0, 60.0].into_iter().enumerate() {
+            b.portals[2 + i].plane = b.planes.len() as _;
+            b.portals[2 + i].first_vert = b.portal_verts.len() as _;
+            b.planes.push(plane(x));
+            b.portal_verts
+                .extend(square().into_iter().map(|[_, y, z]| [x, y, z]));
+        }
+        let v = WorldVis::build(&b).visible(Vec3::ZERO, &frustum_at(Vec3::ZERO, Vec3::X), None);
+        assert!(v.soups[2] && !v.stats.cut, "{:?}", v.stats);
+        assert_eq!(v.stats.cells_visited, 5, "back into the eye's own portals");
+
         let sq = |x0: f32, y0: f32| {
             [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
                 .map(|(x, y)| Vec3::new(x0 + x, y0 + y, 5.0))
@@ -2067,7 +2118,7 @@ mod tests {
             normal: [1.0, 0.0, 0.0],
             dist: 0.0,
         };
-        assert_cut("512 portals", &many_portals(512, facing(), square()), eye);
+        assert_cut("2048 portals", &many_portals(2048, facing(), square()), eye);
         let round = (0..20_000)
             .map(|i| {
                 let (s, c) = (i as f32 / 20_000.0 * std::f32::consts::TAU).sin_cos();

@@ -982,6 +982,14 @@ pub enum Activate {
     Door(EntId),
 }
 
+impl Activate {
+    pub fn id(self) -> EntId {
+        use Activate::*;
+        let (Item(id) | Turret(id) | Trigger(id) | Vehicle(id) | Door(id)) = self;
+        id
+    }
+}
+
 /// `G_GetActivateEnt`'s query box about the muzzle (`.rodata` 0x7544c,
 /// 0x75450, 0x75454; items doc 2.1).
 const ACTIVATE_BOX: [f32; 3] = [192.0, 192.0, 96.0];

@@ -5,7 +5,7 @@
 
 use crate::configstrings::CsRange;
 use crate::game::entity::{FIRST_HUD_ELEM, ThinkFn};
-use crate::game::host::{GameHost, LinkOp, SpawnMode, SpawnRequest};
+use crate::game::host::{GameHost, LinkOp, SimOp, SpawnMode, SpawnRequest};
 use crate::game::slot::ClientSlot;
 use crate::game::trigger::{PLAYER_MAXS, PLAYER_MINS};
 use crate::server::MAX_CLIENTS;
@@ -54,6 +54,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("enablegrenadetouchdamage", enable_grenade_touch_damage),
     ("disablegrenadetouchdamage", disable_grenade_touch_damage),
     ("sethintstring", set_hint_string),
+    ("setcursorhint", set_cursor_hint),
     ("useby", use_by),
 ];
 
@@ -152,6 +153,31 @@ fn set_hint_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
     };
     if let Some(t) = host.triggers.get_mut(id) {
         t.hint_string = index;
+    }
+    Ok(Value::Undefined)
+}
+
+/// `ent setCursorHint(name)` (1.1d 0x5a0e4, 1.5b 0x5dc99, UO 0x69777, CoD2 0x81122cc, CoD4
+/// 0x80c6348): the name's number in the build's list; `HINT_INHERIT`, -1, on a use trigger only.
+fn set_cursor_hint(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let name = super::args::string(cx, args.first(), "setCursorHint takes a hint type")?;
+    let same = |n: &str| n.eq_ignore_ascii_case(name);
+    let used = host.triggers.get(id).map(|t| t.kind);
+    let hint = if used == Some(crate::game::trigger::TriggerKind::Use) && same("HINT_INHERIT") {
+        -1
+    } else {
+        let names = host.defs.proto.cursor_hints.names;
+        let at = names.iter().position(|n| same(n)).ok_or_else(|| {
+            let valid = names.join(", ");
+            ErrorKind::Custom(format!(
+                "{name} is not a valid hint type. Valid ones: {valid}"
+            ))
+        })?;
+        at as i32 + 1
+    };
+    if let Some(e) = host.ents.get_mut(id) {
+        e.cursor_hint = hint;
     }
     Ok(Value::Undefined)
 }
@@ -333,12 +359,6 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     if let Some(c4) = host.as_cod4_mut() {
         let state = crate::game::cod4::level::spawn_state(slot, moved, angles, mode);
         c4.clients[slot].spawned(angles, state);
-        // The level still runs a `setOrigin` from before the spawn, for its teleport bit.
-        for (_, op) in (host.client_sim_ops.iter_mut()).filter(|(s, _)| *s == slot) {
-            if let crate::game::host::SimOp::SetOrigin { origin } = op {
-                *origin = moved;
-            }
-        }
     }
     // `ClientSpawn` leaves `pm_type` 0, so the next spawn's `positionWouldTelefrag` in this frame
     // sees the body.
@@ -361,12 +381,18 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     // model doc, "The spawn's memset and the weapon op queue").
     host.weapon_op(slot, crate::game::host::WeaponOp::TakeAll);
     host.clients[slot].life = Default::default();
-    // The memset takes what the scripts queued for the old playerstate: CoD2's every op, 1.5's and
-    // UO's `disableWeapon`.
+    // The memset takes what the scripts queued for the old playerstate. CoD1's and CoD4's level
+    // still runs a `setOrigin`, for its teleport bit.
     let cod2 = host.as_cod2().is_some();
-    (host.client_sim_ops).retain(|(s, op)| {
-        *s != slot || !(cod2 || matches!(op, crate::game::host::SimOp::WeaponDisabled(_)))
+    (host.client_sim_ops).retain_mut(|(s, op)| match op {
+        _ if *s != slot => true,
+        SimOp::SetOrigin { origin } if !cod2 => {
+            *origin = moved;
+            true
+        }
+        _ => false,
     });
+    host.client_link_ops.retain(|(s, _)| *s != slot);
     // `ClientSpawn` never writes `ent->health` (combat doc 5.6): the entity keeps what it held
     // until the gametype writes it. `player_die` is the `die` pointer again (0x42753).
     let v = &mut host.clients[slot].vitals;

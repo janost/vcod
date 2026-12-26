@@ -368,15 +368,14 @@ Ranked by how much a player notices, worst first.
   `animhasnotetrack`, `deactivatechannelvolumes`, `deactivatereverb`,
   `disableaimassist`, `disablegrenadebounce`, `enableaimassist`,
   `enablegrenadebounce`, `getangledelta`, `getanimlength`,
-  `getbrushmodelcenter`, `getclandescription`, `getclanid`,
-  `getclanmotto`, `getclanname`, `getclanurl`, `getfractionmaxammo`,
-  `getfractionstartammo`, `getmovedelta`, `getnormalhealth`,
-  `getnorthyaw`, `getnumparts`, `getpartname`, `getweaponmodel`,
-  `isvalidgametype`, `mapexists`, `playsoundasmaster`, `reset`,
-  `setbottomarc`, `setchannelvolumes`, `setcursorhint`,
-  `setentertime`, `setleftarc`, `setreverb`, `setrightarc`, `settoparc`,
-  `setvotenocount`, `setvotestring`, `setvotetime`, `setvoteyescount`,
-  `setwinningplayer`, `setwinningteam`, `showtoplayer`,
+  `getbrushmodelcenter`, `getclandescription`, `getclanid`, `getclanmotto`,
+  `getclanname`, `getclanurl`, `getfractionmaxammo`, `getfractionstartammo`,
+  `getmovedelta`, `getnormalhealth`, `getnorthyaw`, `getnumparts`,
+  `getpartname`, `getweaponmodel`, `isvalidgametype`, `mapexists`,
+  `playsoundasmaster`, `reset`, `setbottomarc`, `setchannelvolumes`,
+  `setentertime`, `setleftarc`, `setreverb`,
+  `setrightarc`, `settoparc`, `setvotenocount`, `setvotestring`, `setvotetime`,
+  `setvoteyescount`, `setwinningplayer`, `setwinningteam`, `showtoplayer`,
   `soundexists`, `updateclientnames`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.

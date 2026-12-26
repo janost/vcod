@@ -340,8 +340,9 @@ impl Cod4Level {
                 if !(open && mine) {
                     return None;
                 }
-                let t = self.rt.host.triggers.get(entry.id);
-                let hint = t.map_or(0, |t| t.cursor_hint) as u32;
+                let host = &self.rt.host;
+                let hint = host.ents.get(entry.id).map_or(0, |e| e.cursor_hint) as u32;
+                let t = host.triggers.get(entry.id);
                 let string = t.filter(|_| hint != 0).map_or(-1, |t| t.hint_string);
                 Some(shown(hint, string))
             }

@@ -407,13 +407,20 @@ fn register_trigger(
     }
     // Only `Touch_Multi` reads `wait` (movers doc 17); `random` is read by
     // nothing a script can see.
-    use crate::game::trigger::{MULTIPLE_DEFAULT_WAIT_MS, ONCE_WAIT_MS, TriggerKind};
+    use crate::game::trigger::{
+        HINT_ACTIVATE, MULTIPLE_DEFAULT_WAIT_MS, ONCE_WAIT_MS, TriggerKind,
+    };
     let wait_ms = match kind {
         TriggerKind::Multiple => secs_ms("wait", MULTIPLE_DEFAULT_WAIT_MS),
         TriggerKind::Once => ONCE_WAIT_MS,
         _ => 0,
     };
     host.triggers.register(id, kind, shape, wait_ms);
+    if kind == TriggerKind::Use
+        && let Some(e) = host.ents.get_mut(id)
+    {
+        e.cursor_hint = HINT_ACTIVATE;
+    }
 }
 
 /// A CoD2 `trigger_radius` or `trigger_disk`'s box and radius (`SP_trigger_radius` 0x811c6e0,

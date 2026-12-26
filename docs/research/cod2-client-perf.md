@@ -266,6 +266,45 @@ view-projection. VERIFIED (decompile; constants 0x3261bc 0.25, 0x3261c8
 
 `r_portalWalkLimit` defaults to 0, no limit. VERIFIED (dvar registration).
 
+What ends a walk whose eye stands in a portal: the near plane. It starts 0.1
+behind the eye (0x326388). For each popped portal `R_VisitPortals` copies it
+behind the hull's side planes and moves it to the hull's nearest point when
+that lies ahead of it (0x3261a0, 0). `R_VisitPortalsForCell` skips a portal
+with no point ahead of any one plane it is given, before the 1/8 unit test,
+so a cell reached through an opening does not lead back into the portals
+around the eye. VERIFIED (decompile; both constants).
+
+- Which side counts: a portal is skipped when `n . eye + d` is over 0, so an
+  eye on the plane passes, from both of its cells. A portal entered at once
+  keeps no parent and marks only itself. VERIFIED (decompile).
+- `R_ChopPortalWinding` (0xee7fe) cuts 0.001 inside each plane (0x326210),
+  and drops a winding with no point 0.002 past it. VERIFIED (decompile).
+  vcod cuts at the plane: on six maps the 0.001 ended no walk and changed
+  what more views draw.
+
+Without the moved plane a walk goes from a far opening back through the eye's
+portals, and two openings queue each other without end (mp_railyard 157 1862
+140, yaw 45). vcod moves the plane only when its first walk, which cuts
+portals by no near plane, passes 1.3 million steps (`FIRST_WALK_MAX`): the
+rule also loses soups a player would see, and vcod keeps its clean picture.
+
+Measured over 183,104 views of the 36 stock CoD2 and CoD4 maps (eyes at
+spawns, cell middles, and at each portal's middle and 0.03, 0.2 and 5 units
+before it). VERIFIED (the sweep, ours).
+
+- 139 views passed 2^23 steps without the plane. With it in every view none
+  did, 3,668 others drew less and 38 more, and from 5 of the 3,668 a ray (128
+  x 72 a view) met a soup left out: grass and shrubs on mp_creek, a door on
+  mp_vacant.
+- 176 views take vcod's second walk, all from within 0.03 units of a portal's
+  middle, and all end in it. From 5 of them (2 spots) a ray meets a soup that
+  the frustum alone would draw: mp_backlot 23 -2099 182 yaw 45, mp_bloc 656
+  -5761.3 680 yaw 135.
+- In four bot matches (240,296 eyes on mp_carentan, mp_railyard, mp_backlot
+  and mp_pipeline) 79 eyes stood within 1/8 unit of a portal's plane and
+  inside its winding, 1 in 3,000. No view took the second walk; the most took
+  459,000 steps.
+
 vcod's CoD2 takes the same walk (`MapWorld::portals_only`,
 `WorldVis::walk_queued`) with the small-portal rule
 (`MapWorld::portal_min_clip_area`, `vis::clips_children`,
