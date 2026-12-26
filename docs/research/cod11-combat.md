@@ -7297,7 +7297,7 @@ either replaces the fuse; the grenade flies on until the think is due, then
 goes without an explode, a blast or an event. A shell that strikes on the
 way still goes off in `G_MissileImpact`. INFERRED, from Q3's `G_RunFrame`:
 an exploded missile riding out its event runs no think, so a free set then
-changes nothing. vcod: `ScriptRuntime::run_entity` hands a `ThinkFn::Free`
+changes nothing. vcod: `ScriptRuntime::run_missile` hands a `ThinkFn::Free`
 armed on a missile's entity to `Missiles::schedule_free` before its turn,
 and the pool frees it on the turn the think is due.
 
