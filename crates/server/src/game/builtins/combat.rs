@@ -734,33 +734,23 @@ pub(crate) fn bullet_hit(
     bullet_entities(host, cx, (start, end), hit_characters, ignore, world)
 }
 
-/// Whether [`bullet_hit`]'s segment meets nothing, the bodies left out. A segment the world stops
-/// skips the entity pass, but not the pass's model lookups: their loads and touches count
-/// ([`GameHost::touch_shot_models`]).
-pub(crate) fn bullet_passed(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    start: Vec3,
-    end: Vec3,
-    ignore: Option<EntId>,
-) -> bool {
-    let world = bullet_world(host, start, end);
-    if world.0.is_some() {
-        let _p = crate::tick_profile::phase("bullet/models");
-        host.touch_shot_models(cx);
-        return false;
-    }
-    let (hit, _) = bullet_entities(host, cx, (start, end), false, ignore, world);
-    hit.is_none()
-}
-
-/// [`bullet_hit`]'s world trace: what it meets and the point it ends at.
+/// [`bullet_hit`]'s trace of the world and the static models: what it meets and the point it ends
+/// at.
 fn bullet_world(host: &mut GameHost, start: Vec3, end: Vec3) -> BulletHit {
     let _p = crate::tick_profile::phase("bullet/world");
-    let t = host.world.as_ref().map(|w| {
+    let mut t = host.world.as_ref().map(|w| {
         let t = w.collision.shot_trace(start, end);
         (t, w.collision.entity_num(&t))
     });
+    // CoD2 keeps them out of its world's collision.
+    let statics = host.as_cod2().and_then(|c2| c2.blockers.statics.as_ref());
+    if let Some(s) = statics {
+        let mask = vcod_common::clipmap::MASK_SHOT & !vcod_common::clipmap::CONTENTS_BODY;
+        let hit = s.point_trace(start, end, mask, true);
+        if t.is_none_or(|(w, _)| hit.fraction < w.fraction) {
+            t = Some((hit, vcod_common::net::protocol::ENTITYNUM_WORLD));
+        }
+    }
     // A brush entity's clip names its entity, a world copy's included.
     let hit = t.filter(|(t, _)| t.fraction < 1.0).map(|(t, n)| {
         let ent = (n < vcod_common::net::protocol::ENTITYNUM_WORLD)

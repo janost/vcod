@@ -247,7 +247,8 @@ b(tag, id, s, e)\n{{\n\
 \tif(isDefined(tr[\"entity\"]))\n\t\tent = tr[\"entity\"] getEntityNumber();\n\
 \tlogPrint(\"PROBE b \" + tag + \" \" + id + \" \" + v(s) + \" \" + v(e) + \" \" + f(tr[\"fraction\"]) + \" \" + v(tr[\"normal\"]) + \" \" + tr[\"surfacetype\"] + \" \" + ent + \" \" + v(tr[\"position\"]) + \"\\n\");\n\
 \tpt = physicsTrace(s, e);\n\
-\tlogPrint(\"PROBE p \" + tag + \" \" + id + \" \" + v(pt) + \"\\n\");\n}}\n\n\
+\tlogPrint(\"PROBE p \" + tag + \" \" + id + \" \" + v(pt) \
++ \" \" + bulletTracePassed(s, e, false, undefined) + \" \" + sightTracePassed(s, e, false, undefined) + \"\\n\");\n}}\n\n\
 place(tag, id, o)\n{{\n\
 \tent = spawn(\"script_origin\", o);\n\
 \tfrom = ent.origin;\n\

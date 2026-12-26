@@ -104,6 +104,8 @@ pub(super) struct Sweep {
     grow: Vec3A,
     /// Whose float model the set-up and the kernels keep.
     pub floats: TraceFloats,
+    /// What a sweep keeps off a brush, [`CLIP_EPS`]. A CoD2 sight trace keeps nothing.
+    pub brush_eps: f32,
 }
 
 /// How far past a box a sweep's own must stay for what is in it to be
@@ -237,6 +239,7 @@ impl Sweep {
             recip: Vec3A::ZERO,
             grow: Vec3A::ZERO,
             floats,
+            brush_eps: CLIP_EPS,
         };
         if slanted {
             sw.grow = half_box.abs().max(sw.capsule_half.abs()).into();
@@ -590,10 +593,10 @@ impl<'a> Cx<'a> {
                 };
                 let (d1, d2) = (at(sw.start[k]), at(sw.end[k]));
                 if d1 > 0.0 {
-                    if fmin(d1, CLIP_EPS) <= d2 {
+                    if fmin(d1, sw.brush_eps) <= d2 {
                         return;
                     }
-                    let f = ((f64::from(d1) - f64::from(CLIP_EPS))
+                    let f = ((f64::from(d1) - f64::from(sw.brush_eps))
                         * f64::from(sw.back_recip[k])
                         * f64::from(sign)) as f32;
                     if leave <= f {
@@ -627,14 +630,14 @@ impl<'a> Cx<'a> {
             let d1 = side_dist(sw.start, p.normal, dist);
             let d2 = side_dist(sw.end, p.normal, dist);
             if d1 > 0.0 {
-                if fmin(d1, CLIP_EPS) <= d2 {
+                if fmin(d1, sw.brush_eps) <= d2 {
                     return;
                 }
                 if d2 > 0.0 {
                     allsolid = false;
                 }
                 let denom = d1 - d2;
-                let num = d1 - CLIP_EPS;
+                let num = d1 - sw.brush_eps;
                 if f64::from(enter) * f64::from(denom) < f64::from(num) {
                     enter = (f64::from(num) / f64::from(denom)) as f32;
                     if leave <= enter {

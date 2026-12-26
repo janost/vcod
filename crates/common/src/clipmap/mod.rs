@@ -396,13 +396,27 @@ impl ClipMap {
         mask: u32,
     ) -> ClipTrace {
         let sw = trace::Sweep::new(start, end, mins, maxs, mask, floats);
+        self.trace_sweep(sw, start == end)
+    }
+
+    fn trace_sweep(&self, sw: trace::Sweep, still: bool) -> ClipTrace {
         self.with_cx(sw, |cx, tr| {
-            if start == end {
+            if still {
                 cx.position_test(tr);
             } else {
                 cx.sweep(tr);
             }
         })
+    }
+
+    /// Whether CoD2's `CM_BoxSightTrace` (0x805cefe) sees from `start` to `end`. Its brush test
+    /// (0x805bbe6) meets a start in the brush, and no end short of it.
+    pub fn sees(&self, start: Vec3, end: Vec3, mask: u32) -> bool {
+        let floats = self.server_floats();
+        let mut sw = trace::Sweep::new(start, end, Vec3::ZERO, Vec3::ZERO, mask, floats);
+        sw.brush_eps = 0.0;
+        let t = self.trace_sweep(sw, start == end);
+        t.fraction >= 1.0 && !t.startsolid
     }
 
     /// `CM_BoxTrace` on a submodel: the same sweep through `leaf` alone

@@ -928,7 +928,7 @@ reached, each row read off its handler (VERIFIED):
 
 | builtin | handler | behaviour |
 |---|---|---|
-| `bulletTracePassed(a, b, chars, ignore)` | `Scr_BulletTracePassed` 0x8113a4a | `G_LocationalTracePassed`, mask 0x2802831 or 0x802831 without characters. Its trace is 0x809dbbe (through 0x810a622), not `bulletTrace`'s 0x809d884; that a body is its capsule there too is INFERRED. vcod runs `bulletTrace`'s trace |
+| `bulletTracePassed(a, b, chars, ignore)` | `Scr_BulletTracePassed` 0x8113a4a | `G_LocationalTracePassed`, mask 0x2802831 or 0x802831 without characters. Its trace is 0x809dbbe (through 0x810a622), not `bulletTrace`'s 0x809d884 (cod2-combat.md 9.3) |
 | `closeInGameMenu()` | `PlayerCmd_CloseInGameMenu` 0x80fbed2 | reliable `K` |
 | `getAmmoCount(w)` | `GScr_GetAmmoCount` 0x8111104 | `BG_WeaponAmmo`: reserve plus clip, 0 for no weapon |
 | `getCurrentOffhand()` | `PlayerCmd_getCurrentOffhand` 0x80fa030 | ps+0xd0's name; `"none"` unless playing with one |

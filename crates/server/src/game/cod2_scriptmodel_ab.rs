@@ -25,11 +25,11 @@ fn bits(w: &str) -> f32 {
 
 /// One `PROBE strace` line: its phase and index, whether the model was hit,
 /// the fraction, normal and position.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 struct Row(String, bool, f32, [f32; 3], [f32; 3]);
 
 impl Row {
-    /// As retail's `r`, to what a script model's clip is known to.
+    /// As retail's `r`, to what a model's clip is known to.
     fn near(&self, r: &Row) -> bool {
         let near = |a: [f32; 3], b: [f32; 3], tol: f32| (0..3).all(|i| (a[i] - b[i]).abs() <= tol);
         (&self.0, self.1) == (&r.0, r.1)
@@ -71,42 +71,68 @@ fn traces(lines: &[&str]) -> Vec<Row> {
 const IDLE: &str = "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
     level.callbackStartGameType = ::start; } start() {}\n";
 
-/// mp_toujane under the gametype `name`, whose source is `gsc`.
-fn toujane(name: &str, gsc: &str) -> Option<Cod2Level> {
+/// `map` under the gametype `name`, whose source is `gsc`.
+fn level(map: &str, name: &str, gsc: &str) -> Option<Cod2Level> {
     let fs = vcod_common::testing::cod2_fs()?;
     vcod_cod2::model::register();
     let mut cvars = crate::cvars::Cvars::new();
     cvars.set("developer", "1");
     let script = (format!("maps/mp/gametypes/{name}"), gsc.to_string());
-    let level = Cod2Level::load_with_script(Rc::new(fs), "mp_toujane", name, script, cvars, 0);
+    let level = Cod2Level::load_with_script(Rc::new(fs), map, name, script, cvars, 0);
     Some(level.unwrap_or_else(|e| panic!("load {name}: {e}")))
 }
 
-/// Retail's `bulletTrace(start, end, false, undefined)` over 1729 segments, bit for bit
-/// (cod2-d3dbsp-format.md, "The trace A/B").
+/// Retail's script traces, `hitCharacters` false, over 1729 and 1688 segments
+/// (cod2-d3dbsp-format.md 8). `trace_ab` holds the world's bits.
 #[test]
-fn a_bullet_trace_answers_as_retail_does() {
-    const TRACES: &str = include_str!("../../../cod2/tests/fixtures/traces/mp_toujane.txt");
-    let Some(mut level) = toujane("probe_trace", IDLE) else {
-        return;
-    };
-    level.run_frame(50);
-    let trace = BuiltinSet::cod2().get("bullettrace").unwrap();
+fn the_script_traces_answer_as_retail_does() {
     let mut off = Vec::new();
-    for line in TRACES.lines().filter(|l| l.starts_with("b ")) {
+    for (map, traces) in [
+        (
+            "mp_toujane",
+            include_str!("../../../cod2/tests/fixtures/traces/mp_toujane.txt"),
+        ),
+        (
+            "mp_carentan",
+            include_str!("../../../cod2/tests/fixtures/traces/mp_carentan.txt"),
+        ),
+    ] {
+        let Some(mut level) = level(map, "probe_trace", IDLE) else {
+            return;
+        };
+        level.run_frame(50);
+        compare_traces(&mut level, traces, &mut off);
+    }
+    assert!(
+        off.is_empty(),
+        "{} off:\n{}",
+        off.len(),
+        off[..off.len().min(12)].join("\n")
+    );
+}
+
+/// Each record of `traces` that `level` answers otherwise, into `off`.
+fn compare_traces(level: &mut Cod2Level, traces: &str, off: &mut Vec<String>) {
+    let mut lines = traces.lines().filter(|l| l.starts_with(['b', 'p']));
+    while let (Some(line), Some(then)) = (lines.next(), lines.next()) {
         let w: Vec<&str> = line.split_whitespace().collect();
+        let p: Vec<&str> = then.split_whitespace().collect();
         let vec = |i: usize| [bits(w[i]), bits(w[i + 1]), bits(w[i + 2])];
-        let (start, end) = (vec(3), vec(6));
         let args = [
-            Value::Vector(start),
-            Value::Vector(end),
+            Value::Vector(vec(3)),
+            Value::Vector(vec(6)),
             Value::Int(0),
             Value::Undefined,
         ];
-        let ours = level.rt.with_host(|h, cx| {
-            let Ok(Value::Array(t)) = trace(h, cx, None, &args) else {
-                panic!("{line}: no array");
-            };
+        let mut ask = |name: &str, args: &[Value]| {
+            let f = BuiltinSet::cod2().get(name).unwrap();
+            level.rt.with_host(|h, cx| f(h, cx, None, args).unwrap())
+        };
+        let (trace, passed) = (ask("bullettrace", &args), ask("bullettracepassed", &args));
+        let Value::Array(t) = trace else {
+            panic!("{line}: no array");
+        };
+        let ours = level.rt.with_host(|_, cx| {
             let [f, n, s, p, e] =
                 ["fraction", "normal", "surfacetype", "position", "entity"].map(|k| {
                     let k = vcod_gsc::ArrayKey::Str(cx.intern_exact(k));
@@ -126,34 +152,21 @@ fn a_bullet_trace_answers_as_retail_does() {
             vec(10),
             vec(15),
         );
-        // vcod's script traces pass a static model; retail's stop on it.
-        let blockers = level.rt.host.cod2().blockers.clone();
-        let prop = blockers.statics.expect("the map's static models");
-        if prop
-            .point_trace(start.into(), end.into(), 0x80_2831, true)
-            .fraction
-            < ours.2
-        {
-            continue;
-        }
-        // `==` on floats takes the two zeros as one: the probe prints both as `0`.
-        if ours != retail && !(retail.1 && ours.near(&retail)) {
+        if !ours.near(&retail) {
             off.push(format!("{line}\nours {ours:?}\nretail {retail:?}"));
         }
+        let retail = Value::Int(p[6].parse().unwrap());
+        if passed != retail {
+            off.push(format!("{then}\nours {passed:?}\nretail {retail:?}"));
+        }
     }
-    assert!(
-        off.is_empty(),
-        "{} off:\n{}",
-        off.len(),
-        off[..off.len().min(12)].join("\n")
-    );
 }
 
 /// A Sherman 300 over a mp_toujane spawn: each segment enters a later surface's bounds past an
 /// earlier surface's hit, where a clip of every triangle at once finds the nearer one.
 #[test]
 fn a_script_model_clips_surface_by_surface_like_retail() {
-    let Some(mut level) = toujane("probe_scriptmodel", GSC) else {
+    let Some(mut level) = level("mp_toujane", "probe_scriptmodel", GSC) else {
         return;
     };
     let mut now = 0;

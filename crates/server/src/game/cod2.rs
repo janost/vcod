@@ -557,11 +557,11 @@ impl Cod2Level {
                     let entities = &map_world.entities;
                     Ok(sc.spawn(move || {
                         reads.record(|| {
-                            let tris = vcod_common::props::collision_tris(pak, entities);
-                            (!tris.is_empty()).then(|| {
-                                vcod_common::collision::CollisionWorld::build(
+                            let statics = vcod_common::props::static_models(pak, entities);
+                            (!statics.is_empty()).then(|| {
+                                vcod_common::collision::CollisionWorld::with_statics(
                                     &vcod_common::mapworld::MapWorld::default(),
-                                    &tris,
+                                    &statics,
                                 )
                             })
                         })

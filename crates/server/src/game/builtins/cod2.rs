@@ -396,8 +396,8 @@ fn player_hit(
     hit
 }
 
-/// `bulletTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_BulletTracePassed` 0x8113a4a):
-/// [`bullet_trace`]'s trace met nothing.
+/// `bulletTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_BulletTracePassed` 0x8113a4a)
+/// under [`bullet_trace`]'s mask.
 pub(crate) fn bullet_trace_passed(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -405,7 +405,8 @@ pub(crate) fn bullet_trace_passed(
     args: &[Value],
 ) -> Ret {
     let (start, end, characters, ignore) = trace_args(args)?;
-    let passed = super::combat::bullet_passed(host, cx, start, end, ignore)
+    let mask = clipmap::MASK_SHOT & !clipmap::CONTENTS_BODY;
+    let passed = crate::game::cod2_blast::trace_passed(host, cx, start, end, mask, ignore)
         && !(characters && player_hit(host, start, end, ignore, 1.0).is_some());
     Ok(Value::Int(i32::from(passed)))
 }
