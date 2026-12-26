@@ -20,6 +20,7 @@ use crate::game::combat::Attacker;
 use crate::game::script::{Carry, LevelMap, ScriptRuntime};
 use crate::server::MAX_CLIENTS;
 
+mod archive;
 pub mod bot_feed;
 pub mod bullet;
 pub mod clip;
@@ -645,9 +646,8 @@ pub struct Cod4HostState {
     /// Every xanim the zones carry, by lowercased name
     /// ([`Cod4Zones::anim_clips`]).
     pub anim_clips: HashMap<String, Rc<AnimClip>>,
-    /// The player animtree's anims by wire index (`legsAnim & 0x1ff`), once
-    /// the level has loaded them.
-    pub anim_names: Rc<Vec<String>>,
+    /// The player animtree with its script, once the level has loaded them.
+    pub anims: Option<Arc<vcod_common::animtree::PlayerAnims>>,
     /// Each body queue corpse's `legsAnim`, by entity number
     /// (`getCorpseAnim`).
     pub corpse_anims: HashMap<u32, u32>,
@@ -912,9 +912,8 @@ pub struct Cod4ClientState {
     /// The body as the last end frame left it, what `clonePlayer` and
     /// `dropItem` read.
     pub corpse_source: Option<crate::game::builtins::cod4_combat::CorpseSource>,
-    /// The `death` event commands as the last end frame would play them;
-    /// `player_die` draws one (`vcod_cod4::pmove::anim::event_choices`).
-    pub death_anims: Vec<vcod_cod4::pmove::anim::EventAnim>,
+    /// The body as the last cmd or end frame left it, what `player_die` draws the death anim by.
+    pub death_state: Option<crate::game::builtins::cod4_combat::DeathState>,
     /// `pm_flags` after the last cmd (`isOnLadder`).
     pub pm_flags: u32,
     /// `ps.viewangles` (`getPlayerAngles`).
@@ -955,7 +954,7 @@ impl Cod4ClientState {
             last_voice_time: old.last_voice_time,
             buttons: old.buttons,
             corpse_source: old.corpse_source,
-            death_anims: old.death_anims,
+            death_state: old.death_state,
             ..Default::default()
         };
     }
@@ -990,7 +989,7 @@ impl Default for Cod4HostState {
             rand: vcod_common::rng::GlibcRand::new(GAME_SEED),
             fx: HashMap::new(),
             anim_clips: HashMap::new(),
-            anim_names: Rc::new(Vec::new()),
+            anims: None,
             corpse_anims: HashMap::new(),
             model_tags: HashMap::new(),
             model_rigs: HashMap::new(),

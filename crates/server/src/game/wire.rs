@@ -5,7 +5,7 @@
 //! read `packet_entities` for the map's own static set.
 
 use super::host::GameHost;
-use crate::game::entity::{HUD_OWNER_ALL, HudState};
+use crate::game::entity::{GEntity, HudState};
 use crate::game::profile::{TriggerWire, WeaponNumbering};
 use std::collections::BTreeMap;
 use vcod_common::net::flags::{
@@ -209,12 +209,10 @@ pub(crate) fn hud_visible(
     slot: usize,
     team: i32,
     skip_free: bool,
-) -> impl Iterator<Item = (EntId, &crate::game::entity::GEntity, HudState)> {
+) -> impl Iterator<Item = (EntId, &GEntity, HudState)> {
     host.ents.iter_hud_elems().filter_map(move |(id, e)| {
         let state = e.hud?;
-        let shown = !(skip_free && state.elem_type == 0)
-            && (state.team == 0 || state.team == team)
-            && (state.owner == HUD_OWNER_ALL || state.owner == slot as u32);
+        let shown = !(skip_free && state.elem_type == 0) && state.shown_to(slot, team);
         shown.then_some((id, e, state))
     })
 }
@@ -300,7 +298,16 @@ pub fn packet_entities(
     cx: &mut Cx,
     p: &Cod1Wire,
 ) -> BTreeMap<u32, EntityState> {
-    linked_entities(host, cx, p, false)
+    linked_entities(host, cx, p, false, |_| true)
+}
+
+/// The [`packet_entities`] with an inline model of their own.
+pub fn brush_packet_entities(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    p: &Cod1Wire,
+) -> BTreeMap<u32, EntityState> {
+    linked_entities(host, cx, p, false, |e| e.brush_model.is_some())
 }
 
 /// What `SV_CreateBaseline` writes: [`packet_entities`] plus the linked `SVF_NOCLIENT` entities no
@@ -310,7 +317,7 @@ pub fn baseline_entities(
     cx: &mut Cx,
     p: &Cod1Wire,
 ) -> BTreeMap<u32, EntityState> {
-    linked_entities(host, cx, p, true)
+    linked_entities(host, cx, p, true, |_| true)
 }
 
 fn linked_entities(
@@ -318,8 +325,12 @@ fn linked_entities(
     cx: &mut Cx,
     p: &Cod1Wire,
     noclient: bool,
+    keep: impl Fn(&GEntity) -> bool,
 ) -> BTreeMap<u32, EntityState> {
-    let ids: Vec<EntId> = host.ents.iter_inuse().map(|(id, _)| id).collect();
+    let ids: Vec<EntId> = (host.ents.iter_inuse())
+        .filter(|(_, e)| keep(e))
+        .map(|(id, _)| id)
+        .collect();
     let mut out = BTreeMap::new();
     for id in ids {
         if let Some(e) = build(host, cx, p, id, noclient) {

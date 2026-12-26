@@ -176,9 +176,14 @@ fn a_hudelem_names_a_player_a_map_and_a_gametype() {
     ));
     let me = rt.client_entity(slot).unwrap();
     rt.start_thread_for_test(me, "names");
-    let (sent, _) = crate::game::cod4::wire::hud_elems(&rt.host, slot, 0);
-    let elems = sent.iter().map(vcod_cod4::hud::HudElem::from_wire);
-    let names: Vec<_> = elems
+    let aborts = rt.aborts();
+    assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
+    run(&mut sv, &mut now, 50);
+    let level = sv.game.level.as_ref().unwrap();
+    let rt = &level.rt;
+    let huds = &level.playerstate(slot).unwrap().hud_archival;
+    let names: Vec<_> = (huds.iter())
+        .map(vcod_cod4::hud::HudElem::from_wire)
         .filter(|e| (901.0..905.0).contains(&e.sort))
         .map(|e| (e.kind, e.value))
         .collect();

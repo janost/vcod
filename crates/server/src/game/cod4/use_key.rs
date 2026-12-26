@@ -406,23 +406,20 @@ impl Cod4Level {
     pub(super) fn update_activate(&mut self, slot: usize, buttons: u32, old: u32) {
         let now = self.level_time();
         let hold_ms = self.rt.host.cvars.int("g_useholdtime");
-        let Some(ps) = self.pm_state(slot) else {
-            return;
-        };
         if self.rt.client_vitals(slot).dead {
             return;
         }
         if buttons & !old & USE_BUTTONS != 0 {
-            let refused = ps.pm_flags
-                & (vcod_cod4::pmove::pmf::MANTLE | vcod_cod4::pmove::pmf::SPRINTING)
-                != 0
-                || OFFHAND_STATES.contains(&ps.weapon_state);
             let Some(p) = self.players[slot].as_mut() else {
                 return;
             };
+            let refused = p.ps.word(ps!("pm_flags"))
+                & (vcod_cod4::pmove::pmf::MANTLE | vcod_cod4::pmove::pmf::SPRINTING)
+                != 0
+                || OFFHAND_STATES.contains(&(p.ps.word(ps!("weaponstate")) as i32));
             p.use_hold = None;
             if p.turret_active != 0 {
-                p.turret_active = if ps.e_flags & vcod_cod4::pmove::ef::TURRET != 0 {
+                p.turret_active = if p.ps.word(ps!("eFlags")) & vcod_cod4::pmove::ef::TURRET != 0 {
                     2
                 } else {
                     0

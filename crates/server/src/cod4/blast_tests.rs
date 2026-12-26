@@ -1307,15 +1307,19 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 }
                 // The standing death clause's one anim of the take's
                 // duration is the one retail's clone played.
-                let choices = &mut level.rt.host.cod4_mut().clients[0].death_anims;
-                let drawn: Vec<_> = choices
-                    .iter()
-                    .filter(|c| c.duration == take.duration)
-                    .copied()
+                let host = &mut level.rt.host;
+                let choices = crate::game::builtins::cod4_combat::death_choices(host, 0);
+                let drawn: Vec<_> = (0..choices.len())
+                    .filter(|&k| choices[k].duration == take.duration)
                     .collect();
                 assert_eq!(drawn.len(), 1, "{choices:?}");
-                assert_eq!((drawn[0].legs_anim, drawn[0].torso_anim), take.anims);
-                *choices = drawn;
+                let anim = choices[drawn[0]];
+                assert_eq!((anim.legs_anim, anim.torso_anim), take.anims);
+                // The level's `rand()` runs on until the kill's draw is that one.
+                let rand = &mut host.cod4_mut().rand;
+                while rand.clone().next_u31() as usize % choices.len() != drawn[0] {
+                    rand.next_u31();
+                }
                 stand_at(level, 0, ground);
                 assert_eq!(level.kill_command(0), None);
                 // Retail's `suicide` ran in the script pass of the frame its

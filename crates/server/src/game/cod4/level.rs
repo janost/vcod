@@ -4,7 +4,6 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use glam::Vec3;
@@ -13,16 +12,21 @@ use vcod_cod4::pmove::{self, Cmd, Rules, pm_type};
 
 use vcod_cod4::install::Install;
 use vcod_cod4::net::clmsg::UserCmd;
-use vcod_cod4::net::delta::{ClientState, ENTITYNUM_NONE, EntityState, PlayerState, ZERO_PS};
+use vcod_cod4::net::delta::{
+    ClientState, ENTITYNUM_NONE, EntityState, MAX_HUDELEMS, PlayerState, ZERO_PS,
+};
 use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::net::stats::Stats;
 use vcod_cod4::pmove::wire::{body_height, player_entity};
 use vcod_common::pmove::cmd::EventRing;
 
 use super::Cod4Zones;
+use super::archive::ArchivedPs;
 use super::clip::{Body4, Brush4, Cod4Clip};
 use crate::follow::SessionState;
+use crate::game::builtins::cod4_combat::{DeathState, draw_death_anim};
 use crate::game::combat::Attacker;
+use crate::game::entity::HUD_OWNER_ALL;
 use crate::game::host::{ClientEvent, SpawnMode};
 use crate::game::script::{
     MenuRef, ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE, TEAM_SPECTATOR,
@@ -300,15 +304,14 @@ pub struct Cod4Level {
     /// Each client's playerstate as the last frame left it: what a
     /// follower copies (`SV_GetArchivedClientInfo` at archive time 0 reads
     /// the live one, 0x80a493a).
-    archive: Vec<Option<Rc<PlayerState>>>,
-    /// Every frame's archived playerstates, newest first, for `SV_GetArchivedClientInfo`. A
-    /// keyframe's row shares its states with that frame's `archive`.
-    history: std::collections::VecDeque<(i32, Vec<Option<Rc<PlayerState>>>)>,
+    archive: Vec<Option<ArchivedPs>>,
+    /// Every frame's archived playerstates, newest first, for `SV_GetArchivedClientInfo`.
+    history: std::collections::VecDeque<(i32, Vec<Option<ArchivedPs>>)>,
     /// Frames archived since the level began (`svs.nextArchivedSnapshotFrames`).
     archive_frames: u64,
     /// The last keyframe's number and raw playerstates: the base of each
     /// archived delta frame for `sv_fps` frames after it (cod4-combat.md 7.2).
-    archive_key: Option<(u64, Vec<Option<Rc<PlayerState>>>)>,
+    archive_key: Option<(u64, Vec<Option<ArchivedPs>>)>,
     level_time: i32,
     /// `level.previousTime`: the last frame's `level.time` (`G_RunFrame`,
     /// 0x80b6212).
@@ -696,8 +699,8 @@ impl Cod4Level {
         let old = self.rt.host.cod4().clients[slot].buttons;
         let mut cmd = Cmd::from(cmd);
         cmd.buttons = self.latch_buttons(slot, cmd.buttons, selected);
-        if let Some((seq, time, touched)) = self.think(slot, cmd) {
-            self.after_think(slot, seq, time, &touched);
+        if let Some((ps, seq, time, touched)) = self.think(slot, cmd) {
+            self.after_think(slot, ps, seq, time, &touched);
             self.update_activate(slot, pressed, old);
         }
     }
@@ -802,21 +805,6 @@ impl Cod4Level {
         place(&mut p.ps, pos, angles, cmd);
     }
 
-    /// The player animtree's names by wire index, for `getCorpseAnim`,
-    /// once the anims are in.
-    fn sync_anim_names(&mut self) {
-        if !self.rt.host.cod4().anim_names.is_empty() {
-            return;
-        }
-        let Some(set) = self.combat.anim_set() else {
-            return;
-        };
-        let names: Vec<String> = (0..512)
-            .map_while(|w| set.anims.name(w).map(str::to_string))
-            .collect();
-        self.rt.host.cod4_mut().anim_names = std::rc::Rc::new(names);
-    }
-
     /// `ClientThink_real`'s button latch (0x80a5cdc). With the location selector up a fire press
     /// (0x10000) confirms the spot under the cursor, else a 0x20000 press cancels, and only the
     /// stance and hold-breath bits (0x1300) reach the move.
@@ -858,10 +846,14 @@ impl Cod4Level {
                 .is_some_and(|p| p.ps.word(ps!("locationSelectionInfo")) != 0)
     }
 
-    /// One cmd's `ClientThink_real` up to the link. A playing or dead client's returns the event
-    /// sequence before the move, the cmd's time and the move's touch list, for
-    /// [`Self::after_think`]. Without a clip map only the clock and the view move.
-    fn think(&mut self, slot: usize, mut cmd: Cmd) -> Option<(i32, i32, Vec<u32>)> {
+    /// One cmd's `ClientThink_real` up to the link. A playing or dead client's returns the
+    /// playerstate it left, the event sequence before the move, the cmd's time and the move's touch
+    /// list, for [`Self::after_think`]. Without a clip map only the clock and the view move.
+    fn think(
+        &mut self,
+        slot: usize,
+        mut cmd: Cmd,
+    ) -> Option<(pmove::PlayerState, i32, i32, Vec<u32>)> {
         let state = self
             .rt
             .client_session(slot)
@@ -870,8 +862,9 @@ impl Cod4Level {
         let freelook = self.rt.host.clients[slot].no_spectate & NO_SPECTATE_FREELOOK == 0;
         let g_speed = self.rt.host.cvars.int("g_speed");
         let bodies = self.bodies(slot);
-        self.combat.anims();
-        self.sync_anim_names();
+        if self.rt.host.cod4().anims.is_none() {
+            self.rt.host.cod4_mut().anims = self.combat.anims().map(|set| set.anims.clone());
+        }
         let p = self.players[slot].as_mut()?;
         cmd.server_time = crate::game::hold_cmd_time(cmd.server_time, level_time);
         let command_time = p.ps.word(ps!("commandTime")) as i32;
@@ -992,9 +985,9 @@ impl Cod4Level {
         // `player_die` draws off the live playerstate: a flinch this cmd started is what the
         // death's toggle flips (cod4-combat.md 5).
         if state == SessionState::Playing {
-            self.death_choices(slot);
+            self.keep_death_state(slot, ps.clone());
         }
-        armed.then_some((old_seq, cmd_time, touched))
+        armed.then_some((ps, old_seq, cmd_time, touched))
     }
 
     /// `G_AddPlayerMantleBlockage` (0x80a6537; cod4-pmove.md 17.4): the client's box before this
@@ -1016,10 +1009,14 @@ impl Cod4Level {
     /// `ClientEvents`, then `ClientImpacts` (0x80a501a; cod4-pmove.md 15): per entity met, once,
     /// `"touch"` on the client with it, then on it with the client. The loadout first follows what
     /// the cmd's weapon half did.
-    fn after_think(&mut self, slot: usize, old_seq: i32, cmd_time: i32, touched: &[u32]) {
-        let Some(ps) = self.pm_state(slot) else {
-            return;
-        };
+    fn after_think(
+        &mut self,
+        slot: usize,
+        ps: pmove::PlayerState,
+        old_seq: i32,
+        cmd_time: i32,
+        touched: &[u32],
+    ) {
         let c = &mut self.rt.host.cod4_mut().clients[slot];
         let l = &mut c.loadout;
         l.weapon = ps.weapon as usize;
@@ -1174,11 +1171,7 @@ impl Cod4Level {
         c4.trace_brushes = self.brushes.clone();
         _p = crate::tick_profile::phase("frame/mantle and hud");
         self.mantle_blocks.run(&mut self.rt, self.level_time);
-        // `G_UpdateHudElemsToClients`, ahead of the end frames: a follower's `ClientEndFrame`
-        // copies the followed one's arrays and puts its own current half back (cod4-hud.md 5.1).
-        for slot in 0..self.players.len() {
-            self.hud_into(slot, true);
-        }
+        self.update_huds();
         _p = crate::tick_profile::phase("frame/end frames");
         for slot in 0..self.players.len() {
             if self.players[slot].is_some() {
@@ -1207,7 +1200,7 @@ impl Cod4Level {
         // A follower at archive time 0 copies the live playerstate
         // (0x80a493a, cod4-combat.md 7.2).
         for (a, p) in self.archive.iter_mut().zip(&self.players) {
-            *a = p.as_ref().map(|p| Rc::new(p.ps.clone()));
+            *a = p.as_ref().map(|p| ArchivedPs::new(&p.ps, a.as_ref()));
         }
         // `SV_ArchiveSnapshot` (0x816b6a8) codes a frame against its keyframe, so a killcam's angle
         // is rounded twice: -354 shorts arrive as -352 (cod4-combat.md 7.2).
@@ -1215,18 +1208,12 @@ impl Cod4Level {
         self.archive_frames += 1;
         let fps = self.sv_fps as u64;
         let row = match &self.archive_key {
-            Some((key, base)) if frame - key <= fps => (self.players.iter().enumerate())
-                .map(|(i, p)| {
-                    let key = base
-                        .get(i)
-                        .and_then(Option::as_deref)
-                        .filter(|k| k.word(ps!("otherFlags")) & POF_PLAYER != 0)
-                        .unwrap_or(&ZERO_PS);
-                    p.as_ref().map(|p| {
-                        let mut ps = p.ps.clone();
-                        ps.archived_angles(key);
-                        Rc::new(ps)
-                    })
+            Some((key, base)) if frame - key <= fps => (self.archive.iter().zip(base))
+                .map(|(ps, key)| {
+                    let key = (key.as_ref())
+                        .filter(|k| k.words[ps!("otherFlags")] & POF_PLAYER != 0)
+                        .map_or(&*ZERO_PS.words, |k| &*k.words);
+                    ps.as_ref().map(|ps| ps.against(key))
                 })
                 .collect(),
             _ => {
@@ -1314,19 +1301,66 @@ impl Cod4Level {
         }
     }
 
-    /// `HudElem_UpdateClient` for `slot`: the current array, and the
-    /// archival one with `archival`.
-    fn hud_into(&mut self, slot: usize, archival: bool) {
-        if self.players[slot].is_none() || self.rt.client_entity(slot).is_none() {
-            return;
+    /// `G_UpdateHudElemsToClients`, ahead of the end frames: a follower's `ClientEndFrame` copies
+    /// the followed one's arrays and puts its own current half back (cod4-hud.md 5.1). Each
+    /// element of the pool goes to every client that may see it, 31 to an array.
+    fn update_huds(&mut self) {
+        let teams: Vec<_> = (0..self.players.len()).map(|s| self.hud_team(s)).collect();
+        let mut used = vec![(0, 0); teams.len()];
+        for (_, e) in self.rt.host.ents.iter_hud_elems() {
+            let Some(state) = e.hud.filter(|s| s.elem_type != 0) else {
+                continue;
+            };
+            let archived = super::wire::hud_archived(e);
+            let elem = super::wire::hud_elem(e, &state);
+            let to = match state.owner {
+                HUD_OWNER_ALL => 0..teams.len(),
+                slot => slot as usize..slot as usize + 1,
+            };
+            for slot in to {
+                let (Some(&Some(team)), Some(Some(p))) =
+                    (teams.get(slot), self.players.get_mut(slot))
+                else {
+                    continue;
+                };
+                let (huds, n) = if archived {
+                    (&mut p.ps.hud_archival, &mut used[slot].0)
+                } else {
+                    (&mut p.ps.hud_current, &mut used[slot].1)
+                };
+                if state.shown_to(slot, team) && *n < MAX_HUDELEMS {
+                    huds[*n] = elem;
+                    *n += 1;
+                }
+            }
         }
-        let team = self.rt.client_team(slot);
-        let (a, c) = super::wire::hud_elems(&self.rt.host, slot, team);
-        let p = self.players[slot].as_mut().unwrap();
-        if archival {
-            p.ps.hud_archival = a;
+        for ((p, team), (archival, current)) in self.players.iter_mut().zip(teams).zip(used) {
+            if let (Some(p), Some(_)) = (p, team) {
+                super::wire::clear_huds(&mut p.ps.hud_archival, archival);
+                super::wire::clear_huds(&mut p.ps.hud_current, current);
+            }
         }
-        p.ps.hud_current = c;
+    }
+
+    /// `slot`'s own current elements over the ones it copied.
+    fn current_hud(&mut self, slot: usize) {
+        if let Some(team) = self.hud_team(slot) {
+            let elems = super::wire::hud_current(&self.rt.host, slot, team);
+            let huds = &mut self.players[slot].as_mut().unwrap().ps.hud_current;
+            let mut used = 0;
+            for (to, elem) in huds.iter_mut().zip(elems) {
+                *to = elem;
+                used += 1;
+            }
+            super::wire::clear_huds(huds, used);
+        }
+    }
+
+    /// The team `slot`'s elements are chosen by; `None` without a player in the game.
+    fn hud_team(&mut self, slot: usize) -> Option<i32> {
+        self.players[slot].as_ref()?;
+        self.rt.client_entity(slot)?;
+        Some(self.rt.client_team(slot))
     }
 
     /// `ClientSpawn` (0x80a7c5d; cod4-gsc.md 7): a fresh playerstate at the spot, then the spawn's
@@ -1364,7 +1398,7 @@ impl Cod4Level {
             self.animate_body(slot);
         }
         if mode != SpawnMode::Intermission
-            && let Some((_, _, touched)) = self.think(slot, think)
+            && let Some((.., touched)) = self.think(slot, think)
         {
             self.rt.host.client_impacts(slot, &touched);
         }
@@ -1399,7 +1433,7 @@ impl Cod4Level {
         };
         let f = |e: &EntityState, k: usize| f32::from_bits(word(e, k));
         self.rt
-            .packet_entities(&super::COD4_HOST_PROTO)
+            .brush_packet_entities(&super::COD4_HOST_PROTO)
             .values()
             .filter_map(super::wire::ent4)
             .filter(|e| word(e, 0) == 0xff_ffff && word(e, 1) & 1 == 0 && word(e, 2) != 0)
@@ -1574,7 +1608,8 @@ impl Cod4Level {
                 self.shellshock_anim(slot);
             }
             self.animate_body(slot);
-            self.death_choices(slot);
+            let ps = pmove::PlayerState::from_wire(&self.players[slot].as_ref().unwrap().ps);
+            self.keep_death_state(slot, ps);
         }
         // After `BG_PlayerAnimation`, dead or alive (0x80a6f57): `turret_think_client` lets a dead
         // gunner go on his death frame (cod4-gsc.md 9.2).
@@ -1611,26 +1646,19 @@ impl Cod4Level {
         ps.write_wire(&mut p.ps);
     }
 
-    /// The `death` event's commands as `slot` stands now, for a kill this
-    /// frame to draw from (`player_die`'s `BG_AnimScriptEvent`).
-    fn death_choices(&mut self, slot: usize) {
-        let Some(p) = self.players[slot].as_ref() else {
-            return;
-        };
-        let mut ps = pmove::PlayerState::from_wire(&p.ps);
+    /// Keeps `ps` for a kill this frame to draw the death anim by (`player_die`'s
+    /// `BG_AnimScriptEvent`).
+    fn keep_death_state(&mut self, slot: usize, mut ps: pmove::PlayerState) {
+        let p = self.players[slot].as_ref().unwrap();
         (ps.anim_movetype, ps.anim_strafing) = p.anim_conditions;
         ps.pm_type = pmove::pm_type::DEAD;
-        let buttons = p.cmd.buttons;
         let def = self.combat.defs.get(ps.weapon as usize);
-        let choices = self.combat.anim_set().map_or_else(Vec::new, |set| {
-            let input = pmove::anim::AnimInput {
-                anims: &set.anims,
-                player_anim_type: def.map_or(0, |d| d.player_anim_type),
-                weapon_class: def.map_or(0, |d| d.weap_class),
-            };
-            pmove::anim::event_choices(&ps, buttons, &input, "death")
+        self.rt.host.cod4_mut().clients[slot].death_state = Some(DeathState {
+            ps,
+            buttons: p.cmd.buttons,
+            player_anim_type: def.map_or(0, |d| d.player_anim_type),
+            weapon_class: def.map_or(0, |d| d.weap_class),
         });
-        self.rt.host.cod4_mut().clients[slot].death_anims = choices;
     }
 
     /// `SpectatorClientEndFrame` (0x80a49f0; cod4-gsc.md 7, cod4-pmove.md 15.2): the script's
@@ -1670,9 +1698,9 @@ impl Cod4Level {
 
     /// `target`'s archived playerstate, if it is a player's on a team that is not refused.
     fn watchable(&mut self, target: usize, refused: Refused) -> Option<PlayerState> {
-        let theirs = PlayerState::clone(self.archive.get(target)?.as_ref()?);
-        let is_player = theirs.word(ps!("otherFlags")) & POF_PLAYER != 0;
-        (is_player && !refused.team(self.rt.client_team(target))).then_some(theirs)
+        let theirs = self.archive.get(target)?.clone()?;
+        let is_player = theirs.words[ps!("otherFlags")] & POF_PLAYER != 0;
+        (is_player && !refused.team(self.rt.client_team(target))).then(|| theirs.to_wire())
     }
 
     /// The copy (0x80a4ba9): `theirs` whole but this client's `eFlags` 0x100000 and current
@@ -1690,7 +1718,7 @@ impl Cod4Level {
         p.ps = theirs;
         p.ps.set(ps!("eFlags"), e_flags);
         p.ps.set(ps!("otherFlags"), other);
-        self.hud_into(slot, false);
+        self.current_hud(slot);
     }
 
     /// Nobody to watch (0x80a4b59): a follower becomes a plain spectator, with no player or
@@ -1748,8 +1776,7 @@ impl Cod4Level {
                 .find(|(t, _)| *t >= at)
                 .and_then(|(t, f)| {
                     let ps = f.get(target)?.as_ref()?;
-                    (ps.word(ps!("otherFlags")) & POF_PLAYER != 0)
-                        .then(|| (*t, PlayerState::clone(ps)))
+                    (ps.words[ps!("otherFlags")] & POF_PLAYER != 0).then(|| (*t, ps.to_wire()))
                 });
             if hit.is_some() || archive == 0 {
                 break hit;
@@ -1782,7 +1809,7 @@ impl Cod4Level {
         // `SV_BuildClientSnapshot` takes the entities `archivetime` back,
         // without `psoffsettime` (0x817a2f4..0x817a335).
         p.killcam_at = Some(entities_at);
-        self.hud_into(slot, false);
+        self.current_hud(slot);
         true
     }
 
@@ -1911,15 +1938,7 @@ impl Cod4Level {
         let host = &mut self.rt.host;
         host.die(slot);
         host.clients[slot].vitals.health = 0;
-        let choices = host.cod4().clients[slot].death_anims.clone();
-        let death = (!choices.is_empty()).then(|| {
-            let k = host.cod4_mut().rand() as usize % choices.len();
-            choices[k]
-        });
-        if let (Some(d), Some(c)) = (death, host.cod4_mut().clients[slot].corpse_source.as_mut()) {
-            c.legs_anim = d.legs_anim;
-            c.torso_anim = d.torso_anim;
-        }
+        let death = draw_death_anim(host, slot);
         host.cod4_mut().damage_ops.push(super::combat::Damage4 {
             slot,
             damage: 0,
@@ -2622,7 +2641,7 @@ mod tests {
             p.ps.set(ps!("eFlags"), 0x22);
             p.ps.set(ps!("clientNum"), slot as u32);
         }
-        level.archive[slot] = Some(Rc::new(p.ps.clone()));
+        level.archive[slot] = Some(ArchivedPs::new(&p.ps, level.archive[slot].as_ref()));
     }
 
     /// What a spectator's end frame leaves: `otherFlags`, the slot
@@ -2717,6 +2736,15 @@ mod tests {
         assert_eq!(watch(&mut level, 0, 0x10), (0xa, Some(1), 1, 0x10_0022));
         let forced = level.rt.client_field(0, "spectatorclient");
         assert_eq!(forced.as_deref(), Some("-1"));
+        // What frames share: the HUD and the ammo, both changed since the last one.
+        let theirs = &mut level.players[1].as_mut().unwrap().ps;
+        theirs.hud_archival[0].0[HE_TYPE] += 1;
+        theirs.ammo[3] += 1;
+        put(&mut level, 1, "playing", "allies");
+        watch(&mut level, 0, 0x10);
+        let [ours, theirs] = [0, 1].map(|s| &level.players[s].as_ref().unwrap().ps);
+        assert_eq!(ours.ammo, theirs.ammo, "changed ammo");
+        assert_eq!(ours.hud_archival, theirs.hud_archival, "a changed HUD");
     }
 
     #[test]

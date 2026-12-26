@@ -536,16 +536,16 @@ fn soak_run(plan: &'static [Act], cvars: &[(&str, &str)], lag_ms: i32) -> SoakRu
         }
         if let Some(level) = sv.game.level.as_ref() {
             run.aborts.extend(level.rt.aborts());
-            let names = &level.rt.host.cod4().anim_names;
+            let anims = level.rt.host.cod4().anims.as_ref();
             let legs = vcod_common::net::msg::EntityState::field_index(
                 &crate::game::cod4::COD4_HOST_PROTO,
                 "legsAnim",
             )
             .unwrap();
             for (_, e) in level.rt.body_entities(&crate::game::cod4::COD4_HOST_PROTO) {
-                let wire = (e.fields[legs] & 511) as usize;
+                let name = anims.and_then(|a| a.name(e.fields[legs] & 511));
                 run.corpse_anims
-                    .insert(names.get(wire).cloned().unwrap_or_default());
+                    .insert(name.unwrap_or_default().to_string());
             }
             for (s, slot) in soak.slot.iter().enumerate() {
                 if level.at_intermission(*slot) {

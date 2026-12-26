@@ -3,7 +3,10 @@
 //! burst with `shellShock`, and the target's playerstate carries it
 //! (cod4-combat.md 10.8).
 
+use std::sync::Arc;
+
 use glam::Vec3;
+use vcod_common::animtree::PlayerAnims;
 
 use super::test_harness::{Probe, side};
 use super::test_harness::{kill, ours_hooked};
@@ -18,8 +21,8 @@ const BURST_MS: i32 = 47_450;
 
 /// `weapon` bursts `ahead` units in front of the target's eye at [`BURST_MS`]: the target's
 /// snapshots from then on, as `(time, shellshockIndex, shellshockDuration, pm_flags, torsoAnim,
-/// torsoTimer)`, the shellshock slot's name and the player animtree's names by wire index.
-fn shocked(weapon: &str, ahead: f32) -> Option<(Vec<Row>, String, Vec<String>)> {
+/// torsoTimer)`, the shellshock slot's name and the player animtree.
+fn shocked(weapon: &str, ahead: f32) -> Option<(Vec<Row>, String, Arc<PlayerAnims>)> {
     let install = vcod_cod4::testing::cod4_install()?;
     let rt = side(&kill("target"));
     let cs0 = vcod_common::text::latin1(rt.gs.configstring(0));
@@ -48,7 +51,7 @@ fn shocked(weapon: &str, ahead: f32) -> Option<(Vec<Row>, String, Vec<String>)> 
         }
     };
     let (probes, aborts, sv) = ours_hooked(&install, &cs0, None, &[], &mut hook);
-    let names = sv
+    let anims = sv
         .game
         .level
         .as_ref()
@@ -56,8 +59,8 @@ fn shocked(weapon: &str, ahead: f32) -> Option<(Vec<Row>, String, Vec<String>)> 
         .rt
         .host
         .cod4()
-        .anim_names
-        .to_vec();
+        .anims
+        .clone()?;
     assert!(aborts.is_empty(), "{aborts:?}");
     let ot = side(&probes[0].lines);
     let rows: Vec<_> = ot
@@ -82,7 +85,7 @@ fn shocked(weapon: &str, ahead: f32) -> Option<(Vec<Row>, String, Vec<String>)> 
     } else {
         vcod_common::text::latin1(ot.gs.configstring(1954 + index as u16))
     };
-    Some((rows, name, names))
+    Some((rows, name, anims))
 }
 
 /// Inside `explosionRadiusMin` (200): distance and angle 1, so `monitorFlash`'s
@@ -125,14 +128,11 @@ fn a_concussion_grenade_shocks_by_its_distance() {
 /// for the clause's 5000 ms.
 #[test]
 fn a_shellshock_plays_the_torso_shock_anim() {
-    let Some((rows, _, names)) = shocked("flash_grenade_mp", 40.0) else {
+    let Some((rows, _, anims)) = shocked("flash_grenade_mp", 40.0) else {
         return;
     };
     let first = rows.iter().find(|r| r.1 != 0).unwrap();
-    let anim = names
-        .get((first.4 & 0x1ff) as usize)
-        .cloned()
-        .unwrap_or_default();
-    assert_eq!(anim, "pb_stand_shellshock", "{rows:?}");
+    let anim = anims.name((first.4 & 0x1ff) as i32);
+    assert_eq!(anim, Some("pb_stand_shellshock"), "{rows:?}");
     assert!((4900..=5050).contains(&first.5), "{rows:?}");
 }

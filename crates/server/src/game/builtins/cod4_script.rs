@@ -301,13 +301,9 @@ fn get_corpse_anim(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) ->
     let Some(&legs) = host.cod4().corpse_anims.get(&id.0) else {
         return Err(ErrorKind::Custom("Only valid on player corpses".into()));
     };
-    let name = host
-        .cod4()
-        .anim_names
-        .get((legs & 0x1ff) as usize)
-        .cloned()
-        .unwrap_or_default();
-    Ok(Value::Anim(cx.intern_exact(&name)))
+    let anims = host.cod4().anims.as_ref();
+    let name = anims.and_then(|a| a.name((legs & 0x1ff) as i32));
+    Ok(Value::Anim(cx.intern_exact(name.unwrap_or_default())))
 }
 
 /// An entity's origin and angles as the script reads them.

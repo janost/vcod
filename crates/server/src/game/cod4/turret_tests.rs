@@ -395,7 +395,7 @@ fn a_new_client_inherits_nothing_of_the_slots_last_one() {
         .rest_grenade_for_test(left, "frag_grenade_mp", feet + Vec3::X * 40.0, 200)
         .unwrap();
     let c = &mut level.rt.host.cod4_mut().clients[left];
-    assert!(c.corpse_source.is_some() && c.state.is_some() && !c.death_anims.is_empty());
+    assert!(c.corpse_source.is_some() && c.state.is_some() && c.death_state.is_some());
     (c.buttons, c.buttons_since, c.pm_flags) = (1, 1, vcod_cod4::pmove::pmf::LADDER);
     (c.velocity, c.view_angles) = ([190.0, 0.0, 0.0], [10.0, 20.0, 0.0]);
     level.combat.bodies[left].life.gun_angles = [9.0, 9.0];

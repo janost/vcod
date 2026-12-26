@@ -207,6 +207,16 @@ impl ScriptRuntime {
             .with_cx(|cx| crate::game::wire::packet_entities(host, cx, p))
     }
 
+    /// `crate::game::wire::brush_packet_entities`.
+    pub fn brush_packet_entities(
+        &mut self,
+        p: &vcod_common::net::protocol::Cod1Wire,
+    ) -> std::collections::BTreeMap<u32, vcod_common::net::msg::EntityState> {
+        let host = &mut self.host;
+        self.vm
+            .with_cx(|cx| crate::game::wire::brush_packet_entities(host, cx, p))
+    }
+
     /// The entities every snapshot carries past the cull: `SVF_BROADCAST`, and on 1.5 and UO those
     /// whose `r.broadcastTime` the clock `now` has not passed (cod15-protocol-diff.md 15).
     pub fn broadcast_entities(&self, now: i32) -> impl Iterator<Item = u32> + '_ {

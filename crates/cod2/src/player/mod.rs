@@ -514,8 +514,7 @@ impl PlayerBody {
     }
 
     /// The drawn pose at `now_ms`. `turret` is a gunner's placement blend (Mac 0x1e6834), whose
-    /// rows pose the legs in place of the group's own clip. It keeps no engine records, so no trace
-    /// may read it.
+    /// rows pose the legs in place of the group's own clip. It keeps no 1.5/UO engine records.
     pub fn pose(
         &self,
         rig: &PlayerRig,
@@ -525,7 +524,7 @@ impl PlayerBody {
         now_ms: i32,
         turret: Option<(usize, &[vcod_common::turretpose::TurretRow])>,
     ) -> PoseBuffer {
-        self.pose_with(rig, set, fs, f, now_ms, false, turret, true)
+        self.pose_in(rig, set, fs, f, now_ms, false, turret)
     }
 
     /// [`Self::pose`], each clip sampled at its node time when `node_time`
@@ -541,7 +540,26 @@ impl PlayerBody {
         node_time: bool,
         turret: Option<(usize, &[vcod_common::turretpose::TurretRow])>,
     ) -> PoseBuffer {
-        self.pose_with(rig, set, fs, f, now_ms, node_time, turret, false)
+        let inputs = PoseInputs {
+            anims: &set.anims,
+            legs: f.legs_anim,
+            torso: f.torso_anim,
+            legs_layers: self.legs.layers(now_ms),
+            torso_layers: self.torso.layers(now_ms),
+            nodes: self.torso.node_weights(now_ms),
+            group_pitch: f.torso_pitch,
+            turret_leaves: turret,
+            turret_left: None,
+            seat_leaves: Vec::new(),
+            // `BG_Player_DoControllers` (Mac 0x182b82) zeroes every
+            // control of a gunner (`eFlags & 0x300`).
+            controllers: turret.is_none().then_some(self.controls),
+            leaf_times: Vec::new(),
+            node_time,
+            arith: vcod_common::patch::Arith::Stored,
+            binds: Some(&rig.binds),
+        };
+        playerpose::pose_player_drawn(&rig.skeleton, &inputs, |name| set.clip(fs, name))
     }
 
     /// The tree [`Self::pose_in`] blends at `now_ms`, unsampled: each clip at its node time when
@@ -650,45 +668,6 @@ impl PlayerBody {
             locals[b] = dobj::tag(c.origin, c.origin_trans.to_array());
         }
         Some(dobj::build(skel, &locals, &control, need))
-    }
-
-    /// [`Self::pose_in`]; a `drawn` pose skips the engine records
-    /// (`playerpose::pose_player_drawn`), which only a trace reads.
-    fn pose_with(
-        &self,
-        rig: &PlayerRig,
-        set: &PlayerAnimSet,
-        fs: &dyn AssetSource,
-        f: &BodyFrame,
-        now_ms: i32,
-        node_time: bool,
-        turret: Option<(usize, &[vcod_common::turretpose::TurretRow])>,
-        drawn: bool,
-    ) -> PoseBuffer {
-        let inputs = PoseInputs {
-            anims: &set.anims,
-            legs: f.legs_anim,
-            torso: f.torso_anim,
-            legs_layers: self.legs.layers(now_ms),
-            torso_layers: self.torso.layers(now_ms),
-            nodes: self.torso.node_weights(now_ms),
-            group_pitch: f.torso_pitch,
-            turret_leaves: turret,
-            turret_left: None,
-            seat_leaves: Vec::new(),
-            // `BG_Player_DoControllers` (Mac 0x182b82) zeroes every
-            // control of a gunner (`eFlags & 0x300`).
-            controllers: turret.is_none().then_some(self.controls),
-            leaf_times: Vec::new(),
-            node_time,
-            arith: vcod_common::patch::Arith::Stored,
-            binds: Some(&rig.binds),
-        };
-        let mut load = |name: &str| set.clip(fs, name);
-        match drawn {
-            true => playerpose::pose_player_drawn(&rig.skeleton, &inputs, &mut load),
-            false => playerpose::pose_player(&rig.skeleton, &inputs, &mut load),
-        }
     }
 }
 
