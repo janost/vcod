@@ -1531,150 +1531,88 @@ impl GameHost {
         )
     }
 
-    /// Every live entity with no client that a blast can damage, in entity order: turrets (combat
-    /// doc 14.6), linked `func_static`s with `takedamage` (movers doc 21), doors, and what
-    /// `setTakeDamage` opened.
-    pub fn blast_entities(&mut self, cx: &mut Cx) -> Vec<crate::game::combat::EntityVictim> {
-        let origin = cx.intern_folded("origin");
-        let (tmins, tmaxs) = crate::game::turret::TURRET_BOX;
-        let mut ids: Vec<(EntId, bool)> = self.turrets.keys().map(|&id| (id, false)).collect();
-        ids.extend(
-            crate::game::mover::damageable_statics(self)
-                .into_iter()
-                .map(|id| (id, true)),
-        );
-        let opened = self.script_takedamage.iter();
-        ids.extend(
-            opened
-                .filter(|id| !self.turrets.contains_key(id))
-                .map(|&id| {
-                    let brush = self.ents.get(id).is_some_and(|e| e.brush_model.is_some());
-                    (id, brush)
-                }),
-        );
-        ids.sort_by_key(|(id, _)| id.0);
-        let mut victims: Vec<crate::game::combat::EntityVictim> = ids
-            .into_iter()
-            .filter_map(|(id, brush)| {
-                let Value::Vector(at) = self.get_field(cx, id, origin) else {
-                    return None;
-                };
-                let (mins, maxs, brush) = if brush {
-                    let model = self.ents.get(id).and_then(|e| e.brush_model).unwrap_or(0) as usize;
-                    let (lo, hi) = self.model_bounds.get(model).copied()?;
-                    let pusher = if model == 0 {
-                        vcod_common::collision::Pusher::Copy(id.0)
-                    } else {
-                        vcod_common::collision::Pusher::Model(model)
-                    };
-                    (lo, hi, Some(pusher))
-                } else if self.turrets.contains_key(&id) {
-                    (tmins, tmaxs, None)
-                } else {
-                    // A script model links as a point until `setBounds`.
-                    let link = self.ents.get(id).and_then(|e| e.link);
-                    let (lo, hi) = link.map_or(([0.0; 3], [0.0; 3]), |l| (l.mins, l.maxs));
-                    (lo, hi, None)
-                };
-                Some(crate::game::combat::EntityVictim {
-                    id,
-                    origin: glam::Vec3::from(at),
-                    mins: glam::Vec3::from(mins),
-                    maxs: glam::Vec3::from(maxs),
-                    brush,
-                    vehicle_link: None,
-                })
-            })
-            .collect();
-        // A door off its link's box: a turned one links a box of its farthest corner's radius about
-        // its origin (movers doc 26.9).
-        for id in crate::game::mover::door::damageable(self) {
-            let (Value::Vector(at), Some(link)) =
-                (self.get_field(cx, id, origin), self.area.last_link(id.0))
-            else {
-                continue;
-            };
-            let at = glam::Vec3::from(at);
-            let model = self.ents.get(id).and_then(|e| e.brush_model).unwrap_or(0) as usize;
-            victims.push(crate::game::combat::EntityVictim {
+    /// Entity `id` as a blast measures it, `None` when a blast cannot damage it: a turret (combat
+    /// doc 14.6), a linked `func_static` with `takedamage` (movers doc 21), a door, what
+    /// `setTakeDamage` opened, a `trigger_damage`, a UO vehicle or a shootable grenade.
+    pub fn blast_entity(
+        &mut self,
+        cx: &mut Cx,
+        id: EntId,
+    ) -> Option<crate::game::combat::EntityVictim> {
+        use vcod_common::collision::Pusher;
+        let victim = |origin, (mins, maxs): Bounds, brush, vehicle_link| {
+            Some(crate::game::combat::EntityVictim {
                 id,
-                origin: at,
-                mins: glam::Vec3::from(link.absmin) + glam::Vec3::ONE - at,
-                maxs: glam::Vec3::from(link.absmax) - glam::Vec3::ONE - at,
-                brush: Some(if model == 0 {
-                    vcod_common::collision::Pusher::Copy(id.0)
-                } else {
-                    vcod_common::collision::Pusher::Model(model)
-                }),
-                vehicle_link: None,
-            });
-        }
-        // A `trigger_damage`, measured off its brush model's box
-        // (combat doc 14.8).
-        let damage_triggers: Vec<(EntId, crate::game::trigger::Trigger)> = self
-            .triggers
-            .iter()
-            .filter(|(_, t)| t.kind == crate::game::trigger::TriggerKind::Damage)
-            .map(|(id, t)| (id, *t))
-            .collect();
-        for (id, t) in damage_triggers {
-            if self.ents.get(id).is_none_or(|e| e.unlinked) {
-                continue;
-            }
-            let Value::Vector(at) = self.get_field(cx, id, origin) else {
-                continue;
-            };
-            victims.push(crate::game::combat::EntityVictim {
-                id,
-                origin: glam::Vec3::from(at),
-                mins: glam::Vec3::from(t.shape.mins),
-                maxs: glam::Vec3::from(t.shape.maxs),
-                brush: t.shape.model.map(|m| match m {
-                    0 => vcod_common::collision::Pusher::Copy(id.0),
-                    m => vcod_common::collision::Pusher::Model(m as usize),
-                }),
-                vehicle_link: None,
-            });
-        }
-        // A UO vehicle takes blasts on its collmap's box.
-        for (&id, v) in &self.vehicles.live {
-            if !v.takedamage || self.ents.get(id).is_none_or(|e| e.unlinked) {
-                continue;
-            }
-            let info = self.vehicles.info_of(v);
-            let (mins, maxs, brush) = match v
-                .collmap
-                .and_then(|n| Some((n, self.model_bounds.get(n as usize)?)))
-            {
-                Some((_, b)) => (b.0, b.1, Some(vcod_common::collision::Pusher::Copy(id.0))),
-                None => (info.mins, info.maxs, None),
-            };
-            let vehicle_link = self
-                .area
-                .last_link(id.0)
-                .map(|l| (glam::Vec3::from(l.absmin), glam::Vec3::from(l.absmax)));
-            victims.push(crate::game::combat::EntityVictim {
-                id,
-                origin: glam::Vec3::from(v.pose.origin),
+                origin,
                 mins: glam::Vec3::from(mins),
                 maxs: glam::Vec3::from(maxs),
                 brush,
                 vehicle_link,
-            });
+            })
+        };
+        let pusher = |model: usize| match model {
+            0 => Pusher::Copy(id.0),
+            m => Pusher::Model(m),
+        };
+        let origin = cx.intern_folded("origin");
+        let at = match self.get_field(cx, id, origin) {
+            Value::Vector(at) => Some(glam::Vec3::from(at)),
+            _ => None,
+        };
+        if self.turrets.contains_key(&id) {
+            return victim(at?, crate::game::turret::TURRET_BOX, None, None);
+        }
+        let model = self.ents.get(id).and_then(|e| e.brush_model);
+        let opened = self.script_takedamage.contains(&id);
+        if crate::game::mover::is_damageable_static(self, id) || (opened && model.is_some()) {
+            let model = model.unwrap_or(0) as usize;
+            let bounds = self.model_bounds.get(model).copied()?;
+            return victim(at?, bounds, Some(pusher(model)), None);
+        }
+        if opened {
+            // A script model links as a point until `setBounds`.
+            let link = self.ents.get(id).and_then(|e| e.link);
+            let bounds = link.map_or(([0.0; 3], [0.0; 3]), |l| (l.mins, l.maxs));
+            return victim(at?, bounds, None, None);
+        }
+        // A door off its link's box: a turned one links a box of its farthest corner's radius about
+        // its origin (movers doc 26.9).
+        if crate::game::mover::door::is_damageable(self, id) {
+            let (at, link) = (at?, self.area.last_link(id.0)?);
+            let mins = glam::Vec3::from(link.absmin) + glam::Vec3::ONE - at;
+            let maxs = glam::Vec3::from(link.absmax) - glam::Vec3::ONE - at;
+            let brush = pusher(model.unwrap_or(0) as usize);
+            return victim(at, (mins.into(), maxs.into()), Some(brush), None);
+        }
+        // A `trigger_damage`, measured off its brush model's box (combat doc 14.8).
+        let unlinked = self.ents.get(id).is_none_or(|e| e.unlinked);
+        if self.is_damage_trigger(id) {
+            let shape = self.triggers.get(id).filter(|_| !unlinked)?.shape;
+            let brush = shape.model.map(|m| pusher(m as usize));
+            return victim(at?, (shape.mins, shape.maxs), brush, None);
+        }
+        // A UO vehicle takes blasts on its collmap's box.
+        if let Some(v) = self.vehicles.live.get(&id) {
+            if !v.takedamage || unlinked {
+                return None;
+            }
+            let (bounds, brush) = match v.collmap.and_then(|n| self.model_bounds.get(n as usize)) {
+                Some(b) => (*b, Some(Pusher::Copy(id.0))),
+                None => {
+                    let info = self.vehicles.info_of(v);
+                    ((info.mins, info.maxs), None)
+                }
+            };
+            let link = self
+                .area
+                .last_link(id.0)
+                .map(|l| (glam::Vec3::from(l.absmin), glam::Vec3::from(l.absmax)));
+            return victim(glam::Vec3::from(v.pose.origin), bounds, brush, link);
         }
         // A shootable grenade that still takes damage (`G_GrenadeDie`).
-        for (id, origin) in self.missiles.blast_targets() {
-            victims.push(crate::game::combat::EntityVictim {
-                id,
-                origin,
-                mins: crate::game::missile::SHOOTABLE_MINS,
-                maxs: crate::game::missile::SHOOTABLE_MAXS,
-                brush: None,
-                vehicle_link: None,
-            });
-        }
-        victims.sort_by_key(|v| v.id.0);
-        victims
+        use crate::game::missile::{SHOOTABLE_MAXS, SHOOTABLE_MINS};
+        let bounds = (SHOOTABLE_MINS.into(), SHOOTABLE_MAXS.into());
+        victim(self.missiles.blast_target(id)?, bounds, None, None)
     }
 
     /// `G_Damage` on an entity with no client: a `func_static`'s or a door's `use` arm, or else
@@ -3734,8 +3672,7 @@ mod tests {
                           id: EntId,
                           world: &vcod_common::collision::CollisionWorld,
                           models: bool| {
-                let mut all = host.blast_entities(cx).into_iter();
-                let v = all.find(|v| v.id == id).unwrap();
+                let v = host.blast_entity(cx, id).unwrap();
                 let at = Vec3::new(100.0, 0.0, 4.0);
                 let models = match models {
                     true => host.blast_models(cx, id),

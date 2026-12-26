@@ -10,7 +10,9 @@ use crate::spectate::ClientSim;
 use glam::{Quat, Vec3};
 use vcod_common::animtree::PlayerAnims;
 use vcod_common::asset_source::AssetSource;
-use vcod_common::bonetrace::{PriorityMap, bone_trace_in, into_frame_kept, into_frame_stored};
+use vcod_common::bonetrace::{
+    BoneWorlds, PriorityMap, bone_trace_in, into_frame_kept, into_frame_stored,
+};
 use vcod_common::collision::{CONTENTS_GLASS, CollisionWorld, sound_material};
 use vcod_common::net::events::dir_to_byte;
 use vcod_common::net::protocol::{ENTITYNUM_NONE, ENTITYNUM_WORLD};
@@ -187,10 +189,25 @@ pub struct BoneTraceCtx<'a> {
     /// `GameHost::dobj_posed`, for a script trace: a bone the frame already
     /// posed keeps that pose, and the trace stamps every other one at
     /// `now_ms` (movers doc 15.9).
-    pub posed: Option<&'a mut [DobjStamps]>,
+    pub posed: &'a mut [DobjStamps],
     /// The server build's float arithmetic: 1.5b's and UO's store every
     /// step of the trace (combat doc 3.1.1).
     pub arith: Arith,
+    /// The bodies this context posed. Its hold on `posed` keeps their stamps, and its caller hands
+    /// every trace the same [`BodyPose`]s.
+    pub poses: Vec<PosedBody>,
+}
+
+/// A body's bones as its stamp has them, about its own origin.
+pub struct PosedBody {
+    slot: usize,
+    /// What the pose was built under, besides the [`BodyPose`].
+    stamps: Option<DobjStamps>,
+    skel: std::rc::Rc<vcod_common::skeleton::Skeleton>,
+    worlds: BoneWorlds,
+    /// [`body_frame`] of `r.currentAngles`, and `AnglesToAxis`' rounding of it.
+    frame: Quat,
+    axis_stored: [Vec3; 3],
 }
 
 impl<'a> BoneTraceCtx<'a> {
@@ -209,9 +226,18 @@ impl<'a> BoneTraceCtx<'a> {
             anims: anims?,
             rigs,
             now_ms,
-            posed: Some(posed),
+            posed,
             arith,
+            poses: Vec::new(),
         })
+    }
+
+    /// The context with an earlier one's `poses` of the same [`BodyPose`]s, less each body stamped
+    /// anew or turned since.
+    pub fn keeping(mut self, mut poses: Vec<PosedBody>) -> Self {
+        poses.retain(|p| self.posed.get(p.slot) == p.stamps.as_ref());
+        self.poses = poses;
+        self
     }
 }
 
@@ -226,7 +252,7 @@ pub fn body_frame(angles: [f32; 3]) -> Quat {
 /// One client's skeleton under the current stamp and his `r.currentAngles`. Each build that finds a
 /// bone missing runs the controller hook, which on 1.5 and UO eases the controls one more step from
 /// the last build's (coduo-vehicles.md 13.7, "The glide back"; movers doc 15).
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, PartialEq)]
 pub struct DobjStamps {
     /// Each bone's posing time and build.
     bones: Vec<Option<(i32, usize)>>,
@@ -1643,36 +1669,64 @@ pub fn trace_bodies_faced(
             now_ms,
             posed,
             arith,
+            poses,
         } = &mut **ctx;
         let arith = *arith;
-        let Some(skel) = rigs.rig(*fs, &body.pose.assembly) else {
-            let Some(t) = ray_box(start, end, body.origin + body.mins, body.origin + body.maxs)
-                .filter(|&t| t < limit)
-            else {
-                continue;
-            };
-            limit = t;
-            best = Some(link_box(body, t));
-            continue;
+        let kept = match poses.iter().position(|p| p.slot == body.slot) {
+            Some(i) => i,
+            None => {
+                let Some(skel) = rigs.rig(*fs, &body.pose.assembly) else {
+                    let Some(t) =
+                        ray_box(start, end, body.origin + body.mins, body.origin + body.maxs)
+                            .filter(|&t| t < limit)
+                    else {
+                        continue;
+                    };
+                    limit = t;
+                    best = Some(link_box(body, t));
+                    continue;
+                };
+                let _p = crate::tick_profile::phase("trace/pose");
+                let mut stamps = posed.get_mut(body.slot);
+                // A trace with no host poses at zero.
+                let angles = stamps.as_deref().map_or([0.0; 3], DobjStamps::angles);
+                let pose = stamped_pose(
+                    &skel,
+                    body,
+                    anims,
+                    rigs,
+                    *fs,
+                    *now_ms,
+                    stamps.as_deref_mut(),
+                );
+                poses.push(PosedBody {
+                    slot: body.slot,
+                    stamps: stamps.as_deref().cloned(),
+                    worlds: BoneWorlds::of(&skel, &pose, arith),
+                    skel,
+                    frame: body_frame(angles),
+                    axis_stored: vcod_common::x87::angles_to_axis(angles.into()),
+                });
+                poses.len() - 1
+            }
         };
-        let stamps = posed.as_deref_mut().and_then(|p| p.get_mut(body.slot));
-        // `r.currentAngles`; a trace with no host poses at zero.
-        let angles = stamps.as_deref().map_or([0.0; 3], DobjStamps::angles);
-        let frame = body_frame(angles);
-        let axis_stored = vcod_common::x87::angles_to_axis(angles.into());
-        let p = crate::tick_profile::phase("trace/pose");
-        let pose = stamped_pose(&skel, body, anims, rigs, *fs, *now_ms, stamps);
-        drop(p);
+        let PosedBody {
+            skel,
+            worlds,
+            frame,
+            axis_stored,
+            ..
+        } = &poses[kept];
         // `tag_origin` sits at the feet.
         let (ls, le) = match arith {
             Arith::Stored => (
-                into_frame_stored(start, &axis_stored, body.origin),
-                into_frame_stored(end, &axis_stored, body.origin),
+                into_frame_stored(start, axis_stored, body.origin),
+                into_frame_stored(end, axis_stored, body.origin),
             ),
             // 1.1d's `0x8066520`: each difference kept, each dot stored.
             Arith::Kept => (
-                into_frame_kept(start, &axis_stored, body.origin),
-                into_frame_kept(end, &axis_stored, body.origin),
+                into_frame_kept(start, axis_stored, body.origin),
+                into_frame_kept(end, axis_stored, body.origin),
             ),
             Arith::Msvc => {
                 let inv = frame.inverse();
@@ -1681,8 +1735,8 @@ pub fn trace_bodies_faced(
         };
         // The box can open in front of a hull or wall the bones stand behind (coduo-vehicles.md 13,
         // "The silhouette").
-        let Some(hit) = bone_trace_in(&skel, &pose, ls, le, priority, limit, arith)
-            .filter(|h| h.fraction < limit)
+        let Some(hit) =
+            bone_trace_in(skel, worlds, ls, le, priority, limit).filter(|h| h.fraction < limit)
         else {
             continue;
         };
@@ -1697,7 +1751,7 @@ pub fn trace_bodies_faced(
             let n = hit.normal.as_dvec3();
             (f * n.x + l * n.y + u * n.z).as_vec3()
         } else {
-            frame * hit.normal
+            *frame * hit.normal
         };
         best = Some(BodyHit {
             slot: body.slot,
@@ -2883,6 +2937,17 @@ mod tests {
             .collect()
     }
 
+    /// 1.1's context over `posed`.
+    fn kept_ctx<'a>(
+        fs: &'a vcod_common::pk3::Pk3Fs,
+        anims: &'a PlayerAnims,
+        rigs: &'a mut HitRigs,
+        now_ms: i32,
+        posed: &'a mut [DobjStamps],
+    ) -> BoneTraceCtx<'a> {
+        BoneTraceCtx::of(Some(fs), Some(anims), rigs, now_ms, posed, Arith::Kept).expect("both")
+    }
+
     fn new_for_test(origin: [f32; 3], yaw_deg: f32) -> ClientSim {
         let mut sim = ClientSim::spectator(origin, yaw_deg, [0; 3]);
         sim.become_player(origin, yaw_deg, [0; 3]);
@@ -3109,14 +3174,7 @@ mod tests {
         settle(&mut b);
         let mut rigs = HitRigs::default();
         let mut posed = facing(&[0.0, 180.0]);
-        let mut ctx = BoneTraceCtx {
-            fs: &fs,
-            anims: &anims,
-            rigs: &mut rigs,
-            arith: vcod_common::patch::Arith::Kept,
-            now_ms: 0,
-            posed: Some(&mut posed),
-        };
+        let mut ctx = kept_ctx(&fs, &anims, &mut rigs, 0, &mut posed);
         let mut rng = LibcRand::xorshift(1);
         let r = fly(
             bullet_fire(
@@ -3177,14 +3235,7 @@ mod tests {
         let mut rigs = HitRigs::default();
         let mut trace_at = |z: f32, body: &HitBody| {
             let mut posed = facing(&[0.0, 180.0]);
-            let mut ctx = BoneTraceCtx {
-                fs: &fs,
-                anims: &anims,
-                rigs: &mut rigs,
-                arith: vcod_common::patch::Arith::Kept,
-                now_ms: 50,
-                posed: Some(&mut posed),
-            };
+            let mut ctx = kept_ctx(&fs, &anims, &mut rigs, 50, &mut posed);
             trace_bodies(
                 Vec3::new(-100.0, 0.0, z),
                 Vec3::new(100.0, 0.0, z),
@@ -3234,14 +3285,7 @@ mod tests {
         let mut rigs = HitRigs::default();
         let mut trace = |limit: f32| {
             let mut posed = facing(&[0.0, 180.0]);
-            let mut ctx = BoneTraceCtx {
-                fs: &fs,
-                anims: &anims,
-                rigs: &mut rigs,
-                arith: vcod_common::patch::Arith::Kept,
-                now_ms: 50,
-                posed: Some(&mut posed),
-            };
+            let mut ctx = kept_ctx(&fs, &anims, &mut rigs, 50, &mut posed);
             trace_bodies(
                 Vec3::new(-100.0, 0.0, 30.0),
                 Vec3::new(100.0, 0.0, 30.0),
@@ -4299,31 +4343,34 @@ mod tests {
                 eye: back_feet + Vec3::Z * 60.0,
             };
             let mut posed = facing(&[yaw.unwrap_or(0.0), 225.0]);
-            let mut ctx = BoneTraceCtx {
-                fs: &fs,
-                anims: &anims,
-                rigs: &mut rigs,
-                arith: vcod_common::patch::Arith::Kept,
-                now_ms: 0,
-                posed: Some(&mut posed),
+            let mut ctx = kept_ctx(&fs, &anims, &mut rigs, 0, &mut posed);
+            let blast = |ctx: &mut BoneTraceCtx| {
+                let hits = radius_damage(
+                    at,
+                    500.0,
+                    20.0,
+                    20.0,
+                    None,
+                    None,
+                    "none",
+                    "MOD_EXPLOSIVE",
+                    std::slice::from_ref(&victim),
+                    Some(&world),
+                    &[],
+                    &bodies,
+                    Some(ctx),
+                );
+                hits.first().map_or(0, |h| h.damage)
             };
-            let hits = radius_damage(
-                at,
-                500.0,
-                20.0,
-                20.0,
-                None,
-                None,
-                "none",
-                "MOD_EXPLOSIVE",
-                std::slice::from_ref(&victim),
-                Some(&world),
-                &[],
-                &bodies,
-                Some(&mut ctx),
-            );
-            let got = hits.first().map_or(0, |h| h.damage);
+            let got = blast(&mut ctx);
             assert_eq!(got, want, "front yaw {yaw:?}, back at ({bx}, {by})");
+            // The poses kept for the next victim, the front player turned to 180 meanwhile.
+            if yaw.is_some() && bx == -273.30 {
+                let poses = ctx.poses;
+                posed[0].set_angles([0.0, 180.0, 0.0]);
+                let mut ctx = kept_ctx(&fs, &anims, &mut rigs, 0, &mut posed).keeping(poses);
+                assert_eq!(blast(&mut ctx), 6, "front yaw {yaw:?}, then 180");
+            }
         }
     }
 }
