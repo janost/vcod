@@ -5,6 +5,7 @@ mod audio;
 mod blob_shadow;
 mod bloom;
 mod camera;
+mod clipboard;
 mod clock_probe;
 mod cod2_client;
 mod cod2_front;
@@ -2735,6 +2736,14 @@ impl App {
             hud.chat_field = None;
         }
         true
+    }
+
+    /// Whether keys type into a field: the console's, a menu's or the chat's.
+    fn typing(&self) -> bool {
+        self.console_active()
+            || self.menu_active() && self.ui.editing()
+            || self.hud.as_ref().is_some_and(|h| h.chat_field.is_some())
+            || self.session.typing()
     }
 
     /// Keys, mouse buttons and the wheel go through the binds: in a game or demo, and in the

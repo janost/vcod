@@ -28,6 +28,7 @@ manual_midpoint = "allow"
 # selections the same units (crates/workspace-hack/Cargo.toml).
 [workspace.dependencies]
 anyhow = "1"
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 jiff = "1"
 bytemuck = { version = "1", features = ["derive", "aarch64_simd", "min_const_generics"] }
 clap = { version = "4", features = ["derive"] }

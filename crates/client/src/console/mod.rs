@@ -20,7 +20,7 @@ use vcod_common::pk3::Pk3Fs;
 const SCROLLBACK_LINES: usize = 1024;
 /// Retail's history ring (`& 0x1f`) and field size.
 const HISTORY: usize = 32;
-const FIELD_MAX: usize = 255;
+pub const FIELD_MAX: usize = 255;
 /// Retail's console cell and row, window px at any resolution.
 const CHAR_W: f32 = 8.0;
 const ROW_H: f32 = 16.0;
@@ -606,6 +606,28 @@ mod tests {
         // The toggle key never types.
         c.key(KeyCode::Backquote, Some("`"), |_| Vec::new());
         assert_eq!(c.field, "bc");
+    }
+
+    /// Whatever program copied it.
+    #[test]
+    fn a_paste_types_one_line_and_submits_nothing() {
+        let long = "x".repeat(1_000_000);
+        for (copied, field) in [
+            ("connect 10.0.0.1:28960\n", "connect 10.0.0.1:28960"),
+            ("say a\r\n/quit\r\n", "say a"),
+            ("\n\nsay a\n", "say a"),
+            ("a\u{1b}[31m\tb\0\u{7f}\u{202e}\u{9b}c", "a[31mbc"),
+            ("\n", ""),
+            (long.as_str(), &long[..FIELD_MAX]),
+        ] {
+            for game in [Game::Cod1, Game::Cod2, Game::Cod4] {
+                let mut c = console();
+                c.game = game;
+                let text = crate::clipboard::first_line(copied, game);
+                let ran = c.key(KeyCode::KeyV, Some(&text), |_| Vec::new());
+                assert_eq!((ran, c.field.as_str()), (None, field), "{game:?}");
+            }
+        }
     }
 
     #[test]
