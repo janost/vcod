@@ -427,7 +427,8 @@ The reply: `CL_ConnectionlessPacket`'s `print` branch (the word at
 (`MSG_ReadString`, 0x444e00), copies up to 255 bytes into `clc`'s server
 message (0x15ce888) and prints it with `%s` (0x568b34). VERIFIED. INFERRED
 off the branch order: nothing on that path tests the state or the sender,
-so a reply prints whether the client is connected or not.
+so a reply prints whether the client is connected or not. Not connected, vcod
+prints only what comes from an address it sent an `rcon` to.
 
 vcod tells the player when `rconAddress` does not resolve. Retail's
 `NET_StringToAdr` leaves a bad address that sends nothing (INFERRED from Q3's

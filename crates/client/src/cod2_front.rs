@@ -113,8 +113,7 @@ impl App {
 
     /// `s` is a join's or a demo's session. `--team` / `--weapon` answer the menus; without them
     /// the player picks.
-    pub(crate) fn enter_cod2(&mut self, s: Cod2Session) -> Result<()> {
-        let mut s = Box::new(s);
+    pub(crate) fn enter_cod2(&mut self, mut s: Box<Cod2Session>) -> Result<()> {
         if !s.is_demo() {
             s.join = self.team.clone().map(|team| Join {
                 team,

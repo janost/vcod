@@ -830,9 +830,9 @@ mod tests {
         let mut buf = [0u8; 4096];
         for _ in 0..2000 {
             now += std::time::Duration::from_millis(50);
-            while let Ok((n, from)) = sock.recv_from(&mut buf) {
-                sv.handle_packet(from, &buf[..n], now);
-            }
+            vcod_common::net::recv_each(&sock, &mut buf, |d, from| {
+                sv.handle_packet(from, d, now);
+            });
             sv.tick(now);
             for (to, packet) in sv.take_outgoing() {
                 sock.send_to(&packet, to).unwrap();

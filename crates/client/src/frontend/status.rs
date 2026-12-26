@@ -158,6 +158,7 @@ pub fn status_rows(addr: &str, body: &str) -> Vec<Row> {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
     use std::net::{SocketAddr, UdpSocket};

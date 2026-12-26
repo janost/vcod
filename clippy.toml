@@ -5,4 +5,6 @@ disallowed-methods = [
   { path = "f32::clamp", reason = "panics when the bounds cross or are NaN: vcod_common::fguard::clamp" },
   { path = "f64::clamp", reason = "panics when the bounds cross or are NaN: vcod_common::fguard::clamp64" },
   { path = "std::string::String::from_utf8_lossy", reason = "engine text is Latin-1: vcod_common::text::latin1, or utf8_or_latin1 for a file a player edits" },
+  { path = "std::net::UdpSocket::recv", reason = "an ICMP error ends the read early: vcod_common::net::recv_each or recv_waiting" },
+  { path = "std::net::UdpSocket::recv_from", reason = "an ICMP error ends the read early: vcod_common::net::recv_each or recv_waiting" },
 ]

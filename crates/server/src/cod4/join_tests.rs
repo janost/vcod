@@ -105,12 +105,12 @@ fn join(cp: Cp, done: fn(&Seen) -> bool) -> (Seen, Vec<capture::Line>) {
     let mut next = Instant::now();
     let mut buf = [0u8; 2048];
     while !client.is_finished() {
-        while let Ok((n, from)) = sock.recv_from(&mut buf) {
-            server.handle_packet(from, &buf[..n], Instant::now());
+        vcod_common::net::recv_each(&sock, &mut buf, |d, from| {
+            server.handle_packet(from, d, Instant::now());
             for (to, p) in server.take_outgoing() {
                 sock.send_to(&p, to).unwrap();
             }
-        }
+        });
         let now = Instant::now();
         if now >= next {
             server.tick_frames(now, 1);

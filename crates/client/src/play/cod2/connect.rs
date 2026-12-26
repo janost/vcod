@@ -209,10 +209,10 @@ impl Connecting {
     }
 
     /// `None` while the connect runs.
-    pub fn poll(&self) -> Option<anyhow::Result<Cod2Session>> {
+    pub fn poll(&self) -> Option<anyhow::Result<Box<Cod2Session>>> {
         let mut slot = self.handoff.lock().ok()?;
         match std::mem::replace(&mut *slot, Handoff::Running) {
-            Handoff::Done(r) => Some(r.map(|s| *s)),
+            Handoff::Done(r) => Some(r),
             _ if self.job.is_finished() => Some(Err(anyhow::anyhow!("the connect thread ended"))),
             _ => None,
         }
@@ -430,7 +430,7 @@ fn ask_keyed_paced<T>(
                 return Err(cancel.error());
             }
             // The read waited its timeout on the wall.
-            let Ok(n) = sock.recv(&mut buf) else {
+            let Some((n, _)) = vcod_common::net::recv_waiting(sock, &mut buf) else {
                 clock_sleep(Duration::ZERO);
                 continue;
             };
@@ -462,6 +462,7 @@ fn ask_keyed_paced<T>(
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
 

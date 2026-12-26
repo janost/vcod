@@ -1116,6 +1116,7 @@ pub fn column_text(s: &Server, col: usize) -> String {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
     use std::net::{SocketAddr, UdpSocket};

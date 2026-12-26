@@ -200,8 +200,10 @@ pub(crate) fn serve_until<S: Held>(
     let mut heard = next;
     while let Some(until) = clock.turn(&finished) {
         sv.turn();
-        while !quiet && let Ok((n, from)) = sock.recv_from(&mut buf) {
-            sv.handle_packet(from, &buf[..n], heard);
+        if !quiet {
+            vcod_common::net::recv_each(sock, &mut buf, |d, from| {
+                sv.handle_packet(from, d, heard);
+            });
         }
         while !quiet && next <= until {
             let at = next;
