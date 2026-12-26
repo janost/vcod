@@ -162,6 +162,33 @@ fn a_sound_links_to_a_destructible_cars_tag() {
     );
 }
 
+/// `cod4_lnxded` 0x808ea9e, 0x808e85a and 0x808e976.
+#[test]
+fn a_hudelem_names_a_player_a_map_and_a_gametype() {
+    let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
+        return;
+    };
+    let slot = sv.add_peaceful_bots(2)[1];
+    run(&mut sv, &mut now, 100);
+    let rt = &mut sv.game.level.as_mut().unwrap().rt;
+    rt.install_for_test(&crate::game::builtins::hud::tests::name_strings(
+        "mp_backlot",
+    ));
+    let me = rt.client_entity(slot).unwrap();
+    rt.start_thread_for_test(me, "names");
+    let (sent, _) = crate::game::cod4::wire::hud_elems(&rt.host, slot, 0);
+    let elems = sent.iter().map(vcod_cod4::hud::HudElem::from_wire);
+    let names: Vec<_> = elems
+        .filter(|e| (901.0..905.0).contains(&e.sort))
+        .map(|e| (e.kind, e.value))
+        .collect();
+    assert_eq!(names, [(3, slot as f32), (4, 0.0), (5, 18.0), (2, 3.0)]);
+    assert_eq!(rt.host.configstrings[17], "mp_backlot");
+    assert_eq!(rt.host.configstrings[18], "sd");
+    let aborts = rt.aborts();
+    assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
+}
+
 /// 1.7's `radiusDamage` (0x80bdab0) reads the fifth argument: `Callback_PlayerKilled` reads
 /// the planter, not the world (cod4-combat.md 10.10).
 #[test]
@@ -178,9 +205,22 @@ fn a_bomb_blast_credits_its_attacker() {
     );
     let me = rt.client_entity(slot).unwrap();
     rt.install_for_test(
-        "blast(attacker)\n{\n\tbomb = spawn(\"script_model\", attacker.origin);\n\tbomb radiusDamage(attacker.origin + (0,0,30), 512, 400, 400, attacker);\n}\n",
+        "blast(attacker)\n{\n\tbomb = spawn(\"script_model\", attacker.origin);\n\tbomb radiusDamage(attacker.origin + (0,0,30), 512, 400, 400, attacker);\n}\n\
+         respawn(p)\n{\n\tgametype = level.callbackPlayerDamage;\n\tlevel.callbackPlayerDamage = ::took;\n\tlevel.took = 0;\n\
+         \tbomb = spawn(\"script_model\", p.origin);\n\tfor (moved = 0; moved < 2; moved++)\n\t{\n\t\told = p.origin + (0,0,10);\n\
+         \t\tif (moved)\n\t\t\tp setOrigin(p.origin);\n\t\tp spawn(old + (0,0,110), p.angles);\n\
+         \t\tbomb radiusDamage(old, 60, 30, 30);\n\t\tbomb radiusDamage(p.origin + (0,0,10), 60, 20, 20);\n\t}\n\
+         \tlevel.callbackPlayerDamage = gametype;\n}\n\
+         took(inflictor, attacker, damage, flags, means, weapon, point, dir, loc, time)\n{\n\tlevel.took += damage;\n}\n",
     );
     let entry = rt.entry_for_test().to_string();
+    rt.start_script_thread_for_test(&entry, "respawn", None, |_| {
+        vec![vcod_gsc::Value::Entity(me)]
+    });
+    run(&mut sv, &mut now, 200);
+    let rt = &mut sv.game.level.as_mut().unwrap().rt;
+    let took = rt.level_field("took");
+    assert_eq!(took, vcod_gsc::Value::Int(40), "blasts after two spawns");
     rt.start_script_thread_for_test(&entry, "blast", None, |_| vec![vcod_gsc::Value::Entity(me)]);
     run(&mut sv, &mut now, 200);
     let rt = &mut sv.game.level.as_mut().unwrap().rt;

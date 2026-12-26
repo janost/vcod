@@ -1264,6 +1264,7 @@ impl Drop for TestServer {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
     use crate::cod4_hud::{Cod4Hud, MenuAssets};

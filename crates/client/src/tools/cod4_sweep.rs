@@ -708,9 +708,9 @@ fn serve(
         if Instant::now() > deadline {
             shared.done.store(true, Ordering::Relaxed);
         }
-        while let Ok((n, from)) = sock.recv_from(&mut buf) {
-            sv.handle_packet(from, &buf[..n], Instant::now());
-        }
+        vcod_common::net::recv_each(&sock, &mut buf, |d, from| {
+            sv.handle_packet(from, d, Instant::now());
+        });
         let now = Instant::now();
         if now < next {
             for (to, p) in sv.take_outgoing() {
@@ -888,9 +888,9 @@ fn serve(
     // Let the client hear its last packets.
     let until = Instant::now() + Duration::from_secs(10);
     while !shared.client_gone.load(Ordering::Relaxed) && Instant::now() < until {
-        while let Ok((n, from)) = sock.recv_from(&mut buf) {
-            sv.handle_packet(from, &buf[..n], Instant::now());
-        }
+        vcod_common::net::recv_each(&sock, &mut buf, |d, from| {
+            sv.handle_packet(from, d, Instant::now());
+        });
         std::thread::sleep(Duration::from_millis(5));
     }
 }

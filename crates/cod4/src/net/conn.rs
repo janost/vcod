@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
 use vcod_common::net::netchan::{Netchan, NetchanParams, scramble_client_ops};
-use vcod_common::net::{JoinError, Userinfo};
+use vcod_common::net::{JoinError, Userinfo, recv_waiting};
 use vcod_common::text::{atoi, client_command_bytes, latin1, latin1_bytes};
 
 /// Acknowledged reliable commands kept: `MAX_RELIABLE_COMMANDS`, the ring
@@ -1287,14 +1287,14 @@ impl Conn {
                 return Err(Cancelled.into());
             }
             for i in 0..self.auth.len() {
-                if let Ok((n, _)) = self.auth[i].recv_from(buf) {
+                if let Some((n, _)) = recv_waiting(&self.auth[i], buf) {
                     let local = self.auth[i].local_addr()?;
                     let d = buf[..n].to_vec();
                     self.tap("auth", local, &d)?;
                 }
             }
-            match self.sock.recv_from(buf) {
-                Ok((n, peer)) if peer == self.server => {
+            match recv_waiting(&self.sock, buf) {
+                Some((n, peer)) if peer == self.server => {
                     self.heard = now();
                     let d = buf[..n].to_vec();
                     self.tap("s2c", peer, &d)?;
@@ -1307,10 +1307,9 @@ impl Conn {
                 }
                 // Another sender's datagram, which must not hold the loop
                 // past `until`.
-                Ok(_) if now() < until => continue,
-                Ok(_) => return Ok(None),
-                // Nothing waits, or an ICMP error came (Windows' `ConnectionReset`).
-                Err(_) => {}
+                Some(_) if now() < until => continue,
+                Some(_) => return Ok(None),
+                None => {}
             }
             let now = now();
             if now >= until {
@@ -1498,6 +1497,7 @@ pub fn apply_configstrings(client: &mut Client, applied: &mut i32, parsed: &Pars
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
     use vcod_common::net::netchan::FRAGMENT_SIZE;

@@ -1972,7 +1972,7 @@ impl Cod2Session {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -2182,9 +2182,9 @@ mod tests {
             let t0 = Instant::now();
             while !done(sv) {
                 assert!(t0.elapsed() < Duration::from_secs(30), "served 30 s");
-                while let Ok((n, from)) = sock.recv_from(&mut buf) {
-                    sv.handle_packet(from, &buf[..n], Instant::now());
-                }
+                vcod_common::net::recv_each(&sock, &mut buf, |d, from| {
+                    sv.handle_packet(from, d, Instant::now());
+                });
                 let now = Instant::now();
                 if now >= next {
                     next = now + Duration::from_millis(FRAME_MS as u64);
@@ -2286,7 +2286,7 @@ mod tests {
         s.voice.queue(vec![9; 10]);
         s.transmit_voice();
         let mut buf = [0u8; 512];
-        let n = server.recv(&mut buf).unwrap();
+        let n = vcod_common::net::recv_waiting(&server, &mut buf).unwrap().0;
         assert_eq!(&buf[..n], voice::client_packet(0x1234, &[vec![9; 10]]));
     }
 
@@ -2557,7 +2557,7 @@ mod tests {
         }
     }
 
-    fn app_in_match() -> crate::App {
+    pub(crate) fn app_in_match() -> crate::App {
         let mut s = session(None);
         s.view.snap = Some(snapshot(0, 0));
         let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod2);

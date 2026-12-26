@@ -1,7 +1,7 @@
 //! `misc_model` props from the BSP entity lump: baked to world space in the
 //! map vertex format with their lighting in the vertex colour, so they draw
 //! through the map pipeline (`build`), and their collision surfaces for the
-//! collision world (`static_models`; CoD2's `collision_tris`).
+//! collision world (`static_models`).
 
 use crate::asset_source::{AssetSource, RawFile};
 use crate::bsp;
@@ -682,23 +682,6 @@ fn build_with(
     }
 }
 
-/// World-space triangles of one placement's collision surfaces, placed as `bake` places render
-/// vertices. A surface with contents 0 can match no mask and is left out.
-pub fn placed_collision_tris(p: &Placement, model: &model::Model, out: &mut Vec<ModelTri>) {
-    let rot = rotation(p.angles);
-    let place = |v: Vec3| rot * (p.scale * v) + p.origin;
-    for surf in &model.collision {
-        if surf.contents == 0 {
-            continue;
-        }
-        out.extend(surf.tris.iter().map(|t| ModelTri {
-            tri: t.map(place),
-            contents: surf.contents,
-            surface_flags: surf.flags,
-        }));
-    }
-}
-
 /// A model's collision triangles in its own frame, unposed, with each surface's run, bind bone
 /// frame and stored bounds: the engine clips a script model a surface at a time
 /// (docs/research/cod11-combat.md 2.7.1).
@@ -728,7 +711,7 @@ pub fn bind_collision_surfs(model: &model::Model) -> (Vec<ModelTri>, Vec<ModelSu
 }
 
 /// A map's placements and each distinct model they name, decoded once, so
-/// a map load that wants both [`Placed::collision_tris`] and
+/// a map load that wants both [`Placed::static_models`] and
 /// [`Placed::area_bounds`] reads each prop's xmodel once.
 pub struct Placed {
     placements: Vec<Placement>,
@@ -762,16 +745,6 @@ impl Placed {
         self.placements
             .iter()
             .filter_map(|p| Some((p, self.models[&p.model].as_ref()?)))
-    }
-
-    /// Every collision triangle of every placed prop in world space, for
-    /// CoD2's `CollisionWorld::build`, which clips them a triangle at a time.
-    pub fn collision_tris(&self) -> Vec<ModelTri> {
-        let mut out = Vec::new();
-        for (p, model) in self.each() {
-            placed_collision_tris(p, model, &mut out);
-        }
-        out
     }
 
     /// Every placed prop with collision, each model's surfaces once in its own frame at the bind of
@@ -843,11 +816,6 @@ impl Placed {
     }
 }
 
-/// [`Placed::collision_tris`] off a fresh load: CoD2's static models.
-pub fn collision_tris(fs: &dyn AssetSource, entities: &str) -> Vec<ModelTri> {
-    Placed::load(fs, entities).collision_tris()
-}
-
 /// [`Placed::static_models`] off a fresh load.
 pub fn static_models(fs: &dyn AssetSource, entities: &str) -> StaticModels {
     Placed::load(fs, entities).static_models()
@@ -886,49 +854,6 @@ mod tests {
         assert_eq!(skin_type("metal@sub/car.dds"), None);
         assert!(is_typed_skin("metal@sub/car.dds"));
         assert!(!is_typed_skin("lamp.v2@glow.tga"));
-    }
-
-    #[test]
-    fn placed_collision_keeps_contents_and_transforms_them() {
-        let tri = [Vec3::ZERO, Vec3::X, Vec3::Y];
-        let model = model::Model {
-            collision: vec![
-                model::CollSurf {
-                    contents: crate::collision::CONTENTS_SOLID,
-                    flags: 21 << 20,
-                    tris: vec![tri],
-                    bounds: (Vec3::ZERO, Vec3::ONE),
-                    bone: 0,
-                },
-                model::CollSurf {
-                    contents: 0,
-                    flags: 0,
-                    tris: vec![tri],
-                    bounds: (Vec3::ZERO, Vec3::ONE),
-                    bone: 0,
-                },
-            ],
-            ..model::Model::rig("t0", vec![])
-        };
-        let p = Placement {
-            model: "t".into(),
-            origin: Vec3::new(10.0, 0.0, 0.0),
-            angles: Vec3::new(0.0, 90.0, 0.0),
-            scale: Vec3::splat(2.0),
-            clip_scale: Vec3::splat(2.0),
-            precalc: Vec3::ONE,
-            keys: HashMap::new(),
-        };
-        let mut out = Vec::new();
-        placed_collision_tris(&p, &model, &mut out);
-        assert_eq!(out.len(), 1, "the contents-0 surface is skipped");
-        assert_eq!(out[0].contents, crate::collision::CONTENTS_SOLID);
-        assert_eq!(crate::collision::sound_material(out[0].surface_flags), 21);
-        // scale first, then yaw 90 turns +X into +Y and +Y into -X
-        let t = out[0].tri;
-        assert!(t[0].abs_diff_eq(Vec3::new(10.0, 0.0, 0.0), 1e-4), "{t:?}");
-        assert!(t[1].abs_diff_eq(Vec3::new(10.0, 2.0, 0.0), 1e-4), "{t:?}");
-        assert!(t[2].abs_diff_eq(Vec3::new(8.0, 0.0, 0.0), 1e-4), "{t:?}");
     }
 
     /// Retail data; true of at least one prop.

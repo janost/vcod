@@ -605,6 +605,7 @@ pub(crate) mod test_hold {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
     use std::time::Duration;

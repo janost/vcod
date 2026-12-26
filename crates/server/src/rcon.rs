@@ -3,7 +3,7 @@
 //! through as `print\n` packets. Numbers and captures are in
 //! docs/research/cod11-server-handshake.md, "rcon".
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
@@ -15,8 +15,8 @@ pub const INTERVAL: Duration = Duration::from_millis(500);
 const FAIL_BURST: f32 = 8.0;
 /// vcod's: how fast an address's wrong-password count drains.
 const FAIL_DRAIN: Duration = Duration::from_secs(30);
-/// vcod's: addresses tracked at once. Past it, a request whose password is
-/// wrong from an address not tracked is dropped without a reply.
+/// vcod's: addresses tracked at once. Past it a new address takes the place of the one
+/// tracked first, and a refusal goes unanswered while that one still counted.
 const MAX_TRACKED: usize = 4096;
 /// `SV_OUTPUTBUF_LENGTH` (`push 0x3ff0` at 0x808c526).
 pub const OUTPUT_BUF: usize = 0x3ff0;
@@ -66,16 +66,34 @@ pub enum Verdict {
     Run(Option<String>),
 }
 
-/// `lasttime`, per source address, and each address's wrong passwords.
+/// An address's last request that was not [`Verdict::Limited`].
+struct Source {
+    at: Instant,
+    /// Its wrong passwords as of `at`, a leaky bucket: one per wrong password, draining
+    /// one per [`FAIL_DRAIN`]; at [`FAIL_BURST`] the address gets no answer.
+    fails: f32,
+}
+
+impl Source {
+    fn in_window(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.at) < INTERVAL
+    }
+
+    /// Its wrong passwords, drained to `now`.
+    fn fails(&self, now: Instant) -> f32 {
+        let drained =
+            now.saturating_duration_since(self.at).as_secs_f32() / FAIL_DRAIN.as_secs_f32();
+        (self.fails - drained).max(0.0)
+    }
+}
+
+/// `lasttime` and the wrong passwords, per source address.
 #[derive(Default)]
 pub struct Rcon {
-    last: HashMap<IpAddr, Instant>,
-    /// A leaky bucket: one per wrong password, draining one per
-    /// [`FAIL_DRAIN`]; at [`FAIL_BURST`] the address gets no answer.
-    fails: HashMap<IpAddr, (f32, Instant)>,
-    /// The last [`Self::prune`]: a full table is walked once per
-    /// [`INTERVAL`], not once per packet.
-    pruned: Option<Instant>,
+    sources: HashMap<IpAddr, Source>,
+    /// The keys of `sources`, the one tracked first in front: a full table makes room
+    /// without a walk.
+    order: VecDeque<IpAddr>,
 }
 
 impl Verdict {
@@ -103,12 +121,9 @@ impl Rcon {
         from: IpAddr,
         now: Instant,
     ) -> Verdict {
-        if self
-            .last
-            .get(&from)
-            .is_some_and(|&t| now.saturating_duration_since(t) < INTERVAL)
-            || self.fail_level(from, now) >= FAIL_BURST
-        {
+        let known = self.sources.get(&from);
+        let fails = known.map_or(0.0, |s| s.fails(now));
+        if known.is_some_and(|s| s.in_window(now)) || fails >= FAIL_BURST {
             return Verdict::Limited;
         }
         let given = args.get(1).map_or("", String::as_str);
@@ -119,48 +134,25 @@ impl Rcon {
         } else {
             Verdict::Run(command_line(args.get(2..).unwrap_or(&[])))
         };
-        if self.full()
-            && self
-                .pruned
-                .is_none_or(|t| now.saturating_duration_since(t) >= INTERVAL)
-        {
-            self.prune(now);
-        }
-        let tracked = self.last.contains_key(&from) || self.fails.contains_key(&from);
-        if self.full() && !tracked && !matches!(verdict, Verdict::Run(_)) {
+        let crowded = known.is_none() && self.make_room(from, now);
+        let fails = fails + f32::from(u8::from(verdict == Verdict::BadPassword));
+        self.sources.insert(from, Source { at: now, fails });
+        if crowded && !matches!(verdict, Verdict::Run(_)) {
             return Verdict::Limited;
-        }
-        self.last.insert(from, now);
-        if verdict == Verdict::BadPassword {
-            let level = self.fail_level(from, now);
-            self.fails.insert(from, (level + 1.0, now));
         }
         verdict
     }
 
-    fn full(&self) -> bool {
-        self.last.len() >= MAX_TRACKED || self.fails.len() >= MAX_TRACKED
-    }
-
-    /// `from`'s wrong passwords, drained to `now`.
-    fn fail_level(&self, from: IpAddr, now: Instant) -> f32 {
-        self.fails.get(&from).map_or(0.0, |&(n, at)| {
-            let drained =
-                now.saturating_duration_since(at).as_secs_f32() / FAIL_DRAIN.as_secs_f32();
-            (n - drained).max(0.0)
-        })
-    }
-
-    /// Forgets the addresses whose window has passed and whose bucket is
-    /// empty.
-    fn prune(&mut self, now: Instant) {
-        self.pruned = Some(now);
-        self.last
-            .retain(|_, t| now.saturating_duration_since(*t) < INTERVAL);
-        let drained = |&(n, at): &(f32, Instant)| {
-            n - now.saturating_duration_since(at).as_secs_f32() / FAIL_DRAIN.as_secs_f32() > 0.0
-        };
-        self.fails.retain(|_, v| drained(v));
+    /// Queues the new address `from`. True when that pushed out one that still counted.
+    fn make_room(&mut self, from: IpAddr, now: Instant) -> bool {
+        self.order.push_back(from);
+        if self.order.len() <= MAX_TRACKED {
+            return false;
+        }
+        let first = self.order.pop_front();
+        first
+            .and_then(|ip| self.sources.remove(&ip))
+            .is_some_and(|s| s.in_window(now) || s.fails(now) > 0.0)
     }
 }
 
@@ -325,42 +317,48 @@ mod tests {
         let t = Instant::now();
         let mut r = Rcon::default();
         let bad = args(&["rcon", "guess", "status"]);
+        let good = args(&["rcon", "secret", "status"]);
+        let run = Verdict::Run(Some("status ".into()));
+        let spoofed = |i: u32| IpAddr::V4(std::net::Ipv4Addr::from(0x0a00_0000 + i));
         for i in 0..20_000u32 {
-            let ip = IpAddr::V4(std::net::Ipv4Addr::from(0x0a00_0000 + i));
-            r.check("secret", &bad, ip, t);
+            let answer = r.check("secret", &bad, spoofed(i), t);
+            assert_eq!(answer == Verdict::Limited, i >= MAX_TRACKED as u32, "{i}");
+            assert!(r.sources.len() <= MAX_TRACKED && r.order.len() == r.sources.len());
         }
-        assert!(r.last.len() <= MAX_TRACKED && r.fails.len() <= MAX_TRACKED);
-        // A clean forgets the drained entry: how often it goes is how often one ran.
-        let clean = |r: &mut Rcon, at: Instant| {
-            let gone = !r.fails.contains_key(&B);
-            r.fails.insert(B, (0.0, at));
-            gone
-        };
-        clean(&mut r, t);
-        let mut cleans = 0;
-        for i in 0..10_000u32 {
-            let ip = IpAddr::V4(std::net::Ipv4Addr::from(0x0b00_0000 + i));
-            assert_eq!(r.check("secret", &bad, ip, t), Verdict::Limited);
-            cleans += u32::from(clean(&mut r, t));
+        for i in 0..100 {
+            assert_eq!(r.check("secret", &bad, B, t), Verdict::Limited, "guess {i}");
         }
-        assert_eq!(cleans, 0, "cleans in the instant of the last one");
         assert_eq!(
-            r.check("secret", &bad, IpAddr::from([10, 0, 0, 0]), t),
+            r.check("secret", &good, B, t),
+            Verdict::Limited,
+            "the password after a hundred guesses in the same instant"
+        );
+        assert_eq!(
+            r.check("secret", &good, spoofed(19_999), t),
             Verdict::Limited,
             "a tracked address keeps its window"
         );
         assert_eq!(
-            r.check("secret", &args(&["rcon", "secret", "status"]), C, t),
-            Verdict::Run(Some("status ".into())),
+            r.check("secret", &good, C, t),
+            run,
             "the password from a new address"
+        );
+        // B's burst, a guess a window: the full table counts it as an empty one does.
+        for i in 1..=FAIL_BURST as u32 {
+            r.check("secret", &bad, B, t + INTERVAL * i);
+        }
+        let after = t + INTERVAL * (FAIL_BURST as u32 + 1);
+        assert_eq!(
+            r.check("secret", &good, B, after),
+            Verdict::Limited,
+            "the password after a burst of guesses"
         );
         let drained = t + FAIL_DRAIN;
         assert_eq!(
             r.check("secret", &bad, IpAddr::from([11, 0, 0, 0]), drained),
             Verdict::BadPassword,
-            "the table takes a new address once the old ones drained"
+            "the table answers a new address once the old ones drained"
         );
-        assert!(r.fails.len() <= 2, "{}", r.fails.len());
     }
 
     #[test]

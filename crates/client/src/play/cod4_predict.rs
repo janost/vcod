@@ -525,8 +525,8 @@ pub struct Predicted {
     pub aim: vcod_cod4::pmove::aim::AimState,
 }
 
-/// Where a cmd's rounds leave from and along, worked out before the cmd's `Pmove` (cod4-combat.md
-/// 3.2): the bobbed and leaned eye and the gun pitch and yaw.
+/// Where a cmd's rounds leave from and along (cod4-combat.md 3.2): the bobbed and leaned eye its
+/// `Pmove` left, and the gun pitch and yaw worked out before it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShotAim {
     pub eye: Vec3,
@@ -571,7 +571,7 @@ pub struct Cod4Predictor {
     /// when it first ran.
     aim: vcod_cod4::pmove::aim::AimState,
     aim_time: i32,
-    aims: VecDeque<(i32, ShotAim)>,
+    aims: VecDeque<(i32, [f32; 2])>,
     /// The view each kept cmd's step left, by its time: a snapshot's playerstate does not carry the
     /// server's view to the bit.
     views: VecDeque<(i32, [f32; 3])>,
@@ -583,8 +583,9 @@ pub struct Cod4Predictor {
 }
 
 impl Cod4Predictor {
-    /// The aim block before `cmd`'s step on `ps` (cod4-combat.md 3.2), committed when `keep` and
-    /// the cmd is new. The gun spring takes no kick here: the server's kicks draw its own `rand()`.
+    /// The gun's pitch and yaw off the aim block before `cmd`'s step on `ps` (cod4-combat.md 3.2),
+    /// committed when `keep` and the cmd is new. The gun spring takes no kick here: the server's
+    /// kicks draw its own `rand()`.
     fn shot_aim(
         &mut self,
         ps: &PlayerState,
@@ -592,10 +593,10 @@ impl Cod4Predictor {
         defs: Option<&dyn WeaponDefs>,
         keep: bool,
         sent: i32,
-    ) -> (ShotAim, vcod_cod4::pmove::aim::AimState) {
+    ) -> ([f32; 2], vcod_cod4::pmove::aim::AimState) {
         let t = cmd.server_time;
-        if let Some(&(_, a)) = self.aims.iter().find(|(at, _)| *at == t) {
-            return (a, self.aim);
+        if let Some(&(_, gun)) = self.aims.iter().find(|(at, _)| *at == t) {
+            return (gun, self.aim);
         }
         let keys = |w: u32| {
             defs.and_then(|d| d.def(w))
@@ -613,19 +614,15 @@ impl Cod4Predictor {
         let mut state = self.aim;
         let level_time = self.level_at(sent.max(t)).unwrap_or(ps.command_time);
         let gun = state.fire_angles(ps, &view, &held, level_time, msec);
-        let a = ShotAim {
-            eye: vcod_cod4::pmove::aim::view_origin(ps, ps.command_time),
-            gun,
-        };
         if keep && t > self.aim_time {
             self.aim = state;
             self.aim_time = t;
-            self.aims.push_back((t, a));
+            self.aims.push_back((t, gun));
             while self.aims.len() > 64 {
                 self.aims.pop_front();
             }
         }
-        (a, state)
+        (gun, state)
     }
 
     /// Before [`Self::predict`]: a step of `damageEvent` is the server's `P_DamageFeedback`, whose
@@ -711,10 +708,11 @@ impl Cod4Predictor {
         let mut ran = false;
         let mut event_times = [ct; 4];
         let mut event_aims = [None; 4];
-        let mut raised = |ps: &PlayerState, from: i32, t: i32, a: ShotAim| {
+        let mut raised = |ps: &PlayerState, from: i32, t: i32, gun: [f32; 2]| {
             for q in from..ps.event_sequence {
                 event_times[(q & 3) as usize] = t;
-                event_aims[(q & 3) as usize] = Some(a);
+                let eye = vcod_cod4::pmove::aim::view_origin(ps, t);
+                event_aims[(q & 3) as usize] = Some(ShotAim { eye, gun });
             }
         };
         // The newest cmd sent: the server runs a packet's cmds at the
@@ -728,7 +726,7 @@ impl Cod4Predictor {
             }
             let w = weapon(ps.weapon);
             let seq = ps.event_sequence;
-            let (aim, _) = self.shot_aim(&ps, cmd, defs, true, sent);
+            let (gun, _) = self.shot_aim(&ps, cmd, defs, true, sent);
             let steps = step(&mut ps, cmd, &mut old, world, rules, w, defs);
             let t = cmd.server_time;
             if !self.views.iter().any(|(at, _)| *at == t) {
@@ -737,7 +735,7 @@ impl Cod4Predictor {
                     self.views.pop_front();
                 }
             }
-            raised(&ps, seq, cmd.server_time, aim);
+            raised(&ps, seq, cmd.server_time, gun);
             for (t, dz) in steps {
                 if self.view_change_time < t {
                     view_change += dz;
@@ -771,10 +769,10 @@ impl Cod4Predictor {
             Some(f) => {
                 let w = weapon(ps.weapon);
                 let seq = ps.event_sequence;
-                let (aim, state) = self.shot_aim(&ps, f, defs, false, f.server_time);
+                let (gun, state) = self.shot_aim(&ps, f, defs, false, f.server_time);
                 drawn_aim = state;
                 let steps = step(&mut ps, f, &mut old, world, rules, w, defs);
-                raised(&ps, seq, f.server_time, aim);
+                raised(&ps, seq, f.server_time, gun);
                 provisional = steps.iter().map(|s| s.1).sum();
             }
             // No cmd past the snapshot: the view stays last frame's.

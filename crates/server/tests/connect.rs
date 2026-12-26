@@ -59,6 +59,21 @@ fn disconnect_frees_the_slot_and_a_fresh_connect_gets_one() {
     step(&mut sv, &q, &mut cl, now);
     assert_eq!(sv.client_count(), 0);
 
+    // The client ends the connection itself.
+    for (why, unread) in [
+        ("a full command ring", "say hi".to_string()),
+        ("a queue too long for a message", "say ".repeat(250)),
+    ] {
+        let mut cl = connect(&mut sv, &q, &mut now);
+        assert_eq!(sv.client_count(), 1, "{why}");
+        while cl.state() == NetState::Active {
+            cl.send_reliable(&unread);
+        }
+        now += Duration::from_millis(250);
+        step(&mut sv, &q, &mut cl, now);
+        assert_eq!(sv.client_count(), 0, "{why}");
+    }
+
     // The slot is a zombie that sends the drop notice to this same socket: the
     // new client ignores it until its `connectResponse`.
     let cl2 = connect(&mut sv, &q, &mut now);

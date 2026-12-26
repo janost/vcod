@@ -231,6 +231,7 @@ impl Ui {
         if let Some(script) = exec_key(&self.menus[top], key) {
             self.run(top, &script, Trigger::Player, shell, &mut out);
         } else {
+            self.any_key(top, Trigger::Player, shell, &mut out);
             self.step_focus(top, down, shell, &mut out);
         }
         self.settle_focus(shell, &mut out);

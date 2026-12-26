@@ -30,7 +30,8 @@ fn radius_damage_reaches_a_cod2_body() {
     assert_no_script_errors(&mut f);
 }
 
-/// `Scr_BulletTrace` 0x8113818, `Scr_BulletTracePassed` 0x8113a4a (cod2-gsc-diff.md 5.2).
+/// `Scr_BulletTrace` 0x8113818, `Scr_BulletTracePassed` 0x8113a4a, `Scr_SightTracePassed`
+/// 0x8113b0c (cod2-gsc-diff.md 5.2).
 #[test]
 fn a_script_trace_stops_at_a_player_s_capsule() {
     let Some(mut f) = fight() else {
@@ -52,7 +53,8 @@ fn a_script_trace_stops_at_a_player_s_capsule() {
              if (isDefined(t[\"entity\"])) who = t[\"entity\"] getEntityNumber();\n\
              level.at = t[\"position\"];\n\
              level.log = who + \" \" + t[\"surfacetype\"] + \" \" \
-                 + bulletTracePassed(level.from, level.to, chars, skip);\n\
+                 + bulletTracePassed(level.from, level.to, chars, skip) + \" \" \
+                 + sightTracePassed(level.from, level.to, chars, skip);\n\
          }\n\
          with() { ask(true, undefined); }\n\
          without() { ask(false, undefined); }\n\
@@ -64,19 +66,23 @@ fn a_script_trace_stops_at_a_player_s_capsule() {
         f.frame();
         f.level.rt.level_field_str("log")
     };
-    assert_eq!(ask(&mut f, "with"), "1 default 0");
+    assert_eq!(ask(&mut f, "with"), "1 default 0 0");
     let Value::Vector(at) = f.level.rt.level_field("at") else {
         panic!("a position");
     };
     let off = (Vec3::from(at) - you).truncate().length();
     assert!((off - 15.0).abs() < 0.2, "{off} from his axis");
-    assert_eq!(ask(&mut f, "without"), "none none 1", "no characters");
-    assert_eq!(ask(&mut f, "past"), "none none 1", "he is the ignored one");
+    assert_eq!(ask(&mut f, "without"), "none none 1 1", "no characters");
+    assert_eq!(
+        ask(&mut f, "past"),
+        "none none 1 1",
+        "he is the ignored one"
+    );
     f.level.rt.host.cod2_mut().clients[1].noclip = true;
-    assert_eq!(ask(&mut f, "with"), "none none 1", "he is in noclip");
+    assert_eq!(ask(&mut f, "with"), "none none 1 1", "he is in noclip");
     f.level.rt.host.cod2_mut().clients[1].noclip = false;
     f.level.rt.host.clients[1].vitals.dead = true;
-    assert_eq!(ask(&mut f, "with"), "none none 1", "he died this frame");
+    assert_eq!(ask(&mut f, "with"), "none none 1 1", "he died this frame");
     assert_no_script_errors(&mut f);
 }
 
@@ -632,5 +638,30 @@ fn a_shot_past_the_archive_start_strikes_no_rewound_body() {
         f.level.rt.level_field("probe_origin"),
         Value::Vector(_)
     ));
+    assert_no_script_errors(&mut f);
+}
+
+/// `HECmd_SetPlayerNameString`, `_SetMapNameString`, `_SetGameTypeString` (0x8103ea2, 0x8103fa4,
+/// 0x8103f14).
+#[test]
+fn a_hudelem_names_a_player_a_map_and_a_gametype() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    let src = super::builtins::hud::tests::name_strings("mp_carentan");
+    f.level.rt.install_for_test(&src);
+    let ent = f.level.rt.client_entity(1).unwrap();
+    f.level.rt.start_thread_for_test(ent, "names");
+    f.frame();
+    let host = &f.level.rt.host;
+    let (sent, _) = super::cod2_wire::hud_elems(host, 0, 0);
+    let elems = sent.iter().map(vcod_cod2::hudelem::HudElem::from_wire);
+    let names: Vec<_> = elems
+        .filter(|e| (901.0..905.0).contains(&e.sort))
+        .map(|e| (e.kind, e.value))
+        .collect();
+    assert_eq!(names, [(3, 1.0), (4, 0.0), (5, 20.0), (2, 3.0)]);
+    assert_eq!(host.configstrings[19], "mp_carentan");
+    assert_eq!(host.configstrings[20], "sd");
     assert_no_script_errors(&mut f);
 }

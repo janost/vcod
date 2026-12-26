@@ -950,7 +950,9 @@ impl Cod2Client {
             ui.open_main(shell, out);
         } else {
             ui.set_server_cvars(self.menus.cvars.all(s.configstrings(), shell));
-            let main = self.menus.main_menu(s.configstrings(), shell);
+            let main = self
+                .menus
+                .server_menu("g_scriptMainMenu", s.configstrings(), shell);
             crate::frontend::cod2::escape(ui, main.as_deref(), shell, out);
         }
         true

@@ -2,7 +2,8 @@
 //! line sent to a server as the OOB `rcon <rconPassword> <args>`, and the
 //! `print` packets it answers with (docs/research/cod11-console.md 7).
 
-use std::net::{SocketAddrV4, UdpSocket};
+use std::collections::HashSet;
+use std::net::{IpAddr, SocketAddrV4, UdpSocket};
 
 use vcod_common::net::connectionless;
 use vcod_common::text::{latin1, latin1_bytes};
@@ -57,6 +58,8 @@ pub fn print_text(pkt: &[u8]) -> Option<String> {
 #[derive(Default)]
 pub struct RconSocket {
     sock: Option<UdpSocket>,
+    /// Whose `print`s are answers. The port is left out: a relay may answer from another.
+    asked: HashSet<IpAddr>,
 }
 
 impl RconSocket {
@@ -67,6 +70,7 @@ impl RconSocket {
                 .map_err(|e| log::warn!("rcon: cannot open a socket: {e}"))
                 .ok();
         }
+        self.asked.insert(IpAddr::V4(*to.ip()));
         if let Some(s) = &self.sock
             && let Err(e) = s.send_to(packet, to)
         {
@@ -74,14 +78,17 @@ impl RconSocket {
         }
     }
 
-    /// Every `print` that arrived since the last poll, whoever sent it.
+    /// The `print`s that arrived from the servers asked, at most
+    /// `vcod_common::net::MAX_PACKETS_PER_PUMP` datagrams a call.
     pub fn poll(&mut self) -> Vec<String> {
         let mut out = Vec::new();
         let Some(s) = &self.sock else { return out };
         let mut buf = [0u8; 0x4000];
-        while let Ok((n, _)) = s.recv_from(&mut buf) {
-            out.extend(print_text(&buf[..n]).filter(|t| !t.is_empty()));
-        }
+        vcod_common::net::recv_each(s, &mut buf, |d, from| {
+            if self.asked.contains(&from.ip()) {
+                out.extend(print_text(d).filter(|t| !t.is_empty()));
+            }
+        });
         out
     }
 }
@@ -272,6 +279,37 @@ mod tests {
             r.command(&["x".repeat(1016)], true),
             lines(&["rcon commands are limited to 1023 characters"])
         );
+    }
+
+    /// A closed port would answer the first send with an error on Windows, so `sink` is open.
+    #[test]
+    fn only_an_address_asked_prints() {
+        let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (server, relay) = (bind(), bind());
+        let sink = UdpSocket::bind("0.0.0.0:0").unwrap();
+        let sink = sink.local_addr().unwrap().port();
+        let mut rcon = RconSocket::default();
+        rcon.send(SocketAddrV4::new([127, 0, 0, 2].into(), sink), b"x");
+        let port = rcon.sock.as_ref().unwrap().local_addr().unwrap().port();
+        let mut polled = |from: &UdpSocket, text: &str, ask: bool| {
+            if ask {
+                let addr = server.local_addr().unwrap().to_string();
+                rcon.send(addr.parse().unwrap(), b"x");
+            }
+            let print = connectionless::build_oob(&format!("print\n{text}"));
+            from.send_to(&print, ("127.0.0.1", port)).unwrap();
+            let sock = rcon.sock.as_ref().unwrap();
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while sock.peek_from(&mut [0; 64]).is_err() {
+                assert!(std::time::Instant::now() < end, "{text}: never arrived");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            rcon.poll()
+        };
+        let none: [&str; 0] = [];
+        assert_eq!(polled(&server, "a stranger's", false), none);
+        assert_eq!(polled(&server, "the answer", true), ["the answer"]);
+        assert_eq!(polled(&relay, "another port", false), ["another port"]);
     }
 
     #[test]

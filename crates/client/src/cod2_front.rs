@@ -12,6 +12,7 @@ use vcod_common::{bsp, mesh};
 use crate::camera::FlyCamera;
 use crate::cod2_client::PendingLevel;
 use crate::play::cod2::{Cod2Session, ConnectOpts, Join};
+use crate::renderer::OutdoorSource;
 use crate::{App, Mode, World, version_tag};
 
 /// How long a front-end connect waits for the gamestate, as `--connect`.
@@ -112,8 +113,7 @@ impl App {
 
     /// `s` is a join's or a demo's session. `--team` / `--weapon` answer the menus; without them
     /// the player picks.
-    pub(crate) fn enter_cod2(&mut self, s: Cod2Session) -> Result<()> {
-        let mut s = Box::new(s);
+    pub(crate) fn enter_cod2(&mut self, mut s: Box<Cod2Session>) -> Result<()> {
         if !s.is_demo() {
             s.join = self.team.clone().map(|team| Join {
                 team,
@@ -165,17 +165,23 @@ impl App {
             c.session = joined;
         }
         self.reopen_cod2_fs()?;
-        let bsp = self.load_cod2_map(&map)?;
+        let (bsp, outdoor) = self.load_cod2_map(&map)?;
         if entering {
             self.mode = Mode::Cod2(spawn_camera(&bsp));
             self.set_grab(true);
         }
-        self.world = Some(World::new(
-            crate::map_base_name(&map),
-            bsp,
-            self.renderer.is_none(),
-            crate::MapSource::Cod2(map.clone()),
-        ));
+        if let Some(r) = &mut self.renderer {
+            r.set_outdoor_source(outdoor.clone());
+        }
+        self.world = Some(World {
+            outdoor,
+            ..World::new(
+                crate::map_base_name(&map),
+                bsp,
+                self.renderer.is_none(),
+                crate::MapSource::Cod2(map.clone()),
+            )
+        });
         self.fx.clear();
         self.session.reset_view_fx();
         self.audio.on_gamestate(&map);
@@ -188,7 +194,7 @@ impl App {
 
     /// The session (when there is one) stays alive on its pump meanwhile. The draw's model handles
     /// die with the old map; what it parsed stays.
-    pub(crate) fn load_cod2_map(&mut self, map: &str) -> Result<MapWorld> {
+    fn load_cod2_map(&mut self, map: &str) -> Result<(MapWorld, Option<OutdoorSource>)> {
         let pump = self
             .session
             .cod2_mut()
@@ -232,25 +238,22 @@ impl App {
                 up
             });
             // The snow's `$outdoor` build traces the prediction's clip.
-            let clip = match &predict_world {
-                Some(Ok((_, clip))) => Some(clip.clone()),
-                _ => None,
-            };
-            if let Some(r) = &mut self.renderer {
-                r.set_outdoor_source(clip.map(|clip| {
+            let outdoor = predict_world
+                .as_ref()
+                .and_then(|built| built.as_ref().ok())
+                .map(|(_, clip)| {
                     let (mins, maxs) = file.outdoor_bounds();
-                    crate::renderer::OutdoorSource {
+                    OutdoorSource {
                         map: map.to_string(),
-                        clip,
+                        clip: clip.clone(),
                         mins,
                         maxs,
                     }
-                }));
-            }
+                });
             up?;
             laps.lap("renderer and collision");
             laps.finish();
-            Ok(bsp)
+            Ok((bsp, outdoor))
         });
         if let Some(p) = pump {
             let mut s = p.finish();

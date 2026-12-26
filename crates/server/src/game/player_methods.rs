@@ -60,6 +60,21 @@ pub(crate) fn answer(l: &mut impl Players) -> i32 {
     }
 }
 
+/// How far `view` stands off a prone body's (torso pitch, yaw), in degrees as `yaw * 1000 +
+/// pitch`; 0 when the script read another view.
+pub(crate) fn off_body(script: Value, view: [f32; 3], body: [f32; 2]) -> i32 {
+    let off = |k: usize| {
+        vcod_common::x87::angle_subtract(view[k], body[k])
+            .abs()
+            .round() as i32
+    };
+    if script == Value::Vector(view) {
+        off(1) * 1000 + off(0)
+    } else {
+        0
+    }
+}
+
 /// The commands queued for client 0 that start with `prefix`.
 pub(crate) fn sent(l: &mut impl Players, prefix: &str) -> i32 {
     let to = crate::game::commands::one(0);

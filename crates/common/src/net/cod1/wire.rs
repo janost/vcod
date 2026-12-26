@@ -12,6 +12,8 @@ use crate::net::wire::{SnapshotHead, Transport, WireGame};
 /// `G_CheckForCursorHints`' item values: health's, and an unowned weapon's base (`base + giTag`).
 /// An owned weapon or an ammo row adds `max_weapons` more (cod11-items.md 2.3, coduo-diff.md 12).
 pub struct CursorHints {
+    /// `hintStrings` from 1 up, what `setCursorHint` takes (cod11-gsc-object-model.md 23.9).
+    pub names: &'static [&'static str],
     pub health: i32,
     pub weapon: i32,
 }

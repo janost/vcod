@@ -928,7 +928,7 @@ reached, each row read off its handler (VERIFIED):
 
 | builtin | handler | behaviour |
 |---|---|---|
-| `bulletTracePassed(a, b, chars, ignore)` | `Scr_BulletTracePassed` 0x8113a4a | `G_LocationalTracePassed`, mask 0x2802831 or 0x802831 without characters. Its trace is 0x809dbbe (through 0x810a622), not `bulletTrace`'s 0x809d884; that a body is its capsule there too is INFERRED. vcod runs `bulletTrace`'s trace |
+| `bulletTracePassed(a, b, chars, ignore)` | `Scr_BulletTracePassed` 0x8113a4a | `G_LocationalTracePassed`, mask 0x2802831 or 0x802831 without characters. Its trace is 0x809dbbe (through 0x810a622), not `bulletTrace`'s 0x809d884 (cod2-combat.md 9.3) |
 | `closeInGameMenu()` | `PlayerCmd_CloseInGameMenu` 0x80fbed2 | reliable `K` |
 | `getAmmoCount(w)` | `GScr_GetAmmoCount` 0x8111104 | `BG_WeaponAmmo`: reserve plus clip, 0 for no weapon |
 | `getCurrentOffhand()` | `PlayerCmd_getCurrentOffhand` 0x80fa030 | ps+0xd0's name; `"none"` unless playing with one |
@@ -1008,7 +1008,7 @@ VERIFIED (the instructions):
 | `earthquake(scale, t, origin, r)` | 0x81161ba | a scale at or under 0, then a duration under 1 ms, then a radius at or under 0 is an error: `Scale must be greater than 0` (0x815cd89), `duration ...` (0x815cdc0), `Radius ...` (0x815cde0) |
 | `attach(model, tag, ignore)` | 0x8111458 | `G_EntAttach` 0x811d900 looks for a free one of seven slots (`<= 6` at 0x811d90e), then `maximum attached models exceeded`; `clientState_t` and `ClientEndFrame`'s walk (0x80f739c) hold six |
 | `viewKick(force, origin)` | 0x811648e | `damage_blood` (`gclient+0x27e0`) is set to `(force * maxHealth + 50) / 100`, an error under 0; `damage_from` (+0x27e4) to `ps.origin - origin`, not normalized. `damage_fromWorld` (+0x27f0) and the health stay |
-| `setPlayerAngles(a)` | 0x80fa964 | `SetClientViewAngle` 0x80f85d8 writes `ps.viewangles` at once, so `getPlayerAngles` in the same thread reads `a` |
+| `setPlayerAngles(a)` | 0x80fa964 | `SetClientViewAngle` 0x80f85d8 writes `ps.viewangles` at once, so `getPlayerAngles` in the same thread reads `a`. On a prone player (`pm_flags` 1, no `eFlags` 0x300) `a` is first held within 45 of `proneDirection` (ps+0x584) and from 45 up to 15 down off `proneTorsoPitch` (+0x58c) (0x80f85f1..0x80f8866; 0x8157e00, 0x8157e04, 0x8157e0c, 0x8157e10), CoD1's cone |
 
 ### 5.3 The stock gametypes
 

@@ -677,6 +677,15 @@ mod tests {
         }
         assert_eq!(lan_n, 22);
         assert_eq!(wan_n, 2, "a keepalive at 0 and at 1000 ms");
+
+        // One forged under the running serverId leaves his own next message its answer.
+        for id in [i32::from(sv.game.server_id), 0] {
+            let ack = lan_nc.incoming_sequence as i32;
+            let pkt = lan_nc.build_out(id, ack, 0, &ack_ops(), &huff).unwrap();
+            sv.handle_packet(addr(5), &pkt.concat(), now);
+        }
+        let c = sv.core.clients[0].as_ref().unwrap();
+        assert_eq!(c.state, ClientState::Primed, "no gamestate");
     }
 
     /// `SV_CheckTimeouts` (0x808cbc0): a fresh packet resets the count, and one

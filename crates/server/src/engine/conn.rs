@@ -237,6 +237,9 @@ pub fn commit<F, X>(c: &mut Conn<F, X>, from: SocketAddr, m: &ClientMessage, rea
     if c.state != State::Zombie {
         c.link.last_packet_ms = svs;
     }
+    if read && c.state > State::Connected {
+        c.link.read_under = Some((m.server_id, svs));
+    }
 }
 
 /// Whether the last message sent a slot is its gamestate: another `donedl` then

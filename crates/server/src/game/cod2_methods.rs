@@ -6,7 +6,7 @@ use vcod_cod2::pmove::{pm_type, pmf, weapon::wpf};
 
 use super::cod2_fight::{Fight, fight};
 use super::player_methods::Want::{By, Is, Moves};
-use super::player_methods::{Players, Row, answer, assert_covered, rows, run, sent};
+use super::player_methods::{Players, Row, answer, assert_covered, off_body, rows, run, sent};
 use super::script::ScriptRuntime;
 
 /// The methods the stock scripts call that have no row, with why.
@@ -130,6 +130,9 @@ const ROWS: &[Row<Fight>] = rows! {
     isonground: "level.r = self isOnGround();" => answer, Is(1);
     getplayerangles: "self setPlayerAngles((10, 30, 0)); a = self getPlayerAngles(); \
          level.r = int(a[1] + 0.5);" => answer, Is(30);
+    setplayerangles [vcod_cod2::pmove::button::PRONE]:
+        "self setPlayerAngles((60, self.angles[1] + 180, 0)); level.view = self getPlayerAngles();"
+        => prone_view, Is(45_015);
     attackbuttonpressed [1]: "level.r = self attackButtonPressed();" => answer, Is(1);
     meleebuttonpressed [4]: "level.r = self meleeButtonPressed();" => answer, Is(1);
     usebuttonpressed [8]: "level.r = self useButtonPressed();" => answer, Is(1);
@@ -198,6 +201,12 @@ const ROWS: &[Row<Fight>] = rows! {
     setspawnweapon: "self setSpawnWeapon(\"mp40_mp\");" => |f| ps(f, "weapon"), Moves;
     dropitem: "self dropItem(\"mp40_mp\");" => guns, By(-1);
     viewkick: "self viewKick(40, self.origin + (100, 0, 0));" => kicked, Is(40_128_100);
+    // The body a script blasts is the new life's.
+    spawn: "old = self.origin + (0, 0, 10); self setOrigin(self.origin); \
+         self spawn(old + (0, 0, 110), self.angles); radiusDamage(old, 60, 30, 30); \
+         radiusDamage(self.origin + (0, 0, 10), 60, 20, 20);" => |f| stat(f, 0), By(-20);
+    spawn: "self setPlayerAngles((10, 30, 0)); self spawn(self.origin, (0, 200, 0)); \
+         a = self getPlayerAngles(); level.r = int(a[1] + 0.5);" => answer, Is(200);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"
@@ -218,6 +227,14 @@ const ROWS: &[Row<Fight>] = rows! {
         => attached, Is(6);
     detachall: "self detachAll();" => attached, Is(0);
 };
+
+/// How far the view stands off the prone body ([`off_body`]).
+fn prone_view(f: &mut Fight) -> i32 {
+    let script = f.level.rt.level_field("view");
+    let ps = &f.level.players[0].as_ref().unwrap().ps;
+    let body = [ps.prone_torso_pitch, ps.prone_direction];
+    off_body(script, ps.view_angles, body)
+}
 
 /// `damageCount`, `damageYaw` and the health, three digits each.
 fn kicked(f: &mut Fight) -> i32 {

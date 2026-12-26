@@ -29,6 +29,9 @@ pub const EF_CAPSULE: i32 = 0x10;
 /// boundary; a client stops interpolating when it changes (docs/research/cod11-map-cycle.md, 8.2).
 /// The body queue flips it for each corpse it puts in a slot.
 pub const EF_TELEPORT_BIT: i32 = 0x8;
+/// In a snapshot's `snapFlags`, toggled by every map load and restart (cod11-map-cycle.md, 3
+/// step 13 and 4 step 4).
+pub const SNAPFLAG_SERVERCOUNT: u32 = 4;
 /// A corpse cloned off a live player in the last 250 ms (UO: 0x400). Its death anim plays from the
 /// top, and entering it replays its event ring.
 pub const EF_CORPSE_FRESH: i32 = 0x800;

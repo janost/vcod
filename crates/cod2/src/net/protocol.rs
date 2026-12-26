@@ -48,6 +48,9 @@ pub const CS_ALLIES_SCORE: usize = 6;
 /// Weapon names, space-separated, 1-based: `entityState.weapon` indexes it.
 pub const CS_WEAPONS: usize = 7;
 pub const CS_NORTHYAW: usize = 11;
+/// What a hudelem of type 4 and one of type 5 print.
+pub const CS_MAP_NAME: usize = 19;
+pub const CS_GAME_TYPE: usize = 20;
 
 /// What every game's wire shares, CoD2's: version, codec, netchan, the
 /// stock iwd names.
@@ -137,6 +140,8 @@ static COD1_SHIM_118: Cod1Wire = Cod1Wire {
     event_from_v1: |e| e,
     max_weapons: PROTOCOL_118.max_weapons,
     cursor_hints: CursorHints {
+        // `cod2_lnxded` 0x8188020.
+        names: &["HINT_NONE", "HINT_ACTIVATE", "HINT_HEALTH", "HINT_FRIENDLY"],
         health: 0,
         weapon: 0,
     },

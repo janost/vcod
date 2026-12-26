@@ -192,8 +192,7 @@ impl PlayerHud {
         let name_alpha = self.weapon_name.step((p.client_num, p.spawn_count), now);
         if cx.draw.status {
             let north = cx.configstrings.get(CS_NORTHYAW);
-            let north = north.map_or(0.0, |s| vcod_common::text::atof(s) as f32);
-            let north = vcod_common::fguard::finite(north);
+            let north = north.map_or(0.0, |s| vcod_common::text::cvar_float(s));
             // UO flashes a ping 4 s (0x30016570), 1.1 3 s.
             let ping_ms = if p.uo.is_some() { 4000 } else { 3000 };
             self.friends.feed(now, p.friends.iter().copied(), ping_ms);
@@ -2195,6 +2194,37 @@ mod tests {
             .expect("health bar");
         assert!(close(bar.verts[1][0] - bar.verts[0][0], 64.0));
         assert!(close(bar.uvs[1][0], 0.5), "cropped, not squeezed");
+    }
+
+    #[test]
+    fn a_north_yaw_of_nan_draws_the_compass_as_none_does() {
+        let font = test_font();
+        let ammo = [0i16; 64];
+        let compass = |north: &str| {
+            let mut cs = vec![String::new(); 2048];
+            cs[CS_NORTHYAW] = north.into();
+            let cx = Context {
+                weapons: &[],
+                configstrings: &cs,
+                cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
+                loc: &Localized::default(),
+                font: &font,
+                console_font: &font,
+                entity_origin: &|_| None,
+                bound_key: &|_| None,
+                draw: Default::default(),
+                scope: Default::default(),
+            };
+            let p = PlayerView {
+                view_yaw: 90.0,
+                ..view(&ammo, &[])
+            };
+            let mut out = Vec::new();
+            PlayerHud::default().build(&p, &cx, 1000, &Virtual::new((640.0, 480.0)), &mut out);
+            out.iter().map(|q| q.verts).collect::<Vec<_>>()
+        };
+        assert_ne!(compass("45"), compass("0"));
+        assert_eq!(compass("nan"), compass("0"));
     }
 
     #[test]

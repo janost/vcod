@@ -208,6 +208,9 @@ pub struct UiMenu {
     pub on_open: Vec<String>,
     pub on_close: Vec<String>,
     pub on_esc: Vec<String>,
+    /// UO's `onAnyKey`: a key neither the focused item nor an `execKey` takes runs it, ahead of
+    /// what the key does itself (uo ui 0x40016df5).
+    pub on_any_key: Vec<String>,
     /// `execKey "c"` / `execKeyInt n`: a script per key number, which a key
     /// press runs ahead of the focus keys (`Menu_HandleKey`, 0x400136b0).
     pub exec_keys: Vec<(u8, Vec<String>)>,
@@ -602,6 +605,10 @@ fn parse_menu(body: &[String], game: Game, errors: &mut Vec<String>) -> UiMenu {
                     "onclose" => menu.on_close = script,
                     _ => menu.on_esc = script,
                 }
+            }
+            "onanykey" if !cod2 => {
+                i += 1;
+                menu.on_any_key = block(body, &mut i).to_vec();
             }
             "itemdef" => {
                 i += 1;

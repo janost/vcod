@@ -167,7 +167,7 @@ pub fn demo_probe(path: &Path, fs: &Pk3Fs, timedemo: bool) -> anyhow::Result<()>
             .as_ref()
             .map_or(0, |g| g.baselines.len()),
     );
-    let mut s = probe_load(Box::new(s), &map, fs, 0);
+    let mut s = probe_load(s, &map, fs, 0);
     let mut draw = crate::cod2_scene::Cod2Draw::new();
     let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
     let start = Instant::now();

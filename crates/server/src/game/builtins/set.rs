@@ -109,10 +109,6 @@ impl BuiltinSet {
                 t::HUDELEM_METHODS,
             ]);
             let mut set = Self::build(Game::Cod4, &[&functions], &[&methods]);
-            // The shared handlers that speak CoD1's and CoD2's scoreboard and weapon numbers.
-            for n in ["showscoreboard", "precacheturret", "spawnturret"] {
-                set.names.get_mut(n).expect("a name CoD4 lists").imp = None;
-            }
             for &(n, imp) in super::cod4::NAMES
                 .iter()
                 .chain(super::cod4_client::NAMES)

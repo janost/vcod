@@ -528,19 +528,27 @@ fn pickup_ammo_draws(host: &mut GameHost, index: usize) {
     }
 }
 
-/// `precacheItem(weapon)`: a weapon file the zones carry, registered
-/// ([`register_weapon`]).
+/// `G_GetWeaponIndexForName` (0x80a2182): during the level's load it registers a weapon the zones
+/// carry, after it only a registered one has a number.
+pub fn weapon_index(host: &mut GameHost, name: &str) -> Result<Option<usize>, ErrorKind> {
+    let name = name.to_ascii_lowercase();
+    if host.initializing && host.cod4().weapon_files.contains_key(&name) {
+        return register_weapon(host, &name).map(Some);
+    }
+    Ok(host.cod4().table.index(&name))
+}
+
+/// `precacheItem(weapon)`: [`weapon_index`], an unknown one a script error.
 fn precache_item(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let name = string(cx, a.first(), "precacheItem takes a weapon name")?.to_ascii_lowercase();
+    let name = string(cx, a.first(), "precacheItem takes a weapon name")?;
     if !host.initializing {
         return Err(ErrorKind::Custom(
             "precacheItem must be called before any wait statements in the gametype or level script".into(),
         ));
     }
-    if !host.cod4().weapon_files.contains_key(&name) {
+    if weapon_index(host, name)?.is_none() {
         return Err(ErrorKind::Custom(format!("unknown weapon '{name}'")));
     }
-    register_weapon(host, &name)?;
     Ok(Value::Undefined)
 }
 

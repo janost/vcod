@@ -5,7 +5,9 @@
 //! The weapon byte is `cg_weaponSelect`, never an echo of `ps.weapon`.
 
 use vcod_cod4::pmove::button;
+use vcod_cod4::pmove::weapon::WeaponDef;
 
+use super::cod4::INVENTORY_ALT_MODE;
 use super::input::{Action, KeyState, StanceBits};
 use crate::console::shell::Effect;
 
@@ -46,7 +48,7 @@ pub struct Cod4Input {
     last_action_slot: Option<i32>,
     /// The last primary the selection sat on (0x79e6ac), what a weapon
     /// slot pressed on its own weapon goes back to.
-    last_primary: u8,
+    pub(super) last_primary: u8,
     /// `cg.extraButtons`: bits the next cmd carries once.
     extra: u32,
 }
@@ -98,6 +100,45 @@ pub fn weapon_keys_live(pm_flags: u32, weap_flags: u32, other_flags: u32) -> boo
         && weap_flags & 0x80 == 0
 }
 
+/// The weapon cycle (0x4576d0) from `selected`: an alt mode goes back to its gun (to 0 without
+/// it), another `inventoryType` to `last_primary` while held, a primary to the next one `usable`.
+pub fn primary_cycle(
+    defs: &[WeaponDef],
+    primaries: &[u8],
+    selected: u8,
+    last_primary: u8,
+    forward: bool,
+    usable: impl Fn(u8) -> bool,
+) -> Option<u8> {
+    let held = |w: &u8| primaries.contains(w);
+    let def = defs.get(usize::from(selected));
+    match def.map_or(0, |d| d.inventory_type) {
+        INVENTORY_ALT_MODE => {
+            let gun = def.map(|d| d.alt_weapon as u8);
+            Some(gun.filter(held).unwrap_or(0))
+        }
+        kind if kind != 0 && held(&last_primary) => Some(last_primary),
+        _ => next_primary(primaries, selected, forward, usable),
+    }
+}
+
+/// The cycle's walk by index (0x457772), wrapping; an empty hand starts at 1.
+fn next_primary(
+    primaries: &[u8],
+    selected: u8,
+    forward: bool,
+    usable: impl Fn(u8) -> bool,
+) -> Option<u8> {
+    let from = selected.max(1);
+    let others = primaries.iter().copied();
+    let others = others.filter(|&w| w != from && usable(w));
+    let key = |&w: &u8| (w < from, w);
+    match forward {
+        true => others.min_by_key(key),
+        false => others.max_by_key(key),
+    }
+}
+
 impl Cod4Input {
     /// `+talk` for voice chat (`IN_IsTalkKeyHeld`).
     pub fn held(&self, action: Action) -> bool {
@@ -123,14 +164,18 @@ impl Cod4Input {
     }
 
     /// True when the console effect a bind raised was the input's. `primaries` are the held weapons
-    /// `weapnext` walks, in index order.
-    pub fn effect(&mut self, effect: &Effect, primaries: &[u8]) -> bool {
+    /// of `inventoryType` 0, in index order; `defs` the level's weapons by index.
+    pub fn effect(&mut self, effect: &Effect, primaries: &[u8], defs: &[WeaponDef]) -> bool {
         match effect {
             Effect::Button(action, down) => self.key(*action, *down),
             Effect::Impulse(action) if self.keys.stance_or_sight(*action) => {}
             Effect::Impulse(action) => match action {
                 Action::NextWeapon | Action::PrevWeapon => {
-                    self.cycle(primaries, *action == Action::NextWeapon)
+                    let forward = *action == Action::NextWeapon;
+                    let (from, last) = (self.keys.selected, self.last_primary);
+                    if let Some(w) = primary_cycle(defs, primaries, from, last, forward, |_| true) {
+                        self.select(w);
+                    }
                 }
                 Action::Slot(n) => {
                     if let Some(&w) = n.checked_sub(1).and_then(|i| primaries.get(i)) {
@@ -213,8 +258,8 @@ impl Cod4Input {
             self.select(back);
             return true;
         }
-        self.cycle(primaries, true);
-        self.keys.selected != w
+        let next = next_primary(primaries, w, true, |_| true);
+        next.inspect(|&n| self.select(n)).is_some()
     }
 
     /// 0x4578b0: not while the weapon raises, drops or switches mode (states 2..4). 1.7 looks for
@@ -259,11 +304,6 @@ impl Cod4Input {
     /// The server's `C <n>`: the equipped offhand.
     pub fn set_offhand(&mut self, w: u8) {
         self.keys.offhand = w;
-    }
-
-    /// `CG_NextWeapon_f` / `CG_PrevWeapon_f` over `primaries`.
-    fn cycle(&mut self, primaries: &[u8], forward: bool) {
-        self.keys.cycle(primaries, forward);
     }
 
     /// A new spawn (`stats[4]`) sets the selection to the spawn weapon and stands up; a selection
@@ -554,7 +594,7 @@ mod tests {
     #[test]
     fn cod4_stance_jump_and_sight() {
         let mut i = Cod4Input::default();
-        i.effect(&Effect::Impulse(Action::Crouch), &[]);
+        i.effect(&Effect::Impulse(Action::Crouch), &[], &[]);
         assert_eq!(i.buttons(0, false), button::CROUCH);
         // The first press stands up, the next jumps.
         i.key(Action::Jump, true);
@@ -566,7 +606,7 @@ mod tests {
         i.key(Action::Ads, true);
         assert_eq!(i.buttons(0, false), button::ADS_MODE | THROW);
         i.key(Action::Ads, false);
-        i.effect(&Effect::Impulse(Action::ToggleAds), &[]);
+        i.effect(&Effect::Impulse(Action::ToggleAds), &[], &[]);
         assert_eq!(i.buttons(0, false), button::ADS_MODE);
         assert_eq!(i.buttons(0, true), button::TALK);
     }
@@ -579,10 +619,10 @@ mod tests {
         i.key(Action::MoveDown, true);
         assert_eq!(i.buttons(0, false), button::CROUCH | button::STANCE_HELD);
         i.set_stance(Stance::Prone);
-        i.effect(&Effect::Impulse(Action::ToggleCrouch), &[]);
+        i.effect(&Effect::Impulse(Action::ToggleCrouch), &[], &[]);
         i.key(Action::MoveDown, false);
         assert_eq!(i.buttons(0, false), 0);
-        i.effect(&Effect::Impulse(Action::ToggleCrouch), &[]);
+        i.effect(&Effect::Impulse(Action::ToggleCrouch), &[], &[]);
         assert_eq!(i.buttons(0, false), button::CROUCH);
         i.key(Action::HoldProne, true);
         assert_eq!(i.buttons(0, false), button::PRONE | button::STANCE_HELD);
@@ -596,10 +636,31 @@ mod tests {
         assert_eq!(i.weapons(), (27, 40));
         // `weapnext` walks the primaries; the playerstate's weapon does
         // not pull it back while the selection is held.
-        i.effect(&Effect::Impulse(Action::NextWeapon), &[11, 27]);
+        i.effect(&Effect::Impulse(Action::NextWeapon), &[11, 27], &[]);
         assert_eq!(i.weapons().0, 11);
         i.sync(2, 3, 27, 40, held);
         assert_eq!(i.weapons().0, 11);
+        // 27 the rifle, 28 its launcher, 40 a C4 between the primaries 11, 27 and 45.
+        let mut defs = vec![WeaponDef::default(); 46];
+        (defs[27].alt_weapon, defs[28].alt_weapon) = (28, 27);
+        defs[28].inventory_type = INVENTORY_ALT_MODE;
+        defs[40].inventory_type = 2;
+        for (case, selected, last, primaries, next, prev) in [
+            ("a launcher to its rifle", 28, 11, &[11, 27][..], 27, 27),
+            ("a launcher without its rifle", 28, 11, &[11], 0, 0),
+            ("a C4 to the last primary", 40, 27, &[11, 27, 45], 27, 27),
+            ("a C4, the last primary gone", 40, 27, &[11, 45], 45, 11),
+            ("a primary to the next", 27, 11, &[11, 27, 45], 45, 11),
+            ("the last primary wraps", 45, 11, &[11, 27, 45], 11, 27),
+        ] {
+            for (action, want) in [(Action::NextWeapon, next), (Action::PrevWeapon, prev)] {
+                let mut i = Cod4Input::default();
+                i.select(selected);
+                i.last_primary = last;
+                i.effect(&Effect::Impulse(action), primaries, &defs);
+                assert_eq!(i.weapons().0, want, "{case}, {action:?}");
+            }
+        }
         // A respawn takes the spawn weapon.
         i.sync(2, 4, 27, 40, held);
         assert_eq!(i.weapons().0, 27);
@@ -614,7 +675,7 @@ mod tests {
         const PRIMARIES: [u8; 2] = [11, 27];
         fn key(shell: &mut Shell, i: &mut Cod4Input, k: &str, down: bool) {
             for e in shell.key_event(k, down) {
-                assert!(i.effect(&e, &PRIMARIES), "{k}: {e:?}");
+                assert!(i.effect(&e, &PRIMARIES, &[]), "{k}: {e:?}");
             }
         }
         fn tap(shell: &mut Shell, i: &mut Cod4Input, k: &str) {

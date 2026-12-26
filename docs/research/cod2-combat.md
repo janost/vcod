@@ -1645,9 +1645,26 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   (`misc_model` xmodel collision) after the world, before the bodies.
   VERIFIED, `hit-smg-far`: four of retail's rounds raise temp entity 182 on
   wood (`surfType` 21) between (211, 461, 42) and (211, 478, 47), and
-  vcod's land there. vcod: the placements' world triangles
-  (`vcod_common::props::collision_tris`) in a world of their own that
-  only the locational trace reads.
+  vcod's land there. vcod: the placements
+  (`vcod_common::props::static_models`) in a world of their own that only
+  the locational traces read.
+- The static walk (0x805ec2c into 0x805e9ca) goes down a tree to each
+  placement whose contents (0x80c59a6) meet the mask and whose box (+0x38)
+  the segment crosses, and clips it a surface at a time in the model's
+  frame (0x8058194 into 0x80c59da), as a script model. So the 0.125 a trace
+  stops short is the model's length: on a `modelscale` 1.2 it is 0.15 in the
+  world. VERIFIED, the disassembly, and the live probe
+  (cod2-d3dbsp-format.md 8).
+- `SV_TracePassed` (0x809dbbe) asks the world (`CM_BoxSightTrace`
+  0x805cefe), then with its ninth argument set the static models (0x805ef22:
+  the same tree and model clip, over at the first hit), then the entities
+  (0x805faca). There a player is his box's capsule: 0x809d5fe takes script
+  models alone to their surfaces. The sight test of a brush (0x805bbe6)
+  differs from the trace's: a start inside the brush is met, though the
+  segment leaves it, and an end less than 0.125 short of a face is not.
+  Triangles take the trace's test (0x8055f02). `SV_SightTrace` (0x809de38)
+  is the same without static models. VERIFIED, the disassembly, and the live
+  probe.
 - `SV_Trace` (0x809d884) hands its one mask to the world (0x809d8be), the
   static models (0x809d93c) and the entity walk (0x809d993 into the
   clip's +0x2c). The entity clip (0x809cf08) reads that word every time:

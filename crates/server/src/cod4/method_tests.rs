@@ -7,7 +7,9 @@ use vcod_cod4::ps_word as ps;
 
 use crate::game::cod4::level::Cod4Level;
 use crate::game::player_methods::Want::{By, Is, Moves};
-use crate::game::player_methods::{Players, Row, answer, assert_covered, rows, run, sent};
+use crate::game::player_methods::{
+    Players, Row, answer, assert_covered, off_body, rows, run, sent,
+};
 use crate::game::script::ScriptRuntime;
 
 use super::*;
@@ -181,7 +183,25 @@ fn held_down(t: &mut Two) -> i32 {
     frozen(t) | disabled(t) | flash | word(t, ps!("shellshockDuration"))
 }
 
+/// Height over `level.at` * 10000 + yaw * 10 + `pm_type`.
+fn stands(t: &mut Two) -> i32 {
+    let vcod_gsc::Value::Vector(at) = t.level.rt.level_field("at") else {
+        return -1;
+    };
+    let ps = t.level.pm_state(0).unwrap();
+    let up = (ps.origin.z - at[2]).round() as i32;
+    up * 10_000 + ps.view_angles[1].round() as i32 * 10 + word(t, ps!("pm_type"))
+}
+
 const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
+
+/// How far the view stands off the prone body ([`off_body`]).
+fn prone_view(t: &mut Two) -> i32 {
+    let script = t.level.rt.level_field("view");
+    let ps = t.level.pm_state(0).unwrap();
+    let body = [ps.prone_torso_pitch, ps.prone_direction];
+    off_body(script, ps.view_angles, body)
+}
 
 const ROWS: &[Row<Two>] = rows! {
     getentitynumber: "level.r = self getEntityNumber();" => answer, Is(0);
@@ -195,6 +215,7 @@ const ROWS: &[Row<Two>] = rows! {
     gettagangles: "level.r = isDefined(self getTagAngles(\"j_head\"));" => answer, Is(1);
     getplayerangles: "self setPlayerAngles((0, 100, 0)); a = self getPlayerAngles(); \
          level.r = int(a[1] + 0.5);" => answer, Is(100);
+    playerads [button::ADS_MODE]: "level.r = int(self playerADS() * 100);" => answer, Is(100);
     getvelocity: "level.r = length(self getVelocity()) < 1;" => answer, Is(1);
     isonground: "level.r = self isOnGround();" => answer, Is(1);
     getstance: "level.r = self getStance() == \"stand\";" => answer, Is(1);
@@ -218,6 +239,7 @@ const ROWS: &[Row<Two>] = rows! {
     sayteam: "self sayTeam(\"x\");" => |t| sent(t, ""), By(1);
     updatescores: "self updateScores();" => |t| sent(t, "H "), By(1);
     updatedmscores: "self updateDMScores();" => |t| sent(t, "I "), By(2);
+    showscoreboard: "self showScoreboard();" => |t| sent(t, "b 2 0 0 "), By(1);
     playlocalsound: "self playLocalSound(\"mp_bomb_plant\");" => |t| sent(t, "s "), By(1);
     switchtoweapon: "self switchToWeapon(level.gun);" => |t| sent(t, "a "), By(1);
     switchtooffhand: "self switchToOffhand(\"frag_grenade_mp\");" => |t| sent(t, "C "), By(1);
@@ -291,6 +313,17 @@ const ROWS: &[Row<Two>] = rows! {
     takeweapon: "self takeWeapon(\"frag_grenade_mp\");" => guns, By(-1);
     takeallweapons: "self takeAllWeapons();" => guns, Is(0);
     viewkick: "self viewKick(40, self.origin + (100, 0, 0));" => kicked, Is(40_128_100);
+    setplayerangles [button::PRONE]:
+        "self setPlayerAngles((60, self.angles[1] + 180, 0)); level.view = self getPlayerAngles();"
+        => prone_view, Is(85_045);
+    // What goes ahead of a spawn ends with the old life, what follows acts on the new one.
+    spawn: "level.at = self.origin; level.hold = spawn(\"script_origin\", level.at); \
+         self setPlayerAngles((0, 40, 0)); self setOrigin(level.at + (0, 0, 90)); \
+         self linkTo(level.hold); self spawn(level.at, (0, 60, 0));" => stands, Is(600);
+    spawn: "self spawn(level.at, (0, 60, 0)); self setPlayerAngles((0, 123, 0)); \
+         self setOrigin(level.at + (0, 0, 90)); self linkTo(level.hold);" => stands, Is(911_231);
+    unlink: "self unlink(); level.hold delete();"
+        => |t| word(t, ps!("pm_type")), Is(pm_type::NORMAL);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"

@@ -34,8 +34,7 @@ pub struct StaticModel {
 
 impl StaticModels {
     /// World-space triangles, each its own placement, unculled by bounds:
-    /// a clip a triangle at a time, for a game whose static walk is not
-    /// read (CoD2) and for hand-built worlds.
+    /// a clip a triangle at a time, for hand-built worlds.
     pub fn loose(tris: &[ModelTri]) -> Self {
         let mut out = StaticModels::default();
         for mt in tris {

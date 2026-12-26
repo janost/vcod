@@ -1101,11 +1101,21 @@ from the names alone, not the shaders):
 |---|---|
 | `wc_`, `mc_` | world set, model set; a leading `,` marks a name stub resolved from an earlier zone |
 | `l`, then `sm` and letter-digit codes | lit, sun shadow map; `r0` opaque, `t0` alpha test, `b0` blend, `a0` add; `c0` colour, `n0` normal, `s0` specular, `d0` detail map. Most used: `wc_l_sm_r0c0n0s0` (235878 surfaces over the 21 maps) |
+| `skin`, `flag`, `scroll` after `sm` or `hsm` | variants of the plain lit model set: the view hands, waving flags (3.4), a moving texture (below) |
 | `unlit` and a suffix | none, `replace`, `nofog`, `distfalloff` read as opaque; `alphatest`, `blend`, `add`, `falloff_add`, `multiply`. The state bits override the name's blend (section 8): `distfalloff` doubles the framebuffer (9.4). `multiply` (decals) is the second most used family (37145 surfaces) |
 | `mc_effect_[zfeather_][falloff_]add`, with `_nofog`, `_eyeoffset` (`mc_effect_add_eyeoffset` too) | static models' effect sets: unlit add sets whose vertex shader adds the named extras (9.5) |
 | `effect_*` | the effects' own sets, same grammar without the prefix (`effect_zfeather_add_nofog`); `effect`, `effect_zfeather`, `effect_falloff` without the add are blended sets whose shaders do not premultiply (cod4-effects.md 13) |
 | `sky`, `water`, `distortion_scale_zfeather` | their own paths |
 | `tools`, `shadowcaster` | draw nothing in the lit view |
+
+The `mc_l_sm_scroll_*` and `mc_l_hsm_scroll_*` sets (`t0`, `r0` and `b0`
+codes, 20 names) are in 14 single-player zones and `cargoship`, none in a
+multiplayer one: tank and BMP treads and a ship's wake. Every pixel
+shader of `mc_l_sm_scroll_t0c0n0s0` is `mc_l_sm_t0c0n0s0`'s byte for byte
+(18 techniques, airlift), so they are lit as the plain sets. The sun
+technique's vertex shader differs by one term: the texcoords' v falls by
+`gameTime.z`. VERIFIED (zones and bytecode, `--example techset_shaders
+airlift <set>`). vcod lights them and holds the texture still.
 
 Unclassified: `wc_default` (20 surfaces) and `wc_ambient_t0c0` (266).
 VERIFIED (`map_census`). Both draw through the stage path under their
@@ -1764,13 +1774,26 @@ vcod:
   the plane's distance in by it (0x606c21-0x606c38), then appends the far
   plane when one is set (0xd065394, 0x606c3f). VERIFIED (the stores). So a
   cell entered through a portal culls what lies nearer than the opening.
-- vcod's `walk_queued` keeps the camera's near plane. Moved as 1.7 moves it, a
-  few walls and decals vanish on mp_overgrown that only the sky cell (cell 0)
-  lists, below its floor portal at z -64 in cell 1, from -568.8 734.8 -116 yaw
-  45 pitch -20 (soups 2573, 2583, 2595) and -815.9 444.8 -112 yaw 225 pitch
-  -20: through portal 99 that cell's hull is a sliver 600 units out. Whether
-  1.7 drops them too needs a retail screenshot at those spots; until then vcod
-  keeps them.
+- The moved plane is what ends the walk of an eye in a portal, as in CoD2
+  (cod2-client-perf.md 9). The near plane starts 0.1 behind the eye
+  (0x60ac55, the double at 0x70b040). The visit (0x609f50) skips a portal
+  that is an ancestor, has the eye past its plane (over 0) or has no point
+  ahead of one of the visit's planes (0x609b70, 0x607230), and only then
+  tests the 1/8 unit (0x60a067, -0.125 at 0x70ba40). A portal entered at once
+  loses its parent (0x60a0c6). VERIFIED (disassembly).
+- 1.7's chop (0x607270) cuts 0.001 inside each plane and drops a winding
+  with no point 0.002 past it (0x70af98, 0x70b278). VERIFIED. vcod cuts at
+  the plane.
+- vcod cuts portals by the moved plane only in the second walk of a view whose
+  first does not end, because the rule also loses soups a player would see
+  (cod2-client-perf.md 9).
+- For surfaces vcod's `walk_queued` keeps the camera's near plane in both
+  walks. Moved as 1.7 moves it, a few walls and decals vanish on mp_overgrown
+  that only the sky cell (cell 0) lists, below its floor portal at z -64 in
+  cell 1, from -568.8 734.8 -116 yaw 45 pitch -20 (soups 2573, 2583, 2595)
+  and -815.9 444.8 -112 yaw 225 pitch -20: through portal 99 that cell's hull
+  is a sliver 600 units out. Whether 1.7 drops them too needs a retail
+  screenshot at those spots; until then vcod keeps them.
 - The small-portal rule is CoD2's (cod2-client-perf.md 9).
   `r_portalMinClipArea` registers at 0x62b7f6 (name 0x706174, float,
   default 0.02 from 0x70b880, flags 0, dvar at 0xd569778), help text

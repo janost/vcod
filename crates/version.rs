@@ -25,4 +25,8 @@ pub fn main() {
         " debug"
     };
     println!("cargo:rustc-env=VCOD_VERSION={version}-{sha} {os}-{arch}{debug}");
+    // The main thread's stack, as large as Linux and macOS give it: the default is 1 MB.
+    if var("CARGO_CFG_TARGET_ENV") == "msvc" {
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+    }
 }

@@ -45,6 +45,10 @@ mod elem_type {
     pub const TENTHS_UP: i32 = 7;
     pub const CLOCK_DOWN: i32 = 8;
     pub const CLOCK_UP: i32 = 9;
+    /// CoD2's and CoD4's 3 to 5, which 1.1's shader and timers hold here (`cod2_elem_type`).
+    pub const PLAYER_NAME: i32 = 14;
+    pub const MAP_NAME: i32 = 15;
+    pub const GAME_TYPE: i32 = 16;
 }
 
 /// The receiver a hudelem method carries. `HudElem_GetMethod` (0x4be38) is
@@ -136,6 +140,72 @@ pub fn set_value(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) 
         h.clear_payload();
         h.elem_type = elem_type::VALUE;
         h.value = v;
+    })?;
+    Ok(Value::Undefined)
+}
+
+/// `<hudelem> setPlayerNameString(player)` (CoD2 0x8103ea2, CoD4 0x808ea9e): the client's number in
+/// `value`. An entity that is no client changes nothing.
+pub fn set_player_name_string(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let id = hud_receiver(host, recv)?;
+    let Some(&Value::Entity(p)) = a.first() else {
+        return Ok(Value::Undefined);
+    };
+    if host.ents.get(p).is_none_or(|e| e.client.is_none()) {
+        return Ok(Value::Undefined);
+    }
+    with_hud(host, id, |h| {
+        h.clear_payload();
+        h.elem_type = elem_type::PLAYER_NAME;
+        h.value = p.0 as f32;
+    })?;
+    Ok(Value::Undefined)
+}
+
+/// The configstrings the map's and the game type's elements draw.
+fn name_slots(host: &GameHost) -> (usize, usize) {
+    match host.profile.game {
+        vcod_common::game::Game::Cod4 => (
+            vcod_cod4::hud::CS_MAP_NAME.into(),
+            vcod_cod4::hud::CS_GAME_TYPE.into(),
+        ),
+        _ => (
+            vcod_cod2::net::protocol::CS_MAP_NAME,
+            vcod_cod2::net::protocol::CS_GAME_TYPE,
+        ),
+    }
+}
+
+/// `<hudelem> setMapNameString(map)` (CoD2 0x8103fa4, CoD4 0x808e85a). A map the server lacks
+/// changes nothing.
+pub fn set_map_name_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let id = hud_receiver(host, recv)?;
+    let map = super::args::string(cx, a.first(), "setMapNameString takes a map name")?;
+    if !host.map_exists(map) {
+        return Ok(Value::Undefined);
+    }
+    host.configstrings.set(name_slots(host).0, map);
+    with_hud(host, id, |h| {
+        h.clear_payload();
+        h.elem_type = elem_type::MAP_NAME;
+    })?;
+    Ok(Value::Undefined)
+}
+
+/// `<hudelem> setGameTypeString(gametype)` (CoD2 0x8103f14, CoD4 0x808e976): `value` is the
+/// configstring's number. A gametype the server lacks changes nothing.
+pub fn set_game_type_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let id = hud_receiver(host, recv)?;
+    let name = super::args::string(cx, a.first(), "setGameTypeString takes a gametype")?;
+    if host.gametype_name(name).is_none() {
+        return Ok(Value::Undefined);
+    }
+    let slot = name_slots(host).1;
+    host.configstrings.set(slot, name);
+    with_hud(host, id, |h| {
+        h.clear_payload();
+        h.elem_type = elem_type::GAME_TYPE;
+        h.value = slot as f32;
     })?;
     Ok(Value::Undefined)
 }
@@ -389,11 +459,27 @@ pub fn move_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Val
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::game::entity::HUD_OWNER_ALL;
     use crate::game::testing::fixture;
     use vcod_gsc::{Host, Target};
+
+    /// `names()` on a player: sorts 901 to 904 are his name, `map`'s, `sd`'s and a value that no
+    /// unknown name replaces.
+    pub(crate) fn name_strings(map: &str) -> String {
+        format!(
+            "next() {{ level.sort++; e = newHudElem(); e.sort = level.sort; return e; }}\n\
+             names() {{\n\
+                 level.sort = 900;\n\
+                 e = next(); e setPlayerNameString(self);\n\
+                 e = next(); e setMapNameString(\"{map}\");\n\
+                 e = next(); e setGameTypeString(\"sd\");\n\
+                 e = next(); e setValue(3);\n\
+                 e setMapNameString(\"mp_none\"); e setGameTypeString(\"none\");\n\
+             }}\n"
+        )
+    }
 
     #[test]
     fn a_new_hud_elem_is_numbered_above_the_gentities() {

@@ -191,9 +191,9 @@ fn serve(
             let mut frames = 0u64;
             let mut buf = vec![0u8; 0x10000];
             while !stop.load(Ordering::Relaxed) {
-                while let Ok((n, from)) = sock.recv_from(&mut buf) {
-                    srv.handle_packet(from, &buf[..n], Instant::now());
-                }
+                vcod_common::net::recv_each(&sock, &mut buf, |d, from| {
+                    srv.handle_packet(from, d, Instant::now());
+                });
                 let owed = start.elapsed().as_millis() as u64 / vcod_server::cod2::FRAME_MS as u64
                     - frames;
                 if owed > 0 {
