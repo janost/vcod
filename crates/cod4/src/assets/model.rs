@@ -8,6 +8,7 @@ use crate::walk::{Follow, Handle, S, W, u16s};
 use crate::zone::{Block, Pointer};
 use anyhow::{Result, ensure};
 use std::io::BufRead;
+use std::sync::Arc;
 
 /// `XModel`, 0xDC.
 #[derive(Clone, Debug, Default)]
@@ -18,17 +19,17 @@ pub struct XModel {
     /// Script string indices, `numBones` of them.
     pub bone_names: Vec<u16>,
     /// `numBones - numRootBones` parent offsets.
-    pub parent_list: Vec<u8>,
+    pub parent_list: Arc<[u8]>,
     /// `XModelQuat` (4 x i16) per non-root bone.
-    pub quats: Vec<u8>,
+    pub quats: Arc<[u8]>,
     /// 16 bytes per non-root bone in the zone; both readers take three floats every 12 bytes.
-    pub trans: Vec<u8>,
-    pub part_classification: Vec<u8>,
+    pub trans: Arc<[u8]>,
+    pub part_classification: Arc<[u8]>,
     /// `DObjAnimMat`, 0x20 per bone.
-    pub base_mat: Vec<u8>,
+    pub base_mat: Arc<[u8]>,
     /// `XBoneInfo`, 0x28 per bone: `bounds[2][3]`, `offset[3]`,
     /// `radiusSquared` (the hit boxes, cod4-player-anims.md 7).
-    pub bone_info: Vec<u8>,
+    pub bone_info: Arc<[u8]>,
     pub surfaces: Vec<XSurface>,
     /// One per surface.
     pub materials: Vec<Option<Id<Material>>>,
@@ -39,7 +40,7 @@ pub struct XModel {
     pub coll_surfs: usize,
     /// The collision surfaces, kept by every walk: a map's static models
     /// take theirs from the common zones' models too.
-    pub coll: Vec<XModelCollSurf>,
+    pub coll: Arc<Vec<XModelCollSurf>>,
     pub contents: i32,
     pub radius: f32,
     pub mins: [f32; 3],
@@ -207,19 +208,19 @@ pub fn xmodel<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
                 num_bones: s.u8(4),
                 num_root_bones: s.u8(5),
                 bone_names,
-                parent_list: parent_list.as_deref().unwrap_or_default().to_vec(),
-                quats: quats.as_deref().unwrap_or_default().to_vec(),
-                trans: trans.as_deref().unwrap_or_default().to_vec(),
-                part_classification: part_classification.as_deref().unwrap_or_default().to_vec(),
-                base_mat: base_mat.as_deref().unwrap_or_default().to_vec(),
-                bone_info: bone_info.as_deref().unwrap_or_default().to_vec(),
+                parent_list: parent_list.unwrap_or_default(),
+                quats: quats.unwrap_or_default(),
+                trans: trans.unwrap_or_default(),
+                part_classification: part_classification.unwrap_or_default(),
+                base_mat: base_mat.unwrap_or_default(),
+                bone_info: bone_info.unwrap_or_default(),
                 surfaces,
                 materials,
                 lods,
                 num_lods: s.u8(196),
                 coll_lod: s.i8(198),
                 coll_surfs,
-                coll,
+                coll: Arc::new(coll),
                 contents: s.i32(160),
                 radius: s.f32(168),
                 mins: s.vec3(172),

@@ -4,6 +4,7 @@
 //! `damage` notify `G_Damage`'s entity arm sends (cod4-combat.md 13).
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::{Quat, Vec3};
 use vcod_cod4::assets::model::XModelCollSurf;
@@ -20,7 +21,7 @@ use crate::game::host::GameHost;
 /// at the base model's tag.
 #[derive(Clone, Debug)]
 pub(crate) struct ModelPart {
-    pub surfs: Rc<Vec<XModelCollSurf>>,
+    pub surfs: Arc<Vec<XModelCollSurf>>,
     pub bones: Rc<Vec<String>>,
     pub hidden: [u32; 4],
     /// The attachment's model and tag, both empty for the base model.
@@ -716,7 +717,7 @@ mod tests {
             ..wall.clone()
         };
         let parts = vec![ModelPart {
-            surfs: Rc::new(vec![wall, back]),
+            surfs: Arc::new(vec![wall, back]),
             bones: Default::default(),
             hidden: [0; 4],
             model: "".into(),

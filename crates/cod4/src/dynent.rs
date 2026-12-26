@@ -129,7 +129,6 @@ pub fn defs(map: &Assets, refs: &[&Assets]) -> Vec<DynDef> {
             .find_map(|z| z.xmodels.iter().find(|x| x.name == name))
     };
     let mut models: HashMap<(String, String), Arc<PhysModel>> = HashMap::new();
-    let mut colls: HashMap<String, Option<Arc<Vec<XModelCollSurf>>>> = HashMap::new();
     let mut out = Vec::new();
     for d in &clip.dyn_ents[0] {
         let f = |o: usize| f32::from_le_bytes(d.raw[o..o + 4].try_into().unwrap());
@@ -154,17 +153,13 @@ pub fn defs(map: &Assets, refs: &[&Assets]) -> Vec<DynDef> {
                     .clone(),
             )
         });
-        let coll = colls
-            .entry(name.clone())
-            .or_insert_with(|| (x.coll_lod >= 0).then(|| Arc::new(x.coll.clone())))
-            .clone();
         out.push(DynDef {
             kind: u(0),
             model: name,
             rot: Quat::from_xyzw(f(4), f(8), f(12), f(16)),
             origin: Vec3::new(f(20), f(24), f(28)),
             radius: x.radius,
-            coll,
+            coll: (x.coll_lod >= 0).then(|| x.coll.clone()),
             destroy_fx: d.destroy_fx.map(|i| map.fx[i.index()].name.clone()),
             health: u(0x34) as i32,
             contents: u(0x5c),

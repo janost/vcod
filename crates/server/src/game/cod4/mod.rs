@@ -210,7 +210,7 @@ pub struct Cod4Zones {
     /// Each xmodel's collision surfaces (`collSurfs`, model space at the
     /// bind pose) by lowercased name, for models whose `collLod` is not
     /// negative: what `DObjGeomTraceline` traces on a vehicle.
-    pub model_coll: HashMap<String, Rc<Vec<vcod_cod4::assets::model::XModelCollSurf>>>,
+    pub model_coll: HashMap<String, Arc<Vec<vcod_cod4::assets::model::XModelCollSurf>>>,
     /// Every xanim's length and notetracks, by lowercased name
     /// (`getAnimLength`, `animHasNotetrack`, `getNotetrackTimes`).
     pub anim_clips: HashMap<String, Rc<AnimClip>>,
@@ -320,7 +320,7 @@ impl Cod4Zones {
                 if x.coll_lod >= 0 && !x.coll.is_empty() {
                     model_coll
                         .entry(x.name.to_ascii_lowercase())
-                        .or_insert_with(|| Rc::new(x.coll.clone()));
+                        .or_insert_with(|| x.coll.clone());
                 }
             }
         }
@@ -646,7 +646,7 @@ pub struct Cod4HostState {
     pub corpse_anims: HashMap<u32, u32>,
     pub model_tags: HashMap<String, Rc<ModelTags>>,
     pub model_rigs: HashMap<String, Rc<ModelRig>>,
-    pub model_coll: HashMap<String, Rc<Vec<vcod_cod4::assets::model::XModelCollSurf>>>,
+    pub model_coll: HashMap<String, Arc<Vec<vcod_cod4::assets::model::XModelCollSurf>>>,
     /// `level.teamHasRadar` by team (none, axis, allies).
     pub team_radar: [bool; 3],
     /// `detonate`'s grenades, each with its new parent (`Some(None)` the

@@ -931,7 +931,6 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
             leaf: leaf_at(&m[28..]),
         })
         .collect();
-    let mut surfs_by_model: Vec<Option<Arc<Vec<XModelCollSurf>>>> = vec![None; a.xmodels.len()];
     let static_models = c
         .static_models
         .iter()
@@ -946,9 +945,6 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
             {
                 x = r;
             }
-            let surfs = surfs_by_model[id.index()]
-                .get_or_insert_with(|| Arc::new(x.coll.clone()))
-                .clone();
             Ok(StaticModel {
                 origin: vec3_at(b, 8),
                 inv_axis: [vec3_at(b, 20), vec3_at(b, 32), vec3_at(b, 44)],
@@ -956,7 +952,7 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
                 absmax: vec3_at(b, 68),
                 contents: x.contents as u32,
                 no_collision: x.coll_lod < 0,
-                surfs,
+                surfs: x.coll.clone(),
             })
         })
         .collect::<Result<Vec<_>>>()?;
