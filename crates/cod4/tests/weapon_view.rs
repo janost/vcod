@@ -12,14 +12,14 @@ use vcod_cod4::materials::compile;
 use vcod_cod4::state::{AlphaTest, Cull, DepthTest, Factor};
 use vcod_cod4::techset::Family;
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 use vcod_common::material::{AlphaFunc, BlendFactor, Cull as MatCull};
 
 fn common_mp() -> Option<Assets> {
     let install = cod4_install()?;
     let z = Zone::open_path(&install.zone("english", "common_mp")).unwrap();
-    Some(walk(z, WalkOptions { keep_bulk: true }).unwrap().assets)
+    Some(walk(z, Keep::All).unwrap().assets)
 }
 
 fn gun<'a>(a: &'a Assets, weapon: &str) -> (&'a XModel, Vec<String>) {
@@ -247,7 +247,7 @@ fn weapon_and_effect_materials_premultiply_as_their_shaders() {
     // The sets `common_mp` holds as stubs (`effect_nofog`).
     let install = cod4_install().unwrap();
     let z = Zone::open_path(&install.zone("english", "code_post_gfx_mp")).unwrap();
-    let post = walk(z, WalkOptions { keep_bulk: true }).unwrap().assets;
+    let post = walk(z, Keep::All).unwrap().assets;
     let mut ids = Vec::new();
     for x in weapon_models(&a).values() {
         ids.extend(x.materials.iter().flatten().copied());
@@ -310,7 +310,7 @@ fn a_destructible_sedans_parts_keep_one_glass_pair() {
         return;
     };
     let z = Zone::open_path(&install.zone("english", "mp_crash")).unwrap();
-    let a = walk(z, WalkOptions { keep_bulk: true }).unwrap().assets;
+    let a = walk(z, Keep::All).unwrap().assets;
     let x = a
         .xmodels
         .iter()

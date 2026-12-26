@@ -14,7 +14,7 @@ use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
 use crate::sound::SoundSet;
-use crate::walk::walk_zones;
+use crate::walk::{Keep, walk_zones};
 use crate::weapon_file::TextWeapon;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -809,7 +809,8 @@ impl HudAssets {
         let zones: Vec<&str> = FRONT_ZONES.into_iter().chain(mod_zone).collect();
         let sounds = |name: &str| name == "mod" || FRONT_SOUND_ZONES.contains(&name);
         let (mut out, mut set) = (HudAssets::default(), SoundSet::default());
-        for (name, assets) in zones.iter().zip(walk_zones(install, &zones, sounds)?) {
+        let keep = |name: &str| if sounds(name) { Keep::All } else { Keep::None };
+        for (name, assets) in zones.iter().zip(walk_zones(install, &zones, keep)?) {
             out.add(&assets);
             if sounds(name) {
                 set.add(&assets);
@@ -826,7 +827,7 @@ impl HudAssets {
     ) -> Result<HudAssets> {
         let zones: Vec<&str> = zones.into_iter().collect();
         let mut out = HudAssets::default();
-        for assets in walk_zones(install, &zones, |_| false)? {
+        for assets in walk_zones(install, &zones, |_| Keep::None)? {
             out.add(&assets);
         }
         Ok(out)

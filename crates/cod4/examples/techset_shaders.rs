@@ -10,7 +10,7 @@
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 
 fn main() -> Result<()> {
@@ -22,7 +22,7 @@ fn main() -> Result<()> {
     });
     let install = cod4_install().context("COD4_DIR is not a CoD4 install")?;
     let zone = Zone::open_path(&install.zone("english", &map))?;
-    let a = walk(zone, WalkOptions { keep_bulk: true })?.assets;
+    let a = walk(zone, Keep::All)?.assets;
     if want == "list" {
         for t in &a.techsets {
             println!("{}", t.name);

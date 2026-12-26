@@ -466,7 +466,7 @@ fault counts, ours). `VCOD_HEAP_TRIM=0` turns it off.
 ### 34.7 The zone cache
 
 `zone_cache::ZoneCache` keeps the walk of each zone under the file's path,
-length, modification time and bulk flag, and between loads holds one
+length, modification time and `Keep`, and between loads holds one
 level's zones. A map change reuses the stock zones' walks, a map loaded
 again its own too. It costs 200 to 265 MB of resident set and takes 0.7 to
 1.0 s off a map change on a slow box. VERIFIED (live runs, ours). The

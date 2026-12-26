@@ -1,7 +1,7 @@
 //! Sound aliases, falloff curves and loaded (in-zone) sounds.
 
 use super::{Id, asset, push};
-use crate::walk::{Follow, Handle, S, W};
+use crate::walk::{Follow, Handle, Keep, S, W};
 use crate::zone::{Block, Pointer};
 use anyhow::Result;
 use std::io::BufRead;
@@ -191,7 +191,7 @@ pub struct LoadedSound {
     pub samples: u32,
     pub block_size: u32,
     pub data_len: u32,
-    /// The sample data, under [`crate::walk::WalkOptions::keep_bulk`].
+    /// The sample data, under [`crate::walk::Keep::All`].
     pub data: Option<Arc<Vec<u8>>>,
 }
 
@@ -217,7 +217,7 @@ pub fn loaded_sound<R: BufRead>(
                 if p == Pointer::InlineShared {
                     w.alias_slot()?;
                 }
-                w.bulk(1, data_len as usize)?.map(Arc::new)
+                w.bulk(Keep::All, 1, data_len as usize)?.map(Arc::new)
             }
         };
         w.pop()?;
