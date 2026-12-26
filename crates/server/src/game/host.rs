@@ -1254,7 +1254,7 @@ impl GameHost {
     /// Sets what `id` links with, then links it: a spawn function's
     /// `r.contents` write followed by its `trap_LinkEntity`.
     pub fn link_shaped(&mut self, cx: &mut Cx, id: EntId, shape: crate::game::entity::LinkShape) {
-        if let Some(e) = self.ents.get_mut(id) {
+        if let Some(e) = self.ents.get_mut_quiet(id) {
             e.link = Some(shape);
         }
         self.link_entity(cx, id);
@@ -2495,7 +2495,7 @@ impl GameHost {
     /// (protocol doc, "The static fields").
     pub fn free_ground_refs(&mut self, num: u32) {
         let num = num as i32;
-        for e in self.ents.iter_inuse_mut() {
+        for e in self.ents.iter_inuse_quiet() {
             if e.ground == num {
                 e.ground = ENTITYNUM_NONE;
             }

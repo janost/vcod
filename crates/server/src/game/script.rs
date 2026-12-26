@@ -224,7 +224,7 @@ impl ScriptRuntime {
     /// (coduo_lnxded 0x8096d53, 1.5b 0x8095dc6), which is what
     /// `SV_inSnapshot` reads until then ([`Self::in_snapshot_broadcast`]).
     pub fn expire_broadcast_times(&mut self, now: i32) {
-        for e in self.host.ents.iter_inuse_mut() {
+        for e in self.host.ents.iter_inuse_quiet() {
             if e.broadcast_time > 0 && e.broadcast_time.wrapping_sub(now) < 0 {
                 e.broadcast_time = 0;
             }

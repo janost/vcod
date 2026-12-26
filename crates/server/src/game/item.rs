@@ -399,7 +399,7 @@ pub fn run_item(host: &mut GameHost, cx: &mut Cx, id: EntId, now_ms: i32) -> boo
         };
         let respawn = due(ThinkFn::RespawnItem);
         let finish = due(ThinkFn::FinishSpawningItem);
-        if let Some(e) = host.ents.get_mut(id) {
+        if let Some(e) = host.ents.get_mut_quiet(id) {
             if respawn || finish {
                 // `G_RunThink` clears the think before it runs it.
                 e.think = None;
@@ -1163,7 +1163,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     );
     write_back(host, slot, &before, &inv);
     let _ = host.set_field(cx, id, count_atom, Value::Int(counts.count));
-    if let Some(i) = host.ents.get_mut(id).and_then(|e| e.item.as_mut()) {
+    if let Some(i) = host.ents.get_mut_quiet(id).and_then(|e| e.item.as_mut()) {
         i.clip = counts.clip;
     }
     if let Some(line) = out.log {

@@ -358,9 +358,9 @@ pub struct ObjectTable {
     reuse_after_ms: Option<i32>,
     /// `level.time` as the allocator sees it, for `reuse_after_ms`.
     clock_ms: i32,
-    /// Bumped by every mutable reach into an entity slot `iter_inuse` walks: a cache over those
-    /// slots is current while this reads what it was built on (`GameHost::placed_script_models`,
-    /// `GameHost::ent_arrays`).
+    /// Bumped by every spawn, free and [`Self::get_mut`] of a slot `iter_inuse` walks: a cache over
+    /// those slots' `engine` fields is current while this reads what it was built on
+    /// (`GameHost::placed_script_models`, `GameHost::ent_arrays`).
     edits: u64,
     /// Per engine slot, the writes to that slot alone ([`Self::get_mut_slot`]).
     slot_edits: Vec<u64>,
@@ -390,8 +390,8 @@ impl ObjectTable {
         }
     }
 
-    /// [`Self::edits`]' count: unchanged means no slot was spawned, freed
-    /// or handed out mutably since the last read.
+    /// Unchanged means that no slot was spawned, freed or handed out by [`Self::get_mut`] since the
+    /// last read.
     pub fn edits(&self) -> u64 {
         self.edits
     }
@@ -653,7 +653,7 @@ impl ObjectTable {
     /// Arms `id`'s think. `at_ms` is on the same clock `run_thinks` reads
     /// (`GameHost::level_time_ms`).
     pub fn schedule(&mut self, id: EntId, think: ThinkFn, at_ms: i32) {
-        if let Some(e) = self.get_mut(id) {
+        if let Some(e) = self.get_mut_quiet(id) {
             e.think = Some(think);
             e.nextthink = at_ms;
         }
@@ -662,7 +662,7 @@ impl ObjectTable {
     /// Takes an armed `ThinkFn::Free` off `id`, returning when it was due:
     /// a missile runs it in its own pool (`Missiles::schedule_free`).
     pub fn take_free_think(&mut self, id: EntId) -> Option<i32> {
-        let e = self.get_mut(id)?;
+        let e = self.get_mut_quiet(id)?;
         if e.think != Some(ThinkFn::Free) || e.nextthink <= 0 {
             return None;
         }
@@ -685,14 +685,13 @@ impl ObjectTable {
     /// the host has to run. An [`ThinkFn::item_pass`] think is left armed for the item pass.
     #[must_use]
     pub fn run_think(&mut self, id: EntId, now_ms: i32) -> Option<ThinkFn> {
-        // Retail's `nextthink` of 0 is "no think", not "due now". An entity
-        // with none due is not reached mutably, so `edits` holds.
+        // Retail's `nextthink` of 0 is "no think", not "due now".
         let e = self.get(id)?;
         e.think.filter(|t| !t.item_pass())?;
         if e.nextthink == 0 || e.nextthink > now_ms {
             return None;
         }
-        let e = self.get_mut(id)?;
+        let e = self.get_mut_quiet(id)?;
         let think = e.think.filter(|t| !t.item_pass())?;
         e.think = None;
         e.nextthink = 0;
@@ -773,9 +772,8 @@ impl ObjectTable {
         self.get(id).map(|_| id)
     }
 
-    /// [`Self::get_mut`] for a write to what no reader of [`Self::edits`] reads (the client fields,
-    /// the script struct, `apos_base`, the attachments, the loop sound and events). A caller writes
-    /// nothing else through it.
+    /// [`Self::get_mut`] for a write that leaves `engine` alone: a reader of [`Self::edits`] reads
+    /// that and which slots are in use, nothing else.
     pub fn get_mut_quiet(&mut self, id: EntId) -> Option<&mut GEntity> {
         if !self.current(id) || id.0 >= FIRST_HUD_ELEM || id.0 == ENTITYNUM_WORLD {
             return self.get_mut(id);
@@ -827,8 +825,8 @@ impl ObjectTable {
             .filter_map(|(i, e)| e.as_ref().map(|e| (EntId(i as u32, self.ent_gens[i]), e)))
     }
 
-    pub fn iter_inuse_mut(&mut self) -> impl Iterator<Item = &mut GEntity> {
-        self.edits += 1;
+    /// [`Self::iter_inuse`] for the writes of [`Self::get_mut_quiet`].
+    pub fn iter_inuse_quiet(&mut self) -> impl Iterator<Item = &mut GEntity> {
         self.ents.iter_mut().flatten()
     }
 
