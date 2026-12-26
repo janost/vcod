@@ -1433,7 +1433,7 @@ impl Cod4Level {
         };
         let f = |e: &EntityState, k: usize| f32::from_bits(word(e, k));
         self.rt
-            .packet_entities(&super::COD4_HOST_PROTO)
+            .brush_packet_entities(&super::COD4_HOST_PROTO)
             .values()
             .filter_map(super::wire::ent4)
             .filter(|e| word(e, 0) == 0xff_ffff && word(e, 1) & 1 == 0 && word(e, 2) != 0)
