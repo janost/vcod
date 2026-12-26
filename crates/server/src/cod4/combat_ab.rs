@@ -713,7 +713,7 @@ fn the_corpse_drifts_on_its_death_anim_as_on_retail() {
 }
 
 /// `killCamEntity`, 1023 for the stock -1 of a rifle kill (0x80a4a9b,
-/// cod4-combat.md 7).
+/// cod4-combat.md 7). The followed shooter's death sends the watcher the scoreboard (0x80b1cc0).
 #[test]
 fn a_killcam_entity_rides_the_killcam_playerstate() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -721,7 +721,16 @@ fn a_killcam_entity_rides_the_killcam_playerstate() {
     };
     let rt = side(&kill("target"));
     let cs0 = latin1(rt.gs.configstring(0));
-    let mut hook = |sv: &mut Cod4Server, _: &mut [Probe], svs: i32| {
+    let boards = |probe: &Probe| {
+        let sent = side(&probe.lines).commands;
+        sent.iter().filter(|(_, c)| c.starts_with("b ")).count()
+    };
+    let mut before = None;
+    let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
+        if svs >= 50_700 && before.is_none() {
+            before = Some(boards(&probes[0]));
+            probes[1].command("mr {sid} 8 spectator");
+        }
         if svs >= 50_500 {
             let level = sv.game.level.as_mut().unwrap();
             level
@@ -747,4 +756,5 @@ fn a_killcam_entity_rides_the_killcam_playerstate() {
             .filter(|f| f.server_time.raw() > 48_000 && f.ps.get("clientNum") == Some(1))
             .all(|f| f.ps.get("killCamEntity") == Some(1023))
     );
+    assert_eq!(boards(&probes[0]), before.unwrap() + 1);
 }
