@@ -120,8 +120,9 @@ pub fn classify(name: &str) -> TechClass {
                     c.sun_shadow = true;
                     continue;
                 }
-                // `mc_l_sm_skin_*`: the view hands' skin, lit as the rest.
-                if t == "skin" {
+                // The view hands' skin, and treads whose texture moves: both
+                // lit as the plain sets (cod4-world.md 4).
+                if t == "skin" || t == "scroll" {
                     continue;
                 }
                 if t == "flag" {
@@ -270,6 +271,13 @@ mod tests {
         assert_eq!((f.family, f.blend), (Family::Lit, Blend::AlphaTest));
         assert!(f.flag && f.normal_map && f.spec_map && f.sun_shadow);
         assert!(!classify("mc_l_sm_r0c0").flag);
+        for shadow in ["sm", "hsm"] {
+            assert_eq!(
+                classify(&format!("mc_l_{shadow}_scroll_t0c0n0s0")),
+                classify("mc_l_sm_t0c0n0s0"),
+                "{shadow}: a scrolling set is lit as the plain one"
+            );
+        }
         assert_eq!(classify("2d").family, Family::Other);
     }
 }

@@ -13,7 +13,7 @@ use vcod_common::net::events::byte_to_dir;
 
 use crate::cod4_audio::WeaponAv;
 use crate::fx::efx::{self, Effect};
-use crate::fx::sim::{FxSound, FxSystem, SpawnAt, TagBolt, TagPose};
+use crate::fx::sim::{FxSound, FxSystem, FxWorld, SpawnAt, TagBolt, TagPose};
 use crate::play::cod4::{ET_FX, ET_LOOP_FX, Fired, ent_f32, ent_u32, origin_of};
 use crate::play::cod4_players::WeaponTags;
 use vcod_common::asset_source::AssetSource;
@@ -213,6 +213,9 @@ pub fn primitive(
     p.gravity = (-400.0 * g0, -400.0 * g1);
     if d.flags & flags::USE_COLLISION != 0 {
         p.bounce = Some(ends(d.reflection_factor));
+        if d.flags & flags::DIE_ON_TOUCH != 0 {
+            p.flags |= attr::IMPACT_KILLS;
+        }
     }
     if d.flags & flags::RUN_MASK >= flags::RUN_RELATIVE_TO_EFFECT {
         p.flags |= attr::RELATIVE;
@@ -354,7 +357,10 @@ pub fn primitive(
         }
     }
     let named = |n: &Option<String>| n.iter().filter(|s| !s.is_empty()).cloned().collect();
-    p.impact_fx = named(&e.effect_on_impact);
+    // The fx system traces every element that names one.
+    if d.flags & flags::USE_COLLISION != 0 {
+        p.impact_fx = named(&e.effect_on_impact);
+    }
     if !p.impact_fx.is_empty() {
         p.flags |= attr::IMPACT_FX;
     }
@@ -1391,6 +1397,18 @@ const PENETRATION_MIN_FX_DIST: f32 = 30.0;
 /// exit effect into it).
 const SURF_NOPENETRATE: u32 = 0x100;
 const SURF_SKY: u32 = 0x4;
+
+/// `CM_Trace` on model 0 under the mask of 0x4a4301, as a point (cod4-effects.md 2.1).
+impl FxWorld for vcod_cod4::collision::ClipMap {
+    fn fx_trace(&self, start: Vec3, end: Vec3) -> vcod_common::collision::Trace {
+        let t = self.trace_client(start, end, Vec3::ZERO, Vec3::ZERO, 0x811);
+        let mut out = vcod_common::collision::Trace::clear(start.lerp(end, t.fraction));
+        out.fraction = t.fraction;
+        out.normal = t.normal;
+        (out.startsolid, out.allsolid) = (t.startsolid, t.allsolid);
+        out
+    }
+}
 
 /// What a client-side round meets under 0x2806831. A player is its packed `solid` box, never his
 /// hit boxes: `CG_LocationalTraceDObj` (iw3mp.exe 0x459250) hands a DObj only to an entity with no
@@ -2470,6 +2488,61 @@ mod tests {
         }
         println!("{emits} dust plays");
         assert!(emits > 0, "the chunks emitted nothing");
+    }
+
+    /// One stock element a row, 20 units over mp_crash's ground (0x4a42e0, cod4-effects.md 2.1).
+    #[test]
+    fn only_a_colliding_element_that_dies_on_touch_ends_at_the_floor() {
+        let Some((_, a)) = common_fx() else {
+            return;
+        };
+        let world = crate::play::cod4::live::crash_world().unwrap();
+        let sky = Vec3::new(0.0, 0.0, 1000.0);
+        let floor = world.clip.fx_trace(sky, sky - Vec3::Z * 4000.0).endpos.z;
+        for (name, index, flags, ends, falls_through) in [
+            ("explosions/small_vehicle_explosion", 0, 0x300, true, false),
+            ("impacts/small_gravel", 1, 0x100, false, false),
+            ("explosions/grenadeexp_concrete_1", 7, 0x200, false, true),
+            // It names an impact effect all the same.
+            ("shellejects/pistol_view_blurred02", 1, 0x200, false, true),
+        ] {
+            let def = a.fx.iter().find(|f| f.name == name).unwrap();
+            let (role, e) = roles(def).nth(index).unwrap();
+            let d = ElemDef::of(e);
+            assert_eq!(d.flags & 0x300, flags, "{name}");
+            let Converted::Primitive(p, grid) = primitive(&a, def, role, &d, index, Looping::Each)
+            else {
+                panic!("{name} not converted");
+            };
+            let effect = Effect {
+                emitters: vec![emitter(&a, *p, grid, &d, e)],
+            };
+            let mut fx = FxSystem::new();
+            let at = SpawnAt::Directed {
+                pos: Vec3::new(sky.x, sky.y, floor + 20.0),
+                dir: Vec3::Z,
+            };
+            fx.spawn_effect_for_test(effect, at, 0.0);
+            let (mut lowest, mut last) = (f32::MAX, 0);
+            for i in 1..=69 {
+                let now = f64::from(i) / 60.0;
+                fx.step(1.0 / 60.0, now, Some(&*world.clip));
+                last = fx.counts().0;
+                let quads = fx.build_quads(sky, Vec3::X, Vec3::Y, now);
+                let sprites = quads.iter().map(|q| (q.verts[0][2] + q.verts[2][2]) / 2.0);
+                let models = fx.models(now);
+                let z = sprites.chain(models.iter().map(|m| m.origin.z));
+                lowest = z.fold(lowest, f32::min);
+            }
+            println!("{name}: {last} left, lowest {}", lowest - floor);
+            assert_eq!(last == 0, ends, "{name}: ended");
+            assert_eq!(lowest < floor - 5.0, falls_through, "{name}: fell through");
+            let impact = fx
+                .pending_chains()
+                .iter()
+                .any(|c| **c == key("fire/firelp_small_pm_spawner"));
+            assert_eq!(impact, ends, "{name}: impact effect");
+        }
     }
 
     /// `smoke/smoke_geotrail_rpg` (cod4-effects.md 16): `splitDist` 100, `repeatDist` 128, over two
