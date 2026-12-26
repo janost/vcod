@@ -5577,7 +5577,7 @@ mod tests {
             c.session.as_mut().unwrap().name_map(map);
         };
         let joined = play::cod2::Cod2Session::joined_on("mp_x");
-        app.enter_cod2(joined).unwrap();
+        app.enter_cod2(Box::new(joined)).unwrap();
         assert!(app.joining() && !app.session.live());
         loads_once_announced(&mut app, "mp_x");
         next_map(&mut app, "mp_y");

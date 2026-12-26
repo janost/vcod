@@ -209,10 +209,10 @@ impl Connecting {
     }
 
     /// `None` while the connect runs.
-    pub fn poll(&self) -> Option<anyhow::Result<Cod2Session>> {
+    pub fn poll(&self) -> Option<anyhow::Result<Box<Cod2Session>>> {
         let mut slot = self.handoff.lock().ok()?;
         match std::mem::replace(&mut *slot, Handoff::Running) {
-            Handoff::Done(r) => Some(r.map(|s| *s)),
+            Handoff::Done(r) => Some(r),
             _ if self.job.is_finished() => Some(Err(anyhow::anyhow!("the connect thread ended"))),
             _ => None,
         }

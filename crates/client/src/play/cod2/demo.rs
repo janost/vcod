@@ -17,8 +17,8 @@ pub(super) struct DemoPlay {
 
 impl Cod2Session {
     /// `CL_PlayDemo_f` (Mac 0x14c288): a session over the file's bytes, read up to its gamestate.
-    pub fn play_demo(data: Vec<u8>, timedemo: bool) -> anyhow::Result<Self> {
-        let mut s = Cod2Session::new(None, Client::new(0, 0));
+    pub fn play_demo(data: Vec<u8>, timedemo: bool) -> anyhow::Result<Box<Self>> {
+        let mut s = Box::new(Cod2Session::new(None, Client::new(0, 0)));
         s.demo = Some(Box::new(DemoPlay {
             reader: vcod_cod2::net::demo::reader(data),
             clock: crate::play::demos::DemoTime::new(timedemo),
