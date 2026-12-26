@@ -414,7 +414,7 @@ fn team_order(players: &[usize; 4], own: u32) -> Vec<u32> {
 }
 
 /// The `g_TeamIcon_*` and team name dvars' suffix (`CG_TeamColor`).
-fn team_suffix(team: u32) -> &'static str {
+pub(crate) fn team_suffix(team: u32) -> &'static str {
     ["Free", "Axis", "Allies", "Spectator"][team.min(3) as usize]
 }
 

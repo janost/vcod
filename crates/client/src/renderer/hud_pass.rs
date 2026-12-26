@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::renderer::gpu_util;
+use std::collections::BTreeSet;
 
 /// Debug-HUD glyph budget per frame; lines past it are cut.
 pub(super) const MAX_HUD_GLYPHS: usize = 1024;
@@ -81,6 +82,22 @@ impl Renderer {
     /// resolve lazily by name; an unresolvable one warns once and is cached
     /// as `None`.
     pub fn set_hud_quads(&mut self, fs: &dyn AssetSource, quads: Vec<HudQuad>) {
+        let (up, pass, cap_warned) = self.hud_upload();
+        up.upload(pass, fs, &quads, cap_warned);
+    }
+
+    /// Uploads the images of `names`, each as a quad's `texture` spells it, before a frame draws
+    /// them. A name with no image is left to the quad that asks for it.
+    pub fn prewarm_hud(&mut self, fs: &dyn AssetSource, names: &BTreeSet<String>) {
+        let (up, pass, _) = self.hud_upload();
+        for name in names {
+            if up.has_image(fs, name) {
+                up.texture(pass, fs, name);
+            }
+        }
+    }
+
+    fn hud_upload(&mut self) -> (HudUpload<'_>, &mut HudPass, &mut bool) {
         let up = HudUpload {
             device: &self.device,
             queue: &self.queue,
@@ -92,12 +109,7 @@ impl Renderer {
             identity_light: self.identity_light,
             size: (self.config.width as f32, self.config.height as f32),
         };
-        up.upload(
-            &mut self.hud_pass,
-            fs,
-            &quads,
-            &mut self.hud_quad_cap_warned,
-        );
+        (up, &mut self.hud_pass, &mut self.hud_quad_cap_warned)
     }
 
     /// Images the HUD pass holds, loaded or not found.
@@ -274,6 +286,41 @@ pub(super) struct HudUpload<'a> {
 }
 
 impl HudUpload<'_> {
+    fn has_image(&self, fs: &dyn AssetSource, key: &str) -> bool {
+        hud_texture_path(key, self.image_map, fs) != HudTex::Missing
+            || cod2_hud_image(fs, self.lib, key).is_some()
+    }
+
+    /// `key`'s texture out of `pass`'s cache, read and uploaded into it on the first ask.
+    fn texture<'p>(
+        &self,
+        pass: &'p mut HudPass,
+        fs: &dyn AssetSource,
+        key: &str,
+    ) -> Option<&'p HudTexture> {
+        if !pass.textures.contains_key(key) {
+            // A default-if-missing quad that resolves draws as its own name.
+            let name = default_shader_fallback(key).unwrap_or(key);
+            let how = hud_image(name, self.lib.get(name), &pass.mip_names);
+            let tex = resolve_hud_texture(
+                self.device,
+                self.queue,
+                &pass.texture_layout,
+                self.samplers,
+                fs,
+                self.image_map,
+                cod2_hud_image(fs, self.lib, name),
+                key,
+                how,
+                self.textures.world_picmip(!how.picmip),
+                self.image_gamma,
+                self.textures.store(),
+            );
+            pass.textures.insert(key.to_string(), tex);
+        }
+        pass.textures.get(key)?.as_ref()
+    }
+
     /// Resolves each quad's texture into `pass`'s cache, writes the vertex
     /// buffer and the draw runs. Past [`MAX_HUD_QUADS`] the rest are dropped
     /// with one warning, `cap_warned` keeping it.
@@ -311,30 +358,8 @@ impl HudUpload<'_> {
             let (default, scale) = match last {
                 Some((t, default, scale)) if t == quad.texture => (default, scale),
                 _ => {
-                    // A default-if-missing quad that resolves draws as its own name.
+                    let default = self.texture(pass, fs, key).is_some_and(|t| t.default);
                     let name = default_shader_fallback(key).unwrap_or(key);
-                    if !pass.textures.contains_key(key) {
-                        let how = hud_image(name, self.lib.get(name), &pass.mip_names);
-                        let tex = resolve_hud_texture(
-                            self.device,
-                            self.queue,
-                            &pass.texture_layout,
-                            self.samplers,
-                            fs,
-                            self.image_map,
-                            cod2_hud_image(fs, self.lib, name),
-                            key,
-                            how,
-                            self.textures.world_picmip(!how.picmip),
-                            self.image_gamma,
-                            self.textures.store(),
-                        );
-                        pass.textures.insert(key.to_string(), tex);
-                    }
-                    let default = matches!(
-                        pass.textures.get(key),
-                        Some(Some(t)) if t.default
-                    );
                     let scale = colour_scale(self.lib.get(name), self.identity_light);
                     last = Some((quad.texture.as_str(), default, scale));
                     (default, scale)
@@ -630,17 +655,7 @@ pub(super) fn hud_mip_names(weapons: &[Option<vcod_common::weapon::WeaponDef>]) 
     ];
     let mut names: HashSet<String> = GRAPHICS.iter().map(|n| n.to_string()).collect();
     for def in weapons.iter().flatten() {
-        for icon in [
-            &def.hud_icon,
-            &def.kill_icon,
-            &def.mode_icon,
-            &def.ammo_icon,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            names.insert(hud_image_key(icon));
-        }
+        names.extend(hud::weapon_icons(def).map(|icon| hud_image_key(icon)));
     }
     names
 }

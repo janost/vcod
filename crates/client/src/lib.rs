@@ -5,6 +5,7 @@ mod audio;
 mod blob_shadow;
 mod bloom;
 mod camera;
+mod clipboard;
 mod clock_probe;
 mod cod2_client;
 mod cod2_front;
@@ -1832,6 +1833,7 @@ fn prewarm_level(
     }
     laps.lap("effect models");
     sprites.insert(fx::sim::TRACER_SHADER.to_string());
+    sprites.extend(head_icon::level_shaders(p, net.configstrings()));
     // The blob shadows and the coronas draw through the mark pass.
     marks.insert(blob_shadow::SHADOW_SHADER.to_string());
     marks.insert(corona::SHADER.to_string());
@@ -1848,6 +1850,26 @@ fn prewarm_level(
         sprites.len(),
         t0.elapsed().as_secs_f64() * 1000.0
     );
+}
+
+/// After [`cgame_init`], which sets the cvars that name the scoreboard's banners.
+fn prewarm_hud(
+    hud: Option<&hud::Hud>,
+    r: &mut Renderer,
+    fs: &Pk3Fs,
+    net: &net::NetClient<net::UdpTransport>,
+    phase: &Phase,
+    cvar: &dyn Fn(&str) -> Option<String>,
+) {
+    let t0 = Instant::now();
+    if let (Some(hud), Phase::Live(live)) = (hud, phase) {
+        let cs = net.configstrings();
+        r.prewarm_hud(
+            fs,
+            &hud.level_images(net.protocol(), cs, &live.weapons, cvar),
+        );
+    }
+    vcod_common::laps::span(t0, || "hud images".into());
 }
 
 /// At the map load and on each configstring 8 change; rigs already cached cost a lookup.
@@ -2737,6 +2759,14 @@ impl App {
         true
     }
 
+    /// Whether keys type into a field: the console's, a menu's or the chat's.
+    fn typing(&self) -> bool {
+        self.console_active()
+            || self.menu_active() && self.ui.editing()
+            || self.hud.as_ref().is_some_and(|h| h.chat_field.is_some())
+            || self.session.typing()
+    }
+
     /// Keys, mouse buttons and the wheel go through the binds: in a game or demo, and in the
     /// offline modes (`offline_binds`).
     fn plays_binds(&self) -> bool {
@@ -3354,11 +3384,20 @@ impl App {
                 Effect::SaveConfig => self.config.mark(),
                 Effect::Exec { file, origin } => self.exec_file(event_loop, &file, origin),
                 // after the exec'd file, ahead of what was queued behind it
-                Effect::Then { rest, origin } => {
-                    for e in self.shell.execute_as(&rest, origin).into_iter().rev() {
+                Effect::Then(rest) => {
+                    for e in self.shell.resume(rest).into_iter().rev() {
                         queue.push_front(e);
                     }
                 }
+                Effect::Wait { frames, rest } => {
+                    for e in self.shell.hold(frames, rest).into_iter().rev() {
+                        queue.push_front(e);
+                    }
+                }
+                Effect::WriteConfig(name) => match self.config.write_copy(&self.shell, &name) {
+                    Ok(file) => console::log::print(&format!("Writing {file}.")),
+                    Err(why) => self.tell_player(why),
+                },
                 // CoD2's; a CoD1 client has no such command.
                 Effect::OpenScriptMenu { .. } => {}
                 // cgame 0x300140e0: only with the client's own view (`pm_flags` 0x40000) and
@@ -3620,18 +3659,6 @@ impl App {
     /// Off the paks (`default_mp.cfg` lives in `localized_english_pak0.pk3`) or else beside the
     /// config. A file that execs itself stops at a fixed depth.
     fn exec_file(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        file: &str,
-        origin: console::shell::Origin,
-    ) {
-        self.exec_nested(event_loop, file, origin);
-        if self.exec_depth == 0 {
-            self.shell.execs_done();
-        }
-    }
-
-    fn exec_nested(
         &mut self,
         event_loop: &ActiveEventLoop,
         file: &str,
@@ -3946,7 +3973,6 @@ impl App {
             self.ui_pending.clear();
             self.key_releases.clear();
             self.exec_depth = 0;
-            self.shell.execs_done();
             self.shot = None;
             self.timedemo = Default::default();
             self.fx = fx::sim::FxSystem::new();
@@ -3992,7 +4018,7 @@ impl App {
         }
         self.leave_cod2();
         self.config.flush(&self.shell);
-        self.shell.forget_server_cvars();
+        self.shell.connection_ended();
         let mut reason = reason.map(|r| self.localized.message(&r));
         // A server Start New Server launched that died says why in its log.
         if let (Some(r), Some(server)) = (&mut reason, &mut self.server_process)
@@ -4281,7 +4307,11 @@ impl App {
         let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
         net.send_reliable(&self.fs.pure_command(feed, net.protocol().pure_dlls));
         if let Err(e) = cgame_init(view, join, &mut self.shell, &self.fs, net, &mut self.config) {
-            self.disconnect(Some(e));
+            return self.disconnect(Some(e));
+        }
+        if let Some(r) = &mut self.renderer {
+            let cvar = |c: &str| join.cvars.get(c, net.configstrings(), &self.shell);
+            prewarm_hud(self.hud.as_ref(), r, &self.fs, net, phase, &cvar);
         }
     }
 
@@ -5402,9 +5432,11 @@ mod tests {
     /// The renderer goes with the game; the main menu says why.
     #[test]
     fn a_panic_in_a_game_ends_the_game_not_the_client() {
+        use console::shell::{Origin, Rest};
         use fatal::inject::{Site, arm, fire};
         let (mut app, server) = app_in_game();
         app.exec_depth = 2;
+        app.shell.hold(1, Rest::new("quit", Origin::Console));
         app.ui_pending
             .push(frontend::UiEffect::Command("quit".into()));
         arm(Site::Frame);
@@ -5413,6 +5445,7 @@ mod tests {
         assert!(!app.game_or_join());
         assert!(app.renderer.is_none(), "rebuilt by `guarded`");
         assert_eq!(app.exec_depth, 0);
+        assert_eq!(app.shell.next_frame(), [], "a `wait` ends with its game");
         assert!(
             !app.ui_pending
                 .iter()

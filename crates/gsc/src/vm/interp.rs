@@ -487,6 +487,18 @@ fn not_of(v: Value, interner: &Interner) -> Result<bool, ErrorKind> {
     }
 }
 
+/// The `(float)` cast.
+fn float_of(v: Value, interner: &Interner) -> Result<f32, ErrorKind> {
+    match v {
+        Value::String(s) | Value::Localized(s) => {
+            let text = interner.resolve(s);
+            string_float(text)
+                .ok_or_else(|| ErrorKind::Custom(format!("cannot cast \"{text}\" to float")))
+        }
+        _ => to_f32(v).ok_or_else(|| no_cast(v, "float")),
+    }
+}
+
 /// The engine's cast of a string to a number (cod_lnxded 1.1d 0x080a3c30, 0x080a3de0, 0x080a3fa0;
 /// coduo_lnxded 0x080aa9a0, 0x080aaae2, 0x080aac34): `strtol` or `strtod`, but a 0 stands only when
 /// the text, past blanks and a sign, starts `0` or `.0` (`# probe_cast_string`).
@@ -1480,21 +1492,7 @@ impl Vm {
                 }
                 Op::CastFloat => {
                     let v = pop!();
-                    let f = match v {
-                        Value::Int(i) => i as f32,
-                        Value::Float(f) => f,
-                        Value::String(s) | Value::Localized(s) => {
-                            let text = self.interner.resolve(s);
-                            match string_float(text) {
-                                Some(f) => f,
-                                None => fail!(ErrorKind::Custom(format!(
-                                    "cannot cast \"{text}\" to float"
-                                ))),
-                            }
-                        }
-                        _ => fail!(no_cast(v, "float")),
-                    };
-                    push!(Value::Float(f));
+                    push!(Value::Float(tri!(float_of(v, &self.interner))));
                 }
                 Op::CastVector => {
                     let v = pop!();
@@ -1502,6 +1500,19 @@ impl Vm {
                         Value::Vector(_) => push!(v),
                         _ => fail!(no_cast(v, "vector")),
                     }
+                }
+                Op::CastBool => {
+                    let v = pop!();
+                    let not = match v {
+                        Value::Int(i) => i == 0,
+                        Value::String(_) | Value::Localized(_)
+                            if self.rules.dialect.cod2_family() =>
+                        {
+                            fail!(no_cast(v, "bool"))
+                        }
+                        _ => tri!(not_of(v, &self.interner)),
+                    };
+                    push!(Value::Int(!not as i32));
                 }
                 Op::Jump(t) => ip = t as usize,
                 Op::JumpIfFalse(t) | Op::JumpIfTrue(t) => {
@@ -1520,8 +1531,13 @@ impl Vm {
                 Op::ReturnUndef => break Exit::Return(Value::Undefined),
                 Op::Wait => {
                     let s = pop!();
-                    let Some(seconds) = to_f32(s) else {
-                        fail!(no_cast(s, "float"));
+                    let seconds = match s {
+                        Value::String(_) | Value::Localized(_)
+                            if self.rules.dialect.cod2_family() =>
+                        {
+                            fail!(no_cast(s, "float"))
+                        }
+                        _ => tri!(float_of(s, &self.interner)),
                     };
                     // Retail's order: a negative wait (NaN included), then one the 24-bit clock
                     // cannot hold (docs/research/cod11-gsc-language.md, "The script clock").

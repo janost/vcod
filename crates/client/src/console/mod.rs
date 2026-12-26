@@ -20,7 +20,7 @@ use vcod_common::pk3::Pk3Fs;
 const SCROLLBACK_LINES: usize = 1024;
 /// Retail's history ring (`& 0x1f`) and field size.
 const HISTORY: usize = 32;
-const FIELD_MAX: usize = 255;
+pub const FIELD_MAX: usize = 255;
 /// Retail's console cell and row, window px at any resolution.
 const CHAR_W: f32 = 8.0;
 const ROW_H: f32 = 16.0;
@@ -38,6 +38,8 @@ pub struct Console {
     lines: VecDeque<String>,
     /// Wrapped rows scrolled back from the newest.
     scroll: usize,
+    /// What the last [`Self::build`] wrapped at.
+    cols: usize,
     /// At most [`FIELD_MAX`] chars, one wire byte each.
     field: String,
     /// In chars of `field`.
@@ -80,6 +82,7 @@ impl Console {
             frac: 0.0,
             lines: VecDeque::new(),
             scroll: 0,
+            cols: columns(0.0),
             field: String::new(),
             cursor: 0,
             history: Vec::new(),
@@ -101,6 +104,10 @@ impl Console {
         for line in text.lines() {
             if self.lines.len() == SCROLLBACK_LINES {
                 self.lines.pop_front();
+            }
+            // The rows on screen stay while the player reads back.
+            if self.scroll > 0 {
+                self.scroll += wrap(line, self.cols).len();
             }
             self.lines.push_back(line.to_string());
         }
@@ -272,7 +279,7 @@ impl Console {
 
     /// The console as HUD quads for a `w` x `h` window, drawn over
     /// everything else. `realtime_ms` blinks the cursor.
-    pub fn build(&self, w: f32, h: f32, realtime_ms: u64) -> Vec<HudQuad> {
+    pub fn build(&mut self, w: f32, h: f32, realtime_ms: u64) -> Vec<HudQuad> {
         let mut out = Vec::new();
         let lines = (self.frac * h).min(h).floor();
         if lines <= 0.0 {
@@ -291,6 +298,9 @@ impl Console {
         if self.font.is_none() {
             return out;
         }
+        self.cols = columns(w);
+        let rows = self.rows();
+        self.scroll = self.scroll.min(rows.len().saturating_sub(1));
         let text = |out: &mut Vec<HudQuad>, s: &str, x: f32, row_y: f32| {
             self.text(out, s, x, row_y);
         };
@@ -303,17 +313,14 @@ impl Console {
             lines - 18.0,
         );
 
-        let cols = ((w.max(640.0) / CHAR_W) as usize).saturating_sub(2).max(1);
-        let rows = self.rows(cols);
         let mut row_y = lines - 48.0;
-        let scroll = self.scroll.min(rows.len().saturating_sub(1));
-        if scroll > 0 {
-            for col in (0..cols).step_by(4) {
+        if self.scroll > 0 {
+            for col in (0..self.cols).step_by(4) {
                 text(&mut out, "^", CHAR_W + col as f32 * CHAR_W, row_y);
             }
             row_y -= ROW_H;
         }
-        for row in rows.iter().rev().skip(scroll) {
+        for row in rows.iter().rev().skip(self.scroll) {
             if row_y < -ROW_H {
                 break;
             }
@@ -390,9 +397,14 @@ impl Console {
     }
 
     /// The scrollback wrapped to `cols`, oldest first.
-    fn rows(&self, cols: usize) -> Vec<String> {
-        self.lines.iter().flat_map(|l| wrap(l, cols)).collect()
+    fn rows(&self) -> Vec<String> {
+        self.lines.iter().flat_map(|l| wrap(l, self.cols)).collect()
     }
+}
+
+/// The characters a row holds in a window `w` px wide.
+fn columns(w: f32) -> usize {
+    (w.max(640.0) / CHAR_W) as usize - 2
 }
 
 /// `RECORDING %s: %ik`, the demo's name and its size so far in whole
@@ -496,12 +508,40 @@ mod tests {
             frac: 0.0,
             lines: VecDeque::new(),
             scroll: 0,
+            cols: columns(0.0),
             field: String::new(),
             cursor: 0,
             history: Vec::new(),
             history_pos: 0,
             font: None,
             game: Game::Cod1,
+        }
+    }
+
+    /// As `cod4_hud::fonts::to_font` builds `consoleFont`, 16 px high.
+    fn font() -> Font {
+        let g = font::Glyph {
+            height: 10,
+            width: 6,
+            top: 10.0,
+            bearing: 1.0,
+            advance: 7.0,
+            image_width: 6,
+            image_height: 12,
+            s: 0.0,
+            t: 0.0,
+            s2: 1.0,
+            t2: 1.0,
+            page: 0,
+        };
+        Font {
+            size: 16,
+            glyphs: vec![g; 256],
+            glyph_scale: 3.0,
+            line_advance: 48.0,
+            max_height: 10,
+            page: "images/p.iwi".into(),
+            pages: vec!["images/p.iwi".into()],
         }
     }
 
@@ -566,6 +606,28 @@ mod tests {
         // The toggle key never types.
         c.key(KeyCode::Backquote, Some("`"), |_| Vec::new());
         assert_eq!(c.field, "bc");
+    }
+
+    /// Whatever program copied it.
+    #[test]
+    fn a_paste_types_one_line_and_submits_nothing() {
+        let long = "x".repeat(1_000_000);
+        for (copied, field) in [
+            ("connect 10.0.0.1:28960\n", "connect 10.0.0.1:28960"),
+            ("say a\r\n/quit\r\n", "say a"),
+            ("\n\nsay a\n", "say a"),
+            ("a\u{1b}[31m\tb\0\u{7f}\u{202e}\u{9b}c", "a[31mbc"),
+            ("\n", ""),
+            (long.as_str(), &long[..FIELD_MAX]),
+        ] {
+            for game in [Game::Cod1, Game::Cod2, Game::Cod4] {
+                let mut c = console();
+                c.game = game;
+                let text = crate::clipboard::first_line(copied, game);
+                let ran = c.key(KeyCode::KeyV, Some(&text), |_| Vec::new());
+                assert_eq!((ran, c.field.as_str()), (None, field), "{game:?}");
+            }
+        }
     }
 
     #[test]
@@ -674,35 +736,42 @@ mod tests {
         assert_eq!(recording_text("x", 5000, false), "RECORDING: 4k");
     }
 
+    #[test]
+    fn the_scroll_position_holds() {
+        let mut c = Console::with_font(Some(font()), Game::Cod1);
+        c.frac = 0.5;
+        for n in 1..=10 {
+            c.print(&"x".repeat(n));
+        }
+        let drawn = |c: &mut Console| -> Vec<_> {
+            let quads = c.build(1280.0, 960.0, 0);
+            quads.iter().map(|q| q.verts).collect()
+        };
+        for _ in 0..100 {
+            c.scroll(true);
+        }
+        let top = drawn(&mut c);
+        c.scroll(false);
+        assert!(drawn(&mut c) != top, "one step down leaves the top");
+        c.scroll(false);
+        let read = drawn(&mut c);
+        // One line that wraps to two rows, and one that is empty.
+        c.print(&"y".repeat(columns(1280.0) + 5));
+        c.print("\n");
+        assert!(drawn(&mut c) == read, "a new line moves nothing");
+        for _ in 0..100 {
+            c.scroll(false);
+        }
+        let newest = drawn(&mut c);
+        c.print("z");
+        assert!(drawn(&mut c) != newest, "the newest rows follow");
+    }
+
     /// The 4:3 grid is 1440 wide, 2.25 px a unit; the text starts from the
     /// window's left edge, not the column's.
     #[test]
     fn the_cod4_recording_line_sits_where_1_7_draws_it() {
-        let g = font::Glyph {
-            height: 10,
-            width: 6,
-            top: 10.0,
-            bearing: 1.0,
-            advance: 7.0,
-            image_width: 6,
-            image_height: 12,
-            s: 0.0,
-            t: 0.0,
-            s2: 1.0,
-            t2: 1.0,
-            page: 0,
-        };
-        // As `cod4_hud::fonts::to_font` builds `consoleFont`, 16 px high.
-        let f = Font {
-            size: 16,
-            glyphs: vec![g; 256],
-            glyph_scale: 3.0,
-            line_advance: 48.0,
-            max_height: 10,
-            page: "images/p.iwi".into(),
-            pages: vec!["images/p.iwi".into()],
-        };
-        let c = Console::with_font(Some(f), Game::Cod4);
+        let c = Console::with_font(Some(font()), Game::Cod4);
         let q = c.recording_line_cod4("RE", 1920.0, 1080.0);
         assert_eq!(q.len(), 2);
         let s = 2.25;

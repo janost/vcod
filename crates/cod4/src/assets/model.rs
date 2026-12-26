@@ -4,7 +4,7 @@ use super::material::{Material, material};
 use super::misc::{PhysPreset, phys_preset};
 use super::world::SharedBulk;
 use super::{Id, asset, push};
-use crate::walk::{Follow, Handle, S, W, u16s};
+use crate::walk::{Follow, Handle, Keep, S, W, u16s};
 use crate::zone::{Block, Pointer};
 use anyhow::{Result, ensure};
 use std::io::BufRead;
@@ -135,12 +135,12 @@ pub fn xmodel<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
         let name = w.xstring(s.ptr(0))?.unwrap_or_default();
         let nb = s.u8(4) as usize;
         let nonroot = nb.saturating_sub(s.u8(5) as usize);
-        let bone_names = w.shared(s.ptr(8), 2, 2 * nb, "bone names", false)?;
-        let parent_list = w.shared(s.ptr(12), 1, nonroot, "parent list", false)?;
-        let quats = w.shared(s.ptr(16), 2, 8 * nonroot, "bone quats", false)?;
-        let trans = w.shared(s.ptr(20), 4, 16 * nonroot, "bone trans", false)?;
-        let part_classification = w.shared(s.ptr(24), 1, nb, "part classes", false)?;
-        let base_mat = w.shared(s.ptr(28), 4, 32 * nb, "base mats", false)?;
+        let bone_names = w.shared(s.ptr(8), 2, 2 * nb, "bone names", Keep::None)?;
+        let parent_list = w.shared(s.ptr(12), 1, nonroot, "parent list", Keep::None)?;
+        let quats = w.shared(s.ptr(16), 2, 8 * nonroot, "bone quats", Keep::None)?;
+        let trans = w.shared(s.ptr(20), 4, 16 * nonroot, "bone trans", Keep::None)?;
+        let part_classification = w.shared(s.ptr(24), 1, nb, "part classes", Keep::None)?;
+        let base_mat = w.shared(s.ptr(28), 4, 32 * nb, "base mats", Keep::None)?;
         let nsurf = s.u8(6) as usize;
         let mut surfaces = Vec::new();
         if w.inline_only(s.ptr(32), 4)? {
@@ -182,7 +182,7 @@ pub fn xmodel<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
                 });
             }
         }
-        let bone_info = w.shared(s.ptr(164), 4, 0x28 * nb, "bone info", false)?;
+        let bone_info = w.shared(s.ptr(164), 4, 0x28 * nb, "bone info", Keep::None)?;
         let phys = phys_preset(w, s.ptr(212), s.slot(212))?;
         let phys_geoms = match w.follow(s.ptr(216), 4)? {
             Follow::Inline => Some(phys_geom_list(w, &name)?),
@@ -237,11 +237,17 @@ fn xsurface<R: BufRead>(w: &mut W<R>, s: &S) -> Result<XSurface> {
     let blend_counts = [s.u16(16), s.u16(18), s.u16(20), s.u16(22)];
     let [c0, c1, c2, c3] = blend_counts.map(usize::from);
     let blend = c0 + 3 * c1 + 5 * c2 + 7 * c3;
-    let verts_blend = w.shared(s.ptr(24), 2, 2 * blend, "verts blend", true)?;
+    let verts_blend = w.shared(s.ptr(24), 2, 2 * blend, "verts blend", Keep::All)?;
     let vert_count = s.u16(2);
     let tri_count = s.u16(4);
     w.push(Block::Vertex);
-    let verts = w.shared(s.ptr(28), 16, 0x20 * vert_count as usize, "verts0", true)?;
+    let verts = w.shared(
+        s.ptr(28),
+        16,
+        0x20 * vert_count as usize,
+        "verts0",
+        Keep::All,
+    )?;
     w.pop()?;
     let rigid = match w.follow(s.ptr(36), 4)? {
         Follow::Inline => {
@@ -254,7 +260,7 @@ fn xsurface<R: BufRead>(w: &mut W<R>, s: &S) -> Result<XSurface> {
         Follow::Null => Vec::new(),
     };
     w.push(Block::Index);
-    let tris = w.shared(s.ptr(12), 16, 6 * tri_count as usize, "tris", true)?;
+    let tris = w.shared(s.ptr(12), 16, 6 * tri_count as usize, "tris", Keep::All)?;
     w.pop()?;
     Ok(XSurface {
         tile_mode: s.u8(0),
@@ -284,10 +290,10 @@ fn rigid_lists<R: BufRead>(w: &mut W<R>, n: usize) -> Result<Vec<[u16; 4]>> {
             Follow::Inline => {
                 let t = w.load(0x28)?;
                 if w.inline_only(t.ptr(28), 16)? {
-                    w.bulk(16, 0x10 * t.i32(24).max(0) as usize)?;
+                    w.bulk(Keep::All, 16, 0x10 * t.i32(24).max(0) as usize)?;
                 }
                 if w.inline_only(t.ptr(36), 2)? {
-                    w.bulk(2, 2 * t.i32(32).max(0) as usize)?;
+                    w.bulk(Keep::All, 2, 2 * t.i32(32).max(0) as usize)?;
                 }
             }
             Follow::At(_) => w.unresolved("collision tree"),
@@ -373,7 +379,7 @@ fn brush_wrapper<R: BufRead>(w: &mut W<R>) -> Result<(PhysBrush, usize)> {
     );
     // A shared plane array may start inside another brush's.
     let planes: Vec<[f32; 4]> = w
-        .shared(b.ptr(76), 4, 0x14 * sides, "brush planes", false)?
+        .shared(b.ptr(76), 4, 0x14 * sides, "brush planes", Keep::None)?
         .map(|p| {
             let f = |o: usize| crate::walk::f32_at(&p, o);
             (0..sides)

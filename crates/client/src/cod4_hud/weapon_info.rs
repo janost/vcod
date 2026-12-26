@@ -248,7 +248,7 @@ impl Cod4Hud {
 
 /// The clip graphic's pictures by `ammoCounterClip` 1..=5
 /// (`CG_RegisterGraphics`).
-const CLIP_MATERIALS: [&str; 5] = [
+pub(super) const CLIP_MATERIALS: [&str; 5] = [
     "ammo_counter_bullet",
     "ammo_counter_riflebullet",
     "ammo_counter_shotgunshell",
@@ -321,7 +321,7 @@ const OD_TALKER: i32 = 193;
 pub(super) const VOICE_ON: &str = "voice_on";
 pub(super) const VOICE_OFF: &str = "voice_off";
 /// `perk_parabolicIcon`'s default (`iw3mp.exe` 0x6c2000).
-const PARABOLIC_ICON: &str = "specialty_parabolic";
+pub(super) const PARABOLIC_ICON: &str = "specialty_parabolic";
 
 /// `colorLowAmmo` (1, 0.3, 0.3; `iw3mp.exe` rdata 0x6be598).
 const LOW_AMMO_RGB: [f32; 3] = [1.0, 0.3, 0.3];

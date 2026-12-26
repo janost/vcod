@@ -18,7 +18,7 @@ use vcod_cod4::ode::obj::{ObjPreset, impact_aliases, impact_sound_rows};
 use vcod_cod4::ode::phys::{PhysWorld, WorldId};
 use vcod_cod4::ode::world::{BodyId, PhysDvars};
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 
 static FIXTURES: vcod_common::manifest::ManifestPath =
@@ -189,7 +189,7 @@ pub(crate) fn take(file: &str) -> Take {
 
 pub(crate) fn walked(install: &vcod_cod4::install::Install, name: &str) -> Assets {
     let z = Zone::open_path(&install.zone("english", name)).unwrap();
-    walk(z, WalkOptions { keep_bulk: false }).unwrap().assets
+    walk(z, Keep::None).unwrap().assets
 }
 
 /// The startup zones the cgame registers its presets off before the map's.
@@ -599,7 +599,7 @@ impl FxZones {
     fn load(install: &vcod_cod4::install::Install, map_name: &str) -> FxZones {
         let kept = |n: &str| {
             let z = Zone::open_path(&install.zone("english", n)).unwrap();
-            walk(z, WalkOptions { keep_bulk: true }).unwrap().assets
+            walk(z, Keep::All).unwrap().assets
         };
         let startup: Vec<Assets> = STARTUP.iter().map(|n| kept(n)).collect();
         let map = kept(map_name);
@@ -1030,7 +1030,7 @@ fn the_shipment_frag_against_the_port() {
     };
     let startup: Vec<Assets> = STARTUP.iter().map(|n| walked(&install, n)).collect();
     let z = Zone::open_path(&install.zone("english", "mp_shipment")).unwrap();
-    let map = walk(z, WalkOptions { keep_bulk: true }).unwrap().assets;
+    let map = walk(z, Keep::All).unwrap().assets;
     let (_, mw) = vcod_cod4::map::Map::load(&install, "english", "mp_shipment").unwrap();
     let clip = ClipMap::from_assets(&mw.assets).unwrap();
     let refs: Vec<&Assets> = startup.iter().collect();

@@ -30,6 +30,7 @@ vcod-common.workspace = true
 vcod-cod2 = { path = "../cod2" }
 vcod-cod4 = { path = "../cod4" }
 anyhow.workspace = true
+arboard.workspace = true
 bytemuck.workspace = true
 clap.workspace = true
 cpal.workspace = true

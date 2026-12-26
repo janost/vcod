@@ -266,6 +266,9 @@ impl Cod2Client {
             let views = cod2_viewmodel::level_view_models(f.configstrings, cx.fs);
             cx.r.preload_viewmodel(cx.fs, &views);
             laps.lap("view models");
+            let images = self.hud.level_images(f.configstrings, cx.fs);
+            cx.r.prewarm_hud(cx.fs, &images);
+            laps.lap("hud images");
             laps.finish();
         }
         self.draw.draw(&f, cx.fs, cx.r);

@@ -443,6 +443,7 @@ At `developer 1` each case is fatal on 1.1d, UO, CoD2 and CoD4 but for the excep
 - `++` on an unset array element makes the element (`.size` goes up) on UO, 1.5b and CoD2, not on 1.1d and CoD4. 1.1d names it `array index does not exist` at `developer 1`.
 - `1 && undefined` and `0 || undefined` cast the right side too: `cannot cast undefined to bool` at `developer 1`, undefined at `developer 0`.
 - VERIFIED live (a scratch gametype on 1.1d, 1.5b, UO and CoD2): `1 && 5` and `0 || 5` are 1, and the left side that decides stays as it is, `5 || 0` is 5. `0 || "7"` is 1 on the first three and `cannot cast string to bool` on CoD2. `s = "0.5"; wait s;` waits 500 ms on the first three; CoD2 and CoD4 refuse a string (`type string is not a float`).
+- VERIFIED live (a scratch gametype on `cod4_lnxded`, mp_crash): `1 && 5`, `0 || 5` and `1 && 0.5` are 1, `0 || "7"`, `1 && "7"` and `if ("7")` are `cannot cast string to bool`. The left side that decides is cast too: `5 || 0` is 1, where the other four leave 5.
 - `CodeCallback_StartGameType` runs with `level` as `self` on all five.
 - An error in the load's own frames ends CoD2 and CoD4 at `developer 0` too (`Sys_Error: Error during initialization`).
 
@@ -455,7 +456,7 @@ At `developer 1` each case is fatal on 1.1d, UO, CoD2 and CoD4 but for the excep
 
 INFERRED: the Windows 1.5 raises, as its `switch` does (cod11-gsc-object-model.md 9.3.1).
 
-vcod: `VmProfile::errors_return` (1.5 alone) makes the ops of the first group go on without an error at any `developer`; the others, and a builtin's error, stay errors there. `VmProfile::loose_receivers` (CoD2, CoD4) runs a function on an array, with no `self`, or on a freed entity. Not as retail: a failed `++` always makes the element, `&&` and `||` leave their right side as it is, and a `wait` on a string that spells a number fails on 1.1, 1.5 and UO.
+vcod: `VmProfile::errors_return` (1.5 alone) makes the ops of the first group go on without an error at any `developer`; the others, and a builtin's error, stay errors there. `VmProfile::loose_receivers` (CoD2, CoD4) runs a function on an array, with no `self`, or on a freed entity. `&&` and `||` cast as above through `Op::CastBool`; in a condition or under `!` the reader casts, so no op is there. Not as retail: a failed `++` always makes the element, and a string that spells a number passes as a condition on CoD2 and CoD4.
 
 ### 9.2 The map-cycle builtins, and the `sd` connect race
 

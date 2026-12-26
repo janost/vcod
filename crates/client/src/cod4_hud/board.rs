@@ -240,7 +240,7 @@ impl Cod4Hud {
 mod tests {
     use super::*;
 
-    use super::super::tests::{FIXTURES, replay};
+    use super::super::tests::{FIXTURES, not_prewarmed, replay};
 
     /// `Scoreboard_HandleInput`.
     #[test]
@@ -293,6 +293,7 @@ mod tests {
         let mut held = false;
         let mut board: Vec<crate::cod4_scoreboard::Piece> = Vec::new();
         let mut quads = 0;
+        let mut images = None;
         let text =
             std::fs::read_to_string(format!("{FIXTURES}/play-1.7-score-target.txt")).unwrap();
         let mut s = Cod4Session::open_capture(&text).unwrap();
@@ -314,9 +315,10 @@ mod tests {
             if let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) {
                 let sp = ScreenPlacement::new(1280.0, 960.0);
                 board = hud.scoreboard(l, &s, snap, &sp, 1.0, &Shell::new());
-                quads = hud
-                    .build(&s, (1280.0, 960.0), scene.render_time, None, &Shell::new())
-                    .len();
+                let q = hud.build(&s, (1280.0, 960.0), scene.render_time, None, &Shell::new());
+                let images = images.get_or_insert_with(|| hud.level_images(&s, &Shell::new()));
+                assert_eq!(not_prewarmed(images, &q), [""; 0], "read in play");
+                quads = q.len();
             }
         }
         // `b 2 10 0 750 1 10 <ping> 0 0 1 0 0 0 <ping> 1 0 0 0`: the

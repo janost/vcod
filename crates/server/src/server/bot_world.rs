@@ -2217,11 +2217,9 @@ mod tests {
             check("cod2", &facts, &rows);
         }
         if let Some(install) = vcod_cod4::testing::cod4_install() {
-            use vcod_cod4::walk::{WalkOptions, walk_file};
+            use vcod_cod4::walk::{Keep, walk_file};
             let zone = install.zone("english", "common_mp");
-            let assets = walk_file(&zone, WalkOptions { keep_bulk: true })
-                .unwrap()
-                .assets;
+            let assets = walk_file(&zone, Keep::All).unwrap().assets;
             let facts = |name: &str| {
                 let w = assets.weapons.iter().find(|w| w.name == name).unwrap();
                 let d = vcod_cod4::pmove::weapon::WeaponDef::of(w).unwrap();

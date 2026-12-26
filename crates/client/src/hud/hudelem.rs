@@ -429,9 +429,14 @@ fn draw(
         let deg = turn.fract() * 360.0;
         let (hw, hh) = (w / 2.0, h / 2.0);
         let corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
-        let needle = format!("{material}Needle");
+        let needle = clock_needle(material);
         out.push(v.rotated((x + hw, y + hh), corners, deg, color, &needle));
     }
+}
+
+/// The hand a clock element turns over its `material`.
+pub fn clock_needle(material: &str) -> String {
+    format!("{material}Needle")
 }
 
 /// The element's top-left: `x`/`y` after the move tween, less the alignment

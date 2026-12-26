@@ -236,6 +236,20 @@ impl UiFonts {
         })
     }
 
+    /// The atlas images of every font.
+    pub fn pages(&self) -> impl Iterator<Item = &String> {
+        [
+            &self.small,
+            &self.normal,
+            &self.console,
+            &self.big,
+            &self.bold,
+            &self.extra_big,
+        ]
+        .into_iter()
+        .flat_map(|f| &f.pages)
+    }
+
     /// The font the UI module picks for `slot` drawn at retail text `scale`
     /// on a screen `screen_h` pixels tall: the scale is passed as whole
     /// hundredths and read against the screen's height over 480.

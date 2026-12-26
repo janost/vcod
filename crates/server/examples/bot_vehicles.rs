@@ -1,7 +1,7 @@
 //! UO bots and vehicles: per seed one game with `vc_bot_vehicles 0` and one with 1, each printing
 //! the kills and those off a vehicle's guns, the boardings, the bot-ticks seated, the way driven,
 //! the stuck kills, the stalled drivers and the bot-ticks a tank held its fire.
-//! `COD_DIR=<UO install> cargo run --release -p vcod-server --example bot_vehicles [seed...]`,
+//! `COD_DIR=<UO install> cargo run --release -p vcod-server --features testing --example bot_vehicles [seed...]`,
 //! with `MAP` (mp_cassino), `GAMETYPE` (tdm), `BOTS` (6), `TICKS` (3600), `SKILL`
 //! (`vc_bot_skill`), `ON_ONLY=1` (no game with vehicles off), `VEH_LOG=1` (the crush and rocket
 //! lines and each stalled driver) and `NAVCACHE=<dir>`.

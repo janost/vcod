@@ -42,7 +42,8 @@ in the frame that first draws it:
   of the decompile).
 
 vcod does the same once a gamestate (`Cod2Draw::preload`,
-`Cod2Fx::level_effects`, `Renderer::prewarm_marks`, `prewarm_fx`).
+`Cod2Fx::level_effects`, `Renderer::prewarm_marks`, `prewarm_fx`), and
+uploads the HUD's images there (`Cod2Hud::level_images`).
 
 ### 5.3 The resident set
 

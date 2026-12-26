@@ -193,6 +193,16 @@ impl Weap {
     }
 }
 
+/// The weapon file's keys that name a HUD image.
+const WEAPON_IMAGES: [&str; 6] = [
+    "hudIcon",
+    "modeIcon",
+    "killIcon",
+    "reticleCenter",
+    "reticleSide",
+    "adsOverlayShader",
+];
+
 /// Configstring 7's weapons, rebuilt when it changes. Index 0 is none.
 #[derive(Default)]
 struct Weapons {
@@ -1689,6 +1699,19 @@ impl PlayerHud {
                 cx.pic([(w + shift) * -0.5 + x, y, iw, h], al, c, &icon, out);
             }
         }
+    }
+
+    /// Every image of the menu's items and of configstring 7's weapons.
+    pub fn level_images(&mut self, cs: &ConfigStrings, fs: &dyn AssetSource) -> Vec<String> {
+        let items = self.items.of(fs).get_or_insert_with(|| load_items(fs));
+        let mut out: Vec<String> = items.iter().filter_map(|i| i.background.clone()).collect();
+        let weapons = self.weapons.of(fs);
+        weapons.sync(cs, fs);
+        for (_, w) in weapons.all() {
+            let images = WEAPON_IMAGES.into_iter().map(|k| w.s(k));
+            out.extend(images.filter(|m| !m.is_empty()).map(str::to_string));
+        }
+        out
     }
 
     /// `CG_OwnerDraw` 0x56: out to the compass's rim at `cg_hudCompassMaxRange`.

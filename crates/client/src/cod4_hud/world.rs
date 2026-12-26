@@ -13,7 +13,7 @@ use crate::hud::cod2elem::ScreenPlacement;
 use crate::play::cod4::{Cod4Session, client_name};
 
 /// `cgMedia`'s night vision overlay (registered at `iw3mp.exe` 0x43fdb5).
-const NIGHT_VISION_OVERLAY: &str = "nightvision_overlay_goggles";
+pub(super) const NIGHT_VISION_OVERLAY: &str = "nightvision_overlay_goggles";
 
 impl Cod4Hud {
     /// 0 before the zones load or for no weapon.

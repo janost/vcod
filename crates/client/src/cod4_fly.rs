@@ -12,7 +12,7 @@ use vcod_cod4::install::Install;
 use vcod_cod4::map::{Map, stub_name};
 use vcod_cod4::mapworld::{LightmapImages, to_mapworld};
 use vcod_cod4::source::Cod4Source;
-use vcod_cod4::walk::{WalkOptions, walk_file};
+use vcod_cod4::walk::{Keep, walk_file};
 use vcod_cod4::weapon_file::TextWeapon;
 use vcod_cod4::zone_cache::ZoneCache;
 use vcod_common::game_dir::main_dir;
@@ -217,7 +217,7 @@ pub fn walk_load_zone(game_dir: &Path, fs_game: Option<&str>, map: &str) -> Opti
         .with_fs_game(fs_game)
         .with_map(Some(map));
     let f = install.zone_file("english", &format!("{map}_load"))?;
-    let walked = walk_file(&f.path, WalkOptions::default())
+    let walked = walk_file(&f.path, Keep::None)
         .inspect_err(|e| log::warn!("cod4: {}: {e:#}", f.path.display()))
         .ok()?;
     let a = &walked.assets;
@@ -246,8 +246,8 @@ fn walk_stock_in(cache: &ZoneCache, game_dir: &Path) -> Result<StockZones> {
     let names: Vec<&str> = std::iter::once("common_mp").chain(SOUND_ZONES).collect();
     let mut walked = vcod_common::laps::par_map(&names, |name| {
         let path = install.zone("english", name);
-        let walk = || walk_file(&path, WalkOptions { keep_bulk: true });
-        Ok(cache.walked(&path, true, walk)?.assets)
+        let walk = || walk_file(&path, Keep::All);
+        Ok(cache.walked(&path, Keep::All, walk)?.assets)
     })
     .into_iter()
     .collect::<Result<Vec<_>>>()?;
@@ -381,8 +381,8 @@ fn walk_level(
     let mod_zone = install
         .mod_zone()
         .map(|path| {
-            let walk = || walk_file(&path, WalkOptions { keep_bulk: true });
-            anyhow::Ok(cache.walked(&path, true, walk)?.assets)
+            let walk = || walk_file(&path, Keep::All);
+            anyhow::Ok(cache.walked(&path, Keep::All, walk)?.assets)
         })
         .transpose()?;
     let used: Vec<&Arc<Assets>> = [&walked, &common]
@@ -406,8 +406,8 @@ fn walk_level(
 
 fn map_zone(cache: &ZoneCache, install: &Install, map: &str) -> Result<(Map, Arc<Assets>)> {
     let path = install.zone_path("english", map)?;
-    let walk = || Map::walk_zone(&path, map);
-    let a = cache.walked(&path, true, walk)?.assets;
+    let walk = || Map::walk_zone(&path, map, Keep::All);
+    let a = cache.walked(&path, Keep::All, walk)?.assets;
     let m = Map::from_assets(&a).with_context(|| map.to_string())?;
     Ok((m, a))
 }
@@ -684,7 +684,7 @@ fn load_zone(
         Some(z) => z.walked,
         None => {
             let f = install.zone_file("english", &format!("{map}_load"))?;
-            walk_file(&f.path, WalkOptions::default())
+            walk_file(&f.path, Keep::None)
                 .inspect_err(|e| log::warn!("cod4: {}: {e:#}", f.path.display()))
                 .ok()?
         }
@@ -890,7 +890,7 @@ pub fn load_bodies(game_dir: &Path, map: &str, ents: &EntityAssets) -> Result<Bo
     })?;
     let (mut m, walked) = Map::load(&install, "english", map)?;
     let path = install.zone("english", "common_mp");
-    let common = walk_file(&path, WalkOptions { keep_bulk: true })?;
+    let common = walk_file(&path, Keep::All)?;
     let zones: [&Assets; 2] = [&walked.assets, &common.assets];
     let (models, weapons, _) = entity_models(&mut m, &zones, &[], ents);
     let src = vcod_cod4::anim::BodySource::from_zones(&zones, models.clone())?;
@@ -944,7 +944,7 @@ pub fn load_world(game_dir: &Path, map: &str) -> Result<crate::play::cod4_predic
     })?;
     let (_, walked) = Map::load(&install, "english", map)?;
     let path = install.zone("english", "common_mp");
-    let common = walk_file(&path, WalkOptions { keep_bulk: false })?;
+    let common = walk_file(&path, Keep::None)?;
     let mut w = crate::play::cod4_predict::Cod4World::from_assets(
         &walked.assets,
         &[&walked.assets, &common.assets],
@@ -1450,14 +1450,17 @@ mod tests {
         };
         let kept = |path: &std::path::Path| {
             let walk = || anyhow::bail!("walked again");
-            cache.walked(path, true, walk).ok().map(|w| w.assets)
+            cache
+                .walked(path, super::Keep::All, walk)
+                .ok()
+                .map(|w| w.assets)
         };
         let i = vcod_cod4::install::Install::at(root).unwrap();
         let map_path = i.zone_path("english", "mp_crash").unwrap();
         let common_path = i.zone("english", "common_mp");
         let other = tempfile::NamedTempFile::new().unwrap();
         let walk = || Ok(vcod_cod4::walk::WalkedFile::default());
-        cache.walked(other.path(), true, walk).unwrap();
+        cache.walked(other.path(), super::Keep::All, walk).unwrap();
         assert!(kept(other.path()).is_some());
         let first = load();
         assert!(first.soups > 0 && !first.materials.is_empty() && !first.sounds.is_empty());
@@ -1472,7 +1475,7 @@ mod tests {
         // The next load walks its zone while this one, called off, is on its last step before the
         // cache's clean-up.
         let next = tempfile::NamedTempFile::new().unwrap();
-        cache.walked(next.path(), true, walk).unwrap();
+        cache.walked(next.path(), super::Keep::All, walk).unwrap();
         let steps = std::cell::Cell::new(0);
         super::set_load_report(Some(Box::new(move |_| steps.replace(steps.get() + 1) < 2)));
         let called_off = super::load_from_in(
@@ -1710,9 +1713,7 @@ mod tests {
         let (models, _, _) =
             super::load_bodies(install.root(), "mp_crash", &Default::default()).unwrap();
         let common = install.zone("english", "common_mp");
-        let a = super::walk_file(&common, super::WalkOptions { keep_bulk: false })
-            .unwrap()
-            .assets;
+        let a = super::walk_file(&common, super::Keep::None).unwrap().assets;
         let named: std::collections::BTreeSet<String> =
             a.fx.iter()
                 .flat_map(|f| &f.elems)

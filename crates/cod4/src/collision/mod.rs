@@ -109,8 +109,8 @@ impl ClipMap {
         }
     }
 
-    /// The clip map of a walked map zone (walked with
-    /// [`crate::walk::WalkOptions::keep_bulk`]): its one `col_map_mp` or
+    /// The clip map of a map zone walked with
+    /// [`crate::walk::Keep::Collision`] or more: its one `col_map_mp` or
     /// `col_map_sp`.
     pub fn from_assets(a: &Assets) -> Result<ClipMap> {
         Self::from_zones(a, &[])
@@ -569,34 +569,52 @@ fn vec3_at(b: &[u8], o: usize) -> Vec3 {
     Vec3::from_array(crate::walk::vec3_at(b, o))
 }
 
-/// A hash of every array of `c` the clip reads, and of the collision `statics` took off their
-/// xmodels, which another zone can hold. `DefaultHasher::new()` hashes alike under one compiler,
-/// and nothing compares two compilers' values.
-fn content_hash(c: &world::ClipMap, statics: &[StaticModel]) -> u64 {
+/// A hash of every array of `c` the clip reads, none of them dropped by the walk, and of the
+/// collision `statics` took off their xmodels, which another zone can hold. `DefaultHasher::new()`
+/// hashes alike under one compiler, and nothing compares two compilers' values.
+fn content_hash(c: &world::ClipMap, statics: &[StaticModel]) -> Result<u64> {
     use std::hash::Hasher;
     let bulks = [
-        c.planes.as_deref(),
-        c.brush_sides.as_deref(),
-        c.brush_edges.as_deref(),
-        c.nodes.as_deref(),
-        c.leafs.as_deref(),
-        c.leaf_brushes.as_deref(),
-        c.leaf_brush_nodes.as_deref(),
-        c.leaf_surfaces.as_deref(),
-        c.verts.as_deref(),
-        c.tri_indices.as_deref(),
-        c.tri_edge_walkable.as_deref(),
-        c.borders.as_deref(),
-        c.partitions.as_deref(),
-        c.aabb_trees.as_deref(),
-        c.cmodels.as_deref(),
-        c.brushes.as_deref(),
+        (c.planes.as_deref(), c.plane_count, "planes"),
+        (c.brush_sides.as_deref(), c.brush_side_count, "brush sides"),
+        (c.brush_edges.as_deref(), c.brush_edge_count, "brush edges"),
+        (c.nodes.as_deref(), c.node_count, "nodes"),
+        (c.leafs.as_deref(), c.leaf_count, "leafs"),
+        (
+            c.leaf_brushes.as_deref(),
+            c.leaf_brush_count,
+            "leaf brushes",
+        ),
+        (
+            c.leaf_brush_nodes.as_deref(),
+            c.leaf_brush_node_count,
+            "leaf brush nodes",
+        ),
+        (
+            c.leaf_surfaces.as_deref(),
+            c.leaf_surface_count,
+            "leaf surfaces",
+        ),
+        (c.verts.as_deref(), c.vert_count, "verts"),
+        (c.tri_indices.as_deref(), c.tri_count, "tri indices"),
+        (c.tri_edge_walkable.as_deref(), c.tri_count, "walkable bits"),
+        (c.borders.as_deref(), c.border_count, "borders"),
+        (c.partitions.as_deref(), c.partition_count, "partitions"),
+        (c.aabb_trees.as_deref(), c.aabb_tree_count, "aabb trees"),
+        (c.cmodels.as_deref(), c.submodel_count, "submodels"),
+        (c.brushes.as_deref(), c.brush_count.into(), "brushes"),
     ];
+    for (array, count, what) in bulks {
+        ensure!(
+            array.is_some() || count == 0,
+            "{count} {what} not kept by the walk"
+        );
+    }
     let models = c.static_models.iter().map(|(_, b)| b.as_slice());
     let mut h = std::hash::DefaultHasher::new();
     for a in bulks
         .into_iter()
-        .map(Option::unwrap_or_default)
+        .map(|(array, ..)| array.unwrap_or_default())
         .chain([c.materials.as_slice()])
         .chain(models)
     {
@@ -624,12 +642,12 @@ fn content_hash(c: &world::ClipMap, statics: &[StaticModel]) -> u64 {
                 .for_each(|&v| h.write_i32(v));
         }
     }
-    h.finish()
+    Ok(h.finish())
 }
 
 fn bulk<'a, B: std::ops::Deref<Target = [u8]>>(b: &'a Option<B>, what: &str) -> Result<&'a [u8]> {
     b.as_deref()
-        .with_context(|| format!("{what} not kept (walk with keep_bulk)"))
+        .with_context(|| format!("{what} not kept by the walk"))
 }
 
 /// The entry a stored pointer names in an array of `size`-byte entries
@@ -981,7 +999,7 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
     world.check_trees()?;
     let mut clip = ClipMap::new(
         c.name.clone(),
-        content_hash(c, &static_models),
+        content_hash(c, &static_models)?,
         world,
         submodels,
         static_models,
@@ -1131,4 +1149,16 @@ mod tests {
         assert_eq!(fnv(out), PIN_TRACE);
     }
     const PIN_TRACE: u64 = 12001850731110781703;
+
+    #[test]
+    fn the_content_hash_refuses_an_array_the_walk_dropped() {
+        let mut c = world::ClipMap {
+            leaf_surface_count: 1,
+            ..Default::default()
+        };
+        let e = content_hash(&c, &[]).unwrap_err().to_string();
+        assert!(e.contains("leaf surfaces not kept"), "{e}");
+        c.leaf_surfaces = Some(vec![0; 4]);
+        content_hash(&c, &[]).unwrap();
+    }
 }

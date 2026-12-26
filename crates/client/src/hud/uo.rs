@@ -122,6 +122,11 @@ const JEEP_STATUS: [(&str, Status); 4] = [
     ("gfx/hud/hud@jeep_passenger_1.tga", Status::Position(3)),
 ];
 
+/// Every image [`vehicle_status`] draws.
+pub fn seat_images() -> impl Iterator<Item = &'static str> {
+    TANK_STATUS.iter().chain(&JEEP_STATUS).map(|s| s.0)
+}
+
 /// `CG_TANK_BODY_DIR` (0x30031d50), `CG_TANK_BARREL_DIR` (0x30031e20) and
 /// `CG_TANK_POSITION_STATUS` (0x30031f70): the outline turned by the body's yaw
 /// off the view's, the turret about its centre, an icon per taken seat.

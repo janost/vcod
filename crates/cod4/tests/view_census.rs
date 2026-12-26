@@ -6,13 +6,13 @@
 use vcod_cod4::anim::{clip, model};
 use vcod_cod4::assets::Assets;
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 
 fn zone(name: &str) -> Option<Assets> {
     let install = cod4_install()?;
     let z = Zone::open_path(&install.zone("english", name)).unwrap();
-    Some(walk(z, WalkOptions { keep_bulk: true }).unwrap().assets)
+    Some(walk(z, Keep::All).unwrap().assets)
 }
 
 #[test]

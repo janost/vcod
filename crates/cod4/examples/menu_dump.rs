@@ -4,7 +4,7 @@
 //! cod4-hud.md reads them in.
 //! `cargo run -p vcod-cod4 --example menu_dump -- common_mp [menu...]`
 
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 
 fn main() -> anyhow::Result<()> {
@@ -13,7 +13,7 @@ fn main() -> anyhow::Result<()> {
     let zone = args.next().unwrap_or_else(|| "common_mp".into());
     let only: Vec<String> = args.collect();
     let z = Zone::open_path(&install.zone("english", &zone))?;
-    let a = walk(z, WalkOptions { keep_bulk: false })?.assets;
+    let a = walk(z, Keep::None)?.assets;
     let mat = |m: Option<vcod_cod4::assets::Id<vcod_cod4::assets::material::Material>>| {
         m.map(|m| a.materials[m.index()].name.clone())
     };

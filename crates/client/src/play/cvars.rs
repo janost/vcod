@@ -187,7 +187,7 @@ mod tests {
         assert_eq!(shell.cvar(&format!("info{}", MAX_CVARS - 1)), Some("1"));
         assert_eq!(shell.cvar(&format!("info{MAX_CVARS}")), None);
         shell.execute("seta info1 mine");
-        shell.forget_server_cvars();
+        shell.connection_ended();
         assert_eq!(shell.cvar("info0"), None);
         assert_eq!(shell.cvar("info1"), Some("mine"));
         assert_eq!(shell.cvar("rate"), Some("5000"));

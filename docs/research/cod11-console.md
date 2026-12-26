@@ -91,6 +91,21 @@ Windows hands a letter over as its code page's byte is INFERRED. vcod:
 Latin-1 on CoD2 and CoD4, ASCII on CoD1 and UO, whose servers turn a byte
 over 0x7f into `.` (`console::typed`).
 
+### 2.2 Paste
+
+`Field_Paste` is `0x40c870`: every byte of the clipboard's text goes through
+the character handler `0x40ca70`. Two keys call it, Shift with Ins or the
+keypad's Ins (`0x40c8d9..0x40c8f6`) and the character `0x16`, Ctrl+V
+(`0x40ca89..0x40ca91`). `Sys_GetClipboardData` (`0x463300`) takes `CF_TEXT`
+and cuts it with `strtok` at a newline, a return or a backspace
+(`0x55c924`), so the first line that is not empty is pasted and nothing is
+entered. VERIFIED (the decompilation, the instructions).
+
+vcod (`clipboard.rs`) pastes into the chat field and the menus' fields too,
+and drops what a field does not take when it is typed. The keypad's Ins does
+not paste. A program that holds the clipboard and does not answer costs half
+a second.
+
 ## 3. Drawing
 
 `0x40a1e0` (`Con_DrawConsole`) draws through `0x409f30`
@@ -459,6 +474,8 @@ left alone.
 | 1 | `r_aaSamples` | 4 | CoD1, CoD4 | 1 |
 | 1 | `name` | `vcod` | all | `Unknown Soldier` |
 | 2 | `ui_browserShowCoD4x` | 0 | all | 1 (cod4x-protocol.md 18.4) |
+| 4 | `cg_gameMessageWidth` | 70 | CoD4 | 455 (cod4-hud.md 4) |
+| 4 | `cg_gameBoldMessageWidth` | 60 | CoD4 | 390 (cod4-hud.md 4) |
 
 The rows are vcod's own defaults. An old default that was retail's
 has no row: `com_maxfps` 85 (vcod's for a day, then 0), `rate` 5000
@@ -589,8 +606,9 @@ config holding `exec inner.cfg` and lines after it, the file's commands
 run before the rest, and a nested `exec` the same way. INFERRED from the
 two functions above.
 
-vcod caps the nesting at `EXEC_DEPTH` (8); retail has no depth cap, only the
-buffer's `Cbuf_InsertText overflowed` (`0x564a2c`).
+vcod caps the nesting at `EXEC_DEPTH` (8) and the `exec`s and `vstr`s of one
+frame at `MAX_EXECS` (64); retail has no cap, only the buffer's
+`Cbuf_InsertText overflowed` (`0x564a2c`).
 
 ## 11. Comments, quotes and numbers
 
@@ -658,3 +676,73 @@ A cvar's number is `atof` of its text: CoD2's `Dvar_StringToValue` (Mac
 runtime's `atof` gives 0 for `nan` and `inf`. vcod reads those through
 `Shell::cvar_f32`, and a number past a float (`1e39`) as 0 where retail
 stores an infinity.
+
+## 12. `vstr`, `wait`, `reset` and `writeconfig`
+
+`Cmd_Init` (`0x428c30`) registers `vstr` and `wait` beside `exec`. The rows
+are VERIFIED (the instructions) unless they say otherwise. "Else" is what any
+argument count but one does.
+
+| Command | 1.1 | Else | On a cvar that is not there |
+|---|---|---|---|
+| `vstr <cvar>` | `0x428500` | `vstr <variablename> : execute a variable command` (`0x564980`) | nothing |
+| `wait [n]` | `0x428150` | waits 1 | |
+| `reset <cvar>` | `0x43a0d0` | `usage: reset <variable>` (`0x562150`) | nothing |
+| `writeconfig <name>` | `0x437ce0` | `Usage: writeconfig <filename>` (`0x56259c`) | |
+
+- **`vstr`** hands `<value>\n` to `Cbuf_InsertText`, so the text runs ahead of
+  the rest of the buffer, as an `exec`'d file does (10). The buffer holds
+  `0x4000` bytes (`0x435c5e`).
+- **`wait`** stores `atol` of its argument in `cmd_wait` (`0x1621614`).
+  `Cbuf_Execute` tests it before each command (`0x428330`): at anything but 0
+  it takes 1 off and returns (`0x4283f1`). `Com_Frame` (`0x437f40`) runs the
+  buffer twice, after the event loop's wait (`0x43808a`) and ahead of
+  `CL_Frame` (`0x438212`), so `wait n` from a key holds the rest for n/2
+  frames, rounded up. `wait 0` holds nothing, and a negative number counts
+  down through the wrap. Everything entered meanwhile stands behind the rest.
+- **`reset`** is `Cvar_Set2` with no value and no `force` (`0x43a0ed..0x43a0f1`),
+  which takes `resetString` and keeps every refusal and the latch.
+- **`writeconfig`** keeps 63 characters of the name, adds `.cfg` when its last
+  part has no dot (`Com_DefaultExtension`, `0x44a5f0`), prints `Writing %s.`
+  (`0x56258c`) and writes what `config_mp.cfg` gets (`0x437c70` writes that
+  one) over whatever is there; `Couldn't write %s.` (`0x562ca8`) on a miss.
+
+Nothing takes the buffer or the wait away at a disconnect or a map change.
+VERIFIED: the only writes to the size are the buffer's own, `Com_Init`
+(`0x437669`) and `Com_Error` (`0x435c68`) with code 1. So a server's drop
+empties the buffer, `cmd_wait` stays, and after a `disconnect` the rest runs
+in the menu or on the next server.
+
+The other clients, VERIFIED (the instructions) but for what is marked:
+
+- **1.5** (`0x42a530`, `0x42a040`, `0x43c6a0`, `0x43a170`) and **UO**
+  (`0x42c070`, `0x42bbc0`, `0x43e760`, `0x43c32c`) are 1.1's.
+- **CoD2 1.3**: `reset` prints `USAGE: reset <variable>` (`0x43a370`), `vstr`
+  prints `%s doesn't exist` and, for a dvar that holds no text, `%s is not a
+  string-based dvar` (Mac `0x4f296`). `writeconfig` is `0x434b80`, `wait`
+  `0x420a80`, and `Com_Frame` runs the buffer at `0x43501a` and `0x43505b`.
+- **CoD4 1.7**: CoD2's texts, `vstr` `0x4f9550`, `wait` `0x4f8d00`, `reset`
+  `0x501f90`, `writeconfig` `0x4ffc00`. The frame's two runs are `0x5000ab`
+  and `0x50010a`.
+
+vcod (`Shell::execute_one`) differs on purpose:
+
+- A `wait` holds only the commands behind it on its own line, file or cvar.
+  Keys and typed lines go on running, so a long one does not stop the game.
+- The rest goes when the game it was started in ends. A map change keeps it.
+- What waits is at most a buffer's `0x4000` bytes, all runs together. A `wait`
+  with more behind it holds nothing and its commands run at once, where retail
+  drops the text that does not fit (`Cbuf_InsertText overflowed`). A config
+  read before the window is up does not wait.
+- The `vstr`s of one frame bring at most `MAX_VSTR_TEXT` (64 KB), a server's
+  text one buffer; the next prints the overflow line and brings nothing. An
+  `exec`'d file's own lines count for neither.
+- A cvar keeps who wrote it. Text a server or a menu's own script wrote runs
+  with a server's rights, whoever runs the `vstr`. So does an archived cvar of
+  the client's own, since the config does not say who wrote the value; an
+  archived cvar the player made keeps his value in the config.
+- `writeconfig` writes beside `vcod_mp.cfg`, only a `.cfg`, and over no file
+  but one with vcod's first line. Only the player's own lines run it.
+- A server's or a menu's own script runs no `bindlist`, `cmdlist` or
+  `cvarlist`.
+- `vstr` has no types to test, so it never prints the string-based line.

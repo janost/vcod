@@ -5,7 +5,7 @@
 
 use vcod_cod4::look::{KEYS, map_fog, visions};
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 
 #[test]
@@ -15,7 +15,7 @@ fn every_stock_map_has_its_fog_and_vision() {
     };
     let raw = |zone: &str| {
         let z = Zone::open_path(&install.zone("english", zone)).unwrap();
-        walk(z, WalkOptions::default()).unwrap().assets.raw_files
+        walk(z, Keep::None).unwrap().assets.raw_files
     };
     let common = raw("common_mp");
     let maps = vcod_cod4::testing::stock_maps(&install);

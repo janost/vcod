@@ -1262,24 +1262,33 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(vm.thread_count(), 2);
     }
 
-    /// `probe_startclock`: a `wait 1` from `Callback_StartGameType` at 0 wakes at 1050.
+    /// `probe_startclock`: a `wait 1` from `Callback_StartGameType` at 0 wakes at 1050. A string
+    /// waits as the number it spells (cod11-gsc-language.md 9.1.2).
     #[test]
     fn a_wait_counts_from_the_script_clock_and_wakes_after_its_due_frame() {
-        let mut vm = vm_with("main() { thread f(); } f() { wait 1; done(); }");
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.set_time(5_000);
-        vm.call_now(&mut host, f, None, vec![]).unwrap();
-        assert_eq!(vm.thread_count(), 1, "f is alive, waiting on its own wait");
+        for (profile, wait) in [
+            (VmProfile::COD1, "1"),
+            (VmProfile::COD1, "\"1\""),
+            (VmProfile::COD1_15, "\"1\""),
+            (VmProfile::COD1_UO, "\"1\""),
+        ] {
+            let src = format!("main() {{ thread f(); }} f() {{ wait {wait}; done(); }}");
+            let mut vm = vm_from(&src, &profile);
+            let mut host = TestHost::default();
+            let f = vm.func_ref("test/script", "main");
+            vm.set_time(5_000);
+            vm.call_now(&mut host, f, None, vec![]).unwrap();
+            assert_eq!(vm.thread_count(), 1, "f is alive in its wait {wait}");
 
-        vm.run_frame(&mut host, 5_000);
-        vm.run_frame(&mut host, 6_000);
-        assert!(
-            !host.called("done"),
-            "due at 6_000, which runs the frame after"
-        );
-        vm.run_frame(&mut host, 6_050);
-        assert!(host.called("done"), "due now");
+            vm.run_frame(&mut host, 5_000);
+            vm.run_frame(&mut host, 6_000);
+            assert!(
+                !host.called("done"),
+                "wait {wait}: due at 6_000, which runs the frame after"
+            );
+            vm.run_frame(&mut host, 6_050);
+            assert!(host.called("done"), "wait {wait}: due now");
+        }
     }
 
     /// `probe_startclock`'s settle frames, 100 ms apart: 100, 200, 200, 300, 300, then one per 50
@@ -1338,21 +1347,28 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(count(&host, "gap"), 2);
     }
 
-    /// `wait` refuses what retail's opcode refuses: a negative wait and one
-    /// of 16777 s or more, past what the 24-bit clock holds.
+    /// `wait` refuses what retail's opcode refuses: a negative wait, one of 16777 s or more, past
+    /// what the 24-bit clock holds, and on CoD2 a string (cod11-gsc-language.md 9.1.2).
     #[test]
     fn wait_refuses_negative_and_overlong_waits() {
-        for (src, msg) in [
+        for (profile, src, msg) in [
             (
+                VmProfile::COD1,
                 "main() { wait -0.5; }",
                 "negative wait of -0.5 is not allowed",
             ),
             (
+                VmProfile::COD1,
                 "main() { wait 16777; }",
                 "wait of 16777 seconds is too long",
             ),
+            (
+                VmProfile::COD2,
+                "main() { wait \"0.5\"; }",
+                "cannot cast string to float",
+            ),
         ] {
-            let mut vm = vm_with(src);
+            let mut vm = vm_from(src, &profile);
             let mut host = TestHost::default();
             let f = vm.func_ref("test/script", "main");
             vm.start_thread(&mut host, f, None, vec![]);

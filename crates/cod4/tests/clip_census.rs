@@ -1,7 +1,7 @@
 //! `cod4_clip_census`: every stock MP map's clip map built ([`ClipMap::from_assets`]) and checked
 //! against itself (`docs/research/cod4-collision.md`, "The census"): spawns land clear, brush
 //! centres read their contents, sweeps end with a fraction in 0..=1, plane types follow
-//! `CMod_LoadPlanes`' rule.
+//! `CMod_LoadPlanes`' rule. A server's walk of the zone gives the same clip map.
 //!
 //! Prints a line per map; `--nocapture` shows them. `COD4_MAPS=a,b` keeps only maps whose name
 //! holds one of those words.
@@ -10,7 +10,7 @@ use glam::Vec3;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use vcod_cod4::collision::{ClipMap, MASK_PLAYERSOLID, MASK_SHOT};
-use vcod_cod4::map::Map;
+use vcod_cod4::map::{Map, ServerMap};
 use vcod_cod4::testing::cod4_install;
 use vcod_common::clipmap::ClipTrace;
 
@@ -219,6 +219,10 @@ fn cod4_clip_census() {
                     let (map, walked) = Map::load(&install, "english", name).unwrap();
                     let clip = ClipMap::from_assets(&walked.assets).unwrap();
                     let c = census(&map, &clip);
+                    drop(walked);
+                    let (_, walked) = ServerMap::load(&install, "english", name).unwrap();
+                    let checksum = ClipMap::from_assets(&walked.assets).unwrap().checksum;
+                    assert_eq!(checksum, clip.checksum, "{name}: the server's clip map");
                     done.lock()
                         .unwrap()
                         .insert(name.clone(), (c, clip.static_models.len()));

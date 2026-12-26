@@ -21,7 +21,7 @@ use vcod_cod4::pmove::tape::Taped;
 use vcod_cod4::pmove::weapon::WeaponDef;
 use vcod_cod4::pmove::{self, Cmd, PlayerState, PmWorld, Rules, WeaponMove};
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 use vcod_common::animtree::PlayerAnims;
 use vcod_common::tracetape::Tape;
@@ -716,7 +716,7 @@ fn weapon_defs(
     for zone in [map, "common_mp"] {
         let path = install.zone("english", zone);
         let z = Zone::open_path(&path).unwrap();
-        let w = walk(z, WalkOptions { keep_bulk: false }).unwrap();
+        let w = walk(z, Keep::None).unwrap();
         for d in &w.assets.weapons {
             if let Some(def) = WeaponDef::of(d) {
                 let s = |k: &str| d.strings.get(k).cloned().unwrap_or_default();
@@ -764,7 +764,7 @@ fn weapon_defs(
 fn player_anims(install: &vcod_cod4::install::Install) -> PlayerAnims {
     let zone = |name: &str| {
         let z = Zone::open_path(&install.zone("english", name)).unwrap();
-        walk(z, WalkOptions { keep_bulk: true }).unwrap().assets
+        walk(z, Keep::All).unwrap().assets
     };
     let (map, common) = (zone("mp_crash"), zone("common_mp"));
     let src = vcod_cod4::anim::BodySource::from_zones(&[&map, &common], Default::default())
@@ -783,7 +783,7 @@ fn weapon_moves(
     for zone in [map, "common_mp"] {
         let path = install.zone("english", zone);
         let z = Zone::open_path(&path).unwrap();
-        let w = walk(z, WalkOptions { keep_bulk: false }).unwrap();
+        let w = walk(z, Keep::None).unwrap();
         for d in &w.assets.weapons {
             if let Some(m) = WeaponMove::from_raw(&d.raw) {
                 found.entry(d.name.clone()).or_insert(m);
@@ -812,7 +812,7 @@ fn cod4_moves_ab() {
     // `Mantle_CreateAnims`: the clips out of `common_mp`.
     let common = walk(
         Zone::open_path(&install.zone("english", "common_mp")).unwrap(),
-        WalkOptions { keep_bulk: false },
+        Keep::None,
     )
     .unwrap()
     .assets;
@@ -865,7 +865,7 @@ fn the_trigger_fires_nothing_through_a_mantle() {
     };
     let common = walk(
         Zone::open_path(&install.zone("english", "common_mp")).unwrap(),
-        WalkOptions { keep_bulk: false },
+        Keep::None,
     )
     .unwrap()
     .assets;
@@ -1053,7 +1053,7 @@ fn record_cod4_tapes() {
     let install = cod4_install().expect("RECORD_TAPES needs COD4_DIR");
     let common = walk(
         Zone::open_path(&install.zone("english", "common_mp")).unwrap(),
-        WalkOptions { keep_bulk: false },
+        Keep::None,
     )
     .unwrap()
     .assets;

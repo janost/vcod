@@ -1,7 +1,7 @@
 //! What a bot's line-of-sight trace costs on one stock map a game: 2000
 //! `shot_trace` calls between seeded random nav nodes, as ns a trace and the
 //! share that ran clear. A timing, not a gate: run it alone, in release, with
-//! `cargo test -p vcod-server --release --test server trace_cost -- --ignored
+//! `cargo test -p vcod-server --features testing --release --test server trace_cost -- --ignored
 //! --nocapture`.
 
 use glam::Vec3;

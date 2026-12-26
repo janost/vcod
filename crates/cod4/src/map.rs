@@ -9,7 +9,7 @@ use crate::install::Install;
 use crate::state::{GfxState, caster_state, draw_state};
 use crate::techset::{TechClass, classify};
 use crate::walk::{
-    WalkOptions, WalkedFile, f32_at, i16_at, i32_at, u16_at, u16s, u32_at, vec3_at, walk_file,
+    Keep, WalkedFile, f32_at, i16_at, i32_at, u16_at, u16s, u32_at, vec3_at, walk_file,
 };
 use crate::zone::Pointer;
 use anyhow::{Context, Result, bail, ensure};
@@ -439,21 +439,83 @@ pub struct Map {
     pub light_grid: Option<crate::lightgrid::LightGrid>,
 }
 
+/// What a server reads of a map zone beside its clip map.
+#[derive(Debug)]
+pub struct ServerMap {
+    /// The gfx world's bounds.
+    pub mins: [f32; 3],
+    pub maxs: [f32; 3],
+    pub entity_string: String,
+    /// Each `{ }` block's pairs in order.
+    pub entities: Vec<Vec<(String, String)>>,
+    /// The comworld's primary lights.
+    pub primary_lights: Vec<PrimaryLight>,
+}
+
+impl ServerMap {
+    /// [`Map::load`] for a server: the walk keeps the clip map's arrays and
+    /// drops what is drawn or heard.
+    pub fn load(install: &Install, language: &str, name: &str) -> Result<(ServerMap, WalkedFile)> {
+        let path = install.zone_path(language, name)?;
+        let walked = Map::walk_zone(&path, name, Keep::Collision)?;
+        let map = ServerMap::from_assets(&walked.assets).with_context(|| name.to_string())?;
+        Ok((map, walked))
+    }
+
+    /// The map in a zone walked with [`Keep::Collision`] or more, its clip
+    /// map checked.
+    fn from_assets(a: &Assets) -> Result<ServerMap> {
+        let (world, clip) = one_map(a)?;
+        check_clip(clip)?;
+        ServerMap::of(a, world, clip)
+    }
+
+    fn of(a: &Assets, world: &GfxWorld, clip: &ClipMap) -> Result<ServerMap> {
+        let ents = clip
+            .map_ents
+            .map(|e| &a.map_ents[e.index()])
+            .context("clip map without map_ents")?;
+        let text = &ents.entity_string;
+        let text = text.strip_suffix(&[0]).unwrap_or(text);
+        let entity_string = vcod_common::text::latin1(text);
+        Ok(ServerMap {
+            mins: world.mins,
+            maxs: world.maxs,
+            entities: vcod_common::bsp::entity_block_pairs(&entity_string),
+            entity_string,
+            primary_lights: primary_lights(a),
+        })
+    }
+}
+
+/// A map zone's one gfx world and one clip map.
+fn one_map(a: &Assets) -> Result<(&GfxWorld, &ClipMap)> {
+    let [g] = &a.gfx_worlds[..] else {
+        bail!("{} gfx worlds", a.gfx_worlds.len());
+    };
+    let clip = match (&a.clip_maps_pvs[..], &a.clip_maps[..]) {
+        ([c], []) => c,
+        ([], [c]) => &c.0,
+        (p, s) => bail!("{} + {} clip maps", p.len(), s.len()),
+    };
+    Ok((g, clip))
+}
+
 impl Map {
     /// Walks `zone/<language>/<name>.ff` (or a usermap's,
     /// [`Install::zone_file`]) with the bulk data kept and builds the map;
     /// the walk is returned too, for its images.
     pub fn load(install: &Install, language: &str, name: &str) -> Result<(Map, WalkedFile)> {
         let path = install.zone_path(language, name)?;
-        let walked = Map::walk_zone(&path, name)?;
+        let walked = Map::walk_zone(&path, name, Keep::All)?;
         let map = Map::from_assets(&walked.assets).with_context(|| name.to_string())?;
         Ok((map, walked))
     }
 
     /// [`Map::load`]'s walk of map `name`'s zone at `path`, which leaves no
     /// offset unresolved.
-    pub fn walk_zone(path: &std::path::Path, name: &str) -> Result<WalkedFile> {
-        let walked = walk_file(path, WalkOptions { keep_bulk: true })?;
+    pub fn walk_zone(path: &std::path::Path, name: &str, keep: Keep) -> Result<WalkedFile> {
+        let walked = walk_file(path, keep)?;
         ensure!(
             walked.stats.unresolved.is_empty(),
             "{name}: unresolved offsets {:?}",
@@ -462,28 +524,16 @@ impl Map {
         Ok(walked)
     }
 
-    /// The map in a walked zone: its one gfx world and one clip map, walked
-    /// with [`WalkOptions::keep_bulk`].
+    /// The map in a zone walked with [`Keep::All`]: its one gfx world and
+    /// one clip map.
     pub fn from_assets(a: &Assets) -> Result<Map> {
-        let [g] = &a.gfx_worlds[..] else {
-            bail!("{} gfx worlds", a.gfx_worlds.len());
-        };
-        let clip = match (&a.clip_maps_pvs[..], &a.clip_maps[..]) {
-            ([c], []) => c,
-            ([], [c]) => &c.0,
-            (p, s) => bail!("{} + {} clip maps", p.len(), s.len()),
-        };
-        let mut map = render_world(a, g)?;
+        let (world, clip) = one_map(a)?;
+        let mut map = render_world(a, world)?;
         map.collision = check_clip(clip)?;
-        map.primary_lights = primary_lights(a);
-        let ents = clip
-            .map_ents
-            .map(|e| &a.map_ents[e.index()])
-            .context("clip map without map_ents")?;
-        let text = &ents.entity_string;
-        let text = text.strip_suffix(&[0]).unwrap_or(text);
-        map.entity_string = vcod_common::text::latin1(text);
-        map.entities = vcod_common::bsp::entity_block_pairs(&map.entity_string);
+        let read = ServerMap::of(a, world, clip)?;
+        map.primary_lights = read.primary_lights;
+        map.entity_string = read.entity_string;
+        map.entities = read.entities;
         Ok(map)
     }
 
@@ -586,7 +636,7 @@ pub fn stub_name(name: &str) -> &str {
 
 fn bulk<'a, B: std::ops::Deref<Target = [u8]>>(b: &'a Option<B>, what: &str) -> Result<&'a [u8]> {
     b.as_deref()
-        .with_context(|| format!("{what} not kept (walk without keep_bulk)"))
+        .with_context(|| format!("{what} not kept by the walk"))
 }
 
 pub fn map_material(
@@ -1374,6 +1424,43 @@ mod tests {
         let dag = world(vec![tree(2, 0x2C), tree(1, 0x2C), tree(0, 0)]);
         let e = format!("{:#}", check_cells(&dag, 0, 0, 0).unwrap_err());
         assert!(e.contains("two parents"), "{e}");
+    }
+
+    #[test]
+    fn a_server_refuses_a_broken_clip_map() {
+        let clip = |brush: Option<u16>| ClipMap {
+            planes: Some([].into()),
+            brush_sides: Some(Vec::new()),
+            nodes: Some(Vec::new()),
+            leafs: Some(Vec::new()),
+            leaf_brushes: Some(
+                brush
+                    .map_or_else(Vec::new, |b| b.to_le_bytes().into())
+                    .into(),
+            ),
+            leaf_brush_nodes: Some(Vec::new()),
+            tri_indices: Some(Vec::new()),
+            partitions: Some(Vec::new()),
+            aabb_trees: Some(Vec::new()),
+            cmodels: Some(Vec::new()),
+            brushes: Some(Vec::new()),
+            map_ents: Some(crate::assets::Id::new(0)),
+            ..Default::default()
+        };
+        let load = |clip| {
+            ServerMap::from_assets(&Assets {
+                gfx_worlds: vec![GfxWorld::default()],
+                clip_maps_pvs: vec![clip],
+                map_ents: vec![crate::assets::world::MapEnts {
+                    name: String::new(),
+                    entity_string: Vec::new(),
+                }],
+                ..Default::default()
+            })
+        };
+        load(clip(None)).unwrap();
+        let e = format!("{:#}", load(clip(Some(7))).unwrap_err());
+        assert!(e.contains("leaf brush: 7 of 0"), "{e}");
     }
 
     const PIN_UNIT: u64 = 3097659338910776972;

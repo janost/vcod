@@ -363,7 +363,7 @@ fn strip_align(items: &[LayoutItem], sp: &ScreenPlacement) -> Option<[i32; 2]> {
 }
 
 /// A name the images lack is read without its leading `,` (`,white`, the engine's own image).
-fn material_name(l: &Loaded, m: &str) -> String {
+pub(super) fn material_name(l: &Loaded, m: &str) -> String {
     let m = m.to_ascii_lowercase();
     match image_of(l, &m) {
         Some(_) => m,

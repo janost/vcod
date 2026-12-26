@@ -535,7 +535,7 @@ fn world_to_compass(rect: [f32; 4], up: [f32; 2], eye: glam::Vec3, at: glam::Vec
 mod tests {
     use super::*;
 
-    use super::super::tests::{close, replay};
+    use super::super::tests::{close, not_prewarmed, replay};
     use crate::console::shell::Shell;
 
     /// cod4-hud.md 6.
@@ -621,6 +621,8 @@ mod tests {
                     Some((scene.eye, scene.angles.y)),
                     &Shell::new(),
                 );
+                let images = hud.level_images(s, &Shell::new());
+                assert_eq!(not_prewarmed(&images, &q), [""; 0], "read in play");
                 tex |= q
                     .iter()
                     .any(|q| q.texture == "images/compassping_green_hollow_mp.iwi");

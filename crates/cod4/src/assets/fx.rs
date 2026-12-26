@@ -3,7 +3,7 @@
 use super::material::{Material, material};
 use super::model::{XModel, xmodel};
 use super::{Id, asset, push};
-use crate::walk::{Handle, S, W};
+use crate::walk::{Handle, Keep, S, W};
 use crate::zone::{Block, Pointer};
 use anyhow::Result;
 use std::io::BufRead;
@@ -30,7 +30,7 @@ pub struct FxElem {
     pub effect_on_death: Option<String>,
     pub effect_emitted: Option<String>,
     /// `velSamples`, `velIntervalCount + 1` of 0x60, kept under
-    /// [`crate::walk::WalkOptions::keep_bulk`].
+    /// [`crate::walk::Keep::All`].
     pub vel_samples: Option<Vec<u8>>,
     /// `visSamples`, `visStateIntervalCount + 1` of 0x30, likewise.
     pub vis_samples: Option<Vec<u8>>,
@@ -125,11 +125,11 @@ fn elem<R: BufRead>(w: &mut W<R>, s: S) -> Result<FxElem> {
     let count = s.u8(177) as usize;
     let mut vel_samples = None;
     if w.inline_only(s.ptr(180), 4)? {
-        vel_samples = w.bulk(4, 0x60 * (s.u8(178) as usize + 1))?;
+        vel_samples = w.bulk(Keep::All, 4, 0x60 * (s.u8(178) as usize + 1))?;
     }
     let mut vis_samples = None;
     if w.inline_only(s.ptr(184), 4)? {
-        vis_samples = w.bulk(4, 0x30 * (s.u8(179) as usize + 1))?;
+        vis_samples = w.bulk(Keep::All, 4, 0x30 * (s.u8(179) as usize + 1))?;
     }
     let mut visuals = Vec::new();
     if elem_type == FX_ELEM_TYPE_DECAL {

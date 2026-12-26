@@ -5,7 +5,7 @@ use super::fx::{Fx, fx};
 use super::material::{Material, material};
 use super::model::{XModel, xmodel};
 use super::{Id, asset, push};
-use crate::walk::{Follow, Handle, S, W};
+use crate::walk::{Follow, Handle, Keep, S, W};
 use crate::zone::{Block, Pointer};
 use anyhow::Result;
 use std::collections::HashMap;
@@ -420,7 +420,7 @@ pub fn weapon<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
                 }
                 Op::Knots { at, count } => {
                     let n = s.i32(count).max(0) as usize;
-                    w.shared(s.ptr(at), 4, 8 * n, "graph knots", false)?;
+                    w.shared(s.ptr(at), 4, 8 * n, "graph knots", Keep::None)?;
                 }
             }
         }

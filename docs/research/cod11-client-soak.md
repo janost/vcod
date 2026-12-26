@@ -29,6 +29,12 @@ entity model and as a player part, with the xmodels an effect's `Model`
 elements throw. Built in the frame that first drew them, the bots' first
 bodies took 124 ms and the first brass of a kind 112.
 
+The HUD's images go up there too (`Hud::level_images`): the ones
+`CG_RegisterGraphics` names, each weapon's icons and reticles, the mirrored
+banner cvars', and the shader and status icon configstrings, a clock's needle
+with its face. An objective icon's compass name drops the announced name's
+extension, so those three load under both names.
+
 ## 4. Log lines that are no fault of vcod's
 
 1.1:

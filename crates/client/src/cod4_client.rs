@@ -753,6 +753,9 @@ impl Cod4Client {
         let mut laps = vcod_common::laps::Laps::new("cod4 level prewarm");
         self.load_hud(cx);
         laps.lap("hud");
+        let images = self.hud.level_images(&self.session, cx.shell);
+        cx.r.prewarm_hud(cx.fs, &images);
+        laps.lap("hud images");
         if let Some(e) = &mut self.effects {
             take_level_effects(e, cx);
         }
@@ -898,7 +901,7 @@ impl Cod4Client {
             .map_or(0, |s| s.server_time.raw());
         let at = at.max(self.render_time);
         let size = cx.r.screen_size();
-        self.hud.read_chat_cvars(cx.shell);
+        self.hud.read_cvars(cx.shell);
         self.hud.update(&mut self.session, &fired, at, size);
         // `playLocalSound`'s `s`: the leader dialog, the announcer.
         for (alias, start) in self.hud.take_local_sounds() {

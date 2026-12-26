@@ -27,6 +27,7 @@ use vcod_cod4::net::huffman::Huffman;
 use vcod_cod4::net::parse::{Gamestate, SVC_SERVERCOMMAND, UNUSED_HUFF};
 use vcod_cod4::net::stats::{STAT_PACKETS, Stats};
 use vcod_cod4::net::wire::{Cod4Wire, EOF, Frame4, PROTOCOL_17};
+use vcod_cod4::walk::Keep;
 use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::netchan::{NetchanParams, ServerNetchan};
 use vcod_common::text::latin1_bytes;
@@ -54,7 +55,7 @@ const SNAPFLAG_SERVERCOUNT: u8 = 4;
 /// `SV_CheckTimeouts`' stale calls before the drop (0x8175830).
 const TIMEOUT_CALLS: u32 = 5;
 /// A map's zone, parsed and walked.
-type LoadedMap = (vcod_cod4::map::Map, vcod_cod4::walk::WalkedFile);
+type LoadedMap = (vcod_cod4::map::ServerMap, vcod_cod4::walk::WalkedFile);
 /// The zones `com_startup` loads ahead of the map's (`HUD_ZONES` plus
 /// `ui_mp`), in load order.
 pub const COMMON_ZONES: [&str; 5] = [
@@ -752,12 +753,12 @@ impl Cod4Server {
         if self.game.common.is_empty() {
             let mod_zone = install.mod_zone().map(|_| "mod");
             let zones: Vec<&str> = COMMON_ZONES.into_iter().chain(mod_zone).collect();
-            self.game.common = vcod_cod4::walk::walk_zones(install, &zones, |_| false)?;
+            self.game.common = vcod_cod4::walk::walk_zones(install, &zones, |_| Keep::None)?;
         }
         let mut zones = self.game.common.clone();
         let (map, walked) = match zone {
             Some(zone) => zone,
-            None => vcod_cod4::map::Map::load(install, lang, &self.game.cfg.map)
+            None => vcod_cod4::map::ServerMap::load(install, lang, &self.game.cfg.map)
                 .with_context(|| format!("loading {}", self.game.cfg.map))?,
         };
         zones.push(walked.assets);

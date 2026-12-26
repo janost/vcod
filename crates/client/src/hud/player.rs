@@ -983,6 +983,14 @@ fn objective_icon(cs: &[String], layout: &CsLayout, icon: i32, dz: f32) -> Optio
     Some(format!("{stem}{suffix}"))
 }
 
+/// The names [`objective_icon`] draws of an icon whose `_up` image a script announced: the stock
+/// ones announce the three of an icon together.
+pub fn objective_images(name: &str) -> impl Iterator<Item = String> {
+    let stem = name.split('.').next().and_then(|n| n.strip_suffix("_up"));
+    stem.into_iter()
+        .flat_map(|stem| ["", "_up", "_down"].map(|s| format!("{stem}{s}")))
+}
+
 /// The virtual centre of an objective's compass icon for a viewer at `eye`
 /// looking along `view_yaw`: bearing off straight up, counter-clockwise for
 /// a bearing to the left, out to 43.75 at 1024 units and beyond.

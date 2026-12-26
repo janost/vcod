@@ -8,7 +8,7 @@ use vcod_cod4::collision::ClipMap;
 use vcod_cod4::map::Map;
 use vcod_cod4::pmove::{self, Cmd, ENTITYNUM_NONE, PlayerState, Pmove, Rules, button};
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 
 /// The pin's origin, as the census bot came to rest there.
@@ -56,7 +56,7 @@ fn citystreets_curb_pin_holds_and_mantles_as_retail() {
     let clip = ClipMap::from_assets(&walked.assets).unwrap();
     let common = walk(
         Zone::open_path(&install.zone("english", "common_mp")).unwrap(),
-        WalkOptions { keep_bulk: false },
+        Keep::None,
     )
     .unwrap()
     .assets;

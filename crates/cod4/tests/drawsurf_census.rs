@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use vcod_cod4::drawsurf::{MaterialOrder, ranks};
 use vcod_cod4::map::{Map, Surface};
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 
 #[test]
@@ -19,7 +19,7 @@ fn every_stock_map_stores_its_surfaces_in_the_material_order() {
     };
     let maps = vcod_cod4::testing::stock_maps(&install);
     let common = Zone::open_path(&install.zone("english", "common_mp"))
-        .and_then(|z| walk(z, WalkOptions { keep_bulk: false }))
+        .and_then(|z| walk(z, Keep::None))
         .unwrap();
     for name in &maps {
         let (mut map, walked) = Map::load(&install, "english", name).unwrap();

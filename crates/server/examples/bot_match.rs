@@ -1,6 +1,6 @@
 //! Seeded bot matches in every game, the one measuring tool for bot changes: each map and seed plays
 //! until its level ends or `TICKS` run out. The item that prints a line says what it counts.
-//! `cargo run --release -p vcod-server --example bot_match -- [seed...] [KEY=VALUE...]`, with
+//! `cargo run --release -p vcod-server --features testing --example bot_match -- [seed...] [KEY=VALUE...]`, with
 //! `COD_DIR`, `COD2_DIR` or `COD4_DIR` set for the `GAME`. An argument beats the environment, and a
 //! wrong key prints every knob ([`KNOBS`]). `docs/dev/testing.md`, Bots, has the uses.
 //! `DIGEST` only reads: the other lines match a run without it. `NETDIGEST` and `OBSERVERS` add

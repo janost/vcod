@@ -44,6 +44,16 @@ impl App {
         {
             return;
         }
+        // A paste is typed text.
+        let pasted = (pressed
+            && !event.repeat
+            && self.typing()
+            && clipboard::is_paste(code, &event.logical_key, self.modifiers))
+        .then(|| clipboard::read(self.fs.game()));
+        let (code, text) = match &pasted {
+            Some(text) => (KeyCode::KeyV, Some(text.as_str())),
+            None => (code, event.text.as_deref()),
+        };
         if self.console_active() {
             if !pressed {
                 return;
@@ -67,10 +77,7 @@ impl App {
                 KeyCode::Escape if self.console.open => self.toggle_console(),
                 _ => {
                     let shell = &self.shell;
-                    if let Some(line) = self
-                        .console
-                        .key(code, event.text.as_deref(), |p| shell.complete(p))
-                    {
+                    if let Some(line) = self.console.key(code, text, |p| shell.complete(p)) {
                         self.console_line(event_loop, &line);
                     }
                 }
@@ -85,7 +92,7 @@ impl App {
         if self.menu_takes_key(code) {
             if event.repeat {
                 if pressed {
-                    let effects = self.ui.key_repeat(code, event.text.as_deref(), &self.shell);
+                    let effects = self.ui.key_repeat(code, text, &self.shell);
                     self.ui_effects(event_loop, effects);
                 }
                 return;
@@ -107,7 +114,7 @@ impl App {
                 return;
             }
             if self.ui.editing() {
-                let effects = self.ui.edit_key(code, event.text.as_deref(), &self.shell);
+                let effects = self.ui.edit_key(code, text, &self.shell);
                 self.ui_effects(event_loop, effects);
                 return;
             }
@@ -118,7 +125,7 @@ impl App {
                 return;
             }
         }
-        if pressed && self.chat_key(code, event.text.as_deref()) {
+        if pressed && self.chat_key(code, text) {
             return;
         }
         if pressed
@@ -249,10 +256,7 @@ impl App {
     /// `WindowEvent::MouseWheel`.
     pub(crate) fn on_wheel(&mut self, event_loop: &ActiveEventLoop, delta: MouseScrollDelta) {
         // One press a whole notch (console::keys::WheelNotches).
-        let scroll = match delta {
-            MouseScrollDelta::LineDelta(_, y) => self.wheel.step(Some(y), None),
-            MouseScrollDelta::PixelDelta(p) => self.wheel.step(None, Some(p.y as f32)),
-        } as f32;
+        let scroll = self.wheel.step(delta, cfg!(target_os = "macos")) as f32;
         if self.menu_takes_mouse() {
             if scroll != 0.0 && self.ui.waiting_for_key() {
                 let key = if scroll > 0.0 {

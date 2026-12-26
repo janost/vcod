@@ -2342,7 +2342,7 @@ mod tests {
         println!("{entry_legs} penetration legs the dynamic entities see");
         assert!(entry_legs > 0);
     }
-    use vcod_cod4::walk::{WalkOptions, walk_file};
+    use vcod_cod4::walk::{Keep, walk_file};
 
     /// cod4-effects.md 12.2.
     #[test]
@@ -2418,9 +2418,7 @@ mod tests {
             return;
         };
         let z = install.zone("english", "common_mp");
-        let a = walk_file(&z, WalkOptions { keep_bulk: false })
-            .unwrap()
-            .assets;
+        let a = walk_file(&z, Keep::None).unwrap().assets;
         assert!(a.fx.iter().any(|f| f.name == FLESH_NOBLOOD));
     }
 
@@ -2428,9 +2426,7 @@ mod tests {
     fn common_fx() -> Option<(FxSystem, Arc<Assets>)> {
         let install = vcod_cod4::testing::cod4_install()?;
         let z = install.zone("english", "common_mp");
-        let a = walk_file(&z, WalkOptions { keep_bulk: true })
-            .unwrap()
-            .assets;
+        let a = walk_file(&z, Keep::All).unwrap().assets;
         let mut e = Cod4Effects::new(&[&a], Arc::new(HashMap::new()), "");
         let mut fx = FxSystem::new();
         for (k, v) in e.take_effects().unwrap() {
@@ -2618,9 +2614,7 @@ mod tests {
             return;
         };
         let z = install.zone("english", "common_mp");
-        let a = walk_file(&z, WalkOptions { keep_bulk: true })
-            .unwrap()
-            .assets;
+        let a = walk_file(&z, Keep::All).unwrap().assets;
         let fx =
             a.fx.iter()
                 .find(|f| f.name == "explosions/grenadeexp_concrete_1")
@@ -2684,9 +2678,7 @@ mod tests {
             return;
         };
         let z = install.zone("english", "common_mp");
-        let a = walk_file(&z, WalkOptions { keep_bulk: true })
-            .unwrap()
-            .assets;
+        let a = walk_file(&z, Keep::All).unwrap().assets;
         let (mut tails, mut models) = (0, 0);
         for fx in &a.fx {
             for (i, (role, e)) in roles(fx).enumerate() {
@@ -2724,9 +2716,7 @@ mod tests {
             return;
         };
         let z = install.zone("english", "mp_cargoship");
-        let a = walk_file(&z, WalkOptions { keep_bulk: true })
-            .unwrap()
-            .assets;
+        let a = walk_file(&z, Keep::All).unwrap().assets;
         let fx =
             a.fx.iter()
                 .find(|f| f.name == "weather/rain_mp_cargoship")

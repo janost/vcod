@@ -45,7 +45,7 @@ Exceptions that keep `&Pk3Fs`:
 A CoD4 level load walks its zones through the client's zone cache
 (`cod4_fly::ZONES`): `common_mp`, the sound zones, the map's zone and
 `mod.ff`, each kept as the `Arc<Assets>` of its walk under its path,
-length, modification time and bulk flag. A load takes what the cache holds
+length, modification time and `Keep`. A load takes what the cache holds
 and walks the rest; once its zones are in hand the cache keeps those alone,
 so between loads it holds one level's zones, about 210 MB of heap on a
 stock map. The level's `Cod4Source` shares the same `Arc`s, its search path

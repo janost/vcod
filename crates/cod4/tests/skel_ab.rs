@@ -9,7 +9,7 @@ use vcod_cod4::skel::{
     compose_controlled_in,
 };
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 use vcod_common::playerpose::Cod4Arith;
 
@@ -24,7 +24,7 @@ const BARREL: usize = 48;
 fn cobra() -> Option<XModel> {
     let install = cod4_install()?;
     let z = Zone::open_path(&install.zone("english", "mp_crash")).unwrap();
-    walk(z, WalkOptions::default())
+    walk(z, Keep::None)
         .unwrap()
         .assets
         .xmodels
@@ -108,7 +108,7 @@ fn a_players_control_bones_match_retails_word_for_word() {
         return;
     };
     let z = Zone::open_path(&install.zone("english", "mp_crash")).unwrap();
-    let models = walk(z, WalkOptions::default()).unwrap().assets.xmodels;
+    let models = walk(z, Keep::None).unwrap().assets.xmodels;
     let mut off = Vec::new();
     let (mut calcs, mut checked) = (0, 0);
     let mut client_off = 0.0f32;
@@ -349,7 +349,7 @@ fn anim_locals_in(a: Cod4Arith, shared: bool) -> Option<Sampled> {
     let install = cod4_install()?;
     let zone = |name: &str| {
         let z = Zone::open_path(&install.zone("english", name)).unwrap();
-        walk(z, WalkOptions { keep_bulk: true }).unwrap().assets
+        walk(z, Keep::All).unwrap().assets
     };
     let zones = [zone("mp_crash"), zone("common_mp")];
     let mut parts: HashMap<String, Parts> = HashMap::new();

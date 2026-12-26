@@ -1,7 +1,7 @@
 //! Roaming bots on one map, per seed: where each stall began and each bot died, and the bot-ticks
 //! stalled (12 s within 150 units), `held` (a hold in those 12 s, `ago` the ticks since the last)
 //! and `seated` in a vehicle, the falls, the deaths, the edges given up and those by a body.
-//! `COD_DIR=<install> cargo run --release -p vcod-server --example ship_stalls [seed...]`, with
+//! `COD_DIR=<install> cargo run --release -p vcod-server --features testing --example ship_stalls [seed...]`, with
 //! `MAP` (mp_ship), `GAMETYPE` (dm), `BOTS` (6), `TICKS` (4000), `SET=name=value,...`, `UO=1`,
 //! `SHOOT=1` (adds the kills), `TRACE=<slot,...>:<from>:<to>` (those bots' every tick),
 //! `HELD=<ticks>` (each spell held up by a body that long) and `NAVCACHE=<dir>`.

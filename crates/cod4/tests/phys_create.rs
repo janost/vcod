@@ -10,7 +10,7 @@ use vcod_cod4::ode::obj::{Presets, part_models};
 use vcod_cod4::ode::phys::{PhysWorld, WorldId};
 use vcod_cod4::ode::world::{BodyId, PhysDvars};
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 
 use crate::phys_ab::{New, STARTUP, cases, dynents_of, take, walked};
@@ -36,7 +36,7 @@ fn the_stock_zones_phys_geoms_are_brushes_boxes_and_cylinders() {
                         break;
                     };
                     let z = Zone::open_path(path).unwrap();
-                    let a = walk(z, WalkOptions { keep_bulk: false }).unwrap().assets;
+                    let a = walk(z, Keep::None).unwrap().assets;
                     for m in a.xmodels.iter().filter(|m| !m.name.starts_with(',')) {
                         let Some(list) = &m.phys_geoms else { continue };
                         let k = list.geoms.iter().map(|g| match g.brush {
