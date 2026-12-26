@@ -361,9 +361,9 @@ impl PartialEq for PoseKey {
     }
 }
 
-/// A body's pose for the server's traces and tags: the shared sampler's
-/// locals, and over them the locals 1.7's own sampler left on every bone
-/// its clips reach (`vcod_cod4::xanimcalc`, cod4-player-anims.md 11).
+/// A body's pose for the server's traces and tags: the locals 1.7's own sampler left on every bone
+/// its clips reach (`vcod_cod4::xanimcalc`, cod4-player-anims.md 11), over the bind pose. With a
+/// clip the zones lack, `buf` is the shared sampler's pose and `sampled` empty.
 pub struct Pose4 {
     pub buf: vcod_common::skeleton::PoseBuffer,
     pub sampled: Vec<Option<vcod_cod4::skel::AnimMat>>,
@@ -377,9 +377,16 @@ fn pose4(
     f: &BodyFrame,
     now: i32,
 ) -> Pose4 {
-    let buf = b.pose_in(rig, set, src, f, now, true, None);
-    let sampled = sample4(b, rig, set, src, f, now).unwrap_or_default();
-    Pose4 { buf, sampled }
+    match sample4(b, rig, set, src, f, now) {
+        Some(sampled) => Pose4 {
+            buf: vcod_common::skeleton::PoseBuffer::drawn(&rig.skeleton),
+            sampled,
+        },
+        None => Pose4 {
+            buf: b.pose_in(rig, set, src, f, now, true, None),
+            sampled: Vec::new(),
+        },
+    }
 }
 
 /// `DObjCalcAnim` over `b`'s tree at its node times
