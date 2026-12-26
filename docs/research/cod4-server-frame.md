@@ -406,6 +406,9 @@ of `sv_referencedIwds`. The hit rigs take each xmodel's bones alone. The
 dedicated server's surface loader reads nothing (cod2-protocol.md 11.3), so
 retail's rig never fails on a mesh either. INFERRED.
 
+Another map over the same paks takes the last level's `PakParts` (the player
+anim tables and the hit location table) under the same rule.
+
 ### 9.1 The wave's builtins and the restart's tail
 
 - `getEntArray`'s answer over an engine field is kept (`EntArrays`) while

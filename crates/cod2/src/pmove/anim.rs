@@ -192,45 +192,61 @@ pub struct AnimInput<'a> {
     pub pick: Option<&'a dyn Fn(usize) -> usize>,
 }
 
+/// A body's values of the conditions (`animConditionsTable` 0x8184c60).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Conditions {
+    player_anim_type: i32,
+    weapon_class: i32,
+    movetype: u8,
+    strafing: u8,
+    mounted: bool,
+    firing: bool,
+    sighted: bool,
+}
+
+impl Conditions {
+    pub fn of(ps: &PlayerState, buttons: i32, input: &AnimInput) -> Conditions {
+        Conditions {
+            player_anim_type: input.player_anim_type,
+            weapon_class: input.weapon_class,
+            movetype: ps.anim_movetype,
+            strafing: ps.anim_strafing,
+            mounted: ps.e_flags & ef::TURRET != 0,
+            firing: buttons & super::button::ATTACK != 0,
+            // The code reads `eFlags` 0x40000 (Linux 0x80d9a1c), which no store puts on a
+            // playerstate; retail's clauses go `ads` exactly while `pm_flags` 0x40 is up.
+            sighted: ps.pm_flags & pmf::SIGHT != 0,
+        }
+    }
+}
+
 /// `PLAYERANIMTYPE`, `WEAPONCLASS` and `MOVETYPE` are bit sets over their names, `MOUNTED`,
-/// `FIRING`, `WEAPON_POSITION` and `STRAFING` one value each (`animConditionsTable` 0x8184c60);
-/// both read as "the current name is listed".
-fn holds(ps: &PlayerState, buttons: i32, input: &AnimInput, c: &Condition) -> bool {
+/// `FIRING`, `WEAPON_POSITION` and `STRAFING` one value each; both read as "the current name is
+/// listed".
+fn holds(has: &Conditions, table: &AnimTable, c: &Condition) -> bool {
     let listed = |name: &str| c.values.iter().any(|v| v == name);
     let named = |names: &[&str], i: i32| names.get(i as usize).is_some_and(|n| listed(n));
     match &c.kind {
-        CondKind::WeaponClass => named(&crate::weapon::WEAPON_CLASSES, input.weapon_class),
-        CondKind::Movetype => named(&MOVETYPES, i32::from(ps.anim_movetype)),
+        CondKind::WeaponClass => named(&crate::weapon::WEAPON_CLASSES, has.weapon_class),
+        CondKind::Movetype => named(&MOVETYPES, i32::from(has.movetype)),
         // 1 under a turret's stance bits, the only value past `** UNUSED **`.
-        CondKind::Mounted => ps.e_flags & ef::TURRET != 0 && listed("mg42"),
-        CondKind::Firing => buttons & super::button::ATTACK != 0,
-        // The code reads `eFlags` 0x40000 (Linux 0x80d9a1c), which no store puts on a playerstate;
-        // retail's clauses go `ads` exactly while `pm_flags` 0x40 is up.
-        CondKind::WeaponPosition => listed(if ps.pm_flags & pmf::SIGHT != 0 {
-            "ads"
-        } else {
-            "hip"
-        }),
-        CondKind::Strafing => named(&STRAFING, i32::from(ps.anim_strafing)),
-        CondKind::Unknown(k) if k == "playeranimtype" => input
-            .table
+        CondKind::Mounted => has.mounted && listed("mg42"),
+        CondKind::Firing => has.firing,
+        CondKind::WeaponPosition => listed(if has.sighted { "ads" } else { "hip" }),
+        CondKind::Strafing => named(&STRAFING, i32::from(has.strafing)),
+        CondKind::Unknown(k) if k == "playeranimtype" => table
             .anim_types
-            .get(input.player_anim_type as usize)
+            .get(has.player_anim_type as usize)
             .is_some_and(|n| listed(n)),
         _ => false,
     }
 }
 
 /// The first clause whose conditions all hold: the file's own rule.
-fn matching<'b>(
-    ps: &PlayerState,
-    buttons: i32,
-    input: &AnimInput,
-    clauses: &'b [Clause],
-) -> Option<&'b Clause> {
+fn matching<'b>(has: &Conditions, table: &AnimTable, clauses: &'b [Clause]) -> Option<&'b Clause> {
     clauses
         .iter()
-        .find(|cl| cl.conditions.iter().all(|c| holds(ps, buttons, input, c)))
+        .find(|cl| cl.conditions.iter().all(|c| holds(has, table, c)))
 }
 
 /// A clause's commands (`animScriptCommand_t`): line `i` is its `i`-th legs
@@ -263,32 +279,36 @@ fn set_channel(
     }
 }
 
-/// `BG_ExecuteCommand`: a `both` line puts its anim on the legs and no anim (0) on the torso. The
-/// duration is the line's, else the anim's own (`BG_ParseCommands`): the clip's ms floored at 500
-/// (not measured) plus 50.
+/// Command `n`'s duration: the line's, else the anim's own (`BG_ParseCommands`), the clip's ms
+/// floored at 500 (not measured), plus 50.
+fn duration(table: &AnimTable, clause: &Clause, n: usize) -> i32 {
+    let first = clause.legs.get(n).or(clause.torso.get(n));
+    first.map_or(0, |a: &AnimRef| {
+        a.duration_ms.map_or_else(
+            || table.anims.length_ms(&a.name).unwrap_or(0).max(500) as i32,
+            |d| d as i32,
+        )
+    }) + 50
+}
+
+/// `BG_ExecuteCommand`: a `both` line puts its anim on the legs and no anim (0) on the torso.
 fn execute(
     ps: &mut PlayerState,
     table: &AnimTable,
     clause: &Clause,
     n: usize,
     flags: (bool, bool, bool),
-) -> i32 {
+) {
     let legs = clause.legs.get(n);
     let torso = clause.torso.get(n);
-    let first = legs.or(torso);
-    let duration = first.map_or(0, |a: &AnimRef| {
-        a.duration_ms.map_or_else(
-            || table.anims.length_ms(&a.name).unwrap_or(0).max(500) as i32,
-            |d| d as i32,
-        )
-    }) + 50;
+    let duration = duration(table, clause, n);
     if let Some(a) = legs
         && let Some(i) = table.index(&a.name)
     {
         set_channel(&mut ps.legs_anim, &mut ps.legs_timer, i, duration, flags);
         if a.both {
             set_channel(&mut ps.torso_anim, &mut ps.torso_timer, 0, duration, flags);
-            return duration;
+            return;
         }
     }
     if let Some(a) = torso
@@ -296,7 +316,6 @@ fn execute(
     {
         set_channel(&mut ps.torso_anim, &mut ps.torso_timer, i, duration, flags);
     }
-    duration
 }
 
 /// `BG_AnimScriptAnimation(ps, COMBAT, movetype, 1)` (Mac 0x1873d2): the first matching clause's
@@ -315,7 +334,11 @@ fn animation(pm: &mut Pmove, input: &AnimInput, movetype: u8) -> bool {
     else {
         return false;
     };
-    let Some(clause) = matching(pm.ps, pm.cmd.buttons, input, &block.clauses) else {
+    let Some(clause) = matching(
+        &Conditions::of(pm.ps, pm.cmd.buttons, input),
+        table,
+        &block.clauses,
+    ) else {
         return false;
     };
     let n = commands(clause);
@@ -353,8 +376,7 @@ pub(crate) fn event(pm: &mut Pmove, event: Event, is_continue: bool, force: bool
 }
 
 /// `BG_AnimScriptEvent` (Mac 0x18729a) for the event block named `event` (lowercase); `pick` is
-/// retail's `rand() % n`. Only `death` runs for a body past `pm_type` 5. Returns the duration set,
-/// `None` when no clause with a command matched.
+/// retail's `rand() % n`. Only `death` runs for a body past `pm_type` 5.
 pub fn script_event(
     ps: &mut PlayerState,
     buttons: i32,
@@ -362,24 +384,39 @@ pub fn script_event(
     event: &str,
     pick: impl FnOnce(usize) -> usize,
     (is_continue, force): (bool, bool),
-) -> Option<i32> {
+) {
     if event != "death" && ps.pm_type >= pm_type::DEAD {
-        return None;
+        return;
     }
-    let block = input.table.anims.script.event(event)?;
-    let clause = matching(ps, buttons, input, &block.clauses)?;
+    let table = input.table;
+    let Some(clause) = event_clause(&Conditions::of(ps, buttons, input), table, event) else {
+        return;
+    };
     let n = commands(clause);
     if n == 0 {
-        return None;
+        return;
     }
     let k = pick(n).min(n - 1);
-    Some(execute(
-        ps,
-        input.table,
-        clause,
-        k,
-        (true, is_continue, force),
-    ))
+    execute(ps, table, clause, k, (true, is_continue, force));
+}
+
+/// The clause of the event block named `event` that `has` picks.
+fn event_clause<'t>(has: &Conditions, table: &'t AnimTable, event: &str) -> Option<&'t Clause> {
+    matching(has, table, &table.anims.script.event(event)?.clauses)
+}
+
+/// The commands [`script_event`] could pick for `event`, each as its legs anim (0 for none) and
+/// duration; no more than eight.
+pub fn event_choices(has: &Conditions, table: &AnimTable, event: &str) -> Vec<(i32, i32)> {
+    let Some(clause) = event_clause(has, table, event) else {
+        return Vec::new();
+    };
+    (0..commands(clause).min(8))
+        .map(|n| {
+            let legs = clause.legs.get(n).and_then(|a| table.index(&a.name));
+            (legs.unwrap_or(0), duration(table, clause, n))
+        })
+        .collect()
 }
 
 /// `PM_Footsteps`' anim half (0x80e572c, Mac 0x6ed5c), called once `xyspeed` is measured. Inside

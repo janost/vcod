@@ -1030,22 +1030,30 @@ pub(super) fn suicide_args(host: &mut GameHost, slot: usize, args: Vec<Value>) -
 /// `player_die`'s `BG_AnimScriptEvent(ps, ANIM_ET_DEATH, 0, 1)` (0x80d96ee): `rand() % count` off
 /// the game's `rand()`; a clause with no anims draws nothing. Returns the `deathAnimDuration`.
 fn draw_death_anim(host: &mut GameHost, slot: usize) -> i32 {
-    let state = host.cod2().clients[slot];
-    let n = usize::from(state.death_anim_count);
-    let (anim, duration) = if n == 0 {
+    let choices = death_choices(host, slot);
+    let (anim, duration) = if choices.is_empty() {
         (0, 0)
     } else {
-        let drawn = state.death_anims[host.cod2().rand.rand() as usize % n];
+        let drawn = choices[host.cod2().rand.rand() as usize % choices.len()];
         host.cod2_mut()
             .death_pins
             .get_mut(slot)
             .and_then(|q| q.pop_front())
-            .and_then(|pin| state.death_anims[..n].iter().find(|a| a.0 == pin))
+            .and_then(|pin| choices.iter().find(|a| a.0 == pin))
             .copied()
             .unwrap_or(drawn)
     };
     host.cod2_mut().clients[slot].death_anim = anim;
     duration
+}
+
+/// The anims the `death` event could pick for `slot`, each as wire index and duration.
+pub(crate) fn death_choices(host: &GameHost, slot: usize) -> Vec<(i32, i32)> {
+    let c2 = host.cod2();
+    match (&c2.clients[slot].anim_conditions, &c2.anims) {
+        (Some(has), Some(table)) => vcod_cod2::pmove::anim::event_choices(has, table, "death"),
+        _ => Vec::new(),
+    }
 }
 
 /// `player_die`'s `stats[1]` (Mac 0x1c4a7c): the yaw from the victim to

@@ -106,8 +106,7 @@ fn attached(f: &mut Fight) -> i32 {
 /// Whether the newest corpse lies in one of client 0's death anims.
 fn fell(f: &mut Fight) -> i32 {
     let p = vcod_cod2::net::PROTOCOL_118.as_cod1_shim();
-    let state = f.level.rt.host.cod2().clients[0];
-    let deaths = &state.death_anims[..usize::from(state.death_anim_count)];
+    let deaths = super::builtins::cod2::death_choices(&f.level.rt.host, 0);
     let bodies = f.level.rt.host.bodies.entities();
     let legs = bodies.map(|(_, e)| e.field_i32(p, "legsAnim") & !vcod_cod2::weapon::ANIM_TOGGLEBIT);
     i32::from(legs.into_iter().any(|l| deaths.iter().any(|d| d.0 == l)))
@@ -327,8 +326,7 @@ fn a_script_suicide_falls_as_any_death() {
     let p = f.level.players[0].as_ref().unwrap();
     assert_eq!(p.ps.pm_type, pm_type::DEAD);
     let legs = p.ps.legs_anim & !vcod_cod2::weapon::ANIM_TOGGLEBIT;
-    let state = f.level.rt.host.cod2().clients[0];
-    let deaths = &state.death_anims[..usize::from(state.death_anim_count)];
+    let deaths = super::builtins::cod2::death_choices(&f.level.rt.host, 0);
     let drawn = deaths.iter().find(|a| a.0 == legs);
     let (_, duration) = *drawn.expect("the body in a death anim");
     assert!(duration > 0);

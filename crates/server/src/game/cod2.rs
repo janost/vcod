@@ -8,6 +8,7 @@ use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_cod2::net::UserCmd2;
+use vcod_cod2::pmove::anim::Conditions;
 use vcod_cod2::pmove::{PlayerState, Rules, ef, pm_type, pmf};
 use vcod_common::asset_source::Asset;
 use vcod_common::movetrace::CONTENTS_BODY;
@@ -34,10 +35,9 @@ pub struct Cod2ClientState {
     /// `SV_ClientThink` (0x8090dac) moves to each cmd's `serverTime`
     /// through 0x80f5614 ([`lag_time`]).
     pub lag_time: i32,
-    /// The `death` clause's anims for the client's movetype, as wire index and duration (the clip's
-    /// length plus 50); `finishPlayerDamage` draws from the first `death_anim_count` on a kill.
-    pub death_anims: [(i32, i32); 8],
-    pub death_anim_count: u8,
+    /// The body's anim conditions as its last cmd left them, which a kill picks the death anim by;
+    /// `None` before the first.
+    pub anim_conditions: Option<Conditions>,
     /// The death anim the kill drew, the dead body's `legsAnim` and
     /// `torsoAnim` (0 for none).
     pub death_anim: i32,
@@ -334,18 +334,45 @@ pub struct Cod2Init {
     pub keep_gametype_dvar: bool,
 }
 
+/// What a load builds off the paks alone, for every map over them.
+pub struct PakParts {
+    fs: std::rc::Weak<Pk3Fs>,
+    hitloc_mult: [f32; 19],
+    hit_anims: Option<vcod_cod2::player::PlayerAnimSet>,
+    anims: Option<Rc<vcod_cod2::pmove::AnimTable>>,
+    /// As [`MapParts::reads`].
+    reads: Vec<String>,
+}
+
+impl PakParts {
+    fn load(fs: &Rc<Pk3Fs>) -> PakParts {
+        let reads = vcod_common::pk3::ReadLog::default();
+        let ((hitloc_mult, hit_anims), anims) = reads.record(|| {
+            let anims = vcod_cod2::pmove::AnimTable::load(&**fs)
+                .map_err(|e| log::warn!("cod2: no player anim script: {e:#}"))
+                .ok()
+                .map(Rc::new);
+            (crate::game::cod2_combat::Combat::tables(Some(&**fs)), anims)
+        });
+        PakParts {
+            fs: Rc::downgrade(fs),
+            hitloc_mult,
+            hit_anims,
+            anims,
+            reads: reads.paths(),
+        }
+    }
+}
+
 /// What a load builds off the map and the paks alone. A restart or a `map` of the same map takes
 /// the last level's and touches the paths their reads flagged, so the referenced iwds come out as a
 /// fresh read's (cod4-server-frame.md 9, "The restart's load").
 pub struct MapParts {
     map: String,
-    fs: std::rc::Weak<Pk3Fs>,
+    pub paks: Rc<PakParts>,
     pub world: Rc<vcod_common::mapworld::MapWorld>,
     pub clip: std::sync::Arc<vcod_cod2::collision::ClipMap>,
     statics: Option<Rc<vcod_common::collision::CollisionWorld>>,
-    hitloc_mult: [f32; 19],
-    hit_anims: Option<vcod_cod2::player::PlayerAnimSet>,
-    anims: Option<Rc<vcod_cod2::pmove::AnimTable>>,
     spots: Rc<MapSpots>,
     /// The paths whose reads marked a pak referenced while these were built.
     reads: Vec<String>,
@@ -373,12 +400,6 @@ impl MapSpots {
     }
 }
 
-impl MapParts {
-    fn fits(&self, fs: &Rc<Pk3Fs>, map: &str) -> bool {
-        std::ptr::eq(self.fs.as_ptr(), Rc::as_ptr(fs)) && self.map.eq_ignore_ascii_case(map)
-    }
-}
-
 /// A load's map: the last level's parts, or the world and clip just read
 /// with the log of what their reads flagged.
 pub enum PartsSource {
@@ -389,17 +410,28 @@ pub enum PartsSource {
         clip: std::sync::Arc<vcod_cod2::collision::ClipMap>,
         spots: Rc<MapSpots>,
         reads: vcod_common::pk3::ReadLog,
+        /// Another map's level's, over the same paks.
+        paks: Option<Rc<PakParts>>,
     },
 }
 
 impl PartsSource {
-    /// Flags the paks the map's reads flagged, for a load that cleared the
+    /// Flags the paks the parts' reads flagged, for a load that cleared the
     /// flags after them.
     pub fn touch(&self, fs: &Pk3Fs) {
         let touch = |paths: &[String]| paths.iter().for_each(|p| fs.touch(p));
-        match self {
-            PartsSource::Carried(p) => touch(&p.reads),
-            PartsSource::Fresh { reads, .. } => touch(&reads.paths()),
+        let paks = match self {
+            PartsSource::Carried(p) => {
+                touch(&p.reads);
+                Some(&p.paks)
+            }
+            PartsSource::Fresh { reads, paks, .. } => {
+                touch(&reads.paths());
+                paks.as_ref()
+            }
+        };
+        if let Some(p) = paks {
+            touch(&p.reads);
         }
     }
 
@@ -500,29 +532,33 @@ impl Cod2Level {
         map: &str,
         carried: Option<Rc<MapParts>>,
     ) -> anyhow::Result<PartsSource> {
-        if let Some(p) = carried.filter(|p| p.fits(fs, map)) {
-            let parts = PartsSource::Carried(p);
-            parts.touch(fs);
-            return Ok(parts);
-        }
+        let carried = carried.filter(|p| std::ptr::eq(p.paks.fs.as_ptr(), Rc::as_ptr(fs)));
+        let paks = match carried {
+            Some(p) if p.map.eq_ignore_ascii_case(map) => {
+                let parts = PartsSource::Carried(p);
+                parts.touch(fs);
+                return Ok(parts);
+            }
+            p => p.map(|p| p.paks.clone()),
+        };
         let reads = vcod_common::pk3::ReadLog::default();
-        let (world, clip) = reads.record(|| -> anyhow::Result<_> {
+        let loaded = reads.record(|| -> anyhow::Result<_> {
             let p = crate::tick_profile::phase("load/read and parse");
             let file = vcod_cod2::map::MapFile::find(&**fs, map)?;
             drop(p);
-            let p = crate::tick_profile::phase("load/world");
-            let world = file.world_unlit();
-            drop(p);
-            let _p = crate::tick_profile::phase("load/clip");
-            Ok((world, std::sync::Arc::new(file.clip()?)))
+            let _p = crate::tick_profile::phase("load/world and clip");
+            file.load_unlit()
         })?;
-        Ok(PartsSource::Fresh {
+        let parts = PartsSource::Fresh {
             map: map.to_string(),
-            spots: Rc::new(MapSpots::of(&world)),
-            world: Rc::new(world),
-            clip,
+            spots: Rc::new(MapSpots::of(&loaded.world)),
+            world: Rc::new(loaded.world),
+            clip: loaded.clip,
             reads,
-        })
+            paks,
+        };
+        parts.touch(fs);
+        Ok(parts)
     }
 
     /// The level over the map's parts, which the engine's collision and the
@@ -624,33 +660,16 @@ impl Cod2Level {
                 clip,
                 spots,
                 reads,
-            } => {
-                let host_fs = rt.host.fs.as_deref();
-                let ((hitloc_mult, hit_anims), anims) = reads.record(|| {
-                    let anims = host_fs.and_then(|fs| {
-                        vcod_cod2::pmove::AnimTable::load(fs)
-                            .map_err(|e| log::warn!("cod2: no player anim script: {e:#}"))
-                            .ok()
-                            .map(Rc::new)
-                    });
-                    (
-                        crate::game::cod2_combat::Combat::tables(host_fs.map(|f| f as _)),
-                        anims,
-                    )
-                });
-                Rc::new(MapParts {
-                    map,
-                    fs: Rc::downgrade(&fs),
-                    world,
-                    clip,
-                    statics: statics.flatten(),
-                    hitloc_mult,
-                    hit_anims,
-                    anims,
-                    spots,
-                    reads: reads.paths(),
-                })
-            }
+                paks,
+            } => Rc::new(MapParts {
+                map,
+                paks: paks.unwrap_or_else(|| Rc::new(PakParts::load(&fs))),
+                world,
+                clip,
+                statics: statics.flatten(),
+                spots,
+                reads: reads.paths(),
+            }),
         };
         rt.host.cod2_mut().blockers = crate::game::cod2_blast::Blockers {
             clip: Some(clip.clone()),
@@ -659,15 +678,16 @@ impl Cod2Level {
         let mut combat = crate::game::cod2_combat::Combat::with_parts(
             Some(clip),
             parts.statics.clone(),
-            parts.hitloc_mult,
-            parts.hit_anims.clone(),
+            parts.paks.hitloc_mult,
+            parts.paks.hit_anims.clone(),
         );
         if let Some(rigs) = carried_rigs {
             combat.set_rigs(rigs);
         }
         combat.rand = rt.host.cod2().rand.clone();
-        rt.host.cod2_mut().hitloc_none = parts.hitloc_mult[0];
-        let anims = parts.anims.clone();
+        rt.host.cod2_mut().hitloc_none = parts.paks.hitloc_mult[0];
+        let anims = parts.paks.anims.clone();
+        rt.host.cod2_mut().anims = anims.clone();
         drop(p);
         laps.lap("combat and anims");
         laps.finish();
@@ -1019,7 +1039,7 @@ impl Cod2Level {
         self.rt.set_client_origin(slot, origin);
         // `r.currentAngles` after `Pmove`: what a corpse and a drop take (cod2-protocol.md 15.7).
         self.rt.set_client_angles(slot, [0.0, aim[1], 0.0]);
-        self.set_death_anims(slot);
+        self.keep_anim_conditions(slot);
         let body = self.body_entity(slot);
         self.rt.host.clients[slot].entity_state = body;
         for &(e, _) in &events {
@@ -1038,42 +1058,22 @@ impl Cod2Level {
         self.update_activate(slot, cmd, &oldcmd);
     }
 
-    /// The `death` event's candidates for `slot` as its last step left it, each as wire index and
-    /// duration: `finishPlayerDamage` draws one before the playerstate takes it.
-    fn set_death_anims(&mut self, slot: usize) {
-        let mut anims = Vec::new();
-        if let (Some(table), Some(p)) = (self.anims.as_deref(), self.players[slot].as_ref()) {
-            let held = self
-                .combat
-                .weapons
-                .get(usize::from(p.ws.weapon))
-                .and_then(Option::as_ref);
-            let input = vcod_cod2::pmove::AnimInput {
-                table,
-                player_anim_type: held.map_or(0, |w| w.player_anim_type),
-                weapon_class: held.map_or(0, |w| w.weap_class),
-                pick: None,
-            };
-            let mut n = 1;
-            let mut k = 0;
-            while k < n.min(8) {
-                let mut ps = p.ps.clone();
-                let pick = |count| {
-                    n = count;
-                    k
-                };
-                match death_event(&mut ps, &input, pick) {
-                    Some(d) => anims.push((ps.legs_anim & !ANIM_TOGGLEBIT, d)),
-                    None => break,
-                }
-                k += 1;
-            }
-        }
-        let state = &mut self.rt.host.cod2_mut().clients[slot];
-        state.death_anim_count = anims.len() as u8;
-        for (to, from) in state.death_anims.iter_mut().zip(anims) {
-            *to = from;
-        }
+    /// What the `death` event reads of `slot` as its last step left it: `finishPlayerDamage` draws
+    /// an anim before the playerstate takes it.
+    fn keep_anim_conditions(&mut self, slot: usize) {
+        let (Some(table), Some(p)) = (self.anims.as_deref(), self.players[slot].as_ref()) else {
+            return;
+        };
+        let held = self.combat.weapons.get(usize::from(p.ws.weapon));
+        let held = held.and_then(Option::as_ref);
+        let input = vcod_cod2::pmove::AnimInput {
+            table,
+            player_anim_type: held.map_or(0, |w| w.player_anim_type),
+            weapon_class: held.map_or(0, |w| w.weap_class),
+            pick: None,
+        };
+        self.rt.host.cod2_mut().clients[slot].anim_conditions =
+            Some(Conditions::of(&p.ps, 0, &input));
     }
 
     /// One `G_RunFrame` at `now_ms`: the script threads and the entity
@@ -1566,8 +1566,7 @@ impl Cod2Level {
             offhand: state.offhand,
             // The last think's, until the next one.
             view_angles: state.view_angles,
-            death_anims: state.death_anims,
-            death_anim_count: state.death_anim_count,
+            anim_conditions: state.anim_conditions,
             ..Default::default()
         };
         self.rt.set_client_origin(slot, at);
@@ -1714,20 +1713,6 @@ fn sync_weapons_out(host: &mut GameHost, slot: usize, ws: &vcod_cod2::pmove::wea
             a.clip[i] = ws.clip[i].clamp(i16::MIN.into(), i16::MAX.into()) as i16;
         }
     }
-}
-
-/// `legsAnim`'s restart toggle.
-const ANIM_TOGGLEBIT: i32 = vcod_cod2::pmove::anim::ANIM_TOGGLEBIT;
-
-/// `player_die`'s `BG_AnimScriptEvent(ps, ANIM_ET_DEATH, 0, 1)` (Mac
-/// 0x1c4a7c): the `death` block's command `pick` chooses, forced, onto
-/// the playerstate; returns its duration.
-pub fn death_event(
-    ps: &mut PlayerState,
-    input: &vcod_cod2::pmove::AnimInput,
-    pick: impl FnOnce(usize) -> usize,
-) -> Option<i32> {
-    vcod_cod2::pmove::anim::script_event(ps, 0, input, "death", pick, (false, true))
 }
 
 /// The server's step: the anim script with its picks off `pick`, and the

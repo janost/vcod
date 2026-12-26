@@ -22,19 +22,24 @@ pub use crate::engine::archive::MAX_FRAMES;
 const SV_FPS: i32 = 1000 / crate::cod2::FRAME_MS;
 
 /// One client's view as `GetFollowPlayerState` (0x1a28d2) answers it: the playerstate with its
-/// current HUD half (`ps+0x7a8`) cleared. The archived HUD half is shared between frames while it
-/// holds still.
+/// current HUD half (`ps+0x7a8`) cleared. Frames share the archived HUD half and the blocks while
+/// they hold still.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArchivedPs {
     f: [u32; PS_FIELDS],
     stats: [i32; 6],
-    ammo: [i32; 64],
-    ammoclip: [i32; 64],
-    objectives: [Objective2; MAX_OBJECTIVES],
+    blocks: Rc<Blocks>,
     hud: Rc<[HudElem2; MAX_HUDELEMS]>,
     /// The client's team when archived, which the follow's spectate
     /// permission reads (the archived `clientState` team).
     pub team: i32,
+}
+
+#[derive(Debug, PartialEq)]
+struct Blocks {
+    ammo: [i32; 64],
+    ammoclip: [i32; 64],
+    objectives: [Objective2; MAX_OBJECTIVES],
 }
 
 impl ArchivedPs {
@@ -42,9 +47,11 @@ impl ArchivedPs {
         ArchivedPs {
             f: ps.f,
             stats: ps.stats,
-            ammo: ps.ammo,
-            ammoclip: ps.ammoclip,
-            objectives: ps.objectives,
+            blocks: Rc::new(Blocks {
+                ammo: ps.ammo,
+                ammoclip: ps.ammoclip,
+                objectives: ps.objectives,
+            }),
             hud: Rc::new(ps.hud_archival),
             team,
         }
@@ -54,9 +61,9 @@ impl ArchivedPs {
         PlayerState2 {
             f: self.f,
             stats: self.stats,
-            ammo: self.ammo,
-            ammoclip: self.ammoclip,
-            objectives: self.objectives,
+            ammo: self.blocks.ammo,
+            ammoclip: self.blocks.ammoclip,
+            objectives: self.blocks.objectives,
             hud_archival: *self.hud,
             ..Default::default()
         }
@@ -99,8 +106,8 @@ pub struct Cod2Archive {
 
 impl Cod2Archive {
     /// Keeps `frame` as the newest, dropping the oldest past
-    /// [`MAX_FRAMES`]; an entity or HUD unchanged since the last frame
-    /// shares its storage.
+    /// [`MAX_FRAMES`]; what is unchanged since the last frame shares its
+    /// storage.
     pub fn push(&mut self, mut frame: Frame) {
         if let Some(last) = self.ring.last() {
             for (n, e) in frame.entities.iter_mut() {
@@ -114,10 +121,13 @@ impl Cod2Archive {
                 frame.roster = last.roster.clone();
             }
             for (c, o) in frame.clients.iter_mut().zip(&last.clients) {
-                if let (Some(c), Some(o)) = (c.as_mut(), o)
-                    && c.hud == o.hud
-                {
-                    Rc::make_mut(c).hud = o.hud.clone();
+                if let (Some(c), Some(o)) = (c.as_mut().map(Rc::make_mut), o) {
+                    if c.hud == o.hud {
+                        c.hud = o.hud.clone();
+                    }
+                    if c.blocks == o.blocks {
+                        c.blocks = o.blocks.clone();
+                    }
                 }
             }
         }
@@ -347,13 +357,16 @@ mod tests {
         ps
     }
 
-    /// `n` frames 50 ms apart, the newest at `n * 50`, client 1 in each.
+    /// `n` frames 50 ms apart, the newest at `n * 50`, client 1 in each with a round less every
+    /// 100 frames.
     fn archive(n: i32) -> Cod2Archive {
         let mut a = Cod2Archive::default();
         for i in 1..=n {
+            let mut ps = ps(i as u32 * 50);
+            ps.ammoclip[1] = 30 - i / 100;
             a.push(Frame {
                 time: i * 50,
-                clients: vec![None, Some(Rc::new(ArchivedPs::new(&ps(i as u32 * 50), 1)))],
+                clients: vec![None, Some(Rc::new(ArchivedPs::new(&ps, 1)))],
                 ..Default::default()
             });
         }
@@ -372,6 +385,7 @@ mod tests {
         assert_eq!((age, team), (9008, 1));
         assert_eq!(w.i32("commandTime"), 221 * 50 + 9000);
         assert_eq!(w.i32("deltaTime"), 9000);
+        assert_eq!(w.ammoclip[1], 28);
         assert_eq!(
             a.client_info(true, 0, &mut 9000, 400 * 50, false),
             ClientInfo::None
