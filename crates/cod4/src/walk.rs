@@ -640,7 +640,10 @@ impl<'z, R: BufRead> W<'z, R> {
                 let room = self.limit[b].saturating_sub(self.pos[b]);
                 let bytes = self.s.read_cstr(u64::from(room.saturating_sub(1)))?;
                 self.advance(bytes.len() + 1)?;
-                let s: String = bytes.iter().map(|&c| c as char).collect();
+                let s = match bytes.is_ascii() {
+                    true => String::from_utf8(bytes)?,
+                    false => vcod_common::text::latin1(&bytes),
+                };
                 let start = self.text.len();
                 self.text.push_str(&s);
                 self.strings.insert(at, start..self.text.len());
