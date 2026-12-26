@@ -1764,13 +1764,26 @@ vcod:
   the plane's distance in by it (0x606c21-0x606c38), then appends the far
   plane when one is set (0xd065394, 0x606c3f). VERIFIED (the stores). So a
   cell entered through a portal culls what lies nearer than the opening.
-- vcod's `walk_queued` keeps the camera's near plane. Moved as 1.7 moves it, a
-  few walls and decals vanish on mp_overgrown that only the sky cell (cell 0)
-  lists, below its floor portal at z -64 in cell 1, from -568.8 734.8 -116 yaw
-  45 pitch -20 (soups 2573, 2583, 2595) and -815.9 444.8 -112 yaw 225 pitch
-  -20: through portal 99 that cell's hull is a sliver 600 units out. Whether
-  1.7 drops them too needs a retail screenshot at those spots; until then vcod
-  keeps them.
+- The moved plane is what ends the walk of an eye in a portal, as in CoD2
+  (cod2-client-perf.md 9). The near plane starts 0.1 behind the eye
+  (0x60ac55, the double at 0x70b040). The visit (0x609f50) skips a portal
+  that is an ancestor, has the eye past its plane (over 0) or has no point
+  ahead of one of the visit's planes (0x609b70, 0x607230), and only then
+  tests the 1/8 unit (0x60a067, -0.125 at 0x70ba40). A portal entered at once
+  loses its parent (0x60a0c6). VERIFIED (disassembly).
+- 1.7's chop (0x607270) cuts 0.001 inside each plane and drops a winding
+  with no point 0.002 past it (0x70af98, 0x70b278). VERIFIED. vcod cuts at
+  the plane.
+- vcod cuts portals by the moved plane only in the second walk of a view whose
+  first does not end, because the rule also loses soups a player would see
+  (cod2-client-perf.md 9).
+- For surfaces vcod's `walk_queued` keeps the camera's near plane in both
+  walks. Moved as 1.7 moves it, a few walls and decals vanish on mp_overgrown
+  that only the sky cell (cell 0) lists, below its floor portal at z -64 in
+  cell 1, from -568.8 734.8 -116 yaw 45 pitch -20 (soups 2573, 2583, 2595)
+  and -815.9 444.8 -112 yaw 225 pitch -20: through portal 99 that cell's hull
+  is a sliver 600 units out. Whether 1.7 drops them too needs a retail
+  screenshot at those spots; until then vcod keeps them.
 - The small-portal rule is CoD2's (cod2-client-perf.md 9).
   `r_portalMinClipArea` registers at 0x62b7f6 (name 0x706174, float,
   default 0.02 from 0x70b880, flags 0, dvar at 0xd569778), help text
