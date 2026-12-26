@@ -738,6 +738,17 @@ impl Cod4Level {
         } else {
             return;
         };
+        self.follow_next(slot, dir);
+    }
+
+    /// `Cmd_FollowCycle_f` (0x80aebee), which the `follownext` and `followprev` commands (0x80b0d22,
+    /// 0x80b0dd5) repeat: nothing for a client who does not spectate or whom the script made watch.
+    pub fn follow_next(&mut self, slot: usize, dir: i32) {
+        let session = self.rt.client_session(slot);
+        if session.is_none_or(|s| s.state != SessionState::Spectator || s.spectator_client >= 0) {
+            return;
+        }
+        let no_spectate = self.rt.host.clients[slot].no_spectate;
         let can = |team: i32| crate::follow::can_spectate(no_spectate, team);
         if let Some(t) = self.follow_cycle(slot, dir, &can) {
             self.rt.host.set_following(slot, Some(t));
@@ -1977,7 +1988,7 @@ impl Cod4Level {
         None
     }
 
-    /// `Cmd_FollowCycle_f(ent, dir)` (0x80aebee): the first other playing client on a team `can`
+    /// [`Self::follow_next`]'s step: the first other playing client on a team `can`
     /// allows, round the slots from the one followed. "Playing" stands for
     /// `SV_GetArchivedClientInfo` finding it (not measured).
     fn follow_cycle(&mut self, slot: usize, dir: i32, can: &dyn Fn(i32) -> bool) -> Option<usize> {
@@ -2771,5 +2782,17 @@ mod tests {
         assert_eq!(cycle(&mut level, 1, 1, &no_axis), Some(1));
         let none = |_: i32| false;
         assert_eq!(cycle(&mut level, 1, 1, &none), None);
+        let next = |level: &mut Cod4Level, slot: usize, dir: i32| {
+            level.follow_next(slot, dir);
+            level.rt.host.following(slot)
+        };
+        level.rt.host.set_following(0, None);
+        level.rt.host.clients[0].no_spectate = 0;
+        level.rt.host.clients[1].no_spectate = 0;
+        assert_eq!(next(&mut level, 0, 1), Some(1));
+        assert_eq!(next(&mut level, 0, -1), Some(2));
+        assert_eq!(next(&mut level, 1, 1), None, "he plays");
+        (level.rt).set_client_field_for_test(0, "spectatorclient", Value::Int(2));
+        assert_eq!(next(&mut level, 0, 1), Some(2), "the script's target");
     }
 }

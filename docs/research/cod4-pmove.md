@@ -1015,6 +1015,10 @@ cod4-server-frame.md 2). What the server adds around the step:
   (0x80b0d0e). VERIFIED (the instructions). vcod: `RosterSlot::following`,
   `GameHost::player_die_walk`, `ScriptRuntime::followers_of`. INFERRED:
   vcod leaves `killcamentity`, which is read only beside a `spectatorclient`.
+- `follownext` (0x80b0d22) and `followprev` (0x80b0dd5) in `ClientCommand`
+  are `Cmd_FollowCycle_f`'s body with 1 and -1: nothing outside session
+  state 2 or with a forced target, no reply. VERIFIED (the instructions).
+  vcod: `Cod4Level::follow_next`.
 - The trace is `SV_Trace`'s: the clip map, then each other client's body
   as a temp box model of `CONTENTS_BODY` (`r.mins`, `r.maxs` as its last
   move left them: 70, 50 or 30 high), then each solid brush entity's
