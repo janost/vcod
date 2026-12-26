@@ -443,13 +443,16 @@ fn blast_candidates(
     blast: &crate::game::combat::Blast,
 ) -> Vec<EntId> {
     let (mins, maxs) = blast.search_box();
-    let turrets: Vec<EntId> = host.blast_entities(cx).into_iter().map(|v| v.id).collect();
-    host.area
+    let mut found: Vec<EntId> = host
+        .area
         .entities_in_box(mins, maxs, -1)
         .into_iter()
         .filter_map(|n| host.ents.handle(n))
-        .filter(|id| host.ents.get(*id).is_some_and(|e| e.client.is_some()) || turrets.contains(id))
-        .collect()
+        .collect();
+    found.retain(|&id| {
+        host.ents.get(id).is_some_and(|e| e.client.is_some()) || host.blast_entity(cx, id).is_some()
+    });
+    found
 }
 
 /// One `radiusDamage` walk: the blast and the candidates whose turn has not
@@ -604,7 +607,7 @@ fn blast_bodies(host: &mut GameHost, cx: &mut Cx) -> Vec<crate::game::combat::Hi
 /// A turret's or a `func_static`'s turn: no callback to wait for, so the walk goes straight on. The
 /// notifies wake their waiters after the builtin returns (combat doc 14.6).
 fn blast_entity(host: &mut GameHost, cx: &mut Cx, id: EntId) {
-    let Some(victim) = host.blast_entities(cx).into_iter().find(|v| v.id == id) else {
+    let Some(victim) = host.blast_entity(cx, id) else {
         return;
     };
     let bodies = blast_bodies(host, cx);

@@ -502,8 +502,7 @@ impl Cod1Module {
                             if x.struck == Some(id.0) {
                                 continue;
                             }
-                            let Some(v) = rt.blast_entities().into_iter().find(|v| v.id == id)
-                            else {
+                            let Some(v) = rt.blast_entity(id) else {
                                 continue;
                             };
                             if !blast.reaches_entity(&v) {
