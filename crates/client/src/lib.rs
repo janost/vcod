@@ -1832,6 +1832,7 @@ fn prewarm_level(
     }
     laps.lap("effect models");
     sprites.insert(fx::sim::TRACER_SHADER.to_string());
+    sprites.extend(head_icon::level_shaders(p, net.configstrings()));
     // The blob shadows and the coronas draw through the mark pass.
     marks.insert(blob_shadow::SHADOW_SHADER.to_string());
     marks.insert(corona::SHADER.to_string());
@@ -1848,6 +1849,26 @@ fn prewarm_level(
         sprites.len(),
         t0.elapsed().as_secs_f64() * 1000.0
     );
+}
+
+/// After [`cgame_init`], which sets the cvars that name the scoreboard's banners.
+fn prewarm_hud(
+    hud: Option<&hud::Hud>,
+    r: &mut Renderer,
+    fs: &Pk3Fs,
+    net: &net::NetClient<net::UdpTransport>,
+    phase: &Phase,
+    cvar: &dyn Fn(&str) -> Option<String>,
+) {
+    let t0 = Instant::now();
+    if let (Some(hud), Phase::Live(live)) = (hud, phase) {
+        let cs = net.configstrings();
+        r.prewarm_hud(
+            fs,
+            &hud.level_images(net.protocol(), cs, &live.weapons, cvar),
+        );
+    }
+    vcod_common::laps::span(t0, || "hud images".into());
 }
 
 /// At the map load and on each configstring 8 change; rigs already cached cost a lookup.
@@ -4281,7 +4302,11 @@ impl App {
         let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
         net.send_reliable(&self.fs.pure_command(feed, net.protocol().pure_dlls));
         if let Err(e) = cgame_init(view, join, &mut self.shell, &self.fs, net, &mut self.config) {
-            self.disconnect(Some(e));
+            return self.disconnect(Some(e));
+        }
+        if let Some(r) = &mut self.renderer {
+            let cvar = |c: &str| join.cvars.get(c, net.configstrings(), &self.shell);
+            prewarm_hud(self.hud.as_ref(), r, &self.fs, net, phase, &cvar);
         }
     }
 

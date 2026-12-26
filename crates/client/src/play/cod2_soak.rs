@@ -357,8 +357,8 @@ fn cod2_live_level_effects_and_models_build_nothing_in_play() {
         let start = clk_now();
         let mut last = start;
         let mut fx_ms = 0.0;
-        // (mark materials, fx images) at the first spawn, marks seen
-        let mut warm: Option<(usize, usize)> = None;
+        // (mark materials, fx images) and HUD images at the first spawn, marks seen
+        let mut warm: Option<((usize, usize), usize)> = None;
         let mut marks = 0;
         while since(start) < Duration::from_secs(120) && marks == 0 {
             let now = clk_now();
@@ -378,7 +378,8 @@ fn cod2_live_level_effects_and_models_build_nothing_in_play() {
                     assert!(named.len() > 10, "{} configstring models", named.len());
                     assert!(missing.is_empty(), "not loaded by the spawn: {missing:?}");
                 }
-                warm.get_or_insert_with(|| warm_counts(&rig.r));
+                warm.get_or_insert_with(|| (warm_counts(&rig.r), rig.r.hud_images()));
+                rig.sess.cod2_mut().unwrap().hud.scoreboard.press(time);
                 // Down at the ground ahead, in bursts.
                 rig.cam.pitch = -1.2;
                 let want = (time * 1000.0) as u32 % 800 < 200;
@@ -391,8 +392,9 @@ fn cod2_live_level_effects_and_models_build_nothing_in_play() {
             clk_sleep(Duration::from_millis(16));
         }
         rig.sess.shutdown();
-        let warm = warm.expect("the client never spawned");
+        let (warm, hud) = warm.expect("the client never spawned");
         assert!(marks > 0, "no impact mark landed");
+        assert_eq!(rig.r.hud_images(), hud, "a HUD image loaded in play");
         assert_eq!(
             rig.r.mark_shaders(),
             warm.0,

@@ -26,9 +26,9 @@ const RESTING_SPEED: f32 = 20.0;
 const MAX_GRENADES: usize = 32;
 /// A grenade's `projExplosionType`: 0 (grenade) or 6 (heavy).
 const FRAG_EXPLOSIONS: [i32; 2] = [0, 6];
-const FRAG_ICON: &str = "hud_grenadeicon";
-const THROWBACK_ICON: &str = "hud_grenadethrowback";
-const POINTER: &str = "hud_grenadepointer";
+pub(super) const FRAG_ICON: &str = "hud_grenadeicon";
+pub(super) const THROWBACK_ICON: &str = "hud_grenadethrowback";
+pub(super) const POINTER: &str = "hud_grenadepointer";
 /// `otherFlags` 2, a follower: no indicators, as for a spectator.
 const OF_FOLLOWING: u32 = 2;
 

@@ -36,6 +36,21 @@ impl Fonts {
         })
     }
 
+    /// The atlas images of every font.
+    pub(super) fn pages(&self) -> impl Iterator<Item = &String> {
+        [
+            &self.small,
+            &self.normal,
+            &self.console,
+            &self.big,
+            &self.bold,
+            &self.extra_big,
+            &self.objective,
+        ]
+        .into_iter()
+        .flat_map(|f| &f.pages)
+    }
+
     /// `UI_GetFontHandle`: enums 2, 3, 5 and 6 name a font, 4 picks small, normal or bold and
     /// anything else small, normal, big or extra big by the scale on a 480-line screen.
     pub(crate) fn pick(&self, font_enum: i32, scale: f32, sp: &ScreenPlacement) -> &Font {

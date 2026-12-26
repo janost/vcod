@@ -21,7 +21,7 @@ const DRAIN_INTERVAL_S: f64 = 1.0;
 /// Retail reads the file through a 0x4000-byte cap ("voice chat file too large").
 const FILE_LIMIT: u64 = 0x4000;
 /// The head icon of a variant that names none.
-const VOICE_SHADER: &str = "headiconVoiceChat";
+pub const VOICE_SHADER: &str = "headiconVoiceChat";
 
 struct Tables {
     axis: Option<VoiceChat>,
