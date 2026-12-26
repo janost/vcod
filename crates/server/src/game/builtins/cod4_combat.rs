@@ -8,7 +8,7 @@
 
 use super::args::{int, noop};
 use crate::game::slot::ClientSlot;
-use vcod_cod4::pmove::anim::EventAnim;
+use vcod_cod4::pmove::anim::{AnimInput, EventAnim, event_choices};
 use vcod_common::net::msg::EsField;
 use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
 
@@ -392,19 +392,31 @@ fn dead_yaw(
 /// `player_die`'s death anim: one of the clause's commands by `rand() % n`
 /// off the level's stream, set on the corpse to come (cod4-combat.md 5,
 /// 10.9).
-fn draw_death_anim(host: &mut GameHost, slot: usize) -> Option<EventAnim> {
-    let n = host.cod4().clients[slot].death_anims.len();
-    if n == 0 {
+pub(crate) fn draw_death_anim(host: &mut GameHost, slot: usize) -> Option<EventAnim> {
+    let choices = death_choices(host, slot);
+    if choices.is_empty() {
         return None;
     }
-    let k = host.cod4_mut().rand() as usize % n;
-    let client = &mut host.cod4_mut().clients[slot];
-    let anim = client.death_anims[k];
-    if let Some(corpse) = client.corpse_source.as_mut() {
+    let anim = choices[host.cod4_mut().rand() as usize % choices.len()];
+    if let Some(corpse) = host.cod4_mut().clients[slot].corpse_source.as_mut() {
         corpse.legs_anim = anim.legs_anim;
         corpse.torso_anim = anim.torso_anim;
     }
     Some(anim)
+}
+
+/// The `death` event's commands, each as it would leave `slot`'s body.
+pub(crate) fn death_choices(host: &GameHost, slot: usize) -> Vec<EventAnim> {
+    let c4 = host.cod4();
+    let (Some(d), Some(anims)) = (&c4.clients[slot].death_state, &c4.anims) else {
+        return Vec::new();
+    };
+    let input = AnimInput {
+        anims,
+        player_anim_type: d.player_anim_type,
+        weapon_class: d.weapon_class,
+    };
+    event_choices(&d.ps, d.buttons, &input, "death")
 }
 
 /// `self suicide()` (`PlayerCmd_Suicide`): 100000 damage, `MOD_SUICIDE`. The stock team and
@@ -656,6 +668,17 @@ pub struct CorpseSource {
     pub e_flags: u32,
     pub legs_anim: u32,
     pub torso_anim: u32,
+}
+
+/// What the `death` event's clauses and commands read of a client.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeathState {
+    /// Its `pm_type` is the dead body's already.
+    pub ps: vcod_cod4::pmove::PlayerState,
+    pub buttons: u32,
+    /// The held weapon's `playerAnimType` and `weapClass`.
+    pub player_anim_type: i32,
+    pub weapon_class: i32,
 }
 
 /// `self dropItem(name [, tag])` (`PlayerCmd_dropItem`, `Drop_Weapon`): a weapon held with ammo to

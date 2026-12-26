@@ -168,9 +168,8 @@ impl super::level::Cod4Level {
         let mut freed = Vec::new();
         for (n, legs) in numbers {
             let c4 = self.rt.host.cod4();
-            let root = c4
-                .anim_names
-                .get((legs & 0x1ff) as usize)
+            let root = (c4.anims.as_ref())
+                .and_then(|a| a.name(legs & 0x1ff))
                 .and_then(|name| c4.anim_clips.get(&name.to_ascii_lowercase()))
                 .cloned();
             let Some(body) = self.rt.host.bodies.body_mut(n) else {

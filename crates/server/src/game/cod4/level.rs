@@ -24,6 +24,7 @@ use super::Cod4Zones;
 use super::archive::ArchivedPs;
 use super::clip::{Body4, Brush4, Cod4Clip};
 use crate::follow::SessionState;
+use crate::game::builtins::cod4_combat::{DeathState, draw_death_anim};
 use crate::game::combat::Attacker;
 use crate::game::entity::HUD_OWNER_ALL;
 use crate::game::host::{ClientEvent, SpawnMode};
@@ -698,8 +699,8 @@ impl Cod4Level {
         let old = self.rt.host.cod4().clients[slot].buttons;
         let mut cmd = Cmd::from(cmd);
         cmd.buttons = self.latch_buttons(slot, cmd.buttons, selected);
-        if let Some((seq, time, touched)) = self.think(slot, cmd) {
-            self.after_think(slot, seq, time, &touched);
+        if let Some((ps, seq, time, touched)) = self.think(slot, cmd) {
+            self.after_think(slot, ps, seq, time, &touched);
             self.update_activate(slot, pressed, old);
         }
     }
@@ -804,21 +805,6 @@ impl Cod4Level {
         place(&mut p.ps, pos, angles, cmd);
     }
 
-    /// The player animtree's names by wire index, for `getCorpseAnim`,
-    /// once the anims are in.
-    fn sync_anim_names(&mut self) {
-        if !self.rt.host.cod4().anim_names.is_empty() {
-            return;
-        }
-        let Some(set) = self.combat.anim_set() else {
-            return;
-        };
-        let names: Vec<String> = (0..512)
-            .map_while(|w| set.anims.name(w).map(str::to_string))
-            .collect();
-        self.rt.host.cod4_mut().anim_names = std::rc::Rc::new(names);
-    }
-
     /// `ClientThink_real`'s button latch (0x80a5cdc). With the location selector up a fire press
     /// (0x10000) confirms the spot under the cursor, else a 0x20000 press cancels, and only the
     /// stance and hold-breath bits (0x1300) reach the move.
@@ -860,10 +846,14 @@ impl Cod4Level {
                 .is_some_and(|p| p.ps.word(ps!("locationSelectionInfo")) != 0)
     }
 
-    /// One cmd's `ClientThink_real` up to the link. A playing or dead client's returns the event
-    /// sequence before the move, the cmd's time and the move's touch list, for
-    /// [`Self::after_think`]. Without a clip map only the clock and the view move.
-    fn think(&mut self, slot: usize, mut cmd: Cmd) -> Option<(i32, i32, Vec<u32>)> {
+    /// One cmd's `ClientThink_real` up to the link. A playing or dead client's returns the
+    /// playerstate it left, the event sequence before the move, the cmd's time and the move's touch
+    /// list, for [`Self::after_think`]. Without a clip map only the clock and the view move.
+    fn think(
+        &mut self,
+        slot: usize,
+        mut cmd: Cmd,
+    ) -> Option<(pmove::PlayerState, i32, i32, Vec<u32>)> {
         let state = self
             .rt
             .client_session(slot)
@@ -872,8 +862,9 @@ impl Cod4Level {
         let freelook = self.rt.host.clients[slot].no_spectate & NO_SPECTATE_FREELOOK == 0;
         let g_speed = self.rt.host.cvars.int("g_speed");
         let bodies = self.bodies(slot);
-        self.combat.anims();
-        self.sync_anim_names();
+        if self.rt.host.cod4().anims.is_none() {
+            self.rt.host.cod4_mut().anims = self.combat.anims().map(|set| set.anims.clone());
+        }
         let p = self.players[slot].as_mut()?;
         cmd.server_time = crate::game::hold_cmd_time(cmd.server_time, level_time);
         let command_time = p.ps.word(ps!("commandTime")) as i32;
@@ -994,9 +985,9 @@ impl Cod4Level {
         // `player_die` draws off the live playerstate: a flinch this cmd started is what the
         // death's toggle flips (cod4-combat.md 5).
         if state == SessionState::Playing {
-            self.death_choices(slot);
+            self.keep_death_state(slot, ps.clone());
         }
-        armed.then_some((old_seq, cmd_time, touched))
+        armed.then_some((ps, old_seq, cmd_time, touched))
     }
 
     /// `G_AddPlayerMantleBlockage` (0x80a6537; cod4-pmove.md 17.4): the client's box before this
@@ -1018,10 +1009,14 @@ impl Cod4Level {
     /// `ClientEvents`, then `ClientImpacts` (0x80a501a; cod4-pmove.md 15): per entity met, once,
     /// `"touch"` on the client with it, then on it with the client. The loadout first follows what
     /// the cmd's weapon half did.
-    fn after_think(&mut self, slot: usize, old_seq: i32, cmd_time: i32, touched: &[u32]) {
-        let Some(ps) = self.pm_state(slot) else {
-            return;
-        };
+    fn after_think(
+        &mut self,
+        slot: usize,
+        ps: pmove::PlayerState,
+        old_seq: i32,
+        cmd_time: i32,
+        touched: &[u32],
+    ) {
         let c = &mut self.rt.host.cod4_mut().clients[slot];
         let l = &mut c.loadout;
         l.weapon = ps.weapon as usize;
@@ -1403,7 +1398,7 @@ impl Cod4Level {
             self.animate_body(slot);
         }
         if mode != SpawnMode::Intermission
-            && let Some((_, _, touched)) = self.think(slot, think)
+            && let Some((.., touched)) = self.think(slot, think)
         {
             self.rt.host.client_impacts(slot, &touched);
         }
@@ -1613,7 +1608,8 @@ impl Cod4Level {
                 self.shellshock_anim(slot);
             }
             self.animate_body(slot);
-            self.death_choices(slot);
+            let ps = pmove::PlayerState::from_wire(&self.players[slot].as_ref().unwrap().ps);
+            self.keep_death_state(slot, ps);
         }
         // After `BG_PlayerAnimation`, dead or alive (0x80a6f57): `turret_think_client` lets a dead
         // gunner go on his death frame (cod4-gsc.md 9.2).
@@ -1650,26 +1646,19 @@ impl Cod4Level {
         ps.write_wire(&mut p.ps);
     }
 
-    /// The `death` event's commands as `slot` stands now, for a kill this
-    /// frame to draw from (`player_die`'s `BG_AnimScriptEvent`).
-    fn death_choices(&mut self, slot: usize) {
-        let Some(p) = self.players[slot].as_ref() else {
-            return;
-        };
-        let mut ps = pmove::PlayerState::from_wire(&p.ps);
+    /// Keeps `ps` for a kill this frame to draw the death anim by (`player_die`'s
+    /// `BG_AnimScriptEvent`).
+    fn keep_death_state(&mut self, slot: usize, mut ps: pmove::PlayerState) {
+        let p = self.players[slot].as_ref().unwrap();
         (ps.anim_movetype, ps.anim_strafing) = p.anim_conditions;
         ps.pm_type = pmove::pm_type::DEAD;
-        let buttons = p.cmd.buttons;
         let def = self.combat.defs.get(ps.weapon as usize);
-        let choices = self.combat.anim_set().map_or_else(Vec::new, |set| {
-            let input = pmove::anim::AnimInput {
-                anims: &set.anims,
-                player_anim_type: def.map_or(0, |d| d.player_anim_type),
-                weapon_class: def.map_or(0, |d| d.weap_class),
-            };
-            pmove::anim::event_choices(&ps, buttons, &input, "death")
+        self.rt.host.cod4_mut().clients[slot].death_state = Some(DeathState {
+            ps,
+            buttons: p.cmd.buttons,
+            player_anim_type: def.map_or(0, |d| d.player_anim_type),
+            weapon_class: def.map_or(0, |d| d.weap_class),
         });
-        self.rt.host.cod4_mut().clients[slot].death_anims = choices;
     }
 
     /// `SpectatorClientEndFrame` (0x80a49f0; cod4-gsc.md 7, cod4-pmove.md 15.2): the script's
@@ -1949,15 +1938,7 @@ impl Cod4Level {
         let host = &mut self.rt.host;
         host.die(slot);
         host.clients[slot].vitals.health = 0;
-        let choices = host.cod4().clients[slot].death_anims.clone();
-        let death = (!choices.is_empty()).then(|| {
-            let k = host.cod4_mut().rand() as usize % choices.len();
-            choices[k]
-        });
-        if let (Some(d), Some(c)) = (death, host.cod4_mut().clients[slot].corpse_source.as_mut()) {
-            c.legs_anim = d.legs_anim;
-            c.torso_anim = d.torso_anim;
-        }
+        let death = draw_death_anim(host, slot);
         host.cod4_mut().damage_ops.push(super::combat::Damage4 {
             slot,
             damage: 0,
