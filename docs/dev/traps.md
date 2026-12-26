@@ -64,8 +64,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - gsc folds case for identifiers, fields, paths and event names, not for
   string values or array keys. A misrouted event name hangs its `waittill`
   silently.
-- Unary `!` and a condition read a string as the number it spells (`!"0"` is
-  1, `if ("1")` passes). `""` or `"a"` there is fatal.
+- Unary `!` and a condition read a string as the number it spells on CoD1 and
+  UO (`!"0"` is 1, `if ("1")` passes; `""` or `"a"` is fatal). On CoD2 and
+  CoD4 every string is an error there, and below `developer 1` the branch
+  then runs, for `if ("0")` too (cod11-gsc-language.md 9.1.2).
 - A float prints `%g`-style (`1e-05`, `1.23457e+06`), not Rust's format.
 - A `case` is not `==`: it matches a key of its own type exactly, so
   `switch ("1")` misses `case 1:`, and a float key or an int past

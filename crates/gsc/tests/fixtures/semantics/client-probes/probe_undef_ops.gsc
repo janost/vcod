@@ -1,6 +1,6 @@
-//	What each op leaves behind when it is handed `undefined`, or a receiver
-//	that is no object: the value it has, whether the callee ran and as whom,
-//	whether the thread goes on. Each case runs in a thread of its own; at
+//	What each op leaves behind when it is handed `undefined`, a receiver that
+//	is no object, or an operand of a type or value it refuses: the value it
+//	has, whether the callee ran and as whom, whether the thread goes on. Each case runs in a thread of its own; at
 //	`developer 1` run them one at a time, an error ends the server:
 //	  PRE_MAP_ARGS='+set developer 0' tools/run_probe.sh client-probes/probe_undef_ops mp_pavlov
 //	  tools/run_probe.sh client-probes/probe_undef_ops mp_pavlov +set probe_first 3 +set probe_last 3
@@ -30,6 +30,7 @@ run()
 	level.num = 1;
 	level.flt = 1.5;
 	level.str = "2";
+	level.zero = "0";
 	level.word = "abc";
 	level.fn = ::callee;
 	level.arr = [];
@@ -39,7 +40,7 @@ run()
 	if (last < 1)
 	{
 		first = 1;
-		last = 74;
+		last = 86;
 	}
 	// CoD2 and CoD4 end on an error in the load's own frames.
 	wait 1;
@@ -359,6 +360,64 @@ one(n)
 		o delete();
 		wait 0.2;
 		o thread callee(1);
+		break;
+	case 75:
+		if (level.str)
+			show("then");
+		else
+			show("else");
+		break;
+	case 76:
+		if (level.zero)
+			show("then");
+		else
+			show("else");
+		break;
+	case 77:
+		if (!level.str)
+			show("then");
+		else
+			show("else");
+		break;
+	case 78:
+		if (!level.zero)
+			show("then");
+		else
+			show("else");
+		break;
+	case 79:
+		show(!level.str);
+		break;
+	case 80:
+		show(!level.zero);
+		break;
+	case 81:
+		i = 0;
+		while (level.zero)
+		{
+			i++;
+			if (i == 3)
+				break;
+		}
+		show(i);
+		break;
+	case 82:
+		show(level.str && 1);
+		break;
+	case 83:
+		show(level.zero || 0);
+		break;
+	case 84:
+		show(1 && level.str);
+		break;
+	case 85:
+		show(0 || level.zero);
+		break;
+	case 86:
+		if (&"MPSCRIPT_AMERICAN")
+			show("then");
+		else
+			show("else");
 		break;
 	}
 	logPrint("PROBE goes on\n");

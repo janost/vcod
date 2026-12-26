@@ -472,21 +472,6 @@ fn eval_neg(v: Value) -> Result<Value, ErrorKind> {
     }
 }
 
-/// `!` and a condition read a string as the number it spells; `""` and `"a"` fail
-/// (`# probe_not_string`, `# probe_truthy*`, tests/fixtures/semantics/retail-captures.txt).
-/// `Localized` goes with `String`: not measured.
-fn not_of(v: Value, interner: &Interner) -> Result<bool, ErrorKind> {
-    match v {
-        Value::String(s) | Value::Localized(s) => {
-            let text = interner.resolve(s);
-            let n = string_int(text)
-                .ok_or_else(|| ErrorKind::Custom(format!("cannot cast \"{text}\" to bool")))?;
-            Ok(n == 0)
-        }
-        other => other.as_bool().map(|b| !b),
-    }
-}
-
 /// The `(float)` cast.
 fn float_of(v: Value, interner: &Interner) -> Result<f32, ErrorKind> {
     match v {
@@ -615,6 +600,21 @@ fn target_to_value(t: Target) -> Value {
 }
 
 impl Vm {
+    /// Whether `v` reads false: the one cast to a bool, of a condition, `!`, `&&` and `||`. A string
+    /// is the number it spells; `""` and `"a"` fail (`# probe_not_string`, `# probe_truthy*`), and on
+    /// CoD2 and CoD4 every string does, as a localized one everywhere (`probe_undef_ops`).
+    fn not_of(&self, v: Value) -> Result<bool, ErrorKind> {
+        match v {
+            Value::String(s) if !self.rules.dialect.cod2_family() => {
+                let text = self.interner.resolve(s);
+                let n = string_int(text)
+                    .ok_or_else(|| ErrorKind::Custom(format!("cannot cast \"{text}\" to bool")))?;
+                Ok(n == 0)
+            }
+            other => other.as_bool().map(|b| !b),
+        }
+    }
+
     /// Every argument array is shared with the caller's copy ([`crate::heap::Heap::share`]).
     pub(crate) fn make_frame(
         &mut self,
@@ -1470,7 +1470,7 @@ impl Vm {
                 }
                 Op::Not => {
                     let v = pop!();
-                    push!(Value::Int(tri!(not_of(v, &self.interner)) as i32));
+                    push!(Value::Int(tri!(self.not_of(v)) as i32));
                 }
                 Op::CastInt => {
                     let v = pop!();
@@ -1505,12 +1505,7 @@ impl Vm {
                     let v = pop!();
                     let not = match v {
                         Value::Int(i) => i == 0,
-                        Value::String(_) | Value::Localized(_)
-                            if self.rules.dialect.cod2_family() =>
-                        {
-                            fail!(no_cast(v, "bool"))
-                        }
-                        _ => tri!(not_of(v, &self.interner)),
+                        _ => tri!(self.not_of(v)),
                     };
                     push!(Value::Int(!not as i32));
                 }
@@ -1519,7 +1514,7 @@ impl Vm {
                     let c = pop!();
                     let not = match c {
                         Value::Int(i) => i == 0,
-                        _ => tri!(not_of(c, &self.interner)),
+                        _ => tri!(self.not_of(c)),
                     };
                     if not == matches!(op, Op::JumpIfFalse(_)) {
                         ip = t as usize;
@@ -1745,7 +1740,7 @@ impl Vm {
                     let c = stack[sp - 1];
                     let not = match c {
                         Value::Int(i) => Some(i == 0),
-                        _ => not_of(c, &self.interner).ok(),
+                        _ => self.not_of(c).ok(),
                     };
                     let jump = match (op, not) {
                         (Op::AndJump(_), Some(not)) => Some(not),

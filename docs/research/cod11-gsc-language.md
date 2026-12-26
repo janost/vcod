@@ -215,9 +215,9 @@ Four retail facts shape every probe:
 - A gametype needs a one-line `.txt` description beside its `.gsc`, or the engine warns and refuses the map.
 - The engine loads only the first 31 loose gametype scripts and runs `dm` for any past that (`Too many game type scripts found! Only loading the first 31`, then `g_gametype is not a valid gametype, defaulting to dm`). Neither line reaches the probe's channel, so the section comes back empty with no `PROBE_FATAL`, as a compile error would. `tools/run_probe.sh` deletes the loose `probe_*` files in the homepath before installing its own.
 
-**Boolean reading: numbers and numeric strings, VERIFIED.** `if (x)` takes `Int` and `Float`: `0` and `0.0` are false, `1` and `0.5` true. A string reads as the number it spells: `if ("1")` branches and `if ("0")` does not, on 1.1d and UO 1.51b (`probe_truthy_numstr`). `""`, `"a"`, a vector and an unset field each raise `cannot cast X to bool`. The corpus therefore tests `isDefined(x)` or `x != ""`. UO's `tdm.gsc` tests `if (getCvar("scr_teamscorepenalty"))`, `"1"` from its own setup, on every suicide and team kill; a VM that refuses strings aborts that callback before its `K` line.
+**Boolean reading: numbers and numeric strings, VERIFIED.** `if (x)` takes `Int` and `Float`: `0` and `0.0` are false, `1` and `0.5` true. A string reads as the number it spells: `if ("1")` branches and `if ("0")` does not, on 1.1d, 1.5b and UO 1.51b (`probe_truthy_numstr`, `probe_undef_ops` cases 75 to 85); CoD2 and CoD4 refuse every string (9.1.2). `""`, `"a"`, a localized string, a vector and an unset field each raise `cannot cast X to bool`. The corpus therefore tests `isDefined(x)` or `x != ""`. UO's `tdm.gsc` tests `if (getCvar("scr_teamscorepenalty"))`, `"1"` from its own setup, on every suicide and team kill; a VM that refuses strings aborts that callback before its `K` line.
 
-**Unary `!` is the same reading, VERIFIED (`probe_not_string`, `probe_not_empty_string`).** `!"1"` is `0`, `!"0"` is `1`, and `!""` dies on `cannot cast "" to bool`. `_teams::restrictPlacedWeapons` guards on `!getCvar("scr_allow_fg42")`; stock `scr_allow_fg42` is `"0"`, so on a stock server the guard is true and the map's placed fg42s are deleted. `not_of` (`crates/gsc/src/vm/interp.rs`) implements the reading for `Op::Not` and the conditional jumps, for `Value::String` and `Value::Localized`.
+**Unary `!` is the same reading, VERIFIED (`probe_not_string`, `probe_not_empty_string`).** `!"1"` is `0`, `!"0"` is `1`, and `!""` dies on `cannot cast "" to bool`. `_teams::restrictPlacedWeapons` guards on `!getCvar("scr_allow_fg42")`; stock `scr_allow_fg42` is `"0"`, so on a stock server the guard is true and the map's placed fg42s are deleted. `not_of` (`crates/gsc/src/vm/interp.rs`) implements the reading for `Op::Not`, `Op::CastBool` and the conditional jumps.
 
 **`true` and `false` are ints, and case-sensitive, VERIFIED (`probe_bool`).** `true` concatenates as `1`, `false` as `0`; `true == 1` and `false == 0` hold. `TRUE` is not the literal: it reads `undefined`, as an unassigned local, and concatenating it is `pair has unmatching types 'string' and 'undefined'`. This is the one exception to case-insensitive identifier matching. The corpus depends on it (`_gameobjects::main` sets `dodelete = true` and branches on `if(dodelete)`).
 
@@ -421,9 +421,9 @@ vcod logs the same block under its own first line, always with the source (`Vm::
 
 #### 9.1.2 What an op leaves on undefined, or on a receiver that is no object
 
-VERIFIED live: `client-probes/probe_undef_ops`, 74 cases in a thread each at `developer 0` and `developer 1` on the five Linux servers; every line is in `client-probes/undef-captures.txt`. `probe_undef_args` has 1.1d's, UO's and 1.5b's casts and builtins.
+VERIFIED live: `client-probes/probe_undef_ops`, 86 cases in a thread each at `developer 0` and `developer 1` on the five Linux servers; every line is in `client-probes/undef-captures.txt`. `probe_undef_args` has 1.1d's, UO's and 1.5b's casts and builtins.
 
-At `developer 1` each case is fatal on 1.1d, UO, CoD2 and CoD4 but for the exceptions named here. At `developer 0` on those four:
+At `developer 1` each row below is fatal on 1.1d, UO, CoD2 and CoD4 but for the exceptions named here. At `developer 0` on those four:
 
 | Case | What it leaves |
 |---|---|
@@ -437,6 +437,8 @@ At `developer 1` each case is fatal on 1.1d, UO, CoD2 and CoD4 but for the excep
 | a field or bracket read, `.size`, arithmetic, `==`, `<`, a vector with an undefined component | undefined |
 | a field or bracket write, a write under an undefined key | nothing |
 | `x += undefined` | `x` reads undefined |
+| CoD2, CoD4: a condition on a string | the branch or the body runs, `if ("0")` and `if (!"7")` too |
+| CoD2, CoD4: `!"7"`, `1 && "7"`, `0 \|\| "7"` | undefined |
 | `wait`, `waittill`, `notify`, `endon` on undefined | nothing, the thread does not suspend |
 | `switch (undefined)` | 1.1d, UO: the switch is skipped. CoD2, CoD4: `default` |
 
@@ -456,7 +458,7 @@ At `developer 1` each case is fatal on 1.1d, UO, CoD2 and CoD4 but for the excep
 
 INFERRED: the Windows 1.5 raises, as its `switch` does (cod11-gsc-object-model.md 9.3.1).
 
-vcod: `VmProfile::errors_return` (1.5 alone) makes the ops of the first group go on without an error at any `developer`; the others, and a builtin's error, stay errors there. `VmProfile::loose_receivers` (CoD2, CoD4) runs a function on an array, with no `self`, or on a freed entity. `&&` and `||` cast as above through `Op::CastBool`; in a condition or under `!` the reader casts, so no op is there. Not as retail: a failed `++` always makes the element, and a string that spells a number passes as a condition on CoD2 and CoD4.
+vcod: `VmProfile::errors_return` (1.5 alone) makes the ops of the first group go on without an error at any `developer`; the others, and a builtin's error, stay errors there. `VmProfile::loose_receivers` (CoD2, CoD4) runs a function on an array, with no `self`, or on a freed entity. `&&` and `||` cast as above through `Op::CastBool`; in a condition or under `!` the reader casts, so no op is there. Not as retail: a failed `++` always makes the element.
 
 ### 9.2 The map-cycle builtins, and the `sd` connect race
 

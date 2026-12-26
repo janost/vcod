@@ -79,6 +79,18 @@
 72: value undefined, goes on
 73: goes on
 74: goes on
+75: value then, goes on
+76: value else, goes on
+77: value else, goes on
+78: value then, goes on
+79: value 0, goes on
+80: value 1, goes on
+81: value 0, goes on
+82: value 1, goes on
+83: value 0, goes on
+84: value 1, goes on
+85: value 0, goes on
+86: value then, goes on
 
 ## UO developer 0
 19: value undefined, value 2, goes on
@@ -90,6 +102,13 @@
 48: value default, goes on
 73: ran on nobody, argument 1, goes on
 74: ran on nobody, argument 1, goes on
+76: value then, goes on
+77: value then, goes on
+79: value undefined, goes on
+80: value undefined, goes on
+81: value 3, goes on
+84: value undefined, goes on
+85: value undefined, goes on
 
 ## CoD4 developer 0
 9: ran on somebody, value 7, goes on
@@ -97,6 +116,13 @@
 48: value default, goes on
 73: ran on nobody, argument 1, goes on
 74: ran on nobody, argument 1, goes on
+76: value then, goes on
+77: value then, goes on
+79: value undefined, goes on
+80: value undefined, goes on
+81: value 3, goes on
+84: value undefined, goes on
+85: value undefined, goes on
 
 ## 1.5 developer 0
 1: the server is gone
@@ -139,6 +165,7 @@
 62: the server is gone
 73: ran on caller, argument 1, goes on
 74: the server is gone
+86: the thread is gone
 
 ## 1.1 developer 1
 1: error: undefined is not an object
@@ -215,6 +242,18 @@
 72: error: pair has unmatching types 'float' and 'undefined'
 73: error: dead entity is not an object
 74: error: dead entity is not an object
+75: value then, goes on
+76: value else, goes on
+77: value else, goes on
+78: value then, goes on
+79: value 0, goes on
+80: value 1, goes on
+81: value 0, goes on
+82: value 1, goes on
+83: value 0, goes on
+84: value 1, goes on
+85: value 0, goes on
+86: error: cannot cast localized string to bool
 
 ## UO developer 1
 19: error: ++ must be applied to an int (applied to undefined)
@@ -248,6 +287,17 @@
 72: error: pair '1.5' and 'undefined' has unmatching types 'float' and 'undefined'
 73: ran on nobody, argument 1, goes on
 74: ran on nobody, argument 1, goes on
+75: error: cannot cast string to bool
+76: error: cannot cast string to bool
+77: error: cannot cast string to bool
+78: error: cannot cast string to bool
+79: error: cannot cast string to bool
+80: error: cannot cast string to bool
+81: error: cannot cast string to bool
+82: error: cannot cast string to bool
+83: error: cannot cast string to bool
+84: error: cannot cast string to bool
+85: error: cannot cast string to bool
 
 ## CoD4 developer 1
 19: error: ++ must be applied to an int (applied to undefined)
@@ -278,6 +328,17 @@
 72: error: pair '1.5' and 'undefined' has unmatching types 'float' and 'undefined'
 73: ran on nobody, argument 1, goes on
 74: ran on nobody, argument 1, goes on
+75: error: cannot cast string to bool
+76: error: cannot cast string to bool
+77: error: cannot cast string to bool
+78: error: cannot cast string to bool
+79: error: cannot cast string to bool
+80: error: cannot cast string to bool
+81: error: cannot cast string to bool
+82: error: cannot cast string to bool
+83: error: cannot cast string to bool
+84: error: cannot cast string to bool
+85: error: cannot cast string to bool
 
 ## 1.5 developer 1
 1: error: undefined is not a function pointer
@@ -342,3 +403,4 @@
 71: error: -- must be applied to an int (applied to undefined)
 73: ran on caller, argument 1, goes on
 74: error: object is not a function pointer
+86: the thread is gone
