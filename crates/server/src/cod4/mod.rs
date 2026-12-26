@@ -1113,6 +1113,11 @@ impl Cod4Server {
         let stale = i32::from(m.server_id) != self.game.server_id & 0xff;
         let restarted = i32::from(m.server_id) & 0xf0 == self.game.server_id & 0xf0;
         let c = self.core.clients[slot].as_ref().unwrap();
+        let (running, svs) = (self.game.server_id as u8, self.core.sv_time_ms);
+        if stale && c.link.reads_under(running, svs) {
+            log::debug!("cod4: client {slot}: message from {from} under another serverId");
+            return;
+        }
         let resend = m.message_ack > c.gamestate_message;
         // Read to its `clc_EOF` before the netchan takes it: a forged or garbled one runs
         // nothing and moves neither the sequence nor the address.

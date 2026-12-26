@@ -3,6 +3,7 @@
 //! and brass on their tags (docs/research/cod2-efx.md 6).
 
 use crate::fx::cod2_tracer;
+use crate::fx::registry::csv_cells;
 use crate::fx::sim::{FxSystem, Rng, SpawnAt, TagBolt, TagPose};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_sound::{PMF_FIRST_PERSON, muzzle_point};
@@ -206,7 +207,7 @@ impl ImpactTable {
     /// Rows are `kind,surface,effect`; `#` lines and unknown names are skipped.
     pub fn read_csv(&mut self, text: &str) {
         for line in text.lines() {
-            let mut cols = line.split(',').map(|c| c.trim().trim_matches('"'));
+            let mut cols = csv_cells(line);
             let (Some(kind), Some(surf)) = (cols.next(), cols.next()) else {
                 continue;
             };
