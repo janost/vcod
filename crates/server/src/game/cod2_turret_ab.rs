@@ -576,7 +576,8 @@ fn a_freed_gun_lets_its_gunner_go() {
     let Some((mut level, gun, slot, now)) = manned() else {
         return;
     };
-    level.rt.host.free_entity(gun);
+    // `delete()` less its `death` notify.
+    crate::game::builtins::entity::unlink_and_free(&mut level.rt.host, gun);
     level.run_frame(now + 50);
     let p = level.players[slot].as_ref().unwrap();
     assert_eq!(p.ps.e_flags & 0x300, 0);

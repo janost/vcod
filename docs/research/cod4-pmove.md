@@ -1055,6 +1055,12 @@ cod4-server-frame.md 2). What the server adds around the step:
   instructions). With `f32` steps vcod's spectator's delta came out a few
   ulps off, and the free flight's velocity drifted from its first stroke.
   VERIFIED (the gate, 15.3).
+  Ahead of that a prone player (`pm_flags` 1) with no `eFlags` 0x300 has the
+  angles held (0x80a795c..0x80a7b5a): the yaw within `bg_prone_yawcap` (dvar
+  0x827af6c) of `proneDirection` (ps+0x58c), the pitch within 45 (0x820dec0,
+  0x820dec8) of `proneTorsoPitch` (+0x594), each edge through
+  `AngleNormalize360` or 180. VERIFIED (the instructions). vcod:
+  `vcod_cod4::pmove::prone_view_angle`, in `setPlayerAngles` and `setviewpos`.
 - `ClientSpawn` puts `commandTime` 100 ms back (0x80a7e5b) and runs
   `ClientEndFrame` (0x80a68b8) and `ClientThink_real` (0x80a5c1a) on the
   last cmd at `level.time` (0x80a7e50) before it returns. VERIFIED (the

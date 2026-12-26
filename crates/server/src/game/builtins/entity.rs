@@ -331,7 +331,14 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
 
     host.clients[slot].weapons = crate::weapons::PlayerWeapons::default();
     if let Some(c4) = host.as_cod4_mut() {
-        c4.clients[slot].spawned(angles);
+        let state = crate::game::cod4::level::spawn_state(slot, moved, angles, mode);
+        c4.clients[slot].spawned(angles, state);
+        // The level still runs a `setOrigin` from before the spawn, for its teleport bit.
+        for (_, op) in (host.client_sim_ops.iter_mut()).filter(|(s, _)| *s == slot) {
+            if let crate::game::host::SimOp::SetOrigin { origin } = op {
+                *origin = moved;
+            }
+        }
     }
     // `ClientSpawn` leaves `pm_type` 0, so the next spawn's `positionWouldTelefrag` in this frame
     // sees the body.
@@ -344,7 +351,11 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     // CoD2's `ClientSpawn` stores 0x1000 in `ent->flags` (0x80f9202), in the
     // call: a `setStableMissile` after the spawn holds.
     if let Some(c2) = host.as_cod2_mut() {
-        c2.clients[slot].flags = crate::game::cod2_cmds::FL_SPAWN;
+        let ps = vcod_cod2::pmove::PlayerState::spawn(moved.into(), angles[1], 0);
+        let c = &mut c2.clients[slot];
+        c.flags = crate::game::cod2_cmds::FL_SPAWN;
+        c.view_angles = angles;
+        c.body = (mode == SpawnMode::Player).then(|| crate::game::cod2_blast::BlastBody::of(&ps));
     }
     // The memset empties the ammo: queued, so it stays ordered with the gives that follow (object
     // model doc, "The spawn's memset and the weapon op queue").
@@ -537,8 +548,7 @@ pub fn spawn_struct(_host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Val
 }
 
 /// `delete()` notifies `"death"`, unlinks the clip and arms the free for `DELETE_DEFER_MS` out, so
-/// a `getEntArray` until then still sees the entity (object model doc 14). CoD4's number joins the
-/// free list in the call.
+/// a `getEntArray` until then still sees the entity (object model doc 14).
 pub fn delete(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let client = host.ents.get(id).is_some_and(|e| e.client.is_some());
@@ -547,9 +557,6 @@ pub fn delete(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> 
     }
     let death = cx.intern_folded("death");
     cx.notify(Target::Entity(id), death, vec![Value::Entity(id)]);
-    if host.profile.delete_queues_number {
-        host.ents.queue_number(id);
-    }
     unlink_and_free(host, id);
     Ok(Value::Undefined)
 }
@@ -567,6 +574,10 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
     host.unlink_world_copy(id);
     if client {
         return;
+    }
+    if host.profile.delete_frees_in_call {
+        host.ents.queue_number(id);
+        host.free_turret(id);
     }
     host.ents
         .schedule(id, ThinkFn::Free, host.level_time_ms + DELETE_DEFER_MS);
@@ -1458,6 +1469,7 @@ mod tests {
 
     #[test]
     fn delete_defers_the_free_until_its_think_is_due() {
+        use crate::game::profile;
         let (mut vm, mut host) = fixture();
         vm.with_cx(|cx| {
             let e = host.ents.spawn(cx).unwrap();
@@ -1470,6 +1482,24 @@ mod tests {
             host.run_entity_thinks(cx, host.level_time_ms + DELETE_DEFER_MS);
             assert_eq!(host.ents.iter_inuse().count(), 0);
         });
+        // CoD1's numbers go back as the thinks run, CoD2's and CoD4's as the script deletes.
+        for (profile, first) in [
+            (&profile::COD1_11, 72),
+            (&profile::COD2, 73),
+            (&profile::COD4, 73),
+        ] {
+            let mut host = GameHost::new(profile, vec![String::new(); 2048]);
+            vm.with_cx(|cx| {
+                let [a, b] = [0; 2].map(|_| host.ents.spawn(cx).unwrap());
+                unlink_and_free(&mut host, b);
+                unlink_and_free(&mut host, a);
+                host.ents.set_clock(DELETE_DEFER_MS);
+                host.run_entity_thinks(cx, DELETE_DEFER_MS);
+                host.ents.set_clock(500);
+                let next = host.ents.spawn(cx).unwrap();
+                assert_eq!(next.0, first, "{:?}", profile.game);
+            });
+        }
     }
 
     #[test]

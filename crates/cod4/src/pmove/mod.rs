@@ -32,7 +32,7 @@ use crate::collision::ClipMap;
 
 pub use rules::Rules;
 pub use slide::clip_velocity;
-pub use stance::lerp_duration as view_height_lerp_duration;
+pub use stance::{lerp_duration as view_height_lerp_duration, prone_view_angle};
 pub use vcod_common::pmove::Stance;
 pub(crate) use vcod_common::pmshared::leave_ladder;
 use vcod_common::pmshared::{PmState, TouchList};
