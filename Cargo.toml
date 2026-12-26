@@ -48,6 +48,8 @@ symphonia = { version = "0.6", default-features = false, features = ["mp3", "wav
 pollster = "1"
 winit = "0.30"
 wgpu = "31"
+# `runtime_detection`: zlib-rs inflates with AVX2 where the CPU has it, for zip's reads too.
+flate2 = { version = "1", default-features = false, features = ["runtime_detection", "zlib-rs"] }
 # `deflate` would add zopfli, a compressor only a ZipWriter above level 9 uses.
 # What `vcod_common::os` calls; ctrlc's version.
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
