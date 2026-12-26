@@ -4,7 +4,6 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use glam::Vec3;
@@ -22,6 +21,7 @@ use vcod_cod4::pmove::wire::{body_height, player_entity};
 use vcod_common::pmove::cmd::EventRing;
 
 use super::Cod4Zones;
+use super::archive::ArchivedPs;
 use super::clip::{Body4, Brush4, Cod4Clip};
 use crate::follow::SessionState;
 use crate::game::combat::Attacker;
@@ -303,15 +303,14 @@ pub struct Cod4Level {
     /// Each client's playerstate as the last frame left it: what a
     /// follower copies (`SV_GetArchivedClientInfo` at archive time 0 reads
     /// the live one, 0x80a493a).
-    archive: Vec<Option<Rc<PlayerState>>>,
-    /// Every frame's archived playerstates, newest first, for `SV_GetArchivedClientInfo`. A
-    /// keyframe's row shares its states with that frame's `archive`.
-    history: std::collections::VecDeque<(i32, Vec<Option<Rc<PlayerState>>>)>,
+    archive: Vec<Option<ArchivedPs>>,
+    /// Every frame's archived playerstates, newest first, for `SV_GetArchivedClientInfo`.
+    history: std::collections::VecDeque<(i32, Vec<Option<ArchivedPs>>)>,
     /// Frames archived since the level began (`svs.nextArchivedSnapshotFrames`).
     archive_frames: u64,
     /// The last keyframe's number and raw playerstates: the base of each
     /// archived delta frame for `sv_fps` frames after it (cod4-combat.md 7.2).
-    archive_key: Option<(u64, Vec<Option<Rc<PlayerState>>>)>,
+    archive_key: Option<(u64, Vec<Option<ArchivedPs>>)>,
     level_time: i32,
     /// `level.previousTime`: the last frame's `level.time` (`G_RunFrame`,
     /// 0x80b6212).
@@ -1206,7 +1205,7 @@ impl Cod4Level {
         // A follower at archive time 0 copies the live playerstate
         // (0x80a493a, cod4-combat.md 7.2).
         for (a, p) in self.archive.iter_mut().zip(&self.players) {
-            *a = p.as_ref().map(|p| Rc::new(p.ps.clone()));
+            *a = p.as_ref().map(|p| ArchivedPs::new(&p.ps, a.as_ref()));
         }
         // `SV_ArchiveSnapshot` (0x816b6a8) codes a frame against its keyframe, so a killcam's angle
         // is rounded twice: -354 shorts arrive as -352 (cod4-combat.md 7.2).
@@ -1214,18 +1213,12 @@ impl Cod4Level {
         self.archive_frames += 1;
         let fps = self.sv_fps as u64;
         let row = match &self.archive_key {
-            Some((key, base)) if frame - key <= fps => (self.players.iter().enumerate())
-                .map(|(i, p)| {
-                    let key = base
-                        .get(i)
-                        .and_then(Option::as_deref)
-                        .filter(|k| k.word(ps!("otherFlags")) & POF_PLAYER != 0)
-                        .unwrap_or(&ZERO_PS);
-                    p.as_ref().map(|p| {
-                        let mut ps = p.ps.clone();
-                        ps.archived_angles(key);
-                        Rc::new(ps)
-                    })
+            Some((key, base)) if frame - key <= fps => (self.archive.iter().zip(base))
+                .map(|(ps, key)| {
+                    let key = (key.as_ref())
+                        .filter(|k| k.words[ps!("otherFlags")] & POF_PLAYER != 0)
+                        .map_or(&*ZERO_PS.words, |k| &*k.words);
+                    ps.as_ref().map(|ps| ps.against(key))
                 })
                 .collect(),
             _ => {
@@ -1716,9 +1709,9 @@ impl Cod4Level {
 
     /// `target`'s archived playerstate, if it is a player's on a team that is not refused.
     fn watchable(&mut self, target: usize, refused: Refused) -> Option<PlayerState> {
-        let theirs = PlayerState::clone(self.archive.get(target)?.as_ref()?);
-        let is_player = theirs.word(ps!("otherFlags")) & POF_PLAYER != 0;
-        (is_player && !refused.team(self.rt.client_team(target))).then_some(theirs)
+        let theirs = self.archive.get(target)?.clone()?;
+        let is_player = theirs.words[ps!("otherFlags")] & POF_PLAYER != 0;
+        (is_player && !refused.team(self.rt.client_team(target))).then(|| theirs.to_wire())
     }
 
     /// The copy (0x80a4ba9): `theirs` whole but this client's `eFlags` 0x100000 and current
@@ -1794,8 +1787,7 @@ impl Cod4Level {
                 .find(|(t, _)| *t >= at)
                 .and_then(|(t, f)| {
                     let ps = f.get(target)?.as_ref()?;
-                    (ps.word(ps!("otherFlags")) & POF_PLAYER != 0)
-                        .then(|| (*t, PlayerState::clone(ps)))
+                    (ps.words[ps!("otherFlags")] & POF_PLAYER != 0).then(|| (*t, ps.to_wire()))
                 });
             if hit.is_some() || archive == 0 {
                 break hit;
@@ -2668,7 +2660,7 @@ mod tests {
             p.ps.set(ps!("eFlags"), 0x22);
             p.ps.set(ps!("clientNum"), slot as u32);
         }
-        level.archive[slot] = Some(Rc::new(p.ps.clone()));
+        level.archive[slot] = Some(ArchivedPs::new(&p.ps, level.archive[slot].as_ref()));
     }
 
     /// What a spectator's end frame leaves: `otherFlags`, the slot
@@ -2763,6 +2755,15 @@ mod tests {
         assert_eq!(watch(&mut level, 0, 0x10), (0xa, Some(1), 1, 0x10_0022));
         let forced = level.rt.client_field(0, "spectatorclient");
         assert_eq!(forced.as_deref(), Some("-1"));
+        // What frames share: the HUD and the ammo, both changed since the last one.
+        let theirs = &mut level.players[1].as_mut().unwrap().ps;
+        theirs.hud_archival[0].0[HE_TYPE] += 1;
+        theirs.ammo[3] += 1;
+        put(&mut level, 1, "playing", "allies");
+        watch(&mut level, 0, 0x10);
+        let [ours, theirs] = [0, 1].map(|s| &level.players[s].as_ref().unwrap().ps);
+        assert_eq!(ours.ammo, theirs.ammo, "changed ammo");
+        assert_eq!(ours.hud_archival, theirs.hud_archival, "a changed HUD");
     }
 
     #[test]

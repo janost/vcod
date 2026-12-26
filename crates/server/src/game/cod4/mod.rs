@@ -20,6 +20,7 @@ use crate::game::combat::Attacker;
 use crate::game::script::{Carry, LevelMap, ScriptRuntime};
 use crate::server::MAX_CLIENTS;
 
+mod archive;
 pub mod bot_feed;
 pub mod bullet;
 pub mod clip;

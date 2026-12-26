@@ -876,20 +876,21 @@ impl PlayerState {
             }
         }
     }
+}
 
-    /// Every angle field as an archived delta frame against `key` reads back: one [`values_equal`]
-    /// to the key's keeps the key's word, any other goes out ([`angle16_sent`]). The archive flag
-    /// sends the view angles whenever they differ (cod4-combat.md 7.2).
-    pub fn archived_angles(&mut self, key: &PlayerState) {
-        for f in fields::PLAYER_STATE {
-            if matches!(f.bits, -100 | -87) {
-                let (k, w) = (key.words[f.word()], self.words[f.word()]);
-                self.words[f.word()] = if values_equal(f.bits, k, w) {
-                    k
-                } else {
-                    angle_field_sent(f.bits, w)
-                };
-            }
+/// Every angle field of a playerstate's `words` as an archived delta frame against `key` reads
+/// back: one [`values_equal`] to the key's keeps the key's word, any other goes out
+/// ([`angle16_sent`]). The archive flag sends the view angles whenever they differ (cod4-combat.md
+/// 7.2).
+pub fn archived_angles(words: &mut [u32], key: &[u32]) {
+    for f in fields::PLAYER_STATE {
+        if matches!(f.bits, -100 | -87) {
+            let (k, w) = (key[f.word()], words[f.word()]);
+            words[f.word()] = if values_equal(f.bits, k, w) {
+                k
+            } else {
+                angle_field_sent(f.bits, w)
+            };
         }
     }
 }
@@ -1452,7 +1453,7 @@ mod tests {
         key.words[yaw] = (-89.9913f32).to_bits();
         let mut ps = key.clone();
         ps.words[yaw] = (-60.3f32).to_bits();
-        ps.archived_angles(&key);
+        archived_angles(&mut ps.words, &key.words);
         assert_eq!(ps.words[delta], key.words[delta]);
         assert_eq!(ps.words[yaw], angle16_sent((-60.3f32).to_bits()));
         assert_ne!(
