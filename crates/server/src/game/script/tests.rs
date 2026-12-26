@@ -435,6 +435,7 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
             ban(4);
             map(\"mp_nosuch\");
         }
+        gun() { spawnTurret(\"misc_turret\", (0, 0, 0), \"nosuch_mp\"); }
         go() {
             map(level.name + \";quit\");
             map(level.name);
@@ -507,6 +508,12 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
             ),
         ];
         assert_eq!(sent, want, "{game:?}");
+        rt.start_script_thread_for_test("test", "gun", None, |_| vec![]);
+        let aborts = rt.aborts();
+        assert!(
+            aborts.last().is_some_and(|a| a.contains("bad weaponinfo")),
+            "{game:?}: {aborts:?}"
+        );
 
         let name = match &mut rt.host.ext {
             crate::game::host::HostExt::Cod4(c4) => {

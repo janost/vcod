@@ -341,8 +341,7 @@ fn a_gunner_lets_go_at_his_respawn_and_when_a_script_deletes_the_gun() {
     rt.install_for_test(&format!(
         "spawned() {{ level.gun = spawnTurret(\"misc_turret\", ({}, {}, {}), \"{weapon}\"); \
          level.gun setModel(\"{model}\"); }}\n\
-         other() {{ spawnTurret(\"misc_turret\", (0, 0, 0), \"m16_gl_mp\"); }}\n\
-         unknown() {{ spawnTurret(\"misc_turret\", (0, 0, 0), \"nosuch_mp\"); }}\n",
+         other() {{ spawnTurret(\"misc_turret\", (0, 0, 0), \"m16_gl_mp\"); }}\n",
         at[0], at[1], at[2],
     ));
     let me = rt.client_entity(slot).unwrap();
@@ -354,11 +353,12 @@ fn a_gunner_lets_go_at_his_respawn_and_when_a_script_deletes_the_gun() {
     mount(&mut run);
     assert_eq!(run.level().manned_gun(slot), Some(gun), "a script's gun");
     let rt = &mut run.level().rt;
-    for (name, says) in [("other", "isn't a turret"), ("unknown", "bad weaponinfo")] {
-        rt.start_thread_for_test(me, name);
-        let aborts = rt.aborts();
-        assert!(aborts.last().unwrap().contains(says), "{name}: {aborts:?}");
-    }
+    rt.start_thread_for_test(me, "other");
+    let aborts = rt.aborts();
+    assert!(
+        aborts.last().unwrap().contains("isn't a turret"),
+        "{aborts:?}"
+    );
     // A weapon the level has not named gets its number in the load.
     let c4 = rt.host.cod4();
     let mut files = c4.weapon_files.keys();
