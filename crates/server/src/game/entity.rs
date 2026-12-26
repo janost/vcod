@@ -84,6 +84,9 @@ pub struct GEntity {
     /// `s.index` of an entity whose BSP `model` key is a `*N` submodel; `.model` then reads ""
     /// (movers doc 11).
     pub brush_model: Option<u32>,
+    /// `s.dmgFlags` (`ent+0xdc`, CoD4 +0xd8): the cursor hint `setCursorHint` gave it, a
+    /// [`crate::game::trigger::HINT_ACTIVATE`] on a use trigger from its spawn, 0 for none.
+    pub cursor_hint: i32,
     /// What a link of this entity hands the area tree; `None` for one whose `r.contents` is 0,
     /// which a link takes out. A client's link is `GameHost::link_client`.
     pub link: Option<LinkShape>,
@@ -121,6 +124,7 @@ impl GEntity {
             apos_base: None,
             item: None,
             brush_model: None,
+            cursor_hint: 0,
             link: None,
             unlinked: false,
             ground: 0,
@@ -417,17 +421,13 @@ impl ObjectTable {
                 self.clock_ms.wrapping_sub(at) >= ms || self.num_entities >= ENTITYNUM_WORLD
             }
         };
-        // A queued number whose entity has not gone yet is not free.
-        let head = self
-            .free_list
-            .front()
-            .filter(|h| reusable(h) && self.ents[h.0 as usize].is_none())
-            .copied();
-        let n = match head {
-            Some((n, _)) => {
-                self.free_list.pop_front();
-                n
-            }
+        // A queued number whose entity has not gone yet is not free: only a full table gets that
+        // far, and takes the next one.
+        let next = (self.free_list.iter())
+            .take_while(|h| reusable(h))
+            .position(|h| self.ents[h.0 as usize].is_none());
+        let n = match next.and_then(|i| self.free_list.remove(i)) {
+            Some((n, _)) => n,
             None => {
                 if self.num_entities >= ENTITYNUM_WORLD {
                     return Err(ErrorKind::BadType("entity table full"));
@@ -624,7 +624,7 @@ impl ObjectTable {
         Some(EntId(id.0, self.ent_gens[n]))
     }
 
-    /// CoD4's `delete()`: `G_FreeEntity` runs inside the call, so the
+    /// CoD2's and CoD4's `delete()`: `G_FreeEntity` runs inside the call, so the
     /// number joins the free list's tail now, stamped now; the entity
     /// itself goes with the deferred free (cod4-combat.md 14).
     pub fn queue_number(&mut self, id: EntId) {
@@ -920,7 +920,12 @@ mod tests {
             t.free(b);
             assert_eq!(t.spawn(cx).unwrap().0, b.0);
             assert_eq!(t.spawn(cx).unwrap().0, a.0);
-            assert_eq!(t.spawn(cx).unwrap().0, b.0 + 2);
+            let c = t.spawn(cx).unwrap();
+            assert_eq!(c.0, b.0 + 2);
+            t.force_num_entities_for_test(ENTITYNUM_WORLD);
+            t.queue_number(c);
+            t.free(EntId(b.0, 1));
+            assert_eq!(t.spawn(cx).unwrap().0, b.0, "a full table");
         });
     }
 

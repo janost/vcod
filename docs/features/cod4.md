@@ -289,6 +289,10 @@ CoD2 effect path:
   the same physics as the launched parts, spawned where 1.7 spawns it,
   looping ones on their interval, and its body goes when its life ends
   ([cod4-effects.md](../research/cod4-effects.md) 9.1.1).
+- Elements that collide bounce off the world, and those that die on touch
+  (casings, brick and mud chunks, burning wreckage) end there and play their
+  impact effect. The trace is a point where 1.7 takes a small box
+  ([cod4-effects.md](../research/cod4-effects.md) 2.1).
 - Looping effects for their whole life: `spawnFx`, `playLoopedFx` and
   the map's createfx ambience (mp_crash's fires start settled). Each
   element spawns inside its `spawnRange` and fades over its distances.
@@ -563,31 +567,28 @@ Ranked by how much a player notices.
    address holds at most `vc_maxClientsPerIP` slots (4). No PunkBuster (a stock
    dedicated server runs none either).
 
-- Script functions a mod may call and vcod lacks: `allclientsprint`,
-  `allowads`, `allowjump`, `allowsprint`, `ambientstop`, `ban`,
-  `clientprint`, `closefile`, `createprintchannel`,
+- The moving texture of the single-player `scroll` sets (tank treads, a
+  ship's wake) on a custom map: vcod lights them and the texture stands still.
+- Script functions a mod may call and vcod lacks: `allowads`, `allowjump`,
+  `allowsprint`, `ambientstop`, `createprintchannel`,
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
-  `distance2d`, `enableaimassist`, `fgetarg`, `fprintfields`, `freadln`,
-  `getangledelta`, `getbrushmodelcenter`, `getclanid`, `getclanname`,
-  `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
-  `getnormalhealth`, `getnumparts`, `getpartname`,
-  `getweaponslistprimaries`, `isvalidgametype`,
-  `isweapondetonationtimed`, `laseroff`, `laseron`, `map`, `mapexists`,
-  `matchend`, `openfile`, `physicsjolt`, `playerads`,
-  `playrumblelooponentity`, `playrumblelooponposition`,
-  `playsoundtoplayer`, `precacheturret`, `quitlobby`, `quitparty`,
-  `reset`, `resetspreadoverride`, `searchforonlinegames`,
-  `sendleaderboards`, `setbottomarc`, `setchannelvolumes`,
-  `setcursorhint`, `setentertime`, `setleftarc`, `setreverb`,
-  `setrightarc`, `setspreadoverride`,
-  `setstablemissile`, `settoparc`, `setvehicleteam`,
-  `setviewmodeldepthoffield`, `setvotenocount`, `setvotestring`,
-  `setvotetime`, `setvoteyescount`, `setwinningplayer`,
-  `setwinningteam`, `showallparts`, `showscoreboard`, `showtoplayer`,
-  `soundexists`, `spawnturret`, `startparty`, `startprivatematch`,
-  `stopallrumbles`, `stoplocalsound`, `updateclientnames`,
-  `usetriggerrequirelookat`, `vectorfromlinetopoint`, `vectorlerp`,
-  `vibrate`, `weaponisboltaction`, `weaponissemiauto`, `weapontype`.
+  `distance2d`, `enableaimassist`, `getangledelta`, `getbrushmodelcenter`,
+  `getclanid`, `getclanname`, `getfractionmaxammo`, `getfractionstartammo`,
+  `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
+  `getweaponslistprimaries`, `isvalidgametype`, `isweapondetonationtimed`,
+  `laseroff`, `laseron`, `mapexists`, `matchend`, `physicsjolt`,
+  `playrumblelooponentity`, `playrumblelooponposition`, `playsoundtoplayer`,
+  `quitlobby`, `quitparty`, `reset`, `resetspreadoverride`,
+  `searchforonlinegames`, `sendleaderboards`, `setbottomarc`,
+  `setchannelvolumes`, `setentertime`, `setleftarc`, `setreverb`,
+  `setrightarc`, `setspreadoverride`, `setstablemissile`, `settoparc`,
+  `setvehicleteam`, `setviewmodeldepthoffield`, `setvotenocount`,
+  `setvotestring`, `setvotetime`, `setvoteyescount`, `setwinningplayer`,
+  `setwinningteam`, `showallparts`, `showtoplayer`, `soundexists`,
+  `startparty`, `startprivatematch`, `stopallrumbles`, `stoplocalsound`,
+  `updateclientnames`, `usetriggerrequirelookat`, `vectorfromlinetopoint`,
+  `vectorlerp`, `vibrate`, `weaponisboltaction`, `weaponissemiauto`,
+  `weapontype`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 

@@ -403,7 +403,7 @@ fn a_builtin_another_version_lists_fails_the_load() {
 /// lists them (cod11-gsc-object-model.md 23.8, cod2-gsc-diff.md 1.5).
 #[test]
 fn what_mods_call_beyond_the_stock_scripts_answers() {
-    use crate::game::profile::{COD1_11, COD1_15, COD2, COD4};
+    use crate::game::profile::{COD1_11, COD1_15, COD1_UO, COD2, COD4};
     const TURRET: &str = "main() {}
         ask() {
             t = spawnTurret(\"misc_turret\", (1, 2, 3), \"mg42_bipod_stand_mp\");
@@ -424,7 +424,7 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
             level.at = distance(at, (99, 10, 10)) < 0.01;
             level.start = getStartTime();
         }";
-    const COD2_ONLY: &str = "main() {}
+    const NEWER: &str = "main() {}
         ask() {
             t = strTok(\"a b,c\", \" ,\");
             level.r = \"\" + t.size + t[2] + isSubStr(\"abc\", \"bc\") + isSubStr(\"abc\", \"x\")
@@ -434,6 +434,11 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
             kick(3);
             ban(4);
             map(\"mp_nosuch\");
+        }
+        gun() { spawnTurret(\"misc_turret\", (0, 0, 0), \"nosuch_mp\"); }
+        go() {
+            map(level.name + \";quit\");
+            map(level.name);
         }";
     let run = |profile, src: &str| {
         let mut rt = ScriptRuntime::for_test_as(profile, "test", src);
@@ -457,20 +462,77 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
         assert_eq!(rt.level_field_str("at"), "1", "{game:?}");
         assert_eq!(rt.level_field_str("start"), "700", "{game:?}");
     }
+    const HINT: &str = "main() {}
+        ask() { self setCursorHint(\"hint_friendly\"); }
+        inherit() { self setCursorHint(\"HINT_INHERIT\"); }
+        foreign() { self setCursorHint(level.foreign); }";
+    for (profile, friendly, foreign) in [
+        (&COD1_11, 9, "HINT_LMG"),
+        (&COD1_15, 9, "HINT_LMG"),
+        (&COD1_UO, 10, "HINT_NOICON"),
+        (&COD2, 4, "HINT_DOOR"),
+        (&COD4, 4, "HINT_NONE"),
+    ] {
+        let game = profile.game;
+        let mut rt = run(profile, HINT);
+        let me = rt.client_entity(1).unwrap();
+        let shown = |rt: &ScriptRuntime| rt.host.ents.get(me).unwrap().cursor_hint;
+        assert_eq!(shown(&rt), friendly, "{game:?}");
+        // Another build's name, and `HINT_INHERIT` on what is no use trigger.
+        let v = rt.with_host(|_, cx| Value::String(cx.intern_exact(foreign)));
+        rt.set_level_field_for_test("foreign", v);
+        for name in ["foreign", "inherit"] {
+            rt.start_thread_for_test(me, name);
+            let aborts = rt.aborts();
+            assert!(
+                aborts.last().is_some_and(|a| a.contains("valid hint type")),
+                "{game:?}: {name} {aborts:?}"
+            );
+            assert_eq!(shown(&rt), friendly, "{game:?}");
+        }
+    }
     let mut rt = run(&COD1_15, TURRET);
     assert_eq!(rt.level_field_str("r"), "misc_turret1");
-    let mut rt = run(&COD2, COD2_ONLY);
-    assert_eq!(rt.level_field_str("r"), "3c10cdabc10");
-    assert_eq!(rt.host.console, ["tempBanClient 3", "banClient 4"]);
-    let sent: Vec<_> = rt.host.client_commands.iter().cloned().collect();
-    let want = [
-        (crate::game::commands::one(1), "e \"a 'b'\"".to_string()),
-        (
-            crate::game::commands::Recipient::All,
-            "e \"all\"".to_string(),
-        ),
-    ];
-    assert_eq!(sent, want);
+    for profile in [&COD2, &COD4] {
+        let mut rt = run(profile, NEWER);
+        let game = profile.game;
+        assert_eq!(rt.level_field_str("r"), "3c10cdabc10", "{game:?}");
+        let console = &rt.host.console;
+        assert_eq!(*console, ["tempBanClient 3", "banClient 4"], "{game:?}");
+        let sent: Vec<_> = rt.host.client_commands.iter().cloned().collect();
+        let want = [
+            (crate::game::commands::one(1), "e \"a 'b'\"".to_string()),
+            (
+                crate::game::commands::Recipient::All,
+                "e \"all\"".to_string(),
+            ),
+        ];
+        assert_eq!(sent, want, "{game:?}");
+        rt.start_script_thread_for_test("test", "gun", None, |_| vec![]);
+        let aborts = rt.aborts();
+        assert!(
+            aborts.last().is_some_and(|a| a.contains("bad weaponinfo")),
+            "{game:?}: {aborts:?}"
+        );
+
+        let name = match &mut rt.host.ext {
+            crate::game::host::HostExt::Cod4(c4) => {
+                c4.install = vcod_cod4::testing::cod4_install();
+                c4.install.is_some().then_some("mp_crash")
+            }
+            _ => {
+                rt.host.fs = vcod_common::testing::cod2_fs().map(Rc::new);
+                rt.host.fs.is_some().then_some("mp_carentan")
+            }
+        };
+        let Some(name) = name else { continue };
+        rt.host.console.clear();
+        let v = rt.with_host(|_, cx| Value::String(cx.intern_exact(name)));
+        rt.set_level_field_for_test("name", v);
+        rt.start_script_thread_for_test("test", "go", None, |_| vec![]);
+        let line = format!("map {name}");
+        assert_eq!(rt.host.console, [line], "one line, of a map there is");
+    }
 }
 
 /// 1.5's setter floors `g_speed` at 0 and copies it into `speed`; 1.1's end frame stores `g_speed`
@@ -1589,7 +1651,9 @@ fn a_trigger_use_fires_off_the_aim_and_never_off_contact() {
         "trigger_think() { level.hits = 0; for(;;) { self waittill(\"trigger\", other); \
          level.hits = level.hits + 1; } } \
          hint() { self setHintString(&\"RE_PRESS_TO_PICKUP_GENERIC\"); } \
-         unhint() { self setHintString(\"\"); }",
+         unhint() { self setHintString(\"\"); } \
+         activate() { self setCursorHint(\"HINT_ACTIVATE\"); } \
+         inherit() { self setCursorHint(\"hint_inherit\"); }",
     );
     let pickup = rt.spawn_map_entity_for_test([40.0, 0.0, 30.0]);
     rt.host.triggers.register(
@@ -1599,6 +1663,7 @@ fn a_trigger_use_fires_off_the_aim_and_never_off_contact() {
         0,
     );
     rt.link_trigger_for_test(pickup);
+    rt.start_thread_for_test(pickup, "activate");
     rt.start_thread_for_test(pickup, "trigger_think");
     rt.run_frame(0);
     let use_key = vcod_common::net::msg::BUTTON_USE;
@@ -1627,6 +1692,8 @@ fn a_trigger_use_fires_off_the_aim_and_never_off_contact() {
     );
     rt.start_thread_for_test(pickup, "unhint");
     assert_eq!(rt.cursor_hint_pass(0, EYE, AT_ITEM), (2, Some(-1)));
+    rt.start_thread_for_test(pickup, "inherit");
+    assert_eq!(rt.cursor_hint_pass(0, EYE, AT_ITEM), (-1, Some(-1)));
 }
 
 #[test]
@@ -2232,6 +2299,13 @@ fn aiming_at_an_unowned_fg42_hints_nine_past_its_index() {
     rt.place_item("mpweapon_fg42", [40.0, 0.0, 30.0], 90);
     // fg42 is index 6: the capture's 15 (docs/research/cod11-items.md 12.3).
     assert_eq!(rt.cursor_hint_pass(0, EYE, AT_ITEM).0, 15);
+    // A script's own hint replaces the item's, and shows only where one does.
+    rt.install_for_test(
+        "door() { getEnt(\"mpweapon_fg42\", \"classname\") setCursorHint(\"HINT_DOOR\"); }",
+    );
+    let me = rt.client_entity(0).unwrap();
+    rt.start_thread_for_test(me, "door");
+    assert_eq!(rt.cursor_hint_pass(0, EYE, AT_ITEM).0, 4);
     assert_eq!(rt.cursor_hint_pass(0, EYE, [-36.0, 0.0, 0.0]).0, 0);
     rt.host.clients[0].vitals = crate::game::host::Vitals {
         health: 0,

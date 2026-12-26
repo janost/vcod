@@ -84,9 +84,48 @@ the turned frame). That it looks as retail's is pending a human's look.
 Other flags, INFERRED: 0x4 frustum-culled spawn; 0x30 the spawn
 offset (0x10 sphere, 0x20 cylinder); 0xc0 what the element moves with
 (0 world, 0x40 its spawn, 0x80 the effect, 0xc0 the effect's offset);
-0x100 collides; 0x200 dies on touch; 0x1000000 / 0x2000000 the local /
+0x100 collides and 0x200 dies on touch (2.1); 0x1000000 / 0x2000000 the local /
 world velocity graph moves it; 0x4000000 gravity; 0x10000000 a second
 size of its own.
+
+### 2.1 Collision and death on touch
+
+The addresses are `iw3mp.exe`'s.
+
+- An element's move is 0x4a44c0. A model element with 0x8000000 returns at
+  once (0x4a44dc). With 0x100 (0x4a44e6) it goes through 0x4a4420, in steps
+  of 50 ms, each a trace in 0x4a42e0; without 0x100 it moves untraced.
+  VERIFIED (the instructions, 0x4a44c0..0x4a4542, 0x4a4420..0x4a44b2).
+- The trace is `CM_Trace` (0x4f4d30, called at 0x4a4366) on model 0, the
+  world without entities, with the element's box (+0xc0, +0xcc) under mask
+  0x811, or 0xc11 when byte +0xfa is set (0x4a4309). A trace that starts
+  solid, or ends at fraction 1, is no hit (0x4a436e..0x4a4387). VERIFIED
+  (the instructions).
+- A hit calls 0x4a3fb0, which moves the element to the contact. Without
+  0x200 it reflects the velocity, scaled by the reflection factor (+0xa0,
+  +0xa4). With 0x200 (tested at 0x4a403a) it skips that and starts the
+  impact effect (+0xd8). 0x4a42e0 tests 0x200 again (0x4a43c9) and returns
+  0, and 0x4a4a00 takes that as the element's end: it plays the death effect
+  (+0xdc) if there is one (0x4a4b24..0x4a4b3d) and returns 0. VERIFIED
+  (the instructions).
+- No other instruction between 0x494000 and 0x4a7000 tests 0x200, so the
+  bit does nothing without 0x100. VERIFIED (a search of the
+  disassembly).
+
+Stock elements, counted over every zone's own effects: the 21 multiplayer
+maps and `common_mp` hold 3083 elements, 279 with 0x100, 131 of them with
+0x200 too, and 33 with 0x200 alone. VERIFIED (the zones). Both bits are on
+elements of `common_mp` and of 19 of the maps: shell casings, brick and mud
+chunks, burning vehicle parts, snow clouds. VERIFIED (the zones). Eleven
+multiplayer elements name an impact effect without 0x100
+(`weather/rain_mp_cargoship`, the view hands' `shellejects/*_view`).
+VERIFIED (the zones).
+
+vcod traces a point where 1.7 takes the element's box (at most 4 units a
+side of its origin on the stock multiplayer elements), and plays no death
+effect after a touch: the one stock element with both bits and a death
+effect, `explosions/wall_explosion_round`, is in no multiplayer zone. Test:
+`cod4_fx::tests::only_a_colliding_element_that_dies_on_touch_ends_at_the_floor`.
 
 ## 3. The velocity graph
 
@@ -312,9 +351,9 @@ does the same, so the explode plays.
   1.7's; it now converts `2 * size[1]` into the length, which CoD2's tail
   spans from its head (`efx-grammar.md` R5).
 - A material draws by its zone material's stages as the map's material
-  list compiles them; the lighting fraction, the sort order and
-  collision against the world are not applied. The distance fades are
-  (section 18).
+  list compiles them; the lighting fraction and the sort order are not
+  applied. The distance fades (section 18) and collision against the
+  world (2.1) are.
 
 ### 9.1 Model elements' axes
 
@@ -516,8 +555,8 @@ off element +0xdc at 0x4a4684, called at 0x4a4694 from 0x4a45d0
 (0x4a4a00's call at 0x4a4b3d); the emitted one off +0xe0 at 0x4a367d,
 called at 0x4a36e9 from 0x4a34c0 (0x4a4770's at 0x4a4820). VERIFIED
 (the instructions). The impact effect starts at 0x4a3f7d in 0x4a3ee0,
-which 0x4a3fb0 calls at 0x4a4152 and 0x4a42c0. VERIFIED (the calls);
-that it reads +0xd8 is INFERRED (the read is not in 0x4a3ee0). A
+which 0x4a3fb0 calls at 0x4a4152 and 0x4a42c0 with the effect it reads
+off +0xd8 (0x4a40dc, 0x4a42a7). VERIFIED (the instructions). A
 runner's effect starts at 0x4a1fb3 in 0x4a1e90, `FX_SpawnElem`'s type 10
 arm (0x4a2670). VERIFIED (the call). `FX_SpawnEffect` spawns its
 one-shot elements at once (0x4a3220 at 0x4a1471, into `FX_SpawnElem` at

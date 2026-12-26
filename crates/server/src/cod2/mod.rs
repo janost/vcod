@@ -1576,7 +1576,7 @@ impl Cod2Server {
         };
         for (slot, c) in self.core.clients.iter().enumerate() {
             if let Some(c) = c {
-                level.set_ping(slot, c.link.ping);
+                level.rt.set_ping(slot, c.link.ping);
             }
         }
     }

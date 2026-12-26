@@ -492,7 +492,6 @@ fn build(
                 // `SP_trigger_use` (0x810fe50) never call it (cod2-protocol.md 15.6).
                 if t.kind == crate::game::trigger::TriggerKind::Use {
                     seti(&mut e, EsField::Scale, t.hint_string & 0xff);
-                    seti(&mut e, EsField::DmgFlags, t.cursor_hint);
                 } else if t.round.is_none() && t.kind != crate::game::trigger::TriggerKind::LookAt {
                     let flags = if host.profile.trigger_wire == TriggerWire::Cod4 {
                         COD4_EF_TRIGGER
@@ -502,9 +501,8 @@ fn build(
                     seti(&mut e, EsField::EFlags, flags);
                 }
             } else if t.kind == crate::game::trigger::TriggerKind::Use {
-                // `ent+0xd8` and `ent+0xdc` sit inside the entity state.
+                // `ent+0xd8` sits inside the entity state.
                 seti(&mut e, EsField::Scale, t.hint_string & 0xff);
-                seti(&mut e, EsField::DmgFlags, t.cursor_hint);
             } else {
                 seti(&mut e, EsField::EFlags, EF_TRIGGER);
             }
@@ -566,6 +564,10 @@ fn build(
                 }
             }
         }
+    }
+    let hint = host.ents.get(id).map_or(0, |g| g.cursor_hint);
+    if hint != 0 {
+        seti(&mut e, EsField::DmgFlags, hint);
     }
     Some(e)
 }

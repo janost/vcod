@@ -57,6 +57,8 @@ pub mod flags {
     pub const RUN_MASK: u32 = 0xc0;
     pub const RUN_RELATIVE_TO_EFFECT: u32 = 0x80;
     pub const USE_COLLISION: u32 = 0x100;
+    /// The first hit of a [`USE_COLLISION`] element ends it, and nothing else reads the bit
+    /// (iw3mp.exe 0x4a403a, 0x4a43c9, cod4-effects.md 2.1).
     pub const DIE_ON_TOUCH: u32 = 0x200;
     /// The local and world velocity graphs carry motion.
     pub const HAS_VELOCITY_LOCAL: u32 = 0x100_0000;

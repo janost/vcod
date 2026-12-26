@@ -37,6 +37,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("hasweapon", has_weapon),
     ("getcurrentweapon", get_current_weapon),
     ("getcurrentoffhand", get_current_offhand),
+    ("playerads", super::cod2::player_ads),
     ("getweaponslist", get_weapons_list),
     ("setweaponammoclip", set_weapon_ammo_clip),
     ("setweaponammostock", set_weapon_ammo_stock),
