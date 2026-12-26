@@ -49,6 +49,26 @@ impl SdProbe {
     }
 }
 
+/// A side's retake of the bomb down (`driver::retake`), for the tests.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RetakeProbe {
+    /// The game's clock at the plant the retake was fixed at, ms.
+    pub at: i32,
+    /// The defuser's slot while one lives.
+    pub defuser: Option<usize>,
+    /// Way 1's and way 2's nodes, and each way's gather node.
+    pub ways: Vec<[f32; 3]>,
+    pub gathers: Vec<Option<[f32; 3]>>,
+    /// Each retaker's slot and way, in slot order, and the ones already in.
+    pub retakers: Vec<(usize, usize)>,
+    pub inside: Vec<usize>,
+    /// The first arrival at a gather and the side's go, ms.
+    pub first_in: Option<i32>,
+    pub go: Option<i32>,
+    /// The defuser's own go to the bomb came.
+    pub defusing: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,24 +91,4 @@ mod tests {
         assert_eq!(p.held, vec![1, 3]);
         assert_eq!(p.bomb, Some((bomb.origin, bomb.aim)));
     }
-}
-
-/// A side's retake of the bomb down (`driver::retake`), for the tests.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct RetakeProbe {
-    /// The game's clock at the plant the retake was fixed at, ms.
-    pub at: i32,
-    /// The defuser's slot while one lives.
-    pub defuser: Option<usize>,
-    /// Way 1's and way 2's nodes, and each way's gather node.
-    pub ways: Vec<[f32; 3]>,
-    pub gathers: Vec<Option<[f32; 3]>>,
-    /// Each retaker's slot and way, in slot order, and the ones already in.
-    pub retakers: Vec<(usize, usize)>,
-    pub inside: Vec<usize>,
-    /// The first arrival at a gather and the side's go, ms.
-    pub first_in: Option<i32>,
-    pub go: Option<i32>,
-    /// The defuser's own go to the bomb came.
-    pub defusing: bool,
 }

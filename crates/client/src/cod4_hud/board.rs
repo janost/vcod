@@ -95,7 +95,7 @@ impl Cod4Hud {
             return Some(1.0);
         }
         let t = now - self.score_fade_at?;
-        (0..100).contains(&t).then(|| 1.0 - t as f32 / 100.0)
+        (0..100).contains(&t).then_some(1.0 - t as f32 / 100.0)
     }
 }
 

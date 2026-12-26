@@ -211,7 +211,7 @@ fn scrambled(pick: i32, letter: i32, mut cell_seed: i32, alpha: f32) -> Letter {
             false => char::from(RANDOM_LETTERS[(letter % 62) as usize]),
         },
         alpha,
-        cell: odd.then(|| (roll(&mut cell_seed) % 16) as u8),
+        cell: odd.then_some((roll(&mut cell_seed) % 16) as u8),
     }
 }
 
