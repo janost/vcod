@@ -6,7 +6,7 @@ use super::material::{Image, Material, image, material};
 use super::misc::{LightDef, PhysPreset, light_def, phys_preset};
 use super::model::{XModel, brush_sides, xmodel};
 use super::{Id, asset, push};
-use crate::walk::{Follow, Handle, S, W, product, u16s};
+use crate::walk::{Follow, Handle, Keep, S, W, product, u16s};
 use crate::zone::{Block, Pointer};
 use anyhow::{Context, Result, ensure};
 use std::io::BufRead;
@@ -18,7 +18,7 @@ use std::sync::Arc;
 const MAX_INLINE_CELL_DEPTH: usize = 8;
 const MAX_PATH_TREE_DEPTH: usize = 64;
 
-/// Raw bytes kept under [`crate::walk::WalkOptions::keep_bulk`].
+/// An array the walk dropped, or whose slot was null, is `None`.
 pub type Bulk = Option<Vec<u8>>;
 
 /// [`Bulk`] an offset token may name: the walk's pool holds the same
@@ -126,10 +126,17 @@ pub fn clip_map_pvs<R: BufRead>(
     })
 }
 
-/// `n` structs of `size` at `align` behind the slot at `o`, kept as bulk.
-fn array<R: BufRead>(w: &mut W<R>, s: &S, o: usize, align: u32, n: usize) -> Result<Bulk> {
+/// `n` bytes at `align` behind the slot at `o`, dropped by a walk under `least`.
+fn array<R: BufRead>(
+    w: &mut W<R>,
+    least: Keep,
+    s: &S,
+    o: usize,
+    align: u32,
+    n: usize,
+) -> Result<Bulk> {
     Ok(if w.inline_only(s.ptr(o), align)? {
-        w.bulk(align, n)?
+        w.bulk(least, align, n)?
     } else {
         None
     })
@@ -165,7 +172,7 @@ fn clip_map_t<R: BufRead>(w: &mut W<R>) -> Result<ClipMap> {
         ..ClipMap::default()
     };
     // The render world's dpvs planes, when it loaded first.
-    (c.at.planes, c.planes) = w.shared_at(s.ptr(12), 4, 0x14 * n(8), "planes", true)?;
+    (c.at.planes, c.planes) = w.shared_at(s.ptr(12), 4, 0x14 * n(8), "planes", Keep::Collision)?;
     if w.inline_only(s.ptr(20), 4)? {
         let a = w.load(0x50 * n(16))?;
         for i in 0..n(16) {
@@ -180,11 +187,11 @@ fn clip_map_t<R: BufRead>(w: &mut W<R>) -> Result<ClipMap> {
     if w.inline_only(s.ptr(36), 4)? {
         c.at.brush_sides = w.here()?;
         let b = brush_sides(w, n(32))?;
-        c.brush_sides = w.keep_bulk().then_some(b);
+        c.brush_sides = w.keeps(Keep::Collision).then_some(b);
     }
     if w.inline_only(s.ptr(44), 1)? {
         c.at.brush_edges = w.here()?;
-        c.brush_edges = w.bulk(1, n(40))?;
+        c.brush_edges = w.bulk(Keep::Collision, 1, n(40))?;
     }
     if w.inline_only(s.ptr(52), 4)? {
         let a = w.load(8 * n(48))?;
@@ -193,12 +200,12 @@ fn clip_map_t<R: BufRead>(w: &mut W<R>) -> Result<ClipMap> {
                 w.load(0x14)?;
             }
         }
-        c.nodes = w.keep_bulk().then_some(a.b);
+        c.nodes = w.keeps(Keep::Collision).then_some(a.b);
     }
-    c.leafs = array(w, &s, 60, 4, 0x2C * n(56))?;
+    c.leafs = array(w, Keep::Collision, &s, 60, 4, 0x2C * n(56))?;
     if w.inline_only(s.ptr(76), 2)? {
         let at = w.here()?;
-        c.leaf_brushes = w.bulk(2, 2 * n(72))?.map(Arc::from);
+        c.leaf_brushes = w.bulk(Keep::Collision, 2, 2 * n(72))?.map(Arc::from);
         if let Some(b) = &c.leaf_brushes {
             w.pool("leaf brushes", at, b.clone());
         }
@@ -209,21 +216,27 @@ fn clip_map_t<R: BufRead>(w: &mut W<R>) -> Result<ClipMap> {
             let e = a.elem(i, 0x14);
             let count = e.i16(2);
             let list = if count > 0 {
-                w.shared(e.ptr(8), 2, 2 * count as usize, "leaf brushes", true)?
+                w.shared(
+                    e.ptr(8),
+                    2,
+                    2 * count as usize,
+                    "leaf brushes",
+                    Keep::Collision,
+                )?
             } else {
                 None
             };
             c.leaf_brush_lists.push(list.map(|b| u16s(&b)));
         }
-        c.leaf_brush_nodes = w.keep_bulk().then_some(a.b);
+        c.leaf_brush_nodes = w.keeps(Keep::Collision).then_some(a.b);
     }
-    c.leaf_surfaces = array(w, &s, 84, 4, 4 * n(80))?;
-    c.verts = array(w, &s, 92, 4, 12 * n(88))?;
-    c.tri_indices = array(w, &s, 100, 2, 6 * n(96))?;
-    c.tri_edge_walkable = array(w, &s, 104, 1, (3 * n(96)).div_ceil(32) * 4)?;
+    c.leaf_surfaces = array(w, Keep::Collision, &s, 84, 4, 4 * n(80))?;
+    c.verts = array(w, Keep::Collision, &s, 92, 4, 12 * n(88))?;
+    c.tri_indices = array(w, Keep::Collision, &s, 100, 2, 6 * n(96))?;
+    c.tri_edge_walkable = array(w, Keep::Collision, &s, 104, 1, (3 * n(96)).div_ceil(32) * 4)?;
     if w.inline_only(s.ptr(112), 4)? {
         c.at.borders = w.here()?;
-        c.borders = w.bulk(4, 0x1C * n(108))?;
+        c.borders = w.bulk(Keep::Collision, 4, 0x1C * n(108))?;
     }
     if w.inline_only(s.ptr(120), 4)? {
         let a = w.load(0xC * n(116))?;
@@ -232,19 +245,19 @@ fn clip_map_t<R: BufRead>(w: &mut W<R>) -> Result<ClipMap> {
                 w.load(0x1C)?;
             }
         }
-        c.partitions = w.keep_bulk().then_some(a.b);
+        c.partitions = w.keeps(Keep::Collision).then_some(a.b);
     }
-    c.aabb_trees = array(w, &s, 128, 4, 0x20 * n(124))?;
-    c.cmodels = array(w, &s, 136, 4, 0x48 * n(132))?;
+    c.aabb_trees = array(w, Keep::Collision, &s, 128, 4, 0x20 * n(124))?;
+    c.cmodels = array(w, Keep::Collision, &s, 136, 4, 0x48 * n(132))?;
     if w.inline_only(s.ptr(144), 16)? {
         let nb = s.u16(140) as usize;
         let a = w.load(0x50 * nb)?;
         for i in 0..nb {
             cbrush(w, &a.elem(i, 0x50))?;
         }
-        c.brushes = w.keep_bulk().then_some(a.b);
+        c.brushes = w.keeps(Keep::Collision).then_some(a.b);
     }
-    c.visibility = array(w, &s, 156, 1, product(&[n(148), n(152)])?)?;
+    c.visibility = array(w, Keep::All, &s, 156, 1, product(&[n(148), n(152)])?)?;
     c.map_ents = map_ents(w, s.ptr(164), s.slot(164))?;
     match w.follow(s.ptr(168), 16)? {
         Follow::Inline => {
@@ -455,18 +468,18 @@ pub fn game_world_sp<R: BufRead>(
             for i in 0..nodes {
                 let e = a.elem(i, 0x80);
                 if w.inline_only(e.ptr(64), 4)? {
-                    w.bulk(4, 0xC * e.u16(62) as usize)?;
+                    w.bulk(Keep::All, 4, 0xC * e.u16(62) as usize)?;
                 }
             }
         }
         runtime(w, &s, 12, 16, 0x10 * nodes)?;
         for o in [20, 24] {
             if w.inline_only(s.ptr(o), 2)? {
-                w.bulk(2, 2 * nodes)?;
+                w.bulk(Keep::All, 2, 2 * nodes)?;
             }
         }
         if w.inline_only(s.ptr(32), 1)? {
-            w.bulk(1, s.u32(28) as usize)?;
+            w.bulk(Keep::All, 1, s.u32(28) as usize)?;
         }
         if w.inline_only(s.ptr(40), 4)? {
             let n = s.u32(36) as usize;
@@ -498,7 +511,7 @@ fn path_tree<R: BufRead>(w: &mut W<R>, t: &S, depth: usize) -> Result<()> {
             }
         }
     } else if w.inline_only(t.ptr(12), 2)? {
-        w.bulk(2, 2 * t.i32(8).max(0) as usize)?;
+        w.bulk(Keep::All, 2, 2 * t.i32(8).max(0) as usize)?;
     }
     Ok(())
 }
@@ -645,8 +658,8 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
         checksum: s.u32(368),
         ..GfxWorld::default()
     };
-    g.indices = array(w, s, 20, 2, 2 * n(16))?;
-    g.sky_surfaces = array(w, s, 36, 4, 4 * n(32))?;
+    g.indices = array(w, Keep::All, s, 20, 2, 2 * n(16))?;
+    g.sky_surfaces = array(w, Keep::All, s, 36, 4, 4 * n(32))?;
     g.sky_image = image(w, s.ptr(40), s.slot(40))?;
     match w.follow(s.ptr(200), 4)? {
         Follow::Inline => {
@@ -673,8 +686,9 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
     runtime(w, s, 236, 4, 4 * probes)?;
     // GfxWorldDpvsPlanes at 240: cellCount, planes, nodes, cell bits.
     let cells = n(240);
-    g.planes = w.shared(s.ptr(244), 4, 0x14 * n(8), "planes", true)?;
-    g.dpvs_nodes = array(w, s, 248, 2, 2 * n(12))?;
+    // The clip map names these as its own.
+    g.planes = w.shared(s.ptr(244), 4, 0x14 * n(8), "planes", Keep::Collision)?;
+    g.dpvs_nodes = array(w, Keep::All, s, 248, 2, 2 * n(12))?;
     runtime(w, s, 252, 4, 4 * cells * 256)?;
     if w.inline_only(s.ptr(260), 4)? {
         let a = w.load(0x38 * cells)?;
@@ -706,14 +720,14 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
         let span = hi
             .checked_sub(lo)
             .with_context(|| format!("light grid row axis maxs {hi} below mins {lo}"))?;
-        lg.row_data_start = array(w, s, 300, 2, 2 * (usize::from(span) + 1))?;
+        lg.row_data_start = array(w, Keep::All, s, 300, 2, 2 * (usize::from(span) + 1))?;
     }
-    lg.raw_row_data = array(w, s, 308, 1, n(304))?;
-    lg.entries = array(w, s, 316, 4, 4 * n(312))?;
-    lg.colors = array(w, s, 324, 4, 0xA8 * n(320))?;
+    lg.raw_row_data = array(w, Keep::All, s, 308, 1, n(304))?;
+    lg.entries = array(w, Keep::All, s, 316, 4, 4 * n(312))?;
+    lg.colors = array(w, Keep::All, s, 324, 4, 0xA8 * n(320))?;
     runtime(w, s, 328, 4, 4 * lightmaps)?;
     runtime(w, s, 332, 4, 4 * lightmaps)?;
-    g.models = array(w, s, 340, 4, 0x38 * n(336))?;
+    g.models = array(w, Keep::All, s, 340, 4, 0x38 * n(336))?;
     if w.inline_only(s.ptr(376), 4)? {
         let count = n(372);
         let a = w.load(8 * count)?;
@@ -721,8 +735,8 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
             g.materials.push(material(w, a.ptr(8 * i), a.slot(8 * i))?);
         }
     }
-    g.vertices = array(w, s, 52, 4, 0x2C * n(48))?;
-    g.vertex_layer_data = array(w, s, 64, 1, n(60))?;
+    g.vertices = array(w, Keep::All, s, 52, 4, 0x2C * n(48))?;
+    g.vertex_layer_data = array(w, Keep::All, s, 64, 1, n(60))?;
     material(w, s.ptr(384), s.slot(384))?;
     material(w, s.ptr(388), s.slot(388))?;
     g.outdoor_image = image(w, s.ptr(540), s.slot(540))?;
@@ -740,8 +754,8 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
         let a = w.load(0xC * lights)?;
         for i in 0..lights {
             let e = a.elem(i, 0xC);
-            array(w, &e, 4, 2, 2 * e.u16(0) as usize)?;
-            array(w, &e, 8, 2, 2 * e.u16(2) as usize)?;
+            array(w, Keep::All, &e, 4, 2, 2 * e.u16(0) as usize)?;
+            array(w, Keep::All, &e, 8, 2, 2 * e.u16(2) as usize)?;
         }
     }
     if w.inline_only(s.ptr(576), 4)? {
@@ -755,7 +769,7 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
                 for k in 0..hulls {
                     let e = h.elem(k, 0x50);
                     let count = e.u32(72) as usize;
-                    let axes = array(w, &e, 76, 4, 0x14 * count)?;
+                    let axes = array(w, Keep::All, &e, 76, 4, 0x14 * count)?;
                     region.push(LightRegionHull {
                         kdop_mid: std::array::from_fn(|j| e.f32(4 * j)),
                         kdop_half: std::array::from_fn(|j| e.f32(36 + 4 * j)),
@@ -786,8 +800,15 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
         runtime(w, &d, 56 + 4 * k, 1, static_surfs)?;
     }
     runtime(w, &d, 68, 128, 8 * d.u32(36) as usize)?;
-    g.sorted_surf_index = array(w, &d, 72, 2, 2 * (static_surfs + d.u32(8) as usize))?;
-    g.smodel_insts = array(w, &d, 76, 4, 0x1C * smodels)?;
+    g.sorted_surf_index = array(
+        w,
+        Keep::All,
+        &d,
+        72,
+        2,
+        2 * (static_surfs + d.u32(8) as usize),
+    )?;
+    g.smodel_insts = array(w, Keep::All, &d, 76, 4, 0x1C * smodels)?;
     if w.inline_only(d.ptr(80), 4)? {
         let count = n(24);
         let a = w.load(0x30 * count)?;
@@ -797,7 +818,7 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
             g.surfaces.push((m, e.b));
         }
     }
-    g.cull_groups = array(w, &d, 84, 4, 0x20 * n(224))?;
+    g.cull_groups = array(w, Keep::All, &d, 84, 4, 0x20 * n(224))?;
     if w.inline_only(d.ptr(88), 4)? {
         let a = w.load(0x4C * smodels)?;
         for i in 0..smodels {
@@ -879,7 +900,13 @@ fn gfx_cell<R: BufRead>(
         let a = w.load(0x2C * n)?;
         for i in 0..n {
             let t = a.elem(i, 0x2C);
-            let list = w.shared(t.ptr(36), 2, 2 * t.u16(34) as usize, "smodel indexes", true)?;
+            let list = w.shared(
+                t.ptr(36),
+                2,
+                2 * t.u16(34) as usize,
+                "smodel indexes",
+                Keep::All,
+            )?;
             out.aabb_trees.push(GfxAabbTree {
                 mins: t.vec3(0),
                 maxs: t.vec3(12),
@@ -946,7 +973,7 @@ fn gfx_cell<R: BufRead>(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use crate::walk::{WalkOptions, walk};
+    use crate::walk::{Keep, walk};
     use crate::zone::Zone;
     use flate2::Compression;
     use flate2::write::ZlibEncoder;
@@ -1015,7 +1042,7 @@ pub(crate) mod tests {
     }
 
     fn walks(data: &[u8]) -> anyhow::Result<()> {
-        walk(Zone::open(data)?, WalkOptions::default()).map(|_| ())
+        walk(Zone::open(data)?, Keep::None).map(|_| ())
     }
 
     /// A zone of one `GfxWorld` with no cells, `set` writing its struct.
@@ -1031,10 +1058,10 @@ pub(crate) mod tests {
         b[o..o + 4].copy_from_slice(&v.to_le_bytes());
     }
 
-    /// Both walk options refuse `data` with an error holding `want`.
+    /// Every walk refuses `data` with an error holding `want`.
     fn refused(data: &[u8], want: &str) {
-        for keep_bulk in [false, true] {
-            let r = walk(Zone::open(data).unwrap(), WalkOptions { keep_bulk });
+        for keep in [Keep::None, Keep::Collision, Keep::All] {
+            let r = walk(Zone::open(data).unwrap(), keep);
             let e = format!("{:#}", r.err().expect("walked"));
             assert!(e.contains(want), "{e}");
         }

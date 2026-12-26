@@ -50,7 +50,7 @@ pub fn decode_zone(img: &ZoneImage, face: usize) -> Result<Image> {
         bail!("{}: no pixels in the zone", img.name);
     };
     let Some(data) = def.data.as_deref() else {
-        bail!("{}: pixels not kept (walk without keep_bulk)", img.name);
+        bail!("{}: pixels not kept (not a Keep::All walk)", img.name);
     };
     let faces = if img.map_type == MAPTYPE_CUBE { 6 } else { 1 };
     decode_load_def(def, data, faces, face).map_err(|e| e.context(img.name.clone()))
@@ -129,7 +129,7 @@ pub fn decode_zone_cube(img: &ZoneImage) -> Result<Vec<Vec<Image>>> {
         bail!("{}: no pixels in the zone", img.name);
     };
     let Some(data) = def.data.as_deref() else {
-        bail!("{}: pixels not kept (walk without keep_bulk)", img.name);
+        bail!("{}: pixels not kept (not a Keep::All walk)", img.name);
     };
     ensure!(
         matches!(def.format, d3dfmt::A8R8G8B8 | d3dfmt::X8R8G8B8),

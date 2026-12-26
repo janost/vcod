@@ -630,11 +630,11 @@ mod tests {
 
     /// The player tree and script of a 1.7 install (`COD4_DIR`).
     fn install_anims() -> Option<PlayerAnims> {
-        use crate::walk::{WalkOptions, walk};
+        use crate::walk::{Keep, walk};
         let install = crate::testing::cod4_install()?;
         let zone = |name: &str| {
             let z = crate::zone::Zone::open_path(&install.zone("english", name)).unwrap();
-            walk(z, WalkOptions { keep_bulk: true }).unwrap().assets
+            walk(z, Keep::All).unwrap().assets
         };
         let (map, common) = (zone("mp_crash"), zone("common_mp"));
         let src = crate::anim::BodySource::from_zones(&[&map, &common], Default::default());

@@ -455,7 +455,7 @@ fn zoned_cube(sides: u32, edges: &[u8]) -> crate::assets::model::PhysBrush {
     body.extend(edges);
     let data = zone(body);
     let z = crate::zone::Zone::open(&data[..]).unwrap();
-    let w = crate::walk::walk(z, crate::walk::WalkOptions { keep_bulk: true }).unwrap();
+    let w = crate::walk::walk(z, crate::walk::Keep::All).unwrap();
     let list = w.assets.xmodels[0].phys_geoms.as_ref().unwrap();
     list.geoms[0].brush.clone().unwrap()
 }

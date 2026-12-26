@@ -3,7 +3,7 @@
 //! but names no install ([`vcod_common::testing::install_root`]).
 
 use crate::install::Install;
-use crate::walk::WalkedFile;
+use crate::walk::{Keep, WalkedFile};
 use crate::zone_cache::ZoneCache;
 use anyhow::Result;
 use std::path::Path;
@@ -29,7 +29,7 @@ const SHARED_ZONES: [&str; 6] = [
 /// of [`SHARED_ZONES`]. The lock makes a second load wait for the first's.
 pub(crate) fn shared_walk(
     path: &Path,
-    keep_bulk: bool,
+    keep: Keep,
     walk: impl FnOnce() -> Result<WalkedFile>,
 ) -> Result<WalkedFile> {
     static ZONES: Mutex<ZoneCache> = Mutex::new(ZoneCache::new(true));
@@ -41,7 +41,7 @@ pub(crate) fn shared_walk(
         return walk();
     }
     let zones = ZONES.lock().unwrap_or_else(PoisonError::into_inner);
-    zones.walked(path, keep_bulk, walk)
+    zones.walked(path, keep, walk)
 }
 
 /// The client install `$COD4_DIR` names (`zone/english/`, `main/`).

@@ -8,14 +8,14 @@ use vcod_cod4::collision::ClipMap;
 use vcod_cod4::dynent::{DESTRUCT, DynDef, DynEnts, defs};
 use vcod_cod4::ragdoll::{CLIP_MASK, Explosion};
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 use vcod_common::rng::MsvcRand;
 
 fn zone(name: &str) -> Option<Assets> {
     let install = cod4_install()?;
     let z = Zone::open_path(&install.zone("english", name)).unwrap();
-    Some(walk(z, WalkOptions { keep_bulk: true }).unwrap().assets)
+    Some(walk(z, Keep::All).unwrap().assets)
 }
 
 #[test]
