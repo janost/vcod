@@ -629,6 +629,7 @@ fn cod4_live_sv_fps_40_frames_and_waits_as_retail() {
     assert_eq!(retail, (std::collections::BTreeSet::from([25]), 2500));
     let Some(ours) = live_join_on("mp_crash", None, &[("sv_fps", "40")], |s, _, t0, _| {
         let mut off = None;
+        s.keep_snapshots = 1000;
         while since(t0) < Duration::from_secs(20) && off.is_none() {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             off = score_bar_off(s);

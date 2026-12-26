@@ -1748,10 +1748,10 @@ pub(crate) mod tests {
         server.command("w \"EXE_SERVERQUIT\"");
         // The `w` rides the next snapshot: five seconds of the server's
         // snapshots (20 a second).
-        let (sent, snaps) = (clk_now(), s.client().snapshots.len());
+        let (sent, snaps) = (clk_now(), s.client().total_snapshots());
         let why = loop {
             assert!(
-                s.client().snapshots.len() < snaps + 100
+                s.client().total_snapshots() < snaps + 100
                     && clk_now() - sent < Duration::from_secs(60),
                 "no drop"
             );

@@ -1098,7 +1098,7 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
             .snapshots
             .last()
             .map(|x| x.ps.get("eventSequence").unwrap_or(0) & 0xff);
-        let mut walked = s.client().snapshots.len();
+        let mut walked = s.client().total_snapshots();
         let (mut frame, mut held) = (0usize, false);
         let mut presses = Vec::new();
         let (mut ours, mut theirs) = (Vec::new(), Vec::new());
@@ -1126,8 +1126,8 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
             s.take_commands();
             let scene = s.scene();
             let fired = s.take_fired();
-            let snaps = &s.client().snapshots;
-            for x in &snaps[walked..] {
+            let (snaps, total) = (&s.client().snapshots, s.client().total_snapshots());
+            for x in &snaps[snaps.len() - (total - walked)..] {
                 let seq = x.ps.get("eventSequence").unwrap_or(0) & 0xff;
                 if let Some(prev) = seen {
                     let to = if seq < prev { seq + 256 } else { seq };
@@ -1140,7 +1140,7 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
                 }
                 seen = Some(seq);
             }
-            walked = snaps.len();
+            walked = total;
             let weapons = weapon_list(s.gamestate().unwrap());
             let cs = |k: u16| s.gamestate().unwrap().text(k);
             for f in fired
