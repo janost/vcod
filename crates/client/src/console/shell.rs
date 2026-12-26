@@ -140,11 +140,49 @@ pub enum Origin {
 
 /// Commands still to run, in order, each with its own rights: `vstr` puts a
 /// server's among the player's.
-pub type Rest = VecDeque<(String, Origin)>;
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Rest {
+    lines: VecDeque<(String, Origin)>,
+    /// What `lines` takes of a command buffer, an end after each.
+    bytes: usize,
+}
+
+impl Rest {
+    pub fn new(text: &str, origin: Origin) -> Rest {
+        let mut rest = Rest::default();
+        rest.insert(text, origin);
+        rest
+    }
+
+    /// `Cbuf_InsertText`: `text` ahead of the others.
+    fn insert(&mut self, text: &str, origin: Origin) {
+        for line in split_commands(text).into_iter().rev() {
+            self.bytes += line.len() + 1;
+            self.lines.push_front((line, origin));
+        }
+    }
+
+    fn pop(&mut self) -> Option<(String, Origin)> {
+        let next = self.lines.pop_front()?;
+        self.bytes -= next.0.len() + 1;
+        Some(next)
+    }
+}
 
 /// What neither a server's menu nor a menu's own event script runs. The
 /// stock ones run none of these.
-const NOT_WITHOUT_PLAYER: &[&str] = &["rcon", "bind", "unbind", "unbindall", "seta", "connect"];
+const NOT_WITHOUT_PLAYER: &[&str] = &[
+    "rcon",
+    "bind",
+    "unbind",
+    "unbindall",
+    "seta",
+    "connect",
+    // Hundreds of lines each.
+    "bindlist",
+    "cmdlist",
+    "cvarlist",
+];
 
 /// The cvars only the player sets, never a server or a menu: they write
 /// files each frame or hold his rcon login.
@@ -648,11 +686,13 @@ pub const MAX_CVARS: usize = 1024;
 /// nesting.
 const MAX_EXECS: u32 = 64;
 
-/// `cmd_text`'s size (cod11-console.md 12): `vstr` runs no longer value.
+/// `cmd_text`'s size, the most text that stands at a `wait`
+/// (cod11-console.md 12); past it a `wait` holds nothing.
 const CBUF_SIZE: usize = 0x4000;
 
-/// How many runs may stand at a `wait`; past it a `wait` holds nothing.
-const MAX_WAITS: usize = 256;
+/// The most text all `vstr`s of one frame or config bring: [`MAX_EXECS`] of
+/// the longest a retail config line can set. A server's stops at [`CBUF_SIZE`].
+const MAX_VSTR_TEXT: usize = MAX_EXECS as usize * 1024;
 
 /// How deep `exec` nests before a file that execs itself is skipped.
 pub const EXEC_DEPTH: u8 = 8;
@@ -720,8 +760,12 @@ pub struct Shell {
     refused: std::collections::HashSet<String>,
     /// What is left of [`MAX_EXECS`] until [`Self::next_frame`].
     execs_left: u32,
+    /// What counts against [`MAX_VSTR_TEXT`], as long.
+    vstr_text: usize,
     /// The runs that stand at a `wait` and the frames each has left.
     waits: Vec<(u32, Rest)>,
+    /// The [`Rest::bytes`] of all `waits`.
+    waiting: usize,
     /// CoD2's enum dvars' domains ([`Shell::set_enum_domain`]), keyed like
     /// `cvars`.
     enums: Counted<BTreeMap<String, Vec<String>>>,
@@ -791,7 +835,9 @@ impl Shell {
             server_made: BTreeSet::new(),
             refused: Default::default(),
             execs_left: MAX_EXECS,
+            vstr_text: 0,
             waits: Vec::new(),
+            waiting: 0,
             enums: Counted::default(),
             commands: 0,
         };
@@ -1121,6 +1167,7 @@ impl Shell {
     /// cvars the server made, but for one the player or the client set since.
     pub fn connection_ended(&mut self) {
         self.waits.clear();
+        self.waiting = 0;
         for key in std::mem::take(&mut self.server_made) {
             self.cvars.edit().remove(&key);
         }
@@ -1478,8 +1525,7 @@ impl Shell {
     /// [`Self::execute`] with `origin`'s rights: a command it may not run
     /// does nothing and is logged once.
     pub fn execute_as(&mut self, text: &str, origin: Origin) -> Vec<Effect> {
-        let lines = split_commands(text).into_iter().map(|l| (l, origin));
-        self.run(lines.collect(), text.starts_with('+'))
+        self.run(Rest::new(text, origin), text.starts_with('+'))
     }
 
     /// The commands an `exec` or a `wait` left.
@@ -1489,38 +1535,49 @@ impl Shell {
 
     fn run(&mut self, mut rest: Rest, mut leads: bool) -> Vec<Effect> {
         let mut out = Vec::new();
-        while let Some((line, origin)) = rest.pop_front() {
+        while let Some((line, origin)) = rest.pop() {
             self.execute_one(&line, origin, leads, &mut rest, &mut out);
             leads = false;
         }
         out
     }
 
-    /// Holds what stands after a `wait` for `frames` calls of
-    /// [`Self::next_frame`].
-    pub fn hold(&mut self, frames: u32, rest: Rest) {
+    /// Holds what stands after a `wait` for `frames` calls of [`Self::next_frame`], or runs it
+    /// on where the buffer of what waits is full.
+    pub fn hold(&mut self, frames: u32, mut rest: Rest) -> Vec<Effect> {
+        if self.waiting + rest.bytes > CBUF_SIZE {
+            return self.resume(rest);
+        }
+        self.waiting += rest.bytes;
+        rest.lines.shrink_to_fit();
         self.waits.push((frames, rest));
+        Vec::new()
     }
 
-    /// A frame was drawn: the `exec`s and `vstr`s count anew, and the runs whose
+    fn refill(&mut self) {
+        self.execs_left = MAX_EXECS;
+        self.vstr_text = 0;
+    }
+
+    /// A frame was drawn: `exec` and `vstr` count anew, and the runs whose
     /// `wait` is over go on.
     pub fn next_frame(&mut self) -> Vec<Effect> {
-        self.execs_left = MAX_EXECS;
+        self.refill();
         let mut out = Vec::new();
         for (frames, rest) in std::mem::take(&mut self.waits) {
             if frames > 1 {
-                self.hold(frames - 1, rest);
+                self.waits.push((frames - 1, rest));
             } else {
+                self.waiting -= rest.bytes;
                 out.extend(self.resume(rest));
             }
         }
         out
     }
 
-    /// `effects` with each `exec` run where it stands, its file read
-    /// through `read`, for a config run with no app up to apply them; no frame
-    /// passes, so a `wait` holds nothing. Nesting stops at [`EXEC_DEPTH`]. The
-    /// other effects come back in order.
+    /// `effects` with each `exec` run where it stands, its file read through `read`, for a config
+    /// run with no app up: a `wait` holds nothing. Nesting stops at [`EXEC_DEPTH`]. The other
+    /// effects come back in order.
     pub fn run_execs(
         &mut self,
         effects: Vec<Effect>,
@@ -1552,7 +1609,7 @@ impl Shell {
                 queue.push_front((depth, e));
             }
         }
-        self.execs_left = MAX_EXECS;
+        self.refill();
         out
     }
 
@@ -1778,7 +1835,7 @@ impl Shell {
                         file: file.to_string(),
                         origin: origin.file(),
                     });
-                    if !rest.is_empty() {
+                    if !rest.lines.is_empty() {
                         out.push(Effect::Then(std::mem::take(rest)));
                     }
                 }
@@ -1791,13 +1848,18 @@ impl Shell {
                     self.refuse(name, origin);
                 }
                 (Some(name), 2) => match self.cvars.get(&name.to_ascii_lowercase()) {
-                    Some(c) if c.value.len() >= CBUF_SIZE => {
-                        print(out, "Cbuf_InsertText overflowed".into());
-                    }
                     Some(c) if self.execs_left > 0 => {
                         let origin = c.runs_as(origin);
-                        for l in split_commands(&c.value).into_iter().rev() {
-                            rest.push_front((l, origin));
+                        let most = match origin.author() {
+                            Author::Server => CBUF_SIZE,
+                            _ => MAX_VSTR_TEXT,
+                        };
+                        let text = self.vstr_text + c.value.len() + 1;
+                        if text <= most {
+                            self.vstr_text = text;
+                            rest.insert(&c.value, origin);
+                        } else {
+                            print(out, "Cbuf_InsertText overflowed".into());
                         }
                         self.spend_exec(line);
                     }
@@ -1817,7 +1879,7 @@ impl Shell {
                 };
                 // Retail counts a negative one down through the wrap.
                 let frames = (n as u32).div_ceil(2);
-                if frames > 0 && !rest.is_empty() && self.waits.len() < MAX_WAITS {
+                if frames > 0 && !rest.lines.is_empty() {
                     let rest = std::mem::take(rest);
                     out.push(Effect::Wait { frames, rest });
                 }
@@ -2374,19 +2436,28 @@ mod tests {
             s.execute("vstr mark");
             assert_eq!(s.cvar("seen"), Some("1"), "the next frame has them again");
         }
-        let long = "vstr v;".repeat(CBUF_SIZE / 7 + 1);
-        s.execute(&format!("set v \"{long}\""));
+        // A longest retail line each may run, a frame's worth of more may not.
+        s.next_frame();
+        s.execute(&format!("set v \"{}toggle ran\"", ";".repeat(1012)));
+        let line = "vstr v;".repeat(MAX_EXECS as usize);
+        assert_eq!(s.execute(&line), []);
+        s.next_frame();
+        s.execute(&format!("set v \"{}\"", ";".repeat(8000)));
         let overflowed = Effect::Print("Cbuf_InsertText overflowed".into());
-        assert_eq!(s.execute("vstr v"), [overflowed]);
+        assert!(s.execute(&line).contains(&overflowed));
     }
 
     /// Runs every `wait` of `effects` as the app does, for `frames` frames.
     fn frames(s: &mut Shell, effects: Vec<Effect>, frames: usize) -> Vec<Vec<Effect>> {
         let hold = |s: &mut Shell, effects: Vec<Effect>| {
-            let mut out = Vec::new();
-            for e in effects {
+            let (mut queue, mut out) = (VecDeque::from(effects), Vec::new());
+            while let Some(e) = queue.pop_front() {
                 match e {
-                    Effect::Wait { frames, rest } => s.hold(frames, rest),
+                    Effect::Wait { frames, rest } => {
+                        for e in s.hold(frames, rest).into_iter().rev() {
+                            queue.push_front(e);
+                        }
+                    }
                     e => out.push(e),
                 }
             }
@@ -2416,7 +2487,7 @@ mod tests {
                     file: "f".into(),
                     origin: Origin::Config
                 },
-                Effect::Then([("say 3".into(), Origin::Console)].into()),
+                Effect::Then(Rest::new("say 3", Origin::Console)),
             ]
         );
         assert_eq!(s.execute("vstr nosuch; reset nosuch"), []);
@@ -2467,13 +2538,38 @@ mod tests {
             let first = s.execute(&format!("wait {n};say late"));
             assert_eq!(frames(&mut s, first, 50).concat(), [], "{n}");
         }
-        for _ in 0..2 * MAX_WAITS {
+        s.connection_ended();
+        // As long as a systeminfo carries: runs that grow, that shrank and that loop.
+        let fill = |head: &str, tail: &str| format!(r"\a\{head}{}{tail}", "x;".repeat(4060));
+        for text in [
+            fill("vstr a;wait 2000000000;", ""),
+            fill("wait 2000000000;", ""),
+            fill("", "wait 2000000000;x"),
+            fill("wait;vstr a;", ""),
+        ] {
+            s.apply_systeminfo(&text);
+            let held = |s: &Shell| s.waits.iter().map(|w| w.1.lines.capacity()).sum::<usize>();
+            for _ in 0..300 {
+                let first = s.execute_as("vstr a", Origin::Server);
+                let ran = frames(&mut s, first, 1);
+                assert!(ran.iter().all(|f| f.len() <= CBUF_SIZE), "{text:.40}");
+                assert!(held(&s) <= CBUF_SIZE, "{} held by {text:.40}", held(&s));
+            }
+            s.connection_ended();
+        }
+        for _ in 0..CBUF_SIZE {
             let first = s.execute("wait 999;say late");
             frames(&mut s, first, 0);
         }
-        assert_eq!(s.waits.len(), MAX_WAITS);
         s.connection_ended();
         assert_eq!(frames(&mut s, vec![], 500).concat(), []);
+        // A long config waits only for as much as retail's buffer holds, and runs whole.
+        s.execute("set early \"wait 2;toggle early_ran\"");
+        let long = format!("vstr early\n{}toggle last", "set n 1\n".repeat(3000));
+        let first = s.execute_as(&long, Origin::Config);
+        frames(&mut s, first, 2);
+        assert_eq!(s.cvar("last"), Some("1"));
+        assert_eq!(s.cvar("early_ran"), Some("1"));
         // A file of nothing else, with no app up and with one.
         let flood = format!("{}say late", "wait\n".repeat(200_000));
         assert_eq!(
@@ -2482,7 +2578,6 @@ mod tests {
         );
         let first = s.execute(&flood);
         assert_eq!(frames(&mut s, first, 1000).concat(), []);
-        assert_eq!(s.waits.len(), 1);
     }
 
     #[test]
@@ -2555,6 +2650,11 @@ mod tests {
         assert_eq!(s.execute_as("vstr rconPassword", Origin::Server), []);
         for origin in [Origin::Menu, Origin::Event, Origin::Server] {
             assert_eq!(s.execute_as("writeconfig x", origin), [], "{origin:?}");
+        }
+        // Thousands of these in one frame would stop the client.
+        for list in ["bindlist", "cmdlist", "cvarlist"] {
+            assert_eq!(s.execute_as(list, Origin::Server), []);
+            assert!(s.execute(list).len() > 10);
         }
     }
 
@@ -3206,7 +3306,7 @@ mod tests {
                     file: "default_mp.cfg".into(),
                     origin: Origin::Config
                 },
-                Effect::Then([(" vid_restart".into(), Origin::Console)].into())
+                Effect::Then(Rest::new(" vid_restart", Origin::Console))
             ]
         );
         // Space (32) before letters, letters before named keys, mouse last.
@@ -3488,7 +3588,7 @@ mod tests {
                     file: "a.cfg".into(),
                     origin: Origin::Config
                 },
-                Effect::Then([(" set x 2".into(), Origin::Console)].into())
+                Effect::Then(Rest::new(" set x 2", Origin::Console))
             ]
         );
         assert_eq!(s.cvar("x"), None);

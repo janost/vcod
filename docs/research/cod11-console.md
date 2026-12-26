@@ -713,12 +713,19 @@ vcod (`Shell::execute_one`) differs on purpose:
 - A `wait` holds only the commands behind it on its own line, file or cvar.
   Keys and typed lines go on running, so a long one does not stop the game.
 - The rest goes when the game it was started in ends. A map change keeps it.
-- At most `MAX_WAITS` runs wait at once; past that a `wait` holds nothing. A
-  config read before the window is up does not wait.
+- What waits is at most a buffer's `0x4000` bytes, all runs together. A `wait`
+  with more behind it holds nothing and its commands run at once, where retail
+  drops the text that does not fit (`Cbuf_InsertText overflowed`). A config
+  read before the window is up does not wait.
+- The `vstr`s of one frame bring at most `MAX_VSTR_TEXT` (64 KB), a server's
+  text one buffer; the next prints the overflow line and brings nothing. An
+  `exec`'d file's own lines count for neither.
 - A cvar keeps who wrote it. Text a server or a menu's own script wrote runs
   with a server's rights, whoever runs the `vstr`. So does an archived cvar of
   the client's own, since the config does not say who wrote the value; an
   archived cvar the player made keeps his value in the config.
 - `writeconfig` writes beside `vcod_mp.cfg`, only a `.cfg`, and over no file
   but one with vcod's first line. Only the player's own lines run it.
+- A server's or a menu's own script runs no `bindlist`, `cmdlist` or
+  `cvarlist`.
 - `vstr` has no types to test, so it never prints the string-based line.

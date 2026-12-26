@@ -3359,7 +3359,11 @@ impl App {
                         queue.push_front(e);
                     }
                 }
-                Effect::Wait { frames, rest } => self.shell.hold(frames, rest),
+                Effect::Wait { frames, rest } => {
+                    for e in self.shell.hold(frames, rest).into_iter().rev() {
+                        queue.push_front(e);
+                    }
+                }
                 Effect::WriteConfig(name) => match self.config.write_copy(&self.shell, &name) {
                     Ok(file) => console::log::print(&format!("Writing {file}.")),
                     Err(why) => self.tell_player(why),
@@ -5394,11 +5398,11 @@ mod tests {
     /// The renderer goes with the game; the main menu says why.
     #[test]
     fn a_panic_in_a_game_ends_the_game_not_the_client() {
+        use console::shell::{Origin, Rest};
         use fatal::inject::{Site, arm, fire};
         let (mut app, server) = app_in_game();
         app.exec_depth = 2;
-        app.shell
-            .hold(1, [("quit".into(), console::shell::Origin::Console)].into());
+        app.shell.hold(1, Rest::new("quit", Origin::Console));
         app.ui_pending
             .push(frontend::UiEffect::Command("quit".into()));
         arm(Site::Frame);
