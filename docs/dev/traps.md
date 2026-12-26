@@ -68,6 +68,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   UO (`!"0"` is 1, `if ("1")` passes; `""` or `"a"` is fatal). On CoD2 and
   CoD4 every string is an error there, and below `developer 1` the branch
   then runs, for `if ("0")` too (cod11-gsc-language.md 9.1.2).
+- An array key is a string or an int in range: a float is an error, not a
+  cast.
 - A float prints `%g`-style (`1e-05`, `1.23457e+06`), not Rust's format.
 - A `case` is not `==`: it matches a key of its own type exactly, so
   `switch ("1")` misses `case 1:`, and a float key or an int past

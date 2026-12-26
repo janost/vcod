@@ -66,14 +66,14 @@ pub struct VmProfile {
     pub nan_ne: bool,
     /// A `switch` on a float, a vector or undefined (live, `probe_switch`).
     pub switch_other: SwitchOther,
-    /// The lowest int a `switch` takes, up to [`SWITCH_INDEX_MAX`]; one outside raises
-    /// `switch index %d out of range`, then goes as [`Self::switch_other`] does. `None`: no check
-    /// (1.5b).
-    pub switch_index_min: Option<i32>,
+    /// The lowest int an array key and a `switch` take, up to [`INDEX_MAX`]; one outside raises
+    /// `array index %d out of range` (`switch index`, which then goes as [`Self::switch_other`]
+    /// does; 1.5b's `switch` checks none).
+    pub index_min: i32,
 }
 
-/// The highest int key a `switch` takes on every build that checks.
-pub const SWITCH_INDEX_MAX: i32 = 0x7f_ffff;
+/// The highest int an array key and a `switch` take on every build.
+pub const INDEX_MAX: i32 = 0x7f_ffff;
 
 impl VmProfile {
     /// CoD 1.1.
@@ -90,7 +90,7 @@ impl VmProfile {
         number_eq: NumberEq::Kept,
         nan_ne: false,
         switch_other: SwitchOther::ErrorSkips,
-        switch_index_min: Some(-0x7e_0000),
+        index_min: -0x7e_0000,
     };
 
     /// CoD 1.5: 1.1's rules but for its script errors, its `==` and its
@@ -99,7 +99,6 @@ impl VmProfile {
         errors_return: true,
         number_eq: NumberEq::Stored,
         switch_other: SwitchOther::LastKey,
-        switch_index_min: None,
         ..VmProfile::COD1
     };
 
@@ -123,7 +122,7 @@ impl VmProfile {
         number_eq: NumberEq::Stored,
         nan_ne: true,
         switch_other: SwitchOther::ErrorNoMatch,
-        switch_index_min: Some(-0x7e_0002),
+        index_min: -0x7e_0002,
     };
 
     /// CoD2's rules until a retail probe says otherwise (docs/research/cod4-gsc.md 4), but for the
@@ -132,7 +131,7 @@ impl VmProfile {
         dialect: Dialect::Cod4,
         frame_waits: true,
         endons_end_with_call: true,
-        switch_index_min: Some(-0x7e_8000),
+        index_min: -0x7e_8000,
         ..VmProfile::COD2
     };
 }

@@ -40,7 +40,7 @@ run()
 	if (last < 1)
 	{
 		first = 1;
-		last = 86;
+		last = 103;
 	}
 	// CoD2 and CoD4 end on an error in the load's own frames.
 	wait 1;
@@ -418,6 +418,101 @@ one(n)
 			show("then");
 		else
 			show("else");
+		break;
+	case 87:
+		a = [];
+		a[0] = 5;
+		show(a[0.9]);
+		break;
+	case 88:
+		a = [];
+		a[0] = 5;
+		a[1.5] = 1;
+		show(a.size);
+		break;
+	case 89:
+		a = [];
+		a[0] = 5;
+		a[0.5] = undefined;
+		show(a.size);
+		break;
+	case 90:
+		a = [];
+		a[0] = 5;
+		a[1.5][0] = 1;
+		show(a.size);
+		break;
+	case 91:
+		a = [];
+		a[0] = 5;
+		a[8388607] = 1;
+		show(a[8388607]);
+		break;
+	case 92:
+		a = [];
+		a[0] = 5;
+		show(a[8388608]);
+		break;
+	case 93:
+		a = [];
+		a[0] = 5;
+		a[8388608] = 1;
+		show(a.size);
+		break;
+	case 94:
+		a = [];
+		a[0] = 5;
+		a[8388608] = undefined;
+		show(a.size);
+		break;
+	case 95:
+		a = [];
+		a[0] = 5;
+		a[8388608][0] = 1;
+		show(a.size);
+		break;
+	case 96:
+		a = [];
+		a[0] = 5;
+		a[0 - 8257536] = 1;
+		show(a[0 - 8257536]);
+		break;
+	case 97:
+		a = [];
+		a[0] = 5;
+		a[0 - 8257537] = 1;
+		show(a[0 - 8257537]);
+		break;
+	case 98:
+		a = [];
+		a[0] = 5;
+		a[0 - 8257538] = 1;
+		show(a[0 - 8257538]);
+		break;
+	case 99:
+		a = [];
+		a[0] = 5;
+		a[0 - 8257539] = 1;
+		show(a[0 - 8257539]);
+		break;
+	case 100:
+		a = [];
+		a[0] = 5;
+		a[0 - 8290304] = 1;
+		show(a[0 - 8290304]);
+		break;
+	case 101:
+		a = [];
+		a[0] = 5;
+		a[0 - 8290305] = 1;
+		show(a[0 - 8290305]);
+		break;
+	case 102:
+		show(level.word[1.5]);
+		break;
+	case 103:
+		v = (1, 2, 3);
+		show(v[1.5]);
 		break;
 	}
 	logPrint("PROBE goes on\n");
