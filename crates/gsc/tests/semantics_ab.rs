@@ -640,12 +640,8 @@ fn an_op_on_undefined_leaves_what_retail_leaves() {
             cases.extend(&sections[format!("{game} developer {developer}").as_str()]);
             assert_eq!(cases.len(), 74);
             for (n, want) in cases {
-                // Known: an element a failed `++` makes or not, an array as `self`, the right side
-                // of `&&` and `||` kept as it is, 1.5b's `while`.
-                if matches!(
-                    (game, n),
-                    (_, 19 | 26 | 27) | ("CoD2" | "CoD4", 9 | 10) | ("1.5", 28)
-                ) {
+                // Known: an element a failed `++` makes or not, an array as `self`, 1.5b's `while`.
+                if matches!((game, n), (_, 19) | ("CoD2" | "CoD4", 9 | 10) | ("1.5", 28)) {
                     continue;
                 }
                 let name = "client-probes/probe_undef_ops";
@@ -659,8 +655,8 @@ fn an_op_on_undefined_leaves_what_retail_leaves() {
                     .map(|l| &l["PROBE ".len()..])
                     .collect();
                 let ok = if let Some(text) = want.strip_prefix("error: ") {
-                    // vcod has 1.1d's texts, and one for a `wait` on any type.
-                    let same = matches!(game, "1.1" | "UO") && n != 64;
+                    // vcod has 1.1d's texts.
+                    let same = matches!(game, "1.1" | "UO");
                     got.is_empty() && error.as_ref().is_some_and(|e| !same || e == text)
                 } else if want.ends_with(" is gone") {
                     error.is_some()
