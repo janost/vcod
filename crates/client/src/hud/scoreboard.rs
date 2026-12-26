@@ -608,21 +608,16 @@ impl Cursor {
             "CGAME_SB_PLAYERS"
         };
         let count = b.loc.message(&format!("{key}\u{15}{players}"));
-        let (banner, title) = match team {
-            0 => (cvar("g_ScoresBanner_None"), count),
+        let title = match team {
+            0 => count,
             1 | 2 => {
                 let side = if team == 1 { "Axis" } else { "Allies" };
                 let name = cvar(&format!("g_TeamName_{side}"));
-                (
-                    cvar(&format!("g_ScoresBanner_{side}")),
-                    format!("{} ({count})", b.loc.message(&name)),
-                )
+                format!("{} ({count})", b.loc.message(&name))
             }
-            _ => (
-                cvar("g_ScoresBanner_Spectators"),
-                format!("{} ({count})", b.loc.message("CGAME_SPECTATORS")),
-            ),
+            _ => format!("{} ({count})", b.loc.message("CGAME_SPECTATORS")),
         };
+        let banner = cvar(BANNERS[usize::try_from(team).map_or(3, |t| t.min(3))]);
         d.fill(
             [LEFT, y, self.width, d.style.banner_h],
             WHITE,
@@ -921,6 +916,23 @@ fn headers(d: &Draw, b: &BoardView, y: f32, width: f32, out: &mut Vec<HudQuad>) 
     y + 14.0
 }
 
+/// The server cvars that name the banners, by team.
+pub const BANNERS: [&str; 4] = [
+    "g_ScoresBanner_None",
+    "g_ScoresBanner_Axis",
+    "g_ScoresBanner_Allies",
+    "g_ScoresBanner_Spectators",
+];
+
+/// The page keys' arrows and keys: up, then down.
+pub const SCROLL_IMAGES: [[&str; 2]; 2] = [
+    ["hudScoreboardScroll_UpArrow", "hudScoreboardScroll_UpKey"],
+    [
+        "hudScoreboardScroll_DownArrow",
+        "hudScoreboardScroll_DownKey",
+    ],
+];
+
 /// `0x3002b170`: the track beside a board that does not fit, its thumb, and
 /// the page keys' arrows.
 fn scroll_bar(d: &Draw, top: f32, items: i32, reached: i32, scroll: i32, out: &mut Vec<HudQuad>) {
@@ -941,22 +953,14 @@ fn scroll_bar(d: &Draw, top: f32, items: i32, reached: i32, scroll: i32, out: &m
         "white",
         out,
     );
+    let [[up, up_key], [down, down_key]] = SCROLL_IMAGES;
     if scroll > 0 {
-        d.fill(
-            [521.0, top, 16.0, 16.0],
-            WHITE,
-            d.alpha,
-            "hudScoreboardScroll_UpArrow",
-            out,
-        );
-        let key = "hudScoreboardScroll_UpKey";
-        d.fill([521.0, top + 18.0, 16.0, 16.0], WHITE, d.alpha, key, out);
+        d.fill([521.0, top, 16.0, 16.0], WHITE, d.alpha, up, out);
+        d.fill([521.0, top + 18.0, 16.0, 16.0], WHITE, d.alpha, up_key, out);
     }
     if reached < items {
-        let arrow = "hudScoreboardScroll_DownArrow";
-        d.fill([521.0, 415.0, 16.0, 16.0], WHITE, d.alpha, arrow, out);
-        let key = "hudScoreboardScroll_DownKey";
-        d.fill([521.0, 397.0, 16.0, 16.0], WHITE, d.alpha, key, out);
+        d.fill([521.0, 415.0, 16.0, 16.0], WHITE, d.alpha, down, out);
+        d.fill([521.0, 397.0, 16.0, 16.0], WHITE, d.alpha, down_key, out);
     }
 }
 

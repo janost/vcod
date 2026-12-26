@@ -17,6 +17,7 @@ mod compass;
 mod elems;
 mod env;
 mod fonts;
+mod level_images;
 mod messages;
 mod text;
 mod ticker;
@@ -565,6 +566,20 @@ pub(crate) mod tests {
             ["mp_spawn_usa", "US_1mc_team_deathmtch", "US_1mc_boost"]
         );
         assert!(sounds.iter().all(|s| s.1));
+    }
+
+    /// What `quads` draw that [`Cod4Hud::level_images`] lacks.
+    pub(super) fn not_prewarmed(
+        images: &std::collections::BTreeSet<String>,
+        quads: &[HudQuad],
+    ) -> Vec<String> {
+        let name = |q: &HudQuad| {
+            q.texture
+                .trim_start_matches(crate::hud::ADDITIVE)
+                .to_string()
+        };
+        let names = quads.iter().map(name);
+        names.filter(|n| !images.contains(n)).collect()
     }
 
     /// A quad's middle off the screen's, in grid units.

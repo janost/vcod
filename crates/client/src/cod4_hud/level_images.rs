@@ -1,0 +1,117 @@
+//! The images a level's HUD may draw, for [`crate::renderer::Renderer::prewarm_hud`]: retail holds
+//! them with the zones, before the first frame.
+
+use std::collections::BTreeSet;
+
+use vcod_cod4::menuexp;
+use vcod_cod4::scriptmenu::LayoutItem;
+
+use super::weapon_info::{CLIP_MATERIALS, NVG_ICON, PARABOLIC_ICON, VOICE_OFF, VOICE_ON};
+use super::*;
+use crate::hud::{killfeed, scoreboard};
+
+/// The menus the HUD draws off the zones.
+const MENUS: [&str; 8] = [
+    h::KILLCAM_MENU,
+    LOW_HEALTH_MENU,
+    h::COMPASS_MENU,
+    h::WEAPON_INFO_MENU,
+    DPAD_MENU,
+    TALKERS_MENU,
+    menus::SCOREBOARD_MENU,
+    fullmap::FULLSCREEN_MENU,
+];
+
+/// What the HUD draws under names of its own.
+const MATERIALS: [&str; 25] = [
+    "white",
+    "compass_radarline",
+    "compassping_friendly_mp",
+    "compassping_friendlyyelling_mp",
+    "compassping_friendlyfiring_mp",
+    "compassping_enemy",
+    "compassping_enemyfiring",
+    "compass_objpoint_helicopter_busy",
+    "compass_objpoint_helicopter_friendly",
+    "compass_objpoint_airstrike_busy",
+    "compass_objpoint_airstrike_friendly",
+    "objective_friendly_chat",
+    "hint_mantle",
+    "decode_characters",
+    "net_disconnect",
+    "hudcolorbar",
+    NVG_ICON,
+    PARABOLIC_ICON,
+    VOICE_ON,
+    VOICE_OFF,
+    crate::cod4_damage::HIT_DIRECTION,
+    crate::cod4_waypoints::POINTER,
+    world::NIGHT_VISION_OVERLAY,
+    grenades::FRAG_ICON,
+    grenades::THROWBACK_ICON,
+];
+
+impl Cod4Hud {
+    /// Empty before the zones load. A menu item's material expression reads as it stands now.
+    pub(crate) fn level_images(&self, s: &Cod4Session, shell: &Shell) -> BTreeSet<String> {
+        let (Some(Some(l)), Some(gs)) = (&self.loaded, s.gamestate()) else {
+            return BTreeSet::new();
+        };
+        let mut materials: BTreeSet<&str> = MATERIALS
+            .into_iter()
+            .chain([grenades::POINTER])
+            .chain(hints::HINT_MATERIALS)
+            .chain(CLIP_MATERIALS)
+            .chain(killfeed::iw_mod_icons(true))
+            .chain(scoreboard::SCROLL_IMAGES.into_iter().flatten())
+            .collect();
+        let menus: Vec<&LayoutItem> = MENUS
+            .into_iter()
+            .chain(menus::BAR_MENUS)
+            .chain(menus::HINT_MENUS)
+            .filter_map(|m| l.script_menus.get(m)?.layout.as_ref())
+            .flat_map(|layout| &layout.items)
+            .collect();
+        materials.extend(menus.iter().filter_map(|i| i.background.as_deref()));
+        materials.extend(l.rank_icons.values().map(String::as_str));
+        let weapons = crate::play::cod4::weapon_list(gs);
+        for name in weapons.iter() {
+            materials.extend(l.kill_icons.get(name).map(|k| k.material.as_str()));
+            let Some(w) = l.weapon_hud.get(name) else {
+                continue;
+            };
+            let r = &w.reticle;
+            let icons = [
+                &w.hud_icon,
+                &w.ammo_counter_icon,
+                &w.dpad_icon,
+                &r.center,
+                &r.side,
+                &r.overlay,
+                &r.overlay_low_res,
+            ];
+            materials.extend(icons.into_iter().filter_map(|m| m.as_deref()));
+        }
+        let env = self.env(s, 0, shell);
+        let named: Vec<String> = (h::CS_MATERIALS..=h::CS_STATUS_ICONS + 8)
+            .chain(fullmap::CS_LOC_SEL_MTLS..fullmap::CS_LOC_SEL_MTLS + 3)
+            .map(|i| self.configstring(s, i))
+            .chain(self.minimap(s).map(|(material, _)| material))
+            .chain(
+                (0..4)
+                    .map(crate::cod4_scoreboard::team_suffix)
+                    .filter_map(|t| self.server_dvar(s, &format!("g_TeamIcon_{t}"))),
+            )
+            .chain(
+                menus
+                    .iter()
+                    .map(|i| menuexp::string(&i.exps.material, &env)),
+            )
+            .collect();
+        materials.extend(named.iter().map(String::as_str));
+        let images = materials
+            .iter()
+            .filter_map(|m| image_of(l, &menus::material_name(l, m)));
+        images.chain(l.fonts.pages().cloned()).collect()
+    }
+}

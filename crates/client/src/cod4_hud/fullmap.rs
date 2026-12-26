@@ -15,7 +15,7 @@ const FRIENDLY_SIZE: f32 = 15.0;
 /// `compassObjectiveWidth` / `Height` 20.
 const OBJECTIVE_SIZE: f32 = 20.0;
 /// The selector materials' configstrings (`CS_LOC_SEL_MTLS`, three).
-const CS_LOC_SEL_MTLS: u16 = 827;
+pub(super) const CS_LOC_SEL_MTLS: u16 = 827;
 
 /// The full map's owner draws.
 pub(super) mod od {

@@ -42,6 +42,10 @@ impl HudMenu {
         HudMenu { items }
     }
 
+    pub fn images(&self) -> impl Iterator<Item = &String> {
+        self.items.iter().filter_map(|i| i.background.as_ref())
+    }
+
     /// Each item keeps to the window edge its rect is nearest
     /// ([`Anchor::of_span`]); `cvar` reads a client cvar.
     pub fn build(
