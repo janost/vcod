@@ -43,7 +43,7 @@ run()
 	if (last < 1)
 	{
 		first = 1;
-		last = 106;
+		last = 116;
 	}
 	// CoD2 and CoD4 end on an error in the load's own frames.
 	wait 1;
@@ -525,6 +525,41 @@ one(n)
 		break;
 	case 106:
 		show(level.str % 2);
+		break;
+	case 107:
+		show(7 % level.none);
+		break;
+	case 108:
+		show(level.flt / level.none);
+		break;
+	case 109:
+		show(1 / level.fnone);
+		break;
+	case 110:
+		show(level.fnone / level.fnone);
+		break;
+	case 111:
+		show(1 / level.none);
+		break;
+	case 112:
+		r = 1 / level.none;
+		show(r % 2);
+		break;
+	case 113:
+		r = level.flt / level.none;
+		show(r % 2);
+		break;
+	case 114:
+		r = 7 % level.none;
+		show(r % 2);
+		break;
+	case 115:
+		v = (1, 2, 3);
+		show(v / level.none);
+		break;
+	case 116:
+		v = (1, 2, 3);
+		show(v / (1, level.none, 2));
 		break;
 	}
 	logPrint("PROBE goes on\n");

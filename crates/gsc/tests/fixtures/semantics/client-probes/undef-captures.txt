@@ -111,6 +111,16 @@
 104: value undefined, goes on
 105: value undefined, goes on
 106: value undefined, goes on
+107: value 0, goes on
+108: value 0, goes on
+109: value 0, goes on
+110: value 0, goes on
+111: value 0, goes on
+112: value 0, goes on
+113: value undefined, goes on
+114: value 0, goes on
+115: value undefined, goes on
+116: value undefined, goes on
 
 ## UO developer 0
 19: value undefined, value 2, goes on
@@ -131,6 +141,7 @@
 85: value undefined, goes on
 97: value 1, goes on
 98: value 1, goes on
+112: value undefined, goes on
 
 ## CoD4 developer 0
 9: ran on somebody, value 7, goes on
@@ -149,6 +160,9 @@
 98: value 1, goes on
 99: value 1, goes on
 100: value 1, goes on
+112: value undefined, goes on
+115: value (0, 0, 0), goes on
+116: value (0, 0, 0), goes on
 
 ## 1.5 developer 0
 1: the server is gone
@@ -309,6 +323,16 @@
 104: error: pair has unmatching types 'float' and 'int'
 105: error: pair has unmatching types 'int' and 'float'
 106: error: pair has unmatching types 'string' and 'int'
+107: error: divide by 0
+108: error: divide by 0
+109: error: divide by 0
+110: error: divide by 0
+111: error: divide by 0
+112: error: divide by 0
+113: error: divide by 0
+114: error: divide by 0
+115: error: pair has unmatching types 'vector' and 'int'
+116: error: pair has unmatching types 'vector' and 'vector'
 
 ## UO developer 1
 19: error: ++ must be applied to an int (applied to undefined)
@@ -358,6 +382,8 @@
 104: error: pair '1.5' and '2' has unmatching types 'float' and 'int'
 105: error: pair '7' and '1.5' has unmatching types 'int' and 'float'
 106: error: pair '2' and '2' has unmatching types 'string' and 'int'
+115: error: pair '(1, 2, 3)' and '0' has unmatching types 'vector' and 'int'
+116: error: pair '(1, 2, 3)' and '(1, 0, 2)' has unmatching types 'vector' and 'vector'
 
 ## CoD4 developer 1
 19: error: ++ must be applied to an int (applied to undefined)
@@ -406,6 +432,8 @@
 104: error: pair '1.5' and '2' has unmatching types 'float' and 'int'
 105: error: pair '7' and '1.5' has unmatching types 'int' and 'float'
 106: error: pair '2' and '2' has unmatching types 'string' and 'int'
+115: error: divide by 0
+116: error: divide by 0
 
 ## 1.5 developer 1
 1: error: undefined is not a function pointer

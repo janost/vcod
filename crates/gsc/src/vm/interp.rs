@@ -429,9 +429,6 @@ fn div_as_floats(a: Value, b: Value) -> Result<Value, ErrorKind> {
         (Value::Int(x), Value::Int(y)) => (Value::Float(x as f32), Value::Float(y as f32)),
         ab => ab,
     };
-    if matches!(b, Value::Float(0.0)) {
-        return Err(DIVIDE_BY_0);
-    }
     eval_div(a, b)
 }
 
@@ -444,6 +441,7 @@ fn eval_div(a: Value, b: Value) -> Result<Value, ErrorKind> {
             Ok(Value::Int(x.wrapping_div(y)))
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
+            (Some(_), Some(0.0)) => Err(DIVIDE_BY_0),
             (Some(x), Some(y)) => Ok(Value::Float(x / y)),
             _ => Err(unmatching(a, b)),
         },
@@ -688,6 +686,7 @@ impl Vm {
             f.sp = f.sp.min((base as i32 - pops).max(0) as u32);
             let operand = |i: usize| f.stack[f.sp as usize + i];
             let returned = self.rules.errors_return && error_returns(op, operand);
+            let by_0 = e.kind == DIVIDE_BY_0;
             if !returned {
                 if !self.recover_errors {
                     break Err(e);
@@ -719,6 +718,12 @@ impl Vm {
                 Op::MakeVector if returned => {
                     Value::Vector([0, 1, 2].map(|i| to_f32(operand(i)).unwrap_or(0.0)))
                 }
+                // A division by 0 leaves the 0 of the type its answer has.
+                _ if by_0 => match (op, operand(0), operand(1)) {
+                    (_, Value::Vector(_), _) | (_, _, Value::Vector(_)) => Value::Vector([0.0; 3]),
+                    (Op::Div | Op::Mod, Value::Int(_), Value::Int(_)) => Value::Int(0),
+                    _ => Value::Float(0.0),
+                },
                 _ => Value::Undefined,
             };
             for _ in 0..pushes {

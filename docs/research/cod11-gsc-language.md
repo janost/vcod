@@ -234,7 +234,7 @@ Four retail facts shape every probe:
 | `1 + 0.5` | `1.5` |
 | `7 % 3` | `1` |
 | `(0 - 7) % 3` | `-1` (toward zero) |
-| `1 / 0` | fatal `divide by 0` |
+| `1 / 0`, `1.5 / 0`, `1 / 0.0`, `0.0 / 0.0`, `7 % 0` | fatal `divide by 0` |
 | `1.5 % 2`, `7 % 1.5` | fatal `pair has unmatching types 'float' and 'int'`, `'int' and 'float'` |
 
 **Number-to-string rendering: C's `%g`, VERIFIED.** Concatenated: `5` -> `5`, `-5` -> `-5`, `0.5` -> `0.5`, `2.0` -> `2`, `0.8` -> `0.8`, `1.0 / 3` -> `0.333333`. Six significant digits, trailing zeros dropped. `probe_concat.gsc:22`'s `1000000` is an int and never reaches the float formatter, so it says nothing about `%g`. VERIFIED (`probe_concat_exp`), the exponent form: `0.00001` -> `1e-05`, `-0.00002` -> `-2e-05`, `0.000012345678` -> `1.23457e-05`, `0.0001` -> `0.0001`, `999999.0` -> `999999`, `1000000.0` -> `1e+06`, `1234567.0` -> `1.23457e+06`, `1e28` -> `1e+28`. INFERRED from those eight, which match C's rule: the exponent form starts below 10^-4 or at 10^6, the exponent has a sign and at least two digits, the mantissa drops trailing zeros. `setExpFog` uses the same formatter: mp_chateau's `setExpFog(0.00001, ...)` reaches configstring 12 as `0 1 1e-05 0 0 0 0` (`cod11-gametypes-re-bel.md`). A vector renders with two decimals per component: `(1, 2, 3)` -> `(1.00, 2.00, 3.00)`. `"str" + undefined` is fatal: `pair has unmatching types 'string' and 'undefined'`.
@@ -424,7 +424,7 @@ vcod logs the same block under its own first line, always with the source (`Vm::
 
 #### 9.1.2 What an op leaves on undefined, or on a receiver that is no object
 
-VERIFIED live: `client-probes/probe_undef_ops`, 106 cases in a thread each at `developer 0` and `developer 1` on the five Linux servers; every line is in `client-probes/undef-captures.txt`. `probe_undef_args` has 1.1d's, UO's and 1.5b's casts and builtins.
+VERIFIED live: `client-probes/probe_undef_ops`, 116 cases in a thread each at `developer 0` and `developer 1` on the five Linux servers; every line is in `client-probes/undef-captures.txt`. `probe_undef_args` has 1.1d's, UO's and 1.5b's casts and builtins.
 
 At `developer 1` each row below is fatal on 1.1d, UO, CoD2 and CoD4 but for the exceptions named here. At `developer 0` on those four:
 
@@ -442,6 +442,7 @@ At `developer 1` each row below is fatal on 1.1d, UO, CoD2 and CoD4 but for the 
 | `x += undefined` | `x` reads undefined |
 | a float array key, an int one out of range, a float key on a string or a vector | as an undefined key |
 | `%` on anything but two ints | undefined |
+| `/` and `%` by 0 | the 0 of the answer's type: int for two ints, float for any other pair and for CoD2's and CoD4's `/`, `(0, 0, 0)` for CoD4's vectors, whichever component of the divisor is 0 |
 | CoD2, CoD4: a condition on a string | the branch or the body runs, `if ("0")` and `if (!"7")` too |
 | CoD2, CoD4: `!"7"`, `1 && "7"`, `0 \|\| "7"` | undefined |
 | `wait`, `waittill`, `notify`, `endon` on undefined | nothing, the thread does not suspend |
@@ -459,7 +460,7 @@ At `developer 1` each row below is fatal on 1.1d, UO, CoD2 and CoD4 but for the 
 
 - It goes on: a plain `level.unset f()`, also on an int, a string, an array or a freed entity, runs `f` with the caller's `self`; a field or bracket read is undefined, but a bracket read of an int or undefined, or under a float key, is the key (`level.unset[5]` is 5, `a[0.9]` 0.9); a field or bracket write does nothing; an undefined component of a vector is 0; a `wait` on undefined or a string, or a negative one, does not suspend; a `switch` as in cod11-gsc-object-model.md 9.3.1.
 - The thread or the server is lost: `level.unset thread f()` (a hang at `developer 0`), any call through a pointer on undefined or through an undefined pointer, `if (undefined)`, `!undefined`, `undefined && x`, a failed cast, the read of an array's int key out of range (a write there does nothing), `==` with undefined, and `notify`, `waittill` and `endon` on undefined or with an undefined name (the server crashes in the next frame).
-- It prints the message and dies at `developer 1`: arithmetic and `<` on undefined, a float `%`, `++`, `--`, `while (undefined)`, a `thread` call (`undefined is not a function pointer`, from the code it fell into).
+- It prints the message and dies at `developer 1`: arithmetic and `<` on undefined, a float `%`, a division by 0 (at `developer 0` they leave what 1.1d's do), `++`, `--`, `while (undefined)`, a `thread` call (`undefined is not a function pointer`, from the code it fell into).
 - A builtin handed a bad argument reads garbage (`distance(undefined, (3, 4, 0))` is 3, `o.origin = undefined` a NaN) or crashes the server (`setCvar`, `logPrint`, `setModel`, `setOrigin`). UO aborts on a builtin's error at both values.
 
 INFERRED: the Windows 1.5 raises, as its `switch` does (cod11-gsc-object-model.md 9.3.1).
