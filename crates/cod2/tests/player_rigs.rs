@@ -5,6 +5,9 @@ use vcod_cod2::player::{
     BodyFrame, Character, PlayerAnimSet, PlayerBody, PlayerRig, RigParts, character, posed,
 };
 use vcod_common::animclock::Times;
+use vcod_common::asset_source::AssetSource;
+use vcod_common::model;
+use vcod_common::pk3::ReadLog;
 use vcod_common::playerpose::BG_SWING_SPEED;
 use vcod_common::testing::cod2_fs;
 
@@ -73,20 +76,36 @@ fn rigs_of_one_body_share_its_meshes() {
     };
     vcod_cod2::model::register();
     let c = Character::load(&fs, "mp_german_africa").unwrap();
-    let mut parts = RigParts::new();
     let armed = |gun: &str| {
         let mut a = c.clone();
         a.attachments
             .push((gun.to_string(), Some("tag_weapon_right".into())));
         a
     };
-    let kar = PlayerRig::assemble_with(&fs, &armed("weapon_kar98"), &mut parts).unwrap();
-    let mp44 = PlayerRig::assemble_with(&fs, &armed("weapon_mp44"), &mut parts).unwrap();
-    let gun = kar.models.len() - 1;
-    assert_eq!(mp44.models.len(), gun + 1);
-    for (i, ((a, ma), (b, mb))) in kar.models.iter().zip(&mp44.models).enumerate() {
-        // The gun is the last part; the body and the rest are one model each.
-        assert_eq!(std::sync::Arc::ptr_eq(ma, mb), i != gun, "{a} / {b}");
+    type Assemble = fn(&dyn AssetSource, &Character, &mut RigParts) -> anyhow::Result<PlayerRig>;
+    type Load = fn(&dyn AssetSource, &str);
+    let kinds: [(Assemble, Load); 2] = [
+        (PlayerRig::assemble_with, |fs, n| drop(model::load(fs, n))),
+        (PlayerRig::assemble_bones_with, |fs, n| {
+            drop(model::load_bones(fs, n));
+        }),
+    ];
+    for (assemble, load) in kinds {
+        let mut parts = RigParts::new();
+        let kar = assemble(&fs, &armed("weapon_kar98"), &mut parts).unwrap();
+        let (log, alone) = (ReadLog::default(), ReadLog::default());
+        let mp44 = log
+            .record(|| assemble(&fs, &armed("weapon_mp44"), &mut parts))
+            .unwrap();
+        alone.record(|| load(&fs, "weapon_mp44"));
+        assert!(!alone.paths().is_empty());
+        assert_eq!(log.paths(), alone.paths(), "the new gun's files alone");
+        let gun = kar.models.len() - 1;
+        assert_eq!(mp44.models.len(), gun + 1);
+        for (i, ((a, ma), (b, mb))) in kar.models.iter().zip(&mp44.models).enumerate() {
+            // The gun is the last part; the body and the rest are one model each.
+            assert_eq!(std::sync::Arc::ptr_eq(ma, mb), i != gun, "{a} / {b}");
+        }
     }
 }
 
