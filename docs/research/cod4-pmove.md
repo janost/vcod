@@ -996,6 +996,23 @@ cod4-server-frame.md 2). What the server adds around the step:
   both read `pm_type` 4 at the spectator spot (336, 60, 260) with their
   own `clientNum`, never moving nor following. VERIFIED live
   (a local spectator script).
+- **`spectatorClient` (+0x3074)**, every write. VERIFIED (the
+  instructions, all accesses at that offset in `cod4_lnxded`).
+
+  | Where | Written |
+  |---|---|
+  | `ClientConnect` 0x80a84e3, `ClientSpawn` 0x80a7cee, `StopFollowing` 0x80af275 | -1 |
+  | `SpectatorClientEndFrame` 0x80a4a5a | the script's `spectatorclient`, before the archive is asked: a killcam's target too |
+  | `SpectatorClientEndFrame` 0x80a4b05 | -1, once the archive has nothing for that target |
+  | `Cmd_FollowCycle_f` 0x80aecd6, the `follownext` and `followprev` commands 0x80b0eb7, 0x80b0f12 | the slot found |
+
+  With the script's own target the copy's `otherFlags` lose 0x8 and 0x10
+  (0x80a4c13). VERIFIED (the instructions). `player_die` sends
+  `DeathmatchScoreboardMessage` to each connected client in session state 2
+  whose +0x3074 is the victim, once the killed callback is started
+  (0x80b1c7a..0x80b1cd5); the `kill` command dies through it too
+  (0x80b0d0e). VERIFIED (the instructions). vcod: `RosterSlot::following`,
+  `GameHost::player_die_walk`.
 - The trace is `SV_Trace`'s: the clip map, then each other client's body
   as a temp box model of `CONTENTS_BODY` (`r.mins`, `r.maxs` as its last
   move left them: 70, 50 or 30 high), then each solid brush entity's
