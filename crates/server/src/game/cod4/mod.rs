@@ -143,6 +143,13 @@ pub static COD4_HOST_PROTO: Cod1Wire = {
         event_from_v1: shim.event_from_v1,
         max_weapons: P.max_weapons,
         cursor_hints: CursorHints {
+            // `cod4_lnxded` 0x826ce30.
+            names: &[
+                "HINT_NOICON",
+                "HINT_ACTIVATE",
+                "HINT_HEALTH",
+                "HINT_FRIENDLY",
+            ],
             health: 0,
             weapon: 0,
         },

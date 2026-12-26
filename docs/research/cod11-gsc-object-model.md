@@ -3123,6 +3123,45 @@ weapon)` (0x5ca21, 0x67aa0), `G_SpawnTurret` on a fresh entity with no spawn
 keys, and `precacheTurret(weapon)` (0x5cacc, 0x67b4b), `RegisterItem` of a
 known weapon, an error past the level's first wait.
 
+### 23.9 `setCursorHint` on five builds
+
+| | 1.1d | 1.5b | UO | CoD2 | CoD4 |
+|---|---|---|---|---|---|
+| handler | 0x5a0e4 | 0x5dc99 | 0x69777 | 0x81122cc | 0x80c6348 |
+| `hintStrings` | 0x7e4d4 | 0x83c00 | 0xadda0 | 0x8188020 | 0x826ce30 |
+| stored at | `ent+0xdc` | `ent+0xdc` | `ent+0xe0` | `ent+0xdc` | `ent+0xd8` |
+| 1 | `HINT_NONE` | `HINT_NONE` | `HINT_NONE` | `HINT_NONE` | `HINT_NOICON` |
+| 2 | `HINT_ACTIVATE` | `HINT_ACTIVATE` | `HINT_ACTIVATE` | `HINT_ACTIVATE` | `HINT_ACTIVATE` |
+| 3 | `HINT_NOACTIVATE` | `HINT_NOACTIVATE` | `HINT_NOACTIVATE` | `HINT_HEALTH` | `HINT_HEALTH` |
+| 4 | `HINT_DOOR` | `HINT_DOOR` | `HINT_DOOR` | `HINT_FRIENDLY` | `HINT_FRIENDLY` |
+| 5 | `HINT_DOOR_LOCKED` | `HINT_DOOR_LOCKED` | `HINT_DOOR_LOCKED` | | |
+| 6 | `HINT_MG42` | `HINT_MG42` | `HINT_MG42` | | |
+| 7 | `HINT_HEALTH` | `HINT_HEALTH` | `HINT_LMG` | | |
+| 8 | `HINT_LADDER` | `HINT_LADDER` | `HINT_HEALTH` | | |
+| 9 | `HINT_FRIENDLY` | `HINT_FRIENDLY` | `HINT_LADDER` | | |
+| 10 | | | `HINT_FRIENDLY` | | |
+
+VERIFIED (the tables, the instructions). Any entity takes a name, compared
+without case; `HINT_INHERIT` stores -1 on a `trigger_use`, on CoD2 and CoD4
+on a `trigger_use_touch` too, and is an unknown name on anything else. An
+unknown name prints the list and is the script error `%s is not a valid hint
+type. See above for list of valid hint types`.
+
+What shows it. VERIFIED (the instructions):
+
+- CoD1 and UO, `G_CheckForCursorHints` (0x4f59c, 1.5b 0x4e272, UO 0x575bb):
+  a `trigger_use` shows its number. An item, door, usable turret or UO
+  vehicle that shows a hint shows its entity's number instead when that is
+  above 0 (0x4f828); one that shows none keeps none.
+- CoD2 (0x8121bc6) and CoD4 (0x80d2c30, the number read at 0x80d3471): only a
+  use trigger shows it. On any other entity it is stored and nothing in the
+  hint walk reads it.
+
+The number sits in the entity state (`dmgFlags`; CoD4 sends no such field).
+-1 reaches the client's 8-bit `cursorHint` as 255. vcod's client draws every
+named hint each retail client draws; the first name draws no icon, on CoD4
+its text alone (cod11-hud-protocol.md "Cursor hint", cod4-hud.md 20).
+
 ## 24. `attach` and `detach`
 
 VERIFIED, `G_EntAttach` (0x66190), `G_EntDetach` (0x67ed0) and the builtins

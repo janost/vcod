@@ -830,13 +830,6 @@ impl Cod2Level {
         }
     }
 
-    /// `cl->ping` as `SV_CalcPings` left it, which the scoreboard sends.
-    pub fn set_ping(&mut self, slot: usize, ping: i32) {
-        if let Some(r) = self.rt.host.clients[slot].roster.as_mut() {
-            r.ping = ping;
-        }
-    }
-
     /// `Cmd_Kill_f`: nothing unless `sessionstate` is playing, then the
     /// death the `suicide` builtin gives.
     pub fn kill(&mut self, slot: usize) {

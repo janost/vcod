@@ -169,7 +169,7 @@ impl Cod2Level {
                         touch,
                         team: t.team,
                         claimer: t.claimer,
-                        hint: t.cursor_hint,
+                        hint: host.ents.get(id).map_or(0, |e| e.cursor_hint),
                         hint_string: t.hint_string,
                     };
                     if touch {

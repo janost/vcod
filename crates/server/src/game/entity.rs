@@ -84,6 +84,9 @@ pub struct GEntity {
     /// `s.index` of an entity whose BSP `model` key is a `*N` submodel; `.model` then reads ""
     /// (movers doc 11).
     pub brush_model: Option<u32>,
+    /// `s.dmgFlags` (`ent+0xdc`, CoD4 +0xd8): the cursor hint `setCursorHint` gave it, a
+    /// [`crate::game::trigger::HINT_ACTIVATE`] on a use trigger from its spawn, 0 for none.
+    pub cursor_hint: i32,
     /// What a link of this entity hands the area tree; `None` for one whose `r.contents` is 0,
     /// which a link takes out. A client's link is `GameHost::link_client`.
     pub link: Option<LinkShape>,
@@ -121,6 +124,7 @@ impl GEntity {
             apos_base: None,
             item: None,
             brush_model: None,
+            cursor_hint: 0,
             link: None,
             unlinked: false,
             ground: 0,

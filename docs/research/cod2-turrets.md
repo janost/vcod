@@ -61,7 +61,9 @@ VERIFIED, `G_SpawnTurret` 0x810c6b2, in order: the record; `s.weapon =
 G_GetWeaponIndexForName(weaponinfo)`, which registers the weapon and, inside
 `G_RegisterWeapon` 0x8107216, its use then its drop hint string
 (`G_GetHintStringIndex` 0x8112432: the first of 32 configstrings from
-1278 that holds it or is empty); a `Scr_Error` unless the
+1278 that holds it or is empty); a `Com_Error` on number 0 (`bad weaponinfo
+'%s' specified for turret`, 0x815acc0; vcod's `spawnTurret` fails the script's
+thread there); a `Scr_Error` unless the
 def's class (def+0x7c) is 7, turret; the four sound aliases; the arcs and
 `damage` and `playerSpread` keys; flags 3, `takedamage` 1, contents
 0x200004, `eType` 9; bounds (-32,-32,0)..(32,32,56); `apos.trType` 3 and

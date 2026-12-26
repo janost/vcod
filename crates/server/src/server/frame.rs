@@ -808,7 +808,10 @@ mod tests {
             "main() {}\n\
              CodeCallback_PlayerDamage(inflictor, attacker, damage, flags, mod, weapon, point, \
              dir, hitloc) { self spawn((400, 0, 64), (0, 0, 0)); \
-             self giveWeapon(\"fraggrenade_mp\"); }\n",
+             self setPlayerAngles((0, 90, 0)); self giveWeapon(\"fraggrenade_mp\"); }\n\
+             again() { self setPlayerAngles((0, 90, 0)); self setOrigin((0, 0, 64)); \
+             self linkTo(spawn(\"script_origin\", (0, 0, 64))); \
+             self spawn((200, 0, 64), (0, 45, 0)); }\n",
         );
         let Some((mut sv, st, frag)) = last_frag_in_hand_under(rt) else {
             return;
@@ -862,6 +865,18 @@ mod tests {
         let at = sim(&sv).origin();
         assert!(at[0] > 300.0, "no spawn ran: {at:?}");
         assert_eq!(sim(&sv).ps.ammoclip[def.clip_index], full, "emptied");
+        let yaw = |sv: &Server| sim(sv).delta_angles()[1];
+        assert_eq!(yaw(&sv), 0x4000, "the view set after the spawn");
+
+        // What a thread queued ahead of the spawn goes with the old life, but for the bit.
+        let bit = sim(&sv).teleport_bit();
+        let rt = sv.game.module.script.as_mut().unwrap();
+        let me = rt.client_entity(0).unwrap();
+        rt.start_thread_for_test(me, "again");
+        sv.tick(Instant::now() + Duration::from_millis(100));
+        assert_eq!((sim(&sv).origin()[0], yaw(&sv)), (200.0, 0x2000));
+        assert_eq!(sim(&sv).link_to, None);
+        assert_eq!(sim(&sv).teleport_bit(), bit, "flipped twice");
     }
 
     /// The take happens once, at the cmd's touch.

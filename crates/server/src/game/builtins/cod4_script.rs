@@ -22,7 +22,12 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("sendranks", empty),
     ("endparty", empty),
     ("endlobby", empty),
+    ("openfile", empty),
+    ("closefile", empty),
     ("fprintln", empty),
+    ("fprintfields", empty),
+    ("freadln", empty),
+    ("fgetarg", empty),
     ("devaddpitch", empty),
     ("devaddyaw", empty),
     ("devaddroll", empty),
@@ -41,7 +46,11 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getcorpseanim", get_corpse_anim),
     ("getvelocity", get_velocity),
     ("getammocount", get_ammo_count),
-    ("kick", kick),
+    ("kick", super::cod2::kick),
+    ("ban", super::cod2::ban),
+    ("map", super::cod2::load_map),
+    ("allclientsprint", super::cod2::all_clients_print),
+    ("clientprint", super::cod2::client_print),
     ("setteamradar", set_team_radar),
     ("getteamradar", get_team_radar),
     ("physicstrace", physics_trace),
@@ -332,15 +341,6 @@ fn get_ammo_count(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> 
     } else {
         clip + l.ammo[d.ammo_slot]
     }))
-}
-
-/// `kick(entnum)`: `tempBanClient <n>` on the console (`GScr_KickPlayer`'s
-/// `Cbuf_AddText`), which the server runs after the frame.
-fn kick(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    if let Some(&Value::Int(n)) = a.first() {
-        host.console.push(format!("tempBanClient {n}"));
-    }
-    Ok(Value::Undefined)
 }
 
 /// `teamHasRadar`'s index for `allies` (2), `axis` (1) or `none` (0).

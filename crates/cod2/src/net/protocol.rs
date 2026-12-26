@@ -140,6 +140,8 @@ static COD1_SHIM_118: Cod1Wire = Cod1Wire {
     event_from_v1: |e| e,
     max_weapons: PROTOCOL_118.max_weapons,
     cursor_hints: CursorHints {
+        // `cod2_lnxded` 0x8188020.
+        names: &["HINT_NONE", "HINT_ACTIVATE", "HINT_HEALTH", "HINT_FRIENDLY"],
         health: 0,
         weapon: 0,
     },
