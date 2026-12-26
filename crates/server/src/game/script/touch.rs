@@ -309,9 +309,9 @@ impl ScriptRuntime {
             .with_cx(|cx| crate::game::trigger::mount_boxes(host, cx))
     }
 
-    /// [`Self::cursor_hint_pass`] with UO's LMG arm (game.mp.uo 0x67aa0; coduo-movement.md 11): one
-    /// sighted with the bipod down reads 0, one held near a mount 7. An activate entity's hint
-    /// replaces the 7 and keeps the mount's value.
+    /// [`Self::cursor_hint_pass`] with UO's LMG arm (coduo-movement.md 11): one sighted with the
+    /// bipod down reads 0, one held near a mount 7. An activate entity's hint replaces the 7 and
+    /// keeps the mount's value; its own hint above 0 replaces its kind's (0x4f828).
     pub fn cursor_hints(
         &mut self,
         slot: usize,
@@ -371,19 +371,23 @@ impl ScriptRuntime {
                 };
             }
         }
-        let val = miss.val;
-        let found = |h: i32, string: i32| CursorHint {
-            hint: h,
-            val,
-            string: Some(string),
-        };
         let host = &mut self.host;
         let hit = self
             .vm
             .with_cx(|cx| crate::game::item::activate_ent(host, cx, slot, eye, view));
+        let Some(hit) = hit else {
+            return miss;
+        };
+        let own = self.host.ents.get(hit.id()).map_or(0, |e| e.cursor_hint);
+        let shown = |hint: i32| if hint != 0 && own > 0 { own } else { hint };
+        let val = miss.val;
+        let found = |hint: i32, string: i32| CursorHint {
+            hint: shown(hint),
+            val,
+            string: Some(string),
+        };
         let id = match hit {
-            None => return miss,
-            Some(Activate::Turret(id)) => {
+            Activate::Turret(id) => {
                 let string = self.host.turrets[&id]
                     .def
                     .use_hint_string
@@ -397,16 +401,16 @@ impl ScriptRuntime {
                     });
                 return found(HINT_MG42, string.unwrap_or(-1));
             }
-            Some(Activate::Trigger(id)) => {
+            Activate::Trigger(id) => {
                 let Some(t) = self.host.triggers.get(id) else {
                     return miss;
                 };
-                return found(t.cursor_hint, t.hint_string);
+                return found(own, t.hint_string);
             }
-            Some(Activate::Item(id)) => id,
+            Activate::Item(id) => id,
             // The door arm (0x4f7d0): 4, or 5 locked, on a shut door or an
             // open toggle; any other state is no hint.
-            Some(Activate::Door(id)) => {
+            Activate::Door(id) => {
                 use crate::game::mover::door::{Class, POS1, POS1_ROTATE, POS2, POS2_ROTATE};
                 return match crate::game::mover::door::binary_state(&self.host, id) {
                     Some((Class::Slide, s, toggle, locked))
@@ -423,7 +427,7 @@ impl ScriptRuntime {
                 };
             }
             // `hintActivate` with the vehicle file's `useHintString`.
-            Some(Activate::Vehicle(id)) => {
+            Activate::Vehicle(id) => {
                 let string = self
                     .host
                     .vehicles
@@ -441,7 +445,11 @@ impl ScriptRuntime {
         };
         let owned = self.host.clients[slot].weapons.holds(item.index as usize);
         CursorHint {
-            hint: crate::game::pickup::cursor_hint(self.host.defs.proto, kind, owned),
+            hint: shown(crate::game::pickup::cursor_hint(
+                self.host.defs.proto,
+                kind,
+                owned,
+            )),
             ..miss
         }
     }

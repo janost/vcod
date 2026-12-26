@@ -26,6 +26,33 @@ const HUD_V1: HudWire = HudWire {
     fields: 28,
 };
 
+/// 1.1d `hintStrings` (0x7e4d4), 1.5b 0x83c00.
+const HINTS_V1: &[&str] = &[
+    "HINT_NONE",
+    "HINT_ACTIVATE",
+    "HINT_NOACTIVATE",
+    "HINT_DOOR",
+    "HINT_DOOR_LOCKED",
+    "HINT_MG42",
+    "HINT_HEALTH",
+    "HINT_LADDER",
+    "HINT_FRIENDLY",
+];
+
+/// UO `hintStrings` (0xadda0).
+const HINTS_UO: &[&str] = &[
+    "HINT_NONE",
+    "HINT_ACTIVATE",
+    "HINT_NOACTIVATE",
+    "HINT_DOOR",
+    "HINT_DOOR_LOCKED",
+    "HINT_MG42",
+    "HINT_LMG",
+    "HINT_HEALTH",
+    "HINT_LADDER",
+    "HINT_FRIENDLY",
+];
+
 pub const PROTOCOL_V1: Cod1Wire = Cod1Wire {
     transport: Transport {
         game: Game::Cod1,
@@ -60,6 +87,7 @@ pub const PROTOCOL_V1: Cod1Wire = Cod1Wire {
     max_weapons: 64, // bg_itemlist, game.mp.i386.so .data 0x7b9d8
     // game.mp.i386.so 0x4f787, 0x4f7b9 (1.5b: 0x4e51c, 0x4e56c).
     cursor_hints: CursorHints {
+        names: HINTS_V1,
         health: 7,
         weapon: 9,
     },
@@ -109,6 +137,7 @@ pub const PROTOCOL_V6: Cod1Wire = Cod1Wire {
     event_from_v1: |e| e,
     max_weapons: 64,
     cursor_hints: CursorHints {
+        names: HINTS_V1,
         health: 7,
         weapon: 9,
     },
@@ -168,6 +197,7 @@ pub const PROTOCOL_V22: Cod1Wire = Cod1Wire {
     max_weapons: 128, // bg_itemlist, game.mp.uo.i386.so 0xa9880
     // game.mp.uo.i386.so 0x57add, 0x57b2f: `hintLMGMount` took 7.
     cursor_hints: CursorHints {
+        names: HINTS_UO,
         health: 8,
         weapon: 10,
     },

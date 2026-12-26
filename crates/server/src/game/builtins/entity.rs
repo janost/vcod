@@ -54,6 +54,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("enablegrenadetouchdamage", enable_grenade_touch_damage),
     ("disablegrenadetouchdamage", disable_grenade_touch_damage),
     ("sethintstring", set_hint_string),
+    ("setcursorhint", set_cursor_hint),
     ("useby", use_by),
 ];
 
@@ -152,6 +153,31 @@ fn set_hint_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
     };
     if let Some(t) = host.triggers.get_mut(id) {
         t.hint_string = index;
+    }
+    Ok(Value::Undefined)
+}
+
+/// `ent setCursorHint(name)` (1.1d 0x5a0e4, 1.5b 0x5dc99, UO 0x69777, CoD2 0x81122cc, CoD4
+/// 0x80c6348): the name's number in the build's list; `HINT_INHERIT`, -1, on a use trigger only.
+fn set_cursor_hint(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let name = super::args::string(cx, args.first(), "setCursorHint takes a hint type")?;
+    let same = |n: &str| n.eq_ignore_ascii_case(name);
+    let used = host.triggers.get(id).map(|t| t.kind);
+    let hint = if used == Some(crate::game::trigger::TriggerKind::Use) && same("HINT_INHERIT") {
+        -1
+    } else {
+        let names = host.defs.proto.cursor_hints.names;
+        let at = names.iter().position(|n| same(n)).ok_or_else(|| {
+            let valid = names.join(", ");
+            ErrorKind::Custom(format!(
+                "{name} is not a valid hint type. Valid ones: {valid}"
+            ))
+        })?;
+        at as i32 + 1
+    };
+    if let Some(e) = host.ents.get_mut(id) {
+        e.cursor_hint = hint;
     }
     Ok(Value::Undefined)
 }
