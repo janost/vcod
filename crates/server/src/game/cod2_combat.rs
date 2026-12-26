@@ -361,13 +361,10 @@ impl Combat {
             (out.fraction, out.normal, out.surface_flags) = (t.fraction, t.normal, t.surface_flags);
             out.startsolid = t.startsolid;
         }
-        if let Some(statics) = &self.statics {
-            let t = statics.point_trace(a, b, mask, true);
-            if t.fraction < out.fraction {
-                out = t;
-            }
-        }
-        out
+        let statics = self.statics.as_ref();
+        statics
+            .and_then(|s| s.static_trace(a, b, mask, out.fraction))
+            .unwrap_or(out)
     }
 
     /// The floor a point stands over, by a ray 2000 down under the player
@@ -1026,19 +1023,19 @@ impl Cod2Level {
         // `SV_Trace` clips the static models after the world, before the entities (cod2-combat.md
         // 9.3).
         _p = crate::tick_profile::phase("trace/statics");
-        if let Some(statics) = &self.combat.statics {
-            let t = statics.point_trace(start, end, mask & !CONTENTS_BODY, true);
-            if t.fraction < best.fraction {
-                best = Contact {
-                    fraction: t.fraction,
-                    normal: t.normal,
-                    surface_flags: t.surface_flags,
-                    contents: vcod_cod2::collision::CONTENTS_SOLID,
-                    client: None,
-                    entity: None,
-                    hit_location: 0,
-                };
-            }
+        let statics = self.combat.statics.as_ref();
+        if let Some(t) =
+            statics.and_then(|s| s.static_trace(start, end, mask & !CONTENTS_BODY, best.fraction))
+        {
+            best = Contact {
+                fraction: t.fraction,
+                normal: t.normal,
+                surface_flags: t.surface_flags,
+                contents: vcod_cod2::collision::CONTENTS_SOLID,
+                client: None,
+                entity: None,
+                hit_location: 0,
+            };
         }
         _p = crate::tick_profile::phase("trace/entities");
         if let Some(e) = self.entity_contact(start, end, mask, skip, best.fraction) {

@@ -71,7 +71,7 @@ pub fn trace_passed(
     };
     let mut _p = crate::tick_profile::phase("bullet/world");
     let stopped = !clip.sees(a, b, mask)
-        || (statics.as_ref()).is_some_and(|w| w.point_trace(a, b, mask, true).fraction < 1.0);
+        || (statics.as_ref()).is_some_and(|s| s.static_trace(a, b, mask, 1.0).is_some());
     _p = crate::tick_profile::phase("bullet/models");
     if stopped {
         host.touch_shot_models(cx);

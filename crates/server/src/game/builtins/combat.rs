@@ -743,13 +743,13 @@ fn bullet_world(host: &mut GameHost, start: Vec3, end: Vec3) -> BulletHit {
         (t, w.collision.entity_num(&t))
     });
     // CoD2 keeps them out of its world's collision.
-    let statics = host.as_cod2().and_then(|c2| c2.blockers.statics.as_ref());
-    if let Some(s) = statics {
+    if let Some(statics) = host.as_cod2().and_then(|c2| c2.blockers.statics.as_ref()) {
         let mask = vcod_common::clipmap::MASK_SHOT & !vcod_common::clipmap::CONTENTS_BODY;
-        let hit = s.point_trace(start, end, mask, true);
-        if t.is_none_or(|(w, _)| hit.fraction < w.fraction) {
-            t = Some((hit, vcod_common::net::protocol::ENTITYNUM_WORLD));
-        }
+        let limit = t.map_or(1.0, |(w, _)| w.fraction);
+        let hit = statics.static_trace(start, end, mask, limit);
+        t = hit
+            .map(|s| (s, vcod_common::net::protocol::ENTITYNUM_WORLD))
+            .or(t);
     }
     // A brush entity's clip names its entity, a world copy's included.
     let hit = t.filter(|(t, _)| t.fraction < 1.0).map(|(t, n)| {
