@@ -252,7 +252,7 @@ pub struct PlayerRig {
     /// Each bone's local as `DObjCalcAnim` gives one no clip reaches
     /// ([`dobj::Mat::base`]): `None` a root, else its model's quat shorts
     /// times 1/32767 (the first model holding the bone). Empty on a drawn
-    /// rig.
+    /// CoD2 rig; a CoD4 rig's builder puts its zones' own here.
     pub base: BaseQuats,
     /// The bones a trace reads: each with a hit box, and its parents.
     /// Empty on a drawn rig.

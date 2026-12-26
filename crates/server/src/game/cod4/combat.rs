@@ -401,8 +401,11 @@ fn sample4(
     now: i32,
 ) -> Option<Vec<Option<vcod_cod4::skel::AnimMat>>> {
     let channels = b.leaves(set, src, f, now, true)?;
-    let models: Vec<&str> = rig.models.iter().map(|(m, _)| m.as_str()).collect();
-    vcod_cod4::xanimcalc::player_locals(src, &rig.skeleton, &models, &channels, Cod4Arith::Server)
+    let clip = |n: &str| {
+        let remap = rig.binds.bind(&rig.skeleton, &set.clip(src, n)?);
+        Some((src.parts(n)?, remap))
+    };
+    vcod_cod4::xanimcalc::player_locals(&rig.base, &channels, clip, Cod4Arith::Server)
 }
 
 /// A posed body's bones as 1.7's `DObjCalcSkel` composes them (`vcod_cod4::skel::calc_posed`;
@@ -525,6 +528,7 @@ pub struct Combat4 {
     pub src: Option<Arc<BodySource>>,
     anims: Option<Option<Arc<PlayerAnimSet>>>,
     rigs: HashMap<Character, Option<Arc<PlayerRig>>>,
+    parts: vcod_cod2::player::RigParts,
     /// By slot.
     pub(super) bodies: Vec<Body4State>,
     /// Each body queue corpse's anims by entity number ([`CorpseBody4`]).
@@ -656,10 +660,12 @@ impl Combat4 {
         self.rigs
             .entry(c.clone())
             .or_insert_with(|| {
-                PlayerRig::assemble(&*src, c)
+                let mut rig = PlayerRig::assemble_bones_with(&*src, c, &mut self.parts)
                     .inspect_err(|e| log::warn!("cod4 hit pose {}: {e:#}", c.body))
-                    .ok()
-                    .map(Arc::new)
+                    .ok()?;
+                let models = rig.models.iter().map(|(m, _)| m.as_str());
+                rig.base = src.base_quats(&rig.skeleton, models);
+                Some(Arc::new(rig))
             })
             .clone()
     }

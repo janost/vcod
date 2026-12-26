@@ -180,7 +180,9 @@ impl Cod2Players {
                         let tag = Some(WEAPON_TAG.to_string());
                         armed.attachments.push((m.to_string(), tag));
                     }
-                    let rig = rig_for(&mut self.rigs, &mut self.parts, fs, armed, "cod2");
+                    let rig = rig_for(&mut self.rigs, armed, "cod2", |c| {
+                        PlayerRig::assemble_with(fs, c, &mut self.parts)
+                    });
                     self.held
                         .insert(p.number, (character.clone(), p.weapon.clone(), rig.clone()));
                     rig
@@ -334,19 +336,18 @@ pub fn tag_pose(model: Mat4, (at, rot): (Vec3, Quat)) -> TagPose {
 /// A rig and its [`rig_tags`].
 pub(crate) type TaggedRig = (Rc<PlayerRig>, [Option<usize>; 3]);
 
-/// Assembled off `fs` into `parts` the first time it is asked for; `None` when it does not build.
-/// `game` names the warning.
+/// Put together by `assemble` the first time it is asked for; `None` when that fails. `game` names
+/// the warning.
 pub(crate) fn rig_for(
     rigs: &mut HashMap<Character, Option<Rc<PlayerRig>>>,
-    parts: &mut RigParts,
-    fs: &dyn AssetSource,
     armed: Character,
     game: &str,
+    assemble: impl FnOnce(&Character) -> anyhow::Result<PlayerRig>,
 ) -> Option<TaggedRig> {
     let rig = rigs
         .entry(armed)
         .or_insert_with_key(|armed| {
-            PlayerRig::assemble_with(fs, armed, parts)
+            assemble(armed)
                 .inspect_err(|e| log::warn!("{game} player {}: {e:#}", armed.body))
                 .ok()
                 .map(Rc::new)
