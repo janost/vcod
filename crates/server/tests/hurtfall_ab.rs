@@ -149,6 +149,8 @@ fn replay_with(probe: Probe, name: &str, cvars: &[(&str, &str)], errors: usize) 
         if let Some(t) = ours.first_snap.filter(|&t| t != first) {
             ours = run_once(mount().unwrap(), probe, &text, cvars, (t - first) as i64);
         }
+        // 1.5b's error function returns (cod11-gsc-language.md 9.1.2).
+        let errors = if tag == "-1.5" { 0 } else { errors };
         assert_eq!(ours.aborts.len(), errors, "{fixture}: {:?}", ours.aborts);
         for a in &ours.aborts {
             assert!(a.contains("Tried to set a read only entity field"), "{a}");
