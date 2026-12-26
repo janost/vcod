@@ -845,8 +845,18 @@ fn a_reload_of_the_map_reuses_its_parts_and_references_the_same_iwds() {
     rig.console("map mp_carentan");
     rig.run(1.0);
     assert!(!Rc::ptr_eq(&first, &parts(&rig)));
+    assert!(Rc::ptr_eq(&first.paks, &parts(&rig).paks));
     let alone = Rig::new("mp_carentan", "dm", &[]).unwrap();
     assert_eq!(rig.sv.game.iwds.referenced, alone.sv.game.iwds.referenced);
+
+    // The stock load flags the tables' iwds by other reads too.
+    let fs = rig.sv.game.fs.clone().unwrap();
+    let flagged = |carried| {
+        fs.clear_references();
+        crate::game::cod2::Cod2Level::map_parts(&fs, "mp_carentan", carried).unwrap();
+        fs.referenced_paks().len()
+    };
+    assert!(flagged(Some(first)) > flagged(None));
 }
 
 /// The configstrings and baselines too. A changed gametype script is compiled

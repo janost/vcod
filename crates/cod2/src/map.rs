@@ -46,12 +46,21 @@ impl MapFile {
         crate::outdoor::sky_bounds(&self.bsp)
     }
 
-    /// The world and the collision, the latter built on a thread beside
-    /// the former.
+    /// The world and the collision.
     pub fn load(&self) -> Result<LoadedMap> {
+        self.load_with(Self::world)
+    }
+
+    /// [`Self::load`] over [`Self::world_unlit`].
+    pub fn load_unlit(&self) -> Result<LoadedMap> {
+        self.load_with(Self::world_unlit)
+    }
+
+    /// The collision builds on a thread beside `world`.
+    fn load_with(&self, world: fn(&MapFile) -> MapWorld) -> Result<LoadedMap> {
         let (world, clip) = std::thread::scope(|sc| {
             let clip = sc.spawn(|| self.clip());
-            let world = self.world();
+            let world = world(self);
             (world, vcod_common::laps::joined(clip))
         });
         Ok(LoadedMap {
