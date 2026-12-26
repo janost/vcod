@@ -424,7 +424,7 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
             level.at = distance(at, (99, 10, 10)) < 0.01;
             level.start = getStartTime();
         }";
-    const COD2_ONLY: &str = "main() {}
+    const NEWER: &str = "main() {}
         ask() {
             t = strTok(\"a b,c\", \" ,\");
             level.r = \"\" + t.size + t[2] + isSubStr(\"abc\", \"bc\") + isSubStr(\"abc\", \"x\")
@@ -434,6 +434,10 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
             kick(3);
             ban(4);
             map(\"mp_nosuch\");
+        }
+        go() {
+            map(level.name + \";quit\");
+            map(level.name);
         }";
     let run = |profile, src: &str| {
         let mut rt = ScriptRuntime::for_test_as(profile, "test", src);
@@ -459,18 +463,40 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
     }
     let mut rt = run(&COD1_15, TURRET);
     assert_eq!(rt.level_field_str("r"), "misc_turret1");
-    let mut rt = run(&COD2, COD2_ONLY);
-    assert_eq!(rt.level_field_str("r"), "3c10cdabc10");
-    assert_eq!(rt.host.console, ["tempBanClient 3", "banClient 4"]);
-    let sent: Vec<_> = rt.host.client_commands.iter().cloned().collect();
-    let want = [
-        (crate::game::commands::one(1), "e \"a 'b'\"".to_string()),
-        (
-            crate::game::commands::Recipient::All,
-            "e \"all\"".to_string(),
-        ),
-    ];
-    assert_eq!(sent, want);
+    for profile in [&COD2, &COD4] {
+        let mut rt = run(profile, NEWER);
+        let game = profile.game;
+        assert_eq!(rt.level_field_str("r"), "3c10cdabc10", "{game:?}");
+        let console = &rt.host.console;
+        assert_eq!(*console, ["tempBanClient 3", "banClient 4"], "{game:?}");
+        let sent: Vec<_> = rt.host.client_commands.iter().cloned().collect();
+        let want = [
+            (crate::game::commands::one(1), "e \"a 'b'\"".to_string()),
+            (
+                crate::game::commands::Recipient::All,
+                "e \"all\"".to_string(),
+            ),
+        ];
+        assert_eq!(sent, want, "{game:?}");
+
+        let name = match &mut rt.host.ext {
+            crate::game::host::HostExt::Cod4(c4) => {
+                c4.install = vcod_cod4::testing::cod4_install();
+                c4.install.is_some().then_some("mp_crash")
+            }
+            _ => {
+                rt.host.fs = vcod_common::testing::cod2_fs().map(Rc::new);
+                rt.host.fs.is_some().then_some("mp_carentan")
+            }
+        };
+        let Some(name) = name else { continue };
+        rt.host.console.clear();
+        let v = rt.with_host(|_, cx| Value::String(cx.intern_exact(name)));
+        rt.set_level_field_for_test("name", v);
+        rt.start_script_thread_for_test("test", "go", None, |_| vec![]);
+        let line = format!("map {name}");
+        assert_eq!(rt.host.console, [line], "one line, of a map there is");
+    }
 }
 
 /// 1.5's setter floors `g_speed` at 0 and copies it into `speed`; 1.1's end frame stores `g_speed`

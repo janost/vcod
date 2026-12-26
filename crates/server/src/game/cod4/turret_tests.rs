@@ -317,6 +317,10 @@ fn a_gunner_lets_go_at_his_respawn_and_when_a_script_deletes_the_gun() {
     assert_ne!(kept, [9.0; 2], "the last life's gun angles");
 
     mount(&mut run);
+    let rt = &mut run.level().rt;
+    let rec = &rt.host.turrets[&gun];
+    let (weapon, model) = (rec.weapon.clone(), rec.model.clone());
+    let (at, _) = rt.link_anchor(gun).unwrap();
     // `delete()` less its `death` notify.
     crate::game::builtins::entity::unlink_and_free(&mut run.level().rt.host, gun);
     run.tick();
@@ -331,6 +335,43 @@ fn a_gunner_lets_go_at_his_respawn_and_when_a_script_deletes_the_gun() {
     }
     let walked = run.level().pm_state(slot).unwrap().origin;
     assert!(walked.distance(ps.origin) > 10.0, "{walked:?}");
+
+    // A script's gun in its place, with no spawn keys (0x80c0f52).
+    let rt = &mut run.level().rt;
+    rt.install_for_test(&format!(
+        "spawned() {{ level.gun = spawnTurret(\"misc_turret\", ({}, {}, {}), \"{weapon}\"); \
+         level.gun setModel(\"{model}\"); }}\n\
+         other() {{ spawnTurret(\"misc_turret\", (0, 0, 0), \"m16_gl_mp\"); }}\n\
+         unknown() {{ spawnTurret(\"misc_turret\", (0, 0, 0), \"nosuch_mp\"); }}\n",
+        at[0], at[1], at[2],
+    ));
+    let me = rt.client_entity(slot).unwrap();
+    rt.start_thread_for_test(me, "spawned");
+    let Value::Entity(gun) = rt.level_field("gun") else {
+        panic!("no gun: {:?}", rt.aborts());
+    };
+    assert_eq!(rt.aborts(), Vec::<String>::new());
+    mount(&mut run);
+    assert_eq!(run.level().manned_gun(slot), Some(gun), "a script's gun");
+    let rt = &mut run.level().rt;
+    for (name, says) in [("other", "isn't a turret"), ("unknown", "bad weaponinfo")] {
+        rt.start_thread_for_test(me, name);
+        let aborts = rt.aborts();
+        assert!(aborts.last().unwrap().contains(says), "{name}: {aborts:?}");
+    }
+    // A weapon the level has not named gets its number in the load.
+    let c4 = rt.host.cod4();
+    let mut files = c4.weapon_files.keys();
+    let name = files
+        .find(|n| c4.table.index(n).is_none())
+        .cloned()
+        .unwrap();
+    rt.install_for_test(&format!("precache() {{ precacheTurret(\"{name}\"); }}"));
+    for (initializing, listed) in [(false, false), (true, true)] {
+        rt.host.initializing = initializing;
+        rt.start_thread_for_test(me, "precache");
+        assert_eq!(rt.host.cod4().table.index(&name).is_some(), listed);
+    }
 }
 
 /// `ClientConnect`'s clears (0x80a8453, 0x80a8492) and `G_FreeEntity`'s of a missile's owner:

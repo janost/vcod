@@ -273,7 +273,8 @@ impl crate::engine::GameModule for Cod4Game {
         e.step_bots();
     }
     fn calc_pings(e: &mut Cod4Server) {
-        for c in e.core.clients.iter_mut().flatten() {
+        for (slot, c) in e.core.clients.iter_mut().enumerate() {
+            let Some(c) = c else { continue };
             c.link.ping = if c.bot {
                 0
             } else if c.state == State::Active {
@@ -281,6 +282,9 @@ impl crate::engine::GameModule for Cod4Game {
             } else {
                 999
             };
+            if let Some(level) = e.game.level.as_mut() {
+                level.rt.set_ping(slot, c.link.ping);
+            }
         }
     }
     fn frame_step_ms(e: &mut Cod4Server) -> i32 {
@@ -1358,12 +1362,6 @@ impl Cod4Server {
     /// `kill`, the votes and `setviewpos`.
     fn game_command(&mut self, slot: usize, args: &[String], text: &str) {
         let server_id = self.game.server_id;
-        let pings: Vec<Option<i32>> = self
-            .core
-            .clients
-            .iter()
-            .map(|c| c.as_ref().map(|c| c.link.ping))
-            .collect();
         let addr = self.core.clients[slot].as_ref().map(|c| c.link.addr.ip());
         let Some(level) = self.game.level.as_mut() else {
             return;
@@ -1399,7 +1397,7 @@ impl Cod4Server {
                 }
             }
             "score" => {
-                let text = level.scoreboard(&pings);
+                let text = level.rt.scoreboard();
                 self.send_server_command(slot, &text);
             }
             "callvote" | "vote" => {

@@ -140,6 +140,13 @@ impl ScriptRuntime {
         self.vm.notify(id, event, &args);
     }
 
+    /// `cl->ping` as `SV_CalcPings` left it, which the scoreboard sends.
+    pub fn set_ping(&mut self, slot: usize, ping: i32) {
+        if let Some(r) = self.host.clients[slot].roster.as_mut() {
+            r.ping = ping;
+        }
+    }
+
     /// `GameHost::scoreboard` over the roster last mirrored in.
     pub fn scoreboard(&mut self) -> String {
         let host = &mut self.host;

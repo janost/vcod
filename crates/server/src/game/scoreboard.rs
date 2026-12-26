@@ -60,7 +60,7 @@ fn rows_within(rows: impl IntoIterator<Item = String>, room: usize) -> (usize, S
 /// CoD4's `b <count> <axis> <allies> <limit>` and the `rows` the command
 /// holds whole. Retail counts the rows its own cut loses too, which its
 /// client reads as client 0 with zeros (cod4-hud.md 7.2).
-pub fn cod4_text(
+fn cod4_text(
     rows: impl IntoIterator<Item = String>,
     [axis, allies]: [i32; 2],
     limit: i32,
@@ -129,6 +129,9 @@ impl GameHost {
     /// are the team scores, axis before allies (map-cycle doc 6.3).
     pub fn scoreboard(&mut self, cx: &mut Cx) -> String {
         count_build();
+        if self.as_cod4().is_some() {
+            return self.cod4_scoreboard(cx);
+        }
         let roster: Vec<(usize, bool, i32)> = self
             .clients
             .iter()
@@ -159,6 +162,39 @@ impl GameHost {
             });
         }
         text(rows, self.team_scores)
+    }
+
+    /// 1.7's (0x80aef64; cod4-hud.md 7): `b <rows> <team 1> <team 2> <score limit>`, then per
+    /// client in `SortRanks`' order number, score, ping (-1 connecting), deaths, status icon, kills
+    /// and assists.
+    fn cod4_scoreboard(&mut self, cx: &mut Cx) -> String {
+        let gametype = self.cvars.get("g_gametype").to_string();
+        let limit = ["scorelimit", "roundlimit"]
+            .map(|l| self.cvars.int(&format!("scr_{gametype}_{l}")))
+            .into_iter()
+            .find(|&l| l != 0)
+            .unwrap_or(0);
+        let mut rows = Vec::new();
+        for slot in 0..self.clients.len() {
+            let Some(r) = self.clients[slot].roster else {
+                continue;
+            };
+            let mut field = |name: &str| self.client_field(cx, slot, name);
+            let num = |v: Option<String>| v.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+            let [score, deaths, kills, assists] =
+                ["score", "deaths", "kills", "assists"].map(|f| num(field(f)));
+            let spectator = field("sessionteam").is_some_and(|t| t == "spectator");
+            let icon = field("statusicon").filter(|n| !n.is_empty());
+            let layout = self.allocators.layout();
+            let icon = status_icon_index(&self.configstrings, layout, icon.as_deref());
+            let ping = if r.connecting { -1 } else { r.ping };
+            rows.push((
+                (r.connecting, spectator, -score, deaths, slot),
+                format!(" {slot} {score} {ping} {deaths} {icon} {kills} {assists}"),
+            ));
+        }
+        rows.sort_by_key(|r| r.0);
+        cod4_text(rows.into_iter().map(|r| r.1), self.team_scores, limit)
     }
 
     /// `player_die`'s walk (combat doc 5.1 step 9), run once the victim's

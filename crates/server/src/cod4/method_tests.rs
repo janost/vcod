@@ -215,6 +215,7 @@ const ROWS: &[Row<Two>] = rows! {
     gettagangles: "level.r = isDefined(self getTagAngles(\"j_head\"));" => answer, Is(1);
     getplayerangles: "self setPlayerAngles((0, 100, 0)); a = self getPlayerAngles(); \
          level.r = int(a[1] + 0.5);" => answer, Is(100);
+    playerads [button::ADS_MODE]: "level.r = int(self playerADS() * 100);" => answer, Is(100);
     getvelocity: "level.r = length(self getVelocity()) < 1;" => answer, Is(1);
     isonground: "level.r = self isOnGround();" => answer, Is(1);
     getstance: "level.r = self getStance() == \"stand\";" => answer, Is(1);
@@ -238,6 +239,7 @@ const ROWS: &[Row<Two>] = rows! {
     sayteam: "self sayTeam(\"x\");" => |t| sent(t, ""), By(1);
     updatescores: "self updateScores();" => |t| sent(t, "H "), By(1);
     updatedmscores: "self updateDMScores();" => |t| sent(t, "I "), By(2);
+    showscoreboard: "self showScoreboard();" => |t| sent(t, "b 2 0 0 "), By(1);
     playlocalsound: "self playLocalSound(\"mp_bomb_plant\");" => |t| sent(t, "s "), By(1);
     switchtoweapon: "self switchToWeapon(level.gun);" => |t| sent(t, "a "), By(1);
     switchtooffhand: "self switchToOffhand(\"frag_grenade_mp\");" => |t| sent(t, "C "), By(1);
