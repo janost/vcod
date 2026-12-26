@@ -52,8 +52,10 @@ builtin table. VERIFIED (census run). Additions:
   `_hardpoints.gsc` 279, 287 (`level.artilleryDangerForwardPush * ... *
   forward`, `forwardPart / level.artilleryDangerOvalScale`), whose failure
   killed `getSingleAirstrikeDanger`. VERIFIED (corpus and error). The
-  number's cast up to a vector and a zero component's `divide by 0` follow
-  `Scr_CastWeakerPair`, `Scr_EvalMultiply`, `Scr_EvalDivide`. INFERRED.
+  number's cast up to a vector follows `Scr_CastWeakerPair`,
+  `Scr_EvalMultiply`, `Scr_EvalDivide`. INFERRED. A 0 or a zero component
+  under `/` is `divide by 0`, below `developer 1` the answer is `(0, 0, 0)`.
+  VERIFIED live (`probe_undef_ops` 115, 116).
   Two ints still divide as floats.
 
 `VmProfile::COD4` is `COD2` with the dialect swapped: newest waiter first,

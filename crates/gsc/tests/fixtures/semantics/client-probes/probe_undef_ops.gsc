@@ -1,6 +1,6 @@
-//	What each op leaves behind when it is handed `undefined`, or a receiver
-//	that is no object: the value it has, whether the callee ran and as whom,
-//	whether the thread goes on. Each case runs in a thread of its own; at
+//	What each op leaves behind when it is handed `undefined`, a receiver that
+//	is no object, or an operand of a type or value it refuses: the value it
+//	has, whether the callee ran and as whom, whether the thread goes on. Each case runs in a thread of its own; at
 //	`developer 1` run them one at a time, an error ends the server:
 //	  PRE_MAP_ARGS='+set developer 0' tools/run_probe.sh client-probes/probe_undef_ops mp_pavlov
 //	  tools/run_probe.sh client-probes/probe_undef_ops mp_pavlov +set probe_first 3 +set probe_last 3
@@ -29,7 +29,11 @@ run()
 {
 	level.num = 1;
 	level.flt = 1.5;
+	// CoD2 and CoD4 fold a pair of constants, and refuse it, at the compile.
+	level.none = 0;
+	level.fnone = 0.0;
 	level.str = "2";
+	level.zero = "0";
 	level.word = "abc";
 	level.fn = ::callee;
 	level.arr = [];
@@ -39,7 +43,7 @@ run()
 	if (last < 1)
 	{
 		first = 1;
-		last = 74;
+		last = 116;
 	}
 	// CoD2 and CoD4 end on an error in the load's own frames.
 	wait 1;
@@ -359,6 +363,203 @@ one(n)
 		o delete();
 		wait 0.2;
 		o thread callee(1);
+		break;
+	case 75:
+		if (level.str)
+			show("then");
+		else
+			show("else");
+		break;
+	case 76:
+		if (level.zero)
+			show("then");
+		else
+			show("else");
+		break;
+	case 77:
+		if (!level.str)
+			show("then");
+		else
+			show("else");
+		break;
+	case 78:
+		if (!level.zero)
+			show("then");
+		else
+			show("else");
+		break;
+	case 79:
+		show(!level.str);
+		break;
+	case 80:
+		show(!level.zero);
+		break;
+	case 81:
+		i = 0;
+		while (level.zero)
+		{
+			i++;
+			if (i == 3)
+				break;
+		}
+		show(i);
+		break;
+	case 82:
+		show(level.str && 1);
+		break;
+	case 83:
+		show(level.zero || 0);
+		break;
+	case 84:
+		show(1 && level.str);
+		break;
+	case 85:
+		show(0 || level.zero);
+		break;
+	case 86:
+		if (&"MPSCRIPT_AMERICAN")
+			show("then");
+		else
+			show("else");
+		break;
+	case 87:
+		a = [];
+		a[0] = 5;
+		show(a[0.9]);
+		break;
+	case 88:
+		a = [];
+		a[0] = 5;
+		a[1.5] = 1;
+		show(a.size);
+		break;
+	case 89:
+		a = [];
+		a[0] = 5;
+		a[0.5] = undefined;
+		show(a.size);
+		break;
+	case 90:
+		a = [];
+		a[0] = 5;
+		a[1.5][0] = 1;
+		show(a.size);
+		break;
+	case 91:
+		a = [];
+		a[0] = 5;
+		a[8388607] = 1;
+		show(a[8388607]);
+		break;
+	case 92:
+		a = [];
+		a[0] = 5;
+		show(a[8388608]);
+		break;
+	case 93:
+		a = [];
+		a[0] = 5;
+		a[8388608] = 1;
+		show(a.size);
+		break;
+	case 94:
+		a = [];
+		a[0] = 5;
+		a[8388608] = undefined;
+		show(a.size);
+		break;
+	case 95:
+		a = [];
+		a[0] = 5;
+		a[8388608][0] = 1;
+		show(a.size);
+		break;
+	case 96:
+		a = [];
+		a[0] = 5;
+		a[0 - 8257536] = 1;
+		show(a[0 - 8257536]);
+		break;
+	case 97:
+		a = [];
+		a[0] = 5;
+		a[0 - 8257537] = 1;
+		show(a[0 - 8257537]);
+		break;
+	case 98:
+		a = [];
+		a[0] = 5;
+		a[0 - 8257538] = 1;
+		show(a[0 - 8257538]);
+		break;
+	case 99:
+		a = [];
+		a[0] = 5;
+		a[0 - 8257539] = 1;
+		show(a[0 - 8257539]);
+		break;
+	case 100:
+		a = [];
+		a[0] = 5;
+		a[0 - 8290304] = 1;
+		show(a[0 - 8290304]);
+		break;
+	case 101:
+		a = [];
+		a[0] = 5;
+		a[0 - 8290305] = 1;
+		show(a[0 - 8290305]);
+		break;
+	case 102:
+		show(level.word[1.5]);
+		break;
+	case 103:
+		v = (1, 2, 3);
+		show(v[1.5]);
+		break;
+	case 104:
+		show(level.flt % 2);
+		break;
+	case 105:
+		show(7 % level.flt);
+		break;
+	case 106:
+		show(level.str % 2);
+		break;
+	case 107:
+		show(7 % level.none);
+		break;
+	case 108:
+		show(level.flt / level.none);
+		break;
+	case 109:
+		show(1 / level.fnone);
+		break;
+	case 110:
+		show(level.fnone / level.fnone);
+		break;
+	case 111:
+		show(1 / level.none);
+		break;
+	case 112:
+		r = 1 / level.none;
+		show(r % 2);
+		break;
+	case 113:
+		r = level.flt / level.none;
+		show(r % 2);
+		break;
+	case 114:
+		r = 7 % level.none;
+		show(r % 2);
+		break;
+	case 115:
+		v = (1, 2, 3);
+		show(v / level.none);
+		break;
+	case 116:
+		v = (1, 2, 3);
+		show(v / (1, level.none, 2));
 		break;
 	}
 	logPrint("PROBE goes on\n");

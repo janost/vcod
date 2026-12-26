@@ -12,7 +12,7 @@ use crate::bytecode::{Function, Op};
 use crate::heap::ArrayKey;
 use crate::value::{FuncRef, Value, format_number};
 
-use super::profile::{NumberEq, SWITCH_INDEX_MAX, SwitchOther};
+use super::profile::{INDEX_MAX, NumberEq, SwitchOther};
 use super::sched::ThreadId;
 use super::{CodePos, ErrorKind, Host, QueuedSpawn, ScriptError, Target, Vm};
 
@@ -136,12 +136,14 @@ fn to_f32(v: Value) -> Option<f32> {
     }
 }
 
-/// A float key truncates toward zero, as the `(int)` cast does.
-fn array_key(v: Value) -> Option<ArrayKey> {
+/// The key `v` is to an array whose lowest int key is `min`; `None` is [`bad_array_key`]'s.
+fn array_key(v: Value, min: i32) -> Option<ArrayKey> {
     match v {
         Value::String(a) => Some(ArrayKey::Str(a)),
-        Value::Int(i) => Some(ArrayKey::Int(i)),
-        Value::Float(f) => Some(ArrayKey::Int(f as i32)),
+        // Two ranges, so a key from 0 up costs one compare.
+        Value::Int(i) if (0..=INDEX_MAX).contains(&i) || (min..0).contains(&i) => {
+            Some(ArrayKey::Int(i))
+        }
         _ => None,
     }
 }
@@ -202,6 +204,14 @@ fn is_not(name: &str, what: &str) -> ErrorKind {
 #[cold]
 fn index_out_of_range(of: &str, i: i32) -> ErrorKind {
     ErrorKind::Custom(format!("{of} index {i} out of range"))
+}
+
+#[cold]
+fn bad_array_key(v: Value) -> ErrorKind {
+    match v {
+        Value::Int(i) => index_out_of_range("array", i),
+        _ => is_not(v.type_name(), "an array index"),
+    }
 }
 
 #[cold]
@@ -419,9 +429,6 @@ fn div_as_floats(a: Value, b: Value) -> Result<Value, ErrorKind> {
         (Value::Int(x), Value::Int(y)) => (Value::Float(x as f32), Value::Float(y as f32)),
         ab => ab,
     };
-    if matches!(b, Value::Float(0.0)) {
-        return Err(DIVIDE_BY_0);
-    }
     eval_div(a, b)
 }
 
@@ -434,6 +441,7 @@ fn eval_div(a: Value, b: Value) -> Result<Value, ErrorKind> {
             Ok(Value::Int(x.wrapping_div(y)))
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
+            (Some(_), Some(0.0)) => Err(DIVIDE_BY_0),
             (Some(x), Some(y)) => Ok(Value::Float(x / y)),
             _ => Err(unmatching(a, b)),
         },
@@ -448,10 +456,7 @@ fn eval_mod(a: Value, b: Value) -> Result<Value, ErrorKind> {
             }
             Ok(Value::Int(x.wrapping_rem(y)))
         }
-        (a, b) => match (to_f32(a), to_f32(b)) {
-            (Some(x), Some(y)) => Ok(Value::Float(x % y)),
-            _ => Err(unmatching(a, b)),
-        },
+        _ => Err(unmatching(a, b)),
     }
 }
 
@@ -469,21 +474,6 @@ fn eval_neg(v: Value) -> Result<Value, ErrorKind> {
         Value::Float(f) => Ok(Value::Float(-f)),
         Value::Vector(v) => Ok(Value::Vector([-v[0], -v[1], -v[2]])),
         _ => Err(ErrorKind::BadType("unary - needs a number or a vector")),
-    }
-}
-
-/// `!` and a condition read a string as the number it spells; `""` and `"a"` fail
-/// (`# probe_not_string`, `# probe_truthy*`, tests/fixtures/semantics/retail-captures.txt).
-/// `Localized` goes with `String`: not measured.
-fn not_of(v: Value, interner: &Interner) -> Result<bool, ErrorKind> {
-    match v {
-        Value::String(s) | Value::Localized(s) => {
-            let text = interner.resolve(s);
-            let n = string_int(text)
-                .ok_or_else(|| ErrorKind::Custom(format!("cannot cast \"{text}\" to bool")))?;
-            Ok(n == 0)
-        }
-        other => other.as_bool().map(|b| !b),
     }
 }
 
@@ -591,20 +581,21 @@ fn as_target(v: Value) -> Option<Target> {
 
 /// Whether an error of this op leaves 1.5b running
 /// ([`VmProfile::errors_return`](super::VmProfile)); the others end the server or corrupt the
-/// thread there.
-fn error_returns(op: &Op) -> bool {
-    matches!(
-        op,
+/// thread there, as the read of an array's key out of range does.
+fn error_returns(op: &Op, operand: impl Fn(usize) -> Value) -> bool {
+    match op {
+        Op::LoadIndex => !matches!((operand(0), operand(1)), (Value::Array(_), Value::Int(_))),
         Op::LoadField(_)
-            | Op::StoreField(_)
-            | Op::LoadIndex
-            | Op::StoreIndex
-            | Op::ClearIndex
-            | Op::EnsureArrayLocal(_)
-            | Op::EnsureArrayField(_)
-            | Op::MakeVector
-            | Op::Wait
-    )
+        | Op::StoreField(_)
+        | Op::StoreIndex
+        | Op::ClearIndex
+        | Op::EnsureArrayLocal(_)
+        | Op::EnsureArrayField(_)
+        | Op::EnsureArrayIndex
+        | Op::MakeVector
+        | Op::Wait => true,
+        _ => false,
+    }
 }
 
 fn target_to_value(t: Target) -> Value {
@@ -615,6 +606,21 @@ fn target_to_value(t: Target) -> Value {
 }
 
 impl Vm {
+    /// Whether `v` reads false: the one cast to a bool, of a condition, `!`, `&&` and `||`. A string
+    /// is the number it spells; `""` and `"a"` fail (`# probe_not_string`, `# probe_truthy*`), and on
+    /// CoD2 and CoD4 every string does, as a localized one everywhere (`probe_undef_ops`).
+    fn not_of(&self, v: Value) -> Result<bool, ErrorKind> {
+        match v {
+            Value::String(s) if !self.rules.dialect.cod2_family() => {
+                let text = self.interner.resolve(s);
+                let n = string_int(text)
+                    .ok_or_else(|| ErrorKind::Custom(format!("cannot cast \"{text}\" to bool")))?;
+                Ok(n == 0)
+            }
+            other => other.as_bool().map(|b| !b),
+        }
+    }
+
     /// Every argument array is shared with the caller's copy ([`crate::heap::Heap::share`]).
     pub(crate) fn make_frame(
         &mut self,
@@ -673,7 +679,14 @@ impl Vm {
             let (f, below) = frames.split_last_mut().expect("an error leaves its frame");
             let at = (f.ip as usize).saturating_sub(1);
             let op = &f.func_rc.code[at];
-            let returned = self.rules.errors_return && error_returns(op);
+            let (pops, pushes) = crate::bytecode::stack_effect(op);
+            // The failed op's depth on entry, which every path to it
+            // agrees on (`bytecode::Prepared::depths`).
+            let base = f.func_rc.prepared.depths.get(at).copied().unwrap_or(f.sp);
+            f.sp = f.sp.min((base as i32 - pops).max(0) as u32);
+            let operand = |i: usize| f.stack[f.sp as usize + i];
+            let returned = self.rules.errors_return && error_returns(op, operand);
+            let by_0 = e.kind == DIVIDE_BY_0;
             if !returned {
                 if !self.recover_errors {
                     break Err(e);
@@ -682,12 +695,6 @@ impl Vm {
                 // on past it (cod11-gsc-language.md, "Runtime errors below developer 1").
                 self.record_error(e, true, below);
             }
-            let (pops, pushes) = crate::bytecode::stack_effect(op);
-            // The failed op's depth on entry, which every path to it
-            // agrees on (`bytecode::Prepared::depths`).
-            let base = f.func_rc.prepared.depths.get(at).copied().unwrap_or(f.sp);
-            f.sp = f.sp.min((base as i32 - pops).max(0) as u32);
-            let operand = |i: usize| f.stack[f.sp as usize + i];
             let value = match *op {
                 // 1.1d and UO go on past the switch.
                 Op::SwitchKey(end) if self.rules.switch_other == SwitchOther::ErrorSkips => {
@@ -696,16 +703,14 @@ impl Vm {
                 }
                 // A `++` on what is no int leaves it as it was.
                 Op::Inc | Op::Dec => operand(0),
-                // 1.5b's bracket read leaves the key where the element goes.
+                // 1.5b's bracket read leaves the key where the element goes, but on `level`, on an
+                // entity and past the end of a string or a vector.
                 Op::LoadIndex
                     if returned
                         && !matches!(
-                            operand(0),
-                            Value::Array(_)
-                                | Value::String(_)
-                                | Value::Vector(_)
-                                | Value::Struct(_)
-                                | Value::Entity(_)
+                            (operand(0), operand(1)),
+                            (Value::Struct(_) | Value::Entity(_), _)
+                                | (Value::String(_) | Value::Vector(_), Value::Int(_))
                         ) =>
                 {
                     operand(1)
@@ -713,6 +718,12 @@ impl Vm {
                 Op::MakeVector if returned => {
                     Value::Vector([0, 1, 2].map(|i| to_f32(operand(i)).unwrap_or(0.0)))
                 }
+                // A division by 0 leaves the 0 of the type its answer has.
+                _ if by_0 => match (op, operand(0), operand(1)) {
+                    (_, Value::Vector(_), _) | (_, _, Value::Vector(_)) => Value::Vector([0.0; 3]),
+                    (Op::Div | Op::Mod, Value::Int(_), Value::Int(_)) => Value::Int(0),
+                    _ => Value::Float(0.0),
+                },
                 _ => Value::Undefined,
             };
             for _ in 0..pushes {
@@ -834,6 +845,7 @@ impl Vm {
         let locals = &mut locals[..];
         let self_recv = *frame_recv;
         let depth = below.len() + 1;
+        let index_min = self.rules.index_min;
         let mut ip = *frame_ip as usize;
         let mut sp = *frame_sp as usize;
         let mut left = *remaining;
@@ -1133,13 +1145,11 @@ impl Vm {
                     let obj = pop!();
                     let v = match obj {
                         Value::Array(id) => {
-                            let Some(k) = array_key(key) else {
-                                fail!(is_not(key.type_name(), "an array index"));
+                            let Some(k) = array_key(key, index_min) else {
+                                fail!(bad_array_key(key));
                             };
                             self.heap.get_index(id, k)
                         }
-                        // `_utility::vectorScale` reads 0..2. What retail does with any other key
-                        // is not measured, so it is refused.
                         Value::Vector(v) => {
                             let Value::Int(i) = key else {
                                 fail!(is_not(key.type_name(), "a vector index"));
@@ -1177,8 +1187,8 @@ impl Vm {
                     let Value::Array(id) = obj else {
                         fail!(not_writable(obj));
                     };
-                    let Some(k) = array_key(key) else {
-                        fail!(is_not(key.type_name(), "an array index"));
+                    let Some(k) = array_key(key, index_min) else {
+                        fail!(bad_array_key(key));
                     };
                     // `a[0] = a`: an array is a value, so the element takes the array as it stood,
                     // not a cycle.
@@ -1205,8 +1215,8 @@ impl Vm {
                     let Value::Array(id) = obj else {
                         fail!(is_not(obj.object_name(), "an array"));
                     };
-                    let Some(k) = array_key(key) else {
-                        fail!(is_not(key.type_name(), "an array index"));
+                    let Some(k) = array_key(key, index_min) else {
+                        fail!(bad_array_key(key));
                     };
                     self.heap.clear_index(id, k);
                 }
@@ -1248,8 +1258,8 @@ impl Vm {
                     let Value::Array(outer) = obj else {
                         fail!(not_writable(obj));
                     };
-                    let Some(k) = array_key(key) else {
-                        fail!(is_not(key.type_name(), "an array index"));
+                    let Some(k) = array_key(key, index_min) else {
+                        fail!(bad_array_key(key));
                     };
                     let cur = self.heap.get_index(outer, k);
                     let v = tri!(self.writable_array(cur));
@@ -1436,10 +1446,8 @@ impl Vm {
                     let v = pop!();
                     let key = match v {
                         Value::Int(n)
-                            if self
-                                .rules
-                                .switch_index_min
-                                .is_some_and(|min| !(min..=SWITCH_INDEX_MAX).contains(&n)) =>
+                            if self.rules.switch_other != SwitchOther::LastKey
+                                && !(index_min..=INDEX_MAX).contains(&n) =>
                         {
                             fail!(index_out_of_range("switch", n))
                         }
@@ -1470,7 +1478,7 @@ impl Vm {
                 }
                 Op::Not => {
                     let v = pop!();
-                    push!(Value::Int(tri!(not_of(v, &self.interner)) as i32));
+                    push!(Value::Int(tri!(self.not_of(v)) as i32));
                 }
                 Op::CastInt => {
                     let v = pop!();
@@ -1505,12 +1513,7 @@ impl Vm {
                     let v = pop!();
                     let not = match v {
                         Value::Int(i) => i == 0,
-                        Value::String(_) | Value::Localized(_)
-                            if self.rules.dialect.cod2_family() =>
-                        {
-                            fail!(no_cast(v, "bool"))
-                        }
-                        _ => tri!(not_of(v, &self.interner)),
+                        _ => tri!(self.not_of(v)),
                     };
                     push!(Value::Int(!not as i32));
                 }
@@ -1519,7 +1522,7 @@ impl Vm {
                     let c = pop!();
                     let not = match c {
                         Value::Int(i) => i == 0,
-                        _ => tri!(not_of(c, &self.interner)),
+                        _ => tri!(self.not_of(c)),
                     };
                     if not == matches!(op, Op::JumpIfFalse(_)) {
                         ip = t as usize;
@@ -1644,7 +1647,7 @@ impl Vm {
                     }
                 }
                 Op::IndexLocals(a, k) => {
-                    match (locals[a as usize], array_key(locals[k as usize])) {
+                    match (locals[a as usize], array_key(locals[k as usize], index_min)) {
                         (Value::Array(id), Some(key)) if left >= 2 => {
                             left -= 2;
                             push!(self.heap.get_index(id, key));
@@ -1655,7 +1658,7 @@ impl Vm {
                 }
                 Op::IndexLocalsField(a, k, name) => {
                     let obj = locals[a as usize];
-                    let v = match (obj, array_key(locals[k as usize])) {
+                    let v = match (obj, array_key(locals[k as usize], index_min)) {
                         (Value::Array(id), Some(key)) if left >= 3 => {
                             let elem = self.heap.get_index(id, key);
                             field_of!(elem, name)
@@ -1674,7 +1677,7 @@ impl Vm {
                 Op::LevelIndexField(f, k, name) => {
                     let v = match (
                         self.heap.get_field(self.level, f),
-                        array_key(locals[k as usize]),
+                        array_key(locals[k as usize], index_min),
                     ) {
                         (Value::Array(id), Some(key)) if left >= 4 => {
                             let elem = self.heap.get_index(id, key);
@@ -1714,14 +1717,16 @@ impl Vm {
                         ip = at + 3;
                     }
                 }
-                Op::IndexLocal(k) => match (stack[sp - 1], array_key(locals[k as usize])) {
-                    (Value::Array(id), Some(key)) if left > 0 => {
-                        left -= 1;
-                        stack[sp - 1] = self.heap.get_index(id, key);
-                        ip = at + 2;
+                Op::IndexLocal(k) => {
+                    match (stack[sp - 1], array_key(locals[k as usize], index_min)) {
+                        (Value::Array(id), Some(key)) if left > 0 => {
+                            left -= 1;
+                            stack[sp - 1] = self.heap.get_index(id, key);
+                            ip = at + 2;
+                        }
+                        _ => push!(locals[k as usize]),
                     }
-                    _ => push!(locals[k as usize]),
-                },
+                }
                 Op::AddStore(a) => {
                     let y = pop!();
                     let x = pop!();
@@ -1745,7 +1750,7 @@ impl Vm {
                     let c = stack[sp - 1];
                     let not = match c {
                         Value::Int(i) => Some(i == 0),
-                        _ => not_of(c, &self.interner).ok(),
+                        _ => self.not_of(c).ok(),
                     };
                     let jump = match (op, not) {
                         (Op::AndJump(_), Some(not)) => Some(not),

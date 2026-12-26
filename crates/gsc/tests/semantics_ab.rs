@@ -111,10 +111,11 @@ fn install(name: &str, profile: &VmProfile) -> Result<(Vm, FuncRef), String> {
         .unwrap_or_else(|e| panic!("read {name}.gsc: {e}"));
     let mut vm = Vm::new();
     vm.apply_profile(profile);
-    let mut loader = Loader::new(Box::new(ProbeSource {
+    let source = ProbeSource {
         path: path.clone(),
         text,
-    }));
+    };
+    let mut loader = Loader::with_dialect(Box::new(source), profile.dialect);
     loader
         .load(&mut vm, &path)
         .map_err(|e| format!("compile error: {} (line {})", e.msg, e.at.line))?;
@@ -638,7 +639,7 @@ fn an_op_on_undefined_leaves_what_retail_leaves() {
         for developer in ["0", "1"] {
             let mut cases = sections[format!("1.1 developer {developer}").as_str()].clone();
             cases.extend(&sections[format!("{game} developer {developer}").as_str()]);
-            assert_eq!(cases.len(), 74);
+            assert_eq!(cases.len(), 116);
             for (n, want) in cases {
                 // Known: an element a failed `++` makes or not, an array as `self`, 1.5b's `while`.
                 if matches!((game, n), (_, 19) | ("CoD2" | "CoD4", 9 | 10) | ("1.5", 28)) {

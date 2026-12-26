@@ -66,8 +66,7 @@ impl Value {
         }
     }
 
-    /// A number's boolean reading. The interpreter reads a numeric string
-    /// itself (`interp::not_of`).
+    /// A number's boolean reading; `Vm::not_of` has a string's.
     pub fn as_bool(self) -> Result<bool, ErrorKind> {
         match self {
             Value::Int(i) => Ok(i != 0),
