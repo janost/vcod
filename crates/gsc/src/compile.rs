@@ -207,6 +207,43 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
+    /// What the code in `range` comes to, if it is a constant CoD2's compiler folds
+    /// (`EvalPrimitiveExpression`, Mac 0x92550).
+    fn constant(&self, range: std::ops::Range<usize>) -> Option<Value> {
+        let [Op::Const(i)] = self.code[range] else {
+            return None;
+        };
+        let v = self.consts[usize::from(i)];
+        (!matches!(v, Value::Anim(_) | Value::Function(_))).then_some(v)
+    }
+
+    /// The operator `op` at `at` over the operands compiled from `l` and from `r` on. CoD2 and CoD4
+    /// work it out here on two constants, and a pair it does not take is a compile error
+    /// (cod11-gsc-language.md 9.1.3).
+    fn emit_binary(&mut self, at: Pos, op: Op, l: usize, r: usize) -> Result<(), CompileError> {
+        let pair = self
+            .constant(l..r)
+            .zip(self.constant(r..self.code.len()))
+            .filter(|_| self.dialect.cod2_family());
+        let Some((a, b)) = pair else {
+            self.emit_at(at, op);
+            return Ok(());
+        };
+        let v = crate::vm::fold(self.interner, op, a, b).map_err(|kind| CompileError {
+            at,
+            msg: kind.to_string(),
+        })?;
+        self.interner.pin(v);
+        self.fold_to(l, v)
+    }
+
+    /// The code from `from` on becomes the constant `v`.
+    fn fold_to(&mut self, from: usize, v: Value) -> Result<(), CompileError> {
+        self.code.truncate(from);
+        self.at.truncate(from);
+        self.push_const(v)
+    }
+
     /// Gets or allocates a stable slot for a local, case-folded like every
     /// other identifier the engine matches. Re-mentioning an existing name
     /// (including a parameter) reuses its slot.
@@ -647,10 +684,24 @@ impl<'a> Compiler<'a> {
                 None => self.push_const(Value::Undefined)?,
             },
             ExprKind::VectorLit(x, y, z) => {
-                self.compile_expr(x)?;
-                self.compile_expr(y)?;
-                self.compile_expr(z)?;
-                self.emit_at(x.at, Op::MakeVector);
+                let mut from = [self.code.len(); 4];
+                for (i, e) in [x, y, z].into_iter().enumerate() {
+                    self.compile_expr(e)?;
+                    from[i + 1] = self.code.len();
+                }
+                let number = |i: usize| match self.constant(from[i]..from[i + 1]) {
+                    Some(Value::Int(n)) => Some(n as f32),
+                    Some(Value::Float(f)) => Some(f),
+                    _ => None,
+                };
+                match (number(0), number(1), number(2)) {
+                    (Some(x), Some(y), Some(z)) if self.dialect.cod2_family() => {
+                        self.fold_to(from[0], Value::Vector([x, y, z]))?;
+                    }
+                    _ => {
+                        self.emit_at(x.at, Op::MakeVector);
+                    }
+                }
             }
             ExprKind::EmptyArray => {
                 self.emit(Op::NewArray);
@@ -722,7 +773,9 @@ impl<'a> Compiler<'a> {
                 self.compile_logical(*op, l, r, true)?
             }
             ExprKind::Bin(op, l, r) => {
+                let left = self.code.len();
                 self.compile_expr(l)?;
+                let right = self.code.len();
                 self.compile_expr(r)?;
                 let op = match op {
                     // CoD4's take a vector against a number.
@@ -734,9 +787,18 @@ impl<'a> Compiler<'a> {
                     BinOp::Mul if self.dialect.cod2_family() => Op::MulNumber,
                     _ => bin_op(*op),
                 };
-                self.emit_at(e.at, op);
+                self.emit_binary(e.at, op, left, right)?;
             }
             ExprKind::Un(UnOp::Neg, inner) => {
+                match inner.kind {
+                    ExprKind::Int(n) if self.dialect.cod2_family() => {
+                        return self.push_const(Value::Int(n.wrapping_neg()));
+                    }
+                    ExprKind::Float(f) if self.dialect.cod2_family() => {
+                        return self.push_const(Value::Float(-f));
+                    }
+                    _ => {}
+                }
                 self.compile_expr(inner)?;
                 self.emit_at(inner.at, Op::Neg);
             }
@@ -1234,6 +1296,53 @@ mod tests {
             assert_eq!(cod2_err(&src), "case expression must be an int or string");
         }
         compile(r#"m(x) { switch (x) { case 0: case "a": break; } }"#);
+    }
+
+    /// What the five retail servers load and refuse (cod11-gsc-language.md 9.1.3).
+    #[test]
+    fn cod2_and_cod4_work_out_two_constants() {
+        let compile = |expr: &str, dialect| {
+            let src = format!("m(v) {{ v = {expr}; return v; }}");
+            let ast = crate::parse::parse_file_dialect(&src, dialect).unwrap();
+            let opts = CompileOptions {
+                dialect,
+                ..Default::default()
+            };
+            compile_file_with(&ast, "test/script", &mut Interner::default(), &opts)
+        };
+        let refused = [
+            "1 / 0",
+            "1.5 / 0",
+            "1 % 0",
+            "7.5 % 2",
+            "\"a\" < \"b\"",
+            "\"a\" - \"b\"",
+            "1 == \"a\"",
+            "&\"A\" == 1",
+            "undefined + 1",
+            "1 & -1.5",
+            "(1, 2, 3) / 0",
+            "(1, 0, 0) < (2, 0, 0)",
+            "v + (1 / 0)",
+            "(1 / 0) && v",
+        ];
+        let loaded = [
+            "1 + \"a\"",
+            "1 && \"a\"",
+            "!\"a\"",
+            "v / 0",
+            "v + 1 / 2",
+            "(1, 2, v) / 0",
+            "1 == 1.5",
+            "\"a\" == \"b\"",
+        ];
+        for expr in refused.iter().chain(&loaded) {
+            assert!(compile(expr, Dialect::Cod1).is_ok(), "{expr} on 1.1");
+            for dialect in [Dialect::Cod2, Dialect::Cod4] {
+                let ok = compile(expr, dialect).is_ok();
+                assert_eq!(ok, loaded.contains(expr), "{expr} on {dialect:?}");
+            }
+        }
     }
 
     /// A repeated `case` label, `default` included, is refused; `1` and

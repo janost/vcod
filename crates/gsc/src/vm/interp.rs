@@ -397,6 +397,14 @@ fn eval_mul(a: Value, b: Value) -> Result<Value, ErrorKind> {
     }
 }
 
+/// CoD2's `*`, which takes no vector.
+fn eval_mul_number(a: Value, b: Value) -> Result<Value, ErrorKind> {
+    match (a, b) {
+        (Value::Vector(_), _) | (_, Value::Vector(_)) => Err(unmatching(a, b)),
+        _ => eval_mul(a, b),
+    }
+}
+
 /// CoD4's `*` and `/`: a vector on either side casts the other side up to one, per component, a
 /// zero divisor component an error; numbers as CoD2's.
 fn eval_vector_op(a: Value, b: Value, div: bool) -> Result<Value, ErrorKind> {
@@ -465,6 +473,41 @@ fn int_op(a: Value, b: Value, f: impl Fn(i32, i32) -> i32) -> Result<Value, Erro
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(Value::Int(f(x, y))),
         _ => Err(unmatching(a, b)),
+    }
+}
+
+/// `a op b` as CoD2's and CoD4's compilers work it out on two constants
+/// (cod11-gsc-language.md 9.1.3); `op` is one they fold.
+pub(crate) fn fold(
+    interner: &mut Interner,
+    op: Op,
+    a: Value,
+    b: Value,
+) -> Result<Value, ErrorKind> {
+    let rule = super::VmProfile::COD2.number_eq;
+    match op {
+        Op::Eq | Op::Ne if a.type_name() != b.type_name() && num_pair(a, b).is_none() => {
+            Err(unmatching(a, b))
+        }
+        Op::Add => eval_add(interner, usize::MAX, a, b),
+        Op::Sub => eval_sub(a, b),
+        Op::MulNumber => eval_mul_number(a, b),
+        Op::MulVector => eval_vector_op(a, b, false),
+        Op::DivVector => eval_vector_op(a, b, true),
+        Op::DivFloat => div_as_floats(a, b),
+        Op::Mod => eval_mod(a, b),
+        Op::BitAnd => int_op(a, b, |x, y| x & y),
+        Op::BitOr => int_op(a, b, |x, y| x | y),
+        Op::BitXor => int_op(a, b, |x, y| x ^ y),
+        Op::Shl => int_op(a, b, |x, y| x.wrapping_shl(y as u32)),
+        Op::Shr => int_op(a, b, |x, y| x.wrapping_shr(y as u32)),
+        Op::Eq => values_equal(interner, rule, a, b).map(|eq| Value::Int(eq as i32)),
+        Op::Ne => values_equal(interner, rule, a, b).map(|eq| Value::Int(!eq as i32)),
+        Op::Lt => numeric_cmp!(a, b, <),
+        Op::Gt => numeric_cmp!(a, b, >),
+        Op::Le => numeric_cmp!(a, b, <=),
+        Op::Ge => numeric_cmp!(a, b, >=),
+        _ => unreachable!("{op:?} takes no two constants"),
     }
 }
 
@@ -1413,10 +1456,7 @@ impl Vm {
                     let a = pop!();
                     let v = match (a, b) {
                         (Value::Float(x), Value::Float(y)) => Value::Float(x * y),
-                        (Value::Vector(_), _) | (_, Value::Vector(_)) => {
-                            fail!(unmatching(a, b));
-                        }
-                        _ => tri!(eval_mul(a, b)),
+                        _ => tri!(eval_mul_number(a, b)),
                     };
                     push!(v);
                 }
