@@ -687,8 +687,9 @@ warns `in solid` about none.
 through `ClipMap::trace` and the solid brush models (below) and diffs bit for
 bit. Each fixture is what `cod2_lnxded` 1.3 returned to a gsc gametype written
 by `cargo run -p vcod-cod2 --example trace_probe -- <map>`. On mp_toujane and
-mp_carentan the fixture holds `bulletTrace(start, end, false, undefined)` and
-`physicsTrace(start, end)` over 1729 and 1688 segments (the c4 doorway and
+mp_carentan the fixture holds `bulletTrace(start, end, false, undefined)`,
+`physicsTrace(start, end)`, `bulletTracePassed` and `sightTracePassed` (both
+as `bulletTrace`) over 1729 and 1688 segments (the c4 doorway and
 window rays, the window swept every 2 units up its height, a 24 by 24 grid of
 vertical rays over the spawns' area, axial and slanted rays grazing brush box
 edges at 0, 1/64, 1/8 and 1/8 + 1/64 off, rays down onto collision triangles'
@@ -716,6 +717,13 @@ What the probe rests on:
   0x820011 (SOLID, GLASS, MONSTERCLIP, 0x800000) that returns the lerped end
   only; `G_TraceCapsule` 0x0810a528 passes `locational` 0, so no static
   models.
+- VERIFIED, `Scr_SightTracePassed` 0x08113b0c: `G_SightTrace` 0x0810a672
+  under 0x2801803, without 0x2000000 when `hitchars` is false. A clear trace
+  still answers 0 when `SV_FX_GetVisibility` 0x08090afa is under 0.2
+  (0x0815bf44): smoke hides. vcod's server models no smoke.
+- VERIFIED, live probe: 36 segments that `bulletTrace` clears are not passed,
+  each with its start in a brush, and 3 that it stops are, each with its end
+  under 0.125 off a face (cod2-combat.md 9.3).
 - VERIFIED, 0x08079e74: gsc turns a float into a string with `%g`
   (`SL_GetStringForVector` 0x08079f00 a vector with `(%g, %g, %g)`).
 - VERIFIED, live probe: gsc's `==` on floats has a tolerance,
@@ -759,6 +767,11 @@ What the gate skips, and counts, because the clip map does not model it:
   collision surfaces, at its `modelscale`. 48 records; VERIFIED, the gate: the
   `physicsTrace` of each of those segments matches.
 - Nothing in `GAPS`.
+
+`game::cod2_scriptmodel_ab` in vcod-server plays the two maps' segments
+through the four script functions, static models and entities included. Every
+record matches: the answers and the `physicsTrace` ends to the bit, a
+`bulletTrace` onto a model within 2e-6 of the fraction. VERIFIED, the gate.
 
 The brush models. VERIFIED, the gate: mp_toujane placement `near` 105, from
 (1080.6719, 2643.8594, 131.125), lands at retail's z 99.75969 to the bit once

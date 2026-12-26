@@ -313,13 +313,33 @@ impl CollisionWorld {
     /// submodel, world copy or model instance before it, on a world whose model 0
     /// is its [`WorldClip`](super::WorldClip).
     pub fn entity_trace(&self, start: Vec3, end: Vec3, mask: u32, limit: f32) -> Option<Trace> {
+        self.clip_before(start, end, mask, limit, |sw, trace| {
+            self.walk_tree(*sw, trace);
+            self.trace_moved(sw, None, trace);
+        })
+    }
+
+    /// The nearest static model a point segment meets before `limit`, where the world stopped it.
+    pub fn static_trace(&self, start: Vec3, end: Vec3, mask: u32, limit: f32) -> Option<Trace> {
+        self.clip_before(start, end, mask, limit, |sw, trace| {
+            self.clip_statics(sw, trace)
+        })
+    }
+
+    fn clip_before(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        mask: u32,
+        limit: f32,
+        clip: impl FnOnce(&TraceInput, &mut Trace),
+    ) -> Option<Trace> {
         sweep(start, end, Vec3::ZERO, Vec3::ZERO);
         let mut trace = Trace::clear(end);
         trace.fraction = limit;
         let capsule = Capsule::of(Vec3::ZERO, Vec3::ZERO);
         let sw = TraceInput::new(start, end, Vec3::ZERO, Vec3::ZERO, capsule, mask);
-        self.walk_tree(sw, &mut trace);
-        self.trace_moved(&sw, None, &mut trace);
+        clip(&sw, &mut trace);
         (trace.fraction < limit).then(|| {
             trace.endpos = sv_trace_endpos(start, end, trace.fraction, self.arith());
             trace

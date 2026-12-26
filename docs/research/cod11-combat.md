@@ -2460,8 +2460,8 @@ flatcar, the truck and a staff car, agree either way.
 vcod's order differs from retail's in two ways, neither measured: the
 placements come in its BVH's order, not the static tree's, and the pass starts
 from the fraction left by the world and its spawn-placed submodels, not the
-world's alone. CoD2's static walk is not read; vcod clips each placed triangle
-on its own there (`StaticModels::loose`).
+world's alone. CoD2 1.3's static walk (`cod2_lnxded` 0x805e9ca) clips the same
+way (cod2-combat.md 9.3).
 
 ---
 

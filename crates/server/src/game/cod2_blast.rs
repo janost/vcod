@@ -26,15 +26,6 @@ pub enum Probe {
     Tenth,
 }
 
-impl Probe {
-    pub fn mask(self) -> u32 {
-        match self {
-            Probe::Blast => MASK_BLAST,
-            Probe::Tenth => TENTH_MASK,
-        }
-    }
-}
-
 /// A trace that meets nothing: `clear(from, to, probe)`.
 pub type Clear<'a> = dyn FnMut(Vec3, Vec3, Probe) -> bool + 'a;
 
@@ -48,8 +39,7 @@ pub struct Blockers {
 }
 
 /// The clear-test both walks take, passing `ignore`, the victim (cod2-combat.md 7). A `CanDamage`
-/// probe is `G_LocationalTracePassed` (0x810a622) under [`MASK_BLAST`]; the tenth's capsule trace
-/// meets the world's clip alone. Every trace passes on a host with no clip map.
+/// probe is [`trace_passed`]; the tenth's capsule trace meets the world's clip alone.
 pub fn passed(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -58,17 +48,31 @@ pub fn passed(
     probe: Probe,
     ignore: Option<EntId>,
 ) -> bool {
+    if probe == Probe::Blast {
+        return trace_passed(host, cx, a, b, MASK_BLAST, ignore);
+    }
+    let clip = host.cod2().blockers.clip.as_ref();
+    clip.is_none_or(|c| c.trace(a, b, Vec3::ZERO, Vec3::ZERO, TENTH_MASK).fraction >= 1.0)
+}
+
+/// `G_LocationalTracePassed` (0x810a622) under a `mask` without bodies. Every trace passes on a
+/// host with no clip map.
+pub fn trace_passed(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    a: Vec3,
+    b: Vec3,
+    mask: u32,
+    ignore: Option<EntId>,
+) -> bool {
     let Blockers { clip, statics } = &host.cod2().blockers;
     let Some(clip) = clip else {
         return true;
     };
-    let mask = probe.mask() & !vcod_cod2::collision::CONTENTS_BODY;
-    let world = clip.trace(a, b, Vec3::ZERO, Vec3::ZERO, mask).fraction;
-    if probe == Probe::Tenth {
-        return world >= 1.0;
-    }
-    let stopped = world < 1.0
-        || (statics.as_ref()).is_some_and(|w| w.point_trace(a, b, mask, true).fraction < 1.0);
+    let mut _p = crate::tick_profile::phase("bullet/world");
+    let stopped = !clip.sees(a, b, mask)
+        || (statics.as_ref()).is_some_and(|s| s.static_trace(a, b, mask, 1.0).is_some());
+    _p = crate::tick_profile::phase("bullet/models");
     if stopped {
         host.touch_shot_models(cx);
         return false;
