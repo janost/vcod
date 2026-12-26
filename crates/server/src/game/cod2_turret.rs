@@ -347,7 +347,7 @@ impl Cod2Level {
             let now = self.level_time();
             self.bullet_fire(slot, id.0, &w, held, [f, r, u], muzzle, keys.spread, now);
         }
-        if let Some(ent) = self.rt.host.ents.get_mut(id) {
+        if let Some(ent) = self.rt.host.ents.get_mut_quiet(id) {
             ent.events.add(
                 vcod_common::net::event_ids::EV_FIRE_WEAPON_MG42,
                 slot as i32,
@@ -442,7 +442,7 @@ impl Cod2Level {
                 stop = true;
             }
         }
-        if let Some(ent) = host.ents.get_mut(id) {
+        if let Some(ent) = host.ents.get_mut_quiet(id) {
             ent.loop_sound = loop_sound;
             if stop {
                 ent.events

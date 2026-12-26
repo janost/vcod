@@ -62,7 +62,7 @@ pub fn play_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
     let parm = (alloc_alias(host, cx, args)? - sounds_base(host)) as i32;
     note_objective(host, cx, id, args);
     let (v1, now) = (is_v1(host), host.level_time_ms);
-    let Some(ent) = host.ents.get_mut(id) else {
+    let Some(ent) = host.ents.get_mut_quiet(id) else {
         return Ok(Value::Undefined);
     };
     // 1.1 clears `SVF_NOCLIENT` and sets `SVF_BROADCAST` for good; 1.5
@@ -80,7 +80,7 @@ pub fn play_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
                 parm,
             },
         ));
-    } else if let Some(ent) = host.ents.get_mut(id) {
+    } else if let Some(ent) = host.ents.get_mut_quiet(id) {
         ent.events.add(EV_SOUND_ALIAS, parm);
     }
     Ok(Value::Undefined)
@@ -205,7 +205,7 @@ pub fn play_loop_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Val
     let id = entity_receiver(recv)?;
     let idx = (alloc_alias(host, cx, args)? - sounds_base(host)) as i32;
     let v1 = loops_v1(host);
-    if let Some(ent) = host.ents.get_mut(id) {
+    if let Some(ent) = host.ents.get_mut_quiet(id) {
         ent.loop_sound = idx;
         // 1.5 (game.mp 0x5d8a9), UO (0x68b2e) and CoD2 (lnxded 0x8111e0c)
         // broadcast a looping entity for as long as it loops.
@@ -221,7 +221,7 @@ pub fn play_loop_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Val
 pub fn stop_loop_sound(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let (v1, now) = (loops_v1(host), host.level_time_ms);
-    if let Some(ent) = host.ents.get_mut(id) {
+    if let Some(ent) = host.ents.get_mut_quiet(id) {
         ent.loop_sound = 0;
         // 1.5 (0x5d908), UO (0x68b8d) and CoD2 (lnxded 0x8111e5a): 300 ms
         // more, as `playSound`.

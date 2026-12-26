@@ -326,7 +326,7 @@ pub fn landed(host: &mut GameHost, shot: &Shot, struck_player: bool) {
             EV_UO_FIRE_WEAPONC
         }
     };
-    if let Some(e) = host.ents.get_mut(shot.vehicle) {
+    if let Some(e) = host.ents.get_mut_quiet(shot.vehicle) {
         e.events.add(event, parm);
     }
 }

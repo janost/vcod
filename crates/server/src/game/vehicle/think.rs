@@ -416,7 +416,7 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
     }
     let speed = host.vehicles.live[&id].phys.speed;
     super::set_field(host, cx, id, "speed", vcod_gsc::Value::Float(speed));
-    if let Some(e) = host.ents.get_mut(id) {
+    if let Some(e) = host.ents.get_mut_quiet(id) {
         for ev in events {
             e.events.add(ev, 0);
         }

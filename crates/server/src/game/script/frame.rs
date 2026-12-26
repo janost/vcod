@@ -212,7 +212,6 @@ impl ScriptRuntime {
         sims: &[(usize, &crate::spectate::ClientSim)],
         now_ms: i32,
     ) -> Option<PassStop> {
-        use crate::game::missile::Turn;
         // An undriven vehicle's 50 ms step runs here, by entity number (coduo-vehicles.md 12, "The
         // think's turn").
         if self.host.vehicles.live.contains_key(&id) {
@@ -232,84 +231,10 @@ impl ScriptRuntime {
             }
             return None;
         }
+        if self.host.missiles.contains(id) {
+            return self.run_missile(id, world, sims, now_ms);
+        }
         let host = &mut self.host;
-        // A missile meets the script models and UO's vehicles where they
-        // stand on its turn.
-        let models = if host.missiles.contains(id) {
-            self.vm.with_cx(|cx| host.shot_models(cx))
-        } else {
-            Vec::new()
-        };
-        let (fs, anims) = (host.fs.clone(), host.anims.clone());
-        let mut bones = crate::game::combat::BoneTraceCtx::of(
-            fs.as_deref(),
-            anims.as_deref(),
-            &mut host.hit_rigs,
-            now_ms,
-            &mut host.dobj_posed,
-            vcod_common::patch::Arith::for_protocol(host.defs.proto),
-        );
-        // `G_RunMissile` ends in `G_RunThink`: a free set on the missile's
-        // entity replaces its fuse (combat doc 13.8).
-        if host.missiles.contains(id)
-            && let Some(at) = host.ents.take_free_think(id)
-        {
-            host.missiles.schedule_free(id, at);
-        }
-        let grenade = host.missiles.grenade_at(id);
-        let turn = host
-            .missiles
-            .run_one(id, world, sims, &models, bones.as_mut(), now_ms);
-        // `G_GrenadeTouchTriggerDamage` over the move: after its link, ahead of the fuse's think
-        // (combat doc 12.2, 14.8).
-        if let Some((from, weapon)) = grenade
-            && matches!(turn, Some(Turn::Flew | Turn::Exploded(_)))
-            && let Some(to) = host.missiles.origin_of(id)
-        {
-            let damage = host
-                .weapons
-                .get(weapon as usize)
-                .map_or(0, |d| d.explosion_inner_damage);
-            let grenade_mod = host.defs.mod_index("MOD_GRENADE").unwrap_or(3);
-            self.vm.with_cx(|cx| {
-                crate::game::damage_trigger::sweep(
-                    host,
-                    cx,
-                    id,
-                    from,
-                    to,
-                    damage,
-                    grenade_mod,
-                    true,
-                )
-            });
-        }
-        // A water entry splash is `G_TempEntity`'d inside the move (12.1).
-        for te in host.missiles.take_splashes() {
-            self.vm.with_cx(|cx| host.add_temp_entity(cx, te));
-        }
-        match turn {
-            Some(Turn::Flew) => {
-                host.missiles.sync_origin(&mut host.ents, id);
-                host.link_shootable(id);
-                return None;
-            }
-            Some(Turn::Exploded(x)) => {
-                host.missiles.sync_origin(&mut host.ents, id);
-                if x.struck
-                    .and_then(|n| host.ents.handle(n))
-                    .is_some_and(|v| host.vehicles.live.contains_key(&v))
-                {
-                    host.missiles.struck_vehicle(id);
-                }
-                return Some(PassStop::Blast(x));
-            }
-            Some(Turn::Freed) => {
-                host.free_entity(id);
-                return None;
-            }
-            None => {}
-        }
         if host.run_temp_entity(id, now_ms) {
             return None;
         }
@@ -349,5 +274,86 @@ impl ScriptRuntime {
             host.engine_notifies.push((d.ent, d.event, Vec::new()));
         }
         step
+    }
+
+    /// [`Self::run_entity`]'s missile arm (`G_RunMissile`), for an `id` the missile pool holds.
+    fn run_missile(
+        &mut self,
+        id: EntId,
+        world: Option<&vcod_common::collision::CollisionWorld>,
+        sims: &[(usize, &crate::spectate::ClientSim)],
+        now_ms: i32,
+    ) -> Option<PassStop> {
+        use crate::game::missile::Turn;
+        let host = &mut self.host;
+        // `G_RunMissile` ends in `G_RunThink`: a free set on the missile's
+        // entity replaces its fuse (combat doc 13.8).
+        if let Some(at) = host.ents.take_free_think(id) {
+            host.missiles.schedule_free(id, at);
+        }
+        // It meets the script models and UO's vehicles where they stand on its turn.
+        let models = self.vm.with_cx(|cx| host.shot_models(cx));
+        let (fs, anims) = (host.fs.clone(), host.anims.clone());
+        let mut bones = crate::game::combat::BoneTraceCtx::of(
+            fs.as_deref(),
+            anims.as_deref(),
+            &mut host.hit_rigs,
+            now_ms,
+            &mut host.dobj_posed,
+            vcod_common::patch::Arith::for_protocol(host.defs.proto),
+        );
+        let grenade = host.missiles.grenade_at(id);
+        let turn = host
+            .missiles
+            .run_one(id, world, sims, &models, bones.as_mut(), now_ms)?;
+        // `G_GrenadeTouchTriggerDamage` over the move: after its link, ahead of the fuse's think
+        // (combat doc 12.2, 14.8).
+        if let Some((from, weapon)) = grenade
+            && !matches!(turn, Turn::Freed)
+            && let Some(to) = host.missiles.origin_of(id)
+        {
+            let damage = host
+                .weapons
+                .get(weapon as usize)
+                .map_or(0, |d| d.explosion_inner_damage);
+            let grenade_mod = host.defs.mod_index("MOD_GRENADE").unwrap_or(3);
+            self.vm.with_cx(|cx| {
+                crate::game::damage_trigger::sweep(
+                    host,
+                    cx,
+                    id,
+                    from,
+                    to,
+                    damage,
+                    grenade_mod,
+                    true,
+                )
+            });
+        }
+        // A water entry splash is `G_TempEntity`'d inside the move (12.1).
+        for te in host.missiles.take_splashes() {
+            self.vm.with_cx(|cx| host.add_temp_entity(cx, te));
+        }
+        match turn {
+            Turn::Flew => {
+                host.missiles.sync_origin(&mut host.ents, id);
+                host.link_shootable(id);
+                None
+            }
+            Turn::Exploded(x) => {
+                host.missiles.sync_origin(&mut host.ents, id);
+                if x.struck
+                    .and_then(|n| host.ents.handle(n))
+                    .is_some_and(|v| host.vehicles.live.contains_key(&v))
+                {
+                    host.missiles.struck_vehicle(id);
+                }
+                Some(PassStop::Blast(x))
+            }
+            Turn::Freed => {
+                host.free_entity(id);
+                None
+            }
+        }
     }
 }

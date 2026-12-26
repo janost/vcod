@@ -1960,6 +1960,30 @@ mod tests {
                 assert_eq!(hit(&mut host, cx), still, "notSolid {:?}", profile.game);
                 entity::solid(&mut host, cx, it, &[]).unwrap();
                 assert_eq!(hit(&mut host, cx), Some(id), "solid {:?}", profile.game);
+                // The trace before kept the model list: each change shows in the next one.
+                let origin = cx.intern_folded("origin");
+                for (y, met) in [(300.0, None), (0.0, Some(id))] {
+                    let at = Value::Vector([100.0, y, 0.0]);
+                    host.set_field(cx, id, origin, at).unwrap();
+                    assert_eq!(hit(&mut host, cx), met, "moved to {y}");
+                }
+                let nearer = host.ents.spawn(cx).unwrap();
+                for (name, v) in [
+                    ("classname", Value::String(cx.intern_exact("script_model"))),
+                    ("model", Value::String(cx.intern_exact("xmodel/test_wall"))),
+                    ("origin", Value::Vector([100.0, -5.0, 0.0])),
+                    ("angles", Value::Vector([0.0, 90.0, 0.0])),
+                ] {
+                    let field = cx.intern_folded(name);
+                    host.set_field(cx, nearer, field, v).unwrap();
+                }
+                assert_eq!(hit(&mut host, cx), Some(nearer), "spawned");
+                let classname = cx.intern_folded("classname");
+                let other = Value::String(cx.intern_exact("script_origin"));
+                host.set_field(cx, nearer, classname, other).unwrap();
+                assert_eq!(hit(&mut host, cx), Some(id), "classname changed");
+                host.free_entity(nearer);
+                assert_eq!(hit(&mut host, cx), Some(id), "freed");
             }
         });
 
@@ -1972,6 +1996,9 @@ mod tests {
         host.script_takedamage.insert(ids[0].0);
         let models = vm.with_cx(|cx| host.shot_models(cx));
         assert!(models[0].takes_damage);
+        crate::game::builtins::entity::unlink_and_free(&mut host, ids[0].0);
+        let models = vm.with_cx(|cx| host.shot_models(cx));
+        assert!(models.is_empty(), "deleted");
     }
 
     #[test]

@@ -164,7 +164,7 @@ impl ScriptRuntime {
         }
         let (loop_sound, stop) = loop_tick(rec, loop_index, self.host.frozen);
         let fired = shot.is_some();
-        if let Some(ent) = self.host.ents.get_mut(id) {
+        if let Some(ent) = self.host.ents.get_mut_quiet(id) {
             if fired {
                 ent.events.add(EV_FIRE_WEAPON_MG42, 0);
             }

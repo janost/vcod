@@ -818,6 +818,72 @@ mod tests {
         assert_eq!(rt.host.ents.get(id).unwrap().broadcast_time, stamp);
     }
 
+    /// `ObjectTable::edits`' readers rebuild their lists when it moves.
+    #[test]
+    fn a_tick_over_resting_entities_keeps_the_entity_lists() {
+        use crate::game::script::{CALLBACK_SETUP, ScriptRuntime};
+        use crate::game::turret::{AimRule, TurretStance, mount_sim};
+        let now = Instant::now();
+        let mut sv = Server::new(cfg(), now);
+        sv.set_protocol(&PROTOCOL_V6);
+        sv.load_world(World {
+            collision: test_world(&[]),
+            vis: vcod_common::bsp::Visibility::none(),
+            spawn: ([0.0, 0.0, 64.0], 0.0),
+            spawn_points: Vec::new(),
+            spawns: Vec::new(),
+            hazards: Vec::new(),
+            rubble: Vec::new(),
+            nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
+            prop_areas: None,
+        });
+        install_script(
+            &mut sv,
+            ScriptRuntime::for_test_at(
+                CALLBACK_SETUP,
+                "main() {}\n\
+                 CodeCallback_PlayerConnect() { self waittill(\"begin\"); \
+                   self.sessionstate = \"playing\"; \
+                   self spawn((0, 0, 8), (0, 0, 0)); }\n",
+            ),
+        );
+        begun(&mut sv, now);
+        let mut ms = 0;
+        let mut tick = |sv: &mut Server| {
+            sv.tick(now + Duration::from_millis(ms));
+            ms += 50;
+            sv.game.module.script.as_ref().unwrap().host.ents.edits()
+        };
+        for _ in 0..5 {
+            tick(&mut sv);
+        }
+        let rt = sv.game.module.script.as_mut().unwrap();
+        let level = rt.host.level_time_ms;
+        let item = rt.place_item("item_health", [200.0, 0.0, 1.0], 0);
+        let gun = rt.place_turret([40.0, 0.0, 0.0]);
+        let rec = rt.host.turrets.get_mut(&gun).unwrap();
+        (rec.owner, rec.busy) = (Some(0), 1);
+        let (at, still) = (glam::Vec3::new(0.0, 300.0, 1.0), glam::Vec3::ZERO);
+        rt.fire_grenade(0, 1, 0, at, still, still, 60_000, level);
+        let sim = sv.core.clients[0].as_mut().unwrap().sim.as_mut().unwrap();
+        mount_sim(sim, AimRule::V15, gun.0, TurretStance::Stand, [0.0; 3]);
+        for _ in 0..40 {
+            tick(&mut sv);
+        }
+        let before = tick(&mut sv);
+        assert_eq!(tick(&mut sv), before);
+        let rt = sv.game.module.script.as_mut().unwrap();
+        assert_eq!(rt.host.turrets[&gun].owner, Some(0), "manned");
+        assert_eq!(
+            rt.host.missiles.armed().count(),
+            1,
+            "the grenade lies there"
+        );
+        rt.host.free_entity(item);
+        assert_ne!(tick(&mut sv), before, "a freed item");
+    }
+
     #[test]
     fn a_client_in_the_world_receives_snapshots_and_flies_forward() {
         let now = Instant::now();

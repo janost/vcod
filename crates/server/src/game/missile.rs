@@ -1834,7 +1834,7 @@ impl Draws {
 fn set_script_origin(ents: &mut ObjectTable, id: EntId, origin: Vec3) {
     if let crate::game::fields::Route::Engine { slot, .. } =
         crate::game::fields::route_entity("origin")
-        && let Some(e) = ents.get_mut(id)
+        && let Some(e) = ents.get_mut_slot(id, slot)
     {
         e.engine[slot] = Value::Vector(origin.to_array());
     }
