@@ -1882,10 +1882,33 @@ pub(crate) mod tests {
         assert_eq!(v, Value::Int(191));
     }
 
+    /// The game differences are live (cod11-gsc-language.md 9.1.2).
     #[test]
-    fn short_circuit_does_not_evaluate_the_right_side() {
+    fn a_logical_op_skips_or_casts_its_right_side() {
         let (_, host) = run("main() { x = 0 && double(1); }");
         assert!(!host.called("double"));
+        for (profile, game, left, string) in [
+            (VmProfile::COD1, "1.1", 5, Some(1)),
+            (VmProfile::COD1_15, "1.5", 5, Some(1)),
+            (VmProfile::COD1_UO, "UO", 5, Some(1)),
+            (VmProfile::COD2, "CoD2", 5, None),
+            (VmProfile::COD4, "CoD4", 1, None),
+        ] {
+            for (expr, want) in [
+                ("1 && 5", Some(1)),
+                ("0 || 0.5", Some(1)),
+                ("1 && 0.0", Some(0)),
+                ("1 && (5 || 0)", Some(1)),
+                ("5 || 0", Some(left)),
+                ("(5 || 0) || 0", Some(left)),
+                ("0 || \"7\"", string),
+            ] {
+                let src = format!("main() {{ return {expr}; }}");
+                let mut vm = vm_from(&src, &profile);
+                let got = call(&mut vm, &mut TestHost::default(), vec![]).ok();
+                assert_eq!(got, want.map(Value::Int), "{expr} on {game}");
+            }
+        }
     }
 
     /// 1.5b reads a bracket on a struct as undefined, where the others fail
