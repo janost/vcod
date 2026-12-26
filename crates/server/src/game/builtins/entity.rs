@@ -5,7 +5,7 @@
 
 use crate::configstrings::CsRange;
 use crate::game::entity::{FIRST_HUD_ELEM, ThinkFn};
-use crate::game::host::{GameHost, LinkOp, SpawnMode, SpawnRequest};
+use crate::game::host::{GameHost, LinkOp, SimOp, SpawnMode, SpawnRequest};
 use crate::game::slot::ClientSlot;
 use crate::game::trigger::{PLAYER_MAXS, PLAYER_MINS};
 use crate::server::MAX_CLIENTS;
@@ -333,12 +333,6 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     if let Some(c4) = host.as_cod4_mut() {
         let state = crate::game::cod4::level::spawn_state(slot, moved, angles, mode);
         c4.clients[slot].spawned(angles, state);
-        // The level still runs a `setOrigin` from before the spawn, for its teleport bit.
-        for (_, op) in (host.client_sim_ops.iter_mut()).filter(|(s, _)| *s == slot) {
-            if let crate::game::host::SimOp::SetOrigin { origin } = op {
-                *origin = moved;
-            }
-        }
     }
     // `ClientSpawn` leaves `pm_type` 0, so the next spawn's `positionWouldTelefrag` in this frame
     // sees the body.
@@ -361,12 +355,18 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     // model doc, "The spawn's memset and the weapon op queue").
     host.weapon_op(slot, crate::game::host::WeaponOp::TakeAll);
     host.clients[slot].life = Default::default();
-    // The memset takes what the scripts queued for the old playerstate: CoD2's every op, 1.5's and
-    // UO's `disableWeapon`.
+    // The memset takes what the scripts queued for the old playerstate. CoD1's and CoD4's level
+    // still runs a `setOrigin`, for its teleport bit.
     let cod2 = host.as_cod2().is_some();
-    (host.client_sim_ops).retain(|(s, op)| {
-        *s != slot || !(cod2 || matches!(op, crate::game::host::SimOp::WeaponDisabled(_)))
+    (host.client_sim_ops).retain_mut(|(s, op)| match op {
+        _ if *s != slot => true,
+        SimOp::SetOrigin { origin } if !cod2 => {
+            *origin = moved;
+            true
+        }
+        _ => false,
     });
+    host.client_link_ops.retain(|(s, _)| *s != slot);
     // `ClientSpawn` never writes `ent->health` (combat doc 5.6): the entity keeps what it held
     // until the gametype writes it. `player_die` is the `die` pointer again (0x42753).
     let v = &mut host.clients[slot].vitals;

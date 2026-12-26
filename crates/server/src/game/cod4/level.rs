@@ -1130,17 +1130,18 @@ impl Cod4Level {
         self.rt.run_frame(now_ms);
         _p = crate::tick_profile::phase("frame/script ops");
         self.apply_turret_releases();
-        self.apply_set_origins();
-        self.apply_link_ops();
-        self.per_frame_notifies();
-        for id in std::mem::take(&mut self.rt.host.cod4_mut().free_next) {
-            self.rt.host.free_entity(id);
-        }
         // The script's `finishPlayerDamage`s and `suicide`s wrote their
         // victims' playerstates inside the call, ahead of any `spawn` after.
         self.apply_damage_ops();
         for s in std::mem::take(&mut self.rt.host.client_spawns) {
             self.client_spawn(s.slot, s.origin, [0.0, s.yaw_deg, 0.0], s.mode);
+        }
+        // What the spawn's memset takes of these the builtin has dropped.
+        self.apply_set_origins();
+        self.apply_link_ops();
+        self.per_frame_notifies();
+        for id in std::mem::take(&mut self.rt.host.cod4_mut().free_next) {
+            self.rt.host.free_entity(id);
         }
         self.sync_defs();
         _p = crate::tick_profile::phase("frame/entities");

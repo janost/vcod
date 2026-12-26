@@ -270,11 +270,16 @@ impl ScriptRuntime {
     /// Whether [`Self::take_ops_of`] would hand anything back for `slot`.
     pub fn has_ops_of(&self, slot: usize) -> bool {
         self.host.client_weapon_ops.iter().any(|(s, _)| *s == slot)
-            || self.host.client_sim_ops.iter().any(|(s, _)| *s == slot)
+            || !self.spawn_pending(slot) && self.host.client_sim_ops.iter().any(|(s, _)| *s == slot)
+    }
+
+    fn spawn_pending(&self, slot: usize) -> bool {
+        self.host.client_spawns.iter().any(|s| s.slot == slot)
     }
 
     /// `slot`'s share of the weapon and sim ops, for what the move pass
-    /// lands before the client's next cmd; every other client's stay queued.
+    /// lands before the client's next cmd; every other client's stay queued,
+    /// and his sim ops behind a spawn that lands in the frame.
     pub fn take_ops_of(
         &mut self,
         slot: usize,
@@ -289,10 +294,12 @@ impl ScriptRuntime {
             *all = rest;
             mine.into_iter().map(|(_, op)| op).collect()
         }
-        (
-            split(&mut self.host.client_weapon_ops, slot),
-            split(&mut self.host.client_sim_ops, slot),
-        )
+        let sim_ops = if self.spawn_pending(slot) {
+            Vec::new()
+        } else {
+            split(&mut self.host.client_sim_ops, slot)
+        };
+        (split(&mut self.host.client_weapon_ops, slot), sim_ops)
     }
 
     /// Reads a field off an entity through the same routing script uses,

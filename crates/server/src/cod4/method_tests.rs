@@ -183,6 +183,16 @@ fn held_down(t: &mut Two) -> i32 {
     frozen(t) | disabled(t) | flash | word(t, ps!("shellshockDuration"))
 }
 
+/// Height over `level.at` * 10000 + yaw * 10 + `pm_type`.
+fn stands(t: &mut Two) -> i32 {
+    let vcod_gsc::Value::Vector(at) = t.level.rt.level_field("at") else {
+        return -1;
+    };
+    let ps = t.level.pm_state(0).unwrap();
+    let up = (ps.origin.z - at[2]).round() as i32;
+    up * 10_000 + ps.view_angles[1].round() as i32 * 10 + word(t, ps!("pm_type"))
+}
+
 const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
 
 /// How far the view stands off the prone body ([`off_body`]).
@@ -304,6 +314,14 @@ const ROWS: &[Row<Two>] = rows! {
     setplayerangles [button::PRONE]:
         "self setPlayerAngles((60, self.angles[1] + 180, 0)); level.view = self getPlayerAngles();"
         => prone_view, Is(85_045);
+    // What goes ahead of a spawn ends with the old life, what follows acts on the new one.
+    spawn: "level.at = self.origin; level.hold = spawn(\"script_origin\", level.at); \
+         self setPlayerAngles((0, 40, 0)); self setOrigin(level.at + (0, 0, 90)); \
+         self linkTo(level.hold); self spawn(level.at, (0, 60, 0));" => stands, Is(600);
+    spawn: "self spawn(level.at, (0, 60, 0)); self setPlayerAngles((0, 123, 0)); \
+         self setOrigin(level.at + (0, 0, 90)); self linkTo(level.hold);" => stands, Is(911_231);
+    unlink: "self unlink(); level.hold delete();"
+        => |t| word(t, ps!("pm_type")), Is(pm_type::NORMAL);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"
