@@ -250,7 +250,7 @@ impl Survey {
                 any += 1;
             }
         }
-        (n > 0).then(|| [any as f32 / n as f32, body as f32 / n as f32])
+        (n > 0).then_some([any as f32 / n as f32, body as f32 / n as f32])
     }
 }
 

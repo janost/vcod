@@ -27,7 +27,7 @@ env:
   CARGO_TERM_COLOR: always
   # Pinned so a new stable's clippy cannot turn master red by itself; bump it
   # on purpose, together with macos.yml's, nightly.yml's and nightly-build.yml's.
-  RUST_TOOLCHAIN: "1.100.0"
+  RUST_TOOLCHAIN: "1.101.0"
 
 # Each timeout is about four times a warm-cache run (check 12 min, the
 # Windows suite 24), so a hung test does not hold a runner for the six-hour

@@ -414,9 +414,7 @@ pub trait Weapons {
 
 impl Weapons for Vec<Option<WeaponParams>> {
     fn get(&self, index: u8) -> Option<&WeaponParams> {
-        self.as_slice()
-            .get(usize::from(index))
-            .and_then(Option::as_ref)
+        self[..].get(usize::from(index)).and_then(Option::as_ref)
     }
 
     fn count(&self) -> usize {

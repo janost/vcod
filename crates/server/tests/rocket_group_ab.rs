@@ -257,7 +257,7 @@ fn splash(origin: Vec3, blast: Vec3) -> Option<i32> {
     let sum = (f64::from(d.x) * f64::from(d.x) + f64::from(d.y) * f64::from(d.y))
         + f64::from(d.z) * f64::from(d.z);
     let dist = f64::from(sum.sqrt() as f32);
-    (dist < RADIUS).then(|| (OUTER + (1.0 - dist / RADIUS) * (INNER - OUTER)) as f32 as i32)
+    (dist < RADIUS).then_some((OUTER + (1.0 - dist / RADIUS) * (INNER - OUTER)) as f32 as i32)
 }
 
 fn near(a: [f32; 3], b: Vec3) -> bool {

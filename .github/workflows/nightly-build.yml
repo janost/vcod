@@ -20,7 +20,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   # ci.yml's toolchain; bump both together.
-  RUST_TOOLCHAIN: "1.100.0"
+  RUST_TOOLCHAIN: "1.101.0"
 
 jobs:
   build:
