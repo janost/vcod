@@ -1025,7 +1025,8 @@ fn mp_toujane_ambient_fx_match_retail() {
     assert_eq!(looped_fx(&bases(rgs)), want);
 }
 
-/// cod2-protocol.md 16.5: active and sending nothing, ping 999 in `status`.
+/// cod2-protocol.md 16.5: active and sending nothing, ping 999 in `status`. `start` has `level` as
+/// `self` (cod11-gsc-language.md 9.1.2).
 #[test]
 fn a_cod2_test_client_joins_and_thinks_on_random_cmds() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1038,7 +1039,7 @@ fn a_cod2_test_client_joins_and_thinks_on_random_cmds() {
          level.callbackStartGameType = ::start; \
          level.callbackPlayerConnect = ::connect; \
          level.callbackPlayerDisconnect = ::nop; }\n\
-         start() { level thread add(); }\n\
+         start() { self thread add(); }\n\
          add() { wait 4; level.bot = addTestClient(); \
          level.botnum = level.bot getEntityNumber(); }\n\
          connect() { iprintln(\"c15\"); self.sessionstate = \"spectator\"; \

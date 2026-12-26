@@ -33,13 +33,15 @@ impl ScriptSource for ProbeSource {
     }
 }
 
-/// Only what a probe calls: `logPrint` collects, `isDefined` answers,
-/// `spawnStruct` makes a struct.
+/// Only what a probe calls: `logPrint` collects, `isDefined` answers, `spawnStruct` makes a struct,
+/// `spawn` an entity until `delete`.
 #[derive(Default)]
 struct ProbeHost {
     lines: Vec<String>,
     /// What `getCvarInt` answers.
     cvar: i32,
+    /// The one entity `spawn` hands out is freed.
+    deleted: bool,
 }
 
 impl Host for ProbeHost {
@@ -60,10 +62,17 @@ impl Host for ProbeHost {
                 Ok(Value::Undefined)
             }
             "getcvarint" => Ok(Value::Int(self.cvar)),
+            "spawn" => Ok(Value::Entity(EntId(1, 0))),
+            "delete" => {
+                self.deleted = true;
+                Ok(Value::Undefined)
+            }
             "spawnstruct" => Ok(Value::Struct(cx.new_struct())),
-            "isdefined" => Ok(Value::Int(
-                !matches!(args.first(), None | Some(Value::Undefined)) as i32,
-            )),
+            "isdefined" => Ok(Value::Int(match args.first() {
+                None | Some(Value::Undefined) => 0,
+                Some(Value::Entity(e)) => self.is_live(*e) as i32,
+                Some(_) => 1,
+            })),
             _ => Err(ErrorKind::MissingBuiltin(name)),
         }
     }
@@ -74,6 +83,10 @@ impl Host for ProbeHost {
 
     fn set_field(&mut self, _cx: &mut Cx, _e: EntId, _f: Atom, _v: Value) -> Result<(), ErrorKind> {
         Ok(())
+    }
+
+    fn is_live(&self, _e: EntId) -> bool {
+        !self.deleted
     }
 
     fn roots(&self, _out: &mut Vec<Value>) {}
@@ -527,6 +540,31 @@ impl log::Log for Warnings {
     fn flush(&self) {}
 }
 
+/// `CodeCallback_StartGameType` under the gametype `name`, its `getCvarInt`s answered `case`, over
+/// `frames` of 50 ms.
+fn run_case(
+    name: &str,
+    profile: &VmProfile,
+    recover: bool,
+    case: i32,
+    frames: i32,
+) -> (Vm, ProbeHost) {
+    let (mut vm, main) = install(name, profile).unwrap();
+    vm.set_recover_errors(recover);
+    let mut host = ProbeHost {
+        cvar: case,
+        ..Default::default()
+    };
+    let level = Some(vm.level());
+    vm.start_thread(&mut host, main, level, Vec::new());
+    let start = vm.func_ref(CALLBACK_SETUP, "CodeCallback_StartGameType");
+    vm.start_thread(&mut host, start, level, Vec::new());
+    for frame in 1..=frames {
+        vm.run_frame(&mut host, frame * 50);
+    }
+    (vm, host)
+}
+
 /// Retail's console block for each error of `probe_errtext`. vcod's caret sits elsewhere in the
 /// cases of `other_column` (cod11-gsc-language.md 9.1.1), and only 1.1d's messages are vcod's.
 #[test]
@@ -534,42 +572,28 @@ fn a_runtime_error_prints_retails_position_and_callers() {
     let captures = include_str!("fixtures/semantics/client-probes/errtext-captures.txt");
     log::set_logger(&Warnings).unwrap();
     log::set_max_level(log::LevelFilter::Warn);
-    let other_column = |case| matches!(case, 20..=22 | 25..=27 | 38 | 46);
+    let other_column = |case| matches!(case, 11 | 20..=22 | 25..=27 | 38 | 46);
     let mut wrong = Vec::new();
     for section in captures.split("\n## ").skip(1) {
         let (head, want) = section.split_once('\n').unwrap();
         let (game, case) = head.split_once(' ').unwrap();
         let case: i32 = case.parse().unwrap();
-        // Builtins the host here lacks, a receiver vcod takes as none, CoD2's own cast, and 1.1d's
-        // order of a wait inside a call.
-        if matches!(
-            (game, case),
-            (_, 11 | 13 | 14 | 45) | ("cod2", 19) | ("1.1", 28 | 29)
-        ) {
+        // Builtins the host here lacks, CoD2's own cast, and 1.1d's order of a wait inside a call.
+        if matches!((game, case), (_, 13 | 14) | ("cod2", 19) | ("1.1", 28 | 29)) {
             continue;
         }
         let profile = match game {
             "1.1" => &VmProfile::COD1,
             _ => &VmProfile::COD2,
         };
-        let (mut vm, main) = install("client-probes/probe_errtext", profile).unwrap();
-        let mut host = ProbeHost {
-            cvar: case,
-            ..Default::default()
-        };
         WARNINGS.take();
-        vm.start_thread(&mut host, main, Some(vm.level()), Vec::new());
-        let start = vm.func_ref(CALLBACK_SETUP, "CodeCallback_StartGameType");
-        vm.start_thread(&mut host, start, None, Vec::new());
-        for frame in 1..=20 {
-            vm.run_frame(&mut host, frame * 50);
-        }
+        run_case("client-probes/probe_errtext", profile, false, case, 20);
         let warnings = WARNINGS.take();
         let got = warnings.first().and_then(|w| w.split_once('\n'));
         let got = got.map_or("no error", |(_, block)| block);
         let shown = |text: &str| -> Vec<String> {
             let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-            if (game != "1.1" || case == 42)
+            if game != "1.1"
                 && let Some(l) = lines.get_mut(1)
             {
                 *l = l[l.find(": (file").unwrap_or(0)..].to_string();
@@ -581,6 +605,74 @@ fn a_runtime_error_prints_retails_position_and_callers() {
         };
         if shown(got) != shown(want) {
             wrong.push(format!("{game} case {case}\n{got}\nretail:\n{want}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Each case of `probe_undef_ops` on each game, below `developer 1` and at it: what the op leaves,
+/// whether the function it calls runs, whether the thread goes on (cod11-gsc-language.md 9.1.2).
+#[test]
+fn an_op_on_undefined_leaves_what_retail_leaves() {
+    let captures = include_str!("fixtures/semantics/client-probes/undef-captures.txt");
+    let sections: BTreeMap<&str, BTreeMap<i32, &str>> = captures
+        .split("\n## ")
+        .skip(1)
+        .map(|section| {
+            let (head, cases) = section.trim_end().split_once('\n').unwrap();
+            let case = |line: &'static str| {
+                let (n, want) = line.split_once(": ").unwrap();
+                (n.parse().unwrap(), want)
+            };
+            (head, cases.lines().map(case).collect())
+        })
+        .collect();
+    let mut wrong = Vec::new();
+    for (game, profile) in [
+        ("1.1", &VmProfile::COD1),
+        ("1.5", &VmProfile::COD1_15),
+        ("UO", &VmProfile::COD1_UO),
+        ("CoD2", &VmProfile::COD2),
+        ("CoD4", &VmProfile::COD4),
+    ] {
+        for developer in ["0", "1"] {
+            let mut cases = sections[format!("1.1 developer {developer}").as_str()].clone();
+            cases.extend(&sections[format!("{game} developer {developer}").as_str()]);
+            assert_eq!(cases.len(), 74);
+            for (n, want) in cases {
+                // Known: an element a failed `++` makes or not, an array as `self`, the right side
+                // of `&&` and `||` kept as it is, 1.5b's `while`.
+                if matches!(
+                    (game, n),
+                    (_, 19 | 26 | 27) | ("CoD2" | "CoD4", 9 | 10) | ("1.5", 28)
+                ) {
+                    continue;
+                }
+                let name = "client-probes/probe_undef_ops";
+                let (vm, host) = run_case(name, profile, developer == "0", n, 60);
+                let error = vm.aborts().first().map(|e| e.kind.to_string());
+                let first = format!("PROBE {n}");
+                let got: Vec<&str> = host
+                    .lines
+                    .iter()
+                    .filter(|l| **l != first && *l != "PROBE undef_ops_done")
+                    .map(|l| &l["PROBE ".len()..])
+                    .collect();
+                let ok = if let Some(text) = want.strip_prefix("error: ") {
+                    // vcod has 1.1d's texts, and one for a `wait` on any type.
+                    let same = matches!(game, "1.1" | "UO") && n != 64;
+                    got.is_empty() && error.as_ref().is_some_and(|e| !same || e == text)
+                } else if want.ends_with(" is gone") {
+                    error.is_some()
+                } else {
+                    got.join(", ") == want && (developer == "0" || error.is_none())
+                };
+                if !ok {
+                    wrong.push(format!(
+                        "{game} developer {developer} case {n}: {got:?} {error:?}, retail {want}"
+                    ));
+                }
+            }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

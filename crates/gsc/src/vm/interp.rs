@@ -568,13 +568,31 @@ fn zero_spelled(text: &str) -> bool {
 pub(crate) const DEAD_OBJECT: ErrorKind = ErrorKind::BadType("dead entity is not an object");
 pub(crate) const DEAD_ENTITY: ErrorKind = ErrorKind::BadType("dead entity is not an entity");
 
-/// An entity or a struct; any other receiver leaves the callee's `self` unbound.
+/// An entity or a struct: what a script calls a function on.
 fn as_target(v: Value) -> Option<Target> {
     match v {
         Value::Entity(e) => Some(Target::Entity(e)),
         Value::Struct(s) => Some(Target::Struct(s)),
         _ => None,
     }
+}
+
+/// Whether an error of this op leaves 1.5b running
+/// ([`VmProfile::errors_return`](super::VmProfile)); the others end the server or corrupt the
+/// thread there.
+fn error_returns(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::LoadField(_)
+            | Op::StoreField(_)
+            | Op::LoadIndex
+            | Op::StoreIndex
+            | Op::ClearIndex
+            | Op::EnsureArrayLocal(_)
+            | Op::EnsureArrayField(_)
+            | Op::MakeVector
+            | Op::Wait
+    )
 }
 
 fn target_to_value(t: Target) -> Value {
@@ -636,33 +654,57 @@ impl Vm {
         // without one, and a nested spawn's step leaves this one's alone.
         let outer = std::mem::replace(&mut self.switch_key, Value::Undefined);
         let r = loop {
-            match self.step_ops(host, frames, remaining, thread_id, notifies) {
-                Err(e) if self.recover_errors && e.kind.recoverable() => {
-                    // Retail below `developer 1` (`Scr_Init`'s flag, coduo_lnxded 0x80aa818) runs
-                    // on past it (cod11-gsc-language.md, "Runtime errors below developer 1").
-                    let (f, below) = frames.split_last_mut().expect("an error leaves its frame");
-                    self.record_error(e, true, below);
-                    let at = (f.ip as usize).saturating_sub(1);
-                    let (pops, pushes) = crate::bytecode::stack_effect(&f.func_rc.code[at]);
-                    // The failed op's depth on entry, which every path to it
-                    // agrees on (`bytecode::Prepared::depths`).
-                    let base = f.func_rc.prepared.depths.get(at).copied().unwrap_or(f.sp);
-                    f.sp = f.sp.min((base as i32 - pops).max(0) as u32);
-                    match f.func_rc.code[at] {
-                        // 1.1d and UO go on past the switch.
-                        Op::SwitchKey(end)
-                            if self.rules.switch_other == SwitchOther::ErrorSkips =>
-                        {
-                            f.ip = end;
-                        }
-                        _ => {
-                            for _ in 0..pushes {
-                                f.push(Value::Undefined);
-                            }
-                        }
-                    }
-                }
+            let e = match self.step_ops(host, frames, remaining, thread_id, notifies) {
+                Err(e) if e.kind.recoverable() => e,
                 r => break r,
+            };
+            let (f, below) = frames.split_last_mut().expect("an error leaves its frame");
+            let at = (f.ip as usize).saturating_sub(1);
+            let op = &f.func_rc.code[at];
+            let returned = self.rules.errors_return && error_returns(op);
+            if !returned {
+                if !self.recover_errors {
+                    break Err(e);
+                }
+                // Retail below `developer 1` (`Scr_Init`'s flag, coduo_lnxded 0x80aa818) runs
+                // on past it (cod11-gsc-language.md, "Runtime errors below developer 1").
+                self.record_error(e, true, below);
+            }
+            let (pops, pushes) = crate::bytecode::stack_effect(op);
+            // The failed op's depth on entry, which every path to it
+            // agrees on (`bytecode::Prepared::depths`).
+            let base = f.func_rc.prepared.depths.get(at).copied().unwrap_or(f.sp);
+            f.sp = f.sp.min((base as i32 - pops).max(0) as u32);
+            let operand = |i: usize| f.stack[f.sp as usize + i];
+            let value = match *op {
+                // 1.1d and UO go on past the switch.
+                Op::SwitchKey(end) if self.rules.switch_other == SwitchOther::ErrorSkips => {
+                    f.ip = end;
+                    continue;
+                }
+                // A `++` on what is no int leaves it as it was.
+                Op::Inc | Op::Dec => operand(0),
+                // 1.5b's bracket read leaves the key where the element goes.
+                Op::LoadIndex
+                    if returned
+                        && !matches!(
+                            operand(0),
+                            Value::Array(_)
+                                | Value::String(_)
+                                | Value::Vector(_)
+                                | Value::Struct(_)
+                                | Value::Entity(_)
+                        ) =>
+                {
+                    operand(1)
+                }
+                Op::MakeVector if returned => {
+                    Value::Vector([0, 1, 2].map(|i| to_f32(operand(i)).unwrap_or(0.0)))
+                }
+                _ => Value::Undefined,
+            };
+            for _ in 0..pushes {
+                f.push(value);
             }
         };
         self.switch_key = outer;
@@ -976,10 +1018,10 @@ impl Vm {
             #[cfg(test)]
             let dbg_left = left;
 
-            // A call of `target` with the stack's top `argc` values, the receiver
-            // under them; without one the callee inherits `self` (`probe_self`).
+            // A call of `target` with the stack's top `argc` values, the receiver under them. Without
+            // one (`probe_self`), or without a live object on 1.5, the callee inherits `self`.
             macro_rules! call {
-                ($target:expr, $argc:expr, $has_recv:expr, $threaded:expr) => {{
+                ($target:expr, $argc:expr, $has_recv:expr, $threaded:expr, $errors_return:expr) => {{
                     let target = $target;
                     let Some(callee) = self.functions.get(&target).cloned() else {
                         fail!(self.no_such_function("no such function", target));
@@ -988,7 +1030,18 @@ impl Vm {
                     let args = &stack[base..sp];
                     sp = base - usize::from($has_recv);
                     let recv = if $has_recv {
-                        as_target(stack[sp])
+                        let obj = stack[sp];
+                        let loose = self.rules.loose_receivers;
+                        let target = as_target(obj);
+                        let dead = matches!(target,
+                            Some(Target::Entity(e)) if !loose && !host.is_live(e));
+                        match target {
+                            Some(_) if !dead => target,
+                            _ if $errors_return => self_recv,
+                            _ if dead => fail!(DEAD_OBJECT),
+                            _ if loose && matches!(obj, Value::Array(_)) => None,
+                            _ => fail!(is_not(obj.object_name(), "an object")),
+                        }
                     } else {
                         self_recv
                     };
@@ -1096,11 +1149,6 @@ impl Vm {
                                 fail!(index_out_of_range("string", i));
                             };
                             Value::String(self.interner.intern_exact(&c.to_string()))
-                        }
-                        // A bracket read on `level`, `self` or `anim` fails here on 1.1d and UO;
-                        // 1.5b reads undefined (`probe_level_bracket_read`).
-                        Value::Struct(_) if self.rules.struct_index_reads_undefined => {
-                            Value::Undefined
                         }
                         Value::Struct(_) | Value::Entity(_) => {
                             fail!(is_not(obj.object_name(), "an array"))
@@ -1231,7 +1279,10 @@ impl Vm {
                     argc,
                     has_recv,
                     threaded,
-                } => call!(target, argc, has_recv, threaded),
+                } => {
+                    let errors_return = self.rules.errors_return && !threaded;
+                    call!(target, argc, has_recv, threaded, errors_return)
+                }
                 Op::CallBuiltin {
                     name,
                     argc,
@@ -1287,7 +1338,7 @@ impl Vm {
                     let Value::Function(target) = ptr else {
                         fail!(is_not(ptr.type_name(), "a function pointer"));
                     };
-                    call!(target, argc, has_recv, threaded)
+                    call!(target, argc, has_recv, threaded, false)
                 }
                 // Two numbers inline, as `eval_*` answers them; any other
                 // pair through `eval_*`.
@@ -1310,6 +1361,19 @@ impl Vm {
                         _ => tri!(eval_sub(a, b)),
                     };
                     push!(v);
+                }
+                Op::Inc | Op::Dec => {
+                    sp -= 1;
+                    let v = stack[sp - 1];
+                    let up = matches!(op, Op::Inc);
+                    let Value::Int(i) = v else {
+                        fail!(ErrorKind::Custom(format!(
+                            "{0} must be applied to an int (applied to {1})",
+                            if up { "++" } else { "--" },
+                            v.type_name()
+                        )));
+                    };
+                    stack[sp - 1] = Value::Int(i.wrapping_add(if up { 1 } else { -1 }));
                 }
                 Op::Mul => {
                     let b = pop!();

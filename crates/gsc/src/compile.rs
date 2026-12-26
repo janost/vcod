@@ -949,6 +949,8 @@ fn bin_op(op: BinOp) -> Op {
     match op {
         BinOp::Add => Op::Add,
         BinOp::Sub => Op::Sub,
+        BinOp::Inc => Op::Inc,
+        BinOp::Dec => Op::Dec,
         BinOp::Mul => Op::Mul,
         BinOp::Div => Op::Div,
         BinOp::Mod => Op::Mod,
