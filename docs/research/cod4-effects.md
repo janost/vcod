@@ -980,9 +980,22 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   `fWeaponPosFrac == 1.0` (`fld1; fcomp [ps+0xf4]`, 0x456695); the two
   ends come from the call at 0x4566bb and the eye from the one at
   0x4566cc. VERIFIED (the code). That the float is last frame's
-  `aimSpreadScale` (`cg.lastFrame`), the callees
-  `BG_GetSpreadForWeapon` and `CG_GetPlayerViewOrigin`, and the hip
+  `aimSpreadScale` (`cg.lastFrame`), the callee
+  `BG_GetSpreadForWeapon`, and the hip
   direction off the drawn view (`gunPitch`, `gunYaw`) are INFERRED.
+- The eye (0x456580) is no drawn one: off a turret it is
+  `BG_GetPlayerViewOrigin` (0x40d250, the server's 0x805399c) at `cg.time`
+  on the playerstate handed in, which for `EV_FIRE_WEAPON` and its last shot
+  is `cg.predictedPlayerState` (0x794474, pushed at 0x436716). VERIFIED (the
+  code). That has run every cmd of the frame, so with a cmd a frame the
+  round starts where the firing cmd's `Pmove` ended, as the server's does,
+  without the step, correction and landing eases of the view. INFERRED (the
+  order in cod4-client-view.md 5.4). vcod takes the eye after the firing
+  cmd's step (`cod4_predict::ShotAim`): strafing, every round of
+  `cod4_live_rounds_stop_on_the_bot_where_the_server_bleeds`, sighted and
+  hurt too, starts on the server's point to the bit; from the eye before
+  the step they lay 1 (sighted) to 2.4 units (hip) off. VERIFIED (the
+  tests).
 - The amount is `(max - adsSpread) * scale + adsSpread` in the sight,
   else `(max - min) * scale + min` (0x456b6f..0x456b81 and
   0x45682d..0x456842). A spread weapon (`weapClass` 3, 0x456bca) fires

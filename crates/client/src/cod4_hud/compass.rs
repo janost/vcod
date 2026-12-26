@@ -152,10 +152,7 @@ impl Cod4Hud {
 impl Cod4Hud {
     /// configstring 822, the north yaw in degrees (0 when unset).
     pub(super) fn north_yaw(&self, s: &Cod4Session) -> f32 {
-        self.configstring(s, h::CS_NORTH_YAW)
-            .trim()
-            .parse()
-            .unwrap_or(0.0)
+        vcod_common::text::cvar_float(&self.configstring(s, h::CS_NORTH_YAW))
     }
 
     /// Configstring 823, `compass_map_<map> x0 y0 x1 y1` (cod4-hud.md 6). A corner that does not
@@ -596,7 +593,7 @@ mod tests {
     fn walk_capture_pings_the_teammate_on_the_compass() {
         let (mut frames, mut pinged, mut others) = (0, 0, 0);
         let mut tex = false;
-        let (hud, _) = replay("play-1.7-walk.txt", |hud, s, now| {
+        let (mut hud, s) = replay("play-1.7-walk.txt", |hud, s, now| {
             let (Some(Some(l)), Some(scene)) = (&hud.loaded, s.scene()) else {
                 return;
             };
@@ -636,5 +633,9 @@ mod tests {
         assert!(pinged > frames / 2, "{pinged} of {frames}");
         assert_eq!(others, 0);
         assert!(tex, "the ping's image draws");
+        for (cs, yaw) in [("90", 90.0), ("nan", 0.0)] {
+            hud.cs.insert(h::CS_NORTH_YAW, cs.into());
+            assert_eq!(hud.north_yaw(&s), yaw, "a north yaw of {cs}");
+        }
     }
 }

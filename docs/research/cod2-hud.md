@@ -30,6 +30,19 @@ A value hudelem (type 2) prints its float at `+0x70` through `va("%g")`:
 same switch call 0x4dcc20 and 0x4dcca0. VERIFIED (the instructions and the
 strings). vcod: `cod2_hud::elem_body`, `hud::hudelem::format_g`.
 
+Three types print a name, by the same switch (0x4dd61f, table 0x4dd8ac).
+VERIFIED (the instructions). vcod-server writes all three
+(`builtins::hud`).
+
+- 3 (`setPlayerNameString`, lnxded 0x8103ea2): `value`, rounded, is a client
+  0..63, and the text his name (0x4dd632). An argument that is no client only
+  prints a line on the server.
+- 4 (`setMapNameString`, 0x8103fa4): configstring 19 as it stands (0x4dd671;
+  0x96dda8 is word 19 of the offsets at 0x96dd5c). The method writes the map
+  name there when `SV_MapExists` finds it, else prints a line.
+- 5 (`setGameTypeString`, 0x8103f14): configstring 20 (0x4dd685), written when
+  `Scr_GetGameTypeNameForScript` knows the gametype. `value` is 20.
+
 A timer's ms come from 0x4dcbb0, which switches on the type less 7 (table
 0x4dcbfc): 7 (`setTimer`) is `time - now + 999`, 9 (`setTenthsTimer`) `time -
 now + 99`, 11 (the down clock) `time - now`, and 8, 10 and 12 `now - time`,

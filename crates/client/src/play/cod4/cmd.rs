@@ -18,7 +18,7 @@ use super::{
     weapon_list,
 };
 use crate::console::shell::Effect;
-use crate::play::cod4_input::{Cod4Input, weapon_keys_live};
+use crate::play::cod4_input::{Cod4Input, primary_cycle, weapon_keys_live};
 use crate::play::cod4_predict;
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
 
@@ -376,7 +376,8 @@ impl Cod4Session {
             return true;
         }
         let primaries = self.held_primaries();
-        self.input.effect(effect, &primaries)
+        let defs = self.level_defs.as_ref().map_or(&[][..], |(_, d)| d);
+        self.input.effect(effect, &primaries, defs)
     }
 
     /// The gates of `weapnext` (0x4573f0), `weapprev` (0x4574b0) and their cycle (0x4576e2).
@@ -398,18 +399,20 @@ impl Cod4Session {
             return;
         };
         let primaries = self.held_primaries();
-        if let Some(w) = out_of_ammo_pick(defs, d, self.input.weapons().0, &primaries) {
+        let (selected, last) = (self.input.weapons().0, self.input.last_primary);
+        if let Some(w) = out_of_ammo_pick(defs, d, selected, last, &primaries) {
             self.input.select(w);
         }
     }
 }
 
-/// An alt mode goes back to its base gun when that has ammo, else the primary cycle (0x4576d0)
-/// picks the next held primary with ammo; an alt mode whose gun is gone picks nothing (0x457510).
+/// The cycle (0x4576d0) to a weapon with ammo, from an alt mode in the hand whatever is selected
+/// (0x457510).
 pub(super) fn out_of_ammo_pick(
     defs: &[WeaponDef],
     d: &Dry,
     selected: u8,
+    last_primary: u8,
     primaries: &[u8],
 ) -> Option<u8> {
     if d.pm_type >= pm::pm_type::DEAD {
@@ -419,26 +422,17 @@ pub(super) fn out_of_ammo_pick(
     if def.cancel_auto_holster_when_empty {
         return None;
     }
-    if def.inventory_type == INVENTORY_ALT_MODE {
-        // The primary cycle on an alt mode selects its gun as well.
-        let alt = def.alt_weapon as u8;
-        return Some(match crate::play::cod4_input::holds(d.held, alt) {
-            true => alt,
-            false => 0,
-        });
-    }
-    let has_ammo = |w: u8| {
+    let from = match def.inventory_type {
+        INVENTORY_ALT_MODE => d.weapon as u8,
+        _ => selected,
+    };
+    primary_cycle(defs, primaries, from, last_primary, true, |w| {
         defs.get(usize::from(w)).is_some_and(|x| {
             d.ammoclip.get(x.clip_index).copied().unwrap_or(0)
                 + d.ammo.get(x.ammo_index).copied().unwrap_or(0)
                 > 0
         })
-    };
-    primaries
-        .iter()
-        .copied()
-        .filter(|&w| w != selected && has_ammo(w))
-        .min_by_key(|&w| (w < selected, w))
+    })
 }
 
 /// `locationSelectionInfo` of the level's newest snapshot, 0 without one.

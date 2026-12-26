@@ -11,8 +11,8 @@ use winit::keyboard::KeyCode;
 use super::input::exec_key;
 use super::script::{Trigger, refusal, unsupported};
 use super::{
-    UIMENU_INGAME, UIMENU_MAIN, UIMENU_NONE, UIMENU_SCRIPT_POPUP, UIMENU_WM_QUICKMESSAGE, Ui,
-    UiEffect,
+    UIMENU_INGAME, UIMENU_MAIN, UIMENU_NONE, UIMENU_QUICKMAP, UIMENU_SCRIPT_POPUP,
+    UIMENU_WM_QUICKMESSAGE, Ui, UiEffect,
 };
 use crate::console::shell::Shell;
 
@@ -217,11 +217,29 @@ impl Ui {
     /// `quickmessage` is loaded (after a `ui_load`): the menus still close and
     /// nothing opens.
     pub fn open_quick_message(&mut self, shell: &Shell, out: &mut Vec<UiEffect>) -> bool {
-        self.active_type = UIMENU_WM_QUICKMESSAGE;
+        let name = crate::play::join::QUICK_MESSAGE_MENU;
+        self.open_in_corner(UIMENU_WM_QUICKMESSAGE, name, shell, out)
+    }
+
+    /// `UI_SetActiveMenu` 12 (uo ui 0x40010142), UO's `mp_quickmap`: the menu `map` names, the
+    /// main menu when there is none.
+    pub fn open_quick_map(&mut self, map: Option<&str>, shell: &Shell, out: &mut Vec<UiEffect>) {
+        if !map.is_some_and(|m| self.open_in_corner(UIMENU_QUICKMAP, m, shell, out)) {
+            self.open_ingame(shell, out);
+        }
+    }
+
+    fn open_in_corner(
+        &mut self,
+        menu_type: i32,
+        name: &str,
+        shell: &Shell,
+        out: &mut Vec<UiEffect>,
+    ) -> bool {
+        self.active_type = menu_type;
         self.cursor = [639.0, 479.0];
         self.in_game = true;
         self.close_every_menu(shell, out);
-        let name = crate::play::join::QUICK_MESSAGE_MENU;
         if !self.has_menu(name) {
             return false;
         }
@@ -891,6 +909,39 @@ mod tests {
             [response("team_x", "close")]
         );
         assert!(!ui.active());
+    }
+
+    /// The press goes on to the item under it, as retail's does: its `close` finds nothing open.
+    #[test]
+    fn the_quick_map_opens_the_servers_menu_and_any_key_closes_it() {
+        let mut ui = ui_with_menu(
+            r#"{ menuDef { name "main" rect 0 0 640 480 }
+            menuDef { name "viewmap" rect 0 0 640 480
+              onOpen { scriptMenuResponse "open"; }
+              onAnyKey { scriptMenuResponse "any"; close viewmap; }
+              execKey "1" { scriptMenuResponse "1"; }
+              itemDef { visible 1 rect 0 0 640 480 type 1 action { close viewmap; } } } }"#,
+        );
+        let shell = Shell::new();
+        type Press<'a> = &'a dyn Fn(&mut Ui) -> Vec<UiEffect>;
+        let presses: [(&str, Press); 4] = [
+            ("G", &|ui| ui.key(KeyCode::KeyG, &shell).1),
+            ("Enter", &|ui| ui.key(KeyCode::Enter, &shell).1),
+            ("a click", &|ui| ui.click(Instant::now(), &shell)),
+            ("the wheel", &|ui| ui.wheel(true, &shell)),
+        ];
+        for (case, press) in presses {
+            let mut out = Vec::new();
+            ui.open_quick_map(Some("viewmap"), &shell, &mut out);
+            assert_eq!(out, [response("viewmap", "open")], "{case}");
+            assert_eq!(ui.cursor, [639.0, 479.0]);
+            let (_, out) = ui.key(KeyCode::Digit1, &shell);
+            assert_eq!(out, [response("viewmap", "1")], "an `execKey` goes first");
+            assert_eq!(press(&mut ui), [response("viewmap", "any")], "{case}");
+            assert!(!ui.active(), "{case}");
+        }
+        ui.open_quick_map(Some("not_loaded"), &shell, &mut Vec::new());
+        assert_eq!(top_name(&ui), "main");
     }
 
     #[test]

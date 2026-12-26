@@ -542,9 +542,8 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
         let mut body = None;
         let mut hurts = 0;
         let t1 = clk_now();
-        while since(t1) < Duration::from_millis(4000) {
-            // Three bursts a second and more apart, the spread settled
-            // between them.
+        while since(t1) < Duration::from_millis(4700) {
+            // Bursts a second and more apart, the spread settled between them, the last strafing.
             let ms = since(t1).as_millis() % 1300;
             let burst = since(t1).as_millis() / 1300;
             if hurt && hurts <= burst && ms >= 20 {
@@ -559,6 +558,8 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
             // first, and the kick (out by 500 ms) still turns the rounds.
             let burst_at = if hurt { 300..450 } else { 0..150 };
             s.input.key(Action::Attack, burst_at.contains(&ms));
+            s.input
+                .key(Action::Left, since(t1) > Duration::from_millis(3700));
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             s.take_commands();
             // The scene first, as the client's frame takes it: our own shots leave along this
@@ -619,6 +620,7 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
             clk_sleep(Duration::from_millis(16));
         }
         s.input.key(Action::Attack, false);
+        s.input.key(Action::Left, false);
         step(s, 300);
         let (stx, srx) = std::sync::mpsc::channel();
         tx.send(Ctl::Shots(stx)).unwrap();
@@ -653,10 +655,18 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
         a.cross(b).length().atan2(a.dot(b)).to_degrees()
     };
     let mut exact = 0;
+    let stood = rounds[0].1;
+    let strafed = rounds.iter().filter(|r| r.1.distance(stood) > 8.0).count();
+    assert!(strafed >= 2, "{strafed} rounds strafing: {rounds:?}");
     for (t, start, end, _, spread) in &rounds {
         let sv = shots.iter().find(|s| s.0 == *t);
         let sv = sv.unwrap_or_else(|| panic!("no server round at {t}: {shots:?}"));
         let (aimed, sv_end) = (sv.2, sv.3);
+        assert!(
+            start.distance(sv.1) < 0.01,
+            "round at {t}: starts at {start}, the server's at {}",
+            sv.1
+        );
         // The disc point off the seed (`Bullet_RandomDir`), at the
         // client's spread, along the server's offset's direction.
         let (x, y) = vcod_cod4::bullet::random_dir(*t);

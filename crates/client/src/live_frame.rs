@@ -357,12 +357,7 @@ fn snapshot_view_ps(
     let snaps = net.snapshots();
     let pair = render_time.and_then(|t| Some((t, snaps.two_for_time(t)?)));
     match pair {
-        Some((t, (a, b))) => Some(play::view::interpolated_ps(
-            p,
-            (&a.ps, a.server_time.raw()),
-            (&b.ps, b.server_time.raw()),
-            t,
-        )),
+        Some((t, (a, b))) => Some(play::view::interpolated_ps(p, a, b, t)),
         None => snaps.newest().map(|s| s.ps.clone()),
     }
 }
@@ -517,8 +512,8 @@ impl LiveCx<'_> {
         if let Some(render_time) = render_time
             && let Some((a, b)) = net.snapshots().two_for_time(render_time)
         {
-            let oa = Vec3::from(a.ps.origin(p));
-            let ob = Vec3::from(b.ps.origin(p));
+            let ps = play::view::interpolated_ps(p, a, b, render_time);
+            let view_angles = ps.viewangles(p).map(camera::wrap180);
             let f = fguard::clamp(
                 (Msec::from_raw(render_time) - a.server_time) as f32
                     / (b.server_time - a.server_time).max(1) as f32,
@@ -532,8 +527,7 @@ impl LiveCx<'_> {
             scene.swing_speed = self.shell.cvar_f32("bg_swingSpeed");
             // Ours off the cmd, a followed one's off the snapshots.
             scene.view = Some(if snapshot_view {
-                let (va, vb) = (a.ps.viewangles(p), b.ps.viewangles(p));
-                std::array::from_fn(|i| camera::lerp_angle(va[i], vb[i], f))
+                view_angles
             } else {
                 let delta = PsField::DELTA_ANGLES.map(|f| b.ps.get(p, f));
                 let (y, pt, r) = own_view(input.cmd_angles(), delta);
@@ -592,36 +586,26 @@ impl LiveCx<'_> {
             // `cg_shadows` 2 is the renderer's
             // stencil path; only 1 places blobs.
             if self.shell.cvar_f32("cg_shadows") as i32 == 1 {
+                let snap_origin = Vec3::from(a.ps.origin(p));
                 shadow_marks = built
                     .shadow_casters
                     .iter()
-                    .filter_map(|&o| blob_shadow::player_shadow(&*world, oa, o))
+                    .filter_map(|&o| blob_shadow::player_shadow(&*world, snap_origin, o))
                     .collect();
             }
-            // Over 512 u is a teleport, not motion.
-            let pos = if oa.distance(ob) > 512.0 {
-                ob
-            } else {
-                oa.lerp(ob, f)
-            };
-            // viewHeightCurrent: eye offset above the feet origin.
-            let vh = a.ps.get_f32(p, PsField::ViewHeightCurrent) * (1.0 - f)
-                + b.ps.get_f32(p, PsField::ViewHeightCurrent) * f;
+            let pos = Vec3::from(ps.origin(p));
+            let vh = ps.get_f32(p, PsField::ViewHeightCurrent);
             cam.pos = pos + Vec3::Z * play::view::eye_height(pm_type, vh);
             feet_z = Some(pos.z);
-            // `CG_InterpolatePlayerState` lerps `leanf`
-            // too (cgame 0x3002936a).
             if pm_type != 5 {
-                view_lean = a.ps.get_f32(p, PsField::Leanf) * (1.0 - f)
-                    + b.ps.get_f32(p, PsField::Leanf) * f;
+                view_lean = ps.get_f32(p, PsField::Leanf);
             }
             if snapshot_view {
-                let va_a = a.ps.viewangles(p);
-                let va_b = b.ps.viewangles(p);
-                cam.yaw = camera::lerp_angle(va_a[1], va_b[1], f).to_radians();
-                cam.pitch = -camera::lerp_angle(va_a[0], va_b[0], f).to_radians();
+                let [pitch, yaw, roll] = view_angles.map(f32::to_radians);
+                cam.yaw = yaw;
+                cam.pitch = -pitch;
                 if pm_type == 5 {
-                    intermission_roll = camera::lerp_angle(va_a[2], va_b[2], f).to_radians();
+                    intermission_roll = roll;
                 }
             }
         }

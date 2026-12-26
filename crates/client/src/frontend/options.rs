@@ -1332,7 +1332,6 @@ mod tests {
                 "help",
                 "vote yes",
                 "vote no",
-                "mp_quickmap",
                 "mp_purchase",
                 "+breath_binoculars",
                 "+stance"

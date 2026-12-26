@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::net::Frame;
 use vcod_cod2::net::delta::ClientState2;
-use vcod_cod2::net::protocol::CS_LAYOUT_118;
+use vcod_cod2::net::protocol::{CS_GAME_TYPE, CS_LAYOUT_118, CS_MAP_NAME};
 use vcod_cod2::{cs, es, ps};
 use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::Localized;
@@ -449,10 +449,15 @@ pub fn board_client(clients: &[ClientState2], n: u32) -> Option<(String, i32)> {
 
 /// A hudelem's text before its label merges in: a value prints as `%g`
 /// (`CoD2MP_s.exe` 0x4dd6b8, cod2-hud.md).
-fn elem_body(e: &HudElem, text: impl FnOnce() -> String, now: i32) -> String {
+fn elem_body(e: &HudElem, frame: &Frame, loc: &Localized, now: i32) -> String {
     match e.kind {
-        1 => text(),
+        1 => localized(frame, loc, e.text).unwrap_or_default(),
         2 => crate::hud::hudelem::format_g(e.value),
+        3 => board_client(&frame.snap.clients, e.value.round() as u32)
+            .map(|c| c.0)
+            .unwrap_or_default(),
+        4 => frame.configstrings.get(CS_MAP_NAME).to_string(),
+        5 => frame.configstrings.get(CS_GAME_TYPE).to_string(),
         7..=10 => crate::hud::hudelem::timer_text(e.kind - 3, e.time, now),
         _ => String::new(),
     }
@@ -578,7 +583,7 @@ impl Cod2Hud {
         let sp = ScreenPlacement::new(w, h);
         let text_of = |e: &HudElem| {
             let label = localized(frame, loc, e.label).unwrap_or_default();
-            let body = elem_body(e, || localized(frame, loc, e.text).unwrap_or_default(), now);
+            let body = elem_body(e, frame, loc, now);
             match label.find("&&1") {
                 Some(i) => format!("{}{body}{}", &label[..i], &label[i + 3..]),
                 None => format!("{label}{body}"),
@@ -801,10 +806,32 @@ mod tests {
         );
     }
 
-    /// `CoD2MP_s.exe` 0x4dd6b8, 0x4dcbb0, 0x4dcc20 and 0x4dcca0.
+    /// `CoD2MP_s.exe` 0x4dd61f, 0x4dcbb0, 0x4dcc20 and 0x4dcca0.
     #[test]
-    fn a_hudelem_prints_its_value_or_its_clock() {
+    fn a_hudelem_prints_its_value_a_name_or_its_clock() {
         let now = 7_000_000;
+        let gs = vcod_cod2::net::Gamestate2 {
+            server_command_sequence: 0,
+            configstrings: [(19, "mp_burgundy".into()), (20, "ctf".into())].into(),
+            baselines: Default::default(),
+            client_num: 0,
+            checksum_feed: 0,
+        };
+        let snap = vcod_cod2::net::SnapshotView {
+            message_num: 1,
+            server_time: Msec::from_raw(now),
+            snap_flags: 0,
+            ps: vcod_cod2::net::view::PlayerView::new(&Default::default(), 0),
+            entities: Vec::new(),
+            clients: vec![client(0, "me", 0), client(5, "^2Bob", 1)],
+        };
+        let f = Frame {
+            snap: &snap,
+            prev: None,
+            time_ms: now,
+            frac: 0.0,
+            configstrings: &vcod_cod2::net::ConfigStrings::from_gamestate(&gs),
+        };
         let text = |kind, value, time| {
             let e = HudElem {
                 kind,
@@ -812,8 +839,12 @@ mod tests {
                 time,
                 ..Default::default()
             };
-            elem_body(&e, String::new, now)
+            elem_body(&e, &f, &Localized::default(), now)
         };
+        assert_eq!(text(3, 5.0, 0), "^2Bob", "a player's name");
+        assert_eq!(text(3, 6.0, 0), "", "a player who left");
+        assert_eq!(text(4, 0.0, 0), "mp_burgundy", "the map's name");
+        assert_eq!(text(5, 20.0, 0), "ctf", "the game type");
         assert_eq!(text(2, 100.0 / 3.0, 0), "33.3333");
         assert_eq!(text(2, 1_234_567.5, 0), "1.23457e+06");
         assert_eq!(text(7, 0.0, now + 64_100), "1:05", "a countdown rounds up");
