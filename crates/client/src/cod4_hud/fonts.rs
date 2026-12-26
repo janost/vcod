@@ -158,7 +158,7 @@ mod tests {
         let font = console_font(&install.root().join("main")).expect("consoleFont");
         let mut c = crate::console::Console::with_font(Some(font), vcod_common::game::Game::Cod4);
         let glyphs = |c: &mut crate::console::Console| {
-            c.build(640.0, 480.0, 512)
+            c.build(640.0, 480.0, 1.0, 512)
                 .iter()
                 .filter(|q| q.texture == "images/gamefonts_pc.iwi")
                 .count()

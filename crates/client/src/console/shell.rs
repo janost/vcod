@@ -847,6 +847,8 @@ impl Shell {
         s.register("sv_cheats", "0", ROM);
         s.register("cl_run", "1", ARCHIVE);
         s.register("scr_conspeed", "3", 0);
+        // vcod only (console::scale)
+        s.register("con_scale", "0", ARCHIVE);
         s.register("sensitivity", "5", ARCHIVE);
         s.register("m_yaw", "0.022", ARCHIVE);
         s.register("m_pitch", "0.022", ARCHIVE);

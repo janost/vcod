@@ -509,6 +509,7 @@ Client cvars:
 | `cl_avidemo`, `cl_forceavidemo` | `cl_avidemo <fps>` moves the clock `1000 / fps` ms a frame, whatever the frame takes, and writes each frame in a game or demo as `screenshot silent` (UO: a negative count writes JPEGs). `cl_forceavidemo 1` writes outside a game too |
 | `cg_autoscreenshot` | 1.5, UO: 1 writes `<date-time>-<name>.jpg` when the server's script calls `autoScreenshot` |
 | `scr_conspeed`, `mss_volume` | Console slide speed, master volume |
+| `con_scale` | The size of the console's and the F3 overlay's text. 0, the default, follows the window: retail's size to 1080p, 1.5 times at 1440p, twice at 2160p. 0.5 to 8 sets it, 1 is retail's at any resolution |
 | `r_mode`, `r_fullscreen`, `vc_window`, `r_aaSamples`, `vc_widescreen` | [Window and fullscreen](#window-and-fullscreen) |
 | `password`, `rconPassword`, `rconAddress` | The last two are not saved |
 | `ui_netSource`, `ui_joinGametype`, `ui_browserShow*` | The browser's filters |
