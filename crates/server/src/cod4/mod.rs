@@ -1365,7 +1365,7 @@ impl Cod4Server {
 
     /// `ClientCommand` for what the engine leaves to the game: `mr <serverId>
     /// <menu> <response>` (cod4-netfields.md 8), `say`, `say_team`, `score`,
-    /// `kill`, the votes and `setviewpos`.
+    /// `kill`, the votes, the follow and `setviewpos`.
     fn game_command(&mut self, slot: usize, args: &[String], text: &str) {
         let server_id = self.game.server_id;
         let addr = self.core.clients[slot].as_ref().map(|c| c.link.addr.ip());
@@ -1419,6 +1419,8 @@ impl Cod4Server {
                     self.send_server_command(slot, &reply);
                 }
             }
+            "follownext" => level.follow_next(slot, 1),
+            "followprev" => level.follow_next(slot, -1),
             "setviewpos" if level.rt.host.cvars.on("sv_cheats") => {
                 let n = |i: usize| {
                     args.get(i)
