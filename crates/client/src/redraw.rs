@@ -229,6 +229,10 @@ impl App {
         if frame_digest::on() {
             frame_digest::end_frame(self.digest_time());
         }
+        // A `wait` lets one usercmd out, so this stands behind the frame's and
+        // ahead of the lines below, which come after it.
+        let waited = self.shell.next_frame();
+        self.apply(event_loop, waited);
         if let Some(soak) = &mut self.soak {
             soak.end_frame(self.audio.stats().misses);
             for ask in soak.take_asks() {

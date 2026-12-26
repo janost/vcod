@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use vcod_common::files;
+use vcod_common::game_dir::confined;
 
-use crate::console::shell::Shell;
+use crate::console::shell::{CONFIG_HEADER, Shell};
 
 /// The least time between two writes: a server can ask for hundreds a
 /// second (`v` of an archived cvar), and each is synced to the disk.
@@ -120,6 +121,51 @@ impl ConfigFile {
             Err(e) => log::debug!("cannot write {}: {e}", self.path.display()),
         }
     }
+
+    /// `writeconfig <name>` (cod11-console.md 12): the whole config into `name` beside this one,
+    /// over no file but one of vcod's own copies. The name written, or what to tell the player.
+    pub fn write_copy(&self, shell: &Shell, name: &str) -> Result<String, String> {
+        let refused = |why: &str| {
+            Err(format!(
+                "writeconfig cannot write {name}: {why}. Pick another name."
+            ))
+        };
+        let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        let name = match last.rsplit_once('.') {
+            None if last.is_empty() => return refused("it names no file"),
+            None => format!("{name}.cfg"),
+            Some((_, ext)) if ext.eq_ignore_ascii_case("cfg") => name.to_string(),
+            Some(_) => return refused("a config ends in .cfg"),
+        };
+        let folder = self.path.parent().unwrap_or(Path::new("."));
+        let Some(path) = confined(folder, &name) else {
+            return refused("it is no file name in the config's folder");
+        };
+        if path
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case(crate::CONFIG_FILE))
+        {
+            return refused("vcod keeps your settings in that file by itself");
+        }
+        match files::read_if_any(&path) {
+            Ok(Some(old)) if !old.starts_with(CONFIG_HEADER.as_bytes()) => {
+                return refused("that file is not one vcod wrote");
+            }
+            Err(e) => return refused(&e.to_string()),
+            Ok(_) => {}
+        }
+        path.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| files::write_whole(&path, shell.config_text().as_bytes()))
+            .map(|()| name)
+            .map_err(|e| {
+                format!(
+                    "writeconfig cannot write {}: {e}. Free some disk space or make that folder \
+                     writable.",
+                    path.display()
+                )
+            })
+    }
 }
 
 /// Names `profile` in `dir/active.txt`, the one the next start loads. An
@@ -210,6 +256,51 @@ mod tests {
         config.mark();
         config.flush(&Shell::new());
         assert!(config.path().exists());
+    }
+
+    #[test]
+    fn writeconfig_writes_over_nothing_but_its_own_copies() {
+        let root = tempfile::tempdir().unwrap();
+        let main = root.path().join("main");
+        std::fs::create_dir(&main).unwrap();
+        let mut config = ConfigFile::new(main.join(CONFIG_FILE));
+        let mut shell = Shell::new();
+        config.mark();
+        config.flush(&shell);
+        let mine = on_disk(&config);
+        std::fs::write(main.join("config_mp.cfg"), "bind W +forward").unwrap();
+        shell.execute("name Rob");
+        for (name, file) in [("a", "a.cfg"), ("a.CFG", "a.CFG"), ("cfgs/b", "cfgs/b.cfg")] {
+            for _ in 0..2 {
+                assert_eq!(config.write_copy(&shell, name).as_deref(), Ok(file));
+            }
+            let copy = std::fs::read_to_string(main.join(file)).unwrap();
+            assert_eq!(copy, shell.config_text());
+        }
+        let abs = root.path().join("out.cfg");
+        for bad in [
+            CONFIG_FILE,
+            "vcod_mp",
+            "VCOD_MP.cfg",
+            "config_mp",
+            "codkey.",
+            "a.txt",
+            "../out",
+            "cfgs/../../out",
+            "C:out",
+            "",
+            abs.to_str().unwrap(),
+        ] {
+            let told = config.write_copy(&shell, bad).unwrap_err();
+            assert!(
+                told.starts_with("writeconfig cannot write"),
+                "{bad}: {told}"
+            );
+        }
+        assert_eq!(on_disk(&config), mine);
+        let retail = std::fs::read_to_string(main.join("config_mp.cfg")).unwrap();
+        assert_eq!(retail, "bind W +forward");
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[test]
