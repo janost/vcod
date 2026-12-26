@@ -255,29 +255,31 @@ impl Cod2Client {
         cx: &mut ClientFrame,
         cam: &mut FlyCamera,
     ) -> (Option<cod2_viewmodel::ViewFrame>, Vec<hud::HudQuad>) {
-        let Some(s) = self.session.as_deref() else {
+        let Some(s) = self.session.as_deref_mut() else {
             return (None, Vec::new());
         };
+        s.ensure_weapons(cx.fs);
+        let weapons = s.weapons();
         let Some(f) = s.frame() else {
             return (None, Vec::new());
         };
         if self.models_for != s.gamestates() {
             self.models_for = s.gamestates();
             let mut laps = vcod_common::laps::Laps::new("cod2 level models");
-            self.draw.preload(f.configstrings, cx.fs, cx.r);
+            self.draw.preload(f.configstrings, weapons, cx.fs, cx.r);
             laps.lap("models");
-            let views = cod2_viewmodel::level_view_models(f.configstrings, cx.fs);
+            let views = cod2_viewmodel::level_view_models(f.configstrings, weapons, cx.fs);
             cx.r.preload_viewmodel(cx.fs, &views);
             laps.lap("view models");
-            let mut images = self.hud.level_images(f.configstrings, cx.fs);
+            let mut images = self.hud.level_images(f.configstrings, weapons, cx.fs);
             images.extend(self.menu_images.iter().cloned());
             cx.r.prewarm_hud(cx.fs, &images);
             laps.lap("hud images");
             laps.finish();
         }
-        self.draw.draw(&f, cx.fs, cx.r);
+        self.draw.draw(&f, weapons, cx.fs, cx.r);
         let vm_prof = crate::frame_prof::span(crate::frame_prof::Stage::Vm);
-        let vm = self.view.frame(&f, cx.fs, s.predicting());
+        let vm = self.view.frame(&f, weapons, cx.fs, s.predicting());
         drop(vm_prof);
         // `CG_UpdateViewWeaponAnim`'s `CG_PlayClientSoundAlias`.
         for alias in self.view.take_sounds() {
@@ -321,6 +323,7 @@ impl Cod2Client {
             .to_string();
         let quads = self.hud.build(
             &f,
+            weapons,
             cx.fs,
             cx.localized,
             cx.r.screen_size(),
@@ -345,7 +348,8 @@ impl Cod2Client {
         s.recoil_frame(&events, cx.fs);
         if let Some(f) = s.frame() {
             let now = f.time_ms;
-            self.hud.on_events(&events, &f, cx.fs, cx.localized, now);
+            self.hud
+                .on_events(&events, &f, s.weapons(), cx.localized, now);
         }
         events
     }

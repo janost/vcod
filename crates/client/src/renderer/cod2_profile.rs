@@ -179,6 +179,7 @@ pub fn cod2_load_profile() {
     let view = crate::cod2_scene::fixture::replay();
     let f = crate::cod2_scene::fixture::mid(&view);
     let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let weapons = crate::play::cod2_weapons::LevelWeapons::read(&fs, &view.configstrings);
     let mut draw = crate::cod2_scene::Cod2Draw::new();
     let mut audio = crate::audio::AudioSystem::new(
         &fs,
@@ -220,13 +221,14 @@ pub fn cod2_load_profile() {
             let t = std::time::Instant::now();
             // one draw across maps, as `load_cod2_map` carries it
             draw.next_map();
-            draw.draw(&f, &fs, &mut r);
+            draw.draw(&f, &weapons, &fs, &mut r);
             let scene = ms(t);
             let t = std::time::Instant::now();
             audio.on_gamestate(map);
             let sounds = ms(t);
             let t = std::time::Instant::now();
-            let rig = crate::cod2_viewmodel::load_rig(&fs, "kar98k_mp", None).unwrap();
+            let kar98k = &weapons.named("kar98k_mp").unwrap().def;
+            let rig = crate::cod2_viewmodel::load_rig(&fs, kar98k, None).unwrap();
             r.set_viewmodel(&fs, &rig.models);
             let gun = ms(t);
             eprintln!(
