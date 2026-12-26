@@ -249,10 +249,7 @@ impl App {
     /// `WindowEvent::MouseWheel`.
     pub(crate) fn on_wheel(&mut self, event_loop: &ActiveEventLoop, delta: MouseScrollDelta) {
         // One press a whole notch (console::keys::WheelNotches).
-        let scroll = match delta {
-            MouseScrollDelta::LineDelta(_, y) => self.wheel.step(Some(y), None),
-            MouseScrollDelta::PixelDelta(p) => self.wheel.step(None, Some(p.y as f32)),
-        } as f32;
+        let scroll = self.wheel.step(delta, cfg!(target_os = "macos")) as f32;
         if self.menu_takes_mouse() {
             if scroll != 0.0 && self.ui.waiting_for_key() {
                 let key = if scroll > 0.0 {
