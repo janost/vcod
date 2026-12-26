@@ -51,9 +51,13 @@ pub struct VmProfile {
     /// An `endon` belongs to the call that ran it: a return drops it, and its notify ends that call
     /// alone (cod4-gsc.md 4.2); else it ends the thread.
     pub endons_end_with_call: bool,
-    /// A bracket read on a struct reads undefined instead of failing (`probe_level_bracket_read`,
-    /// cod11-gsc-language.md "Why: the compiler types the bare globals").
-    pub struct_index_reads_undefined: bool,
+    /// The script error function warns and returns, so an op on a wrong type raises nothing and
+    /// goes on at any `developer`, where its server survives that (`probe_undef_ops`,
+    /// cod11-gsc-language.md 9.1.2).
+    pub errors_return: bool,
+    /// A script function runs on a freed entity and on an array (here with no `self`); else each
+    /// `is not an object` (`probe_undef_ops`).
+    pub loose_receivers: bool,
     /// How `==`, `!=` and `waittillmatch` round the difference of two numbers
     /// (live, `probe_eq_tol`).
     pub number_eq: NumberEq,
@@ -81,17 +85,18 @@ impl VmProfile {
         thread_returns: false,
         frame_waits: false,
         endons_end_with_call: false,
-        struct_index_reads_undefined: false,
+        errors_return: false,
+        loose_receivers: false,
         number_eq: NumberEq::Kept,
         nan_ne: false,
         switch_other: SwitchOther::ErrorSkips,
         switch_index_min: Some(-0x7e_0000),
     };
 
-    /// CoD 1.5: 1.1's rules but for its bracket read on a struct, its `==`
-    /// and its `switch` on another type.
+    /// CoD 1.5: 1.1's rules but for its script errors, its `==` and its
+    /// `switch` on another type.
     pub const COD1_15: VmProfile = VmProfile {
-        struct_index_reads_undefined: true,
+        errors_return: true,
         number_eq: NumberEq::Stored,
         switch_other: SwitchOther::LastKey,
         switch_index_min: None,
@@ -113,7 +118,8 @@ impl VmProfile {
         thread_returns: true,
         frame_waits: false,
         endons_end_with_call: false,
-        struct_index_reads_undefined: false,
+        errors_return: false,
+        loose_receivers: true,
         number_eq: NumberEq::Stored,
         nan_ne: true,
         switch_other: SwitchOther::ErrorNoMatch,

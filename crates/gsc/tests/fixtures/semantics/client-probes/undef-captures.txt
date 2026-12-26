@@ -1,0 +1,344 @@
+# What `probe_undef_ops` logged on the retail Linux servers, a line a case: 1.1d and 1.5b on
+# mp_pavlov, UO 1.51b on mp_cassino, cod2_lnxded 1.3 on mp_toujane, cod4_lnxded 1.7 on mp_crash.
+# `error:` ended the server. `the server is gone` is a crash or a hang without a message, and
+# `the thread is gone` logged nothing more. The other games' sections hold the cases that differ
+# from 1.1's at the same `developer`.
+
+## 1.1 developer 0
+1: goes on
+2: goes on
+3: value undefined, goes on
+4: goes on
+5: goes on
+6: value undefined, goes on
+7: goes on
+8: value undefined, goes on
+9: value undefined, goes on
+10: goes on
+11: value undefined, goes on
+12: goes on
+13: goes on
+14: value undefined, goes on
+15: value 1.5, goes on
+16: value 2, goes on
+17: value undefined, goes on
+18: value 1.5, goes on
+19: value undefined, value 1, goes on
+20: goes on
+21: value then, goes on
+22: value then, goes on
+23: value undefined, goes on
+24: value 1, goes on
+25: value 0, goes on
+26: value undefined, goes on
+27: value undefined, goes on
+28: value 3, goes on
+29: value undefined, goes on
+30: value undefined, goes on
+31: value undefined, goes on
+32: value undefined, goes on
+33: value undefined, goes on
+34: value undefined, goes on
+35: value undefined, goes on
+36: value 1, goes on
+37: value 1, goes on
+38: goes on
+39: value undefined, goes on
+40: value undefined, goes on
+41: goes on
+42: goes on
+43: goes on
+44: goes on
+45: goes on
+46: goes on
+47: goes on
+48: goes on
+49: value undefined, goes on
+50: value undefined, goes on
+51: value undefined, goes on
+52: value undefined, goes on
+53: value undefined, goes on
+54: value undefined, goes on
+55: value undefined, goes on
+56: value undefined, goes on
+57: value undefined, goes on
+58: value undefined, goes on
+59: value then, goes on
+60: value undefined, goes on
+61: value undefined, goes on
+62: goes on
+63: value undefined, goes on
+64: goes on
+65: value level, goes on
+66: value 1, goes on
+67: value undefined, goes on
+68: value undefined, goes on
+69: goes on
+70: value 1, goes on
+71: value undefined, goes on
+72: value undefined, goes on
+73: goes on
+74: goes on
+
+## UO developer 0
+19: value undefined, value 2, goes on
+
+## CoD2 developer 0
+9: ran on somebody, value 7, goes on
+10: ran on somebody, goes on
+19: value undefined, value 2, goes on
+48: value default, goes on
+73: ran on nobody, argument 1, goes on
+74: ran on nobody, argument 1, goes on
+
+## CoD4 developer 0
+9: ran on somebody, value 7, goes on
+10: ran on somebody, goes on
+48: value default, goes on
+73: ran on nobody, argument 1, goes on
+74: ran on nobody, argument 1, goes on
+
+## 1.5 developer 0
+1: the server is gone
+2: ran on caller, argument 1, goes on
+3: ran on caller, argument 1, value 7, goes on
+4: the server is gone
+5: the server is gone
+6: ran on caller, argument 1, value 7, goes on
+7: the server is gone
+8: ran on caller, argument 1, value 7, goes on
+9: ran on caller, value 7, goes on
+10: the server is gone
+11: the server is gone
+12: the server is gone
+13: the server is gone
+17: the server is gone
+18: the server is gone
+19: value undefined, value 2, goes on
+21: the thread is gone
+22: the thread is gone
+23: the server is gone
+24: the thread is gone
+25: the thread is gone
+26: the server is gone
+27: the server is gone
+28: value 0, goes on
+34: value 5, goes on
+38: the server is gone
+40: value (1.00, 0.00, 2.00), goes on
+42: the server is gone
+43: the server is gone
+44: the server is gone
+45: the server is gone
+46: the server is gone
+47: the server is gone
+48: value default, goes on
+52: the server is gone
+59: the thread is gone
+60: value 5, goes on
+62: the server is gone
+73: ran on caller, argument 1, goes on
+74: the server is gone
+
+## 1.1 developer 1
+1: error: undefined is not an object
+2: error: undefined is not an object
+3: error: undefined is not an object
+4: error: undefined is not an object
+5: error: undefined is not an object
+6: error: int is not an object
+7: error: int is not an object
+8: error: string is not an object
+9: error: array is not an object
+10: error: array is not an object
+11: error: undefined is not a function pointer
+12: error: undefined is not a function pointer
+13: error: undefined is not a function pointer
+14: error: ++ must be applied to an int (applied to undefined)
+15: error: ++ must be applied to an int (applied to float)
+16: error: ++ must be applied to an int (applied to string)
+17: error: -- must be applied to an int (applied to undefined)
+18: error: -- must be applied to an int (applied to float)
+19: error: array index does not exist
+20: error: undefined is not an object
+21: error: cannot cast undefined to bool
+22: error: cannot cast undefined to bool
+23: error: cannot cast undefined to bool
+24: error: cannot cast undefined to bool
+25: error: cannot cast undefined to bool
+26: error: cannot cast undefined to bool
+27: error: cannot cast undefined to bool
+28: error: cannot cast undefined to bool
+29: error: undefined is not an object
+30: error: undefined is not an object
+31: error: undefined is not an object
+32: error: undefined is not an object
+33: error: size cannot be applied to undefined
+34: error: undefined is not an array, string, or vector
+35: error: undefined is not an array index
+36: error: undefined is not an array index
+37: error: undefined is not an array index
+38: error: undefined is not an object
+39: error: pair has unmatching types 'undefined' and 'int'
+40: error: cannot cast undefined to float
+41: error: cannot cast undefined to float
+42: error: undefined is not an object
+43: error: first parameter of notify must evaluate to a string
+44: error: undefined is not an object
+45: error: first parameter of waittill must evaluate to a string
+46: error: undefined is not an object
+47: error: first parameter of endof must evaluate to a string
+48: error: cannot switch on undefined
+49: error: pair has unmatching types 'int' and 'undefined'
+50: error: pair has unmatching types 'undefined' and 'int'
+51: error: pair has unmatching types 'string' and 'undefined'
+52: error: pair has unmatching types 'undefined' and 'int'
+53: error: pair has unmatching types 'undefined' and 'int'
+54: error: pair has unmatching types 'undefined' and 'int'
+55: error: pair has unmatching types 'undefined' and 'int'
+56: error: undefined is not a string index
+57: error: undefined is not a vector index
+58: error: pair has unmatching types 'undefined' and 'int'
+59: error: cannot cast "abc" to bool
+60: error: int is not an array, string, or vector
+61: error: int is not an object
+62: error: string is not an object
+63: error: pair has unmatching types 'undefined' and 'int'
+64: error: cannot cast "abc" to float
+65: value level, goes on
+66: error: int is not an array
+67: error: string index 7 out of range
+68: error: vector index 7 out of range
+69: error: negative wait of -1 is not allowed
+70: error: int is not an object
+71: error: ++ must be applied to an int (applied to undefined)
+72: error: pair has unmatching types 'float' and 'undefined'
+73: error: dead entity is not an object
+74: error: dead entity is not an object
+
+## UO developer 1
+19: error: ++ must be applied to an int (applied to undefined)
+
+## CoD2 developer 1
+19: error: ++ must be applied to an int (applied to undefined)
+20: error: undefined is not a field object
+29: error: undefined is not a field object
+30: error: undefined is not a field object
+31: error: undefined is not a field object
+32: error: undefined is not a field object
+38: error: undefined is not a field object
+39: error: pair 'undefined' and '2' has unmatching types 'undefined' and 'int'
+40: error: type undefined is not a float
+41: error: type undefined is not a float
+47: error: first parameter of endon must evaluate to a string
+49: error: pair '0' and 'undefined' has unmatching types 'int' and 'undefined'
+50: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+51: error: pair 'a' and 'undefined' has unmatching types 'string' and 'undefined'
+52: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+53: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+54: error: pair 'undefined' and '2' has unmatching types 'undefined' and 'int'
+55: error: pair 'undefined' and '2' has unmatching types 'undefined' and 'int'
+58: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+59: error: cannot cast string to bool
+61: error: int is not a field object
+63: error: pair 'undefined' and '0' has unmatching types 'undefined' and 'int'
+64: error: type string is not a float
+69: error: negative wait is not allowed
+70: error: int is not a field object
+72: error: pair '1.5' and 'undefined' has unmatching types 'float' and 'undefined'
+73: ran on nobody, argument 1, goes on
+74: ran on nobody, argument 1, goes on
+
+## CoD4 developer 1
+19: error: ++ must be applied to an int (applied to undefined)
+20: error: undefined is not a field object
+29: error: undefined is not a field object
+30: error: undefined is not a field object
+31: error: undefined is not a field object
+32: error: undefined is not a field object
+38: error: undefined is not a field object
+39: error: pair 'undefined' and '2' has unmatching types 'undefined' and 'int'
+40: error: type undefined is not a float
+41: error: type undefined is not a float
+47: error: first parameter of endon must evaluate to a string
+49: error: pair '0' and 'undefined' has unmatching types 'int' and 'undefined'
+50: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+51: error: pair 'a' and 'undefined' has unmatching types 'string' and 'undefined'
+52: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+53: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+54: error: pair 'undefined' and '2' has unmatching types 'undefined' and 'int'
+55: error: pair 'undefined' and '2' has unmatching types 'undefined' and 'int'
+58: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+59: error: cannot cast string to bool
+61: error: int is not a field object
+63: error: pair 'undefined' and '0' has unmatching types 'undefined' and 'int'
+64: error: type string is not a float
+69: error: negative wait is not allowed
+70: error: int is not a field object
+72: error: pair '1.5' and 'undefined' has unmatching types 'float' and 'undefined'
+73: ran on nobody, argument 1, goes on
+74: ran on nobody, argument 1, goes on
+
+## 1.5 developer 1
+1: error: undefined is not a function pointer
+2: ran on caller, argument 1, goes on
+3: ran on caller, argument 1, value 7, goes on
+4: the server is gone
+5: the server is gone
+6: ran on caller, argument 1, value 7, goes on
+7: error: int is not a function pointer
+8: ran on caller, argument 1, value 7, goes on
+9: ran on caller, value 7, goes on
+10: error: object is not a function pointer
+11: the server is gone
+12: the server is gone
+13: the server is gone
+14: error: -- must be applied to an int (applied to undefined)
+15: error: -- must be applied to an int (applied to float)
+16: error: -- must be applied to an int (applied to string)
+17: error: pair has unmatching types 'codepos' and 'undefined'
+18: error: pair has unmatching types 'codepos' and 'float'
+19: error: -- must be applied to an int (applied to undefined)
+20: error: -- must be applied to an int (applied to undefined)
+21: the thread is gone
+22: the thread is gone
+23: the server is gone
+24: the thread is gone
+25: the thread is gone
+26: the server is gone
+27: the server is gone
+29: value undefined, goes on
+30: value undefined, goes on
+31: value undefined, goes on
+32: value undefined, goes on
+33: value undefined, goes on
+34: value 5, goes on
+35: value undefined, goes on
+36: value 1, goes on
+37: value 1, goes on
+38: error: undefined is not a function pointer
+40: value (1.00, 0.00, 2.00), goes on
+41: goes on
+42: the server is gone
+43: the server is gone
+44: the server is gone
+45: the server is gone
+46: the server is gone
+47: the server is gone
+48: value default, goes on
+52: the server is gone
+56: value undefined, goes on
+57: value undefined, goes on
+59: the thread is gone
+60: value 5, goes on
+61: value undefined, goes on
+62: the server is gone
+64: goes on
+66: value 1, goes on
+67: value undefined, goes on
+68: value undefined, goes on
+69: goes on
+70: value 1, goes on
+71: error: -- must be applied to an int (applied to undefined)
+73: ran on caller, argument 1, goes on
+74: error: object is not a function pointer

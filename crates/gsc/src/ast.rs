@@ -5,6 +5,9 @@
 pub enum BinOp {
     Add,
     Sub,
+    /// `x++` and `x--`, the right side 1. Integer only.
+    Inc,
+    Dec,
     Mul,
     Div,
     Mod,

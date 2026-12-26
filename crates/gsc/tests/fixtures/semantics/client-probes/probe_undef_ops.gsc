@@ -1,0 +1,370 @@
+//	What each op leaves behind when it is handed `undefined`, or a receiver
+//	that is no object: the value it has, whether the callee ran and as whom,
+//	whether the thread goes on. Each case runs in a thread of its own; at
+//	`developer 1` run them one at a time, an error ends the server:
+//	  PRE_MAP_ARGS='+set developer 0' tools/run_probe.sh client-probes/probe_undef_ops mp_pavlov
+//	  tools/run_probe.sh client-probes/probe_undef_ops mp_pavlov +set probe_first 3 +set probe_last 3
+
+main()
+{
+	level.callbackStartGameType = ::Callback_StartGameType;
+	level.callbackPlayerConnect = ::Callback_PlayerConnect;
+	level.callbackPlayerDisconnect = ::Callback_PlayerDisconnect;
+	level.callbackPlayerDamage = ::Callback_PlayerDamage;
+	level.callbackPlayerKilled = ::Callback_PlayerKilled;
+
+	maps\mp\gametypes\_callbacksetup::SetupCallbacks();
+}
+
+Callback_StartGameType()
+{
+	level.me = "level";
+	level.self_at_load = "nobody";
+	if (isDefined(self))
+		level.self_at_load = self.me;
+	thread run();
+}
+
+run()
+{
+	level.num = 1;
+	level.flt = 1.5;
+	level.str = "2";
+	level.word = "abc";
+	level.fn = ::callee;
+	level.arr = [];
+	level.arr[0] = 5;
+	first = getCvarInt("probe_first");
+	last = getCvarInt("probe_last");
+	if (last < 1)
+	{
+		first = 1;
+		last = 74;
+	}
+	// CoD2 and CoD4 end on an error in the load's own frames.
+	wait 1;
+	for (n = first; n <= last; n++)
+	{
+		wait 0.1;
+		logPrint("PROBE " + n + "\n");
+		s = spawnStruct();
+		s.me = "caller";
+		s thread one(n);
+	}
+	wait 0.4;
+	logPrint("PROBE undef_ops_done\n");
+}
+
+show(v)
+{
+	if (isDefined(v))
+		logPrint("PROBE value " + v + "\n");
+	else
+		logPrint("PROBE value undefined\n");
+}
+
+callee(a)
+{
+	who = "nobody";
+	if (isDefined(self))
+	{
+		who = "somebody";
+		if (isDefined(self.me))
+			who = self.me;
+	}
+	logPrint("PROBE ran on " + who + "\n");
+	if (isDefined(a))
+		logPrint("PROBE argument " + a + "\n");
+	return 7;
+}
+
+one(n)
+{
+	switch (n)
+	{
+	case 1:
+		level.unset thread callee(1);
+		break;
+	case 2:
+		level.unset callee(1);
+		break;
+	case 3:
+		x = level.unset callee(1);
+		show(x);
+		break;
+	case 4:
+		level.unset [[level.fn]](1);
+		break;
+	case 5:
+		level.unset thread [[level.fn]](1);
+		break;
+	case 6:
+		x = level.num callee(1);
+		show(x);
+		break;
+	case 7:
+		level.num thread callee(1);
+		break;
+	case 8:
+		x = level.word callee(1);
+		show(x);
+		break;
+	case 9:
+		x = level.arr callee();
+		show(x);
+		break;
+	case 10:
+		level.arr thread callee();
+		break;
+	case 11:
+		x = [[level.unset]](1);
+		show(x);
+		break;
+	case 12:
+		thread [[level.unset]](1);
+		break;
+	case 13:
+		level.unset [[level.unset]](1);
+		break;
+	case 14:
+		level.unset++;
+		show(level.unset);
+		break;
+	case 15:
+		level.flt++;
+		show(level.flt);
+		break;
+	case 16:
+		level.str++;
+		show(level.str);
+		break;
+	case 17:
+		level.unset--;
+		show(level.unset);
+		break;
+	case 18:
+		level.flt--;
+		show(level.flt);
+		break;
+	case 19:
+		level.arr[3]++;
+		show(level.arr[3]);
+		show(level.arr.size);
+		break;
+	case 20:
+		level.nothing.field++;
+		break;
+	case 21:
+		if (level.unset)
+			show("then");
+		else
+			show("else");
+		break;
+	case 22:
+		if (!level.unset)
+			show("then");
+		else
+			show("else");
+		break;
+	case 23:
+		show(!level.unset);
+		break;
+	case 24:
+		show(level.unset && 1);
+		break;
+	case 25:
+		show(level.unset || 0);
+		break;
+	case 26:
+		show(1 && level.unset);
+		break;
+	case 27:
+		show(0 || level.unset);
+		break;
+	case 28:
+		i = 0;
+		while (level.unset)
+		{
+			i++;
+			if (i == 3)
+				break;
+		}
+		show(i);
+		break;
+	case 29:
+		show(level.unset.field);
+		break;
+	case 30:
+		level.unset.field = 1;
+		show(level.unset);
+		break;
+	case 31:
+		level.unset.field.deeper = 1;
+		show(level.unset);
+		break;
+	case 32:
+		level.unset.field[0] = 1;
+		show(level.unset);
+		break;
+	case 33:
+		show(level.unset.size);
+		break;
+	case 34:
+		show(level.unset[5]);
+		break;
+	case 35:
+		show(level.arr[level.unset]);
+		break;
+	case 36:
+		level.arr[level.unset] = 1;
+		show(level.arr.size);
+		break;
+	case 37:
+		level.arr[level.unset] = undefined;
+		show(level.arr.size);
+		break;
+	case 38:
+		level.unset thread callee(level.unset.field);
+		break;
+	case 39:
+		show(level.unset * 2);
+		break;
+	case 40:
+		show((1, level.unset, 2));
+		break;
+	case 41:
+		wait level.unset;
+		break;
+	case 42:
+		level.unset notify("x");
+		break;
+	case 43:
+		level notify(level.unset);
+		break;
+	case 44:
+		level.unset waittill("x");
+		break;
+	case 45:
+		level waittill(level.unset);
+		break;
+	case 46:
+		level.unset endon("x");
+		break;
+	case 47:
+		level endon(level.unset);
+		break;
+	case 48:
+		switch (level.unset)
+		{
+		case 1:
+			show("one");
+			break;
+		default:
+			show("default");
+			break;
+		}
+		break;
+	case 49:
+		show(0 - level.unset);
+		break;
+	case 50:
+		show(level.unset + 1);
+		break;
+	case 51:
+		show("a" + level.unset);
+		break;
+	case 52:
+		show(level.unset == 1);
+		break;
+	case 53:
+		show(level.unset < 1);
+		break;
+	case 54:
+		show(level.unset % 2);
+		break;
+	case 55:
+		show(level.unset & 2);
+		break;
+	case 56:
+		show(level.word[level.unset]);
+		break;
+	case 57:
+		v = (1, 2, 3);
+		show(v[level.unset]);
+		break;
+	case 58:
+		level.unset += 1;
+		show(level.unset);
+		break;
+	case 59:
+		if (level.word)
+			show("then");
+		else
+			show("else");
+		break;
+	case 60:
+		show(level.num[5]);
+		break;
+	case 61:
+		show(level.num.field);
+		break;
+	case 62:
+		level.word notify("x");
+		break;
+	case 63:
+		show(level.unset / 0);
+		break;
+	case 64:
+		wait level.word;
+		break;
+	case 65:
+		show(level.self_at_load);
+		break;
+	case 66:
+		b = 1;
+		b[0] = 2;
+		show(b);
+		break;
+	case 67:
+		show(level.word[7]);
+		break;
+	case 68:
+		v = (1, 2, 3);
+		show(v[7]);
+		break;
+	case 69:
+		wait 0 - 1;
+		break;
+	case 70:
+		level.num.field = 1;
+		show(level.num);
+		break;
+	case 71:
+		u = level.unset;
+		u++;
+		show(u);
+		break;
+	case 72:
+		level.flt += level.unset;
+		show(level.flt);
+		break;
+	case 73:
+		o = spawn("script_origin", (0, 0, 0));
+		o delete();
+		wait 0.2;
+		o callee(1);
+		break;
+	case 74:
+		o = spawn("script_origin", (0, 0, 0));
+		o delete();
+		wait 0.2;
+		o thread callee(1);
+		break;
+	}
+	logPrint("PROBE goes on\n");
+}
+
+Callback_PlayerConnect() {}
+Callback_PlayerDisconnect() {}
+Callback_PlayerDamage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc) {}
+Callback_PlayerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc) {}

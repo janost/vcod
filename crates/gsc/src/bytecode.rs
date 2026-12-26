@@ -62,6 +62,10 @@ pub enum Op {
     },
     Add,
     Sub,
+    /// `x++`: pops the 1, then steps the top, which only an int takes.
+    Inc,
+    /// `x--`, as [`Op::Inc`].
+    Dec,
     Mul,
     Div,
     /// CoD2's `/`: two ints divide as floats (`Scr_EvalDivide`, Mac
@@ -266,6 +270,8 @@ pub(crate) fn stack_effect(op: &Op) -> (i32, i32) {
         Op::MakeVector => (3, 1),
         Op::Add
         | Op::Sub
+        | Op::Inc
+        | Op::Dec
         | Op::Mul
         | Op::Div
         | Op::DivFloat
@@ -364,7 +370,7 @@ fn fused_at(code: &[Op], at: usize, size: Atom) -> Option<Op> {
     let run = &code[at..];
     let op = |k: usize| run.get(k);
     Some(match (op(0)?, op(1)?) {
-        (&LoadLocal(src), &Const(c)) if matches!((op(2), op(3)), (Some(Add), Some(&StoreLocal(d))) if d == src) =>
+        (&LoadLocal(src), &Const(c)) if matches!((op(2), op(3)), (Some(Add | Inc), Some(&StoreLocal(d))) if d == src) =>
         {
             // The condition straight after the step, or where its `Jump`
             // lands.
@@ -423,7 +429,7 @@ fn fused_at(code: &[Op], at: usize, size: Atom) -> Option<Op> {
             LtSizeJumpIfFalse { i, a, to }
         }
         (&LoadLocal(src), &Const(c))
-            if matches!((op(2), op(3)), (Some(Add), Some(StoreLocal(_)))) =>
+            if matches!((op(2), op(3)), (Some(Add | Inc), Some(StoreLocal(_)))) =>
         {
             let Some(&StoreLocal(dst)) = op(3) else {
                 unreachable!()

@@ -645,8 +645,8 @@ impl ScriptRuntime {
     /// runs to its first suspend, so the tables are complete when `load` returns.
     fn start_bootstrap(&mut self) -> anyhow::Result<()> {
         self.host.initializing = true;
-        // Both run with `level` as `self` (cod11-gsc-language.md, "Why:
-        // the compiler types the bare globals"; `probe_usage`'s `self endon`).
+        // All three run with `level` as `self` (cod11-gsc-language.md, "Why:
+        // the compiler types the bare globals"; `probe_usage`'s `self endon`, `probe_undef_ops`).
         let level = Some(self.vm.level());
         let gametype_entry = self.gametype_entry.clone();
         self.start(&gametype_entry, "main", level)?;
@@ -655,7 +655,7 @@ impl ScriptRuntime {
         self.start(&entry, "main", level)?;
 
         // Defined in `_callbacksetup`; it calls `level.callbackStartGameType`.
-        self.start(CALLBACK_SETUP, "CodeCallback_StartGameType", None)?;
+        self.start(CALLBACK_SETUP, "CodeCallback_StartGameType", level)?;
         self.host.initializing = false;
         if self.host.profile.weapons == WeaponNumbering::Registered {
             crate::game::builtins::cod2::write_weapon_configstrings(&mut self.host);

@@ -796,11 +796,11 @@ impl<'a> Parser<'a> {
             Tok::PipeAssign => self.compound_assign(target, BinOp::BitOr)?,
             Tok::PlusPlus => {
                 self.bump();
-                self.step_assign(target, BinOp::Add)
+                self.step_assign(target, BinOp::Inc)
             }
             Tok::MinusMinus => {
                 self.bump();
-                self.step_assign(target, BinOp::Sub)
+                self.step_assign(target, BinOp::Dec)
             }
             _ => StmtKind::Expr(target),
         };
