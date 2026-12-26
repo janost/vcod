@@ -2,6 +2,7 @@
 //! skeleton, which is where a hit's 0..18 location index comes from.
 //! `docs/research/cod11-combat.md` section 3.
 
+use crate::fguard::clamp;
 use crate::patch::Arith;
 use crate::skeleton::{PoseBuffer, Skeleton, axes_stored};
 use glam::{Quat, Vec3};
@@ -167,22 +168,74 @@ fn trace_worlds(
     best
 }
 
-/// [`bone_trace`] in `arith`'s build (`SV_LocationalTraceModel`; cod11-combat.md 3.1.1 and 3.1.3):
-/// 1.1d's (`cod_lnxded` 0x80c4564) stores each moved point and the fraction, 1.5b's and UO's (1.5b
-/// 0x80d2000, UO 0x80c7394) every assignment. The Windows cgames' stand in [`bone_trace`].
+/// Every bone of a pose in the skeleton's frame as one build composes it, for [`bone_trace_in`].
+pub enum BoneWorlds {
+    /// 1.1d's with `kept`, else 1.5b's and UO's.
+    Engine {
+        bones: Vec<EngineBone>,
+        kept: bool,
+    },
+    Msvc(Vec<(Vec3, Quat)>),
+}
+
+pub struct EngineBone {
+    origin: Vec3,
+    axes: [Vec3; 3],
+    /// A ball around the hit box and [`BALL_MARGIN`].
+    ball: Vec3,
+    ball_radius: f32,
+}
+
+/// Units past any rounding of the slab test, so a segment outside the ball misses the box.
+const BALL_MARGIN: f32 = 1.0;
+
+impl BoneWorlds {
+    pub fn of(skel: &Skeleton, pose: &PoseBuffer, arith: Arith) -> BoneWorlds {
+        // Retail's build off the engine-side records where the pose kept them.
+        let (built, kept) = match arith {
+            Arith::Stored => (pose.stored_worlds(skel), false),
+            Arith::Kept => (pose.kept_worlds(skel), true),
+            Arith::Msvc => return BoneWorlds::Msvc(pose.bone_worlds(skel)),
+        };
+        let worlds: Vec<(Vec3, [Vec3; 3])> = match built {
+            Some(w) => w.iter().map(|b| (b.origin, b.axes)).collect(),
+            None => pose
+                .bone_worlds(skel)
+                .iter()
+                .map(|&(p, q)| (p, axes_stored(q.to_array())))
+                .collect(),
+        };
+        let bones = (skel.bones().iter().zip(worlds))
+            .map(|(b, (origin, axes))| {
+                let mid = (b.hit_mins + b.hit_maxs) * 0.5;
+                EngineBone {
+                    origin,
+                    axes,
+                    ball: origin + axes[0] * mid.x + axes[1] * mid.y + axes[2] * mid.z,
+                    ball_radius: b.hit_maxs.distance(mid) + BALL_MARGIN,
+                }
+            })
+            .collect();
+        BoneWorlds::Engine { bones, kept }
+    }
+}
+
+/// [`bone_trace`] in the build that composed `worlds` (`SV_LocationalTraceModel`; cod11-combat.md
+/// 3.1.1 and 3.1.3): 1.1d's (`cod_lnxded` 0x80c4564) stores each moved point and the fraction,
+/// 1.5b's and UO's (1.5b 0x80d2000, UO 0x80c7394) every assignment. The Windows cgames' stand in [`bone_trace`].
 pub fn bone_trace_in(
     skel: &Skeleton,
-    pose: &PoseBuffer,
+    worlds: &BoneWorlds,
     start: Vec3,
     end: Vec3,
     priority: &PriorityMap,
     limit: f32,
-    arith: Arith,
 ) -> Option<BoneHit> {
-    match arith {
-        Arith::Stored => bone_trace_engine(skel, pose, start, end, priority, limit, false),
-        Arith::Kept => bone_trace_engine(skel, pose, start, end, priority, limit, true),
-        Arith::Msvc => bone_trace(skel, pose, start, end, priority, limit),
+    match worlds {
+        BoneWorlds::Engine { bones, kept } => {
+            bone_trace_engine(skel, bones, start, end, priority, limit, *kept)
+        }
+        BoneWorlds::Msvc(bones) => bone_trace_worlds(skel, bones, start, end, priority, limit),
     }
 }
 
@@ -214,27 +267,13 @@ pub fn into_frame_kept(p: Vec3, rows: &[Vec3; 3], origin: Vec3) -> Vec3 {
 /// the entry rounded once into the result (0x80c4c4f).
 fn bone_trace_engine(
     skel: &Skeleton,
-    pose: &PoseBuffer,
+    worlds: &[EngineBone],
     start: Vec3,
     end: Vec3,
     priority: &PriorityMap,
     limit: f32,
     kept: bool,
 ) -> Option<BoneHit> {
-    // Retail's build off the engine-side records where the pose kept them.
-    let built = if kept {
-        pose.kept_worlds(skel)
-    } else {
-        pose.stored_worlds(skel)
-    };
-    let worlds: Vec<(Vec3, [Vec3; 3])> = match built {
-        Some(w) => w.iter().map(|b| (b.origin, b.axes)).collect(),
-        None => pose
-            .bone_worlds(skel)
-            .iter()
-            .map(|&(p, q)| (p, axes_stored(q.to_array())))
-            .collect(),
-    };
     let into = if kept {
         into_frame_kept
     } else {
@@ -242,6 +281,8 @@ fn bone_trace_engine(
     };
     // A float the -O0 builds store; 1.1d's stays on the stack.
     let r = |x: f64| if kept { x } else { f64::from(st(x)) };
+    let along = end - start;
+    let per_length_sq = along.length_squared().recip();
     let mut best: Option<BoneHit> = None;
     let mut fraction = limit;
     let mut best_priority = MIN_PRIORITY;
@@ -253,8 +294,14 @@ fn bone_trace_engine(
         if prio < best_priority {
             continue;
         }
-        let (bp, rows) = worlds[bi];
-        let (ls, le) = (into(start, &rows, bp), into(end, &rows, bp));
+        let world = &worlds[bi];
+        let t = clamp((world.ball - start).dot(along) * per_length_sq, 0.0, 1.0);
+        let off = start + along * t - world.ball;
+        if off.length_squared() > world.ball_radius * world.ball_radius {
+            continue;
+        }
+        let (bp, rows) = (world.origin, &world.axes);
+        let (ls, le) = (into(start, rows, bp), into(end, rows, bp));
         let (mut enter, mut exit) = (0.0f64, f64::from(fraction));
         let (mut starts_in, mut ends_in) = (true, true);
         let mut face: Option<(usize, f32)> = None;
@@ -380,9 +427,10 @@ mod tests {
         for listed in [vec![head.clone(), arm.clone()], vec![arm, head]] {
             let (skel, pose) = rig(listed);
             let to = Vec3::X * 100.0;
-            let kept = bone_trace_in(&skel, &pose, Vec3::ZERO, to, &RIFLE, 1.0, Arith::Kept);
-            let stored = bone_trace_in(&skel, &pose, Vec3::ZERO, to, &RIFLE, 1.0, Arith::Stored);
-            let (kept, stored) = (kept.unwrap(), stored.unwrap());
+            let [kept, stored] = [Arith::Kept, Arith::Stored].map(|arith| {
+                let worlds = BoneWorlds::of(&skel, &pose, arith);
+                bone_trace_in(&skel, &worlds, Vec3::ZERO, to, &RIFLE, 1.0).unwrap()
+            });
             assert_eq!(stored.hit_location, kept.hit_location);
             assert_eq!(stored.normal, kept.normal);
             assert!((stored.fraction - kept.fraction).abs() < 1e-6);
@@ -462,7 +510,8 @@ mod tests {
         ]);
         for arith in [Arith::Kept, Arith::Stored] {
             let to = Vec3::X * 100.0;
-            let hit = bone_trace_in(&skel, &pose, Vec3::ZERO, to, &RIFLE, 1.0, arith).unwrap();
+            let worlds = BoneWorlds::of(&skel, &pose, arith);
+            let hit = bone_trace_in(&skel, &worlds, Vec3::ZERO, to, &RIFLE, 1.0).unwrap();
             assert!(!hit.start_solid);
             assert_eq!(hit.hit_location, 2);
             assert!((hit.fraction - 0.48).abs() < 1e-3, "{}", hit.fraction);
@@ -477,7 +526,8 @@ mod tests {
         ]);
         for arith in [Arith::Kept, Arith::Stored] {
             let to = Vec3::X * 2.0;
-            let hit = bone_trace_in(&skel, &pose, Vec3::ZERO, to, &RIFLE, 1.0, arith).unwrap();
+            let worlds = BoneWorlds::of(&skel, &pose, arith);
+            let hit = bone_trace_in(&skel, &worlds, Vec3::ZERO, to, &RIFLE, 1.0).unwrap();
             assert!(hit.start_solid);
             assert_eq!((hit.fraction, hit.hit_location), (0.0, 4));
         }

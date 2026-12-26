@@ -91,6 +91,21 @@ Windows hands a letter over as its code page's byte is INFERRED. vcod:
 Latin-1 on CoD2 and CoD4, ASCII on CoD1 and UO, whose servers turn a byte
 over 0x7f into `.` (`console::typed`).
 
+### 2.2 Paste
+
+`Field_Paste` is `0x40c870`: every byte of the clipboard's text goes through
+the character handler `0x40ca70`. Two keys call it, Shift with Ins or the
+keypad's Ins (`0x40c8d9..0x40c8f6`) and the character `0x16`, Ctrl+V
+(`0x40ca89..0x40ca91`). `Sys_GetClipboardData` (`0x463300`) takes `CF_TEXT`
+and cuts it with `strtok` at a newline, a return or a backspace
+(`0x55c924`), so the first line that is not empty is pasted and nothing is
+entered. VERIFIED (the decompilation, the instructions).
+
+vcod (`clipboard.rs`) pastes into the chat field and the menus' fields too,
+and drops what a field does not take when it is typed. The keypad's Ins does
+not paste. A program that holds the clipboard and does not answer costs half
+a second.
+
 ## 3. Drawing
 
 `0x40a1e0` (`Con_DrawConsole`) draws through `0x409f30`

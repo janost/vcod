@@ -499,6 +499,16 @@ impl Session {
         }
     }
 
+    /// Whether a chat or menu field of its own takes what is typed.
+    pub(crate) fn typing(&self) -> bool {
+        match self {
+            Session::Cod4(c) => c.hud.chat_field.is_some(),
+            Session::Cod4Menu(f) => f.active() && f.menus.editing(),
+            Session::Cod2(c) => c.hud.chat_field.is_some(),
+            Session::Cod1 => false,
+        }
+    }
+
     pub(crate) fn chat_key(
         &mut self,
         code: winit::keyboard::KeyCode,

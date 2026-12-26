@@ -556,16 +556,14 @@ mod tests {
                     "MOD_EXPLOSIVE",
                 )
             };
-            let listed = |host: &mut GameHost, cx: &mut Cx| {
-                host.blast_entities(cx).iter().filter(|v| v.id == e).count()
-            };
+            let listed = |host: &mut GameHost, cx: &mut Cx| host.blast_entity(cx, e).is_some();
             set_take_damage(&mut host, cx, recv, &[Value::Int(0)]).unwrap();
             assert!(hit(&mut host, cx).is_empty());
             assert_eq!(host.get_field(cx, e, health), Value::Int(100));
-            assert_eq!(listed(&mut host, cx), 0);
+            assert!(!listed(&mut host, cx));
             set_take_damage(&mut host, cx, recv, &[Value::Int(1)]).unwrap();
             assert!(host.script_takedamage.is_empty());
-            assert_eq!(listed(&mut host, cx), 1);
+            assert!(listed(&mut host, cx));
             assert_eq!(hit(&mut host, cx)[0].0, "damage");
             assert!(matches!(host.get_field(cx, e, health), Value::Int(h) if h < 100));
         });

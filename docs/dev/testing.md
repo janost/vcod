@@ -82,6 +82,10 @@ installs; their doc comments say which one a test takes.
   (`--test common`, `--test cod2`, `--test cod4`, `--test gsc`, `--test
   server`). A file's tests filter by its name (`-- vehicle_ab::`). The client's
   unit tests live in its lib: `cargo test -p vcod --lib`.
+- With `-p vcod-server`, `--test server` and the examples that use the test
+  seams need `--features testing`. The gates pass it to `--lib` too, to share
+  the workspace's build. The inner loop stays `cargo test -p vcod-server
+  --lib`, without it: it compiles the server once.
 - `testing::fuzz` runs a reader of outside bytes over seeded noise; a crate's
   `hostile_files.rs` is the table for a file reader without a test of its own.
   Repeat a nightly failure with the `VCOD_FUZZ_SEED` and `VCOD_FUZZ_ROUNDS` it
@@ -104,7 +108,7 @@ After a change that moves pmove's queries or its result on purpose, record
 them again:
 
 ```
-RECORD_TAPES=1 COD_DIR=<abs 1.1 install> cargo test -p vcod-server --test server -- the_taped_
+RECORD_TAPES=1 COD_DIR=<abs 1.1 install> cargo test -p vcod-server --features testing --test server -- the_taped_
 RECORD_TAPES=1 COD4_DIR=<abs> cargo test -p vcod-cod4 --test cod4 -- cod4_taped_
 ```
 
@@ -188,9 +192,9 @@ the test's doc comment has the environment it reads.
 
 | Touching | Run | Time |
 |---|---|---|
-| pmove, collision, nav, the walk memo | `tools/gate.sh nav`, or `cargo test -p vcod-server --test server -- --ignored nav_census::` | 15 s at 1.1, 2.5 min at UO |
+| pmove, collision, nav, the walk memo | `tools/gate.sh nav`, or `cargo test -p vcod-server --features testing --test server -- --ignored nav_census::` | 15 s at 1.1, 2.5 min at UO |
 | bots, their driver, posts, objectives or vehicles | `tools/gate.sh bots`, or one filter of it: `bots::`, `bot_objectives::`, `bot_vehicles::`, `bot_enemy_from::`, `bot_threads::`, `bot_scenario_replays` | 20 s at 1.1, 5 min at UO, 15 s for CoD2 and CoD4 |
-| `bas` play | `cargo test -p vcod-server --test server -- --ignored bots::bas_round` at a UO install; in no gate | 2 to 3 min each |
+| `bas` play | `cargo test -p vcod-server --features testing --test server -- --ignored bots::bas_round` at a UO install; in no gate | 2 to 3 min each |
 | a shader, a render layout, a draw path | `tools/render_gate.sh --ignored`, or `cargo test -p vcod --lib -- renderer::pipeline_check` | 25 s for `pipeline_check` on lavapipe, 2 to 20 s a live test |
 | CoD2 gametypes | `tools/gate.sh cod2` | 18 s |
 | CoD4 hit boxes per map | `tools/gate.sh cod4` | 22 s |
@@ -404,7 +408,7 @@ gate test puts the bots into a set state and checks one rule. Free play is
 judged over many matches, and a red there opens a ticket. The three
 `bas_round` tests are free play, so they are in no gate.
 
-- `cargo run --release -p vcod-server --example bot_match -- [seed...]
+- `cargo run --release -p vcod-server --features testing --example bot_match -- [seed...]
   [KEY=VALUE...]` plays seeded matches in every game (`GAME=`). It is the one
   bot measuring tool: extend it, add no other example. The item that prints
   a line says what it counts. An unknown key prints the table of knobs.
@@ -441,7 +445,7 @@ plays the census match itself to the window's start. The `Scenario` struct in
   the options. Most census stalls do not stall as one bot alone: run the batch,
   and the `--goal replay` one, and commit the lines that stall. A stall that
   none reproduces goes in as its `--match` line.
-- Run them with `cargo test -p vcod-server --test server -- bot_scenarios::`
+- Run them with `cargo test -p vcod-server --features testing --test server -- bot_scenarios::`
   (`COD_DIR` at 1.1 for the `cod11` lines, at UO for the `uo` ones; a few
   seconds). The replay lines run apart, 6 to 22 s each: `-- --ignored
   bot_scenario_replays --nocapture`. `BOT_SCENARIOS=<file>` runs another list,

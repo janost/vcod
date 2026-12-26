@@ -1431,13 +1431,13 @@ impl Missiles {
             .collect()
     }
 
-    /// The shootable grenades a blast can damage: entity and origin.
-    pub fn blast_targets(&self) -> Vec<(EntId, Vec3)> {
+    /// The origin of a shootable grenade a blast can damage.
+    pub fn blast_target(&self, id: EntId) -> Option<Vec3> {
         self.live
             .iter()
+            .find(|m| m.id == id)
             .filter(|m| m.exploded_ms.is_none() && m.shootable.is_some_and(|s| s.takedamage))
-            .map(|m| (m.id, m.origin))
-            .collect()
+            .map(|m| m.origin)
     }
 
     /// A shootable grenade's link: its origin, while it is in the pool.
@@ -2934,7 +2934,7 @@ mod tests {
         for f in 1..=100 {
             let t = f * 50;
             // Every frame from the fuse's on, a blast or a round reaches it.
-            if ms.contains(id) && !ms.blast_targets().iter().any(|(b, _)| *b == id) {
+            if ms.contains(id) && ms.blast_target(id).is_none() {
                 assert!(!ms.kill(id, t), "a gone-off satchel took damage at {t}");
                 assert!(ms.shot_targets().is_empty(), "a round stops on it at {t}");
             }

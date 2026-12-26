@@ -1,5 +1,8 @@
 //! The server's integration tests as one binary: linked once, not once per file.
 
+#[cfg(not(feature = "testing"))]
+compile_error!("the server's integration tests need --features testing");
+
 mod animtimers_ab;
 mod blast_entity_uo_ab;
 mod bootstrap;

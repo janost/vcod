@@ -453,9 +453,11 @@ The keys go through the binds, as in a game, once the mouse is captured.
 ## Console
 
 `` ` `` or `~` toggles it; while it's down the game gets no keys. Up /
-Down walk history, Tab completes, Page Up / Page Down scroll. In game, a
-line without a leading `/` or `\` is chat, as in retail; vcod holds back
-one that starts with `rcon`. `;` separates commands.
+Down walk history, Tab completes, Page Up / Page Down scroll. Ctrl+V or
+Shift+Insert pastes the clipboard's first line, in the chat field and the
+menus' fields too. In game, a line without a leading `/` or `\` is chat, as
+in retail; vcod holds back one that starts with `rcon`. `;` separates
+commands.
 
 The console, the chat field and CoD4's menu fields take the letters of
 western European layouts on CoD2 and CoD4 and ASCII on CoD1 and UO;
