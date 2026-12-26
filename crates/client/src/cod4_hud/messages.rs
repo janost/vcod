@@ -12,7 +12,7 @@ use super::text_height;
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
     Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS, ICON_SIZE, Line, MSG_LINES, MSG_MS, Piece,
-    VOTE_POSITION, image_of, in_killcam, quad,
+    image_of, in_killcam, quad,
 };
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
@@ -82,9 +82,10 @@ impl Cod4Hud {
         let t = self.message(t);
         let lines = match &self.loaded {
             Some(Some(l)) => {
-                let (font, width) = [(0, 455.0), (4, 390.0)][window];
+                let font = [0, 4][window];
                 let sp = ScreenPlacement::cod4(size.0, size.1);
-                wrap_message(l.fonts.pick(font, MESSAGE_SCALE, &sp), &t, width)
+                let font = l.fonts.pick(font, MESSAGE_SCALE, &sp);
+                wrap_message(font, &t, self.places.widths[window])
             }
             _ => t.split('\n').map(str::to_string).collect(),
         };
@@ -158,14 +159,12 @@ fn font_size(sp: &ScreenPlacement) -> f32 {
     if sp.real_size[1] > 768.0 { 10.0 } else { 16.0 }
 }
 
-/// `cg_hudSayPosition`'s default (5, 180).
-const SAY_POS: (f32, f32) = (5.0, 180.0);
-
-/// `Con_DrawSay`: white, font 0 at [`font_size`], its top 24 under `cg_hudSayPosition`.
+/// `Con_DrawSay`: white, font 0 at [`font_size`], its top 24 under `cg_hudSayPosition` (`pos`).
 pub(super) fn draw_say(
     l: &Loaded,
     field: &crate::hud::ChatField,
     sp: &ScreenPlacement,
+    pos: [f32; 2],
     out: &mut Vec<HudQuad>,
 ) {
     let scale = font_size(sp) / 48.0;
@@ -174,8 +173,8 @@ pub(super) fn draw_say(
     let f = l.fonts.pick(0, scale, sp);
     let px = scale / f.unit_scale();
     let th = text_height(scale);
-    let (x, _) = sp.axis(0, SAY_POS.0, 0.0, 1);
-    let (y, _) = sp.axis(1, SAY_POS.1 + 24.0, th, 1);
+    let (x, _) = sp.axis(0, pos[0], 0.0, 1);
+    let (y, _) = sp.axis(1, pos[1] + 24.0, th, 1);
     let k = sp.virtual_to_real[1];
     let w = font::layout(f, &label, x, y, px * k, [1.0; 4], out);
     let shown = field.shown(|t| font::measure(f, t, px));
@@ -223,7 +222,7 @@ impl Cod4Hud {
         let scale = size / 48.0;
         let f = l.fonts.pick(0, scale, sp);
         let px = scale / f.unit_scale();
-        let [x, y] = VOTE_POSITION;
+        let [x, y] = self.places.vote;
         for (k, line) in [first, second].iter().enumerate() {
             // UI_DrawText's y is the baseline, a font size under the last.
             let baseline = y + size * (k + 1) as f32;
@@ -412,7 +411,6 @@ impl Cod4Hud {
 mod tests {
     use super::*;
 
-    use super::super::CHAT_POS;
     use super::super::tests::{not_prewarmed, replay, replay_on};
 
     /// Configstring 13's second number is `sv_serverid`; one naming another server draws nothing.
@@ -635,7 +633,7 @@ mod tests {
             let mut shell = Shell::new();
             shell.execute(cvars);
             let mut hud = Cod4Hud::default();
-            hud.read_chat_cvars(&shell);
+            hud.read_cvars(&shell);
             let mut line = None;
             let (hud, _) = replay_on(hud, "play-1.7-spec.txt", false, |hud, _, _| {
                 line = line.take().or_else(|| hud.chat.held().pop());
@@ -648,6 +646,75 @@ mod tests {
         for off in ["cg_chatHeight 0", "cg_chatTime 0", "cg_teamChatsOnly 1"] {
             assert_eq!(shown(off), None, "{off}");
         }
+    }
+
+    /// Each dvar moves its own piece by what was set and nothing else, and what a server sends
+    /// off the domain moves nothing.
+    #[test]
+    fn the_hud_dvars_place_the_chat_the_say_field_and_the_vote_and_wrap_the_messages() {
+        if vcod_cod4::testing::cod4_install().is_none() {
+            return;
+        }
+        let mut last = 0;
+        let (mut hud, s) = replay("play-1.7-spec.txt", |_, _, now| last = now);
+        let id = crate::play::cod4::info_value(hud.configstring(&s, 1).as_bytes(), "sv_serverid");
+        hud.cs
+            .insert(13, format!("{} {}", last + 20_000, id.unwrap()));
+        hud.cs.insert(14, "GAME_VOTE_MAPRESTART".into());
+        hud.chat = Default::default();
+        hud.chat_field = Some(crate::hud::ChatField {
+            team: false,
+            text: "typed".into(),
+        });
+        let size = (1280.0, 960.0);
+        let mut run = |systeminfo: &str, scores: bool| {
+            let mut shell = Shell::of(vcod_common::game::Game::Cod4);
+            shell.register_cod4_options();
+            shell.apply_systeminfo(systeminfo);
+            hud.read_cvars(&shell);
+            hud.show_scores = scores;
+            hud.chat.push("said", last);
+            let quads = hud.build(&s, size, last, None, &shell);
+            hud.chat = Default::default();
+            let lines = [0, 1].map(|window| {
+                hud.windows = Default::default();
+                hud.push_message(window, &"word ".repeat(30), last, size);
+                hud.windows[window].len()
+            });
+            hud.windows = Default::default();
+            (quads, lines)
+        };
+        for (set, scores, by) in [
+            (r"\cg_hudChatPosition\5 104", false, [0.0, -100.0]),
+            (r"\cg_hudChatIntermissionPosition\5 210", true, [0.0, 100.0]),
+            (r"\cg_hudSayPosition\55 80", false, [50.0, -100.0]),
+            (r"\cg_hudVotePosition\25 320", false, [20.0, 100.0]),
+        ] {
+            let ((stock, _), (moved, _)) = (run("", scores), run(set, scores));
+            assert_eq!(stock.len(), moved.len(), "{set}");
+            let mut shifts: Vec<[f32; 2]> = (stock.iter().zip(&moved))
+                .filter(|(a, b)| a.verts != b.verts)
+                .map(|(a, b)| [0, 1].map(|k| ((b.verts[0][k] - a.verts[0][k]) / 2.0).round()))
+                .collect();
+            assert!(shifts.len() >= 4, "{set} moves {} quads", shifts.len());
+            shifts.dedup();
+            assert_eq!(shifts, [by], "{set}");
+        }
+        let (stock, lines) = run("", false);
+        let (_, narrow) = run(r"\cg_gameMessageWidth\130", false);
+        assert!(narrow[0] > lines[0] && narrow[1] == lines[1], "{narrow:?}");
+        let (_, narrow) = run(r"\cg_gameBoldMessageWidth\130", false);
+        assert!(narrow[1] > lines[1] && narrow[0] == lines[0], "{narrow:?}");
+        let (hostile, wrapped) = run(
+            r"\cg_gameMessageWidth\0\cg_gameBoldMessageWidth\-2147483648\cg_hudChatPosition\1e999 -1\cg_hudSayPosition\5 641\cg_hudVotePosition\1e39 5",
+            false,
+        );
+        assert_eq!(wrapped, lines);
+        let verts = |q: &[HudQuad]| q.iter().map(|q| q.verts).collect::<Vec<_>>();
+        assert!(
+            verts(&hostile) == verts(&stock),
+            "a value off the domain moved a piece"
+        );
     }
 
     /// `iw3mp.exe` 0x42d0d0.
@@ -665,7 +732,7 @@ mod tests {
         for (h, size) in [(720.0, 16.0), (960.0, 10.0)] {
             let sp = ScreenPlacement::new(h * 4.0 / 3.0, h);
             let mut q = Vec::new();
-            hud.draw_chat(l, &sp, CHAT_POS, last, &mut q);
+            hud.draw_chat(l, &sp, [5.0, 204.0], last, &mut q);
             let k = h / 480.0;
             let strips: Vec<_> = q.iter().filter(|q| q.verts[0][0] == 0.0).collect();
             let tops: Vec<f32> = strips.iter().map(|q| q.verts[0][1]).collect();

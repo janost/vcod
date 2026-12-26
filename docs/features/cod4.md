@@ -235,8 +235,12 @@ The weapon byte is the client's own pick
 **HUD** ([cod4-hud.md](../research/cod4-hud.md)):
 
 - Hudelems in the zones' fonts with glow. Kill feed with weapon icons,
-  `iPrintLn` and `iPrintLnBold`, chat (`cg_chatHeight`, `cg_chatTime`,
+  `iPrintLn` and `iPrintLnBold` (`cg_gameMessageWidth`,
+  `cg_gameBoldMessageWidth`), chat (`cg_chatHeight`, `cg_chatTime`,
   `cg_teamChatsOnly`), the obituary's centre print, `[{+cmd}]` key names.
+  `cg_hudChatPosition`, `cg_hudChatIntermissionPosition`,
+  `cg_hudSayPosition` and `cg_hudVotePosition` place the chat, the say
+  field and the vote.
 - Rotating minimap compass: teammates (kept 1.5 s after they drop out),
   `pingPlayer` flashes, talkers, radar enemies, the UAV sweep, shot
   flashes held for the fire sound, objectives, the tickertape, the

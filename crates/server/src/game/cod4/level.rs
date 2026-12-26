@@ -196,8 +196,6 @@ pub struct Player4 {
     pub oldcmd: Cmd,
     /// `ps.oldVelocity`, which the wire does not carry.
     pub old_velocity: [f32; 2],
-    /// `client->spectatorClient`: the slot followed, -1 for none.
-    pub spectator_client: i32,
     /// The archived entity round a killcam shows this client, by level
     /// time (`archivetime` back).
     pub killcam_at: Option<i32>,
@@ -230,7 +228,6 @@ impl Player4 {
             cmd: UserCmd::default(),
             oldcmd: Cmd::default(),
             old_velocity: [0.0; 2],
-            spectator_client: -1,
             killcam_at: None,
             anim_conditions: (0, 0),
             use_hold: None,
@@ -722,9 +719,7 @@ impl Cod4Level {
         }
         let no_spectate = self.rt.host.clients[slot].no_spectate;
         let free = no_spectate & NO_SPECTATE_FREELOOK == 0;
-        let following = self.players[slot]
-            .as_ref()
-            .is_some_and(|p| p.spectator_client >= 0);
+        let following = self.following(slot).is_some();
         if free && following && (buttons ^ old) & 4 != 0 {
             self.stop_following(slot, Some(cmd));
         }
@@ -738,7 +733,18 @@ impl Cod4Level {
         };
         let can = |team: i32| crate::follow::can_spectate(no_spectate, team);
         if let Some(t) = self.follow_cycle(slot, dir, &can) {
-            self.players[slot].as_mut().unwrap().spectator_client = t as i32;
+            self.set_following(slot, Some(t));
+        }
+    }
+
+    /// `client->spectatorClient` (+0x3074), the killcam's client included.
+    fn following(&self, slot: usize) -> Option<usize> {
+        self.rt.host.clients[slot].roster?.following
+    }
+
+    fn set_following(&mut self, slot: usize, target: Option<usize>) {
+        if let Some(r) = self.rt.host.clients[slot].roster.as_mut() {
+            r.following = target;
         }
     }
 
@@ -746,10 +752,10 @@ impl Cod4Level {
     /// short of a wall (an 8 capsule under 0x810011), looking 15 lower, as itself again. The view
     /// goes through `delta_angles` off `cmd`.
     fn stop_following(&mut self, slot: usize, cmd: Option<&UserCmd>) {
+        self.set_following(slot, None);
         let Some(p) = self.players[slot].as_mut() else {
             return;
         };
-        p.spectator_client = -1;
         if p.ps.word(ps!("otherFlags")) & POF_FOLLOW == 0 {
             return;
         }
@@ -1350,6 +1356,7 @@ impl Cod4Level {
         p.respawned(ps);
         let mut think = Cmd::from(&p.cmd);
         think.server_time = now;
+        self.set_following(slot, None);
         self.combat.bodies[slot].life = Default::default();
         // The spawn's own `ClientEndFrame` (0x80a7e66) swings the body's angles at `legsAnim` 0;
         // the level's end frame swings them again (cod4-player-anims.md 8).
@@ -1626,45 +1633,31 @@ impl Cod4Level {
         self.rt.host.cod4_mut().clients[slot].death_anims = choices;
     }
 
-    /// `SpectatorClientEndFrame` (0x80a49f0; cod4-gsc.md 7, cod4-pmove.md 15.2) past the killcam:
-    /// the client followed, or with free flight refused the first `Cmd_FollowCycle_f` finds, while
-    /// the archive holds it on a team this client may watch.
+    /// `SpectatorClientEndFrame` (0x80a49f0; cod4-gsc.md 7, cod4-pmove.md 15.2): the script's
+    /// `spectatorclient`, in the killcam or live, dropped once the archive has no such player;
+    /// else the client followed, or with free flight refused the first `Cmd_FollowCycle_f` finds.
     fn spectator_end_frame(&mut self, slot: usize) {
-        if self.killcam_end_frame(slot) {
-            return;
-        }
         let refused = Refused(self.rt.host.clients[slot].no_spectate);
-        match self.spectate_target(slot, refused) {
-            Some((target, theirs)) => self.watch(slot, target, theirs, refused),
-            None => self.float(slot, refused),
-        }
-    }
-
-    /// Whom `slot` watches this frame and that client's archived
-    /// playerstate. A target picked by the cycle is kept as followed even
-    /// when the archive then refuses it (0x80a4c37 then 0x80a4b1c).
-    fn spectate_target(&mut self, slot: usize, refused: Refused) -> Option<(usize, PlayerState)> {
-        let followed = self.players[slot].as_ref()?.spectator_client;
-        let target = match usize::try_from(followed) {
-            Ok(t) => t,
-            Err(_) if refused.free_flight() => {
-                let t = self.follow_cycle(slot, 1, &|team| !refused.team(team))?;
-                self.players[slot].as_mut()?.spectator_client = t as i32;
-                t
+        let session = self.rt.client_session(slot);
+        if let Some(t) = session.and_then(|s| usize::try_from(s.spectator_client).ok()) {
+            self.set_following(slot, Some(t));
+            if self.killcam_end_frame(slot, t) {
+                return;
             }
-            Err(_) => return None,
-        };
-        let theirs = PlayerState::clone(self.archive.get(target)?.as_ref()?);
-        let is_player = theirs.word(ps!("otherFlags")) & POF_PLAYER != 0;
-        let team = self.rt.client_team(target);
-        (is_player && !refused.team(team)).then_some((target, theirs))
-    }
-
-    /// The copy (0x80a4ba9): `theirs` whole but this client's `eFlags` 0x100000 and current
-    /// hudelems; `otherFlags` takes the follow and team bits, and 0x10 where free flight is
-    /// allowed.
-    fn watch(&mut self, slot: usize, target: usize, theirs: PlayerState, refused: Refused) {
-        let Some(p) = self.players[slot].as_mut() else {
+            if let Some(theirs) = self.watchable(t, refused) {
+                self.watch(slot, theirs, 0);
+                return;
+            }
+            self.rt.set_client_spectator_client(slot, -1);
+            self.set_following(slot, None);
+        }
+        if self.following(slot).is_none() && refused.free_flight() {
+            let t = self.follow_cycle(slot, 1, &|team| !refused.team(team));
+            self.set_following(slot, t);
+        }
+        let followed = self.following(slot);
+        let Some(theirs) = followed.and_then(|t| self.watchable(t, refused)) else {
+            self.float(slot, refused);
             return;
         };
         let free = if refused.free_flight() {
@@ -1672,15 +1665,31 @@ impl Cod4Level {
         } else {
             POF_SPECTATE_FREE
         };
-        let other = theirs.word(ps!("otherFlags")) & !(POF_PLAYER | POF_SPECTATE_FREE)
+        self.watch(slot, theirs, POF_SPECTATE_TEAM | free);
+    }
+
+    /// `target`'s archived playerstate, if it is a player's on a team that is not refused.
+    fn watchable(&mut self, target: usize, refused: Refused) -> Option<PlayerState> {
+        let theirs = PlayerState::clone(self.archive.get(target)?.as_ref()?);
+        let is_player = theirs.word(ps!("otherFlags")) & POF_PLAYER != 0;
+        (is_player && !refused.team(self.rt.client_team(target))).then_some(theirs)
+    }
+
+    /// The copy (0x80a4ba9): `theirs` whole but this client's `eFlags` 0x100000 and current
+    /// hudelems; `otherFlags` takes the follow bit and `keys`, the team bit and 0x10 where free
+    /// flight is allowed, none of them under the script's own target (0x80a4c13).
+    fn watch(&mut self, slot: usize, theirs: PlayerState, keys: u32) {
+        let Some(p) = self.players[slot].as_mut() else {
+            return;
+        };
+        let other = theirs.word(ps!("otherFlags"))
+            & !(POF_PLAYER | POF_SPECTATE_FREE | POF_SPECTATE_TEAM)
             | POF_FOLLOW
-            | POF_SPECTATE_TEAM
-            | free;
+            | keys;
         let e_flags = followed_eflags(&p.ps, &theirs);
         p.ps = theirs;
         p.ps.set(ps!("eFlags"), e_flags);
         p.ps.set(ps!("otherFlags"), other);
-        p.spectator_client = target as i32;
         self.hud_into(slot, false);
     }
 
@@ -1697,8 +1706,8 @@ impl Cod4Level {
             p.ps.set(ps!("otherFlags"), 0);
             p.ps.set_pm_type(pm_type::SPECTATOR);
         }
+        self.set_following(slot, None);
         let p = self.players[slot].as_mut().unwrap();
-        p.spectator_client = -1;
         let team = if refused.every_team() {
             0
         } else {
@@ -1713,12 +1722,9 @@ impl Cod4Level {
     /// The killcam (cod4-combat.md 7): a spectator whose script set `spectatorclient` and an
     /// `archivetime` is sent that client's playerstate from that long ago, with `deltaTime` the
     /// look back. The entities are [`Self::killcam_entities`].
-    fn killcam_end_frame(&mut self, slot: usize) -> bool {
-        let Some(session) = self.rt.client_session(slot) else {
-            return false;
-        };
-        let (target, back) = (session.spectator_client, session.archive_ms);
-        if target < 0 || back <= 0 {
+    fn killcam_end_frame(&mut self, slot: usize, target: usize) -> bool {
+        let back = self.rt.client_archive_ms(slot);
+        if back <= 0 {
             return false;
         }
         // 0x80a4a68: the archive is asked in whole frames, and on a miss again with `archivetime`
@@ -1732,7 +1738,7 @@ impl Cod4Level {
         let found = loop {
             let ask = archive - offset;
             if ask <= 0 {
-                return false;
+                break None;
             }
             let at = self.level_time - ask * self.sv_fps / 1000 * self.frame_ms();
             let hit = self
@@ -1741,7 +1747,7 @@ impl Cod4Level {
                 .rev()
                 .find(|(t, _)| *t >= at)
                 .and_then(|(t, f)| {
-                    let ps = f.get(target as usize)?.as_ref()?;
+                    let ps = f.get(target)?.as_ref()?;
                     (ps.word(ps!("otherFlags")) & POF_PLAYER != 0)
                         .then(|| (*t, PlayerState::clone(ps)))
                 });
@@ -1954,6 +1960,7 @@ impl Cod4Level {
             log::error!("gsc: {e:#}");
         }
         self.rt.host.cod4_mut().callback = Default::default();
+        self.rt.with_host(|h, cx| h.player_die_walk(cx, slot));
         None
     }
 
@@ -1961,8 +1968,7 @@ impl Cod4Level {
     /// allows, round the slots from the one followed. "Playing" stands for
     /// `SV_GetArchivedClientInfo` finding it (not measured).
     fn follow_cycle(&mut self, slot: usize, dir: i32, can: &dyn Fn(i32) -> bool) -> Option<usize> {
-        let current = usize::try_from(self.players[slot].as_ref()?.spectator_client).ok();
-        crate::follow::cycle(current, dir, self.players.len(), |u| {
+        crate::follow::cycle(self.following(slot), dir, self.players.len(), |u| {
             u != slot
                 && self.players[u].is_some()
                 && self
@@ -2376,6 +2382,7 @@ pub(crate) fn probe_level(probe: &std::path::Path) -> Option<Cod4Level> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::commands::Recipient;
 
     /// 0x80af2e1..0x80af322, against `F80`; the float form parts on some inputs.
     #[test]
@@ -2620,13 +2627,13 @@ mod tests {
 
     /// What a spectator's end frame leaves: `otherFlags`, the slot
     /// followed, the playerstate's `clientNum` and `eFlags`.
-    fn watch(level: &mut Cod4Level, slot: usize, refused: u8) -> (u32, i32, u32, u32) {
+    fn watch(level: &mut Cod4Level, slot: usize, refused: u8) -> (u32, Option<usize>, u32, u32) {
         level.rt.host.clients[slot].no_spectate = refused;
         level.spectator_end_frame(slot);
         let p = level.players[slot].as_ref().unwrap();
         (
             p.ps.word(ps!("otherFlags")),
-            p.spectator_client,
+            level.following(slot),
             p.ps.word(ps!("clientNum")),
             p.ps.word(ps!("eFlags")),
         )
@@ -2645,10 +2652,10 @@ mod tests {
             .unwrap()
             .ps
             .set(ps!("eFlags"), 0x10_0000);
-        assert_eq!(watch(&mut level, 0, 0), (8, -1, 0, 0x10_0000));
-        assert_eq!(watch(&mut level, 0, 0x17), (0, -1, 0, 0x10_0000));
-        assert_eq!(watch(&mut level, 0, 0x10), (8, -1, 0, 0x10_0000));
-        assert_eq!(watch(&mut level, 0, 0x16), (8, -1, 0, 0x10_0000));
+        assert_eq!(watch(&mut level, 0, 0), (8, None, 0, 0x10_0000));
+        assert_eq!(watch(&mut level, 0, 0x17), (0, None, 0, 0x10_0000));
+        assert_eq!(watch(&mut level, 0, 0x10), (8, None, 0, 0x10_0000));
+        assert_eq!(watch(&mut level, 0, 0x16), (8, None, 0, 0x10_0000));
         let ps = &level.players[0].as_ref().unwrap().ps;
         assert_eq!(ps.word(ps!("viewmodelIndex")), 0);
         assert_eq!(ps.pm_type(), pm_type::SPECTATOR);
@@ -2668,18 +2675,48 @@ mod tests {
             .ps
             .set(ps!("eFlags"), 0x10_0000);
         // Allies refused: the axis player.
-        assert_eq!(watch(&mut level, 0, 0x14), (0xa, 2, 2, 0x10_0022));
+        assert_eq!(watch(&mut level, 0, 0x14), (0xa, Some(2), 2, 0x10_0022));
         // Still following, now free flight is allowed.
-        assert_eq!(watch(&mut level, 0, 0x04), (0x1a, 2, 2, 0x10_0022));
+        assert_eq!(watch(&mut level, 0, 0x04), (0x1a, Some(2), 2, 0x10_0022));
         // Axis refused too: let go, float.
         let (of, followed, num, _) = watch(&mut level, 0, 0x16);
-        assert_eq!((of, followed, num), (8, -1, 0));
+        assert_eq!((of, followed, num), (8, None, 0));
         assert_eq!(
             level.players[0].as_ref().unwrap().ps.pm_type(),
             pm_type::SPECTATOR
         );
         // Every team allowed, free flight refused: the allies player first.
-        assert_eq!(watch(&mut level, 0, 0x10), (0xa, 1, 1, 0x10_0022));
+        assert_eq!(watch(&mut level, 0, 0x10), (0xa, Some(1), 1, 0x10_0022));
+        // The script's own target, live without an `archivetime`: no follow keys.
+        let force = |level: &mut Cod4Level, to: i32| {
+            (level.rt).set_client_field_for_test(0, "spectatorclient", Value::Int(to));
+        };
+        force(&mut level, 2);
+        assert_eq!(watch(&mut level, 0, 0x10), (0x2, Some(2), 2, 0x10_0022));
+        level.rt.host.cvars.set("sv_cheats", "1");
+        let board_after = |level: &mut Cod4Level, dies: usize| -> Vec<usize> {
+            level.rt.host.clients[dies].vitals.health = 100;
+            level.rt.host.client_commands.take();
+            assert_eq!(level.kill_command(dies), None);
+            (level.rt.host.client_commands.take().into_iter())
+                .filter_map(|(to, text)| match to {
+                    Recipient::One(c) if text.starts_with("b ") => Some(c.index()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            board_after(&mut level, 1),
+            [0usize; 0],
+            "followed by nobody"
+        );
+        assert_eq!(board_after(&mut level, 2), [0], "followed");
+        // Nobody at slot 7 to watch: the script's target goes, then the cycle.
+        force(&mut level, 7);
+        put(&mut level, 1, "playing", "allies");
+        assert_eq!(watch(&mut level, 0, 0x10), (0xa, Some(1), 1, 0x10_0022));
+        let forced = level.rt.client_field(0, "spectatorclient");
+        assert_eq!(forced.as_deref(), Some("-1"));
     }
 
     #[test]
@@ -2692,7 +2729,7 @@ mod tests {
         put(&mut level, 2, "playing", "axis");
         let all = |_: i32| true;
         let cycle = |level: &mut Cod4Level, from: i32, dir: i32, can: &dyn Fn(i32) -> bool| {
-            level.players[0].as_mut().unwrap().spectator_client = from;
+            level.set_following(0, usize::try_from(from).ok());
             level.follow_cycle(0, dir, can)
         };
         assert_eq!(cycle(&mut level, -1, 1, &all), Some(1));

@@ -44,16 +44,12 @@ use vcod_cod4::net::parse::Snapshot;
 
 use crate::cod4_fly::ServerPath;
 use crate::cod4_radar::MapAxes;
-use crate::console::shell::Shell;
+use crate::console::shell::{Shell, dvar_vec2};
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE, EV_OBITUARY, Fired, client_u32};
 
-/// `cg_hudChatPosition`, and `cg_hudChatIntermissionPosition` while the
-/// score list shows (`iw3mp.exe` 0x42d0ef).
-const CHAT_POS: [f32; 2] = [5.0, 204.0];
-const CHAT_POS_SCORES: [f32; 2] = [5.0, 110.0];
 /// Per window (`iw3mp.exe` 0x6bdc7c, 0x6bdc8c); fade in 0.25 s (0.75 s for window 2), fade out 0.5
 /// s (0.01 s for window 1).
 const MSG_MS: [i32; 4] = [5000, 8000, 5000, 5000];
@@ -88,8 +84,6 @@ fn text_height(scale: f32) -> f32 {
     (48.0 * scale) as i32 as f32
 }
 
-/// `cg_hudVotePosition`'s default (`iw3mp.exe` 0x43bb44: 5 and 220).
-const VOTE_POSITION: [f32; 2] = [5.0, 220.0];
 /// `CG_Obituary`'s icon: 1.4 font heights square, twice as wide for a
 /// 2:1 or 4:1 icon, half as tall for 4:1.
 const ICON_SIZE: f32 = 1.4;
@@ -98,6 +92,51 @@ const ICON_SIZE: f32 = 1.4;
 const UI_SMALL: f32 = 0.25;
 const UI_BIG: f32 = 0.4;
 const UI_EXTRA_BIG: f32 = 0.55;
+
+/// The archived dvars that place the chat, the say field and the vote and wrap the messages
+/// (`iw3mp.exe` 0x43ba5f..0x43d23f), in grid units.
+#[derive(Clone, Debug)]
+struct Places {
+    /// `cg_hudChatPosition`, and `cg_hudChatIntermissionPosition` while the score list shows
+    /// (`iw3mp.exe` 0x42d0ef).
+    chat: [f32; 2],
+    chat_scores: [f32; 2],
+    say: [f32; 2],
+    vote: [f32; 2],
+    /// By message window: `cg_gameMessageWidth`, `cg_gameBoldMessageWidth`.
+    widths: [f32; 2],
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        Places {
+            chat: [5.0, 204.0],
+            chat_scores: [5.0, 110.0],
+            say: [5.0, 180.0],
+            vote: [5.0, 220.0],
+            widths: [455.0, 390.0],
+        }
+    }
+}
+
+impl Places {
+    /// `shell` holds each to its domain; one it does not know keeps its default.
+    fn read(shell: &Shell) -> Places {
+        let d = Places::default();
+        let vec2 = |name: &str, def| shell.cvar(name).map_or(def, dvar_vec2);
+        let width = |name: &str, def| shell.cvar(name).map_or(def, |_| shell.cvar_f32(name));
+        Places {
+            chat: vec2("cg_hudChatPosition", d.chat),
+            chat_scores: vec2("cg_hudChatIntermissionPosition", d.chat_scores),
+            say: vec2("cg_hudSayPosition", d.say),
+            vote: vec2("cg_hudVotePosition", d.vote),
+            widths: [
+                width("cg_gameMessageWidth", d.widths[0]),
+                width("cg_gameBoldMessageWidth", d.widths[1]),
+            ],
+        }
+    }
+}
 
 /// One piece of a message line.
 #[derive(Clone, Debug, PartialEq)]
@@ -146,8 +185,9 @@ pub(crate) struct Cod4Hud {
     /// The server's `v` dvars.
     dvars: HashMap<String, String>,
     /// `cg_chatHeight` and `cg_chatTime` are its rules
-    /// ([`Self::read_chat_cvars`]).
+    /// ([`Self::read_cvars`]).
     chat: crate::hud::chat::Chat,
+    places: Places,
     /// `cg_teamChatsOnly`: public chat is dropped.
     team_chats_only: bool,
     /// Game message windows 0 (game messages, kill lines) and 1 (bold).
@@ -191,14 +231,15 @@ pub(crate) struct Cod4Hud {
 }
 
 impl Cod4Hud {
-    /// The frame's `cg_chatHeight`, `cg_chatTime` and `cg_teamChatsOnly`.
-    pub(crate) fn read_chat_cvars(&mut self, shell: &Shell) {
+    /// The frame's `cg_chatHeight`, `cg_chatTime`, `cg_teamChatsOnly` and [`Places`].
+    pub(crate) fn read_cvars(&mut self, shell: &Shell) {
         use crate::hud::chat;
         self.chat.set_rules(chat::Rules {
             width: chat::WRAP_COD4,
             ..chat::Rules::read(|c| shell.cvar(c), false)
         });
         self.team_chats_only = !chat::takes(false, shell.cvar("cg_teamChatsOnly"));
+        self.places = Places::read(shell);
     }
 
     /// Since the last call, in order; true starts an alias, false stops it.
@@ -371,9 +412,9 @@ impl Cod4Hud {
             let env = self.env(s, now, shell);
             let board = menus::SCOREBOARD_MENU;
             self.draw_zone_menu(l, board, &env, s, snap, shell, &sp, now, &mut out);
-            self.draw_chat(l, &sp, CHAT_POS_SCORES, now, &mut out);
+            self.draw_chat(l, &sp, self.places.chat_scores, now, &mut out);
             if let Some(field) = &self.chat_field {
-                draw_say(l, field, &sp, &mut out);
+                draw_say(l, field, &sp, self.places.say, &mut out);
             }
             return out;
         }
@@ -429,11 +470,11 @@ impl Cod4Hud {
         }
         let board = self.scoreboard_fade(snap, now);
         if board.is_none() {
-            self.draw_chat(l, &sp, CHAT_POS, now, &mut out);
+            self.draw_chat(l, &sp, self.places.chat, now, &mut out);
         }
         self.draw_center(l, &sp, now, &mut out);
         if let Some(field) = &self.chat_field {
-            draw_say(l, field, &sp, &mut out);
+            draw_say(l, field, &sp, self.places.say, &mut out);
         }
         self.draw_elems(l, s, &elems, true, &sp, now, shell, &mut out);
         if let Some(fade) = board {
@@ -446,9 +487,9 @@ impl Cod4Hud {
             }
             // The chat draws over the board (`chatOverScoreboard`).
             let at = if self.show_scores {
-                CHAT_POS_SCORES
+                self.places.chat_scores
             } else {
-                CHAT_POS
+                self.places.chat
             };
             self.draw_chat(l, &sp, at, now, &mut out);
         }

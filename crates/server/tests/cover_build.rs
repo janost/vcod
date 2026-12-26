@@ -1,7 +1,7 @@
 //! What the guard posts' builds cost, per objective and band: wall ms, user-space
 //! instructions (the least of three), traces, and a digest of the posts
 //! (`Server::test_post_build_times`). A measurement, not a gate:
-//! `cargo test --release -p vcod-server --test server -- --ignored --nocapture
+//! `cargo test --release -p vcod-server --features testing --test server -- --ignored --nocapture
 //! --test-threads 1 cover_build::`.
 
 use crate::common;

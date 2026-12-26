@@ -219,9 +219,9 @@ impl HudDvars {
     ) -> HudDvars {
         let d = HudDvars::default();
         let vec2 = |name: &str, def: [f32; 2]| {
-            let Some(v) = cvar(name) else { return def };
-            let mut it = v.split_whitespace().map(cvar_float);
-            [it.next().unwrap_or(0.0), it.next().unwrap_or(0.0)]
+            cvar(name).map_or(def, |v| {
+                crate::console::shell::dvar_vec2(v).map(vcod_common::fguard::finite)
+            })
         };
         let on = |name: &str| cvar(name).is_some_and(|v| cvar_float(v) != 0.0);
         HudDvars {

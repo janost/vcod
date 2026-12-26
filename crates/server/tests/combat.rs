@@ -1488,7 +1488,7 @@ fn a_frag_whose_thrower_left_charges_no_one() {
 }
 
 /// Combat doc 14.5, `client-probes/probe_blastmove`: the first victim's damage
-/// callback sets the other down out of reach.
+/// callback sets the other down out of reach, or himself, out of the other's line.
 #[test]
 fn a_grenade_walk_meets_a_victim_where_an_earlier_callback_moved_it() {
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
@@ -1516,59 +1516,90 @@ park(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vD
 		players = getentarray("player", "classname");
 		for (i = 0; i < players.size; i++)
 		{
-			if (players[i] != self)
+			if (players[i] WHO self)
 				players[i] setorigin((224, -1280, 1.86));
 		}
 	}
 	[[level.probe_damage]](eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc);
 }
 "#;
-    let Some(pair) = two_placed_under(Some(("probe_park", PARK)), |sv, spot| {
-        assert!(
-            sv.test_clear_line(spot, 0.0, 150.0),
-            "no clear 150 units along +x from the spawn"
+    for who in ["!=", "=="] {
+        let park = PARK.replace("WHO", who);
+        let Some(pair) = two_placed_under(Some(("probe_park", &park)), |sv, spot| {
+            assert!(
+                sv.test_clear_line(spot, 0.0, 150.0),
+                "no clear 150 units along +x from the spawn"
+            );
+            [spot[0] + 150.0, spot[1], spot[2]]
+        }) else {
+            return;
+        };
+        let Pair {
+            mut sv,
+            mut ca,
+            mut cb,
+            qa,
+            qb,
+            mut now,
+        } = pair;
+        let facing_a = UserCmd {
+            angles: [0, angle_short(180.0), 0],
+            ..NULL_USERCMD
+        };
+        let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
+            now += Duration::from_millis(50);
+            common::step_pair(sv, (&qa, a), (&qb, b), now);
+        };
+        for _ in 0..40 {
+            ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
+            cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
+            step(&mut sv, &mut ca, &mut cb);
+        }
+        let ps = &ca.snapshots().newest().unwrap().ps;
+        let (a_feet, a_num) = (
+            ps.origin(&PROTOCOL_V1),
+            ps.field_i32(&PROTOCOL_V1, "clientNum"),
         );
-        [spot[0] + 150.0, spot[1], spot[2]]
-    }) else {
-        return;
-    };
-    let Pair {
-        mut sv,
-        mut ca,
-        mut cb,
-        qa,
-        qb,
-        mut now,
-    } = pair;
-    let facing_a = UserCmd {
-        angles: [0, angle_short(180.0), 0],
-        ..NULL_USERCMD
-    };
-    let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, a), (&qb, b), now);
-    };
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
+        let frag = frag_index();
+        // The walk meets B first: to stand in A's line he throws.
+        let at = match who {
+            "==" => cook_and_throw_down(
+                &mut sv,
+                &mut |sv: &mut vcod_server::Server, b: &mut Client, a: &mut Client| step(sv, a, b),
+                &mut cb,
+                &mut ca,
+                &NULL_USERCMD,
+                frag,
+                (0.0, 80.0),
+            ),
+            _ => cook_and_throw_down(
+                &mut sv,
+                &mut step,
+                &mut ca,
+                &mut cb,
+                &facing_a,
+                frag,
+                (180.0, 80.0),
+            ),
+        };
+        assert_eq!(sv.script_aborts(), Vec::<String>::new());
+        let hits: Vec<&str> = sv
+            .script_log()
+            .iter()
+            .filter_map(|l| Some(l.split_once("PROBE gcb ")?.1.trim_end()))
+            .collect();
+        if who == "!=" {
+            assert_eq!(hits.len(), 1, "one victim, the other parked: {hits:?}");
+            continue;
+        }
+        let open = frag_damage(at, a_feet, sv.test_can_damage(at, a_feet));
+        assert_eq!(hits.len(), 2, "{hits:?}");
+        assert_eq!(
+            hits[1],
+            format!("{a_num} {open}"),
+            "nobody left in the line: {hits:?}"
+        );
     }
-    cook_and_throw_down(
-        &mut sv,
-        &mut step,
-        &mut ca,
-        &mut cb,
-        &facing_a,
-        frag_index(),
-        (180.0, 80.0),
-    );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
-    let hits: Vec<&String> = sv
-        .script_log()
-        .iter()
-        .filter(|l| l.contains("PROBE gcb"))
-        .collect();
-    assert_eq!(hits.len(), 1, "one victim, the other parked: {hits:?}");
 }
 
 /// The thread relinks both players over the grenade every frame, in an order that flips

@@ -4252,7 +4252,7 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
   `r.absmin`/`r.absmax` (`CanDamage` 0x507b3), so from the link box: a point
   for a script model until `setBounds` (0x6976c) gives it one. The victim is
   the traces' pass entity (combat doc 14.3), so its own mesh stops none of
-  them and another entity's does. vcod: `GameHost::blast_entities` and
+  them and another entity's does. vcod: `GameHost::blast_entity` and
   `blast_models`.
 - **`map_restart`'s letter.** 1.5's and UO's `SV_MapRestart_f` (coduo_lnxded
   0x8088325; CoDMP15.exe's twin) send `n` when the game keeps `pers[]` (the

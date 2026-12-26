@@ -443,13 +443,16 @@ fn blast_candidates(
     blast: &crate::game::combat::Blast,
 ) -> Vec<EntId> {
     let (mins, maxs) = blast.search_box();
-    let turrets: Vec<EntId> = host.blast_entities(cx).into_iter().map(|v| v.id).collect();
-    host.area
+    let mut found: Vec<EntId> = host
+        .area
         .entities_in_box(mins, maxs, -1)
         .into_iter()
         .filter_map(|n| host.ents.handle(n))
-        .filter(|id| host.ents.get(*id).is_some_and(|e| e.client.is_some()) || turrets.contains(id))
-        .collect()
+        .collect();
+    found.retain(|&id| {
+        host.ents.get(id).is_some_and(|e| e.client.is_some()) || host.blast_entity(cx, id).is_some()
+    });
+    found
 }
 
 /// One `radiusDamage` walk: the blast and the candidates whose turn has not
@@ -507,17 +510,14 @@ pub fn blast_step(host: &mut GameHost, cx: &mut Cx) {
         let world = host.world.clone();
         let models = host.blast_models(cx, id);
         let (fs, anims) = (host.fs.clone(), host.anims.clone());
-        let mut bones = match (fs.as_deref(), anims.as_deref()) {
-            (Some(fs), Some(anims)) => Some(crate::game::combat::BoneTraceCtx {
-                fs,
-                anims,
-                rigs: &mut host.hit_rigs,
-                arith: vcod_common::patch::Arith::for_protocol(host.defs.proto),
-                now_ms: host.dobj_time_ms,
-                posed: Some(&mut host.dobj_posed),
-            }),
-            _ => None,
-        };
+        let mut bones = crate::game::combat::BoneTraceCtx::of(
+            fs.as_deref(),
+            anims.as_deref(),
+            &mut host.hit_rigs,
+            host.dobj_time_ms,
+            &mut host.dobj_posed,
+            vcod_common::patch::Arith::for_protocol(host.defs.proto),
+        );
         let walk = host.blasts.last().expect("the walk this turn came from");
         let Some(hit) = walk.blast.hit(
             &victim,
@@ -604,24 +604,21 @@ fn blast_bodies(host: &mut GameHost, cx: &mut Cx) -> Vec<crate::game::combat::Hi
 /// A turret's or a `func_static`'s turn: no callback to wait for, so the walk goes straight on. The
 /// notifies wake their waiters after the builtin returns (combat doc 14.6).
 fn blast_entity(host: &mut GameHost, cx: &mut Cx, id: EntId) {
-    let Some(victim) = host.blast_entities(cx).into_iter().find(|v| v.id == id) else {
+    let Some(victim) = host.blast_entity(cx, id) else {
         return;
     };
     let bodies = blast_bodies(host, cx);
     let world = host.world.clone();
     let models = host.blast_models(cx, id);
     let (fs, anims) = (host.fs.clone(), host.anims.clone());
-    let mut bones = match (fs.as_deref(), anims.as_deref()) {
-        (Some(fs), Some(anims)) => Some(crate::game::combat::BoneTraceCtx {
-            fs,
-            anims,
-            rigs: &mut host.hit_rigs,
-            arith: vcod_common::patch::Arith::for_protocol(host.defs.proto),
-            now_ms: host.dobj_time_ms,
-            posed: Some(&mut host.dobj_posed),
-        }),
-        _ => None,
-    };
+    let mut bones = crate::game::combat::BoneTraceCtx::of(
+        fs.as_deref(),
+        anims.as_deref(),
+        &mut host.hit_rigs,
+        host.dobj_time_ms,
+        &mut host.dobj_posed,
+        vcod_common::patch::Arith::for_protocol(host.defs.proto),
+    );
     let walk = host.blasts.last().expect("the walk this turn came from");
     let Some(damage) = walk.blast.entity_damage(
         &victim,
@@ -820,19 +817,16 @@ fn body_hit(
         .cloned()
         .collect();
     let (fs, anims) = (host.fs.clone(), host.anims.clone());
-    let mut bones = match (fs.as_deref(), anims.as_deref()) {
-        (Some(fs), Some(anims)) => Some(crate::game::combat::BoneTraceCtx {
-            fs,
-            anims,
-            rigs: &mut host.hit_rigs,
-            arith: vcod_common::patch::Arith::for_protocol(host.defs.proto),
-            // A thread runs ahead of the frame's anim update, so it traces the pose the DObjs were
-            // last advanced to (combat doc 3.6, turrets doc 13.7).
-            now_ms: host.dobj_time_ms,
-            posed: Some(&mut host.dobj_posed),
-        }),
-        _ => None,
-    };
+    // A thread runs ahead of the frame's anim update, so it traces the pose the DObjs were
+    // last advanced to (combat doc 3.6, turrets doc 13.7).
+    let mut bones = crate::game::combat::BoneTraceCtx::of(
+        fs.as_deref(),
+        anims.as_deref(),
+        &mut host.hit_rigs,
+        host.dobj_time_ms,
+        &mut host.dobj_posed,
+        vcod_common::patch::Arith::for_protocol(host.defs.proto),
+    );
     crate::game::combat::trace_bodies(
         start,
         end,

@@ -462,6 +462,9 @@ impl Cod1Module {
                             })
                             .collect()
                     };
+                let mut bodies = None;
+                // Good past a callback too: each `BodyPose` is out of `sims`, borrowed to the walk's end.
+                let mut poses = Vec::new();
                 for candidate in candidates {
                     match candidate {
                         BlastCandidate::Client(slot, s) => {
@@ -474,73 +477,71 @@ impl Cod1Module {
                             if !blast.reaches(&v) {
                                 continue;
                             }
-                            let bodies = live_bodies(rt);
+                            let bodies = bodies.get_or_insert_with(|| live_bodies(rt));
                             let models = match rt.client_entity(slot) {
                                 Some(e) => rt.blast_models(e),
                                 None => rt.placed_script_models(),
                             };
-                            if let Some(hit) = blast.hit(
-                                &v,
-                                collision,
-                                &models,
-                                &bodies,
-                                crate::game::combat::BoneTraceCtx::of(
-                                    fs,
-                                    anims,
-                                    &mut self.hit_rigs,
-                                    now_ms,
-                                    &mut rt.host.dobj_posed,
-                                    arith,
-                                )
-                                .as_mut(),
-                            ) {
-                                rt.deliver_hits(vec![hit]);
-                            }
+                            let mut bones = crate::game::combat::BoneTraceCtx::of(
+                                fs,
+                                anims,
+                                &mut self.hit_rigs,
+                                now_ms,
+                                &mut rt.host.dobj_posed,
+                                arith,
+                            )
+                            .map(|b| b.keeping(std::mem::take(&mut poses)));
+                            let hit = blast.hit(&v, collision, &models, bodies, bones.as_mut());
+                            poses = bones.map_or_else(Vec::new, |b| b.poses);
+                            let Some(hit) = hit else {
+                                continue;
+                            };
+                            rt.deliver_hits(vec![hit]);
                         }
                         BlastCandidate::Entity(id) => {
                             // `G_RadiusDamage`'s ignore: what the shell struck.
                             if x.struck == Some(id.0) {
                                 continue;
                             }
-                            let Some(v) = rt.blast_entities().into_iter().find(|v| v.id == id)
-                            else {
+                            let Some(v) = rt.blast_entity(id) else {
                                 continue;
                             };
                             if !blast.reaches_entity(&v) {
                                 continue;
                             }
-                            let bodies = live_bodies(rt);
+                            let bodies = bodies.get_or_insert_with(|| live_bodies(rt));
                             let models = rt.blast_models(id);
-                            if let Some(damage) = blast.entity_damage(
-                                &v,
-                                collision,
-                                &models,
-                                &bodies,
-                                crate::game::combat::BoneTraceCtx::of(
-                                    fs,
-                                    anims,
-                                    &mut self.hit_rigs,
-                                    now_ms,
-                                    &mut rt.host.dobj_posed,
-                                    arith,
-                                )
-                                .as_mut(),
-                            ) {
-                                if rt.host.vehicles.live.contains_key(&v.id) {
-                                    rt.damage_vehicle(
-                                        v.id,
-                                        damage,
-                                        owner,
-                                        x.inflictor,
-                                        x.at.into(),
-                                        x.mod_,
-                                    );
-                                } else {
-                                    rt.damage_entity(&v, &blast, damage, owner);
-                                }
+                            let mut bones = crate::game::combat::BoneTraceCtx::of(
+                                fs,
+                                anims,
+                                &mut self.hit_rigs,
+                                now_ms,
+                                &mut rt.host.dobj_posed,
+                                arith,
+                            )
+                            .map(|b| b.keeping(std::mem::take(&mut poses)));
+                            let damage =
+                                blast.entity_damage(&v, collision, &models, bodies, bones.as_mut());
+                            poses = bones.map_or_else(Vec::new, |b| b.poses);
+                            let Some(damage) = damage else {
+                                continue;
+                            };
+                            if rt.host.vehicles.live.contains_key(&v.id) {
+                                rt.damage_vehicle(
+                                    v.id,
+                                    damage,
+                                    owner,
+                                    x.inflictor,
+                                    x.at.into(),
+                                    x.mod_,
+                                );
+                            } else {
+                                rt.damage_entity(&v, &blast, damage, owner);
                             }
                         }
                     }
+                    // The damage's callbacks can have killed or moved a body.
+                    bodies = None;
                 }
                 if x.concussive {
                     rt.spawn_concussive();

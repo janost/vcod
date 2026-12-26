@@ -33,12 +33,26 @@ vcod-cod4 = { path = "../cod4" }
 libc.workspace = true
 
 [dev-dependencies]
-vcod-server = { path = ".", features = ["testing"] }
+vcod-common = { workspace = true, features = ["testing"] }
+vcod-cod4 = { path = "../cod4", features = ["testing"] }
 tempfile.workspace = true
 
 [[example]]
 name = "bot_match"
+required-features = ["testing"]
 test = true
+
+[[example]]
+name = "bot_vehicles"
+required-features = ["testing"]
+
+[[example]]
+name = "obj_watch"
+required-features = ["testing"]
+
+[[example]]
+name = "ship_stalls"
+required-features = ["testing"]
 
 [[test]]
 name = "server"

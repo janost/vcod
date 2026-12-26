@@ -299,9 +299,9 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| host.placed_script_models(cx))
     }
 
-    pub fn blast_entities(&mut self) -> Vec<crate::game::combat::EntityVictim> {
+    pub fn blast_entity(&mut self, id: EntId) -> Option<crate::game::combat::EntityVictim> {
         let host = &mut self.host;
-        self.vm.with_cx(|cx| host.blast_entities(cx))
+        self.vm.with_cx(|cx| host.blast_entity(cx, id))
     }
 
     /// Every live temp entity and its number, for the snapshot build.
