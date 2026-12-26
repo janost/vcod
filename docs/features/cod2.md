@@ -372,15 +372,17 @@ Ranked by how much a player notices, worst first.
   `getclanmotto`, `getclanname`, `getclanurl`, `getfractionmaxammo`,
   `getfractionstartammo`, `getmovedelta`, `getnormalhealth`,
   `getnorthyaw`, `getnumparts`, `getpartname`, `getweaponmodel`,
-  `isvalidgametype`, `mapexists`, `physicstrace`, `playsoundasmaster`,
-  `reset`, `setbottomarc`, `setchannelvolumes`, `setcursorhint`,
+  `isvalidgametype`, `mapexists`, `playsoundasmaster`, `reset`,
+  `setbottomarc`, `setchannelvolumes`, `setcursorhint`,
   `setentertime`, `setgametypestring`, `setleftarc`, `setmapnamestring`,
   `setplayernamestring`, `setreverb`, `setrightarc`, `settoparc`,
   `setvotenocount`, `setvotestring`, `setvotetime`, `setvoteyescount`,
   `setwinningplayer`, `setwinningteam`, `showtoplayer`,
-  `sighttracepassed`, `soundexists`, `updateclientnames`.
+  `soundexists`, `updateclientnames`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
+- `sightTracePassed` sees through smoke, which vcod's server does not
+  model; on retail smoke hides.
 
 Pending human checks: the in-game script menus have not been checked on
 a GPU, and sound and voice chat have not been compared by ear.

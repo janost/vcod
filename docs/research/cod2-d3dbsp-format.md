@@ -769,9 +769,9 @@ What the gate skips, and counts, because the clip map does not model it:
 - Nothing in `GAPS`.
 
 `game::cod2_scriptmodel_ab` in vcod-server plays the two maps' segments
-through `bulletTrace` and `bulletTracePassed`, static models and entities
-included. Every record matches, a `bulletTrace` onto a model within 2e-6 of
-the fraction. VERIFIED, the gate.
+through the four script functions, static models and entities included. Every
+record matches: the answers and the `physicsTrace` ends to the bit, a
+`bulletTrace` onto a model within 2e-6 of the fraction. VERIFIED, the gate.
 
 The brush models. VERIFIED, the gate: mp_toujane placement `near` 105, from
 (1080.6719, 2643.8594, 131.125), lands at retail's z 99.75969 to the bit once

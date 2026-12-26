@@ -128,7 +128,8 @@ fn compare_traces(level: &mut Cod2Level, traces: &str, off: &mut Vec<String>) {
             let f = BuiltinSet::cod2().get(name).unwrap();
             level.rt.with_host(|h, cx| f(h, cx, None, args).unwrap())
         };
-        let (trace, passed) = (ask("bullettrace", &args), ask("bullettracepassed", &args));
+        let (trace, end) = (ask("bullettrace", &args), ask("physicstrace", &args[..2]));
+        let passed = ["bullettracepassed", "sighttracepassed"].map(|n| ask(n, &args));
         let Value::Array(t) = trace else {
             panic!("{line}: no array");
         };
@@ -155,9 +156,14 @@ fn compare_traces(level: &mut Cod2Level, traces: &str, off: &mut Vec<String>) {
         if !ours.near(&retail) {
             off.push(format!("{line}\nours {ours:?}\nretail {retail:?}"));
         }
-        let retail = Value::Int(p[6].parse().unwrap());
-        if passed != retail {
-            off.push(format!("{then}\nours {passed:?}\nretail {retail:?}"));
+        let retail = (
+            Value::Vector([bits(p[3]), bits(p[4]), bits(p[5])]),
+            [p[6], p[7]].map(|n| Value::Int(n.parse().unwrap())),
+        );
+        if (end, passed) != retail {
+            off.push(format!(
+                "{then}\nours {end:?} {passed:?}\nretail {retail:?}"
+            ));
         }
     }
 }

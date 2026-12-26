@@ -41,6 +41,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("line", noop),
     ("bullettrace", bullet_trace),
     ("bullettracepassed", bullet_trace_passed),
+    ("sighttracepassed", sight_trace_passed),
+    ("physicstrace", physics_trace),
     ("closeingamemenu", close_in_game_menu),
     ("cloneplayer", clone_player),
     ("finishplayerdamage", finish_player_damage),
@@ -409,6 +411,33 @@ pub(crate) fn bullet_trace_passed(
     let passed = crate::game::cod2_blast::trace_passed(host, cx, start, end, mask, ignore)
         && !(characters && player_hit(host, start, end, ignore, 1.0).is_some());
     Ok(Value::Int(i32::from(passed)))
+}
+
+/// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_SightTracePassed` 0x8113b0c):
+/// `G_SightTrace`, which passes static models. vcod's server holds no smoke for its
+/// `SV_FX_GetVisibility`.
+fn sight_trace_passed(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    const MASK: u32 = 0x280_1803 & !clipmap::CONTENTS_BODY;
+    let (start, end, characters, ignore) = trace_args(args)?;
+    let clip = host.cod2().blockers.clip.as_ref();
+    let entity = |w: &crate::world::World| w.collision.entity_trace(start, end, MASK, 1.0);
+    let sees = clip.is_none_or(|c| c.sees(start, end, MASK))
+        && host.world.as_deref().and_then(entity).is_none()
+        && !(characters && player_hit(host, start, end, ignore, 1.0).is_some());
+    Ok(Value::Int(i32::from(sees)))
+}
+
+/// `physicsTrace(start, end)` (`Scr_PhysicsTrace` 0x8113c0e): where a point stops on the world or a
+/// brush entity.
+fn physics_trace(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    const USAGE: &str = "physicsTrace takes a start and an end";
+    let (start, end) = (vector(args.first(), USAGE)?, vector(args.get(1), USAGE)?);
+    let fraction = host.world.as_ref().map_or(1.0, |w| {
+        let t = w.collision.point_trace(start, end, 0x82_0011, false);
+        t.fraction
+    });
+    let at = x87::lerp_stored(start, end, fraction);
+    Ok(Value::Vector(at.to_array()))
 }
 
 /// `self closeInGameMenu()` (`PlayerCmd_CloseInGameMenu` 0x80fbed2): the reliable `K`.
