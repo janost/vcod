@@ -510,17 +510,14 @@ pub fn blast_step(host: &mut GameHost, cx: &mut Cx) {
         let world = host.world.clone();
         let models = host.blast_models(cx, id);
         let (fs, anims) = (host.fs.clone(), host.anims.clone());
-        let mut bones = match (fs.as_deref(), anims.as_deref()) {
-            (Some(fs), Some(anims)) => Some(crate::game::combat::BoneTraceCtx {
-                fs,
-                anims,
-                rigs: &mut host.hit_rigs,
-                arith: vcod_common::patch::Arith::for_protocol(host.defs.proto),
-                now_ms: host.dobj_time_ms,
-                posed: Some(&mut host.dobj_posed),
-            }),
-            _ => None,
-        };
+        let mut bones = crate::game::combat::BoneTraceCtx::of(
+            fs.as_deref(),
+            anims.as_deref(),
+            &mut host.hit_rigs,
+            host.dobj_time_ms,
+            &mut host.dobj_posed,
+            vcod_common::patch::Arith::for_protocol(host.defs.proto),
+        );
         let walk = host.blasts.last().expect("the walk this turn came from");
         let Some(hit) = walk.blast.hit(
             &victim,
@@ -614,17 +611,14 @@ fn blast_entity(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let world = host.world.clone();
     let models = host.blast_models(cx, id);
     let (fs, anims) = (host.fs.clone(), host.anims.clone());
-    let mut bones = match (fs.as_deref(), anims.as_deref()) {
-        (Some(fs), Some(anims)) => Some(crate::game::combat::BoneTraceCtx {
-            fs,
-            anims,
-            rigs: &mut host.hit_rigs,
-            arith: vcod_common::patch::Arith::for_protocol(host.defs.proto),
-            now_ms: host.dobj_time_ms,
-            posed: Some(&mut host.dobj_posed),
-        }),
-        _ => None,
-    };
+    let mut bones = crate::game::combat::BoneTraceCtx::of(
+        fs.as_deref(),
+        anims.as_deref(),
+        &mut host.hit_rigs,
+        host.dobj_time_ms,
+        &mut host.dobj_posed,
+        vcod_common::patch::Arith::for_protocol(host.defs.proto),
+    );
     let walk = host.blasts.last().expect("the walk this turn came from");
     let Some(damage) = walk.blast.entity_damage(
         &victim,
@@ -823,19 +817,16 @@ fn body_hit(
         .cloned()
         .collect();
     let (fs, anims) = (host.fs.clone(), host.anims.clone());
-    let mut bones = match (fs.as_deref(), anims.as_deref()) {
-        (Some(fs), Some(anims)) => Some(crate::game::combat::BoneTraceCtx {
-            fs,
-            anims,
-            rigs: &mut host.hit_rigs,
-            arith: vcod_common::patch::Arith::for_protocol(host.defs.proto),
-            // A thread runs ahead of the frame's anim update, so it traces the pose the DObjs were
-            // last advanced to (combat doc 3.6, turrets doc 13.7).
-            now_ms: host.dobj_time_ms,
-            posed: Some(&mut host.dobj_posed),
-        }),
-        _ => None,
-    };
+    // A thread runs ahead of the frame's anim update, so it traces the pose the DObjs were
+    // last advanced to (combat doc 3.6, turrets doc 13.7).
+    let mut bones = crate::game::combat::BoneTraceCtx::of(
+        fs.as_deref(),
+        anims.as_deref(),
+        &mut host.hit_rigs,
+        host.dobj_time_ms,
+        &mut host.dobj_posed,
+        vcod_common::patch::Arith::for_protocol(host.defs.proto),
+    );
     crate::game::combat::trace_bodies(
         start,
         end,
