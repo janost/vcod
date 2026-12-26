@@ -1101,11 +1101,21 @@ from the names alone, not the shaders):
 |---|---|
 | `wc_`, `mc_` | world set, model set; a leading `,` marks a name stub resolved from an earlier zone |
 | `l`, then `sm` and letter-digit codes | lit, sun shadow map; `r0` opaque, `t0` alpha test, `b0` blend, `a0` add; `c0` colour, `n0` normal, `s0` specular, `d0` detail map. Most used: `wc_l_sm_r0c0n0s0` (235878 surfaces over the 21 maps) |
+| `skin`, `flag`, `scroll` after `sm` or `hsm` | variants of the plain lit model set: the view hands, waving flags (3.4), a moving texture (below) |
 | `unlit` and a suffix | none, `replace`, `nofog`, `distfalloff` read as opaque; `alphatest`, `blend`, `add`, `falloff_add`, `multiply`. The state bits override the name's blend (section 8): `distfalloff` doubles the framebuffer (9.4). `multiply` (decals) is the second most used family (37145 surfaces) |
 | `mc_effect_[zfeather_][falloff_]add`, with `_nofog`, `_eyeoffset` (`mc_effect_add_eyeoffset` too) | static models' effect sets: unlit add sets whose vertex shader adds the named extras (9.5) |
 | `effect_*` | the effects' own sets, same grammar without the prefix (`effect_zfeather_add_nofog`); `effect`, `effect_zfeather`, `effect_falloff` without the add are blended sets whose shaders do not premultiply (cod4-effects.md 13) |
 | `sky`, `water`, `distortion_scale_zfeather` | their own paths |
 | `tools`, `shadowcaster` | draw nothing in the lit view |
+
+The `mc_l_sm_scroll_*` and `mc_l_hsm_scroll_*` sets (`t0`, `r0` and `b0`
+codes, 20 names) are in 14 single-player zones and `cargoship`, none in a
+multiplayer one: tank and BMP treads and a ship's wake. Every pixel
+shader of `mc_l_sm_scroll_t0c0n0s0` is `mc_l_sm_t0c0n0s0`'s byte for byte
+(18 techniques, airlift), so they are lit as the plain sets. The sun
+technique's vertex shader differs by one term: the texcoords' v falls by
+`gameTime.z`. VERIFIED (zones and bytecode, `--example techset_shaders
+airlift <set>`). vcod lights them and holds the texture still.
 
 Unclassified: `wc_default` (20 surfaces) and `wc_ambient_t0c0` (266).
 VERIFIED (`map_census`). Both draw through the stage path under their
