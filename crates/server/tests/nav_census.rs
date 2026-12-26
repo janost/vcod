@@ -1,7 +1,7 @@
 //! How many spawn points of every stock MP map share one strongly connected
 //! component of the bots' graph. The floors are the counts below: a change that
 //! joins more should raise them. Ignored by default (docs/dev/testing.md):
-//! `cargo test -p vcod-server --test server -- --ignored nav_census::`.
+//! `cargo test -p vcod-server --features testing --test server -- --ignored nav_census::`.
 
 use vcod_common::pmove::MoveRules;
 use vcod_server::nav::NavGraph;

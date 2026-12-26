@@ -2,7 +2,7 @@
 //! way in, the posts that are hull down, corners, open and blind against it
 //! (`bots::posts::classify`). A census, not a gate. The objectives are those
 //! the bots asked posts for in a short round.
-//! `cargo test -p vcod-server --test server post_census -- --ignored --nocapture`.
+//! `cargo test -p vcod-server --features testing --test server post_census -- --ignored --nocapture`.
 
 use crate::common;
 use std::rc::Rc;
