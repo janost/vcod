@@ -10,6 +10,9 @@ use vcod_cod4::net::fields::HUDELEM;
 use vcod_common::net::msg;
 use vcod_common::net::msg::EsField;
 
+use crate::game::entity::{GEntity, HudState};
+use crate::game::host::GameHost;
+
 /// CoD2's field name and CoD4's for the same word.
 fn cod4_name(cod2: &str) -> Option<String> {
     let lerp = ["eFlags", "pos.", "apos."];
@@ -179,34 +182,32 @@ macro_rules! hf {
     };
 }
 
-/// `HudElem_UpdateClient` (cod4-hud.md 5): the pool walked from slot 0, each element `team` or the
-/// client may see into the archival or the current array, 31 a side.
-pub fn hud_elems(
-    host: &crate::game::host::GameHost,
-    slot: usize,
-    team: i32,
-) -> ([HudElem; MAX_HUDELEMS], [HudElem; MAX_HUDELEMS]) {
-    let mut archival = [HudElem::default(); MAX_HUDELEMS];
-    let mut current = archival;
-    let (mut na, mut nc) = (0, 0);
-    for (_, e, state) in crate::game::wire::hud_visible(host, slot, team, true) {
-        let (out, n) = if hud_i32(e, hf!("archived")) != 0 {
-            (&mut archival, &mut na)
-        } else {
-            (&mut current, &mut nc)
-        };
-        if *n < MAX_HUDELEMS {
-            out[*n] = hud_elem(e, &state);
-            *n += 1;
+/// Whether the element goes into the archival array, which a follower copies.
+pub fn hud_archived(e: &GEntity) -> bool {
+    hud_i32(e, hf!("archived")) != 0
+}
+
+/// The current elements `team` or the client may see, the rest never built.
+pub fn hud_current(host: &GameHost, slot: usize, team: i32) -> impl Iterator<Item = HudElem> {
+    crate::game::wire::hud_visible(host, slot, team, true)
+        .filter(|(_, e, _)| !hud_archived(e))
+        .map(|(_, e, state)| hud_elem(e, &state))
+}
+
+/// Clears an array's records from `used` on. The used ones are its first, so an unused one ends it.
+pub fn clear_huds(huds: &mut [HudElem; MAX_HUDELEMS], used: usize) {
+    for old in &mut huds[used..] {
+        if old.0[hw!("type")] == 0 {
+            break;
         }
+        *old = HudElem::default();
     }
-    (archival, current)
 }
 
 /// One element as its `hudelem_s` words. `targetEntNum` reads `ENTITYNUM_NONE` until
 /// `setTargetEnt`; `fromAlignOrg` and `fromAlignScreen` are 0 until `moveOverTime`, which vcod
 /// snapshots as the current alignment (not measured).
-fn hud_elem(e: &crate::game::entity::GEntity, s: &crate::game::entity::HudState) -> HudElem {
+pub fn hud_elem(e: &GEntity, s: &HudState) -> HudElem {
     let mut h = HudElem::default();
     let f = |v: f32| v.to_bits();
     let org = (hud_i32(e, hf!("alignx")) << 2 | hud_i32(e, hf!("aligny"))) as u32;
@@ -262,8 +263,8 @@ fn hud_elem(e: &crate::game::entity::GEntity, s: &crate::game::entity::HudState)
 }
 
 /// Each of [`HUD_READS`]' engine cell (`route_hud_cod4`), resolved once:
-/// every client's elements read them every frame.
-fn hud_value(e: &crate::game::entity::GEntity, read: usize) -> Option<vcod_gsc::Value> {
+/// every frame reads them for each element.
+fn hud_value(e: &GEntity, read: usize) -> Option<vcod_gsc::Value> {
     static SLOTS: std::sync::OnceLock<[Option<usize>; HUD_READS.len()]> =
         std::sync::OnceLock::new();
     let slots = SLOTS.get_or_init(|| {
@@ -275,14 +276,14 @@ fn hud_value(e: &crate::game::entity::GEntity, read: usize) -> Option<vcod_gsc::
     slots[read].map(|slot| e.engine[slot])
 }
 
-fn hud_i32(e: &crate::game::entity::GEntity, read: usize) -> i32 {
+fn hud_i32(e: &GEntity, read: usize) -> i32 {
     hud_value(e, read)
         .as_ref()
         .and_then(crate::game::builtins::args::as_int)
         .unwrap_or(0)
 }
 
-fn hud_f32(e: &crate::game::entity::GEntity, read: usize) -> f32 {
+fn hud_f32(e: &GEntity, read: usize) -> f32 {
     hud_value(e, read)
         .as_ref()
         .and_then(crate::game::builtins::args::as_float)

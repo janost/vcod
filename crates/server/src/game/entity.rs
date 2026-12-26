@@ -225,6 +225,14 @@ pub struct HudState {
     pub offscreen_material: i32,
 }
 
+impl HudState {
+    /// Whether client `slot` of `clientState.team` `team` may see the element.
+    pub fn shown_to(&self, slot: usize, team: i32) -> bool {
+        (self.team == 0 || self.team == team)
+            && (self.owner == HUD_OWNER_ALL || self.owner == slot as u32)
+    }
+}
+
 impl Default for HudState {
     /// `GScr_NewHudElem`'s non-zero defaults for the fields it covers
     /// (0x4b184): a text element owned by nobody in particular.

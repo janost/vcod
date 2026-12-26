@@ -13,7 +13,9 @@ use vcod_cod4::pmove::{self, Cmd, Rules, pm_type};
 
 use vcod_cod4::install::Install;
 use vcod_cod4::net::clmsg::UserCmd;
-use vcod_cod4::net::delta::{ClientState, ENTITYNUM_NONE, EntityState, PlayerState, ZERO_PS};
+use vcod_cod4::net::delta::{
+    ClientState, ENTITYNUM_NONE, EntityState, MAX_HUDELEMS, PlayerState, ZERO_PS,
+};
 use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::net::stats::Stats;
 use vcod_cod4::pmove::wire::{body_height, player_entity};
@@ -23,6 +25,7 @@ use super::Cod4Zones;
 use super::clip::{Body4, Brush4, Cod4Clip};
 use crate::follow::SessionState;
 use crate::game::combat::Attacker;
+use crate::game::entity::HUD_OWNER_ALL;
 use crate::game::host::{ClientEvent, SpawnMode};
 use crate::game::script::{
     MenuRef, ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE, TEAM_SPECTATOR,
@@ -1174,11 +1177,7 @@ impl Cod4Level {
         c4.trace_brushes = self.brushes.clone();
         _p = crate::tick_profile::phase("frame/mantle and hud");
         self.mantle_blocks.run(&mut self.rt, self.level_time);
-        // `G_UpdateHudElemsToClients`, ahead of the end frames: a follower's `ClientEndFrame`
-        // copies the followed one's arrays and puts its own current half back (cod4-hud.md 5.1).
-        for slot in 0..self.players.len() {
-            self.hud_into(slot, true);
-        }
+        self.update_huds();
         _p = crate::tick_profile::phase("frame/end frames");
         for slot in 0..self.players.len() {
             if self.players[slot].is_some() {
@@ -1314,19 +1313,66 @@ impl Cod4Level {
         }
     }
 
-    /// `HudElem_UpdateClient` for `slot`: the current array, and the
-    /// archival one with `archival`.
-    fn hud_into(&mut self, slot: usize, archival: bool) {
-        if self.players[slot].is_none() || self.rt.client_entity(slot).is_none() {
-            return;
+    /// `G_UpdateHudElemsToClients`, ahead of the end frames: a follower's `ClientEndFrame` copies
+    /// the followed one's arrays and puts its own current half back (cod4-hud.md 5.1). Each
+    /// element of the pool goes to every client that may see it, 31 to an array.
+    fn update_huds(&mut self) {
+        let teams: Vec<_> = (0..self.players.len()).map(|s| self.hud_team(s)).collect();
+        let mut used = vec![(0, 0); teams.len()];
+        for (_, e) in self.rt.host.ents.iter_hud_elems() {
+            let Some(state) = e.hud.filter(|s| s.elem_type != 0) else {
+                continue;
+            };
+            let archived = super::wire::hud_archived(e);
+            let elem = super::wire::hud_elem(e, &state);
+            let to = match state.owner {
+                HUD_OWNER_ALL => 0..teams.len(),
+                slot => slot as usize..slot as usize + 1,
+            };
+            for slot in to {
+                let (Some(&Some(team)), Some(Some(p))) =
+                    (teams.get(slot), self.players.get_mut(slot))
+                else {
+                    continue;
+                };
+                let (huds, n) = if archived {
+                    (&mut p.ps.hud_archival, &mut used[slot].0)
+                } else {
+                    (&mut p.ps.hud_current, &mut used[slot].1)
+                };
+                if state.shown_to(slot, team) && *n < MAX_HUDELEMS {
+                    huds[*n] = elem;
+                    *n += 1;
+                }
+            }
         }
-        let team = self.rt.client_team(slot);
-        let (a, c) = super::wire::hud_elems(&self.rt.host, slot, team);
-        let p = self.players[slot].as_mut().unwrap();
-        if archival {
-            p.ps.hud_archival = a;
+        for ((p, team), (archival, current)) in self.players.iter_mut().zip(teams).zip(used) {
+            if let (Some(p), Some(_)) = (p, team) {
+                super::wire::clear_huds(&mut p.ps.hud_archival, archival);
+                super::wire::clear_huds(&mut p.ps.hud_current, current);
+            }
         }
-        p.ps.hud_current = c;
+    }
+
+    /// `slot`'s own current elements over the ones it copied.
+    fn current_hud(&mut self, slot: usize) {
+        if let Some(team) = self.hud_team(slot) {
+            let elems = super::wire::hud_current(&self.rt.host, slot, team);
+            let huds = &mut self.players[slot].as_mut().unwrap().ps.hud_current;
+            let mut used = 0;
+            for (to, elem) in huds.iter_mut().zip(elems) {
+                *to = elem;
+                used += 1;
+            }
+            super::wire::clear_huds(huds, used);
+        }
+    }
+
+    /// The team `slot`'s elements are chosen by; `None` without a player in the game.
+    fn hud_team(&mut self, slot: usize) -> Option<i32> {
+        self.players[slot].as_ref()?;
+        self.rt.client_entity(slot)?;
+        Some(self.rt.client_team(slot))
     }
 
     /// `ClientSpawn` (0x80a7c5d; cod4-gsc.md 7): a fresh playerstate at the spot, then the spawn's
@@ -1690,7 +1736,7 @@ impl Cod4Level {
         p.ps = theirs;
         p.ps.set(ps!("eFlags"), e_flags);
         p.ps.set(ps!("otherFlags"), other);
-        self.hud_into(slot, false);
+        self.current_hud(slot);
     }
 
     /// Nobody to watch (0x80a4b59): a follower becomes a plain spectator, with no player or
@@ -1782,7 +1828,7 @@ impl Cod4Level {
         // `SV_BuildClientSnapshot` takes the entities `archivetime` back,
         // without `psoffsettime` (0x817a2f4..0x817a335).
         p.killcam_at = Some(entities_at);
-        self.hud_into(slot, false);
+        self.current_hud(slot);
         true
     }
 

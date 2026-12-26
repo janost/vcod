@@ -5,7 +5,7 @@
 //! read `packet_entities` for the map's own static set.
 
 use super::host::GameHost;
-use crate::game::entity::{HUD_OWNER_ALL, HudState};
+use crate::game::entity::HudState;
 use crate::game::profile::{TriggerWire, WeaponNumbering};
 use std::collections::BTreeMap;
 use vcod_common::net::flags::{
@@ -212,9 +212,7 @@ pub(crate) fn hud_visible(
 ) -> impl Iterator<Item = (EntId, &crate::game::entity::GEntity, HudState)> {
     host.ents.iter_hud_elems().filter_map(move |(id, e)| {
         let state = e.hud?;
-        let shown = !(skip_free && state.elem_type == 0)
-            && (state.team == 0 || state.team == team)
-            && (state.owner == HUD_OWNER_ALL || state.owner == slot as u32);
+        let shown = !(skip_free && state.elem_type == 0) && state.shown_to(slot, team);
         shown.then_some((id, e, state))
     })
 }
