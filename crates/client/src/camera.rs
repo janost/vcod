@@ -170,7 +170,7 @@ pub fn rolled_basis(yaw: f32, pitch: f32, roll: f32) -> (Vec3, Vec3, Vec3) {
 }
 
 /// Wrap an angle in degrees to `[-180, 180)`.
-fn wrap180(mut d: f32) -> f32 {
+pub fn wrap180(mut d: f32) -> f32 {
     d %= 360.0;
     if d >= 180.0 {
         d -= 360.0;

@@ -477,21 +477,6 @@ impl<S: Copy + PartialEq> KeyState<S> {
         may
     }
 
-    /// `CG_NextWeapon_f` / `CG_PrevWeapon_f` over `weapons`: the first when the selection is none
-    /// of them.
-    pub fn cycle(&mut self, weapons: &[u8], forward: bool) {
-        let n = weapons.len();
-        if n == 0 {
-            return;
-        }
-        let next = match weapons.iter().position(|&w| w == self.selected) {
-            Some(i) if forward => (i + 1) % n,
-            Some(i) => (i + n - 1) % n,
-            None => 0,
-        };
-        self.select(weapons[next]);
-    }
-
     /// `CG_Respawn` on a new `spawn`; else a selection the playerstate no longer holds
     /// (`holds_selected`) falls back to its weapon.
     pub fn respawn(&mut self, spawn: S, weapon: u8, offhand: u8, holds_selected: bool) {

@@ -1979,8 +1979,7 @@ candidates".
   `mss_3d_provider`, and Multiplayer Options' Show Compass
   (`cg_drawCompass`) and Team Overlay (`cg_drawTeamOverlay`), which no
   retail binary reads either (`cod11-hud-protocol.md`, "Which views draw
-  it"). Binds to commands vcod lacks (`messagemode3`, `mp_quickmap`,
-  `scoresUp`) are stored and do nothing when pressed.
+  it"). Binds to commands vcod lacks (`messagemode3`, `scoresUp`) are stored and do nothing when pressed.
 - Not shown: the language picker (`cl_languagesavailable` reads 1, so its
   `hideCvar` hides it), NVIDIA fog (no `r_nv_fog_available`), Driver Info
   (no `developer`). The CD key button opens `cdkey_menu` (section 23). `cl_language` latches to

@@ -261,7 +261,9 @@ and `walker_draws_its_view_weapon`; the zones' census is
 - vcod: `play::cod4_kick::Cod4Kick::sway` steps the server's port
   (`vcod_cod4::pmove::aim`) by the frame for the angles and the sway, the
   recoil's spring handed in; `cod4_viewmodel` adds the rest of the offset.
-  Left out: the shellshock's sway scale. Predicted, `xyspeed`, `bobCycle`, the eye's height and lerp,
+  The int at +0x14 is 3000 in every shock (0x40d840), so the shellshock's
+  scale is CoD1's curve (`play::shock::sway_scale`). VERIFIED (the store).
+  Predicted, `xyspeed`, `bobCycle`, the eye's height and lerp,
   `leanf`, `pm_flags` and `eFlags` are the predicted state's (section 5);
   unpredicted, `xyspeed` is the lerped playerstate velocity's.
 
@@ -755,8 +757,17 @@ server's pmove switches to (cod4-combat.md 10.3,
   `pm_type` under 7 (0x4576e2). VERIFIED (the instructions).
 - The select 0x458f10 stamps 0x79e6a8 before it compares the weapon, and so
   does `CG_Respawn` (0x446012). VERIFIED (the stores).
-- vcod: `Cod4Session::key_effect`, off the newest snapshot. `+actionslot`
-  shares the flag tests (`cod4_input::weapon_keys_live`).
+- The cycle 0x4576d0, from the selection (0x79e6a4): an alt mode
+  (`inventoryType` 3) selects its base weapon (`altWeapon` +0x540), or 0
+  when that is not held (0x457510); another `inventoryType` but 0 selects
+  the last primary (0x79e6ac) while it is held; else it walks the held
+  weapons by index from the selection (an empty hand from 1), wrapping,
+  past `inventoryType` 1, 2 and 3, and past those without rounds when its
+  third argument is set. Back at the start it selects 0 if the selection is
+  no longer held. VERIFIED (the instructions).
+- vcod: `Cod4Session::key_effect`, off the newest snapshot, and
+  `cod4_input::primary_cycle`. `+actionslot` shares the flag tests
+  (`cod4_input::weapon_keys_live`).
 
 ## 10. Out of ammo
 
@@ -774,10 +785,8 @@ server's pmove switches to (cod4-combat.md 10.3,
   0x457510, which prints `Player is holding alt-mode weapon "%s", but
   does not posses it's original, "%s".`), one whose base weapon has
   ammo selects it, and otherwise the primary cycle (0x4576d0, both arguments 1)
-  runs, which on an alt-mode selection selects its base weapon and
-  else steps to the next held weapon by index that has rounds (clip
-  0x7947d0 plus reserve 0x7945d0) and is no alt mode. VERIFIED (the
-  code).
+  runs (9.1), the rounds being clip 0x7947d0 plus reserve 0x7945d0.
+  VERIFIED (the code).
 - So the M16's grenade launcher (`gl_m16_mp`, `inventoryType` 3, not
   `clipOnly`) clicks `weap_dryfire_pistol_plr` on its last round, as
   pmove raises EV_NOAMMO when clip and reserve read 0 after the shot,

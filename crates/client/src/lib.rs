@@ -325,6 +325,8 @@ struct World {
     /// A CoD4 map's own materials (`cod4_fly`), which the renderer draws
     /// with in place of the game's library.
     materials: Option<vcod_common::material::MaterialLib>,
+    /// A joined CoD2 level's collision, which its snow is tested against.
+    outdoor: Option<renderer::OutdoorSource>,
 }
 
 impl World {
@@ -338,6 +340,7 @@ impl World {
             name,
             fog: None,
             materials: None,
+            outdoor: None,
         }
     }
 }
@@ -2117,6 +2120,16 @@ fn reread_live_map(
     Ok((bsp, world, placed))
 }
 
+/// What `mp_QuickMessage` and UO's `mp_quickmap` ask for: a live game, no demo, and the newest
+/// snapshot the client's own view (CoDMP.exe 0x4034f9, cgame 0x300140e0).
+fn plays_own_view(net: &net::NetClient<net::UdpTransport>, phase: &Phase) -> bool {
+    matches!(phase, Phase::Live(_))
+        && !net.is_demo()
+        && net.snapshots().newest().is_some_and(|s| {
+            s.ps.get(net.protocol(), PsField::PmFlags) & vcod_common::net::flags::PMF_OWN_VIEW != 0
+        })
+}
+
 /// The CPU half of [`App::restart_cgame`]. False, touching nothing, before the game is live.
 fn restart_live_cgame(
     phase: &mut Phase,
@@ -3358,12 +3371,7 @@ impl App {
                     } else if let Mode::Online {
                         net, join, phase, ..
                     } = &mut self.mode
-                        && matches!(phase, Phase::Live(_))
-                        && net.snapshots().newest().is_some_and(|s| {
-                            s.ps.get(net.protocol(), PsField::PmFlags)
-                                & vcod_common::net::flags::PMF_OWN_VIEW
-                                != 0
-                        })
+                        && plays_own_view(net, phase)
                     {
                         let mut out = Vec::new();
                         if self.ui.open_quick_message(&self.shell, &mut out) {
@@ -3374,6 +3382,7 @@ impl App {
                         self.ui_pending.extend(out);
                     }
                 }
+                Effect::QuickMap => self.quick_map(),
                 Effect::UiLoad => {
                     let list = self.shell.cvar("ui_menuFiles").unwrap_or("").to_string();
                     let mut out = Vec::new();
@@ -3519,6 +3528,12 @@ impl App {
             self.ignore_hw_gamma,
             self.fs.game(),
         ));
+        self.give_level(&mut r)?;
+        Ok(r)
+    }
+
+    /// The world and the view weapon, into a renderer that has neither.
+    fn give_level(&mut self, r: &mut Renderer) -> Result<()> {
         if let Some(w) = &mut self.world {
             if let Some(lib) = &w.materials {
                 r.set_material_lib(lib.clone());
@@ -3529,6 +3544,7 @@ impl App {
                 None => w.source.read(&self.fs, &self.game_dir)?,
             };
             r.load_world(&bsp, &self.fs)?;
+            r.set_outdoor_source(w.outdoor.clone());
             if w.fog.is_some() {
                 r.set_fog(w.fog, 0.0);
             }
@@ -3545,7 +3561,7 @@ impl App {
         if !self.viewmodel.is_empty() {
             r.set_viewmodel(&self.fs, &self.viewmodel);
         }
-        Ok(r)
+        Ok(())
     }
 
     /// Rebuilds the renderer and the entity scene, whose model handles index the old one; a live
@@ -4429,7 +4445,7 @@ impl App {
         // CoDMP.exe 0x40dc30).
         if matches!(phase, Phase::Live(_)) && !net.is_demo() {
             match join
-                .main_menu(net.configstrings(), &self.shell)
+                .server_menu("g_scriptMainMenu", net.configstrings(), &self.shell)
                 .filter(|n| self.ui.has_menu(n))
             {
                 Some(name) => {
@@ -4442,6 +4458,29 @@ impl App {
         } else {
             self.ui.open_main(&self.shell, &mut out);
         }
+        self.ui_pending.extend(out);
+        self.grab_before_console = false;
+        self.sync_menu_mouse();
+    }
+
+    /// UO's `mp_quickmap` (uo cgame 0x30017750; CoDUOMP.exe 0x403a31 opens nothing under a
+    /// fullscreen menu): coduo-diff.md 15.1.
+    fn quick_map(&mut self) {
+        let Mode::Online {
+            net, join, phase, ..
+        } = &mut self.mode
+        else {
+            return;
+        };
+        if !net.protocol().is_uo() || !plays_own_view(net, phase) || self.ui.fullscreen() {
+            return;
+        }
+        let map = join.server_menu("g_scriptQuickMap", net.configstrings(), &self.shell);
+        self.ui
+            .set_server_cvars(join.cvars.all(net.configstrings(), &self.shell));
+        let mut out = Vec::new();
+        self.ui
+            .open_quick_map(map.as_deref(), &self.shell, &mut out);
         self.ui_pending.extend(out);
         self.grab_before_console = false;
         self.sync_menu_mouse();

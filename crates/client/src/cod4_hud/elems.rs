@@ -112,6 +112,8 @@ impl Cod4Hud {
                     .map(client_name)
                     .unwrap_or_default()
             }
+            h::kind::MAPNAME => self.configstring(s, h::CS_MAP_NAME),
+            h::kind::GAMETYPE => self.configstring(s, h::CS_GAME_TYPE),
             h::kind::TIMER_DOWN | h::kind::TIMER_UP => {
                 let ms = elem_time(e, now) / 1000;
                 let (hh, mm, ss) = (ms / 3600, ms % 3600 / 60, ms % 60);
@@ -447,7 +449,7 @@ mod tests {
         let mut seen = std::collections::BTreeMap::<String, (i32, i32)>::new();
         let mut hidden = None;
         let (mut before, mut after) = (0, 0);
-        let (hud, _) = replay("play-1.7-prematch.txt", |hud, s, now| {
+        let (mut hud, s) = replay("play-1.7-prematch.txt", |hud, s, now| {
             let Some(snap) = s.client().snapshots.last() else {
                 return;
             };
@@ -485,6 +487,15 @@ mod tests {
         });
         if hud.loaded.is_none() {
             return;
+        }
+        hud.cs.insert(17, "mp_crash".into());
+        hud.cs.insert(18, "war".into());
+        for (kind, name) in [(4, "mp_crash"), (5, "war")] {
+            let e = HudElem {
+                kind,
+                ..Default::default()
+            };
+            assert_eq!(hud.elem_text(&s, &e, 0, &shell).as_deref(), Some(name));
         }
         let span = |t: &str| {
             *seen
