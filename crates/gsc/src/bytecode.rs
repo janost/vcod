@@ -105,6 +105,8 @@ pub enum Op {
     CastInt,
     CastFloat,
     CastVector,
+    /// The right side of an `&&` or `||`, to 0 or 1.
+    CastBool,
     Jump(u32),
     JumpIfFalse(u32),
     JumpIfTrue(u32),
@@ -259,6 +261,7 @@ pub(crate) fn stack_effect(op: &Op) -> (i32, i32) {
         | Op::CastInt
         | Op::CastFloat
         | Op::CastVector
+        | Op::CastBool
         | Op::SwitchKey(_)
         | Op::EnsureArrayField(_) => (1, 1),
         Op::EnsureArrayLocal(_) | Op::OwnLocal(_) => (0, 1),

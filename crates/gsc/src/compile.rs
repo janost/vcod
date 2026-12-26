@@ -448,7 +448,7 @@ impl<'a> Compiler<'a> {
         then: &[Stmt],
         otherwise: Option<&[Stmt]>,
     ) -> Result<(), CompileError> {
-        self.compile_expr(cond)?;
+        self.compile_cond(cond)?;
         let jf = self.emit_at(cond.at, Op::JumpIfFalse(0));
         self.compile_block(then)?;
         match otherwise {
@@ -470,7 +470,7 @@ impl<'a> Compiler<'a> {
 
     fn compile_while(&mut self, cond: &Expr, body: &[Stmt]) -> Result<(), CompileError> {
         let cond_start = self.code.len() as u32;
-        self.compile_expr(cond)?;
+        self.compile_cond(cond)?;
         let jf = self.emit_at(cond.at, Op::JumpIfFalse(0));
         self.break_stack.push(Vec::new());
         self.continue_stack.push(Vec::new());
@@ -497,7 +497,7 @@ impl<'a> Compiler<'a> {
         for idx in self.continue_stack.pop().unwrap() {
             self.patch(idx, cond_start);
         }
-        self.compile_expr(cond)?;
+        self.compile_cond(cond)?;
         self.emit_at(cond.at, Op::JumpIfTrue(body_start));
         let epilogue = self.code.len() as u32;
         for idx in self.break_stack.pop().unwrap() {
@@ -519,7 +519,7 @@ impl<'a> Compiler<'a> {
         let cond_start = self.code.len() as u32;
         let jf = match cond {
             Some(cond) => {
-                self.compile_expr(cond)?;
+                self.compile_cond(cond)?;
                 Some(self.emit_at(cond.at, Op::JumpIfFalse(0)))
             }
             None => None,
@@ -718,8 +718,9 @@ impl<'a> Compiler<'a> {
                 self.cur_at = outer;
                 r?
             }
-            ExprKind::Bin(BinOp::And, l, r) => self.compile_and(l, r)?,
-            ExprKind::Bin(BinOp::Or, l, r) => self.compile_or(l, r)?,
+            ExprKind::Bin(op @ (BinOp::And | BinOp::Or), l, r) => {
+                self.compile_logical(*op, l, r, true)?
+            }
             ExprKind::Bin(op, l, r) => {
                 self.compile_expr(l)?;
                 self.compile_expr(r)?;
@@ -740,7 +741,7 @@ impl<'a> Compiler<'a> {
                 self.emit_at(inner.at, Op::Neg);
             }
             ExprKind::Un(UnOp::Not, inner) => {
-                self.compile_expr(inner)?;
+                self.compile_cond(inner)?;
                 self.emit_at(inner.at, Op::Not);
             }
             ExprKind::Cast(kind, inner) => {
@@ -756,27 +757,47 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    // `left, Dup, JumpIfFalse(end), Pop, right, end:`. The surviving copy
-    // of `left` on the false path is the short-circuit result.
-    fn compile_and(&mut self, l: &Expr, r: &Expr) -> Result<(), CompileError> {
-        self.compile_expr(l)?;
-        self.emit(Op::Dup);
-        let jf = self.emit_at(l.at, Op::JumpIfFalse(0));
-        self.emit(Op::Pop);
-        self.compile_expr(r)?;
-        let end = self.code.len() as u32;
-        self.patch(jf, end);
-        Ok(())
+    /// An expression whose reader casts it to a bool itself, a jump, `!` or [`Op::CastBool`]: its
+    /// `&&` and `||` leave the cast out.
+    fn compile_cond(&mut self, e: &Expr) -> Result<(), CompileError> {
+        match &e.kind {
+            ExprKind::Bin(op @ (BinOp::And | BinOp::Or), l, r) => {
+                self.compile_logical(*op, l, r, false)
+            }
+            _ => self.compile_expr(e),
+        }
     }
 
-    fn compile_or(&mut self, l: &Expr, r: &Expr) -> Result<(), CompileError> {
-        self.compile_expr(l)?;
+    /// `left, Dup, JumpIfFalse(end), Pop, right, CastBool, end:`, with `JumpIfTrue` for `||`. A
+    /// left side that decides stays as it is; CoD4 casts it too (cod11-gsc-language.md 9.1.2).
+    fn compile_logical(
+        &mut self,
+        op: BinOp,
+        l: &Expr,
+        r: &Expr,
+        cast: bool,
+    ) -> Result<(), CompileError> {
+        if cast {
+            self.compile_expr(l)?;
+        } else {
+            self.compile_cond(l)?;
+        }
         self.emit(Op::Dup);
-        let jt = self.emit_at(l.at, Op::JumpIfTrue(0));
+        let jump = match op {
+            BinOp::And => Op::JumpIfFalse(0),
+            _ => Op::JumpIfTrue(0),
+        };
+        let jump = self.emit_at(l.at, jump);
         self.emit(Op::Pop);
-        self.compile_expr(r)?;
-        let end = self.code.len() as u32;
-        self.patch(jt, end);
+        self.compile_cond(r)?;
+        let mut end = self.code.len() as u32;
+        if cast {
+            self.emit_at(r.at, Op::CastBool);
+            if self.dialect != Dialect::Cod4 {
+                end += 1;
+            }
+        }
+        self.patch(jump, end);
         Ok(())
     }
 

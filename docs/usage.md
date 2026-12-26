@@ -473,6 +473,10 @@ Cyrillic letters cannot be typed on any game.
 | `set`, `seta`, `toggle`, `<cvar> [value]` | Cvars; `seta` also saves |
 | `cvarlist`, `cmdlist`, `echo`, `clear` | The usual |
 | `exec <file>` | Run a config from the paks or `main/`. `.cfg` is added to a name without an extension. A menu's `exec` reads only a `.cfg` |
+| `vstr <cvar>` | Run the cvar's text as commands: `set hi "say hello; toggle cl_run"; bind x vstr hi` |
+| `wait [n]` | Hold the rest of the line or file for n/2 frames (1 without a number), as retail does. The rest is dropped when the game ends |
+| `reset <cvar>` | Back to the default |
+| `writeconfig <name>` | Save binds and settings to `<name>.cfg` beside `vcod_mp.cfg`, for `exec`. It replaces only files it wrote |
 | `togglemenu` | What Esc does in a game. An older vcod had it on M; the config of one keeps it there |
 | `toggle_overlay`, `cycle_cull` | F3's debug overlay; the culling's next mode (on, locked, off). A first start has F4 on the scoreboard: `/bind F4 cycle_cull`, or any free key |
 | `ui_load` | Reload the menus off the list `ui_menuFiles` names |

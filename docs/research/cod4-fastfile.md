@@ -494,7 +494,7 @@ VERIFIED (section 11).
 
 ## 11. The walk census
 
-`zone_census` walks every stock zone (`WalkOptions::default()`, bulk data
+`zone_census` walks every stock zone (`Keep::None`, bulk data
 read and dropped) and checks: the last body ends on the last inflated
 byte; every block's end (the temp block's peak plus 16) equals its
 `blockSize`; every header slot holds an asset of its listed type; no
@@ -528,9 +528,9 @@ vcod refuses a zone past these bounds before it allocates anything: a
   or xmodelalias bodies, or a menu outside a menufile, so those paths are
   unexercised (section 7). VERIFIED for the absence.
 - Data an offset token names inside an array the walk did not keep
-  (no `keep_bulk`) is found but not copied (section 9).
+  (its `Keep` is under the array's) is found but not copied (section 9).
 - Anim tracks, shader bytecode, sound samples and most collision arrays
-  are kept as raw bytes (`WalkOptions::keep_bulk`), not decoded in the
+  are kept as raw bytes (`walk::Keep`), not decoded in the
   walk; `vcod_cod4::map` decodes the render world, the cells and the
   collision indices of a map zone, and `vcod_cod4::image` the pixels
   (`cod4-world.md`).

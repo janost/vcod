@@ -3,30 +3,30 @@
 //! 34.7); a test run shares the zones most tests load.
 
 use crate::assets::Assets;
-use crate::walk::WalkedFile;
+use crate::walk::{Keep, WalkedFile};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 /// A zone file as a walk read it: its path with links followed, length and
-/// modification time, and whether the walk kept the bulk arrays.
+/// modification time, and what the walk kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ZoneId {
     path: PathBuf,
     len: u64,
     modified: Option<SystemTime>,
-    keep_bulk: bool,
+    keep: Keep,
 }
 
 impl ZoneId {
-    fn of(path: &Path, keep_bulk: bool) -> Option<ZoneId> {
+    fn of(path: &Path, keep: Keep) -> Option<ZoneId> {
         let md = std::fs::metadata(path).ok()?;
         Some(ZoneId {
             path: path.canonicalize().ok()?,
             len: md.len(),
             modified: md.modified().ok(),
-            keep_bulk,
+            keep,
         })
     }
 }
@@ -53,10 +53,10 @@ impl ZoneCache {
     pub fn walked(
         &self,
         path: &Path,
-        keep_bulk: bool,
+        keep: Keep,
         walk: impl FnOnce() -> Result<WalkedFile>,
     ) -> Result<WalkedFile> {
-        let id = ZoneId::of(path, keep_bulk).filter(|_| self.on);
+        let id = ZoneId::of(path, keep).filter(|_| self.on);
         if let Some(id) = &id
             && let Some((_, w)) = self.lock().iter().find(|(k, _)| k == id)
         {
@@ -65,7 +65,7 @@ impl ZoneCache {
         let w = walk()?;
         if let Some(id) = id {
             let mut zones = self.lock();
-            zones.retain(|(k, _)| (&k.path, k.keep_bulk) != (&id.path, id.keep_bulk));
+            zones.retain(|(k, _)| (&k.path, k.keep) != (&id.path, id.keep));
             zones.push((id, w.clone()));
         }
         Ok(w)
@@ -93,10 +93,10 @@ mod tests {
         std::fs::write(&a, "zone").unwrap();
         std::fs::write(&b, "zone").unwrap();
         let walks = std::cell::Cell::new(0);
-        let get = |c: &ZoneCache, path: &Path, bulk: bool| {
+        let get = |c: &ZoneCache, path: &Path, keep: Keep| {
             let before = walks.get();
             let zone = c
-                .walked(path, bulk, || {
+                .walked(path, keep, || {
                     walks.set(before + 1);
                     Ok(WalkedFile::default())
                 })
@@ -105,21 +105,24 @@ mod tests {
             (zone, walks.get() > before)
         };
         let c = ZoneCache::new(true);
-        let (first, walked) = get(&c, &a, true);
+        let (first, walked) = get(&c, &a, Keep::All);
         assert!(walked);
-        let (again, walked) = get(&c, &a, true);
+        let (again, walked) = get(&c, &a, Keep::All);
         assert!(!walked && Arc::ptr_eq(&first, &again));
         std::fs::create_dir(dir.path().join("sub")).unwrap();
         let round = dir.path().join("sub/../a.ff");
-        assert!(!get(&c, &round, true).1, "the same file by another path");
-        assert!(get(&c, &a, false).1, "without the bulk arrays");
-        assert!(!get(&c, &a, true).1, "both walks are kept");
+        assert!(
+            !get(&c, &round, Keep::All).1,
+            "the same file by another path"
+        );
+        assert!(get(&c, &a, Keep::None).1, "without the bulk arrays");
+        assert!(!get(&c, &a, Keep::All).1, "both walks are kept");
 
-        let (other, walked) = get(&c, &b, true);
+        let (other, walked) = get(&c, &b, Keep::All);
         assert!(walked, "another file");
         c.keep(&[&other]);
-        assert!(!get(&c, &b, true).1);
-        assert!(get(&c, &a, true).1, "dropped by the other's load");
+        assert!(!get(&c, &b, Keep::All).1);
+        assert!(get(&c, &a, Keep::All).1, "dropped by the other's load");
 
         let stamp = |t| {
             let f = std::fs::File::options().write(true).open(&a).unwrap();
@@ -128,12 +131,12 @@ mod tests {
         let written = std::fs::metadata(&a).unwrap().modified().unwrap();
         std::fs::write(&a, "longer").unwrap();
         stamp(written);
-        assert!(get(&c, &a, true).1, "another length");
+        assert!(get(&c, &a, Keep::All).1, "another length");
         stamp(SystemTime::UNIX_EPOCH);
-        assert!(get(&c, &a, true).1, "another modification time");
-        assert!(!get(&c, &a, true).1);
+        assert!(get(&c, &a, Keep::All).1, "another modification time");
+        assert!(!get(&c, &a, Keep::All).1);
 
         let off = ZoneCache::new(false);
-        assert!(get(&off, &a, true).1 && get(&off, &a, true).1);
+        assert!(get(&off, &a, Keep::All).1 && get(&off, &a, Keep::All).1);
     }
 }

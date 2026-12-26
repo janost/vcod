@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 use vcod_cod4::testing::{cod4_install, cod4_lnxded_install};
-use vcod_cod4::walk::{WalkOptions, Walked, walk};
+use vcod_cod4::walk::{Keep, Walked, walk};
 
 /// Values worth printing from a walked zone.
 fn spots(w: &Walked) -> Vec<String> {
@@ -74,7 +74,7 @@ fn census(path: &Path) -> Result<Census> {
     let (strings, assets) = (zone.script_strings.len(), zone.assets.len());
     let entries = zone.assets.clone();
     let block_size = zone.header.block_size;
-    let walked = walk(zone, WalkOptions::default())?;
+    let walked = walk(zone, Keep::None)?;
 
     // Every block ends where the XFile sized it; the temp block rewinds on
     // each pop, so its size is its peak.

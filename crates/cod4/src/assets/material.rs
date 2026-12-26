@@ -1,7 +1,7 @@
 //! Materials, technique sets and images.
 
 use super::{Id, asset, push};
-use crate::walk::{Follow, Handle, S, W, product};
+use crate::walk::{Follow, Handle, Keep, S, W, product};
 use crate::zone::{Block, Pointer};
 use anyhow::Result;
 use std::io::BufRead;
@@ -175,11 +175,11 @@ fn water_t<R: BufRead>(w: &mut W<R>, image_id: &mut Option<Id<Image>>) -> Result
     let cells = product(&[m as usize, n as usize])?;
     let mut h0 = None;
     if w.inline_only(s.ptr(4), 4)? {
-        h0 = w.bulk(4, 8 * cells)?; // H0: complex_s
+        h0 = w.bulk(Keep::All, 4, 8 * cells)?; // H0: complex_s
     }
     let mut w_term = None;
     if w.inline_only(s.ptr(8), 4)? {
-        w_term = w.bulk(4, 4 * cells)?; // wTerm: float
+        w_term = w.bulk(Keep::All, 4, 4 * cells)?; // wTerm: float
     }
     *image_id = image(w, s.ptr(64), s.slot(64))?;
     Ok(Water {
@@ -390,7 +390,7 @@ pub struct ImageLoadDef {
     pub dimensions: [u16; 3],
     pub format: u32,
     pub resource_size: u32,
-    /// The pixels, under [`crate::walk::WalkOptions::keep_bulk`]: shared
+    /// The pixels, under [`crate::walk::Keep::All`]: shared
     /// by every image an offset token names this def from, and the walk's
     /// own record of it.
     pub data: Option<std::sync::Arc<[u8]>>,
@@ -417,7 +417,7 @@ pub fn image<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<I
                 let at = w.here()?;
                 let h = w.load(0x10)?;
                 let size = h.u32(12);
-                let data = w.bulk(1, size as usize)?.map(Into::into);
+                let data = w.bulk(Keep::All, 1, size as usize)?.map(Into::into);
                 let d = ImageLoadDef {
                     level_count: h.u8(0),
                     flags: h.u8(1),

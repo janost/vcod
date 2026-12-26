@@ -14,12 +14,16 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-/// What the walk keeps beyond names and headers.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct WalkOptions {
-    /// Keep bulk arrays (vertices, indices, pixels, collision trees) as
-    /// raw bytes; without it they are read and dropped.
-    pub keep_bulk: bool,
+/// Which bulk arrays the walk keeps as raw bytes beyond names and headers, each more than the one
+/// before. The others are read and dropped. A reader names the least walk that keeps its array.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Keep {
+    #[default]
+    None,
+    /// What the clip map is built of.
+    Collision,
+    /// Vertices, indices, pixels, samples and the rest too.
+    All,
 }
 
 /// Where the walk left each block.
@@ -63,10 +67,10 @@ pub type WalkedFile = Walked<Arc<Assets>>;
 
 /// The zone file at `path`, walked. A test run walks the zones its tests
 /// share once a process ([`crate::testing::shared_walk`]).
-pub fn walk_file(path: &Path, opts: WalkOptions) -> Result<WalkedFile> {
+pub fn walk_file(path: &Path, keep: Keep) -> Result<WalkedFile> {
     let read = || {
         let zone = Zone::open_path(path)?;
-        let w = walk(zone, opts).with_context(|| path.display().to_string())?;
+        let w = walk(zone, keep).with_context(|| path.display().to_string())?;
         Ok(Walked {
             assets: Arc::new(w.assets),
             list: w.list,
@@ -74,34 +78,33 @@ pub fn walk_file(path: &Path, opts: WalkOptions) -> Result<WalkedFile> {
         })
     };
     #[cfg(any(test, feature = "testing"))]
-    return crate::testing::shared_walk(path, opts.keep_bulk, read);
+    return crate::testing::shared_walk(path, keep, read);
     #[cfg(not(any(test, feature = "testing")))]
     read()
 }
 
 /// The assets of `install`'s `zones` (`mod` is the `fs_game`'s), in order,
-/// walked side by side, the bulk data of those `keep_bulk` names kept.
+/// walked side by side, `keep` naming what of each.
 pub fn walk_zones(
     install: &Install,
     zones: &[&str],
-    keep_bulk: impl Fn(&str) -> bool + Sync,
+    keep: impl Fn(&str) -> Keep + Sync,
 ) -> Result<Vec<Arc<Assets>>> {
     let walked = vcod_common::laps::par_map(zones, |name| {
         let path = install.zone_path("english", name)?;
-        let keep_bulk = keep_bulk(name);
-        Ok(walk_file(&path, WalkOptions { keep_bulk })?.assets)
+        Ok(walk_file(&path, keep(name))?.assets)
     });
     walked.into_iter().collect()
 }
 
 /// Walks every asset body of `zone`, then inflates the rest and checks
 /// that nothing follows the last body.
-pub fn walk<R: BufRead>(mut zone: Zone<R>, opts: WalkOptions) -> Result<Walked> {
+pub fn walk<R: BufRead>(mut zone: Zone<R>, keep: Keep) -> Result<Walked> {
     let entries = zone.assets.clone();
     let strings = zone.script_strings.clone();
     let vpos = zone.virtual_pos();
     let limit = zone.header.block_size;
-    let mut w = W::new(zone.stream(), opts, vpos, limit);
+    let mut w = W::new(zone.stream(), keep, vpos, limit);
     w.out.script_strings = strings;
     // The asset array sits at the end of the list in the virtual block;
     // each header slot is an alias later tokens may name.
@@ -309,7 +312,7 @@ pub struct W<'z, R: BufRead> {
     /// The `XFile`'s `blockSize`: no block's position passes its own.
     limit: [u32; BLOCK_COUNT],
     stack: Vec<Frame>,
-    opts: WalkOptions,
+    keep: Keep,
     /// Pointer slots (and alias slots) holding an asset, by address:
     /// what `DB_ConvertOffsetToAlias` would read there.
     slots: HashMap<u32, AssetRef>,
@@ -342,7 +345,7 @@ pub struct W<'z, R: BufRead> {
 impl<'z, R: BufRead> W<'z, R> {
     fn new(
         s: &'z mut ZoneStream<R>,
-        opts: WalkOptions,
+        keep: Keep,
         virtual_pos: u32,
         limit: [u32; BLOCK_COUNT],
     ) -> Self {
@@ -356,7 +359,7 @@ impl<'z, R: BufRead> W<'z, R> {
             peak: pos,
             limit,
             stack: Vec::new(),
-            opts,
+            keep,
             slots: HashMap::new(),
             objects: HashMap::new(),
             strings: Landed::new(),
@@ -372,8 +375,9 @@ impl<'z, R: BufRead> W<'z, R> {
         }
     }
 
-    pub fn keep_bulk(&self) -> bool {
-        self.opts.keep_bulk
+    /// Whether the walk keeps an array that `least` and every fuller walk keep.
+    pub fn keeps(&self, least: Keep) -> bool {
+        self.keep >= least
     }
 
     fn block(&self) -> Result<Block> {
@@ -481,10 +485,9 @@ impl<'z, R: BufRead> W<'z, R> {
         self.load(size)
     }
 
-    /// Bulk data: aligned, then `n` bytes, kept only under
-    /// [`WalkOptions::keep_bulk`].
-    pub fn bulk(&mut self, align: u32, n: usize) -> Result<Option<Vec<u8>>> {
-        if self.opts.keep_bulk {
+    /// Bulk data: aligned, then `n` bytes, dropped by a walk under `least`.
+    pub fn bulk(&mut self, least: Keep, align: u32, n: usize) -> Result<Option<Vec<u8>>> {
+        if self.keeps(least) {
             return self.bulk_kept(align, n).map(Some);
         }
         self.align(align)?;
@@ -518,7 +521,7 @@ impl<'z, R: BufRead> W<'z, R> {
         Ok(())
     }
 
-    /// [`Self::bulk`]'s bytes kept whatever the options say: what a small
+    /// [`Self::bulk`]'s bytes kept by every walk: what a small
     /// array the server needs from every zone reads (an xmodel's
     /// collision triangles).
     pub fn bulk_kept(&mut self, align: u32, n: usize) -> Result<Vec<u8>> {
@@ -528,17 +531,17 @@ impl<'z, R: BufRead> W<'z, R> {
     }
 
     /// Data a slot may share with an earlier struct: `n` bytes inline at `align`, or a copy of the
-    /// pooled `kind` data an offset token names. `bulk` data is kept only under
-    /// [`WalkOptions::keep_bulk`], and an offset to dropped data reads `None`.
+    /// pooled `kind` data an offset token names. A walk under `least` drops the data, and an offset
+    /// to dropped data reads `None`.
     pub fn shared(
         &mut self,
         p: Pointer,
         align: u32,
         n: usize,
         kind: &'static str,
-        bulk: bool,
+        least: Keep,
     ) -> Result<Option<Arc<[u8]>>> {
-        Ok(self.shared_at(p, align, n, kind, bulk)?.1)
+        Ok(self.shared_at(p, align, n, kind, least)?.1)
     }
 
     /// [`Self::shared`], with the packed address the data sits at (0 for a
@@ -549,19 +552,18 @@ impl<'z, R: BufRead> W<'z, R> {
         align: u32,
         n: usize,
         kind: &'static str,
-        bulk: bool,
+        least: Keep,
     ) -> Result<(u32, Option<Arc<[u8]>>)> {
-        let keep = !bulk || self.opts.keep_bulk;
         Ok(match self.follow(p, align)? {
             Follow::Null => (0, None),
             Follow::Inline => {
                 let at = self.here()?;
-                if keep {
+                if self.keeps(least) {
                     let b: Arc<[u8]> = self.bytes(1, n)?.into();
                     self.pool(kind, at, b.clone());
                     (at, Some(b))
                 } else {
-                    self.bulk(1, n)?;
+                    self.bulk(least, 1, n)?;
                     (at, None)
                 }
             }
@@ -876,8 +878,7 @@ mod tests {
     }
 
     fn walk_err(data: &[u8]) -> String {
-        let opts = WalkOptions { keep_bulk: true };
-        match Zone::open(data).and_then(|z| walk(z, opts)) {
+        match Zone::open(data).and_then(|z| walk(z, Keep::All)) {
             Ok(_) => panic!("walked"),
             Err(e) => format!("{e:#}"),
         }
@@ -892,7 +893,7 @@ mod tests {
         assert!(e.contains("pass the block's size"), "{e}");
         walk(
             Zone::open(&ff(&BLOCKS, &raw_file(1, 2, b"xy\0"), &[])[..]).unwrap(),
-            WalkOptions { keep_bulk: true },
+            Keep::All,
         )
         .unwrap();
     }
@@ -939,7 +940,7 @@ mod tests {
 
     #[test]
     fn a_string_named_over_and_over_is_refused() {
-        let walked = |data: &[u8]| walk(Zone::open(data).unwrap(), WalkOptions::default());
+        let walked = |data: &[u8]| walk(Zone::open(data).unwrap(), Keep::None);
         let w = walked(&table(100, 1000)).unwrap();
         assert!(w.stats.unresolved.is_empty(), "{:?}", w.stats.unresolved);
         assert!(
@@ -959,7 +960,7 @@ mod tests {
         let data = zone();
         let mut z = Zone::open(&data[..]).unwrap();
         let limit = [1 << 20; BLOCK_COUNT];
-        let mut w = W::new(z.stream(), WalkOptions::default(), 0, limit);
+        let mut w = W::new(z.stream(), Keep::None, 0, limit);
         w.push(Block::Runtime);
         let at = w.here().unwrap();
         w.load(100).unwrap();
@@ -989,7 +990,7 @@ mod tests {
     #[test]
     fn walks_blocks_and_resolves_alias_slots() {
         let data = zone();
-        let w = walk(Zone::open(&data[..]).unwrap(), WalkOptions::default()).unwrap();
+        let w = walk(Zone::open(&data[..]).unwrap(), Keep::None).unwrap();
         assert_eq!(w.assets.raw_files[0].name, "a");
         assert_eq!(w.assets.raw_files[0].data, b"xyz");
         assert_eq!(w.assets.localize.len(), 1);
@@ -1031,17 +1032,16 @@ mod tests {
             ("rawfile zone", BLOCKS, raw),
         ] {
             let good = inflated(&blocks, &body);
-            let opts = WalkOptions { keep_bulk: true };
             assert!(
                 Zone::open(&deflated(&good)[..])
-                    .and_then(|z| walk(z, opts))
+                    .and_then(|z| walk(z, Keep::All))
                     .is_ok(),
                 "{name}"
             );
             vcod_common::testing::fuzz(name, &good, 1000, |m| {
-                for keep_bulk in [false, true] {
+                for keep in [Keep::None, Keep::Collision, Keep::All] {
                     if let Ok(z) = Zone::open(&deflated(m)[..]) {
-                        let _ = walk(z, WalkOptions { keep_bulk });
+                        let _ = walk(z, keep);
                     }
                 }
             });

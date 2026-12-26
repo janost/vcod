@@ -221,7 +221,7 @@ pub struct Cod4Zones {
     /// Every xanim's length and notetracks, by lowercased name
     /// (`getAnimLength`, `animHasNotetrack`, `getNotetrackTimes`).
     pub anim_clips: HashMap<String, Rc<AnimClip>>,
-    pub map: vcod_cod4::map::Map,
+    pub map: vcod_cod4::map::ServerMap,
     /// The map zone's clip map; `None` when it does not build.
     pub clip: Option<Arc<vcod_cod4::collision::ClipMap>>,
     /// The player animtree, its clips and every xmodel's skeleton and hit
@@ -243,7 +243,7 @@ impl Cod4Zones {
             let path = install.zone("english", z);
             zones.push(vcod_cod4::walk::walk_file(&path, Default::default())?.assets);
         }
-        let (m, walked) = vcod_cod4::map::Map::load(install, "english", map)?;
+        let (m, walked) = vcod_cod4::map::ServerMap::load(install, "english", map)?;
         zones.push(walked.assets);
         Self::from_zones(install, zones, None, m)
     }
@@ -255,7 +255,7 @@ impl Cod4Zones {
         install: &Install,
         mut zones: Vec<Arc<vcod_cod4::assets::Assets>>,
         mod_zone: Option<Arc<vcod_cod4::assets::Assets>>,
-        map: vcod_cod4::map::Map,
+        map: vcod_cod4::map::ServerMap,
     ) -> anyhow::Result<Cod4Zones> {
         let mut source = Cod4Source::open(install)?;
         let mut string_tables = HashMap::new();
