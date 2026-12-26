@@ -430,7 +430,7 @@ fn ask_keyed_paced<T>(
                 return Err(cancel.error());
             }
             // The read waited its timeout on the wall.
-            let Ok(n) = sock.recv(&mut buf) else {
+            let Some((n, _)) = vcod_common::net::recv_waiting(sock, &mut buf) else {
                 clock_sleep(Duration::ZERO);
                 continue;
             };
@@ -462,6 +462,7 @@ fn ask_keyed_paced<T>(
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
 

@@ -257,20 +257,20 @@ impl ServerScan {
             return out;
         };
         let mut buf = [0u8; 16384];
-        while let Ok((n, from)) = s.recv_from(&mut buf) {
+        vcod_common::net::recv_each(s, &mut buf, |d, from| {
             let SocketAddr::V4(from4) = from else {
-                continue;
+                return;
             };
-            let Some((cmd, rest)) = parse_oob(&buf[..n]) else {
-                continue;
+            let Some((cmd, rest)) = parse_oob(d) else {
+                return;
             };
             out.push(match cmd {
                 "getserversResponse" if Some(from) == self.master => Reply::Servers(rest.to_vec()),
                 "infoResponse" => Reply::Info(from4, vcod_common::text::latin1(rest)),
                 "statusResponse" => Reply::Status(from4, vcod_common::text::latin1(rest)),
-                _ => continue,
+                _ => return,
             });
-        }
+        });
         out
     }
 }

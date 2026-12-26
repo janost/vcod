@@ -5040,6 +5040,7 @@ fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
 

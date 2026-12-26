@@ -46,7 +46,7 @@ use msg::{
 use netchan::Netchan;
 use protocol::{Cod1Wire, PROTOCOL_V1};
 use snapshot::SnapshotRing;
-use std::net::{IpAddr, UdpSocket};
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
 /// Largest download block: retail's `CL_ParseDownload` checks no size and
@@ -88,6 +88,36 @@ impl SilentFrames {
     pub fn timed_out(&mut self, silent: Duration, timeout: Duration) -> bool {
         self.0 = if silent > timeout { self.0 + 1 } else { 0 };
         self.0 > 5
+    }
+}
+
+/// Errors [`recv_waiting`] skips in one call.
+const MAX_RECV_ERRORS: usize = 64;
+
+/// The next datagram, `None` when none waits. An error is not the end of the queue: Windows
+/// reports each closed port asked (`ConnectionReset`) and each datagram longer than `buf`
+/// (`WSAEMSGSIZE`) as one, Linux a closed port on a connected socket.
+pub fn recv_waiting(sock: &UdpSocket, buf: &mut [u8]) -> Option<(usize, SocketAddr)> {
+    use std::io::ErrorKind::{TimedOut, WouldBlock};
+    for _ in 0..MAX_RECV_ERRORS {
+        #[expect(clippy::disallowed_methods, reason = "the one that skips the errors")]
+        match sock.recv_from(buf) {
+            Ok(got) => return Some(got),
+            Err(e) if matches!(e.kind(), WouldBlock | TimedOut) => return None,
+            Err(e) => log::debug!("udp receive: {e}"),
+        }
+    }
+    None
+}
+
+/// Hands `each` the datagrams waiting on `sock`, at most [`MAX_PACKETS_PER_PUMP`]:
+/// whoever sends faster than this reads must not hold the frame.
+pub fn recv_each(sock: &UdpSocket, buf: &mut [u8], mut each: impl FnMut(&[u8], SocketAddr)) {
+    for _ in 0..MAX_PACKETS_PER_PUMP {
+        let Some((n, from)) = recv_waiting(sock, buf) else {
+            return;
+        };
+        each(&buf[..n], from);
     }
 }
 
@@ -187,12 +217,10 @@ impl Transport for UdpTransport {
     fn try_recv(&mut self, buf: &mut [u8]) -> Option<usize> {
         let sock = self.sock.as_ref()?;
         let Some(sim) = &mut self.sim else {
-            return sock.recv(buf).ok();
+            return recv_waiting(sock, buf).map(|(n, _)| n);
         };
         let now = Instant::now();
-        while let Ok(n) = sock.recv(buf) {
-            sim.arrive(now, &buf[..n]);
-        }
+        recv_each(sock, buf, |d, _| sim.arrive(now, d));
         let d = sim.take_incoming(now);
         self.flush(now);
         let d = d?;
@@ -2567,6 +2595,66 @@ mod tests {
         assert!(c.transport.incoming.is_empty());
     }
 
+    /// It sends 1000, each on the reading of the one before.
+    #[test]
+    fn a_flood_ends_a_read_at_the_limit() {
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let flood = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let me = sock.local_addr().unwrap();
+        flood.send_to(b"x", me).unwrap();
+        let mut read = 0;
+        recv_each(&sock, &mut [0; 16], |_, _| {
+            read += 1;
+            if read < 1000 {
+                flood.send_to(b"x", me).unwrap();
+            }
+        });
+        assert_eq!(read, MAX_PACKETS_PER_PUMP);
+    }
+
+    /// The timeout only ends a failed run. Each call that follows an ask may return its error.
+    #[test]
+    fn an_error_does_not_hide_the_datagram_behind_it() {
+        let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
+        let closed = bind().local_addr().unwrap();
+        let server = bind();
+        let addr = server.local_addr().unwrap();
+        let client = || {
+            let c = bind();
+            c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            c
+        };
+        let mut buf = [0; 16];
+
+        let c = client();
+        for _ in 0..3 {
+            let _ = c.send_to(b"ask", closed);
+        }
+        server.send_to(b"answer", c.local_addr().unwrap()).unwrap();
+        let got = recv_waiting(&c, &mut buf);
+        assert_eq!(got, Some((6, addr)), "a closed port asked");
+
+        let c = client();
+        c.connect(closed).unwrap();
+        let _ = c.send(b"ask");
+        let _ = c.connect(addr);
+        server.send_to(b"answer", c.local_addr().unwrap()).unwrap();
+        let got = recv_waiting(&c, &mut buf);
+        assert_eq!(got, Some((6, addr)), "a closed port while connected");
+
+        let c = client();
+        let me = c.local_addr().unwrap();
+        server.send_to(&[b'x'; 64], me).unwrap();
+        server.send_to(b"answer", me).unwrap();
+        if !cfg!(windows) {
+            assert_eq!(recv_waiting(&c, &mut buf), Some((16, addr)), "cut short");
+        }
+        let got = recv_waiting(&c, &mut buf);
+        assert_eq!(got, Some((6, addr)), "a datagram longer than the buffer");
+    }
+
     #[test]
     fn unrequested_download_gets_one_stopdl_and_parsing_continues() {
         let mut c = active_client();
@@ -3081,7 +3169,7 @@ mod tests {
             let mut seen = Vec::new();
             let mut buf = [0u8; 2048];
             while c.state() != NetState::LoadingGamestate && seen.len() < 6 {
-                let (n, from) = server.recv_from(&mut buf).unwrap();
+                let (n, from) = recv_waiting(&server, &mut buf).unwrap();
                 let cmd = last_oob_of(&buf[..n]);
                 let reply = match cmd.as_str() {
                     "getchallenge" => "challengeResponse 7",

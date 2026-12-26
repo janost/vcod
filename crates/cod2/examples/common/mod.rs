@@ -42,7 +42,7 @@ impl Session {
 
     pub fn recv(&mut self) -> Option<Vec<u8>> {
         let mut buf = vec![0u8; 0x10000];
-        let n = self.sock.recv(&mut buf).ok()?;
+        let n = vcod_common::net::recv_waiting(&self.sock, &mut buf)?.0;
         buf.truncate(n);
         if let Some(c) = &mut self.capture
             && self.messages < self.save_messages

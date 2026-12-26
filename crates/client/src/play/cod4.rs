@@ -1119,4 +1119,5 @@ pub(crate) fn clock_now() -> Instant {
 #[cfg(test)]
 pub(crate) mod live;
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "the test is the server")]
 pub(crate) mod tests;

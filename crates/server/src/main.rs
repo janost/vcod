@@ -856,6 +856,7 @@ fn listen(sock: UdpSocket) -> Result<Net> {
     let read = move || {
         let mut buf = vec![0u8; MAX_DATAGRAM + 1];
         loop {
+            #[expect(clippy::disallowed_methods, reason = "the loop goes on after an error")]
             match reader.recv_from(&mut buf) {
                 Ok((n, from)) if n > MAX_DATAGRAM => log::debug!("oversize packet from {from}"),
                 Ok((n, from)) => {

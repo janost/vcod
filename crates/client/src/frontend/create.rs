@@ -599,9 +599,9 @@ impl ServerProcess {
         };
         let mut answered = false;
         let mut buf = [0u8; 2048];
-        while let Ok(n) = probe.sock.recv(&mut buf) {
-            answered |= buf[..n].starts_with(b"\xff\xff\xff\xffinfoResponse");
-        }
+        vcod_common::net::recv_each(&probe.sock, &mut buf, |d, _| {
+            answered |= d.starts_with(b"\xff\xff\xff\xffinfoResponse");
+        });
         if !answered && probe.last_sent.is_none_or(|t| now - t >= PROBE_INTERVAL) {
             probe.last_sent = Some(now);
             let _ = probe

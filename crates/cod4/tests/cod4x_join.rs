@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use vcod_cod4::net::capture;
 use vcod_cod4::net::conn::{AUTH_REFUSAL, Conn, Join};
 use vcod_cod4::net::reliable::{BARE_ACK, Packet};
-use vcod_common::net::JoinError;
+use vcod_common::net::{JoinError, recv_waiting};
 
 static FIXTURE: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/net/auth-x21.txt");
@@ -43,7 +43,7 @@ fn replay_server() -> SocketAddr {
                 next += 1;
                 continue;
             }
-            let Ok((n, from)) = sock.recv_from(&mut buf) else {
+            let Some((n, from)) = recv_waiting(&sock, &mut buf) else {
                 continue;
             };
             let d = &buf[..n];
