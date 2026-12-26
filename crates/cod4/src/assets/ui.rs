@@ -7,6 +7,7 @@ use crate::walk::{Follow, Handle, S, W};
 use crate::zone::{Block, Pointer};
 use anyhow::Result;
 use std::io::BufRead;
+use std::sync::Arc;
 
 /// `Font_s`, 0x18.
 #[derive(Clone, Debug)]
@@ -236,7 +237,7 @@ pub struct ItemExps {
 
 /// A compiled menu expression: `expressionEntry`s in source (infix)
 /// order.
-pub type Statement = Vec<ExpEntry>;
+pub type Statement = Arc<[ExpEntry]>;
 
 /// `expressionEntry`, 0xC: type 0 an operator (`operationEnum`), type 1
 /// an operand of data type 0 int, 1 float, 2 string.
@@ -328,15 +329,15 @@ const MAX_STATEMENT_ENTRIES: usize = 4096;
 /// `expressionEntry`, whose string operands (type 1, data type 2) load
 /// their string.
 fn statement<R: BufRead>(w: &mut W<R>, s: &S, o: usize) -> Result<Statement> {
-    let mut out = Vec::new();
     if !w.inline_only(s.ptr(o + 4), 4)? {
-        return Ok(out);
+        return Ok(Statement::default());
     }
     let n = s.i32(o).max(0) as usize;
     if n > MAX_STATEMENT_ENTRIES {
         anyhow::bail!("a menu statement of {n} entries, past {MAX_STATEMENT_ENTRIES}");
     }
     let a = w.load(4 * n)?;
+    let mut out = Vec::with_capacity(n);
     for i in 0..n {
         if !w.inline_only(a.ptr(4 * i), 4)? {
             out.push(ExpEntry::Unknown);
@@ -353,7 +354,7 @@ fn statement<R: BufRead>(w: &mut W<R>, s: &S, o: usize) -> Result<Statement> {
             _ => ExpEntry::Unknown,
         });
     }
-    Ok(out)
+    Ok(out.into())
 }
 
 /// `itemDef_s.textExp`'s offset; the statements run `visibleExp` (308)
