@@ -21,7 +21,7 @@ const SCROLLBACK_LINES: usize = 1024;
 /// Retail's history ring (`& 0x1f`) and field size.
 const HISTORY: usize = 32;
 pub const FIELD_MAX: usize = 255;
-/// Retail's console cell and row, window px at any resolution.
+/// Retail's console cell and row, window px at any resolution; times [`scale`].
 const CHAR_W: f32 = 8.0;
 const ROW_H: f32 = 16.0;
 /// Rows a Page Up / Page Down or a wheel notch moves.
@@ -82,7 +82,7 @@ impl Console {
             frac: 0.0,
             lines: VecDeque::new(),
             scroll: 0,
-            cols: columns(0.0),
+            cols: columns(0.0, 1.0),
             field: String::new(),
             cursor: 0,
             history: Vec::new(),
@@ -278,8 +278,9 @@ impl Console {
     }
 
     /// The console as HUD quads for a `w` x `h` window, drawn over
-    /// everything else. `realtime_ms` blinks the cursor.
-    pub fn build(&mut self, w: f32, h: f32, realtime_ms: u64) -> Vec<HudQuad> {
+    /// everything else, its text `k` times retail's size. `realtime_ms`
+    /// blinks the cursor.
+    pub fn build(&mut self, w: f32, h: f32, k: f32, realtime_ms: u64) -> Vec<HudQuad> {
         let mut out = Vec::new();
         let lines = (self.frac * h).min(h).floor();
         if lines <= 0.0 {
@@ -298,41 +299,42 @@ impl Console {
         if self.font.is_none() {
             return out;
         }
-        self.cols = columns(w);
+        self.cols = columns(w, k);
         let rows = self.rows();
         self.scroll = self.scroll.min(rows.len().saturating_sub(1));
         let text = |out: &mut Vec<HudQuad>, s: &str, x: f32, row_y: f32| {
-            self.text(out, s, x, row_y);
+            self.text(out, s, x, row_y, k);
         };
+        let (char_w, row_h) = (CHAR_W * k, ROW_H * k);
 
         let version = concat!("vcod ", env!("VCOD_VERSION"));
         text(
             &mut out,
             version,
-            w - version.len() as f32 * CHAR_W,
-            lines - 18.0,
+            w - version.len() as f32 * char_w,
+            lines - 18.0 * k,
         );
 
-        let mut row_y = lines - 48.0;
+        let mut row_y = lines - 48.0 * k;
         if self.scroll > 0 {
             for col in (0..self.cols).step_by(4) {
-                text(&mut out, "^", CHAR_W + col as f32 * CHAR_W, row_y);
+                text(&mut out, "^", char_w + col as f32 * char_w, row_y);
             }
-            row_y -= ROW_H;
+            row_y -= row_h;
         }
         for row in rows.iter().rev().skip(self.scroll) {
-            if row_y < -ROW_H {
+            if row_y < -row_h {
                 break;
             }
-            text(&mut out, row, CHAR_W, row_y);
-            row_y -= ROW_H;
+            text(&mut out, row, char_w, row_y);
+            row_y -= row_h;
         }
 
-        let input_y = lines - 32.0;
-        text(&mut out, "]", CHAR_W, input_y);
-        text(&mut out, &self.field, 2.0 * CHAR_W, input_y);
+        let input_y = lines - 32.0 * k;
+        text(&mut out, "]", char_w, input_y);
+        text(&mut out, &self.field, 2.0 * char_w, input_y);
         if (realtime_ms >> 8) & 1 == 0 {
-            let x = 2.0 * CHAR_W + self.cursor as f32 * CHAR_W;
+            let x = 2.0 * char_w + self.cursor as f32 * char_w;
             text(&mut out, "_", x, input_y);
         }
         out
@@ -340,9 +342,9 @@ impl Console {
 
     /// One line of console text at window px (CoDMP.exe 0x416a30): 8 px
     /// cells, glyphs at a third of the font's own scale, the baseline 16 px
-    /// below `row_y`.
-    fn text(&self, out: &mut Vec<HudQuad>, s: &str, x: f32, row_y: f32) {
-        self.text_at(out, s, x, row_y + ROW_H, CHAR_W, 1.0);
+    /// below `row_y`, all `k` times.
+    fn text(&self, out: &mut Vec<HudQuad>, s: &str, x: f32, row_y: f32, k: f32) {
+        self.text_at(out, s, x, row_y + ROW_H * k, CHAR_W * k, k);
     }
 
     /// Console-font text with its baseline at `baseline`, `cell` px a
@@ -362,7 +364,7 @@ impl Console {
             return self.screen_text(text, 5.0, 479.0, w, h);
         }
         let mut out = Vec::new();
-        self.text(&mut out, text, 5.0, 470.0);
+        self.text(&mut out, text, 5.0, 470.0, 1.0);
         out
     }
 
@@ -402,9 +404,20 @@ impl Console {
     }
 }
 
-/// The characters a row holds in a window `w` px wide.
-fn columns(w: f32) -> usize {
-    (w.max(640.0) / CHAR_W) as usize - 2
+/// The characters a row holds in a window `w` px wide, the text at `k`.
+fn columns(w: f32, k: f32) -> usize {
+    ((w.max(640.0) / (CHAR_W * k)) as usize)
+        .saturating_sub(2)
+        .max(1)
+}
+
+/// The size of the console's and the overlay's text in a window `h` px high, 1 for retail's:
+/// `con_scale`, or with that at 0 half steps from 1080p on.
+pub fn scale(con_scale: f32, h: f32) -> f32 {
+    match con_scale > 0.0 {
+        true => vcod_common::fguard::clamp(con_scale, 0.5, 8.0),
+        false => ((h / 1080.0 * 2.0).round() / 2.0).max(1.0),
+    }
 }
 
 /// `RECORDING %s: %ik`, the demo's name and its size so far in whole
@@ -508,7 +521,7 @@ mod tests {
             frac: 0.0,
             lines: VecDeque::new(),
             scroll: 0,
-            cols: columns(0.0),
+            cols: columns(0.0, 1.0),
             field: String::new(),
             cursor: 0,
             history: Vec::new(),
@@ -718,7 +731,7 @@ mod tests {
     fn draws_background_and_separator_on_the_480_grid() {
         let mut c = console();
         c.frac = 0.5;
-        let q = c.build(1280.0, 960.0, 0);
+        let q = c.build(1280.0, 960.0, 1.0, 0);
         // (0.5 * 480 - 2) * 2 = 476 px of background, a 4 px separator.
         assert_eq!(q[0].verts[2], [1280.0, 476.0]);
         assert_eq!(q[1].verts[0], [0.0, 476.0]);
@@ -737,6 +750,40 @@ mod tests {
     }
 
     #[test]
+    fn the_text_grows_with_the_window() {
+        for (con_scale, h, k) in [
+            (0.0, 480.0, 1.0),
+            (0.0, 1080.0, 1.0),
+            (0.0, 1440.0, 1.5),
+            (0.0, 2160.0, 2.0),
+            (1.0, 2160.0, 1.0),
+            (3.0, 1080.0, 3.0),
+            (1e9, 1080.0, 8.0),
+            (1e-9, 1080.0, 0.5),
+        ] {
+            assert_eq!(scale(con_scale, h), k, "{con_scale} at {h}");
+        }
+        // Twice the window at twice the text is the same picture.
+        let drawn = |w: f32, h: f32, k: f32| -> Vec<[[f32; 2]; 4]> {
+            let mut c = Console::with_font(Some(font()), Game::Cod1);
+            c.frac = 0.5;
+            c.print(&"x".repeat(300));
+            c.print("y");
+            c.scroll(true);
+            c.key(KeyCode::KeyA, Some("quit"), |_| Vec::new());
+            let quads = c.build(w, h, k, 0);
+            quads.iter().map(|q| q.verts).collect()
+        };
+        let half = drawn(3840.0, 2160.0, 2.0)
+            .iter()
+            .map(|q| q.map(|v| v.map(|p| p / 2.0)))
+            .collect::<Vec<_>>();
+        assert!(half == drawn(1920.0, 1080.0, 1.0));
+        // Too large for its window it still has a column.
+        drawn(100.0, 100.0, 8.0);
+    }
+
+    #[test]
     fn the_scroll_position_holds() {
         let mut c = Console::with_font(Some(font()), Game::Cod1);
         c.frac = 0.5;
@@ -744,7 +791,7 @@ mod tests {
             c.print(&"x".repeat(n));
         }
         let drawn = |c: &mut Console| -> Vec<_> {
-            let quads = c.build(1280.0, 960.0, 0);
+            let quads = c.build(1280.0, 960.0, 1.0, 0);
             quads.iter().map(|q| q.verts).collect()
         };
         for _ in 0..100 {
@@ -756,7 +803,7 @@ mod tests {
         c.scroll(false);
         let read = drawn(&mut c);
         // One line that wraps to two rows, and one that is empty.
-        c.print(&"y".repeat(columns(1280.0) + 5));
+        c.print(&"y".repeat(columns(1280.0, 1.0) + 5));
         c.print("\n");
         assert!(drawn(&mut c) == read, "a new line moves nothing");
         for _ in 0..100 {

@@ -414,6 +414,8 @@ pub struct Renderer {
     white_lightmap: LightmapPage,
     /// `vc_bicubic`: lightmaps filter B-spline bicubic; rides `time_pad.z`.
     pub(crate) bicubic: bool,
+    /// The debug text's size (`console::scale`).
+    pub(crate) text_scale: f32,
     world: Option<WorldGpu>,
     level: LevelState,
     /// Stage draws emitted last frame; stages dropped at the current map's
@@ -1071,6 +1073,7 @@ impl Renderer {
             white_view,
             white_lightmap,
             bicubic: false,
+            text_scale: 1.0,
             world: None,
             level: LevelState::default(),
             shader_dropped: 0,

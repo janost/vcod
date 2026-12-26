@@ -1793,7 +1793,7 @@ impl Renderer {
                 &frame.hud_lines,
                 self.config.width as f32,
                 self.config.height as f32,
-                2.0,
+                2.0 * self.text_scale,
             );
             verts.truncate(MAX_HUD_GLYPHS * 2 * 4);
             self.queue

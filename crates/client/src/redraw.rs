@@ -281,6 +281,7 @@ impl App {
         let Some(r) = &mut self.renderer else { return };
         r.set_gamma(if self.ignore_hw_gamma { 1.0 } else { gamma }, overbright);
         r.bicubic = self.shell.cvar_f32("vc_bicubic") != 0.0;
+        r.text_scale = console::scale(self.shell.cvar_f32("con_scale"), r.screen_size().1);
         r.bloom_intensity = self.shell.cvar_f32("vc_bloom").max(0.0);
         r.bloom_threshold = self.shell.cvar_f32("vc_bloomThreshold");
         r.set_ssao(self.shell.cvar_f32("vc_ssao"));
@@ -600,7 +601,8 @@ impl App {
         };
         if self.console.visible() {
             let (w, h) = r.screen_size();
-            hud_quads.extend(self.console.build(w, h, elapsed.as_millis() as u64));
+            let k = console::scale(self.shell.cvar_f32("con_scale"), h);
+            hud_quads.extend(self.console.build(w, h, k, elapsed.as_millis() as u64));
         }
         frame_digest::hud(&hud_quads);
         r.set_hud_quads(&self.fs, hud_quads);

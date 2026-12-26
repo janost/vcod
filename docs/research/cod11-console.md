@@ -150,7 +150,8 @@ at the target. With the default 3 the console is fully down in 1/6 s.
   were converted from pixels to the 640x480 grid first.
 - VERIFIED, pak5's `fonts/fontImage_18.dat`: every printable glyph is an
   8x16 image with a `glyphScale` of 3, so the console font is a fixed 8x16
-  pixel cell.
+  pixel cell. vcod multiplies the cell, the rows and the offsets below by
+  `con_scale`, by default 1 to 1080p, 1.5 at 1440p and 2 at 2160p.
 - VERIFIED, the integer arithmetic: with `lines` the console's height in
   pixels, the version string sits at x `w - len * 8`, row y `lines - 18`;
   the input line's row is `lines - 32`; the scrollback's first row is

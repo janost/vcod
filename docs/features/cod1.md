@@ -470,6 +470,10 @@ Server:
 - In a game, a console line that starts with `rcon` and has no `/` is not
   sent as chat, so the password stays off the server's chat. The line
   returns to the field with the slash. Retail sends it.
+- `con_scale` (archived, live, default 0): the console's text grows with
+  the window above 1080p, where retail's cells stay 8 x 16 pixels, and the
+  F3 overlay with it. `con_scale 1` is retail's size
+  ([cod11-console.md](../research/cod11-console.md) 3).
 - `vc_widescreen 1` (archived, live, default on): Hor+ fov past 4:3, and
   the HUD's side pieces (compass, stance, chat, kill feed, votes left;
   health, ammo, weapon strip right) at the window's edges. Crosshair,
