@@ -105,6 +105,11 @@ impl ImpactKind {
     }
 }
 
+/// An impact table line's columns without their quotes (cgame 0x3003d9b0).
+pub(crate) fn csv_cells(line: &str) -> impl Iterator<Item = &str> {
+    line.split(',').map(|c| c.trim().trim_matches('"'))
+}
+
 /// `(impact type, surfType)` to `.efx` path. Absent means no effect.
 #[derive(Default)]
 struct ImpactTable {
@@ -121,19 +126,15 @@ impl ImpactTable {
     /// literals are skipped so a mod's extra rows do not break the rest.
     fn add_csv(&mut self, text: &str) {
         for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') || line.starts_with("\"#") {
-                continue;
-            }
-            let mut cols = line.splitn(3, ',');
+            let mut cols = csv_cells(line);
             let (Some(kind_s), Some(surf_s)) = (cols.next(), cols.next()) else {
                 continue;
             };
-            let path = cols.next().unwrap_or("").trim();
-            let Some(kind) = ImpactKind::parse(&kind_s.trim().to_ascii_lowercase()) else {
+            let path = cols.next().unwrap_or("");
+            let Some(kind) = ImpactKind::parse(&kind_s.to_ascii_lowercase()) else {
                 continue;
             };
-            let surf = match surf_s.trim().to_ascii_lowercase().as_str() {
+            let surf = match surf_s.to_ascii_lowercase().as_str() {
                 "vehicle" => SURF_VEHICLE,
                 s => match SURFACE_NAMES.iter().position(|n| *n == s) {
                     Some(i) => i as u8,
@@ -1444,6 +1445,8 @@ mod tests {
             "bullet_small_normal,bark,fx/impacts/default_hit.efx\n",
             "bullet_small_reflect,bark\n", // column omitted entirely
             "grenade_bounce,gravel,\n",    // trailing comma, nothing after
+            "bullet_large_normal,bark,fx/four.efx,x\n",
+            "\"bullet_large_reflect\",\"bark\",\"fx/quoted.efx\"\n",
         );
         let table = parse_impacts_csv(text);
         assert_eq!(
@@ -1452,6 +1455,16 @@ mod tests {
         );
         assert_eq!(table.get(ImpactKind::BulletSmallReflect, 1), None);
         assert_eq!(table.get(ImpactKind::GrenadeBounce, 11), None);
+        assert_eq!(
+            table.get(ImpactKind::BulletLargeNormal, 1),
+            Some("fx/four.efx"),
+            "a fourth column"
+        );
+        assert_eq!(
+            table.get(ImpactKind::BulletLargeReflect, 1),
+            Some("fx/quoted.efx"),
+            "quoted columns"
+        );
     }
 
     #[test]

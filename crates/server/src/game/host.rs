@@ -2498,12 +2498,9 @@ impl GameHost {
         self.clients[slot].link_origin = origin;
     }
 
-    /// Frees an entity and every host table row keyed by it.
-    pub fn free_entity(&mut self, id: EntId) {
-        self.temp_entities.retain(|t| t.id != id);
-        self.misc_spawners.remove(&id);
-        // `G_FreeTurret` (turrets doc 8): `TeleportPlayer`'s link and origin happen here, in the
-        // freeing thread; the sim half waits for `ClientEndFrame`.
+    /// `G_FreeTurret` (turrets doc 8): `TeleportPlayer`'s link and origin happen here, in the
+    /// freeing thread; the sim half waits for `ClientEndFrame`.
+    pub(crate) fn free_turret(&mut self, id: EntId) {
         if let Some(mut rec) = self.turrets.remove(&id)
             && let Some((slot, origin, stance)) = crate::game::turret::release(&mut rec)
         {
@@ -2517,6 +2514,13 @@ impl GameHost {
                     stance,
                 });
         }
+    }
+
+    /// Frees an entity and every host table row keyed by it.
+    pub fn free_entity(&mut self, id: EntId) {
+        self.temp_entities.retain(|t| t.id != id);
+        self.misc_spawners.remove(&id);
+        self.free_turret(id);
         // `G_FreeVehicle`: the sound-blend entities join the free list
         // ahead of the vehicle.
         crate::game::vehicle::free(self, id);

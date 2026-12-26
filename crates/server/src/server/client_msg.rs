@@ -110,6 +110,10 @@ impl Server {
 
         if m.server_id != self.game.server_id {
             let c = self.core.clients[slot].as_mut().unwrap();
+            if c.link.reads_under(self.game.server_id, sv_time_ms) {
+                log::debug!("client {slot}: message from {from} under another serverId");
+                return;
+            }
             let restarted = m.server_id & 0xf0 == self.game.server_id & 0xf0;
             // From another map (a fresh client's serverId 0 looks the same) the gamestate goes
             // out again once the ack is past the last one; from before a restart a primed
@@ -144,6 +148,9 @@ impl Server {
         self.core.clients[slot].as_mut().unwrap().last_cmd = last_cmd;
         let c = self.core.clients[slot].as_mut().unwrap();
         c.accept(&m, from, now, sv_time_ms);
+        if c.state != ClientState::Connected {
+            c.link.read_under = Some((m.server_id, sv_time_ms));
+        }
         self.game.packet_seq += 1;
         let mut commands_done = false;
         for op in ops {

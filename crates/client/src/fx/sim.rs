@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use vcod_cod2::efx::{attr, spawn};
 use vcod_common::asset_source::{Asset, AssetSource};
-use vcod_common::collision::{CONTENTS_SOLID, CollisionWorld};
+use vcod_common::collision::{CONTENTS_SOLID, CollisionWorld, Trace};
 use vcod_common::fguard;
 use vcod_common::pmove::aim::angles_to_axis_msvc;
 
@@ -1115,11 +1115,22 @@ fn push_capped(q: &mut VecDeque<Particle>, p: Particle, cap: usize) {
     }
 }
 
+/// What stops a colliding particle.
+pub trait FxWorld {
+    fn fx_trace(&self, start: Vec3, end: Vec3) -> Trace;
+}
+
+impl FxWorld for CollisionWorld {
+    fn fx_trace(&self, start: Vec3, end: Vec3) -> Trace {
+        self.point_trace(start, end, CONTENTS_SOLID, false)
+    }
+}
+
 /// Per-frame inputs [`step_pool`] shares between particles.
 struct StepCx<'a> {
     dt: f32,
     now: f64,
-    world: Option<&'a CollisionWorld>,
+    world: Option<&'a dyn FxWorld>,
     bolts: &'a HashMap<Bolt, BoltFrame>,
 }
 
@@ -1354,7 +1365,7 @@ fn update_origin(
     p: &mut Particle,
     frame: Option<BoltFrame>,
     dt: f32,
-    world: Option<&CollisionWorld>,
+    world: Option<&dyn FxWorld>,
     now: f64,
     chains: &mut Vec<Chain>,
 ) -> bool {
@@ -1376,7 +1387,7 @@ fn update_origin(
         && let Some(world) = world
     {
         let world_pos = |v: Vec3| frame.map_or(v, |f| f.origin + f.rotate(v));
-        let tr = world.point_trace(world_pos(p.pos), world_pos(new_pos), CONTENTS_SOLID, false);
+        let tr = world.fx_trace(world_pos(p.pos), world_pos(new_pos));
         if tr.fraction < 1.0 && !tr.startsolid && !tr.allsolid {
             if let Some(fx) = &p.impact_fx {
                 chains.push(Chain {
@@ -2322,7 +2333,7 @@ impl FxSystem {
 
     /// Advance the simulation. `world` enables usePhysics collision. Call
     /// [`Self::spawn_chained`] after it for the effects the step started.
-    pub fn step(&mut self, dt: f32, now: f64, world: Option<&CollisionWorld>) {
+    pub fn step(&mut self, dt: f32, now: f64, world: Option<&dyn FxWorld>) {
         if let Some(ms) = self.rewind_ms.take() {
             let since = now - f64::from(ms) / 1000.0;
             self.particles.retain(|p| p.spawn <= since);

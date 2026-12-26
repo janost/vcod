@@ -713,9 +713,32 @@ fn prone_caps(pm: &mut Pmove, msec: f32, old_yaw: f32) {
     let tilt = fpu::angle_delta(ps.prone_torso_pitch, ps.view_angles[0]);
     if let Some(excess) = overshoot(d(tilt), d(PRONE_PITCHCAP)) {
         ps.delta_angles[0] = (d(ps.delta_angles[0]) + excess) as f32;
-        let edge = d(ps.prone_torso_pitch) - d(PRONE_PITCHCAP) * excess.signum();
-        ps.view_angles[0] = fpu::angle_normalize180_kept(edge) as f32;
+        ps.view_angles[0] = torso_edge(ps, excess);
     }
+}
+
+/// The view pitch [`PRONE_PITCHCAP`] off the torso's, on the overshoot's side.
+fn torso_edge(ps: &PlayerState, excess: f64) -> f32 {
+    let edge = d(ps.prone_torso_pitch) - d(PRONE_PITCHCAP) * excess.signum();
+    fpu::angle_normalize180_kept(edge) as f32
+}
+
+/// `SetClientViewAngle`'s prone arm (`cod4_lnxded` 0x80a795c): `angles` held `yaw_cap`
+/// (`bg_prone_yawcap`) either side of a prone player's body and 45 of his torso's pitch. As given
+/// for anyone else.
+pub fn prone_view_angle(ps: &PlayerState, yaw_cap: f32, mut angles: [f32; 3]) -> [f32; 3] {
+    if ps.pm_flags & pmf::PRONE == 0 || ps.e_flags & ef::TURRET != 0 {
+        return angles;
+    }
+    let off = |of, at| fpu::angle_normalize180_kept(fpu::angle_delta_kept(of, at));
+    if let Some(excess) = overshoot(off(ps.prone_direction, angles[1]), d(yaw_cap)) {
+        let edge = arc_edge(ps.prone_direction, yaw_cap, excess);
+        angles[1] = fpu::angle_normalize360_kept(edge) as f32;
+    }
+    if let Some(excess) = overshoot(off(ps.prone_torso_pitch, angles[0]), d(PRONE_PITCHCAP)) {
+        angles[0] = torso_edge(ps, excess);
+    }
+    angles
 }
 
 /// The body's swing (0x8057858..0x8057ad2): 55 degrees a second near the cap's edge or while

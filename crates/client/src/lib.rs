@@ -587,10 +587,14 @@ impl ViewTail<'_> {
         let (cam_forward, cam_right, cam_up) = camera::basis(draw_yaw, draw_pitch);
         // u32::MAX: no entity pinned to the camera.
         audio.set_listener(cam.pos, cam_forward, cam_right, cam_up, u32::MAX);
-        // no CollisionWorld in fly mode, so usePhysics fx don't collide
         let fx_t0 = Instant::now();
         let mut prof = frame_prof::span(frame_prof::Stage::FxStep);
-        fx.step(dt, time, None);
+        // CoD4's clip map: CoD2's elements and the fly mode's collide with nothing.
+        let world = session
+            .cod4_mut()
+            .and_then(|c| c.session.world())
+            .map(|w| &*w.clip as &dyn fx::sim::FxWorld);
+        fx.step(dt, time, world);
         if session.live() {
             // Delayed `playfx` and the hits the step raised.
             fx.spawn_chained(fs, time);
