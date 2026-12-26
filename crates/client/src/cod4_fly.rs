@@ -4,9 +4,10 @@
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::model::XModel;
+use vcod_cod4::hud::HudAssets;
 use vcod_cod4::install::Install;
 use vcod_cod4::map::{Map, stub_name};
 use vcod_cod4::mapworld::{LightmapImages, to_mapworld};
@@ -60,7 +61,7 @@ pub struct Cod4Map {
     /// The zones' loaded sounds as `.wav` files, for the search path's overlay.
     pub sound_files: OverlayFiles,
     /// Off the zones this load walked; `None` in fly mode.
-    pub hud: Option<vcod_cod4::hud::HudAssets>,
+    pub hud: Option<HudAssets>,
 }
 
 #[derive(Clone, Default)]
@@ -420,7 +421,7 @@ fn level_assets(
     fs_game: Option<&str>,
     src: &Cod4Source,
     laps: &mut vcod_common::laps::Laps,
-) -> Result<(LevelParts, Option<vcod_cod4::hud::HudAssets>, OverlayFiles)> {
+) -> Result<(LevelParts, Option<HudAssets>, OverlayFiles)> {
     let by_priority = zones.by_priority();
     // the maps after the first release carry their vision set in their zone
     let mut visions = vcod_cod4::look::visions(&zones.common.raw_files);
@@ -435,13 +436,7 @@ fn level_assets(
         };
         return Ok((level, None, sound_files));
     };
-    let stock = std::iter::once(("common_mp", &*zones.common)).chain(
-        SOUND_ZONES
-            .into_iter()
-            .zip(zones.sound.iter().map(|z| &**z)),
-    );
-    let mod_assets = zones.mod_zone.as_deref();
-    let mut hud = hud_assets(stock, &zones.map, mod_assets);
+    let mut hud = hud_assets(zones);
     laps.lap("hud assets");
     // Under a mod the weapons come off its files (cod4-fastfile.md 13).
     let fs = src.iwds();
@@ -599,25 +594,43 @@ fn build_world(
     Ok(bsp)
 }
 
-/// `stock` is by name in `HUD_ZONES` order; the map's and the mod's zones follow. The HUD reads no
-/// bulk data, so zones walked keeping it give the same.
-fn hud_assets<'a>(
-    stock: impl Iterator<Item = (&'a str, &'a Assets)>,
-    map: &Assets,
-    mod_zone: Option<&Assets>,
-) -> vcod_cod4::hud::HudAssets {
-    let stock: HashMap<&str, &Assets> = stock.collect();
-    let mut out = vcod_cod4::hud::HudAssets::default();
+/// The HUD reads no bulk data, so zones walked keeping it give the same.
+fn hud_assets(zones: &LevelZones) -> HudAssets {
+    let mut out = stock_hud(zones);
+    out.add(&zones.map);
+    if let Some(m) = &zones.mod_zone {
+        out.add(m);
+    }
+    out
+}
+
+/// The stock zones' share of [`hud_assets`] and the walks it was built of.
+static STOCK_HUD: Mutex<Option<(Vec<Weak<Assets>>, HudAssets)>> = Mutex::new(None);
+
+/// Built once for as long as [`ZONES`] hands out the same walks.
+fn stock_hud(zones: &LevelZones) -> HudAssets {
+    let stock: Vec<&Arc<Assets>> = std::iter::once(&zones.common).chain(&zones.sound).collect();
+    let mut kept = STOCK_HUD.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((of, hud)) = &*kept
+        && stock
+            .iter()
+            .map(|z| Arc::as_ptr(z))
+            .eq(of.iter().map(Weak::as_ptr))
+    {
+        return hud.clone();
+    }
+    let by_name: HashMap<&str, &Arc<Assets>> = std::iter::once("common_mp")
+        .chain(SOUND_ZONES)
+        .zip(stock.iter().copied())
+        .collect();
+    let mut out = HudAssets::default();
     for name in vcod_cod4::hud::HUD_ZONES {
-        match stock.get(name) {
+        match by_name.get(name) {
             Some(a) => out.add(a),
             None => log::warn!("cod4 hud: {name} was not walked"),
         }
     }
-    out.add(map);
-    if let Some(m) = mod_zone {
-        out.add(m);
-    }
+    *kept = Some((stock.into_iter().map(Arc::downgrade).collect(), out.clone()));
     out
 }
 
@@ -1528,7 +1541,7 @@ mod tests {
         }
     }
 
-    /// The load keeps the zones' bulk data, the HUD's own walk drops it.
+    /// The load keeps the zones' bulk data and the stock zones' share, the HUD's own walk neither.
     #[test]
     fn hud_assets_match_their_own_walk() {
         use std::collections::HashMap;
@@ -1540,9 +1553,11 @@ mod tests {
             models: vec!["body_mp_usmc_cqb".into()],
             weapons: Vec::new(),
         };
+        // the level before leaves nothing of its own in the stock zones' share
+        super::load(install.root(), None, "mp_shipment", &ents).unwrap();
         let m = super::load(install.root(), None, "mp_crash", &ents).unwrap();
         let shared = m.hud.expect("a session's load builds the HUD's assets");
-        let own = vcod_cod4::hud::HudAssets::load(&install, "mp_crash").unwrap();
+        let own = super::HudAssets::load(&install, "mp_crash").unwrap();
         fn sorted<K: Debug, V: Debug>(m: &HashMap<K, V>) -> Vec<String> {
             let mut v: Vec<String> = m.iter().map(|kv| format!("{kv:?}")).collect();
             v.sort();
