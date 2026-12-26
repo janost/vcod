@@ -5,6 +5,7 @@ use crate::walk::{Follow, Handle, S, W};
 use crate::zone::{Block, Pointer};
 use anyhow::Result;
 use std::io::BufRead;
+use std::sync::Arc;
 
 /// `snd_alias_list_t`, 0xC: name, `head`, `count`.
 #[derive(Clone, Debug)]
@@ -191,7 +192,7 @@ pub struct LoadedSound {
     pub block_size: u32,
     pub data_len: u32,
     /// The sample data, under [`crate::walk::WalkOptions::keep_bulk`].
-    pub data: Option<Vec<u8>>,
+    pub data: Option<Arc<Vec<u8>>>,
 }
 
 pub fn loaded_sound<R: BufRead>(
@@ -216,7 +217,7 @@ pub fn loaded_sound<R: BufRead>(
                 if p == Pointer::InlineShared {
                     w.alias_slot()?;
                 }
-                w.bulk(1, data_len as usize)?
+                w.bulk(1, data_len as usize)?.map(Arc::new)
             }
         };
         w.pop()?;

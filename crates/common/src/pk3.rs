@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::{Arc, Mutex};
 
 mod loose;
 
@@ -126,6 +126,39 @@ enum Hit<'a> {
     Loose(&'a Path),
 }
 
+/// An overlaid file: `head`, then `body`'s first `len` bytes, which another
+/// owner may share.
+#[derive(Clone)]
+pub struct Overlay {
+    pub head: Vec<u8>,
+    pub body: Arc<Vec<u8>>,
+    pub len: usize,
+}
+
+impl From<Vec<u8>> for Overlay {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self {
+            head: Vec::new(),
+            len: bytes.len(),
+            body: Arc::new(bytes),
+        }
+    }
+}
+
+impl Overlay {
+    /// The whole file's length.
+    pub fn size(&self) -> usize {
+        self.head.len() + self.len
+    }
+
+    /// Its first `n` bytes, all of a shorter file.
+    pub fn first(&self, n: usize) -> Vec<u8> {
+        let n = n.min(self.size());
+        let h = n.min(self.head.len());
+        [&self.head[..h], &self.body[..n - h]].concat()
+    }
+}
+
 /// A loose file's bytes, `None` past `limit` as an archive entry is.
 fn read_loose(path: &Path, limit: u64) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
@@ -188,7 +221,7 @@ pub struct Pk3Fs {
     // (shared directory, own cursor), so several threads read side by side.
     open: Vec<zip::ZipArchive<SharedFile>>,
     // lowercased path -> bytes `read` returns ahead of every archive.
-    overlay: HashMap<String, Vec<u8>>,
+    overlay: HashMap<String, Overlay>,
     /// `--vanilla`: only [`is_vanilla_pak`]s are on the search path.
     vanilla: bool,
     game: crate::game::Game,
@@ -1053,10 +1086,10 @@ impl Pk3Fs {
         }
     }
 
-    /// Serves `bytes` for `path` ahead of every archive, the way a later pak
-    /// overrides an earlier one. For tests that run a patched copy of an asset.
-    pub fn overlay(&mut self, path: &str, bytes: Vec<u8>) {
-        self.overlay.insert(path_key(path), bytes);
+    /// Serves `file` for `path` ahead of every archive, the way a later pak
+    /// overrides an earlier one: a CoD4 level's loaded sounds, a test's patched asset.
+    pub fn overlay(&mut self, path: &str, file: impl Into<Overlay>) {
+        self.overlay.insert(path_key(path), file.into());
         self.assets.clear();
     }
 
@@ -1095,8 +1128,8 @@ impl Pk3Fs {
 
     fn read_flagging(&self, path: &str, limit: u64, flag: bool) -> Option<Vec<u8>> {
         let key = path_key(path);
-        if let Some(bytes) = self.overlay.get(&key) {
-            return (bytes.len() as u64 <= limit).then(|| bytes.clone());
+        if let Some(file) = self.overlay.get(&key) {
+            return (file.size() as u64 <= limit).then(|| file.first(file.size()));
         }
         let (ai, entry) = match self.hit(&key)? {
             Hit::Pak(ai, entry) => (ai, entry),
@@ -1134,8 +1167,8 @@ impl Pk3Fs {
     /// ahead of the read. Marks no pak referenced.
     pub fn read_head(&self, path: &str, len: usize) -> Option<Vec<u8>> {
         let key = path_key(path);
-        if let Some(bytes) = self.overlay.get(&key) {
-            return Some(bytes[..bytes.len().min(len)].to_vec());
+        if let Some(file) = self.overlay.get(&key) {
+            return Some(file.first(len));
         }
         let mut head = Vec::new();
         match self.hit(&key)? {

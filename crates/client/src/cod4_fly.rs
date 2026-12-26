@@ -27,8 +27,8 @@ pub type Av = (Cod4Sounds, Cod4Effects);
 /// By model name, each surface's `XSurface.partBits` in its LOD's order; empty for a model without
 /// a mesh.
 pub type Parts = HashMap<String, Vec<[u32; 4]>>;
-/// `(path, bytes)` files for the search path's overlay.
-pub type OverlayFiles = Vec<(String, Vec<u8>)>;
+/// Files by path for the search path's overlay.
+pub type OverlayFiles = Vec<(String, vcod_common::pk3::Overlay)>;
 
 /// What a session draws and predicts a level's entities with.
 #[derive(Default)]
@@ -1398,7 +1398,7 @@ mod tests {
             materials.sort_unstable();
             // the overlay takes the files by path, in any order
             let sounds = m.sound_files.iter();
-            let mut sounds: Vec<_> = sounds.map(|(n, b)| (n.clone(), b.len())).collect();
+            let mut sounds: Vec<_> = sounds.map(|(n, b)| (n.clone(), b.size())).collect();
             sounds.sort_unstable();
             Level {
                 verts: m.bsp.verts.len(),

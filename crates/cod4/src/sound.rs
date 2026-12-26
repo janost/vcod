@@ -9,6 +9,7 @@ use crate::assets::sound::{LoadedSound, SndCurve, SoundAlias, SoundFile, Speaker
 use anyhow::{Result, bail, ensure};
 use std::collections::HashMap;
 use std::sync::Arc;
+use vcod_common::pk3::Overlay;
 
 /// `snd_alias_t.flags` bit 0: the alias loops (cod4-sound.md 2).
 pub const FLAG_LOOPING: u32 = 0x1;
@@ -285,7 +286,7 @@ impl SoundSet {
     }
 
     /// The `.wav` bytes of loaded sound `name` (no leading `,`, any case).
-    pub fn wav(&self, name: &str) -> Option<Result<Vec<u8>>> {
+    pub fn wav(&self, name: &str) -> Option<Result<Overlay>> {
         let l = vcod_common::text::with_ascii_lowercase(name, |n| self.loaded.get(n))?;
         Some(wav(l))
     }
@@ -295,10 +296,10 @@ impl SoundSet {
 /// sound that carries data (cod4-sound.md 3).
 pub const FORMAT_PCM: u32 = 1;
 
-/// A loaded sound's samples as a RIFF `.wav`: the zone keeps the bare
-/// sample data and its `AILSOUNDINFO`, no header.
-pub fn wav(l: &LoadedSound) -> Result<Vec<u8>> {
-    let data = l.data.as_deref().unwrap_or_default();
+/// A loaded sound as a RIFF `.wav` over the zone's own samples: the zone
+/// keeps them bare, with an `AILSOUNDINFO` and no header.
+pub fn wav(l: &LoadedSound) -> Result<Overlay> {
+    let data = l.data.clone().unwrap_or_default();
     ensure!(
         l.format == FORMAT_PCM,
         "{}: format {} is not PCM",
@@ -327,7 +328,7 @@ pub fn wav(l: &LoadedSound) -> Result<Vec<u8>> {
             data.len()
         );
     };
-    let mut out = Vec::with_capacity(44 + len as usize);
+    let mut out = Vec::with_capacity(44);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&riff.to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
@@ -340,8 +341,11 @@ pub fn wav(l: &LoadedSound) -> Result<Vec<u8>> {
     out.extend_from_slice(&(l.bits as u16).to_le_bytes());
     out.extend_from_slice(b"data");
     out.extend_from_slice(&len.to_le_bytes());
-    out.extend_from_slice(&data[..len as usize]);
-    Ok(out)
+    Ok(Overlay {
+        head: out,
+        body: data,
+        len: len as usize,
+    })
 }
 
 #[cfg(test)]
@@ -370,7 +374,7 @@ mod tests {
             samples: 1,
             block_size: 4,
             data_len: 4,
-            data: Some(vec![0; 4]),
+            data: Some(Arc::new(vec![0; 4])),
         };
         assert!(wav(&l).is_err());
     }
@@ -432,13 +436,19 @@ mod tests {
             channels: 1,
             samples: 2,
             block_size: 2,
-            data_len: 4,
-            data: Some(vec![1, 0, 2, 0]),
+            data_len: 5,
+            data: Some(Arc::new(vec![1, 0, 2, 0, 3])),
         };
-        let w = wav(&l).unwrap();
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        fs.overlay("sound/x.wav", wav(&l).unwrap());
+        let w = fs.read("sound/x.wav").unwrap();
         assert_eq!(&w[..4], b"RIFF");
         assert_eq!(w.len(), 48);
         assert_eq!(u32::from_le_bytes(w[24..28].try_into().unwrap()), 22050);
-        assert_eq!(&w[44..], &[1, 0, 2, 0]);
+        assert_eq!(&w[44..], &[1, 0, 2, 0], "whole samples only");
+        assert!(fs.read_limited("sound/x.wav", 47).is_none());
+        assert!(fs.read_limited("sound/x.wav", 48).is_some());
+        assert_eq!(fs.read_head("sound/x.wav", 46).unwrap(), &w[..46]);
+        assert_eq!(fs.read_head("sound/x.wav", 99).unwrap(), w);
     }
 }
