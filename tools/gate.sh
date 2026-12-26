@@ -155,12 +155,12 @@ uo=(COD_DIR="${COD_UO_DIR:-}" COD2_DIR= COD4_DIR= VCOD_REQUIRE_INSTALL="cod1,uo"
 # common's ignored_tests_named fails on one these do not reach.
 uo_tests=(uo:: play::loopback:: play::replay::)
 if [[ -n ${COD_UO_DIR:-} ]]; then
-	check "suite (UO)" "${uo[@]}" -- test -p vcod-server --lib --bins --tests --no-fail-fast
+	check "suite (UO)" "${uo[@]}" -- test -p vcod-server --features testing --lib --bins --tests --no-fail-fast
 	check "uo_tests" "${uo[@]}" -- \
 		test -p vcod -p vcod-common -p vcod-gsc --lib --tests --no-fail-fast -- "${uo_tests[@]}"
 fi
 
-srv=(test -p vcod-server --test server --)
+srv=(test -p vcod-server --features testing --test server --)
 # Each bot and nav test holds a server with its map and nav graph, up to
 # 1.2 GB: as many at once as the memory limit of this shell holds, at most 8.
 # Under CARGO_WRAP the limit is the wrapper's, and so is the thread count.
@@ -183,7 +183,7 @@ for area in "$@"; do
 			with COD_DIR "nav_census" "${bot[@]}" -- "${srv[@]}" --ignored nav_census::
 			with COD_UO_DIR "nav_census (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored nav_census::
 			with COD_UO_DIR "nav memo (UO)" "${bot_uo[@]}" -- \
-				test -p vcod-server --lib -- --ignored nav::memo::
+				test -p vcod-server --features testing --lib -- --ignored nav::memo::
 			;;
 		bots)
 			with COD_DIR "bots" "${bot[@]}" -- "${srv[@]}" --ignored bots::
@@ -199,9 +199,9 @@ for area in "$@"; do
 			check "bot_threads" "${bot[@]}" -- "${srv[@]}" bot_threads::
 			with COD_UO_DIR "bot_threads (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_threads::
 			with COD2_DIR "cod2 bots" "${bot[@]}" -- \
-				test -p vcod-server --lib -- --ignored cod2::bots::
+				test -p vcod-server --features testing --lib -- --ignored cod2::bots::
 			with COD4_DIR "cod4 bots" "${bot[@]}" -- \
-				test -p vcod-server --lib -- --ignored cod4::bots::
+				test -p vcod-server --features testing --lib -- --ignored cod4::bots::
 			;;
 		render)
 			if [[ ${DRY:-} == 1 ]]; then
@@ -217,11 +217,11 @@ for area in "$@"; do
 			;;
 		cod2)
 			with COD2_DIR "cod2_gametype_census" "${base[@]}" -- \
-				test -p vcod-server --lib -- --ignored cod2_gametype_census
+				test -p vcod-server --features testing --lib -- --ignored cod2_gametype_census
 			;;
 		cod4)
 			with COD4_DIR "cod4 hit boxes" "${base[@]}" -- \
-				test -p vcod-server --lib -- --ignored cod4_every_map_poses_both_teams
+				test -p vcod-server --features testing --lib -- --ignored cod4_every_map_poses_both_teams
 			;;
 	esac
 done

@@ -75,7 +75,7 @@ test_lines() {
 		LC_ALL=C sort
 }
 
-bot=(run --release -p vcod-server --example bot_match -- 1 2)
+bot=(run --release -p vcod-server --features testing --example bot_match -- 1 2)
 bot_env=(DIGEST=600 NETDIGEST=600 TICKS=6000 JOBS=2)
 nav=(run --release -p vcod-server --example nav_build)
 [[ -n ${COD_DIR:-} ]] && step bot_cod11 bot_lines COD_DIR="$COD_DIR" "${bot_env[@]}" -- "${bot[@]}"
@@ -87,7 +87,9 @@ nav=(run --release -p vcod-server --example nav_build)
 [[ -n ${COD4_DIR:-} ]] && step nav_cod4 nav_lines COD4_DIR="$COD4_DIR" GAME=cod4 -- "${nav[@]}"
 for toml in crates/*/Cargo.toml; do
 	crate=$(sed -nE '0,/^name *= *"(.*)"/s//\1/p' "$toml")
-	step "tests_$crate" test_lines -- test -p "$crate" --tests -- --list
+	feats=()
+	[[ $crate == vcod-server ]] && feats=(--features testing)
+	step "tests_$crate" test_lines -- test -p "$crate" "${feats[@]}" --tests -- --list
 done
 
 echo "baselines: $out in $((SECONDS - start)) s"

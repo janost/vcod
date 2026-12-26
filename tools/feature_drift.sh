@@ -29,6 +29,8 @@ for edges in normal,build normal,build,dev; do
 		sel=$(nodes "$edges" -p "$p")
 		[[ -n $sel ]] || { echo "feature_drift: cargo tree -p $p printed nothing" >&2; exit 2; }
 		extra=$(comm -23 <(echo "$sel") <(echo "$ws"))
+		# The client turns `testing` on in the workspace's test build, not in `-p`'s.
+		[[ $edges == *dev ]] && extra=$(grep -v "^$p v" <<<"$extra")
 		if [[ -n $extra ]]; then
 			rc=1
 			echo "$p ($edges):"
