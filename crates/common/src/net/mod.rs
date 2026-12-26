@@ -29,6 +29,7 @@ pub mod ps_arrays;
 pub mod server_cache;
 pub use protocol::{CS_FOG_V1, FogParams};
 pub mod snapshot;
+pub mod thread_clock;
 pub mod trajectory;
 pub mod voice;
 pub mod wire;
@@ -131,6 +132,9 @@ pub trait Transport {
     fn server_addr(&self) -> Option<std::net::SocketAddr> {
         None
     }
+    /// Puts every datagram a simulated network still holds on the wire now, so a disconnect is not
+    /// lost with the session.
+    fn drain(&mut self) {}
 }
 
 pub struct UdpTransport {
@@ -154,21 +158,27 @@ impl UdpTransport {
     /// `Sys_IsLANAddress` (CoDMP.exe 0x464be0, CoD2MP_s.exe 0x467100).
     pub fn from_socket(sock: UdpSocket, is_lan: fn(IpAddr) -> bool) -> anyhow::Result<Self> {
         sock.set_nonblocking(true)?;
-        let sim = netsim::NetSimConfig::from_env().map(|cfg| {
+        let lan = sock.peer_addr().ok().is_none_or(|a| is_lan(a.ip()));
+        let mut t = UdpTransport {
+            sock: Some(sock),
+            sim: None,
+            lan,
+        };
+        if let Some(cfg) = netsim::NetSimConfig::from_env() {
             log::info!("VCOD_NETSIM: {cfg:?}");
             let seed = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |d| d.as_nanos() as u64);
-            netsim::NetSim::new(cfg, seed)
-        });
-        // A LAN server gets a packet every frame. A simulated network is
-        // never one.
-        let lan = sim.is_none() && sock.peer_addr().ok().is_none_or(|a| is_lan(a.ip()));
-        Ok(UdpTransport {
-            sock: Some(sock),
-            sim,
-            lan,
-        })
+            t.simulate(netsim::NetSim::new(cfg, seed));
+        }
+        Ok(t)
+    }
+
+    /// Puts the bad network `sim` between the socket and the session. It is never a LAN, whose
+    /// server gets a packet every frame.
+    pub fn simulate(&mut self, sim: netsim::NetSim) {
+        self.sim = Some(sim);
+        self.lan = false;
     }
 
     /// No socket: what a demo plays through, which sends nothing.
@@ -184,16 +194,6 @@ impl UdpTransport {
     fn flush(&mut self, now: Instant) {
         if let (Some(sim), Some(sock)) = (&mut self.sim, &self.sock) {
             while let Some(d) = sim.take_outgoing(now) {
-                let _ = sock.send(&d);
-            }
-        }
-    }
-
-    /// Puts every datagram the simulator still holds on the wire now, so a
-    /// disconnect is not lost with the session.
-    pub fn drain(&mut self) {
-        if let (Some(sim), Some(sock)) = (&mut self.sim, &self.sock) {
-            for d in sim.drain_outgoing() {
                 let _ = sock.send(&d);
             }
         }
@@ -219,7 +219,7 @@ impl Transport for UdpTransport {
         let Some(sim) = &mut self.sim else {
             return recv_waiting(sock, buf).map(|(n, _)| n);
         };
-        let now = Instant::now();
+        let now = thread_clock::now();
         recv_each(sock, buf, |d, _| sim.arrive(now, d));
         let d = sim.take_incoming(now);
         self.flush(now);
@@ -235,9 +235,16 @@ impl Transport for UdpTransport {
             }
             return;
         };
-        let now = Instant::now();
+        let now = thread_clock::now();
         sim.depart(now, data);
         self.flush(now);
+    }
+    fn drain(&mut self) {
+        if let (Some(sim), Some(sock)) = (&mut self.sim, &self.sock) {
+            for d in sim.drain_outgoing() {
+                let _ = sock.send(&d);
+            }
+        }
     }
 }
 
@@ -1004,6 +1011,7 @@ impl<T: Transport> NetClient<T> {
                 let _ = self.transmit(&[]);
             }
         }
+        self.transport.drain();
     }
 
     /// A fresh handshake on the same socket and qport with no `disconnect` sent: to the server a

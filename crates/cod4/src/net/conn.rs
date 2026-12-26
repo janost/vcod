@@ -20,8 +20,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
+use vcod_common::net::lan::is_lan_cod2;
 use vcod_common::net::netchan::{Netchan, NetchanParams, scramble_client_ops};
-use vcod_common::net::{JoinError, Userinfo, recv_waiting};
+use vcod_common::net::thread_clock::{now, sleep};
+use vcod_common::net::{JoinError, Transport, UdpTransport, Userinfo, recv_waiting};
 use vcod_common::text::{atoi, client_command_bytes, latin1, latin1_bytes};
 
 /// Acknowledged reliable commands kept: `MAX_RELIABLE_COMMANDS`, the ring
@@ -161,35 +163,6 @@ impl SendClock {
 /// md5("vcodprobe"), the cd-key hash `getchallenge` carries without a key.
 pub const KEY_HASH: &str = "97c8407fc937bc7c1eddecf36de89e75";
 
-/// The clock a [`Conn`] on this thread waits and times out on: the
-/// wall's, or one a test drives ([`set_thread_clock`]).
-type ThreadClock = (fn() -> Instant, fn(Duration));
-
-thread_local! {
-    static CLOCK: std::cell::Cell<Option<ThreadClock>> = const { std::cell::Cell::new(None) };
-}
-
-/// Puts this thread's connections on `now` and `sleep` instead of the wall clock, so a test joins
-/// in step with its server's clock, whatever the machine's speed.
-pub fn set_thread_clock(now: fn() -> Instant, sleep: fn(Duration)) {
-    CLOCK.with(|c| c.set(Some((now, sleep))));
-}
-
-/// Now on this thread's clock.
-fn now() -> Instant {
-    CLOCK
-        .with(|c| c.get())
-        .map_or_else(Instant::now, |(now, _)| now())
-}
-
-/// Sleeps on this thread's clock.
-fn sleep(d: Duration) {
-    match CLOCK.with(|c| c.get()) {
-        Some((_, sleep)) => sleep(d),
-        None => std::thread::sleep(d),
-    }
-}
-
 /// The join was called off (Esc on the connect screen) through
 /// [`Join::cancel`].
 #[derive(Debug)]
@@ -328,7 +301,7 @@ pub struct Received {
 pub struct Conn {
     /// What the `stats` packets carry ([`Join::stats`]).
     stats: Stats,
-    sock: UdpSocket,
+    pub sock: UdpTransport,
     server: SocketAddr,
     auth: Vec<UdpSocket>,
     tap: Option<Tap>,
@@ -362,8 +335,6 @@ pub struct Conn {
     packet_dup: u32,
     /// `cl_maxpackets`.
     max_packets: i32,
-    /// The server's address passes `Sys_IsLANAddress`: every frame sends.
-    lan: bool,
     /// `clc.lastPacketSentTime`; `None` where retail stores -9999.
     last_sent: Option<Instant>,
     /// The newest server command applied to the gamestate's table.
@@ -425,12 +396,13 @@ impl Conn {
         } else {
             "[::]:0"
         })?;
-        sock.set_nonblocking(true)?;
+        sock.connect(server)
+            .with_context(|| format!("cannot reach {server}"))?;
         for a in &opts.auth {
             a.set_nonblocking(true)?;
         }
         let mut c = Conn {
-            sock,
+            sock: UdpTransport::from_socket(sock, is_lan_cod2)?,
             server,
             auth: opts.auth,
             tap: opts.tap,
@@ -450,7 +422,6 @@ impl Conn {
             cmd_ring: CmdRing::default(),
             packet_dup: PACKET_DUP,
             max_packets: MAX_PACKETS,
-            lan: vcod_common::net::lan::is_lan_cod2(server.ip()),
             last_sent: None,
             applied: 0,
             loading: None,
@@ -662,7 +633,7 @@ impl Conn {
             downloading: self.downloading,
             since_sent: since(self.last_sent),
             since_row: since(row),
-            lan: self.lan,
+            lan: self.sock.is_lan(),
             max_packets: self.max_packets,
         }
         .due()
@@ -814,6 +785,7 @@ impl Conn {
         for _ in 0..3 {
             self.send(&[], None)?;
         }
+        self.sock.drain();
         Ok(())
     }
 
@@ -1253,9 +1225,7 @@ impl Conn {
 
     /// A datagram the socket refuses is a lost one: the timeout ends a dead connection.
     fn send_raw(&mut self, data: &[u8]) -> Result<()> {
-        if let Err(e) = self.sock.send_to(data, self.server) {
-            log::debug!("cod4: send: {e}");
-        }
+        self.sock.send(data);
         self.tap("c2s", self.server, data)
     }
 
@@ -1293,23 +1263,16 @@ impl Conn {
                     self.tap("auth", local, &d)?;
                 }
             }
-            match recv_waiting(&self.sock, buf) {
-                Some((n, peer)) if peer == self.server => {
-                    self.heard = now();
-                    let d = buf[..n].to_vec();
-                    self.tap("s2c", peer, &d)?;
-                    // `CL_ConnectionlessPacket`'s `print` in any state.
-                    if let Some(text) = d.strip_prefix(b"\xff\xff\xff\xffprint\n") {
-                        let text = text.split(|&b| b == 0).next().unwrap_or_default();
-                        self.note(JoinNote::Message(latin1(text)));
-                    }
-                    return Ok(Some(d));
+            if let Some(n) = self.sock.try_recv(buf) {
+                self.heard = now();
+                let d = buf[..n].to_vec();
+                self.tap("s2c", self.server, &d)?;
+                // `CL_ConnectionlessPacket`'s `print` in any state.
+                if let Some(text) = d.strip_prefix(b"\xff\xff\xff\xffprint\n") {
+                    let text = text.split(|&b| b == 0).next().unwrap_or_default();
+                    self.note(JoinNote::Message(latin1(text)));
                 }
-                // Another sender's datagram, which must not hold the loop
-                // past `until`.
-                Some(_) if now() < until => continue,
-                Some(_) => return Ok(None),
-                None => {}
+                return Ok(Some(d));
             }
             let now = now();
             if now >= until {
@@ -1501,6 +1464,7 @@ pub fn apply_configstrings(client: &mut Client, applied: &mut i32, parsed: &Pars
 mod tests {
     use super::*;
     use vcod_common::net::netchan::FRAGMENT_SIZE;
+    use vcod_common::net::netsim::{NetSim, NetSimConfig};
 
     /// Two truncated shorts lose the half.
     #[test]
@@ -1525,13 +1489,14 @@ mod tests {
         }
     }
 
-    /// As [`Conn::join`] leaves one.
-    fn joined(server: SocketAddr) -> Conn {
+    /// As [`Conn::join`] leaves one, and its address.
+    fn joined(server: SocketAddr) -> (Conn, SocketAddr) {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
-        sock.set_nonblocking(true).unwrap();
-        Conn {
+        sock.connect(server).unwrap();
+        let me = sock.local_addr().unwrap();
+        let c = Conn {
             stats: Stats::fresh(),
-            sock,
+            sock: UdpTransport::from_socket(sock, |_| true).unwrap(),
             server,
             auth: Vec::new(),
             tap: None,
@@ -1551,7 +1516,6 @@ mod tests {
             cmd_ring: CmdRing::default(),
             packet_dup: PACKET_DUP,
             max_packets: MAX_PACKETS,
-            lan: true,
             last_sent: None,
             applied: 0,
             loading: None,
@@ -1574,7 +1538,8 @@ mod tests {
             side_downloads: Vec::new(),
             born: Instant::now(),
             heard: Instant::now(),
-        }
+        };
+        (c, me)
     }
 
     fn snap(message_num: i32) -> super::super::parse::Snapshot {
@@ -1595,16 +1560,16 @@ mod tests {
     #[test]
     fn a_joining_poll_keeps_only_the_snapshots_a_delta_reaches() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = joined(server.local_addr().unwrap());
+        let (mut c, _) = joined(server.local_addr().unwrap());
         c.client.snapshots.extend((1..=100).map(snap));
         c.poll_joining(Instant::now()).unwrap();
         assert_eq!(c.client.snapshots.len(), 32);
         assert_eq!(c.client.snapshots[31].message_num, 100);
     }
 
-    fn waiting(c: &Conn) -> usize {
+    fn waiting(c: &mut Conn) -> usize {
         let mut buf = [0u8; 16];
-        std::iter::from_fn(|| c.sock.recv_from(&mut buf).ok()).count()
+        std::iter::from_fn(|| c.sock.try_recv(&mut buf)).count()
     }
 
     /// macOS's loopback can queue a datagram after `send_to` returns.
@@ -1612,26 +1577,20 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
     }
 
-    /// One datagram from another sender ends a wait at its deadline.
+    /// Another sender's datagrams never reach it.
     #[test]
     fn a_flood_cannot_hold_the_receive_loop() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = joined(server.local_addr().unwrap());
-        let me = c.sock.local_addr().unwrap();
-        for _ in 0..50 {
-            server.send_to(b"x", me).unwrap();
+        let (mut c, me) = joined(server.local_addr().unwrap());
+        let other = UdpSocket::bind("127.0.0.1:0").unwrap();
+        for from in [&other, &server] {
+            for _ in 0..50 {
+                from.send_to(b"x", me).unwrap();
+            }
         }
         settle();
         assert!(c.poll_at_most(Instant::now(), 8).unwrap().is_empty());
-        assert_eq!(waiting(&c), 42);
-
-        let other = UdpSocket::bind("127.0.0.1:0").unwrap();
-        for _ in 0..50 {
-            other.send_to(b"x", me).unwrap();
-        }
-        settle();
-        assert!(c.recv(Instant::now()).unwrap().is_none());
-        assert_eq!(waiting(&c), 49);
+        assert_eq!(waiting(&mut c), 42);
     }
 
     /// Retail's `ignoring illegible message`.
@@ -1641,8 +1600,7 @@ mod tests {
         use super::super::parse::{SVC_EOF, SVC_NOP};
         use vcod_common::net::netchan::ServerNetchan;
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = joined(server.local_addr().unwrap());
-        let me = c.sock.local_addr().unwrap();
+        let (mut c, me) = joined(server.local_addr().unwrap());
         let mut chan = ServerNetchan::with_params(1, 0, NetchanParams::COD2);
         let huff = Huffman::new();
         for ops in [&[SVC_NOP, SVC_EOF][..], &[0xc8], &[SVC_EOF]] {
@@ -1659,7 +1617,7 @@ mod tests {
     #[test]
     fn a_userinfo_change_goes_out_once() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = joined(server.local_addr().unwrap());
+        let (mut c, _) = joined(server.local_addr().unwrap());
         let mut info = Userinfo {
             name: "J\u{f6}rg\u{92}s \"a\\b;\"\n".into(),
             rate: "5000".into(),
@@ -1686,9 +1644,8 @@ mod tests {
         use super::super::parse::{SVC_EOF, SVC_SERVERCOMMAND};
         use vcod_common::net::netchan::ServerNetchan;
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = joined(server.local_addr().unwrap());
+        let (mut c, me) = joined(server.local_addr().unwrap());
         c.command("say hi");
-        let me = c.sock.local_addr().unwrap();
         let mut chan = ServerNetchan::with_params(1, 0, NetchanParams::COD2);
         let huff = Huffman::new();
         let mut send = |rack: i32, ops: &[u8]| {
@@ -1725,12 +1682,11 @@ mod tests {
         use std::collections::BTreeMap;
         use vcod_common::net::netchan::ServerNetchan;
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = joined(server.local_addr().unwrap());
+        let (mut c, me) = joined(server.local_addr().unwrap());
         let mut table = vec![String::new(); MAX_CONFIGSTRINGS as usize];
         table[1] = "\\sv_serverid\\16".into();
         c.client.gamestate = Some(Gamestate::from_table(0, &table, &BTreeMap::new(), 0, 0));
         c.command("say hi");
-        let me = c.sock.local_addr().unwrap();
         let mut chan = ServerNetchan::with_params(1, 0, NetchanParams::COD2);
         let huff = Huffman::new();
         for ack in [i32::MIN, i32::MAX] {
@@ -1752,13 +1708,12 @@ mod tests {
         use std::collections::BTreeMap;
         use vcod_common::net::netchan::ServerNetchan;
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = joined(server.local_addr().unwrap());
+        let (mut c, me) = joined(server.local_addr().unwrap());
         let mut table = vec![String::new(); MAX_CONFIGSTRINGS as usize];
         table[1] = "\\sv_serverid\\16".into();
         c.client.gamestate = Some(Gamestate::from_table(0, &table, &BTreeMap::new(), 0, 0));
         c.command("say hi");
         c.command("say there");
-        let me = c.sock.local_addr().unwrap();
         let mut chan = ServerNetchan::with_params(1, 0, NetchanParams::COD2);
         let huff = Huffman::new();
         for p in chan.transmit_block(-1000, &huff.compress(&[SVC_EOF])) {
@@ -1774,7 +1729,7 @@ mod tests {
     #[test]
     fn acknowledged_commands_are_dropped_past_the_ring() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = joined(server.local_addr().unwrap());
+        let (mut c, _) = joined(server.local_addr().unwrap());
         for i in 1..=100_000 {
             assert_eq!(c.command(format!("c{i}")), i);
             c.commands_acked = i as i32 - 3;
@@ -1823,11 +1778,12 @@ mod tests {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         let mut c = moving(&server, Dialect::V17);
         let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        c.sock = std::os::fd::OwnedFd::from(tcp).into();
-        c.sock.set_nonblocking(true).unwrap();
-        let e = c.sock.recv_from(&mut [0]).unwrap_err();
+        let sock = UdpSocket::from(std::os::fd::OwnedFd::from(tcp));
+        sock.set_nonblocking(true).unwrap();
+        let e = sock.recv_from(&mut [0]).unwrap_err();
         assert_ne!(e.kind(), std::io::ErrorKind::WouldBlock);
-        assert!(c.sock.send_to(b"x", c.server).is_err());
+        assert!(sock.send(b"x").is_err());
+        c.sock = UdpTransport::from_socket(sock, |_| true).unwrap();
         c.send(&[], None).expect("a send error is a lost packet");
         let got = c.poll(Instant::now()).expect("a receive error is silence");
         assert!(got.is_empty());
@@ -1838,7 +1794,7 @@ mod tests {
     fn moving(server: &UdpSocket, dialect: Dialect) -> Conn {
         use super::super::parse::{Gamestate, MAX_CONFIGSTRINGS};
         use std::collections::BTreeMap;
-        let mut c = joined(server.local_addr().unwrap());
+        let (mut c, _) = joined(server.local_addr().unwrap());
         c.client = Client::with_dialect(dialect);
         let mut table = vec![String::new(); MAX_CONFIGSTRINGS as usize];
         table[1] = "\\sv_serverid\\16".into();
@@ -2038,12 +1994,9 @@ mod tests {
         c.set_max_packets(1000);
         assert_eq!(c.max_packets, 100);
         c.set_max_packets(30);
-        c.lan = false;
         assert!(c.ready_to_send(), "no packet yet");
         c.send(&[], None).unwrap();
-        assert!(!c.ready_to_send(), "33 ms off the LAN");
-        c.lan = true;
-        assert!(c.ready_to_send(), "every frame on it");
+        assert!(c.ready_to_send(), "every frame on a LAN");
         c.connectionless(b"loadingnewmap\nmp_crash\nwar").unwrap();
         assert_eq!(c.state(), ConnState::Connected);
         assert!(!c.ready_to_send(), "a second while loading");
@@ -2056,11 +2009,12 @@ mod tests {
         assert!(!c.ready_to_send(), "50 ms while downloading");
         c.last_sent = Some(now() - Duration::from_millis(50));
         assert!(c.ready_to_send());
-        // A gamestate clears the rows.
+        // Off the LAN, where a gamestate clears the rows.
         c.set_downloading(false);
         c.state = ConnState::Active;
-        c.lan = false;
+        c.sock.simulate(NetSim::new(NetSimConfig::default(), 1));
         c.send(&[], None).unwrap();
+        assert!(!c.ready_to_send(), "33 ms off it");
         c.cmd_ring = CmdRing::default();
         assert!(c.ready_to_send());
     }
@@ -2282,7 +2236,7 @@ mod tests {
         use super::super::parse::{Gamestate, MAX_CONFIGSTRINGS};
         use std::collections::BTreeMap;
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = joined(server.local_addr().unwrap());
+        let (mut c, _) = joined(server.local_addr().unwrap());
         c.client = Client::with_dialect(Dialect::X21);
         let table = vec![String::new(); MAX_CONFIGSTRINGS as usize];
         let mut gs = Gamestate::from_table(5, &table, &BTreeMap::new(), 0, 0);
