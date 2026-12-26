@@ -458,10 +458,7 @@ fn eval_mod(a: Value, b: Value) -> Result<Value, ErrorKind> {
             }
             Ok(Value::Int(x.wrapping_rem(y)))
         }
-        (a, b) => match (to_f32(a), to_f32(b)) {
-            (Some(x), Some(y)) => Ok(Value::Float(x % y)),
-            _ => Err(unmatching(a, b)),
-        },
+        _ => Err(unmatching(a, b)),
     }
 }
 

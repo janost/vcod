@@ -108,6 +108,9 @@
 101: value undefined, goes on
 102: value undefined, goes on
 103: value undefined, goes on
+104: value undefined, goes on
+105: value undefined, goes on
+106: value undefined, goes on
 
 ## UO developer 0
 19: value undefined, value 2, goes on
@@ -303,6 +306,9 @@
 101: error: array index -8290305 out of range
 102: error: float is not a string index
 103: error: float is not a vector index
+104: error: pair has unmatching types 'float' and 'int'
+105: error: pair has unmatching types 'int' and 'float'
+106: error: pair has unmatching types 'string' and 'int'
 
 ## UO developer 1
 19: error: ++ must be applied to an int (applied to undefined)
@@ -349,6 +355,9 @@
 85: error: cannot cast string to bool
 97: value 1, goes on
 98: value 1, goes on
+104: error: pair '1.5' and '2' has unmatching types 'float' and 'int'
+105: error: pair '7' and '1.5' has unmatching types 'int' and 'float'
+106: error: pair '2' and '2' has unmatching types 'string' and 'int'
 
 ## CoD4 developer 1
 19: error: ++ must be applied to an int (applied to undefined)
@@ -394,6 +403,9 @@
 98: value 1, goes on
 99: value 1, goes on
 100: value 1, goes on
+104: error: pair '1.5' and '2' has unmatching types 'float' and 'int'
+105: error: pair '7' and '1.5' has unmatching types 'int' and 'float'
+106: error: pair '2' and '2' has unmatching types 'string' and 'int'
 
 ## 1.5 developer 1
 1: error: undefined is not a function pointer

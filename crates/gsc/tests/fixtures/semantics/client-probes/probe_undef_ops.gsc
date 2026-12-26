@@ -29,6 +29,9 @@ run()
 {
 	level.num = 1;
 	level.flt = 1.5;
+	// CoD2 and CoD4 fold a pair of constants, and refuse it, at the compile.
+	level.none = 0;
+	level.fnone = 0.0;
 	level.str = "2";
 	level.zero = "0";
 	level.word = "abc";
@@ -40,7 +43,7 @@ run()
 	if (last < 1)
 	{
 		first = 1;
-		last = 103;
+		last = 106;
 	}
 	// CoD2 and CoD4 end on an error in the load's own frames.
 	wait 1;
@@ -513,6 +516,15 @@ one(n)
 	case 103:
 		v = (1, 2, 3);
 		show(v[1.5]);
+		break;
+	case 104:
+		show(level.flt % 2);
+		break;
+	case 105:
+		show(7 % level.flt);
+		break;
+	case 106:
+		show(level.str % 2);
 		break;
 	}
 	logPrint("PROBE goes on\n");
