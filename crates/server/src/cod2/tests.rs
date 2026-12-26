@@ -301,6 +301,30 @@ fn a_primed_cod2_clients_first_cmd_is_its_last_thought() {
     let pkt = moves_packet(&mut cl, &sv, good_ack, rel_ack, &[t0 - FRAME_MS, t0]);
     sv.handle_packet(addr(), &pkt, later);
     assert_eq!(last(&sv), t0);
+
+    // A message forged under the new level's id before its gamestate went out proves nothing.
+    let c = sv.core.clients[0].as_mut().unwrap();
+    (c.state, c.link.read_under) = (State::Connected, None);
+    let pkt = cl.build_packets(&[]).unwrap().concat();
+    sv.handle_packet(addr(), &pkt, later);
+    let c = sv.core.clients[0].as_mut().unwrap();
+    assert_eq!(c.link.read_under, None, "with no gamestate");
+
+    // A `fast_restart` whose new id he has not read lets him in too.
+    c.state = State::Primed;
+    let pkt = cl.build_packets(&[]).unwrap().concat();
+    sv.handle_packet(addr(), &pkt, later);
+    let c = sv.core.clients[0].as_mut().unwrap();
+    c.state = State::Primed;
+    assert!(
+        c.link
+            .reads_under(sv.game.server_id as u8, sv.core.sv_time_ms)
+    );
+    sv.game.server_id = crate::engine::conn::restart_server_id(sv.game.server_id);
+    let pkt = cl.build_packets(&[]).unwrap().concat();
+    sv.handle_packet(addr(), &pkt, later);
+    let c = sv.core.clients[0].as_ref().unwrap();
+    assert_eq!(c.state, State::Active, "under the id before a restart");
 }
 
 /// Twice the 128-slot ring: the netchan does not take it either.
