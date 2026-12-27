@@ -568,9 +568,16 @@ through `0x40bdf0`. The held-key tests read 1.5's `0x8bbcf0` and
 `0x8bbb70`, UO's `0x8ce090` and `0x8cdf10`. The stance part of the cmd is
 1.1's, mask for mask (1.5 `0x40b9a0`, UO `0x40bf40`). UO's
 `CL_CmdButtons` also ORs `wbuttons` 0x40 while the prone record is active
-or was pressed this frame (`0x40c851`..`0x40c867`). INFERRED: the
-`upmove` part and the order of the two in UO's cmd builder were not read;
-the held case reads the same either way.
+or was pressed this frame (`0x40c851`..`0x40c867`). INFERRED: the order of the
+two in UO's cmd builder was not read; the held case reads the same either way.
+
+VERIFIED (the instructions), the `upmove` part: 1.5's is 1.1's
+(`0x40baa0`..`0x40bb25`, the second record `0x8bbb78`, the jump `0x8bbb48`,
+`pm_type` `0x148bbc4`), the 127 of both scales too. UO's (`0x40c056`..`0x40c0f0`,
+`0x8cdf18`, `0x8cdee8`) also takes the second record in a vehicle seat
+(coduo-vehicles.md 2). So a crouched free spectator rises on the first press of
+`+gostand` or `+moveup`; from prone `+moveup` only crouches, 127 and -127 add to
+0, and the second press lifts him. vcod: `play::input::Held::lifts`.
 
 CoD2 1.3 and CoD4 1.7 keep the same handlers (`cod2-protocol.md` 4,
 `cod4-pmove.md` 8).
