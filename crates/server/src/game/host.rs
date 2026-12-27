@@ -1116,7 +1116,7 @@ pub type ModelClip = (std::sync::Arc<[ModelTri]>, std::sync::Arc<[ModelSurf]>);
 pub struct ModelCaches {
     pub collision: HashMap<String, Option<ModelClip>>,
     pub bounds: HashMap<String, Option<Bounds>>,
-    pub rigs: HashMap<String, Option<Rc<crate::game::vehicle::seat::Rig>>>,
+    pub rigs: HashMap<String, Option<std::sync::Arc<crate::game::vehicle::seat::Rig>>>,
     /// The flagged reads behind each `collision` and `bounds` entry.
     pub reads: ModelReads,
     /// Those of the entries no level used since the flags were cleared.
@@ -1877,7 +1877,7 @@ impl GameHost {
             if !self.model_stands(id) {
                 continue;
             }
-            let Some((tris, surfs)) = self.xmodel_tris(name) else {
+            let Some(clip) = self.xmodel_tris(name) else {
                 continue;
             };
             let bounds = self
@@ -1887,8 +1887,7 @@ impl GameHost {
                 id,
                 origin: vec(self.get_field(cx, id, origin)),
                 axis: vcod_common::props::rotation(vec(self.get_field(cx, id, angles))),
-                tris,
-                surfs,
+                mesh: crate::game::combat::ModelMesh::Bind(clip),
                 owner: None,
                 takes_damage: self.script_takedamage.contains(&id),
                 body: self

@@ -131,7 +131,7 @@ pub struct Jolt {
 }
 
 /// One live vehicle: the pool slot's record.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Vehicle {
     /// The pool slot, also `s.attackerEntityNum`.
     pub slot: usize,
@@ -208,9 +208,9 @@ pub struct Vehicle {
     /// `setTakeDamage`; `G_Damage` and `G_RadiusDamage` skip a vehicle
     /// without it (coduo-vehicles.md 13).
     pub takedamage: bool,
-    /// Its posed collision as the last trace met it
+    /// Its collision under the hull controls the last trace found
     /// ([`seat::hull_collision`]).
-    pub hull: Option<seat::HullCollision>,
+    pub hull: Option<std::sync::Arc<seat::HullCollision>>,
 }
 
 /// The level's vehicles: the files, the pool and each live vehicle.
@@ -252,7 +252,7 @@ pub struct Vehicles {
     pub overheated_gunners: Vec<usize>,
     /// Each vehicle model's skeleton and collision, for its tags and the
     /// locational trace.
-    pub rigs: HashMap<String, Option<std::rc::Rc<seat::Rig>>>,
+    pub rigs: HashMap<String, Option<std::sync::Arc<seat::Rig>>>,
     /// Stuck kills landed since the level loaded, for the bot gates.
     pub stuck_kills: u32,
     /// Each step's record as its think's drive left it, while a test
@@ -683,9 +683,6 @@ pub fn placed_models(host: &mut GameHost, cx: &mut Cx) -> Vec<crate::game::comba
         let Some((origin, rot, hull)) = seat::hull_collision(host, cx, id) else {
             continue;
         };
-        if hull.tris.is_empty() {
-            continue;
-        }
         let v = &host.vehicles.live[&id];
         let (owner, takes_damage) = (v.seats[1].map(|s| s as u32), v.takedamage);
         let model = seat::model_name(host, cx, id);
@@ -696,8 +693,7 @@ pub fn placed_models(host: &mut GameHost, cx: &mut Cx) -> Vec<crate::game::comba
             id,
             origin,
             axis: glam::Mat3::from_quat(rot),
-            tris: hull.tris,
-            surfs: hull.surfs,
+            mesh: crate::game::combat::ModelMesh::Hull(hull),
             owner,
             takes_damage,
             body: false,
@@ -1496,7 +1492,7 @@ mod tests {
     fn a_freed_record_drops_its_hull() {
         let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);
         let mut v = Vehicle::for_test(0);
-        v.hull = Some(seat::HullCollision::for_test());
+        v.hull = Some(std::sync::Arc::new(seat::HullCollision::for_test()));
         host.vehicles.live.insert(TANK, v);
         assert!(free_record(&mut host, TANK).unwrap().hull.is_none());
     }

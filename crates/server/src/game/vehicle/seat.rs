@@ -10,8 +10,7 @@ use super::info::{KIND_FOUR_WHEEL, KIND_TANK};
 use super::{MAX_SEATS, Vehicle};
 use crate::game::host::{ENTITYNUM_NONE, GameHost};
 use glam::{Quat, Vec3};
-use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use vcod_common::collision::{ModelSurf, ModelTri};
 use vcod_common::skeleton::{PoseBuffer, Skeleton};
 use vcod_gsc::{Cx, EntId, Host, Value};
@@ -102,7 +101,7 @@ pub struct Rig {
 
 /// A vehicle posed as its wire fields have it this frame, for its tags.
 pub struct Posed {
-    rig: Rc<Rig>,
+    rig: Arc<Rig>,
     worlds: Vec<(Vec3, Quat)>,
     pub origin: Vec3,
     pub rot: Quat,
@@ -156,7 +155,7 @@ pub(super) fn model_name(host: &mut GameHost, cx: &mut Cx, id: EntId) -> String 
 }
 
 /// The vehicle's rig, loaded once per model.
-fn rig(host: &mut GameHost, model: &str) -> Option<Rc<Rig>> {
+fn rig(host: &mut GameHost, model: &str) -> Option<Arc<Rig>> {
     if let Some(s) = host.vehicles.rigs.get(model) {
         return s.clone();
     }
@@ -167,7 +166,7 @@ fn rig(host: &mut GameHost, model: &str) -> Option<Rc<Rig>> {
             .map_err(|e| log::warn!("vehicle model {name}: {e}"))
             .ok()
             .map(|m| {
-                Rc::new(Rig {
+                Arc::new(Rig {
                     skel: Skeleton::build(&[&m]),
                     model: m,
                 })
@@ -221,7 +220,7 @@ fn controls(
 }
 
 fn pose_rig(
-    rig: Rc<Rig>,
+    rig: Arc<Rig>,
     pose_now: &vcod_common::vehiclepose::VehiclePose,
     origin: Vec3,
     rot: Quat,
@@ -238,43 +237,51 @@ fn pose_rig(
     }
 }
 
-/// A vehicle's collision in its own frame ([`Posed::collision`]).
-#[derive(Clone, Debug)]
-pub struct HullTris {
-    pub tris: Arc<[ModelTri]>,
-    pub surfs: Arc<[ModelSurf]>,
-}
-
-/// [`HullTris`] and the model and hull controls they were posed for.
-#[derive(Clone, Debug)]
+/// A vehicle's collision in its own frame ([`Posed::collision`]) for one set of hull controls,
+/// posed by the first trace that reaches it. Most miss every hull.
 pub struct HullCollision {
     model: String,
     key: [u32; 16],
-    hull: HullTris,
+    rig: Arc<Rig>,
+    pose: vcod_common::vehiclepose::VehiclePose,
+    posed: OnceLock<(Vec<ModelTri>, Vec<ModelSurf>)>,
+}
+
+impl HullCollision {
+    pub fn posed(&self) -> (&[ModelTri], &[ModelSurf]) {
+        let (tris, surfs) = self.posed.get_or_init(|| {
+            // The triangles are the hull's own frame's, wherever it stands.
+            pose_rig(self.rig.clone(), &self.pose, Vec3::ZERO, Quat::IDENTITY).collision()
+        });
+        (tris, surfs)
+    }
 }
 
 #[cfg(test)]
 impl HullCollision {
     pub fn for_test() -> HullCollision {
+        let model = vcod_common::model::Model::rig("vehicle", Vec::new());
         HullCollision {
             model: String::new(),
             key: [0; 16],
-            hull: HullTris {
-                tris: Vec::new().into(),
-                surfs: Vec::new().into(),
-            },
+            rig: Arc::new(Rig {
+                skel: Skeleton::build(&[&model]),
+                model,
+            }),
+            pose: Default::default(),
+            posed: OnceLock::new(),
         }
     }
 }
 
-/// [`posed`]'s collision in the vehicle's own frame, with its origin and rotation: posed again only
+/// [`posed`]'s collision in the vehicle's own frame, with its origin and rotation: a new one only
 /// when the model or the hull's controls changed, as every round and blast victim asks for every
 /// vehicle.
 pub fn hull_collision(
     host: &mut GameHost,
     cx: &mut Cx,
     id: EntId,
-) -> Option<(Vec3, Quat, HullTris)> {
+) -> Option<(Vec3, Quat, Arc<HullCollision>)> {
     let model = model_name(host, cx, id);
     let rig = rig(host, &model)?;
     let (pose_now, origin, rot) = controls(host, id, false)?;
@@ -284,18 +291,16 @@ pub fn hull_collision(
         && h.key == key
         && h.model == model
     {
-        return Some((origin, rot, h.hull.clone()));
+        return Some((origin, rot, h.clone()));
     }
-    let (tris, surfs) = pose_rig(rig, &pose_now, origin, rot).collision();
-    let hull = HullTris {
-        tris: tris.into(),
-        surfs: surfs.into(),
-    };
-    v.hull = Some(HullCollision {
+    let hull = Arc::new(HullCollision {
         model,
         key,
-        hull: hull.clone(),
+        rig,
+        pose: pose_now,
+        posed: OnceLock::new(),
     });
+    v.hull = Some(hull.clone());
     Some((origin, rot, hull))
 }
 
@@ -739,7 +744,7 @@ mod tests {
     /// 100, and client entities in `slots`.
     fn rig(info: VehicleInfo, slots: &[usize]) -> (Vm, GameHost, EntId) {
         let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);
-        host.vehicles.infos.list.push(Rc::new(info));
+        host.vehicles.infos.list.push(std::rc::Rc::new(info));
         let mut vm = Vm::new();
         let id = vm.with_cx(|cx| {
             for &s in slots {
@@ -832,7 +837,7 @@ mod tests {
                 unlink_player(host, cx, 3, true, [0.0; 3], PLAYER_BOX)
             };
             let open = || {
-                Some(Rc::new(crate::world::World {
+                Some(std::rc::Rc::new(crate::world::World {
                     collision: vcod_common::collision::test_world(&[]),
                     vis: vcod_common::mapworld::Visibility::none(),
                     spawn: ([0.0; 3], 0.0),

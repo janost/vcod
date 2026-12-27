@@ -55,7 +55,7 @@ impl VehicleFields {
 }
 
 /// One frame's control angles (pitch, yaw, roll in degrees) and clocks.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct VehiclePose {
     pub body: [f32; 3],
     pub turret: [f32; 3],

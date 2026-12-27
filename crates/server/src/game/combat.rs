@@ -2028,11 +2028,7 @@ pub struct PlacedModel {
     pub id: EntId,
     pub origin: Vec3,
     pub axis: glam::Mat3,
-    pub tris: std::sync::Arc<[vcod_common::collision::ModelTri]>,
-    /// The collision surfaces over `tris`, a vehicle's as posed or a script
-    /// model's at its bind, each culled by its bounds in its bone's frame
-    /// (combat doc 2.7.1); empty clips `tris` whole.
-    pub surfs: std::sync::Arc<[vcod_common::collision::ModelSurf]>,
+    pub mesh: ModelMesh,
     /// `r.ownerNum`, `None` for `ENTITYNUM_NONE`: a driven vehicle's
     /// driver, which a trace's pass rule reads.
     pub owner: Option<u32>,
@@ -2049,6 +2045,28 @@ pub struct PlacedModel {
     pub bounds: Option<(Vec3, Vec3)>,
 }
 
+/// A [`PlacedModel`]'s triangles in its own frame and the collision surfaces over them, each
+/// culled by its bounds in its bone's frame (combat doc 2.7.1). Without surfaces every triangle clips.
+#[derive(Clone)]
+pub enum ModelMesh {
+    /// A script model's, at its bind.
+    Bind(crate::game::host::ModelClip),
+    /// A UO vehicle's, posed by the first segment that enters the model's bounds.
+    Hull(std::sync::Arc<crate::game::vehicle::seat::HullCollision>),
+}
+
+impl ModelMesh {
+    /// Whether both are one list, not merely equal ones.
+    pub fn same(&self, other: &ModelMesh) -> bool {
+        use std::sync::Arc;
+        match (self, other) {
+            (Self::Bind(a), Self::Bind(b)) => Arc::ptr_eq(&a.0, &b.0) && Arc::ptr_eq(&a.1, &b.1),
+            (Self::Hull(a), Self::Hull(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
 impl PlacedModel {
     /// The segment's first hit on this model closer than `best`: fraction,
     /// world normal and the surface's flags.
@@ -2061,11 +2079,13 @@ impl PlacedModel {
         }
         let local = |p: Vec3| self.axis.transpose() * (p - self.origin);
         let (s, e) = (local(start), local(end));
-        match self.surfs.is_empty() {
-            true => vcod_common::collision::clip_model_tris(s, e, &self.tris, mask, best),
-            false => {
-                vcod_common::collision::clip_model_surfs(s, e, &self.tris, &self.surfs, mask, best)
-            }
+        let (tris, surfs) = match &self.mesh {
+            ModelMesh::Bind((tris, surfs)) => (&tris[..], &surfs[..]),
+            ModelMesh::Hull(hull) => hull.posed(),
+        };
+        match surfs.is_empty() {
+            true => vcod_common::collision::clip_model_tris(s, e, tris, mask, best),
+            false => vcod_common::collision::clip_model_surfs(s, e, tris, surfs, mask, best),
         }
         .map(|(f, n, flags)| (f, self.axis * n, flags))
     }
@@ -3369,8 +3389,10 @@ mod tests {
             id: EntId(300, 0),
             origin: Vec3::new(100.0, 0.0, 40.0),
             axis: glam::Mat3::IDENTITY,
-            tris: std::sync::Arc::from(vec![face([p, r, q]), face([p, t, r])]),
-            surfs: Default::default(),
+            mesh: ModelMesh::Bind((
+                std::sync::Arc::from(vec![face([p, r, q]), face([p, t, r])]),
+                Default::default(),
+            )),
             owner: None,
             takes_damage: true,
             body: false,
@@ -3454,8 +3476,10 @@ mod tests {
             id: EntId(70, 0),
             origin: Vec3::new(x, 0.0, 40.0),
             axis: glam::Mat3::IDENTITY,
-            tris: std::sync::Arc::from(vec![face([p, r, q]), face([p, t, r])]),
-            surfs: Default::default(),
+            mesh: ModelMesh::Bind((
+                std::sync::Arc::from(vec![face([p, r, q]), face([p, t, r])]),
+                Default::default(),
+            )),
             owner: None,
             takes_damage: false,
             body: false,
@@ -3911,8 +3935,10 @@ mod tests {
             id: EntId(170, 0),
             origin: Vec3::new(30.0, 0.0, muzzle.z),
             axis: glam::Mat3::IDENTITY,
-            tris: std::sync::Arc::from(vec![face([p, r, q]), face([p, t, r])]),
-            surfs: Default::default(),
+            mesh: ModelMesh::Bind((
+                std::sync::Arc::from(vec![face([p, r, q]), face([p, t, r])]),
+                Default::default(),
+            )),
             owner: None,
             takes_damage,
             body: false,
@@ -4196,8 +4222,10 @@ mod tests {
             id: EntId(200, 0),
             origin: Vec3::new(24.0, 0.0, 0.0),
             axis: glam::Mat3::IDENTITY,
-            tris: std::sync::Arc::from(vec![face([a, b, c]), face([a, c, d])]),
-            surfs: Default::default(),
+            mesh: ModelMesh::Bind((
+                std::sync::Arc::from(vec![face([a, b, c]), face([a, c, d])]),
+                Default::default(),
+            )),
             owner: None,
             takes_damage: false,
             body: false,
