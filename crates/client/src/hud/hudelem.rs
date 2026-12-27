@@ -26,6 +26,8 @@ pub struct Virtual {
     /// The window's width in px, what a full-width element stretches over.
     pub w: f32,
     spread: f32,
+    /// What every quad's and text's alpha is multiplied by.
+    alpha: f32,
 }
 
 /// Which window edge a HUD element keeps to on a window wider than 4:3.
@@ -80,6 +82,7 @@ impl Virtual {
             y0: (h - 480.0 * scale) / 2.0,
             w,
             spread: x0.max(0.0),
+            alpha: 1.0,
         }
     }
 
@@ -119,6 +122,18 @@ impl Virtual {
 
     pub fn right(self) -> Virtual {
         self.at(Anchor::Right)
+    }
+
+    /// The same grid, what it draws at `alpha` of its own.
+    pub fn faded(self, alpha: f32) -> Virtual {
+        Virtual {
+            alpha: self.alpha * alpha,
+            ..self
+        }
+    }
+
+    pub(super) fn tint(&self, [r, g, b, a]: [f32; 4]) -> [f32; 4] {
+        [r, g, b, a * self.alpha]
     }
 
     /// The window's size in px.
@@ -162,7 +177,7 @@ impl Virtual {
         HudQuad {
             verts: [[left, top], [right, top], [right, bottom], [left, bottom]],
             uvs: HudQuad::UNIT_UVS,
-            rgba,
+            rgba: self.tint(rgba),
             texture: texture.to_string(),
         }
     }
@@ -190,7 +205,7 @@ impl Virtual {
                 self.point(x, y + h),
             ],
             uvs,
-            rgba,
+            rgba: self.tint(rgba),
             texture: texture.to_string(),
         }
     }
@@ -211,7 +226,7 @@ impl Virtual {
         HudQuad {
             verts,
             uvs: HudQuad::UNIT_UVS,
-            rgba,
+            rgba: self.tint(rgba),
             texture: texture.to_string(),
         }
     }
@@ -274,6 +289,7 @@ impl<'a> TextFont<'a> {
             Some(cell) => {
                 let [px, py] = v.point(at.0, at.1);
                 let (scale, cell) = (self.px_scale(v), cell * v.scale);
+                let color = v.tint(color);
                 font::layout_fixed_styled(
                     self.font, s, px, py, scale, cell, color, style, v.scale, out,
                 );
@@ -296,6 +312,7 @@ pub fn text(
     out: &mut Vec<HudQuad>,
 ) {
     let [px, py] = v.point(x, y);
+    let color = v.tint(color);
     font::layout_styled(fnt, s, px, py, px_scale, color, style, v.scale, out);
 }
 

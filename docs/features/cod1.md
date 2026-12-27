@@ -141,6 +141,7 @@ HUD and menus:
   spread, health, ammo, stance, compass with objectives and teammates,
   retail's pick-up and swap hints, hit direction with the red flash,
   chat, announcements, the "You killed" centre print.
+- `cg_hudAlpha` dims the pieces retail's dims (cod11-hud-protocol.md 9.17).
 - The gametype script's HUD elements (S&D clock, bomb icons, progress
   bar) in retail's fonts. Head icons over players, the talk balloon on a
   teammate typing or in a menu, the disconnected icon, the killcam marker

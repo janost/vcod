@@ -577,6 +577,8 @@ const MENU_CVARS: &[(&str, &str)] = &[
     ("m_filter", "0"),
     ("cg_drawCrosshair", "1"),
     ("cg_drawStatus", "1"),
+    // cgame 0x30074ae0
+    ("cg_hudAlpha", "1.0"),
     // Retail reads neither.
     ("cg_drawCompass", "1"),
     ("cg_drawTeamOverlay", "2"),
