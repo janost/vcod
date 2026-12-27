@@ -309,10 +309,17 @@ impl App {
             if self.eat_stray_key() {
                 return;
             }
+            let notch = |app: &mut App, on| {
+                if let Mode::Online { input, .. } = &mut app.mode {
+                    input.notch = on;
+                }
+            };
+            notch(self, true);
             for _ in 0..scroll.abs() as i32 {
                 self.bound_key(event_loop, key, true);
                 self.bound_key(event_loop, key, false);
             }
+            notch(self, false);
         }
     }
 }

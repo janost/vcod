@@ -798,6 +798,13 @@ impl GoStand {
 #[derive(Default)]
 pub struct PlayInput {
     down: HashSet<Action>,
+    /// The keys pressed since the last cmd, and whether one pressed the jump: a key let go again
+    /// still counts for the next cmd (`wasPressed`, CoDMP.exe 0x40b600).
+    fresh: HashSet<Action>,
+    fresh_jump: bool,
+    /// Set while a wheel notch runs its bind. Retail gives its press and its release one time
+    /// (0x466be0): long enough for a button, too short for a move or a jump.
+    pub notch: bool,
     /// `cl_stance`: only the binds, the respawn reset, the forced-stance events and the server's `v
     /// cl_stance` write it, never the playerstate (cod11-console.md 9). A held `+prone` or
     /// `+movedown` overrides it in the cmd.
@@ -854,6 +861,11 @@ impl PlayInput {
             self.jump_by.remove(&action);
         }
         if pressed && !was_down {
+            use Action::{Attack, LeanLeft, LeanRight, Melee, Reload, Use};
+            if !self.notch || matches!(action, Attack | Melee | Use | Reload | LeanLeft | LeanRight)
+            {
+                self.fresh.insert(action);
+            }
             self.on_press(action);
         }
     }
@@ -873,6 +885,7 @@ impl PlayInput {
             StancePress::Set(s) => self.wanted_stance = s,
             StancePress::Jump => {
                 self.jump_by.insert(action);
+                self.fresh_jump |= !self.notch;
             }
             StancePress::Nothing => {}
         }
@@ -895,6 +908,8 @@ impl PlayInput {
     pub fn release_all(&mut self) {
         self.down.clear();
         self.jump_by.clear();
+        self.fresh.clear();
+        self.fresh_jump = false;
     }
 
     /// Turns the view by `[pitch, yaw]` degrees ([`MouseLook::degrees`]),
@@ -1112,11 +1127,14 @@ impl PlayInput {
         let key_stance = held_stance(&self.down);
         self.sync(held);
         let weapon = self.selected;
+        // `CL_KeyMove` reads the sight, the sprint and a held stance off the key alone.
+        let on = &self.down | &std::mem::take(&mut self.fresh);
+        let jump = std::mem::take(&mut self.fresh_jump) || !self.jump_by.is_empty();
 
         // `CL_KeyMove` (CoDMP.exe 0x40ae90): the jump's 127 and a stance's -127 add
         // (0x40afc2..0x40b010).
         let mut wbuttons = 0u8;
-        let mut up = if self.jump_by.is_empty() { 0 } else { 127 };
+        let mut up = if jump { 127 } else { 0 };
         if key_stance.is_some() {
             wbuttons |= msg::WBUTTON_STANCE_HELD;
         }
@@ -1132,17 +1150,16 @@ impl PlayInput {
             Stance::Stand => {}
         }
         // The record both keys press whatever the stance (0x87a148, 0x40afa9).
-        if held.lifts && (self.down.contains(&Action::Jump) || self.down.contains(&Action::MoveUp))
-        {
+        if held.lifts && (on.contains(&Action::Jump) || on.contains(&Action::MoveUp)) {
             up = i8::saturating_add(up, 127);
         }
-        if self.down.contains(&Action::LeanLeft) {
+        if on.contains(&Action::LeanLeft) {
             wbuttons |= msg::WBUTTON_LEAN_LEFT;
         }
-        if self.down.contains(&Action::LeanRight) {
+        if on.contains(&Action::LeanRight) {
             wbuttons |= msg::WBUTTON_LEAN_RIGHT;
         }
-        if self.down.contains(&Action::Reload) {
+        if on.contains(&Action::Reload) {
             wbuttons |= msg::WBUTTON_RELOAD;
         }
         if self.shellshock {
@@ -1153,16 +1170,16 @@ impl PlayInput {
         }
 
         let mut buttons = 0u8;
-        if self.down.contains(&Action::Attack) {
+        if on.contains(&Action::Attack) {
             buttons |= msg::BUTTON_ATTACK;
         }
         if self.cl_run.0 == self.down.contains(&Action::Ads) as i32 {
             buttons |= msg::BUTTON_ADS;
         }
-        if self.down.contains(&Action::Melee) {
+        if on.contains(&Action::Melee) {
             buttons |= msg::BUTTON_MELEE;
         }
-        if self.down.contains(&Action::Use) {
+        if on.contains(&Action::Use) {
             buttons |= msg::BUTTON_USE;
         }
         if held.sprint_button && self.down.contains(&Action::Sprint) {
@@ -1174,7 +1191,7 @@ impl PlayInput {
 
         let strafe = self.down.contains(&Action::Strafe);
         let mouse = std::mem::take(&mut self.mouse_axes);
-        let [forward, right] = move_axes(&self.down, strafe, mouse);
+        let [forward, right] = move_axes(&on, strafe, mouse);
 
         UserCmd {
             server_time,
@@ -1857,6 +1874,17 @@ mod tests {
                 bound(&mut i, &mut shell, key, false);
                 bound(&mut i, &mut shell, key, true);
                 assert_eq!(i.build(116, &held).up, 127, "{key} again, standing");
+
+                for (notch, up) in [(false, up), (true, 0)] {
+                    let mut i = PlayInput::default();
+                    i.sync(&held);
+                    bound(&mut i, &mut shell, "C", true);
+                    i.notch = notch;
+                    bound(&mut i, &mut shell, key, true);
+                    bound(&mut i, &mut shell, key, false);
+                    let ups = [100, 108].map(|t| i.build(t, &held).up);
+                    assert_eq!(ups, [up, 0], "{key} tapped, by the wheel: {notch}");
+                }
             }
         }
     }
@@ -2030,6 +2058,74 @@ mod tests {
         assert_eq!(i.build(100, &held(10)).up, 127);
         i.key(Action::MoveUp, false);
         assert_eq!(i.build(108, &held(10)).up, 0);
+    }
+
+    /// CoDMP.exe 0x40b600, through the binds: the edges ahead of each cmd (`|` between two) and the
+    /// cmd's `[forward, right, up]`. A release counts for no cmd.
+    #[test]
+    fn a_key_tapped_between_two_cmds_moves_one() {
+        const NONE: [i8; 3] = [0; 3];
+        const FORWARD: [i8; 3] = [127, 0, 0];
+        const RIGHT: [i8; 3] = [0, 127, 0];
+        const JUMP: [i8; 3] = [0, 0, 127];
+        let mut shell = Shell::new();
+        shell.execute("bind MWHEELUP +moveright; bind MWHEELDOWN +gostand; bind X +strafe");
+        shell.execute("bind RIGHTARROW +right");
+        for (script, cmds) in [
+            ("D+|D-|", &[RIGHT, NONE, NONE][..]),
+            ("D+ D-|", &[RIGHT, NONE]),
+            ("D+ D- D+ D-|", &[RIGHT, NONE]),
+            ("D+ D- D+||D-", &[RIGHT, RIGHT, NONE]),
+            ("W+|W- S+|", &[FORWARD, [-127, 0, 0], [-127, 0, 0]]),
+            ("X+|RIGHTARROW+ RIGHTARROW-|", &[NONE, RIGHT, NONE]),
+            ("SPACE+ SPACE-|", &[JUMP, NONE]),
+            ("MWHEELUP+ MWHEELUP-|", &[NONE, NONE]),
+            ("MWHEELDOWN+ MWHEELDOWN-|", &[NONE, NONE]),
+        ] {
+            let mut i = synced(10);
+            for (frame, &want) in script.split('|').zip(cmds) {
+                i.notch = frame.starts_with("MWHEEL");
+                for edge in frame.split_whitespace() {
+                    let (key, down) = edge.split_at(edge.len() - 1);
+                    bound(&mut i, &mut shell, key, down == "+");
+                }
+                let c = i.build(100, &held(10));
+                assert_eq!([c.forward, c.right, c.up], want, "{script}, at {frame:?}");
+            }
+        }
+    }
+
+    /// Tapped or by a wheel notch. The last four `CL_KeyMove` reads off the key alone.
+    #[test]
+    fn a_button_tapped_between_two_cmds_is_sent_once() {
+        let mut uo = held(10);
+        uo.sprint_button = true;
+        for (command, bits) in [
+            ("+attack", (msg::BUTTON_ATTACK, 0)),
+            ("+melee", (msg::BUTTON_MELEE, 0)),
+            ("+activate", (msg::BUTTON_USE, 0)),
+            ("+reload", (0, msg::WBUTTON_RELOAD)),
+            ("+leanleft", (0, msg::WBUTTON_LEAN_LEFT)),
+            ("+leanright", (0, msg::WBUTTON_LEAN_RIGHT)),
+            ("+speed", (0, 0)),
+            ("+sprint", (0, 0)),
+            ("+movedown", (0, 0)),
+            ("+prone", (0, 0)),
+        ] {
+            let mut shell = Shell::new();
+            shell.execute(&format!("bind K {command}"));
+            for notch in [false, true] {
+                let mut i = synced(10);
+                i.notch = notch;
+                bound(&mut i, &mut shell, "K", true);
+                bound(&mut i, &mut shell, "K", false);
+                let sent = [100, 108].map(|t| {
+                    let c = i.build(t, &uo);
+                    (c.buttons, c.wbuttons)
+                });
+                assert_eq!(sent, [bits, (0, 0)], "{command}, by the wheel: {notch}");
+            }
+        }
     }
 
     #[test]
