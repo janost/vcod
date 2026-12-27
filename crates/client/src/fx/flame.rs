@@ -40,6 +40,8 @@ const STREAM_A8: f32 = 60.0;
 const LIFE_MS: f32 = 1166.0;
 const START_SIZE: f32 = 16.0;
 const MAX_SIZE: f32 = 290.0;
+/// The pool's chunks (0x300255d8; coduo-diff.md 19.3.6, "The leak").
+const MAX_CHUNKS: usize = 0x2000;
 const FRAMES: f32 = 43.0;
 /// A frame draws this many sprites nearer the eye than their size, and no more
 /// (`jg` at 0x30026da3).
@@ -879,6 +881,9 @@ impl FlameSystem {
     /// A birth goes in front of the pool (0x30025600), the newest parent's
     /// first, so the oldest's end up newest.
     fn lay(&mut self, c: Chunk) {
+        if self.chunks.len() >= MAX_CHUNKS {
+            return;
+        }
         self.seq += 1;
         self.chunks.push(Chunk { seq: self.seq, ..c });
     }
@@ -1203,6 +1208,9 @@ impl FlameSystem {
         born: f64,
         world: Option<&ChunkWorld>,
     ) {
+        if self.chunks.len() >= MAX_CHUNKS {
+            return;
+        }
         let size_rand = self.size_rand(born);
         let k = if n.own_view { 0.9 } else { 0.6 };
         let roll = self.rand() * 360.0;
@@ -2683,6 +2691,25 @@ mod tests {
         };
         assert!(bounced(Kind::ResidueFlame, &[], Some(local)));
         assert!(!bounced(Kind::Trail, &[], Some(local)));
+    }
+
+    /// 0x300255d8.
+    #[test]
+    fn a_full_pool_hands_out_no_chunk() {
+        let nozzles: Vec<Nozzle> = (0..64)
+            .map(|owner| Nozzle {
+                own_view: false,
+                pos: Vec3::new(0.0, owner as f32 * 64.0, 0.0),
+                ..nozzle(owner)
+            })
+            .collect();
+        let mut f = FlameSystem::default();
+        let mut most = 0;
+        for frame in 1..=100 {
+            f.step(f64::from(frame) * 16.0, 16.0, &nozzles, Vec3::ZERO, None);
+            most = most.max(f.chunks.len());
+        }
+        assert!((7000..=MAX_CHUNKS).contains(&most), "{most}");
     }
 
     /// 0x30027db5. Of two that strike in one frame the older comes inside its
