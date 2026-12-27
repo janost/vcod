@@ -175,7 +175,7 @@ impl Server {
         if let Some(rt) = self.game.module.script.as_mut() {
             // The script owns the table while it runs: read it back each frame,
             // the cvar mirror too.
-            self.core.configstrings = rt.configstrings().to_vec();
+            rt.configstrings().clone_into(&mut self.core.configstrings);
             if let Err(e) = rt.cvars().write_mirror(&mut self.core.configstrings) {
                 log::warn!("rebuilding the cvar mirror: {e:?}");
             }
