@@ -442,10 +442,14 @@ Server:
 - rcon is refused until `--set rconPassword=...`.
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,
   `clientkick`, `kick`, `banUser`, `banClient`, `dumpuser`, `serverinfo`,
-  `systeminfo`, `say`, `set`, `seta`, `cvarlist`, cvar queries,
-  `heartbeat`, `exec`, `killserver` and `quit`; on 1.5 also `tempBanUser`,
-  `tempBanClient`, `unbanUser`, `setdrawfriend`, `setfriendlyfire` and
-  `setkillcam`. `scriptUsage` prints retail's report: at `developer 1` each
+  `systeminfo`, `say`, `set`, `seta`, `sets`, `setu`, `toggle`, `reset`,
+  `setfromcvar`, `cvarlist`, `cmdlist`, cvar queries, `heartbeat`, `exec`,
+  `vstr`, `wait`, `echo`, `killserver` and `quit`; on 1.5 also `tell`,
+  `tempBanUser`, `tempBanClient`, `unbanUser`, `setdrawfriend`,
+  `setfriendlyfire` and `setkillcam`. It lacks retail's `writeconfig`,
+  `cvar_restart` and the file and memory reports
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md),
+  "Console commands over rcon"). `scriptUsage` prints retail's report: at `developer 1` each
   position's source line and caret, at `developer 0` an offset in vcod's
   own code; its entity line counts every in-use entity, where retail counts
   those script has reached. `stringUsage` prints retail's report with vcod's

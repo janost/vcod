@@ -430,7 +430,7 @@ const COMMANDS: &[Command<Cod4Game>] = &[
     ("dvar_int", Engine::dvar_typed),
     ("dvar_bool", Engine::dvar_typed),
     ("setdvartotime", Cod4Server::set_to_time),
-    ("setfromdvar", Engine::set_from_dvar),
+    ("setfromdvar", Engine::set_from_cvar),
     ("seta", Engine::set_command),
     ("sets", Engine::set_command),
     ("togglep", Engine::toggle),
@@ -454,6 +454,12 @@ impl ConsoleGame for Cod4Game {
         };
         e.dvar_line(args, query, out)
     }
+    fn console_set(e: &mut Cod4Server, name: &str, value: &str, out: &mut Redirect) {
+        e.console_set(name, value, out);
+    }
+    fn add_cvar_flags(e: &mut Cod4Server, name: &str, bits: u16) {
+        e.game.cvars_mut().add_flags(name, bits);
+    }
     /// `SVC_Status` (0x817661b) and `SV_Serverinfo_f` (0x816c649) read
     /// the dvars, not configstring 0 (cod4-handshake.md 2.1).
     fn serverinfo(e: &Cod4Server) -> String {
@@ -465,6 +471,9 @@ impl ConsoleGame for Cod4Game {
     }
     fn say_to_all(e: &mut Cod4Server, text: &str) {
         e.send_to_all(&chat(text));
+    }
+    fn send_command(e: &mut Cod4Server, slot: usize, cmd: &str) {
+        e.send_server_command(slot, cmd);
     }
     fn map(e: &Cod4Server) -> &str {
         &e.game.cfg.map

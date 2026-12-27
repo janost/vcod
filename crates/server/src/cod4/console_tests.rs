@@ -538,7 +538,7 @@ fn cod4_the_console_latches_until_the_spawn() {
     assert_eq!(sv.cvar("sv_fps"), "40");
 }
 
-/// The lines around it still run. A `wait` holds what follows for a frame.
+/// The lines around it still run. A `wait` holds what follows for its frames.
 #[test]
 fn cod4_a_config_that_runs_itself_ends() {
     let home = tempfile::tempdir().unwrap();
@@ -567,6 +567,11 @@ fn cod4_a_config_that_runs_itself_ends() {
     assert_eq!((sv.cvar("a1"), sv.cvar("a2"), sv.cvar("a3")), ("1", "", ""));
     sv.run_console();
     assert_eq!((sv.cvar("a2"), sv.cvar("a3")), ("1", "1"));
+    sv.push_console("wait 2; set a4 1");
+    for held in ["", "", "1"] {
+        sv.run_console();
+        assert_eq!(sv.cvar("a4"), held);
+    }
 }
 
 /// `Cmd_Exec_f` (0x81121a2): `config_mp.cfg` comes off the disk alone, and a
