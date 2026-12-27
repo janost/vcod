@@ -25,12 +25,16 @@ pub struct StuckView {
     pub seated: bool,
 }
 
-/// Which module's scan: 1.1's gives up on any slot without its own view,
-/// 1.5's and UO's pass over it (cod11-player-clip.md 6.2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Which module's scan: 1.1's gives up on any slot without its own view, the others pass over it
+/// (cod11-player-clip.md 6.2).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StuckRules {
     V1_1,
     V1_5,
+    /// lnxded 0x80f6e9e (cod2-turrets.md 14.2); `eject` is `g_playerCollisionEjectSpeed`.
+    Cod2 {
+        eject: f32,
+    },
 }
 
 pub struct Push {
@@ -40,19 +44,19 @@ pub struct Push {
 }
 
 /// Retail's jitter term off the caller's 31-bit `rand()`: 1.1's `-1 -
-/// r/2^30`, 1.5's and UO's `r/2^31 + r/2^31 - 1` (cod11-player-clip.md 6.4,
+/// r/2^30`, the others' `r/2^31 + r/2^31 - 1` (cod11-player-clip.md 6.4,
 /// 13.4). Both are exact in an `f64`, as on the x87 stack.
 fn jitter(rules: StuckRules, rand: &mut impl FnMut() -> u32) -> f64 {
     let r = rand() as f64;
     match rules {
         StuckRules::V1_1 => -1.0 - r / 1073741824.0,
-        StuckRules::V1_5 => r / 2147483648.0 * 2.0 - 1.0,
+        StuckRules::V1_5 | StuckRules::Cod2 { .. } => r / 2147483648.0 * 2.0 - 1.0,
     }
 }
 
 /// The separation plus the jitter, summed on the x87 stack and stored, then `VectorNormalize2D`:
 /// 1.1d's keeps all but the length on the stack, 1.5b's and UO's store the squared length and the
-/// reciprocal as floats (player-clip doc 13.4).
+/// reciprocal as floats (player-clip doc 13.4), CoD2's (0x80a44c2) the squared length alone.
 fn push_dir(rules: StuckRules, d: Vec2, jx: f64, jy: f64) -> Vec2 {
     let x = (d.x as f64 + jx) as f32;
     let y = (d.y as f64 + jy) as f32;
@@ -74,14 +78,27 @@ fn push_dir(rules: StuckRules, d: Vec2, jx: f64, jy: f64) -> Vec2 {
             let il = 1.0 / len;
             Vec2::new(x * il, y * il)
         }
+        StuckRules::Cod2 { .. } => {
+            let len = ((xd * xd + yd * yd) as f32).sqrt();
+            if len == 0.0 {
+                return Vec2::new(x, y);
+            }
+            let il = 1.0 / f64::from(len);
+            Vec2::new((xd * il) as f32, (yd * il) as f32)
+        }
     }
 }
 
-/// Inclusive AABB overlap on the absolute boxes, then the capsule radius
-/// test on x/y.
-fn overlaps(me: &StuckView, other: &StuckView) -> bool {
-    let (my_min, my_max) = (me.origin + me.mins, me.origin + me.maxs);
-    let (o_min, o_max) = (other.origin + other.mins, other.origin + other.maxs);
+/// Inclusive overlap of the two boxes, then the capsule radius test on x/y. 1.1 adds the boxes up
+/// itself; the others read `r.absmin` and `r.absmax`, which the link grew a unit a side
+/// (cod11-player-clip.md 6.3).
+fn overlaps(rules: StuckRules, me: &StuckView, other: &StuckView) -> bool {
+    let grown = match rules {
+        StuckRules::V1_1 => Vec3::ZERO,
+        StuckRules::V1_5 | StuckRules::Cod2 { .. } => Vec3::ONE,
+    };
+    let bounds = |v: &StuckView| (v.origin + v.mins - grown, v.origin + v.maxs + grown);
+    let ((my_min, my_max), (o_min, o_max)) = (bounds(me), bounds(other));
     if my_min.x > o_max.x
         || my_max.x < o_min.x
         || my_min.y > o_max.y
@@ -96,8 +113,8 @@ fn overlaps(me: &StuckView, other: &StuckView) -> bool {
     d.length_squared() <= r * r
 }
 
-/// `StuckInClient` (game.mp 0x40934) for `me`; `None` in a slot is a free
-/// slot.
+/// `StuckInClient` (1.1 0x40934, 1.5 0x3a449, UO 0x4258c, CoD2 0x80f6e9e) for `me`; `None` in a
+/// slot is a free slot.
 pub fn stuck_in_client(
     me: usize,
     views: &[Option<StuckView>],
@@ -121,23 +138,19 @@ pub fn stuck_in_client(
         if !other.playing || i == me || other.health <= 0 || !other_body || other.seated {
             continue;
         }
-        if !overlaps(&my, other) {
+        if !overlaps(rules, &my, other) {
             continue;
         }
         let d = (other.origin - my.origin).truncate();
         let jx = jitter(rules, &mut rand);
         let jy = jitter(rules, &mut rand);
         let dir = push_dir(rules, d, jx, jy);
-        let mut s_me = if my.vel_xy.length_squared() > 0.0 {
-            my.speed
-        } else {
-            0.0
+        let pushed = |v: &StuckView| match rules {
+            _ if v.vel_xy.length_squared() <= 0.0 => 0.0,
+            StuckRules::Cod2 { eject } => eject,
+            _ => v.speed,
         };
-        let mut s_other = if other.vel_xy.length_squared() > 0.0 {
-            other.speed
-        } else {
-            0.0
-        };
+        let (mut s_me, mut s_other) = (pushed(&my), pushed(other));
         if s_me < 1e-4 && s_other < 1e-4 {
             s_me = my.speed;
             s_other = other.speed;
@@ -145,100 +158,6 @@ pub fn stuck_in_client(
         return Some(Push {
             other: i,
             self_vel: -dir * s_me,
-            other_vel: dir * s_other,
-        });
-    }
-    None
-}
-
-/// One CoD2 client as its `StuckInClient` (lnxded 0x80f6e9e) reads it:
-/// the linked entity's box and the gclient's playerstate.
-#[derive(Clone, Copy, Debug)]
-pub struct Cod2StuckView {
-    /// `pm_flags` 0x800000 (`ClientEndFrame`'s mark on a playing client)
-    /// with `sessionState` 0.
-    pub playing: bool,
-    pub health: i32,
-    /// `r.contents`: only 0x2000000 and 0x4000000 take part.
-    pub contents: u32,
-    /// `r.currentOrigin`, at the last link.
-    pub origin: Vec3,
-    /// `r.mins` and `r.maxs`: `r.absmin`/`r.absmax` are these about the
-    /// origin grown a unit (`SV_LinkEntity` 0x809c63a), and the radius test
-    /// sums the two `r.maxs[0]`.
-    pub mins: Vec3,
-    pub maxs: Vec3,
-    pub vel_xy: Vec2,
-    /// `ps.speed`.
-    pub speed: f32,
-}
-
-/// CoD2's `StuckInClient` (0x80f6e9e; cod2-turrets.md 14.2) for `me`: the first overlapping player
-/// is pushed along the separation plus a `G_crandom()` an axis, `me` the other way, each at `eject`
-/// when it moves, both at `ps.speed` when neither does.
-pub fn stuck_in_client_cod2(
-    me: usize,
-    views: &[Option<Cod2StuckView>],
-    eject: f32,
-    mut rand: impl FnMut() -> u32,
-) -> Option<Push> {
-    let body = |v: &Cod2StuckView| v.contents == CONTENTS_BODY || v.contents == CONTENTS_CORPSE;
-    let my = views.get(me).copied().flatten()?;
-    if !my.playing || !body(&my) {
-        return None;
-    }
-    let grown = |v: &Cod2StuckView| {
-        let lo = v.origin + v.mins;
-        let hi = v.origin + v.maxs;
-        (lo - Vec3::ONE, hi + Vec3::ONE)
-    };
-    let (my_lo, my_hi) = grown(&my);
-    for (i, slot) in views.iter().enumerate() {
-        let Some(other) = slot else { continue };
-        if i == me || !other.playing || other.health <= 0 || !body(other) {
-            continue;
-        }
-        let (o_lo, o_hi) = grown(other);
-        if !(o_lo.cmple(my_hi).all() && my_lo.cmple(o_hi).all()) {
-            continue;
-        }
-        let d = (other.origin - my.origin).truncate();
-        let r = f64::from(my.maxs.x) + f64::from(other.maxs.x);
-        let (dx, dy) = (f64::from(d.x), f64::from(d.y));
-        if dx * dx + dy * dy > r * r {
-            continue;
-        }
-        // `G_crandom` (0x80a3792): `2 * rand() / 2^31 - 1`, each sum stored.
-        let jx = jitter(StuckRules::V1_5, &mut rand);
-        let jy = jitter(StuckRules::V1_5, &mut rand);
-        let x = (f64::from(d.x) + jx) as f32;
-        let y = (f64::from(d.y) + jy) as f32;
-        // `Vec2Normalize` (0x80a44c2): the squared length stored for
-        // `I_sqrt`, the length stored, the reciprocal kept on the stack.
-        let len = f64::from((f64::from(x) * f64::from(x) + f64::from(y) * f64::from(y)) as f32)
-            .sqrt() as f32;
-        let dir = if len == 0.0 {
-            Vec2::new(x, y)
-        } else {
-            let il = 1.0 / f64::from(len);
-            Vec2::new((f64::from(x) * il) as f32, (f64::from(y) * il) as f32)
-        };
-        let moving = |v: &Cod2StuckView| {
-            if v.vel_xy.length_squared() > 0.0 {
-                eject
-            } else {
-                0.0
-            }
-        };
-        let (mut s_me, mut s_other) = (moving(&my), moving(other));
-        // rodata 0x8157aac.
-        if s_other < 1e-4 && s_me < 1e-4 {
-            s_other = other.speed;
-            s_me = my.speed;
-        }
-        return Some(Push {
-            other: i,
-            self_vel: dir * -s_me,
             other_vel: dir * s_other,
         });
     }
@@ -287,8 +206,24 @@ mod tests {
 
     #[test]
     fn apart_is_not_stuck() {
-        let views = [Some(view(0.0, 0.0)), Some(view(31.0, 0.0))];
-        assert!(stuck_in_client(0, &views, StuckRules::V1_1, || MID).is_none());
+        let cod2 = StuckRules::Cod2 { eject: 25.0 };
+        for rules in [StuckRules::V1_1, StuckRules::V1_5, cod2] {
+            let stuck = |other| {
+                let views = [Some(view(0.0, 0.0)), Some(other)];
+                stuck_in_client(0, &views, rules, || MID).is_some()
+            };
+            // The two radii, inclusive.
+            assert!(stuck(view(30.0, 0.0)) && !stuck(view(31.0, 0.0)));
+            // At rest on a head he stands 0.125 over it, inside the linked boxes alone.
+            let above = |z: f32| {
+                let mut v = view(0.0, 0.0);
+                v.origin.z = z;
+                stuck(v)
+            };
+            let linked = rules != StuckRules::V1_1;
+            assert!(above(70.0) && !above(72.5), "{rules:?}");
+            assert_eq!((above(70.125), above(71.5)), (linked, linked), "{rules:?}");
+        }
     }
 
     #[test]
@@ -336,6 +271,9 @@ mod tests {
             }),
         ];
         assert!(stuck_in_client(0, &views, StuckRules::V1_1, || MID).is_some());
+        let mut out = views;
+        out[1].as_mut().unwrap().contents = 0;
+        assert!(stuck_in_client(0, &out, StuckRules::V1_1, || MID).is_none());
     }
 
     /// One end frame of a capture's pair: each slot's origin and whether it
@@ -542,56 +480,17 @@ mod tests {
         assert_eq!(j(StuckRules::V1_5, i32::MAX as u32), 1.0 - 2f64.powi(-30));
     }
 
-    fn cod2_view(x: f32, vx: f32) -> Cod2StuckView {
-        Cod2StuckView {
-            playing: true,
-            health: 100,
-            contents: CONTENTS_BODY,
-            origin: Vec3::new(x, 0.0, 0.0),
-            mins: Vec3::new(-15.0, -15.0, 0.0),
-            maxs: Vec3::new(15.0, 15.0, 70.0),
-            vel_xy: Vec2::new(vx, 0.0),
-            speed: 190.0,
-        }
-    }
-
     /// 0x80f6e9e.
     #[test]
     fn cod2_pushes_overlapping_players_apart_at_the_eject_speed() {
-        const MID: u32 = 1 << 30;
-        let still = [Some(cod2_view(0.0, 0.0)), Some(cod2_view(20.0, 0.0))];
-        let p = stuck_in_client_cod2(0, &still, 25.0, || MID).unwrap();
-        assert_eq!(p.other, 1);
-        assert_eq!(p.other_vel, Vec2::new(190.0, 0.0));
-        assert_eq!(p.self_vel, Vec2::new(-190.0, 0.0));
-        let moving = [Some(cod2_view(0.0, 0.0)), Some(cod2_view(20.0, 50.0))];
-        let p = stuck_in_client_cod2(0, &moving, 25.0, || MID).unwrap();
-        assert_eq!(
-            (p.self_vel, p.other_vel),
-            (Vec2::ZERO, Vec2::new(25.0, 0.0))
-        );
-        // 30 apart is the two radii, inclusive; 31 is out.
-        let edge = [Some(cod2_view(0.0, 0.0)), Some(cod2_view(30.0, 0.0))];
-        assert!(stuck_in_client_cod2(0, &edge, 25.0, || MID).is_some());
-        let out = [Some(cod2_view(0.0, 0.0)), Some(cod2_view(31.0, 0.0))];
-        assert!(stuck_in_client_cod2(0, &out, 25.0, || MID).is_none());
-        // The grown boxes meet two units past the boxes in z.
-        let mut above = cod2_view(0.0, 0.0);
-        above.origin.z = 71.5;
-        assert!(
-            stuck_in_client_cod2(0, &[Some(cod2_view(0.0, 0.0)), Some(above)], 25.0, || MID)
-                .is_some()
-        );
-        above.origin.z = 72.5;
-        assert!(
-            stuck_in_client_cod2(0, &[Some(cod2_view(0.0, 0.0)), Some(above)], 25.0, || MID)
-                .is_none()
-        );
-        let mut gone = cod2_view(20.0, 0.0);
-        gone.contents = 0;
-        assert!(
-            stuck_in_client_cod2(0, &[Some(cod2_view(0.0, 0.0)), Some(gone)], 25.0, || MID)
-                .is_none()
-        );
+        let push = |vx: f32| {
+            let views = [Some(view(0.0, 0.0)), Some(view(20.0, vx))];
+            let rules = StuckRules::Cod2 { eject: 25.0 };
+            let p = stuck_in_client(0, &views, rules, || 1 << 30).unwrap();
+            (p.self_vel, p.other_vel)
+        };
+        let x = |v: f32| Vec2::new(v, 0.0);
+        assert_eq!(push(0.0), (x(-190.0), x(190.0)));
+        assert_eq!(push(50.0), (Vec2::ZERO, x(25.0)));
     }
 }

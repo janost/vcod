@@ -545,7 +545,7 @@ playing client before the push test. VERIFIED. The living pmove mask
 0x2810011 meets 0x2000000, so a body that is not mid-push stops other
 players' moves. VERIFIED, the mask.
 
-vcod: `game::stuck::stuck_in_client_cod2`, run from the CoD2 server's end
+vcod: `game::stuck::stuck_in_client` under `StuckRules::Cod2`, run from the CoD2 server's end
 frame per slot for a client with health; `Cod2Player::contents` holds
 `r.contents`, and every cmd's move clips the other clients whose
 contents are set (`Cod2Level::move_bodies`) as 1.1's movetrace capsules,

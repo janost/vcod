@@ -1273,15 +1273,14 @@ impl Cod2Level {
     /// push as x/y velocity; `slot` turns to contents 0x4000000. `sessions` is each slot's
     /// `sessionstate`.
     fn stuck_in_client(&mut self, slot: usize, eject: f32, sessions: &[Option<String>]) {
-        use crate::game::stuck::{Cod2StuckView, stuck_in_client_cod2};
-        let views: Vec<Option<Cod2StuckView>> = (0..self.players.len())
+        use crate::game::stuck::{StuckRules, StuckView, stuck_in_client};
+        let views: Vec<Option<StuckView>> = (0..self.players.len())
             .map(|i| {
                 let p = self.players[i].as_ref()?;
-                let playing =
-                    p.ps.pm_flags & PMF_PLAYING != 0 && sessions[i].as_deref() == Some("playing");
                 let (mins, maxs) = p.ps.stance_box();
-                Some(Cod2StuckView {
-                    playing,
+                Some(StuckView {
+                    own_view: p.ps.pm_flags & PMF_PLAYING != 0,
+                    playing: sessions[i].as_deref() == Some("playing"),
                     health: self.rt.client_vitals(i).health,
                     contents: p.contents,
                     origin: p.ps.origin,
@@ -1289,11 +1288,13 @@ impl Cod2Level {
                     maxs,
                     vel_xy: p.ps.velocity.truncate(),
                     speed: p.ps.speed as f32,
+                    seated: false,
                 })
             })
             .collect();
         let rand = &self.combat.rand;
-        let Some(push) = stuck_in_client_cod2(slot, &views, eject, || rand.rand()) else {
+        let rules = StuckRules::Cod2 { eject };
+        let Some(push) = stuck_in_client(slot, &views, rules, || rand.rand()) else {
             return;
         };
         for (i, v) in [(push.other, push.other_vel), (slot, push.self_vel)] {
