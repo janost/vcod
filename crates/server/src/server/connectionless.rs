@@ -408,36 +408,22 @@ impl Server {
     /// told and his open challenge cleared. Asked at `getchallenge` and at
     /// the connect.
     fn refuse_banned(&mut self, from: SocketAddr) -> bool {
+        let Some(kind) = self.ban_on(from, "") else {
+            return false;
+        };
+        self.core.challenges.forget(from);
+        if kind == "permanently" && !self.v15() {
+            self.send_oob(from, "error\nEXE_ERR_BAD_CDKEY");
+            return true;
+        }
+        // At the authorize `accept` on 1.5 (0x80896bc).
         let guid = guid_of(crate::engine::Lan::Cod1, from);
-        if self.core.bans.is_banned(guid) {
-            self.core.challenges.forget(from);
-            if self.v15() {
-                // 1.5's `ban.txt` check at the authorize `accept` (0x80896bc).
-                log::info!("rejected connection from permanently banned GUID {guid}");
-                self.send_oob(
-                    from,
-                    "error\n\u{15}You are permanently banned from this server",
-                );
-            } else {
-                self.send_oob(from, "error\nEXE_ERR_BAD_CDKEY");
-            }
-            return true;
-        }
-        if self
-            .core
-            .run
-            .temp_bans
-            .banned(guid, self.core.sv_time_ms, self.kick_ban_time())
-        {
-            self.core.challenges.forget(from);
-            log::info!("rejected connection from temporarily banned GUID {guid}");
-            self.send_oob(
-                from,
-                "error\n\u{15}You are temporarily banned from this server",
-            );
-            return true;
-        }
-        false
+        log::info!("rejected connection from {kind} banned GUID {guid}");
+        self.send_oob(
+            from,
+            &format!("error\n\u{15}You are {kind} banned from this server"),
+        );
+        true
     }
 
     /// `SV_DirectConnect` (sv_client.c:252) with CoD's rejection strings.

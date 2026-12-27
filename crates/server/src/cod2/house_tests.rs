@@ -737,6 +737,7 @@ fn kick_bans_a_guid_for_sv_kick_ban_time() {
         console(&mut h, "onlykick cheat"),
         "0:cheat EXE_PLAYERKICKED\n"
     );
+    assert_eq!(console(&mut h, "clientkick 0"), "", "a zombie");
     assert_eq!(challenge_reply(&mut h, OFF), ["challengeResponse N"]);
     h.replies(p.from);
     let again = connect_again(&mut h, &p);

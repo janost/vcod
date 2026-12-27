@@ -648,7 +648,7 @@ mod tests {
         let mut sv = Server::new(cfg, now);
         let s = sv.bot_settings();
         let slot = sv.add_bot(Side::Axis, s, None).expect("a slot");
-        sv.kick_slot(slot, now, &mut Redirect::log());
+        crate::engine::console::ConsoleGame::kick(&mut sv, slot, &mut Redirect::log());
         assert!(sv.core.clients[slot].is_none() && sv.game.zombies[slot].is_none());
         assert!(!sv.game.module.driver.bots.contains_key(&slot));
         assert_eq!(sv.bot_count(), 0);

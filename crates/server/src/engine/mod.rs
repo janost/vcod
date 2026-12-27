@@ -12,6 +12,7 @@ pub mod challenge;
 mod clock_tests;
 pub mod commands;
 pub mod conn;
+pub mod console;
 pub mod contain;
 #[cfg(test)]
 mod contract_tests;

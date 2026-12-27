@@ -9,6 +9,8 @@ use vcod_cod4::net::stats::{STAT_CHUNK, STAT_PACKETS, STATS_BYTES};
 
 use super::{Cod4Game, Cod4Server, State};
 use crate::cvars::Domain;
+use crate::engine::bans::{Guid, guid_of};
+use crate::engine::console::{ConsoleGame, Seat};
 use crate::engine::{GameModule, conn};
 use crate::rcon::Redirect;
 
@@ -388,6 +390,30 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
     ("stopspeed", "100"),
 ];
 
+impl ConsoleGame for Cod4Game {
+    const NO_GUID: &'static str = "Can't ban user, GUID is unknown\n";
+
+    fn seat(e: &Cod4Server, slot: usize) -> Option<Seat<'_>> {
+        let c = e.core.clients.get(slot)?.as_ref()?;
+        Some(conn::seat::<Self>(c, &c.extra.guid))
+    }
+    fn guid(_: SocketAddr, hex: &str) -> Guid {
+        hex.into()
+    }
+    /// vcod's stand-in for the authorize server's tie of a GUID to a key: an off-LAN
+    /// client's [`guid_of`], as text, for `ban.txt` holds it beside the hexes.
+    fn address_guid(addr: SocketAddr) -> Option<Guid> {
+        let n = guid_of(crate::engine::Lan::Cod2, addr);
+        (n != 0).then(|| Guid::Text(n.to_string()))
+    }
+    fn kick_ban_time(e: &Cod4Server) -> f32 {
+        e.game.cvars().float("sv_kickBanTime")
+    }
+    fn drop_client(e: &mut Cod4Server, slot: usize, reason: &str) {
+        e.drop_client(slot, reason);
+    }
+}
+
 impl Cod4Server {
     pub(super) fn connectionless(&mut self, from: SocketAddr, payload: &[u8], now: Instant) {
         let text = conn::oob_line(payload);
@@ -421,7 +447,7 @@ impl Cod4Server {
 
     /// `SV_GetChallenge` (0x816f05a): the hex's bans, then `challengeResponse`; the hex is the
     /// GUID the connect takes. vcod skips the authorize server retail asks off the LAN
-    /// (cod4-handshake.md 15), so an off-LAN address is banned beside the hex ([`address_guid`]).
+    /// (cod4-handshake.md 15), so an off-LAN address is banned beside the hex ([`ConsoleGame::address_guid`]).
     fn get_challenge(&mut self, from: SocketAddr, sent: &str) {
         if self.refuse_per_ip(from, true) {
             return;
@@ -565,17 +591,7 @@ impl Cod4Server {
                     out.print(&line);
                 }
             }
-            "serverinfo" | "systeminfo" | "dumpuser" | "tell" | "banuser" | "banclient"
-            | "unbanuser" => {
-                self.console_common(&args, out);
-            }
-            "clientkick" => {
-                if args.len() != 2 {
-                    out.print(&format!("Usage: {cmd} <client number>\n"));
-                } else if let Some(slot) = self.player_by_num(arg(1), out) {
-                    self.kick_slot(slot, out);
-                }
-            }
+            _ if self.player_command(&args, out) || self.console_common(&args, out) => {}
             "map" | "devmap" if arg(1).is_empty() => out.print(&crate::rcon::map_usage(cmd)),
             "map" | "devmap" => {
                 let devmap = cmd.eq_ignore_ascii_case("devmap");
@@ -589,9 +605,6 @@ impl Cod4Server {
             "map_rotate" => {
                 let r = self.map_rotate(out);
                 self.game.fatal = self.go_on("cod4", r, out).or(self.game.fatal.take());
-            }
-            "tempbanclient" | "tempbanuser" | "kick" | "onlykick" => {
-                self.kick_command(cmd, &args, out);
             }
             // `SV_Heartbeat_f` (0x816c180): the next heartbeat is due at
             // once (`svs.nextHeartbeatTime` to INT_MIN).
@@ -712,52 +725,6 @@ impl Cod4Server {
 }
 
 impl Cod4Server {
-    /// `kick`, `tempBanUser` (0x816cb4a), `onlykick` (0x816cb36) and `tempBanClient`:
-    /// `SV_KickClient`'s drop with `EXE_PLAYERKICKED`. All but `onlykick` hold the GUID out
-    /// for `sv_kickBanTime` seconds (0x816e808); `kick all` bans nobody.
-    fn kick_command(&mut self, cmd: &str, args: &[String], out: &mut Redirect) {
-        let by_number = cmd.eq_ignore_ascii_case("tempbanclient");
-        // `SV_KickUser_f`'s helper (0x816ca14): one argument, else the
-        // usage; a name no player has but `all` drops every client.
-        if args.len() != 2 {
-            out.print(&if by_number {
-                format!("Usage: {cmd} <client number>\n")
-            } else {
-                format!("Usage: {cmd} <player name>\n{cmd} all = kick everyone\n")
-            });
-            return;
-        }
-        let who = args[1].as_str();
-        let Some(slot) = self.find_client(!by_number, who, out) else {
-            if !by_number && who.eq_ignore_ascii_case("all") {
-                for slot in 0..self.core.clients.len() {
-                    self.kick_slot(slot, out);
-                }
-            }
-            return;
-        };
-        let c = self.core.clients[slot].as_ref().unwrap();
-        let (name, guid, addr) = (
-            crate::game::say::clean_name(&c.name),
-            c.extra.guid.clone(),
-            address_guid(c.link.addr),
-        );
-        self.kick_slot(slot, out);
-        if !cmd.eq_ignore_ascii_case("onlykick") {
-            out.print(&format!(
-                "{name} (guid \"{guid}\") was kicked for cheating\n"
-            ));
-            let now = self.core.sv_time_ms;
-            self.game
-                .temp_bans
-                .retain(|(g, a, _)| *g != guid || *a != addr);
-            if self.game.temp_bans.len() == 16 {
-                self.game.temp_bans.remove(0);
-            }
-            self.game.temp_bans.push((guid, addr, now));
-        }
-    }
-
     /// `G_GetClientScore` (0x80b384e): the script's `score` (`sess.score`),
     /// 0 for a slot with no entity.
     pub(super) fn client_score(&mut self, slot: usize) -> i32 {
@@ -767,97 +734,6 @@ impl Cod4Server {
             .and_then(|l| l.rt.client_field(slot, "score"))
             .and_then(|s| s.parse().ok())
             .unwrap_or(0)
-    }
-
-    /// `SV_GetPlayerByName` (0x816c1b6), a name as sent or cleaned of
-    /// colours, case folded, a client past `CS_ZOMBIE`; or
-    /// [`Self::player_by_num`]. A miss prints why.
-    pub(super) fn find_client(
-        &self,
-        by_name: bool,
-        who: &str,
-        out: &mut Redirect,
-    ) -> Option<usize> {
-        let found = if by_name {
-            (0..self.core.clients.len()).find(|&s| {
-                self.core.clients[s].as_ref().is_some_and(|c| {
-                    c.state > State::Zombie
-                        && (c.name.eq_ignore_ascii_case(who)
-                            || crate::game::say::clean_name(&c.name).eq_ignore_ascii_case(who))
-                })
-            })
-        } else {
-            return self.player_by_num(who, out);
-        };
-        if found.is_none() {
-            out.print(&format!("Player {who} is not on the server\n"));
-        }
-        found
-    }
-
-    /// `SV_BanClient` (0x8171360): `%s %s\r\n` (GUID, cleaned name) appended and the client
-    /// kicked, unless he has no GUID or is in `ban.txt`. vcod also appends an off-LAN
-    /// client's [`address_guid`], so one with a new hex stays out.
-    pub(super) fn ban_client(&mut self, slot: usize, out: &mut Redirect) {
-        let Some(c) = self.core.clients[slot].as_ref() else {
-            return;
-        };
-        let (guid, name, addr) = (
-            c.extra.guid.clone(),
-            crate::game::say::clean_name(&c.name),
-            address_guid(c.link.addr),
-        );
-        let keys: Vec<String> = [Some(guid).filter(|g| !g.is_empty()), addr]
-            .into_iter()
-            .flatten()
-            .collect();
-        if keys.is_empty() {
-            out.print("Can't ban user, GUID is unknown\n");
-        } else if keys.iter().all(|k| self.core.bans.lists_guid(k)) {
-            out.print(&format!("This GUID ({}) is already banned\n", keys[0]));
-        } else {
-            for k in keys {
-                if !self.core.bans.lists_guid(&k) {
-                    self.core.bans.append_line(&k, &name);
-                }
-            }
-            self.kick_slot(slot, out);
-        }
-    }
-
-    /// The kick helper's drop (0x816c96e; cod4-handshake.md 14.1): its
-    /// `<slot>:<name> <reason>` line reaches the redirect; a zombie prints and
-    /// drops nothing.
-    fn kick_slot(&mut self, slot: usize, out: &mut Redirect) {
-        let Some(c) = self.core.clients[slot].as_ref() else {
-            return;
-        };
-        if c.state == State::Zombie {
-            return;
-        }
-        out.print(&format!("{slot}:{} EXE_PLAYERKICKED\n", c.name));
-        self.drop_client(slot, "EXE_PLAYERKICKED");
-    }
-
-    /// `SV_IsTempBannedGuid`: a GUID a ban named within
-    /// `sv_kickBanTime` seconds; vcod's address guid the same.
-    pub(super) fn temp_banned(&self, guid: &str, addr: Option<&str>) -> bool {
-        let secs = self.game.cvars().float("sv_kickBanTime");
-        let now = self.core.sv_time_ms;
-        self.game.temp_bans.iter().any(|(g, a, t)| {
-            let named = (!guid.is_empty() && g == guid) || (addr.is_some() && a.as_deref() == addr);
-            named && f64::from(secs) * 1000.0 >= f64::from(now - t)
-        })
-    }
-}
-
-/// vcod's stand-in for the authorize server's tie of a GUID to a key: an
-/// off-LAN client's IPv4 address as a signed integer, as CoD1 and CoD2 ban
-/// ([`crate::engine::bans::guid_of`]); `None` on the LAN.
-pub(super) fn address_guid(addr: SocketAddr) -> Option<String> {
-    match crate::engine::bans::guid_of(crate::engine::Lan::Cod2, addr) {
-        0 => None,
-        g => Some(g.to_string()),
     }
 }
 

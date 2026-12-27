@@ -383,9 +383,6 @@ impl conn::ConnGame for Cod2Game {
     fn flushed(e: &mut Cod2Server) {
         e.follow_maxclients();
     }
-    fn drop_client(e: &mut Cod2Server, slot: usize, reason: &str) {
-        e.drop_client(slot, reason);
-    }
     fn script(e: &mut Cod2Server) -> Option<&mut crate::game::script::ScriptRuntime> {
         e.game.level.as_mut().map(|l| &mut l.rt)
     }
@@ -452,20 +449,6 @@ impl conn::ConnGame for Cod2Game {
         level.players.get(slot)?.as_ref()?;
         Some(crate::voice::Voicer::default())
     }
-    /// `SV_AuthorizeIpPacket`'s checks at the `accept` (0x808da2a), on the
-    /// stand-in guid ([`crate::engine::bans::guid_of`]).
-    fn ban_on(e: &mut Cod2Server, from: SocketAddr, _: &str) -> Option<(&'static str, String)> {
-        let guid = crate::engine::bans::guid_of(crate::engine::Lan::Cod2, from);
-        let secs = e.game.cvars().float("sv_kickBanTime");
-        let kind = if e.core.bans.is_banned(guid) {
-            "permanently"
-        } else if (e.core.run.temp_bans).banned(guid, e.core.sv_time_ms, secs) {
-            "temporarily"
-        } else {
-            return None;
-        };
-        Some((kind, guid.to_string()))
-    }
     /// `ClientConnect` (0x80f8e7a): `g_password` unless empty or `none`,
     /// compared case-sensitively.
     fn password_refused(e: &Cod2Server, password: &str) -> bool {
@@ -476,21 +459,6 @@ impl conn::ConnGame for Cod2Game {
         if let Some(level) = e.game.level.as_mut() {
             level.disconnect(slot);
         }
-    }
-    fn find_player(
-        e: &Cod2Server,
-        by_name: bool,
-        who: &str,
-        out: &mut crate::rcon::Redirect,
-    ) -> Option<usize> {
-        if by_name {
-            e.player_by_name(who, out)
-        } else {
-            e.player_by_num(who, out)
-        }
-    }
-    fn ban_client(e: &mut Cod2Server, slot: usize, out: &mut crate::rcon::Redirect) {
-        e.ban_client(slot, out);
     }
 }
 

@@ -2,6 +2,83 @@
 
 use super::*;
 use crate::engine::GameModule;
+use crate::engine::bans::Guid;
+use crate::engine::console::{Adr, ConsoleGame, Ping, Seat, kick_usage};
+
+impl ConsoleGame for Cod1Game {
+    /// 1.1 has no temporary bans; 1.5's and UO's `kick` is none.
+    const BRIEF_BANS: &'static [&'static str] = &["tempbanuser", "tempbanclient"];
+    const NO_GUID: &'static str = "";
+
+    fn seat(e: &Server, slot: usize) -> Option<Seat<'_>> {
+        let live = e.core.clients.get(slot)?.as_ref();
+        let c = live.or(e.game.zombies[slot].as_ref())?;
+        Some(Seat {
+            name: live.map_or("", |c| &c.name),
+            userinfo: live.map_or("", |c| &c.link.userinfo),
+            ping: match live {
+                None => Ping::Zombie,
+                Some(c) if c.state == ClientState::Connected => Ping::Connecting,
+                Some(c) => Ping::Ms(c.link.ping),
+            },
+            last_packet_ms: c.link.last_packet_ms,
+            addr: c.bot_port.map_or(Adr::Ip(c.link.addr), Adr::Bot),
+            qport: c.link.netchan.qport,
+            rate: c.rate(e.game.dedicated),
+            guid: Self::guid(c.link.addr, ""),
+        })
+    }
+    fn guid(addr: SocketAddr, _: &str) -> Guid {
+        Guid::Num(guid_of(crate::engine::Lan::Cod1, addr))
+    }
+    fn kick_ban_time(e: &Server) -> f32 {
+        crate::game::builtins::cvar::atof(&e.live_cvar("sv_kickBanTime", "300"))
+    }
+    /// 1.1's are fixed texts (0x80d3c80).
+    fn kick_usage(e: &Server, cmd: &str, by_name: bool) -> String {
+        match by_name {
+            _ if e.v15() => kick_usage(cmd, by_name),
+            true => kick_usage("kick", true),
+            false => kick_usage("kicknum", false),
+        }
+    }
+    fn drop_client(e: &mut Server, slot: usize, reason: &str) {
+        e.drop_client(slot, reason);
+    }
+    /// A kicked zombie's clock restarts, so he only lingers longer.
+    fn kick(e: &mut Server, slot: usize, out: &mut Redirect) {
+        e.drop_client_to(slot, "EXE_PLAYERKICKED", out);
+        let svs_ms = e.svs_time_ms();
+        if let Some(z) = e.game.zombies[slot].as_mut() {
+            z.link.last_packet_ms = svs_ms;
+        }
+    }
+    /// 1.5's (0x8089121) kicks with no print and skips a listed GUID. Retail 1.1 tells the
+    /// authorize server and leaves the client connected; vcod puts his GUID into `ban.txt`
+    /// instead (cod11-server-handshake.md, "Bans", "Permanent bans on 1.5").
+    fn ban_client(e: &mut Server, slot: usize, out: &mut Redirect) {
+        let Some(s) = Self::seat(e, slot) else {
+            return;
+        };
+        let (name, guid) = (s.name.to_string(), s.guid);
+        if guid.is_none() {
+            out.print(&format!(
+                "{name} is on the LAN and has no guid: not banned\n"
+            ));
+            return;
+        }
+        let listed = e.core.bans.is_banned(guid.clone());
+        if !listed {
+            let name = crate::game::say::clean_name(&name);
+            e.core.bans.append(guid, &name);
+        }
+        if !e.v15() {
+            out.print(&format!("{name} was banned from coming back\n"));
+        } else if !listed {
+            Self::kick(e, slot, out);
+        }
+    }
+}
 
 impl Server {
     /// A level load failed: queues what follows it
@@ -202,14 +279,17 @@ impl Server {
                 let text = self.status_text(now);
                 out.print(&text);
             }
-            console::Command::ClientKick(arg) => self.client_kick(arg.as_deref(), now, out),
-            console::Command::Kick(arg) => self.kick(arg.as_deref(), now, out),
+            console::Command::Player(argv)
+                if self.v15()
+                    || !(console::COMMANDS_15.iter()).any(|c| c.eq_ignore_ascii_case(&argv[0])) =>
+            {
+                self.player_command(&argv, out);
+            }
             console::Command::AddBot(args) => bot_admin::add_bot_command(self, &args, out),
             console::Command::RemoveBot(arg) => {
                 bot_admin::remove_bot_command(self, arg.as_deref(), out)
             }
             console::Command::ListBots => bot_admin::list_bots(self, out),
-            console::Command::DumpUser(arg) => self.dump_user(arg.as_deref(), out),
             console::Command::ServerInfo => {
                 let info = self.core.configstrings.first().cloned().unwrap_or_default();
                 out.print(&format!(
@@ -260,57 +340,12 @@ impl Server {
             // `SV_KillServer_f` (0x8084d3c): the process stays, idle until a
             // console `map` (cod11-server-handshake.md, "Shutdown").
             console::Command::KillServer => Cod1Game::shutdown(self, "EXE_SERVERKILLED"),
-            console::Command::BanUser(arg) => {
-                let Some(arg) = arg else {
-                    out.print("Usage: banUser <player name>\n");
-                    return true;
-                };
-                if let Some(slot) = self.player_by_name(&arg, out) {
-                    self.ban_slot(slot, now, out);
-                }
-            }
-            console::Command::BanClient(arg) => {
-                let Some(arg) = arg else {
-                    out.print("Usage: banClient <client number>\n");
-                    return true;
-                };
-                if let Some(slot) = self.player_by_num(&arg, out) {
-                    self.ban_slot(slot, now, out);
-                }
-            }
-            console::Command::Unban(arg) if self.v15() => {
-                let Some(arg) = arg else {
-                    out.print("Usage: unban <client name>\n");
-                    return true;
-                };
-                if let Some(reply) = self.core.bans.unban_command(&arg) {
-                    out.print(&reply);
-                }
-            }
             console::Command::CvarList(filter) => {
                 let text = match self.table() {
                     Some(cvars) => cvars.list(filter.as_deref()),
                     None => crate::cvars::Cvars::default().list(filter.as_deref()),
                 };
                 out.print(&text);
-            }
-            console::Command::TempBan { by_num, arg } if self.v15() => {
-                let Some(arg) = arg else {
-                    out.print(if by_num {
-                        "Usage: tempBanClient <client number>\n"
-                    } else {
-                        "Usage: tempBanUser <player name>\n"
-                    });
-                    return true;
-                };
-                let slot = if by_num {
-                    self.player_by_num(&arg, out)
-                } else {
-                    self.player_by_name(&arg, out)
-                };
-                if let Some(slot) = slot {
-                    self.temp_ban_slot(slot, now, out);
-                }
             }
             console::Command::SetScr { word, name, value } if self.v15() => {
                 let Some(value) = value else {
@@ -324,9 +359,7 @@ impl Server {
                     }
                 }
             }
-            console::Command::TempBan { .. }
-            | console::Command::SetScr { .. }
-            | console::Command::Unban(_) => {
+            console::Command::Player(_) | console::Command::SetScr { .. } => {
                 let word = line.split_whitespace().next().unwrap_or_default();
                 out.print(&crate::rcon::unknown_command(word));
             }
@@ -412,120 +445,6 @@ impl Server {
         // are pushed carries its argument (coduo-diff.md 25.1).
         self.game.argv1 = line["exec ".len()..].to_string();
         self.exec_file(&self.game.argv1.clone(), out);
-    }
-
-    /// `SV_KickNum_f` (0x8084be4) and `SV_GetPlayerByNum` (0x8083b9c). A
-    /// zombie counts as a client here: kicking one only restarts its clock.
-    fn client_kick(&mut self, arg: Option<&str>, now: Instant, out: &mut Redirect) {
-        let Some(arg) = arg else {
-            out.print("Usage: kicknum <client number>\n");
-            return;
-        };
-        if let Some(n) = self.player_by_num(arg, out) {
-            self.kick_slot(n, now, out);
-        }
-    }
-
-    /// `SV_GetPlayerByNum` (0x8083b9c): the slot in use that `arg` names,
-    /// or `None` after printing why not.
-    pub(super) fn player_by_num(&self, arg: &str, out: &mut Redirect) -> Option<usize> {
-        if !arg.bytes().all(|b| b.is_ascii_digit()) {
-            out.print(&format!("Bad slot number: {arg}\n"));
-            return None;
-        }
-        let n = arg.parse::<usize>().unwrap_or(usize::MAX);
-        if n >= self.core.clients.len() {
-            out.print(&format!(
-                "Bad client slot: {}\n",
-                arg.parse::<i64>().unwrap_or(-1)
-            ));
-            return None;
-        }
-        if self.core.clients[n].is_none() && self.game.zombies[n].is_none() {
-            out.print(&format!("Client {n} is not active\n"));
-            return None;
-        }
-        Some(n)
-    }
-
-    /// The tail both bans share (0x8084394, 0x8084524). Retail 1.1 tells the
-    /// authorize server and leaves the client connected; vcod puts his guid
-    /// into `ban.txt` instead (cod11-server-handshake.md, "Bans").
-    fn ban_slot(&mut self, slot: usize, now: Instant, out: &mut Redirect) {
-        let Some(c) = self.core.clients[slot]
-            .as_ref()
-            .or(self.game.zombies[slot].as_ref())
-        else {
-            return;
-        };
-        let name = if self.core.clients[slot].is_some() {
-            c.name.clone()
-        } else {
-            String::new()
-        };
-        let guid = guid_of(crate::engine::Lan::Cod1, c.link.addr);
-        if guid == 0 {
-            out.print(&format!(
-                "{name} is on the LAN and has no guid: not banned\n"
-            ));
-            return;
-        }
-        if self.v15() {
-            self.ban_slot_v15(slot, guid, &name, now, out);
-            return;
-        }
-        if !self.core.bans.is_banned(guid) {
-            self.core
-                .bans
-                .append(guid, &crate::game::say::clean_name(&name));
-        }
-        out.print(&format!("{name} was banned from coming back\n"));
-    }
-
-    /// 1.5's ban tail (0x8089121): the guid and the cleaned name appended to
-    /// `ban.txt` and the client kicked, with no print
-    /// (cod11-server-handshake.md, "Permanent bans on 1.5").
-    fn ban_slot_v15(
-        &mut self,
-        slot: usize,
-        guid: i32,
-        name: &str,
-        now: Instant,
-        out: &mut Redirect,
-    ) {
-        if self.core.bans.is_banned(guid) {
-            return;
-        }
-        self.core
-            .bans
-            .append(guid, &crate::game::say::clean_name(name));
-        self.kick_slot(slot, now, out);
-    }
-
-    /// 1.5's `tempBanUser`/`tempBanClient` past the lookup (0x8087f2a,
-    /// 0x8088087): the kick, then `%s (guid %i) was kicked for cheating` and
-    /// the guid into the table (cod11-server-handshake.md, "Bans").
-    fn temp_ban_slot(&mut self, slot: usize, now: Instant, out: &mut Redirect) {
-        let banned = self.core.clients[slot].as_ref().map(|c| {
-            (
-                guid_of(crate::engine::Lan::Cod1, c.link.addr),
-                crate::game::say::clean_name(&c.name),
-            )
-        });
-        self.kick_slot(slot, now, out);
-        if let Some((guid, name)) = banned
-            && guid != 0
-        {
-            out.print(&format!("{name} (guid {guid}) was kicked for cheating\n"));
-            // 0x80890f5 stamps the game clock (0x83ccd84).
-            self.core.run.temp_bans.add(guid, self.core.sv_time_ms);
-        }
-    }
-
-    /// `sv_kickBanTime`, read at each check (0x8088f75), so a change
-    /// reaches bans already made.
-    pub(super) fn kick_ban_time(&self) -> f32 {
-        crate::game::builtins::cvar::atof(&self.live_cvar("sv_kickBanTime", "300"))
     }
 
     /// The console's commands for this version, then every cvar, for the
@@ -616,72 +535,6 @@ impl Server {
             rt.host.cvars.set("sv_cheats", if on { "1" } else { "0" });
         }
         self.refresh_fall_heights();
-    }
-
-    /// The drop both kicks end in; a zombie's clock restarts, so a kicked
-    /// zombie only lingers longer.
-    pub(super) fn kick_slot(&mut self, slot: usize, now: Instant, out: &mut Redirect) {
-        self.drop_client_to(slot, "EXE_PLAYERKICKED", out);
-        let svs_ms = self.svs_time_ms();
-        if let Some(z) = self.game.zombies[slot].as_mut() {
-            z.last_packet = now;
-            z.link.last_packet_ms = svs_ms;
-        }
-    }
-
-    /// `SV_GetPlayerByName` (0x8083aa0): the first slot whose name matches
-    /// case-insensitively, as is or without its colour codes. A zombie's name
-    /// is gone, so it matches only an empty one.
-    pub(super) fn player_by_name(&self, name: &str, out: &mut Redirect) -> Option<usize> {
-        let found = (0..self.core.clients.len()).find(|&slot| {
-            let n = match (&self.core.clients[slot], &self.game.zombies[slot]) {
-                (Some(c), _) => c.name.as_str(),
-                (None, Some(_)) => "",
-                (None, None) => return false,
-            };
-            n.eq_ignore_ascii_case(name)
-                || crate::game::say::clean_name(n).eq_ignore_ascii_case(name)
-        });
-        if found.is_none() {
-            out.print(&format!("Player {name} is not on the server\n"));
-        }
-        found
-    }
-
-    /// `SV_Kick_f` (0x8084288). The name is looked up first, so `kick all`
-    /// prints the miss before it kicks every slot in use.
-    pub(super) fn kick(&mut self, arg: Option<&str>, now: Instant, out: &mut Redirect) {
-        let Some(arg) = arg else {
-            out.print("Usage: kick <player name>\nkick all = kick everyone\n");
-            return;
-        };
-        if let Some(slot) = self.player_by_name(arg, out) {
-            self.kick_slot(slot, now, out);
-        } else if arg.eq_ignore_ascii_case("all") {
-            for slot in 0..self.core.clients.len() {
-                if self.core.clients[slot].is_some() || self.game.zombies[slot].is_some() {
-                    self.kick_slot(slot, now, out);
-                }
-            }
-        }
-    }
-
-    /// `SV_DumpUser_f` (0x8084cc0).
-    fn dump_user(&mut self, arg: Option<&str>, out: &mut Redirect) {
-        let Some(arg) = arg else {
-            out.print("Usage: info <userid>\n");
-            return;
-        };
-        let Some(slot) = self.player_by_name(arg, out) else {
-            return;
-        };
-        let info = self.core.clients[slot]
-            .as_ref()
-            .map_or_else(String::new, |c| c.link.userinfo.clone());
-        out.print(&format!(
-            "userinfo\n--------\n{}",
-            console::info_print(&info)
-        ));
     }
 
     /// `SV_ConSay_f` (0x8084974): `h "\x15console: <text>"` to every client
@@ -845,18 +698,16 @@ impl Server {
                 num: slot,
                 score,
                 ping: if zombie {
-                    console::Ping::Zombie
+                    Ping::Zombie
                 } else if c.state == ClientState::Connected {
-                    console::Ping::Connecting
+                    Ping::Connecting
                 } else {
-                    console::Ping::Ms(c.link.ping)
+                    Ping::Ms(c.link.ping)
                 },
                 // The drop nukes the userinfo, and the name with it.
                 name: if zombie { "" } else { &c.name },
                 last_msg_ms: now.saturating_duration_since(c.last_packet).as_millis() as i64,
-                addr: c
-                    .bot_port
-                    .map_or(console::Adr::Ip(c.link.addr), console::Adr::Bot),
+                addr: c.bot_port.map_or(Adr::Ip(c.link.addr), Adr::Bot),
                 qport: c.link.netchan.qport,
                 rate: c.rate(self.game.dedicated),
             };
@@ -1848,7 +1699,10 @@ mod tests {
         let now = sv.core.sv_time_ms;
         let guid = guid_of(crate::engine::Lan::Cod1, wan);
         let old = challenge_for(&mut sv, wan, t);
-        sv.core.run.temp_bans.add(guid, now.wrapping_sub(300_000));
+        sv.core
+            .run
+            .temp_bans
+            .add(vec![guid.into()], now.wrapping_sub(300_000));
         let version = sv.game.proto.transport.version;
         sv.handle_packet(wan, &connect_pkt(old, QPORT, version), t);
         let refused = "\u{15}You are temporarily banned from this server";
@@ -1864,7 +1718,10 @@ mod tests {
             )
         );
         sv.core.run.temp_bans = crate::engine::bans::TempBans::default();
-        sv.core.run.temp_bans.add(guid, now.wrapping_sub(300_001));
+        sv.core
+            .run
+            .temp_bans
+            .add(vec![guid.into()], now.wrapping_sub(300_001));
         sv.handle_packet(wan, &oob("getchallenge"), t);
         assert_eq!(reply(&mut sv).1, "challengeResponse");
         sv.set_cvar("sv_kickBanTime", "400");
@@ -1890,6 +1747,15 @@ mod tests {
             rcon(sv, &format!("pw {line}"), at.get()).concat()
         };
         assert_eq!(ask(&mut sv, "unbanUser vcod"), "print\n");
+        for (line, usage) in [
+            (
+                "tempBanUser",
+                "tempBanUser <player name>\ntempBanUser all = kick everyone\n",
+            ),
+            ("clientkick", "clientkick <client number>\n"),
+        ] {
+            assert_eq!(ask(&mut sv, line), format!("print\nUsage: {usage}"));
+        }
         assert_eq!(
             ask(&mut sv, "banClient 0"),
             "print\nvcod is on the LAN and has no guid: not banned\n"

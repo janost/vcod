@@ -7,6 +7,8 @@ use std::time::Instant;
 
 use super::{Cod2Game, Cod2Server, State};
 use crate::cvars::Domain;
+use crate::engine::bans::{Guid, guid_of};
+use crate::engine::console::{ConsoleGame, Seat};
 use crate::engine::{GameModule, conn};
 use crate::rcon::Redirect;
 use crate::server::bot_admin;
@@ -239,6 +241,25 @@ pub(super) const SYSTEMINFO: &[&str] = &[
     "timescale",
 ];
 
+impl ConsoleGame for Cod2Game {
+    const NO_GUID: &'static str = "Can't ban user, GUID is 0\n";
+
+    fn seat(e: &Cod2Server, slot: usize) -> Option<Seat<'_>> {
+        let c = e.core.clients.get(slot)?.as_ref()?;
+        Some(conn::seat::<Self>(c, ""))
+    }
+    /// vcod's stand-in for the authorize server's ([`guid_of`]).
+    fn guid(addr: SocketAddr, _: &str) -> Guid {
+        Guid::Num(guid_of(crate::engine::Lan::Cod2, addr))
+    }
+    fn kick_ban_time(e: &Cod2Server) -> f32 {
+        e.game.cvars().float("sv_kickBanTime")
+    }
+    fn drop_client(e: &mut Cod2Server, slot: usize, reason: &str) {
+        e.drop_client(slot, reason);
+    }
+}
+
 impl Cod2Server {
     pub(super) fn connectionless(&mut self, from: SocketAddr, payload: &[u8], now: Instant) {
         // `v` and the binary rest past its line (`SV_VoicePacket`, 1.7).
@@ -354,10 +375,7 @@ impl Cod2Server {
         let arg = |i: usize| args.get(i).map_or("", String::as_str);
         match cmd.to_ascii_lowercase().as_str() {
             "status" => self.status(out),
-            "serverinfo" | "systeminfo" | "dumpuser" | "tell" | "banuser" | "banclient"
-            | "unbanuser" => {
-                self.console_common(&args, out);
-            }
+            _ if self.player_command(&args, out) || self.console_common(&args, out) => {}
             // `SV_ConSay_f` (Mac 0x171d16): `h` to everyone, the arguments
             // joined.
             "say" if args.len() > 1 => {
@@ -375,35 +393,6 @@ impl Cod2Server {
                 }
             }
             "say" => out.print(crate::rcon::SAY_USAGE),
-            // `SV_KickUser_f` (0x808c3bc); `kick` and `tempBanUser` are `SV_TempBan_f`
-            // (0x808c55e), which bans the guid for `sv_kickBanTime` (cod2-protocol.md 17.7).
-            "kick" | "onlykick" | "tempbanuser" => {
-                if args.len() != 2 {
-                    out.print(&format!(
-                        "Usage: {cmd} <player name>\n{cmd} all = kick everyone\n"
-                    ));
-                } else if let Some(slot) = self.player_by_name(arg(1), out) {
-                    let ban = !cmd.eq_ignore_ascii_case("onlykick");
-                    self.kick_and_temp_ban(slot, ban, out);
-                } else if arg(1).eq_ignore_ascii_case("all") {
-                    // The kick returns no guid for `all`: no ban.
-                    for slot in 0..self.core.clients.len() {
-                        if self.core.clients[slot].is_some() {
-                            self.kick(slot, out);
-                        }
-                    }
-                }
-            }
-            // `SV_KickClient_f` (0x808c4d0) by slot: `clientkick` alone,
-            // `tempBanClient` (`SV_TempBanNum_f` 0x808c6bc) with the ban.
-            "clientkick" | "tempbanclient" => {
-                if args.len() != 2 {
-                    out.print(&format!("Usage: {cmd} <client number>\n"));
-                } else if let Some(slot) = self.player_by_num(arg(1), out) {
-                    let ban = cmd.eq_ignore_ascii_case("tempbanclient");
-                    self.kick_and_temp_ban(slot, ban, out);
-                }
-            }
             "map" | "devmap" if arg(1).is_empty() => out.print(&crate::rcon::map_usage(cmd)),
             "map" | "devmap" => {
                 let devmap = cmd.eq_ignore_ascii_case("devmap");
@@ -503,75 +492,6 @@ impl Cod2Server {
             ));
         }
         out.print("\n");
-    }
-
-    /// A kick: the drop and its `<slot>:<name> <reason>` console line.
-    fn kick(&mut self, slot: usize, out: &mut Redirect) {
-        let name = self.core.clients[slot]
-            .as_ref()
-            .map_or(String::new(), |c| c.name.clone());
-        self.drop_client(slot, "EXE_PLAYERKICKED");
-        out.print(&format!("{slot}:{name} EXE_PLAYERKICKED\n"));
-    }
-
-    /// The kick (`FUN_0808c316`), then for `ban` and a non-zero guid
-    /// `%s (guid %i) was kicked for cheating` and the guid into the
-    /// temporary table (`SV_TempBan_f` 0x808c55e).
-    fn kick_and_temp_ban(&mut self, slot: usize, ban: bool, out: &mut Redirect) {
-        let Some((guid, name)) = self.guid_and_name(slot) else {
-            return;
-        };
-        self.kick(slot, out);
-        if ban && guid != 0 {
-            out.print(&format!("{name} (guid {guid}) was kicked for cheating\n"));
-            self.core.run.temp_bans.add(guid, self.core.sv_time_ms);
-        }
-    }
-
-    /// `SV_BanClient` (0x808d75a): a guid of 0 or one already in `ban.txt`
-    /// is refused with a print; otherwise `%i %s\r\n` is appended and the
-    /// client kicked.
-    pub(super) fn ban_client(&mut self, slot: usize, out: &mut Redirect) {
-        let Some((guid, name)) = self.guid_and_name(slot) else {
-            return;
-        };
-        if guid == 0 {
-            out.print("Can't ban user, GUID is 0\n");
-        } else if self.core.bans.is_banned(guid) {
-            out.print(&format!("This GUID ({guid}) is already banned\n"));
-        } else {
-            self.core.bans.append(guid, &name);
-            self.kick(slot, out);
-        }
-    }
-
-    /// A client's guid and its name as the bans write it (`I_CleanStr`
-    /// over the first 63 characters).
-    fn guid_and_name(&self, slot: usize) -> Option<(i32, String)> {
-        let c = self.core.clients[slot].as_ref()?;
-        let name = client_name(c);
-        let guid = if c.bot {
-            0
-        } else {
-            crate::engine::bans::guid_of(crate::engine::Lan::Cod2, c.link.addr)
-        };
-        Some((guid, crate::game::say::clean_name(name)))
-    }
-
-    /// `SV_GetPlayerByName` (Mac 0x1713d8): a name as sent, or cleaned of
-    /// colours, case folded.
-    pub(super) fn player_by_name(&self, name: &str, out: &mut Redirect) -> Option<usize> {
-        let found = self.core.clients.iter().position(|c| {
-            c.as_ref().is_some_and(|c| {
-                let n = client_name(c);
-                n.eq_ignore_ascii_case(name)
-                    || crate::game::say::clean_name(n).eq_ignore_ascii_case(name)
-            })
-        });
-        if found.is_none() {
-            out.print(&format!("Player {name} is not on the server\n"));
-        }
-        found
     }
 }
 

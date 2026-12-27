@@ -14,6 +14,7 @@ use vcod_common::net::netchan::ClientMessage;
 use vcod_common::net::protocol::{SnapshotHead, WireGame};
 
 use super::commands;
+use super::console::{Adr, ConsoleGame, Ping, Seat};
 use super::link;
 use super::slot::{Conn, PACKET_BACKUP, State};
 use super::{Engine, EngineCore, GameModule};
@@ -22,7 +23,9 @@ use crate::game::script::ScriptRuntime;
 use crate::rcon::{Redirect, Verdict};
 
 /// A game whose slots are [`Conn`]s: what the shared routines ask of it.
-pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
+pub trait ConnGame:
+    ConsoleGame + GameModule<Client = Conn<<Self as ConnGame>::Frame, <Self as ConnGame>::Extra>>
+{
     /// The frame a slot's ring files by message number.
     type Frame;
     /// The game's half of a slot.
@@ -43,8 +46,6 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     }
     /// Whether a download is in flight: such a client is not idle.
     fn downloading(c: &Self::Client) -> bool;
-    /// `SV_DropClient`.
-    fn drop_client(e: &mut Engine<Self>, slot: usize, reason: &str);
     /// The running level's script, `None` on a bare server.
     fn script(e: &mut Engine<Self>) -> Option<&mut ScriptRuntime>;
     /// The longest piece of configstring `i` one command carries.
@@ -102,19 +103,10 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     /// `slot` as a voice listener where he stands in the level, the rest of
     /// the row the caller's; `None` when he is not in it.
     fn voicer(e: &Engine<Self>, slot: usize) -> Option<crate::voice::Voicer>;
-    /// The ban on `from` or `guid`, the hex CoD4's challenge kept:
-    /// `permanently` or `temporarily`, and the GUID as the log names it.
-    fn ban_on(e: &mut Engine<Self>, from: SocketAddr, guid: &str)
-    -> Option<(&'static str, String)>;
     /// `ClientConnect`'s `g_password` refusal.
     fn password_refused(e: &Engine<Self>, password: &str) -> bool;
     /// `SV_FreeClient`'s game half: `ClientDisconnect` for `slot`.
     fn free_level_slot(e: &mut Engine<Self>, slot: usize);
-    /// `SV_GetPlayerByName` or `SV_GetPlayerByNum`; a miss prints why.
-    fn find_player(e: &Engine<Self>, by_name: bool, who: &str, out: &mut Redirect)
-    -> Option<usize>;
-    /// `SV_BanClient`.
-    fn ban_client(e: &mut Engine<Self>, slot: usize, out: &mut Redirect);
 }
 
 /// How long a live slot must have been silent before a connect with
@@ -132,6 +124,31 @@ pub struct Admit {
     pub challenge: i32,
     /// The challenge slot, `taken` once the client is in.
     pub ci: usize,
+}
+
+/// `c` as the console reads it, `hex` the GUID its challenge kept.
+pub fn seat<'a, G: ConnGame>(c: &'a G::Client, hex: &str) -> Seat<'a> {
+    let zombie = c.state == State::Zombie;
+    Seat {
+        name: if zombie { "" } else { &c.name },
+        userinfo: if zombie { "" } else { &c.link.userinfo },
+        ping: match c.state {
+            State::Zombie => Ping::Zombie,
+            State::Connected => Ping::Connecting,
+            _ => Ping::Ms(c.link.ping),
+        },
+        last_packet_ms: c.link.last_packet_ms,
+        // `NET_AdrToString` of a bot's address reads the IPX form (VERIFIED
+        // live, a test client in CoD2's `status`).
+        addr: if c.bot {
+            Adr::Bot(0)
+        } else {
+            Adr::Ip(c.link.addr)
+        },
+        qport: c.link.netchan.qport,
+        rate: c.rates.rate,
+        guid: G::guid(c.link.addr, hex),
+    }
 }
 
 /// `Cmd_Args` past the command as `SV_ConSay_f` and `SV_ConTell_f` read
@@ -364,9 +381,10 @@ impl<G: ConnGame> Engine<G> {
     /// line, the answer, the open challenge cleared. vcod's asks at the
     /// connect too: a challenge outlives the ban, and no authorize stands in front.
     pub(crate) fn refuse_banned(&mut self, from: SocketAddr, guid: &str) -> bool {
-        let Some((kind, guid)) = G::ban_on(self, from, guid) else {
+        let Some(kind) = self.ban_on(from, guid) else {
             return false;
         };
+        let guid = G::guid(from, guid).shown();
         log::info!("rejected connection from {kind} banned GUID {guid}");
         self.core.challenges.forget(from);
         self.send_oob(
@@ -1025,28 +1043,9 @@ impl<G: ConnGame> Engine<G> {
         })
     }
 
-    /// `SV_GetPlayerByNum` (CoD2 Mac 0x1714f6, CoD4 0x816cefc): digits only,
-    /// below `sv_maxclients`, a slot in use, a zombie's too.
-    pub(crate) fn player_by_num(&self, arg: &str, out: &mut Redirect) -> Option<usize> {
-        if !arg.bytes().all(|b| b.is_ascii_digit()) {
-            out.print(&format!("Bad slot number: {arg}\n"));
-            return None;
-        }
-        let n = crate::game::builtins::cvar::atoi(arg);
-        if n < 0 || n as usize >= self.core.clients.len() {
-            out.print(&format!("Bad client slot: {n}\n"));
-            return None;
-        }
-        if self.core.clients[n as usize].is_none() {
-            out.print(&format!("Client {n} is not active\n"));
-            return None;
-        }
-        Some(n as usize)
-    }
-
     /// The console commands both engines run alike: `serverinfo` and
-    /// `systeminfo` (`Info_Print`, the key padded to 20), `dumpuser`,
-    /// `tell`, `banUser`, `banClient` and `unbanUser`. False for any other.
+    /// `systeminfo` (`Info_Print`, the key padded to 20) and `tell`. False
+    /// for any other.
     pub(crate) fn console_common(&mut self, args: &[String], out: &mut Redirect) -> bool {
         let arg = |i: usize| args.get(i).map_or("", String::as_str);
         let print_info = |out: &mut Redirect, info: &str| {
@@ -1063,16 +1062,6 @@ impl<G: ConnGame> Engine<G> {
                 out.print("System info settings:\n");
                 print_info(out, &G::systeminfo(self));
             }
-            // `SV_DumpUser_f`: `userinfo`, a rule, then the pairs.
-            "dumpuser" => {
-                if args.len() != 2 {
-                    out.print("Usage: info <userid>\n");
-                } else if let Some(slot) = G::find_player(self, true, arg(1), out) {
-                    out.print("userinfo\n--------\n");
-                    let c = self.core.clients[slot].as_ref().unwrap();
-                    print_info(out, &c.link.userinfo);
-                }
-            }
             // `SV_ConTell_f`: the chat line to one client in the world.
             "tell" => {
                 let to = crate::game::builtins::cvar::atoi(arg(1));
@@ -1088,27 +1077,6 @@ impl<G: ConnGame> Engine<G> {
                 {
                     let text = format!("h \"\u{15}console: {}\"", console_args(&args[2..]));
                     self.send_server_command(slot, &text);
-                }
-            }
-            // `banUser` and `banClient` into `SV_BanClient`.
-            "banuser" | "banclient" => {
-                let by_name = args[0].eq_ignore_ascii_case("banuser");
-                if args.len() != 2 {
-                    out.print(if by_name {
-                        "Usage: banUser <player name>\n"
-                    } else {
-                        "Usage: banClient <client number>\n"
-                    });
-                } else if let Some(slot) = G::find_player(self, by_name, arg(1), out) {
-                    G::ban_client(self, slot, out);
-                }
-            }
-            // `unbanUser` into `SV_UnbanClient`.
-            "unbanuser" => {
-                if args.len() != 2 {
-                    out.print("Usage: unban <client name>\n");
-                } else if let Some(reply) = self.core.bans.unban_command(arg(1)) {
-                    out.print(&reply);
                 }
             }
             _ => return false,

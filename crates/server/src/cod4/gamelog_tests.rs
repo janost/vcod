@@ -183,7 +183,7 @@ fn cod4_console_dumpuser_kick_and_dvar_commands() {
         console(&mut sv, "kick shooter"),
         format!("1:shooter EXE_PLAYERKICKED\nshooter (guid \"{guid}\") was kicked for cheating\n")
     );
-    assert!(sv.temp_banned(&guid, None));
+    assert_eq!(sv.ban_on(probes[1].addr, &guid), Some("temporarily"));
     assert_eq!(
         console(&mut sv, "onlykick t\u{f6}rget"),
         "0:t\u{f6}rget EXE_PLAYERKICKED\n"

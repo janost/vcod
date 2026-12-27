@@ -79,15 +79,8 @@ pub enum Command {
     MapRotate,
     /// `SV_Status_f` (0x80846b4).
     Status,
-    /// `SV_KickNum_f` (0x8084be4); `None` when the argument count is not
-    /// exactly one, which prints the usage line.
-    ClientKick(Option<String>),
-    /// `SV_Kick_f` (0x8084288): a player name or `all`; `None` unless
-    /// there is exactly one argument.
-    Kick(Option<String>),
-    /// `SV_DumpUser_f` (0x8084cc0), by player name; `None` unless there is
-    /// exactly one argument.
-    DumpUser(Option<String>),
+    /// A command of `Engine::player_command`, as typed.
+    Player(Vec<String>),
     /// `SV_Serverinfo_f` (0x8084c68).
     ServerInfo,
     /// `SV_Systeminfo_f` (0x8084c94).
@@ -114,23 +107,6 @@ pub enum Command {
     /// `SV_KillServer_f` (0x8084d3c): `SV_Shutdown("EXE_SERVERKILLED")`
     /// and keep the process.
     KillServer,
-    /// `SV_BanUser_f` (0x8084394), by player name; `None` unless there is
-    /// exactly one argument.
-    BanUser(Option<String>),
-    /// `SV_BanNum_f` (0x8084524), by slot; `None` unless there is exactly
-    /// one argument.
-    BanClient(Option<String>),
-    /// 1.5's `unbanUser` (cod_lnxded 1.5b 0x808801b): drops the
-    /// `ban.txt` lines that name the argument; `None` unless there is
-    /// exactly one.
-    Unban(Option<String>),
-    /// 1.5's `tempBanUser` and `tempBanClient` (cod_lnxded 1.5b): a kick
-    /// whose address may not come back for `sv_kickBanTime` seconds. The
-    /// flag says whether the argument is a slot.
-    TempBan {
-        by_num: bool,
-        arg: Option<String>,
-    },
     /// 1.5's `setdrawfriend`, `setfriendlyfire` and `setkillcam` (0x808863e,
     /// 0x80886a9, 0x8088714): `scr_<name>` and `ui_<name>` set to the argument,
     /// read-only or not. `word` is the command as typed.
@@ -179,9 +155,10 @@ impl Command {
             Some("map_restart") => Command::MapRestart,
             Some("map_rotate") => Command::MapRotate,
             Some("status") => Command::Status,
-            Some("clientkick") => Command::ClientKick(one_arg()),
-            Some("kick") => Command::Kick(one_arg()),
-            Some("dumpuser") => Command::DumpUser(one_arg()),
+            Some(
+                "kick" | "clientkick" | "dumpuser" | "banuser" | "banclient" | "unbanuser"
+                | "tempbanuser" | "tempbanclient",
+            ) => Command::Player(argv),
             Some("serverinfo") => Command::ServerInfo,
             Some("systeminfo") => Command::SystemInfo,
             Some("say") => Command::Say(crate::game::say::concat_args(
@@ -200,18 +177,11 @@ impl Command {
             Some("stringusage") => Command::StringUsage,
             Some("quit") => Command::Quit,
             Some("killserver") => Command::KillServer,
-            Some("banuser") => Command::BanUser(one_arg()),
-            Some("banclient") => Command::BanClient(one_arg()),
-            Some("unbanuser") => Command::Unban(one_arg()),
             Some("cvarlist") => Command::CvarList(argv.get(1).cloned()),
             Some("addbot") => Command::AddBot(argv[1..].to_vec()),
             Some("removebot") => Command::RemoveBot((argv.len() > 1).then(|| argv[1..].join(" "))),
             Some("listbots") => Command::ListBots,
             Some("exec") => Command::Exec(one_arg()),
-            Some(w @ ("tempbanuser" | "tempbanclient")) => Command::TempBan {
-                by_num: w == "tempbanclient",
-                arg: one_arg(),
-            },
             Some(w @ ("setdrawfriend" | "setfriendlyfire" | "setkillcam")) => Command::SetScr {
                 word: argv[0].clone(),
                 name: match w {
@@ -291,33 +261,7 @@ impl Rotation {
     }
 }
 
-/// `SV_Status_f`'s ping column.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ping {
-    Connecting,
-    Zombie,
-    Ms(i32),
-}
-
-/// A client's address as `NET_AdrToString` (0x8080ef4) prints it.
-#[derive(Clone, Copy)]
-pub enum Adr {
-    Ip(std::net::SocketAddr),
-    /// A type-0 (bot) address with this port, stored as `SV_AddTestClient`
-    /// writes it (host order, 0x80875e3).
-    Bot(u16),
-}
-
-impl std::fmt::Display for Adr {
-    // `BigShort`, printed as a signed short (`127.0.0.1:-17522`); a bot's type
-    // falls to the IPX branch, its ten address bytes zero (0x8080f60).
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match *self {
-            Adr::Ip(a) => write!(f, "{}:{}", a.ip(), a.port() as i16),
-            Adr::Bot(port) => write!(f, "00000000.000000000000:{}", port.swap_bytes() as i16),
-        }
-    }
-}
+use crate::engine::console::{Adr, Ping};
 
 /// One row of `status`, in `SV_Status_f`'s format (0x80846b4, strings at
 /// 0x80d3f5c..0x80d3fa8).
@@ -515,12 +459,6 @@ mod tests {
         assert_eq!(Command::parse("map_restart"), Command::MapRestart);
         assert_eq!(Command::parse("MAP_ROTATE"), Command::MapRotate);
         assert_eq!(
-            Command::parse("clientkick 3 "),
-            Command::ClientKick(Some("3".into()))
-        );
-        assert_eq!(Command::parse("clientkick"), Command::ClientKick(None));
-        assert_eq!(Command::parse("clientkick 1 2"), Command::ClientKick(None));
-        assert_eq!(
             Command::parse("vstr nextmap"),
             Command::Unknown(vec!["vstr".into(), "nextmap".into()])
         );
@@ -529,17 +467,6 @@ mod tests {
     /// The argument rules each retail command checks, with rcon's requoting.
     #[test]
     fn admin_commands_parse() {
-        assert_eq!(
-            Command::parse("kick \"my name\" "),
-            Command::Kick(Some("my name".into()))
-        );
-        assert_eq!(Command::parse("kick a b"), Command::Kick(None));
-        assert_eq!(Command::parse("dumpuser"), Command::DumpUser(None));
-        assert_eq!(Command::parse("banUser a b"), Command::BanUser(None));
-        assert_eq!(
-            Command::parse("banclient 3"),
-            Command::BanClient(Some("3".into()))
-        );
         assert_eq!(Command::parse("cvarlist"), Command::CvarList(None));
         assert_eq!(
             Command::parse("cvarlist g_* x"),

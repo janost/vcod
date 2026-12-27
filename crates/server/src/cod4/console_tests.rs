@@ -170,14 +170,13 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
     ] {
         assert_eq!(console(&mut sv, line), want, "{line}");
         assert_eq!(sv.client_count(), 2, "{line}");
-        assert!(!sv.temp_banned(&guid, None), "{line}");
-        assert!(!sv.core.bans.lists_guid(&guid), "{line}");
+        assert_eq!(sv.ban_on(probes[0].addr, &guid), None, "{line}");
     }
     assert_eq!(
         console(&mut sv, "banUser t\u{f6}rget"),
         "0:t\u{f6}rget EXE_PLAYERKICKED\n"
     );
-    assert!(sv.core.bans.lists_guid(&guid));
+    assert!(sv.core.bans.is_banned(guid.as_str()));
     assert_eq!(
         console(&mut sv, "banClient 1"),
         format!("This GUID ({guid}) is already banned\n")
@@ -213,7 +212,7 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
         console(&mut sv, "unbanUser t\u{f6}rget"),
         "unbanned 1 user(s) named trget\n"
     );
-    assert!(!sv.core.bans.lists_guid(&guid));
+    assert!(!sv.core.bans.is_banned(guid.as_str()));
 }
 
 /// No authorize ties the hex to a key, so the ban writes the address's guid
@@ -239,7 +238,7 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
     let again = connect_again(&mut sv, &mut p, now);
     assert_eq!(again, "connectResponse ", "kicked, not banned");
     assert_eq!(console(&mut sv, "banClient 2"), "2:far EXE_PLAYERKICKED\n");
-    assert!(sv.core.bans.lists_guid(&addr_guid));
+    assert!(sv.core.bans.is_banned(addr_guid.as_str()));
     let mut back = Probe::new("far", 2, 28991, 0, &[]);
     back.addr = std::net::SocketAddr::from((ip, 28991));
     for hex in ["0123456789abcdef0123456789abcdef", ""] {

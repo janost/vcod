@@ -30,6 +30,54 @@ pub fn guid_of(lan: Lan, addr: SocketAddr) -> i32 {
     }
 }
 
+/// A client's GUID as its game's authorize server names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Guid {
+    /// 1.5's, UO's and CoD2's `%i`, 0 for none.
+    Num(i32),
+    /// CoD4's text, empty for none.
+    Text(String),
+}
+
+impl Guid {
+    pub fn is_none(&self) -> bool {
+        match self {
+            Guid::Num(n) => *n == 0,
+            Guid::Text(t) => t.is_empty(),
+        }
+    }
+
+    /// As the prints that name a client show it: `%i`, CoD4's `"%s"`.
+    pub fn shown(&self) -> String {
+        match self {
+            Guid::Num(n) => n.to_string(),
+            Guid::Text(t) => format!("\"{t}\""),
+        }
+    }
+}
+
+/// As `ban.txt` holds it.
+impl std::fmt::Display for Guid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Guid::Num(n) => n.fmt(f),
+            Guid::Text(t) => t.fmt(f),
+        }
+    }
+}
+
+impl From<i32> for Guid {
+    fn from(n: i32) -> Guid {
+        Guid::Num(n)
+    }
+}
+
+impl From<&str> for Guid {
+    fn from(t: &str) -> Guid {
+        Guid::Text(t.to_string())
+    }
+}
+
 /// What the lines of a `ban.txt` ban: each one's first token, `atoi`'d for
 /// CoD1 and CoD2, as it stands for CoD4.
 #[derive(Default)]
@@ -135,37 +183,28 @@ impl BanFile {
         }
     }
 
-    /// `SV_IsBannedGuid` (0x808d630): 0 is never banned; otherwise each
-    /// line's first token, `atoi`'d, against `guid`, the rest of the line
-    /// skipped.
-    pub fn is_banned(&mut self, guid: i32) -> bool {
-        if guid == 0 {
+    /// `SV_IsBannedGuid` (0x808d630, CoD4 1.7 0x816ec34): no GUID is never
+    /// banned; otherwise each line's first token against `guid`, a number's
+    /// `atoi`'d, a text's with `strcmp`, the rest of the line skipped.
+    pub fn is_banned(&mut self, guid: impl Into<Guid>) -> bool {
+        let guid = guid.into();
+        if guid.is_none() {
             return false;
         }
         self.refresh();
-        self.ids.nums.contains(&guid) || self.held_ids.nums.contains(&guid)
-    }
-
-    /// CoD4 1.7's `SV_IsBannedGuid` (0x816ec34): an empty GUID is never
-    /// banned; otherwise each line's first token against `guid` with
-    /// `strcmp`, the rest of the line skipped.
-    pub fn lists_guid(&mut self, guid: &str) -> bool {
-        if guid.is_empty() {
-            return false;
+        let ids = [&self.ids, &self.held_ids];
+        match guid {
+            Guid::Num(n) => ids.iter().any(|i| i.nums.contains(&n)),
+            Guid::Text(t) => {
+                let t = file_bytes(&t);
+                ids.iter().any(|i| i.texts.contains(&t))
+            }
         }
-        self.refresh();
-        let guid = file_bytes(guid);
-        self.ids.texts.contains(&guid) || self.held_ids.texts.contains(&guid)
     }
 
-    /// `SV_BanClient`'s append (0x808d75a): `%i %s\r\n`, the name cleaned.
-    pub fn append(&mut self, guid: i32, name: &str) {
-        self.append_line(&guid.to_string(), name);
-    }
-
-    /// The append with the GUID as text: CoD4 1.7's `%s %s\r\n`
-    /// (0x823137f). A line the file does not take is held in memory.
-    pub fn append_line(&mut self, guid: &str, name: &str) {
+    /// `SV_BanClient`'s append (0x808d75a, CoD4 1.7 0x823137f): the GUID and
+    /// the cleaned name. A line the file does not take is held in memory.
+    pub fn append(&mut self, guid: impl std::fmt::Display, name: &str) {
         let line = file_bytes(&format!("{guid} {name}\r\n"));
         let Some(p) = &self.path else {
             self.hold(&line);
@@ -328,39 +367,35 @@ fn skip_rest_of_line(b: &[u8], pos: &mut usize) {
     }
 }
 
-/// The temporary bans at 0x844010c: a guid and the `svs.time` it was put
-/// in, 0 a free entry.
+/// The temporary bans at 0x844010c (CoD4 1.7's 0x816e808): who was kicked and
+/// the `svs.time` of it. A client is held by either of the GUIDs vcod gives him.
 #[derive(Default)]
 pub struct TempBans {
-    entries: [(i32, i32); TEMP_BANS],
+    entries: Vec<(Vec<Guid>, i32)>,
 }
 
 impl TempBans {
-    /// `FUN_0808d72e`: the first free entry, else the oldest
-    /// (`FUN_0808d6ce`).
-    pub fn add(&mut self, guid: i32, now: i32) {
-        let mut oldest = 0;
-        let mut at = None;
-        for (i, &(g, t)) in self.entries.iter().enumerate() {
-            if g == 0 {
-                at = Some(i);
-                break;
-            }
-            if t < self.entries[oldest].1 {
-                oldest = i;
-            }
+    /// `FUN_0808d72e`: a full table gives up its oldest entry
+    /// (`FUN_0808d6ce`). vcod's keeps one entry a client.
+    pub fn add(&mut self, guids: Vec<Guid>, now: i32) {
+        if guids.is_empty() {
+            return;
         }
-        self.entries[at.unwrap_or(oldest)] = (guid, now);
+        self.entries.retain(|(g, _)| *g != guids);
+        if self.entries.len() == TEMP_BANS {
+            let oldest = (0..TEMP_BANS).min_by_key(|&i| self.entries[i].1);
+            self.entries.remove(oldest.unwrap_or(0));
+        }
+        self.entries.push((guids, now));
     }
 
-    /// `FUN_0808d5ac`: an entry for a non-zero `guid` whose age is not
-    /// above `sv_kickBanTime` seconds, the dvar read now.
-    pub fn banned(&self, guid: i32, now: i32, kick_ban_time: f32) -> bool {
-        guid != 0
-            && self
-                .entries
-                .iter()
-                .any(|&(g, t)| g == guid && now.wrapping_sub(t) as f32 <= 1000.0 * kick_ban_time)
+    /// `FUN_0808d5ac`: an entry with one of `guids` whose age is not above
+    /// `sv_kickBanTime` seconds, the dvar read now.
+    pub fn banned(&self, guids: &[Guid], now: i32, kick_ban_time: f32) -> bool {
+        self.entries.iter().any(|(held, t)| {
+            held.iter().any(|g| guids.contains(g))
+                && now.wrapping_sub(*t) as f32 <= 1000.0 * kick_ban_time
+        })
     }
 }
 
@@ -421,17 +456,24 @@ mod tests {
     #[test]
     fn temp_bans_age_out_and_reuse_the_oldest() {
         let mut t = TempBans::default();
-        t.add(7, 1000);
-        assert!(t.banned(7, 301_000, 300.0));
-        assert!(!t.banned(7, 301_001, 300.0));
-        assert!(!t.banned(0, 1000, 300.0));
+        let id = |g: i32| vec![Guid::Num(g)];
+        t.add(id(7), 1000);
+        assert!(t.banned(&id(7), 301_000, 300.0));
+        assert!(!t.banned(&id(7), 301_001, 300.0));
+        t.add(Vec::new(), 1000);
+        assert!(!t.banned(&[], 1000, 300.0), "a client with no guid");
         for g in 100..115 {
-            t.add(g, 2000 + g);
+            t.add(id(g), 2000 + g);
         }
+        for _ in 0..20 {
+            t.add(id(114), 2114);
+        }
+        assert!(t.banned(&id(7), 5000, 300.0), "one client kicked again");
         // Full: the next goes over guid 7's, the oldest.
-        t.add(200, 5000);
-        assert!(!t.banned(7, 5000, 300.0) && t.banned(200, 5000, 300.0));
-        assert!(t.banned(100, 5000, 300.0));
+        t.add(vec!["ab".into(), "200".into()], 5000);
+        assert!(!t.banned(&id(7), 5000, 300.0) && t.banned(&["200".into()], 5000, 300.0));
+        assert!(!t.banned(&["cd".into()], 5000, 300.0));
+        assert!(t.banned(&id(100), 5000, 300.0));
     }
 
     #[test]
@@ -511,7 +553,7 @@ mod tests {
         let mut f = BanFile::open(path.clone());
         assert!(!f.is_banned(42));
         std::fs::write(&path, "42 Foo\r\n").unwrap();
-        assert!(f.is_banned(42) && f.lists_guid("42") && !f.lists_guid("4"));
+        assert!(f.is_banned(42) && f.is_banned("42") && !f.is_banned("4"));
         let at = std::fs::metadata(&path).unwrap().modified().unwrap();
         std::fs::write(&path, "43 Foo\r\n").unwrap();
         let file = OpenOptions::new().write(true).open(&path).unwrap();

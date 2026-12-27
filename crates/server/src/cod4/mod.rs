@@ -148,9 +148,6 @@ pub struct Cod4Game {
     /// The level's zones, which a `fast_restart` runs the scripts over
     /// again.
     zones4: Option<std::rc::Rc<crate::game::cod4::Cod4Zones>>,
-    /// `svs.tempBans`: the GUIDs `tempBanClient` kicked, vcod's address
-    /// guid beside each (`oob::address_guid`), and when.
-    temp_bans: Vec<(String, Option<String>, i32)>,
     /// The socket and the wait `SV_SpawnServer` uses mid-command; without
     /// it (a test) its OOB lines wait in the core's `outbox`.
     net_now: Option<crate::cod2::NetNow>,
@@ -377,7 +374,7 @@ impl crate::engine::GameModule for Cod4Game {
         e.final_messages(reason);
         e.shutdown_game_log();
         e.heartbeat(true);
-        e.game.temp_bans.clear();
+        e.core.run.temp_bans = Default::default();
         if let Some(mut old) = e.game.level.take() {
             e.game.cvars = std::mem::take(&mut old.rt.host.cvars);
         }
@@ -430,9 +427,6 @@ impl conn::ConnGame for Cod4Game {
     }
     fn downloading(c: &Client) -> bool {
         c.extra.download.active()
-    }
-    fn drop_client(e: &mut Cod4Server, slot: usize, reason: &str) {
-        e.drop_client(slot, reason);
     }
     fn script(e: &mut Cod4Server) -> Option<&mut crate::game::script::ScriptRuntime> {
         e.game.level.as_mut().map(|l| &mut l.rt)
@@ -534,20 +528,6 @@ impl conn::ConnGame for Cod4Game {
             ..Default::default()
         })
     }
-    /// `SV_GetChallenge`'s checks of the hex (0x816f13b), vcod's of the
-    /// address beside it ([`oob::address_guid`]).
-    fn ban_on(e: &mut Cod4Server, from: SocketAddr, guid: &str) -> Option<(&'static str, String)> {
-        let addr = oob::address_guid(from);
-        let bans = &mut e.core.bans;
-        let kind = if bans.lists_guid(guid) || addr.as_deref().is_some_and(|a| bans.lists_guid(a)) {
-            "permanently"
-        } else if e.temp_banned(guid, addr.as_deref()) {
-            "temporarily"
-        } else {
-            return None;
-        };
-        Some((kind, format!("\"{guid}\"")))
-    }
     fn password_refused(e: &Cod4Server, password: &str) -> bool {
         let gp = e.game.cvars().get("g_password");
         !gp.is_empty() && gp != password
@@ -558,17 +538,6 @@ impl conn::ConnGame for Cod4Game {
         if let Some(level) = e.game.level.as_mut() {
             level.disconnect(slot);
         }
-    }
-    fn find_player(
-        e: &Cod4Server,
-        by_name: bool,
-        who: &str,
-        out: &mut crate::rcon::Redirect,
-    ) -> Option<usize> {
-        e.find_client(by_name, who, out)
-    }
-    fn ban_client(e: &mut Cod4Server, slot: usize, out: &mut crate::rcon::Redirect) {
-        e.ban_client(slot, out);
     }
 }
 
@@ -641,7 +610,6 @@ impl Cod4Server {
                 install: None,
                 common: Vec::new(),
                 zones4: None,
-                temp_bans: Vec::new(),
                 net_now: None,
                 game_seed: None,
                 script_overrides: None,
