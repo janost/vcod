@@ -2726,18 +2726,19 @@ trap 0x40. Addresses are `uo_cgame_mp_x86.dll`; `cg.refdef.vieworg` is
   `the_sprite_turns_by_the_rolls_whole_degrees_toward_zero`,
   `the_sprite_quad_rolls_as_angle_vectors_does`).
   `Chunk::normal` is `+0x118`, set at a contact in `move_chunk`.
-  `FlameSystem::walk` gives the chain walk's order off `Chunk::seq`, the
-  allocation order, and `quads` and `report` go in it. A stream chunk's
-  `seq` is its emission's. The move pass walks `FlameSystem::pool`, every
+  `FlameSystem::chunks` is in allocation order, the newest last:
+  `emit` and `lay` push at its end, and the chain draw removes without
+  moving the rest. `FlameSystem::walk` gives the chain walk's order off
+  it, and `quads` and `report` go in that. The move pass walks every
   chunk, a residue too, newest first, skips the dead, sheds a residue's
   flames at its place and moves them from their step, then moves the
-  residue itself, and `FlameSystem::lay` gives each birth the next `seq`
-  as it is laid (`the_move_pass_walks_the_pool_newest_first`,
+  residue itself (`the_move_pass_walks_the_pool_newest_first`,
   `a_frames_births_take_their_place_from_their_parents_age`,
   `a_residue_flame_grows_from_its_step_in_its_birth_frame`). A residue's
   flame keeps its owner, so the view's own residue flames are pulled in
-  as its stream is ("The pull"). Left out: the dead head's cut ("A dead
-  head").
+  as its stream is ("The pull"). A full pool of 0x2000 chunks takes no
+  more (`MAX_CHUNKS`, `a_full_pool_hands_out_no_chunk`). Left out: the
+  dead head's cut ("A dead head").
 
 ### 19.4 HUD
 
