@@ -415,12 +415,11 @@ impl Server {
             .as_ref()?
             .to_entity(self.game.proto, slot, c.last_processed_st);
         let (now, proto) = (self.core.sv_time_ms, self.game.proto);
-        let collision = self.game.world.as_ref().map(|w| &w.collision);
-        self.game
-            .module
-            .script
-            .as_mut()
-            .map(|rt| rt.host.bodies.push(state, None, now, collision, proto))
+        self.game.module.script.as_mut().map(|rt| {
+            rt.host
+                .bodies
+                .push(state, None, now, crate::game::bodies::DEAD_HEIGHT, proto)
+        })
     }
 
     /// Raises one event for the next snapshot build. The script builtins are

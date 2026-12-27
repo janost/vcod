@@ -42,7 +42,7 @@ impl Cod4Hud {
         let Some(Some(l)) = &self.loaded else {
             return Vec::new();
         };
-        if ps.pm_type >= PM_SPECTATOR || s.menus.open().is_some() {
+        if ps.pm_type >= PM_SPECTATOR {
             return Vec::new();
         }
         let Some(gs) = s.gamestate() else {
@@ -88,8 +88,9 @@ impl Cod4Hud {
         let sp = ScreenPlacement::cod4(size.0, size.1);
         let mut dv = crate::cod4_crosshair::Dvars::read(shell);
         // A sight's overlay stays (cod4-hud.md 2.1).
-        dv.draw &= !self.hidden;
-        dv.draw_turret &= !self.hidden;
+        let shown = !self.hidden(s);
+        dv.draw &= shown;
+        dv.draw_turret &= shown;
         crate::cod4_crosshair::quads(&view, &dv, &sp, &|m| image_of(l, m))
     }
 
@@ -118,7 +119,7 @@ impl Cod4Hud {
         use crate::play::cod4::{client_team, client_u32};
         let mut out = Vec::new();
         let (Some(Some(l)), Some(snap), false) =
-            (&self.loaded, s.client().snapshots.last(), self.hidden)
+            (&self.loaded, s.client().snapshots.last(), self.hidden(s))
         else {
             return out;
         };
@@ -251,7 +252,7 @@ impl Cod4Hud {
         now: i32,
         yaw: f32,
     ) -> Vec<HudQuad> {
-        let (Some(Some(l)), false) = (&self.loaded, self.hidden) else {
+        let (Some(Some(l)), false) = (&self.loaded, self.hidden(s)) else {
             return Vec::new();
         };
         let Some(tex) = image_of(l, crate::cod4_damage::HIT_DIRECTION) else {
@@ -274,7 +275,7 @@ impl Cod4Hud {
     ) -> Vec<HudQuad> {
         use crate::cod2_world_hud::{CONSTANT_SCALE, Size};
         let mut out = Vec::new();
-        let (Some(Some(l)), false) = (&self.loaded, self.hidden) else {
+        let (Some(Some(l)), false) = (&self.loaded, self.hidden(s)) else {
             return out;
         };
         let Some(snap) = s.client().snapshots.last() else {
@@ -329,8 +330,8 @@ impl Cod4Hud {
         let pointer = image_of(l, POINTER);
         // The foreground pass outlives a hidden HUD, but for a spectator.
         let spectator = snap.ps.word(vcod_cod4::ps_word!("pm_type")) == PM_SPECTATOR;
-        let drawn =
-            |e: &HudElem| !self.hidden || (e.flags & h::HE_FLAG_FOREGROUND != 0 && !spectator);
+        let shown = !self.hidden(s);
+        let drawn = |e: &HudElem| shown || (e.flags & h::HE_FLAG_FOREGROUND != 0 && !spectator);
         let mut elems: Vec<HudElem> = h::hud_elems(&snap.ps)
             .into_iter()
             .filter(|e| e.kind == h::kind::WAYPOINT && e.offscreen_material != 0 && drawn(e))

@@ -14,10 +14,12 @@ use vcod_common::asset_source::Asset;
 use vcod_common::movetrace::CONTENTS_BODY;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::{MoveRules, ProneCone};
+use vcod_gsc::EntId;
 
 use crate::game::host::{ClientEvent, GameHost, SimOp, SpawnMode};
 use crate::game::scoreboard::RosterSlot;
-use crate::game::script::{MenuRef, PakScripts, ScriptRuntime};
+use crate::game::script::{MenuRef, PakScripts, PassStop, ScriptRuntime};
+use crate::push::Rider;
 
 /// What CoD2's builtins read of a client that the shared host has no field
 /// for, by slot (`Cod2HostState::clients`).
@@ -232,6 +234,8 @@ pub struct Cod2Player {
     /// playing client, 0 otherwise, 0x4000000 for the frame after a
     /// `StuckInClient` push. Other players' moves clip a 0x2000000 body.
     pub contents: u32,
+    /// `linkTo`'s parent and the offset in its frame, while linked.
+    pub link_to: Option<(EntId, [f32; 3])>,
 }
 
 /// The events a player's body never carries (0x815486c; cod2-protocol.md 16):
@@ -298,6 +302,7 @@ impl Cod2Player {
             buttons: 0,
             latched_buttons: 0,
             contents: 0,
+            link_to: None,
         }
     }
 
@@ -1065,18 +1070,25 @@ impl Cod2Level {
         self.update_activate(slot, cmd, &oldcmd);
     }
 
+    /// `r.contents`: what the last end frame or his death left.
+    fn contents(&self, slot: usize, p: &Cod2Player) -> u32 {
+        let host = &self.rt.host;
+        if host.clients[slot].vitals.dead {
+            host.area.contents(slot as u32) as u32
+        } else {
+            p.contents
+        }
+    }
+
     /// `SV_LinkEntity` (0x809c63a) on `slot`'s body at `at`, with the contents the last end frame or
     /// his death left; `unlink` first where retail's caller does (cod2-combat.md 7.1).
     pub(crate) fn link_body(&mut self, slot: usize, at: [f32; 3], unlink: bool) {
         let Some(p) = self.players.get(slot).and_then(Option::as_ref) else {
             return;
         };
+        let contents = self.contents(slot, p) as i32;
         let host = &mut self.rt.host;
         let dead = host.clients[slot].vitals.dead;
-        let contents = match dead {
-            true => host.area.contents(slot as u32),
-            false => p.contents as i32,
-        };
         if unlink {
             host.area.unlink(slot as u32);
         }
@@ -1114,22 +1126,137 @@ impl Cod2Level {
         self.level_time = now_ms;
         crate::tick_trace::step!("Scr_RunThreads");
         _p = crate::tick_profile::phase("frame/scripts");
-        self.rt.run_frame(now_ms);
+        self.rt.run_threads(now_ms);
         self.sync_rules();
         _p = crate::tick_profile::phase("frame/drops");
         self.place_drops();
         _p = crate::tick_profile::phase("frame/test clients");
         self.install_test_clients();
-        crate::tick_trace::step!("G_RunFrame entities");
-        _p = crate::tick_profile::phase("frame/mantle and weapons");
-        self.mantle_blocks.run(&mut self.rt, self.level_time);
         crate::game::builtins::cod2::write_weapon_configstrings(&mut self.rt.host);
         self.combat.sync_weapons(&self.rt.host);
+        self.apply_script_writes();
+        crate::tick_trace::step!("G_RunFrame entities");
+        _p = crate::tick_profile::phase("frame/entities");
+        self.run_entities(now_ms);
+        self.mantle_blocks.run(&mut self.rt, self.level_time);
         _p = crate::tick_profile::phase("frame/missiles");
         self.run_missiles();
         _p = crate::tick_profile::phase("frame/corpses");
         self.run_corpses();
-        _p = crate::tick_profile::phase("frame/spawns");
+        // What the callbacks of the pass' damage wrote.
+        self.apply_script_writes();
+        // The ammo arrays the weapon builtins write are the host's own
+        // (`HostClient::ammo`), which the playerstate is built from.
+        self.rt.host.client_weapon_ops.clear();
+        // CoD1's bots hear the blasts off this list; CoD2's read the level.
+        self.rt.take_blast_noises();
+        _p = crate::tick_profile::phase("frame/end frames");
+        self.end_frame();
+        crate::tick_trace::step!("identify_clients");
+        _p = crate::tick_profile::phase("frame/identify");
+        self.identify_clients();
+        // `CheckVote` (Mac 0x1aeb2a) last: its line queues with the frame's commands, ahead of the
+        // configstring 15 it clears.
+        crate::tick_trace::step!("CheckVote");
+        _p = crate::tick_profile::phase("frame/vote");
+        self.rt.check_vote(now_ms);
+    }
+
+    /// `G_RunFrame`'s entity loop but the missiles and the corpses: each mover's push and each
+    /// linked client's `G_RunClient` on its turn.
+    fn run_entities(&mut self, now_ms: i32) {
+        let links = (self.players.iter().enumerate())
+            .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to?.0)))
+            .collect();
+        let mut pass = self.rt.begin_entity_pass(links);
+        let world = self.world.clone();
+        let collision = Some(&world.collision);
+        while let Some(stop) = self.rt.run_entity_pass(&mut pass, collision, &[], now_ms) {
+            match stop {
+                PassStop::Push(step) => self.push_mover(&step),
+                PassStop::Client(slot) => self.run_client_link(slot),
+                PassStop::Team(..) => unreachable!("CoD2 chains no team"),
+                PassStop::Blast(_) => unreachable!("CoD2's missiles are its own"),
+            }
+        }
+    }
+
+    /// `G_MoverTeam` (0x810fb0a) over the players (cod2-movement.md 23).
+    fn push_mover(&mut self, step: &crate::game::mover::Step) {
+        let rider = |(slot, p): (usize, &Option<Cod2Player>)| {
+            let p = p.as_ref()?;
+            let (mins, maxs) = p.ps.stance_box();
+            Some(Rider {
+                slot,
+                origin: p.ps.origin,
+                linked_at: p.ps.origin,
+                mins,
+                maxs,
+                contents: self.contents(slot, p),
+                ground: p.ps.ground_entity_num as u32,
+                delta_yaw: p.ps.delta_angles[1],
+                owner: None,
+                pushable: true,
+            })
+        };
+        let before: Vec<Rider> = (self.players.iter().enumerate())
+            .filter_map(rider)
+            .collect();
+        let mut riders = before.clone();
+        let world = self.world.clone();
+        self.rt.push_mover(step, &mut riders, &world.collision);
+        for (r, was) in riders.iter().zip(&before) {
+            if let Some(p) = self.players[r.slot].as_mut() {
+                p.ps.delta_angles[1] = r.delta_yaw;
+            }
+            if r.origin != was.origin {
+                self.move_client(r.slot, r.origin);
+            }
+        }
+    }
+
+    /// `G_RunClient` (0x80f66c8) on a linked client: at his offset in the parent's frame.
+    fn run_client_link(&mut self, slot: usize) {
+        let Some(p) = self.players[slot].as_mut() else {
+            return;
+        };
+        let Some((parent, offset)) = p.link_to else {
+            return;
+        };
+        // A `delete()` lets its children go inside the call (`G_FreeEntity` 0x811ee50), ahead of the
+        // free ours waits with.
+        let deleted = (self.rt.host.ents.get(parent)).is_none_or(|e| e.unlinked);
+        match self.rt.linked_spot(parent, offset).filter(|_| !deleted) {
+            Some(at) => {
+                self.move_client(slot, at);
+                self.link_body(slot, at.to_array(), false);
+            }
+            None => {
+                p.link_to = None;
+                if p.ps.pm_type == pm_type::NORMAL_LINKED {
+                    p.ps.pm_type = pm_type::NORMAL;
+                }
+            }
+        }
+    }
+
+    /// The engine's write of a client's origin, onto the playerstate and what the scripts and the
+    /// blasts read.
+    fn move_client(&mut self, slot: usize, at: Vec3) {
+        let Some(p) = self.players[slot].as_mut() else {
+            return;
+        };
+        p.ps.origin = at;
+        let body = crate::game::cod2_blast::BlastBody::of(&p.ps);
+        if let Some(b) = &mut self.rt.host.cod2_mut().clients[slot].body {
+            *b = body;
+        }
+        self.rt.set_client_origin(slot, at.to_array());
+    }
+
+    /// The spawns, the playerstate writes and the links the scripts asked for since the last call.
+    fn apply_script_writes(&mut self) {
+        let mut _p = crate::tick_profile::phase("frame/spawns");
         for s in std::mem::take(&mut self.rt.host.client_spawns) {
             crate::tick_trace::step!("ClientSpawn slot {}", s.slot);
             let pm = match s.mode {
@@ -1154,21 +1281,6 @@ impl Cod2Level {
         _p = crate::tick_profile::phase("frame/script ops");
         self.apply_sim_ops();
         self.apply_link_ops();
-        // The ammo arrays the weapon builtins write are the host's own
-        // (`HostClient::ammo`), which the playerstate is built from.
-        self.rt.host.client_weapon_ops.clear();
-        // CoD1's bots hear the blasts off this list; CoD2's read the level.
-        self.rt.take_blast_noises();
-        _p = crate::tick_profile::phase("frame/end frames");
-        self.end_frame();
-        crate::tick_trace::step!("identify_clients");
-        _p = crate::tick_profile::phase("frame/identify");
-        self.identify_clients();
-        // `CheckVote` (Mac 0x1aeb2a) last: its line queues with the frame's commands, ahead of the
-        // configstring 15 it clears.
-        crate::tick_trace::step!("CheckVote");
-        _p = crate::tick_profile::phase("frame/vote");
-        self.rt.check_vote(now_ms);
     }
 
     /// `ClientThink_real`'s mantle block (0x80f5c34; cod2-movement.md 9): the body's box at the
@@ -1194,8 +1306,7 @@ impl Cod2Level {
             });
     }
 
-    /// `linkTo` and `unlink` onto the playerstate: `pm_type` 1 while linked, back to 0. Stock
-    /// scripts link a player only to a trigger that stands still, so the body is not carried along.
+    /// `linkTo` and `unlink` onto the playerstate: `pm_type` 1 while linked, back to 0.
     fn apply_link_ops(&mut self) {
         use crate::game::host::LinkOp;
         for (slot, op) in std::mem::take(&mut self.rt.host.client_link_ops) {
@@ -1203,12 +1314,18 @@ impl Cod2Level {
                 continue;
             };
             match (op, p.ps.pm_type) {
-                (LinkOp::Link { .. }, pm_type::NORMAL) => {
+                (LinkOp::Link { parent, offset }, pm_type::NORMAL | pm_type::NORMAL_LINKED) => {
                     p.ps.pm_type = pm_type::NORMAL_LINKED;
                     p.ps.velocity = Vec3::ZERO;
+                    p.link_to = Some((parent, offset));
                 }
-                (LinkOp::Unlink, pm_type::NORMAL_LINKED) => p.ps.pm_type = pm_type::NORMAL,
-                _ => {}
+                (LinkOp::Link { .. }, _) => {}
+                (LinkOp::Unlink, pm) => {
+                    p.link_to = None;
+                    if pm == pm_type::NORMAL_LINKED {
+                        p.ps.pm_type = pm_type::NORMAL;
+                    }
+                }
             }
         }
     }
@@ -1249,7 +1366,7 @@ impl Cod2Level {
                     p.damage_from = p.ps.origin - Vec3::from(from);
                 }
                 // UO's vehicles and CoD1's guns (`cod2_turret` has CoD2's).
-                SimOp::Mount { .. } | SimOp::VehiclePain { .. } => {}
+                SimOp::Mount { .. } | SimOp::VehiclePain { .. } | SimOp::Cloned { .. } => {}
             }
         }
     }

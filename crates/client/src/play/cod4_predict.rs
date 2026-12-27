@@ -13,6 +13,7 @@ use vcod_common::fguard;
 
 use anyhow::Result;
 use glam::Vec3;
+use vcod_cod2::trajectory::Trajectory2;
 use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::model::XModelCollSurf;
 use vcod_cod4::collision::ClipMap;
@@ -508,6 +509,28 @@ impl PmWorld for Solids<'_> {
     }
 }
 
+/// What `CG_AdjustPositionForMover` (iw3mp.exe 0x4337d0) reads: the script movers' paths off the
+/// older snapshot, and the frame's times (cod4-client-view.md 5.5).
+pub struct Movers {
+    /// Each one's number, `pos` and `apos`.
+    pub paths: Vec<(u32, Trajectory2, Trajectory2)>,
+    /// `cg.physicsTime`, the predicted snapshot's.
+    pub snap: i32,
+    /// `cg.time`, where [`Solids`] has them.
+    pub time: i32,
+}
+
+impl Movers {
+    /// How far the entity a body stands on moves and turns between two times.
+    fn ride(&self, ps: &PlayerState, from: i32, to: i32) -> (Vec3, Vec3) {
+        let ground = (self.paths.iter()).find(|m| m.0 as i32 == ps.ground_entity_num);
+        ground.map_or((Vec3::ZERO, Vec3::ZERO), |(_, pos, apos)| {
+            let step = |t: &Trajectory2| t.evaluate_f32(to) - t.evaluate_f32(from);
+            (step(pos), step(apos))
+        })
+    }
+}
+
 /// What a frame's prediction gives the view.
 #[derive(Clone, Debug)]
 pub struct Predicted {
@@ -548,8 +571,8 @@ pub struct PredictStats {
 #[derive(Default)]
 pub struct Cod4Predictor {
     pub stats: PredictStats,
-    /// Last frame's newest `commandTime` and origin, uncorrected.
-    last: Option<(i32, Vec3)>,
+    /// Last frame's newest `commandTime`, its origin, uncorrected, and `cg.time`.
+    last: Option<(i32, Vec3, i32)>,
     /// The teleport bit, the view's client and `stats[4]` of the last snapshot predicted from: a
     /// change starts the view over.
     cut: Option<(u32, u32, i32)>,
@@ -671,6 +694,7 @@ impl Cod4Predictor {
         cmds: &[Cmd],
         frame: Option<&Cmd>,
         world: &dyn PmWorld,
+        movers: &Movers,
         rules: Rules,
         weapon: &dyn Fn(u32) -> WeaponMove,
         defs: Option<&dyn WeaponDefs>,
@@ -699,8 +723,20 @@ impl Cod4Predictor {
             .and_then(|t| cmds.iter().find(|c| c.server_time == t))
             .copied()
             .unwrap_or_default();
+        // Ahead of the replay, whose traces meet the mover where it is at `cg.time` (0x447443).
+        ps.origin += movers.ride(&ps, movers.snap, movers.time).0;
         let last = self.last;
-        let mut at_last = last.filter(|&(t, _)| t == ct).map(|_| ps.origin);
+        // `commandTime == oldPlayerState.commandTime`: the origin compared goes back to last
+        // frame's time, the yaw step stays (0x4474fb).
+        let mut at_last = None;
+        let mut cross = |ps: &mut PlayerState| {
+            if let Some((_, _, old_time)) = last.filter(|l| l.0 == ps.command_time) {
+                let (back, turn) = movers.ride(ps, movers.time, old_time);
+                at_last = Some(ps.origin + back);
+                ps.delta_angles[1] += turn.y;
+            }
+        };
+        cross(&mut ps);
         self.old_velocity.keep_from(ct);
         // `pmove_t.viewChange`: the kept cmds' steps, each cmd's once
         // (`viewChangeTime`).
@@ -746,12 +782,10 @@ impl Cod4Predictor {
             self.stats.cmds_run += 1;
             let t = cmd.server_time;
             self.old_velocity.store(t, ps.old_velocity);
-            if last.is_some_and(|(lt, _)| lt == t) {
-                at_last = Some(ps.origin);
-            }
+            cross(&mut ps);
         }
         // Last frame's prediction against this one's at the same cmd.
-        if let (Some((_, before)), Some(after)) = (last, at_last) {
+        if let (Some((_, before, _)), Some(after)) = (last, at_last) {
             let delta = before - after;
             let len = delta.length();
             self.stats.max_correction = self.stats.max_correction.max(len);
@@ -762,7 +796,7 @@ impl Cod4Predictor {
                 self.stats.missed += 1;
             }
         }
-        self.last = Some((ps.command_time, ps.origin));
+        self.last = Some((ps.command_time, ps.origin, movers.time));
         let mut provisional = 0.0;
         let mut drawn_aim = self.aim;
         match frame.filter(|f| f.server_time > ps.command_time) {
@@ -1009,6 +1043,13 @@ mod tests {
 
     use vcod_cod4::pmove::testing::FLOOR;
 
+    /// A frame with no mover.
+    const STILL: Movers = Movers {
+        paths: Vec::new(),
+        snap: 0,
+        time: 0,
+    };
+
     /// Over a base whose class script set the move scale, as the server's does.
     fn wire_of(snap: &PlayerState) -> delta::PlayerState {
         let mut base = delta::PlayerState::default();
@@ -1030,7 +1071,18 @@ mod tests {
             sprint_duration_scale: 1.0,
         };
         let (wire, rules) = (wire_of(snap), Rules::default());
-        let got = p.predict(&wire, (0, 0, 0), cmds, None, &FLOOR, rules, &w, None, 0.0);
+        let got = p.predict(
+            &wire,
+            (0, 0, 0),
+            cmds,
+            None,
+            &FLOOR,
+            &STILL,
+            rules,
+            &w,
+            None,
+            0.0,
+        );
         (got.ps, p.stats.cmds_run)
     }
 
@@ -1108,16 +1160,22 @@ mod tests {
         };
         let cut = (0, 0, 0);
         let rules = Rules::default();
-        let a = p.predict(&wire, cut, &cmds, None, &FLOOR, rules, &w, None, 0.0);
+        let a = p.predict(
+            &wire, cut, &cmds, None, &FLOOR, &STILL, rules, &w, None, 0.0,
+        );
         assert!(a.ps.origin.x > 1.0, "ran {:?}", a.ps.origin);
         // The same snapshot again: no correction.
-        p.predict(&wire, cut, &cmds, None, &FLOOR, rules, &w, None, 16.0);
+        p.predict(
+            &wire, cut, &cmds, None, &FLOOR, &STILL, rules, &w, None, 16.0,
+        );
         assert_eq!(p.stats.missed, 0);
         // A snapshot that puts the body 5 units aside at the same cmds.
         let mut moved = snap.clone();
         moved.origin.y += 5.0;
         let wire2 = moved.to_wire(&base);
-        let b = p.predict(&wire2, cut, &cmds, None, &FLOOR, rules, &w, None, 32.0);
+        let b = p.predict(
+            &wire2, cut, &cmds, None, &FLOOR, &STILL, rules, &w, None, 32.0,
+        );
         assert_eq!(p.stats.missed, 1);
         assert!((b.origin.y - b.ps.origin.y + 5.0 * (1.0 - 16.0 / 100.0)).abs() < 1e-3);
         assert!(p.drawn_error(16.0 + 100.0) == 0.0);
@@ -1128,12 +1186,86 @@ mod tests {
             &cmds,
             None,
             &FLOOR,
+            &STILL,
             rules,
             &w,
             None,
             48.0,
         );
         assert_eq!(p.drawn_error(48.0), 0.0);
+    }
+
+    /// The slab as entity 177, its top at this height.
+    struct Slab(f32);
+
+    impl PmWorld for Slab {
+        fn trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, p: u32, m: u32) -> Tr {
+            let down = Vec3::Z * self.0;
+            let mut t = FLOOR.trace(start - down, end - down, mins, maxs, p, m);
+            if t.entity_num == pmove::ENTITYNUM_WORLD as u32 {
+                t.entity_num = 177;
+            }
+            t
+        }
+    }
+
+    /// `CG_AdjustPositionForMover` in `CG_PredictPlayerState` (iw3mp.exe 0x447443, 0x4474fb): a
+    /// slab the server carries the player on, met where it is at the frame's time.
+    #[test]
+    fn a_mover_carries_its_rider() {
+        let w = |_| WeaponMove {
+            move_speed_scale: 1.0,
+            ads_move_speed_scale: 0.5,
+            sprint_duration_scale: 1.0,
+        };
+        for (speed, spin) in [
+            (Vec3::Z * 100.0, 0.0),
+            (Vec3::Z * -100.0, 0.0),
+            (Vec3::X * 100.0, 90.0),
+        ] {
+            let path = |delta: Vec3| Trajectory2 {
+                tr_type: vcod_cod2::trajectory::TR_LINEAR,
+                tr_time: 1000,
+                tr_duration: 0,
+                base: Vec3::ZERO,
+                delta,
+            };
+            let at = |t: i32| (t - 1000) as f32 / 1000.0;
+            let mut p = Cod4Predictor::default();
+            let mut cmds = Vec::new();
+            for t in (1100..1600).step_by(10) {
+                cmds.push(Cmd {
+                    server_time: t,
+                    ..Cmd::default()
+                });
+                let to = t / 50 * 50 + 50;
+                let spot = speed * at(to) + Vec3::Z * 0.125;
+                let mut snap = PlayerState::spawn(spot, 0.0, to - 60);
+                snap.ground_entity_num = 177;
+                snap.delta_angles[1] = spin * at(to);
+                let movers = Movers {
+                    paths: vec![(177, path(speed), path(Vec3::Y * spin))],
+                    snap: to,
+                    time: t,
+                };
+                let (wire, world) = (wire_of(&snap), Slab(speed.z * at(t)));
+                let (rules, now) = (Rules::default(), f64::from(t));
+                let cut = (0, 0, 0);
+                let v = p.predict(
+                    &wire, cut, &cmds, None, &world, &movers, rules, &w, None, now,
+                );
+                assert_eq!(v.ps.ground_entity_num, 177, "off the slab at {t}, {speed}");
+                let off = v.origin - (speed * at(t) + Vec3::Z * 0.125);
+                assert!(off.length() < 0.01, "{off} off at {t}, {speed}");
+                // The first frames' cmds do not reach back to the snapshot.
+                if t > 1200 {
+                    let yaw = spin * (at(to) - 0.01);
+                    let turned = v.ps.view_angles[1];
+                    assert!((turned - yaw).abs() < 0.02, "{turned} for {yaw} at {t}");
+                }
+            }
+            assert_eq!(p.stats.missed, 0, "{speed}");
+        }
     }
 
     /// A packed `solid`'s box is a unit inside the player's.

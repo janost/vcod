@@ -29,7 +29,7 @@ pub enum PassStop {
 
 impl ScriptRuntime {
     /// [`ScriptRuntime::run_threads`], then the whole entity pass, with no clients: blasts go
-    /// unwalked and movers push no one. `Cod1Module::run_frame_cod1` runs the halves itself.
+    /// unwalked and movers push no one. CoD1's and CoD2's levels run the halves themselves.
     pub fn run_frame(&mut self, now_ms: i32) {
         let p = crate::tick_profile::phase("scripts/threads");
         self.run_threads(now_ms);
@@ -169,11 +169,9 @@ impl ScriptRuntime {
                 pass.next += 1;
                 return Some(PassStop::Client(slot));
             }
-            // The body queue is not in the object table; a corpse's only
-            // work is its think.
+            // The body queue is not in the object table.
             if (BODY_FIRST..BODY_FIRST + BODY_QUEUE_SIZE as u32).contains(&n) {
-                let p = self.host.defs.proto;
-                self.host.bodies.run_think(n, now_ms, p);
+                crate::game::bodies::run(&mut self.host, n, now_ms);
                 pass.next += 1;
                 continue;
             }

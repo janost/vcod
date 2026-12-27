@@ -154,12 +154,12 @@ fn a_pusher_copy_is_tested_on_its_own() {
     let copy = Pusher::Copy(171);
     assert!(
         world
-            .pusher_box_trace(copy, at, at, mins, maxs, MASK_PLAYERSOLID)
+            .pusher_trace(copy, at, at, mins, maxs, MASK_PLAYERSOLID, true)
             .startsolid
     );
     assert!(
         !world
-            .pusher_box_trace(Pusher::Copy(5), at, at, mins, maxs, MASK_PLAYERSOLID)
+            .pusher_trace(Pusher::Copy(5), at, at, mins, maxs, MASK_PLAYERSOLID, true)
             .startsolid
     );
     assert!(world.box_position_test(at, mins, maxs, MASK_PLAYERSOLID));
@@ -1490,13 +1490,29 @@ fn a_model_trace_sees_only_that_model() {
     let floor = Vec3::new(0.0, 0.0, -8.0);
     assert!(
         !world
-            .model_box_trace(1, floor, floor, Vec3::ZERO, Vec3::ZERO, MASK_PLAYERSOLID)
+            .model_trace(
+                1,
+                floor,
+                floor,
+                Vec3::ZERO,
+                Vec3::ZERO,
+                MASK_PLAYERSOLID,
+                true
+            )
             .startsolid
     );
     let door = Vec3::new(200.0, 0.0, 32.0);
     assert!(
         world
-            .model_box_trace(1, door, door, Vec3::ZERO, Vec3::ZERO, MASK_PLAYERSOLID)
+            .model_trace(
+                1,
+                door,
+                door,
+                Vec3::ZERO,
+                Vec3::ZERO,
+                MASK_PLAYERSOLID,
+                true
+            )
             .startsolid
     );
 }
