@@ -1111,20 +1111,13 @@ fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
         set(EsField::APOS_TR_BASE[axis], a.to_bits() as i32);
     }
     let now = host.level_time_ms;
-    let world = host.world.clone();
     // The think at `deathAnimDuration` takes the fresh-corpse bit out (cod2-player-anims.md 10).
     let duration = match args.first() {
         Some(Value::Int(d)) => *d,
         Some(Value::Float(d)) => *d as i32,
         _ => 0,
     };
-    let number = host.bodies.push_raw(
-        e,
-        now,
-        world.as_ref().map(|w| &w.collision),
-        p,
-        Some((0x8_0000, duration)),
-    );
+    let number = host.bodies.push_raw(e, now, p, Some((0x8_0000, duration)));
     // `G_SetOrigin` from `ps.origin`, not a shot's rewound `r.currentOrigin`.
     let get_vec = |f| crate::game::corpse::field_vec(&state, p, f);
     let origin = host.cod2().clients[slot]

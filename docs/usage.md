@@ -501,6 +501,7 @@ Client cvars:
 | Cvar | Notes |
 |---|---|
 | `name`, `cl_run`, `sensitivity`, `m_yaw`, `m_pitch`, `m_filter`, `m_forward`, `m_side` | As retail |
+| `cl_goStandJumpTime` | CoD1 and UO: above 0, `+gostand` stands, and jumps only on a second press within that many ms |
 | `cl_freelook` | 0 moves with the mouse's vertical motion unless `+mlook` is held (`m_forward`; `m_side` under `+strafe`) |
 | `cg_fov` | Cheat-protected: 80 unless the server runs `sv_cheats 1` |
 | `r_flares`, `r_flareSize`, `r_flareFadeIn`, `r_flareFadeOut` | CoD1, cheat-protected: `r_flares 0` hides the sun's flare, 2 or 3 adds one on every dynamic light, `r_flareSize` (96) 640-wide pixels either side, fading in and out over the two fades' seconds (0.2) |

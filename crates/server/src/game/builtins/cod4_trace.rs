@@ -900,7 +900,7 @@ PROBE pass done";
         rt.with_host(|host, cx| {
             // The clone's slot, its move state set for the `corpse_` rows only.
             let e = vcod_common::net::msg::EntityState::null(p);
-            assert_eq!(host.bodies.push_raw(e, 0, None, p, None), clone.entity);
+            assert_eq!(host.bodies.push_raw(e, 0, p, None), clone.entity);
             let mut bad = Vec::new();
             let rows = vcod_cod4::testing::body_passed_rows(GSC);
             assert_eq!(rows.len(), 56);

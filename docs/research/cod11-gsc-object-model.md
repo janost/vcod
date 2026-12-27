@@ -2585,7 +2585,7 @@ of the line exists beyond the earlier run above.
 
 Not measured: whether a trigger brush of another kind on the line stops
 retail's trace, which ends on the first entity it meets. vcod skips every other
-kind and reaches the lookat behind it, and it does not test script models.
+kind and reaches the lookat behind it.
 
 ### 23.2 `linkTo`, `unlink`, `enableLinkTo`
 

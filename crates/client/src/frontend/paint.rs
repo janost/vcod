@@ -20,9 +20,9 @@ use super::browser::{Source, Status};
 use super::input::contains;
 use super::scan::{NOBODY_LOCAL, REFRESH_FAILED};
 use super::{
-    ITEM_ALIGN_CENTER2, ITEM_TYPE_UPREDITFIELD, ItemState, UI_GLINFO, UI_JOINGAMETYPE,
-    UI_NETGAMETYPE, UI_NETMAPCINEMATIC, UI_NETMAPPREVIEW, UI_NETSOURCE, UI_SERVERREFRESHDATE,
-    UI_STARTMAPCINEMATIC, Ui, UiEffect, cod2, listbox,
+    ITEM_ALIGN_CENTER2, ITEM_TYPE_UPREDITFIELD, UI_GLINFO, UI_JOINGAMETYPE, UI_NETGAMETYPE,
+    UI_NETMAPCINEMATIC, UI_NETMAPPREVIEW, UI_NETSOURCE, UI_SERVERREFRESHDATE, UI_STARTMAPCINEMATIC,
+    Ui, UiEffect, cod2, listbox,
 };
 use crate::console::shell::Shell;
 use crate::hud::font::{Slot, TextStyle, UiFonts};
@@ -34,7 +34,12 @@ impl Ui {
     /// Left edge and baseline on the 640 grid (`Item_SetTextExtents`
     /// 0x40013bb0, `ToWindowCoords` 0x40013b70). An owner draw's value width
     /// counts in the shift.
-    fn text_origin(item: &UiItem, label_w: f32, value_w: f32, empty: bool) -> (f32, f32) {
+    pub(crate) fn text_origin(
+        item: &UiItem,
+        label_w: f32,
+        value_w: f32,
+        empty: bool,
+    ) -> (f32, f32) {
         let b = if item.border != 0 {
             item.border_size
         } else {
@@ -103,14 +108,15 @@ impl Ui {
                     continue;
                 }
                 let st = &self.state[m][i];
+                let colors = (st.back, st.border_color);
                 if item.style == WINDOW_STYLE_CVAR_SHADER {
                     // `Item_Paint` (0x40016470) paints the window with the
                     // cvar's value for its shader and nothing of its type.
                     let shader = item.cvar.as_ref().and_then(|c| self.cvar_in(m, c, shell));
-                    p.window(item, st, shader.as_deref(), &mut out);
+                    p.window(item, colors, shader.as_deref(), &mut out);
                     continue;
                 }
-                p.window(item, st, None, &mut out);
+                p.window(item, colors, None, &mut out);
                 let focused =
                     self.focused(m, i) && !item.decoration && item.kind != ITEM_TYPE_LISTBOX;
                 let rt = self.real_time;
@@ -303,7 +309,12 @@ impl Ui {
             menu_window(&p, menu, &mut out);
             for (item, st) in menu.items.iter().zip(&self.state[m]) {
                 let shader = item.cvar.as_ref().and_then(|c| self.cvar_in(m, c, shell));
-                p.window(item, st, shader.as_deref(), &mut out);
+                p.window(
+                    item,
+                    (st.back, st.border_color),
+                    shader.as_deref(),
+                    &mut out,
+                );
             }
         }
         let images = out.into_iter().map(|q| q.texture);
@@ -669,13 +680,7 @@ fn menu_window(p: &Painter, menu: &UiMenu, out: &mut Vec<HudQuad>) {
     }
     let mut window = w.clone();
     window.rect = menu.rect;
-    let st = ItemState {
-        visible: true,
-        back: w.back,
-        border_color: w.border_color,
-        edit: Default::default(),
-    };
-    p.window(&window, &st, None, out);
+    p.window(&window, (w.back, w.border_color), None, out);
 }
 
 /// `Window_Paint`'s border shader for style 4 (`DC->Assets.gradientBar`,
@@ -788,19 +793,19 @@ impl Painter<'_> {
         }
     }
 
-    /// `Window_Paint`: the fill inside the border, then the border. An empty
-    /// `cvar_shader` (`WINDOW_STYLE_CVAR_SHADER`) draws nothing. A bordered
-    /// rect spanning the grid stretches with its border.
-    fn window(
+    /// `Window_Paint`: the fill inside the border, then the border, in those
+    /// two colours. An empty `cvar_shader` (`WINDOW_STYLE_CVAR_SHADER`) draws
+    /// nothing. A bordered rect spanning the grid stretches with its border.
+    pub(crate) fn window(
         &self,
         item: &UiItem,
-        st: &ItemState,
+        (back, c): ([f32; 4], [f32; 4]),
         cvar_shader: Option<&str>,
         out: &mut Vec<HudQuad>,
     ) {
         let face = match (item.style, &item.background) {
-            (WINDOW_STYLE_FILLED, Some(bg)) => Some((st.back, bg.clone())),
-            (WINDOW_STYLE_FILLED, None) => (st.back[3] > 0.0).then(|| (st.back, "white".into())),
+            (WINDOW_STYLE_FILLED, Some(bg)) => Some((back, bg.clone())),
+            (WINDOW_STYLE_FILLED, None) => (back[3] > 0.0).then(|| (back, "white".into())),
             // Style 3 draws whatever handle it holds, and a missing image's
             // or no background's is 0, the default shader (0x4000fa79).
             (WINDOW_STYLE_SHADER, Some(bg)) => {
@@ -815,7 +820,6 @@ impl Painter<'_> {
         let [x, y, w, h] = item.rect;
         let b = item.border_size;
         let spans = full_width(x, w) || (y <= 0.0 && y + h >= 480.0);
-        let c = st.border_color;
         // CoD2's `Window_Paint` has no gradient border (0x53a2df).
         let gradient = !self.exact;
         if item.border != 0 && spans && !self.exact {
@@ -1052,18 +1056,13 @@ mod tests {
             rect: [10.0, 10.0, 50.0, 20.0],
             ..UiItem::default()
         };
-        let st = ItemState {
-            visible: true,
-            back: [0.0; 4],
-            border_color: [0.0; 4],
-            edit: Default::default(),
-        };
+        let colors = ([0.0; 4], [0.0; 4]);
         let mut out = Vec::new();
-        p.window(&item, &st, None, &mut out);
+        p.window(&item, colors, None, &mut out);
         assert_eq!(out[0].texture, crate::hud::DEFAULT_SHADER);
         item.background = Some("ui_mp/assets/nothing_here".into());
         out.clear();
-        p.window(&item, &st, None, &mut out);
+        p.window(&item, colors, None, &mut out);
         assert_eq!(
             out[0].texture,
             crate::hud::default_if_missing("ui_mp/assets/nothing_here")
@@ -1084,14 +1083,9 @@ mod tests {
             border_size: 2.0,
             ..UiItem::default()
         };
-        let st = ItemState {
-            visible: true,
-            back: [0.0, 0.0, 0.0, 0.5],
-            border_color: [1.0; 4],
-            edit: Default::default(),
-        };
+        let colors = ([0.0, 0.0, 0.0, 0.5], [1.0; 4]);
         let mut out = Vec::new();
-        p.window(&item, &st, None, &mut out);
+        p.window(&item, colors, None, &mut out);
         let span = |q: &HudQuad| (q.verts[0][0], q.verts[2][0]);
         assert_eq!(span(&out[0]), (2.0, 1279.0), "the fill");
         assert_eq!(span(&out[3]), (0.0, 2.0), "the left side");

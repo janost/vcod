@@ -1,6 +1,7 @@
 //! Parser for CoD's `.efx` particle-script text. Curves are parsed, not
 //! evaluated; that is `fx::sim`. Grammar and defaults: `docs/research/efx-grammar.md`.
 
+use glam::Vec3;
 use vcod_cod2::efx::{attr, spawn};
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
 use vcod_common::game::Game;
@@ -133,13 +134,14 @@ impl From<vcod_cod2::efx::Kind> for Kind {
 
 /// CoD1's top-level `flags` tokens (grammar doc 3) as CoD2's attribute bits.
 /// Retail parses and ignores `expensivePhysics` (R9).
-const FLAG_BITS: [(&str, u32); 11] = [
+const FLAG_BITS: [(&str, u32); 12] = [
     ("useAlpha", attr::USE_ALPHA),
     ("emitFx", attr::EMIT_FX),
     ("relative", attr::RELATIVE),
     ("usePhysics", attr::USE_PHYSICS),
     ("impactKills", attr::IMPACT_KILLS),
     ("useModel", attr::USE_MODEL),
+    ("useBBox", attr::USE_BBOX),
     ("impactFx", attr::IMPACT_FX),
     ("depthHack", attr::DEPTH_HACK),
     ("deathFx", attr::DEATH_FX),
@@ -163,7 +165,22 @@ const SPAWN_BITS: [(&str, u32, u32); 10] = [
     ("affectedByWind", attr::AFFECTED_BY_WIND, 0),
 ];
 
-const SPAWN_ATTR: u32 = attr::ABSOLUTE_VEL | attr::ABSOLUTE_VEL2 | attr::AFFECTED_BY_WIND;
+/// The farthest a `useBBox` box reaches from its particle on any axis, units:
+/// a pool of wider ones traces the whole map every frame.
+const MAX_BBOX: f32 = 128.0;
+
+/// What a `useBBox` element traces, `[min, max]`: a box turned inside out or
+/// past [`MAX_BBOX`] is the point an element without the flag traces.
+pub fn trace_box(flags: u32, [min, max]: [Vec3; 2]) -> [Vec3; 2] {
+    let fits = min.cmple(max).all()
+        && min.cmpge(Vec3::splat(-MAX_BBOX)).all()
+        && max.cmple(Vec3::splat(MAX_BBOX)).all();
+    if flags & attr::USE_BBOX != 0 && fits {
+        [min, max]
+    } else {
+        [Vec3::ZERO; 2]
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct Emitter {
@@ -192,6 +209,8 @@ pub struct Emitter {
     pub angle_delta: R3,
     /// Restitution. `Some` means physics whatever `flags` says (R7, R9).
     pub bounce: Option<R1>,
+    /// `min` and `max`, the box a physics element traces, through [`trace_box`].
+    pub bbox: [Vec3; 2],
     /// United Offensive's `CameraShake` strength. Retail parses it into
     /// `bounce`'s slot (CoDUOMP.exe 0x4ac0c0); stock files write `bounce`
     /// first, so this one wins.
@@ -297,6 +316,7 @@ impl Default for Emitter {
             angle: zero3,
             angle_delta: zero3,
             bounce: None,
+            bbox: [Vec3::ZERO; 2],
             intensity: None,
             models: Vec::new(),
             impact_fx: Vec::new(),
@@ -652,9 +672,8 @@ fn dispatch_list(em: &mut Emitter, key: &str, items: Vec<String>) {
 fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> Result<(), String> {
     match key.to_ascii_lowercase().as_str() {
         "name" => em.name = Some(vals.join(" ")),
-        // A repeated key replaces its own tokens only.
+        // A repeated key adds its tokens (0x49bb30, 0x49be30).
         "flags" | "flag" => {
-            em.flags &= SPAWN_ATTR;
             for &v in vals {
                 match FLAG_BITS.iter().find(|(n, _)| n.eq_ignore_ascii_case(v)) {
                     Some((_, bit)) => em.flags |= bit,
@@ -663,8 +682,6 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
             }
         }
         "spawnflags" | "spawnflag" => {
-            em.flags &= !SPAWN_ATTR;
-            em.spawn_flags = 0;
             for &v in vals {
                 match SPAWN_BITS
                     .iter()
@@ -693,6 +710,10 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
         "angle" | "angles" => em.angle = r3_from_tokens(vals, line)?,
         "angledelta" => em.angle_delta = r3_from_tokens(vals, line)?,
         "bounce" => em.bounce = Some(r1_from_tokens(vals, line)?),
+        k @ ("min" | "max") => {
+            em.bbox[usize::from(k == "max")] = r3_from_tokens(vals, line)?.b.into();
+            em.flags |= attr::USE_BBOX | attr::USE_PHYSICS;
+        }
         "intensity" => em.intensity = Some(r1_from_tokens(vals, line)?),
         "density" => em.density = r1_from_tokens(vals, line)?,
         "variance" => em.variance = r1_from_tokens(vals, line)?,
@@ -787,6 +808,7 @@ pub fn parse(text: &str) -> Result<Effect, String> {
             ..Emitter::default()
         };
         parse_block_body(&mut p, &mut emitter)?;
+        emitter.bbox = trace_box(emitter.flags, emitter.bbox);
         emitters.push(emitter);
     }
     Ok(Effect { emitters })
@@ -900,6 +922,12 @@ Tail
             ("impactfx fx/a", "impactfx [\nfx/a\n]"),
             ("angles 1 2 3", "angle 1 2 3"),
             ("vel 1 2 3", "velocity 1 2 3"),
+            ("min -1 -2 -3 -4 -5 -6", "min -4 -5 -6"),
+            ("flags useBBox\nflags useAlpha", "flags useBBox useAlpha"),
+            (
+                "spawnFlags orgOnSphere\nspawnFlags absoluteVel",
+                "spawnFlags orgOnSphere absoluteVel",
+            ),
             ("accel 1 2 3", "acceleration 1 2 3"),
             ("flag useAlpha", "flags useAlpha"),
             ("spawnFlag orgOnSphere", "spawnFlags orgOnSphere"),
@@ -918,8 +946,10 @@ Tail
     #[test]
     fn non_finite_numbers_and_a_huge_file_are_refused() {
         for v in ["inf", "-inf", "nan", "1e39"] {
-            let text = format!("FxRunner\n{{\n\tdelay\t{v}\n}}\n");
-            assert!(parse(&text).is_err(), "{v}");
+            for key in ["delay", "min 0 0"] {
+                let text = format!("FxRunner\n{{\n\t{key}\t{v}\n}}\n");
+                assert!(parse(&text).is_err(), "{key} {v}");
+            }
         }
         assert!(parse("FxRunner\n{\n\tdelay\t1e30\n}\n").is_ok());
         let mut fs = vcod_common::pk3::Pk3Fs::empty();

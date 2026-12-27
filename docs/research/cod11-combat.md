@@ -4329,6 +4329,18 @@ VERIFIED, `G_BounceItem` 0x4E858, the settle:
 - otherwise, still airborne (0x4EAC0): `r.currentOrigin += plane.normal`,
   `pos.trBase = r.currentOrigin`, `pos.trTime = level.time`.
 
+VERIFIED, live (`client-probes/probe_corpseslope`, 1.1d and 1.5b
+mp_carentan, UO 1.51b mp_foy; fixtures
+`crates/server/tests/fixtures/dyingpose/*-corpseslope*.txt`): a player
+cloned alive at rest on a slope leaves a corpse that reads his own origin and
+angles for one or two frames, then the ground's plane, `(14.38, 28.00, -7.99)`
+for a yaw of 30 on a normal of `(0.15, 0.24, 0.96)`, and never moves again.
+The lift read 0.03 to 0.50 on 1.1d and 0.47 to 0.88 on 1.5b and UO. One cloned
+inside a slope's brush came down 17 units onto the ground under it, his
+angles kept, or (one spot of three) stayed up; one in solid all the way kept
+`trType` 5 with its `trTime` restarted every frame. A player still walking
+left his corpse 1.4 units further on.
+
 INFERRED, from the multiply at 0x4E90B: a clone never bounces. It never writes
 `physicsBounce` and `G_FreeEntity` bzeroed the slot, so the reflected velocity
 is multiplied to zero and the first contact settles it. INFERRED, from the two

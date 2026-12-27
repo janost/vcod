@@ -269,7 +269,7 @@ mod tests {
     fn a_reused_body_slot_launches_a_fresh_corpse() {
         let p = &super::super::COD4_HOST_PROTO;
         let mut q = BodyQueue::new(1);
-        let first = q.push_raw(EntityState::null(p), 1000, None, p, None);
+        let first = q.push_raw(EntityState::null(p), 1000, p, None);
         let body = q.body_mut(first).unwrap();
         launch(
             body,
@@ -287,7 +287,7 @@ mod tests {
         body.state.set(p, EsField::PosTrType, RAGDOLL.rest);
         body.state.set(p, EsField::GroundEntityNum, ENTITYNUM_WORLD);
         body.cod2.as_mut().unwrap().anim = Some(CorpseAnim { wire: 7, time: 0.5 });
-        let again = q.push_raw(EntityState::null(p), 9000, None, p, None);
+        let again = q.push_raw(EntityState::null(p), 9000, p, None);
         assert_eq!(again, first);
         let body = q.body_mut(again).unwrap();
         assert!(body.cod2.is_none());

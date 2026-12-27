@@ -627,9 +627,7 @@ fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
     set(EsField::TorsoAnim, c.torso_anim as i32);
     set(EsField::AposTrBase1, c.yaw.to_bits() as i32);
     let now = host.level_time_ms;
-    let number = host
-        .bodies
-        .push_raw(e, now, None, p, Some((0x8_0000, duration)));
+    let number = host.bodies.push_raw(e, now, p, Some((0x8_0000, duration)));
     // The level's corpse pass lands it and moves it by its death anim (cod4-combat.md 5.2).
     if let Some(b) = host.bodies.body_mut(number) {
         crate::game::cod4::corpse::launch(

@@ -2657,6 +2657,11 @@ and the same 128/32/64/2000 defaults.
   window, then each item through `0x30047fb0`. INFERRED (RTCW's
   `Menu_PaintAll` shape). An item with no `text` and a `cvar` prints the
   cvar's value, as RTCW's `Item_Text_Paint` does. INFERRED (lineage).
+- The cgame paints an item as the UI does (`cod11-front-end.md` 20.9 and
+  20.10): the window painter `0x30040ba0` reads `border`, `bordersize` and
+  `bordercolor` (item `+0x38`, `+0x44`, `+0x94`; `0x30040c18`, `0x30040c2e`,
+  `0x30040ef7`), and the text extents (`0x30045470`) and draws pass the
+  item's `textfont` (`+0xd0`, `0x300454f8`..`0x30045f3d`). VERIFIED (asm).
 - Every item of stock `hud.menu` is an owner draw, drawn natively by vcod
   (above). VERIFIED (`pak0.pk3`). A mod's replacement adds plain items:
   `zzz_zfunmod.pk3` (a public server, 2026-10-09) adds menus `fm_corners`

@@ -952,6 +952,10 @@ impl Shell {
         // non-zero keeps the forced-stance events off `cl_stance`
         // (docs/research/cod11-mantle.md, "The forced-stance events")
         s.register("cl_stanceTemp", "0", 0);
+        // docs/research/cod11-console.md 9
+        if game == Game::Cod1 {
+            s.register("cl_goStandJumpTime", "0", ARCHIVE);
+        }
         // docs/protocol-1.1.md, "The client's clock"
         s.register("cl_maxpackets", "30", ARCHIVE);
         s.register("cl_packetdup", "1", ARCHIVE);
@@ -3338,6 +3342,7 @@ mod tests {
                 "cl_forceavidemo",
                 "cl_freelook",
                 "cl_freezeDemo",
+                "cl_goStandJumpTime",
                 "cl_language",
                 "cl_languagesavailable",
                 "cl_maxPing",
