@@ -404,6 +404,27 @@ pub fn measure(font: &Font, text: &str, scale: f32) -> f32 {
         .sum()
 }
 
+/// Every prefix of `text` by its end in bytes, with the [`measure`] of it.
+pub fn prefix_widths(font: &Font, text: &str, scale: f32) -> impl Iterator<Item = (usize, f32)> {
+    let s = font.glyph_scale * font.unit_scale() * scale;
+    let advance = move |c: char| font.glyphs[glyph_index(c)].advance * s;
+    // A `^` at the end is literal until the next character makes it a code or a pair.
+    let (mut width, mut caret) = (0.0f32, false);
+    text.char_indices().map(move |(at, c)| {
+        let code = caret && is_colour_code(c);
+        let pair = caret && c == '^';
+        if caret && !code {
+            width += advance('^');
+        }
+        caret = c == '^' && !pair;
+        if !(caret || code || pair) {
+            width += advance(c);
+        }
+        let end = at + c.len_utf8();
+        (end, if caret { width + advance('^') } else { width })
+    })
+}
+
 /// `R_TextWidth` (CoDMP.exe 0x4df310, traps 0x43 and 0x34): the widest line,
 /// truncated to an int. A glyph with no advance measures as `.` (0x4dec50).
 /// `scale` is the trap's (cod11-hud-protocol.md 6).
@@ -749,6 +770,18 @@ mod tests {
         assert_eq!(parse_font_dat(&b, 16).unwrap().pages.len(), 256);
         b[(GLYPH_COUNT - 1) * RECORD_SIZE + 48..][..4].copy_from_slice(b"last");
         assert!(parse_font_dat(&b, 16).is_err());
+    }
+
+    #[test]
+    fn each_prefix_measures_as_it_does_alone() {
+        let f = crate::hud::hudelem::tests::test_font();
+        for text in ["", "ab c", "a^1b^^c^", "^^1^x^", "^1^2^3", "^^^4d^8é"] {
+            let ends: Vec<_> = prefix_widths(&f, text, 0.7).collect();
+            assert_eq!(ends.len(), text.chars().count());
+            for (end, width) in ends {
+                assert_eq!(width, measure(&f, &text[..end], 0.7), "{:?}", &text[..end]);
+            }
+        }
     }
 
     #[test]
