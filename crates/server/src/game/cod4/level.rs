@@ -333,7 +333,7 @@ pub struct Cod4Level {
     entity_history: std::collections::VecDeque<(
         i32,
         Arc<BTreeMap<u32, EntityState>>,
-        Arc<Vec<(u32, crate::game::temp_entity::Scope)>>,
+        Vec<(u32, crate::game::temp_entity::Scope)>,
     )>,
     /// The mantles' blockages ([`Self::spawn_mantle_block`]): the entity,
     /// its think's time and its box.
@@ -1755,7 +1755,7 @@ impl Cod4Level {
 
     /// The killcam (cod4-combat.md 7): a spectator whose script set `spectatorclient` and an
     /// `archivetime` is sent that client's playerstate from that long ago, with `deltaTime` the
-    /// look back. The entities are [`Self::killcam_entities`].
+    /// look back. The entities are [`Self::client_entities`].
     fn killcam_end_frame(&mut self, slot: usize, target: usize) -> bool {
         let back = self.rt.client_archive_ms(slot);
         if back <= 0 {
@@ -2117,15 +2117,13 @@ impl Cod4Level {
         out
     }
 
-    /// Keeps a snapshot round's entities for the killcam's look back.
-    pub fn archive_entities(&mut self, world: &BTreeMap<u32, EntityState>) {
-        let now = self.level_time;
-        if self
-            .entity_history
-            .front()
-            .is_some_and(|(t, _, _)| *t == now)
-        {
-            return;
+    /// The entities every snapshot of a round is taken from, the angles as 1.7's writer rounds
+    /// them (`angle16_sent`), kept for the killcam's look back.
+    pub fn world_round(&mut self) -> Arc<BTreeMap<u32, EntityState>> {
+        let sent = |(n, e): (u32, EntityState)| (n, e.sent());
+        let world: Arc<BTreeMap<_, _>> = Arc::new(self.entities().into_iter().map(sent).collect());
+        if self.archived() {
+            return world;
         }
         let scopes: Vec<_> = self
             .rt
@@ -2133,27 +2131,57 @@ impl Cod4Level {
             .map(|(n, te)| (n, te.scope))
             .collect();
         self.entity_history
-            .push_front((now, Arc::new(world.clone()), Arc::new(scopes)));
+            .push_front((self.level_time, world.clone(), scopes));
         let keep = self.history_frames();
         self.entity_history.truncate(keep);
+        world
     }
 
-    /// The entities a killcam follower is sent (cod4-combat.md 7): the archived round at
-    /// `archivetime`, its clocks moved up by its age (0x817a849), without the temp entities the
-    /// followed client was not sent. Word 0x54 (a missile's `launchTime`) moves even where unset.
-    pub fn killcam_entities(&self, slot: usize) -> Option<BTreeMap<u32, EntityState>> {
-        let p = self.players.get(slot)?.as_ref()?;
-        let t = p.killcam_at?;
-        let followed = p.ps.word(ps!("clientNum")) as usize;
-        let (at, w, scopes) = self.entity_history.iter().find(|(at, _, _)| *at <= t)?;
-        let back = (self.level_time - at) as u32;
-        let mut world = (**w).clone();
-        for (n, scope) in scopes.iter() {
-            if !scope.admits(followed) {
-                world.remove(n);
+    /// Whether [`Self::world_round`] ran this frame.
+    pub fn archived(&self) -> bool {
+        let newest = self.entity_history.front();
+        newest.is_some_and(|(t, _, _)| *t == self.level_time)
+    }
+
+    /// The level times [`Self::world_round`] kept, oldest first.
+    #[cfg(test)]
+    pub fn archived_rounds(&self) -> Vec<i32> {
+        self.entity_history.iter().rev().map(|r| r.0).collect()
+    }
+
+    /// The entities of `world`, the round's, that `slot` is sent: all but the one its playerstate
+    /// views from, as retail culls none by position (cod4-pmove.md 15), and the temp entities
+    /// scoped to another client (`r.clientMask`, cod4-combat.md 4). In a killcam they are the
+    /// archived round's at `archivetime` (cod4-combat.md 7), each temp entity by the mask it was
+    /// archived with (0x817a5b3), the clocks moved up by the round's age (0x817a849). Word 0x54 (a
+    /// missile's `launchTime`) moves even where unset.
+    pub fn client_entities(
+        &self,
+        slot: usize,
+        world: &BTreeMap<u32, EntityState>,
+    ) -> Vec<EntityState> {
+        let p = self.players.get(slot).and_then(Option::as_ref);
+        let viewer = p.map_or(slot as u32, |p| p.ps.word(ps!("clientNum")));
+        let killcam = p
+            .and_then(|p| p.killcam_at)
+            .and_then(|t| self.entity_history.iter().find(|(at, _, _)| *at <= t));
+        let (world, back, hidden) = match killcam {
+            Some((at, old, scopes)) => {
+                let hidden = scopes
+                    .iter()
+                    .filter(|(_, scope)| !scope.admits(viewer as usize))
+                    .map(|(n, _)| *n)
+                    .collect();
+                (&**old, (self.level_time - at) as u32, hidden)
             }
-        }
-        for e in world.values_mut() {
+            None => (world, 0, self.hidden_from(viewer as usize)),
+        };
+        let mut sent: Vec<EntityState> = world
+            .iter()
+            .filter(|&(n, _)| *n != viewer && !hidden.contains(n))
+            .map(|(_, e)| *e)
+            .collect();
+        for e in sent.iter_mut().filter(|_| back != 0) {
             for w in [0x10 / 4, 0x34 / 4, 0x70 / 4] {
                 if e.0[w] != 0 {
                     e.0[w] = e.0[w].wrapping_add(back);
@@ -2163,7 +2191,7 @@ impl Cod4Level {
                 e.0[0x54 / 4] = e.0[0x54 / 4].wrapping_add(back);
             }
         }
-        Some(world)
+        sent
     }
 
     /// `SV_CreateBaseline`: every entity as the load left it.

@@ -1464,7 +1464,7 @@ set, and +0x54 (a missile's `launchTime`) of `eType` 0, 4 and 0x42 always
 So with a kill's `psOffsetTime` in 1..50 the playerstate comes a frame
 younger than the entities. The prone capture's killcam reads `deltaTime`
 4200 where its entities sit 4250 back. VERIFIED live. vcod:
-`Cod4Level::killcam_end_frame`, `killcam_entities`; `cod4_prone_death_ab`
+`Cod4Level::killcam_end_frame`, `client_entities`; `cod4_prone_death_ab`
 matches every killcam row, `deltaTime` and the end included. VERIFIED (the
 gate).
 

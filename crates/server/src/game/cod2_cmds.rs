@@ -978,6 +978,46 @@ mod tests {
         assert_eq!(forced.as_deref(), Some("-1"), "he left");
     }
 
+    /// A move's first cmd is a delta off the playerstate its client was sent.
+    #[test]
+    fn the_cmd_source_is_the_sent_playerstates() {
+        use vcod_cod2::net::flags::{EF_CROUCHING, EF_PRONE};
+        use vcod_cod2::net::usercmd::default_usercmd;
+        let Some((mut level, now)) = level() else {
+            return;
+        };
+        let base = |level: &Cod2Level, slot: usize, what: &str| {
+            let sent = default_usercmd(&level.wire_playerstate(slot, 0).unwrap());
+            assert_eq!(level.cmd_source(slot).unwrap().usercmd(), sent, "{what}");
+            sent
+        };
+        let stands = base(&level, 0, "standing");
+        assert!(stands.weapon != 0 && stands.off_hand_index != 0);
+        for (what, e_flags, leanf, pos_frac, buttons) in [
+            ("crouching", EF_CROUCHING, 0.0, 0.0, 0x200),
+            ("prone", EF_PRONE, 0.0, 0.0, 0x100),
+            ("leaning left", 0, -0.5, 0.0, 0x40),
+            ("leaning right, aiming", 0, 0.5, 1.0, 0x1080),
+        ] {
+            let p = level.players[0].as_mut().unwrap();
+            p.ps.e_flags |= e_flags as u32;
+            (p.ps.leanf, p.ws.pos_frac) = (leanf, pos_frac);
+            (p.ps.view_angles, p.ps.delta_angles) = ([-3.7, 211.3, 0.0], [70, -9000, 0]);
+            let cmd = base(&level, 0, what);
+            assert_eq!(cmd.buttons, buttons, "{what}");
+            assert_ne!(cmd.angles, stands.angles, "{what}");
+            level.players[0].as_mut().unwrap().ps.e_flags &= !(e_flags as u32);
+        }
+        base(&level, 1, "a spectator");
+        level.client_command(1, &argv("follownext"));
+        level.run_frame(now + 50);
+        assert_eq!(base(&level, 1, "a follower").weapon, stands.weapon);
+        let mut archived = level.wire_playerstate(0, 0).unwrap();
+        archived.f[vcod_cod2::ps!("weapon")] = 9;
+        level.players[1].as_mut().unwrap().follow_copy = Some(Box::new(archived));
+        assert_eq!(base(&level, 1, "a killcam's follower").weapon, 9);
+    }
+
     /// The stock killcam's skip key polls it.
     #[test]
     fn a_follower_s_use_reaches_use_button_pressed() {

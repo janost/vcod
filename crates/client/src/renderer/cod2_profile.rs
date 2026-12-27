@@ -195,7 +195,7 @@ pub fn cod2_load_profile() {
             let t = std::time::Instant::now();
             let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).expect(map);
             let file = vcod_cod2::map::MapFile::parse(&data).unwrap();
-            let bsp = file.world();
+            let bsp = file.world(&data).unwrap();
             let parse = ms(t);
             // as `load_cod2_map` loads: the prediction's collision beside
             let t = std::time::Instant::now();
