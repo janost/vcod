@@ -573,7 +573,7 @@ fn a_runtime_error_prints_retails_position_and_callers() {
     let captures = include_str!("fixtures/semantics/client-probes/errtext-captures.txt");
     log::set_logger(&Warnings).unwrap();
     log::set_max_level(log::LevelFilter::Warn);
-    let other_column = |case| matches!(case, 11 | 20..=22 | 25..=27 | 38 | 46);
+    let other_column = |case| matches!(case, 11 | 20..=22 | 25..=27 | 38 | 46 | 47);
     let mut wrong = Vec::new();
     for section in captures.split("\n## ").skip(1) {
         let (head, want) = section.split_once('\n').unwrap();
@@ -639,14 +639,18 @@ fn an_op_on_undefined_leaves_what_retail_leaves() {
         for developer in ["0", "1"] {
             let mut cases = sections[format!("1.1 developer {developer}").as_str()].clone();
             cases.extend(&sections[format!("{game} developer {developer}").as_str()]);
-            assert_eq!(cases.len(), 167);
+            assert_eq!(cases.len(), 188);
             for (n, want) in cases {
-                // Known: an element a failed `++` makes or not, an array as `self`, 1.5b's `while`.
-                if matches!((game, n), (_, 19) | ("CoD2" | "CoD4", 9 | 10) | ("1.5", 28)) {
+                // Known: an element a failed `++` makes or not, an array as `self`, 1.5b's `while`,
+                // the case of an event's name.
+                if matches!(
+                    (game, n),
+                    (_, 19 | 188) | ("CoD2" | "CoD4", 9 | 10) | ("1.5", 28)
+                ) {
                     continue;
                 }
-                // `waittillmatch` compiles for CoD4 alone, and its `notify` raises no error.
-                if matches!(n, 155..=157 | 164) && (game, developer) != ("CoD4", "0") {
+                // The CoD1 servers compare for a waiter the same notify ends, an error at developer 1.
+                if (developer, n) == ("1", 182) && !profile.dialect.cod2_family() {
                     continue;
                 }
                 let name = "client-probes/probe_undef_ops";

@@ -123,8 +123,8 @@ pub enum Op {
     WaitTill {
         binds: Box<[u16]>,
     },
-    /// CoD4's `waittillmatch`: pops the receiver, the event name and
-    /// `argc` values the notify's first arguments must equal, in order.
+    /// `waittillmatch`: pops the receiver, the event name and `argc`
+    /// values the notify's first arguments must equal, in order.
     WaitTillMatch {
         argc: u8,
     },

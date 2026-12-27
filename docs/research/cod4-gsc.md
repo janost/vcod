@@ -40,9 +40,7 @@ builtin table. VERIFIED (census run). Additions:
   26, `_helicopter.gsc` 538, 543, 795, 879) and `prof_begin`/`prof_end`
   are in none of section 2's tables and not in the binary's strings.
   VERIFIED. So all three are compiler statements. INFERRED.
-  `waittillmatch` wakes only on a notify whose first arguments equal the
-  values in order (`cod4_waittillmatch_wakes_on_matching_arguments_only`).
-  INFERRED from `OP_waittillmatch`.
+  `waittillmatch` is in every game (cod11-gsc-language.md 9.1.4).
 - `prof_begin(name)` / `prof_end(name)` (13 `prof_begin` each in
   `_globallogic.gsc`, `_spawnlogic.gsc`) compile to nothing. INFERRED:
   profiler only.
