@@ -1359,7 +1359,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         }));
         vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, lump))
             .unwrap();

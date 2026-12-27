@@ -320,13 +320,23 @@ impl Vehicles {
         })
     }
 
-    /// `client` drives a tank: no round from outside reaches him
+    /// The slots of every vehicle's riders.
+    pub fn seated(&self) -> Vec<usize> {
+        self.live
+            .values()
+            .flat_map(|v| v.seats.iter().flatten().copied())
+            .collect()
+    }
+
+    /// The slots that drive a tank: no round from outside reaches one
     /// ([`Self::occupant_damage`]), and the engine sends his body to nobody
     /// (section 11.4).
-    pub fn drives_tank(&self, client: usize) -> bool {
-        self.seat_of(client).is_some_and(|(veh, seat)| {
-            seat == 1 && self.info_of(&self.live[&veh]).kind == info::KIND_TANK
-        })
+    pub fn tank_drivers(&self) -> Vec<usize> {
+        self.live
+            .values()
+            .filter(|v| self.info_of(v).kind == info::KIND_TANK)
+            .filter_map(|v| v.seats[1])
+            .collect()
     }
 
     /// `G_DamageClient`'s rider branch (0x4fd4b) for `client`, out of every

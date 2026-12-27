@@ -94,7 +94,9 @@ impl Server {
     /// the build changes in the game and an empty frame at its time.
     pub(super) fn world_frame_if_read(&mut self) -> crate::archive::WorldFrame {
         if self.has_reader() {
-            return self.build_world_frame();
+            let mut world = self.build_world_frame();
+            self.game.archive.share_unchanged(&mut world);
+            return world;
         }
         self.refresh_newborn_bodies();
         crate::archive::WorldFrame {
@@ -836,7 +838,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         install_script(
             &mut sv,
@@ -899,7 +901,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         let mut nc = begun(&mut sv, now);
 

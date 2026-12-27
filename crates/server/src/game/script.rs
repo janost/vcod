@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 use vcod_common::asset_source::{AssetSource, RawFile};
 
 use crate::game::builtins::set::BuiltinSet;
@@ -147,7 +148,7 @@ pub struct ScriptRuntime {
     entry: String,
     gametype_entry: String,
     /// `None` in a test runtime that mounts no map.
-    map: Option<Rc<LevelMap>>,
+    map: Option<Arc<LevelMap>>,
     scripts: Option<Rc<CompiledScripts>>,
     /// How far the script clock runs behind `level.time`: CoD2's VM steps one 50 ms tick a frame
     /// whatever its length (`Scr_IncTime` 0x80855e2; cod2-protocol.md 15.8). 0 on CoD1.

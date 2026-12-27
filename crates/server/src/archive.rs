@@ -226,16 +226,19 @@ impl Archive {
         *self = Archive::default();
     }
 
-    /// Keeps `frame` as the newest, dropping the oldest past [`MAX_FRAMES`].
-    /// An entity or roster identical to the last frame's shares its storage.
-    pub fn push(&mut self, mut frame: Frame) {
+    /// Gives an entity or roster of `world` that is identical to the last frame's its storage.
+    pub fn share_unchanged(&self, world: &mut WorldFrame) {
         if let Some(last) = self.ring.last() {
-            share_unchanged(&mut frame.world.culled, &last.world.culled);
-            share_unchanged(&mut frame.world.broadcast, &last.world.broadcast);
-            if frame.world.roster == last.world.roster {
-                frame.world.roster = last.world.roster.clone();
+            share_unchanged(&mut world.culled, &last.world.culled);
+            share_unchanged(&mut world.broadcast, &last.world.broadcast);
+            if world.roster == last.world.roster {
+                world.roster = last.world.roster.clone();
             }
         }
+    }
+
+    /// Keeps `frame` as the newest, dropping the oldest past [`MAX_FRAMES`].
+    pub fn push(&mut self, frame: Frame) {
         if frame.world.unread {
             self.ring.push_unread(frame);
         } else {
@@ -580,18 +583,19 @@ mod tests {
     #[test]
     fn an_unchanged_entity_is_kept_once() {
         let mut a = archive(0);
-        let frame = |x: f32| {
+        let mut push = |x: f32| {
             let mut w = WorldFrame::default();
             w.culled.insert(80, entity(80, 1.0));
             w.culled.insert(81, entity(81, x));
-            Frame {
+            a.share_unchanged(&mut w);
+            a.push(Frame {
                 time: 0,
                 world: w,
                 clients: Vec::new(),
-            }
+            });
         };
-        a.push(frame(1.0));
-        a.push(frame(2.0));
+        push(1.0);
+        push(2.0);
         let (f0, f1) = (a.frame(0).unwrap(), a.frame(1).unwrap());
         let (c0, c1) = (&f0.world.culled, &f1.world.culled);
         assert!(Rc::ptr_eq(&c0[&80].cull, &c1[&80].cull));

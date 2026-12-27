@@ -11,7 +11,7 @@ use super::msg::{
 };
 use super::protocol::{CLIENTNUM_BITS, Cod1Wire, ENTITYNUM_NONE, ENTITYNUM_WORLD, GENTITYNUM_BITS};
 use std::borrow::Borrow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 pub use super::msg::{
@@ -359,16 +359,11 @@ pub fn write<E: Borrow<EntityState>, C: Borrow<BTreeMap<u32, ClientState>>>(
                 write_delta_client(w, p, &null_cs, Some(cs));
             }
         }
+        // A server's unchanged roster is the base's own.
+        Some(base) if std::ptr::eq(base.clients.borrow(), to_clients) => {}
         Some(base) => {
             let base_clients: &BTreeMap<u32, ClientState> = base.clients.borrow();
-            let nums: BTreeSet<u32> = base_clients
-                .keys()
-                .chain(to_clients.keys())
-                .copied()
-                .collect();
-            for num in nums {
-                let old = base_clients.get(&num);
-                let new = to_clients.get(&num);
+            for (num, old, new) in merge(base_clients, to_clients) {
                 if old == new {
                     continue;
                 }
@@ -379,6 +374,24 @@ pub fn write<E: Borrow<EntityState>, C: Borrow<BTreeMap<u32, ClientState>>>(
         }
     }
     w.write_bits(0, 1);
+}
+
+/// Every number of two maps, ascending, with what each holds there.
+fn merge<'a, T>(
+    old: &'a BTreeMap<u32, T>,
+    new: &'a BTreeMap<u32, T>,
+) -> impl Iterator<Item = (u32, Option<&'a T>, Option<&'a T>)> {
+    let (mut old, mut new) = (old.iter().peekable(), new.iter().peekable());
+    std::iter::from_fn(move || {
+        let num = match (old.peek(), new.peek()) {
+            (Some((a, _)), Some((b, _))) => **a.min(b),
+            (Some((n, _)), None) | (None, Some((n, _))) => **n,
+            (None, None) => return None,
+        };
+        let o = old.next_if(|(n, _)| **n == num).map(|(_, v)| v);
+        let n = new.next_if(|(n, _)| **n == num).map(|(_, v)| v);
+        Some((num, o, n))
+    })
 }
 
 /// `SV_EmitPacketEntities`: ascending numbers up to `ENTITYNUM_NONE`. An unchanged entity is
@@ -395,18 +408,15 @@ fn write_packet_entities<E: Borrow<EntityState>>(
     let base = from.unwrap_or(&empty);
     let null = EntityState::null(p);
 
-    let nums: BTreeSet<u32> = base.keys().chain(to.keys()).copied().collect();
-    for num in nums {
+    for (num, old, new) in merge(base, to) {
         // 1022 is the world, 1023 the terminator: either would cut the stream short for the reader.
         debug_assert!(
             num < ENTITYNUM_WORLD,
             "entity {num} not below ENTITYNUM_WORLD"
         );
-        let old = base.get(&num).map(E::borrow);
-        let new = to.get(&num).map(E::borrow);
-        match (old, new) {
+        match (old.map(E::borrow), new.map(E::borrow)) {
             // Fields only, as retail's own test is `lc == 0`; `number` need not be set in `o`.
-            (Some(o), Some(n)) if o.fields == n.fields => continue,
+            (Some(o), Some(n)) if std::ptr::eq(o, n) || o.fields == n.fields => continue,
             (Some(o), Some(n)) => {
                 w.write_bits(num as i32, GENTITYNUM_BITS as i32);
                 write_delta_entity(w, p, o, Some(n));
@@ -431,7 +441,7 @@ pub(crate) mod tests {
     use crate::net::huffman::Huffman;
     use crate::net::msg::MsgWriter;
     use crate::net::protocol::PROTOCOL_V1;
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
 
     /// Write a changed integral-float entity/player field.
     fn wfloat(w: &mut MsgWriter, v: f32) {

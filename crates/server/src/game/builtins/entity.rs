@@ -1122,7 +1122,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         }));
         host.level_time_ms = 1_000;
         vm.with_cx(|cx| {
@@ -1185,7 +1185,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         }));
         vm.with_cx(|cx| {
             let e = host.ents.spawn(cx).unwrap();
@@ -1220,7 +1220,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         }));
         vm.with_cx(|cx| {
             let e = host.ents.spawn(cx).unwrap();
@@ -1255,7 +1255,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         }
     }
 

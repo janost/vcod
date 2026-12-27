@@ -66,7 +66,7 @@ pub fn bot_world(
         rubble: Vec::new(),
         nav_cover: Vec::new(),
         nav_goals,
-        prop_areas: None,
+        level: None,
     })
 }
 

@@ -34,6 +34,7 @@ pub enum Rules {
 const POOL_COD4: usize = 1022;
 
 #[derive(Clone, Copy, Default, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
 struct Node {
     axis: usize,
     dist: f32,
@@ -50,6 +51,7 @@ struct Node {
 
 /// One entity's place in the tree and the `gentity` fields a query reads.
 #[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(PartialEq))]
 struct EntLink {
     node: Option<NodeId>,
     next: Option<u32>,
@@ -63,6 +65,7 @@ struct EntLink {
 }
 
 #[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(PartialEq))]
 struct StaticLink {
     node: NodeId,
     next: Option<u32>,
@@ -204,6 +207,7 @@ impl Link {
 }
 
 #[derive(Clone)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct AreaTree {
     rules: Rules,
     nodes: Vec<Node>,
@@ -262,7 +266,7 @@ impl AreaTree {
         Self::with_props(world.mins, world.maxs, &props)
     }
 
-    /// [`Self::for_map`] off boxes already read (`World::prop_areas`).
+    /// [`Self::for_map`] off boxes already read (`World::try_from_bsp`).
     pub fn for_map_with(
         bsp: &vcod_common::mapworld::MapWorld,
         props: &[(glam::Vec3, glam::Vec3)],

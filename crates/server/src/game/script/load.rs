@@ -51,7 +51,7 @@ pub struct Carry {
     /// What the level read off the BSP. A restart keeps the map, so it
     /// skips the read and the parse, which were most of what made it slower
     /// than retail's (map-cycle doc, 4.7).
-    pub map: Option<Rc<LevelMap>>,
+    pub map: Option<Arc<LevelMap>>,
     /// The compiled gametype and map closures. A restart loads the same
     /// files, so it reuses them instead of compiling again (map-cycle doc,
     /// 4.7).
@@ -169,7 +169,7 @@ impl LevelMap {
         }
     }
 
-    pub(super) fn of(bsp: &MapWorld) -> LevelMap {
+    pub(crate) fn of(bsp: &MapWorld) -> LevelMap {
         LevelMap {
             model_bounds: bsp.models.iter().map(|m| m.clip_bounds()).collect(),
             model_brushes: crate::game::trigger::model_brush_hulls(bsp),
@@ -315,7 +315,7 @@ impl ScriptRuntime {
             None => crate::area::AreaTree::unbounded(),
         };
         let carry = Carry {
-            map: Some(Rc::new(LevelMap::of(world))),
+            map: Some(Arc::new(LevelMap::of(world))),
             area: Some(area),
             ..carry
         };
@@ -566,19 +566,15 @@ impl ScriptRuntime {
                 area.unlink_all();
                 (level_map, area)
             }
-            _ => {
-                let bsp = vcod_common::mapworld::find(&*fs, map)?;
-                // The world's load already read the props' boxes.
-                let known = host
-                    .world
-                    .as_ref()
-                    .and_then(|w| w.prop_areas.as_ref()?.of(&bsp.entities));
-                let area = match known {
-                    Some(props) => crate::area::AreaTree::for_map_with(&bsp, props),
-                    None => crate::area::AreaTree::for_map(&bsp, &*fs),
-                };
-                (Rc::new(LevelMap::of(&bsp)), area)
-            }
+            _ => match host.world.as_ref().and_then(|w| w.level.clone()) {
+                Some(level) => level,
+                // A test's host without a world, or with one of no paks.
+                None => {
+                    let bsp = vcod_common::mapworld::find(&*fs, map)?;
+                    let area = crate::area::AreaTree::for_map(&bsp, &*fs);
+                    (Arc::new(LevelMap::of(&bsp)), area)
+                }
+            },
         };
         // `GScr_AddFieldsForRadiant` (1.1 0x62470, cod2_lnxded 0x811ac96).
         // CoD4's file lives in `common_mp.ff`, read through the zones.
