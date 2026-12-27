@@ -280,6 +280,8 @@ pub struct CollisionWorld {
     /// Under `Arith::Msvc`, patches take United Offensive's client's build
     /// ([`Self::set_uo_client`]).
     uo_client: Live,
+    /// Whether a hit can read [`SURF_LADDER`] ([`Self::has_ladder`]).
+    has_ladder: bool,
     /// Names what the [`Live`] fields hold.
     stamp: Stamp,
     /// The world's own clip, when the game brings one
@@ -330,6 +332,7 @@ impl Clone for CollisionWorld {
             instances: self.instances.clone(),
             arith: self.arith.clone(),
             uo_client: self.uo_client.clone(),
+            has_ladder: self.has_ladder,
             stamp: Stamp::new(),
             world_clip: self.world_clip.clone(),
             source: self.source,
@@ -391,6 +394,12 @@ impl CollisionWorld {
 
     pub fn uo_client(&self) -> bool {
         self.uo_client.on()
+    }
+
+    /// Whether some material of the map is a ladder's, or the game brings a clip, whose own
+    /// ladders are not looked for.
+    pub fn has_ladder(&self) -> bool {
+        self.has_ladder || self.world_clip.is_some()
     }
 
     /// The build every trace runs as ([`Self::set_arith`]).
