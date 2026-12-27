@@ -229,7 +229,12 @@ fn stock_maps_convert_to_a_world() {
         let spots = spawns(&w.entities);
         assert!(!spots.is_empty(), "{map}: no spawns");
         let vis = WorldVis::build(&w);
-        let col = vcod_cod2::map::collision_world(&b, &w, &[]).unwrap();
+        let col = vcod_cod2::map::collision_world(
+            &b,
+            &w,
+            &vcod_common::collision::StaticModels::default(),
+        )
+        .unwrap();
         let (mut in_cell, mut landed) = (0, 0);
         for &p in &spots {
             let eye = p + Vec3::new(0.0, 0.0, 60.0);

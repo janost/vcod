@@ -145,9 +145,9 @@ pub struct Cod2HostState {
     /// the level loaded (1 without one): the `radiusDamage` builtin's
     /// multiplier.
     pub hitloc_none: f32,
-    /// The world's clip map and static models the level's blast traces
-    /// clip, for the builtin's walk (`game::cod2_blast::passed`).
-    pub blockers: crate::game::cod2_blast::Blockers,
+    /// The world's clip map, for the scripts' passed traces and the blasts'
+    /// (`game::cod2_blast::passed`).
+    pub clip: Option<std::sync::Arc<vcod_cod2::collision::ClipMap>>,
 }
 
 /// The weapon files CoD2's registrations read, by the name the script gave, kept across levels over
@@ -213,7 +213,7 @@ impl Default for Cod2HostState {
             tag_drops: Vec::new(),
             weapon_files: WeaponFiles::default(),
             hitloc_none: 1.0,
-            blockers: Default::default(),
+            clip: None,
         }
     }
 }

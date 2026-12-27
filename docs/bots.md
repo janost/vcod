@@ -221,7 +221,10 @@ selected weapon. That cmd goes through the game's own movement code, the
 path a human's cmd takes. The brain reads the view and nothing else, so
 it cannot see through a wall or skip a physics rule. The view holds the
 bot's own state, the enemies a line-of-sight trace reaches inside its
-sight cone, the gunfire it hears and the objective's state.
+sight cone, the gunfire it hears and the objective's state. Whatever stops a
+round stops that trace: a crate or a truck, and also a fence or a net that
+stops rounds, though a player sees through it. Leaves that let a round
+through let the bot see.
 
 Each tick a bot does the first of these that applies:
 

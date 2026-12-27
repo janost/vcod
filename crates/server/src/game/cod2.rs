@@ -111,10 +111,11 @@ pub fn cmd_events(ps: &PlayerState, old: i32) -> Vec<(i32, i32)> {
 pub fn level_world(
     map: &vcod_common::mapworld::MapWorld,
     clip: std::sync::Arc<vcod_cod2::collision::ClipMap>,
+    statics: &vcod_common::collision::StaticModels,
     spots: &MapSpots,
 ) -> crate::world::World {
     crate::world::World {
-        collision: crate::nav::cod2::collision(map, clip),
+        collision: crate::nav::cod2::collision(map, clip, statics),
         vis: map.visibility(),
         spawn: spots.spawn,
         spawn_points: spots.spawn_points.clone(),
@@ -373,7 +374,8 @@ pub struct MapParts {
     pub paks: Rc<PakParts>,
     pub world: Rc<vcod_common::mapworld::MapWorld>,
     pub clip: std::sync::Arc<vcod_cod2::collision::ClipMap>,
-    statics: Option<Rc<vcod_common::collision::CollisionWorld>>,
+    /// `CM_LoadStaticModels` off the `misc_model` blocks.
+    statics: Rc<vcod_common::collision::StaticModels>,
     spots: Rc<MapSpots>,
     /// The paths whose reads marked a pak referenced while these were built.
     reads: Vec<String>,
@@ -582,76 +584,52 @@ impl Cod2Level {
             PartsSource::Carried(p) => (p.world.clone(), p.clip.clone()),
             PartsSource::Fresh { world, clip, .. } => (world.clone(), clip.clone()),
         };
-        // The static models' collision builds beside the world and the
-        // script, which don't need it.
-        let pak: &Pk3Fs = &fs;
-        let (mut rt, statics, world, rules) = std::thread::scope(|sc| {
-            // The static models' collision for the bullets (`CM_LoadStaticModels`
-            // off the `misc_model` blocks); nothing else clips it.
-            let statics = match &parts {
-                PartsSource::Carried(_) => Err(()),
-                PartsSource::Fresh { reads, .. } => {
-                    let reads = reads.clone();
-                    let entities = &map_world.entities;
-                    Ok(sc.spawn(move || {
-                        reads.record(|| {
-                            let statics = vcod_common::props::static_models(pak, entities);
-                            (!statics.is_empty()).then(|| {
-                                vcod_common::collision::CollisionWorld::with_statics(
-                                    &vcod_common::mapworld::MapWorld::default(),
-                                    &statics,
-                                )
-                            })
-                        })
-                    }))
-                }
-            };
-            let p = crate::tick_profile::phase("load/collision world");
-            let mut world = level_world(&map_world, clip.clone(), parts.spots());
-            world
-                .collision
-                .set_source(pak.map_checksum(map).unwrap_or(0));
-            let world = Rc::new(world);
-            drop(p);
-            laps.lap("collision world");
-            let p = crate::tick_profile::phase("load/mantle anims");
-            let rules = Rules {
-                mantle_anims: vcod_cod2::pmove::mantle::anims(&*fs),
-                ..Rules::default()
-            };
-            drop(p);
-            if !init.keep_gametype_dvar {
-                cvars.set("g_gametype", gametype);
-            }
-            // `G_InitGame`'s registrations take a latched value; on a
-            // `fast_restart` the running gametype stays.
-            cvars.apply_latched_of(LATCHED_AT_LOAD);
-            cvars.set("mapname", map);
-            register_game_dvars(&mut cvars);
-            let configstrings = init
-                .configstrings
-                .unwrap_or_else(|| vec![String::new(); vcod_cod2::net::ops::MAX_CONFIGSTRINGS]);
-            let rt = ScriptRuntime::load_cod2_carry(
-                Box::new(PakScripts::new(fs.clone(), init.overlay)),
-                fs.clone(),
-                &map_world,
-                Some(world.clone()),
-                map,
-                gametype,
-                configstrings,
-                cvars,
-                now_ms,
-                init.carry,
-            )?;
-            laps.lap("script");
-            let p = crate::tick_profile::phase("load/static models");
-            let statics = statics
-                .ok()
-                .map(|h| vcod_common::laps::joined(h).map(Rc::new));
-            drop(p);
-            laps.lap("static models");
-            anyhow::Ok((rt, statics, world, rules))
-        })?;
+        let p = crate::tick_profile::phase("load/static models");
+        let statics = match &parts {
+            PartsSource::Carried(p) => p.statics.clone(),
+            PartsSource::Fresh { reads, .. } => reads
+                .record(|| Rc::new(vcod_common::props::static_models(&*fs, &map_world.entities))),
+        };
+        drop(p);
+        laps.lap("static models");
+        let p = crate::tick_profile::phase("load/collision world");
+        let mut world = level_world(&map_world, clip.clone(), &statics, parts.spots());
+        world
+            .collision
+            .set_source(fs.map_checksum(map).unwrap_or(0));
+        let world = Rc::new(world);
+        drop(p);
+        laps.lap("collision world");
+        let p = crate::tick_profile::phase("load/mantle anims");
+        let rules = Rules {
+            mantle_anims: vcod_cod2::pmove::mantle::anims(&*fs),
+            ..Rules::default()
+        };
+        drop(p);
+        if !init.keep_gametype_dvar {
+            cvars.set("g_gametype", gametype);
+        }
+        // `G_InitGame`'s registrations take a latched value; on a
+        // `fast_restart` the running gametype stays.
+        cvars.apply_latched_of(LATCHED_AT_LOAD);
+        cvars.set("mapname", map);
+        register_game_dvars(&mut cvars);
+        let configstrings = init
+            .configstrings
+            .unwrap_or_else(|| vec![String::new(); vcod_cod2::net::ops::MAX_CONFIGSTRINGS]);
+        let mut rt = ScriptRuntime::load_cod2_carry(
+            Box::new(PakScripts::new(fs.clone(), init.overlay)),
+            fs.clone(),
+            &map_world,
+            Some(world.clone()),
+            map,
+            gametype,
+            configstrings,
+            cvars,
+            now_ms,
+            init.carry,
+        )?;
+        laps.lap("script");
         let p = crate::tick_profile::phase("load/combat and anims");
         let parts = match parts {
             PartsSource::Carried(p) => p,
@@ -667,18 +645,14 @@ impl Cod2Level {
                 paks: paks.unwrap_or_else(|| Rc::new(PakParts::load(&fs))),
                 world,
                 clip,
-                statics: statics.flatten(),
+                statics,
                 spots,
                 reads: reads.paths(),
             }),
         };
-        rt.host.cod2_mut().blockers = crate::game::cod2_blast::Blockers {
-            clip: Some(clip.clone()),
-            statics: parts.statics.clone(),
-        };
+        rt.host.cod2_mut().clip = Some(clip.clone());
         let mut combat = crate::game::cod2_combat::Combat::with_parts(
             Some(clip),
-            parts.statics.clone(),
             parts.paks.hitloc_mult,
             parts.paks.hit_anims.clone(),
         );

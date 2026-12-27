@@ -30,15 +30,6 @@ pub enum Probe {
 /// A trace that meets nothing: `clear(from, to, probe)`.
 pub type Clear<'a> = dyn FnMut(Vec3, Vec3, Probe) -> bool + 'a;
 
-/// What a CoD2 level's blast traces clip besides the entities: the world's
-/// clip map and the static models' collision (`CM_LoadStaticModels`),
-/// handed to the host at load so the builtin's walk sees them too.
-#[derive(Clone, Default)]
-pub struct Blockers {
-    pub clip: Option<std::sync::Arc<vcod_cod2::collision::ClipMap>>,
-    pub statics: Option<std::rc::Rc<vcod_common::collision::CollisionWorld>>,
-}
-
 /// The clear-test both walks take, passing `ignore`, the victim (cod2-combat.md 7). A `CanDamage`
 /// probe is [`trace_passed`]; the tenth's capsule trace meets the world's clip alone.
 pub fn passed(
@@ -52,7 +43,7 @@ pub fn passed(
     if probe == Probe::Blast {
         return trace_passed(host, cx, a, b, MASK_BLAST, ignore);
     }
-    let clip = host.cod2().blockers.clip.as_ref();
+    let clip = host.cod2().clip.as_ref();
     clip.is_none_or(|c| c.trace(a, b, Vec3::ZERO, Vec3::ZERO, TENTH_MASK).fraction >= 1.0)
 }
 
@@ -66,13 +57,13 @@ pub fn trace_passed(
     mask: u32,
     ignore: Option<EntId>,
 ) -> bool {
-    let Blockers { clip, statics } = &host.cod2().blockers;
-    let Some(clip) = clip else {
+    let Some(clip) = &host.cod2().clip else {
         return true;
     };
     let mut _p = crate::tick_profile::phase("bullet/world");
     let stopped = !clip.sees(a, b, mask)
-        || (statics.as_ref()).is_some_and(|s| s.static_trace(a, b, mask, 1.0).is_some());
+        || (host.world.as_ref())
+            .is_some_and(|w| w.collision.static_trace(a, b, mask, 1.0).is_some());
     _p = crate::tick_profile::phase("bullet/models");
     if stopped {
         host.touch_shot_models(cx);

@@ -42,7 +42,7 @@ use crate::play::cod2_weapons::LevelWeapons;
 use crate::play::input::Action;
 use std::collections::{HashMap, VecDeque};
 use vcod_cod2::net::{PlayerView, SnapshotView};
-use vcod_common::collision::CollisionWorld;
+use vcod_common::collision::{CollisionWorld, StaticModels};
 use vcod_common::net::protocol::CsRange;
 
 #[cfg(test)]
@@ -1926,7 +1926,7 @@ pub fn prediction_world(
     w: &vcod_common::mapworld::MapWorld,
     clip: Arc<vcod_cod2::collision::ClipMap>,
 ) -> CollisionWorld {
-    let cw = vcod_cod2::collision::collision_world(w, clip, &[]);
+    let cw = vcod_cod2::collision::collision_world(w, clip, &StaticModels::default());
     cw.set_arith(vcod_common::patch::Arith::Stored);
     cw
 }

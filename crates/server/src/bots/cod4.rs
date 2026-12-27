@@ -1250,7 +1250,7 @@ impl Cod4Bots {
         {
             return None;
         }
-        let (world, clip) = self.own.world.as_ref()?;
+        let (world, _) = self.own.world.as_ref()?;
         let grow = Vec3::splat(super::LOB_BODY_GROW);
         let bodies = (0..teams.len())
             .filter(|&i| i != slot && self.playing(level, i))
@@ -1261,7 +1261,7 @@ impl Cod4Bots {
             })
             .collect();
         let throw = frag_lob(ps, def, bodies);
-        super::lob_counted(&frag_trace(world, clip), &throw, target, traces)
+        super::lob_counted(&frag_trace(world), &throw, target, traces)
     }
 
     /// The brain's `cmd` in 1.7's bits, its weapon back in CoD4's numbers,
@@ -1589,25 +1589,14 @@ impl Cod4Bots {
     }
 }
 
-/// A grenade's trace through `world` (the clip and the standing brushes) and `clip`'s static models
-/// under `MASK_GRENADE`, no body: the world `G_RunMissile`'s trace meets
-/// (`Cod4Level::missile_trace`).
-pub(crate) fn frag_trace<'a>(
-    world: &'a World,
-    clip: &'a ClipMap,
-) -> impl Fn(Vec3, Vec3) -> vcod_common::collision::Trace + 'a {
+/// A grenade's trace through `world` (the clip, the standing brushes and the static models) under
+/// `MASK_GRENADE`, no body: the world `G_RunMissile`'s trace meets (`Cod4Level::missile_trace`).
+pub(crate) fn frag_trace(
+    world: &World,
+) -> impl Fn(Vec3, Vec3) -> vcod_common::collision::Trace + '_ {
     use crate::game::cod4::missile::MASK_GRENADE;
     let mask = MASK_GRENADE & !vcod_cod4::pmove::CONTENTS_BODY;
-    move |a, b| {
-        let mut t = world.collision.point_trace(a, b, mask, false);
-        let mut ct = vcod_common::clipmap::ClipTrace::clear();
-        ct.fraction = t.fraction;
-        if clip.trace_static_models(a, b, mask, &mut ct).is_some() && ct.fraction < t.fraction {
-            (t.fraction, t.normal, t.surface_flags) = (ct.fraction, ct.normal, ct.surface_flags);
-            t.startsolid = ct.startsolid;
-        }
-        t
-    }
+    move |a, b| world.collision.point_trace(a, b, mask, true)
 }
 
 /// The lob probe's throw ([`super::Lob`]) of frag `def` by the player in

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use glam::Vec3;
-use vcod_common::collision::CollisionWorld;
+use vcod_common::collision::{CollisionWorld, StaticModels};
 use vcod_common::mapworld::MapWorld;
 use vcod_common::pk3::Pk3Fs;
 
@@ -362,7 +362,7 @@ fn world_and_walk(row: &mut Row, fs: &Pk3Fs, map: &str) -> anyhow::Result<MapWor
         .read(&format!("maps/mp/{map}.gsc"))
         .and_then(|g| vcod_cod2::world::script_fog(&vcod_common::text::latin1(&g)))
         .is_some();
-    let cw = vcod_cod2::map::collision_world(&b, &w, &[])?;
+    let cw = vcod_cod2::map::collision_world(&b, &w, &StaticModels::default())?;
     cw.set_arith(vcod_common::patch::Arith::Stored);
     let spots = spawns(&w.entities);
     row.spawns = spots.len();

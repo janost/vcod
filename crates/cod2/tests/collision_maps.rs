@@ -213,7 +213,12 @@ fn the_engine_world_traces_through_the_clip_map() {
         let b = load(&fs, map);
         let clip = vcod_cod2::map::clip_map(&b).unwrap();
         let w = vcod_cod2::world::from_bsp(&b);
-        let cw = vcod_cod2::map::collision_world(&b, &w, &[]).unwrap();
+        let cw = vcod_cod2::map::collision_world(
+            &b,
+            &w,
+            &vcod_common::collision::StaticModels::default(),
+        )
+        .unwrap();
         for o in spawns(&b.entities) {
             let (from, to) = (o + Vec3::Z, o - Vec3::Z * 256.0);
             let ours = clip.trace(from, to, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);

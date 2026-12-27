@@ -108,6 +108,17 @@ pub trait WorldClip: Send + Sync {
     /// The game's bullet mask: what [`CollisionWorld::shot_trace`] traces
     /// under on a world with this clip.
     fn shot_mask(&self) -> u32;
+    /// The static models' part of a locational trace, for a clip that holds them: cuts `tr`, where
+    /// the world stopped it, to the nearest one the segment meets under `mask`, and says if it did.
+    fn trace_static_models(
+        &self,
+        _start: Vec3,
+        _end: Vec3,
+        _mask: u32,
+        _tr: &mut ClipTrace,
+    ) -> bool {
+        false
+    }
     /// The world's ladder brushes as axial boxes, for the bots' graph
     /// (`nav::ladders` reads [`CollisionWorld::brushes`] for the rest).
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {
@@ -146,6 +157,18 @@ impl Trace {
             hit: None,
             enter: -1.0,
             copy: None,
+        }
+    }
+
+    /// A [`WorldClip`]'s contact.
+    fn take_clip(&mut self, h: &ClipTrace) {
+        self.fraction = h.fraction;
+        self.normal = h.normal;
+        self.surface_flags = h.surface_flags;
+        self.startsolid = h.startsolid;
+        self.allsolid = h.allsolid;
+        if h.fraction < 1.0 || h.startsolid {
+            self.hit = Some(Prim::Clip(h.contents));
         }
     }
 }

@@ -1376,8 +1376,8 @@ vcod: `game::cod2_blast` holds the one `G_RadiusDamage` measure and
 `entity_share`) and their one clear-test, `cod2_blast::passed`: a probe
 clips the world's clip map, the static models, then the brush and script
 model entities, passing the victim; the tenth's capsule clips the world's
-clip map alone. The level hands the host its clip map and static models at
-load (`Cod2HostState::blockers`), so the script's `radiusDamage` sees the
+clip map alone. The host holds the level's clip map (`Cod2HostState::clip`)
+and its world with the static models, so the script's `radiusDamage` sees the
 blockers a missile's blast does, as retail's one function does. VERIFIED,
 the gate: `hit-rocket-cover`'s target behind the static panzer takes
 nothing from the builtin's blast at the rocket's point either
@@ -1682,8 +1682,8 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   VERIFIED, `hit-smg-far`: four of retail's rounds raise temp entity 182 on
   wood (`surfType` 21) between (211, 461, 42) and (211, 478, 47), and
   vcod's land there. vcod: the placements
-  (`vcod_common::props::static_models`) in a world of their own that only
-  the locational traces read.
+  (`vcod_common::props::static_models`) in the level's world, where only
+  the locational traces read them (`CollisionWorld::static_trace`).
 - The static walk (0x805ec2c into 0x805e9ca) goes down a tree to each
   placement whose contents (0x80c59a6) meet the mask and whose box (+0x38)
   the segment crosses, and clips it a surface at a time in the model's

@@ -6,6 +6,7 @@ use super::clip::{ModelSurf, clip_surfs};
 use super::walk::TraceInput;
 use super::{CollisionWorld, ModelTri, Prim, Trace};
 use crate::bounds::Bounds;
+use crate::clipmap::ClipTrace;
 use glam::{Mat3, Vec3};
 use std::ops::Range;
 
@@ -153,6 +154,15 @@ impl CollisionWorld {
     pub(super) fn clip_statics(&self, sw: &TraceInput, trace: &mut Trace) {
         if self.models_root != u32::MAX {
             self.static_node(self.models_root, sw, trace);
+        }
+        if let Some(clip) = &self.world_clip {
+            let mut t = ClipTrace {
+                fraction: trace.fraction,
+                ..ClipTrace::clear()
+            };
+            if clip.trace_static_models(sw.start, sw.end, sw.mask, &mut t) {
+                trace.take_clip(&t);
+            }
         }
     }
 

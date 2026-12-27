@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
-use vcod_common::collision::{CollisionWorld, ModelTri};
+use vcod_common::collision::{CollisionWorld, StaticModels};
 use vcod_common::mapworld::MapWorld;
 
 use crate::collision::{ClipLumps, ClipMap};
@@ -102,12 +102,6 @@ impl LoadedMap {
     pub fn from_bytes(data: &[u8]) -> Result<LoadedMap> {
         MapFile::parse(data)?.load()
     }
-
-    /// The engine's collision world over the shared clip
-    /// ([`crate::collision::collision_world`]).
-    pub fn collision(&self, model_tris: &[ModelTri]) -> CollisionWorld {
-        crate::collision::collision_world(&self.world, self.clip.clone(), model_tris)
-    }
 }
 
 /// What [`crate::collision::build`] reads off a parsed `.d3dbsp`.
@@ -138,12 +132,12 @@ pub fn clip_map(b: &D3dBsp) -> Result<ClipMap> {
 pub fn collision_world(
     b: &D3dBsp,
     world: &MapWorld,
-    model_tris: &[ModelTri],
+    statics: &StaticModels,
 ) -> Result<CollisionWorld> {
     Ok(crate::collision::collision_world(
         world,
         Arc::new(clip_map(b)?),
-        model_tris,
+        statics,
     ))
 }
 

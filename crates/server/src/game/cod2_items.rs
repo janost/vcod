@@ -107,7 +107,8 @@ pub fn run_flight(
         _ => pos.evaluate_f32(now_ms + 50),
     };
     let sweep = |a, b| {
-        let tr = world.item_trace(a, b, mins, maxs, mask);
+        // `G_TraceCapsule` (0x810a528) passes the static models.
+        let tr = world.move_trace(a, b, mins, maxs, mask);
         Swept {
             fraction: tr.fraction,
             normal: tr.normal,

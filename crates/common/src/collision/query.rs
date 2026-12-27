@@ -27,15 +27,7 @@ impl CollisionWorld {
         let Some(clip) = &self.world_clip else {
             return;
         };
-        let h = clip.trace(start, end, mins, maxs, mask);
-        trace.fraction = h.fraction;
-        trace.normal = h.normal;
-        trace.surface_flags = h.surface_flags;
-        trace.startsolid = h.startsolid;
-        trace.allsolid = h.allsolid;
-        if h.fraction < 1.0 || h.startsolid {
-            trace.hit = Some(Prim::Clip(h.contents));
-        }
+        trace.take_clip(&clip.trace(start, end, mins, maxs, mask));
     }
 }
 
