@@ -318,8 +318,9 @@ fn clone_of(
     e
 }
 
-/// One downward trace instead of retail's launch and bounce (0x4EB18, 0x4E858). The body rests even
-/// without ground: a retail client sinks one left under `TR_GRAVITY` (combat doc 5.3).
+/// One downward trace instead of retail's launch and bounce (0x4EB18, 0x4E858), then its turn onto
+/// the ground's plane (0x4EA44). The body rests even without ground: a retail client sinks one left
+/// under `TR_GRAVITY` (combat doc 5.3).
 fn settle(e: &mut EntityState, collision: Option<&CollisionWorld>, p: &Cod1Wire) {
     e.set(p, EsField::PosTrType, TR_STATIONARY);
     e.set(p, EsField::PosTrTime, 0);
@@ -338,14 +339,16 @@ fn settle(e: &mut EntityState, collision: Option<&CollisionWorld>, p: &Cod1Wire)
         Vec3::new(-half, -half, 0.0),
         Vec3::new(half, half, CORPSE_HEIGHT),
     );
-    // Retail's startsolid arm re-traces; a body already inside geometry has
-    // nowhere better to go, so it keeps where it fell.
-    if trace.startsolid || trace.allsolid || trace.fraction >= 1.0 {
+    // One born inside geometry traces the same way down (0x4E916) and lies on what is below that.
+    if trace.allsolid || trace.fraction >= 1.0 {
         return;
     }
     let endpos = trace.endpos + Vec3::Z * SETTLE_LIFT;
-    for (axis, v) in endpos.to_array().iter().enumerate() {
-        e.set(p, EsField::POS_TR_BASE[axis], v.to_bits() as i32);
+    let angles = EsField::APOS_TR_BASE.map(|f| e.get_f32(p, f));
+    let angles = super::spawn::align_to_surface(angles, trace.normal.into(), false);
+    for axis in 0..3 {
+        e.set_f32(p, EsField::POS_TR_BASE[axis], endpos[axis]);
+        e.set_f32(p, EsField::APOS_TR_BASE[axis], angles[axis]);
     }
 }
 
@@ -410,6 +413,95 @@ mod tests {
         let states: Vec<_> = q.entities().collect();
         let reused = states.iter().find(|(n, _)| *n == first).unwrap();
         assert_eq!(reused.1.field_i32(p, "clientNum"), 3);
+    }
+
+    /// Combat doc 5.3 (0x4EA44).
+    #[test]
+    fn a_body_lies_along_the_ground_under_it() {
+        let p = &PROTOCOL_V1;
+        let angles = |collision: &CollisionWorld, yaw: f32| {
+            let mut e = dying(p, 4);
+            e.set_f32(p, EsField::PosTrBase2, 120.0);
+            e.set_f32(p, EsField::AposTrBase1, yaw);
+            let mut q = BodyQueue::new(1);
+            q.push(e, None, 1000, Some(collision), p);
+            let (_, body) = q.entities().next().unwrap();
+            EsField::APOS_TR_BASE.map(|f| body.get_f32(p, f))
+        };
+        let level = vcod_common::collision::test_world(&[]);
+        assert_eq!(angles(&level, 90.0), [0.0, 90.0, 0.0], "on a level floor");
+        // Rising 20 degrees along +x.
+        let ramp = vcod_common::collision::ramp_test_world(20.0, -200.0, 200.0);
+        for (yaw, want) in [
+            (0.0, [340.0, 0.0, 0.0]),
+            (90.0, [0.0, 90.0, -20.0]),
+            (180.0, [20.0, 180.0, 0.0]),
+        ] {
+            let got = angles(&ramp, yaw);
+            let off = |i: usize| (got[i] - want[i]).abs();
+            assert!((0..3).all(|i| off(i) < 0.01), "yaw {yaw}: {got:?}");
+        }
+    }
+
+    /// `client-probes/probe_corpseslope`: each corpse pushed where retail cloned it. Left out: a
+    /// clone still walking (UO's 4), and one stuck in a wall that retail left hanging (6).
+    #[test]
+    fn a_corpse_rests_on_a_slope_like_retail() {
+        use vcod_common::net::protocol::{PROTOCOL_V6, PROTOCOL_V22};
+        use vcod_common::testing::{game_fs_11, game_fs_15, uo_fs};
+        for (fs, p, map, tag) in [
+            (game_fs_11(), &PROTOCOL_V1, "mp_carentan", ""),
+            (game_fs_15(), &PROTOCOL_V6, "mp_carentan", "-1.5"),
+            (uo_fs(), &PROTOCOL_V22, "mp_foy", "-uo"),
+        ] {
+            let Some(fs) = fs else { continue };
+            let path = fs.resolve_map(map).unwrap();
+            let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
+            let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+            let fixture = format!("tests/fixtures/dyingpose/{map}-dm-corpseslope{tag}.txt");
+            let text = std::fs::read_to_string(fixture).unwrap();
+            let vecs = |l: &str| -> Vec<[f32; 3]> {
+                l.split('(')
+                    .skip(1)
+                    .map(|v| {
+                        let v = v.split(')').next().unwrap();
+                        let v: Vec<f32> = v.split(", ").map(|x| x.parse().unwrap()).collect();
+                        [v[0], v[1], v[2]]
+                    })
+                    .collect()
+            };
+            let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("PROBE")).collect();
+            let slopes: Vec<&[&str]> = lines
+                .chunk_by(|_, b| !b.starts_with("PROBE slope"))
+                .collect();
+            assert_eq!(slopes.len(), 8, "{map}{tag}");
+            let mut off = Vec::new();
+            let left_out = if p.is_uo() { 4 } else { 6 };
+            for (_, slope) in slopes.iter().enumerate().filter(|(n, _)| *n != left_out) {
+                let (from, last) = (vecs(slope[1]), vecs(slope[8]));
+                let mut e = dying(p, 4);
+                for i in 0..3 {
+                    e.set_f32(p, EsField::POS_TR_BASE[i], from[0][i]);
+                    e.set_f32(p, EsField::APOS_TR_BASE[i], from[1][i] / 100.0);
+                }
+                let mut q = BodyQueue::new(1);
+                q.push(e, None, 1000, Some(&world.collision), p);
+                let (_, body) = q.entities().next().unwrap();
+                let read = |f: [EsField; 3]| f.map(|f| body.get_f32(p, f));
+                let at = read(EsField::POS_TR_BASE);
+                let angles = read(EsField::APOS_TR_BASE);
+                // Up to a unit of random lift.
+                let lies = (0..3).all(|i| {
+                    (at[i] - last[0][i]).abs() < 1.0
+                        && (angles[i] - last[1][i] / 100.0).abs() < 0.05
+                });
+                if !lies {
+                    let (from, rests) = (slope[0], slope[8]);
+                    off.push(format!("{from}: {rests}, ours {at:?} {angles:?}"));
+                }
+            }
+            assert!(off.is_empty(), "{map}{tag}: {off:#?}");
+        }
     }
 
     /// Combat doc 5.2.
