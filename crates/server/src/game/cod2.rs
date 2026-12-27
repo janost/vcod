@@ -548,7 +548,7 @@ impl Cod2Level {
             let file = vcod_cod2::map::MapFile::find(&**fs, map)?;
             drop(p);
             let _p = crate::tick_profile::phase("load/world and clip");
-            file.load_unlit()
+            file.load()
         })?;
         let parts = PartsSource::Fresh {
             map: map.to_string(),

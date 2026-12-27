@@ -197,8 +197,8 @@ impl Cod4Game {
 
 pub type Cod4Server = crate::engine::Engine<Cod4Game>;
 
-/// Every snapshot of a turn is built from one roster.
-type Cod4Snapshots = Option<(Vec<ClientState>, BTreeMap<u32, EntityState>)>;
+/// Every snapshot of a turn is built from one roster and one world.
+type Cod4Snapshots = Option<(Vec<ClientState>, Arc<BTreeMap<u32, EntityState>>)>;
 
 /// 1.7's `SV_FrameInternal` (0x8177010) in the order of cod4-server-frame.md.
 /// Each cmd is thought as its packet arrives.
@@ -293,9 +293,14 @@ impl crate::engine::GameModule for Cod4Game {
         e.run_level_frame();
         true
     }
-    /// Empty: the killcam's entity rounds are archived as each frame's
-    /// snapshot world is built (`send_client_snapshot`, `archive_entities`).
-    fn archive(_e: &mut Cod4Server) {}
+    /// The snapshots' world is the killcams' archived frame; a frame no client was due in has none
+    /// yet. Bots watch no killcam.
+    fn archive(e: &mut Cod4Server) {
+        let watched = e.core.clients.iter().flatten().any(|c| !c.bot);
+        if let Some(l) = e.game.level.as_mut().filter(|l| watched && !l.archived()) {
+            l.world_round();
+        }
+    }
     fn check_timeouts(e: &mut Cod4Server) {
         e.check_timeouts();
     }
@@ -316,39 +321,12 @@ impl crate::engine::GameModule for Cod4Game {
             // `G_UpdateClientInfo`'s `G_TagIndex` runs inside retail's frame, so the tags'
             // `d` goes ahead of the snapshot that names them (cod4-player-anims.md 5).
             e.flush_game_commands();
-            let world = e.game.level.as_mut().map_or_else(BTreeMap::new, |l| {
-                // The angles as 1.7's writer rounds them (`angle16_sent`).
-                let w: BTreeMap<_, _> = l
-                    .entities()
-                    .into_iter()
-                    .map(|(n, e)| (n, e.sent()))
-                    .collect();
-                l.archive_entities(&w);
-                w
-            });
-            *snaps = Some((roster, world));
+            let world = e.game.level.as_mut().map(|l| l.world_round());
+            *snaps = Some((roster, world.unwrap_or_default()));
         }
         let (roster, world) = snaps.as_ref().unwrap();
-        let (roster, mut world) = (roster.clone(), world.clone());
-        if let Some(l) = e.game.level.as_ref() {
-            match l.killcam_entities(slot) {
-                // A killcam's follower sees the world at the look back, each
-                // temp entity by the mask it was archived with (0x817a5b3).
-                Some(old) => world = old,
-                // Without the temp entities scoped to another client than the
-                // one viewed as (`r.clientMask`, cod4-combat.md 4).
-                None => {
-                    let viewer = l
-                        .playerstate(slot)
-                        .and_then(|p| p.get("clientNum"))
-                        .unwrap_or(slot as u32);
-                    for n in l.hidden_from(viewer as usize) {
-                        world.remove(&n);
-                    }
-                }
-            }
-        }
-        e.send_message(slot, &roster, &world);
+        let entities = (e.game.level.as_ref()).map(|l| l.client_entities(slot, world));
+        e.send_message(slot, roster, entities.unwrap_or_default());
         e.send_voice(slot);
     }
     fn heartbeat(e: &mut Cod4Server) {
@@ -458,7 +436,7 @@ impl conn::ConnGame for Cod4Game {
         false
     }
     fn send_now(e: &mut Cod4Server, slot: usize) {
-        e.send_message(slot, &[], &Default::default());
+        e.send_message(slot, &[], Vec::new());
     }
     fn map_command(
         e: &mut Cod4Server,
@@ -1645,12 +1623,7 @@ impl Cod4Server {
 
     /// `SV_SendClientSnapshot`: an active client or a zombie gets its
     /// server commands and a snapshot, any other a bare message.
-    fn send_message(
-        &mut self,
-        slot: usize,
-        roster: &[ClientState],
-        world: &BTreeMap<u32, EntityState>,
-    ) {
+    fn send_message(&mut self, slot: usize, roster: &[ClientState], entities: Vec<EntityState>) {
         let svs = self.core.sv_time_ms;
         let frame = self.frame_ms();
         let (origin, angles) = self.game.spot;
@@ -1684,18 +1657,11 @@ impl Cod4Server {
             });
             ps.sent_angles();
             ps.origin_sent = !(client_archive && origin_echoed(&ps, c.extra.predicted));
-            // Every entity but the one the playerstate views from: retail
-            // culls none by position (cod4-pmove.md 15).
-            let viewer = ps.word(vcod_cod4::ps_word!("clientNum"));
             let to = Frame4 {
                 server_time: Msec::from_raw(svs),
                 map_center,
                 ps,
-                entities: world
-                    .values()
-                    .filter(|e| e.number() != viewer)
-                    .copied()
-                    .collect(),
+                entities,
                 clients: roster.to_vec(),
             };
             conn::write_snapshot(

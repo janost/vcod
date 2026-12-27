@@ -430,6 +430,9 @@ Behaviour differs by game, never by map.
   do not split up at all.
   A bot throws a frag into a charge room where a teammate just died
   before it goes in, when it finds a lob in.
+- A planter or defuser in `bas` whose press starts nothing, because a wall
+  of the base or a body stands between him and the charge, steps up to it
+  and presses again.
 - To breach a `bas` base an attacker fetches a bazooka or panzerschreck, or
   takes a tank, and fires from a spot with a shot at it. The graph is built
   again when the script deletes the breached walls.

@@ -178,11 +178,7 @@ impl Bot {
                         .filter_map(|x| x.charge)
                         .find(|c| dist_sq(view.origin, c.origin) < BAS_HOLD * BAS_HOLD)
                 {
-                    return Some(ObjTarget::Defuse {
-                        bomb: c,
-                        reach: self.press_reach(BAS_REACH),
-                        ticks: BAS_PLANT_TICKS,
-                    });
+                    return Some(self.bas_charge(c, BAS_PLANT_TICKS));
                 }
                 // The takers' deal at a charge of ours: its taker defuses it, and a post holds its
                 // room once past the dry fetch.
@@ -191,11 +187,7 @@ impl Bot {
                     && let Some(x) = b.bases.get(i).filter(|x| x.ours && x.planted)
                     && let Some(c) = x.charge.filter(|c| fits(x, *c))
                 {
-                    return Some(ObjTarget::Defuse {
-                        bomb: c,
-                        reach: self.press_reach(BAS_REACH),
-                        ticks: BAS_DEFUSE_TICKS,
-                    });
+                    return Some(self.bas_charge(c, BAS_DEFUSE_TICKS));
                 }
                 let defuse_post = match part {
                     Some(TakePart::Post(at)) => (mine.iter())
@@ -213,11 +205,7 @@ impl Bot {
                         || theirs.is_empty()
                         || dist_sq(view.origin, c.origin) < BAS_DEFUSE_NEAR * BAS_DEFUSE_NEAR)
                 {
-                    return Some(ObjTarget::Defuse {
-                        bomb: c,
-                        reach: self.press_reach(BAS_REACH),
-                        ticks: BAS_DEFUSE_TICKS,
-                    });
+                    return Some(self.bas_charge(c, BAS_DEFUSE_TICKS));
                 }
                 // Nothing left to fire: the nearest weapon within `DRY_FETCH`, before the `kill`
                 // (`DRY_TICKS`). With a rocket left, a gun only, and from nearer.
@@ -287,11 +275,7 @@ impl Bot {
                             (b.bases.get(i)).filter(|x| !x.ours && x.breached && !x.planted)
                             && let Some(c) = x.charge
                         {
-                            return Some(ObjTarget::Defuse {
-                                bomb: c,
-                                reach: self.press_reach(BAS_REACH),
-                                ticks: BAS_PLANT_TICKS,
-                            });
+                            return Some(self.bas_charge(c, BAS_PLANT_TICKS));
                         }
                     }
                     Some(TakePart::Post(at))
@@ -317,11 +301,7 @@ impl Bot {
                             BAS_BLAST
                         },
                     },
-                    Some(c) if t.breached => ObjTarget::Defuse {
-                        bomb: c,
-                        reach: self.press_reach(BAS_REACH),
-                        ticks: BAS_PLANT_TICKS,
-                    },
+                    Some(c) if t.breached => self.bas_charge(c, BAS_PLANT_TICKS),
                     _ if t.breached => guard(t.at),
                     // Standing: rockets breach it from a stand.
                     _ if view.rocket.is_some() => ObjTarget::Breach {
@@ -356,6 +336,16 @@ impl Bot {
                     }
                 })
             }
+        }
+    }
+
+    /// The walk to a base's charge `bomb` and the hold on it.
+    fn bas_charge(&self, bomb: BombView, ticks: u32) -> ObjTarget {
+        ObjTarget::Defuse {
+            bomb,
+            reach: self.press_reach(BAS_REACH),
+            ticks,
+            closes_in: true,
         }
     }
 

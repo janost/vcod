@@ -9,6 +9,7 @@ main()
 	thread watch_teleports();
 	thread watch_bomb_defenders();
 	thread watch_far();
+	thread watch_barrel();
 	maps\mp\gametypes\sd::main();
 }
 
@@ -38,6 +39,52 @@ watch_far()
 		}
 		wait 1;
 	}
+}
+
+//	With `probe_barrel 1` the bomb trigger is set 128 units off the first
+//	player in play, in the open, his view turned to it, and a barrel put half
+//	way, hidden and taken away; each step logs what isLookingAt answers.
+watch_barrel()
+{
+	if (getcvar("probe_barrel") != "1")
+		return;
+	precacheModel("xmodel/barrel_black1");
+	p = undefined;
+	while (!isdefined(p))
+	{
+		wait 0.5;
+		players = getentarray("player", "classname");
+		for (i = 0; i < players.size; i++)
+			if (players[i].sessionstate == "playing")
+				p = players[i];
+	}
+	wait 1;
+	eye = p.origin + (0, 0, 60);
+	for (yaw = 0; yaw < 360; yaw += 30)
+	{
+		dir = anglesToForward((0, yaw, 0));
+		hit = bulletTrace(eye, eye + maps\mp\_utility::vectorScale(dir, 200), false, p);
+		if (hit["fraction"] == 1)
+			break;
+	}
+	trigger = getent("bombtrigger", "targetname");
+	trigger.origin = eye + maps\mp\_utility::vectorScale(dir, 128) - (0, 0, 8);
+	p setPlayerAngles((0, yaw, 0));
+	wait 1;
+	p barrel_line("none", trigger);
+	barrel = spawn("script_model", eye + maps\mp\_utility::vectorScale(dir, 64) - (0, 0, 20));
+	barrel setModel("xmodel/barrel_black1");
+	p barrel_line("shown", trigger);
+	barrel hide();
+	p barrel_line("hidden", trigger);
+	barrel delete();
+	p barrel_line("deleted", trigger);
+}
+
+barrel_line(step, trigger)
+{
+	wait 0.5;
+	logPrint("PROBE barrel " + step + " " + getTime() + " looking " + self islookingat(trigger) + "\n");
 }
 
 watch_lookats()

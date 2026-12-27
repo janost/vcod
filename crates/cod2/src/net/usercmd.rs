@@ -191,38 +191,65 @@ pub fn write_delta_usercmd(w: &mut MsgWriter, mut key: u32, from: &UserCmd2, to:
 
 /// `MSG_SetDefaultUserCmd`: the base the first cmd of a message deltas from.
 pub fn default_usercmd(ps: &PlayerState2) -> UserCmd2 {
-    use super::fields::PLAYER_STATE_FIELDS as F;
-    let mut c = UserCmd2 {
-        weapon: ps.i32_at(crate::field!(F, "weapon")) as u8,
-        off_hand_index: ps.i32_at(crate::field!(F, "offHandIndex")) as u8,
-        ..UserCmd2::default()
-    };
-    let view = ps.viewangles();
-    let deltas = crate::field!(F, 3 "delta_angles");
-    for (i, v) in view.iter().take(2).enumerate() {
-        let delta = ps.i32_at(deltas[i]) as i16;
-        let a = ((v * (65536.0f32 / 360.0)) as i32) as i16;
-        c.angles[i] = i32::from(a.wrapping_sub(delta) as u16);
+    CmdSource::of(ps).usercmd()
+}
+
+/// What `MSG_SetDefaultUserCmd` reads of a playerstate.
+pub struct CmdSource {
+    pub weapon: u8,
+    pub off_hand_index: u8,
+    pub view_angles: [f32; 3],
+    pub delta_angles: [i32; 3],
+    pub pm_flags: u32,
+    pub e_flags: u32,
+    pub leanf: f32,
+    pub weapon_pos_frac: f32,
+}
+
+impl CmdSource {
+    pub fn of(ps: &PlayerState2) -> CmdSource {
+        use super::fields::PLAYER_STATE_FIELDS as F;
+        CmdSource {
+            weapon: ps.i32_at(crate::field!(F, "weapon")) as u8,
+            off_hand_index: ps.i32_at(crate::field!(F, "offHandIndex")) as u8,
+            view_angles: ps.viewangles(),
+            delta_angles: crate::field!(F, 3 "delta_angles").map(|i| ps.i32_at(i)),
+            pm_flags: ps.f[crate::field!(F, "pm_flags")],
+            e_flags: ps.f[crate::field!(F, "eFlags")],
+            leanf: ps.f32_at(crate::field!(F, "leanf")),
+            weapon_pos_frac: ps.f32_at(crate::field!(F, "fWeaponPosFrac")),
+        }
     }
-    if ps.i32_at(crate::field!(F, "pm_flags")) & PMF_CMD_STANCE == 0 {
-        return c;
+
+    /// The cmd, its `server_time` 0.
+    pub fn usercmd(&self) -> UserCmd2 {
+        let mut c = UserCmd2 {
+            weapon: self.weapon,
+            off_hand_index: self.off_hand_index,
+            ..UserCmd2::default()
+        };
+        for i in 0..2 {
+            let a = ((self.view_angles[i] * (65536.0f32 / 360.0)) as i32) as i16;
+            c.angles[i] = i32::from(a.wrapping_sub(self.delta_angles[i] as i16) as u16);
+        }
+        if self.pm_flags & PMF_CMD_STANCE as u32 == 0 {
+            return c;
+        }
+        if self.e_flags & EF_PRONE as u32 != 0 {
+            c.buttons |= 0x100;
+        } else if self.e_flags & EF_CROUCHING as u32 != 0 {
+            c.buttons |= 0x200;
+        }
+        if self.leanf < 0.0 {
+            c.buttons |= 0x40;
+        } else if self.leanf > 0.0 {
+            c.buttons |= 0x80;
+        }
+        if self.weapon_pos_frac != 0.0 {
+            c.buttons |= 0x1000;
+        }
+        c
     }
-    let eflags = ps.i32_at(crate::field!(F, "eFlags"));
-    if eflags & EF_PRONE != 0 {
-        c.buttons |= 0x100;
-    } else if eflags & EF_CROUCHING != 0 {
-        c.buttons |= 0x200;
-    }
-    let lean = ps.f32_at(crate::field!(F, "leanf"));
-    if lean < 0.0 {
-        c.buttons |= 0x40;
-    } else if lean > 0.0 {
-        c.buttons |= 0x80;
-    }
-    if ps.f32_at(crate::field!(F, "fWeaponPosFrac")) != 0.0 {
-        c.buttons |= 0x1000;
-    }
-    c
 }
 
 #[cfg(test)]

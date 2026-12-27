@@ -84,6 +84,9 @@ pub(super) enum ObjTarget {
         bomb: BombView,
         reach: f32,
         ticks: u32,
+        /// After a press that starts nothing the bot steps closer: part of a base's own model can
+        /// hide its charge from `reach` off.
+        closes_in: bool,
     },
     /// Stand inside a zone until the script hands it over: a domination
     /// flag, or a capture goal waiting on the carrier's own flag.
@@ -487,6 +490,7 @@ impl Bot {
                 bomb: b,
                 reach: self.press_reach(DEFUSE_REACH),
                 ticks: sd.key.map_or(DEFUSE_TICKS, |k| k.defuse_ticks),
+                closes_in: false,
             }),
             // Everyone else keeps off the defuser's line to the bomb.
             (ObjRole::Defend, Some(b)) => Some(ObjTarget::Guard {
@@ -1008,10 +1012,18 @@ impl Bot {
                 // (`Cmd_Activate_f`), and a dropped weapon sits on the floor.
                 Some(self.hold_use(view, cmd, [PLANT_PITCH, cur[1]]))
             }
-            Some(ObjTarget::Defuse { bomb: b, ticks, .. }) if ready => {
+            Some(ObjTarget::Defuse {
+                bomb: b,
+                ticks,
+                closes_in,
+                ..
+            }) if ready => {
                 if self.obj.held >= ticks || (self.obj.held >= START_TICKS && !view.linked) {
-                    // The aim trace never reached the trigger (a body in
-                    // the way); release and settle again.
+                    // The aim trace never reached the trigger (a body or a script model in the
+                    // way): release and settle again.
+                    if closes_in {
+                        self.obj.close_in = 1;
+                    }
                     self.obj.held = 0;
                     self.obj.settled = 0;
                     self.obj.rest = RETRY_TICKS;
@@ -1166,8 +1178,8 @@ impl Bot {
     }
 
     /// `far`, or [`DEFUSE_CLOSE`] while closing in over a charge whose
-    /// press would take a weapon lying by it, or on a weapon it would not
-    /// take.
+    /// press would take a weapon lying by it or started nothing, or on a
+    /// weapon it would not take.
     fn press_reach(&self, far: f32) -> f32 {
         if (1..DEFUSE_CLOSE_TICKS).contains(&self.obj.close_in) {
             DEFUSE_CLOSE
@@ -1673,6 +1685,16 @@ mod tests {
         v.origin = [0.0, 0.0, 64.0];
         let (tp, ty) = aim_angles(&v, [30.0, 0.0, 72.0]);
         v.view = [tp, ty, 0.0];
+        for _ in 0..START_TICKS + SETTLE_TICKS {
+            bot.think(&v);
+        }
+        assert_eq!(
+            bot.goal(&v),
+            Goal::Hold,
+            "stays after a press that never linked"
+        );
+
+        let mut bot = Bot::new("axis", true, 1);
         v.use_takes_weapon = true;
         let pressed =
             (0..2 * DEFUSE_CLOSE_TICKS).position(|_| bot.think(&v).buttons & BUTTON_USE != 0);
@@ -1708,6 +1730,16 @@ mod tests {
         let (tp, ty) = aim_angles(&v, aim);
         v.view = [tp, ty, 0.0];
         assert!((0..4).any(|_| bot.think(&v).buttons & BUTTON_USE != 0));
+
+        let mut bot = Bot::new("allies", true, 1);
+        v.origin = [1920.0, 0.0, -176.0];
+        let (tp, ty) = aim_angles(&v, aim);
+        v.view = [tp, ty, 0.0];
+        for _ in 0..START_TICKS + SETTLE_TICKS {
+            bot.think(&v);
+        }
+        let goal = bot.goal(&v);
+        assert_eq!(goal, Goal::To(charge), "after a press that never linked");
     }
 
     /// One a teammate died in of late; from outside the room, and none into a room nobody died in.

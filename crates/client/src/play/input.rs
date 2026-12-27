@@ -597,6 +597,9 @@ pub struct Held {
     /// The same test for `weapalt` (0x30047429), which reads the predicted
     /// `vehType` and `vehPos` too.
     pub seat_refuses_alt: bool,
+    /// `+gostand` and `+moveup` lift in every stance: `pm_type` 2, 3 and 4 (CoDMP.exe 0x40af90), or
+    /// a UO vehicle seat (CoDUOMP.exe 0x40c056).
+    pub lifts: bool,
 }
 
 /// UO's seat gate: the seat bit off `eflags_ps`, `vehType` 1 and `vehPos` 3
@@ -643,6 +646,8 @@ impl Held {
             slot_count: if p.is_uo() { 7 } else { 5 },
             seat_refuses_slot: seat_refuses(p, ps, ps),
             seat_refuses_alt: seat_refuses(p, ps, ps),
+            lifts: (2..=4).contains(&ps.get(p, PsField::PmType))
+                || p.is_uo() && ps.get(p, PsField::EFlags) & EF_IN_VEHICLE_V22 != 0,
         }
     }
 
@@ -1126,6 +1131,11 @@ impl PlayInput {
             }
             Stance::Stand => {}
         }
+        // The record both keys press whatever the stance (0x87a148, 0x40afa9).
+        if held.lifts && (self.down.contains(&Action::Jump) || self.down.contains(&Action::MoveUp))
+        {
+            up = i8::saturating_add(up, 127);
+        }
         if self.down.contains(&Action::LeanLeft) {
             wbuttons |= msg::WBUTTON_LEAN_LEFT;
         }
@@ -1263,6 +1273,7 @@ fn cycle_pick(h: &Held, from: u8, forward: bool, need_ammo: bool) -> Option<u8> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::console::shell::{Effect, Shell};
 
     /// Slot 1 holds 10, slot 3 holds 3, slot 4 holds 6; 11 is 10's alt mode, 20 a carried weapon in
     /// no slot. Everything is loaded.
@@ -1284,6 +1295,7 @@ mod tests {
             slot_count: 5,
             seat_refuses_slot: false,
             seat_refuses_alt: false,
+            lifts: false,
         }
     }
 
@@ -1372,6 +1384,17 @@ mod tests {
     fn press(i: &mut PlayInput, a: Action) {
         i.key(a, true);
         i.key(a, false);
+    }
+
+    /// A key's edge through its bind, as `App::apply` runs the effects.
+    fn bound(i: &mut PlayInput, shell: &mut Shell, key: &str, down: bool) {
+        for e in shell.key_event(key, down) {
+            match e {
+                Effect::Button(a, down) => i.key(a, down),
+                Effect::Impulse(a) => press(i, a),
+                e => panic!("{key} ran {e:?}"),
+            }
+        }
     }
 
     /// cgame 0x300382f0, 0x30033ede.
@@ -1784,16 +1807,58 @@ mod tests {
     #[test]
     fn crouch_holds_up_down_until_space_stands() {
         let mut i = synced(10);
-        i.key(Action::Crouch, true);
-        i.key(Action::Crouch, false);
+        let mut shell = Shell::new();
+        for down in [true, false] {
+            bound(&mut i, &mut shell, "C", down);
+        }
         let c = i.build(100, &held(10));
         assert_ne!(c.wbuttons & msg::WBUTTON_CROUCH, 0);
         assert_eq!(c.up, -127);
-        i.key(Action::Jump, true);
-        i.key(Action::Jump, false);
+        for down in [true, false] {
+            bound(&mut i, &mut shell, "SPACE", down);
+        }
         let c = i.build(108, &held(10));
         assert_eq!(c.wbuttons & msg::WBUTTON_CROUCH, 0);
         assert_eq!(c.up, 0);
+    }
+
+    /// `upmove` of a crouched client who presses `+gostand` or `+moveup`. Alive on foot he only
+    /// stands.
+    #[test]
+    fn a_spectator_and_a_seat_rise_on_the_first_press() {
+        use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
+        let seat = EF_IN_VEHICLE_V22;
+        for (p, pm_type, eflags, up) in [
+            (&PROTOCOL_V1, 0, 0, 0),
+            (&PROTOCOL_V1, 2, 0, 127),
+            (&PROTOCOL_V1, 3, 0, 127),
+            (&PROTOCOL_V1, 4, 0, 127),
+            (&PROTOCOL_V6, 4, 0, 127),
+            (&PROTOCOL_V6, 0, seat, 0),
+            (&PROTOCOL_V22, 4, 0, 127),
+            (&PROTOCOL_V22, 0, 0, 0),
+            (&PROTOCOL_V22, 0, seat, 127),
+        ] {
+            let mut ps = PlayerState::null(p);
+            ps.fields[PlayerState::field_index(p, "pm_type").unwrap()] = pm_type;
+            ps.fields[PlayerState::field_index(p, "eFlags").unwrap()] = eflags;
+            let held = Held::from_ps(&ps, p, &[]);
+            let mut shell = Shell::new();
+            shell.execute("bind X +moveup");
+            for key in ["SPACE", "X"] {
+                let mut i = PlayInput::default();
+                i.sync(&held);
+                bound(&mut i, &mut shell, "C", true);
+                assert_eq!(i.build(100, &held).up, -127, "crouched");
+                bound(&mut i, &mut shell, key, true);
+                let c = i.build(108, &held);
+                assert_eq!(c.wbuttons & msg::WBUTTON_CROUCH, 0);
+                assert_eq!(c.up, up, "{key}, pm_type {pm_type}, {eflags:#x}");
+                bound(&mut i, &mut shell, key, false);
+                bound(&mut i, &mut shell, key, true);
+                assert_eq!(i.build(116, &held).up, 127, "{key} again, standing");
+            }
+        }
     }
 
     #[test]

@@ -762,9 +762,10 @@ otherwise.
   placement. UO puts it on the item's spot only off a dropped item; off a
   placed one it goes on the floor under the player (`DropAt::Swap`).
 - A `trigger_lookat` is never touched; it fires off `ClientEndFrame`'s aim
-  trace. A `trigger_use` is never touched either (contents 0x200000); it
-  fires off the use key's aim pick. A trigger-woken thread runs on the next
-  frame's clock.
+  trace, which a script model's mesh stops, hidden or not: a bot that plants
+  or defuses must stand where the mesh leaves the trigger open. A
+  `trigger_use` is never touched either (contents 0x200000); it fires off the
+  use key's aim pick. A trigger-woken thread runs on the next frame's clock.
 - A trigger's own `"trigger"` (touch, hurt, lookat, damage) goes through
   `G_RunFrame`'s queue, one per entity a round (`host.trigger_fires`, pushed
   through `GameHost::queue_trigger`, which refuses one past 0x100 for the
