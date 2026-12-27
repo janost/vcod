@@ -953,6 +953,10 @@ otherwise.
 
 ### Movement and weapons
 
+- The last 314 of mp_foy's 1404 props draw and clip nothing: an empty value
+  in the entity string ends the clip map's pass (`props::clip_blocks`,
+  xmodel-v14-format.md 5.3.2.3). CoD2's pass reads on past one, and its
+  mp_harbor opens with one.
 - UO's sprint button is `buttons` 0x8 (`msg::BUTTON_SPRINT_V22`), sent to a
   UO server only.
 - UO's `satchel` and `binocular` are slots 6 and 7 of their own. A weapon
