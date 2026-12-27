@@ -611,6 +611,9 @@ Pending human checks: pixel and by-ear comparisons with retail.
 - The view of a rider on a turning mover turns with the mover as it is
   drawn. 1.7 draws the snapshot's yaw, which steps once a snapshot
   ([cod4-client-view.md](../research/cod4-client-view.md) 5.5).
+- `fast_restart` after a changed `g_gametype` loads the map again under the
+  new gametype. 1.7 restarts it in place, and only its `map_restart` loads
+  the new one ([cod4-map-cycle.md](../research/cod4-map-cycle.md) 2).
 - The browser's Internet list comes from `master.cod.pm`.
 - `r_vc_depthprepass` (default 1): a depth-only pass first, which also
   writes the feathered effects' `floatZ`, so the frame needs no depth
