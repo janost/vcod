@@ -545,7 +545,7 @@ pub fn push_body(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<crate::p
         mask: if st.clipmask != 0 {
             st.clipmask
         } else {
-            crate::push::PUSH_DEFAULT_MASK
+            host.profile.push.default_mask
         },
         ground: st.ground,
     })

@@ -117,7 +117,8 @@ impl SnapshotMovers {
 }
 
 /// Links each submodel an `(entity, submodel, origin, angles)` names, posed there, and unlinks every
-/// other. A submodel the map does not have is passed over.
+/// other. CoD1's and CoD2's clients pose it at the snapshot's time. A submodel the map does not have
+/// is passed over.
 pub fn place_models(
     world: &CollisionWorld,
     placed: impl IntoIterator<Item = (u32, usize, Vec3, Vec3)>,

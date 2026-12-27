@@ -1425,9 +1425,8 @@ moved at the head of his node's list, twice, so the highest slot of a node is
 met first by the next blast.
 
 vcod: `Cod2Level::link_body`, and `GameHost::link_client`, `die` and
-`set_player_origin`, which the games share. A player `linkTo`ed is not linked
-again each frame as `G_RunClient` (0x80f66c8) does: he stands still, and a
-relink in place moves nothing. Tests `a_spot_a_player_moved_to_would_telefrag`
+`set_player_origin`, which the games share, a push's own links and
+`Cod2Level::run_client_link` (cod2-movement.md 23). Tests `a_spot_a_player_moved_to_would_telefrag`
 and `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`).
 
 ## 8. What vcod does and does not

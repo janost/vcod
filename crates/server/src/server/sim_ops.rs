@@ -1,6 +1,7 @@
 //! The script runtime and the client sims, mirrored both ways each frame.
 
 use super::*;
+use crate::push::Rider;
 
 /// `ClientEvents`' fall damage: the landing pain's percent of `max_health`, 1.1 past 99,
 /// truncated (player-clip doc 8.8). 1.1's x87 product is exact in `f64` (25 percent of 100
@@ -430,11 +431,9 @@ pub(super) fn run_client_link(rt: &mut script::ScriptRuntime, slot: usize, sim: 
     let Some(link) = sim.link_to else {
         return;
     };
-    match rt.link_anchor(link.parent) {
-        Some((p, angles)) => {
-            let [f, l, u] = vcod_common::x87::angles_to_axis(angles.into());
-            let [x, y, z] = link.offset;
-            sim.ps.origin = glam::Vec3::from(p) + f * x + l * y + u * z;
+    match rt.linked_spot(link.parent, link.offset) {
+        Some(at) => {
+            sim.ps.origin = at;
             sim.ps.velocity = link.velocity.into();
             rt.set_client_origin(slot, sim.origin());
             link_client(rt, slot, sim);
@@ -465,6 +464,28 @@ fn run_rider_link(
     link_client(rt, slot, sim);
 }
 
+/// The clients as the movers' pushes see them, handed to `push` and taken back.
+fn with_riders(
+    clients: &mut [Option<Client>],
+    rt: &mut script::ScriptRuntime,
+    push: impl FnOnce(&mut script::ScriptRuntime, &mut [Rider]),
+) {
+    let mut sims: Vec<(usize, &mut ClientSim)> = clients
+        .iter_mut()
+        .enumerate()
+        .filter_map(|(i, c)| Some((i, c.as_mut()?.sim.as_mut()?)))
+        .collect();
+    let before: Vec<Rider> = sims.iter().map(|(slot, s)| s.rider(*slot)).collect();
+    let mut riders = before.clone();
+    push(rt, &mut riders);
+    for (((slot, sim), r), was) in sims.iter_mut().zip(&riders).zip(&before) {
+        sim.take_push(r, was);
+        if r.origin != was.origin {
+            rt.set_client_origin(*slot, sim.origin());
+        }
+    }
+}
+
 /// A moving team master's turn (`G_MoverTeam` over the chain): as
 /// [`push_mover`], every part in turn.
 pub(super) fn push_team(
@@ -474,18 +495,9 @@ pub(super) fn push_team(
     step: Option<crate::game::mover::Step>,
     collision: &vcod_common::collision::CollisionWorld,
 ) {
-    let mut sims: Vec<(usize, &mut ClientSim)> = clients
-        .iter_mut()
-        .enumerate()
-        .filter_map(|(i, c)| Some((i, c.as_mut()?.sim.as_mut()?)))
-        .collect();
-    let before: Vec<glam::Vec3> = sims.iter().map(|(_, s)| s.ps.origin).collect();
-    rt.team_move(master, step, &mut sims, collision);
-    for ((slot, sim), was) in sims.iter().zip(before) {
-        if sim.ps.origin != was {
-            rt.set_client_origin(*slot, sim.origin());
-        }
-    }
+    with_riders(clients, rt, |rt, riders| {
+        rt.team_move(master, step, riders, collision)
+    });
 }
 
 /// A brush model mover's push on its turn in the entity pass: it carries its
@@ -497,18 +509,9 @@ pub(super) fn push_mover(
     step: &crate::game::mover::Step,
     collision: &vcod_common::collision::CollisionWorld,
 ) {
-    let mut sims: Vec<(usize, &mut ClientSim)> = clients
-        .iter_mut()
-        .enumerate()
-        .filter_map(|(i, c)| Some((i, c.as_mut()?.sim.as_mut()?)))
-        .collect();
-    let before: Vec<glam::Vec3> = sims.iter().map(|(_, s)| s.ps.origin).collect();
-    rt.push_mover(step, &mut sims, collision);
-    for ((slot, sim), was) in sims.iter().zip(before) {
-        if sim.ps.origin != was {
-            rt.set_client_origin(*slot, sim.origin());
-        }
-    }
+    with_riders(clients, rt, |rt, riders| {
+        rt.push_mover(step, riders, collision)
+    });
 }
 
 /// `ClientThink_real`'s link after a cmd's move and its shots, at the

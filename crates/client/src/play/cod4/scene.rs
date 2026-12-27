@@ -195,6 +195,16 @@ impl Cod4Session {
         if let Some(w) = &self.world {
             self.physics.advance(w, render_time, &mut self.crt_rand);
         }
+        // The state `e` is drawn from (`cent->currentState`). One new to the snapshots, or whose
+        // teleport bit toggled, starts from its new state (`CG_ResetEntity`).
+        let older = |e: &EntityState| {
+            old.entities
+                .iter()
+                .find(|p| p.number() == e.number() && p.etype() == e.etype())
+                .filter(|p| {
+                    (ent_u32(p, "lerp.eFlags") ^ ent_u32(e, "lerp.eFlags")) & EF_TELEPORT == 0
+                })
+        };
         let mut entities = Vec::new();
         for e in &new.entities {
             let Some(visual) = visual(gs, new, &weapons, e) else {
@@ -207,15 +217,7 @@ impl Cod4Session {
                 )
             };
             let (o1, a1) = place(e);
-            // One new to the snapshots, or whose teleport bit toggled,
-            // starts from its new state (`CG_ResetEntity`).
-            let prev = old
-                .entities
-                .iter()
-                .find(|p| p.number() == e.number() && p.etype() == e.etype())
-                .filter(|p| {
-                    (ent_u32(p, "lerp.eFlags") ^ ent_u32(e, "lerp.eFlags")) & EF_TELEPORT == 0
-                });
+            let prev = older(e);
             // A `physicsLaunch`ed part flies on this client alone, from the first frame its current
             // state reads `TR_PHYSICS` (cod4-gsc.md 3.6).
             let flown = match (&visual, &self.world) {
@@ -379,6 +381,17 @@ impl Cod4Session {
                     clip: &w.clip,
                     solids: &solids,
                 };
+                let movers = cod4_predict::Movers {
+                    paths: (new.entities.iter())
+                        .filter(|e| matches!(e.etype(), ET_SCRIPTMOVER | ET_PLANE))
+                        .map(|e| {
+                            let cur = older(e).unwrap_or(e);
+                            (e.number(), trajectory(cur, "pos"), trajectory(cur, "apos"))
+                        })
+                        .collect(),
+                    snap: new.server_time.raw(),
+                    time: render_time,
+                };
                 let weapon = |n: u32| {
                     weapon_name(&weapons, n)
                         .and_then(|name| w.weapon_move(name))
@@ -396,6 +409,7 @@ impl Cod4Session {
                     &cmds,
                     frame.as_ref(),
                     &world,
+                    &movers,
                     mirror.rules,
                     &weapon,
                     self.level_defs.as_ref().map(|(_, d)| d as &dyn WeaponDefs),

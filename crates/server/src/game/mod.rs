@@ -36,6 +36,8 @@ mod cod2_killcam_ab;
 mod cod2_ladder;
 #[cfg(test)]
 mod cod2_methods;
+#[cfg(test)]
+mod cod2_movers_ab;
 pub mod cod2_objectives;
 #[cfg(test)]
 mod cod2_pickup_ab;
