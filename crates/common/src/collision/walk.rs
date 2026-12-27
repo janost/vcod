@@ -41,6 +41,20 @@ impl CollisionWorld {
         }
     }
 
+    /// Some contact of `sweep` with the tree, if [`Self::walk_tree`] finds one. Model 0 goes by the
+    /// leaf walk alone: what the BVH's pass meets there counts only when the leaf walk meets it too.
+    pub(super) fn tree_contact(&self, sweep: &TraceInput, trace: &mut Trace) {
+        if self.world_root == u32::MAX {
+            return;
+        }
+        if let Some(leaves) = &self.leaf_walk {
+            self.clip_leaf_walk(leaves, sweep, trace);
+        }
+        if trace.fraction > sweep.stop {
+            self.trace_world(&mut Walk::new(*sweep, self.leaf_walk.is_some()), trace);
+        }
+    }
+
     /// Brushes, then the partitions, as retail's leaf walk clips a leaf
     /// (`cod_lnxded` 0x8055608). The partition pass enters a subsequence of
     /// the leaves the brush walk logs, its fraction being never larger.
@@ -433,8 +447,8 @@ impl CollisionWorld {
                         }
                         seen[slot] = walk;
                         self.clip_prim(prim, sw, trace);
-                        if trace.fraction <= 0.0 {
-                            break;
+                        if trace.fraction <= sw.stop {
+                            return 0.0;
                         }
                         if trace.fraction != at {
                             at = trace.fraction;
@@ -577,6 +591,9 @@ pub(super) struct TraceInput {
     /// A point sight trace: brushes take [`sight_meets_brush`] in place of
     /// the box clip, patches [`sight_patch`].
     pub(super) sight: bool,
+    /// The fraction at which the leaf walk and the static models' pass end: 0, or just under 1
+    /// where any contact will do.
+    pub(super) stop: f32,
     /// The sweep as retail's trace set-up hands it to the capsule clips.
     pub(super) swept: CapsuleSweep,
     /// Long enough for [`Self::misses`] to test it.
@@ -607,6 +624,7 @@ impl TraceInput {
             boxed: false,
             sphere: capsule.offset,
             sight: false,
+            stop: 0.0,
             swept: capsule_sweep(start, end, mins, maxs),
             long: (end - start).length_squared() >= LONG * LONG,
         }

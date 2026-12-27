@@ -552,7 +552,7 @@ pub(crate) fn post_build_times(w: &impl BotWorld) -> Vec<(String, f64, u64, u64,
     let (Some(g), Some(world)) = (d.nav.as_ref(), w.world()) else {
         return Vec::new();
     };
-    let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+    let clear = |a: Vec3, b: Vec3| world.collision.line_clear(a, b);
     super::posts::build_times(g, &clear, &d.posts.anchors)
 }
 
@@ -1062,7 +1062,7 @@ fn deal_posts<W: BotWorld>(
         w.driver_mut().posts = kept;
         return;
     };
-    let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+    let clear = |a: Vec3, b: Vec3| world.collision.line_clear(a, b);
     deal_posts_in(
         &mut kept,
         (graph, &g),
@@ -2862,7 +2862,7 @@ fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i3
     if !near.is_empty()
         && let (Some(g), Some(world)) = (w.driver().nav.clone(), w.world())
     {
-        let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+        let clear = |a: Vec3, b: Vec3| world.collision.line_clear(a, b);
         let d = w.driver();
         for (p, a) in near {
             let spots = kept.spots(a.key(), graph, || {
@@ -2899,10 +2899,7 @@ fn preaim_seen(board: &Board, p: &push::Pusher, now: i32) -> Vec<(Vec3, i32)> {
 fn preaim_probe<W: BotWorld>(w: &W, view: &BotView, spot: [f32; 3]) -> Option<([f32; 3], bool)> {
     let world = w.world()?;
     let eye = Vec3::from(view.origin) + Vec3::Z * view.eye_height;
-    Some((
-        spot,
-        world.collision.shot_trace(eye, spot.into()).fraction >= 1.0,
-    ))
+    Some((spot, world.collision.line_clear(eye, spot.into())))
 }
 
 /// [`deal_retake`] past its gate, with the driver `d` lent out of `w`:
@@ -2928,8 +2925,7 @@ fn retake_over<W: BotWorld>(
         alive,
     };
     let world = w.world();
-    let clear =
-        |a: Vec3, b: Vec3| world.is_some_and(|wd| wd.collision.shot_trace(a, b).fraction >= 1.0);
+    let clear = |a: Vec3, b: Vec3| world.is_some_and(|wd| wd.collision.line_clear(a, b));
     let BotDriver {
         bots: brains,
         follows,
@@ -3382,7 +3378,7 @@ impl CoverLook {
         if super::dist_sq(body.origin.into(), e.origin) < cover::MIN_RANGE * cover::MIN_RANGE {
             return None;
         }
-        let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+        let clear = |a: Vec3, b: Vec3| world.collision.line_clear(a, b);
         // `PM_UpdateLean`'s sphere from the eye toward the full lean.
         let lean_room = |a: Vec3, b: Vec3| {
             let r = Vec3::splat(8.0);
@@ -3493,9 +3489,7 @@ fn hunt_vantage(g: &NavGraph, world: &World, from: [f32; 3], spot: [f32; 3]) -> 
     let sees = |feet: Vec3| {
         world
             .collision
-            .shot_trace(super::hunt::eye(feet), spot.into())
-            .fraction
-            >= 1.0
+            .line_clear(super::hunt::eye(feet), spot.into())
     };
     super::hunt::vantage(g, from.into(), spot.into(), &sees).map(Into::into)
 }
