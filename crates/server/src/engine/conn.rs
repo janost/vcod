@@ -731,15 +731,8 @@ impl<G: ConnGame> Engine<G> {
             .flat_map(|l| vcod_common::text::split_commands(l))
             .collect();
         while let Some(line) = lines.pop_front() {
-            let mut out = Redirect::default();
-            G::exec(self, &line, &mut out);
+            G::exec(self, &line, &mut Redirect::log());
             self.insert_lines(&mut lines);
-            for p in out.finish() {
-                let text = p.trim_start_matches("print\n");
-                if !text.is_empty() {
-                    log::info!("{}", text.trim_end());
-                }
-            }
         }
     }
 

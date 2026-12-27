@@ -7,7 +7,13 @@ impl Server {
     /// A level load failed: queues what follows it
     /// ([`crate::engine::rotation::Loads::failed`]) ahead of the console's
     /// lines. False when nothing can, which ends the process.
-    fn load_failed(&mut self, what: &str, rotating: bool, e: LoadFailure) -> bool {
+    fn load_failed(
+        &mut self,
+        what: &str,
+        rotating: bool,
+        e: LoadFailure,
+        out: &mut Redirect,
+    ) -> bool {
         use crate::engine::rotation::Next;
         let (LoadFailure::KeptLevel(e) | LoadFailure::Gone(e)) = e;
         let up = self.game.module.script.is_some();
@@ -24,9 +30,7 @@ impl Server {
         }
         let text = format!("{what} failed to load: {e:#}; {next}");
         log::error!("{text}");
-        if let Some(r) = self.game.redirect.as_mut() {
-            r.print(&format!("{text}\n"));
-        }
+        out.print(&format!("{text}\n"));
         let line = match next {
             Next::Keep | Next::End => return true,
             Next::Rotate => "map_rotate".into(),
@@ -60,6 +64,10 @@ impl Server {
     /// (`EXEC_APPEND`). Ahead of [`crate::engine::tick`], as `Com_Frame` runs it ahead of
     /// `SV_Frame`: the frames after owe the time a command took.
     pub fn drain_console(&mut self, now: Instant) {
+        self.drain(now, &mut Redirect::log());
+    }
+
+    pub(super) fn drain(&mut self, now: Instant, out: &mut Redirect) {
         self.core.execs = 0;
         while let Some(text) = self.core.console.pop_front() {
             let mut lines = vcod_common::text::split_commands(&text).into_iter();
@@ -69,7 +77,7 @@ impl Server {
             for rest in lines.rev() {
                 self.core.console.push_front(rest);
             }
-            if !self.exec_console_line(&line, now) || self.core.quit {
+            if !self.exec_console_line(&line, now, out) || self.core.quit {
                 return;
             }
         }
@@ -77,7 +85,12 @@ impl Server {
 
     /// Runs one line. `false` when a load left no level, which stops the drain: one that
     /// failed after the teardown goes on to another map ([`Self::load_failed`]).
-    pub(super) fn exec_console_line(&mut self, line: &str, now: Instant) -> bool {
+    pub(super) fn exec_console_line(
+        &mut self,
+        line: &str,
+        now: Instant,
+        out: &mut Redirect,
+    ) -> bool {
         #[cfg(test)]
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
         // Whatever the line reads of the `g_gametype` latch.
@@ -95,11 +108,11 @@ impl Server {
             } => {
                 let rotating = std::mem::take(&mut self.core.loads.rotating);
                 if !self.map_exists(&map) {
-                    self.print(&format!("Can't find map {bsp}\n"));
+                    out.print(&format!("Can't find map {bsp}\n"));
                     return true;
                 }
                 if !noautoexec {
-                    self.exec_map_cfg(&map);
+                    self.exec_map_cfg(&map, out);
                 }
                 // A running server's `SV_Map_f` resets `timescale` ahead of
                 // the choice (cod15-protocol-diff.md 12.2).
@@ -109,12 +122,12 @@ impl Server {
                 let r = if map.eq_ignore_ascii_case(&self.game.cfg.map)
                     && self.game.module.script.is_some()
                 {
-                    self.map_restart()
+                    self.map_restart(out)
                 } else {
-                    self.spawn_server(&map)
+                    self.spawn_server(&map, out)
                 };
                 if let Err(e) = r {
-                    return self.load_failed(&format!("map {map}"), rotating, e);
+                    return self.load_failed(&format!("map {map}"), rotating, e, out);
                 }
                 // After the load, so the gamestate it sent still carries the
                 // old value and the change follows as a configstring update.
@@ -125,9 +138,9 @@ impl Server {
             }
             console::Command::MapRestart => {
                 let _p = crate::tick_profile::phase("console/map_restart");
-                let r = self.map_restart();
+                let r = self.map_restart(out);
                 if let Err(e) = r {
-                    return self.load_failed("map_restart", false, e);
+                    return self.load_failed("map_restart", false, e, out);
                 }
             }
             console::Command::MapRotate => {
@@ -148,7 +161,7 @@ impl Server {
                         .set("sv_mapRotationCurrent", &self.game.rotation.current);
                 }
                 for w in std::mem::take(&mut self.game.rotation.warnings) {
-                    self.print(&format!("{w}\n"));
+                    out.print(&format!("{w}\n"));
                 }
                 if !token.is_empty() {
                     // Another gametype discards what exitLevel(true) kept: `strcasecmp` against
@@ -162,7 +175,7 @@ impl Server {
                     // 0x8087c4f): no earlier `--set g_gametype` is replayed over it.
                     self.force_gametype(&token);
                 }
-                self.run_uo_rotation_words(now);
+                self.run_uo_rotation_words(now, out);
                 match next {
                     console::Rotate::Map { map, noautoexec } => {
                         let flag = if noautoexec { " noautoexec" } else { "" };
@@ -182,45 +195,45 @@ impl Server {
                 }
             }
             console::Command::Exec(None) => {
-                self.print("exec <filename> : execute a script file\n");
+                out.print("exec <filename> : execute a script file\n");
             }
-            console::Command::Exec(Some(file)) => self.exec_file(&file),
+            console::Command::Exec(Some(file)) => self.exec_file(&file, out),
             console::Command::Status => {
                 let text = self.status_text(now);
-                self.print(&text);
+                out.print(&text);
             }
-            console::Command::ClientKick(arg) => self.client_kick(arg.as_deref(), now),
-            console::Command::Kick(arg) => self.kick(arg.as_deref(), now),
-            console::Command::AddBot(args) => bot_admin::add_bot_command(self, &args, &mut ()),
+            console::Command::ClientKick(arg) => self.client_kick(arg.as_deref(), now, out),
+            console::Command::Kick(arg) => self.kick(arg.as_deref(), now, out),
+            console::Command::AddBot(args) => bot_admin::add_bot_command(self, &args, out),
             console::Command::RemoveBot(arg) => {
-                bot_admin::remove_bot_command(self, arg.as_deref(), &mut ())
+                bot_admin::remove_bot_command(self, arg.as_deref(), out)
             }
-            console::Command::ListBots => bot_admin::list_bots(self, &mut ()),
-            console::Command::DumpUser(arg) => self.dump_user(arg.as_deref()),
+            console::Command::ListBots => bot_admin::list_bots(self, out),
+            console::Command::DumpUser(arg) => self.dump_user(arg.as_deref(), out),
             console::Command::ServerInfo => {
                 let info = self.core.configstrings.first().cloned().unwrap_or_default();
-                self.print(&format!(
+                out.print(&format!(
                     "Server info settings:\n{}",
                     console::info_print(&info)
                 ));
             }
             console::Command::SystemInfo => {
                 let info = self.core.configstrings.get(1).cloned().unwrap_or_default();
-                self.print(&format!(
+                out.print(&format!(
                     "System info settings:\n{}",
                     console::info_print(&info)
                 ));
             }
-            console::Command::Say(None) => self.print(crate::rcon::SAY_USAGE),
+            console::Command::Say(None) => out.print(crate::rcon::SAY_USAGE),
             console::Command::Say(Some(text)) => self.console_say(&text),
             console::Command::Set { cmd, args: None } => {
-                self.print(&format!("usage: {cmd} <variable> <value>\n"));
+                out.print(&format!("usage: {cmd} <variable> <value>\n"));
             }
             console::Command::Set {
                 cmd,
                 args: Some((name, value)),
             } => {
-                self.console_set(&name, &value);
+                self.console_set(&name, &value, out);
                 // `Cvar_SetA_f`: the archive flag whatever the write did.
                 if cmd == "seta"
                     && let Some(rt) = self.game.module.script.as_mut()
@@ -229,15 +242,15 @@ impl Server {
                 }
             }
             console::Command::Heartbeat => self.core.masters.force(),
-            console::Command::GameCompleteStatus(arg) => self.game_complete_status(&arg),
+            console::Command::GameCompleteStatus(arg) => self.game_complete_status(&arg, out),
             console::Command::ScriptUsage => {
                 if let Some(text) = self.game.module.script.as_mut().map(|rt| rt.script_usage()) {
-                    self.print(&text);
+                    out.print(&text);
                 }
             }
             console::Command::StringUsage => {
                 if let Some(text) = self.game.module.script.as_ref().map(|rt| rt.string_usage()) {
-                    self.print(&text);
+                    out.print(&text);
                 }
             }
             console::Command::Quit => {
@@ -249,29 +262,29 @@ impl Server {
             console::Command::KillServer => Cod1Game::shutdown(self, "EXE_SERVERKILLED"),
             console::Command::BanUser(arg) => {
                 let Some(arg) = arg else {
-                    self.print("Usage: banUser <player name>\n");
+                    out.print("Usage: banUser <player name>\n");
                     return true;
                 };
-                if let Some(slot) = self.player_by_name(&arg) {
-                    self.ban_slot(slot, now);
+                if let Some(slot) = self.player_by_name(&arg, out) {
+                    self.ban_slot(slot, now, out);
                 }
             }
             console::Command::BanClient(arg) => {
                 let Some(arg) = arg else {
-                    self.print("Usage: banClient <client number>\n");
+                    out.print("Usage: banClient <client number>\n");
                     return true;
                 };
-                if let Some(slot) = self.player_by_num(&arg) {
-                    self.ban_slot(slot, now);
+                if let Some(slot) = self.player_by_num(&arg, out) {
+                    self.ban_slot(slot, now, out);
                 }
             }
             console::Command::Unban(arg) if self.v15() => {
                 let Some(arg) = arg else {
-                    self.print("Usage: unban <client name>\n");
+                    out.print("Usage: unban <client name>\n");
                     return true;
                 };
                 if let Some(reply) = self.core.bans.unban_command(&arg) {
-                    self.print(&reply);
+                    out.print(&reply);
                 }
             }
             console::Command::CvarList(filter) => {
@@ -279,11 +292,11 @@ impl Server {
                     Some(cvars) => cvars.list(filter.as_deref()),
                     None => crate::cvars::Cvars::default().list(filter.as_deref()),
                 };
-                self.print(&text);
+                out.print(&text);
             }
             console::Command::TempBan { by_num, arg } if self.v15() => {
                 let Some(arg) = arg else {
-                    self.print(if by_num {
+                    out.print(if by_num {
                         "Usage: tempBanClient <client number>\n"
                     } else {
                         "Usage: tempBanUser <player name>\n"
@@ -291,17 +304,17 @@ impl Server {
                     return true;
                 };
                 let slot = if by_num {
-                    self.player_by_num(&arg)
+                    self.player_by_num(&arg, out)
                 } else {
-                    self.player_by_name(&arg)
+                    self.player_by_name(&arg, out)
                 };
                 if let Some(slot) = slot {
-                    self.temp_ban_slot(slot, now);
+                    self.temp_ban_slot(slot, now, out);
                 }
             }
             console::Command::SetScr { word, name, value } if self.v15() => {
                 let Some(value) = value else {
-                    self.print(&format!("Usage: {word} <integer>\n"));
+                    out.print(&format!("Usage: {word} <integer>\n"));
                     return true;
                 };
                 for cvar in [format!("scr_{name}"), format!("ui_{name}")] {
@@ -315,13 +328,13 @@ impl Server {
             | console::Command::SetScr { .. }
             | console::Command::Unban(_) => {
                 let word = line.split_whitespace().next().unwrap_or_default();
-                self.print(&crate::rcon::unknown_command(word));
+                out.print(&crate::rcon::unknown_command(word));
             }
             console::Command::Unknown(argv) => {
                 if let Some(word) = argv.first()
-                    && !self.cvar_command(&argv)
+                    && !self.cvar_command(&argv, out)
                 {
-                    self.print(&crate::rcon::unknown_command(word));
+                    out.print(&crate::rcon::unknown_command(word));
                 }
             }
         }
@@ -331,10 +344,10 @@ impl Server {
     /// `Cmd_Exec_f` (UO 0x805fc9a): `arg` through the search path, `.cfg` added when its
     /// last component has no `.`. `Cbuf_InsertText` puts the text ahead of the rest of the
     /// buffer. At most [`crate::engine::core::MAX_EXECS`] a drain.
-    pub(super) fn exec_file(&mut self, arg: &str) {
+    pub(super) fn exec_file(&mut self, arg: &str, out: &mut Redirect) {
         if let Some(line) = self.core.over_execs(&format!("exec {arg}")) {
             if !line.is_empty() {
-                self.print(&line);
+                out.print(&line);
             }
             return;
         }
@@ -349,28 +362,28 @@ impl Server {
         };
         match self.game.fs.as_ref().and_then(|fs| fs.read(&name)) {
             Some(bytes) => {
-                self.print(&format!("execing {arg}\n"));
+                out.print(&format!("execing {arg}\n"));
                 self.core
                     .console
                     .push_front(vcod_common::text::utf8_or_latin1(bytes));
             }
-            None => self.print(&format!("couldn't exec {arg}\n")),
+            None => out.print(&format!("couldn't exec {arg}\n")),
         }
     }
 
     /// UO's rotation words (coduo-diff.md 26.2.1): `exec` runs at once, so the file's text
     /// waits ahead of the queued map; `allow_jeeps` and `allow_tanks` are forced
     /// `Cvar_Set`s, and a changed value drops `savePersist`.
-    fn run_uo_rotation_words(&mut self, now: Instant) {
+    fn run_uo_rotation_words(&mut self, now: Instant, out: &mut Redirect) {
         use crate::engine::rotation::UoWord;
         for w in std::mem::take(&mut self.game.rotation.uo) {
             match w {
                 UoWord::Exec(file) => {
-                    self.print(&format!("Execing: {file}.\n"));
-                    self.exec_console_line(&format!("exec {file}"), now);
+                    out.print(&format!("Execing: {file}.\n"));
+                    self.exec_console_line(&format!("exec {file}"), now, out);
                 }
                 UoWord::Set(cvar, v) => {
-                    self.print(&format!("Setting {cvar}: {v}.\n"));
+                    out.print(&format!("Setting {cvar}: {v}.\n"));
                     if let Some(rt) = self.game.module.script.as_mut()
                         && !v.eq_ignore_ascii_case(rt.host.cvars.get(cvar))
                     {
@@ -385,7 +398,7 @@ impl Server {
     /// UO's `SV_Map_f` (0x8088275): `exec <map>_<g_gametype>.cfg`, both
     /// lowercased, ahead of the load; a latched gametype waits. 1.1 and 1.5 run
     /// none (coduo-diff.md 26).
-    pub(super) fn exec_map_cfg(&mut self, map: &str) {
+    pub(super) fn exec_map_cfg(&mut self, map: &str, out: &mut Redirect) {
         if !self.game.proto.is_uo() {
             return;
         }
@@ -398,38 +411,38 @@ impl Server {
         // `Cmd_ExecuteString` tokenizes the line: the status the masters
         // are pushed carries its argument (coduo-diff.md 25.1).
         self.game.argv1 = line["exec ".len()..].to_string();
-        self.exec_file(&self.game.argv1.clone());
+        self.exec_file(&self.game.argv1.clone(), out);
     }
 
     /// `SV_KickNum_f` (0x8084be4) and `SV_GetPlayerByNum` (0x8083b9c). A
     /// zombie counts as a client here: kicking one only restarts its clock.
-    fn client_kick(&mut self, arg: Option<&str>, now: Instant) {
+    fn client_kick(&mut self, arg: Option<&str>, now: Instant, out: &mut Redirect) {
         let Some(arg) = arg else {
-            self.print("Usage: kicknum <client number>\n");
+            out.print("Usage: kicknum <client number>\n");
             return;
         };
-        if let Some(n) = self.player_by_num(arg) {
-            self.kick_slot(n, now);
+        if let Some(n) = self.player_by_num(arg, out) {
+            self.kick_slot(n, now, out);
         }
     }
 
     /// `SV_GetPlayerByNum` (0x8083b9c): the slot in use that `arg` names,
     /// or `None` after printing why not.
-    pub(super) fn player_by_num(&mut self, arg: &str) -> Option<usize> {
+    pub(super) fn player_by_num(&self, arg: &str, out: &mut Redirect) -> Option<usize> {
         if !arg.bytes().all(|b| b.is_ascii_digit()) {
-            self.print(&format!("Bad slot number: {arg}\n"));
+            out.print(&format!("Bad slot number: {arg}\n"));
             return None;
         }
         let n = arg.parse::<usize>().unwrap_or(usize::MAX);
         if n >= self.core.clients.len() {
-            self.print(&format!(
+            out.print(&format!(
                 "Bad client slot: {}\n",
                 arg.parse::<i64>().unwrap_or(-1)
             ));
             return None;
         }
         if self.core.clients[n].is_none() && self.game.zombies[n].is_none() {
-            self.print(&format!("Client {n} is not active\n"));
+            out.print(&format!("Client {n} is not active\n"));
             return None;
         }
         Some(n)
@@ -438,7 +451,7 @@ impl Server {
     /// The tail both bans share (0x8084394, 0x8084524). Retail 1.1 tells the
     /// authorize server and leaves the client connected; vcod puts his guid
     /// into `ban.txt` instead (cod11-server-handshake.md, "Bans").
-    fn ban_slot(&mut self, slot: usize, now: Instant) {
+    fn ban_slot(&mut self, slot: usize, now: Instant, out: &mut Redirect) {
         let Some(c) = self.core.clients[slot]
             .as_ref()
             .or(self.game.zombies[slot].as_ref())
@@ -452,13 +465,13 @@ impl Server {
         };
         let guid = guid_of(crate::engine::Lan::Cod1, c.link.addr);
         if guid == 0 {
-            self.print(&format!(
+            out.print(&format!(
                 "{name} is on the LAN and has no guid: not banned\n"
             ));
             return;
         }
         if self.v15() {
-            self.ban_slot_v15(slot, guid, &name, now);
+            self.ban_slot_v15(slot, guid, &name, now, out);
             return;
         }
         if !self.core.bans.is_banned(guid) {
@@ -466,37 +479,44 @@ impl Server {
                 .bans
                 .append(guid, &crate::game::say::clean_name(&name));
         }
-        self.print(&format!("{name} was banned from coming back\n"));
+        out.print(&format!("{name} was banned from coming back\n"));
     }
 
     /// 1.5's ban tail (0x8089121): the guid and the cleaned name appended to
     /// `ban.txt` and the client kicked, with no print
     /// (cod11-server-handshake.md, "Permanent bans on 1.5").
-    fn ban_slot_v15(&mut self, slot: usize, guid: i32, name: &str, now: Instant) {
+    fn ban_slot_v15(
+        &mut self,
+        slot: usize,
+        guid: i32,
+        name: &str,
+        now: Instant,
+        out: &mut Redirect,
+    ) {
         if self.core.bans.is_banned(guid) {
             return;
         }
         self.core
             .bans
             .append(guid, &crate::game::say::clean_name(name));
-        self.kick_slot(slot, now);
+        self.kick_slot(slot, now, out);
     }
 
     /// 1.5's `tempBanUser`/`tempBanClient` past the lookup (0x8087f2a,
     /// 0x8088087): the kick, then `%s (guid %i) was kicked for cheating` and
     /// the guid into the table (cod11-server-handshake.md, "Bans").
-    fn temp_ban_slot(&mut self, slot: usize, now: Instant) {
+    fn temp_ban_slot(&mut self, slot: usize, now: Instant, out: &mut Redirect) {
         let banned = self.core.clients[slot].as_ref().map(|c| {
             (
                 guid_of(crate::engine::Lan::Cod1, c.link.addr),
                 crate::game::say::clean_name(&c.name),
             )
         });
-        self.kick_slot(slot, now);
+        self.kick_slot(slot, now, out);
         if let Some((guid, name)) = banned
             && guid != 0
         {
-            self.print(&format!("{name} (guid {guid}) was kicked for cheating\n"));
+            out.print(&format!("{name} (guid {guid}) was kicked for cheating\n"));
             // 0x80890f5 stamps the game clock (0x83ccd84).
             self.core.run.temp_bans.add(guid, self.core.sv_time_ms);
         }
@@ -600,8 +620,8 @@ impl Server {
 
     /// The drop both kicks end in; a zombie's clock restarts, so a kicked
     /// zombie only lingers longer.
-    pub(super) fn kick_slot(&mut self, slot: usize, now: Instant) {
-        self.drop_client(slot, "EXE_PLAYERKICKED");
+    pub(super) fn kick_slot(&mut self, slot: usize, now: Instant, out: &mut Redirect) {
+        self.drop_client_to(slot, "EXE_PLAYERKICKED", out);
         let svs_ms = self.svs_time_ms();
         if let Some(z) = self.game.zombies[slot].as_mut() {
             z.last_packet = now;
@@ -612,7 +632,7 @@ impl Server {
     /// `SV_GetPlayerByName` (0x8083aa0): the first slot whose name matches
     /// case-insensitively, as is or without its colour codes. A zombie's name
     /// is gone, so it matches only an empty one.
-    pub(super) fn player_by_name(&mut self, name: &str) -> Option<usize> {
+    pub(super) fn player_by_name(&self, name: &str, out: &mut Redirect) -> Option<usize> {
         let found = (0..self.core.clients.len()).find(|&slot| {
             let n = match (&self.core.clients[slot], &self.game.zombies[slot]) {
                 (Some(c), _) => c.name.as_str(),
@@ -623,42 +643,42 @@ impl Server {
                 || crate::game::say::clean_name(n).eq_ignore_ascii_case(name)
         });
         if found.is_none() {
-            self.print(&format!("Player {name} is not on the server\n"));
+            out.print(&format!("Player {name} is not on the server\n"));
         }
         found
     }
 
     /// `SV_Kick_f` (0x8084288). The name is looked up first, so `kick all`
     /// prints the miss before it kicks every slot in use.
-    pub(super) fn kick(&mut self, arg: Option<&str>, now: Instant) {
+    pub(super) fn kick(&mut self, arg: Option<&str>, now: Instant, out: &mut Redirect) {
         let Some(arg) = arg else {
-            self.print("Usage: kick <player name>\nkick all = kick everyone\n");
+            out.print("Usage: kick <player name>\nkick all = kick everyone\n");
             return;
         };
-        if let Some(slot) = self.player_by_name(arg) {
-            self.kick_slot(slot, now);
+        if let Some(slot) = self.player_by_name(arg, out) {
+            self.kick_slot(slot, now, out);
         } else if arg.eq_ignore_ascii_case("all") {
             for slot in 0..self.core.clients.len() {
                 if self.core.clients[slot].is_some() || self.game.zombies[slot].is_some() {
-                    self.kick_slot(slot, now);
+                    self.kick_slot(slot, now, out);
                 }
             }
         }
     }
 
     /// `SV_DumpUser_f` (0x8084cc0).
-    fn dump_user(&mut self, arg: Option<&str>) {
+    fn dump_user(&mut self, arg: Option<&str>, out: &mut Redirect) {
         let Some(arg) = arg else {
-            self.print("Usage: info <userid>\n");
+            out.print("Usage: info <userid>\n");
             return;
         };
-        let Some(slot) = self.player_by_name(arg) else {
+        let Some(slot) = self.player_by_name(arg, out) else {
             return;
         };
         let info = self.core.clients[slot]
             .as_ref()
             .map_or_else(String::new, |c| c.link.userinfo.clone());
-        self.print(&format!(
+        out.print(&format!(
             "userinfo\n--------\n{}",
             console::info_print(&info)
         ));
@@ -723,11 +743,11 @@ impl Server {
     /// `Cvar_Set_f`: a read-only, init or (without `sv_cheats`) cheat cvar
     /// refuses, a latched one keeps its value until the next load and says
     /// so, anything else is written to the running level's table at once.
-    pub(super) fn console_set(&mut self, name: &str, value: &str) {
+    pub(super) fn console_set(&mut self, name: &str, value: &str, out: &mut Redirect) {
         if let Some((canon, live, pending)) = self.latched_cvar(name) {
             let mut waiting = (pending != live).then_some(pending);
             if let Some(msg) = crate::cvars::latch(&mut waiting, &live, name, value) {
-                self.print(&msg);
+                out.print(&msg);
             }
             self.set_cvar(canon, waiting.as_deref().unwrap_or(&live));
             return;
@@ -742,25 +762,25 @@ impl Server {
         };
         match outcome {
             crate::cvars::ConsoleSet::Refused(msg) => {
-                self.print(&msg);
+                out.print(&msg);
                 return;
             }
             crate::cvars::ConsoleSet::Latched(msg) => {
                 if let Some(msg) = msg {
-                    self.print(&msg);
+                    out.print(&msg);
                 }
             }
             crate::cvars::ConsoleSet::Applied => self.apply_engine_cvar(name, value),
         }
         if let Some(line) = crate::cvars::no_effect_now(vcod_common::game::Game::Cod1, name) {
-            self.print(&format!("{line}\n"));
+            out.print(&format!("{line}\n"));
         }
     }
 
     /// `Cvar_Command`: a line whose first word names a cvar prints it, or
     /// sets it to the second word. False when no such cvar exists, which
     /// leaves the line an unknown command.
-    fn cvar_command(&mut self, argv: &[String]) -> bool {
+    fn cvar_command(&mut self, argv: &[String], out: &mut Redirect) -> bool {
         let Some(name) = argv.first() else {
             return false;
         };
@@ -776,7 +796,7 @@ impl Server {
             return false;
         };
         if let Some(v) = argv.get(1) {
-            self.console_set(&canon, v);
+            self.console_set(&canon, v, out);
             return true;
         }
         let (value, waiting) = match self.latched_cvar(&canon) {
@@ -790,7 +810,7 @@ impl Server {
         if let Some(pending) = waiting {
             text.push_str(&format!("latched: \"{pending}\"\n"));
         }
-        self.print(&text);
+        out.print(&text);
         true
     }
 
@@ -845,15 +865,6 @@ impl Server {
         out.push('\n');
         out
     }
-
-    /// `Com_Printf`: the rcon reply alone while one is collected (cod_lnxded 0x806b53e),
-    /// else the log.
-    pub(super) fn print(&mut self, msg: &str) {
-        match self.game.redirect.as_mut() {
-            Some(r) => r.print(msg),
-            None => log::info!("{}", msg.trim_end()),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -874,10 +885,8 @@ mod tests {
         sv.game.fs = Some(Rc::new(fs));
         for _ in 0..2 {
             sv.set_cvar("sv_hostname", "x");
-            sv.game.redirect = Some(Default::default());
             sv.push_console("exec loop; set sv_mapRotation after");
-            sv.drain_console(now);
-            let text = sv.game.redirect.take().unwrap().finish().concat();
+            let text = drained(&mut sv, now);
             assert_eq!(text.matches("execing loop").count(), 64, "{text}");
             assert_eq!(text.matches("exec loop: skipped").count(), 1, "{text}");
             assert_eq!(sv.game.cfg.hostname, "ran", "the line after an open quote");
@@ -905,9 +914,11 @@ mod tests {
         );
         sv.load_scripts(Rc::new(fs)).expect("load the scripts");
         sv.tick(now);
-        sv.map_restart().expect("the restart failed");
+        sv.map_restart(&mut Redirect::log())
+            .expect("the restart failed");
         sv.tick(now);
-        sv.spawn_server("mp_carentan").expect("the map load failed");
+        sv.spawn_server("mp_carentan", &mut Redirect::log())
+            .expect("the map load failed");
         sv.tick(now);
         sv.push_console("quit");
         sv.tick(now);
@@ -964,12 +975,11 @@ mod tests {
         assert_eq!(sv.level_cvar("vc_cfg").as_deref(), Some("tdm"));
         let mut run = |sv: &mut Server, lines: &[&str]| {
             now += Duration::from_secs(1);
-            sv.game.redirect = Some(crate::rcon::Redirect::default());
             for l in lines {
                 sv.push_console(l);
             }
+            let out = drained(sv, now);
             sv.tick(now);
-            let out = sv.game.redirect.take().unwrap().finish().concat();
             (sv.level_cvar("vc_cfg").unwrap_or_default(), out)
         };
         let (ran, out) = run(
@@ -1032,10 +1042,9 @@ mod tests {
             rt.host.cvars.set("sv_mapRotationCurrent", "");
         }
         sv.game.rotation.current.clear();
-        sv.game.redirect = Some(crate::rcon::Redirect::default());
-        sv.exec_console_line("map_rotate", now);
-        let out = sv.game.redirect.take().unwrap().finish().concat();
-        (out, sv.core.console.drain(..).collect())
+        let mut out = Redirect::default();
+        sv.exec_console_line("map_rotate", now, &mut out);
+        (out.finish().concat(), sv.core.console.drain(..).collect())
     }
 
     /// Its text waits behind the map, which skips its own cfg (coduo-diff.md
@@ -1599,10 +1608,12 @@ mod tests {
             ),
             ("map_restart", "Server is not running.\n"),
         ] {
-            sv.game.redirect = Some(crate::rcon::Redirect::default());
-            sv.exec_console_line(line, t);
-            let out = sv.game.redirect.take().unwrap().finish().concat();
-            assert_eq!(out, format!("print\n{want}"), "{line} with no level");
+            sv.push_console(line);
+            assert_eq!(
+                drained(&mut sv, t),
+                format!("print\n{want}"),
+                "{line} with no level"
+            );
         }
     }
 
@@ -1640,7 +1651,6 @@ mod tests {
         assert_eq!(rcon(&mut sv, "pw map_restart", t), ["print\n"]);
         assert_eq!(sv.core.console, ["map mp_carentan"]);
         assert_eq!(sv.core.panics.recent.count(), 1);
-        assert!(sv.game.redirect.is_none());
         assert!(sv.fatal().is_none());
     }
 

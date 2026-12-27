@@ -80,10 +80,6 @@ pub(super) fn seed_stream(seed: u64) -> u64 {
 /// cvar registry, client table and configstring layout, and each builds its
 /// bots its own way.
 pub(crate) trait AdminHost {
-    /// Where a command's reply goes: CoD1's `Com_Printf` needs nothing,
-    /// CoD2's and CoD4's take the rcon `Redirect`.
-    type Out;
-    fn say(&mut self, out: &mut Self::Out, msg: &str);
     /// A level with a script is running.
     fn level_running(&self) -> bool;
     /// The pass may run: a level is up and the server keeps admin state
@@ -196,7 +192,7 @@ pub(crate) fn manage<H: AdminHost>(h: &mut H) {
 /// `addbot [allies|axis|auto] [count] [skill N]`, the words in any order. A named side pins
 /// the bots there; `auto`, the default, raises the count the pass deals out. `skill N` (0
 /// to 3, decimals too) pins their level against `vc_bot_skill`.
-pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mut H::Out) {
+pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mut Redirect) {
     const USAGE: &str = "usage: addbot [allies|axis|auto] [count] [skill 0-3]\n";
     let mut side = Side::None;
     let mut count = 1usize;
@@ -207,31 +203,28 @@ pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mu
             side = s;
         } else if a.eq_ignore_ascii_case("skill") {
             let Some(n) = words.next() else {
-                return h.say(out, USAGE);
+                return out.print(USAGE);
             };
             match crate::bots::parse_level(n) {
                 Some(n) => level = Some(n),
-                None => h.say(
-                    out,
-                    &format!(
-                        "addbot: skill {n} is no number from 0 to 3, using {}\n",
-                        cvar::SKILL
-                    ),
-                ),
+                None => out.print(&format!(
+                    "addbot: skill {n} is no number from 0 to 3, using {}\n",
+                    cvar::SKILL
+                )),
             }
         } else if let Some(n) = a.parse::<usize>().ok().filter(|&n| n > 0) {
             count = n;
         } else {
-            return h.say(out, USAGE);
+            return out.print(USAGE);
         }
     }
     if !h.level_running() {
-        return h.say(out, "addbot: no level is running\n");
+        return out.print("addbot: no level is running\n");
     }
     let room = h.bot_room().saturating_sub(h.bot_count());
     let count = count.min(room);
     if count == 0 {
-        return h.say(out, "addbot: no free public slot\n");
+        return out.print("addbot: no free public slot\n");
     }
     if side == Side::None {
         let have = h.bot_count();
@@ -241,7 +234,7 @@ pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mu
         }
         l.manual = have.max(l.manual) + count;
         l.dirty = true;
-        return h.say(out, &format!("adding {count} bot(s)\n"));
+        return out.print(&format!("adding {count} bot(s)\n"));
     }
     h.ledger_or_new();
     let s = h.bot_settings();
@@ -259,15 +252,12 @@ pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mu
     if let Some(l) = h.ledger() {
         l.manual = have.max(l.manual + added);
     }
-    h.say(
-        out,
-        &format!("added {added} bot(s) to {}\n", side.response()),
-    );
+    out.print(&format!("added {added} bot(s) to {}\n", side.response()));
 }
 
 /// `removebot [name|all|count]`: by name (the `[BOT] ` prefix and
 /// colours optional), every bot, or that many, lowest score first.
-pub(crate) fn remove_bot_command<H: AdminHost>(h: &mut H, arg: Option<&str>, out: &mut H::Out) {
+pub(crate) fn remove_bot_command<H: AdminHost>(h: &mut H, arg: Option<&str>, out: &mut Redirect) {
     let arg = arg.unwrap_or("1").trim();
     let roster = h.bot_roster();
     let mut bots: Vec<&Member> = roster.iter().filter(|m| m.bot).collect();
@@ -276,7 +266,7 @@ pub(crate) fn remove_bot_command<H: AdminHost>(h: &mut H, arg: Option<&str>, out
         bots.iter().map(|m| m.slot).collect()
     } else if let Ok(n) = arg.parse::<usize>() {
         if n == 0 {
-            return h.say(out, "usage: removebot [name|all|count]\n");
+            return out.print("usage: removebot [name|all|count]\n");
         }
         bots.iter().take(n).map(|m| m.slot).collect()
     } else {
@@ -290,7 +280,7 @@ pub(crate) fn remove_bot_command<H: AdminHost>(h: &mut H, arg: Option<&str>, out
         });
         match found {
             Some(m) => vec![m.slot],
-            None => return h.say(out, &format!("removebot: no bot named {arg}\n")),
+            None => return out.print(&format!("removebot: no bot named {arg}\n")),
         }
     };
     let names: Vec<String> = picked.iter().map(|&s| h.bot_name(s)).collect();
@@ -302,23 +292,20 @@ pub(crate) fn remove_bot_command<H: AdminHost>(h: &mut H, arg: Option<&str>, out
         l.dirty = true;
     }
     for n in names {
-        h.say(out, &format!("removed {n}\n"));
+        out.print(&format!("removed {n}\n"));
     }
     let floor = h.bot_settings().min_players;
     if floor > 0 {
-        h.say(
-            out,
-            &format!(
-                "{} {floor} tops the bots back up; set it to 0 to keep them out\n",
-                cvar::MIN_PLAYERS
-            ),
-        );
+        out.print(&format!(
+            "{} {floor} tops the bots back up; set it to 0 to keep them out\n",
+            cvar::MIN_PLAYERS
+        ));
     }
 }
 
 /// `listbots`: slot, team, score, pin and skill of every bot, then the
 /// count the server keeps and the cvars.
-pub(crate) fn list_bots<H: AdminHost>(h: &mut H, out: &mut H::Out) {
+pub(crate) fn list_bots<H: AdminHost>(h: &mut H, out: &mut Redirect) {
     let roster = h.bot_roster();
     let mut text = String::from("num team    score pinned skill name\n");
     for m in roster.iter().filter(|m| m.bot) {
@@ -348,7 +335,7 @@ pub(crate) fn list_bots<H: AdminHost>(h: &mut H, out: &mut H::Out) {
         roster.iter().filter(|m| m.bot).count(),
         s.list(),
     ));
-    h.say(out, &text);
+    out.print(&text);
 }
 
 impl Server {
@@ -440,12 +427,6 @@ impl Server {
 }
 
 impl AdminHost for Server {
-    type Out = ();
-
-    fn say(&mut self, _: &mut (), msg: &str) {
-        self.print(msg);
-    }
-
     fn level_running(&self) -> bool {
         self.game.module.script.is_some()
     }
@@ -667,7 +648,7 @@ mod tests {
         let mut sv = Server::new(cfg, now);
         let s = sv.bot_settings();
         let slot = sv.add_bot(Side::Axis, s, None).expect("a slot");
-        sv.kick_slot(slot, now);
+        sv.kick_slot(slot, now, &mut Redirect::log());
         assert!(sv.core.clients[slot].is_none() && sv.game.zombies[slot].is_none());
         assert!(!sv.game.module.driver.bots.contains_key(&slot));
         assert_eq!(sv.bot_count(), 0);

@@ -19,6 +19,7 @@ use crate::game::script;
 use crate::game::script::MenuRef;
 use crate::game::stuck::{StuckRules, StuckView, stuck_in_client};
 use crate::game::temp_entity;
+use crate::rcon::Redirect;
 use crate::spectate::{ClientSim, PmType};
 use crate::world::{TestEntities, World};
 use vcod_common::asset_source::RawFile;
@@ -467,7 +468,6 @@ impl Server {
             dedicated: 1,
             rcon_password: String::new(),
             argv1: String::new(),
-            redirect: None,
             killed: false,
             shutdown_log: Vec::new(),
             game_log: Default::default(),
@@ -845,6 +845,13 @@ mod tests {
                 vcod_common::text::latin1(&pkt[4..])
             })
             .collect()
+    }
+
+    /// The queued console lines run, and what they print.
+    pub(super) fn drained(sv: &mut Server, now: Instant) -> String {
+        let mut out = Redirect::default();
+        sv.drain(now, &mut out);
+        out.finish().concat()
     }
 
     pub(super) fn local_master(_: &str) -> Option<SocketAddr> {

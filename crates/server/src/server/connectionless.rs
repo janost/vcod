@@ -255,14 +255,14 @@ impl Server {
     /// `SV_MasterGameCompleteStatus` (0x808bbc4) and `SVC_GameCompleteStatus`
     /// (0x808bfa8): the serverinfo with the argument as `challenge`, and a
     /// player line per connected client.
-    pub(super) fn game_complete_status(&mut self, arg: &str) {
+    pub(super) fn game_complete_status(&mut self, arg: &str, out: &mut Redirect) {
         let mut resolve = self.core.resolver;
         let (text, to) = self.core.masters.game_complete_status(
             self.game.dedicated,
             self.svs_time_ms(),
             &mut resolve,
         );
-        self.print(&text);
+        out.print(&text);
         if to.is_empty() {
             return;
         }
@@ -356,13 +356,15 @@ impl Server {
             Some(line) => log::info!("{line}"),
             None => return,
         }
-        self.game.redirect = Some(crate::rcon::Redirect::default());
+        let mut out = Redirect::default();
         match verdict {
-            Verdict::NoPassword => self.print(crate::rcon::NO_PASSWORD),
-            Verdict::BadPassword => self.print(crate::rcon::BAD_PASSWORD),
+            Verdict::NoPassword => out.print(crate::rcon::NO_PASSWORD),
+            Verdict::BadPassword => out.print(crate::rcon::BAD_PASSWORD),
             Verdict::Run(Some(line)) => {
                 self.core.execs = 0;
-                let ran = vcod_common::contain::catch(false, || self.exec_console_line(&line, now));
+                let ran = vcod_common::contain::catch(false, || {
+                    self.exec_console_line(&line, now, &mut out)
+                });
                 if let Err(msg) = ran {
                     self.level_panicked("an rcon command", &msg, now);
                 }
@@ -372,10 +374,9 @@ impl Server {
         // A `quit` exits before the redirect is flushed, and a `killserver`
         // shuts the server down under it: no reply either way.
         if self.core.quit || self.game.killed {
-            self.game.redirect = None;
             return;
         }
-        for reply in self.game.redirect.take().unwrap_or_default().finish() {
+        for reply in out.finish() {
             self.send_oob(from, &reply);
         }
     }
@@ -412,9 +413,7 @@ impl Server {
             self.core.challenges.forget(from);
             if self.v15() {
                 // 1.5's `ban.txt` check at the authorize `accept` (0x80896bc).
-                self.print(&format!(
-                    "rejected connection from permanently banned GUID {guid}\n"
-                ));
+                log::info!("rejected connection from permanently banned GUID {guid}");
                 self.send_oob(
                     from,
                     "error\n\u{15}You are permanently banned from this server",
@@ -431,9 +430,7 @@ impl Server {
             .banned(guid, self.core.sv_time_ms, self.kick_ban_time())
         {
             self.core.challenges.forget(from);
-            self.print(&format!(
-                "rejected connection from temporarily banned GUID {guid}\n"
-            ));
+            log::info!("rejected connection from temporarily banned GUID {guid}");
             self.send_oob(
                 from,
                 "error\n\u{15}You are temporarily banned from this server",

@@ -82,7 +82,7 @@ impl Server {
     /// `SV_SpawnServer` (cod11-map-cycle.md 3). Clients go back to `CS_CONNECTED` and pull
     /// their own gamestate (3.1). The bsp is parsed before the teardown: a map that does
     /// not load leaves the running level alone ([`LoadFailure::KeptLevel`]).
-    pub fn spawn_server(&mut self, map: &str) -> Result<(), LoadFailure> {
+    pub fn spawn_server(&mut self, map: &str, out: &mut Redirect) -> Result<(), LoadFailure> {
         let kept = |e: anyhow::Error| LoadFailure::KeptLevel(e);
         let fs = self
             .game
@@ -133,7 +133,7 @@ impl Server {
         // step 8's `memset(&sv, 0, ...)` takes everything the level queued.
         self.shutdown_game_log();
         if self.game.module.script.is_some() {
-            self.print("==== ShutdownGame ====\n");
+            out.print("==== ShutdownGame ====\n");
         }
         self.game.module.script = None;
         self.game.module.pending_explosions.clear();
@@ -163,12 +163,12 @@ impl Server {
             self.game.proto,
         );
         self.core.configstrings[CS_SERVERINFO] = self.serverinfo().to_string();
-        self.print(&spawn_server_banner(map, &fs));
-        self.print(&game_init_head(self.game.proto));
+        out.print(&spawn_server_banner(map, &fs));
+        out.print(&game_init_head(self.game.proto));
         // Step 19. Past the teardown: a failure here leaves no level.
-        self.load_scripts_with(fs, None, carry, save_persist)
+        self.load_scripts_with(fs, None, carry, save_persist, out)
             .map_err(LoadFailure::Gone)?;
-        self.print(&game_init_tail(self.team_counts()));
+        out.print(&game_init_tail(self.team_counts()));
         // Step 20. Every client here pulls the whole table in its gamestate.
         self.settle_frames();
         // Step 21.
@@ -180,7 +180,7 @@ impl Server {
                 continue;
             };
             if self.password_denied(&c.link.userinfo, c.is_bot) {
-                self.drop_client(slot, "GAME_INVALIDPASSWORD");
+                self.drop_client_to(slot, "GAME_INVALIDPASSWORD", out);
                 continue;
             }
             let Some(c) = self.core.clients[slot].as_mut() else {
@@ -252,7 +252,7 @@ impl Server {
     /// `SV_MapRestart_f` (map-cycle doc 4): in place, with no gamestate and
     /// both reliable rings kept. Only a `CS_ACTIVE` client is entered again
     /// (step 11); a `CS_PRIMED` one by its own next message (4.4).
-    pub fn map_restart(&mut self) -> Result<(), LoadFailure> {
+    pub fn map_restart(&mut self, out: &mut Redirect) -> Result<(), LoadFailure> {
         self.adopt_script_gametype();
         // Step 1: a second restart in one frame, or one straight after a
         // spawn, is a no-op. 1.5 and UO test it after step 3 (doc 5.5.1).
@@ -262,7 +262,7 @@ impl Server {
         }
         // Step 2.
         if self.game.module.script.is_none() {
-            self.print("Server is not running.\n");
+            out.print("Server is not running.\n");
             return Ok(());
         }
         let Some(fs) = self.game.fs.clone() else {
@@ -317,9 +317,9 @@ impl Server {
                     .map(|_| "sv_maxclients")
             };
             if let Some(name) = changed {
-                self.print(&format!("{name} variable change -- restarting.\n"));
+                out.print(&format!("{name} variable change -- restarting.\n"));
                 let map = self.game.cfg.map.clone();
-                return self.spawn_server(&map);
+                return self.spawn_server(&map, out);
             }
         }
         if same_frame {
@@ -378,13 +378,14 @@ impl Server {
         self.core.configstrings[CS_SERVERINFO] = self.serverinfo().to_string();
         // Step 7: `SV_RestartGameProgs(savePersist)`. Past the teardown: the
         // outgoing level's script is gone and a failure here leaves none.
-        self.print(&restart_game_banner(self.game.proto));
+        out.print(&restart_game_banner(self.game.proto));
         let p = crate::tick_profile::phase("console/map_restart/load");
         self.load_scripts_with(
             fs,
             Some(super::level::RestartGametype { cvar, script }),
             carry,
             save_persist,
+            out,
         )
         .map_err(|e| {
             self.game.module.script = None;
@@ -398,7 +399,7 @@ impl Server {
         self.game.module.bot_lobs = Default::default();
         let now = self.core.sv_time_ms;
         self.game.module.driver.yells.restarted(now);
-        self.print(&game_init_tail(self.team_counts()));
+        out.print(&game_init_tail(self.team_counts()));
         // Step 8. The incoming table goes into the diff's copy whole: the burst
         // below is what a client learns of it (doc 4.5).
         let p = crate::tick_profile::phase("console/map_restart/settle");
@@ -461,8 +462,8 @@ impl Server {
             };
             // A denial drops the client (0x8083f99).
             if self.password_denied(&c.link.userinfo, c.is_bot) {
-                self.drop_client(slot, "GAME_INVALIDPASSWORD");
-                self.print(&format!(
+                self.drop_client_to(slot, "GAME_INVALIDPASSWORD", out);
+                out.print(&format!(
                     "SV_MapRestart_f: dropped client {slot} - denied!\n"
                 ));
                 continue;
@@ -565,13 +566,15 @@ mod tests {
         };
         let first = compiled(&sv);
         sv.tick(now);
-        sv.map_restart().expect("the restart failed");
+        sv.map_restart(&mut Redirect::log())
+            .expect("the restart failed");
         assert!(
             Rc::ptr_eq(&first, &compiled(&sv)),
             "the restart compiled again"
         );
         sv.tick(now);
-        sv.spawn_server("mp_carentan").expect("the map load failed");
+        sv.spawn_server("mp_carentan", &mut Redirect::log())
+            .expect("the map load failed");
         let spawned = compiled(&sv);
         assert!(
             !Rc::ptr_eq(&first, &spawned),
@@ -582,7 +585,8 @@ mod tests {
             "maps/mp/gametypes/dm",
             "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); }",
         );
-        sv.map_restart().expect("the restart failed");
+        sv.map_restart(&mut Redirect::log())
+            .expect("the restart failed");
         assert!(
             !Rc::ptr_eq(&spawned, &compiled(&sv)),
             "the restart ran the old text after a new overlay"
@@ -620,7 +624,7 @@ mod tests {
         sv.load_scripts(Rc::new(fs)).expect("load the scripts");
         sv.tick(now);
         assert!(matches!(
-            sv.spawn_server("mp_brecourt"),
+            sv.spawn_server("mp_brecourt", &mut Redirect::log()),
             Err(LoadFailure::KeptLevel(_))
         ));
         assert!(!sv.is_killed());
@@ -784,10 +788,9 @@ mod tests {
         let id = sv.game.server_id;
         sv.set_cvar("g_gametype", "tdm");
         now += Duration::from_millis(50);
-        sv.game.redirect = Some(Default::default());
         sv.push_console("map_restart");
+        let out = drained(&mut sv, now);
         sv.tick(now);
-        let out = sv.game.redirect.take().unwrap().finish().concat();
         assert!(
             out.starts_with("print\ng_gametype variable change -- restarting.\n"),
             "{out}"
@@ -1028,7 +1031,8 @@ mod tests {
                 .list(Some("probe_si_flag"));
             assert_eq!(list.starts_with('S'), v15, "{build}: {list}");
             sv.game.module.script.as_mut().unwrap().host.save_persist = true;
-            sv.map_restart().expect("the restart failed");
+            sv.map_restart(&mut Redirect::log())
+                .expect("the restart failed");
             let info = sv.serverinfo().to_string();
             assert!(!info.contains("probe_si_flag"), "{build}: {info}");
             assert_eq!(sv.script_cvar("probe_si_flag").as_deref(), Some("on"));
@@ -1075,7 +1079,8 @@ mod tests {
             sv.set_cvar("timescale", "0");
             sv.load_scripts(fs).expect("load the scripts");
             assert_eq!(sv.script_cvar("timescale").as_deref(), Some("0"), "{build}");
-            sv.map_restart().expect("the restart failed");
+            sv.map_restart(&mut Redirect::log())
+                .expect("the restart failed");
             let want = if sv.v15() { "1" } else { "0" };
             assert_eq!(
                 sv.script_cvar("timescale").as_deref(),
@@ -1100,7 +1105,7 @@ mod tests {
                 if let Some(rt) = sv.game.module.script.as_mut() {
                     rt.host.cvars.set("sv_mapRotationCurrent", "");
                 }
-                sv.exec_console_line("map_rotate", now);
+                sv.exec_console_line("map_rotate", now, &mut Redirect::log());
                 sv.core.console.clear();
             };
             sv.game.module.script.as_mut().unwrap().host.save_persist = true;
@@ -1132,10 +1137,9 @@ mod tests {
             let mut now = Instant::now();
             connected(&mut sv, addr(5), now);
             let id = sv.game.server_id;
-            sv.game.redirect = Some(Default::default());
             sv.push_console("devmap mp_brecourt");
+            let out = drained(&mut sv, now);
             sv.tick(now);
-            let out = sv.game.redirect.take().unwrap().finish().concat();
             assert!(out.contains("; the level runs on\n"), "{build}: {out}");
             assert_eq!(sv.game.server_id, id, "{build}");
             assert!(
@@ -1174,13 +1178,12 @@ mod tests {
                 ),
             ] {
                 let id = sv.game.server_id;
-                sv.console_set("sv_mapRotation", rotation);
-                sv.console_set("sv_mapRotationCurrent", "");
-                sv.game.redirect = Some(Default::default());
+                sv.console_set("sv_mapRotation", rotation, &mut Redirect::log());
+                sv.console_set("sv_mapRotationCurrent", "", &mut Redirect::log());
                 sv.push_console("map_rotate");
                 now += Duration::from_millis(50);
+                let out = drained(&mut sv, now);
                 sv.tick(now);
-                let out = sv.game.redirect.take().unwrap().finish().concat();
                 assert!(says.iter().all(|s| out.contains(s)), "{rotation}: {out}");
                 assert!(sv.fatal().is_none(), "{build} {rotation}");
                 assert!(sv.game.module.script.is_some(), "{build} {rotation}");
@@ -1221,7 +1224,7 @@ mod tests {
             let mut sv = Server::new(cfg(), now);
             sv.load_scripts(fs.clone()).expect("load the scripts");
             active(&mut sv, now);
-            sv.console_set("g_password", "secret");
+            sv.console_set("g_password", "secret", &mut Redirect::log());
             sv.take_outgoing();
             sv.handle_packet(addr(7), &oob("getinfo x"), now);
             let (_, _, rest) = reply(&mut sv);
@@ -1231,9 +1234,11 @@ mod tests {
                 "g_password is live, not latched"
             );
             if spawn {
-                sv.spawn_server("mp_carentan").expect("the map load failed");
+                sv.spawn_server("mp_carentan", &mut Redirect::log())
+                    .expect("the map load failed");
             } else {
-                sv.map_restart().expect("the restart failed");
+                sv.map_restart(&mut Redirect::log())
+                    .expect("the restart failed");
             }
             assert!(
                 sv.core.clients[0].is_none(),
@@ -1261,7 +1266,8 @@ mod tests {
             ClientState::Primed
         );
 
-        sv.map_restart().expect("the restart failed");
+        sv.map_restart(&mut Redirect::log())
+            .expect("the restart failed");
         let c = sv.core.clients[0].as_ref().unwrap();
         assert_eq!(
             c.state,
@@ -1315,7 +1321,8 @@ mod tests {
         }
         assert_eq!(sv.configstring(6), "1");
 
-        sv.map_restart().expect("the restart failed");
+        sv.map_restart(&mut Redirect::log())
+            .expect("the restart failed");
         for _ in 0..4 {
             sv.tick(now);
             for (_, pkt) in sv.take_outgoing() {
@@ -1355,7 +1362,8 @@ mod tests {
                 server_commands(&mut nc, &pkt, &huff);
             }
         }
-        sv.map_restart().expect("the restart failed");
+        sv.map_restart(&mut Redirect::log())
+            .expect("the restart failed");
         let mut seen: Vec<String> = Vec::new();
         for _ in 0..4 {
             sv.tick(now);
@@ -1433,7 +1441,8 @@ mod tests {
             let rt = sv.game.module.script.as_mut().unwrap();
             rt.host.save_persist = true;
             sv.tick(now + Duration::from_millis(50));
-            sv.map_restart().expect("the restart failed");
+            sv.map_restart(&mut Redirect::log())
+                .expect("the restart failed");
             assert_eq!(sv.live_gametype(), "dm", "{build}");
         }
     }

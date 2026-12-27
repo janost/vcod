@@ -113,9 +113,6 @@ pub struct Cod1Game {
     /// `Cmd_Argv(1)` of the last line tokenized: the challenge of the status
     /// 1.5 and UO push to the master (`Server::master_heartbeat`).
     pub(super) argv1: String,
-    /// The rcon output being collected, `Com_BeginRedirect` to
-    /// `Com_EndRedirect`.
-    pub(super) redirect: Option<crate::rcon::Redirect>,
     /// A `killserver` ran: `sv_running` is 0, so no packet is read and no
     /// frame runs until a console `map` loads a level again.
     pub(super) killed: bool,
