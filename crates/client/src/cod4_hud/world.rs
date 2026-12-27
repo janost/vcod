@@ -86,12 +86,11 @@ impl Cod4Hud {
             team_rgb: [rgb("g_TeamColor_MyTeam"), rgb("g_TeamColor_EnemyTeam")],
         };
         let sp = ScreenPlacement::cod4(size.0, size.1);
-        crate::cod4_crosshair::quads(
-            &view,
-            &crate::cod4_crosshair::Dvars::read(shell),
-            &sp,
-            &|m| image_of(l, m),
-        )
+        let mut dv = crate::cod4_crosshair::Dvars::read(shell);
+        // A sight's overlay stays (cod4-hud.md 2.1).
+        dv.draw &= !self.hidden;
+        dv.draw_turret &= !self.hidden;
+        crate::cod4_crosshair::quads(&view, &dv, &sp, &|m| image_of(l, m))
     }
 
     /// A `g_TeamColor_*` server dvar's colour, white where unset.
@@ -118,7 +117,9 @@ impl Cod4Hud {
         use crate::cod4_names::{Look, Relation, quads};
         use crate::play::cod4::{client_team, client_u32};
         let mut out = Vec::new();
-        let (Some(Some(l)), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
+        let (Some(Some(l)), Some(snap), false) =
+            (&self.loaded, s.client().snapshots.last(), self.hidden)
+        else {
             return out;
         };
         let sp = ScreenPlacement::cod4(eye.size[0], eye.size[1]);
@@ -250,7 +251,7 @@ impl Cod4Hud {
         now: i32,
         yaw: f32,
     ) -> Vec<HudQuad> {
-        let Some(Some(l)) = &self.loaded else {
+        let (Some(Some(l)), false) = (&self.loaded, self.hidden) else {
             return Vec::new();
         };
         let Some(tex) = image_of(l, crate::cod4_damage::HIT_DIRECTION) else {
@@ -273,7 +274,7 @@ impl Cod4Hud {
     ) -> Vec<HudQuad> {
         use crate::cod2_world_hud::{CONSTANT_SCALE, Size};
         let mut out = Vec::new();
-        let Some(Some(l)) = &self.loaded else {
+        let (Some(Some(l)), false) = (&self.loaded, self.hidden) else {
             return out;
         };
         let Some(snap) = s.client().snapshots.last() else {
@@ -326,9 +327,13 @@ impl Cod4Hud {
         };
         let own = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
         let pointer = image_of(l, POINTER);
+        // The foreground pass outlives a hidden HUD, but for a spectator.
+        let spectator = snap.ps.word(vcod_cod4::ps_word!("pm_type")) == PM_SPECTATOR;
+        let drawn =
+            |e: &HudElem| !self.hidden || (e.flags & h::HE_FLAG_FOREGROUND != 0 && !spectator);
         let mut elems: Vec<HudElem> = h::hud_elems(&snap.ps)
             .into_iter()
-            .filter(|e| e.kind == h::kind::WAYPOINT && e.offscreen_material != 0)
+            .filter(|e| e.kind == h::kind::WAYPOINT && e.offscreen_material != 0 && drawn(e))
             .collect();
         elems.sort_by(|a, b| a.sort.total_cmp(&b.sort));
         for e in &elems {

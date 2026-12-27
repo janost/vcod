@@ -181,7 +181,7 @@ impl Cod4Hud {
         size: (f32, f32),
         now: i32,
     ) -> Vec<HudQuad> {
-        let Some(Some(l)) = &self.loaded else {
+        let (Some(Some(l)), false) = (&self.loaded, self.hidden) else {
             return Vec::new();
         };
         if ps.pm_type == PM_SPECTATOR || ps.other_flags & OF_FOLLOWING != 0 {

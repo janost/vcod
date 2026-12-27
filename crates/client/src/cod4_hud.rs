@@ -184,6 +184,8 @@ pub(crate) struct Cod4Hud {
     level_gamestates: u32,
     /// The server's `v` dvars.
     dvars: HashMap<String, String>,
+    /// The level's last `v hud_drawHud` was 0 (cod4-hud.md 2.1).
+    hidden: bool,
     /// `cg_chatHeight` and `cg_chatTime` are its rules
     /// ([`Self::read_cvars`]).
     chat: crate::hud::chat::Chat,
@@ -258,6 +260,7 @@ impl Cod4Hud {
         self.damage = Default::default();
         self.invalid_cmd = None;
         self.hint = Default::default();
+        self.hidden = false;
     }
 
     /// `now` is the server time; `size` is the window's.
@@ -326,6 +329,9 @@ impl Cod4Hud {
                 }
                 Command::Dvars(d) => {
                     self.counts.dvars += d.len();
+                    for (_, v) in d.iter().filter(|d| d.0.eq_ignore_ascii_case("hud_drawHud")) {
+                        self.hidden = vcod_common::text::atoi(v) == 0;
+                    }
                     self.dvars.extend(d);
                 }
                 // `G` and `H` (`iw3mp.exe` 0x44c38a, 0x44c3ac): what the
@@ -403,9 +409,10 @@ impl Cod4Hud {
             "g_TeamColor_Axis" => dvar("g_TeamColor_EnemyTeam"),
             _ => None,
         });
+        let pm_type = snap.ps.word(vcod_cod4::ps_word!("pm_type"));
         // `CG_Draw2D`'s intermission arm (`DrawIntermission`):
         // the board and the chat, then the say field, nothing else.
-        if snap.ps.word(vcod_cod4::ps_word!("pm_type")) == h::PM_INTERMISSION {
+        if pm_type == h::PM_INTERMISSION {
             for p in self.scoreboard(l, s, snap, &sp, 1.0, shell) {
                 self.draw_piece(l, &sp, &p, &mut out);
             }
@@ -418,22 +425,41 @@ impl Cod4Hud {
             }
             return out;
         }
-        // Under everything else (cod4-hud.md 11).
-        if in_killcam(snap) {
-            self.draw_killcam(l, &sp, &mut out);
-        }
-        let dead = snap.ps.word(vcod_cod4::ps_word!("pm_type")) >= PM_DEAD;
+        let dead = pm_type >= PM_DEAD;
         let in_menu = s.menus.open().is_some();
         let elems: Vec<HudElem> = h::hud_elems(&snap.ps)
             .into_iter()
             .filter(|e| !(dead && e.flags & h::HE_FLAG_HIDE_WHEN_DEAD != 0))
             .filter(|e| !(in_menu && e.flags & h::HE_FLAG_HIDE_WHEN_IN_MENU != 0))
             .collect();
+        let board = self.scoreboard_fade(snap, now);
+        let env = self.env(s, now, shell);
+        let draw_board = |fade: f32, out: &mut Vec<HudQuad>| {
+            for p in self.scoreboard(l, s, snap, &sp, fade, shell) {
+                self.draw_piece(l, &sp, &p, out);
+            }
+            if self.show_scores {
+                let board = menus::SCOREBOARD_MENU;
+                self.draw_zone_menu(l, board, &env, s, snap, shell, &sp, now, out);
+            }
+        };
+        if self.hidden {
+            if pm_type != PM_SPECTATOR {
+                self.draw_elems(l, s, &elems, true, &sp, now, shell, &mut out);
+            }
+            if let Some(fade) = board {
+                draw_board(fade, &mut out);
+            }
+            return out;
+        }
+        // Under everything else (cod4-hud.md 11).
+        if in_killcam(snap) {
+            self.draw_killcam(l, &sp, &mut out);
+        }
         self.draw_elems(l, s, &elems, false, &sp, now, shell, &mut out);
         // cod4-hud.md 15: the compass draws also in hardcore while our team's UAV is up;
         // `ui_hud_hardcore` alone when a menu's expression does not evaluate.
         let hardcore = self.hardcore(s);
-        let env = self.env(s, now, shell);
         let shown = |m: &str| self.menu_visible(l, m, &env).unwrap_or(!hardcore);
         if shown(LOW_HEALTH_MENU) {
             self.draw_low_health(l, &sp, now, &mut out);
@@ -468,7 +494,6 @@ impl Cod4Hud {
         for i in 0..2 {
             self.draw_window(l, i, &sp, now, &mut out);
         }
-        let board = self.scoreboard_fade(snap, now);
         if board.is_none() {
             self.draw_chat(l, &sp, self.places.chat, now, &mut out);
         }
@@ -478,13 +503,7 @@ impl Cod4Hud {
         }
         self.draw_elems(l, s, &elems, true, &sp, now, shell, &mut out);
         if let Some(fade) = board {
-            for p in self.scoreboard(l, s, snap, &sp, fade, shell) {
-                self.draw_piece(l, &sp, &p, &mut out);
-            }
-            if self.show_scores {
-                let board = menus::SCOREBOARD_MENU;
-                self.draw_zone_menu(l, board, &env, s, snap, shell, &sp, now, &mut out);
-            }
+            draw_board(fade, &mut out);
             // The chat draws over the board (`chatOverScoreboard`).
             let at = if self.show_scores {
                 self.places.chat_scores
@@ -594,6 +613,97 @@ pub(crate) mod tests {
         s.add_gamestate_for_test();
         hud.update(&mut s, &[], 0, (1280.0, 960.0));
         assert_eq!(hud.configstring(&s, 11), own);
+    }
+
+    /// The four tests of `cg` +0x502f4 (cod4-hud.md 2.1), piece by piece over whole captures.
+    #[test]
+    fn a_server_hides_all_but_the_foreground_elements_the_board_and_a_sights_overlay() {
+        if vcod_cod4::testing::cod4_install().is_none() {
+            return;
+        }
+        let size = (1280.0, 960.0);
+        let shell = Shell::new();
+        let run = |capture: &str, command: &str| {
+            let mut sent = false;
+            let mut seen = [0; 9];
+            let (mut hud, mut s) = replay(capture, |hud, s, now| {
+                if !std::mem::replace(&mut sent, true) {
+                    s.add_command_for_test(command);
+                    return;
+                }
+                let (Some(Some(l)), Some(ps)) = (&hud.loaded, s.drawn_view) else {
+                    return;
+                };
+                let snap = s.client().snapshots.last().unwrap();
+                let sp = ScreenPlacement::cod4(size.0, size.1);
+                let mut foreground = Vec::new();
+                let elems = h::hud_elems(&snap.ps);
+                hud.draw_elems(l, s, &elems, true, &sp, now, &shell, &mut foreground);
+                let eye = crate::cod4_waypoints::Eye {
+                    origin: ps.origin,
+                    forward: glam::Vec3::X,
+                    left: glam::Vec3::Y,
+                    up: glam::Vec3::Z,
+                    tan: [1.0, 0.75],
+                    size: [size.0, size.1],
+                };
+                // Every sprite of the map lands in the window.
+                let view = crate::cod2_world_hud::WorldView {
+                    view_proj: glam::Mat4::from_scale(glam::Vec3::splat(1e-5)),
+                    right: glam::Vec3::X,
+                    up: glam::Vec3::Y,
+                    size,
+                };
+                let name = crate::cod4_names::Name {
+                    client: snap.ps.word(vcod_cod4::ps_word!("clientNum")),
+                    alpha: 1.0,
+                    head: None,
+                    origin: ps.origin + glam::Vec3::X * 200.0,
+                    crosshair: true,
+                };
+                let list = crate::play::cod4::weapon_list(s.gamestate().unwrap());
+                let m40 = list.iter().position(|w| w == "m40a3_mp").unwrap();
+                let scoped = crate::cod4_viewmodel::ViewPs {
+                    weapon: m40 as u32 + 1,
+                    weap_flags: 0,
+                    pos_frac: 1.0,
+                    ..ps
+                };
+                let tan = [0.75, 0.5];
+                let names = crate::cod4_names::Dvars::read(&shell);
+                let drawn = [
+                    foreground.len(),
+                    hud.crosshair(s, &scoped, tan, size, &shell).len(),
+                    hud.build(s, size, now, None, &shell).len() - foreground.len(),
+                    hud.crosshair(s, &ps, tan, size, &shell).len(),
+                    hud.overhead_names(s, &[name], &eye, &names).len(),
+                    hud.damage_icons(s, size, now, 0.0).len(),
+                    hud.grenade_indicators(s, &ps, &|| f32::MAX, size, now)
+                        .len(),
+                    hud.world_quads(s, &view, now).len(),
+                    hud.menu_game(s, now).fade_compass as usize,
+                ];
+                for (sum, n) in seen.iter_mut().zip(drawn) {
+                    *sum += n;
+                }
+            });
+            let now = s.client().snapshots.last().unwrap().server_time.raw();
+            hud.show_scores = true;
+            let board = hud.build(&s, size, now, None, &shell).len();
+            assert!(board > 50, "{capture}: a board of {board} quads");
+            s.add_gamestate_for_test();
+            hud.update(&mut s, &[], now, size);
+            assert!(!hud.hidden, "the next level shows it");
+            seen
+        };
+        // The second has the grenades.
+        let captures = ["play-1.7-kill-target.txt", "play-1.7-throwback-target.txt"];
+        let [a, b] = captures.map(|c| run(c, "v hud_drawHud 1"));
+        let shown: [usize; 9] = std::array::from_fn(|i| a[i] + b[i]);
+        assert!(shown.iter().all(|&n| n > 0), "{shown:?}");
+        let [a, b] = captures.map(|c| run(c, "v HUD_drawhud 0"));
+        let hidden: [usize; 9] = std::array::from_fn(|i| a[i] + b[i]);
+        assert_eq!(hidden, [shown[0], shown[1], 0, 0, 0, 0, 0, 0, 0]);
     }
 
     /// Each `s <index>` follows the `d` naming its alias.

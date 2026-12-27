@@ -476,6 +476,11 @@ impl Cod4Session {
         self.gamestates += 1;
     }
 
+    #[cfg(test)]
+    pub(crate) fn add_command_for_test(&mut self, text: &str) {
+        self.commands.push(text.as_bytes().to_vec());
+    }
+
     /// The level is loaded, or about to be, for this gamestate.
     fn set_loaded(&mut self) {
         self.loaded = self.map_name().map(|m| (m, self.entity_assets()));
