@@ -390,7 +390,7 @@ mod tests {
         let loc = Localized::load(&fs, "english");
         let quads = ui.build(1280.0, 960.0, &loc, &shell);
         let lib = vcod_cod2::materials::load_lib(&fs).unwrap();
-        let mut textures: Vec<&str> = quads.iter().map(|q| q.texture.as_str()).collect();
+        let mut textures: Vec<&str> = quads.iter().map(|q| &*q.texture).collect();
         textures.dedup();
         for t in &textures {
             let name = t.strip_prefix("$default:").unwrap_or(t);
@@ -402,13 +402,13 @@ mod tests {
         // column by 128 grid units a side, here 256 px.
         let bar = quads
             .iter()
-            .find(|q| q.texture == "white" && q.verts[0][1] == 0.0)
+            .find(|q| *q.texture == *"white" && q.verts[0][1] == 0.0)
             .unwrap();
         assert_eq!(bar.verts[0], [0.0, 0.0]);
         assert_eq!(bar.verts[2][0], 1280.0);
         let back = quads
             .iter()
-            .find(|q| q.texture == "background_american_w")
+            .find(|q| *q.texture == *"background_american_w")
             .unwrap();
         assert_eq!((back.verts[0][0], back.verts[1][0]), (-256.0, 1536.0));
     }
@@ -803,7 +803,7 @@ mod flow {
         let quads = ui.build(640.0, 480.0, &Localized::load(&fs, "english"), &shell);
         let icon = quads
             .iter()
-            .find(|q| q.texture == "server_hardware_linux_dedicated")
+            .find(|q| *q.texture == *"server_hardware_linux_dedicated")
             .expect("the hw icon is drawn");
         assert!(lib.get(&icon.texture).is_some());
     }

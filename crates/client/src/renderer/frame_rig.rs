@@ -102,7 +102,7 @@ pub(super) fn draw_frames(
                 verts: [[10.0, 10.0], [60.0, 10.0], [60.0, 60.0], [10.0, 60.0]],
                 uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
                 rgba: [1.0; 4],
-                texture,
+                texture: texture.into(),
             })
             .collect(),
     );

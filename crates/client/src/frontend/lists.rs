@@ -622,7 +622,7 @@ mod tests {
         ui.open_menu("joinserver", &shell, &mut Vec::new());
         let quads = ui.build(640.0, 480.0, &Localized::default(), &shell);
         let at = |tex: &str| {
-            let q = quads.iter().find(|q| q.texture == tex).unwrap();
+            let q = quads.iter().find(|q| *q.texture == *tex).unwrap();
             (q.verts[0], q.verts[2])
         };
         // x 9 + 1 + 4 + pos, y 145 + 1 - 1 + 15 / 2.

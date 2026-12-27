@@ -589,9 +589,9 @@ mod tests {
         shell.execute("set ui_pic ui_mp/assets/by_cvar");
         ui.open_script_popup("team_x", false, &shell, &mut Vec::new());
         let quads = ui.build(640.0, 480.0, &Localized::default(), &shell);
-        assert_eq!(quads.last().unwrap().texture, "ui/assets/mod_cursor");
+        assert_eq!(&*quads.last().unwrap().texture, "ui/assets/mod_cursor");
         // What loads with the level is what the open menu draws.
-        let drawn: BTreeSet<String> = quads.into_iter().map(|q| q.texture).collect();
+        let drawn: BTreeSet<String> = quads.into_iter().map(|q| q.texture.to_string()).collect();
         assert_eq!(drawn.len(), 4, "{drawn:?}");
         assert_eq!(ui.script_menu_images(&shell), drawn);
     }

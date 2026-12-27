@@ -81,7 +81,8 @@ impl Hud {
         if p.is_uo() {
             out.extend(uo::seat_images().map(str::to_string));
         }
-        out.extend(self.fonts.pages().chain(self.hud_menu.images()).cloned());
+        out.extend(self.fonts.pages().map(|p| p.to_string()));
+        out.extend(self.hud_menu.images().cloned());
         out.extend(scoreboard::BANNERS.into_iter().filter_map(cvar));
         for def in weapons.iter().flatten() {
             let reticle = [

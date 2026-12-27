@@ -300,12 +300,20 @@ impl Console {
             return out;
         }
         self.cols = columns(w, k);
-        let rows = self.rows();
+        let (char_w, row_h) = (CHAR_W * k, ROW_H * k);
+        // The newest first, as far back as the window reaches.
+        let reach = self.scroll + (lines / row_h) as usize + 1;
+        let mut rows: Vec<String> = Vec::new();
+        for l in self.lines.iter().rev() {
+            if rows.len() > reach {
+                break;
+            }
+            rows.extend(wrap(l, self.cols).into_iter().rev());
+        }
         self.scroll = self.scroll.min(rows.len().saturating_sub(1));
         let text = |out: &mut Vec<HudQuad>, s: &str, x: f32, row_y: f32| {
             self.text(out, s, x, row_y, k);
         };
-        let (char_w, row_h) = (CHAR_W * k, ROW_H * k);
 
         let version = concat!("vcod ", env!("VCOD_VERSION"));
         text(
@@ -322,7 +330,7 @@ impl Console {
             }
             row_y -= row_h;
         }
-        for row in rows.iter().rev().skip(self.scroll) {
+        for row in rows.iter().skip(self.scroll) {
             if row_y < -row_h {
                 break;
             }
@@ -396,11 +404,6 @@ impl Console {
         let mut out = Vec::new();
         self.text_at(&mut out, text, x * sx, y * sy, CHAR_W * sx, sy);
         out
-    }
-
-    /// The scrollback wrapped to `cols`, oldest first.
-    fn rows(&self) -> Vec<String> {
-        self.lines.iter().flat_map(|l| wrap(l, self.cols)).collect()
     }
 }
 

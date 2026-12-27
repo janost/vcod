@@ -490,7 +490,10 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
             if let Some(sc) = s.scene() {
                 let g = hud.grenade_indicators(s, &sc.view, &|| f32::MAX, size, now);
                 if indicators.is_empty() {
-                    indicators = g.into_iter().map(|q| (q.verts, q.texture)).collect();
+                    indicators = g
+                        .into_iter()
+                        .map(|q| (q.verts, q.texture.to_string()))
+                        .collect();
                 }
             }
             gone = drawn.is_some() && d.is_none();
@@ -525,14 +528,14 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
     let icon_tex = icon_tex.expect("the frag icon's image");
     let icon = wide
         .iter()
-        .filter(|q| q.texture == icon_tex)
+        .filter(|q| *q.texture == *icon_tex)
         // The hint's, near the middle (the weapon HUD shows the frag too).
         .min_by_key(|q| ((q.verts[0][0] + q.verts[1][0]) - WIDE.0).abs() as i32)
         .expect("the hint's icon at 1080p");
     let (top, bottom) = (icon.verts[0][1], icon.verts[2][1]);
     let text_end = wide
         .iter()
-        .filter(|q| q.texture != icon_tex)
+        .filter(|q| *q.texture != *icon_tex)
         .filter(|q| {
             let mid = (q.verts[0][1] + q.verts[2][1]) * 0.5;
             mid > top && mid < bottom && q.verts[1][0] < icon.verts[1][0]

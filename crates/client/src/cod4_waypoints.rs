@@ -190,7 +190,7 @@ fn turned(centre: Vec2, size: Vec2, angle: f32, rgba: [f32; 4], tex: &str) -> Hu
         verts: [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)],
         uvs: HudQuad::UNIT_UVS,
         rgba,
-        texture: tex.to_string(),
+        texture: tex.into(),
     }
 }
 
@@ -228,7 +228,7 @@ mod tests {
     }
 
     fn assert_quad(q: &HudQuad, verts: [[f32; 2]; 4], alpha: f32, tex: &str) {
-        assert_eq!(q.texture, tex);
+        assert_eq!(&*q.texture, tex);
         assert!(close(q.rgba[3], alpha), "alpha {} != {alpha}", q.rgba[3]);
         for (v, w) in q.verts.iter().zip(verts) {
             assert!(

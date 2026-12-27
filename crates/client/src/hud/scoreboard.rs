@@ -1147,7 +1147,7 @@ mod tests {
     }
 
     fn quad<'a>(out: &'a [HudQuad], tex: &str) -> Vec<&'a HudQuad> {
-        out.iter().filter(|q| q.texture == tex).collect()
+        out.iter().filter(|q| *q.texture == *tex).collect()
     }
 
     #[test]

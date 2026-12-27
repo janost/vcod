@@ -5,6 +5,7 @@
 
 use super::HudQuad;
 use super::font::{self, Slot, UiFonts};
+use std::sync::Arc;
 use vcod_cod2::hudelem::HudElem;
 use vcod_common::fguard;
 
@@ -328,7 +329,7 @@ pub fn rotated_pic(
     [x, y, w, h]: [f32; 4],
     degrees: f32,
     rgba: [f32; 4],
-    texture: impl Into<String>,
+    texture: impl Into<Arc<str>>,
 ) -> HudQuad {
     let (s, c) = degrees.to_radians().sin_cos();
     let (hw, hh) = (0.5 * w, 0.5 * h);
@@ -482,7 +483,7 @@ mod tests {
         let elems = [mat(2.0, false), mat(1.0, false), mat(3.0, true)];
         let name = |i: i32| Some(format!("m{i}"));
         let back = build(&elems, false, &fonts, &sp, 0, &|_| String::new(), &name);
-        let names: Vec<&str> = back.iter().map(|q| q.texture.as_str()).collect();
+        let names: Vec<&str> = back.iter().map(|q| &*q.texture).collect();
         assert_eq!(names, ["m1", "m2"]);
         let front = build(&elems, true, &fonts, &sp, 0, &|_| String::new(), &name);
         assert_eq!(front.len(), 1);

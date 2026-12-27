@@ -22,6 +22,7 @@ pub mod vote;
 pub mod weapstrip;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use vcod_common::fguard;
 
 use crate::fx::registry::EV_OBITUARY;
@@ -57,7 +58,7 @@ pub struct HudQuad {
     pub verts: [[f32; 2]; 4], // ring order [0,1,2, 0,2,3]: TL, TR, BR, BL
     pub uvs: [[f32; 2]; 4],
     pub rgba: [f32; 4],
-    pub texture: String, // pk3 image name, extensionless ok
+    pub texture: Arc<str>, // pk3 image name, extensionless ok
 }
 
 impl HudQuad {
@@ -65,7 +66,7 @@ impl HudQuad {
     pub const UNIT_UVS: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
     /// An upright rect `[x, y, w, h]` over the whole texture.
-    pub fn rect(r: [f32; 4], rgba: [f32; 4], texture: impl Into<String>) -> HudQuad {
+    pub fn rect(r: [f32; 4], rgba: [f32; 4], texture: impl Into<Arc<str>>) -> HudQuad {
         HudQuad::rect_uv(r, [0.0, 0.0, 1.0, 1.0], rgba, texture)
     }
 
@@ -75,7 +76,7 @@ impl HudQuad {
         [x, y, w, h]: [f32; 4],
         [s0, t0, s1, t1]: [f32; 4],
         rgba: [f32; 4],
-        texture: impl Into<String>,
+        texture: impl Into<Arc<str>>,
     ) -> HudQuad {
         HudQuad {
             verts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
@@ -1508,7 +1509,11 @@ pub(crate) mod tests {
                 own_client: Some(4),
                 ..frame(&ps, None, &loc, &clients)
             };
-            let drawn: Vec<String> = hud.build(&f).into_iter().map(|q| q.texture).collect();
+            let drawn: Vec<String> = hud
+                .build(&f)
+                .into_iter()
+                .map(|q| q.texture.to_string())
+                .collect();
             let images = hud.level_images(&PROTOCOL_V1, &cs, &[], &|_| None);
             for t in &drawn {
                 assert!(images.contains(t), "{t} is read in play");
@@ -1539,7 +1544,7 @@ pub(crate) mod tests {
             ps: None,
             ..frame(&ps, None, &loc, &clients)
         };
-        assert!(hud.build(&loading).iter().all(|q| q.texture != header));
+        assert!(hud.build(&loading).iter().all(|q| *q.texture != *header));
     }
 
     /// The snapshot still carries both.
@@ -1612,7 +1617,7 @@ pub(crate) mod tests {
                 let x = boxes.iter().find(|b| b.0 == name).expect(name).1;
                 quads
                     .iter()
-                    .any(|q| q.texture == "white" && (q.verts[0][0] - x).abs() < 0.5)
+                    .any(|q| *q.texture == *"white" && (q.verts[0][0] - x).abs() < 0.5)
             };
             assert_eq!((seen("level"), seen("client")), (level, client), "{phase}");
         }
@@ -1674,7 +1679,7 @@ pub(crate) mod tests {
                 bare_hud().build(&f)
             };
             let (off, on) = (draw(false).len(), draw(true));
-            let icon = on.iter().any(|q| q.texture == "gfx/2d/net.tga");
+            let icon = on.iter().any(|q| *q.texture == *"gfx/2d/net.tga");
             (on.len() - off - usize::from(icon), icon)
         };
         let (v1, icon) = silent(&PROTOCOL_V1, 0, 0);
@@ -1823,7 +1828,7 @@ pub(crate) mod tests {
             assert_eq!(full.len(), half.len());
             let left = |(a, b): (HudQuad, HudQuad)| {
                 assert!(a.rgba[3] > 0.0, "{}", a.texture);
-                (a.texture, b.rgba[3] / a.rgba[3])
+                (a.texture.to_string(), b.rgba[3] / a.rgba[3])
             };
             full.into_iter()
                 .zip(half)
@@ -1892,7 +1897,10 @@ pub(crate) mod tests {
                 },
                 ..frame(&ps, None, &loc, &clients)
             };
-            hud.build(&f).into_iter().map(|q| q.texture).collect()
+            hud.build(&f)
+                .into_iter()
+                .map(|q| q.texture.to_string())
+                .collect()
         };
         let on = drawn(true);
         assert!(on.iter().any(|t| t.contains("health_back")) && on.contains(&"white".into()));
@@ -1904,7 +1912,7 @@ pub(crate) mod tests {
     }
 
     fn hud_header_page(fs: &Pk3Fs) -> String {
-        Hud::new(fs).expect("hud").fonts.big.page.clone()
+        Hud::new(fs).expect("hud").fonts.big.page.to_string()
     }
 
     #[test]
@@ -2168,7 +2176,7 @@ pub(crate) mod tests {
         );
         hud.chat.push("Bob^7: hi", 0);
         let quads = hud.build(&f);
-        let strip = quads.iter().find(|q| q.texture == "hudColorBar").unwrap();
+        let strip = quads.iter().find(|q| *q.texture == *"hudColorBar").unwrap();
         let team = [0.0625, 0.1875, 0.0625];
         assert_eq!(strip.rgba[..3], team, "the chat strip in the viewer's");
     }

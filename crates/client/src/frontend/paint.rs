@@ -317,7 +317,7 @@ impl Ui {
                 );
             }
         }
-        let images = out.into_iter().map(|q| q.texture);
+        let images = out.into_iter().map(|q| q.texture.to_string());
         images.chain(self.assets.cursor.clone()).collect()
     }
 
@@ -719,7 +719,7 @@ fn quad_px([l, t, r, b]: [f32; 4], rgba: [f32; 4], texture: &str, out: &mut Vec<
         verts: [[l, t], [r, t], [r, b], [l, b]],
         uvs: HudQuad::UNIT_UVS,
         rgba,
-        texture: texture.to_string(),
+        texture: texture.into(),
     });
 }
 
@@ -783,7 +783,7 @@ impl Painter<'_> {
             verts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
             uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             rgba,
-            texture: texture.to_string(),
+            texture: texture.into(),
         });
     }
 
@@ -1059,12 +1059,12 @@ mod tests {
         let colors = ([0.0; 4], [0.0; 4]);
         let mut out = Vec::new();
         p.window(&item, colors, None, &mut out);
-        assert_eq!(out[0].texture, crate::hud::DEFAULT_SHADER);
+        assert_eq!(&*out[0].texture, crate::hud::DEFAULT_SHADER);
         item.background = Some("ui_mp/assets/nothing_here".into());
         out.clear();
         p.window(&item, colors, None, &mut out);
         assert_eq!(
-            out[0].texture,
+            &*out[0].texture,
             crate::hud::default_if_missing("ui_mp/assets/nothing_here")
         );
     }
@@ -1533,12 +1533,12 @@ mod tests {
         ui.open_main(&Shell::new(), &mut Vec::new());
         let quads = ui.build(1280.0, 960.0, &Localized::default(), &shell);
         assert_eq!(
-            quads[0].texture,
+            &*quads[0].texture,
             crate::hud::default_if_missing("ui_mp/assets/main_back_top_mp.tga")
         );
         assert_eq!(quads[0].verts[2], [1280.0, 640.0]);
         assert!(quads.len() > 50, "button text drawn: {}", quads.len());
-        assert_eq!(quads.last().unwrap().texture, "ui/assets/3_cursor3");
+        assert_eq!(&*quads.last().unwrap().texture, "ui/assets/3_cursor3");
     }
 
     #[test]
@@ -1554,7 +1554,7 @@ mod tests {
         ui.mouse_move(200.0, 100.0, 640.0, 480.0, &shell);
         let quads = ui.build(1280.0, 960.0, &loc, &shell);
         let cursor = quads.last().unwrap();
-        assert_eq!(cursor.texture, "ui/assets/3_cursor3");
+        assert_eq!(&*cursor.texture, "ui/assets/3_cursor3");
         assert_eq!(cursor.rgba, [1.0; 4]);
         assert_eq!(cursor.verts[0], [368.0, 168.0]);
         assert_eq!(cursor.verts[2], [432.0, 232.0]);

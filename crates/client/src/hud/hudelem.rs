@@ -178,7 +178,7 @@ impl Virtual {
             verts: [[left, top], [right, top], [right, bottom], [left, bottom]],
             uvs: HudQuad::UNIT_UVS,
             rgba: self.tint(rgba),
-            texture: texture.to_string(),
+            texture: texture.into(),
         }
     }
 
@@ -206,7 +206,7 @@ impl Virtual {
             ],
             uvs,
             rgba: self.tint(rgba),
-            texture: texture.to_string(),
+            texture: texture.into(),
         }
     }
 
@@ -227,7 +227,7 @@ impl Virtual {
             verts,
             uvs: HudQuad::UNIT_UVS,
             rgba: self.tint(rgba),
-            texture: texture.to_string(),
+            texture: texture.into(),
         }
     }
 }
@@ -827,7 +827,7 @@ pub(crate) mod tests {
         ]);
         let out = run(&[e], &cs, 0, (1280.0, 960.0));
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].texture, "white");
+        assert_eq!(&*out[0].texture, "white");
         assert_eq!(
             out[0].verts,
             [
@@ -985,7 +985,7 @@ pub(crate) mod tests {
             0,
             (640.0, 480.0),
         );
-        let order: Vec<&str> = out.iter().map(|q| q.texture.as_str()).collect();
+        let order: Vec<&str> = out.iter().map(|q| &*q.texture).collect();
         assert_eq!(order, ["b", "a", "c"]);
     }
 

@@ -270,7 +270,7 @@ mod tests {
         );
         assert!(
             out.iter()
-                .all(|q| q.texture == "gfx/hud/hud@objective_friendly.tga")
+                .all(|q| *q.texture == *"gfx/hud/hud@objective_friendly.tga")
         );
     }
 }

@@ -837,7 +837,7 @@ pub(crate) mod tests {
         let quads = f.quads(SIZE);
         for m in ["animbg_back", "animbg_fogscroll", "ui_cursor"] {
             let tex = f.texture_of(m).unwrap_or_else(|| panic!("{m}"));
-            assert!(quads.iter().any(|q| q.texture == tex), "{m} drawn");
+            assert!(quads.iter().any(|q| *q.texture == *tex), "{m} drawn");
         }
     }
 
@@ -1490,7 +1490,7 @@ pub(crate) mod tests {
         assert!(
             f.quads(SIZE)
                 .iter()
-                .any(|q| Some(&q.texture) == shot.as_ref())
+                .any(|q| Some(&*q.texture) == shot.as_deref())
         );
         let (w, h) = (640u32, 480u32);
         let Some(bgra) = render(&f, (w, h)) else {
@@ -1808,7 +1808,7 @@ pub(crate) mod tests {
         // What the HUD pass gets: the row's host name and its icon.
         assert!(names(&f).iter().any(|s| s == "^1vcod ^7browser"));
         let icon = f.texture_of("server_hardware_linux_dedicated").unwrap();
-        assert!(f.quads(SIZE).iter().any(|q| q.texture == icon));
+        assert!(f.quads(SIZE).iter().any(|q| *q.texture == *icon));
         let (w, h) = (640u32, 480u32);
         let Some(bgra) = render(&f, (w, h)) else {
             return;

@@ -232,7 +232,7 @@ impl Cod4Hud {
                             [st0[0], st1[1]],
                         ],
                         rgba: it.fore_color,
-                        texture: tex,
+                        texture: tex.into(),
                     });
                 }
             }
@@ -402,7 +402,7 @@ fn turned([x, y, w, h]: [f32; 4], angle: f32, rgba: [f32; 4], texture: String) -
         ],
         uvs: HudQuad::UNIT_UVS,
         rgba,
-        texture,
+        texture: texture.into(),
     }
 }
 

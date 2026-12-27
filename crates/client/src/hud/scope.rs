@@ -175,7 +175,7 @@ pub fn build(
     let w = def.ads_overlay_width * scale;
     let h = def.ads_overlay_height * scale;
 
-    if let Some(shader) = &def.ads_overlay_shader {
+    if let Some(shader) = def.ads_overlay_shader.as_deref() {
         // The image's box, [left, top, width, height].
         let [left, top, bw, bh] = match layout {
             Layout::Quarters => {
@@ -249,7 +249,7 @@ pub fn build(
         // CoD2's binoculars reach no CoD1 scope.
         OverlayReticle::None | OverlayReticle::Binoculars => {}
         OverlayReticle::Crosshair => {
-            if let Some(center) = &def.reticle_center {
+            if let Some(center) = def.reticle_center.as_deref() {
                 let s = def.reticle_center_size * scale;
                 let at = [cx - s / 2.0, cy - s / 2.0, s, s];
                 out.push(HudQuad::rect_uv(at, FULL, WHITE, center));
@@ -357,7 +357,7 @@ mod tests {
             &mut out,
         );
         let shader = "ui/assets/reticle_circle_quarter";
-        let images: Vec<_> = out.iter().filter(|q| q.texture == shader).collect();
+        let images: Vec<_> = out.iter().filter(|q| *q.texture == *shader).collect();
         assert_eq!(images.len(), 8, "four quarters, four bands");
         let w = 220.0 * 1080.0 / 480.0;
         assert_eq!(images[0].verts[0], [960.0 - w, 540.0 - w]);
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(out[2].verts[0], [left + w, 0.0], "right band");
         assert_eq!(out[3].verts[2], [left + w, top], "top band");
         assert_eq!(out[4].verts[0], [left, top + h], "bottom band");
-        assert!(out.iter().all(|q| q.texture == shader));
+        assert!(out.iter().all(|q| *q.texture == *shader));
     }
 
     /// `0x300287f0`.

@@ -662,9 +662,12 @@ mod tests {
                 }
                 shot |= q
                     .iter()
-                    .any(|q| q.texture == "images/loadscreen_mp_crash.iwi");
+                    .any(|q| *q.texture == *"images/loadscreen_mp_crash.iwi");
                 // The load bar: white, `loaded` of its texture across.
-                if let Some(b) = q.iter().find(|q| q.texture == "white" && q.uvs[1][0] < 1.0) {
+                if let Some(b) = q
+                    .iter()
+                    .find(|q| *q.texture == *"white" && q.uvs[1][0] < 1.0)
+                {
                     fills.push(b.uvs[1][0]);
                 }
                 if shot && !fills.is_empty() {

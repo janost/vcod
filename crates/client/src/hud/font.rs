@@ -3,6 +3,7 @@
 //! quad top sits `top` (+8) above the baseline, so descenders hang below it.
 
 use super::HudQuad;
+use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
@@ -42,9 +43,9 @@ pub struct Font {
     /// Max `height` over 0x20..=0x7e: a line's baseline sits this far below its
     /// top-left y.
     pub max_height: i32,
-    pub page: String, // "fonts/fontImage_0_<size>"
+    pub page: Arc<str>, // "fonts/fontImage_0_<size>"
     /// Every atlas image the glyphs use, [`Font::page`] first.
-    pub pages: Vec<String>,
+    pub pages: Vec<Arc<str>>,
 }
 
 impl Font {
@@ -55,7 +56,7 @@ impl Font {
     }
 
     /// The atlas image `g` sits on.
-    pub fn glyph_page(&self, g: &Glyph) -> &str {
+    pub fn glyph_page(&self, g: &Glyph) -> &Arc<str> {
         self.pages.get(g.page as usize).unwrap_or(&self.page)
     }
 
@@ -81,7 +82,7 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
     let i32_at = |o: usize| i32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
     let f32_at = |o: usize| f32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
 
-    let mut pages = vec![format!("fonts/fontImage_0_{size}")];
+    let mut pages: Vec<Arc<str>> = vec![format!("fonts/fontImage_0_{size}").into()];
     let mut glyphs = Vec::with_capacity(GLYPH_COUNT);
     for i in 0..GLYPH_COUNT {
         let o = i * RECORD_SIZE;
@@ -95,7 +96,7 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
             match pages.iter().position(|p| p.eq_ignore_ascii_case(name)) {
                 Some(p) => p,
                 None => {
-                    pages.push(name.to_string());
+                    pages.push(name.into());
                     pages.len() - 1
                 }
             }
@@ -194,8 +195,8 @@ fn cod2_font(f: &vcod_cod2::font::Font, size: u32) -> Font {
         glyph_scale,
         line_advance: f.pixel_height as f32 * glyph_scale,
         max_height,
-        page: f.material.clone(),
-        pages: vec![f.material.clone()],
+        page: f.material.as_str().into(),
+        pages: vec![f.material.as_str().into()],
     }
 }
 
@@ -237,7 +238,7 @@ impl UiFonts {
     }
 
     /// The atlas images of every font.
-    pub fn pages(&self) -> impl Iterator<Item = &String> {
+    pub fn pages(&self) -> impl Iterator<Item = &Arc<str>> {
         [
             &self.small,
             &self.normal,
@@ -337,66 +338,68 @@ pub fn is_colour_code(d: char) -> bool {
     }
 }
 
-/// Splits `"^1Bob^7: hi"` into `[("Bob", red), (": hi", default)]`; a code
-/// keeps `default`'s alpha. `^^`, a lone `^` and a code [`is_colour_code`]
-/// refuses are literal (doc section 7).
-pub fn split_color_codes(text: &str, default: [f32; 4]) -> Vec<(String, [f32; 4])> {
-    let team = TEAM_COLOURS.get();
-    let mut out = Vec::new();
-    let mut buf = String::new();
-    let mut color = default;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '^' {
-            match chars.peek() {
-                Some(&d) if is_colour_code(d) => {
-                    chars.next();
-                    if !buf.is_empty() {
-                        out.push((std::mem::take(&mut buf), color));
-                    }
-                    let rgb = match (d, team) {
-                        ('7', _) => None,
-                        ('8', Some(t)) => Some(t[0]),
-                        ('9', Some(t)) => Some(t[1]),
-                        _ => {
-                            let [r, g, b, _] = COLORS[d as usize - '0' as usize];
-                            Some([r, g, b])
-                        }
-                    };
-                    color = rgb.map_or(default, |[r, g, b]| [r, g, b, default[3]]);
-                    continue;
-                }
-                Some('^') => {
-                    buf.push('^');
-                    chars.next();
-                    continue;
-                }
-                _ => {
-                    buf.push('^');
-                    continue;
-                }
-            }
-        }
-        buf.push(c);
-    }
-    if !buf.is_empty() {
-        out.push((buf, color));
-    }
-    out
+/// A text's visible characters, its colour codes skipped. `^^`, a lone `^` and a code
+/// [`is_colour_code`] refuses are literal (doc section 7).
+struct Visible<'a> {
+    chars: std::iter::Peekable<std::str::Chars<'a>>,
+    /// The digit of the last code passed.
+    code: Option<char>,
 }
 
-fn strip_color_codes(text: &str) -> String {
-    split_color_codes(text, [0.0; 4])
-        .into_iter()
-        .map(|(s, _)| s)
-        .collect()
+fn visible(text: &str) -> Visible<'_> {
+    Visible {
+        chars: text.chars().peekable(),
+        code: None,
+    }
+}
+
+impl Iterator for Visible<'_> {
+    type Item = char;
+
+    fn next(&mut self) -> Option<char> {
+        loop {
+            let c = self.chars.next()?;
+            if c == '^'
+                && let Some(&d) = self.chars.peek()
+            {
+                if is_colour_code(d) {
+                    self.chars.next();
+                    self.code = Some(d);
+                    continue;
+                }
+                if d == '^' {
+                    self.chars.next();
+                }
+            }
+            return Some(c);
+        }
+    }
+}
+
+/// The visible characters of `text`, each in the colour of the code before it at `default`'s
+/// alpha.
+pub fn coloured(text: &str, default: [f32; 4]) -> impl Iterator<Item = (char, [f32; 4])> {
+    let team = TEAM_COLOURS.get();
+    let mut chars = visible(text);
+    std::iter::from_fn(move || {
+        let c = chars.next()?;
+        let rgb = match (chars.code, team) {
+            (None | Some('7'), _) => return Some((c, default)),
+            (Some('8'), Some(t)) => t[0],
+            (Some('9'), Some(t)) => t[1],
+            (Some(d), _) => {
+                let [r, g, b, _] = COLORS[d as usize - '0' as usize];
+                [r, g, b]
+            }
+        };
+        Some((c, [rgb[0], rgb[1], rgb[2], default[3]]))
+    })
 }
 
 /// Width of `text` in window px at `scale`, colour codes excluded.
 pub fn measure(font: &Font, text: &str, scale: f32) -> f32 {
     let s = font.glyph_scale * font.unit_scale() * scale;
-    strip_color_codes(text)
-        .chars()
+    visible(text)
         .map(|c| font.glyphs[glyph_index(c)].advance * s)
         .sum()
 }
@@ -406,15 +409,17 @@ pub fn measure(font: &Font, text: &str, scale: f32) -> f32 {
 /// `scale` is the trap's (cod11-hud-protocol.md 6).
 pub fn trap_width(font: &Font, text: &str, scale: f32) -> f32 {
     let dot = font.glyphs[b'.' as usize].advance;
-    let widest = strip_color_codes(text)
-        .split('\n')
-        .map(|line| {
-            line.chars().fold(0.0f32, |x, c| {
-                let a = font.glyphs[glyph_index(c)].advance;
-                x + if a == 0.0 { dot } else { a }
-            })
-        })
-        .fold(0.0f32, f32::max);
+    let (mut widest, mut x) = (0.0f32, 0.0);
+    for c in visible(text) {
+        if c == '\n' {
+            widest = widest.max(x);
+            x = 0.0;
+            continue;
+        }
+        let a = font.glyphs[glyph_index(c)].advance;
+        x += if a == 0.0 { dot } else { a };
+    }
+    let widest = widest.max(x);
     let use_scale = scale * font.glyph_scale;
     (f64::from(widest) * f64::from(use_scale)).trunc() as f32
 }
@@ -445,13 +450,13 @@ fn push_quad(
     h: f32,
     g: &Glyph,
     rgba: [f32; 4],
-    texture: &str,
+    page: &Arc<str>,
 ) {
     out.push(HudQuad::rect_uv(
         [x, y, w, h],
         [g.s, g.t, g.s2, g.t2],
         rgba,
-        texture,
+        page.clone(),
     ));
 }
 
@@ -610,7 +615,7 @@ pub fn layout_shadowed(
 /// The printable characters in `text`, which a fixed-width slot lays out one
 /// per cell.
 pub fn char_count(text: &str) -> usize {
-    strip_color_codes(text).chars().count()
+    visible(text).count()
 }
 
 /// [`layout`] on a fixed pitch without the shadow, as the console draws
@@ -644,23 +649,21 @@ fn lay(
 ) -> f32 {
     let s = font.glyph_scale * font.unit_scale() * scale;
     let mut cursor = x;
-    for (seg, seg_color) in split_color_codes(text, color) {
-        for c in seg.chars() {
-            let g = &font.glyphs[glyph_index(c)];
-            let w = g.image_width as f32 * s;
-            let h = g.image_height as f32 * s;
-            let gx = match cell {
-                Some(cell) => cursor + (cell - g.advance * s) * 0.5 + g.bearing * s,
-                None => cursor + g.bearing * s,
-            };
-            let gy = y + (font.max_height as f32 - g.top) * s;
-            if let Some((off, alpha)) = shadow {
-                let black = [0.0, 0.0, 0.0, alpha];
-                push_quad(out, gx + off, gy + off, w, h, g, black, font.glyph_page(g));
-            }
-            push_quad(out, gx, gy, w, h, g, seg_color, font.glyph_page(g));
-            cursor += cell.unwrap_or(g.advance * s);
+    for (c, rgba) in coloured(text, color) {
+        let g = &font.glyphs[glyph_index(c)];
+        let w = g.image_width as f32 * s;
+        let h = g.image_height as f32 * s;
+        let gx = match cell {
+            Some(cell) => cursor + (cell - g.advance * s) * 0.5 + g.bearing * s,
+            None => cursor + g.bearing * s,
+        };
+        let gy = y + (font.max_height as f32 - g.top) * s;
+        if let Some((off, alpha)) = shadow {
+            let black = [0.0, 0.0, 0.0, alpha];
+            push_quad(out, gx + off, gy + off, w, h, g, black, font.glyph_page(g));
         }
+        push_quad(out, gx, gy, w, h, g, rgba, font.glyph_page(g));
+        cursor += cell.unwrap_or(g.advance * s);
     }
     cursor - x
 }
@@ -706,6 +709,18 @@ mod tests {
                 snap: true
             }
         );
+    }
+
+    /// [`coloured`]'s runs of one colour.
+    fn split_color_codes(text: &str, default: [f32; 4]) -> Vec<(String, [f32; 4])> {
+        let mut out: Vec<(String, [f32; 4])> = Vec::new();
+        for (c, rgba) in coloured(text, default) {
+            match out.last_mut() {
+                Some((s, last)) if *last == rgba => s.push(c),
+                _ => out.push((c.to_string(), rgba)),
+            }
+        }
+        out
     }
 
     #[test]
@@ -811,7 +826,7 @@ mod tests {
         let raw = vcod_cod2::font::parse(&fs.read("fonts/normalFont").unwrap()).unwrap();
         let w = raw.glyph('W' as u32);
         let f = &fonts.normal;
-        assert_eq!(f.page, "fonts/gamefonts");
+        assert_eq!(&*f.page, "fonts/gamefonts");
         let scale = 0.5;
         let want = f32::from(w.dx) * 48.0 * scale / raw.pixel_height as f32;
         assert!((measure(f, "W", scale / f.unit_scale()) - want).abs() < 1e-4);
@@ -846,7 +861,7 @@ mod tests {
         assert!(a.s < a.s2 && a.t < a.t2, "{a:?}");
         assert!(measure(&f, "AAA", 1.0) > measure(&f, "A", 1.0));
         assert_eq!(measure(&f, "^1A", 1.0), measure(&f, "A", 1.0));
-        assert_eq!(f.page, "fonts/fontImage_0_16");
+        assert_eq!(&*f.page, "fonts/fontImage_0_16");
         // 262.578 design units * unit_scale (16/45).
         assert!(
             (measure(&f, "Hello World", 1.0) - 93.361).abs() < 1e-2,
@@ -862,11 +877,11 @@ mod tests {
         };
         let f = load_font(&fs, 32).unwrap();
         assert_eq!(
-            f.glyph_page(&f.glyphs[b'A' as usize]),
+            &**f.glyph_page(&f.glyphs[b'A' as usize]),
             "fonts/fontImage_0_32"
         );
         assert_eq!(
-            f.glyph_page(&f.glyphs[b'U' as usize]),
+            &**f.glyph_page(&f.glyphs[b'U' as usize]),
             "fonts/fontImage_1_32"
         );
         assert_eq!(f.pages.len(), 3);
@@ -969,7 +984,7 @@ mod tests {
         assert_eq!(out[1].rgba, COLORS[7]);
         assert!(out[1].verts[0][0] >= 10.0 && out[1].verts[0][1] >= 20.0);
         assert!((adv - measure(&f, "Hi", 1.0)).abs() < 1e-3);
-        assert!(out.iter().all(|q| q.texture == f.page));
+        assert!(out.iter().all(|q| *q.texture == *f.page));
 
         // '.' and 'W' at the same y must share a bottom edge, not a top edge.
         let mut dot = Vec::new();

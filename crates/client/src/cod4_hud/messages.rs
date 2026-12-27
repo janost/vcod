@@ -558,7 +558,7 @@ mod tests {
         let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let q = hud.build(s, (1280.0, 960.0), now, None, &Shell::new());
             // `hud_icon_m16a4_grenade`'s image.
-            if q.iter().any(|q| q.texture == "images/hud_m16a4_m203.iwi") {
+            if q.iter().any(|q| *q.texture == *"images/hud_m16a4_m203.iwi") {
                 icon.push(now);
             }
             let Some(Some(l)) = &hud.loaded else { return };
@@ -568,7 +568,7 @@ mod tests {
             if !c.is_empty()
                 && c.iter().all(|c| {
                     q.iter()
-                        .any(|x| x.verts == c.verts && x.texture == c.texture)
+                        .any(|x| x.verts == c.verts && *x.texture == *c.texture)
                 })
             {
                 centre.push(now);

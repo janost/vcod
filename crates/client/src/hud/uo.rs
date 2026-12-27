@@ -356,7 +356,7 @@ mod tests {
             ..UoView::default()
         };
         stance(&uo, (false, true), Some(0.5), 1.0, &v(), &mut out);
-        let names: Vec<_> = out.iter().map(|q| q.texture.as_str()).collect();
+        let names: Vec<_> = out.iter().map(|q| &*q.texture).collect();
         assert_eq!(
             names,
             ["hudStanceSprint", "hudFatigueSprint", "hudStanceFlash"]
@@ -376,7 +376,7 @@ mod tests {
         };
         stance(&uo, (false, true), None, 1.0, &v(), &mut out);
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].texture, "hudStanceCrouch");
+        assert_eq!(&*out[0].texture, "hudStanceCrouch");
     }
 
     fn tank(pos: i32, taken: i32) -> Seat {
@@ -394,7 +394,7 @@ mod tests {
     fn a_tank_draws_its_body_turret_and_taken_seats() {
         let mut out = Vec::new();
         vehicle_status(&tank(1, 0b10), 90.0, &v(), &mut out);
-        let names: Vec<_> = out.iter().map(|q| q.texture.as_str()).collect();
+        let names: Vec<_> = out.iter().map(|q| &*q.texture).collect();
         assert_eq!(
             names,
             [
@@ -478,7 +478,7 @@ mod tests {
         let mut out = Vec::new();
         c.build(1900, (0.0, [0.0; 3]), &v(), &mut out);
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].texture, "gfx/hud/hud@objective_jeep.dds");
+        assert_eq!(&*out[0].texture, "gfx/hud/hud@objective_jeep.dds");
         assert_eq!(out[0].rgba, [0.0, 1.0, 0.0, 1.0]);
         out.clear();
         c.build(1901, (0.0, [0.0; 3]), &v(), &mut out);

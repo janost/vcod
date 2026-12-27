@@ -479,7 +479,7 @@ fn spun_quad(
         ],
         uvs: HudQuad::UNIT_UVS,
         rgba: [1.0, 1.0, 1.0, alpha],
-        texture,
+        texture: texture.into(),
     }
 }
 
@@ -625,7 +625,7 @@ mod tests {
                 assert_eq!(not_prewarmed(&images, &q), [""; 0], "read in play");
                 tex |= q
                     .iter()
-                    .any(|q| q.texture == "images/compassping_green_hollow_mp.iwi");
+                    .any(|q| *q.texture == *"images/compassping_green_hollow_mp.iwi");
             }
         });
         if hud.loaded.is_none() {

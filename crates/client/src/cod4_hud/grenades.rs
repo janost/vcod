@@ -99,7 +99,7 @@ fn draw_indicator(
             ],
             uvs: HudQuad::UNIT_UVS,
             rgba,
-            texture,
+            texture: texture.into(),
         });
     }
     if let Some(texture) = icon {
