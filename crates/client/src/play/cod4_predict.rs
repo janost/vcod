@@ -534,7 +534,8 @@ impl Movers {
 /// What a frame's prediction gives the view.
 #[derive(Clone, Debug)]
 pub struct Predicted {
-    /// The replayed state at the frame's own cmd.
+    /// The replayed state at the frame's own cmd, its view yaw where a mover underfoot has it at
+    /// the frame's time.
     pub ps: PlayerState,
     /// `ps.origin` with what is left of the correction and of the last step's ease.
     pub origin: Vec3,
@@ -724,7 +725,11 @@ impl Cod4Predictor {
             .copied()
             .unwrap_or_default();
         // Ahead of the replay, whose traces meet the mover where it is at `cg.time` (0x447443).
-        ps.origin += movers.ride(&ps, movers.snap, movers.time).0;
+        let (carried, turned) = movers.ride(&ps, movers.snap, movers.time);
+        ps.origin += carried;
+        // The drawn yaw over the replay's: the mover's at `cg.time`. Retail draws the replay's,
+        // which steps once a snapshot (cod4-client-view.md 5.5).
+        let mut yaw = turned.y;
         let last = self.last;
         // `commandTime == oldPlayerState.commandTime`: the origin compared goes back to last
         // frame's time, the yaw step stays (0x4474fb).
@@ -734,6 +739,7 @@ impl Cod4Predictor {
                 let (back, turn) = movers.ride(ps, movers.time, old_time);
                 at_last = Some(ps.origin + back);
                 ps.delta_angles[1] += turn.y;
+                yaw -= turn.y;
             }
         };
         cross(&mut ps);
@@ -813,9 +819,13 @@ impl Cod4Predictor {
             None if !ran => {
                 if let Some(v) = self.view {
                     ps.view_angles = v;
+                    yaw = 0.0;
                 }
             }
             None => {}
+        }
+        if yaw != 0.0 {
+            ps.view_angles[1] = vcod_common::x87::angle_normalize180_floor(ps.view_angles[1] + yaw);
         }
         self.view = Some(ps.view_angles);
         // The frame cmd steps again each frame, and a kept cmd later takes the step it took: only
@@ -1210,7 +1220,8 @@ mod tests {
     }
 
     /// `CG_AdjustPositionForMover` in `CG_PredictPlayerState` (iw3mp.exe 0x447443, 0x4474fb): a
-    /// slab the server carries the player on, met where it is at the frame's time.
+    /// slab the server carries the player on, met where it is at the frame's time. The mouse turns
+    /// him too.
     #[test]
     fn a_mover_carries_its_rider() {
         let w = |_| WeaponMove {
@@ -1234,8 +1245,10 @@ mod tests {
             let mut p = Cod4Predictor::default();
             let mut cmds = Vec::new();
             for t in (1100..1600).step_by(10) {
+                let mouse = (t - 1100) as u16 * 50;
                 cmds.push(Cmd {
                     server_time: t,
+                    angles: [0, mouse, 0],
                     ..Cmd::default()
                 });
                 let to = t / 50 * 50 + 50;
@@ -1257,12 +1270,10 @@ mod tests {
                 assert_eq!(v.ps.ground_entity_num, 177, "off the slab at {t}, {speed}");
                 let off = v.origin - (speed * at(t) + Vec3::Z * 0.125);
                 assert!(off.length() < 0.01, "{off} off at {t}, {speed}");
-                // The first frames' cmds do not reach back to the snapshot.
-                if t > 1200 {
-                    let yaw = spin * (at(to) - 0.01);
-                    let turned = v.ps.view_angles[1];
-                    assert!((turned - yaw).abs() < 0.02, "{turned} for {yaw} at {t}");
-                }
+                // The cmd's angles over the `delta_angles` a server has at the cmd's time.
+                let yaw = f32::from(mouse) * (360.0 / 65536.0) + spin * at(t);
+                let off = vcod_common::x87::angle_normalize180_floor(v.ps.view_angles[1] - yaw);
+                assert!(off.abs() < 0.01, "the view {off} off at {t}, {spin}");
             }
             assert_eq!(p.stats.missed, 0, "{speed}");
         }
