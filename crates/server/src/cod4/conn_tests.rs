@@ -251,6 +251,38 @@ fn a_cod4_command_flood_runs_a_command_a_frame() {
     assert_eq!(heard(&sv) - before, 4);
 }
 
+/// `SV_ArchiveSnapshot` runs once a frame (cod4-combat.md 7.2), whoever's message is due.
+#[test]
+fn a_frame_with_no_client_due_is_archived_for_the_killcams() {
+    let Some((mut sv, _probes, mut now)) = super::vote_tests::two_playing() else {
+        return;
+    };
+    let mut frames = |sv: &mut Cod4Server, n: usize| -> (Vec<i32>, Vec<i32>) {
+        let ran = (0..n)
+            .map(|_| {
+                now += Duration::from_millis(FRAME_MS as u64);
+                sv.tick_frames(now, 1);
+                sv.core.sv_time_ms
+            })
+            .collect();
+        let kept = sv.game.level.as_ref().unwrap().archived_rounds();
+        (ran, kept.into_iter().rev().take(n).rev().collect())
+    };
+    for c in sv.core.clients.iter_mut().flatten() {
+        c.link.next_message_ms = i32::MAX;
+    }
+    sv.take_outgoing();
+    let (ran, kept) = frames(&mut sv, 4);
+    assert!(sv.take_outgoing().is_empty(), "nobody was due");
+    assert_eq!(kept, ran);
+    // Bots watch no killcam.
+    for c in sv.core.clients.iter_mut().flatten() {
+        c.bot = true;
+    }
+    let (_, still) = frames(&mut sv, 4);
+    assert_eq!(still, kept, "a server of bots archived a world");
+}
+
 /// `MSG_WriteDeltaPlayerstate` (0x813f5b5..0x813f615): within 0.1 of the
 /// playerstate's at its own `commandTime`.
 #[test]

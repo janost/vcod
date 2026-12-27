@@ -293,9 +293,14 @@ impl crate::engine::GameModule for Cod4Game {
         e.run_level_frame();
         true
     }
-    /// Empty: the killcam's entity rounds are archived as each frame's
-    /// snapshot world is built (`send_client_snapshot`, `Cod4Level::world_round`).
-    fn archive(_e: &mut Cod4Server) {}
+    /// The snapshots' world is the killcams' archived frame; a frame no client was due in has none
+    /// yet. Bots watch no killcam.
+    fn archive(e: &mut Cod4Server) {
+        let watched = e.core.clients.iter().flatten().any(|c| !c.bot);
+        if let Some(l) = e.game.level.as_mut().filter(|l| watched && !l.archived()) {
+            l.world_round();
+        }
+    }
     fn check_timeouts(e: &mut Cod4Server) {
         e.check_timeouts();
     }

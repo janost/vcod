@@ -48,6 +48,9 @@ dies with it:
   archive's length, which every frame keeps. A client's own killcam is
   trimmed to the frames since a client was there, as one on a young level is
   (`FrameRing::lookup`'s `reader`).
+- CoD4's round has one roster and one world (`Cod4Level::world_round`), which
+  is also the killcams' archived frame. The `archive` hook builds it in a
+  frame no client was due in, while anyone but bots is connected.
 
 CoD4 1.7 sets two more consts (`cod4-server-frame.md`):
 

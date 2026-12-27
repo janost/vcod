@@ -2121,12 +2121,7 @@ impl Cod4Level {
     pub fn world_round(&mut self) -> Arc<BTreeMap<u32, EntityState>> {
         let sent = |(n, e): (u32, EntityState)| (n, e.sent());
         let world: Arc<BTreeMap<_, _>> = Arc::new(self.entities().into_iter().map(sent).collect());
-        let now = self.level_time;
-        if self
-            .entity_history
-            .front()
-            .is_some_and(|(t, _, _)| *t == now)
-        {
+        if self.archived() {
             return world;
         }
         let scopes: Vec<_> = self
@@ -2134,10 +2129,23 @@ impl Cod4Level {
             .temp_entities()
             .map(|(n, te)| (n, te.scope))
             .collect();
-        self.entity_history.push_front((now, world.clone(), scopes));
+        self.entity_history
+            .push_front((self.level_time, world.clone(), scopes));
         let keep = self.history_frames();
         self.entity_history.truncate(keep);
         world
+    }
+
+    /// Whether [`Self::world_round`] ran this frame.
+    pub fn archived(&self) -> bool {
+        let newest = self.entity_history.front();
+        newest.is_some_and(|(t, _, _)| *t == self.level_time)
+    }
+
+    /// The level times [`Self::world_round`] kept, oldest first.
+    #[cfg(test)]
+    pub fn archived_rounds(&self) -> Vec<i32> {
+        self.entity_history.iter().rev().map(|r| r.0).collect()
     }
 
     /// The entities of `world`, the round's, that `slot` is sent: all but the one its playerstate
