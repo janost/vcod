@@ -386,7 +386,7 @@ pub struct Conn {
 impl Conn {
     /// Challenge, connect and stats, as the 1.7 client joins; returns once
     /// the server wants no more stats. Resends each ask every 3 s.
-    pub fn join(server: SocketAddr, opts: Join) -> Result<Conn> {
+    pub fn join(server: SocketAddr, mut opts: Join) -> Result<Conn> {
         let sock = UdpSocket::bind(if server.is_ipv4() {
             "0.0.0.0:0"
         } else {
@@ -394,8 +394,79 @@ impl Conn {
         })?;
         sock.connect(server)
             .with_context(|| format!("cannot reach {server}"))?;
-        let mut c = Conn {
-            sock: UdpTransport::from_socket(sock, is_lan_cod2)?,
+        let stats_for = opts.stats_for.take();
+        let mut c = Conn::new(UdpTransport::from_socket(sock, is_lan_cod2)?, server, opts);
+        c.note(JoinNote::Challenging);
+        let key = cdkey::lookup(KeyGame::Cod4);
+        let hash = key.as_ref().map(|k| k.hash(KeyGame::Cod4));
+        let ask = format!("getchallenge 0 \"{}\"", hash.as_deref().unwrap_or(KEY_HASH));
+        let chal = c.challenge_reply(ask.as_bytes(), key.as_ref())?;
+        let dialect = match cod4x_proto(&chal) {
+            None => Dialect::V17,
+            Some(XPROTO) => Dialect::X21,
+            Some(x) => return Err(JoinError::Refused(cod4x_refusal(x)).into()),
+        };
+        c.challenge = latin1(&chal)
+            .split_whitespace()
+            .nth(1)
+            .and_then(|n| n.parse().ok())
+            .ok_or_else(|| {
+                let reply = latin1(&chal);
+                log::warn!("cod4: no challenge in {reply:?}");
+                JoinError::BadData(reply)
+            })?;
+        let ask = format!(
+            "connect \"{}\\protocol\\{}\\challenge\\{}\\qport\\{}\"",
+            c.userinfo,
+            dialect.wire().transport.version,
+            c.challenge,
+            c.qport
+        );
+        let reply = c
+            .ask(
+                10,
+                |c| c.oob(&latin1_bytes(&ask)),
+                |_, text| Ok(text.starts_with(b"connectResponse")),
+            )
+            .map_err(cod4x_mismatch)?
+            .ok_or_else(|| JoinError::NoAnswer(server.to_string()))?;
+        c.note(JoinNote::Connected);
+        let fs_game = latin1(&reply[b"connectResponse".len()..]);
+        if let Some(stats) = stats_for.and_then(|mut f| f(fs_game.trim())) {
+            c.stats = stats;
+        }
+        c.chan = Netchan::with_params(c.qport, c.challenge, NetchanParams::COD2);
+        if dialect == Dialect::X21 {
+            // The stats go when the side channel asks (`SV_RequestStats`).
+            c.client = Client::with_dialect(dialect);
+            c.side = Some(Link::new(c.qport));
+            c.born = now();
+            return Ok(c);
+        }
+
+        // `connectResponse` starts `CA_SENDINGSTATS` (0x46b98a); a frame
+        // runs `CL_CheckForResend` until a `statResponse 0` ends it.
+        c.begin_stats();
+        let deadline = now() + Duration::from_secs(15);
+        while c.state == ConnState::SendingStats {
+            if now() >= deadline {
+                log::warn!("cod4: stats not accepted (mask {})", c.stat_mask);
+                return Err(JoinError::NoGamestate(server.to_string()).into());
+            }
+            c.check_for_resend()?;
+            let stop = now() + FRAME;
+            while let Some(r) = c.recv(stop)? {
+                if let Some(text) = r.strip_prefix(&[0xff; 4]) {
+                    c.connectionless(text)?;
+                }
+            }
+        }
+        Ok(c)
+    }
+
+    fn new(sock: UdpTransport, server: SocketAddr, opts: Join) -> Conn {
+        Conn {
+            sock,
             server,
             tap: opts.tap,
             qport: opts.qport,
@@ -431,77 +502,14 @@ impl Conn {
             cmd_base: UserCmd::default(),
             voice_in: Vec::new(),
             prints: Vec::new(),
-            userinfo: String::new(),
+            userinfo: userinfo_string(&opts.info, opts.voice),
             voice: opts.voice,
             side: None,
             side_stats: None,
             side_downloads: Vec::new(),
             born: now(),
             heard: now(),
-        };
-        c.note(JoinNote::Challenging);
-        let key = cdkey::lookup(KeyGame::Cod4);
-        let hash = key.as_ref().map(|k| k.hash(KeyGame::Cod4));
-        let ask = format!("getchallenge 0 \"{}\"", hash.as_deref().unwrap_or(KEY_HASH));
-        let chal = c.challenge_reply(ask.as_bytes(), key.as_ref())?;
-        let dialect = match cod4x_proto(&chal) {
-            None => Dialect::V17,
-            Some(XPROTO) => Dialect::X21,
-            Some(x) => return Err(JoinError::Refused(cod4x_refusal(x)).into()),
-        };
-        c.challenge = latin1(&chal)
-            .split_whitespace()
-            .nth(1)
-            .and_then(|n| n.parse().ok())
-            .ok_or_else(|| {
-                let reply = latin1(&chal);
-                log::warn!("cod4: no challenge in {reply:?}");
-                JoinError::BadData(reply)
-            })?;
-        c.userinfo = userinfo_string(&opts.info, opts.voice);
-        let ask = format!(
-            "connect \"{}\\protocol\\{}\\challenge\\{}\\qport\\{}\"",
-            c.userinfo,
-            dialect.wire().transport.version,
-            c.challenge,
-            c.qport
-        );
-        let reply = c
-            .oob_reply(&latin1_bytes(&ask), b"connectResponse", 10)
-            .map_err(cod4x_mismatch)?
-            .ok_or_else(|| JoinError::NoAnswer(server.to_string()))?;
-        c.note(JoinNote::Connected);
-        let fs_game = latin1(&reply[b"connectResponse".len()..]);
-        if let Some(stats) = opts.stats_for.and_then(|mut f| f(fs_game.trim())) {
-            c.stats = stats;
         }
-        c.chan = Netchan::with_params(c.qport, c.challenge, NetchanParams::COD2);
-        if dialect == Dialect::X21 {
-            // The stats go when the side channel asks (`SV_RequestStats`).
-            c.client = Client::with_dialect(dialect);
-            c.side = Some(Link::new(c.qport));
-            c.born = now();
-            return Ok(c);
-        }
-
-        // `connectResponse` starts `CA_SENDINGSTATS` (0x46b98a); a frame
-        // runs `CL_CheckForResend` until a `statResponse 0` ends it.
-        c.begin_stats();
-        let deadline = now() + Duration::from_secs(15);
-        while c.state == ConnState::SendingStats {
-            if now() >= deadline {
-                log::warn!("cod4: stats not accepted (mask {})", c.stat_mask);
-                return Err(JoinError::NoGamestate(server.to_string()).into());
-            }
-            c.check_for_resend()?;
-            let stop = now() + FRAME;
-            while let Some(r) = c.recv(stop)? {
-                if let Some(text) = r.strip_prefix(&[0xff; 4]) {
-                    c.connectionless(text)?;
-                }
-            }
-        }
-        Ok(c)
     }
 
     pub fn server(&self) -> SocketAddr {
@@ -1284,63 +1292,57 @@ impl Conn {
     /// 3 s the key to the authorize server ([`cdkey::request_authorization`]), then `ask`, for 30
     /// s. No key refuses with `EXE_ERR_INVALID_CD_KEY`, where retail stops before it sends.
     fn challenge_reply(&mut self, ask: &[u8], key: Option<&CdKey>) -> Result<Vec<u8>> {
-        let end = now() + Duration::from_secs(30);
+        let server = self.server;
+        let authorize = |k| cdkey::request_authorization(KeyGame::Cod4, k, server);
         let mut awaiting_key = false;
-        while now() < end {
+        let send = |c: &mut Self| {
             if let Some(k) = key {
-                cdkey::request_authorization(KeyGame::Cod4, k, self.server);
+                authorize(k);
             }
-            self.oob(ask)?;
+            c.oob(ask)
+        };
+        let reply = self.ask(30, send, |c, text| {
+            if text.starts_with(b"needcdkey") {
+                c.note(JoinNote::Message("EXE_AWAITINGCDKEYAUTH".into()));
+                let Some(k) = key else {
+                    cdkey::warn_no_key();
+                    return Err(JoinError::Refused("EXE_ERR_INVALID_CD_KEY".into()).into());
+                };
+                awaiting_key = true;
+                authorize(k);
+            }
+            Ok(text.starts_with(b"challengeResponse"))
+        })?;
+        reply.ok_or_else(|| match awaiting_key {
+            true => JoinError::KeyNotChecked.into(),
+            false => JoinError::NoAnswer(server.to_string()).into(),
+        })
+    }
+
+    /// `send` every 3 s for `secs`, until `take` accepts an out-of-band reply. A refusal
+    /// (`GAME_INVALIDPASSWORD`, `EXE_SERVERISFULL`) ends the join, as `CL_ConnectionlessPacket`'s
+    /// `error`.
+    fn ask(
+        &mut self,
+        secs: u64,
+        send: impl Fn(&mut Self) -> Result<()>,
+        mut take: impl FnMut(&mut Self, &[u8]) -> Result<bool>,
+    ) -> Result<Option<Vec<u8>>> {
+        let end = now() + Duration::from_secs(secs);
+        while now() < end {
+            send(self)?;
             let stop = now() + Duration::from_secs(3);
             while let Some(d) = self.recv(stop)? {
                 let Some(text) = d.strip_prefix(&[0xff; 4]) else {
                     continue;
                 };
-                if text.starts_with(b"challengeResponse") {
-                    return Ok(text.to_vec());
-                }
                 if let Some(why) = text.strip_prefix(b"error\n") {
                     let why = latin1(why);
                     let why = why.trim_end_matches(['\n', '\0']).to_string();
                     return Err(JoinError::Refused(why).into());
                 }
-                if text.starts_with(b"needcdkey") {
-                    self.note(JoinNote::Message("EXE_AWAITINGCDKEYAUTH".into()));
-                    let Some(k) = key else {
-                        cdkey::warn_no_key();
-                        return Err(JoinError::Refused("EXE_ERR_INVALID_CD_KEY".into()).into());
-                    };
-                    awaiting_key = true;
-                    cdkey::request_authorization(KeyGame::Cod4, k, self.server);
-                }
-            }
-        }
-        Err(match awaiting_key {
-            true => JoinError::KeyNotChecked,
-            false => JoinError::NoAnswer(self.server.to_string()),
-        }
-        .into())
-    }
-
-    /// Resends `ask` every 3 s until an OOB reply starting with `prefix`.
-    fn oob_reply(&mut self, ask: &[u8], prefix: &[u8], secs: u64) -> Result<Option<Vec<u8>>> {
-        let end = now() + Duration::from_secs(secs);
-        while now() < end {
-            self.oob(ask)?;
-            let stop = now() + Duration::from_secs(3);
-            while let Some(d) = self.recv(stop)? {
-                if d.len() > 4 && d[..4] == [0xff; 4] && d[4..].starts_with(prefix) {
-                    return Ok(Some(d[4..].to_vec()));
-                }
-                // A refusal (`GAME_INVALIDPASSWORD`, `EXE_SERVERISFULL`)
-                // ends the join, as `CL_ConnectionlessPacket`'s `error`.
-                if let Some(why) = d
-                    .strip_prefix(&[0xff; 4])
-                    .and_then(|t| t.strip_prefix(b"error\n"))
-                {
-                    let why = latin1(why);
-                    let why = why.trim_end_matches(['\n', '\0']).to_string();
-                    return Err(JoinError::Refused(why).into());
+                if take(self, text)? {
+                    return Ok(Some(text.to_vec()));
                 }
             }
         }
@@ -1492,52 +1494,12 @@ mod tests {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.connect(server).unwrap();
         let me = sock.local_addr().unwrap();
-        let c = Conn {
-            stats: Stats::fresh(),
-            sock: UdpTransport::from_socket(sock, |_| true).unwrap(),
-            server,
-            tap: None,
+        let sock = UdpTransport::from_socket(sock, |_| true).unwrap();
+        let opts = Join {
             qport: 1,
-            challenge: 0,
-            cp: Cp::Bare,
-            chan: Netchan::with_params(1, 0, NetchanParams::COD2),
-            meter: NetMeter::default(),
-            client: Client::new(),
-            seq: 1,
-            ack: 0,
-            commands: Vec::new(),
-            commands_base: 0,
-            recv_buf: Vec::new(),
-            commands_acked: 0,
-            overflowed: false,
-            last_cmd: UserCmd::default(),
-            cmd_ring: CmdRing::default(),
-            packet_dup: PACKET_DUP,
-            max_packets: MAX_PACKETS,
-            last_sent: None,
-            applied: 0,
-            loading: None,
-            state: ConnState::Connected,
-            downloading: false,
-            stat_mask: 0,
-            stat_sent: [None; STAT_PACKETS],
-            disconnect: None,
-            cancel: None,
-            notes: None,
-            no_delta: false,
-            nodelta_dvar: false,
-            cmd_base: UserCmd::default(),
-            voice_in: Vec::new(),
-            prints: Vec::new(),
-            userinfo: String::new(),
-            voice: false,
-            side: None,
-            side_stats: None,
-            side_downloads: Vec::new(),
-            born: Instant::now(),
-            heard: Instant::now(),
+            ..Join::default()
         };
-        (c, me)
+        (Conn::new(sock, server, opts), me)
     }
 
     fn snap(message_num: i32) -> super::super::parse::Snapshot {
