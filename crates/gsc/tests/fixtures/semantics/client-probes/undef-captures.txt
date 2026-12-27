@@ -173,9 +173,32 @@
 165: value 1, goes on
 166: value 0, goes on
 167: value 0, goes on
+168: goes on, value matched both
+169: goes on
+170: goes on
+171: value 1, goes on, value 2
+172: goes on, value matched
+173: goes on
+174: goes on
+175: goes on
+176: goes on
+177: goes on
+178: goes on, value first, value third, value fourth
+179: goes on, value first, value third, value fourth
+180: goes on
+181: goes on
+182: goes on
+183: goes on, value matched
+184: the thread is gone
+185: the thread is gone
+186: next, goes on, value matched
+187: goes on, value matched
+188: goes on, value 2
 
 ## UO developer 0
 19: value undefined, value 2, goes on
+184: goes on
+185: goes on
 
 ## CoD2 developer 0
 9: ran on somebody, value 7, goes on
@@ -215,6 +238,10 @@
 165: value undefined, goes on
 166: value undefined, goes on
 167: value undefined, goes on
+178: goes on, value fourth, value third, value first
+179: goes on, value fourth, value third, value first
+184: goes on
+185: goes on
 
 ## CoD4 developer 0
 9: ran on somebody, value 7, goes on
@@ -256,6 +283,10 @@
 160: value 0, goes on
 165: value undefined, goes on
 166: value undefined, goes on
+178: goes on, value fourth, value third, value first
+179: goes on, value fourth, value third, value first
+184: goes on
+185: goes on
 
 ## 1.5 developer 0
 1: the server is gone
@@ -489,6 +520,27 @@
 165: value 1, goes on
 166: value 0, goes on
 167: value 0, goes on
+168: goes on, value matched both
+169: goes on
+170: goes on
+171: value 1, goes on, value 2
+172: goes on, value matched
+173: error: pair has unmatching types 'undefined' and 'int'
+174: error: pair has unmatching types 'int' and 'undefined'
+175: goes on
+176: goes on
+177: error: pair has unmatching types 'undefined' and 'int'
+178: goes on, value first, value third, value fourth
+179: error: pair has unmatching types 'undefined' and 'int'
+180: goes on
+181: goes on
+182: error: pair has unmatching types 'undefined' and 'int'
+183: error: pair has unmatching types 'undefined' and 'int'
+184: error: undefined is not an object
+185: error: first parameter of waittill must evaluate to a string
+186: next, goes on, value matched
+187: goes on, value matched
+188: goes on, value 2
 
 ## UO developer 1
 19: error: ++ must be applied to an int (applied to undefined)
@@ -579,6 +631,13 @@
 165: error: pair '(1, 2, 3)' and '(1, 2, 3)' has unmatching types 'vector' and 'string'
 166: error: pair '(1, 2, 3)' and '(1, 2, 3)' has unmatching types 'vector' and 'string'
 167: error: pair 'array' and 'entity' has unmatching types 'object' and 'object'
+173: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+174: error: pair '1' and 'undefined' has unmatching types 'int' and 'undefined'
+177: error: pair 'undefined' and '3' has unmatching types 'undefined' and 'int'
+178: goes on, value fourth, value third, value first
+179: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+182: goes on
+183: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
 
 ## CoD4 developer 1
 19: error: ++ must be applied to an int (applied to undefined)
@@ -663,6 +722,13 @@
 160: value 0, goes on
 165: error: pair '(1, 2, 3)' and '(1, 2, 3)' has unmatching types 'vector' and 'string'
 166: error: pair '(1, 2, 3)' and '(1, 2, 3)' has unmatching types 'vector' and 'string'
+173: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+174: error: pair '1' and 'undefined' has unmatching types 'int' and 'undefined'
+177: error: pair 'undefined' and '3' has unmatching types 'undefined' and 'int'
+178: goes on, value fourth, value third, value first
+179: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
+182: goes on
+183: error: pair 'undefined' and '1' has unmatching types 'undefined' and 'int'
 
 ## 1.5 developer 1
 1: error: undefined is not a function pointer
@@ -755,3 +821,5 @@
 148: the server is gone
 158: the server is gone
 159: the server is gone
+184: the thread is gone
+185: the thread is gone

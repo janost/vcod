@@ -871,10 +871,8 @@ impl<'a> Compiler<'a> {
                 "waittill" => return self.compile_waittill(recv, args),
                 "notify" => return self.compile_notify(recv, args),
                 "endon" => return self.compile_endon(recv, args),
+                "waittillmatch" => return self.compile_waittillmatch(recv, args),
                 // CoD4's statements (docs/research/cod4-gsc.md 1).
-                "waittillmatch" if self.dialect == Dialect::Cod4 => {
-                    return self.compile_waittillmatch(recv, args);
-                }
                 "prof_begin" | "prof_end" if self.dialect == Dialect::Cod4 => {
                     return self.push_const(Value::Undefined);
                 }

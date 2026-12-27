@@ -61,8 +61,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   script entity's number is past the client arrays, and a command queued
   for it panicked the engine's drain (CoD2 `updateScores`). A queued server
   command takes a `Recipient`, so it can only name a real slot or every one.
-- gsc folds case for identifiers, fields, paths and event names, not for
-  string values or array keys. A misrouted event name hangs its `waittill`
+- gsc folds case for identifiers, fields and paths, not for string values or
+  array keys. vcod folds event names too, retail does not
+  (cod11-gsc-language.md 8). A misrouted event name hangs its `waittill`
   silently.
 - Unary `!` and a condition read a string as the number it spells on CoD1 and
   UO (`!"0"` is 1, `if ("1")` passes; `""` or `"a"` is fatal). On CoD2 and
@@ -590,7 +591,7 @@ otherwise.
 - A trace whose start is its end is a position test. Terrain reads
   `startsolid` only through `Terrain::position_test`.
 - A push's candidate and spot tests are retail's box against brushes, not the
-  capsule (`pusher_box_trace`, `box_position_test`). The candidate test is a
+  capsule (`pusher_trace`, `box_position_test`). The candidate test is a
   whole trace that must name the pusher: a body in the world, or met first
   by another entity on the area walk, is passed through
   (`push::names_pusher`, movers doc 12). A sine mover never stalls: it

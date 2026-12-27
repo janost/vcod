@@ -175,7 +175,7 @@ impl Server {
         if let Some(rt) = self.game.module.script.as_mut() {
             // The script owns the table while it runs: read it back each frame,
             // the cvar mirror too.
-            self.core.configstrings = rt.configstrings().to_vec();
+            rt.configstrings().clone_into(&mut self.core.configstrings);
             if let Err(e) = rt.cvars().write_mirror(&mut self.core.configstrings) {
                 log::warn!("rebuilding the cvar mirror: {e:?}");
             }
@@ -402,7 +402,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         let mut nc = begun(&mut sv, now);
         let mut ring = SnapshotRing::new();
@@ -469,7 +469,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         install_script(&mut sv, rt);
         sv.game.module.weapon_table =
@@ -712,7 +712,7 @@ mod tests {
                 rubble: Vec::new(),
                 nav_cover: Vec::new(),
                 nav_goals: Vec::new(),
-                prop_areas: None,
+                level: None,
             });
             let mut rt = crate::game::script::ScriptRuntime::for_test_at(
                 crate::game::script::CALLBACK_SETUP,
@@ -941,7 +941,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         install_script(
             &mut sv,
@@ -1025,7 +1025,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         install_script(
             &mut sv,
@@ -1074,7 +1074,7 @@ mod tests {
                 rubble: Vec::new(),
                 nav_cover: Vec::new(),
                 nav_goals: Vec::new(),
-                prop_areas: None,
+                level: None,
             });
             install_script(
                 &mut sv,
@@ -1139,7 +1139,7 @@ mod tests {
                 rubble: Vec::new(),
                 nav_cover: Vec::new(),
                 nav_goals: Vec::new(),
-                prop_areas: None,
+                level: None,
             });
             install_script(
                 &mut sv,
@@ -1199,7 +1199,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         install_script(
             &mut sv,
@@ -1372,7 +1372,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         let mut nc = active(&mut sv, now);
 

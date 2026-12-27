@@ -294,7 +294,7 @@ mod tests {
                 rubble: Vec::new(),
                 nav_cover: Vec::new(),
                 nav_goals: Vec::new(),
-                prop_areas: None,
+                level: None,
             });
             install_script(&mut sv, rt);
             let nc = begun(&mut sv, now);
@@ -1281,6 +1281,32 @@ mod tests {
         );
         assert_eq!(body.field_i32(&PROTOCOL_V22, "clientNum"), 1);
         assert!(!s.entities.contains_key(&1));
+    }
+
+    /// `ps.velocity` with the blow's push in it (cod11-combat.md 5.2): 60 points at 4 a unit.
+    #[test]
+    fn a_corpse_leaves_at_the_speed_the_blow_gave() {
+        let mut rig = uo_rig_with_corpses(
+            r#"main() {}
+               die() {
+                   self finishPlayerDamage(self, self, 200, 0, "MOD_RIFLE_BULLET", "none",
+                       self.origin, (1, 0, 0), "torso_upper");
+               }"#,
+        );
+        rig.step(0);
+        rig.sim_mut(1).ps.velocity = glam::Vec3::new(0.0, 50.0, 90.0);
+        let victim = rig.script().client_entity(1).unwrap();
+        rig.script().start_thread_for_test(victim, "die");
+        let s = rig.step(0);
+        let body = &s.entities[&crate::game::bodies::BODY_FIRST];
+        let delta = [0, 1, 2].map(|i| body.field_f32(&PROTOCOL_V22, &format!("pos.trDelta[{i}]")));
+        assert_eq!(delta, [240.0, 50.0, 90.0]);
+        let stood = rig.sim_mut(1).origin()[2];
+        assert_eq!(
+            body.origin(&PROTOCOL_V22)[2],
+            stood + 1.0,
+            "a unit up on UO"
+        );
     }
 
     /// Off its zombie: `cloneplayer` copied the frame before.

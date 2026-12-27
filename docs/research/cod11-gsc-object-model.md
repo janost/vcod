@@ -895,8 +895,7 @@ an 80-bit one does not, so 1.1d's difference is not a double.
   and one on `1.00001` did not (VERIFIED, live, the 1.1d, 1.5b, UO and
   CoD2 runs with two waiters added). 1.1d's notify calls the equality function at
   0x80a755f, CoD2's at 0x80837c1 and CoD4's at 0x815dc0c (INFERRED:
-  which caller is the match). vcod compiles `waittillmatch` for CoD4
-  only.
+  which caller is the match). The rest of it: cod11-gsc-language.md 9.1.4.
 - `switch` does not use it. A switch keys on an int or a string, and a
   key matches a case of its own type only: `switch ("1")` misses `case 1:`,
   `switch (1)` misses `case "1":` and `"ABC"` misses `case "abc":`

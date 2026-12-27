@@ -937,6 +937,9 @@ mod tests {
             "server::FRAME_MS",
             // An entity's link box, no part of the map a graph is built over.
             "game::wire::link_box",
+            // `World::level`, the script host's: no graph reads it.
+            "area::AreaTree",
+            "game::script::LevelMap",
         ];
         let src = Path::new(vcod_common::manifest_dir!()).join("src");
         // Which module of `nav` each name `nav.rs` passes on comes from. It

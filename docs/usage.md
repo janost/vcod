@@ -264,7 +264,7 @@ server does not know answers `Unknown command "<word>"`.
 | Game | Commands |
 |---|---|
 | all | `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `kick`, `clientkick`, `banUser`, `banClient`, `unbanUser`, `tempBanUser`, `tempBanClient`, `map`, `devmap`, `map_restart`, `map_rotate`, `set`, `seta`, `heartbeat`, `quit`, `addbot`, `removebot`, `listbots` |
-| CoD1, UO | `killserver`, `kickbot`, `cvarlist`, `exec`, `gamecompletestatus`, `scriptusage`, `stringusage`, `setdrawfriend`, `setfriendlyfire`, `setkillcam`, a bare cvar name to read it |
+| CoD1, UO | `killserver`, `kickbot`, `cvarlist`, `cmdlist`, `sets`, `setu`, `toggle`, `reset`, `setfromcvar`, `vstr`, `exec`, `wait`, `echo`, `gamecompletestatus`, `scriptusage`, `stringusage`, a bare cvar name to read it; 1.5 and UO also `tell`, `setdrawfriend`, `setfriendlyfire`, `setkillcam` |
 | CoD2 | `tell`, `onlykick`, `fast_restart`, `killserver`, `sets`, `setu`, `toggle`, `togglep`, `reset`, `setfromdvar`, `vstr`, `exec`, `wait`, `dvar_bool`, `dvar_int`, `dvar_float`, `touchfile`, `cmdlist`, `kickbot`, a bare cvar name |
 | CoD4 | `tell`, `onlykick` (`kick all` too), `fast_restart`, `killserver`, `sets`, `setu`, `toggle`, `togglep`, `reset`, `setfromdvar`, `vstr`, `exec`, `wait`, `writeconfig`, `dvar_bool`, `dvar_int`, `dvar_float`, `setdvartotime`, `touchfile`, `cmdlist`, `kickbot` |
 
@@ -274,6 +274,11 @@ server does not know answers `Unknown command "<word>"`.
 retail's does. The file is looked up through the paks and the game
 directories (`.cfg` is added when the name has none). On CoD2 and CoD4 it can
 be new since the start, and rcon answers with what the lines print, too.
+`vstr <cvar>` runs the commands a cvar holds the same way, so `set nextmap2
+"map mp_harbor"` and `vstr nextmap2` load a map. On CoD1 and UO what they
+print goes to the server's log. `wait <n>` holds the lines after it for `n`
+frames of 50 ms. `sets <cvar> <value>` on CoD1 and UO shows the cvar in the
+server's info (`sets _Admin me`).
 
 ### Per-map configs (UO)
 

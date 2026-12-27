@@ -42,7 +42,8 @@ Contents: 1 function map · 2 stored floats · 3 structures · 4 the chop · 5
 friction and moves · 6 jump · 7 ground, slide, step · 8 fall · 9 mantle ·
 10 stance and view · 11 ladder · 12 flags and events · 13 tunables · 14
 open · 15 what a port needs · 16 vcod's port · 17 the A/B gate · 18 client
-prediction · 19 breath hold · 20 other bodies in the prediction.
+prediction · 19 breath hold · 20 other bodies in the prediction · 21 the
+server's cmd clock · 22 the jump cap's functions · 23 the server's movers.
 
 ## 1. Function map
 
@@ -1587,10 +1588,10 @@ each entity (`CG_CalcEntityLerpPositions` runs before
 `CG_PredictPlayerState` in `CG_DrawActiveFrame`, Mac 0x1d4a50; VERIFIED,
 the call order). It passes over the own `clientNum` and unpacks `solid`
 through `body_of_solid`; the predictor clips them as movetrace bodies
-beside the world. `place_brush_models` links the submodels the frame's
-`snap` names, each at `Frame::entity_place`, and unlinks every other one,
-before each prediction and each demo frame, so the crosshair's trace meets
-the same ones.
+beside the world. `place_brush_models` links the submodels the newest
+snapshot names, each where it is at that snapshot's time (20.1), and unlinks
+every other one, before each prediction and each demo frame, so the
+crosshair's trace meets the same ones.
 
 ### 20.1 Riding a mover
 
@@ -1619,8 +1620,10 @@ snapshots, the snapshot's `commandTime` 60 ms behind it:
 | all four | the snapshot's time | 0 | 0 | 0 |
 
 That retail's client jitters alike on a lift is INFERRED, from the same
-rule. A slab that slides and turns level carries its rider to 0.01 units.
-VERIFIED (`a_mover_carries_its_rider`).
+rule. vcod differs on purpose: its client clips a mover at the snapshot's
+time, as 1.1's does (cod11-movers.md 14.1), so the rider does not jitter. A
+slab that slides and turns level carries its rider to 0.01 units, as one that
+rises or sinks does. VERIFIED (`a_mover_carries_its_rider`).
 
 ### 20.2 Measured against another player
 
@@ -1680,3 +1683,79 @@ frame stamped a second apart.
 ## 22. The jump cap's functions
 
 INFERRED (the names and the traces): CoD2's airborne step is capped by `Jump_GetStepHeight` (0x80dc73a), and a step over the top is reverted by `Jump_IsPlayerAboveMax` (0x80dc7c8) in the Linux server.
+
+## 23. The server's movers
+
+`G_RunMover` (0x810fdfe) is 1.1's (cod11-movers.md 12, 15.3): `G_GeneralLink`
+for an entity with a link record (+0x208), else `G_MoverTeam` when either
+`trType` is not 0, then `G_RunThink`. INFERRED. `G_MoverTeam` (0x810fb0a) moves
+the one entity: it walks no team chain. INFERRED. The push is 0x810f4f0,
+inlined in the Mac's `G_MoverTeam` (Mac 0x1badb2), and `G_TryPushingEntity`
+0x810ef9c; the entity handlers are ten words a row from 0x8187d00, by the byte
+at entity +0x166.
+
+As 1.1's: the area query under 0x2000180 with the pusher unlinked, the two
+boxes, `eType` 1, 3 and 4 or the byte at +0x160, the ground test ahead of the
+box test, every kept entity unlinked before the first is pushed, the carry
+through `AngleVectors(amove)`, the jitter in steps of 4 below half of
+`maxs[0]` (rodata 0x815aeb8, 0x815aec0, 0x815aec8), the yaw step
+`(int)(amove[1] * 182.04444) & 0xffff` (0x815aeb4) onto `ps.delta_angles[1]`,
+an `eType` 3 that fits nowhere relinked, 99999 `MOD_CRUSH` from a `trType` 4
+pusher. INFERRED, the flow; VERIFIED, the constants.
+
+What differs:
+
+- The candidate and the spot tests are one function, 0x810ed84, which traces
+  a capsule (`G_TraceCapsule`, 0x810a528), not a box. Its mask is the
+  entity's `clipmask` (+0x184: a client's 0x2810011), or 0x811 when that is 0;
+  contents 0x4000000 with a `clipmask` set pass. VERIFIED, the immediates;
+  INFERRED, the flow.
+- The trace's walk (0x805ef8c) clips a node's own list before it goes into the
+  children, where 1.1's goes into them first. INFERRED. The first entity to
+  bring the fraction to 0 still names the trace (0x809cd64). INFERRED.
+- A client who fits nowhere does not end the push. The rest of the list is
+  still tried, the last one who fits nowhere is the obstacle, every kept
+  entity is linked again, and only then does `G_MoverTeam` undo the pushes. So
+  a blocked push leaves nobody out of the area tree, where 1.1's leaves the
+  blocker out until his next cmd (cod11-movers.md 12.3). INFERRED.
+- 1.1's test of the pusher's `eFlags` 0x4000000 is gone. INFERRED.
+- A blocked mover waits and hurts nobody: no row of the entity handlers has a
+  `blocked` (word 2), and the two script movers' (5, 6) hold
+  `Reached_ScriptMover` alone. VERIFIED, the table. The crush arm needs a
+  `TR_SINE` mover, and the spawn table has no `func_bobbing` or
+  `func_pendulum` (cod2-gsc-diff.md 2.4), so nothing reaches it. INFERRED.
+
+VERIFIED, a loopback capture of 1.3 on mp_toujane
+(`crates/cod2/tests/fixtures/movers/toujane-slab.txt`, its probe beside it),
+one client who presses nothing and brush model `*10`, which the script moves:
+
+| Case | Observed |
+|---|---|
+| On it | he follows `moveZ` and `moveX` to the last bit, `groundEntityNum` the slab |
+| On it, `rotateYaw(1, 1)` about an origin 3270 units off | carried round it, `delta_angles[1]` 9 up a frame, 180 in all |
+| Beside it, `moveY` into him | shoved from the frame the two touch, 2.4 a frame, and left there when it goes back; his `ps.groundEntityNum` stays the floor's |
+| By its cut corner | shoved 50 units into the move, where the capsule meets the side; his box meets it 7 sooner |
+| Under it, `moveZ` down | the slab stops on his head, `trTime` 50 later each frame, no damage; it goes on once he is away |
+| `linkTo` it | `pm_type` 1, `groundEntityNum` 1023, he keeps his place in its frame while it slides and turns, `delta_angles[1]` still |
+
+An mp40 the script spawned over the slab fell on it, took its number as its
+ground and rode it as he did. VERIFIED, the same run (the committed file
+leaves its rows out).
+
+Who is listed, by contents: a playing client's 0x2000000 and an item's 0x100.
+A dying client (0x4000000), a dead or a spectating one (0, unlinked) and a
+corpse are not (cod2-combat.md 7.1). INFERRED. A client at a turret is listed
+as any other, and his next cmd puts him back behind the gun. INFERRED.
+
+`G_RunClient` (0x80f66c8) puts a client with a link record at his offset in
+the parent's frame each frame (`G_SetFixedLink` mode 2, 0x811e1e2), after the
+parent's own turn, sets `pm_type` 1, or 7 when dead, and links him there.
+Without a record it takes a `pm_type` of 1 or 7 one down. INFERRED.
+`ScrCmd_Delete` (0x8111ea2) calls `G_FreeEntity` (0x811ee50), which unlinks
+every child before it clears the slot, so the stock `sd` frees its planter by
+deleting the bombzone he is linked to. INFERRED, the calls; VERIFIED, the
+script.
+
+The parent's angles are its `r.currentAngles`, which a finished turn leaves a
+65536th off the trajectory (cod11-movers.md 12.1): read off the trajectory,
+the capture's link moves him 0.014 units. VERIFIED (vcod measurement).

@@ -131,6 +131,7 @@ pub struct HostProfile {
     /// last frame's DObjs (1.5b 0x50821, 0x50840; UO 0x59e4d, 0x59e6c);
     /// 1.1's second pass follows `G_DObjUpdateServerTime`.
     pub threads_on_last_dobjs: bool,
+    pub push: crate::push::PushRules,
     /// A mover's position comes off 1.5b's and UO's stored-float
     /// evaluation (`mover::bg_evaluate`).
     pub stored_movers: bool,
@@ -459,6 +460,7 @@ const fn cod1(
         missiles: MissileRules { uo, falls: !v1 },
         log_1_1_lines: v1,
         threads_on_last_dobjs: !v1,
+        push: crate::push::PushRules::COD1,
         stored_movers: !v1,
         match_timeout: !v1,
         spectator_inactivity: uo,
@@ -575,6 +577,7 @@ pub static COD2: HostProfile = HostProfile {
     },
     log_1_1_lines: false,
     threads_on_last_dobjs: false,
+    push: crate::push::PushRules::COD2,
     stored_movers: false,
     match_timeout: false,
     spectator_inactivity: false,
@@ -687,6 +690,7 @@ pub static COD4: HostProfile = HostProfile {
     },
     log_1_1_lines: false,
     threads_on_last_dobjs: true,
+    push: crate::push::PushRules::COD2,
     stored_movers: true,
     match_timeout: false,
     spectator_inactivity: false,

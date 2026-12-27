@@ -6,10 +6,10 @@ use crate::area::Link;
 use crate::game::combat::Pass;
 use crate::game::host::GameHost;
 use crate::game::mover::Step;
-use crate::spectate::ClientSim;
 use glam::Vec3;
 use vcod_common::collision::{CollisionWorld, MASK_PLAYERSOLID, Pusher};
-use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
+use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld, body_trace};
+use vcod_common::net::protocol::ENTITYNUM_NONE;
 use vcod_common::patch::Arith;
 // `ANGLE2SHORT`'s factor is rodata 0x75bf4.
 use vcod_common::pmove::cmd::ANGLE2SHORT;
@@ -18,6 +18,72 @@ use vcod_gsc::Cx;
 /// `G_TryPushingEntity`'s jitter step, and its reach is half the body's
 /// width (`maxs.x * 0.5`, rodata 0x75bf8 and 0x75c08).
 const JITTER_INC: f32 = 4.0;
+
+/// Where a game's `G_MoverPush` leaves 1.1's.
+#[derive(Clone, Copy, Debug)]
+pub struct PushRules {
+    /// The candidate and the spot tests trace a capsule, not a box, and the walk meets a node's own
+    /// list ahead of its children's (CoD2's 0x810ed84, 0x805ef8c; cod2-movement.md 23).
+    pub capsule: bool,
+    /// The mask of an entity whose `clipmask` is 0.
+    pub default_mask: u32,
+    /// A push that a client blocks still tries the rest of the list, names the last blocker and
+    /// links them all again (CoD2's 0x810f4f0).
+    pub tries_all: bool,
+}
+
+impl PushRules {
+    pub const COD1: PushRules = PushRules {
+        capsule: false,
+        default_mask: 0x11,
+        tries_all: false,
+    };
+    /// CoD4 1.7's too (0x8098bba, 0x8099840, 0x8099a5b).
+    pub const COD2: PushRules = PushRules {
+        capsule: true,
+        default_mask: 0x811,
+        tries_all: true,
+    };
+}
+
+/// A client as the push reads and moves him.
+#[derive(Clone, Debug)]
+pub struct Rider {
+    pub slot: usize,
+    /// `r.currentOrigin`.
+    pub origin: Vec3,
+    /// Where he is linked, which a push makes his origin.
+    pub linked_at: Vec3,
+    pub mins: Vec3,
+    pub maxs: Vec3,
+    pub contents: u32,
+    /// `s.groundEntityNum`.
+    pub ground: u32,
+    /// `ps.delta_angles[1]`, in shorts.
+    pub delta_yaw: i32,
+    /// `r.ownerNum`: the vehicle he sits in.
+    pub owner: Option<u32>,
+    /// Whether a mover may take him along.
+    pub pushable: bool,
+}
+
+impl Rider {
+    /// `None` while the contents are 0.
+    fn body(&self) -> Option<Body> {
+        (self.contents != 0).then_some(Body {
+            entity: self.slot as u32,
+            origin: self.origin,
+            mins: self.mins,
+            maxs: self.maxs,
+            contents: self.contents,
+        })
+    }
+
+    fn place(&mut self, at: Vec3) {
+        self.origin = at;
+        self.linked_at = at;
+    }
+}
 
 /// One push to undo if a later entity blocks the mover: `G_MoverTeam` puts
 /// every record back and relinks it (0x55744..0x557ef). A team keeps one
@@ -36,7 +102,7 @@ pub enum Pushed {
 
 /// One entity `G_MoverPush` keeps off its list.
 enum Kept {
-    /// An index into `sims`.
+    /// An index into `riders`.
     Client(usize),
     Item(vcod_gsc::EntId, ItemBody),
 }
@@ -48,15 +114,16 @@ pub fn push_with(
     host: &mut GameHost,
     cx: &mut Cx,
     step: &Step,
-    sims: &mut [(usize, &mut ClientSim)],
+    riders: &mut [Rider],
     world: &CollisionWorld,
     pushed: &mut Vec<Pushed>,
 ) -> Result<Vec<usize>, usize> {
+    let rules = host.profile.push;
     let amove = step.to.1 - step.from.1;
     let yaw_short = (amove.y * ANGLE2SHORT) as i32 & 0xffff;
-    let seats: Vec<(u32, u32)> = sims
+    let seats: Vec<(u32, u32)> = riders
         .iter()
-        .filter_map(|(s, sim)| sim.seat.map(|seat| (*s as u32, seat.vehicle)))
+        .filter_map(|r| Some((r.slot as u32, r.owner?)))
         .collect();
 
     // The list is filtered once, against the mover where it now is.
@@ -65,12 +132,12 @@ pub fn push_with(
         .iter()
         .filter_map(|&n| {
             let link = host.area.last_link(n);
-            if let Some(i) = sims.iter().position(|(s, _)| *s as u32 == n) {
+            if let Some(i) = riders.iter().position(|r| r.slot as u32 == n) {
                 let owners = Owners {
                     host,
                     seats: &seats,
                 };
-                return listed_client(&owners, step, n, sims[i].1, link, world)
+                return listed_client(&owners, step, &riders[i], link, world)
                     .then_some(Kept::Client(i));
             }
             let id = host.ents.handle(n)?;
@@ -82,12 +149,11 @@ pub fn push_with(
             item_in_way(&owners, step, n, &body, link, world).then_some(Kept::Item(id, body))
         })
         .collect();
-    let number = |k: &Kept, sims: &[(usize, &mut ClientSim)]| match k {
-        Kept::Client(i) => sims[*i].0 as u32,
-        Kept::Item(id, _) => id.0,
-    };
     for k in &kept {
-        host.area.unlink(number(k, sims));
+        host.area.unlink(match k {
+            Kept::Client(i) => riders[*i].slot as u32,
+            Kept::Item(id, _) => id.0,
+        });
     }
     // A kept player is out of the tree until its turn relinks it, so it
     // blocks nobody listed ahead of it.
@@ -100,10 +166,11 @@ pub fn push_with(
         .collect();
 
     let mut crushed = Vec::new();
+    let mut blocker = None;
     for k in &kept {
         match k {
             Kept::Item(id, body) => {
-                let fit = fit_item(step, body, world);
+                let fit = fit_item(rules, step, body, world);
                 if let Some(ItemPush::At(_)) = fit {
                     pushed.push(Pushed::Item {
                         id: *id,
@@ -116,61 +183,68 @@ pub fn push_with(
             Kept::Client(i) => {
                 let i = *i;
                 out.retain(|&o| o != i);
-                let bodies: Vec<Body> = sims
+                let bodies: Vec<Body> = riders
                     .iter()
                     .enumerate()
                     .filter(|(o, _)| *o != i && !out.contains(o))
-                    .filter_map(|(_, (s, o))| o.body(*s as u32))
+                    .filter_map(|(_, o)| o.body())
                     .collect();
-                let old = sims[i].1.ps.origin;
-                let ps = &sims[i].1.ps;
-                let shape = (ps.origin, (ps.mins(), ps.maxs()));
-                let Some(fit) = try_push(step, sims[i].0, shape, &bodies, world) else {
-                    if crate::game::mover::is_sine(host, step.ent) {
-                        crushed.push(sims[i].0);
+                let r = &mut riders[i];
+                match try_push(rules, step, r, &bodies, world) {
+                    None if crate::game::mover::is_sine(host, step.ent) => {
+                        crushed.push(r.slot);
                         continue;
                     }
-                    undo(host, cx, sims, pushed);
-                    return Err(sims[i].0);
-                };
-                let (slot, sim) = &mut sims[i];
-                match fit {
-                    Fit::Stays => sim.ps.on_ground = false,
-                    Fit::At(at) => {
+                    None => {
+                        blocker = Some(r.slot);
+                        if rules.tries_all {
+                            out.push(i);
+                            continue;
+                        }
+                        break;
+                    }
+                    Some(Fit::Stays) => r.ground = ENTITYNUM_NONE,
+                    Some(Fit::At(at)) => {
                         // Pushed off whatever else it stood on.
-                        if sim.ps.ground_entity_num() != step.number {
-                            sim.ps.on_ground = false;
+                        if r.ground != step.number {
+                            r.ground = ENTITYNUM_NONE;
                         }
                         pushed.push(Pushed::Client {
-                            slot: *slot,
-                            origin: old,
-                            delta_yaw: sim.delta_angles()[1],
+                            slot: r.slot,
+                            origin: r.origin,
+                            delta_yaw: r.delta_yaw,
                         });
-                        sim.pushed_to(at);
-                        sim.turn_delta_yaw(yaw_short);
+                        r.place(at);
+                        r.delta_yaw = (r.delta_yaw + yaw_short) & 0xffff;
                     }
                 }
-                link_client(host, *slot, sim);
+                link_client(host, r);
             }
         }
     }
-    for k in &kept {
-        match k {
-            Kept::Client(i) => link_client(host, sims[*i].0, sims[*i].1),
-            Kept::Item(id, _) => host.link_entity(cx, *id),
+    if blocker.is_none() || rules.tries_all {
+        for k in &kept {
+            match k {
+                Kept::Client(i) => link_client(host, &riders[*i]),
+                Kept::Item(id, _) => host.link_entity(cx, *id),
+            }
         }
+    }
+    if let Some(slot) = blocker {
+        undo(host, cx, riders, pushed);
+        return Err(slot);
     }
     Ok(crushed)
 }
 
 /// `G_TryPushingEntity`'s `trap_LinkEntity` of a pushed player, at
 /// `r.currentOrigin`, unsnapped.
-fn link_client(host: &mut GameHost, slot: usize, sim: &ClientSim) {
+fn link_client(host: &mut GameHost, r: &Rider) {
     host.link_client(
-        slot,
-        sim.link_origin().into(),
-        (sim.ps.mins().into(), sim.ps.maxs().into()),
-        sim.contents as i32,
+        r.slot,
+        r.linked_at.into(),
+        (r.mins.into(), r.maxs.into()),
+        r.contents as i32,
         true,
     );
 }
@@ -178,7 +252,7 @@ fn link_client(host: &mut GameHost, slot: usize, sim: &ClientSim) {
 /// `G_MoverTeam`'s walk back over the records, newest first: each entity
 /// back where it was pushed from, a player's yaw delta
 /// back, and a relink.
-fn undo(host: &mut GameHost, cx: &mut Cx, sims: &mut [(usize, &mut ClientSim)], pushed: &[Pushed]) {
+fn undo(host: &mut GameHost, cx: &mut Cx, riders: &mut [Rider], pushed: &[Pushed]) {
     for p in pushed.iter().rev() {
         match p {
             Pushed::Client {
@@ -186,10 +260,10 @@ fn undo(host: &mut GameHost, cx: &mut Cx, sims: &mut [(usize, &mut ClientSim)], 
                 origin,
                 delta_yaw,
             } => {
-                if let Some((_, sim)) = sims.iter_mut().find(|(s, _)| s == slot) {
-                    sim.pushed_to(*origin);
-                    sim.set_delta_yaw(*delta_yaw);
-                    link_client(host, *slot, sim);
+                if let Some(r) = riders.iter_mut().find(|r| r.slot == *slot) {
+                    r.place(*origin);
+                    r.delta_yaw = *delta_yaw;
+                    link_client(host, r);
                 }
             }
             // Its ground stays `ENTITYNUM_NONE` (0x557b6 restores no ground).
@@ -260,21 +334,37 @@ fn first_named(
         return None;
     }
     let host = owners.host;
+    let capsule = host.profile.push.capsule;
     let pass = Pass {
         ent: me,
         owner: owners.of(me),
     };
     let (lo, hi) = (at + mins, at + maxs);
-    for n in host.area.trace_order(lo.into(), hi.into(), mask as i32) {
+    let met = if capsule {
+        host.area.entities_in_box(lo.into(), hi.into(), mask as i32)
+    } else {
+        host.area.trace_order(lo.into(), hi.into(), mask as i32)
+    };
+    for n in met {
         if pass.skips(n, owners.of(n)) {
             continue;
         }
         let inside = match entity_clip(host, step, n) {
             Some(pusher) => {
                 world
-                    .pusher_box_trace(pusher, at, at, mins, maxs, mask)
+                    .pusher_trace(pusher, at, at, mins, maxs, mask, !capsule)
                     .startsolid
             }
+            None if capsule => host.area.last_link(n).is_some_and(|l| {
+                let body = Body {
+                    entity: n,
+                    origin: Vec3::ZERO,
+                    mins: Vec3::from(l.absmin) + 1.0,
+                    maxs: Vec3::from(l.absmax) - 1.0,
+                    contents: mask,
+                };
+                body_trace(at, at, mins, maxs, &body).startsolid
+            }),
             // `CM_TempBoxModel` over the link box less its unit. A position test counts a
             // face it touches, as Q3's `CM_TestBoxInBrush` (not measured).
             None => host.area.last_link(n).is_some_and(|l| {
@@ -314,24 +404,23 @@ fn entity_clip(host: &GameHost, step: &Step, n: u32) -> Option<Pusher> {
 fn listed_client(
     owners: &Owners,
     step: &Step,
-    me: u32,
-    sim: &ClientSim,
+    r: &Rider,
     link: Option<Link>,
     world: &CollisionWorld,
 ) -> bool {
-    if !sim.linked() || sim.contents & CONTENTS_BODY == 0 || sim.link_to.is_some() {
+    if !r.pushable || r.contents & CONTENTS_BODY == 0 {
         return false;
     }
     // `r.currentOrigin` is `ps.origin` again past the cmd's touch pass
     // (0x405c7), unsnapped.
-    sim.ps.ground_entity_num() == step.number
+    r.ground == step.number
         || overlaps_moved(step, link)
             && names_pusher(
                 owners,
                 step,
-                me,
-                sim.ps.origin,
-                (sim.ps.mins(), sim.ps.maxs()),
+                r.slot as u32,
+                r.origin,
+                (r.mins, r.maxs),
                 MASK_PLAYERSOLID,
                 world,
             )
@@ -367,14 +456,11 @@ pub struct ItemBody {
     pub origin: Vec3,
     pub mins: Vec3,
     pub maxs: Vec3,
-    /// `clipmask`, or 0x11 when it is 0 (0x554b3).
+    /// `clipmask`, or [`PushRules::default_mask`] when it is 0 (0x554b3).
     pub mask: u32,
     /// `s.groundEntityNum`.
     pub ground: i32,
 }
-
-/// The `G_TryPushingEntity` mask of an entity whose `clipmask` is 0.
-pub const PUSH_DEFAULT_MASK: u32 = 0x11;
 
 /// What a push does to an item. A mover never stalls on one: `G_MoverPush`
 /// relinks an `eType` 3 entity that fits nowhere and goes on (0x555d4).
@@ -415,14 +501,24 @@ fn item_in_way(
 /// `G_TryPushingEntity` for an item in the way: `None` when it fits
 /// nowhere. An item is 2 units wide, under the jitter's reach, so the only
 /// fallback is its own spot.
-pub fn fit_item(step: &Step, item: &ItemBody, world: &CollisionWorld) -> Option<ItemPush> {
+pub fn fit_item(
+    rules: PushRules,
+    step: &Step,
+    item: &ItemBody,
+    world: &CollisionWorld,
+) -> Option<ItemPush> {
     let here = item.origin;
     // The sweep is the players' (see `try_push`): a zero-length box is
     // never inside terrain.
     let clear = |p: Vec3| {
         let t = world.item_trace(p, p, item.mins, item.maxs, item.mask);
-        if t.startsolid || t.allsolid || world.box_position_test(p, item.mins, item.maxs, item.mask)
-        {
+        if t.startsolid || t.allsolid {
+            return false;
+        }
+        if rules.capsule {
+            return true;
+        }
+        if world.box_position_test(p, item.mins, item.maxs, item.mask) {
             return false;
         }
         let sweep = world.box_trace_except(here, p, item.mins, item.maxs, item.mask, step.pusher);
@@ -446,17 +542,17 @@ enum Fit {
     Stays,
 }
 
-/// Where a player at `here` (`ps.origin`) can go: the carried spot, the first
-/// clear jitter around it in `G_TryPushingEntity`'s order, or his own spot.
-/// `None` for nowhere.
+/// Where a player can go: the carried spot, the first clear jitter around it in
+/// `G_TryPushingEntity`'s order, or his own spot. `None` for nowhere.
 fn try_push(
+    rules: PushRules,
     step: &Step,
-    slot: usize,
-    (here, (mins, maxs)): (Vec3, (Vec3, Vec3)),
+    r: &Rider,
     bodies: &[Body],
     world: &CollisionWorld,
 ) -> Option<Fit> {
-    let mw = MoveWorld::new(world, bodies, slot as u32);
+    let (here, mins, maxs) = (r.origin, r.mins, r.maxs);
+    let mw = MoveWorld::new(world, bodies, r.slot as u32);
     // `G_TryPushingEntity` moves `r.currentOrigin` (0x54956), which keeps
     // `ps.origin`'s fraction through every push.
     let target = carried(step, here, world.arith());
@@ -465,7 +561,13 @@ fn try_push(
     // zero-length capsule is never `startsolid` under terrain (movers doc 12).
     let clear = |p: Vec3| {
         let t = mw.box_trace(p, p, mins, maxs, MASK_PLAYERSOLID);
-        if t.startsolid || t.allsolid || world.box_position_test(p, mins, maxs, MASK_PLAYERSOLID) {
+        if t.startsolid || t.allsolid {
+            return false;
+        }
+        if rules.capsule {
+            return true;
+        }
+        if world.box_position_test(p, mins, maxs, MASK_PLAYERSOLID) {
             return false;
         }
         let sweep = world.box_trace_except(here, p, mins, maxs, MASK_PLAYERSOLID, pusher);
@@ -608,6 +710,19 @@ mod tests {
             world.set_arith(Arith::for_protocol(p));
             let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
             let slab = Pusher::Model(5);
+            let rules = crate::game::profile::COD1_15.push;
+            let rider = |slot: usize, origin: Vec3| Rider {
+                slot,
+                origin,
+                linked_at: origin,
+                mins,
+                maxs,
+                contents: CONTENTS_BODY,
+                ground: ENTITYNUM_NONE,
+                delta_yaw: 0,
+                owner: None,
+                pushable: true,
+            };
             let push = Step {
                 number: 177,
                 pusher: slab,
@@ -623,7 +738,7 @@ mod tests {
                     .into_iter()
                     .filter(|&at| {
                         world
-                            .pusher_box_trace(slab, at, at, mins, maxs, MASK_PLAYERSOLID)
+                            .pusher_trace(slab, at, at, mins, maxs, MASK_PLAYERSOLID, true)
                             .startsolid
                     })
                     .collect();
@@ -633,13 +748,13 @@ mod tests {
                 assert!(!capsule.startsolid, "{tag}: the capsule at {at} is clear");
                 world.set_model_pose(5, push.to.0, Vec3::ZERO);
                 assert!(
-                    try_push(&push, 2, (at, (mins, maxs)), &[], &world).is_none(),
+                    try_push(rules, &push, &rider(2, at), &[], &world).is_none(),
                     "{tag}: the slab finds {at} a spot"
                 );
             }
             let alone = rest_spots(fixture, "set_alone")[0];
             assert!(matches!(
-                try_push(&push, 1, (alone, (mins, maxs)), &[], &world),
+                try_push(rules, &push, &rider(1, alone), &[], &world),
                 Some(Fit::At(at)) if at == alone - Vec3::Y * 8.0
             ));
             world.set_model_pose(5, Vec3::ZERO, Vec3::ZERO);

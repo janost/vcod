@@ -31,8 +31,9 @@ cache, so within a level only its first load marks the pak it read.
 What a client keeps over frames of a pak's files lives in an
 `asset_source::PakCache`: `of(fs)` drops all of it once `fs` is another
 search path, so it needs no reset at a reopen. The CoD2 HUD's fonts, menu
-items, arenas and game types and the CoD2 session's weapon files and gun tags
-are in one. The renderer's caches and the sounds
+items, arenas and game types, the CoD2 session's weapon files and gun tags and
+the CoD2 view weapons' models, clips and rigs are in one. The renderer's caches
+and the sounds
 (`AudioSystem::reopen`, which stops the voices and frees the decoded sounds
 at once) are dropped by hand: add no other such list.
 

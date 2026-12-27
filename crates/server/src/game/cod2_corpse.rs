@@ -110,7 +110,7 @@ impl super::cod2::Cod2Level {
             let Some(body) = self.rt.host.bodies.body_mut(n) else {
                 continue;
             };
-            let Some(c) = body.cod2 else { continue };
+            let Some(c) = body.moving else { continue };
             let legs = body.state.get(p, EsField::LegsAnim);
             let clip = |wire: i32, combat: &mut super::cod2_combat::Combat| {
                 fs.as_ref().and_then(|fs| combat.anim_clip(&**fs, wire))
@@ -128,7 +128,7 @@ impl super::cod2::Cod2Level {
             let Some(body) = self.rt.host.bodies.body_mut(n) else {
                 continue;
             };
-            if let Some(c) = &mut body.cod2 {
+            if let Some(c) = &mut body.moving {
                 c.anim = anim;
             }
             if run(&world.collision, body, now, delta, p) == Moved::Freed {
@@ -136,7 +136,7 @@ impl super::cod2::Cod2Level {
                 continue;
             }
             // The lerp frame's setter: a new legs anim restarts at 0.
-            if let Some(c) = &mut body.cod2
+            if let Some(c) = &mut body.moving
                 && c.anim.is_none_or(|a| a.wire != legs)
             {
                 c.anim = Some(CorpseAnim {
@@ -189,7 +189,7 @@ mod tests {
                 let moved = run(world, body, 1000 + 50 * k, delta, p);
                 let e = &body.state;
                 let bits = |f: [EsField; 3]| field_vec(e, p, f).to_array().map(f32::to_bits);
-                let origin = body.cod2.map(|c| c.origin.to_array().map(f32::to_bits));
+                let origin = body.moving.map(|c| c.origin.to_array().map(f32::to_bits));
                 format!(
                     "{moved:?} {origin:x?} {} {} {:x?} {:x?} {:x}",
                     e.get(p, EsField::PosTrType),

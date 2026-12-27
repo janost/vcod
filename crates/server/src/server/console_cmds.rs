@@ -7,49 +7,60 @@ use crate::engine::console::{
 };
 use crate::engine::{Engine, GameModule};
 
-/// 1.1's commands (`SV_AddOperatorCommands` 0x8084a3c and `Cmd_Init`'s) in the
-/// tab's order.
+/// The commands of 1.1's `cmdlist` that vcod runs, in its order (VERIFIED
+/// live; cod11-server-handshake.md, "Console commands over rcon").
 const COMMANDS: &[Command<Cod1Game>] = &[
+    ("cmdlist", Engine::list_commands),
     ("map", Server::load_map),
+    ("set", Engine::set_command),
+    ("stringUsage", Server::string_usage),
+    ("scriptUsage", Server::script_usage),
+    ("say", Engine::console_say),
+    ("killserver", Engine::kill_server),
     ("devmap", Server::load_map),
-    ("map_restart", Server::restart_map),
+    ("gameCompleteStatus", Server::game_complete_status),
     ("map_rotate", Server::rotate_map),
+    ("map_restart", Server::restart_map),
+    ("dumpuser", Engine::dump_user),
+    ("systeminfo", Engine::system_info),
+    ("serverinfo", Engine::server_info),
     ("status", Engine::status),
     ("clientkick", Engine::kick_by_number),
-    ("kick", Engine::kick_by_name),
-    ("dumpuser", Engine::dump_user),
-    ("serverinfo", Engine::server_info),
-    ("systeminfo", Engine::system_info),
-    ("say", Engine::console_say),
-    ("set", Server::set_command),
-    ("seta", Server::set_command),
-    ("heartbeat", Engine::beat),
-    ("gameCompleteStatus", Server::game_complete_status),
-    ("scriptUsage", Server::script_usage),
-    ("stringUsage", Server::string_usage),
-    ("quit", Engine::quit),
-    ("killserver", Engine::kill_server),
-    ("banUser", Engine::ban_player),
     ("banClient", Engine::ban_player),
-    ("cvarlist", Server::list_cvars),
+    ("banUser", Engine::ban_player),
+    ("kick", Engine::kick_by_name),
+    ("heartbeat", Engine::beat),
+    ("quit", Engine::quit),
     ("exec", Server::exec_command),
+    ("wait", Engine::wait),
+    ("echo", Engine::echo),
+    ("vstr", Engine::vstr),
+    ("cvarlist", Server::list_cvars),
+    ("reset", Engine::reset),
+    ("setfromcvar", Engine::set_from_cvar),
+    ("seta", Engine::set_command),
+    ("setu", Engine::set_command),
+    ("sets", Engine::set_command),
+    ("toggle", Engine::toggle),
 ];
 const BOT_COMMANDS: &[Command<Cod1Game>] = &bot_admin::commands();
 
 /// The ones 1.5 and UO add.
 const COMMANDS_15: &[Command<Cod1Game>] = &[
-    ("unbanUser", Engine::unban_user),
-    ("tempBanUser", Engine::kick_by_name),
-    ("tempBanClient", Engine::kick_by_number),
-    ("setdrawfriend", Server::set_scr),
-    ("setfriendlyfire", Server::set_scr),
     ("setkillcam", Server::set_scr),
+    ("setfriendlyfire", Server::set_scr),
+    ("setdrawfriend", Server::set_scr),
+    ("tell", Engine::console_tell),
+    ("unbanUser", Engine::unban_user),
+    ("tempBanClient", Engine::kick_by_number),
+    ("tempBanUser", Engine::kick_by_name),
 ];
 
 impl ConsoleGame for Cod1Game {
     /// 1.1 has no temporary bans; 1.5's and UO's `kick` is none.
     const BRIEF_BANS: &'static [&'static str] = &["tempbanuser", "tempbanclient"];
     const NO_GUID: &'static str = "";
+    const DVARS: bool = false;
 
     fn commands(e: &Server) -> [&'static [Command<Self>]; 3] {
         let added = if e.v15() { COMMANDS_15 } else { &[] };
@@ -57,6 +68,15 @@ impl ConsoleGame for Cod1Game {
     }
     fn cvar_command(e: &mut Server, args: &[String], out: &mut Redirect) -> bool {
         e.cvar_command(args, out)
+    }
+    fn console_set(e: &mut Server, name: &str, value: &str, out: &mut Redirect) {
+        e.console_set(name, value, out);
+    }
+    fn add_cvar_flags(e: &mut Server, name: &str, bits: u16) {
+        match e.game.module.script.as_mut() {
+            Some(rt) => rt.host.cvars.add_flags(name, bits),
+            None => (e.game.carried_cvars.iter_mut()).for_each(|c| c.add_flags(name, bits)),
+        }
     }
     fn serverinfo(e: &Server) -> String {
         e.core.configstrings.first().cloned().unwrap_or_default()
@@ -72,6 +92,9 @@ impl ConsoleGame for Cod1Game {
                 e.send_server_command(slot, cmd);
             }
         }
+    }
+    fn send_command(e: &mut Server, slot: usize, cmd: &str) {
+        e.send_server_command(slot, cmd);
     }
     fn map(e: &Server) -> &str {
         &e.game.cfg.map
@@ -94,6 +117,7 @@ impl ConsoleGame for Cod1Game {
         Some(Seat {
             name: live.map_or("", |c| &c.name),
             userinfo: live.map_or("", |c| &c.link.userinfo),
+            active: live.is_some_and(|c| c.state == ClientState::Active),
             ping: match live {
                 None => Ping::Zombie,
                 Some(c) if c.state == ClientState::Connected => Ping::Connecting,
@@ -218,7 +242,9 @@ impl Server {
     /// Stops when a load left no level: one that failed after the teardown
     /// goes on to another map ([`Self::load_failed`]).
     pub(super) fn drain(&mut self, out: &mut Redirect) {
-        self.core.execs = 0;
+        if !self.core.open_drain() {
+            return;
+        }
         while let Some(text) = self.core.console.pop_front() {
             let mut lines = vcod_common::text::split_commands(&text).into_iter();
             let Some(line) = lines.next() else {
@@ -228,17 +254,20 @@ impl Server {
                 self.core.console.push_front(rest);
             }
             self.exec_line(&line, out);
-            if self.core.fatal.is_some() || self.core.quit {
+            if self.core.fatal.is_some() || self.core.quit || self.core.console_waits > 0 {
                 return;
             }
         }
     }
 
-    /// Runs one line.
+    /// Runs one line; what a `vstr` holds goes ahead of the console's queue.
     pub(super) fn exec_line(&mut self, line: &str, out: &mut Redirect) {
         // Whatever the line reads of the `g_gametype` latch.
         self.adopt_script_gametype();
         self.exec(line, out);
+        for l in self.core.inserted.drain(..).rev() {
+            self.core.console.push_front(l);
+        }
     }
 
     /// `SV_Map_f` (0x8083c68), as `map` and `devmap`: the map without a
@@ -340,21 +369,6 @@ impl Server {
                 self.core.console.push_front(format!("map {map}"))
             }
             console::Rotate::Restart => self.core.console.push_front("map_restart".into()),
-        }
-    }
-
-    /// `Cvar_Set_f` and `Cvar_SetA_f`, which archives whatever the write did.
-    fn set_command(&mut self, args: &[String], out: &mut Redirect) {
-        let cmd = args[0].to_ascii_lowercase();
-        let Some((name, value)) = crate::cvars::set_args(args) else {
-            out.print(&format!("usage: {cmd} <variable> <value>\n"));
-            return;
-        };
-        self.console_set(name, &value, out);
-        if cmd == "seta"
-            && let Some(rt) = self.game.module.script.as_mut()
-        {
-            rt.host.cvars.add_flags(name, crate::cvars::flag::ARCHIVE);
         }
     }
 
@@ -614,8 +628,12 @@ impl Server {
             return;
         }
         let cheats = self.game.cheats;
-        let outcome = match self.game.module.script.as_mut() {
-            Some(rt) => rt.host.cvars.console_set(name, value, cheats),
+        let table = match self.game.module.script.as_mut() {
+            Some(rt) => Some(&mut rt.host.cvars),
+            None => self.game.carried_cvars.as_mut(),
+        };
+        let outcome = match table {
+            Some(cvars) => cvars.console_set(name, value, cheats),
             None => {
                 self.set_cvar(name, value);
                 crate::cvars::ConsoleSet::Applied
@@ -1305,6 +1323,11 @@ mod tests {
             "print\nusage: set <variable> <value>\n"
         );
 
+        let unknown = ask(&mut sv, "tell 0 hello");
+        assert!(
+            unknown.contains("Unknown command"),
+            "1.1 has none: {unknown}"
+        );
         assert_eq!(ask(&mut sv, "say hello there"), "print\n");
         sv.tick(t);
         let out = sv.take_outgoing();
@@ -1391,6 +1414,97 @@ mod tests {
             "print\nsv_fps has no effect: the server always runs 20 frames a second\n"
         );
         assert!(ask(&mut sv, "sv_fps").contains(" is:\"20^7\""));
+        // The live replies of 1.1d (handshake doc, "Console commands over rcon").
+        for (line, want) in [
+            (
+                "toggle",
+                "usage: toggle <variable> <optional value sequence>\n",
+            ),
+            ("toggle nope", ""),
+            ("nope", "\"nope\" is:\"1^7\" default:\"1^7\"\n"),
+            ("set t 0", ""),
+            ("toggle t", ""),
+            ("t", "\"t\" is:\"1^7\" default:\"0^7\"\n"),
+            ("set t 5", ""),
+            ("toggle t", ""),
+            ("t", "\"t\" is:\"0^7\" default:\"0^7\"\n"),
+            ("set t 0.5", ""),
+            ("toggle t", ""),
+            ("t", "\"t\" is:\"1^7\" default:\"0^7\"\n"),
+            ("toggle t 1 2", ""),
+            ("t", "\"t\" is:\"2^7\" default:\"0^7\"\n"),
+            ("toggle t 1 2", ""),
+            ("t", "\"t\" is:\"1^7\" default:\"0^7\"\n"),
+            ("reset", "usage: reset <variable>\n"),
+            ("reset t", ""),
+            ("t", "\"t\" is:\"0^7\" default:\"0^7\"\n"),
+            (
+                "setfromcvar t",
+                "usage: setfromcvar <variable> <variablein>\n",
+            ),
+            ("setfromcvar t foo", ""),
+            ("t", "\"t\" is:\"baz^7\" default:\"0^7\"\n"),
+            ("setfromcvar t not_there", ""),
+            ("t", "\"t\" is:\"^7\" default:\"0^7\"\n"),
+            (
+                "toggle g_gametype",
+                "g_gametype will be changed upon restarting.\n",
+            ),
+            ("reset g_gametype", ""),
+            ("sets foo a b", "usage: sets <variable> <value>\n"),
+            ("echo a  b \"c d\"   e", "a b c d e \n"),
+            ("vstr nope2", ""),
+        ] {
+            assert_eq!(ask(&mut sv, line), format!("print\n{want}"), "{line}");
+        }
+        ask(&mut sv, "sets vs_admin me");
+        sv.flush_serverinfo();
+        assert!(sv.configstring(0).contains("\\vs_admin\\me"));
+        assert!(ask(&mut sv, "cvarlist vs_admin").contains("S       vs_admin"));
+
+        // A `vstr` runs on the console, after the reply.
+        ask(&mut sv, "set vc \"echo hi; wait 2; echo there\"");
+        assert_eq!(ask(&mut sv, "vstr vc"), "print\n");
+        assert_eq!(drained(&mut sv), "print\nhi \n");
+        sv.push_console("echo last");
+        assert_eq!(drained(&mut sv), "print\n");
+        assert_eq!(drained(&mut sv), "print\nthere \nlast \n");
+        ask(&mut sv, "set vc \"vstr vc; vstr vc\"");
+        ask(&mut sv, "vstr vc");
+        let text = drained(&mut sv);
+        assert_eq!(
+            text,
+            "print\nvstr vc: skipped, over 64 exec and vstr commands at once\n"
+        );
+        assert!(sv.core.console.is_empty());
+
+        // The file roots hold through each of them, with no level up too.
+        for root in crate::cvars::FILE_ROOTS {
+            sv.game
+                .module
+                .script
+                .as_mut()
+                .unwrap()
+                .host
+                .cvars
+                .set(root, "/srv/cod");
+        }
+        for line in [
+            "toggle fs_homepath",
+            "toggle fs_homepath /etc /tmp",
+            "reset fs_basepath",
+            "setfromcvar fs_game foo",
+            "seta fs_homepath /etc",
+            "sets fs_homepath /etc",
+            "setu fs_homepath /etc",
+        ] {
+            let reply = ask(&mut sv, line);
+            assert!(reply.ends_with(" is write protected.\n"), "{line}: {reply}");
+        }
+        assert_eq!(
+            ask(&mut sv, "toggle sv_cheats"),
+            "print\nsv_cheats is read only.\n"
+        );
         assert_eq!(
             ask(&mut sv, "set net_port 5"),
             "print\nnet_port has no effect now: start the server with `--set net_port=`\n"
@@ -1399,8 +1513,18 @@ mod tests {
         assert!(sv.configstring(0).contains("\\sv_hostname\\newname"));
 
         // With no level up the cvars are the ones the last level left.
-        sv.push_console("killserver");
-        sv.drain_console();
+        ask(
+            &mut sv,
+            "set vc \"killserver; set fs_homepath /etc; toggle fs_game a b; toggle sv_cheats\"",
+        );
+        ask(&mut sv, "vstr vc");
+        assert_eq!(
+            drained(&mut sv),
+            "print\nfs_homepath is write protected.\nfs_game is write protected.\nsv_cheats is read only.\n"
+        );
+        for root in crate::cvars::FILE_ROOTS {
+            assert_eq!(sv.table().unwrap().get(root), "/srv/cod");
+        }
         for (line, want) in [
             ("sv_hostname x", ""),
             (
@@ -1507,7 +1631,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         sv.set_cvar("rconpassword", "pw");
         let huff = Huffman::new();
@@ -1584,7 +1708,7 @@ mod tests {
         );
         sv.set_cvar("scr_dm_timelimit", "5");
         let names = crate::stdin_console::StdinConsole::names_now(&mut sv);
-        assert_eq!(names[0], "map");
+        assert_eq!(names[..2], ["cmdlist", "map"]);
         assert!(names.iter().any(|n| n == "killserver"));
         assert!(
             !names.iter().any(|n| n == "tempBanUser"),
@@ -1694,7 +1818,7 @@ mod tests {
         let t = Instant::now();
         let mut sv = v6_server(t);
         sv.set_cvar("rconpassword", "pw");
-        let _lan = active(&mut sv, t);
+        let _lan = begun(&mut sv, t);
         let ip = std::net::Ipv4Addr::new(203, 0, 113, 7);
         let wan = SocketAddr::from((ip, 28960));
         active_at(&mut sv, wan, t);
@@ -1704,6 +1828,24 @@ mod tests {
             at.set(at.get() + Duration::from_millis(500));
             rcon(sv, &format!("pw {line}"), at.get()).concat()
         };
+        // To the one in the world alone: client 1 has sent no usercmd.
+        for line in [
+            "tell 0 \"just you\"",
+            "tell 1 no",
+            "tell 2 no",
+            "tell -1 no",
+        ] {
+            assert_eq!(ask(&mut sv, line), "print\n", "{line}");
+        }
+        let told = |sv: &Server, slot: usize| {
+            let c = sv.core.clients[slot].as_ref().unwrap();
+            let ring = c.link.netchan.reliable.iter();
+            ring.filter(|cmd| cmd.contains("console: "))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(told(&sv, 0), ["h \"\u{15}console: just you\""]);
+        assert!(told(&sv, 1).is_empty());
         assert_eq!(ask(&mut sv, "unbanUser vcod"), "print\n");
         let status = ask(&mut sv, "status");
         assert!(status.contains("\nnum score ping guid   name "), "{status}");

@@ -141,6 +141,7 @@ HUD and menus:
   spread, health, ammo, stance, compass with objectives and teammates,
   retail's pick-up and swap hints, hit direction with the red flash,
   chat, announcements, the "You killed" centre print.
+- `cg_hudAlpha` dims the pieces retail's dims (cod11-hud-protocol.md 9.17).
 - The gametype script's HUD elements (S&D clock, bomb icons, progress
   bar) in retail's fonts. Head icons over players, the talk balloon on a
   teammate typing or in a menu, the disconnected icon, the killcam marker
@@ -345,7 +346,8 @@ Game:
 - The panzerfaust fires a rocket that flies, strikes and explodes as
   retail's. A missile at the sky is freed; one dropping fast into water
   splashes. Melee works.
-- Corpses in the eight-slot body queue, dropped weapons, pickups by touch
+- Corpses in the eight-slot body queue, thrown at the dying player's speed
+  and falling as retail's (combat doc 5.3); dropped weapons, pickups by touch
   or use key, items on retail's arc and respawn timer. On 1.5
   `g_maxDroppedWeapons` caps the drops and frees the one farthest from the
   players (coduo-diff.md 12.1).
@@ -442,10 +444,14 @@ Server:
 - rcon is refused until `--set rconPassword=...`.
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,
   `clientkick`, `kick`, `banUser`, `banClient`, `dumpuser`, `serverinfo`,
-  `systeminfo`, `say`, `set`, `seta`, `cvarlist`, cvar queries,
-  `heartbeat`, `exec`, `killserver` and `quit`; on 1.5 also `tempBanUser`,
-  `tempBanClient`, `unbanUser`, `setdrawfriend`, `setfriendlyfire` and
-  `setkillcam`. `scriptUsage` prints retail's report: at `developer 1` each
+  `systeminfo`, `say`, `set`, `seta`, `sets`, `setu`, `toggle`, `reset`,
+  `setfromcvar`, `cvarlist`, `cmdlist`, cvar queries, `heartbeat`, `exec`,
+  `vstr`, `wait`, `echo`, `killserver` and `quit`; on 1.5 also `tell`,
+  `tempBanUser`, `tempBanClient`, `unbanUser`, `setdrawfriend`,
+  `setfriendlyfire` and `setkillcam`. It lacks retail's `writeconfig`,
+  `cvar_restart` and the file and memory reports
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md),
+  "Console commands over rcon"). `scriptUsage` prints retail's report: at `developer 1` each
   position's source line and caret, at `developer 0` an offset in vcod's
   own code; its entity line counts every in-use entity, where retail counts
   those script has reached. `stringUsage` prints retail's report with vcod's

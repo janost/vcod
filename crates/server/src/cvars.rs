@@ -618,8 +618,8 @@ impl Cvars {
         Some(out)
     }
 
-    /// `Cvar_Set2` without `force`: read-only, init and cheat cvars refuse, a
-    /// latched one holds the value for the next load. The messages name the
+    /// `Cvar_Set2` without `force`: read-only, init and cheat cvars refuse
+    /// another value, a latched one holds the value for the next load. The messages name the
     /// cvar as the caller spelled it.
     pub fn console_set(&mut self, name: &str, value: &str, cheats: bool) -> ConsoleSet {
         let Some(c) = with_ascii_lowercase(name, |n| self.vars.get_mut(n)) else {
@@ -629,19 +629,20 @@ impl Cvars {
         if let Some(line) = c.fixed() {
             return ConsoleSet::Refused(line);
         }
-        if c.flags & flag::ROM != 0 {
+        let other = c.value != value;
+        if other && c.flags & flag::ROM != 0 {
             return ConsoleSet::Refused(format!("{name} is read only.\n"));
         }
-        if c.flags & flag::INIT != 0 {
+        if other && c.flags & flag::INIT != 0 {
             return ConsoleSet::Refused(format!("{name} is write protected.\n"));
         }
         if c.flags & flag::LATCH != 0 {
             return ConsoleSet::Latched(latch(&mut c.latched, &c.value, name, value));
         }
-        if c.flags & flag::CHEAT != 0 && !cheats {
+        if other && c.flags & flag::CHEAT != 0 && !cheats {
             return ConsoleSet::Refused(format!("{name} is cheat protected.\n"));
         }
-        if c.value != value {
+        if other {
             c.modified = true;
             self.modified_flags |= c.modified_bits();
         }
@@ -974,7 +975,7 @@ pub fn latch(latched: &mut Option<String>, live: &str, name: &str, value: &str) 
 /// `Com_Filter` (0x8067774), case-insensitive: a prefix match; `?` one character, `*` the
 /// run up to the next `*` or `?` (a `[` in it literal), `[...]` a set, `]]` a literal `]`
 /// in one, `[[` drops the first `[` (handshake doc, "Console commands over rcon").
-fn com_filter(filter: &str, name: &str) -> bool {
+pub(crate) fn com_filter(filter: &str, name: &str) -> bool {
     let (f, n) = (filter.as_bytes(), name.as_bytes());
     // The name's byte at `i`: its terminator at the end, `None` past it.
     let at = |i: usize| match i.cmp(&n.len()) {
@@ -1057,12 +1058,6 @@ fn com_filter(filter: &str, name: &str) -> bool {
 /// where retail prints its usage line (cod11-server-handshake.md, Cvars).
 pub fn set_args(argv: &[String]) -> Option<(&str, String)> {
     (argv.len() >= 3).then(|| (argv[1].as_str(), argv[2..].join(" ")))
-}
-
-/// CoD2's and CoD4's usage line for `cmd`, one of the `set` family
-/// (cod2_lnxded 0x8140c20, cod4_lnxded 0x822428c).
-pub fn dvar_set_usage(cmd: &str) -> String {
-    format!("USAGE: {} <variable> <value>\n", cmd.to_ascii_lowercase())
 }
 
 #[cfg(test)]
@@ -1485,6 +1480,11 @@ mod tests {
         assert_eq!(
             cv.console_set("sv_cheats", "1", false),
             refused("sv_cheats is read only.\n")
+        );
+        assert_eq!(
+            cv.console_set("sv_cheats", "0", false),
+            ConsoleSet::Applied,
+            "its own value"
         );
         assert_eq!(
             cv.console_set("fs_game", "x", false),

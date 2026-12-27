@@ -192,7 +192,7 @@ The five builtin tables, their record layouts, lookup order and the `.rel.data` 
 
 ## 8. Atom identity and case folding
 
-The engine interns every script string (`GScr_AllocString`). It matches identifiers, field names, file paths and event names (`notify`/`waittill`/`endon`) case-insensitively, and compares string values and array keys case-sensitively (VERIFIED, below).
+The engine interns every script string (`GScr_AllocString`). It matches identifiers, field names and file paths case-insensitively, and compares string values and array keys case-sensitively (VERIFIED, below). An event name is compared case-sensitively too: `level waittill("sPELLED")` sleeps through `level notify("spelled")` on all five servers (VERIFIED live, `client-probes/probe_undef_ops` case 188).
 
 `vcod-gsc`'s interner (`crates/gsc/src/atom.rs`) has two entry points over one storage vector. `intern_folded` dedups on lowercased text, so two spellings of an identifier share one `Atom`. `intern_exact` dedups on exact text, so `"ABC"` and `"abc"` are two atoms. Both store the spelling given, and `Interner::resolve` returns it, so a display string is never lowercased. Whichever entry point sees a folded key first owns it, so the two never hand out different atoms for one identifier.
 
@@ -200,7 +200,7 @@ Re-verified: grouping every string literal in the corpus by case-folded form fin
 
 VERIFIED against retail (`crates/gsc/tests/fixtures/semantics/retail-captures.txt`, `# probe_field_case`, `# probe_arraykey_case`, `# probe_cmp`): `level.myField` reads back through `level.myfield`; `a["medFire"]` and `a["medfire"]` are two entries (`.size` 2); `"ABC" == "abc"` is false. vcod routes each call site to the matching entry point: of the 86, the identifier, field, path and event-name uses collapse onto one atom, the array-key and string-literal uses do not.
 
-Event names are where the split bites: a `waittill` on one spelling must see a `notify` with another, or the thread hangs silently. An event name is a string literal, so it reaches the VM case-preserved; `Op::WaitTill`, `Op::Notify`, `Op::EndOn` and `Vm::notify` each map it through `Interner::fold_atom` before matching, which also covers a built name (`self notify(level.eventName)`).
+Not as retail: vcod folds event names, so a `waittill` on one spelling wakes on a `notify` with another. An event name is a string literal, so it reaches the VM case-preserved; `Op::WaitTill`, `Op::Notify`, `Op::EndOn` and `Vm::notify` each map it through `Interner::fold_atom` before matching, which also covers a built name (`self notify(level.eventName)`).
 
 Known divergence: when two spellings of an identifier collapse onto one atom, `resolve` returns the first spelling interned, so what a script prints depends on load order, not on the call site's spelling. Fixing it would need a custom `PartialEq` on `Value`; not done.
 
@@ -481,7 +481,7 @@ vcod: `Compiler::emit_binary` and the `VectorLit` arm of `compile_expr` (`crates
 
 #### 9.1.4 The pairs `==` and `!=` take
 
-`client-probes/probe_undef_ops`, cases 117 to 167, ran at `developer 0` and `developer 1` on the five Linux servers (`undef-captures.txt`), and what follows is read off them. Two values of one type compare, an int beside a float compares as 9.3.1 of cod11-gsc-object-model.md says, and `undefined == undefined` is 1. VERIFIED live. The rest, VERIFIED live:
+`client-probes/probe_undef_ops`, cases 117 to 188, ran at `developer 0` and `developer 1` on the five Linux servers (`undef-captures.txt`), and what follows is read off them. Two values of one type compare, an int beside a float compares as 9.3.1 of cod11-gsc-object-model.md says, and `undefined == undefined` is 1. VERIFIED live. The rest, VERIFIED live:
 
 | Pair | 1.1d, UO, 1.5b | CoD2 | CoD4 |
 |---|---|---|---|
@@ -497,9 +497,11 @@ vcod: `Compiler::emit_binary` and the `VectorLit` arm of `compile_expr` (`crates
 - VERIFIED live: an error is `pair has unmatching types 'string' and 'int'`, on CoD2 and CoD4 `pair '2' and '3' has unmatching types 'string' and 'int'`, and ends the server at `developer 1`. At `developer 0` both `==` and `!=` leave undefined and the thread goes on, so `if (getDvar("x") == 1)` and `if (getDvar("x") != 1)` both run their branch on CoD2 and CoD4, whatever the dvar holds.
 - VERIFIED live: 1.5b's `==` leaves 0 on such a pair and the server is gone after it, at either value; its `!=` leaves undefined, and is fatal at `developer 1`.
 - VERIFIED live: two vectors compare exactly: `(1, 2, 3) == (1, 2, 3.0000003)` is 0 on all five.
-- VERIFIED live: `waittillmatch` compares the same way. A pair that is an error wakes nothing at `developer 0`; on CoD2 and CoD4 `level notify("a", 1)` past a `waittillmatch("a", "1")` ends the server at `developer 1`.
+- VERIFIED live (cases 155 to 157, 164, 168 to 187): `waittillmatch(event, value...)` compares the same way, on all five. The `notify`'s arguments are taken in order, a value past the last argument matches nothing, `undefined` included, and an argument past the last value is ignored. The first pair that does not match ends the comparison, so an error behind it is not raised. Nothing is bound in the waiting thread, and one that did not match waits on. Without a value every `notify` of the event matches. It is a statement: `x = level waittillmatch("a", 1)` and `x = level waittill("a")` are `bad syntax`. An array matches itself on CoD2 too, whose `==` refuses it: the notify sets the flag the comparison reads (0x839750c, read in 0x807dac0, VERIFIED the instructions).
+- VERIFIED live: a pair that is an error raises the text above under the value in the `waittillmatch` line, followed by the callers of the `notify`. At `developer 1` it ends the server; at `developer 0` that thread waits on and the others wake, 1.5b too. The threads that match resume in the order `waittill`'s do, mixed with them: start order on the CoD1 servers, the newest first on CoD2 and CoD4.
+- VERIFIED live: a `notify` ends a thread by its `endon` whether or not the values match. With an `endon` and a `waittillmatch` on one event, a pair that is an error is still an error on the CoD1 servers and none on CoD2 and CoD4 (case 182).
 
-vcod: `VmProfile::eq_pairs` (`EqPairs`), read by `values_equal` (`crates/gsc/src/vm/interp.rs`). Not as retail: a `notify` raises no error for a `waittillmatch` it cannot compare, and `waittillmatch` compiles for CoD4 alone.
+vcod: `VmProfile::eq_pairs` (`EqPairs`), read by `values_equal` (`crates/gsc/src/vm/interp.rs`). `Vm::notify_from` raises the error of a `waittillmatch`. Not as retail: case 182 raises none on the CoD1 games either; the thread ends both ways.
 
 ### 9.2 The map-cycle builtins, and the `sd` connect race
 

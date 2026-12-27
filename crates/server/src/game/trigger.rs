@@ -619,13 +619,14 @@ pub fn contacts(
     if t.shape.model == Some(0)
         && let Some(w) = host.world.as_ref()
     {
-        let tr = w.collision.pusher_box_trace(
+        let tr = w.collision.pusher_trace(
             vcod_common::collision::Pusher::Copy(id.0),
             centre,
             centre,
             -half,
             half,
             u32::MAX,
+            true,
         );
         return tr.startsolid || tr.allsolid;
     }
@@ -1427,7 +1428,7 @@ mod tests {
                 rubble: Vec::new(),
                 nav_cover: Vec::new(),
                 nav_goals: Vec::new(),
-                prop_areas: None,
+                level: None,
             }))
         };
         vm.with_cx(|cx| {

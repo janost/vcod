@@ -94,7 +94,9 @@ impl Server {
     /// the build changes in the game and an empty frame at its time.
     pub(super) fn world_frame_if_read(&mut self) -> crate::archive::WorldFrame {
         if self.has_reader() {
-            return self.build_world_frame();
+            let mut world = self.build_world_frame();
+            self.game.archive.share_unchanged(&mut world);
+            return world;
         }
         self.refresh_newborn_bodies();
         crate::archive::WorldFrame {
@@ -109,7 +111,6 @@ impl Server {
     /// (`crate::game::bodies`).
     fn refresh_newborn_bodies(&mut self) {
         let proto = self.game.proto;
-        let collision = self.game.world.as_ref().map(|w| &w.collision);
         let clients = &self.core.clients;
         if let Some(rt) = self.game.module.script.as_mut() {
             // Off the sim: the source is dead and has no entity. A dropped one
@@ -121,7 +122,6 @@ impl Server {
                     let c = clients.get(slot)?.as_ref().or(zombie)?;
                     Some(c.sim.as_ref()?.to_entity(proto, slot, c.last_processed_st))
                 },
-                collision,
                 proto,
             );
         }
@@ -836,7 +836,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         install_script(
             &mut sv,
@@ -899,7 +899,7 @@ mod tests {
             rubble: Vec::new(),
             nav_cover: Vec::new(),
             nav_goals: Vec::new(),
-            prop_areas: None,
+            level: None,
         });
         let mut nc = begun(&mut sv, now);
 

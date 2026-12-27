@@ -1003,6 +1003,59 @@ Cvars:
 | `I` | `%s is write protected.\n` (0x80cfc0a) | `fs_game`, `net_qport` |
 | `C` at `sv_cheats 0` | `%s is cheat protected.\n` (0x80cfc22) | `set timescale 2`, `timescale 2`; silent at `sv_cheats 1` |
 
+The rest of the table, `cmdlist` and some 100 lines over rcon on 1.1d, 1.5b
+(mp_pavlov) and UO 1.51b (mp_cassino), 2026-12-27. The three answered alike
+but where named:
+
+- `cmdlist [filter]` (0x805b4f8) prints each name `Com_Filter` takes, then
+  `%i commands`. VERIFIED (live, the code). 1.1d's 44, in its order: `cmdlist`,
+  `touchFile`, `fdir`, `dir`, `fullpath`, `path`, `map`, `set`, `stringUsage`,
+  `scriptUsage`, `say`, `killserver`, `devmap`, `gameCompleteStatus`,
+  `map_rotate`, `map_restart`, `dumpuser`, `systeminfo`, `serverinfo`,
+  `status`, `clientkick`, `banClient`, `banUser`, `kick`, `heartbeat`,
+  `net_dumpprofile`, `in_restart`, `writedefaults`, `writeconfig`, `quit`,
+  `meminfo`, `exec`, `wait`, `echo`, `vstr`, `cvar_restart`, `cvardump`,
+  `cvarlist`, `reset`, `setfromcvar`, `seta`, `setu`, `sets`, `toggle`. 1.5b
+  and UO have 52: `setkillcam`, `setfriendlyfire` and `setdrawfriend` after
+  `set`, `tell` before `say`, `unbanUser`, `tempBanClient` and `tempBanUser`
+  after `clientkick`, `showchecksum` before `wait`. VERIFIED live.
+- vcod's `cmdlist` prints the ones it runs, 1.5's own last. It leaves out the
+  file listings (`dir`, `fdir`, `path`, `fullpath`, `touchFile`,
+  `showchecksum`), the reports (`meminfo`, `cvardump`, `net_dumpprofile`),
+  `in_restart`, `cvar_restart`, and `writeconfig` and `writedefaults`, whose
+  files its CoD1 server would not read at a start.
+- `toggle <cvar>` (UO 0x8073cd5) sets 1 over a value whose integer part is 0
+  and 0 over any other, text included (`sv_hostname` read 1); a cvar that is
+  not there is made at 1. `toggle <cvar> <a> <b> ...` sets the value after the
+  one it holds, compared with its case, the first after the last or when none
+  is held. VERIFIED (live, the code; the cast 0x806f33d..0x806f349).
+- `reset <cvar>` (UO 0x8074077) sets the default; on a cvar that is not there it
+  does nothing. VERIFIED (live, the code).
+- `setfromcvar <to> <from>` (UO 0x8074003) copies a value, an empty one from a
+  cvar that is not there. VERIFIED (the code).
+- `seta`, `sets` and `setu` (UO 0x8073fb0, 0x8073f5d, 0x8073f0a) take one value
+  and nothing after it, else `usage: sets <variable> <value>`; each flags the
+  cvar whether or not the value went in, `sets` for the serverinfo. VERIFIED
+  (live, the code).
+- All of these write through `Cvar_Set2` (UO 0x8073440) without `force`:
+  `toggle mapname` is `mapname is read only.`, `toggle` and `reset` of
+  `fs_homepath` and `toggle fs_game` are write protected, `toggle g_gametype`
+  waits as `latched: "1"` and `reset g_gametype` drops it. VERIFIED live. The
+  value a cvar already has is compared ahead of the flags, so `set sv_cheats 0`
+  prints nothing. VERIFIED (the code).
+- `vstr <cvar>` (UO 0x805fe83) puts the value and a newline ahead of the
+  command buffer. The reply is empty and what the lines print goes to the
+  server's console; a cvar that is not there is silent. VERIFIED (live, the
+  code).
+- `wait [n]` (UO 0x805f9a0) holds the buffer `n` frames, 1 without an argument
+  (`Cbuf_Execute`, UO 0x805fb6e). CoD2's is the same (0x805fc62). VERIFIED (the
+  code).
+- `echo` (0x805b4b0) prints each word with a space after it, then a newline.
+  VERIFIED live.
+- `tell <slot> <text>` (UO 0x808921b), 1.5b and UO: `say`'s line to one client
+  at `CS_ACTIVE`; under two arguments, or for any other slot, nothing. VERIFIED
+  (the code; the empty replies live). vcod prints a usage line under two.
+
 `cvarlist [filter]` (`Cvar_List_f` 0x806f530):
 
 - A line per matching cvar: seven flag columns, then ` %s "%s"\n`. Columns in

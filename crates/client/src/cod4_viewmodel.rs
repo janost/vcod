@@ -322,7 +322,7 @@ impl Rig {
         Rig {
             models: parts
                 .iter()
-                .map(|(m, _)| (*m).clone())
+                .map(|(m, _)| Arc::new((*m).clone()))
                 .collect::<Vec<_>>()
                 .into(),
             skeleton,

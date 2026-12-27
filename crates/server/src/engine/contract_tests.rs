@@ -699,6 +699,11 @@ fn console<P: Bare>() {
         ("DUMPUSER", "Usage: info <userid>\n"),
         ("SAY", "Usage: say <text>\n"),
         ("EXEC", "exec <filename> : execute a script file\n"),
+        (
+            "VSTR a b",
+            "vstr <variablename> : execute a variable command\n",
+        ),
+        ("CMDLIST KILLS", "killserver\n1 commands\n"),
     ] {
         let reply = ask(&mut r, line);
         assert!(reply.starts_with(start), "{line}: {reply:?}");
@@ -838,9 +843,13 @@ fn hostile_rows<P: Bare>() -> [Row<P>; 11] {
                 "killserver",
                 "sv_hostname owned",
                 "set sv_hostname owned",
+                "toggle sv_hostname",
+                "vstr sv_hostname",
+                "wait 9",
                 "exec server",
                 "kick all",
                 "say \";quit;set sv_hostname owned\"",
+                "say \";toggle sv_hostname\"",
                 "say a\nquit\nset sv_hostname owned",
                 "say_team \"\";quit",
                 "tell 0 ;killserver",

@@ -49,7 +49,7 @@ run()
 	if (last < 1)
 	{
 		first = 1;
-		last = 167;
+		last = 188;
 	}
 	// CoD2 and CoD4 end on an error in the load's own frames.
 	wait 1;
@@ -93,6 +93,45 @@ matcher(event, v)
 {
 	level waittillmatch(event, v);
 	show("matched");
+}
+
+matcher2(event, v, w)
+{
+	level waittillmatch(event, v, w);
+	show("matched both");
+}
+
+named(name, event, v)
+{
+	level waittillmatch(event, v);
+	show(name);
+}
+
+plain(name, event)
+{
+	level waittill(event);
+	show(name);
+}
+
+ended(event, v, end)
+{
+	level endon(end);
+	level waittillmatch(event, v);
+	show("matched");
+}
+
+spelled()
+{
+	level waittill("sPELLED", v);
+	show(v);
+}
+
+twice(event, v, w)
+{
+	level waittillmatch(event, v);
+	show(v);
+	level waittillmatch(event, w);
+	show(w);
 }
 
 one(n)
@@ -737,6 +776,105 @@ one(n)
 		break;
 	case 167:
 		show(level.arr == level.ent);
+		break;
+	case 168:
+		level thread matcher2("e", 1, 2);
+		level notify("e", 1, 2);
+		break;
+	case 169:
+		level thread matcher2("f", 1, 2);
+		level notify("f", 1, 3);
+		level notify("f", 2, 1);
+		break;
+	case 170:
+		level thread matcher2("g", 1, 2);
+		level notify("g", 1);
+		break;
+	case 171:
+		level thread twice("h", 1, 2);
+		level notify("h", 1, "more");
+		wait 0.05;
+		level notify("h", 1);
+		level notify("h", 2);
+		break;
+	case 172:
+		level thread matcher("i", level.unset);
+		level notify("i", level.unset2);
+		break;
+	case 173:
+		level thread matcher("j", level.unset);
+		level notify("j", 1);
+		break;
+	case 174:
+		level thread matcher("k", 1);
+		level notify("k", level.unset);
+		break;
+	case 175:
+		level thread matcher("l", level.unset);
+		level notify("l");
+		break;
+	case 176:
+		level thread matcher2("m", 1, level.unset);
+		level notify("m", 2, 3);
+		break;
+	case 177:
+		level thread matcher2("n", 1, level.unset);
+		level notify("n", 1, 3);
+		break;
+	case 178:
+		level thread named("first", "o", 1);
+		level thread named("second", "o", 2);
+		level thread plain("third", "o");
+		level thread named("fourth", "o", 1);
+		level notify("o", 1);
+		break;
+	case 179:
+		level thread named("first", "p", 1);
+		level thread named("second", "p", level.unset);
+		level thread plain("third", "p");
+		level thread named("fourth", "p", 1);
+		level notify("p", 1);
+		break;
+	case 180:
+		level thread ended("q", 1, "q_end");
+		level notify("q", 2);
+		level notify("q_end");
+		level notify("q", 1);
+		break;
+	case 181:
+		level thread ended("r", 1, "r");
+		level notify("r", 2);
+		level notify("r", 1);
+		break;
+	case 182:
+		level thread ended("s", level.unset, "s");
+		level notify("s", 1);
+		break;
+	case 183:
+		level thread matcher("t", level.unset);
+		level notify("t", 1);
+		level notify("t", level.unset2);
+		break;
+	case 184:
+		level.unset waittillmatch("u", 1);
+		break;
+	case 185:
+		level waittillmatch(level.unset, 1);
+		break;
+	case 186:
+		level thread matcher("Event", "Word");
+		level notify("Event", "word");
+		logPrint("PROBE next\n");
+		level notify("Event", "Word");
+		break;
+	case 187:
+		level thread matcher("v", level.arr);
+		level notify("v", level.arr);
+		break;
+	case 188:
+		level thread spelled();
+		level notify("spelled", 1);
+		level notify("sPELLED", 2);
 		break;
 	}
 	logPrint("PROBE goes on\n");

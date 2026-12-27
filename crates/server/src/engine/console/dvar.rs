@@ -1,11 +1,13 @@
-//! The dvar commands CoD2 and CoD4 share, and the configs they run
-//! (cod2-protocol.md 17.9, cod4-handshake.md 14.1).
+//! The console's cvar commands, and the configs CoD2 and CoD4 run
+//! (cod11-server-handshake.md, "Console commands over rcon";
+//! cod2-protocol.md 17.9, cod4-handshake.md 14.1).
 
 use std::path::PathBuf;
 
 use crate::cvars::{Cvars, Domain, flag};
 use crate::engine::Engine;
 use crate::engine::conn::ConnGame;
+use crate::engine::console::ConsoleGame;
 use crate::rcon::Redirect;
 
 /// `COM_DefaultExtension(name, ".cfg")`.
@@ -37,6 +39,144 @@ fn toggle_ends(dvars: &Cvars, name: &str) -> Option<[String; 2]> {
     }
 }
 
+impl<G: ConsoleGame> Engine<G> {
+    /// `set`, and `seta`, `sets` and `setu`, which flag the cvar whatever the
+    /// set did (UO 0x8073f0a, CoD2 0x8063a3c, CoD4 0x8127c5c).
+    pub(crate) fn set_command(&mut self, args: &[String], out: &mut Redirect) {
+        let cmd = args[0].to_ascii_lowercase();
+        let takes = G::DVARS || cmd == "set" || args.len() == 3;
+        let Some((name, value)) = crate::cvars::set_args(args).filter(|_| takes) else {
+            self.cvar_usage(&cmd, "<variable> <value>", out);
+            return;
+        };
+        G::console_set(self, name, &value, out);
+        let bits = match cmd.as_str() {
+            "seta" => flag::ARCHIVE,
+            "sets" if !G::DVARS => flag::SERVERINFO,
+            "setu" if !G::DVARS => flag::USERINFO,
+            _ => return,
+        };
+        G::add_cvar_flags(self, name, bits);
+    }
+
+    fn cvar_usage(&self, cmd: &str, takes: &str, out: &mut Redirect) {
+        let usage = if G::DVARS { "USAGE" } else { "usage" };
+        out.print(&format!("{usage}: {cmd} {takes}\n"));
+    }
+
+    /// `Cvar_Toggle_f` (UO 0x8073cd5), `Dvar_Toggle_f` (CoD2 0x80633b0): the value after its own in
+    /// the list, the first when its own is last or missing. Without a list CoD1 writes
+    /// `!(int)value`, the others go by [`toggle_ends`]. `togglep` prints what the dvar then reads.
+    pub(crate) fn toggle(&mut self, args: &[String], out: &mut Redirect) {
+        let [cmd, name, list @ ..] = args else {
+            self.cvar_usage(&args[0], "<variable> <optional value sequence>", out);
+            return;
+        };
+        let cvars = G::cvars(self);
+        let (name, value) = match cvars.and_then(|c| c.lookup(name)) {
+            Some((name, value, _)) => (name, value),
+            None if G::DVARS => {
+                out.print(&format!("toggle failed: dvar '{name}' not found.\n"));
+                return;
+            }
+            None => (name.as_str(), ""),
+        };
+        let ends = match cvars {
+            _ if !list.is_empty() => None,
+            Some(dvars) if G::DVARS => toggle_ends(dvars, name),
+            _ => {
+                let off = crate::game::builtins::cvar::atof(value) as i32 == 0;
+                Some([value.to_string(), u8::from(off).to_string()])
+            }
+        };
+        let list = ends.as_ref().map_or(list, |e| e);
+        if list.is_empty() {
+            out.print(&format!(
+                "'toggle' with no arguments makes no sense for dvar '{name}'\n"
+            ));
+            return;
+        }
+        let at = list.iter().position(|v| match G::DVARS {
+            true => v.eq_ignore_ascii_case(value),
+            false => v == value,
+        });
+        let next = list[at.map_or(0, |i| (i + 1) % list.len())].clone();
+        let name = name.to_string();
+        G::console_set(self, &name, &next, out);
+        if cmd.eq_ignore_ascii_case("togglep") {
+            let value = G::cvars(self).map_or("", |c| c.get(&name));
+            out.print(&format!("{name} toggled to {value}\n"));
+        }
+    }
+
+    /// `Cvar_Reset_f` (UO 0x8074077), `Dvar_Reset_f` (CoD2 0x8063b1a).
+    pub(crate) fn reset(&mut self, args: &[String], out: &mut Redirect) {
+        let [_, name] = args else {
+            self.cvar_usage("reset", "<variable>", out);
+            return;
+        };
+        if let Some((name, _, default)) = G::cvars(self).and_then(|c| c.lookup(name)) {
+            let (name, default) = (name.to_string(), default.to_string());
+            G::console_set(self, &name, &default, out);
+        }
+    }
+
+    /// `setfromcvar` (UO 0x8074003), where a missing source reads empty, and
+    /// `setfromdvar` (CoD2 0x8063a94).
+    pub(crate) fn set_from_cvar(&mut self, args: &[String], out: &mut Redirect) {
+        let [_, dest, source] = args else {
+            match G::DVARS {
+                true => self.cvar_usage("setfromdvar", "<dest_dvar> <source_dvar>", out),
+                false => self.cvar_usage("setfromcvar", "<variable> <variablein>", out),
+            }
+            return;
+        };
+        match G::cvars(self).and_then(|c| c.lookup(source)) {
+            Some((_, value, _)) => {
+                let value = value.to_string();
+                G::console_set(self, dest, &value, out);
+            }
+            None if G::DVARS => out.print(&format!("dvar '{source}' doesn't exist\n")),
+            None => G::console_set(self, dest, "", out),
+        }
+    }
+
+    /// `Cmd_Vstr_f` (UO 0x805fe83, CoD2 0x80600f6): a cvar's value ahead of the
+    /// buffer; a dvar only as a string.
+    pub(crate) fn vstr(&mut self, args: &[String], out: &mut Redirect) {
+        let [_, name] = args else {
+            out.print("vstr <variablename> : execute a variable command\n");
+            return;
+        };
+        if let Some(line) = self.core.over_execs(&format!("vstr {name}")) {
+            out.print(&line);
+            return;
+        }
+        let Some((cvars, (name, text, _))) =
+            G::cvars(self).and_then(|c| Some((c, c.lookup(name)?)))
+        else {
+            if G::DVARS {
+                out.print(&format!("{name} doesn't exist\n"));
+            }
+            return;
+        };
+        if G::DVARS && cvars.domain(name).is_some() {
+            out.print(&format!("{name} is not a string-based dvar\n"));
+        } else {
+            self.core.inserted = vcod_common::text::split_commands(text);
+        }
+    }
+
+    /// `Cmd_Wait_f` (UO 0x805f9a0, CoD2 0x805fc62) holds the rest of the buffer
+    /// for one frame, or for as many as it is told.
+    pub(crate) fn wait(&mut self, args: &[String], _: &mut Redirect) {
+        self.core.console_waits = match args {
+            [_, n] => crate::game::builtins::cvar::atoi(n).max(0) as u32,
+            _ => 1,
+        };
+    }
+}
+
 impl<G: ConnGame> Engine<G> {
     /// [`super::ConsoleGame::cvar_command`] on a dvar, `query` its print.
     pub(crate) fn dvar_line(
@@ -56,84 +196,6 @@ impl<G: ConnGame> Engine<G> {
             }
         }
         true
-    }
-
-    /// `set`, `sets`, `setu` and `seta`, which archives its dvar whatever the
-    /// set did (CoD2 0x8063a3c, CoD4 0x8127c5c).
-    pub(crate) fn set_command(&mut self, args: &[String], out: &mut Redirect) {
-        let Some((name, value)) = crate::cvars::set_args(args) else {
-            out.print(&crate::cvars::dvar_set_usage(&args[0]));
-            return;
-        };
-        self.console_set(name, &value, out);
-        if args[0].eq_ignore_ascii_case("seta") {
-            G::dvars_mut(self).add_flags(name, flag::ARCHIVE);
-        }
-    }
-
-    /// `Dvar_Toggle_f` (CoD2 0x80633b0): with a value list the value after its
-    /// own, the first when its own is last or missing; else
-    /// [`toggle_ends`]. `togglep` prints what the dvar then reads.
-    pub(crate) fn toggle(&mut self, args: &[String], out: &mut Redirect) {
-        let [cmd, name, list @ ..] = args else {
-            let cmd = &args[0];
-            out.print(&format!(
-                "USAGE: {cmd} <variable> <optional value sequence>\n"
-            ));
-            return;
-        };
-        let dvars = G::dvars(self);
-        let Some((name, value, _)) = dvars.lookup(name) else {
-            out.print(&format!("toggle failed: dvar '{name}' not found.\n"));
-            return;
-        };
-        let ends = if list.is_empty() {
-            toggle_ends(dvars, name)
-        } else {
-            None
-        };
-        let list = ends.as_ref().map_or(list, |e| e);
-        if list.is_empty() {
-            out.print(&format!(
-                "'toggle' with no arguments makes no sense for dvar '{name}'\n"
-            ));
-            return;
-        }
-        let at = list.iter().position(|v| v.eq_ignore_ascii_case(value));
-        let next = list[at.map_or(0, |i| (i + 1) % list.len())].clone();
-        let name = name.to_string();
-        self.console_set(&name, &next, out);
-        if cmd.eq_ignore_ascii_case("togglep") {
-            let value = G::cvar(self, &name);
-            out.print(&format!("{name} toggled to {value}\n"));
-        }
-    }
-
-    /// `Dvar_Reset_f` (CoD2 0x8063b1a).
-    pub(crate) fn reset(&mut self, args: &[String], out: &mut Redirect) {
-        let [_, name] = args else {
-            out.print("USAGE: reset <variable>\n");
-            return;
-        };
-        if let Some((name, _, default)) = G::dvars(self).lookup(name) {
-            let (name, default) = (name.to_string(), default.to_string());
-            self.console_set(&name, &default, out);
-        }
-    }
-
-    /// `Dvar_SetFromDvar_f` (CoD2 0x8063a94).
-    pub(crate) fn set_from_dvar(&mut self, args: &[String], out: &mut Redirect) {
-        let [_, dest, source] = args else {
-            out.print("USAGE: setfromdvar <dest_dvar> <source_dvar>\n");
-            return;
-        };
-        match G::dvars(self).lookup(source) {
-            Some((_, value, _)) => {
-                let value = value.to_string();
-                self.console_set(dest, &value, out);
-            }
-            None => out.print(&format!("dvar '{source}' doesn't exist\n")),
-        }
     }
 
     /// `dvar_bool <name> <default>`, `dvar_int` and `dvar_float <name>
@@ -162,29 +224,6 @@ impl<G: ConnGame> Engine<G> {
         G::dvars_mut(self).register_domain(name, default, domain, 0);
     }
 
-    /// `Cmd_Vstr_f` (CoD2 0x80600f6): a string dvar's value ahead of the
-    /// buffer.
-    pub(crate) fn vstr(&mut self, args: &[String], out: &mut Redirect) {
-        let [_, name] = args else {
-            out.print("vstr <variablename> : execute a variable command\n");
-            return;
-        };
-        if let Some(line) = self.core.over_execs(&format!("vstr {name}")) {
-            out.print(&line);
-            return;
-        }
-        let dvars = G::dvars(self);
-        match dvars.lookup(name) {
-            None => out.print(&format!("{name} doesn't exist\n")),
-            Some((name, ..)) if dvars.domain(name).is_some() => {
-                out.print(&format!("{name} is not a string-based dvar\n"));
-            }
-            Some((_, text, _)) => {
-                self.core.inserted = vcod_common::text::split_commands(text);
-            }
-        }
-    }
-
     /// `Cmd_Exec_f` (CoD2 0x806006a, CoD4 0x81121a2): the lines of a config
     /// ([`ConnGame::read_config`]) ahead of the buffer.
     pub(crate) fn exec_file(&mut self, args: &[String], out: &mut Redirect) {
@@ -205,11 +244,6 @@ impl<G: ConnGame> Engine<G> {
             }
             None => out.print(&G::no_config(&name, file)),
         }
-    }
-
-    /// `wait` holds the rest of the buffer a frame.
-    pub(crate) fn wait(&mut self, _: &[String], _: &mut Redirect) {
-        self.core.console_waits = true;
     }
 
     /// `touchFile` marks a file referenced and prints nothing (VERIFIED live:

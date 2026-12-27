@@ -268,7 +268,7 @@ impl Cod2Client {
             let mut laps = vcod_common::laps::Laps::new("cod2 level models");
             self.draw.preload(f.configstrings, weapons, cx.fs, cx.r);
             laps.lap("models");
-            let views = cod2_viewmodel::level_view_models(f.configstrings, weapons, cx.fs);
+            let views = self.view.preload(f.configstrings, weapons, cx.fs);
             cx.r.preload_viewmodel(cx.fs, &views);
             laps.lap("view models");
             let mut images = self.hud.level_images(f.configstrings, weapons, cx.fs);

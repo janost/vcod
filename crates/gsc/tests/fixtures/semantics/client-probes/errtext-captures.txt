@@ -491,6 +491,16 @@ called from:
  wait 0.2;
  *
 ************************************
+## 1.1 47
+******* script runtime error *******
+pair has unmatching types 'undefined' and 'int': (file 'maps\mp\gametypes\probe_errtext.gsc', line 244)
+ level waittillmatch("m", level.unset);
+                                *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
 ## cod2 1
 ******* script runtime error *******
 divide by 0: (file 'maps/mp/gametypes/probe_errtext.gsc', line 228)
@@ -976,6 +986,16 @@ started from:
 negative wait is not allowed: (file 'maps/mp/gametypes/probe_errtext.gsc', line 183)
   wait 0 - 1;
          *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 47
+******* script runtime error *******
+pair 'undefined' and '1' has unmatching types 'undefined' and 'int': (file 'maps/mp/gametypes/probe_errtext.gsc', line 244)
+ level waittillmatch("m", level.unset);
+                                *
 started from:
 (file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
  wait 0.2;

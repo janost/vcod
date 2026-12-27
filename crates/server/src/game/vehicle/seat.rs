@@ -398,15 +398,18 @@ pub fn aimed_vehicle(
 ) -> Option<(EntId, f32)> {
     let fwd = Vec3::from(crate::game::spawn::angle_forward(view));
     let eye = Vec3::from(eye);
-    let wall = host.world.as_ref().map_or(USE_REACH, |w| {
-        let tr = w.collision.point_trace(
-            eye,
-            eye + fwd * USE_REACH,
-            vcod_common::collision::CONTENTS_SOLID,
-            false,
-        );
-        tr.fraction * USE_REACH
-    });
+    let reach_of_wall = |host: &GameHost| {
+        host.world.as_ref().map_or(USE_REACH, |w| {
+            let tr = w.collision.point_trace(
+                eye,
+                eye + fwd * USE_REACH,
+                vcod_common::collision::CONTENTS_SOLID,
+                false,
+            );
+            tr.fraction * USE_REACH
+        })
+    };
+    let mut wall: Option<f32> = None;
     let mut best: Option<(EntId, f32)> = None;
     for id in host.vehicles.in_slot_order() {
         if host.ents.get(id).is_none_or(|e| e.unlinked) {
@@ -416,15 +419,22 @@ pub fn aimed_vehicle(
             continue;
         };
         let info = host.vehicles.info_of(v);
-        let rot = vcod_common::turretpose::angles_quat(v.pose.angles);
         let o = Vec3::from(v.pose.origin);
         let (lo, hi) = (Vec3::from(info.mins), Vec3::from(info.maxs));
+        // Out of the ray's reach however the hull is turned, a unit spare for the rounding.
+        if o.distance(eye) > USE_REACH + lo.abs().max(hi.abs()).length() + 1.0 {
+            continue;
+        }
+        let rot = vcod_common::turretpose::angles_quat(v.pose.angles);
         let local_eye = rot.inverse() * (eye - o);
         let local_dir = rot.inverse() * fwd;
         let Some(t) = ray_box(local_eye, local_dir, lo, hi) else {
             continue;
         };
-        if t > USE_REACH || t > wall + 1.0 || best.is_some_and(|(_, b)| b <= t) {
+        if t > USE_REACH || best.is_some_and(|(_, b)| b <= t) {
+            continue;
+        }
+        if t > *wall.get_or_insert_with(|| reach_of_wall(host)) + 1.0 {
             continue;
         }
         if usable(host, cx, id, slot) {
@@ -832,7 +842,7 @@ mod tests {
                     rubble: Vec::new(),
                     nav_cover: Vec::new(),
                     nav_goals: Vec::new(),
-                    prop_areas: None,
+                    level: None,
                 }))
             };
             host.level_time_ms = 10_000;

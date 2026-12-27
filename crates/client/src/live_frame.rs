@@ -241,6 +241,7 @@ impl App {
             draw: hud::DrawToggles {
                 crosshair: self.shell.cvar_f32("cg_drawCrosshair") as i32 != 0,
                 status: self.shell.cvar_f32("cg_drawStatus") as i32 != 0,
+                alpha: self.shell.cvar_f32("cg_hudAlpha"),
             },
             weapon_select: input.selected(),
             own_client: net
@@ -448,7 +449,7 @@ struct LiveCx<'a> {
     hud: &'a mut Option<hud::Hud>,
     foreign_events: &'a mut HashSet<i32>,
     build_ms: &'a mut f32,
-    viewmodel: &'a mut Arc<[model::Model]>,
+    viewmodel: &'a mut viewmodel::ViewModels,
     look_zoom: &'a mut (f32, bool),
     fx_ms: &'a mut f32,
     quick_chat: &'a crate::quick_chat::QuickChat,
