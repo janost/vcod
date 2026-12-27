@@ -17,7 +17,8 @@ use vcod_gsc::{EntId, Value};
 use super::clip::Cod4Clip;
 use super::combat::{BULLET_PRIORITY, WEAPTYPE_PROJECTILE};
 use super::level::{Cod4Level, PsExt, ps, ring_words, write_ring};
-use super::radius::{self, Blast4, MASK_RADIUS_LOS, NO_CONE, RADIUS_DFLAGS, Victim};
+use super::radius::{self, Blast4, MASK_RADIUS_LOS, NO_CONE, RADIUS_DFLAGS};
+use crate::game::blast_walk::Victim;
 
 /// `ET_GENERAL`, a burst.
 const ET_GENERAL: u32 = 0;

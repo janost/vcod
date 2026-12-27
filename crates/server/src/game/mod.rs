@@ -1,6 +1,7 @@
 //! The game module: the script runtime and the CoD-specific host the VM calls into.
 
 pub mod artillery;
+pub mod blast_walk;
 pub mod bodies;
 pub mod builtins;
 pub mod cod2;

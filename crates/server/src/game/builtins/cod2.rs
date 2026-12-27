@@ -548,11 +548,13 @@ fn get_player_angles(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Val
 /// 0x19947a). Extra arguments are ignored, as on retail.
 fn radius_damage(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "radiusDamage takes an origin, a range, a max damage and a min damage";
-    let origin = vector(args.first(), USAGE)?.to_array();
-    let range = float(args.get(1), USAGE)?;
-    let max = float(args.get(2), USAGE)?;
-    let min = float(args.get(3), USAGE)?;
-    crate::game::cod2_blast::radius_damage(host, cx, glam::Vec3::from(origin), range, max, min);
+    let blast = crate::game::cod2_blast::ScriptBlast2 {
+        at: vector(args.first(), USAGE)?,
+        radius: float(args.get(1), USAGE)?,
+        inner: float(args.get(2), USAGE)?,
+        outer: float(args.get(3), USAGE)?,
+    };
+    crate::game::cod2_blast::radius_damage(host, cx, blast);
     Ok(Value::Undefined)
 }
 

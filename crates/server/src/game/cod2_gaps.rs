@@ -48,6 +48,41 @@ fn radius_damage_reaches_a_cod2_body() {
     assert_no_script_errors(&mut f);
 }
 
+/// `G_RadiusDamage` (0x81022a0) runs each `G_Damage` before it measures the next.
+#[test]
+fn a_blasts_callback_reaches_the_rest_of_its_walk() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.face_off();
+    let at = f.level.players[0].as_ref().unwrap().ps.origin + Vec3::Z * 10.0;
+    f.level
+        .rt
+        .set_level_field_for_test("probe_at", Value::Vector(at.to_array()));
+    f.level.rt.install_for_test(
+        "walk() {\n\
+             level.log = \"\";\n\
+             level.callbackPlayerDamage = ::hit;\n\
+             level.moves = false;\n\
+             radiusDamage(level.probe_at, 1000, 20, 20);\n\
+             level.log = level.log + \"|\";\n\
+             level.moves = true;\n\
+             radiusDamage(level.probe_at, 1000, 20, 20);\n\
+             level.log = level.log + \"|\";\n\
+         }\n\
+         hit(inflictor, attacker, damage, flags, means, weapon, point, dir, loc, offset) {\n\
+             level.log = level.log + self getEntityNumber();\n\
+             if (level.moves)\n\
+                 getEntArray(\"player\", \"classname\")[1] setOrigin(level.probe_at + (0, 0, 5000));\n\
+         }\n",
+    );
+    let ent = f.level.rt.client_entity(0).unwrap();
+    f.level.rt.start_thread_for_test(ent, "walk");
+    f.frame();
+    assert_eq!(f.level.rt.level_field_str("log"), "01|0|");
+    assert_no_script_errors(&mut f);
+}
+
 /// `Scr_BulletTrace` 0x8113818, `Scr_BulletTracePassed` 0x8113a4a, `Scr_SightTracePassed`
 /// 0x8113b0c (cod2-gsc-diff.md 5.2).
 #[test]

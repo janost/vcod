@@ -633,9 +633,6 @@ pub struct Cod4HostState {
     /// controls): 1.7 eases the controls once in a frame, at the first pose, whoever asks
     /// (cod4-combat.md 3.3).
     pub script_poses: Vec<(usize, i32, vcod_common::playerpose::Controllers)>,
-    /// The script's `radiusDamage` walks, innermost last
-    /// (`radius::ScriptBlast4`).
-    pub script_blasts: Vec<radius::ScriptBlast4>,
     pub clip: Option<Arc<vcod_cod4::collision::ClipMap>>,
     /// The process's glibc `rand()`, seeded by `G_InitGame`'s `srand` (0x80b56ee) at each load
     /// (cod4-combat.md 10.9). The scripts' `randomInt` and `randomFloat` draw elsewhere.
@@ -984,7 +981,6 @@ impl Default for Cod4HostState {
             free_next: Vec::new(),
             antilag: HashMap::new(),
             script_poses: Vec::new(),
-            script_blasts: Vec::new(),
             clip: None,
             rand: vcod_common::rng::GlibcRand::new(GAME_SEED),
             fx: HashMap::new(),

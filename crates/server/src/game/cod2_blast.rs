@@ -10,8 +10,9 @@
 use glam::Vec3;
 use vcod_cod2::collision::MASK_BLAST;
 use vcod_cod2::pmove::PlayerState;
-use vcod_gsc::{Cx, EntId, Target, Value};
+use vcod_gsc::{Cx, EntId, Value};
 
+use super::blast_walk::Notifies;
 use super::host::GameHost;
 
 /// The mask of the tenth's capsule trace (`G_TraceCapsule(.., 0x811)`).
@@ -257,165 +258,153 @@ pub fn entity_share(clear: &mut Clear, v: &Victim, at: Vec3) -> f32 {
     }
 }
 
-/// The entities with no client a walk about `at` finds, in the area
-/// tree's order: those with `takedamage`, each with its link.
-pub fn entity_victims(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    at: Vec3,
-    radius: f32,
-) -> Vec<(EntId, Victim)> {
-    use vcod_gsc::Host;
+/// The entities with no client in the box of a blast at `at`, in the area tree's order.
+fn entities_near(host: &GameHost, at: Vec3, radius: f32) -> Vec<EntId> {
     let (lo, hi) = search_box(at, radius);
-    let origin = cx.intern_folded("origin");
-    let ids: Vec<u32> = host.area.entities_in_box(lo.into(), hi.into(), -1);
-    let mut out = Vec::new();
-    for n in ids {
-        let Some(id) = host.ents.handle(n) else {
-            continue;
-        };
-        let Some(e) = host.ents.get(id) else {
-            continue;
-        };
-        let brush = e.brush_model.is_some();
-        if e.client.is_some() || !host.entity_takes_damage(id) {
-            continue;
-        }
-        let Some(link) = host.area.last_link(n) else {
-            continue;
-        };
-        let at = match host.get_field(cx, id, origin) {
-            Value::Vector(v) => Vec3::from(v),
-            _ => (Vec3::from(link.absmin) + Vec3::from(link.absmax)) * 0.5,
-        };
-        out.push((
-            id,
-            Victim {
-                origin: at,
-                absmin: Vec3::from(link.absmin),
-                absmax: Vec3::from(link.absmax),
-                brush,
-                client: None,
-            },
-        ));
-    }
-    out
+    let found = host.area.entities_in_box(lo.into(), hi.into(), -1);
+    let mut ids: Vec<EntId> = (found.into_iter())
+        .filter_map(|n| host.ents.handle(n))
+        .collect();
+    ids.retain(|&id| host.ents.get(id).is_some_and(|e| e.client.is_none()));
+    ids
 }
 
-/// `G_Damage` on every entity with no client a blast at `at` reaches but `ignore`. No `attacker` is
-/// the world. `engine`, a missile's blast outside any builtin, queues the notifies on
-/// `GameHost::engine_notifies` instead of raising them on `cx`.
+/// Entity `id` with its link, `None` without `takedamage`.
+fn entity_victim(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<Victim> {
+    use vcod_gsc::Host;
+    let brush = host.ents.get(id)?.brush_model.is_some();
+    if !host.entity_takes_damage(id) {
+        return None;
+    }
+    let link = host.area.last_link(id.0)?;
+    let (absmin, absmax) = (Vec3::from(link.absmin), Vec3::from(link.absmax));
+    let origin = cx.intern_folded("origin");
+    let origin = match host.get_field(cx, id, origin) {
+        Value::Vector(v) => Vec3::from(v),
+        _ => (absmin + absmax) * 0.5,
+    };
+    Some(Victim {
+        origin,
+        absmin,
+        absmax,
+        brush,
+        client: None,
+    })
+}
+
+/// `G_Damage` on every entity with no client a missile's blast at `at` reaches but `ignore`. No
+/// `attacker` is the world. The notifies go to `GameHost::engine_notifies`: load-time `with_cx`
+/// takes none.
 pub fn damage_entities(
     host: &mut GameHost,
     cx: &mut Cx,
-    at: Vec3,
-    inner: f32,
-    outer: f32,
-    radius: f32,
+    blast: ScriptBlast2,
     attacker: Option<EntId>,
     inflictor: Option<EntId>,
     ignore: Option<EntId>,
     mod_: &str,
-    engine: bool,
 ) {
-    let victims = entity_victims(host, cx, at, radius);
-    for (id, v) in victims {
-        if Some(id) == ignore {
-            continue;
-        }
-        let mut clear = |a, b, probe| passed(host, cx, a, b, probe, Some(id));
-        let Some((damage, dir)) = victim_damage(&mut clear, &v, at, inner, outer, radius) else {
-            continue;
-        };
-        let world = host.ents.world(cx);
-        let attacker = attacker.unwrap_or(world);
-        let hit = crate::game::host::EntityHit {
-            inflictor: inflictor.unwrap_or(attacker),
-            mod_: mod_.to_string(),
-            dir: dir.to_array(),
-            point: at.to_array(),
-        };
-        for (event, args) in host.damage_nonclient(cx, id, damage, attacker, &hit) {
-            if engine {
-                // Load-time `with_cx` takes no notify: the engine queue's.
+    for id in entities_near(host, blast.at, blast.radius) {
+        if Some(id) != ignore {
+            for (event, args) in blast.damage_entity(host, cx, id, attacker, inflictor, mod_) {
                 host.engine_notifies.push((id, event, args));
-            } else {
-                let event = cx.intern_folded(event);
-                cx.notify(Target::Entity(id), event, args);
             }
         }
     }
 }
 
-/// `radiusDamage(origin, range, maxDamage, minDamage)` on CoD2 (Mac 0x19947a; cod2-combat.md 7),
-/// under the level's `setPlayerIgnoreRadiusDamage` flag for the walk only. All victims are measured
-/// before the first callback runs; retail alternates.
-pub fn radius_damage(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    at: Vec3,
-    radius: f32,
-    max_damage: f32,
-    min_damage: f32,
-) {
-    let ignore = host.ignore_radius_damage;
-    host.blast_noises.push((at.to_array(), None));
-    let none_mult = host.cod2().hitloc_none;
-    let bodies: Vec<(usize, BlastBody)> = (host.cod2().clients.iter().enumerate())
-        .filter_map(|(slot, state)| Some((slot, state.body?)))
-        .filter(|&(slot, _)| !ignore && host.clients[slot].vitals.takedamage)
+/// One blast's point and reach.
+#[derive(Clone, Copy)]
+pub struct ScriptBlast2 {
+    pub at: Vec3,
+    pub inner: f32,
+    pub outer: f32,
+    pub radius: f32,
+}
+
+/// `radiusDamage(origin, range, maxDamage, minDamage)` on CoD2 (Mac 0x19947a; cod2-combat.md 7).
+/// The clients walk in slot order ahead of the entities: CoD2's are not in the area tree.
+pub fn radius_damage(host: &mut GameHost, cx: &mut Cx, blast: ScriptBlast2) {
+    use super::blast_walk::{self, Blast, Victim};
+    let clients = 0..host.cod2().clients.len();
+    let entities = entities_near(host, blast.at, blast.radius);
+    let victims = (clients.map(Victim::Client))
+        .chain(entities.into_iter().map(Victim::Entity))
         .collect();
-    let mut clients = Vec::new();
-    for (slot, b) in bodies {
-        let own = host.ents.handle(slot as u32);
-        let mut clear = |a, b, probe| passed(host, cx, a, b, probe, own);
-        if let Some((damage, dir)) =
-            victim_damage(&mut clear, &b.victim(), at, max_damage, min_damage, radius)
-        {
-            let damage = (none_mult * damage as f32) as i32;
-            if damage > 0 {
-                clients.push((slot, damage, dir));
-            }
+    blast_walk::start(host, cx, blast.at.into(), None, victims, Blast::Cod2(blast));
+}
+
+impl ScriptBlast2 {
+    /// The damage callback's arguments for client `slot`, `None` when the blast misses him: his
+    /// body as the last think, end frame or `setOrigin` left it.
+    pub fn client(
+        &self,
+        host: &mut GameHost,
+        cx: &mut Cx,
+        slot: usize,
+        id: EntId,
+    ) -> Option<Vec<Value>> {
+        let body = host.cod2().clients[slot].body?;
+        let mut clear = |a, b, probe| passed(host, cx, a, b, probe, Some(id));
+        let (damage, dir) = victim_damage(
+            &mut clear,
+            &body.victim(),
+            self.at,
+            self.inner,
+            self.outer,
+            self.radius,
+        )?;
+        let damage = (host.cod2().hitloc_none * damage as f32) as i32;
+        if damage <= 0 {
+            return None;
         }
-    }
-    let world = host.ents.world(cx);
-    let (mod_, none) = (cx.intern_exact("MOD_EXPLOSIVE"), cx.intern_exact("none"));
-    let callback = cx.func_ref(
-        crate::game::script::CALLBACK_SETUP,
-        "CodeCallback_PlayerDamage",
-    );
-    host.cod2_mut().callback = Default::default();
-    for (slot, damage, dir) in clients {
-        let Some(victim) = host.ents.handle(slot as u32) else {
-            continue;
-        };
-        let args = vec![
+        host.cod2_mut().callback = Default::default();
+        let (mod_, none) = (cx.intern_exact("MOD_EXPLOSIVE"), cx.intern_exact("none"));
+        Some(vec![
             Value::Undefined,
-            Value::Entity(world),
+            Value::Entity(host.ents.world(cx)),
             Value::Int(damage),
             Value::Int(super::cod2_combat::DFLAG_RADIUS),
             Value::String(mod_),
             Value::String(none),
-            Value::Vector(at.to_array()),
+            Value::Vector(self.at.to_array()),
             Value::Vector(dir.to_array()),
             Value::String(none),
-        ];
-        let args = host.callback_args("CodeCallback_PlayerDamage", args);
-        cx.spawn(callback, Some(Target::Entity(victim)), args);
+        ])
     }
-    damage_entities(
-        host,
-        cx,
-        at,
-        max_damage,
-        min_damage,
-        radius,
-        None,
-        None,
-        None,
-        "MOD_EXPLOSIVE",
-        false,
-    );
+
+    /// An entity's turn.
+    pub fn entity(&self, host: &mut GameHost, cx: &mut Cx, id: EntId) -> Notifies {
+        self.damage_entity(host, cx, id, None, None, "MOD_EXPLOSIVE")
+    }
+
+    /// What entity `id` takes, and the notifies its `G_Damage` raises.
+    fn damage_entity(
+        &self,
+        host: &mut GameHost,
+        cx: &mut Cx,
+        id: EntId,
+        attacker: Option<EntId>,
+        inflictor: Option<EntId>,
+        mod_: &str,
+    ) -> Notifies {
+        let Some(v) = entity_victim(host, cx, id) else {
+            return Vec::new();
+        };
+        let mut clear = |a, b, probe| passed(host, cx, a, b, probe, Some(id));
+        let reached = victim_damage(&mut clear, &v, self.at, self.inner, self.outer, self.radius);
+        let Some((damage, dir)) = reached else {
+            return Vec::new();
+        };
+        let attacker = attacker.unwrap_or_else(|| host.ents.world(cx));
+        let hit = crate::game::host::EntityHit {
+            inflictor: inflictor.unwrap_or(attacker),
+            mod_: mod_.to_string(),
+            dir: dir.to_array(),
+            point: self.at.to_array(),
+        };
+        host.damage_nonclient(cx, id, damage, attacker, &hit)
+    }
 }
 
 impl super::cod2::Cod2Level {

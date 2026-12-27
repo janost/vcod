@@ -2,6 +2,7 @@
 //! real collision trace.
 
 use super::args::{float, int};
+use crate::game::blast_walk::{self, Blast, Notifies, Victim};
 use crate::game::builtins::client::client_receiver;
 use crate::game::combat::{DFLAG_NO_KNOCKBACK, DFLAG_RADIUS};
 use crate::game::host::{GameHost, SimOp};
@@ -10,7 +11,7 @@ use crate::game::slot::ClientSlot;
 use crate::game::temp_entity::{Scope, TempEntity};
 use glam::Vec3;
 use vcod_common::net::protocol::ENTITYNUM_WORLD;
-use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Target, Value};
+use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Value};
 
 use super::{Builtin, Recv, Ret};
 
@@ -391,7 +392,7 @@ fn notify_death(cx: &mut Cx, victim: Recv, attacker: Value) {
 }
 
 /// `radiusDamage(origin, range, maxDamage, minDamage)` (0x5eef4; combat doc 14). The walk takes one
-/// victim at a time: its damage callback is a `spawn_then` whose return ([`blast_step`]) measures
+/// victim at a time: its damage callback is a `spawn_then` whose return ([`blast_walk::step`]) measures
 /// the next, and the walk ends before the caller's next line.
 pub fn radius_damage(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     // Retail reads its arguments by index, so extra ones are ignored.
@@ -420,81 +421,56 @@ pub fn radius_damage(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Valu
         _ => None,
     };
     let (attacker, inflictor) = (entity(args.get(4)), entity(args.get(5)));
-    let candidates = blast_candidates(host, cx, &blast);
-    let by = attacker.and_then(|e| ClientSlot::of_entity(&host.ents, e));
-    host.blast_noises.push((*origin, by.map(ClientSlot::index)));
-    host.radius_ignore_active = host.ignore_radius_damage;
-    host.blasts.push(ScriptBlast {
+    let victims = blast_victims(host, cx, &blast);
+    let blast = ScriptBlast {
         blast,
-        candidates,
         attacker,
         inflictor,
-    });
-    blast_step(host, cx);
+    };
+    blast_walk::start(host, cx, *origin, attacker, victims, Blast::Cod1(blast));
     Ok(Value::Undefined)
 }
 
 /// `trap_EntitiesInBox` over the blast's box, in the area tree's order
 /// (combat doc 14.7), kept to what the walk can damage: the clients, the
 /// turrets and the `func_static`s with `takedamage`.
-fn blast_candidates(
+fn blast_victims(
     host: &mut GameHost,
     cx: &mut Cx,
     blast: &crate::game::combat::Blast,
-) -> Vec<EntId> {
+) -> Vec<Victim> {
     let (mins, maxs) = blast.search_box();
-    let mut found: Vec<EntId> = host
-        .area
-        .entities_in_box(mins, maxs, -1)
-        .into_iter()
-        .filter_map(|n| host.ents.handle(n))
-        .collect();
-    found.retain(|&id| {
-        host.ents.get(id).is_some_and(|e| e.client.is_some()) || host.blast_entity(cx, id).is_some()
-    });
-    found
+    let found = host.area.entities_in_box(mins, maxs, -1);
+    let victim = |n| {
+        let id = host.ents.handle(n)?;
+        if let Some(slot) = ClientSlot::of_entity(&host.ents, id) {
+            return Some(Victim::Client(slot.index()));
+        }
+        host.blast_entity(cx, id).map(|_| Victim::Entity(id))
+    };
+    found.into_iter().filter_map(victim).collect()
 }
 
-/// One `radiusDamage` walk: the blast and the candidates whose turn has not
-/// come yet, in walk order.
+/// CoD1's and UO's `radiusDamage`.
 pub struct ScriptBlast {
     blast: crate::game::combat::Blast,
-    candidates: Vec<EntId>,
     /// UO's attacker and inflictor arguments; the world and NULL without.
     attacker: Option<EntId>,
     inflictor: Option<EntId>,
 }
 
-/// The `spawn_then` token of a blast victim's damage callback. Every other
-/// token is a slot (`GameHost::spawn_returned`).
-pub const BLAST_TOKEN: u32 = u32::MAX;
-
-/// The innermost walk's next turns, up to the first victim the blast
-/// reaches, whose damage callback is queued to run before the walk goes on;
-/// or, with no candidate left, the walk's end.
-pub fn blast_step(host: &mut GameHost, cx: &mut Cx) {
-    let origin_field = cx.intern_folded("origin");
-    loop {
-        let Some(walk) = host.blasts.last_mut() else {
-            return;
-        };
-        if walk.candidates.is_empty() {
-            host.blasts.pop();
-            host.radius_ignore_active = false;
-            return;
-        }
-        let id = walk.candidates.remove(0);
-        let Some(slot) = ClientSlot::of_entity(&host.ents, id).map(ClientSlot::index) else {
-            if host.ents.get(id).is_some() {
-                blast_entity(host, cx, id);
-            }
-            continue;
-        };
-        if !host.clients[slot].vitals.takedamage || host.radius_ignore_active {
-            continue;
-        }
+impl ScriptBlast {
+    /// The damage callback's arguments for client `slot`, `None` when the blast misses him.
+    pub fn client(
+        &self,
+        host: &mut GameHost,
+        cx: &mut Cx,
+        slot: usize,
+        id: EntId,
+    ) -> Option<Vec<Value>> {
+        let origin_field = cx.intern_folded("origin");
         let Value::Vector(stands) = host.get_field(cx, id, origin_field) else {
-            continue;
+            return None;
         };
         let origin = Vec3::from(stands);
         let (mins, maxs) = host.client_box(slot);
@@ -518,31 +494,22 @@ pub fn blast_step(host: &mut GameHost, cx: &mut Cx) {
             &mut host.dobj_posed,
             vcod_common::patch::Arith::for_protocol(host.defs.proto),
         );
-        let walk = host.blasts.last().expect("the walk this turn came from");
-        let Some(hit) = walk.blast.hit(
+        let hit = self.blast.hit(
             &victim,
             world.as_deref().map(|w| &w.collision),
             &models,
             &bodies,
             bones.as_mut(),
-        ) else {
-            continue;
-        };
+        )?;
         // A rider takes a tenth; with no inflictor even a tank's driver does.
-        let inflictor = host.blasts.last().and_then(|w| w.inflictor);
-        let Some(damage) = host
-            .vehicles
-            .occupant_damage(slot, inflictor, hit.damage, DFLAG_RADIUS)
-        else {
-            continue;
-        };
+        let damage =
+            host.vehicles
+                .occupant_damage(slot, self.inflictor, hit.damage, DFLAG_RADIUS)?;
         let (mod_, none) = (cx.intern_exact("MOD_EXPLOSIVE"), cx.intern_exact("none"));
         // No inflictor, and the world as the attacker, unless UO's call named them (combat doc
         // 14.2). The weapon is the inflictor's, else the attacker's (`G_DamageClient` 0x4fd4b).
         let world_ent = host.ents.world(cx);
-        let walk = host.blasts.last().expect("the walk this turn came from");
-        let (attacker, inflictor) = (walk.attacker, walk.inflictor);
-        let weapon = match inflictor.or(attacker) {
+        let weapon = match self.inflictor.or(self.attacker) {
             Some(e) => {
                 let w = crate::game::vehicle::inflictor_weapon(host, Some(e));
                 let w = host.weapon_name(w).unwrap_or_else(|| "none".into());
@@ -550,9 +517,9 @@ pub fn blast_step(host: &mut GameHost, cx: &mut Cx) {
             }
             None => none,
         };
-        let args = vec![
-            inflictor.map_or(Value::Undefined, Value::Entity),
-            Value::Entity(attacker.unwrap_or(world_ent)),
+        Some(vec![
+            self.inflictor.map_or(Value::Undefined, Value::Entity),
+            Value::Entity(self.attacker.unwrap_or(world_ent)),
             Value::Int(damage),
             Value::Int(DFLAG_RADIUS),
             Value::String(mod_),
@@ -560,11 +527,40 @@ pub fn blast_step(host: &mut GameHost, cx: &mut Cx) {
             Value::Vector(hit.point),
             Value::Vector(hit.dir),
             Value::String(none),
-        ];
-        let callback = cx.func_ref(CALLBACK_SETUP, "CodeCallback_PlayerDamage");
-        let args = host.callback_args("CodeCallback_PlayerDamage", args);
-        cx.spawn_then(callback, Some(Target::Entity(id)), args, BLAST_TOKEN);
-        return;
+        ])
+    }
+
+    /// A turret's or a `func_static`'s turn. The notifies wake their waiters after the builtin
+    /// returns (combat doc 14.6).
+    pub fn entity(&self, host: &mut GameHost, cx: &mut Cx, id: EntId) -> Notifies {
+        let live = host.ents.get(id).is_some();
+        let Some(victim) = live.then(|| host.blast_entity(cx, id)).flatten() else {
+            return Vec::new();
+        };
+        let bodies = blast_bodies(host, cx);
+        let world = host.world.clone();
+        let models = host.blast_models(cx, id);
+        let (fs, anims) = (host.fs.clone(), host.anims.clone());
+        let mut bones = crate::game::combat::BoneTraceCtx::of(
+            fs.as_deref(),
+            anims.as_deref(),
+            &mut host.hit_rigs,
+            host.dobj_time_ms,
+            &mut host.dobj_posed,
+            vcod_common::patch::Arith::for_protocol(host.defs.proto),
+        );
+        let Some(damage) = self.blast.entity_damage(
+            &victim,
+            world.as_deref().map(|w| &w.collision),
+            &models,
+            &bodies,
+            bones.as_mut(),
+        ) else {
+            return Vec::new();
+        };
+        let attacker = self.attacker.unwrap_or_else(|| host.ents.world(cx));
+        let hit = victim.hit(&self.blast, attacker);
+        host.damage_nonclient(cx, id, damage, attacker, &hit)
     }
 }
 
@@ -599,42 +595,6 @@ fn blast_bodies(host: &mut GameHost, cx: &mut Cx) -> Vec<crate::game::combat::Hi
         bodies.push(body);
     }
     bodies
-}
-
-/// A turret's or a `func_static`'s turn: no callback to wait for, so the walk goes straight on. The
-/// notifies wake their waiters after the builtin returns (combat doc 14.6).
-fn blast_entity(host: &mut GameHost, cx: &mut Cx, id: EntId) {
-    let Some(victim) = host.blast_entity(cx, id) else {
-        return;
-    };
-    let bodies = blast_bodies(host, cx);
-    let world = host.world.clone();
-    let models = host.blast_models(cx, id);
-    let (fs, anims) = (host.fs.clone(), host.anims.clone());
-    let mut bones = crate::game::combat::BoneTraceCtx::of(
-        fs.as_deref(),
-        anims.as_deref(),
-        &mut host.hit_rigs,
-        host.dobj_time_ms,
-        &mut host.dobj_posed,
-        vcod_common::patch::Arith::for_protocol(host.defs.proto),
-    );
-    let walk = host.blasts.last().expect("the walk this turn came from");
-    let Some(damage) = walk.blast.entity_damage(
-        &victim,
-        world.as_deref().map(|w| &w.collision),
-        &models,
-        &bodies,
-        bones.as_mut(),
-    ) else {
-        return;
-    };
-    let attacker = walk.attacker.unwrap_or_else(|| host.ents.world(cx));
-    let hit = victim.hit(&walk.blast, attacker);
-    for (event, args) in host.damage_nonclient(cx, id, damage, attacker, &hit) {
-        let event = cx.intern_folded(event);
-        cx.notify(Target::Entity(id), event, args);
-    }
 }
 
 /// `setPlayerIgnoreRadiusDamage(bool)` (`functions[73]`, `.so` 0x5ef6c): one

@@ -1380,11 +1380,14 @@ nothing from the builtin's blast at the rocket's point either
 builtin had before killed it. An entity victim's probes pass the entity
 itself. INFERRED. The builtin
 (`builtins::cod2::radius_damage`) walks the playing clients (their body as
-the last think or end frame left it) in slot order, then the entities
-with `takedamage` in the area tree's order. It starts each client's
-damage callback after all are measured; retail measures each after the
-last one's callback ran (open). The missiles' blast takes the entities
-too. Tests `radius_damage_reaches_a_cod2_body` (`game::cod2_gaps`) and
+the last think, end frame or `setOrigin` left it) in slot order, then the
+entities with `takedamage` in the area tree's order. Each is measured on his
+turn, after the last one's damage callback ran to its first `wait`, as
+retail's one loop does (0x81022a0; `game::blast_walk`, the three games'
+walk). Retail's loop takes the clients in the tree's order too, among the
+entities; vcod files no CoD2 client in the tree (open). The missiles' blast
+takes the entities too. Tests `radius_damage_reaches_a_cod2_body` and
+`a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`) and
 `cod2_blast`'s.
 
 vcod's missiles are its own (`game::cod2_combat::Missile`), not 1.1's
@@ -1430,8 +1433,8 @@ Open:
   `pmove/weapon.rs`);
 - the corpse's startsolid re-trace (6.2);
 - the no-slot touch, the contents clear (6.3);
-- `radiusDamage`'s callback order (7). Its `CanDamage` probes past the
-  static models and script models closed in 372324ec3 (7, `cod2_blast::passed`);
+- the clients' place in `radiusDamage`'s walk, which is the area tree's
+  order (7);
 - the look-at trace's smoke test (9.2);
 - the aim block's leftovers (9.6).
 
