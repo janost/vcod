@@ -383,6 +383,7 @@ impl Renderer {
         shaders: impl IntoIterator<Item = &'a str>,
     ) {
         for name in shaders {
+            self.level.prewarmed.sprites.insert(name.to_string());
             let sh = fx_material(&self.shader_lib, name);
             for (image, scripted) in fx_stage_images(sh, name) {
                 if !self.fx.textures.contains_key(image) {
@@ -391,6 +392,18 @@ impl Renderer {
                 }
             }
         }
+    }
+
+    /// What the level built ahead, for the renderer that takes this one's place.
+    pub fn take_prewarmed(&mut self) -> Prewarmed {
+        std::mem::take(&mut self.level.prewarmed)
+    }
+
+    /// [`Self::prewarm_marks`] and [`Self::prewarm_fx`] of what another
+    /// renderer built.
+    pub fn prewarm_as(&mut self, fs: &Pk3Fs, old: &Prewarmed) {
+        self.prewarm_marks(fs, old.marks.iter().map(String::as_str));
+        self.prewarm_fx(fs, old.sprites.iter().map(String::as_str));
     }
 
     /// Images the fx pass holds, loaded or not found.

@@ -344,6 +344,28 @@ mod tests {
         }
     }
 
+    /// What a `vid_restart` with other antialiasing or a lost GPU builds.
+    #[test]
+    fn a_renderer_in_an_others_place_holds_its_levels_effects() {
+        let fs = fs_with(0xe0);
+        let Some((mut old, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        old.prewarm_marks(&fs, [IMAGE]);
+        old.prewarm_fx(&fs, [IMAGE]);
+        let mut held = || {
+            let (mut new, _) = Renderer::headless_sized(&fs, false, 1, (64, 64)).unwrap();
+            new.prewarm_as(&fs, &old.take_prewarmed());
+            let held = (new.mark_shaders(), new.fx_images());
+            old = new;
+            held
+        };
+        assert_eq!(held(), (1, 1));
+        assert_eq!(held(), (1, 1), "the third renderer");
+        old.unload_world();
+        assert_eq!(old.take_prewarmed().sprites.len(), 0, "the level is gone");
+    }
+
     #[test]
     fn an_unloaded_level_takes_its_hud_and_fx_images_along() {
         let empty = vcod_common::pk3::Pk3Fs::empty();

@@ -843,6 +843,9 @@ impl Renderer {
     /// pipelines): a surface's first impact mark then binds only its
     /// lightmap (cod4-map-sweep.md 5).
     pub fn prewarm_marks<'a>(&mut self, fs: &Pk3Fs, shaders: impl IntoIterator<Item = &'a str>) {
+        let shaders: Vec<&str> = shaders.into_iter().collect();
+        let built = &mut self.level.prewarmed.marks;
+        built.extend(shaders.iter().map(|s| s.to_string()));
         let ctx = MarkCtx {
             device: &self.device,
             queue: &self.queue,

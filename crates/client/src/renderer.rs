@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use vcod_common::asset_source::{AssetSource, RawFile};
@@ -346,6 +346,13 @@ enum Target {
     Offscreen(wgpu::Texture),
 }
 
+/// The effects' shaders a level's load built ahead of their first play.
+#[derive(Default)]
+pub struct Prewarmed {
+    marks: BTreeSet<String>,
+    sprites: BTreeSet<String>,
+}
+
 /// What the loaded map brought and its last frame set, which goes whole
 /// with the map ([`Renderer::unload_world`]).
 #[derive(Default)]
@@ -369,6 +376,7 @@ struct LevelState {
     /// This frame's lights as the dlight pass reads them, for the marks.
     frame_dlights: Vec<dlight::Dlight>,
     vis_counts: VisCounts,
+    prewarmed: Prewarmed,
 }
 
 pub struct Renderer {
