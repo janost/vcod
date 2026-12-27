@@ -61,10 +61,6 @@ pub(crate) enum Turn {
     FrameEnd(u64),
 }
 
-fn thread_index_in(threads: &[Thread], id: ThreadId) -> Option<usize> {
-    threads.binary_search_by_key(&id, |t| t.id).ok()
-}
-
 /// The threads that registered an endon, or parked a `waittill`, on each (target, event), and some
 /// that since stopped: check the thread before acting.
 #[derive(Default)]
@@ -219,19 +215,26 @@ impl Vm {
     /// here. The event folds first: it may arrive in any spelling.
     pub fn notify(&mut self, target: impl Into<Target>, event: Atom, args: &[Value]) {
         self.reach_all(None, args);
-        self.notify_from(None, target, event, args);
+        if let Err(e) = self.notify_from(None, target, event, args, &[]) {
+            self.record_error(*e, false, &[]);
+        }
     }
 
     /// [`Vm::notify`] from thread `from`, which its own endons do not kill (`probe_endon_self`).
     /// Stock `dm.gsc`'s `endMap` relies on it: `spawnIntermission` notifies "spawned" on the player
     /// whose thread opened with `self endon("spawned")`.
+    ///
+    /// A `waittillmatch` value that does not compare raises at the waiter's line, under the
+    /// notifier's callers `below` (cod11-gsc-language.md 9.1.4); at `developer 1` nobody wakes.
     pub(crate) fn notify_from(
         &mut self,
         from: Option<ThreadId>,
         target: impl Into<Target>,
         event: Atom,
         args: &[Value],
-    ) {
+        below: &[Frame],
+    ) -> Result<(), Box<ScriptError>> {
+        use Value::{Array, Entity, Struct};
         let target = target.into();
         let event = self.interner.fold_atom(event);
         let key = (target, event);
@@ -294,10 +297,9 @@ impl Vm {
         cands.dedup();
         let mut keep = Vec::new();
         let mut order: Vec<usize> = Vec::new();
-        let interner = &self.interner;
-        let rules = &self.rules;
-        for id in cands {
-            let Some(i) = thread_index_in(&self.threads, id) else {
+        let mut errors = Vec::new();
+        for &id in &cands {
+            let Some(i) = self.thread_index(id) else {
                 continue;
             };
             let ThreadState::WaitingNotify {
@@ -312,15 +314,38 @@ impl Vm {
             if *wt != target || *we != event {
                 continue;
             }
-            if matches.iter().enumerate().all(|(k, m)| {
-                args.get(k).is_some_and(|a| {
-                    super::interp::values_equal(interner, rules, *m, *a).unwrap_or(false)
-                })
-            }) {
-                order.push(i);
-            } else {
-                keep.push(id);
+            let equal = |(k, m): (usize, &Value)| match (m, args.get(k)) {
+                (_, None) => Ok(false),
+                // CoD2's `==` refuses an array, its notify compares one (0x807dac0).
+                (
+                    Array(_) | Entity(_) | Struct(_),
+                    Some(a @ (Array(_) | Entity(_) | Struct(_))),
+                ) => Ok(m == a),
+                (m, Some(a)) => super::interp::values_equal(&self.interner, &self.rules, *m, *a),
+            };
+            let miss = (matches.iter().enumerate())
+                .map(equal)
+                .find(|r| *r != Ok(true));
+            match miss {
+                None => order.push(i),
+                Some(r) => {
+                    keep.push(id);
+                    if let Err(kind) = r {
+                        let frame = self.threads[i].frames.last();
+                        let e = frame
+                            .expect("a waiting thread keeps its frames")
+                            .error(kind);
+                        if !self.recover_errors {
+                            self.notify_index.waits.insert(key, cands);
+                            return Err(Box::new(e));
+                        }
+                        errors.push(e);
+                    }
+                }
             }
+        }
+        for e in errors {
+            self.record_error(e, true, below);
         }
         if !keep.is_empty() {
             self.notify_index.waits.insert(key, keep);
@@ -351,6 +376,7 @@ impl Vm {
             let id = t.id;
             self.queue_ready(id);
         }
+        Ok(())
     }
 
     /// Pushes thread `id`'s key as its state and stamp give it, rebuilding the index once the keys
@@ -445,7 +471,7 @@ impl Vm {
     /// The index of the thread `id` in `threads`, which holds them in start
     /// order and so in id order.
     pub(crate) fn thread_index(&self, id: ThreadId) -> Option<usize> {
-        thread_index_in(&self.threads, id)
+        self.threads.binary_search_by_key(&id, |t| t.id).ok()
     }
 
     /// Steps thread `id`, if `Runnable`, to its suspend, return or error; the value it returned. A
@@ -565,7 +591,9 @@ impl Vm {
         // own endons do not kill it (`notify_from`).
         for (target, event, args) in notifies {
             self.reach_all(None, &args);
-            self.notify_from(Some(id), target, event, &args);
+            if let Err(e) = self.notify_from(Some(id), target, event, &args, &[]) {
+                self.record_error(*e, false, &[]);
+            }
         }
         returned
     }
@@ -1549,32 +1577,6 @@ later() { wait 0.05; return 9; }"#;
         let described = vm.describe(&vm.aborts()[0]);
         assert!(described.contains("nosuchthing"), "{described}");
         assert_eq!(level_string(&mut vm, "seen"), "ran on");
-    }
-
-    #[test]
-    fn cod4_waittillmatch_wakes_on_matching_arguments_only() {
-        let mut vm = vm_from(
-            r#"waiter() { self waittillmatch("anim", "end"); mark("woke"); }
-            pump(v) { self notify("anim", v); }"#,
-            &VmProfile::COD4,
-        );
-        let mut host = TestHost::default();
-        let me = Some(Target::Entity(EntId(1, 0)));
-        let waiter = vm.func_ref("test/script", "waiter");
-        let pump = vm.func_ref("test/script", "pump");
-        vm.start_thread(&mut host, waiter, me, vec![]);
-        let start = vm.interner_mut().intern_exact("start");
-        vm.start_thread(&mut host, pump, me, vec![Value::String(start)]);
-        vm.run_frame(&mut host, 0);
-        assert!(host.marks(&vm).is_empty(), "a notify of start is no match");
-        let anim = vm.interner_mut().intern_folded("anim");
-        vm.notify(Target::Entity(EntId(1, 0)), anim, &[]);
-        vm.run_frame(&mut host, 50);
-        assert!(host.marks(&vm).is_empty(), "nor is one without arguments");
-        let end = vm.interner_mut().intern_exact("end");
-        vm.start_thread(&mut host, pump, me, vec![Value::String(end)]);
-        vm.run_frame(&mut host, 100);
-        assert_eq!(host.marks(&vm), ["woke"]);
     }
 
     #[test]

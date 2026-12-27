@@ -181,7 +181,7 @@ run()
 		break;
 	case 46:
 		wait 0 - 1;
-		break;
+		break; case 47: thread matched(); level notify("m", 1); break;
 	}
 	logPrint("PROBE errtext_done\n");
 }
@@ -238,3 +238,8 @@ Callback_PlayerConnect() {}
 Callback_PlayerDisconnect() {}
 Callback_PlayerDamage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc) {}
 Callback_PlayerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc) {}
+
+matched()
+{
+	level waittillmatch("m", level.unset);
+}

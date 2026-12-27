@@ -81,6 +81,8 @@ enum Exit {
     Step(Step),
     /// The op at the frame's `ip - 1` failed.
     Err(ErrorKind),
+    /// It failed at another frame's place. Boxed: the op loop pays for a large variant.
+    ErrAt(Box<ScriptError>),
 }
 
 /// What a builtin queued through `Cx::spawn`, run when it returns; a field hook may queue nothing.
@@ -828,6 +830,7 @@ impl Vm {
                     let f = frames.last().expect("an error leaves its frame on top");
                     return Err(f.error(kind));
                 }
+                Exit::ErrAt(e) => return Err(*e),
             }
         }
     }
@@ -1622,7 +1625,9 @@ impl Vm {
                     // A thread this step spawns after the notify neither dies by it nor wakes to it
                     // (`probe_endon_late`). A waiter only turns runnable; nothing runs here.
                     let args = &stack[base..base + argc as usize];
-                    self.notify_from(thread_id, target, event, args);
+                    if let Err(e) = self.notify_from(thread_id, target, event, args, below) {
+                        break Exit::ErrAt(e);
+                    }
                 }
                 // Fused runs (`bytecode::fuse`): the fast path only when the whole run fits the
                 // budget and cannot fail; else the first op alone, the rest from `at + 1`.
