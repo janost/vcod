@@ -1025,7 +1025,7 @@ impl Cod2Server {
                         return false;
                     }
                     let key = self.move_key(slot, m.message_ack, m.reliable_ack);
-                    let mut from = self.move_base(slot);
+                    let mut from = UserCmd2::default();
                     for _ in 0..count {
                         from = read_delta_usercmd(&mut r, key, &from);
                     }
@@ -1049,13 +1049,11 @@ impl Cod2Server {
     /// The cmd a move's first one is a delta from, off the playerstate.
     fn move_base(&self, slot: usize) -> UserCmd2 {
         let c = self.core.clients[slot].as_ref().unwrap();
-        let base = match self.game.level.as_ref() {
-            Some(level) => level
-                .wire_playerstate(slot, 0)
-                .unwrap_or_else(|| spectator_wire(&c.extra.ps, slot)),
-            None => spectator_wire(&c.extra.ps, slot),
-        };
-        default_usercmd(&base)
+        let level = self.game.level.as_ref();
+        match level.and_then(|l| l.cmd_source(slot)) {
+            Some(source) => source.usercmd(),
+            None => default_usercmd(&spectator_wire(&c.extra.ps, slot)),
+        }
     }
 
     /// One `clc_clientCommand`. False when the client was dropped.
