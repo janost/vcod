@@ -705,8 +705,8 @@ otherwise.
 - A blast, the touch pass, the use key and `positionWouldTelefrag` walk
   `crate::area::AreaTree`, retail's entity area tree. Victim and touch order
   is link history, not entity order, and an entity no link put in the tree is
-  invisible to all four. A client links through `GameHost::link_client`,
-  everything else through `GameHost::link_entity`. An `origin` write on a
+  invisible to all four. A client links through `GameHost::link_client`
+  (CoD2's through `Cod2Level::link_body`, cod2-combat.md 7.1), everything else through `GameHost::link_entity`. An `origin` write on a
   non-client relinks it. A player `setOrigin`, spawn, death or turret release
   (`TeleportPlayer`) is an unlink then a link (combat doc 14.7).
 - `positionWouldTelefrag` skips a client by `HostClient::pm_type`, which the

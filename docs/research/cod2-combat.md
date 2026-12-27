@@ -1384,20 +1384,51 @@ nothing from the builtin's blast at the rocket's point either
 (`radius_damage_stops_on_a_static_model`), where the world-only probes the
 builtin had before killed it. An entity victim's probes pass the entity
 itself. INFERRED. The builtin
-(`builtins::cod2::radius_damage`) walks the playing clients (their body as
-the last think, end frame or `setOrigin` left it) in slot order, then the
-entities with `takedamage` in the area tree's order. Each is measured on his
-turn, after the last one's damage callback ran to its first `wait`, as
-retail's one loop does (0x81022a0; `game::blast_walk`, the three games'
-walk). Retail's loop takes the clients in the tree's order too, among the
-entities; vcod files no CoD2 client in the tree (open). The missiles' blast
-takes the entities too. Tests `radius_damage_reaches_a_cod2_body` and
+(`builtins::cod2::radius_damage`) and the missiles' blast walk the clients
+(their body as the last think, end frame or `setOrigin` left it) and the
+entities with `takedamage` in the area tree's order (7.1,
+`cod2_blast::victims_near`). The builtin measures each on his turn, after the
+last one's damage callback ran to its first `wait`, as retail's one loop does
+(0x81022a0; `game::blast_walk`, the three games' walk). Tests `radius_damage_reaches_a_cod2_body` and
 `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`) and
 `cod2_blast`'s.
 
 vcod's missiles are its own (`game::cod2_combat::Missile`), not 1.1's
 `Missiles`. A grenade's and a rocket's clip mask is the blast mask with
 bodies, 0x2802891 (2.6). The missile's entity goes out `SVF_BROADCAST`.
+
+### 7.1 Where the clients stand in the area tree
+
+VERIFIED (lnxded, the decompile): `G_RadiusDamage` (0x81022a0) and
+`GScr_positionWouldTelefrag` (0x811322c) read `CM_AreaEntities` (0x805e986),
+the first under every contents bit, the second under 0x2000000 over the
+standing box at the asked origin, where it answers 1 for a client whose
+`pm_type` is below 6. The walk (0x805e76e) takes a node's own list, then the
+child above its plane, then the one below, as 1.1's does (cod11-combat.md
+14.7).
+
+VERIFIED (the calls), who links a client:
+
+| Function | Address | What |
+|---|---|---|
+| `ClientThink_real` | 0x80f5d2e | `SV_LinkEntity` after `Pmove` and `ClientEvents`, before the triggers, at the origin truncated by `BG_PlayerStateToEntityState` (`fistp` under 0xc00, 0x80dfd2b) with pmove's box |
+| `SpectatorThink` | 0x80f4eb2 | unlinks |
+| `ClientSpawn` | 0x80f910e | unlinks, then its own `ClientThink_real` links |
+| `ClientEndFrame` | 0x80f7516 | `G_SetClientContents` (0x80f5682) writes `r.contents` with no link: 0x2000000, or 0 dead or under `noclip` and `ufo` |
+| `player_die` | 0x810175a | contents 0x4000000, unlink, `maxs[2]` 30, link |
+| `setOrigin`, `TeleportPlayer` | 0x80fa838, 0x810a708 | unlink, then link at the new origin a unit up |
+| the gunner's placement | 0x810aa50 | links |
+| `G_AntiLagRewindClientPos`, `G_AntiLag_RestoreClientPos` | 0x811fc76, 0x811fdec | unlink and link each rewound client, in slot order |
+
+INFERRED, off the prepending lists: a shot that rewinds puts every client it
+moved at the head of his node's list, twice, so the highest slot of a node is
+met first by the next blast.
+
+vcod: `Cod2Level::link_body`, and `GameHost::link_client`, `die` and
+`set_player_origin`, which the games share. A player `linkTo`ed is not linked
+again each frame as `G_RunClient` (0x80f66c8) does: he stands still, and a
+relink in place moves nothing. Tests `a_spot_a_player_moved_to_would_telefrag`
+and `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`).
 
 ## 8. What vcod does and does not
 
@@ -1438,8 +1469,6 @@ Open:
   `pmove/weapon.rs`);
 - the corpse's startsolid re-trace (6.2);
 - the no-slot touch, the contents clear (6.3);
-- the clients' place in `radiusDamage`'s walk, which is the area tree's
-  order (7);
 - the look-at trace's smoke test (9.2);
 - the aim block's leftovers (9.6).
 

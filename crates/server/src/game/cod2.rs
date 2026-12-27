@@ -1030,7 +1030,9 @@ impl Cod2Level {
         let eye = [origin[0], origin[1], origin[2] + ps.view_height_current];
         let aim = [ps.view_angles[0], ps.view_angles[1]];
         let cone = prone_cone(ps);
+        let (height, linked) = (ps.maxs.z, ps.origin.trunc().to_array());
         let c = &mut self.rt.host.clients[slot];
+        c.height = height;
         c.pm_type = pm;
         c.on_ground = on_ground;
         c.prone_cone = cone;
@@ -1047,6 +1049,12 @@ impl Cod2Level {
             }
         }
         self.client_events(slot, &events);
+        match pm {
+            pm_type::INTERMISSION => {}
+            // `SpectatorThink` unlinks (0x80f4eb2).
+            pm_type::SPECTATOR => self.rt.host.area.unlink(slot as u32),
+            _ => self.link_body(slot, linked, false),
+        }
         if playing {
             self.rt.touch_triggers(slot, level_time);
         }
@@ -1055,6 +1063,24 @@ impl Cod2Level {
             self.rt.host.client_impacts(slot, &touched);
         }
         self.update_activate(slot, cmd, &oldcmd);
+    }
+
+    /// `SV_LinkEntity` (0x809c63a) on `slot`'s body at `at`, with the contents the last end frame or
+    /// his death left; `unlink` first where retail's caller does (cod2-combat.md 7.1).
+    pub(crate) fn link_body(&mut self, slot: usize, at: [f32; 3], unlink: bool) {
+        let Some(p) = self.players.get(slot).and_then(Option::as_ref) else {
+            return;
+        };
+        let host = &mut self.rt.host;
+        let dead = host.clients[slot].vitals.dead;
+        let contents = match dead {
+            true => host.area.contents(slot as u32),
+            false => p.contents as i32,
+        };
+        if unlink {
+            host.area.unlink(slot as u32);
+        }
+        host.link_client(slot, at, host.client_box(slot), contents, !dead);
     }
 
     /// What the `death` event reads of `slot` as its last step left it: `finishPlayerDamage` draws
@@ -1305,9 +1331,11 @@ impl Cod2Level {
                 p.ps.pm_flags |= vcod_cod2::pmove::pmf::TIME_LAND;
             }
         }
+        let contents = vcod_common::movetrace::CONTENTS_CORPSE;
         if let Some(p) = self.players[slot].as_mut() {
-            p.contents = vcod_common::movetrace::CONTENTS_CORPSE;
+            p.contents = contents;
         }
+        (self.rt.host.area).set_contents(slot as u32, contents as i32);
     }
 
     /// `ClientEndFrame`'s playerstate half (0x80f7516): a playing client gets `pm_flags` 0x800000
@@ -1412,6 +1440,8 @@ impl Cod2Level {
             } else {
                 p.contents = 0;
             }
+            // No link: the body keeps its place in the tree.
+            (self.rt.host.area).set_contents(slot as u32, p.contents as i32);
             if p.ps.pm_type == pm_type::SPECTATOR {
                 set_spectator(&mut p.ps);
                 spectators.push(slot);

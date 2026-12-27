@@ -1263,8 +1263,8 @@ impl Cod2Level {
         origins: &HashMap<usize, Rewind>,
     ) -> Vec<(usize, Option<Vec3>, [f32; 3])> {
         let mut saved = Vec::new();
-        for (&s, &r) in origins {
-            let Rewind::At(at) = r else {
+        for s in 0..self.players.len() {
+            let Some(&Rewind::At(at)) = origins.get(&s) else {
                 continue;
             };
             let state = &mut self.rt.host.cod2_mut().clients[s];
@@ -1274,6 +1274,7 @@ impl Cod2Level {
             }
             let field = self.rt.client_origin(s);
             self.rt.set_client_origin(s, at.to_array());
+            self.link_body(s, at.to_array(), true);
             saved.push((s, body, field));
         }
         saved
@@ -1291,6 +1292,7 @@ impl Cod2Level {
                 b.origin = o;
             }
             self.rt.set_client_origin(s, field);
+            self.link_body(s, field, true);
         }
     }
 
@@ -2358,9 +2360,9 @@ impl Cod2Level {
         }
     }
 
-    /// `G_RadiusDamage` (Mac 0x1c45b8) over the playing clients. One `CanDamage` cannot see takes a
-    /// tenth when a trace to its box's centre meets something within a fifth of the radius. A
-    /// thrower who left takes no walk at all.
+    /// `G_RadiusDamage` (Mac 0x1c45b8). One `CanDamage` cannot see takes a tenth when a trace to its
+    /// box's centre meets something within a fifth of the radius. A thrower who left takes no walk
+    /// at all.
     pub fn radius_damage(
         &mut self,
         at: Vec3,
@@ -2373,47 +2375,54 @@ impl Cod2Level {
         mod_: &'static str,
         ignore: Struck,
     ) {
+        use super::blast_walk::Victim;
         let Some(attacker) = owner else {
             return;
         };
-        for v in self.targets(ignore.client) {
-            let ps = &self.players[v].as_ref().expect("a target").ps;
-            let victim = super::cod2_blast::BlastBody::of(ps).victim();
-            let mut clear = |a: Vec3, b: Vec3, probe| self.blast_clear(v, a, b, probe);
-            let Some((dealt, dir)) =
-                super::cod2_blast::victim_damage(&mut clear, &victim, at, inner, outer, radius)
-            else {
-                continue;
-            };
-            self.g_damage(
-                Parties {
-                    victim: v,
-                    attacker,
-                },
-                Some(inflictor),
-                weapon,
-                at,
-                Some(dir),
-                dealt,
-                DFLAG_RADIUS,
-                mod_,
-                0,
-                0,
-            );
-        }
-        // The entities with `takedamage` the walk meets (`game::cod2_blast`).
-        let attacker = self.rt.client_entity(attacker);
+        let by = self.rt.client_entity(attacker);
         let blast = super::cod2_blast::ScriptBlast2 {
             at,
             inner,
             outer,
             radius,
         };
-        let id = Some(inflictor);
-        self.rt.with_host(|h, cx| {
-            let skip = ignore.entity;
-            super::cod2_blast::damage_entities(h, cx, blast, attacker, id, skip, mod_)
-        });
+        for victim in super::cod2_blast::victims_near(&self.rt.host, at, radius) {
+            match victim {
+                Victim::Client(v) if Some(v) != ignore.client && self.playing(v) => {
+                    let ps = &self.players[v].as_ref().expect("a player plays").ps;
+                    let body = super::cod2_blast::BlastBody::of(ps).victim();
+                    let mut clear = |a: Vec3, b: Vec3, probe| self.blast_clear(v, a, b, probe);
+                    let reached = super::cod2_blast::victim_damage(
+                        &mut clear, &body, at, inner, outer, radius,
+                    );
+                    let Some((dealt, dir)) = reached else {
+                        continue;
+                    };
+                    self.g_damage(
+                        Parties {
+                            victim: v,
+                            attacker,
+                        },
+                        Some(inflictor),
+                        weapon,
+                        at,
+                        Some(dir),
+                        dealt,
+                        DFLAG_RADIUS,
+                        mod_,
+                        0,
+                        0,
+                    );
+                }
+                Victim::Entity(id) if Some(id) != ignore.entity => self.rt.with_host(|h, cx| {
+                    // Queued: load-time `with_cx` takes no notify.
+                    for (event, args) in blast.damage_entity(h, cx, id, by, Some(inflictor), mod_) {
+                        h.engine_notifies.push((id, event, args));
+                    }
+                }),
+                _ => {}
+            }
+        }
     }
 
     /// The level's clear-test for `victim`'s blast

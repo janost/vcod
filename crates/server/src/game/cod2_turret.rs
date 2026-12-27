@@ -270,6 +270,8 @@ impl Cod2Level {
             self.gun_loop_sound(id);
         } else {
             self.stop_using_turret(id);
+            let at = self.rt.client_origin(slot);
+            self.link_body(slot, at, true);
         }
     }
 
@@ -421,6 +423,7 @@ impl Cod2Level {
         p.ps.origin = at;
         self.rt.set_client_origin(slot, at.to_array());
         self.rt.set_client_yaw(slot, g.yaw());
+        self.link_body(slot, at.to_array(), false);
     }
 
     /// The gun's loop sound (0x810b926): its alias while the loop timer runs, and the stop alias on
