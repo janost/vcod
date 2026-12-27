@@ -221,7 +221,7 @@ fn stock_maps_convert_to_a_world() {
             .read(&format!("maps/mp/{map}.d3dbsp"))
             .unwrap_or_else(|| panic!("{map} not in the iwds"));
         let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap_or_else(|e| panic!("{map}: {e:#}"));
-        let w = vcod_cod2::world::from_bsp(&b);
+        let w = vcod_cod2::world::from_bsp(&b, &data).unwrap();
         check(map, &w);
 
         // From a spawn: the vis finds the camera cell and draws something,
@@ -266,7 +266,7 @@ fn the_frustum_culls_soups_from_the_spawns() {
     for map in MAPS {
         let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
         let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
-        let w = vcod_cod2::world::from_bsp(&b);
+        let w = vcod_cod2::world::from_bsp(&b, &data).unwrap();
         let vis = WorldVis::build(&w);
         let (mut soups, mut views) = (0usize, 0usize);
         for &p in spawns(&w.entities).iter().take(16) {
@@ -312,7 +312,7 @@ fn cell_walks_side_by_side() {
     for map in maps {
         let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
         let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
-        let mut w = vcod_cod2::world::from_bsp(&b);
+        let mut w = vcod_cod2::world::from_bsp(&b, &data).unwrap();
         let queued = WorldVis::build(&w);
         w.portals_only = false;
         let recursive = WorldVis::build(&w);
@@ -400,34 +400,34 @@ fn cell_walks_side_by_side() {
     }
 }
 
+/// `game_world` leaves out what only a renderer reads: the collision and the sight a server builds
+/// off it answer as those off the whole world do.
 #[test]
-fn an_unlit_world_drops_only_the_lightmap_pages() {
+fn the_games_world_collides_and_sees_as_the_whole_one() {
     let Some(fs) = testing::cod2_fs() else {
         return;
     };
     for map in MAPS {
         let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
-        let file = vcod_cod2::map::MapFile::parse(&data).unwrap();
-        let (lit, unlit) = (file.world(), file.world_unlit());
-        assert!(!lit.lightmap_basis.is_empty(), "{map}");
-        assert!(
-            unlit.lightmaps.is_empty() && unlit.lightmap_basis.is_empty(),
-            "{map}"
-        );
-        assert_eq!(
-            (
-                unlit.soups.len(),
-                unlit.verts.len(),
-                unlit.brushes.len(),
-                unlit.entities.len()
-            ),
-            (
-                lit.soups.len(),
-                lit.verts.len(),
-                lit.brushes.len(),
-                lit.entities.len()
-            ),
-            "{map}"
-        );
+        let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
+        let whole = vcod_cod2::world::from_bsp(&b, &data).unwrap();
+        let game = vcod_cod2::world::game_world(&b);
+        assert!(game.verts.is_empty() && game.lightmap_basis.is_empty());
+        let eyes: Vec<Vec3> = (spawns(&whole.entities).iter())
+            .map(|p| *p + Vec3::new(0.0, 0.0, 60.0))
+            .collect();
+        let answers = |w: &MapWorld| {
+            let col = vcod_cod2::map::collision_world(&b, w, &[]).unwrap();
+            let vis = w.visibility();
+            let pairs = eyes.iter().flat_map(|a| eyes.iter().map(move |z| (*a, *z)));
+            pairs
+                .map(|(a, z)| {
+                    let t = col.box_trace(a, z, Vec3::splat(-15.0), Vec3::splat(15.0));
+                    let [from, to] = [a, z].map(|p| vis.cluster_at(p.to_array()));
+                    (t.fraction.to_bits(), t.normal, vis.visible(from, to))
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(answers(&whole) == answers(&game), "{map}");
     }
 }

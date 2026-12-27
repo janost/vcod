@@ -79,7 +79,7 @@ fn retail_anims_replay_on_vcod_pmove() {
         let world = worlds.entry(cap.map.clone()).or_insert_with(|| {
             let data = fs.read(&format!("maps/mp/{}.d3dbsp", cap.map)).unwrap();
             let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
-            let w = vcod_cod2::world::from_bsp(&b);
+            let w = vcod_cod2::world::game_world(&b);
             let cw = vcod_cod2::map::collision_world(&b, &w, &[]).unwrap();
             cw.set_arith(Arith::Stored);
             cw
