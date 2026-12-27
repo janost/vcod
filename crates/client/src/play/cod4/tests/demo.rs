@@ -54,15 +54,15 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
             if started.is_none() && since(t0) > Duration::from_secs(4) {
                 // A name that leaves `demos/` opens nothing.
                 for bad in ["../escape", "/escape", "C:escape"] {
-                    let line = s.start_recording(&demos, Some(bad));
-                    if line != "You must be in level to record." {
-                        assert_eq!(line, "ERROR: couldn't open.", "{bad}");
+                    let why = s.start_recording(&demos, Some(bad)).unwrap_err();
+                    if why != "You must be in level to record." {
+                        assert_eq!(why, "ERROR: couldn't open.", "{bad}");
                     }
                 }
-                let line = s.start_recording(&demos, Some("live"));
-                if line.starts_with("recording to") {
+                if let Ok(line) = s.start_recording(&demos, Some("live")) {
                     assert_eq!(line, "recording to demos/live.dm_1.");
-                    assert_eq!(s.start_recording(&demos, None), "Already recording.");
+                    let again = s.start_recording(&demos, None);
+                    assert_eq!(again, Err("Already recording.".into()));
                     started = Some(s.client().snapshots.len());
                     s.take_fired();
                 }
@@ -686,7 +686,7 @@ fn cod4_live_recorded_run_plays_back_smoothly() {
                 s.input.key(Action::Forward, !back && now - at > 500.0);
                 s.input.key(Action::Back, back);
                 if now - at > 1000.0 && s.recording_status().is_none() {
-                    s.start_recording(&demos, Some("run"));
+                    let _ = s.start_recording(&demos, Some("run"));
                 }
                 if now - at > 7000.0 {
                     break;

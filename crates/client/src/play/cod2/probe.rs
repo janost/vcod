@@ -369,7 +369,8 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
             let dir = path.parent().unwrap_or(Path::new("."));
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
             let name = name.as_deref().map(|n| n.trim_end_matches(".dm_1"));
-            println!("cod2: {}", s.start_recording(dir, name));
+            let (Ok(line) | Err(line)) = s.start_recording(dir, name);
+            println!("cod2: {line}");
         }
         if still {
             // `VCOD_PROBE_STILL`: a body that stands where it spawned.

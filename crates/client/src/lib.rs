@@ -1728,33 +1728,26 @@ fn exec_text(
         .or_else(|| std::fs::read(vcod_common::game_dir::confined(config_dir?, &file)?).ok())
 }
 
-/// `record [name]` (CoDMP.exe 0x40e540) into `dir`, printed as retail prints it.
+/// `record [name]` (CoDMP.exe 0x40e540) into `dir`: the console line, or why nothing records.
 fn start_record<T: net::Transport>(
     net: &mut net::NetClient<T>,
     dir: &std::path::Path,
     name: Option<&str>,
-) {
+) -> Result<String, String> {
     // Refused before the file is made, as retail checks first.
     if net.is_recording() {
-        console::log::print("Already recording.");
-        return;
+        return Err("Already recording.".into());
     }
-    let Some((path, name)) = play::demos::record_path(dir, name, net.protocol()) else {
-        console::log::print("ERROR: couldn't open.");
-        return;
-    };
-    let file = match std::fs::create_dir_all(dir).and_then(|_| std::fs::File::create(&path)) {
-        Ok(f) => f,
-        Err(e) => {
-            console::log::print(&format!("ERROR: couldn't open {}: {e}", path.display()));
-            return;
-        }
-    };
+    let (path, name) =
+        play::demos::record_path(dir, name, net.protocol()).ok_or("ERROR: couldn't open.")?;
+    let file = std::fs::create_dir_all(dir)
+        .and_then(|_| std::fs::File::create(&path))
+        .map_err(|e| format!("ERROR: couldn't open {}: {e}", path.display()))?;
     match net.start_recording(Box::new(std::io::BufWriter::new(file)), &name) {
-        Ok(()) => console::log::print(&format!("recording to {}.", path.display())),
+        Ok(()) => Ok(format!("recording to {}.", path.display())),
         Err(e) => {
             let _ = std::fs::remove_file(&path);
-            console::log::print(&format!("{e}"));
+            Err(e.to_string())
         }
     }
 }
@@ -3162,10 +3155,14 @@ impl App {
                         session::Session::Cod4(_) => self.cod4_demo_dirs()[0].clone(),
                         _ => self.demo_dirs()[0].clone(),
                     };
-                    match (&mut self.mode, self.session.record(&dir, name.as_deref())) {
-                        (_, Some(reply)) => console::log::print(&reply),
+                    let made = match (&mut self.mode, self.session.record(&dir, name.as_deref())) {
+                        (_, Some(made)) => made,
                         (Mode::Online { net, .. }, _) => start_record(net, &dir, name.as_deref()),
-                        _ => console::log::print("You must be in a level to record."),
+                        _ => Err("You must be in a level to record.".into()),
+                    };
+                    match made {
+                        Ok(line) => console::log::print(&line),
+                        Err(why) => self.tell_player(why),
                     }
                 }
                 Effect::StopRecord => match (&mut self.mode, self.session.stop_record()) {

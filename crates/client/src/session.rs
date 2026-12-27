@@ -667,7 +667,11 @@ impl Session {
         }
     }
 
-    pub(crate) fn record(&mut self, dir: &std::path::Path, name: Option<&str>) -> Option<String> {
+    pub(crate) fn record(
+        &mut self,
+        dir: &std::path::Path,
+        name: Option<&str>,
+    ) -> Option<Result<String, String>> {
         match self {
             Session::Cod4(c) => Some(c.session.start_recording(dir, name)),
             Session::Cod2(c) => c.record(dir, name),

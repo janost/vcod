@@ -182,28 +182,25 @@ impl Cod2Session {
     }
 
     /// `CL_Record_f` (Mac 0x149856): `<name>.dm_1` or the first free `demoNNNN` in `dir`. Returns
-    /// the console line.
-    pub fn start_recording(&mut self, dir: &Path, name: Option<&str>) -> String {
+    /// the console line, or why nothing records.
+    pub fn start_recording(&mut self, dir: &Path, name: Option<&str>) -> Result<String, String> {
         use vcod_cod2::net::demo::EXTENSION;
         if self.is_recording() {
-            return "Already recording.".into();
+            return Err("Already recording.".into());
         }
         // `cls.state` 8, `CA_ACTIVE`: a snapshot is in.
         if self.view.snap.is_none() {
-            return "You must be in a level to record.".into();
+            return Err("You must be in a level to record.".into());
         }
-        let (name, qpath, out) = match crate::play::demos::create_recording(dir, name, EXTENSION) {
-            Ok(r) => r,
-            Err(line) => return line,
-        };
-        match self.client.start_recording(
-            Box::new(std::io::BufWriter::new(out)),
-            &name,
-            self.view.configstrings.all(),
-        ) {
-            Ok(()) => format!("recording to {qpath}."),
-            Err(e) => format!("{e:#}"),
-        }
+        let (name, qpath, out) = crate::play::demos::create_recording(dir, name, EXTENSION)?;
+        self.client
+            .start_recording(
+                Box::new(std::io::BufWriter::new(out)),
+                &name,
+                self.view.configstrings.all(),
+            )
+            .map(|()| format!("recording to {qpath}."))
+            .map_err(|e| format!("{e:#}"))
     }
 
     /// `stoprecord` (`CL_StopRecord_f`, Mac 0x14724e); the console line.

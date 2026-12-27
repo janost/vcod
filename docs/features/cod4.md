@@ -541,8 +541,8 @@ Ranked by how much a player notices.
    `[CoD4x]`, but cannot tell which ones authenticate: only a join shows
    it. `ui_browserShowCoD4x 0` hides them. A CoD4x server's mod files
    download as a stock server's do, over its www redirect or its own
-   side channel, which runs at about 16 KB/s. Details:
-   [cod4x-protocol.md](../research/cod4x-protocol.md) 18.3 to 18.5.
+   side channel, which runs at about 16 KB/s. `record` is refused there.
+   Details: [cod4x-protocol.md](../research/cod4x-protocol.md) 18.3 to 18.5.
 2. **Ranks start fresh.** vcod keeps its own stats file per profile
    (`vcod_mpdata`) and never reads retail's `mpdata`: your retail rank
    and custom classes are safe, and no use here. Create a Class opens at
