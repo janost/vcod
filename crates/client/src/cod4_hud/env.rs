@@ -13,14 +13,15 @@ use crate::console::shell::Shell;
 use crate::play::cod4::Cod4Session;
 
 impl Cod4Hud {
-    /// What the menus' cgame calls read (cod4-hud.md 12.2). The HUD's fades read 1: vcod fades none
-    /// of the three (`hud_fade_*` 0, never).
+    /// What the menus' cgame calls read (cod4-hud.md 12.2). The HUD's fades read 1, or 0 on a
+    /// hidden HUD: vcod fades none of the three (`hud_fade_*` 0, never).
     pub(crate) fn menu_game(&self, s: &Cod4Session, now: i32) -> vcod_cod4::menuexp::GameView {
         use vcod_cod4::menuexp::{GameView, ScoreRow};
+        let fade = if self.hidden { 0.0 } else { 1.0 };
         let mut g = GameView {
-            fade_dpad: 1.0,
-            fade_weapon: 1.0,
-            fade_compass: 1.0,
+            fade_dpad: fade,
+            fade_weapon: fade,
+            fade_compass: fade,
             ..GameView::default()
         };
         let own = s.gamestate().map_or(0, |gs| gs.client_num);
@@ -61,7 +62,9 @@ impl Cod4Hud {
         }
         g.action_slots = std::array::from_fn(|k| action_slot(s, snap, k).usable);
         (g.flashbanged, g.scoped) = self.flashed_and_scoped(s, now);
-        g.fade_dpad = if u("weapFlags") & 0x80 != 0 { 0.0 } else { 1.0 };
+        if u("weapFlags") & 0x80 != 0 {
+            g.fade_dpad = 0.0;
+        }
         g
     }
 

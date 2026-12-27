@@ -820,14 +820,7 @@ pub fn aim_trace(
         .cloned()
         .collect();
     let (fs, anims) = (host.fs.clone(), host.anims.clone());
-    let mut bones = crate::game::combat::BoneTraceCtx::of(
-        fs.as_deref(),
-        anims.as_deref(),
-        &mut host.hit_rigs,
-        now_ms,
-        &mut host.dobj_posed,
-        vcod_common::patch::Arith::for_protocol(host.defs.proto),
-    );
+    let mut bones = host.bone_ctx(fs.as_deref(), anims.as_deref(), now_ms);
     let priority = if rifle {
         &crate::game::combat::RIFLE_PRIORITY
     } else {

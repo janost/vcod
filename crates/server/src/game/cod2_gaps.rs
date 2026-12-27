@@ -7,7 +7,17 @@ use vcod_gsc::Value;
 use super::cod2_fight::{assert_no_script_errors, fight};
 
 /// A gsc thread on the level that calls `radiusDamage` at `level.probe_at`.
-const PROBE: &str = "probe_blast() { radiusDamage(level.probe_at, 300, 60, 20); }\n";
+const PROBE: &str = "probe_blast() { radiusDamage(level.probe_at, 300, 60, 20); }\n\
+    probe_ignored() { setPlayerIgnoreRadiusDamage(true); probe_blast(); }\n";
+
+/// The row of a side's frag.
+fn frag(f: &mut super::cod2_fight::Fight) -> u8 {
+    f.level.rt.with_host(|h, _| {
+        let all = ["frag_grenade_german_mp", "frag_grenade_british_mp"];
+        let held = all.iter().find_map(|n| h.weapon_index(n));
+        held.expect("a side's frag") as u8
+    })
+}
 
 #[test]
 fn radius_damage_reaches_a_cod2_body() {
@@ -27,6 +37,49 @@ fn radius_damage_reaches_a_cod2_body() {
     // 20 + (1 - 10 / 300) * 40 truncated, every probe clear, `none`'s 1.
     assert_eq!(f.health(1), 100 - 58);
     assert_eq!(f.health(0), 100, "the shooter stands outside the radius");
+    f.level.rt.start_thread_for_test(ent, "probe_ignored");
+    f.frame();
+    assert_eq!(f.health(1), 42, "setPlayerIgnoreRadiusDamage is on");
+    // The flag stays on, and is the builtin's alone (cod2-combat.md 7).
+    let weapon = frag(&mut f);
+    f.level.fire_grenade(Some(0), weapon, at, Vec3::ZERO, 50);
+    f.frames(3);
+    assert!(f.health(1) < 42, "a grenade under the flag");
+    assert_no_script_errors(&mut f);
+}
+
+/// `G_RadiusDamage` (0x81022a0) runs each `G_Damage` before it measures the next.
+#[test]
+fn a_blasts_callback_reaches_the_rest_of_its_walk() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.face_off();
+    let at = f.level.players[0].as_ref().unwrap().ps.origin + Vec3::Z * 10.0;
+    f.level
+        .rt
+        .set_level_field_for_test("probe_at", Value::Vector(at.to_array()));
+    f.level.rt.install_for_test(
+        "walk() {\n\
+             level.log = \"\";\n\
+             level.callbackPlayerDamage = ::hit;\n\
+             level.moves = false;\n\
+             radiusDamage(level.probe_at, 1000, 20, 20);\n\
+             level.log = level.log + \"|\";\n\
+             level.moves = true;\n\
+             radiusDamage(level.probe_at, 1000, 20, 20);\n\
+             level.log = level.log + \"|\";\n\
+         }\n\
+         hit(inflictor, attacker, damage, flags, means, weapon, point, dir, loc, offset) {\n\
+             level.log = level.log + self getEntityNumber();\n\
+             if (level.moves)\n\
+                 getEntArray(\"player\", \"classname\")[1] setOrigin(level.probe_at + (0, 0, 5000));\n\
+         }\n",
+    );
+    let ent = f.level.rt.client_entity(0).unwrap();
+    f.level.rt.start_thread_for_test(ent, "walk");
+    f.frame();
+    assert_eq!(f.level.rt.level_field_str("log"), "01|0|");
     assert_no_script_errors(&mut f);
 }
 
@@ -97,11 +150,7 @@ fn a_deleted_grenade_never_goes_off() {
         "look() { level.at = getEntArray(\"grenade\", \"classname\")[0].origin; }\n\
          remove() { getEntArray(\"grenade\", \"classname\")[0] delete(); }\n",
     );
-    let weapon = f.level.rt.with_host(|h, _| {
-        let all = ["frag_grenade_german_mp", "frag_grenade_british_mp"];
-        let held = all.iter().find_map(|n| h.weapon_index(n));
-        held.expect("a side's frag") as u8
-    });
+    let weapon = frag(&mut f);
     let ent = f.level.rt.client_entity(0).unwrap();
     for deleted in [true, false] {
         let at = f.level.players[1].as_ref().unwrap().ps.origin + Vec3::Z * 40.0;

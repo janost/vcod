@@ -497,6 +497,23 @@ other.maxs.x)^2`. So the test is a vertical cylinder of radius 30 over the
 two boxes' z spans, with no rounding at the ends, and two players exactly 30
 apart, or one standing exactly on another's box top, count as stuck.
 
+#### 6.3.1 Which boxes
+
+VERIFIED, the operands of the compares:
+
+- 1.1d (0x409ff..0x40b32) adds each box up itself, `r.currentOrigin`
+  (+0x134) plus `r.mins` (+0x100) and `r.maxs` (+0x10c). It does not read
+  `r.absmin` and `r.absmax` (+0x11c, +0x128).
+- 1.5b (0x3a585..0x3a633) compares +0x120 and +0x12c, UO (0x426e2..0x42785)
+  +0x124 and +0x130: `r.absmin` and `r.absmax`. The link takes 1 off and
+  adds 1 to them on each axis (1.5b `cod_lnxded` 0x8099131..,
+  `coduo_lnxded` 0x809a139 and 0x809a17b the stores). CoD2 reads the same
+  two (`cod2-turrets.md` 14.2).
+
+So on 1.5 and UO two players count as stuck up to 2 apart in z. INFERRED: a
+player at rest on a head, whose trace stops him 0.125 above it, is pushed
+off there and not on 1.1. vcod: `game::stuck::overlaps`.
+
 ### 6.4 The push
 
 VERIFIED: the float at 0x72d30 reads -2^-31 and the one at 0x72d34 reads
@@ -1291,9 +1308,8 @@ as `groundEntityNum`; each lands on 1022, and the probe wrote a `# BROKEN
 INFERRED: once the walker's rounded bottom passed over the lowered target's
 rounded top at under 30 in the plane, `StuckInClient`'s cylinder test
 (section 6.3), which ignores the rounding, read the two as overlapping and
-threw the walker off before it could land. A player at rest on a head would
-be inside that cylinder too, since the z test is inclusive, so retail pushes
-it off rather than letting it stand there.
+threw the walker off before it could land. A player at rest on a head is
+pushed off on 1.5 and UO; 1.1's boxes end under him (section 6.3.1).
 
 ### 9.4 The replay against the capture
 

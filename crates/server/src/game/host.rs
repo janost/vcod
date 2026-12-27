@@ -1034,7 +1034,7 @@ pub struct GameHost {
     pub radius_ignore_active: bool,
     /// The `radiusDamage` walks under way, innermost last: a damage callback
     /// can call the builtin again before its first `wait`.
-    pub blasts: Vec<crate::game::builtins::combat::ScriptBlast>,
+    pub blasts: Vec<crate::game::blast_walk::BlastWalk>,
     /// Where each `radiusDamage` since the server last asked went off, and
     /// the client its attacker argument named (UO, CoD4), for CoD1's bots'
     /// hearing; CoD2's and CoD4's frames drop them unread.
@@ -1522,6 +1522,18 @@ impl GameHost {
             crate::area::Link::boxed(origin, mins, maxs, contents)
         };
         self.area.link(slot as u32, &link);
+    }
+
+    /// A script trace's bones, posed at `now_ms`.
+    pub fn bone_ctx<'a>(
+        &'a mut self,
+        fs: Option<&'a vcod_common::pk3::Pk3Fs>,
+        anims: Option<&'a vcod_common::animtree::PlayerAnims>,
+        now_ms: i32,
+    ) -> Option<crate::game::combat::BoneTraceCtx<'a>> {
+        let arith = vcod_common::patch::Arith::for_protocol(self.defs.proto);
+        let (rigs, posed) = (&mut self.hit_rigs, &mut self.dobj_posed);
+        crate::game::combat::BoneTraceCtx::of(fs, anims, rigs, now_ms, posed, arith)
     }
 
     /// A client's `r.mins`/`r.maxs`: the stance box its last cmd's pmove left (object model doc
@@ -2927,10 +2939,8 @@ impl Host for GameHost {
     /// The token is `radiusDamage`'s, whose walk goes on to the next victim, a vehicle death's, or
     /// a `CodeCallback_PlayerKilled`'s, the victim's slot.
     fn spawn_returned(&mut self, cx: &mut Cx, token: u32) {
-        if token == crate::game::builtins::combat::BLAST_TOKEN {
-            crate::game::builtins::combat::blast_step(self, cx);
-        } else if token == crate::game::cod4::radius::BLAST4_TOKEN {
-            crate::game::cod4::radius::step(self, cx);
+        if token == crate::game::blast_walk::BLAST_TOKEN {
+            crate::game::blast_walk::step(self, cx);
         } else if token == crate::game::vehicle::die::DIE_TOKEN {
             crate::game::vehicle::die_next(self, cx);
         } else {

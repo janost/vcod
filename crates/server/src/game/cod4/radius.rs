@@ -10,6 +10,7 @@ use vcod_gsc::{Cx, EntId, ErrorKind, Host, Target, Value};
 
 use super::clip::{Brush4, Cod4Clip};
 use super::entity_damage::{self, BlastBox};
+use crate::game::blast_walk::{self, Blast, Notifies, Victim};
 use crate::game::builtins::{Recv, Ret};
 use crate::game::host::{GameHost, SimOp};
 
@@ -114,14 +115,6 @@ fn aim_points(mid: Vec3, side: Vec3, up: Vec3, corners: [(f32, f32); 4]) -> [Vec
         *p = mid + side * s + up * u;
     }
     points
-}
-
-/// One entity a blast may reach, in the walk's order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Victim {
-    Client(usize),
-    Heli(EntId),
-    Entity(EntId),
 }
 
 /// The entities a blast walks, in `CM_AreaEntities`' order (0x811f386) over the radius times √2
@@ -363,24 +356,18 @@ pub(crate) fn world_clear(
         && ct.fraction < 1.0)
 }
 
-/// The script's `radiusDamage` walk (cod4-combat.md 10.10): the blast,
-/// the victims whose turn has not come, the attacker, the means of death
+/// The script's `radiusDamage` (cod4-combat.md 10.10): the blast, the attacker, the means of death
 /// and the weapon (`None` for -1).
-#[derive(Clone, Debug)]
 pub struct ScriptBlast4 {
     blast: Blast4,
-    victims: Vec<Victim>,
     attacker: EntId,
     mod_: String,
     weapon: Option<usize>,
 }
 
-/// The `spawn_then` token of a script blast's `CodeCallback_PlayerDamage`.
-pub const BLAST4_TOKEN: u32 = u32::MAX - 2;
-
 /// `radiusDamage(origin, range, maxDamage, minDamage [, attacker, meansOfDeath, weapon])`, function
 /// and method (0x80bdc12, 0x80c5e32, both into 0x80bdab0). A client's callback runs to its first
-/// `wait` before the next victim is measured ([`step`]).
+/// `wait` before the next victim is measured ([`blast_walk`]).
 pub(crate) fn radius_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let [Value::Vector(origin), range, max, min, rest @ ..] = args else {
         return Err(ErrorKind::BadType(
@@ -419,115 +406,120 @@ pub(crate) fn radius_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: 
         cone: NO_CONE,
         cone_dir: Vec3::ZERO,
     };
-    let by = crate::game::slot::ClientSlot::of_entity(&host.ents, attacker);
-    host.blast_noises
-        .push((*origin, by.map(crate::game::slot::ClientSlot::index)));
-    host.radius_ignore_active = host.ignore_radius_damage;
     let victims = victims(host, &blast, inflictor.map(|i| i.0));
-    host.cod4_mut().script_blasts.push(ScriptBlast4 {
+    let blast = ScriptBlast4 {
         blast,
-        victims,
         attacker,
         mod_,
         weapon,
-    });
-    step(host, cx);
+    };
+    let by = Some(attacker);
+    blast_walk::start(host, cx, *origin, by, victims, Blast::Cod4(blast));
     Ok(Value::Undefined)
 }
 
-/// The innermost script walk's next turns, up to the first client the
-/// blast reaches, whose damage callback is queued to run before the walk
-/// goes on; or, with no victim left, the walk's end.
-pub fn step(host: &mut GameHost, cx: &mut Cx) {
-    loop {
-        let Some(walk) = host.cod4_mut().script_blasts.last_mut() else {
-            return;
-        };
-        if walk.victims.is_empty() {
-            host.cod4_mut().script_blasts.pop();
-            host.radius_ignore_active = false;
-            return;
+impl ScriptBlast4 {
+    /// The damage callback's arguments for client `slot`, `None` when the blast misses him.
+    pub fn client(
+        &self,
+        host: &mut GameHost,
+        cx: &mut Cx,
+        slot: usize,
+        id: EntId,
+    ) -> Option<Vec<Value>> {
+        if !playing(host, cx, id) {
+            return None;
         }
-        let victim = walk.victims.remove(0);
-        let walk = walk.clone();
+        let ps = script_state(host, slot)?;
         let brushes = host.cod4().trace_brushes.clone();
         let now = host.level_time_ms;
-        let attacker = Value::Entity(walk.attacker);
-        match victim {
-            Victim::Client(slot) => {
-                if host.radius_ignore_active {
-                    continue;
-                }
-                let Some(id) = host.ents.handle(slot as u32) else {
-                    continue;
-                };
-                if !playing(host, cx, id) {
-                    continue;
-                }
-                let Some(ps) = script_state(host, slot) else {
-                    continue;
-                };
-                let b = &walk.blast;
-                let Some((damage, push)) =
-                    client_reach(host, cx, &brushes, b, slot, &ps, now, MASK_RADIUS_LOS)
-                else {
-                    continue;
-                };
-                let args = client_damage_args(host, cx, &walk, damage, push);
-                let callback = cx.func_ref(
-                    crate::game::script::CALLBACK_SETUP,
-                    "CodeCallback_PlayerDamage",
-                );
-                let args = host.callback_args("CodeCallback_PlayerDamage", args);
-                cx.spawn_then(callback, Some(Target::Entity(id)), args, BLAST4_TOKEN);
-                return;
-            }
-            Victim::Heli(id) => {
-                let Some((damage, push)) = heli_reach(host, &brushes, &walk.blast, id) else {
-                    continue;
-                };
-                let heavy = walk
-                    .weapon
-                    .and_then(|w| weapon_def(host, w))
-                    .is_some_and(|d| d.proj_explosion == super::vehicle::PROJEXP_HEAVY);
-                let point = walk.blast.origin;
-                let out = super::vehicle::heli_damage(
-                    host,
-                    cx,
-                    id,
-                    attacker,
-                    damage,
-                    RADIUS_DFLAGS,
-                    &walk.mod_,
-                    heavy,
-                    push,
-                    point,
-                );
-                raise(cx, id, out);
-            }
-            Victim::Entity(id) => {
-                if !host.script_takedamage.contains(&id) {
-                    continue;
-                }
-                let Some((damage, push)) = entity_reach(host, cx, &brushes, &walk.blast, id) else {
-                    continue;
-                };
-                let point = walk.blast.origin;
-                let out = entity_damage::entity_damage(
-                    host,
-                    cx,
-                    id,
-                    attacker,
-                    damage,
-                    RADIUS_DFLAGS,
-                    &walk.mod_,
-                    push,
-                    point,
-                    ["", "", ""],
-                );
-                raise(cx, id, out);
-            }
+        let b = &self.blast;
+        let (damage, push) = client_reach(host, cx, &brushes, b, slot, &ps, now, MASK_RADIUS_LOS)?;
+        Some(self.damage_args(host, cx, damage, push))
+    }
+
+    pub fn heli(&self, host: &mut GameHost, cx: &mut Cx, id: EntId) -> Notifies {
+        let brushes = host.cod4().trace_brushes.clone();
+        let Some((damage, push)) = heli_reach(host, &brushes, &self.blast, id) else {
+            return Vec::new();
+        };
+        let heavy = self
+            .weapon
+            .and_then(|w| weapon_def(host, w))
+            .is_some_and(|d| d.proj_explosion == super::vehicle::PROJEXP_HEAVY);
+        super::vehicle::heli_damage(
+            host,
+            cx,
+            id,
+            Value::Entity(self.attacker),
+            damage,
+            RADIUS_DFLAGS,
+            &self.mod_,
+            heavy,
+            push,
+            self.blast.origin,
+        )
+    }
+
+    pub fn entity(&self, host: &mut GameHost, cx: &mut Cx, id: EntId) -> Notifies {
+        if !host.script_takedamage.contains(&id) {
+            return Vec::new();
         }
+        let brushes = host.cod4().trace_brushes.clone();
+        let Some((damage, push)) = entity_reach(host, cx, &brushes, &self.blast, id) else {
+            return Vec::new();
+        };
+        entity_damage::entity_damage(
+            host,
+            cx,
+            id,
+            Value::Entity(self.attacker),
+            damage,
+            RADIUS_DFLAGS,
+            &self.mod_,
+            push,
+            self.blast.origin,
+            ["", "", ""],
+        )
+    }
+
+    /// `CodeCallback_PlayerDamage`'s arguments for a script blast's victim (`G_DamageClient`
+    /// 0x80b14f8). With weapon -1 the weapon is the inflictor's, else the attacker's: a client's held
+    /// weapon, any other entity's `s.weapon` (0x80b1625).
+    fn damage_args(&self, host: &mut GameHost, cx: &mut Cx, damage: i32, push: Vec3) -> Vec<Value> {
+        let weapon_of = |host: &GameHost, e: EntId| -> usize {
+            if let Some(s) = crate::game::slot::ClientSlot::of_entity(&host.ents, e) {
+                return host.cod4().clients[s.index()].loadout.weapon;
+            }
+            let c4 = host.cod4();
+            c4.missiles
+                .iter()
+                .find(|m| m.id == e)
+                .map_or(0, |m| m.weapon as usize)
+        };
+        let weapon = self
+            .weapon
+            .unwrap_or_else(|| weapon_of(host, self.blast.inflictor.unwrap_or(self.attacker)));
+        let def = weapon_def(host, weapon);
+        // A bullet weapon's own table, else `mp_lochit_dmgtable`'s 1 for `none`.
+        let mult = def
+            .as_ref()
+            .filter(|d| d.weap_type == 0 && d.weap_class != super::weapons::WEAPCLASS_TURRET)
+            .and_then(|d| d.location_damage.first().copied())
+            .unwrap_or(1.0);
+        let damage = ((f64::from(mult) * f64::from(damage)) as i32).max(1);
+        let name = def.map_or_else(|| "none".to_string(), |d| d.name.clone());
+        vec![
+            self.blast.inflictor.map_or(Value::Undefined, Value::Entity),
+            Value::Entity(self.attacker),
+            Value::Int(damage),
+            Value::Int(RADIUS_DFLAGS),
+            Value::String(cx.intern_exact(&self.mod_)),
+            Value::String(cx.intern_exact(&name)),
+            Value::Vector(self.blast.origin.to_array()),
+            Value::Vector(push.normalize_or_zero().to_array()),
+            Value::String(cx.intern_exact("none")),
+        ]
     }
 }
 
@@ -536,14 +528,6 @@ fn weapon_def(host: &GameHost, w: usize) -> Option<vcod_cod4::pmove::weapon::Wea
     let c4 = host.cod4();
     let d = c4.table.defs.get(w).filter(|_| w != 0)?;
     c4.weapon_files.get(&d.name)?.pm.clone()
-}
-
-/// Raises `G_Damage`'s notifies on `id`, in order.
-fn raise(cx: &mut Cx, id: EntId, out: Vec<(&'static str, Vec<Value>)>) {
-    for (event, args) in out {
-        let event = cx.intern_folded(event);
-        cx.notify(Target::Entity(id), event, args);
-    }
 }
 
 /// A client `G_DamageClient` would take: in the game (`sessionstate`
@@ -572,51 +556,6 @@ pub(crate) fn script_state(host: &GameHost, slot: usize) -> Option<PlayerState> 
         ps.origin = Vec3::from(o);
     }
     Some(ps)
-}
-
-/// `CodeCallback_PlayerDamage`'s arguments for a script blast's victim (`G_DamageClient`
-/// 0x80b14f8). With weapon -1 the weapon is the inflictor's, else the attacker's: a client's held
-/// weapon, any other entity's `s.weapon` (0x80b1625).
-fn client_damage_args(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    walk: &ScriptBlast4,
-    damage: i32,
-    push: Vec3,
-) -> Vec<Value> {
-    let weapon_of = |host: &GameHost, e: EntId| -> usize {
-        if let Some(s) = crate::game::slot::ClientSlot::of_entity(&host.ents, e) {
-            return host.cod4().clients[s.index()].loadout.weapon;
-        }
-        let c4 = host.cod4();
-        c4.missiles
-            .iter()
-            .find(|m| m.id == e)
-            .map_or(0, |m| m.weapon as usize)
-    };
-    let weapon = walk
-        .weapon
-        .unwrap_or_else(|| weapon_of(host, walk.blast.inflictor.unwrap_or(walk.attacker)));
-    let def = weapon_def(host, weapon);
-    // A bullet weapon's own table, else `mp_lochit_dmgtable`'s 1 for `none`.
-    let mult = def
-        .as_ref()
-        .filter(|d| d.weap_type == 0 && d.weap_class != super::weapons::WEAPCLASS_TURRET)
-        .and_then(|d| d.location_damage.first().copied())
-        .unwrap_or(1.0);
-    let damage = ((f64::from(mult) * f64::from(damage)) as i32).max(1);
-    let name = def.map_or_else(|| "none".to_string(), |d| d.name.clone());
-    vec![
-        walk.blast.inflictor.map_or(Value::Undefined, Value::Entity),
-        Value::Entity(walk.attacker),
-        Value::Int(damage),
-        Value::Int(RADIUS_DFLAGS),
-        Value::String(cx.intern_exact(&walk.mod_)),
-        Value::String(cx.intern_exact(&name)),
-        Value::Vector(walk.blast.origin.to_array()),
-        Value::Vector(push.normalize_or_zero().to_array()),
-        Value::String(cx.intern_exact("none")),
-    ]
 }
 
 #[cfg(test)]

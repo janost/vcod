@@ -2376,9 +2376,6 @@ impl Cod2Level {
         let Some(attacker) = owner else {
             return;
         };
-        if self.rt.host.ignore_radius_damage {
-            return;
-        }
         for v in self.targets(ignore.client) {
             let ps = &self.players[v].as_ref().expect("a target").ps;
             let victim = super::cod2_blast::BlastBody::of(ps).victim();
@@ -2405,22 +2402,17 @@ impl Cod2Level {
             );
         }
         // The entities with `takedamage` the walk meets (`game::cod2_blast`).
-        let attacker_ent = self.rt.client_entity(attacker);
-        let radius = radius.max(1.0);
+        let attacker = self.rt.client_entity(attacker);
+        let blast = super::cod2_blast::ScriptBlast2 {
+            at,
+            inner,
+            outer,
+            radius,
+        };
+        let id = Some(inflictor);
         self.rt.with_host(|h, cx| {
-            super::cod2_blast::damage_entities(
-                h,
-                cx,
-                at,
-                inner,
-                outer,
-                radius,
-                attacker_ent,
-                Some(inflictor),
-                ignore.entity,
-                mod_,
-                true,
-            )
+            let skip = ignore.entity;
+            super::cod2_blast::damage_entities(h, cx, blast, attacker, id, skip, mod_)
         });
     }
 

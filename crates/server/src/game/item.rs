@@ -4,13 +4,14 @@
 //! (`crate::game::pickup`) runs on. Addresses are in
 //! docs/research/cod11-items.md.
 
-use crate::game::entity::{ENTITYNUM_WORLD, ThinkFn};
+use crate::game::entity::{ENTITYNUM_WORLD, ObjectTable, ThinkFn};
 use crate::game::host::{GameHost, WeaponOp};
 use crate::game::pickup::{Dropped, Inventory};
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use vcod_common::collision::{CONTENTS_NODROP, CollisionWorld};
 use vcod_common::net::protocol::ENTITYNUM_NONE;
 use vcod_common::net::trajectory::{TR_GRAVITY, TR_LINEAR, TR_STATIONARY, Trajectory};
+use vcod_common::patch::Arith;
 use vcod_common::pmove::weapon::NUM_AMMO;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
@@ -70,9 +71,10 @@ pub const TAG_CLIPMASK: u32 = 0x411;
 /// How far `G_BounceItem` looks down from a start-solid item (0x74e48).
 const START_SOLID_DROP: f32 = 128.0;
 
-/// `level+0x1d5c`, the dropped-item ring `GetFreeCueSpot` (0x4da44) fills.
+/// `level+0x1d5c`, the dropped-item ring `GetFreeCueSpot` (0x4da44) fills; `cod4_lnxded`'s is at
+/// 0x8370c04.
 pub struct DropRing {
-    slots: [Option<EntId>; DROP_RING],
+    pub(crate) slots: [Option<EntId>; DROP_RING],
 }
 
 impl Default for DropRing {
@@ -84,24 +86,16 @@ impl Default for DropRing {
 }
 
 impl DropRing {
-    /// Takes the first free of the first `cap` slots, or evicts the one `far` scores highest.
-    /// `by_number`: 1.1d's ring holds numbers and tests only `inuse`, so a reused number keeps its
-    /// slot (items doc 8; coduo-diff.md 12.1, cod2-combat.md 6.3).
+    /// Takes the first of the first `cap` slots whose drop has no `holder`, or evicts the one `far`
+    /// scores highest, the first with every drop spared (items doc 8; coduo-diff.md 12.1,
+    /// cod2-combat.md 6.3, cod4-combat.md 6.1).
     pub fn claim(
         &mut self,
-        ents: &crate::game::entity::ObjectTable,
-        by_number: bool,
         new: EntId,
         cap: usize,
-        far: &dyn Fn(EntId) -> f32,
+        holder: &dyn Fn(EntId) -> Option<EntId>,
+        far: &dyn Fn(EntId) -> Option<f32>,
     ) -> Option<EntId> {
-        let holder = |id: EntId| {
-            if by_number {
-                ents.handle(id.0)
-            } else {
-                ents.get(id).map(|_| id)
-            }
-        };
         let ring = &mut self.slots[..cap.clamp(1, DROP_RING)];
         if let Some(s) = ring
             .iter_mut()
@@ -112,20 +106,34 @@ impl DropRing {
         }
         let mut pick = (0, -1.0f32);
         for (i, held) in ring.iter().enumerate() {
-            let score = held.and_then(holder).map_or(0.0, far);
-            if score > pick.1 {
+            let score = held.and_then(holder).map_or(Some(0.0), far);
+            if let Some(score) = score.filter(|&s| s > pick.1) {
                 pick = (i, score);
             }
+        }
+        if pick.1 < 0.0 {
+            log::warn!(
+                "Could not find a suitable weapon entity to free out of {cap} possible.  Using \
+                 index zero."
+            );
         }
         ring[pick.0].replace(new).and_then(holder)
     }
 }
 
-/// 1.5b's, UO's and CoD2's eviction score for a drop at `at`: the squared
-/// distance to the nearest connected, playing client, from 9.99998e11 with
-/// none (UO 0x54e04..0x54e9b, 1.5b 0x4bc4f, `cod2_lnxded` 0x810604c).
-fn nearest_player_sq(host: &mut GameHost, cx: &mut Cx, players: &[Vec3], id: EntId) -> f32 {
-    let at = host.vec_field(cx, id, "origin");
+/// The drop a ring's `id` still names. `by_number`: 1.1d's ring holds numbers and tests only `inuse`,
+/// so a reused number keeps its slot.
+fn holder(ents: &ObjectTable, by_number: bool, id: EntId) -> Option<EntId> {
+    match by_number {
+        true => ents.handle(id.0),
+        false => ents.get(id).map(|_| id),
+    }
+}
+
+/// The eviction score for a drop at `at`: the squared distance to the nearest connected, playing
+/// client, from 9.99998e11 with none (UO 0x54e04..0x54e9b, 1.5b 0x4bc4f, `cod2_lnxded` 0x810604c,
+/// `cod4_lnxded` 0x80912e9).
+pub(crate) fn nearest_player_sq(players: &[Vec3], at: Vec3) -> f32 {
     players
         .iter()
         .map(|p| p.distance_squared(at))
@@ -241,6 +249,75 @@ pub enum Ran {
     Landed { ground: u32, normal: Vec3 },
     /// Met something with its origin in `CONTENTS_NODROP`, and is freed.
     NoDrop,
+}
+
+/// What the sweep of an item's box met.
+pub struct Swept {
+    pub fraction: f32,
+    pub normal: Vec3,
+    pub startsolid: bool,
+    pub entity: u32,
+}
+
+/// `G_RunItem`'s step on CoD2 (0x8107de6) and CoD4 (0x80908bc) from `origin` toward `to`, the arc
+/// 50 ms ahead. A stop returns the velocity that eases the item there over those 50 ms; one at once
+/// rests it on a face whose normal climbs, else frees it, as does a rest in `nodrop`.
+/// `Arith::Stored` is CoD2's.
+pub fn run_ahead(
+    origin: &mut Vec3,
+    mut to: Vec3,
+    arith: Arith,
+    sweep: impl Fn(Vec3, Vec3) -> Swept,
+    nodrop: impl Fn(Vec3) -> bool,
+) -> (Option<Vec3>, Ran) {
+    let stored = arith == Arith::Stored;
+    let store = |v: DVec3| if stored { v.as_vec3().as_dvec3() } else { v };
+    let lerp = |a: Vec3, b: Vec3, f: f32| {
+        store(a.as_dvec3() + (b.as_dvec3() - a.as_dvec3()) * f64::from(f))
+    };
+    let from = *origin;
+    // Under 0.1 squared off, it aims a unit lower.
+    if (to.as_dvec3() - from.as_dvec3()).length_squared() < f64::from(0.1f32) {
+        to.z -= 1.0;
+    }
+    let mut tr = sweep(from, to);
+    if tr.fraction >= 1.0 {
+        *origin = to;
+        return (None, Ran::Flew);
+    }
+    let mut end = lerp(from, to, tr.fraction);
+    // A start barely off a wall slides once along it, one in solid does not (cod2-combat.md 6.3,
+    // cod4-combat.md 6.1).
+    if !tr.startsolid && tr.fraction < 0.01 && tr.normal.z < 0.5 {
+        let n = tr.normal.as_dvec3();
+        let k = 1.0 - store(to.as_dvec3() - from.as_dvec3()).dot(n);
+        let k = if stored { f64::from(k as f32) } else { k };
+        to = (to.as_dvec3() + n * k).as_vec3();
+        let along = end.as_vec3();
+        tr = sweep(along, to);
+        end = lerp(along, to, tr.fraction);
+    }
+    // 20 times the move: CoD4's x comes off the stack, every other axis off its store.
+    let step = end - from.as_dvec3();
+    let x = if stored {
+        f64::from(step.x as f32)
+    } else {
+        step.x
+    };
+    let [y, z] = [step.y, step.z].map(|v| f64::from(v as f32));
+    let ease = (DVec3::new(x, y, z) * 20.0).as_vec3();
+    *origin = end.as_vec3();
+    let ran = if tr.fraction >= 0.01 {
+        Ran::Flew
+    } else if tr.normal.z <= 0.0 || nodrop(*origin) {
+        Ran::NoDrop
+    } else {
+        Ran::Landed {
+            ground: tr.entity,
+            normal: tr.normal,
+        }
+    };
+    (Some(ease), ran)
 }
 
 /// `G_RunItem` (0x4eb18) and `G_BounceItem` (0x4e858) for a flying item. Every item's
@@ -656,30 +733,24 @@ pub(crate) fn launch(
 /// (`ItemRules::drop_ring_free_now`).
 fn hold_drop(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let rules = &host.profile.items;
-    let old = if rules.drop_ring_farthest {
-        let cap = host
+    let mut scores = std::collections::HashMap::new();
+    let mut cap = DROP_RING;
+    if rules.drop_ring_farthest {
+        cap = host
             .cvars
             .int("g_maxDroppedWeapons")
             .clamp(1, DROP_RING as i32) as usize;
         let players = playing_origins(host, cx);
-        let mut scores = std::collections::HashMap::new();
         let held: Vec<EntId> = host.drop_ring.slots.iter().flatten().copied().collect();
         for e in held {
-            let score = nearest_player_sq(host, cx, &players, e);
-            scores.insert(e, score);
+            let at = host.vec_field(cx, e, "origin");
+            scores.insert(e, nearest_player_sq(&players, at));
         }
-        let far = |e: EntId| scores.get(&e).copied().unwrap_or(0.0);
-        host.drop_ring
-            .claim(&host.ents, rules.drop_ring_by_number, id, cap, &far)
-    } else {
-        host.drop_ring.claim(
-            &host.ents,
-            rules.drop_ring_by_number,
-            id,
-            DROP_RING,
-            &|_| 0.0,
-        )
-    };
+    }
+    let (ents, by_number) = (&host.ents, rules.drop_ring_by_number);
+    let holder = |id| holder(ents, by_number, id);
+    let far = |e: EntId| Some(scores.get(&e).copied().unwrap_or(0.0));
+    let old = host.drop_ring.claim(id, cap, &holder, &far);
     match old {
         Some(old) if rules.drop_ring_free_now => host.free_entity(old),
         Some(old) => host
@@ -690,9 +761,9 @@ fn hold_drop(host: &mut GameHost, cx: &mut Cx, id: EntId) {
 }
 
 /// `r.currentOrigin` of every client the ring's score counts: connected (`client+0x4520`, 1.5b
-/// `+0x20e8`, CoD2 `+0x26c4`, is 2) and playing. CoD2's is the origin its last think stored, CoD1's
-/// the one at its last link.
-fn playing_origins(host: &mut GameHost, cx: &mut Cx) -> Vec<Vec3> {
+/// `+0x20e8`, CoD2 `+0x26c4`, is 2) and playing. CoD1's is the one at his last link, CoD2's and
+/// CoD4's the one his last think stored.
+pub(crate) fn playing_origins(host: &mut GameHost, cx: &mut Cx) -> Vec<Vec3> {
     let atom = cx.intern_folded("sessionstate");
     let mut out = Vec::new();
     for slot in 0..host.clients.len() {
@@ -709,10 +780,10 @@ fn playing_origins(host: &mut GameHost, cx: &mut Cx) -> Vec<Vec3> {
         if !playing {
             continue;
         }
-        if host.as_cod2().is_some() {
-            out.push(host.vec_field(cx, player, "origin"));
-        } else {
+        if host.profile.game == vcod_common::game::Game::Cod1 {
             out.push(Vec3::from(host.clients[slot].link_origin));
+        } else {
+            out.push(host.vec_field(cx, player, "origin"));
         }
     }
     out
@@ -1341,6 +1412,12 @@ mod tests {
         assert_eq!(v.iter().map(|x| x.0).collect::<String>(), "cab");
     }
 
+    /// Every drop scored alike.
+    fn claim(ring: &mut DropRing, ents: &ObjectTable, by_number: bool, id: EntId) -> Option<EntId> {
+        let held = |e| holder(ents, by_number, e);
+        ring.claim(id, DROP_RING, &held, &|_| Some(0.0))
+    }
+
     #[test]
     fn the_thirty_third_drop_evicts_slot_zero() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1350,15 +1427,12 @@ mod tests {
             .map(|_| vm.with_cx(|cx| ents.spawn(cx).unwrap()))
             .collect();
         for id in &ids[..32] {
-            assert_eq!(ring.claim(&ents, false, *id, DROP_RING, &|_| 0.0), None);
+            assert_eq!(claim(&mut ring, &ents, false, *id), None);
         }
-        assert_eq!(
-            ring.claim(&ents, false, ids[32], DROP_RING, &|_| 0.0),
-            Some(ids[0])
-        );
+        assert_eq!(claim(&mut ring, &ents, false, ids[32]), Some(ids[0]));
         ents.free(ids[5]);
         let next = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, false, next, DROP_RING, &|_| 0.0), None);
+        assert_eq!(claim(&mut ring, &ents, false, next), None);
     }
 
     /// `G_FreeEntityRefs` cleared the slot at the free.
@@ -1368,18 +1442,18 @@ mod tests {
         let mut ents = crate::game::entity::ObjectTable::new();
         let mut ring = DropRing::default();
         let first = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, false, first, DROP_RING, &|_| 0.0), None);
+        assert_eq!(claim(&mut ring, &ents, false, first), None);
         for _ in 0..31 {
             let id = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-            assert_eq!(ring.claim(&ents, false, id, DROP_RING, &|_| 0.0), None);
+            assert_eq!(claim(&mut ring, &ents, false, id), None);
         }
         ents.free(first);
         let reuse = vm.with_cx(|cx| ents.spawn(cx).unwrap());
         assert_eq!(reuse.0, first.0);
         let a = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, false, a, DROP_RING, &|_| 0.0), None);
+        assert_eq!(claim(&mut ring, &ents, false, a), None);
         let b = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, false, b, DROP_RING, &|_| 0.0), Some(a));
+        assert_eq!(claim(&mut ring, &ents, false, b), Some(a));
     }
 
     /// 1.1's slot-0 rule frees the one at his feet (coduo-diff.md 12.1).
@@ -1456,16 +1530,16 @@ mod tests {
         let mut ents = crate::game::entity::ObjectTable::new();
         let mut ring = DropRing::default();
         let first = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, true, first, DROP_RING, &|_| 0.0), None);
+        assert_eq!(claim(&mut ring, &ents, true, first), None);
         for _ in 0..31 {
             let id = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-            assert_eq!(ring.claim(&ents, true, id, DROP_RING, &|_| 0.0), None);
+            assert_eq!(claim(&mut ring, &ents, true, id), None);
         }
         ents.free(first);
         let reuse = vm.with_cx(|cx| ents.spawn(cx).unwrap());
         assert_eq!(reuse.0, first.0);
         let a = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, true, a, DROP_RING, &|_| 0.0), Some(reuse));
+        assert_eq!(claim(&mut ring, &ents, true, a), Some(reuse));
     }
 
     /// `clientNum` 254 is a placed item's.
@@ -1733,6 +1807,29 @@ mod tests {
             run(Vec3::new(0.0, 0.0, 60.0), Vec3::ZERO),
             Ran::Landed { .. }
         ));
+    }
+
+    /// `cod2_lnxded` 0x8107f7e tests `startsolid` (`trace_t` +0x23).
+    #[test]
+    fn a_cod2_item_that_starts_in_solid_does_not_slide_along_a_wall() {
+        let wall = (Vec3::new(5.0, -64.0, 0.0), Vec3::new(64.0, 64.0, 128.0));
+        let behind = (Vec3::new(-64.0, -64.0, 0.0), Vec3::new(0.0, 64.0, 128.0));
+        let run = |brushes: &[(Vec3, Vec3)]| {
+            let world = vcod_common::collision::test_world(brushes);
+            let base = Vec3::new(0.5, 0.0, 64.0);
+            let mut pos = Trajectory {
+                tr_type: TR_LINEAR,
+                tr_time: 0,
+                tr_duration: 0,
+                base,
+                delta: Vec3::new(20_000.0, 0.0, 0.0),
+            };
+            let mut origin = base;
+            let (b, mask) = (bounds(true), RUN_CLIPMASK);
+            crate::game::cod2_items::run_flight(&world, &mut pos, &mut origin, b, mask, 0)
+        };
+        assert_eq!(run(&[wall]), Ran::Flew, "the slide's sweep is clear");
+        assert_eq!(run(&[wall, behind]), Ran::NoDrop);
     }
 
     /// `G_RunEntity` mirrors `flags` 0x1000 into `eFlags` 0x100.

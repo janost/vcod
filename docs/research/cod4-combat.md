@@ -1171,7 +1171,9 @@ prone and killcam runs. VERIFIED (the gates).
   there from its origin, mask as above, its owner passed. A clean trace
   moves it. A hit takes the end; a hit under 0.01 of the way
   (0x8209564) on ground steeper than 0.5 slides once along the plane and
-  traces again (0x8090c4d..0x8090d20); then `pos` becomes `trType` 3 from
+  traces again (0x8090c4d..0x8090d20), unless the trace started in solid
+  (`cmp BYTE PTR [ebp-0x57]` at 0x8090c4d, the `trace_t` at `ebp-0x80`:
+  +0x29, `startsolid`, which 0x811797f sets without +0x28); then `pos` becomes `trType` 3 from
   now for 50 ms, from its origin, `trDelta` the move times 20
   (0x8209574), and the origin the end (0x8090d5d..0x8090dd1). After the
   link and the think, an item with +0x100 set whose trace went under 0.01

@@ -99,10 +99,6 @@ pub const CS_LAYOUT_COD4: CsLayout = CsLayout {
 /// `vcod_cod4::net::parse::MAX_CONFIGSTRINGS`.
 pub const MAX_CONFIGSTRINGS: usize = 2442;
 
-/// `g_maxDroppedWeapons`' top (its range 2..32, default 16; cod4-combat.md
-/// 6.1), the length of the dropped weapons' list.
-pub const MAX_DROPPED_WEAPONS: usize = 32;
-
 /// The level time the match ends (`setGameEndTime`).
 pub const CS_GAMEENDTIME: usize = 11;
 /// The map centre `setMapCenter` writes.
@@ -615,9 +611,6 @@ pub struct Cod4HostState {
     /// (`combat::DeathGrenade4`).
     pub death_grenades: Vec<combat::DeathGrenade4>,
     pub items: Vec<combat::Item4>,
-    /// `g_maxDroppedWeapons`' list (`cod4_lnxded` 0x8370c04): the item each
-    /// slot holds, by slot (`builtins::cod4_combat::hold_dropped`).
-    pub dropped_weapons: [Option<vcod_gsc::EntId>; MAX_DROPPED_WEAPONS],
     /// The grenades in the world and the fuses' burst entities
     /// (`missile`).
     pub missiles: Vec<missile::Missile4>,
@@ -633,9 +626,6 @@ pub struct Cod4HostState {
     /// controls): 1.7 eases the controls once in a frame, at the first pose, whoever asks
     /// (cod4-combat.md 3.3).
     pub script_poses: Vec<(usize, i32, vcod_common::playerpose::Controllers)>,
-    /// The script's `radiusDamage` walks, innermost last
-    /// (`radius::ScriptBlast4`).
-    pub script_blasts: Vec<radius::ScriptBlast4>,
     pub clip: Option<Arc<vcod_cod4::collision::ClipMap>>,
     /// The process's glibc `rand()`, seeded by `G_InitGame`'s `srand` (0x80b56ee) at each load
     /// (cod4-combat.md 10.9). The scripts' `randomInt` and `randomFloat` draw elsewhere.
@@ -978,13 +968,11 @@ impl Default for Cod4HostState {
             damage_ops: Vec::new(),
             death_grenades: Vec::new(),
             items: Vec::new(),
-            dropped_weapons: [None; MAX_DROPPED_WEAPONS],
             missiles: Vec::new(),
             bursts: Vec::new(),
             free_next: Vec::new(),
             antilag: HashMap::new(),
             script_poses: Vec::new(),
-            script_blasts: Vec::new(),
             clip: None,
             rand: vcod_common::rng::GlibcRand::new(GAME_SEED),
             fx: HashMap::new(),
