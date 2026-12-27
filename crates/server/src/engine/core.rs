@@ -36,11 +36,11 @@ pub struct EngineCore<C> {
     /// `Cmd_Argv(1)` of the last line tokenized: the challenge of the status
     /// CoD1 and CoD2 push to their masters.
     pub argv1: String,
-    /// CoD2's and CoD4's lines an `exec` or a `vstr` put ahead of the rest
-    /// of the buffer (`Cbuf_InsertText`), until the line that did returns.
+    /// The lines an `exec` or a `vstr` put ahead of the rest of the buffer
+    /// (`Cbuf_InsertText`), until the line that did returns.
     pub inserted: Vec<String>,
-    /// A `wait` ran: the rest of the buffer is the next frame's.
-    pub console_waits: bool,
+    /// The frames the rest of the buffer still waits for a `wait`.
+    pub console_waits: u32,
     /// The `exec`s and `vstr`s this drain has run ([`Self::over_execs`]).
     pub execs: u32,
     pub challenges: super::challenge::Challenges,
@@ -107,6 +107,13 @@ impl<C> EngineCore<C> {
         self.run.restart_frame == Some(self.sv_time_ms.wrapping_add(self.run.paused_ms))
     }
 
+    /// Opens a frame's drain of [`Self::console`]: false while a `wait` holds it.
+    pub fn open_drain(&mut self) -> bool {
+        self.execs = 0;
+        self.console_waits = self.console_waits.saturating_sub(1);
+        self.console_waits == 0
+    }
+
     /// Counts an `exec` or `vstr`, `what`, of this drain. Past
     /// [`MAX_EXECS`] it may not run, and the line to print comes back:
     /// empty after the first.
@@ -146,7 +153,7 @@ impl<C> EngineCore<C> {
             console: VecDeque::new(),
             argv1: String::new(),
             inserted: Vec::new(),
-            console_waits: false,
+            console_waits: 0,
             execs: 0,
             challenges: Default::default(),
             limiter: Default::default(),

@@ -137,6 +137,7 @@ pub fn seat<'a, G: ConnGame>(c: &'a G::Client, hex: &str) -> Seat<'a> {
     Seat {
         name: if zombie { "" } else { &c.name },
         userinfo: if zombie { "" } else { &c.link.userinfo },
+        active: c.state == State::Active,
         ping: match c.state {
             State::Zombie => Ping::Zombie,
             State::Connected => Ping::Connecting,
@@ -731,7 +732,9 @@ impl<G: ConnGame> Engine<G> {
     /// passed `g_gametype` vote queues `g_gametype tdm; map_restart`), their
     /// prints logged. A line queued meanwhile waits for the next frame.
     pub(crate) fn run_console(&mut self) {
-        self.core.execs = 0;
+        if !self.core.open_drain() {
+            return;
+        }
         let mut lines: VecDeque<String> = std::mem::take(&mut self.core.console)
             .iter()
             .flat_map(|l| vcod_common::text::split_commands(l))
@@ -759,7 +762,7 @@ impl<G: ConnGame> Engine<G> {
         for l in self.core.inserted.drain(..).rev() {
             lines.push_front(l);
         }
-        if std::mem::take(&mut self.core.console_waits) {
+        if self.core.console_waits > 0 {
             for l in lines.drain(..).rev() {
                 self.core.console.push_front(l);
             }

@@ -277,7 +277,7 @@ const COMMANDS: &[Command<Cod2Game>] = &[
     ("dvar_int", Engine::dvar_typed),
     ("dvar_bool", Engine::dvar_typed),
     ("reset", Engine::reset),
-    ("setfromdvar", Engine::set_from_dvar),
+    ("setfromdvar", Engine::set_from_cvar),
     ("seta", Engine::set_command),
     ("sets", Engine::set_command),
     ("togglep", Engine::toggle),
@@ -295,6 +295,12 @@ impl ConsoleGame for Cod2Game {
         let query = e.game.cvars().query(&args[0]);
         e.dvar_line(args, query, out)
     }
+    fn console_set(e: &mut Cod2Server, name: &str, value: &str, out: &mut Redirect) {
+        e.console_set(name, value, out);
+    }
+    fn add_cvar_flags(e: &mut Cod2Server, name: &str, bits: u16) {
+        e.game.cvars_mut().add_flags(name, bits);
+    }
     /// `SVC_Status` (0x8094cc9) and `SV_Serverinfo_f` (0x808cbc1) read
     /// the dvars, not configstring 0 (cod2-protocol.md 15.4.1.5).
     fn serverinfo(e: &Cod2Server) -> String {
@@ -306,6 +312,9 @@ impl ConsoleGame for Cod2Game {
     }
     fn say_to_all(e: &mut Cod2Server, text: &str) {
         e.send_to_all(&chat(text));
+    }
+    fn send_command(e: &mut Cod2Server, slot: usize, cmd: &str) {
+        e.send_server_command(slot, cmd);
     }
     fn map(e: &Cod2Server) -> &str {
         &e.game.cfg.map
