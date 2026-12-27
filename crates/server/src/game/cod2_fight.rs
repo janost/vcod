@@ -529,7 +529,7 @@ fn a_spawn_drops_what_the_last_life_left_on_the_client() {
         old.damage_event = 7;
         old.damage_count = 40;
         old.gunner.use_target = Some(vcod_gsc::EntId(80, 0));
-        old.spectator_client = 0;
+        f.level.rt.host.set_following(1, Some(0));
         f.level.rt.host.cod2_mut().clients[1].noclip = true;
         f.buttons[1] = 1;
         if killcam {
@@ -554,7 +554,8 @@ fn a_spawn_drops_what_the_last_life_left_on_the_client() {
             "the last life's blow, killcam {killcam}"
         );
         assert_eq!(p.gunner.use_target, None, "killcam {killcam}");
-        assert_eq!(p.spectator_client, -1, "killcam {killcam}");
+        let following = f.level.rt.host.following(1);
+        assert_eq!(following, None, "killcam {killcam}");
         assert_eq!(p.dead_yaw, 0, "killcam {killcam}");
         let held = f.level.rt.host.clients[1].buttons;
         assert_eq!(

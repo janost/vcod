@@ -125,6 +125,17 @@ pub(crate) fn count_build() {
 }
 
 impl GameHost {
+    /// `client->spectatorClient` (CoD2 1.3 +0x27a8, CoD4 1.7 +0x3074), a killcam's client included.
+    pub fn following(&self, slot: usize) -> Option<usize> {
+        self.clients[slot].roster?.following
+    }
+
+    pub fn set_following(&mut self, slot: usize, target: Option<usize>) {
+        if let Some(r) = self.clients[slot].roster.as_mut() {
+            r.following = target;
+        }
+    }
+
     /// `DeathmatchScoreboardMessage` (0x459c0), off the script's own client fields. Tokens 2 and 3
     /// are the team scores, axis before allies (map-cycle doc 6.3).
     pub fn scoreboard(&mut self, cx: &mut Cx) -> String {

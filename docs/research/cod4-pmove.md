@@ -1002,6 +1002,7 @@ cod4-server-frame.md 2). What the server adds around the step:
   | Where | Written |
   |---|---|
   | `ClientConnect` 0x80a84e3, `ClientSpawn` 0x80a7cee, `StopFollowing` 0x80af275 | -1 |
+  | `ClientDisconnect` 0x80a7f86 | -1 for each connected client in session state 2 who follows the leaver, through `StopFollowing`, which takes the script's `spectatorclient` and `killcamentity` along (0x80af261, 0x80af26b) |
   | `SpectatorClientEndFrame` 0x80a4a5a | the script's `spectatorclient`, before the archive is asked: a killcam's target too |
   | `SpectatorClientEndFrame` 0x80a4b05 | -1, once the archive has nothing for that target |
   | `Cmd_FollowCycle_f` 0x80aecd6, the `follownext` and `followprev` commands 0x80b0eb7, 0x80b0f12 | the slot found |
@@ -1012,7 +1013,12 @@ cod4-server-frame.md 2). What the server adds around the step:
   whose +0x3074 is the victim, once the killed callback is started
   (0x80b1c7a..0x80b1cd5); the `kill` command dies through it too
   (0x80b0d0e). VERIFIED (the instructions). vcod: `RosterSlot::following`,
-  `GameHost::player_die_walk`.
+  `GameHost::player_die_walk`, `ScriptRuntime::followers_of`. INFERRED:
+  vcod leaves `killcamentity`, which is read only beside a `spectatorclient`.
+- `follownext` (0x80b0d22) and `followprev` (0x80b0dd5) in `ClientCommand`
+  are `Cmd_FollowCycle_f`'s body with 1 and -1: nothing outside session
+  state 2 or with a forced target, no reply. VERIFIED (the instructions).
+  vcod: `Cod4Level::follow_next`.
 - The trace is `SV_Trace`'s: the clip map, then each other client's body
   as a temp box model of `CONTENTS_BODY` (`r.mins`, `r.maxs` as its last
   move left them: 70, 50 or 30 high), then each solid brush entity's

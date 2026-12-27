@@ -1581,7 +1581,7 @@ later() { wait 0.05; return 9; }"#;
     fn cod4_scales_vectors_both_ways() {
         let mut vm = vm_from(
             r#"main() { v = (2, 4, 8); level.a = 2 * v; level.b = v * 0.5; level.c = v / 2; level.d = 3 / 2; level.e = v * (1, 0, 2); }
-            bad() { level.f = (1, 2, 3) / (1, 0, 1); }"#,
+            bad() { v = (1, 0, 1); level.f = (1, 2, 3) / v; }"#,
             &VmProfile::COD4,
         );
         let mut host = TestHost::default();
@@ -1635,7 +1635,7 @@ later() { wait 0.05; return 9; }"#;
     /// `anglesToForward(a) * 200` (cod2-protocol.md 16.5). CoD1's VM scales.
     #[test]
     fn cod2_refuses_a_vector_times_a_number() {
-        let src = r#"main() { level.n = 2 * 1.5; level.v = (1, 2, 3) * 2; }"#;
+        let src = r#"main() { level.n = 2 * 1.5; v = (1, 2, 3); level.v = v * 2; }"#;
         let mut host = TestHost::default();
         let mut vm = vm_from(src, &VmProfile::COD2);
         let main = vm.func_ref("test/script", "main");

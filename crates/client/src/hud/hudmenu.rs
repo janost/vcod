@@ -6,13 +6,10 @@
 use super::HudQuad;
 use super::font::UiFonts;
 use super::hudelem::{Anchor, Virtual};
-use crate::frontend::Painter;
+use crate::frontend::{Painter, Ui};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::localize::Localized;
-use vcod_common::ui_menu::{
-    ITEM_ALIGN_CENTER, ITEM_ALIGN_RIGHT, ITEM_TYPE_OWNERDRAW, MenuFile, UiItem,
-    WINDOW_STYLE_FILLED, WINDOW_STYLE_SHADER,
-};
+use vcod_common::ui_menu::{ITEM_TYPE_OWNERDRAW, MenuFile, UiItem};
 
 /// `cg_hudFiles`' default.
 const HUD_FILES: &str = "ui_mp/hud.txt";
@@ -70,12 +67,7 @@ impl HudMenu {
             {
                 continue;
             }
-            match (item.style, &item.background) {
-                (WINDOW_STYLE_FILLED, Some(bg)) => p.quad(item.rect, item.back, bg, out),
-                (WINDOW_STYLE_FILLED, None) => p.fill(item.rect, item.back, out),
-                (WINDOW_STYLE_SHADER, Some(bg)) => p.quad(item.rect, item.fore, bg, out),
-                _ => {}
-            }
+            p.window(item, (item.back, item.border_color), None, out);
             // `Item_Text_Paint`
             let text = if !item.text.is_empty() {
                 loc.translate(&item.text).into_owned()
@@ -87,24 +79,8 @@ impl HudMenu {
             if text.is_empty() {
                 continue;
             }
-            let w = p.width(&text, item.text_scale);
-            let x = item.rect[0]
-                + item.text_align_x
-                + match item.text_align {
-                    ITEM_ALIGN_RIGHT => -w,
-                    ITEM_ALIGN_CENTER => -w / 2.0,
-                    _ => 0.0,
-                };
-            let y = item.rect[1] + item.text_align_y;
-            p.text(
-                &text,
-                x,
-                y,
-                item.text_scale,
-                item.fore,
-                item.text_style,
-                out,
-            );
+            let (x, y) = Ui::text_origin(item, p.width(&text, item), 0.0, false);
+            p.text(&text, x, y, item, item.fore, item.text_style, out);
         }
     }
 }
@@ -136,6 +112,7 @@ mod tests {
     itemDef { name "banner" type 1 visible MENU_TRUE rect 5 3 480 14 cvar "scr_mod_banner" decoration textscale 0.22 textaligny 10 textstyle 3 }
     itemDef { name "label" visible 1 rect 5 20 100 14 text "Hello" textscale 0.22 }
     itemDef { name "gated" visible 1 rect 5 40 100 14 text "Gated" cvartest "scr_mod_on" showCvar { "1" } }
+    itemDef { name "boxed" visible 1 rect 5 80 100 14 border 1 bordersize 1 bordercolor 1 0 0 1 text "Hello" textscale 0.22 textfont 5 cvartest "scr_mod_box" showCvar { "1" } }
     itemDef { name "off" visible 0 rect 5 60 100 14 text "Off" }
   }
   menuDef { name "hidden" visible 0 rect 0 0 640 480
@@ -151,7 +128,7 @@ mod tests {
         fs.overlay("ui_mp/hud.menu", vcod_common::text::latin1_bytes(&menu));
         let h = HudMenu::load(&fs);
         let names: Vec<_> = h.items.iter().map(|i| i.name.as_str()).collect();
-        assert_eq!(names, ["banner", "label", "gated"]);
+        assert_eq!(names, ["banner", "label", "gated", "boxed"]);
         assert_eq!(h.items[1].text, "Gr\u{fc}\u{df}e", "a Latin-1 menu file");
     }
 
@@ -184,8 +161,10 @@ mod tests {
         let quads = |cvar: &dyn Fn(&str) -> Option<String>| {
             let mut out = Vec::new();
             h.build(&fonts, &Virtual::new((640.0, 480.0)), &loc, cvar, &mut out);
-            out.len()
+            out
         };
+        let boxed = quads(&|c| (c == "scr_mod_box").then(|| "1".to_string()));
+        let quads = |cvar: &dyn Fn(&str) -> Option<String>| quads(cvar).len();
         let label = quads(&|_| None);
         assert!(label > 0, "the static label draws");
         let banner = quads(&|c| (c == "scr_mod_banner").then(|| "King".to_string()));
@@ -196,5 +175,11 @@ mod tests {
         );
         let gated = quads(&|c| (c == "scr_mod_on").then(|| "1".to_string()));
         assert_eq!(gated, label + 5, "style 0: no shadows");
+        // cgame 1.1 0x30040ba0 paints the border, 0x30045470 passes the font.
+        assert_eq!(boxed.len(), label + 4 + 5, "a border's four sides");
+        let (plain, boxed) = (&boxed[..label], &boxed[label..]);
+        assert!(boxed[..4].iter().all(|q| q.rgba == [1.0, 0.0, 0.0, 1.0]));
+        assert_ne!(plain[0].texture, boxed[4].texture, "`textfont` 5");
+        assert_eq!(boxed[0].verts[0], [5.0, 80.0]);
     }
 }

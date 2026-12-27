@@ -760,6 +760,35 @@ impl Default for ClRun {
     }
 }
 
+/// `cl_goStandJumpTime`: above 0, `+gostand` jumps only this many ms after the press that stood
+/// (CoDMP.exe 0x40ad40).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GoStand {
+    pub jump_time: i32,
+    /// The client's clock, ms, which the session sets with the cvar.
+    pub now: i32,
+    stood_at: Option<i32>,
+}
+
+impl GoStand {
+    /// A `+gostand` press under the cvar, `held` as in [`stance_press`]; `None` while it is off.
+    fn press(&mut self, held: bool) -> Option<StancePress> {
+        if self.jump_time <= 0 {
+            return None;
+        }
+        let soon = |at: i32| self.now.wrapping_sub(at) < self.jump_time;
+        if self.stood_at.is_some_and(soon) {
+            self.stood_at = None;
+            return Some(StancePress::Jump);
+        }
+        self.stood_at = Some(self.now);
+        Some(match held {
+            true => StancePress::Nothing,
+            false => StancePress::Set(Stance::Stand),
+        })
+    }
+}
+
 /// Held keys, mouse motion and the weapon selection between `build` calls.
 #[derive(Default)]
 pub struct PlayInput {
@@ -790,6 +819,7 @@ pub struct PlayInput {
     /// so slow motion still turns.
     mouse_rest: [f32; 2],
     pub cl_run: ClRun,
+    pub go_stand: GoStand,
     /// The view kick, degrees per axis, wire convention
     /// (`play::recoil::Recoil::view_kick`).
     pub kick: [f32; 3],
@@ -830,7 +860,11 @@ impl PlayInput {
     }
 
     fn on_press(&mut self, action: Action) {
-        match stance_press(action, self.wanted_stance, self.stance_held()) {
+        let held = self.stance_held();
+        let timed = (action == Action::Jump)
+            .then(|| self.go_stand.press(held))
+            .flatten();
+        match timed.unwrap_or_else(|| stance_press(action, self.wanted_stance, held)) {
             StancePress::Set(s) => self.wanted_stance = s,
             StancePress::Jump => {
                 self.jump_by.insert(action);
@@ -1903,6 +1937,25 @@ mod tests {
         assert_eq!(stance_press(Action::Jump, Crouch, true), Nothing);
         assert_eq!(stance_press(Action::Jump, Stand, true), Jump);
         assert_eq!(stance_press(Action::MoveUp, Stand, true), Nothing);
+    }
+
+    /// CoDMP.exe 0x40ad40.
+    #[test]
+    fn gostand_under_a_jump_time_jumps_on_the_second_press() {
+        for (jump_time, gap, second_up) in [(300, 299, 127), (300, 300, 0), (0, 5000, 127)] {
+            let mut i = synced(10);
+            i.go_stand.jump_time = jump_time;
+            i.go_stand.now = 1000;
+            press(&mut i, Action::Crouch);
+            i.key(Action::Jump, true);
+            let c = i.build(100, &held(10));
+            assert_eq!((c.wbuttons & STANCE_BITS, c.up), (0, 0), "the first stands");
+            i.key(Action::Jump, false);
+            i.go_stand.now += gap;
+            i.key(Action::Jump, true);
+            let up = i.build(108, &held(10)).up;
+            assert_eq!(up, second_up, "{gap} ms on under {jump_time}");
+        }
     }
 
     #[test]

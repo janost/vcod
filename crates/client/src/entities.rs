@@ -1536,11 +1536,11 @@ pub(crate) fn drawn_at(
     Some(pos)
 }
 
-/// Players are yaw-only. Everything else goes through `AnglesToAxis` (`cgame_mp_x86.dll`
-/// 0x3003c770): pitch positive tips the nose down.
-fn model_rotation(visual: &EntityVisual, angles: Vec3) -> Quat {
-    match visual {
-        EntityVisual::Player { .. } => Quat::from_rotation_z(angles.y.to_radians()),
+/// Players are yaw-only. Everything else, a corpse included, goes through `AnglesToAxis`
+/// (`cgame_mp_x86.dll` 0x3003c770): pitch positive tips the nose down.
+fn model_rotation(etype: i32, angles: Vec3) -> Quat {
+    match etype {
+        ET_PLAYER => Quat::from_rotation_z(angles.y.to_radians()),
         _ => angles_quat(angles.to_array()),
     }
 }
@@ -1996,7 +1996,7 @@ fn draw_entity(
     if !pos.is_finite() || !angles.is_finite() {
         return; // never feed a NaN transform to the GPU
     }
-    let rot = model_rotation(&visual, angles);
+    let rot = model_rotation(etype, angles);
     let snap_pos = pos;
     let Placement {
         pos,
@@ -3338,9 +3338,8 @@ mod tests {
     /// The left axis is `-right`. A player only yaws.
     #[test]
     fn model_rotation_is_angles_to_axis() {
-        let model = EntityVisual::Model("xmodel/prop".into());
         for a in [[30.0, 0.0, 0.0], [-20.0, 135.0, 0.0], [715.0, 40.0, 370.0]] {
-            let q = model_rotation(&model, Vec3::from(a));
+            let q = model_rotation(ET_CORPSE, Vec3::from(a));
             let axis = vcod_common::pmove::aim::angles_to_axis_msvc(a);
             for (v, want) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().zip(axis) {
                 assert!(
@@ -3350,12 +3349,8 @@ mod tests {
                 );
             }
         }
-        assert!((model_rotation(&model, Vec3::new(30.0, 0.0, 0.0)) * Vec3::X).z < 0.0);
-        let player = EntityVisual::Player {
-            body: Default::default(),
-            attachments: Vec::new(),
-        };
-        let q = model_rotation(&player, Vec3::new(30.0, 90.0, 10.0));
+        assert!((model_rotation(ET_CORPSE, Vec3::new(30.0, 0.0, 0.0)) * Vec3::X).z < 0.0);
+        let q = model_rotation(ET_PLAYER, Vec3::new(30.0, 90.0, 10.0));
         assert!((q * Vec3::X).abs_diff_eq(Vec3::Y, 1e-5));
         assert!((q * Vec3::Z).abs_diff_eq(Vec3::Z, 1e-5));
     }

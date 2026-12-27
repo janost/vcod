@@ -452,7 +452,6 @@ At `developer 1` each row below is fatal on 1.1d, UO, CoD2 and CoD4 but for the 
 - `1 && undefined` and `0 || undefined` cast the right side too: `cannot cast undefined to bool` at `developer 1`, undefined at `developer 0`.
 - VERIFIED live (a scratch gametype on 1.1d, 1.5b, UO and CoD2): `1 && 5` and `0 || 5` are 1, and the left side that decides stays as it is, `5 || 0` is 5. `0 || "7"` is 1 on the first three and `cannot cast string to bool` on CoD2. `s = "0.5"; wait s;` waits 500 ms on the first three; CoD2 and CoD4 refuse a string (`type string is not a float`).
 - VERIFIED live (a scratch gametype on `cod4_lnxded`, mp_crash): `1 && 5`, `0 || 5` and `1 && 0.5` are 1, `0 || "7"`, `1 && "7"` and `if ("7")` are `cannot cast string to bool`. The left side that decides is cast too: `5 || 0` is 1, where the other four leave 5.
-- VERIFIED live: CoD2 and CoD4 fold an operator on two constants at the compile, so `7.5 % 2` in a script is a compile error there (the pair's text). vcod raises it when the line runs.
 - `CodeCallback_StartGameType` runs with `level` as `self` on all five.
 - An error in the load's own frames ends CoD2 and CoD4 at `developer 0` too (`Sys_Error: Error during initialization`).
 
@@ -466,6 +465,18 @@ At `developer 1` each row below is fatal on 1.1d, UO, CoD2 and CoD4 but for the 
 INFERRED: the Windows 1.5 raises, as its `switch` does (cod11-gsc-object-model.md 9.3.1).
 
 vcod: `VmProfile::errors_return` (1.5 alone) makes the ops of the first group go on without an error at any `developer`; the others, and a builtin's error, stay errors there. `VmProfile::loose_receivers` (CoD2, CoD4) runs a function on an array, with no `self`, or on a freed entity. `&&` and `||` cast as above through `Op::CastBool`; in a condition or under `!` the reader casts, so no op is there. Not as retail: a failed `++` always makes the element.
+
+#### 9.1.3 Two constants
+
+VERIFIED live on the five Linux servers at `developer 1`: a gametype each, the expression in a function nothing calls. 1.1d, 1.5b and UO load every one. CoD2 and CoD4 work an operator on two constants out at the compile, and a pair it does not take is a compile error with the run time's text (`divide by 0`, `pair '1' and 'a' has unmatching types 'int' and 'string'`) under the operator:
+
+- Refused there: `1 / 0`, `1.5 / 0`, `1 % 0`, `7.5 % 2`, `"a" < "b"`, `1 < "a"`, `"a" - "b"`, `"a" * 2`, `1 == "a"`, `&"A" == 1`, `&"A" + "b"`, `undefined + 1`, `undefined == 1`, `1 & 1.5`, `1 << 1.5`, `(1, 2, 3) * "a"`, `(1, 2, 3) / 0`, `(1, 0, 0) < (2, 0, 0)`, and one inside a larger expression: `v + (1 / 0)`, `v + 1 / "a"`, `"a" + (1 / 0)`, `(1 / 0) && v`.
+- Loaded there: `1 + "a"`, `1 && "a"`, `!"a"`, `~1.5`. `&&`, `||` and the unary operators are never worked out.
+- `-"a"` is `bad syntax` on all five.
+
+VERIFIED (CoD2 Mac, `EvalPrimitiveExpression` 0x92550, `EmitOrEvalExpression` 0x96016): a constant is a number, one with a `-` before it, `true`, `false`, a string, a localized string, `undefined`, an expression in brackets that comes to one, and a vector of three; a vector with a constant that is no number is `type string is not a float`. No script in the installed CoD2 and CoD4 paks, mods and zones holds a refused pair.
+
+vcod: `Compiler::emit_binary` (`crates/gsc/src/compile.rs`) under `Dialect::Cod2` and `Dialect::Cod4`. Not as retail: a vector's constant that is no number raises when the line runs, and `-"a"` compiles.
 
 ### 9.2 The map-cycle builtins, and the `sd` connect race
 

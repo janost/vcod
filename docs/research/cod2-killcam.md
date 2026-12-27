@@ -94,6 +94,15 @@ unless marked lnxded (`cod2_lnxded`). `cl` is a gclient, the playerstate at
   bit is clear in the spectate mask (the shift of `cl+0x2740` by the
   record's byte at `+4`).
 - VERIFIED: a follow not forced asks at `archivetime + psoffsettime`.
+- `cl+0x27a8`, every other write (lnxded, all accesses at that offset).
+  VERIFIED: -1 by `ClientConnect` (0x80f8e7a), `ClientSpawn` (0x80f92b4) and
+  `StopFollowing` (0x80ff252), which writes -1 to `spectatorclient` too; the
+  slot found by `Cmd_FollowCycle_f` (0x80ff4ac). `ClientDisconnect`
+  (0x80f94ce) runs `StopFollowing` on each connected spectator who follows
+  the leaver, a killcam's viewer included. `player_die` (0x810175a) sends
+  `Cmd_Score_f`'s line to each spectator whose `cl+0x27a8` is the victim,
+  once the killed callback is started. vcod: `RosterSlot::following`,
+  `ScriptRuntime::followers_of`, `GameHost::player_die_walk`.
 - VERIFIED, the stores on a copy: 0x26a8 bytes over the playerstate,
   `HudElem_UpdateClient(ps, self, 2)`, `eFlags` 0x100000 kept from the
   spectator's own, `pm_flags` 0x800000 off and 0x400000 on; a forced follow

@@ -645,10 +645,8 @@ arguments, not an entity method:
   `+0x20c`). INFERRED, off that and `CG_Player`'s `AnglesToAxis(cent+0x204)`
   at 0x300282d7: a player's frame, drawn or bolted, turns by its yaw alone,
   as vcod's yaw-only player frame does. A corpse (`eType` 2) takes its
-  `apos` whole through `BG_EvaluateTrajectory`; VERIFIED, every corpse in
-  the committed snapshot captures (`dyingpose`, `turret-hit`, `uo-arty`,
-  `uo-satchel`) carries pitch and roll 0, so vcod's yaw-only corpse reads
-  the same there.
+  `apos` whole through `BG_EvaluateTrajectory`, pitch and roll included
+  where it lies on a slope (`cod11-combat.md` 5.3).
 - VERIFIED, 0x493f40: a delayed element's queued record keeps the bolt,
   and the due branch calls 0x49e8d0 before the spawner. INFERRED, off its
   test of the record's entity, with the spawner's `relative` branch (R10): an

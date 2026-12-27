@@ -411,7 +411,8 @@ The server and the prediction move by the movement dvars a script sets
 mode jumps 64 units and falls 256 unhurt (12); the console sets them only
 under `sv_cheats 1`, as on 1.7.
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
-player, the sight to the one before, melee to fly free (15).
+player, the sight to the one before, melee to fly free (15); the
+`follownext` and `followprev` commands step too.
 
 **Combat** ([cod4-combat.md](../research/cod4-combat.md)), matched
 against a retail kill capture, entity numbers included:

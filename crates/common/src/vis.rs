@@ -353,6 +353,11 @@ fn clip_to_planes(
 /// Below this angular width (radians) a clipped portal is a numerical sliver
 /// at a shared edge, not an opening: its cone loses planes or wobbles.
 const SLIVER_EPS: f32 = 1e-4;
+/// How far from a plane a point still counts as on it (units, 0x4e2d20).
+const ON_PLANE: f32 = 1e-3;
+/// The visits that end [`WorldVis::walk`]. Retail has no such end: a view of UO's mp_arnhem takes
+/// 84,000 there.
+const WALK_VISITS_MAX: usize = 1024;
 /// Occluder box planes are pulled in by this (units) at build time, like
 /// retail's `d - eps` at load, so a portal brushing a wall is not occluded.
 const OCC_D_EPS: f32 = 1e-3;
@@ -475,7 +480,7 @@ pub struct WorldVis {
     min_recurse_depth: u8,
 }
 
-/// State threaded through the portal recursion: the eye and the unnarrowed
+/// State threaded through the portal walk: the eye and the unnarrowed
 /// frustum are fixed for the walk, the marks and the portal stack accumulate.
 struct Walk<'a> {
     eye: Vec3,
@@ -490,6 +495,14 @@ struct Walk<'a> {
     /// Each cell's occluder volumes, built on its first visit: they depend
     /// on the cell and the eye alone, and the walk revisits cells.
     volumes: Vec<Option<std::rc::Rc<Volumes>>>,
+}
+
+/// A cell [`WorldVis::walk`] sees into.
+struct Visit {
+    cell: usize,
+    /// The portal that led here and the visit that opened it.
+    from: Option<(usize, usize)>,
+    frustum: std::rc::Rc<Frustum>,
 }
 
 /// A cell's occluder volumes, each a set of planes.
@@ -785,7 +798,7 @@ impl WorldVis {
             return vis;
         }
         let mut w = start();
-        self.walk(cell, frustum, &mut w, 0);
+        self.walk(cell, &mut w);
         // above a cell's top the eye looks over its portal-less walls, which
         // the graph treats as full height: such cells are open from above
         for (ci, c) in self.cells.iter().enumerate() {
@@ -835,81 +848,96 @@ impl WorldVis {
         w.vis
     }
 
-    /// Marks the cell's geometry, then recurses through every portal whose
-    /// polygon still has area inside `frustum`, narrowed to that polygon.
-    fn walk(&self, cell: usize, frustum: &Frustum, w: &mut Walk, depth: usize) {
-        // retail has no depth limit; this only guards hostile data
-        if depth > 64 {
-            return;
-        }
-        // a portal graph that revisits cells cannot cost more than this
-        if w.vis.stats.cells_visited > 8 * self.cells.len() {
-            return;
-        }
-        w.vis.cells[cell] = true;
-        w.vis.stats.cells_visited += 1;
-        let c = self.cells[cell];
-        self.mark_tree(c.first_aabb, frustum, &mut w.vis);
-        for &gi in &self.cull_indices
-            [c.first_cull_index as usize..(c.first_cull_index + c.cull_count) as usize]
-        {
-            self.mark_group(gi as usize, frustum, &mut w.vis);
-        }
-        // A portal is hidden behind a volume when all its vertices are on the negative side of
-        // every plane of it (CoDMP 0x4e2860). Built once against the fixed eye.
-        let volumes = w.volumes[cell]
-            .get_or_insert_with(|| std::rc::Rc::new(self.occluder_volumes(cell, w.eye)))
-            .clone();
-        w.vis.stats.occluders += volumes.len();
-        let near = w.camera.planes.get(4).copied();
-        for pi in c.first_portal as usize..(c.first_portal + c.portal_count) as usize {
-            if w.on_stack[pi] {
-                continue;
-            }
-            let p = self.portals[pi];
-            let (n, dist) = self.planes[p.plane as usize];
-            // the plane faces out of this cell; past it the portal shows nothing
-            let side = n.dot(w.eye) - dist;
-            if side > 1.0 {
-                continue;
-            }
-            let verts =
-                &self.portal_verts[p.first_vert as usize..(p.first_vert + p.vert_count) as usize];
-            if !volumes.is_empty() && self.portal_in_occluders(&p, &volumes) {
-                w.vis.stats.portals_occluded += 1;
-                w.sealed[p.cell as usize] = true;
-                continue;
-            }
-            let mut poly = verts.to_vec();
-            // A portal closer than the near plane still shows its cell, so that plane is left out.
-            for &plane in frustum.planes.iter().filter(|&&p| Some(p) != near) {
-                poly = clip_polygon(&poly, plane);
-                if poly.len() < 3 {
+    /// Retail's portal recursion (CoDMP 0x4e44d0), breadth first: at `WALK_VISITS_MAX` the long
+    /// ways round are left out, not a cell beside the eye.
+    fn walk(&self, cell: usize, w: &mut Walk) {
+        let mut visits = vec![Visit {
+            cell,
+            from: None,
+            frustum: std::rc::Rc::new(w.camera.clone()),
+        }];
+        let mut at = 0;
+        while at < visits.len() {
+            let (cell, from) = (visits[at].cell, visits[at].from);
+            let frustum = visits[at].frustum.clone();
+            w.vis.cells[cell] = true;
+            w.vis.stats.cells_visited += 1;
+            self.mark_cell(cell, &frustum, &mut w.vis);
+            // A portal is hidden behind a volume when all its vertices are on the negative side of
+            // every plane of it (CoDMP 0x4e2860). Built once against the fixed eye.
+            let volumes = w.volumes[cell]
+                .get_or_insert_with(|| std::rc::Rc::new(self.occluder_volumes(cell, w.eye)))
+                .clone();
+            w.vis.stats.occluders += volumes.len();
+            let near = w.camera.planes.get(4).copied();
+            let c = self.cells[cell];
+            for pi in c.first_portal as usize..(c.first_portal + c.portal_count) as usize {
+                if visits.len() >= WALK_VISITS_MAX {
                     break;
                 }
-            }
-            if poly.len() < 3 || angular_width(w.eye, &poly) < SLIVER_EPS {
-                continue;
-            }
-            let mut child;
-            // within a unit of the plane the polygon degenerates: keep the parent
-            let next = if side >= -1.0 {
-                frustum
-            } else {
-                child = match w.view_proj {
-                    Some(m) => Frustum::from_polygon_beveled(w.eye, &poly, m),
-                    None => Frustum::from_polygon(w.eye, &poly),
+                let p = self.portals[pi];
+                let (n, dist) = self.planes[p.plane as usize];
+                // the plane faces out of this cell; past it the portal shows nothing (0x4e4549)
+                let side = n.dot(w.eye) - dist;
+                if side > 0.0 {
+                    continue;
+                }
+                let mut way = std::iter::successors(from, |&(_, v)| visits[v].from);
+                if way.any(|(opened, _)| opened == pi) {
+                    continue;
+                }
+                let verts = &self.portal_verts
+                    [p.first_vert as usize..(p.first_vert + p.vert_count) as usize];
+                if !volumes.is_empty() && self.portal_in_occluders(&p, &volumes) {
+                    w.vis.stats.portals_occluded += 1;
+                    w.sealed[p.cell as usize] = true;
+                    continue;
+                }
+                let mut poly = verts.to_vec();
+                // Only what lies past the entered portal shows through it: the way back lies on
+                // its plane (0x4e2eff).
+                if let Some((entered, _)) = from {
+                    let (en, ed) = self.planes[self.portals[entered].plane as usize];
+                    if verts.iter().all(|&v| en.dot(v) - ed <= ON_PLANE) {
+                        continue;
+                    }
+                    poly = clip_polygon(&poly, (en, -ed));
+                }
+                // A portal closer than the near plane still shows its cell, so that plane is left
+                // out.
+                for &plane in frustum.planes.iter().filter(|&&p| Some(p) != near) {
+                    poly = clip_polygon(&poly, plane);
+                    if poly.len() < 3 {
+                        break;
+                    }
+                }
+                // an eye in the opening leaves a point or a polygon at no distance
+                let stands_in = side >= -ON_PLANE && point_in_winding(w.eye, verts, n);
+                if !stands_in && (poly.len() < 3 || angular_width(w.eye, &poly) < SLIVER_EPS) {
+                    continue;
+                }
+                // within a unit of the plane the polygon degenerates: keep the parent (0x4e2f44)
+                let next = if side >= -1.0 {
+                    frustum.clone()
+                } else {
+                    let mut child = match w.view_proj {
+                        Some(m) => Frustum::from_polygon_beveled(w.eye, &poly, m),
+                        None => Frustum::from_polygon(w.eye, &poly),
+                    };
+                    // Every edge plane runs through the eye, so the cone reaches backwards and past
+                    // the far plane: the camera's near and far planes cap it.
+                    child
+                        .planes
+                        .extend_from_slice(w.camera.planes.get(4..6).unwrap_or_default());
+                    std::rc::Rc::new(child)
                 };
-                // Every edge plane runs through the eye, so the cone reaches backwards and past the
-                // far plane: the camera's near and far planes cap it.
-                child
-                    .planes
-                    .extend_from_slice(w.camera.planes.get(4..6).unwrap_or_default());
-                &child
-            };
-            w.on_stack[pi] = true;
-            self.walk(p.cell as usize, next, w, depth + 1);
-            w.on_stack[pi] = false;
+                visits.push(Visit {
+                    cell: p.cell as usize,
+                    from: Some((pi, at)),
+                    frustum: next,
+                });
+            }
+            at += 1;
         }
     }
 
@@ -2496,15 +2524,26 @@ mod tests {
     }
 
     #[test]
-    fn a_portal_closer_than_the_near_plane_still_opens_its_cell() {
-        let vis = WorldVis::build(&two_cell_world());
-        let eye = Vec3::new(-0.5, 0.0, 0.0);
-        let v = vis.visible(eye, &frustum_at(eye, Vec3::X), None);
-        assert_eq!(
-            v.cells,
-            vec![true, true],
-            "the 4-unit near plane must not clip the portal away"
-        );
+    fn a_portal_within_a_unit_opens_its_cell_once() {
+        let seen = |b: &MapWorld, x: f32, dir: Vec3| {
+            let eye = Vec3::new(x, 0.0, 0.0);
+            let v = WorldVis::build(b).visible(eye, &frustum_at(eye, dir), None);
+            (v.cells, v.stats.cells_visited)
+        };
+        let mut b = two_cell_world();
+        for (name, x) in [("nearer than the near plane", -0.5), ("on its plane", 0.0)] {
+            assert_eq!(seen(&b, x, Vec3::X), (vec![true, true], 2), "{name}");
+        }
+        // A's portal stands a unit inside A, the eye is past it and looks back
+        b.portals[0].plane = b.planes.len() as u32;
+        b.planes.push(Plane {
+            normal: [1.0, 0.0, 0.0],
+            dist: -1.0,
+        });
+        for v in &mut b.portal_verts[..4] {
+            v[0] = -1.0;
+        }
+        assert_eq!(seen(&b, -0.5, -Vec3::X), (vec![true, false], 1), "passed");
     }
 
     #[test]
