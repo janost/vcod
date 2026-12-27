@@ -1174,12 +1174,6 @@ impl Conn {
         self.command("donedl")
     }
 
-    /// `wwwdl fail`: the server answers with the gamestate again
-    /// (cod4-handshake.md 11), as for `donedl`.
-    pub fn www_failed(&mut self) -> usize {
-        self.command("wwwdl fail")
-    }
-
     /// A message's gamestate clears `cl`; its snapshot, copied over
     /// `cl.snap` (`iw3mp.exe` 0x4739d9), gives the next moves their base.
     fn take_ops(&mut self, ops: &[Op]) {

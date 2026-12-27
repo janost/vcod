@@ -250,14 +250,8 @@ fn download_round(
         events.extend(dls.poll());
         for e in events.drain(..) {
             match e {
-                DownloadEvent::Command(c) if c == "donedl" => {
-                    conn.done_downloading();
-                    waiting = true;
-                }
-                DownloadEvent::Command(c) if c == "wwwdl fail" => {
-                    conn.www_failed();
-                }
                 DownloadEvent::Command(c) => {
+                    waiting |= c == "donedl";
                     conn.command(c);
                 }
                 DownloadEvent::Side(ask) => {
