@@ -1,6 +1,6 @@
-//! A box tree over the static models, so a point trace tests only the
-//! models whose box its segment can reach. The walk it feeds still visits
-//! them in index order, so the result is the flat walk's.
+//! A box tree over the static models that can stop a trace, so a point trace
+//! tests only those whose box its segment can reach. The walk it feeds still
+//! visits them in index order, so the result is the flat walk's.
 
 use glam::Vec3;
 
@@ -29,10 +29,15 @@ impl StaticTree {
     pub(super) fn build(models: &[StaticModel]) -> StaticTree {
         let mut t = StaticTree {
             nodes: Vec::new(),
-            order: (0..models.len() as u32).collect(),
+            order: (0..models.len() as u32)
+                .filter(|&i| {
+                    let m = &models[i as usize];
+                    !m.no_collision && m.contents != 0
+                })
+                .collect(),
         };
-        if !models.is_empty() {
-            t.split(models, 0, models.len());
+        if !t.order.is_empty() {
+            t.split(models, 0, t.order.len());
         }
         t
     }

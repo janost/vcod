@@ -297,9 +297,12 @@ impl CollisionWorld {
 
     /// Whether [`Self::shot_trace`] reaches `end`: any contact answers, not the nearest.
     pub fn line_clear(&self, start: Vec3, end: Vec3) -> bool {
-        // CoD2's and CoD4's clip knows only the nearest.
-        if self.world_clip.is_some() {
-            return self.shot_trace(start, end).fraction >= 1.0;
+        // CoD2's and CoD4's clip knows only the nearest. Most lines stop there, and a static model
+        // costs more than all of it.
+        if let Some(clip) = &self.world_clip {
+            let mask = clip.shot_mask();
+            return self.point_trace(start, end, mask, false).fraction >= 1.0
+                && self.static_trace(start, end, mask, 1.0).is_none();
         }
         sweep(start, end, Vec3::ZERO, Vec3::ZERO);
         let capsule = Capsule::of(Vec3::ZERO, Vec3::ZERO);

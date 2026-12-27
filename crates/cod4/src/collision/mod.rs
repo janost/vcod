@@ -252,9 +252,7 @@ impl ClipMap {
             .candidates(start, end, tr.fraction, &mut near);
         for i in near.into_iter().map(|i| i as usize) {
             let sm = &self.static_models[i];
-            if sm.no_collision
-                || sm.contents & mask == 0
-                || box_misses(start, end, sm.absmin, sm.absmax, tr.fraction)
+            if sm.contents & mask == 0 || box_misses(start, end, sm.absmin, sm.absmax, tr.fraction)
             {
                 continue;
             }
