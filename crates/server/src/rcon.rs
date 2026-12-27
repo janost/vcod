@@ -209,18 +209,35 @@ pub fn command_line(args: &[String]) -> Option<String> {
     (line.chars().count() < MAX_LINE).then_some(line)
 }
 
-/// `Com_BeginRedirect`'s buffer: a print that would overflow it flushes what
-/// is there as one packet first, and whatever is left goes when the
-/// redirect ends, even if that is nothing.
+/// Where a command's `Com_Printf`s go: `Com_BeginRedirect`'s buffer, or
+/// [`Redirect::log`]. A print that would overflow the buffer flushes what is
+/// there as one packet first, and whatever is left goes when the redirect
+/// ends, even if that is nothing.
 #[derive(Default)]
 pub struct Redirect {
     buf: String,
     full: Vec<String>,
+    to_log: bool,
 }
 
 impl Redirect {
+    /// No redirect is open: each print is a line of the server's log.
+    pub fn log() -> Redirect {
+        Redirect {
+            to_log: true,
+            ..Default::default()
+        }
+    }
+
     /// Line by line, as retail prints its lists.
     pub fn print(&mut self, msg: &str) {
+        if self.to_log {
+            let text = msg.trim_end();
+            if !text.is_empty() {
+                log::info!("{text}");
+            }
+            return;
+        }
         for line in msg.split_inclusive('\n') {
             if self.buf.chars().count() + line.chars().count() > OUTPUT_BUF - 1 {
                 self.full.push(std::mem::take(&mut self.buf));

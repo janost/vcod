@@ -190,9 +190,10 @@ impl Server {
         // The first map comes through `SV_Map_f` too, so UO execs its config.
         self.game.fs = Some(fs.clone());
         let map = self.game.cfg.map.clone();
-        self.exec_map_cfg(&map);
+        let out = &mut Redirect::log();
+        self.exec_map_cfg(&map, out);
         self.change_max_clients();
-        self.load_scripts_with(fs, None, crate::game::script::Carry::default(), false)?;
+        self.load_scripts_with(fs, None, Default::default(), false, out)?;
         // Configstring 0 from the cvar table the scripts now own, as the
         // first frame's flush would write it.
         self.flush_serverinfo();
@@ -239,6 +240,7 @@ impl Server {
         restart: Option<RestartGametype>,
         carry: crate::game::script::Carry,
         save_persist: bool,
+        out: &mut Redirect,
     ) -> anyhow::Result<()> {
         let mut cvars = self.cvars(&*fs);
         // A restart keeps the level's client count: a `set` of it waits for the
@@ -269,9 +271,7 @@ impl Server {
         } else {
             use crate::engine::gametype::{DIR, FALLBACK, fall_back, names};
             let line = fall_back(&gametype, &names(&fs.file_list(DIR, ".gsc")));
-            if let Some(r) = self.game.redirect.as_mut() {
-                r.print(&line);
-            }
+            out.print(&line);
             self.force_gametype(FALLBACK);
             cvars.set("g_gametype", FALLBACK);
             FALLBACK.to_string()
@@ -846,14 +846,16 @@ mod tests {
         sv.push_console("map_restart");
         sv.tick(now);
         assert_eq!(sv.script_cvar("vc_trail").as_deref(), Some("axx"));
-        sv.spawn_server("mp_brecourt").expect("the map load failed");
+        sv.spawn_server("mp_brecourt", &mut Redirect::log())
+            .expect("the map load failed");
         assert_eq!(sv.script_cvar("vc_trail").as_deref(), Some("axxx"));
 
         // A set while the level runs is `Cvar_Set` on the live table, and
         // the next load builds on it.
         sv.set_cvar("vc_trail", "b");
         assert_eq!(sv.script_cvar("vc_trail").as_deref(), Some("b"));
-        sv.spawn_server("mp_carentan").expect("the map load failed");
+        sv.spawn_server("mp_carentan", &mut Redirect::log())
+            .expect("the map load failed");
         assert_eq!(sv.script_cvar("vc_trail").as_deref(), Some("bx"));
     }
 
@@ -919,7 +921,8 @@ mod tests {
             sv.script_cvar("sv_hostname").as_deref(),
             Some("vcod testxx")
         );
-        sv.spawn_server("mp_brecourt").expect("the map load failed");
+        sv.spawn_server("mp_brecourt", &mut Redirect::log())
+            .expect("the map load failed");
         assert_eq!(
             sv.script_cvar("sv_hostname").as_deref(),
             Some("vcod testxxx")
@@ -965,7 +968,7 @@ mod tests {
             "dm.gsc no longer writes scr_allow_vote at load"
         );
         sv.set_again(&[("scr_allow_vote", "0")]);
-        sv.drain_console(now);
+        sv.drain_console();
         assert_eq!(sv.script_cvar("scr_allow_vote").as_deref(), Some("0"));
     }
 

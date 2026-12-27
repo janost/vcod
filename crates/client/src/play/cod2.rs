@@ -2414,6 +2414,23 @@ pub(crate) mod tests {
         assert!(!s.take_reopen(&fs, None), "another level's list");
     }
 
+    /// Two mods with one weapon list.
+    #[test]
+    fn another_search_path_brings_its_own_weapon_files() {
+        let mut s = session(None);
+        let slot = vcod_cod2::net::protocol::CS_WEAPONS;
+        let line = format!("d {slot} kar98k_mp");
+        s.view.configstrings.apply_command(line.as_bytes());
+        let mut clip_size = |size: i32| {
+            let mut fs = Pk3Fs::empty();
+            let file = format!("WEAPONFILE\\clipSize\\{size}");
+            fs.overlay("weapons/mp/kar98k_mp", file.into_bytes());
+            s.ensure_weapons(&fs);
+            s.weapons().get(1).unwrap().params.clip_size
+        };
+        assert_eq!([clip_size(5), clip_size(30)], [5, 30]);
+    }
+
     /// The updated file lands beside the old iwd; a pure path leaves the mod's loose files off.
     #[test]
     fn cod2_live_an_updated_mod_iwd_wins_over_the_old_one() {

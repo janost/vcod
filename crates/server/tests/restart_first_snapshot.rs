@@ -28,7 +28,7 @@ fn step_frames(
     for p in pending {
         sv.handle_packet(ADDR, &p, now);
     }
-    sv.drain_console(now);
+    sv.drain_console();
     sv.tick_frames(now, frames);
     for (_, p) in sv.take_outgoing() {
         q.borrow_mut().to_client.push_back(p);

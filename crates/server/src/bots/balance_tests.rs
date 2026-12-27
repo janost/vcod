@@ -12,7 +12,7 @@ use super::yell::Yell;
 use crate::botmgmt::Side;
 use crate::cod2::{Cod2Config, Cod2Game, Cod2Server};
 use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
-use crate::engine::conn::ConnGame;
+use crate::engine::console::ConsoleGame;
 use crate::game::script::TEAM_ALLIES;
 use crate::server::bot_admin::AdminHost;
 use crate::server::{Server, ServerConfig};
@@ -339,7 +339,7 @@ fn a_cod11_bot_that_yelled_rejoins_a_restart_at_once() {
     let [yelled, quiet] = [(); 2].map(|()| m.join(Side::Allies));
     m.yell(yelled);
     m.sv.push_console("map_restart");
-    m.sv.drain_console(m.now);
+    m.sv.drain_console();
     let joined = (0..100).find(|_| {
         m.step();
         m.playing(quiet) || m.playing(yelled)

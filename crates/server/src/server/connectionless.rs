@@ -41,7 +41,7 @@ impl Server {
     ) {
         // A `connect` line is compressed; its tokenized userinfo is not kept.
         if cmd != "connect" {
-            self.game.argv1 = oob_argv(raw, 1);
+            self.core.argv1 = oob_argv(raw, 1);
         }
         match cmd {
             "getinfo" | "getstatus" | "getchallenge" | "connect" => {
@@ -255,19 +255,20 @@ impl Server {
     /// `SV_MasterGameCompleteStatus` (0x808bbc4) and `SVC_GameCompleteStatus`
     /// (0x808bfa8): the serverinfo with the argument as `challenge`, and a
     /// player line per connected client.
-    pub(super) fn game_complete_status(&mut self, arg: &str) {
+    pub(super) fn game_complete_status(&mut self, args: &[String], out: &mut Redirect) {
+        let arg = args.get(1).cloned().unwrap_or_default();
         let mut resolve = self.core.resolver;
         let (text, to) = self.core.masters.game_complete_status(
             self.game.dedicated,
             self.svs_time_ms(),
             &mut resolve,
         );
-        self.print(&text);
+        out.print(&text);
         if to.is_empty() {
             return;
         }
         let mut i = self.serverinfo();
-        let mut pairs = vec![("challenge", arg.to_string())];
+        let mut pairs = vec![("challenge", arg)];
         pairs.extend(self.demo_keywords(&i));
         if !self.info_pairs(&mut i, pairs) {
             return;
@@ -356,13 +357,13 @@ impl Server {
             Some(line) => log::info!("{line}"),
             None => return,
         }
-        self.game.redirect = Some(crate::rcon::Redirect::default());
+        let mut out = Redirect::default();
         match verdict {
-            Verdict::NoPassword => self.print(crate::rcon::NO_PASSWORD),
-            Verdict::BadPassword => self.print(crate::rcon::BAD_PASSWORD),
+            Verdict::NoPassword => out.print(crate::rcon::NO_PASSWORD),
+            Verdict::BadPassword => out.print(crate::rcon::BAD_PASSWORD),
             Verdict::Run(Some(line)) => {
                 self.core.execs = 0;
-                let ran = vcod_common::contain::catch(false, || self.exec_console_line(&line, now));
+                let ran = vcod_common::contain::catch(false, || self.exec_line(&line, &mut out));
                 if let Err(msg) = ran {
                     self.level_panicked("an rcon command", &msg, now);
                 }
@@ -372,10 +373,9 @@ impl Server {
         // A `quit` exits before the redirect is flushed, and a `killserver`
         // shuts the server down under it: no reply either way.
         if self.core.quit || self.game.killed {
-            self.game.redirect = None;
             return;
         }
-        for reply in self.game.redirect.take().unwrap_or_default().finish() {
+        for reply in out.finish() {
             self.send_oob(from, &reply);
         }
     }
@@ -407,40 +407,22 @@ impl Server {
     /// told and his open challenge cleared. Asked at `getchallenge` and at
     /// the connect.
     fn refuse_banned(&mut self, from: SocketAddr) -> bool {
+        let Some(kind) = self.ban_on(from, "") else {
+            return false;
+        };
+        self.core.challenges.forget(from);
+        if kind == "permanently" && !self.v15() {
+            self.send_oob(from, "error\nEXE_ERR_BAD_CDKEY");
+            return true;
+        }
+        // At the authorize `accept` on 1.5 (0x80896bc).
         let guid = guid_of(crate::engine::Lan::Cod1, from);
-        if self.core.bans.is_banned(guid) {
-            self.core.challenges.forget(from);
-            if self.v15() {
-                // 1.5's `ban.txt` check at the authorize `accept` (0x80896bc).
-                self.print(&format!(
-                    "rejected connection from permanently banned GUID {guid}\n"
-                ));
-                self.send_oob(
-                    from,
-                    "error\n\u{15}You are permanently banned from this server",
-                );
-            } else {
-                self.send_oob(from, "error\nEXE_ERR_BAD_CDKEY");
-            }
-            return true;
-        }
-        if self
-            .core
-            .run
-            .temp_bans
-            .banned(guid, self.core.sv_time_ms, self.kick_ban_time())
-        {
-            self.core.challenges.forget(from);
-            self.print(&format!(
-                "rejected connection from temporarily banned GUID {guid}\n"
-            ));
-            self.send_oob(
-                from,
-                "error\n\u{15}You are temporarily banned from this server",
-            );
-            return true;
-        }
-        false
+        log::info!("rejected connection from {kind} banned GUID {guid}");
+        self.send_oob(
+            from,
+            &format!("error\n\u{15}You are {kind} banned from this server"),
+        );
+        true
     }
 
     /// `SV_DirectConnect` (sv_client.c:252) with CoD's rejection strings.

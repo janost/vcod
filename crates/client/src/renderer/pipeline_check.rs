@@ -1188,7 +1188,8 @@ fn cod2_frame_shapes_draw_without_validation_errors() {
         // the retail capture's entities, viewed from behind the body
         let view = crate::cod2_scene::tests::replay();
         let f = crate::cod2_scene::tests::mid(&view);
-        crate::cod2_scene::Cod2Draw::new().draw(&f, &fs, &mut r);
+        let weapons = crate::play::cod2_weapons::LevelWeapons::read(&fs, &view.configstrings);
+        crate::cod2_scene::Cod2Draw::new().draw(&f, &weapons, &fs, &mut r);
         let body = crate::cod2_scene::players(&f)[0].frame.origin;
         let behind = (body - Vec3::X * 100.0 + Vec3::Z * 60.0, 0.0);
         assert_runs_hold(&mut r, (&fs, &errors), behind, &what, true);
@@ -1241,14 +1242,16 @@ fn cod2_renderer_builds_and_draws_without_validation_errors() {
 
     let view = crate::cod2_scene::tests::replay();
     let f = crate::cod2_scene::tests::mid(&view);
+    let weapons = crate::play::cod2_weapons::LevelWeapons::read(&fs, &view.configstrings);
     let mut draw = crate::cod2_scene::Cod2Draw::new();
-    let counts = draw.draw(&f, &fs, &mut r);
+    let counts = draw.draw(&f, &weapons, &fs, &mut r);
     assert!(counts.player_parts >= 3, "{counts:?}");
     let body = crate::cod2_scene::players(&f)[0].frame.origin;
     let yaw = 0.0;
     let eye = body - Vec3::X * 100.0 + Vec3::Z * 60.0;
 
-    let rig = crate::cod2_viewmodel::load_rig(&fs, "kar98k_mp", None).unwrap();
+    let kar98k = &weapons.named("kar98k_mp").unwrap().def;
+    let rig = crate::cod2_viewmodel::load_rig(&fs, kar98k, None).unwrap();
     r.set_viewmodel(&fs, &rig.models);
     let feathered = r
         .shader_lib
@@ -1309,8 +1312,9 @@ fn cod2_capture_frame_draws_lit() {
     r.load_world(&bsp, &fs).unwrap();
     let view = crate::cod2_scene::tests::replay();
     let f = crate::cod2_scene::tests::mid(&view);
+    let weapons = crate::play::cod2_weapons::LevelWeapons::read(&fs, &view.configstrings);
     let mut draw = crate::cod2_scene::Cod2Draw::new();
-    draw.draw(&f, &fs, &mut r);
+    draw.draw(&f, &weapons, &fs, &mut r);
     let body = crate::cod2_scene::players(&f)[0].frame.origin;
     let shots = std::env::var_os("VCOD_C4_SHOTS").map(std::path::PathBuf::from);
     let behind = (body - Vec3::X * 100.0 + Vec3::Z * 40.0, 0.0);
@@ -1350,8 +1354,9 @@ fn cod2_cookie_receivers_over_the_prepass() {
     r.load_world(&bsp, &fs).unwrap();
     let view = crate::cod2_scene::tests::replay();
     let f = crate::cod2_scene::tests::mid(&view);
+    let weapons = crate::play::cod2_weapons::LevelWeapons::read(&fs, &view.configstrings);
     let mut draw = crate::cod2_scene::Cod2Draw::new();
-    draw.draw(&f, &fs, &mut r);
+    draw.draw(&f, &weapons, &fs, &mut r);
     let body = crate::cod2_scene::players(&f)[0].frame.origin;
     let shots = std::env::var_os("VCOD_C4_SHOTS").map(std::path::PathBuf::from);
     let behind = (body - Vec3::X * 100.0 + Vec3::Z * 40.0, 0.0);

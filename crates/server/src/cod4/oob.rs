@@ -1,6 +1,7 @@
 //! CoD4 1.7's connectionless packets (docs/research/cod4-handshake.md 2,
 //! 3): `getinfo`, `getstatus`, `getchallenge`, the plain-text `connect`,
-//! the seven `stats` packets and `rcon`, and the console the last runs.
+//! the seven `stats` packets and `rcon`, and the table of the console the last
+//! runs.
 
 use std::net::SocketAddr;
 use std::time::Instant;
@@ -9,7 +10,9 @@ use vcod_cod4::net::stats::{STAT_CHUNK, STAT_PACKETS, STATS_BYTES};
 
 use super::{Cod4Game, Cod4Server, State};
 use crate::cvars::Domain;
-use crate::engine::{GameModule, conn};
+use crate::engine::bans::{Guid, guid_of};
+use crate::engine::console::{Command, ConsoleGame, Seat, StatusForm, chat, default_cfg, raw_len};
+use crate::engine::{Engine, conn};
 use crate::rcon::Redirect;
 
 /// The engine dvars the info strings read, at the values of
@@ -388,6 +391,114 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
     ("stopspeed", "100"),
 ];
 
+/// The commands of 1.7's `cmdlist` that vcod runs, in its order (VERIFIED
+/// live, a dedicated server's).
+const COMMANDS: &[Command<Cod4Game>] = &[
+    ("cmdlist", Engine::list_commands),
+    ("say", Engine::console_say),
+    ("vstr", Engine::vstr),
+    ("set", Engine::set_command),
+    ("reset", Engine::reset),
+    ("toggle", Engine::toggle),
+    ("setu", Engine::set_command),
+    ("heartbeat", Engine::beat),
+    ("dumpuser", Engine::dump_user),
+    ("touchFile", Engine::touch_file),
+    ("map", Engine::load_map),
+    ("tell", Engine::console_tell),
+    ("killserver", Engine::kill_server),
+    ("devmap", Engine::load_map),
+    ("map_rotate", Engine::rotate_map),
+    ("fast_restart", Engine::restart_fast),
+    ("map_restart", Engine::restart_map),
+    ("systeminfo", Engine::system_info),
+    ("serverinfo", Engine::server_info),
+    ("status", Engine::status),
+    ("clientkick", Engine::kick_by_number),
+    ("unbanUser", Engine::unban_user),
+    ("tempBanClient", Engine::kick_by_number),
+    ("tempBanUser", Engine::kick_by_name),
+    ("kick", Engine::kick_by_name),
+    ("banClient", Engine::ban_player),
+    ("banUser", Engine::ban_player),
+    ("onlykick", Engine::kick_by_name),
+    ("writeconfig", Cod4Server::write_config),
+    ("quit", Engine::quit),
+    ("exec", Engine::exec_file),
+    ("wait", Engine::wait),
+    ("dvar_float", Engine::dvar_typed),
+    ("dvar_int", Engine::dvar_typed),
+    ("dvar_bool", Engine::dvar_typed),
+    ("setdvartotime", Cod4Server::set_to_time),
+    ("setfromdvar", Engine::set_from_dvar),
+    ("seta", Engine::set_command),
+    ("sets", Engine::set_command),
+    ("togglep", Engine::toggle),
+];
+const BOT_COMMANDS: &[Command<Cod4Game>] = &crate::server::bot_admin::commands();
+
+impl ConsoleGame for Cod4Game {
+    const NO_GUID: &'static str = "Can't ban user, GUID is unknown\n";
+
+    fn commands(_: &Cod4Server) -> [&'static [Command<Self>]; 3] {
+        [COMMANDS, &[], BOT_COMMANDS]
+    }
+    /// `Dvar_Command`'s print; a dvar a `set` made is a string (`Domain is any
+    /// text`, VERIFIED live). One vcod registers without its domain has no such line.
+    fn cvar_command(e: &mut Cod4Server, args: &[String], out: &mut Redirect) -> bool {
+        let (dvars, name) = (e.game.cvars(), args[0].as_str());
+        let query = if dvars.domain(name).is_some() || dvars.user_created(name) {
+            dvars.query(name)
+        } else {
+            dvars.query_values(name)
+        };
+        e.dvar_line(args, query, out)
+    }
+    /// `SVC_Status` (0x817661b) and `SV_Serverinfo_f` (0x816c649) read
+    /// the dvars, not configstring 0 (cod4-handshake.md 2.1).
+    fn serverinfo(e: &Cod4Server) -> String {
+        e.serverinfo()
+    }
+    /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x816c611).
+    fn systeminfo(e: &Cod4Server) -> String {
+        e.systeminfo_dvars()
+    }
+    fn say_to_all(e: &mut Cod4Server, text: &str) {
+        e.send_to_all(&chat(text));
+    }
+    fn map(e: &Cod4Server) -> &str {
+        &e.game.cfg.map
+    }
+    fn status_form(_: &Cod4Server) -> StatusForm {
+        StatusForm {
+            guid: 32,
+            name_len: raw_len,
+        }
+    }
+    fn script(e: &mut Cod4Server) -> Option<&mut crate::game::script::ScriptRuntime> {
+        e.game.level.as_mut().map(|l| &mut l.rt)
+    }
+    fn seat(e: &Cod4Server, slot: usize) -> Option<Seat<'_>> {
+        let c = e.core.clients.get(slot)?.as_ref()?;
+        Some(conn::seat::<Self>(c, &c.extra.guid))
+    }
+    fn guid(_: SocketAddr, hex: &str) -> Guid {
+        hex.into()
+    }
+    /// vcod's stand-in for the authorize server's tie of a GUID to a key: an off-LAN
+    /// client's [`guid_of`], as text, for `ban.txt` holds it beside the hexes.
+    fn address_guid(addr: SocketAddr) -> Option<Guid> {
+        let n = guid_of(crate::engine::Lan::Cod2, addr);
+        (n != 0).then(|| Guid::Text(n.to_string()))
+    }
+    fn kick_ban_time(e: &Cod4Server) -> f32 {
+        e.game.cvars().float("sv_kickBanTime")
+    }
+    fn drop_client(e: &mut Cod4Server, slot: usize, reason: &str) {
+        e.drop_client(slot, reason);
+    }
+}
+
 impl Cod4Server {
     pub(super) fn connectionless(&mut self, from: SocketAddr, payload: &[u8], now: Instant) {
         let text = conn::oob_line(payload);
@@ -421,7 +532,7 @@ impl Cod4Server {
 
     /// `SV_GetChallenge` (0x816f05a): the hex's bans, then `challengeResponse`; the hex is the
     /// GUID the connect takes. vcod skips the authorize server retail asks off the LAN
-    /// (cod4-handshake.md 15), so an off-LAN address is banned beside the hex ([`address_guid`]).
+    /// (cod4-handshake.md 15), so an off-LAN address is banned beside the hex ([`ConsoleGame::address_guid`]).
     fn get_challenge(&mut self, from: SocketAddr, sent: &str) {
         if self.refuse_per_ip(from, true) {
             return;
@@ -524,379 +635,15 @@ impl Cod4Server {
         !self.pure() || !self.game.cvars().get("fs_game").is_empty()
     }
 
-    /// The console's commands, and a bare dvar name to read or write.
-    pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
-        #[cfg(test)]
-        crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
-        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, line);
-        let Some(cmd) = args.first() else {
+    /// `setdvartotime` (file 0x1dbe71): `Sys_Milliseconds`, for which the
+    /// server's clock stands in here.
+    fn set_to_time(&mut self, args: &[String], out: &mut Redirect) {
+        let [_, name] = args else {
+            out.print("USAGE: set <variable>\n");
             return;
         };
-        let arg = |i: usize| args.get(i).map_or("", String::as_str);
-        match cmd.to_ascii_lowercase().as_str() {
-            // `SV_Status_f` (0x816c658, cod4-handshake.md 14): `lastmsg` is `svs.time` less
-            // `lastPacketTime` (0x816c824), the name padded to 16 by its raw length.
-            "status" => {
-                out.print(&format!("map: {}\n", self.game.cfg.map));
-                out.print("num score ping guid                             name            lastmsg address               qport rate\n");
-                out.print("--- ----- ---- -------------------------------- --------------- ------- --------------------- ----- -----\n");
-                for slot in 0..self.core.clients.len() {
-                    let score = self.client_score(slot);
-                    let Some(c) = self.core.clients[slot].as_ref() else {
-                        continue;
-                    };
-                    let ping = match c.state {
-                        State::Connected => "CNCT ".to_string(),
-                        State::Zombie => "ZMBI ".to_string(),
-                        _ => format!("{:4} ", c.link.ping.min(9999)),
-                    };
-                    let name = &c.name;
-                    let line = format!(
-                        "{slot:3} {:5} {ping}{:>32} {name}^7{:pad$}{:7} {:<22}{:5} {:5}\n",
-                        score,
-                        c.extra.guid,
-                        "",
-                        self.core.sv_time_ms - c.link.last_packet_ms,
-                        c.link.addr.to_string(),
-                        c.link.netchan.qport,
-                        c.rates.rate,
-                        pad = 16usize.saturating_sub(name.chars().count()),
-                    );
-                    out.print(&line);
-                }
-            }
-            "serverinfo" | "systeminfo" | "dumpuser" | "tell" | "banuser" | "banclient"
-            | "unbanuser" => {
-                self.console_common(&args, out);
-            }
-            "clientkick" => {
-                if args.len() != 2 {
-                    out.print(&format!("Usage: {cmd} <client number>\n"));
-                } else if let Some(slot) = self.player_by_num(arg(1), out) {
-                    self.kick_slot(slot, out);
-                }
-            }
-            "map" | "devmap" if arg(1).is_empty() => out.print(&crate::rcon::map_usage(cmd)),
-            "map" | "devmap" => {
-                let devmap = cmd.eq_ignore_ascii_case("devmap");
-                let r = self.map_command(arg(1), devmap, out);
-                self.game.fatal = self.go_on("cod4", r, out).or(self.game.fatal.take());
-            }
-            "map_restart" | "fast_restart" => {
-                let r = self.map_restart(cmd.eq_ignore_ascii_case("fast_restart"), out);
-                self.game.fatal = self.go_on("cod4", r, out).or(self.game.fatal.take());
-            }
-            "map_rotate" => {
-                let r = self.map_rotate(out);
-                self.game.fatal = self.go_on("cod4", r, out).or(self.game.fatal.take());
-            }
-            "tempbanclient" | "tempbanuser" | "kick" | "onlykick" => {
-                self.kick_command(cmd, &args, out);
-            }
-            // `SV_Heartbeat_f` (0x816c180): the next heartbeat is due at
-            // once (`svs.nextHeartbeatTime` to INT_MIN).
-            "heartbeat" => self.core.masters.force(),
-            // `SV_KillServer_f` (0x816c2f2): `SV_Shutdown("EXE_SERVERKILLED")`.
-            "killserver" => Cod4Game::shutdown(self, "EXE_SERVERKILLED"),
-            // `SV_ConSay_f` (0x816d328) and `SV_ConTell_f` (0x816cca6): one pair of quotes around
-            // the joined arguments is cut; the chat line is `%c "\x15%s"` (0x82300c7).
-            "say" if args.len() > 1 => {
-                let line = format!(
-                    "h \"\u{15}console: {}\"",
-                    crate::engine::conn::console_args(&args[1..])
-                );
-                self.send_to_all(&line);
-            }
-            "say" => out.print(crate::rcon::SAY_USAGE),
-            // vcod's bot management (`server/bot_admin.rs`, docs/bots.md).
-            "addbot" => crate::server::bot_admin::add_bot_command(self, &args[1..], out),
-            "removebot" | "kickbot" => {
-                let arg = (args.len() > 1).then(|| args[1..].join(" "));
-                crate::server::bot_admin::remove_bot_command(self, arg.as_deref(), out);
-            }
-            "listbots" => crate::server::bot_admin::list_bots(self, out),
-            "quit" => {
-                Cod4Game::shutdown(self, "EXE_SERVERQUIT");
-                self.core.quit = true;
-            }
-            "set" | "seta" | "sets" | "setu" => {
-                if let Some((name, value)) = crate::cvars::set_args(&args) {
-                    if !self.console_set(name, &value, out) {
-                        return;
-                    }
-                    // `seta` archives a registered dvar too: the next
-                    // `writeconfig` has it.
-                    if cmd.eq_ignore_ascii_case("seta") {
-                        self.game
-                            .cvars_mut()
-                            .add_flags(arg(1), crate::cvars::flag::ARCHIVE);
-                    }
-                } else {
-                    out.print(&crate::cvars::dvar_set_usage(cmd));
-                }
-            }
-            "toggle" | "togglep" => self.toggle(cmd.eq_ignore_ascii_case("togglep"), &args, out),
-            "reset" => match self.game.cvars().lookup(arg(1)) {
-                _ if args.len() != 2 => out.print("USAGE: reset <variable>\n"),
-                Some((n, _, d)) => {
-                    let (n, d) = (n.to_string(), d.to_string());
-                    self.console_set(&n, &d, out);
-                }
-                None => {}
-            },
-            "setfromdvar" => match self.game.cvars().lookup(arg(2)) {
-                _ if args.len() != 3 => out.print("USAGE: setfromdvar <dest_dvar> <source_dvar>\n"),
-                Some((_, v, _)) => {
-                    let v = v.to_string();
-                    self.console_set(arg(1), &v, out);
-                }
-                None => out.print(&format!("dvar '{}' doesn't exist\n", arg(2))),
-            },
-            // `Cmd_Vstr_f`: the dvar's value ahead of the buffer.
-            "vstr" => {
-                if args.len() != 2 {
-                    out.print("vstr <variablename> : execute a variable command\n");
-                } else if let Some(line) = self.core.over_execs(&format!("vstr {}", arg(1))) {
-                    out.print(&line);
-                } else {
-                    let text = self.game.cvars().get(arg(1));
-                    self.core.inserted = vcod_common::text::split_commands(text);
-                }
-            }
-            // Holds the rest of the buffer a frame.
-            "wait" => self.core.console_waits = true,
-            "exec" => self.exec_file(&args, out),
-            "writeconfig" => self.write_config(&args, out),
-            "dvar_bool" | "dvar_int" | "dvar_float" => self.dvar_typed(&args, out),
-            // `setdvartotime` (file 0x1dbe71): `Sys_Milliseconds`, for which
-            // the server's clock stands in here.
-            "setdvartotime" => {
-                if args.len() == 2 {
-                    let now = self.core.sv_time_ms.to_string();
-                    self.console_set(arg(1), &now, out);
-                } else {
-                    out.print("USAGE: set <variable>\n");
-                }
-            }
-            // `touchFile` marks a file referenced and prints nothing
-            // (VERIFIED live: no file written).
-            "touchfile" => {
-                if args.len() != 2 {
-                    out.print("Usage: touchFile <file>\n");
-                }
-            }
-            "cmdlist" => {
-                for name in COMMANDS {
-                    out.print(&format!("{name}\n"));
-                }
-                out.print(&format!("{} commands\n", COMMANDS.len()));
-            }
-            name => match self.game.cvars().query_values(name) {
-                Some(_) if args.len() >= 2 => {
-                    self.console_set(name, &args[1..].join(" "), out);
-                }
-                // `Dvar_Command`'s print; a dvar a `set` made is a string
-                // (`  Domain is any text`). VERIFIED live.
-                Some(values) => {
-                    out.print(&values);
-                    if let Some(dom) = self.game.cvars().domain(name) {
-                        out.print(&format!("  {}\n", dom.describe()));
-                    } else if self.game.cvars().user_created(name) {
-                        out.print("  Domain is any text\n");
-                    }
-                }
-                None => out.print(&crate::rcon::unknown_command(cmd)),
-            },
-        }
-    }
-}
-
-impl Cod4Server {
-    /// `kick`, `tempBanUser` (0x816cb4a), `onlykick` (0x816cb36) and `tempBanClient`:
-    /// `SV_KickClient`'s drop with `EXE_PLAYERKICKED`. All but `onlykick` hold the GUID out
-    /// for `sv_kickBanTime` seconds (0x816e808); `kick all` bans nobody.
-    fn kick_command(&mut self, cmd: &str, args: &[String], out: &mut Redirect) {
-        let by_number = cmd.eq_ignore_ascii_case("tempbanclient");
-        // `SV_KickUser_f`'s helper (0x816ca14): one argument, else the
-        // usage; a name no player has but `all` drops every client.
-        if args.len() != 2 {
-            out.print(&if by_number {
-                format!("Usage: {cmd} <client number>\n")
-            } else {
-                format!("Usage: {cmd} <player name>\n{cmd} all = kick everyone\n")
-            });
-            return;
-        }
-        let who = args[1].as_str();
-        let Some(slot) = self.find_client(!by_number, who, out) else {
-            if !by_number && who.eq_ignore_ascii_case("all") {
-                for slot in 0..self.core.clients.len() {
-                    self.kick_slot(slot, out);
-                }
-            }
-            return;
-        };
-        let c = self.core.clients[slot].as_ref().unwrap();
-        let (name, guid, addr) = (
-            crate::game::say::clean_name(&c.name),
-            c.extra.guid.clone(),
-            address_guid(c.link.addr),
-        );
-        self.kick_slot(slot, out);
-        if !cmd.eq_ignore_ascii_case("onlykick") {
-            out.print(&format!(
-                "{name} (guid \"{guid}\") was kicked for cheating\n"
-            ));
-            let now = self.core.sv_time_ms;
-            self.game
-                .temp_bans
-                .retain(|(g, a, _)| *g != guid || *a != addr);
-            if self.game.temp_bans.len() == 16 {
-                self.game.temp_bans.remove(0);
-            }
-            self.game.temp_bans.push((guid, addr, now));
-        }
-    }
-
-    /// `G_GetClientScore` (0x80b384e): the script's `score` (`sess.score`),
-    /// 0 for a slot with no entity.
-    pub(super) fn client_score(&mut self, slot: usize) -> i32 {
-        self.game
-            .level
-            .as_mut()
-            .and_then(|l| l.rt.client_field(slot, "score"))
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0)
-    }
-
-    /// `SV_GetPlayerByName` (0x816c1b6), a name as sent or cleaned of
-    /// colours, case folded, a client past `CS_ZOMBIE`; or
-    /// [`Self::player_by_num`]. A miss prints why.
-    pub(super) fn find_client(
-        &self,
-        by_name: bool,
-        who: &str,
-        out: &mut Redirect,
-    ) -> Option<usize> {
-        let found = if by_name {
-            (0..self.core.clients.len()).find(|&s| {
-                self.core.clients[s].as_ref().is_some_and(|c| {
-                    c.state > State::Zombie
-                        && (c.name.eq_ignore_ascii_case(who)
-                            || crate::game::say::clean_name(&c.name).eq_ignore_ascii_case(who))
-                })
-            })
-        } else {
-            return self.player_by_num(who, out);
-        };
-        if found.is_none() {
-            out.print(&format!("Player {who} is not on the server\n"));
-        }
-        found
-    }
-
-    /// `SV_BanClient` (0x8171360): `%s %s\r\n` (GUID, cleaned name) appended and the client
-    /// kicked, unless he has no GUID or is in `ban.txt`. vcod also appends an off-LAN
-    /// client's [`address_guid`], so one with a new hex stays out.
-    pub(super) fn ban_client(&mut self, slot: usize, out: &mut Redirect) {
-        let Some(c) = self.core.clients[slot].as_ref() else {
-            return;
-        };
-        let (guid, name, addr) = (
-            c.extra.guid.clone(),
-            crate::game::say::clean_name(&c.name),
-            address_guid(c.link.addr),
-        );
-        let keys: Vec<String> = [Some(guid).filter(|g| !g.is_empty()), addr]
-            .into_iter()
-            .flatten()
-            .collect();
-        if keys.is_empty() {
-            out.print("Can't ban user, GUID is unknown\n");
-        } else if keys.iter().all(|k| self.core.bans.lists_guid(k)) {
-            out.print(&format!("This GUID ({}) is already banned\n", keys[0]));
-        } else {
-            for k in keys {
-                if !self.core.bans.lists_guid(&k) {
-                    self.core.bans.append_line(&k, &name);
-                }
-            }
-            self.kick_slot(slot, out);
-        }
-    }
-
-    /// The kick helper's drop (0x816c96e; cod4-handshake.md 14.1): its
-    /// `<slot>:<name> <reason>` line reaches the redirect; a zombie prints and
-    /// drops nothing.
-    fn kick_slot(&mut self, slot: usize, out: &mut Redirect) {
-        let Some(c) = self.core.clients[slot].as_ref() else {
-            return;
-        };
-        if c.state == State::Zombie {
-            return;
-        }
-        out.print(&format!("{slot}:{} EXE_PLAYERKICKED\n", c.name));
-        self.drop_client(slot, "EXE_PLAYERKICKED");
-    }
-
-    /// `SV_IsTempBannedGuid`: a GUID a ban named within
-    /// `sv_kickBanTime` seconds; vcod's address guid the same.
-    pub(super) fn temp_banned(&self, guid: &str, addr: Option<&str>) -> bool {
-        let secs = self.game.cvars().float("sv_kickBanTime");
-        let now = self.core.sv_time_ms;
-        self.game.temp_bans.iter().any(|(g, a, t)| {
-            let named = (!guid.is_empty() && g == guid) || (addr.is_some() && a.as_deref() == addr);
-            named && f64::from(secs) * 1000.0 >= f64::from(now - t)
-        })
-    }
-}
-
-/// vcod's stand-in for the authorize server's tie of a GUID to a key: an
-/// off-LAN client's IPv4 address as a signed integer, as CoD1 and CoD2 ban
-/// ([`crate::engine::bans::guid_of`]); `None` on the LAN.
-pub(super) fn address_guid(addr: SocketAddr) -> Option<String> {
-    match crate::engine::bans::guid_of(crate::engine::Lan::Cod2, addr) {
-        0 => None,
-        g => Some(g.to_string()),
-    }
-}
-
-impl Cod4Server {
-    /// `Dvar_Toggle_f` (`toggle`, `togglep`): a 0/1 dvar flips, one with a
-    /// value list steps to the value after its own (the first when its own
-    /// is not listed); `togglep` prints the new value (VERIFIED live).
-    fn toggle(&mut self, print: bool, args: &[String], out: &mut Redirect) {
-        if args.len() < 2 {
-            out.print(&format!(
-                "USAGE: {} <variable> <optional value sequence>\n",
-                args[0].to_ascii_lowercase()
-            ));
-            return;
-        }
-        let Some((name, value, default)) = self.game.cvars().lookup(&args[1]) else {
-            out.print(&format!("toggle failed: dvar '{}' not found.\n", args[1]));
-            return;
-        };
-        let (name, value) = (name.to_string(), value.to_string());
-        let boolean = |v: &str| v == "0" || v == "1";
-        let next = if args.len() > 2 {
-            let list = &args[2..];
-            let at = list.iter().position(|v| *v == value);
-            list[at.map_or(0, |i| (i + 1) % list.len())].clone()
-        } else if boolean(&value) && boolean(default) {
-            if value == "0" { "1" } else { "0" }.to_string()
-        } else {
-            out.print(&format!(
-                "'toggle' with no arguments makes no sense for dvar '{name}'\n"
-            ));
-            return;
-        };
-        if !self.console_set(&name, &next, out) {
-            return;
-        }
-        if print {
-            out.print(&format!("{name} toggled to {next}\n"));
-        }
+        let now = self.core.sv_time_ms.to_string();
+        self.console_set(name, &now, out);
     }
 
     /// `Com_WriteConfig_f` (file 0x1db56b): `<name>` (`.cfg` added when it has no extension) under
@@ -938,154 +685,14 @@ impl Cod4Server {
         text
     }
 
-    /// `dvar_bool <name> <default>`, `dvar_int` and `dvar_float <name>
-    /// <default> <min> <max>`: a dvar of that domain, made at the default when
-    /// it does not exist.
-    fn dvar_typed(&mut self, args: &[String], out: &mut Redirect) {
-        let cmd = args[0].to_ascii_lowercase();
-        let num = |i: usize| crate::game::builtins::cvar::atof(&args[i]);
-        let domain = match (cmd.as_str(), args.len()) {
-            ("dvar_bool", 3) => Domain::Bool,
-            ("dvar_int", 5) => Domain::Int(num(3) as i32, num(4) as i32),
-            ("dvar_float", 5) => Domain::Float(num(3), num(4)),
-            ("dvar_bool", _) => {
-                out.print(&format!("USAGE: {cmd} <name> <default>\n"));
-                return;
-            }
-            _ => {
-                out.print(&format!("USAGE: {cmd} <name> <default> <min> <max>\n"));
-                return;
-            }
-        };
-        self.game
-            .cvars_mut()
-            .register_domain(&args[1], &args[2], domain, 0);
-    }
-
-    /// `Cmd_Exec_f` (0x81121a2; cod4-handshake.md 14.1): `config_mp.cfg` off the disk only; any
-    /// other name first a rawfile of the loaded zones, then the search path ([`Self::read_disk`]);
-    /// a miss prints the argument as typed. The lines go ahead of the buffer.
-    fn exec_file(&mut self, args: &[String], out: &mut Redirect) {
-        if args.len() != 2 {
-            out.print("exec <filename> : execute a script file\n");
-            return;
-        }
-        if let Some(line) = self.core.over_execs(&format!("exec {}", args[1])) {
-            out.print(&line);
-            return;
-        }
-        let name = default_cfg(&args[1]);
-        let disk_only = name.eq_ignore_ascii_case("config_mp.cfg");
-        let text = match self.rawfile(&name).filter(|_| !disk_only) {
-            Some(raw) => {
-                out.print(&format!("execing {name} from fastfile\n"));
-                raw
-            }
-            None => match self.read_disk(&name) {
-                Some(raw) => {
-                    out.print(&format!("execing {name} from disk\n"));
-                    raw
-                }
-                None if disk_only => return,
-                None => {
-                    out.print(&format!("^1Error: couldn't exec {}\n", args[1]));
-                    return;
-                }
-            },
-        };
-        let text = vcod_common::text::utf8_or_latin1(text);
-        self.core.inserted = vcod_common::text::split_commands(&text);
-    }
-
     /// A rawfile of the loaded zones by name, the zone loaded last first.
-    fn rawfile(&self, name: &str) -> Option<Vec<u8>> {
+    pub(super) fn rawfile(&self, name: &str) -> Option<Vec<u8>> {
         self.game.zones.iter().rev().find_map(|z| {
             z.raw_files
                 .iter()
                 .find(|r| r.name.eq_ignore_ascii_case(name))
                 .map(|r| r.data.clone())
         })
-    }
-
-    /// `FS_ReadFile` off 1.7's search path: the `fs_game` directory then
-    /// `main/`, each under the home path then the base path, a directory's iwds
-    /// ahead of its loose files, the `localized_*` iwds last.
-    fn read_disk(&self, name: &str) -> Option<Vec<u8>> {
-        let cv = self.game.cvars();
-        let mut roots: Vec<&str> = ["fs_homepath", "fs_basepath"]
-            .iter()
-            .map(|d| cv.get(d))
-            .filter(|d| !d.is_empty())
-            .collect();
-        roots.dedup();
-        let games: Vec<&str> = match cv.get("fs_game") {
-            "" => vec!["main"],
-            g => vec![g, "main"],
-        };
-        let dirs: Vec<std::path::PathBuf> = games
-            .iter()
-            .flat_map(|g| {
-                roots.iter().map(move |r| {
-                    let g = std::path::Path::new(g);
-                    vcod_common::game_dir::resolve_ci(std::path::Path::new(r), g)
-                })
-            })
-            .collect();
-        vcod_common::pk3::read_search(&dirs, vcod_common::pk3::ArchiveKind::Iwd, name)
-    }
-}
-
-/// The commands `cmdlist` names: 1.7's (VERIFIED live, a dedicated
-/// server's `cmdlist`, in its order) that the console here runs.
-const COMMANDS: &[&str] = &[
-    "cmdlist",
-    "say",
-    "vstr",
-    "set",
-    "reset",
-    "toggle",
-    "setu",
-    "heartbeat",
-    "dumpuser",
-    "touchFile",
-    "map",
-    "tell",
-    "killserver",
-    "devmap",
-    "map_rotate",
-    "fast_restart",
-    "map_restart",
-    "systeminfo",
-    "serverinfo",
-    "status",
-    "clientkick",
-    "unbanUser",
-    "tempBanClient",
-    "tempBanUser",
-    "kick",
-    "banClient",
-    "banUser",
-    "onlykick",
-    "writeconfig",
-    "quit",
-    "exec",
-    "wait",
-    "dvar_float",
-    "dvar_int",
-    "dvar_bool",
-    "setdvartotime",
-    "setfromdvar",
-    "seta",
-    "sets",
-    "togglep",
-];
-
-/// `COM_DefaultExtension(name, ".cfg")`.
-fn default_cfg(name: &str) -> String {
-    if std::path::Path::new(name).extension().is_none() {
-        format!("{name}.cfg")
-    } else {
-        name.to_string()
     }
 }
 

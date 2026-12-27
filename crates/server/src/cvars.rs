@@ -236,7 +236,12 @@ impl Domain {
     /// `value` clamped into the domain (0x80b20b8), rendered.
     fn clamp(self, value: &str) -> String {
         match self {
-            Domain::Int(lo, hi) => vcod_common::text::atoi(value).clamp(lo, hi).to_string(),
+            Domain::Int(lo, hi) => match vcod_common::text::atoi(value) {
+                v if v < lo => lo,
+                v if v > hi => hi,
+                v => v,
+            }
+            .to_string(),
             Domain::Float(lo, hi) => {
                 let v = Self::atof(value);
                 vcod_gsc::format_g(if v < lo {
@@ -1544,6 +1549,8 @@ mod tests {
             assert_eq!(cv.get("g_maxDroppedWeapons"), reads, "+set {set}");
         }
         let mut cv = Cvars::new();
+        cv.register_domain("typed", "3", Domain::Int(5, 0), 0);
+        assert_eq!(cv.get("typed"), "5", "`dvar_int typed 3 5 0`");
         cv.register_domain("g_maxDroppedWeapons", "16", Domain::Int(1, 32), 0);
         cv.set("g_maxDroppedWeapons", "2");
         assert_eq!(

@@ -1224,7 +1224,7 @@ writes `gametype probe_ctftime map mp_foy` at load, and the
 both rotation cvars live in the one engine table, so a script can also read
 or rewrite `sv_mapRotationCurrent`. vcod's `map_rotate` reads both from the
 script's cvar table when a level is loaded and writes the queue back there
-(`Server::exec_console_line`, `console::Command::MapRotate`). Trap: reading
+(`Server::rotate_map`). Trap: reading
 only the server's own copy (filled by `--set` and rcon) misses the
 script's write.
 
@@ -1606,7 +1606,7 @@ UO's load 2 on mp_cassino then dies on a tank script's
 As implemented:
 
 - `Server::adopt_script_gametype` (`server/level.rs`) runs at the head of
-  `exec_console_line`, `map_restart` and `spawn_server`: when the running
+  `exec_line`, `map_restart` and `spawn_server`: when the running
   table's `g_gametype` differs from `gametype_seen`, the value the engine
   last stamped or latched against, a script set it, and it replaces the
   pending value, clearing a console `set`.

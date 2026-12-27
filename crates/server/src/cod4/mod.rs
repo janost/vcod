@@ -148,9 +148,6 @@ pub struct Cod4Game {
     /// The level's zones, which a `fast_restart` runs the scripts over
     /// again.
     zones4: Option<std::rc::Rc<crate::game::cod4::Cod4Zones>>,
-    /// `svs.tempBans`: the GUIDs `tempBanClient` kicked, vcod's address
-    /// guid beside each (`oob::address_guid`), and when.
-    temp_bans: Vec<(String, Option<String>, i32)>,
     /// The socket and the wait `SV_SpawnServer` uses mid-command; without
     /// it (a test) its OOB lines wait in the core's `outbox`.
     net_now: Option<crate::cod2::NetNow>,
@@ -168,9 +165,6 @@ pub struct Cod4Game {
     /// `killserver` ran: no level, no packet answered (VERIFIED live:
     /// retail answers neither rcon nor `getinfo` after it).
     killed: bool,
-    /// The load failure that left no level, for the loop to end the
-    /// process on ([`crate::engine::GameModule::take_fatal`]).
-    fatal: Option<anyhow::Error>,
     /// `holdrand`'s `irand`, the unacked back-off's draw. Retail's stream
     /// is the one the game draws from too (0x8272078); ours is the
     /// engine's own, so the draws differ and their bounds hold.
@@ -262,7 +256,7 @@ impl crate::engine::GameModule for Cod4Game {
         }
     }
 
-    fn drain_console(e: &mut Cod4Server, _now: Instant) {
+    fn drain_console(e: &mut Cod4Server) {
         let _p = crate::tick_profile::phase("console");
         e.run_console();
     }
@@ -377,7 +371,7 @@ impl crate::engine::GameModule for Cod4Game {
         e.final_messages(reason);
         e.shutdown_game_log();
         e.heartbeat(true);
-        e.game.temp_bans.clear();
+        e.core.run.temp_bans = Default::default();
         if let Some(mut old) = e.game.level.take() {
             e.game.cvars = std::mem::take(&mut old.rt.host.cvars);
         }
@@ -404,9 +398,6 @@ impl crate::engine::GameModule for Cod4Game {
     fn rotation(e: &Cod4Server) -> &str {
         e.game.cvars().get("sv_mapRotation")
     }
-    fn take_fatal(e: &mut Cod4Server) -> Option<anyhow::Error> {
-        e.game.fatal.take()
-    }
 }
 
 impl conn::ConnGame for Cod4Game {
@@ -431,23 +422,8 @@ impl conn::ConnGame for Cod4Game {
     fn downloading(c: &Client) -> bool {
         c.extra.download.active()
     }
-    fn drop_client(e: &mut Cod4Server, slot: usize, reason: &str) {
-        e.drop_client(slot, reason);
-    }
-    fn script(e: &mut Cod4Server) -> Option<&mut crate::game::script::ScriptRuntime> {
-        e.game.level.as_mut().map(|l| &mut l.rt)
-    }
     fn configstring_piece(i: usize) -> usize {
         vcod_common::net::configstring::piece_cod4(i)
-    }
-    /// `SVC_Status` (0x817661b) and `SV_Serverinfo_f` (0x816c649) read
-    /// the dvars, not configstring 0 (cod4-handshake.md 2.1).
-    fn serverinfo(e: &Cod4Server) -> String {
-        e.serverinfo()
-    }
-    /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x816c611).
-    fn systeminfo(e: &Cod4Server) -> String {
-        e.systeminfo_dvars()
     }
     fn flushed(e: &mut Cod4Server) {
         e.drain_game_log();
@@ -481,11 +457,19 @@ impl conn::ConnGame for Cod4Game {
         c.extra.stall_exp = 0;
         false
     }
-    fn exec(e: &mut Cod4Server, line: &str, out: &mut crate::rcon::Redirect) {
-        e.exec(line, out);
-    }
     fn send_now(e: &mut Cod4Server, slot: usize) {
         e.send_message(slot, &[], &Default::default());
+    }
+    fn map_command(
+        e: &mut Cod4Server,
+        name: &str,
+        devmap: bool,
+        out: &mut crate::rcon::Redirect,
+    ) -> anyhow::Result<()> {
+        e.map_command(name, devmap, out)
+    }
+    fn map_restart(e: &mut Cod4Server, out: &mut crate::rcon::Redirect) -> anyhow::Result<()> {
+        e.map_restart(false, out)
     }
     fn map_rotate(e: &mut Cod4Server, out: &mut crate::rcon::Redirect) -> anyhow::Result<()> {
         e.map_rotate(out)
@@ -519,6 +503,23 @@ impl conn::ConnGame for Cod4Game {
     fn status_score(e: &mut Cod4Server, slot: usize) -> i32 {
         e.client_score(slot)
     }
+    /// `Cmd_Exec_f` (0x81121a2; cod4-handshake.md 14.1): a rawfile of the
+    /// loaded zones, else the disk; `config_mp.cfg` off the disk only, a miss
+    /// silent.
+    fn read_config(e: &Cod4Server, name: &str) -> Option<(Vec<u8>, &'static str)> {
+        let raw = match name.eq_ignore_ascii_case("config_mp.cfg") {
+            true => None,
+            false => e.rawfile(name),
+        };
+        raw.map(|t| (t, " from fastfile"))
+            .or_else(|| Some((e.read_disk(name)?, " from disk")))
+    }
+    fn no_config(name: &str, typed: &str) -> String {
+        if name.eq_ignore_ascii_case("config_mp.cfg") {
+            return String::new();
+        }
+        format!("^1Error: couldn't exec {typed}\n")
+    }
     /// `killserver` ends the redirect with the server: nothing answers.
     fn answers(e: &Cod4Server) -> bool {
         !e.game.killed
@@ -534,20 +535,6 @@ impl conn::ConnGame for Cod4Game {
             ..Default::default()
         })
     }
-    /// `SV_GetChallenge`'s checks of the hex (0x816f13b), vcod's of the
-    /// address beside it ([`oob::address_guid`]).
-    fn ban_on(e: &mut Cod4Server, from: SocketAddr, guid: &str) -> Option<(&'static str, String)> {
-        let addr = oob::address_guid(from);
-        let bans = &mut e.core.bans;
-        let kind = if bans.lists_guid(guid) || addr.as_deref().is_some_and(|a| bans.lists_guid(a)) {
-            "permanently"
-        } else if e.temp_banned(guid, addr.as_deref()) {
-            "temporarily"
-        } else {
-            return None;
-        };
-        Some((kind, format!("\"{guid}\"")))
-    }
     fn password_refused(e: &Cod4Server, password: &str) -> bool {
         let gp = e.game.cvars().get("g_password");
         !gp.is_empty() && gp != password
@@ -558,17 +545,6 @@ impl conn::ConnGame for Cod4Game {
         if let Some(level) = e.game.level.as_mut() {
             level.disconnect(slot);
         }
-    }
-    fn find_player(
-        e: &Cod4Server,
-        by_name: bool,
-        who: &str,
-        out: &mut crate::rcon::Redirect,
-    ) -> Option<usize> {
-        e.find_client(by_name, who, out)
-    }
-    fn ban_client(e: &mut Cod4Server, slot: usize, out: &mut crate::rcon::Redirect) {
-        e.ban_client(slot, out);
     }
 }
 
@@ -641,14 +617,12 @@ impl Cod4Server {
                 install: None,
                 common: Vec::new(),
                 zones4: None,
-                temp_bans: Vec::new(),
                 net_now: None,
                 game_seed: None,
                 script_overrides: None,
                 bots: None,
                 log: Default::default(),
                 killed: false,
-                fatal: None,
                 hold: vcod_common::rng::HoldRand(seed as u32),
                 #[cfg(any(test, feature = "testing"))]
                 test_loss: None,

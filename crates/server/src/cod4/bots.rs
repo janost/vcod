@@ -754,7 +754,7 @@ mod tests {
         let mut run = |sv: &mut Cod4Server, frames: usize| {
             for _ in 0..frames {
                 now += Duration::from_millis(50);
-                super::super::Cod4Game::drain_console(sv, now);
+                super::super::Cod4Game::drain_console(sv);
                 sv.tick_frames(now, 1);
                 sv.take_outgoing();
             }
@@ -796,7 +796,7 @@ mod tests {
         let mut spawned = std::collections::BTreeSet::new();
         for _ in 0..200 {
             now += Duration::from_millis(50);
-            super::super::Cod4Game::drain_console(&mut sv, now);
+            super::super::Cod4Game::drain_console(&mut sv);
             sv.tick_frames(now, 1);
             sv.take_outgoing();
             let level = sv.game.level.as_mut().unwrap();
@@ -890,7 +890,7 @@ mod tests {
             let pkt = self.p.packet(self.sv.core.sv_time_ms);
             self.sv.handle_packet(self.p.addr, &pkt, self.now);
             self.now += Duration::from_millis(self.sv.frame_ms() as u64);
-            super::super::Cod4Game::drain_console(&mut self.sv, self.now);
+            super::super::Cod4Game::drain_console(&mut self.sv);
             self.sv.tick_frames(self.now, 1);
             let svs = self.sv.core.sv_time_ms;
             for (to, pkt) in self.sv.take_outgoing() {
@@ -1267,7 +1267,7 @@ mod tests {
             |sv: &mut Cod4Server, ticks: usize, spawned: &mut std::collections::BTreeSet<usize>| {
                 for _ in 0..ticks {
                     now += Duration::from_millis(50);
-                    super::super::Cod4Game::drain_console(sv, now);
+                    super::super::Cod4Game::drain_console(sv);
                     sv.tick_frames(now, 1);
                     sv.take_outgoing();
                     let level = sv.game.level.as_mut().unwrap();
@@ -1335,7 +1335,7 @@ mod tests {
         let mut now = Instant::now();
         for tick in 0..ticks {
             now += Duration::from_millis(50);
-            super::super::Cod4Game::drain_console(&mut sv, now);
+            super::super::Cod4Game::drain_console(&mut sv);
             sv.tick_frames(now, 1);
             sv.take_outgoing();
             let level = sv.game.level.as_mut().unwrap();
@@ -1376,7 +1376,7 @@ mod tests {
         let mut manned = None;
         for tick in 0..1600 {
             now += Duration::from_millis(50);
-            super::super::Cod4Game::drain_console(&mut sv, now);
+            super::super::Cod4Game::drain_console(&mut sv);
             sv.tick_frames(now, 1);
             sv.take_outgoing();
             let level = sv.game.level.as_mut().unwrap();
@@ -1436,7 +1436,7 @@ mod tests {
         let mut team = 0;
         for tick in 0..1200 {
             now += Duration::from_millis(50);
-            super::super::Cod4Game::drain_console(&mut sv, now);
+            super::super::Cod4Game::drain_console(&mut sv);
             sv.tick_frames(now, 1);
             sv.take_outgoing();
             let level = sv.game.level.as_mut().unwrap();
@@ -1491,7 +1491,7 @@ mod tests {
         let mut out = None;
         for tick in 0..1200 {
             now += Duration::from_millis(50);
-            super::super::Cod4Game::drain_console(&mut sv, now);
+            super::super::Cod4Game::drain_console(&mut sv);
             sv.tick_frames(now, 1);
             sv.take_outgoing();
             let level = sv.game.level.as_mut().unwrap();
@@ -1609,7 +1609,7 @@ mod tests {
         let mut now = Instant::now();
         let mut tick = |sv: &mut Cod4Server| {
             now += Duration::from_millis(50);
-            super::super::Cod4Game::drain_console(sv, now);
+            super::super::Cod4Game::drain_console(sv);
             sv.tick_frames(now, 1);
             sv.take_outgoing();
         };
@@ -1736,7 +1736,7 @@ mod tests {
         let mut now = Instant::now();
         for _ in 0..10 {
             now += Duration::from_millis(50);
-            super::super::Cod4Game::drain_console(&mut sv, now);
+            super::super::Cod4Game::drain_console(&mut sv);
             sv.tick_frames(now, 1);
             sv.take_outgoing();
         }

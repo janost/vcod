@@ -165,7 +165,7 @@ impl Server {
     /// `SV_DropClient` (0x8085cf4). `ClientDisconnect` runs after the notice on 1.1, before
     /// it on 1.5 and UO (cod11-server-handshake.md, "When the game hears a drop"). The slot
     /// stays a zombie for `sv_zombietime`; a bot's is free at once.
-    pub(super) fn drop_client(&mut self, slot: usize, reason: &str) {
+    pub(super) fn drop_client_to(&mut self, slot: usize, reason: &str, out: &mut Redirect) {
         let Some(mut c) = self.core.clients[slot].take() else {
             return;
         };
@@ -192,7 +192,7 @@ impl Server {
                 }
             }
         }
-        self.print(&format!("{slot}:{} {reason}\n", c.name));
+        out.print(&format!("{slot}:{} {reason}\n", c.name));
         if !v15 {
             own = self.client_disconnect(slot);
         }
@@ -221,6 +221,11 @@ impl Server {
         if self.client_count() == 0 {
             self.core.masters.force();
         }
+    }
+
+    /// [`Self::drop_client_to`] outside a console command.
+    pub(super) fn drop_client(&mut self, slot: usize, reason: &str) {
+        self.drop_client_to(slot, reason, &mut Redirect::log());
     }
 
     /// The game's `ClientDisconnect` for a slot already empty; its commands go out at once,
@@ -805,7 +810,7 @@ mod tests {
         let t1 = t + Duration::from_millis(500);
         let status = rcon(&mut sv, "secret status", t1).concat();
         assert!(
-            status.contains("  0     0 ZMBI                     500 127.0.0.1:5 "),
+            status.contains("  0     0 ZMBI                      50 127.0.0.1:5 "),
             "{status}"
         );
 

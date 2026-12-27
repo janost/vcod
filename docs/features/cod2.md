@@ -317,7 +317,10 @@ over ([usage.md](../usage.md)).
 - rcon: `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`,
   `kick`, `clientkick`, `tempBan*` (for `sv_kickBanTime`), `banUser`,
   `banClient`, `unbanUser` into `ban.txt`,
-  `killserver` and the map commands. Each runs from stdin too (cod2-protocol.md 17.8).
+  `killserver`, `exec`, `vstr`, `wait`, `cmdlist`, the dvar commands (`set`,
+  `seta`, `sets`, `setu`, `toggle`, `togglep`, `reset`, `setfromdvar`,
+  `dvar_bool`/`int`/`float`) and the map commands. Each runs from stdin too
+  (cod2-protocol.md 17.8, 17.9).
 
 ### Bots
 

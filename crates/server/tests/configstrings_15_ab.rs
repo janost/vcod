@@ -67,7 +67,7 @@ fn ours_with(
     sv.load_scripts(fs).expect("load the scripts");
     if replay {
         sv.set_again(sets);
-        sv.drain_console(start);
+        sv.drain_console();
         sv.tick(start + std::time::Duration::from_millis(50));
     }
     (0..2048)

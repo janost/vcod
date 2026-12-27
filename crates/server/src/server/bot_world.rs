@@ -2130,7 +2130,8 @@ mod tests {
             assert!(held <= 2 * 60, "{held} throws held after {i} asks");
         }
 
-        sv.map_restart().expect("the round restarts");
+        sv.map_restart(&mut Redirect::log())
+            .expect("the round restarts");
         assert_eq!(held(&sv), 0);
 
         // Filled by hand: the restart's bots stand wherever it put them.
