@@ -89,7 +89,12 @@ impl Frustum {
     /// [`Self::from_polygon`] plus the four bevel planes of `r_portalbevels` (CoDMP.exe `0x4e19b0`,
     /// on by default): one through the eye and each edge of the portal's screen box. They keep a
     /// frustum that near-plane clipping left too wide from admitting cells beside the portal.
-    pub fn from_polygon_beveled(eye: Vec3, poly: &[Vec3], view_proj: Mat4) -> Self {
+    /// `inverse` is `view_proj`'s.
+    pub fn from_polygon_beveled(
+        eye: Vec3,
+        poly: &[Vec3],
+        (view_proj, inverse): (Mat4, Mat4),
+    ) -> Self {
         let mut f = Self::from_polygon(eye, poly);
         let (mut s0, mut s1, mut t0, mut t1) = (1.0f32, -1.0f32, 1.0f32, -1.0f32);
         for &v in poly {
@@ -106,11 +111,10 @@ impl Frustum {
             fguard::clamp(t0, -1.0, 1.0),
             fguard::clamp(t1, -1.0, 1.0),
         );
-        let inv = view_proj.inverse();
         // unproject the clip-space point (mind the perspective divide), then
         // aim the ray from the eye
         let ray = |s: f32, t: f32| {
-            let p = inv.mul_vec4(glam::Vec4::new(s, t, 1.0, 1.0));
+            let p = inverse.mul_vec4(glam::Vec4::new(s, t, 1.0, 1.0));
             ((p.truncate() / p.w) - eye).normalize()
         };
         let centroid = poly.iter().sum::<Vec3>() / poly.len() as f32;
@@ -386,8 +390,23 @@ fn angular_width(eye: Vec3, poly: &[Vec3]) -> f32 {
 }
 
 /// Sutherland-Hodgman against one plane, keeping `n·p + d >= 0`.
-pub fn clip_polygon(poly: &[Vec3], (n, d): (Vec3, f32)) -> Vec<Vec3> {
+pub fn clip_polygon(poly: &[Vec3], plane: (Vec3, f32)) -> Vec<Vec3> {
     let mut out = Vec::with_capacity(poly.len() + 1);
+    clip_into(poly, &mut out, plane);
+    out
+}
+
+/// [`clip_polygon`] of `poly` in place, with `cut` for the points.
+fn clip_by(poly: &mut Vec<Vec3>, cut: &mut Vec<Vec3>, (n, d): (Vec3, f32)) {
+    if poly.iter().all(|&p| n.dot(p) + d >= 0.0) {
+        return;
+    }
+    cut.clear();
+    clip_into(poly, cut, (n, d));
+    std::mem::swap(poly, cut);
+}
+
+fn clip_into(poly: &[Vec3], out: &mut Vec<Vec3>, (n, d): (Vec3, f32)) {
     for i in 0..poly.len() {
         let a = poly[i];
         let b = poly[(i + 1) % poly.len()];
@@ -401,7 +420,6 @@ pub fn clip_polygon(poly: &[Vec3], (n, d): (Vec3, f32)) -> Vec<Vec3> {
             out.push(a + (b - a) * t);
         }
     }
-    out
 }
 
 #[derive(Default, Clone, Debug)]
@@ -485,8 +503,9 @@ pub struct WorldVis {
 struct Walk<'a> {
     eye: Vec3,
     camera: &'a Frustum,
-    /// Enables the bevel planes of child frusta; `None` for synthetic tests.
-    view_proj: Option<Mat4>,
+    /// The camera's matrix and its inverse, for the bevel planes of child frusta; `None` for
+    /// synthetic tests.
+    view_proj: Option<(Mat4, Mat4)>,
     vis: Visible,
     on_stack: Vec<bool>,
     /// Cells whose boundary portal an occluder volume hid; the post-walk
@@ -495,6 +514,8 @@ struct Walk<'a> {
     /// Each cell's occluder volumes, built on its first visit: they depend
     /// on the cell and the eye alone, and the walk revisits cells.
     volumes: Vec<Option<std::rc::Rc<Volumes>>>,
+    /// Each cell's [`InView`], built on its first visit.
+    in_view: Vec<Option<InView>>,
 }
 
 /// A cell [`WorldVis::walk`] sees into.
@@ -503,6 +524,14 @@ struct Visit {
     /// The portal that led here and the visit that opened it.
     from: Option<(usize, usize)>,
     frustum: std::rc::Rc<Frustum>,
+}
+
+/// The part of a cell's AABB tree that the camera's frustum holds. A portal's frustum also touches
+/// boxes beside the screen, and a walk can visit a cell hundreds of times.
+#[derive(Clone)]
+struct InView {
+    nodes: Vec<GroupNode>,
+    soups: Vec<u32>,
 }
 
 /// A cell's occluder volumes, each a set of planes.
@@ -759,11 +788,12 @@ impl WorldVis {
         let start = || Walk {
             eye,
             camera: frustum,
-            view_proj,
+            view_proj: view_proj.map(|m| (m, m.inverse())),
             vis: self.empty_visible(),
             on_stack: vec![false; self.portals.len()],
             sealed: vec![false; self.cells.len()],
             volumes: vec![None; self.cells.len()],
+            in_view: vec![None; self.cells.len()],
         };
         if self.portals_only {
             // retail's near plane, 0.1 behind the eye
@@ -856,13 +886,14 @@ impl WorldVis {
             from: None,
             frustum: std::rc::Rc::new(w.camera.clone()),
         }];
+        let (mut poly, mut cut) = (Vec::new(), Vec::new());
         let mut at = 0;
         while at < visits.len() {
             let (cell, from) = (visits[at].cell, visits[at].from);
             let frustum = visits[at].frustum.clone();
             w.vis.cells[cell] = true;
             w.vis.stats.cells_visited += 1;
-            self.mark_cell(cell, &frustum, &mut w.vis);
+            self.mark_in_view(cell, &frustum, w);
             // A portal is hidden behind a volume when all its vertices are on the negative side of
             // every plane of it (CoDMP 0x4e2860). Built once against the fixed eye.
             let volumes = w.volumes[cell]
@@ -893,7 +924,8 @@ impl WorldVis {
                     w.sealed[p.cell as usize] = true;
                     continue;
                 }
-                let mut poly = verts.to_vec();
+                poly.clear();
+                poly.extend_from_slice(verts);
                 // Only what lies past the entered portal shows through it: the way back lies on
                 // its plane (0x4e2eff).
                 if let Some((entered, _)) = from {
@@ -901,12 +933,12 @@ impl WorldVis {
                     if verts.iter().all(|&v| en.dot(v) - ed <= ON_PLANE) {
                         continue;
                     }
-                    poly = clip_polygon(&poly, (en, -ed));
+                    clip_by(&mut poly, &mut cut, (en, -ed));
                 }
                 // A portal closer than the near plane still shows its cell, so that plane is left
                 // out.
                 for &plane in frustum.planes.iter().filter(|&&p| Some(p) != near) {
-                    poly = clip_polygon(&poly, plane);
+                    clip_by(&mut poly, &mut cut, plane);
                     if poly.len() < 3 {
                         break;
                     }
@@ -998,7 +1030,9 @@ impl WorldVis {
             let depth = q.depth[pi];
             let clip_children = match w.view_proj {
                 _ if depth < self.min_recurse_depth => true,
-                Some(m) if self.min_clip_area > 0.0 => clips_children(&hull, m, self.min_clip_area),
+                Some((m, _)) if self.min_clip_area > 0.0 => {
+                    clips_children(&hull, m, self.min_clip_area)
+                }
                 _ => true,
             };
             self.visit_queued(
@@ -1191,12 +1225,83 @@ impl WorldVis {
         }
     }
 
+    /// [`Self::mark_cell`] of what the camera sees of the cell.
+    fn mark_in_view(&self, cell: usize, frustum: &Frustum, w: &mut Walk) {
+        let v = w.in_view[cell].get_or_insert_with(|| self.in_view(cell, w.camera));
+        let planes = Planes4::of(frustum);
+        let mut i = 0;
+        while let Some(n) = v.nodes.get(i) {
+            w.vis.stats.nodes_tested += 1;
+            if !planes.hold(n.lo, n.hi) {
+                i = n.end as usize;
+                continue;
+            }
+            for &s in &v.soups[n.first as usize..(n.first + n.count) as usize] {
+                let s = s as usize;
+                if !w.vis.soups[s] {
+                    let (lo, hi) = self.soup_bounds[s];
+                    w.vis.soups[s] = planes.hold(lo, hi);
+                }
+            }
+            i += 1;
+        }
+        self.mark_groups(cell, &planes, &mut w.vis);
+    }
+
+    fn in_view(&self, cell: usize, camera: &Frustum) -> InView {
+        let planes = Planes4::of(camera);
+        let mut v = InView {
+            nodes: Vec::new(),
+            soups: Vec::new(),
+        };
+        let mut i = self.cells[cell].first_aabb as usize;
+        let end = self.tree_end.get(i).map_or(i, |&e| e as usize);
+        // the nodes above `i`: their end in the whole tree, their place in `v`
+        let mut open: Vec<(usize, usize)> = Vec::new();
+        while i < end {
+            while let Some(&(_, at)) = open.last().filter(|&&(e, _)| e <= i) {
+                v.nodes[at].end = v.nodes.len() as u32;
+                open.pop();
+            }
+            let (lo, hi) = self.node_bounds[i];
+            if !planes.hold(lo, hi) {
+                i = self.tree_end[i] as usize;
+                continue;
+            }
+            let node = &self.aabb_nodes[i];
+            let first = v.soups.len() as u32;
+            v.soups.extend(
+                (node.first_soup..node.first_soup + node.soup_count).filter(|&s| {
+                    let (lo, hi) = self.soup_bounds[s as usize];
+                    planes.hold(lo, hi)
+                }),
+            );
+            open.push((self.tree_end[i] as usize, v.nodes.len()));
+            v.nodes.push(GroupNode {
+                lo,
+                hi,
+                end: 0,
+                first,
+                count: v.soups.len() as u32 - first,
+            });
+            i += 1;
+        }
+        for (_, at) in open {
+            v.nodes[at].end = v.nodes.len() as u32;
+        }
+        v
+    }
+
     /// The cell's AABB tree and cull groups under `frustum`
     /// (`R_AddVisibleSurfacesInCell`).
     fn mark_cell(&self, cell: usize, frustum: &Frustum, vis: &mut Visible) {
         let c = &self.cells[cell];
         let planes = Planes4::of(frustum);
         self.mark_tree_in(c.first_aabb, &planes, vis);
+        self.mark_groups(cell, &planes, vis);
+    }
+
+    fn mark_groups(&self, cell: usize, planes: &Planes4, vis: &mut Visible) {
         // the groups' tree: a box out of view holds groups out of view, so
         // the marks are the flat list's
         let range = self.cell_groups[cell].clone();
@@ -1752,7 +1857,7 @@ mod tests {
         let proj =
             glam::camera::rh::proj::directx::perspective(90f32.to_radians(), 1.0, 4.0, 10000.0);
         let view_proj = proj * view;
-        let beveled = Frustum::from_polygon_beveled(eye, &poly, view_proj);
+        let beveled = Frustum::from_polygon_beveled(eye, &poly, (view_proj, view_proj.inverse()));
         let plain = Frustum::from_polygon(eye, &poly).planes.len();
         assert!(beveled.planes.len() > plain && beveled.planes.len() <= plain + 4);
         // verts sit on their own edge planes; float noise demands an epsilon
@@ -1777,7 +1882,8 @@ mod tests {
         let view = glam::camera::rh::view::look_to_mat4(eye, Vec3::X, Vec3::Z);
         let proj =
             glam::camera::rh::proj::directx::perspective(90f32.to_radians(), 1.0, 4.0, 10000.0);
-        let beveled = Frustum::from_polygon_beveled(eye, &poly, proj * view);
+        let beveled =
+            Frustum::from_polygon_beveled(eye, &poly, (proj * view, (proj * view).inverse()));
         for v in &poly {
             assert!(
                 beveled.planes.iter().all(|(n, d)| n.dot(*v) + d > -1e-2),
@@ -2244,7 +2350,8 @@ mod tests {
 
         // eye between A and B, facing B: A (x -50..-40) is behind the
         // camera and fails outright, B (x 50..60) is ahead and passes.
-        let f = frustum_at(Vec3::new(40.0, 0.0, 0.0), Vec3::X);
+        let eye = Vec3::new(40.0, 0.0, 0.0);
+        let f = frustum_at(eye, Vec3::X);
         let mut v = vis.empty_visible();
         assert!(vis.mark_tree(0, &f, &mut v), "root is hit through B");
         assert!(!v.soups[1], "A's soup, behind the eye, is not visible");
@@ -2252,6 +2359,8 @@ mod tests {
         // root(1) + A(2, fails) + B(3) = 3: A's failure jumps straight to
         // its tree_end (3), so its grandchild at index 2 is never tested.
         assert_eq!(v.stats.nodes_tested, 3);
+        let walked = vis.visible(eye, &f, None);
+        assert_eq!(walked.soups, v.soups, "the walk's cut of the tree");
     }
 
     /// mp_powcamp's bombzone sheds keep their front wall, roof and crates in `script_brushmodel`

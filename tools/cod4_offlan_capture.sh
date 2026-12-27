@@ -17,17 +17,16 @@
 #     OFFLAN_STOP=AT:FOR runs each join through tools/udp_relay.py
 #     (OUTDIR/relay-SVFPS-SNAPS.log) and stops the probe AT s in for FOR s.
 #     Build the cod4_probe example (and vcod-server for ours) first.
+#     OUTDIR/run.txt names the server that ran.
 set -u
 . "$(dirname "$0")/lib.sh"
+case ${1:-} in retail | ours) ;; *) usage ;; esac
+[ -n "${2:-}" ] || usage
 if [ -z "${OFFLAN_INNER:-}" ]; then
     need unshare nsenter ip python3
     need_built "$(dirname "$0")/../target/debug/examples/cod4_probe" "cargo build -p vcod-cod4 --example cod4_probe"
-    [ "${1:-}" = retail ] || need_built "$(dirname "$0")/../target/debug/vcod-server" "cargo build -p vcod-server"
-    # A pid namespace whose init is the inner half: when it ends, or the
-    # PID a caller captured (this unshare) is killed, every process of the
-    # run goes with it. TERM and INT reach the inner half's trap.
-    exec env OFFLAN_INNER=1 unshare -rnm --pid --fork --kill-child --mount-proc \
-        --forward-signals bash "$0" "$@"
+    [ "$1" = retail ] || need_built "$(dirname "$0")/../target/debug/vcod-server" "cargo build -p vcod-server"
+    OFFLAN_INNER=1 in_ns bash "$0" "$@"
 fi
 offlan_inner
 trap 'exit 143' TERM INT
@@ -60,25 +59,25 @@ while True:
             s.sendto(b"\xff\xff\xff\xffipAuthorize %s accept KEY_IS_GOOD 0 %s" % (w[1].encode(), hexkey.encode()), a)
 ' "$OUT/auth.log" & APID=$!
 
+TREE=$OUT/tree
+own_install "${COD4_DIR:?}" "$TREE"
 if [ "$KIND" = retail ]; then
     # The binary and its two libraries beside the full install's iwds and
     # zones (cod4-handshake.md 1).
-    PKG=$(dirname "${COD4_LNXDED:?set COD4_LNXDED to cod4_lnxded}")
-    TREE=$OUT/tree; mkdir -p "$TREE/main"
-    for f in cod4_lnxded libgcc_s.so.1 libstdc++.so.6; do ln -sfn "$PKG/$f" "$TREE/$f"; done
-    for f in "${COD4_DIR:?}"/main/*.iwd; do ln -sfn "$f" "$TREE/main/"; done
-    ln -sfn "$COD4_DIR/zone" "$TREE/zone"
+    PKG=$(realpath "$(dirname "${COD4_LNXDED:?set COD4_LNXDED to cod4_lnxded}")")
+    for f in cod4_lnxded libgcc_s.so.1 libstdc++.so.6; do ln -s "$PKG/$f" "$TREE/$f"; done
+    offlan_server "$TREE/cod4_lnxded"
     (cd "$TREE" && LD_LIBRARY_PATH=. exec ./cod4_lnxded +set fs_basepath "$TREE" \
         +set fs_homepath "$OUT/home" +set net_ip 203.0.113.1 +set net_port $PORT \
         +set sv_punkbuster 0 +set sv_pure 0 +set logfile 2 +set sv_maxclients 8 \
         +set rcon_password $PW +set scr_war_timelimit 0 +map mp_crash \
         > "$OUT/server.log" 2>&1) & SPID=$!
-    sleep 30
 else
-    target/debug/vcod-server mp_crash --game cod4 --game-dir "${COD4_DIR:?}" --port $PORT --set sv_pure=0 \
+    offlan_server target/debug/vcod-server
+    target/debug/vcod-server mp_crash --game cod4 --game-dir "$TREE" --port $PORT --set sv_pure=0 \
         --set rcon_password=$PW --set scr_war_timelimit=0 > "$OUT/server.log" 2>&1 & SPID=$!
-    sleep 15
 fi
+wait_server 203.0.113.1 $PORT $SPID 120 "$OUT/server.log"
 rcon() {
     python3 -I -c '
 import socket, sys

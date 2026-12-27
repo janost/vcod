@@ -16,6 +16,80 @@ need_built() {
 	[[ -x $1 ]] || { echo "${0##*/}: $1 missing; build it with: $2" >&2; exit 2; }
 }
 
+# usage: the script's header comment, to stderr, and exit 2.
+usage() {
+	sed -n '2,/^set -/{/^#/s/^# \{0,1\}//p}' "$0" >&2
+	exit 2
+}
+
+# in_ns <command...>: becomes the command, as the init of its own user, net,
+# mount and pid namespace. When it ends, or the PID a caller captured is
+# killed, every process of the run goes with it; TERM and INT reach its trap.
+in_ns() {
+	exec unshare -rn --pid --fork --kill-child --mount-proc --forward-signals "$@"
+}
+
+# nested_kwin <width> <height> <log>: inside in_ns, a virtual KWin that the
+# programs started from here on draw into. Its sockets are in a runtime folder
+# only this run sees: two runs do not meet, and a killed one leaves none.
+nested_kwin() {
+	mount -t tmpfs tmpfs /run/user && mkdir -m 700 /run/user/vcod || exit 1
+	export XDG_RUNTIME_DIR=/run/user/vcod
+	unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+	# KWin saves its outputs in the config folder
+	XDG_CONFIG_HOME=$XDG_RUNTIME_DIR dbus-run-session -- kwin_wayland --virtual --socket wayland-0 --width "$1" --height "$2" > "$3" 2>&1 &
+	for _ in $(seq 200); do
+		[[ -S $XDG_RUNTIME_DIR/wayland-0 ]] && break
+		sleep 0.1
+	done
+	export WAYLAND_DISPLAY=wayland-0
+}
+
+# own_install <install> <dir>: <dir> made new as a game folder that holds only
+# links to <install>'s data files, so whatever vcod saves (settings, stats,
+# logs, shots) lands in <dir> and it starts on its defaults. vcod's files
+# in the user's config folder go to <dir>/config.
+own_install() {
+	local src dst=${2:?} f
+	src=$(realpath "$1") || exit 2
+	rm -rf "$dst"
+	mkdir -p "$dst/config" || exit 1
+	while IFS= read -r -d '' f; do
+		mkdir -p "$dst/$(dirname "$f")"
+		ln -s "$(readlink -f "$src/$f")" "$dst/$f"
+	done < <(find -L "$src" -type f \( -iname '*.pk3' -o -iname '*.iwd' -o -iname '*.ff' \
+		-o -iname '*.bik' -o -iname '*.exe' -o -iname '*.dll' -o -iname localization.txt \) -printf '%P\0')
+	export XDG_CONFIG_HOME=$dst/config
+}
+
+# wait_server <host> <port> <pid> <secs> <log>: until the server answers
+# getinfo, its map loaded. Ends the script with the log's end when <pid> is
+# gone or <secs> are over.
+wait_server() {
+	python3 -I -c '
+import socket, sys, time
+host, port, pid, secs = sys.argv[1], int(sys.argv[2]), sys.argv[3], int(sys.argv[4])
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(1)
+end = time.monotonic() + secs
+while time.monotonic() < end:
+    try:
+        # a zombie still has its /proc entry
+        if open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] == "Z":
+            sys.exit("the server exited")
+    except OSError:
+        sys.exit("the server exited")
+    try:
+        s.sendto(b"\xff\xff\xff\xffgetinfo boot", (host, port))
+        if b"infoResponse" in s.recv(4096):
+            sys.exit(0)
+    except OSError:
+        pass
+    time.sleep(0.2)
+sys.exit("the server never answered getinfo")
+' "$1" "$2" "$3" "$4" || { tail -n 20 "$5" >&2; exit 1; }
+}
+
 # offlan_inner: refuse to run an off-LAN script's inner half outside the
 # unshare its outer half starts.
 offlan_inner() {
@@ -23,6 +97,11 @@ offlan_inner() {
 		echo "offlan: the inner half runs only inside its own unshare; unset OFFLAN_INNER" >&2
 		exit 1
 	fi
+}
+
+# offlan_server <binary>: which server this run measures, into $OUT/run.txt.
+offlan_server() {
+	echo "server: $KIND $1 $(md5sum < "$1" | cut -d' ' -f1)" > "$OUT/run.txt"
 }
 
 # offlan_veth: inside the off-LAN scripts' own net namespace, the server's

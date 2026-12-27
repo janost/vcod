@@ -21,23 +21,18 @@
 #   LVP_ICD       lavapipe's ICD json (required for VK_DRIVER_FILES)
 #   CLIENT_LOG    the client's RUST_LOG (info,vcod=debug: vcod's debug lines
 #                 name missing aliases, tags and menu items)
-# Everything runs under `nice -n 10` pinned to cores CORES (0-7). Kills only the
-# PIDs it started.
+# Everything runs under `nice -n 10` pinned to cores CORES (0-7), and ends with
+# the script, killed or not.
 set -u
+. "$(dirname "$0")/lib.sh"
 if [[ ${SOAK_INNER:-} == map ]]; then
-	# One map, inside its own network namespace.
+	# One map, inside its own namespaces.
 	out=$1 map=$2 gts=$3
 	ip link set lo up
 	sb=${out:?}/sandbox
-	rm -rf "$sb"
-	mkdir -p "$sb/main"
-	for f in "$COD_DIR"/main/*.pk3; do ln -s "$(readlink -f "$f")" "$sb/main/"; done
+	own_install "$COD_DIR" "$sb"
 	cfg_dir=$sb/main ga=(--game-dir "$sb")
-	if [[ ${UO:-} == 1 ]]; then
-		mkdir -p "$sb/uo"
-		for f in "$COD_DIR"/uo/*.pk3; do ln -s "$(readlink -f "$f")" "$sb/uo/"; done
-		cfg_dir=$sb/uo ga=(--game-dir "$sb" --mod-dir uo)
-	fi
+	[[ ${UO:-} == 1 ]] && cfg_dir=$sb/uo ga=(--game-dir "$sb" --mod-dir uo)
 	printf 'seta r_mode "-1"\nseta r_customwidth "640"\nseta r_customheight "480"\nseta r_fullscreen "0"\n' > "$cfg_dir/vcod_mp.cfg"
 	read -r -a g <<< "$gts"
 	rot=""
@@ -58,43 +53,29 @@ if [[ ${SOAK_INNER:-} == map ]]; then
 		kill -0 "$spid" 2> /dev/null || break
 		sleep 0.5
 	done
-	kill -0 "$spid" 2> /dev/null || { echo "soak: $map: the server died, see $out/server.log" >&2; rm -rf "$sb"; exit 1; }
-	(
-		export XDG_RUNTIME_DIR=$SOAK_RUNTIME
-		unset DISPLAY WAYLAND_DISPLAY
-		sock=wayland-vcodsoak-$$
-		dbus-run-session -- kwin_wayland --virtual --socket "$sock" --width 1024 --height 768 > "$out/kwin.log" 2>&1 &
-		kp=$!
-		for _ in $(seq 200); do
-			[[ -S $XDG_RUNTIME_DIR/$sock ]] && break
-			sleep 0.1
-		done
-		WAYLAND_DISPLAY=$sock VK_DRIVER_FILES=$LVP_ICD WGPU_BACKEND=vulkan GALLIVM_PERF=nopt \
-			LP_NUM_THREADS=${LP_NUM_THREADS:-3} VCOD_SOAK=$out/soak.txt \
-			VCOD_FRAME_PROFILE=$out/frames.txt RUST_LOG=${CLIENT_LOG:-info,vcod=debug} \
-			"$BIN/vcod" "${ga[@]}" --vanilla --no-audio --connect 127.0.0.1:28960 \
-			--team axis --weapon kar98k_mp > "$out/client.log" 2>&1 &
-		cp=$!
-		echo "$cp" > "$out/client.pid"
-		# Done once the rotation is back to the first gametype, or past
-		# the deadline.
-		end=$(($(date +%s) + (${#g[@]} + 1) * (${MINUTES:-2} * 60 + 240)))
-		while kill -0 "$cp" 2> /dev/null && [[ $(date +%s) -lt $end ]]; do
-			n=$(grep -c ' level ' "$out/soak.txt" 2> /dev/null)
-			[[ ${n:-0} -gt ${#g[@]} ]] && break
-			sleep 5
-		done
-		kill -INT "$cp" 2> /dev/null
-		for _ in $(seq 20); do kill -0 "$cp" 2> /dev/null || break; sleep 1; done
-		kill -9 "$cp" 2> /dev/null
-		wait "$cp"
-		echo "client exit $?" >> "$out/client.log"
-		kill "$kp" 2> /dev/null
-		wait "$kp" 2> /dev/null
-	)
+	kill -0 "$spid" 2> /dev/null || { echo "soak: $map: the server died, see $out/server.log" >&2; exit 1; }
+	nested_kwin 1024 768 "$out/kwin.log"
+	VK_DRIVER_FILES=$LVP_ICD WGPU_BACKEND=vulkan GALLIVM_PERF=nopt \
+		LP_NUM_THREADS=${LP_NUM_THREADS:-3} VCOD_SOAK=$out/soak.txt \
+		VCOD_FRAME_PROFILE=$out/frames.txt RUST_LOG=${CLIENT_LOG:-info,vcod=debug} \
+		"$BIN/vcod" "${ga[@]}" --vanilla --no-audio --connect 127.0.0.1:28960 \
+		--team axis --weapon kar98k_mp > "$out/client.log" 2>&1 &
+	cp=$!
+	# Done once the rotation is back to the first gametype, or past
+	# the deadline.
+	end=$(($(date +%s) + (${#g[@]} + 1) * (${MINUTES:-2} * 60 + 240)))
+	while kill -0 "$cp" 2> /dev/null && [[ $(date +%s) -lt $end ]]; do
+		n=$(grep -c ' level ' "$out/soak.txt" 2> /dev/null)
+		[[ ${n:-0} -gt ${#g[@]} ]] && break
+		sleep 5
+	done
+	kill -INT "$cp" 2> /dev/null
+	for _ in $(seq 20); do kill -0 "$cp" 2> /dev/null || break; sleep 1; done
+	kill -9 "$cp" 2> /dev/null
+	wait "$cp"
+	echo "client exit $?" >> "$out/client.log"
 	kill -INT "$spid" 2> /dev/null
 	wait "$spid" 2> /dev/null
-	rm -rf "$sb"
 	n=$(grep -c ' level ' "$out/soak.txt" 2> /dev/null)
 	[[ ${n:-0} -gt ${#g[@]} ]] ||
 		{ echo "soak: $map: ${n:-0} of $((${#g[@]} + 1)) levels, see $out/client.log" >&2; exit 1; }
@@ -103,7 +84,6 @@ fi
 
 out=${1:?usage: cod1_soak.sh <outdir> [map...]}
 shift
-. "$(dirname "$0")/lib.sh"
 need unshare taskset unzip ss dbus-run-session kwin_wayland
 : "${COD_DIR:?set COD_DIR to the install}"
 : "${LVP_ICD:?set LVP_ICD to the lavapipe ICD json}"
@@ -121,8 +101,8 @@ fi
 need_built "$BIN/vcod" "cargo build --release -p vcod"
 need_built "$BIN/vcod-server" "cargo build --release -p vcod-server"
 export BIN COD_DIR LVP_ICD
-# The user's runtime dir: inside `unshare -r` the uid reads 0.
-export SOAK_RUNTIME=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+[[ ${SOAK_INNER:-} == loop ]] || SOAK_INNER=loop in_ns bash "$0" "$out" "$@"
+trap 'exit 143' TERM INT
 base=main
 [[ ${UO:-} == 1 ]] && base=uo
 # Each stock map with the gametypes its arena lists.
@@ -143,7 +123,7 @@ run_map() {
 	mkdir -p "$out/$m"
 	echo "$gts" > "$out/$m/gametypes.txt"
 	echo "soak: $m ($gts)" >&2
-	SOAK_INNER=map nice -n 10 taskset -c "${CORES:-0-7}" unshare -rn "$0" "$out/$m" "$m" "$gts"
+	(SOAK_INNER=map in_ns nice -n 10 taskset -c "${CORES:-0-7}" bash "$0" "$out/$m" "$m" "$gts")
 }
 jobs=${JOBS:-1}
 running=0

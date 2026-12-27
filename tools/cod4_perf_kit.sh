@@ -108,11 +108,6 @@ sysinfo() {
 		command -v lspci > /dev/null && lspci | grep -iE 'vga|3d|display'
 		command -v vulkaninfo > /dev/null && vulkaninfo --summary 2> /dev/null |
 			grep -E 'apiVersion|driverName|driverInfo|deviceName|deviceType' | sed 's/^[ \t]*//'
-		local f
-		while IFS= read -r -d '' f; do
-			echo "# saved renderer cvars, ${f#"$COD4_DIR"/}"
-			grep -E '^seta? +(r_|sm_|com_maxfps|fx_)' "$f"
-		done < <(find "$COD4_DIR" -maxdepth 5 -name vcod_mp.cfg -print0 2> /dev/null)
 	} > "$1" 2>&1
 }
 
@@ -160,19 +155,8 @@ cmd_run() {
 	command -v python3 > /dev/null || die "python3 not found"
 	"$ROOT/target/release/vcod-server" --help > /dev/null 2>&1 ||
 		die "target/release/vcod-server does not start here (glibc too old? see README.txt)"
-	mkdir -p "$out/cfg"
+	mkdir -p "$out"
 	sysinfo "$out/system.txt"
-	# The runs set com_maxfps and r_swapInterval, which the client saves: put
-	# every vcod_mp.cfg under the install back at exit.
-	cfgs=() cfgdir=$out/cfg # global: the EXIT trap reads them after cmd_run returns
-	local f n
-	while IFS= read -r -d '' f; do cfgs+=("$f"); done < <(find "$COD4_DIR" -maxdepth 5 -name vcod_mp.cfg -print0 2> /dev/null)
-	for n in "${!cfgs[@]}"; do cp -p "${cfgs[$n]}" "$out/cfg/$n.cfg"; done
-	restore_cfgs() {
-		local n
-		for n in "${!cfgs[@]}"; do cp -p "$cfgdir/$n.cfg" "${cfgs[$n]}"; done
-	}
-	trap restore_cfgs EXIT
 	local secs=${SECS:-30} size=${SIZE:-1920x1080} i=0 sc
 	for sc in ${SCENARIOS:-fight fight turn mg60}; do
 		i=$((i + 1))
@@ -186,13 +170,13 @@ cmd_run() {
 		echo "== $i $sc on $map, $((secs + 10)) s of play"
 		env "${env[@]}" SESSION=1 SIZE="$size" SKIP_SECS=10 BIN="$ROOT/target/release" \
 			SERVER_ARGS="--set net_ip=127.0.0.1" \
-			"$HERE/cod4_perf.sh" "$d" "$map" $((secs + 10)) > "$d.txt" 2>&1 ||
+			setpriv --pdeathsig TERM "$HERE/cod4_perf.sh" "$d" "$map" $((secs + 10)) > "$d.txt" 2>&1 ||
 			die "$i $sc failed: $(tail -n 1 "$d.txt")"
 		mv "$d.txt" "$d/summary.txt" 2> /dev/null
 		python3 -I "$HERE/cod4_perf.py" --json --skip-secs 10 "$d" > "$d/summary.json" 2> /dev/null
 	done
 	verdict "$out"
-	tar -czf "$out.tar.gz" -C "$(dirname "$out")" "$(basename "$out")"
+	tar -czf "$out.tar.gz" --exclude=sandbox -C "$(dirname "$out")" "$(basename "$out")"
 	echo "send back $out.tar.gz"
 }
 

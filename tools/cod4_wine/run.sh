@@ -92,6 +92,8 @@ mount -t tmpfs tmpfs /dev/snd || exit 1
 # short: KWin's sockets under it overflow sun_path from a deep worktree
 XDG_RUNTIME_DIR=$(mktemp -d /tmp/cod4wine-XXXXXX) || exit 1
 export XDG_RUNTIME_DIR
+# or KWin saves its virtual output into the user's kwinoutputconfig.json
+export XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/config
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS PULSE_SERVER PIPEWIRE_REMOTE
 eval "$(dbus-launch --sh-syntax 2> /dev/null)" || true
 export WINEPREFIX=$D/prefix
