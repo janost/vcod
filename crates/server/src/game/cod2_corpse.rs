@@ -175,7 +175,7 @@ mod tests {
     ) -> Vec<String> {
         let p = proto();
         let mut q = BodyQueue::new(2);
-        let n = q.push_raw(EntityState::null(p), 1000, None, p, None);
+        let n = q.push_raw(EntityState::null(p), 1000, p, None);
         let body = q.body_mut(n).unwrap();
         crate::game::corpse::put_vec(
             &mut body.state,

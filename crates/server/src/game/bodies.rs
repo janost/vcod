@@ -126,14 +126,13 @@ impl BodyQueue {
         number
     }
 
-    /// A corpse the caller built whole: settled, no refresh from a sim, only the teleport bit
-    /// flipped on each use of the slot (0x811eaa4; cod2-protocol.md 15.7). `fresh` is the `eFlags`
-    /// bit its think takes out and the ms after birth it does.
+    /// A corpse the caller built whole and launches itself: no landing here, no refresh from a sim,
+    /// only the teleport bit flipped on each use of the slot (0x811eaa4; cod2-protocol.md 15.7).
+    /// `fresh` is the `eFlags` bit its think takes out and the ms after birth it does.
     pub fn push_raw(
         &mut self,
         mut state: EntityState,
         now_ms: i32,
-        collision: Option<&CollisionWorld>,
         p: &Cod1Wire,
         fresh: Option<(i32, i32)>,
     ) -> u32 {
@@ -145,7 +144,7 @@ impl BodyQueue {
         if let Some(f) = EsField::EFlags.slot(p) {
             state.fields[f] = state.fields[f] & !0x2 | if self.toggles[i] { 0x2 } else { 0 };
         }
-        settle(&mut state, collision, p);
+        settle(&mut state, None, p);
         self.slots[i] = Some(Body {
             state,
             born_ms: now_ms,
