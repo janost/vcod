@@ -16,6 +16,12 @@ need_built() {
 	[[ -x $1 ]] || { echo "${0##*/}: $1 missing; build it with: $2" >&2; exit 2; }
 }
 
+# usage: the script's header comment, to stderr, and exit 2.
+usage() {
+	sed -n '2,/^set -/{/^#/s/^# \{0,1\}//p}' "$0" >&2
+	exit 2
+}
+
 # in_ns <command...>: becomes the command, as the init of its own user, net,
 # mount and pid namespace. When it ends, or the PID a caller captured is
 # killed, every process of the run goes with it; TERM and INT reach its trap.
@@ -56,6 +62,34 @@ own_install() {
 	export XDG_CONFIG_HOME=$dst/config
 }
 
+# wait_server <host> <port> <pid> <secs> <log>: until the server answers
+# getinfo, its map loaded. Ends the script with the log's end when <pid> is
+# gone or <secs> are over.
+wait_server() {
+	python3 -I -c '
+import socket, sys, time
+host, port, pid, secs = sys.argv[1], int(sys.argv[2]), sys.argv[3], int(sys.argv[4])
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(1)
+end = time.monotonic() + secs
+while time.monotonic() < end:
+    try:
+        # a zombie still has its /proc entry
+        if open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] == "Z":
+            sys.exit("the server exited")
+    except OSError:
+        sys.exit("the server exited")
+    try:
+        s.sendto(b"\xff\xff\xff\xffgetinfo boot", (host, port))
+        if b"infoResponse" in s.recv(4096):
+            sys.exit(0)
+    except OSError:
+        pass
+    time.sleep(0.2)
+sys.exit("the server never answered getinfo")
+' "$1" "$2" "$3" "$4" || { tail -n 20 "$5" >&2; exit 1; }
+}
+
 # offlan_inner: refuse to run an off-LAN script's inner half outside the
 # unshare its outer half starts.
 offlan_inner() {
@@ -63,6 +97,11 @@ offlan_inner() {
 		echo "offlan: the inner half runs only inside its own unshare; unset OFFLAN_INNER" >&2
 		exit 1
 	fi
+}
+
+# offlan_server <binary>: which server this run measures, into $OUT/run.txt.
+offlan_server() {
+	echo "server: $KIND $1 $(md5sum < "$1" | cut -d' ' -f1)" > "$OUT/run.txt"
 }
 
 # offlan_veth: inside the off-LAN scripts' own net namespace, the server's

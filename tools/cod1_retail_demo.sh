@@ -38,12 +38,14 @@ esac
 W=$REPO/tmp/cod1_retail_demo/$BUILD
 
 if [[ ${1:-} == --record-inner ]]; then
-	# inside `unshare -rn`: loopback only
+	# inside in_ns: loopback only
 	ip link set lo up || exit 1
 	cd "$REPO" || exit 1
+	own_install "$COD_DIR" "$W/sandbox"
+	export COD_DIR=$W/sandbox
 	target/debug/vcod-server $MAP "${MODARG[@]}" --port 28971 --bots 3 > "$W/server.log" 2>&1 &
 	S=$!
-	sleep 8
+	wait_server 127.0.0.1 28971 $S 120 "$W/server.log"
 	target/debug/vcod --net-probe 127.0.0.1:28971 "${MODARG[@]}" --probe-team allies --probe-moves \
 		--probe-secs 40 --save-demo --capture-tag $TAG > "$W/probe.log" 2>&1
 	rc=$?
@@ -55,12 +57,12 @@ fi
 [[ -n ${COD_DIR:-} && $COD_DIR == /* ]] || { echo "${0##*/}: COD_DIR must be absolute" >&2; exit 2; }
 mkdir -p "$W"
 if [[ -z ${DEMO:-} ]]; then
-	need unshare ip
+	need unshare ip python3
 	need_built "$REPO/target/debug/vcod" "cargo build -p vcod --bins"
 	need_built "$REPO/target/debug/vcod-server" "cargo build -p vcod-server --bins"
 	F=$REPO/crates/common/tests/fixtures/net
 	rm -f "$REPO/tmp/probe-$TAG.dm_$N"
-	unshare -rn "$0" --record-inner "$BUILD" || { echo "${0##*/}: recording failed ($W/probe.log)" >&2; exit 1; }
+	(in_ns bash "$0" --record-inner "$BUILD") || { echo "${0##*/}: recording failed ($W/probe.log)" >&2; exit 1; }
 	# --save-demo also writes a fixture pair; this run keeps neither
 	mv -f "$F/gamestate-$TAG.bin" "$F/snapshots-$TAG.bin" "$W/" 2> /dev/null
 	mv -f "$REPO/tmp/probe-$TAG.dm_$N" "$W/vcod.dm_$N" || exit 1
