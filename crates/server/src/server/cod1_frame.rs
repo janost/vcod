@@ -579,6 +579,8 @@ impl Cod1Module {
             // half first: a spectator reads a higher slot's own-view bit from the last frame.
             let collision = world.as_ref().map(|w| &w.collision);
             _p = crate::tick_profile::phase("frame/end frames");
+            let mut views: Vec<Option<StuckView>> =
+                clients.iter().map(Server::stuck_view).collect();
             for slot in 0..clients.len() {
                 crate::tick_trace::step!("ClientEndFrame slot {slot}");
                 follow_end_frame(clients, proto, slot, rt, archive, collision, sv_time_ms);
@@ -596,8 +598,7 @@ impl Cod1Module {
                 sim.update_contents();
                 let live = sim.pm_type == PmType::Normal && !sim.dead && sim.health > 0;
                 if live {
-                    let views: Vec<Option<StuckView>> =
-                        clients.iter().map(Server::stuck_view).collect();
+                    views[slot] = Server::stuck_view(&clients[slot]);
                     let rules = if proto.is_v1() {
                         StuckRules::V1_1
                     } else {
@@ -625,11 +626,13 @@ impl Cod1Module {
                         other.ps.velocity.y = push.other_vel.y;
                         other.ps.knockback_ms = 300.0;
                         other.ps.knockback_flags |= vcod_common::pmove::PMF_TIME_KNOCKBACK;
+                        views[push.other] = Server::stuck_view(&clients[push.other]);
                     }
                 }
                 let sim = clients[slot].as_mut().and_then(|c| c.sim.as_mut()).unwrap();
                 sim.end_frame(sv_time_ms);
                 place_rider(rt, slot, sim);
+                views[slot] = Server::stuck_view(&clients[slot]);
             }
             // `ClientEndFrame`'s `pingPlayer` clear (0x41024) and compass teammate (0x411fc), in
             // slot order: a lower slot reads a higher one's ping bit from the last frame.
