@@ -94,7 +94,9 @@ impl Server {
     /// the build changes in the game and an empty frame at its time.
     pub(super) fn world_frame_if_read(&mut self) -> crate::archive::WorldFrame {
         if self.has_reader() {
-            return self.build_world_frame();
+            let mut world = self.build_world_frame();
+            self.game.archive.share_unchanged(&mut world);
+            return world;
         }
         self.refresh_newborn_bodies();
         crate::archive::WorldFrame {
