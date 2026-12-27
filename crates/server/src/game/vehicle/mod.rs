@@ -537,6 +537,8 @@ pub fn spawn(
         angles: host.vec_field(cx, id, "angles").to_array(),
     };
     let model_name = field_string(host, cx, id, "model");
+    // Parses the mesh here, not in the frame of the first trace or rider.
+    seat::rig(host, &model_name);
     let phys = physics::Physics::spawn(
         pose.origin.into(),
         pose.angles.into(),

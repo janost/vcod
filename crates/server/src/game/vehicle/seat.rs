@@ -155,7 +155,7 @@ pub(super) fn model_name(host: &mut GameHost, cx: &mut Cx, id: EntId) -> String 
 }
 
 /// The vehicle's rig, loaded once per model.
-fn rig(host: &mut GameHost, model: &str) -> Option<Arc<Rig>> {
+pub(super) fn rig(host: &mut GameHost, model: &str) -> Option<Arc<Rig>> {
     if let Some(s) = host.vehicles.rigs.get(model) {
         return s.clone();
     }
