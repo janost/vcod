@@ -461,13 +461,11 @@ impl Server {
             level_cvars: None,
             gametype_seen: None,
             gametype_copy: None,
-            fatal: None,
             test_client_counter: 0,
             udp_slots: 0,
             archive: Default::default(),
             dedicated: 1,
             rcon_password: String::new(),
-            argv1: String::new(),
             killed: false,
             shutdown_log: Vec::new(),
             game_log: Default::default(),
@@ -848,9 +846,9 @@ mod tests {
     }
 
     /// The queued console lines run, and what they print.
-    pub(super) fn drained(sv: &mut Server, now: Instant) -> String {
+    pub(super) fn drained(sv: &mut Server) -> String {
         let mut out = Redirect::default();
-        sv.drain(now, &mut out);
+        sv.drain(&mut out);
         out.finish().concat()
     }
 

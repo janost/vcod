@@ -165,9 +165,6 @@ pub struct Cod4Game {
     /// `killserver` ran: no level, no packet answered (VERIFIED live:
     /// retail answers neither rcon nor `getinfo` after it).
     killed: bool,
-    /// The load failure that left no level, for the loop to end the
-    /// process on ([`crate::engine::GameModule::take_fatal`]).
-    fatal: Option<anyhow::Error>,
     /// `holdrand`'s `irand`, the unacked back-off's draw. Retail's stream
     /// is the one the game draws from too (0x8272078); ours is the
     /// engine's own, so the draws differ and their bounds hold.
@@ -259,7 +256,7 @@ impl crate::engine::GameModule for Cod4Game {
         }
     }
 
-    fn drain_console(e: &mut Cod4Server, _now: Instant) {
+    fn drain_console(e: &mut Cod4Server) {
         let _p = crate::tick_profile::phase("console");
         e.run_console();
     }
@@ -401,9 +398,6 @@ impl crate::engine::GameModule for Cod4Game {
     fn rotation(e: &Cod4Server) -> &str {
         e.game.cvars().get("sv_mapRotation")
     }
-    fn take_fatal(e: &mut Cod4Server) -> Option<anyhow::Error> {
-        e.game.fatal.take()
-    }
 }
 
 impl conn::ConnGame for Cod4Game {
@@ -430,15 +424,6 @@ impl conn::ConnGame for Cod4Game {
     }
     fn configstring_piece(i: usize) -> usize {
         vcod_common::net::configstring::piece_cod4(i)
-    }
-    /// `SVC_Status` (0x817661b) and `SV_Serverinfo_f` (0x816c649) read
-    /// the dvars, not configstring 0 (cod4-handshake.md 2.1).
-    fn serverinfo(e: &Cod4Server) -> String {
-        e.serverinfo()
-    }
-    /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x816c611).
-    fn systeminfo(e: &Cod4Server) -> String {
-        e.systeminfo_dvars()
     }
     fn flushed(e: &mut Cod4Server) {
         e.drain_game_log();
@@ -472,11 +457,19 @@ impl conn::ConnGame for Cod4Game {
         c.extra.stall_exp = 0;
         false
     }
-    fn exec(e: &mut Cod4Server, line: &str, out: &mut crate::rcon::Redirect) {
-        e.exec(line, out);
-    }
     fn send_now(e: &mut Cod4Server, slot: usize) {
         e.send_message(slot, &[], &Default::default());
+    }
+    fn map_command(
+        e: &mut Cod4Server,
+        name: &str,
+        devmap: bool,
+        out: &mut crate::rcon::Redirect,
+    ) -> anyhow::Result<()> {
+        e.map_command(name, devmap, out)
+    }
+    fn map_restart(e: &mut Cod4Server, out: &mut crate::rcon::Redirect) -> anyhow::Result<()> {
+        e.map_restart(false, out)
     }
     fn map_rotate(e: &mut Cod4Server, out: &mut crate::rcon::Redirect) -> anyhow::Result<()> {
         e.map_rotate(out)
@@ -630,7 +623,6 @@ impl Cod4Server {
                 bots: None,
                 log: Default::default(),
                 killed: false,
-                fatal: None,
                 hold: vcod_common::rng::HoldRand(seed as u32),
                 #[cfg(any(test, feature = "testing"))]
                 test_loss: None,

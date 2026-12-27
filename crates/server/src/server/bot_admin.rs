@@ -5,6 +5,8 @@
 
 use super::*;
 use crate::botmgmt::{self, Action, Member, Settings, Side, cvar};
+use crate::engine::console::Command;
+use crate::engine::{Engine, GameModule};
 
 /// How often the pass reads the cvars and the roster when nothing asked
 /// for one sooner.
@@ -189,15 +191,28 @@ pub(crate) fn manage<H: AdminHost>(h: &mut H) {
     }
 }
 
+/// vcod's bot commands (docs/bots.md), for a game's table.
+pub(crate) const fn commands<G: GameModule>() -> [Command<G>; 4]
+where
+    Engine<G>: AdminHost,
+{
+    [
+        ("addbot", add_bot),
+        ("removebot", remove_bot),
+        ("kickbot", remove_bot),
+        ("listbots", list_bots),
+    ]
+}
+
 /// `addbot [allies|axis|auto] [count] [skill N]`, the words in any order. A named side pins
 /// the bots there; `auto`, the default, raises the count the pass deals out. `skill N` (0
 /// to 3, decimals too) pins their level against `vc_bot_skill`.
-pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mut Redirect) {
+fn add_bot<H: AdminHost>(h: &mut H, args: &[String], out: &mut Redirect) {
     const USAGE: &str = "usage: addbot [allies|axis|auto] [count] [skill 0-3]\n";
     let mut side = Side::None;
     let mut count = 1usize;
     let mut level = None;
-    let mut words = args.iter();
+    let mut words = args[1..].iter();
     while let Some(a) = words.next() {
         if let Some(s) = Side::parse(a) {
             side = s;
@@ -257,8 +272,13 @@ pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mu
 
 /// `removebot [name|all|count]`: by name (the `[BOT] ` prefix and
 /// colours optional), every bot, or that many, lowest score first.
-pub(crate) fn remove_bot_command<H: AdminHost>(h: &mut H, arg: Option<&str>, out: &mut Redirect) {
-    let arg = arg.unwrap_or("1").trim();
+fn remove_bot<H: AdminHost>(h: &mut H, args: &[String], out: &mut Redirect) {
+    // Joined, so a name with spaces needs no quotes.
+    let arg = match &args[1..] {
+        [] => "1".to_string(),
+        words => words.join(" "),
+    };
+    let arg = arg.trim();
     let roster = h.bot_roster();
     let mut bots: Vec<&Member> = roster.iter().filter(|m| m.bot).collect();
     bots.sort_by(|a, b| a.score.cmp(&b.score).then(b.slot.cmp(&a.slot)));
@@ -305,7 +325,7 @@ pub(crate) fn remove_bot_command<H: AdminHost>(h: &mut H, arg: Option<&str>, out
 
 /// `listbots`: slot, team, score, pin and skill of every bot, then the
 /// count the server keeps and the cvars.
-pub(crate) fn list_bots<H: AdminHost>(h: &mut H, out: &mut Redirect) {
+fn list_bots<H: AdminHost>(h: &mut H, _: &[String], out: &mut Redirect) {
     let roster = h.bot_roster();
     let mut text = String::from("num team    score pinned skill name\n");
     for m in roster.iter().filter(|m| m.bot) {

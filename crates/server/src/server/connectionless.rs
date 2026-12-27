@@ -41,7 +41,7 @@ impl Server {
     ) {
         // A `connect` line is compressed; its tokenized userinfo is not kept.
         if cmd != "connect" {
-            self.game.argv1 = oob_argv(raw, 1);
+            self.core.argv1 = oob_argv(raw, 1);
         }
         match cmd {
             "getinfo" | "getstatus" | "getchallenge" | "connect" => {
@@ -255,7 +255,8 @@ impl Server {
     /// `SV_MasterGameCompleteStatus` (0x808bbc4) and `SVC_GameCompleteStatus`
     /// (0x808bfa8): the serverinfo with the argument as `challenge`, and a
     /// player line per connected client.
-    pub(super) fn game_complete_status(&mut self, arg: &str, out: &mut Redirect) {
+    pub(super) fn game_complete_status(&mut self, args: &[String], out: &mut Redirect) {
+        let arg = args.get(1).cloned().unwrap_or_default();
         let mut resolve = self.core.resolver;
         let (text, to) = self.core.masters.game_complete_status(
             self.game.dedicated,
@@ -267,7 +268,7 @@ impl Server {
             return;
         }
         let mut i = self.serverinfo();
-        let mut pairs = vec![("challenge", arg.to_string())];
+        let mut pairs = vec![("challenge", arg)];
         pairs.extend(self.demo_keywords(&i));
         if !self.info_pairs(&mut i, pairs) {
             return;
@@ -362,9 +363,7 @@ impl Server {
             Verdict::BadPassword => out.print(crate::rcon::BAD_PASSWORD),
             Verdict::Run(Some(line)) => {
                 self.core.execs = 0;
-                let ran = vcod_common::contain::catch(false, || {
-                    self.exec_console_line(&line, now, &mut out)
-                });
+                let ran = vcod_common::contain::catch(false, || self.exec_line(&line, &mut out));
                 if let Err(msg) = ran {
                     self.level_panicked("an rcon command", &msg, now);
                 }

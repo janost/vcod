@@ -789,7 +789,7 @@ mod tests {
         sv.set_cvar("g_gametype", "tdm");
         now += Duration::from_millis(50);
         sv.push_console("map_restart");
-        let out = drained(&mut sv, now);
+        let out = drained(&mut sv);
         sv.tick(now);
         assert!(
             out.starts_with("print\ng_gametype variable change -- restarting.\n"),
@@ -1096,25 +1096,24 @@ mod tests {
     fn a_rotation_gametype_token_clears_persistence_against_the_live_value() {
         for (mut sv, _) in each_build(None) {
             let build = sv.protocol().transport.version;
-            let now = Instant::now();
             let keeps = |sv: &Server| sv.game.module.script.as_ref().unwrap().host.save_persist;
             // `map_rotate` alone; the `map` it queues is dropped.
-            let rotate_once = |sv: &mut Server, rotation: &str, now: Instant| {
+            let rotate_once = |sv: &mut Server, rotation: &str| {
                 sv.set_cvar("sv_mapRotation", rotation);
                 sv.game.rotation.current.clear();
                 if let Some(rt) = sv.game.module.script.as_mut() {
                     rt.host.cvars.set("sv_mapRotationCurrent", "");
                 }
-                sv.exec_console_line("map_rotate", now, &mut Redirect::log());
+                sv.exec_line("map_rotate", &mut Redirect::log());
                 sv.core.console.clear();
             };
             sv.game.module.script.as_mut().unwrap().host.save_persist = true;
-            rotate_once(&mut sv, "gametype DM map mp_harbor", now);
+            rotate_once(&mut sv, "gametype DM map mp_harbor");
             assert!(keeps(&sv), "{build}: the same gametype in capitals");
 
             sv.push_console("g_gametype tdm");
-            sv.drain_console(now);
-            rotate_once(&mut sv, "gametype tdm map mp_harbor", now);
+            sv.drain_console();
+            rotate_once(&mut sv, "gametype tdm map mp_harbor");
             assert!(!keeps(&sv), "{build}: tdm against a level running dm");
         }
     }
@@ -1138,7 +1137,7 @@ mod tests {
             connected(&mut sv, addr(5), now);
             let id = sv.game.server_id;
             sv.push_console("devmap mp_brecourt");
-            let out = drained(&mut sv, now);
+            let out = drained(&mut sv);
             sv.tick(now);
             assert!(out.contains("; the level runs on\n"), "{build}: {out}");
             assert_eq!(sv.game.server_id, id, "{build}");
@@ -1182,7 +1181,7 @@ mod tests {
                 sv.console_set("sv_mapRotationCurrent", "", &mut Redirect::log());
                 sv.push_console("map_rotate");
                 now += Duration::from_millis(50);
-                let out = drained(&mut sv, now);
+                let out = drained(&mut sv);
                 sv.tick(now);
                 assert!(says.iter().all(|s| out.contains(s)), "{rotation}: {out}");
                 assert!(sv.fatal().is_none(), "{build} {rotation}");

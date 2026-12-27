@@ -29,7 +29,7 @@ fn level(map: &str, gametype: &str, ms: u64) -> Option<(Cod4Server, Instant)> {
 fn run(sv: &mut Cod4Server, now: &mut Instant, ms: u64) {
     for _ in 0..ms / 50 {
         *now += Duration::from_millis(50);
-        <Cod4Game as crate::engine::GameModule>::drain_console(sv, *now);
+        <Cod4Game as crate::engine::GameModule>::drain_console(sv);
         sv.tick_frames(*now, 1);
         sv.take_outgoing();
     }

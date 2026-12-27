@@ -1,6 +1,7 @@
 //! CoD4 1.7's connectionless packets (docs/research/cod4-handshake.md 2,
 //! 3): `getinfo`, `getstatus`, `getchallenge`, the plain-text `connect`,
-//! the seven `stats` packets and `rcon`, and the console the last runs.
+//! the seven `stats` packets and `rcon`, and the table of the console the last
+//! runs.
 
 use std::net::SocketAddr;
 use std::time::Instant;
@@ -10,8 +11,8 @@ use vcod_cod4::net::stats::{STAT_CHUNK, STAT_PACKETS, STATS_BYTES};
 use super::{Cod4Game, Cod4Server, State};
 use crate::cvars::Domain;
 use crate::engine::bans::{Guid, guid_of};
-use crate::engine::console::{ConsoleGame, Seat, StatusForm, default_cfg, raw_len};
-use crate::engine::{GameModule, conn};
+use crate::engine::console::{Command, ConsoleGame, Seat, StatusForm, chat, default_cfg, raw_len};
+use crate::engine::{Engine, conn};
 use crate::rcon::Redirect;
 
 /// The engine dvars the info strings read, at the values of
@@ -390,9 +391,81 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
     ("stopspeed", "100"),
 ];
 
+/// The commands of 1.7's `cmdlist` that vcod runs, in its order (VERIFIED
+/// live, a dedicated server's).
+const COMMANDS: &[Command<Cod4Game>] = &[
+    ("cmdlist", Engine::list_commands),
+    ("say", Engine::console_say),
+    ("vstr", Engine::vstr),
+    ("set", Engine::set_command),
+    ("reset", Engine::reset),
+    ("toggle", Engine::toggle),
+    ("setu", Engine::set_command),
+    ("heartbeat", Engine::beat),
+    ("dumpuser", Engine::dump_user),
+    ("touchFile", Engine::touch_file),
+    ("map", Engine::load_map),
+    ("tell", Engine::console_tell),
+    ("killserver", Engine::kill_server),
+    ("devmap", Engine::load_map),
+    ("map_rotate", Engine::rotate_map),
+    ("fast_restart", Engine::restart_fast),
+    ("map_restart", Engine::restart_map),
+    ("systeminfo", Engine::system_info),
+    ("serverinfo", Engine::server_info),
+    ("status", Engine::status),
+    ("clientkick", Engine::kick_by_number),
+    ("unbanUser", Engine::unban_user),
+    ("tempBanClient", Engine::kick_by_number),
+    ("tempBanUser", Engine::kick_by_name),
+    ("kick", Engine::kick_by_name),
+    ("banClient", Engine::ban_player),
+    ("banUser", Engine::ban_player),
+    ("onlykick", Engine::kick_by_name),
+    ("writeconfig", Cod4Server::write_config),
+    ("quit", Engine::quit),
+    ("exec", Engine::exec_file),
+    ("wait", Engine::wait),
+    ("dvar_float", Engine::dvar_typed),
+    ("dvar_int", Engine::dvar_typed),
+    ("dvar_bool", Engine::dvar_typed),
+    ("setdvartotime", Cod4Server::set_to_time),
+    ("setfromdvar", Engine::set_from_dvar),
+    ("seta", Engine::set_command),
+    ("sets", Engine::set_command),
+    ("togglep", Engine::toggle),
+];
+const BOT_COMMANDS: &[Command<Cod4Game>] = &crate::server::bot_admin::commands();
+
 impl ConsoleGame for Cod4Game {
     const NO_GUID: &'static str = "Can't ban user, GUID is unknown\n";
 
+    fn commands(_: &Cod4Server) -> [&'static [Command<Self>]; 3] {
+        [COMMANDS, &[], BOT_COMMANDS]
+    }
+    /// `Dvar_Command`'s print; a dvar a `set` made is a string (`Domain is any
+    /// text`, VERIFIED live). One vcod registers without its domain has no such line.
+    fn cvar_command(e: &mut Cod4Server, args: &[String], out: &mut Redirect) -> bool {
+        let (dvars, name) = (e.game.cvars(), args[0].as_str());
+        let query = if dvars.domain(name).is_some() || dvars.user_created(name) {
+            dvars.query(name)
+        } else {
+            dvars.query_values(name)
+        };
+        e.dvar_line(args, query, out)
+    }
+    /// `SVC_Status` (0x817661b) and `SV_Serverinfo_f` (0x816c649) read
+    /// the dvars, not configstring 0 (cod4-handshake.md 2.1).
+    fn serverinfo(e: &Cod4Server) -> String {
+        e.serverinfo()
+    }
+    /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x816c611).
+    fn systeminfo(e: &Cod4Server) -> String {
+        e.systeminfo_dvars()
+    }
+    fn say_to_all(e: &mut Cod4Server, text: &str) {
+        e.send_to_all(&chat(text));
+    }
     fn map(e: &Cod4Server) -> &str {
         &e.game.cfg.map
     }
@@ -562,98 +635,17 @@ impl Cod4Server {
         !self.pure() || !self.game.cvars().get("fs_game").is_empty()
     }
 
-    /// The console's commands, and a bare dvar name to read or write.
-    pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
-        #[cfg(test)]
-        crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
-        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, line);
-        let Some(cmd) = args.first() else {
+    /// `setdvartotime` (file 0x1dbe71): `Sys_Milliseconds`, for which the
+    /// server's clock stands in here.
+    fn set_to_time(&mut self, args: &[String], out: &mut Redirect) {
+        let [_, name] = args else {
+            out.print("USAGE: set <variable>\n");
             return;
         };
-        let arg = |i: usize| args.get(i).map_or("", String::as_str);
-        match cmd.to_ascii_lowercase().as_str() {
-            "status" => self.status(out),
-            _ if self.player_command(&args, out)
-                || self.console_common(&args, out)
-                || self.dvar_command(&args, out) => {}
-            "map" | "devmap" if arg(1).is_empty() => out.print(&crate::rcon::map_usage(cmd)),
-            "map" | "devmap" => {
-                let devmap = cmd.eq_ignore_ascii_case("devmap");
-                let r = self.map_command(arg(1), devmap, out);
-                self.game.fatal = self.go_on("cod4", r, out).or(self.game.fatal.take());
-            }
-            "map_restart" | "fast_restart" => {
-                let r = self.map_restart(cmd.eq_ignore_ascii_case("fast_restart"), out);
-                self.game.fatal = self.go_on("cod4", r, out).or(self.game.fatal.take());
-            }
-            "map_rotate" => {
-                let r = self.map_rotate(out);
-                self.game.fatal = self.go_on("cod4", r, out).or(self.game.fatal.take());
-            }
-            // `SV_Heartbeat_f` (0x816c180): the next heartbeat is due at
-            // once (`svs.nextHeartbeatTime` to INT_MIN).
-            "heartbeat" => self.core.masters.force(),
-            // `SV_KillServer_f` (0x816c2f2): `SV_Shutdown("EXE_SERVERKILLED")`.
-            "killserver" => Cod4Game::shutdown(self, "EXE_SERVERKILLED"),
-            // `SV_ConSay_f` (0x816d328) and `SV_ConTell_f` (0x816cca6): one pair of quotes around
-            // the joined arguments is cut; the chat line is `%c "\x15%s"` (0x82300c7).
-            "say" if args.len() > 1 => {
-                let line = format!(
-                    "h \"\u{15}console: {}\"",
-                    crate::engine::conn::console_args(&args[1..])
-                );
-                self.send_to_all(&line);
-            }
-            "say" => out.print(crate::rcon::SAY_USAGE),
-            // vcod's bot management (`server/bot_admin.rs`, docs/bots.md).
-            "addbot" => crate::server::bot_admin::add_bot_command(self, &args[1..], out),
-            "removebot" | "kickbot" => {
-                let arg = (args.len() > 1).then(|| args[1..].join(" "));
-                crate::server::bot_admin::remove_bot_command(self, arg.as_deref(), out);
-            }
-            "listbots" => crate::server::bot_admin::list_bots(self, out),
-            "quit" => {
-                Cod4Game::shutdown(self, "EXE_SERVERQUIT");
-                self.core.quit = true;
-            }
-            "writeconfig" => self.write_config(&args, out),
-            // `setdvartotime` (file 0x1dbe71): `Sys_Milliseconds`, for which
-            // the server's clock stands in here.
-            "setdvartotime" => {
-                if args.len() == 2 {
-                    let now = self.core.sv_time_ms.to_string();
-                    self.console_set(arg(1), &now, out);
-                } else {
-                    out.print("USAGE: set <variable>\n");
-                }
-            }
-            "cmdlist" => {
-                for name in COMMANDS {
-                    out.print(&format!("{name}\n"));
-                }
-                out.print(&format!("{} commands\n", COMMANDS.len()));
-            }
-            name => match self.game.cvars().query_values(name) {
-                Some(_) if args.len() >= 2 => {
-                    self.console_set(name, &args[1..].join(" "), out);
-                }
-                // `Dvar_Command`'s print; a dvar a `set` made is a string
-                // (`  Domain is any text`). VERIFIED live.
-                Some(values) => {
-                    out.print(&values);
-                    if let Some(dom) = self.game.cvars().domain(name) {
-                        out.print(&format!("  {}\n", dom.describe()));
-                    } else if self.game.cvars().user_created(name) {
-                        out.print("  Domain is any text\n");
-                    }
-                }
-                None => out.print(&crate::rcon::unknown_command(cmd)),
-            },
-        }
+        let now = self.core.sv_time_ms.to_string();
+        self.console_set(name, &now, out);
     }
-}
 
-impl Cod4Server {
     /// `Com_WriteConfig_f` (file 0x1db56b): `<name>` (`.cfg` added when it has no extension) under
     /// the home path's `players/`, a `seta` line per archived dvar, its latched value when one
     /// waits. A name that would leave `players/` writes nothing (`confined_rel_path`).
@@ -703,51 +695,6 @@ impl Cod4Server {
         })
     }
 }
-
-/// The commands `cmdlist` names: 1.7's (VERIFIED live, a dedicated
-/// server's `cmdlist`, in its order) that the console here runs.
-const COMMANDS: &[&str] = &[
-    "cmdlist",
-    "say",
-    "vstr",
-    "set",
-    "reset",
-    "toggle",
-    "setu",
-    "heartbeat",
-    "dumpuser",
-    "touchFile",
-    "map",
-    "tell",
-    "killserver",
-    "devmap",
-    "map_rotate",
-    "fast_restart",
-    "map_restart",
-    "systeminfo",
-    "serverinfo",
-    "status",
-    "clientkick",
-    "unbanUser",
-    "tempBanClient",
-    "tempBanUser",
-    "kick",
-    "banClient",
-    "banUser",
-    "onlykick",
-    "writeconfig",
-    "quit",
-    "exec",
-    "wait",
-    "dvar_float",
-    "dvar_int",
-    "dvar_bool",
-    "setdvartotime",
-    "setfromdvar",
-    "seta",
-    "sets",
-    "togglep",
-];
 
 /// `PROTOCOL_VERSION`, 6 for 1.6 and 1.7 alike (cod4-handshake.md 3).
 pub(super) const PROTOCOL: u32 = 6;

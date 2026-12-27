@@ -339,7 +339,7 @@ fn a_cod11_bot_that_yelled_rejoins_a_restart_at_once() {
     let [yelled, quiet] = [(); 2].map(|()| m.join(Side::Allies));
     m.yell(yelled);
     m.sv.push_console("map_restart");
-    m.sv.drain_console(m.now);
+    m.sv.drain_console();
     let joined = (0..100).find(|_| {
         m.step();
         m.playing(quiet) || m.playing(yelled)

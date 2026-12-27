@@ -1,15 +1,15 @@
 //! CoD2's connectionless packets (docs/research/cod2-protocol.md 1):
 //! `getchallenge`, the plain-text `connect`, `getinfo`, `getstatus` and
-//! `rcon`, and the console the last runs.
+//! `rcon`, and the table of the console the last runs.
 
 use std::net::SocketAddr;
 use std::time::Instant;
 
-use super::{Cod2Game, Cod2Server, State};
+use super::{Cod2Game, Cod2Server};
 use crate::cvars::Domain;
 use crate::engine::bans::{Guid, guid_of};
-use crate::engine::console::{ConsoleGame, Seat, StatusForm};
-use crate::engine::{GameModule, conn};
+use crate::engine::console::{Command, ConsoleGame, Seat, StatusForm, chat};
+use crate::engine::{Engine, conn};
 use crate::rcon::Redirect;
 use crate::server::bot_admin;
 
@@ -241,9 +241,72 @@ pub(super) const SYSTEMINFO: &[&str] = &[
     "timescale",
 ];
 
+/// The commands of retail's `cmdlist` that vcod runs, in its order (live,
+/// cod2-protocol.md 17.9).
+const COMMANDS: &[Command<Cod2Game>] = &[
+    ("cmdlist", Engine::list_commands),
+    ("touchFile", Engine::touch_file),
+    ("map", Engine::load_map),
+    ("set", Engine::set_command),
+    ("tell", Engine::console_tell),
+    ("say", Engine::console_say),
+    ("killserver", Engine::kill_server),
+    ("devmap", Engine::load_map),
+    ("map_rotate", Engine::rotate_map),
+    ("fast_restart", Engine::restart_fast),
+    ("map_restart", Engine::restart_map),
+    ("dumpuser", Engine::dump_user),
+    ("systeminfo", Engine::system_info),
+    ("serverinfo", Engine::server_info),
+    ("status", Engine::status),
+    ("clientkick", Engine::kick_by_number),
+    ("unbanUser", Engine::unban_user),
+    ("tempBanClient", Engine::kick_by_number),
+    ("tempBanUser", Engine::kick_by_name),
+    ("kick", Engine::kick_by_name),
+    ("banClient", Engine::ban_player),
+    ("banUser", Engine::ban_player),
+    ("onlykick", Engine::kick_by_name),
+    ("heartbeat", Engine::beat),
+    ("quit", Engine::quit),
+    ("exec", Engine::exec_file),
+    ("wait", Engine::wait),
+    ("vstr", Engine::vstr),
+    ("setu", Engine::set_command),
+    ("dvar_float", Engine::dvar_typed),
+    ("dvar_int", Engine::dvar_typed),
+    ("dvar_bool", Engine::dvar_typed),
+    ("reset", Engine::reset),
+    ("setfromdvar", Engine::set_from_dvar),
+    ("seta", Engine::set_command),
+    ("sets", Engine::set_command),
+    ("togglep", Engine::toggle),
+    ("toggle", Engine::toggle),
+];
+const BOT_COMMANDS: &[Command<Cod2Game>] = &bot_admin::commands();
+
 impl ConsoleGame for Cod2Game {
     const NO_GUID: &'static str = "Can't ban user, GUID is 0\n";
 
+    fn commands(_: &Cod2Server) -> [&'static [Command<Self>]; 3] {
+        [COMMANDS, &[], BOT_COMMANDS]
+    }
+    fn cvar_command(e: &mut Cod2Server, args: &[String], out: &mut Redirect) -> bool {
+        let query = e.game.cvars().query(&args[0]);
+        e.dvar_line(args, query, out)
+    }
+    /// `SVC_Status` (0x8094cc9) and `SV_Serverinfo_f` (0x808cbc1) read
+    /// the dvars, not configstring 0 (cod2-protocol.md 15.4.1.5).
+    fn serverinfo(e: &Cod2Server) -> String {
+        e.serverinfo()
+    }
+    /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x808cbe9).
+    fn systeminfo(e: &Cod2Server) -> String {
+        e.systeminfo()
+    }
+    fn say_to_all(e: &mut Cod2Server, text: &str) {
+        e.send_to_all(&chat(text));
+    }
     fn map(e: &Cod2Server) -> &str {
         &e.game.cfg.map
     }
@@ -278,7 +341,7 @@ impl Cod2Server {
         }
         let text = conn::oob_line(payload);
         let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, &text);
-        self.game.argv1 = args.get(1).cloned().unwrap_or_default();
+        self.core.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {
             return;
         };
@@ -352,7 +415,7 @@ impl Cod2Server {
             && self.game.cvars().get("fs_game").is_empty()
             && !self.game.iwds.referenced.is_empty()
         {
-            self.game.argv1 = self
+            self.core.argv1 = self
                 .game
                 .iwds
                 .referenced
@@ -370,76 +433,5 @@ impl Cod2Server {
                 !n.strip_prefix("main/iw_")
                     .is_some_and(|d| d.len() == 2 && d.bytes().all(|b| b.is_ascii_digit()))
             })
-    }
-
-    /// The console (`SV_AddOperatorCommands`, Mac 0x172136) and a bare cvar name.
-    pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
-        #[cfg(test)]
-        crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
-        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, line);
-        self.game.argv1 = args.get(1).cloned().unwrap_or_default();
-        let Some(cmd) = args.first() else {
-            return;
-        };
-        let arg = |i: usize| args.get(i).map_or("", String::as_str);
-        match cmd.to_ascii_lowercase().as_str() {
-            "status" => self.status(out),
-            _ if self.player_command(&args, out)
-                || self.console_common(&args, out)
-                || self.dvar_command(&args, out) => {}
-            // `SV_ConSay_f` (Mac 0x171d16): `h` to everyone, the arguments
-            // joined.
-            "say" if args.len() > 1 => {
-                let text = format!(
-                    "h \"\u{15}console: {}\"",
-                    crate::engine::conn::console_args(&args[1..])
-                );
-                for slot in 0..self.core.clients.len() {
-                    if self.core.clients[slot]
-                        .as_ref()
-                        .is_some_and(|c| c.state != State::Connected)
-                    {
-                        self.send_server_command(slot, &text);
-                    }
-                }
-            }
-            "say" => out.print(crate::rcon::SAY_USAGE),
-            "map" | "devmap" if arg(1).is_empty() => out.print(&crate::rcon::map_usage(cmd)),
-            "map" | "devmap" => {
-                let devmap = cmd.eq_ignore_ascii_case("devmap");
-                let r = self.map_command(arg(1), devmap, out);
-                self.game.fatal = self.go_on("cod2", r, out).or(self.game.fatal.take());
-            }
-            // `SV_MapRestart_f`, `SV_FastRestart_f` and `SV_MapRotate_f`.
-            "map_restart" | "fast_restart" | "map_rotate" => {
-                let r = match cmd.to_ascii_lowercase().as_str() {
-                    "map_restart" => self.map_restart(out),
-                    "fast_restart" => self.fast_restart(out),
-                    _ => self.map_rotate(out),
-                };
-                self.game.fatal = self.go_on("cod2", r, out).or(self.game.fatal.take());
-            }
-            // vcod's bot management (`server/bot_admin.rs`, docs/bots.md).
-            "addbot" => bot_admin::add_bot_command(self, &args[1..], out),
-            "removebot" | "kickbot" => {
-                let arg = (args.len() > 1).then(|| args[1..].join(" "));
-                bot_admin::remove_bot_command(self, arg.as_deref(), out);
-            }
-            "listbots" => bot_admin::list_bots(self, out),
-            "heartbeat" => self.core.masters.force(),
-            // `SV_KillServer_f`, `SV_Shutdown` with the process kept up.
-            "killserver" => Cod2Game::shutdown(self, "EXE_SERVERKILLED"),
-            "quit" => {
-                Cod2Game::shutdown(self, "EXE_SERVERQUIT");
-                self.core.quit = true;
-            }
-            name => match self.game.cvars().query(name) {
-                Some(_) if args.len() >= 2 => {
-                    self.console_set(name, &args[1..].join(" "), out);
-                }
-                Some(query) => out.print(&query),
-                None => out.print(&crate::rcon::unknown_command(cmd)),
-            },
-        }
     }
 }

@@ -258,7 +258,7 @@ mod tests {
             7,
         );
         StdinConsole::read_now(b"set sv_hostname from_stdin\n").queue(&mut sv);
-        <crate::cod4::Cod4Game as GameModule>::drain_console(&mut sv, Instant::now());
+        <crate::cod4::Cod4Game as GameModule>::drain_console(&mut sv);
         assert_eq!(sv.cvar("sv_hostname"), "from_stdin");
     }
 }

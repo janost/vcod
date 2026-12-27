@@ -82,7 +82,7 @@ fn ours_with(
     if after_map {
         sv.set_again(sets);
     }
-    sv.drain_console(start);
+    sv.drain_console();
     for i in 1..=frames {
         sv.tick(start + std::time::Duration::from_millis(50 * u64::from(i)));
     }

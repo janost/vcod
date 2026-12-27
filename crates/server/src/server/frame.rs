@@ -70,7 +70,7 @@ impl Server {
     /// all. Keeps the wall gap for `--trace` and starts the tick's moves.
     pub(super) fn frame_head(&mut self, now: Instant, frames: u32) -> bool {
         crate::tick_trace::step!("Cbuf_Execute");
-        self.drain_console(now);
+        self.drain_console();
         // `Com_Quit_f` exits inside the command, and `SV_Frame` returns while
         // `sv_running` is 0.
         if self.core.quit || self.game.killed {
@@ -256,7 +256,7 @@ impl Server {
         );
         self.core.outbox.extend(beats);
         if self.v15() {
-            let argv1 = self.game.argv1.clone();
+            let argv1 = self.core.argv1.clone();
             for to in self.core.masters.status(self.game.dedicated, now) {
                 crate::engine::answer_status(self, to, crate::engine::StatusQuery::Status, &argv1);
             }

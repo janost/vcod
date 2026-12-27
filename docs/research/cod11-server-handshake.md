@@ -588,7 +588,7 @@ per master host a second.
 - While a redirect is open `Com_Printf` writes its buffer and returns, so no
   console, stdout or log file gets the text: 1.1d 0x806b53e jumps past them at
   0x806b610, 1.5b 0x806f841 at 0x806f8b0, UO 1.51b 0x806fe79 at 0x806fee8.
-  VERIFIED (disassembly). vcod's `Server::print` does the same.
+  VERIFIED (disassembly). vcod's `rcon::Redirect` does the same.
 - `Rcon from <addr>:\n<argv 2>` / `Bad rcon from ...` (0x80d5ae3, 0x80d5acd)
   print before the redirect, so not in the reply. INFERRED. vcod logs a command
   that runs whole, on one line, for the log to say who was kicked and what was
@@ -1472,7 +1472,7 @@ keep the line reader, as their `ttycon` is forced off (cod2-protocol.md
 17.8, cod4-handshake.md 14.4). vcod differences:
 
 - The names are vcod's: the commands its console runs, in
-  `console::COMMANDS` order (and `COMMANDS_15` on 1.5 and UO), then the
+  `console_cmds::COMMANDS` order (and `COMMANDS_15` on 1.5 and UO), then the
   cvars sorted case-folded. The shared part is the true common prefix, so
   retail's uncut-prefix case above does not happen.
 - The line stops at 255 characters.

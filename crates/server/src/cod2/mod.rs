@@ -136,15 +136,9 @@ pub struct Cod2Game {
     net_now: Option<NetNow>,
     /// `games_mp.log` while a level runs with `g_log` set.
     game_log: crate::engine::gamelog::LevelLog,
-    /// `SV_Cmd_Argv(1)` of the last line tokenized, whatever it was: the
-    /// `challenge` the master's status carries (cod2-protocol.md 17.6).
-    argv1: String,
     /// `SV_Shutdown` ran: no level, no packet read, no frame run until a
     /// console `map`.
     killed: bool,
-    /// The load failure that left no level, for the loop to end the
-    /// process on ([`crate::engine::GameModule::take_fatal`]).
-    fatal: Option<anyhow::Error>,
     /// The client array's slots past the live `sv_maxclients`, which the
     /// engine's loops no longer reach: back in `core.clients` when it rises,
     /// gone at the next spawn (cod2-protocol.md 15.4.1.4).
@@ -244,7 +238,7 @@ impl crate::engine::GameModule for Cod2Game {
         }
     }
 
-    fn drain_console(e: &mut Cod2Server, _now: Instant) {
+    fn drain_console(e: &mut Cod2Server) {
         e.drain_console();
     }
 
@@ -347,9 +341,6 @@ impl crate::engine::GameModule for Cod2Game {
     fn rotation(e: &Cod2Server) -> &str {
         e.game.cvars().get("sv_mapRotation")
     }
-    fn take_fatal(e: &mut Cod2Server) -> Option<anyhow::Error> {
-        e.game.fatal.take()
-    }
 }
 
 impl conn::ConnGame for Cod2Game {
@@ -394,11 +385,19 @@ impl conn::ConnGame for Cod2Game {
             .netchan
             .transmit_eof(c.link.last_client_command, &ops, Svc::Eof as u8, &core.huff)
     }
-    fn exec(e: &mut Cod2Server, line: &str, out: &mut crate::rcon::Redirect) {
-        e.exec(line, out);
-    }
     fn send_now(e: &mut Cod2Server, slot: usize) {
         e.send_client_message(slot);
+    }
+    fn map_command(
+        e: &mut Cod2Server,
+        name: &str,
+        devmap: bool,
+        out: &mut crate::rcon::Redirect,
+    ) -> anyhow::Result<()> {
+        e.map_command(name, devmap, out)
+    }
+    fn map_restart(e: &mut Cod2Server, out: &mut crate::rcon::Redirect) -> anyhow::Result<()> {
+        e.map_restart(out)
     }
     fn map_rotate(e: &mut Cod2Server, out: &mut crate::rcon::Redirect) -> anyhow::Result<()> {
         e.map_rotate(out)
@@ -427,15 +426,6 @@ impl conn::ConnGame for Cod2Game {
     }
     fn pure(e: &Cod2Server) -> bool {
         e.pure()
-    }
-    /// `SVC_Status` (0x8094cc9) and `SV_Serverinfo_f` (0x808cbc1) read
-    /// the dvars, not configstring 0 (cod2-protocol.md 15.4.1.5).
-    fn serverinfo(e: &Cod2Server) -> String {
-        e.serverinfo()
-    }
-    /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x808cbe9).
-    fn systeminfo(e: &Cod2Server) -> String {
-        e.systeminfo()
     }
     fn modded(e: &Cod2Server) -> bool {
         e.modded()
@@ -542,16 +532,14 @@ impl Cod2Server {
                 bot_port: 0,
                 bots: None,
                 net_now: None,
-                argv1: String::new(),
                 killed: false,
-                fatal: None,
                 game_log: Default::default(),
                 game_seed: None,
                 past_maxclients: Vec::new(),
             },
         };
         // The command line's `map <name>` is the first line tokenized.
-        s.game.argv1 = s.game.cfg.map.clone();
+        s.core.argv1 = s.game.cfg.map.clone();
         // `sv_serverid` starts at 0 and the first spawn makes it 16
         // (cod2-map-cycle.md 1).
         s.core.checksum_feed = s.rand();
@@ -897,7 +885,7 @@ impl Cod2Server {
         };
         self.core.outbox.extend(beats);
         if !flatline {
-            let argv1 = self.game.argv1.clone();
+            let argv1 = self.core.argv1.clone();
             for to in self.core.masters.status(dedicated, self.core.sv_time_ms) {
                 crate::engine::answer_status(self, to, crate::engine::StatusQuery::Status, &argv1);
             }
@@ -1079,7 +1067,7 @@ impl Cod2Server {
         }
         log::debug!("cod2: client {slot} command {seq} {text:?}");
         let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, &text);
-        self.game.argv1 = args.get(1).cloned().unwrap_or_default();
+        self.core.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {
             return true;
         };

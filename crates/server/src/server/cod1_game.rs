@@ -91,9 +91,6 @@ pub struct Cod1Game {
     /// of the last game frame, or the one the level loaded under. A persisting
     /// restart loads its scripts (map-cycle doc 5.5.2, "The game's copy").
     pub(super) gametype_copy: Option<String>,
-    /// The load failure that left no level and no map to go back to, waiting
-    /// for `main` to end the process on it.
-    pub(super) fatal: Option<anyhow::Error>,
     /// `SV_AddTestClient`'s process-wide `bot%d` counter (cod_lnxded
     /// 0x80e2f9c), which `addTestClient` advances through the host's copy.
     pub(super) test_client_counter: u32,
@@ -110,9 +107,6 @@ pub struct Cod1Game {
     pub(super) dedicated: i32,
     /// `rconPassword` while no level runs; empty refuses every rcon.
     pub(super) rcon_password: String,
-    /// `Cmd_Argv(1)` of the last line tokenized: the challenge of the status
-    /// 1.5 and UO push to the master (`Server::master_heartbeat`).
-    pub(super) argv1: String,
     /// A `killserver` ran: `sv_running` is 0, so no packet is read and no
     /// frame runs until a console `map` loads a level again.
     pub(super) killed: bool,
@@ -363,8 +357,8 @@ impl crate::engine::GameModule for Cod1Game {
             e.drop_client(slot, reason);
         }
     }
-    fn drain_console(e: &mut Server, now: Instant) {
-        e.drain_console(now);
+    fn drain_console(e: &mut Server) {
+        e.drain_console();
     }
 
     fn svs_time_ms(e: &Server) -> i32 {
@@ -464,9 +458,6 @@ impl crate::engine::GameModule for Cod1Game {
             Keywords::Base
         };
         (Words::Cod1, keywords)
-    }
-    fn take_fatal(e: &mut Server) -> Option<anyhow::Error> {
-        e.game.fatal.take()
     }
     fn frame_sent(e: &mut Server, at: Instant) {
         e.frame_sent(at);

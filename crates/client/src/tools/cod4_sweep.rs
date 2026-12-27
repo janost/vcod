@@ -986,7 +986,7 @@ impl SoakServer for vcod_server::cod4::Cod4Server {
     fn tick(&mut self, now: Instant) {
         use vcod_server::cod4::Cod4Game;
         use vcod_server::engine::GameModule;
-        <Cod4Game as GameModule>::drain_console(self, now);
+        <Cod4Game as GameModule>::drain_console(self);
         self.tick_frames(now, 1);
     }
 

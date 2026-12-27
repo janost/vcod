@@ -968,7 +968,7 @@ mod tests {
             "dm.gsc no longer writes scr_allow_vote at load"
         );
         sv.set_again(&[("scr_allow_vote", "0")]);
-        sv.drain_console(now);
+        sv.drain_console();
         assert_eq!(sv.script_cvar("scr_allow_vote").as_deref(), Some("0"));
     }
 

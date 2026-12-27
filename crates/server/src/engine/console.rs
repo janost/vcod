@@ -1,5 +1,5 @@
-//! The server console every game shares: `status`, finding, kicking and
-//! banning players, and the dvar commands of CoD2 and CoD4. What retail's engines do apart is a [`ConsoleGame`] hook.
+//! The server console: each game's table of commands, and the handlers the
+//! games share. What retail's engines do apart is a [`ConsoleGame`] hook.
 
 mod dvar;
 
@@ -7,20 +7,40 @@ use std::net::SocketAddr;
 
 pub(crate) use dvar::default_cfg;
 
+use vcod_common::net::protocol::WireGame;
+
 use super::bans::Guid;
+use super::conn::ConnGame;
+use super::slot::State;
 use super::{Engine, GameModule};
 use crate::game::say::clean_name;
 use crate::game::script::ScriptRuntime;
 use crate::rcon::Redirect;
 
+/// A command as its game registers it, and what runs it: the tokenized line,
+/// and where its prints go.
+pub type Command<G> = (&'static str, fn(&mut Engine<G>, &[String], &mut Redirect));
+
 /// A game whose server runs the shared console.
-pub trait ConsoleGame: GameModule {
+pub trait ConsoleGame: GameModule + 'static {
     /// The commands that hold whom they kick out for `sv_kickBanTime`, in
     /// lower case.
     const BRIEF_BANS: &'static [&'static str] = &["kick", "tempbanuser", "tempbanclient"];
     /// `SV_BanClient`'s refusal of a client without a GUID.
     const NO_GUID: &'static str;
 
+    /// The commands: what `cmdlist` prints, what a later version of the game
+    /// adds, vcod's own.
+    fn commands(e: &Engine<Self>) -> [&'static [Command<Self>]; 3];
+    /// `Cvar_Command`: a line whose first word names a cvar prints it, or sets
+    /// it to what follows. False when no such cvar exists.
+    fn cvar_command(e: &mut Engine<Self>, args: &[String], out: &mut Redirect) -> bool;
+    /// The info strings the console's `serverinfo` and `systeminfo` print,
+    /// and the first one's `getstatus`.
+    fn serverinfo(e: &Engine<Self>) -> String;
+    fn systeminfo(e: &Engine<Self>) -> String;
+    /// The console's `say`: [`chat`] to every client past `CS_CONNECTED`.
+    fn say_to_all(e: &mut Engine<Self>, text: &str);
     /// The map `status` names.
     fn map(e: &Engine<Self>) -> &str;
     /// The columns of `status`.
@@ -218,7 +238,86 @@ impl std::fmt::Display for Adr {
     }
 }
 
+/// What `SV_ConSay_f` and `SV_ConTell_f` say: the arguments joined by one
+/// space, a leading quote and the last character cut (cod4-handshake.md 14).
+fn console_text(words: &[String]) -> String {
+    let mut text = words.join(" ");
+    if text.starts_with('"') {
+        text.pop();
+        text = text.split_off(1.min(text.len()));
+    }
+    format!("console: {text}")
+}
+
+/// `text` as a chat line.
+pub fn chat(text: &str) -> String {
+    format!("h \"\u{15}{text}\"")
+}
+
 impl<G: ConsoleGame> Engine<G> {
+    /// `Cmd_ExecuteString`: one line of the console or of rcon.
+    pub(crate) fn exec(&mut self, line: &str, out: &mut Redirect) {
+        #[cfg(test)]
+        super::contain::inject::fire(super::contain::inject::Site::Console);
+        let args = vcod_common::text::cmd_tokenize(G::wire(self).id().game, line);
+        self.core.argv1 = args.get(1).cloned().unwrap_or_default();
+        let Some(word) = args.first() else {
+            return;
+        };
+        let mut commands = G::commands(self).into_iter().flatten();
+        if let Some((_, run)) = commands.find(|(name, _)| name.eq_ignore_ascii_case(word)) {
+            run(self, &args, out);
+        } else if !G::cvar_command(self, &args, out) {
+            out.print(&crate::rcon::unknown_command(word));
+        }
+    }
+
+    /// `SV_Serverinfo_f` and `SV_Systeminfo_f`: `Info_Print`.
+    pub(crate) fn server_info(&mut self, _: &[String], out: &mut Redirect) {
+        let info = crate::console::info_print(&G::serverinfo(self));
+        out.print(&format!("Server info settings:\n{info}"));
+    }
+
+    pub(crate) fn system_info(&mut self, _: &[String], out: &mut Redirect) {
+        let info = crate::console::info_print(&G::systeminfo(self));
+        out.print(&format!("System info settings:\n{info}"));
+    }
+
+    /// `SV_ConSay_f` (1.1 0x8084974, CoD2 Mac 0x171d16, CoD4 0x816d328).
+    pub(crate) fn console_say(&mut self, args: &[String], out: &mut Redirect) {
+        match &args[1..] {
+            [] => out.print(crate::rcon::SAY_USAGE),
+            words => G::say_to_all(self, &console_text(words)),
+        }
+    }
+
+    /// `SV_Heartbeat_f` (1.1 0x8084bd0, CoD4 0x816c180): the next one is due
+    /// at once.
+    pub(crate) fn beat(&mut self, _: &[String], _: &mut Redirect) {
+        self.core.masters.force();
+    }
+
+    /// `SV_KillServer_f` (1.1 0x8084d3c, CoD4 0x816c2f2): the process stays,
+    /// idle until a console `map` (cod11-server-handshake.md, "Shutdown").
+    pub(crate) fn kill_server(&mut self, _: &[String], _: &mut Redirect) {
+        G::shutdown(self, "EXE_SERVERKILLED");
+    }
+
+    /// `quit`: `SV_Shutdown`, then exit.
+    pub(crate) fn quit(&mut self, _: &[String], _: &mut Redirect) {
+        G::shutdown(self, "EXE_SERVERQUIT");
+        self.core.quit = true;
+    }
+
+    /// `cmdlist`: the first table's names, then their count.
+    pub(crate) fn list_commands(&mut self, _: &[String], out: &mut Redirect) {
+        let [retail, ..] = G::commands(self);
+        for (name, _) in retail {
+            out.print(&format!("{name}\n"));
+        }
+        out.print(&format!("{} commands\n", retail.len()));
+    }
+
     /// How `from` or `hex`, the GUID a challenge kept, is banned:
     /// `permanently`, `temporarily` or not at all.
     pub(crate) fn ban_on(&mut self, from: SocketAddr, hex: &str) -> Option<&'static str> {
@@ -234,7 +333,7 @@ impl<G: ConsoleGame> Engine<G> {
 
     /// `SV_Status_f` (1.1 0x80846b4, CoD4 0x816c658): a row a slot in use,
     /// `lastmsg` on the server's clock, then an empty line.
-    pub(crate) fn status(&mut self, out: &mut Redirect) {
+    pub(crate) fn status(&mut self, _: &[String], out: &mut Redirect) {
         let (form, svs_ms) = (G::status_form(self), G::svs_time_ms(self));
         let mut text = format!("map: {}\n{}", G::map(self), form.head());
         for slot in 0..self.core.clients.len() {
@@ -256,23 +355,10 @@ impl<G: ConsoleGame> Engine<G> {
             .unwrap_or(0)
     }
 
-    /// The commands that name a player. False for any other.
-    pub(crate) fn player_command(&mut self, args: &[String], out: &mut Redirect) -> bool {
-        match args[0].to_ascii_lowercase().as_str() {
-            "kick" | "onlykick" | "tempbanuser" => self.kick_by_name(args, out),
-            "clientkick" | "tempbanclient" => self.kick_by_number(args, out),
-            "banuser" | "banclient" => self.ban_player(args, out),
-            "unbanuser" => self.unban_user(args, out),
-            "dumpuser" => self.dump_user(args, out),
-            _ => return false,
-        }
-        true
-    }
-
     /// `SV_KickUser_f` (1.1 0x8084288, CoD2 0x808c3bc, CoD4 0x816ca14). The
     /// name is looked up first, so `all` prints the miss before it kicks
     /// every slot in use; it bans nobody.
-    fn kick_by_name(&mut self, args: &[String], out: &mut Redirect) {
+    pub(crate) fn kick_by_name(&mut self, args: &[String], out: &mut Redirect) {
         let [cmd, who] = args else {
             out.print(&G::kick_usage(self, &args[0], true));
             return;
@@ -287,7 +373,7 @@ impl<G: ConsoleGame> Engine<G> {
     }
 
     /// `SV_KickClient_f` (1.1 0x8084be4, CoD2 0x808c4d0, CoD4 0x816d06c).
-    fn kick_by_number(&mut self, args: &[String], out: &mut Redirect) {
+    pub(crate) fn kick_by_number(&mut self, args: &[String], out: &mut Redirect) {
         let [cmd, num] = args else {
             out.print(&G::kick_usage(self, &args[0], false));
             return;
@@ -315,7 +401,7 @@ impl<G: ConsoleGame> Engine<G> {
     }
 
     /// `banUser` and `banClient`.
-    fn ban_player(&mut self, args: &[String], out: &mut Redirect) {
+    pub(crate) fn ban_player(&mut self, args: &[String], out: &mut Redirect) {
         let by_name = args[0].eq_ignore_ascii_case("banuser");
         let found = match args {
             [_, who] if by_name => self.player_by_name(who, out),
@@ -335,7 +421,7 @@ impl<G: ConsoleGame> Engine<G> {
     }
 
     /// `unbanUser` into `SV_UnbanClient`.
-    fn unban_user(&mut self, args: &[String], out: &mut Redirect) {
+    pub(crate) fn unban_user(&mut self, args: &[String], out: &mut Redirect) {
         let [_, name] = args else {
             out.print("Usage: unban <client name>\n");
             return;
@@ -347,7 +433,7 @@ impl<G: ConsoleGame> Engine<G> {
 
     /// `SV_DumpUser_f` (1.1 0x8084cc0, CoD4 0x816cc0a): `userinfo`, a rule,
     /// then the pairs.
-    fn dump_user(&mut self, args: &[String], out: &mut Redirect) {
+    pub(crate) fn dump_user(&mut self, args: &[String], out: &mut Redirect) {
         let [_, who] = args else {
             out.print("Usage: info <userid>\n");
             return;
@@ -393,6 +479,56 @@ impl<G: ConsoleGame> Engine<G> {
             return None;
         }
         Some(n as usize)
+    }
+}
+
+/// The map cycle and `tell`, alike on CoD2 and CoD4.
+impl<G: ConnGame> Engine<G> {
+    /// `map` and `devmap`.
+    pub(crate) fn load_map(&mut self, args: &[String], out: &mut Redirect) {
+        let cmd = &args[0];
+        let name = args.get(1).map_or("", String::as_str);
+        if name.is_empty() {
+            out.print(&crate::rcon::map_usage(cmd));
+            return;
+        }
+        let r = G::map_command(self, name, cmd.eq_ignore_ascii_case("devmap"), out);
+        self.go_on(cmd, r, out);
+    }
+
+    pub(crate) fn restart_map(&mut self, args: &[String], out: &mut Redirect) {
+        let r = G::map_restart(self, out);
+        self.go_on(&args[0], r, out);
+    }
+
+    pub(crate) fn restart_fast(&mut self, args: &[String], out: &mut Redirect) {
+        let r = G::fast_restart(self, out);
+        self.go_on(&args[0], r, out);
+    }
+
+    pub(crate) fn rotate_map(&mut self, args: &[String], out: &mut Redirect) {
+        let r = G::map_rotate(self, out);
+        self.go_on(&args[0], r, out);
+    }
+
+    /// `SV_ConTell_f` (CoD4 0x816cca6): the chat line to one client in the
+    /// world.
+    pub(crate) fn console_tell(&mut self, args: &[String], out: &mut Redirect) {
+        let [_, to, words @ ..] = args else {
+            out.print(crate::rcon::TELL_USAGE);
+            return;
+        };
+        if words.is_empty() {
+            out.print(crate::rcon::TELL_USAGE);
+            return;
+        }
+        let to = usize::try_from(crate::game::builtins::cvar::atoi(to)).ok();
+        if let Some(slot) = to
+            && let Some(Some(c)) = self.core.clients.get(slot)
+            && c.state == State::Active
+        {
+            self.send_server_command(slot, &chat(&console_text(words)));
+        }
     }
 }
 

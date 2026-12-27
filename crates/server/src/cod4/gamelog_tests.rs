@@ -171,6 +171,7 @@ fn cod4_console_dumpuser_kick_and_dvar_commands() {
     assert_eq!(sv.cvar("g_inactivity"), "0");
     let list = console(&mut sv, "cmdlist");
     assert!(list.starts_with("cmdlist\nsay\nvstr\n"), "{list}");
+    assert!(!list.contains("bot"), "vcod's own commands: {list}");
     let (names, count) = list.trim_end().rsplit_once('\n').unwrap();
     let count = count.strip_suffix(" commands").and_then(|n| n.parse().ok());
     assert_eq!(count, Some(names.lines().count()), "{list}");

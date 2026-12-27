@@ -1288,7 +1288,7 @@ fn a_cod2_map_that_does_not_load_keeps_the_level() {
     let id = sv.game.server_id;
     sv.push_console("map mp_broken");
     sv.drain_console();
-    assert!(sv.game.fatal.is_none() && sv.game.level.is_some());
+    assert!(sv.core.fatal.is_none() && sv.game.level.is_some());
     assert_eq!(
         (sv.game.cfg.map.as_str(), sv.game.server_id),
         ("mp_toujane", id)

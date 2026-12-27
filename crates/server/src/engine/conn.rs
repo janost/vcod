@@ -60,11 +60,19 @@ pub trait ConnGame:
     fn back_off(_e: &mut Engine<Self>, _slot: usize, _sequence: i32) -> bool {
         false
     }
-    fn exec(e: &mut Engine<Self>, line: &str, out: &mut Redirect);
     /// The client's next message now, outside the pacing.
     fn send_now(e: &mut Engine<Self>, slot: usize);
-    /// `SV_MapRotate_f`, `SV_MapRestart(1)` and `SV_SpawnServer`.
+    /// `SV_Map_f` with a name, `devmap` for its cheats.
+    fn map_command(
+        e: &mut Engine<Self>,
+        name: &str,
+        devmap: bool,
+        out: &mut Redirect,
+    ) -> anyhow::Result<()>;
+    /// `SV_MapRotate_f`, `SV_MapRestart(0)`, `SV_MapRestart(1)` and
+    /// `SV_SpawnServer`.
     fn map_rotate(e: &mut Engine<Self>, out: &mut Redirect) -> anyhow::Result<()>;
+    fn map_restart(e: &mut Engine<Self>, out: &mut Redirect) -> anyhow::Result<()>;
     fn fast_restart(e: &mut Engine<Self>, out: &mut Redirect) -> anyhow::Result<()>;
     fn spawn_server(e: &mut Engine<Self>, map: &str, out: &mut Redirect) -> anyhow::Result<()>;
 
@@ -78,14 +86,6 @@ pub trait ConnGame:
     fn pure(e: &Engine<Self>) -> bool;
     /// `getinfo`'s and `getstatus`' `mod`.
     fn modded(e: &Engine<Self>) -> bool;
-    /// The serverinfo `getstatus` and the console's `serverinfo` read.
-    fn serverinfo(e: &Engine<Self>) -> String {
-        e.core.configstrings[0].clone()
-    }
-    /// The systeminfo the console's `systeminfo` reads.
-    fn systeminfo(e: &Engine<Self>) -> String {
-        e.core.configstrings[1].clone()
-    }
     /// The score of `getstatus`' line for `slot`.
     fn status_score(_e: &mut Engine<Self>, _slot: usize) -> i32 {
         0
@@ -153,21 +153,6 @@ pub fn seat<'a, G: ConnGame>(c: &'a G::Client, hex: &str) -> Seat<'a> {
         qport: c.link.netchan.qport,
         rate: c.rates.rate,
         guid: G::guid(c.link.addr, hex),
-    }
-}
-
-/// `Cmd_Args` past the command as `SV_ConSay_f` and `SV_ConTell_f` read
-/// it: the arguments joined by one space, a leading quote and the last
-/// character cut (cod4-handshake.md 14).
-pub fn console_args(args: &[String]) -> String {
-    let text = args.join(" ");
-    match text.strip_prefix('"') {
-        Some(rest) => {
-            let mut rest = rest.to_string();
-            rest.pop();
-            rest
-        }
-        None => text,
     }
 }
 
@@ -676,22 +661,20 @@ impl<G: ConnGame> Engine<G> {
 
     /// A map cycle command's result: after a failure whatever
     /// [`super::rotation::Loads::failed`] says comes next, until a level is
-    /// up. The failure that leaves none comes back.
-    pub(crate) fn go_on(
-        &mut self,
-        what: &str,
-        mut r: anyhow::Result<()>,
-        out: &mut Redirect,
-    ) -> Option<anyhow::Error> {
+    /// up. The failure that leaves none is [`EngineCore::fatal`].
+    pub(super) fn go_on(&mut self, what: &str, mut r: anyhow::Result<()>, out: &mut Redirect) {
         use super::rotation::Next;
         loop {
             let rotating = std::mem::take(&mut self.core.loads.rotating);
-            let e = r.err()?;
+            let Some(e) = r.err() else {
+                return;
+            };
             let [_, map, gametype] = G::names(self).map(str::to_string);
             let up = G::level_up(self);
             let next = self.core.loads.failed(rotating, &map, &gametype, up);
             if next == Next::End {
-                return Some(e.context(what.to_string()));
+                self.core.fatal = Some(e.context(what.to_string()));
+                return;
             }
             log::error!("{what}: {e:#}; {next}");
             out.print(&format!("{e:#}; {next}\n"));
@@ -702,7 +685,7 @@ impl<G: ConnGame> Engine<G> {
                     G::set_dvar(self, "g_gametype", &gametype);
                     G::spawn_server(self, &map, out)
                 }
-                Next::Keep | Next::End => return None,
+                Next::Keep | Next::End => return,
             };
         }
     }
@@ -754,7 +737,7 @@ impl<G: ConnGame> Engine<G> {
             .flat_map(|l| vcod_common::text::split_commands(l))
             .collect();
         while let Some(line) = lines.pop_front() {
-            G::exec(self, &line, &mut Redirect::log());
+            self.exec(&line, &mut Redirect::log());
             self.insert_lines(&mut lines);
         }
     }
@@ -765,7 +748,7 @@ impl<G: ConnGame> Engine<G> {
         self.core.execs = 0;
         let mut lines = VecDeque::from([line.to_string()]);
         while let Some(line) = lines.pop_front() {
-            G::exec(self, &line, out);
+            self.exec(&line, out);
             self.insert_lines(&mut lines);
         }
     }
@@ -1045,47 +1028,6 @@ impl<G: ConnGame> Engine<G> {
             challenge,
             ci,
         })
-    }
-
-    /// The console commands both engines run alike: `serverinfo` and
-    /// `systeminfo` (`Info_Print`, the key padded to 20) and `tell`. False
-    /// for any other.
-    pub(crate) fn console_common(&mut self, args: &[String], out: &mut Redirect) -> bool {
-        let arg = |i: usize| args.get(i).map_or("", String::as_str);
-        let print_info = |out: &mut Redirect, info: &str| {
-            for (k, v) in vcod_common::net::connectionless::info_pairs(info) {
-                out.print(&format!("{k:<20}{v}\n"));
-            }
-        };
-        match args[0].to_ascii_lowercase().as_str() {
-            "serverinfo" => {
-                out.print("Server info settings:\n");
-                print_info(out, &G::serverinfo(self));
-            }
-            "systeminfo" => {
-                out.print("System info settings:\n");
-                print_info(out, &G::systeminfo(self));
-            }
-            // `SV_ConTell_f`: the chat line to one client in the world.
-            "tell" => {
-                let to = crate::game::builtins::cvar::atoi(arg(1));
-                if args.len() < 3 {
-                    out.print(crate::rcon::TELL_USAGE);
-                } else if let Ok(slot) = usize::try_from(to)
-                    && self
-                        .core
-                        .clients
-                        .get(slot)
-                        .and_then(Option::as_ref)
-                        .is_some_and(|c| c.state == State::Active)
-                {
-                    let text = format!("h \"\u{15}console: {}\"", console_args(&args[2..]));
-                    self.send_server_command(slot, &text);
-                }
-            }
-            _ => return false,
-        }
-        true
     }
 }
 
