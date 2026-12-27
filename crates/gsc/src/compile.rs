@@ -8,12 +8,12 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
     self, ArmLabel, BinOp, CallTarget, Cast, Expr, ExprKind, FuncDef, Pos, Stmt, StmtKind,
-    SwitchArm, UnOp,
+    SwitchArm,
 };
 use crate::atom::{Atom, Interner};
 use crate::bytecode::{Function, Op};
 use crate::value::{FuncRef, Value};
-use crate::vm::fold;
+use crate::vm::{fold, to_f32};
 use crate::{Dialect, VmProfile};
 
 /// What the lexer, the parser or the compiler refuses, and where.
@@ -612,7 +612,7 @@ impl<'a> Compiler<'a> {
             if let ArmLabel::Case(label) = &arm.label {
                 // A literal only: `case -1:` and `case 1.5:` are refused
                 // (cod11-gsc-object-model.md 9.3.1).
-                if !matches!(label.kind, ExprKind::Int(_) | ExprKind::Str(_)) {
+                if !matches!(label.kind, ExprKind::Int(0..) | ExprKind::Str(_)) {
                     return Err(self.err("case expression must be an int or string"));
                 }
                 self.emit(Op::LoadLocal(tmp));
@@ -694,14 +694,17 @@ impl<'a> Compiler<'a> {
                     self.compile_expr(e)?;
                     from[i + 1] = self.code.len();
                 }
-                let number = |i: usize| match self.constant(from[i]..from[i + 1]) {
-                    Some(Value::Int(n)) => Some(n as f32),
-                    Some(Value::Float(f)) => Some(f),
-                    _ => None,
-                };
-                match (number(0), number(1), number(2)) {
-                    (Some(x), Some(y), Some(z)) if self.dialect.cod2_family() => {
-                        self.fold_to(from[0], Value::Vector([x, y, z]))?;
+                let part = |i: usize| self.constant(from[i]..from[i + 1]);
+                match (part(0), part(1), part(2)) {
+                    (Some(a), Some(b), Some(c)) if self.dialect.cod2_family() => {
+                        let number = |v: Value, e: &Expr| {
+                            to_f32(v).ok_or_else(|| CompileError {
+                                at: e.at,
+                                msg: format!("type {} is not a float", v.type_name()),
+                            })
+                        };
+                        let v = [number(a, x)?, number(b, y)?, number(c, z)?];
+                        self.fold_to(from[0], Value::Vector(v))?;
                     }
                     _ => {
                         self.emit_at(x.at, Op::MakeVector);
@@ -794,20 +797,7 @@ impl<'a> Compiler<'a> {
                 };
                 self.emit_binary(e.at, op, left, right)?;
             }
-            ExprKind::Un(UnOp::Neg, inner) => {
-                match inner.kind {
-                    ExprKind::Int(n) if self.dialect.cod2_family() => {
-                        return self.push_const(Value::Int(n.wrapping_neg()));
-                    }
-                    ExprKind::Float(f) if self.dialect.cod2_family() => {
-                        return self.push_const(Value::Float(-f));
-                    }
-                    _ => {}
-                }
-                self.compile_expr(inner)?;
-                self.emit_at(inner.at, Op::Neg);
-            }
-            ExprKind::Un(UnOp::Not, inner) => {
+            ExprKind::Not(inner) => {
                 self.compile_cond(inner)?;
                 self.emit_at(inner.at, Op::Not);
             }
@@ -1330,6 +1320,8 @@ mod tests {
             "(1, 0, 0) < (2, 0, 0)",
             "v + (1 / 0)",
             "(1 / 0) && v",
+            "(1, \"a\", 2)",
+            "(1, 2, undefined)",
         ];
         let loaded = [
             "1 + \"a\"",
@@ -1338,6 +1330,8 @@ mod tests {
             "v / 0",
             "v + 1 / 2",
             "(1, 2, v) / 0",
+            "(v, \"a\", 2)",
+            "-5",
             "1 == 1.5",
             "\"a\" == \"b\"",
         ];
@@ -1346,6 +1340,13 @@ mod tests {
             for dialect in [Dialect::Cod2, Dialect::Cod4] {
                 let ok = compile(expr, dialect).is_ok();
                 assert_eq!(ok, loaded.contains(expr), "{expr} on {dialect:?}");
+            }
+        }
+        for expr in ["-\"a\"", "-v", "-(5)", "-(1, 2, 3)", "- -5"] {
+            for dialect in [Dialect::Cod1, Dialect::Cod2, Dialect::Cod4] {
+                let src = format!("m(v) {{ v = {expr}; }}");
+                let ast = crate::parse::parse_file_dialect(&src, dialect);
+                assert!(ast.is_err(), "{expr} on {dialect:?}");
             }
         }
     }

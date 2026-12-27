@@ -99,7 +99,7 @@ Absent: `&=`, `^=`, `<<=`, `>>=`, and any standalone `|` outside `||`/`|=`. Re-v
 
 ## 4. The complete operator set
 
-`+ - * / %`, binary `&` (section 3), `= += -= *= /= |=`, `++ --`, `== != < > <= >=`, `&& || !`, unary `-`. No ternary, no shifts, no `~`, no `&=`/`^=`/`<<=`/`>>=`.
+`+ - * / %`, binary `&` (section 3), `= += -= *= /= |=`, `++ --`, `== != < > <= >=`, `&& || !`, and `-` as a number's sign (9.1.3). No ternary, no shifts, no `~`, no `&=`/`^=`/`<<=`/`>>=`.
 
 Binary `|` and `^` exist too, unused by the 1.1 corpus. UO's `dom.gsc` (3377, 3379) writes `", "^7` inside an `iPrintLn` argument list, and both the 1.1d and UO 1.51b compilers accept it. VERIFIED (`probe_bitops`, both servers, identical output): the binary levels are C's, loosest first `||`, `&&`, `|`, `^`, `&`, `== !=`, `< > <= >=`, `+ -`, `* / %`.
 
@@ -472,11 +472,12 @@ VERIFIED live on the five Linux servers at `developer 1`: a gametype each, the e
 
 - Refused there: `1 / 0`, `1.5 / 0`, `1 % 0`, `7.5 % 2`, `"a" < "b"`, `1 < "a"`, `"a" - "b"`, `"a" * 2`, `1 == "a"`, `&"A" == 1`, `&"A" + "b"`, `undefined + 1`, `undefined == 1`, `1 & 1.5`, `1 << 1.5`, `(1, 2, 3) * "a"`, `(1, 2, 3) / 0`, `(1, 0, 0) < (2, 0, 0)`, and one inside a larger expression: `v + (1 / 0)`, `v + 1 / "a"`, `"a" + (1 / 0)`, `(1 / 0) && v`.
 - Loaded there: `1 + "a"`, `1 && "a"`, `!"a"`, `~1.5`. `&&`, `||` and the unary operators are never worked out.
-- `-"a"` is `bad syntax` on all five.
+- A `-` with one operand is a number's sign and nothing else: `-"a"`, `-x`, `-level.x`, `-(5)` and `-(1, 2, 3)` are compile errors on all five, `- -5` too on CoD2 and CoD4 (`bad syntax` under the token after the `-`, read there; the CoD1 servers' text was read for `-"a"` alone). No stock script of the five has one.
+- CoD2, CoD4: `(1, "a", 2)`, `(1, 2, "3")`, `(1, undefined, 2)` and `(1, &"A", 2)` are `type string is not a float` (`undefined`, `localized string`) under the component. `(x, "a", 2)` loads: only three constants are worked out.
 
-VERIFIED (CoD2 Mac, `EvalPrimitiveExpression` 0x92550, `EmitOrEvalExpression` 0x96016): a constant is a number, one with a `-` before it, `true`, `false`, a string, a localized string, `undefined`, an expression in brackets that comes to one, and a vector of three; a vector with a constant that is no number is `type string is not a float`. No script in the installed CoD2 and CoD4 paks, mods and zones holds a refused pair.
+VERIFIED (CoD2 Mac, `EvalPrimitiveExpression` 0x92550, `EmitOrEvalExpression` 0x96016): a constant is a number, one with a `-` before it, `true`, `false`, a string, a localized string, `undefined`, an expression in brackets that comes to one, and a vector of three. No script in the installed CoD2 and CoD4 paks, mods and zones holds a refused pair.
 
-vcod: `Compiler::emit_binary` (`crates/gsc/src/compile.rs`) under `Dialect::Cod2` and `Dialect::Cod4`. Not as retail: a vector's constant that is no number raises when the line runs, and `-"a"` compiles.
+vcod: `Compiler::emit_binary` and the `VectorLit` arm of `compile_expr` (`crates/gsc/src/compile.rs`) under `Dialect::Cod2` and `Dialect::Cod4`; the sign in `Parser::unary_at`.
 
 #### 9.1.4 The pairs `==` and `!=` take
 

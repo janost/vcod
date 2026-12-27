@@ -128,7 +128,7 @@ pub(crate) const MAX_FRAMES: usize = 31;
 
 /// Converts an Int or Float value to `f32`; any other value has no numeric
 /// reading.
-fn to_f32(v: Value) -> Option<f32> {
+pub(crate) fn to_f32(v: Value) -> Option<f32> {
     match v {
         Value::Int(i) => Some(i as f32),
         Value::Float(f) => Some(f),
@@ -512,15 +512,6 @@ pub(crate) fn fold(
         Op::Le => numeric_cmp!(a, b, <=),
         Op::Ge => numeric_cmp!(a, b, >=),
         _ => unreachable!("{op:?} takes no two constants"),
-    }
-}
-
-fn eval_neg(v: Value) -> Result<Value, ErrorKind> {
-    match v {
-        Value::Int(i) => Ok(Value::Int(i.wrapping_neg())),
-        Value::Float(f) => Ok(Value::Float(-f)),
-        Value::Vector(v) => Ok(Value::Vector([-v[0], -v[1], -v[2]])),
-        _ => Err(ErrorKind::BadType("unary - needs a number or a vector")),
     }
 }
 
@@ -1516,10 +1507,6 @@ impl Vm {
                 Op::Gt => compare!(>),
                 Op::Le => compare!(<=),
                 Op::Ge => compare!(>=),
-                Op::Neg => {
-                    let v = pop!();
-                    push!(tri!(eval_neg(v)));
-                }
                 Op::Not => {
                     let v = pop!();
                     push!(Value::Int(tri!(self.not_of(v)) as i32));

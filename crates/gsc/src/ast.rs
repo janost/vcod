@@ -29,12 +29,6 @@ pub enum BinOp {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum UnOp {
-    Neg,
-    Not,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cast {
     Int,
     Float,
@@ -101,7 +95,7 @@ pub enum ExprKind {
         threaded: bool,
     },
     Bin(BinOp, Box<Expr>, Box<Expr>),
-    Un(UnOp, Box<Expr>),
+    Not(Box<Expr>),
     Cast(Cast, Box<Expr>),
 }
 
