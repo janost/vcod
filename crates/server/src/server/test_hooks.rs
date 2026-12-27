@@ -739,7 +739,9 @@ plant(zone, origin)
             return false;
         };
         // A tank's driver is out of every client's sight, as in `bot_enemy`.
-        if (self.game.module.script.as_ref()).is_some_and(|rt| rt.host.vehicles.drives_tank(to)) {
+        if (self.game.module.script.as_ref())
+            .is_some_and(|rt| rt.host.vehicles.tank_drivers().contains(&to))
+        {
             return false;
         }
         let my_eye: glam::Vec3 = me.eye_origin().into();

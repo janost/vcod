@@ -164,14 +164,13 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
         .and_then(|v| v.collmap)
         .and_then(|n| host.model_bounds.get(n as usize))
         .map_or(glam::Vec3::from(info.maxs), |b| glam::Vec3::from(b.1));
-    // The bodies the probes can strike: every live player but the riders.
-    let riders_now = host.vehicles.live[&id].seats;
+    // The bodies the probes can strike: every live player in no vehicle.
+    let seated = host.vehicles.seated();
     let bodies: Vec<(u32, glam::Vec3, glam::Vec3, glam::Vec3)> = host
         .clients
         .iter()
         .filter_map(|c| c.body.as_ref())
-        .filter(|b| !riders_now.contains(&Some(b.slot)))
-        .filter(|b| host.vehicles.seat_of(b.slot).is_none())
+        .filter(|b| !seated.contains(&b.slot))
         .map(|b| (b.slot as u32, b.origin, b.mins, b.maxs))
         .collect();
     // The other vehicles the probes can strike and push.

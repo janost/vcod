@@ -1116,6 +1116,8 @@ impl Server {
             attacker,
             eyes: crate::bots::Eyes::of(bot, slot, self.core.sv_time_ms, me.ps.velocity.into()),
         };
+        let tank_drivers = (self.game.module.script.as_ref())
+            .map_or_else(Vec::new, |rt| rt.host.vehicles.tank_drivers());
         let foes = (self.core.clients.iter().enumerate())
             .filter(|&(i, _)| i != slot)
             .filter_map(|(i, c)| Some((i, c.as_ref()?.sim.as_ref()?)))
@@ -1123,10 +1125,7 @@ impl Server {
             .filter(|&(i, _)| team_enemy(team_of(teams, i)))
             // A tank's driver is out of every client's sight and every
             // round's reach (docs/research/coduo-vehicles.md 13).
-            .filter(|&(i, _)| {
-                !(self.game.module.script.as_ref())
-                    .is_some_and(|rt| rt.host.vehicles.drives_tank(i))
-            })
+            .filter(|(i, _)| !tank_drivers.contains(i))
             .map(|(i, s)| crate::bots::Seen {
                 slot: i,
                 origin: s.ps.origin,
