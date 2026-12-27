@@ -32,7 +32,7 @@ fn probe_rounds() -> Option<Vec<String>> {
     let mut now = Instant::now();
     for _ in 0..400 {
         now += Duration::from_millis(50);
-        <Cod4Game as crate::engine::GameModule>::drain_console(&mut sv, now);
+        <Cod4Game as crate::engine::GameModule>::drain_console(&mut sv);
         sv.tick_frames(now, 1);
         sv.take_outgoing();
         let text = std::fs::read_to_string(&log).unwrap_or_default();

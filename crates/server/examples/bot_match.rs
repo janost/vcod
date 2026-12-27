@@ -6912,7 +6912,7 @@ mod cod4 {
             }
             let sched = spike_ms.and_then(|_| vcod_server::tick_profile::sched());
             let t0 = Instant::now();
-            <vcod_server::cod4::Cod4Game as GameModule>::drain_console(&mut sv, now);
+            <vcod_server::cod4::Cod4Game as GameModule>::drain_console(&mut sv);
             sv.tick_frames(now, 1);
             let tick_ms = t0.elapsed().as_secs_f32() * 1000.0;
             let phases = vcod_server::tick_profile::take();

@@ -125,7 +125,7 @@ fn enemy_from_follows_the_attackers_on_crash_sd() {
     let mut seen = [0u32; 2];
     for _ in 0..TICKS {
         now += FRAME;
-        Cod4Game::drain_console(&mut sv, now);
+        Cod4Game::drain_console(&mut sv);
         sv.tick_frames(now, 1);
         sv.take_outgoing();
         for &slot in &slots {

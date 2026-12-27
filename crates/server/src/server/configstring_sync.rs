@@ -394,7 +394,8 @@ mod tests {
              wait 0.05; precacheStatusIcon(\"gfx/hud/settle\"); }",
         );
         sv.load_scripts(Rc::new(fs)).expect("load the scripts");
-        sv.spawn_server("mp_brecourt").expect("the map load failed");
+        sv.spawn_server("mp_brecourt", &mut Redirect::log())
+            .expect("the map load failed");
         // What the next tick reads back out of the script, which is what it
         // diffs the sent copy against.
         let rt = sv

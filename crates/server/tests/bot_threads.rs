@@ -306,7 +306,7 @@ fn cod4_match(install: &vcod_cod4::install::Install) -> (Vec<u64>, [u32; 6]) {
         let (mut dealt, mut hashes) = (Dealt::default(), Vec::new());
         for _ in 0..DEALT_BY {
             now += FRAME;
-            Cod4Game::drain_console(&mut sv, now);
+            Cod4Game::drain_console(&mut sv);
             sv.tick_frames(now, 1);
             sv.take_outgoing();
             let mut h = Fnv::new();

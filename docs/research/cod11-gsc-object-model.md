@@ -3206,8 +3206,8 @@ tags at `+0x2f2` (script string ids, shorts).
   `probe_detach_missing` on 1.1d (2026-11-16, `console_mp_server.log`):
   `Current attachments:`, `model: 'xmodel/crate_misc2a', tag: 'tag_a'`, a
   blank line, then `******* script runtime error *******`. vcod prints the
-  same two lines through its log, which is its console (`Server::print`'s
-  path), ahead of the error.
+  same two lines through its log, which is its console
+  (`Redirect::log`), ahead of the error.
 - `getAttachModelName`, `getAttachTagName` (and UO's
   `getAttachIgnoreCollision`) take an index below 6 whose slot holds a model;
   anything else is `Scr_ParamError(0, "bad index")`. VERIFIED, UO 0x67e71 and

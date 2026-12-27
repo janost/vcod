@@ -33,6 +33,9 @@ pub struct EngineCore<C> {
     /// Console lines waiting for `Cbuf_Execute`, drained by each server's
     /// `drain_console` (docs/research/cod11-map-cycle.md section 5.2).
     pub console: VecDeque<String>,
+    /// `Cmd_Argv(1)` of the last line tokenized: the challenge of the status
+    /// CoD1 and CoD2 push to their masters.
+    pub argv1: String,
     /// CoD2's and CoD4's lines an `exec` or a `vstr` put ahead of the rest
     /// of the buffer (`Cbuf_InsertText`), until the line that did returns.
     pub inserted: Vec<String>,
@@ -60,6 +63,9 @@ pub struct EngineCore<C> {
     /// A `quit` ran, or a failure no level survives: the flatline is in the
     /// outbox and the binary exits once it has flushed it.
     pub quit: bool,
+    /// The load failure that left no level and no map to go back to
+    /// ([`super::rotation::Loads`]): the loop ends the process on it.
+    pub fatal: Option<anyhow::Error>,
     /// The map loads that worked and failed (`engine::rotation`).
     pub loads: super::rotation::Loads,
     /// The log said that `sv_maxRate` holds players' snapshots back.
@@ -138,6 +144,7 @@ impl<C> EngineCore<C> {
             sent_configstrings: Vec::new(),
             clients: (0..max_clients).map(|_| None).collect(),
             console: VecDeque::new(),
+            argv1: String::new(),
             inserted: Vec::new(),
             console_waits: false,
             execs: 0,
@@ -150,6 +157,7 @@ impl<C> EngineCore<C> {
             sv_time_ms: 0,
             run: Default::default(),
             quit: false,
+            fatal: None,
             loads: Default::default(),
             rate_cap_told: false,
             panics: Default::default(),
