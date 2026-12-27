@@ -567,8 +567,7 @@ weapon scales (`cod4_fly::load` builds them for a watched session).
 - A capture's cmds came every 33 to 100 ms stamped with the newest snapshot's
   time plus its age, which leads the drawn time by about a snapshot interval,
   so a capture's prediction keeps that clock.
-- Not predicted: item pickups, movers carrying the body
-  (`CG_AdjustPositionForMover`) and the ADS view error.
+- Not predicted: item pickups and the ADS view error.
 
 ### 5.3 What the gate measures
 
@@ -617,6 +616,37 @@ body. The rest are the last bits of `cod4-pmove.md` 13.2's float model, under
   weapon half predicts as retail sends it (`Mantle_IsWeaponInactive`,
   cod4-pmove.md 17.4). VERIFIED (the gate
   `play::cod4::tests::capture_view::predicted_own_events_fire_once`).
+
+
+### 5.5 Riding a mover
+
+`CG_AdjustPositionForMover` is 0x4337d0: for a ground entity numbered 1 to 1021
+of `eType` 6 or 13 it adds how far the entity's `pos` moves between two times,
+both read off the older snapshot's state, and gives the step of its `apos`; for
+any other it copies the origin. VERIFIED (the instructions,
+0x4337eb..0x433901). `CG_PredictPlayerState_Internal` (0x447260) calls it
+twice. VERIFIED (the instructions):
+
+- At 0x447443, before the first cmd: the snapshot's origin goes from
+  `cg.physicsTime` (0x794468, the snapshot's `serverTime`) to `cg.time`
+  (0x794460). CoD2's replays from the snapshot's place and carries the result
+  (cod2-movement.md 20.1).
+- At 0x4474fb, before the cmd that follows last frame's `commandTime`: from
+  `cg.time` to `cg.oldTime` (0x794464), for the origin the prediction error is
+  measured against (0x44753f..0x447563). The yaw step is added to
+  `delta_angles[1]` (0x447500..0x447515) and stays in the state.
+
+The clip has the mover at `cg.time` (`CG_CalcEntityLerpPositions` 0x434fe0
+evaluates both trajectories there, 0x435033..0x435057). VERIFIED (the
+instructions). So the replay runs beside the mover where the clip has it, and
+the rider does not jitter as CoD2's does. INFERRED.
+
+The first call's yaw step is dropped, so the view keeps the yaw of the
+snapshot, which is ahead of `cg.time`, less one frame's turn. On a mover that
+turns it steps once a snapshot, 50 ms of the turn at a time: 4.5 degrees at 90
+degrees a second. INFERRED, from the two calls.
+
+vcod: `cod4_predict::Movers`, the same two calls.
 
 
 ## 6. A capture's view between its cmds
