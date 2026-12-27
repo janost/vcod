@@ -215,9 +215,6 @@ pub struct Cod2Player {
     /// and the level time it did: vcod's own, for the bots
     /// (`bots::cod2`), which read the hit's direction off the feedback.
     pub last_attacker: Option<(usize, i32)>,
-    /// `gclient+0x27a8`, `spectatorClient`: the client a spectator follows
-    /// or cycled to, -1 for none.
-    pub spectator_client: i32,
     /// The follow the last end frame landed (`pm_flags` 0x400000).
     pub follow: Option<crate::game::cod2_cmds::FollowView>,
     /// The archived record that follow copies, its times shifted
@@ -294,7 +291,6 @@ impl Cod2Player {
             damage_pitch: 0,
             damage_count: 0,
             last_attacker: None,
-            spectator_client: -1,
             follow: None,
             follow_copy: None,
             gunner: Default::default(),
@@ -888,6 +884,9 @@ impl Cod2Level {
     /// `ClientDisconnect`: the `menuresponse` ("-1", "disconnect") notify,
     /// the disconnect callback and the entity's free.
     pub fn disconnect(&mut self, slot: usize) {
+        for follower in self.rt.followers_of(slot) {
+            self.stop_following(follower);
+        }
         // The script's lines go out ahead of the drop's `J` (cod2-protocol.md 15.5).
         self.rt.client_disconnect(slot);
         self.rt.host.clients[slot].roster = None;
@@ -1522,6 +1521,7 @@ impl Cod2Level {
             buttons: p.oldcmd.buttons,
             ..Cod2Player::new(ps, p.oldcmd)
         };
+        self.rt.host.set_following(slot, None);
         // `ClientSpawn` ends in `ClientThink_real` on the last cmd, `commandTime` 100 ms back
         // (0x80f9492): the first anims with no weapon up yet, a dead one's eye on its way down.
         if matches!(pm, pm_type::NORMAL | pm_type::DEAD) {

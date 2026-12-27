@@ -427,6 +427,16 @@ fn cod4_a_class_answered_with_the_team_is_lost() {
     };
     probes[0].command("mr {sid} 8 spectator");
     run_ms(&mut sv, &mut probes, &mut now, 3000);
+    // `war` lets a team-menu spectator watch nobody.
+    for cmd in ["follownext", "followprev"] {
+        let host = &mut sv.game.level.as_mut().unwrap().rt.host;
+        host.clients[0].no_spectate = 0;
+        host.set_following(0, None);
+        probes[0].command(cmd);
+        run_ms(&mut sv, &mut probes, &mut now, 200);
+        let host = &sv.game.level.as_ref().unwrap().rt.host;
+        assert_eq!(host.following(0), Some(1), "{cmd}");
+    }
     probes[0].command("mr {sid} 8 allies");
     probes[0].command("mr {sid} 15 specops_mp,0");
     run_ms(&mut sv, &mut probes, &mut now, 6000);

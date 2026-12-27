@@ -13,6 +13,7 @@ use profile::VmProfile;
 use sched::Thread;
 
 mod interp;
+pub(crate) use interp::fold;
 pub mod profile;
 pub mod sched;
 

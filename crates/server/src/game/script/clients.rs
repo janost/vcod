@@ -559,6 +559,19 @@ impl ScriptRuntime {
         self.set_vec_field(ent, "angles", [0.0, yaw_deg, 0.0]);
     }
 
+    /// The spectators `ClientDisconnect` (CoD2 1.3 0x80f94ce, CoD4 1.7 0x80a7eda) stops when
+    /// `target` leaves.
+    pub fn followers_of(&mut self, target: usize) -> Vec<usize> {
+        use crate::follow::SessionState;
+        let spectates = |c: crate::follow::Session| c.state == SessionState::Spectator;
+        (0..self.host.clients.len())
+            .filter(|&s| {
+                self.host.following(s) == Some(target)
+                    && self.client_session(s).is_some_and(spectates)
+            })
+            .collect()
+    }
+
     /// The engine's own write to `spectatorclient`: `SpectatorClientEndFrame`
     /// and `StopFollowing` put -1 there without going through script.
     pub fn set_client_spectator_client(&mut self, slot: usize, v: i32) {

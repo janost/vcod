@@ -158,9 +158,10 @@ fn cod2_avidemo_writes_a_silent_tga_a_frame_on_the_demo_clock() {
         crate::frame_clock::tick(Instant::now(), Some(avi.step));
         std::thread::sleep(Duration::from_millis(5));
         s.fly(&mut cam, &fs);
+        s.ensure_weapons(&fs);
         if let Some(f) = s.frame() {
             times.push(f.time_ms);
-            scene.draw(&f, &fs, &mut r);
+            scene.draw(&f, s.weapons(), &fs, &mut r);
         }
         if avi.shot.is_some() {
             r.request_capture(screenshot::pre_gamma(Game::Cod2, 0));

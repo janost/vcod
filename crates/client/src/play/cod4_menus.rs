@@ -24,6 +24,7 @@ use vcod_cod4::scriptmenu::{
     Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATION, WINDOW_VISIBLE,
 };
 
+use crate::console::shell::{Effect, Shell};
 use crate::hud::cod2elem::ScreenPlacement;
 
 /// `CS_SCRIPT_MENUS` (cod4-netfields.md 8).
@@ -175,6 +176,8 @@ pub struct ScriptMenus {
     /// Every menu the server opened, by name, for the probe and tests.
     pub opened: Vec<String>,
     pub ui: UiVars,
+    /// What [`Self::set_server_dvars`] has yet to set.
+    server_dvars: Vec<(String, String)>,
     /// The profile's stats `stat()` reads: the block the join sent.
     stats: Option<Stats>,
     /// The configstrings' dvar mirror (cod4-hud.md 2), by lowercased name.
@@ -342,8 +345,8 @@ impl ScriptMenus {
 
     /// A server command; returns the client commands it answers with.
     pub fn command(&mut self, text: &[u8], gs: &Gamestate) -> Vec<String> {
-        let text = vcod_common::text::latin1(text);
-        let mut words = text.split_whitespace();
+        let line = vcod_common::text::latin1(text);
+        let mut words = line.split_whitespace();
         match words.next() {
             Some("t") => {
                 let Some(n) = words.next().and_then(|w| w.parse::<u16>().ok()) else {
@@ -363,13 +366,17 @@ impl ScriptMenus {
             Some("B") => self.close_all(gs),
             Some("v") => {
                 if let Some(vcod_cod4::hud::Command::Dvars(d)) =
-                    vcod_cod4::hud::Command::parse(text.as_bytes())
+                    vcod_cod4::hud::Command::parse(text)
                 {
                     for (k, v) in d {
-                        if k.eq_ignore_ascii_case("g_scriptMainMenu") {
-                            self.main_menu = Some(v.clone());
+                        let key = k.to_ascii_lowercase();
+                        match key.as_str() {
+                            "g_scriptmainmenu" => self.main_menu = Some(v.clone()),
+                            // The cgame keeps these too (0x44bd90): no dvar is set.
+                            "cg_objectivetext" | "hud_drawhud" => {}
+                            _ => self.server_dvars.push((k, v.clone())),
                         }
-                        self.ui.dvars.insert(k.to_ascii_lowercase(), v);
+                        self.ui.dvars.insert(key, v);
                     }
                 }
                 Vec::new()
@@ -386,6 +393,15 @@ impl ScriptMenus {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The server's `v`s since the last call, onto the console's cvars. 1.7 sets each past the
+    /// read-only and cheat tests (source 0, `iw3mp.exe` 0x44be30), not past the domain.
+    pub fn set_server_dvars(&mut self, shell: &mut Shell) -> Vec<Effect> {
+        std::mem::take(&mut self.server_dvars)
+            .iter()
+            .flat_map(|(name, value)| shell.server_set(name, value))
+            .collect()
     }
 
     /// The profile's stats as the server's `N` commands left them.
@@ -1343,7 +1359,7 @@ pub fn fallback() -> HashMap<String, ScriptMenu> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::console::shell::{Effect, Shell};
+    use crate::console::shell::MAX_CVARS;
 
     fn gamestate() -> Gamestate {
         let mut gs = Gamestate::default();
@@ -1512,6 +1528,57 @@ mod tests {
         );
         m.exec("exec options_graphics.cfg");
         assert_eq!(m.dvar("ui_loop").as_deref(), Some("1"));
+    }
+
+    /// The menus read what the server sent, refused by the console or not.
+    #[test]
+    fn cod4_a_v_sets_the_console_as_the_server() {
+        let mut m = ScriptMenus::default();
+        let mut shell = Shell::of(vcod_common::game::Game::Cod4);
+        shell.register_cod4_options();
+        let mut v = |shell: &mut Shell, line: &str| {
+            m.command(&vcod_common::text::latin1_bytes(line), &gamestate());
+            (
+                m.set_server_dvars(shell),
+                m.dvar(line.split(' ').nth(1).unwrap()),
+            )
+        };
+        let (out, _) = v(
+            &mut shell,
+            "v cg_drawFriendlyNames 0 cg_hudChatPosition \"5 100\" mod_text \"\u{e9}t\u{e9}\"",
+        );
+        assert_eq!(out, [Effect::SaveConfig]);
+        assert_eq!(
+            shell.cvar("cg_drawFriendlyNames"),
+            Some("0"),
+            "a cheat dvar"
+        );
+        assert_eq!(shell.cvar("cg_hudChatPosition"), Some("5 100"));
+        assert_eq!(shell.cvar("mod_text"), Some("\u{e9}t\u{e9}"));
+        assert_eq!(shell.cvar("rconPassword"), Some(""));
+        for (line, name, kept) in [
+            ("v rconPassword x", "rconPassword", Some("")),
+            (
+                "v cg_gameMessageWidth 9999",
+                "cg_gameMessageWidth",
+                Some("455"),
+            ),
+            ("v cg_objectiveText x", "cg_objectiveText", None),
+            ("v hud_drawHud 0", "hud_drawHud", None),
+            ("v g_scriptMainMenu x", "g_scriptMainMenu", None),
+        ] {
+            let (out, menu) = v(&mut shell, line);
+            assert!(!out.contains(&Effect::SaveConfig), "{line}");
+            assert_eq!(shell.cvar(name), kept, "{line}");
+            assert_eq!(menu.as_deref(), line.split(' ').nth(2), "{line}");
+        }
+        for i in 0..MAX_CVARS + 50 {
+            v(&mut shell, &format!("v junk{i} 1"));
+        }
+        assert_eq!(shell.cvar(&format!("junk{}", MAX_CVARS - 2)), Some("1"));
+        assert_eq!(shell.cvar(&format!("junk{}", MAX_CVARS - 1)), None);
+        shell.connection_ended();
+        assert_eq!((shell.cvar("junk0"), shell.cvar("mod_text")), (None, None));
     }
 
     /// 50 ways at each step.

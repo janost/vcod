@@ -100,11 +100,16 @@ fn read(fs: &dyn AssetSource, path: &str) -> Result<Vec<u8>> {
     fs.read(path).ok_or_else(|| anyhow!("{path} not found"))
 }
 
-/// `xmodel/<name>`'s LOD 0 parts: the bones' quats as the engine scales
-/// its shorts, which `DObjCalcAnim` gives a bone no clip reaches
-/// (`player::dobj`).
-pub fn parts(fs: &dyn AssetSource, name: &str) -> Result<Parts> {
-    Ok(read_rig(fs, &read(fs, &format!("xmodel/{name}"))?)?.1)
+/// By bone, a non-root's local quat as the engine scales its shorts, which `DObjCalcAnim` gives a
+/// bone no clip reaches (`player::dobj`).
+pub type BaseQuats = Vec<Option<[f32; 4]>>;
+
+/// `xmodel/<name>`'s bones ([`model::load_bones`]) and their base quats, off one read.
+pub fn bones_and_quats(fs: &dyn AssetSource, name: &str) -> Result<(Vec<Bone>, BaseQuats)> {
+    let (desc, parts) = read_rig(fs, &read(fs, &format!("xmodel/{name}"))?)?;
+    let quats = parts.bones.iter().map(|b| b.parent.map(|_| b.quat));
+    let quats = quats.collect();
+    Ok((bones(&desc, &parts, &xmodel::base_pose(&parts)), quats))
 }
 
 /// The descriptor and LOD 0's parts, which size its trailing hit boxes.

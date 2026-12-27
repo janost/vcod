@@ -20,12 +20,12 @@ use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::aim::angle_subtract;
 use vcod_common::skeleton::{AnimBinding, PoseBuffer, Skeleton};
 use vcod_common::turretpose::angles_quat;
-use vcod_common::weapon::WeaponDef;
 use vcod_common::xanim::XAnim;
 
 use crate::cod2_players::{Cod2PlayerView, Cod2Players, tag_pose};
 use crate::entities::resolve_model;
 use crate::fx::sim::TagPose;
+use crate::play::cod2_weapons::LevelWeapons;
 use crate::renderer::{CookieEntity, DynamicModelInstance, ModelHandle, Renderer};
 use crate::turret::{ANIM_BLEND_MS, GunAnim, GunClock, apply_controller};
 use vcod_cod2::player::GunFrame;
@@ -255,7 +255,6 @@ struct GunRig {
 #[derive(Default)]
 pub struct Cod2Scene {
     models: HashMap<String, Option<ModelHandle>>,
-    weapons: HashMap<String, Option<WeaponDef>>,
     gun_rigs: HashMap<String, Option<GunRig>>,
     clips: HashMap<String, Option<std::sync::Arc<XAnim>>>,
     guns: HashMap<u32, GunClock<GunAnim>>,
@@ -263,27 +262,13 @@ pub struct Cod2Scene {
 
 impl Cod2Scene {
     /// `None` for a brush model or a weapon file that names none.
-    pub fn model_name(&mut self, visual: &Visual2, fs: &dyn AssetSource) -> Option<String> {
-        let name = match visual {
-            Visual2::Model(m) | Visual2::Turret(m) => Some(m.clone()),
-            Visual2::Item(w) => self.weapon(fs, w)?.world_model.clone(),
-            Visual2::Missile(w) => self.weapon(fs, w)?.projectile_model.clone(),
+    pub fn model_name<'a>(visual: &'a Visual2, weapons: &'a LevelWeapons) -> Option<&'a str> {
+        match visual {
+            Visual2::Model(m) | Visual2::Turret(m) => Some(m),
+            Visual2::Item(w) => weapons.named(w)?.model("worldModel"),
+            Visual2::Missile(w) => weapons.named(w)?.model("projectileModel"),
             Visual2::Submodel(_) => None,
-        };
-        name.filter(|n| !n.is_empty())
-    }
-
-    fn weapon(&mut self, fs: &dyn AssetSource, name: &str) -> Option<&WeaponDef> {
-        self.weapons
-            .entry(name.to_string())
-            .or_insert_with(|| match vcod_common::weapon::load(fs, name) {
-                Ok(d) => Some(d),
-                Err(e) => {
-                    log::warn!("CoD2 weapon '{name}': {e:#}");
-                    None
-                }
-            })
-            .as_ref()
+        }
     }
 
     /// The gun `p` places at `now_ms`: its weapon's idle or fire clip, blended in over 0.1 s, then
@@ -291,6 +276,7 @@ impl Cod2Scene {
     /// load.
     pub fn gun_pose(
         &mut self,
+        weapons: &LevelWeapons,
         fs: &dyn AssetSource,
         p: &Placed2,
         now_ms: i32,
@@ -298,12 +284,7 @@ impl Cod2Scene {
         let (Visual2::Turret(model), Some(aim)) = (&p.visual, &p.turret) else {
             return None;
         };
-        let (idle, fire) = match aim.weapon.as_deref() {
-            Some(w) => self
-                .weapon(fs, w)
-                .map_or((None, None), |d| (d.idle_anim.clone(), d.fire_anim.clone())),
-            None => (None, None),
-        };
+        let weapon = aim.weapon.as_deref().and_then(|w| weapons.named(w));
         let clock = self
             .guns
             .entry(p.number)
@@ -327,11 +308,14 @@ impl Cod2Scene {
         let mut pose = PoseBuffer::new(&rig.skeleton);
         let layers = clock.layers(now_ms, ANIM_BLEND_MS);
         for (anim, start, w) in layers {
-            let name = match anim {
-                GunAnim::Idle => idle.as_deref(),
-                GunAnim::Fire => fire.as_deref(),
+            let key = match anim {
+                GunAnim::Idle => "idleAnim",
+                GunAnim::Fire => "fireAnim",
             };
-            let Some(name) = name else { continue };
+            let name = weapon.map_or("", |w| w.def.str(key).trim());
+            if name.is_empty() {
+                continue;
+            }
             let clip = self
                 .clips
                 .entry(name.to_string())
@@ -362,6 +346,7 @@ impl Cod2Scene {
     pub fn build(
         &mut self,
         placed: &[Placed2],
+        weapons: &LevelWeapons,
         fs: &Pk3Fs,
         renderer: &mut Renderer,
         now_ms: i32,
@@ -380,10 +365,10 @@ impl Cod2Scene {
                     .push((n, if at_rest { Mat4::IDENTITY } else { transform }));
                 continue;
             }
-            let Some(name) = self.model_name(&p.visual, fs) else {
+            let Some(name) = Self::model_name(&p.visual, weapons) else {
                 continue;
             };
-            let Some(model) = resolve_model(&mut self.models, renderer, fs, &name) else {
+            let Some(model) = resolve_model(&mut self.models, renderer, fs, name) else {
                 continue;
             };
             // `CG_ProcessEntity`'s turret arm lights 32 over the origin; the rest sample the grid 4
@@ -392,7 +377,7 @@ impl Cod2Scene {
                 Visual2::Turret(_) => p.origin + Vec3::Z * 32.0,
                 _ => vcod_cod2::lightgrid::entity_point(p.origin),
             };
-            let bones = self.gun_pose(fs, p, now_ms).map(|(pose, skel)| {
+            let bones = self.gun_pose(weapons, fs, p, now_ms).map(|(pose, skel)| {
                 if let Some(at) = gun_muzzle(&pose, skel) {
                     out.muzzles.push((p.number, tag_pose(transform, at)));
                 }
@@ -453,7 +438,7 @@ impl Cod2Draw {
     }
 
     /// The renderer dropped every model handle with the old map, so those go, with the bodies and
-    /// the guns' clocks; the parsed weapon files, player rigs, anims and gun skeletons stay.
+    /// the guns' clocks; the player rigs, anims and gun skeletons stay.
     pub fn next_map(&mut self) {
         let Cod2Draw {
             scene,
@@ -501,7 +486,12 @@ impl Cod2Draw {
     }
 
     /// The CPU half of [`Self::draw`], for the headless probe: no model is uploaded.
-    pub fn count(&mut self, frame: &Frame, fs: &dyn AssetSource) -> DrawCounts {
+    pub fn count(
+        &mut self,
+        frame: &Frame,
+        weapons: &LevelWeapons,
+        fs: &dyn AssetSource,
+    ) -> DrawCounts {
         let placed = place(frame);
         let mut c = DrawCounts::default();
         let mut guns = Vec::new();
@@ -509,10 +499,10 @@ impl Cod2Draw {
         for p in &placed {
             match p.visual {
                 Visual2::Submodel(_) => c.submodels += 1,
-                _ if self.scene.model_name(&p.visual, fs).is_some() => c.models += 1,
+                _ if Cod2Scene::model_name(&p.visual, weapons).is_some() => c.models += 1,
                 _ => {}
             }
-            if let Some((pose, skel)) = self.scene.gun_pose(fs, p, frame.time_ms) {
+            if let Some((pose, skel)) = self.scene.gun_pose(weapons, fs, p, frame.time_ms) {
                 c.guns_posed += 1;
                 if let Some(at) = gun_muzzle(&pose, skel) {
                     let transform =
@@ -523,7 +513,7 @@ impl Cod2Draw {
         }
         let views = players(frame);
         let (now, dt, snap_ms) = self.clock(frame);
-        let posed = self.players.posed(fs, &views, now, dt, snap_ms);
+        let posed = self.players.posed(weapons, fs, &views, now, dt, snap_ms);
         c.players = posed.len();
         c.player_parts = posed.iter().map(|(_, rig, _)| rig.models.len()).sum();
         self.players.add_guns(&guns);
@@ -548,17 +538,22 @@ impl Cod2Draw {
     /// Loads the level's models at its gamestate, not in the frame an entity first shows
     /// (`CG_RegisterGraphics`, Mac 0x14374a, `CG_RegisterWeapon`, 0x1d85cc; cod2-client-perf.md,
     /// "The soak"), and builds every pipeline a stock model draws with.
-    pub fn preload(&mut self, cs: &ConfigStrings, fs: &Pk3Fs, r: &mut Renderer) {
+    pub fn preload(
+        &mut self,
+        cs: &ConfigStrings,
+        weapons: &LevelWeapons,
+        fs: &Pk3Fs,
+        r: &mut Renderer,
+    ) {
         r.prewarm_entity_pipelines(&crate::entity_material::COD2_MODEL_PIPELINES);
         let scene = &mut self.scene;
         let mut names: Vec<String> = (1..256)
             .take_while(|&i| cs.model(i).is_some())
             .filter_map(|i| model_at(cs, i))
             .collect();
-        for w in (1..).map_while(|i| cs.weapon_name(i)) {
-            if let Some(d) = scene.weapon(fs, w) {
-                names.extend(d.world_model.iter().chain(&d.projectile_model).cloned());
-            }
+        for (_, w) in weapons.iter() {
+            let models = ["worldModel", "projectileModel"].map(|k| w.model(k));
+            names.extend(models.into_iter().flatten().map(str::to_string));
         }
         names.retain(|n| !n.is_empty());
         crate::entities::resolve_models(&mut scene.models, r, fs, &names);
@@ -574,14 +569,20 @@ impl Cod2Draw {
         self.scene.models.get(name).is_some_and(Option::is_some)
     }
 
-    pub fn draw(&mut self, frame: &Frame, fs: &Pk3Fs, r: &mut Renderer) -> DrawCounts {
+    pub fn draw(
+        &mut self,
+        frame: &Frame,
+        weapons: &LevelWeapons,
+        fs: &Pk3Fs,
+        r: &mut Renderer,
+    ) -> DrawCounts {
         use crate::frame_prof::{Count, Stage, span};
         let mut prof = span(Stage::Pose);
-        let built = self.scene.build(&place(frame), fs, r, frame.time_ms);
+        let built = (self.scene).build(&place(frame), weapons, fs, r, frame.time_ms);
         let views = players(frame);
         let clock = self.clock(frame);
         prof.next(Stage::Bodies);
-        let (bodies, body_casters) = self.players.build_instances(r, fs, &views, clock);
+        let (bodies, body_casters) = self.players.build_instances(r, weapons, fs, &views, clock);
         prof.next(Stage::Pose);
         self.players.add_guns(&built.muzzles);
         let counts = DrawCounts {
@@ -749,9 +750,10 @@ pub(crate) mod tests {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
+        let weapons = LevelWeapons::read(&fs, &view.configstrings);
         let mut poser = Cod2Players::new();
         let t = f.time_ms;
-        let posed = poser.posed(&fs, &bodies, t, 0, snap.server_time.raw());
+        let posed = poser.posed(&weapons, &fs, &bodies, t, 0, snap.server_time.raw());
         assert_eq!(posed.len(), 1);
         let (_, rig, drawn) = &posed[0];
         let parts: Vec<&str> = rig.models.iter().map(|(n, _)| n.as_str()).collect();
@@ -765,7 +767,7 @@ pub(crate) mod tests {
         }
         // The CPU count the headless probe logs agrees.
         let mut draw = Cod2Draw::new();
-        let c = draw.count(&f, &fs);
+        let c = draw.count(&f, &weapons, &fs);
         assert_eq!(
             (c.models, c.submodels, c.players, c.player_parts),
             (5, 3, 1, parts.len())
@@ -808,9 +810,12 @@ pub(crate) mod tests {
             return;
         };
         vcod_cod2::model::register();
+        let weapons = LevelWeapons::read(&fs, &view.configstrings);
         let mut scene = Cod2Scene::default();
         for g in &guns {
-            let (pose, skel) = scene.gun_pose(&fs, g, f.time_ms).expect("the gun poses");
+            let (pose, skel) = scene
+                .gun_pose(&weapons, &fs, g, f.time_ms)
+                .expect("the gun poses");
             let worlds = pose.bone_worlds(skel);
             let bind = PoseBuffer::new(skel).bone_worlds(skel);
             assert!(worlds.iter().all(|(p, q)| p.is_finite() && q.is_finite()));
@@ -820,7 +825,7 @@ pub(crate) mod tests {
             assert!(moved > 5.0, "gun {} flash moved {moved}", g.number);
         }
         let mut draw = Cod2Draw::new();
-        assert_eq!(draw.count(&f, &fs).guns_posed, 3);
+        assert_eq!(draw.count(&f, &weapons, &fs).guns_posed, 3);
         // Each gun's muzzle is where its rounds' tracers start.
         for g in &guns {
             let m = draw.muzzles()[&g.number];
@@ -871,18 +876,18 @@ pub(crate) mod tests {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
-        let mut scene = Cod2Scene::default();
+        let level = LevelWeapons::read(&fs, &view.configstrings);
         let mut poser = Cod2Players::new();
         let t = f.time_ms;
         let mut armed_with = 0;
         for w in weapons(&view) {
-            let Some(world) = scene.model_name(&Visual2::Item(w.clone()), &fs) else {
+            let Some(world) = level.named(&w).and_then(|w| w.model("worldModel")) else {
                 continue;
             };
             armed_with += 1;
             let mut armed = bodies.clone();
             armed[0].weapon = Some(w.clone());
-            let posed = poser.posed(&fs, &armed, t, 0, f.snap.server_time.raw());
+            let posed = poser.posed(&level, &fs, &armed, t, 0, f.snap.server_time.raw());
             let (_, rig, drawn) = &posed[0];
             let part = rig.models.iter().position(|(n, _)| *n == world);
             let part = part.unwrap_or_else(|| panic!("{w}: no {world} in the rig"));
@@ -915,14 +920,14 @@ pub(crate) mod tests {
             visuals.push(Visual2::Item(w.clone()));
             visuals.push(Visual2::Missile(w));
         }
-        let mut scene = Cod2Scene::default();
+        let level = LevelWeapons::read(&fs, &view.configstrings);
         let mut names: Vec<_> = visuals
             .iter()
-            .filter_map(|v| scene.model_name(v, &fs))
+            .filter_map(|v| Cod2Scene::model_name(v, &level))
             .collect();
         names.sort();
         names.dedup();
-        assert!(names.iter().any(|n| n == "weapon_mg42"));
+        assert!(names.contains(&"weapon_mg42"));
         assert!(names.iter().any(|n| n.starts_with("projectile_")));
         for n in &names {
             if let Err(e) = vcod_common::model::load(&fs, n) {
@@ -933,10 +938,9 @@ pub(crate) mod tests {
         // name no world model.
         let bare: Vec<_> = weapons(&view)
             .into_iter()
-            .filter(|w| scene.model_name(&Visual2::Item(w.clone()), &fs).is_none())
+            .filter(|w| level.named(w).unwrap().model("worldModel").is_none())
             .collect();
         assert_eq!(bare, ["mg42_bipod_stand_mp", "binoculars_mp"]);
-        assert!(scene.weapons.values().all(Option::is_some));
     }
 
     /// `turret_think_init` (Mac 0x1bc1f2, docs/research/cod2-protocol.md 12.4): the first of the
@@ -978,13 +982,16 @@ pub(crate) mod tests {
     /// pitch, and the butt touches the world.
     fn check_resting_gun(
         scene: &mut Cod2Scene,
+        weapons: &LevelWeapons,
         fs: &dyn AssetSource,
         clip: &vcod_cod2::collision::ClipMap,
         gun: &Placed2,
         time_ms: i32,
     ) {
         let barrel = gun.turret.as_ref().unwrap().barrel;
-        let (pose, skel) = scene.gun_pose(fs, gun, time_ms).expect("the gun poses");
+        let (pose, skel) = scene
+            .gun_pose(weapons, fs, gun, time_ms)
+            .expect("the gun poses");
         let worlds = pose.bone_worlds(skel);
         let axis = angles_quat(gun.angles.to_array());
         let bone = |t: &str| {
@@ -1033,6 +1040,7 @@ pub(crate) mod tests {
         spots.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
         spots.dedup_by(|a, b| a.0 == b.0);
         assert_eq!(spots.len(), 3);
+        let weapons = LevelWeapons::read(&fs, &view.configstrings);
         let mut scene = Cod2Scene::default();
         for gun in placed.iter().filter(|p| p.turret.is_some()) {
             let &(origin, angles) = spots
@@ -1046,7 +1054,7 @@ pub(crate) mod tests {
                 "gun {}",
                 gun.number
             );
-            check_resting_gun(&mut scene, &fs, &clip, gun, f.time_ms);
+            check_resting_gun(&mut scene, &weapons, &fs, &clip, gun, f.time_ms);
         }
     }
 
@@ -1061,6 +1069,8 @@ pub(crate) mod tests {
         let bsp = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
         let clip = vcod_cod2::map::clip_map(&bsp).unwrap();
         let (aim, butt) = aim_and_butt(&fs, "weapon_mg42");
+        let cs = crate::play::cod2_weapons::tests::cs_weapons("mg42_bipod_stand_mp");
+        let weapons = LevelWeapons::read(&fs, &cs);
         let mut scene = Cod2Scene::default();
         let mut pitches = Vec::new();
         for (i, e) in vcod_common::bsp::entity_blocks(&bsp.entities)
@@ -1086,7 +1096,7 @@ pub(crate) mod tests {
                     anim: GunAnim::Idle,
                 }),
             };
-            check_resting_gun(&mut scene, &fs, &clip, &gun, 0);
+            check_resting_gun(&mut scene, &weapons, &fs, &clip, &gun, 0);
         }
         pitches.sort_by(f32::total_cmp);
         pitches.dedup();

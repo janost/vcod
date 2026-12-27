@@ -7,6 +7,7 @@
 pub mod character;
 pub mod dobj;
 
+use crate::model::BaseQuats;
 use crate::net::EntityState2;
 use anyhow::Result;
 use glam::{Mat4, Quat, Vec3};
@@ -23,7 +24,7 @@ use vcod_common::playerpose::{
     self, BodyAngles, BodyInput, BodySlope, Cod4Arith, Controllers, EF_ADS, LeanDvars, Mantle,
     PoseInputs, Updater,
 };
-use vcod_common::skeleton::{PoseBuffer, Skeleton};
+use vcod_common::skeleton::{PoseBuffer, SkelBone, Skeleton};
 use vcod_common::xanim::{self, XAnim};
 
 pub use character::Character;
@@ -227,9 +228,16 @@ fn load_clip(cache: &mut Clips, fs: &dyn AssetSource, name: &str) -> Option<Arc<
     xanim::load_cached(cache, fs, name, "cod2 player anim")
 }
 
-/// The parts [`PlayerRig::assemble_with`] has loaded, by model name and
-/// whether its hit boxes were dropped (`ignoreCollision`).
-pub type RigParts = HashMap<(String, bool), Arc<Model>>;
+/// The parts the rigs have loaded, by model name and whether its hit boxes were dropped
+/// (`ignoreCollision`).
+pub type RigParts = HashMap<(String, bool), RigPart>;
+
+#[derive(Clone)]
+pub struct RigPart {
+    model: Arc<Model>,
+    /// By the model's bone, [`PlayerRig::base`]'s quat; empty on a drawn part.
+    base: Arc<BaseQuats>,
+}
 
 /// A character's models and the skeleton they graft into: the body, then
 /// each attachment on its tag or, untagged, its root bone's namesake
@@ -243,9 +251,11 @@ pub struct PlayerRig {
     pub binds: vcod_common::skeleton::BindCache,
     /// Each bone's local as `DObjCalcAnim` gives one no clip reaches
     /// ([`dobj::Mat::base`]): `None` a root, else its model's quat shorts
-    /// times 1/32767 (the first model holding the bone).
-    pub base: Vec<Option<[f32; 4]>>,
+    /// times 1/32767 (the first model holding the bone). Empty on a drawn
+    /// CoD2 rig; a CoD4 rig's builder puts its zones' own here.
+    pub base: BaseQuats,
     /// The bones a trace reads: each with a hit box, and its parents.
+    /// Empty on a drawn rig.
     pub traced: Vec<bool>,
 }
 
@@ -285,19 +295,21 @@ impl PlayerRig {
         parts: &mut RigParts,
         bones_only: bool,
     ) -> Result<PlayerRig> {
-        let mut part = |name: &str, no_hits: bool| -> Result<Arc<Model>> {
-            if let Some(m) = parts.get(&(name.to_string(), no_hits)) {
-                return Ok(m.clone());
+        let mut part = |name: &str, no_hits: bool| -> Result<RigPart> {
+            if let Some(p) = parts.get(&(name.to_string(), no_hits)) {
+                return Ok(p.clone());
             }
-            let mut m = if bones_only {
-                Model {
+            let (mut m, base) = if bones_only {
+                let (bones, base) = bones_and_base(fs, name)?;
+                let m = Model {
                     name: name.to_string(),
-                    bones: model::load_bones(fs, name)?,
+                    bones,
                     lods: Vec::new(),
                     collision: Vec::new(),
-                }
+                };
+                (m, base)
             } else {
-                model::load(fs, name)?
+                (model::load(fs, name)?, Vec::new())
             };
             if no_hits {
                 for b in &mut m.bones {
@@ -305,16 +317,22 @@ impl PlayerRig {
                     b.hit_maxs = glam::Vec3::ZERO;
                 }
             }
-            let m = Arc::new(m);
-            parts.insert((name.to_string(), no_hits), m.clone());
-            Ok(m)
+            let p = RigPart {
+                model: Arc::new(m),
+                base: Arc::new(base),
+            };
+            parts.insert((name.to_string(), no_hits), p.clone());
+            Ok(p)
         };
-        let mut models = vec![(c.body.clone(), part(&c.body, false)?)];
+        let body = part(&c.body, false)?;
+        let mut models = vec![(c.body.clone(), body.model)];
+        let mut bases = vec![body.base];
         let mut tags = vec![None];
         for (i, (name, tag)) in c.attachments.iter().enumerate() {
             match part(name, c.ignore_collision >> i & 1 != 0) {
-                Ok(m) => {
-                    models.push((name.clone(), m));
+                Ok(p) => {
+                    models.push((name.clone(), p.model));
+                    bases.push(p.base);
                     tags.push(tag.clone());
                 }
                 Err(e) => log::warn!("cod2 player part '{name}': {e:#}, drawing without it"),
@@ -326,16 +344,10 @@ impl PlayerRig {
             .map(|((_, m), t)| (m.as_ref(), t.as_deref()))
             .collect();
         let skeleton = Skeleton::build_grafted(&refs);
-        let base = base_quats(fs, &models, &skeleton);
-        let bones = skeleton.bones();
-        let mut traced = vec![false; bones.len()];
-        for (i, _) in bones.iter().enumerate().filter(|(_, b)| b.has_hit_box()) {
-            let mut j = i as i32;
-            while let Ok(p) = usize::try_from(j) {
-                traced[p] = true;
-                j = bones[p].parent;
-            }
-        }
+        let (base, traced) = match bones_only {
+            true => (merged_base(&bases, &skeleton), traced(skeleton.bones())),
+            false => Default::default(),
+        };
         Ok(PlayerRig {
             models,
             skeleton,
@@ -346,28 +358,39 @@ impl PlayerRig {
     }
 }
 
-/// [`PlayerRig::base`] off each model's parts; a model whose parts do not
-/// read (a decoded one) gives its bones' unit bind quats.
-fn base_quats(
-    fs: &dyn AssetSource,
-    models: &[(String, Arc<Model>)],
-    skel: &Skeleton,
-) -> Vec<Option<[f32; 4]>> {
-    let mut base: Vec<Option<Option<[f32; 4]>>> = vec![None; skel.bones().len()];
-    for (m, (name, model)) in models.iter().enumerate() {
-        let quats: Vec<Option<[f32; 4]>> = match crate::model::parts(fs, name) {
-            Ok(p) => p.bones.iter().map(|b| b.parent.map(|_| b.quat)).collect(),
-            Err(_) => model
-                .bones
-                .iter()
-                .map(|b| (b.parent >= 0).then(|| b.local_rot.to_array()))
-                .collect(),
-        };
-        for (&si, q) in skel.model_map(m).iter().zip(quats) {
-            base[si].get_or_insert(q);
+/// `name`'s bones, and by bone its quat for [`PlayerRig::base`]: a model without v20 parts (a
+/// decoded one, a v14) gives its unit bind quats.
+fn bones_and_base(fs: &dyn AssetSource, name: &str) -> Result<(Vec<model::Bone>, BaseQuats)> {
+    crate::model::bones_and_quats(fs, name).or_else(|_| {
+        let bones = model::load_bones(fs, name)?;
+        let quat = |b: &model::Bone| (b.parent >= 0).then(|| b.local_rot.to_array());
+        let base = bones.iter().map(quat).collect();
+        Ok((bones, base))
+    })
+}
+
+/// [`PlayerRig::base`] off each model's.
+fn merged_base(bases: &[Arc<BaseQuats>], skel: &Skeleton) -> BaseQuats {
+    let mut out: Vec<Option<Option<[f32; 4]>>> = vec![None; skel.bones().len()];
+    for (m, base) in bases.iter().enumerate() {
+        for (&si, q) in skel.model_map(m).iter().zip(base.iter()) {
+            out[si].get_or_insert(*q);
         }
     }
-    base.into_iter().map(Option::flatten).collect()
+    out.into_iter().map(Option::flatten).collect()
+}
+
+/// [`PlayerRig::traced`].
+fn traced(bones: &[SkelBone]) -> Vec<bool> {
+    let mut traced = vec![false; bones.len()];
+    for (i, _) in bones.iter().enumerate().filter(|(_, b)| b.has_hit_box()) {
+        let mut j = i as i32;
+        while let Ok(p) = usize::try_from(j) {
+            traced[p] = true;
+            j = bones[p].parent;
+        }
+    }
+    traced
 }
 
 /// One body's state across frames: the cgame's two lerp frames, the

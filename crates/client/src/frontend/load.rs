@@ -373,6 +373,7 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     use vcod_common::localize::Localized;
     use winit::keyboard::KeyCode;
@@ -569,12 +570,14 @@ mod tests {
     }
 
     #[test]
-    fn a_script_menus_asset_global_def_sets_the_cursor() {
+    fn a_script_menu_draws_its_own_images_and_cursor() {
         let mut fs = Pk3Fs::empty();
         fs.overlay(
             "ui_mp/scriptmenus/team_x.menu",
             br#"{ assetGlobalDef { cursor "ui/assets/mod_cursor" }
-      menuDef { name "team_x" rect 0 0 640 480 } }"#
+      menuDef { name "team_x" rect 0 0 640 480 style 1 background "ui_mp/assets/back"
+        itemDef { name "a" visible 1 rect 0 0 90 32 style 3 background "ui_mp/assets/pic" }
+        itemDef { name "b" visible 1 rect 0 40 90 32 style 6 cvar "ui_pic" } } }"#
                 .to_vec(),
         );
         let mut ui = Ui::new(&fs, "0");
@@ -582,10 +585,15 @@ mod tests {
             ui.load_script_menus(&fs, &["team_x".into()], "0")
                 .is_empty()
         );
-        let shell = Shell::new();
+        let mut shell = Shell::new();
+        shell.execute("set ui_pic ui_mp/assets/by_cvar");
         ui.open_script_popup("team_x", false, &shell, &mut Vec::new());
         let quads = ui.build(640.0, 480.0, &Localized::default(), &shell);
         assert_eq!(quads.last().unwrap().texture, "ui/assets/mod_cursor");
+        // What loads with the level is what the open menu draws.
+        let drawn: BTreeSet<String> = quads.into_iter().map(|q| q.texture).collect();
+        assert_eq!(drawn.len(), 4, "{drawn:?}");
+        assert_eq!(ui.script_menu_images(&shell), drawn);
     }
 
     #[test]

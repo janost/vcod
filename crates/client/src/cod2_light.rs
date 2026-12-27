@@ -737,7 +737,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
             weapon: None,
             gun: None,
         };
-        let posed = players.posed(&fs, &[view], 1000, 50, 1000);
+        let posed = players.posed(&Default::default(), &fs, &[view], 1000, 50, 1000);
         let (_, rig, drawn) = &posed[0];
         let mut warns = vcod_common::shader::WarnSet::default();
         let image_of = |name: &str, warns: &mut vcod_common::shader::WarnSet| {
