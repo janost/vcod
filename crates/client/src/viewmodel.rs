@@ -32,7 +32,7 @@ pub struct RigCache {
 /// Parsed files by name, shared across rigs. A failed read or parse is
 /// remembered as `None`.
 #[derive(Default)]
-struct Parts {
+pub(crate) struct Parts {
     weapons: HashMap<String, Option<Arc<xmodel::WeaponKeys>>>,
     models: HashMap<String, Option<Arc<model::Model>>>,
     anims: HashMap<String, Option<Arc<xanim::XAnim>>>,
@@ -51,9 +51,9 @@ impl Parts {
             .clone()
     }
 
-    fn model(&mut self, fs: &dyn AssetSource, name: &str) -> Option<Arc<model::Model>> {
+    pub fn model(&mut self, fs: &dyn AssetSource, name: &str) -> Option<Arc<model::Model>> {
         self.models
-            .entry(name.to_string())
+            .entry(name.to_ascii_lowercase())
             .or_insert_with(|| match model::load(fs, name) {
                 Ok(m) => Some(Arc::new(m)),
                 Err(e) => {
@@ -64,7 +64,12 @@ impl Parts {
             .clone()
     }
 
-    fn anim(&mut self, fs: &dyn AssetSource, name: &str, key: &str) -> Option<Arc<xanim::XAnim>> {
+    pub fn anim(
+        &mut self,
+        fs: &dyn AssetSource,
+        name: &str,
+        key: &str,
+    ) -> Option<Arc<xanim::XAnim>> {
         self.anims
             .entry(name.to_string())
             .or_insert_with(|| match xanim::load(fs, name) {
@@ -79,7 +84,7 @@ impl Parts {
 }
 
 /// Hands then gun, shared between the cache and whoever draws them.
-pub type ViewModels = Arc<[model::Model]>;
+pub type ViewModels = Arc<[Arc<model::Model>]>;
 
 struct CachedRig {
     models: ViewModels,
@@ -98,7 +103,7 @@ impl RigCache {
         let key = (name.to_string(), hands_model.map(str::to_string));
         let entry = self.rigs.entry(key).or_insert_with(|| {
             load_with(&mut self.parts, fs, name, hands_model).map(|(models, rig)| CachedRig {
-                models: models.into(),
+                models,
                 rig: rig.map(|r| *r),
             })
         });
@@ -123,7 +128,7 @@ pub fn load_view_weapon(
     fs: &dyn AssetSource,
     name: &str,
     hands_model: Option<&str>,
-) -> Option<(Vec<model::Model>, Option<Box<ViewWeapon>>)> {
+) -> Option<(ViewModels, Option<Box<ViewWeapon>>)> {
     load_with(&mut Parts::default(), fs, name, hands_model)
 }
 
@@ -135,7 +140,7 @@ fn load_with(
     fs: &dyn AssetSource,
     name: &str,
     hands_model: Option<&str>,
-) -> Option<(Vec<model::Model>, Option<Box<ViewWeapon>>)> {
+) -> Option<(ViewModels, Option<Box<ViewWeapon>>)> {
     let weapon = parts.weapon(fs, name)?;
     let hands = match hands_model {
         Some(h) => h.strip_prefix("xmodel/").unwrap_or(h),
@@ -143,8 +148,8 @@ fn load_with(
     };
     let mut hands = (*parts.model(fs, hands)?).clone();
     xmodel::apply_viewhands_placeholder_override(&mut hands);
-    let gun = (*parts.model(fs, weapon.get("gunModel")?)?).clone();
-    let models = vec![hands, gun];
+    let gun = parts.model(fs, weapon.get("gunModel")?)?;
+    let models: ViewModels = [Arc::new(hands), gun].into();
     let animated = load_anims(parts, fs, &weapon, &models).map(Box::new);
     Some((models, animated))
 }
@@ -155,7 +160,7 @@ fn load_anims(
     parts: &mut Parts,
     fs: &dyn AssetSource,
     weapon: &xmodel::WeaponKeys,
-    models: &[model::Model],
+    models: &[Arc<model::Model>],
 ) -> Option<ViewWeapon> {
     let [hands, gun] = models else {
         return None;

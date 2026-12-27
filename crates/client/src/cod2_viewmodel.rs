@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use vcod_common::asset_source::AssetSource;
+use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::fguard;
 
 use glam::{Mat4, Quat, Vec3, Vec4};
@@ -14,7 +14,7 @@ use vcod_common::{model, skeleton, xanim};
 
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::renderer::VmDraw;
-use crate::viewmodel::ViewModels;
+use crate::viewmodel::{Parts, ViewModels};
 
 use vcod_cod2::net::flags::PMF_OFFHAND;
 /// `pm_flags`: the sight is up.
@@ -51,7 +51,12 @@ impl Rig {
 
 /// `CG_RegisterWeapon` (Mac 0x1d85cc): `hands` is an `xmodel/` name, else the file's `handModel`.
 /// An empty anim key plays idle's clip. `Err` when a model or idle is missing.
-pub fn load_rig(fs: &dyn AssetSource, def: &WeaponDef, hands: Option<&str>) -> anyhow::Result<Rig> {
+pub fn load_rig(
+    parts: &mut Parts,
+    fs: &dyn AssetSource,
+    def: &WeaponDef,
+    hands: Option<&str>,
+) -> anyhow::Result<Rig> {
     let name = &def.name;
     let gun = def.str("gunModel");
     anyhow::ensure!(!gun.is_empty(), "{name}: no gunModel");
@@ -61,24 +66,14 @@ pub fn load_rig(fs: &dyn AssetSource, def: &WeaponDef, hands: Option<&str>) -> a
     };
     anyhow::ensure!(!hands.is_empty(), "{name}: no hand model");
     anyhow::ensure!(!def.str("idleAnim").is_empty(), "{name}: no idle anim");
-    let hands = model::load(fs, &hands)?;
-    let gun = model::load(fs, gun)?;
+    let (Some(hands), Some(gun)) = (parts.model(fs, &hands), parts.model(fs, gun)) else {
+        anyhow::bail!("{name}: its hands {hands} or its gun {gun} did not load");
+    };
     let skeleton = skeleton::Skeleton::build_grafted(&[(&hands, None), (&gun, Some("tag_weapon"))]);
-    let mut loaded: HashMap<String, Option<Arc<xanim::XAnim>>> = HashMap::new();
     let mut clips = vec![None];
     let mut rates = vec![1.0];
     for n in 1..=weapon::VIEW_ANIM_KEYS.len() {
-        let anim = def.view_anim(n);
-        let clip = loaded
-            .entry(anim.to_string())
-            .or_insert_with(|| match xanim::load(fs, anim) {
-                Ok(a) => Some(Arc::new(a)),
-                Err(e) => {
-                    log::warn!("{name}: xanim {anim}: {e:#}");
-                    None
-                }
-            })
-            .clone();
+        let clip = parts.anim(fs, def.view_anim(n), name);
         let ms = clip.as_ref().map_or(0, |c| (c.duration() * 1000.0) as i32);
         rates.push(def.view_rate(n, ms));
         clips.push(clip.map(|c| {
@@ -88,7 +83,7 @@ pub fn load_rig(fs: &dyn AssetSource, def: &WeaponDef, hands: Option<&str>) -> a
     }
     anyhow::ensure!(clips[node::IDLE].is_some(), "{name}: idle did not load");
     Ok(Rig {
-        models: vec![hands, gun].into(),
+        models: [hands, gun].into(),
         skeleton: Arc::new(skeleton),
         def: Arc::new(def.clone()),
         clips,
@@ -335,39 +330,17 @@ pub fn view_axes() -> Mat4 {
 /// A rig's weapon and hands names.
 type RigKey = (String, Option<String>);
 
-/// Every view model the level can draw, each once, for the renderer's preload at its gamestate
-/// (`CG_RegisterWeapon`, Mac 0x1d85cc; cod2-client-perf.md, "The view weapon's first draw"). One
-/// that does not load is left to the draw, which warns.
-pub fn level_view_models(
-    cs: &ConfigStrings,
-    weapons: &LevelWeapons,
-    fs: &dyn AssetSource,
-) -> Vec<model::Model> {
-    let mut names: Vec<String> = weapons
-        .iter()
-        .flat_map(|(_, w)| ["gunModel", "handModel"].map(|k| w.def.str(k)))
-        .filter(|n| !n.is_empty())
-        .map(str::to_string)
-        .collect();
-    names.extend(
-        (1..256)
-            .map_while(|i| cs.model(i))
-            .filter_map(|n| n.strip_prefix("xmodel/"))
-            .filter(|n| n.starts_with("viewmodel_"))
-            .map(str::to_string),
-    );
-    let mut seen = std::collections::HashSet::new();
-    names.retain(|n| seen.insert(n.to_ascii_lowercase()));
-    names
-        .iter()
-        .filter_map(|n| model::load(fs, n).ok())
-        .collect()
+/// The rigs built so far, misses included, and the files they are built from.
+#[derive(Default)]
+struct Rigs {
+    parts: Parts,
+    built: HashMap<RigKey, Option<Arc<Rig>>>,
 }
 
 /// The loaded rigs and the drawn one's pose and clock.
 #[derive(Default)]
 pub struct Cod2View {
-    rigs: HashMap<(String, Option<String>), Option<Arc<Rig>>>,
+    rigs: PakCache<Rigs>,
     /// The drawn rig's key, its pose and its clock.
     current: Option<(RigKey, skeleton::PoseBuffer, ViewAnim, AdsBlend)>,
     last_ms: Option<i32>,
@@ -403,7 +376,7 @@ impl Cod2View {
     /// Rigs loaded so far, misses included.
     #[cfg(test)]
     pub(crate) fn rigs_loaded(&self) -> usize {
-        self.rigs.len()
+        self.rigs.built.len()
     }
 
     /// As the last [`Self::frame`] posed them; `None` while no view weapon draws.
@@ -416,10 +389,44 @@ impl Cod2View {
         std::mem::take(&mut self.sounds)
     }
 
+    /// Reads the models and clips of the level's weapons at its gamestate, not in the frame that
+    /// first draws one (`CG_RegisterWeapon`, Mac 0x1d85cc; cod2-client-perf.md, "The view weapon's
+    /// first draw"). Returns every view model the level can draw, each once, for the renderer.
+    pub fn preload(
+        &mut self,
+        cs: &ConfigStrings,
+        weapons: &LevelWeapons,
+        fs: &dyn AssetSource,
+    ) -> Vec<Arc<model::Model>> {
+        let parts = &mut self.rigs.of(fs).parts;
+        for (_, w) in weapons
+            .iter()
+            .filter(|(_, w)| !w.def.str("gunModel").is_empty())
+        {
+            for n in 1..=weapon::VIEW_ANIM_KEYS.len() {
+                parts.anim(fs, w.def.view_anim(n), &w.def.name);
+            }
+        }
+        let named = weapons
+            .iter()
+            .flat_map(|(_, w)| ["gunModel", "handModel"].map(|k| w.def.str(k)));
+        let placed = (1..256)
+            .map_while(|i| cs.model(i))
+            .filter_map(|n| n.strip_prefix("xmodel/"))
+            .filter(|n| n.starts_with("viewmodel_"));
+        let mut seen = std::collections::HashSet::new();
+        named
+            .chain(placed)
+            .filter(|n| !n.is_empty() && seen.insert(n.to_ascii_lowercase()))
+            .filter_map(|n| parts.model(fs, n))
+            .collect()
+    }
+
     fn rig(&mut self, fs: &dyn AssetSource, key: &RigKey, def: &WeaponDef) -> Option<Arc<Rig>> {
-        self.rigs
+        let Rigs { parts, built } = self.rigs.of(fs);
+        built
             .entry(key.clone())
-            .or_insert_with(|| match load_rig(fs, def, key.1.as_deref()) {
+            .or_insert_with(|| match load_rig(parts, fs, def, key.1.as_deref()) {
                 Ok(r) => Some(Arc::new(r)),
                 Err(e) => {
                     log::warn!("cod2 viewmodel: {e:#}");
@@ -533,14 +540,37 @@ mod tests {
     use super::*;
     use vcod_common::net::Msec;
 
-    /// The misses included.
+    /// The misses included, and the files of a mod that keeps the weapon list.
     #[test]
     fn a_reopened_search_path_drops_the_rigs() {
         let mut c = crate::cod2_client::Cod2Client::new(None);
-        c.view.rigs.insert(("kar98k_mp".into(), None), None);
+        let missed = &mut c.view.rigs.of(&Pk3Fs::empty()).built;
+        missed.insert(("kar98k_mp".into(), None), None);
         assert_eq!(c.view.rigs_loaded(), 1);
         c.search_path_reopened();
         assert_eq!(c.view.rigs_loaded(), 0);
+
+        let (Some(stock), Some(mut modded)) = (fs(), fs()) else {
+            return;
+        };
+        let cs = crate::play::cod2_weapons::tests::cs_weapons("kar98k_mp mp40_mp");
+        let weapons = LevelWeapons::read(&stock, &cs);
+        let (kar, mp40) = (&weapons.get(1).unwrap().def, &weapons.get(2).unwrap().def);
+        for (dir, key) in [("xmodel", "gunModel"), ("xanim", "idleAnim")] {
+            let [to, from] = [kar, mp40].map(|d| format!("{dir}/{}", d.str(key)));
+            let bytes = modded.read(&from).unwrap();
+            modded.overlay(&to, bytes);
+        }
+        let mut of = |fs: &Pk3Fs, def: &WeaponDef| {
+            c.view.preload(&cs, &weapons, fs);
+            let rig = c.view.rig(fs, &(def.name.clone(), None), def).unwrap();
+            let idle = rig.clip(node::IDLE).unwrap().0.frame_count;
+            (rig.models[1].surfaces()[0].verts.len(), idle)
+        };
+        let (gun, other) = (of(&stock, kar), of(&stock, mp40));
+        assert!(gun.0 != other.0 && gun.1 != other.1, "{gun:?} {other:?}");
+        assert_eq!(of(&modded, kar), other, "the mod's gun and idle clip");
+        assert_eq!(of(&stock, kar), gun, "and back without the mod");
     }
     use vcod_common::pk3::Pk3Fs;
     use vcod_common::testing::cod2_fs;
@@ -619,16 +649,21 @@ mod tests {
             return;
         };
         let mut built = 0;
-        for path in fs.list_prefix("weapons/mp/") {
-            let name = path.rsplit('/').next().unwrap();
-            if name.is_empty() {
-                continue;
-            }
-            let def = weapon::load(&fs, name).unwrap().def;
+        let paths = fs.list_prefix("weapons/mp/");
+        let names: Vec<&str> = paths.iter().filter_map(|p| p.rsplit('/').next()).collect();
+        let cs = crate::play::cod2_weapons::tests::cs_weapons(names.join(" ").trim());
+        let weapons = LevelWeapons::read(&fs, &cs);
+        let mut view = Cod2View::default();
+        view.preload(&cs, &weapons, &fs);
+        for (_, w) in weapons.iter() {
+            let (def, name) = (&w.def, &w.def.name);
             if def.str("gunModel").is_empty() {
                 continue;
             }
-            let rig = load_rig(&fs, &def, None).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            let reads = vcod_common::pk3::ReadLog::default();
+            let rig = reads.record(|| view.rig(&fs, &(name.clone(), None), def));
+            let rig = rig.unwrap_or_else(|| panic!("{name}: no rig"));
+            assert_eq!(reads.paths(), [""; 0], "{name}: read after the gamestate");
             let hands = &rig.models[0];
             for m in rig.models.iter() {
                 // every stock hands model carries 69 bones, past CoD1's 64
@@ -735,7 +770,7 @@ mod tests {
             .unwrap()
             .def;
         assert_eq!(def.str("noteTrackSoundA"), "weap_test_note");
-        let mut rig = load_rig(&fs, &def, None).unwrap();
+        let mut rig = load_rig(&mut Parts::default(), &fs, &def, None).unwrap();
         let (clip, _) = rig.clips[node::FIRE].take().unwrap();
         let mut clip = (*clip).clone();
         clip.notes.push(("noteTrackSoundA".into(), 3));
@@ -744,8 +779,8 @@ mod tests {
         let binding = rig.skeleton.bind(&clip);
         rig.clips[node::FIRE] = Some((Arc::new(clip), binding));
         let mut view = Cod2View::default();
-        view.rigs
-            .insert(("kar98k_mp".into(), None), Some(Arc::new(rig)));
+        let built = &mut view.rigs.of(&fs).built;
+        built.insert(("kar98k_mp".into(), None), Some(Arc::new(rig)));
 
         ps_frame(&cs, 2, 0, 1000, |f| {
             view.frame(f, &weapons, &fs, true).unwrap();
@@ -783,7 +818,7 @@ mod tests {
             return;
         };
         let def = weapon::load(&fs, "kar98k_mp").unwrap().def;
-        let rig = load_rig(&fs, &def, None).unwrap();
+        let rig = load_rig(&mut Parts::default(), &fs, &def, None).unwrap();
         let mut a = ViewAnim::default();
         a.step(&rig, 0, false, 0.1);
         assert_eq!(a.node, node::IDLE);

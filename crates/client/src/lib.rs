@@ -121,7 +121,7 @@ use winit::window::{CursorGrabMode, Window, WindowId};
 use vcod_common::mapworld::{self, MapWorld};
 use vcod_common::movetrace::MoveWorld;
 use vcod_common::pk3::{Pk3Fs, ServerPaks};
-use vcod_common::{bsp, collision, mesh, model, net, pmove, props, weapon};
+use vcod_common::{bsp, collision, mesh, net, pmove, props, weapon};
 
 use camera::FlyCamera;
 use renderer::{DynamicModelInstance, Renderer};
@@ -2313,7 +2313,7 @@ struct App {
     /// the next `about_to_wait`.
     key_releases: Vec<console::shell::Effect>,
     mode: Mode,
-    viewmodel: Arc<[model::Model]>,
+    viewmodel: viewmodel::ViewModels,
     /// The fly camera's binds (`offline_binds::fly`).
     input: offline_binds::OfflineKeys,
     window: Option<Arc<Window>>,

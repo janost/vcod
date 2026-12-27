@@ -455,7 +455,7 @@ mod tests {
             tangent: [0.0; 3],
             binormal: [0.0; 3],
         };
-        let gun = Model {
+        let gun = Arc::new(Model {
             name: "gun".into(),
             bones: vec![Bone {
                 name: "tag_origin".into(),
@@ -479,7 +479,7 @@ mod tests {
                 materials: vec!["$gun".into()],
             }],
             collision: Vec::new(),
-        };
+        });
         let mut change = |r: &mut Renderer, to: Pk3Fs| {
             crate::cod4_fly::swap_fs(&mut fs, to, Some(r));
             r.unload_world();

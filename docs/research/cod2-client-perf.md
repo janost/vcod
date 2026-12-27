@@ -121,10 +121,10 @@ Retail builds a weapon's view models with the level:
   `CG_RegisterGraphics` registers (section 5.1). VERIFIED (the stock
   `character/*.gsc` scripts).
 
-vcod does the same at each gamestate: `cod2_viewmodel::level_view_models`
-lists each configstring 7 weapon's `gunModel` and `handModel` and every
+vcod does the same at each gamestate: `Cod2View::preload` reads each
+configstring 7 weapon's `gunModel`, `handModel` and view clips and every
 `xmodel/viewmodel_*` configstring model, and `Renderer::preload_viewmodel`
-uploads them. On first use a frag's view model held a frame for 53 ms.
+uploads the models. On first use a frag's view model held a frame for 53 ms.
 
 ## 8. The lit and cookie shaders against retail's compiled ones
 
