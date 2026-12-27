@@ -7,7 +7,7 @@ use super::entities::ModelSpan;
 use super::live::{Live, LiveList, Stamp};
 use super::masks::{
     CLIP_BRUSH, CONTENTS_NODROP, CONTENTS_PLAYERCLIP, CONTENTS_SOLID, CONTENTS_TERRAIN,
-    CONTENTS_WATER, NO_ENTITY_CONTENTS,
+    CONTENTS_WATER, NO_ENTITY_CONTENTS, SURF_LADDER,
 };
 use super::walk::TraceInput;
 use super::{BrushPlanes, CollisionWorld, ModelTri, Prim, StaticModels, WorldClip, WorldPatch};
@@ -590,6 +590,10 @@ impl CollisionWorld {
             instances: LiveList::new(),
             arith: Live::new(Arith::Kept as u8),
             uo_client: Live::new(0),
+            has_ladder: bsp
+                .materials
+                .iter()
+                .any(|m| m.surface_flags & SURF_LADDER != 0),
             stamp: Stamp::new(),
             world_clip: None,
             source: 0,

@@ -211,6 +211,12 @@ impl<'a> MoveWorld<'a> {
         self.box_trace(start, end, mins, maxs, mask & !CONTENTS_BODY)
     }
 
+    /// Whether a ladder trace from here can change the move: the map has a ladder, or 1.5's and
+    /// UO's [`Self::pm_trace`] (`v15`) may note a body it starts in. A taped move keeps its queries.
+    pub fn traces_ladders(&self, v15: bool) -> bool {
+        self.world.has_ladder() || v15 && !self.bodies.is_empty() || self.tape.is_some()
+    }
+
     /// `PM_AddTouchEnt` of what `t` stopped on, when a `Pmove` listens.
     pub fn touch(&self, t: &Trace) {
         if let Some(pm) = self.pm {

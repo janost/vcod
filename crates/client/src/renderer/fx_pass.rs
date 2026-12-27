@@ -383,6 +383,7 @@ impl Renderer {
         shaders: impl IntoIterator<Item = &'a str>,
     ) {
         for name in shaders {
+            self.level.prewarmed.sprites.insert(name.to_string());
             let sh = fx_material(&self.shader_lib, name);
             for (image, scripted) in fx_stage_images(sh, name) {
                 if !self.fx.textures.contains_key(image) {
@@ -391,6 +392,18 @@ impl Renderer {
                 }
             }
         }
+    }
+
+    /// What the level built ahead, for the renderer that takes this one's place.
+    pub fn take_prewarmed(&mut self) -> Prewarmed {
+        std::mem::take(&mut self.level.prewarmed)
+    }
+
+    /// [`Self::prewarm_marks`] and [`Self::prewarm_fx`] of what another
+    /// renderer built.
+    pub fn prewarm_as(&mut self, fs: &Pk3Fs, old: &Prewarmed) {
+        self.prewarm_marks(fs, old.marks.iter().map(String::as_str));
+        self.prewarm_fx(fs, old.sprites.iter().map(String::as_str));
     }
 
     /// Images the fx pass holds, loaded or not found.
@@ -403,18 +416,13 @@ impl Renderer {
     /// does not resolve warns once and is cached as `None`.
     pub fn set_fx_quads(&mut self, fs: &dyn AssetSource, quads: Vec<FxQuad>, time: f64) {
         let time = ShaderClock(time);
-        // the vertex buffer is sized for the cap
-        let quads = if quads.len() > MAX_FX_QUADS {
-            if !std::mem::replace(&mut self.fx_cap_warned, true) {
-                log::warn!(
-                    "fx: {} quads exceeds the {MAX_FX_QUADS} cap, truncating",
-                    quads.len()
-                );
-            }
-            &quads[..MAX_FX_QUADS]
-        } else {
-            &quads[..]
-        };
+        if quads.len() > MAX_FX_QUADS && !std::mem::replace(&mut self.fx_cap_warned, true) {
+            log::warn!(
+                "fx: {} quads exceeds the {MAX_FX_QUADS} cap, the farthest left out",
+                quads.len()
+            );
+        }
+        let quads = nearest(&quads);
 
         // By material sort first, as retail's draw list (shader doc 5), back to
         // front within one. One lookup per run of a shader.
@@ -512,6 +520,12 @@ impl Renderer {
     pub fn set_fx_lights(&mut self, lights: &[FxLight]) {
         self.level.scene_lights = entity_light::scene_lights(lights);
     }
+}
+
+/// The quads the vertex buffer holds of a list sorted back to front. Only the particles are capped:
+/// trails, tracers, flames and head icons come on top.
+pub(super) fn nearest(quads: &[FxQuad]) -> &[FxQuad] {
+    &quads[quads.len().saturating_sub(MAX_FX_QUADS)..]
 }
 
 /// The smaller half-extent of a ring-ordered quad.

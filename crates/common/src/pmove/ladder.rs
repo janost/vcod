@@ -152,6 +152,9 @@ pub(super) fn check_ladder_move(
     if ps.effective_stance() == Stance::Prone || ps.since_jump_ms < LADDER_REGRAB_LOCK_MS {
         return None;
     }
+    if !world.traces_ladders(ps.rules.v15()) {
+        return None;
+    }
     let mut probe_mins = ps.mins();
     probe_mins.x += LADDER_PROBE_SHRINK;
     probe_mins.y += LADDER_PROBE_SHRINK;
