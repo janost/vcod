@@ -426,35 +426,45 @@ pub(super) enum Emit {
     Fx,
 }
 
+/// [`gather`]'s scratch, kept between frames.
+#[derive(Default)]
+pub(crate) struct GatherScratch {
+    /// Per batch, the ranges the last gather gave it.
+    pub(super) per_batch: Vec<Vec<IndexRange>>,
+    /// The batches that got any, ascending.
+    touched: Vec<u32>,
+}
+
 /// Copies the visible `ranges` out of `src` batch by batch into `out`, one
-/// `DrawRange` per batch that got anything. `per_batch` is scratch, kept
-/// between frames.
+/// `DrawRange` per batch that got anything.
 pub(crate) fn gather(
     src: &[u32],
     ranges: impl IntoIterator<Item = IndexRange>,
     batch_count: usize,
     out: &mut Vec<u32>,
-    per_batch: &mut Vec<Vec<IndexRange>>,
+    GatherScratch { per_batch, touched }: &mut GatherScratch,
 ) -> Vec<DrawRange> {
+    for batch in touched.drain(..) {
+        per_batch[batch as usize].clear();
+    }
     per_batch.resize_with(batch_count, Vec::new);
-    for b in per_batch.iter_mut() {
-        b.clear();
-    }
     for r in ranges {
-        per_batch[r.batch as usize].push(r);
-    }
-    out.clear();
-    let mut draws = Vec::new();
-    for (batch, rs) in per_batch.iter().enumerate() {
+        let rs = &mut per_batch[r.batch as usize];
         if rs.is_empty() {
-            continue;
+            touched.push(r.batch);
         }
+        rs.push(r);
+    }
+    touched.sort_unstable();
+    out.clear();
+    let mut draws = Vec::with_capacity(touched.len());
+    for &batch in &*touched {
         let first = out.len() as u32;
-        for r in rs {
+        for r in &per_batch[batch as usize] {
             out.extend_from_slice(&src[r.first as usize..(r.first + r.count) as usize]);
         }
         draws.push(DrawRange {
-            batch: batch as u32,
+            batch,
             first,
             count: out.len() as u32 - first,
         });

@@ -53,7 +53,7 @@ pub(super) struct WorldGpu {
     pub(super) stage_params_stride: u64,
     pub(super) vis: WorldVis,
     pub(super) gathered: Vec<u32>,
-    pub(super) gather_scratch: Vec<Vec<IndexRange>>,
+    pub(super) gather_scratch: GatherScratch,
     /// The ranges the world's part of `gathered` came from: while they hold,
     /// nothing is gathered, ordered or uploaded again.
     pub(super) gathered_from: Vec<IndexRange>,
@@ -1816,7 +1816,7 @@ impl Renderer {
             gathered_from: Vec::new(),
             gathered_key: None,
             world_gathered: 0,
-            gather_scratch: Vec::new(),
+            gather_scratch: GatherScratch::default(),
             locked: None,
             culled: None,
             soup_model,

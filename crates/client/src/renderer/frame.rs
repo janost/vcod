@@ -1533,7 +1533,7 @@ impl Renderer {
                         continue;
                     }
                     let mut at = d.first;
-                    for r in &world.gather_scratch[d.batch as usize] {
+                    for r in &world.gather_scratch.per_batch[d.batch as usize] {
                         let b = world.cookie_bounds.get(&r.first).copied();
                         world.cookie_runs.push((at..at + r.count, b));
                         at += r.count;
