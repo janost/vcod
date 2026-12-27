@@ -71,6 +71,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - An array key is a string or an int in range, `%` takes two ints: a float is
   an error, not a cast. A division by 0 leaves 0 below `developer 1`.
 - A float prints `%g`-style (`1e-05`, `1.23457e+06`), not Rust's format.
+- `==` and `!=` between a string and a number compare as text on the CoD1
+  games alone. On CoD2 and CoD4 the pair is an error that leaves undefined,
+  so below `developer 1` the branch runs either way (`EqPairs`,
+  cod11-gsc-language.md 9.1.4).
 - A `case` is not `==`: it matches a key of its own type exactly, so
   `switch ("1")` misses `case 1:`, and a float key or an int past
   -0x7e0000..0x7fffff (the lower bound is per game) is an error but on 1.5b.

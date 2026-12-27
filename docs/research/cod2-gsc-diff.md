@@ -563,6 +563,8 @@ refusal of both (VERIFIED,
   So `!=` is true on a NaN, where 1.1d's, 1.5b's and UO's is false
   (VERIFIED live, `probe_nan`; the same section, with `switch` on a
   float, fatal here at `developer 1`).
+- VERIFIED live: `==` and `!=` take no string beside a number and no
+  array at all (cod11-gsc-language.md 9.1.4).
 - VERIFIED, `Scr_EvalMultiply` (lnxded 0x807e290): `*` takes two numbers
   only, an int promoted to a float beside a float (0x807d7aa); a vector
   operand is `pair '(1, 0, -0)' and '200' has unmatching types 'vector'

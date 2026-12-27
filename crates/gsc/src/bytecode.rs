@@ -80,7 +80,6 @@ pub enum Op {
     MulVector,
     DivVector,
     Mod,
-    Neg,
     Not,
     /// Integer only; a non-integer operand is a `BadType` script error.
     BitAnd,
@@ -256,7 +255,6 @@ pub(crate) fn stack_effect(op: &Op) -> (i32, i32) {
         | Op::Wait
         | Op::Return => (1, 0),
         Op::LoadField(_)
-        | Op::Neg
         | Op::Not
         | Op::CastInt
         | Op::CastFloat

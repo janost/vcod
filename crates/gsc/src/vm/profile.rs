@@ -14,6 +14,19 @@ pub enum NumberEq {
     Stored,
 }
 
+/// Which pairs `==` and `!=` take beside two values of one type and an int beside a float, live
+/// (`probe_undef_ops` 117 to 167); any other raises `pair has unmatching types`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EqPairs {
+    /// A string beside a number or a vector compares as text; two functions are an error (the CoD1
+    /// games).
+    Text,
+    /// No more, and an array beside no value, itself included (CoD2).
+    OneType,
+    /// A number beside a vector stands for each component (CoD4).
+    Spread,
+}
+
 /// What a `switch` on a value other than an int or a string does
 /// (cod11-gsc-object-model.md 9.3.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +74,8 @@ pub struct VmProfile {
     /// How `==`, `!=` and `waittillmatch` round the difference of two numbers
     /// (live, `probe_eq_tol`).
     pub number_eq: NumberEq,
+    /// The pairs `==`, `!=` and `waittillmatch` take.
+    pub eq_pairs: EqPairs,
     /// `!=` holds when the difference of two numbers is NaN, as `!(a == b)`
     /// does; else it is an ordered `|a - b| >= 1e-6` (live, `probe_nan`).
     pub nan_ne: bool,
@@ -88,6 +103,7 @@ impl VmProfile {
         errors_return: false,
         loose_receivers: false,
         number_eq: NumberEq::Kept,
+        eq_pairs: EqPairs::Text,
         nan_ne: false,
         switch_other: SwitchOther::ErrorSkips,
         index_min: -0x7e_0000,
@@ -120,17 +136,19 @@ impl VmProfile {
         errors_return: false,
         loose_receivers: true,
         number_eq: NumberEq::Stored,
+        eq_pairs: EqPairs::OneType,
         nan_ne: true,
         switch_other: SwitchOther::ErrorNoMatch,
         index_min: -0x7e_0002,
     };
 
     /// CoD2's rules until a retail probe says otherwise (docs/research/cod4-gsc.md 4), but for the
-    /// frame-counted `wait` and the call-scoped `endon`.
+    /// frame-counted `wait`, the call-scoped `endon` and a vector's `==`.
     pub const COD4: VmProfile = VmProfile {
         dialect: Dialect::Cod4,
         frame_waits: true,
         endons_end_with_call: true,
+        eq_pairs: EqPairs::Spread,
         index_min: -0x7e_8000,
         ..VmProfile::COD2
     };

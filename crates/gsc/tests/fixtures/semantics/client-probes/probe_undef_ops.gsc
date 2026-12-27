@@ -38,15 +38,22 @@ run()
 	level.fn = ::callee;
 	level.arr = [];
 	level.arr[0] = 5;
+	level.brr = [];
+	level.brr[0] = 5;
+	level.vec = (1, 2, 3);
+	level.near = (1, 2, 3.0000003);
+	level.ones = (1, 1, 1);
+	level.loc = &"PROBE_A";
 	first = getCvarInt("probe_first");
 	last = getCvarInt("probe_last");
 	if (last < 1)
 	{
 		first = 1;
-		last = 116;
+		last = 167;
 	}
 	// CoD2 and CoD4 end on an error in the load's own frames.
 	wait 1;
+	level.ent = spawn("script_origin", (0, 0, 0));
 	for (n = first; n <= last; n++)
 	{
 		wait 0.1;
@@ -80,6 +87,12 @@ callee(a)
 	if (isDefined(a))
 		logPrint("PROBE argument " + a + "\n");
 	return 7;
+}
+
+matcher(event, v)
+{
+	level waittillmatch(event, v);
+	show("matched");
 }
 
 one(n)
@@ -560,6 +573,170 @@ one(n)
 	case 116:
 		v = (1, 2, 3);
 		show(v / (1, level.none, 2));
+		break;
+	case 117:
+		show(level.str == 2);
+		break;
+	case 118:
+		show(level.str != 2);
+		break;
+	case 119:
+		show(2 == level.str);
+		break;
+	case 120:
+		show(level.str == 3);
+		break;
+	case 121:
+		show(level.str != 3);
+		break;
+	case 122:
+		show(level.str == level.flt);
+		break;
+	case 123:
+		show(level.flt != level.str);
+		break;
+	case 124:
+		show(level.num == 1.0);
+		break;
+	case 125:
+		show(level.num != level.flt);
+		break;
+	case 126:
+		show(level.str == level.unset);
+		break;
+	case 127:
+		show(level.str != level.unset);
+		break;
+	case 128:
+		show(level.ent == 1);
+		break;
+	case 129:
+		show(level.ent != 1);
+		break;
+	case 130:
+		show(level.ent == level.str);
+		break;
+	case 131:
+		show(level.ent == level.unset);
+		break;
+	case 132:
+		show(level.loc == 1);
+		break;
+	case 133:
+		show(level.loc != 1);
+		break;
+	case 134:
+		show(level.loc == "PROBE_A");
+		break;
+	case 135:
+		show(level.loc != "PROBE_A");
+		break;
+	case 136:
+		show(level.loc == &"PROBE_A");
+		break;
+	case 137:
+		show(level.vec == level.word);
+		break;
+	case 138:
+		show(level.vec != level.word);
+		break;
+	case 139:
+		show(level.vec == 1);
+		break;
+	case 140:
+		show(level.vec == (1, 2, 3));
+		break;
+	case 141:
+		show(level.vec != (1, 2, 4));
+		break;
+	case 142:
+		show(level.arr == level.arr);
+		break;
+	case 143:
+		show(level.arr == level.brr);
+		break;
+	case 144:
+		show(level.arr != level.brr);
+		break;
+	case 145:
+		show(level.arr == 1);
+		break;
+	case 146:
+		show(level.arr != level.word);
+		break;
+	case 147:
+		show(level.fn == ::callee);
+		break;
+	case 148:
+		show(level.fn == 1);
+		break;
+	case 149:
+		show(level.unset == level.unset2);
+		break;
+	case 150:
+		show(level.unset != level.unset2);
+		break;
+	case 151:
+		show(level == level.ent);
+		break;
+	case 152:
+		show(level != 1);
+		break;
+	case 153:
+		if (level.str == 3)
+			show("then");
+		else
+			show("else");
+		break;
+	case 154:
+		if (level.str != 2)
+			show("then");
+		else
+			show("else");
+		break;
+	case 155:
+		level thread matcher("a", "1");
+		level notify("a", 1);
+		break;
+	case 156:
+		level thread matcher("b", 1);
+		level notify("b", "1");
+		break;
+	case 157:
+		level thread matcher("c", 1);
+		level notify("c", 1.0);
+		break;
+	case 158:
+		show(level.ones == 1);
+		break;
+	case 159:
+		show(1.0 == level.ones);
+		break;
+	case 160:
+		show(level.ones != 1);
+		break;
+	case 161:
+		show(level.vec == level.near);
+		break;
+	case 162:
+		show(level.vec != level.near);
+		break;
+	case 163:
+		arr = level.arr;
+		show(arr == level.arr);
+		break;
+	case 164:
+		level thread matcher("d", 2);
+		level notify("d");
+		break;
+	case 165:
+		show(level.vec == "" + level.vec);
+		break;
+	case 166:
+		show(level.vec != "" + level.vec);
+		break;
+	case 167:
+		show(level.arr == level.ent);
 		break;
 	}
 	logPrint("PROBE goes on\n");

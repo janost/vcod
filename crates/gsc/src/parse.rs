@@ -177,8 +177,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // `!`/`-` prefix, then a cast, both binding tighter than any binary
-    // operator and applying to the following unary in turn.
+    // A `!` or a cast, binding tighter than any binary operator and applying to the following unary
+    // in turn, or a signed number.
     fn unary(&mut self) -> Result<Expr, CompileError> {
         self.enter()?;
         let e = self.unary_at()?;
@@ -189,9 +189,16 @@ impl<'a> Parser<'a> {
     fn unary_at(&mut self) -> Result<Expr, CompileError> {
         let at = self.pos();
         let kind = if self.eat(&Tok::Not) {
-            ExprKind::Un(UnOp::Not, Box::new(self.unary()?))
+            ExprKind::Not(Box::new(self.unary()?))
         } else if self.eat(&Tok::Minus) {
-            ExprKind::Un(UnOp::Neg, Box::new(self.unary()?))
+            // Retail has no unary minus, only a number's sign (cod11-gsc-language.md 9.1.3).
+            let number = match self.peek() {
+                Tok::Int(n) => ExprKind::Int(n.wrapping_neg()),
+                Tok::Float(f) => ExprKind::Float(-f),
+                _ => return Err(self.err("expected a number after '-'")),
+            };
+            self.bump();
+            number
         } else if let Some(cast) = self.try_cast() {
             ExprKind::Cast(cast, Box::new(self.unary()?))
         } else {

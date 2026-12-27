@@ -215,9 +215,7 @@ impl Flow {
                 self.expr(b, set)?;
                 self.expr(c, set)?;
             }
-            ExprKind::Field(o, _) | ExprKind::Un(_, o) | ExprKind::Cast(_, o) => {
-                self.expr(o, set)?
-            }
+            ExprKind::Field(o, _) | ExprKind::Not(o) | ExprKind::Cast(_, o) => self.expr(o, set)?,
             ExprKind::Index(o, i) | ExprKind::Bin(_, o, i) => {
                 self.expr(o, set)?;
                 self.expr(i, set)?;
