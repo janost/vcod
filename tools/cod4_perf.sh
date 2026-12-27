@@ -14,7 +14,8 @@
 # A CoD2 free spectator, and a CoD1 or UO one at the map's spectator
 # spot, stand still.
 # It runs at com_maxfps 0 and r_swapInterval 0, so a frame's time is its
-# own. Env:
+# own. Both run in <outdir>/sandbox (lib.sh's own_install), so a run starts on
+# vcod's defaults and leaves the install and its settings as they are. Env:
 #   GAME       cod4 (default), cod2, cod1 (COD_DIR's main/) or uo
 #              (COD_DIR's uo/ over main/)
 #   COD4_DIR   the 1.7 install (required for cod4)
@@ -26,9 +27,8 @@
 #   BOTS       bots on the server (default 12)
 #   PORT       server port (default 28970)
 #   SIZE       the client's window WxH (`vcod --window`, which leaves the
-#              saved r_mode alone; default 1280x800), the nested display
-#              64 larger each way for the title bar. With SESSION=1 and no
-#              SIZE the window takes the game's saved video mode.
+#              r_mode alone; default 1280x800), the nested display 64
+#              larger each way for the title bar
 #   SKIP_SECS  seconds after the join left out of the summary (default 10)
 #   SERVER_ARGS extra vcod-server arguments, word split (e.g. `--set
 #              sv_cheats=1`, so `--exec-in-game "setviewpos x y z yaw
@@ -65,12 +65,12 @@
 #              distortion0, fxdraw0, specular0, normalmap0, fog0, glow0,
 #              dof0, film0, base2 (PASSES="base fog0 ..." picks some).
 #              Each starts from the defaults (r_aaSamples 1), sets its
-#              dvar, settles, measures, sets it back; the vcod_mp.cfg
-#              files under the install are restored at the end. Prints
+#              dvar, settles, measures, sets it back. Prints
 #              `cod4_perf.py --sweep`'s table.
 # Writes server.log, client.log, kwin.log (nested only) and profile.txt
-# under <outdir>. Kills only the processes it started. Exits 1 without a
-# summary when the client never joins, or it or the server ends early.
+# under <outdir>. What it started ends with it, killed or not. Exits 1
+# without a summary when the client never joins, or it or the server ends
+# early.
 set -uo pipefail
 # LVP_ICD, as gate.sh and cod1_soak.sh take it: lavapipe's ICD json.
 [[ -n ${LVP_ICD:-} ]] && export VK_DRIVER_FILES=$LVP_ICD WGPU_BACKEND=${WGPU_BACKEND:-vulkan}
@@ -78,8 +78,10 @@ SESSION=${SESSION:-0}
 . "$(dirname "$0")/lib.sh"
 if [[ $SESSION != 1 && ${PERF_INNER:-} != 1 ]]; then
 	need unshare dbus-run-session kwin_wayland python3
-	PERF_INNER=1 exec unshare -rn dbus-run-session -- "$0" "$@"
+	PERF_INNER=1 in_ns bash "$0" "$@"
 fi
+need setpriv python3
+trap 'exit 143' TERM INT
 OUT=$(realpath -m "$1") MAP=$2 SECS=${3:-10}
 shift 3 2> /dev/null || shift $#
 SWEEP=${SWEEP:-0}
@@ -107,35 +109,31 @@ if [[ $SWEEP == 1 ]]; then
 	GAMETYPE=${GAMETYPE:-war} BOTS=${BOTS:-0}
 	SERVER_ARGS="--set sv_cheats=1 ${SERVER_ARGS:-}"
 fi
-WINDOW=()
-[[ $SESSION == 1 && -z ${SIZE:-} ]] || WINDOW=(--window "${SIZE:=1280x800}")
+SIZE=${SIZE:-1280x800}
 GAMETYPE=${GAMETYPE:-dm} BOTS=${BOTS:-12} PORT=${PORT:-28970}
 mkdir -p "$OUT"
 [[ $SESSION == 1 ]] || ip link set lo up
-"$BIN/vcod-server" "${GARGS[@]}" --game-dir "$DIR" --port "$PORT" \
+own_install "$DIR" "$OUT/sandbox"
+DIR=$OUT/sandbox
+rm -f "$OUT/profile.txt"
+# pdeathsig: with SESSION=1 no namespace ends them with this script
+setpriv --pdeathsig KILL "$BIN/vcod-server" "${GARGS[@]}" --game-dir "$DIR" --port "$PORT" \
 	--gametype "$GAMETYPE" --max-clients $((BOTS + 2)) --bots "$BOTS" ${SERVER_ARGS:-} "$MAP" \
 	> "$OUT/server.log" 2>&1 &
 spid=$!
 for _ in $(seq 1200); do
-	grep -q " on udp/" "$OUT/server.log" 2> /dev/null && break
+	grep -q " on udp/" "$OUT/server.log" && break
+	kill -0 "$spid" 2> /dev/null || break
 	sleep 0.1
 done
 sleep 2
-kp=
-if [[ $SESSION != 1 ]]; then
-	S=wayland-vcodperf-$$
-	export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-	unset DISPLAY WAYLAND_DISPLAY
-	# room round the window for kwin's title bar, so it opens at SIZE
-	kwin_wayland --virtual --socket "$S" --width $((${SIZE%x*} + 64)) --height $((${SIZE#*x} + 64)) \
-		> "$OUT/kwin.log" 2>&1 &
-	kp=$!
-	for _ in $(seq 200); do
-		[[ -S $XDG_RUNTIME_DIR/$S ]] && break
-		sleep 0.1
-	done
-	export WAYLAND_DISPLAY=$S
+if ! kill -0 "$spid" 2> /dev/null || ! grep -q " on udp/" "$OUT/server.log"; then
+	tail -n 20 "$OUT/server.log" >&2
+	echo "cod4_perf: the server did not come up" >&2
+	exit 1
 fi
+# room round the window for kwin's title bar, so it opens at SIZE
+[[ $SESSION == 1 ]] || nested_kwin $((${SIZE%x*} + 64)) $((${SIZE#*x} + 64)) "$OUT/kwin.log"
 JOIN=(--team spectator)
 [[ -n ${MG:-} ]] && JOIN=(--team "${TEAM:-axis}" --class "assault_mp,0")
 for a in "$@"; do [[ $a == --team ]] && JOIN=(); done
@@ -175,7 +173,7 @@ if [[ $SWEEP == 1 ]]; then
 	VIEW=${VIEW:-}
 	[[ -z $VIEW && $MAP == mp_crossfire ]] && VIEW="5232 -888 180 225 0"
 	SETTLE=${SETTLE:-3}
-	# the defaults every pass starts from, whatever the config holds
+	# what every pass starts from
 	SWEEP_ARGS+=(--exec-in-game "set r_aaSamples 1")
 	for v in r_vc_depthprepass sm_enable r_zFeather r_distortion fx_draw r_specular \
 		r_vc_normalMaps r_fog r_glow r_glow_allowed r_dof_enable r_vc_film; do
@@ -198,19 +196,10 @@ if [[ $SWEEP == 1 ]]; then
 		total=$((total + SETTLE + SECS + 2))
 	done
 	SWEEP_ARGS+=(--exec-after "1 quit")
-	# every vcod_mp.cfg the sweep's sets would rewrite, put back at exit
-	CFGS=()
-	while IFS= read -r -d '' f; do CFGS+=("$f"); done < <(find "$DIR" -maxdepth 5 -name vcod_mp.cfg -print0 2> /dev/null)
-	mkdir -p "$OUT/cfg"
-	for i in "${!CFGS[@]}"; do cp -p "${CFGS[$i]}" "$OUT/cfg/$i.cfg"; done
-	restore() {
-		for i in "${!CFGS[@]}"; do cp -p "$OUT/cfg/$i.cfg" "${CFGS[$i]}"; done
-	}
-	trap restore EXIT
 fi
 [[ -n ${TURN:-} ]] && export VCOD_PERF_TURN=$TURN
 VCOD_FRAME_PROFILE="$OUT/profile.txt" \
-	"$BIN/vcod" "${GARGS[@]}" --game-dir "$DIR" --no-audio "${WINDOW[@]}" \
+	setpriv --pdeathsig KILL "$BIN/vcod" "${GARGS[@]}" --game-dir "$DIR" --no-audio --window "$SIZE" \
 	--connect "127.0.0.1:$PORT" "${JOIN[@]}" \
 	--exec-in-game "set com_maxfps 0" --exec-in-game "set r_swapInterval 0" \
 	"${SWEEP_ARGS[@]}" "$@" \
@@ -236,7 +225,7 @@ elif [[ $SWEEP == 1 ]]; then
 	done
 	kill -0 "$cp" 2> /dev/null && fail="the sweep did not end, see $OUT/client.log"
 else
-	sleep "$SECS"
+	sleep "$SECS" & wait $!
 	kill -0 "$cp" 2> /dev/null || fail="the client ended during the run, see $OUT/client.log"
 fi
 kill -0 "$spid" 2> /dev/null || fail="the server died, see $OUT/server.log"
@@ -247,8 +236,8 @@ wait "$cp" 2> /dev/null
 status=$?
 # a sweep's client quits by itself
 [[ $SWEEP == 1 && $status != 0 ]] && fail=${fail:-"the client exited $status, see $OUT/client.log"}
-kill $kp "$spid" 2> /dev/null
-wait $kp "$spid" 2> /dev/null
+kill "$spid" 2> /dev/null
+wait "$spid" 2> /dev/null
 [[ -z $fail ]] || { echo "cod4_perf: $fail" >&2; exit 1; }
 if [[ $SWEEP == 1 ]]; then
 	python3 -I "$HERE/cod4_perf.py" --sweep "$OUT/profile.txt" | tee "$OUT/sweep.tsv"

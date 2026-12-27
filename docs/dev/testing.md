@@ -376,6 +376,10 @@ heap profile per level (cod4-client-perf.md 23).
   spectating client under it, in every game (`GAME=`), and prints the summary.
   Its header lists the knobs: a real GPU (`SESSION=1`), a sweep of settings
   (`SWEEP=1`), a mounted gun's fight (`MG=`).
+- A script that starts the client gives it `<outdir>/sandbox`, a folder of
+  links to the install with its own settings (`own_install` in
+  `tools/lib.sh`): the install and your settings stay as they are, and a run
+  starts on the defaults.
 - `tools/cod4_perf_kit.sh` takes it to another Linux box with a real card.
 - An A/B on one card alternates the two builds one round of scenarios at a
   time (`BIN=` each side's binaries): run to run, the medians spread wider than

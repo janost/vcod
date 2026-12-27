@@ -16,6 +16,46 @@ need_built() {
 	[[ -x $1 ]] || { echo "${0##*/}: $1 missing; build it with: $2" >&2; exit 2; }
 }
 
+# in_ns <command...>: becomes the command, as the init of its own user, net,
+# mount and pid namespace. When it ends, or the PID a caller captured is
+# killed, every process of the run goes with it; TERM and INT reach its trap.
+in_ns() {
+	exec unshare -rn --pid --fork --kill-child --mount-proc --forward-signals "$@"
+}
+
+# nested_kwin <width> <height> <log>: inside in_ns, a virtual KWin that the
+# programs started from here on draw into. Its sockets are in a runtime folder
+# only this run sees: two runs do not meet, and a killed one leaves none.
+nested_kwin() {
+	mount -t tmpfs tmpfs /run/user && mkdir -m 700 /run/user/vcod || exit 1
+	export XDG_RUNTIME_DIR=/run/user/vcod
+	unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+	# KWin saves its outputs in the config folder
+	XDG_CONFIG_HOME=$XDG_RUNTIME_DIR dbus-run-session -- kwin_wayland --virtual --socket wayland-0 --width "$1" --height "$2" > "$3" 2>&1 &
+	for _ in $(seq 200); do
+		[[ -S $XDG_RUNTIME_DIR/wayland-0 ]] && break
+		sleep 0.1
+	done
+	export WAYLAND_DISPLAY=wayland-0
+}
+
+# own_install <install> <dir>: <dir> made new as a game folder that holds only
+# links to <install>'s data files, so whatever vcod saves (settings, stats,
+# logs, shots) lands in <dir> and it starts on its defaults. vcod's files
+# in the user's config folder go to <dir>/config.
+own_install() {
+	local src dst=${2:?} f
+	src=$(realpath "$1") || exit 2
+	rm -rf "$dst"
+	mkdir -p "$dst/config" || exit 1
+	while IFS= read -r -d '' f; do
+		mkdir -p "$dst/$(dirname "$f")"
+		ln -s "$(readlink -f "$src/$f")" "$dst/$f"
+	done < <(find -L "$src" -type f \( -iname '*.pk3' -o -iname '*.iwd' -o -iname '*.ff' \
+		-o -iname '*.bik' -o -iname '*.exe' -o -iname '*.dll' -o -iname localization.txt \) -printf '%P\0')
+	export XDG_CONFIG_HOME=$dst/config
+}
+
 # offlan_inner: refuse to run an off-LAN script's inner half outside the
 # unshare its outer half starts.
 offlan_inner() {
