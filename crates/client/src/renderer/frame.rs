@@ -1340,24 +1340,6 @@ impl Renderer {
         self.queue
             .write_buffer(&self.camera_buf, 0, bytemuck::cast_slice(&camera));
         frame_write!(self, "upload camera", CAMERA_BYTES);
-        // CoD4's water height maps at the view's time (cod4-world.md 9.8),
-        // held under `r_drawWater` 0 (cod4-front-end.md 9)
-        if self.cod4_options.water {
-            self.water_time = frame.time as f32;
-        }
-        if let Some(c2) = self.world.as_mut().and_then(|w| w.cod2.as_mut()) {
-            for w in &mut c2.cod4_waters {
-                w.update(&self.queue, &self.tables.images, self.water_time);
-            }
-        }
-        // CoD2's water height maps at the view's time (cod2-materials.md 9.12)
-        if let Some(w) = self
-            .world
-            .as_mut()
-            .and_then(|w| w.cod2.as_mut()?.water.as_mut())
-        {
-            w.update(&self.queue, frame.time as f32);
-        }
         let ssao_on = self.ssao.strength() > 0.0 && self.world.is_some();
         if ssao_on {
             self.ssao.prepare(
@@ -1769,6 +1751,20 @@ impl Renderer {
                 .any(|&(si, _)| visible.as_ref().is_none_or(|(v, _)| v.soups[si]) && shown(si));
             let boxes: Vec<_> = world.sky_soups.iter().map(|&(_, b)| b).collect();
             self.sky_drawn = vcod_common::sun::sky_drawn(walked, far, frame.eye, frame.fwd, &boxes);
+            // held under `r_drawWater` 0 (cod4-front-end.md 9)
+            if self.cod4_options.water {
+                self.water_time = frame.time as f32;
+            }
+            if let Some(c2) = &mut world.cod2 {
+                let moved = world.moved_draws.iter().flat_map(|(draws, _)| draws);
+                let draws = world.draws.iter().chain(moved);
+                c2.update_waters(
+                    &self.queue,
+                    &self.tables.images,
+                    |batch| draws.clone().any(|d| d.batch == *batch),
+                    (frame.time as f32, self.water_time),
+                );
+            }
             world.locked = None;
             world.culled = None;
             match frame.cull {

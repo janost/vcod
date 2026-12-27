@@ -1693,8 +1693,9 @@ impl Renderer {
             .collect();
         laps.lap("sort and shadows");
         let cod2_world = lit.zip(cod2_tangents.as_deref()).map(|(b, t)| {
-            let (world, shared) = b.finish_keeping(t);
+            let (mut world, shared) = b.finish_keeping(t);
             self.cod2_lit = shared;
+            world.place_waters(&stage_batches, &stages_of_batch);
             world
         });
         for sb in &stage_batches {
