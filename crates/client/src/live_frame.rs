@@ -448,7 +448,7 @@ struct LiveCx<'a> {
     hud: &'a mut Option<hud::Hud>,
     foreign_events: &'a mut HashSet<i32>,
     build_ms: &'a mut f32,
-    viewmodel: &'a mut Arc<[model::Model]>,
+    viewmodel: &'a mut viewmodel::ViewModels,
     look_zoom: &'a mut (f32, bool),
     fx_ms: &'a mut f32,
     quick_chat: &'a crate::quick_chat::QuickChat,

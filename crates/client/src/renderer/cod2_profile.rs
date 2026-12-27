@@ -228,7 +228,8 @@ pub fn cod2_load_profile() {
             let sounds = ms(t);
             let t = std::time::Instant::now();
             let kar98k = &weapons.named("kar98k_mp").unwrap().def;
-            let rig = crate::cod2_viewmodel::load_rig(&fs, kar98k, None).unwrap();
+            let rig = crate::cod2_viewmodel::load_rig(&mut Default::default(), &fs, kar98k, None)
+                .unwrap();
             r.set_viewmodel(&fs, &rig.models);
             let gun = ms(t);
             eprintln!(

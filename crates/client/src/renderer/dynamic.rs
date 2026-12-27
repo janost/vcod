@@ -1246,7 +1246,7 @@ impl Renderer {
     }
 
     /// Slice order is draw order (hands, then the gun). Replaces anything set before.
-    pub fn set_viewmodel(&mut self, fs: &Pk3Fs, models: &[model::Model]) {
+    pub fn set_viewmodel(&mut self, fs: &Pk3Fs, models: &[Arc<model::Model>]) {
         let before = self.vm_pass.cache.len();
         self.prefetch_skins(fs, models.iter().flat_map(|m| m.materials()));
         let uploaded: Vec<_> = models.iter().filter_map(|m| self.vm_upload(m)).collect();
@@ -1327,7 +1327,7 @@ impl Renderer {
     /// Uploads viewmodel parts into the cache and their skin images into
     /// this map's without drawing them, so a later `set_viewmodel` of the
     /// same parts uploads nothing.
-    pub fn preload_viewmodel(&mut self, fs: &Pk3Fs, models: &[model::Model]) {
+    pub fn preload_viewmodel(&mut self, fs: &Pk3Fs, models: &[Arc<model::Model>]) {
         let skins: Vec<String> = drawn_skins(models.iter().map(|m| (m.surfaces(), m.materials())))
             .into_iter()
             .filter(|s| !self.vm_pass.skin_images.contains_key(s))

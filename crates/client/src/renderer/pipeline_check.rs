@@ -1251,7 +1251,7 @@ fn cod2_renderer_builds_and_draws_without_validation_errors() {
     let eye = body - Vec3::X * 100.0 + Vec3::Z * 60.0;
 
     let kar98k = &weapons.named("kar98k_mp").unwrap().def;
-    let rig = crate::cod2_viewmodel::load_rig(&fs, kar98k, None).unwrap();
+    let rig = crate::cod2_viewmodel::load_rig(&mut Default::default(), &fs, kar98k, None).unwrap();
     r.set_viewmodel(&fs, &rig.models);
     let feathered = r
         .shader_lib
