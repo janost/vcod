@@ -1588,10 +1588,10 @@ each entity (`CG_CalcEntityLerpPositions` runs before
 `CG_PredictPlayerState` in `CG_DrawActiveFrame`, Mac 0x1d4a50; VERIFIED,
 the call order). It passes over the own `clientNum` and unpacks `solid`
 through `body_of_solid`; the predictor clips them as movetrace bodies
-beside the world. `place_brush_models` links the submodels the frame's
-`snap` names, each at `Frame::entity_place`, and unlinks every other one,
-before each prediction and each demo frame, so the crosshair's trace meets
-the same ones.
+beside the world. `place_brush_models` links the submodels the newest
+snapshot names, each where it is at that snapshot's time (20.1), and unlinks
+every other one, before each prediction and each demo frame, so the
+crosshair's trace meets the same ones.
 
 ### 20.1 Riding a mover
 
@@ -1620,8 +1620,10 @@ snapshots, the snapshot's `commandTime` 60 ms behind it:
 | all four | the snapshot's time | 0 | 0 | 0 |
 
 That retail's client jitters alike on a lift is INFERRED, from the same
-rule. A slab that slides and turns level carries its rider to 0.01 units.
-VERIFIED (`a_mover_carries_its_rider`).
+rule. vcod differs on purpose: its client clips a mover at the snapshot's
+time, as 1.1's does (cod11-movers.md 14.1), so the rider does not jitter. A
+slab that slides and turns level carries its rider to 0.01 units, as one that
+rises or sinks does. VERIFIED (`a_mover_carries_its_rider`).
 
 ### 20.2 Measured against another player
 

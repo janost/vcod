@@ -1491,12 +1491,11 @@ impl Cod2Session {
         self.input.sync(&s.ps.raw);
     }
 
-    /// The collision's brush models as the frame's snapshot has them, for the prediction and the
+    /// The collision's brush models as the newest snapshot has them, for the prediction and the
     /// crosshair's trace.
     fn place_brush_models(&self) {
         if let Some((_, world)) = &self.world {
-            let frame = self.render_time().and_then(|t| self.view.frame(t));
-            super::cod2_predict::place_brush_models(frame.as_ref(), world);
+            super::cod2_predict::place_brush_models(self.view.snap.as_ref(), world);
         }
     }
 
@@ -1510,9 +1509,9 @@ impl Cod2Session {
         self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let scale = self.move_scale(weapon);
         let now = self.real_ms();
+        self.place_brush_models();
         // `cg.nextSnap`'s solid entities where this frame draws them
         // (`CG_CalcEntityLerpPositions` runs before `CG_PredictPlayerState`).
-        self.place_brush_models();
         let frame = self.render_time().and_then(|t| self.view.frame(t));
         let bodies = match &frame {
             Some(f) if self.predict_bodies => {

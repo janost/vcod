@@ -84,8 +84,8 @@ rects placed by their screen alignment
   rate, retail's error decay, first-person bob and lean, mantles, and
   other players' bodies clipped a unit inside the server's box as the
   cgame does. A brush model is solid only while the snapshot names it,
-  where the frame draws it, and a moving one carries the player on it.
-  Item pickups are left out of the prediction
+  where it is at the snapshot's time, and a moving one carries the player
+  on it. Item pickups are left out of the prediction
   ([cod2-movement.md](../research/cod2-movement.md) 18, 20,
   [cod2-hud.md](../research/cod2-hud.md) 18.1).
 - `VCOD_NETSIM` simulates a bad link; F3 adds lerp and prediction lines.
@@ -397,6 +397,10 @@ a GPU, and sound and voice chat have not been compared by ear.
 
 - Bots (above). Retail has none.
 - The browser asks `master.cod.pm` for its Internet list.
+- A rider on a lift does not jitter. Retail's client clips the lift where
+  the frame draws it and starts the player where the snapshot has him; vcod
+  takes both at the snapshot's time, as CoD1's client does
+  ([cod2-movement.md](../research/cod2-movement.md) 20.1).
 - `VCOD_NETSIM`, the F3 net and prediction lines, and the headless
   `--net-probe` and `--probe-demo` clients.
 - `vc_widescreen 1` (default): Hor+ past 4:3, as on CoD1. `cg_fov` is a
