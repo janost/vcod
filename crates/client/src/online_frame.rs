@@ -726,6 +726,8 @@ impl App {
                     self.shell.execute("set cl_run 1");
                 }
                 input.cl_run = play::input::ClRun(self.shell.cvar_f32("cl_run") as i32);
+                input.go_stand.jump_time = self.shell.cvar_f32("cl_goStandJumpTime") as i32;
+                input.go_stand.now = realtime;
                 input.talking = play::input::talking(
                     self.console.open,
                     self.ui.active(),
