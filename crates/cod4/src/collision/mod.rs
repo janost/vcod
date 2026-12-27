@@ -261,6 +261,18 @@ impl ClipMap {
         mask: u32,
         tr: &mut ClipTrace,
     ) -> Option<usize> {
+        self.static_models_until(start, end, mask, 0.0, tr)
+    }
+
+    /// [`Self::trace_static_models`], over at the first contact at or under the fraction `stop`.
+    pub fn static_models_until(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        mask: u32,
+        stop: f32,
+        tr: &mut ClipTrace,
+    ) -> Option<usize> {
         let mut hit = None;
         let mut near = Vec::new();
         self.static_tree
@@ -279,7 +291,7 @@ impl ClipMap {
                 (axis[0] * d.x + axis[1] * d.y + axis[2] * d.z).as_vec3()
             };
             let trees = &self.static_tris[i];
-            if trace_surfs(&sm.surfs, trees, local(start), local(end), mask, tr) {
+            if trace_surfs(&sm.surfs, trees, local(start), local(end), mask, stop, tr) {
                 // Each dot kept on the stack and stored, then `Vec3NormalizeTo`'s rounding
                 // (cod4-collision.md 4).
                 let n = tr.normal.as_dvec3();
@@ -290,6 +302,9 @@ impl ClipMap {
                 );
                 tr.normal = vcod_common::x87::normalize_to(world);
                 hit = Some(i);
+                if tr.fraction <= stop {
+                    break;
+                }
             }
         }
         hit
@@ -524,16 +539,18 @@ pub fn trace_line(
     mask: u32,
     tr: &mut ClipTrace,
 ) -> bool {
-    trace_surfs(surfs, &[], start, end, mask, tr)
+    trace_surfs(surfs, &[], start, end, mask, 0.0, tr)
 }
 
-/// [`trace_line`] with `trees` ([`tri_trees`]) over the surfaces' triangles, none of them flat.
+/// [`trace_line`] with `trees` ([`tri_trees`]) over the surfaces' triangles, none of them flat,
+/// over at the first contact at or under the fraction `stop`.
 fn trace_surfs(
     surfs: &[XModelCollSurf],
     trees: &[Option<BoxTree>],
     start: Vec3,
     end: Vec3,
     mask: u32,
+    stop: f32,
     tr: &mut ClipTrace,
 ) -> bool {
     let mut met = false;
@@ -544,28 +561,31 @@ fn trace_surfs(
             continue;
         }
         let mut clip = |tri: &[f32; 12]| {
-            let Some(fraction) = tri_crossing(tri, start, end, tr.fraction) else {
-                return;
-            };
-            *tr = ClipTrace {
-                fraction,
-                normal: Vec3::new(tri[0], tri[1], tri[2]),
-                surface_flags: s.surface_flags as u32,
-                contents: s.contents as u32,
-                material: None,
-                allsolid: false,
-                startsolid: false,
-                ..*tr
-            };
-            met = true;
+            if let Some(fraction) = tri_crossing(tri, start, end, tr.fraction) {
+                *tr = ClipTrace {
+                    fraction,
+                    normal: Vec3::new(tri[0], tri[1], tri[2]),
+                    surface_flags: s.surface_flags as u32,
+                    contents: s.contents as u32,
+                    material: None,
+                    allsolid: false,
+                    startsolid: false,
+                    ..*tr
+                };
+                met = true;
+            }
+            met && tr.fraction <= stop
         };
-        match trees.get(i) {
+        let over = match trees.get(i) {
             // To the segment's end: a hit is pulled back from the plane it crosses past `tr`.
             Some(Some(t)) => {
                 t.candidates(start, end, 1.0, &mut near);
-                near.iter().for_each(|&k| clip(&s.tris[k as usize]));
+                near.iter().any(|&k| clip(&s.tris[k as usize]))
             }
-            _ => s.tris.iter().for_each(clip),
+            _ => s.tris.iter().any(clip),
+        };
+        if over {
+            break;
         }
     }
     met
@@ -1267,7 +1287,7 @@ mod tests {
             };
             let (mut flat, mut tree) = (fresh, fresh);
             hits += u32::from(trace_line(&surfs, start, end, 1, &mut flat));
-            trace_surfs(&surfs, &trees, start, end, 1, &mut tree);
+            trace_surfs(&surfs, &trees, start, end, 1, 0.0, &mut tree);
             assert_eq!(flat, tree, "{start} {end}");
         }
         assert!(hits > 300, "{hits} hits");

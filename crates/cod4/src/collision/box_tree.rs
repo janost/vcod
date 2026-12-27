@@ -2,18 +2,31 @@
 //! big surface only the triangles, that its segment can reach. The walk it
 //! feeds still visits them in index order, so the result is the flat walk's.
 
-use glam::Vec3;
-
-use super::box_misses;
+use glam::{Vec3, Vec3A};
 
 /// Boxes a leaf holds at most.
 const LEAF: usize = 8;
 
+/// A box grown by more than [`Segment::misses`] rounds.
+#[derive(Clone, Copy, Debug)]
+struct Padded {
+    lo: Vec3A,
+    hi: Vec3A,
+}
+
+impl Padded {
+    fn new(lo: Vec3, hi: Vec3) -> Padded {
+        Padded {
+            lo: (lo - 0.05).into(),
+            hi: (hi + 0.05).into(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Node {
-    lo: Vec3,
-    hi: Vec3,
-    /// A leaf's run in `order`, or an inner node's right child (its left
+    bounds: Padded,
+    /// A leaf's run in `items`, or an inner node's right child (its left
     /// child is the next node) with `count` 0.
     first: u32,
     count: u32,
@@ -22,7 +35,32 @@ struct Node {
 #[derive(Clone, Debug, Default)]
 pub(super) struct BoxTree {
     nodes: Vec<Node>,
-    order: Vec<u32>,
+    items: Vec<(u32, Padded)>,
+}
+
+/// A segment up to `fraction`, [`super::box_misses`]' divisions done once.
+struct Segment {
+    start: Vec3A,
+    inverse: Vec3A,
+    fraction: f32,
+}
+
+impl Segment {
+    fn new(start: Vec3, end: Vec3, fraction: f32) -> Segment {
+        // Finite where the segment runs along no axis: infinity times 0 is no number.
+        let inverse = |d: f32| if d == 0.0 { 1e30 } else { d.recip() };
+        Segment {
+            start: start.into(),
+            inverse: Vec3A::from_array((end - start).to_array().map(inverse)),
+            fraction,
+        }
+    }
+
+    fn misses(&self, b: &Padded) -> bool {
+        let p = (b.lo - self.start) * self.inverse;
+        let q = (b.hi - self.start) * self.inverse;
+        p.max(q).min_element().min(self.fraction) < p.min(q).max_element().max(0.0)
+    }
 }
 
 impl BoxTree {
@@ -34,7 +72,9 @@ impl BoxTree {
         }
         BoxTree {
             nodes,
-            order: boxes.iter().map(|b| b.0).collect(),
+            items: (boxes.iter())
+                .map(|&(i, lo, hi)| (i, Padded::new(lo, hi)))
+                .collect(),
         }
     }
 
@@ -46,8 +86,7 @@ impl BoxTree {
         );
         let at = nodes.len();
         nodes.push(Node {
-            lo,
-            hi,
+            bounds: Padded::new(lo, hi),
             first: from as u32,
             count: run.len() as u32,
         });
@@ -77,28 +116,30 @@ impl BoxTree {
     pub(super) fn candidates(&self, start: Vec3, end: Vec3, fraction: f32, out: &mut Vec<u32>) {
         out.clear();
         if !self.nodes.is_empty() {
-            self.reach(0, start, end, fraction, out);
+            self.reach(0, &Segment::new(start, end, fraction), out);
         }
         out.sort_unstable();
     }
 
-    fn reach(&self, n: usize, start: Vec3, end: Vec3, fraction: f32, out: &mut Vec<u32>) {
+    fn reach(&self, n: usize, seg: &Segment, out: &mut Vec<u32>) {
         let node = &self.nodes[n];
-        if box_misses(start, end, node.lo, node.hi, fraction) {
+        if seg.misses(&node.bounds) {
             return;
         }
         if node.count > 0 {
             let run = node.first as usize..(node.first + node.count) as usize;
-            out.extend_from_slice(&self.order[run]);
+            let met = self.items[run].iter().filter(|(_, b)| !seg.misses(b));
+            out.extend(met.map(|(i, _)| i));
         } else {
-            self.reach(n + 1, start, end, fraction, out);
-            self.reach(node.first as usize, start, end, fraction, out);
+            self.reach(n + 1, seg, out);
+            self.reach(node.first as usize, seg, out);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::box_misses;
     use super::*;
 
     #[test]
@@ -118,7 +159,9 @@ mod tests {
         let mut out = Vec::new();
         for _ in 0..2000 {
             let a = Vec3::new(r(4000.0), r(4000.0), r(500.0));
-            let b = a + Vec3::new(r(2000.0) - 1000.0, r(2000.0) - 1000.0, r(200.0) - 100.0);
+            let mut b = a + Vec3::new(r(2000.0) - 1000.0, r(2000.0) - 1000.0, r(200.0) - 100.0);
+            // Some along an axis.
+            b.y = if r(4.0) < 1.0 { a.y } else { b.y };
             let f = r(1.0);
             tree.candidates(a, b, f, &mut out);
             assert!(out.is_sorted());

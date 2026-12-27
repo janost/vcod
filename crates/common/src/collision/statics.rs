@@ -160,7 +160,7 @@ impl CollisionWorld {
                 fraction: trace.fraction,
                 ..ClipTrace::clear()
             };
-            if clip.trace_static_models(sw.start, sw.end, sw.mask, &mut t) {
+            if clip.trace_static_models(sw.start, sw.end, sw.mask, sw.stop, &mut t) {
                 trace.take_clip(&t);
             }
         }

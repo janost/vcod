@@ -110,11 +110,13 @@ pub trait WorldClip: Send + Sync {
     fn shot_mask(&self) -> u32;
     /// The static models' part of a locational trace, for a clip that holds them: cuts `tr`, where
     /// the world stopped it, to the nearest one the segment meets under `mask`, and says if it did.
+    /// Over once `tr` is down to the fraction `stop`.
     fn trace_static_models(
         &self,
         _start: Vec3,
         _end: Vec3,
         _mask: u32,
+        _stop: f32,
         _tr: &mut ClipTrace,
     ) -> bool {
         false

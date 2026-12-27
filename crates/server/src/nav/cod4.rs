@@ -217,9 +217,10 @@ impl vcod_common::collision::WorldClip for BrushedClip {
         start: Vec3,
         end: Vec3,
         mask: u32,
+        stop: f32,
         tr: &mut vcod_common::clipmap::ClipTrace,
     ) -> bool {
-        (self.clip.trace_static_models(start, end, mask, tr)).is_some()
+        (self.clip.static_models_until(start, end, mask, stop, tr)).is_some()
     }
 
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {

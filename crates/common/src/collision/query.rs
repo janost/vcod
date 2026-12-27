@@ -297,20 +297,23 @@ impl CollisionWorld {
 
     /// Whether [`Self::shot_trace`] reaches `end`: any contact answers, not the nearest.
     pub fn line_clear(&self, start: Vec3, end: Vec3) -> bool {
-        // CoD2's and CoD4's clip knows only the nearest. Most lines stop there, and a static model
-        // costs more than all of it.
-        if let Some(clip) = &self.world_clip {
-            let mask = clip.shot_mask();
-            return self.point_trace(start, end, mask, false).fraction >= 1.0
-                && self.static_trace(start, end, mask, 1.0).is_none();
-        }
-        sweep(start, end, Vec3::ZERO, Vec3::ZERO);
+        let mask = (self.world_clip.as_ref()).map_or(TRACE_MASK_SHOT, |c| c.shot_mask());
         let capsule = Capsule::of(Vec3::ZERO, Vec3::ZERO);
         let sw = TraceInput {
             stop: 1.0f32.next_down(),
-            ..TraceInput::new(start, end, Vec3::ZERO, Vec3::ZERO, capsule, TRACE_MASK_SHOT)
+            ..TraceInput::new(start, end, Vec3::ZERO, Vec3::ZERO, capsule, mask)
         };
         let mut trace = Trace::clear(end);
+        if self.world_clip.is_some() {
+            // CoD2's and CoD4's clip knows only the nearest. Most lines stop there, and a static
+            // model costs more than all of it.
+            if self.point_trace(start, end, mask, false).fraction < 1.0 {
+                return false;
+            }
+            self.clip_statics(&sw, &mut trace);
+            return trace.fraction >= 1.0;
+        }
+        sweep(start, end, Vec3::ZERO, Vec3::ZERO);
         self.tree_contact(&sw, &mut trace);
         if trace.fraction >= 1.0 {
             self.clip_statics(&sw, &mut trace);
