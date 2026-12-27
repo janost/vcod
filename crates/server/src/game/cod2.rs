@@ -121,7 +121,7 @@ pub fn level_world(
         rubble: Vec::new(),
         nav_cover: Vec::new(),
         nav_goals: Vec::new(),
-        prop_areas: None,
+        level: None,
     }
 }
 

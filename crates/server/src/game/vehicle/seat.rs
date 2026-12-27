@@ -842,7 +842,7 @@ mod tests {
                     rubble: Vec::new(),
                     nav_cover: Vec::new(),
                     nav_goals: Vec::new(),
-                    prop_areas: None,
+                    level: None,
                 }))
             };
             host.level_time_ms = 10_000;

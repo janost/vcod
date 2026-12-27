@@ -2414,7 +2414,7 @@ fn an_item_in_a_hazard_is_left_lying() {
         rubble: Vec::new(),
         nav_cover: Vec::new(),
         nav_goals: Vec::new(),
-        prop_areas: None,
+        level: None,
     }));
     let clear = [200.0, 0.0, 0.0];
     for at in [[0.0; 3], clear] {

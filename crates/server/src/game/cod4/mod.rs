@@ -1089,7 +1089,7 @@ pub fn load_with(
     let m = &zones.map;
     let brushes = crate::tick_profile::phase("console/brush models");
     let carry = Carry {
-        map: Some(Rc::new(brush_models(
+        map: Some(Arc::new(brush_models(
             m.entity_string.clone(),
             zones.clip.as_deref(),
         ))),

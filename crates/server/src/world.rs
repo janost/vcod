@@ -2,7 +2,10 @@
 //! cull, and what the bots' navigation graph is built from (hazards, rubble,
 //! objective cover).
 
+use crate::area::AreaTree;
+use crate::game::script::LevelMap;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 use vcod_common::mapworld;
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
@@ -36,28 +39,9 @@ pub struct World {
     /// them without a node (`NavGraph::flood_goals`): CoD4's gametype triggers and the `hq`
     /// radios of 1.5 and UO, which it also walks into (`NavGraph::shut_goals`).
     pub nav_goals: Vec<([f32; 3], [f32; 3])>,
-    /// The collidable props' area-tree boxes, read off the same model load
-    /// as the collision's, for the script host's tree; `None` without paks.
-    pub prop_areas: Option<PropAreas>,
-}
-
-/// [`vcod_common::props::Placed::area_bounds`] and the entity string they
-/// came off, by hash.
-pub struct PropAreas {
-    entities: u64,
-    pub bounds: Vec<(glam::Vec3, glam::Vec3)>,
-}
-
-impl PropAreas {
-    fn hash(entities: &str) -> u64 {
-        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
-        BuildHasherDefault::<DefaultHasher>::default().hash_one(entities)
-    }
-
-    /// The boxes, when they came off `entities`.
-    pub fn of(&self, entities: &str) -> Option<&[(glam::Vec3, glam::Vec3)]> {
-        (self.entities == Self::hash(entities)).then_some(&self.bounds[..])
-    }
+    /// What the script host reads off the map, and its area tree with the props in it and no
+    /// entity, from the parse and the model load of the collision; `None` without paks.
+    pub level: Option<(Arc<LevelMap>, AreaTree)>,
 }
 
 /// The unit `SV_LinkEntity` grows a linked entity's box by on each side before
@@ -259,9 +243,9 @@ impl World {
         let props = placed
             .as_ref()
             .map_or_else(Default::default, |p| p.static_models());
-        let prop_areas = placed.map(|p| PropAreas {
-            entities: PropAreas::hash(&b.entities),
-            bounds: p.area_bounds(),
+        let level = placed.map(|p| {
+            let area = AreaTree::for_map_with(b, &p.area_bounds());
+            (Arc::new(LevelMap::of(b)), area)
         });
         let collision = CollisionWorld::try_with_statics(b, &props)?;
         let spawn = bsp::find_spawn(&b.entities)
@@ -288,7 +272,7 @@ impl World {
                 .filter_map(|e| bsp::parse_vec3(e.get("origin")?))
                 .collect(),
             nav_goals: radio_zones(&b.entities),
-            prop_areas,
+            level,
         })
     }
 }
@@ -424,21 +408,18 @@ mod tests {
         assert!(w.spawn.0[2] > -500.0, "spawn {:?}", w.spawn);
     }
 
-    /// The ones a fresh `area_bounds` reads, and only for the entity string
-    /// they came off.
+    /// The one a fresh read of the map builds.
     #[test]
-    fn the_world_keeps_the_prop_area_boxes_of_its_map() {
+    fn the_world_keeps_the_area_tree_of_its_map() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
             return;
         };
         let bsp = bsp::parse(&fs.read("maps/mp/mp_carentan.bsp").unwrap()).unwrap();
         let w = World::from_bsp(&bsp, Some(&fs));
-        let areas = w.prop_areas.as_ref().expect("built with paks");
-        let fresh = vcod_common::props::area_bounds(&fs, &bsp.entities);
-        assert!(!fresh.is_empty());
-        assert_eq!(areas.of(&bsp.entities), Some(&fresh[..]));
-        assert_eq!(areas.of("{\n}"), None);
-        assert!(World::from_bsp(&bsp, None).prop_areas.is_none());
+        let (_, area) = w.level.as_ref().expect("built with paks");
+        assert!(*area == AreaTree::for_map(&bsp, &fs));
+        assert!(*area != AreaTree::for_map_with(&bsp, &[]));
+        assert!(World::from_bsp(&bsp, None).level.is_none());
     }
 
     /// At the frame's time, not at its `trBase`.
