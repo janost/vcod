@@ -185,7 +185,9 @@ pub(crate) struct Cod4Hud {
     /// The server's `v` dvars.
     dvars: HashMap<String, String>,
     /// The level's last `v hud_drawHud` was 0 (cod4-hud.md 2.1).
-    hidden: bool,
+    server_hides: bool,
+    /// `cl_hudDrawsBehindUI` is 0.
+    menus_hide: bool,
     /// `cg_chatHeight` and `cg_chatTime` are its rules
     /// ([`Self::read_cvars`]).
     chat: crate::hud::chat::Chat,
@@ -242,6 +244,15 @@ impl Cod4Hud {
         });
         self.team_chats_only = !chat::takes(false, shell.cvar("cg_teamChatsOnly"));
         self.places = Places::read(shell);
+        self.menus_hide = shell
+            .cvar("cl_hudDrawsBehindUI")
+            .is_some_and(|v| vcod_common::text::atoi(v) == 0);
+    }
+
+    /// The HUD test 0x440f00 (cod4-hud.md 2.1). A quick message menu never hides it.
+    fn hidden(&self, s: &Cod4Session) -> bool {
+        let menu = s.menus.open().is_some() && !s.menus.bypass_mouse();
+        self.server_hides || self.menus_hide && (menu || self.show_scores)
     }
 
     /// Since the last call, in order; true starts an alias, false stops it.
@@ -260,7 +271,7 @@ impl Cod4Hud {
         self.damage = Default::default();
         self.invalid_cmd = None;
         self.hint = Default::default();
-        self.hidden = false;
+        self.server_hides = false;
     }
 
     /// `now` is the server time; `size` is the window's.
@@ -330,7 +341,7 @@ impl Cod4Hud {
                 Command::Dvars(d) => {
                     self.counts.dvars += d.len();
                     for (_, v) in d.iter().filter(|d| d.0.eq_ignore_ascii_case("hud_drawHud")) {
-                        self.hidden = vcod_common::text::atoi(v) == 0;
+                        self.server_hides = vcod_common::text::atoi(v) == 0;
                     }
                     self.dvars.extend(d);
                 }
@@ -443,7 +454,7 @@ impl Cod4Hud {
                 self.draw_zone_menu(l, board, &env, s, snap, shell, &sp, now, out);
             }
         };
-        if self.hidden {
+        if self.hidden(s) {
             if pm_type != PM_SPECTATOR {
                 self.draw_elems(l, s, &elems, true, &sp, now, shell, &mut out);
             }
@@ -615,21 +626,36 @@ pub(crate) mod tests {
         assert_eq!(hud.configstring(&s, 11), own);
     }
 
-    /// The four tests of `cg` +0x502f4 (cod4-hud.md 2.1), piece by piece over whole captures.
+    /// cod4-hud.md 2.1, piece by piece over whole captures.
     #[test]
-    fn a_server_hides_all_but_the_foreground_elements_the_board_and_a_sights_overlay() {
+    fn a_server_or_a_menu_hides_all_but_the_foreground_elements_the_board_and_a_sights_overlay() {
         if vcod_cod4::testing::cod4_install().is_none() {
             return;
         }
+        const TEAM: &str = "team_marinesopfor";
         let size = (1280.0, 960.0);
-        let shell = Shell::new();
-        let run = |capture: &str, command: &str| {
+        let run = |capture: &str, command: &str, menu: &str, behind_ui: &str| {
+            let mut shell = Shell::new();
+            shell.register_cod4_options();
+            shell.server_set("cl_hudDrawsBehindUI", behind_ui);
+            let mut set = Cod4Hud::default();
+            set.read_cvars(&shell);
             let mut sent = false;
             let mut seen = [0; 9];
-            let (mut hud, mut s) = replay(capture, |hud, s, now| {
+            let (mut hud, mut s) = replay_on(set, capture, false, |hud, s, now| {
                 if !std::mem::replace(&mut sent, true) {
                     s.add_command_for_test(command);
+                    let (defs, tables) = hud.script_menus().unwrap();
+                    s.menus.set_defs(defs.clone(), tables.clone());
                     return;
+                }
+                if s.menus.open().is_none() && !menu.is_empty() {
+                    let gs = s.gamestate().unwrap().clone();
+                    match menu {
+                        "quickmessage" => s.menus.open_quick_message(&gs),
+                        _ => s.menus.open_by_name(menu, &gs),
+                    };
+                    assert!(s.menus.open().is_some(), "{menu}");
                 }
                 let (Some(Some(l)), Some(ps)) = (&hud.loaded, s.drawn_view) else {
                     return;
@@ -637,7 +663,8 @@ pub(crate) mod tests {
                 let snap = s.client().snapshots.last().unwrap();
                 let sp = ScreenPlacement::cod4(size.0, size.1);
                 let mut foreground = Vec::new();
-                let elems = h::hud_elems(&snap.ps);
+                let mut elems = h::hud_elems(&snap.ps);
+                elems.retain(|e| menu.is_empty() || e.flags & h::HE_FLAG_HIDE_WHEN_IN_MENU == 0);
                 hud.draw_elems(l, s, &elems, true, &sp, now, &shell, &mut foreground);
                 let eye = crate::cod4_waypoints::Eye {
                     origin: ps.origin,
@@ -693,17 +720,26 @@ pub(crate) mod tests {
             assert!(board > 50, "{capture}: a board of {board} quads");
             s.add_gamestate_for_test();
             hud.update(&mut s, &[], now, size);
-            assert!(!hud.hidden, "the next level shows it");
+            hud.show_scores = false;
+            assert_eq!(hud.hidden(&s), menu == TEAM && behind_ui == "0");
             seen
         };
-        // The second has the grenades.
-        let captures = ["play-1.7-kill-target.txt", "play-1.7-throwback-target.txt"];
-        let [a, b] = captures.map(|c| run(c, "v hud_drawHud 1"));
-        let shown: [usize; 9] = std::array::from_fn(|i| a[i] + b[i]);
-        assert!(shown.iter().all(|&n| n > 0), "{shown:?}");
-        let [a, b] = captures.map(|c| run(c, "v HUD_drawhud 0"));
-        let hidden: [usize; 9] = std::array::from_fn(|i| a[i] + b[i]);
-        assert_eq!(hidden, [shown[0], shown[1], 0, 0, 0, 0, 0, 0, 0]);
+        let both = |command, menu, behind_ui| -> [usize; 9] {
+            // The second has the grenades.
+            let captures = ["play-1.7-kill-target.txt", "play-1.7-throwback-target.txt"];
+            let [a, b] = captures.map(|c| run(c, command, menu, behind_ui));
+            std::array::from_fn(|i| a[i] + b[i])
+        };
+        const SHOW: &str = "v hud_drawHud 1";
+        let quick = both(SHOW, "quickmessage", "0");
+        assert!(quick.iter().all(|&n| n > 0), "the quick menu: {quick:?}");
+        for (menu, command, behind_ui) in [("", "v HUD_drawhud 0", "1"), (TEAM, SHOW, "0")] {
+            let shown = both(SHOW, menu, "1");
+            assert!(shown.iter().all(|&n| n > 0), "{menu:?}: {shown:?}");
+            let hidden = both(command, menu, behind_ui);
+            let left = [shown[0], shown[1], 0, 0, 0, 0, 0, 0, 0];
+            assert_eq!(hidden, left, "{menu:?}");
+        }
     }
 
     /// Each `s <index>` follows the `d` naming its alias.

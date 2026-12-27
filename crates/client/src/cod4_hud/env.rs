@@ -17,7 +17,7 @@ impl Cod4Hud {
     /// hidden HUD: vcod fades none of the three (`hud_fade_*` 0, never).
     pub(crate) fn menu_game(&self, s: &Cod4Session, now: i32) -> vcod_cod4::menuexp::GameView {
         use vcod_cod4::menuexp::{GameView, ScoreRow};
-        let fade = if self.hidden { 0.0 } else { 1.0 };
+        let fade = if self.hidden(s) { 0.0 } else { 1.0 };
         let mut g = GameView {
             fade_dpad: fade,
             fade_weapon: fade,

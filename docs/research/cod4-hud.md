@@ -52,7 +52,7 @@ What vcod draws over a watched CoD4 session and where each piece comes from: fon
 
 ### 2.1 `hud_drawHud`
 
-`cg` +0x502f4 (0x79e62c) starts each level at 1 (the cgame's start, 0x43fc96); `v hud_drawHud <n>`, the name in any case, sets it to the `atoi` of the value (0x44bdd4..0x44bdf0). Four places test it, each together with `cl_hudDrawsBehindUI` (0x8f4cd4) and the UI's key catcher (0xc5f8f8 & 0x10): the HUD is off at 0, and also under a UI menu with that dvar 0. VERIFIED (the instructions), as is the rest here but for the functions' names.
+`cg` +0x502f4 (0x79e62c) starts each level at 1 (the cgame's start, 0x43fc96); `v hud_drawHud <n>`, the name in any case, sets it to the `atoi` of the value (0x44bdd4..0x44bdf0). Four places test it, each together with `cl_hudDrawsBehindUI` (0x8f4cd4) and the UI's key catcher (0xc5f8f8 & 0x10): the HUD is off at 0, and also under a UI menu with that dvar 0 unless the byte 0xc5f8fc is set. VERIFIED (the instructions), as is the rest here but for the functions' names.
 
 | Test | Function | What it guards |
 |---|---|---|
@@ -70,7 +70,9 @@ In `CG_Draw2D`, by `pm_type`:
 
 The HUD menus (0x554ad0 on the cgame's context 0x746fa8) hold the compass, the weapon info, the dpad, the bars and hints, the low-health overlay, the message windows, the centre print, the full map and the killcam's bars. The `scoreboard` menu is in the UI's context and stays.
 
-vcod: `Cod4Hud::hidden`. A script menu hides the crosshair and the names; `cl_hudDrawsBehindUI` is not read.
+`cl_hudDrawsBehindUI` is a bool, 1, flags 0 (0x46d697..0x46d6fb): by default a script menu hides nothing, the crosshair and the names included. The key catcher's bit 0x10 is set by 0x4686a0: for the menus, and for the board `+scores` opens (0x42aad4). Only the quick message menu sets the byte (0x5496c1, 0x54b1a7), and it holds through its submenus, as the frame clears it with the bit once no menu is open (0x5435f6..0x543614); so that menu never hides the HUD. The dvar's other three readers (0x46136d, 0x46158d, 0x461678) are the engine's message windows, which also draw while 0xc5f958 is 5. VERIFIED (the instructions).
+
+vcod: `Cod4Hud::hidden`, the one test.
 
 ## 3. Obituaries, kill lines and the centre print
 
@@ -662,7 +664,7 @@ That no string in `iw3mp.exe` but the perk table names `bombsquad` or `detectexp
 
 ### 17.1 The names over heads
 
-- **Calls.** `CG_Draw2D` (0x42f590) calls 0x42f570, which runs the crosshair names (0x42e2a0) and then the friendly names (0x42e0d0), after the crosshair scan: for `pm_type` 4 (0x42f64d..0x42f668), and otherwise for `pm_type` under 7 (0x42f6af..0x42f6c9); `pm_type` 5 takes its own path first (0x42f5d8). Both calls wait on 0x440f00. VERIFIED (the compares and calls). 0x440f00 is the HUD's draw test (2.1); vcod draws no names under a script menu.
+- **Calls.** `CG_Draw2D` (0x42f590) calls 0x42f570, which runs the crosshair names (0x42e2a0) and then the friendly names (0x42e0d0), after the crosshair scan: for `pm_type` 4 (0x42f64d..0x42f668), and otherwise for `pm_type` under 7 (0x42f6af..0x42f6c9); `pm_type` 5 takes its own path first (0x42f5d8). Both calls wait on 0x440f00. VERIFIED (the compares and calls). 0x440f00 is the HUD's draw test (2.1).
 - **Crosshair names** (0x42e2a0). Nothing under `cg_drawCrosshairNames` 0 (bool 1, flags 0x81, pointer 0x8c6330), nothing while 0x794470 is set, nothing for a crosshair client (0x79e630) over 64, nor unless the client info (valid word +0x839270, stride 0x4cc) of the snapshot's client (`cg.snap` +0xe8) and of the target are both valid, nor unless a snapshot entity of type 1 carries the target's client number (+0x158). VERIFIED. That 0x794470 is `cg.renderingThirdPerson` is INFERRED (the word before the predicted playerstate). Our team (+0x83928c) 3, or nonzero and his, takes the friendly fades, any other the enemy's, and the alpha is 0x42de60's off the scan's `start` and `last` (17). VERIFIED (0x42e360..0x42e3bc).
 - **Friendly names** (0x42e0d0). Nothing under `cg_drawFriendlyNames` 0 (bool 1, flags 0x80, 0x8c632c), and nothing while the snapshot's client's team is 0. Each snapshot entity of type 1 counts, less the snapshot's own client while `otherFlags` & 6 outside third person: one whose team is ours, or any while ours is 3. VERIFIED (0x42e0d0..0x42e1b2). A running shock whose parms' +0x10 is nonzero (the test at 0x42e0f1..0x42e12a, `CG_Flashbanged`'s, 19) counts him unseen; else 0x42de90 decides. Each client has 12 bytes at 0x7439d0: `last`, `start` and a seen byte. Seen, a first sighting sets `start` to now, and `last` is now; unseen clears the byte. The alpha is 0x42de60's, inlined under the friendly fades (0x42e218..0x42e253). VERIFIED. The array is zeroed (`memset` 0x300 bytes) at 0x43fba8. VERIFIED. That 0x43fba8 runs at the level's start is INFERRED.
 - **Seen** (0x42de90). `cg_drawThroughWalls` (bool 0, flags 0x80, 0x74a8d8) passes everyone. Otherwise the point is the entity's `j_head` off its DObj (the string index at 0x1406fc0, set from `j_head` at 0x4ec527), or its lerped origin (+0x1c) without one; it must lie ahead of the view (its offset's dot with `refdef.viewaxis[0]`, 0x797624, over 0.0 at 0x6ffa44) and no farther than `cg_overheadNamesMaxDist` (squares compared). Then `CG_TraceCapsule` (0x459ef0) from `refdef.vieworg` to it under 0x2803001, passing the snapshot's client, must end on no entity, on `ENTITYNUM_NONE` or on him; a dynent (hit types 2 and 3) or the world hides him. A world hit is type 1, id 0x3fe (0x459f3b). VERIFIED. 0x4a2b20's rating of the trace's end under 0.2 hides him too. VERIFIED. vcod does not run the rating (17).
