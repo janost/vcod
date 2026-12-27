@@ -466,6 +466,18 @@ impl Cod4Session {
         command_time < oldest.server_time && oldest.server_time <= time
     }
 
+    /// The F3 overlay's link lines, none off a live server.
+    pub fn net_lines(&self) -> Vec<String> {
+        let Source::Live { conn, .. } = &self.source else {
+            return Vec::new();
+        };
+        let mut lines = vec![conn.meter.line(Instant::now(), conn.sock.is_lan())];
+        if let (Some(snap), true) = (self.level_snapshot(), self.clock.started()) {
+            lines.push(self.clock.line(snap.server_time));
+        }
+        lines
+    }
+
     /// Gamestates read since the join.
     pub fn gamestate_count(&self) -> u32 {
         self.gamestates

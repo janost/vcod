@@ -416,6 +416,9 @@ pub(crate) struct PairFrame<'a> {
     pub(crate) fired: &'a [Fired],
     /// Our drawn playerstate as the crosshair reads it, the eye and its angles.
     pub(crate) view: &'a crate::cod4_viewmodel::ViewPs,
+    /// The entities drawn, and the time they are drawn at.
+    pub(crate) entities: &'a [Drawn],
+    pub(crate) render_time: i32,
     pub(crate) eye: Vec3,
     pub(crate) angles: Vec3,
     pub(crate) shell: &'a crate::console::shell::Shell,
@@ -551,6 +554,8 @@ pub(crate) fn live_war_pair_with<T: Send + 'static>(
                 quads: &quads,
                 fired: &fired,
                 view: &scene.view,
+                entities: &scene.entities,
+                render_time: scene.render_time,
                 eye: scene.eye,
                 angles: scene.angles,
                 shell: &shell,

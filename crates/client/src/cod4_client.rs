@@ -2406,6 +2406,7 @@ impl Cod4Client {
             self.drawn.1,
             self.drawn.2
         )];
+        lines.extend(self.session.net_lines());
         if let (Some(s), Some(e)) = (&self.sounds, &self.effects) {
             lines.push(format!(
                 "cod4 av: sounds {} missing {}  effects {} missing {}  elements left out {}  loops {}  heli smoke {} wash {}",

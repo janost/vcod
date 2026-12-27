@@ -333,7 +333,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn debug_lines(&mut self) -> Option<Vec<String>> {
+    pub(crate) fn debug_lines(&self) -> Option<Vec<String>> {
         match self {
             Session::Cod4(c) => Some(c.debug_lines()),
             Session::Cod2(c) => c.debug_lines(),

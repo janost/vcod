@@ -1515,6 +1515,27 @@ fn lerp_pos_angles(
     (pos, angles)
 }
 
+/// Where entity `num` is drawn at `t`.
+#[cfg(test)]
+pub(crate) fn drawn_at(
+    snaps: &vcod_common::net::snapshot::SnapshotRing,
+    num: u32,
+    t: i32,
+    p: &Cod1Wire,
+) -> Option<Vec3> {
+    let (a, b) = snaps.two_for_time(t)?;
+    let from = LerpFrom {
+        snap: SnapView { snap: a, own: None },
+        movers: SnapshotMovers::from_entities(p, &a.entities),
+        to_ms: b.server_time.raw(),
+    };
+    let gap = (b.server_time - a.server_time).max(1) as f32;
+    let f = (t - a.server_time.raw()) as f32 / gap;
+    let f = vcod_common::fguard::clamp(f, 0.0, 1.0);
+    let pos = lerp_pos_angles(num, b.entities.get(&num)?, &from, f, t, p).0;
+    Some(pos)
+}
+
 /// Players are yaw-only. Everything else, a corpse included, goes through `AnglesToAxis`
 /// (`cgame_mp_x86.dll` 0x3003c770): pitch positive tips the nose down.
 fn model_rotation(etype: i32, angles: Vec3) -> Quat {

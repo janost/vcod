@@ -86,8 +86,7 @@ rects placed by their screen alignment
   cgame does. Brush models and item pickups are left out of the
   prediction ([cod2-movement.md](../research/cod2-movement.md) 18,
   [cod2-hud.md](../research/cod2-hud.md) 18.1).
-- `VCOD_NETSIM` simulates a bad link; F3 adds net, clock, lerp and
-  prediction lines.
+- `VCOD_NETSIM` simulates a bad link; F3 adds lerp and prediction lines.
 
 **Rendering.**
 

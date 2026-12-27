@@ -160,13 +160,13 @@ F3 (`--debug-overlay`) shows frame, draw, vis, shader, fog, audio, camera and
 | `audio vN plays N miss N cull N drop N steal N N.NNms` | live voices, cues started, aliases not found, cues past `dist_max`, cues refused by a full pool, voices stolen |
 | `vis: <mode> cells n/m soups a/b tris c/d props p/q occ o h X.XXms` | `occ` occluders built, `h` portals they hid |
 | `draw ... lod a/b/c gone N tris T` | dynamic model instances drawn at each LOD, those past their last LOD (not drawn), triangles drawn |
+| `net: ping N  snaps N/s  msgs N/s  out N/s  lost N (total)  frag N/s (total)` | on a server: retail's `cl.snap.ping`, then the last second's snapshots, messages, packets sent, messages lost and message pieces; `lan` when every frame sends a packet |
 | `clock: behind N  reset N fast N +N -N  extrap N` | newest snapshot time minus the drawn time, then `CL_AdjustTimeDelta`'s resets, fast and slow adjusts and the frames that reached the newest snapshot (docs/protocol-1.1.md, "The client's clock") |
 | `ssao <vc_ssao\|off>  gpu scene X.XXms ao Y.YYms` | GPU timestamps around the world passes and the SSAO passes alone, smoothed; absent without timestamp queries |
 | `shadow: ents N static Ak/Bk tris cut Ck/Dk xN cpu X.XXms gpu static X.XX dyn X.XX mask X.XXms` (with `vc_shadows 1`) | casting entity surfaces; static caster triangles drawn at the last static redraw (a strip of the static layer, or the square around the eye after a load or a teleport) of the total; the alpha-tested ones of each; static redraws so far; CPU and GPU cost of each pass |
 
-On a CoD2 server F3 adds `net: ping P  snaps N/s  msgs N/s  out N/s  lost N
-(total)  frag N/s (total)  rate R snaps S [lan]`, the clock line under CoD2's
-rules and a `pred` line (`Cod2Session::debug_lines`, cod2-protocol.md 18).
+On a CoD2 server F3 adds `rate R snaps S` to the net line, and a `lerp` and a
+`pred` line (`Cod2Session::debug_lines`, cod2-protocol.md 18).
 `--net-probe --game cod2` prints them as `link`.
 
 On a CoD4 map F3's `sunshadow sm_enable  casters Ak/Bk tris + N ents  gpu

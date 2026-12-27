@@ -1,6 +1,8 @@
 //! Playing on a server: the stock menus, the usercmd stream, prediction and
 //! the first-person weapon.
 
+#[cfg(test)]
+pub(crate) mod bad_link;
 pub mod clock;
 pub mod cmds;
 pub mod cod1_soak;

@@ -342,7 +342,7 @@ pub(crate) mod sim {
     /// reads its packets once a frame.
     pub(crate) fn install(clock: Option<Clock>) {
         CLOCK.with(|x| *x.borrow_mut() = clock);
-        vcod_cod4::net::conn::set_thread_clock(super::clk_now, |_| {
+        vcod_common::net::thread_clock::set(super::clk_now, |_| {
             super::clk_sleep(Duration::from_millis(16))
         });
     }

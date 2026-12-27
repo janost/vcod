@@ -3,7 +3,7 @@
 //! rounds fired are counted off the server's ammo: each has to play and kick once.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -15,11 +15,13 @@ use vcod_common::net::msg::{
     BUTTON_ADS, BUTTON_ATTACK, BUTTON_SPRINT_V22, NULL_USERCMD, PlayerState, UserCmd,
     WBUTTON_CROUCH, WBUTTON_LEAN_LEFT, WBUTTON_PRONE, WBUTTON_RELOAD,
 };
+use vcod_common::net::netsim::{NetSim, NetSimConfig};
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, install_protocol};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict;
 
+use super::bad_link::{self, Run};
 use super::clock::ServerClock;
 use super::cmds::{CmdClock, CmdRing};
 use super::events::{self, PredictedEvents};
@@ -48,41 +50,15 @@ impl Rng {
 }
 
 /// The link and the client's frame pacing.
-#[derive(Clone, Copy, Debug)]
 struct Conditions {
-    /// One-way delay and its spread, ms. Datagrams keep their order.
-    delay: f64,
-    jitter: f64,
+    link: NetSim,
     /// Frame length range, ms, and the percentage of frames that hitch
     /// for 60 to 250 ms instead.
     frame_ms: (f64, f64),
     hitch_pct: f64,
-    /// Percentage of datagrams lost, each way.
-    loss_pct: f64,
     seed: u64,
-}
-
-/// One direction of the link: datagrams with the local ms they come out.
-#[derive(Default)]
-struct Lane(VecDeque<(f64, Vec<u8>)>);
-
-impl Lane {
-    fn push(&mut self, c: &Conditions, rng: &mut Rng, at: f64, data: Vec<u8>) {
-        if c.loss_pct > 0.0 && rng.next() * 100.0 < c.loss_pct {
-            return;
-        }
-        let t = at + c.delay + (rng.next() - 0.5) * c.jitter;
-        let t = self.0.back().map_or(t, |&(last, _)| t.max(last));
-        self.0.push_back((t, data));
-    }
-
-    fn due(&mut self, now: f64) -> Vec<Vec<u8>> {
-        let mut out = Vec::new();
-        while self.0.front().is_some_and(|&(t, _)| t <= now) {
-            out.push(self.0.pop_front().unwrap().1);
-        }
-        out
-    }
+    /// A teammate walks in circles, on a link of his own that loses nothing.
+    walker: bool,
 }
 
 /// Buttons and keys held for `ms`.
@@ -144,7 +120,7 @@ const SCRIPT: &[Hold] = &[
 ];
 
 /// What a run fired and played.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 struct Outcome {
     /// Rounds the server took off the player's ammo.
     rounds: i32,
@@ -165,25 +141,34 @@ fn setup() -> Option<(Pk3Fs, &'static Cod1Wire)> {
 }
 
 /// Joins mp_carentan dm as axis: one client frame at a time beside a server frame every 50 ms.
-fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
+fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
     let (fs, p) = setup()?;
     let uo = p.is_uo();
     let bsp_path = fs.resolve_map("mp_carentan").expect("mp_carentan");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
     let world =
         CollisionWorld::with_statics(&bsp, &vcod_common::props::static_models(&fs, &bsp.entities));
-    world.unlink_script_brushes(&bsp.entities, "dm");
+    // No friendly fire among a team.
+    let gametype = if c.walker { "tdm" } else { "dm" };
+    world.unlink_script_brushes(&bsp.entities, gametype);
     world.set_arith(vcod_common::patch::Arith::for_client());
     world.set_uo_client(uo);
     let fs = Rc::new(fs);
     let t0 = Instant::now();
     let mut now = t0;
-    let mut sv = vcod_server::Server::new(common::cfg("mp_carentan", "dm"), now);
+    let mut sv = vcod_server::Server::new(common::cfg("mp_carentan", gametype), now);
     sv.set_protocol(p);
     sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
     sv.load_scripts(fs.clone()).expect("load the scripts");
-    let q = Rc::new(RefCell::new(common::Queues::default()));
-    let (mut net, _) = common::join(&mut sv, &q, &mut now, "axis", weapon);
+    let [q, qw] = [(); 2].map(|()| Rc::new(RefCell::new(common::Queues::default())));
+    let gun = ("axis", weapon);
+    let (mut net, mut walker) = if c.walker {
+        let (a, b) = common::join_pair(&mut sv, &q, &qw, &mut now, gun, gun);
+        (a, Some(b))
+    } else {
+        (common::join(&mut sv, &q, &mut now, gun.0, gun.1).0, None)
+    };
+    let mut walk = Run::default();
     let weapons = vcod_common::weapon_table::from_configstring(&*fs, net.configstring(7));
     let ps0 = net.snapshots().newest().unwrap().ps.clone();
     let held = ps0.field_i32(p, "weapon") as u8;
@@ -200,8 +185,6 @@ fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
     };
 
     let mut rng = Rng(c.seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-    let (mut up, mut down) = (Lane::default(), Lane::default());
-    let mut arrived: Vec<(Instant, Vec<u8>)> = Vec::new();
     let mut clock = ServerClock::default();
     let mut cmd_clock = CmdClock::default();
     let mut ring = CmdRing::default();
@@ -239,32 +222,57 @@ fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
             stretch_end += stretch.ms;
         }
         // `vcod-server`'s loop: a frame every 50 ms handles what arrived, ticks and sends.
+        let clock_at = |ms: f64| t0 + Duration::from_secs_f64(ms / 1000.0);
         for pkt in q.borrow_mut().to_server.drain(..) {
-            up.push(&c, &mut rng, last_local, pkt);
+            c.link.depart(clock_at(last_local), &pkt);
         }
         while next_frame <= local {
-            let at = t0 + Duration::from_secs_f64(next_frame / 1000.0);
-            arrived.extend(up.due(next_frame).into_iter().map(|p| (at, p)));
-            for (when, pkt) in arrived.drain(..) {
+            let at = clock_at(next_frame);
+            let read = |sv: &mut vcod_server::Server, from, pkt: &[u8]| {
                 let read = vcod_server::engine::Arrival {
                     now: at,
-                    arrived: when,
-                    read: when,
+                    arrived: at,
+                    read: at,
                 };
-                sv.packet_read(common::ADDR, &pkt, read);
+                sv.packet_read(from, pkt, read);
+            };
+            while let Some(pkt) = c.link.take_outgoing(at) {
+                read(&mut sv, common::ADDR, &pkt);
+            }
+            if let Some(w) = &mut walker {
+                let yaw = (next_frame * 0.06 * 65536.0 / 360.0) as i32;
+                w.send_frame(&UserCmd {
+                    forward: 127,
+                    angles: [0, yaw, 0],
+                    ..common::holding(w)
+                });
+                for pkt in qw.borrow_mut().to_server.drain(..) {
+                    read(&mut sv, common::ADDR_B, &pkt);
+                }
             }
             sv.tick(at);
             for (to, pkt) in sv.take_outgoing() {
-                assert_eq!(to, common::ADDR);
-                down.push(&c, &mut rng, next_frame, pkt);
+                if to == common::ADDR {
+                    c.link.arrive(at, &pkt);
+                } else {
+                    qw.borrow_mut().to_client.push_back(pkt);
+                }
             }
             sv.frame_sent(at);
+            if let Some(w) = &mut walker {
+                w.pump_at(at);
+                let ps = &w.snapshots().newest().unwrap().ps;
+                // An entity runs on from its player's last cmd for 50 ms.
+                walk.was(ps.field_i32(p, "commandTime"), Vec3::from(ps.origin(p)));
+            }
             next_frame += SERVER_FRAME_MS;
         }
-        q.borrow_mut().to_client.extend(down.due(local));
 
         // The client's frame.
-        now = t0 + Duration::from_secs_f64(local / 1000.0);
+        now = clock_at(local);
+        while let Some(pkt) = c.link.take_incoming(now) {
+            q.borrow_mut().to_client.push_back(pkt);
+        }
         for e in net.pump_at(now) {
             assert!(!matches!(e, NetEvent::Dropped(_)), "{e:?}");
         }
@@ -316,6 +324,14 @@ fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
             joined = predictor.misses;
         } else {
             out.jump = out.jump.max(step);
+            if let Some(w) = &walker {
+                let him = w.gamestate().unwrap().client_num as u32;
+                let t = clock.server_time();
+                if let Some(at) = crate::entities::drawn_at(net.snapshots(), him, t, p) {
+                    walk.drawn(t, at);
+                }
+                walk.frame(net.meter.ping, predictor.corrections.1 as u64, view);
+            }
         }
         let evs = events::frame_events(
             &mut tracked,
@@ -345,32 +361,42 @@ fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
     }
     out.misses = predictor.misses - joined;
     out.rounds = ammo(&ps0) - ammo(&net.snapshots().newest().unwrap().ps);
-    Some(out)
+    Some((out, walk))
 }
 
 /// An uneven rate with hitches, a delayed, jittery link, and one that also loses 3% each way. While
 /// winded UO's fatigue events flood the ring (coduo-movement.md 15).
 #[test]
 fn each_round_of_held_fire_plays_and_kicks_once() {
+    let link = |ping_ms, jitter_ms, loss_pct| NetSimConfig {
+        ping_ms,
+        jitter_ms,
+        loss_pct,
+    };
     let cases = [
-        ("125 fps", (7.9, 8.1), 0.0, 0.0, 0.0, 0.0, 1),
-        ("uneven", (4.0, 25.0), 1.0, 0.0, 0.0, 0.0, 2),
-        ("jittery link", (6.0, 18.0), 0.5, 60.0, 40.0, 0.0, 3),
+        ("125 fps", (7.9, 8.1), 0.0, link(0.0, 0.0, 0.0), 1),
+        ("uneven", (4.0, 25.0), 1.0, link(0.0, 0.0, 0.0), 2),
+        ("jittery link", (6.0, 18.0), 0.5, link(120.0, 40.0, 0.0), 3),
         // This link has the snapshots lag the prediction past the remembered window
         // (`events::filter_snapshot`).
-        ("lossy link", (6.0, 18.0), 0.5, 60.0, 40.0, 3.0, 14),
-        ("long lossy link", (6.0, 18.0), 0.0, 260.0, 20.0, 5.0, 1),
+        ("lossy link", (6.0, 18.0), 0.5, link(120.0, 40.0, 3.0), 2),
+        (
+            "long lossy link",
+            (6.0, 18.0),
+            0.0,
+            link(520.0, 20.0, 5.0),
+            1,
+        ),
     ];
-    for (name, frame_ms, hitch_pct, delay, jitter, loss_pct, seed) in cases {
+    for (name, frame_ms, hitch_pct, link, seed) in cases {
         let c = Conditions {
-            delay,
-            jitter,
+            link: NetSim::new(link, seed),
             frame_ms,
             hitch_pct,
-            loss_pct,
             seed,
+            walker: false,
         };
-        let Some(o) = run(c, "mp44_mp") else {
+        let Some((o, _)) = run(c, "mp44_mp") else {
             return;
         };
         println!("{name}: {o:?}");
@@ -379,6 +405,23 @@ fn each_round_of_held_fire_plays_and_kicks_once() {
         assert_eq!(o.kicks as i32, o.rounds, "{name}: kicks");
         assert_eq!(o.misses, 0, "{name}: the kept cmds reach every snapshot");
         assert!(o.jump < 16.0, "{name}: the view jumped {} units", o.jump);
+    }
+}
+
+/// Beside a teammate who walks in circles.
+#[test]
+fn a_bad_link_keeps_up() {
+    let c = Conditions {
+        link: bad_link::link(),
+        frame_ms: (16.0, 16.0),
+        hitch_pct: 0.0,
+        seed: 1,
+        walker: true,
+    };
+    if let Some((o, walk)) = run(c, "mp44_mp") {
+        assert_eq!(o.misses, 0, "the kept cmds reach every snapshot");
+        assert!(o.jump < 16.0, "the view jumped {} units", o.jump);
+        walk.check(8.0);
     }
 }
 
