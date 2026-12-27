@@ -169,11 +169,9 @@ impl ScriptRuntime {
                 pass.next += 1;
                 return Some(PassStop::Client(slot));
             }
-            // The body queue is not in the object table; a corpse's only
-            // work is its think.
+            // The body queue is not in the object table.
             if (BODY_FIRST..BODY_FIRST + BODY_QUEUE_SIZE as u32).contains(&n) {
-                let p = self.host.defs.proto;
-                self.host.bodies.run_think(n, now_ms, p);
+                crate::game::bodies::run(&mut self.host, n, now_ms);
                 pass.next += 1;
                 continue;
             }

@@ -16,7 +16,7 @@ use crate::server::MAX_CLIENTS;
 use std::collections::HashMap;
 use std::rc::Rc;
 use vcod_common::collision::{ModelSurf, ModelTri};
-use vcod_common::net::msg::{MAX_OBJECTIVES, Objective};
+use vcod_common::net::msg::{EsField, MAX_OBJECTIVES, Objective};
 use vcod_common::net::protocol::CsLayout;
 use vcod_common::pmove::weapon::NUM_AMMO;
 use vcod_gsc::{Atom, Cx, EntId, ErrorKind, Host, Target, Value};
@@ -377,6 +377,9 @@ pub enum SimOp {
     /// UO's `Scr_Vehicle_Pain` on the driver: feedback for `damage` with
     /// no damage, from `from` (`None`: no direction).
     VehiclePain { damage: i32, from: Option<[f32; 3]> },
+    /// `cloneplayer` made body `number` of him: it takes his velocity with the damage queued
+    /// ahead of it.
+    Cloned { number: u32 },
     /// CoD2's `shellShock` on a player with health: the `shellshock` anim
     /// event.
     ShellshockAnim,
@@ -580,8 +583,10 @@ const PLAIN_EXCEPT: &[&str] = &[
 /// A field name's place in [`PLAIN_EXCEPT`], `None` for a plain one.
 type Except = Option<u8>;
 
-/// `origin`'s [`Except`].
+/// `angles`' and `origin`'s [`Except`].
+const ANGLES: Except = Some(0);
 const ORIGIN: Except = Some(8);
+const _: () = assert!(matches!(PLAIN_EXCEPT[0].as_bytes(), b"angles"));
 const _: () = assert!(matches!(PLAIN_EXCEPT[8].as_bytes(), b"origin"));
 
 impl AtomMemo {
@@ -2520,6 +2525,7 @@ impl GameHost {
                 item.ground = ENTITYNUM_NONE;
             }
         }
+        self.bodies.free_ground_refs(num, self.defs.proto);
         self.missiles.free_ground_refs(num);
     }
 
@@ -3014,22 +3020,29 @@ impl Host for GameHost {
                 _ => {}
             }
         }
-        // A CoD2 corpse's `origin` is its `r.currentOrigin`, which its fall moves; the engine slot
-        // is never written for one (cod2-hud.md 19.1).
+        // A corpse's `origin` is its `r.currentOrigin`, which its fall moves; the engine slot is
+        // never written for one (cod2-hud.md 19.1), nor its `angles`.
         if except == ORIGIN
-            && let Some(o) = self.bodies.cod2_origin(ent.0)
+            && let Some(o) = self.bodies.current_origin(ent.0)
         {
             return Some(Value::Vector(o.to_array()));
+        }
+        if except == ANGLES
+            && let Some(a) = (self.bodies).tr_base(ent.0, EsField::APOS_TR_BASE, self.defs.proto)
+        {
+            return Some(Value::Vector(a));
         }
         // A CoD4 corpse's is where `clonePlayer` stood it; its engine slot is never written either
         // (cod4-hud.md 16.4).
         if self.profile.game == vcod_common::game::Game::Cod4
             && except == ORIGIN
-            && let Some(o) = self
-                .bodies
-                .tr_base(ent.0, &crate::game::cod4::COD4_HOST_PROTO)
+            && let Some(o) = self.bodies.tr_base(
+                ent.0,
+                EsField::POS_TR_BASE,
+                &crate::game::cod4::COD4_HOST_PROTO,
+            )
         {
-            return Some(Value::Vector(o.to_array()));
+            return Some(Value::Vector(o));
         }
         if ent.0 >= FIRST_HUD_ELEM {
             // The two lanes of the packed colour word, each its own getter

@@ -1357,7 +1357,7 @@ fn respawn_secs(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::testing::fixture;
+    use crate::game::testing::{fixture, floor_host};
 
     /// Items doc 14.2.
     #[test]
@@ -1616,23 +1616,6 @@ mod tests {
         vm.with_cx(|cx| host.run_entity_thinks(cx, 5000 + OWNER_LOCKOUT_MS));
         let ents = vm.with_cx(|cx| crate::game::wire::packet_entities(&mut host, cx, p));
         assert_eq!(ents[&id.0].field_i32(p, "clientNum"), 254);
-    }
-
-    fn floor_host(world: vcod_common::collision::CollisionWorld) -> (vcod_gsc::Vm, GameHost) {
-        let (vm, mut host) = fixture();
-        host.world = Some(std::rc::Rc::new(crate::world::World {
-            collision: world,
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
-        (vm, host)
     }
 
     /// Frames of the item pass until `id` stops flying or is freed; the

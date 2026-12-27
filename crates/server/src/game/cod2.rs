@@ -1249,7 +1249,7 @@ impl Cod2Level {
                     p.damage_from = p.ps.origin - Vec3::from(from);
                 }
                 // UO's vehicles and CoD1's guns (`cod2_turret` has CoD2's).
-                SimOp::Mount { .. } | SimOp::VehiclePain { .. } => {}
+                SimOp::Mount { .. } | SimOp::VehiclePain { .. } | SimOp::Cloned { .. } => {}
             }
         }
     }

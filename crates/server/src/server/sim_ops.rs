@@ -124,6 +124,10 @@ fn apply_sim_op(
         SimOp::WeaponDisabled(on) => sim.ps.weapon_disabled = on,
         SimOp::ViewKick { damage, from } => sim.view_kick(damage, from),
         SimOp::VehiclePain { damage, from } => sim.vehicle_pain(damage, from),
+        SimOp::Cloned { number } => {
+            let p = rt.host.defs.proto;
+            rt.host.bodies.launch(number, sim.ps.velocity, p);
+        }
         // CoD2's alone.
         SimOp::ShellshockAnim => {}
         SimOp::Damaged {
