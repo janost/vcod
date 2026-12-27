@@ -58,7 +58,7 @@ fn ray_box(start: Vec3, end: Vec3, lo: Vec3, hi: Vec3) -> Option<f32> {
 }
 
 /// The entity under the crosshair when it is a client's (a number under 64), passing the viewed
-/// client's own. Brush models are not clipped.
+/// client's own. `world` has the snapshot's brush models placed.
 pub fn scan(
     frame: &Frame,
     eye: Vec3,

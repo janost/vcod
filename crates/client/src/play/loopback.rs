@@ -150,7 +150,6 @@ fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
         CollisionWorld::with_statics(&bsp, &vcod_common::props::static_models(&fs, &bsp.entities));
     // No friendly fire among a team.
     let gametype = if c.walker { "tdm" } else { "dm" };
-    world.unlink_script_brushes(&bsp.entities, gametype);
     world.set_arith(vcod_common::patch::Arith::for_client());
     world.set_uo_client(uo);
     let fs = Rc::new(fs);

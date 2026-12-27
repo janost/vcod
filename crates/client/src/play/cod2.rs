@@ -1491,6 +1491,15 @@ impl Cod2Session {
         self.input.sync(&s.ps.raw);
     }
 
+    /// The collision's brush models as the frame's snapshot has them, for the prediction and the
+    /// crosshair's trace.
+    fn place_brush_models(&self) {
+        if let Some((_, world)) = &self.world {
+            let frame = self.render_time().and_then(|t| self.view.frame(t));
+            super::cod2_predict::place_brush_models(frame.as_ref(), world);
+        }
+    }
+
     /// `draw_cmd` is the cmd being built: drawn, not kept.
     fn predict(&mut self, fs: &Pk3Fs, draw_cmd: Option<UserCmd2>) {
         self.predicted = None;
@@ -1503,9 +1512,11 @@ impl Cod2Session {
         let now = self.real_ms();
         // `cg.nextSnap`'s solid entities where this frame draws them
         // (`CG_CalcEntityLerpPositions` runs before `CG_PredictPlayerState`).
-        let bodies = match self.render_time().and_then(|t| self.view.frame(t)) {
+        self.place_brush_models();
+        let frame = self.render_time().and_then(|t| self.view.frame(t));
+        let bodies = match &frame {
             Some(f) if self.predict_bodies => {
-                super::cod2_predict::solid_bodies(&f, f.snap.ps.client_num)
+                super::cod2_predict::solid_bodies(f, f.snap.ps.client_num)
             }
             _ => Vec::new(),
         };
@@ -1522,6 +1533,7 @@ impl Cod2Session {
             draw_cmd.as_ref(),
             world,
             &bodies,
+            frame.as_ref().map(|f| (f, snap.server_time.raw())),
             Some(self.weapons.params()),
             scale,
             now,

@@ -46,7 +46,6 @@ fn cod2_live_a_bad_link_keeps_up() {
         let (mut s, mut e) = (join("joiner", 1), join("walker", 2));
         let map = vcod_cod2::map::LoadedMap::find(&fs, "mp_toujane").unwrap();
         let world = prediction_world(&map.world, map.clip);
-        world.unlink_script_brushes(&map.world.entities, "tdm");
         s.install_world(&fs, "mp_toujane", Ok(world));
         let mut cams = [0.0; 2].map(|yaw| FlyCamera::new(Vec3::ZERO, yaw));
         let mut start = None;

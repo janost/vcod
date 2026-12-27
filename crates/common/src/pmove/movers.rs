@@ -68,27 +68,19 @@ impl SnapshotMovers {
     /// submodel: the client's world trace holds model 0 alone. `CG_ClipMoveToEntities` tests no
     /// contents, so a copy clips under every mask.
     pub fn place(&self, world: &CollisionWorld, t: i32) {
-        for model in 1..world.model_count() {
-            world.set_model_linked(model, false);
-        }
         world.clear_world_copies();
+        let mut models = Vec::new();
         for &(n, model, pos, apos, own) in &self.clipped {
+            let (origin, angles) = (pos.evaluate_f32(t), apos.evaluate_f32(t));
             if model == 0 {
-                world.set_world_copy(n, Some((pos.evaluate_f32(t), apos.evaluate_f32(t), -1)));
-                continue;
+                world.set_world_copy(n, Some((origin, angles, -1)));
+            } else if own {
+                world.set_model_instance(n, model, Some((origin, angles, !0)));
+            } else {
+                models.push((n, model, origin, angles));
             }
-            if own {
-                world.set_model_instance(
-                    n,
-                    model,
-                    Some((pos.evaluate_f32(t), apos.evaluate_f32(t), !0)),
-                );
-                continue;
-            }
-            world.set_model_linked(model, true);
-            world.set_model_entity(model, n);
-            world.set_model_pose(model, pos.evaluate_f32(t), apos.evaluate_f32(t));
         }
+        place_models(world, models);
     }
 
     /// `origin` moved by the `ground` entity's travel between `from` and `to`, never turned about a
@@ -121,6 +113,25 @@ impl SnapshotMovers {
 
     pub fn is_empty(&self) -> bool {
         self.clipped.is_empty() && self.carriers.is_empty()
+    }
+}
+
+/// Links each submodel an `(entity, submodel, origin, angles)` names, posed there, and unlinks every
+/// other. A submodel the map does not have is passed over.
+pub fn place_models(
+    world: &CollisionWorld,
+    placed: impl IntoIterator<Item = (u32, usize, Vec3, Vec3)>,
+) {
+    let mut named = vec![false; world.model_count()];
+    for (n, model, origin, angles) in placed {
+        if let Some(named) = named.get_mut(model) {
+            *named = true;
+            world.set_model_entity(model, n);
+            world.set_model_pose(model, origin, angles);
+        }
+    }
+    for (model, named) in named.into_iter().enumerate().skip(1) {
+        world.set_model_linked(model, named);
     }
 }
 

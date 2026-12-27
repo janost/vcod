@@ -499,7 +499,8 @@ otherwise.
 - A brush entity with no `*N` (any script `spawn` of one) links inline model
   0. It clips as a copy of the whole world where it stands, pushes like any
   brush model, goes out with `index` 0 and is clipped by client prediction
-  (`CollisionWorld::set_world_copy`, movers doc 19-20). Brush bounds are the
+  (`CollisionWorld::set_world_copy`, movers doc 19-20), but not by CoD2's
+  client (cod2-movement.md 20). Brush bounds are the
   lump's grown a unit (`bsp::Model::clip_bounds`), before the link's own
   unit.
 - A turned copy or submodel is traced in its own frame: the box's centre

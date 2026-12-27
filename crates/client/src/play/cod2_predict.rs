@@ -5,10 +5,10 @@
 //! (cod2-movement.md 2): the result has to match what the server computes.
 //!
 //! `oldVelocity` is not on the wire: the value the last replay reached at the snapshot's
-//! `commandTime` is carried over. Brush models and item pickups are not predicted.
+//! `commandTime` is carried over. Item pickups are not predicted.
 
 use crate::play::cmds::KEPT_CMDS;
-use crate::play::predict::{Correction, OldVelocity};
+use crate::play::predict::{Correction, OldVelocity, angle_to_short};
 use std::collections::VecDeque;
 
 use glam::Vec3;
@@ -22,6 +22,7 @@ use vcod_cod2::pmove::weapon::{self, WeaponState, Weapons};
 use vcod_cod2::pmove::{self, Bob, PlayerState, Rules, ev, pm_type};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
+use vcod_common::pmove::movers::place_models;
 
 /// `CG_PredictPlayerState` interpolates instead (`snap->ps.pm_flags` byte 2 & 0x40): a spectator
 /// following someone.
@@ -72,8 +73,9 @@ pub struct Cod2Predictor {
     /// The server's ([`Self::read_mirror`]).
     pub rules: Rules,
     pub stats: PredictStats,
-    /// Last frame's newest `commandTime` and origin, uncorrected.
-    last: Option<(i32, Vec3)>,
+    /// Last frame's newest `commandTime`, the origin there, uncorrected and carried by the mover
+    /// under it, and the frame's `cg.time`.
+    last: Option<(i32, Vec3, i32)>,
     /// The snapshot last predicted from: its `commandTime` and teleport bit.
     from: Option<(i32, bool)>,
     correction: Correction,
@@ -101,8 +103,9 @@ impl Cod2Predictor {
     }
 
     /// `cmds` is oldest first, `pending` the cmd being built (drawn, never kept). Without the
-    /// weapon table `defs` only the move runs, at `move_scale` (0 for none). `None` for a state the
-    /// cgame interpolates (followed, intermission) or without a cmd.
+    /// weapon table `defs` only the move runs, at `move_scale` (0 for none). `frame` is the one drawn,
+    /// whose movers carry the body, with `snap`'s server time. `None` for a state the cgame
+    /// interpolates (followed, intermission) or without a cmd.
     pub fn predict(
         &mut self,
         snap: &PlayerState2,
@@ -110,6 +113,7 @@ impl Cod2Predictor {
         pending: Option<&UserCmd2>,
         world: &CollisionWorld,
         bodies: &[Body],
+        frame: Option<(&Frame, i32)>,
         defs: Option<&dyn Weapons>,
         move_scale: f32,
         now_ms: f64,
@@ -152,10 +156,20 @@ impl Cod2Predictor {
                 server_time: ct,
                 ..vcod_cod2::net::usercmd::default_usercmd(snap)
             });
+        // `CG_AdjustPositionForMover` from the snapshot's time to `to`.
+        let ride = |ps: &PlayerState, to: i32| {
+            frame.map_or((Vec3::ZERO, Vec3::ZERO), |(f, at)| {
+                f.ride(ps.ground_entity_num, at, to)
+            })
+        };
         // Last frame's prediction against this one's at the same cmd
         // (`CG_PredictPlayerState`'s `commandTime == oldPlayerState`'s).
         let last = self.last;
-        let mut at_last = last.filter(|&(t, _)| t == ct).map(|_| ps.origin);
+        let compared = |ps: &PlayerState| {
+            let (_, _, old_time) = last.filter(|&(t, ..)| t == ps.command_time)?;
+            Some(ps.origin + ride(ps, old_time).0)
+        };
+        let mut at_last = compared(&ps);
         let mut events = Vec::new();
         self.old_velocity.keep_from(ct);
         self.fired.retain(|(t, _, _)| *t > ct);
@@ -165,6 +179,10 @@ impl Cod2Predictor {
         let rules = self.rules;
         let step =
             |ps: &mut PlayerState, ws: &mut WeaponState, cmd: &UserCmd2, old: &mut UserCmd2| {
+                if let Some((_, _, old_time)) = last.filter(|&(t, ..)| t == ps.command_time) {
+                    let turned = angle_to_short(ride(ps, old_time).1.y);
+                    ps.delta_angles[1] = ps.delta_angles[1].wrapping_add(turned);
+                }
                 match defs {
                     Some(d) => weapon::armed_step(ps, ws, cmd, old, world_of(), rules, d),
                     None => {
@@ -186,11 +204,9 @@ impl Cod2Predictor {
                 }
             }
             self.old_velocity.store(t, ps.old_velocity);
-            if last.is_some_and(|(lt, _)| lt == t) {
-                at_last = Some(ps.origin);
-            }
+            at_last = compared(&ps).or(at_last);
         }
-        if let (Some((_, before)), Some(after)) = (last, at_last) {
+        if let (Some((_, before, _)), Some(after)) = (last, at_last) {
             let delta = after - before;
             let len = delta.length();
             self.stats.max_correction = self.stats.max_correction.max(len);
@@ -202,14 +218,15 @@ impl Cod2Predictor {
                 self.stats.missed += 1;
             }
         }
-        self.last = Some((ps.command_time, ps.origin));
+        let time = frame.map_or(0, |(f, _)| f.time_ms);
+        self.last = Some((ps.command_time, ps.origin + ride(&ps, time).0, time));
         let mut drawn = ps.clone();
         let mut drawn_ws = ws.clone();
         if let Some(p) = pending.filter(|p| p.server_time > ps.command_time) {
             let mut o = old;
             step(&mut drawn, &mut drawn_ws, p, &mut o);
         }
-        let origin = drawn.origin - self.correction.drawn(now_ms);
+        let origin = drawn.origin + ride(&drawn, time).0 - self.correction.drawn(now_ms);
         Some(Predicted2 {
             ps,
             ws,
@@ -239,11 +256,29 @@ impl Cod2Predictor {
     }
 }
 
-use vcod_cod2::net::flags::SOLID_BMODEL;
+use vcod_cod2::net::flags::{EF_NONSOLID_BMODEL, SOLID_BMODEL};
+
+/// The brush models of `CG_BuildSolidList` (Mac 0x1dea06), linked in `world` where the frame draws
+/// them, every other out of it. `index` 0 clips nothing: `CM_ContentsOfModel` reads 0 for the
+/// world's own model (cod2-movement.md 20).
+pub fn place_brush_models(frame: Option<&Frame>, world: &CollisionWorld) {
+    let placed = frame.into_iter().flat_map(|f| {
+        let solid = f.snap.entities.iter().filter(|e| {
+            e.raw.i32_at(es!("solid")) == SOLID_BMODEL
+                && e.eflags & EF_NONSOLID_BMODEL == 0
+                && e.etype != ET_ITEM
+        });
+        solid.filter_map(|e| {
+            let model = usize::try_from(e.model_index).ok().filter(|&m| m != 0)?;
+            let (origin, angles) = f.entity_place(e);
+            Some((e.number, model, origin, angles))
+        })
+    });
+    place_models(world, placed);
+}
 
 /// `CG_BuildSolidList` (Mac 0x1dea06) and `CG_ClipMoveToEntities` (Mac 0x1de5b8, cod2-movement.md
-/// 20), where the frame draws them. Brush models are left out: the client's world never moves its
-/// submodels.
+/// 20), where the frame draws them, but for the brush models ([`place_brush_models`]).
 pub fn solid_bodies(frame: &Frame, own: i32) -> Vec<Body> {
     frame
         .snap
@@ -374,10 +409,31 @@ pub fn interpolated(f: &Frame) -> PlayerState {
 mod tests {
     use super::*;
     use vcod_cod2::net::delta::field_index;
-    use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
+    use vcod_cod2::net::events::ET_SCRIPTMOVER;
+    use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};
+    use vcod_cod2::net::view::{ConfigStrings, EntityView, PlayerView, SnapshotView};
     use vcod_cod2::pmove::weapon::WeaponParams;
     use vcod_common::net::Msec;
     use vcod_common::patch::Arith;
+
+    fn entity(n: u32, words: &[(&str, u32)]) -> EntityView {
+        let mut es = vcod_cod2::net::EntityState2::null(n);
+        for &(name, v) in words {
+            es.f[field_index(&ENTITY_STATE_FIELDS, name)] = v;
+        }
+        EntityView::new(&es)
+    }
+
+    fn snapshot(time: i32, entities: Vec<EntityView>) -> SnapshotView {
+        SnapshotView {
+            message_num: 0,
+            server_time: Msec::from_raw(time),
+            snap_flags: 0,
+            ps: PlayerView::new(&PlayerState2::default(), 0),
+            entities,
+            clients: Vec::new(),
+        }
+    }
 
     #[test]
     fn a_gunners_eye_rides_tag_player_about_tag_aim() {
@@ -438,8 +494,6 @@ mod tests {
     /// wrap as an int.
     #[test]
     fn the_interpolated_playerstate_lerps_the_eye_and_the_bob() {
-        use vcod_cod2::net::view::{ConfigStrings, PlayerView};
-        use vcod_cod2::net::{PlayerState2, SnapshotView};
         let snap = |x: f32, vx: f32, yaw: f32, bob: i32| {
             let mut raw = PlayerState2::default();
             let mut set = |n: &str, v: u32| raw.f[field_index(&PLAYER_STATE_FIELDS, n)] = v;
@@ -450,12 +504,8 @@ mod tests {
             set("viewHeightCurrent", 60f32.to_bits());
             set("viewHeightTarget", 60);
             SnapshotView {
-                message_num: 0,
-                server_time: Msec::ZERO,
-                snap_flags: 0,
                 ps: PlayerView::new(&raw, 0),
-                entities: Vec::new(),
-                clients: Vec::new(),
+                ..snapshot(0, Vec::new())
             }
         };
         let (prev, next) = (snap(0.0, 180.0, 170.0, 200), snap(10.0, 190.0, -170.0, 4));
@@ -525,6 +575,7 @@ mod tests {
                     &world,
                     &[],
                     None,
+                    None,
                     0.0,
                     f64::from(k) * 50.0,
                 );
@@ -557,7 +608,7 @@ mod tests {
                 })
                 .collect();
             let mut p = Cod2Predictor::default();
-            let v = p.predict(&snap, &cmds, None, &world, &[], None, 0.0, 0.0);
+            let v = p.predict(&snap, &cmds, None, &world, &[], None, None, 0.0, 0.0);
             (cmds.len(), v.unwrap().ps.origin.x, p.stats.misses)
         };
         let (_, full, misses) = run(1008, 8);
@@ -807,7 +858,7 @@ mod tests {
                 );
                 let ms = f64::from(k as i32 * 50);
                 let pred = p
-                    .predict(snap, &ring, None, world, &[], Some(&defs), 0.0, ms)
+                    .predict(snap, &ring, None, world, &[], None, Some(&defs), 0.0, ms)
                     .unwrap();
                 rows += 1;
                 assert_eq!(pred.ps.command_time, ct(next));
@@ -837,7 +888,7 @@ mod tests {
                     ..Default::default()
                 };
                 let pz = q
-                    .predict(snap, &ring, None, world, &[], Some(&defs), 0.0, 0.0)
+                    .predict(snap, &ring, None, world, &[], None, Some(&defs), 0.0, 0.0)
                     .unwrap();
                 let origin = |ps: &PlayerState2| {
                     [0, 1, 2]
@@ -905,6 +956,7 @@ mod tests {
                     Some(&built),
                     &world,
                     &[],
+                    None,
                     Some(&defs),
                     0.0,
                     0.0,
@@ -917,7 +969,7 @@ mod tests {
             );
             ring.push_back(*cmd);
             let pred = p
-                .predict(snap, &ring, None, &world, &[], Some(&defs), 0.0, 0.0)
+                .predict(snap, &ring, None, &world, &[], None, Some(&defs), 0.0, 0.0)
                 .unwrap();
             assert!(
                 pred.ws.pos_frac > half.drawn_ws.pos_frac,
@@ -933,7 +985,7 @@ mod tests {
         );
         // Without the table the sight holds the snapshot's.
         let held = p
-            .predict(snap, &ring, None, &world, &[], None, 0.0, 0.0)
+            .predict(snap, &ring, None, &world, &[], None, None, 0.0, 0.0)
             .unwrap();
         assert_eq!(held.ws.pos_frac, pos(snap));
     }
@@ -949,23 +1001,17 @@ mod tests {
 
     #[test]
     fn the_solid_list_keeps_bodies_and_solids_but_self_items_and_brushes() {
-        use vcod_cod2::net::EntityState2;
-        use vcod_cod2::net::fields::ENTITY_STATE_FIELDS;
-        use vcod_cod2::net::view::{ConfigStrings, EntityView, PlayerView, SnapshotView};
         let ent = |n: u32, etype: u32, solid: u32, x: f32| {
-            let mut es = EntityState2::null(n);
-            let mut set = |name: &str, v: u32| es.f[field_index(&ENTITY_STATE_FIELDS, name)] = v;
-            set("eType", etype);
-            set("solid", solid);
-            set("pos.trBase[0]", x.to_bits());
-            EntityView::new(&es)
+            let words = [
+                ("eType", etype),
+                ("solid", solid),
+                ("pos.trBase[0]", x.to_bits()),
+            ];
+            entity(n, &words)
         };
-        let snap = SnapshotView {
-            message_num: 0,
-            server_time: Msec::from_raw(1000),
-            snap_flags: 0,
-            ps: PlayerView::new(&PlayerState2::default(), 0),
-            entities: vec![
+        let snap = snapshot(
+            1000,
+            vec![
                 ent(0, 1, 0x66010f, 0.0),
                 ent(1, 1, 0x66010f, 100.0),
                 ent(2, 3, 0x66010f, 200.0),
@@ -973,8 +1019,7 @@ mod tests {
                 ent(4, 0, 0x30080a, 400.0),
                 ent(5, 1, 0, 500.0),
             ],
-            clients: Vec::new(),
-        };
+        );
         let cs = ConfigStrings::default();
         let frame = Frame {
             snap: &snap,
@@ -1016,7 +1061,17 @@ mod tests {
             .collect();
         let run = |bodies: &[Body]| {
             Cod2Predictor::default()
-                .predict(snap, &ring, None, &world, bodies, Some(&defs), 0.0, 0.0)
+                .predict(
+                    snap,
+                    &ring,
+                    None,
+                    &world,
+                    bodies,
+                    None,
+                    Some(&defs),
+                    0.0,
+                    0.0,
+                )
                 .unwrap()
                 .ps
                 .origin
@@ -1037,5 +1092,122 @@ mod tests {
         // The own client's number is passed over.
         let own = body_of_solid(0, ahead, 0x66010f, CONTENTS_BODY);
         assert_eq!(run(&[own]), free);
+    }
+
+    /// `CG_BuildSolidList` (Mac 0x1dea06) and the brush model arm of `CG_ClipMoveToEntities`.
+    #[test]
+    fn a_brush_model_clips_only_where_the_snapshot_has_it() {
+        let world = vcod_common::collision::submodel_test_world(
+            "{\n\"classname\" \"script_brushmodel\"\n\"model\" \"*1\"\n}\n",
+            &[([-64.0, -64.0, 0.0], [64.0, 64.0, 16.0])],
+        );
+        let height = |f: Option<&Frame>| {
+            place_brush_models(f, &world);
+            let (top, zero) = (Vec3::new(0.0, 0.0, 500.0), Vec3::ZERO);
+            world.box_trace(top, -top, zero, zero).endpos.z.round()
+        };
+        assert_eq!(height(None), 0.0, "before a snapshot");
+        let slab = |index: i32, z: f32, eflags: u32| {
+            let words = [
+                ("eType", ET_SCRIPTMOVER as u32),
+                ("solid", SOLID_BMODEL as u32),
+                ("index", index as u32),
+                ("eFlags", eflags),
+                ("pos.trBase[2]", z.to_bits()),
+            ];
+            entity(177, &words)
+        };
+        let cs = ConfigStrings::default();
+        let shown = |entities| {
+            let snap = snapshot(1000, entities);
+            height(Some(&Frame {
+                snap: &snap,
+                prev: None,
+                time_ms: 1000,
+                frac: 0.0,
+                configstrings: &cs,
+            }))
+        };
+        assert_eq!(shown(vec![slab(1, 100.0, 0)]), 116.0, "moved");
+        assert_eq!(shown(vec![]), 0.0, "deleted");
+        assert_eq!(shown(vec![slab(1, 0.0, 0)]), 16.0, "back after a restart");
+        assert_eq!(shown(vec![slab(1, 0.0, 1)]), 0.0, "a trigger");
+        for (index, z) in [(0, 100.0), (-1, 100.0), (9999, 100.0), (1, f32::NAN)] {
+            assert_eq!(shown(vec![slab(index, z, 0)]), 0.0, "index {index} at {z}");
+        }
+    }
+
+    /// `CG_AdjustPositionForMover` in `CG_PredictPlayerState` (Mac 0x1ddafa): a slab slides 100
+    /// units and turns 90 degrees a second, and the server carries the player on it.
+    #[test]
+    fn a_mover_carries_its_rider() {
+        let world = vcod_common::collision::submodel_test_world(
+            "",
+            &[([-64.0, -64.0, 0.0], [64.0, 64.0, 16.0])],
+        );
+        world.set_arith(Arith::Stored);
+        let linear = vcod_cod2::trajectory::TR_LINEAR as u32;
+        let slab = entity(
+            177,
+            &[
+                ("eType", ET_SCRIPTMOVER as u32),
+                ("solid", SOLID_BMODEL as u32),
+                ("index", 1),
+                ("pos.trType", linear),
+                ("pos.trTime", 1000),
+                ("pos.trDelta[0]", 100f32.to_bits()),
+                ("apos.trType", linear),
+                ("apos.trTime", 1000),
+                ("apos.trDelta[1]", 90f32.to_bits()),
+            ],
+        );
+        let at = |t: i32| (t - 1000) as f32 / 1000.0;
+        let cs = ConfigStrings::default();
+        let mut p = Cod2Predictor::default();
+        let mut cmds = VecDeque::new();
+        let mut old_time = None;
+        for t in (1100..1600).step_by(10) {
+            cmds.push_back(UserCmd2 {
+                server_time: t,
+                ..Default::default()
+            });
+            let (from, to) = (t / 50 * 50, t / 50 * 50 + 50);
+            let [prev, next] = [from, to].map(|t| snapshot(t, vec![slab]));
+            let f = Frame {
+                snap: &next,
+                prev: Some(&prev),
+                time_ms: t,
+                frac: at(t - from + 1000) * 20.0,
+                configstrings: &cs,
+            };
+            place_brush_models(Some(&f), &world);
+            let spot = Vec3::new(100.0 * at(to), 0.0, 16.125);
+            let mut ps = PlayerState::spawn(spot, 0.0, to - 60);
+            ps.ground_entity_num = 177;
+            ps.delta_angles[1] = angle_to_short(90.0 * at(to));
+            let snap = ps.to_wire(&PlayerState2::default());
+            let v = p
+                .predict(
+                    &snap,
+                    &cmds,
+                    None,
+                    &world,
+                    &[],
+                    Some((&f, to)),
+                    None,
+                    0.0,
+                    f64::from(t),
+                )
+                .unwrap();
+            assert_eq!(v.ps.ground_entity_num, 177, "off the slab at {t}");
+            // The first frames' cmds do not reach back to the snapshot.
+            if let Some(old) = old_time.replace(t).filter(|_| t > 1200) {
+                let (x, yaw) = (100.0 * at(t), 90.0 * at(old));
+                assert!((v.origin.x - x).abs() < 0.01, "{} for {x}", v.origin.x);
+                let turned = v.drawn.view_angles[1];
+                assert!((turned - yaw).abs() < 0.02, "{turned} for {yaw} at {t}");
+            }
+        }
+        assert_eq!(p.stats.missed, 0);
     }
 }
