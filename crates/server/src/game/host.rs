@@ -1524,6 +1524,18 @@ impl GameHost {
         self.area.link(slot as u32, &link);
     }
 
+    /// A script trace's bones, posed at `now_ms`.
+    pub fn bone_ctx<'a>(
+        &'a mut self,
+        fs: Option<&'a vcod_common::pk3::Pk3Fs>,
+        anims: Option<&'a vcod_common::animtree::PlayerAnims>,
+        now_ms: i32,
+    ) -> Option<crate::game::combat::BoneTraceCtx<'a>> {
+        let arith = vcod_common::patch::Arith::for_protocol(self.defs.proto);
+        let (rigs, posed) = (&mut self.hit_rigs, &mut self.dobj_posed);
+        crate::game::combat::BoneTraceCtx::of(fs, anims, rigs, now_ms, posed, arith)
+    }
+
     /// A client's `r.mins`/`r.maxs`: the stance box its last cmd's pmove left (object model doc
     /// 22.3).
     pub fn client_box(&self, slot: usize) -> ([f32; 3], [f32; 3]) {

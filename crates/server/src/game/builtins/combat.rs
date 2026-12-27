@@ -486,14 +486,7 @@ impl ScriptBlast {
         let world = host.world.clone();
         let models = host.blast_models(cx, id);
         let (fs, anims) = (host.fs.clone(), host.anims.clone());
-        let mut bones = crate::game::combat::BoneTraceCtx::of(
-            fs.as_deref(),
-            anims.as_deref(),
-            &mut host.hit_rigs,
-            host.dobj_time_ms,
-            &mut host.dobj_posed,
-            vcod_common::patch::Arith::for_protocol(host.defs.proto),
-        );
+        let mut bones = host.bone_ctx(fs.as_deref(), anims.as_deref(), host.dobj_time_ms);
         let hit = self.blast.hit(
             &victim,
             world.as_deref().map(|w| &w.collision),
@@ -541,14 +534,7 @@ impl ScriptBlast {
         let world = host.world.clone();
         let models = host.blast_models(cx, id);
         let (fs, anims) = (host.fs.clone(), host.anims.clone());
-        let mut bones = crate::game::combat::BoneTraceCtx::of(
-            fs.as_deref(),
-            anims.as_deref(),
-            &mut host.hit_rigs,
-            host.dobj_time_ms,
-            &mut host.dobj_posed,
-            vcod_common::patch::Arith::for_protocol(host.defs.proto),
-        );
+        let mut bones = host.bone_ctx(fs.as_deref(), anims.as_deref(), host.dobj_time_ms);
         let Some(damage) = self.blast.entity_damage(
             &victim,
             world.as_deref().map(|w| &w.collision),
@@ -779,14 +765,7 @@ fn body_hit(
     let (fs, anims) = (host.fs.clone(), host.anims.clone());
     // A thread runs ahead of the frame's anim update, so it traces the pose the DObjs were
     // last advanced to (combat doc 3.6, turrets doc 13.7).
-    let mut bones = crate::game::combat::BoneTraceCtx::of(
-        fs.as_deref(),
-        anims.as_deref(),
-        &mut host.hit_rigs,
-        host.dobj_time_ms,
-        &mut host.dobj_posed,
-        vcod_common::patch::Arith::for_protocol(host.defs.proto),
-    );
+    let mut bones = host.bone_ctx(fs.as_deref(), anims.as_deref(), host.dobj_time_ms);
     crate::game::combat::trace_bodies(
         start,
         end,
