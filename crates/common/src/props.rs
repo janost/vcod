@@ -764,17 +764,35 @@ impl Placed {
     /// their bones: the engine clips a static model as a script model
     /// (docs/research/cod11-combat.md 2.7.2).
     pub fn static_models(&self) -> StaticModels {
+        Self::surfaces(
+            self.each()
+                .map(|(b, m)| (&*b.model, b.origin, b.angles, b.scale, m)),
+        )
+    }
+
+    /// The drawn props the clip map's pass never reached: they hide a man and stop no round.
+    pub fn unclipped_models(&self) -> StaticModels {
+        let clips = |p: &Placement| self.clipped.iter().any(|b| b.origin == p.origin);
+        let drawn = (self.placements.iter())
+            .filter(|p| !is_unregistered(&p.model) && !clips(p))
+            .filter_map(|p| Some((p, self.models[&p.model].as_ref()?)));
+        Self::surfaces(drawn.map(|(p, m)| (&*p.model, p.origin, p.angles, p.scale, m)))
+    }
+
+    fn surfaces<'a>(
+        placed: impl Iterator<Item = (&'a str, Vec3, Vec3, Vec3, &'a model::Model)>,
+    ) -> StaticModels {
         let mut out = StaticModels::default();
         let mut runs: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
-        for (p, model) in self.each() {
-            let axis = rotation(p.angles) * Mat3::from_diagonal(p.scale);
+        for (name, origin, angles, scale, model) in placed {
+            let axis = rotation(angles) * Mat3::from_diagonal(scale);
             // The CoD1 engines refuse a scale axis at 0 before this (`static_model_error`); only
             // the tools still load one (xmodel-v14-format.md 5.3.2.1).
             if axis.determinant() == 0.0 {
                 continue;
             }
             let run = runs
-                .entry(p.model.as_str())
+                .entry(name)
                 .or_insert_with(|| {
                     let (tris, surfs) = bind_collision_surfs(model);
                     let (base, first) = (out.tris.len(), out.surfs.len());
@@ -790,7 +808,7 @@ impl Placed {
                 continue;
             }
             out.placed.push(StaticModel {
-                origin: p.origin,
+                origin,
                 axis,
                 surfs: run,
             });

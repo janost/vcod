@@ -439,6 +439,9 @@ Behaviour differs by game, never by map.
   it. It hears a sprinting enemy from farther off than a running one.
 - A UO bot deploys an LMG's bipod to fire it, and jumps through a window too
   low for a standing body with crouch held in the air.
+- A bot sees through no prop that hides a man from a player, though on UO's
+  mp_foy a round flies through some haystacks, pines and beds. When its target
+  steps behind one, it stops firing.
 - UO vehicles: a bot with nothing nearer to do boards a vehicle near it.
   One shut in by parked vehicles gets into one at its side, drives it
   clear and walks on.

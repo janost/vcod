@@ -588,7 +588,7 @@ impl Server {
             crate::bots::live_frags(frags, kept, |o| {
                 self.game.world.as_ref().is_none_or(|w| {
                     crate::bots::notices_frag(eye, sim.view_angles()[1], o, |a, b| {
-                        w.collision.shot_trace(a, b).fraction >= 1.0
+                        w.collision.sight_trace(a, b).fraction >= 1.0
                     })
                 })
             })
@@ -1134,7 +1134,7 @@ impl Server {
                 velocity: s.ps.velocity.into(),
             });
         crate::bots::sight_enemy(&looker, foes, |to| {
-            world.is_none_or(|w| w.shot_trace(my_eye, to.into()).fraction >= 1.0)
+            world.is_none_or(|w| w.sight_trace(my_eye, to.into()).fraction >= 1.0)
         })
     }
 
@@ -1207,7 +1207,7 @@ impl Server {
         let clear = |n: glam::Vec3| {
             let eye = n + lift;
             !crate::bots::friend_in_line(eye, target, &friends)
-                && w.collision.shot_trace(eye, target).fraction >= 1.0
+                && w.collision.sight_trace(eye, target).fraction >= 1.0
         };
         if let Some(p) = crate::bots::held_sidestep(held, self.core.sv_time_ms, me.ps.origin, clear)
         {

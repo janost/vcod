@@ -177,7 +177,7 @@ impl Cod2Bots {
                 Some((i, Vec3::from(chest)))
             });
         arc_enemy(gun, my_eye, foes, |chest| {
-            w.shot_trace(my_eye, chest).fraction >= 1.0
+            w.sight_trace(my_eye, chest).fraction >= 1.0
         })
     }
 }

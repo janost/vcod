@@ -552,7 +552,7 @@ pub(crate) fn post_build_times(w: &impl BotWorld) -> Vec<(String, f64, u64, u64,
     let (Some(g), Some(world)) = (d.nav.as_ref(), w.world()) else {
         return Vec::new();
     };
-    let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+    let clear = |a: Vec3, b: Vec3| world.collision.sight_trace(a, b).fraction >= 1.0;
     super::posts::build_times(g, &clear, &d.posts.anchors)
 }
 
@@ -1062,7 +1062,7 @@ fn deal_posts<W: BotWorld>(
         w.driver_mut().posts = kept;
         return;
     };
-    let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+    let clear = |a: Vec3, b: Vec3| world.collision.sight_trace(a, b).fraction >= 1.0;
     deal_posts_in(
         &mut kept,
         (graph, &g),
@@ -2773,7 +2773,7 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
     }
 }
 
-/// Each side's retake of a planted bomb ([`retake::retake_in`]), over the graph, the shot trace and
+/// Each side's retake of a planted bomb ([`retake::retake_in`]), over the graph, the sight trace and
 /// the bomb guards' survey and outposts, which [`deal_posts`] reuses. The driver is lent out while
 /// they run, as [`write_boards`] lends it.
 fn deal_retake<W: BotWorld>(
@@ -2862,7 +2862,7 @@ fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i3
     if !near.is_empty()
         && let (Some(g), Some(world)) = (w.driver().nav.clone(), w.world())
     {
-        let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+        let clear = |a: Vec3, b: Vec3| world.collision.sight_trace(a, b).fraction >= 1.0;
         let d = w.driver();
         for (p, a) in near {
             let spots = kept.spots(a.key(), graph, || {
@@ -2895,13 +2895,13 @@ fn preaim_seen(board: &Board, p: &push::Pusher, now: i32) -> Vec<(Vec3, i32)> {
 }
 
 /// [`BotView::preaim_clear`] for `spot`: whether the eye has a line to it,
-/// one shot trace; `None` with no world.
+/// one sight trace; `None` with no world.
 fn preaim_probe<W: BotWorld>(w: &W, view: &BotView, spot: [f32; 3]) -> Option<([f32; 3], bool)> {
     let world = w.world()?;
     let eye = Vec3::from(view.origin) + Vec3::Z * view.eye_height;
     Some((
         spot,
-        world.collision.shot_trace(eye, spot.into()).fraction >= 1.0,
+        world.collision.sight_trace(eye, spot.into()).fraction >= 1.0,
     ))
 }
 
@@ -2929,7 +2929,7 @@ fn retake_over<W: BotWorld>(
     };
     let world = w.world();
     let clear =
-        |a: Vec3, b: Vec3| world.is_some_and(|wd| wd.collision.shot_trace(a, b).fraction >= 1.0);
+        |a: Vec3, b: Vec3| world.is_some_and(|wd| wd.collision.sight_trace(a, b).fraction >= 1.0);
     let BotDriver {
         bots: brains,
         follows,
@@ -3022,7 +3022,7 @@ const HURT_BACK: f32 = 500.0;
 const CALL_REACH: f32 = 1500.0;
 
 /// The sides' boards for the tick ([`boards_in`]), over the game's reads: a human's body and last
-/// hit, and the shot trace his "Enemy spotted" casts. None is written with no reader
+/// hit, and the sight trace his "Enemy spotted" casts. None is written with no reader
 /// ([`Bot::reads_board_in`]). The driver is lent out while they run.
 fn write_boards<W: BotWorld>(
     w: &mut W,
@@ -3039,7 +3039,7 @@ fn write_boards<W: BotWorld>(
     }
     let mut d = std::mem::take(w.driver_mut());
     let world = w.world();
-    let ray = |a: Vec3, b: Vec3| world.map(|wd| wd.collision.shot_trace(a, b).endpos);
+    let ray = |a: Vec3, b: Vec3| world.map(|wd| wd.collision.sight_trace(a, b).endpos);
     let body = |s: usize| w.body(s);
     let hurt = |s: usize| w.hurt_of(s);
     let tick = BoardTick {
@@ -3382,7 +3382,7 @@ impl CoverLook {
         if super::dist_sq(body.origin.into(), e.origin) < cover::MIN_RANGE * cover::MIN_RANGE {
             return None;
         }
-        let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+        let clear = |a: Vec3, b: Vec3| world.collision.sight_trace(a, b).fraction >= 1.0;
         // `PM_UpdateLean`'s sphere from the eye toward the full lean.
         let lean_room = |a: Vec3, b: Vec3| {
             let r = Vec3::splat(8.0);
@@ -3493,7 +3493,7 @@ fn hunt_vantage(g: &NavGraph, world: &World, from: [f32; 3], spot: [f32; 3]) -> 
     let sees = |feet: Vec3| {
         world
             .collision
-            .shot_trace(super::hunt::eye(feet), spot.into())
+            .sight_trace(super::hunt::eye(feet), spot.into())
             .fraction
             >= 1.0
     };
@@ -3524,7 +3524,7 @@ fn drop_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Dropped>) -> [Opt
     d
 }
 
-/// [`BotView::sides`]: the clear distance of one shot trace each from the
+/// [`BotView::sides`]: the clear distance of one sight trace each from the
 /// eye, [`BotView::side_deg`] left and right of the path's heading, out to
 /// `eyes::SIDE_RAY`; none with no world or no heading.
 fn side_probe<W: BotWorld>(w: &W, view: &BotView) -> Option<[f32; 2]> {
@@ -3534,7 +3534,7 @@ fn side_probe<W: BotWorld>(w: &W, view: &BotView) -> Option<[f32; 2]> {
     let ray = super::eyes::SIDE_RAY;
     Some([view.side_deg, -view.side_deg].map(|off| {
         let dir = glam::Vec2::from_angle((path + off).to_radians()).extend(0.0);
-        world.collision.shot_trace(eye, eye + dir * ray).fraction * ray
+        world.collision.sight_trace(eye, eye + dir * ray).fraction * ray
     }))
 }
 

@@ -561,7 +561,8 @@ plant(zone, origin)
         ) else {
             return Vec::new();
         };
-        let clear = |a: glam::Vec3, b: glam::Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+        let clear =
+            |a: glam::Vec3, b: glam::Vec3| world.collision.sight_trace(a, b).fraction >= 1.0;
         let d = &mut self.game.module.driver;
         let a = crate::bots::Bot::bomb_guard(stand);
         let survey = d.posts.survey(d.graph, &g, &clear, &a);
@@ -747,7 +748,7 @@ plant(zone, origin)
         let world = self.game.world.as_ref().map(|w| &w.collision);
         let chest = crate::bots::chest(them.ps.origin.into(), them.ps.view_height());
         crate::bots::aim_point(chest, them.ps.view().eye.into(), |to| {
-            world.is_none_or(|w| w.shot_trace(my_eye, to.into()).fraction >= 1.0)
+            world.is_none_or(|w| w.sight_trace(my_eye, to.into()).fraction >= 1.0)
         })
         .is_some()
     }
@@ -768,7 +769,7 @@ plant(zone, origin)
             return false;
         };
         let world = self.game.world.as_ref().map(|w| &w.collision);
-        world.is_none_or(|w| w.shot_trace(eye.into(), point.into()).fraction >= 1.0)
+        world.is_none_or(|w| w.sight_trace(eye.into(), point.into()).fraction >= 1.0)
     }
 
     /// The bots' S&D fuse and defuse hold, ms (`BotWorld::bomb_fuse_ms`,
@@ -979,7 +980,8 @@ plant(zone, origin)
         let (Some(g), Some(world)) = (d.nav.as_ref(), self.game.world.as_ref()) else {
             return Vec::new();
         };
-        let clear = |a: glam::Vec3, b: glam::Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+        let clear =
+            |a: glam::Vec3, b: glam::Vec3| world.collision.sight_trace(a, b).fraction >= 1.0;
         d.posts
             .anchors
             .iter()
