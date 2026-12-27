@@ -9,6 +9,7 @@ use super::scene::crosshair_scan;
 use super::live::*;
 use crate::harness::*;
 
+mod bad_link;
 mod hud_menus;
 
 mod capture;

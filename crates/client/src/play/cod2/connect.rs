@@ -117,6 +117,8 @@ pub struct ConnectOpts {
     /// `cl_voice`, a userinfo dvar (`CL_InitOnceForAllClients`, Mac 0x1485e2): the server relays
     /// voice only to a client sending it on (cod2-voice.md 3).
     pub voice: bool,
+    /// The process's own, so a second connect takes the slot of the first.
+    pub qport: u16,
 }
 
 impl ConnectOpts {
@@ -186,6 +188,9 @@ impl Default for ConnectOpts {
             snaps: "20".into(),
             password: String::new(),
             voice: true,
+            // Below 0x8000: retail's `SV_VoicePacket` reads the qport signed and
+            // never matches a higher one (cod2-voice.md 3).
+            qport: std::process::id() as u16 & 0x7fff,
         }
     }
 }
@@ -328,9 +333,7 @@ impl Cod2Session {
                 _ => None,
             },
         )?;
-        // Below 0x8000: retail's `SV_VoicePacket` reads the qport signed and
-        // never matches a higher one (cod2-voice.md 3).
-        let qport = std::process::id() as u16 & 0x7fff;
+        let qport = opts.qport;
         // `cl_wwwDownload` is a userinfo dvar (flags 0x1003,
         // `CL_InitOnceForAllClients`, Mac 0x1485e2).
         let ui = opts.userinfo();

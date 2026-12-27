@@ -45,6 +45,8 @@ use vcod_cod2::net::{PlayerView, SnapshotView};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::protocol::CsRange;
 
+#[cfg(test)]
+mod bad_link;
 mod connect;
 mod demo;
 #[cfg(test)]
