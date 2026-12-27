@@ -169,8 +169,12 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     level, over `ConnGame`'s hooks: packet acceptance, the command
     sequence, the reliable ring, pacing and fragments, the snapshot's
     delta, the script's commands out, `getinfo`, `getstatus`, rcon,
-    `connect` up to `ClientConnect`, the shared console arms, voice
-    queueing.
+    `connect` up to `ClientConnect`, the console queue, voice queueing.
+  - `console.rs` the server console: `ConsoleGame`, whose table names each
+    game's commands (CoD1's in `server/console_cmds.rs`, CoD2's and CoD4's in
+    their `oob.rs`), the dispatch, and the handlers the games share: status,
+    kick, bans, say, the map cycle. `console/dvar.rs` CoD2's and CoD4's dvar
+    commands, `exec` and `vstr`.
   - `bots.rs` CoD2's and CoD4's bot glue over `BotGame`: adding a bot,
     the reliable commands a bot reads, `AdminHost`.
   - `download.rs` serving a file: `DownloadFile`, the block window,
@@ -196,7 +200,7 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   - `level.rs` level load, scripts, cvars, serverinfo; `map_cycle.rs`
     `spawn_server`, `map_restart`, settle frames, baselines;
     `configstring_sync.rs` the configstring diff and send;
-    `console_cmds.rs` the console's commands, kick and ban, status.
+    `console_cmds.rs` CoD1's table of commands and its own handlers.
   - `sim_ops.rs` the script runtime and the client sims mirrored both ways;
     `vehicles.rs` UO's seat, vehicle fire and crush glue; `breach.rs` the
     bots' breach aim and shell arcs.

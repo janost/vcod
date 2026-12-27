@@ -103,13 +103,13 @@ impl App {
             return;
         }
         // The CoD4 systeminfo's dvars, `sv_cheats` among them
-        // (`CL_SystemInfoChanged`, iw3mp.exe 0x473ab0).
-        if let Some(si) = self
-            .session
-            .cod4_mut()
-            .and_then(|c| c.session.take_systeminfo())
-        {
-            let out = self.shell.apply_systeminfo(&si);
+        // (`CL_SystemInfoChanged`, iw3mp.exe 0x473ab0), then the `v`s.
+        if let Some(c) = self.session.cod4_mut() {
+            let mut out = match c.session.take_systeminfo() {
+                Some(si) => self.shell.apply_systeminfo(&si),
+                None => Vec::new(),
+            };
+            out.extend(c.session.menus.set_server_dvars(&mut self.shell));
             self.apply(event_loop, out);
         }
         // A CoD2 demo played out (`CL_DemoCompleted`, Mac 0x14c096).

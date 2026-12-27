@@ -638,13 +638,20 @@ impl BodySource {
         vcod_common::text::with_ascii_lowercase(name, |n| self.parts.get(n))
     }
 
-    /// Bone `bone` of model `model` as 1.7 leaves a bone no leaf reached.
-    pub fn base_local(&self, model: &str, bone: &str) -> Option<crate::skel::AnimMat> {
-        let bones = self.base_locals(model)?;
-        bones.iter().find(|(n, _)| n == bone).map(|(_, m)| *m)
+    /// The local quat of each of `skel`'s bones as 1.7 leaves a bone no leaf reached, off the first
+    /// of `models` that holds the bone. Such a local shifts nothing (`SkelModel::base_locals`).
+    pub fn base_quats<'a>(
+        &self,
+        skel: &vcod_common::skeleton::Skeleton,
+        models: impl Iterator<Item = &'a str>,
+    ) -> Vec<Option<[f32; 4]>> {
+        let bases: Vec<_> = models.filter_map(|m| self.base_locals(m)).collect();
+        let of = |bone: &str| bases.iter().copied().flatten().find(|(n, _)| n == bone);
+        let bones = skel.bones().iter();
+        bones.map(|b| of(&b.name).map(|(_, m)| m.quat)).collect()
     }
 
-    pub fn base_locals(&self, model: &str) -> Option<&[(String, crate::skel::AnimMat)]> {
+    fn base_locals(&self, model: &str) -> Option<&[(String, crate::skel::AnimMat)]> {
         vcod_common::text::with_ascii_lowercase(model, |m| self.bases.get(m).map(Vec::as_slice))
     }
 

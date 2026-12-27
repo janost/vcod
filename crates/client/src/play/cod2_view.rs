@@ -13,7 +13,6 @@ use vcod_cod2::ps;
 use vcod_cod2::weapon::WeaponDef;
 use vcod_common::pk3::Pk3Fs;
 
-use crate::cod2_viewmodel::view_weapon_index;
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_gun::{GunKeys, GunPose, GunState};
 use crate::play::cod2_input::spawn_key;
@@ -25,7 +24,7 @@ use crate::play::shock::{ShellShock, ShockFrame, kicked_angles};
 use vcod_cod2::net::flags::EF_TURRET_STANCE as EF_TURRET;
 use vcod_cod2::pmove::aim::{self, AimInput};
 use vcod_cod2::pmove::pm_type::{INTERMISSION as PM_INTERMISSION, SPECTATOR as PM_SPECTATOR};
-use vcod_cod2::pmove::weapon::{WeaponState, binocular_weapon};
+use vcod_cod2::pmove::weapon::WeaponState;
 use vcod_cod2::pmove::{Bob, PlayerState};
 
 /// What the view reads of the weapon `BG_GetViewmodelWeaponIndex` names.
@@ -364,9 +363,7 @@ impl ViewFx {
 
     /// The view weapon's sight keys.
     pub fn sight_def(f: &Frame, weapons: &LevelWeapons) -> Option<(SightDef, GunKeys)> {
-        let ps = &f.snap.ps;
-        let binoculars = i32::from(binocular_weapon(weapons.params()));
-        Some(weapons.get(view_weapon_index(ps, binoculars))?.sight)
+        Some(weapons.get(weapons.in_view(&f.snap.ps))?.sight)
     }
 
     /// One frame at cg.time `now`. `kick` is the HUD's `CG_DamageFeedback` record; `first_person`

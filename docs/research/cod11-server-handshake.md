@@ -588,7 +588,7 @@ per master host a second.
 - While a redirect is open `Com_Printf` writes its buffer and returns, so no
   console, stdout or log file gets the text: 1.1d 0x806b53e jumps past them at
   0x806b610, 1.5b 0x806f841 at 0x806f8b0, UO 1.51b 0x806fe79 at 0x806fee8.
-  VERIFIED (disassembly). vcod's `Server::print` does the same.
+  VERIFIED (disassembly). vcod's `rcon::Redirect` does the same.
 - `Rcon from <addr>:\n<argv 2>` / `Bad rcon from ...` (0x80d5ae3, 0x80d5acd)
   print before the redirect, so not in the reply. INFERRED. vcod logs a command
   that runs whole, on one line, for the log to say who was kicked and what was
@@ -602,7 +602,17 @@ per master host a second.
   slot not `CS_FREE`, an empty line. Row as Q3: `%3i %5i `, `CNCT `/`ZMBI
   `/`%4i ` ping, name padded to 16, `%7i ` ms since last packet, address
   padded to 22, `%5i` qport, ` %5i` rate. Ports print as signed shorts
-  (`127.0.0.1:-17446`). VERIFIED (capture).
+  (`127.0.0.1:-17446`). VERIFIED (capture). The `%7i ` is `svs.time`
+  (0x83b67a4, read at 0x8084856) less the slot's last packet time. VERIFIED
+  (disassembly).
+- 1.5's `status` (0x80880d0) prints CoD2's table: a `guid` column (`%6i `, the
+  client's +0x5a980) ahead of the name, the name as `%s^7` padded to 16 by the
+  characters drawn (0x8086076). The rest is 1.1's. UO 1.51b has the same header
+  string. VERIFIED (disassembly, strings).
+- 1.5's and UO's `kick` and `clientkick` take their usage from the command
+  typed: `Usage: %s <player name>\n%s all = kick everyone\n` (1.5b 0x80ddaa0)
+  and `Usage: %s <client number>\n`, as do `tempBanUser` and `tempBanClient`.
+  VERIFIED (the strings; 1.1's fixed texts are not in the binaries).
 - `NET_AdrToString` (0x8080ef4) prints `loopback` for type 2, `%i.%i.%i.%i:%i`
   for 4 (`NA_IP`), and the IPX format (0x80d3180) over ten zero bytes for any
   other, including `SV_AddTestClient`'s bot address (type 0, 0x80875cf). Its
@@ -1462,7 +1472,7 @@ keep the line reader, as their `ttycon` is forced off (cod2-protocol.md
 17.8, cod4-handshake.md 14.4). vcod differences:
 
 - The names are vcod's: the commands its console runs, in
-  `console::COMMANDS` order (and `COMMANDS_15` on 1.5 and UO), then the
+  `console_cmds::COMMANDS` order (and `COMMANDS_15` on 1.5 and UO), then the
   cvars sorted case-folded. The shared part is the true common prefix, so
   retail's uncut-prefix case above does not happen.
 - The line stops at 255 characters.

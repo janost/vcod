@@ -7,13 +7,15 @@
 
 use anyhow::{Context, Result, ensure};
 
-use crate::anim::{BodySource, Streams, script_string};
+use std::sync::Arc;
+
+use crate::anim::{Streams, script_string};
 use crate::assets::Assets;
 use crate::assets::model::XAnim;
 use crate::skel::{AnimMat, QUAT_SCALE, X, d, f};
 use vcod_common::dobjanim;
 use vcod_common::playerpose::{Cod4Arith, Leaf};
-use vcod_common::skeleton::Skeleton;
+use vcod_common::skeleton::AnimBinding;
 
 /// A short times [`QUAT_SCALE`], stored (`fild`, `fmul`, `fstp`).
 fn q(s: i16) -> f32 {
@@ -322,11 +324,8 @@ impl Frame {
         if self.last || n == 0 {
             return Key::Last(n);
         }
-        let i = keys[1..]
-            .iter()
-            .position(|&k| u32::from(k) > self.whole)
-            .unwrap_or(n - 1)
-            .min(n - 1);
+        // Ascending ([`check_keys`]).
+        let i = keys[1..n].partition_point(|&k| u32::from(k) <= self.whole);
         let k = |k: u16| self.frame.with(f64::from(k));
         let frac = (self.frame - k(keys[i])) / self.frame.with(f64::from(keys[i + 1] - keys[i]));
         Key::At(
@@ -406,22 +405,18 @@ pub fn calc(root: &Tree, bones: usize, a: Cod4Arith) -> (Vec<AnimMat>, Vec<bool>
 }
 
 /// A player body's locals by `skel`'s bone (cod4-player-anims.md 11), `channels` off
-/// `playerpose::player_leaves`. A bone no leaf reached takes its own local in the first of `models`
-/// that holds it. `None` where a clip is not in `src`.
-pub fn player_locals(
-    src: &BodySource,
-    skel: &Skeleton,
-    models: &[&str],
+/// `playerpose::player_leaves` and `clip` a leaf's parts with their bones in `skel`. A bone no leaf
+/// reached takes its local in `base` ([`BodySource::base_quats`]). `None` where `clip` has none.
+pub fn player_locals<'a>(
+    base: &[Option<[f32; 4]>],
     channels: &[(f32, Vec<Leaf>)],
+    clip: impl Fn(&str) -> Option<(&'a Parts, Arc<AnimBinding>)>,
     a: Cod4Arith,
 ) -> Option<Vec<Option<AnimMat>>> {
     let mut held = Vec::new();
     for (_, leaves) in channels {
         for l in leaves {
-            let parts = src.parts(&l.clip)?;
-            let remap: Vec<Option<usize>> =
-                parts.bones.iter().map(|n| skel.bone_index(n)).collect();
-            held.push((parts, remap));
+            held.push(clip(&l.clip)?);
         }
     }
     let mut held = held.iter();
@@ -434,7 +429,7 @@ pub fn player_locals(
                 .zip(held.by_ref())
                 .map(|(l, (clip, remap))| Tree::Leaf {
                     clip,
-                    remap,
+                    remap: remap.slots(),
                     time: l.time,
                     weight: l.weight,
                 })
@@ -448,18 +443,17 @@ pub fn player_locals(
             children: nodes,
         }],
     };
-    let (mats, reached) = calc(&root, skel.bones().len(), a);
-    // Each model's base locals looked up once, in `models`' order.
-    let bases: Vec<_> = models.iter().filter_map(|m| src.base_locals(m)).collect();
+    let (mats, reached) = calc(&root, base.len(), a);
     Some(
         mats.into_iter()
             .zip(reached)
-            .zip(skel.bones())
-            .map(|((m, r), bone)| match r {
+            .zip(base)
+            .map(|((m, r), base)| match r {
                 true => Some(m),
-                false => bases
-                    .iter()
-                    .find_map(|b| b.iter().find(|(n, _)| *n == bone.name).map(|(_, m)| *m)),
+                false => base.map(|quat| AnimMat {
+                    quat,
+                    ..AnimMat::IDENTITY
+                }),
             })
             .collect(),
     )

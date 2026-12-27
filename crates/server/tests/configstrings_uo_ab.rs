@@ -107,7 +107,7 @@ fn server_at(
     .start(fs);
     if replay {
         sv.set_again(sets);
-        sv.drain_console(start);
+        sv.drain_console();
     }
     for i in 1..=frames {
         sv.tick(start + std::time::Duration::from_millis(50 * u64::from(i)));
@@ -145,7 +145,7 @@ fn the_configstring_table_matches_uo_on_mp_cassino() {
     // one spawn and one `map_restart`, whose level starts three 100 ms settle frames later.
     let mut sv = server_with(fs, "mp_cassino", "dm", 0, &[], 1_810_050 - 300);
     sv.push_console("map_restart");
-    sv.drain_console(std::time::Instant::now());
+    sv.drain_console();
     check(retail(), table_of(&sv), "mp_cassino dm");
 }
 

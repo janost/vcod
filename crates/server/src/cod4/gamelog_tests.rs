@@ -171,6 +171,7 @@ fn cod4_console_dumpuser_kick_and_dvar_commands() {
     assert_eq!(sv.cvar("g_inactivity"), "0");
     let list = console(&mut sv, "cmdlist");
     assert!(list.starts_with("cmdlist\nsay\nvstr\n"), "{list}");
+    assert!(!list.contains("bot"), "vcod's own commands: {list}");
     let (names, count) = list.trim_end().rsplit_once('\n').unwrap();
     let count = count.strip_suffix(" commands").and_then(|n| n.parse().ok());
     assert_eq!(count, Some(names.lines().count()), "{list}");
@@ -183,7 +184,7 @@ fn cod4_console_dumpuser_kick_and_dvar_commands() {
         console(&mut sv, "kick shooter"),
         format!("1:shooter EXE_PLAYERKICKED\nshooter (guid \"{guid}\") was kicked for cheating\n")
     );
-    assert!(sv.temp_banned(&guid, None));
+    assert_eq!(sv.ban_on(probes[1].addr, &guid), Some("temporarily"));
     assert_eq!(
         console(&mut sv, "onlykick t\u{f6}rget"),
         "0:t\u{f6}rget EXE_PLAYERKICKED\n"

@@ -80,7 +80,7 @@ impl Run {
 
     fn tick(&mut self) {
         self.now += Duration::from_millis(50);
-        Cod4Game::drain_console(&mut self.sv, self.now);
+        Cod4Game::drain_console(&mut self.sv);
         self.sv.tick_frames(self.now, 1);
         self.sv.take_outgoing();
     }

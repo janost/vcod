@@ -226,7 +226,7 @@ pub(crate) fn live_join_with<T: Send + 'static>(
     // A victim's pin: mortal, and whether he has stood up yet.
     let (mut mortal, mut up) = (false, false);
     let mut mounting: Option<(usize, [f32; 3], u32)> = None;
-    serve(&mut sv, &sock, &clock, &client, |sv, now, _| {
+    serve(&mut sv, &sock, &clock, &client, |sv, _, _| {
         let mut pin = None;
         match rx.try_recv() {
             Ok(Ctl::Command(text)) => sv.send_server_command(0, &text),
@@ -284,7 +284,7 @@ pub(crate) fn live_join_with<T: Send + 'static>(
             Ok(Ctl::Console(line)) => {
                 use vcod_server::engine::GameModule;
                 sv.core.console.push_back(line);
-                vcod_server::cod4::Cod4Game::drain_console(sv, now);
+                vcod_server::cod4::Cod4Game::drain_console(sv);
             }
             Err(_) => {}
         }

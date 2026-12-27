@@ -1,13 +1,15 @@
 //! CoD2's connectionless packets (docs/research/cod2-protocol.md 1):
 //! `getchallenge`, the plain-text `connect`, `getinfo`, `getstatus` and
-//! `rcon`, and the console the last runs.
+//! `rcon`, and the table of the console the last runs.
 
 use std::net::SocketAddr;
 use std::time::Instant;
 
-use super::{Cod2Game, Cod2Server, State};
+use super::{Cod2Game, Cod2Server};
 use crate::cvars::Domain;
-use crate::engine::{GameModule, conn};
+use crate::engine::bans::{Guid, guid_of};
+use crate::engine::console::{Command, ConsoleGame, Seat, StatusForm, chat};
+use crate::engine::{Engine, conn};
 use crate::rcon::Redirect;
 use crate::server::bot_admin;
 
@@ -239,6 +241,97 @@ pub(super) const SYSTEMINFO: &[&str] = &[
     "timescale",
 ];
 
+/// The commands of retail's `cmdlist` that vcod runs, in its order (live,
+/// cod2-protocol.md 17.9).
+const COMMANDS: &[Command<Cod2Game>] = &[
+    ("cmdlist", Engine::list_commands),
+    ("touchFile", Engine::touch_file),
+    ("map", Engine::load_map),
+    ("set", Engine::set_command),
+    ("tell", Engine::console_tell),
+    ("say", Engine::console_say),
+    ("killserver", Engine::kill_server),
+    ("devmap", Engine::load_map),
+    ("map_rotate", Engine::rotate_map),
+    ("fast_restart", Engine::restart_fast),
+    ("map_restart", Engine::restart_map),
+    ("dumpuser", Engine::dump_user),
+    ("systeminfo", Engine::system_info),
+    ("serverinfo", Engine::server_info),
+    ("status", Engine::status),
+    ("clientkick", Engine::kick_by_number),
+    ("unbanUser", Engine::unban_user),
+    ("tempBanClient", Engine::kick_by_number),
+    ("tempBanUser", Engine::kick_by_name),
+    ("kick", Engine::kick_by_name),
+    ("banClient", Engine::ban_player),
+    ("banUser", Engine::ban_player),
+    ("onlykick", Engine::kick_by_name),
+    ("heartbeat", Engine::beat),
+    ("quit", Engine::quit),
+    ("exec", Engine::exec_file),
+    ("wait", Engine::wait),
+    ("vstr", Engine::vstr),
+    ("setu", Engine::set_command),
+    ("dvar_float", Engine::dvar_typed),
+    ("dvar_int", Engine::dvar_typed),
+    ("dvar_bool", Engine::dvar_typed),
+    ("reset", Engine::reset),
+    ("setfromdvar", Engine::set_from_dvar),
+    ("seta", Engine::set_command),
+    ("sets", Engine::set_command),
+    ("togglep", Engine::toggle),
+    ("toggle", Engine::toggle),
+];
+const BOT_COMMANDS: &[Command<Cod2Game>] = &bot_admin::commands();
+
+impl ConsoleGame for Cod2Game {
+    const NO_GUID: &'static str = "Can't ban user, GUID is 0\n";
+
+    fn commands(_: &Cod2Server) -> [&'static [Command<Self>]; 3] {
+        [COMMANDS, &[], BOT_COMMANDS]
+    }
+    fn cvar_command(e: &mut Cod2Server, args: &[String], out: &mut Redirect) -> bool {
+        let query = e.game.cvars().query(&args[0]);
+        e.dvar_line(args, query, out)
+    }
+    /// `SVC_Status` (0x8094cc9) and `SV_Serverinfo_f` (0x808cbc1) read
+    /// the dvars, not configstring 0 (cod2-protocol.md 15.4.1.5).
+    fn serverinfo(e: &Cod2Server) -> String {
+        e.serverinfo()
+    }
+    /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x808cbe9).
+    fn systeminfo(e: &Cod2Server) -> String {
+        e.systeminfo()
+    }
+    fn say_to_all(e: &mut Cod2Server, text: &str) {
+        e.send_to_all(&chat(text));
+    }
+    fn map(e: &Cod2Server) -> &str {
+        &e.game.cfg.map
+    }
+    fn status_form(_: &Cod2Server) -> StatusForm {
+        StatusForm::DRAWN
+    }
+    fn script(e: &mut Cod2Server) -> Option<&mut crate::game::script::ScriptRuntime> {
+        e.game.level.as_mut().map(|l| &mut l.rt)
+    }
+    fn seat(e: &Cod2Server, slot: usize) -> Option<Seat<'_>> {
+        let c = e.core.clients.get(slot)?.as_ref()?;
+        Some(conn::seat::<Self>(c, ""))
+    }
+    /// vcod's stand-in for the authorize server's ([`guid_of`]).
+    fn guid(addr: SocketAddr, _: &str) -> Guid {
+        Guid::Num(guid_of(crate::engine::Lan::Cod2, addr))
+    }
+    fn kick_ban_time(e: &Cod2Server) -> f32 {
+        e.game.cvars().float("sv_kickBanTime")
+    }
+    fn drop_client(e: &mut Cod2Server, slot: usize, reason: &str) {
+        e.drop_client(slot, reason);
+    }
+}
+
 impl Cod2Server {
     pub(super) fn connectionless(&mut self, from: SocketAddr, payload: &[u8], now: Instant) {
         // `v` and the binary rest past its line (`SV_VoicePacket`, 1.7).
@@ -248,7 +341,7 @@ impl Cod2Server {
         }
         let text = conn::oob_line(payload);
         let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, &text);
-        self.game.argv1 = args.get(1).cloned().unwrap_or_default();
+        self.core.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {
             return;
         };
@@ -322,7 +415,7 @@ impl Cod2Server {
             && self.game.cvars().get("fs_game").is_empty()
             && !self.game.iwds.referenced.is_empty()
         {
-            self.game.argv1 = self
+            self.core.argv1 = self
                 .game
                 .iwds
                 .referenced
@@ -341,258 +434,4 @@ impl Cod2Server {
                     .is_some_and(|d| d.len() == 2 && d.bytes().all(|b| b.is_ascii_digit()))
             })
     }
-
-    /// The console (`SV_AddOperatorCommands`, Mac 0x172136) and a bare cvar name.
-    pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
-        #[cfg(test)]
-        crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
-        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, line);
-        self.game.argv1 = args.get(1).cloned().unwrap_or_default();
-        let Some(cmd) = args.first() else {
-            return;
-        };
-        let arg = |i: usize| args.get(i).map_or("", String::as_str);
-        match cmd.to_ascii_lowercase().as_str() {
-            "status" => self.status(out),
-            "serverinfo" | "systeminfo" | "dumpuser" | "tell" | "banuser" | "banclient"
-            | "unbanuser" => {
-                self.console_common(&args, out);
-            }
-            // `SV_ConSay_f` (Mac 0x171d16): `h` to everyone, the arguments
-            // joined.
-            "say" if args.len() > 1 => {
-                let text = format!(
-                    "h \"\u{15}console: {}\"",
-                    crate::engine::conn::console_args(&args[1..])
-                );
-                for slot in 0..self.core.clients.len() {
-                    if self.core.clients[slot]
-                        .as_ref()
-                        .is_some_and(|c| c.state != State::Connected)
-                    {
-                        self.send_server_command(slot, &text);
-                    }
-                }
-            }
-            "say" => out.print(crate::rcon::SAY_USAGE),
-            // `SV_KickUser_f` (0x808c3bc); `kick` and `tempBanUser` are `SV_TempBan_f`
-            // (0x808c55e), which bans the guid for `sv_kickBanTime` (cod2-protocol.md 17.7).
-            "kick" | "onlykick" | "tempbanuser" => {
-                if args.len() != 2 {
-                    out.print(&format!(
-                        "Usage: {cmd} <player name>\n{cmd} all = kick everyone\n"
-                    ));
-                } else if let Some(slot) = self.player_by_name(arg(1), out) {
-                    let ban = !cmd.eq_ignore_ascii_case("onlykick");
-                    self.kick_and_temp_ban(slot, ban, out);
-                } else if arg(1).eq_ignore_ascii_case("all") {
-                    // The kick returns no guid for `all`: no ban.
-                    for slot in 0..self.core.clients.len() {
-                        if self.core.clients[slot].is_some() {
-                            self.kick(slot, out);
-                        }
-                    }
-                }
-            }
-            // `SV_KickClient_f` (0x808c4d0) by slot: `clientkick` alone,
-            // `tempBanClient` (`SV_TempBanNum_f` 0x808c6bc) with the ban.
-            "clientkick" | "tempbanclient" => {
-                if args.len() != 2 {
-                    out.print(&format!("Usage: {cmd} <client number>\n"));
-                } else if let Some(slot) = self.player_by_num(arg(1), out) {
-                    let ban = cmd.eq_ignore_ascii_case("tempbanclient");
-                    self.kick_and_temp_ban(slot, ban, out);
-                }
-            }
-            "map" | "devmap" if arg(1).is_empty() => out.print(&crate::rcon::map_usage(cmd)),
-            "map" | "devmap" => {
-                let devmap = cmd.eq_ignore_ascii_case("devmap");
-                let r = self.map_command(arg(1), devmap, out);
-                self.game.fatal = self.go_on("cod2", r, out).or(self.game.fatal.take());
-            }
-            // `SV_MapRestart_f`, `SV_FastRestart_f` and `SV_MapRotate_f`.
-            "map_restart" | "fast_restart" | "map_rotate" => {
-                let r = match cmd.to_ascii_lowercase().as_str() {
-                    "map_restart" => self.map_restart(out),
-                    "fast_restart" => self.fast_restart(out),
-                    _ => self.map_rotate(out),
-                };
-                self.game.fatal = self.go_on("cod2", r, out).or(self.game.fatal.take());
-            }
-            // vcod's bot management (`server/bot_admin.rs`, docs/bots.md).
-            "addbot" => bot_admin::add_bot_command(self, &args[1..], out),
-            "removebot" | "kickbot" => {
-                let arg = (args.len() > 1).then(|| args[1..].join(" "));
-                bot_admin::remove_bot_command(self, arg.as_deref(), out);
-            }
-            "listbots" => bot_admin::list_bots(self, out),
-            "heartbeat" => self.core.masters.force(),
-            // `SV_KillServer_f`, `SV_Shutdown` with the process kept up.
-            "killserver" => Cod2Game::shutdown(self, "EXE_SERVERKILLED"),
-            "quit" => {
-                Cod2Game::shutdown(self, "EXE_SERVERQUIT");
-                self.core.quit = true;
-            }
-            "set" | "seta" | "sets" => {
-                if let Some((name, value)) = crate::cvars::set_args(&args) {
-                    self.console_set(name, &value, out);
-                } else {
-                    out.print(&crate::cvars::dvar_set_usage(cmd));
-                }
-            }
-            name => match self.game.cvars().query(name) {
-                Some(_) if args.len() >= 2 => {
-                    self.console_set(name, &args[1..].join(" "), out);
-                }
-                Some(query) => out.print(&query),
-                None => out.print(&crate::rcon::unknown_command(cmd)),
-            },
-        }
-    }
-
-    /// `SV_Status_f` (Mac 0x171a62): a row per client, the name padded to
-    /// 16 drawn characters and the address to 22, the port printed as a
-    /// signed short as on 1.1 (live, cod2-protocol.md 1.6).
-    fn status(&mut self, out: &mut Redirect) {
-        out.print(&format!("map: {}\n", self.game.cfg.map));
-        out.print(
-            "num score ping guid   name            lastmsg address               qport rate\n",
-        );
-        out.print(
-            "--- ----- ---- ------ --------------- ------- --------------------- ----- -----\n",
-        );
-        for slot in 0..self.core.clients.len() {
-            let score = self.game.level.as_mut().map_or(0, |l| {
-                l.rt.client_field(slot, "score")
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(0)
-            });
-            let Some(c) = self.core.clients[slot].as_ref() else {
-                continue;
-            };
-            let ping = match c.state {
-                State::Connected => "CNCT ".to_string(),
-                State::Zombie => "ZMBI ".to_string(),
-                _ => format!(
-                    "{:4} ",
-                    crate::engine::link::calc_ping(&c.link.ping_ring).min(9999)
-                ),
-            };
-            let name = client_name(c);
-            let pad = 16usize.saturating_sub(draw_len(name));
-            // `NET_AdrToString` of a bot's address reads the IPX form
-            // (VERIFIED live, a test client in retail's `status`).
-            let addr = if c.bot {
-                "00000000.000000000000:0".to_string()
-            } else {
-                format!("{}:{}", c.link.addr.ip(), c.link.addr.port() as i16)
-            };
-            let rate = vcod_common::net::info_value_for_key(&c.link.userinfo, "rate")
-                .map_or(0, crate::game::builtins::cvar::atoi);
-            out.print(&format!(
-                "{slot:3} {score:5} {ping}{:6} {name}^7{}{:7} {addr}{}{:5} {rate:5}\n",
-                if c.bot {
-                    0
-                } else {
-                    crate::engine::bans::guid_of(crate::engine::Lan::Cod2, c.link.addr)
-                },
-                " ".repeat(pad),
-                self.core.sv_time_ms - c.link.last_packet_ms,
-                " ".repeat(22usize.saturating_sub(addr.len())),
-                c.link.netchan.qport,
-            ));
-        }
-        out.print("\n");
-    }
-
-    /// A kick: the drop and its `<slot>:<name> <reason>` console line.
-    fn kick(&mut self, slot: usize, out: &mut Redirect) {
-        let name = self.core.clients[slot]
-            .as_ref()
-            .map_or(String::new(), |c| c.name.clone());
-        self.drop_client(slot, "EXE_PLAYERKICKED");
-        out.print(&format!("{slot}:{name} EXE_PLAYERKICKED\n"));
-    }
-
-    /// The kick (`FUN_0808c316`), then for `ban` and a non-zero guid
-    /// `%s (guid %i) was kicked for cheating` and the guid into the
-    /// temporary table (`SV_TempBan_f` 0x808c55e).
-    fn kick_and_temp_ban(&mut self, slot: usize, ban: bool, out: &mut Redirect) {
-        let Some((guid, name)) = self.guid_and_name(slot) else {
-            return;
-        };
-        self.kick(slot, out);
-        if ban && guid != 0 {
-            out.print(&format!("{name} (guid {guid}) was kicked for cheating\n"));
-            self.core.run.temp_bans.add(guid, self.core.sv_time_ms);
-        }
-    }
-
-    /// `SV_BanClient` (0x808d75a): a guid of 0 or one already in `ban.txt`
-    /// is refused with a print; otherwise `%i %s\r\n` is appended and the
-    /// client kicked.
-    pub(super) fn ban_client(&mut self, slot: usize, out: &mut Redirect) {
-        let Some((guid, name)) = self.guid_and_name(slot) else {
-            return;
-        };
-        if guid == 0 {
-            out.print("Can't ban user, GUID is 0\n");
-        } else if self.core.bans.is_banned(guid) {
-            out.print(&format!("This GUID ({guid}) is already banned\n"));
-        } else {
-            self.core.bans.append(guid, &name);
-            self.kick(slot, out);
-        }
-    }
-
-    /// A client's guid and its name as the bans write it (`I_CleanStr`
-    /// over the first 63 characters).
-    fn guid_and_name(&self, slot: usize) -> Option<(i32, String)> {
-        let c = self.core.clients[slot].as_ref()?;
-        let name = client_name(c);
-        let guid = if c.bot {
-            0
-        } else {
-            crate::engine::bans::guid_of(crate::engine::Lan::Cod2, c.link.addr)
-        };
-        Some((guid, crate::game::say::clean_name(name)))
-    }
-
-    /// `SV_GetPlayerByName` (Mac 0x1713d8): a name as sent, or cleaned of
-    /// colours, case folded.
-    pub(super) fn player_by_name(&self, name: &str, out: &mut Redirect) -> Option<usize> {
-        let found = self.core.clients.iter().position(|c| {
-            c.as_ref().is_some_and(|c| {
-                let n = client_name(c);
-                n.eq_ignore_ascii_case(name)
-                    || crate::game::say::clean_name(n).eq_ignore_ascii_case(name)
-            })
-        });
-        if found.is_none() {
-            out.print(&format!("Player {name} is not on the server\n"));
-        }
-        found
-    }
-}
-
-/// The name the console reads (`cl+0x20c48`): empty for a zombie, since
-/// `SV_FreeClient` (0x808e1ea) clears it at the drop (cod2-protocol.md 17.7).
-fn client_name(c: &super::Client) -> &str {
-    if c.state == State::Zombie {
-        return "";
-    }
-    &c.name
-}
-
-/// `I_DrawStrlen`: the characters drawn, `^` and the colour digit after it
-/// not counted.
-fn draw_len(s: &str) -> usize {
-    let mut chars = s.chars().peekable();
-    let mut n = 0;
-    while let Some(c) = chars.next() {
-        if c != '^' || chars.next_if(char::is_ascii_digit).is_none() {
-            n += 1;
-        }
-    }
-    n
 }

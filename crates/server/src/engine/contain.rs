@@ -89,11 +89,11 @@ impl<G: super::GameModule> super::Engine<G> {
     }
 
     /// Why the binary has to exit: the level panicked too often, or no
-    /// level loads ([`super::GameModule::take_fatal`]). The server is shut
+    /// level loads ([`super::EngineCore::fatal`]). The server is shut
     /// down for it, the clients' last messages in the outbox.
     pub fn fatal(&mut self) -> Option<anyhow::Error> {
         let panicked = self.core.panics.fatal.take().map(anyhow::Error::msg);
-        let e = panicked.or_else(|| G::take_fatal(self))?;
+        let e = panicked.or_else(|| self.core.fatal.take())?;
         let down = vcod_common::contain::catch(false, || G::shutdown(self, "EXE_SERVERQUIT"));
         if let Err(msg) = down {
             log::error!("the shutdown panicked ({msg})");

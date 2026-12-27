@@ -1353,7 +1353,7 @@ mod tests {
                 if !asked && restart.load(Ordering::Relaxed) {
                     asked = true;
                     sv.core.console.push_back("fast_restart".into());
-                    Cod4Game::drain_console(sv, now);
+                    Cod4Game::drain_console(sv);
                     *next = now;
                 }
                 true

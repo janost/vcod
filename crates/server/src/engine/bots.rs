@@ -12,7 +12,6 @@ use crate::botmgmt::{self, Member, Settings, Side, cvar};
 use crate::bots::Bot;
 use crate::bots::driver::BotWorld;
 use crate::bots::game_bots::{GameBots, OwnBots};
-use crate::rcon::Redirect;
 use crate::server::bot_admin::{AdminHost, Ledger, roster_side};
 
 /// What CoD2's and CoD4's bot glue does differently.
@@ -159,12 +158,6 @@ impl<G: BotGame> AdminHost for Engine<G>
 where
     Engine<G>: BotWorld,
 {
-    type Out = Redirect;
-
-    fn say(&mut self, out: &mut Redirect, msg: &str) {
-        out.print(msg);
-    }
-
     fn level_running(&self) -> bool {
         self.game.level_running()
     }

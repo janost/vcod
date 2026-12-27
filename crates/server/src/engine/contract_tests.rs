@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use super::bans::guid_of;
 use super::clock_tests::{Cod1Player, Cod2Player, Player};
 use super::conn::ConnGame;
+use super::console::ConsoleGame;
 use super::link::{Lan, PER_IP_CVAR, PER_IP_REFUSAL};
 use super::ratelimit::{
     ADDR_BURST, ADDR_PERIOD, GLOBAL_BURST, GLOBAL_PERIOD, REPLY_BURST, REPLY_PERIOD,
@@ -30,7 +31,7 @@ use vcod_common::net::{info_value_for_key, voice};
 type Client<P> = <<P as Player>::Game as GameModule>::Client;
 
 /// A server with no level, and what its game does its own way.
-trait Bare: Player + 'static {
+trait Bare: Player<Game: ConsoleGame> + 'static {
     type Frame;
     /// The version a client of another protocol is told.
     const VERSION: &'static str;
@@ -211,6 +212,7 @@ on_every_server! {
     a_silent_client_times_out: timeouts;
     a_challenge_argument_adds_no_keys: challenge_argument;
     rcon_needs_its_password_and_has_a_window: rcon_window;
+    rcon_runs_the_commands_every_console_has: console;
     a_long_configstring_arrives_whole: long_configstring;
     a_long_client_message_arrives_whole: long_client_message;
     a_client_between_levels_gets_his_gamestate: between_levels;
@@ -652,6 +654,72 @@ fn rcon_window<P: Bare>() {
     assert!(log.contains("s3cret"), "the server's own console: {log:?}");
 }
 
+/// Each command in capitals: names fold case. The replies go to the asker
+/// alone.
+fn console<P: Bare>() {
+    let [cvar, ..] = P::RCON;
+    let mut r = Rig::<P>::new(4, &[(cvar, "pw")]);
+    let (from, player) = (lan(1, 5000), lan(2, 5001));
+    r.join(player);
+    r.player(player)
+        .command("userinfo \"\\name\\^1j\\rate\\5000\"");
+    r.play(500);
+    let ask = |r: &mut Rig<P>, line: &str| {
+        r.play(500);
+        r.sv.take_outgoing();
+        r.send(from, &build_oob(&format!("rcon pw {line}")));
+        let mut text = String::new();
+        for (to, pkt) in r.sv.take_outgoing() {
+            let print = pkt.strip_prefix(&[0xff; 4]).map(vcod_common::text::latin1);
+            let print = print.and_then(|t| t.strip_prefix("print\n").map(str::to_string));
+            assert!(to == from || print.is_none(), "{line} answers {to}");
+            text += &print.unwrap_or_default();
+        }
+        text
+    };
+    for (line, start) in [
+        ("STATUS", "map: mp_"),
+        ("SERVERINFO", "Server info settings:\ng_"),
+        ("SYSTEMINFO", "System info settings:\n"),
+        (
+            "DUMPUSER J",
+            "userinfo\n--------\nname                ^1j\n",
+        ),
+        ("LISTBOTS", "num team"),
+        ("REMOVEBOT 0", "usage: removebot"),
+        ("KICKBOT 0", "usage: removebot"),
+        ("ADDBOT x", "usage: addbot"),
+        ("KICK", "Usage: "),
+        ("KICK nobody", "Player nobody is not on the server\n"),
+        ("CLIENTKICK x", "Bad slot number: x\n"),
+        ("CLIENTKICK 9", "Bad client slot: 9\n"),
+        ("CLIENTKICK 3", "Client 3 is not active\n"),
+        ("BANUSER a b", "Usage: banUser <player name>\n"),
+        ("BANCLIENT", "Usage: banClient <client number>\n"),
+        ("DUMPUSER", "Usage: info <userid>\n"),
+        ("SAY", "Usage: say <text>\n"),
+        ("EXEC", "exec <filename> : execute a script file\n"),
+    ] {
+        let reply = ask(&mut r, line);
+        assert!(reply.starts_with(start), "{line}: {reply:?}");
+    }
+    for line in ["HEARTBEAT", "SETA vt 5", "SAY hi there"] {
+        assert_eq!(ask(&mut r, line), "", "{line}");
+    }
+    let reply = ask(&mut r, "EXEC ../server");
+    assert!(reply.contains("couldn't exec ../server\n"), "{reply:?}");
+    assert_eq!(
+        ask(&mut r, "KICK all"),
+        "Player all is not on the server\n0:^1j EXE_PLAYERKICKED\n"
+    );
+    assert_eq!(ask(&mut r, "CLIENTKICK 0"), "", "a zombie");
+    assert_eq!(ask(&mut r, "KILLSERVER"), "");
+    assert!(!r.sv.quit_requested());
+    r.sv.push_console("QUIT");
+    r.sv.exec_console(r.now);
+    assert!(r.sv.quit_requested());
+}
+
 thread_local! {
     /// What this test's thread logged at `info` and above.
     static LOGGED: RefCell<String> = const { RefCell::new(String::new()) };
@@ -761,8 +829,29 @@ type Row<P> = (&'static str, fn(&mut Rig<P>));
 /// What [`HOSTILE`] does. A row asserts the bound on its cost; [`hostile`]
 /// checks the honest player after each. A flood of `score ` is not here: its
 /// scoreboard needs a level (each game's own flood test).
-fn hostile_rows<P: Bare>() -> [Row<P>; 10] {
+fn hostile_rows<P: Bare>() -> [Row<P>; 11] {
     [
+        ("console commands sent as his own and as chat", |r| {
+            let name = r.status(StatusQuery::Info);
+            for line in [
+                "quit",
+                "killserver",
+                "sv_hostname owned",
+                "set sv_hostname owned",
+                "exec server",
+                "kick all",
+                "say \";quit;set sv_hostname owned\"",
+                "say a\nquit\nset sv_hostname owned",
+                "say_team \"\";quit",
+                "tell 0 ;killserver",
+            ] {
+                r.player(HOSTILE).command(line);
+                r.play(500);
+                assert!(!r.sv.quit_requested(), "{line:?}");
+                assert_eq!(r.status(StatusQuery::Info), name, "{line:?}");
+                assert_eq!(r.sv.core.console.len(), 0, "{line:?}");
+            }
+        }),
         ("connects refused, packets of no client", |r| {
             let refused = P::connect_packet("\\protocol\\99");
             let from = wan(2, 5000);

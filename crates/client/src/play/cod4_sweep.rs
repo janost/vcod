@@ -230,9 +230,9 @@ fn crash_war(
 
 /// [`run_held`]'s frame hook: the console each frame, as the dedicated server's loop drains it.
 #[cfg(test)]
-fn drain(sv: &mut vcod_server::cod4::Cod4Server, at: Instant, _: &mut Instant) -> bool {
+fn drain(sv: &mut vcod_server::cod4::Cod4Server, _: Instant, _: &mut Instant) -> bool {
     use vcod_server::engine::GameModule;
-    <vcod_server::cod4::Cod4Game as GameModule>::drain_console(sv, at);
+    <vcod_server::cod4::Cod4Game as GameModule>::drain_console(sv);
     true
 }
 

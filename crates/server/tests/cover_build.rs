@@ -129,7 +129,7 @@ fn cover_build_cod4() {
     sv.bots_mut().unwrap().wait_for_graph();
     for _ in 0..TICKS {
         now += FRAME;
-        Cod4Game::drain_console(&mut sv, now);
+        Cod4Game::drain_console(&mut sv);
         sv.tick_frames(now, 1);
         sv.take_outgoing();
     }

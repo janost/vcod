@@ -42,7 +42,7 @@ impl<G: GameModule> Engine<G> {
     /// `Cbuf_Execute` as the loop runs it ([`GameModule::drain_console`]),
     /// a panic in it handled as a frame's.
     pub fn exec_console(&mut self, now: Instant) {
-        if let Err(msg) = vcod_common::contain::catch(false, || G::drain_console(self, now)) {
+        if let Err(msg) = vcod_common::contain::catch(false, || G::drain_console(self)) {
             self.level_panicked("the console", &msg, now);
         }
         self.check_rotation();
@@ -253,7 +253,7 @@ pub trait GameModule: Sized {
     fn drop_sender(e: &mut Engine<Self>, from: SocketAddr, pkt: &[u8], reason: &str);
     /// `Cbuf_Execute`: the queued console lines. The loop runs it ahead
     /// of counting the frames owed (`Com_Frame`).
-    fn drain_console(e: &mut Engine<Self>, now: Instant);
+    fn drain_console(e: &mut Engine<Self>);
     /// What the tty console's tab completes against: the commands, then
     /// the cvars (`Cmd_CommandCompletion`, `Cvar_CommandCompletion`).
     /// Only CoD1 runs that console.
@@ -336,11 +336,6 @@ pub trait GameModule: Sized {
         (Words::Cod2, Keywords::Base)
     }
 
-    /// The load failure that left no level and no map to go back to
-    /// ([`super::rotation::Loads`]), taken: the loop ends the process on it.
-    fn take_fatal(_e: &mut Engine<Self>) -> Option<anyhow::Error> {
-        None
-    }
     /// The loop put the tick's outbox on the socket at `at`.
     fn frame_sent(_e: &mut Engine<Self>, _at: Instant) {}
 }
@@ -570,7 +565,7 @@ mod tests {
         fn connectionless(_e: &mut Engine<Self>, _f: SocketAddr, _p: &[u8], _a: Arrival) {}
         fn client_packet(_e: &mut Engine<Self>, _f: SocketAddr, _p: &[u8], _a: Arrival) {}
         fn drop_sender(_e: &mut Engine<Self>, _f: SocketAddr, _p: &[u8], _r: &str) {}
-        fn drain_console(_e: &mut Engine<Self>, _now: Instant) {}
+        fn drain_console(_e: &mut Engine<Self>) {}
         fn configstrings_head(e: &mut Engine<Self>) {
             e.game.0.push("cs");
         }

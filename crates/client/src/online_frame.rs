@@ -233,8 +233,6 @@ impl App {
         );
         cgame_init(view, join, &mut self.shell, &self.fs, net, &mut self.config)
             .map_err(anyhow::Error::msg)?;
-        let cvar = |c: &str| join.cvars.get(c, net.configstrings(), &self.shell);
-        prewarm_hud(self.hud.as_ref(), r, &self.fs, net, phase, &cvar);
         let t_menus = Instant::now();
         load_script_menus(
             &mut self.ui,
@@ -245,6 +243,9 @@ impl App {
         )
         .map_err(anyhow::Error::msg)?;
         vcod_common::laps::span(t_menus, || "script menus".into());
+        let cvar = |c: &str| join.cvars.get(c, net.configstrings(), &self.shell);
+        let hud = self.hud.as_ref();
+        prewarm_hud(hud, &self.ui, &self.shell, r, &self.fs, net, phase, &cvar);
         Ok(())
     }
 

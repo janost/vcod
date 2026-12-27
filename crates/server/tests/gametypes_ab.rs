@@ -287,7 +287,7 @@ fn run_ours(
         }
         // Retail's host time, replayed ([`RetailClock`]): the console first,
         // then the frames a restart or a stall owes, then one snapshot.
-        sv.drain_console(now);
+        sv.drain_console();
         let mut owed = 0u64;
         if sv.server_id() != server_id {
             if sv.server_id() & 0xf0 == server_id & 0xf0 {

@@ -58,7 +58,7 @@ fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
         if !asked && spawned_once.load(Ordering::Relaxed) {
             asked = true;
             sv.core.console.push_back("map mp_backlot".into());
-            Cod4Game::drain_console(sv, now);
+            Cod4Game::drain_console(sv);
             *next = now;
         }
         true
@@ -136,7 +136,7 @@ fn cod4_live_a_new_gametype_loads_the_same_map_again() {
                 for l in lines {
                     sv.core.console.push_back(l.to_string());
                 }
-                Cod4Game::drain_console(sv, now);
+                Cod4Game::drain_console(sv);
                 *next = now;
             }
             true
@@ -242,7 +242,7 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
             } else if quiet && !changed {
                 changed = true;
                 sv.core.console.push_back("map mp_crash".into());
-                Cod4Game::drain_console(sv, now);
+                Cod4Game::drain_console(sv);
                 *next = now;
             }
             true
@@ -393,7 +393,7 @@ fn cod4_live_fast_restart_puts_the_dynents_back() {
         if !asked && moved.load(Ordering::Relaxed) {
             asked = true;
             sv.core.console.push_back("fast_restart".into());
-            Cod4Game::drain_console(sv, now);
+            Cod4Game::drain_console(sv);
             *next = now;
         }
         true
