@@ -2578,14 +2578,40 @@ this capture's probe teleports the planter away for that reason.
 
 The second mask's 0x2000 meets script models through their 0x2080 contents,
 not only the world its 0x802001 bits take (`docs/research/cod11-combat.md`
-2.7). VERIFIED, stock `sd.gsc`: the planted charge is one, and the plant moves
-`bombtrigger` to its origin; whether its mesh reaches past the trigger's box
-toward an aimer is not measured. No retail run with a body stepping in and out
-of the line exists beyond the earlier run above.
+2.7). VERIFIED (the instructions): 1.5b's `G_CheckForPreventFriendlyFire`
+(0x4e6c6) and UO's (0x57c8b) trace under the same two masks (0x4e7ac, 0x4e7f3;
+0x57d71, 0x57db8) and make the same compares.
+
+VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b, mp_carentan,
+`client-probes/probe_lookat` with `+set probe_barrel 1` beside a `--probe-team
+allies --probe-uo-weapon direct` client): with the bomb trigger 128 units off
+the eye, `isLookingAt` answers 1; with a spawned `xmodel/barrel_black1` half way
+0, shown and after its `hide()`; 1 again once it is `delete`d. All three
+servers log the same.
+
+VERIFIED, live (retail UO 1.51b, mp_ponyri `bas`,
+`client-probes/probe_lookmodel`, `+set probe_base <n>` and `+set probe_breach
+1`, the same client): a player is stood on rings of 24 to 120 units round a
+base's bomb and turned to it. The bunker's mesh stops the look, whole
+(`mp_bunker_rhinevalley`) and breached (`_dmg`): on one side of the room a slab
+of it stands 25 over the bomb's origin, and from 72 units out on that side
+`isLookingAt` reads 0 and no `"trigger"` comes, where every other side sees the
+bomb. From 24 to 56 units it is seen wherever a player can stand. The bomb's own
+mesh never stops it: the trigger's brush holds it. So a player plants on retail
+by standing close or on the open side.
+
+vcod's answer, by the same probe on vcod-server over three breached bases and a
+whole one: 160 of the 163 spots where the feet agree to the digit (122 seen, 30
+behind the bunker). Of the other three one grazes the slab's edge
+(88 units out at 90 degrees, aimed 16 over the bomb: retail 0, vcod 1 at each
+base) and two did not repeat.
+
+No retail run with a body stepping in and out of the line exists beyond the
+earlier run above.
 
 Not measured: whether a trigger brush of another kind on the line stops
 retail's trace, which ends on the first entity it meets. vcod skips every other
-kind and reaches the lookat behind it, and it does not test script models.
+kind and reaches the lookat behind it.
 
 ### 23.2 `linkTo`, `unlink`, `enableLinkTo`
 
