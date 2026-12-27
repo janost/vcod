@@ -231,10 +231,13 @@ pub fn crandom(host: &mut GameHost) -> f64 {
     2.0 * unit_draw(host) - 1.0
 }
 
-/// `G_BounceItem`'s lift over the floor, `0.5 + 0.5 * unit_draw()`:
+/// `G_BounceItem`'s lift over `floor`, `0.5 + 0.5 * unit_draw()`:
 /// (0, 0.5] on 1.1d, [0.5, 1) on 1.5b and UO (items doc 14.2).
-fn landing_lift(host: &mut GameHost) -> f32 {
-    (0.5 + 0.5 * unit_draw(host)) as f32
+pub(super) fn landing_lift(host: &mut GameHost, now_ms: i32, floor: Vec3) -> f32 {
+    match host.test_item_lift.as_mut() {
+        Some(f) => f(now_ms, floor.into()),
+        None => (0.5 + 0.5 * unit_draw(host)) as f32,
+    }
 }
 
 /// What one `G_RunItem` did to an item in the air.
@@ -445,10 +448,7 @@ pub fn run_item(host: &mut GameHost, cx: &mut Cx, id: EntId, now_ms: i32) -> boo
                     bounds(weapon),
                     mask,
                     now_ms,
-                    &mut |floor| match host.test_item_lift.as_mut() {
-                        Some(f) => f(now_ms, floor.into()),
-                        None => landing_lift(host),
-                    },
+                    &mut |floor| landing_lift(host, now_ms, floor),
                 )
             };
             let _ = host.set_field(cx, id, origin_atom, Value::Vector(origin.into()));
@@ -1370,7 +1370,7 @@ mod tests {
         ] {
             let mut host = GameHost::new(profile, vec![String::new(); 2048]);
             for _ in 0..1000 {
-                let l = landing_lift(&mut host);
+                let l = landing_lift(&mut host, 0, Vec3::ZERO);
                 assert!(l > lo - 1e-6 && l <= hi, "{l} outside ({lo}, {hi}]");
             }
         }

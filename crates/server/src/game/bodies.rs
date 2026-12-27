@@ -5,7 +5,7 @@
 
 use super::corpse::put_vec;
 use super::host::GameHost;
-use super::item::{Ran, run_flight};
+use super::item::{Ran, landing_lift, run_flight};
 use glam::Vec3;
 use vcod_common::game::Game;
 // The inverted `EF_TELEPORT_BIT` makes the client restart the anim in a reused slot; the think at
@@ -32,10 +32,6 @@ const CORPSE_FRESH_MS: i32 = 250;
 /// What `player_die` flattens the dying entity's `maxs[2]` to before the clone copies the box
 /// (section 5.1 item 13).
 pub const DEAD_HEIGHT: f32 = 30.0;
-
-/// The lift `G_BounceItem` adds to the contact point (0x4EA02). Retail draws it; this is the
-/// middle of 1.1d's (0, 0.5].
-const LANDING_LIFT: f32 = 0.25;
 
 /// The fields the clone and its flight place a body with, which a refresh
 /// keeps.
@@ -334,10 +330,7 @@ pub fn run(host: &mut GameHost, n: u32, now_ms: i32) {
             (super::corpse::MINS, at.maxs),
             super::corpse::CLIPMASK,
             now_ms,
-            &mut |floor| match host.test_item_lift.as_mut() {
-                Some(f) => f(now_ms, floor.into()),
-                None => LANDING_LIFT,
-            },
+            &mut |floor| landing_lift(host, now_ms, floor),
         );
         if ran == Ran::NoDrop {
             if let Some(id) = host.ents.handle(n) {
