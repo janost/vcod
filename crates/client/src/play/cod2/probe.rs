@@ -202,7 +202,7 @@ pub fn demo_probe(path: &Path, fs: &Pk3Fs, timedemo: bool) -> anyhow::Result<()>
         {
             last_print = Instant::now();
             let st = s.stats;
-            let c = draw.count(&f, fs);
+            let c = draw.count(&f, s.weapons(), fs);
             println!(
                 "t={:>3}s time {} snap {} msgs {} snaps {} delta {} ents {} clients {} \
                  drawn models {} bodies {} eye {:?} weapon {} parse errors {}",
@@ -309,7 +309,7 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
     let (mut cues_all, mut fx_all, mut events_all) = (0usize, 0usize, 0usize);
     let mut predict_all = PredictLog::default();
     // The obituaries as the HUD resolves them.
-    let mut hud = crate::cod2_hud::Cod2Hud::default();
+    let hud = crate::cod2_hud::Cod2Hud::default();
     let loc = vcod_common::localize::Localized::load(fs, "english");
     // A player asks for the board 15 s and 25 s in, as Tab does, and with
     // `VCOD_PROBE_KILL=<secs>` sends `kill` that far in.
@@ -335,7 +335,7 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
     let trace_weapon = std::env::var_os("VCOD_COD2_TRACE_WEAPON").is_some();
     let mut traced_time = 0;
     // What the HUD's ammo counter reads, off the level's weapon table.
-    let mut player_hud = crate::cod2_player_hud::PlayerHud::default();
+    let player_hud = crate::cod2_player_hud::PlayerHud::default();
     // `VCOD_COD2_RECORD=<dir>/<name>`: `record <name>` into `<dir>` once
     // the first snapshot is in, `stoprecord` as the probe ends.
     let mut record = std::env::var_os("VCOD_COD2_RECORD").map(PathBuf::from);
@@ -390,13 +390,14 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
         for path in s.take_fetched() {
             println!("cod2: downloaded {}", path.display());
         }
+        s.ensure_weapons(fs);
         let events = s.take_events();
         if let Some(f) = s.frame() {
             for ev in events
                 .iter()
                 .filter(|e| e.event == vcod_cod2::net::events::EV_OBITUARY)
             {
-                match hud.obit(ev, &f, fs) {
+                match hud.obit(ev, &f, s.weapons()) {
                     Some(o) => println!(
                         "cod2: obituary {} parm {:#x}: {:?} [{}] {:?} center {:?}",
                         ev.other_entity,
@@ -489,7 +490,7 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
             };
             let shown = s
                 .frame()
-                .and_then(|f| player_hud.counter(&f, fs, s.input.weapons().0));
+                .and_then(|f| player_hud.counter(&f, s.weapons(), s.input.weapons().0));
             println!(
                 "weap t={} weapon {} weaponstate {} weapAnim {:#x} weaponTime {} clip {:?} ammo {:?} buttons {:#x} hud {:?}",
                 snap.server_time,
@@ -517,7 +518,7 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
                 let eye = f.eye();
                 first_eye.get_or_insert(eye);
                 let count_t0 = Instant::now();
-                let c = draw.count(&f, fs);
+                let c = draw.count(&f, s.weapons(), fs);
                 if std::mem::take(&mut first_count) {
                     println!(
                         "cod2: first scene count in {:.1} ms",

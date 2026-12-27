@@ -528,8 +528,12 @@ fn anim_locals_in(a: Cod4Arith, shared: bool) -> Option<Sampled> {
                     (weight, leaves)
                 })
                 .collect();
-            let models: Vec<&str> = models.iter().map(String::as_str).collect();
-            let locals = player_locals(src, skel, &models, &channels, a).expect("every clip held");
+            let base = src.base_quats(skel, models.iter().map(String::as_str));
+            let clip = |n: &str| {
+                let x = vcod_common::xanim::load(src, n).ok()?;
+                Some((src.parts(n)?, std::sync::Arc::new(skel.bind(&x))))
+            };
+            let locals = player_locals(&base, &channels, clip, a).expect("every clip held");
             // The DObj's bones are each model's in turn; the skeleton keeps
             // the body's and merges the head's into them by name.
             let dobj: Vec<usize> = (0..models.len())

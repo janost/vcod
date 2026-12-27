@@ -1,8 +1,10 @@
 //! A CoD2 session's weapon files: `CS_WEAPONS`' list parsed once (`vcod_cod2::weapon`), with what
 //! each consumer derives from a file.
 
-use vcod_cod2::net::ConfigStrings;
-use vcod_cod2::pmove::weapon::WeaponParams;
+use vcod_cod2::net::flags::{PMF_BINOCULARS, PMF_OFFHAND};
+use vcod_cod2::net::{ConfigStrings, PlayerView};
+use vcod_cod2::pmove::weapon::{WeaponParams, binocular_weapon};
+use vcod_cod2::ps;
 use vcod_cod2::weapon::WeaponDef;
 use vcod_common::asset_source::AssetSource;
 
@@ -18,16 +20,25 @@ pub struct LevelWeapon {
     pub(crate) fx: WeaponFx,
     pub kick: KickDef,
     pub sight: (SightDef, GunKeys),
+    /// Its row of [`LevelWeapons::params`].
+    pub params: WeaponParams,
 }
 
 impl LevelWeapon {
-    fn of(def: WeaponDef) -> LevelWeapon {
+    fn of(def: WeaponDef, params: WeaponParams) -> LevelWeapon {
         LevelWeapon {
+            params,
             fx: WeaponFx::of(&def),
             kick: kick_def(&def),
             sight: (SightDef::of(&def), GunKeys::of(&def)),
             def,
         }
+    }
+
+    /// The model `key` (`worldModel`, `projectileModel`) names, `xmodel/` stripped.
+    pub fn model(&self, key: &str) -> Option<&str> {
+        let name = self.def.str(key).trim();
+        Some(name.strip_prefix("xmodel/").unwrap_or(name)).filter(|n| !n.is_empty())
     }
 }
 
@@ -49,6 +60,11 @@ impl LevelWeapons {
         if self.cs7.as_deref() == Some(cs7) {
             return;
         }
+        *self = Self::read(fs, cs);
+    }
+
+    pub(crate) fn read(fs: &dyn AssetSource, cs: &ConfigStrings) -> LevelWeapons {
+        let cs7 = cs.get(vcod_cod2::net::protocol::CS_WEAPONS);
         let names: Vec<&str> = cs7.split(' ').collect();
         let defs: Vec<Option<WeaponDef>> = vcod_cod2::weapon::load_all(fs, &names)
             .into_iter()
@@ -64,17 +80,48 @@ impl LevelWeapons {
             })
             .collect();
         let refs: Vec<Option<&WeaponDef>> = defs.iter().map(Option::as_ref).collect();
-        self.params = vcod_cod2::pmove::weapon::table_of(&names, &refs);
-        self.weapons = std::iter::once(None)
-            .chain(defs.into_iter().map(|d| d.map(LevelWeapon::of)))
+        let params = vcod_cod2::pmove::weapon::table_of(&names, &refs);
+        let weapons = std::iter::once(None)
+            .chain(
+                defs.into_iter()
+                    .zip(&params[1..])
+                    .map(|(d, p)| Some(LevelWeapon::of(d?, p.clone()?))),
+            )
             .collect();
-        self.cs7 = Some(cs7.to_string());
+        LevelWeapons {
+            cs7: Some(cs7.to_string()),
+            weapons,
+            params,
+        }
     }
 
     /// Weapon `index`'s file; `None` for 0, an index past the list or a
     /// file that did not load.
     pub fn get(&self, index: i32) -> Option<&LevelWeapon> {
         self.weapons.get(usize::try_from(index).ok()?)?.as_ref()
+    }
+
+    /// Weapon numbers and files, 1 up.
+    pub fn iter(&self) -> impl Iterator<Item = (i32, &LevelWeapon)> {
+        let numbered = self.weapons.iter().enumerate();
+        numbered.filter_map(|(i, w)| Some((i as i32, w.as_ref()?)))
+    }
+
+    /// The file of the weapon CS 7 calls `name`.
+    pub fn named(&self, name: &str) -> Option<&LevelWeapon> {
+        self.weapons.iter().flatten().find(|w| w.def.name == name)
+    }
+
+    /// `BG_GetViewmodelWeaponIndex` (Mac 0x7b226): the first binoculars weapon under `pm_flags`
+    /// 0x20000, the off hand's under 0x10, else `ps.weapon`.
+    pub fn in_view(&self, ps: &PlayerView) -> i32 {
+        if ps.pm_flags & PMF_BINOCULARS != 0 {
+            i32::from(binocular_weapon(&self.params))
+        } else if ps.pm_flags & PMF_OFFHAND != 0 {
+            ps.raw.i32_at(ps!("offHandIndex"))
+        } else {
+            ps.weapon
+        }
     }
 
     /// The prediction's weapon table, index 0 first.
@@ -112,9 +159,7 @@ pub(crate) mod tests {
             fs.overlay(&format!("weapons/mp/{name}"), text);
         }
         let names: Vec<&str> = files.iter().map(|(n, _)| *n).collect();
-        let mut w = LevelWeapons::default();
-        w.ensure(&fs, &cs_weapons(&names.join(" ")));
-        w
+        LevelWeapons::read(&fs, &cs_weapons(&names.join(" ")))
     }
 
     #[test]
@@ -190,8 +235,7 @@ pub(crate) mod tests {
             .collect();
         assert!(names.len() >= 40, "{names:?}");
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-        let mut w = LevelWeapons::default();
-        w.ensure(&fs, &cs_weapons(&refs.join(" ")));
+        let w = LevelWeapons::read(&fs, &cs_weapons(&refs.join(" ")));
         let mut named = 0;
         for (i, name) in names.iter().enumerate() {
             let text = fs.read(&format!("weapons/mp/{name}")).unwrap();

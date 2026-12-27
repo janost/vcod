@@ -153,11 +153,11 @@ fn rig(fs: &Pk3Fs) -> Rig {
     let mut seen = vec![false; skel.bones().len()];
     let mut i = 0;
     for m in MODELS {
-        for b in vcod_cod2::model::parts(fs, m).unwrap().bones {
+        for quat in vcod_cod2::model::bones_and_quats(fs, m).unwrap().1 {
             let si = map[i];
             if !seen[si] {
                 seen[si] = true;
-                base[si] = b.parent.map(|_| b.quat);
+                base[si] = quat;
             }
             i += 1;
         }

@@ -465,13 +465,13 @@ impl Cod4Players {
                             .attachments
                             .insert(0, (model.clone(), Some(WEAPON_TAG.to_string())));
                     }
-                    let rig = crate::cod2_players::rig_for(
-                        &mut self.rigs,
-                        &mut self.parts,
-                        src,
-                        armed,
-                        "cod4",
-                    );
+                    let parts = &mut self.parts;
+                    let rig = crate::cod2_players::rig_for(&mut self.rigs, armed, "cod4", |c| {
+                        let mut rig = PlayerRig::assemble_with(src, c, parts)?;
+                        let models = rig.models.iter().map(|(m, _)| m.as_str());
+                        rig.base = src.base_quats(&rig.skeleton, models);
+                        Ok(rig)
+                    });
                     body.rig = Some((held.cloned(), rig.clone()));
                     rig
                 }
@@ -836,14 +836,11 @@ pub(crate) fn drawn_locals(
 ) {
     let sampled = turret.is_none().then(|| {
         let channels = body.leaves(set, src, frame, render_time, false)?;
-        let models: Vec<&str> = rig.models.iter().map(|(m, _)| m.as_str()).collect();
-        vcod_cod4::xanimcalc::player_locals(
-            src,
-            &rig.skeleton,
-            &models,
-            &channels,
-            Cod4Arith::Client,
-        )
+        let clip = |n: &str| {
+            let remap = rig.binds.bind(&rig.skeleton, &set.clip(src, n)?);
+            Some((src.parts(n)?, remap))
+        };
+        vcod_cod4::xanimcalc::player_locals(&rig.base, &channels, clip, Cod4Arith::Client)
     });
     match sampled.flatten() {
         Some(s) => (vcod_common::skeleton::PoseBuffer::drawn(&rig.skeleton), s),

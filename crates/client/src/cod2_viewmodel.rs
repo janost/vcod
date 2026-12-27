@@ -7,18 +7,15 @@ use vcod_common::asset_source::AssetSource;
 use vcod_common::fguard;
 
 use glam::{Mat4, Quat, Vec3, Vec4};
-use vcod_cod2::net::protocol::CS_WEAPONS;
 use vcod_cod2::net::{ConfigStrings, Frame, PlayerView};
 use vcod_cod2::ps;
 use vcod_cod2::weapon::{self, WeaponDef, node};
 use vcod_common::{model, skeleton, xanim};
 
+use crate::play::cod2_weapons::LevelWeapons;
 use crate::renderer::VmDraw;
 use crate::viewmodel::ViewModels;
 
-/// `pm_flags`: the binoculars are up (`BG_GetViewmodelWeaponIndex`, Mac
-/// 0x7b226).
-const PMF_BINOCULARS: i32 = 0x20000;
 use vcod_cod2::net::flags::PMF_OFFHAND;
 /// `pm_flags`: the sight is up.
 const PMF_SIGHT: i32 = 0x40;
@@ -53,9 +50,9 @@ impl Rig {
 }
 
 /// `CG_RegisterWeapon` (Mac 0x1d85cc): `hands` is an `xmodel/` name, else the file's `handModel`.
-/// An empty anim key plays idle's clip. `Err` when the file, a model or idle is missing.
-pub fn load_rig(fs: &dyn AssetSource, name: &str, hands: Option<&str>) -> anyhow::Result<Rig> {
-    let def = weapon::load(fs, name)?.def;
+/// An empty anim key plays idle's clip. `Err` when a model or idle is missing.
+pub fn load_rig(fs: &dyn AssetSource, def: &WeaponDef, hands: Option<&str>) -> anyhow::Result<Rig> {
+    let name = &def.name;
     let gun = def.str("gunModel");
     anyhow::ensure!(!gun.is_empty(), "{name}: no gunModel");
     let hands = match hands {
@@ -93,7 +90,7 @@ pub fn load_rig(fs: &dyn AssetSource, name: &str, hands: Option<&str>) -> anyhow
     Ok(Rig {
         models: vec![hands, gun].into(),
         skeleton: Arc::new(skeleton),
-        def: Arc::new(def),
+        def: Arc::new(def.clone()),
         clips,
         rates,
     })
@@ -283,18 +280,6 @@ pub fn sight_up(ps: &PlayerView, def: &WeaponDef) -> bool {
     !reloading && ps.pm_flags & PMF_SIGHT != 0 && ps.pm_flags & PMF_OFFHAND == 0
 }
 
-/// `BG_GetViewmodelWeaponIndex`: the binoculars under `pm_flags` 0x20000, the off hand's under
-/// 0x10, else `ps.weapon`. `binoculars` is the first binoculars weapon's index, 0 for none.
-pub fn view_weapon_index(ps: &PlayerView, binoculars: i32) -> i32 {
-    if ps.pm_flags & PMF_BINOCULARS != 0 {
-        binoculars
-    } else if ps.pm_flags & PMF_OFFHAND != 0 {
-        ps.raw.i32_at(ps!("offHandIndex"))
-    } else {
-        ps.weapon
-    }
-}
-
 /// The sight layer for a weapon with `aimDownSight` (`adsUpAnim` at `frac`, `adsDownAnim` at `1 -
 /// frac`, blended by `ads`), then the main node over it.
 pub fn pose(rig: &Rig, pose: &mut skeleton::PoseBuffer, anim: &ViewAnim, ads: [f32; 2], frac: f32) {
@@ -353,19 +338,17 @@ type RigKey = (String, Option<String>);
 /// Every view model the level can draw, each once, for the renderer's preload at its gamestate
 /// (`CG_RegisterWeapon`, Mac 0x1d85cc; cod2-client-perf.md, "The view weapon's first draw"). One
 /// that does not load is left to the draw, which warns.
-pub fn level_view_models(cs: &ConfigStrings, fs: &dyn AssetSource) -> Vec<model::Model> {
-    let mut names: Vec<String> = Vec::new();
-    for w in (1..).map_while(|i| cs.weapon_name(i)) {
-        let Ok(def) = weapon::load(fs, w).map(|p| p.def) else {
-            continue;
-        };
-        names.extend(
-            [def.str("gunModel"), def.str("handModel")]
-                .into_iter()
-                .filter(|n| !n.is_empty())
-                .map(str::to_string),
-        );
-    }
+pub fn level_view_models(
+    cs: &ConfigStrings,
+    weapons: &LevelWeapons,
+    fs: &dyn AssetSource,
+) -> Vec<model::Model> {
+    let mut names: Vec<String> = weapons
+        .iter()
+        .flat_map(|(_, w)| ["gunModel", "handModel"].map(|k| w.def.str(k)))
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .collect();
     names.extend(
         (1..256)
             .map_while(|i| cs.model(i))
@@ -388,7 +371,6 @@ pub struct Cod2View {
     /// The drawn rig's key, its pose and its clock.
     current: Option<(RigKey, skeleton::PoseBuffer, ViewAnim, AdsBlend)>,
     last_ms: Option<i32>,
-    table: WeaponTable,
     /// The drawn rig's tags as the last frame posed them.
     tags: Option<ViewTags>,
     /// The notetrack sounds the last frame's clip crossed.
@@ -434,10 +416,10 @@ impl Cod2View {
         std::mem::take(&mut self.sounds)
     }
 
-    fn rig(&mut self, fs: &dyn AssetSource, key: &(String, Option<String>)) -> Option<Arc<Rig>> {
+    fn rig(&mut self, fs: &dyn AssetSource, key: &RigKey, def: &WeaponDef) -> Option<Arc<Rig>> {
         self.rigs
             .entry(key.clone())
-            .or_insert_with(|| match load_rig(fs, &key.0, key.1.as_deref()) {
+            .or_insert_with(|| match load_rig(fs, def, key.1.as_deref()) {
                 Ok(r) => Some(Arc::new(r)),
                 Err(e) => {
                     log::warn!("cod2 viewmodel: {e:#}");
@@ -448,15 +430,11 @@ impl Cod2View {
     }
 
     /// The weapon and hands `ps` draws, `None` when it draws none.
-    fn key(
-        ps: &PlayerView,
-        cs: &ConfigStrings,
-        binoculars: i32,
-    ) -> Option<(String, Option<String>)> {
+    fn key(ps: &PlayerView, cs: &ConfigStrings, weapon: i32) -> Option<RigKey> {
         if ps.pm_type >= PM_SPECTATOR || ps.eflags & EF_TURRET != 0 {
             return None;
         }
-        let weapon = cs.weapon_name(view_weapon_index(ps, binoculars))?;
+        let weapon = cs.weapon_name(weapon)?;
         let hands = cs
             .model(ps.raw.i32_at(ps!("viewmodelIndex")))
             .map(str::to_string);
@@ -467,6 +445,7 @@ impl Cod2View {
     pub fn frame(
         &mut self,
         frame: &Frame,
+        weapons: &LevelWeapons,
         fs: &dyn AssetSource,
         predicted: bool,
     ) -> Option<ViewFrame> {
@@ -477,12 +456,13 @@ impl Cod2View {
         self.tags = None;
         self.sounds.clear();
         let ps = &frame.snap.ps;
-        self.table.sync(frame.configstrings, fs);
-        let Some(key) = Self::key(ps, frame.configstrings, self.table.binoculars) else {
+        let weapon = weapons.in_view(ps);
+        let Some(key) = Self::key(ps, frame.configstrings, weapon) else {
             self.current = None;
             return None;
         };
-        let rig = self.rig(fs, &key)?;
+        let held = weapons.get(weapon)?;
+        let rig = self.rig(fs, &key, &held.def)?;
         let mut models = None;
         if self.current.as_ref().is_none_or(|(k, ..)| *k != key) {
             let mut p = skeleton::PoseBuffer::new(&rig.skeleton);
@@ -493,11 +473,7 @@ impl Cod2View {
             models = Some(rig.models.clone());
         }
         let (_, pose_buf, anim, ads) = self.current.as_mut().expect("set above");
-        let weapon = view_weapon_index(ps, self.table.binoculars);
-        let clip = usize::try_from(weapon)
-            .ok()
-            .and_then(|w| self.table.clips.get(w));
-        let clip_empty = clip.is_some_and(|&c| ps.raw.ammoclip.get(c) == Some(&0));
+        let clip_empty = ps.raw.ammoclip.get(held.params.clip_index) == Some(&0);
         let from = anim.step(
             &rig,
             ps.raw.i32_at(ps!("weapAnim")),
@@ -534,44 +510,6 @@ impl Cod2View {
                 bone_sets,
             },
         })
-    }
-}
-
-/// Configstring 7's weapons as the cgame's `bg_weaponDefs` index them; rebuilt when the string
-/// changes.
-#[derive(Default)]
-struct WeaponTable {
-    cs7: String,
-    /// Index 0 is the default weapon's slot.
-    clips: Vec<usize>,
-    /// The first `weaponType` binoculars weapon, 0 for none.
-    binoculars: i32,
-}
-
-impl WeaponTable {
-    fn sync(&mut self, cs: &ConfigStrings, fs: &dyn AssetSource) {
-        let cs7 = cs.get(CS_WEAPONS);
-        if self.cs7 == cs7 && !self.clips.is_empty() {
-            return;
-        }
-        let defs: Vec<Option<WeaponDef>> = (1..)
-            .map_while(|i| cs.weapon_name(i))
-            .map(|n| weapon::load(fs, n).ok().map(|p| p.def))
-            .collect();
-        let names = defs
-            .iter()
-            .map(|d| d.as_ref().map_or("", |d| d.str("clipName")));
-        self.clips = std::iter::once(0)
-            .chain(weapon::clip_indices(names))
-            .collect();
-        self.binoculars = defs
-            .iter()
-            .position(|d| {
-                d.as_ref()
-                    .is_some_and(|d| d.weap_type() == weapon::WEAPTYPE_BINOCULARS)
-            })
-            .map_or(0, |i| i as i32 + 1);
-        self.cs7 = cs7.to_string();
     }
 }
 
@@ -690,7 +628,7 @@ mod tests {
             if def.str("gunModel").is_empty() {
                 continue;
             }
-            let rig = load_rig(&fs, name, None).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            let rig = load_rig(&fs, &def, None).unwrap_or_else(|e| panic!("{name}: {e:#}"));
             let hands = &rig.models[0];
             for m in rig.models.iter() {
                 // every stock hands model carries 69 bones, past CoD1's 64
@@ -784,14 +722,8 @@ mod tests {
         let Some(fs) = fs() else {
             return;
         };
-        let gs = vcod_cod2::net::Gamestate2 {
-            server_command_sequence: 0,
-            configstrings: [(CS_WEAPONS as u16, "defaultweapon_mp kar98k_mp".to_string())].into(),
-            baselines: Default::default(),
-            client_num: 0,
-            checksum_feed: 0,
-        };
-        let cs = ConfigStrings::from_gamestate(&gs);
+        let cs = crate::play::cod2_weapons::tests::cs_weapons("defaultweapon_mp kar98k_mp");
+        let weapons = LevelWeapons::read(&fs, &cs);
         // kar98k's own file with a notetrack sound, and a note on its fire
         // clip's fourth frame.
         let text = vcod_common::text::latin1(&fs.read("weapons/mp/kar98k_mp").unwrap())
@@ -803,8 +735,7 @@ mod tests {
             .unwrap()
             .def;
         assert_eq!(def.str("noteTrackSoundA"), "weap_test_note");
-        let mut rig = load_rig(&fs, "kar98k_mp", None).unwrap();
-        rig.def = Arc::new(def);
+        let mut rig = load_rig(&fs, &def, None).unwrap();
         let (clip, _) = rig.clips[node::FIRE].take().unwrap();
         let mut clip = (*clip).clone();
         clip.notes.push(("noteTrackSoundA".into(), 3));
@@ -817,7 +748,7 @@ mod tests {
             .insert(("kar98k_mp".into(), None), Some(Arc::new(rig)));
 
         ps_frame(&cs, 2, 0, 1000, |f| {
-            view.frame(f, &fs, true).unwrap();
+            view.frame(f, &weapons, &fs, true).unwrap();
         });
         let tags = view.tags().expect("tags");
         assert_eq!(tags.weapon, 2);
@@ -829,7 +760,7 @@ mod tests {
         let mut heard = Vec::new();
         for i in 0..20 {
             ps_frame(&cs, 2, 2, 1010 + i * 10, |f| {
-                view.frame(f, &fs, true).unwrap();
+                view.frame(f, &weapons, &fs, true).unwrap();
             });
             for a in view.take_sounds() {
                 heard.push((i, a));
@@ -840,7 +771,7 @@ mod tests {
         assert_eq!(heard, [(due, "weap_test_note".to_string())]);
         // No weapon, no tags.
         ps_frame(&cs, 0, 0, 1300, |f| {
-            assert!(view.frame(f, &fs, true).is_none());
+            assert!(view.frame(f, &weapons, &fs, true).is_none());
         });
         assert_eq!(view.tags(), None);
     }
@@ -851,7 +782,8 @@ mod tests {
         let Some(fs) = fs() else {
             return;
         };
-        let rig = load_rig(&fs, "kar98k_mp", None).unwrap();
+        let def = weapon::load(&fs, "kar98k_mp").unwrap().def;
+        let rig = load_rig(&fs, &def, None).unwrap();
         let mut a = ViewAnim::default();
         a.step(&rig, 0, false, 0.1);
         assert_eq!(a.node, node::IDLE);

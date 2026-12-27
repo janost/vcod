@@ -425,7 +425,7 @@ fn session(
         row.particles = row.particles.max(fx.counts().0);
         if let Some(f) = s.frame() {
             row.most_ents = row.most_ents.max(f.snap.entities.len());
-            row.models = row.models.max(draw.count(&f, fs).models);
+            row.models = row.models.max(draw.count(&f, s.weapons(), fs).models);
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -441,7 +441,7 @@ fn session(
     row.cell = vis.cell_for_point(eye);
     if let Some(r) = r {
         if let Some(f) = s.frame() {
-            draw.draw(&f, fs, r);
+            draw.draw(&f, s.weapons(), fs, r);
         }
         let (_, right, up) = crate::camera::basis(yaw.to_radians(), 0.0);
         let fov = crate::camera::DEFAULT_FOV_DEG;

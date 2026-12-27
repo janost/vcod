@@ -2,24 +2,21 @@
 //! (`CG_OwnerDraw`, Mac 0x18cc30), the crosshair (`CG_DrawCrosshair`, Mac 0x1d0784) and the damage
 //! flash and direction icons (`CG_Draw2D`, Mac 0x1d114a).
 
-use std::sync::Arc;
 use vcod_common::fguard;
 
-use vcod_cod2::net::protocol::CS_WEAPONS;
-use vcod_cod2::net::{ConfigStrings, Frame, PlayerView};
-use vcod_cod2::pmove::weapon::{WeaponParams, spread_for_weapon};
-use vcod_cod2::weapon::{self, WeaponDef};
+use vcod_cod2::net::{Frame, PlayerView};
+use vcod_cod2::pmove::weapon::spread_for_weapon;
 use vcod_cod2::{cs, ps};
 use vcod_common::asset_source::{Asset, AssetSource, PakCache};
 use vcod_common::localize::Localized;
 use vcod_common::ui_menu::{MenuFile, UiItem};
 
-use crate::cod2_viewmodel::view_weapon_index;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Slot, UiFonts};
 use crate::hud::{HudQuad, angle_normalize_180, angle_normalize_360};
 use crate::play::cod2_events::Event2;
-use crate::play::cod2_view::{DamageKick, SightDef, SightLatch};
+use crate::play::cod2_view::{DamageKick, SightLatch};
+use crate::play::cod2_weapons::{LevelWeapon, LevelWeapons};
 use vcod_cod2::net::flags::{
     EF_DEAD, EF_TURRET_STANCE as EF_TURRET, PMF_DUCKED as PMF_CROUCH, PMF_PRONE, PMF_SIGHT,
 };
@@ -179,20 +176,6 @@ fn load_items(fs: &dyn AssetSource) -> Vec<Item> {
         .collect()
 }
 
-/// `BG_SetupAmmoIndexes` (Mac 0x7a4e4) and `BG_SetupClipIndexes` give the slots.
-struct Weap {
-    def: WeaponDef,
-    params: WeaponParams,
-    ammo: usize,
-    clip: usize,
-}
-
-impl Weap {
-    fn s(&self, k: &str) -> &str {
-        self.def.str(k)
-    }
-}
-
 /// The weapon file's keys that name a HUD image.
 const WEAPON_IMAGES: [&str; 6] = [
     "hudIcon",
@@ -202,57 +185,6 @@ const WEAPON_IMAGES: [&str; 6] = [
     "reticleSide",
     "adsOverlayShader",
 ];
-
-/// Configstring 7's weapons, rebuilt when it changes. Index 0 is none.
-#[derive(Default)]
-struct Weapons {
-    cs7: String,
-    list: Vec<Option<Arc<Weap>>>,
-}
-
-impl Weapons {
-    fn sync(&mut self, cs: &ConfigStrings, fs: &dyn AssetSource) {
-        let cs7 = cs.get(CS_WEAPONS);
-        if self.cs7 == cs7 && !self.list.is_empty() {
-            return;
-        }
-        let defs: Vec<Option<WeaponDef>> = (1..)
-            .map_while(|i| cs.weapon_name(i))
-            .map(|n| weapon::load(fs, n).ok().map(|p| p.def))
-            .collect();
-        let names = |k: &'static str| {
-            defs.iter()
-                .map(move |d| d.as_ref().map_or("", |d| d.str(k)))
-        };
-        let ammo = weapon::clip_indices(names("ammoName"));
-        let clip = weapon::clip_indices(names("clipName"));
-        self.list = std::iter::once(None)
-            .chain(defs.into_iter().enumerate().map(|(i, d)| {
-                d.map(|def| {
-                    Arc::new(Weap {
-                        params: WeaponParams::from_def(&def, ammo[i], clip[i], 0),
-                        def,
-                        ammo: ammo[i],
-                        clip: clip[i],
-                    })
-                })
-            }))
-            .collect();
-        self.cs7 = cs7.to_string();
-    }
-
-    fn get(&self, w: i32) -> Option<&Weap> {
-        self.list.get(usize::try_from(w).ok()?)?.as_deref()
-    }
-
-    /// Weapon numbers and files, 1 up.
-    fn all(&self) -> impl Iterator<Item = (i32, &Weap)> {
-        self.list
-            .iter()
-            .enumerate()
-            .filter_map(|(i, w)| Some((i as i32, w.as_deref()?)))
-    }
-}
 
 /// `ps.weapons[]`'s bit for `w`.
 fn holds(ps: &PlayerView, w: i32) -> bool {
@@ -275,26 +207,26 @@ fn ammo_in(ps: &PlayerView, slot: usize) -> i32 {
 
 /// `BG_GetTotalAmmoReserve` (Mac 0x7a9d0) without shared ammo caps (no
 /// stock weapon has one): a clip-only weapon's clip, else its ammo.
-fn reserve(ps: &PlayerView, w: &Weap) -> i32 {
+fn reserve(ps: &PlayerView, w: &LevelWeapon) -> i32 {
     if w.def.flag("clipOnly") {
-        clip_in(ps, w.clip)
+        clip_in(ps, w.params.clip_index)
     } else {
-        ammo_in(ps, w.ammo)
+        ammo_in(ps, w.params.ammo_index)
     }
 }
 
 /// `CG_CheckPlayerForLowAmmo` (Mac 0x18b852): the reserve at a fifth of
 /// `maxAmmo` or under.
-fn low_ammo(ps: &PlayerView, w: &Weap) -> bool {
+fn low_ammo(ps: &PlayerView, w: &LevelWeapon) -> bool {
     let max = w.def.int("maxAmmo");
     max >= 0 && reserve(ps, w).min(999) as f32 <= max.min(999) as f32 * 0.2
 }
 
 /// `CG_CheckPlayerForLowClip` (Mac 0x18b932): the clip at a third of its
 /// size or under.
-fn low_clip(ps: &PlayerView, w: &Weap) -> bool {
+fn low_clip(ps: &PlayerView, w: &LevelWeapon) -> bool {
     let size = w.def.int("clipSize");
-    let clip = clip_in(ps, w.clip);
+    let clip = clip_in(ps, w.params.clip_index);
     !w.def.flag("clipOnly") && clip >= 0 && size >= 1 && clip.min(999) as f32 <= size as f32 * 0.33
 }
 
@@ -505,6 +437,7 @@ pub type KeyLookup = dyn Fn(&str) -> Option<String>;
 
 /// What the caller knows that the playerstate does not.
 pub struct HudInput<'a> {
+    pub weapons: &'a LevelWeapons,
     /// `cg_weaponSelect`, the weapon the keys asked for.
     pub selected: u8,
     /// `+activate`'s key, for the hints' `&&1`.
@@ -595,7 +528,6 @@ const STANCE_HINT_KEYS: [&str; 3] = [
 #[derive(Default)]
 pub struct PlayerHud {
     items: PakCache<Option<Vec<Item>>>,
-    weapons: PakCache<Weapons>,
     /// `(pm_flags & 3, when it last changed)`.
     stance: Option<(i32, i32)>,
     /// When the weapon was selected is the name's clock.
@@ -809,7 +741,6 @@ impl PlayerHud {
         out: &mut Vec<HudQuad>,
     ) {
         let ps = &frame.snap.ps;
-        self.weapons.of(fs).sync(frame.configstrings, fs);
         self.track(frame, now, input);
         if ps.pm_type >= PM_SPECTATOR && ps.pm_type != PM_DEAD {
             return;
@@ -927,6 +858,7 @@ impl PlayerHud {
     pub fn build_late(
         &mut self,
         frame: &Frame,
+        weapons: &LevelWeapons,
         fonts: &UiFonts,
         (w, h): (f32, f32),
         now: i32,
@@ -947,11 +879,10 @@ impl PlayerHud {
                 out,
             );
         }
-        self.damage_icons(frame, &cx, out);
-        if let Some(weap) = self.view_weapon(ps) {
-            let def = SightDef::of(&weap.def);
-            self.latch
-                .step(def.ads, ps.raw.f32_at(ps!("fWeaponPosFrac")));
+        self.damage_icons(frame, weapons, &cx, out);
+        if let Some(weap) = weapons.get(weapons.in_view(ps)) {
+            let ads = weap.sight.0.ads;
+            self.latch.step(ads, ps.raw.f32_at(ps!("fWeaponPosFrac")));
         }
     }
 
@@ -1011,26 +942,15 @@ impl PlayerHud {
         }
     }
 
-    fn view_weapon(&self, ps: &PlayerView) -> Option<&Weap> {
-        let binoculars = self
-            .weapons
-            .all()
-            .find(|(_, w)| w.def.weap_type() == weapon::WEAPTYPE_BINOCULARS)
-            .map_or(0, |(i, _)| i);
-        self.weapons.get(view_weapon_index(ps, binoculars))
-    }
-
     /// `CG_DrawWeapReticle` (Mac 0x1d0320): the overlay centred, whole when wider than 320 or
     /// taller than 240, else as four mirrored quarters; `CG_DrawFrameOverlay` (0x1cdbf2) fills the
     /// screen round it with the texture's edge.
-    fn scope_overlay(&self, weap: &Weap, ps: &PlayerView, cx: &Ctx, out: &mut Vec<HudQuad>) {
-        let def = SightDef::of(&weap.def);
-        let Some(a) =
-            def.overlay_alpha(ps.raw.f32_at(ps!("fWeaponPosFrac")), self.latch.zooming_in)
-        else {
+    fn scope_overlay(&self, weap: &LevelWeapon, ps: &PlayerView, cx: &Ctx, out: &mut Vec<HudQuad>) {
+        let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
+        let Some(a) = weap.sight.0.overlay_alpha(pos, self.latch.zooming_in) else {
             return;
         };
-        let m = weap.s("adsOverlayShader");
+        let m = weap.def.str("adsOverlayShader");
         if m.is_empty() {
             return;
         }
@@ -1183,14 +1103,14 @@ impl PlayerHud {
 
     /// What the probe prints: -1 for a part not drawn, `None` without a weapon.
     pub fn counter(
-        &mut self,
+        &self,
         frame: &Frame,
-        fs: &dyn AssetSource,
+        weapons: &LevelWeapons,
         selected: u8,
     ) -> Option<(i32, i32)> {
-        self.weapons.of(fs).sync(frame.configstrings, fs);
         let ps = &frame.snap.ps;
         let input = HudInput {
+            weapons,
             selected,
             use_key: "",
             mantle_hint: true,
@@ -1200,11 +1120,11 @@ impl PlayerHud {
             hint_fade_ms: 100,
             voice: &VoiceShown::default(),
         };
-        let weap = self.weapons.get(self.shown_weapon(ps, &input))?;
+        let weap = weapons.get(self.shown_weapon(ps, &input))?;
         let clip = if weap.def.flag("clipOnly") {
             -1
         } else {
-            clip_in(ps, weap.clip)
+            clip_in(ps, weap.params.clip_index)
         };
         Some((clip, reserve(ps, weap)))
     }
@@ -1235,7 +1155,7 @@ impl PlayerHud {
         match item.ownerdraw {
             od::AMMO_VALUE | od::AMMOCLIP_VALUE => self.ammo_value(item, ps, cx, input, out),
             od::AMMO_BACKDROP => {
-                let Some(weap) = self.weapons.get(self.shown_weapon(ps, input)) else {
+                let Some(weap) = input.weapons.get(self.shown_weapon(ps, input)) else {
                     return;
                 };
                 if ps.weapon == 0 {
@@ -1331,14 +1251,14 @@ impl PlayerHud {
                 let Some(a) = fade(at, now, WEAPON_NAME_MS, FADE_MS) else {
                     return;
                 };
-                let Some(weap) = self.weapons.get(weapon) else {
+                let Some(weap) = input.weapons.get(weapon) else {
                     return;
                 };
                 let name = |k: &str| {
-                    let key = weap.s(k);
+                    let key = weap.def.str(k);
                     cx.loc.get(key).unwrap_or(key).to_string()
                 };
-                let s = if weap.s("modeName").is_empty() {
+                let s = if weap.def.str("modeName").is_empty() {
                     name("displayName")
                 } else {
                     format!("{} / {}", name("displayName"), name("modeName"))
@@ -1356,10 +1276,10 @@ impl PlayerHud {
                 );
             }
             od::WEAPON_MODE_ICON => {
-                let Some(weap) = self.weapons.get(self.shown_weapon(ps, input)) else {
+                let Some(weap) = input.weapons.get(self.shown_weapon(ps, input)) else {
                     return;
                 };
-                let m = weap.s("modeIcon");
+                let m = weap.def.str("modeIcon");
                 if !m.is_empty() {
                     cx.pic(item.rect, al, item.fore, m, out);
                 }
@@ -1400,12 +1320,24 @@ impl PlayerHud {
                 let a = self.pulse.alpha(now);
                 cx.pic(item.rect, al, rgba(item.fore, a), bg, out);
             }
-            od::OFFHAND_ICON_FRAG => self.offhand(item, ps, cx, 1, Offhand::Icon, out),
-            od::OFFHAND_ICON_SMOKE => self.offhand(item, ps, cx, 2, Offhand::Icon, out),
-            od::OFFHAND_AMMO_FRAG => self.offhand(item, ps, cx, 1, Offhand::Count, out),
-            od::OFFHAND_AMMO_SMOKE => self.offhand(item, ps, cx, 2, Offhand::Count, out),
-            od::OFFHAND_NAME_FRAG => self.offhand(item, ps, cx, 1, Offhand::Name, out),
-            od::OFFHAND_NAME_SMOKE => self.offhand(item, ps, cx, 2, Offhand::Name, out),
+            od::OFFHAND_ICON_FRAG => {
+                self.offhand(item, ps, input.weapons, cx, 1, Offhand::Icon, out)
+            }
+            od::OFFHAND_ICON_SMOKE => {
+                self.offhand(item, ps, input.weapons, cx, 2, Offhand::Icon, out)
+            }
+            od::OFFHAND_AMMO_FRAG => {
+                self.offhand(item, ps, input.weapons, cx, 1, Offhand::Count, out)
+            }
+            od::OFFHAND_AMMO_SMOKE => {
+                self.offhand(item, ps, input.weapons, cx, 2, Offhand::Count, out)
+            }
+            od::OFFHAND_NAME_FRAG => {
+                self.offhand(item, ps, input.weapons, cx, 1, Offhand::Name, out)
+            }
+            od::OFFHAND_NAME_SMOKE => {
+                self.offhand(item, ps, input.weapons, cx, 2, Offhand::Name, out)
+            }
             // `voice_on` while the talk key is held with voice on.
             od::AM_TALKING if input.voice.own => cx.pic(item.rect, al, item.fore, "voice_on", out),
             od::TALKER1..=od::TALKER4 => {
@@ -1431,13 +1363,13 @@ impl PlayerHud {
         if ps.weapon == 0 {
             return;
         }
-        let Some(weap) = self.weapons.get(self.shown_weapon(ps, input)) else {
+        let Some(weap) = input.weapons.get(self.shown_weapon(ps, input)) else {
             return;
         };
         let [x, y, w, _] = item.rect;
         let (al, sc) = (item.align, item.text_scale);
         let clip = (!weap.def.flag("clipOnly"))
-            .then(|| clip_in(ps, weap.clip))
+            .then(|| clip_in(ps, weap.params.clip_index))
             .filter(|&c| c >= 0)
             .map(|c| format!("{:2}", c.min(999)));
         let rsv = Some(reserve(ps, weap))
@@ -1497,6 +1429,7 @@ impl PlayerHud {
         &self,
         item: &Item,
         ps: &PlayerView,
+        weapons: &LevelWeapons,
         cx: &Ctx,
         class: i32,
         what: Offhand,
@@ -1506,11 +1439,12 @@ impl PlayerHud {
             return;
         }
         let held = || {
-            self.weapons
-                .all()
-                .filter(move |(i, w)| w.def.int("offhandClass") == class && holds(ps, *i))
+            let held = weapons.iter().filter(|(i, _)| holds(ps, *i));
+            held.filter(move |(_, w)| w.def.int("offhandClass") == class)
         };
-        let available = held().find(|(_, w)| ammo_in(ps, w.ammo) + clip_in(ps, w.clip) != 0);
+        let available = held().find(|(_, w)| {
+            ammo_in(ps, w.params.ammo_index) + clip_in(ps, w.params.clip_index) != 0
+        });
         let Some(first) = available.or_else(|| held().next()) else {
             return;
         };
@@ -1518,18 +1452,17 @@ impl PlayerHud {
         match what {
             Offhand::Icon => {
                 let equipped = ps.raw.i32_at(ps!("offHandIndex"));
-                let w = self
-                    .weapons
+                let w = weapons
                     .get(equipped)
                     .filter(|w| w.def.int("offhandClass") == class)
                     .unwrap_or(first.1);
-                let m = w.s("hudIcon");
+                let m = w.def.str("hudIcon");
                 if !m.is_empty() {
                     cx.pic(item.rect, al, item.fore, m, out);
                 }
             }
             Offhand::Count => {
-                let n: i32 = held().map(|(_, w)| clip_in(ps, w.clip)).sum();
+                let n: i32 = held().map(|(_, w)| clip_in(ps, w.params.clip_index)).sum();
                 let c = if n == 0 {
                     rgba(
                         [LOW_AMMO_RGB[0], LOW_AMMO_RGB[1], LOW_AMMO_RGB[2], 0.0],
@@ -1651,7 +1584,7 @@ impl PlayerHud {
             3 => ("hint_health".to_string(), false, use_string()),
             4 => ("hint_friendly".to_string(), false, use_string()),
             5..=132 => {
-                let Some(weap) = self.weapons.get(hint - 4) else {
+                let Some(weap) = input.weapons.get(hint - 4) else {
                     return;
                 };
                 let text = if weap.def.weap_class() == 7 {
@@ -1667,7 +1600,7 @@ impl PlayerHud {
                     key.map(|k| cx.loc.get(k).unwrap_or(k).replace("&&1", input.use_key))
                 };
                 (
-                    weap.s("hudIcon").to_string(),
+                    weap.def.str("hudIcon").to_string(),
                     weap.def.flag("wideListIcon"),
                     text,
                 )
@@ -1702,13 +1635,11 @@ impl PlayerHud {
     }
 
     /// Every image of the menu's items and of configstring 7's weapons.
-    pub fn level_images(&mut self, cs: &ConfigStrings, fs: &dyn AssetSource) -> Vec<String> {
+    pub fn level_images(&mut self, weapons: &LevelWeapons, fs: &dyn AssetSource) -> Vec<String> {
         let items = self.items.of(fs).get_or_insert_with(|| load_items(fs));
         let mut out: Vec<String> = items.iter().filter_map(|i| i.background.clone()).collect();
-        let weapons = self.weapons.of(fs);
-        weapons.sync(cs, fs);
-        for (_, w) in weapons.all() {
-            let images = WEAPON_IMAGES.into_iter().map(|k| w.s(k));
+        for (_, w) in weapons.iter() {
+            let images = WEAPON_IMAGES.into_iter().map(|k| w.def.str(k));
             out.extend(images.filter(|m| !m.is_empty()).map(str::to_string));
         }
         out
@@ -1858,10 +1789,10 @@ impl PlayerHud {
     fn crosshair(&self, frame: &Frame, cx: &Ctx, input: &HudInput, out: &mut Vec<HudQuad>) {
         let ps = &frame.snap.ps;
         if ps.eflags & EF_TURRET != 0 {
-            self.turret_crosshair(frame, cx, out);
+            self.turret_crosshair(frame, input.weapons, cx, out);
             return;
         }
-        let Some(weap) = self.view_weapon(ps) else {
+        let Some(weap) = input.weapons.get(input.weapons.in_view(ps)) else {
             return;
         };
         self.scope_overlay(weap, ps, cx, out);
@@ -1872,7 +1803,7 @@ impl PlayerHud {
         let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
         // `CG_DrawWeapReticle` hands back `1 - ` its overlay's alpha, which
         // `cg_crosshairAlpha` (1) scales.
-        let overlay = SightDef::of(&weap.def).overlay_alpha(pos, self.latch.zooming_in);
+        let overlay = weap.sight.0.overlay_alpha(pos, self.latch.zooming_in);
         let green = ps.pm_flags & PMF_FRIENDLY_CROSSHAIR != 0;
         let rb = if green { 0.25 } else { 1.0 };
         let fov_y = crate::camera::fov_y(crate::camera::DEFAULT_FOV_DEG, 4.0 / 3.0);
@@ -1897,7 +1828,7 @@ impl PlayerHud {
             return;
         };
         let base = parts.alpha;
-        let center = weap.s("reticleCenter");
+        let center = weap.def.str("reticleCenter");
         let size = weap.def.int("reticleCenterSize") as f32;
         let c = [rb, 1.0, rb, base];
         if let Some(k) = parts.extra
@@ -1913,7 +1844,7 @@ impl PlayerHud {
             let s = size * scale;
             cx.pic([-0.5 * s, y_off - 0.5 * s, s, s], [2, 2], c, center, out);
         }
-        let side = weap.s("reticleSide");
+        let side = weap.def.str("reticleSide");
         if side.is_empty() {
             return;
         }
@@ -1940,7 +1871,13 @@ impl PlayerHud {
 
     /// `CG_DrawTurretCrossHair` (Mac 0x1cf59c, cod2-turrets.md 12): the gun's weapon's
     /// `reticleCenter`, green on a friendly. `cg_drawTurretCrosshair` is 1.
-    fn turret_crosshair(&self, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn turret_crosshair(
+        &self,
+        frame: &Frame,
+        weapons: &LevelWeapons,
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         let ps = &frame.snap.ps;
         let gun = ps.raw.i32_at(ps!("viewlocked_entNum"));
         if gun == ENTITYNUM_NONE {
@@ -1949,11 +1886,11 @@ impl PlayerHud {
         let Some(weap) = frame
             .snap
             .entity(gun as u32)
-            .and_then(|e| self.weapons.get(e.weapon))
+            .and_then(|e| weapons.get(e.weapon))
         else {
             return;
         };
-        let center = weap.s("reticleCenter");
+        let center = weap.def.str("reticleCenter");
         if center.is_empty() {
             return;
         }
@@ -1973,13 +1910,18 @@ impl PlayerHud {
     }
 
     /// `CG_Draw2D`'s `hit_direction` quads: whole for half their time, then fading.
-    fn damage_icons(&self, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn damage_icons(
+        &self,
+        frame: &Frame,
+        weapons: &LevelWeapons,
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         // `cg_hudDamageIconInScope` 0: hidden while a scope overlay shows.
         let ps = &frame.snap.ps;
-        if let Some(weap) = self.view_weapon(ps)
-            && SightDef::of(&weap.def)
-                .overlay_alpha(ps.raw.f32_at(ps!("fWeaponPosFrac")), self.latch.zooming_in)
-                .is_some()
+        let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
+        if let Some(weap) = weapons.get(weapons.in_view(ps))
+            && (weap.sight.0.overlay_alpha(pos, self.latch.zooming_in)).is_some()
         {
             return;
         }
@@ -2048,25 +1990,29 @@ fn slot_weapon(ps: &PlayerView, slot: usize) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::play::cod2_weapons::tests::level;
+    use vcod_cod2::net::ConfigStrings;
     use vcod_cod2::net::delta::field_index;
     use vcod_cod2::net::fields::CLIENT_STATE_FIELDS;
     use vcod_common::net::Msec;
-    use vcod_common::pk3::Pk3Fs;
 
     #[test]
     fn a_slot_past_the_wire_arrays_reads_zero() {
-        let def = weapon::parse("w", b"WEAPONFILE\\clipSize\\30\\maxAmmo\\90", &[])
-            .unwrap()
-            .def;
-        let w = Weap {
-            params: WeaponParams::from_def(&def, 70, 90, 0),
-            def,
-            ammo: 70,
-            clip: 90,
-        };
+        let files: Vec<(String, String)> = (1..=70)
+            .map(|n| {
+                (
+                    format!("w{n}"),
+                    format!("\\clipSize\\30\\maxAmmo\\90\\ammoName\\{n}\\clipName\\{n}"),
+                )
+            })
+            .collect();
+        let files: Vec<_> = files.iter().map(|(n, k)| (&**n, &**k)).collect();
+        let weapons = level(&files);
+        let w = weapons.get(70).unwrap();
+        assert_eq!((w.params.ammo_index, w.params.clip_index), (70, 70));
         let ps = PlayerView::new(&vcod_cod2::net::delta::PlayerState2::default(), 0);
-        assert_eq!(reserve(&ps, &w), 0);
-        assert!(low_clip(&ps, &w));
+        assert_eq!(reserve(&ps, w), 0);
+        assert!(low_clip(&ps, w));
     }
 
     #[test]
@@ -2232,8 +2178,13 @@ mod tests {
         }
     }
 
-    fn input<'a>(stance_keys: Option<&'a KeyLookup>, voice: &'a VoiceShown) -> HudInput<'a> {
+    fn input<'a>(
+        weapons: &'a LevelWeapons,
+        stance_keys: Option<&'a KeyLookup>,
+        voice: &'a VoiceShown,
+    ) -> HudInput<'a> {
         HudInput {
+            weapons,
             selected: 0,
             use_key: "F",
             mantle_hint: true,
@@ -2269,16 +2220,13 @@ mod tests {
         out
     }
 
-    /// A rifle, weapon 1: clip slot 1, ammo slot 1.
-    fn rifle(extra: &str) -> Weap {
-        let text = format!("WEAPONFILE\\clipSize\\30\\maxAmmo\\90{extra}");
-        let def = weapon::parse("w", text.as_bytes(), &[]).unwrap().def;
-        Weap {
-            params: WeaponParams::from_def(&def, 1, 1, 0),
-            def,
-            ammo: 1,
-            clip: 1,
-        }
+    /// Rifles from weapon 1 up, all on clip slot 1 and ammo slot 1.
+    fn rifles(extra: &[&str]) -> LevelWeapons {
+        let slots = "\\clipSize\\30\\maxAmmo\\90\\ammoName\\a\\clipName\\a";
+        let keys: Vec<String> = extra.iter().map(|e| format!("{slots}{e}")).collect();
+        let keys = keys.iter().map(String::as_str);
+        let files: Vec<_> = ["w1", "w2"].into_iter().zip(keys).collect();
+        level(&files)
     }
 
     fn holding(clip: i32, ammo: i32) -> PlayerState2 {
@@ -2337,80 +2285,78 @@ mod tests {
     /// A clip-only weapon's reserve is its clip, and its clip is never low.
     #[test]
     fn low_ammo_is_a_fifth_of_max_and_low_clip_a_third_of_the_clip() {
-        let w = rifle("");
+        let weapons = rifles(&["", "\\clipOnly\\1"]);
+        let w = weapons.get(1).unwrap();
         let view = |clip, ammo| PlayerView::new(&holding(clip, ammo), 0);
-        assert!(low_ammo(&view(30, 18), &w));
-        assert!(!low_ammo(&view(30, 19), &w));
-        assert!(low_clip(&view(9, 90), &w));
-        assert!(!low_clip(&view(10, 90), &w));
-        let pistol = rifle("\\clipOnly\\1");
-        assert_eq!(reserve(&view(4, 90), &pistol), 4);
-        assert!(!low_clip(&view(1, 0), &pistol));
+        assert!(low_ammo(&view(30, 18), w));
+        assert!(!low_ammo(&view(30, 19), w));
+        assert!(low_clip(&view(9, 90), w));
+        assert!(!low_clip(&view(10, 90), w));
+        let pistol = weapons.get(2).unwrap();
+        assert_eq!(reserve(&view(4, 90), pistol), 4);
+        assert!(!low_clip(&view(1, 0), pistol));
     }
 
     /// `CG_DrawPlayerAmmoValue`: a low clip draws a second copy in red at the 800 ms pulse's alpha.
     #[test]
     fn the_ammo_counter_reddens_what_runs_low() {
-        let mut hud = PlayerHud::default();
-        hud.weapons.of(&Pk3Fs::empty()).list = vec![None, Some(Arc::new(rifle("")))];
+        let hud = PlayerHud::default();
         let red = |q: &HudQuad| q.rgba[..3] == LOW_AMMO_RGB;
-        let shown = |hud: &PlayerHud, clip, ammo, now| {
+        let shown = |weapons: &LevelWeapons, clip, ammo, now| {
             let ps = PlayerView::new(&holding(clip, ammo), 0);
             let voice = VoiceShown::default();
             draw(now, |cx, out| {
-                hud.ammo_value(&item(od::AMMO_VALUE), &ps, cx, &input(None, &voice), out)
+                let input = input(weapons, None, &voice);
+                hud.ammo_value(&item(od::AMMO_VALUE), &ps, cx, &input, out)
             })
         };
         // "25", "|", " 90"
-        let full = shown(&hud, 25, 90, 200);
+        let rifle = rifles(&[""]);
+        let full = shown(&rifle, 25, 90, 200);
         assert_eq!(full.len(), 6, "{}", full.len());
         assert!(!full.iter().any(red));
-        let low_clip = shown(&hud, 5, 90, 200);
+        let low_clip = shown(&rifle, 5, 90, 200);
         let reds: Vec<_> = low_clip.iter().filter(|q| red(q)).collect();
         assert_eq!(reds.len(), 2, "the clip's pulse copy");
         assert!(reds.iter().all(|q| q.rgba[3] == 0.75), "{:?}", reds[0].rgba);
-        let low_reserve = shown(&hud, 25, 10, 200);
+        let low_reserve = shown(&rifle, 25, 10, 200);
         assert_eq!(
             low_reserve.iter().filter(|q| red(q)).count(),
             4,
             "the bar and reserve"
         );
-        hud.weapons.of(&Pk3Fs::empty()).list = vec![None, Some(Arc::new(rifle("\\clipOnly\\1")))];
+        let pistol = rifles(&["\\clipOnly\\1"]);
         // " 25", the clip as the reserve
-        assert_eq!(shown(&hud, 25, 90, 200).len(), 3, "the reserve alone");
+        assert_eq!(shown(&pistol, 25, 90, 200).len(), 3, "the reserve alone");
     }
 
     /// `CoD2MP_s.exe` 0x4c9617.
     #[test]
     fn the_crosshair_cvar_drops_the_reticle_alone() {
-        let mut hud = PlayerHud::default();
+        let hud = PlayerHud::default();
         let text = "\\reticleCenter\\dot\\reticleCenterSize\\8\\adsOverlayShader\\scope\
                     \\adsOverlayWidth\\100\\adsOverlayHeight\\100\\aimDownSight\\1\\adsZoomInFrac\\1\\adsZoomOutFrac\\1";
         let lenses = text.replace("\\scope", "\\lenses") + "\\weaponType\\binoculars";
-        hud.weapons.of(&Pk3Fs::empty()).list = vec![
-            None,
-            Some(Arc::new(rifle(text))),
-            Some(Arc::new(rifle(&lenses))),
-        ];
+        let weapons = rifles(&[text, &lenses]);
         let mut ps = holding(30, 90);
         let cs = configstrings(&[]);
         let voice = VoiceShown::default();
-        let shown = |hud: &PlayerHud, ps: &mut PlayerState2, sight: f32, on: bool| -> Vec<String> {
+        let shown = |ps: &mut PlayerState2, sight: f32, on: bool| -> Vec<String> {
             set_ps(ps, "fWeaponPosFrac", sight.to_bits());
             let snap = snap(ps, 1000, &[0]);
             let input = HudInput {
                 draw_crosshair: on,
-                ..input(None, &voice)
+                ..input(&weapons, None, &voice)
             };
             let quads = draw(1000, |cx, out| {
                 hud.crosshair(&frame(&snap, &cs), cx, &input, out)
             });
             quads.into_iter().map(|q| q.texture).collect()
         };
-        assert_eq!(shown(&hud, &mut ps, 0.0, true), ["dot"]);
-        assert!(shown(&hud, &mut ps, 0.0, false).is_empty());
+        assert_eq!(shown(&mut ps, 0.0, true), ["dot"]);
+        assert!(shown(&mut ps, 0.0, false).is_empty());
         assert!(
-            shown(&hud, &mut ps, 1.0, false)
+            shown(&mut ps, 1.0, false)
                 .iter()
                 .any(|t| t.contains("scope"))
         );
@@ -2419,7 +2365,7 @@ mod tests {
             "pm_flags",
             vcod_cod2::net::flags::PMF_BINOCULARS as u32,
         );
-        let quads = shown(&hud, &mut ps, 1.0, false);
+        let quads = shown(&mut ps, 1.0, false);
         assert!(quads.iter().any(|t| t.contains("lenses")), "{quads:?}");
     }
 
@@ -2427,14 +2373,14 @@ mod tests {
     #[test]
     fn a_cursor_hint_outlives_the_playerstate_by_the_fade_time() {
         let cs = configstrings(&[(0x4fe, "Open")]);
-        let voice = VoiceShown::default();
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
         let mut hud = PlayerHud::default();
         let mut ps = PlayerState2::default();
         set_ps(&mut ps, "cursorHint", 2);
         let s = snap(&ps, 1000, &[2]);
-        hud.track(&frame(&s, &cs), 1000, &input(None, &voice));
+        hud.track(&frame(&s, &cs), 1000, &input(&none, None, &voice));
         let s = snap(&PlayerState2::default(), 1100, &[2]);
-        hud.track(&frame(&s, &cs), 1100, &input(None, &voice));
+        hud.track(&frame(&s, &cs), 1100, &input(&none, None, &voice));
         assert_eq!(hud.cursor_hint, (2, 0, 1000, 300), "the latch holds");
         let icon = |now| {
             let s = snap(&PlayerState2::default(), now, &[2]);
@@ -2443,7 +2389,7 @@ mod tests {
                     &item(od::CURSORHINT),
                     &frame(&s, &cs),
                     cx,
-                    &input(None, &voice),
+                    &input(&none, None, &voice),
                     out,
                 )
             });
@@ -2460,19 +2406,25 @@ mod tests {
     #[test]
     fn stance_hints_show_for_three_seconds_after_a_stance_change() {
         let cs = configstrings(&[]);
-        let voice = VoiceShown::default();
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
         let keys: &KeyLookup = &|c: &str| (c == "goprone").then(|| "Z".to_string());
         let mut hud = PlayerHud::default();
         let s = snap(&PlayerState2::default(), 1000, &[2]);
-        hud.track(&frame(&s, &cs), 1000, &input(Some(keys), &voice));
+        hud.track(&frame(&s, &cs), 1000, &input(&none, Some(keys), &voice));
         let mut ps = PlayerState2::default();
         set_ps(&mut ps, "pm_flags", PMF_CROUCH as u32);
         let s = snap(&ps, 2000, &[2]);
-        hud.track(&frame(&s, &cs), 2000, &input(Some(keys), &voice));
+        hud.track(&frame(&s, &cs), 2000, &input(&none, Some(keys), &voice));
         assert_eq!(hud.stance_hint_at, 2000);
         let alpha = |now, fade, keys: Option<&KeyLookup>| {
             let q = draw(now, |cx, out| {
-                hud.stance_hints(&item(od::STANCE), fade, cx, &input(keys, &voice), out)
+                hud.stance_hints(
+                    &item(od::STANCE),
+                    fade,
+                    cx,
+                    &input(&none, keys, &voice),
+                    out,
+                )
             });
             q.first().map(|q| q.rgba[3])
         };
@@ -2554,7 +2506,7 @@ mod tests {
     #[test]
     fn a_new_damage_icon_takes_the_oldest_slot() {
         let cs = configstrings(&[]);
-        let voice = VoiceShown::default();
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
         let mut hud = PlayerHud::default();
         let mut ps = PlayerState2::default();
         ps.stats[0] = 50;
@@ -2562,7 +2514,7 @@ mod tests {
         set_ps(&mut ps, "damageCount", 10);
         set_ps(&mut ps, "damageYaw", 64);
         let s = snap(&ps, 1000, &[2]);
-        hud.track(&frame(&s, &cs), 1000, &input(None, &voice));
+        hud.track(&frame(&s, &cs), 1000, &input(&none, None, &voice));
         for (d, start) in hud
             .damage
             .iter_mut()
@@ -2572,7 +2524,7 @@ mod tests {
         }
         set_ps(&mut ps, "damageEvent", 1);
         let s = snap(&ps, 1050, &[2]);
-        hud.track(&frame(&s, &cs), 1060, &input(None, &voice));
+        hud.track(&frame(&s, &cs), 1060, &input(&none, None, &voice));
         let starts: Vec<i32> = hud.damage.iter().map(|d| d.start).collect();
         assert_eq!(starts, [500, 300, 800, 1050, 900, 700, 600, 400]);
         assert_eq!(hud.damage[3].ms, DAMAGE_ICON_MS);

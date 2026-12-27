@@ -4,6 +4,7 @@
 
 use crate::fx::sim::TagPose;
 use crate::play::cod2_fx::BodyTags;
+use crate::play::cod2_weapons::LevelWeapons;
 use crate::renderer::{CookieEntity, DynamicModelInstance, ModelHandle, Renderer};
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
@@ -67,11 +68,8 @@ pub struct Cod2Players {
     defaults: HashMap<i32, Option<Character>>,
     handles: HashMap<String, Option<ModelHandle>>,
     bodies: HashMap<u32, Body>,
-    /// A weapon's `worldModel` by its CS 7 name.
-    weapon_models: HashMap<String, Option<String>>,
-    /// A gun model's `tag_aim` and `tag_weapon`, and a turret weapon's `animHorRotateInc`.
+    /// A gun model's `tag_aim` and `tag_weapon`.
     gun_tags: HashMap<String, Option<(Vec3, Vec3)>>,
-    rotate_incs: HashMap<String, f32>,
     /// Each entity's rig as last drawn (`None` when it did not build), its key and its `tag_flash`,
     /// `j_head` and `tag_brass` bones.
     held: HashMap<u32, HeldRig>,
@@ -95,7 +93,7 @@ impl Cod2Players {
         }
     }
 
-    /// The parsed rigs, anims and weapon files stay.
+    /// The parsed rigs and anims stay.
     pub fn next_map(&mut self) {
         self.handles.clear();
         self.bodies.clear();
@@ -109,6 +107,7 @@ impl Cod2Players {
     /// body is left out.
     pub fn posed(
         &mut self,
+        weapons: &LevelWeapons,
         fs: &dyn AssetSource,
         players: &[Cod2PlayerView],
         render_time: i32,
@@ -176,23 +175,14 @@ impl Cod2Players {
                     // The rig carries the weapon; the body's state is the
                     // character's alone, so a switch keeps the clips.
                     let mut armed = character.clone();
-                    if let Some(w) = &p.weapon {
-                        let model = self.weapon_models.entry(w.clone()).or_insert_with(|| {
-                            match vcod_common::weapon::load(fs, w) {
-                                Ok(d) => d.world_model,
-                                Err(e) => {
-                                    log::warn!("CoD2 weapon '{w}': {e:#}");
-                                    None
-                                }
-                            }
-                        });
-                        if let Some(m) = model {
-                            armed
-                                .attachments
-                                .push((m.clone(), Some(WEAPON_TAG.to_string())));
-                        }
+                    let weapon = p.weapon.as_deref().and_then(|w| weapons.named(w));
+                    if let Some(m) = weapon.and_then(|w| w.model("worldModel")) {
+                        let tag = Some(WEAPON_TAG.to_string());
+                        armed.attachments.push((m.to_string(), tag));
                     }
-                    let rig = rig_for(&mut self.rigs, &mut self.parts, fs, armed, "cod2");
+                    let rig = rig_for(&mut self.rigs, armed, "cod2", |c| {
+                        PlayerRig::assemble_with(fs, c, &mut self.parts)
+                    });
                     self.held
                         .insert(p.number, (character.clone(), p.weapon.clone(), rig.clone()));
                     rig
@@ -229,13 +219,9 @@ impl Cod2Players {
                     let tag = |n: &str| bones.iter().find(|b| b.name == n).map(|b| b.pos);
                     Some((tag("tag_aim")?, tag("tag_weapon")?))
                 });
-                let inc = *self
-                    .rotate_incs
-                    .entry(gun.weapon.clone())
-                    .or_insert_with(|| {
-                        vcod_common::weapon::load(fs, &gun.weapon)
-                            .map_or(0.0, |w| w.anim_hor_rotate_inc)
-                    });
+                let inc = weapons
+                    .named(&gun.weapon)
+                    .map_or(0.0, |w| w.def.float("animHorRotateInc"));
                 gunner_placement(
                     vcod_common::turretpose::GunnerRule::Cod1,
                     set,
@@ -297,11 +283,12 @@ impl Cod2Players {
     pub fn build_instances(
         &mut self,
         renderer: &mut Renderer,
+        weapons: &LevelWeapons,
         fs: &Pk3Fs,
         players: &[Cod2PlayerView],
         (render_time, frametime_ms, snapshot_ms): (i32, i32, i32),
     ) -> (Vec<DynamicModelInstance>, Vec<CookieEntity>) {
-        let posed = self.posed(fs, players, render_time, frametime_ms, snapshot_ms);
+        let posed = self.posed(weapons, fs, players, render_time, frametime_ms, snapshot_ms);
         let mut out = Vec::new();
         let mut casters = Vec::new();
         for (i, rig, drawn) in posed {
@@ -349,19 +336,18 @@ pub fn tag_pose(model: Mat4, (at, rot): (Vec3, Quat)) -> TagPose {
 /// A rig and its [`rig_tags`].
 pub(crate) type TaggedRig = (Rc<PlayerRig>, [Option<usize>; 3]);
 
-/// Assembled off `fs` into `parts` the first time it is asked for; `None` when it does not build.
-/// `game` names the warning.
+/// Put together by `assemble` the first time it is asked for; `None` when that fails. `game` names
+/// the warning.
 pub(crate) fn rig_for(
     rigs: &mut HashMap<Character, Option<Rc<PlayerRig>>>,
-    parts: &mut RigParts,
-    fs: &dyn AssetSource,
     armed: Character,
     game: &str,
+    assemble: impl FnOnce(&Character) -> anyhow::Result<PlayerRig>,
 ) -> Option<TaggedRig> {
     let rig = rigs
         .entry(armed)
         .or_insert_with_key(|armed| {
-            PlayerRig::assemble_with(fs, armed, parts)
+            assemble(armed)
                 .inspect_err(|e| log::warn!("{game} player {}: {e:#}", armed.body))
                 .ok()
                 .map(Rc::new)
@@ -422,6 +408,7 @@ pub(crate) fn rig_tags(skeleton: &vcod_common::skeleton::Skeleton) -> [Option<us
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::play::cod2_weapons::tests::cs_weapons;
 
     /// The retail turret capture (cod2-turrets.md 10): the gunner's origin off the gun's barrel and
     /// the body's height a snapshot before.
@@ -462,6 +449,8 @@ mod tests {
                 true => rows.last_mut().unwrap().3 = b,
             }
         }
+        let cs = cs_weapons("mg42_bipod_stand_mp");
+        let weapons = LevelWeapons::read(&fs, &cs);
         let mut players = Cod2Players::new();
         let (mut checked, mut moved) = (0, 0);
         for pair in rows.windows(2) {
@@ -488,7 +477,7 @@ mod tests {
                     barrel: before.3,
                 }),
             };
-            let posed = players.posed(&fs, &[view], 1000, 50, 1000);
+            let posed = players.posed(&weapons, &fs, &[view], 1000, 50, 1000);
             let drawn = posed[0].2.transform.w_axis.truncate();
             let off = (drawn - at).truncate().length();
             assert!(off < 0.05, "{drawn} vs retail {at}, off {off}");
@@ -503,6 +492,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
+        let weapons = LevelWeapons::read(&fs, &cs_weapons("kar98k_mp"));
         let mut scene = Cod2Players::new();
         let view = |yaw: f32| Cod2PlayerView {
             number: 4,
@@ -518,14 +508,15 @@ mod tests {
             gun: None,
         };
         for (t, yaw) in [(0, 0.0), (1, 90.0)] {
-            scene.posed(&fs, &[view(yaw)], 1000 + t * 50, 50, 1000 + t * 50);
+            let now = 1000 + t * 50;
+            scene.posed(&weapons, &fs, &[view(yaw)], now, 50, now);
             let m = scene.muzzles[&4] - Vec3::new(100.0, 200.0, 0.0);
             println!("yaw {yaw}: muzzle {m}");
             assert!((20.0..70.0).contains(&m.z), "{m}");
             let ahead = if yaw == 0.0 { m.x } else { m.y };
             assert!(ahead > 10.0, "{m}");
         }
-        scene.posed(&fs, &[], 1200, 50, 1200);
+        scene.posed(&weapons, &fs, &[], 1200, 50, 1200);
         assert!(scene.muzzles.is_empty());
         assert!(scene.tags.is_empty());
     }
@@ -536,6 +527,8 @@ mod tests {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
+        let cs = cs_weapons("kar98k_mp mp40_mp bar_mp");
+        let weapons = LevelWeapons::read(&fs, &cs);
         let mut scene = Cod2Players::new();
         for (weapon, yaw) in [("kar98k_mp", 0.0f32), ("mp40_mp", 90.0), ("bar_mp", 200.0)] {
             let view = Cod2PlayerView {
@@ -551,7 +544,7 @@ mod tests {
                 weapon: Some(weapon.into()),
                 gun: None,
             };
-            scene.posed(&fs, &[view], 1000, 50, 1000);
+            scene.posed(&weapons, &fs, &[view], 1000, 50, 1000);
             let t = scene.tags[&4];
             let (flash, brass) = (t.flash.unwrap(), t.brass.expect(weapon));
             assert_eq!(flash.origin, scene.muzzles[&4]);
@@ -560,9 +553,7 @@ mod tests {
             let back = (flash.origin - brass.origin).dot(ahead);
             assert!((5.0..40.0).contains(&back), "{weapon}: brass {back} behind");
             let mut fx = crate::fx::sim::FxSystem::new();
-            let path = vcod_cod2::weapon::load(&fs, weapon)
-                .unwrap()
-                .def
+            let path = (weapons.named(weapon).unwrap().def)
                 .str("worldFlashEffect")
                 .to_string();
             let bolt = crate::fx::sim::TagBolt {
@@ -588,6 +579,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
+        let none = LevelWeapons::default();
         let mut scene = Cod2Players::new();
         let frame = |legs| BodyFrame {
             legs_anim: legs,
@@ -613,7 +605,7 @@ mod tests {
             },
         ];
         for t in 0..5 {
-            let posed = scene.posed(&fs, &players, 1000 + t * 50, 50, 1000 + t * 50);
+            let posed = scene.posed(&none, &fs, &players, 1000 + t * 50, 50, 1000 + t * 50);
             assert_eq!(posed.iter().map(|p| p.0).collect::<Vec<_>>(), [0, 1]);
             for (_, _, p) in &posed {
                 assert!(
@@ -624,7 +616,7 @@ mod tests {
             }
         }
         assert_eq!(scene.bodies.len(), 2);
-        scene.posed(&fs, &players[..1], 1300, 50, 1300);
+        scene.posed(&none, &fs, &players[..1], 1300, 50, 1300);
         assert_eq!(scene.bodies.len(), 1);
     }
 
@@ -648,9 +640,11 @@ mod tests {
             weapon: None,
             gun: None,
         };
+        let none = LevelWeapons::default();
         let mut scene = Cod2Players::new();
         for t in 0..4 {
-            scene.posed(&fs, &[view(2, 127, 0, 2)], 1000 + t * 50, 50, 1000 + t * 50);
+            let now = 1000 + t * 50;
+            scene.posed(&none, &fs, &[view(2, 127, 0, 2)], now, 50, now);
         }
         // The client's body leaves as its corpse arrives; a second corpse
         // names a client nobody draws.
@@ -660,6 +654,7 @@ mod tests {
                 .clone()
         };
         let posed = scene.posed(
+            &none,
             &fs,
             &[view(70, 153, fresh, 2), view(71, 153, fresh, 5)],
             1200,
@@ -669,7 +664,7 @@ mod tests {
         assert_eq!(scene.bodies.len(), 2);
         assert_ne!(bones(&posed, 0), bones(&posed, 1));
         let mut cold = Cod2Players::new();
-        let alone = cold.posed(&fs, &[view(71, 153, fresh, 5)], 1200, 50, 1200);
+        let alone = cold.posed(&none, &fs, &[view(71, 153, fresh, 5)], 1200, 50, 1200);
         assert_eq!(bones(&alone, 0), bones(&posed, 1));
     }
 }

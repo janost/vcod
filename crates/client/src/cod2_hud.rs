@@ -2,7 +2,7 @@
 //! kill lines (cod2-hud.md 13-15). The board's team names, colours and banners are the server dvar
 //! mirror's.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::net::delta::ClientState2;
@@ -27,6 +27,7 @@ use crate::hud::messages::{KillLine, Kind, Window};
 use crate::hud::scoreboard::{self, BoardView, Scoreboard};
 use crate::hud::{ChatField, HudQuad};
 use crate::play::cod2_events::Event2;
+use crate::play::cod2_weapons::LevelWeapons;
 
 /// `pm_type` 5 keeps the board up (cod2-movement.md).
 use vcod_cod2::pmove::pm_type::{DEAD as PM_DEAD, INTERMISSION as PM_INTERMISSION};
@@ -128,10 +129,6 @@ const GRAPHICS: [&str; 24] = [
     "headicontalkballoon",
 ];
 
-/// `killIcon`, `wideKillIcon` and `flipKillIcon` by weapon name: an index means another weapon
-/// once configstring 7 changes.
-type KillIcons = HashMap<String, Option<(String, bool, bool)>>;
-
 pub struct Cod2Hud {
     /// The UI fonts, loaded on first use; `None` inside once that failed.
     fonts: PakCache<Option<Option<UiFonts>>>,
@@ -162,7 +159,6 @@ pub struct Cod2Hud {
     /// Sound alias subtitles (`CL_SubtitlePrint`, cod2-sound.md 7.11).
     pub subtitles: Window,
     pub center: CenterPrint,
-    kill_icons: PakCache<KillIcons>,
     /// Configstrings 15..18 as `CG_ConfigStringModified` keeps them.
     pub vote: crate::hud::vote::Vote,
     /// `cg_objectiveText`, which `CG_SetClientDvarFromServer` keeps for the
@@ -275,7 +271,6 @@ impl Default for Cod2Hud {
             kills,
             subtitles,
             center,
-            kill_icons: Default::default(),
             vote,
             objective: String::new(),
             follow_keys: Default::default(),
@@ -375,27 +370,6 @@ fn lagometer(l: &crate::play::cod2_net::Lagometer, sp: &ScreenPlacement, out: &m
 pub struct Obit {
     pub line: KillLine,
     pub center: Option<String>,
-}
-
-/// Off configstring 7, each weapon file read once.
-fn kill_icon(
-    icons: &mut KillIcons,
-    cs: &vcod_cod2::net::ConfigStrings,
-    index: i32,
-    fs: &dyn AssetSource,
-) -> Option<(String, bool, bool)> {
-    let name = cs.weapon_name(index)?;
-    icons
-        .entry(name.to_ascii_lowercase())
-        .or_insert_with(|| {
-            let def = vcod_cod2::weapon::load(fs, name).ok()?.def;
-            Some((
-                def.str("killIcon").to_string(),
-                def.int("wideKillIcon") != 0,
-                def.int("flipKillIcon") != 0,
-            ))
-        })
-        .clone()
 }
 
 /// `CG_Obituary` (Mac 0x1e4650, event 198) for a temp entity: `attackerEntityNum` 64 and up is
@@ -504,7 +478,7 @@ impl Cod2Hud {
         &mut self,
         events: &[Event2],
         frame: &Frame,
-        fs: &dyn AssetSource,
+        weapons: &LevelWeapons,
         loc: &Localized,
         now_ms: i32,
     ) {
@@ -513,7 +487,7 @@ impl Cod2Hud {
             .iter()
             .filter(|e| e.event == vcod_cod2::net::events::EV_OBITUARY)
         {
-            let Some(obit) = self.obit(ev, frame, fs) else {
+            let Some(obit) = self.obit(ev, frame, weapons) else {
                 continue;
             };
             if let Some(text) = &obit.center {
@@ -529,7 +503,7 @@ impl Cod2Hud {
     }
 
     /// [`obituary`] for one event off the snapshot that carried it.
-    pub fn obit(&mut self, ev: &Event2, frame: &Frame, fs: &dyn AssetSource) -> Option<Obit> {
+    pub fn obit(&self, ev: &Event2, frame: &Frame, weapons: &LevelWeapons) -> Option<Obit> {
         let attacker = frame
             .snap
             .entities
@@ -537,7 +511,6 @@ impl Cod2Hud {
             .find(|e| e.number == ev.entity)
             .map_or(1022, |e| e.raw.i32_at(es!("attackerEntityNum")));
         let own = frame.snap.ps.raw.i32_at(ps!("clientNum"));
-        let icons = self.kill_icons.of(fs);
         let cs = frame.configstrings.all();
         obituary(
             ev.other_entity,
@@ -545,13 +518,22 @@ impl Cod2Hud {
             ev.parm,
             own,
             &frame.snap.clients,
-            |weapon| kill_icon(icons, frame.configstrings, weapon, fs),
+            |weapon| {
+                let def = &weapons.get(weapon)?.def;
+                let icon = def.str("killIcon").to_string();
+                Some((icon, def.flag("wideKillIcon"), def.flag("flipKillIcon")))
+            },
             |team| team_rgb(cs, team),
         )
     }
 
     /// The images a level's HUD may draw, for [`crate::renderer::Renderer::prewarm_hud`].
-    pub fn level_images(&mut self, cs: &ConfigStrings, fs: &dyn AssetSource) -> BTreeSet<String> {
+    pub fn level_images(
+        &mut self,
+        cs: &ConfigStrings,
+        weapons: &LevelWeapons,
+        fs: &dyn AssetSource,
+    ) -> BTreeSet<String> {
         let all = cs.all();
         let mut out: BTreeSet<String> = GRAPHICS
             .into_iter()
@@ -561,7 +543,7 @@ impl Cod2Hud {
             .collect();
         let banners = scoreboard::BANNERS.iter();
         out.extend(banners.filter_map(|b| server_dvar(all, b).map(str::to_string)));
-        out.extend(self.player.level_images(cs, fs));
+        out.extend(self.player.level_images(weapons, fs));
         let fonts = self.fonts.of(fs).get_or_insert_with(|| load_fonts(fs));
         out.extend(fonts.iter().flat_map(|f| f.pages()).cloned());
         let blocks = [CsRange::Shader, CsRange::StatusIcon, CsRange::HeadIcon];
@@ -576,6 +558,7 @@ impl Cod2Hud {
     pub fn build(
         &mut self,
         frame: &Frame,
+        weapons: &LevelWeapons,
         fs: &Pk3Fs,
         loc: &Localized,
         (w, h): (f32, f32),
@@ -601,6 +584,7 @@ impl Cod2Hud {
                 .map(|(_, v)| v.clone())
         };
         let input = HudInput {
+            weapons,
             selected: self.selected,
             use_key: &self.use_key,
             mantle_hint: self.mantle_hint,
@@ -653,7 +637,7 @@ impl Cod2Hud {
             ));
         }
         self.player
-            .build_late(frame, fonts, (w, h), now, loc, &mut out);
+            .build_late(frame, weapons, fonts, (w, h), now, loc, &mut out);
         self.scoreboard.intermission = ps.pm_type == PM_INTERMISSION;
         let info = |key: &str| {
             vcod_common::net::info_value_for_key(frame.configstrings.get(0), key).unwrap_or("")
@@ -785,76 +769,24 @@ mod tests {
         c
     }
 
-    /// The new path's paks hold another kar98k_mp, and the fonts the old one lacks.
+    /// The new path's paks hold the fonts the old one lacks.
     #[test]
     fn another_search_path_leaves_nothing_of_the_old_one() {
-        use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
-        let path = |weapon: &str, fonts: bool| {
+        let path = |fonts: bool| {
             // CoD1's kind, whose font files are plain bytes.
             let mut fs = Pk3Fs::empty();
-            let weapon = format!("WEAPONFILE{weapon}").into_bytes();
-            fs.overlay("weapons/mp/kar98k_mp", weapon);
             for size in [12, 16, 18, 24, 30, 32].iter().filter(|_| fonts) {
                 fs.overlay(&format!("fonts/fontImage_{size}.dat"), vec![0; 20552]);
             }
             fs
         };
-        let old = path("\\killIcon\\old\\clipOnly\\1", false);
-        let new = path("\\killIcon\\new", true);
-        let loc = Localized::default();
-        let cs = crate::play::cod2_weapons::tests::cs_weapons("kar98k_mp");
-        let mut ps = vcod_cod2::net::PlayerState2::default();
-        ps.f[field_index(&PLAYER_STATE_FIELDS, "weapon")] = 1;
-        let snap = vcod_cod2::net::SnapshotView::new(
-            &vcod_cod2::net::Snapshot2 {
-                message_num: 1,
-                server_time: Msec::from_raw(1000),
-                delta_num: -1,
-                snap_flags: 0,
-                valid: true,
-                ps_lc: 0,
-                ps,
-                entities: Vec::new(),
-                clients: vec![client(0, "vcodplay", 0)],
-            },
-            0,
-        );
-        let f = Frame {
-            snap: &snap,
-            prev: None,
-            time_ms: 1000,
-            frac: 1.0,
-            configstrings: &cs,
-        };
-        let death = Event2 {
-            entity: 70,
-            event: vcod_cod2::net::events::EV_OBITUARY,
-            parm: 1,
-            etype: 0,
-            eflags: 0,
-            weapon: 0,
-            surf: 0,
-            other_entity: 0,
-            time: 0,
-            scale: 0,
-            angles2: [0.0; 2],
-            pos: glam::Vec3::ZERO,
-            angles: glam::Vec3::ZERO,
-            from_ps: false,
-        };
         let mut hud = Cod2Hud::default();
-        let read = |hud: &mut Cod2Hud, fs: &Pk3Fs| {
-            let icon = hud.obit(&death, &f, fs).unwrap().line.icon;
-            let ammo = hud.player.counter(&f, fs, 0).unwrap();
-            hud.build(&f, fs, &loc, (640.0, 480.0), 1000, 0.0);
-            (icon, ammo, matches!(&*hud.fonts, Some(Some(_))))
+        let mut loads = |fs: &Pk3Fs| {
+            hud.level_images(&ConfigStrings::default(), &Default::default(), fs);
+            matches!(&*hud.fonts, Some(Some(_)))
         };
-        assert_eq!(read(&mut hud, &old), ("old".into(), (-1, 0), false));
-        assert_eq!(
-            read(&mut hud, &new),
-            ("new".into(), (0, 0), true),
-            "the kill icon, the weapon table and the fonts"
-        );
+        assert!(!loads(&path(false)));
+        assert!(loads(&path(true)));
     }
 
     /// `CoD2MP_s.exe` 0x4dd61f, 0x4dcbb0, 0x4dcc20 and 0x4dcca0.
@@ -990,29 +922,6 @@ mod tests {
         assert_eq!(map_display_name(&arenas, "mp_custom"), "mp_custom");
     }
 
-    /// After a map change an index names the new list's weapon.
-    #[test]
-    fn a_kill_icon_follows_the_weapon_list() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
-            return;
-        };
-        let cs = |list: &str| {
-            vcod_cod2::net::ConfigStrings::from_gamestate(&vcod_cod2::net::Gamestate2 {
-                server_command_sequence: 0,
-                configstrings: [(7, list.to_string())].into(),
-                baselines: Default::default(),
-                client_num: 0,
-                checksum_feed: 0,
-            })
-        };
-        let mut icons = Default::default();
-        let first = kill_icon(&mut icons, &cs("kar98k_mp mp44_mp"), 1, &fs).unwrap();
-        let second = kill_icon(&mut icons, &cs("mp44_mp kar98k_mp"), 1, &fs).unwrap();
-        let mp44 = kill_icon(&mut icons, &cs("kar98k_mp mp44_mp"), 2, &fs).unwrap();
-        assert_ne!(first.0, second.0);
-        assert_eq!(second, mp44);
-    }
-
     /// A means of death's icon never flips.
     #[test]
     fn an_obituary_flips_the_weapon_icon() {
@@ -1139,7 +1048,15 @@ mod tests {
                 voice,
                 ..Cod2Hud::default()
             };
-            hud.build(&f, &fs, &loc, (640.0, 480.0), 1000, 0.0)
+            hud.build(
+                &f,
+                &Default::default(),
+                &fs,
+                &loc,
+                (640.0, 480.0),
+                1000,
+                0.0,
+            )
         };
         let voice = VoiceShown {
             own: true,

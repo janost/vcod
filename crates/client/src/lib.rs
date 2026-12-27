@@ -1852,9 +1852,12 @@ fn prewarm_level(
     );
 }
 
-/// After [`cgame_init`], which sets the cvars that name the scoreboard's banners.
+/// After [`cgame_init`], which sets the cvars that name the scoreboard's banners, and
+/// [`load_script_menus`].
 fn prewarm_hud(
     hud: Option<&hud::Hud>,
+    ui: &frontend::Ui,
+    shell: &console::shell::Shell,
     r: &mut Renderer,
     fs: &Pk3Fs,
     net: &net::NetClient<net::UdpTransport>,
@@ -1864,10 +1867,9 @@ fn prewarm_hud(
     let t0 = Instant::now();
     if let (Some(hud), Phase::Live(live)) = (hud, phase) {
         let cs = net.configstrings();
-        r.prewarm_hud(
-            fs,
-            &hud.level_images(net.protocol(), cs, &live.weapons, cvar),
-        );
+        let mut images = hud.level_images(net.protocol(), cs, &live.weapons, cvar);
+        images.extend(ui.script_menu_images(shell));
+        r.prewarm_hud(fs, &images);
     }
     vcod_common::laps::span(t0, || "hud images".into());
 }
@@ -4311,7 +4313,8 @@ impl App {
         }
         if let Some(r) = &mut self.renderer {
             let cvar = |c: &str| join.cvars.get(c, net.configstrings(), &self.shell);
-            prewarm_hud(self.hud.as_ref(), r, &self.fs, net, phase, &cvar);
+            let hud = self.hud.as_ref();
+            prewarm_hud(hud, &self.ui, &self.shell, r, &self.fs, net, phase, &cvar);
         }
     }
 

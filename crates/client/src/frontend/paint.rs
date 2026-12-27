@@ -4,6 +4,7 @@
 //! Painting: the menus' windows, text, owner draws and the driver info
 //! page as [`HudQuad`]s, through [`Painter`].
 
+use std::collections::BTreeSet;
 use vcod_common::fguard;
 use vcod_common::localize::Localized;
 use vcod_common::ui_menu::{
@@ -286,6 +287,27 @@ impl Ui {
             p.quad([x - 16.0, y - 16.0, 32.0, 32.0], [1.0; 4], cursor, &mut out);
         }
         out
+    }
+
+    /// The images the script menus' windows draw, and the cursor over them, for
+    /// [`crate::renderer::Renderer::prewarm_hud`].
+    pub fn script_menu_images(&self, shell: &Shell) -> BTreeSet<String> {
+        let p = Painter {
+            v: Virtual::new((640.0, 480.0)),
+            fonts: None,
+            exact: self.cod2.is_some(),
+        };
+        let mut out = Vec::new();
+        for m in self.list_menus..self.menus.len() {
+            let menu = &self.menus[m];
+            menu_window(&p, menu, &mut out);
+            for (item, st) in menu.items.iter().zip(&self.state[m]) {
+                let shader = item.cvar.as_ref().and_then(|c| self.cvar_in(m, c, shell));
+                p.window(item, st, shader.as_deref(), &mut out);
+            }
+        }
+        let images = out.into_iter().map(|q| q.texture);
+        images.chain(self.assets.cursor.clone()).collect()
     }
 
     /// The edit cursor's blink clock: [`blink_clock`], or the digest's.
