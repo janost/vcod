@@ -3,13 +3,28 @@
 use super::*;
 use crate::engine::GameModule;
 use crate::engine::bans::Guid;
-use crate::engine::console::{Adr, ConsoleGame, Ping, Seat, kick_usage};
+use crate::engine::console::{Adr, ConsoleGame, Ping, Seat, StatusForm, kick_usage, raw_len};
 
 impl ConsoleGame for Cod1Game {
     /// 1.1 has no temporary bans; 1.5's and UO's `kick` is none.
     const BRIEF_BANS: &'static [&'static str] = &["tempbanuser", "tempbanclient"];
     const NO_GUID: &'static str = "";
 
+    fn map(e: &Server) -> &str {
+        &e.game.cfg.map
+    }
+    fn status_form(e: &Server) -> StatusForm {
+        if e.v15() {
+            return StatusForm::DRAWN;
+        }
+        StatusForm {
+            guid: 0,
+            name_len: raw_len,
+        }
+    }
+    fn script(e: &mut Server) -> Option<&mut script::ScriptRuntime> {
+        e.game.module.script.as_mut()
+    }
     fn seat(e: &Server, slot: usize) -> Option<Seat<'_>> {
         let live = e.core.clients.get(slot)?.as_ref();
         let c = live.or(e.game.zombies[slot].as_ref())?;
@@ -276,8 +291,7 @@ impl Server {
             }
             console::Command::Exec(Some(file)) => self.exec_file(&file, out),
             console::Command::Status => {
-                let text = self.status_text(now);
-                out.print(&text);
+                self.status(out);
             }
             console::Command::Player(argv)
                 if self.v15()
@@ -665,56 +679,6 @@ impl Server {
         }
         out.print(&text);
         true
-    }
-
-    /// A client's `score` script field, 0 without one.
-    pub(super) fn client_score(&mut self, slot: usize) -> i32 {
-        self.game
-            .module
-            .script
-            .as_mut()
-            .and_then(|rt| rt.client_field(slot, "score"))
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0)
-    }
-
-    /// `SV_Status_f` (0x80846b4).
-    fn status_text(&mut self, now: Instant) -> String {
-        let mut out = format!(
-            "map: {}\nnum score ping name            lastmsg address               qport rate\n\
-             --- ----- ---- --------------- ------- --------------------- ----- -----\n",
-            self.game.cfg.map
-        );
-        for slot in 0..self.core.clients.len() {
-            let zombie = self.core.clients[slot].is_none();
-            let score = if zombie { 0 } else { self.client_score(slot) };
-            let Some(c) = self.core.clients[slot]
-                .as_ref()
-                .or(self.game.zombies[slot].as_ref())
-            else {
-                continue;
-            };
-            let row = console::StatusRow {
-                num: slot,
-                score,
-                ping: if zombie {
-                    Ping::Zombie
-                } else if c.state == ClientState::Connected {
-                    Ping::Connecting
-                } else {
-                    Ping::Ms(c.link.ping)
-                },
-                // The drop nukes the userinfo, and the name with it.
-                name: if zombie { "" } else { &c.name },
-                last_msg_ms: now.saturating_duration_since(c.last_packet).as_millis() as i64,
-                addr: c.bot_port.map_or(Adr::Ip(c.link.addr), Adr::Bot),
-                qport: c.link.netchan.qport,
-                rate: c.rate(self.game.dedicated),
-            };
-            out.push_str(&row.to_string());
-        }
-        out.push('\n');
-        out
     }
 }
 
@@ -1747,6 +1711,8 @@ mod tests {
             rcon(sv, &format!("pw {line}"), at.get()).concat()
         };
         assert_eq!(ask(&mut sv, "unbanUser vcod"), "print\n");
+        let status = ask(&mut sv, "status");
+        assert!(status.contains("\nnum score ping guid   name "), "{status}");
         for (line, usage) in [
             (
                 "tempBanUser",

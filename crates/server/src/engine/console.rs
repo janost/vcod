@@ -1,11 +1,12 @@
-//! The server console every game shares: finding, kicking and banning
-//! players. What retail's engines do apart is a [`ConsoleGame`] hook.
+//! The server console every game shares: `status`, finding, kicking and
+//! banning players. What retail's engines do apart is a [`ConsoleGame`] hook.
 
 use std::net::SocketAddr;
 
 use super::bans::Guid;
 use super::{Engine, GameModule};
 use crate::game::say::clean_name;
+use crate::game::script::ScriptRuntime;
 use crate::rcon::Redirect;
 
 /// A game whose server runs the shared console.
@@ -16,6 +17,12 @@ pub trait ConsoleGame: GameModule {
     /// `SV_BanClient`'s refusal of a client without a GUID.
     const NO_GUID: &'static str;
 
+    /// The map `status` names.
+    fn map(e: &Engine<Self>) -> &str;
+    /// The columns of `status`.
+    fn status_form(e: &Engine<Self>) -> StatusForm;
+    /// The running level's script, `None` on a bare server.
+    fn script(e: &mut Engine<Self>) -> Option<&mut ScriptRuntime>;
     /// `slot` as the console reads it, `None` for a free one.
     fn seat(e: &Engine<Self>, slot: usize) -> Option<Seat<'_>>;
     /// The GUID of a client from `addr` whose challenge kept `hex`.
@@ -116,6 +123,77 @@ pub enum Ping {
     Ms(i32),
 }
 
+impl std::fmt::Display for Ping {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Ping::Connecting => f.write_str("CNCT "),
+            Ping::Zombie => f.write_str("ZMBI "),
+            Ping::Ms(ms) => write!(f, "{:4} ", ms.min(&9999)),
+        }
+    }
+}
+
+/// What `status` prints apart per game.
+pub struct StatusForm {
+    /// The GUID column's width; 1.1, at 0, has none and no `^7` after the name.
+    pub guid: usize,
+    /// The name's length as its padding to 16 counts it.
+    pub name_len: fn(&str) -> usize,
+}
+
+impl StatusForm {
+    /// 1.5b 0x80880d0, UO and CoD2 0x808c706.
+    pub const DRAWN: StatusForm = StatusForm {
+        guid: 6,
+        name_len: draw_len,
+    };
+
+    fn head(&self) -> String {
+        let (name, rule) = match self.guid {
+            0 => (String::new(), String::new()),
+            w => (format!("{:<w$} ", "guid"), "-".repeat(w) + " "),
+        };
+        format!(
+            "num score ping {name}name            lastmsg address               qport rate\n\
+             --- ----- ---- {rule}--------------- ------- --------------------- ----- -----\n"
+        )
+    }
+
+    fn row(&self, slot: usize, score: i32, svs_ms: i32, s: &Seat) -> String {
+        let pad = " ".repeat(16usize.saturating_sub((self.name_len)(s.name)));
+        let name = match self.guid {
+            0 => format!("{}{pad}", s.name),
+            w => format!("{:>w$} {}^7{pad}", s.guid, s.name),
+        };
+        format!(
+            "{slot:3} {score:5} {}{name}{:7} {:<22}{:5} {:5}\n",
+            s.ping,
+            svs_ms.wrapping_sub(s.last_packet_ms),
+            s.addr.to_string(),
+            s.qport,
+            s.rate
+        )
+    }
+}
+
+/// `strlen`, one char here being one byte there.
+pub fn raw_len(s: &str) -> usize {
+    s.chars().count()
+}
+
+/// `I_DrawStrlen`: the characters drawn, `^` and the colour digit after it
+/// not counted.
+fn draw_len(s: &str) -> usize {
+    let mut chars = s.chars().peekable();
+    let mut n = 0;
+    while let Some(c) = chars.next() {
+        if c != '^' || chars.next_if(char::is_ascii_digit).is_none() {
+            n += 1;
+        }
+    }
+    n
+}
+
 /// A client's address as `NET_AdrToString` (0x8080ef4) prints it.
 #[derive(Clone, Copy)]
 pub enum Adr {
@@ -148,6 +226,30 @@ impl<G: ConsoleGame> Engine<G> {
         let (now, secs) = (self.core.sv_time_ms, G::kick_ban_time(self));
         let held = self.core.run.temp_bans.banned(&guids, now, secs);
         held.then_some("temporarily")
+    }
+
+    /// `SV_Status_f` (1.1 0x80846b4, CoD4 0x816c658): a row a slot in use,
+    /// `lastmsg` on the server's clock, then an empty line.
+    pub(crate) fn status(&mut self, out: &mut Redirect) {
+        let (form, svs_ms) = (G::status_form(self), G::svs_time_ms(self));
+        let mut text = format!("map: {}\n{}", G::map(self), form.head());
+        for slot in 0..self.core.clients.len() {
+            let score = self.client_score(slot);
+            if let Some(s) = G::seat(self, slot) {
+                text.push_str(&form.row(slot, score, svs_ms, &s));
+            }
+        }
+        text.push('\n');
+        out.print(&text);
+    }
+
+    /// `G_GetClientScore` (CoD4 0x80b384e): the script's `score`, 0 without
+    /// one.
+    pub(crate) fn client_score(&mut self, slot: usize) -> i32 {
+        G::script(self)
+            .and_then(|rt| rt.client_field(slot, "score"))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
     }
 
     /// The commands that name a player. False for any other.
@@ -287,5 +389,59 @@ impl<G: ConsoleGame> Engine<G> {
             return None;
         }
         Some(n as usize)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 1.1's rows: cod11-server-handshake.md, "rcon"; CoD4's: cod4-handshake.md
+    /// 14.3; CoD2's guid: cod2-protocol.md 17.7.
+    #[test]
+    fn status_rows_match_retail() {
+        let row = |form: &StatusForm, ping, name, addr, guid: Guid| {
+            let s = Seat {
+                name,
+                userinfo: "",
+                ping,
+                last_packet_ms: 100,
+                addr,
+                qport: 12038,
+                rate: 25000,
+                guid,
+            };
+            form.row(0, 0, 1650, &s)
+        };
+        let ip = Adr::Ip("127.0.0.1:48014".parse().unwrap());
+        let raw = |guid| StatusForm {
+            guid,
+            name_len: raw_len,
+        };
+        assert_eq!(
+            row(&raw(0), Ping::Ms(0), "vcod", ip, Guid::Num(0)),
+            "  0     0    0 vcod               1550 127.0.0.1:-17522      12038 25000\n"
+        );
+        assert_eq!(
+            row(&raw(0), Ping::Zombie, "", ip, Guid::Num(0)),
+            "  0     0 ZMBI                    1550 127.0.0.1:-17522      12038 25000\n"
+        );
+        assert_eq!(
+            row(
+                &StatusForm::DRAWN,
+                Ping::Connecting,
+                "^1Bad^7Guy",
+                ip,
+                4242.into()
+            ),
+            "  0     0 CNCT   4242 ^1Bad^7Guy^7             1550 127.0.0.1:-17522      12038 25000\n"
+        );
+        assert_eq!(
+            row(&raw(32), Ping::Ms(99999), "^1bot", Adr::Bot(0), "".into()),
+            format!(
+                "  0     0 9999 {:32} ^1bot^7              1550 00000000.000000000000:012038 25000\n",
+                ""
+            )
+        );
     }
 }

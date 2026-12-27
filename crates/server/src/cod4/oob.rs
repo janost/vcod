@@ -10,7 +10,7 @@ use vcod_cod4::net::stats::{STAT_CHUNK, STAT_PACKETS, STATS_BYTES};
 use super::{Cod4Game, Cod4Server, State};
 use crate::cvars::Domain;
 use crate::engine::bans::{Guid, guid_of};
-use crate::engine::console::{ConsoleGame, Seat};
+use crate::engine::console::{ConsoleGame, Seat, StatusForm, raw_len};
 use crate::engine::{GameModule, conn};
 use crate::rcon::Redirect;
 
@@ -393,6 +393,18 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
 impl ConsoleGame for Cod4Game {
     const NO_GUID: &'static str = "Can't ban user, GUID is unknown\n";
 
+    fn map(e: &Cod4Server) -> &str {
+        &e.game.cfg.map
+    }
+    fn status_form(_: &Cod4Server) -> StatusForm {
+        StatusForm {
+            guid: 32,
+            name_len: raw_len,
+        }
+    }
+    fn script(e: &mut Cod4Server) -> Option<&mut crate::game::script::ScriptRuntime> {
+        e.game.level.as_mut().map(|l| &mut l.rt)
+    }
     fn seat(e: &Cod4Server, slot: usize) -> Option<Seat<'_>> {
         let c = e.core.clients.get(slot)?.as_ref()?;
         Some(conn::seat::<Self>(c, &c.extra.guid))
@@ -560,37 +572,7 @@ impl Cod4Server {
         };
         let arg = |i: usize| args.get(i).map_or("", String::as_str);
         match cmd.to_ascii_lowercase().as_str() {
-            // `SV_Status_f` (0x816c658, cod4-handshake.md 14): `lastmsg` is `svs.time` less
-            // `lastPacketTime` (0x816c824), the name padded to 16 by its raw length.
-            "status" => {
-                out.print(&format!("map: {}\n", self.game.cfg.map));
-                out.print("num score ping guid                             name            lastmsg address               qport rate\n");
-                out.print("--- ----- ---- -------------------------------- --------------- ------- --------------------- ----- -----\n");
-                for slot in 0..self.core.clients.len() {
-                    let score = self.client_score(slot);
-                    let Some(c) = self.core.clients[slot].as_ref() else {
-                        continue;
-                    };
-                    let ping = match c.state {
-                        State::Connected => "CNCT ".to_string(),
-                        State::Zombie => "ZMBI ".to_string(),
-                        _ => format!("{:4} ", c.link.ping.min(9999)),
-                    };
-                    let name = &c.name;
-                    let line = format!(
-                        "{slot:3} {:5} {ping}{:>32} {name}^7{:pad$}{:7} {:<22}{:5} {:5}\n",
-                        score,
-                        c.extra.guid,
-                        "",
-                        self.core.sv_time_ms - c.link.last_packet_ms,
-                        c.link.addr.to_string(),
-                        c.link.netchan.qport,
-                        c.rates.rate,
-                        pad = 16usize.saturating_sub(name.chars().count()),
-                    );
-                    out.print(&line);
-                }
-            }
+            "status" => self.status(out),
             _ if self.player_command(&args, out) || self.console_common(&args, out) => {}
             "map" | "devmap" if arg(1).is_empty() => out.print(&crate::rcon::map_usage(cmd)),
             "map" | "devmap" => {
@@ -721,19 +703,6 @@ impl Cod4Server {
                 None => out.print(&crate::rcon::unknown_command(cmd)),
             },
         }
-    }
-}
-
-impl Cod4Server {
-    /// `G_GetClientScore` (0x80b384e): the script's `score` (`sess.score`),
-    /// 0 for a slot with no entity.
-    pub(super) fn client_score(&mut self, slot: usize) -> i32 {
-        self.game
-            .level
-            .as_mut()
-            .and_then(|l| l.rt.client_field(slot, "score"))
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0)
     }
 }
 

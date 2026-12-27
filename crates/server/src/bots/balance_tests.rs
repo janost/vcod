@@ -12,7 +12,7 @@ use super::yell::Yell;
 use crate::botmgmt::Side;
 use crate::cod2::{Cod2Config, Cod2Game, Cod2Server};
 use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
-use crate::engine::conn::ConnGame;
+use crate::engine::console::ConsoleGame;
 use crate::game::script::TEAM_ALLIES;
 use crate::server::bot_admin::AdminHost;
 use crate::server::{Server, ServerConfig};

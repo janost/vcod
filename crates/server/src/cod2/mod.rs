@@ -383,9 +383,6 @@ impl conn::ConnGame for Cod2Game {
     fn flushed(e: &mut Cod2Server) {
         e.follow_maxclients();
     }
-    fn script(e: &mut Cod2Server) -> Option<&mut crate::game::script::ScriptRuntime> {
-        e.game.level.as_mut().map(|l| &mut l.rt)
-    }
     fn write_server_command(w: &mut MsgWriter, seq: i32, text: &str) {
         write_server_command(w, seq, &latin1_bytes(text));
     }

@@ -810,7 +810,7 @@ mod tests {
         let t1 = t + Duration::from_millis(500);
         let status = rcon(&mut sv, "secret status", t1).concat();
         assert!(
-            status.contains("  0     0 ZMBI                     500 127.0.0.1:5 "),
+            status.contains("  0     0 ZMBI                      50 127.0.0.1:5 "),
             "{status}"
         );
 

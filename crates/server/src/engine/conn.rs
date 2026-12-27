@@ -19,7 +19,6 @@ use super::link;
 use super::slot::{Conn, PACKET_BACKUP, State};
 use super::{Engine, EngineCore, GameModule};
 use crate::cvars::Cvars;
-use crate::game::script::ScriptRuntime;
 use crate::rcon::{Redirect, Verdict};
 
 /// A game whose slots are [`Conn`]s: what the shared routines ask of it.
@@ -46,8 +45,6 @@ pub trait ConnGame:
     }
     /// Whether a download is in flight: such a client is not idle.
     fn downloading(c: &Self::Client) -> bool;
-    /// The running level's script, `None` on a bare server.
-    fn script(e: &mut Engine<Self>) -> Option<&mut ScriptRuntime>;
     /// The longest piece of configstring `i` one command carries.
     fn configstring_piece(_i: usize) -> usize {
         PIECE

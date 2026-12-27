@@ -8,7 +8,7 @@ use std::time::Instant;
 use super::{Cod2Game, Cod2Server, State};
 use crate::cvars::Domain;
 use crate::engine::bans::{Guid, guid_of};
-use crate::engine::console::{ConsoleGame, Seat};
+use crate::engine::console::{ConsoleGame, Seat, StatusForm};
 use crate::engine::{GameModule, conn};
 use crate::rcon::Redirect;
 use crate::server::bot_admin;
@@ -244,6 +244,15 @@ pub(super) const SYSTEMINFO: &[&str] = &[
 impl ConsoleGame for Cod2Game {
     const NO_GUID: &'static str = "Can't ban user, GUID is 0\n";
 
+    fn map(e: &Cod2Server) -> &str {
+        &e.game.cfg.map
+    }
+    fn status_form(_: &Cod2Server) -> StatusForm {
+        StatusForm::DRAWN
+    }
+    fn script(e: &mut Cod2Server) -> Option<&mut crate::game::script::ScriptRuntime> {
+        e.game.level.as_mut().map(|l| &mut l.rt)
+    }
     fn seat(e: &Cod2Server, slot: usize) -> Option<Seat<'_>> {
         let c = e.core.clients.get(slot)?.as_ref()?;
         Some(conn::seat::<Self>(c, ""))
@@ -438,81 +447,4 @@ impl Cod2Server {
             },
         }
     }
-
-    /// `SV_Status_f` (Mac 0x171a62): a row per client, the name padded to
-    /// 16 drawn characters and the address to 22, the port printed as a
-    /// signed short as on 1.1 (live, cod2-protocol.md 1.6).
-    fn status(&mut self, out: &mut Redirect) {
-        out.print(&format!("map: {}\n", self.game.cfg.map));
-        out.print(
-            "num score ping guid   name            lastmsg address               qport rate\n",
-        );
-        out.print(
-            "--- ----- ---- ------ --------------- ------- --------------------- ----- -----\n",
-        );
-        for slot in 0..self.core.clients.len() {
-            let score = self.game.level.as_mut().map_or(0, |l| {
-                l.rt.client_field(slot, "score")
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(0)
-            });
-            let Some(c) = self.core.clients[slot].as_ref() else {
-                continue;
-            };
-            let ping = match c.state {
-                State::Connected => "CNCT ".to_string(),
-                State::Zombie => "ZMBI ".to_string(),
-                _ => format!(
-                    "{:4} ",
-                    crate::engine::link::calc_ping(&c.link.ping_ring).min(9999)
-                ),
-            };
-            let name = client_name(c);
-            let pad = 16usize.saturating_sub(draw_len(name));
-            // `NET_AdrToString` of a bot's address reads the IPX form
-            // (VERIFIED live, a test client in retail's `status`).
-            let addr = if c.bot {
-                "00000000.000000000000:0".to_string()
-            } else {
-                format!("{}:{}", c.link.addr.ip(), c.link.addr.port() as i16)
-            };
-            let rate = vcod_common::net::info_value_for_key(&c.link.userinfo, "rate")
-                .map_or(0, crate::game::builtins::cvar::atoi);
-            out.print(&format!(
-                "{slot:3} {score:5} {ping}{:6} {name}^7{}{:7} {addr}{}{:5} {rate:5}\n",
-                if c.bot {
-                    0
-                } else {
-                    crate::engine::bans::guid_of(crate::engine::Lan::Cod2, c.link.addr)
-                },
-                " ".repeat(pad),
-                self.core.sv_time_ms - c.link.last_packet_ms,
-                " ".repeat(22usize.saturating_sub(addr.len())),
-                c.link.netchan.qport,
-            ));
-        }
-        out.print("\n");
-    }
-}
-
-/// The name the console reads (`cl+0x20c48`): empty for a zombie, since
-/// `SV_FreeClient` (0x808e1ea) clears it at the drop (cod2-protocol.md 17.7).
-fn client_name(c: &super::Client) -> &str {
-    if c.state == State::Zombie {
-        return "";
-    }
-    &c.name
-}
-
-/// `I_DrawStrlen`: the characters drawn, `^` and the colour digit after it
-/// not counted.
-fn draw_len(s: &str) -> usize {
-    let mut chars = s.chars().peekable();
-    let mut n = 0;
-    while let Some(c) = chars.next() {
-        if c != '^' || chars.next_if(char::is_ascii_digit).is_none() {
-            n += 1;
-        }
-    }
-    n
 }

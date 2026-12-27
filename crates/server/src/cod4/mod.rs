@@ -428,9 +428,6 @@ impl conn::ConnGame for Cod4Game {
     fn downloading(c: &Client) -> bool {
         c.extra.download.active()
     }
-    fn script(e: &mut Cod4Server) -> Option<&mut crate::game::script::ScriptRuntime> {
-        e.game.level.as_mut().map(|l| &mut l.rt)
-    }
     fn configstring_piece(i: usize) -> usize {
         vcod_common::net::configstring::piece_cod4(i)
     }

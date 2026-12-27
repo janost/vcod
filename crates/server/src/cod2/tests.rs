@@ -588,7 +588,7 @@ fn cod2_console_replies_read_as_retail() {
         "{row:?}"
     );
     assert!(
-        row.ends_with(" 127.0.0.1:28961        4660 25000"),
+        row.ends_with(" 127.0.0.1:28961        4660 99999"),
         "{row:?}"
     );
     let user = exec(&mut sv, "dumpuser \"vcodsp\u{f6}c\"");

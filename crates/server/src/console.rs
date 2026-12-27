@@ -261,38 +261,6 @@ impl Rotation {
     }
 }
 
-use crate::engine::console::{Adr, Ping};
-
-/// One row of `status`, in `SV_Status_f`'s format (0x80846b4, strings at
-/// 0x80d3f5c..0x80d3fa8).
-pub struct StatusRow<'a> {
-    pub num: usize,
-    pub score: i32,
-    pub ping: Ping,
-    pub name: &'a str,
-    pub last_msg_ms: i64,
-    pub addr: Adr,
-    pub qport: u16,
-    pub rate: i32,
-}
-
-impl std::fmt::Display for StatusRow<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:3} {:5} ", self.num, self.score)?;
-        match self.ping {
-            Ping::Connecting => f.write_str("CNCT ")?,
-            Ping::Zombie => f.write_str("ZMBI ")?,
-            Ping::Ms(ms) => write!(f, "{:4} ", ms.min(9999))?,
-        }
-        let addr = self.addr.to_string();
-        writeln!(
-            f,
-            "{:<16}{:7} {:<22}{:5} {:5}",
-            self.name, self.last_msg_ms, addr, self.qport, self.rate
-        )
-    }
-}
-
 /// The lines a builtin queued and `Server::drain_console` eats, one per
 /// `tick` (`Cbuf_Execute`).
 pub type Console = VecDeque<String>;
@@ -382,32 +350,6 @@ mod tests {
         assert_eq!(
             r.warnings,
             vec!["Unknown keyword 'bogus' in sv_mapRotation.".to_string()]
-        );
-    }
-
-    /// cod11-server-handshake.md, "rcon".
-    #[test]
-    fn status_rows_match_retail() {
-        let row = |ping, name, last_msg_ms| {
-            StatusRow {
-                num: 0,
-                score: 0,
-                ping,
-                name,
-                last_msg_ms,
-                addr: Adr::Ip("127.0.0.1:48014".parse().unwrap()),
-                qport: 12038,
-                rate: 25000,
-            }
-            .to_string()
-        };
-        assert_eq!(
-            row(Ping::Ms(0), "vcod", 0),
-            "  0     0    0 vcod                  0 127.0.0.1:-17522      12038 25000\n"
-        );
-        assert_eq!(
-            row(Ping::Zombie, "", 1550),
-            "  0     0 ZMBI                    1550 127.0.0.1:-17522      12038 25000\n"
         );
     }
 
