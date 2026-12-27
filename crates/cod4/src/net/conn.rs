@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
 use vcod_common::net::lan::is_lan_cod2;
+use vcod_common::net::meter::NetMeter;
 use vcod_common::net::netchan::{Netchan, NetchanParams, scramble_client_ops};
 use vcod_common::net::thread_clock::{now, sleep};
 use vcod_common::net::{JoinError, Transport, UdpTransport, Userinfo, recv_waiting};
@@ -309,6 +310,7 @@ pub struct Conn {
     challenge: i32,
     cp: Cp,
     chan: Netchan,
+    pub meter: NetMeter,
     pub client: Client,
     /// The next outgoing netchan sequence.
     seq: u32,
@@ -410,6 +412,7 @@ impl Conn {
             challenge: 0,
             cp: opts.cp,
             chan: Netchan::with_params(opts.qport, 0, NetchanParams::COD2),
+            meter: NetMeter::default(),
             client: Client::new(),
             seq: 1,
             ack: 0,
@@ -744,6 +747,7 @@ impl Conn {
         let at = now();
         self.cmd_ring.sent(seq, at);
         self.last_sent = Some(at);
+        self.meter.sent(Some(self.last_cmd.server_time), at);
         let msg = &pkt[PACKET_PREFIX..];
         for p in self.chan.params.packets(seq, Some(self.qport), msg) {
             self.send_raw(&p)?;
@@ -834,9 +838,14 @@ impl Conn {
                 out.extend(self.side_packet(&d)?);
                 continue;
             }
-            let Some((s, mut msg)) = self.chan.frame(&d)? else {
+            let lost = self.chan.total_dropped;
+            let got = self.chan.frame(&d)?;
+            let lost = self.chan.total_dropped - lost;
+            self.meter.packet(&d, lost, self.heard);
+            let Some((s, mut msg)) = got else {
                 continue;
             };
+            self.meter.message(self.heard);
             if msg.len() < 4 {
                 continue;
             }
@@ -865,6 +874,13 @@ impl Conn {
                     continue;
                 }
             };
+            for op in &parsed.ops {
+                if let Op::Snapshot(i) = op {
+                    let ps = &self.client.snapshots[*i].ps;
+                    let ran = ps.word(crate::ps_word!("commandTime")) as i32;
+                    self.meter.snapshot(ran, self.heard);
+                }
+            }
             self.drop_acked_commands();
             self.apply_configstrings(&parsed);
             self.take_ops(&parsed.ops);
@@ -1504,6 +1520,7 @@ mod tests {
             challenge: 0,
             cp: Cp::Bare,
             chan: Netchan::with_params(1, 0, NetchanParams::COD2),
+            meter: NetMeter::default(),
             client: Client::new(),
             seq: 1,
             ack: 0,

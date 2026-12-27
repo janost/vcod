@@ -933,8 +933,8 @@ impl Cod2Client {
     }
 
     /// The session's F3 lines.
-    pub(crate) fn debug_lines(&mut self) -> Option<Vec<String>> {
-        Some(self.session.as_deref_mut()?.debug_lines())
+    pub(crate) fn debug_lines(&self) -> Option<Vec<String>> {
+        Some(self.session.as_deref()?.debug_lines())
     }
 
     /// `UI_SetActiveMenu` case 2 (Mac 0x15118e): the menu `g_scriptMainMenu` names, else the main

@@ -774,23 +774,14 @@ fn hud_lines(
                 predictor.misses,
                 error.unwrap_or(0.0)
             ));
+            let lan = net.transport().is_lan();
             lines.push(format!(
-                "net: {:?}  drops {}",
-                net.state(),
-                net.packet_drops()
+                "{}  {:?}",
+                net.meter.line(Instant::now(), lan),
+                net.state()
             ));
             if let (Phase::Live(live), Some(snap)) = (phase, net.snapshots().newest()) {
-                let c = &live.clock;
-                let st = c.stats;
-                lines.push(format!(
-                    "clock: behind {:3}  reset {} fast {} +{} -{}  extrap {}",
-                    snap.server_time - c.server_time(),
-                    st.resets,
-                    st.fast,
-                    st.ahead,
-                    st.back,
-                    st.extrapolated
-                ));
+                lines.push(live.clock.line(snap.server_time));
             }
             if let Some(snap) = net.snapshots().newest() {
                 lines.push(format!(

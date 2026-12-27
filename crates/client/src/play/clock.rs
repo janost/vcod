@@ -279,6 +279,19 @@ impl ServerClock {
         self.server_time
     }
 
+    /// F3's `clock:` line, `snap` the newest snapshot's time.
+    pub fn line(&self, snap: vcod_common::net::Msec) -> String {
+        let st = self.stats;
+        format!(
+            "clock: behind {:3}  reset {} fast {} +{} -{}  extrap {}",
+            snap - self.server_time,
+            st.resets,
+            st.fast,
+            st.ahead,
+            st.back,
+            st.extrapolated
+        )
+    }
     /// Held within 5 s of the snapshot.
     pub fn cmd_time(&self, snap: i32) -> i32 {
         self.server_time.min(snap.wrapping_add(MAX_CMD_AHEAD))

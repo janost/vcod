@@ -19,6 +19,7 @@ pub mod join_error;
 pub use join_error::JoinError;
 pub mod lan;
 pub mod master;
+pub mod meter;
 pub mod msec;
 pub use msec::Msec;
 pub mod msg;
@@ -386,6 +387,7 @@ pub struct NetClient<T: Transport> {
     /// The cvar half of the userinfo; [`NetClient::set_userinfo`] changes it.
     info: Userinfo,
     netchan: Netchan,
+    pub meter: meter::NetMeter,
 
     gamestate: Option<Gamestate>,
     snapshots: SnapshotRing,
@@ -574,6 +576,7 @@ impl<T: Transport> NetClient<T> {
             userinfo: String::new(),
             info: Userinfo::default(),
             netchan: Netchan::with_params(qport, 0, proto.transport.netchan),
+            meter: Default::default(),
             gamestate: None,
             snapshots: SnapshotRing::new(),
             configstrings: vec![String::new(); proto.transport.max_configstrings],
@@ -762,9 +765,6 @@ impl<T: Transport> NetClient<T> {
     }
     pub fn snapshots(&self) -> &SnapshotRing {
         &self.snapshots
-    }
-    pub fn packet_drops(&self) -> u64 {
-        self.netchan.total_dropped
     }
     pub fn snapshot_age(&self) -> std::time::Duration {
         self.last_snapshot.elapsed()
@@ -1210,8 +1210,15 @@ impl<T: Transport> NetClient<T> {
         }
         // CoDMP.exe 0x4110b1, ahead of the netchan's own checks.
         self.last_packet = Some(self.now);
-        match self.netchan.process_in(pkt, &self.huff) {
-            Ok(Some(msg)) => self.handle_message(&msg),
+        let lost = self.netchan.total_dropped;
+        let got = self.netchan.process_in(pkt, &self.huff);
+        let lost = self.netchan.total_dropped - lost;
+        self.meter.packet(pkt, lost, self.now);
+        match got {
+            Ok(Some(msg)) => {
+                self.meter.message(self.now);
+                self.handle_message(&msg)
+            }
             Ok(None) => {}
             Err(_) => {} // not a netchan packet
         }
@@ -1406,6 +1413,8 @@ impl<T: Transport> NetClient<T> {
                     if let Some(s) = self.snapshots.newest() {
                         self.server_time = s.server_time;
                         self.server_time_at = self.now;
+                        let ran = s.ps.get(self.proto, PsField::CommandTime);
+                        self.meter.snapshot(ran, self.now);
                     }
                 }
                 SVC_EOF => break,
@@ -1859,6 +1868,8 @@ impl<T: Transport> NetClient<T> {
         for pkt in &pkts {
             self.transport.send(pkt);
         }
+        self.meter
+            .sent(cmds.last().map(|c| c.server_time), self.now);
         if let Some(to) = cmds.last() {
             self.last_sent_cmd = *to;
         }

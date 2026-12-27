@@ -22,6 +22,7 @@ use vcod_cod2::net::{Client, Frame, NetView, UserCmd2};
 use vcod_cod2::ps;
 use vcod_common::asset_source::{Asset, AssetSource, PakCache};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
+use vcod_common::net::meter::NetMeter;
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
 use vcod_common::pk3::{Pk3Fs, ServerPaks};
 
@@ -33,7 +34,7 @@ use crate::play::cmds::{CmdClock, KEPT_CMDS};
 use crate::play::cod2_events::{Event2, EventTracker};
 use crate::play::cod2_fx::{Cod2Fx, FxPlay};
 use crate::play::cod2_input::{self, Binds, Cod2Input};
-use crate::play::cod2_net::{Lagometer, LerpStats, NetMeter};
+use crate::play::cod2_net::{Lagometer, LerpStats};
 use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
 use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, SoundCommand};
@@ -548,12 +549,10 @@ impl Cod2Session {
                 continue;
             }
             self.last_msg = clock_now();
-            // The netchan header's high bit marks a fragment.
-            let fragment = d.get(3).is_some_and(|b| b & 0x80 != 0);
             let lost = self.client.netchan.total_dropped;
             let got = self.client.receive(d);
             let lost = self.client.netchan.total_dropped - lost;
-            self.meter.packet(fragment, lost as u32, clock_now());
+            self.meter.packet(d, lost, clock_now());
             match got {
                 Ok(Some(p)) => self.on_message(p),
                 Ok(None) => {}
@@ -1199,34 +1198,16 @@ impl Cod2Session {
     }
 
     /// The F3 overlay's link lines.
-    pub fn debug_lines(&mut self) -> Vec<String> {
-        let r = self.meter.rates(clock_now());
+    pub fn debug_lines(&self) -> Vec<String> {
         let lan = self.sock.as_ref().is_some_and(UdpTransport::is_lan);
         let mut lines = vec![format!(
-            "net: ping {:3}  snaps {:2}/s  msgs {:2}/s  out {:2}/s  lost {} ({})  frag {}/s ({})  rate {} snaps {}{}",
-            self.meter.ping,
-            r.snaps,
-            r.messages,
-            r.sent,
-            r.lost,
-            self.meter.lost_total,
-            r.fragments,
-            self.meter.fragments,
+            "{}  rate {} snaps {}",
+            self.meter.line(clock_now(), lan),
             self.opts.rate,
             self.opts.snaps,
-            if lan { "  lan" } else { "" },
         )];
         if let (Some(snap), true) = (&self.view.snap, self.clock.started()) {
-            let st = self.clock.stats;
-            lines.push(format!(
-                "clock: behind {:3}  reset {} fast {} +{} -{}  extrap {}",
-                snap.server_time - self.clock.server_time(),
-                st.resets,
-                st.fast,
-                st.ahead,
-                st.back,
-                st.extrapolated
-            ));
+            lines.push(self.clock.line(snap.server_time));
         }
         if self.cg_time.is_some() {
             let l = self.lerp;

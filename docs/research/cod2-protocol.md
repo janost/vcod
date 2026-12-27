@@ -5002,8 +5002,8 @@ VERIFIED live, the off-LAN setup above, the probe joining allies and walking,
 | 250 ms, 80 jitter, 15 % | vcod-server | 252-290 | 17-19 (6-10) | -48-204 ms | 0 / 3 | 3 |
 
 vcod's F3 shows
-`net: ping P snaps N/s msgs N/s out N/s lost N (total) frag N/s (total) rate R snaps S [lan]`,
-the clock line and a `pred` line (`play::cod2_net::NetMeter`,
+`net: ping P snaps N/s msgs N/s out N/s lost N (total) frag N/s (total) [lan] rate R snaps S`,
+the clock line and a `pred` line (`net::meter::NetMeter`,
 `Cod2Session::debug_lines`); `--net-probe --game cod2` prints them each second
 as `link`. `VCOD_NETSIM` applies to a CoD2 session
 (`UdpTransport::from_socket`) and makes it off the LAN;
