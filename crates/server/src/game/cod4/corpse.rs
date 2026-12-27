@@ -162,7 +162,7 @@ impl super::level::Cod4Level {
             .host
             .bodies
             .bodies_mut()
-            .filter(|b| b.cod2.is_some())
+            .filter(|b| b.moving.is_some())
             .map(|b| (b.state.number, b.state.get(p, EsField::LegsAnim)))
             .collect();
         let mut freed = Vec::new();
@@ -175,7 +175,7 @@ impl super::level::Cod4Level {
             let Some(body) = self.rt.host.bodies.body_mut(n) else {
                 continue;
             };
-            let Some(c) = body.cod2.as_mut() else {
+            let Some(c) = body.moving.as_mut() else {
                 continue;
             };
             let mut delta = Vec3::ZERO;
@@ -190,7 +190,7 @@ impl super::level::Cod4Level {
                 freed.push(n);
                 continue;
             }
-            if let Some(c) = &mut body.cod2
+            if let Some(c) = &mut body.moving
                 && c.anim.is_none_or(|a| a.wire != legs)
             {
                 c.anim = Some(CorpseAnim {
@@ -223,7 +223,7 @@ impl super::level::Cod4Level {
                     number: b.state.number,
                     born_ms: b.born_ms,
                     frame: corpse_frame(b, p)?,
-                    maxs: b.cod2?.maxs,
+                    maxs: b.moving?.maxs,
                 })
             })
             .collect()
@@ -245,7 +245,7 @@ const EF_FRESH: i32 = 0x8_0000;
 /// What a corpse's anims and hit boxes read off it: `r.currentOrigin`, its
 /// angles, its two anims, `eFlags` and the client it was.
 fn corpse_frame(b: &Body, p: &Cod1Wire) -> Option<BodyFrame> {
-    let c = b.cod2.as_ref()?;
+    let c = b.moving.as_ref()?;
     let get = |f: EsField| b.state.get(p, f);
     Some(BodyFrame {
         origin: c.origin,
@@ -286,11 +286,11 @@ mod tests {
         // At rest on its death anim.
         body.state.set(p, EsField::PosTrType, RAGDOLL.rest);
         body.state.set(p, EsField::GroundEntityNum, ENTITYNUM_WORLD);
-        body.cod2.as_mut().unwrap().anim = Some(CorpseAnim { wire: 7, time: 0.5 });
+        body.moving.as_mut().unwrap().anim = Some(CorpseAnim { wire: 7, time: 0.5 });
         let again = q.push_raw(EntityState::null(p), 9000, p, None);
         assert_eq!(again, first);
         let body = q.body_mut(again).unwrap();
-        assert!(body.cod2.is_none());
+        assert!(body.moving.is_none());
         launch(
             body,
             Vec3::new(10.0, 20.0, 30.0),
@@ -311,7 +311,7 @@ mod tests {
             get_vec(e, p, EsField::POS_TR_DELTA),
             Vec3::new(5.0, 6.0, 7.0)
         );
-        let c = body.cod2.unwrap();
+        let c = body.moving.unwrap();
         assert_eq!((c.origin, c.anim), (Vec3::new(10.0, 20.0, 30.0), None));
         assert_eq!(c.maxs, Vec3::new(15.0, 15.0, 70.0));
     }

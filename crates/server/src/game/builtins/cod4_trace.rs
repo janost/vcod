@@ -214,7 +214,7 @@ fn clones(host: &GameHost, mask: u32) -> Vec<crate::game::cod4::clip::Body4> {
         return Vec::new();
     }
     let body =
-        |(entity, c): (u32, &crate::game::bodies::Cod2Corpse)| crate::game::cod4::clip::Body4 {
+        |(entity, c): (u32, &crate::game::bodies::BodyMove)| crate::game::cod4::clip::Body4 {
             entity,
             origin: c.origin,
             mins: crate::game::corpse::MINS,
@@ -915,8 +915,8 @@ PROBE pass done";
                 };
                 host.cod4_mut().trace_bodies = living.into_iter().collect();
                 let o = living.or(corpse).map_or(dead, |b| b.origin);
-                host.bodies.body_mut(clone.entity).unwrap().cod2 =
-                    corpse.map(|c| crate::game::bodies::Cod2Corpse {
+                host.bodies.body_mut(clone.entity).unwrap().moving =
+                    corpse.map(|c| crate::game::bodies::BodyMove {
                         origin: c.origin,
                         maxs: c.maxs,
                         anim: None,

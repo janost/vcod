@@ -173,6 +173,7 @@ impl PlayerHud {
         out: &mut Vec<HudQuad>,
     ) {
         let v = *v;
+        let lit = v.faded(cx.draw.alpha);
         let screen = v.screen();
         let raising = self.sight.step(p.weapon, p.ads_frac);
         // Drawn first, so the menu HUD sits on top of it.
@@ -209,7 +210,7 @@ impl PlayerHud {
             let bits = (p.spread_stance.prone, p.spread_stance.ducked);
             let flash = self.stance.step(bits, now);
             match (&p.uo, seat) {
-                (_, Some(seat)) => uo::vehicle_status(seat, p.view_yaw, &v.left(), out),
+                (_, Some(seat)) => uo::vehicle_status(seat, p.view_yaw, &lit.left(), out),
                 (uo, None) => {
                     // Within the drawn HUD, not alive is `pm_type` 6 or 7, `EF_DEAD`.
                     let dead = uo.is_some() && !p.alive;
@@ -220,8 +221,8 @@ impl PlayerHud {
                         stance_hints(bits, cx, alpha, &v.left(), out);
                     }
                     match uo {
-                        Some(uo) => uo::stance(uo, bits, flash, &v.left(), out),
-                        None => stance(bits, flash, &v.left(), out),
+                        Some(uo) => uo::stance(uo, bits, flash, cx.draw.alpha, &v.left(), out),
+                        None => stance(bits, flash, cx.draw.alpha, &v.left(), out),
                     }
                 }
             }
@@ -231,13 +232,13 @@ impl PlayerHud {
                 Some(_) => &uo::HEALTH_V22,
                 None => &uo::HEALTH_V1,
             };
-            health(frac, lag, rects, &v.right(), out);
+            health(frac, lag, rects, &lit.right(), out);
             // From a seat the weapon HUD is the jeep passenger's alone, its
             // ammo 20 up (UO hud.menu's `_VEHICLE` items).
             match seat {
-                None => weapon_info(p, cx, name_alpha, 0.0, &v.right(), out),
+                None => weapon_info(p, cx, name_alpha, 0.0, &lit.right(), out),
                 Some(seat) if seat.jeep_passenger() => {
-                    weapon_info(p, cx, name_alpha, -20.0, &v.right(), out)
+                    weapon_info(p, cx, name_alpha, -20.0, &lit.right(), out)
                 }
                 Some(_) => {}
             }
@@ -275,12 +276,12 @@ impl PlayerHud {
                 cx.console_font,
                 cx.bound_key,
                 cx.loc,
-                &v.right(),
+                &lit.right(),
                 out,
             );
         }
         if cx.draw.status {
-            cursor_hint(p, cx, now, &v, out);
+            cursor_hint(p, cx, now, &lit, out);
         }
         // `cg_hudDamageIconInScope` 0.
         if scoped.is_none() {
@@ -337,9 +338,15 @@ pub(super) fn text_height(font: &Font, textscale: f32) -> f32 {
     font.max_height as f32 * font.glyph_scale * textscale
 }
 
-/// The icon for `pm_flags`' prone and ducked bits, and the flash over it
+/// The icon for `pm_flags`' prone and ducked bits at `cg_hudAlpha`, and the flash over it
 /// at `flash` alpha.
-fn stance((prone, ducked): (bool, bool), flash: Option<f32>, v: &Virtual, out: &mut Vec<HudQuad>) {
+fn stance(
+    (prone, ducked): (bool, bool),
+    flash: Option<f32>,
+    hud_alpha: f32,
+    v: &Virtual,
+    out: &mut Vec<HudQuad>,
+) {
     let material = if prone {
         "hudStanceProne"
     } else if ducked {
@@ -347,7 +354,8 @@ fn stance((prone, ducked): (bool, bool), flash: Option<f32>, v: &Virtual, out: &
     } else {
         "hudStanceStand"
     };
-    out.push(v.quad(100.0, 434.375, 40.0, 40.0, WHITE, material));
+    let lit = v.faded(hud_alpha);
+    out.push(lit.quad(100.0, 434.375, 40.0, 40.0, WHITE, material));
     if let Some(alpha) = flash {
         // `cg_hudStanceFlash_r`, `_g` and `_b`.
         let rgba = [1.0, 1.0, 0.3, alpha];
@@ -928,13 +936,15 @@ fn compass(
     let half = size / 2.0;
     let corners = [[-half, -half], [half, -half], [half, half], [-half, half]];
     let turn = face_yaw;
+    // `cg_hudAlpha` leaves the marks alone (cod11-hud-protocol.md 9.17).
+    let lit = v.faded(cx.draw.alpha);
     // hud.menu's item order: back, highlight, face, needle.
     let back = "gfx/hud/hud@compassback.tga";
-    out.push(v.rotated(COMPASS_CENTRE, corners, turn, WHITE, back));
-    out.push(v.quad(x, y, size, size, WHITE, "gfx/hud/hud@compasshighlight.tga"));
+    out.push(lit.rotated(COMPASS_CENTRE, corners, turn, WHITE, back));
+    out.push(lit.quad(x, y, size, size, WHITE, "gfx/hud/hud@compasshighlight.tga"));
     let face = "gfx/hud/hud@compassface.tga";
-    out.push(v.rotated(COMPASS_CENTRE, corners, turn, WHITE, face));
-    out.push(v.quad(
+    out.push(lit.rotated(COMPASS_CENTRE, corners, turn, WHITE, face));
+    out.push(lit.quad(
         x + 60.0,
         y + 50.0,
         40.0,
@@ -1615,7 +1625,11 @@ mod tests {
                 console_font: &font,
                 entity_origin: &origin,
                 bound_key: &|_| None,
-                draw: super::super::DrawToggles { crosshair, status },
+                draw: super::super::DrawToggles {
+                    crosshair,
+                    status,
+                    alpha: 1.0,
+                },
                 scope: Default::default(),
             };
             let mut out = Vec::new();
@@ -2078,13 +2092,13 @@ mod tests {
     fn the_stance_icon_reads_pm_flags_and_the_flash_sits_on_it() {
         let v = Virtual::new((640.0, 480.0));
         let mut out = Vec::new();
-        stance((true, true), Some(0.5), &v, &mut out);
+        stance((true, true), Some(0.5), 1.0, &v, &mut out);
         assert_eq!(out[0].texture, "hudStanceProne");
         assert_eq!(out[1].texture, "hudStanceFlash");
         assert_eq!(out[1].rgba, [1.0, 1.0, 0.3, 0.5]);
         assert_eq!(out[0].verts, out[1].verts);
         out.clear();
-        stance((false, true), None, &v, &mut out);
+        stance((false, true), None, 1.0, &v, &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].texture, "hudStanceCrouch");
     }
@@ -2250,10 +2264,7 @@ mod tests {
             console_font: &font,
             entity_origin: &origin,
             bound_key: &|_| None,
-            draw: super::super::DrawToggles {
-                status: true,
-                crosshair: true,
-            },
+            draw: Default::default(),
             scope: Default::default(),
         };
         let def = carbine();

@@ -141,6 +141,7 @@ HUD and menus:
   spread, health, ammo, stance, compass with objectives and teammates,
   retail's pick-up and swap hints, hit direction with the red flash,
   chat, announcements, the "You killed" centre print.
+- `cg_hudAlpha` dims the pieces retail's dims (cod11-hud-protocol.md 9.17).
 - The gametype script's HUD elements (S&D clock, bomb icons, progress
   bar) in retail's fonts. Head icons over players, the talk balloon on a
   teammate typing or in a menu, the disconnected icon, the killcam marker
@@ -345,7 +346,8 @@ Game:
 - The panzerfaust fires a rocket that flies, strikes and explodes as
   retail's. A missile at the sky is freed; one dropping fast into water
   splashes. Melee works.
-- Corpses in the eight-slot body queue, dropped weapons, pickups by touch
+- Corpses in the eight-slot body queue, thrown at the dying player's speed
+  and falling as retail's (combat doc 5.3); dropped weapons, pickups by touch
   or use key, items on retail's arc and respawn timer. On 1.5
   `g_maxDroppedWeapons` caps the drops and frees the one farthest from the
   players (coduo-diff.md 12.1).

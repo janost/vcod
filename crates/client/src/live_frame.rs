@@ -241,6 +241,7 @@ impl App {
             draw: hud::DrawToggles {
                 crosshair: self.shell.cvar_f32("cg_drawCrosshair") as i32 != 0,
                 status: self.shell.cvar_f32("cg_drawStatus") as i32 != 0,
+                alpha: self.shell.cvar_f32("cg_hudAlpha"),
             },
             weapon_select: input.selected(),
             own_client: net

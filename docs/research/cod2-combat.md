@@ -1035,7 +1035,7 @@ it (cod2-hud.md 14, 15).
 
 vcod: `game::cod2_corpse` (`launch`, `run`, `Cod2Level::run_corpses`,
 after the missiles) moves the body through `game::corpse::step`, the frame
-CoD2 and CoD4 share. `Cod2Corpse::anim` keeps the death anim's node time,
+CoD2 and CoD4 share. `BodyMove::anim` keeps the death anim's node time,
 and `vcod_cod2::rootdelta` is `XAnimCalcDelta` over the one leaf with a
 goal weight (`rel_delta`, `step_time`). The root track's yaw keys keep the
 loader's shorts (`xanim::Track::rot_raw`, each key's sign turned to its

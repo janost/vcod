@@ -943,7 +943,7 @@ spring's angles handed in.
   (1489.38, 2269.57, 80.125), (1489.38, 2269.57, 80.125) and (1489.38,
   2269.57, 134.125). VERIFIED (a `logPrint` probe on `cod2_lnxded`).
   vcod-server reads a body-queue entity's `origin` from the corpse's
-  `r.currentOrigin` (`BodyQueue::cod2_origin`, test
+  `r.currentOrigin` (`BodyQueue::current_origin`, test
   `cod2_gaps::a_death_icon_sits_over_the_corpse`); an engine slot nothing
   writes put every icon at (0, 0, 54).
 - The pass. VERIFIED.

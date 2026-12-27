@@ -1,17 +1,21 @@
 //! The body queue: the eight corpse entities a gametype's `cloneplayer`
 //! fills. `docs/research/cod11-combat.md` section 5.2 is the source for the
 //! size, the entity numbers, the fields copied off the dying player and the
-//! `eFlags` toggle; 5.3 for the settle and what the client does with a body.
+//! `eFlags` toggle; 5.3 for the flight, the landing and what the client does with a body.
 
+use super::corpse::put_vec;
+use super::host::GameHost;
+use super::item::{Ran, landing_lift, run_flight};
 use glam::Vec3;
-use vcod_common::collision::CollisionWorld;
+use vcod_common::game::Game;
 // The inverted `EF_TELEPORT_BIT` makes the client restart the anim in a reused slot; the think at
 // `level.time + 250` clears `EF_CORPSE_FRESH` (0x456DC; combat doc 5.2, 5.3).
 use vcod_common::net::flags::{EF_CORPSE_FRESH, EF_DEAD, EF_TELEPORT_BIT};
 use vcod_common::net::msg::{EntityState, EsField};
-use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE, ENTITYNUM_WORLD};
-use vcod_common::net::trajectory::{TR_GRAVITY, TR_STATIONARY};
+use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE};
+use vcod_common::net::trajectory::{TR_GRAVITY, Trajectory};
 use vcod_common::playerpose::EF_ADS;
+use vcod_common::pmove::HALF_WIDTH;
 
 /// The client resolves the body model through `clientNum` on the roster
 /// (clientstate-wire-format.md).
@@ -25,22 +29,12 @@ pub const BODY_QUEUE_SIZE: usize = 8;
 
 const CORPSE_FRESH_MS: i32 = 250;
 
-/// The bounds the settle traces with. `player_die` flattens the dying
-/// entity's `maxs[2]` to 30 before the clone copies the box (section 5.1
-/// item 13); the width is the player's own.
-const CORPSE_HEIGHT: f32 = 30.0;
+/// What `player_die` flattens the dying entity's `maxs[2]` to before the clone copies the box
+/// (section 5.1 item 13).
+pub const DEAD_HEIGHT: f32 = 30.0;
 
-/// How far the settle looks for ground below the body (`G_BounceItem` 0x4E916). One born higher
-/// than this keeps its birth height: there is no per-frame item physics here.
-const SETTLE_DROP: f32 = 128.0;
-
-/// The lift `G_BounceItem` adds to the contact point before it settles
-/// (0x4EA02, a random value in (0, 0.5]). Taken as its midpoint: nothing
-/// reads the value back, and a constant keeps a body's origin reproducible.
-const SETTLE_LIFT: f32 = 0.25;
-
-/// The fields `clone_of` and `settle` place a body with, which a refresh
-/// keeps from the clone.
+/// The fields the clone and its flight place a body with, which a refresh
+/// keeps.
 const PLACE_FIELDS: [EsField; 14] = [
     EsField::PosTrType,
     EsField::PosTrTime,
@@ -67,14 +61,14 @@ pub struct Body {
     /// A [`BodyQueue::push_raw`] corpse's own fresh bit: its `eFlags`
     /// field index, the bit and the ms after birth it goes out.
     fresh: Option<(usize, i32, i32)>,
-    /// A clone's own move (`game::corpse`).
-    pub cod2: Option<Cod2Corpse>,
+    /// `None` once a CoD2 or CoD4 clone is done moving.
+    pub moving: Option<BodyMove>,
 }
 
-/// What a CoD2 or CoD4 clone carries beyond its entity state: `r.currentOrigin`, `r.maxs` as the
-/// clone took it, and the death anim's node time (`game::corpse`).
+/// What a clone carries beyond its entity state: `r.currentOrigin`, `r.maxs` as the clone took it,
+/// and on CoD2 and CoD4 the death anim's node time (`game::corpse`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Cod2Corpse {
+pub struct BodyMove {
     pub origin: Vec3,
     pub maxs: Vec3,
     pub anim: Option<crate::game::corpse::CorpseAnim>,
@@ -101,15 +95,15 @@ impl BodyQueue {
         }
     }
 
-    /// Clones the dying player's entity state into the next slot. The body is refreshed from client
-    /// `source` once, at the first snapshot build, so a death animation raised after this call
-    /// still lands on the corpse.
+    /// Clones the dying player's entity state into the next slot, `height` his box's top. The body
+    /// is refreshed from client `source` once, at the first snapshot build, so a death animation
+    /// raised after this call still lands on the corpse.
     pub fn push(
         &mut self,
         state: EntityState,
         source: Option<usize>,
         now_ms: i32,
-        collision: Option<&CollisionWorld>,
+        height: f32,
         p: &Cod1Wire,
     ) -> u32 {
         let i = self.next % self.slots.len();
@@ -117,17 +111,21 @@ impl BodyQueue {
         self.toggles[i] = !self.toggles[i];
         let number = BODY_FIRST + i as u32;
         self.slots[i] = Some(Body {
-            state: clone_of(&state, number, self.toggles[i], now_ms, collision, p),
+            state: clone_of(&state, number, self.toggles[i], now_ms, p),
             born_ms: now_ms,
             source,
             fresh: None,
-            cod2: None,
+            moving: Some(BodyMove {
+                origin: Vec3::from(state.origin(p)),
+                maxs: Vec3::new(HALF_WIDTH, HALF_WIDTH, height),
+                anim: None,
+            }),
         });
         number
     }
 
-    /// A corpse the caller built whole and launches itself: no landing here, no refresh from a sim,
-    /// only the teleport bit flipped on each use of the slot (0x811eaa4; cod2-protocol.md 15.7).
+    /// A corpse the caller built whole and launches itself: no refresh from a sim, only the
+    /// teleport bit flipped on each use of the slot (0x811eaa4; cod2-protocol.md 15.7).
     /// `fresh` is the `eFlags` bit its think takes out and the ms after birth it does.
     pub fn push_raw(
         &mut self,
@@ -144,13 +142,12 @@ impl BodyQueue {
         if let Some(f) = EsField::EFlags.slot(p) {
             state.fields[f] = state.fields[f] & !0x2 | if self.toggles[i] { 0x2 } else { 0 };
         }
-        settle(&mut state, None, p);
         self.slots[i] = Some(Body {
             state,
             born_ms: now_ms,
             source: None,
             fresh: fresh.and_then(|(bit, ms)| Some((EsField::EFlags.slot(p)?, bit, ms))),
-            cod2: None,
+            moving: None,
         });
         number
     }
@@ -162,31 +159,75 @@ impl BodyQueue {
             .and_then(Option::as_mut)
     }
 
-    /// A CoD2 corpse's `r.currentOrigin`, what script reads as its
-    /// `origin` (`None` for a 1.1 body or an empty slot).
-    pub fn cod2_origin(&self, number: u32) -> Option<Vec3> {
+    /// A corpse's `r.currentOrigin`, what script reads as its `origin`.
+    /// `None` for an empty slot or a CoD2 or CoD4 clone done moving.
+    pub fn current_origin(&self, number: u32) -> Option<Vec3> {
         let i = number.checked_sub(BODY_FIRST)? as usize;
-        self.slots.get(i)?.as_ref()?.cod2.map(|c| c.origin)
+        self.slots.get(i)?.as_ref()?.moving.map(|c| c.origin)
     }
 
-    /// A body's `pos.trBase` under `p`: a CoD4 corpse's `origin`, where
-    /// `clonePlayer` put it (`None` for an empty slot).
-    pub fn tr_base(&self, number: u32, p: &Cod1Wire) -> Option<Vec3> {
+    /// A body's `pos.trBase` or `apos.trBase` under `p`: a CoD4 corpse's
+    /// `origin`, where `clonePlayer` put it, and any body's `angles`
+    /// (`None` for an empty slot).
+    pub fn tr_base(&self, number: u32, words: [EsField; 3], p: &Cod1Wire) -> Option<[f32; 3]> {
         let i = number.checked_sub(BODY_FIRST)? as usize;
         let b = self.slots.get(i)?.as_ref()?;
-        let mut at = [0.0; 3];
-        for (k, v) in at.iter_mut().enumerate() {
-            let f = EsField::POS_TR_BASE[k].slot(p)?;
-            *v = f32::from_bits(b.state.fields[f] as u32);
-        }
-        Some(Vec3::from(at))
+        Some(words.map(|f| b.state.get_f32(p, f)))
     }
 
-    /// Every CoD2 or CoD4 clone's entity number and move state, in slot
-    /// order.
-    pub fn corpses(&self) -> impl Iterator<Item = (u32, &Cod2Corpse)> + '_ {
+    /// `client->ps.velocity` as `cloneplayer` copies it, on a body not run since its birth.
+    pub fn launch(&mut self, number: u32, velocity: Vec3, p: &Cod1Wire) {
+        if let Some(b) = self.body_mut(number) {
+            put_vec(&mut b.state, p, EsField::POS_TR_DELTA, velocity);
+        }
+    }
+
+    /// Body `number`'s trajectory and place while it is in the air. One whose ground was freed is
+    /// again (0x4eb24).
+    fn flying(&self, number: u32, now_ms: i32, p: &Cod1Wire) -> Option<(Trajectory, BodyMove)> {
+        let i = number.checked_sub(BODY_FIRST)? as usize;
+        let body = self.slots.get(i)?.as_ref()?;
+        let mut pos = Trajectory::read(&body.state, p, Trajectory::POS);
+        if pos.tr_type != TR_GRAVITY {
+            if body.state.get(p, EsField::GroundEntityNum) != ENTITYNUM_NONE as i32 {
+                return None;
+            }
+            (pos.tr_type, pos.tr_time) = (TR_GRAVITY, now_ms);
+        }
+        Some((pos, body.moving?))
+    }
+
+    /// What a frame of flight did to body `number`: a landing turns it onto the ground's plane
+    /// (0x4EA44).
+    fn place(&mut self, number: u32, pos: Trajectory, at: BodyMove, ran: Ran, p: &Cod1Wire) {
+        let Some(body) = self.body_mut(number) else {
+            return;
+        };
+        let e = &mut body.state;
+        pos.write(e, p, Trajectory::POS);
+        if let Ran::Landed { ground, normal } = ran {
+            let angles = EsField::APOS_TR_BASE.map(|f| e.get_f32(p, f));
+            let on = super::spawn::align_to_surface(angles, normal.into(), false);
+            put_vec(e, p, EsField::APOS_TR_BASE, on.into());
+            e.set(p, EsField::GroundEntityNum, ground as i32);
+        }
+        body.moving = Some(at);
+    }
+
+    /// [`GameHost::free_ground_refs`] over the bodies.
+    pub fn free_ground_refs(&mut self, num: i32, p: &Cod1Wire) {
+        for b in self.bodies_mut() {
+            if b.state.get(p, EsField::GroundEntityNum) == num {
+                b.state
+                    .set(p, EsField::GroundEntityNum, ENTITYNUM_NONE as i32);
+            }
+        }
+    }
+
+    /// Every clone's entity number and move state, in slot order.
+    pub fn corpses(&self) -> impl Iterator<Item = (u32, &BodyMove)> + '_ {
         let live = self.slots.iter().enumerate();
-        live.filter_map(|(i, b)| Some((BODY_FIRST + i as u32, b.as_ref()?.cod2.as_ref()?)))
+        live.filter_map(|(i, b)| Some((BODY_FIRST + i as u32, b.as_ref()?.moving.as_ref()?)))
     }
 
     /// Every live body, in slot order.
@@ -200,7 +241,6 @@ impl BodyQueue {
     pub fn refresh_newborn(
         &mut self,
         mut from_sim: impl FnMut(usize) -> Option<EntityState>,
-        collision: Option<&CollisionWorld>,
         p: &Cod1Wire,
     ) {
         for (i, slot) in self.slots.iter_mut().enumerate() {
@@ -211,7 +251,6 @@ impl BodyQueue {
                     BODY_FIRST + i as u32,
                     self.toggles[i],
                     body.born_ms,
-                    collision,
                     p,
                 );
                 // Where it lay at the clone: a gunner's release teleports
@@ -226,7 +265,7 @@ impl BodyQueue {
 
     /// The think `cloneplayer` arms: 250 ms after a body is born its
     /// `eFlags` bit 0x800 goes out (`.so` 0x456DC).
-    /// `ScriptRuntime::run_entity_pass` runs it on the body's own number.
+    /// [`run`] runs it on the body's turn.
     pub fn run_think(&mut self, number: u32, now_ms: i32, p: &Cod1Wire) {
         let Some(index) = EsField::EFlags.slot(p) else {
             return;
@@ -275,14 +314,42 @@ impl BodyQueue {
     }
 }
 
+/// `G_RunEntity` on body `n`, a `physicsObject` (0x503e8): `G_RunItem`'s flight and landing, and
+/// the think. One that comes down in `CONTENTS_NODROP` is freed. CoD2 and CoD4 move theirs
+/// themselves (`game::corpse`).
+pub fn run(host: &mut GameHost, n: u32, now_ms: i32) {
+    let p = host.defs.proto;
+    if host.profile.game == Game::Cod1
+        && let Some(world) = host.world.clone()
+        && let Some((mut pos, mut at)) = host.bodies.flying(n, now_ms, p)
+    {
+        let ran = run_flight(
+            &world.collision,
+            &mut pos,
+            &mut at.origin,
+            (super::corpse::MINS, at.maxs),
+            super::corpse::CLIPMASK,
+            now_ms,
+            &mut |floor| landing_lift(host, now_ms, floor),
+        );
+        if ran == Ran::NoDrop {
+            if let Some(id) = host.ents.handle(n) {
+                host.free_entity(id);
+            }
+            return;
+        }
+        host.bodies.place(n, pos, at, ran, p);
+    }
+    host.bodies.run_think(n, now_ms, p);
+}
+
 /// The corpse `cloneplayer` builds: the fields combat doc 5.2 names, onto an empty state. `toggle`
-/// is the slot's inverted `eFlags` anim bit. [`settle`] does the launch and the landing here.
+/// is the slot's inverted `eFlags` anim bit.
 fn clone_of(
     state: &EntityState,
     number: u32,
     toggle: bool,
     now_ms: i32,
-    collision: Option<&CollisionWorld>,
     p: &Cod1Wire,
 ) -> EntityState {
     let mut e = EntityState::null(p);
@@ -313,48 +380,15 @@ fn clone_of(
             set(f, get(f));
         }
     }
-    settle(&mut e, collision, p);
     e
-}
-
-/// One downward trace instead of retail's launch and bounce (0x4EB18, 0x4E858), then its turn onto
-/// the ground's plane (0x4EA44). The body rests even without ground: a retail client sinks one left
-/// under `TR_GRAVITY` (combat doc 5.3).
-fn settle(e: &mut EntityState, collision: Option<&CollisionWorld>, p: &Cod1Wire) {
-    e.set(p, EsField::PosTrType, TR_STATIONARY);
-    e.set(p, EsField::PosTrTime, 0);
-    e.set(p, EsField::GroundEntityNum, ENTITYNUM_WORLD as i32);
-    for axis in 0..3 {
-        e.set(p, EsField::POS_TR_DELTA[axis], 0);
-    }
-    let Some(collision) = collision else { return };
-    // `pos.trBase` is the player's origin, at the feet, so the trace box
-    // stands on the start point.
-    let start = Vec3::from(e.origin(p));
-    let half = vcod_common::pmove::HALF_WIDTH;
-    let trace = collision.box_trace(
-        start,
-        start - Vec3::Z * SETTLE_DROP,
-        Vec3::new(-half, -half, 0.0),
-        Vec3::new(half, half, CORPSE_HEIGHT),
-    );
-    // One born inside geometry traces the same way down (0x4E916) and lies on what is below that.
-    if trace.allsolid || trace.fraction >= 1.0 {
-        return;
-    }
-    let endpos = trace.endpos + Vec3::Z * SETTLE_LIFT;
-    let angles = EsField::APOS_TR_BASE.map(|f| e.get_f32(p, f));
-    let angles = super::spawn::align_to_surface(angles, trace.normal.into(), false);
-    for axis in 0..3 {
-        e.set_f32(p, EsField::POS_TR_BASE[axis], endpos[axis]);
-        e.set_f32(p, EsField::APOS_TR_BASE[axis], angles[axis]);
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use vcod_common::net::protocol::PROTOCOL_V1;
+    use vcod_common::net::trajectory::TR_STATIONARY;
+    use vcod_gsc::{Host, Value};
 
     fn dying(p: &Cod1Wire, slot: u32) -> EntityState {
         let mut e = EntityState::null(p);
@@ -377,7 +411,7 @@ mod tests {
     fn a_body_keeps_the_dead_players_anims_client_num_and_place() {
         let p = &PROTOCOL_V1;
         let mut q = BodyQueue::new(2);
-        let n = q.push(dying(p, 4), None, 1000, None, p);
+        let n = q.push(dying(p, 4), None, 1000, DEAD_HEIGHT, p);
         let (num, body) = q.entities().next().unwrap();
         assert_eq!(num, n);
         assert_eq!(body.number, n);
@@ -394,9 +428,9 @@ mod tests {
     fn a_body_outlives_any_timer_and_only_reuse_frees_it() {
         let p = &PROTOCOL_V1;
         let mut q = BodyQueue::new(2);
-        q.push(dying(p, 4), None, 1000, None, p);
+        q.push(dying(p, 4), None, 1000, DEAD_HEIGHT, p);
         assert_eq!(q.entities().count(), 1);
-        q.push(dying(p, 5), None, 1000 + 300_000, None, p);
+        q.push(dying(p, 5), None, 1000 + 300_000, DEAD_HEIGHT, p);
         assert_eq!(q.entities().count(), 2, "a body has no lifetime");
     }
 
@@ -404,9 +438,9 @@ mod tests {
     fn a_third_body_reuses_the_oldest_slot() {
         let p = &PROTOCOL_V1;
         let mut q = BodyQueue::new(2);
-        let first = q.push(dying(p, 1), None, 0, None, p);
-        q.push(dying(p, 2), None, 100, None, p);
-        let third = q.push(dying(p, 3), None, 200, None, p);
+        let first = q.push(dying(p, 1), None, 0, DEAD_HEIGHT, p);
+        q.push(dying(p, 2), None, 100, DEAD_HEIGHT, p);
+        let third = q.push(dying(p, 3), None, 200, DEAD_HEIGHT, p);
         assert_eq!(third, first, "the third push reuses the first slot");
         assert_eq!(q.entities().count(), 2);
         let states: Vec<_> = q.entities().collect();
@@ -418,89 +452,268 @@ mod tests {
     #[test]
     fn a_body_lies_along_the_ground_under_it() {
         let p = &PROTOCOL_V1;
-        let angles = |collision: &CollisionWorld, yaw: f32| {
-            let mut e = dying(p, 4);
-            e.set_f32(p, EsField::PosTrBase2, 120.0);
-            e.set_f32(p, EsField::AposTrBase1, yaw);
-            let mut q = BodyQueue::new(1);
-            q.push(e, None, 1000, Some(collision), p);
-            let (_, body) = q.entities().next().unwrap();
-            EsField::APOS_TR_BASE.map(|f| body.get_f32(p, f))
-        };
-        let level = vcod_common::collision::test_world(&[]);
-        assert_eq!(angles(&level, 90.0), [0.0, 90.0, 0.0], "on a level floor");
         // Rising 20 degrees along +x.
         let ramp = vcod_common::collision::ramp_test_world(20.0, -200.0, 200.0);
+        let (_, mut host) = crate::game::testing::floor_host(ramp);
         for (yaw, want) in [
             (0.0, [340.0, 0.0, 0.0]),
             (90.0, [0.0, 90.0, -20.0]),
             (180.0, [20.0, 180.0, 0.0]),
         ] {
-            let got = angles(&ramp, yaw);
+            let mut e = dying(p, 4);
+            e.set_f32(p, EsField::PosTrBase2, 120.0);
+            e.set_f32(p, EsField::AposTrBase1, yaw);
+            let n = host.bodies.push(e, None, 0, DEAD_HEIGHT, p);
+            for now in (0..=1000).step_by(50) {
+                run(&mut host, n, now);
+            }
+            let got = host.bodies.tr_base(n, EsField::APOS_TR_BASE, p).unwrap();
             let off = |i: usize| (got[i] - want[i]).abs();
             assert!((0..3).all(|i| off(i) < 0.01), "yaw {yaw}: {got:?}");
         }
     }
 
-    /// `client-probes/probe_corpseslope`: each corpse pushed where retail cloned it. Left out: a
-    /// clone still walking (UO's 4), and one stuck in a wall that retail left hanging (6).
+    /// `probe_corpseslope` and `probe_corpsefly`: each clone thrown as retail's first snapshot of
+    /// it shows, then run against every later one and the script's reads (combat doc 5.3).
     #[test]
-    fn a_corpse_rests_on_a_slope_like_retail() {
+    fn a_clone_flies_and_lands_like_retail() {
         use vcod_common::net::protocol::{PROTOCOL_V6, PROTOCOL_V22};
         use vcod_common::testing::{game_fs_11, game_fs_15, uo_fs};
-        for (fs, p, map, tag) in [
-            (game_fs_11(), &PROTOCOL_V1, "mp_carentan", ""),
-            (game_fs_15(), &PROTOCOL_V6, "mp_carentan", "-1.5"),
-            (uo_fs(), &PROTOCOL_V22, "mp_foy", "-uo"),
+        let v1 = ["mp_carentan", "mp_carentan"];
+        for (fs, p, maps, tag, lifts) in [
+            (game_fs_11(), &PROTOCOL_V1, v1, "", 0.0..=0.5),
+            (game_fs_15(), &PROTOCOL_V6, v1, "-1.5", 0.5..=1.0),
+            (
+                uo_fs(),
+                &PROTOCOL_V22,
+                ["mp_foy", "mp_carentan"],
+                "-uo",
+                0.5..=1.0,
+            ),
         ] {
             let Some(fs) = fs else { continue };
-            let path = fs.resolve_map(map).unwrap();
-            let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-            let world = crate::world::World::from_bsp(&bsp, Some(&fs));
-            let fixture = format!("tests/fixtures/dyingpose/{map}-dm-corpseslope{tag}.txt");
-            let text = std::fs::read_to_string(fixture).unwrap();
-            let vecs = |l: &str| -> Vec<[f32; 3]> {
-                l.split('(')
-                    .skip(1)
-                    .map(|v| {
-                        let v = v.split(')').next().unwrap();
-                        let v: Vec<f32> = v.split(", ").map(|x| x.parse().unwrap()).collect();
-                        [v[0], v[1], v[2]]
-                    })
-                    .collect()
-            };
-            let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("PROBE")).collect();
-            let slopes: Vec<&[&str]> = lines
-                .chunk_by(|_, b| !b.starts_with("PROBE slope"))
-                .collect();
-            assert_eq!(slopes.len(), 8, "{map}{tag}");
-            let mut off = Vec::new();
-            let left_out = if p.is_uo() { 4 } else { 6 };
-            for (_, slope) in slopes.iter().enumerate().filter(|(n, _)| *n != left_out) {
-                let (from, last) = (vecs(slope[1]), vecs(slope[8]));
-                let mut e = dying(p, 4);
-                for i in 0..3 {
-                    e.set_f32(p, EsField::POS_TR_BASE[i], from[0][i]);
-                    e.set_f32(p, EsField::APOS_TR_BASE[i], from[1][i] / 100.0);
-                }
-                let mut q = BodyQueue::new(1);
-                q.push(e, None, 1000, Some(&world.collision), p);
-                let (_, body) = q.entities().next().unwrap();
-                let read = |f: [EsField; 3]| f.map(|f| body.get_f32(p, f));
-                let at = read(EsField::POS_TR_BASE);
-                let angles = read(EsField::APOS_TR_BASE);
-                // Up to a unit of random lift.
-                let lies = (0..3).all(|i| {
-                    (at[i] - last[0][i]).abs() < 1.0
-                        && (angles[i] - last[1][i] / 100.0).abs() < 0.05
-                });
-                if !lies {
-                    let (from, rests) = (slope[0], slope[8]);
-                    off.push(format!("{from}: {rests}, ours {at:?} {angles:?}"));
+            for (probe, map) in ["corpseslope", "corpsefly"].into_iter().zip(maps) {
+                let path = fs.resolve_map(map).unwrap();
+                let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
+                let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+                let log = format!("tests/fixtures/dyingpose/{map}-dm-{probe}{tag}.txt");
+                let off = replay(p, world, &format!("{probe}{tag}"), &log, lifts.clone());
+                assert!(off.is_empty(), "{probe}{tag}: {off:#?}");
+            }
+        }
+    }
+
+    /// A clone's place and angles as script reads them after each frame.
+    type Reads = Vec<(i32, [f32; 3], [f32; 3])>;
+
+    fn replay(
+        p: &'static Cod1Wire,
+        world: crate::world::World,
+        tag: &str,
+        log: &str,
+        lifts: std::ops::RangeInclusive<f32>,
+    ) -> Vec<String> {
+        let frames = vcod_common::testing::fixture_frames(
+            p,
+            &format!("net/gamestate-{tag}.bin"),
+            &format!("net/snapshots-{tag}.bin"),
+        );
+        let corpse = |e: &EntityState| e.get(p, EsField::EType) == ET_CORPSE;
+        // UO's wire turns an angle past 180 negative.
+        let close = |a: &[f32; 3], b: &[f32; 3], by: f32| {
+            let off = |(a, b): (&f32, &f32)| (a - b).abs();
+            a.iter()
+                .zip(b)
+                .map(off)
+                .all(|d| d.min((d - 360.0).abs()) < by)
+        };
+        let flags = |e: &EntityState| e.get(p, EsField::EFlags) & EF_TELEPORT_BIT;
+        let mut vm = vcod_gsc::Vm::new();
+        let profile = crate::game::profile::HostProfile::cod1(p);
+        let mut host = GameHost::new(profile, vec![String::new(); 2048]);
+        host.world = Some(std::rc::Rc::new(world));
+        // Where each clone came to rest and the frame it first lay there.
+        let mut rests: Vec<(i32, Vec3)> = Vec::new();
+        for f in &frames {
+            for e in f.snapshot.entities.values().filter(|e| corpse(e)) {
+                let at = Vec3::from(e.origin(p));
+                if !rests.iter().any(|r| r.1 == at) {
+                    rests.push((f.snapshot.server_time.raw(), at));
                 }
             }
-            assert!(off.is_empty(), "{map}{tag}: {off:#?}");
         }
+        host.test_item_lift = Some(Box::new(move |now, floor| {
+            let floor = Vec3::from(floor);
+            let on =
+                |r: &&(i32, Vec3)| r.0 == now && r.1.truncate().distance(floor.truncate()) < 0.01;
+            let mut found = rests.iter().filter(on).map(|r| r.1.z - floor.z);
+            found.find(|l| lifts.contains(l)).unwrap_or(f32::NAN)
+        }));
+        // Each clone's log lines: the frame, `origin` and `angles` times 100.
+        let text = std::fs::read_to_string(log).unwrap();
+        let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("PROBE")).collect();
+        let clones = lines.chunk_by(|_, b| b.starts_with("PROBE body"));
+        let logged: Vec<Reads> = clones
+            .filter(|c| c.len() > 1)
+            .map(|c| {
+                let line = |l: &&str| {
+                    let words: Vec<&str> = l.split(' ').collect();
+                    let n = |i: usize| -> f32 {
+                        words[4 + i].trim_matches(['(', ')', ',']).parse().unwrap()
+                    };
+                    let turn = [3, 4, 5].map(|i| n(i) / 100.0);
+                    (words[3].parse().unwrap(), [0, 1, 2].map(n), turn)
+                };
+                c[1..].iter().map(line).collect()
+            })
+            .collect();
+        let mut off = Vec::new();
+        let mut live = std::collections::BTreeMap::new();
+        let mut reads: Vec<Reads> = vec![Vec::new(); logged.len()];
+        for f in &frames {
+            let now = f.snapshot.server_time.raw();
+            for (&n, theirs) in f.snapshot.entities.iter().filter(|(_, e)| corpse(e)) {
+                let (index, mut at) = match live.get(&n) {
+                    Some(&(flag, index, at)) if flag == flags(theirs) => (index, at),
+                    _ => {
+                        // The one the long fall killed is dm's own clone, which no line logs.
+                        let clone = logged.iter().position(|l| l[0].0 == now);
+                        let Some((index, &(born, origin, angles))) =
+                            clone.map(|i| (i, &logged[i][0]))
+                        else {
+                            host.bodies.push(theirs.clone(), None, now, DEAD_HEIGHT, p);
+                            live.insert(n, (flags(theirs), usize::MAX, now));
+                            continue;
+                        };
+                        let mut state = theirs.clone();
+                        // One born in solid came down on its first frame.
+                        if state.get(p, EsField::PosTrType) != TR_GRAVITY {
+                            put_vec(&mut state, p, EsField::POS_TR_BASE, origin.into());
+                            put_vec(&mut state, p, EsField::APOS_TR_BASE, angles.into());
+                        }
+                        let height = vcod_common::pmove::Stance::Stand.height();
+                        let number = host.bodies.push(state, None, born, height, p);
+                        assert_eq!(number, n);
+                        vm.with_cx(|cx| host.ents.spawn_body(cx, n));
+                        (index, born - 50)
+                    }
+                };
+                if index == usize::MAX {
+                    continue;
+                }
+                while at < now {
+                    let id = host.ents.handle(n).unwrap();
+                    let mut read = |field: &str| {
+                        vm.with_cx(|cx| {
+                            let field = cx.intern_folded(field);
+                            match host.get_field(cx, id, field) {
+                                Value::Vector(v) => v,
+                                v => panic!("{v:?}"),
+                            }
+                        })
+                    };
+                    at += 50;
+                    reads[index].push((at, read("origin"), read("angles")));
+                    run(&mut host, n, at);
+                }
+                live.insert(n, (flags(theirs), index, at));
+                let ours = &host.bodies.body_mut(n).unwrap().state;
+                let ints = [
+                    EsField::PosTrType,
+                    EsField::PosTrTime,
+                    EsField::GroundEntityNum,
+                ];
+                let same = ints.iter().all(|&f| ours.get(p, f) == theirs.get(p, f));
+                let near = |fields: [EsField; 3], by: f32| {
+                    let at = |e: &EntityState| fields.map(|f| e.get_f32(p, f));
+                    close(&at(ours), &at(theirs), by)
+                };
+                if !(same
+                    && near(EsField::POS_TR_BASE, 0.001)
+                    && near(EsField::POS_TR_DELTA, 0.001)
+                    && near(EsField::APOS_TR_BASE, 0.05))
+                {
+                    let show = |e: &EntityState| {
+                        let turn = EsField::APOS_TR_BASE.map(|f| e.get_f32(p, f));
+                        let ground = e.get(p, EsField::GroundEntityNum);
+                        format!(
+                            "{:?} {turn:?} on {ground}",
+                            Trajectory::read(e, p, Trajectory::POS)
+                        )
+                    };
+                    off.push(format!(
+                        "{n} at {now}: {}, retail {}",
+                        show(ours),
+                        show(theirs)
+                    ));
+                }
+            }
+        }
+        for (theirs, ours) in logged.iter().zip(&reads) {
+            assert!(
+                !ours.is_empty(),
+                "{tag}: no snapshot of the clone at {}",
+                theirs[0].0
+            );
+            for (time, origin, angles) in theirs {
+                let Some((_, at, turn)) = ours.iter().find(|r| r.0 == *time) else {
+                    continue;
+                };
+                // The log rounds to the hundredth.
+                if !close(at, origin, 0.0101) || !close(turn, angles, 0.05) {
+                    off.push(format!(
+                        "script at {time}: {at:?} {turn:?}, retail {origin:?} {angles:?}"
+                    ));
+                }
+            }
+        }
+        off
+    }
+
+    /// 0x4ec47, 0x4eb24.
+    #[test]
+    fn no_drop_frees_a_body_and_a_freed_ground_drops_it() {
+        use vcod_common::collision::{CONTENTS_NODROP, CONTENTS_SOLID, synthetic_world};
+        let p = &PROTOCOL_V1;
+        let world = synthetic_world(
+            &[
+                ("textures/test/solid", CONTENTS_SOLID, 0),
+                ("textures/test/nodrop", CONTENTS_NODROP, 0),
+            ],
+            &[
+                (0, [-1024.0, -1024.0, -16.0], [1024.0, 1024.0, 0.0]),
+                (1, [100.0, -64.0, 0.0], [300.0, 64.0, 64.0]),
+            ],
+        );
+        let (mut vm, mut host) = crate::game::testing::floor_host(world);
+        let mut clone = |x: f32, z: f32| {
+            let mut e = dying(p, 0);
+            e.set_f32(p, EsField::PosTrBase0, x);
+            e.set_f32(p, EsField::PosTrBase2, z);
+            let n = host.bodies.push(e, None, 0, DEAD_HEIGHT, p);
+            let id = vm.with_cx(|cx| host.ents.spawn_body(cx, n));
+            for now in (0..=1000).step_by(50) {
+                run(&mut host, n, now);
+            }
+            (n, host.ents.get(id).is_some())
+        };
+        assert_eq!(clone(200.0, 40.0), (64, false), "in the no-drop box");
+        let (n, lives) = clone(0.0, 40.0);
+        assert!(lives, "beside it");
+        let ours = |host: &GameHost| host.bodies.entities().next().unwrap().1;
+        assert_eq!(ours(&host).get(p, EsField::PosTrType), TR_STATIONARY);
+        // As if it had come down on the entity, 200 up.
+        let body = host.bodies.body_mut(n).unwrap();
+        body.state.set(p, EsField::GroundEntityNum, 300);
+        body.moving.as_mut().unwrap().origin.z += 200.0;
+        body.state.set_f32(p, EsField::PosTrBase2, 200.0);
+        run(&mut host, n, 1050);
+        assert_eq!(ours(&host).origin(p)[2], 200.0, "at rest on it");
+        host.free_ground_refs(300);
+        for now in (1100..=2500).step_by(50) {
+            run(&mut host, n, now);
+        }
+        assert!(ours(&host).origin(p)[2] < 1.0, "back on the floor");
     }
 
     /// Combat doc 5.2.
@@ -508,9 +721,9 @@ mod tests {
     fn a_slots_anim_toggle_flips_on_every_push() {
         let p = &PROTOCOL_V1;
         let mut q = BodyQueue::new(1);
-        q.push(dying(p, 1), None, 0, None, p);
+        q.push(dying(p, 1), None, 0, DEAD_HEIGHT, p);
         let first = q.entities().next().unwrap().1.field_i32(p, "eFlags");
-        q.push(dying(p, 2), None, 100, None, p);
+        q.push(dying(p, 2), None, 100, DEAD_HEIGHT, p);
         let second = q.entities().next().unwrap().1.field_i32(p, "eFlags");
         assert_ne!(first & EF_TELEPORT_BIT, second & EF_TELEPORT_BIT);
         // Everything but that bit is the player's own eFlags, plus the
@@ -525,12 +738,12 @@ mod tests {
     fn refresh_newborn_takes_the_sims_anims_once() {
         let p = &PROTOCOL_V1;
         let mut q = BodyQueue::new(2);
-        q.push(dying(p, 4), Some(4), 1000, None, p);
+        q.push(dying(p, 4), Some(4), 1000, DEAD_HEIGHT, p);
         let mut fresh = dying(p, 4);
         fresh.fields[EntityState::field_index(p, "legsAnim").unwrap()] = 18;
         let number = q.entities().next().unwrap().0;
 
-        q.refresh_newborn(|slot| (slot == 4).then(|| fresh.clone()), None, p);
+        q.refresh_newborn(|slot| (slot == 4).then(|| fresh.clone()), p);
         let (n, body) = q.entities().next().unwrap();
         assert_eq!(n, number, "the refresh keeps the body's own number");
         assert_eq!(body.number, number);
@@ -539,7 +752,7 @@ mod tests {
 
         // The source is spent: a later frame does not re-read it.
         fresh.fields[EntityState::field_index(p, "legsAnim").unwrap()] = 999;
-        q.refresh_newborn(|_| Some(fresh.clone()), None, p);
+        q.refresh_newborn(|_| Some(fresh.clone()), p);
         assert_eq!(q.entities().next().unwrap().1.field_i32(p, "legsAnim"), 18);
     }
 
@@ -554,13 +767,13 @@ mod tests {
         let mut dead = dying(p, 4);
         set(&mut dead, "pos.trBase[1]", 16.0);
         set(&mut dead, "apos.trBase[1]", 90.0);
-        q.push(dead, Some(4), 1000, None, p);
+        q.push(dead, Some(4), 1000, DEAD_HEIGHT, p);
         let mut released = dying(p, 4);
         set(&mut released, "pos.trBase[0]", -40.0);
         set(&mut released, "pos.trBase[1]", 0.0);
         set(&mut released, "apos.trBase[1]", 229.0);
         released.fields[EntityState::field_index(p, "legsAnim").unwrap()] = 18;
-        q.refresh_newborn(|_| Some(released.clone()), None, p);
+        q.refresh_newborn(|_| Some(released.clone()), p);
         let body = q.entities().next().unwrap().1;
         assert_eq!(body.origin(p)[..2], [32.0, 16.0]);
         assert_eq!(body.field_f32(p, "apos.trBase[1]"), 90.0);
@@ -574,58 +787,9 @@ mod tests {
         assert_eq!((BODY_FIRST, BODY_QUEUE_SIZE), (64, 8));
         let mut q = BodyQueue::new(BODY_QUEUE_SIZE);
         let numbers: Vec<u32> = (0..4)
-            .map(|i| q.push(dying(p, i), None, 0, None, p))
+            .map(|i| q.push(dying(p, i), None, 0, DEAD_HEIGHT, p))
             .collect();
         assert_eq!(numbers, vec![64, 65, 66, 67]);
-    }
-
-    /// A retail client clips a body against nothing, so one under `TR_GRAVITY` sinks.
-    #[test]
-    fn a_body_reaches_the_wire_settled() {
-        let p = &PROTOCOL_V1;
-        let mut q = BodyQueue::new(1);
-        q.push(dying(p, 0), None, 5000, None, p);
-        let body = q.entities().next().unwrap().1;
-        assert_eq!(body.field_i32(p, "groundEntityNum"), ENTITYNUM_WORLD as i32);
-        assert_eq!(body.field_i32(p, "pos.trType"), TR_STATIONARY);
-        assert_eq!(body.field_i32(p, "pos.trTime"), 0);
-        assert_eq!(body.field_i32(p, "pos.trDuration"), 0);
-        for axis in 0..3 {
-            assert_eq!(body.field_f32(p, &format!("pos.trDelta[{axis}]")), 0.0);
-        }
-    }
-
-    /// The test world's floor is a plane at z = 0.
-    #[test]
-    fn a_body_born_above_the_floor_lands_on_it() {
-        let p = &PROTOCOL_V1;
-        let world = vcod_common::collision::test_world(&[]);
-        let mut q = BodyQueue::new(1);
-        let mut fell = dying(p, 0);
-        fell.fields[EntityState::field_index(p, "pos.trBase[2]").unwrap()] =
-            40.0f32.to_bits() as i32;
-        q.push(fell, None, 5000, Some(&world), p);
-        let z = q.entities().next().unwrap().1.origin(p)[2];
-        assert!(
-            (z - SETTLE_LIFT).abs() < 0.5,
-            "a body dropped from z=40 rested at {z}"
-        );
-    }
-
-    #[test]
-    fn a_body_on_the_floor_stays_where_it_fell() {
-        let p = &PROTOCOL_V1;
-        let world = vcod_common::collision::test_world(&[]);
-        let mut q = BodyQueue::new(1);
-        let mut standing = dying(p, 0);
-        standing.fields[EntityState::field_index(p, "pos.trBase[2]").unwrap()] =
-            0.125f32.to_bits() as i32;
-        q.push(standing, None, 5000, Some(&world), p);
-        let z = q.entities().next().unwrap().1.origin(p)[2];
-        assert!(
-            (-0.1..1.0).contains(&z),
-            "a body on the floor rested at {z}"
-        );
     }
 
     /// Combat doc 5.2.
@@ -633,7 +797,7 @@ mod tests {
     fn the_fresh_corpse_bit_lasts_two_hundred_and_fifty_ms() {
         let p = &PROTOCOL_V1;
         let mut q = BodyQueue::new(1);
-        q.push(dying(p, 0), None, 5000, None, p);
+        q.push(dying(p, 0), None, 5000, DEAD_HEIGHT, p);
         let flags = |q: &BodyQueue| q.entities().next().unwrap().1.field_i32(p, "eFlags");
         assert_eq!(flags(&q) & EF_CORPSE_FRESH, EF_CORPSE_FRESH);
         q.run_thinks(5200, p);

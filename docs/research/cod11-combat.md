@@ -4148,6 +4148,15 @@ field and source in the table below, read off the store that writes it.
 | `physicsObject` (`+0x161`) | the literal 1 |
 | `clipmask` (`+0x190`) | the literal `0x10001` |
 
+VERIFIED, the instructions: 1.5b's builtin stores the same (`0x4046d`..), UO
+1.51b's (`0x48c35`..) three things more. It adds 1.0 to the z of
+`r.currentOrigin` and of `pos.trBase` once `G_SetOrigin` has run
+(`0x48ca8..0x48ccd`), takes `eFlags` 0x100000 off with the 8 (`0x48c5b`), and
+sets `r.contents` (`+0x120`) to 0x4000000 (`0x48d1d`), where 1.1d and 1.5b
+leave 0. VERIFIED (capture), `probe_corpsefly` on UO: a player at z 53.43 left
+his clone at 54.43. vcod: `clone_player` lifts it; a trace meets no corpse of
+ours.
+
 Everything in that table is a **spawn-time** value. `pos.trType` 5,
 `pos.trDelta` and `groundEntityNum` 1023 last one or two frames; what a client
 is sent for the rest of the body's life is the settled trajectory 5.3
@@ -4340,6 +4349,29 @@ inside a slope's brush came down 17 units onto the ground under it, his
 angles kept, or (one spot of three) stayed up; one in solid all the way kept
 `trType` 5 with its `trTime` restarted every frame. A player still walking
 left his corpse 1.4 units further on.
+
+VERIFIED, live (`client-probes/probe_corpsefly` on the three, the same
+fixtures' `*-corpsefly*.txt`, the trajectories in
+`crates/common/tests/fixtures/net/snapshots-corpse{slope,fly}*.bin`):
+
+- A clone in the air falls its whole way at `trType` 5 on the player's own
+  velocity: from 500 over the street it took 23 frames to land.
+- One knocked at 240 a second into a wall stops at it, a unit off along the
+  normal, and falls again from rest (`trTime` that frame, `trDelta` 0): twice
+  on the way for one that met the wall slowly. The same stops one that flies
+  over an edge into the clip brush above it: the mask 0x10001 takes
+  `CONTENTS_PLAYERCLIP`.
+- On mp_itemtest (`probe_nodrop`'s map) one cloned in the no-drop box was gone
+  on the next frame, one 33 units beside it lay down.
+- A clone sweeps the box he had: 70 high for one cloned alive and standing, 30
+  for a dead one (5.1 item 13). The embedded clone that stays up, (992 1440)
+  on mp_carentan in `probe_corpseslope`, is not hanging: it landed where it
+  stood, on its first frame, with the lift. The trace 128 down stops at once.
+
+vcod: `game::bodies::run` flies the clone through `item::run_flight`, the
+`G_RunItem` a dropped weapon takes. The test
+`a_clone_flies_and_lands_like_retail` throws each clone of the six captures as
+its first snapshot shows it and matches every later snapshot and script read.
 
 INFERRED, from the multiply at 0x4E90B: a clone never bounces. It never writes
 `physicsBounce` and `G_FreeEntity` bzeroed the slot, so the reflected velocity

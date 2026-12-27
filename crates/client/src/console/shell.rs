@@ -577,6 +577,8 @@ const MENU_CVARS: &[(&str, &str)] = &[
     ("m_filter", "0"),
     ("cg_drawCrosshair", "1"),
     ("cg_drawStatus", "1"),
+    // cgame 0x30074ae0
+    ("cg_hudAlpha", "1.0"),
     // Retail reads neither.
     ("cg_drawCompass", "1"),
     ("cg_drawTeamOverlay", "2"),
@@ -656,7 +658,7 @@ const COD4_HUD_DVARS: [(&str, &str, Domain); 6] = {
 
 /// [`Shell::register_cod4_options`]'s dvars: name, default, flags
 /// (`Dvar_RegisterNew` 0x56c350 calls, cod4-front-end.md 9).
-const COD4_OPTION_DVARS: [(&str, &str, u32); 58] = [
+const COD4_OPTION_DVARS: [(&str, &str, u32); 59] = [
     // cod4-hud.md 17
     ("cg_friendlyNameFadeIn", "0", CHEAT),
     ("cg_enemyNameFadeIn", "250", CHEAT),
@@ -730,6 +732,8 @@ const COD4_OPTION_DVARS: [(&str, &str, u32); 58] = [
     ("cl_nodelta", "0", 0),
     // cod4-hud.md 25
     ("nightVisionDisableEffects", "0", 0),
+    // 0x46d697; cod4-hud.md 2.1
+    ("cl_hudDrawsBehindUI", "1", 0),
 ];
 
 /// `r_aspectRatio`'s names (iw3mp.exe 0x71c5f0), its enum's order.

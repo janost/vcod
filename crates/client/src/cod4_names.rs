@@ -270,7 +270,7 @@ pub(crate) struct View {
 }
 
 /// Off a session's newest snapshot, as `CG_Draw2D` runs it (`iw3mp.exe` 0x42f656, 0x42f6c9): not at
-/// the intermission nor under a script menu. `head` and `origin` place a player entity.
+/// the intermission. `head` and `origin` place a player entity.
 pub(crate) fn session_frame(
     names: &mut OverheadNames,
     s: &crate::play::cod4::Cod4Session,
@@ -283,7 +283,7 @@ pub(crate) fn session_frame(
     let Some(snap) = s.client().snapshots.last() else {
         return Vec::new();
     };
-    if view.pm_type == 5 || view.pm_type >= 7 || s.menus.open().is_some() {
+    if view.pm_type == 5 || view.pm_type >= 7 {
         return Vec::new();
     }
     let (parms, start, duration) = crate::play::cod4_shock::of_session(s);
