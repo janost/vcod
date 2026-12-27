@@ -169,6 +169,10 @@ const ROWS: &[Row<Fight>] = rows! {
     linkto: "level.hold = spawn(\"script_origin\", self.origin); self linkTo(level.hold);"
         => |f| ps(f, "pm_type"), Is(pm_type::NORMAL_LINKED);
     unlink: "self unlink(); level.hold delete();" => |f| ps(f, "pm_type"), Is(0);
+    linkto: "level.hold = spawn(\"script_origin\", self.origin); self linkTo(level.hold);"
+        => |f| ps(f, "pm_type"), Is(pm_type::NORMAL_LINKED);
+    // `sd` never unlinks a planter: it deletes the bombzone he is linked to.
+    unlink: "level.hold delete();" => |f| ps(f, "pm_type"), Is(0);
     freezecontrols: "self freezeControls(true);" => frozen, Is(pmf::FROZEN as i32);
     freezecontrols: "self freezeControls(false);" => frozen, Is(0);
     disableweapon: "self disableWeapon();" => disabled, Is(wpf::DISABLED as i32);

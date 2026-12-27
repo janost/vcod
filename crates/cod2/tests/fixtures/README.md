@@ -21,6 +21,7 @@ reads. The whole takes, and those a later take replaced, are in git at
 | `dvars` | `tools/run_probe_cod2_gsc.sh` with `probe_dvars.gsc` or `probe_engine_dvars.gsc` and `SRV` `+set`s (no client); the console's refusals as `> ` lines (`>> ` for the command line's), `toujane_engine.txt`'s, `toujane_colour.txt`'s and `toujane_latch.txt`'s `RCON` replies as `# rcon` blocks of `< ` lines, each run on a fresh `COD2_HOME`; `toujane_serverinfo.txt`, `toujane_mirror.txt` and `toujane_script_cs.txt` add a `spectate` `CLIENT`, its server commands as `C <ms> <text>` lines | `crates/server/src/game/cod2_dvars_ab.rs`, `crates/server/src/cod2/dvars_ab.rs` |
 | `hitpose` | `tools/run_probe_cod2.sh` with `probe_hitpose.gsc` under `tools/re/cod2_trace_gdb.py` | `crates/server/src/game/cod2_hitpose_ab.rs` |
 | `killcam` | `tools/run_probe_cod2.sh` with `probe_killcam.gsc` | `crates/server/src/game/cod2_killcam_ab.rs` |
+| `movers` | `tools/run_probe_cod2.sh still30` with `probe_movers.gsc`; the entity rows are the moved brush model's alone | `crates/server/src/game/cod2_movers_ab.rs` |
 | `moves` | `tools/run_probe_cod2.sh`, one move script per file | `tests/moves_ab.rs`, `tests/anim_ab.rs`, `crates/server/src/game/cod2_ladder.rs`, `crates/client/src/play/cod2_predict.rs` |
 | `pickup` | `tools/run_probe_cod2.sh` with `probe_pickup.gsc` | `crates/server/src/game/cod2_pickup_ab.rs` |
 | `scriptmodel` | `tools/run_probe_cod2_gsc.sh` with `probe_scriptmodel.gsc` (no client) | `crates/server/src/game/cod2_scriptmodel_ab.rs` |

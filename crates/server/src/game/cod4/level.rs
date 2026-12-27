@@ -1264,6 +1264,7 @@ impl Cod4Level {
                 SimOp::Damaged { .. }
                 | SimOp::Event { .. }
                 | SimOp::Mount { .. }
+                | SimOp::Cloned { .. }
                 | SimOp::WeaponDisabled(_)
                 | SimOp::VehiclePain { .. }
                 | SimOp::ShellshockAnim => continue,

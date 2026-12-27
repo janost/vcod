@@ -632,8 +632,8 @@ colour codes in names pass through.
 
 - VERIFIED, `0x3002b650`: returns 0 without drawing when `0x3029944c` is
   set. With `+scores` held (`0x3020c030`) the alpha is 1, else
-  `0x30019a30(100, 0x3020c038)`, the 100 ms fade from the stamp `-scores`
-  writes.
+  the red of `0x30019a30(100, 0x3020c038)`'s colour, 1 for the 100 ms from
+  the stamp `-scores` writes (9.17). vcod fades the board over them.
 - VERIFIED, `-scores` (`0x30013cc0`) and the `n` handler (`0x3002ca60`):
   when held, clear `0x3020c030` and stamp `0x3020c038` with `cg.time`.
 - VERIFIED, `+scores` (`0x30013ce0`): when more than 2000 ms passed since
@@ -2697,6 +2697,39 @@ right after the vote lines (`0x30018120`). VERIFIED (the instructions).
 
 vcod: `CmdRing::interrupted`, drawn by `hud::connection_interrupted`, never in
 a demo.
+
+### 9.17 `cg_hudAlpha`
+
+Default `"1.0"`, flags 1 (records: 1.1 `0x30074ae0`, 1.5 `0x30076ae0`, UO
+`0x30085340`). The three cgames read it in the same places. VERIFIED: the
+instructions, by address on 1.1; the UO draws at the end by theirs.
+
+It multiplies the alpha of:
+
+- the colour every `hud.menu` item hands its owner draw (`0x30047ce9`, unless
+  the item's flag 0x1000000 is set);
+- the game and bold message windows (`0x30017880`, `0x30017940`), the minicon
+  and the subtitles (`0x300179f0`, `0x30017a80`);
+- `CG_FadeColor`'s white (`0x30019a61`);
+- `CG_FilledBar` (`0x30018e00`, unless called with flag 8) and a rect outline
+  (`0x3001926b`), which nothing calls.
+
+An owner draw that sets a colour of its own does not follow it, and one that
+draws in `CG_FadeColor`'s takes it once. So of what vcod draws:
+
+| Scaled | Not scaled |
+|---|---|
+| health back, bar and cross; ammo back and count; weapon mode icon | the stance flash, the stance hints and the prone notice (`0x30023f50`: an alpha of their own) |
+| compass back, face, highlight and needle | compass friends (`0x30013540`), objective pointers (`0x30024d20`): an alpha by distance; UO's compass vehicles (`0x30016c00`) |
+| the stance icon, UO's fatigue fill over it (`0x3002efc0`), UO's vehicle status (`0x30031d50`, `0x30031e20`, `0x30031f70`) | crosshair, reticles, scope, hit icons, the red flash |
+| weapon name and its back (`0x30023c30`, `0x30023d50`), the slot strip (`0x30037790`), the cursor hint (`0x300251f0`), the centre print: `CG_FadeColor` | hudelems, chat, vote, spectator lines, the scoreboard |
+
+The scoreboard calls `CG_FadeColor` for its 100 ms after `-scores` but takes
+the first float of the colour for its alpha (`mov eax,[eax]`, `0x3002b68a`; 1.5
+`0x3002cb23`, UO `0x30037dd2`), the red, which is 1. So it neither fades nor
+follows the cvar.
+
+vcod: `Virtual::faded`, over the calls of the left column.
 
 ---
 

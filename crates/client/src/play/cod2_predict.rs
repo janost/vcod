@@ -16,7 +16,7 @@ use vcod_cod2::es;
 use vcod_cod2::net::events::{ET_ITEM, ET_PLAYER};
 use vcod_cod2::net::flags::EF_TELEPORT_BIT;
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
-use vcod_cod2::net::view::Frame;
+use vcod_cod2::net::view::{Frame, SnapshotView};
 use vcod_cod2::net::{PlayerState2, UserCmd2};
 use vcod_cod2::pmove::weapon::{self, WeaponState, Weapons};
 use vcod_cod2::pmove::{self, Bob, PlayerState, Rules, ev, pm_type};
@@ -258,19 +258,20 @@ impl Cod2Predictor {
 
 use vcod_cod2::net::flags::{EF_NONSOLID_BMODEL, SOLID_BMODEL};
 
-/// The brush models of `CG_BuildSolidList` (Mac 0x1dea06), linked in `world` where the frame draws
-/// them, every other out of it. `index` 0 clips nothing: `CM_ContentsOfModel` reads 0 for the
-/// world's own model (cod2-movement.md 20).
-pub fn place_brush_models(frame: Option<&Frame>, world: &CollisionWorld) {
-    let placed = frame.into_iter().flat_map(|f| {
-        let solid = f.snap.entities.iter().filter(|e| {
+/// The brush models of `CG_BuildSolidList` (Mac 0x1dea06), linked in `world` where they are at the
+/// snapshot's time, every other out of it. `index` 0 clips nothing: `CM_ContentsOfModel` reads 0
+/// for the world's own model (cod2-movement.md 20, 20.1).
+pub fn place_brush_models(snap: Option<&SnapshotView>, world: &CollisionWorld) {
+    let placed = snap.into_iter().flat_map(|s| {
+        let t = s.server_time.raw();
+        let solid = s.entities.iter().filter(|e| {
             e.raw.i32_at(es!("solid")) == SOLID_BMODEL
                 && e.eflags & EF_NONSOLID_BMODEL == 0
                 && e.etype != ET_ITEM
         });
-        solid.filter_map(|e| {
+        solid.filter_map(move |e| {
             let model = usize::try_from(e.model_index).ok().filter(|&m| m != 0)?;
-            let (origin, angles) = f.entity_place(e);
+            let (origin, angles) = (e.pos.evaluate_f32(t), e.apos.evaluate_f32(t));
             Some((e.number, model, origin, angles))
         })
     });
@@ -1101,8 +1102,8 @@ mod tests {
             "{\n\"classname\" \"script_brushmodel\"\n\"model\" \"*1\"\n}\n",
             &[([-64.0, -64.0, 0.0], [64.0, 64.0, 16.0])],
         );
-        let height = |f: Option<&Frame>| {
-            place_brush_models(f, &world);
+        let height = |snap: Option<&SnapshotView>| {
+            place_brush_models(snap, &world);
             let (top, zero) = (Vec3::new(0.0, 0.0, 500.0), Vec3::ZERO);
             world.box_trace(top, -top, zero, zero).endpos.z.round()
         };
@@ -1117,17 +1118,7 @@ mod tests {
             ];
             entity(177, &words)
         };
-        let cs = ConfigStrings::default();
-        let shown = |entities| {
-            let snap = snapshot(1000, entities);
-            height(Some(&Frame {
-                snap: &snap,
-                prev: None,
-                time_ms: 1000,
-                frac: 0.0,
-                configstrings: &cs,
-            }))
-        };
+        let shown = |entities| height(Some(&snapshot(1000, entities)));
         assert_eq!(shown(vec![slab(1, 100.0, 0)]), 116.0, "moved");
         assert_eq!(shown(vec![]), 0.0, "deleted");
         assert_eq!(shown(vec![slab(1, 0.0, 0)]), 16.0, "back after a restart");
@@ -1137,8 +1128,8 @@ mod tests {
         }
     }
 
-    /// `CG_AdjustPositionForMover` in `CG_PredictPlayerState` (Mac 0x1ddafa): a slab slides 100
-    /// units and turns 90 degrees a second, and the server carries the player on it.
+    /// `CG_AdjustPositionForMover` in `CG_PredictPlayerState` (Mac 0x1ddafa): a slab slides and
+    /// turns, rises or sinks, and the server carries the player on it.
     #[test]
     fn a_mover_carries_its_rider() {
         let world = vcod_common::collision::submodel_test_world(
@@ -1146,6 +1137,19 @@ mod tests {
             &[([-64.0, -64.0, 0.0], [64.0, 64.0, 16.0])],
         );
         world.set_arith(Arith::Stored);
+        for (speed, spin) in [
+            (Vec3::X * 100.0, 90.0),
+            (Vec3::Z * 24.0, 0.0),
+            (Vec3::Z * -24.0, 0.0),
+            (Vec3::Z * 100.0, 0.0),
+            (Vec3::Z * -100.0, 0.0),
+        ] {
+            rides(&world, speed, spin);
+        }
+    }
+
+    /// A player who presses nothing on a slab at `speed` units and `spin` degrees a second.
+    fn rides(world: &CollisionWorld, speed: Vec3, spin: f32) {
         let linear = vcod_cod2::trajectory::TR_LINEAR as u32;
         let slab = entity(
             177,
@@ -1155,13 +1159,17 @@ mod tests {
                 ("index", 1),
                 ("pos.trType", linear),
                 ("pos.trTime", 1000),
-                ("pos.trDelta[0]", 100f32.to_bits()),
+                // Clear of the test world's floor all the way down.
+                ("pos.trBase[2]", 100f32.to_bits()),
+                ("pos.trDelta[0]", speed.x.to_bits()),
+                ("pos.trDelta[2]", speed.z.to_bits()),
                 ("apos.trType", linear),
                 ("apos.trTime", 1000),
-                ("apos.trDelta[1]", 90f32.to_bits()),
+                ("apos.trDelta[1]", spin.to_bits()),
             ],
         );
         let at = |t: i32| (t - 1000) as f32 / 1000.0;
+        let spot = |t: i32| speed * at(t) + Vec3::Z * 116.125;
         let cs = ConfigStrings::default();
         let mut p = Cod2Predictor::default();
         let mut cmds = VecDeque::new();
@@ -1180,18 +1188,17 @@ mod tests {
                 frac: at(t - from + 1000) * 20.0,
                 configstrings: &cs,
             };
-            place_brush_models(Some(&f), &world);
-            let spot = Vec3::new(100.0 * at(to), 0.0, 16.125);
-            let mut ps = PlayerState::spawn(spot, 0.0, to - 60);
+            place_brush_models(Some(&next), world);
+            let mut ps = PlayerState::spawn(spot(to), 0.0, to - 60);
             ps.ground_entity_num = 177;
-            ps.delta_angles[1] = angle_to_short(90.0 * at(to));
+            ps.delta_angles[1] = angle_to_short(spin * at(to));
             let snap = ps.to_wire(&PlayerState2::default());
             let v = p
                 .predict(
                     &snap,
                     &cmds,
                     None,
-                    &world,
+                    world,
                     &[],
                     Some((&f, to)),
                     None,
@@ -1199,15 +1206,15 @@ mod tests {
                     f64::from(t),
                 )
                 .unwrap();
-            assert_eq!(v.ps.ground_entity_num, 177, "off the slab at {t}");
+            assert_eq!(v.ps.ground_entity_num, 177, "{speed}: off the slab at {t}");
+            let off = v.origin - spot(t);
+            assert!(off.length() < 0.01, "{speed}: {off} off at {t}");
             // The first frames' cmds do not reach back to the snapshot.
             if let Some(old) = old_time.replace(t).filter(|_| t > 1200) {
-                let (x, yaw) = (100.0 * at(t), 90.0 * at(old));
-                assert!((v.origin.x - x).abs() < 0.01, "{} for {x}", v.origin.x);
-                let turned = v.drawn.view_angles[1];
+                let (turned, yaw) = (v.drawn.view_angles[1], spin * at(old));
                 assert!((turned - yaw).abs() < 0.02, "{turned} for {yaw} at {t}");
             }
         }
-        assert_eq!(p.stats.missed, 0);
+        assert_eq!(p.stats.missed, 0, "{speed}");
     }
 }

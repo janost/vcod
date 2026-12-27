@@ -1,6 +1,7 @@
 //! Server-side client state: usercmds in, wire playerstate out.
 
 use crate::game::host::SimOp;
+use crate::push::Rider;
 use glam::Vec3;
 use vcod_common::fguard;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, CONTENTS_CORPSE, MoveWorld};
@@ -13,7 +14,7 @@ pub use vcod_common::net::flags::{
     EF_TELEPORT_BIT, PM_DEAD, PM_DEAD_LINKED, PM_INTERMISSION, PM_NORMAL_LINKED, PM_SPECTATOR,
 };
 use vcod_common::net::msg::{self, EsField, PsField, UserCmd};
-use vcod_common::net::protocol::Cod1Wire;
+use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE};
 use vcod_common::net::trajectory;
 use vcod_common::pmove::cmd::{self, ANGLE2SHORT, EventRing, view_angles};
 use vcod_common::pmove::{self, PmEvent};
@@ -1237,7 +1238,7 @@ impl ClientSim {
         self.seat_angles = None;
         self.ps.seat = None;
         self.unseated = true;
-        self.viewlocked_ent = vcod_common::net::protocol::ENTITYNUM_NONE;
+        self.viewlocked_ent = ENTITYNUM_NONE;
         self.ps.ads_active = false;
         self.ps.weapon_pos_frac = 0.0;
         if let Some(o) = origin {
@@ -1364,11 +1365,32 @@ impl ClientSim {
         self.linked_unsnapped = true;
     }
 
-    /// `G_TryPushingEntity`'s or `G_MoverTeam`'s write of `ps.origin`, which
-    /// it links at unsnapped (docs/research/cod11-movers.md, section 12).
-    pub fn pushed_to(&mut self, origin: Vec3) {
-        self.ps.origin = origin;
-        self.linked_unsnapped = true;
+    /// The client in `slot` as `G_MoverPush` reads him.
+    pub fn rider(&self, slot: usize) -> Rider {
+        Rider {
+            slot,
+            origin: self.ps.origin,
+            linked_at: self.link_origin(),
+            mins: self.ps.mins(),
+            maxs: self.ps.maxs(),
+            contents: self.contents,
+            ground: self.ps.ground_entity_num(),
+            delta_yaw: self.delta_angles[1],
+            owner: self.seat.map(|seat| seat.vehicle),
+            pushable: self.linked() && self.link_to.is_none(),
+        }
+    }
+
+    /// `G_TryPushingEntity`'s and `G_MoverTeam`'s writes on a client that was `was`: `ps.origin`,
+    /// which they link at unsnapped, the ground and the view's yaw
+    /// (docs/research/cod11-movers.md, section 12).
+    pub fn take_push(&mut self, r: &Rider, was: &Rider) {
+        if r.linked_at != was.linked_at {
+            self.ps.origin = r.origin;
+            self.linked_unsnapped = true;
+        }
+        self.ps.on_ground &= r.ground != ENTITYNUM_NONE;
+        self.delta_angles[1] = r.delta_yaw;
     }
 
     /// `G_SetFixedLink`'s write of a seated UO rider's `ps.origin` and
@@ -2395,18 +2417,6 @@ impl ClientSim {
     /// aim right after a spawn.
     pub fn delta_angles(&self) -> [i32; 3] {
         self.delta_angles
-    }
-
-    /// A rotating pusher turns its riders' view with it: `G_TryPushingEntity`
-    /// adds the yaw it moved, in short units, to `delta_angles[1]`
-    /// (docs/research/cod11-movers.md, section 12).
-    pub fn turn_delta_yaw(&mut self, short: i32) {
-        self.set_delta_yaw(self.delta_angles[1] + short);
-    }
-
-    /// `delta_angles[1]` as a blocked push found it.
-    pub fn set_delta_yaw(&mut self, short: i32) {
-        self.delta_angles[1] = short & 0xffff;
     }
 
     /// `ps.viewangles`, degrees, wire convention (pitch positive down).

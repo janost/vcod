@@ -111,7 +111,6 @@ impl Server {
     /// (`crate::game::bodies`).
     fn refresh_newborn_bodies(&mut self) {
         let proto = self.game.proto;
-        let collision = self.game.world.as_ref().map(|w| &w.collision);
         let clients = &self.core.clients;
         if let Some(rt) = self.game.module.script.as_mut() {
             // Off the sim: the source is dead and has no entity. A dropped one
@@ -123,7 +122,6 @@ impl Server {
                     let c = clients.get(slot)?.as_ref().or(zombie)?;
                     Some(c.sim.as_ref()?.to_entity(proto, slot, c.last_processed_st))
                 },
-                collision,
                 proto,
             );
         }

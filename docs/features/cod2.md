@@ -84,8 +84,8 @@ rects placed by their screen alignment
   rate, retail's error decay, first-person bob and lean, mantles, and
   other players' bodies clipped a unit inside the server's box as the
   cgame does. A brush model is solid only while the snapshot names it,
-  where the frame draws it, and a moving one carries the player on it.
-  Item pickups are left out of the prediction
+  where it is at the snapshot's time, and a moving one carries the player
+  on it. Item pickups are left out of the prediction
   ([cod2-movement.md](../research/cod2-movement.md) 18, 20,
   [cod2-hud.md](../research/cod2-hud.md) 18.1).
 - `VCOD_NETSIM` simulates a bad link; F3 adds lerp and prediction lines.
@@ -257,6 +257,9 @@ captures (`moves_ab`, section 17):
   block keeping others off the ledge (9).
 - A prone body's pitch follows the ground; steep ground forces a crouch
   (10). Foliage rustles (12).
+- A brush model a script moves carries, shoves and stops at players as
+  retail's does, and takes along the ones linked to it (cod2-movement.md
+  23). No stock map moves one.
 - Players block each other; overlapping ones are pushed apart
   ([cod2-turrets.md](../research/cod2-turrets.md) 14.2).
 - Bodies animate off the anim script's legs and torso picks, the
@@ -339,6 +342,7 @@ stock content. Most need `COD2_DIR` and pass vacuously without it.
 | `trace_ab`, `examples/trace_probe.rs` | the clip map's traces against retail ([cod2-d3dbsp-format.md](../research/cod2-d3dbsp-format.md)) |
 | `cod2_combat_ab`, `cod2_hitpose_ab`, `cod2_antilag_ab`, `cod2_pickup_ab` | shots, hit poses, antilag and pickups ([cod2-combat.md](../research/cod2-combat.md) 9) |
 | `cod2_killcam_ab`, `cod2_turret_ab` | the killcam and mounted guns |
+| `cod2_movers_ab` | a script mover under, beside and over a player (cod2-movement.md 23) |
 | `cod2::wire_ab` | the server's wire against a retail session (cod2-protocol.md 15) |
 | `client_tools cod2_map_census` | every stock map through the server, a spectating client, a headless frame and a walk from each spawn |
 | `tools/cod2_soak.sh` | per map, six bots through dm, tdm, sd, ctf, hq with the client playing ([cod2-client-perf.md](../research/cod2-client-perf.md), "The soak") |
@@ -393,6 +397,10 @@ a GPU, and sound and voice chat have not been compared by ear.
 
 - Bots (above). Retail has none.
 - The browser asks `master.cod.pm` for its Internet list.
+- A rider on a lift does not jitter. Retail's client clips the lift where
+  the frame draws it and starts the player where the snapshot has him; vcod
+  takes both at the snapshot's time, as CoD1's client does
+  ([cod2-movement.md](../research/cod2-movement.md) 20.1).
 - `VCOD_NETSIM`, the F3 net and prediction lines, and the headless
   `--net-probe` and `--probe-demo` clients.
 - `vc_widescreen 1` (default): Hor+ past 4:3, as on CoD1. `cg_fov` is a

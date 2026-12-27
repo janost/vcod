@@ -1349,7 +1349,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 return;
             };
             let b = level.rt.host.bodies.body_mut(corpse).unwrap();
-            let origin = b.cod2.unwrap().origin.to_array().map(f32::to_bits);
+            let origin = b.moving.unwrap().origin.to_array().map(f32::to_bits);
             let angles = crate::game::corpse::field_vec(&b.state, p, EsField::APOS_TR_BASE);
             let (want, turned) = round.clone.unwrap();
             if origin != want.to_array().map(f32::to_bits) || !angles.abs_diff_eq(turned, 1e-4) {

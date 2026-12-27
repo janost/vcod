@@ -218,14 +218,15 @@ pub struct HudFrame<'a> {
     pub interrupted: bool,
 }
 
-/// `cg_drawCrosshair` and `cg_drawStatus`, read as the cgame's vmCvar
-/// integers (docs/research/cod11-hud-protocol.md, "Which views draw it").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `cg_drawCrosshair` and `cg_drawStatus`, read as the cgame's vmCvar integers, and
+/// `cg_hudAlpha` (docs/research/cod11-hud-protocol.md 9.1, 9.17).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawToggles {
     /// The weapon crosshair and the mounted gun's reticle.
     pub crosshair: bool,
     /// The `hud.menu` HUD (owner draws included) and the hudelems.
     pub status: bool,
+    pub alpha: f32,
 }
 
 impl Default for DrawToggles {
@@ -233,6 +234,7 @@ impl Default for DrawToggles {
         DrawToggles {
             crosshair: true,
             status: true,
+            alpha: 1.0,
         }
     }
 }
@@ -621,6 +623,7 @@ impl Hud {
                 .build(&self.fonts, rgb, now_ms, &v.left(), &mut out);
         }
         if board_down {
+            let v = v.faded(f.draw.alpha);
             self.center_print.build(&self.fonts, now_ms, &v, &mut out);
             self.game_messages
                 .build(&self.fonts, now_ms, &v.left(), &mut out);
@@ -1749,6 +1752,120 @@ pub(crate) mod tests {
         assert_eq!(key_lines(false, "0", PMF_FOLLOW), 0);
     }
 
+    /// cod11-hud-protocol.md 9.17.
+    #[test]
+    fn the_hud_alpha_dims_the_pieces_retail_dims() {
+        let p = &PROTOCOL_V1;
+        let mut ps = PlayerState::null(p);
+        for (name, v) in [
+            ("pm_flags", vcod_common::net::flags::PMF_OWN_VIEW),
+            ("weapon", 1),
+            ("weapons[0]", 0b10),
+            ("weaponslots[0]", 1 << 8),
+            ("serverCursorHint", 2),
+            ("serverCursorHintString", 255),
+        ] {
+            ps.fields[PlayerState::field_index(p, name).expect(name)] = v;
+        }
+        // Health 60 of 100.
+        (ps.arrays.stats[0], ps.arrays.stats[2]) = (60, 100);
+        ps.arrays.objectives[0] = vcod_common::net::msg::Objective {
+            state: 4,
+            icon: 1,
+            ent_num: 0x3ff,
+            ..Default::default()
+        };
+        let mut bar = HudElem::default();
+        for (f, v) in [
+            (msg_field::TYPE, 3),
+            (msg_field::SHADER, 2),
+            (msg_field::WIDTH, 10),
+            (msg_field::HEIGHT, 10),
+            (msg_field::COLOR, -1),
+        ] {
+            bar.set(f, v);
+        }
+        ps.arrays.hud_current.push(bar);
+        let mut cs = vec![String::new(); hudelem::CS_SHADERS_V1 + 3];
+        cs[hudelem::CS_SHADERS_V1 + 1] = "objective".into();
+        cs[hudelem::CS_SHADERS_V1 + 2] = "elem".into();
+        let gun = WeaponDef {
+            display_name: "rifle".into(),
+            hud_icon: Some("icon".into()),
+            mode_icon: Some("mode".into()),
+            reticle_side: Some("reticle".into()),
+            reticle_side_size: 8.0,
+            ..Default::default()
+        };
+        let weapons = [None, Some(gun)];
+        let (loc, clients) = (Localized::default(), BTreeMap::new());
+        let drawn = |alpha: f32, ps: Option<&PlayerState>, say: &dyn Fn(&mut Hud)| {
+            let null = PlayerState::null(p);
+            let f = HudFrame {
+                now: 1.0,
+                server_time: 1000,
+                ps,
+                configstrings: &cs,
+                weapons: &weapons,
+                draw: DrawToggles {
+                    alpha,
+                    ..Default::default()
+                },
+                ..frame(&null, None, &loc, &clients)
+            };
+            let mut hud = bare_hud();
+            say(&mut hud);
+            hud.build(&f)
+        };
+        // Each piece's texture and the share of its alpha that is left at 0.5.
+        let shares = |ps: Option<&PlayerState>, say: &dyn Fn(&mut Hud)| {
+            let (full, half) = (drawn(1.0, ps, say), drawn(0.5, ps, say));
+            assert_eq!(full.len(), half.len());
+            let left = |(a, b): (HudQuad, HudQuad)| {
+                assert!(a.rgba[3] > 0.0, "{}", a.texture);
+                (a.texture, b.rgba[3] / a.rgba[3])
+            };
+            full.into_iter()
+                .zip(half)
+                .map(left)
+                .collect::<Vec<(String, f32)>>()
+        };
+        let hud = shares(Some(&ps), &|_| {});
+        let kept = ["hudStanceFlash", "objective", "elem", "reticle"];
+        for name in kept {
+            assert!(hud.iter().any(|(t, _)| t == name), "no {name}");
+        }
+        for name in ["compassback", "health_bar", "ammocounter", "icon", "mode"] {
+            assert!(hud.iter().any(|(t, _)| t.contains(name)), "no {name}");
+        }
+        for (texture, left) in &hud {
+            let want = if kept.contains(&texture.as_str()) {
+                1.0
+            } else {
+                0.5
+            };
+            assert_eq!(*left, want, "{texture}");
+        }
+        for (what, say, want) in [
+            (
+                "a game message",
+                (&|h: &mut Hud| h.game_message("a", 0)) as &dyn Fn(&mut Hud),
+                0.5,
+            ),
+            ("a bold message", &|h| h.bold_messages.push("a", 0), 0.5),
+            (
+                "the centre print",
+                &|h| h.center_print.print("a", 400, 0),
+                0.5,
+            ),
+            ("the chat", &|h| h.chat.push("a", 0), 1.0),
+        ] {
+            let quads = shares(None, say);
+            assert!(!quads.is_empty(), "{what}");
+            assert!(quads.iter().all(|q| q.1 == want), "{what}: {quads:?}");
+        }
+    }
+
     #[test]
     fn draw_status_off_hides_the_menu_hud_and_hudelems() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1770,8 +1887,8 @@ pub(crate) mod tests {
             let f = HudFrame {
                 configstrings: &cs,
                 draw: DrawToggles {
-                    crosshair: true,
                     status,
+                    ..Default::default()
                 },
                 ..frame(&ps, None, &loc, &clients)
             };

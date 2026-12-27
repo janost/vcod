@@ -352,16 +352,19 @@ pub fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value
         for (axis, v) in at.into_iter().enumerate() {
             state.set_f32(p, EsField::POS_TR_BASE[axis], v);
         }
+        // UO's stands a unit up (0x48ca8).
+        if p.is_uo() {
+            state.set_f32(p, EsField::PosTrBase2, at[2] + 1.0);
+        }
     }
     let now = host.level_time_ms;
-    let world = host.world.clone();
-    let number = host.bodies.push(
-        state,
-        Some(slot),
-        now,
-        world.as_ref().map(|w| &w.collision),
-        p,
-    );
+    let c = &host.clients[slot];
+    let height = match c.vitals.dead {
+        true => crate::game::bodies::DEAD_HEIGHT,
+        false => c.height,
+    };
+    let number = host.bodies.push(state, Some(slot), now, height, p);
+    host.client_sim_ops.push((slot, SimOp::Cloned { number }));
     Ok(Value::Entity(host.ents.spawn_body(cx, number)))
 }
 

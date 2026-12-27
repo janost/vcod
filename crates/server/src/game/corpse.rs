@@ -11,7 +11,7 @@ use glam::{DVec3, Vec3};
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
 
-use super::bodies::{Body, Cod2Corpse};
+use super::bodies::{Body, BodyMove};
 
 /// The clone's `clipmask`: CoD2's `ent+0x184`, 1.7's +0x190 (0x80ad1ce).
 pub const CLIPMASK: u32 = 0x1_0001;
@@ -130,7 +130,7 @@ pub fn launch(
     put_vec(e, p, EsField::POS_TR_BASE, origin);
     put_vec(e, p, EsField::POS_TR_DELTA, capped);
     e.set(p, EsField::GroundEntityNum, 1023);
-    body.cod2 = Some(Cod2Corpse {
+    body.moving = Some(BodyMove {
         origin,
         maxs,
         anim: None,
@@ -154,7 +154,7 @@ pub fn step(
     root: Vec3,
     p: &Cod1Wire,
 ) -> Moved {
-    let Some(mut corpse) = body.cod2 else {
+    let Some(mut corpse) = body.moving else {
         return Moved::Kept;
     };
     let e = &mut body.state;
@@ -181,7 +181,7 @@ pub fn step(
     corpse.origin = sweep.end;
     if sweep.fraction < 1.0 {
         if world.no_drop(corpse.origin) {
-            body.cod2 = None;
+            body.moving = None;
             return Moved::Freed;
         }
         if let Goal::Fall(_) = goal {
@@ -219,7 +219,7 @@ pub fn step(
             e.set(p, EsField::PosTrTime, now_ms);
         }
     }
-    body.cod2 = Some(corpse);
+    body.moving = Some(corpse);
     Moved::Kept
 }
 

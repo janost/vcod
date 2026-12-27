@@ -70,6 +70,7 @@ pub fn stance(
     uo: &UoView,
     (prone, ducked): (bool, bool),
     flash: Option<f32>,
+    hud_alpha: f32,
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
@@ -86,12 +87,13 @@ pub fn stance(
         };
         format!("hud{kind}{stance}")
     };
-    out.push(v.quad(x, y, w, h, WHITE, &pick("Stance")));
+    let lit = v.faded(hud_alpha);
+    out.push(lit.quad(x, y, w, h, WHITE, &pick("Stance")));
     let f = uo.fatigue.min(1.0);
     if f > 0.0 {
         let d = h * (1.0 - f);
         let uvs = [[0.0, 1.0 - f], [1.0, 1.0 - f], [1.0, 1.0], [0.0, 1.0]];
-        out.push(v.quad_uv(x, y + d, w, h - d, uvs, WHITE, &pick("Fatigue")));
+        out.push(lit.quad_uv(x, y + d, w, h - d, uvs, WHITE, &pick("Fatigue")));
     }
     if let Some(alpha) = flash {
         // UO registers `cg_hudStanceFlash_r/g/b` and never reads them.
@@ -353,7 +355,7 @@ mod tests {
             fatigue: 0.25,
             ..UoView::default()
         };
-        stance(&uo, (false, true), Some(0.5), &v(), &mut out);
+        stance(&uo, (false, true), Some(0.5), 1.0, &v(), &mut out);
         let names: Vec<_> = out.iter().map(|q| q.texture.as_str()).collect();
         assert_eq!(
             names,
@@ -372,7 +374,7 @@ mod tests {
             fatigue: 0.0,
             ..UoView::default()
         };
-        stance(&uo, (false, true), None, &v(), &mut out);
+        stance(&uo, (false, true), None, 1.0, &v(), &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].texture, "hudStanceCrouch");
     }
