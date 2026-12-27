@@ -258,7 +258,8 @@ captures (`moves_ab`, section 17):
 - A prone body's pitch follows the ground; steep ground forces a crouch
   (10). Foliage rustles (12).
 - A brush model a script moves carries, shoves and stops at players as
-  retail's does (cod2-movement.md 23). No stock map moves one.
+  retail's does, and takes along the ones linked to it (cod2-movement.md
+  23). No stock map moves one.
 - Players block each other; overlapping ones are pushed apart
   ([cod2-turrets.md](../research/cod2-turrets.md) 14.2).
 - Bodies animate off the anim script's legs and torso picks, the

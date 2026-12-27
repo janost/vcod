@@ -83,9 +83,6 @@ fn a_mover_takes_its_players_along_as_retails_does() {
         level.run_frame(now);
         let ours = level.wire_playerstate(0, 0).unwrap();
         let name = phase(snap.time);
-        if name == "linked" {
-            break;
-        }
         if !seen.contains(&name) {
             seen.push(name);
         }

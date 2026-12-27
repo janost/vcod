@@ -14,6 +14,7 @@ use vcod_common::asset_source::Asset;
 use vcod_common::movetrace::CONTENTS_BODY;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::{MoveRules, ProneCone};
+use vcod_gsc::EntId;
 
 use crate::game::host::{ClientEvent, GameHost, SimOp, SpawnMode};
 use crate::game::scoreboard::RosterSlot;
@@ -233,6 +234,8 @@ pub struct Cod2Player {
     /// playing client, 0 otherwise, 0x4000000 for the frame after a
     /// `StuckInClient` push. Other players' moves clip a 0x2000000 body.
     pub contents: u32,
+    /// `linkTo`'s parent and the offset in its frame, while linked.
+    pub link_to: Option<(EntId, [f32; 3])>,
 }
 
 /// The events a player's body never carries (0x815486c; cod2-protocol.md 16):
@@ -299,6 +302,7 @@ impl Cod2Player {
             buttons: 0,
             latched_buttons: 0,
             contents: 0,
+            link_to: None,
         }
     }
 
@@ -1158,16 +1162,19 @@ impl Cod2Level {
         self.rt.check_vote(now_ms);
     }
 
-    /// `G_RunFrame`'s entity loop but the missiles and the corpses: each mover's push on
-    /// its turn.
+    /// `G_RunFrame`'s entity loop but the missiles and the corpses: each mover's push and each
+    /// linked client's `G_RunClient` on its turn.
     fn run_entities(&mut self, now_ms: i32) {
-        let mut pass = self.rt.begin_entity_pass(Vec::new());
+        let links = (self.players.iter().enumerate())
+            .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to?.0)))
+            .collect();
+        let mut pass = self.rt.begin_entity_pass(links);
         let world = self.world.clone();
         let collision = Some(&world.collision);
         while let Some(stop) = self.rt.run_entity_pass(&mut pass, collision, &[], now_ms) {
             match stop {
                 PassStop::Push(step) => self.push_mover(&step),
-                PassStop::Client(_) => unreachable!("no link was handed in"),
+                PassStop::Client(slot) => self.run_client_link(slot),
                 PassStop::Team(..) => unreachable!("CoD2 chains no team"),
                 PassStop::Blast(_) => unreachable!("CoD2's missiles are its own"),
             }
@@ -1204,6 +1211,31 @@ impl Cod2Level {
             }
             if r.origin != was.origin {
                 self.move_client(r.slot, r.origin);
+            }
+        }
+    }
+
+    /// `G_RunClient` (0x80f66c8) on a linked client: at his offset in the parent's frame.
+    fn run_client_link(&mut self, slot: usize) {
+        let Some(p) = self.players[slot].as_mut() else {
+            return;
+        };
+        let Some((parent, offset)) = p.link_to else {
+            return;
+        };
+        // A `delete()` lets its children go inside the call (`G_FreeEntity` 0x811ee50), ahead of the
+        // free ours waits with.
+        let deleted = (self.rt.host.ents.get(parent)).is_none_or(|e| e.unlinked);
+        match self.rt.linked_spot(parent, offset).filter(|_| !deleted) {
+            Some(at) => {
+                self.move_client(slot, at);
+                self.link_body(slot, at.to_array(), false);
+            }
+            None => {
+                p.link_to = None;
+                if p.ps.pm_type == pm_type::NORMAL_LINKED {
+                    p.ps.pm_type = pm_type::NORMAL;
+                }
             }
         }
     }
@@ -1274,8 +1306,7 @@ impl Cod2Level {
             });
     }
 
-    /// `linkTo` and `unlink` onto the playerstate: `pm_type` 1 while linked, back to 0. Stock
-    /// scripts link a player only to a trigger that stands still, so the body is not carried along.
+    /// `linkTo` and `unlink` onto the playerstate: `pm_type` 1 while linked, back to 0.
     fn apply_link_ops(&mut self) {
         use crate::game::host::LinkOp;
         for (slot, op) in std::mem::take(&mut self.rt.host.client_link_ops) {
@@ -1283,12 +1314,18 @@ impl Cod2Level {
                 continue;
             };
             match (op, p.ps.pm_type) {
-                (LinkOp::Link { .. }, pm_type::NORMAL) => {
+                (LinkOp::Link { parent, offset }, pm_type::NORMAL | pm_type::NORMAL_LINKED) => {
                     p.ps.pm_type = pm_type::NORMAL_LINKED;
                     p.ps.velocity = Vec3::ZERO;
+                    p.link_to = Some((parent, offset));
                 }
-                (LinkOp::Unlink, pm_type::NORMAL_LINKED) => p.ps.pm_type = pm_type::NORMAL,
-                _ => {}
+                (LinkOp::Link { .. }, _) => {}
+                (LinkOp::Unlink, pm) => {
+                    p.link_to = None;
+                    if pm == pm_type::NORMAL_LINKED {
+                        p.ps.pm_type = pm_type::NORMAL;
+                    }
+                }
             }
         }
     }

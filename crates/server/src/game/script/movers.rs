@@ -113,22 +113,26 @@ impl ScriptRuntime {
     }
 
     /// Where a link parent is this frame, `None` once freed. Retail runs the parent ahead of its
-    /// child (0x50939), so a mover parent is read at the level time, a frame ahead of the `.origin`
-    /// script reads (movers doc 13).
+    /// child (0x50939), so a mover parent's origin is read at the level time, a frame ahead of the
+    /// `.origin` script reads (movers doc 13); its angles stay `r.currentAngles`, which can sit a
+    /// quantization off `apos` (12.1).
     pub fn link_anchor(&mut self, id: EntId) -> Option<([f32; 3], [f32; 3])> {
         let origin = self.entity_origin_of(id)?;
         let host = &mut self.host;
         let angles = self
             .vm
             .with_cx(|cx| host.vec_field(cx, id, "angles").to_array());
-        let (pos, apos) = self
-            .host
-            .movers
-            .pose_at(id, self.host.level_time_ms)
-            .unwrap_or((None, None));
-        Some((
-            pos.map_or(origin, |v| v.to_array()),
-            apos.map_or(angles, |v| v.to_array()),
-        ))
+        let pose = self.host.movers.pose_at(id, self.host.level_time_ms);
+        let origin = pose.and_then(|p| p.0).map_or(origin, |v| v.to_array());
+        Some((origin, angles))
+    }
+
+    /// Where `G_SetFixedLink` puts a client linked at `offset` in `parent`'s frame, `None` once the
+    /// parent is freed (object model doc 23.2; CoD2's 0x811e1e2).
+    pub fn linked_spot(&mut self, parent: EntId, offset: [f32; 3]) -> Option<glam::Vec3> {
+        let (p, angles) = self.link_anchor(parent)?;
+        let [f, l, u] = vcod_common::x87::angles_to_axis(angles.into());
+        let [x, y, z] = offset;
+        Some(glam::Vec3::from(p) + f * x + l * y + u * z)
     }
 }

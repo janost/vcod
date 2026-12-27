@@ -1734,6 +1734,7 @@ one client who presses nothing and brush model `*10`, which the script moves:
 | Beside it, `moveY` into him | shoved from the frame the two touch, 2.4 a frame, and left there when it goes back; his `ps.groundEntityNum` stays the floor's |
 | By its cut corner | shoved 50 units into the move, where the capsule meets the side; his box meets it 7 sooner |
 | Under it, `moveZ` down | the slab stops on his head, `trTime` 50 later each frame, no damage; it goes on once he is away |
+| `linkTo` it | `pm_type` 1, `groundEntityNum` 1023, he keeps his place in its frame while it slides and turns, `delta_angles[1]` still |
 
 An mp40 the script spawned over the slab fell on it, took its number as its
 ground and rode it as he did. VERIFIED, the same run (the committed file
@@ -1743,3 +1744,16 @@ Who is listed, by contents: a playing client's 0x2000000 and an item's 0x100.
 A dying client (0x4000000), a dead or a spectating one (0, unlinked) and a
 corpse are not (cod2-combat.md 7.1). INFERRED. A client at a turret is listed
 as any other, and his next cmd puts him back behind the gun. INFERRED.
+
+`G_RunClient` (0x80f66c8) puts a client with a link record at his offset in
+the parent's frame each frame (`G_SetFixedLink` mode 2, 0x811e1e2), after the
+parent's own turn, sets `pm_type` 1, or 7 when dead, and links him there.
+Without a record it takes a `pm_type` of 1 or 7 one down. INFERRED.
+`ScrCmd_Delete` (0x8111ea2) calls `G_FreeEntity` (0x811ee50), which unlinks
+every child before it clears the slot, so the stock `sd` frees its planter by
+deleting the bombzone he is linked to. INFERRED, the calls; VERIFIED, the
+script.
+
+The parent's angles are its `r.currentAngles`, which a finished turn leaves a
+65536th off the trajectory (cod11-movers.md 12.1): read off the trajectory,
+the capture's link moves him 0.014 units. VERIFIED (vcod measurement).

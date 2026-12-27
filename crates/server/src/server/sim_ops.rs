@@ -431,11 +431,9 @@ pub(super) fn run_client_link(rt: &mut script::ScriptRuntime, slot: usize, sim: 
     let Some(link) = sim.link_to else {
         return;
     };
-    match rt.link_anchor(link.parent) {
-        Some((p, angles)) => {
-            let [f, l, u] = vcod_common::x87::angles_to_axis(angles.into());
-            let [x, y, z] = link.offset;
-            sim.ps.origin = glam::Vec3::from(p) + f * x + l * y + u * z;
+    match rt.linked_spot(link.parent, link.offset) {
+        Some(at) => {
+            sim.ps.origin = at;
             sim.ps.velocity = link.velocity.into();
             rt.set_client_origin(slot, sim.origin());
             link_client(rt, slot, sim);
