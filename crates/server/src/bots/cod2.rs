@@ -904,7 +904,7 @@ impl Cod2Bots {
             });
         let w = &level.world.collision;
         super::sight_enemy(&looker, foes, |to| {
-            w.shot_trace(my_eye, to.into()).fraction >= 1.0 && !self.smoked(my_eye, to.into(), now)
+            w.line_clear(my_eye, to.into()) && !self.smoked(my_eye, to.into(), now)
         })
     }
 
@@ -924,7 +924,7 @@ impl Cod2Bots {
         let w = &level.world.collision;
         let chest = super::chest(them.ps.origin.into(), them.ps.view_height_current);
         super::aim_point(chest, eye(&them.ps).into(), |to| {
-            w.shot_trace(my_eye, to.into()).fraction >= 1.0 && !self.smoked(my_eye, to.into(), now)
+            w.line_clear(my_eye, to.into()) && !self.smoked(my_eye, to.into(), now)
         })
         .is_some()
     }
@@ -946,7 +946,7 @@ impl Cod2Bots {
         };
         let (my_eye, to) = (eye(&me.ps), Vec3::from(point));
         let w = &level.world.collision;
-        w.shot_trace(my_eye, to).fraction >= 1.0 && !self.smoked(my_eye, to, self.own.last_tick)
+        w.line_clear(my_eye, to) && !self.smoked(my_eye, to, self.own.last_tick)
     }
 
     /// The `sd` round as `sd.gsc` holds it; `None` off `sd`. It fills the stand memo
@@ -1532,9 +1532,7 @@ fn live_frags(level: &Cod2Level, slot: usize, kept: &[super::LiveFrag]) -> Vec<s
             })
         });
     super::live_frags(frags, kept, |o| {
-        super::notices_frag(eye, p.ps.view_angles[1], o, |a, b| {
-            w.shot_trace(a, b).fraction >= 1.0
-        })
+        super::notices_frag(eye, p.ps.view_angles[1], o, |a, b| w.line_clear(a, b))
     })
 }
 
@@ -2212,7 +2210,7 @@ mod tests {
                         n + Vec3::new(c, s, 0.0) * 600.0,
                         vcod_cod2::pmove::MASK_PLAYERSOLID,
                     )?;
-                    let clear = w.shot_trace(n + eye, to + eye).fraction >= 1.0;
+                    let clear = w.line_clear(n + eye, to + eye);
                     (clear && (to.z - n.z).abs() < 16.0).then_some((n, to))
                 })
             })
