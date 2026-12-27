@@ -1263,6 +1263,7 @@ fn cycle_pick(h: &Held, from: u8, forward: bool, need_ammo: bool) -> Option<u8> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::console::shell::{Effect, Shell};
 
     /// Slot 1 holds 10, slot 3 holds 3, slot 4 holds 6; 11 is 10's alt mode, 20 a carried weapon in
     /// no slot. Everything is loaded.
@@ -1372,6 +1373,17 @@ mod tests {
     fn press(i: &mut PlayInput, a: Action) {
         i.key(a, true);
         i.key(a, false);
+    }
+
+    /// A key's edge through its bind, as `App::apply` runs the effects.
+    fn bound(i: &mut PlayInput, shell: &mut Shell, key: &str, down: bool) {
+        for e in shell.key_event(key, down) {
+            match e {
+                Effect::Button(a, down) => i.key(a, down),
+                Effect::Impulse(a) => press(i, a),
+                e => panic!("{key} ran {e:?}"),
+            }
+        }
     }
 
     /// cgame 0x300382f0, 0x30033ede.
@@ -1784,13 +1796,16 @@ mod tests {
     #[test]
     fn crouch_holds_up_down_until_space_stands() {
         let mut i = synced(10);
-        i.key(Action::Crouch, true);
-        i.key(Action::Crouch, false);
+        let mut shell = Shell::new();
+        for down in [true, false] {
+            bound(&mut i, &mut shell, "C", down);
+        }
         let c = i.build(100, &held(10));
         assert_ne!(c.wbuttons & msg::WBUTTON_CROUCH, 0);
         assert_eq!(c.up, -127);
-        i.key(Action::Jump, true);
-        i.key(Action::Jump, false);
+        for down in [true, false] {
+            bound(&mut i, &mut shell, "SPACE", down);
+        }
         let c = i.build(108, &held(10));
         assert_eq!(c.wbuttons & msg::WBUTTON_CROUCH, 0);
         assert_eq!(c.up, 0);
