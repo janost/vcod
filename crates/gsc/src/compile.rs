@@ -6,7 +6,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::Dialect;
 use crate::ast::{
     self, ArmLabel, BinOp, CallTarget, Cast, Expr, ExprKind, FuncDef, Pos, Stmt, StmtKind,
     SwitchArm, UnOp,
@@ -14,6 +13,8 @@ use crate::ast::{
 use crate::atom::{Atom, Interner};
 use crate::bytecode::{Function, Op};
 use crate::value::{FuncRef, Value};
+use crate::vm::fold;
+use crate::{Dialect, VmProfile};
 
 /// What the lexer, the parser or the compiler refuses, and where.
 #[derive(Debug)]
@@ -229,7 +230,11 @@ impl<'a> Compiler<'a> {
             self.emit_at(at, op);
             return Ok(());
         };
-        let v = crate::vm::fold(self.interner, op, a, b).map_err(|kind| CompileError {
+        let rules = match self.dialect {
+            Dialect::Cod4 => &VmProfile::COD4,
+            _ => &VmProfile::COD2,
+        };
+        let v = fold(self.interner, rules, op, a, b).map_err(|kind| CompileError {
             at,
             msg: kind.to_string(),
         })?;

@@ -239,7 +239,7 @@ Four retail facts shape every probe:
 
 **Number-to-string rendering: C's `%g`, VERIFIED.** Concatenated: `5` -> `5`, `-5` -> `-5`, `0.5` -> `0.5`, `2.0` -> `2`, `0.8` -> `0.8`, `1.0 / 3` -> `0.333333`. Six significant digits, trailing zeros dropped. `probe_concat.gsc:22`'s `1000000` is an int and never reaches the float formatter, so it says nothing about `%g`. VERIFIED (`probe_concat_exp`), the exponent form: `0.00001` -> `1e-05`, `-0.00002` -> `-2e-05`, `0.000012345678` -> `1.23457e-05`, `0.0001` -> `0.0001`, `999999.0` -> `999999`, `1000000.0` -> `1e+06`, `1234567.0` -> `1.23457e+06`, `1e28` -> `1e+28`. INFERRED from those eight, which match C's rule: the exponent form starts below 10^-4 or at 10^6, the exponent has a sign and at least two digits, the mantissa drops trailing zeros. `setExpFog` uses the same formatter: mp_chateau's `setExpFog(0.00001, ...)` reaches configstring 12 as `0 1 1e-05 0 0 0 0` (`cod11-gametypes-re-bel.md`). A vector renders with two decimals per component: `(1, 2, 3)` -> `(1.00, 2.00, 3.00)`. `"str" + undefined` is fatal: `pair has unmatching types 'string' and 'undefined'`.
 
-**Equality, VERIFIED.** `1 == 1.0` true; `"abc" == "abc"` true; `"ABC" == "abc"` false; `"5" == 5` true, but `"5.0" == 5`, `"05" == 5` and `"abc" == 0` false. Two numbers, unless both ints, are equal within 1e-6 (cod11-gsc-object-model.md 9.3.1). A number against a string is rendered with `%g` and compared as text. `undefined == 0` is fatal: `pair has unmatching types 'undefined' and 'int'`.
+**Equality, VERIFIED.** `1 == 1.0` true; `"abc" == "abc"` true; `"ABC" == "abc"` false; `"5" == 5` true, but `"5.0" == 5`, `"05" == 5` and `"abc" == 0` false. Two numbers, unless both ints, are equal within 1e-6 (cod11-gsc-object-model.md 9.3.1). A number against a string is rendered with `%g` and compared as text on the CoD1 games, and is an error on CoD2 and CoD4: every pair is in 9.1.4. `undefined == 0` is fatal: `pair has unmatching types 'undefined' and 'int'`.
 
 **Ordering: numbers only, VERIFIED.** `"a" < "b"` is fatal: `pair has unmatching types 'string' and 'string'`. No string collation. VERIFIED (the instructions): CoDMP.exe 1.1's `VM_Execute` arms for `<`, `>`, `<=` and `>=` (0x478b98..0x478cd8) cast the pair to one type through 0x476090 (an int beside a float becomes a float), then compare two ints (type 5) with `cmp` and `setl`/`setg`/`setle`/`setge` and two floats (type 4) with `fcomps`, so `16777217 > 16777216` is 1 where an `f32` compare reads 0. INFERRED: 1.1d's arms have the same shape (the CoD2 handler below does). vcod: `num_pair` in `crates/gsc/src/vm/interp.rs`, for the plain and the fused compares.
 
@@ -424,7 +424,7 @@ vcod logs the same block under its own first line, always with the source (`Vm::
 
 #### 9.1.2 What an op leaves on undefined, or on a receiver that is no object
 
-VERIFIED live: `client-probes/probe_undef_ops`, 116 cases in a thread each at `developer 0` and `developer 1` on the five Linux servers; every line is in `client-probes/undef-captures.txt`. `probe_undef_args` has 1.1d's, UO's and 1.5b's casts and builtins.
+VERIFIED live: `client-probes/probe_undef_ops`, cases 1 to 116 in a thread each at `developer 0` and `developer 1` on the five Linux servers; every line is in `client-probes/undef-captures.txt`. `probe_undef_args` has 1.1d's, UO's and 1.5b's casts and builtins.
 
 At `developer 1` each row below is fatal on 1.1d, UO, CoD2 and CoD4 but for the exceptions named here. At `developer 0` on those four:
 
@@ -477,6 +477,28 @@ VERIFIED live on the five Linux servers at `developer 1`: a gametype each, the e
 VERIFIED (CoD2 Mac, `EvalPrimitiveExpression` 0x92550, `EmitOrEvalExpression` 0x96016): a constant is a number, one with a `-` before it, `true`, `false`, a string, a localized string, `undefined`, an expression in brackets that comes to one, and a vector of three; a vector with a constant that is no number is `type string is not a float`. No script in the installed CoD2 and CoD4 paks, mods and zones holds a refused pair.
 
 vcod: `Compiler::emit_binary` (`crates/gsc/src/compile.rs`) under `Dialect::Cod2` and `Dialect::Cod4`. Not as retail: a vector's constant that is no number raises when the line runs, and `-"a"` compiles.
+
+#### 9.1.4 The pairs `==` and `!=` take
+
+`client-probes/probe_undef_ops`, cases 117 to 167, ran at `developer 0` and `developer 1` on the five Linux servers (`undef-captures.txt`), and what follows is read off them. Two values of one type compare, an int beside a float compares as 9.3.1 of cod11-gsc-object-model.md says, and `undefined == undefined` is 1. VERIFIED live. The rest, VERIFIED live:
+
+| Pair | 1.1d, UO, 1.5b | CoD2 | CoD4 |
+|---|---|---|---|
+| a string and a number | as text | error | error |
+| a string and a vector | as text, the vector as `+` renders it | error | error |
+| a vector and a number | error | error | the number stands for each component: `(1, 1, 1) == 1` is 1 |
+| two arrays | 1 for one array, 0 for two that hold the same | error, an array and itself too | as 1.1d |
+| an array and an entity | 0 | error | 0 |
+| two function pointers | error | compare | compare |
+| a localized string and a string or a number | error | error | error |
+| an entity, a struct or an array and a number or a string, anything and undefined | error | error | error |
+
+- VERIFIED live: an error is `pair has unmatching types 'string' and 'int'`, on CoD2 and CoD4 `pair '2' and '3' has unmatching types 'string' and 'int'`, and ends the server at `developer 1`. At `developer 0` both `==` and `!=` leave undefined and the thread goes on, so `if (getDvar("x") == 1)` and `if (getDvar("x") != 1)` both run their branch on CoD2 and CoD4, whatever the dvar holds.
+- VERIFIED live: 1.5b's `==` leaves 0 on such a pair and the server is gone after it, at either value; its `!=` leaves undefined, and is fatal at `developer 1`.
+- VERIFIED live: two vectors compare exactly: `(1, 2, 3) == (1, 2, 3.0000003)` is 0 on all five.
+- VERIFIED live: `waittillmatch` compares the same way. A pair that is an error wakes nothing at `developer 0`; on CoD2 and CoD4 `level notify("a", 1)` past a `waittillmatch("a", "1")` ends the server at `developer 1`.
+
+vcod: `VmProfile::eq_pairs` (`EqPairs`), read by `values_equal` (`crates/gsc/src/vm/interp.rs`). Not as retail: a `notify` raises no error for a `waittillmatch` it cannot compare, and `waittillmatch` compiles for CoD4 alone.
 
 ### 9.2 The map-cycle builtins, and the `sd` connect race
 
@@ -556,9 +578,7 @@ UO's stock `maps/mp/_birdbush.gsc` (pakuo01) adds `(int) self.script_noteworthy`
 ### 9.8 Still unestablished
 
 - `!"a"`: not put to a retail server. INFERRED from the bool cast above (0x080a3c30): `"a"` has no numeric prefix and is not `0`, so the cast raises, the same fatal as `!""`; `if ("a")` is fatal (`probe_truthy`). `not_of` (`crates/gsc/src/vm/interp.rs`) treats any unparseable string that way. Nothing on the bootstrap path reaches it: every `scr_allow_*` value is `"0"` or `"1"`.
-- `undefined == undefined`: not probed. INFERRED: retail's mixed-case message names a "pair has unmatching types", which two `undefined`s are not, so equal. vcod answers true (`values_equal`, `crates/gsc/src/vm/interp.rs`); every mixed pair with `undefined` errors, which is measured.
-- String comparison against a localized string (`&"KEY"`): no stock script does it. A message argument renders as `KEY\x15` (`crates/server/src/game/builtins/message.rs`), and so does a `setCvar` value: `_teams::scoreboard`'s `setcvar("g_TeamName_Allies", &"MPSCRIPT_AMERICAN")` reaches the retail gamestate as `MPSCRIPT_AMERICAN\x15` (VERIFIED, `crates/server/tests/fixtures/configstrings/mp_carentan-sd.txt`, slots 223 and 224). Plain concatenation is unmeasured.
-- Equality outside the measured pairs: `values_equal`'s catch-all is `a == b` on `Value`'s derived `PartialEq`, so a mixed pair (`vector == "a"`, `entity == "a"`) answers `false`, while two vectors, entities, arrays or function pointers compare by value and can answer true. INFERRED from retail's "pair has unmatching types" message: the mixed case is fatal there. Of same-type cases only entities are measured (`probe_stale_handle`: a handle equals its copies, dead or not, and nothing else).
+- A localized string (`&"KEY"`) as text: a message argument renders as `KEY\x15` (`crates/server/src/game/builtins/message.rs`), and so does a `setCvar` value: `_teams::scoreboard`'s `setcvar("g_TeamName_Allies", &"MPSCRIPT_AMERICAN")` reaches the retail gamestate as `MPSCRIPT_AMERICAN\x15` (VERIFIED, `crates/server/tests/fixtures/configstrings/mp_carentan-sd.txt`, slots 223 and 224). Plain concatenation is unmeasured.
 
 ## 10. Divergences kept as documentation, not code
 

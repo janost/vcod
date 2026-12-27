@@ -12,7 +12,7 @@ use crate::bytecode::{Function, Op};
 use crate::heap::ArrayKey;
 use crate::value::{FuncRef, Value, format_number};
 
-use super::profile::{INDEX_MAX, NumberEq, SwitchOther};
+use super::profile::{EqPairs, INDEX_MAX, NumberEq, SwitchOther, VmProfile};
 use super::sched::ThreadId;
 use super::{CodePos, ErrorKind, Host, QueuedSpawn, ScriptError, Target, Vm};
 
@@ -238,36 +238,43 @@ const EVENT_NOTIFY: ErrorKind =
 const EVENT_ENDON: ErrorKind =
     ErrorKind::BadType("first parameter of endof must evaluate to a string");
 
-/// A number beside a float compares within [`floats_equal`]'s tolerance, a number against a string
-/// as text, and `undefined` against anything else is an error
-/// (tests/fixtures/semantics/retail-captures.txt, `# probe_cmp*`, `# probe_eq_tol`).
+/// `a == b`: a number beside a float compares within [`floats_equal`]'s tolerance, and
+/// [`EqPairs`] names the pairs of two types that are no error.
 pub(crate) fn values_equal(
     interner: &Interner,
-    rule: NumberEq,
+    rules: &VmProfile,
     a: Value,
     b: Value,
 ) -> Result<bool, ErrorKind> {
+    use Value::{Array, Entity, Float, Function, Int, String, Struct, Vector};
     match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(x == y),
-        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => Ok(floats_equal(
-            rule,
+        (Int(x), Int(y)) => Ok(x == y),
+        (Int(_) | Float(_), Int(_) | Float(_)) => Ok(floats_equal(
+            rules.number_eq,
             to_f32(a).expect("a number"),
             to_f32(b).expect("a number"),
         )),
-        // `"5" == 5` holds, `"5.0" == 5` does not.
-        (Value::String(s), n @ (Value::Int(_) | Value::Float(_)))
-        | (n @ (Value::Int(_) | Value::Float(_)), Value::String(s)) => {
-            Ok(interner.resolve(s) == format_number(n, interner).expect("a number renders"))
-        }
         // Atoms, so this is case-sensitive: `"ABC" == "abc"` is false.
-        (Value::String(x), Value::String(y)) => Ok(x == y),
-        // Not measured; retail's message names a "pair has unmatching
-        // types", which two `undefined`s are not (§9 of the research doc).
-        (Value::Undefined, Value::Undefined) => Ok(true),
-        (Value::Undefined, _) | (_, Value::Undefined) => Err(unmatching(a, b)),
-        // Not measured (§9 of the research doc): retail's text `pair has unmatching types` suggests
-        // an error for a mixed pair.
-        _ => Ok(a == b),
+        (String(x), String(y)) => Ok(x == y),
+        (Function(_), Function(_)) if rules.eq_pairs == EqPairs::Text => Err(unmatching(a, b)),
+        (Array(_), _) | (_, Array(_)) if rules.eq_pairs == EqPairs::OneType => {
+            Err(unmatching(a, b))
+        }
+        (Entity(_) | Struct(_) | Array(_), Entity(_) | Struct(_) | Array(_)) => Ok(a == b),
+        // `"5" == 5` holds, `"5.0" == 5` does not.
+        (String(s), v @ (Int(_) | Float(_) | Vector(_)))
+        | (v @ (Int(_) | Float(_) | Vector(_)), String(s))
+            if rules.eq_pairs == EqPairs::Text =>
+        {
+            Ok(format_number(v, interner).is_some_and(|text| interner.resolve(s) == text))
+        }
+        (Vector(v), n @ (Int(_) | Float(_))) | (n @ (Int(_) | Float(_)), Vector(v))
+            if rules.eq_pairs == EqPairs::Spread =>
+        {
+            Ok(to_f32(n).is_some_and(|n| v == [n; 3]))
+        }
+        _ if std::mem::discriminant(&a) == std::mem::discriminant(&b) => Ok(a == b),
+        _ => Err(unmatching(a, b)),
     }
 }
 
@@ -480,15 +487,12 @@ fn int_op(a: Value, b: Value, f: impl Fn(i32, i32) -> i32) -> Result<Value, Erro
 /// (cod11-gsc-language.md 9.1.3); `op` is one they fold.
 pub(crate) fn fold(
     interner: &mut Interner,
+    rules: &VmProfile,
     op: Op,
     a: Value,
     b: Value,
 ) -> Result<Value, ErrorKind> {
-    let rule = super::VmProfile::COD2.number_eq;
     match op {
-        Op::Eq | Op::Ne if a.type_name() != b.type_name() && num_pair(a, b).is_none() => {
-            Err(unmatching(a, b))
-        }
         Op::Add => eval_add(interner, usize::MAX, a, b),
         Op::Sub => eval_sub(a, b),
         Op::MulNumber => eval_mul_number(a, b),
@@ -501,8 +505,8 @@ pub(crate) fn fold(
         Op::BitXor => int_op(a, b, |x, y| x ^ y),
         Op::Shl => int_op(a, b, |x, y| x.wrapping_shl(y as u32)),
         Op::Shr => int_op(a, b, |x, y| x.wrapping_shr(y as u32)),
-        Op::Eq => values_equal(interner, rule, a, b).map(|eq| Value::Int(eq as i32)),
-        Op::Ne => values_equal(interner, rule, a, b).map(|eq| Value::Int(!eq as i32)),
+        Op::Eq => values_equal(interner, rules, a, b).map(|eq| Value::Int(eq as i32)),
+        Op::Ne => values_equal(interner, rules, a, b).map(|eq| Value::Int(!eq as i32)),
         Op::Lt => numeric_cmp!(a, b, <),
         Op::Gt => numeric_cmp!(a, b, >),
         Op::Le => numeric_cmp!(a, b, <=),
@@ -1472,13 +1476,13 @@ impl Vm {
                 Op::Eq => {
                     let b = pop!();
                     let a = pop!();
-                    let eq = tri!(values_equal(&self.interner, self.rules.number_eq, a, b));
+                    let eq = tri!(values_equal(&self.interner, &self.rules, a, b));
                     push!(Value::Int(eq as i32));
                 }
                 Op::Ne => {
                     let b = pop!();
                     let a = pop!();
-                    let eq = tri!(values_equal(&self.interner, self.rules.number_eq, a, b));
+                    let eq = tri!(values_equal(&self.interner, &self.rules, a, b));
                     let ne = !eq && (self.rules.nan_ne || !nan_difference(a, b));
                     push!(Value::Int(ne as i32));
                 }

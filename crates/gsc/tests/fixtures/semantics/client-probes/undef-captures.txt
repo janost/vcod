@@ -2,7 +2,8 @@
 # mp_pavlov, UO 1.51b on mp_cassino, cod2_lnxded 1.3 on mp_toujane, cod4_lnxded 1.7 on mp_crash.
 # `error:` ended the server. `the server is gone` is a crash or a hang without a message, and
 # `the thread is gone` logged nothing more. The other games' sections hold the cases that differ
-# from 1.1's at the same `developer`.
+# from 1.1's at the same `developer`. CoD4 ran the probe with `getDvarInt` for
+# `getCvarInt`.
 
 ## 1.1 developer 0
 1: goes on
@@ -121,6 +122,57 @@
 114: value 0, goes on
 115: value undefined, goes on
 116: value undefined, goes on
+117: value 1, goes on
+118: value 0, goes on
+119: value 1, goes on
+120: value 0, goes on
+121: value 1, goes on
+122: value 0, goes on
+123: value 1, goes on
+124: value 1, goes on
+125: value 1, goes on
+126: value undefined, goes on
+127: value undefined, goes on
+128: value undefined, goes on
+129: value undefined, goes on
+130: value undefined, goes on
+131: value undefined, goes on
+132: value undefined, goes on
+133: value undefined, goes on
+134: value undefined, goes on
+135: value undefined, goes on
+136: value 1, goes on
+137: value 0, goes on
+138: value 1, goes on
+139: value undefined, goes on
+140: value 1, goes on
+141: value 1, goes on
+142: value 1, goes on
+143: value 0, goes on
+144: value 1, goes on
+145: value undefined, goes on
+146: value undefined, goes on
+147: value undefined, goes on
+148: value undefined, goes on
+149: value 1, goes on
+150: value 0, goes on
+151: value 0, goes on
+152: value undefined, goes on
+153: value else, goes on
+154: value else, goes on
+155: goes on, value matched
+156: goes on, value matched
+157: goes on, value matched
+158: value undefined, goes on
+159: value undefined, goes on
+160: value undefined, goes on
+161: value 0, goes on
+162: value 1, goes on
+163: value 1, goes on
+164: goes on
+165: value 1, goes on
+166: value 0, goes on
+167: value 0, goes on
 
 ## UO developer 0
 19: value undefined, value 2, goes on
@@ -142,6 +194,27 @@
 97: value 1, goes on
 98: value 1, goes on
 112: value undefined, goes on
+117: value undefined, goes on
+118: value undefined, goes on
+119: value undefined, goes on
+120: value undefined, goes on
+121: value undefined, goes on
+122: value undefined, goes on
+123: value undefined, goes on
+137: value undefined, goes on
+138: value undefined, goes on
+142: value undefined, goes on
+143: value undefined, goes on
+144: value undefined, goes on
+147: value 1, goes on
+153: value then, goes on
+154: value then, goes on
+155: goes on
+156: goes on
+163: value undefined, goes on
+165: value undefined, goes on
+166: value undefined, goes on
+167: value undefined, goes on
 
 ## CoD4 developer 0
 9: ran on somebody, value 7, goes on
@@ -163,6 +236,26 @@
 112: value undefined, goes on
 115: value (0, 0, 0), goes on
 116: value (0, 0, 0), goes on
+117: value undefined, goes on
+118: value undefined, goes on
+119: value undefined, goes on
+120: value undefined, goes on
+121: value undefined, goes on
+122: value undefined, goes on
+123: value undefined, goes on
+137: value undefined, goes on
+138: value undefined, goes on
+139: value 0, goes on
+147: value 1, goes on
+153: value then, goes on
+154: value then, goes on
+155: goes on
+156: goes on
+158: value 1, goes on
+159: value 1, goes on
+160: value 0, goes on
+165: value undefined, goes on
+166: value undefined, goes on
 
 ## 1.5 developer 0
 1: the server is gone
@@ -215,6 +308,18 @@
 101: the server is gone
 102: value 1.5, goes on
 103: value 1.5, goes on
+126: the server is gone
+128: the server is gone
+130: the server is gone
+131: the server is gone
+132: the server is gone
+134: the server is gone
+139: the server is gone
+145: the server is gone
+147: the server is gone
+148: the server is gone
+158: the server is gone
+159: the server is gone
 
 ## 1.1 developer 1
 1: error: undefined is not an object
@@ -333,6 +438,57 @@
 114: error: divide by 0
 115: error: pair has unmatching types 'vector' and 'int'
 116: error: pair has unmatching types 'vector' and 'vector'
+117: value 1, goes on
+118: value 0, goes on
+119: value 1, goes on
+120: value 0, goes on
+121: value 1, goes on
+122: value 0, goes on
+123: value 1, goes on
+124: value 1, goes on
+125: value 1, goes on
+126: error: pair has unmatching types 'string' and 'undefined'
+127: error: pair has unmatching types 'string' and 'undefined'
+128: error: pair has unmatching types 'object' and 'int'
+129: error: pair has unmatching types 'object' and 'int'
+130: error: pair has unmatching types 'object' and 'string'
+131: error: pair has unmatching types 'object' and 'undefined'
+132: error: pair has unmatching types 'localized string' and 'int'
+133: error: pair has unmatching types 'localized string' and 'int'
+134: error: pair has unmatching types 'localized string' and 'string'
+135: error: pair has unmatching types 'localized string' and 'string'
+136: value 1, goes on
+137: value 0, goes on
+138: value 1, goes on
+139: error: pair has unmatching types 'vector' and 'int'
+140: value 1, goes on
+141: value 1, goes on
+142: value 1, goes on
+143: value 0, goes on
+144: value 1, goes on
+145: error: pair has unmatching types 'object' and 'int'
+146: error: pair has unmatching types 'object' and 'string'
+147: error: pair has unmatching types 'function' and 'function'
+148: error: pair has unmatching types 'function' and 'int'
+149: value 1, goes on
+150: value 0, goes on
+151: value 0, goes on
+152: error: pair has unmatching types 'object' and 'int'
+153: value else, goes on
+154: value else, goes on
+155: goes on, value matched
+156: goes on, value matched
+157: goes on, value matched
+158: error: pair has unmatching types 'vector' and 'int'
+159: error: pair has unmatching types 'float' and 'vector'
+160: error: pair has unmatching types 'vector' and 'int'
+161: value 0, goes on
+162: value 1, goes on
+163: value 1, goes on
+164: goes on
+165: value 1, goes on
+166: value 0, goes on
+167: value 0, goes on
 
 ## UO developer 1
 19: error: ++ must be applied to an int (applied to undefined)
@@ -384,6 +540,45 @@
 106: error: pair '2' and '2' has unmatching types 'string' and 'int'
 115: error: pair '(1, 2, 3)' and '0' has unmatching types 'vector' and 'int'
 116: error: pair '(1, 2, 3)' and '(1, 0, 2)' has unmatching types 'vector' and 'vector'
+117: error: pair '2' and '2' has unmatching types 'string' and 'int'
+118: error: pair '2' and '2' has unmatching types 'string' and 'int'
+119: error: pair '2' and '2' has unmatching types 'int' and 'string'
+120: error: pair '2' and '3' has unmatching types 'string' and 'int'
+121: error: pair '2' and '3' has unmatching types 'string' and 'int'
+122: error: pair '2' and '1.5' has unmatching types 'string' and 'float'
+123: error: pair '1.5' and '2' has unmatching types 'float' and 'string'
+126: error: pair '2' and 'undefined' has unmatching types 'string' and 'undefined'
+127: error: pair '2' and 'undefined' has unmatching types 'string' and 'undefined'
+128: error: pair 'entity' and '1' has unmatching types 'object' and 'int'
+129: error: pair 'entity' and '1' has unmatching types 'object' and 'int'
+130: error: pair 'entity' and '2' has unmatching types 'object' and 'string'
+131: error: pair 'entity' and 'undefined' has unmatching types 'object' and 'undefined'
+132: error: pair 'PROBE_A' and '1' has unmatching types 'localized string' and 'int'
+133: error: pair 'PROBE_A' and '1' has unmatching types 'localized string' and 'int'
+134: error: pair 'PROBE_A' and 'PROBE_A' has unmatching types 'localized string' and 'string'
+135: error: pair 'PROBE_A' and 'PROBE_A' has unmatching types 'localized string' and 'string'
+137: error: pair '(1, 2, 3)' and 'abc' has unmatching types 'vector' and 'string'
+138: error: pair '(1, 2, 3)' and 'abc' has unmatching types 'vector' and 'string'
+139: error: pair '(1, 2, 3)' and '1' has unmatching types 'vector' and 'int'
+142: error: pair 'array' and 'array' has unmatching types 'object' and 'object'
+143: error: pair 'array' and 'array' has unmatching types 'object' and 'object'
+144: error: pair 'array' and 'array' has unmatching types 'object' and 'object'
+145: error: pair 'array' and '1' has unmatching types 'object' and 'int'
+146: error: pair 'array' and 'abc' has unmatching types 'object' and 'string'
+147: value 1, goes on
+148: error: pair 'function' and '1' has unmatching types 'function' and 'int'
+152: error: pair 'struct' and '1' has unmatching types 'object' and 'int'
+153: error: pair '2' and '3' has unmatching types 'string' and 'int'
+154: error: pair '2' and '2' has unmatching types 'string' and 'int'
+155: error: pair '1' and '1' has unmatching types 'string' and 'int'
+156: error: pair '1' and '1' has unmatching types 'int' and 'string'
+158: error: pair '(1, 1, 1)' and '1' has unmatching types 'vector' and 'int'
+159: error: pair '1' and '(1, 1, 1)' has unmatching types 'float' and 'vector'
+160: error: pair '(1, 1, 1)' and '1' has unmatching types 'vector' and 'int'
+163: error: pair 'array' and 'array' has unmatching types 'object' and 'object'
+165: error: pair '(1, 2, 3)' and '(1, 2, 3)' has unmatching types 'vector' and 'string'
+166: error: pair '(1, 2, 3)' and '(1, 2, 3)' has unmatching types 'vector' and 'string'
+167: error: pair 'array' and 'entity' has unmatching types 'object' and 'object'
 
 ## CoD4 developer 1
 19: error: ++ must be applied to an int (applied to undefined)
@@ -434,6 +629,40 @@
 106: error: pair '2' and '2' has unmatching types 'string' and 'int'
 115: error: divide by 0
 116: error: divide by 0
+117: error: pair '2' and '2' has unmatching types 'string' and 'int'
+118: error: pair '2' and '2' has unmatching types 'string' and 'int'
+119: error: pair '2' and '2' has unmatching types 'int' and 'string'
+120: error: pair '2' and '3' has unmatching types 'string' and 'int'
+121: error: pair '2' and '3' has unmatching types 'string' and 'int'
+122: error: pair '2' and '1.5' has unmatching types 'string' and 'float'
+123: error: pair '1.5' and '2' has unmatching types 'float' and 'string'
+126: error: pair '2' and 'undefined' has unmatching types 'string' and 'undefined'
+127: error: pair '2' and 'undefined' has unmatching types 'string' and 'undefined'
+128: error: pair 'entity' and '1' has unmatching types 'object' and 'int'
+129: error: pair 'entity' and '1' has unmatching types 'object' and 'int'
+130: error: pair 'entity' and '2' has unmatching types 'object' and 'string'
+131: error: pair 'entity' and 'undefined' has unmatching types 'object' and 'undefined'
+132: error: pair 'PROBE_A' and '1' has unmatching types 'localized string' and 'int'
+133: error: pair 'PROBE_A' and '1' has unmatching types 'localized string' and 'int'
+134: error: pair 'PROBE_A' and 'PROBE_A' has unmatching types 'localized string' and 'string'
+135: error: pair 'PROBE_A' and 'PROBE_A' has unmatching types 'localized string' and 'string'
+137: error: pair '(1, 2, 3)' and 'abc' has unmatching types 'vector' and 'string'
+138: error: pair '(1, 2, 3)' and 'abc' has unmatching types 'vector' and 'string'
+139: value 0, goes on
+145: error: pair 'array' and '1' has unmatching types 'object' and 'int'
+146: error: pair 'array' and 'abc' has unmatching types 'object' and 'string'
+147: value 1, goes on
+148: error: pair 'function' and '1' has unmatching types 'function' and 'int'
+152: error: pair 'struct' and '1' has unmatching types 'object' and 'int'
+153: error: pair '2' and '3' has unmatching types 'string' and 'int'
+154: error: pair '2' and '2' has unmatching types 'string' and 'int'
+155: error: pair '1' and '1' has unmatching types 'string' and 'int'
+156: error: pair '1' and '1' has unmatching types 'int' and 'string'
+158: value 1, goes on
+159: value 1, goes on
+160: value 0, goes on
+165: error: pair '(1, 2, 3)' and '(1, 2, 3)' has unmatching types 'vector' and 'string'
+166: error: pair '(1, 2, 3)' and '(1, 2, 3)' has unmatching types 'vector' and 'string'
 
 ## 1.5 developer 1
 1: error: undefined is not a function pointer
@@ -514,3 +743,15 @@
 101: the server is gone
 102: value 1.5, goes on
 103: value 1.5, goes on
+126: the server is gone
+128: the server is gone
+130: the server is gone
+131: the server is gone
+132: the server is gone
+134: the server is gone
+139: the server is gone
+145: the server is gone
+147: the server is gone
+148: the server is gone
+158: the server is gone
+159: the server is gone

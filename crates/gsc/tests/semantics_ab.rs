@@ -639,10 +639,14 @@ fn an_op_on_undefined_leaves_what_retail_leaves() {
         for developer in ["0", "1"] {
             let mut cases = sections[format!("1.1 developer {developer}").as_str()].clone();
             cases.extend(&sections[format!("{game} developer {developer}").as_str()]);
-            assert_eq!(cases.len(), 116);
+            assert_eq!(cases.len(), 167);
             for (n, want) in cases {
                 // Known: an element a failed `++` makes or not, an array as `self`, 1.5b's `while`.
                 if matches!((game, n), (_, 19) | ("CoD2" | "CoD4", 9 | 10) | ("1.5", 28)) {
+                    continue;
+                }
+                // `waittillmatch` compiles for CoD4 alone, and its `notify` raises no error.
+                if matches!(n, 155..=157 | 164) && (game, developer) != ("CoD4", "0") {
                     continue;
                 }
                 let name = "client-probes/probe_undef_ops";

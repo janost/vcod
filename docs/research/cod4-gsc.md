@@ -3228,6 +3228,8 @@ Kept out, with no take and no stock data reaching them:
   switch on float` (VERIFIED live, `probe_nan` and `probe_switch` as a
   scratch `war.gsc`, 2026-11-27). Addresses and vcod's rules:
   cod11-gsc-object-model.md 9.3.1.
+- `==` on two types is an error but for a number beside a vector
+  (cod11-gsc-language.md 9.1.4).
 
 ## 5. Configstrings
 

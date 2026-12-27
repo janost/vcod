@@ -295,7 +295,7 @@ impl Vm {
         let mut keep = Vec::new();
         let mut order: Vec<usize> = Vec::new();
         let interner = &self.interner;
-        let number_eq = self.rules.number_eq;
+        let rules = &self.rules;
         for id in cands {
             let Some(i) = thread_index_in(&self.threads, id) else {
                 continue;
@@ -314,7 +314,7 @@ impl Vm {
             }
             if matches.iter().enumerate().all(|(k, m)| {
                 args.get(k).is_some_and(|a| {
-                    super::interp::values_equal(interner, number_eq, *m, *a).unwrap_or(false)
+                    super::interp::values_equal(interner, rules, *m, *a).unwrap_or(false)
                 })
             }) {
                 order.push(i);
