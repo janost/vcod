@@ -1456,7 +1456,7 @@ The mantle is predicted once `Cod2Session` hands the predictor the anims
 (`mantle::anims`, when the map's collision is built), the weapon with its
 events once it hands the level's weapon table (cod2-hud.md 18.1), and
 other bodies as section 20 clips them, all on the server's movement dvars
-(section 13). Not predicted: brush models and item pickups.
+(section 13). Not predicted: item pickups.
 
 ## 19. The breath hold
 
@@ -1532,7 +1532,12 @@ the scope's idle sway, which vcod's CoD2 view draws
 
 - An entity whose `nextState.solid` is 0xffffff (a brush model) is skipped
   when its `eFlags & 1` is set or `CM_ContentsOfModel` of its `index` is
-  0. VERIFIED, the tests.
+  0. VERIFIED, the tests. `index` 0 reads 0: `CM_LoadMapFromBsp` (Mac
+  0x78638) fills a `cmodel_t`'s two contents words (+0x20, +0x24) from
+  submodel 1 on (0x7904e..0x79069) and `Hunk_AllocInternal` (Mac 0x38358)
+  clears the array. VERIFIED, the loop and the `memset`. So the client never
+  clips a brush entity that names the world's model, where 1.1's clips a copy
+  of the world (cod11-movers.md 20).
 - Of the rest, `eType` 3 (an item) goes to the trigger list and any other
   with a non-zero `solid` to the solid list. VERIFIED.
 
@@ -1544,7 +1549,10 @@ the scope's idle sway, which vcod's CoD2 view draws
   playerstate's `clientNum`. VERIFIED, the compare; INFERRED that the
   argument is `clientNum`, as Q3's.
 - A brush model is traced at its lerped origin and angles (centity
-  +0x1ec, +0x1f8). VERIFIED.
+  +0x1ec, +0x1f8). VERIFIED. `CG_CalcEntityLerpPositions` (Mac 0x163c40)
+  writes them for a script mover off its trajectories at `cg.time`
+  (0x163c75, 0x163c94). VERIFIED. 1.1's cgame clips it at the snapshot's
+  time instead (cod11-movers.md 14).
 - Any other entity clips with contents 0x2000000 when its `eType` is 1 (a
   player) and 1 otherwise, against the trace's mask. VERIFIED.
 - Its box is unpacked from `solid` as `x = solid & 0xff`, `zd = (solid >>
@@ -1579,8 +1587,42 @@ each entity (`CG_CalcEntityLerpPositions` runs before
 `CG_PredictPlayerState` in `CG_DrawActiveFrame`, Mac 0x1d4a50; VERIFIED,
 the call order). It passes over the own `clientNum` and unpacks `solid`
 through `body_of_solid`; the predictor clips them as movetrace bodies
-beside the world. Brush models are left out: the client's collision world
-does not move its submodels.
+beside the world. `place_brush_models` links the submodels the frame's
+`snap` names, each at `Frame::entity_place`, and unlinks every other one,
+before each prediction and each demo frame, so the crosshair's trace meets
+the same ones.
+
+### 20.1 Riding a mover
+
+`CG_PredictPlayerState` carries the body with `CG_AdjustPositionForMover`
+(Mac 0x163b00) from the snapshot's time (`cg` +0x25bb8): before the cmd that
+follows last frame's `commandTime`, up to last frame's `cg.time` (+0x25bb4)
+for the origin it compares, with the mover's yaw step added to
+`delta_angles[1]` (call at 0x1de1c9); after the last cmd, up to `cg.time`
+(+0x25bb0) for the origin it draws (0x1de125). Only an entity numbered 1 to
+1021 of `eType` 6 carries. VERIFIED, the calls and the tests. vcod:
+`Frame::ride`.
+
+The snapshot's body stands where its mover is at the snapshot's time, while
+20 clips that mover where it is at `cg.time`, up to one snapshot interval
+earlier. So the replay starts above a rising lift and inside a sinking one,
+and each frame corrects the last. VERIFIED (vcod measurement), a synthetic
+slab under a player who presses nothing, 100 frames of 8 ms, 50 ms
+snapshots, the snapshot's `commandTime` 60 ms behind it:
+
+| Slab | Clipped at | Drawn height off it | Frames airborne | Corrections past 0.1 |
+|---|---|---|---|---|
+| up 24 units/s | `cg.time` | -1.07..0 | 48 | 61 |
+| down 24 units/s | `cg.time` | 0..0.55 | 8 | 94 |
+| up 100 units/s | `cg.time` | -4.65..0 | 80 | 39 |
+| down 100 units/s | `cg.time` | 0..3.11 | 80 | 40 |
+| all four | the snapshot's time | 0 | 0 | 0 |
+
+That retail's client jitters alike on a lift is INFERRED, from the same
+rule. A slab that slides and turns level carries its rider to 0.01 units.
+VERIFIED (`a_mover_carries_its_rider`).
+
+### 20.2 Measured against another player
 
 Measured live on loopback with
 `crates/cod2/tests/fixtures/moves/probe_pair.gsc` (`probe_moves.gsc` with

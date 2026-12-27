@@ -35,6 +35,9 @@ pub const PMF_FIRST_PERSON: i32 = 0xc0_0000;
 pub const PMF_SPECTATOR_SEEN: i32 = 0x1000000;
 
 /// `eFlags` (entity and playerstate, 24 bits).
+/// On a brush model's entity: the client clips nothing against it
+/// (`CG_BuildSolidList`, cod2-movement.md 20). Brush triggers carry it.
+pub const EF_NONSOLID_BMODEL: i32 = 0x1;
 /// Flipped on a teleport, a spawn and a reused body queue slot; the client
 /// lerps nothing across a flip (cod2-protocol.md 12.3).
 pub const EF_TELEPORT_BIT: i32 = 0x2;

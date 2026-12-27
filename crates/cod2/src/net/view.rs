@@ -565,17 +565,25 @@ impl Frame<'_> {
             );
         }
         let mut origin = cur.pos.evaluate_f32(self.time_ms);
-        let ground = cur.ground_entity;
-        if (1..=1021).contains(&ground)
-            && let Some(mover) = self
-                .snap
-                .entity(ground as u32)
-                .filter(|m| m.etype == ET_SCRIPTMOVER)
-        {
-            let mover = self.current(mover).pos;
-            origin += mover.evaluate_f32(self.time_ms) - mover.evaluate_f32(self.older_ms().raw());
-        }
+        origin += self
+            .ride(cur.ground_entity, self.older_ms().raw(), self.time_ms)
+            .0;
         (origin, cur.apos.evaluate_f32(self.time_ms))
+    }
+
+    /// `CG_AdjustPositionForMover` (Mac 0x163b00): how far the entity numbered `ground` moves and
+    /// turns between two times, nothing when it is no script mover.
+    pub fn ride(&self, ground: i32, from: i32, to: i32) -> (Vec3, Vec3) {
+        let mover = u32::try_from(ground)
+            .ok()
+            .filter(|n| (1..=1021).contains(n))
+            .and_then(|n| self.snap.entity(n))
+            .filter(|m| m.etype == ET_SCRIPTMOVER);
+        let Some(mover) = mover.map(|m| self.current(m)) else {
+            return (Vec3::ZERO, Vec3::ZERO);
+        };
+        let step = |t: &Trajectory2| t.evaluate_f32(to) - t.evaluate_f32(from);
+        (step(&mover.pos), step(&mover.apos))
     }
 
     pub fn entity_origin(&self, e: &EntityView) -> Vec3 {

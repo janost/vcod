@@ -173,6 +173,7 @@ impl Cod2Session {
     /// 0x1ddafa).
     pub(super) fn demo_fly(&mut self, cam: &mut FlyCamera) {
         self.demo_frame();
+        self.place_brush_models();
         if let Some(f) = self.frame() {
             cam.pos = self.snapshot_eye(&f);
             let [pitch, yaw, _] = f.snap.ps.viewangles;

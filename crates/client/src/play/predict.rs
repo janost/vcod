@@ -32,7 +32,7 @@ use vcod_common::net::flags::SOLID_BMODEL;
 
 /// `ANGLE2SHORT` as `CG_PredictPlayerState` computes it: times 182.04445 (cgame 0x30069380) on the
 /// x87 stack, truncated by `_ftol`.
-fn angle_to_short(deg: f32) -> i32 {
+pub(super) fn angle_to_short(deg: f32) -> i32 {
     (f64::from(deg) * f64::from(65536.0f32 / 360.0)) as i32 & 0xffff
 }
 
