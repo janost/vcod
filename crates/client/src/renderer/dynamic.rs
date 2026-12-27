@@ -1120,7 +1120,21 @@ pub(super) struct DynModel {
     pub(super) skins: Vec<Rc<EntSkin>>,
     /// Some surface takes the light grid; an unlit model skips the pick.
     pub(super) lit: bool,
+    /// No stage's shader moves its vertices: the posed box bounds them.
+    pub(super) rigid: bool,
     pub(super) tris: usize,
+}
+
+impl DynModel {
+    fn new(vm: VmModel, skins: Vec<Rc<EntSkin>>) -> DynModel {
+        DynModel {
+            lit: skins.iter().any(|s| s.lit),
+            rigid: skins.iter().all(|s| s.stages.iter().all(|st| st.rigid)),
+            tris: vm.surfaces.iter().map(|s| s.index_count as usize / 3).sum(),
+            vm,
+            skins,
+        }
+    }
 }
 
 /// An uploaded xmodel: `Model::lod_dists`, and per LOD its `DynModel`
@@ -1542,8 +1556,6 @@ impl Renderer {
             surfaces: shown.iter().map(|&i| lod0.vm.surfaces[i].clone()).collect(),
             ..lod0.vm.clone()
         };
-        let lit = skins.iter().any(|s| s.lit);
-        let tris = vm.surfaces.iter().map(|s| s.index_count as usize / 3).sum();
         let mut lods = full.lods.clone();
         let dists = full.dists.clone();
         let lod0_surfaces = model.lods.first().map_or(&[][..], |l| &l.surfaces[..]);
@@ -1555,12 +1567,7 @@ impl Renderer {
                 .map(|(_, s)| s),
         );
         let view_boxes = full.view_boxes.clone();
-        d.models.push(DynModel {
-            vm,
-            skins,
-            lit,
-            tris,
-        });
+        d.models.push(DynModel::new(vm, skins));
         lods[0] = Some(d.models.len() - 1);
         d.handles.push(DynHandle {
             dists,
@@ -1644,19 +1651,8 @@ impl Renderer {
                 )
             })
             .collect();
-        let lit = skins.iter().any(|s| s.lit);
-        let tris = uploaded
-            .surfaces
-            .iter()
-            .map(|s| s.index_count as usize / 3)
-            .sum();
         self.dynamic.uploads += 1;
-        self.dynamic.models.push(DynModel {
-            vm: uploaded,
-            skins,
-            lit,
-            tris,
-        });
+        self.dynamic.models.push(DynModel::new(uploaded, skins));
         Some(self.dynamic.models.len() - 1)
     }
 
@@ -2020,11 +2016,7 @@ pub(super) fn instance_seen(
     frustum: &vcod_common::vis::Frustum,
 ) -> bool {
     let (m, _) = d.instances[k];
-    if !d.models[m]
-        .skins
-        .iter()
-        .all(|sk| sk.stages.iter().all(|st| st.rigid))
-    {
+    if !d.models[m].rigid {
         return true;
     }
     match d.placed_boxes.boxes[d.instance_placed[k]].view {
