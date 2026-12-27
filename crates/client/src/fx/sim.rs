@@ -220,6 +220,8 @@ struct Particle {
     /// 0x48e92c..0x48e9a8).
     use_alpha: bool,
     physics: bool,
+    /// What a move traces, `[min, max]` off `pos`: a point without `useBBox`.
+    bbox: [Vec3; 2],
     impact_kills: bool,
     /// `bounce`: the share of the reflected velocity a hit keeps.
     elasticity: f32,
@@ -1037,6 +1039,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             rgb1,
             use_alpha: em.flags & attr::USE_ALPHA != 0,
             physics,
+            bbox: em.bbox,
             impact_kills,
             elasticity,
             impact_fx,
@@ -1117,12 +1120,12 @@ fn push_capped(q: &mut VecDeque<Particle>, p: Particle, cap: usize) {
 
 /// What stops a colliding particle.
 pub trait FxWorld {
-    fn fx_trace(&self, start: Vec3, end: Vec3) -> Trace;
+    fn fx_trace(&self, start: Vec3, end: Vec3, bbox: [Vec3; 2]) -> Trace;
 }
 
 impl FxWorld for CollisionWorld {
-    fn fx_trace(&self, start: Vec3, end: Vec3) -> Trace {
-        self.point_trace(start, end, CONTENTS_SOLID, false)
+    fn fx_trace(&self, start: Vec3, end: Vec3, [mins, maxs]: [Vec3; 2]) -> Trace {
+        self.move_trace(start, end, mins, maxs, CONTENTS_SOLID)
     }
 }
 
@@ -1387,7 +1390,7 @@ fn update_origin(
         && let Some(world) = world
     {
         let world_pos = |v: Vec3| frame.map_or(v, |f| f.origin + f.rotate(v));
-        let tr = world.fx_trace(world_pos(p.pos), world_pos(new_pos));
+        let tr = world.fx_trace(world_pos(p.pos), world_pos(new_pos), p.bbox);
         if tr.fraction < 1.0 && !tr.startsolid && !tr.allsolid {
             if let Some(fx) = &p.impact_fx {
                 chains.push(Chain {
@@ -1652,6 +1655,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         rgb1: Vec3::ONE,
         use_alpha: false,
         physics: false,
+        bbox: [Vec3::ZERO; 2],
         impact_kills: false,
         elasticity: 0.0,
         impact_fx: None,
@@ -3536,6 +3540,50 @@ mod tests {
         let c = quad_center(&q[0]);
         // stopped just above the floor, not fallen through it
         assert!(c.z > 0.0 && c.z < 1.0, "{c:?}");
+    }
+
+    /// 0x48e0e2. The box of a mod's file that is inside out or huge traces a point.
+    #[test]
+    fn a_boxed_particle_stops_where_its_box_does() {
+        let world = vcod_common::collision::test_world(&[]);
+        let rests_at = |keys: &str| {
+            let file = efx::parse(&format!("Particle\n{{\n{keys}\n}}\n")).unwrap();
+            let mut e = simple_emitter();
+            e.life = R1 {
+                a: 5000.0,
+                b: 5000.0,
+            };
+            e.velocity = R3 {
+                a: [0.0, 0.0, -100.0],
+                b: [0.0, 0.0, -100.0],
+            };
+            e.gravity = R1 { a: 0.0, b: 0.0 };
+            e.flags |= file.emitters[0].flags;
+            e.bbox = file.emitters[0].bbox;
+            let mut s = sys_with(
+                e,
+                SpawnAt::Point {
+                    pos: Vec3::new(0.0, 0.0, 20.0),
+                },
+            );
+            for i in 1..=10 {
+                s.step(0.05, 0.05 * f64::from(i), Some(&world));
+            }
+            centers(&s, 0.5)[0].z
+        };
+        for (keys, z) in [
+            ("min -4 -4 -8\nmax 4 4 8", 8.0),
+            ("max 4 4 8\nmin -4 -4 -8\nflags useAlpha", 8.0),
+            ("flags usePhysics", 0.0),
+            ("min 0 0 0\nmax 0 0 0", 0.0),
+            ("min 4 4 8\nmax -4 -4 -8", 0.0),
+            ("min -4 -4 -1e38\nmax 4 4 1e38", 0.0),
+            ("min -129 -129 -8\nmax 129 129 8", 0.0),
+        ] {
+            let at = rests_at(keys);
+            assert!((at - z).abs() < 0.2, "{keys:?} rests at {at}, not {z}");
+        }
+        assert!(rests_at("flags useBBox") < -29.0, "no `usePhysics`");
     }
 
     /// 0x493a1f.

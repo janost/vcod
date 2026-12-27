@@ -545,6 +545,9 @@ Offsets on a template are the 0x25c template's (R1); on an instance, the primiti
 ### `useBBox`
 
 - VERIFIED: the `min` / `max` keys (0x49b550 / 0x49b5a0, key strings at 0x55962c / 0x559628) store a box at template +0xc4/+0xd0 and OR 0x6000000 (`useBBox` and `usePhysics`); the flag alone is 0x4000000 (0x49bc80). `UpdateOrigin` traces that box instead of a point when the bit is set (0x48e0e2).
+- VERIFIED: each handler reads its three or six numbers through 0x49b360 with one buffer for both triples (`esi` = `edi`, 0x49b557..0x49b55b, 0x49b5a7..0x49b5ab), so of six the last three count. No test compares the two corners.
+- VERIFIED: the spawner passes the box to four constructors, `Particle` (0x49583f), `Tail` (0x495daf), `Emitter` (0x496826) and `OrientedParticle` (0x496d05).
+- VERIFIED, 0x49bb30 and 0x49be30: `flags` and `spawnFlags` only OR into +0xb8 and +0xbc, so a repeated key adds its tokens.
 - VERIFIED, the paks: no stock block sets `useBBox`, `min` or `max`.
 
 ### vcod
@@ -557,7 +560,7 @@ Offsets on a template are the 0x25c template's (R1); on an instance, the primiti
 - Chains stop at `MAX_CHAIN_DEPTH` (8); retail's only limit is its pool. One top-level spawn and the chains it plays at once create at most `MAX_SPAWN_BUDGET` (8192) particles, chains and marks, and at most `MAX_PENDING` (8192) chains and marks wait, the oldest dropped past it: vcod's bounds on a hostile fan-out (`FxRunner { count 2048 playfx itself }`), far above any stock effect. A number the parser reads as infinite or NaN refuses the file.
 - `relative`: `Resolved::Spawn::bolt` names the shooter's `ctx.muzzles` key for a muzzle flash, and `FxSystem::set_bolts` takes each muzzle's whole tag pose every frame (`BuiltScene::muzzle_poses`; the viewmodel's tag through the view's yaw, pitch and roll, `OnlineView::muzzle_pose`). The flash spawns on that pose, and a relative element keeps its origin, velocity and acceleration in it. A muzzle with no tag falls back to `TagPose::along`, the frame `tangent_basis` builds on its forward. It dies when its key leaves the map. A bolted physics particle traces its move posed on this frame's pose and reflects off the normal taken into it. Brass passes no bolt; its two stock effects have no `relative` element. An `EV_PLAY_FX_ON_TAG` effect is bolted to its tag's full axis instead (`FxSystem::spawn_on_tag`, `set_tag_bolts`, `cod11-events-and-fx.md` 2, "playFxOnTag").
 - A delayed element on a tag waits in the tag's frame and is posed on the tag as it stands the frame it falls due, as retail poses the bolt again then (0x493f40): particles, `Emitter` models (their angles off the due pose's forward, case 5's `vectoangles` at 0x4964b9), `FxRunner` chains and `Decal` marks (`PendingMark::repose`). With the tag gone it spawns nothing (INFERRED; retail's due branch does not test the pose's result, `cod11-events-and-fx.md` 2, "playFxOnTag").
-- `useBBox` is not implemented; nothing in the paks reaches it.
+- `useBBox` traces its box (`Emitter::bbox`, through `efx::trace_box`). vcod's own bound: a box turned inside out, or with a corner past `MAX_BBOX` (128) on an axis, traces a point.
 - `cullrange` is tested once, at spawn, for every element, sprites and decals included (R9), from the origin `PlayEffect` was handed (0x4939c3): `FxSystem::spawn_on_tag_from` and `spawn_marked_from` take CoD1's (the entity's `lerpOrigin` for `playFxOnTag` and a flash, the view weapon's last `tag_brass` for a case, `FxSystem::view_brass`); a view weapon's own flash measures from its tag, which sits as near the eye as the view weapon's origin for every stock `cullrange`.
 
 ## R11. The axis an effect plays on: syscalls `0xe3` and `0xe4`
@@ -572,9 +575,9 @@ The cgame plays a script effect through one of three syscalls, dispatched at 0x4
 
 ## What vcod implements from this, and what it doesn't
 
-Implemented in `crates/client/src/fx/sim.rs`: R3 (unflagged curves hold `start`; `length` only on `Tail`/`Line`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`) and R11 (the play axes).
+Implemented in `crates/client/src/fx/sim.rs`: R3 (unflagged curves hold `start`; `length` only on `Tail`/`Line`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`) and R11 (the play axes).
 
 Not implemented:
 
 - The `nonlinear` / `wave` / `clamp` / `random` curve modes; only `linear` against constant is honoured (`parm` is parsed and dropped). One `size` block and five `alpha`/`rgb` blocks in the corpus use another mode.
-- `electricity` and `useBBox`.
+- `electricity`.

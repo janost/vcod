@@ -121,9 +121,8 @@ multiplayer elements name an impact effect without 0x100
 (`weather/rain_mp_cargoship`, the view hands' `shellejects/*_view`).
 VERIFIED (the zones).
 
-vcod traces a point where 1.7 takes the element's box (at most 4 units a
-side of its origin on the stock multiplayer elements), and plays no death
-effect after a touch: the one stock element with both bits and a death
+The box reaches at most 4 units a side of its origin on the stock
+multiplayer elements. vcod plays no death effect after a touch: the one stock element with both bits and a death
 effect, `explosions/wall_explosion_round`, is in no multiplayer zone. Test:
 `cod4_fx::tests::only_a_colliding_element_that_dies_on_touch_ends_at_the_floor`.
 

@@ -116,6 +116,7 @@ pub fn to_emitter(p: Primitive, atlas: &dyn Fn(&str) -> (u32, u32)) -> Emitter {
         angle: r3(p.angle),
         angle_delta: r3(p.angle_delta),
         bounce: p.bounce.map(r1),
+        bbox: efx::trace_box(p.flags, [p.min.into(), p.max.into()]),
         models: p.models.clone(),
         impact_fx: names(&p.impact_fx),
         emit_fx: names(&p.emit_fx),

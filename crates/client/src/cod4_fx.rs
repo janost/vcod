@@ -464,6 +464,8 @@ fn emitter(
         });
     }
     em.cod4_phys = vcod_cod4::fx_phys::is_physics(d);
+    let bbox = [d.coll_mins.into(), d.coll_maxs.into()];
+    em.bbox = crate::fx::efx::trace_box(attr::USE_BBOX, bbox);
     if d.elem_type == Some(ElemType::Model) {
         use crate::fx::efx::Cod4ModelFrame;
         em.cod4_model = Some(match d.flags & flags::RUN_MASK {
@@ -1398,10 +1400,15 @@ const PENETRATION_MIN_FX_DIST: f32 = 30.0;
 const SURF_NOPENETRATE: u32 = 0x100;
 const SURF_SKY: u32 = 0x4;
 
-/// `CM_Trace` on model 0 under the mask of 0x4a4301, as a point (cod4-effects.md 2.1).
+/// `CM_Trace` on model 0 under the mask of 0x4a4301 (cod4-effects.md 2.1).
 impl FxWorld for vcod_cod4::collision::ClipMap {
-    fn fx_trace(&self, start: Vec3, end: Vec3) -> vcod_common::collision::Trace {
-        let t = self.trace_client(start, end, Vec3::ZERO, Vec3::ZERO, 0x811);
+    fn fx_trace(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        [mins, maxs]: [Vec3; 2],
+    ) -> vcod_common::collision::Trace {
+        let t = self.trace_client(start, end, mins, maxs, 0x811);
         let mut out = vcod_common::collision::Trace::clear(start.lerp(end, t.fraction));
         out.fraction = t.fraction;
         out.normal = t.normal;
@@ -2494,7 +2501,11 @@ mod tests {
         };
         let world = crate::play::cod4::live::crash_world().unwrap();
         let sky = Vec3::new(0.0, 0.0, 1000.0);
-        let floor = world.clip.fx_trace(sky, sky - Vec3::Z * 4000.0).endpos.z;
+        let floor = world
+            .clip
+            .fx_trace(sky, sky - Vec3::Z * 4000.0, [Vec3::ZERO; 2])
+            .endpos
+            .z;
         for (name, index, flags, ends, falls_through) in [
             ("explosions/small_vehicle_explosion", 0, 0x300, true, false),
             ("impacts/small_gravel", 1, 0x100, false, false),
