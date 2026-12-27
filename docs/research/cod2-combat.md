@@ -1087,12 +1087,17 @@ has only one with a goal weight). Test `a_corpse_falls_and_rests`
     squared from `r.currentOrigin`, rodata 0x815a538) and sweeps to it;
   - on a stop: `Vec3Lerp` to it, then a second sweep along a face met
     under 0.01 of the way whose normal's z is under 0.5 (rodata 0x815a53c,
-    0x815a540), then `TR_LINEAR_STOP` from `r.currentOrigin` at 20 times
+    0x815a540) unless the first started in solid (`cmp BYTE PTR
+    [ebp-0x25]`, 0x8107f7e, the `trace_t` at `ebp-0x48`: +0x23,
+    `startsolid`, cod2-movement.md 3), then `TR_LINEAR_STOP` from `r.currentOrigin` at 20 times
     the move over 50 ms;
   - a stop under 0.01 of the way on a face whose normal climbs rests the
     item (`G_SetOrigin`, the angles turned onto the face with the weapon's
     90 of roll, 0x810773a, the ground entity); otherwise, or in
     `CONTENTS_NODROP`, it frees it.
+- vcod: `game::item::run_ahead`, the step CoD2 and CoD4 share. CoD2
+  stores the lerp's end, the slide's `1 - dot` and the move before the
+  times 20; 1.7 keeps them on the stack (cod4-combat.md 6.1).
 - Live, the tdm items fly from 21200, stop at 21500 (`trType` 3,
   `trDuration` 50) and rest at 21550. VERIFIED, the fixture.
 - `Drop_Item` (Mac 0x1b1128). VERIFIED: `eType` 3, the item index in

@@ -99,10 +99,6 @@ pub const CS_LAYOUT_COD4: CsLayout = CsLayout {
 /// `vcod_cod4::net::parse::MAX_CONFIGSTRINGS`.
 pub const MAX_CONFIGSTRINGS: usize = 2442;
 
-/// `g_maxDroppedWeapons`' top (its range 2..32, default 16; cod4-combat.md
-/// 6.1), the length of the dropped weapons' list.
-pub const MAX_DROPPED_WEAPONS: usize = 32;
-
 /// The level time the match ends (`setGameEndTime`).
 pub const CS_GAMEENDTIME: usize = 11;
 /// The map centre `setMapCenter` writes.
@@ -615,9 +611,6 @@ pub struct Cod4HostState {
     /// (`combat::DeathGrenade4`).
     pub death_grenades: Vec<combat::DeathGrenade4>,
     pub items: Vec<combat::Item4>,
-    /// `g_maxDroppedWeapons`' list (`cod4_lnxded` 0x8370c04): the item each
-    /// slot holds, by slot (`builtins::cod4_combat::hold_dropped`).
-    pub dropped_weapons: [Option<vcod_gsc::EntId>; MAX_DROPPED_WEAPONS],
     /// The grenades in the world and the fuses' burst entities
     /// (`missile`).
     pub missiles: Vec<missile::Missile4>,
@@ -975,7 +968,6 @@ impl Default for Cod4HostState {
             damage_ops: Vec::new(),
             death_grenades: Vec::new(),
             items: Vec::new(),
-            dropped_weapons: [None; MAX_DROPPED_WEAPONS],
             missiles: Vec::new(),
             bursts: Vec::new(),
             free_next: Vec::new(),

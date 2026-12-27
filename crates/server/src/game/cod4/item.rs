@@ -3,9 +3,11 @@
 
 use glam::{DVec3, Vec3};
 use vcod_cod4::pmove::PmWorld;
+use vcod_common::patch::Arith;
 
 use super::combat::Item4;
 use super::missile::{TR_GRAVITY, TR_STATIONARY, Traj};
+use crate::game::item::{Ran, Swept, run_ahead};
 
 /// `TR_LINEAR_STOP`: a hit's 50 ms move.
 pub const TR_LINEAR_STOP: u32 = 3;
@@ -83,54 +85,32 @@ pub fn run(
     if it.tr_type == TR_STATIONARY {
         return Step::Kept;
     }
-    let mut goal = evaluate(it, now + 50);
-    // Under 0.1 squared off, it aims a unit lower (0x80909a1..0x80909fa).
-    let off = (goal.as_dvec3() - it.origin.as_dvec3()).length_squared();
-    if f64::from(0.1f32) > off {
-        goal.z = (f64::from(goal.z) - 1.0) as f32;
-    }
-    let cur = it.origin;
-    let mut tr = world.trace(cur, goal, ITEM_MINS, ITEM_MAXS, NONE, MASK_ITEM);
-    if tr.fraction >= 1.0 {
-        it.origin = goal;
-        return Step::Kept;
-    }
-    let lerp = |a: Vec3, b: Vec3, f: f32| {
-        let (a, b) = (a.as_dvec3(), b.as_dvec3());
-        a + (b - a) * f64::from(f)
+    let sweep = |a, b| {
+        let tr = world.trace(a, b, ITEM_MINS, ITEM_MAXS, NONE, MASK_ITEM);
+        Swept {
+            fraction: tr.fraction,
+            normal: tr.normal,
+            startsolid: tr.startsolid,
+            entity: tr.entity_num,
+        }
     };
-    let mut end = lerp(cur, goal, tr.fraction);
-    // A start barely off a wall slides once along it (0x8090c4d..0x8090d20).
-    if !tr.startsolid && 0.01f32 > tr.fraction && 0.5 > tr.normal.z {
-        let n = tr.normal.as_dvec3();
-        let dot = (goal.as_dvec3() - cur.as_dvec3()).dot(n);
-        let k = 1.0 - dot;
-        goal = (goal.as_dvec3() + n * k).as_vec3();
-        let from = end.as_vec3();
-        tr = world.trace(from, goal, ITEM_MINS, ITEM_MAXS, NONE, MASK_ITEM);
-        end = lerp(from, goal, tr.fraction);
+    let nodrop = |at| contents(at) & CONTENTS_NODROP != 0;
+    let (base, goal) = (it.origin, evaluate(it, now + 50));
+    let (ease, ran) = run_ahead(&mut it.origin, goal, Arith::Kept, sweep, nodrop);
+    if let Some(delta) = ease {
+        it.tr_type = TR_LINEAR_STOP;
+        it.start_ms = now;
+        it.duration_ms = 50;
+        it.base = base;
+        it.delta = delta;
     }
-    // `TR_LINEAR_STOP` for 50 ms from the origin along the move times 20
-    // (0x8090d5d..0x8090dd1): x off the stack, y and z off their stores.
-    let c = cur.as_dvec3();
-    it.tr_type = TR_LINEAR_STOP;
-    it.start_ms = now;
-    it.duration_ms = 50;
-    it.base = cur;
-    it.delta = Vec3::new(
-        ((end.x - c.x) * 20.0) as f32,
-        (f64::from((end.y - c.y) as f32) * 20.0) as f32,
-        (f64::from((end.z - c.z) as f32) * 20.0) as f32,
-    );
-    it.origin = end.as_vec3();
-    if 0.01f32 <= tr.fraction {
-        return Step::Kept;
-    }
+    let (ground, normal) = match ran {
+        Ran::Landed { ground, normal } => (ground, normal),
+        Ran::NoDrop => return Step::Freed,
+        Ran::Flew | Ran::Nudged => return Step::Kept,
+    };
     // At rest (0x8090ab0..0x8090bed).
-    if 0.0 >= tr.normal.z || contents(it.origin) & CONTENTS_NODROP != 0 {
-        return Step::Freed;
-    }
-    let mut angles = rest_angles(it.angles, tr.normal);
+    let mut angles = rest_angles(it.angles, normal);
     if it.weapon != 0 {
         angles.z = (f64::from(angles.z) + 90.0) as f32;
     }
@@ -141,7 +121,7 @@ pub fn run(
     it.base = it.origin;
     it.delta = Vec3::ZERO;
     // `Trace_GetEntityHitId` (0x811a870).
-    it.ground = tr.entity_num;
+    it.ground = ground;
     Step::Kept
 }
 

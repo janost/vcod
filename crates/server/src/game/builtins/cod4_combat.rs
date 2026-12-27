@@ -831,73 +831,28 @@ fn dropped_ammo(host: &GameHost, slot: usize, weapon: usize) -> ((i32, i32), Alt
 /// full list the item farthest from its nearest playing client goes. Never one a pickup is taking
 /// or with `avoidDropCleanup`; with none left, slot 0's.
 fn hold_dropped(host: &mut GameHost, cx: &mut Cx, id: EntId, taking: Option<EntId>) {
-    let n = host
-        .cvars
-        .int("g_maxDroppedWeapons")
-        .clamp(2, crate::game::cod4::MAX_DROPPED_WEAPONS as i32) as usize;
-    let held = |host: &GameHost, e: Option<EntId>| {
-        e.filter(|&e| host.ents.get(e).is_some() && host.cod4().items.iter().any(|i| i.id == e))
+    use crate::game::item::{DROP_RING, nearest_player_sq, playing_origins};
+    let cap = host.cvars.int("g_maxDroppedWeapons");
+    let cap = cap.clamp(2, DROP_RING as i32) as usize;
+    let players = playing_origins(host, cx);
+    let mut ring = std::mem::take(&mut host.drop_ring);
+    let c4 = host.cod4();
+    let item = |e: EntId| {
+        host.ents.get(e)?;
+        c4.items.iter().find(|i| i.id == e)
     };
-    let free = (0..n).find(|&k| held(host, host.cod4().dropped_weapons[k]).is_none());
-    let slot = free.unwrap_or_else(|| {
-        // Each playing client's `r.currentOrigin` (`sess.connected` 2,
-        // `sessionState` 0: 0x8091288, 0x8091291).
-        let (state, origin) = (cx.intern_folded("sessionstate"), cx.intern_folded("origin"));
-        let players: Vec<glam::Vec3> = (0..host.cod4().clients.len())
-            .filter_map(|c| {
-                let e = host.ents.handle(c as u32)?;
-                host.ents.get(e)?.client.as_ref()?;
-                let playing = matches!(vcod_gsc::Host::get_field(host, cx, e, state),
-                    Value::String(s) if cx.resolve(s) == "playing");
-                match vcod_gsc::Host::get_field(host, cx, e, origin) {
-                    Value::Vector(v) if playing => Some(glam::Vec3::from(v)),
-                    _ => None,
-                }
-            })
-            .collect();
-        // The largest of each item's nearest squared distance (1e12 with no
-        // one playing), the first slot on a tie (0x80912e9).
-        let mut best: Option<(usize, f32)> = None;
-        for k in 0..n {
-            let Some(e) = host.cod4().dropped_weapons[k] else {
-                continue;
-            };
-            let Some(it) = host.cod4().items.iter().find(|i| i.id == e) else {
-                continue;
-            };
-            let avoid = host
-                .cod4()
-                .table
-                .get(it.weapon as usize)
-                .is_some_and(|d| d.avoid_drop_cleanup);
-            if Some(e) == taking || avoid {
-                continue;
-            }
-            let near = players
-                .iter()
-                .map(|p| it.origin.distance_squared(*p))
-                .fold(999_998_029_824.0f32, f32::min);
-            if best.is_none_or(|(_, d)| near > d) {
-                best = Some((k, near));
-            }
-        }
-        let k = best.map_or_else(
-            || {
-                log::warn!(
-                    "Could not find a suitable weapon entity to free out of {n} possible.  \
-                     Using index zero."
-                );
-                0
-            },
-            |(k, _)| k,
-        );
-        if let Some(e) = host.cod4().dropped_weapons[k] {
-            host.cod4_mut().items.retain(|i| i.id != e);
-            host.free_entity(e);
-        }
-        k
-    });
-    host.cod4_mut().dropped_weapons[slot] = Some(id);
+    let far = |e: EntId| {
+        let it = item(e)?;
+        let gun = c4.table.get(it.weapon as usize);
+        let spared = Some(e) == taking || gun.is_some_and(|d| d.avoid_drop_cleanup);
+        (!spared).then(|| nearest_player_sq(&players, it.origin))
+    };
+    let old = ring.claim(id, cap, &|e| item(e).map(|i| i.id), &far);
+    host.drop_ring = ring;
+    if let Some(e) = old {
+        host.cod4_mut().items.retain(|i| i.id != e);
+        host.free_entity(e);
+    }
 }
 
 /// `item itemWeaponSetAmmo(clip, stock [, alt])` (0x80c4c96): the counts ammo slot `alt` hands its
@@ -1120,23 +1075,23 @@ mod tests {
             hold_dropped(host, cx, a, None);
             let b = item(host, cx, 100.0);
             hold_dropped(host, cx, b, None);
-            assert_eq!(host.cod4().dropped_weapons[..3], [Some(a), Some(b), None]);
+            assert_eq!(host.drop_ring.slots[..3], [Some(a), Some(b), None]);
             let c = item(host, cx, 200.0);
             hold_dropped(host, cx, c, None);
             assert!(host.ents.get(a).is_none(), "the first item freed");
             assert!(host.cod4().items.iter().all(|i| i.id != a));
-            assert_eq!(host.cod4().dropped_weapons[..2], [Some(c), Some(b)]);
+            assert_eq!(host.drop_ring.slots[..2], [Some(c), Some(b)]);
             // A swap picking `c` up drops `d`: `b` goes instead.
             let d = item(host, cx, 300.0);
             hold_dropped(host, cx, d, Some(c));
             assert!(host.ents.get(b).is_none() && host.ents.get(c).is_some());
-            assert_eq!(host.cod4().dropped_weapons[..2], [Some(c), Some(d)]);
+            assert_eq!(host.drop_ring.slots[..2], [Some(c), Some(d)]);
             // A slot whose item went (picked up) is empty again.
             host.cod4_mut().items.retain(|i| i.id != c);
             let e = item(host, cx, 400.0);
             hold_dropped(host, cx, e, None);
             assert!(host.ents.get(d).is_some());
-            assert_eq!(host.cod4().dropped_weapons[..2], [Some(e), Some(d)]);
+            assert_eq!(host.drop_ring.slots[..2], [Some(e), Some(d)]);
         });
     }
 }

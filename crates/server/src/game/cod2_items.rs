@@ -89,9 +89,7 @@ pub fn spin(host: &mut GameHost) -> Vec3 {
     )
 }
 
-/// `G_RunItem`'s flight (0x8107de6), CoD2's own: the arc is read 50 ms ahead and a stop eases the
-/// item there over 50 ms. A stop at once rests it on a face whose normal climbs, else frees it, as
-/// does a rest in `CONTENTS_NODROP`.
+/// `G_RunItem`'s flight (0x8107de6): [`run_ahead`] along the item's trajectory.
 pub fn run_flight(
     world: &vcod_common::collision::CollisionWorld,
     pos: &mut vcod_common::net::trajectory::Trajectory,
@@ -100,50 +98,34 @@ pub fn run_flight(
     mask: u32,
     now_ms: i32,
 ) -> super::item::Ran {
-    use super::item::Ran;
+    use super::item::{Swept, run_ahead};
     use vcod_common::net::trajectory::{TR_GRAVITY, TR_LINEAR, TR_LINEAR_STOP, Trajectory};
-    const CONTENTS_NODROP: u32 = 0x8000_0000;
-    let lerp = |a: Vec3, b: Vec3, f: f32| {
-        (a.as_dvec3() + (b.as_dvec3() - a.as_dvec3()) * f64::from(f)).as_vec3()
-    };
     // lnxded's line, stop and arc store as 1.5b's (cod2-protocol.md 15.7);
     // its other arms are unmeasured.
-    let mut to = match pos.tr_type {
+    let to = match pos.tr_type {
         TR_LINEAR | TR_LINEAR_STOP | TR_GRAVITY => pos.evaluate_stored(now_ms + 50),
         _ => pos.evaluate_f32(now_ms + 50),
     };
-    if (origin.as_dvec3() - to.as_dvec3()).length_squared() < f64::from(0.1f32) {
-        to.z -= 1.0;
-    }
-    let mut tr = world.item_trace(*origin, to, mins, maxs, mask);
-    if tr.fraction < 1.0 {
-        let mut end = lerp(*origin, to, tr.fraction);
-        if !tr.allsolid && tr.fraction < 0.01 && tr.normal.z < 0.5 {
-            let d = to - *origin;
-            let s = (1.0 - vcod_common::x87::dot(d, tr.normal)) as f32;
-            to = (to.as_dvec3() + tr.normal.as_dvec3() * f64::from(s)).as_vec3();
-            tr = world.item_trace(end, to, mins, maxs, mask);
-            end = lerp(end, to, tr.fraction);
+    let sweep = |a, b| {
+        let tr = world.item_trace(a, b, mins, maxs, mask);
+        Swept {
+            fraction: tr.fraction,
+            normal: tr.normal,
+            startsolid: tr.startsolid,
+            entity: world.entity_num(&tr),
         }
+    };
+    let nodrop = |at| world.point_contents(at) & vcod_common::collision::CONTENTS_NODROP != 0;
+    let base = *origin;
+    let (ease, ran) = run_ahead(origin, to, vcod_common::patch::Arith::Stored, sweep, nodrop);
+    if let Some(delta) = ease {
         *pos = Trajectory {
             tr_type: TR_LINEAR_STOP,
             tr_time: now_ms,
             tr_duration: 50,
-            base: *origin,
-            delta: (end - *origin) * 20.0,
+            base,
+            delta,
         };
-        *origin = end;
-    } else {
-        *origin = to;
     }
-    if tr.fraction >= 0.01 {
-        return Ran::Flew;
-    }
-    if tr.normal.z <= 0.0 || world.point_contents(*origin) & CONTENTS_NODROP != 0 {
-        return Ran::NoDrop;
-    }
-    Ran::Landed {
-        ground: world.entity_num(&tr),
-        normal: tr.normal,
-    }
+    ran
 }
