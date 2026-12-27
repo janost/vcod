@@ -159,7 +159,7 @@ impl CollisionWorld {
     fn static_node(&self, i: u32, sw: &TraceInput, trace: &mut Trace) {
         let meets = |b: &Bounds, fraction: f32| sw.reach(fraction).meets(b) && !sw.misses(b);
         let node = &self.nodes[i as usize];
-        if !meets(&node.bounds, trace.fraction) {
+        if trace.fraction <= sw.stop || !meets(&node.bounds, trace.fraction) {
             return;
         }
         if node.count > 0 {

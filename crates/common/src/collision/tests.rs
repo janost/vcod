@@ -865,6 +865,8 @@ fn the_leaf_replay_matches_a_second_walk_on_mp_pavlov() {
             assert_eq!(a.surface_flags, b.surface_flags);
             hits += usize::from(a.fraction < 1.0);
         }
+        let clear = world.shot_trace(start, end).fraction >= 1.0;
+        assert_eq!(world.line_clear(start, end), clear, "{start} -> {end}");
     }
     assert!(hits > 1000, "{hits}");
 }
@@ -2185,6 +2187,8 @@ fn check_leaf_fixture(fs: &crate::pk3::Pk3Fs, gametype: Option<&str>, file: &str
             };
             assert!(ok, "{line}: ours {} at {}", t.fraction, t.endpos.z);
         }
+        let clear = world.shot_trace(start, end).fraction >= 1.0;
+        assert_eq!(world.line_clear(start, end), clear, "{line}");
         checked += 1;
     }
     checked

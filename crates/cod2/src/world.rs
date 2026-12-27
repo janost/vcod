@@ -19,88 +19,22 @@ use crate::d3dbsp::{self, CollAabbTree, CollPartition, CollTri, CollVert, D3dBsp
 
 /// Parses a `.d3dbsp` and converts it.
 pub fn from_bytes(data: &[u8]) -> Result<MapWorld> {
-    Ok(from_bsp(&D3dBsp::parse(data)?))
+    from_bsp(&D3dBsp::parse(data)?, data)
 }
 
-pub fn from_bsp(b: &D3dBsp) -> MapWorld {
-    from_bsp_with(b, true)
-}
-
-/// [`from_bsp`] without the lightmap pages (`lightmaps` and
-/// `lightmap_basis` empty): a dedicated server draws nothing.
-pub fn from_bsp_unlit(b: &D3dBsp) -> MapWorld {
-    from_bsp_with(b, false)
-}
-
-fn from_bsp_with(b: &D3dBsp, lit: bool) -> MapWorld {
-    let pages = if lit { &b.lightmaps[..] } else { &[] };
+/// The world with all a renderer draws, `b` parsed off `data`.
+pub fn from_bsp(b: &D3dBsp, data: &[u8]) -> Result<MapWorld> {
+    let pages = d3dbsp::lightmap_pages(data)?;
     let sun = sun_colour(&b.entities);
-    let (collision_verts, collision_indices, terrain) = collision_terrain(b);
-    let mut leaf_partitions = Vec::new();
-    let mut trees = TreePartitions::new(&b.coll_aabb_trees, b.coll_partitions.len());
-    let mut partition_run = |first: i32, count: i32| -> (u32, u32) {
-        let at = leaf_partitions.len() as u32;
-        trees.list(first as usize, count as usize, &mut leaf_partitions);
-        (at, leaf_partitions.len() as u32 - at)
-    };
-    let leaf_lists: Vec<LeafLists> = b
-        .leafs
-        .iter()
-        .map(|l| LeafLists {
-            brushes: (l.first_leaf_brush as u32, l.leaf_brush_count as u32),
-            partitions: partition_run(l.first_coll_aabb, l.coll_aabb_count),
-        })
-        .collect();
-    // Model 0 reaches lump 34 only through its leafs; a submodel's own run
-    // is empty on every stock map but is kept for one that has it.
-    let models = b
-        .models
-        .iter()
-        .enumerate()
-        .map(|(i, m)| Model {
-            mins: m.mins.to_array(),
-            maxs: m.maxs.to_array(),
-            first_soup: run_start(m.first_surface, m.surface_count),
-            num_soups: m.surface_count as u32,
-            first_brush: run_start(m.first_brush, m.brush_count),
-            num_brushes: m.brush_count as u32,
-            partitions: if i == 0 {
-                (0, 0)
-            } else {
-                partition_run(m.first_coll_aabb, m.coll_aabb_count)
-            },
-        })
-        .collect();
-
-    MapWorld {
-        name: String::new(),
-        materials: b
-            .materials
-            .iter()
-            .map(|m| Material {
-                name: m.name.replace('\\', "/"),
-                surface_flags: m.surface_flags,
-                content_flags: m.content_flags,
-            })
-            .collect(),
+    Ok(MapWorld {
         lightmaps: pages.iter().map(|p| lightmap_rgb(p, sun)).collect(),
         lightmap_basis: pages
             .iter()
             .map(|p| LightmapBasis {
-                coeffs: p.rgba.clone(),
-                sun: p.sun.clone(),
+                coeffs: p.rgba.map(<[u8]>::to_vec),
+                sun: p.sun.to_vec(),
             })
             .collect(),
-        sun: None,
-        model_lighting: None,
-        entity_lighting: None,
-        model_lights: Vec::new(),
-        reflection_probes: Vec::new(),
-        waters: Vec::new(),
-        soup_probes: Vec::new(),
-        soup_order: Vec::new(),
-        sun_casters: Vec::new(),
-        soup_lights: Vec::new(),
         light_grid: Some(LightGrid {
             entries: b.light_grid.clone(),
             colours: b.light_grid_colours.clone(),
@@ -138,8 +72,6 @@ fn from_bsp_with(b: &D3dBsp, lit: bool) -> MapWorld {
             .map(|v| [v.tangent.to_array(), v.binormal.to_array()])
             .collect(),
         indices: b.indices.clone(),
-        entities: b.entities.clone(),
-
         cull_groups: b
             .cull_groups
             .iter()
@@ -209,9 +141,60 @@ fn from_bsp_with(b: &D3dBsp, lit: bool) -> MapWorld {
         portals_only: true,
         // `r_portalMinClipArea`'s default (Mac dvar registration)
         portal_min_clip_area: 0.02,
-        portal_min_recurse_depth: 0,
-        static_lods: Vec::new(),
+        ..game_world(b)
+    })
+}
 
+/// The world as the game's rules read it, all that only a renderer reads left empty: a dedicated
+/// server's and the client's prediction's.
+pub fn game_world(b: &D3dBsp) -> MapWorld {
+    let (collision_verts, collision_indices, terrain) = collision_terrain(b);
+    let mut leaf_partitions = Vec::new();
+    let mut trees = TreePartitions::new(&b.coll_aabb_trees, b.coll_partitions.len());
+    let mut partition_run = |first: i32, count: i32| -> (u32, u32) {
+        let at = leaf_partitions.len() as u32;
+        trees.list(first as usize, count as usize, &mut leaf_partitions);
+        (at, leaf_partitions.len() as u32 - at)
+    };
+    let leaf_lists: Vec<LeafLists> = b
+        .leafs
+        .iter()
+        .map(|l| LeafLists {
+            brushes: (l.first_leaf_brush as u32, l.leaf_brush_count as u32),
+            partitions: partition_run(l.first_coll_aabb, l.coll_aabb_count),
+        })
+        .collect();
+    // Model 0 reaches lump 34 only through its leafs; a submodel's own run
+    // is empty on every stock map but is kept for one that has it.
+    let models = b
+        .models
+        .iter()
+        .enumerate()
+        .map(|(i, m)| Model {
+            mins: m.mins.to_array(),
+            maxs: m.maxs.to_array(),
+            first_soup: run_start(m.first_surface, m.surface_count),
+            num_soups: m.surface_count as u32,
+            first_brush: run_start(m.first_brush, m.brush_count),
+            num_brushes: m.brush_count as u32,
+            partitions: if i == 0 {
+                (0, 0)
+            } else {
+                partition_run(m.first_coll_aabb, m.coll_aabb_count)
+            },
+        })
+        .collect();
+    MapWorld {
+        materials: b
+            .materials
+            .iter()
+            .map(|m| Material {
+                name: m.name.replace('\\', "/"),
+                surface_flags: m.surface_flags,
+                content_flags: m.content_flags,
+            })
+            .collect(),
+        entities: b.entities.clone(),
         planes: b
             .planes
             .iter()
@@ -246,7 +229,6 @@ fn from_bsp_with(b: &D3dBsp, lit: bool) -> MapWorld {
                 v.rows.clone(),
             )
         }),
-
         brush_sides: b
             .brush_sides
             .iter()
@@ -266,18 +248,12 @@ fn from_bsp_with(b: &D3dBsp, lit: bool) -> MapWorld {
             .collect(),
         models,
         terrain,
-        patches: Vec::new(),
         collision_verts,
         collision_indices,
         leaf_lists,
         leaf_brushes: b.leaf_brushes.iter().map(|&i| i as u32).collect(),
         leaf_partitions,
-
-        // IBSP 4 has no static light lumps (doc, "Lump directory").
-        light_indices: Vec::new(),
-        leaf_lights: Vec::new(),
-        lights: Vec::new(),
-        light_vis: Vec::new(),
+        ..MapWorld::default()
     }
 }
 
@@ -690,17 +666,19 @@ mod tests {
 
     #[test]
     fn lightmap_takes_byte_zero_and_half_the_sun() {
-        let mut page = LightmapPage {
-            rgba: std::array::from_fn(|_| vec![0; 512 * 512 * 4]),
-            sun: vec![0; 1024 * 1024],
-        };
+        let mut rgba: [Vec<u8>; 3] = std::array::from_fn(|_| vec![0; 512 * 512 * 4]);
+        let mut shade = vec![0; 1024 * 1024];
         // Texel (1, 2): images give 100, 50, 0 in byte 0; the sun image is
         // read at (2, 4).
         let t = (2 * 512 + 1) * 4;
-        page.rgba[0][t] = 100;
-        page.rgba[1][t] = 50;
-        page.rgba[1][t + 1] = 255;
-        page.sun[4 * 1024 + 2] = 200;
+        rgba[0][t] = 100;
+        rgba[1][t] = 50;
+        rgba[1][t + 1] = 255;
+        shade[4 * 1024 + 2] = 200;
+        let page = LightmapPage {
+            rgba: [&rgba[0], &rgba[1], &rgba[2]],
+            sun: &shade,
+        };
         let rgb = lightmap_rgb(&page, [1.0, 0.5, 2.0]);
         let o = (2 * 512 + 1) * 3;
         assert_eq!(&rgb[o..o + 3], &[150, 75, 200]);

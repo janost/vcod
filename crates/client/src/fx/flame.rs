@@ -40,6 +40,8 @@ const STREAM_A8: f32 = 60.0;
 const LIFE_MS: f32 = 1166.0;
 const START_SIZE: f32 = 16.0;
 const MAX_SIZE: f32 = 290.0;
+/// The pool's chunks (0x300255d8; coduo-diff.md 19.3.6, "The leak").
+const MAX_CHUNKS: usize = 0x2000;
 const FRAMES: f32 = 43.0;
 /// A frame draws this many sprites nearer the eye than their size, and no more
 /// (`jg` at 0x30026da3).
@@ -161,9 +163,6 @@ struct Chunk {
     /// `+0x118`: the face its look-ahead last struck, zero until one; copies
     /// keep it.
     normal: Vec3,
-    /// Its place in retail's allocation order, newer higher
-    /// ([`FlameSystem::walk`]).
-    seq: u64,
 }
 
 impl Chunk {
@@ -577,6 +576,7 @@ struct ReportClock {
 
 pub struct FlameSystem {
     owners: HashMap<u32, Owner>,
+    /// In retail's allocation order, the newest last.
     chunks: Vec<Chunk>,
     /// Each owner's last residue, when and where (`centFlameInfo` rows
     /// 0x300ab7f0, 0x300ab7e4).
@@ -592,8 +592,6 @@ pub struct FlameSystem {
     frame: u64,
     chains: u32,
     last_trace: LastTrace,
-    /// The last [`Chunk::seq`] handed out.
-    seq: u64,
 }
 
 impl Default for FlameSystem {
@@ -609,7 +607,6 @@ impl Default for FlameSystem {
             frame: 0,
             chains: 0,
             last_trace: None,
-            seq: 0,
         }
     }
 }
@@ -757,9 +754,9 @@ impl FlameSystem {
             keep
         });
 
-        // The move pass (0x30027db5..0x300290c9) goes newest first, so the last trace
-        // passes from newer chunks to older; a birth goes in front, unvisited this frame.
-        for i in self.pool() {
+        // The move pass (0x300ab728 down `+0x0`, 0x30027db5..0x300290c9) goes newest first, so the
+        // last trace passes from newer chunks to older; a birth goes in front, unvisited this frame.
+        for i in (0..self.chunks.len()).rev() {
             let mut c = self.chunks[i];
             if !alive(&c, now) {
                 continue;
@@ -867,20 +864,13 @@ impl FlameSystem {
         c.trail = Some((next, share));
     }
 
-    /// The pool as the move pass walks it, newest first (0x300ab728 down
-    /// `+0x0`, 0x30027db5, 0x30027e08 and 0x300290c1): the indices of
-    /// [`Self::chunks`] by [`Chunk::seq`], the later first on a tie.
-    fn pool(&self) -> Vec<usize> {
-        let mut order: Vec<usize> = (0..self.chunks.len()).rev().collect();
-        order.sort_by_key(|&i| std::cmp::Reverse(self.chunks[i].seq));
-        order
-    }
-
     /// A birth goes in front of the pool (0x30025600), the newest parent's
     /// first, so the oldest's end up newest.
     fn lay(&mut self, c: Chunk) {
-        self.seq += 1;
-        self.chunks.push(Chunk { seq: self.seq, ..c });
+        if self.chunks.len() >= MAX_CHUNKS {
+            return;
+        }
+        self.chunks.push(c);
     }
 
     /// A trail step's smoke (0x30028c32; 19.3.3), by chance the more the faster
@@ -1203,6 +1193,9 @@ impl FlameSystem {
         born: f64,
         world: Option<&ChunkWorld>,
     ) {
+        if self.chunks.len() >= MAX_CHUNKS {
+            return;
+        }
         let size_rand = self.size_rand(born);
         let k = if n.own_view { 0.9 } else { 0.6 };
         let roll = self.rand() * 360.0;
@@ -1221,7 +1214,6 @@ impl FlameSystem {
         let o = self.owners[&n.owner];
         let step_k = trail_share(n.own_view, o.run_ms, o.turn_rate);
         let first = born + f64::from(self.rand()) * f64::from(life) * step_k;
-        self.seq += 1;
         self.chunks.push(Chunk {
             owner: n.owner,
             kind: Kind::Stream,
@@ -1247,7 +1239,6 @@ impl FlameSystem {
             chain: Some((o.chain, aim, n.pos)),
             drawn: false,
             normal: Vec3::ZERO,
-            seq: self.seq,
         });
     }
 
@@ -1264,19 +1255,18 @@ impl FlameSystem {
     /// The indices of [`Self::chunks`] in the chain draw's order (0x300290f5):
     /// the newest chain first, each from its newest chunk.
     fn walk(&self) -> Vec<usize> {
-        let mut newest: HashMap<u32, u64> = HashMap::new();
-        for c in &self.chunks {
+        let mut newest: HashMap<u32, usize> = HashMap::new();
+        for (i, c) in self.chunks.iter().enumerate() {
             if let (Kind::Stream, Some((id, ..))) = (c.kind, c.chain) {
-                let n = newest.entry(id).or_default();
-                *n = (*n).max(c.seq);
+                newest.insert(id, i);
             }
         }
-        let head = |c: &Chunk| match c.chain {
-            Some((id, ..)) if c.kind == Kind::Stream => newest[&id],
-            _ => c.seq,
+        let head = |i: usize| match self.chunks[i].chain {
+            Some((id, ..)) if self.chunks[i].kind == Kind::Stream => newest[&id],
+            _ => i,
         };
         let mut order: Vec<usize> = (0..self.chunks.len()).collect();
-        order.sort_by_key(|&i| std::cmp::Reverse((head(&self.chunks[i]), self.chunks[i].seq)));
+        order.sort_by_key(|&i| std::cmp::Reverse((head(i), i)));
         order
     }
 
@@ -1493,7 +1483,6 @@ mod tests {
             chain: None,
             drawn: true,
             normal: Vec3::ZERO,
-            seq: 0,
         }
     }
 
@@ -2464,32 +2453,31 @@ mod tests {
     /// 0x300290f5, 0x30026d8e.
     #[test]
     fn the_sprite_add_draws_51_near_chunks_a_frame_in_the_chain_walks_order() {
-        let at = |seq: u64, size: f32, chain: Option<u32>| Chunk {
+        let at = |place: usize, size: f32, chain: Option<u32>| Chunk {
             kind: if chain.is_some() {
                 Kind::Stream
             } else {
                 Kind::Trail
             },
             chain: chain.map(|id| (id, Vec2::ZERO, Vec3::ZERO)),
-            seq,
-            ..fire(4, Vec3::new(100.0, seq as f32, 0.0), size, 0.0, LIFE_MS)
+            ..fire(4, Vec3::new(100.0, place as f32, 0.0), size, 0.0, LIFE_MS)
         };
         let mut chunks = vec![at(0, 100.0, None), at(1, 120.0, Some(1))];
-        chunks.extend((2..=53).map(|seq| at(seq, 120.0, None)));
-        chunks.push(at(100, 120.0, Some(1)));
+        chunks.extend((2..=53).map(|place| at(place, 120.0, None)));
+        chunks.push(at(54, 120.0, Some(1)));
         let f = FlameSystem {
             chunks,
             ..FlameSystem::default()
         };
-        let order: Vec<u64> = f.walk().into_iter().map(|i| f.chunks[i].seq).collect();
-        assert_eq!(order[..4], [100, 1, 53, 52]);
+        let order = f.walk();
+        assert_eq!(order[..4], [54, 1, 53, 52]);
         assert_eq!(order[order.len() - 2..], [2, 0]);
-        let drawn: Vec<u64> = f
+        let drawn: Vec<usize> = f
             .quads(500.0, &ALONG_X, false)
             .iter()
-            .map(|q| ((q.verts[0][1] + q.verts[2][1]) / 2.0).round() as u64)
+            .map(|q| ((q.verts[0][1] + q.verts[2][1]) / 2.0).round() as usize)
             .collect();
-        let mut want = vec![100, 1];
+        let mut want = vec![54, 1];
         want.extend((5..=53).rev());
         want.push(0);
         assert_eq!(drawn, want);
@@ -2514,12 +2502,8 @@ mod tests {
     }
 
     /// A floor residue at `x` whose next flame is due at 1004 ms.
-    fn residue_at(x: f32, seq: u64) -> Chunk {
-        let pos = Vec3::new(x, 0.0, 3.125);
-        Chunk {
-            seq,
-            ..residue(pos, Vec3::Z, 900.0, 3000.0, 1004.0)
-        }
+    fn residue_at(x: f32) -> Chunk {
+        residue(Vec3::new(x, 0.0, 3.125), Vec3::Z, 900.0, 3000.0, 1004.0)
     }
 
     /// 0x30027db5, 0x3002562f.
@@ -2527,19 +2511,18 @@ mod tests {
     fn a_frames_births_take_their_place_from_their_parents_age() {
         let world = vcod_common::collision::test_world(&[]);
         let mut f = FlameSystem {
-            chunks: vec![residue_at(100.0, 5), residue_at(200.0, 9)],
-            seq: 10,
+            chunks: vec![residue_at(100.0), residue_at(200.0)],
             ..FlameSystem::default()
         };
         f.step(1016.0, 16.0, &[], Vec3::ZERO, Some(&bare(&world)));
-        let walked: Vec<(f32, u64)> = f
+        let walked: Vec<f32> = f
             .walk()
             .into_iter()
             .map(|i| f.chunks[i])
             .filter(|c| c.kind == Kind::ResidueFlame)
-            .map(|c| (c.pos.x, c.seq))
+            .map(|c| c.pos.x)
             .collect();
-        assert_eq!(walked, [(100.0, 12), (200.0, 11)]);
+        assert_eq!(walked, [100.0, 200.0]);
     }
 
     /// 0x30028f18: by the 12 ms since its step, not by the frame's 16.
@@ -2547,7 +2530,7 @@ mod tests {
     fn a_residue_flame_grows_from_its_step_in_its_birth_frame() {
         let world = vcod_common::collision::test_world(&[]);
         let mut f = FlameSystem {
-            chunks: vec![residue_at(100.0, 0)],
+            chunks: vec![residue_at(100.0)],
             ..FlameSystem::default()
         };
         f.step(1016.0, 16.0, &[], Vec3::ZERO, Some(&bare(&world)));
@@ -2571,14 +2554,10 @@ mod tests {
     fn a_residue_traces_its_climb_in_the_pass_order() {
         let world = vcod_common::collision::test_world(&[]);
         let floor = Vec3::new(0.0, 0.0, 3.125);
-        let r = Chunk {
-            seq: 2,
-            ..residue(floor, Vec3::Z, 1000.0, 3000.0, f64::INFINITY)
-        };
+        let r = residue(floor, Vec3::Z, 1000.0, 3000.0, f64::INFINITY);
         let beside = Chunk {
             kind: Kind::Trail,
             a8: RESIDUE_SINK,
-            seq: 1,
             ..fire(7, floor + Vec3::X, 16.0, 1000.0, 2000.0)
         };
         let mut f = FlameSystem {
@@ -2685,15 +2664,33 @@ mod tests {
         assert!(!bounced(Kind::Trail, &[], Some(local)));
     }
 
+    /// 0x300255d8.
+    #[test]
+    fn a_full_pool_hands_out_no_chunk() {
+        let nozzles: Vec<Nozzle> = (0..64)
+            .map(|owner| Nozzle {
+                own_view: false,
+                pos: Vec3::new(0.0, owner as f32 * 64.0, 0.0),
+                ..nozzle(owner)
+            })
+            .collect();
+        let mut f = FlameSystem::default();
+        let mut most = 0;
+        for frame in 1..=100 {
+            f.step(f64::from(frame) * 16.0, 16.0, &nozzles, Vec3::ZERO, None);
+            most = most.max(f.chunks.len());
+        }
+        assert!((7000..=MAX_CHUNKS).contains(&most), "{most}");
+    }
+
     /// 0x30027db5. Of two that strike in one frame the older comes inside its
     /// owner's 100 ms.
     #[test]
     fn the_move_pass_walks_the_pool_newest_first() {
         use vcod_common::collision::synthetic_world;
-        let chunk = |seq: u64, y: f32| Chunk {
+        let chunk = |y: f32| Chunk {
             speed: START_SPEED,
             may_residue: true,
-            seq,
             ..fire(7, Vec3::new(0.0, y, 0.0), 16.0, 0.0, LIFE_MS)
         };
         let wall_at = |x: f32| {
@@ -2704,7 +2701,7 @@ mod tests {
         };
         let open = wall_at(3000.0);
         let mut f = FlameSystem {
-            chunks: vec![chunk(1, 0.0), chunk(2, 1.0)],
+            chunks: vec![chunk(0.0), chunk(1.0)],
             ..FlameSystem::default()
         };
         f.step(16.0, 16.0, &[], Vec3::ZERO, Some(&bare(&open)));
@@ -2719,7 +2716,7 @@ mod tests {
 
         let wall = wall_at(100.0);
         let mut f = FlameSystem {
-            chunks: vec![chunk(1, 0.0), chunk(2, 40.0)],
+            chunks: vec![chunk(0.0), chunk(40.0)],
             ..FlameSystem::default()
         };
         for now in [16.0, 32.0, 48.0, 64.0] {

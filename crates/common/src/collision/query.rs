@@ -303,6 +303,29 @@ impl CollisionWorld {
         self.trace_with_mask(start, end, Vec3::ZERO, Vec3::ZERO, mask, true, None)
     }
 
+    /// Whether [`Self::shot_trace`] reaches `end`: any contact answers, not the nearest.
+    pub fn line_clear(&self, start: Vec3, end: Vec3) -> bool {
+        // CoD2's and CoD4's clip knows only the nearest.
+        if self.world_clip.is_some() {
+            return self.shot_trace(start, end).fraction >= 1.0;
+        }
+        sweep(start, end, Vec3::ZERO, Vec3::ZERO);
+        let capsule = Capsule::of(Vec3::ZERO, Vec3::ZERO);
+        let sw = TraceInput {
+            stop: 1.0f32.next_down(),
+            ..TraceInput::new(start, end, Vec3::ZERO, Vec3::ZERO, capsule, TRACE_MASK_SHOT)
+        };
+        let mut trace = Trace::clear(end);
+        self.tree_contact(&sw, &mut trace);
+        if trace.fraction >= 1.0 {
+            self.clip_statics(&sw, &mut trace);
+        }
+        if trace.fraction >= 1.0 {
+            self.trace_moved(&sw, None, &mut trace);
+        }
+        trace.fraction >= 1.0
+    }
+
     /// What an eye at `start` sees of the segment: [`Self::shot_trace`], and the drawn props a round
     /// flies through.
     pub fn sight_trace(&self, start: Vec3, end: Vec3) -> Trace {
@@ -310,6 +333,15 @@ impl CollisionWorld {
         (self.unclipped.as_ref())
             .and_then(|p| p.static_trace(start, end, TRACE_MASK_SHOT, shot.fraction))
             .unwrap_or(shot)
+    }
+
+    /// Whether [`Self::sight_trace`] reaches `end`.
+    pub fn sight_clear(&self, start: Vec3, end: Vec3) -> bool {
+        self.line_clear(start, end)
+            && self
+                .unclipped
+                .as_ref()
+                .is_none_or(|p| (p.static_trace(start, end, TRACE_MASK_SHOT, 1.0)).is_none())
     }
 
     /// A point segment with any mask, with or without the static models:

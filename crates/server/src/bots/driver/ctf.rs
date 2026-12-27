@@ -261,7 +261,7 @@ pub(super) fn deal_take<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], 
             };
             let outs = outposts(&w.driver().posts, home);
             if let Some(world) = w.world() {
-                let clear = |a: Vec3, b: Vec3| world.collision.sight_trace(a, b).fraction >= 1.0;
+                let clear = |a: Vec3, b: Vec3| world.collision.sight_clear(a, b);
                 for (s, v) in views.iter() {
                     if !guard(*s, v, |b| b.ctf_watch) {
                         continue;

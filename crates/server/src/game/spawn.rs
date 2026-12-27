@@ -809,7 +809,7 @@ fn sweep_rest_pitch(
                 butt - aim,
                 &angles_to_axis(glam::Vec3::new(pitch, 0.0, 0.0)),
             );
-        if collision.shot_trace(start, to_world(swung)).fraction < 1.0 {
+        if !collision.line_clear(start, to_world(swung)) {
             return pitch;
         }
     }

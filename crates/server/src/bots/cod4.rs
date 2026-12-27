@@ -881,7 +881,7 @@ impl Cod4Bots {
         from: Vec3,
         to: Vec3,
     ) -> bool {
-        w.sight_trace(from, to).fraction >= 1.0
+        w.sight_clear(from, to)
             && !blockers.iter().any(|b| {
                 b.trace_surfs(from, to, 1.0, crate::game::cod4::combat::MASK_SHOT)
                     .is_some()
@@ -1218,7 +1218,7 @@ impl Cod4Bots {
         let kept = (self.driver.bots.get(&slot)).map_or(&[][..], |b| b.frags());
         super::live_frags(frags, kept, |o| {
             super::notices_frag(eye, ps.view_angles[1], o, |a, b| {
-                world.collision.sight_trace(a, b).fraction >= 1.0
+                world.collision.sight_clear(a, b)
             })
         })
     }

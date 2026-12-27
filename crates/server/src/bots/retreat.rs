@@ -489,7 +489,7 @@ pub(crate) fn cover_spot(
             vcod_common::pmove::VIEW_STAND * (2.0 / 3.0),
         ]
         .iter()
-        .all(|h| world.sight_trace(threat, n + Vec3::Z * *h).fraction < 1.0)
+        .all(|h| !world.sight_clear(threat, n + Vec3::Z * *h))
     };
     let far = |n: Vec3| n.distance(threat) > COVER_MIN;
     if let Some(h) = held.map(Vec3::from)

@@ -176,9 +176,7 @@ impl Cod2Bots {
                 let chest = crate::bots::chest(p.ps.origin.into(), p.ps.view_height_current);
                 Some((i, Vec3::from(chest)))
             });
-        arc_enemy(gun, my_eye, foes, |chest| {
-            w.sight_trace(my_eye, chest).fraction >= 1.0
-        })
+        arc_enemy(gun, my_eye, foes, |chest| w.sight_clear(my_eye, chest))
     }
 }
 
@@ -205,7 +203,7 @@ mod tests {
             .find_map(|g| {
                 let back = floor_spot(w, mount_spot(g, BACK), MASK)?;
                 let front = floor_spot(w, mount_spot(g, -400.0), MASK)?;
-                let seen = w.shot_trace(g.origin, front + Vec3::Z * 48.0).fraction >= 1.0;
+                let seen = w.line_clear(g.origin, front + Vec3::Z * 48.0);
                 (seen && in_arc(g, front)).then_some((*g, back, front))
             })
             .expect("a gun with room in front");

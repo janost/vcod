@@ -147,6 +147,9 @@ HUD and menus:
   teammate typing or in a menu, the disconnected icon, the killcam marker
   (through walls, as retail draws it), a mod's quick-chat icon. In UO, a
   tank driver's head icon over the tank.
+- A crouched free spectator rises on the first press of `+gostand` or
+  `+moveup`, as on retail. A UO vehicle's rider sends them in every stance
+  too ([cod11-console.md](../research/cod11-console.md) 9).
 - A spectator following someone sees their HUD, weapon and scope, and
   retail's lines under the crosshair: the keys that cycle and stop the
   follow (off with `cg_descriptiveText 0`) and `following: <name>`.

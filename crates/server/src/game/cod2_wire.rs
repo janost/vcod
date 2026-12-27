@@ -13,6 +13,7 @@ use vcod_cod2::net::PROTOCOL_118;
 use vcod_cod2::net::delta::{ClientState2, EntityState2, HudElem2, MAX_HUDELEMS, PlayerState2};
 use vcod_cod2::net::events as c2ev;
 use vcod_cod2::net::fields::HUDELEM_FIELDS;
+use vcod_cod2::net::usercmd::CmdSource;
 use vcod_cod2::pmove::{Stance, pm_type};
 use vcod_cod2::{cs, es, ps};
 use vcod_common::net::cod1::flags as v1;
@@ -79,15 +80,7 @@ impl Cod2Level {
         let own_ef = if voted { super::cod2_cmds::EF_VOTED } else { 0 };
         // A follower is sent its target's playerstate with the follow flags, its own vote bit and
         // its own non-archived HUD elements.
-        if let Some(f) = p.follow.filter(|f| {
-            f.target != slot
-                && (p.follow_copy.is_some()
-                    || self
-                        .players
-                        .get(f.target)
-                        .and_then(Option::as_ref)
-                        .is_some_and(|t| t.follow.is_none()))
-        }) {
+        if let Some(f) = self.sent_follow(slot) {
             let mut w = match &p.follow_copy {
                 Some(copy) => (**copy).clone(),
                 None => self.wire_playerstate(f.target, f.team)?,
@@ -199,6 +192,47 @@ impl Cod2Level {
             }
         }
         Some(w)
+    }
+
+    /// The follow whose playerstate `slot` is sent for its own.
+    fn sent_follow(&self, slot: usize) -> Option<super::cod2_cmds::FollowView> {
+        let p = self.players.get(slot)?.as_ref()?;
+        p.follow.filter(|f| {
+            f.target != slot
+                && (p.follow_copy.is_some()
+                    || self
+                        .players
+                        .get(f.target)
+                        .and_then(Option::as_ref)
+                        .is_some_and(|t| t.follow.is_none()))
+        })
+    }
+
+    /// What `MSG_SetDefaultUserCmd` reads of [`Self::wire_playerstate`], without building the 9 KB
+    /// of it: every client packet with a move asks.
+    pub fn cmd_source(&self, slot: usize) -> Option<CmdSource> {
+        let p = self.players.get(slot)?.as_ref()?;
+        let host = &self.rt.host;
+        if let Some(f) = self.sent_follow(slot) {
+            let mut c = match &p.follow_copy {
+                Some(copy) => CmdSource::of(copy),
+                None => self.cmd_source(f.target)?,
+            };
+            let mask = host.clients[slot].no_spectate;
+            (c.pm_flags, c.e_flags) =
+                Cod2Level::follow_flags(c.pm_flags, c.e_flags, 0, f.forced, mask);
+            return Some(c);
+        }
+        Some(CmdSource {
+            weapon: host.clients.get(slot).map_or(0, |c| c.weapons.current),
+            off_hand_index: host.cod2().clients[slot].offhand,
+            view_angles: p.ps.view_angles,
+            delta_angles: p.ps.delta_angles,
+            pm_flags: p.ps.pm_flags,
+            e_flags: p.ps.e_flags,
+            leanf: p.ps.leanf,
+            weapon_pos_frac: p.ws.pos_frac,
+        })
     }
 
     /// The body `slot` puts in other clients' snapshots (0x80f56f8, `g_smoothClients`), over

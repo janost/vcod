@@ -247,8 +247,9 @@ function: read its doc comment. Here is what binds code elsewhere.
   `PlayerState::spawn` instead proves the edge under 1.1's rules. CoD2's step
   (`Cod2Walk`) is off, CoD4's (`Cod4Walk`) runs with `VC_NAV_COD4=1`.
 - A bot's line that asks who sees whom, a post's and a cover's among them,
-  goes through `CollisionWorld::sight_trace`; one that asks where a round goes
-  through `shot_trace`. They part at the props that draw and clip nothing.
+  goes through `CollisionWorld::sight_clear` or `sight_trace`; one that asks
+  where a round goes through `line_clear` or `shot_trace`. They part at the
+  props that draw and clip nothing.
 - The driver fills a probe's field of `BotView` only on the ticks its gate
   names (`Bot::reads_drops`, `reads_walls`, `reads_watch_walls`,
   `reads_footing`, `wants_lob`). A new reader widens the gate.
@@ -765,9 +766,10 @@ otherwise.
   placement. UO puts it on the item's spot only off a dropped item; off a
   placed one it goes on the floor under the player (`DropAt::Swap`).
 - A `trigger_lookat` is never touched; it fires off `ClientEndFrame`'s aim
-  trace. A `trigger_use` is never touched either (contents 0x200000); it
-  fires off the use key's aim pick. A trigger-woken thread runs on the next
-  frame's clock.
+  trace, which a script model's mesh stops, hidden or not: a bot that plants
+  or defuses must stand where the mesh leaves the trigger open. A
+  `trigger_use` is never touched either (contents 0x200000); it fires off the
+  use key's aim pick. A trigger-woken thread runs on the next frame's clock.
 - A trigger's own `"trigger"` (touch, hurt, lookat, damage) goes through
   `G_RunFrame`'s queue, one per entity a round (`host.trigger_fires`, pushed
   through `GameHost::queue_trigger`, which refuses one past 0x100 for the
