@@ -25,15 +25,15 @@ impl MapFile {
         })
     }
 
-    /// The neutral world (`crate::world::from_bsp`).
-    pub fn world(&self) -> MapWorld {
-        crate::world::from_bsp(&self.bsp)
+    /// The neutral world as a renderer draws it (`crate::world::from_bsp`), `data` the bytes
+    /// [`Self::parse`] took.
+    pub fn world(&self, data: &[u8]) -> Result<MapWorld> {
+        crate::world::from_bsp(&self.bsp, data)
     }
 
-    /// [`Self::world`] without the lightmap pages, for a dedicated server
-    /// (`crate::world::from_bsp_unlit`).
-    pub fn world_unlit(&self) -> MapWorld {
-        crate::world::from_bsp_unlit(&self.bsp)
+    /// The neutral world without what only a renderer reads (`crate::world::game_world`).
+    pub fn game_world(&self) -> MapWorld {
+        crate::world::game_world(&self.bsp)
     }
 
     /// The world's collision model.
@@ -46,21 +46,11 @@ impl MapFile {
         crate::outdoor::sky_bounds(&self.bsp)
     }
 
-    /// The world and the collision.
+    /// The game's world and, built on a thread beside it, the collision.
     pub fn load(&self) -> Result<LoadedMap> {
-        self.load_with(Self::world)
-    }
-
-    /// [`Self::load`] over [`Self::world_unlit`].
-    pub fn load_unlit(&self) -> Result<LoadedMap> {
-        self.load_with(Self::world_unlit)
-    }
-
-    /// The collision builds on a thread beside `world`.
-    fn load_with(&self, world: fn(&MapFile) -> MapWorld) -> Result<LoadedMap> {
         let (world, clip) = std::thread::scope(|sc| {
             let clip = sc.spawn(|| self.clip());
-            let world = world(self);
+            let world = self.game_world();
             (world, vcod_common::laps::joined(clip))
         });
         Ok(LoadedMap {
@@ -128,7 +118,7 @@ pub fn clip_map(b: &D3dBsp) -> Result<ClipMap> {
     crate::collision::build(&clip_lumps(b))
 }
 
-/// `world` is `b`'s own, off `crate::world::from_bsp`.
+/// `world` is `b`'s own, off [`crate::world::game_world`] or `crate::world::from_bsp`.
 pub fn collision_world(
     b: &D3dBsp,
     world: &MapWorld,
@@ -151,9 +141,9 @@ mod tests {
             return;
         };
         let data = fs.read("maps/mp/mp_toujane.d3dbsp").unwrap();
-        let direct = MapFile::parse(&data).unwrap().world();
+        let direct = MapFile::parse(&data).unwrap().game_world();
         fs.clear_references();
-        let found = MapFile::find(&fs, "mp_toujane").unwrap().world();
+        let found = MapFile::find(&fs, "mp_toujane").unwrap().game_world();
         assert_eq!(found.entities, direct.entities);
         assert_eq!(fs.referenced_paks().len(), 1);
         assert!(MapFile::find(&fs, "mp_nowhere").is_err());

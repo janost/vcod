@@ -351,7 +351,7 @@ fn world_and_walk(row: &mut Row, fs: &Pk3Fs, map: &str) -> anyhow::Result<MapWor
         .read(&format!("maps/mp/{map}.d3dbsp"))
         .context("no .d3dbsp")?;
     let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data)?;
-    let w = vcod_cod2::world::from_bsp(&b);
+    let w = vcod_cod2::world::from_bsp(&b, &data)?;
     row.materials = w.materials.len();
     row.sky = w
         .materials

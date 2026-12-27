@@ -646,7 +646,11 @@ snapshot, which is ahead of `cg.time`, less one frame's turn. On a mover that
 turns it steps once a snapshot, 50 ms of the turn at a time: 4.5 degrees at 90
 degrees a second. INFERRED, from the two calls.
 
-vcod: `cod4_predict::Movers`, the same two calls.
+vcod: `cod4_predict::Movers`, the same two calls. The drawn yaw differs on
+purpose: it takes the first call's yaw step and leaves out the second's, so the
+view turns with the mover as the frame draws it. The replay keeps retail's yaw,
+which the origin, the error and an own round's aim come from. VERIFIED
+(`a_mover_carries_its_rider`).
 
 
 ## 6. A capture's view between its cmds

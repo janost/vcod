@@ -84,17 +84,17 @@ pub struct Material {
     pub content_flags: u32,
 }
 
-/// One lump 1 page, split into its four images.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LightmapPage {
+/// One lump 1 page, split into its four images where they lie in the file ([`lightmap_pages`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LightmapPage<'a> {
     /// Images 0, 1, 2: 512x512, 4 bytes a texel (A8R8G8B8), the red, green and blue coefficients
     /// (not measured).
-    pub rgba: [Vec<u8>; 3],
+    pub rgba: [&'a [u8]; 3],
     /// Image 3: 1024x1024, 1 byte a texel (L8), the sun visibility.
-    pub sun: Vec<u8>,
+    pub sun: &'a [u8],
 }
 
-impl LightmapPage {
+impl LightmapPage<'_> {
     pub const RGBA_SIZE: usize = 512;
     pub const SUN_SIZE: usize = 1024;
 }
@@ -304,7 +304,8 @@ impl Visibility {
 pub struct D3dBsp {
     pub header: Header,
     pub materials: Vec<Material>,
-    pub lightmaps: Vec<LightmapPage>,
+    /// How many pages lump 1 holds ([`lightmap_pages`]).
+    pub lightmap_pages: usize,
     pub light_grid: Vec<LightGridEntry>,
     pub light_grid_colours: Vec<LightGridColour>,
     pub planes: Vec<Plane>,
@@ -379,11 +380,16 @@ impl Rec<'_> {
 /// The file and its directory, for slicing lumps.
 struct File<'a> {
     data: &'a [u8],
-    header: &'a Header,
+    header: Header,
 }
 
-impl File<'_> {
-    fn bytes(&self, i: usize) -> &[u8] {
+impl<'a> File<'a> {
+    fn parse(data: &'a [u8]) -> Result<Self> {
+        let header = Header::parse(data)?;
+        Ok(File { data, header })
+    }
+
+    fn bytes(&self, i: usize) -> &'a [u8] {
         // `Header::parse` checked every non-empty lump against the file.
         let l = self.header.lumps[i];
         if l.length == 0 {
@@ -401,6 +407,24 @@ impl File<'_> {
         );
         Ok(b.chunks_exact(size).map(|r| f(Rec(r))).collect())
     }
+}
+
+/// Lump 1 of the `.d3dbsp` in `data`: 4 to 16 MB that only a renderer reads.
+pub fn lightmap_pages(data: &[u8]) -> Result<Vec<LightmapPage<'_>>> {
+    let lm = File::parse(data)?.bytes(lump::LIGHTMAPS);
+    ensure!(
+        lm.len().is_multiple_of(LIGHTMAP_PAGE_BYTES),
+        "lump 1: funny lump size {} (page {LIGHTMAP_PAGE_BYTES})",
+        lm.len()
+    );
+    let (pages, _) = lm.as_chunks::<LIGHTMAP_PAGE_BYTES>();
+    Ok(pages
+        .iter()
+        .map(|p| LightmapPage {
+            rgba: std::array::from_fn(|k| &p[k * 0x10_0000..(k + 1) * 0x10_0000]),
+            sun: &p[0x30_0000..],
+        })
+        .collect())
 }
 
 /// `first .. first + count` within `len`, both non-negative.
@@ -458,12 +482,7 @@ impl Header {
 impl D3dBsp {
     /// Decodes and validates a whole file.
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let header = Header::parse(data)?;
-        let file = File {
-            data,
-            header: &header,
-        };
-        let f = &file;
+        let f = File::parse(data)?;
         use lump::*;
 
         let materials = f.records(MATERIALS, 72, |r| {
@@ -475,21 +494,7 @@ impl D3dBsp {
                 content_flags: r.u32(0x44),
             }
         })?;
-        let lm = f.bytes(LIGHTMAPS);
-        ensure!(
-            lm.len().is_multiple_of(LIGHTMAP_PAGE_BYTES),
-            "lump 1: funny lump size {} (page {LIGHTMAP_PAGE_BYTES})",
-            lm.len()
-        );
-        let lightmaps = lm
-            .as_chunks::<LIGHTMAP_PAGE_BYTES>()
-            .0
-            .iter()
-            .map(|p| LightmapPage {
-                rgba: std::array::from_fn(|k| p[k * 0x10_0000..(k + 1) * 0x10_0000].to_vec()),
-                sun: p[0x30_0000..].to_vec(),
-            })
-            .collect();
+        let lightmap_pages = lightmap_pages(data)?.len();
         let light_grid = f.records(LIGHT_GRID_ENTRIES, 8, |r| LightGridEntry {
             key: r.u32(0),
             low: r.u8(4),
@@ -690,9 +695,9 @@ impl D3dBsp {
         let entities = vcod_common::text::latin1(&ents[..end]);
 
         let bsp = Self {
-            header,
+            header: f.header,
             materials,
-            lightmaps,
+            lightmap_pages,
             light_grid,
             light_grid_colours,
             planes,
@@ -804,7 +809,7 @@ impl D3dBsp {
                 s.material
             );
             ensure!(
-                s.lightmap == NO_LIGHTMAP || index_ok(s.lightmap as i64, self.lightmaps.len()),
+                s.lightmap == NO_LIGHTMAP || index_ok(s.lightmap as i64, self.lightmap_pages),
                 "surface {i}: lightmap {} out of range",
                 s.lightmap
             );
@@ -835,9 +840,9 @@ impl D3dBsp {
             );
         }
         ensure!(
-            (lm_max + 1) as usize == self.lightmaps.len(),
+            (lm_max + 1) as usize == self.lightmap_pages,
             "funny lump size: {} lightmap pages, surfaces use {}",
-            self.lightmaps.len(),
+            self.lightmap_pages,
             lm_max + 1
         );
 

@@ -782,9 +782,9 @@ pub fn segment_enters_hulls(
         .min_by(|a, b| a.total_cmp(b))
 }
 
-/// The first lookat on the aim ray, if neither the world nor a live body but `pass` stops it sooner
-/// (object model doc 23.1). `aim` is `[pitch, yaw]` in wire degrees. Script models are not tested,
-/// and every other trigger kind is skipped.
+/// The first lookat on the aim ray, if no world, script model, vehicle or live body but `pass`
+/// stops it sooner (object model doc 23.1). `aim` is `[pitch, yaw]` in wire degrees. Every other
+/// trigger kind is skipped.
 pub fn aim_trace(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -812,6 +812,14 @@ pub fn aim_trace(
             .fraction
     });
     if lookat_f >= world_f {
+        return None;
+    }
+    let aimer = host.ents.handle(pass as u32);
+    let line = (start, end);
+    let mask = AIM_WORLD_MASK;
+    if crate::game::builtins::combat::script_model_hit(host, cx, line, mask, aimer, lookat_f)
+        .is_some()
+    {
         return None;
     }
     let bodies: Vec<_> = host
@@ -1407,7 +1415,7 @@ mod tests {
     }
 
     #[test]
-    fn a_world_brush_between_eye_and_lookat_blocks_the_aim_trace() {
+    fn a_brush_or_a_script_model_between_eye_and_lookat_blocks_the_aim_trace() {
         let (mut vm, mut host) = crate::game::testing::fixture();
         let world = |extra: &[(Vec3, Vec3)]| {
             Some(std::rc::Rc::new(crate::world::World {
@@ -1445,6 +1453,38 @@ mod tests {
                 aim_trace(&mut host, cx, 0, [0.0, 0.0, 60.0], [0.0, 0.0], false, 0),
                 None
             );
+
+            host.world = world(&[]);
+            let wall = vcod_common::collision::ModelTri {
+                tri: [
+                    Vec3::new(0.0, -50.0, 0.0),
+                    Vec3::new(0.0, -50.0, 200.0),
+                    Vec3::new(0.0, 150.0, 0.0),
+                ],
+                contents: 1,
+                surface_flags: 0,
+            };
+            host.xmodel_collision.insert(
+                "xmodel/test_wall".into(),
+                Some((std::sync::Arc::from(vec![wall]), Default::default())),
+            );
+            let model = host.ents.spawn(cx).unwrap();
+            for (name, v) in [
+                ("classname", Value::String(cx.intern_exact("script_model"))),
+                ("model", Value::String(cx.intern_exact("xmodel/test_wall"))),
+            ] {
+                let field = cx.intern_folded(name);
+                host.set_field(cx, model, field, v).unwrap();
+            }
+            for (x, seen) in [(150.0, None), (400.0, Some(id))] {
+                host.set_field(cx, model, origin, Value::Vector([x, 0.0, 0.0]))
+                    .unwrap();
+                assert_eq!(
+                    aim_trace(&mut host, cx, 0, [0.0, 0.0, 60.0], [0.0, 0.0], false, 0),
+                    seen,
+                    "a script model at x {x}"
+                );
+            }
         });
     }
 

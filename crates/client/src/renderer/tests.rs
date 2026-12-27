@@ -50,6 +50,24 @@ fn gather_copies_visible_ranges_batch_by_batch() {
 }
 
 #[test]
+fn past_the_quad_cap_the_farthest_go() {
+    let at = |x: usize| crate::fx::sim::FxQuad {
+        verts: [[x as f32, 0.0, 0.0]; 4],
+        uvs: [[0.0; 2]; 4],
+        rgba: [1.0; 4],
+        shader: "smoke".into(),
+    };
+    let mut quads: Vec<_> = (1..=MAX_FX_QUADS + 10).map(at).collect();
+    crate::fx::sim::sort_back_to_front(&mut quads, glam::Vec3::ZERO);
+    let ends = |q: &[crate::fx::sim::FxQuad]| {
+        let kept = nearest(q);
+        [kept[0].verts[0][0], kept[kept.len() - 1].verts[0][0]]
+    };
+    assert_eq!(ends(&quads), [MAX_FX_QUADS as f32, 1.0]);
+    assert_eq!(ends(&quads[10..]), [MAX_FX_QUADS as f32, 1.0], "at the cap");
+}
+
+#[test]
 fn packs_identity_block_and_bone_bases() {
     let id = Mat4::IDENTITY.to_cols_array();
     let bones_a = vec![Mat4::from_translation(glam::Vec3::X); 3];

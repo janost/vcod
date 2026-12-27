@@ -212,7 +212,7 @@ fn the_engine_world_traces_through_the_clip_map() {
     for map in ["mp_toujane", "mp_brecourt"] {
         let b = load(&fs, map);
         let clip = vcod_cod2::map::clip_map(&b).unwrap();
-        let w = vcod_cod2::world::from_bsp(&b);
+        let w = vcod_cod2::world::game_world(&b);
         let cw = vcod_cod2::map::collision_world(
             &b,
             &w,

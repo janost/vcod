@@ -3604,9 +3604,12 @@ impl App {
             return;
         };
         // the old surface must go before the new one is made
-        self.renderer = None;
+        let old = self.renderer.take().map(|mut r| r.take_prewarmed());
         match self.build_renderer(window) {
-            Ok(r) => self.renderer = Some(r),
+            Ok(mut r) => {
+                r.prewarm_as(&self.fs, &old.unwrap_or_default());
+                self.renderer = Some(r);
+            }
             Err(e) => return self.fail(event_loop, e),
         }
         if let Mode::Online {

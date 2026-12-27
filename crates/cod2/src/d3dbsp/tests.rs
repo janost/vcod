@@ -127,11 +127,12 @@ fn occluded(edge: [u8; 4]) -> Map {
 
 const EYE: glam::Vec3 = glam::Vec3::new(1.0, 2.0, 64.0);
 
-/// The world's visibility from [`EYE`], as a frame asks it.
-fn look(b: &D3dBsp) -> vcod_common::vis::Visible {
+/// The visibility from [`EYE`] in the world of `b`, the map in `data`, as a frame asks it.
+fn look(b: &D3dBsp, data: &[u8]) -> vcod_common::vis::Visible {
     use vcod_common::vis::{Frustum, WorldVis};
     let frustum = Frustum::from_view_proj(glam::Mat4::IDENTITY);
-    WorldVis::build(&crate::world::from_bsp(b)).visible(EYE, &frustum, None)
+    let world = crate::world::from_bsp(b, data).unwrap();
+    WorldVis::build(&world).visible(EYE, &frustum, None)
 }
 
 fn err(m: &Map) -> String {
@@ -265,18 +266,20 @@ fn light_grid_and_lightmaps_decode() {
     ]
     .concat();
     let colours: Vec<u8> = (0..48).collect();
-    let b = Map::minimal()
+    let map = Map::minimal()
         .with(lump::LIGHTMAPS, page)
         .with(lump::SURFACES, surf)
         .with(lump::LIGHT_GRID_ENTRIES, grid)
-        .with(lump::LIGHT_GRID_COLOURS, colours)
-        .parse()
-        .unwrap();
-    assert_eq!(b.lightmaps.len(), 1);
-    assert_eq!(b.lightmaps[0].rgba[1][0], 7);
-    assert_eq!(b.lightmaps[0].rgba[0].len(), 512 * 512 * 4);
-    assert_eq!(b.lightmaps[0].sun.len(), 1024 * 1024);
-    assert_eq!(b.lightmaps[0].sun[5], 9);
+        .with(lump::LIGHT_GRID_COLOURS, colours);
+    let b = map.parse().unwrap();
+    assert_eq!(b.lightmap_pages, 1);
+    let data = map.bytes();
+    let pages = lightmap_pages(&data).unwrap();
+    assert_eq!(pages.len(), 1);
+    assert_eq!(pages[0].rgba[1][0], 7);
+    assert_eq!(pages[0].rgba[0].len(), 512 * 512 * 4);
+    assert_eq!(pages[0].sun.len(), 1024 * 1024);
+    assert_eq!(pages[0].sun[5], 9);
     assert_eq!(
         b.light_grid[0],
         LightGridEntry {
@@ -429,8 +432,9 @@ fn trees_that_are_not_trees_are_refused() {
 /// An edge names a vertex by its lump slot's low byte.
 #[test]
 fn an_occluder_edge_past_its_planes_or_vertices_is_refused() {
-    let b = occluded([0, 1, 1, 3]).parse().unwrap();
-    assert_eq!(look(&b).stats.occluders, 1);
+    let good = occluded([0, 1, 1, 3]);
+    let b = good.parse().unwrap();
+    assert_eq!(look(&b, &good.bytes()).stats.occluders, 1);
     for edge in [[5, 0, 1, 1], [0, 2, 1, 1], [0, 1, 0, 1], [0, 1, 1, 4]] {
         let e = err(&occluded(edge));
         assert!(e.contains("occluder 0: edge"), "{edge:?}: {e}");
@@ -444,7 +448,7 @@ fn noise_never_panics() {
         let Ok(bsp) = D3dBsp::parse(b) else {
             return;
         };
-        look(&bsp);
+        look(&bsp, b);
         if let Ok(clip) = crate::map::clip_map(&bsp) {
             let (a, z) = (glam::Vec3::splat(-64.0), glam::Vec3::splat(64.0));
             clip.trace(a, z, glam::Vec3::splat(-15.0), glam::Vec3::splat(15.0), !0);

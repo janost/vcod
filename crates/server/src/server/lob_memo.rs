@@ -61,8 +61,7 @@ fn same_model(a: &PlacedModel, b: &PlacedModel) -> bool {
     a.id == b.id
         && bits(a.origin) == bits(b.origin)
         && a.axis.to_cols_array().map(f32::to_bits) == b.axis.to_cols_array().map(f32::to_bits)
-        && std::sync::Arc::ptr_eq(&a.tris, &b.tris)
-        && std::sync::Arc::ptr_eq(&a.surfs, &b.surfs)
+        && a.mesh.same(&b.mesh)
         && a.owner == b.owner
         && a.takes_damage == b.takes_damage
         && a.body == b.body
@@ -297,8 +296,10 @@ mod tests {
             id: vcod_gsc::EntId(70, 0),
             origin: Vec3::new(x, 0.0, 0.0),
             axis: glam::Mat3::IDENTITY,
-            tris: std::sync::Arc::from(Vec::new()),
-            surfs: std::sync::Arc::from(Vec::new()),
+            mesh: crate::game::combat::ModelMesh::Bind((
+                std::sync::Arc::from(Vec::new()),
+                std::sync::Arc::from(Vec::new()),
+            )),
             owner: None,
             takes_damage: true,
             body: false,
