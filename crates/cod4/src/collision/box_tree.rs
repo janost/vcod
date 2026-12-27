@@ -1,0 +1,130 @@
+//! A tree over boxes, so a point trace tests only the static models, and of a
+//! big surface only the triangles, that its segment can reach. The walk it
+//! feeds still visits them in index order, so the result is the flat walk's.
+
+use glam::Vec3;
+
+use super::box_misses;
+
+/// Boxes a leaf holds at most.
+const LEAF: usize = 8;
+
+#[derive(Clone, Debug)]
+struct Node {
+    lo: Vec3,
+    hi: Vec3,
+    /// A leaf's run in `order`, or an inner node's right child (its left
+    /// child is the next node) with `count` 0.
+    first: u32,
+    count: u32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct BoxTree {
+    nodes: Vec<Node>,
+    order: Vec<u32>,
+}
+
+impl BoxTree {
+    /// Over `boxes`, each an index with its low and high corner.
+    pub(super) fn build(mut boxes: Vec<(u32, Vec3, Vec3)>) -> BoxTree {
+        let mut nodes = Vec::new();
+        if !boxes.is_empty() {
+            Self::split(&mut nodes, &mut boxes, 0);
+        }
+        BoxTree {
+            nodes,
+            order: boxes.iter().map(|b| b.0).collect(),
+        }
+    }
+
+    /// The nodes over `run`, which starts at `from` in the tree's order.
+    fn split(nodes: &mut Vec<Node>, run: &mut [(u32, Vec3, Vec3)], from: usize) {
+        let (lo, hi) = run.iter().fold(
+            (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+            |(lo, hi), b| (lo.min(b.1), hi.max(b.2)),
+        );
+        let at = nodes.len();
+        nodes.push(Node {
+            lo,
+            hi,
+            first: from as u32,
+            count: run.len() as u32,
+        });
+        if run.len() <= LEAF {
+            return;
+        }
+        let e = hi - lo;
+        let axis = if e.x >= e.y && e.x >= e.z {
+            0
+        } else if e.y >= e.z {
+            1
+        } else {
+            2
+        };
+        let centre = |b: &(u32, Vec3, Vec3)| b.1[axis] + b.2[axis];
+        let mid = run.len() / 2;
+        run.select_nth_unstable_by(mid, |a, b| centre(a).total_cmp(&centre(b)));
+        nodes[at].count = 0;
+        let (left, right) = run.split_at_mut(mid);
+        Self::split(nodes, left, from);
+        nodes[at].first = nodes.len() as u32;
+        Self::split(nodes, right, from + mid);
+    }
+
+    /// Into `out`, ascending: every index whose box the segment meets
+    /// before `fraction`, and maybe some more.
+    pub(super) fn candidates(&self, start: Vec3, end: Vec3, fraction: f32, out: &mut Vec<u32>) {
+        out.clear();
+        if !self.nodes.is_empty() {
+            self.reach(0, start, end, fraction, out);
+        }
+        out.sort_unstable();
+    }
+
+    fn reach(&self, n: usize, start: Vec3, end: Vec3, fraction: f32, out: &mut Vec<u32>) {
+        let node = &self.nodes[n];
+        if box_misses(start, end, node.lo, node.hi, fraction) {
+            return;
+        }
+        if node.count > 0 {
+            let run = node.first as usize..(node.first + node.count) as usize;
+            out.extend_from_slice(&self.order[run]);
+        } else {
+            self.reach(n + 1, start, end, fraction, out);
+            self.reach(node.first as usize, start, end, fraction, out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_candidates_hold_every_box_the_segment_meets_in_order() {
+        let mut seed = 7u32;
+        let mut r = move |span: f32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1 << 24) as f32 * span
+        };
+        let boxes: Vec<(u32, Vec3, Vec3)> = (0..500)
+            .map(|i| {
+                let lo = Vec3::new(r(4000.0), r(4000.0), r(400.0));
+                (i, lo, lo + Vec3::new(r(200.0), r(200.0), r(100.0)))
+            })
+            .collect();
+        let tree = BoxTree::build(boxes.clone());
+        let mut out = Vec::new();
+        for _ in 0..2000 {
+            let a = Vec3::new(r(4000.0), r(4000.0), r(500.0));
+            let b = a + Vec3::new(r(2000.0) - 1000.0, r(2000.0) - 1000.0, r(200.0) - 100.0);
+            let f = r(1.0);
+            tree.candidates(a, b, f, &mut out);
+            assert!(out.is_sorted());
+            let met = |&&(_, lo, hi): &&(u32, Vec3, Vec3)| !box_misses(a, b, lo, hi, f);
+            let mut want = boxes.iter().filter(met).map(|b| b.0);
+            assert!(want.all(|i| out.binary_search(&i).is_ok()), "{a} {b}");
+        }
+    }
+}
