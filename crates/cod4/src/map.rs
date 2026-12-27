@@ -464,7 +464,7 @@ impl ServerMap {
 
     /// The map in a zone walked with [`Keep::Collision`] or more, its clip
     /// map checked.
-    fn from_assets(a: &Assets) -> Result<ServerMap> {
+    pub(crate) fn from_assets(a: &Assets) -> Result<ServerMap> {
         let (world, clip) = one_map(a)?;
         check_clip(clip)?;
         ServerMap::of(a, world, clip)

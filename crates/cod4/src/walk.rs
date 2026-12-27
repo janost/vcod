@@ -1004,6 +1004,338 @@ mod tests {
         assert!(w.stats.unresolved.is_empty());
     }
 
+    /// A map zone's bodies as the walk reads them.
+    #[derive(Default)]
+    struct Bodies {
+        bytes: Vec<u8>,
+        /// Where the virtual block stands.
+        at: u32,
+    }
+
+    impl Bodies {
+        /// `b` in the virtual block; the token that names it.
+        fn add(&mut self, align: u32, b: &[u8]) -> u32 {
+            self.at = self.at.next_multiple_of(align);
+            let token = addr(Block::Virtual, self.at) + 1;
+            self.bytes.extend(b);
+            self.at += b.len() as u32;
+            token
+        }
+    }
+
+    /// A struct of `len` bytes, 0 but for the words at their offsets.
+    fn record(len: usize, words: &[(usize, u32)]) -> Vec<u8> {
+        let mut b = vec![0; len];
+        for &(o, w) in words {
+            b[o..o + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        b
+    }
+
+    fn floats(at: usize, v: &[f32]) -> Vec<(usize, u32)> {
+        (v.iter().enumerate())
+            .map(|(i, f)| (at + 4 * i, f.to_bits()))
+            .collect()
+    }
+
+    const fn pair(lo: u16, hi: u16) -> u32 {
+        lo as u32 | (hi as u32) << 16
+    }
+
+    /// The bodies of a map zone: a clip map, a gfx world and a light list. The clip map has a plane
+    /// that parts two leafs, a brush with a sloped side, a terrain partition with a border, a
+    /// submodel and a static model; the world has a cell on each side of the plane, a portal each
+    /// way, a surface tree, a brush model, a cull group, a light grid and the static model.
+    fn map_bodies() -> Vec<u8> {
+        const INLINE: u32 = u32::MAX;
+        const LO: [f32; 3] = [-256.0; 3];
+        const HI: [f32; 3] = [256.0; 3];
+        let bounds = |at: usize| floats(at, &[LO, HI].concat());
+        let with = |len: usize, parts: &[Vec<(usize, u32)>]| record(len, &parts.concat());
+        let mut z = Bodies {
+            bytes: le(&[0, 0, 3, INLINE, 0x0B, INLINE, 0x10, INLINE, 0x0C, INLINE]),
+            at: 24,
+        };
+
+        let clip = [
+            8, 16, 24, 32, 48, 56, 64, 72, 88, 96, 108, 116, 124, 132, 140, 148, 152,
+        ]
+        .into_iter()
+        .zip([2, 1, 1, 1, 1, 2, 2, 1, 4, 2, 1, 1, 1, 1, 1, 1, 1]);
+        let slots = [
+            0, 12, 20, 28, 36, 44, 52, 60, 68, 76, 92, 100, 104, 112, 120, 128, 136, 144, 156, 164,
+        ];
+        let slots = slots.map(|o| (o, INLINE)).to_vec();
+        z.bytes
+            .extend(with(0x11C, &[clip.collect(), slots, vec![(40, 3)]]));
+        z.add(1, b"maps/mp/a.d3dbsp\0");
+        let slope = std::f32::consts::FRAC_1_SQRT_2;
+        let planes = [
+            record(0x14, &floats(0, &[1.0, 0.0, 0.0, 0.0])),
+            with(
+                0x14,
+                &[floats(0, &[slope, 0.0, slope, 40.0]), vec![(16, 3)]],
+            ),
+        ];
+        let planes = z.add(4, &planes.concat());
+
+        let placed = [
+            vec![(4, INLINE)],
+            floats(8, &[100.0, 0.0, 0.0]),
+            floats(20, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]),
+            floats(56, &[90.0, -10.0, -10.0, 110.0, 10.0, 10.0]),
+        ];
+        let clip_model = z.add(4, &with(0x50, &placed)) + 4;
+        // the model: a surface with its material, one LOD, a collision triangle
+        let model = [(0, INLINE), (4, 1 << 16), (32, INLINE), (36, INLINE)].to_vec();
+        let model = [
+            model,
+            floats(40, &[1000.0]),
+            vec![(44, 1), (152, INLINE), (156, 1), (160, 1), (196, 1)],
+        ];
+        z.bytes.extend(with(0xDC, &model));
+        z.add(1, b"crate\0");
+        z.add(
+            4,
+            &record(0x38, &[(0, 3 << 16), (4, 1), (12, INLINE), (28, INLINE)]),
+        );
+        let corner = |x: f32, y: f32| record(0x20, &floats(0, &[x, y, 10.0, 1.0]));
+        let corners = [corner(-10.0, -10.0), corner(10.0, -10.0), corner(0.0, 10.0)];
+        z.bytes.extend(corners.concat());
+        z.bytes.extend([0, 0, 1, 0, 2, 0]);
+        z.add(4, &le(&[INLINE]));
+        z.bytes.extend(record(0x50, &[(0, INLINE)]));
+        z.add(1, b"wood\0");
+        let hull = floats(8, &[-10.0, -10.0, 0.0, 10.0, 10.0, 10.0]);
+        z.add(4, &with(0x2C, &[vec![(0, INLINE), (4, 1), (36, 1)], hull]));
+        let tri = [
+            0.0, 0.0, 1.0, 10.0, 0.05, 0.0, 0.0, 0.5, 0.0, 0.05, 0.0, 0.5,
+        ];
+        z.add(4, &record(0x30, &floats(0, &tri)));
+
+        z.add(
+            4,
+            &with(0x48, &[vec![(0, u32::from_le_bytes(*b"wood")), (68, 1)]]),
+        );
+        let sides = z.add(4, &le(&[planes + 0x14, 0, pair(0, 3)]));
+        let edges = z.add(1, &[0, 1, 2]);
+        z.add(4, &le(&[planes, pair(-1i16 as u16, -2i16 as u16)]));
+        // both leafs hold the terrain and the brush
+        let leaf = with(
+            0x2C,
+            &[vec![(0, pair(0, 1)), (4, 1), (8, 1), (36, 1)], bounds(12)],
+        );
+        z.add(4, &[&leaf[..], &leaf].concat());
+        let brushes = z.add(2, &0u16.to_le_bytes());
+        let holder = record(0x14, &[]);
+        let list = record(0x14, &[(0, pair(0, 1)), (4, 1), (8, brushes)]);
+        z.add(4, &[holder, list].concat());
+        let ground = [LO, [256.0, -256.0, -256.0], [256.0, 256.0, -256.0]];
+        let ground = [ground.concat(), vec![-256.0, 256.0, -256.0]].concat();
+        z.add(4, &record(0x30, &floats(0, &ground)));
+        z.add(2, &[0u16, 1, 2, 0, 2, 3].map(u16::to_le_bytes).concat());
+        z.add(1, &[0x3F, 0, 0, 0]);
+        let border = [0.0, 1.0, 256.0, -256.0, 0.0, -256.0, 512.0];
+        let borders = z.add(4, &record(0x1C, &floats(0, &border)));
+        z.add(4, &le(&[2 | 1 << 8, 0, borders]));
+        let half = floats(0, &[0.0, 0.0, -256.0, 256.0, 256.0, 1.0]);
+        z.add(4, &record(0x20, &half));
+        let submodel = [bounds(0), floats(24, &[443.0])];
+        z.add(4, &[&with(0x1C, &submodel)[..], &leaf].concat());
+        let brush = [
+            floats(0, &[-64.0, -64.0, 0.0]),
+            vec![(12, 1), (28, 1), (32, sides), (48, edges)],
+            floats(16, &[64.0, 64.0, 32.0]),
+        ];
+        z.add(16, &with(0x50, &brush));
+        z.add(1, &[0xFF]);
+        let ents = b"{\n\"classname\" \"worldspawn\"\n}\n\0";
+        z.bytes.extend(le(&[INLINE, INLINE, ents.len() as u32]));
+        z.add(1, b"maps/mp/a.d3dbsp\0");
+        z.add(1, ents);
+
+        let world = [
+            (0, INLINE),
+            // planes, dpvs nodes, indices, surfaces, sky surfaces, vertices
+            (8, 2),
+            (244, planes),
+            (12, 4),
+            (248, INLINE),
+            (16, 6),
+            (20, INLINE),
+            (24, 1),
+            (660, INLINE),
+            (32, 1),
+            (36, INLINE),
+            (48, 4),
+            (52, INLINE),
+            // the sun and the lights, cull groups, probes, cells
+            (216, 1),
+            (220, 2),
+            (224, 1),
+            (664, INLINE),
+            (228, 1),
+            (232, INLINE),
+            (240, 2),
+            (260, INLINE),
+            // the light grid: one row along x of one column
+            (292, 0),
+            (296, 1),
+            (300, INLINE),
+            (304, 16),
+            (308, INLINE),
+            (312, 1),
+            (316, INLINE),
+            (320, 1),
+            (324, INLINE),
+            // brush models, materials, light regions
+            (336, 2),
+            (340, INLINE),
+            (372, 1),
+            (376, INLINE),
+            (576, INLINE),
+            // static models, sorted surfaces
+            (580, 1),
+            (584, 1),
+            (652, INLINE),
+            (656, INLINE),
+            (668, INLINE),
+        ];
+        z.bytes.extend(with(0x2DC, &[world.to_vec(), bounds(344)]));
+        z.add(1, b"maps/mp/a.d3dbsp\0");
+        z.add(2, &[0u16, 1, 2, 0, 2, 3].map(u16::to_le_bytes).concat());
+        z.add(4, &le(&[0]));
+        z.add(4, &record(0x10, &[]));
+        // in front of the plane cell 0, behind it cell 1
+        z.add(2, &[3u16, 3, 1, 2].map(u16::to_le_bytes).concat());
+        let cells = (z.at.next_multiple_of(4) | 4 << 28) + 1;
+        let cell = |trees| [(24, trees), (28, INLINE), (32, 1), (36, INLINE)].to_vec();
+        let lists = vec![(40, 1), (44, INLINE), (48, 1), (52, INLINE)];
+        let front = floats(0, &[&[0.0, -256.0, -256.0][..], &HI].concat());
+        let back = floats(0, &[&LO[..], &[0.0, 256.0, 256.0]].concat());
+        let both = [
+            with(0x38, &[front, cell(3), lists]),
+            with(0x38, &[back, cell(1)]),
+        ];
+        z.add(4, &both.concat());
+        let portal = |x: f32, to: u32| {
+            let plane = floats(12, &[x, 0.0, 0.0, 0.0]);
+            let axes = floats(44, &[0.0, 256.0, 0.0, 0.0, 0.0, 256.0]);
+            let slots = vec![(32, cells + 0x38 * to), (36, INLINE), (40, 4)];
+            with(0x44, &[plane, slots, axes])
+        };
+        let gate = [
+            [-256.0, -256.0],
+            [256.0, -256.0],
+            [256.0, 256.0],
+            [-256.0, 256.0],
+        ];
+        let gate = gate
+            .map(|[y, z]| floats(0, &[0.0, y, z]))
+            .map(|v| record(12, &v));
+        let tree = |kids: u16, own: &[(usize, u32)]| {
+            let surfaces = vec![(24, pair(kids, 1)), (28, pair(0, 1))];
+            with(0x2C, &[bounds(0), surfaces, own.to_vec()])
+        };
+        let trees = [
+            tree(2, &[(40, 0x2C)]),
+            tree(0, &[(32, pair(0, 1)), (36, INLINE)]),
+            tree(0, &[]),
+        ];
+        z.add(4, &trees.concat());
+        z.add(2, &0u16.to_le_bytes());
+        z.add(4, &portal(-1.0, 1));
+        z.add(4, &gate.concat());
+        z.add(4, &le(&[0]));
+        z.add(1, &[0]);
+        z.add(4, &tree(0, &[]));
+        z.add(4, &portal(1.0, 0));
+        z.add(4, &gate.concat());
+
+        z.add(2, &0u16.to_le_bytes());
+        z.add(
+            1,
+            &record(16, &[(0, pair(0, 1)), (4, pair(0, 1)), (12, 0x0101)]),
+        );
+        z.add(4, &le(&[1 << 16]));
+        z.add(4, &[0x80; 0xA8]);
+        let submodel = with(0x38, &[bounds(0), vec![(48, pair(1, 0))]]);
+        z.add(4, &[&submodel[..], &submodel].concat());
+        let material = z.add(4, &le(&[INLINE, 0]));
+        z.bytes
+            .extend(record(0x50, &[(0, INLINE), (60, 1), (76, INLINE)]));
+        z.add(1, b"dirt\0");
+        z.add(4, &le(&[0x0001_8812, 0xD]));
+        let verts = (ground.chunks(3)).map(|p| record(0x2C, &floats(0, p)));
+        z.add(4, &verts.collect::<Vec<_>>().concat());
+        // the sun has no region, the other light one hull with an axis
+        z.add(4, &le(&[0, 0, 1, INLINE]));
+        let hull = [floats(36, &[256.0; 9]), vec![(72, 1), (76, INLINE)]];
+        z.add(4, &with(0x50, &hull));
+        z.add(4, &record(0x14, &floats(0, &[0.0, 0.0, 1.0, 0.0, 256.0])));
+        z.add(2, &0u16.to_le_bytes());
+        z.add(
+            4,
+            &record(0x1C, &floats(0, &[90.0, -10.0, 0.0, 110.0, 10.0, 10.0])),
+        );
+        let no_lightmap = u32::from(crate::map::NO_LIGHTMAP);
+        let surface = vec![(8, pair(4, 2)), (16, material), (20, no_lightmap | 1 << 16)];
+        z.add(4, &with(0x30, &[surface, bounds(24)]));
+        z.add(4, &with(0x20, &[bounds(0), vec![(24, 1)]]));
+        let placed = [
+            floats(0, &[1000.0, 100.0, 0.0, 0.0]),
+            floats(16, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0]),
+            vec![(56, clip_model), (68, 1 << 8)],
+        ];
+        z.add(4, &with(0x4C, &placed));
+
+        z.bytes.extend(le(&[INLINE, 0, 2, INLINE]));
+        z.add(1, b"maps/mp/a.d3dbsp\0");
+        let lamp = [vec![(0, 2)], floats(28, &[0.0, 0.0, 100.0, 300.0])];
+        z.add(4, &[record(0x44, &[(0, 1)]), with(0x44, &lamp)].concat());
+        z.bytes
+    }
+
+    /// The map in `a` as a server (a walk with [`Keep::Collision`]) or a client loads it, and a few
+    /// looks and traces through it: whether each part was taken.
+    fn load_map(a: &crate::assets::Assets, keep: Keep) -> bool {
+        use crate::map::{Map, ServerMap};
+        use glam::{Mat4, Vec3};
+        use vcod_common::vis::{Frustum, WorldVis};
+        const EYE: Vec3 = Vec3::new(100.0, 0.0, 60.0);
+        let clip = crate::collision::ClipMap::from_assets(a);
+        let map = match keep {
+            Keep::All => Map::from_assets(a).map(Some),
+            _ => ServerMap::from_assets(a).map(|_| None),
+        };
+        let (Ok(clip), Ok(map)) = (clip, map) else {
+            return false;
+        };
+        let end = Vec3::new(-100.0, 20.0, -300.0);
+        for box_ in [Vec3::ZERO, Vec3::splat(15.0)] {
+            for model in 0..clip.submodels.len().min(4) {
+                let mut t = clip.trace_model(model, EYE, end, -box_, box_, u32::MAX);
+                clip.trace_static_models(EYE, end, u32::MAX, &mut t);
+                clip.point_contents_model(model, end);
+                clip.submodel_brush_planes(model);
+            }
+        }
+        for b in 0..clip.brush_adjacent.len() {
+            clip.brush_faces(b);
+        }
+        let Some(map) = map else {
+            return true;
+        };
+        map.cell_at(EYE.to_array());
+        map.probe_finder().at(EYE.to_array());
+        let Ok((world, _)) = crate::mapworld::to_mapworld(&map, &[]) else {
+            return false;
+        };
+        let look = Frustum::from_view_proj(Mat4::IDENTITY);
+        WorldVis::build(&world).visible(EYE, &look, None);
+        true
+    }
+
     #[test]
     fn a_hostile_zone_never_panics() {
         let inflated = |blocks: &[u32; 9], body: &[u8]| {
@@ -1027,21 +1359,32 @@ mod tests {
         local.extend(b"v\0n\0");
         let raw = raw_file(1, 2, b"xy\0");
         let local_blocks = [28, 0, 0, 0, 40, 0, 0, 0, 0];
-        for (name, blocks, body) in [
-            ("localize zone", local_blocks, local),
-            ("rawfile zone", BLOCKS, raw),
+        let map_blocks = [0x1000, 1 << 16, 0, 0, 1 << 16, 0, 0, 0x1000, 0x1000];
+        for (name, blocks, body, rounds) in [
+            ("localize zone", local_blocks, local, 1000),
+            ("rawfile zone", BLOCKS, raw, 1000),
+            ("map zone", map_blocks, map_bodies(), 4000),
         ] {
             let good = inflated(&blocks, &body);
-            assert!(
-                Zone::open(&deflated(&good)[..])
-                    .and_then(|z| walk(z, Keep::All))
-                    .is_ok(),
-                "{name}"
-            );
-            vcod_common::testing::fuzz(name, &good, 1000, |m| {
+            let is_map = name == "map zone";
+            for keep in [Keep::None, Keep::Collision, Keep::All] {
+                let w = Zone::open(&deflated(&good)[..]).and_then(|z| walk(z, keep));
+                let w = w.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+                assert!(w.stats.unresolved.is_empty(), "{:?}", w.stats.unresolved);
+                assert!(
+                    !is_map || keep == Keep::None || load_map(&w.assets, keep),
+                    "{name} walked with {keep:?}"
+                );
+            }
+            vcod_common::testing::fuzz(name, &good, rounds, |m| {
+                let zone = deflated(m);
                 for keep in [Keep::None, Keep::Collision, Keep::All] {
-                    if let Ok(z) = Zone::open(&deflated(m)[..]) {
-                        let _ = walk(z, keep);
+                    // A map with an offset unresolved is refused (`Map::walk_zone`).
+                    if let Ok(w) = Zone::open(&zone[..]).and_then(|z| walk(z, keep))
+                        && w.stats.unresolved.is_empty()
+                        && keep != Keep::None
+                    {
+                        load_map(&w.assets, keep);
                     }
                 }
             });
