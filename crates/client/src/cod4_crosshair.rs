@@ -439,7 +439,7 @@ impl Canvas<'_> {
             verts: [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)],
             uvs: HudQuad::UNIT_UVS,
             rgba,
-            texture: img,
+            texture: img.into(),
         });
     }
 
@@ -627,7 +627,7 @@ mod tests {
             let [x, y] = middle(q, &sp);
             let [[x0, y0], [x1, y1], ..] = q.verts;
             let width = (x1 - x0).hypot(y1 - y0) / 2.0;
-            (q.texture.clone(), [x, y, width, q.rgba[3]])
+            (q.texture.to_string(), [x, y, width, q.rgba[3]])
         });
         on_grid.collect()
     }
@@ -723,7 +723,7 @@ mod tests {
                 ..view(&p, &def)
             };
             let q = quads(&up, &Dvars::default(), &sp, &|m| Some(m.to_string()));
-            assert!(q[..pieces].iter().all(|q| q.texture == "scope"));
+            assert!(q[..pieces].iter().all(|q| *q.texture == *"scope"));
             assert!(q[..pieces].iter().all(|q| q.rgba[3] == 0.5), "half way in");
             let area = |q: &HudQuad| {
                 let [a, _, c, _] = q.verts;
@@ -731,7 +731,7 @@ mod tests {
             };
             let covered: f32 = q[..pieces].iter().map(area).sum();
             assert_eq!(covered, 1280.0 * 960.0, "{size:?}");
-            let dot = q.iter().find(|q| q.texture == "reticle_center");
+            let dot = q.iter().find(|q| *q.texture == *"reticle_center");
             assert_eq!(dot.unwrap().rgba[3], 0.5, "the crosshair keeps the rest");
         }
         let (scoped, plain) = (sniper([200.0, 200.0]), rifle());
@@ -751,7 +751,7 @@ mod tests {
         let low = ScreenPlacement::scr_place(640.0, 480.0, 1.0);
         let image = |m: &str| Some(m.to_string());
         let q = quads(&view(&p, &scoped), &Dvars::default(), &low, &image);
-        assert!(q.iter().all(|q| q.texture == "scope_lowres"), "480 lines");
+        assert!(q.iter().all(|q| *q.texture == *"scope_lowres"), "480 lines");
         p.eflags = EF_TURRET;
         let on = |gun| View {
             turret: gun,

@@ -32,11 +32,11 @@ fn cod4_live_offscreen_waypoint_sits_on_the_edge_with_its_pointer() {
             size,
         };
         let q = f.hud.offscreen_waypoints(f.s, &eye, f.level);
-        let found = q.iter().any(|q| q.texture == icon);
+        let found = q.iter().any(|q| *q.texture == *icon);
         found.then(|| {
             (
                 q.iter()
-                    .map(|q| (q.texture.clone(), q.verts))
+                    .map(|q| (q.texture.to_string(), q.verts))
                     .collect::<Vec<_>>(),
                 icon,
                 pointer,

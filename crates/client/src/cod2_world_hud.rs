@@ -102,7 +102,7 @@ impl WorldView {
             ],
             uvs: HudQuad::UNIT_UVS,
             rgba,
-            texture: m.to_string(),
+            texture: m.into(),
         })
     }
 }
@@ -340,7 +340,7 @@ mod tests {
         let killcam = snapshot(-3000i32 as u32);
         let q = quads(&killcam);
         assert_eq!(q.len(), 1);
-        assert_eq!(q[0].texture, "headiconyouinkillcam");
+        assert_eq!(&*q[0].texture, "headiconyouinkillcam");
         // (6 + 10) x 0.0043 of the height a side of the centre.
         assert!((height(&q[0]) - 2.0 * 16.0 * 0.0043 * 480.0).abs() < 0.1);
     }

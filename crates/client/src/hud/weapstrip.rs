@@ -338,11 +338,11 @@ mod tests {
         let font = crate::hud::hudelem::tests::test_font();
         strip.build(s, now, &font, &|_| None, &loc, &v, &mut out);
         out.into_iter()
-            .filter(|q| q.texture != "fonts/test")
+            .filter(|q| *q.texture != *"fonts/test")
             .map(|q| {
                 let [x0, y0] = q.verts[0];
                 let [x1, y1] = q.verts[2];
-                (q.texture, [x0, y0, x1 - x0, y1 - y0])
+                (q.texture.to_string(), [x0, y0, x1 - x0, y1 - y0])
             })
             .collect()
     }

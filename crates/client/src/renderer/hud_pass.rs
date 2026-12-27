@@ -37,7 +37,7 @@ pub(super) struct HudPass {
     /// empty without a gamestate, where no cgame runs.
     pub(super) mip_names: HashSet<String>,
     /// (texture, quad count, additive) runs in draw order.
-    pub(super) runs: Vec<(String, usize, bool)>,
+    pub(super) runs: Vec<(Arc<str>, usize, bool)>,
     /// For the F3 overlay.
     pub(super) quad_count: usize,
 }
@@ -50,7 +50,7 @@ impl HudPass {
         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint16);
         let mut first = 0usize;
         for (texture, count, add) in &self.runs {
-            if let Some(Some(tex)) = self.textures.get(texture) {
+            if let Some(Some(tex)) = self.textures.get(&**texture) {
                 pass.set_pipeline(match (*add, single) {
                     (false, false) => &self.pipeline,
                     (false, true) => &self.pipeline_1x,
@@ -346,29 +346,34 @@ impl HudUpload<'_> {
 
         let (w, h) = self.size;
         let mut verts: Vec<HudVert> = Vec::with_capacity(quads.len() * 4);
-        let mut runs: Vec<(String, usize, bool)> = Vec::new();
+        let mut runs: Vec<(Arc<str>, usize, bool)> = Vec::new();
         // The texture the last quad named and what it resolved to: a run of
         // glyphs on one font page asks the same of every quad.
-        let mut last: Option<(&str, bool, f32)> = None;
+        let mut last: Option<(&Arc<str>, bool, bool, f32)> = None;
         for quad in quads {
-            let (key, add) = match quad.texture.strip_prefix(hud::ADDITIVE) {
-                Some(k) => (k, true),
-                None => (quad.texture.as_str(), false),
-            };
-            let (default, scale) = match last {
-                Some((t, default, scale)) if t == quad.texture => (default, scale),
-                _ => {
-                    let default = self.texture(pass, fs, key).is_some_and(|t| t.default);
-                    let name = default_shader_fallback(key).unwrap_or(key);
+            let same = last.filter(|(t, ..)| Arc::ptr_eq(t, &quad.texture) || **t == quad.texture);
+            let (_, black, default, scale) = match same {
+                Some(same) => {
+                    runs.last_mut().expect("the last quad's").1 += 1;
+                    same
+                }
+                None => {
+                    let (key, add) = match quad.texture.strip_prefix(hud::ADDITIVE) {
+                        Some(k) => (Arc::from(k), true),
+                        None => (quad.texture.clone(), false),
+                    };
+                    let default = self.texture(pass, fs, &key).is_some_and(|t| t.default);
+                    let name = default_shader_fallback(&key).unwrap_or(&key);
                     let scale = colour_scale(self.lib.get(name), self.identity_light);
-                    last = Some((quad.texture.as_str(), default, scale));
-                    (default, scale)
+                    let next = (&quad.texture, &*key == "black", default, scale);
+                    runs.push((key, 1, add));
+                    *last.insert(next)
                 }
             };
 
             // `black` shares `white`'s 1x1 texture; force the rgb here so it
             // draws black regardless of the element colour, alpha untouched.
-            let rgba = if key == "black" {
+            let rgba = if black {
                 [0.0, 0.0, 0.0, quad.rgba[3]]
             } else if default {
                 [1.0; 4]
@@ -384,10 +389,6 @@ impl HudUpload<'_> {
                     uv: quad.uvs[i],
                     color: rgba,
                 });
-            }
-            match runs.last_mut() {
-                Some((name, count, a)) if name == key && *a == add => *count += 1,
-                _ => runs.push((key.to_string(), 1, add)),
             }
         }
 

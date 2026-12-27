@@ -552,7 +552,7 @@ mod tests {
             w.build(&fonts, 2000, &v, &mut out);
             let q = out
                 .iter()
-                .position(|q| q.texture == "gfx/hud/death_melee")
+                .position(|q| *q.texture == *"gfx/hud/death_melee")
                 .unwrap();
             (out, q)
         };

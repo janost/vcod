@@ -324,7 +324,7 @@ fn cod4_live_uav_hardpoint_shows_on_the_dpad_and_pings_the_enemy() {
             .ok();
         }
         let t = since(t0);
-        if seen.icon.is_none() && f.quads.iter().any(|q| q.texture == radar_icon) {
+        if seen.icon.is_none() && f.quads.iter().any(|q| *q.texture == *radar_icon) {
             seen.icon = Some(t);
         }
         if seen.icon.is_some() && seen.pressed.is_none() && f.s.action_slot(4) {
@@ -339,12 +339,12 @@ fn cod4_live_uav_hardpoint_shows_on_the_dpad_and_pings_the_enemy() {
         if on && seen.radar.is_none() {
             seen.radar = Some(t);
         }
-        let lines: Vec<_> = f.quads.iter().filter(|q| q.texture == line).collect();
+        let lines: Vec<_> = f.quads.iter().filter(|q| *q.texture == *line).collect();
         assert!(on || lines.is_empty(), "a sweep line with no UAV up");
         if let Some(q) = lines.first() {
             seen.line_s.push((q.uvs[0][0] + q.uvs[2][0]) * 0.5);
         }
-        if seen.radar.is_some() && f.quads.iter().any(|q| q.texture == ping) {
+        if seen.radar.is_some() && f.quads.iter().any(|q| *q.texture == *ping) {
             seen.pinged = Some(t);
         }
         // The ping, and a second of the sweep.
@@ -413,7 +413,7 @@ fn cod4_live_compass_flashes_a_pinged_friend_and_keeps_him_when_he_falls() {
                 .iter()
                 .find(|e| e.etype() == ET_PLAYER && ent_u32(e, "clientNum") == 1);
             let flagged = body.is_some_and(|e| ent_u32(e, "lerp.eFlags") & 0x40_0000 != 0);
-            let has = |tex: &str| f.quads.iter().any(|q| q.texture == tex);
+            let has = |tex: &str| f.quads.iter().any(|q| *q.texture == *tex);
             if seen.pinged.is_none() {
                 seen.pinged = Some(t);
                 f.tx.send((1, PATH, "ping", "")).ok();
@@ -674,7 +674,7 @@ fn cod4_live_enemy_shot_ping_holds_for_its_fire_sound() {
         let alpha = f
             .quads
             .iter()
-            .find(|q| q.texture == flash)
+            .find(|q| *q.texture == *flash)
             .map(|q| q.rgba[3]);
         if let (Some(at), Some(a)) = (fired_at, alpha) {
             if a >= 0.999 && !faded {
@@ -724,8 +724,8 @@ fn cod4_live_compass_flashes_the_enemys_shots_and_draws_his_helicopter() {
             f.e.input.key(Action::Attack, want);
             held = want;
         }
-        swept += f.quads.iter().filter(|q| q.texture == ping).count();
-        if firing.is_none() && f.quads.iter().any(|q| q.texture == flash) {
+        swept += f.quads.iter().filter(|q| *q.texture == *ping).count();
+        if firing.is_none() && f.quads.iter().any(|q| *q.texture == *flash) {
             firing = Some(since(t0));
         }
         if firing.is_some() && !called {
@@ -746,12 +746,12 @@ fn cod4_live_compass_flashes_the_enemys_shots_and_draws_his_helicopter() {
         let pings: Vec<f32> = f
             .quads
             .iter()
-            .filter(|q| q.texture == flash)
+            .filter(|q| *q.texture == *flash)
             .map(wide)
             .collect();
         f.quads
             .iter()
-            .find(|q| q.texture == heli)
+            .find(|q| *q.texture == *heli)
             .map(|q| (firing, swept, wide(q), pings.first().copied()))
     }) else {
         return;
@@ -901,7 +901,7 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
             // `showPerk`, hudelems at the bottom right for 3 s).
             let flat = hud.build(&s, (1280.0, 960.0), scene.render_time, None, &shell);
             for (k, t) in spawn_icons.iter().enumerate() {
-                shown[k] |= flat.iter().any(|q| q.texture == *t);
+                shown[k] |= flat.iter().any(|q| *q.texture == **t);
             }
             let (yaw, pitch) = (scene.angles.y.to_radians(), -scene.angles.x.to_radians());
             let size = (1280.0, 960.0);
@@ -927,7 +927,7 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
             if backed(walked) {
                 drawn = quads
                     .into_iter()
-                    .find(|q| q.texture == icon)
+                    .find(|q| *q.texture == *icon)
                     .map(|q| q.verts);
             }
             clk_sleep(Duration::from_millis(16));

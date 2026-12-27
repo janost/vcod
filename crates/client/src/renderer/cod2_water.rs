@@ -1,7 +1,7 @@
 //! CoD2's water (docs/research/cod2-materials.md 9.12): a world batch whose
 //! material carries [`WaterLit`] draws through `cod2_water.wgsl` over the
-//! height map [`vcod_cod2::water::WaterSetup`] builds on the CPU each
-//! frame, as retail's `RB_UploadWaterTexture` does.
+//! height map [`vcod_cod2::water::WaterSetup`] builds on the CPU in each
+//! frame that draws it, as retail's `RB_UploadWaterTexture` does.
 
 use crate::renderer::gpu_util;
 use std::collections::HashMap;
@@ -52,6 +52,8 @@ pub(super) struct WaterSim {
     /// The time of the last upload; one a frame.
     time: Option<f32>,
     scratch: vcod_cod2::water::WaterScratch,
+    /// The world batches that draw it (`Cod2World::place_waters`).
+    pub batches: Vec<u32>,
 }
 
 impl WaterSim {
@@ -85,13 +87,6 @@ impl Waters {
     ) -> &wgpu::RenderPipeline {
         let (slot, ..) = super::cod2::variant_state(v).expect("water draws take a lit variant");
         &self.pipelines[&(slot, two_sided, offset)]
-    }
-
-    /// Every water's height map at the frame's `time` seconds.
-    pub fn update(&mut self, queue: &wgpu::Queue, time: f32) {
-        for s in &mut self.sims {
-            s.update(queue, time);
-        }
     }
 }
 
@@ -320,6 +315,7 @@ impl WaterBuilder {
             bg,
             time: Some(0.0),
             scratch,
+            batches: Vec::new(),
         });
         let i = self.material_bgs.len() as u32 - 1;
         self.material_of.insert(sh.name.clone(), i);

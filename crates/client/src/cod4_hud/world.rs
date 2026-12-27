@@ -408,7 +408,7 @@ mod tests {
                 continue;
             }
             let q = q.expect("worn: the overlay draws");
-            assert_eq!(q.texture, tex);
+            assert_eq!(&*q.texture, tex);
             assert_eq!(q.rgba, [1.0; 4]);
             assert_eq!(
                 q.verts,

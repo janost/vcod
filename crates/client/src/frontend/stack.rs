@@ -841,7 +841,7 @@ mod tests {
         )]));
         let quads = ui.build(640.0, 480.0, &loc, &shell);
         assert_eq!(quads.len(), 5);
-        assert_eq!(quads[0].texture, "levelshots/layouts/x");
+        assert_eq!(&*quads[0].texture, "levelshots/layouts/x");
         assert_eq!(quads[0].verts[0], [66.0, 34.0]);
     }
 
@@ -983,7 +983,9 @@ mod tests {
         let quads = ui.build(640.0, 480.0, &Localized::default(), &shell);
         let drawn = |t: &str| {
             let style3 = crate::hud::default_if_missing(t);
-            quads.iter().any(|q| q.texture == t || q.texture == style3)
+            quads
+                .iter()
+                .any(|q| *q.texture == *t || *q.texture == *style3)
         };
         assert!(drawn("ui_mp/assets/hud@window_background.tga"));
         assert!(drawn("ui_mp/assets/hud@m1carbine.tga"));

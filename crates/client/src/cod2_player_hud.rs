@@ -1945,7 +1945,7 @@ impl PlayerHud {
                 verts: quad.map(|[px, py]| [c * px + cx0 - s * py, s * px + cy0 + c * py]),
                 uvs: HudQuad::UNIT_UVS,
                 rgba: [1.0, 1.0, 1.0, a],
-                texture: "hit_direction".to_string(),
+                texture: "hit_direction".into(),
             });
         }
     }
@@ -2351,7 +2351,7 @@ mod tests {
             let quads = draw(1000, |cx, out| {
                 hud.crosshair(&frame(&snap, &cs), cx, &input, out)
             });
-            quads.into_iter().map(|q| q.texture).collect()
+            quads.into_iter().map(|q| q.texture.to_string()).collect()
         };
         assert_eq!(shown(&mut ps, 0.0, true), ["dot"]);
         assert!(shown(&mut ps, 0.0, false).is_empty());
@@ -2394,7 +2394,7 @@ mod tests {
                 )
             });
             q.iter()
-                .find(|q| q.texture == "gfx/icons/hint_usable")
+                .find(|q| *q.texture == *"gfx/icons/hint_usable")
                 .map(|q| q.rgba[3])
         };
         assert_eq!(icon(1199), Some(1.0));
@@ -2494,7 +2494,7 @@ mod tests {
                 hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, cx, out)
             });
             q.iter()
-                .find(|q| q.texture == "compassping_enemyfiring")
+                .find(|q| *q.texture == *"compassping_enemyfiring")
                 .map(|q| q.rgba[3])
         };
         assert_eq!(enemy(1000), Some(1.0));

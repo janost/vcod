@@ -545,7 +545,7 @@ impl Cod2Hud {
         out.extend(banners.filter_map(|b| server_dvar(all, b).map(str::to_string)));
         out.extend(self.player.level_images(weapons, fs));
         let fonts = self.fonts.of(fs).get_or_insert_with(|| load_fonts(fs));
-        out.extend(fonts.iter().flat_map(|f| f.pages()).cloned());
+        out.extend(fonts.iter().flat_map(|f| f.pages()).map(|p| p.to_string()));
         let blocks = [CsRange::Shader, CsRange::StatusIcon, CsRange::HeadIcon];
         for name in announced(all, &CS_LAYOUT_118, &blocks) {
             out.insert(clock_needle(name));
@@ -876,7 +876,7 @@ mod tests {
             [a[0], a[1], c[0] - a[0], c[1] - a[1]].map(|v| (v * 100.0).round() / 100.0)
         };
         assert_eq!(
-            (rect(&out[0]), out[0].texture.as_str()),
+            (rect(&out[0]), &*out[0].texture),
             ([585.0, 340.0, 48.0, 48.0], "lagometer")
         );
         assert_eq!(
@@ -995,7 +995,7 @@ mod tests {
                 .filter(|q| q.texture.starts_with("voice_"))
                 .collect();
             assert_eq!(icons.len(), 1, "{icon}");
-            assert_eq!(icons[0].texture, icon);
+            assert_eq!(&*icons[0].texture, icon);
             let xs = icons[0].verts.map(|v| v[0]);
             let ys = icons[0].verts.map(|v| v[1]);
             let span = |a: [f32; 4]| {
@@ -1064,10 +1064,10 @@ mod tests {
             muted: 0,
         };
         let out = draw(0, voice.clone());
-        let icons = out.iter().filter(|q| q.texture == "voice_on").count();
+        let icons = out.iter().filter(|q| *q.texture == *"voice_on").count();
         assert_eq!(icons, 2, "our own icon and the talker's");
         // The free spectator's HUD draws no menus.
         let out = draw(4, voice);
-        assert!(!out.iter().any(|q| q.texture == "voice_on"));
+        assert!(!out.iter().any(|q| *q.texture == *"voice_on"));
     }
 }

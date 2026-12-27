@@ -1374,7 +1374,7 @@ mod tests {
             paint(&m, &a, SIZE, 0, true)
                 .0
                 .iter()
-                .any(|q| q.texture == tex)
+                .any(|q| *q.texture == *tex)
         );
 
         // The row picked, Server Info opens over the join menu.

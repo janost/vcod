@@ -291,7 +291,7 @@ impl Cod4Damage {
                 verts: corners.map(|c| turn_on_grid(centre, c, [sin, cos], [sx, sy])),
                 uvs: HudQuad::UNIT_UVS,
                 rgba: [1.0, 1.0, 1.0, fade.min(1.0)],
-                texture: texture.to_string(),
+                texture: texture.into(),
             }
         })
         .collect()

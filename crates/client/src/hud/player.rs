@@ -1595,7 +1595,7 @@ mod tests {
             let mut out = Vec::new();
             PlayerHud::default().build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
             out.iter()
-                .filter(|q| Some(&q.texture) == def.reticle_side.as_ref())
+                .filter(|q| Some(&*q.texture) == def.reticle_side.as_deref())
                 .count()
         };
         assert_eq!(arms(0), 4);
@@ -1636,7 +1636,7 @@ mod tests {
             PlayerHud::default().build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
             let arms = out
                 .iter()
-                .filter(|q| Some(&q.texture) == def.reticle_side.as_ref())
+                .filter(|q| Some(&*q.texture) == def.reticle_side.as_deref())
                 .count();
             (arms, out.len() - arms)
         };
@@ -1692,8 +1692,8 @@ mod tests {
         hud.damage.hit(hit(1), [0.0; 3], 0);
         let mut out = Vec::new();
         hud.build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
-        assert_eq!(out[0].texture, "ui/assets/reticle_circle_quarter");
-        let has = |t: &str| out.iter().any(|q| q.texture == t);
+        assert_eq!(&*out[0].texture, "ui/assets/reticle_circle_quarter");
+        let has = |t: &str| out.iter().any(|q| *q.texture == *t);
         assert!(has("hudSoftLineH"));
         assert!(has("gfx/hud/hud@health_back.tga"));
         assert!(!has("gfx/reticle/side_skinny.tga"), "no crosshair");
@@ -1732,7 +1732,7 @@ mod tests {
             let mut out = Vec::new();
             PlayerHud::default().build(&p, &cx, 0, &Virtual::new((1920.0, 1080.0)), &mut out);
             out.into_iter()
-                .filter(|q| Some(&q.texture) == mg.reticle_center.as_ref())
+                .filter(|q| Some(&*q.texture) == mg.reticle_center.as_deref())
                 .collect::<Vec<_>>()
         };
         let drawn = reticles(0xC000, Some(&mg));
@@ -1797,7 +1797,7 @@ mod tests {
             &v,
             &mut out,
         );
-        let order: Vec<&str> = out.iter().map(|q| q.texture.as_str()).collect();
+        let order: Vec<&str> = out.iter().map(|q| &*q.texture).collect();
         assert_eq!(
             order,
             [
@@ -1972,7 +1972,7 @@ mod tests {
             ..view(&ammo, &[])
         };
         let mut hud = PlayerHud::default();
-        let has = |out: &[HudQuad], t: &str| out.iter().any(|q| q.texture == t);
+        let has = |out: &[HudQuad], t: &str| out.iter().any(|q| *q.texture == *t);
         let mut out = Vec::new();
         hud.build(&p, &cx, 10_000, &Virtual::new((640.0, 480.0)), &mut out);
         assert!(has(&out, "gfx/hud/hud@weaponnameback.tga"));
@@ -2011,7 +2011,7 @@ mod tests {
             ammo_weapon: Some(&def),
             ..view(&ammo, &[])
         };
-        let has = |out: &[HudQuad], t: &str| out.iter().any(|q| q.texture == t);
+        let has = |out: &[HudQuad], t: &str| out.iter().any(|q| *q.texture == *t);
         let mut out = Vec::new();
         let mut hud = PlayerHud::default();
         hud.build(&p, &cx, 10_000, &Virtual::new((640.0, 480.0)), &mut out);
@@ -2093,14 +2093,14 @@ mod tests {
         let v = Virtual::new((640.0, 480.0));
         let mut out = Vec::new();
         stance((true, true), Some(0.5), 1.0, &v, &mut out);
-        assert_eq!(out[0].texture, "hudStanceProne");
-        assert_eq!(out[1].texture, "hudStanceFlash");
+        assert_eq!(&*out[0].texture, "hudStanceProne");
+        assert_eq!(&*out[1].texture, "hudStanceFlash");
         assert_eq!(out[1].rgba, [1.0, 1.0, 0.3, 0.5]);
         assert_eq!(out[0].verts, out[1].verts);
         out.clear();
         stance((false, true), None, 1.0, &v, &mut out);
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].texture, "hudStanceCrouch");
+        assert_eq!(&*out[0].texture, "hudStanceCrouch");
     }
 
     #[test]
@@ -2175,7 +2175,7 @@ mod tests {
         };
         let mut out = Vec::new();
         PlayerHud::default().build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
-        let has = |t: &str| out.iter().any(|q| q.texture == t);
+        let has = |t: &str| out.iter().any(|q| *q.texture == *t);
         assert!(has("gfx/hud/hud@health_back.tga"));
         assert!(!has("gfx/reticle/side_skinny.tga"));
     }
@@ -2212,7 +2212,7 @@ mod tests {
         PlayerHud::default().build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
         let bar = out
             .iter()
-            .find(|q| q.texture == "gfx/hud/hud@health_bar.tga")
+            .find(|q| *q.texture == *"gfx/hud/hud@health_bar.tga")
             .expect("health bar");
         assert!(close(bar.verts[1][0] - bar.verts[0][0], 64.0));
         assert!(close(bar.uvs[1][0], 0.5), "cropped, not squeezed");
@@ -2275,7 +2275,7 @@ mod tests {
         let span = |v: Virtual, texture: &str| {
             let mut out = Vec::new();
             PlayerHud::default().build(&p, &cx, 0, &v, &mut out);
-            let q = out.iter().find(|q| q.texture == texture).expect(texture);
+            let q = out.iter().find(|q| *q.texture == *texture).expect(texture);
             let xs = q.verts.map(|[x, _]| x);
             (
                 xs.iter().copied().fold(f32::MAX, f32::min),
@@ -2359,7 +2359,7 @@ mod tests {
             );
             let q = out.pop().expect("the pointer");
             let c = (q.verts[0][0] + 10.0, q.verts[0][1] + 10.0);
-            (q.texture, c)
+            (q.texture.to_string(), c)
         };
         // On foot: 512 ahead-left of the eye, 40 up.
         let (tex, (x, y)) = icon(None);
@@ -2396,7 +2396,7 @@ mod tests {
         d.hit(ahead(3), [0.0; 3], 2_000);
         d.build_flash(2_100, &Virtual::new((640.0, 480.0)), &mut out);
         let q = out.pop().expect("a flash quad");
-        assert_eq!(q.texture, "white");
+        assert_eq!(&*q.texture, "white");
         assert_eq!(&q.rgba[..3], &[0.2, 0.0, 0.0]);
         d.clear(false);
         assert!(d.flash_alpha(2_100).is_some());
@@ -2468,7 +2468,7 @@ mod tests {
         let mut out = Vec::new();
         d.build(0.0, 100, &Virtual::new((640.0, 480.0)), &mut out);
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].texture, "hudHitDirection");
+        assert_eq!(&*out[0].texture, "hudHitDirection");
         let mx = out[0].verts.iter().map(|v| v[0]).sum::<f32>() / 4.0;
         let my = out[0].verts.iter().map(|v| v[1]).sum::<f32>() / 4.0;
         // Up to 10 degrees of jitter either way.
