@@ -2376,9 +2376,6 @@ impl Cod2Level {
         let Some(attacker) = owner else {
             return;
         };
-        if self.rt.host.ignore_radius_damage {
-            return;
-        }
         for v in self.targets(ignore.client) {
             let ps = &self.players[v].as_ref().expect("a target").ps;
             let victim = super::cod2_blast::BlastBody::of(ps).victim();
