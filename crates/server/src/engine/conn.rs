@@ -90,6 +90,14 @@ pub trait ConnGame:
     fn status_score(_e: &mut Engine<Self>, _slot: usize) -> i32 {
         0
     }
+    /// The config `name` that `exec` runs, and what its line adds to the name.
+    fn read_config(e: &Engine<Self>, name: &str) -> Option<(Vec<u8>, &'static str)> {
+        Some((e.read_disk(name)?, ""))
+    }
+    /// `exec`'s line for a config `name` that is not there, `typed` by the user.
+    fn no_config(_name: &str, typed: &str) -> String {
+        format!("couldn't exec {typed}\n")
+    }
     /// Whether rcon's output goes back (CoD4's `killserver` ends it).
     fn answers(_e: &Engine<Self>) -> bool {
         true
@@ -776,16 +784,16 @@ impl<G: ConnGame> Engine<G> {
     }
 
     /// A console write of a dvar (CoD2 0x80b2afa, cod2-protocol.md 15.4.1.2; CoD4 0x819ff1e,
-    /// cod4-handshake.md 14.5). False when refused ([`Cvars::dvar_refusal`]), a file root
-    /// ([`crate::cvars::FILE_ROOTS`]) always. A latched value waits for the next load.
-    pub(crate) fn console_set(&mut self, name: &str, value: &str, out: &mut Redirect) -> bool {
+    /// cod4-handshake.md 14.5), unless refused ([`Cvars::dvar_refusal`]), as a file root
+    /// ([`crate::cvars::FILE_ROOTS`]) always is. A latched value waits for the next load.
+    pub(crate) fn console_set(&mut self, name: &str, value: &str, out: &mut Redirect) {
         if let Some(msg) = G::dvars(self).dvar_refusal(name, value) {
             out.print(&msg);
-            return false;
+            return;
         }
         if crate::cvars::is_file_root(name) {
             out.print(&format!("{name} is write protected.\n"));
-            return false;
+            return;
         }
         match G::dvars_mut(self).dvar_latch(name, value) {
             Some(msg) => out.print(&msg.unwrap_or_default()),
@@ -794,7 +802,6 @@ impl<G: ConnGame> Engine<G> {
         if let Some(line) = crate::cvars::no_effect_now(G::wire(self).id().game, name) {
             out.print(&format!("{line}\n"));
         }
-        true
     }
 
     /// `SV_ChangeMaxClients` at a spawn (CoD2 0x8092eee, cod2-protocol.md 15.4.1.3): a

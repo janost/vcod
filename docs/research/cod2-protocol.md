@@ -4856,8 +4856,69 @@ Read off `cod2_lnxded` with `objdump`, 2026-11-12. The shape is 1.1's
 
 vcod-server under `--game cod2` reads stdin as 1.1 does without its tty
 editor, the terminal editing the line. Each line runs through
-`Cod2Server::exec`, the dispatch rcon uses, and its output goes to the log.
+`Engine::exec`, the dispatch rcon uses, and its output goes to the log.
 Gate: `stdin_console::tests::cod2_runs_a_stdin_line`.
+
+### 17.9 The rest of the command table
+
+A run of `cod2_lnxded` 1.3 under `unshare -rn`, 2026-12-27, no client, a bare
+gametype on mp_toujane, some 100 commands over rcon
+(`tools/run_probe_cod2_gsc.sh`'s `RCON`), and the decompiled handlers.
+
+- **`cmdlist`** prints 56 names, then `56 commands`. VERIFIED live. In its order:
+  `cmdlist`, `snd_refreshVolumeModGroups`, `touchFile`, `fdir`, `dir`,
+  `fullpath`, `path`, `map`, `set`, `stringUsage`, `scriptUsage`, `tell`, `say`,
+  `killserver`, `devmap`, `gameCompleteStatus`, `map_rotate`, `fast_restart`,
+  `map_restart`, `dumpuser`, `systeminfo`, `serverinfo`, `status`, `clientkick`,
+  `unbanUser`, `tempBanClient`, `tempBanUser`, `kick`, `banClient`, `banUser`,
+  `onlykick`, `heartbeat`, `net_dumpprofile`, `in_restart`, `writedefaults`,
+  `writeconfig`, `quit`, `freeze`, `crash`, `error`, `meminfo`, `exec`, `wait`,
+  `vstr`, `setu`, `dvar_float`, `dvar_int`, `dvar_bool`, `dvardump`, `dvarlist`,
+  `reset`, `setfromdvar`, `seta`, `sets`, `togglep`, `toggle`. No `echo` and no
+  `setdvartotime`: both answer nothing, as any unknown command. vcod's `cmdlist`
+  prints the ones it runs, in this order (`cod2::oob::COMMANDS`).
+- **`exec`** (0x806006a) takes one argument, else `exec <filename> : execute a
+  script file`; it cuts the name to 63 bytes, adds `.cfg` when it has no
+  extension and prints `execing <name with .cfg>` (0x806000e). A miss prints
+  `couldn't exec <name as typed>`. VERIFIED (live, the code). It found
+  `main/vt.cfg` and `main/sub/vt.cfg` under the home path, not `vt_noext`
+  without an extension, nor `../out.cfg` or `../../out.cfg`, which were there.
+  VERIFIED live.
+- The text goes ahead of the command buffer (`Cbuf_InsertText` 0x805fd82) and
+  runs once the redirect is closed: rcon's reply was `execing vt.cfg` alone,
+  what the lines printed went to the server's console. An open quote ends with
+  its line. A `wait` in a config held the rest for a frame. VERIFIED live.
+  vcod runs the lines before it answers, on CoD2 as on CoD4, so an admin reads
+  what they print; what a `wait` holds back prints to the log.
+- **`vstr`** (0x80600f6): `vstr <variablename> : execute a variable command`,
+  `%s doesn't exist`, and `%s is not a string-based dvar` for a dvar that is
+  neither a string nor an enum (types 7 and 6). VERIFIED (live, the code).
+- **`toggle`, `togglep`** (0x80633b0). With values: the one after the dvar's own,
+  compared without case; the first when its own is last or not listed. Without
+  (0x8063174): a bool flips; an int or a float whose domain holds 0 and 1 goes to
+  1 from 0 and to 0 from anything else, any other from its lower end to its upper
+  one and to the lower one from anything else; a string, a colour or a vector is
+  refused, `'toggle' with no arguments makes no sense for dvar '%s'`, a `set`-made
+  dvar at 1 too. VERIFIED (live, the code). `togglep` prints `%s toggled to %s`
+  with what the dvar then reads, after a refused write too: `togglep dedicated`
+  gave `dedicated is read only.` and `dedicated toggled to 2`. VERIFIED live.
+- **`reset`** (0x8063b1a) writes the default as the console does (`reset version`:
+  `version is read only.`); a dvar that is not there prints nothing.
+  **`setfromdvar`** (0x8063a94) prints `dvar '%s' doesn't exist`. **`seta`**
+  (0x8063a3c) flags its dvar archived whatever the write did. VERIFIED (live, the
+  code).
+- **`dvar_bool <name> <default>`, `dvar_int`, `dvar_float <name> <default> <min>
+  <max>`** make a dvar with that domain and print nothing. VERIFIED live.
+- **`writeconfig vw`** prints `Writing vw.cfg.` and writes the home path's
+  `main/vw.cfg`; `../../esc` prints `WARNING: refusing to create relative path
+  "..."` and `Couldn't write ../../esc.cfg.`. VERIFIED live. vcod's CoD2 has no
+  `writeconfig`: it does not know which dvars 1.3 archives.
+- A bare `map`, `devmap`, `say`, `tell` and an unknown word print nothing.
+  VERIFIED live. vcod's lines for them are its own.
+- Not run by vcod's console: `writeconfig`, `writedefaults`, `dvarlist`,
+  `dvardump`, `scriptUsage`, `stringUsage`, `gameCompleteStatus`, `dir`, `fdir`,
+  `path`, `fullpath`, `meminfo`, `net_dumpprofile`, `in_restart`,
+  `snd_refreshVolumeModGroups`, `freeze`, `crash`, `error`.
 
 ## 18. The client on a bad link
 

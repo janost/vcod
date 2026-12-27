@@ -265,14 +265,15 @@ server does not know answers `Unknown command "<word>"`.
 |---|---|
 | all | `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `kick`, `clientkick`, `banUser`, `banClient`, `unbanUser`, `tempBanUser`, `tempBanClient`, `map`, `devmap`, `map_restart`, `map_rotate`, `set`, `seta`, `heartbeat`, `quit`, `addbot`, `removebot`, `listbots` |
 | CoD1, UO | `killserver`, `cvarlist`, `exec`, `gamecompletestatus`, `scriptusage`, `stringusage`, `setdrawfriend`, `setfriendlyfire`, `setkillcam`, a bare cvar name to read it |
-| CoD2 | `tell`, `onlykick`, `fast_restart`, `killserver`, `sets`, `kickbot`, a bare cvar name |
+| CoD2 | `tell`, `onlykick`, `fast_restart`, `killserver`, `sets`, `setu`, `toggle`, `togglep`, `reset`, `setfromdvar`, `vstr`, `exec`, `wait`, `dvar_bool`, `dvar_int`, `dvar_float`, `touchfile`, `cmdlist`, `kickbot`, a bare cvar name |
 | CoD4 | `tell`, `onlykick` (`kick all` too), `fast_restart`, `killserver`, `sets`, `setu`, `toggle`, `togglep`, `reset`, `setfromdvar`, `vstr`, `exec`, `wait`, `writeconfig`, `dvar_bool`, `dvar_int`, `dvar_float`, `setdvartotime`, `touchfile`, `cmdlist`, `kickbot` |
 
 `devmap` sets `sv_cheats 1` after the load and `map` sets it back.
 
 `exec <file>` runs a config's lines after the command that ran it, as
 retail's does. The file is looked up through the paks and the game
-directories (`.cfg` is added when the name has none).
+directories (`.cfg` is added when the name has none). On CoD2 and CoD4 it can
+be new since the start, and rcon answers with what the lines print, too.
 
 ### Per-map configs (UO)
 

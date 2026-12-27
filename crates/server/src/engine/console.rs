@@ -1,7 +1,11 @@
 //! The server console every game shares: `status`, finding, kicking and
-//! banning players. What retail's engines do apart is a [`ConsoleGame`] hook.
+//! banning players, and the dvar commands of CoD2 and CoD4. What retail's engines do apart is a [`ConsoleGame`] hook.
+
+mod dvar;
 
 use std::net::SocketAddr;
+
+pub(crate) use dvar::default_cfg;
 
 use super::bans::Guid;
 use super::{Engine, GameModule};

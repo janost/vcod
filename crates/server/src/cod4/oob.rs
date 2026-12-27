@@ -10,7 +10,7 @@ use vcod_cod4::net::stats::{STAT_CHUNK, STAT_PACKETS, STATS_BYTES};
 use super::{Cod4Game, Cod4Server, State};
 use crate::cvars::Domain;
 use crate::engine::bans::{Guid, guid_of};
-use crate::engine::console::{ConsoleGame, Seat, StatusForm, raw_len};
+use crate::engine::console::{ConsoleGame, Seat, StatusForm, default_cfg, raw_len};
 use crate::engine::{GameModule, conn};
 use crate::rcon::Redirect;
 
@@ -573,7 +573,9 @@ impl Cod4Server {
         let arg = |i: usize| args.get(i).map_or("", String::as_str);
         match cmd.to_ascii_lowercase().as_str() {
             "status" => self.status(out),
-            _ if self.player_command(&args, out) || self.console_common(&args, out) => {}
+            _ if self.player_command(&args, out)
+                || self.console_common(&args, out)
+                || self.dvar_command(&args, out) => {}
             "map" | "devmap" if arg(1).is_empty() => out.print(&crate::rcon::map_usage(cmd)),
             "map" | "devmap" => {
                 let devmap = cmd.eq_ignore_ascii_case("devmap");
@@ -614,55 +616,7 @@ impl Cod4Server {
                 Cod4Game::shutdown(self, "EXE_SERVERQUIT");
                 self.core.quit = true;
             }
-            "set" | "seta" | "sets" | "setu" => {
-                if let Some((name, value)) = crate::cvars::set_args(&args) {
-                    if !self.console_set(name, &value, out) {
-                        return;
-                    }
-                    // `seta` archives a registered dvar too: the next
-                    // `writeconfig` has it.
-                    if cmd.eq_ignore_ascii_case("seta") {
-                        self.game
-                            .cvars_mut()
-                            .add_flags(arg(1), crate::cvars::flag::ARCHIVE);
-                    }
-                } else {
-                    out.print(&crate::cvars::dvar_set_usage(cmd));
-                }
-            }
-            "toggle" | "togglep" => self.toggle(cmd.eq_ignore_ascii_case("togglep"), &args, out),
-            "reset" => match self.game.cvars().lookup(arg(1)) {
-                _ if args.len() != 2 => out.print("USAGE: reset <variable>\n"),
-                Some((n, _, d)) => {
-                    let (n, d) = (n.to_string(), d.to_string());
-                    self.console_set(&n, &d, out);
-                }
-                None => {}
-            },
-            "setfromdvar" => match self.game.cvars().lookup(arg(2)) {
-                _ if args.len() != 3 => out.print("USAGE: setfromdvar <dest_dvar> <source_dvar>\n"),
-                Some((_, v, _)) => {
-                    let v = v.to_string();
-                    self.console_set(arg(1), &v, out);
-                }
-                None => out.print(&format!("dvar '{}' doesn't exist\n", arg(2))),
-            },
-            // `Cmd_Vstr_f`: the dvar's value ahead of the buffer.
-            "vstr" => {
-                if args.len() != 2 {
-                    out.print("vstr <variablename> : execute a variable command\n");
-                } else if let Some(line) = self.core.over_execs(&format!("vstr {}", arg(1))) {
-                    out.print(&line);
-                } else {
-                    let text = self.game.cvars().get(arg(1));
-                    self.core.inserted = vcod_common::text::split_commands(text);
-                }
-            }
-            // Holds the rest of the buffer a frame.
-            "wait" => self.core.console_waits = true,
-            "exec" => self.exec_file(&args, out),
             "writeconfig" => self.write_config(&args, out),
-            "dvar_bool" | "dvar_int" | "dvar_float" => self.dvar_typed(&args, out),
             // `setdvartotime` (file 0x1dbe71): `Sys_Milliseconds`, for which
             // the server's clock stands in here.
             "setdvartotime" => {
@@ -671,13 +625,6 @@ impl Cod4Server {
                     self.console_set(arg(1), &now, out);
                 } else {
                     out.print("USAGE: set <variable>\n");
-                }
-            }
-            // `touchFile` marks a file referenced and prints nothing
-            // (VERIFIED live: no file written).
-            "touchfile" => {
-                if args.len() != 2 {
-                    out.print("Usage: touchFile <file>\n");
                 }
             }
             "cmdlist" => {
@@ -707,43 +654,6 @@ impl Cod4Server {
 }
 
 impl Cod4Server {
-    /// `Dvar_Toggle_f` (`toggle`, `togglep`): a 0/1 dvar flips, one with a
-    /// value list steps to the value after its own (the first when its own
-    /// is not listed); `togglep` prints the new value (VERIFIED live).
-    fn toggle(&mut self, print: bool, args: &[String], out: &mut Redirect) {
-        if args.len() < 2 {
-            out.print(&format!(
-                "USAGE: {} <variable> <optional value sequence>\n",
-                args[0].to_ascii_lowercase()
-            ));
-            return;
-        }
-        let Some((name, value, default)) = self.game.cvars().lookup(&args[1]) else {
-            out.print(&format!("toggle failed: dvar '{}' not found.\n", args[1]));
-            return;
-        };
-        let (name, value) = (name.to_string(), value.to_string());
-        let boolean = |v: &str| v == "0" || v == "1";
-        let next = if args.len() > 2 {
-            let list = &args[2..];
-            let at = list.iter().position(|v| *v == value);
-            list[at.map_or(0, |i| (i + 1) % list.len())].clone()
-        } else if boolean(&value) && boolean(default) {
-            if value == "0" { "1" } else { "0" }.to_string()
-        } else {
-            out.print(&format!(
-                "'toggle' with no arguments makes no sense for dvar '{name}'\n"
-            ));
-            return;
-        };
-        if !self.console_set(&name, &next, out) {
-            return;
-        }
-        if print {
-            out.print(&format!("{name} toggled to {next}\n"));
-        }
-    }
-
     /// `Com_WriteConfig_f` (file 0x1db56b): `<name>` (`.cfg` added when it has no extension) under
     /// the home path's `players/`, a `seta` line per archived dvar, its latched value when one
     /// waits. A name that would leave `players/` writes nothing (`confined_rel_path`).
@@ -783,100 +693,14 @@ impl Cod4Server {
         text
     }
 
-    /// `dvar_bool <name> <default>`, `dvar_int` and `dvar_float <name>
-    /// <default> <min> <max>`: a dvar of that domain, made at the default when
-    /// it does not exist.
-    fn dvar_typed(&mut self, args: &[String], out: &mut Redirect) {
-        let cmd = args[0].to_ascii_lowercase();
-        let num = |i: usize| crate::game::builtins::cvar::atof(&args[i]);
-        let domain = match (cmd.as_str(), args.len()) {
-            ("dvar_bool", 3) => Domain::Bool,
-            ("dvar_int", 5) => Domain::Int(num(3) as i32, num(4) as i32),
-            ("dvar_float", 5) => Domain::Float(num(3), num(4)),
-            ("dvar_bool", _) => {
-                out.print(&format!("USAGE: {cmd} <name> <default>\n"));
-                return;
-            }
-            _ => {
-                out.print(&format!("USAGE: {cmd} <name> <default> <min> <max>\n"));
-                return;
-            }
-        };
-        self.game
-            .cvars_mut()
-            .register_domain(&args[1], &args[2], domain, 0);
-    }
-
-    /// `Cmd_Exec_f` (0x81121a2; cod4-handshake.md 14.1): `config_mp.cfg` off the disk only; any
-    /// other name first a rawfile of the loaded zones, then the search path ([`Self::read_disk`]);
-    /// a miss prints the argument as typed. The lines go ahead of the buffer.
-    fn exec_file(&mut self, args: &[String], out: &mut Redirect) {
-        if args.len() != 2 {
-            out.print("exec <filename> : execute a script file\n");
-            return;
-        }
-        if let Some(line) = self.core.over_execs(&format!("exec {}", args[1])) {
-            out.print(&line);
-            return;
-        }
-        let name = default_cfg(&args[1]);
-        let disk_only = name.eq_ignore_ascii_case("config_mp.cfg");
-        let text = match self.rawfile(&name).filter(|_| !disk_only) {
-            Some(raw) => {
-                out.print(&format!("execing {name} from fastfile\n"));
-                raw
-            }
-            None => match self.read_disk(&name) {
-                Some(raw) => {
-                    out.print(&format!("execing {name} from disk\n"));
-                    raw
-                }
-                None if disk_only => return,
-                None => {
-                    out.print(&format!("^1Error: couldn't exec {}\n", args[1]));
-                    return;
-                }
-            },
-        };
-        let text = vcod_common::text::utf8_or_latin1(text);
-        self.core.inserted = vcod_common::text::split_commands(&text);
-    }
-
     /// A rawfile of the loaded zones by name, the zone loaded last first.
-    fn rawfile(&self, name: &str) -> Option<Vec<u8>> {
+    pub(super) fn rawfile(&self, name: &str) -> Option<Vec<u8>> {
         self.game.zones.iter().rev().find_map(|z| {
             z.raw_files
                 .iter()
                 .find(|r| r.name.eq_ignore_ascii_case(name))
                 .map(|r| r.data.clone())
         })
-    }
-
-    /// `FS_ReadFile` off 1.7's search path: the `fs_game` directory then
-    /// `main/`, each under the home path then the base path, a directory's iwds
-    /// ahead of its loose files, the `localized_*` iwds last.
-    fn read_disk(&self, name: &str) -> Option<Vec<u8>> {
-        let cv = self.game.cvars();
-        let mut roots: Vec<&str> = ["fs_homepath", "fs_basepath"]
-            .iter()
-            .map(|d| cv.get(d))
-            .filter(|d| !d.is_empty())
-            .collect();
-        roots.dedup();
-        let games: Vec<&str> = match cv.get("fs_game") {
-            "" => vec!["main"],
-            g => vec![g, "main"],
-        };
-        let dirs: Vec<std::path::PathBuf> = games
-            .iter()
-            .flat_map(|g| {
-                roots.iter().map(move |r| {
-                    let g = std::path::Path::new(g);
-                    vcod_common::game_dir::resolve_ci(std::path::Path::new(r), g)
-                })
-            })
-            .collect();
-        vcod_common::pk3::read_search(&dirs, vcod_common::pk3::ArchiveKind::Iwd, name)
     }
 }
 
@@ -924,15 +748,6 @@ const COMMANDS: &[&str] = &[
     "sets",
     "togglep",
 ];
-
-/// `COM_DefaultExtension(name, ".cfg")`.
-fn default_cfg(name: &str) -> String {
-    if std::path::Path::new(name).extension().is_none() {
-        format!("{name}.cfg")
-    } else {
-        name.to_string()
-    }
-}
 
 /// `PROTOCOL_VERSION`, 6 for 1.6 and 1.7 alike (cod4-handshake.md 3).
 pub(super) const PROTOCOL: u32 = 6;

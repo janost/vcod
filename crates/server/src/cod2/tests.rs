@@ -572,6 +572,48 @@ fn cod2_console_replies_read_as_retail() {
             "set sv_fps 30",
             "sv_fps has no effect: the server always runs 20 frames a second\n",
         ),
+        // Live, cod2-protocol.md 17.9.
+        ("set vt 1", ""),
+        ("vt 5 6", ""),
+        (
+            "vt",
+            "\"vt\" is: \"5 6^7\" default: \"1^7\"\n  Domain is any text\n",
+        ),
+        ("reset vt", ""),
+        (
+            "togglep vt",
+            "'toggle' with no arguments makes no sense for dvar 'vt'\n",
+        ),
+        ("togglep vt 1 2 4", "vt toggled to 2\n"),
+        ("togglep vt a b", "vt toggled to a\n"),
+        ("togglep vt A b", "vt toggled to b\n"),
+        ("togglep sv_maxPing", "sv_maxPing toggled to 1\n"),
+        ("set sv_maxPing 120", ""),
+        ("togglep sv_maxPing", "sv_maxPing toggled to 0\n"),
+        ("dvar_float vf 1 0.5 2", ""),
+        ("togglep vf", "vf toggled to 0.5\n"),
+        ("togglep vf", "vf toggled to 2\n"),
+        ("togglep g_antilag", "g_antilag toggled to 0\n"),
+        (
+            "togglep dedicated",
+            "dedicated is read only.\ndedicated toggled to 1\n",
+        ),
+        ("toggle nodvar", "toggle failed: dvar 'nodvar' not found.\n"),
+        (
+            "TogglE",
+            "USAGE: TogglE <variable> <optional value sequence>\n",
+        ),
+        ("reset", "USAGE: reset <variable>\n"),
+        ("reset nodvar", ""),
+        ("reset version", "version is read only.\n"),
+        ("setu", "USAGE: setu <variable> <value>\n"),
+        ("setfromdvar vq vt", ""),
+        ("setfromdvar vq nodvar", "dvar 'nodvar' doesn't exist\n"),
+        ("dvar_bool", "USAGE: dvar_bool <name> <default>\n"),
+        ("vstr nodvar", "nodvar doesn't exist\n"),
+        ("vstr sv_maxping", "sv_maxPing is not a string-based dvar\n"),
+        ("exec", "exec <filename> : execute a script file\n"),
+        ("exec nothere", "couldn't exec nothere\n"),
     ] {
         assert_eq!(exec(&mut sv, line), format!("print\n{reply}"), "{line}");
     }
@@ -1089,6 +1131,62 @@ fn a_cod2_test_client_joins_and_thinks_on_random_cmds() {
     sv.exec("status", &mut out);
     let status = out.finish().join("");
     assert!(status.contains("bot1^7"), "{status}");
+}
+
+/// Off the home path's `main/` and nowhere above it; the output is the
+/// reply's, but what a `wait` holds back runs in the next frame. Two configs
+/// that run each other end (cod2-protocol.md 17.9).
+#[test]
+fn cod2_exec_runs_a_config_of_the_game_folders() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir_all(home.join("main/sub")).unwrap();
+    for (name, text) in [
+        ("out.cfg", "set esc 1\n"),
+        ("home/out.cfg", "set esc 1\n"),
+        ("home/main/sub/a.cfg", "set va \"1\nkick nobody\nvstr vb\n"),
+        ("home/main/held.cfg", "set w1 1\nwait\nset w2 1\n"),
+        ("home/main/ping.cfg", "exec pong\nset ran 1\n"),
+        ("home/main/pong.cfg", "vstr again\n"),
+    ] {
+        std::fs::write(root.path().join(name), text).unwrap();
+    }
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, Instant::now());
+    sv.set_cvar("fs_homepath", &home.display().to_string());
+    let rcon = |sv: &mut Cod2Server, line: &str| {
+        let mut out = crate::rcon::Redirect::default();
+        sv.run_line(line, &mut out);
+        out.finish().join("").replace("print\n", "")
+    };
+    rcon(&mut sv, "set vb \"set vc 2; set vd 3\"");
+    assert_eq!(
+        rcon(&mut sv, "exec sub/a"),
+        "execing sub/a.cfg\nPlayer nobody is not on the server\n"
+    );
+    assert_eq!(["va", "vc", "vd"].map(|d| sv.cvar(d)), ["1", "2", "3"]);
+    let abs = root.path().join("out.cfg").display().to_string();
+    for name in [
+        "../out.cfg",
+        "../../out",
+        "sub\\..\\..\\out.cfg",
+        &abs,
+        "C:out.cfg",
+    ] {
+        assert_eq!(
+            rcon(&mut sv, &format!("exec {name}")),
+            format!("couldn't exec {name}\n")
+        );
+    }
+    assert_eq!(sv.cvar("esc"), "");
+    rcon(&mut sv, "exec held");
+    assert_eq!((sv.cvar("w1"), sv.cvar("w2")), ("1", ""));
+    sv.drain_console();
+    assert_eq!(sv.cvar("w2"), "1");
+    rcon(&mut sv, "set again \"exec ping\"");
+    let text = rcon(&mut sv, "exec ping");
+    assert_eq!(text.matches("execing").count(), 43, "{text}");
+    assert_eq!(text.matches("skipped").count(), 1, "{text}");
+    assert_eq!(sv.cvar("ran"), "1");
 }
 
 /// cod2-protocol.md 14.1 (0x80969b0).

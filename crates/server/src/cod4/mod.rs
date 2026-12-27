@@ -510,6 +510,23 @@ impl conn::ConnGame for Cod4Game {
     fn status_score(e: &mut Cod4Server, slot: usize) -> i32 {
         e.client_score(slot)
     }
+    /// `Cmd_Exec_f` (0x81121a2; cod4-handshake.md 14.1): a rawfile of the
+    /// loaded zones, else the disk; `config_mp.cfg` off the disk only, a miss
+    /// silent.
+    fn read_config(e: &Cod4Server, name: &str) -> Option<(Vec<u8>, &'static str)> {
+        let raw = match name.eq_ignore_ascii_case("config_mp.cfg") {
+            true => None,
+            false => e.rawfile(name),
+        };
+        raw.map(|t| (t, " from fastfile"))
+            .or_else(|| Some((e.read_disk(name)?, " from disk")))
+    }
+    fn no_config(name: &str, typed: &str) -> String {
+        if name.eq_ignore_ascii_case("config_mp.cfg") {
+            return String::new();
+        }
+        format!("^1Error: couldn't exec {typed}\n")
+    }
     /// `killserver` ends the redirect with the server: nothing answers.
     fn answers(e: &Cod4Server) -> bool {
         !e.game.killed

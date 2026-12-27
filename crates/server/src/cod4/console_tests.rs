@@ -441,6 +441,11 @@ fn cod4_typed_dvar_commands() {
     assert_eq!(console(&mut sv, "touchFile"), "Usage: touchFile <file>\n");
     assert_eq!(console(&mut sv, "map"), "Usage: map <mapname>\n");
     assert_eq!(console(&mut sv, "touchFile vtouch.txt"), "");
+    assert_eq!(console(&mut sv, "vstr nodvar"), "nodvar doesn't exist\n");
+    assert_eq!(
+        console(&mut sv, "vstr VI"),
+        "vi is not a string-based dvar\n"
+    );
 }
 
 /// cod4-handshake.md 14.5: `g_gametype` and `sv_maxclients` wait for the next spawn,

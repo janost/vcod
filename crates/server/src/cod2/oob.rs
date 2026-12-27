@@ -384,7 +384,9 @@ impl Cod2Server {
         let arg = |i: usize| args.get(i).map_or("", String::as_str);
         match cmd.to_ascii_lowercase().as_str() {
             "status" => self.status(out),
-            _ if self.player_command(&args, out) || self.console_common(&args, out) => {}
+            _ if self.player_command(&args, out)
+                || self.console_common(&args, out)
+                || self.dvar_command(&args, out) => {}
             // `SV_ConSay_f` (Mac 0x171d16): `h` to everyone, the arguments
             // joined.
             "say" if args.len() > 1 => {
@@ -430,13 +432,6 @@ impl Cod2Server {
             "quit" => {
                 Cod2Game::shutdown(self, "EXE_SERVERQUIT");
                 self.core.quit = true;
-            }
-            "set" | "seta" | "sets" => {
-                if let Some((name, value)) = crate::cvars::set_args(&args) {
-                    self.console_set(name, &value, out);
-                } else {
-                    out.print(&crate::cvars::dvar_set_usage(cmd));
-                }
             }
             name => match self.game.cvars().query(name) {
                 Some(_) if args.len() >= 2 => {
