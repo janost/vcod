@@ -278,10 +278,10 @@ impl CollisionWorld {
         self.instances.edit(&self.stamp.change(), Vec::clear);
     }
 
-    /// A box sweep against model `model`'s brushes alone, wherever its pose has them:
-    /// `G_MoverPush`'s test (game.mp 0x554ed) whether an entity is in this mover's way, not in
-    /// anything's.
-    pub fn model_box_trace(
+    /// A sweep, `boxed` or a capsule, against model `model`'s brushes alone, wherever its pose has
+    /// them: `G_MoverPush`'s test (game.mp 0x554ed) whether an entity is in this mover's way, not
+    /// in anything's.
+    pub fn model_trace(
         &self,
         model: usize,
         start: Vec3,
@@ -289,9 +289,15 @@ impl CollisionWorld {
         mins: Vec3,
         maxs: Vec3,
         mask: u32,
+        boxed: bool,
     ) -> Trace {
         super::reach::sweep(start, end, mins, maxs);
         let mut trace = Trace::clear(end);
+        let shape = if boxed {
+            Shape::Box(mins, maxs)
+        } else {
+            Shape::Capsule(Capsule::of(mins, maxs), mins, maxs)
+        };
         if model < self.model_span.len() && model != 0 && self.model_linked(model) {
             let pose = self
                 .poses
@@ -305,7 +311,7 @@ impl CollisionWorld {
                 pose.as_ref(),
                 start,
                 end,
-                Shape::Box(mins, maxs),
+                shape,
                 mask,
                 &mut trace,
                 &mut a,
@@ -316,9 +322,9 @@ impl CollisionWorld {
         trace
     }
 
-    /// [`Self::model_box_trace`] against either kind of pusher. A world copy goes through the world
+    /// [`Self::model_trace`] against either kind of pusher. A world copy goes through the world
     /// tree: its brushes take the box, its terrain and patches the capsule (movers doc 21).
-    pub fn pusher_box_trace(
+    pub fn pusher_trace(
         &self,
         pusher: Pusher,
         start: Vec3,
@@ -326,10 +332,11 @@ impl CollisionWorld {
         mins: Vec3,
         maxs: Vec3,
         mask: u32,
+        boxed: bool,
     ) -> Trace {
         super::reach::sweep(start, end, mins, maxs);
         let entity = match pusher {
-            Pusher::Model(m) => return self.model_box_trace(m, start, end, mins, maxs, mask),
+            Pusher::Model(m) => return self.model_trace(m, start, end, mins, maxs, mask, boxed),
             Pusher::Copy(e) => e,
         };
         let copy = self
@@ -339,7 +346,7 @@ impl CollisionWorld {
             .find(|c| c.entity == entity)
             .copied();
         let mut trace = match copy.filter(|c| c.contents & mask != 0) {
-            Some(c) => self.clip_copy(c, start, end, mins, maxs, mask, true, false),
+            Some(c) => self.clip_copy(c, start, end, mins, maxs, mask, boxed, false),
             None => Trace::clear(end),
         };
         trace.endpos = start + (end - start) * trace.fraction;

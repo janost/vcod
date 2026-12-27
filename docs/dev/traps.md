@@ -590,7 +590,7 @@ otherwise.
 - A trace whose start is its end is a position test. Terrain reads
   `startsolid` only through `Terrain::position_test`.
 - A push's candidate and spot tests are retail's box against brushes, not the
-  capsule (`pusher_box_trace`, `box_position_test`). The candidate test is a
+  capsule (`pusher_trace`, `box_position_test`). The candidate test is a
   whole trace that must name the pusher: a body in the world, or met first
   by another entity on the area walk, is passed through
   (`push::names_pusher`, movers doc 12). A sine mover never stalls: it

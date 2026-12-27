@@ -9,13 +9,13 @@ impl ScriptRuntime {
     pub fn push_mover(
         &mut self,
         step: &crate::game::mover::Step,
-        sims: &mut [(usize, &mut crate::spectate::ClientSim)],
+        riders: &mut [crate::push::Rider],
         world: &vcod_common::collision::CollisionWorld,
     ) {
         let host = &mut self.host;
         let crushed = self
             .vm
-            .with_cx(|cx| crate::push::push_with(host, cx, step, sims, world, &mut Vec::new()));
+            .with_cx(|cx| crate::push::push_with(host, cx, step, riders, world, &mut Vec::new()));
         let crushed = match crushed {
             Ok(crushed) => crushed,
             Err(obstacle) => {
@@ -41,7 +41,7 @@ impl ScriptRuntime {
         &mut self,
         master: EntId,
         first: Option<crate::game::mover::Step>,
-        sims: &mut [(usize, &mut crate::spectate::ClientSim)],
+        riders: &mut [crate::push::Rider],
         world: &vcod_common::collision::CollisionWorld,
     ) {
         use crate::game::mover::{self, door};
@@ -65,7 +65,7 @@ impl ScriptRuntime {
             let host = &mut self.host;
             let result = self
                 .vm
-                .with_cx(|cx| crate::push::push_with(host, cx, &step, sims, world, &mut pushed));
+                .with_cx(|cx| crate::push::push_with(host, cx, &step, riders, world, &mut pushed));
             steps.push(step.clone());
             match result {
                 Ok(crushed) => {

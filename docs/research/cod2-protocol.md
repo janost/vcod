@@ -2651,12 +2651,13 @@ otherwise.
   with the frame clock (`level.time`). INFERRED, the clock (3.4.1).
 - `G_RunFrame` (0x810a13a): the trigger queue, the script threads (0x808561a),
   the entity pass, `ClientEndFrame` for each client, `CheckVote` (INFERRED).
-  `Cod2Level::run_frame` runs the script's frame (`ScriptRuntime::run_frame`),
-  lands the spawns, the `setOrigin` and `setPlayerAngles` ops, and then
+  `Cod2Level::run_frame` runs the script's threads, lands the spawns, the
+  `setOrigin`, `setPlayerAngles` and `linkTo` ops, runs the movers and the
+  items (cod2-movement.md 23), then the missiles and the corpses, lands what
+  their callbacks wrote, and then
   `ClientEndFrame`'s playerstate stores (0x80f7516): a playing client gets
   `pm_flags` 0x800000 with 0x3000000 cleared, `gravity` `(int)g_gravity` and
-  `speed` `g_speed`; a spectator the fields above. VERIFIED, the stores. Their
-  order against the entity pass is not reproduced.
+  `speed` `g_speed`; a spectator the fields above. VERIFIED, the stores.
 - The script's server commands (`iprintln`'s `f`, `H`/`G` scores, `C` offhand,
   `t` menus, `say`'s lines, `CheckVote`'s line) and configstring writes go
   out, in vcod, after each frame and after each client command that ran

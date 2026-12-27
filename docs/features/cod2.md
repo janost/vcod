@@ -257,6 +257,8 @@ captures (`moves_ab`, section 17):
   block keeping others off the ledge (9).
 - A prone body's pitch follows the ground; steep ground forces a crouch
   (10). Foliage rustles (12).
+- A brush model a script moves carries, shoves and stops at players as
+  retail's does (cod2-movement.md 23). No stock map moves one.
 - Players block each other; overlapping ones are pushed apart
   ([cod2-turrets.md](../research/cod2-turrets.md) 14.2).
 - Bodies animate off the anim script's legs and torso picks, the
@@ -339,6 +341,7 @@ stock content. Most need `COD2_DIR` and pass vacuously without it.
 | `trace_ab`, `examples/trace_probe.rs` | the clip map's traces against retail ([cod2-d3dbsp-format.md](../research/cod2-d3dbsp-format.md)) |
 | `cod2_combat_ab`, `cod2_hitpose_ab`, `cod2_antilag_ab`, `cod2_pickup_ab` | shots, hit poses, antilag and pickups ([cod2-combat.md](../research/cod2-combat.md) 9) |
 | `cod2_killcam_ab`, `cod2_turret_ab` | the killcam and mounted guns |
+| `cod2_movers_ab` | a script mover under, beside and over a player (cod2-movement.md 23) |
 | `cod2::wire_ab` | the server's wire against a retail session (cod2-protocol.md 15) |
 | `client_tools cod2_map_census` | every stock map through the server, a spectating client, a headless frame and a walk from each spawn |
 | `tools/cod2_soak.sh` | per map, six bots through dm, tdm, sd, ctf, hq with the client playing ([cod2-client-perf.md](../research/cod2-client-perf.md), "The soak") |

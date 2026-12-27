@@ -29,7 +29,7 @@ pub enum PassStop {
 
 impl ScriptRuntime {
     /// [`ScriptRuntime::run_threads`], then the whole entity pass, with no clients: blasts go
-    /// unwalked and movers push no one. `Cod1Module::run_frame_cod1` runs the halves itself.
+    /// unwalked and movers push no one. CoD1's and CoD2's levels run the halves themselves.
     pub fn run_frame(&mut self, now_ms: i32) {
         let p = crate::tick_profile::phase("scripts/threads");
         self.run_threads(now_ms);
