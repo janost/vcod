@@ -48,7 +48,36 @@ fn radius_damage_reaches_a_cod2_body() {
     assert_no_script_errors(&mut f);
 }
 
-/// `G_RadiusDamage` (0x81022a0) runs each `G_Damage` before it measures the next.
+/// `GScr_positionWouldTelefrag` 0x811322c.
+#[test]
+fn a_spot_a_player_moved_to_would_telefrag() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.face_off();
+    let at = f.level.players[1].as_ref().unwrap().ps.origin;
+    f.level
+        .rt
+        .set_level_field_for_test("probe_at", Value::Vector(at.to_array()));
+    f.level.rt.install_for_test(
+        "ask() {\n\
+             level.log = \"\" + positionWouldTelefrag(level.probe_at);\n\
+             level.log += positionWouldTelefrag(level.probe_at + (100, 0, 0));\n\
+             level.log += positionWouldTelefrag(level.probe_at + (0, 0, 80));\n\
+             self suicide();\n\
+             level.log += positionWouldTelefrag(level.probe_at);\n\
+         }\n",
+    );
+    let ent = f.level.rt.client_entity(1).unwrap();
+    f.level.rt.start_thread_for_test(ent, "ask");
+    f.frame();
+    let log = f.level.rt.level_field_str("log");
+    assert_eq!(log, "1000", "on him, beside, over his head, on his corpse");
+    assert_no_script_errors(&mut f);
+}
+
+/// `G_RadiusDamage` (0x81022a0) walks the area tree, whose lists start with the last one linked, and
+/// runs each `G_Damage` before it measures the next.
 #[test]
 fn a_blasts_callback_reaches_the_rest_of_its_walk() {
     let Some(mut f) = fight() else {
@@ -64,8 +93,13 @@ fn a_blasts_callback_reaches_the_rest_of_its_walk() {
              level.log = \"\";\n\
              level.callbackPlayerDamage = ::hit;\n\
              level.moves = false;\n\
-             radiusDamage(level.probe_at, 1000, 20, 20);\n\
-             level.log = level.log + \"|\";\n\
+             all = getEntArray(\"player\", \"classname\");\n\
+             for (last = 1; last >= 0; last--) {\n\
+                 all[1 - last] setOrigin(level.probe_at);\n\
+                 all[last] setOrigin(level.probe_at);\n\
+                 radiusDamage(level.probe_at, 1000, 20, 20);\n\
+                 level.log = level.log + \"|\";\n\
+             }\n\
              level.moves = true;\n\
              radiusDamage(level.probe_at, 1000, 20, 20);\n\
              level.log = level.log + \"|\";\n\
@@ -79,7 +113,7 @@ fn a_blasts_callback_reaches_the_rest_of_its_walk() {
     let ent = f.level.rt.client_entity(0).unwrap();
     f.level.rt.start_thread_for_test(ent, "walk");
     f.frame();
-    assert_eq!(f.level.rt.level_field_str("log"), "01|0|");
+    assert_eq!(f.level.rt.level_field_str("log"), "10|01|0|");
     assert_no_script_errors(&mut f);
 }
 

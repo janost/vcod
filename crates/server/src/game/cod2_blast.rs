@@ -258,15 +258,20 @@ pub fn entity_share(clear: &mut Clear, v: &Victim, at: Vec3) -> f32 {
     }
 }
 
-/// The entities with no client in the box of a blast at `at`, in the area tree's order.
-fn entities_near(host: &GameHost, at: Vec3, radius: f32) -> Vec<EntId> {
+/// What stands in the box of a blast at `at`, players among the entities, in the area tree's order.
+pub fn victims_near(host: &GameHost, at: Vec3, radius: f32) -> Vec<super::blast_walk::Victim> {
+    use super::blast_walk::Victim;
     let (lo, hi) = search_box(at, radius);
     let found = host.area.entities_in_box(lo.into(), hi.into(), -1);
-    let mut ids: Vec<EntId> = (found.into_iter())
-        .filter_map(|n| host.ents.handle(n))
-        .collect();
-    ids.retain(|&id| host.ents.get(id).is_some_and(|e| e.client.is_none()));
-    ids
+    (found.into_iter())
+        .filter_map(|n| {
+            let id = host.ents.handle(n)?;
+            Some(match host.ents.get(id)?.client {
+                Some(_) => Victim::Client(n as usize),
+                None => Victim::Entity(id),
+            })
+        })
+        .collect()
 }
 
 /// Entity `id` with its link, `None` without `takedamage`.
@@ -292,27 +297,6 @@ fn entity_victim(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<Victim> 
     })
 }
 
-/// `G_Damage` on every entity with no client a missile's blast at `at` reaches but `ignore`. No
-/// `attacker` is the world. The notifies go to `GameHost::engine_notifies`: load-time `with_cx`
-/// takes none.
-pub fn damage_entities(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    blast: ScriptBlast2,
-    attacker: Option<EntId>,
-    inflictor: Option<EntId>,
-    ignore: Option<EntId>,
-    mod_: &str,
-) {
-    for id in entities_near(host, blast.at, blast.radius) {
-        if Some(id) != ignore {
-            for (event, args) in blast.damage_entity(host, cx, id, attacker, inflictor, mod_) {
-                host.engine_notifies.push((id, event, args));
-            }
-        }
-    }
-}
-
 /// One blast's point and reach.
 #[derive(Clone, Copy)]
 pub struct ScriptBlast2 {
@@ -323,14 +307,9 @@ pub struct ScriptBlast2 {
 }
 
 /// `radiusDamage(origin, range, maxDamage, minDamage)` on CoD2 (Mac 0x19947a; cod2-combat.md 7).
-/// The clients walk in slot order ahead of the entities: CoD2's are not in the area tree.
 pub fn radius_damage(host: &mut GameHost, cx: &mut Cx, blast: ScriptBlast2) {
-    use super::blast_walk::{self, Blast, Victim};
-    let clients = 0..host.cod2().clients.len();
-    let entities = entities_near(host, blast.at, blast.radius);
-    let victims = (clients.map(Victim::Client))
-        .chain(entities.into_iter().map(Victim::Entity))
-        .collect();
+    use super::blast_walk::{self, Blast};
+    let victims = victims_near(host, blast.at, blast.radius);
     blast_walk::start(host, cx, blast.at.into(), None, victims, Blast::Cod2(blast));
 }
 
@@ -378,8 +357,8 @@ impl ScriptBlast2 {
         self.damage_entity(host, cx, id, None, None, "MOD_EXPLOSIVE")
     }
 
-    /// What entity `id` takes, and the notifies its `G_Damage` raises.
-    fn damage_entity(
+    /// What entity `id` takes, and the notifies its `G_Damage` raises. No `attacker` is the world.
+    pub fn damage_entity(
         &self,
         host: &mut GameHost,
         cx: &mut Cx,

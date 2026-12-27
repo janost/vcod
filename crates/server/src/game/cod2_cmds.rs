@@ -223,6 +223,7 @@ impl Cod2Level {
         p.ps.e_flags ^= vcod_cod2::net::flags::EF_TELEPORT_BIT as u32;
         super::cod2::set_view_angles(&mut p.ps, &p.oldcmd, angles);
         self.rt.set_client_origin(slot, origin.to_array());
+        self.link_body(slot, origin.to_array(), true);
     }
 
     /// The count `give` and `take` read: their arguments past the first,
