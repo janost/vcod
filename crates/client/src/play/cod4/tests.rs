@@ -70,7 +70,7 @@ fn a_command_past_the_reliable_ring_drops_the_session() {
 }
 
 /// A live session on a server that answers the connect and nothing after it.
-fn silent_session() -> (Cod4Session, std::net::UdpSocket) {
+fn silent_session(challenge: &str) -> (Cod4Session, std::net::UdpSocket) {
     use vcod_cod4::net::conn::{Conn, Join};
     let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     server
@@ -85,7 +85,7 @@ fn silent_session() -> (Cod4Session, std::net::UdpSocket) {
                 continue;
             };
             let answer = match buf[..n].get(4..).unwrap_or_default() {
-                b if b.starts_with(b"getchallenge") => "challengeResponse 1",
+                b if b.starts_with(b"getchallenge") => challenge,
                 b if b.starts_with(b"connect") => "connectResponse ",
                 b if b.starts_with(b"stats") => "statResponse 0",
                 _ => continue,
@@ -102,9 +102,26 @@ fn silent_session() -> (Cod4Session, std::net::UdpSocket) {
     (s, server)
 }
 
+/// The demo reader takes 1.7's form alone.
+#[test]
+fn record_on_a_cod4x_server_refuses_and_makes_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    for (challenge, why) in [
+        ("challengeResponse 1", "You must be in level to record."),
+        (
+            "challengeResponse 1 1 0 xproto 18",
+            "Demos cannot be recorded on a CoD4x server.",
+        ),
+    ] {
+        let (mut s, _server) = silent_session(challenge);
+        assert_eq!(s.start_recording(dir.path(), None), Err(why.into()));
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
 #[test]
 fn a_connection_that_cannot_go_on_ends_the_session_with_its_reason() {
-    let (mut s, _server) = silent_session();
+    let (mut s, _server) = silent_session("challengeResponse 1");
     // `CL_AddReliableCommand` compares with more than 0x80 (cod4-handshake.md 4).
     for _ in 0..129 {
         s.command("say x");
@@ -116,7 +133,7 @@ fn a_connection_that_cannot_go_on_ends_the_session_with_its_reason() {
     let why = s.take_dropped();
     assert_eq!(why.as_deref(), Some("EXE_ERR_CLIENT_CMD_OVERFLOW"));
 
-    let (mut s, _server) = silent_session();
+    let (mut s, _server) = silent_session("challengeResponse 1");
     let Source::Live { conn, .. } = &mut s.source else {
         unreachable!()
     };

@@ -874,7 +874,11 @@ impl Cod2Client {
     }
 
     /// `record`'s reply, None with no session.
-    pub(crate) fn record(&mut self, dir: &std::path::Path, name: Option<&str>) -> Option<String> {
+    pub(crate) fn record(
+        &mut self,
+        dir: &std::path::Path,
+        name: Option<&str>,
+    ) -> Option<Result<String, String>> {
         Some(self.session.as_deref_mut()?.start_recording(dir, name))
     }
 

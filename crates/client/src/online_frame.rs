@@ -504,7 +504,9 @@ impl App {
                                     &self.mod_dir,
                                     &self.shell,
                                 );
-                                start_record(net, &dirs[0], Some(name))
+                                let (Ok(line) | Err(line)) =
+                                    start_record(net, &dirs[0], Some(name));
+                                console::log::print(&line);
                             }
                             None => {
                                 if net.stop_recording().unwrap_or(false) {

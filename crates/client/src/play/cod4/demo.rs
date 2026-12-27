@@ -266,15 +266,24 @@ impl Cod4Session {
     }
 
     /// `CL_Record_f` (0x468960): `<name>.dm_1` or the first free `demoNNNN` in `dir`. Returns the
-    /// console line.
-    pub fn start_recording(&mut self, dir: &std::path::Path, name: Option<&str>) -> String {
+    /// console line, or why nothing records.
+    pub fn start_recording(
+        &mut self,
+        dir: &std::path::Path,
+        name: Option<&str>,
+    ) -> Result<String, String> {
         use vcod_cod4::net::demo::{EXTENSION, Recording, gamestate_message};
+        use vcod_cod4::net::wire::Dialect;
         if self.recording.is_some() {
-            return "Already recording.".into();
+            return Err("Already recording.".into());
         }
         let Source::Live { conn, .. } = &mut self.source else {
-            return "You must be in level to record.".into();
+            return Err("You must be in level to record.".into());
         };
+        // The file holds 1.7's form, which the server's messages are not in.
+        if conn.client.dialect != Dialect::V17 {
+            return Err("Demos cannot be recorded on a CoD4x server.".into());
+        }
         // `cls.state` 9 (`CA_ACTIVE`): a snapshot is in.
         let Some(gs) = conn
             .client
@@ -282,12 +291,9 @@ impl Cod4Session {
             .as_ref()
             .filter(|_| !conn.client.snapshots.is_empty())
         else {
-            return "You must be in level to record.".into();
+            return Err("You must be in level to record.".into());
         };
-        let (name, qpath, f) = match crate::play::demos::create_recording(dir, name, EXTENSION) {
-            Ok(r) => r,
-            Err(line) => return line,
-        };
+        let (name, qpath, f) = crate::play::demos::create_recording(dir, name, EXTENSION)?;
         let msg = gamestate_message(
             &conn.client.huff,
             conn.reliable_sequence(),
@@ -304,9 +310,9 @@ impl Cod4Session {
             Ok(r) => {
                 self.recording = Some(r);
                 conn.no_delta = true;
-                format!("recording to {qpath}.")
+                Ok(format!("recording to {qpath}."))
             }
-            Err(_) => "ERROR: couldn't open.".into(),
+            Err(_) => Err("ERROR: couldn't open.".into()),
         }
     }
 

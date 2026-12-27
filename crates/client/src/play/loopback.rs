@@ -705,11 +705,13 @@ fn record_while_recording_makes_no_file() {
     };
     step(&mut sv, &mut net, &mut now);
     let dir = tempfile::tempdir().unwrap();
-    crate::start_record(&mut net, dir.path(), Some("live"));
+    crate::start_record(&mut net, dir.path(), Some("live")).unwrap();
     assert!(net.is_recording());
     step(&mut sv, &mut net, &mut now);
-    crate::start_record(&mut net, dir.path(), Some("live"));
-    crate::start_record(&mut net, dir.path(), None);
+    for name in [Some("live"), None] {
+        let again = crate::start_record(&mut net, dir.path(), name);
+        assert_eq!(again, Err("Already recording.".into()));
+    }
     step(&mut sv, &mut net, &mut now);
     assert!(net.stop_recording().unwrap());
     let mut files: Vec<_> = std::fs::read_dir(dir.path())
