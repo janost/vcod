@@ -12,6 +12,7 @@
 use anyhow::{Context, Result, bail};
 use std::io::Write;
 use std::net::{SocketAddr, UdpSocket};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vcod_cod4::net::clmsg::{UserCmd, buttons};
 use vcod_cod4::net::conn::{Conn, Cp, Join, angle2short};
@@ -20,7 +21,7 @@ use vcod_cod4::net::download::{DownloadMsg, missing_files};
 use vcod_cod4::net::events::event_name;
 use vcod_cod4::net::parse::{Gamestate, Op};
 use vcod_cod4::net::pure::block_checksum_key32;
-use vcod_common::net::Userinfo;
+use vcod_common::net::{Userinfo, recv_waiting};
 use vcod_common::text::latin1;
 
 /// `CS_SCRIPT_MENUS`: `mr` names a menu by its index past this slot (not measured).
@@ -796,25 +797,32 @@ fn main() -> Result<()> {
         ..Fetch::default()
     };
     let mut scores_asked: Option<f32> = None;
-    let mut auth = Vec::new();
-    if let Some(ip) = opt("--auth") {
-        for port in [20800, 20810] {
-            auth.push(UdpSocket::bind((ip.as_str(), port))?);
-        }
-    }
     // Every datagram both ways, `<ms> <dir> <peer> <hex>`, but the join's
     // stats packets and their answers, which no reader decodes.
-    let mut file = std::fs::File::create(out)?;
+    let file = Arc::new(std::fs::File::create(out)?);
     let t0 = Instant::now();
-    let tap = Box::new(move |tag: &str, peer: SocketAddr, data: &[u8]| {
+    let tap = move |tag: &str, peer: SocketAddr, data: &[u8]| {
         let stats = |d: &[u8]| d.starts_with(b"stats\0") || d.starts_with(b"statResponse");
         if data.strip_prefix(&[0xff; 4]).is_some_and(stats) {
             return Ok(());
         }
         let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
-        writeln!(file, "{} {tag} {peer} {hex}", t0.elapsed().as_millis())?;
-        Ok(())
-    });
+        let line = format!("{} {tag} {peer} {hex}\n", t0.elapsed().as_millis());
+        Ok((&*file).write_all(line.as_bytes())?)
+    };
+    // What the server sends the authorize servers, which these stand in for.
+    if let Some(ip) = opt("--auth") {
+        for port in [20800, 20810] {
+            let sock = UdpSocket::bind((ip.as_str(), port))?;
+            let (local, tap) = (sock.local_addr()?, tap.clone());
+            std::thread::spawn(move || {
+                let mut buf = [0; 2048];
+                while let Some((n, _)) = recv_waiting(&sock, &mut buf) {
+                    tap("auth", local, &buf[..n]).expect("the capture file");
+                }
+            });
+        }
+    }
     let mut info = Userinfo {
         name: name.into(),
         www_download: "0".into(),
@@ -826,8 +834,7 @@ fn main() -> Result<()> {
             info: info.clone(),
             qport,
             cp,
-            auth,
-            tap: Some(tap),
+            tap: Some(Box::new(tap)),
             cancel: None,
             voice: false,
             notes: None,

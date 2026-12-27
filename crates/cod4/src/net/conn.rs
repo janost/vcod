@@ -24,7 +24,7 @@ use vcod_common::net::lan::is_lan_cod2;
 use vcod_common::net::meter::NetMeter;
 use vcod_common::net::netchan::{Netchan, NetchanParams, scramble_client_ops};
 use vcod_common::net::thread_clock::{now, sleep};
-use vcod_common::net::{JoinError, Transport, UdpTransport, Userinfo, recv_waiting};
+use vcod_common::net::{JoinError, Transport, UdpTransport, Userinfo};
 use vcod_common::text::{atoi, client_command_bytes, latin1, latin1_bytes};
 
 /// Acknowledged reliable commands kept: `MAX_RELIABLE_COMMANDS`, the ring
@@ -233,8 +233,7 @@ pub enum Cp {
     Iwds(PathBuf),
 }
 
-/// Sees every datagram: `c2s`, `s2c`, or `auth` (a datagram on one of
-/// [`Join::auth`]'s sockets), the peer and the bytes.
+/// Sees every datagram: `c2s` or `s2c`, the peer and the bytes.
 pub type Tap = Box<dyn FnMut(&str, SocketAddr, &[u8]) -> Result<()> + Send>;
 
 pub struct Join {
@@ -243,9 +242,6 @@ pub struct Join {
     pub info: Userinfo,
     pub qport: u16,
     pub cp: Cp,
-    /// Sockets standing in for the authorize servers, read alongside the
-    /// server's so the tap logs what the server sends them.
-    pub auth: Vec<UdpSocket>,
     pub tap: Option<Tap>,
     /// Set from another thread, every read after it fails with
     /// [`Cancelled`], so a join waiting on a silent server ends at once.
@@ -277,7 +273,6 @@ impl Default for Join {
             },
             qport: 0x1234,
             cp: Cp::Bare,
-            auth: Vec::new(),
             tap: None,
             cancel: None,
             notes: None,
@@ -304,7 +299,6 @@ pub struct Conn {
     stats: Stats,
     pub sock: UdpTransport,
     server: SocketAddr,
-    auth: Vec<UdpSocket>,
     tap: Option<Tap>,
     qport: u16,
     challenge: i32,
@@ -400,13 +394,9 @@ impl Conn {
         })?;
         sock.connect(server)
             .with_context(|| format!("cannot reach {server}"))?;
-        for a in &opts.auth {
-            a.set_nonblocking(true)?;
-        }
         let mut c = Conn {
             sock: UdpTransport::from_socket(sock, is_lan_cod2)?,
             server,
-            auth: opts.auth,
             tap: opts.tap,
             qport: opts.qport,
             challenge: 0,
@@ -1252,8 +1242,7 @@ impl Conn {
     }
 
     /// The next datagram from the server before `until`, else `None`; one
-    /// already waiting is returned even past it. Taps authorize traffic on
-    /// the way.
+    /// already waiting is returned even past it.
     fn recv(&mut self, until: Instant) -> Result<Option<Vec<u8>>> {
         let mut buf = std::mem::take(&mut self.recv_buf);
         buf.resize(65536, 0);
@@ -1271,13 +1260,6 @@ impl Conn {
                 .is_some_and(|c| c.load(Ordering::Relaxed))
             {
                 return Err(Cancelled.into());
-            }
-            for i in 0..self.auth.len() {
-                if let Some((n, _)) = recv_waiting(&self.auth[i], buf) {
-                    let local = self.auth[i].local_addr()?;
-                    let d = buf[..n].to_vec();
-                    self.tap("auth", local, &d)?;
-                }
             }
             if let Some(n) = self.sock.try_recv(buf) {
                 self.heard = now();
@@ -1514,7 +1496,6 @@ mod tests {
             stats: Stats::fresh(),
             sock: UdpTransport::from_socket(sock, |_| true).unwrap(),
             server,
-            auth: Vec::new(),
             tap: None,
             qport: 1,
             challenge: 0,
