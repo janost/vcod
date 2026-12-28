@@ -50,6 +50,10 @@ pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
                         None => continue,
                     },
                 };
+                // 1.7's packer (0x80c03b6) writes nothing for an empty part.
+                if text.is_empty() && host.profile.game == vcod_common::game::Game::Cod4 {
+                    continue;
+                }
                 // A part with letters is another message the client localizes; anything else is an
                 // argument for the key before it.
                 if !plain

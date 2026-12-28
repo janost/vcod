@@ -258,18 +258,13 @@ pub(super) fn weapon_arg(
     cx: &Cx,
     v: Option<&Value>,
 ) -> Result<Option<usize>, ErrorKind> {
-    let Some(&Value::String(n)) = v else {
-        return Err(ErrorKind::BadType("takes a weapon name"));
-    };
-    Ok(host.cod4().table.index(cx.resolve(n)))
+    let name = super::args::string(cx, v, "takes a weapon name")?;
+    Ok(host.cod4().table.index(&name))
 }
 
 fn known_weapon(host: &GameHost, cx: &Cx, v: Option<&Value>) -> Result<usize, ErrorKind> {
     weapon_arg(host, cx, v)?.ok_or_else(|| {
-        let name = match v {
-            Some(&Value::String(n)) => cx.resolve(n).to_string(),
-            _ => String::new(),
-        };
+        let name = v.and_then(|v| cx.as_string(*v)).unwrap_or_default();
         ErrorKind::Custom(format!("unknown weapon '{name}'"))
     })
 }
@@ -542,10 +537,8 @@ fn set_action_slot(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) ->
         )));
     }
     let i = (n - 1) as usize;
-    let Some(&Value::String(kind)) = a.get(1) else {
-        return Err(ErrorKind::BadType("setActionSlot takes an option"));
-    };
-    let kind = cx.resolve(kind).to_ascii_lowercase();
+    let kind = super::args::string(cx, a.get(1), "setActionSlot takes an option")?;
+    let kind = kind.to_ascii_lowercase();
     let (ty, param) = match kind.as_str() {
         "weapon" => {
             let w = weapon_arg(host, cx, a.get(2))?.ok_or_else(|| {
@@ -574,12 +567,7 @@ fn set_action_slot(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) ->
 /// 0 or 1.
 fn set_offhand_secondary_class(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let Some(&Value::String(kind)) = a.first() else {
-        return Err(ErrorKind::Custom(
-            "Incorrect number of parameters.\n".into(),
-        ));
-    };
-    let v = match cx.resolve(kind) {
+    let v = match &*super::args::string(cx, a.first(), "Incorrect number of parameters.\n")? {
         "smoke" => 0,
         "flash" => 1,
         _ => {
@@ -728,13 +716,10 @@ fn perk_arg(
     a: &[Value],
 ) -> Result<(usize, Option<u32>), ErrorKind> {
     let slot = client_receiver(host, recv)?.index();
-    let Some(&Value::String(name)) = a.first() else {
-        return Err(ErrorKind::BadType("takes a perk name"));
-    };
-    let name = cx.resolve(name);
+    let name = super::args::string(cx, a.first(), "takes a perk name")?;
     let bit = PERKS
         .iter()
-        .position(|p| p.eq_ignore_ascii_case(name))
+        .position(|p| p.eq_ignore_ascii_case(&name))
         .map(|i| 1u32 << i);
     Ok((slot, bit))
 }
@@ -773,10 +758,7 @@ fn add_test_client(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
 /// `setTeamScore(team, score)`: `H <score>` (allies) or `G <score>` (axis) to everyone; no
 /// configstring, unlike CoD1's (not measured).
 fn set_team_score(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let Some(&Value::String(team)) = a.first() else {
-        return Err(ErrorKind::BadType("setTeamScore takes a team"));
-    };
-    let (i, letter) = match cx.resolve(team) {
+    let (i, letter) = match &*super::args::string(cx, a.first(), "setTeamScore takes a team")? {
         "allies" => (1, 'H'),
         "axis" => (0, 'G'),
         t => {
@@ -810,14 +792,12 @@ fn set_client_dvars(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -
     }
     let mut out = String::from("v");
     for pair in a.chunks(2) {
-        let Value::String(name) = pair[0] else {
-            return Err(ErrorKind::BadType("setClientDvars takes dvar names"));
-        };
+        let name = super::args::string(cx, pair.first(), "setClientDvars takes dvar names")?;
         let value = cx
             .format_number(pair[1])
             .ok_or(ErrorKind::BadType("setClientDvars takes renderable values"))?
             .replace('"', "'");
-        out.push_str(&format!(" {} \"{value}\"", cx.resolve(name)));
+        out.push_str(&format!(" {name} \"{value}\""));
     }
     host.client_commands.push(slot, out);
     Ok(Value::Undefined)

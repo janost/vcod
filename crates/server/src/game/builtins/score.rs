@@ -18,10 +18,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
 /// compare against the same two `scr_const` slots and error on anything
 /// else: `"Illegal team string '%s'. Must be allies, or axis."`.
 fn team(cx: &Cx, v: Option<&Value>) -> Result<(usize, usize), ErrorKind> {
-    let Some(Value::String(s)) = v else {
-        return Err(ErrorKind::BadType("a team score takes a team string"));
-    };
-    match cx.resolve(*s) {
+    match &*super::args::string(cx, v, "a team score takes a team string")? {
         "axis" => Ok((0, CS_AXIS_SCORE)),
         "allies" => Ok((1, CS_ALLIES_SCORE)),
         _ => Err(ErrorKind::BadType(

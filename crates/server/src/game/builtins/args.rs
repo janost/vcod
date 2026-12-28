@@ -2,6 +2,8 @@
 //! handler. Each takes the usage text its error carries; which builtin
 //! truncates a float and which refuses one stays with the caller.
 
+use std::borrow::Cow;
+
 use glam::Vec3;
 use vcod_gsc::{Cx, ErrorKind, Value};
 
@@ -40,27 +42,24 @@ pub fn vector(v: Option<&Value>, usage: &'static str) -> Result<Vec3, ErrorKind>
     v.and_then(as_vector).ok_or(ErrorKind::BadType(usage))
 }
 
-/// A string argument; a localized string is refused.
+/// [`Cx::as_string`], or `BadType(usage)`.
 pub fn string<'a>(
     cx: &'a Cx,
     v: Option<&Value>,
     usage: &'static str,
-) -> Result<&'a str, ErrorKind> {
-    match v {
-        Some(&Value::String(s)) => Ok(cx.resolve(s)),
-        _ => Err(ErrorKind::BadType(usage)),
-    }
+) -> Result<Cow<'a, str>, ErrorKind> {
+    v.and_then(|v| cx.as_string(*v))
+        .ok_or(ErrorKind::BadType(usage))
 }
 
-pub fn string_or_localized<'a>(
-    cx: &'a Cx,
+/// [`string`] that takes a localized string too.
+pub fn string_or_localized(
+    cx: &Cx,
     v: Option<&Value>,
     usage: &'static str,
-) -> Result<&'a str, ErrorKind> {
-    match v {
-        Some(&(Value::String(s) | Value::Localized(s))) => Ok(cx.resolve(s)),
-        _ => Err(ErrorKind::BadType(usage)),
-    }
+) -> Result<String, ErrorKind> {
+    v.and_then(|v| cx.format_number(*v))
+        .ok_or(ErrorKind::BadType(usage))
 }
 
 /// A builtin with nothing for the server to do; each table row says why.
@@ -75,7 +74,7 @@ mod tests {
     /// `probe_string_args` has the strings that CoD1 takes. CoD2 and CoD4 refuse each
     /// (`type %s is not a float`).
     #[test]
-    fn numbers_read_as_scr_get_float_and_scr_get_int() {
+    fn arguments_read_as_scr_get_float_int_and_string() {
         use crate::game::profile::{COD1_11, COD2, COD4};
         let mut vm = vcod_gsc::Vm::new();
         for (game, takes) in [(&COD1_11, true), (&COD2, false), (&COD4, false)] {
@@ -95,6 +94,12 @@ mod tests {
                     takes.then_some(true),
                     "{:?}",
                     game.game
+                );
+                assert_eq!(cx.as_string(Value::Float(2.5)).as_deref(), Some("2.5"));
+                let key = Value::Localized(cx.intern_exact("KEY"));
+                assert_eq!(
+                    (cx.as_string(key), cx.as_string(Value::Undefined)),
+                    (None, None)
                 );
                 let word = Value::String(cx.intern_exact("abc"));
                 assert_eq!((cx.as_float(word), cx.as_int(word)), (None, None));

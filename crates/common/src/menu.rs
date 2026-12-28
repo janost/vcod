@@ -1,7 +1,7 @@
 //! The `.menu` grammar's tokenizer and the item cvar test, shared by the
 //! menu parser in [`crate::ui_menu`].
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CvarGate {
     pub cvar: String,
     /// `true` for `showCvar` (visible when the value is listed), `false` for

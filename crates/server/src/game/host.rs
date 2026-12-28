@@ -3441,7 +3441,18 @@ impl GameHost {
                 Ok(())
             }
             Route::Engine { slot, ty } => {
-                let value = coerce(cx, ty, value);
+                let text = match value {
+                    Value::Int(_) | Value::Float(_) | Value::Vector(_)
+                        if ty == FieldType::IString =>
+                    {
+                        cx.format_number(value)
+                    }
+                    _ => None,
+                };
+                let value = match text {
+                    Some(t) => Value::String(cx.intern_exact(&t)),
+                    None => coerce(cx, ty, value),
+                };
                 if !type_accepts(ty, value) {
                     return Err(ErrorKind::BadType("wrong type for an engine field"));
                 }
@@ -4147,7 +4158,7 @@ mod tests {
     #[test]
     fn color_and_alpha_share_one_packed_word() {
         let (mut vm, mut host) = fixture();
-        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx).unwrap());
+        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx, host.profile.game).unwrap());
         vm.with_cx(|cx| {
             let color = cx.intern_folded("color");
             let alpha = cx.intern_folded("alpha");
@@ -4175,7 +4186,7 @@ mod tests {
     #[test]
     fn a_hud_label_stores_a_localized_index() {
         let (mut vm, mut host) = fixture();
-        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx).unwrap());
+        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx, host.profile.game).unwrap());
         vm.with_cx(|cx| {
             let label = cx.intern_folded("label");
             let key = Value::Localized(cx.intern_exact("MPSCRIPT_KILLCAM"));
@@ -4194,7 +4205,7 @@ mod tests {
             ("aligny", ["top", "middle", "bottom"]),
         ];
         let (mut vm, mut host) = fixture();
-        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx).unwrap());
+        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx, host.profile.game).unwrap());
         vm.with_cx(|cx| {
             for (field, names) in TABLES {
                 let f = cx.intern_folded(field);

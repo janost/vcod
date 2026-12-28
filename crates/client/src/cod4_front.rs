@@ -587,7 +587,7 @@ impl App {
             let dirs = (&self.home, "main", fs_game.as_deref(), false);
             let mut args = create::server_args(&req, port, dirs, &value);
             args.extend(["--game".into(), "cod4".into()]);
-            let log = self.config.path().with_file_name("vcod-server.log");
+            let log = self.server_log();
             log::info!("starting {} {}", exe.display(), args.join(" "));
             let game = vcod_common::game::Game::Cod4;
             create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, dedicated == 0)
@@ -1595,7 +1595,7 @@ pub(crate) mod tests {
         let fs = cod4_fly::open_fs(&f.home, None, None).unwrap();
         let (mut r, errors) = Renderer::headless_sized(&fs, false, 1, (w, h))?;
         r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-        r.set_hud_quads(&fs, f.quads((w as f32, h as f32)));
+        r.set_hud_quads(&fs, f.quads((w as f32, h as f32)), 0.0);
         r.render(
             Frame::new(Vec3::ZERO, (0.0, 0.0), 80.0, r.aspect(), 0.0),
             None,

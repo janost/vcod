@@ -3,7 +3,7 @@
 //! and brass on their tags (docs/research/cod2-efx.md 6).
 
 use crate::fx::cod2_tracer;
-use crate::fx::registry::csv_cells;
+use crate::fx::registry::{csv_cells, effect_path, fx_tag};
 use crate::fx::sim::{FxSystem, Rng, SpawnAt, TagBolt, TagPose};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_sound::{PMF_FIRST_PERSON, muzzle_point};
@@ -12,6 +12,7 @@ use glam::Vec3;
 use std::collections::{HashMap, HashSet};
 use vcod_cod2::net::events::{self as ev, ET_EVENTS, ET_FX, ET_PLAYER, ET_TURRET};
 use vcod_cod2::net::flags::EF_TURRET_STANCE;
+use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_cod2::net::{ConfigStrings, EntityView, Frame, SnapshotView};
 use vcod_cod2::{es, ps};
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
@@ -40,6 +41,14 @@ pub enum Play {
         path: String,
         bolt: TagBolt,
         pose: TagPose,
+    },
+    /// `playFxOnTag`: the client finds `tag` on the entity it drew. `from` is what the ranges
+    /// measure from.
+    OnEntity {
+        path: String,
+        entity: u32,
+        tag: String,
+        from: Vec3,
     },
     /// On the view weapon's tag (`weapon` its CS 7 index): the client spawns it once the frame has
     /// placed the gun.
@@ -111,9 +120,10 @@ impl FxPlay {
     #[cfg(test)]
     pub fn path(&self) -> Option<&str> {
         match &self.play {
-            Play::Effect { path, .. } | Play::OnTag { path, .. } | Play::View { path, .. } => {
-                Some(path)
-            }
+            Play::Effect { path, .. }
+            | Play::OnTag { path, .. }
+            | Play::OnEntity { path, .. }
+            | Play::View { path, .. } => Some(path),
             Play::Tracer { .. } | Play::ViewFlash => None,
         }
     }
@@ -133,8 +143,8 @@ impl FxPlay {
                 log::debug!("cod2 fx {path} on {bolt:?} ({})", self.why);
                 fx.spawn_on_tag(fs, path, *bolt, *pose, now);
             }
-            // The client's to place (`Cod2Client::view`).
-            Play::View { .. } | Play::ViewFlash => {}
+            // The client's to place (`Cod2Client::effects`, `Cod2Client::view`).
+            Play::OnEntity { .. } | Play::View { .. } | Play::ViewFlash => {}
         }
     }
 }
@@ -602,6 +612,19 @@ impl Cod2Fx {
                 }
                 _ => self.bad_id(e.parm),
             },
+            ev::EV_PLAY_FX_ON_TAG => {
+                let named = fx_tag(cs.all(), &CS_LAYOUT_118, e.parm)
+                    .and_then(|(id, tag)| Some((effect_path(cs.all(), &CS_LAYOUT_118, id)?, tag)));
+                if let Some((path, tag)) = named {
+                    let play = Play::OnEntity {
+                        path: path.into(),
+                        entity: e.entity,
+                        tag: tag.into(),
+                        from: pos,
+                    };
+                    out.push(FxPlay { play, why });
+                }
+            }
             _ => {}
         }
     }
@@ -721,7 +744,7 @@ impl Cod2Fx {
 }
 
 /// The playerstate's first-person body (`pm_flags` 0xc00000), whose gun is the view weapon.
-fn first_person(snap: &SnapshotView, entity: u32) -> bool {
+pub(crate) fn first_person(snap: &SnapshotView, entity: u32) -> bool {
     snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && entity == snap.ps.client_num as u32
 }
 

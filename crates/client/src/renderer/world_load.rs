@@ -125,6 +125,8 @@ pub(super) struct WorldGpu {
     pub(super) sun_keep: SunKeepState,
     /// CoD4's sun shadow map casters; `None` elsewhere.
     pub(super) sun_casters: Option<crate::cod4_sunshadow::Casters>,
+    /// CoD1's bump-mapped water.
+    pub(super) waters: cod1_water::Waters,
 }
 
 /// A moved brush model's lit records: its copy of the rows of
@@ -1086,6 +1088,7 @@ impl Renderer {
             b.set_picmip(self.textures.picmip_bump, self.textures.picmip_spec);
             b
         });
+        let mut waters = cod1_water::Waters::default();
         for (bi, batch) in batches.iter().enumerate() {
             if kinds[batch.material as usize] != MaterialKind::Draw {
                 continue;
@@ -1108,6 +1111,25 @@ impl Renderer {
                     continue;
                 };
                 let slot = slot_of[&(batch.material, si)];
+                let water = match &sh.stages[si].bundles[0].image {
+                    ImageRef::Water(w) => {
+                        let (table, store) = (bundle_views.table, bundle_views.store);
+                        Some(
+                            waters.bind(device, &self.water_layout, w, bi as u32, |cube| {
+                                let (faces, levels) = cod1_water::load_cube(fs, cube, |img| {
+                                    let mips = texture_settings::Mips {
+                                        chain: rule.mipmap,
+                                        custom: None,
+                                    };
+                                    texture_settings::prepare(img, rule.picmip, table, store, mips)
+                                });
+                                cod2::upload_cube(device, queue, cube, &faces, &levels)
+                                    .expect("six faces")
+                            }),
+                        )
+                    }
+                    _ => None,
+                };
                 if stage_animated(sh, si) {
                     animated.push((sh.clone(), si, slot));
                 }
@@ -1181,6 +1203,10 @@ impl Renderer {
                     groups,
                     cod2: lit_bind,
                     fx,
+                    equal: cod1
+                        && sh.stages[si].depth_func == DepthFunc::Equal
+                        && !sh.stages[..si].iter().any(Stage::writes_depth),
+                    water,
                 });
             }
         }
@@ -1244,6 +1270,8 @@ impl Renderer {
                     groups,
                     cod2: smodel,
                     fx,
+                    equal: false,
+                    water: None,
                 });
             }
         }
@@ -1580,6 +1608,7 @@ impl Renderer {
                         images.number(&lightmap(batch.lightmap))
                     }
                     ImageRef::Lightmap | ImageRef::White => images.number("$white"),
+                    ImageRef::Water(_) => images.number("*water"),
                 };
                 entries.push(match (batch_draws[bi].pass, sh) {
                     (Pass::Overlay, _) => SortEntry {
@@ -1605,7 +1634,9 @@ impl Renderer {
                 entries.push(match script {
                     Some((sh, _)) => staged_sort_entry(sh, &mut |r: &ImageRef| match r {
                         ImageRef::Path(p) => images.number(p),
-                        ImageRef::Lightmap | ImageRef::White => images.number("$white"),
+                        ImageRef::Lightmap | ImageRef::White | ImageRef::Water(_) => {
+                            images.number("$white")
+                        }
                     }),
                     None => SortEntry {
                         sort: SORT_OPAQUE,
@@ -1698,9 +1729,10 @@ impl Renderer {
             world
         });
         for sb in &stage_batches {
-            if let Some(form @ (PolygonOffset::Double | PolygonOffset::Const)) = sb.offset() {
-                self.offset_stages
-                    .ensure(device, (sb.variant, sb.two_sided, form));
+            if sb.water.is_some() {
+                self.water_stages.ensure(device, sb.key());
+            } else if !stage::prebuilt(sb.key()) {
+                self.lazy_stages.ensure(device, sb.key());
             }
         }
         // the feathered and distortion stages' pipelines, when the map has any
@@ -1781,6 +1813,7 @@ impl Renderer {
             sun_casters,
             vertex_buf,
             cod2: cod2_world,
+            waters,
             index_buf,
             bind_groups,
             cpu_indices: indices,

@@ -1133,8 +1133,8 @@ disassembly) offsets:
 ### 3.3 The script traces
 
 `builtins/cod4_trace.rs`: `bulletTrace`, `bulletTracePassed`,
-`sightTracePassed` trace the clip map, its static models (point trace),
-linked brush entities and, with `hitCharacters`, the bodies where their
+`sightTracePassed` trace the clip map, its static models (the bullet
+traces alone, cod4-collision.md 3.4.1.9), linked brush entities and, with `hitCharacters`, the bodies where their
 last cmds linked them, passing the ignored entity. INFERRED (the code). 1.7's handlers,
 VERIFIED (the instructions):
 
@@ -1177,6 +1177,8 @@ checks keys and both arms. VERIFIED (the test).
   centre meets that sphere alone, though it crosses the cylinder's band
   first. VERIFIED (the instructions 0x811d484..0x811d49c,
   0x811db38..0x811dce4; the gate below).
+- `bulletTracePassed` and `sightTracePassed` keep no 1/8 off a brush, where
+  `bulletTrace` does (cod4-collision.md 3.4.1.9). VERIFIED (the take there).
 - `bulletTracePassed` and `sightTracePassed` meet that capsule through
   the sight kernel instead, which blocks a line aimed at it ending within
   1 of its box (cod4-collision.md 3.4.1.7). VERIFIED (the take there).
@@ -3266,6 +3268,19 @@ Kept out, with no take and no stock data reaching them:
   (`cod4_boot`). Names from 821 on are stored lowercased
   (`smoke/battlefield_smokebank_S` reads `..._s`). VERIFIED (capture).
   vcod's `Allocators::with_constants` is this rule.
+- Past the level's first wait a new name is the error `%s "%s" not
+  precached`, but a localized string is not: `G_LocalizedStringIndex`
+  (`cod4_lnxded` 0x80cb218) then creates it when `loc_warnings` is 0, its
+  default (0x817f431), and with it set too, after a printed warning,
+  unless `loc_warningsAsErrors` is set as well. VERIFIED (the code). CoD2
+  1.3's (0x811d3fe) creates only while `level.initializing`, as 1.1's does.
+  vcod has neither dvar and always creates
+  (`Allocators::localized_index`). So a HUD label a mod never precached
+  draws.
+- `setText` (0x808f7f6) packs its first argument (0x80c02aa): a localized
+  string as its key, a string or a number as `\x15` and the text, nothing for
+  `""`, a player as `\x15` and his name. VERIFIED (the instructions; `setText(5)` runs live). 1.1's and
+  CoD2's take a localized string alone. vcod: `hud::set_text`.
 - `cod4_boot` compares slots 2, 9, 11, 12, 19 and 309..2314 one for one
   with the capture after 30 s of an empty server (the prematch's 15 s
   `scr_game_playerwaittime` and 5 s `scr_game_matchstarttime` end at 20 s,

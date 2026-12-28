@@ -243,27 +243,6 @@ impl Command {
     }
 }
 
-/// `ReplaceDirective` (`iw3mp.exe` 0x4380d0, cod4-hud.md 8): each `[{directive}]` becomes
-/// `binding(directive)`, the search going on past what it put in. An empty directive or an unclosed
-/// `[{` ends the search.
-pub fn replace_directives(text: &str, binding: &dyn Fn(&str) -> String) -> String {
-    let mut s = text.to_string();
-    let mut from = 0;
-    while let Some(open) = s[from..].find("[{").map(|i| from + i) {
-        let Some(close) = s[open..].find("}]").map(|i| open + i) else {
-            break;
-        };
-        let directive = &s[open + 2..close];
-        if directive.is_empty() {
-            break;
-        }
-        let b = binding(directive);
-        s = format!("{}{b}{}", &s[..open], &s[close + 2..]);
-        from = open + b.len();
-    }
-    s
-}
-
 /// The label and text merge (`iw3mp.exe` 0x438a00, called at 0x438d6f only when both are non-empty;
 /// cod4-hud.md 5): the label's first `&&1` gives way to the text, else the text follows.
 pub fn consolidate(label: &str, text: &str) -> String {
@@ -1228,28 +1207,6 @@ mod tests {
                 ("b".into(), "x y".into())
             ]))
         );
-    }
-
-    #[test]
-    fn directives_become_their_bindings() {
-        let bind = |d: &str| match d {
-            "+activate" => "F".to_string(),
-            d => format!("<{d}>"),
-        };
-        assert_eq!(
-            replace_directives("Press [{+activate}] to respawn", &bind),
-            "Press F to respawn"
-        );
-        assert_eq!(
-            replace_directives("[{+attack}][{+activate}] x", &bind),
-            "<+attack>F x"
-        );
-        // A binding that spells a directive is not read again.
-        let echo = |d: &str| format!("[{{{d}}}]");
-        assert_eq!(replace_directives("[{a}]", &echo), "[{a}]");
-        // No end token, or an empty directive: the rest stays.
-        assert_eq!(replace_directives("a [{b c", &bind), "a [{b c");
-        assert_eq!(replace_directives("[{}] [{x}]", &bind), "[{}] [{x}]");
     }
 
     #[test]

@@ -59,6 +59,16 @@ pub enum ImageRef {
     Path(String),
     Lightmap,
     White,
+    Water(WaterStage),
+}
+
+/// A CoD1 script's `waterMap` with the cubes its register combiners blend (shader doc 7.1): the
+/// waves' normal reads `colour`, the eye's reflection `env`, whose alpha is its share.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaterStage {
+    pub waves: WaterWaves,
+    pub colour: String,
+    pub env: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -329,7 +339,7 @@ impl Bundle {
         match &self.image {
             ImageRef::Lightmap => true,
             ImageRef::Path(p) => p == DLIGHT_IMAGE,
-            ImageRef::White => false,
+            ImageRef::White | ImageRef::Water(_) => false,
         }
     }
 }
@@ -591,9 +601,16 @@ pub struct WaterLit {
     pub color: [f32; 4],
     /// The cube's image path; empty when the material names none.
     pub cube: String,
-    /// `textureWidth`: the height map is this square.
+    pub waves: WaterWaves,
+}
+
+/// What [`crate::water::WaterSetup`] builds its waves from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaterWaves {
+    /// The map is this square (CoD2's `textureWidth`).
     pub width: i32,
-    /// `horizontalWorldLength`, `verticalWorldLength`.
+    /// The world lengths over the rows and over the columns (CoD2's `horizontalWorldLength` and
+    /// `verticalWorldLength`).
     pub lengths: [f32; 2],
     pub amplitude: f32,
     pub wind_speed: f32,

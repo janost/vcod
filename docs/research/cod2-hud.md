@@ -57,6 +57,12 @@ visible menus and their owner draws, numbered by `ui/menudefinition.h`.
 VERIFIED (the stock menu). `CG_OwnerDraw` (0x18cc30) switches on the
 number. VERIFIED.
 
+`CG_LoadHudMenu` (Mac 0x1440da) loads every file `ui_mp/hud.txt` names, and
+`Item_Paint` (0x16fe0e) leaves out an item whose `dvarTest` its `showDvar` or
+`hideDvar` refuses (`Item_EnableShowViaDvar` with 4). VERIFIED (decompile).
+Mods do both. vcod draws the owner draws of every listed file by their dvars,
+and not an item without one, such as a text off a `dvar`.
+
 | menu | owner draws |
 |---|---|
 | `MantleHint` | 80 |
@@ -567,6 +573,14 @@ with it up, at `CG_FadeColor` of the board's last release over 100 ms,
 which is past for a held board, so a held board hides it. VERIFIED. vcod
 places the newest baseline at (6, 352) of the 640 x 480 grid.
 
+The server's texts: `CG_ServerCommand` (0x1e2ea4) sends `e` and `f` to the
+game window and `c` and `g` to the bold one, each through
+`CG_TranslateHudElemMessage`. VERIFIED (decompile). The bold window
+(`CG_DrawBoldGameMessages`, 0x1cfe56, `Con_DrawBoldMessages`, 0x15dc7a) is
+drawn at (0, -60) off the centre with a line of 16 (12 plus mode 3's 4), font
+4, each line centred, hidden with the game window by a held board. VERIFIED
+(the instructions). vcod: `Window` of `Kind::Bold`.
+
 The kill line (`CL_DeathMessagePrint`, 0x16058c). VERIFIED.
 
 - The attacker's name and a space in his colour, the icon, a space and the
@@ -580,6 +594,15 @@ The kill line (`CL_DeathMessagePrint`, 0x16058c). VERIFIED.
   VERIFIED (`CG_Obituary`).
 - Every stock MP weapon sets `flipKillIcon 1`. VERIFIED (`weapons/mp/*` in
   `iw_13.iwd`).
+
+`CG_TranslateHudElemMessage` (0x144052) and
+`CG_SafeTranslateHudElemString` (0x1449ca), the hudelems' texts and labels,
+localize and then run `CG_ReplaceDirective` (0x143e74) until it finds no more:
+`[{command}]`, brackets and all, becomes the command's keys
+(`GetKeyBindingLocalizedString`, 0x1661bc: two at most, `KEY_OR` between, or
+`KEY_UNBOUND`). The board's objective and the centre print go the same way.
+VERIFIED (decompile). The stock texts write `[[{+activate}]]`, so the player
+reads `[F]`.
 
 ## 15. The centre print
 

@@ -384,6 +384,15 @@ impl Cod4Client {
                 self.session.command(line);
                 true
             }
+            Effect::OpenScriptMenu { menu, response } => {
+                let gs = self.session.gamestate();
+                if let Some(mr) =
+                    gs.and_then(|gs| crate::play::cod4_menus::script_response(gs, menu, response))
+                {
+                    self.session.command(&mr);
+                }
+                true
+            }
             Effect::MessageMode { team } => {
                 self.session.input.release_all();
                 self.hud.chat_field = Some(crate::hud::ChatField {

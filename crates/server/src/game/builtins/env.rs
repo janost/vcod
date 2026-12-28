@@ -77,10 +77,7 @@ fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
         ));
     }
     let fade_ms = fade_ms(cx, args.get(1), "ambientPlay: fade time is a number")?;
-    let Some(Value::String(a)) = args.first() else {
-        return Err(ErrorKind::BadType("ambientPlay needs an alias"));
-    };
-    let alias = cx.resolve(*a);
+    let alias = super::args::string(cx, args.first(), "ambientPlay needs an alias")?;
     if alias.is_empty() {
         return Err(ErrorKind::BadType(
             "ambientPlay: alias name cannot be the empty string... use stop or fade version",

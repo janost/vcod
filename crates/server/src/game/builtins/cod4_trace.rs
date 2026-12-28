@@ -1,5 +1,5 @@
 //! CoD4 1.7's script traces through the level's whole world: the clip map
-//! and its static models, then the brush entities and (with
+//! and, but for the sight trace, its static models, then the brush entities and (with
 //! `CONTENTS_BODY` in the mask) the bodies where their last cmds linked
 //! them, as `G_LocationalTrace` and `G_SightTrace` walk them
 //! (docs/research/cod4-gsc.md 3.3). The masks are the immediates 1.7's
@@ -14,6 +14,7 @@ use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::{Builtin, Recv, Ret};
 use crate::game::cod4::clip::Cod4Clip;
+use crate::game::cod4::radius::world_clear;
 use crate::game::combat::{Attacker, Pass};
 use crate::game::host::GameHost;
 
@@ -52,7 +53,36 @@ pub(crate) fn trace4(
     } else {
         &[]
     };
-    trace4_with(host, start, end, mins, maxs, pass, mask, bodies)
+    let clip = c4.clip.as_deref()?;
+    let world = Cod4Clip {
+        clip,
+        bodies,
+        brushes: &c4.trace_brushes,
+    };
+    let mut t = world.trace(start, end, mins, maxs, pass, mask);
+    if mins == Vec3::ZERO && maxs == Vec3::ZERO {
+        let mut ct = vcod_common::clipmap::ClipTrace::clear();
+        ct.fraction = t.fraction;
+        if clip
+            .trace_static_models(start, end, mask, &mut ct)
+            .is_some()
+            && ct.fraction < t.fraction
+        {
+            // `XModelTraceLine`'s contact: the surface's flags and contents,
+            // both solid bytes cleared, `walkable` left (0x81c618d..0x81c61a0).
+            t.fraction = ct.fraction;
+            t.normal = ct.normal;
+            t.surface_flags = ct.surface_flags;
+            t.contents = ct.contents;
+            t.entity_num = WORLD;
+            t.startsolid = false;
+            t.allsolid = false;
+        }
+    }
+    if t.fraction >= 1.0 && !t.startsolid {
+        t.entity_num = NONE;
+    }
+    Some(t)
 }
 
 /// `G_LocationalTrace` (0x80b4020) for a point as a script's trace runs it, with no priority map: a
@@ -93,18 +123,10 @@ fn locational_passing(
     sight: bool,
 ) -> Option<Tr> {
     let mut t = if sight {
-        let mut t = trace4_with(
-            host,
-            start,
-            end,
-            Vec3::ZERO,
-            Vec3::ZERO,
-            pass.ent,
-            mask,
-            &[],
-        )?;
+        let mut t = Tr::default();
         // `SV_TracePassed` returns on the world's verdict before it walks an entity (0x817d139).
-        if t.fraction < 1.0 || t.startsolid {
+        if !world_clear(host, &host.cod4().trace_brushes, start, end, pass.ent, mask) {
+            t.fraction = 0.0;
             return Some(t);
         }
         if let Some(n) = sight_body(host, start, end, pass, mask) {
@@ -225,49 +247,6 @@ fn clones(host: &GameHost, mask: u32) -> Vec<crate::game::cod4::clip::Body4> {
     host.bodies.corpses().map(body).collect()
 }
 
-fn trace4_with(
-    host: &GameHost,
-    start: Vec3,
-    end: Vec3,
-    mins: Vec3,
-    maxs: Vec3,
-    pass: u32,
-    mask: u32,
-    bodies: &[crate::game::cod4::clip::Body4],
-) -> Option<Tr> {
-    let c4 = host.cod4();
-    let clip = c4.clip.as_deref()?;
-    let world = Cod4Clip {
-        clip,
-        bodies,
-        brushes: &c4.trace_brushes,
-    };
-    let mut t = world.trace(start, end, mins, maxs, pass, mask);
-    if mins == Vec3::ZERO && maxs == Vec3::ZERO {
-        let mut ct = vcod_common::clipmap::ClipTrace::clear();
-        ct.fraction = t.fraction;
-        if clip
-            .trace_static_models(start, end, mask, &mut ct)
-            .is_some()
-            && ct.fraction < t.fraction
-        {
-            // `XModelTraceLine`'s contact: the surface's flags and contents,
-            // both solid bytes cleared, `walkable` left (0x81c618d..0x81c61a0).
-            t.fraction = ct.fraction;
-            t.normal = ct.normal;
-            t.surface_flags = ct.surface_flags;
-            t.contents = ct.contents;
-            t.entity_num = WORLD;
-            t.startsolid = false;
-            t.allsolid = false;
-        }
-    }
-    if t.fraction >= 1.0 && !t.startsolid {
-        t.entity_num = NONE;
-    }
-    Some(t)
-}
-
 /// One script trace's inputs: the segment, the mask and the entity it
 /// passes through.
 struct Query {
@@ -365,30 +344,32 @@ fn bullet_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -
     ))
 }
 
+/// Whether the world and the brush entities but `pass` leave the line open, as `SV_SightTrace`
+/// (0x817cf14) asks them. It asks no static model (cod4-collision.md 3.4.1.9).
+pub(crate) fn sight_clear(host: &GameHost, start: Vec3, end: Vec3, pass: u32, mask: u32) -> bool {
+    let c4 = host.cod4();
+    c4.clip.as_deref().is_none_or(|clip| {
+        let world = Cod4Clip {
+            clip,
+            bodies: &[],
+            brushes: &c4.trace_brushes,
+        };
+        world.sees(start, end, pass, mask)
+    })
+}
+
 /// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (0x80c0198):
 /// `G_SightTrace` under the sight mask met nothing; a body is its capsule
 /// through the sight kernel ([`sight_body`]).
 fn sight_trace_passed(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let q = Query::read(a, MASK_SIGHT)?;
-    let t = trace4_with(
-        host,
-        q.start,
-        q.end,
-        Vec3::ZERO,
-        Vec3::ZERO,
-        q.pass,
-        q.mask,
-        &[],
-    );
-    let mut t = t.unwrap_or_default();
     let pass = Pass {
         ent: q.pass,
         owner: None,
     };
-    if sight_body(host, q.start, q.end, pass, q.mask).is_some() {
-        t.fraction = 0.0;
-    }
-    Ok(clear(&t))
+    let sees = sight_clear(host, q.start, q.end, q.pass, q.mask)
+        && sight_body(host, q.start, q.end, pass, q.mask).is_none();
+    Ok(Value::Int(i32::from(sees)))
 }
 
 #[cfg(test)]
@@ -517,7 +498,41 @@ mod tests {
     static PASS_PROBE: vcod_common::manifest::ManifestPath =
         vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/bullet_trace_pass");
 
-    use crate::game::cod4::level::probe_level;
+    static SIGHT_PROBE: vcod_common::manifest::ManifestPath =
+        vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/sight_face");
+
+    use crate::game::cod4::level::{Cod4Level, probe_level};
+
+    /// `level`'s log lines that start with `key`, once its probe is done.
+    fn probe_lines(mut level: Cod4Level, key: &str) -> Vec<String> {
+        for _ in 0..40 {
+            let t = level.level_time();
+            level.run_frame(t + 50);
+        }
+        let log = level.rt.host.game_log.iter();
+        log.filter(|(_, l)| l.starts_with(key))
+            .map(|(_, l)| l.trim_end().to_string())
+            .collect()
+    }
+
+    /// cod4-collision.md 3.4.1.9.
+    #[test]
+    fn passed_traces_reach_a_point_on_a_face_as_retail() {
+        const TAKE: &str =
+            include_str!("../../../../cod4/tests/fixtures/clip/sight-face-mp_crash-1.7.txt");
+        let Some(level) = probe_level(std::path::Path::new(&*SIGHT_PROBE)) else {
+            return;
+        };
+        let ours = probe_lines(level, "PROBE face");
+        let retail: Vec<_> = TAKE.lines().filter(|l| !l.starts_with('#')).collect();
+        assert_eq!((ours.len(), retail.len()), (150, 150));
+        let bad: Vec<_> = (ours.iter().zip(&retail))
+            .filter(|(o, r)| o != *r)
+            .map(|(o, r)| format!("retail {r}\n  ours {o}"))
+            .collect();
+        let n = bad.len();
+        assert!(bad.is_empty(), "{n} of 150 part:\n{}", bad.join("\n"));
+    }
 
     /// cod4-collision.md 3.4.1.2.
     #[test]
@@ -530,20 +545,10 @@ PROBE pass linked_parent 1 0.758677
 PROBE pass linked_self 0 1
 PROBE pass owned_var 1 0.758677
 PROBE pass done";
-        let Some(mut level) = probe_level(std::path::Path::new(&*PASS_PROBE)) else {
+        let Some(level) = probe_level(std::path::Path::new(&*PASS_PROBE)) else {
             return;
         };
-        for _ in 0..10 {
-            let t = level.level_time();
-            level.run_frame(t + 50);
-        }
-        let ours: Vec<&str> = level
-            .rt
-            .host
-            .game_log
-            .iter()
-            .filter_map(|(_, l)| l.strip_prefix("PROBE pass").map(|_| l.trim_end()))
-            .collect();
+        let ours = probe_lines(level, "PROBE pass");
         assert_eq!(ours.join("\n"), RETAIL);
     }
 

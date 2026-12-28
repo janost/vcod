@@ -1705,6 +1705,7 @@ fn cod2_menu_draws_single_sampled_without_validation_errors() {
             rgba: [1.0; 4],
             texture: "white".into(),
         }],
+        0.0,
     );
     let frame = Frame {
         hud_lines: vec!["menu".into()],

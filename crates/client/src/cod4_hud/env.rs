@@ -108,9 +108,7 @@ impl Cod4Hud {
     pub(super) fn key_binding(&self, shell: &Shell, cmd: &str) -> String {
         let empty = Localized::default();
         let loc = self.localized().unwrap_or(&empty);
-        shell
-            .key_text(cmd, loc)
-            .unwrap_or_else(|| loc.get("KEY_UNBOUND").unwrap_or("KEY_UNBOUND").to_string())
+        shell.key_text_or_unbound(cmd, loc)
     }
 
     /// Configstring `i`: a `d` change, else the gamestate's.

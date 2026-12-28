@@ -502,7 +502,7 @@ From `CG_EntityEvent` (0x1e4650). VERIFIED.
 | 189 `EV_ROCKET_EXPLODE`, 190 `_NOMARKS` | row 10, then the weapon's explosion |
 | 191 `EV_CUSTOM_EXPLODE` | the weapon's explosion alone, played at `es.time` (`FX_WarpTime`) |
 | 194 `EV_PLAY_FX` | effect `eventParm` (1..63, configstring 846 + id) on `AngleVectors(apos)`'s forward and up |
-| 195 `EV_PLAY_FX_ON_TAG` | configstring 910 + parm names the effect and tag, played on the entity's bone |
+| 195 `EV_PLAY_FX_ON_TAG` | configstring 910 + parm names the effect and tag, played on the entity's bone (6.9) |
 | 196 `EV_EARTHQUAKE` | a camera shake (cod2-hud.md 17.2), no effect |
 | 197 `EV_GRENADE_SUICIDE` | row 9 of surface 0, straight up |
 | 158..160, 175..177 (fire) | `CG_FireWeapon`: a turret's flash on its barrel tag, a player's flash flagged for his gun's next draw, the brass (6.8) |
@@ -511,7 +511,7 @@ From `CG_EntityEvent` (0x1e4650). VERIFIED.
 The weapon's explosion is the weapon file's `projExplosionEffect`:
 `CG_RegisterWeapon` (0x1d85cc) registers def +0x394 into `cg_weapons
 +0x164`. VERIFIED (the store; the key's offset is `weapon::FIELDS`'s).
-191 plays without its time warp; 195 is not played.
+191 plays without its time warp.
 
 ### 6.5 Looping effects (`ET_FX`, eType 8)
 
@@ -810,6 +810,51 @@ and, live on vcod-server with bots,
 `play::cod2_soak::cod2_live_shots_flash_and_eject_on_their_guns` (its
 last phase under `cg_drawGun 0`). Pending: a by-eye check of the flashes
 and the brass on screen.
+
+### 6.9 Effects on a tag
+
+`playFxOnTag`'s event 195. "Win" is `CoD2MP_s.exe` 1.3 (md5
+`6183be2d1ab494a480423eb9af3d358b`); where an address of it is given both builds
+were read and do the same.
+
+- The arm (Win 0x4e08c0) takes the effect from the string's first two
+  characters, unchecked, and the tag from the rest. It bolts the effect to the
+  bone that `FX_GetBoneIndex` (0x60c52) finds in the DObj of `es.number`, with
+  no test of the entity's type or of whose view it is. No DObj (-1) or no such
+  bone plays nothing and prints nothing. VERIFIED (the instructions).
+- `FX_PlayEntityEffect` (Win 0x499740) spawns on the bone's pose
+  (`FX_GetBoneOrientation`, Win 0x49f060): the bone in the entity's
+  `lerpOrigin` and `lerpAngles` (`CG_GetDObjOrientation` 0x144544, Win
+  0x4bf520). VERIFIED (the instructions). An element past its delay reads the
+  bone again (`FX_AddScheduledEffects` 0x595ac). VERIFIED (the call). From then
+  on only a `relative` one rides it; the others stay where they started.
+  INFERRED (`FX_GetBoltingFrame`'s test of the 0x2 flag).
+- A model gets its DObj as it is first drawn (`CG_PreProcess_GetDObj`
+  0x163f12, Win 0x4cdb80), after its snapshot's events. A player's is built
+  before them (`CG_UpdatePlayerDObj` 0x1e6278, inline at Win 0x4dfb90).
+  INFERRED (the order). A script model raises no event of its first snapshot
+  anyway (6.1): a script has to wait a frame between the spawn and the effect.
+- A DObj is not tied to the snapshot. A model's goes when its number draws
+  another model, a client's when the client leaves the snapshots' client list
+  (`CG_ProcessSnapshots` 0x1df762, Win 0x4df5a3). VERIFIED (the calls of
+  `CG_SafeDObjFree`). `FX_GetBoneOrientation` tests no valid flag, so an effect
+  whose entity is deleted, hidden or out of sight stays where the entity was
+  last, and rides on when it is back. INFERRED. With the DObj gone a `relative`
+  particle dies (`Particle::Update` 0xa4bee). INFERRED (the return).
+- The player whose view it is: `CG_SetNextSnap` (Win 0x4df9f1) fills his
+  entity's state from the playerstate under `pm_flags & 0xc00000` and marks it
+  valid, so he has a DObj, and `CG_PredictPlayerState` (Win 0x4def2b) puts its
+  `lerpOrigin` at the predicted origin and its `lerpAngles` at the state's view
+  angles, pitch included. VERIFIED (the instructions). The effect therefore
+  plays on his body in first person, though `CG_Player` does not draw it.
+  `CG_Player` returns before `BG_PlayerAnimation`, so the body stands in no
+  anim: INFERRED. CoD4 does the same (cod4-client-view.md 16.4), but its bolt
+  wants the valid flag.
+
+vcod: `Play::OnEntity`, resolved by `cod2_scene::Cod2Draw::bolt` on the entities
+as drawn, the first-person body by `Cod2Players::place_still` at the bind.
+`fx::tags::Placed` holds a model's or body's bones for CoD2 and CoD4. Gate:
+`play::cod2_soak::cod2_live_an_effect_rides_a_tag`.
 
 ## 7. What vcod draws
 

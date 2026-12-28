@@ -249,18 +249,12 @@ pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
     if host.profile.combat.obituary_cvar && !host.cvars.on("sv_obituary") {
         return Ok(Value::Undefined);
     }
-    let (
-        Some(Value::Entity(victim)),
-        Some(attacker),
-        Some(Value::String(weapon)),
-        Some(Value::String(means)),
-    ) = (args.first(), args.get(1), args.get(2), args.get(3))
-    else {
-        return Err(ErrorKind::BadType(
-            "obituary takes a victim, an attacker, a weapon name and a means of death",
-        ));
+    let usage = "obituary takes a victim, an attacker, a weapon name and a means of death";
+    let (Some(&Value::Entity(victim)), Some(attacker)) = (args.first(), args.get(1)) else {
+        return Err(ErrorKind::BadType(usage));
     };
-    let (victim, weapon, means) = (*victim, *weapon, *means);
+    let weapon = super::args::string(cx, args.get(2), usage)?;
+    let means = super::args::string(cx, args.get(3), usage)?;
     // Only a player entity is named as the attacker; anything else is the
     // world, which is the branch retail takes on the script type.
     let attacker = match attacker {
@@ -268,11 +262,9 @@ pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
         _ => ENTITYNUM_WORLD as i32,
     };
     let defs = &host.defs;
-    let parm = match defs.mod_index(cx.resolve(means)) {
+    let parm = match defs.mod_index(&means) {
         Some(m) if defs.mod_flagged.contains(&m) => 0x80 | m,
-        _ => defs
-            .weapon_index(cx.resolve(weapon))
-            .map_or(0, |i| i as i32),
+        _ => defs.weapon_index(&weapon).map_or(0, |i| i as i32),
     };
     let origin_atom = cx.intern_folded("origin");
     let origin = match host.get_field(cx, victim, origin_atom) {

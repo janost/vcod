@@ -722,18 +722,16 @@ pub struct PosedPlayer {
     pub models: Vec<(String, Vec<Mat4>)>,
 }
 
-/// The skin matrices of every model of `rig` under `pose`.
-pub fn posed(rig: &PlayerRig, pose: &PoseBuffer, f: &BodyFrame) -> PosedPlayer {
+/// `worlds` are the bones in the body's frame, under `f`'s transform.
+pub fn posed(rig: &PlayerRig, worlds: &[(Vec3, Quat)], f: &BodyFrame) -> PosedPlayer {
     PosedPlayer {
         transform: f.transform(),
-        models: {
-            let worlds = pose.bone_worlds(&rig.skeleton);
-            rig.models
-                .iter()
-                .enumerate()
-                .map(|(i, (name, _))| (name.clone(), rig.skeleton.skin_matrices(&worlds, i)))
-                .collect()
-        },
+        models: rig
+            .models
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| (name.clone(), rig.skeleton.skin_matrices(worlds, i)))
+            .collect(),
     }
 }
 

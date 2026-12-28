@@ -313,9 +313,21 @@ fn in_stock_dir(root: &Path, rel: &Path) -> bool {
         .any(|d| opened(d.as_ref()).is_some_and(|stock| stock == top))
 }
 
+/// Where a referenced fastfile lies, on the server and here: the names say `usermaps/<zone>`
+/// without the map's directory (0x503a2e..0x503a8c).
+fn ff_path(name: &str) -> String {
+    match name.split_at_checked("usermaps/".len()) {
+        Some((dir, zone)) if dir.eq_ignore_ascii_case("usermaps/") => {
+            let (dir, file) = crate::install::usermap_zone(zone);
+            format!("{dir}/{file}")
+        }
+        _ => format!("{name}.ff"),
+    }
+}
+
 /// What `FS_CompareWithServerFiles` puts on the download list: every referenced iwd under the
 /// server's `fs_game` or `usermaps/` whose checksum `have_iwd` lacks, and every fastfile there
-/// whose size `ff_size` does not match, by a file's first entry. A stock `main` iwd never is.
+/// whose size `ff_size` of its path does not match, by a file's first entry; never a stock iwd.
 pub fn missing_files(
     systeminfo: &str,
     have_iwd: impl Fn(i32) -> bool,
@@ -351,8 +363,8 @@ pub fn missing_files(
         "sv_referencedFFNames",
         "sv_referencedFFCheckSums",
     ) {
-        let remote = format!("{name}.ff");
-        if ours(&name) && first(&remote) && ff_size(&name).is_none_or(|s| s as i64 != size) {
+        let remote = ff_path(&name);
+        if ours(&name) && first(&remote) && ff_size(&remote).is_none_or(|s| s as i64 != size) {
             out.push(Wanted {
                 remote,
                 checksum: None,
@@ -375,8 +387,8 @@ pub fn missing_in(home: &Home, systeminfo: &str, map: Option<&str>) -> Vec<Wante
     missing_files(
         systeminfo,
         |sum| held.contains(&sum),
-        |name| {
-            let rel = confined_rel_path(&format!("{name}.ff"))?;
+        |path| {
+            let rel = confined_rel_path(path)?;
             let file = home
                 .dirs(rel)
                 .iter()
@@ -1012,15 +1024,15 @@ mod tests {
         assert_eq!(names, ["mods/mw/z_mw.iwd", "mods/mw/mod.ff"]);
         assert_eq!(got[0].checksum, Some(2));
         assert_eq!(got[1].size, Some(100));
-        let got = missing_files(si, |_| true, |n| (n == "mods/mw/mod").then_some(100));
+        let got = missing_files(si, |_| true, |p| (p == "mods/mw/mod.ff").then_some(100));
         assert!(got.is_empty());
         let si = "\\sv_referencedIwds\\1 1 2 \\sv_referencedIwdNames\\usermaps/x/z usermaps/x//z usermaps/X/Z\
-                  \\sv_referencedFFCheckSums\\5 5 6 \\sv_referencedFFNames\\usermaps/x/z usermaps/x//z usermaps/X/Z";
+                  \\sv_referencedFFCheckSums\\5 5 6 \\sv_referencedFFNames\\usermaps/x_load usermaps//x_load usermaps/X_load";
         let names = |iwd: i32, ff: Option<u64>| -> Vec<String> {
             let got = missing_files(si, |s| s == iwd, |_| ff);
             got.into_iter().map(|w| w.remote).collect()
         };
-        let one = ["usermaps/x/z.iwd", "usermaps/x/z.ff"];
+        let one = ["usermaps/x/z.iwd", "usermaps/x/x_load.ff"];
         assert_eq!(names(0, None), one, "a file listed twice is one download");
         let none = names(1, Some(5));
         assert!(
@@ -1032,13 +1044,13 @@ mod tests {
     /// Empty components fold; `..` anywhere and a drive colon list nothing.
     #[test]
     fn referenced_names_stay_under_the_install() {
-        let si = "\\sv_referencedFFCheckSums\\1 2 3 \\sv_referencedFFNames\\usermaps/mp_x//mp_x \
-                  usermaps/../zone/common_mp usermaps/c:x";
+        let si = "\\sv_referencedFFCheckSums\\1 2 3 4 \\sv_referencedFFNames\\usermaps/mp_x \
+                  usermaps/../zone/common_mp usermaps/c:x usermaps/.._load";
         let names: Vec<String> = missing_files(si, |_| true, |_| None)
             .into_iter()
             .map(|w| w.remote)
             .collect();
-        assert_eq!(names, ["usermaps/mp_x//mp_x.ff"]);
+        assert_eq!(names, ["usermaps/mp_x/mp_x.ff"]);
         let (tmp, mut dls) = queued(Wanted {
             remote: names[0].clone(),
             checksum: None,

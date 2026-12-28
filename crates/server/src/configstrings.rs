@@ -596,6 +596,8 @@ impl Allocators {
         if name.is_empty() {
             return Ok(0);
         }
+        // CoD4 takes a new one at any time while `loc_warnings` is 0 (0x80cb218).
+        let initializing = initializing || self.constants.is_some();
         let slot = self.index_precached(cs, CsRange::Localized, name, initializing)?;
         Ok((slot - self.layout.bounds(CsRange::Localized).0) as i32 + 1)
     }
@@ -831,6 +833,15 @@ mod tests {
             Err(ErrorKind::Custom("shader \"white\" not precached".into()))
         );
         assert_eq!(a.localized_index(&mut cs, "", false), Ok(0));
+        let late = "localized string \"Points: &&1\" not precached";
+        assert_eq!(
+            a.localized_index(&mut cs, "Points: &&1", false),
+            Err(ErrorKind::Custom(late.into()))
+        );
+        let (mut a, mut cs) = cod4();
+        let label = a.localized_index(&mut cs, "Points: &&1", false).unwrap();
+        let first = a.layout().bounds(CsRange::Localized).0;
+        assert_eq!(cs[first + label as usize - 1], "Points: &&1");
     }
 
     /// Under `sv_pure 1`, trimmed to three paks (cod11-server-handshake.md,
