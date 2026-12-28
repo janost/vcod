@@ -28,6 +28,7 @@ use vcod_gsc::{EntId, Value};
 use super::cod2::Cod2Level;
 use super::combat::{Hit, segment_meets_box};
 use super::host::{GameHost, SimOp};
+use super::slot::ClientSlot;
 use super::temp_entity::{Scope, TempEntity};
 
 /// `bulletPriorityMap` (0x8187c0c) and `riflePriorityMap` (0x8187c1f), one byte per hit location.
@@ -192,9 +193,6 @@ pub struct Combat {
     pub weapons: Vec<Option<WeaponParams>>,
     /// The world's clip, read for its contents and surface flags.
     clip: Option<Arc<ClipMap>>,
-    /// The static models' collision (`CM_LoadStaticModels`), which only
-    /// the locational trace clips.
-    statics: Option<Rc<vcod_common::collision::CollisionWorld>>,
     /// `g_fHitLocDamageMult`, `info/mp_lochit_dmgtable` (1 by default).
     pub hitloc_mult: [f32; 19],
     anims: Option<PlayerAnimSet>,
@@ -244,20 +242,15 @@ struct BuiltPose {
     whole: bool,
 }
 
-/// Each built bone's place and turn in the model's frame, for the tests' tags.
-#[cfg(test)]
-fn mat_worlds(mats: &[Mat]) -> Vec<(Vec3, glam::Quat)> {
-    mats.iter()
-        .map(|m| {
-            let q = glam::Quat::from_array(m.quat);
-            let q = if q.length_squared() == 0.0 {
-                glam::Quat::IDENTITY
-            } else {
-                q.normalize()
-            };
-            (Vec3::from(m.trans), q)
-        })
-        .collect()
+/// A built bone's place and turn in the model's frame.
+fn mat_world(m: &Mat) -> (Vec3, glam::Quat) {
+    let q = glam::Quat::from_array(m.quat);
+    let q = if q.length_squared() == 0.0 {
+        glam::Quat::IDENTITY
+    } else {
+        q.normalize()
+    };
+    (Vec3::from(m.trans), q)
 }
 
 /// `info/mp_lochit_dmgtable`: `LOCDMGTABLE` then an info string of
@@ -302,17 +295,15 @@ impl Combat {
         (hitloc_mult, anims)
     }
 
-    /// [`Self::with_statics`] over parts already read ([`Self::tables`]).
+    /// The combat over parts already read ([`Self::tables`]).
     pub fn with_parts(
         clip: Option<Arc<ClipMap>>,
-        statics: Option<Rc<vcod_common::collision::CollisionWorld>>,
         hitloc_mult: [f32; 19],
         anims: Option<PlayerAnimSet>,
     ) -> Combat {
         Combat {
             weapons: vec![None],
             clip,
-            statics,
             hitloc_mult,
             anims,
             rigs: RigCache::default(),
@@ -348,23 +339,6 @@ impl Combat {
                 .fraction
                 >= 1.0
         })
-    }
-
-    /// A grenade's trace from `a` to `b` through the world and the static
-    /// models, as `locational_trace` clips them under `MASK_MISSILE`, with
-    /// no entity and no body: the bots' lob probe flies its frags on it.
-    pub fn missile_world_trace(&self, a: Vec3, b: Vec3) -> vcod_common::collision::Trace {
-        let mut out = vcod_common::collision::Trace::clear(b);
-        let mask = MASK_MISSILE & !CONTENTS_BODY;
-        if let Some(clip) = &self.clip {
-            let t = clip.trace(a, b, Vec3::ZERO, Vec3::ZERO, mask);
-            (out.fraction, out.normal, out.surface_flags) = (t.fraction, t.normal, t.surface_flags);
-            out.startsolid = t.startsolid;
-        }
-        let statics = self.statics.as_ref();
-        statics
-            .and_then(|s| s.static_trace(a, b, mask, out.fraction))
-            .unwrap_or(out)
     }
 
     /// The floor a point stands over, by a ray 2000 down under the player
@@ -697,6 +671,7 @@ impl Cod2Level {
             torso_pitch: pitches[1],
             waist_pitch: pitches[2],
             client_num: slot as i32,
+            corpse: false,
         })
     }
 
@@ -799,16 +774,50 @@ impl Cod2Level {
         Some((rig, mats, f))
     }
 
-    /// `G_DObjGetWorldTagMatrix`'s origin (0x811e542) for `slot`'s `tag`, turned by (0, the view's
-    /// yaw, 0) and moved to `origin`, each component stored once. `None` without the paks or the
-    /// tag.
-    fn world_tag(&mut self, slot: usize, origin: Vec3, tag: &str) -> Option<Vec3> {
-        // The controller hook reads the `clientInfo_t` its last end frame
-        // filled, not the playerstate the death since rewrote.
+    /// `slot`'s `tag` in his body's own frame, his whole skeleton posed at `origin`. The controller
+    /// hook reads the `clientInfo_t` his last end frame filled, not the playerstate a death since
+    /// rewrote. `None` without the paks or the tag.
+    fn body_tag(&mut self, slot: usize, origin: Vec3, tag: &str) -> Option<Mat> {
         let f = self.last_frame(slot, origin)?;
         let (rig, pose, _) = self.body_pose_at(slot, f, true)?;
-        let bone = rig.skeleton.bone_index(tag)?;
-        let [lx, ly, lz] = pose.get(bone)?.trans.map(F80::from_f32);
+        let bones = rig.skeleton.bones();
+        let bone = bones
+            .iter()
+            .position(|b| b.name.eq_ignore_ascii_case(tag))?;
+        pose.get(bone).copied()
+    }
+
+    /// Poses the players that entities hang on a tag of, ahead of the entity pass: retail's link
+    /// builds the parent's skeleton in that pass (`G_CalcTagParentAxis` 0x811dfca).
+    pub fn pose_linked_tags(&mut self) {
+        let host = &self.rt.host;
+        let slot = |p| Some(ClientSlot::of_entity(&host.ents, p)?.index());
+        let players = (self.players.iter().flatten()).filter_map(|p| {
+            let link = p.link_to.as_ref()?;
+            Some((link.parent, link.tag.as_deref()?))
+        });
+        let tags: Vec<_> = (host.links.tagged().chain(players))
+            .filter_map(|(p, tag)| Some((p, slot(p)?, tag.to_string())))
+            .collect();
+        self.rt.host.cod2_mut().linked_tags.clear();
+        for (parent, slot, tag) in tags {
+            let Some(origin) = self.players[slot].as_ref().map(|p| p.ps.origin) else {
+                continue;
+            };
+            let Some(m) = self.body_tag(slot, origin, &tag) else {
+                continue;
+            };
+            let at = mat_world(&m);
+            self.rt.host.links.pose(parent, &tag, at);
+            let posed = &mut self.rt.host.cod2_mut().linked_tags;
+            posed.insert((slot, tag), at);
+        }
+    }
+
+    /// `G_DObjGetWorldTagMatrix`'s origin (0x811e542) for `slot`'s `tag`, turned by (0, the view's
+    /// yaw, 0) and moved to `origin`, each component stored once.
+    fn world_tag(&mut self, slot: usize, origin: Vec3, tag: &str) -> Option<Vec3> {
+        let [lx, ly, lz] = self.body_tag(slot, origin, tag)?.trans.map(F80::from_f32);
         let yaw = self.players[slot].as_ref()?.ps.view_angles[1];
         let axis = vcod_common::x87::angles_to_axis(Vec3::new(0.0, yaw, 0.0));
         let at = |c: usize| {
@@ -833,7 +842,7 @@ impl Cod2Level {
             // `0.5 * (mins + maxs)` stored, then the origin added.
             let half = ((body.mins.as_dvec3() + body.maxs.as_dvec3()) * 0.5).as_vec3();
             let centre = (half.as_dvec3() + body.origin.as_dvec3()).as_vec3();
-            let tr = self.world.collision.item_trace(
+            let tr = self.world.collision.move_trace(
                 centre,
                 at,
                 Vec3::splat(-1.0),
@@ -926,7 +935,6 @@ impl Cod2Level {
             ..Default::default()
         }
         .transform();
-        let worlds = mat_worlds(&pose);
         names
             .iter()
             .map(|n| {
@@ -936,7 +944,7 @@ impl Cod2Level {
                     .iter()
                     .position(|b| b.name == *n)
                     .unwrap();
-                placed.transform_point3(worlds[i].0)
+                placed.transform_point3(Vec3::from(pose[i].trans))
             })
             .collect()
     }
@@ -985,6 +993,22 @@ impl Cod2Level {
         })
     }
 
+    /// A grenade's trace from `a` to `b` through the world and the static
+    /// models, as `locational_trace` clips them under `MASK_MISSILE`, with
+    /// no entity and no body: the bots' lob probe flies its frags on it.
+    pub fn missile_world_trace(&self, a: Vec3, b: Vec3) -> vcod_common::collision::Trace {
+        let mut out = vcod_common::collision::Trace::clear(b);
+        let mask = MASK_MISSILE & !CONTENTS_BODY;
+        if let Some(clip) = &self.combat.clip {
+            let t = clip.trace(a, b, Vec3::ZERO, Vec3::ZERO, mask);
+            (out.fraction, out.normal, out.surface_flags) = (t.fraction, t.normal, t.surface_flags);
+            out.startsolid = t.startsolid;
+        }
+        (self.world.collision)
+            .static_trace(a, b, mask, out.fraction)
+            .unwrap_or(out)
+    }
+
     /// `G_LocationalTrace` under `mask`, passing `skip`'s body: the world's clip, then the other
     /// bodies' hit boxes. `origins` overrides where a client stands (the antilag's rewind).
     fn locational_trace(
@@ -1023,10 +1047,8 @@ impl Cod2Level {
         // `SV_Trace` clips the static models after the world, before the entities (cod2-combat.md
         // 9.3).
         _p = crate::tick_profile::phase("trace/statics");
-        let statics = self.combat.statics.as_ref();
-        if let Some(t) =
-            statics.and_then(|s| s.static_trace(start, end, mask & !CONTENTS_BODY, best.fraction))
-        {
+        let world = &self.world.collision;
+        if let Some(t) = world.static_trace(start, end, mask & !CONTENTS_BODY, best.fraction) {
             best = Contact {
                 fraction: t.fraction,
                 normal: t.normal,
@@ -1056,11 +1078,12 @@ impl Cod2Level {
             // Before its first end frame a body has no DObj (0x80f7a5c) and clips as its box's
             // capsule (`SV_ClipMoveToEntity` 0x809cfbb; cod2-combat.md 9.7).
             if !self.combat.bodies[slot].dobj {
+                let (mins, maxs) = ps.stance_box();
                 let body = vcod_common::movetrace::Body {
                     entity: slot as u32,
                     origin,
-                    mins: ps.mins,
-                    maxs: ps.maxs,
+                    mins,
+                    maxs,
                     contents: CONTENTS_BODY,
                 };
                 let t =
@@ -1538,7 +1561,7 @@ impl Cod2Level {
     ) -> Option<usize> {
         let at = |s: usize| {
             let ps = &self.players[s].as_ref().expect("a target plays").ps;
-            (ps.origin, ps.mins, ps.maxs)
+            (ps.origin, ps.stance_box())
         };
         let bodies: Vec<_> = near.iter().map(|&s| (s, at(s))).collect();
         let ahead = bodies.iter().map(|(_, b)| (b.0 - start).dot(forward));
@@ -1552,7 +1575,7 @@ impl Cod2Level {
             .locational_trace(start, end, Some(slot), mask, &BULLET_PRIORITY, &origins)
             .fraction;
         let mut met: Option<(f32, usize)> = None;
-        for (s, (origin, mins, maxs)) in bodies {
+        for (s, (origin, (mins, maxs))) in bodies {
             let (lo, hi) = (
                 origin + ACTOR_LOCATIONAL_MINS,
                 origin + ACTOR_LOCATIONAL_MAXS,
@@ -1582,7 +1605,10 @@ impl Cod2Level {
             let ps = &self.players[s].as_ref().expect("a target plays").ps;
             let (lo, hi) = match self.combat.bodies[s].dobj {
                 true => (ACTOR_LOCATIONAL_MINS, ACTOR_LOCATIONAL_MAXS),
-                false => (ps.mins - Vec3::ONE, ps.maxs + Vec3::ONE),
+                false => {
+                    let (mins, maxs) = ps.stance_box();
+                    (mins - Vec3::ONE, maxs + Vec3::ONE)
+                }
             };
             segment_meets_box(start, end, ps.origin + lo, ps.origin + hi, 1.0)
         });

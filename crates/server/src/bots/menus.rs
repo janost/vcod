@@ -27,10 +27,7 @@ impl Bot {
                 // `switchToWeapon` and a use pickup's `a <n>`: a cgame selects `n` and its cmds ask
                 // for it (combat doc 9.8); the pickup half reads only the byte.
                 ["a", w] => {
-                    // The held mask is 64 bits: a weapon past it is never held.
-                    if let Ok(w) = w.parse::<u8>()
-                        && w < 64
-                    {
+                    if let Ok(w) = w.parse::<u8>() {
                         self.switch_to = Some(w);
                     }
                 }
@@ -112,6 +109,7 @@ impl Bot {
         self.main_menu.clear();
         self.answered = None;
         self.unanswered = None;
+        self.screen.clear();
         self.round_start = true;
         self.watch = None;
         self.watched_way = None;

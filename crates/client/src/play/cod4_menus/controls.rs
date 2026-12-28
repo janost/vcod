@@ -2,14 +2,14 @@
 //! controls, the list boxes and their feeders, the `uiScript`s their buttons run, and the mute. An
 //! option whose dvar vcod has no cvar for draws greyed and takes no key.
 
-use vcod_cod4::assets::ui::{ListBox, MultiDef, TypeData};
+use vcod_cod4::assets::ui::{EditField, ListBox, MultiDef, TypeData};
 use vcod_cod4::menuexp::{atof, atoi};
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::scriptmenu::{
     Arena, ITEM_TYPE_BIND, ITEM_TYPE_DECIMALFIELD, ITEM_TYPE_DVARENUM, ITEM_TYPE_LISTBOX,
     ITEM_TYPE_MULTI, ITEM_TYPE_NUMERICFIELD, ITEM_TYPE_OWNERDRAW, ITEM_TYPE_SLIDER,
     ITEM_TYPE_UPREDITFIELD, ITEM_TYPE_VALIDFILEFIELD, ITEM_TYPE_YESNO, LayoutItem,
-    UI_KEYBINDSTATUS, WINDOW_VISIBLE, is_text_field,
+    UI_KEYBINDSTATUS, is_text_field,
 };
 use vcod_common::fguard;
 use vcod_common::game::Game;
@@ -17,17 +17,20 @@ use vcod_common::game::Game;
 use super::{ScriptMenus, placed};
 use crate::console::keys;
 use crate::console::shell::{bare, quotable};
+use crate::frontend::edit_field::{EditKey, EditPos, EditRule, Field, Takes, Typed};
 use crate::frontend::item_rules::{
     SLIDER_H, SLIDER_W, THUMB_INSET, THUMB_TRAVEL, enum_index, slider_value, step, thumb_x,
 };
+use crate::frontend::listbox::{self, ListGeom, ListKey, ListRule, Part, Repeat};
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::hudelem::format_g;
 use std::sync::Arc;
+use winit::keyboard::KeyCode;
 
 /// The CoD4 dvars an option control sets and the vcod cvar each is (cod4-front-end.md 9). `m_pitch`
 /// is set through `uiScript update ui_mousePitch`, `snd_volume` goes to the master volume
 /// ([`ScriptMenus::host_cvar`]).
-const VCOD_CVARS: [(&str, &str); 40] = [
+const VCOD_CVARS: [(&str, &str); 42] = [
     ("customclass1", "customclass1"),
     ("customclass2", "customclass2"),
     ("customclass3", "customclass3"),
@@ -68,6 +71,8 @@ const VCOD_CVARS: [(&str, &str); 40] = [
     ("ragdoll_enable", "ragdoll_enable"),
     ("winvoice_mic_reclevel", "winvoice_mic_reclevel"),
     ("winvoice_mic_scaler", "winvoice_mic_scaler"),
+    ("vc_bot_minplayers", "vc_bot_minplayers"),
+    ("vc_bot_skill", "vc_bot_skill"),
 ];
 
 /// The graphics pages' `ui_r_*` copies whose dvar vcod has: they live in the UI's table until the
@@ -140,44 +145,32 @@ pub struct ScrollBar {
     pub max: usize,
 }
 
-/// The thumb's path for first rows 0..=`max` of a list box of grid rect `r` (cod4-hud.md 12.6).
-/// CoD1's `frontend/listbox.rs` truncates the thumb's top and scrolls one row past a full last
-/// page.
-struct ThumbPath {
-    top: f32,
-    travel: f32,
-    lowest: f32,
-    max: usize,
+/// What holds the mouse until MOUSE1 goes up (`itemCapture`): an item it drags, a slider or a
+/// list box by its thumb, or a list box's arrow.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Capture {
+    Drag(usize),
+    Arrow(usize, Part, Repeat),
 }
 
-impl ThumbPath {
-    fn new(r: [f32; 4], max: usize) -> ThumbPath {
-        let (y, h) = (r[1], r[3]);
-        ThumbPath {
-            top: y + SCROLL + 1.0,
-            travel: h - 3.0 * SCROLL - 2.0,
-            lowest: y + h - 2.0 * SCROLL - 2.0,
-            max,
-        }
-    }
-
-    /// The thumb's top with `first` as the first row shown.
-    fn thumb_at(&self, first: usize) -> f32 {
-        let share = if self.max == 0 {
-            0.0
-        } else {
-            self.travel * first as f32 / self.max as f32
-        };
-        self.lowest.min(self.top + share)
-    }
-
-    /// The first row a held thumb shows with its centre at grid `y`.
-    fn first_under(&self, y: f32) -> usize {
-        if self.travel <= 0.0 {
-            return 0;
-        }
-        let along = (y - 0.5 * SCROLL - self.top) / self.travel;
-        ((along * self.max as f32).max(0.0) as usize).min(self.max)
+/// What a text field's item says of its edits (`Item_TextField_HandleKey`, `iw3mp.exe` 0x54faf0).
+pub fn edit_field(it: &LayoutItem) -> Field {
+    let n = |f: fn(&EditField) -> i32| match &it.type_data {
+        TypeData::Edit(e) => usize::try_from(f(e)).unwrap_or(0),
+        _ => 0,
+    };
+    Field {
+        rule: EditRule::Cod4,
+        takes: match it.kind {
+            ITEM_TYPE_NUMERICFIELD => Takes::Digits,
+            ITEM_TYPE_DECIMALFIELD => Takes::Decimal,
+            ITEM_TYPE_VALIDFILEFIELD => Takes::FileName,
+            ITEM_TYPE_UPREDITFIELD => Takes::Upper,
+            _ => Takes::Text,
+        },
+        max_chars: n(|e| e.max_chars),
+        max_paint: n(|e| e.max_paint_chars),
+        goto_next: n(|e| e.max_chars_goto_next) != 0,
     }
 }
 
@@ -220,26 +213,10 @@ impl ScriptMenus {
         }
     }
 
-    /// `Item_EnableShowViaDvar`: whether `dvarTest`'s value is in `enableDvar`'s list, read through
-    /// `flag` (1 enable, 4 show: the flag set, listed; else not listed); true with no test.
-    pub fn dvar_enabled(&self, it: &LayoutItem, flag: i32) -> bool {
-        let (Some(list), Some(test)) = (
-            it.enable_dvar.as_deref().filter(|s| !s.is_empty()),
-            it.dvar_test.as_deref().filter(|s| !s.is_empty()),
-        ) else {
-            return true;
-        };
-        let v = self.dvar(test).unwrap_or_default();
-        let listed = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, list)
-            .iter()
-            .any(|t| t != ";" && t.eq_ignore_ascii_case(&v));
-        listed == (it.dvar_flags & flag != 0)
-    }
-
     /// Drawn in the menu's `disableColor`, never focused: no cvar in vcod, or disabled by its
     /// `dvarTest`.
     pub fn greyed(&self, it: &LayoutItem) -> bool {
-        if it.dvar_flags & 3 != 0 && !self.dvar_enabled(it, 1) {
+        if it.dvar_flags & 3 != 0 && !it.dvar_enabled(1, &self.env()) {
             return true;
         }
         // `dvarEnumList` (the video modes and refresh rates): greyed while the window has listed
@@ -284,9 +261,7 @@ impl ScriptMenus {
                 }
             }
             if it.kind == ITEM_TYPE_LISTBOX {
-                if let Some(o) = self.open.as_mut() {
-                    o.lists.insert(i, (0, 0));
-                }
+                self.set_list_state(i, (0, 0));
                 if self.feeder_count(it.feeder) > 0 {
                     self.feeder_select(it.feeder, 0);
                 }
@@ -304,17 +279,7 @@ impl ScriptMenus {
         let Some(layout) = open.layout.as_mut() else {
             return;
         };
-        for it in Arc::make_mut(layout)
-            .items
-            .iter_mut()
-            .filter(|it| it.name.eq_ignore_ascii_case(name))
-        {
-            if show {
-                it.dynamic_flags |= WINDOW_VISIBLE;
-            } else {
-                it.dynamic_flags &= !WINDOW_VISIBLE;
-            }
-        }
+        Arc::make_mut(layout).show(name, show);
     }
 
     fn item(&self, i: usize) -> Option<&LayoutItem> {
@@ -391,7 +356,7 @@ impl ScriptMenus {
                 }
             }
             k if is_text_field(k) && matches!(key, ItemKey::Enter | ItemKey::Mouse1) => {
-                self.begin_edit(i);
+                self.begin_edit(i, key == ItemKey::Enter);
                 true
             }
             ITEM_TYPE_OWNERDRAW if it.owner_draw != UI_NETGAMETYPE => {
@@ -431,64 +396,41 @@ impl ScriptMenus {
         let Some(it) = layout.items.get(i) else {
             return;
         };
-        let sp = ScreenPlacement::cod4(size.0, size.1);
-        let c = self.cursor(size);
         match it.kind {
             ITEM_TYPE_SLIDER if !self.greyed(it) => {
                 self.drag(i, size);
-                self.capture = Some(i);
+                self.capture = Some(Capture::Drag(i));
             }
             ITEM_TYPE_LISTBOX => {
                 let TypeData::ListBox(lb) = &it.type_data else {
                     return;
                 };
-                let (r, align) = self.rect(it, &layout);
-                if let Some(bar) = self.scroll_bar(i) {
-                    let hit = |y: f32, h: f32| {
-                        super::contains(placed(&sp, ([bar.x, y, SCROLL, h], align)), c)
-                    };
-                    let (start, cur) = self.list_state(i);
-                    let page = list_rows(lb, r[3]);
-                    let to = if hit(r[1], SCROLL) {
-                        Some(start.saturating_sub(1))
-                    } else if hit(r[1] + r[3] - SCROLL, SCROLL) {
-                        Some(start + 1)
-                    } else if hit(bar.thumb, SCROLL) {
-                        self.capture = Some(i);
-                        None
-                    } else if hit(r[1] + SCROLL, bar.thumb - r[1] - SCROLL) {
-                        Some(start.saturating_sub(page))
-                    } else if hit(bar.thumb + SCROLL, r[1] + r[3] - 2.0 * SCROLL - bar.thumb) {
-                        Some(start + page)
-                    } else {
-                        None
-                    };
-                    if let Some(to) = to {
-                        let to = to.min(bar.max);
-                        if let Some(o) = self.open.as_mut() {
-                            o.lists.insert(i, (to, cur));
+                let (Some((list, len)), Some(at)) = (self.list_geom(i), self.grid_cursor(i, size))
+                else {
+                    return;
+                };
+                let start = self.list_state(i).0;
+                let now = std::time::Instant::now();
+                if !lb.no_scroll_bars
+                    && let Some(part) = listbox::part_at(list, len, start, at)
+                {
+                    match part {
+                        Part::Thumb => self.capture = Some(Capture::Drag(i)),
+                        Part::Up | Part::Down => {
+                            self.capture = Some(Capture::Arrow(i, part, Repeat::new(now)));
                         }
+                        Part::PageUp | Part::PageDown => {}
                     }
-                    if to.is_some() || self.capture == Some(i) {
-                        return;
-                    }
-                }
-                let [_, y, _, h] =
-                    placed(&sp, ([r[0], r[1] + 1.0, r[2], lb.element_height], align));
-                if h <= 0.0 {
+                    self.scroll_list(i, part);
                     return;
                 }
-                let start = self.list_state(i).0;
-                let row = start + ((c[1] - y) / h).max(0.0) as usize;
-                if row < self.feeder_count(it.feeder) {
-                    let now = std::time::Instant::now();
+                let row = listbox::row_at(list, at[1], start);
+                if row < len {
                     let again = self.last_list_click.is_some_and(|(t, li, lr)| {
                         li == i && lr == row && now.duration_since(t).as_millis() < 300
                     });
                     self.last_list_click = Some((now, i, row));
-                    if let Some(o) = self.open.as_mut() {
-                        o.lists.insert(i, (start, row));
-                    }
+                    self.set_list_state(i, (start, row));
                     self.feeder_select(it.feeder, row);
                     if again && let Some(script) = &lb.double_click {
                         let name = self
@@ -516,9 +458,6 @@ impl ScriptMenus {
         let Some(it) = layout.items.get(i) else {
             return;
         };
-        let sp = ScreenPlacement::cod4(size.0, size.1);
-        let c = self.cursor(size);
-        let (r, align) = self.rect(it, &layout);
         match it.kind {
             ITEM_TYPE_SLIDER => {
                 let (TypeData::Edit(e), Some(s), Some(d)) =
@@ -527,83 +466,131 @@ impl ScriptMenus {
                     return;
                 };
                 let [x, _, w, _] = placed(
-                    &sp,
-                    ([s.x + THUMB_INSET, s.y, THUMB_TRAVEL, SLIDER_H], align),
+                    &ScreenPlacement::cod4(size.0, size.1),
+                    ([s.x + THUMB_INSET, s.y, THUMB_TRAVEL, SLIDER_H], it.align),
                 );
-                let frac = fguard::clamp((c[0] - x) / w, 0.0, 1.0);
+                let frac = fguard::clamp((self.cursor(size)[0] - x) / w, 0.0, 1.0);
                 let v = format_g(slider_value(frac, e.min, e.max));
                 if self.dvar(d).as_deref() != Some(v.as_str()) {
                     self.set_dvar(d, &v);
                 }
             }
             ITEM_TYPE_LISTBOX => {
-                let Some(bar) = self.scroll_bar(i) else {
+                let (Some((list, len)), Some(at)) = (self.list_geom(i), self.grid_cursor(i, size))
+                else {
                     return;
                 };
-                let [_, screen_y, _, screen_h] = placed(&sp, (r, align));
-                if screen_h <= 0.0 {
-                    return;
-                }
-                // The cursor back in the box's grid units.
-                let grid_y = r[1] + r[3] * (c[1] - screen_y) / screen_h;
-                let first = ThumbPath::new(r, bar.max).first_under(grid_y);
-                let picked = self.list_state(i).1;
-                if let Some(o) = self.open.as_mut() {
-                    o.lists.insert(i, (first, picked));
-                }
+                let first = listbox::drag(list, len, at[1]);
+                self.set_list_state(i, (first, self.list_state(i).1));
             }
             _ => {}
         }
     }
 
-    /// `None` for a list box with `noScrollBars`. vcod's largest first row is the row count less
-    /// the rows that fit (cod4-hud.md 12.6).
-    pub fn scroll_bar(&self, i: usize) -> Option<ScrollBar> {
+    /// The cursor in the grid units of item `i`'s rect.
+    fn grid_cursor(&self, i: usize, size: (f32, f32)) -> Option<[f32; 2]> {
+        let (r, align) = self.rect(self.item(i)?, self.open.as_ref()?.layout.as_ref()?);
+        let sp = ScreenPlacement::cod4(size.0, size.1);
+        let [x, y, w, h] = placed(&sp, (r, align));
+        let c = self.cursor(size);
+        (w > 0.0 && h > 0.0).then(|| [r[0] + r[2] * (c[0] - x) / w, r[1] + r[3] * (c[1] - y) / h])
+    }
+
+    /// List box `i` and its row count.
+    fn list_geom(&self, i: usize) -> Option<(ListGeom, usize)> {
         let it = self.item(i)?;
         let TypeData::ListBox(lb) = &it.type_data else {
             return None;
         };
-        if lb.no_scroll_bars {
+        let (rect, _) = self.rect(it, self.open.as_ref()?.layout.as_ref()?);
+        let list = ListGeom {
+            rect,
+            row_h: lb.element_height.max(1.0),
+            page: list_rows(lb, rect[3]),
+            rule: ListRule::Cod4,
+        };
+        Some((list, self.feeder_count(it.feeder)))
+    }
+
+    /// `None` for a list box with `noScrollBars`.
+    pub fn scroll_bar(&self, i: usize) -> Option<ScrollBar> {
+        let (list, len) = self.list_geom(i)?;
+        if matches!(&self.item(i)?.type_data, TypeData::ListBox(lb) if lb.no_scroll_bars) {
             return None;
         }
-        let (r, _) = self.rect(it, self.open.as_ref()?.layout.as_ref()?);
-        let max = self
-            .feeder_count(it.feeder)
-            .saturating_sub(list_rows(lb, r[3]));
-        let path = ThumbPath::new(r, max);
+        let max = listbox::max_scroll(list, len);
         Some(ScrollBar {
-            x: r[0] + r[2] - SCROLL,
-            thumb: path.thumb_at(self.list_state(i).0.min(max)),
+            x: list.rect[0] + list.rect[2] - SCROLL,
+            thumb: listbox::thumb_y(list, len, self.list_state(i).0.min(max)),
             max,
         })
     }
 
-    /// The wheel over the open menu: a focused list box scrolls a row
-    /// (`Item_ListBox_HandleKey` 205, 206).
+    fn scroll_list(&mut self, i: usize, part: Part) {
+        if let Some((list, len)) = self.list_geom(i) {
+            let (start, picked) = self.list_state(i);
+            self.set_list_state(i, (listbox::click(list, len, start, part), picked));
+        }
+    }
+
+    /// A held scroll bar arrow steps its list, wherever the cursor is
+    /// (`Scroll_ListBox_AutoFunc`, 0x550170); once a frame.
+    pub fn repeat_arrow(&mut self, now: std::time::Instant) {
+        if let Some(Capture::Arrow(i, part, repeat)) = &mut self.capture
+            && repeat.due(now)
+        {
+            let (i, part) = (*i, *part);
+            self.scroll_list(i, part);
+        }
+    }
+
+    /// The wheel over the open menu scrolls the focused list box a row, else the one under the
+    /// cursor. vcod's own: retail's moves the pick (`Item_ListBox_HandleKey` 205, 206).
     pub fn wheel(&mut self, up: bool) {
+        self.release();
         let Some(open) = &self.open else {
             return;
         };
-        let (Some(i), Some(layout)) = (open.focus, &open.layout) else {
-            return;
+        let is_list = |&i: &usize| self.item(i).is_some_and(|it| it.kind == ITEM_TYPE_LISTBOX);
+        let under = || {
+            (0..open.over.len()).rev().find(|i| {
+                open.over[*i] && is_list(i) && self.item(*i).is_some_and(|it| self.item_visible(it))
+            })
         };
-        let Some(it) = layout.items.get(i) else {
-            return;
+        if let Some(i) = open.focus.filter(is_list).or_else(under) {
+            self.scroll_list(i, if up { Part::Up } else { Part::Down });
+        }
+    }
+
+    /// `Item_ListBox_HandleKey` (0x54eea0) for the focused list box with the cursor over it; false
+    /// when there is none.
+    pub(super) fn list_key(&mut self, key: ListKey) -> bool {
+        let over = |i: &usize| (self.open.as_ref()).is_some_and(|o| o.over.get(*i) == Some(&true));
+        let Some(i) = self.open.as_ref().and_then(|o| o.focus).filter(over) else {
+            return false;
         };
-        let TypeData::ListBox(lb) = &it.type_data else {
-            return;
+        let (Some((list, len)), Some(it)) = (self.list_geom(i), self.item(i)) else {
+            return false;
         };
-        let max = self
-            .feeder_count(it.feeder)
-            .saturating_sub(list_rows(lb, it.rect[3]));
-        let (start, cur) = self.list_state(i);
-        let start = if up {
-            start.saturating_sub(1)
-        } else {
-            (start + 1).min(max)
-        };
+        let feeder = it.feeder;
+        let fixed = matches!(&it.type_data, TypeData::ListBox(lb) if lb.not_selectable);
+        let (start, picked) = self.list_state(i);
+        if fixed {
+            self.set_list_state(i, (listbox::scroll_key(list, len, start, key), picked));
+            return true;
+        }
+        let picked = Some(picked).filter(|&p| p != super::browser::NO_ROW);
+        let (start, row) = listbox::key(list, len, start, picked, key);
+        if row < len {
+            self.set_list_state(i, (start, row));
+            self.feeder_select(feeder, row);
+        }
+        true
+    }
+
+    fn set_list_state(&mut self, i: usize, state: (usize, usize)) {
         if let Some(o) = self.open.as_mut() {
-            o.lists.insert(i, (start, cur));
+            o.lists.insert(i, state);
         }
     }
 
@@ -615,15 +602,34 @@ impl ScriptMenus {
             .unwrap_or((0, 0))
     }
 
-    /// `Item_TextField_BeginEdit`: an edit field of the open menu takes
-    /// the typed text.
-    pub(super) fn begin_edit(&mut self, i: usize) {
-        if self
-            .item(i)
-            .is_some_and(|it| is_text_field(it.kind) && !self.greyed(it))
-        {
-            self.editing = Some(i);
+    /// `Item_TextField_BeginEdit` (0x54f9e0): an edit field of the open menu takes the typed text,
+    /// in overstrike with the cursor at its end. Enter's edit (0x5512f9) starts at the front and
+    /// keeps the paint offset.
+    pub(super) fn begin_edit(&mut self, i: usize, enter: bool) {
+        let Some(it) = (self.item(i)).filter(|it| is_text_field(it.kind) && !self.greyed(it))
+        else {
+            return;
+        };
+        let value = it.dvar.as_deref().and_then(|d| self.dvar(d));
+        let len = value.map_or(0, |v| v.chars().count());
+        if let Some(o) = self.open.as_mut() {
+            let pos = o.edits.entry(i).or_default();
+            *pos = match enter {
+                true => EditPos { cursor: 0, ..*pos },
+                false => EditPos {
+                    cursor: len,
+                    offset: 0,
+                },
+            };
         }
+        (self.editing, self.overstrike) = (Some(i), true);
+    }
+
+    /// The edit cursor of item `i` when it is being edited ([`EditPos::drawn`]).
+    pub(crate) fn edit_cursor(&self, i: usize) -> Option<(usize, char)> {
+        let pos = self.open.as_ref()?.edits.get(&i)?;
+        pos.drawn(self.overstrike)
+            .filter(|_| self.editing == Some(i))
     }
 
     /// Whether an edit field takes the typed text.
@@ -631,82 +637,103 @@ impl ScriptMenus {
         self.editing.is_some()
     }
 
-    /// `Item_TextField_HandleKey`'s characters, up to the field's `maxChars` (255 with none).
-    pub fn type_text(&mut self, text: &str) {
-        let Some(it) = self.editing.and_then(|i| self.item(i)).cloned() else {
-            return;
-        };
-        let Some(d) = it.dvar.as_deref() else {
-            return;
-        };
-        let max = match &it.type_data {
-            TypeData::Edit(e) if e.max_chars > 0 => e.max_chars as usize,
-            _ => 255,
-        };
-        let mut v = self.dvar(d).unwrap_or_default();
-        // CoD1's filter takes any character but a control or `"`.
-        let takes = |c: char| match it.kind {
-            ITEM_TYPE_NUMERICFIELD => c.is_ascii_digit(),
-            ITEM_TYPE_DECIMALFIELD => c.is_ascii_digit() || c == '.',
-            ITEM_TYPE_VALIDFILEFIELD => c.is_ascii_alphanumeric() || matches!(c, '_' | '-'),
-            _ => c != '@',
-        };
-        for c in text
-            .chars()
-            .filter(|&c| crate::console::typed(c, Game::Cod4) && takes(c))
-        {
-            if v.chars().count() >= max {
-                break;
-            }
-            v.push(if it.kind == ITEM_TYPE_UPREDITFIELD {
-                c.to_ascii_uppercase()
-            } else {
-                c
-            });
-        }
-        self.set_dvar(d, &v);
-    }
-
-    /// Backspace is 8 or 127, Enter runs the field's `onAccept`, Escape ends the edit and goes on
-    /// to the menu. True when the field took the key.
-    pub(super) fn edit_key(
+    /// `Item_TextField_HandleKey` (0x54faf0) for the field being edited, which keeps every key.
+    /// Escape only ends the edit; Tab and the arrows up and down take it along to a text field.
+    pub fn edit_key(
         &mut self,
-        key: super::MenuKey,
+        code: KeyCode,
+        text: Option<&str>,
         gs: &Gamestate,
         out: &mut Vec<String>,
-    ) -> bool {
-        use super::MenuKey;
-        let Some(i) = self.editing else {
+    ) {
+        let Some((i, it)) = self.editing.and_then(|i| Some((i, self.item(i)?.clone()))) else {
+            self.editing = None;
+            return;
+        };
+        let Some(dvar) = it.dvar.as_deref() else {
+            return;
+        };
+        match EditKey::of(code, text) {
+            Some(EditKey::Accept) => {
+                self.editing = None;
+                let name = (self.open.as_ref()).map_or(String::new(), |o| o.name.clone());
+                self.run(&name, &it.on_accept, gs, out, 0);
+            }
+            Some(EditKey::Cancel) => self.editing = None,
+            Some(EditKey::Next) => self.edit_step(true, gs, out),
+            Some(EditKey::Prev) => self.edit_step(false, gs, out),
+            Some(EditKey::Edit(edit)) => {
+                let value = self.dvar(dvar).unwrap_or_default();
+                let mut pos = self.edit_pos(i);
+                let set = edit_field(&it).edit(&value, &mut pos, &mut self.overstrike, edit);
+                self.set_edit_pos(i, pos);
+                if let Some(v) = set {
+                    self.set_dvar(dvar, &v);
+                }
+            }
+            None => {
+                for c in text.unwrap_or("").chars() {
+                    if !self.edit_char(c, gs, out) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /// One typed character for the field being edited; false once the edit has ended.
+    fn edit_char(&mut self, c: char, gs: &Gamestate, out: &mut Vec<String>) -> bool {
+        if !crate::console::typed(c, Game::Cod4) {
+            return true;
+        }
+        let Some((i, it)) = self.editing.and_then(|i| Some((i, self.item(i)?))) else {
             return false;
         };
-        let Some(it) = self.item(i).cloned() else {
+        let Some(dvar) = it.dvar.clone() else {
+            return true;
+        };
+        let field = edit_field(it);
+        let value = self.dvar(&dvar).unwrap_or_default();
+        let mut pos = self.edit_pos(i);
+        let typed = field.type_char(&value, &mut pos, self.overstrike, c);
+        self.set_edit_pos(i, pos);
+        let Typed::Stays { text, next } = typed else {
             self.editing = None;
             return false;
         };
-        match key {
-            MenuKey::Char(8 | 127) => {
-                if let Some(d) = it.dvar.as_deref() {
-                    let mut v = self.dvar(d).unwrap_or_default();
-                    v.pop();
-                    self.set_dvar(d, &v);
-                }
-                true
+        let written = text.is_some();
+        if let Some(v) = text {
+            self.set_dvar(&dvar, &v);
+        }
+        if next {
+            self.edit_step(true, gs, out);
+            // The next item starts at its front (0x54fe45).
+            if written && let Some(to) = self.open.as_ref().and_then(|o| o.focus) {
+                let pos = self.edit_pos(to);
+                self.set_edit_pos(to, EditPos { cursor: 0, ..pos });
             }
-            MenuKey::Char(_) => true,
-            MenuKey::Enter => {
-                self.editing = None;
-                let name = self
-                    .open
-                    .as_ref()
-                    .map(|o| o.name.clone())
-                    .unwrap_or_default();
-                self.run(&name, &it.on_accept, gs, out, 0);
-                true
-            }
-            _ => {
-                self.editing = None;
-                false
-            }
+        }
+        true
+    }
+
+    /// Steps the focus; the edit moves along to a text field and stays where it is otherwise
+    /// (0x54fe83..0x54fffc).
+    fn edit_step(&mut self, next: bool, gs: &Gamestate, out: &mut Vec<String>) {
+        self.step_focus(next, gs, out);
+        let to = self.open.as_ref().and_then(|o| o.focus);
+        if let Some(i) = to.filter(|&i| self.item(i).is_some_and(|it| is_text_field(it.kind))) {
+            self.editing = Some(i);
+        }
+    }
+
+    fn edit_pos(&self, i: usize) -> EditPos {
+        let edits = self.open.as_ref().map(|o| &o.edits);
+        edits.and_then(|e| e.get(&i).copied()).unwrap_or_default()
+    }
+
+    fn set_edit_pos(&mut self, i: usize, pos: EditPos) {
+        if let Some(o) = self.open.as_mut() {
+            o.edits.insert(i, pos);
         }
     }
 
@@ -1223,28 +1250,5 @@ mod tests {
         assert_eq!(list_rows(&lb(24.0), f32::NAN), 0);
         assert_eq!(list_rows(&lb(24.0), f32::INFINITY), 0);
         assert_eq!(list_rows(&lb(1e-30), 300.0), 1024);
-    }
-
-    #[test]
-    fn a_dragged_list_thumb_picks_the_row_its_centre_is_over() {
-        // 250 tall: the thumb's top runs 17..217, a row every 20 units.
-        let path = ThumbPath::new([0.0, 0.0, 200.0, 250.0], 10);
-        let half = 0.5 * SCROLL;
-        assert_eq!(path.first_under(17.0 + half), 0);
-        assert_eq!(path.first_under(-50.0), 0);
-        assert_eq!(path.first_under(117.0 + half), 5);
-        assert_eq!(path.first_under(136.0 + half), 5);
-        assert_eq!(path.first_under(217.0 + half), 10);
-        assert_eq!(path.first_under(400.0), 10);
-        for first in 0..10 {
-            assert_eq!(path.first_under(path.thumb_at(first) + half), first);
-        }
-        // The last row's thumb stops two above the down arrow.
-        assert_eq!(path.thumb_at(10), 250.0 - 2.0 * SCROLL - 2.0);
-        // A list that fits has nowhere to go.
-        assert_eq!(
-            ThumbPath::new([0.0, 0.0, 200.0, 250.0], 0).first_under(200.0),
-            0
-        );
     }
 }

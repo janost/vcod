@@ -20,11 +20,11 @@ use vcod_cod4::hud::Table;
 use vcod_cod4::menuexp::{self, Env, Value};
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
-use vcod_cod4::scriptmenu::{
-    Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATION, WINDOW_VISIBLE,
-};
+use vcod_cod4::scriptmenu::{Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATION};
 
 use crate::console::shell::{Effect, Shell};
+use crate::frontend::edit_field::EditPos;
+use crate::frontend::listbox::ListKey;
 use crate::hud::cod2elem::ScreenPlacement;
 
 /// `CS_SCRIPT_MENUS` (cod4-netfields.md 8).
@@ -83,15 +83,17 @@ pub struct OpenMenu {
     /// Each list box's first drawn row and selected row (`listBoxDef_s.startPos`,
     /// `itemDef_s.cursorPos`), by item.
     pub lists: HashMap<usize, (usize, usize)>,
+    /// Each edited text field's cursor and paint offset, by item.
+    pub edits: HashMap<usize, EditPos>,
 }
 
 /// A menu key, as `Menu_HandleKey` reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuKey {
-    /// Tab or down arrow: the next item.
+    /// Tab: the next item.
     Next,
-    /// Up arrow: the one before.
-    Prev,
+    /// A list box's key; without one the arrows step to the item before or after.
+    List(ListKey),
     /// The arrows: the focused control's step, else the item before or after (`Menu_HandleKey` 156,
     /// 157).
     Left,
@@ -221,8 +223,7 @@ pub struct ScriptMenus {
     pub game: menuexp::GameView,
     /// The zones' strings, for `locString()` and `keyBinding()`.
     pub strings: Option<Arc<vcod_common::localize::Localized>>,
-    /// The item MOUSE1 drags (`itemCapture`): a slider or a list box's thumb.
-    capture: Option<usize>,
+    capture: Option<controls::Capture>,
     /// `lastListBoxClickTime`, `mousePos`: when, the item and the row.
     last_list_click: Option<(std::time::Instant, usize, usize)>,
     /// The menu stack (`UiContext::menuStack`) under [`Self::open`], bottom first. A script's
@@ -239,6 +240,8 @@ pub struct ScriptMenus {
     joinpb_answered: bool,
     /// The open menu's edit field taking typed text (`g_editingField`).
     editing: Option<usize>,
+    /// An edit types over the character under its cursor; Insert flips it.
+    overstrike: bool,
     /// A menu ran `uploadstats`.
     upload_stats: bool,
 }
@@ -503,6 +506,7 @@ impl ScriptMenus {
             layout: layout.clone(),
             focus: None,
             lists: HashMap::new(),
+            edits: HashMap::new(),
         });
         self.opened_controls();
         match layout {
@@ -624,9 +628,8 @@ impl ScriptMenus {
             return esc;
         }
         let name = open.name.clone();
-        if self.edit_key(key, gs, out) {
-            return true;
-        }
+        // Any key event ends a capture (0x550755).
+        self.release();
         let Some(layout) = self.open.as_ref().and_then(|o| o.layout.as_ref()) else {
             return false;
         };
@@ -640,7 +643,11 @@ impl ScriptMenus {
         let focus = self.open.as_ref().and_then(|o| o.focus);
         match key {
             MenuKey::Escape => out.extend(self.escape(gs)),
-            MenuKey::Next | MenuKey::Prev => self.step_focus(key == MenuKey::Next, gs, out),
+            MenuKey::Next => self.step_focus(true, gs, out),
+            MenuKey::List(k) if self.list_key(k) => {}
+            MenuKey::List(ListKey::Down) => self.step_focus(true, gs, out),
+            MenuKey::List(ListKey::Up) => self.step_focus(false, gs, out),
+            MenuKey::List(_) => return false,
             // `Item_HandleKey` first, then the item's `action` either way.
             MenuKey::Enter => {
                 if let Some(i) = focus {
@@ -685,11 +692,8 @@ impl ScriptMenus {
         }
     }
 
-    /// `Item_IsVisible`: `WINDOW_VISIBLE`, its `dvarTest`'s show or hide, and its `visible when`.
     pub fn item_visible(&self, it: &LayoutItem) -> bool {
-        it.dynamic_flags & WINDOW_VISIBLE != 0
-            && (it.dvar_flags & 0xc == 0 || self.dvar_enabled(it, 4))
-            && (it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, &Ctx(self)))
+        it.visible(&Ctx(self))
     }
 
     /// `Item_SetFocus`'s test: a visible, non-decoration item that is not plain text.
@@ -789,15 +793,19 @@ impl ScriptMenus {
             fguard::clamp(c[1], 0.0, size.1),
         ]);
         let mut out = Vec::new();
-        if let Some(i) = self.capture {
-            self.drag(i, size);
-            return out;
+        match self.capture {
+            Some(controls::Capture::Drag(i)) => {
+                self.drag(i, size);
+                return out;
+            }
+            Some(controls::Capture::Arrow(..)) => return out,
+            None => {}
         }
         self.hover(size, gs, &mut out);
         out
     }
 
-    /// MOUSE1 up: a drag ends (`Item_HandleKey` clears `itemCapture`).
+    /// MOUSE1 up: a drag or a held arrow ends (`Item_HandleKey` clears `itemCapture`).
     pub fn release(&mut self) {
         self.capture = None;
     }
@@ -867,6 +875,8 @@ impl ScriptMenus {
             self.bind_key("MOUSE1");
             return out;
         }
+        // A click ends an edit, then acts (0x550f9e).
+        self.editing = None;
         // A press while an item holds the mouse lets it go first (`Item_HandleKey`).
         if self.capture.take().is_some() {
             self.hover(size, gs, &mut out);
@@ -973,7 +983,7 @@ impl ScriptMenus {
                                 continue;
                             }
                             self.set_focus(i, gs, out, depth + 1);
-                            self.begin_edit(i);
+                            self.begin_edit(i, false);
                         }
                         _ => log::debug!("cod4 menu {menu}: setFocus {name}: no such item"),
                     }
@@ -1360,6 +1370,7 @@ pub fn fallback() -> HashMap<String, ScriptMenu> {
 mod tests {
     use super::*;
     use crate::console::shell::MAX_CVARS;
+    use vcod_cod4::scriptmenu::WINDOW_VISIBLE;
 
     fn gamestate() -> Gamestate {
         let mut gs = Gamestate::default();

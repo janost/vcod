@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use glam::Vec3;
-use vcod_common::collision::{CollisionWorld, ModelTri};
+use vcod_common::collision::{CollisionWorld, StaticModels};
 use vcod_common::mapworld::{LeafLists, MapWorld};
 
 pub use vcod_common::clipmap::*;
@@ -36,7 +36,7 @@ pub struct ClipLumps<'a> {
     pub coll_partitions: &'a [CollPartition],
     pub coll_aabb_trees: &'a [CollAabbTree],
 }
-/// The box tests the brush trees of one map may take together, some 25 s:
+/// The box tests retail's split scorer may take over the brush trees of one map together:
 /// tankhunt, the stock map with the most, takes 0.085 G.
 const TREE_WORK: u64 = 1 << 34;
 
@@ -250,7 +250,7 @@ fn leaf_of(
 pub fn collision_world(
     world: &MapWorld,
     clip: Arc<ClipMap>,
-    model_tris: &[ModelTri],
+    statics: &StaticModels,
 ) -> CollisionWorld {
     // What `CollisionWorld::build` reads, model 0's brushes and partitions
     // left out.
@@ -280,7 +280,7 @@ pub fn collision_world(
     for m in &mut rest.materials {
         m.content_flags &= BRUSH_CONTENTS_MASK;
     }
-    let mut cw = CollisionWorld::build(&rest, model_tris);
+    let mut cw = CollisionWorld::with_statics(&rest, statics);
     cw.set_world_clip(clip);
     cw
 }

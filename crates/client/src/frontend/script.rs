@@ -6,11 +6,13 @@
 
 use std::time::Instant;
 
+use vcod_common::game::GameFlag;
 use vcod_common::net::cdkey;
 use vcod_common::net::master::is_host_name;
-use vcod_common::ui_menu::{self, FEEDER_MODS, FEEDER_SERVERS, FEEDER_SERVERSTATUS};
+use vcod_common::ui_menu;
 
 use super::browser::{AddFavorite, Source};
+use super::feeder::List;
 use super::lists::{ModRow, mods_beside};
 use super::paint::fill;
 use super::scan::Lookup;
@@ -67,7 +69,7 @@ const PLAYER_SCRIPTS: &[&str] = &[
     "loadPlayerProfile",
     "startServer",
     "runMod",
-    "startUo",
+    "startOtherGame",
     "quake3",
     "joinServer",
     "addFavorite",
@@ -212,7 +214,7 @@ impl Ui {
                     let value = self
                         .script_cvar
                         .clone()
-                        .map(|c| self.ui_cvar(&c))
+                        .and_then(|c| self.cvar_in(menu, &c, shell))
                         .unwrap_or_default();
                     let name = fill(arg(1), &[&value]);
                     if cmd[0].eq_ignore_ascii_case("openforgametype") {
@@ -314,11 +316,11 @@ impl Ui {
         match name.to_ascii_lowercase().as_str() {
             "refreshservers" => {
                 self.browser.refresh();
-                self.tops[FEEDER_SERVERS] = 0;
+                self.tops[List::Servers] = 0;
             }
             "refreshfilter" => {
                 self.browser.requery();
-                self.tops[FEEDER_SERVERS] = 0;
+                self.tops[List::Servers] = 0;
             }
             // CoD2's `mutePlayer` (`UI_RunMenuScript`, Mac 0x1548e8): the
             // selected row's client to `CL_MutePlayer`.
@@ -339,7 +341,7 @@ impl Ui {
                 self.status = self
                     .selected
                     .map(|addr| StatusQuery::start(addr, Instant::now()));
-                self.tops[FEEDER_SERVERSTATUS] = 0;
+                self.tops[List::Status] = 0;
             }
             "addfavorite" if self.browser.source != Source::Favorites => {
                 let rows = self.browser.rows();
@@ -382,18 +384,21 @@ impl Ui {
             "loadmods" => {
                 self.mods = self.mod_root.as_ref().map_or(Vec::new(), mods_beside);
                 self.mod_selected = None;
-                self.tops[FEEDER_MODS] = 0;
+                self.tops[List::Mods] = 0;
             }
             "runmod" => {
                 if let Some(row) = self.mod_selected.and_then(|i| self.mods.get(i)) {
                     out.push(match row {
                         ModRow::Mod(m) => UiEffect::RunMod(Some(m.dir.clone())),
-                        ModRow::Uo => UiEffect::StartUo(None),
+                        ModRow::Uo => UiEffect::StartGame(GameFlag::Uo, None),
                     });
                 }
             }
             // vcod's own popup.
-            "startuo" => out.push(UiEffect::StartUo(self.uo_server.take())),
+            "startothergame" => {
+                let start = |(game, server)| UiEffect::StartGame(game, Some(server));
+                out.extend(self.other_game.take().map(start));
+            }
             // The base game again; no stock menu calls it.
             "quake3" => out.push(UiEffect::RunMod(None)),
             "clearerror" => self.error.clear(),
@@ -908,6 +913,22 @@ mod tests {
         // the next game starts without it
         ui.close_all();
         assert_eq!(ui.key_fields, [""; 5]);
+    }
+
+    #[test]
+    fn open_for_game_type_reads_the_items_own_cvar() {
+        let mut ui = ui_with_menu(
+            r#"{ menuDef { name "main" rect 0 0 640 480
+                 itemDef { name b text "b" type 1 rect 0 0 100 20 visible 1 cvar "mod_type"
+                   action { openForGameType "settings_%s" } } }
+               menuDef { name "settings_ctf" rect 0 0 640 480 } }"#,
+        );
+        let mut shell = Shell::new();
+        shell.execute("set mod_type ctf");
+        ui.open_main(&shell, &mut Vec::new());
+        ui.frame(Instant::now(), &shell);
+        click_named(&mut ui, "main", "b", &mut shell);
+        assert_eq!(top_name(&ui), "settings_ctf");
     }
 
     #[test]

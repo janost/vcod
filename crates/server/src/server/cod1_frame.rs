@@ -216,13 +216,10 @@ impl Cod1Module {
                     continue;
                 };
                 sim.link_to = match op {
-                    crate::game::host::LinkOp::Link { parent, offset } => {
-                        Some(crate::spectate::Link {
-                            parent,
-                            offset,
-                            velocity: sim.ps.velocity.into(),
-                        })
-                    }
+                    crate::game::host::LinkOp::Link(to) => Some(crate::spectate::Link {
+                        to,
+                        velocity: sim.ps.velocity.into(),
+                    }),
                     crate::game::host::LinkOp::Unlink => None,
                 };
             }
@@ -260,8 +257,8 @@ impl Cod1Module {
                 .enumerate()
                 .filter_map(|(i, c)| {
                     let sim = c.as_ref()?.sim.as_ref()?;
-                    let parent = match (sim.link_to, sim.seat) {
-                        (Some(l), _) => l.parent,
+                    let parent = match (&sim.link_to, sim.seat) {
+                        (Some(l), _) => l.to.parent,
                         (None, Some(seat)) => rt.host.ents.handle(seat.vehicle)?,
                         (None, None) => return None,
                     };
@@ -339,7 +336,7 @@ impl Cod1Module {
                 } else {
                     (
                         Some(x.inflictor),
-                        crate::items::item_name(crate::defs::Defs::of(proto), x.weapon as usize)
+                        crate::items::item_name(&rt.host.defs, x.weapon as usize)
                             .unwrap_or_default(),
                     )
                 };
@@ -421,8 +418,7 @@ impl Cod1Module {
                     def.explosion_outer_damage as f32,
                     Some(owner),
                     Some(x.inflictor),
-                    crate::items::item_name(crate::defs::Defs::of(proto), x.weapon as usize)
-                        .unwrap_or_default(),
+                    crate::items::item_name(&rt.host.defs, x.weapon as usize).unwrap_or_default(),
                     x.mod_,
                 )
                 .rounded(rt.host.profile.combat.blast_rounding)
@@ -694,7 +690,7 @@ impl Cod1Module {
             // `G_CheckFlameDamage` (UO 0x3f4d4; coduo-diff.md 21): `wbuttons` 1 on the last
             // cmd and an `fdc` inside 3 s take the flamethrower's damage four times over.
             if proto.is_uo() {
-                let damage = crate::defs::UO
+                let damage = (rt.host.defs)
                     .weapon_index("flamethrower_mp")
                     .and_then(|i| weapons.get(i))
                     .map_or(0, |d| d.damage);
@@ -771,6 +767,7 @@ impl Cod1Module {
                 // from here.
                 mirror.on_ground = sim.on_ground();
                 mirror.stance = sim.ps.stance;
+                (mirror.fatigue, mirror.ads) = (sim.ps.fatigue, sim.ps.ads_active);
                 mirror.prone_cone = vcod_common::pmove::ProneCone::of(&sim.ps);
                 let rifle = self
                     .weapon_table
@@ -851,7 +848,7 @@ impl Cod1Module {
                     .map_or(0, |sim| sim.ps.weapon as usize);
                 let weapon_name = match gun {
                     Some((_, rec)) if uo => rec.weapon.clone(),
-                    _ => crate::items::item_name(crate::defs::Defs::of(proto), carried)
+                    _ => crate::items::item_name(&rt.host.defs, carried)
                         .unwrap_or_default()
                         .to_string(),
                 };
@@ -905,6 +902,10 @@ impl Cod1Module {
                 }
             }
             rt.drop_turret_releases();
+            crate::tick_trace::step!("CheckTeamStatus");
+            _p = crate::tick_profile::phase("frame/identify");
+            let collision = world.as_ref().map(|w| &w.collision);
+            crate::game::identify::identify_clients(clients, rt, collision, &sessions, &teams);
             // `CheckMatchTimeout`, past `CheckTeamStatus` and `CheckVote` at
             // the end of 1.5's `G_RunFrame`, on `trap_Milliseconds`.
             mirror_roster(clients, rt);

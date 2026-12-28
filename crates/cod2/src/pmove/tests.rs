@@ -571,6 +571,10 @@ impl vcod_common::collision::WorldClip for Bush {
     fn shot_mask(&self) -> u32 {
         vcod_common::clipmap::MASK_SHOT
     }
+
+    fn has_ladder(&self) -> bool {
+        false
+    }
 }
 
 /// `PM_FoliageSounds` (0x80e6784).

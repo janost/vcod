@@ -7,7 +7,7 @@ use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 use vcod_common::net::protocol::PROTOCOL_V22;
 
@@ -138,16 +138,6 @@ fn ours_run((spot, at): (&str, [f32; 2]), cmds: &[Cmd], fires: bool) -> (Vec<Sta
         hint: s.ps.field_i32(p, "serverCursorHint"),
         val: s.ps.field_i32(p, "serverCursorHintVal"),
     };
-    let frame = |sv: &mut vcod_server::Server,
-                 cl: &mut vcod_common::net::NetClient<common::ClientEnd>,
-                 join: &mut common::Join,
-                 now: Instant| {
-        for e in common::step(sv, &q, cl, now) {
-            if let vcod_common::net::NetEvent::ServerCommand(tokens) = e {
-                join.on_server_command(&tokens, cl, now);
-            }
-        }
-    };
     // Until the gametype has put the body on the spot, and a second more
     // for the hint to settle, as retail's capture opens.
     let mut placed_at = None;
@@ -157,7 +147,7 @@ fn ours_run((spot, at): (&str, [f32; 2]), cmds: &[Cmd], fires: bool) -> (Vec<Sta
             weapon: mg,
             ..NULL_USERCMD
         });
-        frame(&mut sv, &mut cl, &mut join, now);
+        common::step_joining(&mut sv, &q, &mut cl, &mut join, now);
         let on_spot = cl.snapshots().newest().is_some_and(|s| {
             let o = s.ps.origin(p);
             s.ps.field_i32(p, "pm_type") == 0
@@ -188,7 +178,7 @@ fn ours_run((spot, at): (&str, [f32; 2]), cmds: &[Cmd], fires: bool) -> (Vec<Sta
         now += Duration::from_millis((c.st - last_st).max(0) as u64);
         last_st = c.st;
         while now >= next_frame {
-            frame(&mut sv, &mut cl, &mut join, next_frame);
+            common::step_joining(&mut sv, &q, &mut cl, &mut join, next_frame);
             if let Some(s) = cl.snapshots().newest() {
                 out.push(state(s));
             }
@@ -202,7 +192,7 @@ fn ours_run((spot, at): (&str, [f32; 2]), cmds: &[Cmd], fires: bool) -> (Vec<Sta
         });
     }
     // The last cmds' notifies go out on the next frame.
-    frame(&mut sv, &mut cl, &mut join, next_frame);
+    common::step_joining(&mut sv, &q, &mut cl, &mut join, next_frame);
     (out, fired(&sv) - fired_before)
 }
 

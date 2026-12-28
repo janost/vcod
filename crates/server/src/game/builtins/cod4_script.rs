@@ -36,6 +36,13 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("buttonpressed", zero),
     ("sqrt", sqrt),
     ("lengthsquared", length_squared),
+    ("distance2d", super::math::distance_2d),
+    ("ambientstop", super::env::ambient_stop),
+    ("getnumparts", get_num_parts),
+    ("getpartname", get_part_name),
+    ("soundexists", sound_exists),
+    ("vectorlerp", vector_lerp),
+    ("vectorfromlinetopoint", vector_from_line_to_point),
     ("combineangles", combine_angles),
     ("pointonsegmentnearesttopoint", point_on_segment),
     ("getweaponmodel", get_weapon_model),
@@ -62,6 +69,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("playsound", play_sound),
     ("playfx", play_fx),
     ("playsoundtoteam", play_sound_to_team),
+    ("playsoundtoplayer", play_sound_to_player),
     ("playsoundasmaster", play_sound_as_master),
     ("spawnfx", spawn_fx),
     ("triggerfx", trigger_fx),
@@ -105,6 +113,13 @@ pub const NAMES: &[(&str, Builtin)] = &[
         "setteamfortrigger",
         super::cod2_trigger::set_team_for_trigger,
     ),
+    ("usetriggerrequirelookat", use_trigger_require_look_at),
+    ("vibrate", super::mover::vibrate),
+    ("settoparc", set_top_arc),
+    ("setbottomarc", set_bottom_arc),
+    // `s.eFlags` 0x4000, which 1.7's client reads nowhere (cod4-gsc.md 9.5.2).
+    ("laseron", empty),
+    ("laseroff", empty),
 ];
 
 const HE_TYPE_WAYPOINT: i32 = 13;
@@ -133,9 +148,9 @@ fn zero(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Int(0))
 }
 
-fn sqrt(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn sqrt(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
-        float(a.first(), "sqrt takes a number")?.sqrt(),
+        float(cx, a.first(), "sqrt takes a number")?.sqrt(),
     ))
 }
 
@@ -208,6 +223,85 @@ fn point_on_segment(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Vector(out.to_array()))
 }
 
+/// `vectorLerp(a, b, t)` (0x80be6da), `t` unclamped.
+fn vector_lerp(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    if a.len() != 3 {
+        return Err(ErrorKind::BadType(
+            "wrong number of arguments to vectorlerp",
+        ));
+    }
+    let from = vector(a.first(), "vectorLerp takes two vectors")?.as_dvec3();
+    let to = vector(a.get(1), "vectorLerp takes two vectors")?.as_dvec3();
+    let t = float(cx, a.get(2), "vectorLerp takes a fraction")?;
+    let v = (to - from) * f64::from(t) + from;
+    Ok(Value::Vector(v.as_vec3().to_array()))
+}
+
+/// `vectorFromLineToPoint(a, b, p)` (0x80c19fc): from the nearest point of the endless line through
+/// `a` and `b` to `p`. The line's squared length is stored a component at a time.
+fn vector_from_line_to_point(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    const USAGE: &str = "vectorFromLineToPoint takes three vectors";
+    let (s, e, p) = (
+        vector(a.first(), USAGE)?.as_dvec3(),
+        vector(a.get(1), USAGE)?.as_dvec3(),
+        vector(a.get(2), USAGE)?.as_dvec3(),
+    );
+    let (line, off) = (e - s, p - s);
+    let sq = line * line;
+    let len = [sq.y, sq.z]
+        .iter()
+        .fold(sq.x as f32, |l, &c| (f64::from(l) + c) as f32);
+    if len == 0.0 {
+        return Err(ErrorKind::Custom(
+            "The two points on the line must be different from each other".into(),
+        ));
+    }
+    let v = line * -(line.dot(off) / f64::from(len)) + off;
+    Ok(Value::Vector(v.as_vec3().to_array()))
+}
+
+/// `soundExists(alias)` (0x80bb52a): whether a loaded zone defines it, in any case.
+fn sound_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let name = string(cx, a.first(), "soundExists takes an alias")?.to_ascii_lowercase();
+    let known = host.cod4().sound_aliases.contains(&name);
+    Ok(Value::Int(i32::from(known)))
+}
+
+/// `gun setTopArc(degrees)` (0x80c5940): the pitch it aims up to, 0 for a negative arc.
+fn set_top_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    pitch_range(host, recv)?[0] = -float(cx, a.first(), "setTopArc takes an angle")?.max(0.0);
+    Ok(Value::Undefined)
+}
+
+/// `gun setBottomArc(degrees)` (0x80c58c8): the pitch it aims down to, 0 for a negative arc.
+fn set_bottom_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    pitch_range(host, recv)?[1] = float(cx, a.first(), "setBottomArc takes an angle")?.max(0.0);
+    Ok(Value::Undefined)
+}
+
+fn pitch_range(host: &mut GameHost, recv: Recv) -> Result<&mut [f32; 2], ErrorKind> {
+    let id = entity_receiver(recv)?;
+    let gun = host.turrets.get_mut(&id);
+    gun.map(|g| &mut g.pitch_range)
+        .ok_or_else(|| ErrorKind::Custom("entity is not a turret".into()))
+}
+
+/// `trigger useTriggerRequireLookAt()` (0x80c613a): the use list then takes it only from a player
+/// who looks at it (0x80d3635).
+fn use_trigger_require_look_at(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let class = crate::game::link::classname(host, cx, id);
+    match host.triggers.get_mut(id).filter(|_| class == "trigger_use") {
+        Some(t) => t.require_look_at = true,
+        None => {
+            return Err(ErrorKind::Custom(
+                "The UseTriggerRequireLookAt command only works on trigger_use entities.".into(),
+            ));
+        }
+    }
+    Ok(Value::Undefined)
+}
+
 /// The registered weapon a name argument names, with its file.
 fn weapon_file(
     host: &GameHost,
@@ -243,6 +337,38 @@ fn weapon_fire_time(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> R
         .and_then(|f| f.pm.as_ref().map(|d| d.fire_time))
         .unwrap_or(0);
     Ok(Value::Float(t as f32 * 0.001))
+}
+
+/// The bones of a model argument, in the xmodel's own order. Retail reads its default model for a
+/// name it does not find.
+fn model_parts(
+    host: &GameHost,
+    cx: &Cx,
+    v: Option<&Value>,
+) -> Result<std::rc::Rc<crate::game::cod4::ModelTags>, ErrorKind> {
+    let name = string(cx, v, "takes a model name")?.to_ascii_lowercase();
+    let tags = &host.cod4().model_tags;
+    (tags.get(&name).or_else(|| tags.get("void")).cloned())
+        .ok_or_else(|| ErrorKind::Custom(format!("unknown model '{name}'")))
+}
+
+/// `getNumParts(model)` (0x80c00d8): `XModel::numBones`.
+fn get_num_parts(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    Ok(Value::Int(model_parts(host, cx, a.first())?.len() as i32))
+}
+
+/// `getPartName(model, index)` (0x80c0104): that bone's name.
+fn get_part_name(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let parts = model_parts(host, cx, a.first())?;
+    let index = super::args::int(cx, a.get(1), "getPartName takes an index")?;
+    let part = usize::try_from(index).ok().and_then(|i| parts.get(i));
+    let Some((name, ..)) = part else {
+        return Err(ErrorKind::Custom(format!(
+            "index out of range (0 - {})",
+            parts.len() as i32 - 1
+        )));
+    };
+    Ok(Value::String(cx.intern_exact(name)))
 }
 
 /// An anim argument's clip, by its name.
@@ -502,6 +628,30 @@ fn play_sound_to_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value])
     Ok(Value::Undefined)
 }
 
+/// `ent playSoundToPlayer(alias, player)` (0x80c26ea): [`play_sound_to_team`]'s temp entity, open
+/// to the one client.
+fn play_sound_to_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let parm = alias_parm(host, cx, a)?;
+    let Some(&Value::Entity(p)) = a.get(1) else {
+        return Err(ErrorKind::BadType("not an entity"));
+    };
+    let Some(slot) = ClientSlot::of_entity(&host.ents, p) else {
+        return Err(ErrorKind::Custom(format!("entity {} is not a player", p.0)));
+    };
+    let (origin, _) = place(host, cx, id);
+    host.add_temp_entity(
+        cx,
+        sound_temp(
+            origin,
+            EV_SOUND_ALIAS,
+            parm,
+            Scope::Clients(1 << slot.index()),
+        ),
+    );
+    Ok(Value::Undefined)
+}
+
 /// `ent playSound(alias)`: a broadcast temp entity. The shared handler raises CoD1's event number
 /// in the entity's ring, which no CoD4 client names.
 fn play_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
@@ -565,7 +715,7 @@ fn play_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if !(2..=4).contains(&a.len()) {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
-    let fx = float(a.first(), "playFx takes an effect id")? as i32;
+    let fx = float(cx, a.first(), "playFx takes an effect id")? as i32;
     let origin = vector(a.get(1), "playFx takes an origin")?;
     let forward = a
         .get(2)
@@ -592,7 +742,7 @@ fn spawn_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if !(2..=4).contains(&a.len()) {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
-    let fx = float(a.first(), "spawnFx takes an effect id")? as i32;
+    let fx = float(cx, a.first(), "spawnFx takes an effect id")? as i32;
     let origin = vector(a.get(1), "spawnFx takes an origin")?;
     let forward = a
         .get(2)
@@ -617,12 +767,12 @@ fn spawn_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
 
 /// `triggerFx(fx[, time])`: the effect starts at `time` seconds of level
 /// time (`time2`), now without one.
-fn trigger_fx(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn trigger_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let Some(&Value::Entity(id)) = a.first() else {
         return Err(ErrorKind::BadType("triggerFx takes an entity"));
     };
     let at = match a.get(1) {
-        Some(v) => (float(Some(v), "triggerFx takes a time")? * 1000.0).round() as i32,
+        Some(v) => (float(cx, Some(v), "triggerFx takes a time")? * 1000.0).round() as i32,
         None => host.level_time_ms,
     };
     match host.cod4_mut().fx.get_mut(&id) {
@@ -643,12 +793,12 @@ fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
     if !(3..=6).contains(&a.len()) {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
-    let fx = float(a.first(), "playLoopedFx takes an effect id")? as i32;
-    let period_ms = (float(a.get(1), "playLoopedFx takes a repeat")? * 1000.0).round() as i32;
+    let fx = float(cx, a.first(), "playLoopedFx takes an effect id")? as i32;
+    let period_ms = (float(cx, a.get(1), "playLoopedFx takes a repeat")? * 1000.0).round() as i32;
     let origin = vector(a.get(2), "playLoopedFx takes an origin")?;
     let cull = a
         .get(3)
-        .map(|v| float(Some(v), "playLoopedFx takes a cull distance"))
+        .map(|v| float(cx, Some(v), "playLoopedFx takes a cull distance"))
         .transpose()?;
     let forward = a
         .get(4)
@@ -815,9 +965,8 @@ fn get_tag_angles(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> 
 /// 1.7's `EV_PLAY_FX_ON_TAG` (`vcod_cod4::net::events`, 56).
 const EV_PLAY_FX_ON_TAG: i32 = 56;
 
-/// `playFxOnTag(fx, entity, tag)` (`Scr_PlayFXOnTag`): the id is 1..99, and `"%02d%s"` of it and
-/// the tag is indexed from 1698. A player's event is left out: the level keeps its own playerstate
-/// ring.
+/// `playFxOnTag(fx, entity, tag)` (`Scr_PlayFXOnTag` 0x80bdec6): the id is 1..99, and `"%02d%s"`
+/// of it and the tag is indexed from 1698.
 fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let [Value::Int(fx), Value::Entity(ent), Value::String(tag)] = a else {
         return Err(ErrorKind::BadType(
@@ -844,12 +993,7 @@ fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
             "cannot play fx on entity with no model".into(),
         ));
     }
-    let known = host
-        .cod4()
-        .model_tags
-        .get(&model)
-        .is_some_and(|t| t.iter().any(|(n, _, _)| n.eq_ignore_ascii_case(&tag)));
-    if !known {
+    if crate::game::link::tag_check(host, cx, ent, &tag).is_err() {
         return Err(ErrorKind::Custom(format!(
             "tag '{tag}' does not exist on entity with model '{model}'"
         )));
@@ -857,9 +1001,10 @@ fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
     let parm =
         host.allocators
             .fx_tag_index(&mut host.configstrings, fx, &tag.to_ascii_lowercase())?;
-    if let Some(e) = host.ents.get_mut(ent)
-        && e.client.is_none()
-    {
+    if let Some(slot) = ClientSlot::of_entity(&host.ents, ent) {
+        let c = &mut host.cod4_mut().clients[slot.index()];
+        c.events.push((EV_PLAY_FX_ON_TAG as u32, parm as u32));
+    } else if let Some(e) = host.ents.get_mut(ent) {
         e.events.add(EV_PLAY_FX_ON_TAG, parm);
     }
     Ok(Value::Undefined)
@@ -868,11 +1013,11 @@ fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
 /// `player setDepthOfField(nearStart, nearEnd, farStart, farEnd,
 /// nearBlur, farBlur)`: the playerstate's six `dof*` fields at the end
 /// frame.
-fn set_depth_of_field(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+fn set_depth_of_field(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let mut v = [0.0f32; 6];
     for (i, x) in v.iter_mut().enumerate() {
-        *x = float(a.get(i), "setDepthOfField takes six numbers")?;
+        *x = float(cx, a.get(i), "setDepthOfField takes six numbers")?;
     }
     host.cod4_mut().clients[slot].dof = Some(v);
     Ok(Value::Undefined)
@@ -932,7 +1077,7 @@ fn begin_location_selection(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[V
     let radius = match a.get(1) {
         None => 0.15,
         Some(v) => {
-            let r = float(Some(v), "beginLocationSelection takes a radius")?;
+            let r = float(cx, Some(v), "beginLocationSelection takes a radius")?;
             if r <= 0.0 {
                 return Err(ErrorKind::Custom(
                     "Radius of location selector must be greater than zero".into(),
@@ -991,7 +1136,7 @@ fn update_dm_scores(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -
 /// in `value`, the material's index in `offscreenMaterialIdx` (0 without).
 fn set_waypoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
-    let on = float(a.first(), "setWaypoint takes a boolean")? as i32;
+    let on = float(cx, a.first(), "setWaypoint takes a boolean")? as i32;
     let material = match a.get(1) {
         Some(v) => {
             let name = string(cx, Some(v), "setWaypoint takes a material")?.to_owned();

@@ -45,10 +45,9 @@ const SPAWN_THINK_MS: f32 = 100.0;
 /// What `linkTo` left on a client: the parent, the gap to it and the velocity
 /// at the link, which retail holds under it (object-model doc 23.2). `Server`
 /// applies all three every tick.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Link {
-    pub parent: vcod_gsc::EntId,
-    pub offset: [f32; 3],
+    pub to: crate::game::link::ClientLink,
     pub velocity: [f32; 3],
 }
 
@@ -433,6 +432,9 @@ pub struct ClientSim {
     /// `ps.iCompassFriendInfo`, the out-of-view teammate the end frame packs
     /// (`crate::compass`), 0 for none.
     pub compass_friend: i32,
+    /// `stats[3]` and `stats[4]`: the client under the crosshair and his health
+    /// (`game::identify`).
+    pub identify: Option<(u8, i32)>,
     /// `client + 0x2264`: the slot of the last answer, where the next scan
     /// starts after.
     pub last_friend: u32,
@@ -717,6 +719,7 @@ impl ClientSim {
             ping: false,
             voted: false,
             compass_friend: 0,
+            identify: None,
             last_friend: 0,
             friend_ping: false,
             compass_candidate: false,
@@ -1375,7 +1378,7 @@ impl ClientSim {
             maxs: self.ps.maxs(),
             contents: self.contents,
             ground: self.ps.ground_entity_num(),
-            delta_yaw: self.delta_angles[1],
+            delta_yaw: self.delta_angles[1] as f32,
             owner: self.seat.map(|seat| seat.vehicle),
             pushable: self.linked() && self.link_to.is_none(),
         }
@@ -1390,7 +1393,7 @@ impl ClientSim {
             self.linked_unsnapped = true;
         }
         self.ps.on_ground &= r.ground != ENTITYNUM_NONE;
-        self.delta_angles[1] = r.delta_yaw;
+        self.delta_angles[1] = r.delta_yaw as i32;
     }
 
     /// `G_SetFixedLink`'s write of a seated UO rider's `ps.origin` and
@@ -2849,11 +2852,11 @@ impl ClientSim {
         set(PsField::Gunfx, i32::from(self.gunfx));
         // What the client holds (object-model doc 20). The script host's copy is mirrored into
         // `ps` every frame, and the weapon machine writes `ps.weapon` itself through a switch.
-        set(PsField::Weapons0, self.ps.weapons_held as u32 as i32);
-        set(
-            PsField::Weapons1,
-            (self.ps.weapons_held >> 32) as u32 as i32,
-        );
+        for i in 0..4 {
+            let word = |bits: u128| (bits >> (32 * i)) as u32 as i32;
+            set(PsField::WEAPONS[i], word(self.ps.weapons_held));
+            set(PsField::WEAPON_RECHAMBER[i], word(self.ps.weapon_rechamber));
+        }
         let [lo, hi] = pmove::weapon::slot_words(&self.ps);
         set(PsField::Weaponslots0, lo);
         set(PsField::Weaponslots4, hi);
@@ -2864,14 +2867,6 @@ impl ClientSim {
         set(PsField::WeaponTime, self.ps.weapon_time_ms);
         set(PsField::WeaponDelay, self.ps.weapon_delay_ms);
         set(PsField::GrenadeTimeLeft, self.ps.grenade_time_left_ms);
-        set(
-            PsField::Weaponrechamber0,
-            self.ps.weapon_rechamber as u32 as i32,
-        );
-        set(
-            PsField::Weaponrechamber1,
-            (self.ps.weapon_rechamber >> 32) as u32 as i32,
-        );
         // The standing box whatever the stance: retail sends `maxs[2]` 70 while crouched
         // and prone too, and the mover derives its own box from the stance.
         let (mins, maxs) = (
@@ -2930,18 +2925,18 @@ impl ClientSim {
         self.ring.write_player(p, &mut w);
         // The ammo arrays are no netfields: they travel in the array blocks
         // (protocol-1.1.md, "How `ammo[]` and `ammoclip[]` are indexed").
-        for (i, (ammo, clip)) in self.ps.ammo.iter().zip(&self.ps.ammoclip).enumerate() {
-            w.set_ammo(i, *ammo);
-            w.set_clip(i, *clip);
-        }
+        w.arrays.ammo.copy_from_slice(&self.ps.ammo[..64]);
+        w.arrays.ammoclip.copy_from_slice(&self.ps.ammoclip[..64]);
         // `stats[0]`, `stats[2]` and the dead yaw in `stats[1]`
         // (docs/protocol-1.1.md, "Block 1").
         w.set_health(self.health);
         w.set_max_health(self.max_health);
         w.arrays.stats[1] = self.dead_yaw;
-        // `stats[3]` is six raw bits, 63 for nobody: vcod's CoD1 runs no
-        // `TeamplayInfoMessage` (protocol-1.1.md, "Block 1").
-        w.arrays.stats[3] = NO_TEAMMATE;
+        let (mate, health) = self
+            .identify
+            .map_or((NO_TEAMMATE, 0), |(n, h)| (n.into(), h));
+        w.arrays.stats[3] = mate;
+        w.arrays.stats[4] = health;
         w.arrays.stats[5] = i32::from(self.spawn_count);
         match &self.residue {
             Some(r) => r.under(w, p),
@@ -2971,6 +2966,7 @@ impl Residue {
         for &f in SPECTATOR_OWNED.iter().chain(flown) {
             w.set(p, f, own.get(p, f));
         }
+        w.arrays.stats[3..=4].copy_from_slice(&own.arrays.stats[3..=4]);
         let eflags = (w.get(p, PsField::EFlags) & !(EF_MOUNTED_STAND | EF_TELEPORT_BIT))
             | (own.get(p, PsField::EFlags) & EF_TELEPORT_BIT);
         w.set(p, PsField::EFlags, eflags);
@@ -3956,8 +3952,11 @@ mod tests {
         assert!(sim.on_ground());
         assert_eq!(sim.wire_pm_type(), 0);
         sim.link_to = Some(Link {
-            parent: vcod_gsc::EntId(200, 0),
-            offset: [0.0; 3],
+            to: crate::game::link::ClientLink {
+                parent: vcod_gsc::EntId(200, 0),
+                tag: None,
+                offset: [0.0; 3],
+            },
             velocity: [0.0; 3],
         });
         assert!(sim.on_ground(), "the link frame's cmds ran free");
@@ -4892,8 +4891,11 @@ mod tests {
             session: Some(crate::follow::SessionState::Dead),
             dead_eye: true,
             link_to: Some(Link {
-                parent: vcod_gsc::EntId(1, 2),
-                offset: [1.0; 3],
+                to: crate::game::link::ClientLink {
+                    parent: vcod_gsc::EntId(1, 2),
+                    tag: None,
+                    offset: [1.0; 3],
+                },
                 velocity: [2.0; 3],
             }),
             seat: Some(Seat {
@@ -4964,6 +4966,7 @@ mod tests {
             ping: true,
             voted: true,
             compass_friend: 39,
+            identify: Some((1, 2)),
             last_friend: 40,
             friend_ping: true,
             compass_candidate: true,
@@ -5082,6 +5085,7 @@ mod tests {
                 ping,
                 voted,
                 compass_friend,
+                identify,
                 last_friend,
                 friend_ping,
                 compass_candidate,
@@ -5209,6 +5213,7 @@ mod tests {
                 attacking,
                 talking,
                 compass_friend,
+                identify,
                 last_friend,
                 friend_ping,
                 last_cmd_angles,

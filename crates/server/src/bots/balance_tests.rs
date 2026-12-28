@@ -158,6 +158,11 @@ impl<S: Rig> Match<S> {
         l.pinned.insert(bot);
         for _ in 0..200 {
             self.step();
+            let screen = &self.sv.driver().bots[&bot].screen;
+            assert!(
+                screen.pressed.is_empty(),
+                "a stock menu took no stock answer"
+            );
             if self.playing(bot) {
                 assert_eq!(self.side(bot), side);
                 return bot;

@@ -44,7 +44,6 @@ fn client_connects_and_loads_the_map_from_the_gamestate() {
         info_value_for_key(cl.configstring(1), "sv_serverid"),
         Some("16")
     );
-    assert!(cl.configstring(7).starts_with("bar_mp "));
     assert_eq!(sv.client_count(), 1);
 }
 

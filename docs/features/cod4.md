@@ -42,6 +42,9 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   spawn with them on vcod-server or a 1.7 server (4.1).
 - Options and Controls set what vcod has a cvar or bind for; the rest
   draw greyed.
+- Text fields have 1.7's cursor and edit keys, list boxes its keys, scroll
+  bar and held arrows ([cod4-hud.md](../research/cod4-hud.md) 12.4.1,
+  12.6.1).
 - Esc on the connect screen, or `disconnect`, calls the join off. Leaving
   a game or a server's drop returns to the menu with the reason in
   `error_popmenu` (7).
@@ -69,7 +72,8 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   `http://` under `cl_wwwDownload`; a failed fetch falls back to UDP, and
   on CoD4x so does a fetched file off the server's checksum. A server on
   the internet cannot redirect to an address on your own network, and an
-  iwd made to unpack without end is refused. A server's
+  iwd made to unpack without end is refused. One join's limits are
+  [CoD1's](cod1.md). A server's
   `sv_wwwDlDisconnected` leaves it, fetches and joins again. A
   file still different on the next gamestate ends the join, as on 1.7.
   On a pure server the client reads only the iwds the server lists, and an
@@ -167,7 +171,7 @@ The weapon byte is the client's own pick
   restart sets them back ([cod4-world.md](../research/cod4-world.md) 13).
 - The airstrike's jets and the helicopter with turning rotors, rotor
   wash, damage-stage smoke and fire, and `playFxOnTag` effects on any
-  model's tags (11).
+  model's and player's tags (11, 16.4).
 - Mounted guns with barrels at the wire's gun angles and their fire anim.
   A gunner's eye sits at `tag_player`; other gunners sit on their guns.
 
@@ -405,11 +409,15 @@ and break on the jump, the crouch, the melee and frag keys, a busy weapon
 and a second press as in two retail sprint captures, with `sprint_begin`
 and `sprint_end` on retail's frames (11.1, 11.2). Bodies carry the legs and torso
 anims 1.7's anim script picks, the mantle's included, with view angles,
-lean and prone pitches.
+lean and prone pitches. A brush model a script moves carries, shoves and
+stops at players, takes dropped weapons, grenades and corpses along, and
+carries the players linked to it (21). No stock map moves one.
 The server and the prediction move by the movement dvars a script sets
 (`jump_height`, the sprint, the speeds, the fall heights), so Old School
 mode jumps 64 units and falls 256 unhurt (12); the console sets them only
-under `sv_cheats 1`, as on 1.7.
+under `sv_cheats 1`, as on 1.7. Its guns hang where the map has them, are
+swapped for with the use key and come back
+([cod4-combat.md](../research/cod4-combat.md) 6.1.1).
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
 player, the sight to the one before, melee to fly free (15); the
 `follownext` and `followprev` commands step too.
@@ -437,11 +445,15 @@ against a retail kill capture, entity numbers included:
   after the death (3.4.1.8.1, 3.4.1.8.2).
 - Destructible cars and barrels break under rounds and blasts (13).
 - The stock damage and killed callbacks, the obituary, the corpse (death
-  anim, set down on the ground, `startRagdoll` at retail's moment), the
+  anim, set down on the ground or a placed brush model such as a bomb
+  site's crate, `startRagdoll` at retail's moment), the
   dropped weapon (its ammo handed to a player holding the same gun or
   one on its ammo slot who touches it, falling or at rest, within 1.7's
   reach, with its `touch` and `trigger` notifies (6.2)), and
   the killcam with the world as it was.
+- A script's `spawn("weapon_...")` lays or hangs a gun with retail's
+  ammo draws, to be taken like a dropped one; an unknown class is
+  retail's script error (6.1.1).
 - Frag, smoke and flash grenades are pulled, cooked, thrown and bounce,
   off static models too. A replayed frag matches retail word for word,
   spin included: the server draws glibc `rand()` as 1.7's one stream
@@ -495,7 +507,7 @@ stale player in the scripts.
   `clientkick`, `kick` (bans for `sv_kickBanTime`; `kick all`),
   `onlykick`, `tempBanClient`, `tempBanUser`, `banUser`, `banClient`,
   `unbanUser` (`ban.txt`), `heartbeat`, `killserver`, the
-  dvar commands (`set`, `seta`, `setu`, `toggle`, `togglep`, `reset`,
+  dvar commands (`set`, `seta`, `sets`, `setu`, `toggle`, `togglep`, `reset`,
   `setfromdvar`, `dvar_bool`/`int`/`float`, `setdvartotime`),
   `writeconfig`, `vstr`, `exec` (a zone's rawfile, then iwds and files
   in 1.7's order), `cmdlist`, and the map commands. Each runs from
@@ -517,6 +529,8 @@ Most need `COD4_DIR` and pass vacuously without it.
 | `moves_ab` (`crates/cod4/tests`) | pmove against retail move captures ([cod4-pmove.md](../research/cod4-pmove.md)) |
 | `cod4_combat_ab`, `shot_aim_ab` | shots, damage and kills against a retail capture ([cod4-combat.md](../research/cod4-combat.md)) |
 | `cod4::wire_ab` | the server's walk replay and follow against retail |
+| `cod4_movers_ab` | a script mover under, beside and over a player (cod4-pmove.md 21) |
+| `cod4_items_ab` | weapons a script spawns beside and on a player (cod4-combat.md 6.1.1) |
 | `hardpoint_ab`, `planefx_ab`, `prematch_ab`, `oob_ab` | hardpoints, plane effects, the prematch HUD, connectionless replies |
 | census tests (`crates/cod4/tests`) | every stock map's materials, clip, cull, sun shadow, sounds, effects, HUD assets |
 | `cod4_live_*` | a vcod-server and client in process on a simulated clock |
@@ -566,7 +580,10 @@ Ranked by how much a player notices.
    ([cod4-voice.md](../research/cod4-voice.md) 4.1). The
    CD key menu saves a verified key in vcod's config directory, where 1.7
    writes the registry ([usage.md](../usage.md), "CD keys").
-6. **Server-side differences.** vcod-server never asks the authorize
+6. **List boxes.** A held scroll bar thumb moves from row to row, where
+   1.7's stays under the cursor. The last page has no empty row at its end,
+   as 1.7's has.
+7. **Server-side differences.** vcod-server never asks the authorize
    server, so it answers an off-LAN challenge at once where 1.7 waits on
    the authorize server (cod4-handshake.md 15); in its place one public
    address holds at most `vc_maxClientsPerIP` slots (4). No PunkBuster (a stock
@@ -574,26 +591,18 @@ Ranked by how much a player notices.
 
 - The moving texture of the single-player `scroll` sets (tank treads, a
   ship's wake) on a custom map: vcod lights them and the texture stands still.
-- Script functions a mod may call and vcod lacks: `allowads`, `allowjump`,
-  `allowsprint`, `ambientstop`, `createprintchannel`,
+- Script functions a mod may call and vcod lacks: `createprintchannel`,
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
-  `distance2d`, `enableaimassist`, `getangledelta`, `getbrushmodelcenter`,
-  `getclanid`, `getclanname`, `getfractionmaxammo`, `getfractionstartammo`,
-  `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
-  `getweaponslistprimaries`, `isvalidgametype`, `isweapondetonationtimed`,
-  `laseroff`, `laseron`, `mapexists`, `matchend`, `physicsjolt`,
-  `playrumblelooponentity`, `playrumblelooponposition`, `playsoundtoplayer`,
-  `quitlobby`, `quitparty`, `reset`, `resetspreadoverride`,
-  `searchforonlinegames`, `sendleaderboards`, `setbottomarc`,
-  `setchannelvolumes`, `setentertime`, `setleftarc`, `setreverb`,
-  `setrightarc`, `setspreadoverride`, `setstablemissile`, `settoparc`,
-  `setvehicleteam`, `setviewmodeldepthoffield`, `setvotenocount`,
-  `setvotestring`, `setvotetime`, `setvoteyescount`, `setwinningplayer`,
-  `setwinningteam`, `showallparts`, `showtoplayer`, `soundexists`,
-  `startparty`, `startprivatematch`, `stopallrumbles`, `stoplocalsound`,
-  `updateclientnames`, `usetriggerrequirelookat`, `vectorfromlinetopoint`,
-  `vectorlerp`, `vibrate`, `weaponisboltaction`, `weaponissemiauto`,
-  `weapontype`.
+  `enableaimassist`, `getangledelta`, `getbrushmodelcenter`, `getclanid`,
+  `getclanname`, `getfractionstartammo`, `getmovedelta`, `isvalidgametype`,
+  `isweapondetonationtimed`, `mapexists`, `matchend`,
+  `playrumblelooponentity`, `playrumblelooponposition`, `quitlobby`,
+  `quitparty`, `reset`, `resetspreadoverride`, `searchforonlinegames`,
+  `sendleaderboards`, `setchannelvolumes`, `setentertime`, `setleftarc`,
+  `setreverb`, `setrightarc`, `setspreadoverride`, `setvehicleteam`,
+  `setviewmodeldepthoffield`, `setvotenocount`, `setvotestring`,
+  `setvotetime`, `setvoteyescount`, `setwinningplayer`, `setwinningteam`,
+  `startparty`, `startprivatematch`, `stopallrumbles`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 
@@ -615,6 +624,8 @@ Pending human checks: pixel and by-ear comparisons with retail.
   new gametype. 1.7 restarts it in place, and only its `map_restart` loads
   the new one ([cod4-map-cycle.md](../research/cod4-map-cycle.md) 2).
 - The browser's Internet list comes from `master.cod.pm`.
+- The wheel scrolls a menu's list and leaves the selection. 1.7's moves
+  the selection.
 - `r_vc_depthprepass` (default 1): a depth-only pass first, which also
   writes the feathered effects' `floatZ`, so the frame needs no depth
   copy ([cod4-client-perf.md](../research/cod4-client-perf.md) 12, 35).

@@ -4,11 +4,13 @@
 //! (docs/research/cod2-d3dbsp-format.md, lumps 2 and 3;
 //! docs/research/cod2-materials.md 9.2).
 
-use std::collections::HashMap;
+use vcod_common::bsp::EntityBlock;
 use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_common::mapworld::{LightGrid, LightGridEntry};
+
+use crate::collision::ClipMap;
 
 /// The grid's corner (0, 0, 0) sits at -131072 on every axis (Mac 0x326240).
 const GRID_ORIGIN: f32 = 131072.0;
@@ -18,7 +20,7 @@ const FULL_WEIGHT: f32 = 0.98;
 /// query point (Mac 0x3262f0).
 const TRACE_PULL: f32 = 0.01;
 /// The sight trace's mask: solid and clipshot.
-pub const SIGHT_MASK: u32 = 0x2001;
+const SIGHT_MASK: u32 = 0x2001;
 
 /// The probe basis' frame (`lightgridLookupMatrix`, Mac 0x32b7e0): world `v` turns to `v.x *
 /// LOOKUP[0] + v.y * LOOKUP[1] + v.z * LOOKUP[2]`, world up on the cube's (1, 1, 1) corner.
@@ -131,6 +133,12 @@ fn add_colour(out: &mut GridSample, grid: &LightGrid, e: &LightGridEntry, w: f32
             *o += f32::from(b) * k;
         }
     }
+}
+
+/// Whether the world cuts the sight line from `p` to a corner: `CM_BoxSightTrace` (Mac 0x6551e),
+/// which passes a corner on a wall's face.
+pub fn blocked(clip: &ClipMap, p: Vec3, corner: Vec3) -> bool {
+    !clip.sees(p, corner, SIGHT_MASK)
 }
 
 /// `RB_GetLightingAtPoint`: a corner is skipped when it is missing, or when its occlusion bit is
@@ -388,13 +396,8 @@ pub struct StaticModelKeys {
 }
 
 impl StaticModelKeys {
-    pub fn of(block: &HashMap<String, String>) -> Self {
-        let get = |key: &str| {
-            block
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(key))
-                .map(|(_, v)| v.trim())
-        };
+    pub fn of(block: &EntityBlock) -> Self {
+        let get = |key: &str| block.get(key).map(str::trim);
         let ground = get("gndLt").and_then(|v| {
             let b = |i: usize| u8::from_str_radix(v.get(i..i + 2)?, 16).ok();
             Some([b(0)?, b(2)?, b(4)?, b(6)?].map(|x| f32::from(x) / 255.0))
@@ -600,14 +603,13 @@ mod tests {
 
     #[test]
     fn static_model_keys_and_ground() {
-        let block: HashMap<String, String> = [
-            ("gndlt", "ff800040"),
-            ("directLightScale", "0.5"),
-            ("INDIRECTLIGHTSCALE", "2"),
-        ]
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
+        let block = EntityBlock {
+            pairs: vec![
+                ("gndlt", "ff800040"),
+                ("directLightScale", "0.5"),
+                ("INDIRECTLIGHTSCALE", "2"),
+            ],
+        };
         let keys = StaticModelKeys::of(&block);
         assert_eq!(keys.ground, Some([1.0, 128.0 / 255.0, 0.0, 64.0 / 255.0]));
         assert_eq!((keys.direct, keys.indirect), (0.5, 2.0));

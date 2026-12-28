@@ -184,12 +184,12 @@ impl Pilot for crate::cod4_client::Cod4Client {
     }
 
     fn open_menu(&mut self) -> bool {
-        self.menu_key(winit::keyboard::KeyCode::Escape);
+        self.menu_key(winit::keyboard::KeyCode::Escape, None);
         self.session.menus.open().is_some()
     }
 
     fn close_menu(&mut self) {
-        self.menu_key(winit::keyboard::KeyCode::Escape);
+        self.menu_key(winit::keyboard::KeyCode::Escape, None);
     }
 }
 
@@ -205,6 +205,7 @@ fn crash_war(
     hostname: &str,
     cheats: bool,
     bots: usize,
+    scripts: Option<std::path::PathBuf>,
 ) -> vcod_server::cod4::Cod4Server {
     use vcod_server::cod4::{Cod4Config, Cod4Server};
     let mut sv = Cod4Server::new(
@@ -222,6 +223,9 @@ fn crash_war(
     }
     sv.set_cvar("scr_game_matchstarttime", "1");
     sv.set_cvar("scr_game_playerwaittime", "1");
+    if let Some(dir) = scripts {
+        sv.set_script_overrides(dir);
+    }
     sv.load(Some(install)).unwrap();
     if bots > 0 {
         sv.add_peaceful_bots(bots);
@@ -248,7 +252,7 @@ fn cod4_live_first_impact_marks_build_nothing_in_play() {
     let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
         return;
     };
-    let mut sv = crash_war(&install, "marks", false, 0);
+    let mut sv = crash_war(&install, "marks", false, 0, None);
     let Some(seen) = run_held(&mut sv, move |addr| first_marks(&root, addr), drain) else {
         return;
     };
@@ -365,7 +369,7 @@ fn cod4_live_join_builds_its_models_with_the_load() {
     let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
         return;
     };
-    let mut sv = crash_war(&install, "prewarm", false, 2);
+    let mut sv = crash_war(&install, "prewarm", false, 2, None);
     let Some(seen) = run_held(&mut sv, move |addr| join_models(&root, addr), drain) else {
         return;
     };
@@ -470,7 +474,7 @@ fn cod4_live_shot_car_uploads_nothing_in_play() {
     let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
         return;
     };
-    let mut sv = crash_war(&install, "carparts", true, 0);
+    let mut sv = crash_war(&install, "carparts", true, 0, None);
     let Some(seen) = run_held(&mut sv, move |addr| shoot_car(&root, addr), drain) else {
         return;
     };
@@ -675,4 +679,98 @@ fn car_spot(c: &mut crate::cod4_client::Cod4Client) -> Option<(u32, Vec3, Vec3)>
             (t.fraction == 1.0).then_some((n, eye, aim))
         })
     })
+}
+
+/// Under `gsc/player_fx`: another's drawn head, ours in third person, and over our feet in first
+/// (cod4-client-view.md 16.4). Needs an adapter.
+#[test]
+fn cod4_live_an_effect_rides_a_players_tag() {
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let root = install.root().to_path_buf();
+    let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
+        return;
+    };
+    let gsc = vcod_common::manifest_path!("/../cod4/tests/fixtures/gsc/player_fx");
+    let mut sv = crash_war(&install, "player fx", true, 1, Some(gsc.into()));
+    let Some(seen) = run_held(&mut sv, move |addr| ridden_heads(&root, addr), drain) else {
+        return;
+    };
+    // In first person the head is 60 over our feet, not a drawn one's.
+    let cases = [
+        ("another player", 1.0),
+        ("us in first person", 15.0),
+        ("us in third person", 1.0),
+    ];
+    for ((who, near), off) in cases.into_iter().zip(seen) {
+        let off = off.unwrap_or_else(|| panic!("no effect rode {who}"));
+        assert!(off < near, "the effect on {who} is {off} off the head");
+    }
+}
+
+/// How far the ridden tag stood at most from the head of another player, and from ours in first and
+/// in third person; `None` for one nothing rode. `None` without an adapter.
+#[cfg(test)]
+fn ridden_heads(root: &Path, addr: SocketAddr) -> Option<[Option<f32>; 3]> {
+    use crate::session::ClientFrame;
+    let Rig {
+        mut c,
+        fs,
+        renderer,
+        mut shell,
+        localized,
+        ui,
+        mut audio,
+        mut fx,
+    } = rig(root, "mp_crash", addr).unwrap();
+    let Some((mut r, _)) = renderer else {
+        c.session.disconnect();
+        return None;
+    };
+    let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
+    let start = clk_now();
+    let (mut last, mut menu_since, mut spawned) = (start, None, None);
+    let mut seen = [None; 3];
+    while clk_since(start) < Duration::from_secs(60)
+        && spawned.is_none_or(|t: Instant| clk_since(t) < Duration::from_secs(8))
+    {
+        let now = clk_now();
+        let dt = now.duration_since(last).as_secs_f32();
+        last = now;
+        if c.session.spawn().is_none() && c.session.menus.open().is_some() {
+            answer_menu(&mut c, &mut menu_since);
+        }
+        if c.session.spawn().is_some() {
+            spawned = spawned.or(Some(now));
+        }
+        // Four seconds in first person, then in third.
+        let third = spawned.is_some_and(|t| clk_since(t) > Duration::from_secs(4));
+        shell.set_for_run("cg_thirdPerson", if third { "1" } else { "0" });
+        let time = clk_since(start).as_secs_f64();
+        let mut cx = ClientFrame {
+            fs: &fs,
+            home: &vcod_common::testing::home_of(&fs),
+            shell: &shell,
+            localized: &localized,
+            audio: &mut audio,
+            fx: &mut fx,
+            ui: &ui,
+            r: &mut r,
+            console_open: false,
+            time,
+            dt,
+        };
+        c.pump(&mut cx, &mut cam);
+        fx.step(dt, time, None);
+        for (b, at) in fx.ridden() {
+            let own = c.session.own_client() == Some(b.entity);
+            let k = usize::from(own) + usize::from(own && third);
+            let off = c.head_of(b.entity).unwrap().distance(at.unwrap());
+            seen[k] = Some(seen[k].map_or(off, |o: f32| o.max(off)));
+        }
+        clk_sleep(Duration::from_millis(16));
+    }
+    c.session.disconnect();
+    Some(seen)
 }

@@ -10,7 +10,7 @@ impl ScriptRuntime {
         &mut self,
         step: &crate::game::mover::Step,
         riders: &mut [crate::push::Rider],
-        world: &vcod_common::collision::CollisionWorld,
+        world: &dyn crate::push::PushWorld,
     ) {
         let host = &mut self.host;
         let crushed = self
@@ -127,12 +127,16 @@ impl ScriptRuntime {
         Some((origin, angles))
     }
 
-    /// Where `G_SetFixedLink` puts a client linked at `offset` in `parent`'s frame, `None` once the
-    /// parent is freed (object model doc 23.2; CoD2's 0x811e1e2).
-    pub fn linked_spot(&mut self, parent: EntId, offset: [f32; 3]) -> Option<glam::Vec3> {
-        let (p, angles) = self.link_anchor(parent)?;
-        let [f, l, u] = vcod_common::x87::angles_to_axis(angles.into());
-        let [x, y, z] = offset;
-        Some(glam::Vec3::from(p) + f * x + l * y + u * z)
+    /// Where `G_SetFixedLink` puts a linked client, `None` once the parent is freed or its model has
+    /// lost the tag (object model doc 23.2; CoD2's 0x811e1e2).
+    pub fn linked_spot(&mut self, link: &crate::game::link::ClientLink) -> Option<glam::Vec3> {
+        use crate::game::link::{Frame, tag_frame};
+        let (origin, angles) = self.link_anchor(link.parent)?;
+        let base = Frame::from_pose(origin, angles);
+        let (host, tag) = (&mut self.host, link.tag.as_deref());
+        let on = (self.vm).with_cx(|cx| tag_frame(host, cx, link.parent, base, tag, true));
+        let Frame { axis, origin } = on.ok()?;
+        let [x, y, z] = link.offset;
+        Some(origin + axis[0] * x + axis[1] * y + axis[2] * z)
     }
 }

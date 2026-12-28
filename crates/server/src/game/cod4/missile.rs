@@ -498,7 +498,9 @@ impl Cod4Level {
         let self_stepped = accelerates || curve.is_some() || guided;
         // Only a client's rocket hides at launch: a helicopter's shows at once.
         let hidden = shot.owner.client().map_or(0, |_| no_draw_ms(speed));
-        let steady = if d.destabilization_rate_time == 0.0 {
+        let stable = (shot.owner.client())
+            .is_some_and(|slot| self.rt.host.cod4().clients[slot].stable_missile);
+        let steady = if d.destabilization_rate_time == 0.0 || stable {
             FL_STEADY
         } else {
             0
@@ -1778,11 +1780,8 @@ pub(crate) fn grenade_link(
 ) -> Option<crate::area::Link> {
     let c4 = host.as_cod4()?;
     let m = c4.missiles.iter().find(|m| m.id == id && !m.rocket)?;
-    let (contents, half) = if m.pickup {
-        (0x20_2100, 1.0)
-    } else {
-        (0x2100, 1.5)
-    };
+    let contents = if m.pickup { 0x20_2100 } else { 0x2100 };
+    let half = grenade_half(m);
     let model = c4
         .table
         .defs
@@ -1791,6 +1790,11 @@ pub(crate) fn grenade_link(
         .unwrap_or_default();
     let r = super::dobj_radius(host, cx, id, model);
     Some(crate::area::Link::boxed(origin, [-half; 3], [half; 3], contents).filed_about(origin, r))
+}
+
+/// Half a grenade's box.
+pub(super) fn grenade_half(m: &Missile4) -> f32 {
+    if m.pickup { 1.0 } else { 1.5 }
 }
 
 const FRAME_S: f64 = 0.05f32 as f64;

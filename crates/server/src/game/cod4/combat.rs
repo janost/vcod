@@ -153,8 +153,10 @@ pub struct Item4 {
     pub origin: Vec3,
     /// `apos.trBase`, `r.currentAngles`.
     pub angles: Vec3,
-    /// `groundEntityNum`: 0 from `G_Spawn` until the rest.
+    /// `groundEntityNum`: 0 from `G_Spawn` on a dropped or hanging one, until the rest.
     pub ground: u32,
+    /// `spawnflags` 1: never falls (0x8090927).
+    pub hangs: bool,
     /// `itemWeaponSetAmmo`'s clip and stock: what a taker gets.
     pub clip: i32,
     pub stock: i32,
@@ -173,6 +175,13 @@ pub struct AltAmmo {
 }
 
 impl Item4 {
+    /// `G_SetOrigin` (0x80ca218): still, at `at`.
+    pub fn stand(&mut self, at: Vec3) {
+        self.tr_type = super::missile::TR_STATIONARY;
+        (self.start_ms, self.duration_ms) = (0, 0);
+        (self.base, self.origin, self.delta) = (at, at, Vec3::ZERO);
+    }
+
     pub fn resting(&self) -> bool {
         self.tr_type == super::missile::TR_STATIONARY
     }
@@ -1416,6 +1425,7 @@ impl Cod4Level {
             torso_pitch: ps.torso_pitch,
             waist_pitch: ps.waist_pitch,
             client_num: slot as i32,
+            corpse: false,
         })
     }
 
@@ -1788,7 +1798,7 @@ impl Cod4Level {
     }
 
     /// The weapons `dropItem` launched, each through `G_RunItem` (`game::cod4::item`). A client's
-    /// entity counts as moving ground.
+    /// entity counts as moving ground, as a linked entity and a mover under way do.
     pub(super) fn run_items(&mut self) {
         let now = self.level_time();
         let clip = self.clip.clone();
@@ -1796,7 +1806,7 @@ impl Cod4Level {
         let brushes = self.brushes.clone();
         let host = &mut self.rt.host;
         let mut items = std::mem::take(&mut host.cod4_mut().items);
-        items.retain(|i| host.ents.get(i.id).is_some());
+        items.retain(|i| host.ents.get(i.id).is_some_and(|e| !e.unlinked));
         let mut freed = Vec::new();
         for it in items.iter_mut() {
             let Some(c) = clip.as_deref() else { continue };
@@ -1805,7 +1815,13 @@ impl Cod4Level {
                 bodies: &[],
                 brushes: &brushes,
             };
-            let moves = |n: u32| in_use.get(n as usize).copied().unwrap_or(false);
+            let moves = |n: u32| {
+                in_use.get(n as usize).copied().unwrap_or(false)
+                    || host.ents.handle(n).is_some_and(|id| {
+                        let mover = host.movers.wire(id, now);
+                        host.links.contains(id) || mover.is_some_and(|(pos, _)| pos.tr_type != 0)
+                    })
+            };
             let contents = |p: Vec3| c.point_contents(p);
             if let super::item::Step::Freed = super::item::run(it, now, &world, moves, contents) {
                 freed.push(it.id);
@@ -1815,6 +1831,26 @@ impl Cod4Level {
             }
         }
         items.retain(|i| !freed.contains(&i.id));
+        let placing = std::mem::take(&mut host.cod4_mut().placing);
+        for (at, mut it) in placing {
+            let deleted = host.ents.get(it.id).is_none_or(|e| e.unlinked);
+            let Some(clip) = clip.as_deref().filter(|_| !deleted) else {
+                continue;
+            };
+            if now < at {
+                host.cod4_mut().placing.push((at, it));
+                continue;
+            }
+            let world = super::clip::Cod4Clip {
+                clip,
+                bodies: &[],
+                brushes: &brushes,
+            };
+            match super::item::finish_spawning(&mut it, &world) {
+                super::item::Step::Kept => items.push(it),
+                super::item::Step::Freed => freed.push(it.id),
+            }
+        }
         host.cod4_mut().items = items;
         for id in freed {
             host.free_entity(id);
@@ -1857,6 +1893,9 @@ impl Cod4Level {
             let Some(def) = self.combat.defs.get(it.weapon as usize) else {
                 continue;
             };
+            if !super::use_key::fits_secondary(def.offhand_class, ps.offhand_secondary) {
+                continue;
+            }
             // The weapon held, else one held on its ammo slot (0x8060dd4,
             // def+0x328).
             let held = ps.has_weapon(it.weapon);
@@ -1889,6 +1928,7 @@ impl Cod4Level {
             ps.add_event(EV_ITEM_PICKUP, it.weapon);
             let l = &mut self.rt.host.cod4_mut().clients[slot].loadout;
             l.ammo[def.ammo_index] = ps.ammo[def.ammo_index];
+            l.ammoclip[def.clip_index] = ps.ammoclip[def.clip_index];
             if let Some(a) = alt_def {
                 l.ammo[a.ammo_index] = ps.ammo[a.ammo_index];
             }
@@ -1917,7 +1957,7 @@ impl Cod4Level {
         }
         // Out of the world now, freed once the frame's notifies reached it.
         c4.items.retain(|i| !taken.contains(&i.id));
-        c4.free_next.extend(taken);
+        c4.taken.extend(taken);
     }
 
     /// Each live item as 1.7 sends it: `index` is its weapon plus 128 times its camo (0x80916e3),
@@ -1962,10 +2002,9 @@ impl Cod4Level {
             .temp_entities()
             .map(|(n, te)| {
                 // The shared `earthquake` raises CoD1's number; 1.7's is 61.
-                let event = if te.quake.is_some() {
-                    61
-                } else {
-                    te.event as u32
+                let event = match te.event {
+                    vcod_common::net::event_ids::EV_EARTHQUAKE => 61,
+                    e => e as u32,
                 };
                 let etype = 17 + event;
                 let mut e = EntityState::default();
@@ -1990,17 +2029,12 @@ impl Cod4Level {
                     set("lerp.u.anonymous.data[1]", q.radius.to_bits());
                     set("lerp.u.anonymous.data[2]", q.duration_ms as u32);
                 }
-                // `physicsExplosion*`'s inner radius and magnitude, `physicsJitter`'s inner radius
-                // and pushes (event 60), else `playFx`'s angles.
-                if (event == 57 || event == 58)
-                    && let Some([inner, magnitude, _]) = te.origin2
-                {
-                    set("lerp.u.anonymous.data[0]", inner.to_bits());
-                    set("lerp.u.anonymous.data[1]", magnitude.to_bits());
-                } else if event == 60
-                    && let Some(words) = te.origin2
-                {
-                    for (k, v) in words.iter().enumerate() {
+                // `lerp.u`'s words of the physics events (cod4-world.md 13.3), else `playFx`'s
+                // angles.
+                if (57..=60).contains(&event) {
+                    let inner = te.quake.filter(|_| event == 59).map(|q| q.radius);
+                    let words = inner.into_iter().chain(te.origin2.into_iter().flatten());
+                    for (k, v) in words.enumerate() {
                         set(&format!("lerp.u.anonymous.data[{k}]"), v.to_bits());
                     }
                 } else {
@@ -2016,16 +2050,6 @@ impl Cod4Level {
                 }
                 (e, te.scope)
             })
-            .collect()
-    }
-
-    /// Who may see each temp entity: the numbers `viewer`'s snapshot leaves
-    /// out.
-    pub fn hidden_from(&self, viewer: usize) -> Vec<u32> {
-        self.rt
-            .temp_entities()
-            .filter(|(_, te)| !te.scope.admits(viewer))
-            .map(|(n, _)| n)
             .collect()
     }
 

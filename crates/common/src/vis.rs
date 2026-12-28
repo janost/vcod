@@ -2665,7 +2665,7 @@ mod tests {
         let mut spawns = 0;
         let mut tighter = 0;
         for e in crate::bsp::entity_blocks(&bsp.entities) {
-            let Some(origin) = e.get("origin").and_then(|s| crate::bsp::parse_vec3(s)) else {
+            let Some(origin) = e.get("origin").and_then(crate::bsp::parse_vec3) else {
                 continue;
             };
             if !e.get("classname").is_some_and(|c| c.starts_with("mp_")) {

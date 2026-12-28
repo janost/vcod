@@ -7,13 +7,14 @@ use super::args::{double, noop, string, vector};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use vcod_gsc::{Cx, ErrorKind, Host, Value};
+use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
 use super::cvar;
 use super::{Builtin, Recv, Ret};
+use crate::game::cod4::combat::{AltAmmo, ITEM_NO_OWNER, Item4};
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
-use vcod_common::net::protocol::CsRange;
+use vcod_common::net::protocol::{CsRange, ENTITYNUM_NONE};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("getdvar", cvar::get_cvar),
@@ -60,6 +61,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("precacheitem", precache_item),
     ("hidepart", hide_part),
     ("showpart", show_part),
+    ("showallparts", show_all_parts),
     ("setcandamage", super::uo::set_take_damage),
     ("setmapcenter", set_map_center),
     ("getnorthyaw", get_north_yaw),
@@ -96,37 +98,37 @@ fn get_guid(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret
     Ok(Value::String(cx.intern_exact(&guid)))
 }
 
-fn abs(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn abs(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
-        double(a.first(), "abs takes a number")?.abs() as f32
+        double(cx, a.first(), "abs takes a number")?.abs() as f32,
     ))
 }
 
-fn min(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn min(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (x, y) = (
-        double(a.first(), "min takes numbers")?,
-        double(a.get(1), "min takes numbers")?,
+        double(cx, a.first(), "min takes numbers")?,
+        double(cx, a.get(1), "min takes numbers")?,
     );
     Ok(Value::Float(x.min(y) as f32))
 }
 
-fn max(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn max(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (x, y) = (
-        double(a.first(), "max takes numbers")?,
-        double(a.get(1), "max takes numbers")?,
+        double(cx, a.first(), "max takes numbers")?,
+        double(cx, a.get(1), "max takes numbers")?,
     );
     Ok(Value::Float(x.max(y) as f32))
 }
 
-fn floor(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn floor(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
-        double(a.first(), "floor takes a number")?.floor() as f32,
+        double(cx, a.first(), "floor takes a number")?.floor() as f32,
     ))
 }
 
-fn ceil(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn ceil(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
-        double(a.first(), "ceil takes a number")?.ceil() as f32,
+        double(cx, a.first(), "ceil takes a number")?.ceil() as f32,
     ))
 }
 
@@ -146,8 +148,8 @@ fn random_int(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
 }
 
 /// `randomFloat(f)`: `[0, f)` off `GameHost::rng`, as `random_int`.
-fn random_float(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let f = double(a.first(), "randomFloat takes a number")?;
+fn random_float(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let f = double(cx, a.first(), "randomFloat takes a number")?;
     Ok(Value::Float(host.rand_unit() * f as f32))
 }
 
@@ -159,9 +161,9 @@ fn random_int_range(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Re
     Ok(Value::Int(*lo + (host.rand_unit() * span as f32) as i32))
 }
 
-fn random_float_range(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let lo = double(a.first(), "randomFloatRange takes numbers")?;
-    let hi = double(a.get(1), "randomFloatRange takes numbers")?;
+fn random_float_range(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let lo = double(cx, a.first(), "randomFloatRange takes numbers")?;
+    let hi = double(cx, a.get(1), "randomFloatRange takes numbers")?;
     Ok(Value::Float(
         (lo + (hi - lo) * f64::from(host.rand_unit())) as f32,
     ))
@@ -326,7 +328,7 @@ fn vision_set(
     };
     let secs = match a.get(1) {
         None => 1.0,
-        v => double(v, usage)?,
+        v => double(cx, v, usage)?,
     };
     let text = format!("\"{}\" {}", cx.resolve(name), (secs * 1000.0) as i32);
     host.configstrings.set(slot, &text);
@@ -364,7 +366,7 @@ fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     }
     let v: Vec<f32> = a
         .iter()
-        .map(|x| double(Some(x), USAGE).map(|f| f as f32))
+        .map(|x| double(cx, Some(x), USAGE).map(|f| f as f32))
         .collect::<Result<_, _>>()?;
     if v[0] < 0.0 {
         return Err(ErrorKind::BadType(
@@ -490,42 +492,109 @@ fn registered_bits(count: usize) -> String {
         .collect()
 }
 
-/// A map's `weapon_<name>` pickup: the spawn pass registers the weapon in
-/// lump order, ahead of the scripts' precaches (mp_crash's eight pickups
-/// open the capture's weapon list).
-pub fn register_weapon_pickup(host: &mut GameHost, name: &str) -> Result<(), ErrorKind> {
-    if host.cod4().weapon_files.contains_key(name) {
-        let index = register_weapon(host, name)?;
-        pickup_ammo_draws(host, index);
+/// A map's `weapon_<name>`: the spawn pass registers the weapon in lump order, ahead of the
+/// scripts' precaches (mp_crash's eight pickups open the capture's weapon list), and
+/// `FinishSpawningItem` places the item 100 ms on (0x809089e).
+pub fn place_weapon(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    id: EntId,
+    name: &str,
+    spawnflags: i32,
+) -> Result<(), ErrorKind> {
+    if let Some(index) = weapon_index(host, name)?.filter(|&i| i > 0) {
+        let it = spawn_item(host, cx, id, index, spawnflags & 1 != 0);
+        let at = host.level_time_ms + 100;
+        host.cod4_mut().placing.push((at, it));
     }
     Ok(())
 }
 
-/// `G_SpawnItem`'s ammo for a weapon pickup (0x8090072; cod4-combat.md 10.9). The stock scripts
-/// delete the maps' pickups before the baselines, so only the `rand` draws are kept.
-fn pickup_ammo_draws(host: &mut GameHost, index: usize) {
-    let draws = |d: &crate::game::cod4::weapons::WeaponDef4| {
-        let (lo, hi) = (
-            d.drop_ammo_min.min(d.drop_ammo_max),
-            d.drop_ammo_min.max(d.drop_ammo_max),
-        );
-        (hi >= 0).then_some((lo, hi - lo + 1, d.clip_size))
-    };
-    let table = &host.cod4().table;
-    let Some(d) = table.get(index) else {
-        return;
-    };
-    let alt = table
-        .get(d.alt)
-        .filter(|a| d.alt > 0 && a.shared_ammo_cap.is_none());
-    let runs = [draws(d), alt.and_then(draws)];
-    let c4 = host.cod4_mut();
-    for (lo, span, clip) in runs.into_iter().flatten() {
-        let stock = lo + c4.rand() % span;
-        if stock > 0 && clip != 1 {
-            c4.rand();
-        }
+/// The script's weapon `index` on its entity `id`: under `spawnflags` 1 it hangs with its ground
+/// at 0, else it falls on its side (0x8090835; cod4-combat.md 6.1.1).
+pub fn spawn_weapon(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, hangs: bool) {
+    let mut it = spawn_item(host, cx, id, index, hangs);
+    if !hangs {
+        it.ground = ENTITYNUM_NONE;
+        it.angles.z += 90.0;
     }
+    host.cod4_mut().items.push(it);
+}
+
+/// `G_SpawnItem` (0x8090750) on entity `id`, short of its place.
+fn spawn_item(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, hangs: bool) -> Item4 {
+    let (own, alt) = pickup_ammo(host, index);
+    let [origin, angles] = ["origin", "angles"].map(|f| host.vec_field(cx, id, f));
+    let c4 = host.cod4();
+    let model = c4.weapons.get(index - 1).and_then(|n| {
+        let file = c4.weapon_files.get(n)?;
+        file.world_models.first()?.clone()
+    });
+    if let Some(m) = model {
+        let (field, m) = (cx.intern_folded("model"), cx.intern_exact(&m));
+        let _ = host.write_field(cx, id, field, Value::String(m));
+    }
+    Item4 {
+        id,
+        weapon: index as u32,
+        model: 0,
+        owner: ITEM_NO_OWNER,
+        clear_owner_at: 0,
+        tr_type: crate::game::cod4::missile::TR_STATIONARY,
+        start_ms: 0,
+        duration_ms: 0,
+        base: origin,
+        delta: glam::Vec3::ZERO,
+        origin,
+        angles,
+        ground: 0,
+        hangs,
+        clip: own.clip,
+        stock: own.stock,
+        alt,
+    }
+}
+
+/// `G_SpawnItem`'s ammo for a weapon pickup, its own and its alt mode's (0x8090072; cod4-combat.md
+/// 10.9). An alt with a shared ammo cap stays off the item.
+fn pickup_ammo(host: &mut GameHost, index: usize) -> (AltAmmo, AltAmmo) {
+    let table = &host.cod4().table;
+    let range = |w: usize| {
+        let d = table.get(w)?;
+        let (a, b) = (d.drop_ammo_min, d.drop_ammo_max);
+        Some((w as u32, a.min(b), a.max(b), d.clip_size))
+    };
+    let own_cap = |w: &usize| table.get(*w).is_some_and(|a| a.shared_ammo_cap.is_none());
+    let alt = (table.get(index).map(|d| d.alt)).filter(|w| *w > 0 && own_cap(w));
+    let runs = [range(index), alt.and_then(range)];
+    let c4 = host.cod4_mut();
+    let [own, alt] = runs.map(|r| {
+        let Some((weapon, lo, hi, clip_size)) = r else {
+            return AltAmmo::default();
+        };
+        let none = AltAmmo {
+            weapon,
+            ..Default::default()
+        };
+        if hi < 0 {
+            return none;
+        }
+        let all = lo + c4.rand() % (hi - lo + 1);
+        if all <= 0 {
+            return none;
+        }
+        let clip = match clip_size {
+            1 => 1,
+            n => c4.rand() % (n + 1),
+        };
+        let clip = clip.min(all);
+        AltAmmo {
+            weapon,
+            clip,
+            stock: all - clip,
+        }
+    });
+    (own, alt)
 }
 
 /// `G_GetWeaponIndexForName` (0x80a2182): during the level's load it registers a weapon the zones
@@ -601,6 +670,16 @@ fn show_part(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     part(host, cx, recv, a, false)
 }
 
+/// `self showAllParts()` (0x80c331c).
+fn show_all_parts(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let id = super::entity::entity_receiver(recv)?;
+    if crate::game::link::model_of(host, cx, id).is_empty() {
+        return Err(ErrorKind::Custom("entity has no model".into()));
+    }
+    host.cod4_mut().part_bits.remove(&id.0);
+    Ok(Value::Undefined)
+}
+
 /// `makeDvarServerInfo(name[, default])`: the default is optional on 1.7
 /// (`_globallogic.gsc` calls it with the name alone).
 fn make_dvar_server_info(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
@@ -645,7 +724,11 @@ fn set_mini_map(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     .to_string();
     let mut v = [0.0f32; 4];
     for (i, x) in v.iter_mut().enumerate() {
-        *x = double(a.get(i + 1), "setMiniMap takes a material and four numbers")? as f32;
+        *x = double(
+            cx,
+            a.get(i + 1),
+            "setMiniMap takes a material and four numbers",
+        )? as f32;
     }
     host.configstrings.set(
         crate::game::cod4::CS_MINIMAP,

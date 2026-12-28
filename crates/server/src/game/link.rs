@@ -139,6 +139,18 @@ pub struct Link {
     pub parent: EntId,
     pub tag: Option<String>,
     pub rel: Frame,
+    /// `rel` is still in the parent's own frame: a CoD2 player's body is posed by the level, which
+    /// moves it into the tag's ([`Links::pose`]).
+    pub unposed: bool,
+}
+
+/// A client's link: `G_RunClient` puts him at `offset` in the frame of the parent or of its tag,
+/// and leaves his angles alone (`G_SetFixedLink` 2; object model doc 23.2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientLink {
+    pub parent: EntId,
+    pub tag: Option<String>,
+    pub offset: [f32; 3],
 }
 
 /// Every linked entity that is not a client, by child, and the entities
@@ -182,6 +194,23 @@ impl Links {
 
     pub fn enable(&mut self, id: EntId) {
         self.enabled.insert(id);
+    }
+
+    /// Every link to a tag: the parent and the tag.
+    pub fn tagged(&self) -> impl Iterator<Item = (EntId, &str)> {
+        (self.rows.values()).filter_map(|l| Some((l.parent, l.tag.as_deref()?)))
+    }
+
+    /// `parent`'s `tag` stands at `at` in the parent's own frame: the links made on it since the
+    /// last pose take their place on it.
+    pub fn pose(&mut self, parent: EntId, tag: &str, at: (Vec3, Quat)) {
+        let at = Frame::from_quat(at.0, at.1);
+        for l in self.rows.values_mut() {
+            if l.unposed && l.parent == parent && l.tag.as_deref() == Some(tag) {
+                l.rel = l.rel.relative_to(&at);
+                l.unposed = false;
+            }
+        }
     }
 
     /// The children linked to `parent` with a tag, and their tags.
@@ -464,7 +493,7 @@ impl LinkError {
 }
 
 /// The frame `parent` (or its `tag`) has, given the entity's own `base`.
-fn tag_frame(
+pub(crate) fn tag_frame(
     host: &mut GameHost,
     cx: &mut Cx,
     parent: EntId,
@@ -475,7 +504,8 @@ fn tag_frame(
     let Some(tag) = tag else {
         return Ok(base);
     };
-    if let Some(slot) = client_slot(host, parent) {
+    let client = client_slot(host, parent);
+    if let Some(slot) = client.filter(|_| cod1(host)) {
         // The four-argument form only looks the bone up (0x6631b); posing it
         // would fix the frame's skeleton early.
         let stored = pose && stored_arith(host);
@@ -488,10 +518,7 @@ fn tag_frame(
                 origin: base.origin,
             };
             Some(Frame { axis, origin: o }.within_stored(&base))
-        } else if pose
-            && cod1(host)
-            && let Some((o, axis)) = client_bone_built(host, slot, tag, false)
-        {
+        } else if pose && let Some((o, axis)) = client_bone_built(host, slot, tag, false) {
             // 1.1d's sampler lerps each clip's keys unnormalized into the
             // sum (cod11-movers.md 15.8.1), which a two-clip blend shows.
             Some(Frame { axis, origin: o }.within(&base))
@@ -513,7 +540,12 @@ fn tag_frame(
         tag: tag.to_string(),
         model: model.clone(),
     };
-    if !matches!(host.ext, crate::game::host::HostExt::Cod1) {
+    if !cod1(host) {
+        if let Some(slot) = client.filter(|_| pose)
+            && let Some(f) = body_tag(host, parent, slot, tag, &base)
+        {
+            return Ok(f);
+        }
         let (o, r) = model_bone(host, cx, &model, parent, tag).ok_or_else(no_tag)?;
         return Ok(Frame::from_quat(o, r).within(&base));
     }
@@ -529,6 +561,23 @@ fn tag_frame(
         origin: base.origin,
     };
     Ok(Frame { axis, origin: o }.within_stored(&base))
+}
+
+/// `tag` of a CoD2 or CoD4 player as the last frame posed his body: retail multiplies the DObj's
+/// bone by the entity's axis (CoD2 `G_CalcTagParentAxis` 0x811dfca).
+fn body_tag(
+    host: &mut GameHost,
+    parent: EntId,
+    slot: usize,
+    tag: &str,
+    base: &Frame,
+) -> Option<Frame> {
+    if let Some(c2) = host.as_cod2() {
+        let &(o, r) = c2.linked_tags.get(&(slot, tag.to_string()))?;
+        return Some(Frame::from_quat(o, r).within(base));
+    }
+    let (origin, axis) = crate::game::builtins::cod4_script::posed_body_tag(host, parent.0, tag)?;
+    Some(Frame { axis, origin })
 }
 
 /// Whether the server's build rounds as 1.5b's and UO's -O0 engines do
@@ -563,7 +612,7 @@ pub fn tag_check(host: &mut GameHost, cx: &mut Cx, id: EntId, tag: &str) -> Resu
     .map(|_| ())
 }
 
-fn model_of(host: &mut GameHost, cx: &mut Cx, id: EntId) -> String {
+pub(crate) fn model_of(host: &mut GameHost, cx: &mut Cx, id: EntId) -> String {
     let atom = cx.intern_folded("model");
     match host.get_field(cx, id, atom) {
         Value::String(s) => cx.resolve(s).to_string(),
@@ -593,7 +642,57 @@ pub fn link(
     offset: Option<([f32; 3], [f32; 3])>,
 ) -> Result<(), LinkError> {
     unlink(host, child);
+    let (tag, rel, unposed) = place(host, cx, child, parent, tag, offset)?;
+    host.links.insert(
+        child,
+        Link {
+            parent,
+            tag,
+            rel,
+            unposed,
+        },
+    );
+    // A verb's plan does not survive the link, so its notify never comes (0x57616; movers doc 15).
+    host.movers.forget(child);
+    if let Some(i) = host.ents.get_mut(child).and_then(|e| e.item.as_mut()) {
+        i.pos = None;
+        i.apos = None;
+    }
+    Ok(())
+}
+
+/// [`link`] on a client, whose level keeps the record.
+pub fn link_client(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    child: EntId,
+    parent: EntId,
+    tag: Option<&str>,
+    offset: Option<([f32; 3], [f32; 3])>,
+) -> Result<ClientLink, LinkError> {
+    let (tag, rel, _) = place(host, cx, child, parent, tag, offset)?;
+    Ok(ClientLink {
+        parent,
+        tag,
+        offset: rel.origin.into(),
+    })
+}
+
+/// The tag a link takes, the child's place in its frame, and [`Link::unposed`].
+fn place(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    child: EntId,
+    parent: EntId,
+    tag: Option<&str>,
+    offset: Option<([f32; 3], [f32; 3])>,
+) -> Result<(Option<String>, Frame, bool), LinkError> {
     let tag = tag.filter(|t| !t.is_empty());
+    let unposed = tag.is_some()
+        && client_slot(host, child).is_none()
+        && offset.is_none()
+        && host.as_cod2().is_some()
+        && client_slot(host, parent).is_some();
     let base = field_frame(host, cx, parent);
     let frame = tag_frame(host, cx, parent, base, tag, offset.is_none());
     if host.links.would_cycle(child, parent) {
@@ -609,27 +708,13 @@ pub fn link(
             Ok(_) => LinkError::Cycle,
         });
     }
-    let frame = frame?;
+    let frame = if unposed { frame.and(Ok(base)) } else { frame }?;
     let rel = match offset {
         Some((origin, angles)) => Frame::from_pose(origin, angles),
         None if cod1(host) => field_frame(host, cx, child).relative_to_stored(&frame),
         None => field_frame(host, cx, child).relative_to(&frame),
     };
-    host.links.insert(
-        child,
-        Link {
-            parent,
-            tag: tag.map(str::to_string),
-            rel,
-        },
-    );
-    // A verb's plan does not survive the link, so its notify never comes (0x57616; movers doc 15).
-    host.movers.forget(child);
-    if let Some(i) = host.ents.get_mut(child).and_then(|e| e.item.as_mut()) {
-        i.pos = None;
-        i.apos = None;
-    }
-    Ok(())
+    Ok((tag.map(str::to_string), rel, unposed))
 }
 
 /// `G_EntUnlink` (0x680d4): the record goes and the child stays where it
@@ -787,7 +872,8 @@ fn run_one(host: &mut GameHost, cx: &mut Cx, links: &Links, id: EntId, fresh: bo
         // quantization off `apos` (movers doc 12.1).
         base.origin = p;
     }
-    let frame = tag_frame(host, cx, parent, base, link.tag.as_deref(), true).unwrap_or(base);
+    let tag = link.tag.as_deref().filter(|_| !link.unposed);
+    let frame = tag_frame(host, cx, parent, base, tag, true).unwrap_or(base);
     // `G_SetFixedLink`'s mode 0 (UO 0x78a69): `MatrixMultiply43` then
     // `AxisToAngles`.
     let (origin, angles) = if cod1_stored(host) {

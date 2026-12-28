@@ -232,6 +232,19 @@ pub struct BodyAngles {
 }
 
 impl BodyAngles {
+    /// `CG_ResetPlayerEntity`'s angles (cgame 0x300285c0; cod11-movers.md 15.8.4): a living body
+    /// new to the view, or teleported, stands along `view`, at rest.
+    pub fn face(&mut self, view: [f32; 3]) {
+        *self = BodyAngles {
+            legs_yaw: view[1],
+            torso_yaw: view[1],
+            pitch: view[0],
+            movetype: self.movetype,
+            firing: self.firing,
+            ..BodyAngles::default()
+        };
+    }
+
     /// The condition half of `BG_PlayerAnimation` (`game.mp.i386.so` 0x2b328). It runs after
     /// [`Self::step`], so the step reads the previous frame's; a server also writes `movetype` from
     /// pmove ahead of the step.

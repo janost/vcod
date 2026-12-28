@@ -37,7 +37,6 @@ fn load(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> D3dBsp {
 /// The spawn origins of the entity text.
 fn spawns(entities: &str) -> Vec<Vec3> {
     vcod_common::bsp::entity_blocks(entities)
-        .into_iter()
         .filter(|b| {
             b.get("classname")
                 .is_some_and(|c| c.starts_with("mp_") && c.ends_with("_spawn"))
@@ -213,7 +212,12 @@ fn the_engine_world_traces_through_the_clip_map() {
         let b = load(&fs, map);
         let clip = vcod_cod2::map::clip_map(&b).unwrap();
         let w = vcod_cod2::world::game_world(&b);
-        let cw = vcod_cod2::map::collision_world(&b, &w, &[]).unwrap();
+        let cw = vcod_cod2::map::collision_world(
+            &b,
+            &w,
+            &vcod_common::collision::StaticModels::default(),
+        )
+        .unwrap();
         for o in spawns(&b.entities) {
             let (from, to) = (o + Vec3::Z, o - Vec3::Z * 256.0);
             let ours = clip.trace(from, to, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);

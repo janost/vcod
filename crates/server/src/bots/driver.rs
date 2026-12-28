@@ -7,12 +7,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use glam::Vec3;
+use vcod_cod4::scriptmenu::Layout;
 use vcod_common::net::msg::UserCmd;
 
 use crate::nav::{Creases, Follower, NavGraph, NavJob, Pull};
 use crate::world::World;
 
 use super::board::{Board, Contact, ContactKind};
+use super::clicks;
 use super::{Bot, BotView, EnemyView, FollowView, Goal, Noise, NoiseKind, Respawn, SeatView};
 use crate::game::builtins::sound::QuickCall;
 
@@ -111,6 +113,8 @@ pub(crate) struct BotDriver {
     pub(crate) noises: Vec<Noise>,
     /// Who may yell now, and who was alive last tick (`super::yell`).
     pub(crate) yells: super::yell::Gate,
+    /// The menus the bots' clients read ([`clicks`]).
+    pub(crate) menus: clicks::Menus,
     /// The guards' posts round their objectives ([`super::posts`]); its
     /// surveys run over the graph.
     pub(crate) posts: super::posts::Posts,
@@ -294,6 +298,7 @@ impl BotDriver {
             rests,
             giving,
             yells,
+            menus: _,
             posts,
             nav_background: _,
             edge_stalls: _,
@@ -406,6 +411,7 @@ impl BotDriver {
         if same_map {
             self.nav = old.nav;
             self.nav_job = old.nav_job;
+            self.menus = old.menus;
             self.sites = old.sites;
             self.radios = old.radios;
             self.creases = old.creases;
@@ -813,6 +819,17 @@ pub(crate) trait BotWorld {
     /// The index of the script menu `name` among the menu configstrings,
     /// what an `mr` names it by; `None` when the level has none.
     fn menu_index(&self, name: &str) -> Option<usize>;
+    /// The name at index `i`, [`Self::menu_index`]'s other way; empty for none.
+    fn menu_name(&self, i: usize) -> &str;
+    /// The script menu `name` as a client loads it, and the menus beside it in its file; none for
+    /// one no file or zone holds.
+    fn read_menu(&self, name: &str) -> Vec<(String, Layout)>;
+    /// The cvar `name` where the server sends it to every client.
+    fn client_cvar(&self, name: &str) -> Option<String>;
+    /// The stat `index` of the client in `slot`; 0 before CoD4.
+    fn client_stat(&self, _slot: usize, _index: i32) -> i32 {
+        0
+    }
     /// How long the script's menu loop waits after a quick message, ms
     /// ([`super::yell::Gate::holds_menus`]).
     fn menu_wait_ms(&self) -> i32;
@@ -1938,11 +1955,14 @@ fn pass<W: BotWorld>(w: &mut W) {
         if let Some(bot) = d.bots.get_mut(&slot) {
             bot.menus_held = held;
         }
+        let from = replies.len();
         match w.read_commands(slot, sid, &mut replies) {
             Joining::Joined => joined.push(slot),
             Joining::Entering => entering.push(slot),
             Joining::No => {}
         }
+        let team = teams.get(slot).copied().unwrap_or_default();
+        clicks::step(w, slot, sid, team, &mut replies, from);
     }
 
     // Pass 2: what each bot's body sees, for the brains. The enemy
@@ -3581,7 +3601,7 @@ fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
     let _p = crate::tick_profile::phase("probes/footwork");
     let keys = (cmd.forward, cmd.right);
     let v = body.velocity.truncate().to_array();
-    let turned = super::fight::turn_off_drop(yaw, keys, side, v, |[x, y]| {
+    let turned = super::fight::turn_off_drop(yaw, keys, side, v, W::WHOLE_KEYS, |[x, y]| {
         let creases = &mut w.driver().creases.borrow_mut();
         let (c, p) = (&world.collision, body.origin);
         let look = super::HAZARD_LOOK;

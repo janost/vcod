@@ -1137,7 +1137,8 @@ the localized lines, chat, votes, the game's log lines and the client states rea
 it. The engine's copy (`Conn::name`, `Client::name`) follows the userinfo at once,
 for `status`, `kick <name>`, `getstatus` and the drop line. A rename counts
 against the client's script string budget, past which the game keeps the old name;
-that is vcod's own. `updateClientNames` has no handler.
+that is vcod's own, and a held name counts as it arrives. `HostClient::new_name` is
+`newnetname`, which `updateClientNames` copies over `name`.
 
 ### 3.5 `svc_download` (5)
 
@@ -2776,7 +2777,9 @@ VERIFIED. 1.1's `G_Spawn` has no wait; with it vcod's CoD2 numbers ran low
 
 So every block of a map's entity string takes the next number in lump order
 whether its spawn keeps it or frees it, since the whole load runs at one
-`level.time`. VERIFIED live: a `dm.gsc` that logs `getEntArray()`'s
+`level.time`. A `script_struct` takes none: `G_CallSpawn` tests for its spawn
+function, `G_FreeEntity`, ahead of `G_Spawn` (0x811ab19), and no key of it takes a model
+slot (0x811a4f0). VERIFIED (the instructions); no stock map has one. VERIFIED live: a `dm.gsc` that logs `getEntArray()`'s
 `getEntityNumber()` and `classname` at `Callback_StartGameType` printed
 mp_toujane's blocks at 72.. (block 84 the `vase_break_remove` brush model, 111
 the first `trigger_radius`, 616 the last block, a `trigger_use_touch`), with
@@ -3458,6 +3461,21 @@ and `GScr_SetCvar` (0x8110e46, the `setcvar` row of the builtin table at
   is sorted case folded, so that only a dvar sorted at or past `sv_cheats`
   loses its mark and the stock `scr_*` keep theirs, is INFERRED from
   `Dvar_InfoString`'s order and the capture below.
+- **The console's `sets`.** `Dvar_SetS_f` (0x80639e4) and `Dvar_SetU_f`
+  (0x806398c) run `set`, then find the dvar and OR 4 or 2 into its flags,
+  whatever the set did. VERIFIED (the instructions). `set` takes a name of
+  letters, digits and `_` alone (`Dvar_IsValidName`, 0x80b12ea) and prints
+  `invalid variable name: %s` for any other. VERIFIED (the instructions).
+  Bit 4 is not the script's mark: no load clears it. VERIFIED live.
+- **What fits.** `Info_SetValueForKey` (0x80b85ce) reads 1023 bytes of a
+  value, drops its `\`, `;` and `"`, and leaves a pair out that would take
+  the string past 1024 bytes, printing `Info string length exceeded` with
+  the pair and the string (0x814fae0). VERIFIED (the instructions). The
+  dvars come sorted, so a long value costs the pairs after it: with two of
+  300 and 400 letters named `aa..` `getstatus` lost `challenge`, `pswrd`
+  and `mod`, with one of 980 `g_gametype` and `mapname` too. VERIFIED live
+  (throwaway runs). A 0x7f stays in the value; a line break in the rcon
+  packet ends the command, quoted or not. VERIFIED live.
 
 Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_serverinfo.gsc` (an
 rcon `set probe_case <case>` makes the script do one set within a frame), a
@@ -3479,6 +3497,12 @@ rcon `set probe_case <case>` makes the script do one set within a frame), a
   `ui_probe`, so the clear runs before `G_InitGame`. Then
   `setCvar("ui_probe", "2")`: no `d 0`; `setCvar("scr_killcam", "1")`:
   `d 0` with `probe_info\1` and `scr_killcam\1`.
+- **`sets` over rcon.** `sets vcfoo bar`, a dvar no one made: `getstatus`
+  and `serverinfo` list it at once, no `d 0`; `sets vcfoo baz`: `d 0` with
+  it. `sets` on a dvar that has the value lists it, no `d 0`. A value
+  `a\b\sv_hostname\evil` reads `absv_hostnameevil`, `"a;b"` reads `ab`.
+  `setu` lists nothing. A `map` keeps every pair. `getinfo` shows none of
+  them (a throwaway run).
 
 vcod: `Cvars` ORs a dvar's flags into `modified_flags` wherever it sets
 the modified byte, and `Cvars::take_modified_flags` tests and clears.
@@ -3490,12 +3514,15 @@ first in `configstrings_head`, writes configstring 0 on
 and 1 on `flag::SYSTEMINFO`, then the mirror on `flag::MIRRORED`
 (15.4.1.7); a spawn writes all three and clears the bits; the
 in-place restart, `follow_maxclients` and an rcon `set` write neither.
-`serverinfo` is the fixed list over the live table plus each dvar with the
-script's mark, and `getstatus`, `serverinfo` and `systeminfo` read the live
-strings (`ConnGame::serverinfo`, `ConnGame::systeminfo`). The CoD2 profile
+`Cvars::serverinfo`, which every game's server reads, is each dvar with bit 4
+or the script's mark, and `getstatus`, `serverinfo` and `systeminfo` read the
+live strings. Past the limit it differs from retail on purpose: the engine's
+own pairs go in first, then those a `set` made, short values first, 64 bytes
+stay free for `challenge`, `pswrd` and `mod`, the console names a `sets` that
+did not fit, and control characters go with the `\`. The CoD2 profile
 takes `setCvar`'s third argument, and `load_level` clears the mark from
 `sv_cheats` on (`Cvars::clear_flags_from`). Gate
-`cod2::dvars_ab::a_scripts_serverinfo_dvar_reaches_configstring_0_like_retail`
+`cod2::dvars_ab::a_marked_dvar_reaches_the_server_info_like_retail`
 replays the capture: the `getstatus` info lines, the console's replies, the
 PROBE lines and every `d 0` and `d 1` in order.
 
@@ -3664,8 +3691,9 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
 - `SV_LinkEntity` (0x809c63a) packs a solid or body box
   (`contents & 0x2000001`) as `maxs.x`, `1 - mins.z` and `32 + maxs.z`, each
   clamped to 1..255, with 0xffffff for a brush model. VERIFIED. 1.1's middle
-  byte is `-mins.z`. A standing player reads 0x66010f live. vcod packs a live
-  body's from its playerstate box.
+  byte is `-mins.z`. A standing player reads 0x66010f live, a crouched one
+  0x52010f, a prone one 0x3e010f (cod2-combat.md 7.1). vcod packs a live
+  body's from its stance's box.
 - `InitTrigger` (0x811c504) ORs `eFlags` 1; its callers are `SP_trigger_hurt`
   and three spawn functions at 0x811c69a, 0x811cb36 and 0x811ce16;
   `trigger_radius` never calls it. VERIFIED. Live: mp_toujane's `trigger_hurt`
@@ -3873,11 +3901,12 @@ fixtures of 15.7). Each claim carries its own label.
   names another). VERIFIED. The bombzones' baselines read `scale` 255,
   `dmgFlags` 2. The spawn table is at 0x8188a00. VERIFIED.
 - `ScrCmd_Hide` (0x8112130) sets `r.svFlags` 0x800 and both `r.clientMask`
-  words to -1, so no client's snapshot carries the entity; the entity pass
+  words to -1, so no client's snapshot carries the entity unless it loops a
+  sound (15.7's `r.broadcastTime`); the entity pass
   (0x8109f5c) turns 0x800 into `eFlags` 0x20, which the baseline still
   carries. VERIFIED, the stores. `sd`'s hidden exploder models (452, 454, 460, 462)
-  are in the baselines with `eFlags` 0x20 and in no snapshot (VERIFIED live). vcod drops a
-  hidden entity from `Cod2Level::world_entities`.
+  are in the baselines with `eFlags` 0x20 and in no snapshot (VERIFIED live). `showToPlayer` and
+  vcod's mask: cod2-gsc-diff.md 5.2.2.
 - The script clock: `G_RunFrame` (0x810a13a) ends its thread passes with
   0x80855e2, which adds 1 to the VM's time word (masked to 24 bits) once a
   frame, whatever the frame's length. VERIFIED. That the word counts 50 ms
@@ -4674,9 +4703,11 @@ vcod's console refuses the three the same way, and a script's `setCvar` leaves
 them alone; the third root (`fs_cdpath`, the filesystem root) is never tried,
 so an absolute name resolves under the two roots; an empty path is no root; a
 directory opens nothing. Each reads as a file not there,
-`EXE_AUTODL_FILENOTONSERVER`. The transfer holds the open file and reads each
-block off it as it goes out (`crate::engine::download::DownloadFile`), never the whole
-file; the redirect takes the size from the file's metadata. A stock client
+`EXE_AUTODL_FILENOTONSERVER`. A stock iwd (`main/iw_NN.iwd`) gets
+`EXE_CANTAUTODLGAMEPAK` and no redirect, where retail serves it (11.5). The transfer
+holds the open file and reads each block off it as it goes out
+(`crate::engine::download::DownloadFile`), never the whole file; the
+redirect takes the size from the file's metadata. A stock client
 asks only for the referenced iwds, so none of these names reach a server from
 one. INFERRED (`FS_CompareIwds` above). The client side is
 `vcod_cod2::net::download` (`missing_iwds`, `held_checksums`,
@@ -4692,10 +4723,11 @@ frame after the load. vcod refuses only names that would leave the homepath
 and passes them over as `Could not create` does; a refusal ends the join with
 the server's text, localized in the popup. A file whose checksum is not the
 listed one is deleted and the join goes on without it, where retail keeps it.
-A UDP transfer past its block-0 size, or announcing more than 512 MiB
-(`net::download::MAX_DOWNLOAD_SIZE`, CoD1's cap), says `stopdl` and ends the
+A UDP transfer past its block-0 size, or announcing more than 1 GiB
+(`net::download::MAX_DOWNLOAD_SIZE`, every game's cap), says `stopdl` and ends the
 join, vcod's own bound; a redirect announcing more than that answers
-`wwwdl fail` and the HTTP body stops there too. A transfer the session leaves
+`wwwdl fail` and the HTTP body stops there too. So does a 65th file, or a byte
+past 4 GiB, before the player is in the world (`DownloadBudget`, every game's). A transfer the session leaves
 unfinished deletes its `<name>.tmp` spool. Flag 1 (`sv_wwwDlDisconnected`) is fetched connected, with no
 `bbl8r`; flag 2 ends the join. A gamestate for a new map mid-game downloads
 the same way while the old map stays drawn; its progress shows on the same

@@ -87,7 +87,7 @@ mod shadows;
 mod sky;
 mod soft_particles;
 mod ssao;
-mod start_uo;
+mod start_game;
 mod sun_flare;
 mod sun_shafts;
 mod tell;
@@ -907,7 +907,7 @@ fn run() -> Result<()> {
     if game == Game::Cod4
         && let Some(addr) = &args.net_probe
     {
-        let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
+        let addr = std::net::SocketAddr::V4(net::master::resolve_blocking(addr)?);
         let cp = vcod_cod4::net::conn::Cp::Iwds(vcod_common::game_dir::main_dir(&args.game_dir));
         // Headless, a team that plays takes a class even with none named.
         let team = args.team.clone().or(args.probe.probe_team.clone());
@@ -1000,6 +1000,14 @@ fn run() -> Result<()> {
             println!("{name}");
         }
         return Ok(());
+    }
+
+    let sent = fs.distrusted();
+    if sent > 0 {
+        let file = vcod_common::pk3::sent::FILE;
+        console::log::print(&format!(
+            "{sent} of your paks came from servers, see main/{file}"
+        ));
     }
 
     let wrong_patch = match game {
@@ -1118,7 +1126,7 @@ fn run() -> Result<()> {
         }
         (None, Some(addr)) => {
             let server = addr.clone();
-            let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
+            let addr = std::net::SocketAddr::V4(net::master::resolve_blocking(addr)?);
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
             // 1.7's (cod4-handshake.md 11).
             let allow = shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
@@ -1210,6 +1218,7 @@ fn run() -> Result<()> {
         if !cod2
             && let Some(e) = props::static_model_error(
                 &bsp.entities,
+                vcod_common::game::Game::Cod1,
                 net::protocol::install_protocol(&fs).is_uo(),
             )
         {
@@ -1340,7 +1349,7 @@ fn run() -> Result<()> {
             }
             (false, None) => session::Session::Cod1,
         },
-        kept_args: start_uo::kept_args(&matches),
+        kept_args: start_game::kept_args(&matches),
         ..App::new(&args, fs, shell, config, audio)
     };
     // The handshake and its downloads run beside the window, under the connect screen.
@@ -1723,26 +1732,24 @@ fn demo_dirs(
     mod_dir: &str,
     shell: &console::shell::Shell,
 ) -> Vec<std::path::PathBuf> {
-    let base = config_path.parent().unwrap_or(home.root());
-    let base = match base.strip_prefix(home.root()) {
-        Ok(rel) => home.dirs(rel),
-        Err(_) => vec![base.to_path_buf()],
-    };
+    use std::path::Path;
+    let config_dir = (config_path.parent()).and_then(|d| d.strip_prefix(home.root()).ok());
     let fs_game_cvar = net::download::mod_dir(shell.cvar("fs_game").unwrap_or(""), mod_dir);
-    let mut dirs: Vec<_> = fs_game
-        .iter()
-        .chain(&fs_game_cvar)
-        .flat_map(|g| home.dirs(g))
-        .chain(base)
-        .map(|d| d.join("demos"))
-        .collect();
-    dirs.dedup();
+    let games = fs_game.iter().chain(&fs_game_cvar).map(Path::new);
+    let mut dirs = Vec::new();
+    for dir in games.chain([Path::new(mod_dir)]).chain(config_dir) {
+        for demos in home.dirs(dir).iter().map(|d| d.join("demos")) {
+            if !dirs.contains(&demos) {
+                dirs.push(demos);
+            }
+        }
+    }
     dirs
 }
 
-/// The search path's file, else the one under `config_dir`, which a rooted, `..` or drive name
-/// never reaches. `.cfg` is added to a name without extension (`Cmd_Exec_f`). A menu or a server
-/// gets only a `.cfg`: any other file under `main/` (`codkey`) is not console text.
+/// The search path's file ([`Pk3Fs::trusted`]), else the one under `config_dir`, which a rooted,
+/// `..` or drive name never reaches. `.cfg` is added to a name without one (`Cmd_Exec_f`). A menu or
+/// a server gets only a `.cfg`: any other file under `main/` (`codkey`) is not console text.
 fn exec_text(
     fs: &Pk3Fs,
     config_dir: Option<&std::path::Path>,
@@ -1757,8 +1764,17 @@ fn exec_text(
         }
         Some(_) => return None,
     };
-    fs.read(&file)
+    fs.trusted()
+        .read(&file)
         .or_else(|| std::fs::read(vcod_common::game_dir::confined(config_dir?, &file)?).ok())
+}
+
+/// The list of the paks that `server` sends from now on.
+fn download_list(
+    home: &Home,
+    server: Option<std::net::SocketAddr>,
+) -> vcod_common::pk3::sent::DownloadList {
+    vcod_common::pk3::sent::DownloadList::new(home, server, play::demos::stamp_now())
 }
 
 /// `record [name]` (CoDMP.exe 0x40e540) into `dir`: the console line, or why nothing records.
@@ -1934,7 +1950,6 @@ fn map_loader(
         return loading::MapLoader::without_downloads(map.to_string(), couldnt_load(map))
             .for_systeminfo(systeminfo);
     }
-    // The pak candidates in search order; `MapLoader` caps them.
     let exists = |rel: &std::path::Path| home.write(rel).exists();
     let game = vcod_common::game::Game::Cod1;
     let mut paks = vcod_common::pk3::search_paks(&home.search(game, dirs[0], dirs.get(1).copied()));
@@ -2115,7 +2130,7 @@ fn read_map(fs: &dyn AssetSource, map: &str) -> Result<MapWorld> {
 /// `CM_LoadMap`'s drop on a bad `misc_model` (CoDMP.exe 0x41f780, xmodel-v14-format.md 5.3.2.3);
 /// `\x15` marks the text literal for `Com_Error`'s localization.
 fn static_model_drop(entities: &str, uo: bool) -> Result<()> {
-    match props::static_model_error(entities, uo) {
+    match props::static_model_error(entities, vcod_common::game::Game::Cod1, uo) {
         Some(e) => bail!("\u{15}{e}"),
         None => Ok(()),
     }
@@ -2295,14 +2310,14 @@ struct App {
     home: Home,
     mod_dir: String,
     /// The `fs_game` the search path was last opened with, layered over `mod_dir`; it follows the
-    /// cvar ([`App::fs_game_cvar`]).
+    /// cvar ([`App::fs_game_cvar`]). Never set on CoD4 ([`App::cod4_fs_game`]).
     fs_game: Option<String>,
     /// The joined server's pak lists, which the search path is opened under.
     fs_lists: ServerPaks,
     /// `fs_checksumFeed`: the gamestate feed of the last `FS_Restart`.
     fs_feed: i32,
     connect_addr: Option<String>,
-    /// The command line's flags for [`App::start_uo`].
+    /// The command line's flags for [`App::start_game`].
     kept_args: Vec<std::ffi::OsString>,
     /// `--team` / `--weapon`, the stock menu answers for every connect.
     team: Option<String>,
@@ -2403,6 +2418,8 @@ struct App {
     /// The `vcod-server` Start New Server launched; dropping it kills it,
     /// so it goes with the client.
     server_process: Option<frontend::create::ServerProcess>,
+    /// The servers told to stop, each waited for on its own thread.
+    stopping: Vec<std::thread::JoinHandle<()>>,
     /// `connect` by host name, waiting for the address.
     lookup: Option<frontend::scan::Lookup>,
     /// The CoD4 front end while a CoD4 game is up (`cod4_front`).
@@ -2412,6 +2429,8 @@ struct App {
     rcon: console::rcon::RconSocket,
     /// CoD2's and CoD4's `rcon login` password and `rcon host` address.
     cod4_rcon: console::rcon::Cod4Rcon,
+    /// CoD1's lines for an `rconAddress` whose name is being looked up.
+    rcon_waiting: console::rcon::Waiting,
     /// The playing demo's `timedemo` count.
     timedemo: play::demos::TimeDemo,
     /// Nested `exec`s running.
@@ -2524,10 +2543,12 @@ impl App {
             window_moved: None,
             opening: false,
             server_process: None,
+            stopping: Vec::new(),
             lookup: None,
             cod4_parked: None,
             rcon: Default::default(),
             cod4_rcon: Default::default(),
+            rcon_waiting: Default::default(),
             timedemo: Default::default(),
             exec_depth: 0,
             error: None,
@@ -2564,8 +2585,14 @@ impl App {
             l.leave();
         }
         self.session.shutdown();
-        // Its drop has a launched server say `quit` to its players.
-        self.server_process = None;
+        self.stop_server();
+        if let Some(w) = self.window.as_ref().filter(|_| !self.stopping.is_empty()) {
+            w.set_visible(false);
+        }
+        // The process's end would end these threads, and a server deep in a load lives on.
+        for stopped in self.stopping.drain(..) {
+            let _ = stopped.join();
+        }
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, err: anyhow::Error) {
@@ -2905,7 +2932,7 @@ impl App {
                     }
                 }
                 UiEffect::RunMod(game) => self.run_mod(game),
-                UiEffect::StartUo(server) => self.start_uo(event_loop, server),
+                UiEffect::StartGame(game, server) => self.start_game(event_loop, game, server),
                 UiEffect::StartServer(req) => self.start_server(&req),
                 UiEffect::LoadProfile(name) => self.load_profile(&name),
                 UiEffect::Tell(text) => self.tell_player(text),
@@ -2926,6 +2953,7 @@ impl App {
         if self.server_starting() {
             return;
         }
+        self.lookup = None;
         if matches!(self.mode, Mode::Online { .. }) {
             self.disconnect(None);
         }
@@ -2945,7 +2973,8 @@ impl App {
             let args = create::server_args(req, port, dirs, &value);
             let log = self.config.path().with_file_name("vcod-server.log");
             log::info!("starting {} {}", exe.display(), args.join(" "));
-            create::ServerProcess::spawn(&exe, &args, &req.map, port, log, req.dedicated == 0)
+            let (game, join) = (self.fs.game(), req.dedicated == 0);
+            create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, join)
         })();
         match launched {
             Ok(server) => {
@@ -2960,10 +2989,11 @@ impl App {
         }
     }
 
-    /// Ends the server Start New Server launched while the client goes on.
+    /// Ends the server Start New Server launched.
     pub(crate) fn stop_server(&mut self) {
         if let Some(server) = self.server_process.take() {
-            server.stop();
+            self.stopping.retain(|s| !s.is_finished());
+            self.stopping.push(server.stop());
         }
     }
 
@@ -2989,7 +3019,13 @@ impl App {
         let (port, log) = (server.port, server.log.display().to_string());
         match server.poll(Instant::now()) {
             JoinStep::Wait => {}
-            JoinStep::Up if server.joined => self.connect(format!("127.0.0.1:{port}")),
+            JoinStep::Up if server.joined => {
+                self.connect(format!("127.0.0.1:{port}"));
+                console::log::print(
+                    "Your server runs, and rcon works on it with no password typed. \
+                     rcon addbot 4 adds up to 4 bots to those already there.",
+                );
+            }
             JoinStep::Up => self.tell_player(format!(
                 "Server running on port {port}. It stops when you quit vcod. Log: {log}"
             )),
@@ -3184,11 +3220,14 @@ impl App {
                     }
                     _ => console::log::print("Not recording a demo."),
                 },
-                Effect::Demo { name, timedemo } => match self.fs.game() {
-                    vcod_common::game::Game::Cod1 => self.play_demo(&name),
-                    vcod_common::game::Game::Cod2 => self.play_cod2_demo(&name, timedemo),
-                    vcod_common::game::Game::Cod4 => self.play_cod4_demo(&name, timedemo),
-                },
+                Effect::Demo { name, timedemo } => {
+                    self.lookup = None;
+                    match self.fs.game() {
+                        vcod_common::game::Game::Cod1 => self.play_demo(&name),
+                        vcod_common::game::Game::Cod2 => self.play_cod2_demo(&name, timedemo),
+                        vcod_common::game::Game::Cod4 => self.play_cod4_demo(&name, timedemo),
+                    }
+                }
                 // A CoD4 session's `disconnect` (Leave Game's Yes) leaves
                 // the server for the main menu.
                 Effect::Disconnect if matches!(self.session, session::Session::Cod4(_)) => {
@@ -3197,7 +3236,7 @@ impl App {
                 Effect::Disconnect => {
                     if self.in_game() || self.session.busy() {
                         self.disconnect(None);
-                    } else {
+                    } else if self.lookup.take().is_none() {
                         console::log::print("Not connected to a server.");
                     }
                 }
@@ -3701,8 +3740,8 @@ impl App {
         }
     }
 
-    /// The `demos/` of the server's or the player's mod directory, then of the base one the config
-    /// sits in.
+    /// The `demos/` of the server's or the player's mod directory, then of the base one, the first
+    /// the one to write to. Last the CoD2 profile's, where an older vcod recorded.
     fn demo_dirs(&self) -> Vec<std::path::PathBuf> {
         demo_dirs(
             self.config.path(),
@@ -3823,33 +3862,49 @@ impl App {
     /// (port 28960 when it names none). CoD2 and CoD4 log in instead (`Session::login_rcon`).
     fn rcon(&mut self, args: &[String]) {
         use console::rcon;
-        if let Some(lines) = self
-            .session
-            .login_rcon(&mut self.cod4_rcon, &mut self.rcon, args)
+        let own = self.server_process.as_ref().map(|s| &s.rcon);
+        if let Some(lines) =
+            (self.session).login_rcon(&mut self.cod4_rcon, &mut self.rcon, own, args)
         {
             lines.iter().for_each(|l| console::log::print(l));
             return;
         }
-        let password = self.shell.cvar("rconPassword").unwrap_or("");
-        let Some(packet) = rcon::packet(password, args) else {
+        let joined = match &mut self.mode {
+            Mode::Online { net, .. } => Some(net).filter(|n| {
+                matches!(
+                    n.state(),
+                    net::NetState::LoadingGamestate | net::NetState::Active
+                )
+            }),
+            _ => None,
+        };
+        let address = self.shell.cvar("rconAddress").unwrap_or("");
+        let typed = self.shell.cvar("rconPassword").unwrap_or("");
+        if joined.is_none() && net::master::is_host_name(address) {
+            let line = (typed.to_string(), args.to_vec());
+            if let Some(told) = self.rcon_waiting.send_to(address, line) {
+                console::log::print(&told);
+            }
+            return;
+        }
+        let host = net::master::parse_ip(address).filter(|_| joined.is_none());
+        let to = match &joined {
+            Some(net) => net.transport().peer(),
+            None => host.map(std::net::SocketAddr::V4),
+        };
+        let Some(packet) = rcon::packet(typed, own, to, args) else {
             console::log::print(rcon::TOO_LONG);
             return;
         };
-        if let Mode::Online { net, .. } = &mut self.mode
-            && matches!(
-                net.state(),
-                net::NetState::LoadingGamestate | net::NetState::Active
-            )
-        {
+        if let Some(net) = joined {
             net.send_oob(&packet);
             return;
         }
-        let address = self.shell.cvar("rconAddress").unwrap_or("");
         if address.is_empty() {
             console::log::print(rcon::NOT_CONNECTED);
             return;
         }
-        match net::master::parse_address(address) {
+        match host {
             Some(to) => self.rcon.send(to, &packet),
             None => {
                 let why = format!(
@@ -3857,6 +3912,36 @@ impl App {
                      1.2.3.4:28960"
                 );
                 self.tell_player(why);
+            }
+        }
+    }
+
+    /// Once a loop: sends the `rcon` lines whose server's name was looked up.
+    fn poll_rcon(&mut self) {
+        use console::rcon;
+        loop {
+            let own = self.server_process.as_ref().map(|s| &s.rcon);
+            let answer = if let Some(a) = self.rcon_waiting.poll() {
+                if let Some(to) = a.to {
+                    for (typed, args) in &a.lines {
+                        match rcon::packet(typed, own, Some(to.into()), args) {
+                            Some(packet) => self.rcon.send(to, &packet),
+                            None => console::log::print(rcon::TOO_LONG),
+                        }
+                    }
+                }
+                a
+            } else if let Some((a, outs)) = self.cod4_rcon.poll(own) {
+                for out in outs {
+                    let lines = self.session.rcon_out(out, &mut self.rcon);
+                    lines.iter().for_each(|l| console::log::print(l));
+                }
+                a
+            } else {
+                return;
+            };
+            if answer.to.is_none() {
+                self.tell_player(net::master::not_found(&answer.name));
             }
         }
     }
@@ -3871,7 +3956,7 @@ impl App {
             self.lookup = Some(lookup);
             return;
         }
-        let to = net::master::parse_address(&addr);
+        let to = net::master::parse_ip(&addr);
         self.join_server(addr, to);
     }
 
@@ -4093,8 +4178,11 @@ impl App {
     /// `fs_homepath/<fs_gamedir>`, where shots write: the mod's folder
     /// under `fs_game`, else the base game's.
     fn gamedir(&self) -> std::path::PathBuf {
-        let game = self.fs_game.as_deref().unwrap_or(&self.mod_dir);
-        self.home.write(game)
+        let game = match self.fs.game() {
+            vcod_common::game::Game::Cod4 => self.cod4_fs_game(),
+            _ => self.fs_game.clone(),
+        };
+        self.home.write(game.as_ref().unwrap_or(&self.mod_dir))
     }
 
     /// The directory to layer over `mod_dir`: the Mods menu's pick or the last systeminfo's.
@@ -4807,6 +4895,7 @@ impl App {
         }
         self.poll_server();
         self.poll_lookup();
+        self.poll_rcon();
         self.poll_cod2_connect();
         self.cod4_front_requests();
         for text in self
@@ -5502,12 +5591,124 @@ mod tests {
         app.poll_lookup();
         assert_eq!(app.connect_addr, None);
 
+        app.connect("no\0where".into());
+        app.connect("127.0.0.1:port".into());
+        assert!(app.lookup.is_none(), "a second connect");
+
         let other = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let name = format!("localhost:{}", other.local_addr().unwrap().port());
         app.connect(name.clone());
         settle(&mut app);
         assert!(matches!(app.mode, Mode::Online { .. }));
         assert_eq!(app.connect_addr, Some(name));
+    }
+
+    /// With an active CoD2 profile the config is in the profile's folder.
+    #[test]
+    fn demos_are_the_mod_folders_with_a_profile_too() {
+        let (install, own) = (std::path::Path::new("/i"), std::path::Path::new("/h"));
+        let mut app = bare_app(vcod_common::game::Game::Cod2);
+        app.home = Home::new(install, Some(own));
+        let main = ["/h/main/demos", "/i/main/demos"];
+        let profile = ["/h/main/players/p/demos", "/i/main/players/p/demos"];
+        let fs_game = ["/h/mods/x/demos", "/i/mods/x/demos"];
+        for (config, game, want) in [
+            ("/h/main", "", main.to_vec()),
+            ("/h/main/players/p", "", [main, profile].concat()),
+            (
+                "/h/main/players/p",
+                "mods/x",
+                [fs_game, main, profile].concat(),
+            ),
+        ] {
+            app.config =
+                config_file::ConfigFile::new(std::path::Path::new(config).join(CONFIG_FILE));
+            app.shell.force("fs_game", game);
+            let want: Vec<std::path::PathBuf> = want.iter().map(Into::into).collect();
+            assert_eq!(app.demo_dirs(), want, "{config}, fs_game {game:?}");
+        }
+    }
+
+    /// A joined server and `rconAddress` each: the password goes out only to the server started
+    /// here.
+    #[test]
+    fn rcon_uses_the_own_servers_password_for_it_alone() {
+        use frontend::create::ServerProcess;
+        use std::net::UdpSocket;
+        let dir = tempfile::tempdir().unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let (mut app, joined) = app_in_game();
+        let host = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let timeout = Some(std::time::Duration::from_secs(10));
+        joined.set_read_timeout(timeout).unwrap();
+        host.set_read_timeout(timeout).unwrap();
+        let port = |s: &UdpSocket| s.local_addr().unwrap().port();
+        for (own, playing, typed, name) in [
+            (&joined, true, "", "127.0.0.1"),
+            (&joined, true, "typed", "127.0.0.1"),
+            (&host, true, "", "127.0.0.1"),
+            (&joined, false, "", "127.0.0.1"),
+            (&host, false, "", "127.0.0.1"),
+            (&joined, false, "", "localhost"),
+            (&joined, false, "typed", "localhost"),
+            (&host, false, "", "localhost"),
+        ] {
+            app.shell
+                .execute(&format!("set rconAddress {name}:{}", port(&host)));
+            let args = ["--no-such-option".to_string()];
+            let log = dir.path().join("vcod-server.log");
+            let (game, own_port) = (app.fs.game(), port(own));
+            let server =
+                ServerProcess::spawn(game, &exe, &args, "mp_x", own_port, log, false).unwrap();
+            let set = server.rcon.set_line(game);
+            app.server_process = Some(server);
+            app.shell.execute(&format!("set rconPassword \"{typed}\""));
+            if !playing {
+                app.mode = Mode::Idle;
+            }
+            app.rcon(&["status".into()]);
+            // The line keeps the password it was typed with.
+            app.shell.execute("set rconPassword later");
+            let to = if playing { &joined } else { &host };
+            if name == "localhost" {
+                to.set_nonblocking(true).unwrap();
+                let sent = || to.peek(&mut [0; 2048]).is_ok();
+                assert!(!sent(), "sent before the answer");
+                poll_rcon_until(&mut app, |_| sent());
+                to.set_nonblocking(false).unwrap();
+            }
+            let mut buf = [0; 2048];
+            let sent = loop {
+                let n = to.recv(&mut buf).unwrap();
+                if buf[4..n].starts_with(b"rcon ") {
+                    break vcod_common::text::latin1(&buf[4..n]);
+                }
+            };
+            let own_password = set.trim_end().strip_prefix("set rconPassword ").unwrap();
+            let password = match typed {
+                "" if port(own) == port(to) => own_password,
+                typed => typed,
+            };
+            assert_eq!(
+                sent,
+                format!("rcon {password} status\0"),
+                "playing {playing}, {name}"
+            );
+        }
+        // No name holds a NUL, so no name server is asked.
+        app.shell.force("rconAddress", "no\0where");
+        app.rcon(&["status".into()]);
+        assert!(app.told.is_empty());
+        poll_rcon_until(&mut app, |app| !app.told.is_empty());
+        assert!(app.told[0].starts_with("No server found under the name"));
+    }
+
+    fn poll_rcon_until(app: &mut App, done: impl Fn(&App) -> bool) {
+        let until = Instant::now() + std::time::Duration::from_secs(20);
+        while !done(app) && Instant::now() < until {
+            app.poll_rcon();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 
     /// A dedicated server that stops at once is told with what its log says.
@@ -5520,7 +5721,15 @@ mod tests {
         let launch = |app: &mut App| {
             let log = dir.path().join("vcod-server.log");
             let args = ["--no-such-option".to_string()];
-            let s = frontend::create::ServerProcess::spawn(&exe, &args, "mp_x", 1, log, false);
+            let s = frontend::create::ServerProcess::spawn(
+                app.fs.game(),
+                &exe,
+                &args,
+                "mp_x",
+                1,
+                log,
+                false,
+            );
             app.server_process = Some(s.unwrap());
         };
         launch(&mut app);

@@ -6,8 +6,10 @@
 use super::corpse::put_vec;
 use super::host::GameHost;
 use super::item::{Ran, landing_lift, run_flight};
+use crate::area::Link;
 use glam::Vec3;
 use vcod_common::game::Game;
+use vcod_common::movetrace::CONTENTS_CORPSE;
 // The inverted `EF_TELEPORT_BIT` makes the client restart the anim in a reused slot; the think at
 // `level.time + 250` clears `EF_CORPSE_FRESH` (0x456DC; combat doc 5.2, 5.3).
 use vcod_common::net::flags::{EF_CORPSE_FRESH, EF_DEAD, EF_TELEPORT_BIT};
@@ -159,19 +161,22 @@ impl BodyQueue {
             .and_then(Option::as_mut)
     }
 
+    pub fn body(&self, number: u32) -> Option<&Body> {
+        let i = number.checked_sub(BODY_FIRST)? as usize;
+        self.slots.get(i)?.as_ref()
+    }
+
     /// A corpse's `r.currentOrigin`, what script reads as its `origin`.
     /// `None` for an empty slot or a CoD2 or CoD4 clone done moving.
     pub fn current_origin(&self, number: u32) -> Option<Vec3> {
-        let i = number.checked_sub(BODY_FIRST)? as usize;
-        self.slots.get(i)?.as_ref()?.moving.map(|c| c.origin)
+        self.body(number)?.moving.map(|c| c.origin)
     }
 
     /// A body's `pos.trBase` or `apos.trBase` under `p`: a CoD4 corpse's
     /// `origin`, where `clonePlayer` put it, and any body's `angles`
     /// (`None` for an empty slot).
     pub fn tr_base(&self, number: u32, words: [EsField; 3], p: &Cod1Wire) -> Option<[f32; 3]> {
-        let i = number.checked_sub(BODY_FIRST)? as usize;
-        let b = self.slots.get(i)?.as_ref()?;
+        let b = self.body(number)?;
         Some(words.map(|f| b.state.get_f32(p, f)))
     }
 
@@ -185,8 +190,7 @@ impl BodyQueue {
     /// Body `number`'s trajectory and place while it is in the air. One whose ground was freed is
     /// again (0x4eb24).
     fn flying(&self, number: u32, now_ms: i32, p: &Cod1Wire) -> Option<(Trajectory, BodyMove)> {
-        let i = number.checked_sub(BODY_FIRST)? as usize;
-        let body = self.slots.get(i)?.as_ref()?;
+        let body = self.body(number)?;
         let mut pos = Trajectory::read(&body.state, p, Trajectory::POS);
         if pos.tr_type != TR_GRAVITY {
             if body.state.get(p, EsField::GroundEntityNum) != ENTITYNUM_NONE as i32 {
@@ -339,8 +343,25 @@ pub fn run(host: &mut GameHost, n: u32, now_ms: i32) {
             return;
         }
         host.bodies.place(n, pos, at, ran, p);
+        link(host, n);
     }
     host.bodies.run_think(n, now_ms, p);
+    // The free a `delete` armed.
+    if let Some(id) = host.ents.handle(n) {
+        let _ = host.run_entity_think(id, now_ms);
+    }
+}
+
+/// `trap_LinkEntity` on body `n`. Only UO's `cloneplayer` gives one contents (0x48d1d): no trace
+/// asks for them, `clearVehiclePosition` finds its corpses by them (coduo-vehicles.md 16).
+pub fn link(host: &mut GameHost, n: u32) {
+    if host.defs.proto.is_uo()
+        && let Some(at) = host.bodies.body_mut(n).and_then(|b| b.moving)
+    {
+        let (mins, maxs) = (super::corpse::MINS.into(), at.maxs.into());
+        let link = Link::boxed(at.origin.into(), mins, maxs, CONTENTS_CORPSE as i32);
+        host.area.link(n, &link);
+    }
 }
 
 /// The corpse `cloneplayer` builds: the fields combat doc 5.2 names, onto an empty state. `toggle`

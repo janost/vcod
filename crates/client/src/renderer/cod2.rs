@@ -2427,6 +2427,7 @@ pub(super) mod tests {
             &tables.layout,
             &vm,
             textures,
+            wgpu::Face::Back,
         );
         eprintln!("LIT_REGS casters");
         let _ = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);

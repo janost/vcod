@@ -128,16 +128,6 @@ const FRAME_POOL_MAX: usize = 64;
 /// (cod2-gsc-diff.md 3.7); stock scripts reach 12.
 pub(crate) const MAX_FRAMES: usize = 31;
 
-/// Converts an Int or Float value to `f32`; any other value has no numeric
-/// reading.
-pub(crate) fn to_f32(v: Value) -> Option<f32> {
-    match v {
-        Value::Int(i) => Some(i as f32),
-        Value::Float(f) => Some(f),
-        _ => None,
-    }
-}
-
 /// The key `v` is to an array whose lowest int key is `min`; `None` is [`bad_array_key`]'s.
 fn array_key(v: Value, min: i32) -> Option<ArrayKey> {
     match v {
@@ -183,7 +173,7 @@ fn floats_equal(rule: NumberEq, a: f32, b: f32) -> bool {
 fn nan_difference(a: Value, b: Value) -> bool {
     match (a, b) {
         (Value::Int(_), Value::Int(_)) => false,
-        _ => matches!((to_f32(a), to_f32(b)), (Some(x), Some(y)) if (x - y).is_nan()),
+        _ => matches!((a.as_f32(), b.as_f32()), (Some(x), Some(y)) if (x - y).is_nan()),
     }
 }
 
@@ -253,8 +243,8 @@ pub(crate) fn values_equal(
         (Int(x), Int(y)) => Ok(x == y),
         (Int(_) | Float(_), Int(_) | Float(_)) => Ok(floats_equal(
             rules.number_eq,
-            to_f32(a).expect("a number"),
-            to_f32(b).expect("a number"),
+            a.as_f32().expect("a number"),
+            b.as_f32().expect("a number"),
         )),
         // Atoms, so this is case-sensitive: `"ABC" == "abc"` is false.
         (String(x), String(y)) => Ok(x == y),
@@ -273,7 +263,7 @@ pub(crate) fn values_equal(
         (Vector(v), n @ (Int(_) | Float(_))) | (n @ (Int(_) | Float(_)), Vector(v))
             if rules.eq_pairs == EqPairs::Spread =>
         {
-            Ok(to_f32(n).is_some_and(|n| v == [n; 3]))
+            Ok(n.as_f32().is_some_and(|n| v == [n; 3]))
         }
         _ if std::mem::discriminant(&a) == std::mem::discriminant(&b) => Ok(a == b),
         _ => Err(unmatching(a, b)),
@@ -291,7 +281,7 @@ enum NumPair {
 fn num_pair(a: Value, b: Value) -> Option<NumPair> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Some(NumPair::Int(x, y)),
-        _ => Some(NumPair::Float(to_f32(a)?, to_f32(b)?)),
+        _ => Some(NumPair::Float(a.as_f32()?, b.as_f32()?)),
     }
 }
 
@@ -372,7 +362,7 @@ fn eval_add(
             let s = concat(&lhs, interner.resolve(y))?;
             intern_within(interner, max_bytes, &s)
         }
-        (a, b) => match (to_f32(a), to_f32(b)) {
+        (a, b) => match (a.as_f32(), b.as_f32()) {
             (Some(x), Some(y)) => Ok(Value::Float(x + y)),
             _ => Err(unmatching(a, b)),
         },
@@ -385,7 +375,7 @@ fn eval_sub(a: Value, b: Value) -> Result<Value, ErrorKind> {
         (Value::Vector(x), Value::Vector(y)) => {
             Ok(Value::Vector([x[0] - y[0], x[1] - y[1], x[2] - y[2]]))
         }
-        (a, b) => match (to_f32(a), to_f32(b)) {
+        (a, b) => match (a.as_f32(), b.as_f32()) {
             (Some(x), Some(y)) => Ok(Value::Float(x - y)),
             _ => Err(unmatching(a, b)),
         },
@@ -396,10 +386,10 @@ fn eval_mul(a: Value, b: Value) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x.wrapping_mul(y))),
         (Value::Vector(v), s) | (s, Value::Vector(v)) => {
-            let f = to_f32(s).ok_or_else(|| unmatching(a, b))?;
+            let f = s.as_f32().ok_or_else(|| unmatching(a, b))?;
             Ok(Value::Vector([v[0] * f, v[1] * f, v[2] * f]))
         }
-        (a, b) => match (to_f32(a), to_f32(b)) {
+        (a, b) => match (a.as_f32(), b.as_f32()) {
             (Some(x), Some(y)) => Ok(Value::Float(x * y)),
             _ => Err(unmatching(a, b)),
         },
@@ -419,7 +409,7 @@ fn eval_mul_number(a: Value, b: Value) -> Result<Value, ErrorKind> {
 fn eval_vector_op(a: Value, b: Value, div: bool) -> Result<Value, ErrorKind> {
     let as_vec = |v: Value| match v {
         Value::Vector(v) => Some(v),
-        n => to_f32(n).map(|f| [f; 3]),
+        n => n.as_f32().map(|f| [f; 3]),
     };
     if matches!(a, Value::Vector(_)) || matches!(b, Value::Vector(_)) {
         let (Some(x), Some(y)) = (as_vec(a), as_vec(b)) else {
@@ -457,7 +447,7 @@ fn eval_div(a: Value, b: Value) -> Result<Value, ErrorKind> {
             }
             Ok(Value::Int(x.wrapping_div(y)))
         }
-        (a, b) => match (to_f32(a), to_f32(b)) {
+        (a, b) => match (a.as_f32(), b.as_f32()) {
             (Some(_), Some(0.0)) => Err(DIVIDE_BY_0),
             (Some(x), Some(y)) => Ok(Value::Float(x / y)),
             _ => Err(unmatching(a, b)),
@@ -525,14 +515,29 @@ fn float_of(v: Value, interner: &Interner) -> Result<f32, ErrorKind> {
             string_float(text)
                 .ok_or_else(|| ErrorKind::Custom(format!("cannot cast \"{text}\" to float")))
         }
-        _ => to_f32(v).ok_or_else(|| no_cast(v, "float")),
+        _ => v.as_f32().ok_or_else(|| no_cast(v, "float")),
+    }
+}
+
+/// The one cast to a bool. A string is the number it spells; `""` and `"a"` fail
+/// (`# probe_not_string`, `# probe_truthy*`), and on CoD2 and CoD4 every string does, as a
+/// localized one everywhere (`probe_undef_ops`).
+pub(crate) fn bool_of(v: Value, interner: &Interner) -> Result<bool, ErrorKind> {
+    match v {
+        Value::String(s) if interner.string_numbers => {
+            let text = interner.resolve(s);
+            let n = string_int(text)
+                .ok_or_else(|| ErrorKind::Custom(format!("cannot cast \"{text}\" to bool")))?;
+            Ok(n != 0)
+        }
+        v => v.as_bool(),
     }
 }
 
 /// The engine's cast of a string to a number (cod_lnxded 1.1d 0x080a3c30, 0x080a3de0, 0x080a3fa0;
 /// coduo_lnxded 0x080aa9a0, 0x080aaae2, 0x080aac34): `strtol` or `strtod`, but a 0 stands only when
 /// the text, past blanks and a sign, starts `0` or `.0` (`# probe_cast_string`).
-fn string_int(text: &str) -> Option<i32> {
+pub(crate) fn string_int(text: &str) -> Option<i32> {
     let (start, len, neg) = numeric_prefix(text, false);
     let digits = text[start..len].trim_start_matches(['+', '-']);
     // strtol saturates at a 32-bit long.
@@ -545,7 +550,7 @@ fn string_int(text: &str) -> Option<i32> {
 }
 
 /// [`string_int`]'s `strtod` arm.
-fn string_float(text: &str) -> Option<f32> {
+pub(crate) fn string_float(text: &str) -> Option<f32> {
     let (start, len, _) = numeric_prefix(text, true);
     let f = text[start..len].parse::<f64>().unwrap_or(0.0) as f32;
     (f != 0.0 || zero_spelled(text)).then_some(f)
@@ -646,19 +651,9 @@ fn target_to_value(t: Target) -> Value {
 }
 
 impl Vm {
-    /// Whether `v` reads false: the one cast to a bool, of a condition, `!`, `&&` and `||`. A string
-    /// is the number it spells; `""` and `"a"` fail (`# probe_not_string`, `# probe_truthy*`), and on
-    /// CoD2 and CoD4 every string does, as a localized one everywhere (`probe_undef_ops`).
+    /// Whether `v` reads false, by [`bool_of`]: a condition, `!`, `&&` and `||`.
     fn not_of(&self, v: Value) -> Result<bool, ErrorKind> {
-        match v {
-            Value::String(s) if !self.rules.dialect.cod2_family() => {
-                let text = self.interner.resolve(s);
-                let n = string_int(text)
-                    .ok_or_else(|| ErrorKind::Custom(format!("cannot cast \"{text}\" to bool")))?;
-                Ok(n == 0)
-            }
-            other => other.as_bool().map(|b| !b),
-        }
+        bool_of(v, &self.interner).map(|b| !b)
     }
 
     /// Every argument array is shared with the caller's copy ([`crate::heap::Heap::share`]).
@@ -756,7 +751,7 @@ impl Vm {
                     operand(1)
                 }
                 Op::MakeVector if returned => {
-                    Value::Vector([0, 1, 2].map(|i| to_f32(operand(i)).unwrap_or(0.0)))
+                    Value::Vector([0, 1, 2].map(|i| operand(i).as_f32().unwrap_or(0.0)))
                 }
                 // A division by 0 leaves the 0 of the type its answer has.
                 _ if by_0 => match (op, operand(0), operand(1)) {
@@ -1329,7 +1324,7 @@ impl Vm {
                     let z = pop!();
                     let y = pop!();
                     let x = pop!();
-                    let c = match (to_f32(x), to_f32(y), to_f32(z)) {
+                    let c = match (x.as_f32(), y.as_f32(), z.as_f32()) {
                         (Some(x), Some(y), Some(z)) => [x, y, z],
                         (None, ..) => fail!(no_cast(x, "float")),
                         (_, None, _) => fail!(no_cast(y, "float")),
@@ -1514,6 +1509,16 @@ impl Vm {
                     let v = pop!();
                     push!(Value::Int(tri!(self.not_of(v)) as i32));
                 }
+                Op::BitNot => {
+                    let v = pop!();
+                    let Value::Int(i) = v else {
+                        fail!(ErrorKind::Custom(format!(
+                            "~ cannot be applied to \"{}\"",
+                            v.type_name()
+                        )))
+                    };
+                    push!(Value::Int(!i));
+                }
                 Op::CastInt => {
                     let v = pop!();
                     let i = match v {
@@ -1536,12 +1541,17 @@ impl Vm {
                     let v = pop!();
                     push!(Value::Float(tri!(float_of(v, &self.interner))));
                 }
-                Op::CastVector => {
+                Op::CastString => {
                     let v = pop!();
-                    match v {
-                        Value::Vector(_) => push!(v),
-                        _ => fail!(no_cast(v, "vector")),
-                    }
+                    let text = match v {
+                        Value::Localized(_) => None,
+                        _ => format_number(v, &self.interner),
+                    };
+                    let Some(text) = text else {
+                        fail!(no_cast(v, "string"))
+                    };
+                    let max = self.max_string_bytes;
+                    push!(tri!(intern_within(&mut self.interner, max, &text)));
                 }
                 Op::CastBool => {
                     let v = pop!();

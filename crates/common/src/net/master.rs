@@ -120,28 +120,32 @@ fn split_address(s: &str) -> Option<(&str, u16)> {
     })
 }
 
-/// Whether [`parse_address`] would look `s` up and may block for seconds.
+/// Whether [`resolve_blocking`] would look `s` up.
 pub fn is_host_name(s: &str) -> bool {
     split_address(s).is_some_and(|(host, _)| host.parse::<Ipv4Addr>().is_err())
 }
 
-/// `NET_StringToAdr` for an IPv4 address or host name with an optional
-/// `:port`. A name resolves here, blocking, as it does in retail.
-pub fn parse_address(s: &str) -> Option<SocketAddrV4> {
-    use std::net::ToSocketAddrs;
+/// An IPv4 address with an optional `:port`; `None` for a host name.
+pub fn parse_ip(s: &str) -> Option<SocketAddrV4> {
     let (host, port) = split_address(s)?;
-    if let Ok(ip) = host.parse::<Ipv4Addr>() {
-        return Some(SocketAddrV4::new(ip, port));
-    }
-    (host, port).to_socket_addrs().ok()?.find_map(|a| match a {
-        std::net::SocketAddr::V4(v4) => Some(v4),
-        _ => None,
-    })
+    Some(SocketAddrV4::new(host.parse().ok()?, port))
 }
 
-/// [`parse_address`], or in a player's words why there is no address.
-pub fn resolve(s: &str) -> anyhow::Result<SocketAddrV4> {
-    parse_address(s).ok_or_else(|| anyhow::anyhow!(not_found(s)))
+/// `NET_StringToAdr` for an IPv4 address or a host name with an optional `:port`, or in a player's
+/// words why there is none. A name waits for the name server, 10 s for one that is silent.
+pub fn resolve_blocking(s: &str) -> anyhow::Result<SocketAddrV4> {
+    use std::net::{SocketAddr, ToSocketAddrs};
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a helper thread, or no window yet"
+    )]
+    let look_up = |at: (&str, u16)| at.to_socket_addrs().ok()?.find(SocketAddr::is_ipv4);
+    parse_ip(s)
+        .or_else(|| match look_up(split_address(s)?) {
+            Some(SocketAddr::V4(to)) => Some(to),
+            _ => None,
+        })
+        .ok_or_else(|| anyhow::anyhow!(not_found(s)))
 }
 
 /// What the player reads when `s` names no server.
@@ -242,15 +246,15 @@ mod tests {
     #[test]
     fn addresses_take_the_server_port_by_default() {
         assert_eq!(
-            parse_address("10.1.2.3"),
+            parse_ip("10.1.2.3"),
             Some("10.1.2.3:28960".parse().unwrap())
         );
         assert_eq!(
-            parse_address(" 10.1.2.3:29661 "),
+            parse_ip(" 10.1.2.3:29661 "),
             Some("10.1.2.3:29661".parse().unwrap())
         );
-        assert_eq!(parse_address("10.1.2.3:x"), None);
-        assert_eq!(parse_address(""), None);
+        assert_eq!(parse_ip("10.1.2.3:x"), None);
+        assert_eq!(parse_ip(""), None);
     }
 
     #[test]

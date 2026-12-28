@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
+use vcod_cod4::assets::ui::Menu;
 use vcod_cod4::net::clmsg::UserCmd as UserCmd4;
+use vcod_cod4::scriptmenu::Layout;
 use vcod_common::net::msg::UserCmd;
 use vcod_common::net::protocol::CsRange;
 
@@ -634,6 +636,34 @@ impl BotWorld for Cod4Server {
         crate::configstrings::script_menu_index(&host.configstrings, host.allocators.layout(), name)
     }
 
+    fn menu_name(&self, i: usize) -> &str {
+        self.game.level.as_ref().map_or("", |l| {
+            let host = &l.rt.host;
+            crate::configstrings::script_menu_name(&host.configstrings, host.allocators.layout(), i)
+        })
+    }
+
+    /// Out of the zones a client loads, the last loaded first.
+    fn read_menu(&self, name: &str) -> Vec<(String, Layout)> {
+        let found = self.game.zones.iter().rev().find_map(|a| {
+            let named = |m: &&Menu| {
+                (m.window.name.as_deref()).is_some_and(|n| n.eq_ignore_ascii_case(name))
+            };
+            Some(Layout::of(a.menus.iter().find(named)?, a))
+        });
+        found.map(|m| (name.to_string(), m)).into_iter().collect()
+    }
+
+    fn client_cvar(&self, name: &str) -> Option<String> {
+        self.game.level.as_ref()?.rt.cvars().to_clients(name)
+    }
+
+    fn client_stat(&self, slot: usize, index: i32) -> i32 {
+        let stats = self.game.level.as_ref().and_then(|l| l.stats(slot));
+        let index = u16::try_from(index).ok();
+        (index.and_then(|i| stats?.get(i))).map_or(0, |v| v as i32)
+    }
+
     /// None: not measured here.
     fn killer(&self, _: usize) -> Option<usize> {
         None
@@ -771,6 +801,98 @@ mod tests {
         run(&mut sv, 20);
         let sd = world(&sv).expect("no world after the change");
         assert!(!Rc::ptr_eq(&sd, &war), "the war world stayed under sd");
+    }
+
+    /// What a round meets: the clip map, then its static models (`cod4-collision.md` 3.4.1).
+    #[test]
+    fn a_man_behind_a_prop_that_stops_a_round_is_out_of_a_cod4_bots_sight() {
+        use glam::Vec3;
+        use vcod_cod4::collision::MASK_SHOT;
+        use vcod_common::clipmap::ClipTrace;
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let mut sv = Cod4Server::new(
+            super::super::Cod4Config {
+                map: "mp_crash".into(),
+                gametype: "dm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+            },
+            5,
+        );
+        sv.set_cvar("sv_pure", "0");
+        sv.load(Some(&install)).unwrap();
+        let slots = sv.add_bots(2);
+        let (bot, foe) = (slots[0], slots[1]);
+        let bots = sv.game.bots.as_mut().unwrap();
+        bots.bots_mut().values_mut().for_each(|b| b.eyes = false);
+        bots.wait_for_graph();
+        let mut now = Instant::now();
+        let playing = |sv: &mut Cod4Server| {
+            let level = sv.game.level.as_mut().unwrap();
+            (slots.iter())
+                .all(|&s| level.rt.client_field(s, "sessionstate").as_deref() == Some("playing"))
+        };
+        for _ in 0..400 {
+            if playing(&mut sv) {
+                break;
+            }
+            now += Duration::from_millis(50);
+            super::super::Cod4Game::drain_console(&mut sv);
+            sv.tick_frames(now, 1);
+            sv.take_outgoing();
+        }
+        assert!(playing(&mut sv), "the bots never spawned");
+        let g = sv.game.bots.as_ref().unwrap().graph().unwrap().clone();
+        let clip = sv.game.zones4.clone().unwrap().clip.clone().unwrap();
+        // Whether the world, then the props, leave a standing eye at `a` its line to one at `b`
+        // and to the chest under it.
+        let lines = |a: Vec3, b: Vec3| {
+            let up = Vec3::Z * 60.0;
+            let to = [b + up, crate::bots::chest(b.into(), 60.0).into()];
+            let zero = Vec3::ZERO;
+            let world = |t| clip.trace(a + up, t, zero, zero, MASK_SHOT).fraction >= 1.0;
+            let prop = |t| {
+                (clip.trace_static_models(a + up, t, MASK_SHOT, &mut ClipTrace::clear())).is_some()
+            };
+            (to.iter().all(|&t| world(t)))
+                .then(|| (to.iter().any(|&t| prop(t)), to.iter().all(|&t| prop(t))))
+        };
+        let near = |p: Vec3, lo: f32, hi: f32| {
+            (g.nodes.iter().copied()).filter(move |n| (lo..hi).contains(&n.distance(p)))
+        };
+        let (from, behind, beside) = (g.nodes.iter())
+            .find_map(|&a| {
+                near(a, 200.0, 500.0).find_map(|b| {
+                    let hidden = lines(a, b) == Some((true, true));
+                    let open = |c: &Vec3| lines(a, *c) == Some((false, false));
+                    let beside = hidden.then(|| near(b, 30.0, 100.0).find(open))?;
+                    Some((a, b, beside?))
+                })
+            })
+            .expect("a prop to stand behind");
+        let mut sees = |to: Vec3| {
+            let yaw = (to - from).y.atan2((to - from).x).to_degrees();
+            let level = sv.game.level.as_mut().unwrap();
+            for (slot, at) in [(bot, from), (foe, to)] {
+                let h = level.pm_state(slot).unwrap().view_height_current;
+                let eye = at + Vec3::Z * (h - 1.0);
+                level.set_view_pos(slot, eye.into(), [0.0, yaw, 0.0]);
+            }
+            sv.game.bots.as_mut().unwrap().refresh(level);
+            sv.enemy(bot, &[0; 8]).map(|e| e.slot)
+        };
+        assert_eq!(
+            sees(behind),
+            None,
+            "from {from} to {behind}, behind the prop"
+        );
+        assert_eq!(
+            sees(beside),
+            Some(foe),
+            "from {from} to {beside}, beside it"
+        );
     }
 
     /// They enter as a loading client would ([`crate::bots::cod4::BOT_LOAD_MS`]):
@@ -1076,6 +1198,28 @@ mod tests {
         y.leave(bot);
         assert_eq!(y.teams(bot), [TEAM_ALLIES, away, TEAM_ALLIES], "sv_fps 10");
         assert!(y.playing(bot), "the bot never came back at sv_fps 10");
+    }
+
+    /// Its objective shot would wait for the sights.
+    #[test]
+    fn a_cod4_bot_whose_sights_a_script_bars_has_none() {
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let bot = y.bots[0];
+        let has_ads = |y: &mut Yard| {
+            let (bots, level) = (y.sv.game.bots.as_mut(), y.sv.game.level.as_ref());
+            bots.unwrap().refresh(level.unwrap());
+            y.sv.view(bot, None).unwrap().has_ads
+        };
+        assert!(has_ads(&mut y), "a rifle's");
+        let rt = &mut y.sv.game.level.as_mut().unwrap().rt;
+        rt.install_for_test("bar() { self allowADS(false); }");
+        let me = rt.client_entity(bot).unwrap();
+        rt.start_thread_for_test(me, "bar");
+        y.step();
+        y.step();
+        assert!(!has_ads(&mut y), "barred");
     }
 
     /// Its way out waits behind the yell and is dropped: it keeps its life, or

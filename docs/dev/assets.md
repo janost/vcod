@@ -65,8 +65,9 @@ cache is); a test only reads them. `client_tools` turns that off
 
 A CoD2 `.d3dbsp` is parsed once (`MapFile`) into the `MapWorld` and the
 `ClipMap`, built side by side (`LoadedMap`). `ClipMap::build` reads
-`ClipLumps`, never the `D3dBsp`. The server's collision and combat and the
-client's prediction share one `Arc<ClipMap>` per load.
+`ClipLumps`, never the `D3dBsp`. The server's collision and combat share one
+`Arc<ClipMap>` per load, as the client's prediction, light grid and snow do
+(`MapWorld::clip`).
 
 The read-ahead and referenced-flag rule for CoD2 loads is in
 [traps.md](traps.md#assets).

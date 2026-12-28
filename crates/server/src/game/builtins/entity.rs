@@ -6,6 +6,7 @@
 use crate::configstrings::CsRange;
 use crate::game::entity::{FIRST_HUD_ELEM, ThinkFn};
 use crate::game::host::{GameHost, LinkOp, SimOp, SpawnMode, SpawnRequest};
+use crate::game::profile::WeaponNumbering;
 use crate::game::slot::ClientSlot;
 use crate::game::trigger::{PLAYER_MAXS, PLAYER_MINS};
 use crate::server::MAX_CLIENTS;
@@ -53,6 +54,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("enablelinkto", enable_link_to),
     ("enablegrenadetouchdamage", enable_grenade_touch_damage),
     ("disablegrenadetouchdamage", disable_grenade_touch_damage),
+    ("disablegrenadebounce", disable_grenade_bounce),
     ("sethintstring", set_hint_string),
     ("setcursorhint", set_cursor_hint),
     ("useby", use_by),
@@ -76,16 +78,16 @@ pub(crate) fn entity_receiver(recv: Recv) -> Result<EntId, ErrorKind> {
 }
 
 /// `getEntByNum(n)` (0x5d0a0): undefined past 1023 and for a free slot.
-fn get_ent_by_num(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let n = super::args::int(args.first(), "getEntByNum takes a number")?;
+fn get_ent_by_num(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let n = super::args::int(cx, args.first(), "getEntByNum takes a number")?;
     let id = u32::try_from(n).ok().and_then(|n| host.ents.handle(n));
     let id = id.filter(|id| id.0 < FIRST_HUD_ELEM);
     Ok(id.map_or(Value::Undefined, Value::Entity))
 }
 
 /// `isPlayerNumber(n)` (0x5f030): whether `n` is one of the 64 client numbers, taken or not.
-fn is_player_number(_: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let n = super::args::int(args.first(), "isPlayerNumber takes a number")?;
+fn is_player_number(_: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let n = super::args::int(cx, args.first(), "isPlayerNumber takes a number")?;
     Ok(Value::Int((0..MAX_CLIENTS as i32).contains(&n).into()))
 }
 
@@ -343,7 +345,9 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     for (notified, other) in host.impacts(slot, &touched) {
         cx.notify(Target::Entity(notified), touch, vec![other]);
     }
-    host.clients[slot].prone_cone = vcod_common::pmove::ProneCone::of(&sim.ps);
+    let c = &mut host.clients[slot];
+    c.prone_cone = vcod_common::pmove::ProneCone::of(&sim.ps);
+    (c.fatigue, c.ads) = (sim.ps.fatigue, sim.ps.ads_active);
     let origin_field = cx.intern_folded("origin");
     host.set_field(cx, id, origin_field, Value::Vector(moved))?;
     // `SetClientViewAngle` writes the spot's angles (0x4209f); a playing client's think leaves (0,
@@ -393,6 +397,10 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
         _ => false,
     });
     host.client_link_ops.retain(|(s, _)| *s != slot);
+    // `ClientSpawn` stores `ent->flags` whole (1.1d 0x4276b).
+    if let Some(e) = host.ents.get_mut(id) {
+        e.grenades_pass = false;
+    }
     // `ClientSpawn` never writes `ent->health` (combat doc 5.6): the entity keeps what it held
     // until the gametype writes it. `player_die` is the `die` pointer again (0x42753).
     let v = &mut host.clients[slot].vitals;
@@ -494,17 +502,30 @@ fn spawn_think(
     (at, view[1], sim, touched)
 }
 
+/// What 1.7's `spawn` makes beside the weapons (`G_CallSpawnEntity`'s table, 0x821f920).
+const SPAWNS_4: [&str; 6] = [
+    "info_notnull",
+    "info_notnull_big",
+    "trigger_radius",
+    "script_model",
+    "script_origin",
+    "script_vehicle_collmap",
+];
+
 /// `spawn(classname, origin [, spawnflags])` (0x5d268): a live entity with
 /// the fields set, numbered after everything already in the table. An item
 /// classname makes an item (`dm.gsc`'s `dropHealth` spawns `item_health`).
 fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
-    let num = super::args::as_float;
+    const USAGE: &str = "spawn takes a classname, an origin and optional spawnflags";
+    let num = |v: &Value| cx.as_float(*v);
     // CoD4's `spawn("trigger_radius", origin, flags, radius, height)`, the claymore and C4
     // detection triggers (cod4-hud.md 16.2).
     let mut round = None;
     let (cls, at, flags) = match args {
         [Value::String(cls), Value::Vector(at)] => (*cls, *at, 0),
-        [Value::String(cls), Value::Vector(at), Value::Int(flags)] => (*cls, *at, *flags),
+        [Value::String(cls), Value::Vector(at), flags] => {
+            (*cls, *at, super::args::int(cx, Some(flags), USAGE)?)
+        }
         [
             Value::String(cls),
             Value::Vector(at),
@@ -519,9 +540,7 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
             (*cls, *at, *flags)
         }
         _ => {
-            return Err(ErrorKind::BadType(
-                "spawn takes a classname, an origin and optional spawnflags",
-            ));
+            return Err(ErrorKind::BadType(USAGE));
         }
     };
     let id = host.ents.spawn(cx)?;
@@ -536,12 +555,30 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
     // `G_SpawnItem` for a `bg_itemlist` classname: it falls from this frame's item pass, so the
     // landing aligns the angles the script writes after `spawn` returns.
     let name = cx.resolve(cls).to_string();
-    if let Some(index) = crate::items::classname_index(host.defs, &name) {
-        let item = crate::items::item_name(host.defs, index)
-            .unwrap_or(&name)
-            .to_string();
-        host.register_item(&item)?;
+    // `GScr_Spawn` (CoD2 0x81112bc, 1.7 0x80bf638) leaves the entity behind.
+    let unable = || ErrorKind::Custom(format!("unable to spawn \"{name}\" entity"));
+    if host.as_cod4().is_some() {
+        if let Some(weapon) = name.strip_prefix("weapon_") {
+            let index = super::cod4::weapon_index(host, weapon)?.filter(|&i| i > 0);
+            super::cod4::spawn_weapon(host, cx, id, index.ok_or_else(unable)?, flags & 1 != 0);
+            return Ok(Value::Entity(id));
+        }
+        if !SPAWNS_4.contains(&name.as_str()) {
+            return Err(unable());
+        }
+    }
+    if let Some(index) = host.item_of_class(&name) {
+        let defs = host.defs.clone();
+        if let Some(item) = crate::items::item_name(&defs, index) {
+            host.register_item(item)?;
+        }
         crate::game::item::spawn_in_place(host, cx, id, index, flags);
+    } else if name.starts_with("weapon_")
+        && host.profile.weapons == WeaponNumbering::Registered
+        && !host.initializing
+    {
+        // A weapon the level has not.
+        return Err(unable());
     } else if name == "script_model" {
         crate::game::spawn::link_script_model(host, cx, id);
     } else if name == "script_brushmodel" {
@@ -609,13 +646,13 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
         .schedule(id, ThinkFn::Free, host.level_time_ms + DELETE_DEFER_MS);
 }
 
-fn set_hidden(host: &mut GameHost, recv: Recv, hidden: bool) -> Ret {
+fn set_hidden(host: &mut GameHost, recv: Recv, mask: impl FnOnce(u64) -> u64) -> Ret {
     let id = entity_receiver(recv)?;
     let e = host
         .ents
         .get_mut(id)
         .ok_or(ErrorKind::BadType("no such entity"))?;
-    e.hidden = hidden;
+    e.hidden_from = mask(e.hidden_from);
     Ok(Value::Undefined)
 }
 
@@ -677,11 +714,25 @@ fn set_solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, solid: bool) -> Ret {
 /// entity, not script-struct keys: `_load.gsc` hides every exploder model
 /// at load, and a hidden entity goes out with `EF_NODRAW`.
 pub fn hide(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
-    set_hidden(host, recv, true)
+    set_hidden(host, recv, |_| u64::MAX)
 }
 
 pub fn show(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
-    set_hidden(host, recv, false)
+    set_hidden(host, recv, |_| 0)
+}
+
+/// `ent showToPlayer(player)` (CoD2 0x8112178, CoD4 0x80c4252): his bit alone goes, so it shows
+/// a hidden entity to him and changes nothing on one that shows.
+pub fn show_to_player(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let Some(&Value::Entity(player)) = args.first() else {
+        return Err(ErrorKind::BadType("not an entity"));
+    };
+    let Some(slot) = ClientSlot::of_entity(&host.ents, player) else {
+        return Err(ErrorKind::BadType(
+            "showToClient error: param must be a client entity",
+        ));
+    };
+    set_hidden(host, recv, |mask| mask & !(1 << slot.index()))
 }
 
 pub fn solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
@@ -850,7 +901,10 @@ pub fn is_alive(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
 pub fn is_defined(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let defined = match args.first() {
         None | Some(Value::Undefined) => false,
-        Some(Value::Entity(id)) => host.ents.get(*id).is_some(),
+        Some(Value::Entity(id)) => {
+            let taken = host.as_cod4().is_some_and(|c4| c4.taken.contains(id));
+            !taken && host.ents.get(*id).is_some()
+        }
         Some(_) => true,
     };
     Ok(Value::Int(defined as i32))
@@ -869,17 +923,13 @@ pub fn is_touching(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
     ))
 }
 
-/// `self linkTo(parent [, tag [, originOffset, anglesOffset]])` (0x59cc4; object model doc 23.2). A
-/// client's offset is the gap it stands at, and it takes no tag; the sim owns the playerstate, so
-/// the edge is queued. The rest goes through `crate::game::link`.
+/// `self linkTo(parent [, tag [, originOffset, anglesOffset]])` (0x59cc4; object model doc 23.2),
+/// through `crate::game::link`. The sim owns a client's playerstate, so his edge is queued.
 pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let child = entity_receiver(recv)?;
     let Some(&Value::Entity(parent)) = args.first() else {
         return Err(ErrorKind::BadType("linkTo needs an entity to link to"));
     };
-    if let Some(slot) = ClientSlot::of_entity(&host.ents, child) {
-        return link_client(host, cx, slot, child, parent);
-    }
     let classname = super::super::link::classname(host, cx, child);
     if !super::super::link::has_link_bit(host, child, &classname) {
         return Err(ErrorKind::Custom(format!(
@@ -899,32 +949,14 @@ pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
     } else {
         None
     };
-    super::super::link::link(host, cx, child, parent, tag.as_deref(), offset)
-        .map(|()| Value::Undefined)
-        .map_err(|e| ErrorKind::Custom(e.message()))
-}
-
-fn link_client(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    slot: ClientSlot,
-    child: EntId,
-    parent: EntId,
-) -> Ret {
-    let origin = cx.intern_folded("origin");
-    let at = |host: &mut GameHost, cx: &mut Cx, id| host.vec_field_at(cx, id, origin).to_array();
-    let child = at(host, cx, child);
-    let anchor = at(host, cx, parent);
-    let angles = cx.intern_folded("angles");
-    let parent_angles = host.vec_field_at(cx, parent, angles).to_array();
-    // In the parent's own frame, so a turning parent swings the child round
-    // with it (docs/research/cod11-movers.md, section 13).
-    let d = glam::Vec3::from(child) - glam::Vec3::from(anchor);
-    let axis = vcod_common::x87::angles_to_axis(parent_angles.into());
-    let offset = [d.dot(axis[0]), d.dot(axis[1]), d.dot(axis[2])];
-    host.client_link_ops
-        .push((slot.index(), LinkOp::Link { parent, offset }));
-    Ok(Value::Undefined)
+    let tag = tag.as_deref();
+    match ClientSlot::of_entity(&host.ents, child) {
+        Some(slot) => super::super::link::link_client(host, cx, child, parent, tag, offset)
+            .map(|l| host.client_link_ops.push((slot.index(), LinkOp::Link(l)))),
+        None => super::super::link::link(host, cx, child, parent, tag, offset),
+    }
+    .map(|()| Value::Undefined)
+    .map_err(|e| ErrorKind::Custom(e.message()))
 }
 
 /// `self unlink()` (0x5d594), `G_EntUnlink`: the entity stays where the link
@@ -966,6 +998,14 @@ pub fn disable_grenade_touch_damage(
     _args: &[Value],
 ) -> Ret {
     set_grenade_touch(host, recv, false)
+}
+
+/// `ent disableGrenadeBounce()` (1.1d 0x5df8c, UO 0x69ccb): a thrown grenade flies through him or
+/// it (cod11-combat.md 12.1).
+fn disable_grenade_bounce(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let e = host.ents.get_mut(entity_receiver(recv)?);
+    e.ok_or(ErrorKind::BadType("no such entity"))?.grenades_pass = true;
+    Ok(Value::Undefined)
 }
 
 fn set_grenade_touch(host: &mut GameHost, recv: Recv, on: bool) -> Ret {
@@ -1534,11 +1574,11 @@ mod tests {
         vm.with_cx(|cx| {
             let e = host.ents.spawn(cx).unwrap();
             let t = Some(Target::Entity(e));
-            assert!(!host.ents.get(e).unwrap().hidden);
+            assert!(!host.ents.get(e).unwrap().hidden());
             hide(&mut host, cx, t, &[]).unwrap();
-            assert!(host.ents.get(e).unwrap().hidden);
+            assert!(host.ents.get(e).unwrap().hidden());
             show(&mut host, cx, t, &[]).unwrap();
-            assert!(!host.ents.get(e).unwrap().hidden);
+            assert!(!host.ents.get(e).unwrap().hidden());
             not_solid(&mut host, cx, t, &[]).unwrap();
             assert!(!host.ents.get(e).unwrap().solid);
         });
@@ -1982,10 +2022,11 @@ mod tests {
                 host.client_link_ops,
                 vec![(
                     0,
-                    LinkOp::Link {
+                    LinkOp::Link(crate::game::link::ClientLink {
                         parent: zone,
+                        tag: None,
                         offset: [10.0, 0.0, 0.0]
-                    }
+                    })
                 )]
             );
             unlink(&mut host, cx, Some(Target::Entity(player)), &[]).unwrap();

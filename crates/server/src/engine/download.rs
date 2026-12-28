@@ -391,7 +391,7 @@ impl<G: DownloadWire> Download<G> {
             } else {
                 "EXE_AUTODL_SERVERDISABLED"
             }
-        } else if vcod_common::pak_checksum::fs_iw_iwd(&self.name, "main") {
+        } else if stock_iwd(&self.name) {
             log::debug!(
                 "clientDownload: {:?} cannot download IW iwd files",
                 self.name
@@ -423,6 +423,16 @@ impl<G: DownloadWire> Download<G> {
         G::write_redirect(w, url, file.size(), i32::from(cvars.www_disconnected));
         self.name.clear();
     }
+}
+
+/// Whether `name` opens a stock iwd. Retail's own `FS_iwIwd` test gets the `.iwd` too and lets
+/// `main/iw_00.iwd` pass (cod2-protocol.md 11.5).
+pub(crate) fn stock_iwd(name: &str) -> bool {
+    let rel = vcod_common::game_dir::confined_rel_path(name.trim_start_matches(['/', '\\']));
+    rel.is_some_and(|rel| {
+        let name = rel.to_string_lossy().to_ascii_lowercase();
+        vcod_common::pk3::is_stock_iwd(name.strip_suffix(".iwd").unwrap_or(&name))
+    })
 }
 
 /// The dvars CoD2's and CoD4's `SV_WriteDownloadToClient` read (CoD4

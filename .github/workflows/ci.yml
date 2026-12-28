@@ -17,7 +17,8 @@ on:
 # run of these jobs does not cancel the push's own.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  # A push never cancels the run before it: the Windows job would seldom finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every job only reads the repository.
 permissions:

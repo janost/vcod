@@ -101,9 +101,8 @@ impl Server {
         }
         // `CM_LoadMap`'s last pass drops the load on a static model with no
         // name or a scale axis at 0 (xmodel-v14-format.md 5.3.2.1, 5.3.2.3).
-        if let Some(e) =
-            vcod_common::props::static_model_error(&bsp.entities, self.game.proto.is_uo())
-        {
+        let (game, uo) = (vcod_common::game::Game::Cod1, self.game.proto.is_uo());
+        if let Some(e) = vcod_common::props::static_model_error(&bsp.entities, game, uo) {
             return Err(kept(anyhow::Error::msg(e)));
         }
         let mut world = World::try_from_bsp(&bsp, Some(&*fs)).map_err(kept)?;
@@ -477,10 +476,16 @@ impl Server {
                 self.enter_world(slot, Some(&entering));
             }
         }
-        // 4.3: `SV_Frame`'s cvar flush carrying the bumped `sv_serverid`,
-        // which is what puts the client on the new id.
+        // 4.3: `SV_Frame`'s cvar flush: configstring 0 when the new level moved it, as a
+        // rotation's gametype does on 1.1, then the `sv_serverid` that puts a client on the new id.
+        self.flush_serverinfo();
+        self.sync_sent_configstrings();
+        let info_moved = table.first() != self.core.configstrings.first();
         for slot in 0..self.core.clients.len() {
             if self.core.clients[slot].is_some() {
+                if info_moved {
+                    self.send_configstring_update(slot, CS_SERVERINFO);
+                }
                 self.send_configstring_update(slot, 1);
             }
         }
@@ -1292,8 +1297,8 @@ mod tests {
         assert!(c.sim.is_some());
     }
 
-    /// The team score that `ExitLevel` zeroes in the game only (coduo-diff.md
-    /// 22.2, "Round and map ends").
+    /// The team score that `ExitLevel` zeroes in the game only (coduo-diff.md 22.2, "Round and
+    /// map ends"), and a rotation's gametype, which 1.1 restarts in place on (map-cycle doc 4.3).
     #[test]
     fn a_restart_sends_the_slots_the_incoming_level_changed() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1311,28 +1316,38 @@ mod tests {
         );
         sv.load_scripts(Rc::new(fs)).expect("load the scripts");
         let mut nc = begun(&mut sv, now);
-        let mut seen: Vec<String> = Vec::new();
-        for _ in 0..4 {
-            sv.tick(now);
-            for (_, pkt) in sv.take_outgoing() {
-                server_commands(&mut nc, &pkt, &huff);
+        let mut sent = |sv: &mut Server| {
+            let mut seen: Vec<String> = Vec::new();
+            for _ in 0..4 {
+                sv.tick(now);
+                for (_, pkt) in sv.take_outgoing() {
+                    seen.extend(server_commands(&mut nc, &pkt, &huff));
+                }
             }
-        }
+            seen
+        };
+        sent(&mut sv);
         assert_eq!(sv.configstring(6), "1");
 
         sv.map_restart(&mut Redirect::log())
             .expect("the restart failed");
-        for _ in 0..4 {
-            sv.tick(now);
-            for (_, pkt) in sv.take_outgoing() {
-                seen.extend(server_commands(&mut nc, &pkt, &huff));
-            }
-        }
-        let d = seen.iter().position(|c| c == "d 6 0");
-        let n = seen.iter().position(|c| c == "n");
+        let seen = sent(&mut sv);
+        // The client acknowledges nothing, so the last message holds every command again.
+        let at = |seen: &[String], s: &str| seen.iter().rposition(|c| c.starts_with(s));
         assert!(
-            matches!((d, n), (Some(d), Some(n)) if d < n),
+            matches!((at(&seen, "d 6 0"), at(&seen, "n")), (Some(d), Some(n)) if d < n),
             "no `d 6 0` ahead of the `n` in {seen:?}"
+        );
+        assert_eq!(at(&seen, "d 0 "), None, "the same serverinfo in {seen:?}");
+
+        // The overlaid script again under a name the serverinfo tells apart.
+        sv.set_cvar("sv_mapRotation", "gametype DM map mp_carentan");
+        sv.push_console("map_rotate");
+        let seen = sent(&mut sv);
+        let order = ["n", "d 0 \\g_gametype\\DM\\", "d 1 "].map(|s| at(&seen, s));
+        assert!(
+            order[0].is_some() && order.is_sorted_by(|a, b| a < b),
+            "`n`, the new gametype's `d 0`, `d 1` at {order:?} in {seen:?}"
         );
     }
 

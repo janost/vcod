@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod loose;
+pub mod sent;
 
 /// One open archive file read at a cursor of its own: clones share the
 /// handle and read with positioned reads, so no clone moves another's.
@@ -218,6 +219,11 @@ pub struct Pk3Fs {
     // Same with '@' normalized to '_'; BSP material names sometimes spell the
     // '@' surface-type separator as '_'. Consulted when the exact lookup misses.
     alias_index: HashMap<String, (usize, usize)>,
+    /// `index` without the paks of `distrusted`, for the paths where one of them is on top.
+    trusted_index: HashMap<String, (usize, usize)>,
+    /// Parallel to `archives`: a server sent it and `lists` do not use it.
+    distrusted: Vec<bool>,
+    sent: sent::SentPaks,
     // Parallel to `archives`, each file held open. A read takes a clone
     // (shared directory, own cursor), so several threads read side by side.
     open: Vec<zip::ZipArchive<SharedFile>>,
@@ -266,6 +272,8 @@ pub struct ServerPaks {
     pure: Vec<i32>,
     /// The paks the server's level uses.
     referenced: Vec<i32>,
+    /// The server's mod directory, whose paks it uses too.
+    fs_game: Option<String>,
 }
 
 impl ServerPaks {
@@ -275,10 +283,19 @@ impl ServerPaks {
             false => ("sv_paks", "sv_referencedPaks"),
         };
         let list = |key| crate::net::download::checksum_list(systeminfo, key);
+        let fs_game = crate::net::info_value_for_key(systeminfo, "fs_game")
+            .filter(|g| !["main", "uo"].iter().any(|b| b.eq_ignore_ascii_case(g)));
         ServerPaks {
             pure: list(pure),
             referenced: list(referenced),
+            fs_game: fs_game.map(str::to_string),
         }
+    }
+
+    /// Whether the server's level or its mod uses `pak`.
+    fn uses(&self, pak: &PakInfo) -> bool {
+        self.referenced.contains(&pak.checksum)
+            || (self.fs_game.as_ref()).is_some_and(|g| g.eq_ignore_ascii_case(&pak.game))
     }
 
     /// A pure server's list: a pak off it is left out, but for the
@@ -802,6 +819,7 @@ impl Pk3Fs {
             }
         }
         let lists = lists.cloned().unwrap_or_default();
+        let sent = sent::SentPaks::read(&dirs);
         let found = paks;
         let mut paks = Vec::with_capacity(found.len());
         for (p, keep) in found.iter().zip(lists.keeps(&found, kind)) {
@@ -825,6 +843,8 @@ impl Pk3Fs {
         }
         let mut index = HashMap::new();
         let mut alias_index = HashMap::new();
+        let mut trusted_index = HashMap::new();
+        let mut distrusted = Vec::with_capacity(paks.len());
         let zips = crate::laps::par_map(&paks, |pak| {
             Ok(zip::ZipArchive::new(SharedFile::open(&pak.path)?)?)
         });
@@ -836,12 +856,21 @@ impl Pk3Fs {
                 continue;
             };
             let i = open.len();
+            let distrust = sent.holds(&pak) && !lists.uses(&pak);
+            // Before its entries: two of them may fold to one path.
+            distrusted.push(distrust);
             for (entry, name) in zip.file_names_raw().enumerate() {
                 let key = path_key(&entry_name(name));
                 if key.contains('@') {
                     alias_index.insert(key.replace('@', "_"), (i, entry));
                 }
-                index.insert(key, (i, entry));
+                if !distrust {
+                    index.insert(key, (i, entry));
+                } else if let Some(under) = index.insert(key.clone(), (i, entry))
+                    && !distrusted[under.0]
+                {
+                    trusted_index.insert(key, under);
+                }
             }
             open.push(zip);
             readable_paks.push(pak);
@@ -872,6 +901,9 @@ impl Pk3Fs {
             fake_checksum: AtomicI32::new(0),
             index,
             alias_index,
+            trusted_index,
+            distrusted,
+            sent,
             open,
             overlay: HashMap::new(),
             vanilla,
@@ -908,10 +940,12 @@ impl Pk3Fs {
     }
 
     /// Whether a search path opened over the same paks under `lists` would
-    /// read as this one does.
+    /// read as this one does, menus and configs too.
     pub fn reads_same_under(&self, lists: &ServerPaks) -> bool {
         let kind = ArchiveKind::of(self.game);
-        self.lists.pure().is_some() == lists.pure().is_some()
+        let mut sent = self.found.iter().filter(|p| self.sent.holds(p));
+        sent.all(|p| self.lists.uses(p) == lists.uses(p))
+            && self.lists.pure().is_some() == lists.pure().is_some()
             && self.lists.keeps(&self.found, kind) == lists.keeps(&self.found, kind)
     }
 
@@ -976,15 +1010,27 @@ impl Pk3Fs {
     /// loose files, then the next directory's, the `localized_*` paks under them all. The `@` alias
     /// answers only when no exact name does.
     fn hit(&self, key: &str) -> Option<Hit<'_>> {
-        let pak = self.index.get(key);
+        self.hit_over(self.index.get(key), key).or_else(|| {
+            let &(ai, entry) = self.alias_index.get(key)?;
+            Some(Hit::Pak(ai, entry))
+        })
+    }
+
+    /// [`Self::hit`] past the paks of `distrusted`.
+    fn trusted_hit(&self, key: &str) -> Option<Hit<'_>> {
+        let top = self.index.get(key).filter(|(ai, _)| !self.distrusted[*ai]);
+        self.hit_over(top.or_else(|| self.trusted_index.get(key)), key)
+    }
+
+    /// `pak`, the highest one's entry of `key`, or a loose file over it.
+    fn hit_over(&self, pak: Option<&(usize, usize)>, key: &str) -> Option<Hit<'_>> {
         if let Some(f) = self.loose.readable(key) {
             let over = pak.and_then(|(ai, _)| self.pak_dir[*ai]);
             if over.is_none_or(|d| f.dir > d) {
                 return Some(Hit::Loose(&f.path));
             }
         }
-        pak.or_else(|| self.alias_index.get(key))
-            .map(|&(ai, entry)| Hit::Pak(ai, entry))
+        pak.map(|&(ai, entry)| Hit::Pak(ai, entry))
     }
 
     /// The `cp` command after a map load (`crate::pak_checksum::pure_command`), keyed with the
@@ -1065,6 +1111,9 @@ impl Pk3Fs {
             fake_checksum: AtomicI32::new(0),
             index: HashMap::new(),
             alias_index: HashMap::new(),
+            trusted_index: HashMap::new(),
+            distrusted: Vec::new(),
+            sent: sent::SentPaks::default(),
             open: Vec::new(),
             overlay: HashMap::new(),
             vanilla: false,
@@ -1099,26 +1148,46 @@ impl Pk3Fs {
         self.read_limited(path, MAX_ENTRY_BYTES)
     }
 
+    /// For the menus and configs that run on their own: without the paks that servers sent, but
+    /// for those the server of [`ServerPaks`] uses.
+    pub fn trusted(&self) -> Trusted<'_> {
+        Trusted {
+            fs: self,
+            cache: Default::default(),
+        }
+    }
+
+    /// How many paks [`Self::trusted`] leaves out.
+    pub fn distrusted(&self) -> usize {
+        self.distrusted.iter().filter(|d| **d).count()
+    }
+
     /// `None` when the entry is missing, unreadable, or inflates past
     /// `limit` bytes. The zip central directory's size field only sizes the
     /// buffer; the stream itself is bounded, since the field can lie.
     pub fn read_limited(&self, path: &str, limit: u64) -> Option<Vec<u8>> {
-        self.read_flagging(path, limit, true)
+        self.read_flagging(path, limit, true, Self::hit)
     }
 
     /// [`Self::read`] that marks no pak referenced: a read ahead of need
     /// (a load's parallel prefetch), whose user calls [`Self::mark_read`]
     /// on the path if and when it takes the bytes.
     pub fn read_unflagged(&self, path: &str) -> Option<Vec<u8>> {
-        self.read_flagging(path, MAX_ENTRY_BYTES, false)
+        self.read_flagging(path, MAX_ENTRY_BYTES, false, Self::hit)
     }
 
-    fn read_flagging(&self, path: &str, limit: u64, flag: bool) -> Option<Vec<u8>> {
+    fn read_flagging<'a>(
+        &'a self,
+        path: &str,
+        limit: u64,
+        flag: bool,
+        find: impl Fn(&'a Self, &str) -> Option<Hit<'a>>,
+    ) -> Option<Vec<u8>> {
         let key = path_key(path);
         if let Some(file) = self.overlay.get(&key) {
             return (file.size() as u64 <= limit).then(|| file.first(file.size()));
         }
-        let (ai, entry) = match self.hit(&key)? {
+        let (ai, entry) = match find(self, &key)? {
             Hit::Pak(ai, entry) => (ai, entry),
             Hit::Loose(file) => {
                 if self.loose.fakes_checksum(&key) {
@@ -1227,9 +1296,9 @@ impl Pk3Fs {
         names
     }
 
-    /// `FS_GetFileList(dir, "")`: the files directly under `dir/`, highest-priority pak first, each
-    /// pak in its central-directory order, a directory's loose files after its paks, a name already
-    /// listed skipped. Names as the pak spells them, without `dir/` (coduo-vehicles.md 10.1).
+    /// `FS_GetFileList(dir, "")` (coduo-vehicles.md 10.1): the names directly under `dir/`, pak by
+    /// pak from the highest, a directory's loose files after its paks, each once. A CoD1 pak's are
+    /// lower case, as `FS_LoadZipFile` stores them (cod11-items.md 15.1).
     pub fn list_dir_in_search_order(&self, dir: &str) -> Vec<String> {
         self.list_dir_for(dir, "")
     }
@@ -1269,7 +1338,10 @@ impl Pk3Fs {
                     .filter(|p| p.eq_ignore_ascii_case(&prefix))
                     .map(|_| &name[prefix.len()..])
                 {
-                    add(rest);
+                    match self.game.uses_iwds() {
+                        true => add(rest),
+                        false => add(&rest.to_ascii_lowercase()),
+                    }
                 }
             }
         }
@@ -1278,7 +1350,7 @@ impl Pk3Fs {
     }
 
     /// `FS_GetFileList(dir, ext)` (CoDMP.exe 0x42b2a0): [`Self::list_dir_in_search_order`] keeping
-    /// the names that end in `ext`, the overlay's (sorted) first. Full paths, the pak's spelling.
+    /// the names that end in `ext`, the overlay's (sorted) first. Full paths.
     pub fn file_list(&self, dir: &str, ext: &str) -> Vec<String> {
         let dir = dir.trim_end_matches('/');
         let prefix = format!("{}/", dir.to_lowercase());
@@ -1371,6 +1443,37 @@ impl Pk3Fs {
     fn flags(&self, key: &str) -> bool {
         flags_reference(key)
             && !(key.starts_with("xmodelsurfs/") && self.surfs_unflagged.load(Ordering::Relaxed))
+    }
+}
+
+/// [`Pk3Fs::trusted`].
+pub struct Trusted<'a> {
+    fs: &'a Pk3Fs,
+    cache: crate::asset_source::AssetCache,
+}
+
+impl crate::asset_source::AssetSource for Trusted<'_> {
+    fn game(&self) -> crate::game::Game {
+        self.fs.game
+    }
+
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        (self.fs).read_flagging(path, MAX_ENTRY_BYTES, true, Pk3Fs::trusted_hit)
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        let key = path_key(path);
+        self.fs.overlay.contains_key(&key) || self.fs.trusted_hit(&key).is_some()
+    }
+
+    fn list(&self, dir: &str, ext: &str) -> Vec<String> {
+        let mut names = crate::asset_source::AssetSource::list(self.fs, dir, ext);
+        names.retain(|n| self.exists(n));
+        names
+    }
+
+    fn cache(&self) -> &crate::asset_source::AssetCache {
+        &self.cache
     }
 }
 
@@ -1679,7 +1782,7 @@ mod tests {
         );
         let fs = Pk3Fs::open(dir.path()).unwrap();
         let got = fs.file_list("maps/mp/gametypes", ".gsc");
-        let want = ["tdm.GSC", "SD.gsc", "bel.gsc", "dm.gsc"].map(gt);
+        let want = ["tdm.gsc", "sd.gsc", "bel.gsc", "dm.gsc"].map(gt);
         assert_eq!(got, want);
     }
 

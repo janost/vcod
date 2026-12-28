@@ -39,12 +39,7 @@ pub fn get_team_score(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Val
 /// scoreboard drain reads.
 pub fn set_team_score(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (i, cs) = team(cx, args.first())?;
-    // `Scr_GetInt` truncates a float rather than refusing it.
-    let n = match args.get(1) {
-        Some(Value::Int(n)) => *n,
-        Some(Value::Float(f)) => *f as i32,
-        _ => return Err(ErrorKind::BadType("setTeamScore takes a number")),
-    };
+    let n = super::args::int(cx, args.get(1), "setTeamScore takes a number")?;
     host.team_scores[i] = n;
     host.configstrings.set(cs, n.to_string());
     host.ranks_dirty = true;

@@ -7,9 +7,9 @@ use vcod_common::asset_source::AssetSource;
 use vcod_common::fguard;
 
 use glam::Vec3;
-use vcod_cod2::lightgrid::{self, GridSample, SIGHT_MASK, StaticModelKeys};
+use vcod_cod2::collision::ClipMap;
+use vcod_cod2::lightgrid::{self, GridSample, StaticModelKeys};
 use vcod_cod2::world::SunLight;
-use vcod_common::collision::CollisionWorld;
 use vcod_common::mapworld::{LightGrid, MapWorld};
 use vcod_common::props::Props;
 
@@ -50,24 +50,16 @@ pub fn probe_set(s: &GridSample, sun: &SunLight, identity_light: f32) -> GpuLigh
 pub struct Cod2Lighting {
     grid: LightGrid,
     sun: SunLight,
-    clip: Arc<CollisionWorld>,
+    clip: Arc<ClipMap>,
 }
 
 impl Cod2Lighting {
     /// `None` for a map without a light grid (every CoD1 map).
-    #[cfg(test)]
     pub fn new(bsp: &MapWorld) -> Option<Self> {
-        bsp.light_grid.as_ref()?;
-        Self::with_clip(bsp, CollisionWorld::build(bsp, &[]))
-    }
-
-    /// `clip` is `bsp`'s world built already (`CollisionWorld::build(bsp, &[])`).
-    pub fn with_clip(bsp: &MapWorld, clip: CollisionWorld) -> Option<Self> {
-        let grid = bsp.light_grid.clone()?;
         Some(Cod2Lighting {
-            grid,
+            grid: bsp.light_grid.clone()?,
             sun: vcod_cod2::world::sun_light(&bsp.entities),
-            clip: Arc::new(clip),
+            clip: bsp.clip.clone()?,
         })
     }
 
@@ -78,9 +70,11 @@ impl Cod2Lighting {
 
     /// A corner flagged occluded counts only when the world does not cut the sight line to it.
     pub fn sample(&self, p: Vec3) -> GridSample {
-        let blocked =
-            |a: Vec3, b: Vec3| self.clip.point_trace(a, b, SIGHT_MASK, false).fraction < 1.0;
-        lightgrid::sample(&self.grid, p, Some(&blocked))
+        lightgrid::sample(
+            &self.grid,
+            p,
+            Some(&|a, b| lightgrid::blocked(&self.clip, a, b)),
+        )
     }
 
     /// At its lighting point.
@@ -110,7 +104,9 @@ impl Cod2Lighting {
         props: &mut Props,
         map: impl FnOnce(&[usize], &(dyn Fn(&usize) -> GridSample + Sync)) -> Vec<GridSample>,
     ) -> Option<SmodelCache> {
-        let placements = vcod_common::props::placements(entities);
+        let blocks: Vec<_> = vcod_common::bsp::entity_blocks(entities)
+            .filter(|b| vcod_common::props::placement(b).is_some())
+            .collect();
         let needs =
             |i: usize| props.vert_lit[i] || props.vert_smodel.get(i).copied().unwrap_or(false);
         let mut wanted = vec![false; props.bounds.len()];
@@ -121,31 +117,27 @@ impl Cod2Lighting {
         // The xmodel flag matters only under `gndLt`: read once per model
         // that some such placement names.
         let mut ground_models = std::collections::HashMap::new();
-        for b in todo.iter().map(|&pi| &placements[pi].keys) {
+        for b in todo.iter().map(|&pi| &blocks[pi]) {
             if StaticModelKeys::of(b).ground.is_some()
                 && let Some(m) = b.get("model")
             {
-                ground_models
-                    .entry(m.as_str())
-                    .or_insert_with(|| ground_lit(fs, m));
+                ground_models.entry(m).or_insert_with(|| ground_lit(fs, m));
             }
         }
         let sample = |&pi: &usize| {
-            let block = &placements[pi].keys;
+            let block = &blocks[pi];
             let keys = StaticModelKeys::of(block);
             let ground_lit = block
                 .get("model")
-                .and_then(|m| ground_models.get(m.as_str()))
+                .and_then(|m| ground_models.get(m))
                 .is_some_and(|&g| g);
             let (lo, hi) = props.bounds[pi];
-            let blocked =
-                |a: Vec3, b: Vec3| self.clip.point_trace(a, b, SIGHT_MASK, false).fraction < 1.0;
             lightgrid::static_model(
                 &self.grid,
                 (lo + hi) * 0.5,
                 ground_lit,
                 &keys,
-                Some(&blocked),
+                Some(&|a, b| lightgrid::blocked(&self.clip, a, b)),
             )
         };
         let samples = map(&todo, &sample);
@@ -674,6 +666,25 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         );
         eprintln!("facing the sun {t:.1}, away {a:.1}");
         assert!(t > a, "{t} {a}");
+    }
+
+    /// mp_farmhouse's mill stands in each gametype's brush model alone (cod2-d3dbsp-format.md 9.2).
+    #[test]
+    fn a_sight_line_crosses_the_world_and_no_brush_model() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let data = fs.read("maps/mp/mp_farmhouse.d3dbsp").unwrap();
+        let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
+        let l = Cod2Lighting::new(&bsp).unwrap();
+        let cut = |p: Vec3| l.sample(p) != lightgrid::sample(&l.grid, p, None);
+        assert!(!cut(Vec3::new(-2240.0, 1362.0, 294.125)), "in the mill");
+        let by_a_wall = Vec3::new(-2796.0, 1331.0, 17.0);
+        assert!(!cut(by_a_wall), "to a corner on the wall's face");
+        let mut spawns = vcod_common::bsp::entity_blocks(&bsp.entities)
+            .filter(|b| b.get("classname").is_some_and(|c| c.ends_with("_spawn")))
+            .filter_map(|b| vcod_common::bsp::parse_vec3(b.get("origin")?));
+        assert!(spawns.any(|o| cut(Vec3::from(o) + Vec3::Z * 32.0)));
     }
 
     /// The world material with the most near-vertical area within 384 units of `p`.

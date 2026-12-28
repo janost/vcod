@@ -1121,8 +1121,8 @@ cod4-server-frame.md 2). What the server adds around the step:
   z 224.25427 (0x43604118), retail's. VERIFIED (the gate). Under the
   triangle arm's plain `f32` face fraction it landed at 224.2543
   (0x43604119) (cod4-collision.md 3).
-- The snapshot leaves out every entity `hide` hid: `ScrCmd_Hide` sets
-  `EF_NODRAW` and every bit of `r.clientMask`, INFERRED. The four
+- The snapshot leaves out every entity `hide` hid: it sets `EF_NODRAW`
+  and every bit of `r.clientMask` (cod4-gsc.md 9.5). The four
   `com_bomb_objective_d` models `war` hides (105, 109, 120, 364) are in
   every 1.7 capture's baselines with `eFlags` 0x20 and in no snapshot of
   any of them. VERIFIED live.
@@ -1398,6 +1398,14 @@ entity (`ENT_HANDLER_PLAYER_BLOCK`). INFERRED.
 
 No capture replays a second player against a mantle.
 
+A corpse's sweep meets it too, its own player's as well: the mask 0x10001 has
+its contents and a clone passes no owner (cod4-combat.md 5.2). So on 1.7 a body
+made in it hangs in the air, `pos.trType` 5 from the same spot every frame, and
+falls once the blockage goes. VERIFIED live (a throwaway capture on mp_crash: a
+script that clones the player at the end of two mantles, 80.4 and 72.9 up over a
+floor of 64.1, both down 500 ms after the mantle's end). vcod leaves that glitch
+out: a corpse falls past the blockage at once.
+
 ### 17.5 The anims
 
 - `Mantle_Move` calls `BG_AnimScriptAnimation` (0x80502ea) every frame
@@ -1594,3 +1602,123 @@ The climb's airborne press into the face along `vLadderVec` (`PRESS`, -50, `pmla
 ### 20.4 The mantle's fit test misses a body the ground trace started in
 
 `Mantle_CheckLedge`'s traces read `pm->tracemask` (pm+0x44) afresh each time (0x805181d, 0x805189c, the crouch fit at 0x80519eb before "Mantle Failed: Player can't fit crouched on ledge" 0x820a878). `PM_GroundTrace` (0x805ae58), which runs just before `Mantle_Check` (0x805d226, `jmp` to the call at 0x805bffc), clears `CONTENTS_BODY` there when its trace starts in a body (`and [pm+0x44], 0xfdffffff` at 0x805b0c8, 0x805b5cc, 0x805b686, 0x805b74f, after adding the body to the touch list). VERIFIED (the instructions). A climber whose box reaches into a teammate's on the ledge starts the ground trace in him, so the fit test no longer sees him and 1.7 offers the climb. INFERRED (the boxes' overlap). Where the boxes do not meet, the fit test sees the body and 1.7 refuses. INFERRED (the same code). `Pmove::trace_box` does the same (17.1).
+
+## 21. The server's movers
+
+`G_RunEntity` (0x80b600a) runs an entity once a frame, its link parent (+0x218)
+first, and sends it on by `eType`: 4 to 0x809727e, 3 to `G_GeneralLink`
+(0x80cbab2) with a link record, else to `G_RunItem` (0x80908bc), 2 to
+0x80ba120, 6, 10 and 13 to `G_RunMover` (0x8099e9e), a client to `G_RunClient`
+(0x80a66d6). VERIFIED (the instructions, 0x80b602b..0x80b61d7). `G_RunMover`
+runs `G_GeneralLink` for a linked mover, else `G_MoverTeam` (0x809940c) when
+either `trType` is not 0, then the think. VERIFIED (the instructions,
+0x8099ea8..0x8099ee5). The function names are INFERRED, here and below.
+
+`G_MoverTeam` moves the one entity and holds the push inlined;
+`G_TryPushingEntity` is 0x8098c7c, the position test 0x8098bba. The rule is
+CoD2's (cod2-movement.md 23): capsule traces (`G_TraceCapsule`, 0x80b408a) for
+the candidate and the spots, mask 0x811 without a `clipmask`, a blocked push
+that tries the whole list, links everybody again and then undoes the pushes.
+VERIFIED (the instructions, 0x8099096..0x8099d3f); that CoD2's is the same is
+INFERRED. What 1.7 has of its own, each VERIFIED (the instructions at the
+addresses given):
+
+- A `pos.trType` of 8 to 11 returns at once (0x809941b..0x8099435).
+- The area query's mask is 0x6000180 (0x809968f), so a body with contents
+  0x4000000 is listed too. With a `clipmask` it names no pusher (0x8099e72)
+  and its spot is never refused (0x809909e): it rides only what is its ground.
+  That is a corpse (contents 0x4000000, `clipmask` 0x10001): it moves by the
+  mover's step untested, keeps that ground and its angles, and blocks nothing
+  (0x8098fca, 0x80990ab..0x8099116).
+- `eType` 1, 3 and 4 are kept, and any other with the byte at +0x16a
+  (0x809977a..0x809978e), which `clonePlayer` sets on a corpse (0x80ad038).
+- An `eType` 3 or 4 that fits nowhere is linked again and blocks nothing
+  (0x80999c7..0x80999d0).
+- An `eType` 4's traces pass its owner, `r.ownerNum - 1`, or 1023
+  (0x8098c41, 0x809985f). It takes the mover's turn onto `r.currentAngles`
+  and `apos.trBase` (0x80992a7..0x80992ed), and the vector at +0x1c0 turns
+  with it (0x8099045..0x809909c). The undo puts that vector back and not the
+  angles (0x8099b2c..0x8099b50).
+- `amove[1]` goes onto `delta_angles[1]` in degrees (0x8099015); the undo takes
+  it off (0x8099b09).
+- A blocked mover's two `trTime`s move by `level.time - level.previousTime`
+  (0x8099cd8..0x8099cf4).
+- A mover of `eType` 6 with a model takes the model's bounds into its box
+  (0x8099d7b..0x8099e20).
+- No handler of a script mover (rows 5, 6 and 20 of 0x826cee0, by the byte at
+  +0x16e) has a `blocked` (word 2). The 99999 `MOD_CRUSH` needs a `trType` 4
+  (0x80999d9), and the binary names no `func_bobbing` or `func_pendulum`
+  (`strings`). A script's `vibrate` reaches it (cod4-gsc.md 9.5.1).
+
+`Reached_ScriptMover` (0x809ac0e) leaves a finished turn's pitch and roll at
+`(x - floor(x + 0.5)) * 360` of the turns, its yaw through 0x8190540, with no
+short grid (0x809acc3..0x809ad63): a pitch of 4 stays 4, where 1.1's reads
+3.999. VERIFIED (the instructions, the capture). Trap: a leftover of the short
+grid turns every later push of that mover. vcod does so for a brush model; a
+`script_model` such as an exploded car still ends on the short grid, up to
+0.0055 degrees off.
+
+`BG_EvaluateTrajectory` (0x80536ba) keeps `dt` on the x87 stack on a line and
+an arc (0x80536f5..0x8053738, 0x805375a..0x8053799) and stores it on a ramp
+(0x80537f8..0x8053802, 0x8053878). VERIFIED (the instructions). Ours stores it
+on all: `cod4_movers_ab` names the two snapshots where that shows, an ulp of a
+lift's height.
+
+### 21.1 A turned brush model's clip
+
+`CM_TransformedBoxTrace` (0x811e3c2) takes the box's centre off the box, adds
+it to the start and the end, subtracts the entity's origin and, on a turned
+model (0x811e1e6), turns the two points into its frame. The half box and the
+capsule stay upright there. VERIFIED (the instructions). So on a pitched model
+a standing player's centre turns with it, not his feet, which moves a body 70
+tall 1.3 units at 2.2 degrees. No stock map gives a script brush model an
+`angles` key. VERIFIED (the map zones' entity strings).
+
+### 21.2 The captures
+
+VERIFIED, a loopback run on mp_crash
+(`crates/cod4/tests/fixtures/net/play-1.7-movers-rider.txt`, its probe
+`fixtures/gsc/movers`), one client who presses nothing and brush model `*11`,
+the bomb crate, which the script moves. `cod4::capture_ab::cod4_movers_ab`
+replays it: every playerstate and entity word of the 31 s, but for the two rows
+above.
+
+| Case | Observed |
+|---|---|
+| On it, `moveZ` and `moveX` | he follows it, `groundEntityNum` the crate |
+| On it, `rotateYaw(90, 1)` | carried round it, `delta_angles[1]` 4.5 up a frame |
+| On it, `rotatePitch(4, 1)` | carried, and set 4 units aside once its edge meets him |
+| Beside it, `moveY` into him | shoved from the frame they touch, 2.4 a frame, and left there |
+| By its corner | shoved from where the capsule meets it |
+| Under it, `moveZ` down | the crate stops on his head, no damage, and goes on once he is away |
+| `linkTo` it | `pm_type` 1, `groundEntityNum` 1023, he keeps his place in its frame, `delta_angles[1]` still |
+| `linkTo` an origin that is deleted | `pm_type` 0 in the frame of the `delete` |
+
+The Beretta he dropped on it rides along on its own ground, `pos.trType` 0 in
+every snapshot, its angles as they fell. `G_RunItem` lets an item fall again
+whose ground's `pos.trType` is not 0 (0x80908cb..0x80908f4), and in the same
+frame it lands on the mover it just rode. VERIFIED (the instructions; the
+capture for the snapshots).
+
+VERIFIED, a run on mp_countdown's solid brush model `*1` (not kept; the client
+throws a C4 at his feet, `--script sticky --weapon 11 --pitch 85`): the C4 on
+it rises 24, slides 24 and turns with it, from (4.907, 0) to (0, 4.907) off its
+origin and to yaw 90 of its own; pitched, its angles take the pitch as well.
+Once the script deletes the slab, the C4, the gun and the player fall to the
+floor.
+
+VERIFIED, a third run on mp_crash's crate (not kept): the corpse of a player
+killed on it lies on the crate, and slides, turns and rises with it, its own
+angles unturned.
+
+### 21.3 A linked client
+
+`G_RunClient` puts a client with a link record at his place in the parent's
+frame (`G_SetFixedLink` mode 2, 0x80caa6a, the call at 0x80a6734), after the
+parent's own turn, sets `pm_type` 1, or 8 with +0x2f64 at 1, links him there
+and copies the origin to the playerstate. Without a record it takes a
+`pm_type` of 1 or 8 one down. VERIFIED (the instructions,
+0x80a6704..0x80a680e). That `G_FreeEntity` unlinks an entity's children is
+INFERRED from the capture's `delete`. The stock `sd` and `sab` call `unlink` on
+a planter at the end of the hold and at a break-off (`_gameobjects.gsc` 1307,
+1388). VERIFIED (the script).

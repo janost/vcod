@@ -181,12 +181,10 @@ pub fn allow_spectate_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &
             "team must be \"axis\", \"allies\", \"none\", or \"freelook\"",
         ));
     }
-    let allowed = args
-        .get(1)
-        .ok_or(ErrorKind::BadType(
-            "allowSpectateTeam takes a team and a bool",
-        ))?
-        .as_bool()?;
+    let allowed = args.get(1).ok_or(ErrorKind::BadType(
+        "allowSpectateTeam takes a team and a bool",
+    ))?;
+    let allowed = cx.as_bool(*allowed)?;
     let mask = &mut host.clients[slot].no_spectate;
     if allowed {
         *mask &= !bit;
@@ -333,7 +331,7 @@ pub fn is_looking_at(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Valu
 pub fn get_current_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let index = host.clients[slot].weapons.current as usize;
-    let name = crate::items::item_name(host.defs, index).unwrap_or("none");
+    let name = crate::items::item_name(&host.defs, index).unwrap_or("none");
     Ok(Value::String(cx.intern_exact(name)))
 }
 
@@ -364,6 +362,7 @@ pub fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value
         false => c.height,
     };
     let number = host.bodies.push(state, Some(slot), now, height, p);
+    crate::game::bodies::link(host, number);
     host.client_sim_ops.push((slot, SimOp::Cloned { number }));
     Ok(Value::Entity(host.ents.spawn_body(cx, number)))
 }
@@ -378,7 +377,7 @@ pub fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -
     };
     let name = cx.resolve(*name).to_string();
     let Some(index) = host.weapon_index(&name).filter(|&i| i != 0) else {
-        return match crate::items::classname_index(host.defs, &name) {
+        return match crate::items::classname_index(&host.weapons, &name) {
             Some(row) => Ok(Value::Entity(crate::game::item::drop_item(
                 host, cx, slot, row,
             )?)),
@@ -458,12 +457,12 @@ pub fn close_menu(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]
 
 /// `self freezeControls(bool)` (0x456ec): retail stores the bool where nothing reads it, so in 1.1
 /// MP it freezes nothing (cod11-mantle.md, "`pm_flags` 0x4000").
-pub fn freeze_controls(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+pub fn freeze_controls(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     client_receiver(host, recv)?;
     let Some(v) = args.first() else {
         return Err(ErrorKind::BadType("freezeControls takes a boolean"));
     };
-    v.as_bool()?;
+    cx.as_bool(*v)?;
     Ok(Value::Undefined)
 }
 
@@ -527,21 +526,27 @@ fn send_menu(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], tail:
     Ok(Value::Int(1))
 }
 
-/// The weapon name argument as its 1-based configstring 7 index. An unknown name is an error here;
-/// retail uses index 0 unchecked (object model doc 20, not measured).
+/// The weapon name argument as its 1-based configstring 7 index, `None` for `none` or a name no
+/// weapon has (object model doc 20.1).
 fn weapon_argument(
     host: &mut GameHost,
     cx: &Cx,
     args: &[Value],
-) -> Result<(String, usize), ErrorKind> {
+) -> Result<Option<usize>, ErrorKind> {
     let Some(Value::String(name)) = args.first() else {
         return Err(ErrorKind::BadType("that builtin takes a weapon name"));
     };
-    let name = cx.resolve(*name).to_string();
-    let index = host
-        .weapon_index(&name)
-        .ok_or(ErrorKind::BadType("no such weapon"))?;
-    Ok((name, index))
+    Ok(host.weapon_index(cx.resolve(*name)))
+}
+
+/// [`weapon_argument`] where retail raises for a name it does not know.
+fn known_weapon(
+    host: &mut GameHost,
+    cx: &Cx,
+    args: &[Value],
+) -> Result<(String, usize), ErrorKind> {
+    let index = weapon_argument(host, cx, args)?.ok_or(ErrorKind::BadType("no such weapon"))?;
+    Ok((host.weapon_name(index).unwrap_or_default(), index))
 }
 
 /// `BG_GivePlayerWeapon`'s `RegisterItem(weapon, 1)` (0x36a38): past `level.initializing` a weapon
@@ -573,7 +578,7 @@ fn never_given(host: &GameHost, index: usize) -> bool {
 /// whether a held weapon counts as an occupied slot is not measured.
 pub fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let (name, index) = weapon_argument(host, cx, args)?;
+    let (name, index) = known_weapon(host, cx, args)?;
     register_given(host, slot, &name, index)?;
     let weapons = host.weapons.clone();
     if !never_given(host, index) {
@@ -600,7 +605,9 @@ pub fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
 /// reserve and a full clip.
 pub fn give_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let (_, index) = weapon_argument(host, cx, args)?;
+    let Some(index) = weapon_argument(host, cx, args)? else {
+        return Ok(Value::Undefined);
+    };
     let weapons = host.weapons.clone();
     if host.profile.game == vcod_common::game::Game::Cod2 {
         // CoD2's `PlayerCmd_giveMaxAmmo` (Mac 0x1c2a02): a held weapon's
@@ -639,7 +646,9 @@ pub fn give_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value
 /// `startAmmo`.
 fn give_start_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let (_, index) = weapon_argument(host, cx, args)?;
+    let Some(index) = weapon_argument(host, cx, args)? else {
+        return Ok(Value::Undefined);
+    };
     let weapons = host.weapons.clone();
     if let Some(def) = weapons.get(index)
         && host.clients[slot].weapons.holds(index)
@@ -655,10 +664,12 @@ fn has_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> R
     let slot = client_receiver(host, recv)?.index();
     let name = super::args::string(cx, args.first(), "hasWeapon takes a weapon name")?;
     let held = host.clients[slot].weapons;
-    let has = (1..u64::BITS as usize).filter(|&i| held.holds(i)).any(|i| {
-        host.weapon_name(i)
-            .is_some_and(|n| n.eq_ignore_ascii_case(name))
-    });
+    let has = (1..u128::BITS as usize)
+        .filter(|&i| held.holds(i))
+        .any(|i| {
+            host.weapon_name(i)
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        });
     Ok(Value::Int(i32::from(has)))
 }
 
@@ -667,7 +678,9 @@ fn has_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> R
 /// back to ready. Object model doc, section 20.
 pub fn set_spawn_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let (_, index) = weapon_argument(host, cx, args)?;
+    let Some(index) = weapon_argument(host, cx, args)? else {
+        return Ok(Value::Undefined);
+    };
     let w = &mut host.clients[slot].weapons;
     if w.holds(index) {
         w.current = index as u8;
@@ -681,10 +694,14 @@ pub fn set_spawn_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
 pub fn switch_to_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
-    let (_, index) = weapon_argument(host, cx, args)?;
-    if !host.clients[slot].weapons.holds(index) {
+    let index = if host.profile.game == vcod_common::game::Game::Cod2 {
+        Some(known_weapon(host, cx, args)?.1)
+    } else {
+        weapon_argument(host, cx, args)?
+    };
+    let Some(index) = index.filter(|&i| host.clients[slot].weapons.holds(i)) else {
         return Ok(Value::Int(0));
-    }
+    };
     host.client_commands.push(to, format!("a {index}"));
     Ok(Value::Int(1))
 }
@@ -693,10 +710,7 @@ pub fn switch_to_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
 /// goes whether or not the weapon was held; `ps.weapon` is left for the weapon machine to put away.
 pub fn take_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("takeWeapon takes a weapon name"));
-    };
-    let Some(index) = host.weapon_index(cx.resolve(*name)) else {
+    let Some(index) = weapon_argument(host, cx, args)? else {
         return Ok(Value::Undefined);
     };
     let weapons = host.weapons.clone();
@@ -738,7 +752,7 @@ pub fn set_weapon_slot_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args
     let rest = args.get(1..).unwrap_or_default();
     let index = match rest.first() {
         Some(Value::String(a)) if cx.resolve(*a).eq_ignore_ascii_case("none") => 0,
-        _ => weapon_argument(host, cx, rest)?.1,
+        _ => known_weapon(host, cx, rest)?.1,
     };
     let weapons = host.weapons.clone();
     let standing = host.clients[client].weapons.slots[slot] as usize;
@@ -862,11 +876,7 @@ fn slot_and_rounds(
     let client = client_receiver(host, recv)?.index();
     let slot = slot_argument(cx, args)?;
     // Clamped as the int it is (0x444d7, 0x444ed), not cut to 16 bits first.
-    let rounds = match args.get(1) {
-        Some(Value::Int(n)) => *n,
-        Some(Value::Float(f)) => *f as i32,
-        _ => return Err(ErrorKind::BadType("that builtin takes a round count")),
-    };
+    let rounds = super::args::int(cx, args.get(1), "that builtin takes a round count")?;
     Ok((client, slot, rounds))
 }
 
@@ -966,11 +976,8 @@ pub fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
             "shellshock '{name}' was not precached\n"
         )));
     };
-    let secs = match duration {
-        Value::Int(i) => *i as f64,
-        Value::Float(f) => f64::from(*f),
-        _ => return Err(ErrorKind::BadType("shellshock takes a numeric duration")),
-    };
+    let usage = "shellshock takes a numeric duration";
+    let secs = super::args::double(cx, Some(duration), usage)?;
     // `duration * 1000 + 0.5`, truncated, then an unsigned test against
     // 60000, so a negative duration fails it too (0x5bc7a..0x5bcbf).
     let ms = (secs * 1000.0 + 0.5) as i32;
@@ -1257,9 +1264,25 @@ mod tests {
             set_spawn_weapon(&mut host, cx, t, &[sten]).unwrap();
             assert_eq!(host.clients[0].weapons.current, 12);
 
-            // And a name no weapon file backs is an error, not a silent zero.
-            let bogus = named(cx, "not_a_weapon_mp");
-            assert!(give_weapon(&mut host, cx, t, &[bogus]).is_err());
+            for bogus in ["none", "not_a_weapon_mp"] {
+                let arg = [named(cx, bogus)];
+                let mut ask = |f: Builtin| f(&mut host, cx, t, &arg);
+                assert!(ask(give_weapon).is_err(), "giveWeapon {bogus}");
+                assert_eq!(ask(switch_to_weapon), Ok(Value::Int(0)), "{bogus}");
+                for (name, silent) in [
+                    ("setSpawnWeapon", set_spawn_weapon as Builtin),
+                    ("giveMaxAmmo", give_max_ammo),
+                    ("giveStartAmmo", give_start_ammo),
+                    ("takeWeapon", take_weapon),
+                ] {
+                    assert_eq!(ask(silent), Ok(Value::Undefined), "{name} {bogus}");
+                }
+            }
+            host.profile = &crate::game::profile::COD2;
+            let none = named(cx, "none");
+            assert!(switch_to_weapon(&mut host, cx, t, &[none]).is_err());
+            assert_eq!(host.clients[0].weapons.held as u32 as i32, 4368);
+            assert_eq!(host.clients[0].weapons.current, 12);
         });
     }
 

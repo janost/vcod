@@ -173,27 +173,18 @@ fn replay() -> Option<Replayed> {
         now += 50;
         level.run_frame(now);
     }
-    // vcod's CoD2 `spawn` of a `weapon_*` classname makes no item: hang
-    // one at retail's, still, as the suspended spawn flag leaves it.
     let at = Vec3::new(
         c.item.f32("pos.trBase[0]"),
         c.item.f32("pos.trBase[1]"),
         c.item.f32("pos.trBase[2]"),
     );
-    let mp40 = level.rt.host.weapon_index("mp40_mp").unwrap();
-    let item = level.rt.with_host(|host, cx| {
-        crate::game::item::launch(host, cx, mp40, at, Vec3::ZERO, None).unwrap()
-    });
-    if let Some(s) = level
-        .rt
-        .host
-        .ents
-        .get_mut(item)
-        .and_then(|e| e.item.as_mut())
-    {
-        s.pos = None;
-        s.ground = 0;
-    }
+    let gun = (level.rt.host.ents.iter_inuse()).find(|(_, e)| e.item.is_some());
+    let gun = gun.expect("the script's mp40 is an item").0;
+    let ours = Vec3::from(level.rt.entity_origin_of(gun).unwrap());
+    assert!(
+        ours.distance(at) < 0.01,
+        "the mp40 hangs at {ours}, not {at}"
+    );
     let p = level.players[0].as_mut().unwrap();
     p.ps = PlayerState::from_wire(&first.ps);
     let ct = first.ps.f[0] as i32;
@@ -281,6 +272,10 @@ fn replay() -> Option<Replayed> {
             dropped_at = id.map(|id| Vec3::from(level.rt.entity_origin_of(id).unwrap()));
         }
     }
+    assert!(
+        level.rt.host.ents.get(gun).is_none(),
+        "a taken mp40 is freed"
+    );
     Some((diffs, sent, dropped_at))
 }
 

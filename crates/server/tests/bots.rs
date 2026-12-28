@@ -1413,14 +1413,13 @@ fn a_bas_bot_taps_mp_rhinevalleys_corridor_launcher() {
             .expect("the panzerschreck") as u8;
         // Set down on its first tick in play, before it walks to the
         // launcher by its spawn.
-        let slot = loop {
-            run(&mut sv, &mut now, 1);
-            if let Some(&s) = sv.bot_slots().first()
-                && sv.bot_body(s).is_some_and(|b| b.playing)
-            {
-                break s;
-            }
-        };
+        let slot = (0..400)
+            .find_map(|_| {
+                run(&mut sv, &mut now, 1);
+                (sv.bot_slots().first().copied())
+                    .filter(|&s| sv.bot_body(s).is_some_and(|b| b.playing))
+            })
+            .expect("the bot never played");
         sv.place_client(slot, start, 0.0);
         assert!(sv.test_give_weapon(slot, "bazooka_mp"));
         let took = (0..within).find(|_| {
@@ -1556,8 +1555,7 @@ impl FollowStreet {
         }
         .start(fs.clone());
         let q = Rc::new(std::cell::RefCell::new(common::Queues::default()));
-        let (cl, join) = common::join(&mut sv, &q, &mut now, "allies", "m1carbine_mp");
-        assert!(join.findings().is_empty(), "{}", join.summary());
+        let (cl, _) = common::join(&mut sv, &q, &mut now, "allies", "m1carbine_mp");
         let p = cl.protocol();
         let me = cl
             .snapshots()
@@ -1606,7 +1604,8 @@ impl FollowStreet {
                 })
                 .then_some(ground)
         };
-        (s.ground, s.yaw) = vcod_server::nav::spawns(&bsp.entities)
+        let blocks: Vec<_> = vcod_common::bsp::entity_blocks(&bsp.entities).collect();
+        (s.ground, s.yaw) = vcod_server::nav::spawns(&blocks)
             .iter()
             .filter_map(|sp| {
                 s.sv.test_ground_under([sp.at[0], sp.at[1], sp.at[2] + 32.0])

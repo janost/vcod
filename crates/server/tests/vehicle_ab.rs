@@ -341,7 +341,9 @@ fn replay_with(
     let newest = |cl: &NetClient<_>| cl.snapshots().newest().expect("a snapshot").server_time;
     let seated_at = newest(&cl).raw();
     let mut ours_first = seated_at;
+    let mut budget = common::Budget::until(&cl, seated_at + CAPTURE_LAG_MS);
     while ours_first < seated_at + CAPTURE_LAG_MS {
+        budget.frame(&cl);
         now += frame;
         let mut cmd = rebased(first_cmd, first_da, &cl);
         cmd.server_time = ours_first.max(last_sent + 1);

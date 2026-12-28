@@ -449,7 +449,7 @@ fn cod4_live_rcon_status_from_a_joined_client() {
             let [Effect::Rcon(args)] = effects.as_slice() else {
                 panic!("{line}");
             };
-            let mut got = match rcon.command(args, s.is_live()) {
+            let mut got = match rcon.command(args, s.server(), None) {
                 Cod4RconOut::Lines(l) => l,
                 Cod4RconOut::Server(text) => {
                     s.send_oob(&text);

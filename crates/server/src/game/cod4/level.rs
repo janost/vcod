@@ -31,6 +31,7 @@ use crate::game::host::{ClientEvent, SpawnMode};
 use crate::game::script::{
     MenuRef, ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE, TEAM_SPECTATOR,
 };
+use crate::game::temp_entity::withheld;
 use vcod_gsc::Value;
 
 /// How far back the killcam may look: 10 s of frames (200 at `sv_fps` 20).
@@ -38,7 +39,8 @@ use vcod_gsc::Value;
 /// (cod4-combat.md 7.1).
 const KILLCAM_HISTORY_MS: i32 = 10_000;
 
-/// A body in play: `pm_type` normal (linked or not) or last stand.
+/// A body in play: `pm_type` normal (linked or not) or last stand. Noclip and ufo have contents 0
+/// (0x80a476a, 0x80a6fbd).
 pub fn in_play(pm: i32) -> bool {
     matches!(
         pm,
@@ -208,9 +210,9 @@ pub struct Player4 {
     pub anim_conditions: (u8, u8),
     /// `client->useHoldEntity` and `useHoldTime` (`super::use_key`).
     pub use_hold: Option<(vcod_gsc::EntId, i32)>,
-    /// A script `linkTo` holds the player (`ent->tagInfo`), until its
-    /// `unlink` or the next spawn.
-    pub linked: bool,
+    /// What a script `linkTo` holds the player to and his place in its frame (`ent->tagInfo`),
+    /// until its `unlink`, the parent's `delete` or the next spawn.
+    pub link_to: Option<crate::game::link::ClientLink>,
     /// The body's event ring `BG_PlayerToEntityProcessEvents` fills.
     pub body_events: BodyEvents,
     /// `ent->active`: 1 on a gun, 2 a release a use press asked for
@@ -235,7 +237,7 @@ impl Player4 {
             killcam_at: None,
             anim_conditions: (0, 0),
             use_hold: None,
-            linked: false,
+            link_to: None,
             body_events: BodyEvents::default(),
             turret_active: 0,
             trigger_down: false,
@@ -337,7 +339,7 @@ pub struct Cod4Level {
     )>,
     /// The mantles' blockages ([`Self::spawn_mantle_block`]): the entity,
     /// its think's time and its box.
-    mantle_blocks: crate::game::mantle_block::MantleBlocks<Body4>,
+    pub(super) mantle_blocks: crate::game::mantle_block::MantleBlocks<Body4>,
     /// Each gun's own event ring (`EV_FIRE_WEAPON_MG42`).
     pub(super) gun_events: std::collections::HashMap<vcod_gsc::EntId, EventRing>,
 }
@@ -1048,12 +1050,25 @@ impl Cod4Level {
         self.rt.host.client_impacts(slot, touched);
     }
 
-    /// What the script and the area tree read of a move: the origin, the
-    /// angles (0, the view's yaw, 0), the eye and aim, the ground, and the
-    /// link of a body in play.
-    fn relink(&mut self, slot: usize, ps: &pmove::PlayerState) {
+    /// What the script and the area tree read of a move ([`Self::publish_place`]), and the link of
+    /// a body in play.
+    pub(super) fn relink(&mut self, slot: usize, ps: &pmove::PlayerState) {
+        self.publish_place(slot, ps);
+        let host = &mut self.rt.host;
+        if in_play(ps.pm_type) {
+            let contents = vcod_common::movetrace::CONTENTS_BODY as i32;
+            let origin = ps.origin.to_array();
+            host.link_client(slot, origin, host.client_box(slot), contents, true);
+        } else {
+            host.area.unlink(slot as u32);
+        }
+    }
+
+    /// The origin, the angles (0, the view's yaw, 0), the eye and aim, the ground and the box the
+    /// scripts and their traces read.
+    pub(super) fn publish_place(&mut self, slot: usize, ps: &pmove::PlayerState) {
         let origin = ps.origin.to_array();
-        let playing = ps.pm_type < pmove::pm_type::SPECTATOR;
+        let playing = in_play(ps.pm_type);
         let eye = [origin[0], origin[1], origin[2] + ps.view_height_current];
         let c = &mut self.rt.host.clients[slot];
         c.pm_type = ps.pm_type;
@@ -1076,42 +1091,37 @@ impl Cod4Level {
             }
         }
         if playing {
-            let h = body_height(ps.pm_flags);
-            host.clients[slot].height = h;
-            let contents = vcod_common::movetrace::CONTENTS_BODY as i32;
-            host.link_client(slot, origin, host.client_box(slot), contents, true);
-        } else {
-            host.area.unlink(slot as u32);
+            host.clients[slot].height = body_height(ps.pm_flags);
         }
     }
 
-    /// Every other playing client's body, as its last move linked it, then
-    /// the mantles' blockages.
+    /// Every other playing client's body, then the mantles' blockages.
     fn bodies(&self, slot: usize) -> Vec<Body4> {
-        self.players
-            .iter()
-            .enumerate()
-            .filter(|&(i, _)| i != slot)
-            .filter_map(|(i, p)| {
-                let ps = &p.as_ref()?.ps;
-                (ps.word(ps!("otherFlags")) & POF_PLAYER != 0
-                    && in_play(ps.pm_type())
-                    && ps.word(ps!("clientNum")) == i as u32)
-                    .then(|| Body4 {
-                        entity: i as u32,
-                        origin: Vec3::new(
-                            f32::from_bits(ps.word(ps!("origin[0]"))),
-                            f32::from_bits(ps.word(ps!("origin[1]"))),
-                            f32::from_bits(ps.word(ps!("origin[2]"))),
-                        ),
-                        mins: pmove::PLAYER_MINS,
-                        maxs: Vec3::new(15.0, 15.0, body_height(ps.word(ps!("pm_flags")))),
-                        contents: pmove::CONTENTS_BODY,
-                        owner: None,
-                    })
-            })
+        (0..self.players.len())
+            .filter(|&i| i != slot)
+            .filter_map(|i| self.body(i))
             .chain(self.mantle_blocks.boxes())
             .collect()
+    }
+
+    /// A playing client's body as its last move linked it.
+    pub(super) fn body(&self, slot: usize) -> Option<Body4> {
+        let ps = &self.players[slot].as_ref()?.ps;
+        (ps.word(ps!("otherFlags")) & POF_PLAYER != 0
+            && in_play(ps.pm_type())
+            && ps.word(ps!("clientNum")) == slot as u32)
+            .then(|| Body4 {
+                entity: slot as u32,
+                origin: Vec3::new(
+                    f32::from_bits(ps.word(ps!("origin[0]"))),
+                    f32::from_bits(ps.word(ps!("origin[1]"))),
+                    f32::from_bits(ps.word(ps!("origin[2]"))),
+                ),
+                mins: pmove::PLAYER_MINS,
+                maxs: Vec3::new(15.0, 15.0, body_height(ps.word(ps!("pm_flags")))),
+                contents: pmove::CONTENTS_BODY,
+                owner: None,
+            })
     }
 
     /// Every slot's playerstate onto the host, what a script's
@@ -1136,7 +1146,7 @@ impl Cod4Level {
         _p = crate::tick_profile::phase("frame/scripts");
         self.publish_states();
         crate::tick_trace::step!("Scr_RunThreads");
-        self.rt.run_frame(now_ms);
+        self.rt.run_threads(now_ms);
         _p = crate::tick_profile::phase("frame/script ops");
         self.apply_turret_releases();
         // The script's `finishPlayerDamage`s and `suicide`s wrote their
@@ -1149,20 +1159,24 @@ impl Cod4Level {
         self.apply_set_origins();
         self.apply_link_ops();
         self.per_frame_notifies();
-        for id in std::mem::take(&mut self.rt.host.cod4_mut().free_next) {
+        let c4 = self.rt.host.cod4_mut();
+        let gone = [&mut c4.free_next, &mut c4.taken].map(std::mem::take);
+        for id in gone.concat() {
             self.rt.host.free_entity(id);
         }
         self.sync_defs();
         _p = crate::tick_profile::phase("frame/entities");
-        // The corpses' moves (`G_RunCorpse`, cod4-combat.md 5.2), then the
-        // body queue's thinks (`BodyEnd`, cod4-combat.md 5).
+        crate::tick_trace::step!("G_RunFrame entities");
+        // The corpses' moves (`G_RunCorpse`, cod4-combat.md 5.2): their numbers precede a mover's.
         self.run_corpses();
+        self.run_entities(now_ms);
+        self.brushes = self.brush_entities();
+        // The body queue's thinks (`BodyEnd`, cod4-combat.md 5).
         self.rt
             .host
             .bodies
             .run_thinks(now_ms, &super::COD4_HOST_PROTO);
         self.run_items();
-        self.brushes = self.brush_entities();
         self.run_missiles();
         self.run_vehicles();
         // `G_RunFrame`'s last thread pass (0x80b6749): the per-frame notifies' waiters run this
@@ -1266,6 +1280,7 @@ impl Cod4Level {
                 | SimOp::Mount { .. }
                 | SimOp::Cloned { .. }
                 | SimOp::WeaponDisabled(_)
+                | SimOp::Fatigue(_)
                 | SimOp::VehiclePain { .. }
                 | SimOp::ShellshockAnim => continue,
             };
@@ -1416,20 +1431,10 @@ impl Cod4Level {
 
     /// The brush entities pmove clips: every entity linked with an inline
     /// model, solid (`es.solid` `SOLID_BMODEL` and no `EF_NONSOLID_BMODEL`).
-    fn brush_entities(&mut self) -> Vec<Brush4> {
-        const NAMES: [&str; 9] = [
-            "solid",
-            "lerp.eFlags",
-            "index",
-            "lerp.pos.trBase[0]",
-            "lerp.pos.trBase[1]",
-            "lerp.pos.trBase[2]",
-            "lerp.apos.trBase[0]",
-            "lerp.apos.trBase[1]",
-            "lerp.apos.trBase[2]",
-        ];
+    pub(super) fn brush_entities(&mut self) -> Vec<Brush4> {
+        const NAMES: [&str; 3] = ["solid", "lerp.eFlags", "index"];
         // Each type's words for `NAMES`, looked up once.
-        static WORDS: std::sync::OnceLock<Vec<[Option<usize>; 9]>> = std::sync::OnceLock::new();
+        static WORDS: std::sync::OnceLock<Vec<[Option<usize>; 3]>> = std::sync::OnceLock::new();
         let words = WORDS.get_or_init(|| {
             (0..vcod_cod4::net::fields::ENTITY_BY_TYPE.len() as u32)
                 .map(|t| NAMES.map(|n| ent_word(t, n)))
@@ -1438,19 +1443,25 @@ impl Cod4Level {
         let word = |e: &EntityState, k: usize| {
             words[(e.etype() as usize).min(words.len() - 1)][k].map_or(0, |w| e.0[w])
         };
-        let f = |e: &EntityState, k: usize| f32::from_bits(word(e, k));
-        self.rt
-            .brush_packet_entities(&super::COD4_HOST_PROTO)
-            .values()
+        let brushes = self.rt.brush_packet_entities(&super::COD4_HOST_PROTO);
+        let solid = (brushes.values())
             .filter_map(super::wire::ent4)
-            .filter(|e| word(e, 0) == 0xff_ffff && word(e, 1) & 1 == 0 && word(e, 2) != 0)
-            .map(|e| Brush4 {
-                entity: e.number(),
-                model: word(&e, 2) as usize,
-                origin: Vec3::new(f(&e, 3), f(&e, 4), f(&e, 5)),
-                angles: Vec3::new(f(&e, 6), f(&e, 7), f(&e, 8)),
-            })
-            .collect()
+            .filter(|e| word(e, 0) == 0xff_ffff && word(e, 1) & 1 == 0 && word(e, 2) != 0);
+        self.rt.with_host(|host, cx| {
+            let fields = ["origin", "angles"].map(|f| cx.intern_folded(f));
+            solid
+                .filter_map(|e| {
+                    let id = host.ents.handle(e.number())?;
+                    let [origin, angles] = fields.map(|f| host.vec_field_at(cx, id, f));
+                    Some(Brush4 {
+                        entity: e.number(),
+                        model: word(&e, 2) as usize,
+                        origin,
+                        angles,
+                    })
+                })
+                .collect()
+        })
     }
 
     /// `ClientEndFrame` by session: a playing client is a player, a spectator follows whom the team
@@ -1534,13 +1545,15 @@ impl Cod4Level {
         let speed = host.cvars.int("g_speed") as u32;
         let gravity = host.cvars.int("g_gravity") as u32;
         let perks = c4.perks;
-        let weap_flags = c4.weap_flags;
+        let (weap_flags, barred_moves) = (c4.weap_flags, c4.barred_moves);
         let last_stand = c4.last_stand;
         let life = host.clients[slot].life;
         let shock = life.shellshock;
         let pinged = life.ping_until > host.level_time_ms;
         let l = l.clone();
-        let shock_pmf = self.rt.host.cod4_mut().clients[slot].shock_pmf.take();
+        let c4 = &mut self.rt.host.cod4_mut().clients[slot];
+        let shock_pmf = c4.shock_pmf.take();
+        let events = std::mem::take(&mut c4.events);
         if state == SessionState::Playing {
             self.damage_feedback(slot);
         }
@@ -1552,7 +1565,7 @@ impl Cod4Level {
         ps.set(ps!("viewmodelIndex"), viewmodel);
         // `ClientEndFrame`: linked or not by `tagInfo`; Last
         // Stand's down state is its own `pm_type`.
-        ps.set_pm_type(match (state == SessionState::Dead, p.linked) {
+        ps.set_pm_type(match (state == SessionState::Dead, p.link_to.is_some()) {
             (true, false) => pm_type::DEAD,
             (true, true) => pm_type::DEAD_LINKED,
             (false, _) if last_stand => pm_type::LASTSTAND,
@@ -1566,20 +1579,28 @@ impl Cod4Level {
         ps.set(ps!("gravity"), gravity);
         ps.setf(ps!("moveSpeedScaleMultiplier"), l.move_speed_scale);
         ps.set(ps!("perks"), perks);
-        // `disableWeapons`' bit is the script's; the rest are pmove's.
+        if !events.is_empty() {
+            let mut p = pmove::PlayerState::from_wire(ps);
+            events.iter().for_each(|&(e, parm)| p.add_event(e, parm));
+            p.write_wire(ps);
+        }
+        // The scripts' own bits; the rest are pmove's.
+        let own = pmove::weapon::wf::DISABLED | pmove::weapon::wf::NO_ADS;
         let wf = ps.word(ps!("weapFlags"));
-        ps.set(ps!("weapFlags"), (wf & !0x80) | (weap_flags & 0x80));
-        let pmf = ps.word(ps!("pm_flags"));
-        let mut pmf = if life.frozen {
-            pmf | vcod_cod4::pmove::pmf::FROZEN
-        } else {
-            pmf & !vcod_cod4::pmove::pmf::FROZEN
-        };
+        ps.set(ps!("weapFlags"), (wf & !own) | weap_flags);
+        let own = pmove::pmf::FROZEN | pmove::pmf::NO_SPRINT | pmove::pmf::NO_JUMP;
+        let mut pmf = ps.word(ps!("pm_flags")) & !own | barred_moves;
+        if weap_flags & pmove::weapon::wf::NO_ADS != 0 {
+            pmf &= !pmove::pmf::SIGHT;
+        }
+        if life.frozen {
+            pmf |= pmove::pmf::FROZEN;
+        }
         // `shellShock` / `stopShellShock` write the playerstate itself
         // (cod4-combat.md 10.8).
         match shock_pmf {
-            Some(true) => pmf |= vcod_cod4::pmove::pmf::SHELLSHOCKED,
-            Some(false) => pmf &= !vcod_cod4::pmove::pmf::SHELLSHOCKED,
+            Some(true) => pmf |= pmove::pmf::SHELLSHOCKED,
+            Some(false) => pmf &= !pmove::pmf::SHELLSHOCKED,
             None => {}
         }
         ps.set(ps!("pm_flags"), pmf);
@@ -2049,20 +2070,13 @@ impl Cod4Level {
         cs
     }
 
-    /// The level's entities in CoD4's numbering, then each playing client's body. A hidden one is
-    /// left out: `hide` sets every client's bit in `r.clientMask` (cod4-pmove.md 15).
+    /// The level's entities in CoD4's numbering, then each playing client's body, before any
+    /// client's cull ([`Self::client_entities`]).
     pub fn entities(&mut self) -> BTreeMap<u32, EntityState> {
+        self.rt.expire_broadcast_times(self.level_time);
         let all = self.rt.packet_entities(&super::COD4_HOST_PROTO);
-        let ents = &self.rt.host.ents;
         let mut out: BTreeMap<u32, EntityState> = all
-            .iter()
-            .filter(|&(&n, _)| {
-                !ents
-                    .handle(n)
-                    .and_then(|id| ents.get(id))
-                    .is_some_and(|e| e.hidden)
-            })
-            .map(|(_, e)| e)
+            .values()
             .filter_map(super::wire::ent4)
             .map(|e| (e.number(), self.with_parts(e)))
             .collect();
@@ -2125,11 +2139,7 @@ impl Cod4Level {
         if self.archived() {
             return world;
         }
-        let scopes: Vec<_> = self
-            .rt
-            .temp_entities()
-            .map(|(n, te)| (n, te.scope))
-            .collect();
+        let scopes = self.rt.snapshot_scopes(false);
         self.entity_history
             .push_front((self.level_time, world.clone(), scopes));
         let keep = self.history_frames();
@@ -2150,10 +2160,10 @@ impl Cod4Level {
     }
 
     /// The entities of `world`, the round's, that `slot` is sent: all but the one its playerstate
-    /// views from, as retail culls none by position (cod4-pmove.md 15), and the temp entities
-    /// scoped to another client (`r.clientMask`, cod4-combat.md 4). In a killcam they are the
-    /// archived round's at `archivetime` (cod4-combat.md 7), each temp entity by the mask it was
-    /// archived with (0x817a5b3), the clocks moved up by the round's age (0x817a849). Word 0x54 (a
+    /// views from, as retail culls none by position (cod4-pmove.md 15), and those `r.clientMask`
+    /// keeps from it (cod4-combat.md 4, cod4-gsc.md 9.5). In a killcam they are the archived
+    /// round's at `archivetime` (cod4-combat.md 7), each by the mask it was archived with
+    /// (0x817a5b3), the clocks moved up by the round's age (0x817a849). Word 0x54 (a
     /// missile's `launchTime`) moves even where unset.
     pub fn client_entities(
         &self,
@@ -2167,14 +2177,13 @@ impl Cod4Level {
             .and_then(|t| self.entity_history.iter().find(|(at, _, _)| *at <= t));
         let (world, back, hidden) = match killcam {
             Some((at, old, scopes)) => {
-                let hidden = scopes
-                    .iter()
-                    .filter(|(_, scope)| !scope.admits(viewer as usize))
-                    .map(|(n, _)| *n)
-                    .collect();
+                let hidden = withheld(scopes, viewer as usize);
                 (&**old, (self.level_time - at) as u32, hidden)
             }
-            None => (world, 0, self.hidden_from(viewer as usize)),
+            None => {
+                let scopes = self.rt.snapshot_scopes(true);
+                (world, 0, withheld(&scopes, viewer as usize))
+            }
         };
         let mut sent: Vec<EntityState> = world
             .iter()

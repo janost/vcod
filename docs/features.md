@@ -31,7 +31,7 @@ still missing against retail, and what vcod adds that retail never had.
 
 - Bare `vcod` opens the game's own main menu and server browser, drawn
   from its menu files. Start New Server spawns `vcod-server` beside
-  `vcod`; there is no listen server.
+  `vcod`, with bots if you like; there is no listen server.
 - The browser's Internet source is `master.cod.pm`, one protocol per
   query, at most one query a second, on each game's master port
   ([usage.md](usage.md#master-server)). Local and Favorites work as
@@ -72,8 +72,8 @@ still missing against retail, and what vcod adds that retail never had.
   Menus, spawns, scoring, rounds and limits come from the stock scripts.
 - The map cycle as each retail server runs it: `map`, `map_restart`,
   `map_rotate` over `sv_mapRotation`, and votes.
-- Admin: rcon (refused until `--set rconPassword=...`), bans in `ban.txt`,
-  `g_log`.
+- Admin: a retail `server.cfg` (`--config`), rcon (refused until
+  `rconPassword` is set), bans in `ban.txt`, `g_log`.
 - The link as retail keeps it: pings, rate and `snaps` pacing, zombies,
   downloads, `getinfo` and `getstatus`.
 - `dedicated` defaults to 1 (no heartbeat); `--set dedicated=2` opts in.
@@ -85,8 +85,8 @@ still missing against retail, and what vcod adds that retail never had.
 ### Bots
 
 `vcod-server --bots N [--bots-peaceful]` and rcon's `addbot`, `removebot`
-and `listbots` work in all four games. Bots join through the stock menus,
-find their way over a graph built from the game's own movement, play the
+and `listbots` work in all four games. Bots join through the stock menus or a
+mod's, find their way over a graph built from the game's own movement, play the
 objectives and fight ([bots.md](bots.md)). Retail has no bots.
 
 ### Measuring against retail

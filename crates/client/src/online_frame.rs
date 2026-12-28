@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::redraw::{Tick, empty_frame};
+use vcod_common::net::Transport;
 use vcod_common::net::msg::{CsField, PsField};
 
 impl App {
@@ -159,9 +160,12 @@ impl App {
             unreachable!()
         };
         match action {
-            loading::Action::BeginDownload { remote, dest } => net
-                .begin_download(&remote, &dest)
-                .map_err(|e| net::JoinError::download(remote, format!("{e:#}")).into()),
+            loading::Action::BeginDownload { remote, dest } => {
+                let server = net.transport().server_addr();
+                net.set_download_list(download_list(&self.home, server));
+                net.begin_download(&remote, &dest)
+                    .map_err(|e| net::JoinError::download(remote, format!("{e:#}")).into())
+            }
             loading::Action::Reopen => {
                 let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
                 self.reopen_search_path(self.fs_game.clone(), self.fs_lists.clone())?;
@@ -287,6 +291,7 @@ impl App {
                 draw: hud::DrawToggles::default(),
                 weapon_select: 0,
                 own_client: None,
+                crosshair_client: None,
                 server_address: None,
                 interrupted: false,
             });
@@ -806,7 +811,15 @@ mod tests {
             for (version, reopens) in [("0", true), ("1", true), ("1", false), ("0", true)] {
                 let served = tempfile::tempdir().unwrap();
                 write(served.path(), stock, "maps/mp/mp_x.bsp", "");
-                write(served.path(), "zzz_mod", "vcod/f.txt", version);
+                let menus = b"{ loadMenu { \"ui_mp/z.menu\" } }";
+                let menu = b"{ menuDef { name \"sent\" } }";
+                let mod_pak = pk3_with(&[
+                    ("vcod/f.txt", version.as_bytes()),
+                    ("ui_mp/menus.txt", menus),
+                    ("ui_mp/z.menu", menu),
+                    ("default_mp.cfg", b"sent"),
+                ]);
+                std::fs::write(served.path().join(base).join("zzz_mod.pk3"), mod_pak).unwrap();
                 app.fs.overlay("kept", Vec::new());
                 join_until_loaded(&mut app, p, &served.path().join(base));
                 let case = format!("{} version {version}", p.transport.short_version);
@@ -814,7 +827,33 @@ mod tests {
                 assert_eq!(read.as_deref(), Some(version.as_bytes()), "{case}");
                 assert_eq!(app.fs.contains("kept"), !reopens, "{case}: reopened");
             }
-            let paks = |root: &std::path::Path| std::fs::read_dir(root.join(base)).unwrap().count();
+            // The same server again, and off it: its menus and configs count there alone.
+            let served = tempfile::tempdir().unwrap();
+            write(served.path(), stock, "maps/mp/mp_x.bsp", "");
+            let own = Home::new(home.path(), folder).root().join(base);
+            std::fs::copy(
+                own.join("zzz_mod.pk3"),
+                served.path().join(base).join("zzz_mod.pk3"),
+            )
+            .unwrap();
+            for on_it in [false, true, false] {
+                match on_it {
+                    true => join_until_loaded(&mut app, p, &served.path().join(base)),
+                    false => app.leave_fs_game(),
+                }
+                let case = format!("{} on its server: {on_it}", p.transport.short_version);
+                let origin = console::shell::Origin::Menu;
+                let cfg = exec_text(&app.fs, None, "default_mp.cfg", origin);
+                assert_eq!(cfg.is_some(), on_it, "{case}: exec");
+                assert_eq!(app.ui.has_menu("sent"), on_it, "{case}: menus");
+                assert!(app.fs.contains("vcod/f.txt"), "{case}: the rest");
+            }
+            let paks = |root: &std::path::Path| {
+                let files = std::fs::read_dir(root.join(base)).unwrap().flatten();
+                files
+                    .filter(|f| f.path().extension().is_some_and(|e| e == "pk3"))
+                    .count()
+            };
             if let Some(folder) = folder {
                 assert_eq!(
                     (paks(home.path()), paks(folder)),

@@ -1226,10 +1226,10 @@ cannot recover.
 
 **R1 (VERIFIED against two live captures):** a weapon's item index is its
 1-based index into configstring 7's weapon list
-(`crate::configstrings::WEAPON_LIST`). Decoding
+(cod11-items.md 15.1). Decoding
 `crates/server/tests/fixtures/configstrings/mp_{pavlov,carentan}-dm.txt` line
 13 (configstring 8) by `SaveRegisteredItems`' packing (below) and naming each
-set bit through `WEAPON_LIST` accounts for every bit, with no cross-theatre
+set bit through that list accounts for every bit, with no cross-theatre
 names:
 
 ```
@@ -1282,7 +1282,7 @@ next index is 0 or loops back to the start. VERIFIED (the instructions): `BG_Giv
 (0x36a38, `.text` 0x36b0a) reads the same 0x2fc field and registers it too when a player
 is given a weapon. INFERRED FROM DECOMPILATION (not single-stepped): 0x2fc
 carries the alt-fire link. VERIFIED: every `*_semi_mp`/`*_slow_mp` bit in both
-captures sits at the `WEAPON_LIST` index right after its base weapon's
+captures sits at the list index right after its base weapon's
 (`bar_mp`/`bar_slow_mp`, `fg42_mp`/`fg42_semi_mp`, `mp44_mp`/`mp44_semi_mp`,
 `ppsh_mp`/`ppsh_semi_mp`, `thompson_mp`/`thompson_semi_mp`). VERIFIED, the
 stock files: each of the five names the other in `altWeapon`, so
@@ -1539,10 +1539,10 @@ configstring 8 keeps the `fg42_mp`/`panzerfaust_mp` bits after the map's own
 script deletes those entities, possible only if registration already happened
 and survives the delete.
 
-A weapon slot's `bg_itemlist` classname is not the `WEAPON_LIST`/configstring
+A weapon slot's `bg_itemlist` classname is not the configstring
 7 name (`fg42_mp`) but the weapon's own `radiantName`, not always a simple
 transform of the file name. VERIFIED, every `weapons/mp/*_mp` file in the
-shipped paks: 23 of `WEAPON_LIST`'s 32 weapons carry a non-empty
+shipped paks: 23 of the 32 weapons carry a non-empty
 `radiantName`.
 
 | Shape | Count | Examples |
@@ -1554,8 +1554,7 @@ shipped paks: 23 of `WEAPON_LIST`'s 32 weapons carry a non-empty
 | no key (a mounted mg42 is placed as `misc_mg42`, below) | 3 | `mg42_bipod_*` |
 | no weapon file under that name | 1 | `ptrs41_antitank_rifle_mp` |
 
-Hence `crates/server/src/game/spawn.rs` carries `RADIANT_NAMES` as a
-transcribed table, not a prefix-and-suffix rule.
+vcod reads the key off each level's weapon files (`items::classname_index`).
 
 VERIFIED, both gate maps' entity lumps: `maps/MP/mp_pavlov.bsp` (pak5) places
 two `mpweapon_fg42`, eight `mpweapon_panzerfaust` and two `mpweapon_mp44`;
@@ -1576,13 +1575,8 @@ later (section 14). VERIFIED, the retail pickup capture
 so the `panzerfaust_mp` bit comes from live entities (`cod11-items.md` section
 12.1).
 
-INFERRED FROM DECOMPILATION, the one open link: the function that copies a
-weapon's `radiantName` into its `bg_itemlist` row at weapon-file load is
-untraced (a raw-pointer scan found `radiantName` as a field name in a
-weapon-definition table in `.data` near `bg_itemlist`, no proof of the copy).
-The VERIFIED facts above (the assets carry each `radiantName`; the BSPs place
-entities with exactly that classname, reached only by `bg_itemlist`'s match in
-`G_CallSpawn`) leave no other candidate.
+VERIFIED (the instructions): `BG_FillInWeaponItems` (0x35e74) copies each
+weapon's `radiantName` (`def+0x184`) into its `bg_itemlist` row's classname.
 
 `misc_mg42` and `misc_turret` (section 8) reach `RegisterItem` by a second
 path: their `SP_` function is `SP_turret` (0x533b0). VERIFIED, addresses and
@@ -1598,8 +1592,8 @@ sets exactly bit 16 (`mg42_bipod_stand_mp`) beyond the
 `fg42_mp`/`fg42_semi_mp`/`panzerfaust_mp` bits `mp_pavlov` also sets: the one
 extra bit the key predicts.
 
-`spawn_item_name` (`crates/server/src/game/spawn.rs`) reproduces both rules (a
-`RADIANT_NAMES` lookup for `mpweapon_*`, a direct `weaponinfo` read for
+`spawn_item_name` (`crates/server/src/game/spawn.rs`) reproduces both rules (the
+weapon file's `radiantName` for `mpweapon_*`, a direct `weaponinfo` read for
 `misc_mg42`/`misc_turret`), run for every spawned entity beside `SPAWN_FREES`
 and independent of it, so a classname that both registers and frees does
 both.
@@ -1850,7 +1844,7 @@ not a guard here.
 
 INFERRED, from the instruction sequence: `BG_GetWeaponIndexForName`'s result
 is narrowed with `movzbl %al` at 0x43091 and reaches `Com_BitCheck` untested,
-so a name no weapon file backs sets bit 0 and carries on. `ps.ammo` has no
+so a name no weapon file backs is weapon 0 (20.1). `ps.ammo` has no
 netfield in the 1.1 playerstate, so nothing written there reaches a client.
 
 ### `giveMaxAmmo`, player method 7, 0x43134
@@ -1867,8 +1861,38 @@ builtin cannot move the wire.
 `client+0x30c`, then `ps.weapon` (+0xb0, netfield offset 176) takes the index
 and `ps.weaponstate` (+0xb4, offset 180) takes 0. VERIFIED, the two stores at
 0x45339 and 0x45345 and the netfield offsets in
-`crates/common/src/net/cod1/fields_v1.rs`. INFERRED, the branch at 0x4532f:
-the stores are skipped for a weapon the player does not hold.
+`crates/common/src/net/cod1/fields_v1.rs`. The branch at 0x4532f skips the
+stores for a weapon the player does not hold. VERIFIED live (20.1).
+
+### 20.1. The weapon methods with `"none"` or an unknown name
+
+`client-probes/probe_noweapon` with one probe client on 1.1d, 1.5b, UO 1.51b
+(`mp_pavlov`) and CoD2 1.3 (`mp_toujane`), the player holding a colt and a
+carbine. `"none"` and `"nosuch_mp"` answered alike but where the row says
+otherwise. VERIFIED live, 2026-12-28.
+
+| Method | 1.1 | 1.5 | UO | CoD2 |
+|---|---|---|---|---|
+| `setSpawnWeapon`, also for a real weapon not held | nothing | nothing | nothing | nothing |
+| `giveMaxAmmo`, `giveStartAmmo`, `takeWeapon` | nothing | nothing | nothing | nothing |
+| `switchToWeapon` | 0 | 0 | 0 | error `unknown weapon 'none'` |
+| `setWeaponSlotWeapon("primary", ..)` | `none` empties the slot, else error `Unknown weapon nosuch_mp.` | both empty the slot | `none` empties the slot, else the server aborts | as 1.1 |
+| `giveWeapon` | error, no empty weapon slot | holds weapon 0: `hasWeapon` is 1 for both names | the server aborts | error, no empty weapon slot |
+
+`getCurrentWeapon` is `"none"` with nothing in hand, and stays so after
+`setSpawnWeapon("none")` on a fresh spawn, whatever the player was given.
+VERIFIED, the same runs.
+
+What a round restart keeps (the stock scripts): `endRound` stores
+`getCurrentWeapon()` in `pers["spawnweapon"]` unless it is a pistol or a
+grenade. 1.5 and UO first replace `"none"` by the primary; 1.1 does not
+(`sd.gsc` 1475 and 1499, `re.gsc` 1608 and 1632). CoD2's `sd.gsc` stores the
+primary. VERIFIED (the scripts). So on 1.1 a player with nothing in hand at
+the round's end starts the next one with `ps.weapon` 0 and his guns on his
+back, without an error. INFERRED, from the two.
+
+vcod: `giveWeapon` and `setWeaponSlotWeapon` raise for an unknown name on every
+version, 1.5 and UO included.
 
 ### The slot and switch methods: table positions only
 
@@ -2831,6 +2855,31 @@ into `r.currentOrigin` (`ent+0x134..0x13c`), and calls `trap_UnlinkEntity`,
 script error. VERIFIED, the plant fixture: the teleport frame 68750 reads
 `origin` `-512.0, 2688.0, -15.0` for the probe's `(-512, 2688, -16)`, `eFlags`
 16 where the frame before read 24, `velocity` zero.
+
+#### 23.2.1 A player on a tag
+
+`player linkTo(ent, tag, origin, angles)` puts him at the offset in the tag's
+frame, on every game. `G_EntLinkTo` and `G_EntLinkToWithOffset` make one record
+for any child, and `G_SetFixedLink` 2 turns the record's origin through the
+tag's matrix. VERIFIED live: one probe, a `script_model` of a player body at
+(10, 30, 5) and a test client linked to its head at (5, 7, 11), his origin off
+the model's:
+
+| Game | Tag | At rest | The model a quarter turn on |
+|---|---|---|---|
+| 1.1d, UO 1.51b | `Bip01 Head` | 12.3264 13.1233 64.7456 | -13.1225 12.3235 64.7462 |
+| CoD2 1.3 | `J_Head` | 12.0872 12.9854 64.7951 | -12.9849 12.0845 64.7958 |
+| CoD4 1.7 | `j_head` | 12.7169 13.2645 65.5233 | -13.2645 12.7169 65.5233 |
+
+- The first origin a script reads is the frame's after the link. The angles
+  argument changes nothing: `getPlayerAngles` stays (`G_SetFixedLink` 2 writes
+  no angles).
+- With a tag and no offsets, and with the tag `""`, he keeps his place in the
+  tag's or the entity's frame, or stands at the offset in the entity's.
+- vcod's servers print the same places to the third decimal
+  (`link::ClientLink`, `ScriptRuntime::linked_spot`). On CoD2 a link without
+  offsets to a tag of another player takes the bind pose for the offset.
+  INFERRED (not measured).
 
 ### 23.3 The objective table and its builtins
 

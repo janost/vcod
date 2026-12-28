@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 use std::time::Instant;
 
 use vcod_cod4::net::stats::{STAT_CHUNK, STAT_PACKETS, STATS_BYTES};
+use vcod_common::net::connectionless::Info;
 
 use super::{Cod4Game, Cod4Server, State};
 use crate::cvars::Domain;
@@ -462,8 +463,8 @@ impl ConsoleGame for Cod4Game {
     }
     /// `SVC_Status` (0x817661b) and `SV_Serverinfo_f` (0x816c649) read
     /// the dvars, not configstring 0 (cod4-handshake.md 2.1).
-    fn serverinfo(e: &Cod4Server) -> String {
-        e.serverinfo()
+    fn serverinfo(e: &Cod4Server) -> Info {
+        e.game.cvars().serverinfo()
     }
     /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x816c611).
     fn systeminfo(e: &Cod4Server) -> String {

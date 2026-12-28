@@ -69,7 +69,7 @@ pub struct Cod1Game {
     /// level's `checksumFeed`; `None` until a level loads.
     pub(super) pure_check: Option<PureCheck>,
     /// `sv_mapRotationCurrent`, consumed one token per `map_rotate`.
-    pub(super) rotation: console::Rotation,
+    pub rotation: console::Rotation,
     /// `sv_mapRotation`, mirrored here by `set_cvar` (doc section 5).
     pub(super) sv_map_rotation: String,
     /// `svs.snapFlagServerBit`, toggled by a map load or restart and sent as
@@ -226,7 +226,7 @@ impl Cod1Module {
             test_entities: None,
             script: None,
             anims: None,
-            weapon_table: Rc::new(crate::weapons::WeaponTable::empty()),
+            weapon_table: Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
             pending_explosions: Vec::new(),
             fall_heights: fall,
             hitlocs: crate::game::combat::HitLocTable::default(),

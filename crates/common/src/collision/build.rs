@@ -247,7 +247,7 @@ impl CollisionWorld {
                 continue;
             }
             let p = &mut placements[idx];
-            if let Some([x, y, z]) = block.get("origin").and_then(|o| crate::bsp::parse_vec3(o)) {
+            if let Some([x, y, z]) = block.get("origin").and_then(crate::bsp::parse_vec3) {
                 p.origin = Vec3::new(x, y, z);
             }
             if block
@@ -554,6 +554,7 @@ impl CollisionWorld {
             tris: t.tris,
             model_tris: statics.tris.clone(),
             static_surfs: statics.surfs.clone(),
+            static_trees: super::statics::tri_trees(statics),
             statics: placed,
             tris_surf: t.surf,
             tris_contents: t.contents,
@@ -605,6 +606,7 @@ impl CollisionWorld {
     /// contents query meets it first. The [`MapWorld`] this was built from
     /// must leave model 0's brushes and partitions out.
     pub fn set_world_clip(&mut self, clip: Arc<dyn WorldClip>) {
+        self.has_ladder |= clip.has_ladder();
         self.world_clip = Some(clip);
         self.stamp = Stamp::new();
     }

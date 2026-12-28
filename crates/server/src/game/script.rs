@@ -310,6 +310,12 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| host.placed_script_models(cx))
     }
 
+    /// [`GameHost::load_script_models`].
+    pub fn load_script_models(&mut self) {
+        let host = &mut self.host;
+        self.vm.with_cx(|cx| host.load_script_models(cx));
+    }
+
     pub fn blast_entity(&mut self, id: EntId) -> Option<crate::game::combat::EntityVictim> {
         let host = &mut self.host;
         self.vm.with_cx(|cx| host.blast_entity(cx, id))
@@ -320,6 +326,18 @@ impl ScriptRuntime {
         &self,
     ) -> impl Iterator<Item = (u32, &crate::game::temp_entity::TempEntity)> {
         self.host.temp_entities.iter().map(|t| (t.id.0, &t.te))
+    }
+
+    /// Who this frame's entities are kept from: each temp entity's scope and the `r.clientMask`
+    /// that `hide` and `showToPlayer` write. A `live` snapshot reads a set `r.broadcastTime` ahead
+    /// of the mask, an archived one does not (cod4-gsc.md 9.5).
+    pub fn snapshot_scopes(&self, live: bool) -> Vec<(u32, crate::game::temp_entity::Scope)> {
+        use crate::game::temp_entity::Scope;
+        let ents = self.host.ents.iter_inuse();
+        let masked = ents.filter(|(_, e)| e.hidden_from != 0 && !(live && e.broadcast_time != 0));
+        (self.temp_entities().map(|(n, te)| (n, te.scope)))
+            .chain(masked.map(|(id, e)| (id.0, Scope::Clients(!e.hidden_from))))
+            .collect()
     }
 
     /// `Attack::Throw`: the grenade a release put in the air. `now_ms` is the `level.time` the
@@ -404,21 +422,21 @@ impl ScriptRuntime {
     }
 
     /// The queue's corpses as the snapshot sends them, each with the event ring of the entity
-    /// `cloneplayer` handed to script, which `playSound` appends to (0x67b30).
+    /// `cloneplayer` handed to script, which `playSound` appends to (0x67b30). One script
+    /// deleted is unlinked at once, 100 ms ahead of its free.
     pub fn body_entities<'a>(
         &'a self,
         p: &'a vcod_common::net::protocol::Cod1Wire,
     ) -> impl Iterator<Item = (u32, vcod_common::net::msg::EntityState)> + 'a {
-        self.host.bodies.entities().map(move |(n, mut e)| {
-            if let Some(g) = self
-                .host
-                .ents
-                .handle(n)
-                .and_then(|id| self.host.ents.get(id))
-            {
+        self.host.bodies.entities().filter_map(move |(n, mut e)| {
+            let ents = &self.host.ents;
+            if let Some(g) = ents.handle(n).and_then(|id| ents.get(id)) {
+                if g.unlinked {
+                    return None;
+                }
                 g.events.write_entity(p, &mut e);
             }
-            (n, e)
+            Some((n, e))
         })
     }
 

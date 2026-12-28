@@ -225,8 +225,10 @@ function: read its doc comment. Here is what binds code elsewhere.
 - On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4) a strafe
   beside the forward key runs the body 45 off the view. A walker's look there
   goes through `eyes::whole_look` or `eyes::octant_look`, its keys through
-  `eyes::whole_keys`. The careful walk in and a corner's `walk_turn` stay
-  fractional: keyed whole, bots stalled more.
+  `eyes::whole_keys`; a fighter's walk to a spot goes through
+  `Bot::keys_toward`, and a probe feels the keys as they go out
+  (`fight::turn_off_drop`). The careful walk in and a corner's `walk_turn`
+  stay fractional: keyed whole, bots stalled more.
 - A new edge kind or gait stays out of `NavGraph::plain_edge` and
   `Bot::walk_turn`, or the bot meets it off the line and the view the graph
   proved it on. A view set before the walk's flags itself as owned
@@ -345,6 +347,10 @@ otherwise.
   "Configstring 1, systeminfo").
 - `entityState.weapon` is 1-based into configstring 7. The ammo and clip
   index tables also start at 1.
+- The weapon list belongs to the level's search path (`Defs::on_path`,
+  cod11-items.md 15): production code asks `host.defs` or
+  `WeaponTable::list`. `defs::V1`, `V15` and `UO` name the stock files, right
+  only in a test.
 - `health`, `ammo[]`, `ammoclip[]` sit in the playerstate array blocks. A
   retail client predicts its ammo counter from the clip it is sent.
 - `eventSequence` counts after the write: the new events are `(prev..cur)`.
@@ -1111,7 +1117,7 @@ otherwise.
   `serverinfo` and `systeminfo` read the live dvars. A test that writes a
   dvar ticks a frame before reading configstring 0. A load clears a
   script's `setCvar(.., true)` mark only on dvars sorted at or past
-  `sv_cheats` (`cod2-protocol.md` 15.4.1.5). A fresh `makeCvarServerInfo`
+  `sv_cheats`, and no console `sets` (`cod2-protocol.md` 15.4.1.5). A fresh `makeCvarServerInfo`
   dvar reaches the mirror only with the next mirrored write, and then in
   the block's first empty slot, not its sorted place: mid-level the block
   is not sorted, only a spawn sorts it.
@@ -1126,6 +1132,9 @@ otherwise.
 - A weapon file key takes its first value: appending `\key\value` to a
   stock file whose key is already there, empty, changes nothing
   (`weapon::parse`).
+- The level's world holds the static models, for `shot_trace`, `static_trace`
+  and `item_trace`. A `G_TraceCapsule` sweep (items, spawns) passes them on
+  retail: it goes through `move_trace`.
 - A script model clips a surface at a time under its stored bounds, as on
   CoD1: a clip of every triangle at once stops a round short of retail
   (`cod2-combat.md` 2.4.2).
@@ -1227,7 +1236,8 @@ otherwise.
 ### CoD4 movement and collision
 
 - Inline: `cod4-gsc.md` 9 and 9.4 (the use key, the linked player's frame,
-  `linkTo` on a tag).
+  `linkTo` on a tag); `cod4-pmove.md` 21 and 21.1 (movers, a pitched brush
+  model's clip).
 - Every point 1.7's server rebuilds off a trace (the script traces, a
   round's leg, the melee, a missile's step and floor snap, the gunner's
   z, `StopFollowing`) is `start + (end - start) fraction` kept and rounded
@@ -1295,9 +1305,10 @@ otherwise.
   `playSoundToTeam` on `begin_firing` spawns a temp entity no snapshot
   carries, and the claymore it speaks for lands one number up
   (cod4-combat.md 10.2.2).
-- An entity the touch pass or the use key takes goes through `free_next`,
+- An item the touch pass or the use key takes goes through `taken`,
   not `free_entity`: `engine_notifies` reach only live entities, so an item
-  freed in the pass drops its own `touch` and `trigger` (cod4-combat.md
+  freed in the pass drops its own `touch` and `trigger`. `isDefined` answers
+  0 for it at once, which `_oldschool.gsc` waits for (cod4-combat.md
   6.2.1).
 - A blast walks 1.7's world sector tree, whose lists ascend by number, but
   a probe that logs each victim from its own `waittill` thread prints them

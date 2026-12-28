@@ -1106,8 +1106,9 @@ has only one with a goal weight). Test `a_corpse_falls_and_rests`
   box's height, along its yaw at `g_dropForwardSpeed` (10) and up at
   `g_dropUpSpeedBase + crandom() * g_dropUpSpeedRand` (10, 5),
   `TR_GRAVITY`, a think at +1000. It is kept in the drop ring (6.3.1).
-- On `cod2_lnxded` the launch is at 0x81063d4. INFERRED (carried over
-  from vcod's port, `game::cod2_items::launch_off`, not re-read).
+- On `cod2_lnxded` the launch is 0x81063d4: from `r.currentOrigin` raised
+  `0.5 * (r.maxs[2] - r.mins[2])` (0x815a3d8), 25 for a crouched man and 15
+  for a prone one (7.1), at the speeds above. VERIFIED (the decompile).
 - `crandom` is `2 * rand() / 2^31 - 1` (Mac 0x2cf1a). VERIFIED.
 - `Touch_Item` (Mac 0x1b1bea) is 1.1's (`cod11-items.md` 7) on CoD2's item
   rows (a weapon's row is its index). VERIFIED:
@@ -1306,6 +1307,52 @@ next think moved after a `setOrigin`, so the drop left from the old spot
 and the ring evicted the wrong one. `builtins::client::set_player_origin`
 now moves that body with the client.
 
+#### 6.3.2 A weapon a script spawns
+
+`spawn(classname, origin, flags)` is `GScr_Spawn` (0x81112bc): `G_Spawn`, the
+three fields, then 0x811ab62, which asks `G_GetItemForClassname` (0x811a9ba)
+ahead of the spawn table. VERIFIED (the instructions):
+
+- behind an exact `weapon_` the rest is a weapon's name in any case
+  (`BG_FindWeaponIndexForName`, 0x80ebbd0, `I_stricmp`); while the level
+  starts, `G_GetWeaponIndexForName` (0x8120dd0) loads one it has not. Anything
+  else is compared with rows 129 and 130, `item_health_small` and
+  `item_health_large`;
+- `G_SpawnItem` (0x8107342) gives a weapon the box, contents and `eType` of a
+  drop (6.3), `clientNum` 0x3fe and, without `spawnflags` 1, 90 degrees of roll
+  and no ground, so `G_RunItem` drops it from the next frame. With 1 it hangs
+  where it is. No think, no place in the drop ring;
+- a name that is neither an item's nor in the table is a script error,
+  `unable to spawn "<classname>" entity`.
+
+Live, retail 1.3 on mp_toujane (throwaway runs of a script without a client).
+VERIFIED live:
+
+| Call | Result |
+|---|---|
+| `weapon_mp40_mp` 60 over the floor, flags 0 or 8 | falls 1, 3, 5, .. a frame, at rest after 400 ms a unit clear of the floor, angles (0, 0, 90), `model` the weapon's `worldModel`, `count` 0 |
+| flags 1 | stays, angles (0, 0, 0) |
+| `weapon_MP40_mp` | the same item, the classname as written |
+| `weapon_ppsh_mp` not precached, `weapon_nosuch_mp`, `weapon_none`, `Weapon_mp40_mp` once the level runs | `unable to spawn` |
+| the first in `startGameType` | loads the ppsh and falls the same |
+| the second there | an item with `xmodel/defaultweapon` |
+| 40 under the floor | gone within a frame |
+| `item_health_small` not registered at the start | `game tried to register the item 'Small Health' after initialization finished` |
+
+A map's own `weapon_*` entity takes the same lookup (0x811aa7a) and drops to
+the floor 100 ms into the level (`FinishSpawningItem`, 0x8106a90). VERIFIED
+(the instructions). No stock map has one. VERIFIED (the entity strings).
+`Touch_Item` (0x8105cac) frees any item that was taken, a placed one too.
+VERIFIED (the instructions).
+
+vcod: `GameHost::item_of_class` is the lookup, for a script's `spawn` and a
+map's entity, `item::spawn_in_place` the rest. A map's weapon is on the floor at
+once. `.model` reads empty, a weapon with no file makes no item at the start
+where retail takes the default weapon, and another unknown class makes a bare
+entity with no error. Gates `game::cod2_movers_ab` (the gun's rows from its
+fall to the end) and `game::cod2_pickup_ab` (hung with flags 1, taken with the
+use key).
+
 ## 7. Missiles and blasts
 
 - `G_RunMissile` (Mac 0x1ca0e4). VERIFIED, the calls:
@@ -1376,8 +1423,8 @@ vcod: `game::cod2_blast` holds the one `G_RadiusDamage` measure and
 `entity_share`) and their one clear-test, `cod2_blast::passed`: a probe
 clips the world's clip map, the static models, then the brush and script
 model entities, passing the victim; the tenth's capsule clips the world's
-clip map alone. The level hands the host its clip map and static models at
-load (`Cod2HostState::blockers`), so the script's `radiusDamage` sees the
+clip map alone. The host holds the level's clip map (`Cod2HostState::clip`)
+and its world with the static models, so the script's `radiusDamage` sees the
 blockers a missile's blast does, as retail's one function does. VERIFIED,
 the gate: `hit-rocket-cover`'s target behind the static panzer takes
 nothing from the builtin's blast at the rocket's point either
@@ -1420,14 +1467,41 @@ VERIFIED (the calls), who links a client:
 | the gunner's placement | 0x810aa50 | links |
 | `G_AntiLagRewindClientPos`, `G_AntiLag_RestoreClientPos` | 0x811fc76, 0x811fdec | unlink and link each rewound client, in slot order |
 
+**The box.** `ClientThink_real` copies `pm.mins` and `pm.maxs` into `r.mins`
+and `r.maxs` ahead of its link, so a man is linked 70 tall standing, 50
+crouched and 30 prone (`PM_CheckDuck`, 0x80e4644, cod2-movement.md 10), and a
+dead man 30 until his next cmd, then `ps.maxs` again, 70. VERIFIED (the
+decompile). `ps.maxs` never changes, dying included. VERIFIED (the captures
+of a dying client). Everything that reads `r.maxs` or
+`r.absmax` meets that box: the area tree, `G_TouchTriggers` (0x80f4c1a),
+`isTouching` (0x8111be8), `StuckInClient` (0x80f6e9e), the tenth's centre in
+`G_RadiusDamage`, a drop's launch height (6.3) and the wire's `solid`.
+VERIFIED (the decompile).
+
+Live, retail 1.3 on mp_toujane (`stance/toujane-poses.txt`, its probe beside
+it): one player stands, crouches, lies down and gets up, the other watches.
+VERIFIED, the capture:
+
+| Stance | `positionWouldTelefrag` is 1 up to | `isTouching` a trigger 40 up, 60 up | the lower one's `trigger` | `solid` |
+|---|---|---|---|---|
+| standing | 65 over him, not at 75 | yes, yes | yes | 0x66010f |
+| crouched | 45, not at 55 | yes, no | yes | 0x52010f |
+| prone | 25, not at 35 | no, no | no | 0x3e010f |
+
+Each changes in the frame of the cmd that changes the stance.
+
 INFERRED, off the prepending lists: a shot that rewinds puts every client it
 moved at the head of his node's list, twice, so the highest slot of a node is
 met first by the next blast.
 
 vcod: `Cod2Level::link_body`, and `GameHost::link_client`, `die` and
 `set_player_origin`, which the games share, a push's own links and
-`Cod2Level::run_client_link` (cod2-movement.md 23). Tests `a_spot_a_player_moved_to_would_telefrag`
-and `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`).
+`Cod2Level::run_client_link` (cod2-movement.md 23). The box is
+`PlayerState::stance_box`, in `HostClient::height` for the shared readers and in
+`BlastBody` for the blasts and drops. A dead man's stays 30 with his
+`ps.maxs`, vcod's own (open). Tests `a_spot_a_player_moved_to_would_telefrag`
+and `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`), gate
+`game::cod2_stance_ab`.
 
 ## 8. What vcod does and does not
 
@@ -1682,8 +1756,8 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   VERIFIED, `hit-smg-far`: four of retail's rounds raise temp entity 182 on
   wood (`surfType` 21) between (211, 461, 42) and (211, 478, 47), and
   vcod's land there. vcod: the placements
-  (`vcod_common::props::static_models`) in a world of their own that only
-  the locational traces read.
+  (`vcod_common::props::static_models`) in the level's world, where only
+  the locational traces read them (`CollisionWorld::static_trace`).
 - The static walk (0x805ec2c into 0x805e9ca) goes down a tree to each
   placement whose contents (0x80c59a6) meet the mask and whose box (+0x38)
   the segment crosses, and clips it a surface at a time in the model's

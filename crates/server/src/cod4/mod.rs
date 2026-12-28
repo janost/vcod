@@ -740,8 +740,12 @@ impl Cod4Server {
             .chain(self.game.zones.last().cloned())
             .collect();
         let mod_zone = self.game.common.get(COMMON_ZONES.len()).cloned();
-        let zones4 =
+        let mut zones4 =
             crate::game::cod4::Cod4Zones::from_zones(install, script_zones, mod_zone, map)?;
+        let sounds = self.game.zones.iter().flat_map(|z| &z.sounds);
+        let sounds = sounds.filter(|s| !s.name.starts_with(','));
+        zones4.sound_aliases =
+            std::rc::Rc::new(sounds.map(|s| s.name.to_ascii_lowercase()).collect());
         let gametype = if self.gametype_valid(&zones4, &gametype) {
             gametype
         } else {
@@ -752,7 +756,7 @@ impl Cod4Server {
             FALLBACK.to_string()
         };
         let now = self.core.sv_time_ms;
-        let info = self.serverinfo();
+        let info = self.game.cvars().serverinfo().to_string();
         self.init_game_log(&info, now);
         // A level owns the one cvar table while it runs; a failed load
         // hands it back.
@@ -871,7 +875,7 @@ impl Cod4Server {
     /// every slot first (0x8174ba1..0x8174bce), so the block comes out sorted.
     fn write_engine_configstrings(&mut self) {
         use crate::cvars::flag;
-        self.core.configstrings[0] = self.serverinfo();
+        self.core.configstrings[0] = self.game.cvars().serverinfo().to_string();
         self.core.configstrings[1] = self.systeminfo();
         // `CS_GAME_VERSION`: `cod` on every 1.7 capture.
         self.core.configstrings[2] = "cod".into();
@@ -903,7 +907,7 @@ impl Cod4Server {
             .cvars_mut()
             .take_modified_flags(flag::ANY_SERVERINFO)
         {
-            let info = self.serverinfo();
+            let info = self.game.cvars().serverinfo().to_string();
             self.set_configstring(0, info);
         }
         if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
@@ -920,13 +924,6 @@ impl Cod4Server {
                 Err(e) => log::warn!("cod4: {e}"),
             }
         }
-    }
-
-    /// `Dvar_InfoString(0x404)` over the live dvars: configstring 0,
-    /// `getstatus`'s info and the console's `serverinfo`, case-folded
-    /// order.
-    fn serverinfo(&self) -> String {
-        serverinfo_of(self.game.cvars())
     }
 
     /// `G_InitGame`'s log (0x80b5782..0x80b5ac7): an empty `g_log` prints `Not logging to
@@ -1045,13 +1042,12 @@ impl Cod4Server {
             .masters
             .sync_cvars(vcod_common::net::master::COD4_MASTER.host, |n| cvars.get(n));
         let dedicated = self.int("dedicated");
-        let mut resolve = self.core.resolver;
         let (masters, now) = (&mut self.core.masters, self.core.sv_time_ms);
         let beats = if flatline {
-            masters.shutdown(dedicated, now, &mut resolve)
+            masters.shutdown(dedicated, now)
         } else {
             let text = crate::master::HEARTBEAT_GAME_COD4;
-            masters.heartbeat(dedicated, now, text, &mut resolve)
+            masters.heartbeat(dedicated, now, text, self.core.resolver)
         };
         self.core.outbox.extend(beats);
     }
@@ -1678,9 +1674,10 @@ impl Cod4Server {
             let wants_www =
                 vcod_common::net::info_value_for_key(&c.link.userinfo, "cl_wwwDownload")
                     .is_some_and(|v| v != "0");
-            let home = self.game.install.as_ref().map(|i| i.home().clone());
+            let install = self.game.install.as_ref();
             let open = |name: &str| {
-                download::servable(home.as_ref()?, name)
+                let install = install?;
+                download::servable(install.home(), install.fs_game(), name)
                     .and_then(|p| crate::download::DownloadFile::open(&p))
             };
             c.extra
@@ -1753,19 +1750,6 @@ impl Cod4Server {
             .as_ref()
             .map(|c| c.extra.guid.as_str())
     }
-}
-
-/// `Dvar_InfoString(0x404)` over `cvars`: configstring 0, `getstatus`'s
-/// info and the log's `InitGame` line, case-folded order. A script's
-/// `setDvar(name, value, true)` adds its dvar (cod4-handshake.md 2.1).
-fn serverinfo_of(cvars: &crate::cvars::Cvars) -> String {
-    let marked = cvars.info_pairs(crate::cvars::flag::SCRIPT_SERVERINFO);
-    info_sorted(
-        oob::SERVERINFO
-            .iter()
-            .map(|n| (n.to_string(), cvars.get(n).to_string()))
-            .chain(marked.map(|(k, v)| (k.to_string(), v.to_string()))),
-    )
 }
 
 /// A config file out of the iwds with each `exec <name>` line replaced by that file's text; one no
@@ -2102,8 +2086,6 @@ mod heartbeat_tests {
     fn resolve(name: &str) -> Option<SocketAddr> {
         match name {
             "master.cod.pm" => Some("198.51.100.4:0".parse().unwrap()),
-            "198.51.100.9" => Some("198.51.100.9:0".parse().unwrap()),
-            "198.51.100.7" => Some("198.51.100.7:0".parse().unwrap()),
             _ => None,
         }
     }
@@ -2124,6 +2106,8 @@ mod heartbeat_tests {
         assert!(sv.core.outbox.is_empty());
         sv.set_cvar("dedicated", "2");
         sv.heartbeat(false);
+        sv.core.masters.settle();
+        sv.heartbeat(false);
         let (to, pkt) = sv.core.outbox.pop().expect("a heartbeat");
         assert_eq!(to, "198.51.100.4:20810".parse().unwrap());
         assert!(pkt.ends_with(b"heartbeat COD-4\n"));
@@ -2142,10 +2126,12 @@ mod heartbeat_tests {
         sv.run_console();
         sv.core.sv_time_ms += 1000;
         sv.heartbeat(false);
+        sv.core.masters.settle();
+        sv.heartbeat(false);
         let to: Vec<SocketAddr> = sv.core.outbox.drain(..).map(|(to, _)| to).collect();
         let want: [SocketAddr; 2] = [
-            "198.51.100.4:20810".parse().unwrap(),
             "198.51.100.7:20810".parse().unwrap(),
+            "198.51.100.4:20810".parse().unwrap(),
         ];
         assert_eq!(to, want);
     }

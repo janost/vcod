@@ -300,7 +300,7 @@ impl Cod2Session {
         cancel: Option<&AtomicBool>,
     ) -> anyhow::Result<Self> {
         // Shown as it is, with no "cannot connect" ahead of it.
-        let to = vcod_common::net::master::resolve(addr)
+        let to = vcod_common::net::master::resolve_blocking(addr)
             .map_err(|e| JoinError::Refused(e.to_string()))?;
         let cancel = Cancel::new(cancel, std::net::SocketAddr::V4(to));
         let sock = UdpSocket::bind("0.0.0.0:0")?;

@@ -121,10 +121,8 @@ fn retail_timers(p: &Cod1Wire, tag: &str) -> Vec<Timers> {
 /// `legsTimer` and `torsoTimer`: the clip's duration + 50 on the first dead
 /// snapshot, counted from the last cmd's serverTime, then run down by every
 /// cmd's msec (combat doc 16.4.1).
-fn check_timers(fs: Option<vcod_common::pk3::Pk3Fs>, p: &Cod1Wire, tag: &str, seed: u64) {
-    let Some(fs) = fs else { return };
+fn check_timers(ours: &[Timers], p: &Cod1Wire, tag: &str) {
     let retail = retail_timers(p, tag);
-    let (_, _, ours) = ours(fs, seed);
     let ends = |v: &[Timers]| -> Vec<(i32, i32)> {
         v.iter()
             .filter(|t| t.1 > 0)
@@ -133,7 +131,7 @@ fn check_timers(fs: Option<vcod_common::pk3::Pk3Fs>, p: &Cod1Wire, tag: &str, se
     };
     let (r0, o0) = (retail[0], ours[0]);
     assert_eq!((o0.1, o0.2), (r0.1, r0.2), "the death snapshot's timers");
-    let (re, oe) = (ends(&retail), ends(&ours));
+    let (re, oe) = (ends(&retail), ends(ours));
     assert!(re.iter().all(|&e| e == re[0]), "retail: {retail:?}");
     assert!(oe.iter().all(|&e| e == oe[0]), "ours: {ours:?}");
 }
@@ -188,11 +186,8 @@ fn retail_log(fixture: &str) -> Vec<String> {
 }
 
 /// Every frame's bones within [`POSE_NEAR`] of retail's `fixture`.
-fn check_pose(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str, seed: u64) {
-    let Some(fs) = fs else { return };
-    let retail = retail_log(fixture);
-    let (ours, _, _) = ours(fs, seed);
-    let (rf, of) = (pose(&retail), pose(&ours));
+fn check_pose(ours: &[String], fixture: &str) {
+    let (rf, of) = (pose(&retail_log(fixture)), pose(ours));
     assert_eq!(of.len(), rf.len(), "{ours:?}");
     let mut misses = Vec::new();
     for (f, ((rs, r), (os, o))) in rf.iter().zip(&of).enumerate() {
@@ -221,10 +216,8 @@ fn retail_corpse(p: &Cod1Wire, tag: &str) -> EntityState {
 }
 
 /// Our corpse's ring, flags and yaw against retail's first one.
-fn check_corpse(fs: Option<vcod_common::pk3::Pk3Fs>, p: &Cod1Wire, tag: &str, seed: u64) {
-    let Some(fs) = fs else { return };
+fn check_corpse(log: &[String], corpse: Option<EntityState>, p: &Cod1Wire, tag: &str) {
     let retail = retail_corpse(p, tag);
-    let (log, corpse, _) = ours(fs, seed);
     assert!(
         log.iter()
             .any(|l| l.starts_with("PROBE killed") && l.ends_with(" body 64")),
@@ -245,89 +238,46 @@ fn check_corpse(fs: Option<vcod_common::pk3::Pk3Fs>, p: &Cod1Wire, tag: &str, se
     }
 }
 
-/// The controller hook still runs on a body with `EF_DEAD` and sets
-/// `tag_origin`'s yaw to the legs' (combat doc 16.4.1).
-#[test]
-fn a_dying_body_poses_like_retail() {
-    check_pose(vcod_common::testing::game_fs_11(), FIXTURE, SEED);
+/// One seeded death against retail's: the bones, the corpse's ring and the timers. The
+/// controller hook still runs on a body with `EF_DEAD` and sets `tag_origin`'s yaw to the
+/// legs' (combat doc 16.4.1); `cloneplayer` returns the corpse as an entity, so an alias on
+/// it is `EV_SOUND_ALIAS` in the corpse's own ring.
+fn check_death(
+    fs: Option<vcod_common::pk3::Pk3Fs>,
+    fixture: &str,
+    p: &Cod1Wire,
+    tag: &str,
+    seed: u64,
+) {
+    let Some(fs) = fs else { return };
+    let (log, corpse, timers) = ours(fs, seed);
+    check_pose(&log, fixture);
+    check_corpse(&log, corpse, p, tag);
+    check_timers(&timers, p, tag);
 }
 
-/// 1.5b's: the same hook and an ease with no dead test (16.4).
 #[test]
-fn a_dying_body_poses_like_15() {
-    check_pose(vcod_common::testing::game_fs_15(), FIXTURE_15, SEED_15);
-}
-
-/// UO's: the same, its ease (0x1f107) read for a dead test too (16.4).
-#[test]
-fn a_dying_body_poses_like_uo() {
-    check_pose(vcod_common::testing::uo_fs(), FIXTURE_UO, SEED_UO);
-}
-
-/// `cloneplayer` returns the corpse as an entity: an alias on it is
-/// `EV_SOUND_ALIAS` in the corpse's own ring.
-#[test]
-fn a_sound_played_on_a_corpse_rides_its_ring() {
-    check_corpse(
-        vcod_common::testing::game_fs_11(),
-        &PROTOCOL_V1,
-        "dyingpose",
-        SEED,
-    );
+fn a_death_runs_like_retail_on_11() {
+    let fs = vcod_common::testing::game_fs_11();
+    check_death(fs, FIXTURE, &PROTOCOL_V1, "dyingpose", SEED);
     assert_eq!(
         retail_corpse(&PROTOCOL_V1, "dyingpose").field_i32(&PROTOCOL_V1, "events[0]"),
         172
     );
 }
 
+/// 1.5b's: the same hook and an ease with no dead test (16.4).
 #[test]
-fn a_sound_played_on_a_corpse_rides_its_ring_15() {
-    check_corpse(
-        vcod_common::testing::game_fs_15(),
-        &PROTOCOL_V6,
-        "dyingpose-1.5",
-        SEED_15,
-    );
+fn a_death_runs_like_retail_on_15() {
+    let fs = vcod_common::testing::game_fs_15();
+    check_death(fs, FIXTURE_15, &PROTOCOL_V6, "dyingpose-1.5", SEED_15);
 }
 
+/// UO's: the same, its ease (0x1f107) read for a dead test too (16.4).
 #[test]
-fn a_sound_played_on_a_corpse_rides_its_ring_uo() {
-    check_corpse(
-        vcod_common::testing::uo_fs(),
-        &PROTOCOL_V22,
-        "dyingpose-uo",
-        SEED_UO,
-    );
-}
-
-#[test]
-fn a_death_runs_its_timers_down_like_retail() {
-    check_timers(
-        vcod_common::testing::game_fs_11(),
-        &PROTOCOL_V1,
-        "dyingpose",
-        SEED,
-    );
-}
-
-#[test]
-fn a_death_runs_its_timers_down_like_15() {
-    check_timers(
-        vcod_common::testing::game_fs_15(),
-        &PROTOCOL_V6,
-        "dyingpose-1.5",
-        SEED_15,
-    );
-}
-
-#[test]
-fn a_death_runs_its_timers_down_like_uo() {
-    check_timers(
-        vcod_common::testing::uo_fs(),
-        &PROTOCOL_V22,
-        "dyingpose-uo",
-        SEED_UO,
-    );
+fn a_death_runs_like_retail_on_uo() {
+    let fs = vcod_common::testing::uo_fs();
+    check_death(fs, FIXTURE_UO, &PROTOCOL_V22, "dyingpose-uo", SEED_UO);
 }
 
 /// The serverTime the corpse at 64 first rode a snapshot and the first one

@@ -1030,10 +1030,11 @@ pub(crate) mod tests {
         let (aim, butt) = aim_and_butt(&fs, "weapon_mg42");
         // One gun per spot, entered once per game type.
         let mut spots: Vec<(Vec3, Vec3)> = vcod_common::bsp::entity_blocks(&bsp.entities)
-            .into_iter()
-            .filter(|e| e.get("classname").map(String::as_str) == Some("misc_mg42"))
+            .filter(|e| e.get("classname") == Some("misc_mg42"))
             .map(|e| {
-                let v = |k: &str| Vec3::from_array(vcod_common::bsp::parse_vec3(&e[k]).unwrap());
+                let v = |k: &str| {
+                    Vec3::from_array(vcod_common::bsp::parse_vec3(e.get(k).unwrap()).unwrap())
+                };
                 (v("origin"), v("angles"))
             })
             .collect();
@@ -1074,14 +1075,15 @@ pub(crate) mod tests {
         let mut scene = Cod2Scene::default();
         let mut pitches = Vec::new();
         for (i, e) in vcod_common::bsp::entity_blocks(&bsp.entities)
-            .iter()
             .filter(|e| {
-                e.get("classname").map(String::as_str) == Some("misc_turret")
-                    && e.get("weaponinfo").map(String::as_str) == Some("mg42_bipod_stand_mp")
+                e.get("classname") == Some("misc_turret")
+                    && e.get("weaponinfo") == Some("mg42_bipod_stand_mp")
             })
             .enumerate()
         {
-            let v = |k: &str| Vec3::from_array(vcod_common::bsp::parse_vec3(&e[k]).unwrap());
+            let v = |k: &str| {
+                Vec3::from_array(vcod_common::bsp::parse_vec3(e.get(k).unwrap()).unwrap())
+            };
             let (origin, angles) = (v("origin"), v("angles"));
             let pitch = drop_pitch(&clip, origin, angles, aim, butt).expect("the butt lands");
             pitches.push(pitch);

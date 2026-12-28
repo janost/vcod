@@ -53,12 +53,18 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getcurrentoffhand", get_current_offhand),
     ("getcurrentweapon", get_current_weapon),
     ("giveweapon", give_weapon),
+    ("getweaponmodel", get_weapon_model),
+    ("mapexists", map_exists),
+    ("ambientstop", super::env::ambient_stop),
+    ("reset", super::hud::reset),
     ("getplayerangles", get_player_angles),
     ("int", cast_int),
     ("playsound", play_sound),
+    ("playsoundasmaster", play_sound_as_master),
     ("radiusdamage", radius_damage),
     ("setnormalhealth", set_normal_health),
     ("setstablemissile", set_stable_missile),
+    ("showtoplayer", super::entity::show_to_player),
     ("setteamscore", set_team_score),
     ("setwaypoint", set_waypoint),
     ("setplayernamestring", super::hud::set_player_name_string),
@@ -81,6 +87,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("clientprint", client_print),
 ];
 
+/// Names a shared CoD1 handler answers and CoD2's own level code does not read yet.
+pub const LACKS: &[&str] = &["disablegrenadebounce"];
+
 /// `self playerADS()` (0x80fac4a, CoD4 0x80ab916): `ps.fWeaponPosFrac`, 0 at the hip and 1 down
 /// the sight.
 pub(super) fn player_ads(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
@@ -92,21 +101,21 @@ pub(super) fn player_ads(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value
 }
 
 /// `kick(n)` (0x8117022, CoD4 0x80bb5e8).
-pub(super) fn kick(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    client_command(host, "tempBanClient", args)
+pub(super) fn kick(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    client_command(host, cx, "tempBanClient", args)
 }
 
 /// `ban(n)` (0x8117068, CoD4 0x80bb5a2).
-pub(super) fn ban(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    client_command(host, "banClient", args)
+pub(super) fn ban(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    client_command(host, cx, "banClient", args)
 }
 
 /// The console's command on client `n`.
-fn client_command(host: &mut GameHost, command: &str, args: &[Value]) -> Ret {
+fn client_command(host: &mut GameHost, cx: &Cx, command: &str, args: &[Value]) -> Ret {
     if args.is_empty() {
         return Ok(Value::Undefined);
     }
-    let n = int(args.first(), "kick and ban take a client number")?;
+    let n = int(cx, args.first(), "kick and ban take a client number")?;
     host.console.push(format!("{command} {n}"));
     Ok(Value::Undefined)
 }
@@ -119,7 +128,7 @@ pub(super) fn load_map(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]
         return Ok(Value::Undefined);
     }
     let line = format!("map {name}");
-    super::cvar::latch(host, crate::game::host::LevelLatch::Map, &args[1..])?;
+    super::cvar::latch(host, cx, crate::game::host::LevelLatch::Map, &args[1..])?;
     host.console.push(line);
     Ok(Value::Undefined)
 }
@@ -182,6 +191,33 @@ pub(super) fn freeze_controls(host: &mut GameHost, _: &mut Cx, recv: Recv, args:
 fn play_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let event = vcod_common::net::event_ids::EV_SOUND_ALIAS;
     super::sound::play_sound_temp(host, cx, recv, args, event)
+}
+
+/// `self playSoundAsMaster(alias)` (0x8111d9c): the same under event 180.
+fn play_sound_as_master(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let event = crate::game::cod2_wire::EV_SOUND_ALIAS_AS_MASTER;
+    super::sound::play_sound_temp(host, cx, recv, args, event)
+}
+
+/// `getWeaponModel(name)` (0x8111078): the file's `worldModel`, `""` for a weapon the level has
+/// not. While the level starts it registers the weapon, as every lookup by name does.
+fn get_weapon_model(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let name = super::args::string(cx, args.first(), "getWeaponModel takes a weapon name")?;
+    let known = register_weapon(host, name).and_then(|i| host.weapon_name(i));
+    let file = known.and_then(|name| host.cod2().weapon_files.file(&name));
+    let model = file.and_then(|f| f.keys.get("worldModel"));
+    Ok(Value::String(
+        cx.intern_exact(model.map_or("", |m| m.as_str())),
+    ))
+}
+
+/// `mapExists(name)` (0x8116da2): nothing without a name.
+fn map_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    if args.is_empty() {
+        return Ok(Value::Undefined);
+    }
+    let name = super::args::string(cx, args.first(), "mapExists takes a map name")?;
+    Ok(Value::Int(i32::from(host.map_exists(name))))
 }
 
 /// `self shellShock(name, duration)` (0x81162a2): 1.1's, then on a player
@@ -378,11 +414,11 @@ pub(super) fn spawn_turret(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: 
 }
 
 /// `(start, end, hitCharacters, ignoreEnt)`.
-fn trace_args(args: &[Value]) -> Result<(Vec3, Vec3, bool, Option<EntId>), ErrorKind> {
+fn trace_args(cx: &Cx, args: &[Value]) -> Result<(Vec3, Vec3, bool, Option<EntId>), ErrorKind> {
     const USAGE: &str = "a bullet trace takes a start, an end, hitCharacters and ignoreEnt";
     let start = vector(args.first(), USAGE)?.to_array();
     let end = vector(args.get(1), USAGE)?.to_array();
-    let characters = int(args.get(2), USAGE)? != 0;
+    let characters = int(cx, args.get(2), USAGE)? != 0;
     let ignore = match args.get(3) {
         Some(Value::Entity(id)) => Some(*id),
         _ => None,
@@ -393,7 +429,7 @@ fn trace_args(args: &[Value]) -> Result<(Vec3, Vec3, bool, Option<EntId>), Error
 /// `bulletTrace(start, end, hitCharacters, ignoreEnt)` (`Scr_BulletTrace` 0x8113818) under the
 /// mask 0x2802831, 0x802831 without characters.
 fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let (start, end, characters, ignore) = trace_args(args)?;
+    let (start, end, characters, ignore) = trace_args(cx, args)?;
     let mut hit = super::combat::bullet_hit(host, cx, start, end, false, ignore).0;
     if characters {
         let limit = hit.map_or(1.0, |h| h.0);
@@ -455,7 +491,7 @@ pub(crate) fn bullet_trace_passed(
     _recv: Recv,
     args: &[Value],
 ) -> Ret {
-    let (start, end, characters, ignore) = trace_args(args)?;
+    let (start, end, characters, ignore) = trace_args(cx, args)?;
     let mask = clipmap::MASK_SHOT & !clipmap::CONTENTS_BODY;
     let passed = crate::game::cod2_blast::trace_passed(host, cx, start, end, mask, ignore)
         && !(characters && player_hit(host, start, end, ignore, 1.0).is_some());
@@ -465,10 +501,10 @@ pub(crate) fn bullet_trace_passed(
 /// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_SightTracePassed` 0x8113b0c):
 /// `G_SightTrace`, which passes static models. vcod's server holds no smoke for its
 /// `SV_FX_GetVisibility`.
-fn sight_trace_passed(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+fn sight_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     const MASK: u32 = 0x280_1803 & !clipmap::CONTENTS_BODY;
-    let (start, end, characters, ignore) = trace_args(args)?;
-    let clip = host.cod2().blockers.clip.as_ref();
+    let (start, end, characters, ignore) = trace_args(cx, args)?;
+    let clip = host.cod2().clip.as_ref();
     let entity = |w: &crate::world::World| w.collision.entity_trace(start, end, MASK, 1.0);
     let sees = clip.is_none_or(|c| c.sees(start, end, MASK))
         && host.world.as_deref().and_then(entity).is_none()
@@ -550,9 +586,9 @@ fn radius_damage(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) 
     const USAGE: &str = "radiusDamage takes an origin, a range, a max damage and a min damage";
     let blast = crate::game::cod2_blast::ScriptBlast2 {
         at: vector(args.first(), USAGE)?,
-        radius: float(args.get(1), USAGE)?,
-        inner: float(args.get(2), USAGE)?,
-        outer: float(args.get(3), USAGE)?,
+        radius: float(cx, args.get(1), USAGE)?,
+        inner: float(cx, args.get(2), USAGE)?,
+        outer: float(cx, args.get(3), USAGE)?,
     };
     crate::game::cod2_blast::radius_damage(host, cx, blast);
     Ok(Value::Undefined)
@@ -560,11 +596,11 @@ fn radius_damage(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) 
 
 /// `self setStableMissile(on)` (`Scr_SetStableMissile` 0x811225a): `ent->flags` 0x20000, which
 /// `fire_rocket` copies onto the rocket to keep it from wobbling (cod2-combat.md 2.6).
-fn set_stable_missile(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+fn set_stable_missile(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)
         .map_err(|_| ErrorKind::Custom("Type should be a player".into()))?
         .index();
-    let on = int(args.first(), "setStableMissile takes a number")?;
+    let on = int(cx, args.first(), "setStableMissile takes a number")?;
     let flags = &mut host.cod2_mut().clients[slot].flags;
     if on != 0 {
         *flags |= crate::game::cod2_cmds::FL_STABLE_MISSILE;
@@ -597,7 +633,7 @@ pub(super) fn cast_int(_host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[V
 fn set_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     use vcod_gsc::Host;
     let id = super::entity::entity_receiver(recv)?;
-    let f = float(args.first(), "setNormalHealth takes a number")?.min(1.0);
+    let f = float(cx, args.first(), "setNormalHealth takes a number")?.min(1.0);
     let health = if let Some(to) = ClientSlot::of_entity(&host.ents, id) {
         let max = host.clients[to.index()].vitals.max_health;
         host.client_commands.push(to, "I \"0\"".to_string());
@@ -634,7 +670,7 @@ fn set_team_score(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value])
             )));
         }
     };
-    let n = int(args.get(1), "setTeamScore takes a number")?;
+    let n = int(cx, args.get(1), "setTeamScore takes a number")?;
     host.team_scores[i] = n;
     // `SV_GameSendServerCommand(-1, ..)`: the engine's clients, also those a restarted level has
     // not yet connected (cod2-map-cycle.md 2).
@@ -648,9 +684,9 @@ fn set_team_score(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value])
 
 /// `hudelem setWaypoint(bool)` (`HECmd_SetWaypoint` 0x81044c0; cod2-hud.md 19): the argument as a
 /// float in `value`.
-fn set_waypoint(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+fn set_waypoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
-    let on = int(args.first(), "setWaypoint takes a boolean")?;
+    let on = int(cx, args.first(), "setWaypoint takes a boolean")?;
     super::hud::with_hud(host, id, |h| {
         h.elem_type = HE_TYPE_WAYPOINT;
         h.value = on as f32;
@@ -666,7 +702,7 @@ fn set_weapon_clip_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
     let slot = client_receiver(host, recv)?.index();
     let name =
         string_or_localized(cx, args.first(), "setWeaponClipAmmo takes a weapon name")?.to_owned();
-    let rounds = int(args.get(1), "setWeaponClipAmmo takes a round count")?;
+    let rounds = int(cx, args.get(1), "setWeaponClipAmmo takes a round count")?;
     let Some(index) = host.weapon_index(&name) else {
         return Ok(Value::Undefined);
     };
@@ -833,11 +869,11 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
     }
     let (inflictor, attacker, mod_, weapon, hitloc) =
         (&args[0], &args[1], &args[4], &args[5], &args[8]);
-    let damage = int(args.get(2), "expected a number")?;
-    let dflags = int(args.get(3), "expected a number")?;
+    let damage = int(cx, args.get(2), "expected a number")?;
+    let dflags = int(cx, args.get(3), "expected a number")?;
     let time_offset = args
         .get(9)
-        .map(|v| int(Some(v), "expected a number"))
+        .map(|v| int(cx, Some(v), "expected a number"))
         .transpose()?
         .unwrap_or(0);
     if damage < 1 {

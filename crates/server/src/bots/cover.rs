@@ -3,7 +3,7 @@
 //! ([`find`]). The brain walks there and fights from the peek ([`Bot::cover_keys`]).
 
 use super::skill::{Lerp, by_level};
-use super::{Bot, BotView, EnemyView, ObjTarget, aim_angles, yaw_diff};
+use super::{Bot, BotView, EnemyView, ObjTarget, aim_angles};
 
 use crate::nav::NavGraph;
 use glam::Vec3;
@@ -404,8 +404,7 @@ impl Bot {
         cmd.wbuttons &= !(msg::WBUTTON_LEAN_LEFT | msg::WBUTTON_LEAN_RIGHT);
         if flat > ARRIVE {
             self.cover.showing = false;
-            let d = yaw_diff(to[1].atan2(to[0]).to_degrees(), yaw).to_radians();
-            let (f, r) = super::walk::full_keys(d);
+            let (f, r) = self.keys_toward(view, to[1].atan2(to[0]).to_degrees(), yaw);
             let slow = (flat / SLOW).min(1.0);
             cmd.forward = (f32::from(f) * slow).round() as i8;
             cmd.right = (f32::from(r) * slow).round() as i8;

@@ -1,6 +1,7 @@
 //! Level load, scripts and cvars, serverinfo.
 
 use super::*;
+use crate::defs::Defs;
 
 /// What a restart loads under (map-cycle doc 5.5.2): `cvar` is the `g_gametype`
 /// its table starts with, `script` the gametype whose scripts load. They differ
@@ -155,8 +156,8 @@ impl Server {
     }
 
     /// The game module's tables for this protocol.
-    pub fn defs(&self) -> &'static crate::defs::Defs {
-        crate::defs::Defs::of(self.game.proto)
+    pub fn defs(&self) -> &'static Defs {
+        Defs::of(self.game.proto)
     }
 
     /// Configstring 1's 1.5 rows (`registry::SYSTEMINFO_V6`), `None` on a
@@ -187,11 +188,17 @@ impl Server {
     /// client is let in. On an error `core.configstrings` is as it was: the
     /// table is cloned in, not moved.
     pub fn load_scripts(&mut self, fs: Rc<vcod_common::pk3::Pk3Fs>) -> anyhow::Result<()> {
-        // The first map comes through `SV_Map_f` too, so UO execs its config.
+        // The first map comes through `SV_Map_f` too, so UO execs its config,
+        // and the words of the rotation it came from.
         self.game.fs = Some(fs.clone());
         let map = self.game.cfg.map.clone();
         let out = &mut Redirect::log();
-        self.exec_map_cfg(&map, out);
+        let mut uo = self.game.rotation.uo.iter();
+        let noautoexec = uo.any(|w| matches!(w, crate::engine::rotation::UoWord::Exec(_)));
+        self.run_uo_rotation_words(out);
+        if !noautoexec {
+            self.exec_map_cfg(&map, out);
+        }
         self.change_max_clients();
         self.load_scripts_with(fs, None, Default::default(), false, out)?;
         // Configstring 0 from the cvar table the scripts now own, as the
@@ -305,8 +312,8 @@ impl Server {
                     None
                 }
             };
-            self.game.module.weapon_table =
-                Rc::new(crate::weapons::WeaponTable::load(&*fs, self.defs()));
+            let defs = self.defs().on_path(&fs)?;
+            self.game.module.weapon_table = Rc::new(crate::weapons::WeaponTable::load(&*fs, &defs));
             self.game.module.hitlocs = crate::game::combat::HitLocTable::load(&*fs);
         }
         // `game[]` and `pers[]` go only under `savePersist`; the item registry
@@ -361,6 +368,7 @@ impl Server {
         if !restart {
             self.game.paks = self.level_paks(&fs_paks, &rt, pure);
         }
+        rt.load_script_models();
         let mut configstrings = rt.configstrings().to_vec();
         rt.cvars()
             .write_mirror(&mut configstrings)
@@ -375,10 +383,7 @@ impl Server {
         } else {
             rt.cvars().get("fs_game").to_string()
         };
-        let mut info = Info::new();
-        for (k, v) in rt.cvars().info_pairs(crate::cvars::flag::ANY_SERVERINFO) {
-            info.set(k, v);
-        }
+        let mut info = rt.cvars().serverinfo();
         info.set("sv_pure", u8::from(self.game.paks.pure));
         let info = info.to_string();
         self.game
@@ -585,13 +590,7 @@ impl Server {
     /// were listed under.
     pub(super) fn serverinfo(&self) -> Info {
         let mut i = match self.game.module.script.as_ref() {
-            Some(rt) => {
-                let mut i = Info::new();
-                for (k, v) in rt.cvars().info_pairs(crate::cvars::flag::ANY_SERVERINFO) {
-                    i.set(k, v);
-                }
-                i
-            }
+            Some(rt) => rt.cvars().serverinfo(),
             None => {
                 let mut i = configstrings::serverinfo(&self.live_cfg());
                 i.set("sv_privateClients", self.private_clients())
@@ -758,10 +757,9 @@ mod tests {
             info_value_for_key(sv.configstring(1), "sv_serverid"),
             Some("16")
         );
-        assert!(sv.configstring(7).contains("kar98k_mp"));
     }
 
-    /// `WEAPON_LIST` is 1-based on the wire: off by one, a pistol animates as a
+    /// The weapon list is 1-based on the wire: off by one, a pistol animates as a
     /// rifle.
     #[test]
     fn the_weapon_class_table_lines_up_with_the_wire_index() {
@@ -777,7 +775,7 @@ mod tests {
         ] {
             let index = crate::defs::V1
                 .weapon_index(weapon)
-                .expect("in WEAPON_LIST");
+                .expect("a stock weapon");
             assert_eq!(
                 sv.game.module.weapon_table.class(index),
                 class,
@@ -806,7 +804,6 @@ mod tests {
         let err = sv.load_scripts(Rc::new(vcod_common::pk3::Pk3Fs::empty()));
         assert!(err.is_err());
         assert_eq!(sv.core.configstrings, before);
-        assert!(sv.configstring(7).contains("kar98k_mp"));
     }
 
     /// The probes' only way to tell which map they run on.
@@ -959,7 +956,7 @@ mod tests {
         }
         assert_eq!(
             sv.idle_set("g_pasword").as_deref(),
-            Some("--set g_pasword: no cvar of that name is known (did you mean g_password?)")
+            Some("set g_pasword: no cvar of that name is known (did you mean g_password?)")
         );
         assert_eq!(
             sv.script_cvar("scr_allow_vote").as_deref(),

@@ -9,8 +9,10 @@
 pub mod browser;
 pub mod cod2;
 pub mod create;
+pub mod edit_field;
+mod feeder;
 pub mod item_rules;
-mod listbox;
+pub mod listbox;
 mod options;
 mod players;
 pub mod profiles;
@@ -20,7 +22,7 @@ mod status;
 mod input;
 mod lists;
 mod load;
-mod paint;
+pub(crate) mod paint;
 mod script;
 mod stack;
 
@@ -34,6 +36,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddrV4;
 use std::time::{Duration, Instant};
+use vcod_common::game::GameFlag;
 use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey;
 use vcod_common::ui_menu;
@@ -42,7 +45,6 @@ use vcod_common::ui_menu::ITEM_TYPE_BUTTON;
 use vcod_common::ui_menu::UiMenu;
 
 use crate::console::shell::{Effect, Origin, Shell, is_local};
-use crate::hud::HudQuad;
 use crate::hud::font::UiFonts;
 use browser::Browser;
 use status::StatusQuery;
@@ -149,8 +151,8 @@ pub enum UiEffect {
     /// `RunMod`'s `fs_game` and `vid_restart`: switch to this mod
     /// directory, or back to the base game with `None` (`Quake3`).
     RunMod(Option<String>),
-    /// Start vcod again as United Offensive, on this server when there is one.
-    StartUo(Option<String>),
+    /// Start vcod again as this game, on this server when there is one.
+    StartGame(GameFlag, Option<String>),
     /// `StartServer`: launch a server and join it.
     StartServer(create::StartServer),
     /// CoD2's `uiScript mutePlayer`: flip the client's mute
@@ -225,7 +227,7 @@ struct ItemState {
     /// An edit field's `cursorPos` (item `+0x24c`) and `paintOffset`
     /// (edit data `+0x1c`), in characters; they outlive the edit and a
     /// close, until a load (`Item_TextField_HandleKey`, 0x40012690).
-    edit: options::EditPos,
+    edit: edit_field::EditPos,
 }
 
 pub struct Ui {
@@ -250,9 +252,9 @@ pub struct Ui {
     over: HashSet<(usize, usize)>,
     pub browser: Browser,
     selected: Option<SocketAddrV4>,
-    /// Each scrolled list's first row drawn, by feeder.
-    tops: listbox::Tops,
-    last_click: Option<(Instant, SocketAddrV4)>,
+    tops: feeder::Tops,
+    /// The last click on a list's row, for the double click.
+    last_list_click: Option<(Instant, feeder::List, usize)>,
     /// `com_errorMessage`, which `error_popmenu` shows.
     error: String,
     /// `error` came through [`Ui::tell`], over a menu it goes back to.
@@ -275,9 +277,8 @@ pub struct Ui {
     /// `LoadMods`' list and the selected row.
     mods: Vec<lists::ModRow>,
     mod_selected: Option<usize>,
-    last_mod_click: Option<(Instant, usize)>,
-    /// The server [`Ui::offer_uo`] asked about.
-    uo_server: Option<String>,
+    /// The game and the server [`Ui::offer_other_game`] asked about.
+    other_game: Option<(GameFlag, String)>,
     /// The `.arena` maps on the search path.
     arenas: Vec<create::Arena>,
     /// The selected row of `FEEDER_ALLMAPS`.
@@ -290,10 +291,8 @@ pub struct Ui {
     muted: u64,
     player_row: usize,
     players_due: Option<Instant>,
-    /// CoD2's player profiles (`FEEDER_PLAYER_PROFILES`) and the last
-    /// click on their list.
+    /// CoD2's player profiles (`FEEDER_PLAYER_PROFILES`).
     profiles: profiles::Profiles,
-    last_profile_click: Option<Instant>,
     /// The `cvar` of the item whose script runs (`openForGameType` reads it).
     script_cvar: Option<String>,
     /// The list box whose scroll bar thumb the left button holds.

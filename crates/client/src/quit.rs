@@ -10,11 +10,12 @@ static REQUESTED: AtomicBool = AtomicBool::new(false);
 /// Installs the handler. The first signal sets the flag the main loops poll;
 /// a second one exits at once, for a loop that never polls it.
 pub fn install() {
-    let installed = ctrlc::set_handler(|| {
+    let on_signal = || {
         if REQUESTED.swap(true, Ordering::Relaxed) {
             vcod_common::os::exit(130);
         }
-    });
+    };
+    let installed = vcod_common::os::keep_ignored_hangup(|| ctrlc::set_handler(on_signal));
     let closed = vcod_common::os::on_console_close(|| {
         REQUESTED.store(true, Ordering::Relaxed);
         true

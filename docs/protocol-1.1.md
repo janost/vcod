@@ -480,7 +480,7 @@ byte  data[chunkLen]
 - Ack each block with a reliable `nextdl <block>`; the server's send window retransmits until acked. A zero-length block ends the file. `stopdl` aborts; a final `donedl` makes the server resend the gamestate. The block number is 16 bits on the wire, so it starts over at 128 MiB in 2048-byte blocks; vcod counts on from the block due and acks the full number (`download::full_block`), on CoD2's wire too.
 - **Divergence from RTCW, #7.** The client caps no block size, unlike RTCW's 2048. `CL_ParseDownload` (CoDMP.exe 0x004162a0) reads the length as a short and copies that many bytes into a 16 KiB stack buffer with no bound check, filling 0xff past the message's end. VERIFIED (decompile). Public servers send 8192- and 11800-byte blocks (observed live); the 1.1d Linux server sends 2048-byte blocks (`docs/research/cod11-server-handshake.md`, "Serving a download"). vcod takes up to 16384 and drops a block that runs past its message.
 - There is no `sv_dl_maxRate`. 1.1d fills each message with the client's rate over one snapshot interval and sends it at the client's `nextSnapshotTime`, one fragment per frame (`docs/research/cod11-server-handshake.md`, "Message pacing"), so one message can carry several blocks.
-- A client never asks for a stock pak: `FS_ComparePaks` skips what `FS_idPak` names (`main/pak0`..`pak8`, `mp_pak*`, `sp_pak*`, `mp_bin`, `localized_*_pak*`; 1.5 `pak0`..`pakf` and `_svr_` paks, `docs/research/cod15-protocol-diff.md` section 10). The server's own `FS_idPak` check sees the name with `.pk3` and never matches, so retail serves a stock pak that is asked for, and so does vcod-server.
+- A client never asks for a stock pak: `FS_ComparePaks` skips what `FS_idPak` names (`main/pak0`..`pak8`, `mp_pak*`, `sp_pak*`, `mp_bin`, `localized_*_pak*`; 1.5 `pak0`..`pakf` and `_svr_` paks, `docs/research/cod15-protocol-diff.md` section 10). The server's own `FS_idPak` check sees the name with `.pk3` and never matches, so retail serves a stock pak that is asked for; vcod-server refuses it.
 
 ## Delta field encoding
 
@@ -530,7 +530,7 @@ Evidence per meaning, all in `game.mp.i386.so`:
 - `stats[0]`: `Scr_SetHealth` (`0x5c68c`) writes `ps+0xF4` at `0x5c6b0`; `Pickup_Health` (`0x4d400`) writes it at `0x4d569`. VERIFIED.
 - `stats[1]`: `PM_UpdateViewAngles` (`0x32d7c`) compares `ps+0xF8` against the immediate 999 and, on a match, stores `SHORT2ANGLE(cmd->angles[1] + ps->delta_angles[1])` there; `LookAtKiller` (`0x4a938`) stores an angle in the same slot. VERIFIED. INFERRED: it is RTCW's `stats[STAT_DEAD_YAW]`, whose `bg_pmove.c:3385` is the same 999 sentinel in the same function.
 - `stats[2]`: the `maxhealth` script-field setter (`0x41a78`) stores `sess.maxHealth` (`gclient+0x2150`) into `ps+0xFC` at `0x41add`, and `ClientSpawn` (`0x4268c`) stores it again at `0x4284f`. VERIFIED. INFERRED, off sequencing and branches: the second store lands after the respawn memset (`0x42804`), and the setter clamps `ps+0xF4` down to `sess.maxHealth` and copies the result into `gentity->health` (`gentity+0x230`).
-- `stats[3]` and `stats[4]`: `TeamplayInfoMessage` (`0x64910`) has two pairs of stores to `+0x100` and `+0x104`, both off a base loaded from `gentity+0x158`. One pair carries a traced entity number and that entity's `gentity->health` (`0x64acd`, `0x64ad9`), the other the immediates `-1` and `0` (`0x6493b`, `0x6494b`). It also compares a traced entity number against 63 (`0x64a83`). VERIFIED. INFERRED: the `+0x158` base is the `gclient_t` and `ps` sits at `gclient+0`, so those stores are `stats[3]` and `stats[4]` (same footing as "The box an entity links with"; `sess.maxHealth` at `gclient+0x2150`, past `sizeof(playerState_t)` `0x20D0`, puts `ps` at 0). INFERRED, from the compare and the branches: which pair runs, and so the reading "the teammate the HUD is naming, and their health".
+- `stats[3]` and `stats[4]`: `TeamplayInfoMessage` (`0x64910`) has two pairs of stores to `+0x100` and `+0x104`, both off a base loaded from `gentity+0x158`. One pair carries a traced entity number and that entity's `gentity->health` (`0x64acd`, `0x64ad9`), the other the immediates `-1` and `0` (`0x6493b`, `0x6494b`). It also compares a traced entity number against 63 (`0x64a83`). VERIFIED. INFERRED: the `+0x158` base is the `gclient_t` and `ps` sits at `gclient+0`, so those stores are `stats[3]` and `stats[4]` (same footing as "The box an entity links with"; `sess.maxHealth` at `gclient+0x2150`, past `sizeof(playerState_t)` `0x20D0`, puts `ps` at 0). Which pair runs: "Whom `stats[3]` names", below.
 - `stats[5]`: `ClientSpawn` loads `ps+0x108` at `0x427f8`, memsets the client at `0x42804`, and stores an incremented copy back at `0x42837`. VERIFIED, the three instructions. INFERRED, from the order: a spawn counter carried across the memset on purpose.
 
 Two consequences of the widths. A `stats[3]` of `-1` goes out as six set bits and arrives as 63, so the wire cannot tell "nobody" from client 63; INFERRED. `stats[5]` is a byte, so the spawn counter wraps at 256; INFERRED.
@@ -600,6 +600,65 @@ Which array an element lands in, and which client gets it, `HudElem_UpdateClient
 
 The count is the leading run of records with a non-zero `type` in the array being written, capped at 31 (0x807cd8e), and the reader clears every element past the count (`bzero` at 0x807d0e9) instead of keeping it from the base. VERIFIED. A destroyed element leaves the screen by the array being rebuilt from the top and the count dropping. Per element the writer picks the index of the last field that differs from the base, 0 when none does, so an unchanged element still costs its 5 bits and one clear change bit (0x807ce85). VERIFIED. The block's single gate is one `memcmp` over both arrays at once, which are contiguous (0x1b20 bytes from `ps+0x5A8`, 0x807e233). VERIFIED.
 
+##### Whom `stats[3]` names
+
+`TeamplayInfoMessage` (1.1d 0x64910, 1.5b 0x69c12, UO 0x75ec2) runs from
+`CheckTeamStatus` (1.1d 0x64be4, 1.5b 0x69eb3, UO 0x76164), which `G_RunFrame`
+calls once a frame after every `ClientEndFrame`, for each client in use whose
+`pm_flags` lack the follow bit. VERIFIED (the instructions). The three modules
+have one rule. VERIFIED (the decompiles of all three, 1.1d's instructions):
+
+- A playing client (`sessionState` 0) whose session team is 0 gets -1 and 0.
+- The start is `CalcMuzzlePoint`, a client not playing raised by 8 less his
+  `viewHeightCurrent` when that is under 8. The direction is the swayed gun's
+  (`CalcMuzzlePoints`) for a player, `ps.viewangles` for the rest.
+- A `trap_Trace` with no box runs 8192 units under mask 0x2000001, passing the
+  client. An entity under 64 with a client, while the viewer is not playing or
+  the word at `gentity+0x1d8` is the same on both, stores its number and its
+  health. Anything else stores -1 and 0.
+
+That word is the script field `teamname` (1.5b +0x1e0, UO +0x1e8), not the
+session team. VERIFIED (`dump_script_fields.py`). No stock script gives a
+player one, so the two are equal and retail sends a player an enemy's number
+and health too. VERIFIED (live, below). The cgame names no enemy to a player
+(cod11-hud-protocol.md 9.18).
+
+VERIFIED, retail 1.1d, 1.5b and UO alike, `client-probes/probe_identify` on
+mp_carentan: an allied viewer (client 0) and an axis player (client 1) 256
+units apart, each looking at the other. The number and health each was sent by
+the end of each phase:
+
+| phase | viewer | target |
+|---|---|---|
+| `enemy`: as they joined | 1, 100 | 0, 100 |
+| `mate`: both on allies | 1, 100 | 0, 100 |
+| `hurt`: the target's health 40 | 1, 40 | 0, 100 |
+| `over`: the viewer looks 20 degrees up | 63, 0 | 0, 100 |
+| `barrel`: a barrel's `script_model` between them | 1, 40 | 0, 100 |
+| `none`: both on team none | 63, 0 | 63, 0 |
+| `target_none`: the target alone on none | 1, 40 | 63, 0 |
+| `dead`: the viewer dead on allies, the target on axis | 1, 40 | 63, 0 |
+| `spectator`: the viewer a spectator, state and team | 1, 40 | 63, 0 |
+| `body`: the target dead, both on allies | 63, 0 | 0, 100 |
+
+A spectator following the target read a change one snapshot after him: his copy
+is made in `ClientEndFrame`, ahead of the pass.
+
+The recipe, with `COD_VERSION=1.5` and `uo` (and `--mod-dir uo`) for the others:
+
+```
+COD_DIR=<1.1 install> PORT=29010 SECS=60 PROBE_UNTIL='PROBE done' tools/run_probe.sh client-probes/probe_identify mp_carentan
+P="vcod --game-dir <1.1 install> --net-probe 127.0.0.1:29010 --save-snapshots --probe-secs 28"
+$P --probe-team allies --probe-uo-weapon direct --capture-tag a   # 7 s in
+$P --probe-team axis --probe-uo-weapon direct --capture-tag b     # 1.5 s later
+$P --probe-follow --capture-tag f                                 # 1.5 s later
+```
+
+vcod's servers run the pass in `game::identify` and withhold what the cgame
+does not draw: a viewer on the spectators' team is told of anyone, any other of
+his own team alone. `identify_ab` replays the phases on the three wires and
+lists the rows that differ.
+
 ##### A decoded frame
 
 Message 4 of `crates/common/tests/fixtures/net/snapshots.bin` (uncompressed, `mp_carentan`, a lone spectator who never joined a team) carries 42 primitives, the same 42 as every uncompressed frame in both committed captures. VERIFIED. In order:
@@ -627,7 +686,7 @@ Each pass also stores a parallel integer beside the name (max ammo at `weapDef+0
 
 `BG_SetupWeaponInfo` (`0x36674`) runs the three passes back to back (`0x369b2`, `0x369b7`, `0x369bc`) after it has read the weapon-file list, sorted it with `compare_weaponfile_names` and published it as configstring 7. VERIFIED. INFERRED, from the call order: a name's index is decided by the first weapon in configstring-7 order that names it, the same order `entityState.weapon` indexes 1-based.
 
-Both arrays are 64 long, capping the distinct ammo names and the distinct clip names at 64 each, independently. VERIFIED.
+Both arrays are 64 long, capping the distinct ammo names and the distinct clip names at 64 each, independently. VERIFIED. UO's are 128 long, and its wire carries the first 64 (research/cod11-items.md 15.1).
 
 ### Trajectories (`trType`/`pos`/`apos`)
 
@@ -1095,4 +1154,5 @@ Anti-abuse checks, two timing differences, a LAN test and a default; the wire fo
 - A packet that arrives between ticks is handled on arrival, and its replies (a `connectResponse`, a gamestate, an rcon print) go out at once, as retail's event loop does. One that arrives while a tick runs is handled once the tick ends, or at the next tick's start if the tick overran its slot, on the moment retail's 5 ms socket poll would have handled it: rcon's 500 ms window reads its arrival (or the end of an earlier packet's handling that ran past it), and a move message's ack takes the time of the newest frame that had gone out when it arrived (`docs/research/cod11-server-handshake.md`, "rcon" and "Pings"). Its replies leave as soon as it is handled, before the next tick (`handle_queued` in `crates/server/src/main.rs`), as `NET_SendPacket` writes the socket inside retail's handler.
 - Clients' cmds run at the tick, not as they arrive. Retail's `SV_UserMove` calls the game's `ClientThink` per cmd as each client's message is parsed (`0x80872cb`; the call is VERIFIED; that it is `ClientThink` is INFERRED), between game frames, on the previous frame's `level.time`. `replay_moves` runs every packet queued since the last tick in the order the server executed it, a packet's `kill` ahead of its cmds and each cmd's shots inside it, so the order is retail's; only the clock differs (`docs/research/cod11-combat.md`, section 16).
 - `Sys_IsLANAddress`, which decides whether a client's `rate` reads 99999 or its clamped userinfo value, matches against the host's interface addresses where retail's server matches against what its hostname resolves to (`docs/research/cod11-server-handshake.md`, "Rate").
+- A stock file is refused for download, over UDP and as a redirect, where retail's own test misses the name a client sends and serves it: a pak `FS_idPak` names (`main/pak0.pk3`), CoD2's and CoD4's `main/iw_NN.iwd` with `EXE_CANTAUTODLGAMEPAK`, and a CoD4 fastfile outside `usermaps/` and the `fs_game` folder with `EXE_AUTODL_FILENOTONSERVER`. A stock client never asks for one: its compare passes over the same names (CoD4's ends the join on a stock fastfile that differs, `docs/research/cod4-handshake.md` 11.2). `uo/uomappack00` is served, as `FS_idPak` does not name it and a client that lacks it would ask. The same paks in a mod's folder are the mod's own.
 - `dedicated` defaults to 1 (no master heartbeat), where retail's default of 2 heartbeats, so dev runs stay off the public list. `--set dedicated=2` opts in.

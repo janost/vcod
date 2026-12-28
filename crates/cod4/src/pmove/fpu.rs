@@ -34,7 +34,7 @@ pub(crate) const DEG_PER_SHORT: f64 = 0.0054931640625;
 
 /// `(s - floor(s + 0.5)) * 360` of the turns `s`, all on the stack: the
 /// `AngleNormalize180` 1.7 inlines (0x8055562, 0x8057dd2).
-pub(crate) fn angle_normalize180_kept(deg: f64) -> f64 {
+pub fn angle_normalize180_kept(deg: f64) -> f64 {
     angle_normalize180_x87(F80::from_f64(deg)).to_f64()
 }
 
@@ -56,7 +56,7 @@ pub(crate) fn angle_delta_kept(a: f32, b: f32) -> f64 {
 
 /// `AngleNormalize360` (0x8190540) out of line, returned on the stack. The stored form is
 /// [`angle_normalize360`].
-pub(crate) fn angle_normalize360_kept(a: f32) -> f64 {
+pub fn angle_normalize360_kept(a: f32) -> f64 {
     let s = d(a) * INV_360;
     let fl = s.floor() as f32;
     let r = (s - d(fl)) * 360.0;

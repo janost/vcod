@@ -61,8 +61,8 @@ impl Plan {
 
     /// `G_MoverTeam`'s blocked arm: the running segment starts a frame later. Retail shifts a
     /// stationary group's `trTime` too (movers doc 12).
-    fn stall(&mut self) {
-        self.current.tr_time = self.current.tr_time.wrapping_add(crate::server::FRAME_MS);
+    fn stall(&mut self, frame_ms: i32) {
+        self.current.tr_time = self.current.tr_time.wrapping_add(frame_ms);
     }
 
     /// `G_MoverTeam`'s tail for one group (0x5f9a2): at most one segment a frame. Returns the
@@ -381,8 +381,7 @@ enum Binary {
 }
 
 /// One frame's move of a brush model mover, for the server to push players
-/// with: `G_MoverPush`'s `move` and `amove` are `to - from`
-/// (docs/research/cod11-movers.md, section 12).
+/// with (docs/research/cod11-movers.md, section 12).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
     pub ent: EntId,
@@ -393,6 +392,9 @@ pub struct Step {
     pub pusher: Pusher,
     pub from: (Vec3, Vec3),
     pub to: (Vec3, Vec3),
+    /// `move` and `amove`: the trajectories less `r.currentOrigin` and `r.currentAngles`, stored,
+    /// which `to - from` misses by a rounding (movers doc 12.1).
+    pub moved: (Vec3, Vec3),
     /// `trap_EntitiesInBox(.., 0x2000180)` over the swept move, taken with
     /// the pusher unlinked: the push's candidates in area-tree order.
     pub listed: Vec<u32>,
@@ -494,6 +496,31 @@ impl Movers {
         let start = row.apos.start_toward(now_ms, from, dest, m);
         row.apos.notify = Some(ROTATEDONE);
         start
+    }
+
+    /// CoD4's `vibrate` (0x809bad0): the angles swing by `sway` either side of `from`, a turn of
+    /// the sine a `period`, and settle at `from` once `secs` and one period more are over: the
+    /// sine's clock starts at the end of `secs`.
+    pub fn vibrate(
+        &mut self,
+        id: EntId,
+        now_ms: i32,
+        from: Vec3,
+        sway: Vec3,
+        period: f32,
+        secs: f32,
+    ) {
+        let apos = &mut self.row(id).apos;
+        apos.current = Trajectory {
+            tr_type: TR_SINE,
+            tr_time: now_ms.wrapping_add((secs * 1000.0) as i32),
+            tr_duration: trunc_ms(period),
+            base: from,
+            delta: sway,
+        };
+        apos.segs.dest = from;
+        apos.notify = Some(ROTATEDONE);
+        apos.started = true;
     }
 
     /// `movegravity(velocity, seconds)`: one gravity segment from `from`,
@@ -634,11 +661,14 @@ fn evaluate(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>
     let before = host.vec_field_at(cx, id, angles_atom);
     let origin_atom = cx.intern_folded("origin");
     let before_origin = host.vec_field_at(cx, id, origin_atom);
-    // `move` and `amove` are the trajectories less the current pose, stored as floats, which
-    // `G_MoverPush` adds back (0x650f0; movers doc 12.1).
+    // `G_MoverPush` adds `move` and `amove` to the pose (0x650f0; movers doc 12.1).
     let origin = bg_evaluate(m.pos.stored, &m.pos.current, level_ms);
+    let mut moved = (Vec3::ZERO, Vec3::ZERO);
+    if m.pos.started {
+        moved.0 = origin - before_origin;
+    }
     let origin = if moving && !pos_reached {
-        before_origin + (origin - before_origin)
+        before_origin + moved.0
     } else {
         origin
     };
@@ -648,18 +678,24 @@ fn evaluate(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>
         } else {
             before
         };
+        moved.1 = target - before;
         let turned = if apos_reached {
             target
         } else {
-            before + (target - before)
+            before + moved.1
         };
         (turned, link_snap(turned))
     } else {
         (before, before)
     };
-    // `Reached_ScriptMover` quantizes after the links, so no link snaps it.
+    // `Reached_ScriptMover` quantizes after the links, so no link snaps it. 1.7 keeps a model's
+    // fraction too (cod4-pmove.md 21); ours is on CoD1's grid.
+    let reach = match submodel(host, id) {
+        Some(_) => host.profile.reached_angles,
+        None => reached_angles,
+    };
     let reached_at = (!m.sine && done.iter().any(|d| d.event == ROTATEDONE))
-        .then(|| reached_angles(link_snap(m.apos.current.base)));
+        .then(|| reach(link_snap(m.apos.current.base)));
     let fields = [
         (m.pos.started, "origin", origin),
         (m.apos.started || moving, "angles", angles),
@@ -671,16 +707,15 @@ fn evaluate(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>
         let atom = cx.intern_folded(name);
         let _ = host.write_field(cx, id, atom, vcod_gsc::Value::Vector(v.into()));
     }
-    let mut step = clip_step(host, cx, id, &mut m, level_ms, (before, turned));
+    let mut step = clip_step(host, cx, id, &mut m, level_ms, (before, turned), moved);
     // `G_MoverPush` unlinks and relinks the pusher (0x55315), so a moving mover heads its node's
     // list every frame.
     if moving {
         let boxes = step.as_ref().and_then(|s| push_boxes(host, s));
         host.area.unlink(id.0);
         if let (Some(s), Some((swept, moved))) = (step.as_mut(), boxes) {
-            s.listed =
-                host.area
-                    .entities_in_box(swept.0.to_array(), swept.1.to_array(), PUSH_LIST_MASK);
+            let mask = host.profile.push.list_mask;
+            s.listed = (host.area).entities_in_box(swept.0.into(), swept.1.into(), mask);
             s.moved_box = Some(moved);
         }
         let (origin, angles) = pose(host, cx, id);
@@ -908,12 +943,22 @@ pub fn snap_angles4(a: Vec3) -> Vec3 {
 /// `Reached_ScriptMover`'s angular half (0x5fa57): pitch and roll through `AngleNormalize180`, yaw
 /// through `AngleNormalize360`, truncated to 65536ths. Nothing links after, so the quantized value
 /// stays while `apos.trBase` keeps the target.
-fn reached_angles(a: Vec3) -> Vec3 {
+pub fn reached_angles(a: Vec3) -> Vec3 {
     use vcod_common::pmove::aim::{angle_normalize_180, angle_normalize_360};
     Vec3::new(
         angle_normalize_180(a.x),
         angle_normalize_360(a.y),
         angle_normalize_180(a.z),
+    )
+}
+
+/// 1.7's (0x809acc3..0x809ad63), whose normalizers keep the fraction.
+pub fn reached_angles4(a: Vec3) -> Vec3 {
+    use vcod_cod4::pmove::{angle_normalize180_kept, angle_normalize360_kept};
+    Vec3::new(
+        angle_normalize180_kept(a.x.into()) as f32,
+        angle_normalize360_kept(a.y) as f32,
+        angle_normalize180_kept(a.z.into()) as f32,
     )
 }
 
@@ -1171,10 +1216,14 @@ fn spawn_static(
     true
 }
 
-/// Whether `id` is a [`spawn_sine`] mover, which the wire sends as `eType`
-/// 5 (`InitMover`, 0x56619).
-pub fn is_sine(host: &GameHost, id: EntId) -> bool {
-    host.movers.rows.get(&id).is_some_and(|m| m.sine)
+/// Whether a group of `id` came into this frame on a `TR_SINE`, whose push crushes what fits
+/// nowhere (1.1d 0x55617, 1.7 0x80999d9): a [`spawn_sine`] mover or one a script vibrates.
+pub fn on_sine(host: &GameHost, id: EntId) -> bool {
+    host.movers.rows.get(&id).is_some_and(|m| {
+        let now = (&m.pos, &m.apos);
+        let (pos, apos) = m.unreached.as_ref().map_or(now, |(p, a, _)| (p, a));
+        [pos, apos].iter().any(|p| p.current.tr_type == TR_SINE)
+    })
 }
 
 /// The `health` `SP_func_static`'s pain arm writes (0x582d7).
@@ -1268,8 +1317,8 @@ pub fn stall(host: &mut GameHost, cx: &mut vcod_gsc::Cx, step: &Step) {
     let Some(m) = host.movers.rows.get_mut(&step.ent) else {
         return;
     };
-    m.pos.stall();
-    m.apos.stall();
+    m.pos.stall(host.frame_ms);
+    m.apos.stall(host.frame_ms);
     // `r.currentAngles` re-evaluated off the shifted trajectory and linked
     // (0x55838..0x5585d), so a quantized yaw goes back to the target.
     let a = (host.profile.link_snap)(if m.apos.started {
@@ -1307,8 +1356,8 @@ pub fn stall_team(host: &mut GameHost, cx: &mut vcod_gsc::Cx, parts: &[EntId], s
         let Some(m) = host.movers.rows.get_mut(&part) else {
             continue;
         };
-        m.pos.stall();
-        m.apos.stall();
+        m.pos.stall(host.frame_ms);
+        m.apos.stall(host.frame_ms);
         let origin = m.pos.started.then(|| m.pos.at(level));
         let angles = m.apos.started.then(|| link_snap(m.apos.at(level)));
         for (name, v) in [("origin", origin), ("angles", angles)] {
@@ -1321,15 +1370,11 @@ pub fn stall_team(host: &mut GameHost, cx: &mut vcod_gsc::Cx, parts: &[EntId], s
     }
 }
 
-/// `G_MoverPush`'s `trap_EntitiesInBox` mask (0x5531d): a live player's
-/// `0x2000000`, an item's `0x100` and `0x80`.
-const PUSH_LIST_MASK: i32 = 0x2000180;
-
 /// `G_MoverPush`'s two boxes (0x550f0), `(swept, moved)`: off the pusher's last link box, or a cube
 /// about its origin when it is or gets turned; `moved` is shifted by `move`, `swept` stretched
 /// along it.
 fn push_boxes(host: &GameHost, step: &Step) -> Option<((Vec3, Vec3), (Vec3, Vec3))> {
-    let amove = step.to.1 - step.from.1;
+    let (mv, amove) = step.moved;
     let here = if step.from.1 == Vec3::ZERO && amove == Vec3::ZERO {
         let link = host.area.last_link(step.number)?;
         (Vec3::from(link.absmin), Vec3::from(link.absmax))
@@ -1339,7 +1384,7 @@ fn push_boxes(host: &GameHost, step: &Step) -> Option<((Vec3, Vec3), (Vec3, Vec3
         let r = lo.abs().max(hi.abs()).length();
         (step.from.0 - Vec3::splat(r), step.from.0 + Vec3::splat(r))
     };
-    Some(boxes_from(here, step.to.0 - step.from.0))
+    Some(boxes_from(here, mv))
 }
 
 /// [`push_boxes`] off the pusher's box before the move.
@@ -1371,6 +1416,7 @@ fn clip_step(
     m: &mut Mover,
     level_ms: i32,
     (before, turned): (Vec3, Vec3),
+    moved: (Vec3, Vec3),
 ) -> Option<Step> {
     let pusher = match submodel(host, id) {
         Some(model) => Pusher::Model(model),
@@ -1381,8 +1427,7 @@ fn clip_step(
     let field =
         |host: &mut GameHost, cx: &mut vcod_gsc::Cx, name: &str| host.vec_field(cx, id, name);
     let origin = field(host, cx, "origin");
-    // `r.currentAngles` as linked this frame; the push turns by
-    // `turned - before`, `G_MoverTeam`'s `amove`.
+    // `r.currentAngles` as linked this frame.
     let angles = field(host, cx, "angles");
     let at = |m: &Mover, t: i32| if m.pos.started { m.pos.at(t) } else { origin };
     let to = (at(m, level_ms), turned);
@@ -1416,6 +1461,7 @@ fn clip_step(
         pusher,
         from,
         to,
+        moved,
         listed: Vec::new(),
         moved_box: None,
     })
@@ -1566,7 +1612,7 @@ mod tests {
         );
         plan.notify = Some(MOVEDONE);
         let before = plan.at(1200);
-        plan.stall();
+        plan.stall(crate::server::FRAME_MS);
         assert_eq!(plan.at(1250), before);
         assert_eq!(plan.advance(2000), None);
         assert_eq!(plan.advance(2050), Some(MOVEDONE));

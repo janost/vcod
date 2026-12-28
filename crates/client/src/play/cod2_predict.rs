@@ -763,7 +763,12 @@ mod tests {
         let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
         let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
         let w = vcod_cod2::world::game_world(&b);
-        let cw = vcod_cod2::map::collision_world(&b, &w, &[]).unwrap();
+        let cw = vcod_cod2::map::collision_world(
+            &b,
+            &w,
+            &vcod_common::collision::StaticModels::default(),
+        )
+        .unwrap();
         cw.set_arith(Arith::Stored);
         cw
     }

@@ -24,7 +24,8 @@ Grep the module header comments for more; each one names its research doc.
   under `pmove/tests/`, one file per seam.
 - `collision.rs` keeps the public types, `CollisionWorld` and the
   always-compiled test worlds; `collision/` holds `masks` (contents and
-  mask bits), `clip` (the primitive clips, no world state), `build`
+  mask bits), `clip` (the primitive clips, no world state), `box_tree` (the
+  tree over a prop's triangles, CoD4's props too), `build`
   (`CollisionWorld::build`, the BVH), `entities` (model instances, poses,
   world copies, links), `query` (the trace and contents entry points),
   `reach` (the boxes a thread's queries swept, and `ClipState`) and `walk`
@@ -268,7 +269,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   `board.rs` (a side's threat board and the roam's pulls off it),
   `objective.rs` (`ObjTarget`, guard posts, plant, defuse, carry, breach;
   UO's `ctf`, `dom`, `hq` and `bas` in `objective/uo.rs`), `menus.rs` (the
-  menu replies, the weapon menus), `grenade.rs` (the throw's stages; CoD2's
+  stock menu replies, the weapon menus), `clicks.rs` (a mod's menus, read
+  and clicked as a client runs them), `grenade.rs` (the throw's stages; CoD2's
   and CoD4's lob), `gun.rs` (CoD2's and CoD4's mounted-gun helpers),
   `bridge.rs` (CoD2's and CoD4's playerstate to and from the CoD1 body:
   the nav walks' step, the follower's body, the mantle walk), `body.rs`
@@ -301,7 +303,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     world probes round a step.
 - `rcon.rs`, `console.rs`, `stdin_console.rs` (stdin lines into the
   console queue), `tty_console.rs` (CoD1's tty line editor), `cvars/`, `master.rs` (heartbeat), `area.rs`
-  (the entity area tree), `tick_trace.rs`, `tick_profile.rs`.
+  (the entity area tree), `tick_trace.rs`, `tick_profile.rs`. The binary:
+  `main.rs`, `config.rs` (`--config`).
 
 ## vcod (`crates/client`)
 
@@ -372,12 +375,12 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   Server, the server's script menus; `frontend/cod2.rs` CoD2's. `mod.rs`
   holds `Ui`, `UiEffect` and the constants; `load.rs` the menu files and
   building a `Ui`, `stack.rs` the open menus, `script.rs` the menu scripts
-  and `uiScript`, `input.rs` mouse, keys and focus, `lists.rs` the list
-  boxes and the browser's poll, `paint.rs` the `Painter` and drawing.
+  and `uiScript`, `input.rs` mouse, keys and focus, `feeder.rs` the
+  list boxes, `lists.rs` the browser's poll and columns, `paint.rs` the `Painter` and drawing.
   `scan.rs` is the socket, master query and LAN broadcast
   both server browsers (this one and CoD4's `play/cod4_menus/browser.rs`)
-  run on, and `Lookup`, a host name's address off the window's thread; `item_rules.rs` the item rules `Ui` and CoD4's `ScriptMenus`
-  share.
+  run on, and `Lookup`, a host name's address off the window's thread; `item_rules.rs`, `edit_field.rs`
+  (text fields) and `listbox.rs` (list boxes) what `Ui` and CoD4's `ScriptMenus` share.
 - `play/`: join, input, cmd clock, prediction, events, the replay and
   loopback gates, the client rigs the soaks and the sweep play through
   (`cod4_sweep.rs`, `cod2_soak.rs`) and the live gates on them.
@@ -387,8 +390,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   `renderer/cod2_profile.rs`'s profiles by name.
 - `tell.rs`: `App::tell_player`, the way a failure that follows a player's
   action gets on the screen in every front end and game.
-- `start_uo.rs`: the restart as United Offensive, from the Mods menu and
-  from a UO server's refusal.
+- `start_game.rs`: the restart as United Offensive or Call of Duty, from
+  the Mods menu and from the refusal of a server of the other game.
 - `fatal.rs`: `vcod-error.log`, the panic hook and what a failed start or a
   crash tells the player; `dialog.rs` is the desktop's message box. A thread
   whose dropped `join` costs only its result starts with `contain::job`.

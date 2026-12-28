@@ -27,7 +27,7 @@ One label per claim. A document may open with a document-level VERIFIED default 
 | [cod11-mantle.md](cod11-mantle.md) | Movement: why 1.1 has no mantle; stances, ladders, jump, step-up, slide, lean; movement constants and their provenance. 1.1's stored floats and the Windows client's arithmetic: `cod15-movement.md` 7 and 8 |
 | [cod11-player-clip.md](cod11-player-clip.md) | Player clip, kerbs, getting stuck, `StuckInClient`; fall height, fall damage and the landing stun (8) |
 | [cod11-movers.md](cod11-movers.md) | Movers, push, `linkTo`, brush model clip, player anim clock |
-| [cod11-items.md](cod11-items.md) | Items, pickups, drops |
+| [cod11-items.md](cod11-items.md) | Items, pickups, drops; the level's weapon list (15) |
 | [cod11-turrets.md](cod11-turrets.md) | Mounted MGs: mount, aim, fire, the gunner's pose |
 | [cod11-hud-protocol.md](cod11-hud-protocol.md) | Single-letter server commands and the script menu handshake (0), obituaries (1, 2), the scoreboard (3, 4), status configstrings and the server cvar mirror (CS 140/204) (5), fonts (6), the `^N` palette (7), hudelems (8), the native player HUD: crosshair, scope, compass, stance, cursor hint, damage direction (9), wide windows (10) |
 | [cod11-events-and-fx.md](cod11-events-and-fx.md) | Entity events and their effects, impact marks (9), `CG_MapRestart` (9.8), module md5s |
@@ -100,7 +100,7 @@ The CoD1 view weapon: `cod11-combat.md` (its offsets), `xanim-v14-format.md` (th
 | [cod4-server-frame.md](cod4-server-frame.md) | `SV_Frame`'s order: cmds, zombies, archive, message order; `sv_fps` (8), off-LAN pacing (12); what vcod-server caches because a tick was too long, every game: the spawn wave (9), traces (10, 11), poses (14), UO's drivers (15) |
 | [cod4-map-cycle.md](cod4-map-cycle.md) | `map`, `fast_restart`, `map_rotate`, the client's map change, votes, the menu answers' one-packet rule |
 | [cod4-gsc.md](cod4-gsc.md) | gsc: dialect over CoD2's, builtin tables, configstring slots, the `war` boot, callbacks, connect to spawn, menus, loadout, server commands and squash, follow, hardpoints, script traces, launched parts on the client, ODE worlds 0 and 1 captured on 1.7 (3.6.2) |
-| [cod4-pmove.md](cod4-pmove.md) | Player movement: flags, ground, step, stance, jump, sprint, dvars, the moves A/B (`cod4_moves_ab`), the server's think and spawn, `placeSpawnPoint`, the walk replay (`cod4::wire_ab`) |
+| [cod4-pmove.md](cod4-pmove.md) | Player movement: flags, ground, step, stance, jump, sprint, dvars, the moves A/B (`cod4_moves_ab`), the server's think and spawn, `placeSpawnPoint`, the walk replay (`cod4::wire_ab`), movers and linked clients (21) |
 | [cod4-combat.md](cod4-combat.md) | Combat on vcod-server: `WeaponDef`, `PM_Weapon`, the shot, hit boxes, antilag, damage, corpse, dropped weapons, killcam, the A/B (`cod4_combat_ab`), the capture gates (`capture_ab`), grenades, launcher, melee, `kill` |
 | [cod4-collision.md](cod4-collision.md) | The clip map: leaf brush trees, triangles, submodels, static model clip, the clip census |
 | [cod4-player-anims.md](cod4-player-anims.md) | xanim parts, xmodel skinning, anim index, heads and tags, the anim script (`pmove::anim`), ragdoll, the view weapon's tree |

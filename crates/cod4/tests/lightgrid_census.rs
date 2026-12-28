@@ -21,17 +21,7 @@ fn light_grid_rows_cover_the_entries_and_light_every_static_model() {
         let covered = g.check_rows().unwrap();
         assert_eq!(covered, g.entries.len(), "{name}: rows cover the entries");
         let clip = ClipMap::from_assets(&walked.assets).unwrap();
-        let blocked = |a: [f32; 3], b: [f32; 3]| {
-            clip.trace(
-                a.into(),
-                b.into(),
-                glam::Vec3::ZERO,
-                glam::Vec3::ZERO,
-                vcod_cod4::lightgrid::SIGHT_MASK,
-            )
-            .fraction
-                < 1.0
-        };
+        let blocked = |a: [f32; 3], b: [f32; 3]| vcod_cod4::lightgrid::blocked(&clip, a, b);
         let probes = map.probe_finder();
         let (mut ground, mut missing, mut sunlit, mut dark) = (0, 0, 0, 0);
         let mut probe_differs = Vec::new();

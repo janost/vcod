@@ -372,7 +372,7 @@ impl Cod2Client {
             let text = cx.localized.get(&key).unwrap_or(&key).to_string();
             self.hud.subtitles.push_for(&text, hud_now, ms);
         }
-        audio.set_cod2_ambient(cx.fs, &cs3, ambient.as_deref(), fade);
+        audio.crossfade_ambient(cx.fs, &cs3, ambient.as_deref(), fade);
         let blends = s.sound_blends();
         audio.set_sound_blends(cx.fs, &blends);
         for c in s.take_sound_commands() {
@@ -769,6 +769,7 @@ impl Cod2Client {
     pub(crate) fn search_path_reopened(&mut self) {
         self.draw = cod2_scene::Cod2Draw::new();
         self.view = cod2_viewmodel::Cod2View::default();
+        self.menus_for = 0;
     }
 
     /// No key stays held in the session's input.

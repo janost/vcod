@@ -295,7 +295,7 @@ impl Server {
 
     /// Opens a download as `SV_WriteDownloadToClient` (0x8086290) does, but only a pak this
     /// server mounts and lists: retail opens any path, `..` included, and hands out
-    /// `server.cfg` (cod11-server-handshake.md, "Serving a download").
+    /// `server.cfg` (cod11-server-handshake.md, "Serving a download"). A stock pak is refused.
     pub(super) fn download_opener(
         &self,
     ) -> impl Fn(&str) -> Result<crate::download::DownloadFile, crate::download::Refusal> + use<>
@@ -305,20 +305,22 @@ impl Server {
             .is_none_or(|v| vcod_common::text::atoi(&v) != 0);
         let pure = self.game.paks.pure;
         let fs = self.game.fs.clone();
-        // No stock-pak refusal: retail's `FS_idPak` test gets the name with its
-        // `.pk3` and never matches (handshake doc, "Serving a download").
+        let transport = &self.game.proto.transport;
         move |name: &str| {
             use crate::download::Refusal;
+            use vcod_common::net::download::is_stock_pak;
             let stem = name.strip_suffix(".pk3").unwrap_or(name);
+            let pak = fs.as_deref().and_then(|fs| {
+                fs.paks()
+                    .find(|p| p.qualified_name().eq_ignore_ascii_case(stem))
+            });
+            if pak.is_some_and(|p| is_stock_pak(&p.qualified_name(), transport)) {
+                return Err(Refusal::Stock);
+            }
             if !allow {
                 return Err(Refusal::Disabled { pure });
             }
-            fs.as_deref()
-                .and_then(|fs| {
-                    fs.paks()
-                        .find(|p| p.qualified_name().eq_ignore_ascii_case(stem))
-                })
-                .and_then(|p| crate::download::DownloadFile::open(&p.path))
+            pak.and_then(|p| crate::download::DownloadFile::open(&p.path))
                 .filter(|f| !f.is_empty())
                 .ok_or(Refusal::NotFound)
         }
@@ -580,6 +582,38 @@ mod tests {
             cvars.set("sv_allowDownload", value);
             let got = sv.download_opener()("main/none").err();
             assert_eq!(got, Some(refusal), "`sv_allowDownload {value}`");
+        }
+    }
+
+    #[test]
+    fn a_stock_pak_is_refused_and_any_other_served() {
+        use crate::download::Refusal;
+        use vcod_common::pk3::Pk3Fs;
+        let root = tempfile::tempdir().unwrap();
+        for pak in ["main/pak0", "main/zzz", "main/pak9", "mymod/pak0"] {
+            let path = root.path().join(format!("{pak}.pk3"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, vcod_common::testing::pk3_bytes()).unwrap();
+        }
+        let (main, mymod) = (root.path().join("main"), root.path().join("mymod"));
+        let fs = Rc::new(Pk3Fs::open_search(&main, Some(&mymod), None, false).unwrap());
+        for (proto, name, want) in [
+            (&PROTOCOL_V1, "main/pak0.pk3", Some(Refusal::Stock)),
+            (&PROTOCOL_V1, "Main/PAK0", Some(Refusal::Stock)),
+            (&PROTOCOL_V1, "main/pak9.pk3", None),
+            (&PROTOCOL_V6, "main/pak9.pk3", Some(Refusal::Stock)),
+            (&PROTOCOL_V1, "main/zzz.pk3", None),
+            (&PROTOCOL_V1, "mymod/pak0.pk3", None),
+        ] {
+            let mut sv = Server::new(cfg(), Instant::now());
+            sv.set_protocol(proto);
+            sv.game.fs = Some(fs.clone());
+            let version = proto.transport.version;
+            assert_eq!(
+                sv.download_opener()(name).err(),
+                want,
+                "{name} on {version}"
+            );
         }
     }
 

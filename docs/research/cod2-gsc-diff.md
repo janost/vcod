@@ -521,6 +521,10 @@ refusal of both (VERIFIED,
   `Dialect::Cod2` parses a receiverless `thread` call as an assignment's
   right side; a threaded call pushes undefined. Under `Dialect::Cod1` it
   stays a parse error (`expected an expression, found Thread`).
+- VERIFIED live: no casts. `(int)x` and the like are `bad syntax`, `(int)` is
+  a variable in parentheses; `int()` is a builtin. A statement before the
+  first label of a `switch` is `missing case statement`. Both, and what CoD2
+  takes as CoD1 does: cod11-gsc-language.md 4.1.
 - VERIFIED, compiler and VM error strings only one side carries (each
   binary's `strings`, filtered to those messages): CoD2 adds `uninitialised variable '%s'`, `unreachable code`,
   `conditional expression cannot be always false`, `not an lvalue`, `not an
@@ -987,7 +991,11 @@ stores):
 | `shellShock(s, t)` | 0x81162a2 | `ps+0x5d8`, `+0x5dc`, `+0x5e0`: the 1-based slot, `level.time`, the ms (0x8116396..0x81163bc); on a player with health the forced `shellshock` anim event (0x81163c5..0x81163fc) |
 | `stopShellShock()` | 0x811642a | the three back to 0 |
 | `playSound(s)` | 0x8111d2c | a temp entity of event 179 at `r.currentOrigin`, `svFlags` 8, the alias in `eventParm`, for a player as for anything else |
-| `playSoundAsMaster(s)` | 0x8111d9c | the same with event 180. No stock MP script calls it and vcod has no handler |
+| `playSoundAsMaster(s)` | 0x8111d9c | the same with event 180. No stock MP script calls it |
+| `getWeaponModel(name)` | 0x8111078 | the def's `worldModel` (+0x1b4), `""` for a weapon the level has not. `G_GetWeaponIndexForName` (0x8120dd0) registers it while the level starts, so a call then adds the weapon |
+| `mapExists(name)` | 0x8116da2 | `SV_MapExists` (0x8092302): 1 for `mp_toujane` in any case, for `maps/mp/mp_toujane` and `mp_toujane.d3dbsp` (`FS_GetMapBaseName`), 0 for `mp/mp_toujane`, `../mp/mp_toujane` and `""`; nothing without an argument. VERIFIED live. vcod takes the bare name only |
+| `ambientStop([fade])` | 0x8114b14 | configstring 3 to `t\<level.time + fade ms>`; a negative fade and a second argument are errors. The client: cod2-sound.md |
+| `<hudelem> reset()` | 0x81047ba | a new element's defaults (0x81032ae): type 1, x, y, z 0, `fontscale` 1, white, `archived` 1, everything else 0. The client (+0x80) and the team (+0x84) stay. VERIFIED live, each field read back |
 | `suicide()` | 0x80fbbb4 | god and demigod off (0x80fbc20), health 0, `player_die` with 100000 and `MOD_SUICIDE`, which draws the death anim |
 
 `ClientSpawn` (0x80f910e) zeroes the whole `gclient` (0x28a4 bytes,
@@ -1007,10 +1015,23 @@ VERIFIED (the instructions):
 | `bulletTrace(a, b, chars, ignore)` | `Scr_BulletTrace` 0x8113818 | the mask 0x2802831 loses the bodies' bit only for a false `chars` (0x811386b..0x8113874); `position` is `Vec3Lerp` at the stored fraction, hit or not (0x811391f); `surfacetype` is bits 20..24 of the surface flags through 0x80b948a (0x81139ab..0x81139ca), `none` on a miss, where `normal` is `Vec3Normalize(b - a)` (0x80a4424) |
 | `solid()`, `notSolid()` | `ScriptEntCmd_Solid` 0x811a004, `ScriptEntCmd_NotSolid` 0x811a106 | a `script_model`'s `r.contents` (+0x11c) becomes 0x2080 (0x811a0ef) or 0 (0x811a1c0), a brush model's 1 or 0, then `SV_LinkEntity` 0x809c63a; a `script_origin` gets a console line and nothing else |
 | `delete()` | `Scr_Delete` 0x8111ea2 | a client (+0x158) is the error `Cannot delete a client entity` (0x815b7b9); `death` is notified and `G_FreeEntity` (0x811ee50) runs inside the call |
+| `hide()`, `show()`, `showToPlayer(player)` | 0x8112130, 0x81120e8, 0x8112178 | `ent->flags` 0x800 and both `r.clientMask` words (+0xf4): all bits on; off; `showToPlayer` takes the flag and the player's bit off, an error for an entity number over 63 (`showToClient error: param must be a client entity`). On an entity that is not hidden it changes nothing. The spawn (0x80f910e) leaves the mask alone, so a hidden player stays hidden over it. A live `r.broadcastTime` goes ahead of the mask (0x8098c3f; live: cod4-gsc.md 9.5). vcod: `GEntity::hidden_from` |
+| `linkTo(player, tag[, origin, angles])` | 0x811181a | the player's DObj has the tag as a model's has. The link pass places the child at the bone through `r.currentOrigin` and `r.currentAngles` (0x811dfca), building his skeleton under the frame's stamp. In the frame of his first spawn he has no DObj: `failed to link entity since parent model '%s' is invalid` |
+| `playFxOnTag(fx, ent, tag)` | 0x81152d6 | the tag in lower case (`Scr_GetConstLowercaseString`), looked up in the DObj; the event goes on a player's playerstate ring (`G_AddEvent` 0x811f232) |
 | `earthquake(scale, t, origin, r)` | 0x81161ba | a scale at or under 0, then a duration under 1 ms, then a radius at or under 0 is an error: `Scale must be greater than 0` (0x815cd89), `duration ...` (0x815cdc0), `Radius ...` (0x815cde0) |
 | `attach(model, tag, ignore)` | 0x8111458 | `G_EntAttach` 0x811d900 looks for a free one of seven slots (`<= 6` at 0x811d90e), then `maximum attached models exceeded`; `clientState_t` and `ClientEndFrame`'s walk (0x80f739c) hold six |
 | `viewKick(force, origin)` | 0x811648e | `damage_blood` (`gclient+0x27e0`) is set to `(force * maxHealth + 50) / 100`, an error under 0; `damage_from` (+0x27e4) to `ps.origin - origin`, not normalized. `damage_fromWorld` (+0x27f0) and the health stay |
 | `setPlayerAngles(a)` | 0x80fa964 | `SetClientViewAngle` 0x80f85d8 writes `ps.viewangles` at once, so `getPlayerAngles` in the same thread reads `a`. On a prone player (`pm_flags` 1, no `eFlags` 0x300) `a` is first held within 45 of `proneDirection` (ps+0x584) and from 45 up to 15 down off `proneTorsoPitch` (+0x58c) (0x80f85f1..0x80f8866; 0x8157e00, 0x8157e04, 0x8157e0c, 0x8157e10), CoD1's cone |
+
+The spine marker of AWE's stance check on retail: a probe gametype on
+mp_toujane links a `script_origin` to `J_Spine4` of a standing test client with
+zero offsets, and each frame it reads 3.28 out from his origin and 52.7574 up,
+pitch 272.777, roll -90.0354; one linked without offsets 100 above him keeps
+its place. It holds once he is dead. VERIFIED live. vcod's server on a bot:
+3.29, 52.7578, 272.695, -90.0366, at another moment of the idle clip. vcod
+poses the linked players ahead of the entity pass
+(`Cod2Level::pose_linked_tags`), so a link made without offsets takes its place
+on the tag there, and takes the bind pose where retail finds no DObj.
 
 ### 5.3 The stock gametypes
 

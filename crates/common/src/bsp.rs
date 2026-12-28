@@ -665,6 +665,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         lightmaps,
         lightmap_basis: Vec::new(),
         light_grid: None,
+        clip: None,
         sun: None,
         model_lighting: None,
         entity_lighting: None,
@@ -715,20 +716,24 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
     })
 }
 
-/// One block's key/value pairs in the order the lump lists them, as
+/// One entity block's key/value pairs in the order the lump lists them, repeats kept, as
 /// `G_ParseSpawnVars` collects them (cod11-gsc-object-model.md 7).
-fn parse_entity_pairs(block: &str) -> Vec<(String, String)> {
-    block
-        .lines()
-        .filter_map(|line| {
-            let toks: Vec<&str> = line.trim().split('"').collect();
-            if toks.len() >= 4 {
-                Some((toks[1].to_string(), toks[3].to_string()))
-            } else {
-                None
-            }
-        })
-        .collect()
+#[derive(Clone, Debug)]
+pub struct EntityBlock<'a> {
+    pub pairs: Vec<(&'a str, &'a str)>,
+}
+
+impl EntityBlock<'_> {
+    /// [`field_value`].
+    pub fn get(&self, key: &str) -> Option<&str> {
+        field_value(&self.pairs, key)
+    }
+
+    /// The pairs for a reader that keeps them.
+    pub fn owned_pairs(&self) -> Vec<(String, String)> {
+        let owned = |(k, v): &(&str, &str)| (k.to_string(), v.to_string());
+        self.pairs.iter().map(owned).collect()
+    }
 }
 
 pub fn parse_vec3(s: &str) -> Option<[f32; 3]> {
@@ -736,72 +741,71 @@ pub fn parse_vec3(s: &str) -> Option<[f32; 3]> {
     Some([it.next()??, it.next()??, it.next()??])
 }
 
-/// Every block's keys as the field pass reads them: `G_ParseField` matches with `Q_stricmp` (1.1d
-/// 0x6143a) and `G_CallSpawn` applies every pair in order: keys are in lower case and the last copy
-/// of one wins (cod11-gsc-object-model.md 7). A spawn function's own read is [`spawn_string`]'s.
-pub fn entity_blocks(entities: &str) -> Vec<std::collections::HashMap<String, String>> {
-    entity_block_pairs(entities)
-        .iter()
-        .map(|pairs| field_view(pairs))
-        .collect()
+/// A line's quoted key and value; a value without its closing quote runs to the line's end.
+fn entity_pair(line: &str) -> Option<(&str, &str)> {
+    let mut quotes = (line.bytes().enumerate()).filter_map(|(i, b)| (b == b'"').then_some(i));
+    let (key, end, value) = (quotes.next()? + 1, quotes.next()?, quotes.next()? + 1);
+    let value = match quotes.next() {
+        Some(end) => &line[value..end],
+        None => line[value..].trim_end(),
+    };
+    Some((&line[key..end], value))
 }
 
-/// One block's [`entity_blocks`] view: keys folded, the last copy kept.
-pub fn field_view(pairs: &[(String, String)]) -> std::collections::HashMap<String, String> {
-    pairs
-        .iter()
-        .map(|(k, v)| (k.to_ascii_lowercase(), v.clone()))
-        .collect()
+/// Every block in lump order, each parsed as it is asked for.
+pub fn entity_blocks(entities: &str) -> impl Iterator<Item = EntityBlock<'_>> {
+    entities.split('{').skip(1).map(|block| {
+        let lines = block.split('}').next().unwrap_or("").lines();
+        EntityBlock {
+            pairs: lines.filter_map(entity_pair).collect(),
+        }
+    })
 }
 
-/// A key's value as the field pass leaves it on the entity: the last pair
-/// whose key matches without case, as [`field_view`] keeps it.
-pub fn field_value<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
+/// A key's value as the field pass leaves it on the entity: `G_ParseField` matches with `Q_stricmp`
+/// (1.1d 0x6143a) and `G_CallSpawn` applies every pair in order, so the last copy wins
+/// (cod11-gsc-object-model.md 7). A spawn function's own read is [`spawn_string`]'s.
+pub fn field_value<'a, S: AsRef<str>>(pairs: &'a [(S, S)], key: &str) -> Option<&'a str> {
     pairs
         .iter()
         .rev()
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map(|(_, v)| v.as_str())
+        .find(|(k, _)| k.as_ref().eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.as_ref())
 }
 
 /// The block's `classname` as CoDMP.exe 1.1's renderer entity pass keeps it
 /// (0x4dbf50): a key spelled exactly `classname`
 /// goes to its own slot, each copy over the last.
-pub fn render_classname(pairs: &[(String, String)]) -> Option<&str> {
+pub fn render_classname<'a>(pairs: &[(&'a str, &'a str)]) -> Option<&'a str> {
     pairs
         .iter()
         .rev()
-        .find(|(k, _)| k == "classname")
-        .map(|(_, v)| v.as_str())
+        .find(|(k, _)| *k == "classname")
+        .map(|&(_, v)| v)
 }
 
 /// Any other key as that pass looks it up (0x4dba20): the first pair
 /// whose key matches with `_stricmp`.
-pub fn render_key<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
+pub fn render_key<'a>(pairs: &[(&'a str, &'a str)], key: &str) -> Option<&'a str> {
     pairs
         .iter()
-        .filter(|(k, _)| k != "classname")
+        .filter(|(k, _)| *k != "classname")
         .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map(|(_, v)| v.as_str())
+        .map(|&(_, v)| v)
 }
 
 /// `G_SpawnString` (1.1d 0x61390, UO game.mp.uo 0x812e4, CoD2 0x80f415e): `strcmp` from pair 0, the
 /// first match (cod11-gsc-object-model.md 7). Case-sensitive, unlike the field pass.
-pub fn spawn_string<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
+pub fn spawn_string<'a, S: AsRef<str>>(pairs: &'a [(S, S)], key: &str) -> Option<&'a str> {
     pairs
         .iter()
-        .find(|(k, _)| k == key)
-        .map(|(_, v)| v.as_str())
+        .find(|(k, _)| k.as_ref() == key)
+        .map(|(_, v)| v.as_ref())
 }
 
-/// Every block's key/value pairs in lump order, repeats kept.
+/// Every block's [`EntityBlock::owned_pairs`].
 pub fn entity_block_pairs(entities: &str) -> Vec<Vec<(String, String)>> {
-    entities
-        .split('{')
-        .skip(1)
-        .map(|b| b.split('}').next().unwrap_or(""))
-        .map(parse_entity_pairs)
-        .collect()
+    entity_blocks(entities).map(|b| b.owned_pairs()).collect()
 }
 
 /// The unit vector toward the sun: worldspawn `sundirection` as pitch, yaw, roll through
@@ -809,9 +813,8 @@ pub fn entity_block_pairs(entities: &str) -> Vec<Vec<(String, String)>> {
 /// (0.45, 0.3, 0.9) normalised without the key (0x4dd040).
 pub fn sun_direction(entities: &str) -> [f32; 3] {
     let angles = entity_blocks(entities)
-        .into_iter()
-        .find(|b| b.get("classname").map(String::as_str) == Some("worldspawn"))
-        .and_then(|b| b.get("sundirection").and_then(|v| parse_vec3(v)));
+        .find(|b| b.get("classname") == Some("worldspawn"))
+        .and_then(|b| b.get("sundirection").and_then(parse_vec3));
     let v = match angles {
         Some([pitch, yaw, _]) => {
             let (sp, cp) = pitch.to_radians().sin_cos();
@@ -845,7 +848,7 @@ pub const MAX_MAP_CORONAS: usize = 512;
 /// error in retail; vcod skips the entity.
 pub fn coronas(entities: &str) -> Vec<Corona> {
     let mut out = Vec::new();
-    for pairs in entity_block_pairs(entities) {
+    for EntityBlock { pairs } in entity_blocks(entities) {
         if !render_classname(&pairs).is_some_and(|c| c.eq_ignore_ascii_case("corona")) {
             continue;
         }
@@ -888,11 +891,11 @@ pub fn find_spawn(entities: &str) -> Option<([f32; 3], f32)> {
         "mp_deathmatch_intermission",
         "info_player_start",
     ];
-    let blocks = entity_blocks(entities);
+    let blocks: Vec<_> = entity_blocks(entities).collect();
 
     for class in CLASSES {
         for b in &blocks {
-            if b.get("classname").map(String::as_str) == Some(class) {
+            if b.get("classname") == Some(class) {
                 let origin = b.get("origin")?;
                 let pos = parse_vec3(origin)?;
                 let yaw = b
@@ -917,11 +920,9 @@ mod tests {
         let pairs = &entity_block_pairs(ents)[0];
         assert_eq!(spawn_string(pairs, "wait"), Some("1"));
         assert_eq!(spawn_string(pairs, "WAIT"), None);
-        assert_eq!(field_value(pairs, "WAIT"), Some("3"));
-        assert_eq!(render_key(pairs, "WAIT"), Some("1"));
-        let view = &entity_blocks(ents)[0];
-        assert_eq!(view.len(), 1);
-        assert_eq!(view.get("wait").map(String::as_str), Some("3"));
+        let block = entity_blocks(ents).next().unwrap();
+        assert_eq!(block.get("WAIT"), Some("3"));
+        assert_eq!(render_key(&block.pairs, "WAIT"), Some("1"));
     }
 
     use super::*;

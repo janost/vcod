@@ -11,6 +11,7 @@ use vcod_cod4::net::conn::{Conn, Cp, Join};
 use vcod_cod4::net::download::DownloadProgress;
 use vcod_cod4::net::parse::Op;
 use vcod_common::game_dir::Home;
+use vcod_common::net::download::DownloadBudget;
 use vcod_common::net::{JoinError, Userinfo};
 
 use super::{CS_SERVERINFO, Cod4Session, ET_PLAYER, Source, clock_now, info_value};
@@ -59,7 +60,7 @@ impl Cod4Session {
             profile,
         } = c;
         let mut profile = profile.or_else(super::cod4_profile::ProfileStats::load);
-        let mut fetched = std::collections::HashSet::new();
+        let mut fetched = Fetched::default();
         let cancel = downloads.as_ref().and_then(|d| d.cancel.clone());
         let notes = downloads.as_ref().and_then(|d| d.notes.clone());
         let www = downloads.as_ref().is_some_and(|d| d.www);
@@ -176,14 +177,17 @@ impl Fetch<'_> {
     }
 }
 
+/// What one [`Cod4Session::connect`] fetched, over its reconnects.
+#[derive(Default)]
+struct Fetched {
+    names: std::collections::HashSet<String>,
+    budget: DownloadBudget,
+}
+
 /// `CL_InitDownloads` (iw3mp.exe 0x46ac60) until no referenced file is missing. `None`: a
 /// disconnected HTTP fetch landed, join again. An error sends `disconnect`, so the server frees the
 /// slot; so does a file that still differs after its download, which retail asks for forever.
-fn fetch_missing(
-    mut conn: Conn,
-    fetch: &mut Fetch,
-    fetched: &mut std::collections::HashSet<String>,
-) -> Result<Option<Conn>> {
+fn fetch_missing(mut conn: Conn, fetch: &mut Fetch, fetched: &mut Fetched) -> Result<Option<Conn>> {
     match fetch_rounds(&mut conn, fetch, fetched) {
         Ok(true) => Ok(Some(conn)),
         Ok(false) => Ok(None),
@@ -195,11 +199,7 @@ fn fetch_missing(
 }
 
 /// `false` when a disconnected HTTP fetch landed.
-fn fetch_rounds(
-    conn: &mut Conn,
-    fetch: &mut Fetch,
-    fetched: &mut std::collections::HashSet<String>,
-) -> Result<bool> {
+fn fetch_rounds(conn: &mut Conn, fetch: &mut Fetch, fetched: &mut Fetched) -> Result<bool> {
     loop {
         let gs = conn.client.gamestate.as_ref().context("gamestate")?;
         let si = gs.text(1);
@@ -218,7 +218,7 @@ fn fetch_rounds(
                 names.join(" ")
             );
         }
-        if let Some(again) = names.iter().find(|n| fetched.contains(**n)) {
+        if let Some(again) = names.iter().find(|n| fetched.names.contains(**n)) {
             let why = "it still differs from the server's";
             return Err(JoinError::download(*again, why).into());
         }
@@ -233,11 +233,12 @@ fn fetch_rounds(
 fn download_round(
     conn: &mut Conn,
     fetch: &mut Fetch,
-    fetched: &mut std::collections::HashSet<String>,
+    fetched: &mut Fetched,
     wanted: Vec<vcod_cod4::net::download::Wanted>,
 ) -> Result<bool> {
     use vcod_cod4::net::download::{DownloadEvent, Downloads, XAsk};
     let mut dls = Downloads::new(fetch.home.root(), wanted)
+        .with_budget(fetched.budget.clone())
         .with_www(fetch.www)
         .with_dialect(conn.client.dialect)
         .with_server(Some(conn.server().ip()));
@@ -272,7 +273,7 @@ fn download_round(
                         bytes: size,
                         total: size,
                     }));
-                    fetched.insert(name);
+                    fetched.names.insert(name);
                 }
                 DownloadEvent::Failed(why) => {
                     fetch.report(None);

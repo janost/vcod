@@ -83,6 +83,8 @@ pub struct HostProfile {
     /// CoD1's truncating one (`mover::snap_angles`) or 1.7's flooring one
     /// (`mover::snap_angles4`).
     pub link_snap: fn(glam::Vec3) -> glam::Vec3,
+    /// What `Reached_ScriptMover` leaves of the angles a turn ends at.
+    pub reached_angles: fn(glam::Vec3) -> glam::Vec3,
     /// A script field's route on an entity and on a HUD element
     /// (`game::fields`).
     pub route_entity: fn(&str) -> Route,
@@ -278,9 +280,14 @@ pub struct ItemRules {
     pub drop_ring_free_now: bool,
 }
 
-/// [`SpawnRules::weapon_pickup`]'s registration.
-pub type WeaponPickup =
-    fn(&mut crate::game::host::GameHost, &str) -> Result<(), vcod_gsc::ErrorKind>;
+/// [`SpawnRules::weapon_pickup`]'s spawn: the entity, the weapon and its `spawnflags`.
+pub type WeaponPickup = fn(
+    &mut crate::game::host::GameHost,
+    &mut vcod_gsc::Cx,
+    vcod_gsc::EntId,
+    &str,
+    i32,
+) -> Result<(), vcod_gsc::ErrorKind>;
 
 /// A `light` block's spawn: whether the entity outlives it.
 pub type LightSpawn = fn(
@@ -298,9 +305,8 @@ pub struct SpawnRules {
     pub message_slot: usize,
     pub northyaw_slot: usize,
     pub ambient_slot: usize,
-    /// A `weapon_<name>` classname registers weapon `<name>` this way
-    /// (CoD4's, `builtins::cod4::register_weapon_pickup`); the item itself
-    /// is not built yet. `None` reads the item rows.
+    /// A `weapon_<name>` classname places weapon `<name>` this way (CoD4's,
+    /// `builtins::cod4::place_weapon`). `None` reads the item rows.
     pub weapon_pickup: Option<WeaponPickup>,
     /// `SP_worldspawn` opens with configstring 2 at this (CoD2's `cod`,
     /// cod2-protocol.md 15.3).
@@ -378,6 +384,7 @@ const fn cod1(
         init_winner: false,
         unsnapped_apos: false,
         link_snap: crate::game::mover::snap_angles,
+        reached_angles: crate::game::mover::reached_angles,
         route_entity: fields::route_entity,
         route_hud: fields::route_hud,
         trigger_kind: trigger::kind_of,
@@ -520,6 +527,7 @@ pub static COD2: HostProfile = HostProfile {
     init_winner: true,
     unsnapped_apos: true,
     link_snap: crate::game::mover::snap_angles,
+    reached_angles: crate::game::mover::reached_angles,
     route_entity: fields::route_entity_cod2,
     route_hud: fields::route_hud_cod2,
     trigger_kind: trigger::kind_of_cod2,
@@ -632,6 +640,7 @@ pub static COD4: HostProfile = HostProfile {
     init_winner: true,
     unsnapped_apos: true,
     link_snap: crate::game::mover::snap_angles4,
+    reached_angles: crate::game::mover::reached_angles4,
     route_entity: fields::route_entity_cod2,
     route_hud: fields::route_hud_cod4,
     trigger_kind: trigger::kind_of_cod2,
@@ -639,7 +648,7 @@ pub static COD4: HostProfile = HostProfile {
         message_slot: 3,
         northyaw_slot: crate::game::cod4::CS_NORTHYAW,
         ambient_slot: crate::game::cod4::CS_AMBIENT,
-        weapon_pickup: Some(crate::game::builtins::cod4::register_weapon_pickup),
+        weapon_pickup: Some(crate::game::builtins::cod4::place_weapon),
         worldspawn_cs2: Some("cod"),
         worldspawn_start_time: false,
         sine_movers_and_spawner: false,
@@ -690,7 +699,7 @@ pub static COD4: HostProfile = HostProfile {
     },
     log_1_1_lines: false,
     threads_on_last_dobjs: true,
-    push: crate::push::PushRules::COD2,
+    push: crate::push::PushRules::COD4,
     stored_movers: true,
     match_timeout: false,
     spectator_inactivity: false,

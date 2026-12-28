@@ -424,22 +424,15 @@ impl Cod2Sounds {
     }
 }
 
-/// Configstring 3 as `CG_StartAmbient` (Mac 0x143de6) reads it: the text, the alias (`None` when
-/// blank) and the ms left to `t`, 0 when past or before the first snapshot.
-pub fn ambient(cs: &ConfigStrings, now: i32) -> (String, Option<String>, i32) {
-    let text = cs.get(3);
-    let t = vcod_cod2::net::oob::info_value_for_key(text, "t")
-        .map_or(0, |v| v.trim().parse::<i32>().unwrap_or(0));
+/// The ambient configstring, `n\<alias>\t\<time>`, as `CG_StartAmbient` reads it (CoD2 Mac
+/// 0x143de6, CoD4 `iw3mp.exe` 0x43f200): the alias (`None` when blank) and the ms left to `t`, 0
+/// when past or before the first snapshot.
+pub fn ambient(text: &str, now: i32) -> (Option<String>, i32) {
+    let value = |key| vcod_cod2::net::oob::info_value_for_key(text, key).map(str::trim);
+    let t = value("t").map_or(0, |v| v.parse::<i32>().unwrap_or(0));
     let fade = if now == 0 { 0 } else { (t - now).max(0) };
-    (text.to_string(), ambient_alias(cs), fade)
-}
-
-/// Configstring 3, `n\<alias>\t\<start ms>` (`Scr_AmbientPlay`, Mac
-/// 0x19c512): the ambient alias, `None` when blank.
-pub fn ambient_alias(cs: &ConfigStrings) -> Option<String> {
-    vcod_cod2::net::oob::info_value_for_key(cs.get(3), "n")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    let alias = value("n").filter(|a| !a.is_empty());
+    (alias.map(str::to_string), fade)
 }
 
 /// Fly mode runs no script, so a map script's first `ambientPlay("...")` stands in for configstring
@@ -556,7 +549,7 @@ mod tests {
         );
         assert_eq!(events, [(0, "EV_FOOTSTEP_RUN_DIRT")]);
         assert_eq!(
-            ambient_alias(&view.configstrings).as_deref(),
+            ambient(view.configstrings.get(3), 0).0.as_deref(),
             Some("ambient_africa")
         );
     }
@@ -1485,15 +1478,14 @@ mod tests {
     /// `CG_StartAmbient`, and `CG_ServerCommand`'s `r` and `D`.
     #[test]
     fn ambient_fade_and_reverb_commands_read_as_retail() {
-        let cs = table(&[(3, "n\\ambient_france\\t\\3000")]);
-        let (text, alias, fade) = ambient(&cs, 1000);
-        assert_eq!(text, "n\\ambient_france\\t\\3000");
-        assert_eq!((alias.as_deref(), fade), (Some("ambient_france"), 2000));
-        assert_eq!(ambient(&cs, 4000).2, 0);
-        assert_eq!(ambient(&cs, 0).2, 0);
+        let cs = table(&[]);
+        let play = "n\\ambient_france\\t\\3000";
+        assert_eq!(ambient(play, 1000), (Some("ambient_france".into()), 2000));
+        assert_eq!(ambient(play, 4000).1, 0);
+        assert_eq!(ambient(play, 0).1, 0);
         // `ambientStop(2)`: no alias, a fade.
-        let stop = table(&[(3, "t\\3000")]);
-        assert_eq!(ambient(&stop, 1000).1, None);
+        assert_eq!(ambient("t\\3000", 1000), (None, 2000));
+        assert_eq!(ambient("", 1000), (None, 0));
         assert_eq!(
             sound_command("r 1 \"stonecorridor\" 1 0.5 1.5", &cs),
             Some(SoundCommand::Reverb {

@@ -5,14 +5,16 @@
 //! otherwise, everything else goes to the entity's own struct in the VM
 //! heap.
 
-use crate::configstrings::{Allocators, CsRange};
+use crate::configstrings::{Allocators, CsRange, hint_string_alloc};
 use crate::game::builtins;
+use crate::game::builtins::args::int;
 use crate::game::builtins::set::BuiltinSet;
 use crate::game::entity::{FIRST_HUD_ELEM, ObjectTable, ThinkFn};
 use crate::game::fields::{self, FieldType, Route};
 use crate::game::profile::WeaponNumbering;
 use crate::game::slot::ClientSlot;
 use crate::server::MAX_CLIENTS;
+use anyhow::Context as _;
 use std::collections::HashMap;
 use std::rc::Rc;
 use vcod_common::collision::{ModelSurf, ModelTri};
@@ -136,6 +138,9 @@ pub struct Cod2HostState {
     /// Test-facing: the `crandom()` values a CoD2 weapon drop takes over the drawn ones (its climb,
     /// then its spin's roll, yaw and pitch), the draw still made: retail's draws are clock-seeded.
     pub drop_pins: std::collections::VecDeque<f64>,
+    /// The player tags entities are linked to, by slot and tag, in the body's own frame as this
+    /// frame's entity pass posed them (`Cod2Level::pose_linked_tags`).
+    pub linked_tags: HashMap<(usize, String), (glam::Vec3, glam::Quat)>,
     /// CoD2 weapons dropped from a tag, waiting for the dropper's pose.
     pub tag_drops: Vec<crate::game::cod2_items::TagDrop>,
     /// The weapon files the registrations read, which the next level over
@@ -145,9 +150,9 @@ pub struct Cod2HostState {
     /// the level loaded (1 without one): the `radiusDamage` builtin's
     /// multiplier.
     pub hitloc_none: f32,
-    /// The world's clip map and static models the level's blast traces
-    /// clip, for the builtin's walk (`game::cod2_blast::passed`).
-    pub blockers: crate::game::cod2_blast::Blockers,
+    /// The world's clip map, for the scripts' passed traces and the blasts'
+    /// (`game::cod2_blast::passed`).
+    pub clip: Option<std::sync::Arc<vcod_cod2::collision::ClipMap>>,
 }
 
 /// The weapon files CoD2's registrations read, by the name the script gave, kept across levels over
@@ -210,10 +215,11 @@ impl Default for Cod2HostState {
             anims: None,
             death_pins: Vec::new(),
             drop_pins: Default::default(),
+            linked_tags: HashMap::new(),
             tag_drops: Vec::new(),
             weapon_files: WeaponFiles::default(),
             hitloc_none: 1.0,
-            blockers: Default::default(),
+            clip: None,
         }
     }
 }
@@ -372,6 +378,8 @@ pub enum SimOp {
     },
     /// `disableWeapon` (true) and `enableWeapon` (false) of 1.5, UO and CoD2.
     WeaponDisabled(bool),
+    /// UO's `setFatigue`.
+    Fatigue(f32),
     /// `viewKick(force, origin)` of UO, CoD2 and CoD4: damage feedback with no damage.
     ViewKick { damage: i32, from: [f32; 3] },
     /// UO's `Scr_Vehicle_Pain` on the driver: feedback for `damage` with
@@ -385,11 +393,10 @@ pub enum SimOp {
     ShellshockAnim,
 }
 
-/// `linkTo` and `unlink` on a client. The offset is the gap he stood at when he linked, which
-/// retail re-applies every frame (object model doc 23.2).
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// `linkTo` and `unlink` on a client.
+#[derive(Debug, Clone, PartialEq)]
 pub enum LinkOp {
-    Link { parent: EntId, offset: [f32; 3] },
+    Link(crate::game::link::ClientLink),
     Unlink,
 }
 
@@ -723,6 +730,9 @@ pub struct HostClient {
     /// The game's name for the client (1.1's `gclient+0x21b4`), the one
     /// home of the entity's `.name` too (`game::netname`).
     pub name: String,
+    /// `newnetname` (1.1's `gclient+0x212c`): the last userinfo's cleaned name, which
+    /// `updateClientNames` copies over `name`.
+    pub new_name: String,
     /// Where the client's commands come from, which each engine writes ahead
     /// of them: the key of [`crate::game::script::CLIENT_STRING_BUDGET`].
     /// `None` for a client no engine holds (a test's).
@@ -742,6 +752,10 @@ pub struct HostClient {
     pub on_ground: bool,
     /// The stance, for UO's `getStance`.
     pub stance: vcod_common::pmove::Stance,
+    /// `ps.fatigueScale` and `pm_flags` 0x20, mirrored beside `stance` and set by `spawn`: UO's
+    /// `getFatigue` and `isADS`.
+    pub fatigue: f32,
+    pub ads: bool,
     /// The prone cone, mirrored beside `stance` and set by `spawn`: what
     /// `setPlayerAngles` holds the entity's `angles` in.
     pub prone_cone: Option<vcod_common::pmove::ProneCone>,
@@ -800,6 +814,7 @@ impl Default for HostClient {
             vitals: Vitals::default(),
             roster: None,
             name: String::new(),
+            new_name: String::new(),
             addr: None,
             buttons: 0,
             last_cmd: vcod_common::net::msg::NULL_USERCMD,
@@ -807,6 +822,8 @@ impl Default for HostClient {
             pm_type: 0,
             on_ground: false,
             stance: vcod_common::pmove::Stance::Stand,
+            fatigue: 1.0,
+            ads: false,
             prone_cone: None,
             aim: ([0.0; 3], [0.0; 2], false),
             old_buttons: 0,
@@ -939,6 +956,8 @@ pub struct GameHost {
     pub game_log: Vec<(i32, String)>,
     /// `level.time` in ms, set by `ScriptRuntime::load` and by every `run_frame`.
     pub level_time_ms: i32,
+    /// `level.time - level.previousTime`.
+    pub frame_ms: i32,
     /// CoD2's one open script file ([`builtins::file`]).
     pub script_file: Option<builtins::file::ScriptFile>,
     /// `level.startTime`: the level time `G_InitGame` ran at (1.1 `level+0x1f4`, CoD2 0x864c578).
@@ -974,7 +993,7 @@ pub struct GameHost {
     /// The game module's tables for the server's protocol (`crate::defs`):
     /// the weapon list, the item rows, the means of death and, through
     /// `defs.proto.cs`, where the configstring blocks sit.
-    pub defs: &'static crate::defs::Defs,
+    pub defs: Rc<crate::defs::Defs>,
     /// The game version whose scripts run here and every rule it differs
     /// in (`game::profile`); `defs` starts as its tables.
     pub profile: &'static crate::game::profile::HostProfile,
@@ -1063,9 +1082,9 @@ pub struct GameHost {
     /// `level+0x20`, the 16 objective records (object model doc 23.3). An unattached one reads
     /// `entNum` 0x3ff, so a fresh table starts there, not at 0.
     pub objectives: [Objective; MAX_OBJECTIVES],
-    /// Each xmodel's collision triangles in its own frame, by `.model` name, loaded the first time
-    /// a trace meets an entity carrying it; `None` for a name that did not load or has no
-    /// collision.
+    /// Each xmodel's collision triangles in its own frame, by `.model` name, loaded at the map
+    /// load's end ([`Self::load_script_models`]) or the first time a trace meets an entity carrying
+    /// it; `None` for a name that did not load or has no collision.
     pub xmodel_collision: HashMap<String, Option<ModelClip>>,
     /// Each xmodel's descriptor bounds by `.model` name, for the box a
     /// `script_model` is filed in the area tree under; `None` for a name
@@ -1920,6 +1939,18 @@ impl GameHost {
         }
     }
 
+    /// The collision and bounds of every script model no script deleted, so that no round's tick
+    /// loads what the map load placed. The caller has made the level's pak lists by then: they name
+    /// the paks of the load's own reads.
+    pub fn load_script_models(&mut self, cx: &mut Cx) {
+        for (id, name) in self.script_models(cx).iter() {
+            if self.ents.get(*id).is_some_and(|e| !e.unlinked) {
+                self.xmodel_tris(name);
+                self.model_bounds_of(name);
+            }
+        }
+    }
+
     /// What UO's bipod muzzle trace meets besides the world: each linked `script_model` whose
     /// contents meet the mask, as its box about its origin, a point unless a script gave it one
     /// (combat doc 2.1).
@@ -2080,7 +2111,7 @@ impl GameHost {
             self.ext = HostExt::of(profile);
         }
         self.profile = profile;
-        self.defs = profile.defs;
+        self.defs = Rc::new(profile.defs.clone());
     }
 
     /// When `slot` last relayed a voice frame; `None` on CoD1 or before any.
@@ -2149,6 +2180,12 @@ impl GameHost {
             HostExt::Cod4(c) => Some(c),
             _ => None,
         }
+    }
+
+    fn item4_mut(&mut self, id: EntId) -> Option<&mut crate::game::cod4::combat::Item4> {
+        let c4 = self.as_cod4_mut()?;
+        let placing = c4.placing.iter_mut().map(|(_, i)| i);
+        c4.items.iter_mut().chain(placing).find(|i| i.id == id)
     }
 
     /// CoD2's state; panics on another game's host. For CoD2's own modules, where the builtin table
@@ -2244,7 +2281,7 @@ impl GameHost {
             dobj_updates: Vec::new(),
             client_sim_ops: Vec::new(),
             client_link_ops: Vec::new(),
-            weapons: std::rc::Rc::new(crate::weapons::WeaponTable::empty()),
+            weapons: std::rc::Rc::new(crate::weapons::WeaponTable::empty(profile.defs)),
             allocators,
             cvars: crate::cvars::Cvars::new(),
             timeout: Default::default(),
@@ -2258,6 +2295,7 @@ impl GameHost {
             script_log: Vec::new(),
             game_log: Vec::new(),
             level_time_ms: 0,
+            frame_ms: 0,
             script_file: None,
             start_time_ms: 0,
             initializing: true,
@@ -2267,7 +2305,7 @@ impl GameHost {
             pers_carry: Vec::new(),
             console: Vec::new(),
             items: crate::items::Items::default(),
-            defs: profile.defs,
+            defs: Rc::new(profile.defs.clone()),
             profile,
             memo: AtomMemo::default(),
             radiant_keys: Default::default(),
@@ -2359,6 +2397,27 @@ impl GameHost {
         }
     }
 
+    /// The level's weapon files into the game: the list (configstring 7) and each file's
+    /// `useHintString`, in list order (`BG_SetupWeaponInfo`, cod11-items.md 15.1).
+    pub fn set_weapon_files(
+        &mut self,
+        weapons: Rc<crate::weapons::WeaponTable>,
+    ) -> anyhow::Result<()> {
+        self.defs = weapons.list().clone();
+        self.configstrings
+            .set(crate::configstrings::CS_WEAPONS, &*self.defs.weapons);
+        let layout = &self.defs.proto.cs;
+        for def in weapons.defs().iter().flatten() {
+            let hint = &def.use_hint_string;
+            if !hint.is_empty() {
+                hint_string_alloc(&mut self.configstrings, layout, hint)
+                    .context("Too many different hintstring values on weapons.")?;
+            }
+        }
+        self.weapons = weapons;
+        Ok(())
+    }
+
     /// A weapon's 1-based wire index: [`crate::defs::Defs::weapon_index`]'s
     /// fixed list on CoD1; on CoD2 `G_GetWeaponIndexForName`, which loads
     /// and appends a weapon not yet named (`builtins::cod2::register_weapon`).
@@ -2380,6 +2439,16 @@ impl GameHost {
         }
     }
 
+    /// The item row a spawned classname names, CoD2's `G_GetItemForClassname` (0x811a9ba): behind
+    /// `weapon_` it takes any weapon the level has, and loads a new one while it starts.
+    pub fn item_of_class(&mut self, classname: &str) -> Option<usize> {
+        let registered = self.profile.weapons == WeaponNumbering::Registered;
+        match classname.strip_prefix("weapon_").filter(|_| registered) {
+            Some(name) => self.weapon_index(name),
+            None => crate::items::classname_index(&self.weapons, classname),
+        }
+    }
+
     /// `RegisterItem` (0x4e504; object model doc 15): the bit, the alt mode, both models,
     /// configstring 8. A new item is an error once `initializing` is clear. The alt mode gets the
     /// item's own model pair; no stock alt file tells retail's reading apart.
@@ -2395,7 +2464,7 @@ impl GameHost {
             .map_err(ErrorKind::Custom)?;
         for item in registered {
             for model in
-                crate::items::item_models(self.defs, self.fs.as_deref().map(|f| f as _), item)
+                crate::items::item_models(&self.defs, self.fs.as_deref().map(|f| f as _), &item)
             {
                 if let Err(e) =
                     self.allocators
@@ -2721,11 +2790,6 @@ impl GameHost {
         } else {
             fields::hud_color_byte
         };
-        let lane = |v: Value| match v {
-            Value::Int(i) => Some(byte(i as f32)),
-            Value::Float(f) => Some(byte(f)),
-            _ => None,
-        };
         let packed = match cx.resolve_folded(field) {
             "glowcolor" | "glowalpha" if cod4 => "glowcolor",
             _ => "color",
@@ -2745,7 +2809,7 @@ impl GameHost {
                 (old & 0xff00_0000) | byte(v[0]) | (byte(v[1]) << 8) | (byte(v[2]) << 16)
             }
             n @ ("alpha" | "glowalpha") if n == "alpha" || cod4 => {
-                let Some(a) = lane(value) else {
+                let Some(a) = cx.as_float(value).map(byte) else {
                     return Some(Err(ErrorKind::BadType("alpha takes a number")));
                 };
                 let old = old_word(self);
@@ -3019,6 +3083,18 @@ impl Host for GameHost {
                 _ => {}
             }
         }
+        // A CoD4 weapon in the world lies where `G_RunItem` has it.
+        if (except == ORIGIN || except == ANGLES)
+            && let Some(c4) = self.as_cod4()
+            && let Some(it) = c4.items.iter().find(|i| i.id == ent)
+        {
+            let v = if except == ORIGIN {
+                it.origin
+            } else {
+                it.angles
+            };
+            return Some(Value::Vector(v.into()));
+        }
         // A corpse's `origin` is its `r.currentOrigin`, which its fall moves; the engine slot is
         // never written for one (cod2-hud.md 19.1), nor its `angles`.
         if except == ORIGIN
@@ -3084,12 +3160,18 @@ impl Host for GameHost {
             }
             if let Value::Vector(v) = value {
                 self.movers.set_angles(ent, glam::Vec3::from_array(v));
+                if let Some(it) = self.item4_mut(ent) {
+                    it.angles = v.into();
+                }
             }
         }
         if ent.0 < FIRST_HUD_ELEM && cx.resolve_folded(field) == "origin" {
             if let Value::Vector(v) = value {
                 self.missiles.set_origin(ent, glam::Vec3::from_array(v));
                 self.movers.set_origin(ent, glam::Vec3::from_array(v));
+                if let Some(it) = self.item4_mut(ent) {
+                    it.stand(v.into());
+                }
             }
             self.link_entity(cx, ent);
         }
@@ -3245,11 +3327,7 @@ impl GameHost {
             && ent.0 < FIRST_HUD_ELEM
             && cx.resolve_folded(field) == "killcamentity"
         {
-            let n = match value {
-                Value::Int(n) => n,
-                Value::Float(f) => f as i32,
-                _ => return Err(ErrorKind::BadType("killcamentity takes a number")),
-            };
+            let n = int(cx, Some(&value), "killcamentity takes a number")?;
             if !(-1..1024).contains(&n) {
                 return Err(ErrorKind::Custom(
                     "killcamentity can only be set to -1, or a valid entity number".into(),
@@ -3308,7 +3386,7 @@ impl GameHost {
             // 1.5's and UO's setter (1.5b 0x3b88e, UO 0x43b82) floors the
             // int at 0 and copies it, as a float, into the entity's `speed`.
             if max_speed {
-                let speed = as_health(value)?.max(0);
+                let speed = int(cx, Some(&value), "that field takes a number")?.max(0);
                 self.clients[slot].max_speed = speed;
                 if let Route::Engine { slot, .. } = fields::route_entity("speed") {
                     e.engine[slot] = Value::Float(speed as f32);
@@ -3325,12 +3403,12 @@ impl GameHost {
             let v = &mut self.clients[slot].vitals;
             match cx.resolve_folded(field) {
                 "health" => {
-                    v.health = as_health(value)?;
+                    v.health = int(cx, Some(&value), "that field takes a number")?;
                     return Ok(());
                 }
                 // The setter clamps the health down to the new maximum (protocol doc, "Block 1").
                 "maxhealth" => {
-                    v.max_health = as_health(value)?;
+                    v.max_health = int(cx, Some(&value), "that field takes a number")?;
                     v.health = v.health.min(v.max_health);
                     return Ok(());
                 }
@@ -3363,7 +3441,7 @@ impl GameHost {
                 Ok(())
             }
             Route::Engine { slot, ty } => {
-                let value = coerce(ty, value);
+                let value = coerce(cx, ty, value);
                 if !type_accepts(ty, value) {
                     return Err(ErrorKind::BadType("wrong type for an engine field"));
                 }
@@ -3382,7 +3460,7 @@ impl GameHost {
                     return Err(ErrorKind::BadType("that entity has no client"));
                 };
                 let ty = fields::CLIENT_FIELDS[i].ty;
-                let value = coerce(ty, value);
+                let value = coerce(cx, ty, value);
                 if !type_accepts(ty, value) {
                     return Err(ErrorKind::BadType("wrong type for a client field"));
                 }
@@ -3556,15 +3634,6 @@ fn archive_time_seconds(ms: i32) -> f32 {
     (f64::from(ms) * f64::from(0.001f32)) as f32
 }
 
-/// The integer a health field takes; retail's int setter truncates a float.
-fn as_health(value: Value) -> Result<i32, ErrorKind> {
-    match value {
-        Value::Int(i) => Ok(i),
-        Value::Float(f) => Ok(f as i32),
-        _ => Err(ErrorKind::BadType("health takes a number")),
-    }
-}
-
 /// The index a `FieldType::Enum` field stores for the string script wrote.
 /// Retail's shared setter (0x4af80) raises a script error listing the whole
 /// table when the name is not in it, and takes nothing but a string.
@@ -3580,13 +3649,15 @@ fn enum_index(cx: &Cx, names: &[&str], value: Value) -> Result<Value, ErrorKind>
     }
 }
 
-/// A float into an int-typed slot, truncated toward zero: stock `sd.gsc` writes one into the
-/// hudelem `x`. The rounding is not measured (object model doc, "HUD element fields").
-fn coerce(ty: FieldType, v: Value) -> Value {
-    match (ty, v) {
-        (FieldType::Int, Value::Float(f)) => Value::Int(f as i32),
-        _ => v,
-    }
+/// `Scr_SetGenericField`'s casts, the arguments' own: stock `sd.gsc` writes a float into the
+/// hudelem `x` (object model doc, "HUD element fields"), CoD1 takes a numeric string.
+fn coerce(cx: &Cx, ty: FieldType, v: Value) -> Value {
+    let cast = match (ty, v) {
+        (FieldType::Int, _) => cx.as_int(v).map(Value::Int),
+        (FieldType::Float, Value::String(_)) => cx.as_float(v).map(Value::Float),
+        _ => None,
+    };
+    cast.unwrap_or(v)
 }
 
 /// Which `Value` shapes each field type accepts once [`coerce`] has run. Retail converts more
@@ -3761,6 +3832,8 @@ mod tests {
             "pm_type": h.clients[s].pm_type,
             "on_ground": h.clients[s].on_ground,
             "stance": h.clients[s].stance,
+            "fatigue": h.clients[s].fatigue,
+            "ads": h.clients[s].ads,
             "prone_cone": h.clients[s].prone_cone,
             "aim": h.clients[s].aim,
             "old_buttons": h.clients[s].old_buttons,
@@ -3824,6 +3897,8 @@ mod tests {
         host.clients[s].pm_type = 4;
         host.clients[s].on_ground = true;
         host.clients[s].stance = Stance::Prone;
+        host.clients[s].fatigue = 0.5;
+        host.clients[s].ads = true;
         host.clients[s].prone_cone = Some(ProneCone {
             direction: 10.0,
             torso_pitch: 5.0,

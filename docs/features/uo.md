@@ -173,14 +173,14 @@ Bots play every stock gametype and crew the vehicles
 ## Missing compared to retail
 
 Everything under [cod1.md](cod1.md#missing-compared-to-retail) applies:
-no listen server, no PunkBuster, no levelshots, the UI DLL ignored, no
-authorize server, rcon's subset, `sv_fps` fixed at 20.
+no listen server, no PunkBuster, the UI DLL ignored, no authorize server,
+rcon's subset, `sv_fps` fixed at 20.
 
 - Audio has had little checking by ear, tank engines included.
 - A deployed LMG's view stays at the eye; UO's pulls it 19 units back
   ([coduo-movement.md](../research/coduo-movement.md) 7.1).
-- Script functions UO adds that vcod lacks: `exec`, `getfatigue`,
-  `giveclipammo`, `isads`, `playfxonplayer`, `setfatigue`, `setwind`.
+- Script functions UO adds that vcod lacks: `giveclipammo`, `playfxonplayer`,
+  `setwind`.
 
 ## Beyond retail
 

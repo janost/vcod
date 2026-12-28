@@ -42,7 +42,8 @@ rects placed by their screen alignment
   too), with progress on the connect screen, then reopens the search path
   over them (cod2-protocol.md 17.5). A refused download or a map that will not load
   returns to the menu with retail's message. Redirects and paks are
-  checked as CoD1's.
+  checked as CoD1's, and the menus and configs of such an iwd count only on
+  a server that uses it ([usage](../usage.md#paks-that-servers-sent)).
 - Reads loose files beside the iwds, each directory's under its own iwds,
   as 1.3 does ([cod2-iwi-iwd.md](../research/cod2-iwi-iwd.md) 1). On a pure
   server (the default) it reads only the iwds the server lists and, loose,
@@ -224,8 +225,9 @@ levelshot` writes a resampled 128 x 128 `levelshots/<map>.tga`,
   fragment a turn; a dropped client is a zombie for `sv_zombietime`; a
   silent one times out on `sv_timeout`; `sv_floodProtect`.
 - Serves any `.iwd` a client asks for from `fs_homepath`, then the game
-  dir, over UDP (`sv_allowDownload`; stock paks refused as retail does),
-  or redirects to `sv_wwwBaseURL` (`sv_wwwDownload`).
+  dir, over UDP (`sv_allowDownload`), or redirects to `sv_wwwBaseURL`
+  (`sv_wwwDownload`). It refuses the stock ones; retail serves
+  `main/iw_00.iwd` to a client that asks.
 - `--set fs_game=<folder>` (`mods/x` too) runs a mod: its iwds go over
   `main/`, and each one, read or not, is on the list a client downloads
   from (11.3).
@@ -285,7 +287,8 @@ retail captures in section 9):
   entities as retail's do, the melee's swing with retail's reach and
   width, its corner traces, the script's `radiusDamage`, damage and
   look-at triggers, binoculars, the sniper's breath hold.
-- The weapon a death drops, picked up by touch or swapped on the use key.
+- The weapon a death drops or a script's `spawn("weapon_<name>", ...)`
+  makes (6.3.2), picked up by touch or swapped on the use key.
   Past `g_maxDroppedWeapons` drops, the one farthest from the players is
   freed (cod2-combat.md 6.3.1).
 - The killcam replays the killer's view out of the engine's frame
@@ -340,9 +343,9 @@ stock content. Most need `COD2_DIR` and pass vacuously without it.
 |---|---|
 | `moves_ab` (`crates/cod2/tests`) | pmove against retail move captures ([cod2-movement.md](../research/cod2-movement.md) 17) |
 | `trace_ab`, `examples/trace_probe.rs` | the clip map's traces against retail ([cod2-d3dbsp-format.md](../research/cod2-d3dbsp-format.md)) |
-| `cod2_combat_ab`, `cod2_hitpose_ab`, `cod2_antilag_ab`, `cod2_pickup_ab` | shots, hit poses, antilag and pickups ([cod2-combat.md](../research/cod2-combat.md) 9) |
+| `cod2_combat_ab`, `cod2_hitpose_ab`, `cod2_antilag_ab`, `cod2_pickup_ab`, `cod2_stance_ab` | shots, hit poses, antilag, pickups and the box of each stance ([cod2-combat.md](../research/cod2-combat.md) 7.1, 9) |
 | `cod2_killcam_ab`, `cod2_turret_ab` | the killcam and mounted guns |
-| `cod2_movers_ab` | a script mover under, beside and over a player (cod2-movement.md 23) |
+| `cod2_movers_ab` | a script mover under, beside and over a player, a spawned gun lying on it (cod2-movement.md 23) |
 | `cod2::wire_ab` | the server's wire against a retail session (cod2-protocol.md 15) |
 | `client_tools cod2_map_census` | every stock map through the server, a spectating client, a headless frame and a walk from each spawn |
 | `tools/cod2_soak.sh` | per map, six bots through dm, tdm, sd, ctf, hq with the client playing ([cod2-client-perf.md](../research/cod2-client-perf.md), "The soak") |
@@ -362,8 +365,9 @@ Ranked by how much a player notices, worst first.
    menu, which saves it in vcod's config directory ([usage.md](../usage.md),
    "CD keys").
 2. **Download names.** vcod-server refuses a `download` name with a `..`
-   part and never reads from the filesystem root; retail serves both
-   (cod2-protocol.md 17.5). A stock client never asks for either.
+   part or of a stock iwd and never reads from the filesystem root;
+   retail serves all three
+   (cod2-protocol.md 17.5). A stock client never asks for one.
 3. **Voice options.** `winvoice_mic_reclevel` scales the captured voice
    where 1.3 sets the Windows mixer's recording volume;
    `winvoice_mic_mute` (the mixer's playback mute for the microphone,
@@ -372,19 +376,17 @@ Ranked by how much a player notices, worst first.
 4. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
    second.
 
-- Script functions a mod may call and vcod lacks: `ambientstop`,
-  `animhasnotetrack`, `deactivatechannelvolumes`, `deactivatereverb`,
-  `disableaimassist`, `disablegrenadebounce`, `enableaimassist`,
-  `enablegrenadebounce`, `getangledelta`, `getanimlength`,
-  `getbrushmodelcenter`, `getclandescription`, `getclanid`, `getclanmotto`,
-  `getclanname`, `getclanurl`, `getfractionmaxammo`, `getfractionstartammo`,
-  `getmovedelta`, `getnormalhealth`, `getnorthyaw`, `getnumparts`,
-  `getpartname`, `getweaponmodel`, `isvalidgametype`, `mapexists`,
-  `playsoundasmaster`, `reset`, `setbottomarc`, `setchannelvolumes`,
-  `setentertime`, `setleftarc`, `setreverb`,
-  `setrightarc`, `settoparc`, `setvotenocount`, `setvotestring`, `setvotetime`,
-  `setvoteyescount`, `setwinningplayer`, `setwinningteam`, `showtoplayer`,
-  `soundexists`, `updateclientnames`.
+- Script functions a mod may call and vcod lacks: `animhasnotetrack`,
+  `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
+  `disablegrenadebounce`, `enableaimassist`, `enablegrenadebounce`,
+  `getangledelta`, `getanimlength`, `getbrushmodelcenter`,
+  `getclandescription`, `getclanid`, `getclanmotto`, `getclanname`,
+  `getclanurl`, `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
+  `getnormalhealth`, `getnorthyaw`, `getnumparts`, `getpartname`,
+  `isvalidgametype`, `setbottomarc`, `setchannelvolumes`, `setentertime`,
+  `setleftarc`, `setreverb`, `setrightarc`, `settoparc`, `setvotenocount`,
+  `setvotestring`, `setvotetime`, `setvoteyescount`, `setwinningplayer`,
+  `setwinningteam`, `soundexists`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - `sightTracePassed` sees through smoke, which vcod's server does not

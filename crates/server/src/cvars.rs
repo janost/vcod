@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use vcod_common::fguard;
 use vcod_common::game::Game;
+use vcod_common::net::connectionless::{Info, MAX_INFO_STRING, info_value};
 use vcod_common::text::{cmd_tokenize, split_commands, with_ascii_lowercase};
 use vcod_gsc::ErrorKind;
 
@@ -102,6 +103,10 @@ pub mod flag {
             .fold(0, |f, (b, _)| f | b)
     }
 }
+
+/// What the serverinfo leaves of `MAX_INFO_STRING` for the pairs `getstatus` appends: the
+/// challenge, `pswrd`, `mod` and `con_disabled`.
+const STATUS_ROOM: usize = 64;
 
 #[derive(Clone)]
 struct Cvar {
@@ -484,9 +489,10 @@ impl Cvars {
     /// and nothing else knows, with the nearest one that is known.
     pub fn idle_set(&self, game: Game, name: &str, scripted: bool) -> Option<String> {
         if let Some(line) = no_effect(game, name) {
-            return Some(format!("--set {line}"));
+            return Some(format!("set {line}"));
         }
-        if scripted || self.var(name).is_none_or(|c| c.known) {
+        let shown = |c: &Cvar| c.known || c.flags & flag::ANY_SERVERINFO != 0;
+        if scripted || self.var(name).is_none_or(shown) {
             return None;
         }
         let near = (self.vars.values().filter(|c| c.known))
@@ -494,7 +500,7 @@ impl Cvars {
             .min()
             .filter(|(d, _)| *d <= 2)
             .map_or(String::new(), |(_, n)| format!(" (did you mean {n}?)"));
-        Some(format!("--set {name}: no cvar of that name is known{near}"))
+        Some(format!("set {name}: no cvar of that name is known{near}"))
     }
 
     /// The domain of a dvar that has one.
@@ -733,6 +739,30 @@ impl Cvars {
             .map(|c| (c.name.as_str(), c.value.as_str()))
     }
 
+    /// `Cvar_InfoString(CVAR_SERVERINFO)`, `Dvar_InfoString(0x404)` (CoD2 0x8064188, CoD4
+    /// 0x81264d4), case-folded order. Where retail drops the pairs that come last past its 1024
+    /// bytes, this drops what a `set` made, then the longest values, and leaves [`STATUS_ROOM`].
+    pub fn serverinfo(&self) -> Info {
+        let mut pairs: Vec<(&String, &Cvar)> = self
+            .vars
+            .iter()
+            .filter(|(_, c)| c.flags & flag::ANY_SERVERINFO != 0)
+            .collect();
+        pairs.sort_by_key(|(_, c)| (c.user_created, c.value.len()));
+        let mut room = MAX_INFO_STRING - STATUS_ROOM;
+        pairs.retain(|(_, c)| {
+            let left = room.checked_sub(2 + c.name.len() + info_value(&c.value).len());
+            room = left.unwrap_or(room);
+            left.is_some()
+        });
+        pairs.sort_by_key(|(folded, _)| *folded);
+        let mut info = Info::new();
+        for (_, c) in pairs {
+            info.set(&c.name, &c.value);
+        }
+        info
+    }
+
     /// Gives an existing cvar `name`'s spelling, as another game registers
     /// it (CoD4's `sv_floodprotect` over CoD1's `sv_floodProtect`).
     pub fn respell(&mut self, name: &str) {
@@ -828,8 +858,8 @@ impl Cvars {
         c.default = value.to_string();
     }
 
-    /// Applies a config's `set`, `seta` (archives too), `sets` and `setu` lines
-    /// as `Cvar_Set` each and returns how many; other lines are ignored. Split
+    /// Applies a config's `set`, `seta`, `sets` and `setu` lines as `Cvar_Set`
+    /// and [`set_flags`] each and returns how many; other lines are ignored. Split
     /// as the console splits them (cod11-server-handshake.md, Cvars).
     pub fn exec_cfg(&mut self, game: Game, text: &str) -> usize {
         self.exec_cfg_lines(game, text, false)
@@ -864,9 +894,7 @@ impl Cvars {
             let c = self.var_mut(name).expect("set just made it");
             c.set_by_hand = false;
             c.known = true;
-            if cmd == "seta" {
-                c.flags |= flag::ARCHIVE;
-            }
+            c.flags |= set_flags(&cmd);
             applied += 1;
         }
         applied
@@ -931,6 +959,13 @@ impl Cvars {
         (self.vars.values())
             .filter(|c| c.mirrored)
             .map(|c| (c.name.as_str(), c.value.as_str()))
+    }
+
+    /// The value of the cvar `name` where clients are sent it: mirrored, or in an info string.
+    pub fn to_clients(&self, name: &str) -> Option<String> {
+        let sent = flag::MIRRORED | flag::SYSTEMINFO | flag::ANY_SERVERINFO;
+        let var = self.var(name).filter(|c| c.modified_bits() & sent != 0)?;
+        Some(var.value.clone())
     }
 
     /// CoD2's mirror write over the block `cs` holds (0x806412c, 0x8092abe; cod2-protocol.md
@@ -1058,6 +1093,17 @@ pub(crate) fn com_filter(filter: &str, name: &str) -> bool {
 /// where retail prints its usage line (cod11-server-handshake.md, Cvars).
 pub fn set_args(argv: &[String]) -> Option<(&str, String)> {
     (argv.len() >= 3).then(|| (argv[1].as_str(), argv[2..].join(" ")))
+}
+
+/// The flag `seta`, `sets` and `setu` (in lower case) give their cvar whatever the set did
+/// (UO 0x8073f0a, CoD2 0x8063a3c, CoD4 0x8127c5c).
+pub fn set_flags(cmd: &str) -> u16 {
+    match cmd {
+        "seta" => flag::ARCHIVE,
+        "sets" => flag::SERVERINFO,
+        "setu" => flag::USERINFO,
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -1230,6 +1276,39 @@ mod tests {
         assert_eq!(cv.get("toggle cl_paused"), "");
     }
 
+    /// A long value of an admin's own, or his long host name, costs no other pair.
+    #[test]
+    fn the_serverinfo_keeps_what_a_browser_reads() {
+        let mut cv = Cvars::new();
+        cv.set("g_gametype", "sd");
+        cv.set("sv_hostname", "Joe's");
+        let stock = cv.serverinfo();
+        assert_eq!(stock.get("sv_hostname"), Some("Joe's"));
+        let cfg = format!(
+            "sets aaa {}\nsets aab {}\nsets zzz last\n",
+            "x".repeat(500),
+            "y".repeat(500)
+        );
+        cv.exec_cfg(Game::Cod1, &cfg);
+        let info = cv.serverinfo();
+        assert!(
+            info.len() + STATUS_ROOM <= MAX_INFO_STRING,
+            "{}",
+            info.len()
+        );
+        let own = ["aaa", "aab", "zzz"].map(|k| info.get(k).map(str::len));
+        assert_eq!(own, [Some(500), None, Some(4)]);
+        for (k, v) in vcod_common::net::info_pairs(&stock.to_string()) {
+            assert_eq!(info.get(k), Some(v), "{k}");
+        }
+        cv.set("sv_hostname", &"h".repeat(1000));
+        let info = cv.serverinfo();
+        assert_eq!(
+            [info.get("sv_hostname"), info.get("g_gametype")],
+            [None, Some("sd")]
+        );
+    }
+
     /// Set to its default value counts too. A `set` with no value is a usage
     /// line, not an empty write.
     #[test]
@@ -1260,21 +1339,28 @@ mod tests {
         cv.set("unlike", "x");
         cv.set("scr_tdm_timelimit", "5");
         cv.exec_cfg_under_sets(Game::Cod2, "set scr_tdm_timelimit 30\n");
+        cv.set("_Admin", "me");
+        cv.add_flags("_Admin", flag::SERVERINFO);
         let idle = |name| cv.idle_set(Game::Cod2, name, false);
-        for known in ["scr_dm_scorelimit", "scr_tdm_timelimit", "G_Speed"] {
+        for known in [
+            "scr_dm_scorelimit",
+            "scr_tdm_timelimit",
+            "G_Speed",
+            "_Admin",
+        ] {
             assert_eq!(idle(known), None, "{known}");
         }
         assert_eq!(
             idle("g_pasword").as_deref(),
-            Some("--set g_pasword: no cvar of that name is known (did you mean g_password?)")
+            Some("set g_pasword: no cvar of that name is known (did you mean g_password?)")
         );
         assert_eq!(
             idle("unlike").as_deref(),
-            Some("--set unlike: no cvar of that name is known")
+            Some("set unlike: no cvar of that name is known")
         );
         assert_eq!(
             idle("SV_FPS").as_deref(),
-            Some("--set sv_fps has no effect: the server always runs 20 frames a second")
+            Some("set sv_fps has no effect: the server always runs 20 frames a second")
         );
     }
 

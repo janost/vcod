@@ -1604,7 +1604,7 @@ obituaries. `0x30016760` returns on `cg_drawCrosshair` 0 after the scope
 overlay's call, `0x30016610` draws only when it is not 0, and `0x30016f70`
 returns only when it is negative. INFERRED, off `0x30016f70`'s test of
 `cg_drawCrosshairNames` (`0x301e0bec`) and its name lookup: that function
-draws the name of the player under the crosshair, which vcod does not draw.
+draws the name of the player under the crosshair (9.18).
 
 Multiplayer Options (`ui_mp/options_multi.menu`) also offers Show Compass
 (`cg_drawCompass`, Off/On) and Team Overlay (`cg_drawteamoverlay`,
@@ -1852,15 +1852,7 @@ black bands. vcod draws the overlay first, under them, as retail.
 
 The four between the crosshair and the hudelems, by what each reads:
 
-- `0x30016f70` draws the crosshair name (Q3's `CG_DrawCrosshairNames`).
-  VERIFIED, decompile: it returns on `cg_drawCrosshair` below 0
-  (`0x301d902c`), `cg_drawCrosshairNames` 0 (`0x301e0bec`) or
-  `0x30207158` set, runs the crosshair scan `0x30016e50`, fades off
-  `0x30019a30`, takes the client under the crosshair (`0x3020c8c8`, below
-  64) only when both client infos are valid (`0x3018bc0c`, stride `0x448`)
-  and the teams (`0x3018bc38`) match unless the viewer's is 3, and prints
-  the name (`0x3018bc18`) at (345, 217), scale 0.25. vcod leaves it out
-  (the table in "What vcod does not draw").
+- `0x30016f70` draws the crosshair name (9.18).
 - `0x30037790` is the weapon-slot strip ("The weapon-slot strip").
 - `0x300150b0` is the chat ring's draw (`cod11-chat.md` 3.2).
 - `0x30017470` is Q3 Team Arena's `CG_DrawTimedMenus`. VERIFIED, asm: once
@@ -2675,7 +2667,6 @@ and the same 128/32/64/2000 defaults.
 |---|---|---|
 | The packed out-of-view teammate's lean offset | `0x3003f4e0` | left out |
 | `adsAimPitch`, shared ammo caps | above | left out, each noted above |
-| `cg_drawCrosshairNames`' name under the crosshair | `0x30016f70` | left out |
 
 ### 9.16 Connection Interrupted
 
@@ -2722,7 +2713,7 @@ draws in `CG_FadeColor`'s takes it once. So of what vcod draws:
 | health back, bar and cross; ammo back and count; weapon mode icon | the stance flash, the stance hints and the prone notice (`0x30023f50`: an alpha of their own) |
 | compass back, face, highlight and needle | compass friends (`0x30013540`), objective pointers (`0x30024d20`): an alpha by distance; UO's compass vehicles (`0x30016c00`) |
 | the stance icon, UO's fatigue fill over it (`0x3002efc0`), UO's vehicle status (`0x30031d50`, `0x30031e20`, `0x30031f70`) | crosshair, reticles, scope, hit icons, the red flash |
-| weapon name and its back (`0x30023c30`, `0x30023d50`), the slot strip (`0x30037790`), the cursor hint (`0x300251f0`), the centre print: `CG_FadeColor` | hudelems, chat, vote, spectator lines, the scoreboard |
+| weapon name and its back (`0x30023c30`, `0x30023d50`), the slot strip (`0x30037790`), the cursor hint (`0x300251f0`), the crosshair name (9.18), the centre print: `CG_FadeColor` | hudelems, chat, vote, spectator lines, the scoreboard |
 
 The scoreboard calls `CG_FadeColor` for its 100 ms after `-scores` but takes
 the first float of the colour for its alpha (`mov eax,[eax]`, `0x3002b68a`; 1.5
@@ -2730,6 +2721,54 @@ the first float of the colour for its alpha (`mov eax,[eax]`, `0x3002b68a`; 1.5
 follows the cvar.
 
 vcod: `Virtual::faded`, over the calls of the left column.
+
+### 9.18 The crosshair name
+
+Q3's `CG_DrawCrosshairNames`: 1.1 `0x30016f70`, 1.5 `0x30018000`, UO
+`0x3001a610`. The three are the same but for the scan. VERIFIED (decompile;
+the numbers by 1.1's instructions).
+
+**When.** Nothing on `cg_drawCrosshair` below 0 (`0x301d902c`; 0 still draws
+it), on `cg_drawCrosshairNames` 0 (`0x301e0bec`; default 1, archived, record
+`0x30074ab0`) or in third person (`0x30207158`). `CG_Draw2D` (`0x30018810`)
+calls it for `pm_type` 4, after the `CGAME_SPECTATOR` line, and below 5, after
+the crosshair and under `hud.menu` and the hudelems. So a dead player and the
+intermission have none, and `cg_drawStatus 0` keeps it.
+
+**The scan** (`0x30016e50`, UO `0x3001a4d0`). A point trace from the drawn
+view's origin (`0x30209594`) 8192 units (`0x30069688`) along its forward axis
+(`0x302095a0`), passing `cg.snap->ps.clientNum`, through `CG_PointTrace`
+(cod11-player-clip.md 5): the world, then the snapshot's solid entities.
+
+- 1.1 and 1.5: mask 0x2000001. An entity below 64 is stored with `cg.time`
+  (`0x3020c8c8`, `0x3020c8cc`).
+- UO: mask 0x2000211 (`0x3001a54b`). On an `eType` 12, a vehicle, hit on
+  contents 0x211 it takes the vehicle's `otherEntityNum`, its driver, and it
+  never stores the viewer's own number.
+
+**The fade.** `CG_FadeColor` (`0x30019a30`) over 150 ms: nothing 150 ms past
+the last find, else white at `cg_hudAlpha`, falling over the last 100 ms.
+
+**Who.** Both client infos valid, the viewer's team not 0, and the found
+player's team the viewer's unless that is 3, a spectator. An enemy is never
+named to a player.
+
+**The colour.** White; for the client in `ps.stats[3]`, his health in
+`stats[4]` (docs/protocol-1.1.md, "Block 1") over 100, held to 0..1: `(1, 2h, 0)`
+up to a half and `(2 - 2h, 1, 0)` above. `CG_SetNextSnap` copies the two from
+the newest snapshot (`0x3020c8d8`, `0x3020c8dc`). The alpha is 0.6
+(`0x30069508`) of the fade's.
+
+**The text.** The name through `I_CleanStr` (`0x3003ea60`), font 0, scale 0.25,
+style 3, left-aligned, baseline at (345, 217).
+
+VERIFIED against retail 1.1, `tools/retail_shot_diff.sh carentan_room`: a
+spectator's green `allies` sits in the same box in both shots.
+
+CoD2's (cod2-hud.md 19.6) is the same but for its scan and place, so both draw
+through `hud::crosshair_names`. `I_CleanStr` also drops every byte above 0x7f,
+which vcod keeps. The server's half is docs/protocol-1.1.md, "Whom `stats[3]`
+names".
 
 ---
 

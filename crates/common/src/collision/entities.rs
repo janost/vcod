@@ -663,11 +663,11 @@ impl CollisionWorld {
         for block in crate::bsp::entity_blocks(entities) {
             let deleted = block
                 .get("script_gameobjectname")
-                .is_some_and(|name| !allowed.contains(&name.as_str()));
+                .is_some_and(|name| !allowed.contains(&name));
             let exploder = block
                 .get("classname")
                 .is_some_and(|c| c == "script_brushmodel")
-                && block.contains_key("script_exploder")
+                && block.get("script_exploder").is_some()
                 && block
                     .get("targetname")
                     .is_some_and(|t| t == "exploder" || t == "exploderchunk");

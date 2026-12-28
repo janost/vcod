@@ -14,7 +14,6 @@ use vcod_common::asset_source::Asset;
 use vcod_common::movetrace::CONTENTS_BODY;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::{MoveRules, ProneCone};
-use vcod_gsc::EntId;
 
 use crate::game::host::{ClientEvent, GameHost, SimOp, SpawnMode};
 use crate::game::scoreboard::RosterSlot;
@@ -56,7 +55,7 @@ pub struct Cod2ClientState {
     /// or end frame left it (`radiusDamage`, `game::cod2_blast`).
     pub body: Option<crate::game::cod2_blast::BlastBody>,
     /// `ps.stats[3]` and `stats[4]`: the client under the crosshair the
-    /// last frame's scan found and his health (`game::cod2_identify`).
+    /// last frame's scan found and his health (`game::identify`).
     pub identify: Option<(u8, i32)>,
     /// `gclient+0x2808`, `lastVoiceTime`: the level time `G_BroadcastVoice`
     /// last relayed a frame of the client's (cod2-voice.md 3).
@@ -111,10 +110,11 @@ pub fn cmd_events(ps: &PlayerState, old: i32) -> Vec<(i32, i32)> {
 pub fn level_world(
     map: &vcod_common::mapworld::MapWorld,
     clip: std::sync::Arc<vcod_cod2::collision::ClipMap>,
+    statics: &vcod_common::collision::StaticModels,
     spots: &MapSpots,
 ) -> crate::world::World {
     crate::world::World {
-        collision: crate::nav::cod2::collision(map, clip),
+        collision: crate::nav::cod2::collision(map, clip, statics),
         vis: map.visibility(),
         spawn: spots.spawn,
         spawn_points: spots.spawn_points.clone(),
@@ -234,8 +234,7 @@ pub struct Cod2Player {
     /// playing client, 0 otherwise, 0x4000000 for the frame after a
     /// `StuckInClient` push. Other players' moves clip a 0x2000000 body.
     pub contents: u32,
-    /// `linkTo`'s parent and the offset in its frame, while linked.
-    pub link_to: Option<(EntId, [f32; 3])>,
+    pub link_to: Option<super::link::ClientLink>,
 }
 
 /// The events a player's body never carries (0x815486c; cod2-protocol.md 16):
@@ -373,7 +372,8 @@ pub struct MapParts {
     pub paks: Rc<PakParts>,
     pub world: Rc<vcod_common::mapworld::MapWorld>,
     pub clip: std::sync::Arc<vcod_cod2::collision::ClipMap>,
-    statics: Option<Rc<vcod_common::collision::CollisionWorld>>,
+    /// `CM_LoadStaticModels` off the `misc_model` blocks.
+    statics: Rc<vcod_common::collision::StaticModels>,
     spots: Rc<MapSpots>,
     /// The paths whose reads marked a pak referenced while these were built.
     reads: Vec<String>,
@@ -392,11 +392,12 @@ pub struct MapSpots {
 
 impl MapSpots {
     fn of(map: &vcod_common::mapworld::MapWorld) -> MapSpots {
+        let blocks: Vec<_> = vcod_common::bsp::entity_blocks(&map.entities).collect();
         MapSpots {
             spawn: vcod_common::bsp::find_spawn(&map.entities).unwrap_or(([0.0, 0.0, 64.0], 0.0)),
-            spawn_points: crate::nav::spawn_points(&map.entities),
-            spawns: crate::nav::spawns(&map.entities),
-            intermission: crate::cod2::intermission_spot(map),
+            spawn_points: crate::nav::spawn_points(&blocks),
+            spawns: crate::nav::spawns(&blocks),
+            intermission: crate::cod2::intermission_spot(map, &blocks),
         }
     }
 }
@@ -548,7 +549,13 @@ impl Cod2Level {
             let file = vcod_cod2::map::MapFile::find(&**fs, map)?;
             drop(p);
             let _p = crate::tick_profile::phase("load/world and clip");
-            file.load()
+            let loaded = file.load()?;
+            // `CM_LoadMap`'s pass drops the load (0x80584f0, xmodel-v14-format.md 5.3.2.3).
+            let game = vcod_common::game::Game::Cod2;
+            match vcod_common::props::static_model_error(&loaded.world.entities, game, false) {
+                Some(e) => Err(anyhow::Error::msg(e)),
+                None => Ok(loaded),
+            }
         })?;
         let parts = PartsSource::Fresh {
             map: map.to_string(),
@@ -582,76 +589,52 @@ impl Cod2Level {
             PartsSource::Carried(p) => (p.world.clone(), p.clip.clone()),
             PartsSource::Fresh { world, clip, .. } => (world.clone(), clip.clone()),
         };
-        // The static models' collision builds beside the world and the
-        // script, which don't need it.
-        let pak: &Pk3Fs = &fs;
-        let (mut rt, statics, world, rules) = std::thread::scope(|sc| {
-            // The static models' collision for the bullets (`CM_LoadStaticModels`
-            // off the `misc_model` blocks); nothing else clips it.
-            let statics = match &parts {
-                PartsSource::Carried(_) => Err(()),
-                PartsSource::Fresh { reads, .. } => {
-                    let reads = reads.clone();
-                    let entities = &map_world.entities;
-                    Ok(sc.spawn(move || {
-                        reads.record(|| {
-                            let statics = vcod_common::props::static_models(pak, entities);
-                            (!statics.is_empty()).then(|| {
-                                vcod_common::collision::CollisionWorld::with_statics(
-                                    &vcod_common::mapworld::MapWorld::default(),
-                                    &statics,
-                                )
-                            })
-                        })
-                    }))
-                }
-            };
-            let p = crate::tick_profile::phase("load/collision world");
-            let mut world = level_world(&map_world, clip.clone(), parts.spots());
-            world
-                .collision
-                .set_source(pak.map_checksum(map).unwrap_or(0));
-            let world = Rc::new(world);
-            drop(p);
-            laps.lap("collision world");
-            let p = crate::tick_profile::phase("load/mantle anims");
-            let rules = Rules {
-                mantle_anims: vcod_cod2::pmove::mantle::anims(&*fs),
-                ..Rules::default()
-            };
-            drop(p);
-            if !init.keep_gametype_dvar {
-                cvars.set("g_gametype", gametype);
-            }
-            // `G_InitGame`'s registrations take a latched value; on a
-            // `fast_restart` the running gametype stays.
-            cvars.apply_latched_of(LATCHED_AT_LOAD);
-            cvars.set("mapname", map);
-            register_game_dvars(&mut cvars);
-            let configstrings = init
-                .configstrings
-                .unwrap_or_else(|| vec![String::new(); vcod_cod2::net::ops::MAX_CONFIGSTRINGS]);
-            let rt = ScriptRuntime::load_cod2_carry(
-                Box::new(PakScripts::new(fs.clone(), init.overlay)),
-                fs.clone(),
-                &map_world,
-                Some(world.clone()),
-                map,
-                gametype,
-                configstrings,
-                cvars,
-                now_ms,
-                init.carry,
-            )?;
-            laps.lap("script");
-            let p = crate::tick_profile::phase("load/static models");
-            let statics = statics
-                .ok()
-                .map(|h| vcod_common::laps::joined(h).map(Rc::new));
-            drop(p);
-            laps.lap("static models");
-            anyhow::Ok((rt, statics, world, rules))
-        })?;
+        let p = crate::tick_profile::phase("load/static models");
+        let statics = match &parts {
+            PartsSource::Carried(p) => p.statics.clone(),
+            PartsSource::Fresh { reads, .. } => reads
+                .record(|| Rc::new(vcod_common::props::static_models(&*fs, &map_world.entities))),
+        };
+        drop(p);
+        laps.lap("static models");
+        let p = crate::tick_profile::phase("load/collision world");
+        let mut world = level_world(&map_world, clip.clone(), &statics, parts.spots());
+        world
+            .collision
+            .set_source(fs.map_checksum(map).unwrap_or(0));
+        let world = Rc::new(world);
+        drop(p);
+        laps.lap("collision world");
+        let p = crate::tick_profile::phase("load/mantle anims");
+        let rules = Rules {
+            mantle_anims: vcod_cod2::pmove::mantle::anims(&*fs),
+            ..Rules::default()
+        };
+        drop(p);
+        if !init.keep_gametype_dvar {
+            cvars.set("g_gametype", gametype);
+        }
+        // `G_InitGame`'s registrations take a latched value; on a
+        // `fast_restart` the running gametype stays.
+        cvars.apply_latched_of(LATCHED_AT_LOAD);
+        cvars.set("mapname", map);
+        register_game_dvars(&mut cvars);
+        let configstrings = init
+            .configstrings
+            .unwrap_or_else(|| vec![String::new(); vcod_cod2::net::ops::MAX_CONFIGSTRINGS]);
+        let mut rt = ScriptRuntime::load_cod2_carry(
+            Box::new(PakScripts::new(fs.clone(), init.overlay)),
+            fs.clone(),
+            &map_world,
+            Some(world.clone()),
+            map,
+            gametype,
+            configstrings,
+            cvars,
+            now_ms,
+            init.carry,
+        )?;
+        laps.lap("script");
         let p = crate::tick_profile::phase("load/combat and anims");
         let parts = match parts {
             PartsSource::Carried(p) => p,
@@ -667,18 +650,14 @@ impl Cod2Level {
                 paks: paks.unwrap_or_else(|| Rc::new(PakParts::load(&fs))),
                 world,
                 clip,
-                statics: statics.flatten(),
+                statics,
                 spots,
                 reads: reads.paths(),
             }),
         };
-        rt.host.cod2_mut().blockers = crate::game::cod2_blast::Blockers {
-            clip: Some(clip.clone()),
-            statics: parts.statics.clone(),
-        };
+        rt.host.cod2_mut().clip = Some(clip.clone());
         let mut combat = crate::game::cod2_combat::Combat::with_parts(
             Some(clip),
-            parts.statics.clone(),
             parts.paks.hitloc_mult,
             parts.paks.hit_anims.clone(),
         );
@@ -1035,7 +1014,7 @@ impl Cod2Level {
         let eye = [origin[0], origin[1], origin[2] + ps.view_height_current];
         let aim = [ps.view_angles[0], ps.view_angles[1]];
         let cone = prone_cone(ps);
-        let (height, linked) = (ps.maxs.z, ps.origin.trunc().to_array());
+        let (height, linked) = (ps.stance_box().1.z, ps.origin.trunc().to_array());
         let c = &mut self.rt.host.clients[slot];
         c.height = height;
         c.pm_type = pm;
@@ -1166,8 +1145,9 @@ impl Cod2Level {
     /// linked client's `G_RunClient` on its turn.
     fn run_entities(&mut self, now_ms: i32) {
         let links = (self.players.iter().enumerate())
-            .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to?.0)))
+            .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to.as_ref()?.parent)))
             .collect();
+        self.pose_linked_tags();
         let mut pass = self.rt.begin_entity_pass(links);
         let world = self.world.clone();
         let collision = Some(&world.collision);
@@ -1194,7 +1174,7 @@ impl Cod2Level {
                 maxs,
                 contents: self.contents(slot, p),
                 ground: p.ps.ground_entity_num as u32,
-                delta_yaw: p.ps.delta_angles[1],
+                delta_yaw: p.ps.delta_angles[1] as f32,
                 owner: None,
                 pushable: true,
             })
@@ -1207,7 +1187,7 @@ impl Cod2Level {
         self.rt.push_mover(step, &mut riders, &world.collision);
         for (r, was) in riders.iter().zip(&before) {
             if let Some(p) = self.players[r.slot].as_mut() {
-                p.ps.delta_angles[1] = r.delta_yaw;
+                p.ps.delta_angles[1] = r.delta_yaw as i32;
             }
             if r.origin != was.origin {
                 self.move_client(r.slot, r.origin);
@@ -1220,13 +1200,13 @@ impl Cod2Level {
         let Some(p) = self.players[slot].as_mut() else {
             return;
         };
-        let Some((parent, offset)) = p.link_to else {
+        let Some(link) = p.link_to.clone() else {
             return;
         };
         // A `delete()` lets its children go inside the call (`G_FreeEntity` 0x811ee50), ahead of the
         // free ours waits with.
-        let deleted = (self.rt.host.ents.get(parent)).is_none_or(|e| e.unlinked);
-        match self.rt.linked_spot(parent, offset).filter(|_| !deleted) {
+        let deleted = (self.rt.host.ents.get(link.parent)).is_none_or(|e| e.unlinked);
+        match self.rt.linked_spot(&link).filter(|_| !deleted) {
             Some(at) => {
                 self.move_client(slot, at);
                 self.link_body(slot, at.to_array(), false);
@@ -1314,12 +1294,12 @@ impl Cod2Level {
                 continue;
             };
             match (op, p.ps.pm_type) {
-                (LinkOp::Link { parent, offset }, pm_type::NORMAL | pm_type::NORMAL_LINKED) => {
+                (LinkOp::Link(link), pm_type::NORMAL | pm_type::NORMAL_LINKED) => {
                     p.ps.pm_type = pm_type::NORMAL_LINKED;
                     p.ps.velocity = Vec3::ZERO;
-                    p.link_to = Some((parent, offset));
+                    p.link_to = Some(link);
                 }
-                (LinkOp::Link { .. }, _) => {}
+                (LinkOp::Link(_), _) => {}
                 (LinkOp::Unlink, pm) => {
                     p.link_to = None;
                     if pm == pm_type::NORMAL_LINKED {
@@ -1366,7 +1346,10 @@ impl Cod2Level {
                     p.damage_from = p.ps.origin - Vec3::from(from);
                 }
                 // UO's vehicles and CoD1's guns (`cod2_turret` has CoD2's).
-                SimOp::Mount { .. } | SimOp::VehiclePain { .. } | SimOp::Cloned { .. } => {}
+                SimOp::Mount { .. }
+                | SimOp::VehiclePain { .. }
+                | SimOp::Cloned { .. }
+                | SimOp::Fatigue(_) => {}
             }
         }
     }
@@ -1837,7 +1820,7 @@ fn sync_weapons_in(host: &GameHost, slot: usize, ws: &mut vcod_cod2::pmove::weap
         .get(slot)
         .map(|c| c.weapons)
         .unwrap_or_default();
-    ws.held = u128::from(w.held);
+    ws.held = w.held;
     ws.weapon = w.current;
     ws.offhand = host.cod2().clients[slot].offhand;
     if let Some(a) = host.clients.get(slot).map(|c| &c.ammo) {
@@ -1852,7 +1835,7 @@ fn sync_weapons_in(host: &GameHost, slot: usize, ws: &mut vcod_cod2::pmove::weap
 fn sync_weapons_out(host: &mut GameHost, slot: usize, ws: &vcod_cod2::pmove::weapon::WeaponState) {
     if let Some(w) = host.clients.get_mut(slot).map(|c| &mut c.weapons) {
         w.current = ws.weapon;
-        w.held &= ws.held as u64;
+        w.held &= ws.held;
     }
     host.cod2_mut().clients[slot].offhand = ws.offhand;
     if let Some(a) = host.clients.get_mut(slot).map(|c| &mut c.ammo) {

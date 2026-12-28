@@ -24,10 +24,11 @@ use super::{
 use crate::console::shell::Shell;
 use crate::hud::font::UiFonts;
 
-/// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0): a missing list falls back to
-/// [`MENU_LIST`] with retail's warning, and each file is tried under `cl_language`'s
-/// directory first. Returns what the files' `assetGlobalDef`s set, the last one winning.
-fn load_menus(fs: &dyn AssetSource, list: &str, language: &str, menus: &mut Vec<UiMenu>) -> Assets {
+/// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0) off [`Pk3Fs::trusted`]: a missing list falls back to
+/// [`MENU_LIST`] with retail's warning, and each file is tried under `cl_language`'s directory
+/// first. Returns what the files' `assetGlobalDef`s set, the last one winning.
+fn load_menus(fs: &Pk3Fs, list: &str, language: &str, menus: &mut Vec<UiMenu>) -> Assets {
+    let fs = &fs.trusted();
     let read = |p: &str| fs.read(p).map(|b| vcod_common::text::latin1(&b));
     let text = read(list).or_else(|| {
         crate::console::log::print(&format!("^3menu file not found: {list}, using default"));
@@ -56,10 +57,10 @@ fn load_menus(fs: &dyn AssetSource, list: &str, language: &str, menus: &mut Vec<
     assets
 }
 
-/// [`Ui::offer_uo`]'s menu, on a CoD1 install.
-fn uo_popup(game: Game) -> Vec<UiMenu> {
+/// [`Ui::offer_other_game`]'s menu, on a CoD1 install.
+fn other_game_popup(game: Game) -> Vec<UiMenu> {
     match game {
-        Game::Cod1 => ui_menu::parse_file(include_str!("start_uo.menu"), &|_| None),
+        Game::Cod1 => ui_menu::parse_file(include_str!("start_game.menu"), &|_| None),
         Game::Cod2 | Game::Cod4 => Vec::new(),
     }
 }
@@ -134,7 +135,8 @@ impl Ui {
         let assets = if load {
             let assets = load_menus(fs, MENU_LIST, language, &mut menus);
             let assets = load_menus(fs, INGAME_LIST, language, &mut menus).or(assets);
-            menus.extend(uo_popup(fs.game()));
+            create::add_bot_rows(&mut menus);
+            menus.extend(other_game_popup(fs.game()));
             assets
         } else {
             Assets::default()
@@ -173,8 +175,8 @@ impl Ui {
             over: HashSet::new(),
             browser,
             selected: None,
-            tops: super::listbox::Tops::default(),
-            last_click: None,
+            tops: super::feeder::Tops::default(),
+            last_list_click: None,
             error: String::new(),
             told: false,
             options: options::State::default(),
@@ -186,8 +188,7 @@ impl Ui {
             mod_root: None,
             mods: Vec::new(),
             mod_selected: None,
-            last_mod_click: None,
-            uo_server: None,
+            other_game: None,
             arenas,
             map_row: 0,
             players: Vec::new(),
@@ -196,7 +197,6 @@ impl Ui {
             player_row: 0,
             players_due: None,
             profiles: Default::default(),
-            last_profile_click: None,
             script_cvar: None,
             thumb_drag: None,
             arrow_hold: None,
@@ -306,7 +306,8 @@ impl Ui {
         self.menus.clear();
         self.text_rects.borrow_mut().clear();
         self.assets = load_menus(fs, list, language, &mut self.menus);
-        self.menus.extend(uo_popup(fs.game()));
+        create::add_bot_rows(&mut self.menus);
+        self.menus.extend(other_game_popup(fs.game()));
         // The script menus go with the rest until the cgame loads them again.
         self.list_menus = self.menus.len();
         self.sync_cod2_rects(0);

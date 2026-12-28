@@ -28,7 +28,7 @@ mod cod2_gametypes;
 mod cod2_gaps;
 #[cfg(test)]
 mod cod2_hitpose_ab;
-pub mod cod2_identify;
+mod cod2_identify;
 pub mod cod2_items;
 #[cfg(test)]
 mod cod2_killcam_ab;
@@ -43,6 +43,8 @@ pub mod cod2_objectives;
 mod cod2_pickup_ab;
 #[cfg(test)]
 mod cod2_scriptmodel_ab;
+#[cfg(test)]
+mod cod2_stance_ab;
 pub mod cod2_turret;
 #[cfg(test)]
 mod cod2_turret_ab;
@@ -58,6 +60,7 @@ pub mod fields;
 pub mod hitrig;
 pub mod host;
 pub mod hulls;
+pub(crate) mod identify;
 pub mod inactivity;
 pub mod item;
 pub mod link;

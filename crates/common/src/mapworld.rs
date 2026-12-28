@@ -3,8 +3,10 @@
 //! entity text. Nothing past a loader takes a format's own parse.
 
 use crate::asset_source::{Asset, AssetKind, AssetSource};
+use crate::clipmap::ClipMap;
 use crate::game::Game;
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 
 /// A lightmap page's side in texels.
@@ -447,6 +449,8 @@ pub struct MapWorld {
     pub lightmap_basis: Vec<LightmapBasis>,
     /// IBSP 4 (CoD 2) only: the light grid models are lit from.
     pub light_grid: Option<LightGrid>,
+    /// With `light_grid`: what its sight lines cross, the collision the level is played on.
+    pub clip: Option<Arc<ClipMap>>,
     /// CoD4 only: the sun the lit path draws with; `None` reads worldspawn.
     pub sun: Option<MapSun>,
     /// CoD4 only: the static models' lighting volume, which their

@@ -3,7 +3,7 @@
 //! its game module keeps beside the shared tables (docs/research/cod4-gsc.md).
 //! [`load`] builds the host and runs the bootstrap.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -32,6 +32,7 @@ pub mod item;
 pub mod level;
 pub mod light;
 pub mod missile;
+pub mod push;
 pub mod radius;
 mod turret;
 mod turret_place;
@@ -45,6 +46,8 @@ pub mod wire;
 pub(crate) mod boot;
 #[cfg(test)]
 pub(crate) mod census;
+#[cfg(test)]
+mod push_tests;
 #[cfg(test)]
 mod turret_tests;
 
@@ -165,7 +168,7 @@ pub static COD4_HOST_PROTO: Cod1Wire = {
 /// [`Cod4HostState::weapons`] and `table`. `modNames` in the order `cod4_lnxded` registers them (0x80a4109).
 pub static COD4_DEFS: Defs = Defs {
     proto: &COD4_HOST_PROTO,
-    weapons: "",
+    weapons: std::borrow::Cow::Borrowed(""),
     mod_names: &[
         "MOD_UNKNOWN",
         "MOD_PISTOL_BULLET",
@@ -197,6 +200,9 @@ pub const BASE_ZONES: [&str; 2] = ["code_post_gfx_mp", "common_mp"];
 pub struct Cod4Zones {
     pub source: Rc<Cod4Source>,
     pub string_tables: HashMap<String, Rc<StringTable>>,
+    /// Every sound alias of all the server's zones, lowercased (`soundExists`): the level's load
+    /// fills it, since the localized ones hold most and carry nothing else a script reads.
+    pub sound_aliases: Rc<HashSet<String>>,
     /// Every weapon file the zones carry, lowercased, with the models its
     /// registration indexes: the 16 `worldModel`s then `projectileModel`
     /// ([`crate::game::builtins::cod4::register_weapon`]).
@@ -423,6 +429,7 @@ impl Cod4Zones {
         Ok(Cod4Zones {
             source: Rc::new(source),
             string_tables,
+            sound_aliases: Rc::default(),
             weapon_files,
             model_bones,
             model_tags,
@@ -578,6 +585,7 @@ pub struct Cod4HostState {
     /// Where a map vote looks its map up.
     pub install: Option<Install>,
     pub string_tables: HashMap<String, Rc<StringTable>>,
+    pub sound_aliases: Rc<HashSet<String>>,
     /// `tableLookup`'s index by table and search column: each cell's
     /// lowercased text to the first row holding it, built on the first
     /// lookup in that column of the table it holds.
@@ -611,6 +619,9 @@ pub struct Cod4HostState {
     /// (`combat::DeathGrenade4`).
     pub death_grenades: Vec<combat::DeathGrenade4>,
     pub items: Vec<combat::Item4>,
+    /// The map's weapons until `FinishSpawningItem` places them, each with its level time. No
+    /// client is sent or touches one before.
+    pub placing: Vec<(i32, combat::Item4)>,
     /// The grenades in the world and the fuses' burst entities
     /// (`missile`).
     pub missiles: Vec<missile::Missile4>,
@@ -618,6 +629,9 @@ pub struct Cod4HostState {
     /// Entities freed once the next frame's engine notifies have reached
     /// them (a burst grenade's `explode` and `death`).
     pub free_next: Vec<vcod_gsc::EntId>,
+    /// The items taken since then: freed with them, but gone to `isDefined` from the take on
+    /// (cod4-combat.md 6.2.1).
+    pub taken: Vec<vcod_gsc::EntId>,
     /// The clients a bullet's antilag moved (`G_AntiLagRewindClientPos`
     /// at 0x808a71c) at their rewound `r.currentOrigin`, until its restore
     /// (0x808a99a): what a `dropItem` inside the round's damage reads.
@@ -869,8 +883,15 @@ pub struct Cod4ClientState {
     pub perks: u32,
     /// Weapons, ammo and clips.
     pub loadout: weapons::Loadout,
-    /// `ps.weapFlags` (`disableWeapons` sets 0x80).
+    /// The `ps.weapFlags` bits the scripts own: `disableWeapons`' 0x80, `allowADS`' 0x20.
     pub weap_flags: u32,
+    /// The `ps.pm_flags` bits the scripts own: `allowSprint`'s and `allowJump`'s.
+    pub barred_moves: u32,
+    /// `setStableMissile`: `ent->flags` 0x20000, which `fire_rocket` hands to the rocket.
+    pub stable_missile: bool,
+    /// The events the scripts raised on his playerstate this frame, number and parm, for the end
+    /// frame to add.
+    pub events: Vec<(u32, u32)>,
     /// `ps.hudElemLastAssignedSoundID`, which `setPulseFX` steps.
     pub hud_sound_id: i32,
     /// `PMF_SHELLSHOCKED` as `shellShock` (on) or `stopShellShock` (off)
@@ -955,6 +976,7 @@ impl Default for Cod4HostState {
         Cod4HostState {
             install: None,
             string_tables: HashMap::new(),
+            sound_aliases: Rc::default(),
             table_index: HashMap::new(),
             stats: vec![vcod_cod4::net::stats::Stats::fresh(); MAX_CLIENTS],
             weapons: Vec::new(),
@@ -968,9 +990,11 @@ impl Default for Cod4HostState {
             damage_ops: Vec::new(),
             death_grenades: Vec::new(),
             items: Vec::new(),
+            placing: Vec::new(),
             missiles: Vec::new(),
             bursts: Vec::new(),
             free_next: Vec::new(),
+            taken: Vec::new(),
             antilag: HashMap::new(),
             script_poses: Vec::new(),
             clip: None,
@@ -1112,6 +1136,7 @@ pub fn load_with(
     let _p = crate::tick_profile::phase("console/game init");
     let install = install.clone();
     let tables = zones.string_tables.clone();
+    let sound_aliases = zones.sound_aliases.clone();
     let weapon_files = zones.weapon_files.clone();
     let model_bones = zones.model_bones.clone();
     let model_tags = zones.model_tags.clone();
@@ -1129,7 +1154,9 @@ pub fn load_with(
         configstrings.unwrap_or_else(|| vec![String::new(); MAX_CONFIGSTRINGS]),
         cvars,
         zones.clip.clone().map(clip::level_world),
-        Rc::new(crate::weapons::WeaponTable::empty()),
+        Rc::new(crate::weapons::WeaponTable::empty(
+            crate::game::profile::COD4.defs,
+        )),
         now_ms,
         carry,
         move |host| {
@@ -1141,6 +1168,7 @@ pub fn load_with(
             let c4 = host.cod4_mut();
             c4.install = Some(install);
             c4.string_tables = tables;
+            c4.sound_aliases = sound_aliases;
             c4.weapon_files = weapon_files;
             c4.model_bones = model_bones;
             c4.model_tags = model_tags;

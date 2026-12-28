@@ -883,7 +883,20 @@ The lookup, `RB_GetLightingAtPoint` (mac 0xeb5e4), takes a point and returns
 - VERIFIED: a found corner whose `occlusion_mask` has bit `c` set is used only
   when `CM_BoxSightTrace` (a point, mask 0x2001) from the query point to the
   corner moved 0.01 (mac 0x3262f0) toward the point along their unit
-  difference is clear.
+  difference is clear. The call's model argument is 0 (mac 0xebe9e), so the
+  sight line crosses the world alone: no door and no script brush model hides
+  a corner.
+- VERIFIED: `CM_BoxSightTrace` (mac 0x6551e, called at 0xebec5) clips a brush
+  with `CM_SightTraceThroughBrush` (0x628fe), which compares both ends'
+  distances with 0 alone: it has no 1/8 of `SURFACE_CLIP_EPSILON`, and a line
+  that ends 0.01 before a face passes. Corners sit at multiples of 32, as many
+  walls do, so a corner on a wall's face counts. A `CM_BoxTrace` under
+  fraction 1 stops 1/8 short and cuts it. VERIFIED, census of the 15 stock
+  maps: the two answers light 154 of 21,811 static models differently, the
+  worst by 93 of 255 on one side (mp_leningrad's `prop_rubble_bar_big_02` at (668,
+  536, 202)), and 15,167 of 4.56 million points on standing bodies, the worst
+  by 136 (mp_rhine, (6375, 16323, 452)). INFERRED, from the code: retail draws
+  them as the sight trace says; no retail frame was compared.
 - VERIFIED: each used corner adds its 24 colour bytes times its weight times
   1/255 (mac 0x326184) into the 24 floats, in record order, and its weight
   into a total; a corner with bit 0 of `low` set also adds its weight into the

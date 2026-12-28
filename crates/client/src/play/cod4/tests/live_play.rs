@@ -323,7 +323,7 @@ fn cod4_live_a_gunner_holds_no_weapon_of_his_own() {
             let snap = s.client().snapshots.last().cloned();
             if let (Some(scene), Some(snap)) = (s.scene(), snap) {
                 for d in &scene.entities {
-                    let Some(b) = d.body.as_ref().filter(|b| !b.corpse) else {
+                    let Some(b) = d.body.as_ref().filter(|b| !b.frame.corpse) else {
                         continue;
                     };
                     let Some(e) = snap.entities.iter().find(|e| e.number() == d.number) else {
@@ -792,4 +792,64 @@ fn cod4_live_landing_dips_the_eye_and_the_gun() {
         "{gun:?}"
     );
     assert!((back - rest).abs() < 0.01, "eye {back} back from {rest}");
+}
+
+/// The `movers` gsc's crate lifts, slides and turns us (cod4-pmove.md 21). The replay follows the
+/// server's lifts and slides to their ends, and misses a turn by what 1.7's own does, which leaves
+/// a rider's place about the mover's origin (cod4-client-view.md 5.5).
+#[test]
+fn cod4_live_a_mover_carries_us_as_our_replay_does() {
+    static GSC: vcod_common::manifest::ManifestPath =
+        vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/movers");
+    let map = "mp_crash";
+    let Some(rows) = live_join_with(
+        map,
+        crash_world(),
+        &[],
+        "",
+        None,
+        Some(&GSC),
+        |s, _, t0, _| {
+            let begin = s.level_snapshot().unwrap().server_time.raw();
+            let mut rows = Vec::new();
+            loop {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                s.scene();
+                s.take_commands();
+                s.take_fired();
+                let snap = s.level_snapshot().unwrap();
+                let at = snap.server_time.raw() - begin;
+                let o =
+                    [0, 1, 2].map(|k| ps_f32(&snap.ps, ["origin[0]", "origin[1]", "origin[2]"][k]));
+                rows.push((at, Vec3::from(o), s.predictor.stats));
+                if at > 10_050 {
+                    return rows;
+                }
+                clk_sleep(Duration::from_millis(16));
+            }
+        },
+    ) else {
+        return;
+    };
+    // The moves' starts and ends past the spawn's snapshot (the gsc's waits), and how far each goes.
+    let moves = [
+        (2500, 3500, Vec3::Z),
+        (3800, 4800, Vec3::NEG_Z),
+        (5100, 6100, Vec3::X),
+        (6400, 7400, Vec3::NEG_X),
+    ];
+    for (from, to, way) in moves {
+        let ride: Vec<_> = (rows.iter())
+            .filter(|r| (from..=to).contains(&r.0))
+            .collect();
+        let (a, b) = (ride[0], ride.last().unwrap());
+        let off = b.1 - a.1 - way * 24.0;
+        assert!(off.length() < 0.01, "{off} off the ride from {from}");
+        assert_eq!(b.2.missed, a.2.missed, "corrected on the ride from {from}");
+    }
+    let last = rows.last().unwrap();
+    let axis = glam::Vec2::new(1400.0, -2200.0);
+    let step = last.1.truncate().distance(axis) * 4.5f32.to_radians();
+    let worst = last.2.max_correction;
+    assert!((worst - step).abs() < 0.01, "{worst} of a turn's {step}");
 }

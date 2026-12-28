@@ -17,7 +17,7 @@ use vcod_common::net::event_ids::{
 };
 use vcod_common::net::events::{EventTracker, GameEvent};
 use vcod_common::net::flags::{EF_FIRING, ET_TURRET};
-use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, BUTTON_USE, UserCmd};
+use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, BUTTON_USE, PsField, UserCmd};
 
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V22};
 use vcod_common::net::snapshot::Snapshot;
@@ -1235,4 +1235,145 @@ fn the_mounted_mgs_heat_reads_as_on_uo() {
         first.map(|i| &ours[i]),
         first.map(|i| &retail[i]),
     );
+}
+
+/// A gametype that spawns each player with `gun` alone and runs `then` on him.
+fn armed(
+    fs: Rc<vcod_common::pk3::Pk3Fs>,
+    gun: &str,
+    then: &str,
+) -> (
+    vcod_server::Server,
+    Rc<RefCell<common::Queues>>,
+    vcod_common::net::NetClient<common::ClientEnd>,
+    Instant,
+) {
+    let gametype = r#"
+        main() {
+            spawn("mp_teamdeathmatch_spawn", (0, 0, 0));
+            level.callbackStartGameType = ::start;
+            level.callbackPlayerConnect = ::connect;
+            level.callbackPlayerDisconnect = ::none;
+            level.callbackPlayerDamage = ::none;
+            level.callbackPlayerKilled = ::none;
+            maps\mp\gametypes\_callbacksetup::SetupCallbacks();
+        }
+        none(a, b, c, d, e, f, g, h, i) {}
+        start() {
+            precacheItem("GUN");
+            setArchive(true);
+        }
+        connect() {
+            self waittill("begin");
+            self.sessionstate = "playing";
+            spots = getEntArray("mp_teamdeathmatch_spawn", "classname");
+            self spawn(spots[0].origin, spots[0].angles);
+            self giveWeapon("GUN");
+            self setSpawnWeapon("GUN");
+            THEN
+        }
+    "#;
+    let (mut sv, mut now) = common::Boot {
+        script: Some(&gametype.replace("GUN", gun).replace("THEN", then)),
+        proto: Some(&PROTOCOL_V22),
+        ..common::Boot::new(MAP, "armed")
+    }
+    .start(fs);
+    let q = Rc::new(RefCell::new(common::Queues::default()));
+    let cl = common::connect(&mut sv, &q, &mut now);
+    (sv, q, cl, now)
+}
+
+/// A mod's 64 rifles fill UO's list: the last is weapon 127, and its clip row is past the 64 on
+/// the wire (cod11-items.md 15.1).
+#[test]
+fn a_mods_own_weapon_is_carried_and_fired() {
+    let Some(stock) = vcod_common::testing::uo_fs() else {
+        return;
+    };
+    let rifle = stock.read("weapons/mp/kar98k_mp").unwrap();
+    let rifle = vcod_common::text::latin1(&rifle).replace(
+        "\\radiantName\\mpweapon_kar98k",
+        "\\radiantName\\mpweapon_mine",
+    );
+    let paths: Vec<String> = (0..64).map(|i| format!("weapons/mp/zz{i:02}_mp")).collect();
+    let own_clip = |i: usize| rifle.replace("\\clipName\\", &format!("\\clipName\\zz{i}"));
+    let files: Vec<String> = (0..64).map(own_clip).collect();
+    let entries: Vec<_> = (paths.iter().zip(&files))
+        .map(|(p, f)| (&**p, f.as_bytes()))
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("mod.pk3"),
+        vcod_common::testing::pk3_with(&entries),
+    )
+    .unwrap();
+    let uo = &stock.dirs().last().unwrap().path;
+    let fs =
+        Rc::new(vcod_common::pk3::Pk3Fs::open_search(uo, Some(dir.path()), None, false).unwrap());
+    let drop = r#"
+        full = self getWeaponSlotClipAmmo("primary");
+        wait 3;
+        shot = self getWeaponSlotClipAmmo("primary") < full;
+        gun = self dropItem("zz63_mp");
+        logPrint("PROBE " + full + " " + shot + " " + gun.classname + "\n");
+    "#;
+    let (mut sv, q, mut cl, mut now) = armed(fs.clone(), "zz63_mp", drop);
+    let table = vcod_common::weapon_table::from_configstring(&*fs, cl.configstring(7));
+    assert_eq!(table.len(), 128, "the client's table");
+    let gun = table[127].as_ref().expect("zz63_mp");
+    assert!(gun.clip_index >= 64, "a clip row on the wire");
+    let mut held = false;
+    for frame in 0..120 {
+        now += Duration::from_millis(common::FRAME_MS as u64);
+        let mut cmd = common::holding(&cl);
+        cmd.buttons |= if frame % 20 > 10 { BUTTON_ATTACK } else { 0 };
+        cl.send_frame(&cmd);
+        common::step(&mut sv, &q, &mut cl, now);
+        let Some(s) = cl.snapshots().newest() else {
+            continue;
+        };
+        let bits = s.ps.weapon_bits(&PROTOCOL_V22, PsField::WEAPONS);
+        held |= bits >> 127 & 1 == 1 && s.ps.get(&PROTOCOL_V22, PsField::Weapon) == 127;
+    }
+    assert!(held, "the client never held it");
+    let log = sv.script_log().join("\n");
+    let want = format!("PROBE {} 1 mpweapon_mine", gun.clip_size);
+    assert!(log.contains(&want), "the clip, a shot, the drop: {log}");
+    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+}
+
+/// coduo-diff.md 22.4.
+#[test]
+fn a_script_reads_and_sets_the_fatigue_and_reads_the_sight() {
+    let Some(fs) = vcod_common::testing::uo_fs() else {
+        return;
+    };
+    let then = r#"
+        line((0, 0, 0), (0, 0, 1), (1, 0, 0));
+        s = "PROBE " + self getFatigue();
+        self setFatigue(-1);
+        s += " " + self getFatigue();
+        self setFatigue(7);
+        s += " " + self getFatigue() + " " + self isADS();
+        wait 2;
+        self setFatigue(0.25);
+        wait 0.1;
+        logPrint(s + " " + (self getFatigue() < 0.3) + " " + self isADS() + "\n");
+    "#;
+    let (mut sv, q, mut cl, mut now) = armed(Rc::new(fs), "kar98k_mp", then);
+    let mut lowest = 1.0f32;
+    for frame in 0..80 {
+        now += Duration::from_millis(common::FRAME_MS as u64);
+        let mut cmd = common::holding(&cl);
+        cmd.buttons |= if frame > 20 { BUTTON_ADS } else { 0 };
+        cl.send_frame(&cmd);
+        common::step(&mut sv, &q, &mut cl, now);
+        if let Some(s) = cl.snapshots().newest().filter(|_| frame > 20) {
+            lowest = lowest.min(s.ps.get_f32(&PROTOCOL_V22, PsField::FatigueScale));
+        }
+    }
+    let log = sv.script_log().join("\n");
+    assert!(log.contains("PROBE 1 0 1 0 1 1"), "{log}");
+    assert!((0.2..0.3).contains(&lowest), "the client's bar: {lowest}");
 }

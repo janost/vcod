@@ -1,0 +1,26 @@
+# One unit for every game: what stands after the @ (cod1.1, cod1.5, uo, cod2 or cod4)
+# names the install and the config. README.md beside this file has the steps.
+
+[Unit]
+Description=vcod server (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=vcod
+# The install says which game it is. The second word is the name the program runs
+# under: vcod-server-uo starts United Offensive, which 1.5's files alone do not show.
+ExecStart=@/opt/vcod/vcod-server vcod-server-%i --game-dir /opt/games/%i --config /etc/vcod/%i.cfg --home /var/lib/vcod/%i --no-console
+# The game log, the bans and the bots' navigation graphs.
+StateDirectory=vcod/%i
+Restart=on-failure
+# A stop while the first map still loads.
+SuccessExitStatus=130
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

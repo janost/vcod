@@ -15,6 +15,7 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::Instant;
 use vcod_common::asset_source::RawFile;
+use vcod_common::bsp::EntityBlock;
 use vcod_common::net::Msec;
 
 use glam::Vec3;
@@ -640,6 +641,7 @@ impl Cod2Server {
             .map(|e| (e.number, e))
             .collect();
         self.game.iwds = pure_lists(&fs, self.core.checksum_feed);
+        level.rt.load_script_models();
         drop(p);
         self.copy_script_configstrings();
         self.write_engine_configstrings();
@@ -706,7 +708,7 @@ impl Cod2Server {
     /// (0x8093486..0x8093514; cod2-protocol.md 6, 9, 11.3).
     fn write_engine_configstrings(&mut self) {
         use crate::cvars::flag;
-        self.core.configstrings[0] = self.serverinfo();
+        self.core.configstrings[0] = self.game.cvars().serverinfo().to_string();
         self.core.configstrings[1] = self.systeminfo();
         // A bare server, no level, holds no mirror.
         if let Some(level) = self.game.level.as_ref()
@@ -732,7 +734,7 @@ impl Cod2Server {
             .cvars_mut()
             .take_modified_flags(flag::ANY_SERVERINFO)
         {
-            let info = self.serverinfo();
+            let info = self.game.cvars().serverinfo().to_string();
             self.set_configstring(0, info);
         }
         if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
@@ -753,32 +755,6 @@ impl Cod2Server {
 
     fn pure(&self) -> bool {
         self.game.cvars().get("sv_pure") != "0"
-    }
-
-    /// `Dvar_InfoString(0x404)` over the live dvars, sorted case folded:
-    /// `getstatus`, `serverinfo` and configstring 0. A script's `setCvar(name,
-    /// value, true)` adds its dvar (cod2-protocol.md 15.4.1.5).
-    fn serverinfo(&self) -> String {
-        use crate::cvars::flag;
-        // A `fast_restart` that took a latched `g_gametype` keeps the old
-        // script running (cod2-protocol.md 15.4.1.3).
-        let live = self.game.cvars();
-        let mut pairs: Vec<(String, String)> = oob::SERVERINFO
-            .iter()
-            .map(|n| (n.to_string(), live.get(n).to_string()))
-            .chain(
-                live.info_pairs(flag::SCRIPT_SERVERINFO)
-                    .map(|(k, v)| (k.to_string(), v.to_string())),
-            )
-            .collect();
-        pairs.push(("mapname".into(), self.game.cfg.map.clone()));
-        pairs.push(("g_gametype".into(), live.get("g_gametype").to_string()));
-        pairs.push(("sv_hostname".into(), live.get("sv_hostname").to_string()));
-        pairs.push((
-            "sv_maxclients".into(),
-            live.get("sv_maxclients").to_string(),
-        ));
-        info_sorted(pairs)
     }
 
     /// `Dvar_InfoString_Big(8)` over the live dvars: configstring 1 and the
@@ -870,17 +846,14 @@ impl Cod2Server {
         self.core
             .masters
             .sync_cvars(vcod_common::net::master::COD2_MASTER.host, |n| cvars.get(n));
-        let mut resolve = self.core.resolver;
         let beats = if flatline {
-            self.core
-                .masters
-                .shutdown(dedicated, self.core.sv_time_ms, &mut resolve)
+            self.core.masters.shutdown(dedicated, self.core.sv_time_ms)
         } else {
             self.core.masters.heartbeat(
                 dedicated,
                 self.core.sv_time_ms,
                 crate::master::HEARTBEAT_GAME_COD2,
-                &mut resolve,
+                self.core.resolver,
             )
         };
         self.core.outbox.extend(beats);
@@ -1818,8 +1791,7 @@ fn spectator_wire(ps: &PlayerState, slot: usize) -> PlayerState2 {
 
 /// `mp_global_intermission`'s origin and angles, else the first spawn's,
 /// else the world's middle.
-pub(crate) fn intermission_spot(world: &MapWorld) -> (Vec3, [f32; 3]) {
-    let blocks = vcod_common::bsp::entity_blocks(&world.entities);
+pub(crate) fn intermission_spot(world: &MapWorld, blocks: &[EntityBlock]) -> (Vec3, [f32; 3]) {
     let find = |want: &dyn Fn(&str) -> bool| {
         blocks.iter().find_map(|b| {
             let class = b.get("classname")?;
@@ -1829,7 +1801,7 @@ pub(crate) fn intermission_spot(world: &MapWorld) -> (Vec3, [f32; 3]) {
             let o = vcod_common::bsp::parse_vec3(b.get("origin")?)?;
             let a = b
                 .get("angles")
-                .and_then(|a| vcod_common::bsp::parse_vec3(a))
+                .and_then(vcod_common::bsp::parse_vec3)
                 .unwrap_or([0.0; 3]);
             Some((Vec3::from_array(o), a))
         })

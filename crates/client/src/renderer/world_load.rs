@@ -383,7 +383,7 @@ impl Renderer {
         let mut laps = vcod_common::laps::Laps::new("world GPU state");
         self.unload_world();
         if fs.game() == vcod_common::game::Game::Cod1 {
-            for m in blended_world_types(fs, bsp, &self.shader_lib) {
+            for m in templated_world_types(fs, bsp, &self.shader_lib, self.samples) {
                 self.shader_lib.insert_missing(m);
             }
         }
@@ -422,40 +422,29 @@ impl Renderer {
         let lib = &self.shader_lib;
         let iwds = fs.game().uses_iwds();
         self.level.fog.radial = iwds;
-        // The light grid's sight traces' world builds beside the props.
-        let (mut props, light_clip) = std::thread::scope(|sc| {
-            let clip = bsp
-                .light_grid
-                .is_some()
-                .then(|| sc.spawn(|| vcod_common::collision::CollisionWorld::build(bsp, &[])));
-            let skin_draw = |skin: &str| {
-                let script = prop_material(lib, iwds, skin);
-                props::SkinDraw {
-                    sprite: script.and_then(|sh| sh.sprite),
-                    reflects: match script.filter(|sh| !sh.stages.is_empty()) {
-                        Some(sh) => sh.reflects(),
-                        None => {
-                            matches!(prop_skin_draw(fs, skin), PropSkinDraw::Stages(sh) if sh.reflects())
-                        }
-                    },
-                    model_colour: iwds && script.is_some_and(cod2_model_colour),
-                    ambient: script.is_some_and(|m| m.model_light == ModelLight::Ambient),
-                    smodel: iwds
-                        && !bsp.lightmap_basis.is_empty()
-                        && script.is_some_and(cod2_smodel),
-                    skip: iwds && script.is_some_and(|m| m.model_light == ModelLight::Objective),
-                }
-            };
-            let props = match placed {
-                Some(placed) => props::build_placed(fs, placed, &mut lighting, &skin_draw),
-                None => props::build(fs, bsp, &mut lighting, &skin_draw),
-            };
-            (props, clip.map(vcod_common::laps::joined))
-        });
+        let skin_draw = |skin: &str| {
+            let script = prop_material(lib, iwds, skin);
+            props::SkinDraw {
+                sprite: script.and_then(|sh| sh.sprite),
+                reflects: match script.filter(|sh| !sh.stages.is_empty()) {
+                    Some(sh) => sh.reflects(),
+                    None => {
+                        matches!(prop_skin_draw(fs, skin), PropSkinDraw::Stages(sh) if sh.reflects())
+                    }
+                },
+                model_colour: iwds && script.is_some_and(cod2_model_colour),
+                ambient: script.is_some_and(|m| m.model_light == ModelLight::Ambient),
+                smodel: iwds && !bsp.lightmap_basis.is_empty() && script.is_some_and(cod2_smodel),
+                skip: iwds && script.is_some_and(|m| m.model_light == ModelLight::Objective),
+            }
+        };
+        let mut props = match placed {
+            Some(placed) => props::build_placed(fs, placed, &mut lighting, &skin_draw),
+            None => props::build(fs, bsp, &mut lighting, &skin_draw),
+        };
         laps.lap("props");
         self.dynamic.lighting = Some(lighting);
-        self.dynamic.cod2_light =
-            light_clip.and_then(|clip| crate::cod2_light::Cod2Lighting::with_clip(bsp, clip));
+        self.dynamic.cod2_light = crate::cod2_light::Cod2Lighting::new(bsp);
         self.dynamic.cod4_light = bsp
             .entity_lighting
             .clone()
@@ -2043,19 +2032,20 @@ pub(super) fn world_type_draws_opaque(fs: &dyn AssetSource, name: &str) -> bool 
         .is_some_and(|file| stype_draws_opaque(&file.text()))
 }
 
-/// The materials of a CoD1 map's script-less `<type>@<image>` surfaces whose `.stype`
-/// blends its first stage: the template with `$texturename` bound to the image, as retail
-/// builds it (0x4fc748). Decals and `*_masked` overlays keep their pass (shader doc 8.3).
-pub(super) fn blended_world_types(
+/// The materials of a CoD1 map's script-less `<type>@<image>` surfaces that draw their `.stype`,
+/// `$texturename` bound to the image, as retail builds it (0x4fc748): those that blend, alpha-test or
+/// are overlays. With more samples than one the last two keep the world pass's cut and coverage.
+pub(super) fn templated_world_types(
     fs: &dyn AssetSource,
     bsp: &MapWorld,
     lib: &MaterialLib,
+    samples: u32,
 ) -> Vec<Material> {
     let mut seen = HashSet::new();
     bsp.materials
         .iter()
         .filter(|m| seen.insert(m.name.to_ascii_lowercase()))
-        .filter(|m| lib.get(&m.name).is_none() && !mesh::is_overlay(m))
+        .filter(|m| lib.get(&m.name).is_none())
         .filter_map(|m| {
             let kind = crate::entity_material::skin_type(&m.name)?;
             let file = fs
@@ -2066,7 +2056,12 @@ pub(super) fn blended_world_types(
                 &file.text(),
                 &mut vcod_common::shader::WarnSet::new(),
             )?;
-            sh.stages[0].blend.is_some().then(|| {
+            let (overlay, st) = (mesh::is_overlay(m), &sh.stages[0]);
+            let own = match samples {
+                1 => overlay || st.blend.is_some() || st.alpha_func.is_some(),
+                _ => !overlay && st.blend.is_some(),
+            };
+            own.then(|| {
                 Material::from_shader(&crate::entity_material::bind_texture_name(sh, &m.name))
             })
         })

@@ -50,9 +50,6 @@ const PROBE_CRUSH: &str =
 /// apart.
 const TOL: f32 = 0.02;
 
-/// How long before its first snapshot a capture's client starts joining.
-const FIRST_SNAP_AFTER_JOIN_MS: i64 = 400;
-
 /// The `PROBE g` print's ten-thousandth plus the carry's float error.
 const PRECISE_TOL: f32 = 0.0003;
 
@@ -192,8 +189,6 @@ struct Ours {
     landings: (BTreeMap<i32, f32>, bool),
     /// Whether the level dropped.
     killed: bool,
-    /// The client's first snapshot's time.
-    first_snap: Option<i32>,
 }
 
 fn ours() -> Option<&'static Ours> {
@@ -295,8 +290,8 @@ fn ours_crush() -> Option<&'static Ours> {
         .as_ref()
 }
 
-/// [`run_once`], run again once if the client's first snapshot missed
-/// retail's: how long ours takes to join differs by map.
+/// [`run_once`] on 1.1's paks, the client's first snapshot on retail's: how long ours takes
+/// to join differs by map.
 fn run_ours(map: &str, name: &str, probe: &str, fixture: &str, probe_rate: bool) -> Option<Ours> {
     run_ours_on(
         vcod_common::testing::game_fs_11,
@@ -317,30 +312,39 @@ fn run_ours_on(
     fixture: &str,
     probe_rate: bool,
 ) -> Option<Ours> {
+    let fs = Rc::new(fs()?);
+    let run = |late, known: &_| {
+        run_once(
+            fs.clone(),
+            map,
+            name,
+            probe,
+            fixture,
+            probe_rate,
+            late,
+            known,
+        )
+    };
     let none = BTreeMap::new();
-    let mut ours = run_once(fs()?, map, name, probe, fixture, probe_rate, 0, &none)?;
-    let text = std::fs::read_to_string(fixture).unwrap();
-    let mut late = 0;
-    if let (Some(&(first, _)), Some(t)) = (common::cmds_ran(&text, "").first(), ours.first_snap)
-        && t != first
-    {
-        late = (t - first) as i64;
-        ours = run_once(fs()?, map, name, probe, fixture, probe_rate, late, &none)?;
-    }
+    // mp_harbor and mp_depot join 50 ms sooner than mp_carentan.
+    let guess = common::join_guess(vcod_server::server::install_protocol(&fs))
+        - if map == MAP { 0 } else { 50 };
+    let (late, ours) = common::aligned(guess, |late| run(late, &none).map(|o| (late, o)));
     // A landing whose lift was corrected after its frame ran that frame's
     // push at the wrong height: run again with every lift drawn in place.
     if !ours.landings.1 {
         return Some(ours);
     }
     let known = ours.landings.0;
-    run_once(fs()?, map, name, probe, fixture, probe_rate, late, &known)
+    Some(common::aligned(late, |late| run(late, &known)))
 }
 
 /// Runs `probe` on `map` with one allied client, to `PROBE done` or the level's drop, on
 /// `fixture`'s cmds and pack lifts where it has them. `late_ms` starts the client earlier;
 /// `known` is a first pass's lift for each landing; `probe_rate` sends three cmds a frame.
+/// An `Err` is the `late_ms` that puts the first snapshot on the capture's.
 fn run_once(
-    fs: Pk3Fs,
+    fs: Rc<Pk3Fs>,
     map: &str,
     name: &str,
     probe: &str,
@@ -348,7 +352,7 @@ fn run_once(
     probe_rate: bool,
     late_ms: i64,
     known: &BTreeMap<i32, f32>,
-) -> Option<Ours> {
+) -> Result<Ours, i64> {
     let p = vcod_server::server::install_protocol(&fs);
     let (mut sv, mut now) = common::Boot {
         proto: Some(p),
@@ -403,9 +407,11 @@ fn run_once(
         ran: common::cmds_ran(&retail_text, ""),
         ..Default::default()
     };
-    let replay = !hold.ran.is_empty();
+    let want = hold.ran.first().map(|c| c.0);
+    let replay = want.is_some();
     if let Some(&(first, _)) = hold.ran.first() {
-        while (sv.game_time_ms() as i64) < first as i64 - FIRST_SNAP_AFTER_JOIN_MS - late_ms {
+        while (sv.game_time_ms() as i64) < first as i64 - common::FIRST_SNAP_AFTER_JOIN_MS - late_ms
+        {
             now += Duration::from_millis(FRAME_MS as u64);
             sv.tick(now);
             sv.take_outgoing();
@@ -422,7 +428,6 @@ fn run_once(
     let mut join = Join::new("allies", weapon);
     let mut present: Option<std::collections::BTreeSet<u32>> = None;
     let mut new = BTreeMap::new();
-    let mut first_snap = None;
     for _ in 0..3000 {
         now += Duration::from_millis(FRAME_MS as u64);
         // Playing, linked (`pm_type` 1) or dead (6): a corpse falls on the
@@ -451,7 +456,11 @@ fn run_once(
             }
         }
         if let Some(s) = cl.snapshots().newest() {
-            first_snap.get_or_insert(s.server_time.raw());
+            if present.is_none()
+                && let Some(t) = want.filter(|&t| t != s.server_time.raw())
+            {
+                return Err(late_ms + i64::from(s.server_time.raw() - t));
+            }
             if let Some(present) = &present {
                 for (&n, e) in s.entities.iter().filter(|(n, _)| !present.contains(n)) {
                     new.entry(n).or_insert(Sent {
@@ -502,13 +511,12 @@ fn run_once(
         }
     }
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
-    Some(Ours {
+    Ok(Ours {
         log: sv.script_log().to_vec(),
         new,
         lifts: lifts.take(),
         landings: (landings, corrected),
         killed: sv.is_killed(),
-        first_snap,
     })
 }
 

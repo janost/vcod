@@ -577,6 +577,8 @@ const MENU_CVARS: &[(&str, &str)] = &[
     ("m_filter", "0"),
     ("cg_drawCrosshair", "1"),
     ("cg_drawStatus", "1"),
+    // cgame 0x30074ab0
+    ("cg_drawCrosshairNames", "1"),
     // cgame 0x30074ae0
     ("cg_hudAlpha", "1.0"),
     // Retail reads neither.
@@ -1025,6 +1027,9 @@ impl Shell {
         s.register("sv_minPing", "0", ARCHIVE);
         s.register("sv_maxPing", "0", ARCHIVE);
         s.register("sv_pure", "1", 0);
+        // vcod only (frontend::create::BOT_ROWS)
+        s.register("vc_bot_minplayers", "0", ARCHIVE);
+        s.register("vc_bot_skill", "1", ARCHIVE);
         // vcod only (docs/research/cod11-gamma.md, section 7)
         s.register("vc_bicubic", "0", ARCHIVE);
         // vcod only (crate::ssao)

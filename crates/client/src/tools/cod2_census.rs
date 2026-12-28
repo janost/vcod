@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use glam::Vec3;
-use vcod_common::collision::CollisionWorld;
+use vcod_common::collision::{CollisionWorld, StaticModels};
 use vcod_common::mapworld::MapWorld;
 use vcod_common::pk3::Pk3Fs;
 
@@ -215,7 +215,6 @@ fn serve(
 /// Spawn origins and yaws of the entity text (`mp_*_spawn`).
 fn spawns(entities: &str) -> Vec<(Vec3, f32)> {
     vcod_common::bsp::entity_blocks(entities)
-        .into_iter()
         .filter(|b| {
             b.get("classname")
                 .is_some_and(|c| c.starts_with("mp_") && c.ends_with("_spawn"))
@@ -224,7 +223,7 @@ fn spawns(entities: &str) -> Vec<(Vec3, f32)> {
             let o = vcod_common::bsp::parse_vec3(b.get("origin")?)?;
             let yaw = b
                 .get("angles")
-                .and_then(|a| vcod_common::bsp::parse_vec3(a))
+                .and_then(vcod_common::bsp::parse_vec3)
                 .map_or(0.0, |a| a[1]);
             Some((Vec3::from_array(o), yaw))
         })
@@ -362,7 +361,7 @@ fn world_and_walk(row: &mut Row, fs: &Pk3Fs, map: &str) -> anyhow::Result<MapWor
         .read(&format!("maps/mp/{map}.gsc"))
         .and_then(|g| vcod_cod2::world::script_fog(&vcod_common::text::latin1(&g)))
         .is_some();
-    let cw = vcod_cod2::map::collision_world(&b, &w, &[])?;
+    let cw = vcod_cod2::map::collision_world(&b, &w, &StaticModels::default())?;
     cw.set_arith(vcod_common::patch::Arith::Stored);
     let spots = spawns(&w.entities);
     row.spawns = spots.len();

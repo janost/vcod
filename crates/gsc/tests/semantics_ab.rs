@@ -109,6 +109,11 @@ fn install(name: &str, profile: &VmProfile) -> Result<(Vm, FuncRef), String> {
     let path = format!("maps/mp/gametypes/{file}");
     let text = std::fs::read_to_string(format!("tests/fixtures/semantics/{name}.gsc"))
         .unwrap_or_else(|e| panic!("read {name}.gsc: {e}"));
+    // CoD2 has no casts: its capture of `probe_errtext` ran `int()`.
+    let text = match profile.dialect.cod2_family() {
+        true => text.replace("(int)level.unset", "int(level.unset)"),
+        false => text,
+    };
     let mut vm = Vm::new();
     vm.apply_profile(profile);
     let source = ProbeSource {
@@ -254,6 +259,7 @@ const RUN_IN_SERVER_CRATE: &[(&str, &[&str])] = &[
             "probe_stale_hud_write",
             "probe_stale_self",
             "probe_stale_self_hud",
+            "probe_string_args",
             "probe_vectordot",
         ],
     ),
@@ -384,9 +390,9 @@ fn probe_switch_and_nan_match_retail_per_game() {
 }
 
 /// cod11-gsc-object-model.md 9.3.1: each game has its own int key range; a repeated label is a
-/// compile error on all.
+/// compile error on all. The forms of released mods: cod11-gsc-language.md 4.1.
 #[test]
-fn probe_switch_range_and_dup_match_retail_per_game() {
+fn probe_switch_range_dup_and_forms_match_retail_per_game() {
     let caps = captures();
     let (hi, hi_fatal) = &caps["probe_switch_range_hi"];
     let (lo, lo_fatal) = &caps["probe_switch_range_lo"];
@@ -455,15 +461,17 @@ fn probe_switch_range_and_dup_match_retail_per_game() {
     let ours = run_probe_as("probe_switch_range_hi", &VmProfile::COD1_15).expect("hi runs");
     assert_eq!(ours.error, None);
 
-    for (probe, clean) in [
-        ("probe_switch_dup_int", false),
-        ("probe_switch_dup_str", false),
-        ("probe_switch_dup_default", false),
-        ("probe_switch_dup_case", true),
-        ("probe_switch_mixed", true),
+    for (probe, cod1, cod2) in [
+        ("probe_switch_dup_int", false, false),
+        ("probe_switch_dup_str", false, false),
+        ("probe_switch_dup_default", false, false),
+        ("probe_switch_dup_case", true, true),
+        ("probe_switch_mixed", true, true),
+        ("probe_switch_lead", true, false),
+        ("probe_forms", true, true),
     ] {
         let (lines, fatal) = &caps[probe];
-        assert_eq!(fatal.is_none(), clean, "{probe}");
+        assert_eq!(fatal.is_none(), cod1, "{probe}");
         for profile in [
             VmProfile::COD1,
             VmProfile::COD1_15,
@@ -472,6 +480,10 @@ fn probe_switch_range_and_dup_match_retail_per_game() {
             VmProfile::COD4,
         ] {
             let ours = run_probe_as(probe, &profile).expect("the probe loads");
+            let clean = match profile.dialect.cod2_family() {
+                true => cod2,
+                false => cod1,
+            };
             if clean {
                 assert_eq!(
                     (&ours.lines, ours.error),

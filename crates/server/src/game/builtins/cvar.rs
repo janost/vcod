@@ -4,7 +4,7 @@
 //! `probe_cvar`'s retail capture.
 
 use crate::cvars::Domain;
-use crate::game::host::{GameHost, LevelLatch};
+use crate::game::host::{GameHost, HostClient, LevelLatch};
 use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::{Builtin, Recv, Ret};
@@ -21,6 +21,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("exitlevel", exit_level),
     ("map_restart", map_restart),
     ("setclientnamemode", set_client_name_mode),
+    ("updateclientnames", update_client_names),
 ];
 
 /// C `atoi` as the Linux servers read it (`strtol`).
@@ -93,7 +94,7 @@ pub fn set_cvar(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
         rendered
     };
     let info = match args.get(2) {
-        Some(v) if host.profile.setcvar_serverinfo => v.as_bool()?,
+        Some(v) if host.profile.setcvar_serverinfo => cx.as_bool(*v)?,
         _ => false,
     };
     host.cvars.set(&name, &rendered);
@@ -313,12 +314,10 @@ pub fn reset_timeout(_host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[V
 /// `setarchive(on)` (`game.mp.i386.so` 0x5f704): the flag goes to the
 /// engine (syscall 0x45), which keeps a frame archive for the killcam while
 /// it is set (docs/research/cod11-spectator-follow.md, section 12).
-pub fn set_archive(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    host.archive_on = match args.first() {
-        Some(Value::Int(n)) => *n != 0,
-        Some(Value::Float(f)) => *f != 0.0,
-        _ => return Err(ErrorKind::BadType("setarchive takes a bool")),
-    };
+pub fn set_archive(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+    let on = args.first();
+    let on = on.ok_or(ErrorKind::BadType("setarchive takes a bool"))?;
+    host.archive_on = cx.as_bool(*on)?;
     Ok(Value::Undefined)
 }
 
@@ -350,10 +349,23 @@ pub fn set_client_name_mode(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args:
     Ok(Value::Undefined)
 }
 
+/// `updateClientNames()` (1.1d 0x5ba90, CoD2 0x8115f28, CoD4 0x80bd356): each client in the game
+/// takes his last userinfo's name.
+fn update_client_names(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
+    if host.client_name_mode == ClientNameMode::Auto {
+        return Err(ErrorKind::BadType("Only works in [manual_change] mode"));
+    }
+    let in_game = |c: &&mut HostClient| c.roster.is_some_and(|r| r.active);
+    for c in host.clients.iter_mut().filter(in_game) {
+        c.name.clone_from(&c.new_name);
+    }
+    Ok(Value::Undefined)
+}
+
 /// `exitLevel([savePersist])` (map-cycle doc 1, 2): the one-shot latch, then the queued
 /// `map_rotate`, every score back to 0 and the log line. No intermission state, camera or timer.
-pub fn exit_level(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    latch(host, LevelLatch::ExitLevel, args)?;
+pub fn exit_level(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+    latch(host, cx, LevelLatch::ExitLevel, args)?;
     host.console.push("map_rotate".to_string());
     host.team_scores = [0, 0];
     host.zero_client_scores();
@@ -365,8 +377,8 @@ pub fn exit_level(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]
 
 /// `map_restart([savePersist])` (map-cycle doc, section 1): the same latch
 /// and the same optional argument, queueing the other console command.
-pub fn map_restart(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    latch(host, LevelLatch::MapRestart, args)?;
+pub fn map_restart(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+    latch(host, cx, LevelLatch::MapRestart, args)?;
     // CoD2's `GScr_MapRestart` (0x8116a3c) runs `fast_restart`; its `map_restart` is a full load
     // (cod2-map-cycle.md 1).
     host.console.push(host.profile.restart_command.to_string());
@@ -378,6 +390,7 @@ pub fn map_restart(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value
 /// Retail reads it with `Scr_GetInt`, so a non-number is a script error.
 pub(super) fn latch(
     host: &mut GameHost,
+    cx: &Cx,
     which: LevelLatch,
     args: &[Value],
 ) -> Result<(), ErrorKind> {
@@ -390,9 +403,7 @@ pub(super) fn latch(
     // Read before the latch takes, so a call that raises leaves the level able to end later.
     let save_persist = match args.first() {
         None => false,
-        Some(Value::Int(i)) => *i != 0,
-        Some(Value::Float(f)) => (*f as i32) != 0,
-        Some(_) => return Err(ErrorKind::BadType("map_restart/exitLevel wants a number")),
+        v => super::args::int(cx, v, "map_restart/exitLevel wants a number")? != 0,
     };
     host.level_latch = which;
     host.save_persist = save_persist;
@@ -484,7 +495,7 @@ mod tests {
         });
         let (mut vm, mut host) = fixture();
         vm.with_cx(|cx| {
-            let s = Value::String(cx.intern_exact("1"));
+            let s = Value::String(cx.intern_exact("yes"));
             assert!(exit_level(&mut host, cx, None, &[s]).is_err());
             assert_eq!(host.console.len(), 0);
             // The latch did not take, so the level can still end.

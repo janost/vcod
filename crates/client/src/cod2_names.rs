@@ -1,25 +1,17 @@
-//! CoD2's crosshair names (`CG_DrawCrosshairNames`, Mac 0x1cddb4, cod2-hud.md 19.6): 8192 units
-//! along the view; the name stays up 150 ms past the last frame that found him, fading over the
-//! last 100.
+//! CoD2's scan for the crosshair names (`CG_DrawCrosshairNames`, Mac 0x1cddb4, cod2-hud.md 19.6);
+//! the rest is [`crate::hud::crosshair_names`].
 
+use crate::hud::crosshair_names::{CrosshairNames, RANGE};
 use glam::Vec3;
 use vcod_cod2::net::Frame;
-use vcod_cod2::net::flags::{SOLID_BMODEL, TEAM_SPECTATOR};
+use vcod_cod2::net::flags::SOLID_BMODEL;
 use vcod_cod2::{cs, es};
 use vcod_common::collision::CollisionWorld;
-use vcod_common::fguard;
 
-/// The trace's reach (Mac 0x3265c8).
-const RANGE: f32 = 8192.0;
 /// `CG_TraceCapsule`'s mask: the world's solid and the bodies.
 const MASK: u32 = 0x200_0001;
 /// `eType` 3, which `CG_BuildSolidList` keeps as a trigger.
 const ET_TRIGGER: i32 = vcod_cod2::net::events::ET_ITEM;
-/// `CG_FadeColor(time, 150, 100)`.
-const SHOW_MS: i32 = 150;
-const FADE_MS: i32 = 100;
-/// `ps.stats[3]`'s "nobody" in six bits.
-const NO_IDENTIFY: i32 = 63;
 
 /// `CG_ClipMoveToEntities`' box for a packed `solid` (Mac 0x1de5b8): the
 /// server's box shrunk a unit on every side.
@@ -90,63 +82,15 @@ pub fn scan(
     (number < 64).then_some(number)
 }
 
-/// `cg + 0x2bdcc` and `+0x2bdd0`: the client the scan last found and
-/// when.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct CrosshairNames {
-    client: u32,
-    time: i32,
-}
-
-impl CrosshairNames {
-    /// `now` is the cgame time.
-    pub fn update(&mut self, hit: Option<u32>, now: i32) {
-        if let Some(client) = hit {
-            *self = CrosshairNames { client, time: now };
-        }
-    }
-
-    /// The name to draw and its colour, white, or for the client in `ps.stats[3]` his `stats[4]`
-    /// health as red through yellow to green; the alpha 0.6 of the fade's (Mac 0x326500). `None`
-    /// off the viewer's team unless he spectates.
-    pub fn shown(&self, frame: &Frame, now: i32) -> Option<(String, [f32; 4])> {
-        let since = now - self.time;
-        if self.time == 0 || since >= SHOW_MS {
-            return None;
-        }
-        let fade = ((SHOW_MS - since) as f32 / FADE_MS as f32).min(1.0);
-        let client = |n: u32| frame.snap.clients.iter().find(|c| c.number == n);
-        let ps = &frame.snap.ps;
-        let viewer = client(u32::try_from(ps.client_num).ok()?)?.f[cs!("team")];
-        if viewer == 0 {
-            return None;
-        }
-        let target = client(self.client)?;
-        if viewer != TEAM_SPECTATOR as u32 && viewer != target.f[cs!("team")] {
-            return None;
-        }
-        let name = vcod_common::net::strip_colors(&target.name());
-        if name.is_empty() {
-            return None;
-        }
-        let identify = ps.raw.stats[3];
-        let [r, g, b] = if identify != NO_IDENTIFY && identify as u32 == self.client {
-            health_rgb(ps.raw.stats[4])
-        } else {
-            [1.0; 3]
-        };
-        Some((name, [r, g, b, 0.6 * fade]))
-    }
-}
-
-/// A health of 0..100 as red (0) through yellow (50) to green (100).
-fn health_rgb(health: i32) -> [f32; 3] {
-    let h = fguard::clamp(health as f32 / 100.0, 0.0, 1.0);
-    if h <= 0.5 {
-        [1.0, h * 2.0, 0.0]
-    } else {
-        [(1.0 - h) * 2.0, 1.0, 0.0]
-    }
+/// [`CrosshairNames::shown`] over `frame`'s clients and `ps.stats`.
+pub fn shown(names: &CrosshairNames, frame: &Frame, now: i32) -> Option<(String, [f32; 4])> {
+    let ps = &frame.snap.ps;
+    let client = |n: u32| {
+        let c = frame.snap.clients.iter().find(|c| c.number == n)?;
+        Some((c.f[cs!("team")] as i32, c.name()))
+    };
+    let own = u32::try_from(ps.client_num).ok()?;
+    names.shown(now, own, [ps.raw.stats[3], ps.raw.stats[4]], client)
 }
 
 #[cfg(test)]
@@ -155,15 +99,6 @@ mod tests {
     use vcod_cod2::net::delta::field_index;
     use vcod_cod2::net::fields::CLIENT_STATE_FIELDS;
     use vcod_common::net::Msec;
-
-    #[test]
-    fn health_runs_red_through_yellow_to_green() {
-        assert_eq!(health_rgb(0), [1.0, 0.0, 0.0]);
-        assert_eq!(health_rgb(25), [1.0, 0.5, 0.0]);
-        assert_eq!(health_rgb(50), [1.0, 1.0, 0.0]);
-        assert_eq!(health_rgb(75), [0.5, 1.0, 0.0]);
-        assert_eq!(health_rgb(150), [0.0, 1.0, 0.0]);
-    }
 
     #[test]
     fn a_standing_players_packed_box_unpacks_a_unit_inside() {
@@ -242,20 +177,17 @@ mod tests {
         assert_eq!(scan(&f, Vec3::new(0.0, 0.0, 40.0), Vec3::Y, None), None);
         let mut names = CrosshairNames::default();
         names.update(hit, 1000);
-        let (name, rgba) = names.shown(&f, 1000).unwrap();
+        let (name, rgba) = shown(&names, &f, 1000).unwrap();
         assert_eq!(name, "Hans");
         assert_eq!(rgba, [0.5, 1.0, 0.0, 0.6]);
         // Lost: up for 50 ms more, then fading over the last 100.
         names.update(None, 1050);
-        assert_eq!(names.shown(&f, 1050).unwrap().1[3], 0.6);
-        let a = names.shown(&f, 1100).unwrap().1[3];
+        assert_eq!(shown(&names, &f, 1050).unwrap().1[3], 0.6);
+        let a = shown(&names, &f, 1100).unwrap().1[3];
         assert!((a - 0.3).abs() < 1e-6, "{a}");
-        assert_eq!(names.shown(&f, 1150), None);
+        assert_eq!(shown(&names, &f, 1150), None);
         // Another team's body is never named to a player.
-        let enemy = CrosshairNames {
-            client: 2,
-            time: 1000,
-        };
-        assert_eq!(enemy.shown(&f, 1000), None);
+        names.update(Some(2), 1150);
+        assert_eq!(shown(&names, &f, 1150), None);
     }
 }
