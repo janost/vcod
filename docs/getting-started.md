@@ -78,8 +78,8 @@ contains `uo`, such as `vcoduo` (`vcoduo.exe` on Windows); `vcoduo-server`
 does the same for the server. From 1.5's menu, pick United Offensive under
 Mods: vcod closes and starts again as UO.
 
-A UO client refuses 1.1 and 1.5 servers. A 1.1 or 1.5 client that meets a
-UO server asks whether to start United Offensive and joins it there.
+UO and Call of Duty do not play on each other's servers. A client that meets
+a server of the other one asks whether to start that game and joins it there.
 
 ### CoD2
 
@@ -197,7 +197,7 @@ newest 256 KB. Read it before you send it: chat and player names are in it.
 | `map '<name>' not found; similar: ...` | UO's maps need `--game uo`. Map names are case-insensitive; `vcod --list` prints every CoD1 map in the search path. |
 | `This server runs United Offensive, which is not installed here` | The folder vcod runs from has no `uo/pakuo*.pk3`. Point `--game-dir` at one that has. |
 | `United Offensive is not installed in <dir>` | `--game uo`, or a program name with `uo` in it, on a folder without `uo/pakuo*.pk3`. |
-| `This is a CoD 1.1 server: run vcod without --mod-dir uo` (or 1.5) | UO cannot join it. Start vcod without `--game uo`, `--mod-dir uo` or `uo` in the program's name. |
+| `This is a CoD 1.1 server: run vcod with --game cod1` (or 1.5) | UO cannot join it. Start vcod with that flag, or answer Yes when the menu asks to start Call of Duty. |
 | A third-party pak breaks a map or the menus (CoD1, UO) | `--vanilla` on either binary loads only the patch's stock paks. |
 | A server rejects the CD key | See [usage.md, CD keys](usage.md#cd-keys). LAN servers and vcod-server never ask. |
 | A CoD4 join is refused for missing mod files | The client downloads the server's mod and usermap files unless `cl_allowDownload` is 0. |

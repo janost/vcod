@@ -1438,7 +1438,7 @@ mod tests {
         std::fs::create_dir(own.path().join("uo")).unwrap();
         std::fs::write(own.path().join("uo/fetched.pk3"), b"").unwrap();
         let home = vcod_common::game_dir::Home::new(root.path(), Some(own.path()));
-        let uo = UiEffect::StartUo(None);
+        let uo = UiEffect::StartGame(vcod_common::game::GameFlag::Uo, None);
         let zmod = UiEffect::RunMod(Some("zmod".into()));
         for (base, rows) in [("main", vec![uo, zmod.clone()]), ("uo", vec![zmod])] {
             ui = ui.with_mod_root(home.clone(), base.into());

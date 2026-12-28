@@ -87,7 +87,7 @@ mod shadows;
 mod sky;
 mod soft_particles;
 mod ssao;
-mod start_uo;
+mod start_game;
 mod sun_flare;
 mod sun_shafts;
 mod tell;
@@ -1341,7 +1341,7 @@ fn run() -> Result<()> {
             }
             (false, None) => session::Session::Cod1,
         },
-        kept_args: start_uo::kept_args(&matches),
+        kept_args: start_game::kept_args(&matches),
         ..App::new(&args, fs, shell, config, audio)
     };
     // The handshake and its downloads run beside the window, under the connect screen.
@@ -2301,7 +2301,7 @@ struct App {
     /// `fs_checksumFeed`: the gamestate feed of the last `FS_Restart`.
     fs_feed: i32,
     connect_addr: Option<String>,
-    /// The command line's flags for [`App::start_uo`].
+    /// The command line's flags for [`App::start_game`].
     kept_args: Vec<std::ffi::OsString>,
     /// `--team` / `--weapon`, the stock menu answers for every connect.
     team: Option<String>,
@@ -2904,7 +2904,7 @@ impl App {
                     }
                 }
                 UiEffect::RunMod(game) => self.run_mod(game),
-                UiEffect::StartUo(server) => self.start_uo(event_loop, server),
+                UiEffect::StartGame(game, server) => self.start_game(event_loop, game, server),
                 UiEffect::StartServer(req) => self.start_server(&req),
                 UiEffect::LoadProfile(name) => self.load_profile(&name),
                 UiEffect::Tell(text) => self.tell_player(text),

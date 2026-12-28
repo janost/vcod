@@ -647,9 +647,9 @@ The same goes for a file marked read-only.
   flies a UO map; `--connect` plays a UO server, vehicles included.
 - A 1.1 or 1.5 client starts again as UO from the United Offensive row of
   its Mods menu, and from the question it asks when a UO server refuses it,
-  which joins that server. The restart keeps the command line's flags but
-  for `--game`, `--mod-dir`, `--connect`, `--pos` and the map.
-- A UO client refuses 1.1 and 1.5 servers.
+  which joins that server. A UO client asks the same about Call of Duty when
+  it meets a 1.1 or 1.5 server. The restart keeps the command line's flags
+  but for `--game`, `--mod-dir`, `--connect`, `--pos` and the map.
 - `vcod-server <map> --game uo` speaks UO (protocol 22) and runs UO's
   gametypes (`ctf`, `dom`, `hq`, `bas` beside the 1.5 ones) and vehicles.
   `vc_bot_vehicles 0` keeps bots out of vehicles.
