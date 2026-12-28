@@ -985,6 +985,13 @@ it (cod2-hud.md 14, 15).
   `g_clonePlayerMaxVelocity` (default 80, `Dvar_RegisterFloat`).
   `clipmask` 0x10001, contents 0x4002000, a think at `level.time +
   deathAnimDuration` (its one argument), handler 12. VERIFIED, the stores.
+- Its box is the player's `r.mins` and `r.maxs`, copied in the killed
+  callback, which `player_die` runs before it lowers the top to 30: 70, 50
+  or 30 by the stance he died in. VERIFIED, the stores. Live
+  (`bodies/toujane-bodies.txt`), thrown under a slab 56 off the floor a
+  standing man's corpse stops at its edge and a crouched one's passes;
+  under one at 40 the crouched one's stops and a prone one's passes.
+  VERIFIED, the capture.
 - `PlayerCmd_ClonePlayer` (lnxded 0x80fcc76) gives the corpse a `0x4c8`
   byte slot at 0x884e7b8: the anim tree cloned from the player's
   (`XAnimCloneAnimTree` 0x80c2c18), the player's `clientInfo_t` copied

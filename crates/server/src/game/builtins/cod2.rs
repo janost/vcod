@@ -1158,16 +1158,23 @@ fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
     let number = host.bodies.push_raw(e, now, p, Some((0x8_0000, duration)));
     // `G_SetOrigin` from `ps.origin`, not a shot's rewound `r.currentOrigin`.
     let get_vec = |f| crate::game::corpse::field_vec(&state, p, f);
-    let origin = host.cod2().clients[slot]
-        .body
-        .map_or_else(|| get_vec(EsField::POS_TR_BASE), |b| b.ps_origin);
+    // `player_die` lowers `r.maxs` to 30 only after the callback; `host.die` already has.
+    let (origin, maxs) = host.cod2().clients[slot].body.map_or_else(
+        || {
+            (
+                get_vec(EsField::POS_TR_BASE),
+                host.client_box(slot).1.into(),
+            )
+        },
+        |b| (b.ps_origin, b.maxs),
+    );
     let velocity = get_vec(EsField::POS_TR_DELTA);
     let max_velocity = match host.cvars.get("g_clonePlayerMaxVelocity") {
         "" => crate::game::cod2_corpse::MAX_VELOCITY,
         v => super::cvar::atof(v),
     };
     if let Some(body) = host.bodies.body_mut(number) {
-        crate::game::cod2_corpse::launch(body, origin, velocity, now, max_velocity, p);
+        crate::game::cod2_corpse::launch(body, origin, velocity, now, max_velocity, maxs, p);
     }
     Ok(Value::Entity(host.ents.spawn_body(cx, number)))
 }

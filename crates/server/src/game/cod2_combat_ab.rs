@@ -418,7 +418,7 @@ fn note(found: &mut Found, check: &str, what: String) {
 
 /// A `PROBE damage` / `PROBE killed` line split into its words and its
 /// vectors.
-fn probe_parts(line: &str) -> (Vec<String>, Vec<Vec3>) {
+pub(super) fn probe_parts(line: &str) -> (Vec<String>, Vec<Vec3>) {
     let mut words = Vec::new();
     let mut vecs = Vec::new();
     let mut rest = line;

@@ -10,7 +10,7 @@ use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::Cod1Wire;
 
 use super::bodies::Body;
-use super::corpse::{CLIPMASK, CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MAXS, MINS};
+use super::corpse::{CLIPMASK, CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MINS};
 pub use super::corpse::{MAX_VELOCITY, Moved};
 
 /// CoD2's clone falls with `TR_GRAVITY` and rests with `TR_INTERPOLATE`
@@ -27,6 +27,7 @@ pub fn launch(
     velocity: Vec3,
     now_ms: i32,
     max_velocity: f32,
+    maxs: Vec3,
     p: &Cod1Wire,
 ) {
     super::corpse::launch(
@@ -36,7 +37,7 @@ pub fn launch(
         now_ms,
         max_velocity,
         KINDS.fall,
-        MAXS,
+        maxs,
         p,
     );
 }
@@ -183,7 +184,8 @@ mod tests {
             EsField::APOS_TR_BASE,
             Vec3::new(0.0, yaw, 0.0),
         );
-        launch(body, at, velocity, 1000, MAX_VELOCITY, p);
+        let maxs = Vec3::new(15.0, 15.0, 30.0);
+        launch(body, at, velocity, 1000, MAX_VELOCITY, maxs, p);
         (1..=16)
             .map(|k| {
                 let moved = run(world, body, 1000 + 50 * k, delta, p);
