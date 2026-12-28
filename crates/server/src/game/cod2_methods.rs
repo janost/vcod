@@ -80,6 +80,12 @@ fn shown(f: &mut Fight) -> i32 {
     i32::from(seen(f).iter().any(|e| e.number == 0))
 }
 
+/// Whether client 0's playerstate ring holds `EV_PLAY_FX_ON_TAG`.
+fn fx_on_him(f: &mut Fight) -> i32 {
+    let event = vcod_cod2::net::events::EV_PLAY_FX_ON_TAG;
+    i32::from((0..4).any(|k| ps(f, &format!("events[{k}]")) == event))
+}
+
 /// The weapons client 0 holds.
 fn guns(f: &mut Fight) -> i32 {
     (0..2)
@@ -157,11 +163,22 @@ const ROWS: &[Row<Fight>] = rows! {
     // The body and what hangs on it.
     playsound: "self playSound(\"MP_bomb_plant\");"
         => |f| heard(f, vcod_cod2::net::events::EV_SOUND_ALIAS), By(1);
+    playfxontag: "playFxOnTag(1, self, \"J_Head\");" => fx_on_him, Is(1);
     hide: "self hide();" => shown, Is(0);
     show: "self show();" => shown, Is(1);
     hide: "self hide();" => shown, Is(0);
     showtoplayer: "self showToPlayer(self);" => shown, By(0);
     showtoplayer: "self showToPlayer(getEntArray(\"player\", \"classname\")[1]);" => shown, Is(1);
+    // The spine marker of AWE's stance check.
+    linkto: "level.hold = spawn(\"script_origin\", (0, 0, 0)); \
+         level.hold linkTo(self, \"J_Spine4\", (0, 0, 0), (0, 0, 0));"
+        => |f| f.level.rt.host.links.tagged().count() as i32, By(1);
+    linkto: "up = level.hold.origin - self.origin; \
+         level.r = length((up[0], up[1], 0)) < 15 && up[2] > 40 && up[2] < 60; \
+         level.hold.origin = self.origin + (0, 0, 100); level.hold linkTo(self, \"j_spine4\");"
+        => answer, Is(1);
+    linkto: "level.r = int(level.hold.origin[2] - self.origin[2] + 0.5); level.hold delete();"
+        => answer, Is(100);
     pingplayer: "self pingPlayer();" => |f| body(f, "eFlags") & 0x40_0000, Is(0x40_0000);
     getattachsize: "level.r = self getAttachSize();"
         => |f| i32::from(answer(f) == attached(f)), Is(1);

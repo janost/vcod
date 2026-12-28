@@ -1547,7 +1547,9 @@ impl Cod4Level {
         let shock = life.shellshock;
         let pinged = life.ping_until > host.level_time_ms;
         let l = l.clone();
-        let shock_pmf = self.rt.host.cod4_mut().clients[slot].shock_pmf.take();
+        let c4 = &mut self.rt.host.cod4_mut().clients[slot];
+        let shock_pmf = c4.shock_pmf.take();
+        let events = std::mem::take(&mut c4.events);
         if state == SessionState::Playing {
             self.damage_feedback(slot);
         }
@@ -1573,6 +1575,11 @@ impl Cod4Level {
         ps.set(ps!("gravity"), gravity);
         ps.setf(ps!("moveSpeedScaleMultiplier"), l.move_speed_scale);
         ps.set(ps!("perks"), perks);
+        if !events.is_empty() {
+            let mut p = pmove::PlayerState::from_wire(ps);
+            events.iter().for_each(|&(e, parm)| p.add_event(e, parm));
+            p.write_wire(ps);
+        }
         // `disableWeapons`' bit is the script's; the rest are pmove's.
         let wf = ps.word(ps!("weapFlags"));
         ps.set(ps!("weapFlags"), (wf & !0x80) | (weap_flags & 0x80));

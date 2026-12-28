@@ -136,6 +136,9 @@ pub struct Cod2HostState {
     /// Test-facing: the `crandom()` values a CoD2 weapon drop takes over the drawn ones (its climb,
     /// then its spin's roll, yaw and pitch), the draw still made: retail's draws are clock-seeded.
     pub drop_pins: std::collections::VecDeque<f64>,
+    /// The player tags entities are linked to, by slot and tag, in the body's own frame as this
+    /// frame's entity pass posed them (`Cod2Level::pose_linked_tags`).
+    pub linked_tags: HashMap<(usize, String), (glam::Vec3, glam::Quat)>,
     /// CoD2 weapons dropped from a tag, waiting for the dropper's pose.
     pub tag_drops: Vec<crate::game::cod2_items::TagDrop>,
     /// The weapon files the registrations read, which the next level over
@@ -210,6 +213,7 @@ impl Default for Cod2HostState {
             anims: None,
             death_pins: Vec::new(),
             drop_pins: Default::default(),
+            linked_tags: HashMap::new(),
             tag_drops: Vec::new(),
             weapon_files: WeaponFiles::default(),
             hitloc_none: 1.0,

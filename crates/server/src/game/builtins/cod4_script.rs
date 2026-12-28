@@ -815,9 +815,8 @@ fn get_tag_angles(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> 
 /// 1.7's `EV_PLAY_FX_ON_TAG` (`vcod_cod4::net::events`, 56).
 const EV_PLAY_FX_ON_TAG: i32 = 56;
 
-/// `playFxOnTag(fx, entity, tag)` (`Scr_PlayFXOnTag`): the id is 1..99, and `"%02d%s"` of it and
-/// the tag is indexed from 1698. A player's event is left out: the level keeps its own playerstate
-/// ring.
+/// `playFxOnTag(fx, entity, tag)` (`Scr_PlayFXOnTag` 0x80bdec6): the id is 1..99, and `"%02d%s"`
+/// of it and the tag is indexed from 1698.
 fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let [Value::Int(fx), Value::Entity(ent), Value::String(tag)] = a else {
         return Err(ErrorKind::BadType(
@@ -844,12 +843,7 @@ fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
             "cannot play fx on entity with no model".into(),
         ));
     }
-    let known = host
-        .cod4()
-        .model_tags
-        .get(&model)
-        .is_some_and(|t| t.iter().any(|(n, _, _)| n.eq_ignore_ascii_case(&tag)));
-    if !known {
+    if crate::game::link::tag_check(host, cx, ent, &tag).is_err() {
         return Err(ErrorKind::Custom(format!(
             "tag '{tag}' does not exist on entity with model '{model}'"
         )));
@@ -857,9 +851,10 @@ fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
     let parm =
         host.allocators
             .fx_tag_index(&mut host.configstrings, fx, &tag.to_ascii_lowercase())?;
-    if let Some(e) = host.ents.get_mut(ent)
-        && e.client.is_none()
-    {
+    if let Some(slot) = ClientSlot::of_entity(&host.ents, ent) {
+        let c = &mut host.cod4_mut().clients[slot.index()];
+        c.events.push((EV_PLAY_FX_ON_TAG as u32, parm as u32));
+    } else if let Some(e) = host.ents.get_mut(ent) {
         e.events.add(EV_PLAY_FX_ON_TAG, parm);
     }
     Ok(Value::Undefined)

@@ -135,6 +135,12 @@ fn held_seen(t: &mut Two) -> i32 {
     sees(t, 0) + 2 * sees(t, 1)
 }
 
+/// Whether client 0's playerstate ring holds `EV_PLAY_FX_ON_TAG`.
+fn fx_on_him(t: &mut Two) -> i32 {
+    let ps = t.level.pm_state(0).unwrap();
+    i32::from(ps.events.contains(&56))
+}
+
 fn guns(t: &mut Two) -> i32 {
     t.level
         .pm_state(0)
@@ -271,6 +277,7 @@ const ROWS: &[Row<Two>] = rows! {
         => |t| heard(t, "EV_SOUND_ALIAS_AS_MASTER"), By(1);
     playsoundtoteam: "self playSoundToTeam(\"mp_bomb_plant\", \"allies\");"
         => |t| heard(t, "EV_SOUND_ALIAS"), By(1);
+    playfxontag: "playFxOnTag(1, self, \"J_Head\");" => fx_on_him, Is(1);
     hide: "self hide();" => shown, Is(0);
     showtoplayer: "self showToPlayer(self);" => shown, By(0);
     showtoplayer: "self showToPlayer(getEntArray(\"player\", \"classname\")[1]);" => shown, Is(1);
@@ -278,6 +285,14 @@ const ROWS: &[Row<Two>] = rows! {
          level.hold setModel(level.body); level.hold hide(); level.hold showToPlayer(self);"
         => held_seen, Is(1);
     show: "level.hold show();" => held_seen, Is(3);
+    linkto: "level.hold delete(); level.hold = spawn(\"script_origin\", (0, 0, 0)); \
+         level.hold linkTo(self, \"J_Spine4\", (0, 0, 0), (0, 0, 0));"
+        => |t| t.level.rt.host.links.tagged().count() as i32, By(1);
+    linkto: "level.r = distance(level.hold.origin, self getTagOrigin(\"j_spine4\")) < 1; \
+         level.hold.origin = self.origin + (0, 0, 100); \
+         level.hold linkTo(self, \"j_spine4\");" => answer, Is(1);
+    linkto: "level.r = int(level.hold.origin[2] - self.origin[2] + 0.5); level.hold delete();"
+        => answer, Is(100);
     pingplayer: "self pingPlayer();" => |t| body(t, "lerp.eFlags") & 0x40_0000, Is(0x40_0000);
     getattachsize: "level.r = self getAttachSize();"
         => |t| i32::from(answer(t) == attached(t)), Is(1);
