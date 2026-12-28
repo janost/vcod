@@ -1184,17 +1184,18 @@ impl Renderer {
                 });
             }
         }
-        // Scripted prop skins keep the prop path's two-sidedness (xmodel
-        // winding) and take no lightmap.
+        // Prop skins take no lightmap. A CoD1 xmodel winds opposite to the map, so its
+        // scripted skins draw two-sided.
         for (pi, script) in prop_scripts.iter().enumerate() {
             let Some((sh, first)) = *script else { continue };
             let rule = ImageRule::model(&self.textures, sh);
             let deformed = sh.deforms.iter().any(Deform::moves);
             let bi = batches.len() + pi;
             for si in 0..sh.stages.len() {
-                let Some((variant, _, bias)) = stage_draw_facts(sh, si) else {
+                let Some((variant, two_sided, bias)) = stage_draw_facts(sh, si) else {
                     continue;
                 };
+                let two_sided = two_sided || cod1;
                 let slot = first + si as u32;
                 if stage_animated(sh, si) {
                     animated.push((sh.clone(), si, slot));
@@ -1231,13 +1232,13 @@ impl Renderer {
                         &sh.stages[si],
                     )),
                 };
-                let smodel = smodel
-                    .zip(lit.as_mut())
-                    .map(|(m, b)| b.bind_smodel(fs, &mut bundle_views, rule, m, variant, bias));
+                let smodel = smodel.zip(lit.as_mut()).map(|(m, b)| {
+                    b.bind_smodel(fs, &mut bundle_views, rule, m, (variant, two_sided, bias))
+                });
                 stage_batches.push(StageBatch {
                     slot,
                     variant,
-                    two_sided: true,
+                    two_sided,
                     bias,
                     form: sh.depth_bias.unwrap_or(PolygonOffset::Single),
                     groups,
@@ -1559,6 +1560,15 @@ impl Renderer {
             let lightmap = |i: u16| format!("$lightmap{i}");
             for i in 0..lightmap_views.len() {
                 images.number(&lightmap(i as u16));
+            }
+            // CoD2's technique sets load with the surfaces (cod2-materials.md 2)
+            for soup in &bsp.soups {
+                let sh = self
+                    .shader_lib
+                    .get(&bsp.materials[soup.material as usize].name);
+                if let Some(SortTie::TechniqueSet(set)) = sh.and_then(|m| m.sort_tie.as_ref()) {
+                    images.number(set);
+                }
             }
             let mut entries: Vec<SortEntry> = Vec::with_capacity(batch_draws.len());
             for (bi, batch) in batches.iter().enumerate() {

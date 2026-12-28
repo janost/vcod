@@ -416,6 +416,22 @@ impl CollisionWorld {
         trace
     }
 
+    /// Whether a point segment passes inline model 0: `CM_SightTrace` with model 0 (CoDMP.exe
+    /// 0x426130), brushes and patches by the sight tests (cod11-combat.md 14.8.1, 14.8.4).
+    pub fn world_sight_clear(&self, start: Vec3, end: Vec3, mask: u32) -> bool {
+        sweep(start, end, Vec3::ZERO, Vec3::ZERO);
+        let capsule = Capsule::of(Vec3::ZERO, Vec3::ZERO);
+        let sw = TraceInput {
+            world_only: true,
+            sight: true,
+            stop: 1.0f32.next_down(),
+            ..TraceInput::new(start, end, Vec3::ZERO, Vec3::ZERO, capsule, mask)
+        };
+        let mut trace = Trace::clear(end);
+        self.tree_contact(&sw, &mut trace);
+        trace.fraction >= 1.0
+    }
+
     /// [`Self::point_trace`] passing through `skip`'s clip: a trace whose
     /// pass entity is a brush model.
     pub fn point_trace_except(

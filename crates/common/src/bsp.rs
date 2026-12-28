@@ -741,6 +741,16 @@ pub fn parse_vec3(s: &str) -> Option<[f32; 3]> {
     Some([it.next()??, it.next()??, it.next()??])
 }
 
+/// `ColorNormalize` (CoDMP.exe 0x430fd0): `c` over its largest channel, and
+/// that channel. White and 0 when it is 0.
+pub fn color_normalize(c: [f32; 3]) -> ([f32; 3], f32) {
+    let max = c[0].max(c[1]).max(c[2]);
+    if max == 0.0 {
+        return ([1.0; 3], 0.0);
+    }
+    (c.map(|v| v / max), max)
+}
+
 /// A line's quoted key and value; a value without its closing quote runs to the line's end.
 fn entity_pair(line: &str) -> Option<(&str, &str)> {
     let mut quotes = (line.bytes().enumerate()).filter_map(|(i, b)| (b == b'"').then_some(i));

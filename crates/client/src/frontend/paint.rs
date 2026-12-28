@@ -990,6 +990,7 @@ mod tests {
             big: font(24),
             bold: font(30),
             extra_big: font(32),
+            whole_hundredths: true,
         };
         let size = |handle, scale| ui_font(&fonts, handle, scale, 480.0).size;
         for scale in [0.2, 0.6] {
