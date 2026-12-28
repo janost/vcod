@@ -486,6 +486,8 @@ Cannot:
 - Board a vehicle standing off the infantry graph: three of UO
   mp_kharkov's and one of mp_ponyri's stand there where the level places
   them.
+- Man a Flak 88. A bot passes it by, except as a way out when parked
+  vehicles shut it in.
 - Change seats other than to an empty driver's seat, or use the hatch.
 - Take four of the stock `hq` radios, each on a floor 88 units or more over
   the ground round it that the graph finds no way up to: one on mp_ponyri,

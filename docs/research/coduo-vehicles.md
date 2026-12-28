@@ -659,6 +659,8 @@ are the engine's, non-PIC). Gentity offsets are UO's, 4 above 1.1's (UO's
   files, `pakuo03`'s fourteen others, `main/pak0`'s sixteen (VERIFIED,
   `Pk3Fs::list_dir_in_search_order` against the paks; `coduo-diff.md` 9's
   23 counts the UO paks alone).
+- `flak88_mp` is `type\artillery` with `maxSpeed`, `accel` and `rotRate` 0:
+  the one `_mp` vehicle that never moves (VERIFIED, the files).
 - After the parse `maxSpeed`, `accel`, `collisionSpeed` and
   `engineSndSpeed` are scaled by 17.6 (f32 at 0xa72b4) and the box's half
   extents by 0.5 (0xa72b8) (VERIFIED bytes).

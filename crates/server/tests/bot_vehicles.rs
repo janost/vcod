@@ -588,7 +588,7 @@ fn a_restart_clears_a_burning_hull_s_wreck() {
 }
 
 /// No walk or jump leads out between hull and rubble: the bot gets back into
-/// the tank and drives off.
+/// the tank and drives off. The map's Flak 88 is no ride.
 #[test]
 #[ignore = "builds mp_berlin's UO graph and runs a bot 40 s of game time, ~15 s; run with --ignored"]
 fn a_bot_let_out_into_a_pocket_drives_out_of_it() {
@@ -598,6 +598,18 @@ fn a_bot_let_out_into_a_pocket_drives_out_of_it() {
     };
     warm_up(&mut sv, &mut now);
     let slot = sv.bot_slots()[0];
+    let flak = *sv.test_vehicles().iter().find(|v| !v.drives).unwrap();
+    let near = (0..24)
+        .find_map(|i| {
+            let (s, c) = (i as f32 * 15.0).to_radians().sin_cos();
+            let o = flak.origin;
+            sv.test_ground_under([o[0] + c * 400.0, o[1] + s * 400.0, o[2] + 64.0])
+        })
+        .expect("ground 400 off the Flak 88");
+    sv.place_client(slot, [near[0], near[1], near[2] + 0.125], 0.0);
+    run(&mut sv, &mut now, 2);
+    let target = sv.test_vehicle_target(slot);
+    assert_ne!(target, Some(flak.num), "it walks to a Flak 88");
     let tank = *sv.test_vehicles().iter().find(|v| v.tank).unwrap();
     // Just out of a ride, so it looks for no other for a minute.
     beside(&mut sv, slot, &tank);

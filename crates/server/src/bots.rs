@@ -2782,6 +2782,7 @@ mod tests {
             mins: [-100.0, -50.0, 0.0],
             maxs: [100.0, 50.0, 80.0],
             tank: true,
+            drives: true,
         };
         v.vehicles = vec![spot];
         let mut b = Bot::new("allies", false, 1);
