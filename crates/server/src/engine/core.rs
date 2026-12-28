@@ -51,7 +51,7 @@ pub struct EngineCore<C> {
     /// The heartbeat's masters; each game starts from its own list.
     pub masters: crate::master::Masters,
     /// `NET_StringToAdr` for the masters; a test swaps in its own.
-    pub resolver: fn(&str) -> Option<SocketAddr>,
+    pub resolver: crate::master::Resolver,
     /// `rconPassword`'s attempts limiter.
     pub rcon: crate::rcon::Rcon,
     /// The game clock, `level.time` and every snapshot's `serverTime`. CoD1

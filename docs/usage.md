@@ -255,6 +255,9 @@ Windows, the console window's X, and when the server ends on an error.
 CoD1 1.5, UO and CoD2 also send each master a status every ten minutes,
 as retail does.
 
+A master whose name does not resolve is logged and looked up again at the
+next heartbeat.
+
 `sv_master1` replaces the default master and `sv_master2`..`5` add
 more, in every game; each gets the game's master port.
 

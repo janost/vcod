@@ -509,6 +509,10 @@ per master host a second.
   0x808baff), Q3's bug. INFERRED.
 - A name re-resolves only after its cvar changes; a failed one is cleared
   (`Cvar_Set(name, "")`) and never retried. INFERRED (0x808ba6f..0x808bad3).
+- vcod differs on purpose, on 1.1, 1.5 and UO alike: a failed name stays and
+  each beat looks it up again, so a server that starts before the network is
+  up still gets listed. The lookup runs on its own thread and the beat goes
+  out when it ends; the flatline goes only to addresses already known.
 - Interval 180 s (`add eax,0x2bf20` at 0x808ba3d), restarted by every send.
   VERIFIED (binary; capture: 179.998 s apart).
 - Forced sends: `SV_Heartbeat_f` (0x8084bd0) sets the next time to -9999999,

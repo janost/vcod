@@ -601,6 +601,8 @@ fn sv_master2_beats_beside_the_default_master() {
     h.sv.set_cvar("sv_master2", "cod2master.activision.com");
     h.sv.set_cvar("dedicated", "2");
     h.frames(1);
+    h.sv.core.masters.settle();
+    h.frames(1);
     let mut to: Vec<SocketAddr> =
         h.sv.take_outgoing()
             .into_iter()
@@ -622,7 +624,7 @@ fn sv_master2_beats_beside_the_default_master() {
 #[test]
 fn the_master_gets_a_status_every_ten_minutes() {
     let mut h = Harness::new(4, &[]);
-    h.sv.set_master_resolver(|_| Some(SocketAddr::from(([127, 0, 0, 1], 0))));
+    h.sv.set_cvar("sv_master1", "127.0.0.1");
     let master = SocketAddr::from(([127, 0, 0, 1], 20710));
     let statuses = |h: &mut Harness| -> Vec<String> {
         h.sv.take_outgoing()

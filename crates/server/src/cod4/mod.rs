@@ -1038,13 +1038,12 @@ impl Cod4Server {
             .masters
             .sync_cvars(vcod_common::net::master::COD4_MASTER.host, |n| cvars.get(n));
         let dedicated = self.int("dedicated");
-        let mut resolve = self.core.resolver;
         let (masters, now) = (&mut self.core.masters, self.core.sv_time_ms);
         let beats = if flatline {
-            masters.shutdown(dedicated, now, &mut resolve)
+            masters.shutdown(dedicated, now)
         } else {
             let text = crate::master::HEARTBEAT_GAME_COD4;
-            masters.heartbeat(dedicated, now, text, &mut resolve)
+            masters.heartbeat(dedicated, now, text, self.core.resolver)
         };
         self.core.outbox.extend(beats);
     }
@@ -2082,8 +2081,6 @@ mod heartbeat_tests {
     fn resolve(name: &str) -> Option<SocketAddr> {
         match name {
             "master.cod.pm" => Some("198.51.100.4:0".parse().unwrap()),
-            "198.51.100.9" => Some("198.51.100.9:0".parse().unwrap()),
-            "198.51.100.7" => Some("198.51.100.7:0".parse().unwrap()),
             _ => None,
         }
     }
@@ -2104,6 +2101,8 @@ mod heartbeat_tests {
         assert!(sv.core.outbox.is_empty());
         sv.set_cvar("dedicated", "2");
         sv.heartbeat(false);
+        sv.core.masters.settle();
+        sv.heartbeat(false);
         let (to, pkt) = sv.core.outbox.pop().expect("a heartbeat");
         assert_eq!(to, "198.51.100.4:20810".parse().unwrap());
         assert!(pkt.ends_with(b"heartbeat COD-4\n"));
@@ -2122,10 +2121,12 @@ mod heartbeat_tests {
         sv.run_console();
         sv.core.sv_time_ms += 1000;
         sv.heartbeat(false);
+        sv.core.masters.settle();
+        sv.heartbeat(false);
         let to: Vec<SocketAddr> = sv.core.outbox.drain(..).map(|(to, _)| to).collect();
         let want: [SocketAddr; 2] = [
-            "198.51.100.4:20810".parse().unwrap(),
             "198.51.100.7:20810".parse().unwrap(),
+            "198.51.100.4:20810".parse().unwrap(),
         ];
         assert_eq!(to, want);
     }
