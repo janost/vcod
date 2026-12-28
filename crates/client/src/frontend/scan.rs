@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use vcod_common::net::connectionless::{build_oob, parse_oob};
 use vcod_common::net::master::{
-    GETINFO, LAN_ROUNDS, getservers, master_send_allowed, parse_address,
+    GETINFO, LAN_ROUNDS, getservers, master_send_allowed, resolve_blocking,
 };
 
 /// How long the master gets before a refresh stops waiting on it. vcod's
@@ -49,7 +49,7 @@ impl Lookup {
         let name = name.to_string();
         let asked = name.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(parse_address(&asked));
+            let _ = tx.send(resolve_blocking(&asked).ok());
         });
         Lookup { name, found }
     }

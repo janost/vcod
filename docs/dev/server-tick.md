@@ -107,6 +107,14 @@ A silent client goes on its sixth stale frame. A zombie is freed in
 CoD2's order is in `cod2-protocol.md` 14.1. CoD4's is in
 `cod4-server-frame.md`.
 
+## What may wait
+
+Nothing that can wait on the network, a child process or a person runs on the
+tick thread or the client's window thread. Start a thread, poll it each frame,
+and let its owner's `Drop` call it off. clippy refuses `to_socket_addrs` where
+no `#[expect]` names the thread it runs on. Open: `master::resolve` waits for
+the name server in the heartbeat of a `dedicated 2` server.
+
 ## Panics
 
 `vcod-server` contains a panic at the boundary where one input owns the

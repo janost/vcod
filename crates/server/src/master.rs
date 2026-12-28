@@ -302,6 +302,7 @@ impl Masters {
 
 /// `NET_StringToAdr` for a master name: the first IPv4 address it resolves
 /// to. [`Masters`] replaces the port with the protocol's either way.
+#[expect(clippy::disallowed_methods, reason = "open: it waits on the tick")]
 pub fn resolve(name: &str) -> Option<SocketAddr> {
     let host = name.rsplit_once(':').map_or(name, |(h, _)| h);
     (host, 0).to_socket_addrs().ok()?.find(SocketAddr::is_ipv4)

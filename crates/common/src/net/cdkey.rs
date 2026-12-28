@@ -373,6 +373,7 @@ pub fn request_authorization(game: KeyGame, key: &CdKey, server: SocketAddr) {
     let packet = key.key_authorize(game);
     let (host, port) = game.authorize_server();
     std::thread::spawn(move || {
+        #[expect(clippy::disallowed_methods, reason = "on this thread of its own")]
         let to = (host, port)
             .to_socket_addrs()
             .ok()

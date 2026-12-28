@@ -2,13 +2,16 @@
 //! line sent to a server as the OOB `rcon <rconPassword> <args>`, and the
 //! `print` packets it answers with (docs/research/cod11-console.md 7).
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 
 use vcod_common::game::Game;
 use vcod_common::net::connectionless;
+use vcod_common::net::master::{is_host_name, parse_ip};
 use vcod_common::text::{latin1, latin1_bytes};
+
+use crate::frontend::scan::Lookup;
 
 /// Retail's message buffer, the four 0xff bytes included.
 const MESSAGE_MAX: usize = 0x400;
@@ -88,6 +91,56 @@ fn password<'a>(typed: &'a str, own: Option<&'a OwnRcon>, to: Option<SocketAddr>
     }
 }
 
+/// A line and the password typed before it.
+type Line = (String, Vec<String>);
+
+/// Lines for servers whose names a helper thread looks up, in the order typed.
+#[derive(Default)]
+pub struct Waiting(VecDeque<(Lookup, Vec<Line>)>);
+
+/// A name's answer, `to` its address, and the lines that waited for it.
+pub struct Answer {
+    pub name: String,
+    pub to: Option<SocketAddrV4>,
+    pub lines: Vec<Line>,
+}
+
+impl Waiting {
+    /// Looks `name` up; what the console prints meanwhile.
+    fn look_up(&mut self, name: &str) -> String {
+        let lookup = Lookup::start(name);
+        let line = lookup.line();
+        self.0.push_back((lookup, Vec::new()));
+        line
+    }
+
+    /// `line` goes once the newest name has its address.
+    fn hold(&mut self, line: Line) {
+        if let Some((_, lines)) = self.0.back_mut() {
+            lines.push(line);
+        }
+    }
+
+    /// `line` for the server `name`; what the console prints when that starts a lookup.
+    pub fn send_to(&mut self, name: &str, line: Line) -> Option<String> {
+        let asked = self.0.back().is_some_and(|(l, _)| l.name == name);
+        let told = (!asked).then(|| self.look_up(name));
+        self.hold(line);
+        told
+    }
+
+    /// The oldest name's answer once it came.
+    pub fn poll(&mut self) -> Option<Answer> {
+        let to = self.0.front()?.0.poll()?;
+        let (lookup, lines) = self.0.pop_front()?;
+        Some(Answer {
+            name: lookup.name,
+            to,
+            lines,
+        })
+    }
+}
+
 /// The text of an OOB `print` packet, as `CL_ConnectionlessPacket` prints
 /// it (0x410db1), its trailing newlines dropped for the console's lines.
 pub fn print_text(pkt: &[u8]) -> Option<String> {
@@ -144,6 +197,10 @@ pub struct Cod4Rcon {
     password: String,
     /// `rcon host`'s address (0xe11570).
     host: Option<SocketAddrV4>,
+    /// The lines for a host whose name is being looked up.
+    waiting: Waiting,
+    /// The newest name in `waiting` is `rcon host`'s last.
+    naming: bool,
 }
 
 /// What a CoD4 `rcon` line does.
@@ -198,8 +255,12 @@ impl Cod4Rcon {
             }
             // `CL_RconHost` (0x471a80): port 28960 when it names none.
             "host" => match args {
+                [_, name] if is_host_name(name) => {
+                    (self.host, self.naming) = (None, true);
+                    Lines(vec![self.waiting.look_up(name)])
+                }
                 [_, addr] => {
-                    self.host = vcod_common::net::master::parse_address(addr);
+                    (self.host, self.naming) = (parse_ip(addr), false);
                     match self.host {
                         Some(_) => Lines(Vec::new()),
                         None => lines(&["bad host address"]),
@@ -207,34 +268,58 @@ impl Cod4Rcon {
                 }
                 _ => lines(&["USAGE: rcon host <address>"]),
             },
-            _ => {
-                let to = joined.or(self.host.map(SocketAddr::V4));
-                let password = password(&self.password, own, to);
-                if password.is_empty() {
-                    return lines(&[
-                        "You need to log in with 'rcon login <password>' before using rcon.",
-                    ]);
-                }
-                let mut p = latin1_bytes(&format!("rcon {password}"));
-                push_args(&mut p, args);
-                if p.len() >= COD4_MESSAGE_MAX {
-                    return Lines(vec![format!(
-                        "rcon commands are limited to {} characters",
-                        COD4_MESSAGE_MAX - 1
-                    )]);
-                }
-                p.push(0);
-                match (joined, self.host) {
-                    (Some(_), _) => Server(p),
-                    (None, Some(to)) => Host(to, p),
-                    (None, None) => lines(&[
-                        "Can't determine rcon target.  You can fix this by either:",
-                        "1) Joining the server as a player.",
-                        "2) Setting the host server with 'rcon host <address>'.",
-                    ]),
-                }
+            _ if joined.is_none() && self.naming => {
+                self.waiting.hold((self.password.clone(), args.to_vec()));
+                Lines(Vec::new())
             }
+            _ => cod4_line(&self.password, args, joined, self.host, own),
         }
+    }
+
+    /// The oldest name's answer once it came, and what its lines do now.
+    pub fn poll(&mut self, own: Option<&OwnRcon>) -> Option<(Answer, Vec<Cod4RconOut>)> {
+        let a = self.waiting.poll()?;
+        if self.naming && self.waiting.0.is_empty() {
+            (self.host, self.naming) = (a.to, false);
+        }
+        let line = |(typed, args): &Line| cod4_line(typed, args, None, a.to, own);
+        let outs = match a.to {
+            Some(_) => a.lines.iter().map(line).collect(),
+            None => Vec::new(),
+        };
+        Some((a, outs))
+    }
+}
+
+/// `args` with the password `typed`, else `own`'s, to the server `joined`, else to `host`.
+fn cod4_line(
+    typed: &str,
+    args: &[String],
+    joined: Option<SocketAddr>,
+    host: Option<SocketAddrV4>,
+    own: Option<&OwnRcon>,
+) -> Cod4RconOut {
+    let password = password(typed, own, joined.or(host.map(SocketAddr::V4)));
+    if password.is_empty() {
+        return lines(&["You need to log in with 'rcon login <password>' before using rcon."]);
+    }
+    let mut p = latin1_bytes(&format!("rcon {password}"));
+    push_args(&mut p, args);
+    if p.len() >= COD4_MESSAGE_MAX {
+        return Cod4RconOut::Lines(vec![format!(
+            "rcon commands are limited to {} characters",
+            COD4_MESSAGE_MAX - 1
+        )]);
+    }
+    p.push(0);
+    match (joined, host) {
+        (Some(_), _) => Cod4RconOut::Server(p),
+        (None, Some(to)) => Cod4RconOut::Host(to, p),
+        (None, None) => lines(&[
+            "Can't determine rcon target.  You can fix this by either:",
+            "1) Joining the server as a player.",
+            "2) Setting the host server with 'rcon host <address>'.",
+        ]),
     }
 }
 
@@ -368,6 +453,77 @@ mod tests {
                 "logged in, {to}"
             );
         }
+    }
+
+    /// `localhost` resolves with no name server, and no name holds a NUL.
+    #[test]
+    fn cod4_lines_wait_for_the_hosts_name() {
+        let a = |l: &str| -> Vec<String> { l.split(' ').map(str::to_string).collect() };
+        let lines = |l: &[&str]| Cod4RconOut::Lines(l.iter().map(|s| s.to_string()).collect());
+        let answer = |r: &mut Cod4Rcon, own: &OwnRcon| {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                if let Some(answer) = r.poll(Some(own)) {
+                    break answer;
+                }
+                assert!(std::time::Instant::now() < end, "no answer");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        let own = OwnRcon::new(28961);
+        let home = |port| SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+        let mut r = Cod4Rcon::default();
+        assert_eq!(
+            r.command(&a("host localhost:28961"), None, Some(&own)),
+            lines(&["Looking up localhost:28961..."])
+        );
+        assert_eq!(r.command(&a("status"), None, Some(&own)), lines(&[]));
+        r.command(&a("login pw"), None, Some(&own));
+        assert_eq!(r.command(&a("map a"), None, Some(&own)), lines(&[]));
+        r.command(&a("login later"), None, Some(&own));
+        let joined = Some(SocketAddr::from(([10, 0, 0, 2], 28960)));
+        assert_eq!(
+            r.command(&a("status"), joined, Some(&own)),
+            Cod4RconOut::Server(b"rcon later status\0".to_vec()),
+            "a server joined does not wait"
+        );
+        let status = format!("rcon {} status\0", own.password).into_bytes();
+        assert_eq!(
+            answer(&mut r, &own).1,
+            [
+                Cod4RconOut::Host(home(28961), status),
+                Cod4RconOut::Host(home(28961), b"rcon pw map a\0".to_vec()),
+            ]
+        );
+        assert_eq!(
+            r.command(&a("status"), None, Some(&own)),
+            Cod4RconOut::Host(home(28961), b"rcon later status\0".to_vec())
+        );
+
+        // Another host's line gets no password of our own server's.
+        r.command(&a("logout"), None, Some(&own));
+        r.command(&a("host localhost:28962"), None, Some(&own));
+        r.command(&a("status"), None, Some(&own));
+        assert_eq!(
+            answer(&mut r, &own).1,
+            [lines(&[
+                "You need to log in with 'rcon login <password>' before using rcon."
+            ])]
+        );
+
+        // The host typed last stays, whichever answer comes later.
+        r.command(&a("login pw"), None, Some(&own));
+        r.command(&a("host localhost:28963"), None, Some(&own));
+        r.command(&a("host 10.0.0.1"), None, Some(&own));
+        assert_eq!(answer(&mut r, &own).0.to, Some(home(28963)));
+        assert_eq!(r.host, Some("10.0.0.1:28960".parse().unwrap()));
+
+        r.command(&a("host no\0where"), None, Some(&own));
+        r.command(&a("status"), None, Some(&own));
+        let (failed, sent) = answer(&mut r, &own);
+        assert_eq!((failed.to, sent.len()), (None, 0));
+        assert_eq!(failed.name, "no\0where");
+        assert_eq!(r.host, None);
     }
 
     /// A closed port would answer the first send with an error on Windows, so `sink` is open.
