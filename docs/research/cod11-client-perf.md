@@ -53,11 +53,10 @@ VERIFIED (`cod1_identity_ramp_frame_matches_the_gamma_pass_and_the_prepass`).
 - A two-stage lightmapped surface is one draw. On mp_carentan all but 6 of
   the 194 materials have no script stages and draw texture times lightmap
   in one fragment; of the 6 only `paper_fleur_wcoldpapr1_nodlight` is
-  CollapseMultitexture's lightmap-then-filter row (0x4fb530) and draws as
-  two in vcod. mp_harbor: 4 scripted, none collapse; mp_depot: none
+  CollapseMultitexture's lightmap-then-filter row (0x4fb530), which
+  `parse_shader` folds. mp_harbor: 4 scripted, none collapse; mp_depot: none
   scripted; mp_cassino: 7, none; mp_foy: 16, the same pair. VERIFIED (a
-  census over the maps' materials and the shader library). Collapsing that
-  pair would move the wallpaper by a rounding step for no measurable cost.
+  census over the maps' materials and the shader library).
 
 ### The gamma pass
 

@@ -49,7 +49,7 @@ struct StageParams {
     // in eye_off.w (0 distance, 1 angle), a CoD4 eye offset in eye_off.z
     falloff: array<vec4<f32>, 2>,
     // a CoD4 world fx draw (renderer::cod4_worldfx): x featherParms.x,
-    // yz distortionScale
+    // yz distortionScale; w 1: the lightmap is a third bundle
     fx: vec4<f32>,
     // the deforms' clock terms (deform.wgsl)
     deform_ext: array<vec4<f32>, 3>,
@@ -493,7 +493,10 @@ fn stage_shade(in: VsOut) -> vec4<f32> {
         // white (or the lightmap page) is bound when bundle 1 has no image
         c1 = sample_image(t_bundle1, in.uv1, stage.flags >> 2u);
     }
-    let col = stage_colour(c0, c1, in.color);
+    var col = stage_colour(c0, c1, in.color);
+    if (stage.fx.w != 0.0) {
+        col = vec4<f32>(col.rgb * lightmap_lit(in.lm_uv).rgb, col.a);
+    }
     if (!alphafunc_pass(col.a)) {
         discard;
     }

@@ -427,6 +427,125 @@ mod tests {
         assert!(r.level.look.is_none() && r.level.scene_lights.is_empty());
     }
 
+    /// A 2 by 2 image of one gray and one alpha.
+    fn rgba_tga(level: u8, alpha: u8) -> Vec<u8> {
+        let mut d = vec![0u8; 18];
+        (d[2], d[12], d[14], d[16], d[17]) = (2, 2, 2, 32, 8);
+        d.extend([level, level, level, alpha].repeat(4));
+        d
+    }
+
+    /// The gray the middle 8 by 8 pixels all share; a dither or a hole panics.
+    fn flat_middle(r: &mut Renderer, what: &str) -> i32 {
+        r.set_gamma(1.0, 0);
+        frame(r);
+        let (w, h, px) = r.read_offscreen().unwrap();
+        let mut seen: Vec<u8> = (0..64)
+            .map(|i| px[4 * ((h / 2 - 4 + i / 8) * w + w / 2 - 4 + i % 8) as usize])
+            .collect();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), 1, "{what}: {seen:?}");
+        i32::from(seen[0])
+    }
+
+    /// One lightmapped wall under a script.
+    #[test]
+    fn a_world_surface_draws_its_stages_blends() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let lit = "{\nmap $lightmap\nblendFunc filter\n}\n";
+        let base = "{\nmap wall.tga\nrgbGen exactVertex\n}\n";
+        let scripts = [
+            ("pair", format!("{base}{lit}")),
+            (
+                "window",
+                format!("{base}{lit}{{\nmap glow.tga\nblendFunc add\nrgbGen identity\n}}\n"),
+            ),
+            (
+                "flag",
+                format!(
+                    "{{\nmap wall.tga\nrgbGen exactVertex\nnextbundle\nmap half.tga\n}}\n{lit}"
+                ),
+            ),
+            ("tint", "{\nmap half.tga\nblendFunc filter\n}\n".to_string()),
+            (
+                "env",
+                format!(
+                    "{base}{{\nmap half.tga\nblendFunc GL_ONE_MINUS_SRC_ALPHA GL_SRC_ALPHA\nrgbGen identity\n}}\n"
+                ),
+            ),
+        ];
+        let text: String = scripts
+            .iter()
+            .map(|(n, b)| format!("{n}\n{{\n{b}}}\n"))
+            .collect();
+        fs.overlay("scripts/t.shader", text.into_bytes());
+        for (path, image) in [
+            ("wall.tga", rgba_tga(200, 255)),
+            ("glow.tga", rgba_tga(40, 255)),
+            ("half.tga", rgba_tga(128, 64)),
+        ] {
+            fs.overlay(path, image);
+        }
+        let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let clear = flat_middle(&mut r, "no map");
+        let mut world = vcod_common::vis::two_cell_world();
+        // windowed, the load doubles it to half of white
+        world.lightmaps = vec![vec![64; 3 * bsp::LIGHTMAP_SIZE * bsp::LIGHTMAP_SIZE]];
+        world.soups[2].lightmap = 0;
+        world.models = vec![bsp::Model {
+            mins: [-100.0; 3],
+            maxs: [100.0; 3],
+            first_soup: 0,
+            num_soups: 3,
+            first_brush: 0,
+            num_brushes: 0,
+            partitions: (0, 0),
+        }];
+        for (v, pos) in world.verts[3..6].iter_mut().zip([
+            [50.0, 200.0, -100.0],
+            [50.0, 0.0, 300.0],
+            [50.0, -200.0, -100.0],
+        ]) {
+            v.pos = pos;
+        }
+        for (name, want) in [
+            ("pair", 100),
+            ("window", 140),
+            ("flag", 50),
+            ("tint", clear / 2),
+            ("env", 146),
+        ] {
+            world.materials[0].name = name.into();
+            r.load_world(&world, &fs).unwrap();
+            let got = flat_middle(&mut r, name);
+            assert!((got - want).abs() <= 2, "{name}: {got}, not {want}");
+        }
+        for (name, want) in [("pair", 50), ("flag", 25)] {
+            world.materials[0].name = name.into();
+            r.load_world(&world, &fs).unwrap();
+            r.set_fog(
+                Some(vcod_common::net::protocol::FogParams {
+                    density: 1.0,
+                    near: 0.0,
+                    far: 100.0,
+                    start: 0.0,
+                    color: [0.0; 3],
+                    fade_ms: 0,
+                }),
+                0.0,
+            );
+            let got = flat_middle(&mut r, name);
+            assert!(
+                (got - want).abs() <= 2,
+                "{name} fogs once: {got}, not {want}"
+            );
+        }
+        assert!(errors.lock().unwrap().is_empty());
+    }
+
     #[test]
     fn a_view_weapon_outlives_the_map_but_not_the_search_path() {
         use vcod_common::model::{Bone, Lod, Model, Surface, Vertex};
