@@ -9,9 +9,10 @@ use std::time::Instant;
 use vcod_common::game::GameFlag;
 use vcod_common::net::cdkey;
 use vcod_common::net::master::is_host_name;
-use vcod_common::ui_menu::{self, FEEDER_MODS, FEEDER_SERVERS, FEEDER_SERVERSTATUS};
+use vcod_common::ui_menu;
 
 use super::browser::{AddFavorite, Source};
+use super::feeder::List;
 use super::lists::{ModRow, mods_beside};
 use super::paint::fill;
 use super::scan::Lookup;
@@ -315,11 +316,11 @@ impl Ui {
         match name.to_ascii_lowercase().as_str() {
             "refreshservers" => {
                 self.browser.refresh();
-                self.tops[FEEDER_SERVERS] = 0;
+                self.tops[List::Servers] = 0;
             }
             "refreshfilter" => {
                 self.browser.requery();
-                self.tops[FEEDER_SERVERS] = 0;
+                self.tops[List::Servers] = 0;
             }
             // CoD2's `mutePlayer` (`UI_RunMenuScript`, Mac 0x1548e8): the
             // selected row's client to `CL_MutePlayer`.
@@ -340,7 +341,7 @@ impl Ui {
                 self.status = self
                     .selected
                     .map(|addr| StatusQuery::start(addr, Instant::now()));
-                self.tops[FEEDER_SERVERSTATUS] = 0;
+                self.tops[List::Status] = 0;
             }
             "addfavorite" if self.browser.source != Source::Favorites => {
                 let rows = self.browser.rows();
@@ -383,7 +384,7 @@ impl Ui {
             "loadmods" => {
                 self.mods = self.mod_root.as_ref().map_or(Vec::new(), mods_beside);
                 self.mod_selected = None;
-                self.tops[FEEDER_MODS] = 0;
+                self.tops[List::Mods] = 0;
             }
             "runmod" => {
                 if let Some(row) = self.mod_selected.and_then(|i| self.mods.get(i)) {

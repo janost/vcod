@@ -8,15 +8,14 @@ use std::collections::BTreeSet;
 use vcod_common::fguard;
 use vcod_common::localize::Localized;
 use vcod_common::ui_menu::{
-    FEEDER_ALLMAPS, FEEDER_MODS, FEEDER_MUTELIST, FEEDER_PLAYER_LIST, FEEDER_PLAYER_PROFILES,
-    FEEDER_SERVERS, FEEDER_SERVERSTATUS, ITEM_ALIGN_CENTER, ITEM_ALIGN_RIGHT, ITEM_TYPE_BIND,
-    ITEM_TYPE_BUTTON, ITEM_TYPE_DECIMALFIELD, ITEM_TYPE_DVARENUM, ITEM_TYPE_EDITFIELD,
-    ITEM_TYPE_LISTBOX, ITEM_TYPE_MULTI, ITEM_TYPE_NUMERICFIELD, ITEM_TYPE_OWNERDRAW,
-    ITEM_TYPE_SLIDER, ITEM_TYPE_TEXT, ITEM_TYPE_YESNO, UiItem, UiMenu, WINDOW_STYLE_CVAR_SHADER,
-    WINDOW_STYLE_FILLED, WINDOW_STYLE_SHADER,
+    ITEM_ALIGN_CENTER, ITEM_ALIGN_RIGHT, ITEM_TYPE_BIND, ITEM_TYPE_BUTTON, ITEM_TYPE_DECIMALFIELD,
+    ITEM_TYPE_DVARENUM, ITEM_TYPE_EDITFIELD, ITEM_TYPE_LISTBOX, ITEM_TYPE_MULTI,
+    ITEM_TYPE_NUMERICFIELD, ITEM_TYPE_OWNERDRAW, ITEM_TYPE_SLIDER, ITEM_TYPE_TEXT, ITEM_TYPE_YESNO,
+    UiItem, UiMenu, WINDOW_STYLE_CVAR_SHADER, WINDOW_STYLE_FILLED, WINDOW_STYLE_SHADER,
 };
 
 use super::browser::{Source, Status};
+use super::feeder::List;
 use super::input::contains;
 use super::scan::{NOBODY_LOCAL, REFRESH_FAILED};
 use super::{
@@ -132,39 +131,12 @@ impl Ui {
                     None if item.kind == ITEM_TYPE_OWNERDRAW => color,
                     None => item.fore,
                 };
-                if let Some((len, first)) = self.list_scroll(item) {
+                if let Some(list) = List::of(item) {
                     let thumb = self
                         .thumb_drag
                         .filter(|&d| d == (m, i))
                         .and_then(|_| listbox::drag_thumb(item, self.cursor[1]));
-                    listbox::paint(&p, item, len, first, thumb, &mut out);
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_SERVERS) {
-                    self.server_list(&p, item, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_SERVERSTATUS) {
-                    self.status_list(&p, item, loc, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_MODS) {
-                    self.mod_rows(&p, item, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_ALLMAPS) {
-                    self.map_rows(&p, item, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_PLAYER_PROFILES) {
-                    self.profile_rows(&p, item, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_PLAYER_LIST) {
-                    self.player_rows(&p, item, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_MUTELIST) {
-                    self.mute_rows(&p, item, loc, &mut out);
+                    self.paint_list(&p, list, item, thumb, loc, &mut out);
                     continue;
                 }
                 if matches!(item.ownerdraw, UI_NETMAPPREVIEW | UI_NETMAPCINEMATIC) {

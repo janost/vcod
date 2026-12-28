@@ -16,14 +16,12 @@ use vcod_common::game_dir::Home;
 use anyhow::{Context, Result};
 use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::ui_menu::{FEEDER_ALLMAPS, UiItem, UiMenu, script_commands};
+use vcod_common::ui_menu::{UiItem, UiMenu, script_commands};
 
-use super::paint::{Painter, truncate_visible};
-use super::{Ui, UiEffect, listbox};
+use super::feeder::List;
+use super::{Ui, UiEffect};
 use crate::console::rcon::OwnRcon;
 use crate::console::shell::bare;
-use crate::hud::HudQuad;
-use winit::keyboard::KeyCode;
 
 /// One `mp/*.arena` entry (`UI_LoadArenas`, ui_mp_x86.dll 0x40007400).
 #[derive(Debug, Clone, PartialEq)]
@@ -333,7 +331,7 @@ impl Ui {
         self.set_cvar("ui_netGametype", &i.to_string(), out);
         self.set_cvar("ui_netGametypeName", &name, out);
         self.map_row = 0;
-        self.tops[FEEDER_ALLMAPS] = 0;
+        self.tops[List::Maps] = 0;
     }
 
     /// `uiScript loadArenas` (0x4000a980): the game type follows
@@ -349,7 +347,7 @@ impl Ui {
             Some(i) => self.select_gametype(i, out),
             None => {
                 self.map_row = 0;
-                self.tops[FEEDER_ALLMAPS] = 0;
+                self.tops[List::Maps] = 0;
             }
         }
     }
@@ -460,54 +458,6 @@ impl Ui {
             }
         }
         names
-    }
-
-    /// A click on `FEEDER_ALLMAPS`: selects the row under the cursor.
-    pub(super) fn map_click(&mut self, item: &UiItem) {
-        let row = listbox::row_at(item, self.cursor[1], self.tops[FEEDER_ALLMAPS]);
-        if row < self.active_maps().len() {
-            self.map_row = row;
-        }
-    }
-
-    /// A key while the cursor is over the map list (`Item_ListBox_HandleKey`,
-    /// 0x40011da0). False when it is not the list's.
-    pub(super) fn map_list_key(&mut self, code: KeyCode) -> bool {
-        let Some((m, i)) = self.hover else {
-            return false;
-        };
-        let item = &self.menus[m].items[i];
-        if item.feeder != Some(vcod_common::ui_menu::FEEDER_ALLMAPS) {
-            return false;
-        }
-        let len = self.active_maps().len();
-        match listbox::key(item, len, self.tops[FEEDER_ALLMAPS], self.map_row, code) {
-            Some((top, row)) => {
-                (self.tops[FEEDER_ALLMAPS], self.map_row) = (top, row);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// `Item_ListBox_Paint` for `FEEDER_ALLMAPS`: each allowed map's
-    /// `longname` (0x4000c6c0).
-    pub(super) fn map_rows(&self, p: &Painter, item: &UiItem, out: &mut Vec<HudQuad>) {
-        let col = item.columns.first().copied();
-        let maps = self.active_maps();
-        let selected = |i| i == self.map_row;
-        listbox::paint_rows(
-            p,
-            item,
-            maps.len(),
-            self.tops[FEEDER_ALLMAPS],
-            selected,
-            |i, row, out| {
-                let text = truncate_visible(&maps[i].long_name, col.map_or(0, |c| c.max_chars));
-                row.text(p, item, &text, col.map_or(0.0, |c| c.pos), out);
-            },
-            out,
-        );
     }
 }
 

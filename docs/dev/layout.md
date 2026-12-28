@@ -373,8 +373,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   Server, the server's script menus; `frontend/cod2.rs` CoD2's. `mod.rs`
   holds `Ui`, `UiEffect` and the constants; `load.rs` the menu files and
   building a `Ui`, `stack.rs` the open menus, `script.rs` the menu scripts
-  and `uiScript`, `input.rs` mouse, keys and focus, `lists.rs` the list
-  boxes and the browser's poll, `paint.rs` the `Painter` and drawing.
+  and `uiScript`, `input.rs` mouse, keys and focus, `feeder.rs` the
+  list boxes, `lists.rs` the browser's poll and columns, `paint.rs` the `Painter` and drawing.
   `scan.rs` is the socket, master query and LAN broadcast
   both server browsers (this one and CoD4's `play/cod4_menus/browser.rs`)
   run on, and `Lookup`, a host name's address off the window's thread; `item_rules.rs` the item rules `Ui` and CoD4's `ScriptMenus`

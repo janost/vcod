@@ -9,6 +9,7 @@
 pub mod browser;
 pub mod cod2;
 pub mod create;
+mod feeder;
 pub mod item_rules;
 mod listbox;
 mod options;
@@ -43,7 +44,6 @@ use vcod_common::ui_menu::ITEM_TYPE_BUTTON;
 use vcod_common::ui_menu::UiMenu;
 
 use crate::console::shell::{Effect, Origin, Shell, is_local};
-use crate::hud::HudQuad;
 use crate::hud::font::UiFonts;
 use browser::Browser;
 use status::StatusQuery;
@@ -251,9 +251,9 @@ pub struct Ui {
     over: HashSet<(usize, usize)>,
     pub browser: Browser,
     selected: Option<SocketAddrV4>,
-    /// Each scrolled list's first row drawn, by feeder.
-    tops: listbox::Tops,
-    last_click: Option<(Instant, SocketAddrV4)>,
+    tops: feeder::Tops,
+    /// The last click on a list's row, for the double click.
+    last_list_click: Option<(Instant, feeder::List, usize)>,
     /// `com_errorMessage`, which `error_popmenu` shows.
     error: String,
     /// `error` came through [`Ui::tell`], over a menu it goes back to.
@@ -276,7 +276,6 @@ pub struct Ui {
     /// `LoadMods`' list and the selected row.
     mods: Vec<lists::ModRow>,
     mod_selected: Option<usize>,
-    last_mod_click: Option<(Instant, usize)>,
     /// The game and the server [`Ui::offer_other_game`] asked about.
     other_game: Option<(GameFlag, String)>,
     /// The `.arena` maps on the search path.
@@ -291,10 +290,8 @@ pub struct Ui {
     muted: u64,
     player_row: usize,
     players_due: Option<Instant>,
-    /// CoD2's player profiles (`FEEDER_PLAYER_PROFILES`) and the last
-    /// click on their list.
+    /// CoD2's player profiles (`FEEDER_PLAYER_PROFILES`).
     profiles: profiles::Profiles,
-    last_profile_click: Option<Instant>,
     /// The `cvar` of the item whose script runs (`openForGameType` reads it).
     script_cvar: Option<String>,
     /// The list box whose scroll bar thumb the left button holds.

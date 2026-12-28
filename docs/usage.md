@@ -622,7 +622,7 @@ The same goes for a file marked read-only.
   switches to inserting (`|`), and Left, Right, Home, End, Del and
   Backspace work at the cursor. CoD2's fields append at the end.
 - Start New Server: click Game Type to cycle it (right-click goes back);
-  the map list and the Mods list scroll and select as a server list does.
+  every other list scrolls and selects as a server list does.
   Fill With Bots and Bot Skill are vcod's rows, in every game
   ([bots.md](bots.md#quick-start)).
 
