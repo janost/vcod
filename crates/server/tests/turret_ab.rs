@@ -481,6 +481,31 @@ impl Rig {
         self.frame([h, h])
     }
 
+    /// [`Rig::still`] with the trigger down.
+    fn fire(&self) -> UserCmd {
+        let h = self.still();
+        UserCmd {
+            buttons: h.buttons | BUTTON_ATTACK,
+            ..h
+        }
+    }
+
+    /// The gunner's view turned on `point` for four frames; a gun's pivot sits 21 over its
+    /// origin.
+    fn aim_at(&mut self, point: [f32; 3]) {
+        let gun = self.gun_origin();
+        let (dx, dy, dz) = (
+            point[0] - gun[0],
+            point[1] - gun[1],
+            point[2] - (gun[2] + 21.0),
+        );
+        let yaw = dy.atan2(dx).to_degrees();
+        let pitch = -dz.atan2(dx.hypot(dy)).to_degrees();
+        for _ in 0..4 {
+            self.look([pitch, yaw]);
+        }
+    }
+
     /// A reliable client command from the gunner, then two frames.
     fn command(&mut self, cmd: &str) -> Sample {
         self.gunner.send_reliable(cmd);
@@ -593,11 +618,7 @@ fn a_turret_rounds_impacts_name_the_gun() {
         return;
     };
     rig.tap(BUTTON_USE);
-    let h = rig.still();
-    let fire = UserCmd {
-        buttons: h.buttons | BUTTON_ATTACK,
-        ..h
-    };
+    let fire = rig.fire();
     let mut others = Vec::new();
     for _ in 0..6 {
         others.extend(rig.frame([fire, fire]).impact_others);
@@ -619,12 +640,8 @@ fn a_turret_round_is_heard() {
         return;
     };
     rig.tap(BUTTON_USE);
-    let h = rig.still();
     assert!(rig.sv.bot_noises().is_empty(), "noise before the trigger");
-    let fire = UserCmd {
-        buttons: h.buttons | BUTTON_ATTACK,
-        ..h
-    };
+    let fire = rig.fire();
     rig.frame([fire, fire]);
     let heard = rig.sv.bot_noises();
     assert_eq!(heard.len(), 1, "{heard:?}");
@@ -640,7 +657,6 @@ fn round_at_a_target_standing_up(gunner_second: bool, after: usize, aim_z: f32) 
     rig.target_wbuttons = WBUTTON_CROUCH;
     rig.hold(10);
     let p = &PROTOCOL_V1;
-    let gun = rig.gun_origin();
     let ps = |rig: &Rig| {
         rig.target
             .snapshots()
@@ -651,25 +667,12 @@ fn round_at_a_target_standing_up(gunner_second: bool, after: usize, aim_z: f32) 
     };
     let target = ps(&rig).origin(p);
     // At a standing head; the crouched bones end below it.
-    let (dx, dy, dz) = (
-        target[0] - gun[0],
-        target[1] - gun[1],
-        target[2] + aim_z - (gun[2] + 21.0),
-    );
-    let yaw = dy.atan2(dx).to_degrees();
-    let pitch = -dz.atan2(dx.hypot(dy)).to_degrees();
-    for _ in 0..4 {
-        rig.look([pitch, yaw]);
-    }
+    rig.aim_at([target[0], target[1], target[2] + aim_z]);
     let before = ps(&rig).health();
     assert_eq!(before, 100);
     rig.target_wbuttons = 0;
     rig.hold(after);
-    let h = rig.still();
-    let fire = UserCmd {
-        buttons: h.buttons | BUTTON_ATTACK,
-        ..h
-    };
+    let fire = rig.fire();
     let s = rig.frame_at(&[(CMD_MS, fire)]);
     assert_eq!(s.viewlocked, 2);
     Some(before - ps(&rig).health())
@@ -769,11 +772,7 @@ fn our_ease_rows(gunner_second: bool) -> Option<Vec<EaseRow>> {
         rig.look(view);
     }
     let fire = |rig: &mut Rig| {
-        let h = rig.still();
-        let f = UserCmd {
-            buttons: h.buttons | BUTTON_ATTACK,
-            ..h
-        };
+        let f = rig.fire();
         let s = rig.frame([f, f]);
         pose_hit(rig, s.t).map(|h| h[0])
     };
@@ -1063,22 +1062,8 @@ fn a_gunner_killed_by_a_turret_round_lets_go_that_frame() {
         "placed at {died_at:?}, stood at {stood:?}"
     );
 
-    let gun = rig.gun_origin();
-    let (dx, dy, dz) = (
-        died_at[0] - gun[0],
-        died_at[1] - gun[1],
-        died_at[2] + 40.0 - (gun[2] + 21.0),
-    );
-    let yaw = dy.atan2(dx).to_degrees();
-    let pitch = -dz.atan2(dx.hypot(dy)).to_degrees();
-    for _ in 0..4 {
-        rig.look([pitch, yaw]);
-    }
-    let h = rig.still();
-    let fire = UserCmd {
-        buttons: h.buttons | BUTTON_ATTACK,
-        ..h
-    };
+    rig.aim_at([died_at[0], died_at[1], died_at[2] + 40.0]);
+    let fire = rig.fire();
     let other_seq = |rig: &Rig| {
         rig.gunner
             .snapshots()
@@ -2746,11 +2731,7 @@ fn a_gunner_never_meets_his_own_round() {
             for _ in 0..4 {
                 rig.look([pitch, yaw + turn]);
             }
-            let h = rig.still();
-            let fire = UserCmd {
-                buttons: h.buttons | BUTTON_ATTACK,
-                ..h
-            };
+            let fire = rig.fire();
             assert_eq!(rig.frame([fire, fire]).viewlocked, 2, "{info}: fired");
             rig.hold(1);
             let health = rig.gunner.snapshots().newest().unwrap().ps.health();
