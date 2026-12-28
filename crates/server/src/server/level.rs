@@ -361,6 +361,7 @@ impl Server {
         if !restart {
             self.game.paks = self.level_paks(&fs_paks, &rt, pure);
         }
+        rt.load_script_models();
         let mut configstrings = rt.configstrings().to_vec();
         rt.cvars()
             .write_mirror(&mut configstrings)

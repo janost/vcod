@@ -641,6 +641,7 @@ impl Cod2Server {
             .map(|e| (e.number, e))
             .collect();
         self.game.iwds = pure_lists(&fs, self.core.checksum_feed);
+        level.rt.load_script_models();
         drop(p);
         self.copy_script_configstrings();
         self.write_engine_configstrings();
