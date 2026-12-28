@@ -16,7 +16,8 @@ use vcod_cod4::net::browser::{
     Status, info_protocol, parse_servers_response,
 };
 use vcod_common::files;
-use vcod_common::net::master::{GETINFO, GETSTATUS, LAN_PORTS, is_host_name, parse_address};
+use vcod_common::net::master::{GETINFO, GETSTATUS, LAN_PORTS, is_host_name, parse_ip};
+use vcod_common::net::server_cache::{self, Entry, Layout};
 
 use super::controls::list_rows;
 use crate::frontend::scan::{
@@ -99,6 +100,8 @@ pub struct Browser {
     cache: Option<PathBuf>,
     /// The file found in the cache's place that cannot be used.
     bad_cache: Option<PathBuf>,
+    /// The file's favourites with no IPv4 address, written back as found.
+    foreign: Vec<Entry>,
     /// The player knows that favourites are not saved, once a run.
     save_told: bool,
     /// What to tell the player ([`Browser::take_failure`]).
@@ -136,6 +139,7 @@ impl Default for Browser {
                 .collect(),
             cache: None,
             bad_cache: None,
+            foreign: Vec::new(),
             save_told: false,
             failure: None,
             master_due: None,
@@ -165,6 +169,11 @@ impl Browser {
                 return b;
             }
         };
+        if let Some(bytes) = &file {
+            let favorites = server_cache::read_favorites(Layout::Cod4, bytes);
+            b.foreign = favorites.unwrap_or_default();
+            b.foreign.retain(|e| e.addr().is_none());
+        }
         if let Some(c) = file.as_deref().and_then(ServerCache::read) {
             let take = |v: Vec<Record>| {
                 v.into_iter()
@@ -392,7 +401,7 @@ impl Browser {
         if favs.iter().any(|s| s.rec.addr == addr) {
             return AddFavorite::InList;
         }
-        if favs.len() >= MAX_FAVORITES - 1 {
+        if favs.len() + self.foreign.len() >= MAX_FAVORITES - 1 {
             return AddFavorite::Full;
         }
         let mut s = Server::new(addr);
@@ -422,14 +431,16 @@ impl Browser {
         let Some(path) = self.cache.as_ref().or(self.bad_cache.as_ref()) else {
             return Ok(());
         };
+        let refused = || format!("{} is no CoD4 server list", path.display());
         if self.cache.is_none() {
-            return Err(format!("{} is no CoD4 server list", path.display()));
+            return Err(refused());
         }
-        let mut file = read_cache(path)
-            .map_err(|e| format!("cannot read {}: {e}", path.display()))?
-            .unwrap_or_else(|| vec![0; vcod_cod4::net::browser::CACHE_LEN]);
-        let favorites: Vec<Record> = self.lists[2].iter().map(|s| s.rec.clone()).collect();
-        ServerCache::write_favorites(&favorites, &mut file);
+        let old =
+            files::read_if_any(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let mut favorites: Vec<Entry> = self.lists[2].iter().map(|s| s.rec.entry()).collect();
+        favorites.extend(self.foreign.iter().cloned());
+        let file = server_cache::write_favorites(Layout::Cod4, old.as_deref(), &favorites)
+            .ok_or_else(refused)?;
         files::write_whole(path, &file).map_err(|e| format!("cannot write {}: {e}", path.display()))
     }
 }
@@ -592,7 +603,7 @@ struct Shown {
 }
 
 /// No row of a list box is picked.
-const NO_ROW: usize = usize::MAX;
+pub(super) const NO_ROW: usize = usize::MAX;
 
 /// A sort column's key: a number or a text, one kind per column.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -1124,7 +1135,7 @@ impl ScriptMenus {
                         self.set_dvar("ui_favorite_message", &lookup.line());
                         self.browser.lookup = Some(lookup);
                     } else {
-                        self.create_favorite(parse_address(&text));
+                        self.create_favorite(parse_ip(&text));
                     }
                     self.refresh(src, true);
                 }
@@ -1272,6 +1283,7 @@ mod tests {
     use crate::hud::cod2elem::ScreenPlacement;
     use crate::hud::font;
     use crate::play::cod4_menus::{Join, MenuKey};
+    use winit::keyboard::KeyCode;
 
     const SIZE: (f32, f32) = (640.0, 480.0);
 
@@ -1395,10 +1407,10 @@ mod tests {
         click(&mut m, &a, &gs, "Password");
         assert_eq!(open_name(&m), "password_popmenu");
         assert!(m.editing());
-        m.type_text("secrex");
-        m.key(MenuKey::Char(127), &gs, &mut out);
-        m.type_text("t");
-        m.key(MenuKey::Enter, &gs, &mut out);
+        m.edit_key(KeyCode::KeyA, Some("secrex"), &gs, &mut out);
+        m.edit_key(KeyCode::Backspace, None, &gs, &mut out);
+        m.edit_key(KeyCode::KeyA, Some("t"), &gs, &mut out);
+        m.edit_key(KeyCode::Enter, None, &gs, &mut out);
         assert_eq!(open_name(&m), JOIN_MENU);
         assert_eq!(m.dvar("password").as_deref(), Some("secret"));
 
@@ -1603,7 +1615,7 @@ mod tests {
 
     /// Also when the file only broke since.
     #[test]
-    fn favourites_spare_a_cache_that_does_not_read() {
+    fn favourites_spare_what_does_not_read() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(vcod_cod4::net::browser::CACHE_FILE);
         let add =
@@ -1625,6 +1637,24 @@ mod tests {
         std::fs::write(&path, b"back").unwrap();
         assert!(add(&mut unread, "10.0.0.4:28960"));
         assert_eq!(std::fs::read(&path).unwrap(), b"back");
+
+        let mut loopback = vec![0xab; Layout::Cod4.entry()];
+        loopback[..4].copy_from_slice(&2i32.to_le_bytes());
+        let loopback = Entry::from_bytes(Layout::Cod4, loopback);
+        let file =
+            server_cache::write_favorites(Layout::Cod4, None, std::slice::from_ref(&loopback));
+        std::fs::write(&path, file.unwrap()).unwrap();
+        assert!(add(
+            &mut Browser::with_cache(path.clone()),
+            "10.0.0.5:28960"
+        ));
+        let saved = std::fs::read(&path).unwrap();
+        let saved = server_cache::read_favorites(Layout::Cod4, &saved).unwrap();
+        assert_eq!(saved.len(), 2);
+        assert!(
+            saved.contains(&loopback),
+            "a favourite with no IPv4 address"
+        );
     }
 
     /// The fake master is asked `getservers 6 full empty`.
@@ -1651,9 +1681,9 @@ mod tests {
         click(&mut m, &a, &gs, "New Favorite");
         assert_eq!(open_name(&m), "createfavorite_popmenu");
         assert!(m.editing());
-        m.type_text(&addr.to_string());
         let mut out = Vec::new();
-        m.key(MenuKey::Enter, &gs, &mut out);
+        m.edit_key(KeyCode::KeyA, Some(&addr.to_string()), &gs, &mut out);
+        m.edit_key(KeyCode::Enter, None, &gs, &mut out);
         assert_eq!(open_name(&m), "fav_message_popmenu");
         assert_eq!(
             m.dvar("ui_favorite_message").as_deref(),

@@ -24,10 +24,11 @@ use super::{
 use crate::console::shell::Shell;
 use crate::hud::font::UiFonts;
 
-/// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0): a missing list falls back to
-/// [`MENU_LIST`] with retail's warning, and each file is tried under `cl_language`'s
-/// directory first. Returns what the files' `assetGlobalDef`s set, the last one winning.
-fn load_menus(fs: &dyn AssetSource, list: &str, language: &str, menus: &mut Vec<UiMenu>) -> Assets {
+/// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0) off [`Pk3Fs::trusted`]: a missing list falls back to
+/// [`MENU_LIST`] with retail's warning, and each file is tried under `cl_language`'s directory
+/// first. Returns what the files' `assetGlobalDef`s set, the last one winning.
+fn load_menus(fs: &Pk3Fs, list: &str, language: &str, menus: &mut Vec<UiMenu>) -> Assets {
+    let fs = &fs.trusted();
     let read = |p: &str| fs.read(p).map(|b| vcod_common::text::latin1(&b));
     let text = read(list).or_else(|| {
         crate::console::log::print(&format!("^3menu file not found: {list}, using default"));
@@ -174,8 +175,8 @@ impl Ui {
             over: HashSet::new(),
             browser,
             selected: None,
-            tops: super::listbox::Tops::default(),
-            last_click: None,
+            tops: super::feeder::Tops::default(),
+            last_list_click: None,
             error: String::new(),
             told: false,
             options: options::State::default(),
@@ -187,7 +188,6 @@ impl Ui {
             mod_root: None,
             mods: Vec::new(),
             mod_selected: None,
-            last_mod_click: None,
             other_game: None,
             arenas,
             map_row: 0,
@@ -197,7 +197,6 @@ impl Ui {
             player_row: 0,
             players_due: None,
             profiles: Default::default(),
-            last_profile_click: None,
             script_cvar: None,
             thumb_drag: None,
             arrow_hold: None,

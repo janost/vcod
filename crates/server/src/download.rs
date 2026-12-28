@@ -54,6 +54,8 @@ impl DownloadWire for Cod1Download {
 /// Why a download is refused, the localized key the client shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
+    /// `EXE_CANTAUTODLGAMEPAK`.
+    Stock,
     /// `EXE_AUTODL_SERVERDISABLED` (`_PURE` on a pure server).
     Disabled { pure: bool },
     /// `EXE_AUTODL_FILENOTONSERVER`.
@@ -63,6 +65,7 @@ pub enum Refusal {
 impl Refusal {
     fn key(self) -> &'static str {
         match self {
+            Refusal::Stock => "EXE_CANTAUTODLGAMEPAK",
             Refusal::Disabled { pure: false } => "EXE_AUTODL_SERVERDISABLED",
             Refusal::Disabled { pure: true } => "EXE_AUTODL_SERVERDISABLED_PURE",
             Refusal::NotFound => "EXE_AUTODL_FILENOTONSERVER",

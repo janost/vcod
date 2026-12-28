@@ -580,7 +580,6 @@ impl Session {
         own: Option<&console::rcon::OwnRcon>,
         args: &[String],
     ) -> Option<Vec<String>> {
-        use console::rcon::Cod4RconOut;
         // `cls.state` at or past `CA_CONNECTED` (CoD2MP_s.exe 0x4b4398,
         // iw3mp.exe 0x471cb7); a demo or a capture joins nothing.
         let joined = match self {
@@ -589,8 +588,18 @@ impl Session {
             Session::Cod4(c) => c.session.server(),
             Session::Cod4Menu(_) => None,
         };
-        match rcon.command(args, joined, own) {
-            Cod4RconOut::Lines(lines) => return Some(lines),
+        Some(self.rcon_out(rcon.command(args, joined, own), sock))
+    }
+
+    /// Sends what an `rcon` line came to; the console lines it prints.
+    pub(crate) fn rcon_out(
+        &mut self,
+        out: console::rcon::Cod4RconOut,
+        sock: &mut console::rcon::RconSocket,
+    ) -> Vec<String> {
+        use console::rcon::Cod4RconOut;
+        match out {
+            Cod4RconOut::Lines(lines) => return lines,
             Cod4RconOut::Server(text) => match self {
                 Session::Cod2(c) => {
                     if let Some(s) = c.session.as_deref_mut() {
@@ -606,7 +615,7 @@ impl Session {
                 sock.send(to, &p);
             }
         }
-        Some(Vec::new())
+        Vec::new()
     }
 
     /// A CoD2 session's OOB `print`s (rcon's answers) since the last call;

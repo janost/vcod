@@ -246,13 +246,12 @@ impl Server {
     /// `SV_Frame`'s last step (0x808d258). 1.5 and UO also push an
     /// `SVC_Status` to the master each 600 s (coduo-diff.md 25).
     pub(super) fn master_heartbeat(&mut self) {
-        let mut resolve = self.core.resolver;
         let now = self.svs_time_ms();
         let beats = self.core.masters.heartbeat(
             self.game.dedicated,
             now,
             crate::master::HEARTBEAT_GAME,
-            &mut resolve,
+            self.core.resolver,
         );
         self.core.outbox.extend(beats);
         if self.v15() {
@@ -1436,6 +1435,8 @@ mod tests {
         assert!(beats(&mut sv).is_empty(), "dedicated 1 stays quiet");
         sv.set_cvar("dedicated", "2");
         sv.tick(t);
+        sv.core.masters.settle();
+        sv.tick(t);
         assert_eq!(beats(&mut sv), ["heartbeat COD-1\n"]);
         sv.tick(t);
         assert!(beats(&mut sv).is_empty());
@@ -1475,7 +1476,7 @@ mod tests {
         let t = Instant::now();
         let mut sv = Server::new(cfg(), t);
         sv.set_protocol(&PROTOCOL_V22);
-        sv.set_master_resolver(local_master);
+        sv.set_cvar("sv_master1", "127.0.0.1");
         sv.set_cvar("dedicated", "2");
         let master = addr(vcod_common::net::master::UO_MASTER.port);
         assert!(
@@ -1497,7 +1498,7 @@ mod tests {
         );
 
         let mut v1 = Server::new(cfg(), t);
-        v1.set_master_resolver(local_master);
+        v1.set_cvar("sv_master1", "127.0.0.1");
         v1.set_cvar("dedicated", "2");
         let master = addr(crate::master::DEFAULT_MASTER.port);
         assert!(

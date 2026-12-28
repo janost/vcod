@@ -227,6 +227,7 @@ newest 256 KB. Read it before you send it: chat and player names are in it.
 | `This server runs United Offensive, which is not installed here` | The folder vcod runs from has no `uo/pakuo*.pk3`. Point `--game-dir` at one that has. |
 | `United Offensive is not installed in <dir>` | `--game uo`, or a program name with `uo` in it, on a folder without `uo/pakuo*.pk3`. |
 | `This is a CoD 1.1 server: run vcod with --game cod1` (or 1.5) | UO cannot join it. Start vcod with that flag, or answer Yes when the menu asks to start Call of Duty. |
+| The main menu or your keys changed after you played on a server | An old download: [Paks that servers sent](usage.md#paks-that-servers-sent). |
 | A third-party pak breaks a map or the menus (CoD1, UO) | `--vanilla` on either binary loads only the patch's stock paks. |
 | `<address> does not answer` | The server is down, the address is wrong, or a firewall blocks the server's UDP port (28960 by default). |
 | `Server is full.` | Try later, or pick another server. The host raises the limit with `--max-clients`. |

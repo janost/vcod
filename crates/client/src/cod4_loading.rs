@@ -285,7 +285,7 @@ impl Loader {
     ) -> Loader {
         let typed = server.clone();
         Self::start_job(Status::named(server), move |p, flag, held| {
-            let at = vcod_common::net::master::resolve(&typed)?;
+            let at = vcod_common::net::master::resolve_blocking(&typed)?;
             join(args(SocketAddr::V4(at)), p, flag, held)
         })
     }

@@ -105,6 +105,8 @@ impl App {
         );
         self.shell.force("fs_game", game.as_deref().unwrap_or(""));
         self.reopen_search_path(game, lists)?;
+        // For the server's list menus; its script menus load again after it.
+        self.restart_ui().map_err(anyhow::Error::msg)?;
         if let Some(c) = self.session.cod2_mut() {
             c.search_path_reopened();
         }

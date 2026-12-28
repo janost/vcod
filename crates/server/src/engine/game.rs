@@ -117,7 +117,7 @@ impl<G: GameModule> Engine<G> {
 
     /// Replaces the master-name resolver, so a test can heartbeat without
     /// touching DNS.
-    pub fn set_master_resolver(&mut self, resolve: fn(&str) -> Option<SocketAddr>) {
+    pub fn set_master_resolver(&mut self, resolve: crate::master::Resolver) {
         self.core.resolver = resolve;
     }
 

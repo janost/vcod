@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use vcod_common::files;
 use vcod_common::net::master::{
-    GETINFO, LAN_PORTS, Master, ServerInfo, parse_address, parse_servers_response,
+    GETINFO, LAN_PORTS, Master, ServerInfo, parse_ip, parse_servers_response,
 };
 use vcod_common::net::server_cache::{self, Entry, Layout};
 use vcod_common::net::wire::Transport;
@@ -336,8 +336,11 @@ impl Browser {
     /// list first, then 1.1's overflow.
     fn add_master_servers(&mut self, addrs: impl IntoIterator<Item = SocketAddrV4>) {
         let (cap, spill) = max_internet(self.master_query.map_or(1, |q| q.protocol));
+        let mut listed: HashSet<SocketAddrV4> = (self.list().iter().map(|s| s.addr))
+            .chain(self.overflow.iter().copied())
+            .collect();
         for addr in addrs {
-            if self.list().iter().any(|s| s.addr == addr) || self.overflow.contains(&addr) {
+            if !listed.insert(addr) {
                 continue;
             }
             if self.list().len() < cap {
@@ -701,7 +704,7 @@ impl Browser {
         if favs.len() + self.foreign.len() >= max {
             return AddFavorite::Full;
         }
-        let Some(addr) = parse_address(address) else {
+        let Some(addr) = parse_ip(address) else {
             return AddFavorite::BadAddress;
         };
         if favs.iter().any(|s| s.addr == addr) {

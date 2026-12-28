@@ -83,6 +83,27 @@ server reads the client's pipe as stdin). `rcon` works on it with no password
 typed: the client gives it a random one, and sends that one to no other
 server. vcod has no listen server.
 
+### Paks that servers sent
+
+What you download from a CoD1, United Offensive or CoD2 server stays in
+`main/` or the server's mod folder. Its maps, models and sounds count
+everywhere: in demos, in Start New Server and on other servers. Its menus and
+its configs (`default_mp.cfg` and what `exec` runs) count only while you are on
+a server that uses the pak, your own included. In retail one such pak can
+replace the main menu for good.
+
+`main/vcod_downloads.txt` names these paks, a line for each:
+`<folder>/<file> <checksum> <server> <date>`. The console says at the start how
+many there are.
+
+- To take a pak's menus and configs everywhere, delete its line and start vcod
+  again. Do that too for a pak you copy in yourself that is the same file under
+  the same name. Another name or another version is yours at once.
+- A mod that a server sent runs from the Mods menu with the game's own menus,
+  until you delete its lines.
+- A pak downloaded before vcod kept this list counts as yours. If the main menu
+  is not the game's, look for it in `main/`; such paks are often called `zzz_*`.
+
 ## CD keys
 
 Many public servers check CD keys. Until the game's authorize server has
@@ -223,10 +244,10 @@ Common ones:
 | `sv_mapRotation` | The map cycle `map_rotate` walks: `gametype <g>` and `map <m>` words, plus UO's three (below). |
 | `fs_game` | Run a mod: its folder in the game dir goes over `main/` and clients are told to load it. CoD4: `mods/<name>` (below). A folder that is not there ends the start with the mods beside it; upper and lower case do not matter. |
 | `dedicated` | 1 by default (retail's is 2), so dev runs stay off the master list; the server says so at startup. 2 sends heartbeats (below). |
-| `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. |
+| `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. No way to host another patch than the install's ([below](#cod-11-and-15)). |
 | `g_log`, `g_logSync` | `games_mp.log` (below): empty `g_log` turns it off, `g_logSync 1` flushes every line. A `g_log` holding `..` or a colon, or starting at the root, logs nothing. |
 | `fs_homepath` | Where `games_mp.log` and `ban.txt` go. Default the home folder, else the `--game-dir`. CoD2 serves downloads from here first, then the game dir. Like `fs_game` and `fs_basepath`, set at start only, by `--set` or a config file: rcon and scripts cannot move it. |
-| `sv_allowDownload` | On by default: serve the server's non-stock paks to a client that lacks them. CoD2 serves any `.iwd` a client names under `fs_homepath` or the game dir, nothing else and nothing outside them. `sv_wwwDownload 1` with `sv_wwwBaseURL` redirects instead. |
+| `sv_allowDownload` | On by default: serve the server's non-stock files to a client that lacks them. CoD1 and UO serve the paks they loaded, CoD2 any `.iwd` under `fs_homepath` or the game dir, CoD4 any `.iwd` and the fastfiles in `usermaps/` and the mod's folder. The game's own files are refused, with or without a redirect. `sv_wwwDownload 1` with `sv_wwwBaseURL` redirects instead. |
 | `sv_pure` | 1 by default, as on retail: clients must pass the pure `cp` check. 0 turns it off. |
 | `vc_maxClientsPerIP` | vcod's own, all games: the most slots one public address may hold, connected or connecting. Slots its clients left in the last 2 s count too, against twice the number (or half the server where that is less). Default 4; 0 turns it off. Loopback, private (10/8, 172.16/12, 192.168/16) and link-local addresses are never capped. |
 
@@ -254,6 +275,9 @@ Every game sends a flatline on `quit`, `killserver`, Ctrl-C or, on
 Windows, the console window's X, and when the server ends on an error.
 CoD1 1.5, UO and CoD2 also send each master a status every ten minutes,
 as retail does.
+
+A master whose name does not resolve is logged and looked up again at the
+next heartbeat.
 
 `sv_master1` replaces the default master and `sv_master2`..`5` add
 more, in every game; each gets the game's master port.
@@ -295,9 +319,10 @@ command: every command in the rcon table below, with no password. The
 output goes to the log on stderr; the line is not echoed back. At EOF the
 server stops reading for good and keeps running, so `</dev/null` and a
 service manager are fine. Started in the background from a shell, it does
-not stop on its read. A hangup (SIGHUP) runs `quit`, under `nohup` too; start
-the server with `setsid` to keep it out of the terminal's reach. After `killserver` the server answers nothing until
-a `map` typed here loads a level. `--no-console` leaves stdin alone.
+not stop on its read. A hangup (SIGHUP) runs `quit`; a server started with
+`nohup` ignores it and stays up when its terminal closes. After `killserver`
+the server answers nothing until a `map` typed here loads a level.
+`--no-console` leaves stdin alone.
 
 CoD1 (1.1, 1.5, UO) on a terminal runs retail's line editor: up and down
 walk the last 32 lines, tab completes the first word against the commands
@@ -386,9 +411,9 @@ the server quit, the master gets its flatline, and the process ends.
 
 | Exit code | When |
 |---|---|
-| 0 | `quit`, Ctrl-C, SIGTERM, SIGHUP or the console window's X |
+| 0 | `quit`, Ctrl-C, SIGTERM, SIGHUP (not under `nohup`) or the console window's X |
 | 1 | A failed start, or no map left to load |
-| 130 | Ctrl-C, SIGTERM or SIGHUP before the first map is up, or a second one during the shutdown |
+| 130 | Ctrl-C, SIGTERM or SIGHUP (not under `nohup`) before the first map is up, or a second one during the shutdown |
 
 ### As a service
 
@@ -686,11 +711,11 @@ The same goes for a file marked read-only.
 
 - Mouse to pick, double-click or Enter to join. With the cursor over a
   list, the arrows, Home, End and Page Up / Down move the selection; the
-  wheel or the scroll bar scrolls it. The wheel is vcod's: the games'
-  wheel scrolls no list.
+  wheel or the scroll bar scrolls it. The wheel is vcod's: CoD1's and
+  CoD2's wheel scrolls no list, CoD4's moves the selection.
 - Tab and the arrows no list takes move the menu's focus while the key
-  is down. Held keys do not repeat, except typing and Backspace in a text
-  field. Enter and the middle button act on the item under the cursor.
+  is down. Held keys do not repeat, except in CoD4 and except typing and
+  Backspace in a text field. Enter and the middle button act on the item under the cursor.
 - Esc goes back.
 - Click Source to cycle Local, Internet and Favorites, and Game Type to
   cycle All and the installed game types; right-click steps either back.
@@ -700,12 +725,12 @@ The same goes for a file marked read-only.
 - A bind: click or Enter, then press the new key (Esc cancels, Backspace
   clears); a third key replaces both old ones.
 - A text field: click to type; Enter or Esc finishes, Tab and the up and
-  down arrows move to the next field. In CoD1 and United Offensive, as in
-  retail, the edit starts at the front in overstrike (`_` cursor): Insert
+  down arrows move to the next field. As in retail, the edit starts in
+  overstrike (`_` cursor), at the front, in CoD4 at the end: Insert
   switches to inserting (`|`), and Left, Right, Home, End, Del and
-  Backspace work at the cursor. CoD2's fields append at the end.
+  Backspace work at the cursor.
 - Start New Server: click Game Type to cycle it (right-click goes back);
-  the map list and the Mods list scroll and select as a server list does.
+  every other list scrolls and selects as a server list does.
   Fill With Bots and Bot Skill are vcod's rows, in every game
   ([bots.md](bots.md#quick-start)).
 
@@ -718,7 +743,15 @@ The same goes for a file marked read-only.
 - A 1.5 install works as the client's asset source for 1.1 servers, but
   its `pak0` differs from 1.1's, so a pure 1.1 server drops it.
 - The server speaks its install's protocol only: 1.1, or 1.5 when
-  `main/pak0.pk3` is 1.5's. `--set protocol=` overrides it.
+  `main/pak0.pk3` is 1.5's. To host the other patch, point `--game-dir` at an
+  install of it.
+- `protocol` (`--set` or in a config file) changes only what the server speaks.
+  The maps, scripts and paks stay the install's, so a mismatch goes wrong:
+  - `protocol 1` on a 1.5 install does not start. 1.5's scripts call functions
+    that 1.1 does not have (`unknown (builtin) method 'allowspectateteam'`).
+  - `protocol 6` on a 1.1 install starts, but every 1.5 client is dropped as
+    unpure, because its paks are not the server's. With `sv_pure 0` they get in
+    and play by 1.1's scripts, without 1.5's killcam, game types and maps.
 - Bots, rcon and the cvars above all apply.
 
 ### United Offensive

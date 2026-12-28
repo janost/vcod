@@ -529,6 +529,46 @@ fn refuses_leafs_that_share_one_collision_tree() {
     assert!(e.contains("collision aabbs overlap"), "{e}");
 }
 
+/// `CMod_LoadSubmodelBrushNodes` (doc, 8): an inline model's own trees clip.
+#[test]
+fn a_submodels_own_terrain_stops_a_trace() {
+    let none = -1i32 as u32;
+    // A right triangle of side 64 at height `z`, its corners off the vectors.
+    let tri = |z: f32| {
+        let s = f(1.0 / 64.0);
+        let up = [0, 0, f(1.0), f(z)];
+        le(&[up, [s, 0, 0, 0], [0, s, 0, 0]].concat())
+            .into_iter()
+            .chain(le(&[none; 6]))
+    };
+    let leaf = |partition: u32| [f(0.0), 0, 0, 0, 0, 0, 0, partition];
+    // Tree 0 is the world's over partition 0; 1 is the submodel's, both its leafs over partition 1.
+    let trees = [leaf(0), [0, 0, 0, 0, 0, 0, 2 << 16, 2], leaf(1), leaf(1)].concat();
+    let m = Map::minimal();
+    let world = m.lumps[lump::MODELS].clone();
+    let sub = le(&[0, 0, 0, f(64.0), f(64.0), f(100.0), 0, 0, 1, 1, 0, 0]);
+    let mut leafs = m.lumps[lump::LEAFS].clone();
+    let world_leaf = leafs.len() / 2;
+    leafs[world_leaf + 12..][..4].copy_from_slice(&1u32.to_le_bytes());
+    let b = m
+        .with(lump::MODELS, [world, sub].concat())
+        .with(lump::LEAFS, leafs)
+        .with(lump::COLL_TRIS, tri(50.0).chain(tri(100.0)).collect())
+        .with(lump::COLL_PARTITIONS, le(&[1 << 16, 0, 0, 1 << 16, 1, 0]))
+        .with(lump::COLL_AABB_TREES, le(&trees))
+        .parse()
+        .unwrap();
+    let w = crate::world::game_world(&b);
+    assert_eq!(w.terrain.len(), 1, "the submodel's partition, once");
+    let cw = crate::map::collision_world(&b, &w, &Default::default()).unwrap();
+    cw.set_model_linked(1, true);
+    let (from, to) = (Vec3::new(10.0, 10.0, 200.0), Vec3::new(10.0, 10.0, 60.0));
+    let z = |t: vcod_common::collision::Trace| t.endpos.z;
+    assert!((z(cw.point_trace(from, to, 1, false)) - 100.0).abs() < 0.2);
+    cw.set_model_linked(1, false);
+    assert_eq!(z(cw.point_trace(from, to, 1, false)), 60.0);
+}
+
 #[test]
 fn refuses_a_leaf_area_no_map_has() {
     let with_area = |area: i32| {
