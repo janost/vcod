@@ -814,7 +814,10 @@ mod tests {
         ui.mouse_move(x + 10.0, y + 30.0, 640.0, 480.0, &shell);
         assert!(ui.key(KeyCode::End, &shell).0);
         assert_eq!(ui.map_row, len - 1);
-        assert_eq!(ui.tops[FEEDER_ALLMAPS], len - listbox::view_max(&item));
+        assert_eq!(
+            ui.tops[FEEDER_ALLMAPS],
+            len - listbox::ListGeom::from(&item).page
+        );
         assert!(ui.key(KeyCode::ArrowUp, &shell).0);
         assert_eq!(ui.map_row, len - 2);
     }

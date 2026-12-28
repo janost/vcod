@@ -256,7 +256,7 @@ mod tests {
             .position(|i| i.feeder == Some(FEEDER_SERVERS))
             .unwrap();
         let item = ui.menus[top].items[list].clone();
-        let page = listbox::view_max(&item);
+        let page = listbox::ListGeom::from(&item).page;
         let row = |ui: &Ui| {
             let rows = ui.browser.rows();
             rows.iter().position(|s| Some(s.addr) == ui.selected)
@@ -315,7 +315,7 @@ mod tests {
         assert!(
             max >= 3,
             "the stock list holds {} rows",
-            listbox::view_max(&item)
+            listbox::ListGeom::from(&item).page
         );
         let [x, y, w, h] = item.rect;
         // The down arrow steps on the press, again 500 ms on, and stops at
@@ -339,7 +339,10 @@ mod tests {
         assert_eq!(ui.mod_selected, Some(2));
         assert!(ui.key(KeyCode::End, &shell).0);
         assert_eq!(ui.mod_selected, Some(15));
-        assert_eq!(ui.tops[FEEDER_MODS], 16 - listbox::view_max(&item));
+        assert_eq!(
+            ui.tops[FEEDER_MODS],
+            16 - listbox::ListGeom::from(&item).page
+        );
     }
 
     #[test]

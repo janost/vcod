@@ -12,6 +12,7 @@ use vcod_common::ui_menu::{
 use winit::keyboard::KeyCode;
 
 use super::browser::Cell;
+use super::listbox::ListKey;
 use super::lists::{ModRow, visible_rows};
 use super::paint::{Painter, truncate_visible};
 use super::script::Trigger;
@@ -272,31 +273,18 @@ impl Ui {
             return false;
         };
         let item = &self.menus[m].items[i];
-        let Some(list) = List::of(item) else {
+        let (Some(list), Some(key)) = (List::of(item), ListKey::of(code)) else {
             return false;
         };
         let (len, top) = (self.list_len(list), self.tops[list]);
         if list == List::Status {
-            let Some(top) = listbox::scroll_key(item, len, top, code) else {
-                return false;
-            };
-            self.tops[list] = top;
+            self.tops[list] = listbox::scroll_key(item, len, top, key);
             return true;
         }
-        let picked = self.list_row(list);
-        let Some((top, row)) = listbox::key(item, len, top, picked.unwrap_or(0), code) else {
-            return false;
-        };
-        // vcod's own: with no server picked an arrow picks the first.
-        let row = match code {
-            KeyCode::ArrowUp | KeyCode::ArrowDown | KeyCode::Numpad8 | KeyCode::Numpad2
-                if list == List::Servers && picked.is_none() =>
-            {
-                0
-            }
-            _ => row,
-        };
-        self.tops[list] = top.min(row);
+        // With none picked retail's keys start from row 0; on the server list vcod's pick it.
+        let picked = (self.list_row(list)).or((list != List::Servers).then_some(0));
+        let (top, row) = listbox::key(item, len, top, picked, key);
+        self.tops[list] = top;
         self.select_row(list, row, out);
         true
     }
