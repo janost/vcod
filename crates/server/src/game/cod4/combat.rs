@@ -1425,6 +1425,7 @@ impl Cod4Level {
             torso_pitch: ps.torso_pitch,
             waist_pitch: ps.waist_pitch,
             client_num: slot as i32,
+            corpse: false,
         })
     }
 
