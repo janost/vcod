@@ -59,7 +59,7 @@ VERIFIED (compile census, `every_stock_script_compiles`): all 799 parse and comp
 
 Vector component reads: `_utility.gsc:178` `vectorScale`, `_utility.gsc:250` `orientToNormal` (runs on every stock S&D plant). The read is a float. Counted as files with a constant `[0]`, `[1]` or `[2]` on an entity vector field (`.origin`, `.angles`: 24 files, 16 of them `.origin`) or on a local or parameter holding a vector (assigned from a vector literal, a vector field or a vector-returning builtin), comments stripped; 27 of the 42 are under `maps/`. Out-of-range and non-integer keys: section 10.
 
-`(vector)` cast: the one textual hit is `_tankdrive.gsc:794`, `self setTurretTargetVec(vector);`, a variable named `vector`. No real `(vector)` cast exists in the corpus. `(int)` and `(float)` are in 29 files between them. Re-verified: the grammar accepts `(vector)` and lowers it to `Op::CastVector`, alongside `(int)`/`(float)`; no corpus site and no fixture reaches it.
+`(vector)` cast: the one textual hit is `_tankdrive.gsc:794`, `self setTurretTargetVec(vector);`, a variable named `vector`. No real `(vector)` cast exists in the corpus, and retail refuses one (4.1). `(int)` and `(float)` are in 29 files between them.
 
 Switch fallthrough on empty cases is common: `dm.gsc:249-251` stacks `case "allies": case "axis": case "autoassign":` before one body. Field access tolerates spaces around the dot (`animscripts/init.gsc:129` `self . ramboChance *= 2;`).
 
@@ -99,7 +99,7 @@ Absent: `&=`, `^=`, `<<=`, `>>=`, and any standalone `|` outside `||`/`|=`. Re-v
 
 ## 4. The complete operator set
 
-`+ - * / %`, binary `&` (section 3), `= += -= *= /= |=`, `++ --`, `== != < > <= >=`, `&& || !`, and `-` as a number's sign (9.1.3). No ternary, no shifts, no `~`, no `&=`/`^=`/`<<=`/`>>=`.
+`+ - * / %`, binary `&` (section 3), `= += -= *= /= |=`, `++ --`, `== != < > <= >=`, `&& || !`, and `-` as a number's sign (9.1.3). No ternary, no shifts, no `~`, no `&=`/`^=`/`<<=`/`>>=`: that is the corpus, the compiler takes all of these but the ternary (4.1).
 
 Binary `|` and `^` exist too, unused by the 1.1 corpus. UO's `dom.gsc` (3377, 3379) writes `", "^7` inside an `iPrintLn` argument list, and both the 1.1d and UO 1.51b compilers accept it. VERIFIED (`probe_bitops`, both servers, identical output): the binary levels are C's, loosest first `||`, `&&`, `|`, `^`, `&`, `== !=`, `< > <= >=`, `+ -`, `* / %`.
 
@@ -112,6 +112,37 @@ Binary `|` and `^` exist too, unused by the 1.1 corpus. UO's `dom.gsc` (3377, 33
 | `1 && 2 & 1` | 0 |
 
 `^` on a string and an int is the runtime error `pair has unmatching types 'string' and 'int'`, so dom's line is fatal only when six or more players share a capture.
+
+### 4.1 What the five retail compilers take
+
+The runs behind every VERIFIED below: one scratch gametype a form at `developer 1` on 1.1d, 1.5b, UO 1.51b, `cod2_lnxded` 1.3 and `cod4_lnxded` 1.7 (163 forms; the casts and `~` at `developer 0` too). 1.1d, 1.5b and UO answered alike on every form, and so did CoD2 and CoD4. `probe_forms`, `probe_switch_lead` and `probe_cast_string` keep the ones that run. VERIFIED live, the table:
+
+| Form | CoD1 (1.1, 1.5, UO) | CoD2, CoD4 |
+|---|---|---|
+| `+= -= *= /= %= &= \|= ^= <<= >>=`, on a local, a field or an element | taken | taken |
+| `~=` | `bad syntax` | `bad syntax` |
+| `<<`, `>>`, `~` | taken | taken |
+| `wait x`, `wait (x)`, `thread f()`, `x thread f()`, `x waittill("e")`, `return` as the first or last clause of a `for` | taken | taken |
+| `waittillframeend` there | `bad syntax` | taken |
+| `break`, `continue` there | `illegal break statement`, `illegal continue statement` | the same |
+| two statements with a comma there | `bad syntax` | `bad syntax` |
+| `(int)x`, `(float)x`, `(bool)x`, `(string)x` | taken | `bad syntax` |
+| `(vector)x`, `(istring)x`, `(object)x`, `(array)x`, `(entity)x` | `bad syntax` | `bad syntax` |
+| `( int )x`, `(int )x`, `(INT)x` | `bad syntax` | `bad syntax` |
+| `y = (int);`, `f(int);`, `if (int)`, `g(int) { }`, with `int` a variable or a parameter; the same with `float`, `bool`, `string` | `bad syntax` | taken |
+| `f( int );`, `y = (Int);`, `f(vector);` | taken | taken |
+| a statement before the first label of a `switch`, or a `switch` with statements and no label | taken, never runs | `missing case statement`, at the closing brace |
+| `switch (x) { }` | taken | taken |
+
+- VERIFIED live: `(int)`, `(float)`, `(bool)` and `(string)` are each one token of the CoD1 lexer, that text and no other, wherever it stands. CoD2 and CoD4 have no cast but the builtin `int()`: `(int)` is a variable in parentheses.
+- VERIFIED live: a clause of a `for` that waits does so: the step on every turn, after a `continue` too, the first clause once, before the condition.
+- VERIFIED live: what stands before the first label is compiled: an unknown function, a missing script file, `game.x = 1`, a repeated label inside and a `continue` outside a loop stop the load there as anywhere. A `break` there is legal. It is dead code: with a matching case the case runs, with none `default` or nothing.
+- VERIFIED live: `<<` and `>>` stand between the relations and the sums (`1 + 1 << 2` is 8, `1 << 2 < 5` is 1, `1 << 2 & 4` is 4). The count wraps at 32 (`2 << 33` is 4), `>>` keeps the sign (`-8 >> 1` is -4). `~` binds as `!` does, `~~x` and `~-1` included. All of them take ints alone; `~` on another type is `~ cannot be applied to "float"`, at `developer 0` undefined on 1.1d and UO.
+- VERIFIED live: `(bool)` is the cast of a condition (9.7): `(bool)"0.5"` is 0, `(bool)0.5` 1. `""`, `"x"`, a vector, a localized string, undefined, a function and any object raise `cannot cast X to bool`.
+- VERIFIED live: `(string)` gives the text a concatenation gives: `(string)5 + 1` is `51`, a vector prints two decimals, a string stays as it is. A localized string, undefined, a function and any object raise `cannot cast X to string`.
+- VERIFIED live: a failed cast at `developer 0` leaves undefined on 1.1d and UO and loses the thread on 1.5b (9.1.2). `~` on a float or a string leaves undefined on 1.5b at both `developer` values, on undefined or an object it loses the thread.
+
+vcod: `Lexer::cast` (`Dialect::Cod1` alone), `Parser::simple_stmt` for the clauses of a `for`, `StmtKind::Switch`'s `lead`, `Op::CastString`, `Op::BitNot`. Not as retail: under `Dialect::Cod1` a bare expression is a statement (section 10), so `(int)x;` and a `waittillframeend` clause compile. On 1.5 `~` on a float or a string is an error at `developer 1`.
 
 ## 5. The engine/script interface: five callbacks
 
@@ -577,6 +608,10 @@ VERIFIED (retail 1.1d's log of `probe_cast_string`):
 A condition and unary `!` take the bool cast, so `!"0.5"` is 1: `strtol` stops at the point.
 
 UO's stock `maps/mp/_birdbush.gsc` (pakuo01) adds `(int) self.script_noteworthy`, a BSP key and so a string, to `(int) gettime()` on every trigger of a `birdbush` brush (mp_uo_stanjel's). A VM whose `(int)` refuses strings returns undefined there, the next trigger compares undefined, and the birds never fly. vcod: `vm::interp`'s `string_int` and `string_float`, gated by `semantics_ab.rs` on the probe.
+
+The engine's argument readers are these casts: `Scr_GetFloat` (1.1d 0x080a8350) and `Scr_GetInt` hand the parameter to the float or int cast and raise its message, so a builtin's number takes a numeric string, and a float where it reads an int. An engine field's setter reads its value the same way (`Scr_SetGenericField`, UO 0x71f15: `Scr_GetInt(0)`, `Scr_GetFloat(0)`; VERIFIED (the instructions)). VERIFIED (`probe_string_args` on 1.1d, 1.5b and UO, the same lines): `cos("60.0x")` is 0.5, `randomIntRange(" 7", "8.9")` 7, `setTeamScore("axis", 3.9)` scores 3, `hud.x = "10.7"` stores 10, and `setValue("1.31")`, `setTimer("5")` and `objective_add("3", "current")` run. `cos("abc")` is `cannot cast "abc" to float` on 1.1d, which ends the server; at `developer 0` 1.5b goes on with 0 and logs 1. CoD2 and CoD4 refuse a string (`type %s is not a float`). vcod: `Cx::as_float` and `Cx::as_int`.
+
+`Scr_GetString` casts too (0x080a4160): an int, a float or a vector becomes its text. vcod's `args::string` takes strings alone.
 
 ### 9.8 Still unestablished
 

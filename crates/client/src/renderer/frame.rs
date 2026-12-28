@@ -440,7 +440,7 @@ impl Renderer {
         let hud_quads = self.upload_hud_text(&frame);
         self.upload_entities(&frame, vm.as_ref());
         self.relight_props();
-        let draw_vm = self.upload_view_model(&frame, vm.as_ref());
+        let draw_vm = self.upload_view_model(&frame, vm.as_ref(), &camera);
         let ent_draws = self.frame_ent_draws(&frame, draw_vm);
         prof.next(crate::frame_prof::Stage::Acquire);
         let Some((surface_tex, view)) = self.acquire() else {
@@ -1328,10 +1328,10 @@ impl Renderer {
                 f.color[2] * il,
                 f.density,
             ]);
-            let radial = if self.level.fog.radial { 1.0 } else { 0.0 };
+            let at_vertex = if self.level.fog.at_vertex { 1.0 } else { 0.0 };
             // a set `r_zfar` is GL_FOG_END (0x4d2a06..0x4d2a49)
             let end = if self.zfar != 0.0 { self.zfar } else { f.far };
-            camera[28..32].copy_from_slice(&[f.near, end, radial, f.start]);
+            camera[28..32].copy_from_slice(&[f.near, end, at_vertex, f.start]);
         } else {
             camera[20..24].copy_from_slice(&[frame.eye.x, frame.eye.y, frame.eye.z, 0.0]);
         }
@@ -1553,10 +1553,10 @@ impl Renderer {
                 }
             }
             // Dome stages always carry the view origin, animated or not, and
-            // the sky flag so linear fog skips them.
+            // no fog (0x4e859d draws the sky with GL_FOG off).
             for (sh, si, slot) in &world.sky_stages {
                 if let Some(mut p) = stage_params(sh, *si, frame.time) {
-                    p.flags |= STAGE_FLAG_EYE_OFFSET | STAGE_FLAG_SKY;
+                    p.flags |= STAGE_FLAG_EYE_OFFSET | STAGE_FLAG_NOFOG;
                     p.eye_off = [frame.eye.x, frame.eye.y, frame.eye.z, 0.0];
                     self.queue.write_buffer(
                         &world.stage_params_buf,
@@ -1881,7 +1881,12 @@ impl Renderer {
 
     /// The view model's uniforms, lights and bones; returns whether it
     /// draws.
-    fn upload_view_model(&mut self, frame: &Frame, vm: Option<&VmDraw>) -> bool {
+    fn upload_view_model(
+        &mut self,
+        frame: &Frame,
+        vm: Option<&VmDraw>,
+        camera: &[f32; CAMERA_FLOATS],
+    ) -> bool {
         let draw_vm = match &vm {
             Some(draw) if !self.vm_pass.models.is_empty() => {
                 let to_view = glam::camera::rh::view::look_to_mat4(frame.eye, frame.fwd, frame.up);
@@ -1939,6 +1944,11 @@ impl Renderer {
                     &self.vm_pass.uniform_buf,
                     VM_VIEW_TO_WORLD_OFFSET,
                     bytemuck::cast_slice(&to_view.inverse().to_cols_array()),
+                );
+                self.queue.write_buffer(
+                    &self.vm_pass.uniform_buf,
+                    VM_FOG_OFFSET,
+                    bytemuck::cast_slice(&camera[20..32]),
                 );
                 for (i, model) in self.vm_pass.models.iter().enumerate() {
                     let Some(bones) = draw.bone_sets.get(i) else {

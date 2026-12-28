@@ -170,6 +170,14 @@ How they combine, read off the branches. INFERRED:
 - Every control steps toward its target by `0.36 * frametime` degrees a
   component, `tag_origin`'s offset by `0.1 * frametime` units
   (`BG_LerpOffset`, Mac 0x1824ee).
+- The cgame runs them for `eType` 1 alone: `CG_DObjCalcPose` (Mac 0x16403c)
+  and `CG_DObjCalcBone` (0x164154) test the entity's type ahead of the
+  call, 9 has `CG_mg42_DoControllers`, and a corpse, 2, goes straight to
+  `DObjCalcSkel`. VERIFIED (the branches). So a corpse lies in its death
+  anim under its entity's yaw. For a dead body the target of `tag_origin`'s
+  yaw is the legs' whole world yaw, which turned vcod's corpses to twice
+  their yaw in the first third of a second. VERIFIED
+  (`fresh_corpse_takes_over_its_clients_body`).
 
 ## 7. The lerp frames
 

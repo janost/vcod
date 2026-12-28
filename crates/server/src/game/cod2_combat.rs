@@ -28,6 +28,7 @@ use vcod_gsc::{EntId, Value};
 use super::cod2::Cod2Level;
 use super::combat::{Hit, segment_meets_box};
 use super::host::{GameHost, SimOp};
+use super::slot::ClientSlot;
 use super::temp_entity::{Scope, TempEntity};
 
 /// `bulletPriorityMap` (0x8187c0c) and `riflePriorityMap` (0x8187c1f), one byte per hit location.
@@ -241,20 +242,15 @@ struct BuiltPose {
     whole: bool,
 }
 
-/// Each built bone's place and turn in the model's frame, for the tests' tags.
-#[cfg(test)]
-fn mat_worlds(mats: &[Mat]) -> Vec<(Vec3, glam::Quat)> {
-    mats.iter()
-        .map(|m| {
-            let q = glam::Quat::from_array(m.quat);
-            let q = if q.length_squared() == 0.0 {
-                glam::Quat::IDENTITY
-            } else {
-                q.normalize()
-            };
-            (Vec3::from(m.trans), q)
-        })
-        .collect()
+/// A built bone's place and turn in the model's frame.
+fn mat_world(m: &Mat) -> (Vec3, glam::Quat) {
+    let q = glam::Quat::from_array(m.quat);
+    let q = if q.length_squared() == 0.0 {
+        glam::Quat::IDENTITY
+    } else {
+        q.normalize()
+    };
+    (Vec3::from(m.trans), q)
 }
 
 /// `info/mp_lochit_dmgtable`: `LOCDMGTABLE` then an info string of
@@ -675,6 +671,7 @@ impl Cod2Level {
             torso_pitch: pitches[1],
             waist_pitch: pitches[2],
             client_num: slot as i32,
+            corpse: false,
         })
     }
 
@@ -777,16 +774,50 @@ impl Cod2Level {
         Some((rig, mats, f))
     }
 
-    /// `G_DObjGetWorldTagMatrix`'s origin (0x811e542) for `slot`'s `tag`, turned by (0, the view's
-    /// yaw, 0) and moved to `origin`, each component stored once. `None` without the paks or the
-    /// tag.
-    fn world_tag(&mut self, slot: usize, origin: Vec3, tag: &str) -> Option<Vec3> {
-        // The controller hook reads the `clientInfo_t` its last end frame
-        // filled, not the playerstate the death since rewrote.
+    /// `slot`'s `tag` in his body's own frame, his whole skeleton posed at `origin`. The controller
+    /// hook reads the `clientInfo_t` his last end frame filled, not the playerstate a death since
+    /// rewrote. `None` without the paks or the tag.
+    fn body_tag(&mut self, slot: usize, origin: Vec3, tag: &str) -> Option<Mat> {
         let f = self.last_frame(slot, origin)?;
         let (rig, pose, _) = self.body_pose_at(slot, f, true)?;
-        let bone = rig.skeleton.bone_index(tag)?;
-        let [lx, ly, lz] = pose.get(bone)?.trans.map(F80::from_f32);
+        let bones = rig.skeleton.bones();
+        let bone = bones
+            .iter()
+            .position(|b| b.name.eq_ignore_ascii_case(tag))?;
+        pose.get(bone).copied()
+    }
+
+    /// Poses the players that entities hang on a tag of, ahead of the entity pass: retail's link
+    /// builds the parent's skeleton in that pass (`G_CalcTagParentAxis` 0x811dfca).
+    pub fn pose_linked_tags(&mut self) {
+        let host = &self.rt.host;
+        let slot = |p| Some(ClientSlot::of_entity(&host.ents, p)?.index());
+        let players = (self.players.iter().flatten()).filter_map(|p| {
+            let link = p.link_to.as_ref()?;
+            Some((link.parent, link.tag.as_deref()?))
+        });
+        let tags: Vec<_> = (host.links.tagged().chain(players))
+            .filter_map(|(p, tag)| Some((p, slot(p)?, tag.to_string())))
+            .collect();
+        self.rt.host.cod2_mut().linked_tags.clear();
+        for (parent, slot, tag) in tags {
+            let Some(origin) = self.players[slot].as_ref().map(|p| p.ps.origin) else {
+                continue;
+            };
+            let Some(m) = self.body_tag(slot, origin, &tag) else {
+                continue;
+            };
+            let at = mat_world(&m);
+            self.rt.host.links.pose(parent, &tag, at);
+            let posed = &mut self.rt.host.cod2_mut().linked_tags;
+            posed.insert((slot, tag), at);
+        }
+    }
+
+    /// `G_DObjGetWorldTagMatrix`'s origin (0x811e542) for `slot`'s `tag`, turned by (0, the view's
+    /// yaw, 0) and moved to `origin`, each component stored once.
+    fn world_tag(&mut self, slot: usize, origin: Vec3, tag: &str) -> Option<Vec3> {
+        let [lx, ly, lz] = self.body_tag(slot, origin, tag)?.trans.map(F80::from_f32);
         let yaw = self.players[slot].as_ref()?.ps.view_angles[1];
         let axis = vcod_common::x87::angles_to_axis(Vec3::new(0.0, yaw, 0.0));
         let at = |c: usize| {
@@ -904,7 +935,6 @@ impl Cod2Level {
             ..Default::default()
         }
         .transform();
-        let worlds = mat_worlds(&pose);
         names
             .iter()
             .map(|n| {
@@ -914,7 +944,7 @@ impl Cod2Level {
                     .iter()
                     .position(|b| b.name == *n)
                     .unwrap();
-                placed.transform_point3(worlds[i].0)
+                placed.transform_point3(Vec3::from(pose[i].trans))
             })
             .collect()
     }

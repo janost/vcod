@@ -151,7 +151,10 @@ pub fn link(host: &mut GameHost, cx: &mut Cx, id: EntId, contents: i32) {
     let Some(index) = host.ents.get(id).and_then(|e| e.item).map(|i| i.index) else {
         return;
     };
-    let (mins, maxs) = bounds(crate::game::spawn::is_weapon_row(host.defs, index as usize));
+    let (mins, maxs) = bounds(crate::game::spawn::is_weapon_row(
+        &host.defs,
+        index as usize,
+    ));
     let shape = crate::game::entity::LinkShape {
         kind: crate::game::entity::LinkKind::Item,
         contents,
@@ -184,7 +187,7 @@ pub fn attach(host: &mut GameHost, id: EntId, index: usize) {
 pub fn spawn_in_place(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, spawnflags: i32) {
     attach(host, id, index);
     let suspended = spawnflags & 1 != 0;
-    let roll = if !suspended && crate::game::spawn::is_weapon_row(host.defs, index) {
+    let roll = if !suspended && crate::game::spawn::is_weapon_row(&host.defs, index) {
         90.0
     } else {
         0.0
@@ -410,7 +413,7 @@ pub fn run_item(host: &mut GameHost, cx: &mut Cx, id: EntId, now_ms: i32) -> boo
     let angles_atom = cx.intern_folded("angles");
     {
         // `flags` 0x1000, which both the pickup and `ScrCmd_Hide` set (section 14.3).
-        st.nodraw = st.taken || host.ents.get(id).is_some_and(|e| e.hidden);
+        st.nodraw = st.taken || host.ents.get(id).is_some_and(|e| e.hidden());
         if st.ground == ENTITYNUM_NONE as i32 && st.pos.is_none_or(|p| p.tr_type != TR_GRAVITY) {
             let base = st
                 .pos
@@ -424,7 +427,7 @@ pub fn run_item(host: &mut GameHost, cx: &mut Cx, id: EntId, now_ms: i32) -> boo
             });
         }
         if let (Some(mut pos), Some(world)) = (st.pos, world.as_deref()) {
-            let weapon = crate::game::spawn::is_weapon_row(host.defs, st.index as usize);
+            let weapon = crate::game::spawn::is_weapon_row(&host.defs, st.index as usize);
             let mask = if st.clipmask != 0 {
                 st.clipmask
             } else {
@@ -511,7 +514,7 @@ pub fn respawn_item(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
         if let Some(i) = e.item.as_mut() {
             i.taken = false;
         }
-        e.hidden = false;
+        e.hidden_from = 0;
         e.events.add(EV_ITEM_RESPAWN, 0);
         e.nextthink = 0;
     }
@@ -538,7 +541,7 @@ pub fn push_body(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<crate::p
     }
     let st = host.ents.get(id)?.item.filter(|i| !i.taken)?;
     let (mins, maxs) = bounds(crate::game::spawn::is_weapon_row(
-        host.defs,
+        &host.defs,
         st.index as usize,
     ));
     Some(crate::push::ItemBody {
@@ -681,7 +684,7 @@ pub(crate) fn launch(
     owner: Option<u8>,
 ) -> Result<EntId, ErrorKind> {
     let weapon_rows = host.profile.items.weapon_rows;
-    let name = match crate::items::item_name(host.defs, index) {
+    let name = match crate::items::item_name(&host.defs, index) {
         Some(n) => n.to_string(),
         // CoD2's rows are its weapon list; that the classname is `weapon_` and the name is not
         // measured.
@@ -691,9 +694,8 @@ pub(crate) fn launch(
     let classname = if weapon_rows {
         format!("weapon_{name}")
     } else {
-        crate::game::spawn::radiant_name(&name)
-            .unwrap_or(&name)
-            .to_string()
+        let radiant = host.weapons.get(index).map(|d| &d.radiant_name);
+        radiant.filter(|r| !r.is_empty()).unwrap_or(&name).clone()
     };
     let classname = cx.intern_exact(&classname);
     // CoD2's weapons are registered by `precacheItem` (`register_weapon`).
@@ -864,7 +866,7 @@ pub fn misc_spawner_think(host: &mut GameHost, cx: &mut Cx, id: EntId) {
         return;
     };
     let name = cx.resolve(name).to_string();
-    let Some(index) = crate::items::classname_index(host.defs, &name) else {
+    let Some(index) = crate::items::classname_index(&host.weapons, &name) else {
         log::warn!("misc_spawner {} failed to drop {name}", id.0);
         return;
     };
@@ -1116,7 +1118,7 @@ pub fn activate_ent(
         let centre: [f32; 3] = std::array::from_fn(|i| (link.absmin[i] + link.absmax[i]) * 0.5);
         let hit = if let Some(item) = host.ents.get(id).and_then(|e| e.item) {
             let grabbable = !item.taken
-                && item_kind(host.defs, item.index as usize).is_some_and(|kind| {
+                && item_kind(&host.defs, item.index as usize).is_some_and(|kind| {
                     can_grab(
                         &inv,
                         kind,
@@ -1290,7 +1292,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
             .ok()
     });
     if let Some(player) = host.ents.handle(slot as u32) {
-        let args = match crate::game::pickup::item_kind(host.defs, state.index as usize) {
+        let args = match crate::game::pickup::item_kind(&host.defs, state.index as usize) {
             Some(ItemKind::Weapon(_)) => vec![
                 Value::Entity(player),
                 swapped.map_or(Value::Undefined, Value::Entity),
@@ -1352,7 +1354,7 @@ fn respawn_secs(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize) -> Op
     if wait == -1.0 {
         return None;
     }
-    let mut secs = match item_kind(host.defs, index)? {
+    let mut secs = match item_kind(&host.defs, index)? {
         ItemKind::Weapon(_) if spawnflags & 8 != 0 => host.cvars.int("g_weaponrespawn"),
         ItemKind::Weapon(_) | ItemKind::Health { .. } => -1,
         ItemKind::Ammo => 40,
@@ -1393,7 +1395,7 @@ mod tests {
     fn an_unregistered_launch_leaves_no_entity() {
         let (mut vm, mut host) = fixture();
         host.initializing = false;
-        let index = crate::items::classname_index(host.defs, "item_health").unwrap();
+        let index = crate::items::classname_index(&host.weapons, "item_health").unwrap();
         let before = host.ents.iter_inuse().count();
         let r = vm.with_cx(|cx| launch(&mut host, cx, index, Vec3::ZERO, Vec3::ZERO, None));
         assert!(r.is_err());
@@ -1404,7 +1406,7 @@ mod tests {
     #[test]
     fn a_launched_item_has_an_object() {
         let (mut vm, mut host) = fixture();
-        let index = crate::items::classname_index(host.defs, "item_health").unwrap();
+        let index = crate::items::classname_index(&host.weapons, "item_health").unwrap();
         let id = vm
             .with_cx(|cx| launch(&mut host, cx, index, Vec3::ZERO, Vec3::ZERO, None))
             .unwrap();
@@ -1475,7 +1477,7 @@ mod tests {
         let mut vm = vcod_gsc::Vm::new();
         let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);
         host.cvars.set("g_maxDroppedWeapons", "3.0");
-        let index = crate::items::classname_index(host.defs, "item_health").unwrap();
+        let index = crate::items::classname_index(&host.weapons, "item_health").unwrap();
         host.clients[0].roster = Some(crate::game::scoreboard::RosterSlot {
             active: true,
             ..Default::default()
@@ -1834,13 +1836,14 @@ mod tests {
         use crate::game::builtins::entity::{hide, show};
         use vcod_gsc::Target;
         let (mut vm, mut host) = fixture();
+        host.weapons = std::rc::Rc::new(crate::game::pickup::tests_table());
         let p = &vcod_common::net::protocol::PROTOCOL_V1;
         let id = vm.with_cx(|cx| {
             let id = host.ents.spawn(cx).unwrap();
             let f = cx.intern_folded("classname");
             let v = Value::String(cx.intern_exact("mpweapon_kar98k"));
             host.set_field(cx, id, f, v).unwrap();
-            let index = crate::items::classname_index(&crate::defs::V1, "mpweapon_kar98k").unwrap();
+            let index = crate::items::classname_index(&host.weapons, "mpweapon_kar98k").unwrap();
             spawn_in_place(&mut host, cx, id, index, 1);
             id
         });
@@ -1884,13 +1887,8 @@ mod tests {
                 host.set_field(cx, id, f, Value::Int(flags)).unwrap();
                 let f = cx.intern_folded("random");
                 host.set_field(cx, id, f, Value::Float(random)).unwrap();
-                spawn_in_place(
-                    &mut host,
-                    cx,
-                    id,
-                    crate::items::classname_index(&crate::defs::V1, cls).unwrap(),
-                    flags,
-                );
+                let index = crate::items::classname_index(&host.weapons, cls).unwrap();
+                spawn_in_place(&mut host, cx, id, index, flags);
                 id
             };
             (

@@ -2070,6 +2070,33 @@ the sum's last bits do not reach the screen. No retail capture of a drawn
 body's bone exists: the change on screen is a pixel check (a body through
 the blends of 15.8.1, on each game), pending.
 
+#### 15.8.4 A player who enters the view
+
+`CG_ResetEntity`'s player arm (`cod11-events-and-fx.md`, "An entity that enters
+the snapshot") writes the evaluated `apos` into the record's view
+(`ci+0x3e4..0x3ec`) and calls `CG_ResetPlayerEntity` (its string,
+`%i ResetPlayerEntity yaw=%i`). VERIFIED (decompile). Unless `eFlags & 1`:
+
+- the anim tree's goal weights are cleared and both lerp frames zeroed;
+- the legs yaw (`ci+0x37c`) and the torso yaw (`+0x3ac`) take the view yaw,
+  the torso pitch (`+0x3b4`) the whole view pitch, not the updater's 0.6 of it;
+- the three swinging flags are cleared. The conditions (`+0x410`, `+0x428`)
+  stay.
+
+| Module | Address |
+|---|---|
+| 1.1 cgame | 0x300285c0 |
+| 1.5 cgame | 0x30029930 |
+| UO cgame | 0x30034880 |
+| CoD2 Mac | 0x1e62e4 (dead bit 0x20000) |
+| CoD4 `iw3mp.exe` | 0x445700 (dead bit 0x20000) |
+
+So a body stands along its view on its first drawn frame, and swings only from
+there. The server has no such reset: its swings carry across a respawn
+(cod11-combat.md 16.4). vcod: `BodyAngles::face`, on a body's first drawn frame,
+on its first after frames away, and where the teleport bit flips. A CoD1 body's
+clips do not restart there: back in view, it plays on from where it was held.
+
 ### 15.9 A bone asked for before the anim update
 
 VERIFIED, `game.mp.i386.so`: `G_DObjCalcBone` (0x6737c) calls

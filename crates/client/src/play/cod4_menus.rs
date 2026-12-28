@@ -20,9 +20,7 @@ use vcod_cod4::hud::Table;
 use vcod_cod4::menuexp::{self, Env, Value};
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
-use vcod_cod4::scriptmenu::{
-    Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATION, WINDOW_VISIBLE,
-};
+use vcod_cod4::scriptmenu::{Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATION};
 
 use crate::console::shell::{Effect, Shell};
 use crate::frontend::edit_field::EditPos;
@@ -694,11 +692,8 @@ impl ScriptMenus {
         }
     }
 
-    /// `Item_IsVisible`: `WINDOW_VISIBLE`, its `dvarTest`'s show or hide, and its `visible when`.
     pub fn item_visible(&self, it: &LayoutItem) -> bool {
-        it.dynamic_flags & WINDOW_VISIBLE != 0
-            && (it.dvar_flags & 0xc == 0 || self.dvar_enabled(it, 4))
-            && (it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, &Ctx(self)))
+        it.visible(&Ctx(self))
     }
 
     /// `Item_SetFocus`'s test: a visible, non-decoration item that is not plain text.
@@ -1375,6 +1370,7 @@ pub fn fallback() -> HashMap<String, ScriptMenu> {
 mod tests {
     use super::*;
     use crate::console::shell::MAX_CVARS;
+    use vcod_cod4::scriptmenu::WINDOW_VISIBLE;
 
     fn gamestate() -> Gamestate {
         let mut gs = Gamestate::default();

@@ -3,13 +3,16 @@
 //! Each command's text is the walk capture's (`play-1.7-walk.txt`) where
 //! the capture carries one.
 
-use super::args::{int, noop};
+use super::args::{float, int, noop};
 use super::cod2::{freeze_controls, is_talking, update_scores};
-use vcod_gsc::{Cx, ErrorKind, Value};
+use vcod_cod4::pmove::pmf;
+use vcod_cod4::pmove::weapon::{FIRETYPE_SINGLESHOT, WeaponDef, ev, wf};
+use vcod_gsc::{Cx, ErrorKind, Host, Value};
 
 use super::client::client_receiver;
 use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
+use crate::game::slot::ClientSlot;
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("setclientdvar", super::client::set_client_cvar),
@@ -39,6 +42,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getcurrentoffhand", get_current_offhand),
     ("playerads", super::cod2::player_ads),
     ("getweaponslist", get_weapons_list),
+    ("getweaponslistprimaries", get_weapons_list_primaries),
     ("setweaponammoclip", set_weapon_ammo_clip),
     ("setweaponammostock", set_weapon_ammo_stock),
     ("getweaponammoclip", get_weapon_ammo_clip),
@@ -51,6 +55,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("setmovespeedscale", set_move_speed_scale),
     ("isweaponcliponly", is_weapon_clip_only),
     ("weaponclass", weapon_class),
+    ("weapontype", weapon_type),
+    ("weaponisboltaction", weapon_is_bolt_action),
+    ("weaponissemiauto", weapon_is_semi_auto),
     ("weaponclipsize", weapon_clip_size),
     ("weaponmaxammo", weapon_max_ammo),
     ("weaponstartammo", weapon_start_ammo),
@@ -58,10 +65,18 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("weaponaltweaponname", weapon_alt_weapon_name),
     ("disableweapons", disable_weapons),
     ("enableweapons", enable_weapons),
+    ("allowads", allow_ads),
+    ("allowsprint", allow_sprint),
+    ("allowjump", allow_jump),
     ("freezecontrols", freeze_controls),
     ("setpulsefx", set_pulse_fx),
     ("shellshock", shell_shock),
     ("setnormalhealth", set_normal_health),
+    ("getnormalhealth", get_normal_health),
+    ("getfractionmaxammo", get_fraction_max_ammo),
+    ("setstablemissile", set_stable_missile),
+    ("showtoplayer", super::entity::show_to_player),
+    ("stoplocalsound", super::sound::stop_local_sound),
     ("stopshellshock", stop_shell_shock),
     // The scoreboard's order within a team; vcod's scoreboard sorts by
     // score itself.
@@ -82,10 +97,48 @@ fn enable_weapons(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> R
     Ok(Value::Undefined)
 }
 
+/// `self allowADS(on)` (0x80ab852): `ps.weapFlags` 0x20 while off. The call that sets it runs
+/// `PM_ExitAimDownSight` (0x805fcfe): `EV_RESET_ADS`, and the end frame takes the sight down.
+fn allow_ads(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    const USAGE: &str = "USAGE: <player> allowads( <boolean> )";
+    let slot = client_receiver(host, recv)?.index();
+    let [on] = a else {
+        return Err(ErrorKind::BadType(USAGE));
+    };
+    let on = int(cx, Some(on), USAGE)? != 0;
+    let c = &mut host.cod4_mut().clients[slot];
+    set_bit(&mut c.weap_flags, wf::NO_ADS, !on);
+    if !on {
+        c.events.push((ev::RESET_ADS, 0));
+    }
+    Ok(Value::Undefined)
+}
+
+/// `self allowSprint(on)` (0x80a889c): `ps.pm_flags` 0x40000 while off.
+fn allow_sprint(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    allow_move(host, cx, recv, a, pmf::NO_SPRINT)
+}
+
+/// `self allowJump(on)` (0x80a8932): `ps.pm_flags` 0x80000 while off.
+fn allow_jump(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    allow_move(host, cx, recv, a, pmf::NO_JUMP)
+}
+
+fn allow_move(host: &mut GameHost, cx: &Cx, recv: Recv, a: &[Value], bar: u32) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let on = int(cx, a.first(), "takes a boolean")? != 0;
+    set_bit(&mut host.cod4_mut().clients[slot].barred_moves, bar, !on);
+    Ok(Value::Undefined)
+}
+
+fn set_bit(word: &mut u32, bit: u32, on: bool) {
+    *word = if on { *word | bit } else { *word & !bit };
+}
+
 /// `<hudelem> setPulseFX(letterTime, decayStart, decayDuration)` (`HECmd_SetPulseFX`): the owner's
 /// next `soundID`, 1..31 round. An element no client owns takes 0, vcod's choice: 1.7's is not
 /// measured.
-fn set_pulse_fx(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+fn set_pulse_fx(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let [l, s, d] = a else {
         return Err(ErrorKind::BadType(
@@ -94,7 +147,7 @@ fn set_pulse_fx(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret
     };
     let mut t = [0; 3];
     for (o, v) in t.iter_mut().zip([l, s, d]) {
-        *o = int(Some(v), "setPulseFX takes times")?;
+        *o = int(cx, Some(v), "setPulseFX takes times")?;
         if *o < 0 {
             return Err(ErrorKind::BadType("setPulseFX takes times of 0 or more"));
         }
@@ -147,6 +200,43 @@ fn set_normal_health(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -
     if health > 0 {
         host.clients[slot].vitals.health = health;
     }
+    Ok(Value::Undefined)
+}
+
+/// `ent getNormalHealth()` (0x80c3bea): a player's health over his maximum, anything else's health
+/// as it is.
+fn get_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let id = super::entity::entity_receiver(recv)?;
+    let health = cx.intern_folded("health");
+    let health = host.get_field(cx, id, health);
+    let health = float(cx, Some(&health), "no health")?;
+    let max = ClientSlot::of_entity(&host.ents, id)
+        .map(|s| host.clients[s.index()].vitals.max_health as f32)
+        .filter(|_| health != 0.0);
+    Ok(Value::Float(max.map_or(health, |max| health / max)))
+}
+
+/// `self getFractionMaxAmmo(name)` (0x80abf94): the reserve, no clip, over `weaponMaxAmmo`; 1 for
+/// a weapon he does not hold or one with no maximum.
+fn get_fraction_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let w = weapon_arg(host, cx, a.first())?;
+    let c4 = host.cod4();
+    let l = &c4.clients[slot].loadout;
+    let held = w.filter(|&w| l.has(w)).map(|w| &c4.table.defs[w]);
+    Ok(Value::Float(match held.filter(|d| d.max_ammo > 0) {
+        Some(d) => (f64::from(l.ammo[d.ammo_slot].max(0)) / f64::from(d.max_ammo)) as f32,
+        None => 1.0,
+    }))
+}
+
+/// `self setStableMissile(on)` (0x80c2c9e): his rockets fly without a wobble from the next shot on.
+fn set_stable_missile(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)
+        .map_err(|_| ErrorKind::Custom("Type should be a player".into()))?
+        .index();
+    let on = int(cx, a.first(), "setStableMissile takes a number")?;
+    host.cod4_mut().clients[slot].stable_missile = on != 0;
     Ok(Value::Undefined)
 }
 
@@ -328,8 +418,27 @@ fn get_current_offhand(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]
 
 /// `self getWeaponsList()`: every held weapon's name, lowest number first.
 fn get_weapons_list(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    held_weapons(host, cx, recv, |_| true)
+}
+
+/// `self getWeaponsListPrimaries()` (0x80abdd0): those of `inventoryType` 0, `primary`, which
+/// a sidearm is too.
+fn get_weapons_list_primaries(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    held_weapons(host, cx, recv, |d| d.inventory_type == 0)
+}
+
+/// The names of the weapons held that `keep` takes, by weapon number.
+fn held_weapons(
+    host: &GameHost,
+    cx: &mut Cx,
+    recv: Recv,
+    keep: fn(&w4::WeaponDef4) -> bool,
+) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let held: Vec<usize> = host.cod4().clients[slot].loadout.held().collect();
+    let c4 = host.cod4();
+    let held: Vec<usize> = (c4.clients[slot].loadout.held())
+        .filter(|&w| c4.table.get(w).is_some_and(keep))
+        .collect();
     let out = cx.new_array();
     for (i, w) in held.into_iter().enumerate() {
         let v = weapon_name(host, cx, w);
@@ -340,7 +449,7 @@ fn get_weapons_list(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -
 
 fn set_weapon_ammo_clip(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let n = int(a.get(1), "setWeaponAmmoClip takes a count")?;
+    let n = int(cx, a.get(1), "setWeaponAmmoClip takes a count")?;
     if let Some(w) = weapon_arg(host, cx, a.first())? {
         with_loadout(host, slot, |l, t| {
             let d = &t.defs[w];
@@ -354,7 +463,7 @@ fn set_weapon_ammo_clip(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value
 /// weapon's clip), clamped to 0 and the player's max.
 fn set_weapon_ammo_stock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let n = int(a.get(1), "setWeaponAmmoStock takes a count")?;
+    let n = int(cx, a.get(1), "setWeaponAmmoStock takes a count")?;
     if let Some(w) = weapon_arg(host, cx, a.first())? {
         with_loadout(host, slot, |l, t| {
             let d = &t.defs[w];
@@ -426,7 +535,7 @@ fn give_start_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) ->
 /// `altMode`) and a weapon's number in its param.
 fn set_action_slot(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let n = int(a.first(), "setActionSlot takes a slot")?;
+    let n = int(cx, a.first(), "setActionSlot takes a slot")?;
     if !(1..=4).contains(&n) {
         return Err(ErrorKind::Custom(format!(
             "Invalid slot ({n}) given, expecting 1 - 4\n"
@@ -530,6 +639,34 @@ fn weapon_class(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
         _ => "none",
     };
     Ok(Value::String(cx.intern_exact(name)))
+}
+
+/// `weaponType(name)` (0x80bd866), its names at 0x826c8e8.
+fn weapon_type(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let t = def_of(host, cx, a, |d| d.weap_type)?;
+    let name = ["bullet", "grenade", "projectile", "binoculars"]
+        .get(t as usize)
+        .copied()
+        .unwrap_or("");
+    Ok(Value::String(cx.intern_exact(name)))
+}
+
+/// `weaponIsBoltAction(name)` (0x80bd676).
+fn weapon_is_bolt_action(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    pm_flag(host, cx, a, |d| d.bolt_action)
+}
+
+/// `weaponIsSemiAuto(name)` (0x80bd6c0): `fireType` 1 alone, so a burst weapon is not.
+fn weapon_is_semi_auto(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    pm_flag(host, cx, a, |d| d.fire_type == FIRETYPE_SINGLESHOT)
+}
+
+/// A yes or no off the def pmove reads of a named weapon.
+fn pm_flag(host: &GameHost, cx: &Cx, a: &[Value], f: fn(&WeaponDef) -> bool) -> Ret {
+    let name = def_of(host, cx, a, |d| d.name.clone())?;
+    let file = host.cod4().weapon_files.get(&name);
+    let on = file.and_then(|w| w.pm.as_ref()).is_some_and(f);
+    Ok(Value::Int(i32::from(on)))
 }
 
 fn weapon_clip_size(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {

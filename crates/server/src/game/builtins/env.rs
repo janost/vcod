@@ -1,5 +1,6 @@
 //! Builtins that write map-wide engine state: fog and the ambient track.
 
+use super::args::double;
 use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
 use vcod_gsc::{Cx, ErrorKind, Value};
@@ -17,7 +18,7 @@ fn set_cull_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
     if args.len() != 6 {
         return Err(ErrorKind::BadType("setCullFog takes six arguments"));
     }
-    let a = floats(args, "setCullFog needs numbers")?;
+    let a = floats(cx, args, "setCullFog needs numbers")?;
     write_fog(host, cx, [a[0], a[1], 1.0, a[2], a[3], a[4]], a[5])
 }
 
@@ -27,7 +28,7 @@ fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret
     if args.len() != 5 {
         return Err(ErrorKind::BadType("setExpFog takes five arguments"));
     }
-    let a = floats(args, "setExpFog needs numbers")?;
+    let a = floats(cx, args, "setExpFog needs numbers")?;
     if !(a[0] > 0.0 && a[0] < 1.0) {
         return Err(ErrorKind::BadType(
             "setExpFog: distance must be greater than 0 and less than 1",
@@ -36,9 +37,9 @@ fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret
     write_fog(host, cx, [0.0, 1.0, a[0], a[1], a[2], a[3]], a[4])
 }
 
-fn floats(args: &[Value], err: &'static str) -> Result<Vec<f32>, ErrorKind> {
+fn floats(cx: &Cx, args: &[Value], err: &'static str) -> Result<Vec<f32>, ErrorKind> {
     args.iter()
-        .map(|a| super::args::float(Some(a), err))
+        .map(|a| super::args::float(cx, Some(a), err))
         .collect()
 }
 
@@ -70,21 +71,12 @@ fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
         host.configstrings.len() > slot,
         "configstring table shorter than the ambient slot"
     );
-    let fade_ms = match args {
-        [_] => 0,
-        [_, f] => {
-            let f = floats(
-                std::slice::from_ref(f),
-                "ambientPlay: fade time is a number",
-            )?[0];
-            (f64::from(f) * 1000.0 + 0.5) as i32
-        }
-        _ => {
-            return Err(ErrorKind::BadType(
-                "USAGE: ambientPlay(alias_name, <fadetime>);",
-            ));
-        }
-    };
+    if args.len() > 2 {
+        return Err(ErrorKind::BadType(
+            "USAGE: ambientPlay(alias_name, <fadetime>);",
+        ));
+    }
+    let fade_ms = fade_ms(cx, args.get(1), "ambientPlay: fade time is a number")?;
     let Some(Value::String(a)) = args.first() else {
         return Err(ErrorKind::BadType("ambientPlay needs an alias"));
     };
@@ -100,4 +92,27 @@ fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
     let t = host.level_time_ms.wrapping_add(fade_ms);
     host.configstrings.set(slot, format!("n\\{alias}\\t\\{t}"));
     Ok(Value::Undefined)
+}
+
+/// `ambientStop([fade])` (CoD2 0x8114b14, CoD4 0x80c146c): the ambient configstring, its time alone.
+pub(super) fn ambient_stop(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    if args.len() > 1 {
+        return Err(ErrorKind::BadType("USAGE: ambientStop(<fadetime>);"));
+    }
+    let fade_ms = fade_ms(cx, args.first(), "ambientStop: fade time is a number")?;
+    if fade_ms < 0 {
+        return Err(ErrorKind::BadType("ambientStop: fade time must be >= 0"));
+    }
+    let slot = host.profile.spawn.ambient_slot;
+    let t = host.level_time_ms.wrapping_add(fade_ms);
+    host.configstrings.set(slot, format!("t\\{t}"));
+    Ok(Value::Undefined)
+}
+
+/// A fade's seconds in ms, 0 without one.
+fn fade_ms(cx: &Cx, v: Option<&Value>, usage: &'static str) -> Result<i32, ErrorKind> {
+    match v {
+        None => Ok(0),
+        v => Ok((double(cx, v, usage)? * 1000.0 + 0.5) as i32),
+    }
 }

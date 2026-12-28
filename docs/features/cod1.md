@@ -153,6 +153,9 @@ HUD and menus:
   spread, health, ammo, stance, compass with objectives and teammates,
   retail's pick-up and swap hints, hit direction with the red flash,
   chat, announcements, the "You killed" centre print.
+- The name of the player under the crosshair for his teammates and for
+  spectators (`cg_drawCrosshairNames`), coloured by the health the server
+  sends. In UO, a vehicle names its driver.
 - `cg_hudAlpha` dims the pieces retail's dims (cod11-hud-protocol.md 9.17).
 - The gametype script's HUD elements (S&D clock, bomb icons, progress
   bar) in retail's fonts. Head icons over players, the talk balloon on a
@@ -330,6 +333,8 @@ Game:
   a script's error as retail's console does: file, line, source text and
   callers ([cod11-gsc-language.md](../research/cod11-gsc-language.md)
   9.1.1).
+- A mod's or a map's own weapon files work beside the stock ones, up to
+  retail's 63 (127 in UO).
 - The script's `randomInt`, `randomIntRange`, `randomFloat` and
   `randomFloatRange` draw from retail's generator, which the grenade's
   tumble and UO's artillery share, reseeded every level
@@ -444,13 +449,12 @@ Client:
 Server:
 
 - Script functions a mod may call and vcod lacks: `ambientstop`,
-  `animhasnotetrack`, `disablegrenadebounce`, `enablegrenadebounce`,
-  `getangledelta`, `getanimlength`, `getbrushmodelcenter`,
-  `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
-  `getnormalhealth`, `getnumparts`, `getpartname`, `getweaponclassname`,
-  `getweaponmodel`, `isdoorlocked`, `line`, `lockdoor`, `reset`,
+  `animhasnotetrack`, `enablegrenadebounce`, `getangledelta`, `getanimlength`,
+  `getbrushmodelcenter`, `getfractionmaxammo`, `getfractionstartammo`,
+  `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
+  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
-  `setwinningteam`, `unlockdoor`, `updateclientnames`.
+  `setwinningteam`, `unlockdoor`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,

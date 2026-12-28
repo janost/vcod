@@ -29,9 +29,9 @@ const LEFT_OUT: &[(&str, &str)] = &[
         "a helicopter's: hardpoint_tests",
     ),
     (
-        "damageconetrace delete detonate hide hidepart itemweaponsetammo movegravity moveto movez \
-         notsolid physicslaunch placespawnpoint playloopsound rotatepitch rotateroll rotateto \
-         rotatevelocity rotateyaw setcandamage show showpart sightconetrace solid stoploopsound",
+        "damageconetrace delete detonate itemweaponsetammo movegravity moveto movez notsolid \
+         physicslaunch placespawnpoint rotatepitch rotateroll rotateto rotatevelocity rotateyaw \
+         setcandamage showpart sightconetrace solid",
         "called on the scripts' own entities, never on a player",
     ),
     (
@@ -115,6 +115,84 @@ fn heard(t: &mut Two, event: &str) -> i32 {
         .count() as i32
 }
 
+/// What `viewer`'s snapshot holds.
+fn seen(t: &mut Two, viewer: usize) -> Vec<EntityState> {
+    let world = t.level.world_round();
+    t.level.client_entities(viewer, &world)
+}
+
+/// Whether client 1 sees client 0's body.
+fn shown(t: &mut Two) -> i32 {
+    i32::from(seen(t, 1).iter().any(|e| e.number() == 0))
+}
+
+/// Whether client 1 sees client 0's body in a killcam of this frame.
+fn replayed(t: &mut Two) -> i32 {
+    let at = Some(t.level.level_time());
+    t.level.players[1].as_mut().unwrap().killcam_at = at;
+    let shown = shown(t);
+    t.level.players[1].as_mut().unwrap().killcam_at = None;
+    shown
+}
+
+/// `level.hold` in client 0's snapshot, and twice that in client 1's.
+fn held_seen(t: &mut Two) -> i32 {
+    let vcod_gsc::Value::Entity(hold) = t.level.rt.level_field("hold") else {
+        return -1;
+    };
+    let sees = |t: &mut Two, v| i32::from(seen(t, v).iter().any(|e| e.number() == hold.0));
+    sees(t, 0) + 2 * sees(t, 1)
+}
+
+/// The sounds at client 0's feet in his snapshot, and ten times those in client 1's.
+fn sounds(t: &mut Two) -> i32 {
+    let at = t.level.pm_state(0).unwrap().origin;
+    let mut near = |v| {
+        let near = |e: &&EntityState| glam::Vec3::from(e.origin()).distance(at) < 2.0;
+        let sound = |e: &&EntityState| e.etype() == 17 + 3;
+        seen(t, v).iter().filter(near).filter(sound).count() as i32
+    };
+    near(0) + 10 * near(1)
+}
+
+/// Whether client 0's playerstate ring holds `EV_PLAY_FX_ON_TAG`.
+fn fx_on_him(t: &mut Two) -> i32 {
+    let ps = t.level.pm_state(0).unwrap();
+    i32::from(ps.events.contains(&56))
+}
+
+/// The outer and the inner radius of the `physicsJolt` client 0 is sent, as `outer * 1000 + inner`,
+/// while its force is the least there is.
+fn jolted(t: &mut Two) -> i32 {
+    let jolt = seen(t, 0).into_iter().find(|e| e.etype() == 17 + 59);
+    jolt.map_or(-1, |e| {
+        let table = EntityState::table(e.etype());
+        let word = |name: &str| e.0[table.iter().find(|f| f.name == name).unwrap().word()];
+        let [inner, x, y] = [0, 1, 2].map(|k| word(&format!("lerp.u.anonymous.data[{k}]")));
+        assert_eq!((x, y), (f32::MIN_POSITIVE.to_bits(), 0), "a zero force");
+        word("eventParm") as i32 * 1000 + f32::from_bits(inner) as i32
+    })
+}
+
+/// How many parts of `level.hold` the wire hides.
+fn hidden_parts(t: &mut Two) -> i32 {
+    let vcod_gsc::Value::Entity(hold) = t.level.rt.level_field("hold") else {
+        return -1;
+    };
+    let Some(e) = t.level.entities().remove(&hold.0) else {
+        return -1;
+    };
+    let table = EntityState::table(e.etype());
+    let words = table.iter().filter(|f| f.name.starts_with("partBits"));
+    words.map(|f| e.0[f.word()].count_ones() as i32).sum()
+}
+
+/// Whether the ambient configstring fades out two seconds from now.
+fn ambient_ends(t: &mut Two) -> i32 {
+    let slot = t.level.rt.host.profile.spawn.ambient_slot;
+    i32::from(t.level.rt.host.configstrings[slot] == format!("t\\{}", t.now - FRAME_MS + 2000))
+}
+
 fn guns(t: &mut Two) -> i32 {
     t.level
         .pm_state(0)
@@ -123,6 +201,14 @@ fn guns(t: &mut Two) -> i32 {
         .iter()
         .map(|w| w.count_ones())
         .sum::<u32>() as i32
+}
+
+/// The weapons client 0 holds of `inventoryType` 0.
+fn primaries(t: &mut Two) -> i32 {
+    let c4 = t.level.rt.host.cod4();
+    let held = c4.clients[0].loadout.held();
+    held.filter(|&w| c4.table.defs[w].inventory_type == 0)
+        .count() as i32
 }
 
 /// The reserve and the clip of the weapon in client 0's hands.
@@ -177,10 +263,20 @@ fn disabled(t: &mut Two) -> i32 {
     word(t, ps!("weapFlags")) & wf::DISABLED as i32
 }
 
+fn sighted(t: &mut Two) -> i32 {
+    word(t, ps!("pm_flags")) & pmf::SIGHT as i32
+}
+
+/// What `allowADS`, `allowSprint` and `allowJump` bar.
+fn barred(t: &mut Two) -> i32 {
+    word(t, ps!("weapFlags")) & wf::NO_ADS as i32
+        | word(t, ps!("pm_flags")) & (pmf::NO_SPRINT | pmf::NO_JUMP) as i32
+}
+
 /// Everything a script did to him that ends with his life.
 fn held_down(t: &mut Two) -> i32 {
     let flash = word(t, ps!("eFlags")) & 0x40_0000;
-    frozen(t) | disabled(t) | flash | word(t, ps!("shellshockDuration"))
+    frozen(t) | disabled(t) | barred(t) | flash | word(t, ps!("shellshockDuration"))
 }
 
 /// Height over `level.at` * 10000 + yaw * 10 + `pm_type`.
@@ -241,6 +337,7 @@ const ROWS: &[Row<Two>] = rows! {
     updatedmscores: "self updateDMScores();" => |t| sent(t, "I "), By(2);
     showscoreboard: "self showScoreboard();" => |t| sent(t, "b 2 0 0 "), By(1);
     playlocalsound: "self playLocalSound(\"mp_bomb_plant\");" => |t| sent(t, "s "), By(1);
+    stoplocalsound: "self stopLocalSound(\"mp_bomb_plant\", 2);" => |t| sent(t, "k "), By(1);
     switchtoweapon: "self switchToWeapon(level.gun);" => |t| sent(t, "a "), By(1);
     switchtooffhand: "self switchToOffhand(\"frag_grenade_mp\");" => |t| sent(t, "C "), By(1);
     setstat: "self setStat(3100, 7);" => |t| sent(t, "N 3100 7"), By(1);
@@ -251,6 +348,27 @@ const ROWS: &[Row<Two>] = rows! {
         => |t| heard(t, "EV_SOUND_ALIAS_AS_MASTER"), By(1);
     playsoundtoteam: "self playSoundToTeam(\"mp_bomb_plant\", \"allies\");"
         => |t| heard(t, "EV_SOUND_ALIAS"), By(1);
+    playsoundtoplayer: "self playSoundToPlayer(\"mp_bomb_plant\", self);" => sounds, By(1);
+    playfxontag: "playFxOnTag(1, self, \"J_Head\");" => fx_on_him, Is(1);
+    hide: "self hide();" => shown, Is(0);
+    // `r.broadcastTime` goes ahead of the mask, 300 ms past the loop too, but not in a killcam.
+    playloopsound: "self playLoopSound(\"mp_bomb_plant\");"
+        => |t| shown(t) + 10 * replayed(t), Is(1);
+    stoploopsound [button::USE_RELOAD]: "self stopLoopSound();" => shown, By(0);
+    showtoplayer: "self showToPlayer(self);" => shown, By(0);
+    showtoplayer: "self showToPlayer(getEntArray(\"player\", \"classname\")[1]);" => shown, Is(1);
+    showtoplayer: "level.hold = spawn(\"script_model\", self.origin); \
+         level.hold setModel(level.body); level.hold hide(); level.hold showToPlayer(self);"
+        => held_seen, Is(1);
+    show: "level.hold show();" => held_seen, Is(3);
+    linkto: "level.hold delete(); level.hold = spawn(\"script_origin\", (0, 0, 0)); \
+         level.hold linkTo(self, \"J_Spine4\", (0, 0, 0), (0, 0, 0));"
+        => |t| t.level.rt.host.links.tagged().count() as i32, By(1);
+    linkto: "level.r = distance(level.hold.origin, self getTagOrigin(\"j_spine4\")) < 1; \
+         level.hold.origin = self.origin + (0, 0, 100); \
+         level.hold linkTo(self, \"j_spine4\");" => answer, Is(1);
+    linkto: "level.r = int(level.hold.origin[2] - self.origin[2] + 0.5); level.hold delete();"
+        => answer, Is(100);
     pingplayer: "self pingPlayer();" => |t| body(t, "lerp.eFlags") & 0x40_0000, Is(0x40_0000);
     getattachsize: "level.r = self getAttachSize();"
         => |t| i32::from(answer(t) == attached(t)), Is(1);
@@ -289,6 +407,12 @@ const ROWS: &[Row<Two>] = rows! {
     freezecontrols: "self freezeControls(false);" => frozen, Is(0);
     disableweapons: "self disableWeapons();" => disabled, Is(wf::DISABLED as i32);
     enableweapons: "self enableWeapons();" => disabled, Is(0);
+    allowads [button::ADS_MODE]: "self allowADS(false);" => sighted, Is(0);
+    playerads [button::ADS_MODE]: "level.r = int(self playerADS() * 100); self allowADS(true);"
+        => answer, Is(0);
+    allowsprint: "self allowSprint(false);" => barred, Is(pmf::NO_SPRINT as i32);
+    allowjump: "self allowSprint(true); self allowJump(false);" => barred, Is(pmf::NO_JUMP as i32);
+    allowjump: "self allowJump(true);" => barred, Is(0);
     shellshock: "self shellShock(\"flashbang\", 2);"
         => |t| word(t, ps!("shellshockDuration")), Is(2000);
     stopshellshock: "self stopShellShock();" => |t| word(t, ps!("shellshockDuration")), Is(0);
@@ -298,10 +422,20 @@ const ROWS: &[Row<Two>] = rows! {
         => |t| { let held = word(t, ps!("weapon")); named(t, "held", held as usize) }, Is(1);
     getweaponslist: "list = self getWeaponsList(); level.r = list.size;"
         => |t| i32::from(answer(t) == guns(t)), Is(1);
+    getweaponslistprimaries: "level.r = self getWeaponsListPrimaries().size;"
+        => |t| i32::from(answer(t) == primaries(t)), Is(1);
+    weapontype: "level.r = weaponType(\"frag_grenade_mp\") == \"grenade\";" => answer, Is(1);
+    weaponisboltaction: "level.r = weaponIsBoltAction(\"m40a3_mp\") \
+         + 2 * weaponIsBoltAction(\"m16_mp\");" => answer, Is(1);
+    weaponissemiauto: "level.r = weaponIsSemiAuto(\"m14_mp\") \
+         + 2 * weaponIsSemiAuto(\"m16_mp\");" => answer, Is(1);
     setweaponammostock: "self setWeaponAmmoStock(level.gun, 11);" => |t| rounds(t).0, Is(11);
     getweaponammostock: "level.r = self getWeaponAmmoStock(level.gun);" => answer, Is(11);
     setweaponammoclip: "self setWeaponAmmoClip(level.gun, 7);" => |t| rounds(t).1, Is(7);
     getweaponammoclip: "level.r = self getWeaponAmmoClip(level.gun);" => answer, Is(7);
+    getfractionmaxammo: "f = self getFractionMaxAmmo(level.gun) * weaponMaxAmmo(level.gun); \
+         level.r = (f > 10.99 && f < 11.01) + int(self getFractionMaxAmmo(\"nosuch_mp\"));"
+        => answer, Is(2);
     getammocount: "level.r = self getAmmoCount(level.gun);" => answer, Is(18);
     anyammoforweaponmodes: "level.r = self anyAmmoForWeaponModes(level.gun);" => answer, Is(1);
     givemaxammo: "self giveMaxAmmo(level.gun);" => |t| rounds(t).0, Moves;
@@ -316,6 +450,33 @@ const ROWS: &[Row<Two>] = rows! {
     setplayerangles [button::PRONE]:
         "self setPlayerAngles((60, self.angles[1] + 180, 0)); level.view = self getPlayerAngles();"
         => prone_view, Is(85_045);
+    // The mark on the same tag is where retail's own link puts one.
+    linkto: "level.at = self.origin; level.hold = spawn(\"script_model\", self.origin + (0, 0, 200)); \
+         level.hold setModel(level.body); level.hold.angles = (10, 30, 5); \
+         level.mark = spawn(\"script_origin\", (0, 0, 0)); \
+         level.mark linkTo(level.hold, \"j_head\", (5, 7, 11), (0, 0, 0)); \
+         self linkTo(level.hold, \"j_head\", (5, 7, 11), (0, 90, 0));"
+        => |t| word(t, ps!("pm_type")), Is(pm_type::NORMAL_LINKED);
+    linkto: "level.r = distance(self.origin, level.mark.origin) < 0.01 \
+         && distance(self.origin, level.hold.origin) > 50; \
+         self unlink(); self setOrigin(level.at); level.mark delete();" => answer, Is(1);
+    hidepart: "level.hold hidePart(\"j_head\"); level.hold hidePart(\"j_spine4\");"
+        => hidden_parts, Is(2);
+    showallparts: "level.hold showAllParts();" => hidden_parts, Is(0);
+    // The level's, on no player.
+    physicsjolt: "level.hold delete(); physicsJolt(self.origin, 100, 50, (0, 0, 0));"
+        => jolted, Is(100_050);
+    vectorlerp: "level.r = distance(vectorLerp((1, 2, 3), (11, -8, 1003), 0.3), (4, -1, 303)) < 0.01;"
+        => answer, Is(1);
+    vectorfromlinetopoint: "v = vectorFromLineToPoint((0, 0, 5), (10, 0, 5), (40, 3, 1)); \
+         level.r = distance(v, (0, 3, -4)) < 0.01;" => answer, Is(1);
+    soundexists: "level.r = soundExists(\"MP_bomb_plant\") + 2 * soundExists(\"nosuch_alias\");"
+        => answer, Is(1);
+    distance2d: "level.r = int(distance2D((0, 0, 50), (30, 40, 0)));" => answer, Is(50);
+    ambientstop: "ambientStop(2);" => ambient_ends, Is(1);
+    getpartname: "m = \"body_mp_usmc_assault\"; level.r = 100 * getNumParts(m) \
+         + 10 * getNumParts(\"nosuch_model\") + (getPartName(m, 23) == \"j_spine4\");"
+        => answer, Is(5121);
     // What goes ahead of a spawn ends with the old life, what follows acts on the new one.
     spawn: "level.at = self.origin; level.hold = spawn(\"script_origin\", level.at); \
          self setPlayerAngles((0, 40, 0)); self setOrigin(level.at + (0, 0, 90)); \
@@ -324,10 +485,16 @@ const ROWS: &[Row<Two>] = rows! {
          self setOrigin(level.at + (0, 0, 90)); self linkTo(level.hold);" => stands, Is(911_231);
     unlink: "self unlink(); level.hold delete();"
         => |t| word(t, ps!("pm_type")), Is(pm_type::NORMAL);
+    // `r.clientMask` is the entity's, which a spawn leaves alone.
+    hide: "self hide(); self spawn(self.origin, self.angles);" => shown, Is(0);
+    show: "self show();" => shown, Is(1);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"
         => |t| stat(t, 0), By(-20);
+    getnormalhealth: "m = spawn(\"script_origin\", self.origin); m.health = 3; \
+         level.r = int(self getNormalHealth() * 100 + 0.5) + 1000 * int(m getNormalHealth()); \
+         m delete();" => answer, Is(3080);
     setnormalhealth: "self setNormalHealth(0.5);" => |t| stat(t, 0), Is(50);
     allowspectateteam: "self allowSpectateTeam(\"axis\", true);"
         => |t| i32::from(t.level.rt.host.clients[0].no_spectate) & 2, Is(0);
@@ -337,7 +504,8 @@ const ROWS: &[Row<Two>] = rows! {
     spawn: "self spawn(self.origin, self.angles);" => |t| stat(t, 4), By(1);
     // A spawn frees him, of what his last frame did too.
     freezecontrols: "self freezeControls(true); self pingPlayer(); \
-         self shellShock(\"flashbang\", 5);" => held_down, Moves;
+         self shellShock(\"flashbang\", 5); self allowADS(false); self allowSprint(false); \
+         self allowJump(false);" => held_down, Moves;
     spawn: "self disableWeapons(); self spawn(self.origin, self.angles);" => held_down, Is(0);
     // All nineteen slots taken, of which the wire has room for six.
     attach: "for (i = self getAttachSize(); i < 19; i++) self attach(level.head, \"tag_\" + i);"

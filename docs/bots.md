@@ -3,7 +3,7 @@
 vcod-server can fill a server with bots in all four games: CoD 1.1 and
 1.5, United Offensive, CoD2 1.3 and CoD4 1.7. Retail has none, so
 everything here is vcod's own. A bot is a real client: it takes a slot,
-joins through the stock menus, and shows in the scoreboard and in
+joins through the game's menus, and shows in the scoreboard and in
 `status` like anyone else. Retail clients see bots as ordinary players.
 
 This page covers running bots, [how a bot thinks](#how-a-bot-thinks) and
@@ -415,6 +415,27 @@ CoD4's menus have no "Grenade!" and no "Enemy down!", so its bots send
 neither: the stock battle chatter says both for bots and players alike.
 In English CoD4 prints "Follow me!" as "On me!", "Enemy spotted!" as
 "Contact!" and "Yes sir" as "Roger.".
+
+### A mod's menus
+
+On a mod with menus of its own a bot reads what a player's client reads: the
+`.menu` files on the search path, on CoD4 the menus in the zones and in the
+mod's `mod.ff`. It sees the buttons that the cvars show it and presses one
+every 0.6 to 1.2 s.
+
+- It gives its stock answer (its team, a weapon, a class) while the menu has
+  a button for it. Else it presses the button for its team or
+  `autoassign`, or one of the others at random: class, weapon, loadout,
+  confirm. A popup that the client opens by itself counts as a menu.
+- A button that brought the bot back to the same menu is left alone while
+  another is there. After the last it waits 5 s and starts over, then 10 s,
+  up to 80 s.
+- With no menu open, a bot that spectates presses Escape after 5 s and
+  goes on from the menu that the mod put there.
+- It leaves a menu alone that opens while it plays.
+
+It cannot answer a class menu that no file or zone on the server holds: a
+CoD4 mod whose `mod.ff` is missing.
 
 ## Per game
 

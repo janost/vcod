@@ -291,6 +291,7 @@ impl App {
                 draw: hud::DrawToggles::default(),
                 weapon_select: 0,
                 own_client: None,
+                crosshair_client: None,
                 server_address: None,
                 interrupted: false,
             });

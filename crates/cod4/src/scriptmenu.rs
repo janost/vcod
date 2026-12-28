@@ -6,7 +6,7 @@
 use crate::assets::Assets;
 use crate::assets::ui::{ItemExps, Menu, Statement, TypeData};
 use crate::map::stub_name;
-use crate::menuexp::Value;
+use crate::menuexp::{self, Env, Value};
 use std::sync::Arc;
 
 /// A menu's responses and redirects, and its layout.
@@ -56,6 +56,8 @@ pub struct Layout {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayoutItem {
     pub name: String,
+    /// `group` (+52): `show` and `hide` take it as they take the name.
+    pub group: String,
     /// `type` (+180): 0 text, 1 button, 8 owner draw, ..
     pub kind: i32,
     /// `window.rect` (+4): x, y, w, h on the 640x480 grid, then the
@@ -477,8 +479,47 @@ impl ScriptMenu {
     }
 }
 
+impl LayoutItem {
+    /// `Item_EnableShowViaDvar`: whether `dvarTest`'s value is in `enableDvar`'s list, read through
+    /// `flag` (1 enable, 4 show: the flag set, listed; else not listed); true with no test.
+    pub fn dvar_enabled(&self, flag: i32, env: &dyn Env) -> bool {
+        let (Some(list), Some(test)) = (
+            self.enable_dvar.as_deref().filter(|s| !s.is_empty()),
+            self.dvar_test.as_deref().filter(|s| !s.is_empty()),
+        ) else {
+            return true;
+        };
+        let v = env.dvar(test).unwrap_or_default();
+        let listed = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, list)
+            .iter()
+            .any(|t| t != ";" && t.eq_ignore_ascii_case(&v));
+        listed == (self.dvar_flags & flag != 0)
+    }
+
+    /// `Item_IsVisible`: `WINDOW_VISIBLE`, its `dvarTest`'s show or hide, and its `visible when`.
+    pub fn visible(&self, env: &dyn Env) -> bool {
+        self.dynamic_flags & WINDOW_VISIBLE != 0
+            && (self.dvar_flags & 0xc == 0 || self.dvar_enabled(4, env))
+            && (self.exps.visible.is_empty() || menuexp::truth(&self.exps.visible, env))
+    }
+}
+
 impl Layout {
-    fn of(m: &Menu, a: &Assets) -> Layout {
+    /// The scripts' `show` and `hide` (`Menu_ShowItemByName`): every item `name` names or groups.
+    pub fn show(&mut self, name: &str, on: bool) {
+        for it in self
+            .items
+            .iter_mut()
+            .filter(|it| it.name.eq_ignore_ascii_case(name) || it.group.eq_ignore_ascii_case(name))
+        {
+            it.dynamic_flags = match on {
+                true => it.dynamic_flags | WINDOW_VISIBLE,
+                false => it.dynamic_flags & !WINDOW_VISIBLE,
+            };
+        }
+    }
+
+    pub fn of(m: &Menu, a: &Assets) -> Layout {
         let r = Raw(&m.raw);
         let cmds = |s: &Option<String>| s.as_deref().map(Cmd::parse).unwrap_or_default();
         let keys = |k: &[(i32, String)]| k.iter().map(|(k, s)| (*k, Cmd::parse(s))).collect();
@@ -507,6 +548,7 @@ impl Layout {
                     let r = Raw(&it.raw);
                     LayoutItem {
                         name: it.window.name.clone().unwrap_or_default(),
+                        group: it.window.group.clone().unwrap_or_default(),
                         kind: it.kind,
                         rect: r.rect(4),
                         align: [r.i(20), r.i(24)],

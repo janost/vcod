@@ -498,6 +498,31 @@ impl Movers {
         start
     }
 
+    /// CoD4's `vibrate` (0x809bad0): the angles swing by `sway` either side of `from`, a turn of
+    /// the sine a `period`, and settle at `from` once `secs` and one period more are over: the
+    /// sine's clock starts at the end of `secs`.
+    pub fn vibrate(
+        &mut self,
+        id: EntId,
+        now_ms: i32,
+        from: Vec3,
+        sway: Vec3,
+        period: f32,
+        secs: f32,
+    ) {
+        let apos = &mut self.row(id).apos;
+        apos.current = Trajectory {
+            tr_type: TR_SINE,
+            tr_time: now_ms.wrapping_add((secs * 1000.0) as i32),
+            tr_duration: trunc_ms(period),
+            base: from,
+            delta: sway,
+        };
+        apos.segs.dest = from;
+        apos.notify = Some(ROTATEDONE);
+        apos.started = true;
+    }
+
     /// `movegravity(velocity, seconds)`: one gravity segment from `from`,
     /// `r.currentOrigin` with no evaluation of what ran before (0x60667),
     /// bounded only in when the notify comes.
@@ -1191,10 +1216,14 @@ fn spawn_static(
     true
 }
 
-/// Whether `id` is a [`spawn_sine`] mover, which the wire sends as `eType`
-/// 5 (`InitMover`, 0x56619).
-pub fn is_sine(host: &GameHost, id: EntId) -> bool {
-    host.movers.rows.get(&id).is_some_and(|m| m.sine)
+/// Whether a group of `id` came into this frame on a `TR_SINE`, whose push crushes what fits
+/// nowhere (1.1d 0x55617, 1.7 0x80999d9): a [`spawn_sine`] mover or one a script vibrates.
+pub fn on_sine(host: &GameHost, id: EntId) -> bool {
+    host.movers.rows.get(&id).is_some_and(|m| {
+        let now = (&m.pos, &m.apos);
+        let (pos, apos) = m.unreached.as_ref().map_or(now, |(p, a, _)| (p, a));
+        [pos, apos].iter().any(|p| p.current.tr_type == TR_SINE)
+    })
 }
 
 /// The `health` `SP_func_static`'s pain arm writes (0x582d7).

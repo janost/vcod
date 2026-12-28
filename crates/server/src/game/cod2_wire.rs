@@ -24,6 +24,7 @@ use super::cod2::Cod2Level;
 use super::entity::HudState;
 use super::fields::{Route, route_hud_cod2};
 use super::host::GameHost;
+use super::temp_entity::withheld;
 
 /// What `game::wire` builds a CoD2 entity in (cod2-protocol.md 12, 14.1): CoD2 has no 1.1
 /// `ET_MOVER`, so a brush mover is a 6 like the script models, and an item's `eFlags` are 0.
@@ -334,19 +335,10 @@ impl Cod2Level {
     pub fn world_entities(&mut self, svs: i32) -> BTreeMap<u32, (EntityState, bool)> {
         let level = self;
         level.rt.expire_broadcast_times(svs);
-        // `hide` (0x8112130) keeps the entity out of every snapshot; its `EF_NODRAW` still rides
-        // the baseline (cod2-protocol.md 15.8).
         let mut out: BTreeMap<u32, (EntityState, bool)> = level
             .rt
             .packet_entities(PROTOCOL_118.as_cod1_shim())
             .into_iter()
-            .filter(|(n, _)| {
-                let ents = &level.rt.host.ents;
-                !ents
-                    .handle(*n)
-                    .and_then(|id| ents.get(id))
-                    .is_some_and(|e| e.hidden)
-            })
             .map(|(n, e)| (n, (e, level.rt.in_snapshot_broadcast(n))))
             .collect();
         for slot in 0..level.players.len() {
@@ -419,23 +411,11 @@ impl Cod2Level {
         let viewer = client_num as usize;
         match frame {
             None => {
-                // A temp entity's scope (all but the victim, the victim
-                // alone), tested against `ps.clientNum`.
-                let hidden: std::collections::HashSet<u32> = self
-                    .rt
-                    .temp_entities()
-                    .filter(|(_, te)| !te.scope.admits(viewer))
-                    .map(|(n, _)| n)
-                    .collect();
+                let hidden = withheld(&self.rt.snapshot_scopes(true), viewer);
                 (self.cull(live, &hidden, client_num, ps, 0), None)
             }
             Some(f) => {
-                let hidden: std::collections::HashSet<u32> = f
-                    .scopes
-                    .iter()
-                    .filter(|(_, scope)| !scope.admits(viewer))
-                    .map(|(n, _)| *n)
-                    .collect();
+                let hidden = withheld(&f.scopes, viewer);
                 let ents = f.entities.iter().map(|(n, e)| (*n, &e.0, e.1));
                 let ents = self.prepare_cull(ents, f.time);
                 let shift = self.level_time() - f.time;
@@ -521,11 +501,7 @@ impl Cod2Level {
                 .flatten();
             clients.push(archived);
         }
-        let scopes = self
-            .rt
-            .temp_entities()
-            .map(|(n, te)| (n, te.scope))
-            .collect();
+        let scopes = self.rt.snapshot_scopes(false);
         let frame = Frame {
             time: self.level_time(),
             unread: world.is_none(),
@@ -637,6 +613,10 @@ fn link(
     crate::world::link_at(vis, o, a, bmodel, super::wire::link_box_of(class))
 }
 
+/// CoD2's `EV_SOUND_ALIAS_AS_MASTER` among the host's events, which are 1.1's: that has none.
+pub const EV_SOUND_ALIAS_AS_MASTER: i32 =
+    vcod_common::net::event_ids::EV_FOREIGN | c2ev::EV_SOUND_ALIAS_AS_MASTER;
+
 /// A 1.1 event as CoD2's table numbers it (cod2-protocol.md 15.2; the bullet hits cod2-efx.md 6.2).
 /// `None` for one CoD2 has no event for, which is not sent.
 pub fn event_to_cod2(event: i32) -> Option<i32> {
@@ -649,6 +629,7 @@ pub fn event_to_cod2(event: i32) -> Option<i32> {
     match event {
         v1::EV_BULLET_HIT_SMALL => return Some(c2::EV_BULLET_HIT_SMALL),
         v1::EV_BULLET_HIT_LARGE => return Some(c2::EV_BULLET_HIT_LARGE),
+        EV_SOUND_ALIAS_AS_MASTER => return Some(c2::EV_SOUND_ALIAS_AS_MASTER),
         _ => {}
     }
     macro_rules! by_name {
@@ -933,15 +914,13 @@ fn hud_value(host: &GameHost, id: EntId, read: usize) -> Option<Value> {
 
 fn hud_i32(host: &GameHost, id: EntId, read: usize) -> i32 {
     hud_value(host, id, read)
-        .as_ref()
-        .and_then(crate::game::builtins::args::as_int)
+        .and_then(Value::as_i32)
         .unwrap_or(0)
 }
 
 fn hud_f32(host: &GameHost, id: EntId, read: usize) -> f32 {
     hud_value(host, id, read)
-        .as_ref()
-        .and_then(crate::game::builtins::args::as_float)
+        .and_then(Value::as_f32)
         .unwrap_or(0.0)
 }
 
@@ -1004,7 +983,7 @@ mod tests {
             let v = Value::String(cx.intern_exact("script_model"));
             host.set_field(cx, e, atom, v).unwrap();
             let ent = host.ents.get_mut(e).unwrap();
-            ent.hidden = true;
+            ent.hidden_from = u64::MAX;
             ent.events.events[0] = ev::EV_FIRE_WEAPON_MG42;
             ent.events.parms[0] = 7;
             ent.events.events[1] = ev::EV_UO_OVERHEATING;

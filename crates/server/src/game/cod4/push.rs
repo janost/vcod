@@ -1,11 +1,12 @@
 //! 1.7's `G_MoverTeam` (`cod4_lnxded` 0x809940c) and `G_RunClient` (0x80a66d6) on a CoD4 level: the
-//! shared push (`crate::push`) over its players, dropped weapons and grenades
+//! shared push (`crate::push`) over its players, dropped weapons, grenades and corpses
 //! (docs/research/cod4-pmove.md 21).
 
 use glam::Vec3;
 use vcod_cod4::pmove::{self, PmWorld, Tr};
 use vcod_common::collision::Pusher;
 use vcod_common::movetrace::Body;
+use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::ENTITYNUM_NONE;
 use vcod_common::patch::Arith;
 use vcod_gsc::{Cx, EntId, Value};
@@ -14,6 +15,7 @@ use super::clip::{Body4, Cod4Clip};
 use super::item::{ITEM_MAXS, ITEM_MINS};
 use super::level::{Cod4Level, PsExt as _, ps};
 use super::missile::{MASK_GRENADE, grenade_half};
+use crate::game::corpse::put_vec;
 use crate::game::host::GameHost;
 use crate::game::mover::Step;
 use crate::game::script::PassStop;
@@ -64,9 +66,25 @@ impl PushWorld for Cod4Clip<'_> {
     }
 }
 
-/// A dropped weapon or a grenade as the push reads it.
+/// A dropped weapon, a grenade or a corpse as the push reads it.
 pub fn loose_body(host: &GameHost, id: EntId) -> Option<ItemBody> {
     let c4 = host.cod4();
+    if let Some(b) = host.bodies.body(id.0) {
+        let c = b.moving?;
+        // Contents 0x4000000 under a `clipmask`: only its ground takes it along, and any spot
+        // fits (0x8099e72, 0x8098fca). No mask gives both.
+        return Some(ItemBody {
+            origin: c.origin,
+            mins: crate::game::corpse::MINS,
+            maxs: c.maxs,
+            mask: 0,
+            ground: b
+                .state
+                .get(&super::COD4_HOST_PROTO, EsField::GroundEntityNum),
+            pass: None,
+            normal: Vec3::ZERO,
+        });
+    }
     if let Some(it) = c4.items.iter().find(|i| i.id == id) {
         return Some(ItemBody {
             origin: it.origin,
@@ -106,6 +124,11 @@ pub fn place_loose(
         Some(ItemPush::At(_)) if g != step.number => ENTITYNUM_NONE,
         _ => g,
     };
+    if let Some(ItemPush::At(at)) = fit
+        && place_corpse(host, id, at)
+    {
+        return;
+    }
     let c4 = host.cod4_mut();
     if let Some(it) = c4.items.iter_mut().find(|i| i.id == id) {
         it.ground = ground(it.ground);
@@ -129,6 +152,9 @@ pub fn place_loose(
 
 /// `G_MoverTeam`'s undo (0x8099acd..0x8099b50): a grenade's angles keep the turn.
 pub fn restore_loose(host: &mut GameHost, cx: &mut Cx, id: EntId, was: &ItemBody) {
+    if place_corpse(host, id, was.origin) {
+        return;
+    }
     let c4 = host.cod4_mut();
     if let Some(it) = c4.items.iter_mut().find(|i| i.id == id) {
         (it.origin, it.base) = (was.origin, was.origin);
@@ -137,6 +163,23 @@ pub fn restore_loose(host: &mut GameHost, cx: &mut Cx, id: EntId, was: &ItemBody
         m.surface_normal = was.normal;
         link_grenade(host, cx, id);
     }
+}
+
+/// `r.currentOrigin` and `pos.trBase` of the corpse `id`, if it is one.
+fn place_corpse(host: &mut GameHost, id: EntId, at: Vec3) -> bool {
+    let Some(b) = host.bodies.body_mut(id.0) else {
+        return false;
+    };
+    put_vec(
+        &mut b.state,
+        &super::COD4_HOST_PROTO,
+        EsField::POS_TR_BASE,
+        at,
+    );
+    if let Some(c) = &mut b.moving {
+        c.origin = at;
+    }
+    true
 }
 
 /// A grenade's `r.currentOrigin` where the scripts read it, and its link there.
@@ -155,7 +198,7 @@ impl Cod4Level {
     /// `G_RunClient` on its turn.
     pub(super) fn run_entities(&mut self, now_ms: i32) {
         let links = (self.players.iter().enumerate())
-            .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to?.0)))
+            .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to.as_ref()?.parent)))
             .collect();
         let mut pass = self.rt.begin_entity_pass(links);
         let world = self.rt.host.world.clone();
@@ -178,9 +221,10 @@ impl Cod4Level {
             .filter_map(|slot| self.rider(slot))
             .collect();
         let mut riders = before.clone();
-        // The tree holds no dropped weapon.
-        let items = &self.rt.host.cod4().items;
-        step.listed.extend(items.iter().map(|i| i.id.0));
+        // The tree holds no dropped weapon and no corpse.
+        let host = &self.rt.host;
+        (step.listed).extend(host.cod4().items.iter().map(|i| i.id.0));
+        (step.listed).extend(host.bodies.corpses().map(|(n, _)| n));
         let blocks: Vec<Body4> = self.mantle_blocks.boxes().collect();
         let world = Cod4Clip {
             clip: &clip,
@@ -219,12 +263,12 @@ impl Cod4Level {
 
     /// `G_RunClient` on a linked client: at his offset in the parent's frame.
     fn run_client_link(&mut self, slot: usize) {
-        let Some((parent, offset)) = self.players[slot].as_ref().and_then(|p| p.link_to) else {
+        let Some(link) = (self.players[slot].as_ref()).and_then(|p| p.link_to.clone()) else {
             return;
         };
         // A `delete()` lets its children go inside the call (`G_FreeEntity`); ours frees later.
-        let deleted = (self.rt.host.ents.get(parent)).is_none_or(|e| e.unlinked);
-        match self.rt.linked_spot(parent, offset).filter(|_| !deleted) {
+        let deleted = (self.rt.host.ents.get(link.parent)).is_none_or(|e| e.unlinked);
+        match self.rt.linked_spot(&link).filter(|_| !deleted) {
             Some(at) => {
                 if let Some(ps) = self.move_client(slot, at) {
                     self.relink(slot, &ps);

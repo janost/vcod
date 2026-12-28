@@ -17,8 +17,8 @@ const LEFT_OUT: &[(&str, &str)] = &[
         "a hud element's",
     ),
     (
-        "delete getattachignorecollision hide movegravity moveto notsolid placespawnpoint \
-         playloopsound rotateroll rotateto rotatevelocity show solid stoploopsound",
+        "delete getattachignorecollision movegravity moveto notsolid placespawnpoint \
+         rotateroll rotateto rotatevelocity solid",
         "called on the scripts' own entities, never on a player",
     ),
     (
@@ -73,6 +73,38 @@ fn heard(f: &mut Fight, event: i32) -> i32 {
     (seen(f).iter())
         .filter(|e| e.i32("eType") == etype && e.i32("eventParm") > 0 && near(e))
         .count() as i32
+}
+
+/// Whether client 1 sees client 0's body.
+fn shown(f: &mut Fight) -> i32 {
+    i32::from(seen(f).iter().any(|e| e.number == 0))
+}
+
+/// Whether client 0's playerstate ring holds `EV_PLAY_FX_ON_TAG`.
+fn fx_on_him(f: &mut Fight) -> i32 {
+    let event = vcod_cod2::net::events::EV_PLAY_FX_ON_TAG;
+    i32::from((0..4).any(|k| ps(f, &format!("events[{k}]")) == event))
+}
+
+/// How far past the last frame, one after the row's, the ambient configstring's fade ends.
+fn ambient_ends(f: &mut Fight) -> i32 {
+    let host = &f.level.rt.host;
+    let slot = host.profile.spawn.ambient_slot;
+    let end = host.configstrings[slot].strip_prefix("t\\");
+    end.map_or(-1, |t| t.parse::<i32>().unwrap() - host.level_time_ms)
+}
+
+/// Whether `level.hud` reads as a new element of client 0's.
+fn fresh_hud(f: &mut Fight) -> i32 {
+    let vcod_gsc::Value::Entity(hud) = f.level.rt.level_field("hud") else {
+        return -1;
+    };
+    let e = f.level.rt.host.ents.get(hud).unwrap();
+    let new = super::entity::HudState {
+        owner: 0,
+        ..Default::default()
+    };
+    i32::from(e.hud == Some(new) && e.engine == super::entity::hud_defaults(false))
 }
 
 /// The weapons client 0 holds.
@@ -152,6 +184,27 @@ const ROWS: &[Row<Fight>] = rows! {
     // The body and what hangs on it.
     playsound: "self playSound(\"MP_bomb_plant\");"
         => |f| heard(f, vcod_cod2::net::events::EV_SOUND_ALIAS), By(1);
+    playsoundasmaster: "self playSoundAsMaster(\"MP_bomb_plant\");"
+        => |f| heard(f, vcod_cod2::net::events::EV_SOUND_ALIAS_AS_MASTER), By(1);
+    playfxontag: "playFxOnTag(1, self, \"J_Head\");" => fx_on_him, Is(1);
+    hide: "self hide();" => shown, Is(0);
+    show: "self show();" => shown, Is(1);
+    hide: "self hide();" => shown, Is(0);
+    // `r.broadcastTime` goes ahead of the mask, 300 ms past the loop too.
+    playloopsound: "self playLoopSound(\"MP_bomb_plant\");" => shown, Is(1);
+    stoploopsound [8]: "self stopLoopSound();" => shown, By(0);
+    showtoplayer: "self showToPlayer(self);" => shown, By(0);
+    showtoplayer: "self showToPlayer(getEntArray(\"player\", \"classname\")[1]);" => shown, Is(1);
+    // The spine marker of AWE's stance check.
+    linkto: "level.hold = spawn(\"script_origin\", (0, 0, 0)); \
+         level.hold linkTo(self, \"J_Spine4\", (0, 0, 0), (0, 0, 0));"
+        => |f| f.level.rt.host.links.tagged().count() as i32, By(1);
+    linkto: "up = level.hold.origin - self.origin; \
+         level.r = length((up[0], up[1], 0)) < 15 && up[2] > 40 && up[2] < 60; \
+         level.hold.origin = self.origin + (0, 0, 100); level.hold linkTo(self, \"j_spine4\");"
+        => answer, Is(1);
+    linkto: "level.r = int(level.hold.origin[2] - self.origin[2] + 0.5); level.hold delete();"
+        => answer, Is(100);
     pingplayer: "self pingPlayer();" => |f| body(f, "eFlags") & 0x40_0000, Is(0x40_0000);
     getattachsize: "level.r = self getAttachSize();"
         => |f| i32::from(answer(f) == attached(f)), Is(1);
@@ -210,6 +263,28 @@ const ROWS: &[Row<Fight>] = rows! {
          radiusDamage(self.origin + (0, 0, 10), 60, 20, 20);" => |f| stat(f, 0), By(-20);
     spawn: "self setPlayerAngles((10, 30, 0)); self spawn(self.origin, (0, 200, 0)); \
          a = self getPlayerAngles(); level.r = int(a[1] + 0.5);" => answer, Is(200);
+    // The mark on the same tag is where retail's own link puts one.
+    linkto: "level.at = self.origin; level.hold = spawn(\"script_model\", self.origin + (0, 0, 200)); \
+         level.hold setModel(self.model); level.hold.angles = (10, 30, 5); \
+         level.mark = spawn(\"script_origin\", (0, 0, 0)); \
+         level.mark linkTo(level.hold, \"J_Head\", (5, 7, 11), (0, 0, 0)); \
+         self linkTo(level.hold, \"J_Head\", (5, 7, 11), (0, 90, 0));"
+        => |f| ps(f, "pm_type"), Is(pm_type::NORMAL_LINKED);
+    linkto: "level.r = distance(self.origin, level.mark.origin) < 0.01 \
+         && distance(self.origin, level.hold.origin) > 50; self unlink(); \
+         self setOrigin(level.at); level.mark delete(); level.hold delete();" => answer, Is(1);
+    // The level's, on no player.
+    getweaponmodel: "level.r = (getWeaponModel(\"MP40_mp\") == \"xmodel/weapon_MP40\") \
+         + 2 * (getWeaponModel(\"nosuch_mp\") == \"\");" => answer, Is(3);
+    mapexists: "level.r = mapExists(\"mp_carentan\") + 2 * mapExists(\"mp_nosuch\") \
+         + 4 * isDefined(mapExists());" => answer, Is(1);
+    ambientstop: "ambientStop(2);" => ambient_ends, Is(1950);
+    reset: "level.hud = newClientHudElem(self); level.hud.x = 9; level.hud.fontscale = 2; \
+         level.hud setTimer(5);" => fresh_hud, Is(0);
+    reset: "level.hud reset();" => fresh_hud, Is(1);
+    // `r.clientMask` is the entity's, which a spawn leaves alone.
+    hide: "self hide(); self spawn(self.origin, self.angles);" => shown, Is(0);
+    show: "self show();" => shown, Is(1);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"

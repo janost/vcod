@@ -78,7 +78,7 @@ fn cod4_live_corpses_keep_their_models_and_go_stale() {
                 scene.render_time,
                 scene.server_time,
             );
-            for (n, v) in views.iter().filter(|(_, v)| v.corpse) {
+            for (n, v) in views.iter().filter(|(_, v)| v.frame.corpse) {
                 let Some(c) = players.character(*n) else {
                     continue;
                 };
@@ -215,7 +215,7 @@ impl Watch {
     /// One drawn frame's corpses into [`Watch::corpses`].
     fn see(&mut self, views: &[(u32, &BodyView)]) {
         use vcod_cod4::ragdoll::State;
-        for (n, v) in views.iter().filter(|(_, v)| v.corpse) {
+        for (n, v) in views.iter().filter(|(_, v)| v.frame.corpse) {
             let bones = self.bones(*n);
             let key = (*n, v.frame.client_num, v.frame.eflags & 2);
             let e = self.corpses.entry(key).or_default();
@@ -751,10 +751,10 @@ fn cod4_live_a_frag_flings_the_maps_clutter_and_breaks_a_plate() {
     }
 }
 
-/// Corpse 64 turns ragdoll at 49550 with its hand already in the wall it fell against
+/// Corpse 64 turns ragdoll at 49550 beside a wall, its death anim's hand clear of it
 /// (cod4-player-anims.md 10, 10.7).
 #[test]
-fn the_kill_captures_corpse_fails_the_tunnel_test() {
+fn the_kill_captures_corpse_turns_ragdoll() {
     use crate::play::cod4_players::{Cod4Players, RagdollWorld};
     use vcod_cod4::ragdoll::Dvars;
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -771,7 +771,7 @@ fn the_kill_captures_corpse_fails_the_tunnel_test() {
         clip: world.clip.clone(),
         dvars: Dvars::default(),
     });
-    let (mut ms, mut flipped_at, mut refused_at) = (0.0, None, None);
+    let (mut ms, mut flipped_at, mut runs_at) = (0.0, None, None);
     while !s.finished() {
         ms += 1000.0 / 60.0;
         s.step(ms).unwrap();
@@ -792,17 +792,21 @@ fn the_kill_captures_corpse_fails_the_tunnel_test() {
         if views.iter().any(|(n, v)| *n == 64 && v.ragdoll) {
             flipped_at.get_or_insert(scene.server_time);
         }
-        if players.ragdoll_refused(64) {
-            refused_at.get_or_insert(scene.server_time);
-        }
-        if let Some((r, id)) = players.ragdoll_of(64) {
-            assert!(r.pose(id).is_none(), "a ragdoll ran");
+        assert!(
+            !players.ragdoll_refused(64),
+            "refused at {}",
+            scene.server_time
+        );
+        if let Some((r, id)) = players.ragdoll_of(64)
+            && r.pose(id).is_some()
+        {
+            runs_at.get_or_insert(scene.server_time);
         }
     }
     // The slot takes two snapshots a frame apart and builds on the second.
     assert_eq!(flipped_at, Some(49_550));
     assert!(
-        refused_at.is_some_and(|t| (49_550..=49_650).contains(&t)),
-        "{refused_at:?}"
+        runs_at.is_some_and(|t| (49_550..=49_650).contains(&t)),
+        "{runs_at:?}"
     );
 }

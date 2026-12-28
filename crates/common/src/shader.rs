@@ -226,7 +226,6 @@ impl Shader {
     fn dlight_copy(&self) -> Option<Stage> {
         let mut st = match self.stages.as_slice() {
             [st] => st.clone(),
-            [a, b] => collapse(a, b)?,
             _ => return None,
         };
         let [b0, b1] = st.bundles.as_mut_slice() else {
@@ -253,17 +252,6 @@ impl Shader {
         Some(st)
     }
 
-    /// The first stage as R_SortNewShader (0x4fb790) reads it, after the
-    /// texture-and-lightmap pair collapses (`collapse`): its bundle images
-    /// order shaders of one sort (shader doc 5).
-    pub fn sorting_stage(&self) -> Option<Stage> {
-        match self.stages.as_slice() {
-            [] => None,
-            [a] => Some(a.clone()),
-            [a, b, ..] => Some(collapse(a, b).unwrap_or_else(|| a.clone())),
-        }
-    }
-
     /// The polygon offset the shader draws at: its keyword's, else the
     /// single one for a shader sorted decal.
     pub fn depth_bias(&self) -> Option<PolygonOffset> {
@@ -285,9 +273,10 @@ impl Material {
         } else {
             Technique::Stages
         };
-        let sorting = sh.sorting_stage();
+        // R_SortNewShader (0x4fb790) orders shaders of one sort by its images (shader doc 5)
+        let sorting = sh.stages.first();
         let mut textures = Vec::new();
-        if let Some(st) = &sorting {
+        if let Some(st) = sorting {
             if let Some(b) = st
                 .bundles
                 .iter()
@@ -366,11 +355,12 @@ pub fn default_shader() -> Shader {
     }
 }
 
-/// CollapseMultitexture (0x4fb530) for the pairs the dlight copy can take: an unblended stage and a
-/// `filter` stage, one bundle each, become one, texture first. Every other row of its table
-/// (0x5404d8) leaves what 0x4fb3c0 refuses, so they stay apart here.
+/// CollapseMultitexture (0x4fb530) for its row (none, `filter`): the two stages become one, texture
+/// first, which fogs once. The other rows of its table (0x5404d8) blend the same apart. A third
+/// bundle is only ever the lightmap (`StageParams::fx`).
 fn collapse(a: &Stage, b: &Stage) -> Option<Stage> {
-    if a.bundles.len() != 1 || b.bundles.len() != 1 {
+    let two = a.bundles.len() == 2 && b.bundles[0].image == ImageRef::Lightmap;
+    if (a.bundles.len() != 1 && !two) || b.bundles.len() != 1 {
         return None;
     }
     if a.blend.is_some() || b.blend != Some((BlendFactor::DstColor, BlendFactor::Zero)) {
@@ -383,7 +373,7 @@ fn collapse(a: &Stage, b: &Stage) -> Option<Stage> {
     let mut out = a.clone();
     let mut second = b.bundles[0].clone();
     second.env = TexEnv::Modulate;
-    if out.bundles[0].takes_lightmap_coords() {
+    if !two && out.bundles[0].takes_lightmap_coords() {
         std::mem::swap(&mut out.bundles[0], &mut second);
     }
     out.bundles.push(second);
@@ -1663,6 +1653,11 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
             }
         }
     }
+    if let [a, b, ..] = sh.stages.as_slice()
+        && let Some(st) = collapse(a, b)
+    {
+        sh.stages.splice(..2, [st]);
+    }
     sh
 }
 
@@ -2096,11 +2091,17 @@ textures/sfx/test_water
     }
 
     #[test]
-    fn the_sorting_stage_reads_the_collapsed_pair() {
+    fn a_texture_and_a_filter_stage_collapse_texture_first() {
         let images = |text: &str| {
-            parse_one(text)
-                .sorting_stage()
-                .map(|st| st.bundles.into_iter().map(|b| b.image).collect::<Vec<_>>())
+            let stages = parse_one(text).stages;
+            let first = stages.first()?;
+            Some(
+                first
+                    .bundles
+                    .iter()
+                    .map(|b| b.image.clone())
+                    .collect::<Vec<_>>(),
+            )
         };
         let (a, lm) = (ImageRef::Path("a.tga".into()), ImageRef::Lightmap);
         assert_eq!(
@@ -3111,7 +3112,7 @@ textures/sfx/test_water
         assert_eq!(m.sort, SORT_DECAL);
         assert_eq!(m.depth_bias, Some(PolygonOffset::Single));
         assert_eq!(m.cull, Cull::None);
-        assert_eq!(m.stages.len(), 2);
+        assert_eq!(m.stages.len(), 1);
         // sorted past opaque, the copy still takes the dlight pass
         assert!(matches!(m.dlight, Some(DlightDraw::Stages(ref st)) if st.len() == 1));
         // the collapsed pair sorts by texture then lightmap

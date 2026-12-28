@@ -8,12 +8,13 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
 use vcod_cod2::net::UserCmd2;
+use vcod_cod4::scriptmenu::Layout;
 use vcod_common::net::msg::UserCmd;
 
 use super::{Cod2Server, State};
 use crate::bots::cod2::{self, Cod2Bots, Cod2Frame, Cod2Own};
 use crate::bots::driver::{Body, BotDriver, BotWorld, CoverBody, Joining};
-use crate::bots::{BotView, EnemyView, Noise, yell};
+use crate::bots::{BotView, EnemyView, Noise, clicks, yell};
 use crate::engine::bots::{BotGame, read_reliable};
 use crate::nav::{Follower, NavGraph};
 use crate::server::bot_admin;
@@ -180,7 +181,8 @@ impl Cod2Server {
         }
     }
 
-    /// A bot connected last frame enters the world at once (`begin`); every
+    /// A bot begins the frame after the one it connected in, the least a client needs: his gamestate
+    /// is over one packet, and the rest leaves after a frame (`Engine::transmit_gamestate`). Every
     /// bot reads all its reliable commands sent and acknowledges them.
     fn enter_bots(&mut self) {
         let Some(bots) = self.game.bots.as_ref() else {
@@ -193,11 +195,15 @@ impl Cod2Server {
             let Some(c) = self.core.clients.get_mut(slot).and_then(Option::as_mut) else {
                 continue;
             };
-            if c.state == State::Connected {
-                c.state = State::Active;
-                if let Some(level) = self.game.level.as_mut() {
-                    level.begin(slot);
+            match c.state {
+                State::Connected => c.state = State::Primed,
+                State::Primed => {
+                    c.state = State::Active;
+                    if let Some(level) = self.game.level.as_mut() {
+                        level.begin(slot);
+                    }
                 }
+                _ => {}
             }
             // The bot reads everything sent; its acknowledge says so.
             inbox.insert(slot, read_reliable(c));
@@ -364,7 +370,7 @@ impl BotWorld for Cod2Server {
             .collect()
     }
 
-    /// CoD2 begins a bot as it connects ([`Self::manage`]) and its commands
+    /// CoD2 begins a bot by itself ([`Self::manage`]) and its commands
     /// were acknowledged as read.
     fn read_commands(
         &mut self,
@@ -529,6 +535,22 @@ impl BotWorld for Cod2Server {
     fn menu_index(&self, name: &str) -> Option<usize> {
         let host = &self.cod2_level()?.rt.host;
         crate::configstrings::script_menu_index(&host.configstrings, host.allocators.layout(), name)
+    }
+
+    fn menu_name(&self, i: usize) -> &str {
+        self.cod2_level().map_or("", |l| {
+            let host = &l.rt.host;
+            crate::configstrings::script_menu_name(&host.configstrings, host.allocators.layout(), i)
+        })
+    }
+
+    fn read_menu(&self, name: &str) -> Vec<(String, Layout)> {
+        let game = vcod_common::game::Game::Cod2;
+        (self.game.fs.as_ref()).map_or_else(Vec::new, |fs| clicks::read_file(fs, game, name))
+    }
+
+    fn client_cvar(&self, name: &str) -> Option<String> {
+        self.cod2_level()?.rt.cvars().to_clients(name)
     }
 
     fn menu_wait_ms(&self) -> i32 {

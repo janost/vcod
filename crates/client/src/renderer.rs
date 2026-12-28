@@ -329,12 +329,18 @@ pub(crate) const WORLD_WGSL: &str = concat!(
     include_str!("deform_stage.wgsl"),
     include_str!("deform.wgsl"),
     include_str!("shadow_receive.wgsl"),
+    include_str!("fog.wgsl"),
+    include_str!("camera_fog.wgsl"),
     include_str!("tex_samplers.wgsl")
 );
 
 /// fx.wgsl with the image samplers.
-pub(crate) const FX_WGSL: &str =
-    concat!(include_str!("fx.wgsl"), include_str!("tex_samplers.wgsl"));
+pub(crate) const FX_WGSL: &str = concat!(
+    include_str!("fx.wgsl"),
+    include_str!("fog.wgsl"),
+    include_str!("camera_fog.wgsl"),
+    include_str!("tex_samplers.wgsl")
+);
 
 /// sky.wgsl (farbox and sun sprite) with the image samplers.
 const SKY_WGSL: &str = concat!(include_str!("sky.wgsl"), include_str!("tex_samplers.wgsl"));
@@ -930,15 +936,15 @@ impl Renderer {
             false,
             cull_back,
         );
-        // Overlays are pulled toward the viewer like the engine's polygon
-        // offset (`depth_bias`); their alpha drives MSAA coverage.
+        // Their alpha drives MSAA coverage, which a driver dithers at one sample: there overlays draw
+        // their templates (`templated_world_types`).
         let overlay_pipeline = make_pipeline(
             "overlay pipeline",
             &pipeline_layout,
             "vs_main",
             bias,
             "fs_overlay",
-            true,
+            samples > 1,
             None,
             true,
             cull_back,
@@ -984,6 +990,11 @@ impl Renderer {
                 &tables.layout,
                 &vm_pass,
                 textures,
+                // a CoD1 xmodel winds opposite to the map
+                match fs.game() {
+                    vcod_common::game::Game::Cod1 => wgpu::Face::Front,
+                    _ => wgpu::Face::Back,
+                },
             );
             (
                 stages.join().unwrap(),

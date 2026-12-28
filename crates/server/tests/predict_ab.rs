@@ -830,8 +830,11 @@ fn follow_state(run: &mut Run<'_>, w: &msg::PlayerState) -> bool {
     // to a `script_origin` where the player stands).
     let hold_link = |run: &mut Run<'_>| {
         run.sim.link_to.get_or_insert(vcod_server::spectate::Link {
-            parent: vcod_gsc::EntId(1, 0),
-            offset: [0.0; 3],
+            to: vcod_server::game::link::ClientLink {
+                parent: vcod_gsc::EntId(1, 0),
+                tag: None,
+                offset: [0.0; 3],
+            },
             velocity: [0.0; 3],
         });
         run.sim.ps.origin = Vec3::from(origin);

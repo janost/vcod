@@ -14,6 +14,7 @@ use super::missile::RocketShot;
 use crate::cod4::hardpoint_tests::call_builtin;
 use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
 use crate::engine::GameModule;
+use crate::game::builtins::set::BuiltinSet;
 use crate::game::combat::Attacker;
 
 /// mp_backlot's upstairs crouch SAW.
@@ -33,9 +34,13 @@ impl Run {
         Run::start("mp_backlot", "war", bots)
     }
 
-    /// `map` and `gametype` under `sv_cheats` with `bots` bots in play,
-    /// taken off bot control.
     pub(super) fn start(map: &str, gametype: &str, bots: usize) -> Option<Run> {
+        Run::start_with(map, gametype, bots, &[])
+    }
+
+    /// `map` and `gametype` under `sv_cheats` and `sets` with `bots` bots in play,
+    /// taken off bot control.
+    fn start_with(map: &str, gametype: &str, bots: usize, sets: &[(&str, &str)]) -> Option<Run> {
         let install = vcod_cod4::testing::cod4_install()?;
         let mut sv = Cod4Server::new(
             Cod4Config {
@@ -48,6 +53,9 @@ impl Run {
         );
         sv.set_cvar("sv_pure", "0");
         sv.set_cvar("sv_cheats", "1");
+        for (k, v) in sets {
+            sv.set_cvar(k, v);
+        }
         sv.load(Some(&install)).unwrap();
         let slots = sv.add_peaceful_bots(bots);
         sv.bots_mut().unwrap().wait_for_graph();
@@ -200,15 +208,17 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
     run.tick();
     assert_eq!(run.hint(slot), (12, 0, GUN));
     let view = [-40.0, 70.0];
-    for _ in 0..10 {
-        run.think(slot, view, 0x8);
-        run.tick();
-        if run.level().manned_gun(slot).is_some() {
-            break;
+    let mount = |run: &mut Run| {
+        for _ in 0..10 {
+            run.think(slot, view, 0x8);
+            run.tick();
+            if run.level().manned_gun(slot).is_some() {
+                break;
+            }
         }
-    }
-    let gun = run.gun();
-    assert_eq!(run.level().manned_gun(slot), Some(gun));
+        assert_eq!(run.level().manned_gun(slot), Some(run.gun()));
+    };
+    mount(&mut run);
     let mounted = run.mount_state(slot);
     run.think(slot, view, 0);
     run.tick();
@@ -268,6 +278,25 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
         respawned,
         "owner None busy 0 barrel [-51.0, 0.0, 0.0] teleport true firing false stance None spot [-770.0, 68.0, 258.125]; active 0 eFlags 0x0 pm_flags 0x0 viewlocked 0 1023 clamp 0.0 0.0 0.0 0.0 origin -208.0 2328.0 58.235626 view -89.99999 hint (0, 0, 0)"
     );
+
+    // The arcs a script gives the gun, a negative one 0 (0x80c5940, 0x80c58c8).
+    run.level().set_view_pos(slot, BEHIND, [0.0; 3]);
+    let recv = Some(vcod_gsc::Target::Entity(run.gun()));
+    for (name, degrees) in [("settoparc", 5.0), ("setbottomarc", -3.0)] {
+        let arc = BuiltinSet::cod4().get(name).unwrap();
+        let args = [Value::Float(degrees)];
+        (run.level().rt).with_host(|h, cx| arc(h, cx, recv, &args).unwrap());
+    }
+    run.tick();
+    run.tick();
+    mount(&mut run);
+    for (look, pitch) in [(-40.0, -5.0), (40.0, 0.0)] {
+        run.think(slot, [look, 0.0], 0);
+        run.tick();
+        let gun = run.gun();
+        let barrel = run.level().rt.host.turrets[&gun].angles2[0];
+        assert!((barrel - pitch).abs() < 0.001, "looking {look}: {barrel}");
+    }
 }
 
 /// Retail lets go before `ClientSpawn` places him (0x80a7b8c..0x80a7ecf) and clears the client
@@ -427,7 +456,15 @@ fn a_new_client_inherits_nothing_of_the_slots_last_one() {
         target: None,
         target_offset: Vec3::ZERO,
     };
+    let stable = BuiltinSet::cod4().get("setstablemissile").unwrap();
+    let recv = level.rt.client_entity(left).map(vcod_gsc::Target::Entity);
+    (level.rt).with_host(|h, cx| stable(h, cx, recv, &[Value::Int(1)]).unwrap());
     level.g_fire_rocket(id, rpg as u32, &def, shot);
+    let steady = level.rt.host.cod4().missiles[0].flags;
+    assert_eq!(
+        steady & super::missile::FL_STEADY,
+        super::missile::FL_STEADY
+    );
     replace(level);
     level.rt.host.clients[stays].vitals.health = 1;
     let mut killers = Vec::new();
@@ -567,6 +604,29 @@ fn a_bomb_zone_and_a_drop_under_one_player() {
             .set_view_pos(slot, [eye[0] + 2000.0, eye[1], eye[2] + 2000.0], [0.0; 3]);
         run.tick();
     }
+    // A `trigger_use` is taken from behind too, until it wants a look.
+    let level = run.level();
+    let id = level.rt.host.ents.handle(zone).unwrap();
+    level.rt.with_host(|h, cx| {
+        let class = cx.intern_folded("classname");
+        let v = vcod_gsc::Value::String(cx.intern_exact("trigger_use"));
+        vcod_gsc::Host::set_field(h, cx, id, class, v).unwrap();
+    });
+    let aside = [eye[0] - 60.0, eye[1], eye[2]];
+    let hinted = |run: &mut Run, yaw: f32| {
+        run.level().set_view_pos(a, aside, [0.0, yaw, 0.0]);
+        for _ in 0..2 {
+            run.think(a, [0.0, yaw], 0);
+            run.tick();
+        }
+        run.hint(a).2 == zone
+    };
+    let before = [0.0, 180.0].map(|yaw| hinted(&mut run, yaw));
+    let look = BuiltinSet::cod4().get("usetriggerrequirelookat");
+    let recv = Some(vcod_gsc::Target::Entity(id));
+    (run.level().rt).with_host(|h, cx| look.unwrap()(h, cx, recv, &[]).unwrap());
+    let after = [0.0, 180.0].map(|yaw| hinted(&mut run, yaw));
+    assert_eq!((before, after), ([true, true], [true, false]));
     assert_eq!(zone, 118);
     assert_eq!(seen, [(2, (2, 0, zone)), (1, (w + 4, u32::MAX, drop))]);
 }
@@ -840,4 +900,49 @@ fn the_gunner_is_placed_to_the_bit_as_1_7_places_him() {
         let at = tp::place(&axis, gun, &tag, v(from), &rows, inc).unwrap();
         assert_eq!(at.to_array().map(f32::to_bits), to, "barrel yaw {yaw:#x}");
     }
+}
+
+/// `_oldschool.gsc`'s `trackPickup` on mp_crash's AK47: it waits for the item's `trigger` with the
+/// taker and the gun he gave up, then spawns another where it hung.
+#[test]
+fn an_old_school_gun_is_swapped_for_and_comes_back() {
+    const AT: Vec3 = Vec3::new(-618.0, 1308.0, 275.1);
+    let sets = [
+        ("scr_oldschool", "1"),
+        ("scr_os_pickupweaponrespawntime", "1"),
+    ];
+    let Some(mut run) = Run::start_with("mp_crash", "war", 1, &sets) else {
+        return;
+    };
+    let slot = run.slots[0];
+    let level = run.level();
+    let ak = level.rt.host.cod4().table.index("ak47_mp").unwrap() as u32;
+    let hangs = |run: &mut Run| {
+        let items = &run.level().rt.host.cod4().items;
+        let at = |i: &&super::combat::Item4| i.weapon == ak && i.origin == AT && i.resting();
+        items.iter().find(at).map(|i| (i.id, i.clip, i.stock))
+    };
+    let (first, clip, stock) = hangs(&mut run).expect("the map's AK47");
+    assert_eq!((clip, stock), (30, 60), "`setPickupStartAmmo`");
+    run.level()
+        .set_view_pos(slot, (AT + Vec3::Z * 40.0).into(), [0.0; 3]);
+    run.tick();
+    for _ in 0..40 {
+        run.think(slot, [0.0, 0.0], 0x8);
+        run.tick();
+        if run.level().pm_state(slot).unwrap().has_weapon(ak) {
+            break;
+        }
+    }
+    assert!(run.level().pm_state(slot).unwrap().has_weapon(ak), "taken");
+    assert!(hangs(&mut run).is_none());
+    run.level()
+        .set_view_pos(slot, [1400.0, -2200.0, 150.0], [0.0; 3]);
+    for _ in 0..30 {
+        run.tick();
+    }
+    let (second, ..) = hangs(&mut run).expect("it is back");
+    assert_ne!(first, second);
+    let aborts = run.level().rt.aborts();
+    assert!(aborts.is_empty(), "{aborts:?}");
 }

@@ -101,6 +101,18 @@ pub fn distance(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) 
     )))
 }
 
+/// CoD4's `distance2D(a, b)` (0x80be934, `Vec2Distance` 0x8191648): the x and y gaps, squared,
+/// summed and rooted on the x87 stack.
+pub(super) fn distance_2d(_: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let (a, b) = two_vectors(args, "distance2D takes two vectors")?;
+    let flat = |v: [f32; 3]| Vec3::new(v[0], v[1], 0.0);
+    Ok(Value::Float(vector_distance(
+        MathRounding::Kept,
+        flat(a),
+        flat(b),
+    )))
+}
+
 /// `VectorDistance` as the build rounds it ([`distance`]).
 pub fn vector_distance(r: MathRounding, a: Vec3, b: Vec3) -> f32 {
     if r == MathRounding::Float {
@@ -363,8 +375,8 @@ pub fn angles_to_up(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Valu
 /// The four draws step [`GameHost::script_irand`]'s generator; CoD2's shares `holdrand` with the
 /// rocket's wobble (cod2-combat.md 2.6.1). `randomInt(n)`: `n` under 1 is an error and draws
 /// nothing (map-cycle doc 4.8).
-pub fn random_int(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let n = int(args.first(), "randomInt takes a number")?;
+pub fn random_int(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+    let n = int(cx, args.first(), "randomInt takes a number")?;
     if n <= 0 {
         return Err(ErrorKind::Custom(
             "RandomInt parm must be positive integer.".into(),
@@ -376,17 +388,17 @@ pub fn random_int(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]
 /// `randomFloat(f)` (1.1d 0x5e4bc, 1.5b 0x5f715, UO 0x6b404, CoD2
 /// 0x8113cfe): `flrand(0,
 /// f)` off `holdrand`, any `f`.
-pub fn random_float(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let f = float(args.first(), "randomFloat takes a number")?;
+pub fn random_float(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+    let f = float(cx, args.first(), "randomFloat takes a number")?;
     Ok(Value::Float(host.script_flrand(0.0, f)))
 }
 
 /// `randomIntRange(lo, hi)` (1.1d 0x5e4f0, 1.5b 0x5f757, UO 0x6b446,
 /// CoD2 0x8113d32):
 /// `irand(lo, hi)` off `holdrand`; `hi` not above `lo` is an error.
-pub fn random_int_range(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+pub fn random_int_range(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "randomIntRange takes two numbers";
-    let (lo, hi) = (int(args.first(), USAGE)?, int(args.get(1), USAGE)?);
+    let (lo, hi) = (int(cx, args.first(), USAGE)?, int(cx, args.get(1), USAGE)?);
     if hi <= lo {
         return Err(ErrorKind::Custom(
             "RandomIntRange range must be positive integer.".into(),
@@ -397,9 +409,12 @@ pub fn random_int_range(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[
 
 /// `randomFloatRange(lo, hi)` (1.1d 0x5e554, CoD2 0x8113da0): `hi` not above `lo` is an error, a
 /// NaN bound is not.
-pub fn random_float_range(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+pub fn random_float_range(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "randomFloatRange takes two numbers";
-    let (lo, hi) = (float(args.first(), USAGE)?, float(args.get(1), USAGE)?);
+    let (lo, hi) = (
+        float(cx, args.first(), USAGE)?,
+        float(cx, args.get(1), USAGE)?,
+    );
     if lo >= hi {
         return Err(ErrorKind::Custom(
             "Scr_RandomFloatRange range must be positive float.".into(),
@@ -447,8 +462,8 @@ fn float_degrees(rad: f64) -> Value {
 
 /// `asin`/`acos` refuse anything outside [-1, 1] with `"%g out of range"`
 /// (1.1 .rodata 0x77500).
-fn unit_arg(args: &[Value], usage: &'static str) -> Result<f32, ErrorKind> {
-    let x = float(args.first(), usage)?;
+fn unit_arg(cx: &Cx, args: &[Value], usage: &'static str) -> Result<f32, ErrorKind> {
+    let x = float(cx, args.first(), usage)?;
     if !(-1.0..=1.0).contains(&x) {
         return Err(ErrorKind::Custom(format!(
             "{} out of range",
@@ -459,8 +474,8 @@ fn unit_arg(args: &[Value], usage: &'static str) -> Result<f32, ErrorKind> {
 }
 
 /// `sin(degrees)` (1.1d 0x5e5dc, CoD2 0x8113e16; object model doc 9.3).
-pub fn sin(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let x = float(args.first(), "sin takes a number")?;
+pub fn sin(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let x = float(cx, args.first(), "sin takes a number")?;
     Ok(Value::Float(match host.profile.math {
         MathRounding::Kept => radians(x).fsin().to_f32(),
         MathRounding::Stored => radians(x).to_f64().sin() as f32,
@@ -470,8 +485,8 @@ pub fn sin(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 }
 
 /// `cos(degrees)` (1.1d 0x5e618, CoD2 0x8113e48; object model doc 9.3).
-pub fn cos(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let x = float(args.first(), "cos takes a number")?;
+pub fn cos(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let x = float(cx, args.first(), "cos takes a number")?;
     Ok(Value::Float(match host.profile.math {
         MathRounding::Kept => radians(x).fcos().to_f32(),
         MathRounding::Stored => radians(x).to_f64().cos() as f32,
@@ -482,8 +497,8 @@ pub fn cos(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 
 /// `tan(degrees)` (1.1d 0x5e654, CoD2 0x8113e7a): the sine and the cosine stored as floats, then
 /// divided (object model doc 9.3).
-pub fn tan(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let x = float(args.first(), "tan takes a number")?;
+pub fn tan(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let x = float(cx, args.first(), "tan takes a number")?;
     let (s, c) = match host.profile.math {
         MathRounding::Float => {
             let r = float_radians(x) as f32;
@@ -504,8 +519,8 @@ pub fn tan(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 }
 
 /// `asin(x)` in degrees (1.1d 0x5e6d0, CoD2 0x8113ede; object model doc 9.3).
-pub fn asin(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let x = unit_arg(args, "asin takes a number")? as f64;
+pub fn asin(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let x = unit_arg(cx, args, "asin takes a number")? as f64;
     Ok(match host.profile.math {
         MathRounding::Kept => degrees(x.atan2((1.0 - x * x).sqrt()) as f32),
         MathRounding::Stored => degrees(x.asin() as f32),
@@ -515,8 +530,8 @@ pub fn asin(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 }
 
 /// `acos(x)` in degrees (1.1d 0x5e768, CoD2 0x8113f58; object model doc 9.3).
-pub fn acos(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let x = unit_arg(args, "acos takes a number")? as f64;
+pub fn acos(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let x = unit_arg(cx, args, "acos takes a number")? as f64;
     Ok(match host.profile.math {
         MathRounding::Kept => degrees((1.0 - x * x).sqrt().atan2(x) as f32),
         MathRounding::Stored => degrees(x.acos() as f32),
@@ -526,8 +541,8 @@ pub fn acos(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 }
 
 /// `atan(x)` in degrees (1.1d 0x5e804, CoD2 0x8113fd2; object model doc 9.3).
-pub fn atan(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let x = float(args.first(), "atan takes a number")? as f64;
+pub fn atan(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let x = float(cx, args.first(), "atan takes a number")? as f64;
     Ok(match host.profile.math {
         MathRounding::Float => float_degrees(x.atan()),
         MathRounding::Cod2 => cod2_degrees(x.atan()),

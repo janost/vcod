@@ -7,10 +7,10 @@ struct Camera {
     eye_fog_mode: vec4<f32>,
     // rgb fog colour, a density (GL_EXP)
     fog_color_density: vec4<f32>,
-    // x near, y far (GL_LINEAR); z 1: radial distance (CoD2); w the exp
+    // x near, y far (GL_LINEAR); z 1 CoD2 and CoD4 (camera_fog.wgsl); w the exp
     // fog's start distance (CoD4, 0 before it)
     fog_range: vec4<f32>,
-    // xyz unit view forward; fog depth rides along it
+    // xyz unit view forward
     view_fwd: vec4<f32>,
     // A moved brush model's pose; identity for the world's own draw.
     model: mat4x4<f32>,
@@ -49,7 +49,7 @@ struct StageParams {
     // in eye_off.w (0 distance, 1 angle), a CoD4 eye offset in eye_off.z
     falloff: array<vec4<f32>, 2>,
     // a CoD4 world fx draw (renderer::cod4_worldfx): x featherParms.x,
-    // yz distortionScale
+    // yz distortionScale; w 1: the lightmap is a third bundle
     fx: vec4<f32>,
     // the deforms' clock terms (deform.wgsl)
     deform_ext: array<vec4<f32>, 3>,
@@ -68,7 +68,6 @@ const F_AF_GE128: u32 = 48u;
 const F_BUNDLE0_VECTOR: u32 = 64u;
 const F_BUNDLE1_VECTOR: u32 = 128u;
 const F_EYE_OFFSET: u32 = 256u;
-const F_SKY: u32 = 512u;
 // rgbGen vertex: vertex rgb scaled by identityLight
 const F_VERTEX_HALF: u32 = 1024u;
 // blended onto GL_ONE: fog towards black (0x4d2ad0)
@@ -109,8 +108,7 @@ struct VsOut {
     // BSP vertices are world space at the brush model's spawn pose.
     @location(3) world_pos: vec3<f32>,
     @location(4) uv1: vec2<f32>,
-    // CoD2's fog amount, per vertex as `Fog_VertexCalc` writes it
-    // (cod2-client-perf.md 9); 0 elsewhere
+    // camera_fog.wgsl's `vertex_fog`
     @location(5) fog: f32,
 };
 
@@ -357,43 +355,8 @@ fn vs_prop(in: VsIn) -> VsOut {
     return out;
 }
 
-// glFog GL_EXP / GL_LINEAR factors (configstring 12); depth along the view
-// forward, the fixed-function fog coordinate without GL_NV_fog_distance.
-fn fog_amount(world_pos: vec3<f32>) -> f32 {
-    let mode = camera.eye_fog_mode.w;
-    if (mode == 0.0) {
-        return 0.0;
-    }
-    var d = max(dot(world_pos - camera.eye_fog_mode.xyz, camera.view_fwd.xyz), 0.0);
-    // CoD2's fog runs on the radial distance (fog_range.z 1; fogcalc.hlsl)
-    if (camera.fog_range.z > 0.5) {
-        d = length(world_pos - camera.eye_fog_mode.xyz);
-    }
-    if (mode == 1.0) {
-        return 1.0 - exp(-camera.fog_color_density.a * max(d - camera.fog_range.w, 0.0));
-    }
-    let span = max(camera.fog_range.y - camera.fog_range.x, 0.0001);
-    return clamp((d - camera.fog_range.x) / span, 0.0, 1.0);
-}
-
-// CoD2 (fog_range.z 1) fogs per vertex: `VsOut::fog`.
-fn vertex_fog(world_pos: vec3<f32>) -> f32 {
-    if (camera.fog_range.z > 0.5) {
-        return fog_amount(world_pos);
-    }
-    return 0.0;
-}
-
-// The fragment's fog amount: the vertex's on CoD2, else at the pixel.
-fn pixel_fog(in: VsOut) -> f32 {
-    if (camera.fog_range.z > 0.5) {
-        return in.fog;
-    }
-    return fog_amount(in.world_pos);
-}
-
 fn apply_fog(rgb: vec3<f32>, in: VsOut) -> vec3<f32> {
-    return mix(rgb, camera.fog_color_density.rgb, pixel_fog(in));
+    return mix(rgb, camera.fog_color_density.rgb, pixel_fog(in.fog));
 }
 
 fn shade(in: VsOut, albedo: vec4<f32>) -> vec3<f32> {
@@ -493,19 +456,20 @@ fn stage_shade(in: VsOut) -> vec4<f32> {
         // white (or the lightmap page) is bound when bundle 1 has no image
         c1 = sample_image(t_bundle1, in.uv1, stage.flags >> 2u);
     }
-    let col = stage_colour(c0, c1, in.color);
+    var col = stage_colour(c0, c1, in.color);
+    if (stage.fx.w != 0.0) {
+        col = vec4<f32>(col.rgb * lightmap_lit(in.lm_uv).rgb, col.a);
+    }
     if (!alphafunc_pass(col.a)) {
         discard;
     }
-    // Linear fog leaves the sky alone (RTCW drawsky=false); exp fogs it.
-    let sky_unfogged = (stage.flags & F_SKY) != 0u && camera.eye_fog_mode.w != 1.0;
     var rgb = col.rgb;
     if ((stage.flags & F_SUN_SHADOW) != 0u) {
         rgb *= sun_shadow(in.world_pos, face_n, camera.eye_fog_mode.xyz);
     }
-    if (!sky_unfogged && (stage.flags & F_NOFOG) == 0u) {
+    if ((stage.flags & F_NOFOG) == 0u) {
         if ((stage.flags & F_FOG_BLACK) != 0u) {
-            rgb *= 1.0 - pixel_fog(in);
+            rgb *= 1.0 - pixel_fog(in.fog);
         } else {
             rgb = apply_fog(rgb, in);
         }
@@ -520,7 +484,7 @@ fn fs_multiply(in: VsOut) -> @location(0) vec4<f32> {
     let c0 = sample_image(t_diffuse, in.uv, stage.flags);
     var m = mix(vec3<f32>(1.0), c0.rgb * in.color.rgb, in.color.a);
     if ((stage.flags & F_NOFOG) == 0u) {
-        m = mix(m, vec3<f32>(1.0), pixel_fog(in));
+        m = mix(m, vec3<f32>(1.0), pixel_fog(in.fog));
     }
     return vec4<f32>(m, 1.0);
 }
@@ -591,7 +555,8 @@ struct DlVsOut {
     @location(3) out_lo: vec3<f32>,
     // ... and s > 1, t > 1, depth > r
     @location(4) out_hi: vec3<f32>,
-    @location(5) world_pos: vec3<f32>,
+    // camera_fog.wgsl's `vertex_fog`
+    @location(5) fog: f32,
 };
 
 // 0x4ff690 per vertex: the light's offset on the tangent frame, or the model's
@@ -604,7 +569,7 @@ fn vs_dlight(in: DlVsIn) -> DlVsOut {
     let pos = deformed.pos;
     let world = camera.model * vec4<f32>(pos, 1.0);
     out.clip = camera.view_proj * world;
-    out.world_pos = world.xyz;
+    out.fog = vertex_fog(world.xyz);
     let m3 = mat3x3<f32>(camera.model[0].xyz, camera.model[1].xyz, camera.model[2].xyz);
     var n = m3 * normal;
     var s_axis = m3 * in.s_axis;
@@ -684,7 +649,7 @@ fn fs_dlight(in: DlVsOut) -> @location(0) vec4<f32> {
     }
     var rgb = col.rgb;
     if ((stage.flags & F_NOFOG) == 0u) {
-        rgb *= 1.0 - fog_amount(in.world_pos);
+        rgb *= 1.0 - pixel_fog(in.fog);
     }
     return vec4<f32>(rgb, col.a);
 }

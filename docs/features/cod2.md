@@ -376,19 +376,17 @@ Ranked by how much a player notices, worst first.
 4. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
    second.
 
-- Script functions a mod may call and vcod lacks: `ambientstop`,
-  `animhasnotetrack`, `deactivatechannelvolumes`, `deactivatereverb`,
-  `disableaimassist`, `disablegrenadebounce`, `enableaimassist`,
-  `enablegrenadebounce`, `getangledelta`, `getanimlength`,
-  `getbrushmodelcenter`, `getclandescription`, `getclanid`, `getclanmotto`,
-  `getclanname`, `getclanurl`, `getfractionmaxammo`, `getfractionstartammo`,
-  `getmovedelta`, `getnormalhealth`, `getnorthyaw`, `getnumparts`,
-  `getpartname`, `getweaponmodel`, `isvalidgametype`, `mapexists`,
-  `playsoundasmaster`, `reset`, `setbottomarc`, `setchannelvolumes`,
-  `setentertime`, `setleftarc`, `setreverb`,
-  `setrightarc`, `settoparc`, `setvotenocount`, `setvotestring`, `setvotetime`,
-  `setvoteyescount`, `setwinningplayer`, `setwinningteam`, `showtoplayer`,
-  `soundexists`, `updateclientnames`.
+- Script functions a mod may call and vcod lacks: `animhasnotetrack`,
+  `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
+  `disablegrenadebounce`, `enableaimassist`, `enablegrenadebounce`,
+  `getangledelta`, `getanimlength`, `getbrushmodelcenter`,
+  `getclandescription`, `getclanid`, `getclanmotto`, `getclanname`,
+  `getclanurl`, `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
+  `getnormalhealth`, `getnorthyaw`, `getnumparts`, `getpartname`,
+  `isvalidgametype`, `setbottomarc`, `setchannelvolumes`, `setentertime`,
+  `setleftarc`, `setreverb`, `setrightarc`, `settoparc`, `setvotenocount`,
+  `setvotestring`, `setvotetime`, `setvoteyescount`, `setwinningplayer`,
+  `setwinningteam`, `soundexists`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - `sightTracePassed` sees through smoke, which vcod's server does not

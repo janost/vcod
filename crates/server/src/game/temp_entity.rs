@@ -63,7 +63,7 @@ pub struct TempEntity {
     pub scale: i32,
     pub origin: [f32; 3],
     pub scope: Scope,
-    /// `EV_EARTHQUAKE`'s own three fields.
+    /// `EV_EARTHQUAKE`'s own three fields; the `radius` alone is CoD4's `physicsJolt`'s inner one.
     pub quake: Option<Quake>,
     /// `origin2`, where UO's `EV_BULLET_TRACER` ends. On CoD2 an
     /// `EV_PLAY_FX` has no `origin2` and carries its angles here instead,
@@ -132,6 +132,13 @@ pub fn build(te: &TempEntity, number: u32, p: &Cod1Wire) -> EntityState {
 /// a `Broadcast` one then skips the PVS cull.
 pub fn visible_to(te: &TempEntity, client_num: usize) -> bool {
     te.scope.admits(client_num)
+}
+
+/// The entities a snapshot whose `ps.clientNum` is `viewer` leaves out.
+pub fn withheld(scopes: &[(u32, Scope)], viewer: usize) -> std::collections::HashSet<u32> {
+    (scopes.iter().filter(|(_, s)| !s.admits(viewer)))
+        .map(|(n, _)| *n)
+        .collect()
 }
 
 impl Scope {

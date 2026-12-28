@@ -278,15 +278,13 @@ fn hud_value(e: &GEntity, read: usize) -> Option<vcod_gsc::Value> {
 
 fn hud_i32(e: &GEntity, read: usize) -> i32 {
     hud_value(e, read)
-        .as_ref()
-        .and_then(crate::game::builtins::args::as_int)
+        .and_then(vcod_gsc::Value::as_i32)
         .unwrap_or(0)
 }
 
 fn hud_f32(e: &GEntity, read: usize) -> f32 {
     hud_value(e, read)
-        .as_ref()
-        .and_then(crate::game::builtins::args::as_float)
+        .and_then(vcod_gsc::Value::as_f32)
         .unwrap_or(0.0)
 }
 

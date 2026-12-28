@@ -1137,7 +1137,8 @@ the localized lines, chat, votes, the game's log lines and the client states rea
 it. The engine's copy (`Conn::name`, `Client::name`) follows the userinfo at once,
 for `status`, `kick <name>`, `getstatus` and the drop line. A rename counts
 against the client's script string budget, past which the game keeps the old name;
-that is vcod's own. `updateClientNames` has no handler.
+that is vcod's own, and a held name counts as it arrives. `HostClient::new_name` is
+`newnetname`, which `updateClientNames` copies over `name`.
 
 ### 3.5 `svc_download` (5)
 
@@ -2776,7 +2777,9 @@ VERIFIED. 1.1's `G_Spawn` has no wait; with it vcod's CoD2 numbers ran low
 
 So every block of a map's entity string takes the next number in lump order
 whether its spawn keeps it or frees it, since the whole load runs at one
-`level.time`. VERIFIED live: a `dm.gsc` that logs `getEntArray()`'s
+`level.time`. A `script_struct` takes none: `G_CallSpawn` tests for its spawn
+function, `G_FreeEntity`, ahead of `G_Spawn` (0x811ab19), and no key of it takes a model
+slot (0x811a4f0). VERIFIED (the instructions); no stock map has one. VERIFIED live: a `dm.gsc` that logs `getEntArray()`'s
 `getEntityNumber()` and `classname` at `Callback_StartGameType` printed
 mp_toujane's blocks at 72.. (block 84 the `vase_break_remove` brush model, 111
 the first `trigger_radius`, 616 the last block, a `trigger_use_touch`), with
@@ -3898,11 +3901,12 @@ fixtures of 15.7). Each claim carries its own label.
   names another). VERIFIED. The bombzones' baselines read `scale` 255,
   `dmgFlags` 2. The spawn table is at 0x8188a00. VERIFIED.
 - `ScrCmd_Hide` (0x8112130) sets `r.svFlags` 0x800 and both `r.clientMask`
-  words to -1, so no client's snapshot carries the entity; the entity pass
+  words to -1, so no client's snapshot carries the entity unless it loops a
+  sound (15.7's `r.broadcastTime`); the entity pass
   (0x8109f5c) turns 0x800 into `eFlags` 0x20, which the baseline still
   carries. VERIFIED, the stores. `sd`'s hidden exploder models (452, 454, 460, 462)
-  are in the baselines with `eFlags` 0x20 and in no snapshot (VERIFIED live). vcod drops a
-  hidden entity from `Cod2Level::world_entities`.
+  are in the baselines with `eFlags` 0x20 and in no snapshot (VERIFIED live). `showToPlayer` and
+  vcod's mask: cod2-gsc-diff.md 5.2.2.
 - The script clock: `G_RunFrame` (0x810a13a) ends its thread passes with
   0x80855e2, which adds 1 to the VM's time word (masked to 24 bits) once a
   frame, whatever the frame's length. VERIFIED. That the word counts 50 ms

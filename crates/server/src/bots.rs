@@ -32,6 +32,7 @@ mod vehicle;
 mod aim;
 #[cfg(test)]
 mod balance_tests;
+pub(crate) mod clicks;
 mod eyes;
 pub(crate) mod retreat;
 mod skill;
@@ -523,6 +524,8 @@ pub struct Bot {
     /// The script's menu loop waits out the bot's yell and would lose an
     /// answer; the driver sets it ahead of [`Self::observe`] each tick.
     menus_held: bool,
+    /// What its client shows of the server's menus.
+    pub(crate) screen: clicks::Screen,
     // The driver stamps the tick's usercmd with the server's clock, so the brain carries only the
     // input state below.
     /// The bot's own generator, for its brain's draws and its path's (`nav::Follower::waypoint`):
@@ -622,8 +625,10 @@ pub struct Bot {
     /// The keys the footwork left this tick, before `engage` moves on.
     footwork_left: Option<(i8, i8)>,
     /// The strafe the footwork's spell takes this tick, halved on the
-    /// sights ([`Self::footwork_strafe`]).
+    /// sights ([`Self::footwork_strafe`]). CoD4 has no half key: it goes out whole.
     footwork_side: i8,
+    /// The octant [`Self::keys_toward`] walked by, degrees off the view, and its think.
+    octant: Option<(u32, f32)>,
     /// The view yaw the last think's keys run along when they are the
     /// footwork's own and move a body on the ground ([`Self::footwork_yaw`]).
     footwork_yaw: Option<f32>,
@@ -1677,7 +1682,7 @@ impl Bot {
                 self.fire_cooldown = 0;
             }
             self.armed = view.weapon;
-        } else if view.weapons_held >> self.armed.min(63) & 1 == 0
+        } else if !vcod_common::pmove::weapon::bit_set(view.weapons_held, self.armed)
             && let Some(w) = view.gun.or(view.rocket).or(view.pistol)
         {
             // Empty hands after a use pickup swapped the armed weapon away:

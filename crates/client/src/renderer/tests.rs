@@ -1429,7 +1429,7 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("bloom", include_str!("../bloom.wgsl")),
     ("post", include_str!("../post.wgsl")),
     ("screen_blend", include_str!("../screen_blend.wgsl")),
-    ("ssao", include_str!("../ssao.wgsl")),
+    ("ssao", crate::ssao::SSAO_WGSL),
     ("sun_flare", include_str!("../sun_flare.wgsl")),
     ("sun_shafts", include_str!("../sun_shafts.wgsl")),
     ("soft_particles", include_str!("../soft_particles.wgsl")),
@@ -1438,7 +1438,7 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("cod2_glow", include_str!("../cod2_glow.wgsl")),
     ("fx_cloud", fx_cloud::FX_CLOUD_WGSL),
     ("shadow_cut", crate::shadows::SHADOW_CUT_WGSL),
-    ("shadow_mask", include_str!("../shadow_mask.wgsl")),
+    ("shadow_mask", crate::shadows::SHADOW_MASK_WGSL),
     (
         "tables",
         concat!(
@@ -2657,19 +2657,22 @@ fn a_world_type_draws_opaque_without_an_alpha_test_or_a_first_blend() {
 }
 
 #[test]
-fn a_blended_world_type_draws_its_template() {
+fn a_world_type_draws_its_template_where_the_world_pass_differs() {
     use vcod_common::mapworld::Material as BspMaterial;
     use vcod_common::material::Cull;
     let cloth = "{\n\tsurfaceparm cloth\n\tsurfaceparm trans\n\tcull disable\n\t{\n\t\tmap $texturename\n\t\trgbGen exactVertex\n\t\tblendfunc blend\n\tnextbundle\n\t\tmap $lightmap\n\t}\n}\n";
     let glass = "{\n\tsurfaceparm glass\n\tsurfaceparm trans\n\tsort innerBlend\n\t{\n\t\tmap $texturename\n\t\trgbGen exactVertex\n\t\tblendfunc blend\n\tnextbundle\n\t\tmap $lightmap\n\t}\n}\n";
     let wood = "{\n\t{\n\t\tmap $texturename\n\t\trgbGen exactVertex\n\t}\n\t{\n\t\tmap $lightmap\n\t\tblendFunc filter\n\t}\n}\n";
     let decal = "{\n\tpolygonOffset\n\t{\n\t\tmap $texturename\n\t\tblendFunc blend\n\t}\n}\n";
+    let fence =
+        "{\n\tnomipmaps\n\t{\n\t\tmap $texturename\n\t\talphaFunc GE128\n\t\tdepthWrite\n\t}\n}\n";
     let mut fs = Pk3Fs::empty();
     for (kind, text) in [
         ("cloth_blend", cloth),
         ("glass_blend_in", glass),
         ("wood", wood),
         ("decal", decal),
+        ("metal_fence", fence),
     ] {
         fs.overlay(
             &format!("shadertypes/world/{kind}.stype"),
@@ -2683,6 +2686,7 @@ fn a_blended_world_type_draws_its_template() {
         "textures/austria/doors/wood@chateau_exteriordoor",
         "textures/decals/decal@stone_cracked1",
         "textures/scripted/cloth_blend@curtain",
+        "textures/industrial/metal_fence@fencing1",
     ];
     let bsp = MapWorld {
         materials: names
@@ -2702,17 +2706,21 @@ fn a_blended_world_type_draws_its_template() {
         )],
         0,
     );
-    let got = blended_world_types(&fs, &bsp, &lib);
+    let got = templated_world_types(&fs, &bsp, &lib, 4);
     let got: Vec<&str> = got.iter().map(|m| m.name.as_str()).collect();
     assert_eq!(got, [names[0], names[2]]);
-    let m = &blended_world_types(&fs, &bsp, &lib)[0];
+    let single = templated_world_types(&fs, &bsp, &lib, 1);
+    let got: Vec<&str> = single.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(got, [names[0], names[2], names[4], names[6]], "one sample");
+    assert!(single[3].nomipmaps, "a fence samples its full image");
+    let m = &templated_world_types(&fs, &bsp, &lib, 4)[0];
     assert_eq!(m.cull, Cull::None);
     assert!(m.sort > SORT_OPAQUE);
     let st = &m.stages[0];
     assert!(st.blend.is_some());
     assert!(matches!(&st.bundles[0].image, ImageRef::Path(p) if p == names[0]));
     assert_eq!(st.bundles[1].image, ImageRef::Lightmap);
-    let glass = &blended_world_types(&fs, &bsp, &lib)[1];
+    let glass = &templated_world_types(&fs, &bsp, &lib, 4)[1];
     assert_eq!(glass.sort, 13.0);
     assert_eq!(glass.cull, Cull::Back);
 }
@@ -2744,7 +2752,7 @@ fn chateaus_door_draws_opaque() {
         ..Default::default()
     };
     let lib = ShaderLib::load(&fs).materials();
-    let [m] = &blended_world_types(&fs, &bsp, &lib)[..] else {
+    let [m] = &templated_world_types(&fs, &bsp, &lib, 4)[..] else {
         panic!("one blended window material");
     };
     assert!(m.stages[0].blend.is_some());

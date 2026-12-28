@@ -18,14 +18,16 @@ pub(crate) const VM_FAR: f32 = 500.0;
 /// 0..0.2 for a depth-hack entity (CoDMP.exe 0x4d6a7e).
 pub(crate) const VM_DEPTH_RANGE: f32 = 0.2;
 /// `proj` (64) + `model` (64) + the light set (656) + `misc` (16) +
-/// `view_to_world` (64), std140-compatible as is.
-pub(super) const VM_UNIFORM_SIZE: u64 = VM_VIEW_TO_WORLD_OFFSET + 64;
+/// `view_to_world` (64) + the camera's fog fields (48), std140-compatible as is.
+pub(super) const VM_UNIFORM_SIZE: u64 = VM_FOG_OFFSET + 48;
 /// The light set sits after the projection and motion transform.
 pub(super) const VM_LIGHTS_OFFSET: u64 = 128;
 /// `misc` (x identityLight, y 1 on CoD2, z the clock) follows the light set.
 pub(super) const VM_MISC_OFFSET: u64 = VM_LIGHTS_OFFSET + std::mem::size_of::<GpuLightSet>() as u64;
 /// The view's rotation back to the world, which a CoD2 probe set reads.
 pub(super) const VM_VIEW_TO_WORLD_OFFSET: u64 = VM_MISC_OFFSET + 16;
+/// The camera block's floats 20 to 32: the fog's mode, colour, density and range.
+pub(super) const VM_FOG_OFFSET: u64 = VM_VIEW_TO_WORLD_OFFSET + 64;
 /// Matches `array<mat4x4<f32>, 128>` in viewmodel.wgsl.
 pub(crate) const VM_BONE_COUNT: usize = 128;
 pub(super) const VM_BONE_BUF_SIZE: u64 = (VM_BONE_COUNT * 64) as u64;
@@ -2042,6 +2044,7 @@ pub(super) fn create_dynamic_pass(
     tables_layout: &wgpu::BindGroupLayout,
     vm: &VmPass,
     textures: TextureSettings,
+    back: wgpu::Face,
 ) -> DynamicPass {
     let storage = gpu_util::storage_ro;
     // A CoD2 probe-lit surface reads its light set in the fragment stage.
@@ -2082,6 +2085,7 @@ pub(super) fn create_dynamic_pass(
             view_bones: &vm.bone_layout,
         },
         textures,
+        back,
     );
 
     DynamicPass {
