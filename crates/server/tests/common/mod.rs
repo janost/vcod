@@ -7,7 +7,7 @@ mod lobby;
 pub mod snapcull;
 pub mod tapes;
 
-pub use lobby::Lobby;
+pub use lobby::{Lobby, Peer};
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};

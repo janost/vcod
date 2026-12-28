@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use vcod_common::net::msg::UserCmd;
+use vcod_common::net::msg::{PlayerState, UserCmd};
 use vcod_common::net::{NetClient, NetEvent, NetState};
 use vcod_server::Server;
 
@@ -84,7 +84,8 @@ pub struct Peer {
     pub addr: SocketAddr,
     pub q: Rc<RefCell<Queues>>,
     pub cl: NetClient<ClientEnd>,
-    pub join: Join,
+    /// `None` for a client that never answers a menu and stays the spectator the connect made.
+    pub join: Option<Join>,
     pub hold: ProbeHold,
     pub input: DirectInput,
     spawned: bool,
@@ -97,6 +98,19 @@ impl Peer {
             .snapshots()
             .newest()
             .is_some_and(|s| s.ps.field_i32(self.cl.protocol(), "pm_type") == 0)
+    }
+
+    pub fn ps(&self) -> &PlayerState {
+        &self.cl.snapshots().newest().expect("a snapshot").ps
+    }
+
+    pub fn num(&self) -> usize {
+        self.ps().field_i32(self.cl.protocol(), "clientNum") as usize
+    }
+
+    /// Whether his join, if he has one, has settled.
+    pub fn settled(&self, now: Instant) -> bool {
+        self.join.as_ref().is_none_or(|j| j.settled(now))
     }
 
     /// Whether he has played yet, dead or alive since.
@@ -189,12 +203,43 @@ impl Lobby {
             addr: SocketAddr::new(ADDR.ip(), ADDR.port() + i as u16),
             q,
             cl,
-            join: Join::new(team, weapon),
+            join: Some(Join::new(team, weapon)),
             hold: ProbeHold::default(),
             input: DirectInput::default(),
             spawned: false,
         });
         i
+    }
+
+    pub fn add_spectator(&mut self) -> usize {
+        let i = self.add("", "");
+        self.peers[i].join = None;
+        i
+    }
+
+    /// Peer `i`'s handshake, up to its gamestate, in 250 ms frames.
+    pub fn connect(&mut self, i: usize) {
+        for _ in 0..40 {
+            self.now += Duration::from_millis(250);
+            let events = self.step(None).swap_remove(i);
+            if events.contains(&NetEvent::GamestateReady) {
+                return;
+            }
+            assert!(
+                !events.iter().any(|e| matches!(e, NetEvent::Dropped(_))),
+                "{events:?}"
+            );
+        }
+        panic!("no gamestate within 10 s of simulated time");
+    }
+
+    /// One server frame on: each peer sends its cmd of `cmds`, then [`Lobby::step`].
+    pub fn frame(&mut self, cmds: &[UserCmd]) -> Vec<Vec<NetEvent>> {
+        self.now += Duration::from_millis(FRAME_MS as u64);
+        for (p, c) in self.peers.iter_mut().zip(cmds) {
+            p.cl.send_frame(c);
+        }
+        self.step(None)
     }
 
     /// Routes the peers' packets in `order` (every peer's, in turn, if `None`), ticks, pumps
@@ -213,7 +258,9 @@ impl Lobby {
                 for e in &events {
                     if let NetEvent::ServerCommand(tokens) = e {
                         p.input.command(tokens);
-                        p.join.on_server_command(tokens, &mut p.cl, now);
+                        if let Some(j) = &mut p.join {
+                            j.on_server_command(tokens, &mut p.cl, now);
+                        }
                     }
                 }
                 events
@@ -239,12 +286,14 @@ impl Lobby {
                     panic!("dropped mid-join: {r}");
                 }
             }
-            if self.peers.iter().all(|p| p.join.settled(self.now)) {
+            if self.peers.iter().all(|p| p.settled(self.now)) {
                 break;
             }
         }
         for p in &self.peers {
-            p.join.assert_joined(&p.cl, self.now, super::SPAWN_SETTLE);
+            if let Some(j) = &p.join {
+                j.assert_joined(&p.cl, self.now, super::SPAWN_SETTLE);
+            }
         }
     }
 
