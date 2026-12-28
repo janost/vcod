@@ -371,7 +371,7 @@ fn the_lob_search_finds_what_every_pitch_flown_whole_finds() {
     let offhand = f.level.rt.host.cod2().clients[0].offhand;
     let def = (f.level.combat.weapons[usize::from(offhand)].as_ref()).unwrap();
     let p = f.level.players[0].as_ref().unwrap();
-    let trace = |a, b| f.level.combat.missile_world_trace(a, b);
+    let trace = |a, b| f.level.missile_world_trace(a, b);
     let own = crate::bots::cod2::frag_lob(&p.ps, &p.ws, def, Vec::new());
     let mut cooked = crate::bots::cod2::frag_lob(&p.ps, &p.ws, def, Vec::new());
     (cooked.fuse_ms, cooked.fuse_early_ms) = (1500, 1200);
@@ -409,7 +409,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
     let p = f.level.players[0].as_ref().unwrap();
     let (ps, ws) = (p.ps.clone(), p.ws.clone());
     let from = ps.origin + Vec3::Z * 40.0;
-    let trace = |a, b| f.level.combat.missile_world_trace(a, b);
+    let trace = |a, b| f.level.missile_world_trace(a, b);
     // A wall 100 to 250 off, square across the throw.
     let (dir, wall) = (0..72)
         .find_map(|k| {

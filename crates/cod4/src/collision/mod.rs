@@ -6,15 +6,16 @@
 
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
-use glam::{DVec3, Vec3};
+use glam::{DMat3, DVec3, Vec3};
 use vcod_common::clipmap::{
     self, BrushNode, CBrush, CLeaf, CNode, CPlane, ClipTrace, CollAabbTree, CollBorder,
     CollPartition, IndexedMesh, TraceFloats,
 };
-use vcod_common::collision::WorldClip;
+use vcod_common::collision::{BoxTree, WorldClip};
 use vcod_common::treecheck::{RUN_FOLD, check_runs};
 
 use crate::assets::Assets;
@@ -24,7 +25,6 @@ use crate::walk::{f32_at, i16_at, i32_at, u16_at, u32_at};
 use crate::zone::Pointer;
 
 mod pieces;
-mod static_tree;
 
 pub(crate) use pieces::face_neighbours;
 pub use pieces::{BrushFaces, Piece};
@@ -82,8 +82,10 @@ pub struct ClipMap {
     /// `cmodels`; index 0 is the world's own and traces as [`Self::world`].
     pub submodels: Vec<Submodel>,
     pub static_models: Vec<StaticModel>,
-    /// [`Self::static_models`]' boxes, which a point trace walks.
-    static_tree: static_tree::StaticTree,
+    /// The boxes of [`Self::static_models`] that can stop a trace.
+    static_tree: BoxTree,
+    /// Per static model, its surfaces' triangle trees ([`tri_trees`]).
+    static_tris: Vec<Arc<Vec<Option<BoxTree>>>>,
     /// Per brush, each face's neighbours in winding order ([`BrushFaces::adjacent`]): `cbrush_t`
     /// +0x30, +0x34 and +0x40 (the axial faces' first and count, `[is_max][axis]`), a side's +8 and
     /// +0xa. Empty when built without them.
@@ -98,12 +100,23 @@ impl ClipMap {
         submodels: Vec<Submodel>,
         static_models: Vec<StaticModel>,
     ) -> ClipMap {
+        let solid = |(_, m): &(usize, &StaticModel)| !m.no_collision && m.contents != 0;
+        let boxes = (static_models.iter().enumerate())
+            .filter(solid)
+            .map(|(i, m)| (i as u32, m.absmin, m.absmax));
+        let mut trees = HashMap::new();
         ClipMap {
             name,
             checksum,
             world,
             submodels,
-            static_tree: static_tree::StaticTree::build(&static_models),
+            static_tree: BoxTree::build(boxes.collect()),
+            static_tris: (static_models.iter())
+                .map(|m| {
+                    let trees = trees.entry(Arc::as_ptr(&m.surfs));
+                    trees.or_insert_with(|| tri_trees(&m.surfs)).clone()
+                })
+                .collect(),
             static_models,
             brush_adjacent: Vec::new(),
         }
@@ -246,15 +259,25 @@ impl ClipMap {
         mask: u32,
         tr: &mut ClipTrace,
     ) -> Option<usize> {
+        self.static_models_until(start, end, mask, 0.0, tr)
+    }
+
+    /// [`Self::trace_static_models`], over at the first contact at or under the fraction `stop`.
+    pub fn static_models_until(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        mask: u32,
+        stop: f32,
+        tr: &mut ClipTrace,
+    ) -> Option<usize> {
         let mut hit = None;
         let mut near = Vec::new();
         self.static_tree
             .candidates(start, end, tr.fraction, &mut near);
         for i in near.into_iter().map(|i| i as usize) {
             let sm = &self.static_models[i];
-            if sm.no_collision
-                || sm.contents & mask == 0
-                || box_misses(start, end, sm.absmin, sm.absmax, tr.fraction)
+            if sm.contents & mask == 0 || box_misses(start, end, sm.absmin, sm.absmax, tr.fraction)
             {
                 continue;
             }
@@ -265,7 +288,8 @@ impl ClipMap {
                 let d = p.as_dvec3() - sm.origin.as_dvec3();
                 (axis[0] * d.x + axis[1] * d.y + axis[2] * d.z).as_vec3()
             };
-            if trace_line(&sm.surfs, local(start), local(end), mask, tr) {
+            let trees = &self.static_tris[i];
+            if trace_surfs(&sm.surfs, trees, local(start), local(end), mask, stop, tr) {
                 // Each dot kept on the stack and stored, then `Vec3NormalizeTo`'s rounding
                 // (cod4-collision.md 4).
                 let n = tr.normal.as_dvec3();
@@ -276,6 +300,9 @@ impl ClipMap {
                 );
                 tr.normal = vcod_common::x87::normalize_to(world);
                 hit = Some(i);
+                if tr.fraction <= stop {
+                    break;
+                }
             }
         }
         hit
@@ -515,30 +542,83 @@ pub fn trace_line(
     mask: u32,
     tr: &mut ClipTrace,
 ) -> bool {
+    trace_surfs(surfs, &[], start, end, mask, 0.0, tr)
+}
+
+/// [`trace_line`] with `trees` ([`tri_trees`]) over the surfaces' triangles, none of them flat,
+/// over at the first contact at or under the fraction `stop`.
+fn trace_surfs(
+    surfs: &[XModelCollSurf],
+    trees: &[Option<BoxTree>],
+    start: Vec3,
+    end: Vec3,
+    mask: u32,
+    stop: f32,
+    tr: &mut ClipTrace,
+) -> bool {
     let mut met = false;
-    for s in surfs.iter().filter(|s| mask & s.contents as u32 != 0) {
+    let mut near = Vec::new();
+    for (i, s) in surfs.iter().enumerate() {
         let (lo, hi) = (Vec3::from_array(s.mins), Vec3::from_array(s.maxs));
-        if box_misses(start, end, lo, hi, tr.fraction) {
+        if mask & s.contents as u32 == 0 || box_misses(start, end, lo, hi, tr.fraction) {
             continue;
         }
-        for tri in &s.tris {
-            let Some(fraction) = tri_crossing(tri, start, end, tr.fraction) else {
-                continue;
-            };
-            *tr = ClipTrace {
-                fraction,
-                normal: Vec3::new(tri[0], tri[1], tri[2]),
-                surface_flags: s.surface_flags as u32,
-                contents: s.contents as u32,
-                material: None,
-                allsolid: false,
-                startsolid: false,
-                ..*tr
-            };
-            met = true;
+        let mut clip = |tri: &[f32; 12]| {
+            if let Some(fraction) = tri_crossing(tri, start, end, tr.fraction) {
+                *tr = ClipTrace {
+                    fraction,
+                    normal: Vec3::new(tri[0], tri[1], tri[2]),
+                    surface_flags: s.surface_flags as u32,
+                    contents: s.contents as u32,
+                    material: None,
+                    allsolid: false,
+                    startsolid: false,
+                    ..*tr
+                };
+                met = true;
+            }
+            met && tr.fraction <= stop
+        };
+        let over = match trees.get(i) {
+            // To the segment's end: a hit is pulled back from the plane it crosses past `tr`.
+            Some(Some(t)) => {
+                t.candidates(start, end, 1.0, &mut near);
+                near.iter().any(|&k| clip(&s.tris[k as usize]))
+            }
+            _ => s.tris.iter().any(clip),
+        };
+        if over {
+            break;
         }
     }
     met
+}
+
+/// A tree over each surface's triangles, none for a small one.
+fn tri_trees(surfs: &[XModelCollSurf]) -> Arc<Vec<Option<BoxTree>>> {
+    let tree = |s: &XModelCollSurf| BoxTree::over_tris(s.tris.iter().map(tri_box));
+    Arc::new(surfs.iter().map(tree).collect())
+}
+
+/// A box round every point [`tri_crossing`] takes for one on `tri`: the corners its three planes
+/// meet in, past them by twice the barycentric slack, and a tenth of a unit for the rounding.
+fn tri_box(tri: &[f32; 12]) -> (Vec3, Vec3) {
+    let row = |k: usize| DVec3::new(tri[k].into(), tri[k + 1].into(), tri[k + 2].into());
+    let planes = DMat3::from_cols(row(0), row(4), row(8)).transpose();
+    let slack = f64::from(2.0 * EQUAL_EPS);
+    let at = planes.inverse();
+    let corner = |s: f64, t: f64| {
+        let d = |k: usize| f64::from(tri[k + 3]);
+        at * DVec3::new(d(0), d(4) + s, d(8) + t)
+    };
+    let far = 1.0 + 2.0 * slack;
+    let [a, b, c] = [(-slack, -slack), (far, -slack), (-slack, far)].map(|(s, t)| corner(s, t));
+    let (lo, hi) = (a.min(b).min(c) - 0.1, a.max(b).max(c) + 0.1);
+    match lo.is_finite() && hi.is_finite() {
+        true => (lo.as_vec3(), hi.as_vec3()),
+        // Planes that meet in no point bound nothing.
+        false => (Vec3::NEG_INFINITY, Vec3::INFINITY),
+    }
 }
 
 /// A triangle is twelve floats: its plane, then two planes whose distances are the barycentric `s`
@@ -1154,6 +1234,56 @@ mod tests {
         assert_eq!(fnv(out), PIN_TRACE);
     }
     const PIN_TRACE: u64 = 12001850731110781703;
+
+    /// 400 triangles, from slivers to a hundred units, in the file's order.
+    #[test]
+    fn a_surfaces_triangle_tree_answers_as_the_flat_walk() {
+        let mut seed = 5u32;
+        let mut r = move |span: f32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((seed >> 8) as f32 / (1 << 24) as f32 - 0.5) * span
+        };
+        let tri = |a: Vec3, b: Vec3, c: Vec3| {
+            let (e1, e2) = (b - a, c - a);
+            let n = e1.cross(e2).normalize();
+            let (s, t) = (e2.cross(n), n.cross(e1));
+            let (s, t) = (s / e1.dot(s), t / e2.dot(t));
+            let row = |v: Vec3| [v.x, v.y, v.z, v.dot(a)];
+            let [n, s, t] = [row(n), row(s), row(t)];
+            std::array::from_fn(|i| [n, s, t][i / 4][i % 4])
+        };
+        let tris: Vec<[f32; 12]> = (0..400)
+            .map(|i| {
+                let size = [2.0, 20.0, 100.0][i % 3];
+                let mut at = |span| Vec3::new(r(span), r(span), r(span));
+                let a = at(300.0);
+                tri(a, a + at(size), a + at(size))
+            })
+            .collect();
+        let surfs = [XModelCollSurf {
+            tris,
+            mins: [-400.0; 3],
+            maxs: [400.0; 3],
+            bone: 0,
+            contents: 1,
+            surface_flags: 0,
+        }];
+        let trees = tri_trees(&surfs);
+        let mut hits = 0;
+        for i in 0..4000 {
+            let mut at = |span| Vec3::new(r(span), r(span), r(span));
+            let (start, end) = (at(500.0), at(500.0));
+            let fresh = ClipTrace {
+                fraction: [1.0, 0.6][i % 2],
+                ..ClipTrace::clear()
+            };
+            let (mut flat, mut tree) = (fresh, fresh);
+            hits += u32::from(trace_line(&surfs, start, end, 1, &mut flat));
+            trace_surfs(&surfs, &trees, start, end, 1, 0.0, &mut tree);
+            assert_eq!(flat, tree, "{start} {end}");
+        }
+        assert!(hits > 300, "{hits} hits");
+    }
 
     #[test]
     fn the_content_hash_refuses_an_array_the_walk_dropped() {

@@ -15,6 +15,7 @@ use glam::Vec3;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+mod box_tree;
 mod build;
 mod clip;
 mod entities;
@@ -26,6 +27,7 @@ mod repeats;
 mod statics;
 mod walk;
 
+pub use box_tree::BoxTree;
 pub use build::brush_side_planes;
 use build::{BvhNode, Volume};
 pub(crate) use clip::{Capsule, note_contact};
@@ -108,6 +110,19 @@ pub trait WorldClip: Send + Sync {
     /// The game's bullet mask: what [`CollisionWorld::shot_trace`] traces
     /// under on a world with this clip.
     fn shot_mask(&self) -> u32;
+    /// The static models' part of a locational trace, for a clip that holds them: cuts `tr`, where
+    /// the world stopped it, to the nearest one the segment meets under `mask`, and says if it did.
+    /// Over once `tr` is down to the fraction `stop`.
+    fn trace_static_models(
+        &self,
+        _start: Vec3,
+        _end: Vec3,
+        _mask: u32,
+        _stop: f32,
+        _tr: &mut ClipTrace,
+    ) -> bool {
+        false
+    }
     /// The world's ladder brushes as axial boxes, for the bots' graph
     /// (`nav::ladders` reads [`CollisionWorld::brushes`] for the rest).
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {
@@ -148,6 +163,18 @@ impl Trace {
             hit: None,
             enter: -1.0,
             copy: None,
+        }
+    }
+
+    /// A [`WorldClip`]'s contact.
+    fn take_clip(&mut self, h: &ClipTrace) {
+        self.fraction = h.fraction;
+        self.normal = h.normal;
+        self.surface_flags = h.surface_flags;
+        self.startsolid = h.startsolid;
+        self.allsolid = h.allsolid;
+        if h.fraction < 1.0 || h.startsolid {
+            self.hit = Some(Prim::Clip(h.contents));
         }
     }
 }
@@ -213,6 +240,8 @@ pub struct CollisionWorld {
     pub model_tris: Vec<ModelTri>,
     /// Their surfaces, runs into `model_tris`.
     static_surfs: Vec<clip::ModelSurf>,
+    /// Parallel to `static_surfs`, a tree over the triangles of each big one.
+    static_trees: Arc<[Option<BoxTree>]>,
     /// The placed static models, indexed by [`Prim::Static`].
     statics: Vec<statics::StaticPlacement>,
     /// Per-triangle material `surface_flags`, parallel to `tris`. The sound
@@ -304,6 +333,7 @@ impl Clone for CollisionWorld {
             tris: self.tris.clone(),
             model_tris: self.model_tris.clone(),
             static_surfs: self.static_surfs.clone(),
+            static_trees: self.static_trees.clone(),
             statics: self.statics.clone(),
             tris_surf: self.tris_surf.clone(),
             tris_contents: self.tris_contents.clone(),

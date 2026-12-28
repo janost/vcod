@@ -773,6 +773,98 @@ mod tests {
         assert!(!Rc::ptr_eq(&sd, &war), "the war world stayed under sd");
     }
 
+    /// What a round meets: the clip map, then its static models (`cod4-collision.md` 3.4.1).
+    #[test]
+    fn a_man_behind_a_prop_that_stops_a_round_is_out_of_a_cod4_bots_sight() {
+        use glam::Vec3;
+        use vcod_cod4::collision::MASK_SHOT;
+        use vcod_common::clipmap::ClipTrace;
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let mut sv = Cod4Server::new(
+            super::super::Cod4Config {
+                map: "mp_crash".into(),
+                gametype: "dm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+            },
+            5,
+        );
+        sv.set_cvar("sv_pure", "0");
+        sv.load(Some(&install)).unwrap();
+        let slots = sv.add_bots(2);
+        let (bot, foe) = (slots[0], slots[1]);
+        let bots = sv.game.bots.as_mut().unwrap();
+        bots.bots_mut().values_mut().for_each(|b| b.eyes = false);
+        bots.wait_for_graph();
+        let mut now = Instant::now();
+        let playing = |sv: &mut Cod4Server| {
+            let level = sv.game.level.as_mut().unwrap();
+            (slots.iter())
+                .all(|&s| level.rt.client_field(s, "sessionstate").as_deref() == Some("playing"))
+        };
+        for _ in 0..400 {
+            if playing(&mut sv) {
+                break;
+            }
+            now += Duration::from_millis(50);
+            super::super::Cod4Game::drain_console(&mut sv);
+            sv.tick_frames(now, 1);
+            sv.take_outgoing();
+        }
+        assert!(playing(&mut sv), "the bots never spawned");
+        let g = sv.game.bots.as_ref().unwrap().graph().unwrap().clone();
+        let clip = sv.game.zones4.clone().unwrap().clip.clone().unwrap();
+        // Whether the world, then the props, leave a standing eye at `a` its line to one at `b`
+        // and to the chest under it.
+        let lines = |a: Vec3, b: Vec3| {
+            let up = Vec3::Z * 60.0;
+            let to = [b + up, crate::bots::chest(b.into(), 60.0).into()];
+            let zero = Vec3::ZERO;
+            let world = |t| clip.trace(a + up, t, zero, zero, MASK_SHOT).fraction >= 1.0;
+            let prop = |t| {
+                (clip.trace_static_models(a + up, t, MASK_SHOT, &mut ClipTrace::clear())).is_some()
+            };
+            (to.iter().all(|&t| world(t)))
+                .then(|| (to.iter().any(|&t| prop(t)), to.iter().all(|&t| prop(t))))
+        };
+        let near = |p: Vec3, lo: f32, hi: f32| {
+            (g.nodes.iter().copied()).filter(move |n| (lo..hi).contains(&n.distance(p)))
+        };
+        let (from, behind, beside) = (g.nodes.iter())
+            .find_map(|&a| {
+                near(a, 200.0, 500.0).find_map(|b| {
+                    let hidden = lines(a, b) == Some((true, true));
+                    let open = |c: &Vec3| lines(a, *c) == Some((false, false));
+                    let beside = hidden.then(|| near(b, 30.0, 100.0).find(open))?;
+                    Some((a, b, beside?))
+                })
+            })
+            .expect("a prop to stand behind");
+        let mut sees = |to: Vec3| {
+            let yaw = (to - from).y.atan2((to - from).x).to_degrees();
+            let level = sv.game.level.as_mut().unwrap();
+            for (slot, at) in [(bot, from), (foe, to)] {
+                let h = level.pm_state(slot).unwrap().view_height_current;
+                let eye = at + Vec3::Z * (h - 1.0);
+                level.set_view_pos(slot, eye.into(), [0.0, yaw, 0.0]);
+            }
+            sv.game.bots.as_mut().unwrap().refresh(level);
+            sv.enemy(bot, &[0; 8]).map(|e| e.slot)
+        };
+        assert_eq!(
+            sees(behind),
+            None,
+            "from {from} to {behind}, behind the prop"
+        );
+        assert_eq!(
+            sees(beside),
+            Some(foe),
+            "from {from} to {beside}, beside it"
+        );
+    }
+
     /// They enter as a loading client would ([`crate::bots::cod4::BOT_LOAD_MS`]):
     /// `spawnPerFrameUpdate` has reached every spawn point by then.
     #[test]

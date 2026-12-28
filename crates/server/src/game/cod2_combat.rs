@@ -192,9 +192,6 @@ pub struct Combat {
     pub weapons: Vec<Option<WeaponParams>>,
     /// The world's clip, read for its contents and surface flags.
     clip: Option<Arc<ClipMap>>,
-    /// The static models' collision (`CM_LoadStaticModels`), which only
-    /// the locational trace clips.
-    statics: Option<Rc<vcod_common::collision::CollisionWorld>>,
     /// `g_fHitLocDamageMult`, `info/mp_lochit_dmgtable` (1 by default).
     pub hitloc_mult: [f32; 19],
     anims: Option<PlayerAnimSet>,
@@ -302,17 +299,15 @@ impl Combat {
         (hitloc_mult, anims)
     }
 
-    /// [`Self::with_statics`] over parts already read ([`Self::tables`]).
+    /// The combat over parts already read ([`Self::tables`]).
     pub fn with_parts(
         clip: Option<Arc<ClipMap>>,
-        statics: Option<Rc<vcod_common::collision::CollisionWorld>>,
         hitloc_mult: [f32; 19],
         anims: Option<PlayerAnimSet>,
     ) -> Combat {
         Combat {
             weapons: vec![None],
             clip,
-            statics,
             hitloc_mult,
             anims,
             rigs: RigCache::default(),
@@ -348,23 +343,6 @@ impl Combat {
                 .fraction
                 >= 1.0
         })
-    }
-
-    /// A grenade's trace from `a` to `b` through the world and the static
-    /// models, as `locational_trace` clips them under `MASK_MISSILE`, with
-    /// no entity and no body: the bots' lob probe flies its frags on it.
-    pub fn missile_world_trace(&self, a: Vec3, b: Vec3) -> vcod_common::collision::Trace {
-        let mut out = vcod_common::collision::Trace::clear(b);
-        let mask = MASK_MISSILE & !CONTENTS_BODY;
-        if let Some(clip) = &self.clip {
-            let t = clip.trace(a, b, Vec3::ZERO, Vec3::ZERO, mask);
-            (out.fraction, out.normal, out.surface_flags) = (t.fraction, t.normal, t.surface_flags);
-            out.startsolid = t.startsolid;
-        }
-        let statics = self.statics.as_ref();
-        statics
-            .and_then(|s| s.static_trace(a, b, mask, out.fraction))
-            .unwrap_or(out)
     }
 
     /// The floor a point stands over, by a ray 2000 down under the player
@@ -833,7 +811,7 @@ impl Cod2Level {
             // `0.5 * (mins + maxs)` stored, then the origin added.
             let half = ((body.mins.as_dvec3() + body.maxs.as_dvec3()) * 0.5).as_vec3();
             let centre = (half.as_dvec3() + body.origin.as_dvec3()).as_vec3();
-            let tr = self.world.collision.item_trace(
+            let tr = self.world.collision.move_trace(
                 centre,
                 at,
                 Vec3::splat(-1.0),
@@ -985,6 +963,22 @@ impl Cod2Level {
         })
     }
 
+    /// A grenade's trace from `a` to `b` through the world and the static
+    /// models, as `locational_trace` clips them under `MASK_MISSILE`, with
+    /// no entity and no body: the bots' lob probe flies its frags on it.
+    pub fn missile_world_trace(&self, a: Vec3, b: Vec3) -> vcod_common::collision::Trace {
+        let mut out = vcod_common::collision::Trace::clear(b);
+        let mask = MASK_MISSILE & !CONTENTS_BODY;
+        if let Some(clip) = &self.combat.clip {
+            let t = clip.trace(a, b, Vec3::ZERO, Vec3::ZERO, mask);
+            (out.fraction, out.normal, out.surface_flags) = (t.fraction, t.normal, t.surface_flags);
+            out.startsolid = t.startsolid;
+        }
+        (self.world.collision)
+            .static_trace(a, b, mask, out.fraction)
+            .unwrap_or(out)
+    }
+
     /// `G_LocationalTrace` under `mask`, passing `skip`'s body: the world's clip, then the other
     /// bodies' hit boxes. `origins` overrides where a client stands (the antilag's rewind).
     fn locational_trace(
@@ -1023,10 +1017,8 @@ impl Cod2Level {
         // `SV_Trace` clips the static models after the world, before the entities (cod2-combat.md
         // 9.3).
         _p = crate::tick_profile::phase("trace/statics");
-        let statics = self.combat.statics.as_ref();
-        if let Some(t) =
-            statics.and_then(|s| s.static_trace(start, end, mask & !CONTENTS_BODY, best.fraction))
-        {
+        let world = &self.world.collision;
+        if let Some(t) = world.static_trace(start, end, mask & !CONTENTS_BODY, best.fraction) {
             best = Contact {
                 fraction: t.fraction,
                 normal: t.normal,

@@ -51,11 +51,7 @@ pub fn bot_world(
     let mut collision = vcod_common::collision::CollisionWorld::build(&map, &[]);
     collision.set_source(clip.checksum);
     let nav_goals = goal_zones(&clip, entities);
-    if brushes.is_empty() {
-        collision.set_world_clip(clip);
-    } else {
-        collision.set_world_clip(Arc::new(BrushedClip::new(clip, brushes)));
-    }
+    collision.set_world_clip(Arc::new(BrushedClip::new(clip, brushes)));
     Rc::new(World {
         collision,
         vis: map.visibility(),
@@ -148,7 +144,8 @@ pub(crate) fn brush_key(brushes: &[Brush4]) -> String {
 }
 
 /// The clip map and the level's solid brush entities, as a bot's pmove clips them ([`Cod4Clip`]).
-/// Over the clip map alone the graph proves jumps a live bot hits its head on.
+/// Over the clip map alone the graph proves jumps a live bot hits its head on. A bot's sight and
+/// shots also stop at the static models, as a round does.
 struct BrushedClip {
     clip: Arc<ClipMap>,
     /// Each brush entity with its world box (its submodel's bounding
@@ -213,6 +210,17 @@ impl vcod_common::collision::WorldClip for BrushedClip {
 
     fn shot_mask(&self) -> u32 {
         vcod_cod4::collision::MASK_SHOT
+    }
+
+    fn trace_static_models(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        mask: u32,
+        stop: f32,
+        tr: &mut vcod_common::clipmap::ClipTrace,
+    ) -> bool {
+        (self.clip.static_models_until(start, end, mask, stop, tr)).is_some()
     }
 
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {

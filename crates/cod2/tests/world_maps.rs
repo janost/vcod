@@ -228,7 +228,12 @@ fn stock_maps_convert_to_a_world() {
         let spots = spawns(&w.entities);
         assert!(!spots.is_empty(), "{map}: no spawns");
         let vis = WorldVis::build(&w);
-        let col = vcod_cod2::map::collision_world(&b, &w, &[]).unwrap();
+        let col = vcod_cod2::map::collision_world(
+            &b,
+            &w,
+            &vcod_common::collision::StaticModels::default(),
+        )
+        .unwrap();
         let (mut in_cell, mut landed) = (0, 0);
         for &p in &spots {
             let eye = p + Vec3::new(0.0, 0.0, 60.0);
@@ -416,7 +421,12 @@ fn the_games_world_collides_and_sees_as_the_whole_one() {
             .map(|p| *p + Vec3::new(0.0, 0.0, 60.0))
             .collect();
         let answers = |w: &MapWorld| {
-            let col = vcod_cod2::map::collision_world(&b, w, &[]).unwrap();
+            let col = vcod_cod2::map::collision_world(
+                &b,
+                w,
+                &vcod_common::collision::StaticModels::default(),
+            )
+            .unwrap();
             let vis = w.visibility();
             let pairs = eyes.iter().flat_map(|a| eyes.iter().map(move |z| (*a, *z)));
             pairs
