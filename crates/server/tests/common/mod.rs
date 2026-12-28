@@ -299,16 +299,15 @@ pub fn join_pair_staggered(
                 ca.send_frame(&holding(&ca));
             }
         }
-        for e in step(sv, qa, &mut ca, *now) {
-            match e {
-                NetEvent::ServerCommand(tokens) => ja.on_server_command(&tokens, &mut ca, *now),
-                NetEvent::Dropped(r) => panic!("dropped mid-join: {r}"),
-                _ => {}
-            }
-        }
+        step_joining(sv, qa, &mut ca, &mut ja, *now);
     }
     let mut cb = NetClient::start_with_qport(ClientEnd(qb.clone()), *now, 0x2002);
     let mut last_b = i32::MIN;
+    let b_wait = if b_after_ms > 0 {
+        Duration::from_secs(1)
+    } else {
+        SPAWN_SETTLE
+    };
     for _ in 0..600 {
         *now += Duration::from_millis(50);
         match ca.snapshots().newest().filter(|_| !stamps_a.is_empty()) {
@@ -349,15 +348,12 @@ pub fn join_pair_staggered(
                 }
             }
         }
-        let b_wait = if b_after_ms > 0 {
-            Duration::from_secs(1)
-        } else {
-            SPAWN_SETTLE
-        };
         if ja.settled(*now) && jb.settled_after(*now, b_wait) {
             break;
         }
     }
+    ja.assert_joined(&ca, *now, SPAWN_SETTLE);
+    jb.assert_joined(&cb, *now, b_wait);
     (ca, cb, ja, jb)
 }
 
@@ -453,6 +449,9 @@ pub fn join_trio(
         if joins.iter().all(|j| j.settled(*now)) {
             break;
         }
+    }
+    for (j, c) in joins.iter().zip(&cl) {
+        j.assert_joined(c, *now, SPAWN_SETTLE);
     }
     cl
 }
@@ -1261,11 +1260,13 @@ pub fn replay_as(
             }
         }
         if let Some(at) = step.open_at.filter(|_| step.cmds.is_none()) {
+            let mut budget = Budget::until(&cl, at);
             while cl
                 .snapshots()
                 .newest()
                 .is_some_and(|s| s.server_time.raw() < at)
             {
+                budget.frame(&cl);
                 now += Duration::from_millis(FRAME_MS as u64);
                 cl.send_frame(&base);
                 self::step(&mut sv, &q, &mut cl, now);
@@ -1654,10 +1655,25 @@ impl Join {
         format!("join: entered the world, {log}")
     }
 
+    /// Panics unless `cl` went through both stock menus, its spawn settled and it plays.
+    pub fn assert_joined(&self, cl: &NetClient<ClientEnd>, now: Instant, wait: Duration) {
+        let findings = self.findings();
+        let pm_type = cl
+            .snapshots()
+            .newest()
+            .map(|s| s.ps.field_i32(cl.protocol(), "pm_type"));
+        assert!(
+            self.settled_after(now, wait) && findings.is_empty() && pm_type == Some(0),
+            "{}, pm_type {pm_type:?}\n{}",
+            self.summary(),
+            findings.join("\n")
+        );
+    }
+
     /// The path, not the state it ended in: a player that reached the
     /// playerstate without being asked which team and which weapon did not
     /// join through the stock menus, whatever its 103 fields say.
-    pub fn findings(&self) -> Vec<String> {
+    fn findings(&self) -> Vec<String> {
         let mut out = Vec::new();
         if !self.answered_team {
             out.push("no team menu opened, so the client never answered one".to_string());
@@ -1696,18 +1712,52 @@ pub fn join(
     for _ in 0..400 {
         *now += Duration::from_millis(50);
         cl.send_frame(&holding(&cl));
-        for e in step(sv, q, &mut cl, *now) {
-            match e {
-                NetEvent::ServerCommand(tokens) => j.on_server_command(&tokens, &mut cl, *now),
-                NetEvent::Dropped(r) => panic!("dropped mid-join: {r}"),
-                _ => {}
-            }
-        }
+        step_joining(sv, q, &mut cl, &mut j, *now);
         if j.settled(*now) {
             break;
         }
     }
+    j.assert_joined(&cl, *now, SPAWN_SETTLE);
     (cl, j)
+}
+
+/// [`step`] for a client that may still be in the menus: `join` answers them.
+pub fn step_joining(
+    sv: &mut Server,
+    q: &Rc<RefCell<Queues>>,
+    cl: &mut NetClient<ClientEnd>,
+    join: &mut Join,
+    now: Instant,
+) {
+    for e in step(sv, q, cl, now) {
+        match e {
+            NetEvent::ServerCommand(tokens) => join.on_server_command(&tokens, cl, now),
+            NetEvent::Dropped(r) => panic!("dropped: {r}"),
+            _ => {}
+        }
+    }
+}
+
+/// The frames left to a loop that waits on the snapshots' clock, which stands still
+/// once the server drops the client or stops sending.
+pub struct Budget(i32);
+
+impl Budget {
+    /// The frames up to the capture's `end` from `cl`'s newest snapshot, and 20 s more.
+    pub fn until(cl: &NetClient<ClientEnd>, end: i32) -> Self {
+        let now = cl.snapshots().newest().map_or(0, |s| s.server_time.raw());
+        Budget(((end - now).max(0) + 20_000) / FRAME_MS as i32)
+    }
+
+    pub fn frame(&mut self, cl: &NetClient<ClientEnd>) {
+        assert!(
+            self.0 > 0,
+            "the loop outran its capture: client {:?}, newest snapshot at {:?}",
+            cl.state(),
+            cl.snapshots().newest().map(|s| s.server_time.raw())
+        );
+        self.0 -= 1;
+    }
 }
 
 /// One line of a `--save-mapchange` / `--save-roundrestart` fixture, and the

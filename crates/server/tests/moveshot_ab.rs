@@ -11,7 +11,7 @@ use crate::common;
 use glam::Vec3;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vcod_common::net::event_ids::{EV_BULLET_HIT_LARGE, EV_BULLET_HIT_SMALL, EV_UO_BULLET_HIT};
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V6, PROTOCOL_V22};
@@ -251,16 +251,6 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<
         .unwrap() as u8;
     let mut impacts = Impacts::default();
     let mut states = Vec::new();
-    let frame = |sv: &mut vcod_server::Server,
-                 cl: &mut vcod_common::net::NetClient<common::ClientEnd>,
-                 join: &mut common::Join,
-                 now: Instant| {
-        for e in common::step(sv, &q, cl, now) {
-            if let vcod_common::net::NetEvent::ServerCommand(tokens) = e {
-                join.on_server_command(&tokens, cl, now);
-            }
-        }
-    };
     // The probe's idle cmds while it waits, one every `--probe-cmd-ms`, so the
     // fall after the placement steps as retail's did.
     let idle = |cl: &mut vcod_common::net::NetClient<common::ClientEnd>, lag: i32| {
@@ -326,7 +316,7 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<
             }
             _ => idle(&mut cl, lag),
         }
-        frame(&mut sv, &mut cl, &mut join, now);
+        common::step_joining(&mut sv, &q, &mut cl, &mut join, now);
         let on_spot = cl.snapshots().newest().is_some_and(|s| {
             let o = s.ps.origin(p);
             s.ps.field_i32(p, "pm_type") == 0
@@ -362,7 +352,9 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<
     let first = cap.snaps.first().expect("a snapshot").0;
     let last = cap.snaps.last().unwrap().0;
     let mut next_cmd = 0;
+    let mut budget = common::Budget::until(&cl, last);
     loop {
+        budget.frame(&cl);
         let t = cl
             .snapshots()
             .newest()
@@ -395,7 +387,7 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<
             cl.send_cmds(&batch);
         }
         now += Duration::from_millis(common::FRAME_MS as u64);
-        frame(&mut sv, &mut cl, &mut join, now);
+        common::step_joining(&mut sv, &q, &mut cl, &mut join, now);
         if let Some(s) = cl.snapshots().newest() {
             impacts.snapshot(our_impacts(p, s));
             let ct = s.ps.field_i32(p, "commandTime");

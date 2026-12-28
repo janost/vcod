@@ -231,7 +231,9 @@ fn a_use_press_skips_the_killcam_straight_to_the_respawn() {
     let p = &PROTOCOL_V1;
     rig.walk_then_kill();
     let mut replayed = 0;
+    let mut budget = common::Budget::until(&rig.cb, 0);
     while replayed < 20 {
+        budget.frame(&rig.cb);
         let sb = rig.step(&NULL_USERCMD, &NULL_USERCMD);
         if sb.ps.field_i32(p, "pm_flags") & PMF_FOLLOW != 0 {
             replayed += 1;

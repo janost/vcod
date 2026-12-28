@@ -84,8 +84,7 @@ fn ours(proto: &'static Cod1Wire, fs: Pk3Fs, kills: &[usize], timers: bool) -> V
     }
     .start(fs);
     let q = Rc::new(RefCell::new(Queues::default()));
-    let (mut cl, join) = common::join(&mut sv, &q, &mut now, "allies", "m1carbine_mp");
-    assert!(join.findings().is_empty(), "{}", join.summary());
+    let (mut cl, _) = common::join(&mut sv, &q, &mut now, "allies", "m1carbine_mp");
     let p = proto;
     let newest = |cl: &vcod_common::net::NetClient<common::ClientEnd>| {
         cl.snapshots().newest().unwrap().ps.clone()

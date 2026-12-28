@@ -5,7 +5,7 @@
 
 use crate::common;
 
-use common::{Join, Queues, header_value};
+use common::{Queues, header_value};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -172,7 +172,7 @@ fn ours(
     capture: &Capture,
     fs: vcod_common::pk3::Pk3Fs,
     bsp: &vcod_common::mapworld::MapWorld,
-) -> (PlayerState, Join) {
+) -> PlayerState {
     let fs = std::rc::Rc::new(fs);
     let mut now = Instant::now();
     let mut sv = vcod_server::Server::new(cfg(map), now);
@@ -180,14 +180,12 @@ fn ours(
     sv.load_scripts(fs).expect("load the scripts");
 
     let q = Rc::new(RefCell::new(Queues::default()));
-    let (cl, join) = common::join(&mut sv, &q, &mut now, &capture.team, &capture.weapon);
+    let (cl, _) = common::join(&mut sv, &q, &mut now, &capture.team, &capture.weapon);
 
-    let ps = cl
-        .snapshots()
+    cl.snapshots()
         .newest()
         .map(|s| s.ps.clone())
-        .expect("the server sent no snapshot at all");
-    (ps, join)
+        .expect("the server sent no snapshot at all")
 }
 
 /// `origin` must be one of the map's DM spawn points, and `delta_angles` its yaw: the
@@ -290,14 +288,13 @@ fn check(map: &str) {
     let bsp = vcod_common::bsp::parse(&bsp_bytes).expect("parse the bsp");
 
     let capture = retail(map);
-    let (ours, join) = ours(map, &capture, fs, &bsp);
+    let ours = ours(map, &capture, fs, &bsp);
 
     let p = &PROTOCOL_V1;
     let retail_ps = PlayerState {
         fields: capture.ps.clone(),
         arrays: Default::default(),
     };
-    let path = join.findings();
     let mut shape = Vec::new();
     check_spawn_shape(&bsp.entities, &retail_ps, "retail", &mut shape);
     check_spawn_shape(&bsp.entities, &ours, "ours", &mut shape);
@@ -333,16 +330,13 @@ fn check(map: &str) {
     }
 
     assert!(
-        diffs.is_empty() && shape.is_empty() && path.is_empty(),
-        "{map}: {} playerstate field(s) differ from retail, {} join-path and {} spawn-shape \
-         finding(s)\n{}\n{}",
+        diffs.is_empty() && shape.is_empty(),
+        "{map}: {} playerstate field(s) differ from retail, {} spawn-shape finding(s)\n{}",
         diffs.len(),
-        path.len(),
         shape.len(),
-        join.summary(),
-        path.iter()
-            .map(|s| format!("[join] {s}"))
-            .chain(shape.iter().map(|s| format!("[shape] {s}")))
+        shape
+            .iter()
+            .map(|s| format!("[shape] {s}"))
             .chain(diffs.iter().cloned())
             .collect::<Vec<_>>()
             .join("\n")
