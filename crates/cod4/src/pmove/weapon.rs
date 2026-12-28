@@ -482,8 +482,14 @@ pub fn take_ammo(ps: &mut super::PlayerState, d: &WeaponDef, weapon: u32, rounds
 }
 
 /// [`take_ammo`]'s reserve half, with no event: an item's second slot
-/// goes in this way under the first slot's event.
+/// goes in this way under the first slot's event. A clip-only weapon's goes into the clip
+/// (0x8091c73).
 pub fn add_reserve(ps: &mut super::PlayerState, d: &WeaponDef, rounds: i32) -> i32 {
+    if d.clip_only {
+        let took = rounds.min(d.clip_size - clip(ps, d)).max(0);
+        ps.ammoclip[d.clip_index] += took;
+        return took;
+    }
     let Some(&have) = ps.ammo.get(d.ammo_index) else {
         return 0;
     };

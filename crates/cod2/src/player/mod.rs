@@ -402,6 +402,8 @@ pub struct PlayerBody {
     /// The stance-change window (`ci+0x4ac`, 400 ms; Mac 0x183492).
     window_ms: i32,
     angles: BodyAngles,
+    /// The `eFlags` teleport bit [`Self::enter`] last saw.
+    teleport: Option<i32>,
     controls: Controllers,
     /// A CoD4 body's lean dvars: its controls are CoD4's
     /// ([`Controllers::cod4`]); `None` poses CoD2's.
@@ -413,6 +415,15 @@ pub struct PlayerBody {
 }
 
 impl PlayerBody {
+    /// `CG_ResetPlayerEntity` (Mac 0x1e62e4, 1.7 0x445700) on a drawn body's first frame and
+    /// where its teleport bit flips; a dead one is left alone.
+    pub fn enter(&mut self, f: &BodyFrame) {
+        let bit = f.eflags & crate::net::flags::EF_TELEPORT_BIT;
+        if self.teleport.replace(bit) != Some(bit) && f.eflags & eflags::DEAD == 0 {
+            self.angles.face(f.angles);
+        }
+    }
+
     /// Steps the body one frame to `at.clock_ms`, `frametime_ms` after the last, in
     /// `BG_PlayerAnimation`'s order (Mac 0x183ef2; the controls `BG_Player_DoControllers`,
     /// 0x182b82).

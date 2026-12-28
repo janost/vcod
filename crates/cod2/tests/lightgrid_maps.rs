@@ -7,7 +7,7 @@
 use glam::Vec3;
 use vcod_cod2::collision::{ClipMap, MASK_SHOT, SURF_SKY};
 use vcod_cod2::d3dbsp::D3dBsp;
-use vcod_cod2::lightgrid::{self, GridSample, SIGHT_MASK};
+use vcod_cod2::lightgrid::{self, GridSample};
 use vcod_common::mapworld::LightGrid;
 use vcod_common::testing;
 
@@ -54,14 +54,9 @@ fn grid(b: &D3dBsp) -> LightGrid {
     }
 }
 
-/// The lookup with retail's sight traces (`CM_BoxSightTrace`, a point).
+/// The lookup with retail's sight traces.
 fn sample(g: &LightGrid, clip: &ClipMap, p: Vec3) -> GridSample {
-    let blocked = |a: Vec3, b: Vec3| {
-        clip.trace(a, b, Vec3::ZERO, Vec3::ZERO, SIGHT_MASK)
-            .fraction
-            < 1.0
-    };
-    lightgrid::sample(g, p, Some(&blocked))
+    lightgrid::sample(g, p, Some(&|a, b| lightgrid::blocked(clip, a, b)))
 }
 
 /// The mean of the eight corner colours: the probe's light averaged over

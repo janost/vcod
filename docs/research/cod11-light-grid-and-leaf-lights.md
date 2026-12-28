@@ -203,7 +203,10 @@ INFERRED, 0x4b5190's control flow, run at the grid point
 
 - State 2 when `g`'s leaf has cluster < 0, or when a trace to the model
   centre from `g` nudged 0.01 towards it is blocked (0x426130, mask
-  0x2001).
+  0x2001). 0x426130 is a sight trace: its brush test (0x4250c0) compares with
+  0 alone and has no 1/8 of `SURFACE_CLIP_EPSILON`. VERIFIED (the
+  decompilation). vcod traces and stops 1/8 short; on the stock maps of 1.1
+  and 1.5 that blocks no line more. VERIFIED (census).
 - Otherwise state 1, and for leaf light `i`, bit `i`. A directional light
   is seen when the ray from `g + dir * 0.1` to `g + dir * 32768` does not
   start solid and either runs its full length or hits a `SURF_SKY` (4)

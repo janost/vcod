@@ -161,19 +161,22 @@ impl BodyQueue {
             .and_then(Option::as_mut)
     }
 
+    pub fn body(&self, number: u32) -> Option<&Body> {
+        let i = number.checked_sub(BODY_FIRST)? as usize;
+        self.slots.get(i)?.as_ref()
+    }
+
     /// A corpse's `r.currentOrigin`, what script reads as its `origin`.
     /// `None` for an empty slot or a CoD2 or CoD4 clone done moving.
     pub fn current_origin(&self, number: u32) -> Option<Vec3> {
-        let i = number.checked_sub(BODY_FIRST)? as usize;
-        self.slots.get(i)?.as_ref()?.moving.map(|c| c.origin)
+        self.body(number)?.moving.map(|c| c.origin)
     }
 
     /// A body's `pos.trBase` or `apos.trBase` under `p`: a CoD4 corpse's
     /// `origin`, where `clonePlayer` put it, and any body's `angles`
     /// (`None` for an empty slot).
     pub fn tr_base(&self, number: u32, words: [EsField; 3], p: &Cod1Wire) -> Option<[f32; 3]> {
-        let i = number.checked_sub(BODY_FIRST)? as usize;
-        let b = self.slots.get(i)?.as_ref()?;
+        let b = self.body(number)?;
         Some(words.map(|f| b.state.get_f32(p, f)))
     }
 
@@ -187,8 +190,7 @@ impl BodyQueue {
     /// Body `number`'s trajectory and place while it is in the air. One whose ground was freed is
     /// again (0x4eb24).
     fn flying(&self, number: u32, now_ms: i32, p: &Cod1Wire) -> Option<(Trajectory, BodyMove)> {
-        let i = number.checked_sub(BODY_FIRST)? as usize;
-        let body = self.slots.get(i)?.as_ref()?;
+        let body = self.body(number)?;
         let mut pos = Trajectory::read(&body.state, p, Trajectory::POS);
         if pos.tr_type != TR_GRAVITY {
             if body.state.get(p, EsField::GroundEntityNum) != ENTITYNUM_NONE as i32 {
