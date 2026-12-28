@@ -6,7 +6,6 @@
 //! node, so the path methods (`attachPath` .. `resumeSpeed`) only check
 //! their arguments and raise their errors (17).
 
-use super::args::as_float;
 use super::entity::entity_receiver;
 use crate::game::host::GameHost;
 use crate::game::vehicle::{Gun, Jolt, TurretTarget};
@@ -113,19 +112,21 @@ fn get_num_vehicles(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Val
 }
 
 /// `joltBody(point, force [, speedFrac, decel])` (0x8e5dc).
-fn jolt_body(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+fn jolt_body(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
-    let (Some(Value::Vector(from)), Some(force)) = (args.first(), args.get(1).and_then(as_float))
+    let (Some(Value::Vector(from)), Some(force)) =
+        (args.first(), args.get(1).and_then(|v| cx.as_float(*v)))
     else {
         return Err(ErrorKind::BadType("joltBody takes a point and a force"));
     };
-    let speed_frac = args.get(2).and_then(as_float).unwrap_or(0.0);
+    let speed_frac = args.get(2).and_then(|v| cx.as_float(*v)).unwrap_or(0.0);
     if !(0.0..=1.0).contains(&speed_frac) {
         return Err(ErrorKind::Custom(
             "speed fraction must be from 0 to 1".into(),
         ));
     }
-    let decel = args.get(3).and_then(as_float).unwrap_or(0.0) * crate::game::vehicle::info::MPH;
+    let decel =
+        args.get(3).and_then(|v| cx.as_float(*v)).unwrap_or(0.0) * crate::game::vehicle::info::MPH;
     if decel < 0.0 {
         return Err(ErrorKind::Custom("deceleration must be positive".into()));
     }
@@ -393,9 +394,9 @@ fn path_usable(host: &GameHost, id: EntId) -> Result<(), ErrorKind> {
     Ok(())
 }
 
-fn mph_arg(args: &[Value], i: usize) -> Result<f32, ErrorKind> {
+fn mph_arg(cx: &Cx, args: &[Value], i: usize) -> Result<f32, ErrorKind> {
     args.get(i)
-        .and_then(as_float)
+        .and_then(|v| cx.as_float(*v))
         .map(|x| x * crate::game::vehicle::info::MPH)
         .ok_or(ErrorKind::BadType("vehicle speeds take a number"))
 }
@@ -430,10 +431,10 @@ fn set_wait_node(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) 
 
 /// `setWaitSpeed(mph)` (0x8e394): stores `rec+0x23c`, which only the path
 /// think (0x88561) reads.
-fn set_wait_speed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+fn set_wait_speed(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     path_usable(host, id)?;
-    if mph_arg(args, 0)? < 0.0 {
+    if mph_arg(cx, args, 0)? < 0.0 {
         return Err(ErrorKind::Custom(
             "Cannot have a negative wait speed on a vehicle".into(),
         ));
@@ -443,10 +444,10 @@ fn set_wait_speed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value])
 
 /// `setSpeed(mph, accel)` (0x8e435): stores `rec+0x274..0x27c` for the
 /// path think alone, both read ahead of either test.
-fn set_speed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+fn set_speed(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     path_usable(host, id)?;
-    let (speed, accel) = (mph_arg(args, 0)?, mph_arg(args, 1)?);
+    let (speed, accel) = (mph_arg(cx, args, 0)?, mph_arg(cx, args, 1)?);
     if speed < 0.0 {
         return Err(ErrorKind::Custom(
             "Cannot set negative speed on vehicle".into(),
@@ -461,10 +462,10 @@ fn set_speed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> R
 }
 
 /// `resumeSpeed(accel)` (0x8e52e): as `setSpeed`'s second half.
-fn resume_speed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+fn resume_speed(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     path_usable(host, id)?;
-    if mph_arg(args, 0)? < 0.0 {
+    if mph_arg(cx, args, 0)? < 0.0 {
         return Err(ErrorKind::Custom(
             "Cannot set negative acceleration on vehicle".into(),
         ));

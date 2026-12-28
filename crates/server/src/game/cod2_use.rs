@@ -144,7 +144,7 @@ impl Cod2Level {
                     if item.taken {
                         continue;
                     }
-                    let kind = item_kind(host.defs, item.index as usize);
+                    let kind = item_kind(&host.defs, item.index as usize);
                     let grabbable = kind.is_some_and(|k| {
                         can_grab(&inv, k, item.owner.map(usize::from), slot, false, &weapons)
                     });

@@ -19,7 +19,7 @@ impl ScriptRuntime {
     /// a hazard is left out ([`Self::in_hazard`]).
     pub fn weapon_items(&mut self) -> Vec<(u8, [f32; 3], bool)> {
         use vcod_gsc::Host;
-        let defs = self.host.defs;
+        let defs = self.host.defs.clone();
         let items: Vec<(EntId, u8, i32)> = self
             .host
             .ents
@@ -55,7 +55,7 @@ impl ScriptRuntime {
     /// a death's `dropHealth`), not taken: where a hurt bot heals
     /// (`bots/retreat.rs`). None in a hazard ([`Self::in_hazard`]).
     pub fn health_items(&mut self) -> Vec<[f32; 3]> {
-        let defs = self.host.defs;
+        let defs = self.host.defs.clone();
         let health: Vec<usize> = defs
             .static_items()
             .filter(|(_, n, _)| n.starts_with("item_health"))

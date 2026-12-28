@@ -311,6 +311,8 @@ struct Touched {
     view: [f32; 3],
     /// The stance a mount saves for the release.
     stance: vcod_common::pmove::Stance,
+    /// `ps.fatigueScale` and the sight flag.
+    uo: (f32, bool),
     prone_cone: Option<vcod_common::pmove::ProneCone>,
     /// The entities the cmd's `Pmove` touched, for `ClientImpacts`.
     impacts: Vec<u32>,

@@ -50,8 +50,8 @@ pub fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: 
             "finishPlayerDamage takes nine arguments",
         ));
     };
-    let damage = int(Some(damage), "expected a number")?;
-    let dflags = int(Some(dflags), "expected a number")?;
+    let damage = int(cx, Some(damage), "expected a number")?;
+    let dflags = int(cx, Some(dflags), "expected a number")?;
     // `iDamage <= 0` returns without doing anything (4.5).
     if damage <= 0 {
         return Ok(Value::Undefined);
@@ -267,7 +267,7 @@ pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
         Value::Entity(a) if host.ents.get(*a).is_some_and(|e| e.client.is_some()) => a.0 as i32,
         _ => ENTITYNUM_WORLD as i32,
     };
-    let defs = host.defs;
+    let defs = &host.defs;
     let parm = match defs.mod_index(cx.resolve(means)) {
         Some(m) if defs.mod_flagged.contains(&m) => 0x80 | m,
         _ => defs
@@ -403,9 +403,9 @@ pub fn radius_damage(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Valu
     };
     let blast = crate::game::combat::Blast::new(
         Vec3::from(*origin),
-        float(Some(radius), "expected a number")?,
-        float(Some(max_damage), "expected a number")?,
-        float(Some(min_damage), "expected a number")?,
+        float(cx, Some(radius), "expected a number")?,
+        float(cx, Some(max_damage), "expected a number")?,
+        float(cx, Some(min_damage), "expected a number")?,
         None,
         None,
         "none",
@@ -588,7 +588,7 @@ fn blast_bodies(host: &mut GameHost, cx: &mut Cx) -> Vec<crate::game::combat::Hi
 /// reader of (combat doc, 14.2).
 pub fn set_player_ignore_radius_damage(
     host: &mut GameHost,
-    _cx: &mut Cx,
+    cx: &mut Cx,
     _recv: Recv,
     args: &[Value],
 ) -> Ret {
@@ -597,7 +597,7 @@ pub fn set_player_ignore_radius_damage(
             "setPlayerIgnoreRadiusDamage takes a boolean",
         ));
     };
-    host.ignore_radius_damage = v.as_bool()?;
+    host.ignore_radius_damage = cx.as_bool(*v)?;
     Ok(Value::Undefined)
 }
 
@@ -621,7 +621,7 @@ pub fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value
         _ => None,
     };
 
-    let (hit, point) = bullet_hit(host, cx, start, end, hit_characters.as_bool()?, ignore);
+    let (hit, point) = bullet_hit(host, cx, start, end, cx.as_bool(*hit_characters)?, ignore);
     // On a dedicated server the null renderer names every surface `"default"` (`cod_lnxded`
     // 0x806dbc8).
     Ok(match hit {

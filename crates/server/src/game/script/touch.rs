@@ -440,7 +440,8 @@ impl ScriptRuntime {
         let Some(item) = self.host.ents.get(id).and_then(|e| e.item) else {
             return miss;
         };
-        let Some(kind) = crate::game::pickup::item_kind(self.host.defs, item.index as usize) else {
+        let Some(kind) = crate::game::pickup::item_kind(&self.host.defs, item.index as usize)
+        else {
             return miss;
         };
         let owned = self.host.clients[slot].weapons.holds(item.index as usize);

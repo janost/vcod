@@ -164,7 +164,7 @@ fn ungated_precache(
 pub fn precache_item(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     before_any_wait(host, "precacheItem")?;
     let name = name_arg(cx, args, "precacheItem takes an item name")?;
-    if !crate::items::is_item(host.defs, &name) {
+    if !crate::items::is_item(&host.defs, &name) {
         return Err(ErrorKind::Custom(format!("unknown item '{name}'")));
     }
     host.register_item(&name)?;

@@ -359,6 +359,12 @@ impl PsField {
         Self::Weapons2,
         Self::Weapons3,
     ];
+    pub const WEAPON_RECHAMBER: [Self; 4] = [
+        Self::Weaponrechamber0,
+        Self::Weaponrechamber1,
+        Self::Weaponrechamber2,
+        Self::Weaponrechamber3,
+    ];
 }
 
 /// The array fields, by element.

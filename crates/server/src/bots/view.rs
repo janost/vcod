@@ -62,7 +62,7 @@ pub struct BotView {
     pub gun_offset: [f32; 2],
     /// `ps.weapon`, a 1-based index into configstring 7.
     pub weapon: u8,
-    pub weapons_held: u64,
+    pub weapons_held: u128,
     /// The held weapon's loaded magazine; -1 when the weapon file is unknown.
     pub clip: i16,
     /// Ms from one shot of the held weapon to the next ([`GunFacts`]); 0
@@ -351,7 +351,7 @@ pub struct BotView {
     pub primaries: [u8; 2],
     /// The rocket launchers held (`weaponClass rocketlauncher`), as a
     /// `weapons_held` mask.
-    pub launchers: u64,
+    pub launchers: u128,
     /// A held bullet weapon other than the pistol with a round left, clip
     /// or reserve: what the bot fights with once its primary is a spent
     /// launcher.
@@ -364,7 +364,7 @@ pub struct BotView {
     pub draw_ms: i32,
     /// The weapons held with a round left, clip or reserve, as a
     /// `weapons_held` mask.
-    pub loaded: u64,
+    pub loaded: u128,
     /// The S&D objectives, on an `sd` level only.
     pub sd: Option<SdView>,
     /// The retrieval objectives, on an `re` level only.

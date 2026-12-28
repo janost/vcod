@@ -347,6 +347,10 @@ otherwise.
   "Configstring 1, systeminfo").
 - `entityState.weapon` is 1-based into configstring 7. The ammo and clip
   index tables also start at 1.
+- The weapon list belongs to the level's search path (`Defs::on_path`,
+  cod11-items.md 15): production code asks `host.defs` or
+  `WeaponTable::list`. `defs::V1`, `V15` and `UO` name the stock files, right
+  only in a test.
 - `health`, `ammo[]`, `ammoclip[]` sit in the playerstate array blocks. A
   retail client predicts its ammo counter from the clip it is sent.
 - `eventSequence` counts after the write: the new events are `(prev..cur)`.

@@ -72,8 +72,8 @@ pub struct PlayerView<'a> {
     pub ammo_weapon: Option<&'a WeaponDef>,
     /// The mounted gun's def, while riding one.
     pub turret: Option<&'a WeaponDef>,
-    pub ammo: &'a [i16; 64],
-    pub ammoclip: &'a [i16; 64],
+    pub ammo: &'a [i16],
+    pub ammoclip: &'a [i16],
     /// 0..255.
     pub aim_spread_scale: f32,
     /// What the hip minimum is read off, timed against retail's
@@ -104,7 +104,7 @@ pub struct PlayerView<'a> {
     /// `weapons`, which the weapon-slot strip reads.
     pub selected: u8,
     pub slots: [u8; 8],
-    pub held: u64,
+    pub held: u128,
     /// United Offensive's sprint, fatigue, seat and compass vehicles; `None`
     /// on 1.1 and 1.5.
     pub uo: Option<UoView>,
@@ -1413,7 +1413,7 @@ mod tests {
         }
     }
 
-    fn view<'a>(ammo: &'a [i16; 64], objectives: &'a [Objective]) -> PlayerView<'a> {
+    fn view<'a>(ammo: &'a [i16], objectives: &'a [Objective]) -> PlayerView<'a> {
         PlayerView {
             client_num: 0,
             health: 100,
