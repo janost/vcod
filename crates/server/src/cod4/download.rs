@@ -83,8 +83,8 @@ impl Download {
     }
 }
 
-/// A file a client may fetch: an `.iwd` or `.ff` that `home` holds at its name. Retail's `FS_SV_FOpenFileRead` serves any file under the base
-/// and home paths; vcod serves those two kinds alone.
+/// A file a client may fetch: an `.iwd` or `.ff` that `home` holds at its name. Retail's
+/// `FS_SV_FOpenFileRead` serves any file under the base and home paths.
 pub fn servable(home: &Home, name: &str) -> Option<PathBuf> {
     let lower = name.to_ascii_lowercase();
     if !lower.ends_with(".iwd") && !lower.ends_with(".ff") {
