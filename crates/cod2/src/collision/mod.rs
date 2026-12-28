@@ -36,7 +36,7 @@ pub struct ClipLumps<'a> {
     pub coll_partitions: &'a [CollPartition],
     pub coll_aabb_trees: &'a [CollAabbTree],
 }
-/// The box tests the brush trees of one map may take together, some 25 s:
+/// The box tests retail's split scorer may take over the brush trees of one map together:
 /// tankhunt, the stock map with the most, takes 0.085 G.
 const TREE_WORK: u64 = 1 << 34;
 
