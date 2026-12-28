@@ -2535,7 +2535,7 @@ impl App {
             exec_after: exec_after_queue(&args.exec_after),
             exec_after_last: None,
             soak: play::cod1_soak::Soak::from_env(),
-            menu_mouse: false,
+            menu_mouse: true,
             os_cursor: true,
             captured: false,
             unfocused: None,
@@ -4724,7 +4724,8 @@ impl App {
     /// let go.
     fn sync_menu_mouse(&mut self) {
         if !self.in_game() {
-            self.menu_mouse = false;
+            // so that a game whose server opens no menu takes the mouse
+            self.menu_mouse = true;
             return;
         }
         // The UI sets the bypass back once no menu has the focus (0x4000a170), so a menu closed
