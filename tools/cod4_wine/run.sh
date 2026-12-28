@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Runs a retail Windows client headless under Wine: CoD4 1.7's iw3mp.exe, or
 # with WINE_GAME=cod1 CoD 1.1's CoDMP.exe, cod15 1.5's CoDMP.exe, uo United
-# Offensive 1.51's CoDUOMP.exe. No network (its own net namespace),
+# Offensive 1.51's CoDUOMP.exe, cod2 CoD2 1.3's CoD2MP_s.exe. No network (its own net namespace),
 # no host display (a KWin --virtual compositor of its own) and no host audio
 # (ALSA's null PCM only). docs/dev/retail.md, "The CoD4 Windows client" and
-# "The CoD1 Windows clients".
+# "The CoD1 Windows clients" and "The CoD2 Windows client".
 #
-#   WINE_GAME      cod4 (default), cod1, cod15 or uo
+#   WINE_GAME      cod4 (default), cod1, cod15, uo or cod2
 #   COD4_DIR       CoD4 1.7 install holding iw3mp.exe, zone/ and main/ (cod4;
 #                  required, only ever read)
+#   COD2_DIR       cod2: CoD2 1.3 install holding CoD2MP_s.exe and main/iw_*.iwd
+#                  (required, only ever read)
 #   COD_DIR        cod1: CoD 1.1 install holding CoDMP.exe and main/pak0.pk3;
 #                  cod15: the 1.5 main/; uo: 1.5's main/ and UO's uo/ (the
 #                  paks; required, only ever read)
@@ -18,19 +20,21 @@
 #   COD4_WINE_DIR  state (default <repo>/tmp/cod4_wine; cod1: COD1_WINE_DIR,
 #                  default <repo>/tmp/cod1_wine; cod15: COD15_WINE_DIR,
 #                  <repo>/tmp/cod15_wine; uo: CODUO_WINE_DIR,
-#                  <repo>/tmp/coduo_wine): prefix/ the Wine prefix,
+#                  <repo>/tmp/coduo_wine; cod2: COD2_WINE_DIR,
+#                  <repo>/tmp/cod2_wine): prefix/ the Wine prefix,
 #                  made on the first run; root/ the game root the client runs
 #                  in, the install's files copied or linked; run/ this run's logs
 #   SECS           seconds the client runs before teardown (default 120)
 #   GDB_PY         a gdb python script attached to the client once it starts
 #                  (tools/re/cod4_*_gdb.py); its end, or the client's exit, ends
 #                  the run early
+#   UNTIL          ERE: end the run once the console log has a matching line
 #   SHOTS          1: screenshot each window just before teardown into run/
 #   PROFILE        the player profile (default vcod)
 #   PROBE_GSC      a probe gsc run as the listen server's war.gsc, packed into
 #                  root/mods/vcodprobe as tools/run_probe_cod4_gsc.sh packs it,
 #                  with `+set fs_game mods/vcodprobe` ahead of the args (cod4)
-#   DEMOS          cod1, cod15: demo files copied into root/main/demos/ before
+#   DEMOS          cod1, cod15, cod2: demo files copied into root/main/demos/ before
 #                  the run; uo: root/uo/demos/
 #
 #   tools/cod4_wine/run.sh [game args...]
@@ -43,6 +47,10 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 WINE_GAME=${WINE_GAME:-cod4}
+PROFILE=${PROFILE:-vcod}
+# CoD1 and its later builds: GL, paks, the exe apart from them
+COD1=
+[[ $WINE_GAME == cod1 || $WINE_GAME == cod15 || $WINE_GAME == uo ]] && COD1=1
 # GAMEDIR: the dir the client writes (its config, console log and demos) and
 # loads its module DLLs from
 case $WINE_GAME in
@@ -50,14 +58,14 @@ cod4) D=${COD4_WINE_DIR:-$REPO/tmp/cod4_wine} SRC=${COD4_DIR:-} EXE=iw3mp.exe GA
 cod1) D=${COD1_WINE_DIR:-$REPO/tmp/cod1_wine} SRC=${COD_DIR:-} EXE=CoDMP.exe GAMEDIR=main CFG=config_mp.cfg ;;
 cod15) D=${COD15_WINE_DIR:-$REPO/tmp/cod15_wine} SRC=${COD_DIR:-} EXE=CoDMP.exe GAMEDIR=main CFG=config_mp.cfg ;;
 uo) D=${CODUO_WINE_DIR:-$REPO/tmp/coduo_wine} SRC=${COD_DIR:-} EXE=CoDUOMP.exe GAMEDIR=uo CFG=uoconfig_mp.cfg ;;
-*) echo "${0##*/}: WINE_GAME must be cod4, cod1, cod15 or uo" >&2; exit 2 ;;
+cod2) D=${COD2_WINE_DIR:-$REPO/tmp/cod2_wine} SRC=${COD2_DIR:-} EXE=CoD2MP_s.exe GAMEDIR=main CFG=players/$PROFILE/config_mp.cfg ;;
+*) echo "${0##*/}: WINE_GAME must be cod4, cod2, cod1, cod15 or uo" >&2; exit 2 ;;
 esac
 XDIR=$SRC
-[[ $WINE_GAME != cod4 ]] && XDIR=${COD_EXE_DIR:-$SRC}
+[[ -n $COD1 ]] && XDIR=${COD_EXE_DIR:-$SRC}
 # the marker brings up "Run In Safe Mode?"
 MARKER=__${EXE%.exe}
 SECS=${SECS:-120}
-PROFILE=${PROFILE:-vcod}
 . "$REPO/tools/lib.sh"
 
 if [[ -z ${COD4_WINE_INNER:-} ]]; then
@@ -67,13 +75,16 @@ if [[ -z ${COD4_WINE_INNER:-} ]]; then
 	if [[ $WINE_GAME == cod4 ]]; then
 		[[ -n $SRC && -f $SRC/iw3mp.exe && -d $SRC/zone ]] ||
 			{ echo "${0##*/}: COD4_DIR must name a CoD4 1.7 install (iw3mp.exe, zone/)" >&2; exit 2; }
+	elif [[ $WINE_GAME == cod2 ]]; then
+		[[ -n $SRC && -f $SRC/$EXE && -f $SRC/main/iw_00.iwd ]] ||
+			{ echo "${0##*/}: COD2_DIR must name a CoD2 1.3 install ($EXE, main/iw_00.iwd)" >&2; exit 2; }
 	else
 		[[ -n $SRC && -f $SRC/main/pak0.pk3 && ($WINE_GAME != uo || -f $SRC/uo/pakuo00.pk3) ]] ||
 			{ echo "${0##*/}: COD_DIR must name the paks (main/pak0.pk3; uo: uo/pakuo00.pk3)" >&2; exit 2; }
 		[[ -f $XDIR/$EXE && -d $XDIR/$GAMEDIR ]] ||
 			{ echo "${0##*/}: COD_EXE_DIR (default COD_DIR) must hold $EXE and $GAMEDIR/" >&2; exit 2; }
-		[[ -z ${PROBE_GSC:-} ]] || { echo "${0##*/}: PROBE_GSC is CoD4 only" >&2; exit 2; }
 	fi
+	[[ -z ${PROBE_GSC:-} || $WINE_GAME == cod4 ]] || { echo "${0##*/}: PROBE_GSC is CoD4 only" >&2; exit 2; }
 	[[ $SRC == /* && $XDIR == /* && $D == /* ]] || { echo "${0##*/}: the install and the state dir must be absolute" >&2; exit 2; }
 	for f in ${DEMOS:-}; do [[ -f $f ]] || { echo "${0##*/}: no demo $f" >&2; exit 2; }; done
 	mkdir -p "$D"
@@ -125,7 +136,7 @@ X=$(ls /tmp/.X11-unix | head -1)
 export DISPLAY=:${X#X} WAYLAND_DISPLAY=wayland-cod4wine
 # CoDMP.exe's log stops after GL_VERSION on Mesa's whole extension list; the 2003
 # cut lets it through. Set past KWin's start: KWin 6.8.4 crashes under it.
-[[ $WINE_GAME != cod4 ]] && export MESA_EXTENSION_MAX_YEAR=${MESA_EXTENSION_MAX_YEAR:-2003}
+[[ -n $COD1 ]] && export MESA_EXTENSION_MAX_YEAR=${MESA_EXTENSION_MAX_YEAR:-2003}
 
 if [[ ! -f $WINEPREFIX/system.reg ]]; then
 	echo "making the Wine prefix"
@@ -153,6 +164,15 @@ if [[ $WINE_GAME == cod4 ]]; then
 	echo -n "$PROFILE" > "$R/players/profiles/active.txt"
 	P=$R/players/profiles/$PROFILE/config_mp.cfg
 	[[ -f $P ]] || printf 'seta r_fullscreen "0"\nseta r_mode "800x600"\nseta ragdoll_enable "1"\nseta cl_punkbuster "0"\n' > "$P"
+elif [[ $WINE_GAME == cod2 ]]; then
+	for f in "$SRC"/main/iw_*.iwd "$SRC"/main/localized_*.iwd; do
+		[[ -e $R/main/${f##*/} ]] || ln -s "$f" "$R/main/${f##*/}"
+	done
+	P=$R/main/$CFG
+	mkdir -p "${P%/*}"
+	echo -n "$PROFILE" > "$R/main/players/active.txt"
+	# no com_recommendedSet: with it the client asks "Set Optimal Settings?" in a box
+	[[ -f $P ]] || printf 'seta r_fullscreen "0"\nseta r_mode "800x600"\n' > "$P"
 else
 	# the stock paks only, the module DLLs and the key; the config is the run's own
 	for g in main uo; do
@@ -165,9 +185,8 @@ else
 	done
 	P=$R/$GAMEDIR/$CFG
 	[[ -f $P ]] || printf 'seta r_fullscreen "0"\nseta r_mode "4"\nseta name "vcod"\n' > "$P"
-	mkdir -p "$R/$GAMEDIR/demos"
-	for f in ${DEMOS:-}; do cp "$f" "$R/$GAMEDIR/demos/"; done
 fi
+for f in ${DEMOS:-}; do mkdir -p "$R/$GAMEDIR/demos"; cp "$f" "$R/$GAMEDIR/demos/"; done
 MOD=()
 if [[ -n ${PROBE_GSC:-} ]]; then
 	M=$R/mods/vcodprobe
@@ -216,6 +235,7 @@ fi
 while ((SECONDS - T0 < SECS)); do
 	kill -0 "$WPID" 2> /dev/null || break
 	[[ -n $GPID ]] && ! kill -0 "$GPID" 2> /dev/null && break
+	[[ -n ${UNTIL:-} ]] && grep -qaE -- "$UNTIL" "$LOGDIR/console_mp.log" 2> /dev/null && break
 	sleep 0.2
 done
 if [[ ${SHOTS:-0} == 1 ]]; then

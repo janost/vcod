@@ -334,23 +334,42 @@ a line. About 6 minutes for 400 sweeps.
 - `tools/cod1_retail_demo.sh [1.1|1.5|uo]` plays a vcod-written demo in
   that build's client (`cod11-demos.md` 9.4).
 
+### The CoD2 Windows client
+
+`WINE_GAME=cod2 tools/cod4_wine/run.sh [game args...]` runs CoD2 1.3's
+`CoD2MP_s.exe` from `COD2_DIR` the same way, Direct3D 9 through wined3d on
+llvmpipe. Its state is `COD2_WINE_DIR`, default `tmp/cod2_wine`. A demo's
+first frame is up in about 10 s.
+
+- `screenshot` writes a black file: wined3d's front buffer reads as zeros.
+  The window itself holds the frame, so `SHOTS=1` with
+  `UNTIL='Wrote screenshots/<name>'` grabs it when the command has run.
+- The profile must not set `com_recommendedSet`: with it the client asks
+  "Set Optimal Settings?" in a box and waits. Without it, it runs
+  `configure_mp.csv`. Wine's GTX 470 matches that table's `GeForce 4*` row,
+  which turns off the glow, the soft particles and the distortion and sets
+  four samples. `retail_shot_diff.sh` sets back what the `GeForce` row gives.
+- With no key the client plays demos and hosts, but does not `connect`
+  (`cod2-protocol.md` 16.1).
+
 ### Retail screenshot diffs
 
-`tools/retail_shot_diff.sh [1.1|1.5|uo] [spot]...` holds one demo frame in
-the build's client and in vcod for each spot, and diffs the two
-`screenshot` TGAs with `tools/shot_diff.py`. Both clients read the paks and the demo from run.sh's
-game root, so the view is the same to the pixel. No spot named runs them
-all. Options are in the script's header.
+`tools/retail_shot_diff.sh [1.1|1.5|uo|cod2] [spot]...` holds one demo frame
+in the build's client and in vcod for each spot, and diffs the two TGAs
+with `tools/shot_diff.py`. Both clients read the paks and the demo from
+run.sh's game root, so the view is the same to the pixel. No spot named
+runs them all. Options are in the script's header.
 
 ```
 COD_DIR=<1.1 install> tools/retail_shot_diff.sh
 COD_DIR=<1.1 install> tools/retail_shot_diff.sh carentan_square harbor_water
 COD_DIR=<UO paks> COD_EXE_DIR=<UO install> tools/retail_shot_diff.sh uo
+COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2
 ```
 
 - It prints a line a spot: the verdict, the share of blocks off, the mean
-  colour of retail (A) and vcod (B). `tmp/shot_diff/<build>/<spot>/` gets both TGAs,
-  `side.png` (retail left, vcod right), `diff.png` and `diff.txt`. A spot
+  colour of retail (A) and vcod (B). `tmp/shot_diff/<build>/<spot>/` gets
+  both TGAs, `side.png` (retail left, vcod right), `diff.png` and `diff.txt`. A spot
   takes about 40 s.
 - `shot_diff.py`'s verdict is over 16-pixel blocks of mean luma: more than
   5% of blocks off by more than 6 steps fails. In `diff.png` red is where
@@ -361,8 +380,9 @@ COD_DIR=<UO paks> COD_EXE_DIR=<UO install> tools/retail_shot_diff.sh uo
   animates (water, flags): that runs on under `cl_freezeDemo`.
 - vcod runs on a nested `kwin_wayland --virtual`, retail on run.sh's.
 - The spots are the demos in `crates/common/tests/fixtures/shots/`, whose
-  README has the eye and the recipe of each, and `carentan_trees`, the
-  fixture `demo.dm_1`. An own `.dm_1` goes in by its path. Each is
+  README has the eye and the recipe of each (CoD2's in
+  `crates/cod2/tests/fixtures/`), and `carentan_trees`, the fixture
+  `demo.dm_1`. An own demo goes in by its path. Each is
   the retail server's view of a spectator that `client-probes/probe_shotspot`
   holds. (`+devmap` with `setviewpos` stops at the team menu, which covers
   the view.)
@@ -373,6 +393,9 @@ COD_DIR=<UO paks> COD_EXE_DIR=<UO install> tools/retail_shot_diff.sh uo
   cards without them (`cod11-shader-scripts.md` 7) and planar fog.
   `MESA_EXTENSION_OVERRIDE="-GL_ATI_fragment_shader -GL_NV_fog_distance"`
   puts retail on the same path; `harbor_water` then passes.
+- On CoD2 every edge differs by a thin line: vcod's picture lies about half
+  a pixel up and left of retail's (INFERRED: Direct3D 9's pixel centres).
+  The blocks average it out.
 - What a frozen first frame cannot show: anything that fades or moves with
   the time (the sun's flare, effects, sounds).
 - Trap: retail draws no props from some eyes in mp_brecourt's bunker
