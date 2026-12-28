@@ -1,30 +1,23 @@
 //! Contains routines ported from the RTCW-MP GPL source, Copyright (C) 1999-2010 id Software LLC, a ZeniMax Media company.
 //! See NOTICE.
 //!
-//! The list boxes the UI feeds: the server and mod lists, the server
-//! status list, scrolling, the wheel and the browser's per-frame poll.
+//! The Mods list's rows, the server list's columns, the wheel and the
+//! browser's per-frame poll.
 
-use std::net::SocketAddrV4;
 use std::time::Instant;
 
 use vcod_common::game_dir::{Home, has_uo};
-use vcod_common::localize::Localized;
 use vcod_common::pk3::{ModEntry, mod_list};
 use vcod_common::text::cvar_float;
-use vcod_common::ui_menu::{
-    FEEDER_ALLMAPS, FEEDER_MODS, FEEDER_MUTELIST, FEEDER_PLAYER_LIST, FEEDER_PLAYER_PROFILES,
-    FEEDER_SERVERS, FEEDER_SERVERSTATUS, ITEM_TYPE_LISTBOX, UiItem, UiMenu,
-};
-use winit::keyboard::KeyCode;
+use vcod_common::ui_menu::{FEEDER_SERVERS, UiItem, UiMenu};
 
 use super::browser::{Filter, Source, Status};
 use super::create::Arena;
+use super::feeder::List;
 use super::input::exec_key;
-use super::paint::{Painter, truncate_visible};
 use super::script::Trigger;
-use super::{K_MWHEELDOWN, K_MWHEELUP, UI_CVARS, Ui, UiEffect, browser, listbox};
+use super::{K_MWHEELDOWN, K_MWHEELUP, UI_CVARS, Ui, UiEffect, browser};
 use crate::console::shell::Shell;
-use crate::hud::HudQuad;
 
 /// A row of the Mods list.
 pub(super) enum ModRow {
@@ -84,7 +77,7 @@ impl Ui {
         };
         if filter != self.browser.filter {
             self.browser.filter = filter;
-            self.tops[FEEDER_SERVERS] = 0;
+            self.tops[List::Servers] = 0;
         }
         // A console `set` or the config picked another source.
         let source = Source::from_cvar(&self.ui_cvar("ui_netSource"));
@@ -93,142 +86,16 @@ impl Ui {
             self.browser.source = source;
             self.browser.status = Status::Idle;
             self.selected = None;
-            self.tops[FEEDER_SERVERS] = 0;
+            self.tops[List::Servers] = 0;
         }
         self.browser.max_ping = shell.cvar_f32("cl_maxPing") as u32;
         self.browser.poll(now);
         self.poll_favorite();
-        self.clamp_server_list();
         if let Some(q) = &mut self.status {
             q.poll(now);
         }
+        self.clamp_tops(shell);
         self.repeat_arrow(now);
-    }
-
-    /// A server list that got shorter keeps a first row its scroll bar can
-    /// reach.
-    fn clamp_server_list(&mut self) {
-        let top = self.tops[FEEDER_SERVERS];
-        if top == 0 {
-            return;
-        }
-        let list = (self.menus.iter().flat_map(|m| &m.items))
-            .find(|i| i.kind == ITEM_TYPE_LISTBOX && i.feeder == Some(FEEDER_SERVERS));
-        if let Some(item) = list {
-            let max = listbox::max_scroll(item, self.browser.row_count());
-            self.tops[FEEDER_SERVERS] = top.min(max);
-        }
-    }
-
-    /// A held scroll bar arrow steps its list on `Scroll_ListBox_AutoFunc`'s
-    /// clock. The capture freezes the item's part flags, so it keeps
-    /// stepping wherever the cursor goes until the button comes up.
-    fn repeat_arrow(&mut self, now: Instant) {
-        let Some(((m, i), part, mut repeat)) = self.arrow_hold else {
-            return;
-        };
-        let due = repeat.due(now);
-        self.arrow_hold = Some(((m, i), part, repeat));
-        let Some(item) = self.menus.get(m).and_then(|menu| menu.items.get(i)) else {
-            return;
-        };
-        if let Some((len, first)) = self.list_scroll(item).filter(|_| due) {
-            let feeder = item.feeder;
-            let top = listbox::click(item, len, first, part);
-            self.set_list_top(feeder, top);
-        }
-    }
-
-    /// `Item_ListBox_HandleKey` (0x40011da0) for the server list under the
-    /// cursor. With nothing selected an arrow picks the first row.
-    pub(super) fn server_list_key(&mut self, code: KeyCode) -> bool {
-        let Some((m, i)) = self.hover else {
-            return false;
-        };
-        let item = &self.menus[m].items[i];
-        if item.kind != ITEM_TYPE_LISTBOX || item.feeder != Some(FEEDER_SERVERS) {
-            return false;
-        }
-        let rows: Vec<SocketAddrV4> = self.browser.rows().iter().map(|s| s.addr).collect();
-        let at = self
-            .selected
-            .and_then(|a| rows.iter().position(|&r| r == a));
-        let Some((first, row)) = listbox::key(
-            item,
-            rows.len(),
-            self.tops[FEEDER_SERVERS],
-            at.unwrap_or(0),
-            code,
-        ) else {
-            return false;
-        };
-        let row = match (at, code) {
-            (None, KeyCode::ArrowUp | KeyCode::ArrowDown | KeyCode::Numpad8 | KeyCode::Numpad2) => {
-                0
-            }
-            _ => row,
-        };
-        self.selected = rows.get(row).copied();
-        self.tops[FEEDER_SERVERS] = first.min(row);
-        self.keep_visible(row, m);
-        true
-    }
-
-    /// A scrolled list's row count and first row drawn, for every feeder
-    /// list that scrolls (maps, servers, mods, players and mutes, profiles,
-    /// server info).
-    pub(super) fn list_scroll(&self, item: &UiItem) -> Option<(usize, usize)> {
-        if item.kind != ITEM_TYPE_LISTBOX {
-            return None;
-        }
-        let feeder = item.feeder?;
-        let len = match feeder {
-            FEEDER_ALLMAPS => self.active_maps().len(),
-            FEEDER_SERVERS => self.browser.row_count(),
-            FEEDER_MODS => self.mods.len(),
-            FEEDER_PLAYER_LIST | FEEDER_MUTELIST => self.players.len(),
-            FEEDER_PLAYER_PROFILES => self.profiles.len(),
-            FEEDER_SERVERSTATUS => self.status.as_ref()?.rows.len(),
-            _ => return None,
-        };
-        Some((len, self.tops.get(feeder)?))
-    }
-
-    pub(super) fn set_list_top(&mut self, feeder: Option<i32>, top: usize) {
-        if let Some(f) = feeder {
-            self.tops.set(f, top);
-        }
-    }
-
-    fn list_rows_visible(&self, top: usize) -> usize {
-        self.menus[top]
-            .items
-            .iter()
-            .find(|i| i.feeder == Some(FEEDER_SERVERS))
-            .map_or(1, visible_rows)
-    }
-
-    fn keep_visible(&mut self, row: usize, top: usize) {
-        let n = self.list_rows_visible(top);
-        if row < self.tops[FEEDER_SERVERS] {
-            self.tops[FEEDER_SERVERS] = row;
-        } else if row >= self.tops[FEEDER_SERVERS] + n {
-            self.tops[FEEDER_SERVERS] = row + 1 - n;
-        }
-    }
-
-    /// The wheel in a menu with the server list: half a page.
-    fn page(&mut self, up: bool) {
-        let Some(top) = self.focused_menu() else {
-            return;
-        };
-        let n = self.list_rows_visible(top);
-        let len = self.browser.row_count();
-        self.tops[FEEDER_SERVERS] = if up {
-            self.tops[FEEDER_SERVERS].saturating_sub(n / 2)
-        } else {
-            (self.tops[FEEDER_SERVERS] + n / 2).min(len.saturating_sub(n))
-        };
     }
 
     /// A wheel notch: scrolls the list under the cursor (vcod's own, on purpose), else
@@ -259,114 +126,6 @@ impl Ui {
         out
     }
 
-    /// The wheel's list scroll; false when no list takes it.
-    fn wheel_scroll(&mut self, top: usize, up: bool) -> bool {
-        if let Some((m, i)) = self.hover.filter(|&(m, _)| m == top) {
-            let item = &self.menus[m].items[i];
-            if matches!(
-                item.feeder,
-                Some(
-                    FEEDER_ALLMAPS
-                        | FEEDER_MODS
-                        | FEEDER_PLAYER_LIST
-                        | FEEDER_MUTELIST
-                        | FEEDER_SERVERSTATUS
-                )
-            ) && let Some((len, cur)) = self.list_scroll(item)
-            {
-                let max = listbox::max_scroll(item, len);
-                let next = if up {
-                    cur.saturating_sub(1)
-                } else {
-                    (cur + 1).min(max)
-                };
-                let feeder = item.feeder;
-                self.set_list_top(feeder, next);
-                return true;
-            }
-        }
-        if self.menus[top]
-            .items
-            .iter()
-            .any(|i| i.feeder == Some(FEEDER_SERVERS))
-        {
-            self.page(up);
-            return true;
-        }
-        false
-    }
-
-    /// `Item_ListBox_Paint` for `FEEDER_SERVERSTATUS`: the server info
-    /// popup's rows, not selectable; a cell holding a localized key prints
-    /// its text.
-    pub(super) fn status_list(
-        &self,
-        p: &Painter,
-        item: &UiItem,
-        loc: &Localized,
-        out: &mut Vec<HudQuad>,
-    ) {
-        let Some(q) = &self.status else { return };
-        let top = self.tops[FEEDER_SERVERSTATUS].min(listbox::max_scroll(item, q.rows.len()));
-        listbox::paint_rows(
-            p,
-            item,
-            q.rows.len(),
-            top,
-            |_| false,
-            |i, row, out| {
-                for (col, cell) in item.columns.iter().zip(&q.rows[i]) {
-                    let text = truncate_visible(&loc.translate(cell), col.max_chars);
-                    row.text(p, item, &text, col.pos, out);
-                }
-            },
-            out,
-        );
-    }
-
-    /// A key with the cursor over the Mods list, as over the map list
-    /// (`Item_ListBox_HandleKey`): it moves the selection, which
-    /// `UI_FeederSelection` takes without running the item's action.
-    pub(super) fn mod_list_key(&mut self, code: KeyCode) -> bool {
-        let Some((m, i)) = self.hover else {
-            return false;
-        };
-        let item = &self.menus[m].items[i];
-        if item.kind != ITEM_TYPE_LISTBOX || item.feeder != Some(FEEDER_MODS) {
-            return false;
-        }
-        let sel = self.mod_selected.unwrap_or(0);
-        match listbox::key(item, self.mods.len(), self.tops[FEEDER_MODS], sel, code) {
-            Some((top, row)) => {
-                (self.tops[FEEDER_MODS], self.mod_selected) = (top, Some(row));
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// `Item_ListBox_Paint` for `FEEDER_MODS`: each mod's description, or
-    /// its directory when it has none (ui_mp_x86.dll 0x4000caa9).
-    pub(super) fn mod_rows(&self, p: &Painter, item: &UiItem, out: &mut Vec<HudQuad>) {
-        let selected = |i| self.mod_selected == Some(i);
-        listbox::paint_rows(
-            p,
-            item,
-            self.mods.len(),
-            self.tops[FEEDER_MODS],
-            selected,
-            |i, row, out| {
-                let text = match &self.mods[i] {
-                    ModRow::Uo => "United Offensive",
-                    ModRow::Mod(m) if m.description.is_empty() => &m.dir,
-                    ModRow::Mod(m) => &m.description,
-                };
-                row.text(p, item, text, 0.0, out);
-            },
-            out,
-        );
-    }
-
     /// A server list cell ([`browser::column_cell`]); the map column prints
     /// [`browser::Browser::map_name`] (`UI_FeederItemText` column 3, Mac
     /// 0x152e8a).
@@ -376,46 +135,6 @@ impl Ui {
             return browser::Cell::Text(self.browser.map_name(map).into());
         }
         browser::column_cell(s, kind)
-    }
-
-    /// `Item_ListBox_Paint` for `FEEDER_SERVERS`. A cell's icon is a square
-    /// of the column's width from half a row down, and takes no text align
-    /// (ui_mp_x86.dll 0x400159b0).
-    pub(super) fn server_list(&self, p: &Painter, item: &UiItem, out: &mut Vec<HudQuad>) {
-        let rows = self.browser.rows();
-        let selected = |i: usize| self.selected == Some(rows[i].addr);
-        listbox::paint_rows(
-            p,
-            item,
-            rows.len(),
-            self.tops[FEEDER_SERVERS],
-            selected,
-            |i, row, out| {
-                for (&kind, col) in self.browser.columns.iter().zip(&item.columns) {
-                    match self.list_cell(rows[i], kind) {
-                        browser::Cell::Image(shader) => p.quad(
-                            [
-                                row.x + 4.0 + col.pos,
-                                row.y - 1.0 + row.eh * 0.5,
-                                col.width,
-                                col.width,
-                            ],
-                            [1.0; 4],
-                            shader,
-                            out,
-                        ),
-                        browser::Cell::Text(text) => row.text(
-                            p,
-                            item,
-                            &truncate_visible(&text, col.max_chars),
-                            col.pos,
-                            out,
-                        ),
-                    }
-                }
-            },
-            out,
-        );
     }
 }
 
@@ -447,10 +166,16 @@ pub(super) fn visible_rows(item: &UiItem) -> usize {
 mod tests {
     use super::*;
 
+    use std::net::SocketAddrV4;
     use std::time::Duration;
 
-    use vcod_common::ui_menu;
+    use vcod_common::localize::Localized;
+    use vcod_common::ui_menu::{
+        self, FEEDER_ALLMAPS, FEEDER_MODS, FEEDER_SERVERSTATUS, ITEM_TYPE_LISTBOX,
+    };
+    use winit::keyboard::KeyCode;
 
+    use super::super::listbox;
     use super::super::status::StatusQuery;
     use super::super::tests::{
         click_at, click_item, click_named, map_list, top_name, type_text, ui, ui_with_menu,
@@ -531,7 +256,7 @@ mod tests {
             .position(|i| i.feeder == Some(FEEDER_SERVERS))
             .unwrap();
         let item = ui.menus[top].items[list].clone();
-        let page = listbox::view_max(&item);
+        let page = listbox::ListGeom::from(&item).page;
         let row = |ui: &Ui| {
             let rows = ui.browser.rows();
             rows.iter().position(|s| Some(s.addr) == ui.selected)
@@ -590,7 +315,7 @@ mod tests {
         assert!(
             max >= 3,
             "the stock list holds {} rows",
-            listbox::view_max(&item)
+            listbox::ListGeom::from(&item).page
         );
         let [x, y, w, h] = item.rect;
         // The down arrow steps on the press, again 500 ms on, and stops at
@@ -614,7 +339,10 @@ mod tests {
         assert_eq!(ui.mod_selected, Some(2));
         assert!(ui.key(KeyCode::End, &shell).0);
         assert_eq!(ui.mod_selected, Some(15));
-        assert_eq!(ui.tops[FEEDER_MODS], 16 - listbox::view_max(&item));
+        assert_eq!(
+            ui.tops[FEEDER_MODS],
+            16 - listbox::ListGeom::from(&item).page
+        );
     }
 
     #[test]

@@ -8,15 +8,14 @@ use std::collections::BTreeSet;
 use vcod_common::fguard;
 use vcod_common::localize::Localized;
 use vcod_common::ui_menu::{
-    FEEDER_ALLMAPS, FEEDER_MODS, FEEDER_MUTELIST, FEEDER_PLAYER_LIST, FEEDER_PLAYER_PROFILES,
-    FEEDER_SERVERS, FEEDER_SERVERSTATUS, ITEM_ALIGN_CENTER, ITEM_ALIGN_RIGHT, ITEM_TYPE_BIND,
-    ITEM_TYPE_BUTTON, ITEM_TYPE_DECIMALFIELD, ITEM_TYPE_DVARENUM, ITEM_TYPE_EDITFIELD,
-    ITEM_TYPE_LISTBOX, ITEM_TYPE_MULTI, ITEM_TYPE_NUMERICFIELD, ITEM_TYPE_OWNERDRAW,
-    ITEM_TYPE_SLIDER, ITEM_TYPE_TEXT, ITEM_TYPE_YESNO, UiItem, UiMenu, WINDOW_STYLE_CVAR_SHADER,
-    WINDOW_STYLE_FILLED, WINDOW_STYLE_SHADER,
+    ITEM_ALIGN_CENTER, ITEM_ALIGN_RIGHT, ITEM_TYPE_BIND, ITEM_TYPE_BUTTON, ITEM_TYPE_DECIMALFIELD,
+    ITEM_TYPE_DVARENUM, ITEM_TYPE_EDITFIELD, ITEM_TYPE_LISTBOX, ITEM_TYPE_MULTI,
+    ITEM_TYPE_NUMERICFIELD, ITEM_TYPE_OWNERDRAW, ITEM_TYPE_SLIDER, ITEM_TYPE_TEXT, ITEM_TYPE_YESNO,
+    UiItem, UiMenu, WINDOW_STYLE_CVAR_SHADER, WINDOW_STYLE_FILLED, WINDOW_STYLE_SHADER,
 };
 
 use super::browser::{Source, Status};
+use super::feeder::List;
 use super::input::contains;
 use super::scan::{NOBODY_LOCAL, REFRESH_FAILED};
 use super::{
@@ -132,39 +131,12 @@ impl Ui {
                     None if item.kind == ITEM_TYPE_OWNERDRAW => color,
                     None => item.fore,
                 };
-                if let Some((len, first)) = self.list_scroll(item) {
+                if let Some(list) = List::of(item) {
                     let thumb = self
                         .thumb_drag
                         .filter(|&d| d == (m, i))
                         .and_then(|_| listbox::drag_thumb(item, self.cursor[1]));
-                    listbox::paint(&p, item, len, first, thumb, &mut out);
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_SERVERS) {
-                    self.server_list(&p, item, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_SERVERSTATUS) {
-                    self.status_list(&p, item, loc, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_MODS) {
-                    self.mod_rows(&p, item, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_ALLMAPS) {
-                    self.map_rows(&p, item, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_PLAYER_PROFILES) {
-                    self.profile_rows(&p, item, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_PLAYER_LIST) {
-                    self.player_rows(&p, item, &mut out);
-                    continue;
-                }
-                if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_MUTELIST) {
-                    self.mute_rows(&p, item, loc, &mut out);
+                    self.paint_list(&p, list, item, thumb, loc, &mut out);
                     continue;
                 }
                 if matches!(item.ownerdraw, UI_NETMAPPREVIEW | UI_NETMAPCINEMATIC) {
@@ -220,6 +192,10 @@ impl Ui {
                     .as_ref()
                     .filter(|_| item.kind == ITEM_TYPE_OWNERDRAW)
                     .map_or(0.0, |v| p.width(v, item));
+                let lines = match item.autowrap {
+                    true => p.wrap_lines(&label, item),
+                    false => Vec::new(),
+                };
                 let (mut left, mut y) = Self::text_origin(item, label_w, value_w, label.is_empty());
                 // Where the label's width ends, which a value follows.
                 let mut label_end = label_w;
@@ -241,18 +217,15 @@ impl Ui {
                     };
                     let rect = text_extents(item, rects.get(&(m, i)).copied(), widths);
                     [left, y, label_end] = [rect[0], rect[1], rect[2]];
-                    let rect = match item.autowrap {
-                        // Each line moves the rect to its own spot.
-                        true => match p.wrap_lines(&label, item).last() {
-                            Some(&(_, x, ly)) => [x, ly, rect[2], rect[3]],
-                            None => rect,
-                        },
-                        false => rect,
+                    // Each wrapped line moves the rect to its own spot.
+                    let rect = match lines.last() {
+                        Some(&(_, x, ly)) => [x, ly, rect[2], rect[3]],
+                        None => rect,
                     };
                     rects.insert((m, i), rect);
                 }
                 if item.autowrap {
-                    for (line, x, ly) in p.wrap_lines(&label, item) {
+                    for (line, x, ly) in lines {
                         let style = item.text_style;
                         p.text(&line, x, ly, item, color, style, &mut out);
                     }
@@ -571,10 +544,10 @@ fn blink_clock() -> u128 {
 }
 
 /// The edit cursor shows in the odd 256 ms steps of [`blink_clock`] (CoDMP.exe
-/// 0x4d8142..0x4d8150), CoD2's in the even ones (`gfx_d3d_mp_x86_s.dll` 0x10032861),
-/// off the engine clock, for whose phase vcod's first-cursor clock stands in.
-fn cursor_blink_on(ms: u128, cod2: bool) -> bool {
-    ((ms >> 8) & 1 == 1) != cod2
+/// 0x4d8142..0x4d8150), CoD2's (`gfx_d3d_mp_x86_s.dll` 0x10032861) and CoD4's (iw3mp.exe
+/// 0x613981) in the `even` ones, off the engine clock, whose phase vcod does not keep.
+pub(crate) fn cursor_blink_on(ms: u128, even: bool) -> bool {
+    ((ms >> 8) & 1 == 1) != even
 }
 
 /// The types `Item_HandleKey` edits: 4, 9 and 15, which types upper case
@@ -867,43 +840,40 @@ impl Painter<'_> {
         };
         let (x0, mut y) = Ui::text_origin(item, 0.0, 0.0, true);
         let step = self.height(scale) + 5.0;
-        let chars: Vec<char> = text.chars().collect();
+        let shown = text.replace('\r', " ");
         let mut lines = Vec::new();
-        let mut buf: Vec<char> = Vec::new();
-        let (mut p, mut new_line, mut new_ptr) = (0, 0, 0);
+        // Byte offsets: the line's start, where it can end and where the next one then starts.
+        let (mut start, mut p, mut line_end, mut next) = (0, 0, 0, 0);
         let (mut measured, mut line_w) = (total, 0.0);
         loop {
-            let c = chars.get(p).copied().unwrap_or('\0');
+            let c = text[p..].chars().next().unwrap_or('\0');
             if matches!(c, ' ' | '\t' | '\n' | '\0') {
-                new_line = buf.len();
-                new_ptr = p + 1;
+                line_end = p;
+                next = p + 1;
                 line_w = measured;
             }
-            measured = self.width(&buf.iter().collect::<String>(), scale);
-            let breaks = (new_line != 0 && measured > rect_w)
+            measured = self.width(&shown[start..p], scale);
+            let breaks = (line_end != start && measured > rect_w)
                 || matches!(c, '\n' | '\0')
                 || (c == ' ' && measured > aim);
             if !breaks {
-                buf.push(if c == '\r' { ' ' } else { c });
-                p += 1;
+                p += c.len_utf8();
                 continue;
             }
-            if !buf.is_empty() {
+            if p != start {
                 let x = match item.text_align {
                     ITEM_ALIGN_RIGHT => x0 - line_w,
                     ITEM_ALIGN_CENTER => x0 - line_w / 2.0,
                     _ => x0,
                 };
-                lines.push((buf[..new_line].iter().collect(), x, y));
+                lines.push((shown[start..line_end].to_string(), x, y));
             }
             if c == '\0' {
                 return lines;
             }
-            buf.clear();
-            new_line = 0;
             line_w = 0.0;
             y += step;
-            p = new_ptr;
+            (start, p, line_end) = (next, next, next);
         }
     }
 
