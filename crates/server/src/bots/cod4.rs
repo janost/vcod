@@ -650,6 +650,7 @@ impl Cod4Bots {
         for r in bot.observe(server_id, &named, &|_| true) {
             replies.push((slot, r));
         }
+        bot.screen.hear(texts.iter().map(String::as_str));
         if class_asked && let Some(i) = changeclass {
             let class = self.class_of(slot);
             replies.push((slot, format!("mr {server_id} {i} {}", CLASSES[class])));
@@ -1066,8 +1067,8 @@ impl Cod4Bots {
         };
         let no_arms = Arms::default();
         let arms = self.own.arms.get(&slot).unwrap_or(&no_arms);
-        let mut weapons_held = 0u64;
-        let mut loaded = 0u64;
+        let mut weapons_held = 0u128;
+        let mut loaded = 0u128;
         let (mut pistol, mut gun, mut grenade) = (None, None, None);
         for w in (1..defs.len() as u32).filter(|&w| holds(w)) {
             let b = arms.brain(w);
@@ -1193,6 +1194,8 @@ impl Cod4Bots {
             }),
             pistol.map(|b| arms.weapon(b)).and_then(def).map(gun_facts),
         );
+        // `allowADS( false )`: the sights never come up.
+        view.has_ads &= ps.weap_flags & weap::wf::NO_ADS == 0;
         Some(view)
     }
 

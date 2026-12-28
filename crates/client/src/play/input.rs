@@ -617,11 +617,8 @@ impl Held {
         let mut slots = [0u8; 8];
         slots[..4].copy_from_slice(&lo);
         slots[4..].copy_from_slice(&hi);
-        // A protocol without the upper words reads them 0.
-        let owned = (0..4).fold(0u128, |m, i| {
-            m | u128::from(ps.get(p, PsField::WEAPONS[i]) as u32) << (32 * i)
-        });
-        let count = |a: &[i16; 64], i: usize| a.get(i).copied().map_or(0, i32::from);
+        let owned = ps.weapon_bits(p, PsField::WEAPONS);
+        let count = |a: &[i16], i: usize| a.get(i).copied().map_or(0, i32::from);
         let mut loaded = 0;
         let mut alt = vec![0u8; weapons.len()];
         for (n, def) in weapons.iter().enumerate().take(MAX_HELD) {
@@ -660,8 +657,7 @@ impl Held {
     }
 
     /// The bits off the predicted playerstate, which the out-of-ammo switch reads (cgame 0x300381b0
-    /// reads `0x3020715c`). pmove carries 64 weapon bits; UO's upper two words stay the snapshot's,
-    /// which no move changes.
+    /// reads `0x3020715c`).
     pub fn predicted(
         &mut self,
         ps: &vcod_common::pmove::PlayerState,
@@ -669,11 +665,11 @@ impl Held {
     ) {
         self.weapon = ps.weapon;
         self.slots = ps.weapon_slots;
-        self.owned = self.owned & !u128::from(u64::MAX) | u128::from(ps.weapons_held);
+        self.owned = ps.weapons_held;
         self.loaded = 0;
         for (n, def) in weapons.iter().enumerate().take(MAX_HELD) {
             let Some(def) = def else { continue };
-            let count = |a: &[i16; 64], i: usize| a.get(i).copied().map_or(0, i32::from);
+            let count = |a: &[i16], i: usize| a.get(i).copied().map_or(0, i32::from);
             if count(&ps.ammo, def.ammo_index) + count(&ps.ammoclip, def.clip_index) != 0 {
                 self.loaded |= 1 << n;
             }
@@ -1730,7 +1726,7 @@ mod tests {
         let mut i = synced(10);
         let mut ps = vcod_common::pmove::PlayerState::spawn(glam::Vec3::ZERO, 0.0);
         ps.weapon = 10;
-        ps.weapons_held = i.held.owned as u64;
+        ps.weapons_held = i.held.owned;
         ps.weapon_slots = i.held.slots;
         // The snapshot still reads slot 1 loaded; in the prediction the frag in slot 4 is the first
         // with a round.
@@ -2561,11 +2557,9 @@ mod tests {
         let mut h = Held::from_ps(&ps, p, &weapons);
         assert!(h.owns(3) && h.owns(100) && !h.owns(99));
         assert!(h.usable(100, true));
-        let mut pred = vcod_common::pmove::PlayerState::spawn(glam::Vec3::ZERO, 0.0);
-        pred.weapons_held = 1 << 3;
-        pred.ammoclip[2] = 1;
-        h.predicted(&pred, &weapons);
-        assert!(h.owns(100) && h.usable(100, true));
+        let pred = vcod_common::pmove::predict::from_wire(p, &ps, None);
+        h.predicted(&pred.ps, &weapons);
+        assert!(h.owns(3) && h.owns(100) && h.usable(100, true));
     }
 
     #[test]

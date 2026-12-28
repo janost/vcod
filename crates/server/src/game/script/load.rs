@@ -328,7 +328,7 @@ impl ScriptRuntime {
             configstrings,
             cvars,
             collision,
-            Rc::new(crate::weapons::WeaponTable::empty()),
+            Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::COD2)),
             now_ms,
             carry,
         )
@@ -499,14 +499,17 @@ impl ScriptRuntime {
         host.missiles.falls = profile.missiles.falls;
         host.movers.stored = profile.stored_movers;
         host.allocators = crate::configstrings::Allocators::seeded(&host.configstrings, &proto.cs);
-        host.items = crate::items::Items::new(host.defs);
         host.timeout = crate::game::timeout::MatchTimeout::new(host.cvars.int("g_timeoutBank"));
         host.world = world;
         // The level's entities go, and the world copies with them.
         if let Some(w) = &host.world {
             w.collision.clear_world_copies();
         }
-        host.weapons = weapons;
+        match profile.game {
+            vcod_common::game::Game::Cod1 => host.set_weapon_files(weapons)?,
+            _ => host.weapons = weapons,
+        }
+        host.items = crate::items::Items::new(host.defs.clone());
         host.fs = Some(fs.clone());
         setup(&mut host);
         host.level_time_ms = now_ms;

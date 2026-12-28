@@ -411,7 +411,7 @@ impl Cod2Level {
         let viewer = client_num as usize;
         match frame {
             None => {
-                let hidden = withheld(&self.rt.snapshot_scopes(), viewer);
+                let hidden = withheld(&self.rt.snapshot_scopes(true), viewer);
                 (self.cull(live, &hidden, client_num, ps, 0), None)
             }
             Some(f) => {
@@ -501,7 +501,7 @@ impl Cod2Level {
                 .flatten();
             clients.push(archived);
         }
-        let scopes = self.rt.snapshot_scopes();
+        let scopes = self.rt.snapshot_scopes(false);
         let frame = Frame {
             time: self.level_time(),
             unread: world.is_none(),
@@ -613,6 +613,10 @@ fn link(
     crate::world::link_at(vis, o, a, bmodel, super::wire::link_box_of(class))
 }
 
+/// CoD2's `EV_SOUND_ALIAS_AS_MASTER` among the host's events, which are 1.1's: that has none.
+pub const EV_SOUND_ALIAS_AS_MASTER: i32 =
+    vcod_common::net::event_ids::EV_FOREIGN | c2ev::EV_SOUND_ALIAS_AS_MASTER;
+
 /// A 1.1 event as CoD2's table numbers it (cod2-protocol.md 15.2; the bullet hits cod2-efx.md 6.2).
 /// `None` for one CoD2 has no event for, which is not sent.
 pub fn event_to_cod2(event: i32) -> Option<i32> {
@@ -625,6 +629,7 @@ pub fn event_to_cod2(event: i32) -> Option<i32> {
     match event {
         v1::EV_BULLET_HIT_SMALL => return Some(c2::EV_BULLET_HIT_SMALL),
         v1::EV_BULLET_HIT_LARGE => return Some(c2::EV_BULLET_HIT_LARGE),
+        EV_SOUND_ALIAS_AS_MASTER => return Some(c2::EV_SOUND_ALIAS_AS_MASTER),
         _ => {}
     }
     macro_rules! by_name {
@@ -909,15 +914,13 @@ fn hud_value(host: &GameHost, id: EntId, read: usize) -> Option<Value> {
 
 fn hud_i32(host: &GameHost, id: EntId, read: usize) -> i32 {
     hud_value(host, id, read)
-        .as_ref()
-        .and_then(crate::game::builtins::args::as_int)
+        .and_then(Value::as_i32)
         .unwrap_or(0)
 }
 
 fn hud_f32(host: &GameHost, id: EntId, read: usize) -> f32 {
     hud_value(host, id, read)
-        .as_ref()
-        .and_then(crate::game::builtins::args::as_float)
+        .and_then(Value::as_f32)
         .unwrap_or(0.0)
 }
 

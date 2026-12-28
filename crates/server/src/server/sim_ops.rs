@@ -123,6 +123,7 @@ fn apply_sim_op(
             crate::game::turret::mount_sim(sim, rule, turret, stance, view);
         }
         SimOp::WeaponDisabled(on) => sim.ps.weapon_disabled = on,
+        SimOp::Fatigue(f) => sim.ps.fatigue = f,
         SimOp::ViewKick { damage, from } => sim.view_kick(damage, from),
         SimOp::VehiclePain { damage, from } => sim.vehicle_pain(damage, from),
         SimOp::Cloned { number } => {
@@ -428,14 +429,14 @@ pub(super) fn apply_callback_ops(
 /// (movers doc 13), the velocity it linked with (object-model doc 23.2), then the relink
 /// (0x40713). A parent that is gone releases the link: `sd.gsc`'s plant never unlinks.
 pub(super) fn run_client_link(rt: &mut script::ScriptRuntime, slot: usize, sim: &mut ClientSim) {
-    if let (None, Some(seat)) = (sim.link_to, sim.seat) {
+    if let (None, Some(seat)) = (&sim.link_to, sim.seat) {
         run_rider_link(rt, slot, sim, seat);
         return;
     }
-    let Some(link) = sim.link_to else {
+    let Some(link) = &sim.link_to else {
         return;
     };
-    match rt.linked_spot(link.parent, link.offset) {
+    match rt.linked_spot(&link.to) {
         Some(at) => {
             sim.ps.origin = at;
             sim.ps.velocity = link.velocity.into();

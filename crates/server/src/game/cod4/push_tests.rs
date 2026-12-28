@@ -147,6 +147,24 @@ fn a_blocked_mover_waits_the_frames_own_length() {
     assert_eq!(shifts[40..], [25; 20]);
 }
 
+/// `G_MoverTeam` crushes what fits nowhere under a `trType` 4 (0x80999d9), as retail's mp_crash
+/// brush models did under `vibrate`, where another turn stops at him.
+#[test]
+fn a_vibrating_mover_crushes_who_fits_nowhere() {
+    let Some(mut s) = Slab::start(1) else { return };
+    let health = |s: &mut Slab| s.run.level().rt.client_vitals(0).health;
+    let inside = s.origin() - Vec3::Z * 220.0;
+    let (degrees, second) = (Value::Float(2.0), Value::Float(1.0));
+    s.put(0, inside);
+    s.verb(mover::rotate_pitch, &[degrees, second]);
+    s.ticks(4);
+    assert!(health(&mut s) > 0, "a blocked turn harms nobody");
+    s.put(0, inside);
+    s.verb(mover::vibrate, &[vector(Vec3::X), degrees, second, second]);
+    s.ticks(4);
+    assert!(health(&mut s) <= 0, "crushed");
+}
+
 /// The rider leaves in mid ride, then the mover is deleted under the other.
 #[test]
 fn a_ride_outlives_its_rider_and_its_mover() {

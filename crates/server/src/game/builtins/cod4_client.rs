@@ -73,6 +73,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("shellshock", shell_shock),
     ("setnormalhealth", set_normal_health),
     ("getnormalhealth", get_normal_health),
+    ("getfractionmaxammo", get_fraction_max_ammo),
+    ("setstablemissile", set_stable_missile),
     ("showtoplayer", super::entity::show_to_player),
     ("stoplocalsound", super::sound::stop_local_sound),
     ("stopshellshock", stop_shell_shock),
@@ -97,13 +99,13 @@ fn enable_weapons(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> R
 
 /// `self allowADS(on)` (0x80ab852): `ps.weapFlags` 0x20 while off. The call that sets it runs
 /// `PM_ExitAimDownSight` (0x805fcfe): `EV_RESET_ADS`, and the end frame takes the sight down.
-fn allow_ads(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+fn allow_ads(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     const USAGE: &str = "USAGE: <player> allowads( <boolean> )";
     let slot = client_receiver(host, recv)?.index();
     let [on] = a else {
         return Err(ErrorKind::BadType(USAGE));
     };
-    let on = int(Some(on), USAGE)? != 0;
+    let on = int(cx, Some(on), USAGE)? != 0;
     let c = &mut host.cod4_mut().clients[slot];
     set_bit(&mut c.weap_flags, wf::NO_ADS, !on);
     if !on {
@@ -113,18 +115,18 @@ fn allow_ads(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
 }
 
 /// `self allowSprint(on)` (0x80a889c): `ps.pm_flags` 0x40000 while off.
-fn allow_sprint(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
-    allow_move(host, recv, a, pmf::NO_SPRINT)
+fn allow_sprint(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    allow_move(host, cx, recv, a, pmf::NO_SPRINT)
 }
 
 /// `self allowJump(on)` (0x80a8932): `ps.pm_flags` 0x80000 while off.
-fn allow_jump(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
-    allow_move(host, recv, a, pmf::NO_JUMP)
+fn allow_jump(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    allow_move(host, cx, recv, a, pmf::NO_JUMP)
 }
 
-fn allow_move(host: &mut GameHost, recv: Recv, a: &[Value], bar: u32) -> Ret {
+fn allow_move(host: &mut GameHost, cx: &Cx, recv: Recv, a: &[Value], bar: u32) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let on = int(a.first(), "takes a boolean")? != 0;
+    let on = int(cx, a.first(), "takes a boolean")? != 0;
     set_bit(&mut host.cod4_mut().clients[slot].barred_moves, bar, !on);
     Ok(Value::Undefined)
 }
@@ -136,7 +138,7 @@ fn set_bit(word: &mut u32, bit: u32, on: bool) {
 /// `<hudelem> setPulseFX(letterTime, decayStart, decayDuration)` (`HECmd_SetPulseFX`): the owner's
 /// next `soundID`, 1..31 round. An element no client owns takes 0, vcod's choice: 1.7's is not
 /// measured.
-fn set_pulse_fx(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+fn set_pulse_fx(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let [l, s, d] = a else {
         return Err(ErrorKind::BadType(
@@ -145,7 +147,7 @@ fn set_pulse_fx(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret
     };
     let mut t = [0; 3];
     for (o, v) in t.iter_mut().zip([l, s, d]) {
-        *o = int(Some(v), "setPulseFX takes times")?;
+        *o = int(cx, Some(v), "setPulseFX takes times")?;
         if *o < 0 {
             return Err(ErrorKind::BadType("setPulseFX takes times of 0 or more"));
         }
@@ -206,11 +208,36 @@ fn set_normal_health(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -
 fn get_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let health = cx.intern_folded("health");
-    let health = float(Some(&host.get_field(cx, id, health)), "no health")?;
+    let health = host.get_field(cx, id, health);
+    let health = float(cx, Some(&health), "no health")?;
     let max = ClientSlot::of_entity(&host.ents, id)
         .map(|s| host.clients[s.index()].vitals.max_health as f32)
         .filter(|_| health != 0.0);
     Ok(Value::Float(max.map_or(health, |max| health / max)))
+}
+
+/// `self getFractionMaxAmmo(name)` (0x80abf94): the reserve, no clip, over `weaponMaxAmmo`; 1 for
+/// a weapon he does not hold or one with no maximum.
+fn get_fraction_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let w = weapon_arg(host, cx, a.first())?;
+    let c4 = host.cod4();
+    let l = &c4.clients[slot].loadout;
+    let held = w.filter(|&w| l.has(w)).map(|w| &c4.table.defs[w]);
+    Ok(Value::Float(match held.filter(|d| d.max_ammo > 0) {
+        Some(d) => (f64::from(l.ammo[d.ammo_slot].max(0)) / f64::from(d.max_ammo)) as f32,
+        None => 1.0,
+    }))
+}
+
+/// `self setStableMissile(on)` (0x80c2c9e): his rockets fly without a wobble from the next shot on.
+fn set_stable_missile(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)
+        .map_err(|_| ErrorKind::Custom("Type should be a player".into()))?
+        .index();
+    let on = int(cx, a.first(), "setStableMissile takes a number")?;
+    host.cod4_mut().clients[slot].stable_missile = on != 0;
+    Ok(Value::Undefined)
 }
 
 /// `self stopShellShock()` (0x80c49cc): the three fields 0 and
@@ -422,7 +449,7 @@ fn held_weapons(
 
 fn set_weapon_ammo_clip(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let n = int(a.get(1), "setWeaponAmmoClip takes a count")?;
+    let n = int(cx, a.get(1), "setWeaponAmmoClip takes a count")?;
     if let Some(w) = weapon_arg(host, cx, a.first())? {
         with_loadout(host, slot, |l, t| {
             let d = &t.defs[w];
@@ -436,7 +463,7 @@ fn set_weapon_ammo_clip(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value
 /// weapon's clip), clamped to 0 and the player's max.
 fn set_weapon_ammo_stock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let n = int(a.get(1), "setWeaponAmmoStock takes a count")?;
+    let n = int(cx, a.get(1), "setWeaponAmmoStock takes a count")?;
     if let Some(w) = weapon_arg(host, cx, a.first())? {
         with_loadout(host, slot, |l, t| {
             let d = &t.defs[w];
@@ -508,7 +535,7 @@ fn give_start_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) ->
 /// `altMode`) and a weapon's number in its param.
 fn set_action_slot(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let n = int(a.first(), "setActionSlot takes a slot")?;
+    let n = int(cx, a.first(), "setActionSlot takes a slot")?;
     if !(1..=4).contains(&n) {
         return Err(ErrorKind::Custom(format!(
             "Invalid slot ({n}) given, expecting 1 - 4\n"

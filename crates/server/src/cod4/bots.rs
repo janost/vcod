@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
+use vcod_cod4::assets::ui::Menu;
 use vcod_cod4::net::clmsg::UserCmd as UserCmd4;
+use vcod_cod4::scriptmenu::Layout;
 use vcod_common::net::msg::UserCmd;
 use vcod_common::net::protocol::CsRange;
 
@@ -634,6 +636,34 @@ impl BotWorld for Cod4Server {
         crate::configstrings::script_menu_index(&host.configstrings, host.allocators.layout(), name)
     }
 
+    fn menu_name(&self, i: usize) -> &str {
+        self.game.level.as_ref().map_or("", |l| {
+            let host = &l.rt.host;
+            crate::configstrings::script_menu_name(&host.configstrings, host.allocators.layout(), i)
+        })
+    }
+
+    /// Out of the zones a client loads, the last loaded first.
+    fn read_menu(&self, name: &str) -> Vec<(String, Layout)> {
+        let found = self.game.zones.iter().rev().find_map(|a| {
+            let named = |m: &&Menu| {
+                (m.window.name.as_deref()).is_some_and(|n| n.eq_ignore_ascii_case(name))
+            };
+            Some(Layout::of(a.menus.iter().find(named)?, a))
+        });
+        found.map(|m| (name.to_string(), m)).into_iter().collect()
+    }
+
+    fn client_cvar(&self, name: &str) -> Option<String> {
+        self.game.level.as_ref()?.rt.cvars().to_clients(name)
+    }
+
+    fn client_stat(&self, slot: usize, index: i32) -> i32 {
+        let stats = self.game.level.as_ref().and_then(|l| l.stats(slot));
+        let index = u16::try_from(index).ok();
+        (index.and_then(|i| stats?.get(i))).map_or(0, |v| v as i32)
+    }
+
     /// None: not measured here.
     fn killer(&self, _: usize) -> Option<usize> {
         None
@@ -1168,6 +1198,28 @@ mod tests {
         y.leave(bot);
         assert_eq!(y.teams(bot), [TEAM_ALLIES, away, TEAM_ALLIES], "sv_fps 10");
         assert!(y.playing(bot), "the bot never came back at sv_fps 10");
+    }
+
+    /// Its objective shot would wait for the sights.
+    #[test]
+    fn a_cod4_bot_whose_sights_a_script_bars_has_none() {
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let bot = y.bots[0];
+        let has_ads = |y: &mut Yard| {
+            let (bots, level) = (y.sv.game.bots.as_mut(), y.sv.game.level.as_ref());
+            bots.unwrap().refresh(level.unwrap());
+            y.sv.view(bot, None).unwrap().has_ads
+        };
+        assert!(has_ads(&mut y), "a rifle's");
+        let rt = &mut y.sv.game.level.as_mut().unwrap().rt;
+        rt.install_for_test("bar() { self allowADS(false); }");
+        let me = rt.client_entity(bot).unwrap();
+        rt.start_thread_for_test(me, "bar");
+        y.step();
+        y.step();
+        assert!(!has_ads(&mut y), "barred");
     }
 
     /// Its way out waits behind the yell and is dropped: it keeps its life, or

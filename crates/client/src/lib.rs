@@ -2314,7 +2314,7 @@ struct App {
     home: Home,
     mod_dir: String,
     /// The `fs_game` the search path was last opened with, layered over `mod_dir`; it follows the
-    /// cvar ([`App::fs_game_cvar`]).
+    /// cvar ([`App::fs_game_cvar`]). Never set on CoD4 ([`App::cod4_fs_game`]).
     fs_game: Option<String>,
     /// The joined server's pak lists, which the search path is opened under.
     fs_lists: ServerPaks,
@@ -4191,7 +4191,7 @@ impl App {
             vcod_common::game::Game::Cod4 => self.cod4_fs_game(),
             _ => self.fs_game.clone(),
         };
-        self.home.write(game.as_deref().unwrap_or(&self.mod_dir))
+        self.home.write(game.as_ref().unwrap_or(&self.mod_dir))
     }
 
     /// The directory to layer over `mod_dir`: the Mods menu's pick or the last systeminfo's.

@@ -10,6 +10,7 @@ use vcod_cod2::trajectory::{self as tr2, Trajectory2};
 use vcod_cod4::net::conn::angle2short;
 use vcod_cod4::net::delta::{EntityState, PlayerState};
 use vcod_cod4::net::events::event_name;
+use vcod_cod4::net::flags::EF_NODRAW;
 use vcod_cod4::net::parse::{Gamestate, Snapshot};
 use vcod_cod4::pmove::weapon::WeaponDefs;
 use vcod_cod4::pmove::{self as pm, Cmd, WeaponMove};
@@ -26,6 +27,25 @@ use crate::play::cod4_predict::{self, MirrorDvars, Solid};
 use crate::play::cod4_third_person::{self, ThirdPerson};
 use crate::play::{cod4_kick, cod4_physics, cod4_shock};
 
+impl Cod4Session {
+    /// The viewed player's body as his centity stands in first person: at the predicted origin on
+    /// the snapshot's angles, with no anim (cod4-client-view.md 16.4).
+    pub(crate) fn first_person_body(
+        &self,
+        view: &crate::cod4_viewmodel::ViewPs,
+    ) -> Option<BodyView> {
+        let (gs, snap) = (self.gamestate()?, self.level_snapshot()?);
+        if view.other_flags & 6 == 0 {
+            return None;
+        }
+        let e = vcod_cod4::pmove::wire::player_entity(view.client_num as usize, &snap.ps);
+        let angles = vec3(|k| ent_f32(&e, &format!("lerp.apos.trBase[{k}]")));
+        let mut body = body_view(gs, snap, &weapon_list(gs), &e, view.origin, angles)?;
+        (body.frame.legs_anim, body.frame.torso_anim) = (0, 0);
+        Some(body)
+    }
+}
+
 /// What an entity draws as.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Visual {
@@ -33,6 +53,8 @@ pub enum Visual {
     Model(String),
     /// Inline brush model `*N`.
     Submodel(usize),
+    /// Nothing, under `EF_NODRAW`: it still moves, blocks and sounds (cod4-client-view.md 15.1).
+    Hidden,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -77,9 +99,6 @@ pub struct BodyView {
     /// Its `weaponModel`, the camo: the `worldModel[]` slot the held gun
     /// draws (`iw3mp.exe` 0x407401..0x40746a, cod4-client-view.md 4.7).
     pub weapon_model: usize,
-    /// An `ET_PLAYER_CORPSE`: its models are the ones copied when it arrived, not its client's live
-    /// ones.
-    pub corpse: bool,
     /// `pos.trType` is one of `startRagdoll`'s (9 to 11): the client simulates its bones
     /// (cod4-combat.md 5.1).
     pub ragdoll: bool,
@@ -207,9 +226,12 @@ impl Cod4Session {
         };
         let mut entities = Vec::new();
         for e in &new.entities {
-            let Some(visual) = visual(gs, new, &weapons, e) else {
+            let Some(mut visual) = visual(gs, new, &weapons, e) else {
                 continue;
             };
+            if ent_u32(e, "lerp.eFlags") & EF_NODRAW != 0 {
+                visual = Visual::Hidden;
+            }
             let place = |e: &EntityState| {
                 (
                     vec3(|k| ent_f32(e, &format!("lerp.pos.trBase[{k}]"))),
@@ -247,7 +269,9 @@ impl Cod4Session {
                     ),
                 }
             };
-            let mut body = body_view(gs, new, &weapons, e, origin, angles);
+            let mut body = (visual != Visual::Hidden)
+                .then(|| body_view(gs, new, &weapons, e, origin, angles))
+                .flatten();
             // A player's lean and move direction step between the two snapshots with its angles
             // (cod4-player-anims.md 8).
             if let (Some(b), Some(p)) = (body.as_mut(), prev)
@@ -1001,6 +1025,7 @@ fn body_view(
         torso_pitch: ent_f32(e, "fTorsoPitch"),
         waist_pitch: ent_f32(e, "fWaistPitch"),
         client_num: client as i32,
+        corpse: e.etype() == ET_PLAYER_CORPSE,
     };
     Some(BodyView {
         frame,
@@ -1015,7 +1040,6 @@ fn body_view(
             .filter(|_| ent_u32(e, "lerp.eFlags") & 0x300 == 0)
             .map(str::to_string),
         weapon_model: ent_u32(e, "weaponModel") as usize,
-        corpse: e.etype() == ET_PLAYER_CORPSE,
         ragdoll: (9..=11).contains(&ent_u32(e, "lerp.pos.trType")),
         gun: Some(ent_u32(e, "otherEntityNum"))
             .filter(|&g| ent_u32(e, "lerp.eFlags") & 0x300 != 0 && (64..1023).contains(&g))

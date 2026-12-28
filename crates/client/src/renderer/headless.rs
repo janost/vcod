@@ -427,9 +427,231 @@ mod tests {
         assert!(r.level.look.is_none() && r.level.scene_lights.is_empty());
     }
 
+    /// A 2 by 2 image of one gray and one alpha.
+    fn rgba_tga(level: u8, alpha: u8) -> Vec<u8> {
+        let mut d = vec![0u8; 18];
+        (d[2], d[12], d[14], d[16], d[17]) = (2, 2, 2, 32, 8);
+        d.extend([level, level, level, alpha].repeat(4));
+        d
+    }
+
+    /// The gray the middle 8 by 8 pixels all share; a dither or a hole panics.
+    fn flat_middle(r: &mut Renderer, what: &str) -> i32 {
+        r.set_gamma(1.0, 0);
+        frame(r);
+        let (w, h, px) = r.read_offscreen().unwrap();
+        let mut seen: Vec<u8> = (0..64)
+            .map(|i| px[4 * ((h / 2 - 4 + i / 8) * w + w / 2 - 4 + i % 8) as usize])
+            .collect();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), 1, "{what}: {seen:?}");
+        i32::from(seen[0])
+    }
+
+    /// One lightmapped wall under a script or a pak4 `.stype`, at the default single sample.
+    #[test]
+    fn a_world_surface_draws_its_stages_blends() {
+        let stype = |keys: &str| {
+            format!(
+                "{{\n{{\nmap $texturename\nrgbGen exactVertex\n{keys}\nnextbundle\nmap $lightmap\n}}\n}}\n"
+            )
+        };
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let lit = "{\nmap $lightmap\nblendFunc filter\n}\n";
+        let base = "{\nmap wall.tga\nrgbGen exactVertex\n}\n";
+        let scripts = [
+            ("pair", format!("{base}{lit}")),
+            (
+                "window",
+                format!("{base}{lit}{{\nmap glow.tga\nblendFunc add\nrgbGen identity\n}}\n"),
+            ),
+            (
+                "flag",
+                format!(
+                    "{{\nmap wall.tga\nrgbGen exactVertex\nnextbundle\nmap half.tga\n}}\n{lit}"
+                ),
+            ),
+            ("tint", "{\nmap half.tga\nblendFunc filter\n}\n".to_string()),
+            (
+                "env",
+                format!(
+                    "{base}{{\nmap half.tga\nblendFunc GL_ONE_MINUS_SRC_ALPHA GL_SRC_ALPHA\nrgbGen identity\n}}\n"
+                ),
+            ),
+        ];
+        let text: String = scripts
+            .iter()
+            .map(|(n, b)| format!("{n}\n{{\n{b}}}\n"))
+            .collect();
+        fs.overlay("scripts/t.shader", text.into_bytes());
+        for (path, image) in [
+            ("wall.tga", rgba_tga(200, 255)),
+            ("glow.tga", rgba_tga(40, 255)),
+            ("half.tga", rgba_tga(128, 64)),
+            ("metal_masked@thin.tga", rgba_tga(200, 100)),
+            ("metal_masked@thick.tga", rgba_tga(200, 160)),
+            ("decal@stain.tga", rgba_tga(200, 128)),
+        ] {
+            fs.overlay(path, image);
+        }
+        fs.overlay(
+            "shadertypes/world/metal_masked.stype",
+            stype("alphaFunc GE128\ndepthWrite").into_bytes(),
+        );
+        fs.overlay(
+            "shadertypes/world/decal.stype",
+            format!("{{\npolygonOffset\n{}", &stype("blendFunc blend")[2..]).into_bytes(),
+        );
+        let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let clear = flat_middle(&mut r, "no map");
+        let mut world = vcod_common::vis::two_cell_world();
+        // windowed, the load doubles it to half of white
+        world.lightmaps = vec![vec![64; 3 * bsp::LIGHTMAP_SIZE * bsp::LIGHTMAP_SIZE]];
+        world.soups[2].lightmap = 0;
+        world.models = vec![bsp::Model {
+            mins: [-100.0; 3],
+            maxs: [100.0; 3],
+            first_soup: 0,
+            num_soups: 3,
+            first_brush: 0,
+            num_brushes: 0,
+            partitions: (0, 0),
+        }];
+        for (v, pos) in world.verts[3..6].iter_mut().zip([
+            [50.0, 200.0, -100.0],
+            [50.0, 0.0, 300.0],
+            [50.0, -200.0, -100.0],
+        ]) {
+            v.pos = pos;
+        }
+        for (name, want) in [
+            ("pair", 100),
+            ("window", 140),
+            ("flag", 50),
+            ("tint", clear / 2),
+            ("env", 146),
+            ("metal_masked@thin", clear),
+            ("metal_masked@thick", 100),
+            ("decal@stain", (100 + clear) / 2),
+        ] {
+            world.materials[0].name = name.into();
+            r.load_world(&world, &fs).unwrap();
+            let got = flat_middle(&mut r, name);
+            assert!((got - want).abs() <= 2, "{name}: {got}, not {want}");
+        }
+        for (name, want) in [("pair", 50), ("flag", 25)] {
+            world.materials[0].name = name.into();
+            r.load_world(&world, &fs).unwrap();
+            r.set_fog(
+                Some(vcod_common::net::protocol::FogParams {
+                    density: 1.0,
+                    near: 0.0,
+                    far: 100.0,
+                    start: 0.0,
+                    color: [0.0; 3],
+                    fade_ms: 0,
+                }),
+                0.0,
+            );
+            let got = flat_middle(&mut r, name);
+            assert!(
+                (got - want).abs() <= 2,
+                "{name} fogs once: {got}, not {want}"
+            );
+        }
+        assert!(errors.lock().unwrap().is_empty());
+    }
+
+    fn root_bone() -> vcod_common::model::Bone {
+        vcod_common::model::Bone {
+            name: "tag_origin".into(),
+            parent: -1,
+            pos: Vec3::ZERO,
+            rot: glam::Quat::IDENTITY,
+            local_pos: Vec3::ZERO,
+            local_rot: glam::Quat::IDENTITY,
+            hit_mins: Vec3::ZERO,
+            hit_maxs: Vec3::ZERO,
+            hit_location: 0,
+        }
+    }
+
+    /// A helmet is two shells on the same vertices, the inner one wound and lit inwards.
+    #[test]
+    fn a_model_draws_its_outer_shell() {
+        use vcod_common::model::{Lod, Model, Surface, Vertex};
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let mut text = String::new();
+        for (n, cull, level) in [
+            ("outer", "", 200),
+            ("inner", "", 40),
+            ("sheet", "cull none", 90),
+        ] {
+            fs.overlay(&format!("skins/{n}.tga"), rgba_tga(level, 255));
+            text +=
+                &format!("skins/{n}\n{{\n{cull}\n{{\nmap skins/{n}.tga\nrgbGen identity\n}}\n}}\n");
+        }
+        fs.overlay("scripts/t.shader", text.into_bytes());
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let shell = |material: usize, indices: [u16; 3]| Surface {
+            verts: [
+                [0.0, 200.0, -100.0],
+                [0.0, 0.0, 300.0],
+                [0.0, -200.0, -100.0],
+            ]
+            .map(|pos| Vertex {
+                pos,
+                normal: [0.0; 3],
+                uv: [0.0; 2],
+                bone_indices: [0; 4],
+                bone_weights: [1.0, 0.0, 0.0, 0.0],
+                color: [255; 4],
+                tangent: [0.0; 3],
+                binormal: [0.0; 3],
+            })
+            .to_vec(),
+            indices: indices.to_vec(),
+            material,
+        };
+        let mut shot = |name: &str, surfaces: Vec<Surface>| {
+            let model = Model {
+                name: name.into(),
+                bones: vec![root_bone()],
+                lods: vec![Lod {
+                    name: name.into(),
+                    dist: 0.0,
+                    surfaces,
+                    materials: ["outer.tga", "inner.tga", "sheet.tga"]
+                        .map(Into::into)
+                        .into(),
+                }],
+                collision: Vec::new(),
+            };
+            let model = r.upload_dynamic_model(&fs, &model).unwrap();
+            r.set_dynamic_models(&[super::super::DynamicModelInstance {
+                model,
+                transform: glam::Mat4::from_translation(Vec3::X * 50.0),
+                bones: None,
+                light_origin: Vec3::ZERO,
+                shader_time: None,
+                lod_scale: 0.0,
+            }]);
+            middle(&mut r)[0]
+        };
+        // counterclockwise from the eye, then from behind
+        let (front, back) = ([2, 1, 0], [0, 1, 2]);
+        assert_eq!(shot("helmet", vec![shell(0, front), shell(1, back)]), 200);
+        assert_eq!(shot("sheet", vec![shell(2, back)]), 90, "`cull none`");
+    }
+
     #[test]
     fn a_view_weapon_outlives_the_map_but_not_the_search_path() {
-        use vcod_common::model::{Bone, Lod, Model, Surface, Vertex};
+        use vcod_common::model::{Lod, Model, Surface, Vertex};
         use vcod_common::pk3::Pk3Fs;
         let root = tempfile::tempdir().unwrap();
         let (main, game) = (root.path().join("main"), root.path().join("mods/m"));
@@ -479,17 +701,7 @@ mod tests {
         };
         let gun = Arc::new(Model {
             name: "gun".into(),
-            bones: vec![Bone {
-                name: "tag_origin".into(),
-                parent: -1,
-                pos: Vec3::ZERO,
-                rot: glam::Quat::IDENTITY,
-                local_pos: Vec3::ZERO,
-                local_rot: glam::Quat::IDENTITY,
-                hit_mins: Vec3::ZERO,
-                hit_maxs: Vec3::ZERO,
-                hit_location: 0,
-            }],
+            bones: vec![root_bone()],
             lods: vec![Lod {
                 name: "gun".into(),
                 dist: 0.0,

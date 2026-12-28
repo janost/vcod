@@ -350,8 +350,8 @@ impl App {
         true
     }
 
-    /// The Mods menu's pick (`mods/<dir>`) or the last server's. Demos, shots and the profile's
-    /// stats are written under it.
+    /// The Mods menu's pick (`mods/<dir>`) or the last server's. Demos, screenshots and the
+    /// profile's stats are written under it.
     pub(crate) fn cod4_fs_game(&self) -> Option<String> {
         cod4_mod_dir(self.shell.cvar("fs_game")?)
     }
@@ -741,26 +741,21 @@ pub(crate) mod tests {
         }
     }
 
-    /// The one folder 1.7 writes under (cod4-demos.md 10.1): the Mods menu's pick, a server's
-    /// `fs_game`, else `main/`. A `vid_restart` in between opens the pick again.
+    /// `fs_homepath/<fs_gamedir>` (cod4-demos.md 10) holds a mod's shots and its demos.
     #[test]
-    fn cod4_shots_and_demos_go_to_the_mods_folder() {
-        let own = tempfile::tempdir().unwrap();
+    fn a_mods_screenshots_go_where_its_demos_do() {
+        let (install, own) = (std::path::Path::new("/i"), std::path::Path::new("/h"));
         let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod4);
-        app.home = Home::new(app.home.install(), Some(own.path()));
-        let check = |app: &App, mod_dir: &str| {
-            let dir = own.path().join(mod_dir);
-            assert_eq!(app.gamedir(), dir, "shots");
-            assert_eq!(app.cod4_demo_dirs()[0], dir.join("demos"), "demos");
-        };
-        check(&app, "main");
+        app.home = Home::new(install, Some(own));
+        let dirs = |app: &App| (app.gamedir(), app.cod4_demo_dirs()[0].clone());
+        let of = |g: &str| (own.join(g), own.join(g).join("demos"));
+        assert_eq!(dirs(&app), of("main"));
         app.run_cod4_mod(Some("mods/x".into()));
-        check(&app, "mods/x");
-        app.fs_game = Some("mods/x".into());
-        app.shell.apply_systeminfo("\\fs_game\\mods/y");
-        check(&app, "mods/y");
-        app.run_cod4_mod(None);
-        check(&app, "main");
+        assert_eq!(dirs(&app), of("mods/x"), "the Mods menu's mod");
+        app.shell.apply_systeminfo(r"\fs_game\mods/y");
+        assert_eq!(dirs(&app), of("mods/y"), "a server's mod");
+        app.shell.apply_systeminfo(r"\fs_game\../y");
+        assert_eq!(dirs(&app), of("main"), "a server's path out of the install");
     }
 
     /// Its main menu up, and a profile directory that goes on drop.

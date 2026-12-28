@@ -8,24 +8,6 @@ use vcod_gsc::{Cx, ErrorKind, Value};
 use super::{Recv, Ret};
 use crate::game::host::GameHost;
 
-/// `Scr_GetFloat`'s rule: an int reads as its value.
-pub fn as_float(v: &Value) -> Option<f32> {
-    match *v {
-        Value::Int(i) => Some(i as f32),
-        Value::Float(f) => Some(f),
-        _ => None,
-    }
-}
-
-/// `Scr_GetInt`'s rule: a float truncates toward zero.
-pub fn as_int(v: &Value) -> Option<i32> {
-    match *v {
-        Value::Int(i) => Some(i),
-        Value::Float(f) => Some(f as i32),
-        _ => None,
-    }
-}
-
 pub fn as_vector(v: &Value) -> Option<Vec3> {
     match *v {
         Value::Vector(v) => Some(Vec3::from(v)),
@@ -33,24 +15,25 @@ pub fn as_vector(v: &Value) -> Option<Vec3> {
     }
 }
 
-/// [`as_float`], or `BadType(usage)`.
-pub fn float(v: Option<&Value>, usage: &'static str) -> Result<f32, ErrorKind> {
-    v.and_then(as_float).ok_or(ErrorKind::BadType(usage))
+/// [`Cx::as_float`], or `BadType(usage)`.
+pub fn float(cx: &Cx, v: Option<&Value>, usage: &'static str) -> Result<f32, ErrorKind> {
+    v.and_then(|v| cx.as_float(*v))
+        .ok_or(ErrorKind::BadType(usage))
 }
 
 /// A number widened to f64 without passing through f32: a large int keeps
 /// every bit.
-pub fn double(v: Option<&Value>, usage: &'static str) -> Result<f64, ErrorKind> {
+pub fn double(cx: &Cx, v: Option<&Value>, usage: &'static str) -> Result<f64, ErrorKind> {
     match v {
         Some(&Value::Int(i)) => Ok(f64::from(i)),
-        Some(&Value::Float(f)) => Ok(f64::from(f)),
-        _ => Err(ErrorKind::BadType(usage)),
+        _ => float(cx, v, usage).map(f64::from),
     }
 }
 
-/// [`as_int`], or `BadType(usage)`.
-pub fn int(v: Option<&Value>, usage: &'static str) -> Result<i32, ErrorKind> {
-    v.and_then(as_int).ok_or(ErrorKind::BadType(usage))
+/// [`Cx::as_int`], or `BadType(usage)`.
+pub fn int(cx: &Cx, v: Option<&Value>, usage: &'static str) -> Result<i32, ErrorKind> {
+    v.and_then(|v| cx.as_int(*v))
+        .ok_or(ErrorKind::BadType(usage))
 }
 
 pub fn vector(v: Option<&Value>, usage: &'static str) -> Result<Vec3, ErrorKind> {
@@ -89,12 +72,33 @@ pub fn noop(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
 mod tests {
     use super::*;
 
+    /// `probe_string_args` has the strings that CoD1 takes. CoD2 and CoD4 refuse each
+    /// (`type %s is not a float`).
     #[test]
     fn numbers_read_as_scr_get_float_and_scr_get_int() {
-        assert_eq!(as_float(&Value::Int(3)), Some(3.0));
-        assert_eq!(as_int(&Value::Float(-2.9)), Some(-2));
-        assert_eq!(as_int(&Value::Undefined), None);
-        assert_eq!(double(Some(&Value::Int(16_777_217)), "u"), Ok(16_777_217.0));
-        assert_eq!(float(None, "u"), Err(ErrorKind::BadType("u")));
+        use crate::game::profile::{COD1_11, COD2, COD4};
+        let mut vm = vcod_gsc::Vm::new();
+        for (game, takes) in [(&COD1_11, true), (&COD2, false), (&COD4, false)] {
+            vm.apply_profile(&game.vm);
+            vm.with_cx(|cx| {
+                assert_eq!(cx.as_float(Value::Int(3)), Some(3.0));
+                assert_eq!(cx.as_int(Value::Float(-2.9)), Some(-2));
+                assert_eq!(cx.as_int(Value::Undefined), None);
+                let whole = Some(&Value::Int(16_777_217));
+                assert_eq!(double(cx, whole, "u"), Ok(16_777_217.0));
+                assert_eq!(float(cx, None, "u"), Err(ErrorKind::BadType("u")));
+                let two = Value::String(cx.intern_exact("2.5"));
+                assert_eq!(cx.as_float(two), takes.then_some(2.5), "{:?}", game.game);
+                assert_eq!(cx.as_int(two), takes.then_some(2), "{:?}", game.game);
+                assert_eq!(
+                    cx.as_bool(two).ok(),
+                    takes.then_some(true),
+                    "{:?}",
+                    game.game
+                );
+                let word = Value::String(cx.intern_exact("abc"));
+                assert_eq!((cx.as_float(word), cx.as_int(word)), (None, None));
+            });
+        }
     }
 }

@@ -185,7 +185,7 @@ fn a_cod1_load_resumes_the_gametype_compile_where_a_fresh_one_lands() {
             vec![String::new(); 2048],
             crate::cvars::Cvars::new(),
             None,
-            Rc::new(crate::weapons::WeaponTable::empty()),
+            Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
             0,
             carry,
         )
@@ -227,7 +227,7 @@ fn the_bootstrap_unlinks_mp_depots_exploder_brush_model() {
         vec![String::new(); 2048],
         crate::cvars::Cvars::new(),
         Some(world.clone()),
-        Rc::new(crate::weapons::WeaponTable::empty()),
+        Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
         0,
         Carry::default(),
     )
@@ -252,7 +252,7 @@ fn get_plant_puts_the_charge_where_retail_did_on_mp_carentan() {
         vec![String::new(); 2048],
         crate::cvars::Cvars::new(),
         Some(world),
-        Rc::new(crate::weapons::WeaponTable::empty()),
+        Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
         0,
         Carry::default(),
     )
@@ -292,7 +292,7 @@ fn the_bootstrap_precaches_the_russian_team_menu_on_mp_pavlov() {
         vec![String::new(); 2048],
         crate::cvars::Cvars::new(),
         None,
-        Rc::new(crate::weapons::WeaponTable::empty()),
+        Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
         0,
         Carry::default(),
     )
@@ -332,7 +332,7 @@ fn a_gametype_without_a_main_is_an_error_not_a_panic() {
         vec![String::new(); 2048],
         crate::cvars::Cvars::new(),
         None,
-        Rc::new(crate::weapons::WeaponTable::empty()),
+        Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
         0,
         Carry::default(),
     );
@@ -371,7 +371,7 @@ fn a_builtin_another_version_lists_fails_the_load() {
             vec![String::new(); 2048],
             cvars,
             None,
-            Rc::new(crate::weapons::WeaponTable::empty()),
+            Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
             0,
             Carry::default(),
         )
@@ -491,6 +491,35 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
             assert_eq!(shown(&rt), friendly, "{game:?}");
         }
     }
+    const CONFIG: &str = "main() {}
+        ask() { self disableGrenadeBounce(); exec(\"sub/pb\"); exec(\"pb.cfg\"); }
+        again() { self spawn((0, 0, 0), (0, 0, 0)); }
+        go() { exec(level.name); }";
+    let mut rt = run(&COD1_UO, CONFIG);
+    let me = rt.client_entity(1).unwrap();
+    assert!(rt.host.ents.get(me).unwrap().grenades_pass);
+    let configs = ["exec sub/pb", "exec pb.cfg"];
+    assert_eq!(rt.host.console, configs);
+    rt.start_thread_for_test(me, "again");
+    assert!(!rt.host.ents.get(me).unwrap().grenades_pass, "a spawn");
+    // Names a mod could build from what a client sent.
+    for name in [
+        "pb;quit",
+        "pb\nquit",
+        "pb quit",
+        "pb\"quit",
+        "../pb.cfg",
+        "/etc/pb.cfg",
+        "c:pb.cfg",
+        "ban.txt",
+        ".hidden",
+        "",
+    ] {
+        let v = rt.with_host(|_, cx| Value::String(cx.intern_exact(name)));
+        rt.set_level_field_for_test("name", v);
+        rt.start_script_thread_for_test("test", "go", None, |_| vec![]);
+        assert_eq!(rt.host.console, configs, "{name:?}");
+    }
     let mut rt = run(&COD1_15, TURRET);
     assert_eq!(rt.level_field_str("r"), "misc_turret1");
     for profile in [&COD2, &COD4] {
@@ -533,6 +562,36 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
         let line = format!("map {name}");
         assert_eq!(rt.host.console, [line], "one line, of a map there is");
     }
+}
+
+/// `probe_mf1` on 1.1d, 1.5b and UO: 12.3264 13.1233 64.7456 off the model (object model doc 23.2.1).
+#[test]
+fn a_players_link_takes_the_tag_and_the_offset() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    const LINK: &str = "main() {}
+        go() {
+            precacheModel(\"xmodel/playerbody_american_airborne\");
+            m = spawn(\"script_model\", (100, 200, 300));
+            m setModel(\"xmodel/playerbody_american_airborne\");
+            m.angles = (10, 30, 5);
+            self linkTo(m, \"Bip01 Head\", (5, 7, 11), (0, 90, 0));
+        }";
+    let mut rt = ScriptRuntime::for_test_as(&crate::game::profile::COD1_11, "test", LINK);
+    rt.host.fs = Some(Rc::new(fs));
+    rt.host.initializing = true;
+    rt.spawn_client_for_test(0, [0.0; 3]);
+    let me = rt.client_entity(0).unwrap();
+    rt.start_script_thread_for_test("test", "go", Some(me), |_| vec![]);
+    assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
+    let ops = std::mem::take(&mut rt.host.client_link_ops);
+    let [(0, crate::game::host::LinkOp::Link(link))] = &ops[..] else {
+        panic!("{ops:?}");
+    };
+    let at = rt.linked_spot(link).unwrap() - glam::Vec3::new(100.0, 200.0, 300.0);
+    let retail = glam::Vec3::new(12.3264, 13.1233, 64.7456);
+    assert!(at.distance(retail) < 0.001, "{at}");
 }
 
 /// 1.5's setter floors `g_speed` at 0 and copies it into `speed`; 1.1's end frame stores `g_speed`

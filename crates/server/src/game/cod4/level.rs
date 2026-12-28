@@ -212,7 +212,7 @@ pub struct Player4 {
     pub use_hold: Option<(vcod_gsc::EntId, i32)>,
     /// What a script `linkTo` holds the player to and his place in its frame (`ent->tagInfo`),
     /// until its `unlink`, the parent's `delete` or the next spawn.
-    pub link_to: Option<(vcod_gsc::EntId, [f32; 3])>,
+    pub link_to: Option<crate::game::link::ClientLink>,
     /// The body's event ring `BG_PlayerToEntityProcessEvents` fills.
     pub body_events: BodyEvents,
     /// `ent->active`: 1 on a gun, 2 a release a use press asked for
@@ -1280,6 +1280,7 @@ impl Cod4Level {
                 | SimOp::Mount { .. }
                 | SimOp::Cloned { .. }
                 | SimOp::WeaponDisabled(_)
+                | SimOp::Fatigue(_)
                 | SimOp::VehiclePain { .. }
                 | SimOp::ShellshockAnim => continue,
             };
@@ -2072,6 +2073,7 @@ impl Cod4Level {
     /// The level's entities in CoD4's numbering, then each playing client's body, before any
     /// client's cull ([`Self::client_entities`]).
     pub fn entities(&mut self) -> BTreeMap<u32, EntityState> {
+        self.rt.expire_broadcast_times(self.level_time);
         let all = self.rt.packet_entities(&super::COD4_HOST_PROTO);
         let mut out: BTreeMap<u32, EntityState> = all
             .values()
@@ -2137,7 +2139,7 @@ impl Cod4Level {
         if self.archived() {
             return world;
         }
-        let scopes = self.rt.snapshot_scopes();
+        let scopes = self.rt.snapshot_scopes(false);
         self.entity_history
             .push_front((self.level_time, world.clone(), scopes));
         let keep = self.history_frames();
@@ -2179,7 +2181,7 @@ impl Cod4Level {
                 (&**old, (self.level_time - at) as u32, hidden)
             }
             None => {
-                let scopes = self.rt.snapshot_scopes();
+                let scopes = self.rt.snapshot_scopes(true);
                 (world, 0, withheld(&scopes, viewer as usize))
             }
         };

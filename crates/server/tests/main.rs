@@ -41,6 +41,7 @@ mod gunkick_ab;
 mod hitching_client;
 mod hud;
 mod hurtfall_ab;
+mod identify_ab;
 mod inactivity;
 mod istouching_ab;
 mod itemdrop_ab;

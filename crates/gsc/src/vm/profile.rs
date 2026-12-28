@@ -158,6 +158,7 @@ impl super::Vm {
     /// Sets every rule `p` names. The dialect is the loader's, not the VM's.
     pub fn apply_profile(&mut self, p: &VmProfile) {
         self.interner.vectors_g = p.vectors_g;
+        self.interner.string_numbers = !p.dialect.cod2_family();
         self.rules = *p;
     }
 }

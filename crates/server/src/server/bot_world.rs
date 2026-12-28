@@ -3,6 +3,8 @@
 //! the script's objectives and the world.
 
 use super::*;
+use crate::bots::clicks;
+use vcod_cod4::scriptmenu::Layout;
 
 /// A gametype script's side name as a team, -1 for any other.
 fn team(t: &str) -> i32 {
@@ -534,7 +536,7 @@ impl Server {
         let weapons = self.game.module.weapon_table.clone();
         let def = weapons.get(sim.ps.weapon as usize);
         let held = |pick: &dyn Fn(&vcod_common::weapon::WeaponDef) -> bool| {
-            (1u8..64).find(|i| {
+            (1u8..128).find(|i| {
                 sim.ps.weapons_held >> i & 1 == 1 && weapons.get(*i as usize).is_some_and(pick)
             })
         };
@@ -542,7 +544,7 @@ impl Server {
         // in slots of their own.
         let grenade = held(&|d| d.weapon_type == "grenade" && d.weapon_slot == "grenade");
         let pistol = held(&|d| d.weapon_slot == "pistol");
-        let loaded = (1u8..64)
+        let loaded = (1u8..128)
             .filter(|&i| sim.ps.weapons_held >> i & 1 == 1)
             .filter(|&i| {
                 weapons.get(i as usize).is_some_and(|d| {
@@ -554,7 +556,7 @@ impl Server {
                     sim.ps.ammoclip[d.clip_index] as i32 + reserve as i32 > 0
                 })
             })
-            .fold(0u64, |m, i| m | 1 << i);
+            .fold(0u128, |m, i| m | 1 << i);
         // The one in hand first, else any loaded one.
         let is_launcher = |w: u8| {
             weapons
@@ -562,10 +564,10 @@ impl Server {
                 .is_some_and(|d| d.weapon_class == "rocketlauncher")
         };
         let rocket = held_rocket(sim.ps.weapon, sim.ps.weapons_held & loaded, is_launcher);
-        let launchers = (1u8..64)
+        let launchers = (1u8..128)
             .filter(|&w| sim.ps.weapons_held >> w & 1 == 1 && is_launcher(w))
-            .fold(0u64, |m, w| m | 1 << w);
-        let gun = (1u8..64).find(|&i| {
+            .fold(0u128, |m, w| m | 1 << w);
+        let gun = (1u8..128).find(|&i| {
             loaded >> i & 1 == 1
                 && weapons
                     .get(i as usize)
@@ -1404,7 +1406,7 @@ impl crate::bots::driver::BotWorld for Server {
         bot.last_seen_seq = c.link.netchan.reliable_sequence as i32;
         // 1.5's gametypes open `serverinfo_<gametype>` first and the team
         // menu once it answers `close` (cod15-protocol-diff.md 7).
-        let (serverinfo, fresh): (Vec<_>, Vec<_>) = fresh.into_iter().partition(|(_, text)| {
+        let (serverinfo, asked): (Vec<_>, Vec<_>) = fresh.iter().copied().partition(|(_, text)| {
             text.strip_prefix("t ")
                 .and_then(|i| i.trim().parse::<usize>().ok())
                 .and_then(|i| {
@@ -1424,9 +1426,9 @@ impl crate::bots::driver::BotWorld for Server {
         // The menu a `t` opens is the one its configstring names: UO's scripts send the `t`
         // ahead of the `g_scriptMainMenu`, so the bot is told first.
         let menus = self.game.proto.cs.bounds(configstrings::CsRange::Menu).0;
-        let named: Vec<(i32, String)> = fresh
-            .iter()
-            .flat_map(|&(seq, text)| {
+        let named: Vec<(i32, String)> = asked
+            .into_iter()
+            .flat_map(|(seq, text)| {
                 let menu = text
                     .strip_prefix("t ")
                     .and_then(|i| i.trim().parse::<usize>().ok())
@@ -1442,6 +1444,7 @@ impl crate::bots::driver::BotWorld for Server {
                 .into_iter()
                 .map(|r| (slot, r)),
         );
+        bot.screen.hear(fresh.iter().map(|(_, text)| *text));
         match c.state {
             ClientState::Connected => Joining::Joined,
             // Primed and no sim yet: the entering cmd, which is not
@@ -1854,6 +1857,19 @@ impl crate::bots::driver::BotWorld for Server {
 
     fn menu_index(&self, name: &str) -> Option<usize> {
         configstrings::script_menu_index(&self.core.configstrings, &self.game.proto.cs, name)
+    }
+
+    fn menu_name(&self, i: usize) -> &str {
+        configstrings::script_menu_name(&self.core.configstrings, &self.game.proto.cs, i)
+    }
+
+    fn read_menu(&self, name: &str) -> Vec<(String, Layout)> {
+        let game = vcod_common::game::Game::Cod1;
+        (self.game.fs.as_ref()).map_or_else(Vec::new, |fs| clicks::read_file(fs, game, name))
+    }
+
+    fn client_cvar(&self, name: &str) -> Option<String> {
+        self.game.module.script.as_ref()?.cvars().to_clients(name)
     }
 
     fn menu_wait_ms(&self) -> i32 {
