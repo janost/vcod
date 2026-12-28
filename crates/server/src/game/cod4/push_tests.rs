@@ -2,11 +2,13 @@
 //! slab, 32 by 32 by 16 units, 206 to 190 under its origin. All need `COD4_DIR`.
 
 use glam::Vec3;
+use vcod_common::net::msg::EsField;
 use vcod_gsc::{EntId, Target, Value};
 
 use super::missile::Missile4;
 use super::turret_tests::Run;
 use crate::game::builtins::{Ret, mover};
+use crate::game::corpse::field_vec;
 use crate::game::host::GameHost;
 
 /// Open floor of the map, a player's rest over it.
@@ -170,4 +172,55 @@ fn a_ride_outlives_its_rider_and_its_mover() {
     s.ticks(20);
     let (at, ground) = s.player(1);
     assert!(at.z < SPOT.z + 1.0 && ground == 1022, "{at} on {ground}");
+}
+
+/// Retail's corpse on mp_crash's crate (cod4-pmove.md 21.2): it lies on the brush model and goes
+/// where that goes, its own angles unturned.
+#[test]
+fn a_corpse_lies_on_a_brush_model_and_rides_it() {
+    let Some(mut s) = Slab::start(2) else { return };
+    s.put(0, SPOT + Vec3::Z * 62.0);
+    s.ticks(8);
+    // A living player's clone plays his idle, which drags it nowhere.
+    let rt = &mut s.run.level().rt;
+    rt.install_for_test("clone() { self clonePlayer(1000); }");
+    let ent = rt.client_entity(0).unwrap();
+    rt.start_thread_for_test(ent, "clone");
+    s.ticks(2);
+    s.put(0, SPOT + Vec3::X * 200.0);
+    s.ticks(20);
+    let corpse = |s: &mut Slab| {
+        let p = &super::COD4_HOST_PROTO;
+        let bodies = &s.run.level().rt.host.bodies;
+        let (n, c) = bodies.corpses().next().expect("a corpse");
+        let e = &bodies.body(n).unwrap().state;
+        let sent = field_vec(e, p, EsField::POS_TR_BASE);
+        assert_eq!(sent, c.origin, "what a client draws");
+        let ground = e.get(p, EsField::GroundEntityNum) as u32;
+        (sent, field_vec(e, p, EsField::APOS_TR_BASE), ground)
+    };
+    let (rest, lay, ground) = corpse(&mut s);
+    let top = SPOT.z + 60.0;
+    assert_eq!(ground, s.id.0, "on the slab at {rest}");
+    assert!((rest.z - top).abs() < 1.0, "{rest} for {top}");
+    s.verb(mover::move_z, &[Value::Float(24.0), Value::Float(1.0)]);
+    s.ticks(22);
+    s.verb(mover::rotate_yaw, &[Value::Float(90.0), Value::Float(1.0)]);
+    s.ticks(22);
+    let off = rest - SPOT;
+    let want = SPOT + Vec3::new(-off.y, off.x, off.z + 24.0);
+    let (at, lies, ground) = corpse(&mut s);
+    assert!(at.distance(want) < 0.01, "rode to {at} for {want}");
+    assert_eq!((lies, ground), (lay, s.id.0));
+    // Blocked by a head, the mover puts back what it took along.
+    s.verb(mover::move_z, &[Value::Float(40.0), Value::Float(0.05)]);
+    s.put(1, SPOT);
+    s.ticks(4);
+    let (slab, at) = (s.origin(), corpse(&mut s).0);
+    s.verb(mover::move_z, &[Value::Float(-80.0), Value::Float(1.0)]);
+    s.ticks(30);
+    let went = s.origin() - slab;
+    assert!(went.z < 0.0 && went.z > -80.0, "the head stops it: {went}");
+    let now = corpse(&mut s).0;
+    assert!((now - at - went).length() < 0.01, "{now}, {went} of {at}");
 }

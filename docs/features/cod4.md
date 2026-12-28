@@ -406,8 +406,8 @@ and a second press as in two retail sprint captures, with `sprint_begin`
 and `sprint_end` on retail's frames (11.1, 11.2). Bodies carry the legs and torso
 anims 1.7's anim script picks, the mantle's included, with view angles,
 lean and prone pitches. A brush model a script moves carries, shoves and
-stops at players, takes dropped weapons and grenades along, and carries
-the players linked to it (21). No stock map moves one.
+stops at players, takes dropped weapons, grenades and corpses along, and
+carries the players linked to it (21). No stock map moves one.
 The server and the prediction move by the movement dvars a script sets
 (`jump_height`, the sprint, the speeds, the fall heights), so Old School
 mode jumps 64 units and falls 256 unhurt (12); the console sets them only
@@ -439,7 +439,8 @@ against a retail kill capture, entity numbers included:
   after the death (3.4.1.8.1, 3.4.1.8.2).
 - Destructible cars and barrels break under rounds and blasts (13).
 - The stock damage and killed callbacks, the obituary, the corpse (death
-  anim, set down on the ground, `startRagdoll` at retail's moment), the
+  anim, set down on the ground or a placed brush model such as a bomb
+  site's crate, `startRagdoll` at retail's moment), the
   dropped weapon (its ammo handed to a player holding the same gun or
   one on its ammo slot who touches it, falling or at rest, within 1.7's
   reach, with its `touch` and `trigger` notifies (6.2)), and

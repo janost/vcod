@@ -1163,11 +1163,11 @@ impl Cod4Level {
         self.sync_defs();
         _p = crate::tick_profile::phase("frame/entities");
         crate::tick_trace::step!("G_RunFrame entities");
+        // The corpses' moves (`G_RunCorpse`, cod4-combat.md 5.2): their numbers precede a mover's.
+        self.run_corpses();
         self.run_entities(now_ms);
         self.brushes = self.brush_entities();
-        // The corpses' moves (`G_RunCorpse`, cod4-combat.md 5.2), then the
-        // body queue's thinks (`BodyEnd`, cod4-combat.md 5).
-        self.run_corpses();
+        // The body queue's thinks (`BodyEnd`, cod4-combat.md 5).
         self.rt
             .host
             .bodies
