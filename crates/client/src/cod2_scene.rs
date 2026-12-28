@@ -22,9 +22,12 @@ use vcod_common::skeleton::{AnimBinding, PoseBuffer, Skeleton};
 use vcod_common::turretpose::angles_quat;
 use vcod_common::xanim::XAnim;
 
-use crate::cod2_players::{Cod2PlayerView, Cod2Players, tag_pose};
+use crate::cod2_players::{Cod2PlayerView, Cod2Players};
 use crate::entities::resolve_model;
-use crate::fx::sim::TagPose;
+use crate::fx::sim::{TagBolt, TagPose};
+use crate::fx::tags::{Placed, tag_pose};
+use crate::play::cod2::Cod2Session;
+use crate::play::cod2_fx::first_person;
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::renderer::{CookieEntity, DynamicModelInstance, ModelHandle, Renderer};
 use crate::turret::{ANIM_BLEND_MS, GunAnim, GunClock, apply_controller};
@@ -105,6 +108,12 @@ pub struct Placed2 {
     pub angles: Vec3,
     /// A [`Visual2::Turret`]'s aim.
     pub turret: Option<TurretAim>,
+}
+
+impl Placed2 {
+    fn transform(&self) -> Mat4 {
+        Mat4::from_rotation_translation(angles_quat(self.angles.to_array()), self.origin)
+    }
 }
 
 /// The model at 1-based `index` in the model range, `xmodel/` stripped.
@@ -189,17 +198,12 @@ pub fn players(frame: &Frame) -> Vec<Cod2PlayerView> {
             let mut body = BodyFrame::from_entity(&e.raw);
             body.origin = origin;
             body.angles = angles.to_array();
-            let client = snap
-                .clients
-                .iter()
-                .find(|c| c.number as i32 == e.client_num);
+            let (character, team) = dressed(frame, e.client_num);
             Cod2PlayerView {
                 number: e.number,
                 frame: body,
-                character: client.and_then(|c| {
-                    Character::from_client_state(c, |i| Some(frame.configstrings.get(i.into())))
-                }),
-                team: client.map_or(0, |c| c.f[cs!("team")] as i32),
+                character,
+                team,
                 // `BG_UpdatePlayerDObj` (Mac 0x182312) holds no weapon on a
                 // gun's mount.
                 weapon: (e.eflags & EF_TURRET_STANCE == 0)
@@ -209,6 +213,36 @@ pub fn players(frame: &Frame) -> Vec<Cod2PlayerView> {
             }
         })
         .collect()
+}
+
+/// Client `n`'s character and team.
+fn dressed(frame: &Frame, n: i32) -> (Option<Character>, i32) {
+    let mut clients = frame.snap.clients.iter();
+    let client = clients.find(|c| c.number as i32 == n);
+    let character = client
+        .and_then(|c| Character::from_client_state(c, |i| Some(frame.configstrings.get(i.into()))));
+    (character, client.map_or(0, |c| c.f[cs!("team")] as i32))
+}
+
+/// The first-person view's own body as its centity stands, which nothing draws: at `origin`, the
+/// predicted one, on the playerstate's angles, pitch included (cod2-efx.md 6.9).
+fn first_person_body(frame: &Frame, origin: Vec3) -> Cod2PlayerView {
+    let ps = &frame.snap.ps;
+    let (character, team) = dressed(frame, ps.client_num);
+    Cod2PlayerView {
+        number: ps.client_num as u32,
+        frame: BodyFrame {
+            origin,
+            angles: ps.viewangles,
+            ..Default::default()
+        },
+        character,
+        team,
+        weapon: (ps.eflags & EF_TURRET_STANCE == 0)
+            .then(|| weapon_at(frame.configstrings, ps.weapon))
+            .flatten(),
+        gun: None,
+    }
 }
 
 /// `CG_Player` (Mac 0x1e6834): `eFlags & 0x300`, an `otherEntityNum` past the clients and not 1023,
@@ -245,8 +279,8 @@ pub struct Built2 {
     pub muzzles: Vec<(u32, TagPose)>,
 }
 
-/// A mounted gun's skeleton and its clips' bindings.
-struct GunRig {
+/// A model's skeleton and, for a mounted gun, its clips' bindings.
+struct ModelRig {
     skeleton: Skeleton,
     bindings: HashMap<String, AnimBinding>,
 }
@@ -255,9 +289,31 @@ struct GunRig {
 #[derive(Default)]
 pub struct Cod2Scene {
     models: HashMap<String, Option<ModelHandle>>,
-    gun_rigs: HashMap<String, Option<GunRig>>,
+    rigs: HashMap<String, Option<ModelRig>>,
     clips: HashMap<String, Option<std::sync::Arc<XAnim>>>,
     guns: HashMap<u32, GunClock<GunAnim>>,
+    /// Each model entity where it last stood: a DObj outlives its entity's snapshots
+    /// (cod2-efx.md 6.9).
+    last: HashMap<u32, Placed2>,
+}
+
+fn rig_of<'a>(
+    rigs: &'a mut HashMap<String, Option<ModelRig>>,
+    fs: &dyn AssetSource,
+    model: &str,
+) -> Option<&'a mut ModelRig> {
+    rigs.entry(model.to_string())
+        .or_insert_with(|| match vcod_common::model::load(fs, model) {
+            Ok(m) => Some(ModelRig {
+                skeleton: Skeleton::build(&[&m]),
+                bindings: HashMap::new(),
+            }),
+            Err(e) => {
+                log::warn!("CoD2 model '{model}': {e:#}");
+                None
+            }
+        })
+        .as_mut()
 }
 
 impl Cod2Scene {
@@ -291,20 +347,7 @@ impl Cod2Scene {
             .or_insert(GunClock::new(aim.anim, now_ms));
         clock.set(aim.anim, now_ms);
         let clock = *clock;
-        let rig = self
-            .gun_rigs
-            .entry(model.clone())
-            .or_insert_with(|| match vcod_common::model::load(fs, model) {
-                Ok(m) => Some(GunRig {
-                    skeleton: Skeleton::build(&[&m]),
-                    bindings: HashMap::new(),
-                }),
-                Err(e) => {
-                    log::warn!("CoD2 turret '{model}': {e:#}");
-                    None
-                }
-            })
-            .as_mut()?;
+        let rig = rig_of(&mut self.rigs, fs, model)?;
         let mut pose = PoseBuffer::new(&rig.skeleton);
         let layers = clock.layers(now_ms, ANIM_BLEND_MS);
         for (anim, start, w) in layers {
@@ -338,6 +381,31 @@ impl Cod2Scene {
         Some((pose, &rig.skeleton))
     }
 
+    /// Model entity `n` where it last stood, on its bones: a gun's as posed, any other's bind.
+    fn placed(
+        &mut self,
+        weapons: &LevelWeapons,
+        fs: &dyn AssetSource,
+        n: u32,
+        now_ms: i32,
+    ) -> Option<Placed<&Skeleton>> {
+        let p = self.last.get(&n)?.clone();
+        let transform = p.transform();
+        let (pose, model) = match p.turret {
+            Some(_) => self.gun_pose(weapons, fs, &p, now_ms)?,
+            None => {
+                let name = Self::model_name(&p.visual, weapons)?;
+                let skeleton = &rig_of(&mut self.rigs, fs, name)?.skeleton;
+                (PoseBuffer::new(skeleton), skeleton)
+            }
+        };
+        Some(Placed {
+            model,
+            transform,
+            worlds: pose.bone_worlds(model),
+        })
+    }
+
     fn forget_guns(&mut self, placed: &[Placed2]) {
         self.guns
             .retain(|n, _| placed.iter().any(|p| p.number == *n && p.turret.is_some()));
@@ -354,8 +422,7 @@ impl Cod2Scene {
         self.forget_guns(placed);
         let mut out = Built2::default();
         for p in placed {
-            let transform =
-                Mat4::from_rotation_translation(angles_quat(p.angles.to_array()), p.origin);
+            let transform = p.transform();
             if let Visual2::Submodel(n) = p.visual {
                 // At rest where the map put it is the identity: the world
                 // draws it with its own surfaces.
@@ -448,6 +515,7 @@ impl Cod2Draw {
         } = self;
         scene.models.clear();
         scene.guns.clear();
+        scene.last.clear();
         players.next_map();
         *last_ms = None;
         *fog_cs = None;
@@ -475,6 +543,66 @@ impl Cod2Draw {
             tags: &self.players.tags,
             brass,
         }
+    }
+
+    /// A number is one DObj's: what it last was goes, and a body goes with its client
+    /// (`CG_ProcessSnapshots`, Mac 0x1df762).
+    fn keep(&mut self, placed: Vec<Placed2>, bodies: &[Cod2PlayerView], frame: &Frame) {
+        let (models, standing) = (&mut self.scene.last, &mut self.players.placed);
+        let clients = &frame.snap.clients;
+        standing.retain(|&n, _| n >= 64 || clients.iter().any(|c| c.number == n));
+        for b in bodies {
+            models.remove(&b.number);
+        }
+        for p in placed {
+            standing.remove(&p.number);
+            models.insert(p.number, p);
+        }
+    }
+
+    /// Poses the [`first_person_body`] if it is one of the entities `on` which effects ride.
+    pub fn place_own_body(
+        &mut self,
+        s: &Cod2Session,
+        fs: &dyn AssetSource,
+        mut on: impl Iterator<Item = u32>,
+    ) {
+        if let (Some(f), Some(origin)) = (s.frame(), s.body_origin())
+            && on.any(|n| first_person(f.snap, n))
+        {
+            let body = first_person_body(&f, origin);
+            self.players.place_still(s.weapons(), fs, &body);
+        }
+    }
+
+    /// Entity `n`'s `tag` for an effect to ride (`FX_GetBoneIndex`, Mac 0x60c52): `None` before
+    /// its first draw and for a tag its models lack.
+    pub fn bolt(
+        &mut self,
+        weapons: &LevelWeapons,
+        fs: &dyn AssetSource,
+        n: u32,
+        tag: &str,
+    ) -> Option<(TagBolt, TagPose)> {
+        if let Some(p) = self.players.placed.get(&n) {
+            return p.bolt(n, &p.model.skeleton, tag);
+        }
+        let p = (self.scene).placed(weapons, fs, n, self.last_ms.unwrap_or_default())?;
+        p.bolt(n, p.model, tag)
+    }
+
+    /// Where the tag of a [`Self::bolt`] is, or was last.
+    pub fn bolt_pose(
+        &mut self,
+        weapons: &LevelWeapons,
+        fs: &dyn AssetSource,
+        b: TagBolt,
+    ) -> Option<TagPose> {
+        if let Some(p) = self.players.placed.get(&b.entity) {
+            return p.pose(b);
+        }
+        let now = self.last_ms.unwrap_or_default();
+        (self.scene).placed(weapons, fs, b.entity, now)?.pose(b)
     }
 
     /// The bodies' clock: (render time, frame time, newest snapshot time).
@@ -505,9 +633,7 @@ impl Cod2Draw {
             if let Some((pose, skel)) = self.scene.gun_pose(weapons, fs, p, frame.time_ms) {
                 c.guns_posed += 1;
                 if let Some(at) = gun_muzzle(&pose, skel) {
-                    let transform =
-                        Mat4::from_rotation_translation(angles_quat(p.angles.to_array()), p.origin);
-                    guns.push((p.number, tag_pose(transform, at)));
+                    guns.push((p.number, tag_pose(p.transform(), at)));
                 }
             }
         }
@@ -517,6 +643,7 @@ impl Cod2Draw {
         c.players = posed.len();
         c.player_parts = posed.iter().map(|(_, rig, _)| rig.models.len()).sum();
         self.players.add_guns(&guns);
+        self.keep(placed, &views, frame);
         c
     }
 
@@ -578,13 +705,15 @@ impl Cod2Draw {
     ) -> DrawCounts {
         use crate::frame_prof::{Count, Stage, span};
         let mut prof = span(Stage::Pose);
-        let built = (self.scene).build(&place(frame), weapons, fs, r, frame.time_ms);
+        let placed = place(frame);
+        let built = (self.scene).build(&placed, weapons, fs, r, frame.time_ms);
         let views = players(frame);
         let clock = self.clock(frame);
         prof.next(Stage::Bodies);
         let (bodies, body_casters) = self.players.build_instances(r, weapons, fs, &views, clock);
         prof.next(Stage::Pose);
         self.players.add_guns(&built.muzzles);
+        self.keep(placed, &views, frame);
         let counts = DrawCounts {
             models: built.instances.len(),
             submodels: built.submodels.len(),
@@ -772,6 +901,12 @@ pub(crate) mod tests {
             (c.models, c.submodels, c.players, c.player_parts),
             (5, 3, 1, parts.len())
         );
+        // `playFxOnTag`'s tags: a body's, a posed gun's, and one the model lacks.
+        let mut tag = |n, tag| draw.bolt(&weapons, &fs, n, tag).map(|(_, p)| p.origin);
+        let (head, flash) = (tag(0, "j_head"), tag(308, "TAG_FLASH"));
+        assert!(head.is_some() && head == draw.heads().get(&0).copied());
+        assert!(flash.is_some() && flash == draw.muzzles().get(&308).copied());
+        assert_eq!(draw.bolt(&weapons, &fs, 0, "tag_none"), None);
     }
 
     /// Each aims by its newest state's `angles2`; the pose needs an install.

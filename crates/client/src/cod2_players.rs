@@ -3,10 +3,11 @@
 //! `vcod_cod2::player`.
 
 use crate::fx::sim::TagPose;
+use crate::fx::tags::{Placed, bone_named, tag_pose};
 use crate::play::cod2_fx::BodyTags;
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::renderer::{CookieEntity, DynamicModelInstance, ModelHandle, Renderer};
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use std::rc::Rc;
 use vcod_cod2::player::{
@@ -17,6 +18,8 @@ use vcod_common::animclock::Times;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::playerpose::BG_SWING_SPEED;
+use vcod_common::skeleton::PoseBuffer;
+use vcod_common::turretpose::angles_quat;
 
 #[derive(Clone)]
 pub struct Cod2PlayerView {
@@ -83,6 +86,8 @@ pub struct Cod2Players {
     pub heads: HashMap<u32, Vec3>,
     /// The last [`Self::posed`]'s, in the world: where the world flash and brass play.
     pub tags: HashMap<u32, BodyTags>,
+    /// Each body where it last stood: a DObj outlives its entity's snapshots (cod2-efx.md 6.9).
+    pub(crate) placed: HashMap<u32, Placed<Rc<PlayerRig>>>,
 }
 
 impl Cod2Players {
@@ -100,6 +105,7 @@ impl Cod2Players {
         self.held.clear();
         self.muzzles.clear();
         self.tags.clear();
+        self.placed.clear();
     }
 
     /// `snapshot_ms` is the newest snapshot's `serverTime`, the clock a body's anim rate is
@@ -174,15 +180,8 @@ impl Cod2Players {
                 _ => {
                     // The rig carries the weapon; the body's state is the
                     // character's alone, so a switch keeps the clips.
-                    let mut armed = character.clone();
-                    let weapon = p.weapon.as_deref().and_then(|w| weapons.named(w));
-                    if let Some(m) = weapon.and_then(|w| w.model("worldModel")) {
-                        let tag = Some(WEAPON_TAG.to_string());
-                        armed.attachments.push((m.to_string(), tag));
-                    }
-                    let rig = rig_for(&mut self.rigs, armed, "cod2", |c| {
-                        PlayerRig::assemble_with(fs, c, &mut self.parts)
-                    });
+                    let rigs = (&mut self.rigs, &mut self.parts);
+                    let rig = armed_rig(rigs, weapons, fs, character, p.weapon.as_deref());
                     self.held
                         .insert(p.number, (character.clone(), p.weapon.clone(), rig.clone()));
                     rig
@@ -234,33 +233,51 @@ impl Cod2Players {
             });
             let turret = place_gunner(&mut frame, placed.as_ref());
             let pose = body.body.pose(&rig, set, fs, &frame, render_time, turret);
-            let drawn = posed(&rig, &pose, &frame);
-            if let Some(b) = flash {
-                let (at, _) = pose.bone_world(&rig.skeleton, b);
-                self.muzzles
-                    .insert(p.number, drawn.transform.transform_point3(at));
-            }
-            if let Some(b) = head {
-                let (at, _) = pose.bone_world(&rig.skeleton, b);
-                self.heads
-                    .insert(p.number, drawn.transform.transform_point3(at));
-            }
-            let tag = |b: Option<usize>| {
-                Some(tag_pose(
-                    drawn.transform,
-                    pose.bone_world(&rig.skeleton, b?),
-                ))
+            let worlds = pose.bone_worlds(&rig.skeleton);
+            let drawn = posed(&rig, &worlds, &frame);
+            let tag = |b: Option<usize>| Some(tag_pose(drawn.transform, worlds[b?]));
+            let tags = BodyTags {
+                flash: tag(flash),
+                brass: tag(brass),
             };
-            self.tags.insert(
-                p.number,
-                BodyTags {
-                    flash: tag(flash),
-                    brass: tag(brass),
-                },
-            );
+            if let Some(t) = tags.flash {
+                self.muzzles.insert(p.number, t.origin);
+            }
+            if let Some(t) = tag(head) {
+                self.heads.insert(p.number, t.origin);
+            }
+            self.tags.insert(p.number, tags);
+            let placed = Placed {
+                model: rig.clone(),
+                transform: drawn.transform,
+                worlds,
+            };
+            self.placed.insert(p.number, placed);
             out.push((i, rig, drawn));
         }
         out
+    }
+
+    /// Stands `p` at the bind for its tags alone, turned by all three angles.
+    pub fn place_still(
+        &mut self,
+        weapons: &LevelWeapons,
+        fs: &dyn AssetSource,
+        p: &Cod2PlayerView,
+    ) {
+        let rigs = (&mut self.rigs, &mut self.parts);
+        let rig = (p.character.as_ref())
+            .and_then(|c| armed_rig(rigs, weapons, fs, c, p.weapon.as_deref()));
+        let Some((rig, _)) = rig else {
+            return;
+        };
+        let turn = angles_quat(p.frame.angles);
+        let placed = Placed {
+            worlds: PoseBuffer::new(&rig.skeleton).bone_worlds(&rig.skeleton),
+            transform: Mat4::from_rotation_translation(turn, p.frame.origin),
+            model: rig,
+        };
+        self.placed.insert(p.number, placed);
     }
 
     /// The posed turrets' `tag_flash` poses by entity, beside the bodies' muzzles and tags.
@@ -323,16 +340,6 @@ impl Cod2Players {
     }
 }
 
-/// `(at, rot)` is in `model`'s space; the axes are `[forward, left, up]`.
-pub fn tag_pose(model: Mat4, (at, rot): (Vec3, Quat)) -> TagPose {
-    let (_, turn, _) = model.to_scale_rotation_translation();
-    let q = turn * rot;
-    TagPose {
-        origin: model.transform_point3(at),
-        axis: [q * Vec3::X, q * Vec3::Y, q * Vec3::Z],
-    }
-}
-
 /// A rig and its [`rig_tags`].
 pub(crate) type TaggedRig = (Rc<PlayerRig>, [Option<usize>; 3]);
 
@@ -355,6 +362,28 @@ pub(crate) fn rig_for(
         .clone()?;
     let tags = rig_tags(&rig.skeleton);
     Some((rig, tags))
+}
+
+/// `character` with the `worldModel` of `weapon` in hand.
+fn armed_rig(
+    (rigs, parts): (
+        &mut HashMap<Character, Option<Rc<PlayerRig>>>,
+        &mut RigParts,
+    ),
+    weapons: &LevelWeapons,
+    fs: &dyn AssetSource,
+    character: &Character,
+    weapon: Option<&str>,
+) -> Option<TaggedRig> {
+    let mut armed = character.clone();
+    let weapon = weapon.and_then(|w| weapons.named(w));
+    if let Some(m) = weapon.and_then(|w| w.model("worldModel")) {
+        let tag = Some(WEAPON_TAG.to_string());
+        armed.attachments.push((m.to_string(), tag));
+    }
+    rig_for(rigs, armed, "cod2", |c| {
+        PlayerRig::assemble_with(fs, c, parts)
+    })
 }
 
 /// The time the body went undrawn since `seen_ms` is paused out of its clips first.
@@ -395,15 +424,9 @@ pub(crate) fn place_gunner<'a>(
     placed.map(|g| (g.node, g.rows.as_slice()))
 }
 
-/// `tag_flash`, `j_head` and `tag_brass`, in that order, case-blind.
+/// `tag_flash`, `j_head` and `tag_brass`, in that order.
 pub(crate) fn rig_tags(skeleton: &vcod_common::skeleton::Skeleton) -> [Option<usize>; 3] {
-    let bone = |name: &str| {
-        skeleton
-            .bones()
-            .iter()
-            .position(|b| b.name.eq_ignore_ascii_case(name))
-    };
-    [bone("tag_flash"), bone("j_head"), bone("tag_brass")]
+    ["tag_flash", "j_head", "tag_brass"].map(|name| bone_named(skeleton, name))
 }
 
 #[cfg(test)]

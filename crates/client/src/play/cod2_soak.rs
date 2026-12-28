@@ -299,13 +299,14 @@ pub(crate) fn step(
     ))
 }
 
-/// vcod-server `--game cod2` on `map` under dm, no bots, under `client` on one test clock
-/// (`crate::harness::run_held`). `client` gets its address and a channel whose lines run on the
+/// vcod-server `--game cod2` on `map`, no bots, under `client` on one test clock
+/// (`crate::harness::run_held`). `script` is the text of a gametype to run over dm. `client` gets its address and a channel whose lines run on the
 /// server's console.
 #[cfg(test)]
 fn held<T: Send + 'static>(
     map: &str,
     rotation: &str,
+    script: Option<&str>,
     client: impl FnOnce(SocketAddr, std::sync::mpsc::Sender<String>) -> T + Send + 'static,
 ) -> T {
     use vcod_server::cod2::{Cod2Config, Cod2Server};
@@ -313,10 +314,10 @@ fn held<T: Send + 'static>(
     let mut sv = Cod2Server::new(
         Cod2Config {
             map: map.into(),
-            gametype: "dm".into(),
+            gametype: script.map_or("dm", |_| "probe").into(),
             hostname: "marks".into(),
             max_clients: 4,
-            gametype_script: None,
+            gametype_script: script.map(|s| ("maps/mp/gametypes/probe".into(), s.into())),
         },
         7,
         Instant::now(),
@@ -346,7 +347,7 @@ fn cod2_live_level_effects_and_models_build_nothing_in_play() {
     if vcod_common::testing::cod2_fs().is_none() {
         return;
     }
-    held("mp_toujane", "", |addr, _| {
+    held("mp_toujane", "", None, |addr, _| {
         let mut rig = match rig("mp_toujane", addr) {
             Ok(r) => r,
             Err(e) => {
@@ -417,6 +418,7 @@ fn cod2_live_same_map_gamestate_builds_no_model_pipeline() {
     held(
         "mp_toujane",
         "gametype sd map mp_toujane",
+        None,
         |addr, console| {
             let mut rig = match rig("mp_toujane", addr) {
                 Ok(r) => r,
@@ -475,7 +477,7 @@ fn cod2_live_view_weapons_build_nothing_in_play() {
     if vcod_common::testing::cod2_fs().is_none() {
         return;
     }
-    held("mp_toujane", "", |addr, _| {
+    held("mp_toujane", "", None, |addr, _| {
         let mut rig = match rig("mp_toujane", addr) {
             Ok(r) => r,
             Err(e) => {
@@ -553,7 +555,7 @@ fn cod2_live_shots_flash_and_eject_on_their_guns() {
     if vcod_common::testing::cod2_fs().is_none() {
         return;
     }
-    held("mp_toujane", "", |addr, console| {
+    held("mp_toujane", "", None, |addr, console| {
         let mut rig = match rig("mp_toujane", addr) {
             Ok(r) => r,
             Err(e) => {
@@ -646,5 +648,142 @@ fn cod2_live_shots_flash_and_eject_on_their_guns() {
         assert!(own_brass > 0, "no view brass");
         assert!(bot_flash > 0, "no bot's world flash");
         assert_eq!(hidden.map(|(f, b, d)| (f, b >= 3, d)), Some((0, true, 0)));
+    });
+}
+
+/// Flares on every head, again and again, and on a gun that flies up and down and is then
+/// deleted. A bot is put before the first player.
+#[cfg(test)]
+const FLARES: &str = r#"
+main()
+{
+	maps\mp\gametypes\dm::main();
+	level.dm = level.callbackStartGameType;
+	level.callbackStartGameType = ::start;
+}
+start()
+{
+	[[ level.dm ]]();
+	precacheModel("xmodel/weapon_mg42");
+	level.flare = loadFx("fx/misc/flare.efx");
+	level thread flares();
+}
+flares()
+{
+	for (;;)
+	{
+		wait 4;
+		players = getEntArray("player", "classname");
+		for (i = 0; i < players.size; i++)
+		{
+			p = players[i];
+			if (!isAlive(p))
+				continue;
+			if (!isDefined(level.first))
+			{
+				level.first = p;
+				level thread gun(p.origin + maps\mp\_utility::vectorScale(anglesToForward(p.angles), 150));
+			}
+			else if (p != level.first)
+				p setOrigin(level.first.origin + maps\mp\_utility::vectorScale(anglesToForward(level.first.angles), 100));
+			p.health = 100000;
+		}
+		// The snapshot that moves a player drops his events (cod2-efx.md 6.1).
+		wait 0.1;
+		for (i = 0; i < players.size; i++)
+			if (isDefined(players[i]) && isAlive(players[i]))
+				playFxOnTag(level.flare, players[i], "J_Head");
+	}
+}
+gun(at)
+{
+	gun = spawn("script_model", at + (0, 0, 50));
+	gun setModel("xmodel/weapon_mg42");
+	wait 0.5;
+	playFxOnTag(level.flare, gun, "tag_flash");
+	for (i = 0; i < 3; i++)
+	{
+		gun moveZ(40, 1);
+		wait 1;
+		gun moveZ(-40, 1);
+		wait 1;
+	}
+	gun delete();
+}
+"#;
+
+/// `playFxOnTag` on a script model that moves and is then deleted, on a bot and on us in first
+/// person (cod2-efx.md 6.9). Needs an adapter.
+#[test]
+#[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
+fn cod2_live_an_effect_rides_a_tag() {
+    if vcod_common::testing::cod2_fs().is_none() {
+        return;
+    }
+    held("mp_toujane", "", Some(FLARES), |addr, console| {
+        let mut rig = match rig("mp_toujane", addr) {
+            Ok(r) => r,
+            Err(e) => {
+                assert!(format!("{e:#}").contains("no adapter"), "{e:#}");
+                return;
+            }
+        };
+        let start = clk_now();
+        let mut last = start;
+        let mut fx_ms = 0.0;
+        let mut bots = false;
+        // The gun's number, its flare off its origin and the heights that was drawn at.
+        let (mut gun, mut heights) = (None, Vec::new());
+        let (mut left, mut bot, mut own) = (0, 0, 0);
+        while since(start) < Duration::from_secs(60) && (left < 30 || bot < 30 || own < 30) {
+            clk_sleep(Duration::from_millis(16));
+            let now = clk_now();
+            let dt = now.duration_since(last).as_secs_f32();
+            last = now;
+            if !bots && rig.pilot(start).spawned() {
+                console.send("addbot 1".into()).unwrap();
+                bots = true;
+            }
+            step(&mut rig, since(start).as_secs_f64(), dt, false, &mut fx_ms).unwrap();
+            let c = rig.sess.cod2_mut().unwrap();
+            let s = c.session.as_deref().unwrap();
+            let Some(f) = s.frame() else {
+                continue;
+            };
+            for (b, at) in rig.fx.ridden() {
+                // A weapon's flash and brass.
+                if b.slot < 0 {
+                    continue;
+                }
+                let at = at.expect("a tag something rides has a pose");
+                let e = f.snap.entity(b.entity);
+                if b.entity as i32 == f.snap.ps.client_num {
+                    let up = at - s.body_origin().unwrap();
+                    assert!((40.0..80.0).contains(&up.length()), "our own flare: {up}");
+                    own += 1;
+                } else if b.entity < 64 {
+                    if let Some(head) = c.draw.heads().get(&b.entity) {
+                        assert!(at.distance(*head) < 0.1, "a bot's flare at {at}, {head}");
+                        bot += 1;
+                    }
+                } else if let Some(e) = e {
+                    let off = at - f.entity_origin(e);
+                    let (_, first) = *gun.get_or_insert((b.entity, off));
+                    assert!(off.distance(first) < 0.1, "the flare slid {first} to {off}");
+                    heights.push(at.z);
+                } else {
+                    assert_eq!(gun.map(|(n, _)| n), Some(b.entity));
+                    assert_eq!(heights.last(), Some(&at.z), "a deleted model's flare");
+                    left += 1;
+                }
+            }
+        }
+        rig.sess.shutdown();
+        let low = heights.iter().copied().fold(f32::MAX, f32::min);
+        let high = heights.iter().copied().fold(f32::MIN, f32::max);
+        assert!(high - low > 30.0, "the flare rode the gun {low}..{high}");
+        assert!(left >= 30, "no flare stayed where the gun was deleted");
+        assert!(bot >= 30, "no flare rode the bot's head");
+        assert!(own >= 30, "no flare rode our own body");
     });
 }

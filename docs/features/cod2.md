@@ -184,7 +184,8 @@ and brass play on the guns' tags: the view weapon's flash and shell
 eject on its `tag_flash` and `tag_brass` (no flash under a scope's
 overlay), other players' and turrets' on theirs, a bolt action's brass
 at the rechamber. A shot's flash waits for its body's next draw, as
-retail's flag does (6.8).
+retail's flag does (6.8). `playFxOnTag` effects ride the tags of models and
+players, our own body's in first person too (6.9).
 
 **Voice chat** ([cod2-voice.md](../research/cod2-voice.md)). `+talk` (Z)
 sends the microphone through the system's libspeex (narrowband at

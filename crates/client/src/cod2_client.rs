@@ -421,7 +421,13 @@ impl Cod2Client {
             .cvar("cg_brass")
             .is_none_or(|v| cvar_float(v) != 0.0);
         self.view_plays.clear();
-        for play in s.effects(events, cx.fs, cam_pos, self.draw.fx_scene(brass)) {
+        let plays = s.effects(events, cx.fs, cam_pos, self.draw.fx_scene(brass));
+        let on = plays.iter().filter_map(|p| match p.play {
+            Play::OnEntity { entity, .. } => Some(entity),
+            _ => None,
+        });
+        self.draw.place_own_body(s, cx.fs, on);
+        for play in plays {
             #[cfg(test)]
             if let Play::OnTag { path, bolt, pose } = &play.play {
                 self.tag_spawned.push((path.clone(), *bolt, *pose));
@@ -429,6 +435,20 @@ impl Cod2Client {
             match play.play {
                 Play::View { .. } => self.view_plays.push(play),
                 Play::ViewFlash => self.view_flash = true,
+                Play::OnEntity {
+                    path,
+                    entity,
+                    tag,
+                    from,
+                } => {
+                    let Some((bolt, pose)) = self.draw.bolt(s.weapons(), cx.fs, entity, &tag)
+                    else {
+                        log::debug!("cod2 fx {path} on entity {entity}: no {tag} drawn");
+                        continue;
+                    };
+                    cx.fx
+                        .spawn_on_tag_from(cx.fs, &path, bolt, pose, cx.time, Some(from));
+                }
                 _ => play.spawn(cx.fx, cx.fs, cx.time),
             }
         }
@@ -548,12 +568,22 @@ impl Cod2Client {
                     cam.pos,
                     basis,
                 );
-                Some(crate::cod2_players::tag_pose(Mat4::IDENTITY, at))
+                Some(crate::fx::tags::tag_pose(Mat4::IDENTITY, at))
             };
             (t.weapon, world(t.flash), world(t.brass))
         });
         if let Some((weapon, flash, brass)) = view {
             put(play::cod2_fx::view_bolt(weapon), flash, brass);
+        }
+        if let Some(s) = self.session.as_deref() {
+            let ridden = cx.fx.tag_bolts();
+            self.draw
+                .place_own_body(s, cx.fs, ridden.iter().map(|b| b.entity));
+            for b in ridden {
+                if let Some(pose) = self.draw.bolt_pose(s.weapons(), cx.fs, b) {
+                    bolts.insert(b, pose);
+                }
+            }
         }
         cx.fx.set_tag_bolts(&bolts);
         let mut plays: Vec<(String, ViewTag, i32, &str)> = Vec::new();

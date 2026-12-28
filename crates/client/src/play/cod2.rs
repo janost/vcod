@@ -1099,6 +1099,15 @@ impl Cod2Session {
         Some((eye, angles))
     }
 
+    /// Where the body the view rides stands.
+    pub fn body_origin(&self) -> Option<Vec3> {
+        if let Some((p, _)) = &self.predicted {
+            return Some(p.origin);
+        }
+        let f = self.frame()?;
+        Some(Vec3::from(f.eye()) - Vec3::Z * f.snap.ps.view_height)
+    }
+
     /// `CG_DrawCrosshairNames`' scan from the drawn eye and view (crate::cod2_names).
     pub fn crosshair_entity(&self) -> Option<u32> {
         let f = self.frame()?;

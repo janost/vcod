@@ -8,6 +8,7 @@ pub mod flame;
 pub mod looped;
 pub mod registry;
 pub mod sim;
+pub(crate) mod tags;
 pub mod vehicle_trails;
 
 use glam::Vec3;

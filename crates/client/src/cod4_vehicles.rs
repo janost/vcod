@@ -10,11 +10,8 @@ use vcod_common::turretpose::angles_quat;
 use vcod_common::xanim::XAnim;
 
 use crate::fx::sim::{SpawnAt, TagBolt, TagPose};
+use crate::fx::tags::Placed;
 use crate::play::cod4::VehicleView;
-
-/// A model tag's fx bolt slot is this plus the bone's index; the weapons' slots stay below it
-/// (`cod4_fx::slot`).
-pub const TAG_SLOT_BASE: i32 = 16;
 
 /// The rotor clip's goal weight, blend time and rate (`CG_PreProcess_GetDObj`, iw3mp.exe 0x435288;
 /// 0.2 at 0x70b198, 1.5 at 0x70b4e0).
@@ -63,13 +60,6 @@ pub(crate) struct GunAnims<'a> {
     pub render_ms: i32,
 }
 
-/// Where a drawn model stands and its bones' poses in its own space.
-struct Placed {
-    model: String,
-    transform: Mat4,
-    worlds: Vec<(Vec3, Quat)>,
-}
-
 /// `nextDustFx` and `nextSmokeFx`, ms on the fx clock.
 #[derive(Default)]
 struct HeliClock {
@@ -87,7 +77,7 @@ pub(crate) struct Cod4Vehicles {
     /// When each helicopter was first drawn (render ms): its rotor clip's
     /// start.
     born: HashMap<u32, i32>,
-    placed: HashMap<u32, Placed>,
+    placed: HashMap<u32, Placed<String>>,
     /// Helicopters drawn this frame: number, origin, damage stage.
     helis: Vec<(u32, Vec3, u32)>,
     clocks: HashMap<u32, HeliClock>,
@@ -261,20 +251,9 @@ impl Cod4Vehicles {
         })
     }
 
-    /// Case-blind, as the engine's script strings are.
     pub(crate) fn tag(&self, number: u32, tag: &str) -> Option<(TagBolt, TagPose)> {
         let p = self.placed.get(&number)?;
-        let rig = self.rigs.get(&p.model)?;
-        let bone = rig
-            .skeleton
-            .bones()
-            .iter()
-            .position(|b| b.name.eq_ignore_ascii_case(tag))?;
-        let bolt = TagBolt {
-            entity: number,
-            slot: TAG_SLOT_BASE + bone as i32,
-        };
-        Some((bolt, pose_of(p, bone)))
+        p.bolt(number, &self.rigs.get(&p.model)?.skeleton, tag)
     }
 
     /// [`Self::tag`], kept posing while its entity draws (`FX_PlayBoltedEffect`).
@@ -287,11 +266,7 @@ impl Cod4Vehicles {
     pub(crate) fn tags(&self) -> HashMap<TagBolt, TagPose> {
         self.bolts
             .iter()
-            .filter_map(|b| {
-                let p = self.placed.get(&b.entity)?;
-                let bone = usize::try_from(b.slot - TAG_SLOT_BASE).ok()?;
-                (bone < p.worlds.len()).then(|| (*b, pose_of(p, bone)))
-            })
+            .filter_map(|b| Some((*b, self.placed.get(&b.entity)?.pose(*b)?)))
             .collect()
     }
 
@@ -376,16 +351,6 @@ fn rig(model: &Model, rotors: Option<&XAnim>) -> Rig {
         skeleton,
         bind,
         clips: HashMap::new(),
-    }
-}
-
-fn pose_of(p: &Placed, bone: usize) -> TagPose {
-    let (pos, q) = p.worlds[bone];
-    let (_, turn, _) = p.transform.to_scale_rotation_translation();
-    let q = turn * q;
-    TagPose {
-        origin: p.transform.transform_point3(pos),
-        axis: [q * Vec3::X, q * Vec3::Y, q * Vec3::Z],
     }
 }
 
