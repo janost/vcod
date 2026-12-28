@@ -385,7 +385,7 @@ impl Cod2Server {
         self.game
             .boot_cvars
             .clear_flags_from("sv_cheats", crate::cvars::flag::SCRIPT_SERVERINFO);
-        let info = self.serverinfo();
+        let info = self.game.cvars().serverinfo().to_string();
         self.game
             .game_log
             .init(&self.game.boot_cvars, &game, &info, self.core.sv_time_ms);

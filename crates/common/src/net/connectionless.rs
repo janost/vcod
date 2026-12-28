@@ -69,12 +69,13 @@ pub struct Info {
 }
 
 /// A value as `Info_SetValueForKey` (cod_lnxded 0x80827d4) stores it: every
-/// `\`, `;` and `"` dropped.
+/// `\`, `;` and `"` dropped, and here every control character, which would
+/// end a `getstatus` info line early.
 pub fn info_value(value: impl std::fmt::Display) -> String {
     value
         .to_string()
         .chars()
-        .filter(|c| !matches!(c, '\\' | ';' | '"'))
+        .filter(|c| !matches!(c, '\\' | ';' | '"') && !c.is_ascii_control())
         .collect()
 }
 
@@ -84,9 +85,10 @@ impl Info {
     }
 
     /// The value loses its `\ ; "`, as in `Cvar_InfoString` (0x806fc30); an empty one leaves the
-    /// key out. Retail stops with a `Com_Error` at a key that holds one.
+    /// key out. Retail stops with a `Com_Error` at a key that holds one. An empty key would end a
+    /// reader's walk ([`info_pairs`]).
     pub fn set(&mut self, key: &str, value: impl std::fmt::Display) -> &mut Self {
-        if key.contains(['\\', ';', '"']) {
+        if key.is_empty() || key.contains(['\\', ';', '"']) {
             log::warn!("info: refusing key {key:?}");
             return self;
         }
@@ -288,8 +290,11 @@ mod tests {
         assert_eq!(i.get("sv_hostname"), Some("x yz"));
         i.set("sv_hostname", ";\\\"");
         assert_eq!(i.to_string(), "\\protocol\\1");
-        i.set("a\\b", "x").set("a;b", "x");
+        i.set("a\\b", "x").set("a;b", "x").set("", "x");
         assert_eq!(i.to_string(), "\\protocol\\1");
+        // vcod's own: a newline would end a `getstatus` info line.
+        i.set("sv_hostname", "a\n0 0 \u{7f}\u{e9}b");
+        assert_eq!(i.to_string(), "\\protocol\\1\\sv_hostname\\a0 0 \u{e9}b");
     }
 
     #[test]

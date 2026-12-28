@@ -751,7 +751,7 @@ impl Cod4Server {
             FALLBACK.to_string()
         };
         let now = self.core.sv_time_ms;
-        let info = self.serverinfo();
+        let info = self.game.cvars().serverinfo().to_string();
         self.init_game_log(&info, now);
         // A level owns the one cvar table while it runs; a failed load
         // hands it back.
@@ -872,7 +872,7 @@ impl Cod4Server {
     /// every slot first (0x8174ba1..0x8174bce), so the block comes out sorted.
     fn write_engine_configstrings(&mut self) {
         use crate::cvars::flag;
-        self.core.configstrings[0] = self.serverinfo();
+        self.core.configstrings[0] = self.game.cvars().serverinfo().to_string();
         self.core.configstrings[1] = self.systeminfo();
         // `CS_GAME_VERSION`: `cod` on every 1.7 capture.
         self.core.configstrings[2] = "cod".into();
@@ -904,7 +904,7 @@ impl Cod4Server {
             .cvars_mut()
             .take_modified_flags(flag::ANY_SERVERINFO)
         {
-            let info = self.serverinfo();
+            let info = self.game.cvars().serverinfo().to_string();
             self.set_configstring(0, info);
         }
         if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
@@ -921,13 +921,6 @@ impl Cod4Server {
                 Err(e) => log::warn!("cod4: {e}"),
             }
         }
-    }
-
-    /// `Dvar_InfoString(0x404)` over the live dvars: configstring 0,
-    /// `getstatus`'s info and the console's `serverinfo`, case-folded
-    /// order.
-    fn serverinfo(&self) -> String {
-        serverinfo_of(self.game.cvars())
     }
 
     /// `G_InitGame`'s log (0x80b5782..0x80b5ac7): an empty `g_log` prints `Not logging to
@@ -1754,19 +1747,6 @@ impl Cod4Server {
             .as_ref()
             .map(|c| c.extra.guid.as_str())
     }
-}
-
-/// `Dvar_InfoString(0x404)` over `cvars`: configstring 0, `getstatus`'s
-/// info and the log's `InitGame` line, case-folded order. A script's
-/// `setDvar(name, value, true)` adds its dvar (cod4-handshake.md 2.1).
-fn serverinfo_of(cvars: &crate::cvars::Cvars) -> String {
-    let marked = cvars.info_pairs(crate::cvars::flag::SCRIPT_SERVERINFO);
-    info_sorted(
-        oob::SERVERINFO
-            .iter()
-            .map(|n| (n.to_string(), cvars.get(n).to_string()))
-            .chain(marked.map(|(k, v)| (k.to_string(), v.to_string()))),
-    )
 }
 
 /// A config file out of the iwds with each `exec <name>` line replaced by that file's text; one no

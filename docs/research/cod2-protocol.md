@@ -3458,6 +3458,21 @@ and `GScr_SetCvar` (0x8110e46, the `setcvar` row of the builtin table at
   is sorted case folded, so that only a dvar sorted at or past `sv_cheats`
   loses its mark and the stock `scr_*` keep theirs, is INFERRED from
   `Dvar_InfoString`'s order and the capture below.
+- **The console's `sets`.** `Dvar_SetS_f` (0x80639e4) and `Dvar_SetU_f`
+  (0x806398c) run `set`, then find the dvar and OR 4 or 2 into its flags,
+  whatever the set did. VERIFIED (the instructions). `set` takes a name of
+  letters, digits and `_` alone (`Dvar_IsValidName`, 0x80b12ea) and prints
+  `invalid variable name: %s` for any other. VERIFIED (the instructions).
+  Bit 4 is not the script's mark: no load clears it. VERIFIED live.
+- **What fits.** `Info_SetValueForKey` (0x80b85ce) reads 1023 bytes of a
+  value, drops its `\`, `;` and `"`, and leaves a pair out that would take
+  the string past 1024 bytes, printing `Info string length exceeded` with
+  the pair and the string (0x814fae0). VERIFIED (the instructions). The
+  dvars come sorted, so a long value costs the pairs after it: with two of
+  300 and 400 letters named `aa..` `getstatus` lost `challenge`, `pswrd`
+  and `mod`, with one of 980 `g_gametype` and `mapname` too. VERIFIED live
+  (throwaway runs). A 0x7f stays in the value; a line break in the rcon
+  packet ends the command, quoted or not. VERIFIED live.
 
 Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_serverinfo.gsc` (an
 rcon `set probe_case <case>` makes the script do one set within a frame), a
@@ -3479,6 +3494,12 @@ rcon `set probe_case <case>` makes the script do one set within a frame), a
   `ui_probe`, so the clear runs before `G_InitGame`. Then
   `setCvar("ui_probe", "2")`: no `d 0`; `setCvar("scr_killcam", "1")`:
   `d 0` with `probe_info\1` and `scr_killcam\1`.
+- **`sets` over rcon.** `sets vcfoo bar`, a dvar no one made: `getstatus`
+  and `serverinfo` list it at once, no `d 0`; `sets vcfoo baz`: `d 0` with
+  it. `sets` on a dvar that has the value lists it, no `d 0`. A value
+  `a\b\sv_hostname\evil` reads `absv_hostnameevil`, `"a;b"` reads `ab`.
+  `setu` lists nothing. A `map` keeps every pair. `getinfo` shows none of
+  them (a throwaway run).
 
 vcod: `Cvars` ORs a dvar's flags into `modified_flags` wherever it sets
 the modified byte, and `Cvars::take_modified_flags` tests and clears.
@@ -3490,12 +3511,15 @@ first in `configstrings_head`, writes configstring 0 on
 and 1 on `flag::SYSTEMINFO`, then the mirror on `flag::MIRRORED`
 (15.4.1.7); a spawn writes all three and clears the bits; the
 in-place restart, `follow_maxclients` and an rcon `set` write neither.
-`serverinfo` is the fixed list over the live table plus each dvar with the
-script's mark, and `getstatus`, `serverinfo` and `systeminfo` read the live
-strings (`ConnGame::serverinfo`, `ConnGame::systeminfo`). The CoD2 profile
+`Cvars::serverinfo`, which every game's server reads, is each dvar with bit 4
+or the script's mark, and `getstatus`, `serverinfo` and `systeminfo` read the
+live strings. Past the limit it differs from retail on purpose: the engine's
+own pairs go in first, then those a `set` made, short values first, 64 bytes
+stay free for `challenge`, `pswrd` and `mod`, the console names a `sets` that
+did not fit, and control characters go with the `\`. The CoD2 profile
 takes `setCvar`'s third argument, and `load_level` clears the mark from
 `sv_cheats` on (`Cvars::clear_flags_from`). Gate
-`cod2::dvars_ab::a_scripts_serverinfo_dvar_reaches_configstring_0_like_retail`
+`cod2::dvars_ab::a_marked_dvar_reaches_the_server_info_like_retail`
 replays the capture: the `getstatus` info lines, the console's replies, the
 PROBE lines and every `d 0` and `d 1` in order.
 

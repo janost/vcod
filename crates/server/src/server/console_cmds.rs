@@ -78,8 +78,8 @@ impl ConsoleGame for Cod1Game {
             None => (e.game.carried_cvars.iter_mut()).for_each(|c| c.add_flags(name, bits)),
         }
     }
-    fn serverinfo(e: &Server) -> String {
-        e.core.configstrings.first().cloned().unwrap_or_default()
+    fn serverinfo(e: &Server) -> Info {
+        e.serverinfo()
     }
     fn systeminfo(e: &Server) -> String {
         e.core.configstrings.get(1).cloned().unwrap_or_default()

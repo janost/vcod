@@ -24,9 +24,10 @@ use crate::cod4::test_harness::Probe;
 use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
 use crate::rcon;
 use crate::server::{Server, ServerConfig};
+use vcod_common::net::connectionless::MAX_INFO_STRING;
 use vcod_common::net::connectionless::{build_connect, build_oob};
 use vcod_common::net::protocol::WireGame;
-use vcod_common::net::{info_value_for_key, voice};
+use vcod_common::net::{info_pairs, info_value_for_key, voice};
 
 type Client<P> = <<P as Player>::Game as GameModule>::Client;
 
@@ -604,6 +605,52 @@ fn challenge_argument<P: Bare>() {
         let key = |k| info_value_for_key(info, k).unwrap_or("");
         assert_eq!(key("challenge"), "xmapnameFake", "{query}: {info}");
         assert!(key("mapname").starts_with("mp_"), "{query}: {info}");
+    }
+}
+
+/// CoD1's bare server reads no cvar table: `cvars::tests::the_serverinfo_keeps_what_a_browser_reads`
+/// is its half.
+#[test]
+fn a_sets_cvar_is_shown_and_takes_no_pair_from_a_browser() {
+    sets_in_the_info::<Cod2Player>();
+    sets_in_the_info::<Probe>();
+}
+
+fn sets_in_the_info<P: Bare>() {
+    let mut r = Rig::<P>::new(4, &[]);
+    let status = |r: &mut Rig<P>| r.ask(lan(1, 5000), "getstatus xyz");
+    let stock = status(&mut r);
+    let stock: Vec<(&str, &str)> = info_pairs(stock.lines().nth(1).unwrap());
+    let long = |c: &str| c.repeat(700);
+    for (line, shown) in [
+        ("sets _Admin Joe".to_string(), Some("Joe")),
+        (
+            "sets _Admin a\\sv_hostname\\evil".to_string(),
+            Some("asv_hostnameevil"),
+        ),
+        ("sets _Admin \"a;\\b\\c\"".to_string(), Some("abc")),
+        ("set _Admin \"a\n0 0 \\\"\"".to_string(), Some("a0 0 ")),
+        (format!("sets _Admin {}", long("x")), None),
+        (
+            format!("sets _Admin {}", &long("x")[..500]),
+            Some(&long("x")[..500]),
+        ),
+    ] {
+        let mut out = rcon::Redirect::default();
+        r.sv.exec(&line, &mut out);
+        let told = out
+            .finish()
+            .concat()
+            .contains("_Admin is not in the server info");
+        assert_eq!(told, shown.is_none(), "{line}");
+        let reply = status(&mut r);
+        let info = reply.lines().nth(1).unwrap();
+        assert!(info.len() <= MAX_INFO_STRING, "{line}: {}", info.len());
+        assert_eq!(reply.lines().count(), 2, "{line}: {reply}");
+        let mut pairs = info_pairs(info);
+        let at = pairs.iter().position(|(k, _)| *k == "_Admin");
+        assert_eq!(at.map(|i| pairs.remove(i).1), shown, "{line}: {info}");
+        assert_eq!(pairs, stock, "{line}");
     }
 }
 
