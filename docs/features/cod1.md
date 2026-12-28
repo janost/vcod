@@ -104,6 +104,12 @@ Playing:
   `raisestance`. A usercmd is built every
   8 ms, like a 125 fps retail client, sent at `cl_maxpackets` 30 with
   `cl_packetdup` 1 off the LAN.
+- A move key, a jump, attack, melee, use, reload or a lean that you tap
+  between two usercmds goes into the next one. A wheel notch bound to one of
+  the last five does too, so it fires one round; bound to a move key or
+  `+gostand` it moves nothing and does not jump. As on retail, but for a
+  release: retail can move on for the frame a key is let go in, vcod stops
+  at once ([cod11-console.md](../research/cod11-console.md) 9.1).
 - Keeps its own weapon selection as `cg_weaponSelect` does: answers the
   server's switch and pickup commands, swaps off a dry weapon, takes
   `weapalt` and `weapon <name>`, and asks again for the gun a ladder took

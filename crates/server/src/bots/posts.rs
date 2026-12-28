@@ -411,7 +411,7 @@ fn seg_meets_square(a: glam::Vec2, b: glam::Vec2, c: glam::Vec2, half: f32) -> b
     true
 }
 
-/// The posts round `a` and its ways in, `clear` the shot trace's verdict on a segment. A few
+/// The posts round `a` and its ways in, `clear` the sight trace's verdict on a segment. A few
 /// hundred traces, once per anchor and graph ([`Posts::survey`]).
 #[cfg(any(test, feature = "testing"))]
 pub fn survey(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> Survey {
@@ -1034,7 +1034,7 @@ fn corner(
 const STEP_OUT_RISE: f32 = 18.0;
 
 /// How the post at node `node` covers `look` (feet), tried in order: hull
-/// down, corner, open, else blind. `clear` is the shot trace's verdict on a
+/// down, corner, open, else blind. `clear` is the sight trace's verdict on a
 /// segment.
 pub fn classify(
     g: &NavGraph,
@@ -1814,7 +1814,7 @@ pub struct Posts {
 }
 
 impl Posts {
-    /// Forgets the memo's traces, ahead of a tick's builds: the shot trace
+    /// Forgets the memo's traces, ahead of a tick's builds: the sight trace
     /// meets movers, world copies and vehicles, which may have moved since
     /// the last tick's ([`Memo`]).
     pub fn new_tick(&mut self) {
@@ -2100,7 +2100,7 @@ impl Posts {
     }
 }
 
-/// The shot trace's verdicts by their segment's bits, this tick's only (the trace meets movers,
+/// The sight trace's verdicts by their segment's bits, this tick's only (the trace meets movers,
 /// world copies and vehicles), and on one graph [`closes_way`]'s by node and the outposts'
 /// [`Lanes`]. What is read here equals what would be made again.
 #[derive(Default)]

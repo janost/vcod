@@ -246,6 +246,10 @@ function: read its doc comment. Here is what binds code elsewhere.
   (`nav::with_rules`, `nav::with_step`). A walk that builds its body with
   `PlayerState::spawn` instead proves the edge under 1.1's rules. CoD2's step
   (`Cod2Walk`) is off, CoD4's (`Cod4Walk`) runs with `VC_NAV_COD4=1`.
+- A bot's line that asks who sees whom, a post's and a cover's among them,
+  goes through `CollisionWorld::sight_clear` or `sight_trace`; one that asks
+  where a round goes through `line_clear` or `shot_trace`. They part at the
+  props that draw and clip nothing.
 - The driver fills a probe's field of `BotView` only on the ticks its gate
   names (`Bot::reads_drops`, `reads_walls`, `reads_watch_walls`,
   `reads_footing`, `wants_lob`). A new reader widens the gate.
@@ -954,6 +958,11 @@ otherwise.
 
 ### Movement and weapons
 
+- The last 314 of mp_foy's 1404 props draw and clip nothing: an empty value
+  in the entity string ends the clip map's pass (`props::clip_blocks`,
+  xmodel-v14-format.md 5.3.2.3). CoD2's pass reads on past one, and its
+  mp_harbor opens with one. A bot's sight stops at the 213 of them that have
+  collision surfaces (`CollisionWorld::sight_trace`).
 - UO's sprint button is `buttons` 0x8 (`msg::BUTTON_SPRINT_V22`), sent to a
   UO server only.
 - UO's `satchel` and `binocular` are slots 6 and 7 of their own. A weapon

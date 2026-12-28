@@ -1228,6 +1228,47 @@ const BAS_FINGERPRINT_TICKS: usize = 4 * 60 * 20;
 const BAS_ROUND_TICKS: usize = 29 * 60 * 20;
 const BAS_BREACH_TICKS: usize = 5 * 60 * 20;
 
+/// The haystack's block comes after the empty value that ends the clip map's pass
+/// (xmodel-v14-format.md 5.3.2.3).
+#[test]
+fn a_bot_does_not_see_through_a_haystack_that_a_round_flies_through() {
+    let Some(fs) = vcod_common::testing::uo_fs() else {
+        return;
+    };
+    let mut cfg = cfg(2, true, "tdm");
+    cfg.map = "mp_foy".into();
+    let (mut sv, mut now) = common::Boot {
+        proto: Some(&vcod_common::net::protocol::PROTOCOL_V22),
+        ..common::Boot::on(cfg)
+    }
+    .start(fs);
+    let bots = (0..2000)
+        .find_map(|_| {
+            run(&mut sv, &mut now, 1);
+            let playing = |s: &usize| sv.bot_body(*s).is_some_and(|b| b.playing);
+            Some(sv.bot_slots()).filter(|b| b.len() == 2 && b.iter().all(playing))
+        })
+        .expect("both bots play");
+    for &s in &bots {
+        sv.test_bot(s).eyes = false;
+    }
+    let mut meets = |x: f32| {
+        let [a, b] = [-260.0, 260.0].map(|d| {
+            let floor = sv.test_ground_under([x, -7423.5 + d, 340.0]);
+            floor.expect("a floor by the haystack")
+        });
+        assert!(sv.test_clear_line(a, 90.0, 520.0), "a round stops at x {x}");
+        sv.place_client(bots[0], a, 90.0);
+        sv.place_client(bots[1], b, 270.0);
+        (0..6).any(|_| {
+            run(&mut sv, &mut now, 1);
+            sv.test_bot(bots[0]).engaged()
+        })
+    };
+    assert!(!meets(-935.0), "it sees him through the haystack");
+    assert!(meets(-750.0), "it misses him beside the haystack");
+}
+
 /// The graph drops in here and has no way out: the bot types `kill`.
 #[test]
 #[ignore = "builds mp_foy's UO graph and runs a bot for 20 s of game time; run with --ignored"]

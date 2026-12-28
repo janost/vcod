@@ -568,8 +568,8 @@ through `0x40bdf0`. The held-key tests read 1.5's `0x8bbcf0` and
 `0x8bbb70`, UO's `0x8ce090` and `0x8cdf10`. The stance part of the cmd is
 1.1's, mask for mask (1.5 `0x40b9a0`, UO `0x40bf40`). UO's
 `CL_CmdButtons` also ORs `wbuttons` 0x40 while the prone record is active
-or was pressed this frame (`0x40c851`..`0x40c867`). INFERRED: the order of the
-two in UO's cmd builder was not read; the held case reads the same either way.
+or was pressed this frame (`0x40c851`..`0x40c867`), which the stance part then
+writes over (9.1).
 
 VERIFIED (the instructions), the `upmove` part: 1.5's is 1.1's
 (`0x40baa0`..`0x40bb25`, the second record `0x8bbb78`, the jump `0x8bbb48`,
@@ -581,6 +581,55 @@ VERIFIED (the instructions), the `upmove` part: 1.5's is 1.1's
 
 CoD2 1.3 and CoD4 1.7 keep the same handlers (`cod2-protocol.md` 4,
 `cod4-pmove.md` 8).
+
+### 9.1 A key tapped or let go between two cmds
+
+A button record also holds `downtime` (+0x8), `msec` (+0xc) and `wasPressed`
+(+0x14). VERIFIED (the instructions), in 1.1; 1.5 and UO have the same code
+where an address is given for them:
+
+- **Buttons.** `CL_CmdButtons` (`0x40b600`, 1.5 `0x40c130`, UO `0x40c700`) sets
+  the seven bits of `buttons` and of `wbuttons` for a record that is `active` or
+  `wasPressed`, and clears the latter. So attack, melee, use, reload and the
+  leans go out in one cmd however short the press. `CL_KeyMove` runs after it
+  (`0x40b74e`, `0x40b757`; 1.5 `0x40c27e`, `0x40c287`; UO `0x40c93b`,
+  `0x40c942`) and writes the sight, UO's sprint and the stance bits again from
+  `active` alone: a tap of `+speed`, `+sprint`, `+movedown` or `+prone` between
+  two cmds sends nothing.
+- **Moves and the jump.** `CL_KeyState` (`0x40a5a0`, 1.5 `0x40b0b0`, UO
+  `0x40b680`) divides the ms the key was down by `frame_msec`, the time since
+  the last cmd (`0x40b8d0`), and clamps to 0..1. A press stores its event's
+  time, a release adds the time since (`0x40a510`).
+- **The wire** keeps no share: an axis past 10 is sent as 127, past -10 as -127,
+  any other as 0 (protocol-1.1.md). So 11 of 127, 9% of a frame, moves the whole
+  frame. The frame a key is let go in moves too, past its first 9%.
+- **The wheel** queues its press and its release with one time (`0x466bff`,
+  `0x466c3c`). That is `wasPressed` for a button and a share of 0 for a move: a
+  notch on `+attack` fires, one on `+gostand` stands a crouched player up and
+  never jumps.
+- **The two clocks.** A key's time is `MSG.time` (`0x463721`), the frame's is
+  `timeGetTime` (`0x463869`), which `timeBeginPeriod` sets to 1 ms.
+
+INFERRED: `MSG.time` runs in steps of 10 to 16 ms, as Windows documents for
+`GetTickCount`, whose clock it is. A release then often reads as before the
+frame's start, and that frame does not move. Two models of a 40 ms press, the
+mean ms it moves the player, over 64 key times (and 64 offsets of a 15.6 ms
+clock), against a key that counts only while it is down:
+
+| fps | exact key times | 15.6 ms steps | only while down |
+|---|---|---|---|
+| 60 | 53 | 47 | 40 |
+| 125 | 46.5 | 42 | 40 |
+| 250 | 43.5 | 40 | 40 |
+
+No run of the retail client on Windows tells the two apart.
+
+vcod builds a cmd every 8 ms, several a frame at low rates, and winit's events
+carry no time. A move, a jump or one of the six buttons pressed since the last
+cmd counts for the next one, let go or not (`play::input::PlayInput::build`).
+Retail's single cmd covers the whole frame. A release counts for nothing, on
+purpose: the player stops when he lets go, which is within 2 ms of the second
+model at 125 fps and above.
 
 ## 10. `exec` and the command buffer
 
