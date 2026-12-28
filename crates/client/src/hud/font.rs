@@ -396,12 +396,31 @@ pub fn coloured(text: &str, default: [f32; 4]) -> impl Iterator<Item = (char, [f
     })
 }
 
-/// Width of `text` in window px at `scale`, colour codes excluded.
+/// Width of `text`'s widest row in window px at `scale`, colour codes excluded.
 pub fn measure(font: &Font, text: &str, scale: f32) -> f32 {
     let s = font.glyph_scale * font.unit_scale() * scale;
-    visible(text)
-        .map(|c| font.glyphs[glyph_index(c)].advance * s)
-        .sum()
+    let (mut widest, mut row) = (0.0f32, 0.0);
+    for c in visible(text) {
+        row = match c {
+            '\n' | '\r' => 0.0,
+            _ => row + font.glyphs[glyph_index(c)].advance * s,
+        };
+        widest = widest.max(row);
+    }
+    widest
+}
+
+/// Every game's renderer takes the pen `(cursor, y)` back to `left` on `\n` and `\r`, on `\n` a
+/// row down too (CoDMP.exe 0x4d7f74, gfx_d3d_mp_x86_s.dll 0x10032ae7, iw3mp.exe 0x61449b).
+pub(crate) fn line_end(font: &Font, c: char, scale: f32, left: f32, pen: &mut [f32; 2]) -> bool {
+    if c == '\n' {
+        pen[1] += font.line_height(scale);
+    }
+    let ends = matches!(c, '\n' | '\r');
+    if ends {
+        pen[0] = left;
+    }
+    ends
 }
 
 /// Every prefix of `text` by its end in bytes, with the [`measure`] of it.
@@ -669,8 +688,12 @@ fn lay(
     out: &mut Vec<HudQuad>,
 ) -> f32 {
     let s = font.glyph_scale * font.unit_scale() * scale;
-    let mut cursor = x;
+    let mut pen = [x, y];
     for (c, rgba) in coloured(text, color) {
+        if line_end(font, c, scale, x, &mut pen) {
+            continue;
+        }
+        let [cursor, y] = pen;
         let g = &font.glyphs[glyph_index(c)];
         let w = g.image_width as f32 * s;
         let h = g.image_height as f32 * s;
@@ -684,9 +707,9 @@ fn lay(
             push_quad(out, gx + off, gy + off, w, h, g, black, font.glyph_page(g));
         }
         push_quad(out, gx, gy, w, h, g, rgba, font.glyph_page(g));
-        cursor += cell.unwrap_or(g.advance * s);
+        pen[0] += cell.unwrap_or(g.advance * s);
     }
-    cursor - x
+    pen[0] - x
 }
 
 #[cfg(test)]
@@ -730,6 +753,30 @@ mod tests {
                 snap: true
             }
         );
+    }
+
+    #[test]
+    fn a_newline_starts_a_row_and_a_return_goes_back_to_its_start() {
+        let f = crate::hud::hudelem::tests::test_font();
+        let mut out = Vec::new();
+        layout_styled(
+            &f,
+            "aa\na\ra",
+            10.0,
+            5.0,
+            1.0,
+            COLORS[7],
+            TextStyle::NORMAL,
+            1.0,
+            &mut out,
+        );
+        let at: Vec<[f32; 2]> = out.iter().map(|q| q.verts[0]).collect();
+        let [first, _, second, back] = at[..] else {
+            panic!("{at:?}");
+        };
+        assert_eq!(second, [first[0], first[1] + f.line_height(1.0)]);
+        assert_eq!(back, second);
+        assert_eq!(measure(&f, "a\naa\na", 1.0), measure(&f, "aa", 1.0));
     }
 
     /// [`coloured`]'s runs of one colour.

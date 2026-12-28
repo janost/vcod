@@ -290,9 +290,13 @@ fn pulse_text(
     let px = f.glyph_scale * f.unit_scale() * scale;
     let (letters, colours): (Vec<char>, Vec<[f32; 4]>) = font::coloured(text, rgba).unzip();
     let glyph = |c: char| &f.glyphs[font::glyph_index(c)];
-    let mut cursor = x;
+    let mut pen = [x, y];
     let drawn = pulse(e, &letters, now, rgba[3]);
     for ((letter, mut colour), d) in letters.into_iter().zip(colours).zip(drawn) {
+        if font::line_end(f, letter, scale, x, &mut pen) {
+            continue;
+        }
+        let [cursor, y] = pen;
         let place = glyph(letter);
         if let Some(d) = d {
             let wider = place.image_width - glyph(d.glyph).image_width;
@@ -309,7 +313,7 @@ fn pulse_text(
                 }
             }
         }
-        cursor += place.advance * px;
+        pen[0] += place.advance * px;
     }
 }
 

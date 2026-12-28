@@ -114,6 +114,9 @@ read with `objdump` (2026-11-23); addresses are theirs.
   `R_AddCmdDrawText` (the import at `0x68a31c`) with its style argument.
   VERIFIED (asm). The y is the baseline: the renderer adds each glyph's
   `y0` to it. VERIFIED (`0x10032b28`, `0x10032bbb`).
+- `\n` adds the font's pixel height times the y scale to y and takes x back to
+  the start (`0x10032ae7`..`0x10032aff`), `\r` takes only x back
+  (`0x10032b08`). VERIFIED.
 - Who passes which style to `UI_DrawText`, VERIFIED (the pushed operand,
   `tools/re`-style stack walk over every call to `0x5322c0`): 3 from the
   chat lines (`0x4c79ae`, the function reading `cg_chatHeight`), the
