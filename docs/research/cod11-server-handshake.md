@@ -2626,7 +2626,8 @@ clients unless named.
 - The stock test never fires: `FS_idPak` (`0x80709c0`, at `0x80862e8`) gets
   the name with `.pk3` and compares with `%s/pak%d`. INFERRED (code). 1.5b
   streamed a requested `main/pakb.pk3` (cod15-protocol-diff.md 10). VERIFIED
-  (live). vcod serves listed stock paks too.
+  (live). vcod asks with the pak's own name and refuses a stock one
+  (`docs/protocol-1.1.md`, "What vcod's server does that retail does not").
 - 0x800 bytes a block into an 8-slot window, an empty block after EOF; each
   block writes `block`, the size (block 0), length and bytes. Per message: the
   rate over one snapshot interval in 2048-byte units plus one (`sv_maxRate`

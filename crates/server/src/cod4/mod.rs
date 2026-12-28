@@ -1670,9 +1670,10 @@ impl Cod4Server {
             let wants_www =
                 vcod_common::net::info_value_for_key(&c.link.userinfo, "cl_wwwDownload")
                     .is_some_and(|v| v != "0");
-            let home = self.game.install.as_ref().map(|i| i.home().clone());
+            let install = self.game.install.as_ref();
             let open = |name: &str| {
-                download::servable(home.as_ref()?, name)
+                let install = install?;
+                download::servable(install.home(), install.fs_game(), name)
                     .and_then(|p| crate::download::DownloadFile::open(&p))
             };
             c.extra
