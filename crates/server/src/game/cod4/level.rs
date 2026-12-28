@@ -2073,6 +2073,7 @@ impl Cod4Level {
     /// The level's entities in CoD4's numbering, then each playing client's body, before any
     /// client's cull ([`Self::client_entities`]).
     pub fn entities(&mut self) -> BTreeMap<u32, EntityState> {
+        self.rt.expire_broadcast_times(self.level_time);
         let all = self.rt.packet_entities(&super::COD4_HOST_PROTO);
         let mut out: BTreeMap<u32, EntityState> = all
             .values()
@@ -2138,7 +2139,7 @@ impl Cod4Level {
         if self.archived() {
             return world;
         }
-        let scopes = self.rt.snapshot_scopes();
+        let scopes = self.rt.snapshot_scopes(false);
         self.entity_history
             .push_front((self.level_time, world.clone(), scopes));
         let keep = self.history_frames();
@@ -2180,7 +2181,7 @@ impl Cod4Level {
                 (&**old, (self.level_time - at) as u32, hidden)
             }
             None => {
-                let scopes = self.rt.snapshot_scopes();
+                let scopes = self.rt.snapshot_scopes(true);
                 (world, 0, withheld(&scopes, viewer as usize))
             }
         };

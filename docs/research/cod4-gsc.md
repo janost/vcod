@@ -4760,15 +4760,23 @@ nothing. No weapon of `common_mp` sets the field either. VERIFIED (the 116
 defs), so vcod draws no laser at all.
 
 Both live snapshot builders send an entity with a live `r.broadcastTime`
-(+0x104; `playLoopSound` sets -1 at 0x80c3e00) before they read the mask
+(+0x104; `playLoopSound` sets -1 at 0x80c3e00, `stopLoopSound` `level.time` +
+300 at 0x80c3d9d, `playSound` none) before they read the mask
 (0x817a9ee..0x817a991), so retail sends a hidden entity that loops a sound.
-VERIFIED (the instructions). vcod's hidden ones are never sent.
+VERIFIED (the instructions). A probe gametype on both retail servers, a
+spectator recording: a `script_model` and a `script_origin` hidden while they
+loop stay in every snapshot with `eFlags` 0x20 and their `loopSound`, 350 ms
+past `stopLoopSound` with `loopSound` 0, and then leave; a hidden
+`script_model` with no loop leaves at once. A player who is hidden after
+`playLoopSound` is sent as long, with neither `eFlags` 0x20 nor a `loopSound`:
+the others see him and hear nothing. VERIFIED live, both games. The killcam's
+builder reads the mask first (0x817a5b3). VERIFIED (the instructions).
 
 vcod: `Cod4ClientState::weap_flags` and `barred_moves` hold the scripts' bits,
 which the end frame writes onto the playerstate, so the client predicts from
 them; `GEntity::hidden_from` is the mask, and
 `ScriptRuntime::snapshot_scopes` is what the snapshot and the killcam's archive
-read of it.
+read of it, each in its order.
 
 `G_SpawnTurret` takes the weapon's number first. 0 is a `Com_Error` that drops
 the server (`bad weaponinfo '%s' specified for turret`, 0x821aef0), a class

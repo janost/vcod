@@ -3901,7 +3901,8 @@ fixtures of 15.7). Each claim carries its own label.
   names another). VERIFIED. The bombzones' baselines read `scale` 255,
   `dmgFlags` 2. The spawn table is at 0x8188a00. VERIFIED.
 - `ScrCmd_Hide` (0x8112130) sets `r.svFlags` 0x800 and both `r.clientMask`
-  words to -1, so no client's snapshot carries the entity; the entity pass
+  words to -1, so no client's snapshot carries the entity unless it loops a
+  sound (15.7's `r.broadcastTime`); the entity pass
   (0x8109f5c) turns 0x800 into `eFlags` 0x20, which the baseline still
   carries. VERIFIED, the stores. `sd`'s hidden exploder models (452, 454, 460, 462)
   are in the baselines with `eFlags` 0x20 and in no snapshot (VERIFIED live). `showToPlayer` and

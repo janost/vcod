@@ -29,9 +29,9 @@ const LEFT_OUT: &[(&str, &str)] = &[
         "a helicopter's: hardpoint_tests",
     ),
     (
-        "damageconetrace delete detonate itemweaponsetammo movegravity moveto movez \
-         notsolid physicslaunch placespawnpoint playloopsound rotatepitch rotateroll rotateto \
-         rotatevelocity rotateyaw setcandamage showpart sightconetrace solid stoploopsound",
+        "damageconetrace delete detonate itemweaponsetammo movegravity moveto movez notsolid \
+         physicslaunch placespawnpoint rotatepitch rotateroll rotateto rotatevelocity rotateyaw \
+         setcandamage showpart sightconetrace solid",
         "called on the scripts' own entities, never on a player",
     ),
     (
@@ -124,6 +124,15 @@ fn seen(t: &mut Two, viewer: usize) -> Vec<EntityState> {
 /// Whether client 1 sees client 0's body.
 fn shown(t: &mut Two) -> i32 {
     i32::from(seen(t, 1).iter().any(|e| e.number() == 0))
+}
+
+/// Whether client 1 sees client 0's body in a killcam of this frame.
+fn replayed(t: &mut Two) -> i32 {
+    let at = Some(t.level.level_time());
+    t.level.players[1].as_mut().unwrap().killcam_at = at;
+    let shown = shown(t);
+    t.level.players[1].as_mut().unwrap().killcam_at = None;
+    shown
 }
 
 /// `level.hold` in client 0's snapshot, and twice that in client 1's.
@@ -342,6 +351,10 @@ const ROWS: &[Row<Two>] = rows! {
     playsoundtoplayer: "self playSoundToPlayer(\"mp_bomb_plant\", self);" => sounds, By(1);
     playfxontag: "playFxOnTag(1, self, \"J_Head\");" => fx_on_him, Is(1);
     hide: "self hide();" => shown, Is(0);
+    // `r.broadcastTime` goes ahead of the mask, 300 ms past the loop too, but not in a killcam.
+    playloopsound: "self playLoopSound(\"mp_bomb_plant\");"
+        => |t| shown(t) + 10 * replayed(t), Is(1);
+    stoploopsound [button::USE_RELOAD]: "self stopLoopSound();" => shown, By(0);
     showtoplayer: "self showToPlayer(self);" => shown, By(0);
     showtoplayer: "self showToPlayer(getEntArray(\"player\", \"classname\")[1]);" => shown, Is(1);
     showtoplayer: "level.hold = spawn(\"script_model\", self.origin); \
