@@ -359,10 +359,19 @@ else:
 
 - VERIFIED (census, rigid and skinned surfaces baked through the base pose):
   for 3348578 of 3387883 non-degenerate triangles `cross(p1 - p0, p2 - p0)`
-  points against the summed vertex normals. For comparison, the triangles
-  vcod's v14 strip decoder emits point with the normals (367655 of 373063 on
-  the CoD 1.1 install's rigid surfaces). So a v20 loader that hands the same
-  pipeline `(i0, i2, i1)` matches what v14's decoder hands it.
+  points against the summed vertex normals: clockwise seen from the normal, as
+  the map's triangles do (`cod2-d3dbsp-format.md` 9.4), and as retail's
+  `mtlCullFace` Back needs. vcod keeps the file's order. The triangles its v14
+  strip decoder emits point with the normals (367655 of 373063 on the CoD 1.1
+  install's rigid surfaces), so CoD1 culls the other face.
+- Many models are two sheets on the same corners, the second wound and lit the
+  other way: 391 of the 1533 stock xmodels have such pairs in a material that
+  culls back faces, every map in `maps/mp/` places some, and
+  `awning_desert_market_large2` has 420 of its 570 triangles in pairs, 260 of
+  410 and 140 of 290 at the lower levels of detail. VERIFIED (census over every
+  xmodel and its `mtlCullFace`). Drawn two-sided, the sheet that lands last on
+  equal depth wins, and that order changes with the level of detail: an awning
+  went dark at a distance. VERIFIED (ours, against retail's shots).
 
 ## 5. What the server loads
 

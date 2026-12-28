@@ -522,8 +522,8 @@ pub struct Material {
     /// whether it alpha tests there. `None` elsewhere, without the technique, and with prepass
     /// key 3.
     pub floatz: Option<bool>,
-    /// Whether an entity's draw culls back faces: a CoD1 script without `cull none`, a CoD4 material
-    /// whose lit state does (`GFXS0_CULL_BACK`, cod4-world.md 8). False on CoD2.
+    /// Whether an entity's draw culls back faces: a CoD1 script without `cull none`, a CoD2 material
+    /// under `mtlCullFace == Back`, a CoD4 one whose lit state does (cod4-world.md 8).
     pub entity_cull: bool,
     /// A CoD4 `distortion_*` effect's `distortionScale.xy`: how far its offset map bends the copy
     /// of the scene it draws (cod4-effects.md 17).
