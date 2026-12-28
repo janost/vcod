@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use vcod_common::game::GameFlag;
 use winit::keyboard::KeyCode;
 
 use super::input::exec_key;
@@ -133,10 +134,25 @@ impl Ui {
         self.open_menu(ERROR_POPUP, shell, out);
     }
 
-    /// Asks over the main menu whether to start United Offensive on `server`.
-    pub fn offer_uo(&mut self, server: String, shell: &Shell, out: &mut Vec<UiEffect>) {
-        self.uo_server = Some(server);
-        self.open_menu("start_uo_popmenu", shell, out);
+    /// Asks over the main menu whether to start `game`, titled `title`, on `server`.
+    pub fn offer_other_game(
+        &mut self,
+        (game, title): (GameFlag, &str),
+        server: String,
+        shell: &Shell,
+        out: &mut Vec<UiEffect>,
+    ) {
+        const POPUP: &str = "start_game_popmenu";
+        self.other_game = Some((game, server));
+        if let Some(menu) = self.find(POPUP)
+            && let Some(question) = self.menus[menu]
+                .items
+                .iter_mut()
+                .find(|i| i.name == "question")
+        {
+            question.text = format!("This server runs {title}. Start {title} now?");
+        }
+        self.open_menu(POPUP, shell, out);
     }
 
     /// `message` in `error_popmenu` over the menu that is up, else over the

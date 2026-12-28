@@ -105,8 +105,9 @@ fn interface_addresses() -> Vec<Ipv4Addr> {
     let Ok(name) = std::env::var("COMPUTERNAME") else {
         return Vec::new();
     };
-    (name.as_str(), 0)
-        .to_socket_addrs()
+    #[expect(clippy::disallowed_methods, reason = "this machine's own name")]
+    let found = (name.as_str(), 0).to_socket_addrs();
+    found
         .map(|it| {
             it.filter_map(|a| match a.ip() {
                 IpAddr::V4(v4) => Some(v4),

@@ -15,9 +15,11 @@ Each binary looks for the install in this order:
 2. the `COD_DIR` environment variable
 3. the directory the executable sits in
 
-So either copy `vcod` and `vcod-server` into the install directory, or
-set `COD_DIR` once. `COD_DIR` is the one variable the binaries read for
-every game; `COD2_DIR` and `COD4_DIR` are read only by tests and tools.
+So either copy `vcod` and `vcod-server` into the install directory, beside
+`CoDMP.exe` (`CoD2MP_s.exe`, `iw3mp.exe`), or set `COD_DIR` once. A release
+archive holds a folder: it is the two files that go there. `COD_DIR` is the
+one variable the binaries read for every game; `COD2_DIR` and `COD4_DIR`
+are read only by tests and tools.
 
 vcod keeps your settings (`vcod_mp.cfg`), the CoD2 and CoD4 player profiles
 with CoD4's stats, the server favourites, downloads, demos and screenshots in
@@ -45,11 +47,33 @@ overrides the guess.
 | CoD2 1.3 | `CoD2MP_s.exe`, `main/iw_*.iwd` | `main/iw_*.iwd` or `CoD2MP_s.exe` | none |
 | CoD4 1.7 | `iw3mp.exe`, `zone/`, `main/` | `zone/` or `iw3mp.exe` | none |
 
+## Windows and macOS
+
+- Windows: if SmartScreen stops the start, click More info, then Run anyway.
+- A double-click on `vcod.exe` also opens a console window. Closing it ends vcod.
+- Copying files into `Program Files` needs an administrator. vcod then [writes elsewhere](#point-vcod-at-the-install).
+- To set the install once: `setx COD_DIR "C:\Games\CoD"`, then open a new terminal.
+- macOS: the build is for Apple silicon, and the client needs macOS 13 or newer (Metal 3).
+- After unpacking run `xattr -d com.apple.quarantine vcod vcod-server`.
+- The microphone permission for voice chat belongs to the terminal that starts vcod.
+- Both: `WGPU_BACKEND` picks the graphics interface (`vulkan`, `dx12`, `metal`).
+- A [bug report](https://github.com/janost/vcod/issues/new/choose) needs the version line and [`vcod-error.log`](#send-an-error-log).
+
+The public server [below](#host-a-public-server) in PowerShell, with the
+config file recommended there for the password:
+
+```
+.\vcod-server mp_carentan --gametype sd --hostname "my server" --max-clients 20 `
+    --set dedicated=2 --set rconPassword=<pw>
+```
+
 ## Quick start per game
 
 The examples assume `COD_DIR` is set or the binaries sit in the install.
 Hosting and joining work on one machine: the server answers on
-`127.0.0.1:28960`.
+`127.0.0.1:28960`. They are written without a path: in a terminal in the
+folder of the binaries type `./vcod` on Linux and macOS, `.\vcod` in
+PowerShell.
 
 ### CoD 1.1 and 1.5
 
@@ -78,8 +102,8 @@ contains `uo`, such as `vcoduo` (`vcoduo.exe` on Windows); `vcoduo-server`
 does the same for the server. From 1.5's menu, pick United Offensive under
 Mods: vcod closes and starts again as UO.
 
-A UO client refuses 1.1 and 1.5 servers. A 1.1 or 1.5 client that meets a
-UO server asks whether to start United Offensive and joins it there.
+UO and Call of Duty do not play on each other's servers. A client that meets
+a server of the other one asks whether to start that game and joins it there.
 
 ### CoD2
 
@@ -122,6 +146,11 @@ vcod-server mp_carentan --gametype sd --hostname "my server" --max-clients 20 \
     --set dedicated=2 --set rconPassword=<pw>
 ```
 
+- For a server that stays up, I recommend a config file over that line:
+  `vcod-server --config server.cfg` takes the same settings and a map
+  rotation, and keeps the password out of the process list
+  ([Config file](usage.md#config-file)). A sample for each game and a systemd
+  unit are in [examples/server](../examples/server).
 - `dedicated=2` sends a heartbeat to `master.cod.pm` every three minutes
   (port 20510 for CoD1, 20610 for UO, 20710 for CoD2, 20810 for CoD4).
   All four also send a flatline on shutdown. The default, 1, sends
@@ -197,7 +226,11 @@ newest 256 KB. Read it before you send it: chat and player names are in it.
 | `map '<name>' not found; similar: ...` | UO's maps need `--game uo`. Map names are case-insensitive; `vcod --list` prints every CoD1 map in the search path. |
 | `This server runs United Offensive, which is not installed here` | The folder vcod runs from has no `uo/pakuo*.pk3`. Point `--game-dir` at one that has. |
 | `United Offensive is not installed in <dir>` | `--game uo`, or a program name with `uo` in it, on a folder without `uo/pakuo*.pk3`. |
-| `This is a CoD 1.1 server: run vcod without --mod-dir uo` (or 1.5) | UO cannot join it. Start vcod without `--game uo`, `--mod-dir uo` or `uo` in the program's name. |
+| `This is a CoD 1.1 server: run vcod with --game cod1` (or 1.5) | UO cannot join it. Start vcod with that flag, or answer Yes when the menu asks to start Call of Duty. |
 | A third-party pak breaks a map or the menus (CoD1, UO) | `--vanilla` on either binary loads only the patch's stock paks. |
+| `<address> does not answer` | The server is down, the address is wrong, or a firewall blocks the server's UDP port (28960 by default). |
+| `Server is full.` | Try later, or pick another server. The host raises the limit with `--max-clients`. |
+| `Your graphics card ... cannot run vcod` | Update the graphics driver or try another `WGPU_BACKEND`. If neither helps, the card is too old. |
+| A server refuses you and names PunkBuster | vcod has no PunkBuster. Pick a server that does not require it. |
 | A server rejects the CD key | See [usage.md, CD keys](usage.md#cd-keys). LAN servers and vcod-server never ask. |
 | A CoD4 join is refused for missing mod files | The client downloads the server's mod and usermap files unless `cl_allowDownload` is 0. |

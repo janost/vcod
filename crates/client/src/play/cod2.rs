@@ -434,6 +434,11 @@ impl Cod2Session {
         std::mem::take(&mut self.prints)
     }
 
+    /// The server's address; a demo has none.
+    pub fn server(&self) -> Option<std::net::SocketAddr> {
+        self.sock.as_ref()?.peer()
+    }
+
     /// `text` is the payload of an out-of-band packet, NUL included, with no 0xff header. A demo
     /// sends nothing.
     pub fn send_oob(&mut self, text: &[u8]) {
@@ -893,7 +898,7 @@ impl Cod2Session {
             return;
         }
         log::info!("cod2: Need iwds: {}", missing.join(" "));
-        let server = self.sock.as_ref().and_then(UdpTransport::peer);
+        let server = self.server();
         let mut dls = Downloads::new(home.root(), &si, missing)
             .with_www(self.opts.www_download)
             .with_server(server.map(|a| a.ip()));

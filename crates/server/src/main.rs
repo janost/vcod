@@ -3,6 +3,8 @@
 //! clients, runs the stock gametype scripts on the gsc VM and sends
 //! delta-compressed snapshots.
 
+mod config;
+
 use anyhow::{Context, Result, bail};
 use clap::parser::ValueSource;
 use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser};
@@ -15,13 +17,16 @@ use vcod_common::game_dir::{Home, no_such_map};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::pk3::Pk3Fs;
 use vcod_server::engine::bans::BanFile;
+use vcod_server::engine::console::ConsoleGame;
+use vcod_server::engine::rotation::{End, Keywords, Walk, Words, rotate};
 use vcod_server::engine::{Arrival, Engine, GameModule};
 use vcod_server::{Server, ServerConfig};
 
 #[derive(Parser)]
 #[command(about = env!("CARGO_PKG_DESCRIPTION"), version = env!("VCOD_VERSION"))]
 struct Args {
-    /// Map name, e.g. mp_carentan
+    /// Map name, e.g. mp_carentan. Default: the first of `sv_mapRotation`
+    #[arg(default_value = "", hide_default_value = true)]
     map: String,
     /// Game install; defaults to $COD_DIR, else the executable's directory
     #[arg(long, default_value_os_t = vcod_common::game_dir::default_game_dir())]
@@ -74,6 +79,12 @@ struct Args {
     /// what the scripts wrote, as retail runs `+map x +set ...`.
     #[arg(long = "set", value_name = "NAME=VALUE")]
     set: Vec<String>,
+    /// A server config, retail's `+exec server.cfg`, read before the first
+    /// level loads; repeatable. Looked for in the working directory, then in
+    /// the folder of the mod and of the game. `--set` and the other flags
+    /// outrank it.
+    #[arg(long, value_name = "FILE")]
+    config: Vec<std::path::PathBuf>,
     /// File that keeps `banUser`/`banClient` bans: retail's `ban.txt`, a
     /// guid and the banned name a line, the guid an off-LAN client's IPv4
     /// address as an integer (CoD4: the client's GUID). A list in vcod's
@@ -114,6 +125,12 @@ struct Args {
     /// The `--set`s written after the map.
     #[arg(skip)]
     after_map: Vec<(String, String)>,
+    /// What the `--config` files hold, their sets moved to `set`.
+    #[arg(skip)]
+    file: config::Config,
+    /// The walk over `sv_mapRotation` that named the map, without a `<map>`.
+    #[arg(skip)]
+    rotated: Option<Walk>,
 }
 
 impl Args {
@@ -175,22 +192,23 @@ fn main() -> Result<()> {
     // Everything that can fail without the game's data fails here, before
     // a level loads for seconds.
     vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
-    set_max_clients(&mut args)?;
-    set_port(&mut args, from_command_line(&matches, "port"))?;
-    check_args(&args)?;
-    vcod_server::nav::keep_running_maps_memo_only();
-    if game == Game::Cod1 {
-        set_protocol(&args.set)?;
-    }
     // A restricted (demo) install reads `demomain`, which `cod1_server` checks.
     if last_set(&args.set, "fs_restrict").is_none() {
         vcod_common::game_dir::check_install(&args.game_dir, game, &args.mod_dir, chosen)?;
     }
     let home = Home::choose(&args.game_dir, game, &args.mod_dir, args.home.as_deref())?;
     args.home = home.folder().map(Path::to_path_buf);
+    read_config(&mut args, &matches, game)?;
+    set_max_clients(&mut args)?;
+    set_port(&mut args, from_command_line(&matches, "port"))?;
+    check_args(&args)?;
+    vcod_server::nav::keep_running_maps_memo_only();
+    first_map(&mut args, game)?;
     vcod_server::nav::set_disk_cache(nav_cache_dir(&args));
     let mod_folder = resolve_fs_game(&mut args)?;
     if game != Game::Cod1 {
+        // As `map` and `map_rotate` do there (`map_command`).
+        args.map.make_ascii_lowercase();
         for pair in &mut args.set {
             if let Some((name, value)) = pair.split_once('=') {
                 *pair = format!("{}={value}", vcod_server::rcon::login_cvar_name(name));
@@ -208,6 +226,9 @@ fn main() -> Result<()> {
         if args.vanilla { " (vanilla)" } else { "" }
     );
     log::info!("{home}");
+    for file in &args.file.files {
+        log::info!("execing {}", file.display());
+    }
     if let Some(line) = mod_folder {
         log::info!("{line}");
     }
@@ -287,14 +308,15 @@ impl Interrupt {
         let hit = std::sync::Arc::new(AtomicBool::new(false));
         let serving = std::sync::Arc::new(AtomicBool::new(false));
         let (h, s) = (hit.clone(), serving.clone());
-        ctrlc::set_handler(move || {
+        let on_signal = move || {
             if !s.load(Ordering::Relaxed) || h.swap(true, Ordering::Relaxed) {
                 #[cfg(unix)]
                 vcod_server::tty_console::restore();
                 vcod_common::os::exit(130);
             }
-        })
-        .context("installing the Ctrl-C handler")?;
+        };
+        vcod_common::os::keep_ignored_hangup(|| ctrlc::set_handler(on_signal))
+            .context("installing the Ctrl-C handler")?;
         // A load has nothing to save: false lets Windows end it.
         let (h, s) = (hit.clone(), serving.clone());
         vcod_common::os::on_console_close(move || {
@@ -337,16 +359,107 @@ fn given(matches: &ArgMatches) -> impl Fn(&str) -> bool {
 /// queues the command line in order, so the last of each name runs again
 /// once the level is up (map-cycle doc 4.5).
 fn sets_after_map(matches: &ArgMatches, sets: &[String]) -> Vec<(String, String)> {
+    let at: Vec<usize> = matches.indices_of("set").into_iter().flatten().collect();
     let map = matches.index_of("map").unwrap_or(0);
-    let at = matches.indices_of("set").into_iter().flatten();
+    // Behind the config's.
+    let sets = &sets[sets.len() - at.len()..];
     let mut after: Vec<(String, String)> = Vec::new();
-    for (_, pair) in at.zip(sets).filter(|(i, _)| *i > map) {
+    for (_, pair) in at.iter().zip(sets).filter(|(i, _)| **i > map) {
         if let Some((name, value)) = pair.split_once('=') {
             after.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
             after.push((name.to_string(), value.to_string()));
         }
     }
     after
+}
+
+/// The cvars that a flag sets too, by clap id: the flag given, a config's
+/// value does not count.
+const FLAG_CVARS: [(&str, &str); 8] = [
+    ("port", "net_port"),
+    ("hostname", "sv_hostname"),
+    ("max_clients", "sv_maxclients"),
+    ("gametype", "g_gametype"),
+    ("gametype_script", "g_gametype"),
+    ("bots_peaceful", "vc_bot_shoot"),
+    ("game_dir", "fs_basepath"),
+    ("home", "fs_homepath"),
+];
+
+/// Reads the `--config` files, their sets in front of the command line's.
+fn read_config(args: &mut Args, matches: &ArgMatches, game: Game) -> Result<()> {
+    if args.config.is_empty() {
+        return Ok(());
+    }
+    let fs_game = last_set(&args.set, "fs_game").filter(|v| !v.is_empty());
+    let mut folders: Vec<&str> = (fs_game.into_iter())
+        .chain([args.mod_dir.as_str(), "main"])
+        .collect();
+    folders.dedup();
+    let from = config::Source {
+        game,
+        home: &args.files(),
+        folders,
+        cvars: config::engine_cvars(game),
+    };
+    let mut file = config::Config::default();
+    for name in &args.config {
+        file.read(name, &from)?;
+    }
+    let by_flag = |name: &str| {
+        let mut flags = FLAG_CVARS.iter();
+        flags.any(|(id, cvar)| cvar.eq_ignore_ascii_case(name) && from_command_line(matches, id))
+    };
+    let sets = std::mem::take(&mut file.sets).into_iter();
+    let sets = sets.filter(|(name, _)| !by_flag(name));
+    let sets: Vec<String> = sets.map(|(n, v)| format!("{n}={v}")).collect();
+    args.set.splice(0..0, sets);
+    args.file = file;
+    Ok(())
+}
+
+/// Without a `<map>`: the config's `map`, else what `map_rotate` finds first in
+/// `sv_mapRotation`. A `gametype` before it counts over every set, as there.
+fn first_map(args: &mut Args, game: Game) -> Result<()> {
+    let wire = match game {
+        Game::Cod1 => set_protocol(&args.set)?,
+        _ => None,
+    };
+    if !args.map.is_empty() {
+        return Ok(());
+    }
+    if let Some(map) = args.file.map.take() {
+        args.map = map;
+        return Ok(());
+    }
+    let uo = wire.map_or(args.mod_dir.eq_ignore_ascii_case("uo"), Cod1Wire::is_uo);
+    let words = match game {
+        Game::Cod1 => Words::Cod1,
+        _ => Words::Cod2,
+    };
+    let keywords = if uo { Keywords::Uo } else { Keywords::Base };
+    let rotation = last_set(&args.set, "sv_mapRotation").unwrap_or_default();
+    let mut current = last_set(&args.set, "sv_mapRotationCurrent")
+        .unwrap_or_default()
+        .to_string();
+    let walk = rotate(rotation, &mut current, words, keywords);
+    let End::Map(map) = &walk.end else {
+        let file = match args.config.last() {
+            Some(file) => file.display().to_string(),
+            None => "a --config file".into(),
+        };
+        bail!(
+            "no map to start with: name one (vcod-server mp_carentan), or put a line such as \
+             set sv_mapRotation \"map mp_carentan\" into {file}"
+        );
+    };
+    args.map = map.clone();
+    if let Some(g) = &walk.gametype {
+        args.set.push(format!("g_gametype={g}"));
+    }
+    args.set.push(format!("sv_mapRotationCurrent={current}"));
+    args.rotated = Some(walk);
+    Ok(())
 }
 
 /// What the command line sets before the first load, in order: `--set`
@@ -378,7 +491,7 @@ fn set_max_clients(args: &mut Args) -> Result<()> {
             .parse()
             .ok()
             .filter(|n| (1..=64).contains(n))
-            .with_context(|| format!("--set sv_maxclients={v}: {v} is not in 1..=64"))?;
+            .with_context(|| format!("sv_maxclients {v:?} is not in 1..=64"))?;
     }
     Ok(())
 }
@@ -435,9 +548,8 @@ fn check_args(args: &Args) -> Result<()> {
         bail!("--set takes NAME=VALUE, got {pair:?}");
     }
     // No console line could name such a cvar again.
-    let unusable = |n: &str| n.is_empty() || n.contains([' ', '\t', '"', ';', '\\']);
     let mut names = args.set.iter().filter_map(|p| p.split_once('='));
-    if let Some((name, _)) = names.find(|(n, _)| unusable(n)) {
+    if let Some((name, _)) = names.find(|(n, _)| !config::names_a_cvar(n)) {
         bail!("--set {name:?}: a cvar's name is one word without quotes, \\ or ;");
     }
     if args.bots > args.max_clients {
@@ -518,7 +630,7 @@ fn stdin_console(tty: bool) -> vcod_server::stdin_console::StdinConsole {
 
 /// CoD1 (1.1, 1.5, UO): the install's paks, the map and its scripts
 /// loaded, listening.
-fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
+fn cod1_server(mut args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     // `FS_SetRestrictions` (0x80713e8, 1.5b 0x8075af8, UO 0x807625a): 1.1 and 1.5 search
     // `demomain` for `main`, and every pak must be the demo's, so a full install refuses to start.
     let restricted = last_set(&args.set, "fs_restrict")
@@ -607,18 +719,29 @@ fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     for (name, value) in seed_cvars(&args) {
         server.set_cvar(&name, &value);
     }
+    if let Some(walk) = args.rotated.take() {
+        server.game.rotation.uo = walk.uo;
+    }
     // Fatal: a gamestate without the script's configstrings has no team menu
     // and reads as a protocol bug.
     if let Err(e) = server.load_scripts(fs.clone()) {
         log::error!("loading the map and gametype scripts: {e:#}");
         vcod_common::os::exit(1);
     }
+    add_config_flags(&mut server, &args);
     let net = finish(&mut server, &args, "", sock)?;
     Ok((server, net))
 }
 
-/// The end of every game's start, its level up: the sets written after the
-/// map, the reader thread, the start line.
+/// The flags a config's `sets` and kin give, onto cvars that exist.
+fn add_config_flags<G: ConsoleGame>(server: &mut Engine<G>, args: &Args) {
+    for (name, bits) in &args.file.flags {
+        G::add_cvar_flags(server, name, *bits);
+    }
+}
+
+/// The end of every game's start, its level up: the config's other lines and
+/// the sets written after the map queued, the reader thread, the start line.
 fn finish<G: GameModule>(
     server: &mut Engine<G>,
     args: &Args,
@@ -629,6 +752,9 @@ fn finish<G: GameModule>(
     let idle: BTreeSet<String> = sets.filter_map(|(n, _)| server.idle_set(n)).collect();
     for line in idle {
         log::warn!("{line}");
+    }
+    for line in &args.file.lines {
+        server.push_console(line);
     }
     server.set_again(&args.after_map);
     let net = listen(sock)?;
@@ -709,6 +835,7 @@ fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Se
     for (name, value) in seed_cvars(&args) {
         server.set_cvar(&name, &value);
     }
+    add_config_flags(&mut server, &args);
     server.load(Some(fs)).context("loading the level")?;
     if args.bots > 0 {
         server.add_bots(args.bots);
@@ -728,7 +855,7 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
         .with_context(|| format!("{} has no zone/ directory", args.game_dir.display()))?;
     if install.zone_file("english", &args.map).is_none() {
         let maps = install.mp_maps("english")?;
-        bail!(no_such_map(&args.map, maps, None));
+        return Err(missing_map(&args, maps, None));
     }
     let gametype = args.gametype.clone().unwrap_or_else(|| "war".into());
     let mut server = vcod_server::cod4::Cod4Server::new(
@@ -743,6 +870,7 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     for (name, value) in seed_cvars(&args) {
         server.set_cvar(&name, &value);
     }
+    add_config_flags(&mut server, &args);
     server.core.bans = open_bans(&args, "main");
     if let Some(dir) = &args.script_dir {
         server.set_script_overrides(dir.clone());
@@ -761,13 +889,24 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     Ok((server, net))
 }
 
+/// The error for a map the install does not have, and where its name is from.
+fn missing_map(args: &Args, maps: Vec<String>, hint: Option<&str>) -> anyhow::Error {
+    let what = no_such_map(&args.map, maps, hint);
+    match args.rotated {
+        Some(_) => anyhow::anyhow!(
+            "{what}. sv_mapRotation starts with it: correct that, or name a map to start with"
+        ),
+        None => anyhow::anyhow!(what),
+    }
+}
+
 /// Refuses a map the paks or iwds do not hold.
 fn check_map(args: &Args, fs: &Pk3Fs) -> Result<()> {
     if fs.resolve_map(&args.map).is_none() {
         let hint = vcod_common::game_dir::uo_map_hint(&args.game_dir, &args.mod_dir);
         let mut maps = fs.find_maps();
         maps.retain(|m| fs.resolve_mp_map(m).is_some());
-        bail!(no_such_map(&args.map, maps, hint));
+        return Err(missing_map(args, maps, hint));
     }
     Ok(())
 }
@@ -864,8 +1003,9 @@ fn bind_ip(net_ip: Option<&str>) -> Result<std::net::Ipv4Addr> {
     if let Ok(ip) = v.parse() {
         return Ok(ip);
     }
-    (v, 0)
-        .to_socket_addrs()
+    #[expect(clippy::disallowed_methods, reason = "before the first tick")]
+    let found = (v, 0).to_socket_addrs();
+    found
         .ok()
         .and_then(|mut a| {
             a.find_map(|a| match a {
@@ -1224,9 +1364,7 @@ fn set_protocol(sets: &[String]) -> Result<Option<&'static Cod1Wire>> {
         .ok()
         .and_then(|v| Cod1Wire::by_version(Game::Cod1, v))
         .map(Some)
-        .with_context(|| {
-            format!("--set protocol={v}: vcod speaks 1 (1.1), 6 (1.5) and 22 (UO 1.51)")
-        })
+        .with_context(|| format!("protocol {v:?}: vcod speaks 1 (1.1), 6 (1.5) and 22 (UO 1.51)"))
 }
 
 /// A stretch of the loop, `--trace`'s second or [`Lag`]'s window: the ticks and
@@ -1528,6 +1666,7 @@ mod tests {
         let argv = "--bots-peaceful --set vc_bot_shoot=1 --set a=1 mp_x --set b=1 --set B=2 --set rconPassword=p";
         let (m, mut args) = parse(&argv.split(' ').collect::<Vec<_>>());
         args.after_map = sets_after_map(&m, &args.set);
+        args.file.lines = ["set b file".into(), "set c file".into()].into();
         fn check<G: GameModule>(
             server: &mut Engine<G>,
             args: &Args,
@@ -1544,6 +1683,7 @@ mod tests {
             server.exec_console(Instant::now());
             let read = |n| G::cvars(server).unwrap().get(n).to_string();
             assert_eq!([read("a"), read("b")], ["load", "2"]);
+            assert_eq!(read("c"), "file", "a config's line for the console");
             assert_eq!(read("vc_bot_shoot"), "1", "over --bots-peaceful");
         }
         let cfg2 = cod2::Cod2Config {
@@ -1563,6 +1703,59 @@ mod tests {
         };
         let mut four = cod4::Cod4Server::new(cfg4, 1);
         check(&mut four, &args, |s, n, v| s.set_cvar(n, v));
+    }
+
+    /// Under each flag and `--set`; the map off its rotation, as `map_rotate`
+    /// takes it.
+    #[test]
+    fn a_config_counts_before_the_level_and_under_the_command_line() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("main");
+        std::fs::create_dir(&folder).unwrap();
+        let cfg = "set sv_maxclients 20\nset net_port 28970\nset g_gametype sd\n\
+                   set sv_hostname file\nset vc_a file\nset sv_mapRotation \"ROT\"\n";
+        let start = |rotation: &str, argv: &str| {
+            let text = cfg.replace("ROT", rotation);
+            std::fs::write(folder.join("vc_test.cfg"), text)?;
+            let game_dir = root.path().to_str().unwrap();
+            let mut all = vec!["--game-dir", game_dir, "--config", "vc_test.cfg"];
+            all.extend(argv.split_whitespace());
+            let (m, mut a) = parse(&all);
+            read_config(&mut a, &m, Game::Cod1)?;
+            set_max_clients(&mut a)?;
+            set_port(&mut a, from_command_line(&m, "port"))?;
+            first_map(&mut a, Game::Cod1)?;
+            a.after_map = sets_after_map(&m, &a.set);
+            Ok::<_, anyhow::Error>(a)
+        };
+        let set = |a: &Args, name| last_set(&a.set, name).map(str::to_string);
+        let two = "map mp_a gametype tdm map mp_b";
+
+        let a = start(two, "--set vc_b=1").unwrap();
+        assert_eq!((&*a.map, a.max_clients, a.port), ("mp_a", 20, 28970));
+        assert_eq!(set(&a, "g_gametype").as_deref(), Some("sd"));
+        assert_eq!(set(&a, "sv_hostname").as_deref(), Some("file"));
+        let left = set(&a, "sv_mapRotationCurrent");
+        assert_eq!(left.as_deref(), Some(" gametype tdm map mp_b"));
+        assert!(a.after_map.is_empty(), "no map to be after");
+
+        let flags = "--port 5 --max-clients 4 --hostname x --gametype dm --set vc_a=cli";
+        let a = start(two, flags).unwrap();
+        assert_eq!((a.max_clients, a.port), (4, 5));
+        assert_eq!(set(&a, "g_gametype"), None, "--gametype");
+        assert_eq!(set(&a, "sv_hostname"), None, "--hostname");
+        assert_eq!(set(&a, "vc_a").as_deref(), Some("cli"));
+
+        let a = start(two, "--set vc_b=1 mp_c --set vc_a=2").unwrap();
+        assert_eq!((&*a.map, set(&a, "sv_mapRotationCurrent")), ("mp_c", None));
+        assert_eq!(a.after_map, [("vc_a".to_string(), "2".to_string())]);
+
+        let a = start("gametype tdm map mp_a", "--gametype dm").unwrap();
+        assert_eq!(set(&a, "g_gametype").as_deref(), Some("tdm"));
+        let a = start("exec x map mp_a", "--mod-dir uo").unwrap();
+        assert_eq!(a.rotated.unwrap().uo.len(), 1, "UO's words");
+        let e = start("gametype tdm", "").err().unwrap().to_string();
+        assert!(e.starts_with("no map") && e.contains("vc_test.cfg"), "{e}");
     }
 
     /// Unset, empty and `localhost` are every interface.
@@ -1745,5 +1938,49 @@ mod tests {
         assert!(sent[0].1.windows(12).any(|w| w == b"infoResponse"));
         assert!(server.take_outgoing().is_empty());
         assert!(free_at >= now);
+    }
+
+    /// Runs itself as the server: `ctrlc` takes one handler a process.
+    #[cfg(unix)]
+    #[expect(unsafe_code)]
+    #[test]
+    fn a_hangup_quits_unless_the_start_ignored_it() {
+        use std::os::unix::process::CommandExt;
+        use std::sync::atomic::Ordering;
+        let told = |arg: &str| std::env::args().any(|a| a == arg);
+        let quits = told("quits");
+        if quits || told("stays") {
+            let interrupt = Interrupt::install().unwrap();
+            interrupt.serving.store(true, Ordering::Relaxed);
+            // SAFETY: signals this process.
+            unsafe { libc::raise(libc::SIGHUP) };
+            let wait = Duration::from_millis(if quits { 10_000 } else { 200 });
+            let until = Instant::now() + wait;
+            while !interrupt.hit.load(Ordering::Relaxed) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(interrupt.hit.load(Ordering::Relaxed), quits);
+            return;
+        }
+        let test = "tests::a_hangup_quits_unless_the_start_ignored_it";
+        for (name, at_start, word) in [
+            ("nohup", libc::SIG_IGN, "stays"),
+            ("a terminal", libc::SIG_DFL, "quits"),
+        ] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args([test, "--exact", "--nocapture", "--", word]);
+            // SAFETY: `signal` may run between fork and exec.
+            unsafe {
+                child.pre_exec(move || {
+                    libc::signal(libc::SIGHUP, at_start);
+                    Ok(())
+                });
+            }
+            let out = child.output().unwrap();
+            let text = vcod_common::text::latin1(&out.stderr);
+            assert!(out.status.success(), "{name}: {}, {text}", out.status);
+            let ran = vcod_common::text::latin1(&out.stdout);
+            assert!(ran.contains("1 passed"), "{name}: {ran}");
+        }
     }
 }

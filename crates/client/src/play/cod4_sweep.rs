@@ -184,12 +184,12 @@ impl Pilot for crate::cod4_client::Cod4Client {
     }
 
     fn open_menu(&mut self) -> bool {
-        self.menu_key(winit::keyboard::KeyCode::Escape);
+        self.menu_key(winit::keyboard::KeyCode::Escape, None);
         self.session.menus.open().is_some()
     }
 
     fn close_menu(&mut self) {
-        self.menu_key(winit::keyboard::KeyCode::Escape);
+        self.menu_key(winit::keyboard::KeyCode::Escape, None);
     }
 }
 

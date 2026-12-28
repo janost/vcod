@@ -17,6 +17,7 @@ use vcod_common::ui_menu::{ITEM_TYPE_DECIMALFIELD, ITEM_TYPE_DVARENUM};
 
 use winit::keyboard::KeyCode;
 
+use super::edit_field::{EditKey, EditRule, Field, Takes, Typed};
 use super::item_rules::{
     SLIDER_H, SLIDER_W, THUMB_H, THUMB_W, enum_index, slider_value, step, thumb_x,
 };
@@ -162,184 +163,6 @@ impl State {
     pub(super) fn new_input(&mut self) {
         self.pending.clear();
     }
-}
-
-/// An edit field's cursor and the first character it paints.
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub(super) struct EditPos {
-    pub(super) cursor: usize,
-    pub(super) offset: usize,
-}
-
-/// `Item_TextField_HandleKey`'s 1024-byte buffer (0x40012690), NUL-padded,
-/// `len` held to `maxChars`. The edits move characters as its `memmove`s do, so
-/// a cursor past the text leaves a gap that ends it.
-struct Field {
-    buf: Vec<char>,
-    len: usize,
-    max: usize,
-    paint: usize,
-    changed: bool,
-}
-
-/// `MAX_EDITFIELD` less one: an insert stops at 255 characters (0x400127ca).
-const EDIT_MAX: usize = 255;
-
-impl Field {
-    fn read(value: &str, item: &UiItem) -> Field {
-        let mut buf: Vec<char> = value.chars().take(1023).collect();
-        let len = match item.max_chars {
-            0 => buf.len(),
-            max => buf.len().min(max),
-        };
-        buf.resize(1024, '\0');
-        Field {
-            buf,
-            len,
-            max: item.max_chars,
-            paint: item.max_paint_chars,
-            changed: false,
-        }
-    }
-
-    /// CoD2's read (CoD2MP_s.exe 0x53d5c5..0x53d61a), which also ends the
-    /// buffer at a `len` held to `maxChars`.
-    fn read_cod2(value: &str, item: &UiItem) -> Field {
-        let mut f = Field::read(value, item);
-        f.buf[f.len] = '\0';
-        f
-    }
-
-    /// CoD2's cursor step (0x546da0): `n` characters on from `from`, or
-    /// `-n` back, a `^N` code (N a digit) passing whole and counting none.
-    /// Forward stops at the NUL and passes the codes after the last step.
-    fn cod2_step(&self, from: usize, n: i32) -> usize {
-        let at = |i: usize| self.buf.get(i).copied().unwrap_or('\0');
-        let mut pos = from;
-        let mut n = n;
-        if n <= 0 {
-            while pos != 0 && n != 0 {
-                if pos >= 2 && at(pos - 2) == '^' && at(pos - 1).is_ascii_digit() {
-                    pos -= 2;
-                } else {
-                    pos -= 1;
-                    n += 1;
-                }
-            }
-            return pos;
-        }
-        loop {
-            while at(pos) == '^' && at(pos + 1).is_ascii_digit() {
-                pos += 2;
-            }
-            if at(pos) == '\0' || n == 0 {
-                return pos;
-            }
-            pos += 1;
-            n -= 1;
-        }
-    }
-
-    /// CoD2's paint-offset fixup (0x53d550): the offset comes down to the
-    /// cursor, or up to `maxPaintChars` characters back from it.
-    fn cod2_fixup(&self, pos: &mut EditPos) {
-        if pos.offset > pos.cursor {
-            pos.offset = pos.cursor;
-        } else if self.paint != 0 {
-            let lo = self.cod2_step(pos.cursor, -(self.paint as i32));
-            pos.offset = pos.offset.max(lo);
-        }
-    }
-
-    /// The text up to the first NUL.
-    fn text(&self) -> String {
-        self.buf.iter().take_while(|&&c| c != '\0').collect()
-    }
-
-    /// Char 8 (0x4001271a): the character left of the cursor goes; the
-    /// cvar is set either way.
-    fn backspace(&mut self, pos: &mut EditPos) {
-        if pos.cursor > 0 {
-            let at = pos.cursor.min(self.len + 1);
-            self.buf.copy_within(at..self.len + 1, at - 1);
-            pos.cursor -= 1;
-            if pos.cursor < pos.offset {
-                pos.offset -= 1;
-            }
-        }
-        self.changed = true;
-    }
-
-    /// Del (0x40012ac6): the character under the cursor goes.
-    fn delete(&mut self, pos: EditPos) {
-        if pos.cursor < self.len {
-            self.buf
-                .copy_within(pos.cursor + 1..self.len + 1, pos.cursor);
-            self.changed = true;
-        }
-    }
-
-    /// Left (0x40012a70).
-    fn left(&self, pos: &mut EditPos) {
-        pos.cursor = pos.cursor.saturating_sub(1);
-        if pos.cursor < pos.offset {
-            pos.offset -= 1;
-        }
-    }
-
-    /// Right (0x40012a92): past `maxPaintChars` the paint offset follows.
-    fn right(&self, pos: &mut EditPos) {
-        if pos.cursor < self.len {
-            if self.paint != 0 && pos.cursor >= self.paint {
-                pos.offset += 1;
-            }
-            pos.cursor += 1;
-        }
-    }
-
-    /// End (0x40012a47): with no `maxPaintChars` the offset goes to the
-    /// end too, so the field paints nothing until Home or a click.
-    fn end(&self, pos: &mut EditPos) {
-        pos.cursor = self.len;
-        if self.len > self.paint {
-            pos.offset = self.len - self.paint;
-        }
-    }
-
-    /// A typed character at the cursor (0x400127b6..0x40012845).
-    fn type_char(&mut self, c: char, pos: &mut EditPos, overstrike: bool) -> Typed {
-        if !overstrike {
-            if self.len >= EDIT_MAX || (self.max != 0 && self.len >= self.max) {
-                return Typed::Full;
-            }
-            let at = pos.cursor.min(self.len + 1);
-            self.buf.copy_within(at..self.len + 1, at + 1);
-        } else if self.max != 0 && pos.cursor >= self.max {
-            return Typed::AtMax;
-        }
-        let Some(slot) = self.buf.get_mut(pos.cursor) else {
-            return Typed::Full;
-        };
-        *slot = c;
-        self.changed = true;
-        if pos.cursor < self.len + 1 {
-            pos.cursor += 1;
-            if self.paint != 0 && pos.cursor > self.paint {
-                pos.offset += 1;
-            }
-        }
-        Typed::Written
-    }
-}
-
-/// What [`Field::type_char`] did with a character.
-#[derive(PartialEq)]
-enum Typed {
-    Written,
-    /// Outside overstrike the field holds `maxChars` (or 255) already.
-    Full,
-    /// In overstrike the cursor stands at `maxChars`.
-    AtMax,
 }
 
 impl Ui {
@@ -560,17 +383,13 @@ impl Ui {
         self.options.editing.is_some()
     }
 
-    /// The cursor `Item_TextField_Paint` (0x4001473c) draws: its index in the
-    /// painted text and `_` in overstrike, `|` else. The renderer shows it
+    /// The edit cursor of an item being edited ([`EditPos::drawn`]). The renderer shows it
     /// every other 256 ms (CoDMP.exe 0x4d8110).
     pub(super) fn edit_cursor(&self, m: usize, i: usize) -> Option<(usize, char)> {
         if !self.editing() || self.focus.get(&m) != Some(&i) {
             return None;
         }
-        let pos = self.state[m][i].edit;
-        let at = pos.cursor.checked_sub(pos.offset)?;
-        let glyph = if self.options.overstrike { '_' } else { '|' };
-        Some((at, glyph))
+        self.state[m][i].edit.drawn(self.options.overstrike)
     }
 
     /// Starts an edit of `menu`'s item `i` as `Item_HandleKey` does
@@ -586,268 +405,99 @@ impl Ui {
         self.options.overstrike = true;
     }
 
-    /// `Item_TextField_HandleKey` (0x40012690, docs/research/cod11-front-end.md
-    /// 20.5). The cvar follows every change; Tab and the arrows up and down
-    /// take the edit along to an edit field.
+    /// `Item_TextField_HandleKey` ([`EditRule`]). The cvar follows every change; Tab and the
+    /// arrows up and down take the edit along to an edit field.
     pub fn edit_key(&mut self, code: KeyCode, text: Option<&str>, shell: &Shell) -> Vec<UiEffect> {
         self.options.new_input();
-        if self.cod2.is_some() {
-            return self.edit_key_cod2(code, text, shell);
-        }
         let mut out = Vec::new();
         let Some((m, i)) = self.options.editing else {
             return out;
         };
         let item = &self.menus[m].items[i];
-        let accept = item.accept.clone();
         let Some(cvar) = item.cvar.clone() else {
             self.options.editing = None;
             return out;
         };
-        let mut field = Field::read(&self.cvar_in(m, &cvar, shell).unwrap_or_default(), item);
-        let mut pos = self.state[m][i].edit;
-        // The keypad's keys only with Num Lock off, when they type nothing.
-        let pad = text.is_none_or(str::is_empty);
-        match code {
-            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Escape => {
+        match EditKey::of(code, text) {
+            // `accept` runs on Enter (1.1 0x40012914, CoD2MP_s.exe 0x53da09).
+            Some(EditKey::Accept) => {
+                let accept = item.accept.clone();
                 self.options.editing = None;
-                // `accept` runs on Enter (1.1 0x40012914, CoD2 Mac 0x16ee5e).
-                if code != KeyCode::Escape && !accept.is_empty() {
+                if !accept.is_empty() {
                     self.run(m, &accept, Trigger::Player, shell, &mut out);
                 }
-                return out;
             }
-            KeyCode::Tab | KeyCode::ArrowDown | KeyCode::ArrowUp => {
-                self.edit_step(code != KeyCode::ArrowUp, shell, &mut out);
-                return out;
+            Some(EditKey::Cancel) => self.options.editing = None,
+            Some(EditKey::Next) => self.edit_step(true, shell, &mut out),
+            Some(EditKey::Prev) => self.edit_step(false, shell, &mut out),
+            Some(EditKey::Edit(edit)) => {
+                let value = self.cvar_in(m, &cvar, shell).unwrap_or_default();
+                let field = self.field(item);
+                let pos = &mut self.state[m][i].edit;
+                if let Some(v) = field.edit(&value, pos, &mut self.options.overstrike, edit) {
+                    self.set_cvar_in(m, &cvar, &v, &mut out);
+                }
             }
-            KeyCode::Numpad2 | KeyCode::Numpad8 if pad => {
-                self.edit_step(code == KeyCode::Numpad2, shell, &mut out);
-                return out;
-            }
-            KeyCode::Backspace => field.backspace(&mut pos),
-            KeyCode::Delete => field.delete(pos),
-            KeyCode::NumpadDecimal if pad => field.delete(pos),
-            KeyCode::ArrowLeft => field.left(&mut pos),
-            KeyCode::Numpad4 if pad => field.left(&mut pos),
-            KeyCode::ArrowRight => field.right(&mut pos),
-            KeyCode::Numpad6 if pad => field.right(&mut pos),
-            KeyCode::Home => pos = EditPos::default(),
-            KeyCode::Numpad7 if pad => pos = EditPos::default(),
-            KeyCode::End => field.end(&mut pos),
-            KeyCode::Numpad1 if pad => field.end(&mut pos),
-            KeyCode::Insert => self.options.overstrike = !self.options.overstrike,
-            KeyCode::Numpad0 if pad => self.options.overstrike = !self.options.overstrike,
-            _ => {
+            None => {
                 for c in text.unwrap_or("").chars() {
                     if !self.edit_char(c, shell, &mut out) {
                         break;
                     }
                 }
-                return out;
             }
-        }
-        self.state[m][i].edit = pos;
-        if field.changed {
-            self.set_cvar_in(m, &cvar, &field.text(), &mut out);
         }
         out
     }
 
-    /// CoD2's `Item_TextField_HandleKey` (CoD2MP_s.exe 0x53d590, cod2-fonts-menus.md
-    /// 4.2.1): the cursor steps over a `^N` code whole and the paint offset keeps to its
-    /// window (0x53d550). The cvar follows every change.
-    fn edit_key_cod2(&mut self, code: KeyCode, text: Option<&str>, shell: &Shell) -> Vec<UiEffect> {
-        let mut out = Vec::new();
-        let Some((m, i)) = self.options.editing else {
-            return out;
-        };
-        let item = &self.menus[m].items[i];
-        let accept = item.accept.clone();
-        let Some(cvar) = item.cvar.clone() else {
-            self.options.editing = None;
-            return out;
-        };
-        let mut field = Field::read_cod2(&self.cvar_in(m, &cvar, shell).unwrap_or_default(), item);
-        let mut pos = self.state[m][i].edit;
-        let pad = text.is_none_or(str::is_empty);
-        match code {
-            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Escape => {
-                self.options.editing = None;
-                // `accept` runs on Enter (0x53da09..0x53da16).
-                if code != KeyCode::Escape && !accept.is_empty() {
-                    self.run(m, &accept, Trigger::Player, shell, &mut out);
-                }
-                return out;
-            }
-            KeyCode::Tab | KeyCode::ArrowDown | KeyCode::ArrowUp => {
-                self.edit_step(code != KeyCode::ArrowUp, shell, &mut out);
-                return out;
-            }
-            KeyCode::Numpad2 | KeyCode::Numpad8 if pad => {
-                self.edit_step(code == KeyCode::Numpad2, shell, &mut out);
-                return out;
-            }
-            // Char 8 (0x53d63c..0x53d6e4): the cvar is set either way.
-            KeyCode::Backspace => {
-                if pos.cursor > 0 {
-                    let at = pos.cursor.min(field.len + 1);
-                    field.buf.copy_within(at..field.len + 1, at - 1);
-                }
-                // The cvar read back before the cursor steps (0x53d659..0x53d694).
-                field = Field::read_cod2(&field.text(), &self.menus[m].items[i]);
-                field.changed = true;
-                pos.cursor = field.cod2_step(pos.cursor, -1);
-                field.cod2_fixup(&mut pos);
-            }
-            KeyCode::Delete => field.delete(pos),
-            KeyCode::NumpadDecimal if pad => field.delete(pos),
-            KeyCode::ArrowLeft | KeyCode::ArrowRight | KeyCode::Numpad4 | KeyCode::Numpad6
-                if pad || matches!(code, KeyCode::ArrowLeft | KeyCode::ArrowRight) =>
-            {
-                let right = matches!(code, KeyCode::ArrowRight | KeyCode::Numpad6);
-                pos.cursor = field.cod2_step(pos.cursor, if right { 1 } else { -1 });
-                field.cod2_fixup(&mut pos);
-            }
-            KeyCode::Home => pos = EditPos::default(),
-            KeyCode::Numpad7 if pad => pos = EditPos::default(),
-            KeyCode::End | KeyCode::Numpad1 if pad || code == KeyCode::End => {
-                pos.cursor = field.len;
-                field.cod2_fixup(&mut pos);
-            }
-            KeyCode::Insert => self.options.overstrike = !self.options.overstrike,
-            KeyCode::Numpad0 if pad => self.options.overstrike = !self.options.overstrike,
-            _ => {
-                for c in text.unwrap_or("").chars() {
-                    if !self.edit_char_cod2(c, shell, &mut out) {
-                        break;
-                    }
-                }
-                return out;
-            }
+    fn field(&self, item: &UiItem) -> Field {
+        Field {
+            rule: match self.cod2 {
+                Some(_) => EditRule::Cod2,
+                None => EditRule::Cod1,
+            },
+            takes: match item.kind {
+                _ if item.file_name_only => Takes::FileName,
+                ITEM_TYPE_NUMERICFIELD => Takes::Digits,
+                ITEM_TYPE_DECIMALFIELD => Takes::Decimal,
+                super::ITEM_TYPE_UPREDITFIELD => Takes::Upper,
+                _ => Takes::Text,
+            },
+            max_chars: item.max_chars,
+            max_paint: item.max_paint_chars,
+            goto_next: item.max_chars_goto_next,
         }
-        self.state[m][i].edit = pos;
-        if field.changed {
-            self.set_cvar_in(m, &cvar, &field.text(), &mut out);
-        }
-        out
     }
 
-    /// One typed character for CoD2's edit field (0x53d6e9..0x53d87a).
-    /// False once the edit has ended.
-    fn edit_char_cod2(&mut self, c: char, shell: &Shell, out: &mut Vec<UiEffect>) -> bool {
-        let Some((m, i)) = self.options.editing else {
-            return false;
-        };
-        let item = &self.menus[m].items[i];
-        // Type 16 takes `I_isforfilename`'s characters (0x44a610). A quote
-        // would end the `set` line's quoted value early.
-        if (item.file_name_only && !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-            || c.is_control()
-            || c == '"'
-        {
-            return true;
-        }
-        let c = match item.kind {
-            // Type 9's other character ends the edit (0x53d71a..0x53d728).
-            ITEM_TYPE_NUMERICFIELD if !c.is_ascii_digit() => {
-                self.options.editing = None;
-                return false;
-            }
-            // Type 17 takes the language's decimal point too, stored as `.`
-            // (0x53d72e..0x53d761); vcod's is always `.`.
-            ITEM_TYPE_DECIMALFIELD if !c.is_ascii_digit() && c != '.' => {
-                self.options.editing = None;
-                return false;
-            }
-            // Type 18 through the CRT's `toupper` (0x53d764..0x53d775).
-            super::ITEM_TYPE_UPREDITFIELD => c.to_ascii_uppercase(),
-            _ => c,
-        };
-        let goto_next = item.max_chars_goto_next;
-        let Some(cvar) = item.cvar.clone() else {
-            return true;
-        };
-        let mut field = Field::read_cod2(&self.cvar_in(m, &cvar, shell).unwrap_or_default(), item);
-        let mut pos = self.state[m][i].edit;
-        if self.options.overstrike {
-            // A cursor at `maxChars` drops it, stepping on with
-            // `maxCharsGotoNext` (0x53d87f..0x53d8c6).
-            if field.max != 0 && pos.cursor >= field.max {
-                if goto_next {
-                    self.edit_step(true, shell, out);
-                }
-                return true;
-            }
-        } else {
-            if field.len >= EDIT_MAX || (field.max != 0 && field.len >= field.max) {
-                return true;
-            }
-            let at = pos.cursor.min(field.len + 1);
-            field.buf.copy_within(at..field.len + 1, at + 1);
-        }
-        let Some(slot) = field.buf.get_mut(pos.cursor) else {
-            return true;
-        };
-        *slot = c;
-        let text = field.text();
-        self.set_cvar_in(m, &cvar, &text, out);
-        // The cvar read back, the cursor one step on (0x53d7c0..0x53d81a).
-        let field = Field::read_cod2(&text, &self.menus[m].items[i]);
-        pos.cursor = field.cod2_step(pos.cursor, 1);
-        field.cod2_fixup(&mut pos);
-        self.state[m][i].edit = pos;
-        // At `maxChars` with `maxCharsGotoNext` the next item's cursor goes
-        // to 0 and the edit follows it to an edit field (0x53d81f..0x53d874).
-        if field.max != 0 && pos.cursor >= field.max && goto_next {
-            self.edit_step(true, shell, out);
-            if let Some(&next) = self.focus.get(&m) {
-                self.state[m][next].edit.cursor = 0;
-            }
-        }
-        true
-    }
-
-    /// One typed character for the edit field (the `K_CHAR_FLAG` arm of
-    /// 0x40012690). False once the edit has ended.
+    /// One typed character for the edit field. False once the edit has ended.
     fn edit_char(&mut self, c: char, shell: &Shell, out: &mut Vec<UiEffect>) -> bool {
         let Some((m, i)) = self.options.editing else {
             return false;
         };
         let item = &self.menus[m].items[i];
-        // A quote would end the `set` line's quoted value early.
-        if c.is_control() || c == '"' {
-            return true;
-        }
-        // A file-name field (CoD2) takes `I_isforfilename`'s characters.
-        if item.file_name_only && !(c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-            return true;
-        }
-        // A numeric field's other character ends the edit (0x40012798).
-        if item.kind == ITEM_TYPE_NUMERICFIELD && !c.is_ascii_digit() {
-            self.options.editing = None;
-            return false;
-        }
-        let c = match item.kind {
-            super::ITEM_TYPE_UPREDITFIELD => c.to_ascii_uppercase(),
-            _ => c,
-        };
-        let goto_next = item.max_chars_goto_next;
         let Some(cvar) = item.cvar.clone() else {
             return true;
         };
-        let mut field = Field::read(&self.cvar_in(m, &cvar, shell).unwrap_or_default(), item);
-        let mut pos = self.state[m][i].edit;
-        let typed = field.type_char(c, &mut pos, self.options.overstrike);
-        self.state[m][i].edit = pos;
-        if typed == Typed::Written {
-            self.set_cvar_in(m, &cvar, &field.text(), out);
+        let field = self.field(item);
+        let value = self.cvar_in(m, &cvar, shell).unwrap_or_default();
+        let pos = &mut self.state[m][i].edit;
+        let Typed::Stays { text, next } = field.type_char(&value, pos, self.options.overstrike, c)
+        else {
+            self.options.editing = None;
+            return false;
+        };
+        let written = text.is_some();
+        if let Some(text) = text {
+            self.set_cvar_in(m, &cvar, &text, out);
         }
-        // `maxCharsGotoNext`: a cursor at `maxChars` steps on as Tab does
-        // (0x40012848, 0x40012958).
-        let at_max = field.max > 0 && pos.cursor >= field.max;
-        if goto_next && (typed == Typed::AtMax || (typed == Typed::Written && at_max)) {
+        if next {
             self.edit_step(true, shell, out);
+            // CoD2's next item starts at its front (0x53d81f..0x53d874).
+            if written
+                && field.rule == EditRule::Cod2
+                && let Some(&to) = self.focus.get(&m)
+            {
+                self.state[m][to].edit.cursor = 0;
+            }
         }
         true
     }
@@ -929,16 +579,9 @@ impl Ui {
         })
     }
 
-    /// From the paint offset, at most `maxPaintChars`. CoD2's renderer counts
-    /// glyphs only, so colour codes take none of them (`gfx_d3d_mp_x86_s.dll`
-    /// 0x10032a30, 0x10032c86).
     fn painted_field(&self, v: &str, m: usize, i: usize) -> String {
-        let from: String = v.chars().skip(self.state[m][i].edit.offset).collect();
-        match self.menus[m].items[i].max_paint_chars {
-            0 => from,
-            n if self.cod2.is_some() => super::paint::truncate_visible(&from, n),
-            n => from.chars().take(n).collect(),
-        }
+        let field = self.field(&self.menus[m].items[i]);
+        field.painted(v, self.state[m][i].edit)
     }
 
     /// The x the last frame drew a slider's bar at; the label's width it

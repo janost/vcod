@@ -2709,6 +2709,9 @@ Sources: `ui_mp_x86.dll` 1.1. Function names are RTCW's, matched by shape.
     `0x9b`, keypad `0xb7`, `0xbd`) by one, Page Up and Page Down (`0xa4`,
     `0xa3`, keypad `0xb8`, `0xbe`) by a page, Home and End (`0xa5`,
     `0xa6`, keypad `0xb6`, `0xbc`) to the ends.
+  - On a `notselectable` list (list box data `+0xe4`), as the server info's,
+    the same keys move the first row: by one, by a page, to 0 and to
+    `MaxScroll`.
 - `Menu_HandleKey` (`0x400136b0`) sends the wheel (`0xcd`, `0xce`), with
   the down and up arrows and Tab, to the next and previous focus item
   (`0x40013240`, `0x40013160`) when the focused item's handler did not take
@@ -2845,20 +2848,21 @@ Sources: `ui_mp_x86.dll` 1.1. Function names are RTCW's, matched by shape.
 
 ### 19.5 vcod
 
-- The server list (`FEEDER_SERVERS`), map list (`FEEDER_ALLMAPS`) and Mods
-  list (`FEEDER_MODS`) draw the bar and scroll on its arrows, its page
-  areas and a thumb drag (`crates/client/src/frontend/listbox.rs`). A held
+- Every fed list (`List` in `crates/client/src/frontend/feeder.rs`: maps,
+  servers, mods, players, CoD2's mute list and profiles, the server info)
+  draws the bar and scrolls on its arrows, its page areas and a thumb drag
+  (`crates/client/src/frontend/listbox.rs`). A held
   arrow repeats on `Scroll_ListBox_AutoFunc`'s clock, checked once a frame,
   until either button comes up. The thumb maps the cursor as `0x40012b90`
   does, on each mouse move. Any non-repeat key event ends the hold or the
   drag (a slider's too), and a press during one starts no new one.
-- With the cursor over the map, Mods or server list, the arrows, Home, End
-  and the page keys (keypad too) move its selection; elsewhere up and down
-  step the focus. On the server list an arrow with nothing selected picks
+- With the cursor over a list, the arrows, Home, End and the page keys
+  (keypad too) move its selection, on the server info its first row;
+  elsewhere up and down step the focus. On the server list an arrow with nothing selected picks
   the first row, and Enter joins the selected server anywhere in the
   browser (both vcod's own; section 20).
-- The wheel scrolls a list, unlike retail, on purpose: a row over the map
-  or Mods list, half a page in a menu with the server list
+- The wheel scrolls a list, unlike retail, on purpose: a row over any list
+  but the server list, half a page in a menu with that one
   (`Ui::wheel_scroll`). Anywhere else a notch steps the menu's cursor item
   as `Menu_SetNextCursorItem` and `_Prev` do and runs the scripts above:
   the hovered item's `mouseExit`, the target's `mouseEnter` and

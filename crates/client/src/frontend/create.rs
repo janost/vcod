@@ -4,23 +4,24 @@
 //! child and joins it once it answers.
 
 use std::fs::File;
+use std::io::Write;
 use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use vcod_common::fguard;
+use vcod_common::game::Game;
 use vcod_common::game_dir::Home;
 
 use anyhow::{Context, Result};
 use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::ui_menu::{FEEDER_ALLMAPS, UiItem, UiMenu, script_commands};
+use vcod_common::ui_menu::{UiItem, UiMenu, script_commands};
 
-use super::paint::{Painter, truncate_visible};
-use super::{Ui, UiEffect, listbox};
+use super::feeder::List;
+use super::{Ui, UiEffect};
+use crate::console::rcon::OwnRcon;
 use crate::console::shell::bare;
-use crate::hud::HudQuad;
-use winit::keyboard::KeyCode;
 
 /// One `mp/*.arena` entry (`UI_LoadArenas`, ui_mp_x86.dll 0x40007400).
 #[derive(Debug, Clone, PartialEq)]
@@ -330,7 +331,7 @@ impl Ui {
         self.set_cvar("ui_netGametype", &i.to_string(), out);
         self.set_cvar("ui_netGametypeName", &name, out);
         self.map_row = 0;
-        self.tops[FEEDER_ALLMAPS] = 0;
+        self.tops[List::Maps] = 0;
     }
 
     /// `uiScript loadArenas` (0x4000a980): the game type follows
@@ -346,7 +347,7 @@ impl Ui {
             Some(i) => self.select_gametype(i, out),
             None => {
                 self.map_row = 0;
-                self.tops[FEEDER_ALLMAPS] = 0;
+                self.tops[List::Maps] = 0;
             }
         }
     }
@@ -458,54 +459,6 @@ impl Ui {
         }
         names
     }
-
-    /// A click on `FEEDER_ALLMAPS`: selects the row under the cursor.
-    pub(super) fn map_click(&mut self, item: &UiItem) {
-        let row = listbox::row_at(item, self.cursor[1], self.tops[FEEDER_ALLMAPS]);
-        if row < self.active_maps().len() {
-            self.map_row = row;
-        }
-    }
-
-    /// A key while the cursor is over the map list (`Item_ListBox_HandleKey`,
-    /// 0x40011da0). False when it is not the list's.
-    pub(super) fn map_list_key(&mut self, code: KeyCode) -> bool {
-        let Some((m, i)) = self.hover else {
-            return false;
-        };
-        let item = &self.menus[m].items[i];
-        if item.feeder != Some(vcod_common::ui_menu::FEEDER_ALLMAPS) {
-            return false;
-        }
-        let len = self.active_maps().len();
-        match listbox::key(item, len, self.tops[FEEDER_ALLMAPS], self.map_row, code) {
-            Some((top, row)) => {
-                (self.tops[FEEDER_ALLMAPS], self.map_row) = (top, row);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// `Item_ListBox_Paint` for `FEEDER_ALLMAPS`: each allowed map's
-    /// `longname` (0x4000c6c0).
-    pub(super) fn map_rows(&self, p: &Painter, item: &UiItem, out: &mut Vec<HudQuad>) {
-        let col = item.columns.first().copied();
-        let maps = self.active_maps();
-        let selected = |i| i == self.map_row;
-        listbox::paint_rows(
-            p,
-            item,
-            maps.len(),
-            self.tops[FEEDER_ALLMAPS],
-            selected,
-            |i, row, out| {
-                let text = truncate_visible(&maps[i].long_name, col.map_or(0, |c| c.max_chars));
-                row.text(p, item, &text, col.map_or(0.0, |c| c.pos), out);
-            },
-            out,
-        );
-    }
 }
 
 /// The first UDP port from `start` that binds, for the child to take.
@@ -600,6 +553,7 @@ pub struct ServerProcess {
     /// The server's stdin (`vcod-server --quit-on-eof`).
     stdin: Option<std::process::ChildStdin>,
     pub port: u16,
+    pub rcon: OwnRcon,
     pub log: PathBuf,
     pub map: String,
     /// Dedicated No: the client joins it, and leaving the game stops it.
@@ -609,8 +563,10 @@ pub struct ServerProcess {
 
 impl ServerProcess {
     /// Starts `exe` with `args` on `map`, its output going to a new `log`.
-    /// `join`: Dedicated No.
+    /// `join`: Dedicated No. Its rcon password goes over the pipe, as other users of this
+    /// machine can read a command line.
     pub fn spawn(
+        game: Game,
         exe: &Path,
         args: &[String],
         map: &str,
@@ -639,11 +595,17 @@ impl ServerProcess {
             .stderr(err)
             .spawn()
             .with_context(|| format!("starting {}", exe.display()))?;
-        let stdin = child.stdin.take();
+        let mut stdin = child.stdin.take();
+        let rcon = OwnRcon::new(port);
+        if let Some(pipe) = &mut stdin {
+            // A child that is gone already is told by `poll`.
+            let _ = pipe.write_all(rcon.set_line(game).as_bytes());
+        }
         Ok(ServerProcess {
             child,
             stdin,
             port,
+            rcon,
             log,
             map: map.to_string(),
             joined: join,
@@ -670,10 +632,10 @@ impl ServerProcess {
         Some(error.unwrap_or_else(|| format!("vcod-server {status}")))
     }
 
-    /// Stops the server while the client goes on: off this thread, as it
-    /// can take [`QUIT_WAIT`]. A client that quits drops it and waits.
-    pub fn stop(self) {
-        std::thread::spawn(move || drop(self));
+    /// Stops the server off this thread, as it can take [`QUIT_WAIT`]. A client that quits joins
+    /// the thread (`App::leave`).
+    pub fn stop(self) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || drop(self))
     }
 
     /// One frame of the wait for the server, then of a dedicated one's
@@ -714,7 +676,6 @@ impl Drop for ServerProcess {
     /// flatline; a server still up after [`QUIT_WAIT`] is killed.
     fn drop(&mut self) {
         if let Some(mut pipe) = self.stdin.take() {
-            use std::io::Write;
             let _ = pipe.write_all(b"quit\n");
         }
         let until = Instant::now() + QUIT_WAIT;
@@ -757,11 +718,13 @@ mod tests {
         if !told("--quit-on-eof") {
             return;
         }
-        let mut line = String::new();
+        let mut lines = String::new();
         if !told("deaf") {
-            std::io::stdin().read_line(&mut line).unwrap();
+            std::io::stdin().read_line(&mut lines).unwrap();
+            assert!(lines.starts_with("set rcon_password "));
+            std::io::stdin().read_line(&mut lines).unwrap();
         }
-        if line != "quit\n" {
+        if !lines.ends_with("\nquit\n") {
             std::thread::sleep(Duration::from_secs(30));
         }
     }
@@ -790,11 +753,12 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let name = concat!(module_path!(), "::stands_in_for_a_server");
         let (_, name) = name.split_once("::").unwrap();
-        // How long the drop of a child told `word` takes, once it is up.
+        // How long the quit right after the stop of a child told `word` takes, once it is up.
         let stop = |word: &str| {
             let log = dir.path().join(word);
             let args = [name, "--exact", "--nocapture", "--", word].map(String::from);
-            let server = ServerProcess::spawn(&exe, &args, "m", 0, log.clone(), false).unwrap();
+            let server =
+                ServerProcess::spawn(Game::Cod4, &exe, &args, "m", 0, log.clone(), false).unwrap();
             let start = Instant::now();
             while !std::fs::read_to_string(&log).is_ok_and(|l| l.contains("running 1 test")) {
                 assert!(
@@ -803,8 +767,11 @@ mod tests {
                 );
                 std::thread::sleep(Duration::from_millis(20));
             }
+            let mut app = crate::tests::bare_app(Game::Cod4);
+            app.server_process = Some(server);
             let t0 = Instant::now();
-            drop(server);
+            app.stop_server();
+            app.leave();
             t0.elapsed()
         };
         let quits = stop("quits");

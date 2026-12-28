@@ -4,13 +4,10 @@
 
 use std::time::{Duration, Instant};
 
-use vcod_common::localize::Localized;
 use vcod_common::text::clean_str;
-use vcod_common::ui_menu::{FEEDER_MUTELIST, FEEDER_PLAYER_LIST, ITEM_TYPE_LISTBOX, UiItem};
-use winit::keyboard::KeyCode;
 
-use super::paint::{Painter, truncate_visible};
-use super::{HudQuad, Ui, UiEffect, listbox};
+use super::feeder::List;
+use super::{Ui, UiEffect};
 use crate::console::shell::{Shell, quotable};
 
 /// `UI_FeederCount` rebuilds the list at most this often (ui_mp_x86.dll
@@ -24,8 +21,7 @@ impl Ui {
     pub fn player_list_shown(&self, shell: &Shell) -> bool {
         self.open.iter().any(|&m| {
             self.menus[m].items.iter().enumerate().any(|(i, item)| {
-                item.kind == ITEM_TYPE_LISTBOX
-                    && matches!(item.feeder, Some(FEEDER_PLAYER_LIST | FEEDER_MUTELIST))
+                matches!(List::of(item), Some(List::Players | List::Mutes))
                     && self.shown(m, i, shell)
             })
         })
@@ -41,8 +37,6 @@ impl Ui {
         self.players_due = Some(now + REFRESH);
         self.players = names().iter().map(|n| clean_str(n)).collect();
         self.player_clients.clear();
-        self.tops[FEEDER_PLAYER_LIST] =
-            self.tops[FEEDER_PLAYER_LIST].min(self.players.len().saturating_sub(1));
     }
 
     /// CoD2's `UI_BuildPlayerList` (Mac 0x14f5e2) on the same 3 s clock
@@ -56,8 +50,6 @@ impl Ui {
         let rows = rows();
         self.players = rows.iter().map(|(_, n)| clean_str(n)).collect();
         self.player_clients = rows.iter().map(|&(c, _)| c).collect();
-        self.tops[FEEDER_PLAYER_LIST] =
-            self.tops[FEEDER_PLAYER_LIST].min(self.players.len().saturating_sub(1));
     }
 
     /// `CL_IsPlayerMuted` for the mute list's column, read live as the list
@@ -74,96 +66,6 @@ impl Ui {
             let name = quotable(name);
             out.push(UiEffect::Command(format!("callvote {kind} \"{name}\"")));
         }
-    }
-
-    /// A click on the kick list selects the row under the cursor
-    /// (`UI_FeederSelection` 0x4000cdd9 keeps the index).
-    pub(super) fn player_click(&mut self, item: &UiItem) {
-        let row = listbox::row_at(item, self.cursor[1], self.tops[FEEDER_PLAYER_LIST]);
-        if row < self.players.len() {
-            self.player_row = row;
-        }
-    }
-
-    /// A key with the cursor over the kick list, as over the map list.
-    pub(super) fn player_list_key(&mut self, code: KeyCode) -> bool {
-        let Some((m, i)) = self.hover else {
-            return false;
-        };
-        let item = &self.menus[m].items[i];
-        if !matches!(item.feeder, Some(FEEDER_PLAYER_LIST | FEEDER_MUTELIST)) {
-            return false;
-        }
-        match listbox::key(
-            item,
-            self.players.len(),
-            self.tops[FEEDER_PLAYER_LIST],
-            self.player_row,
-            code,
-        ) {
-            Some((top, row)) => {
-                (self.tops[FEEDER_PLAYER_LIST], self.player_row) = (top, row);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// `Item_ListBox_Paint` for `FEEDER_PLAYER_LIST`: the cleaned names
-    /// (`UI_FeederItemText` 0x4000ca50).
-    pub(super) fn player_rows(&self, p: &Painter, item: &UiItem, out: &mut Vec<HudQuad>) {
-        let col = item.columns.first().copied();
-        let selected = |i| i == self.player_row;
-        listbox::paint_rows(
-            p,
-            item,
-            self.players.len(),
-            self.tops[FEEDER_PLAYER_LIST],
-            selected,
-            |i, row, out| {
-                let text = truncate_visible(&self.players[i], col.map_or(0, |c| c.max_chars));
-                row.text(p, item, &text, col.map_or(0.0, |c| c.pos), out);
-            },
-            out,
-        );
-    }
-
-    /// `Item_ListBox_Paint` for CoD2's `FEEDER_MUTELIST`: column 0
-    /// `MP_MUTED` for a muted client, column 1 the cleaned name
-    /// (`UI_FeederItemText`, Mac 0x152e8a).
-    pub(super) fn mute_rows(
-        &self,
-        p: &Painter,
-        item: &UiItem,
-        loc: &Localized,
-        out: &mut Vec<HudQuad>,
-    ) {
-        let muted = loc.message("MP_MUTED");
-        let selected = |i| i == self.player_row;
-        listbox::paint_rows(
-            p,
-            item,
-            self.players.len(),
-            self.tops[FEEDER_PLAYER_LIST],
-            selected,
-            |i, row, out| {
-                let client = self.player_clients.get(i).copied().unwrap_or(u32::MAX);
-                let on = client < 64 && self.muted >> client & 1 != 0;
-                let cells = [
-                    if on { muted.as_str() } else { "" },
-                    self.players[i].as_str(),
-                ];
-                for (k, cell) in cells.iter().enumerate() {
-                    let col = item.columns.get(k).copied();
-                    let text = truncate_visible(cell, col.map_or(0, |c| c.max_chars));
-                    if text.is_empty() {
-                        continue;
-                    }
-                    row.text(p, item, &text, col.map_or(0.0, |c| c.pos), out);
-                }
-            },
-            out,
-        );
     }
 
     /// The mute list's selected client, for a test.

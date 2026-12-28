@@ -51,7 +51,8 @@ The game is the detected install's (or `--game`'s).
   (`Transport::same_game`, `NetClient::connect_from`). The net probe still
   switches to any.
 - vcod has no listen server. Start New Server spawns the `vcod-server` beside
-  `vcod` (build both), and the client kills it when it exits.
+  `vcod` (build both). A client that exits sends it `quit`, and kills it only
+  if it is still up 2 s later.
 
 ## Server
 

@@ -112,7 +112,12 @@ jobs:
               strip "$dir/$bin"
             fi
           done
-          cp README.md LICENSE NOTICE "$dir/"
+          cp LICENSE NOTICE "$dir/"
+          cp -r examples "$dir/"
+          # The archive has no docs/: the README's links point at this build's tree.
+          repo=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
+          sed -E -e "s#\]\((docs/[^)]*\.jpg)\)#]($repo/raw/$GITHUB_SHA/\1)#g" \
+            -e "s#\]\((docs/|AGENTS\.md)#]($repo/blob/$GITHUB_SHA/\1#g" README.md > "$dir/README.md"
           # The licence notices of what the binaries link (NOTICE points here).
           if [ "$RUNNER_OS" = Windows ]; then py=python; else py=python3; fi
           "$py" -I tools/third_party_licenses.py ${{ inputs.target }} "$dir/THIRD-PARTY-LICENSES"

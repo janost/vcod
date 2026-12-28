@@ -577,19 +577,29 @@ impl Session {
         &mut self,
         rcon: &mut console::rcon::Cod4Rcon,
         sock: &mut console::rcon::RconSocket,
+        own: Option<&console::rcon::OwnRcon>,
         args: &[String],
     ) -> Option<Vec<String>> {
-        use console::rcon::Cod4RconOut;
         // `cls.state` at or past `CA_CONNECTED` (CoD2MP_s.exe 0x4b4398,
         // iw3mp.exe 0x471cb7); a demo or a capture joins nothing.
         let joined = match self {
             Session::Cod1 => return None,
-            Session::Cod2(c) => c.session.as_ref().is_some_and(|s| !s.is_demo()),
-            Session::Cod4(c) => c.session.is_live(),
-            Session::Cod4Menu(_) => false,
+            Session::Cod2(c) => c.session.as_ref().and_then(|s| s.server()),
+            Session::Cod4(c) => c.session.server(),
+            Session::Cod4Menu(_) => None,
         };
-        match rcon.command(args, joined) {
-            Cod4RconOut::Lines(lines) => return Some(lines),
+        Some(self.rcon_out(rcon.command(args, joined, own), sock))
+    }
+
+    /// Sends what an `rcon` line came to; the console lines it prints.
+    pub(crate) fn rcon_out(
+        &mut self,
+        out: console::rcon::Cod4RconOut,
+        sock: &mut console::rcon::RconSocket,
+    ) -> Vec<String> {
+        use console::rcon::Cod4RconOut;
+        match out {
+            Cod4RconOut::Lines(lines) => return lines,
             Cod4RconOut::Server(text) => match self {
                 Session::Cod2(c) => {
                     if let Some(s) = c.session.as_deref_mut() {
@@ -605,7 +615,7 @@ impl Session {
                 sock.send(to, &p);
             }
         }
-        Some(Vec::new())
+        Vec::new()
     }
 
     /// A CoD2 session's OOB `print`s (rcon's answers) since the last call;
@@ -786,7 +796,9 @@ mod tests {
             let [Effect::Rcon(args)] = effects.as_slice() else {
                 panic!("{line}: {effects:?}");
             };
-            let mut got = session.login_rcon(&mut rcon, &mut sock, args).unwrap();
+            let mut got = session
+                .login_rcon(&mut rcon, &mut sock, None, args)
+                .unwrap();
             // Past the server's 500 ms between two rcons.
             let end = clk_now() + Duration::from_millis(700);
             while clk_now() < end {
