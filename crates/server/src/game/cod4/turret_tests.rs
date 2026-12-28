@@ -22,10 +22,10 @@ const GUN: u32 = 393;
 const BEHIND: [f32; 3] = [-770.0, 68.0, 320.0];
 const CAR: &str = "vehicle_80s_sedan1_yel_destructible_mp";
 
-struct Run {
+pub(super) struct Run {
     sv: Cod4Server,
     now: Instant,
-    slots: Vec<usize>,
+    pub(super) slots: Vec<usize>,
 }
 
 impl Run {
@@ -35,7 +35,7 @@ impl Run {
 
     /// `map` and `gametype` under `sv_cheats` with `bots` bots in play,
     /// taken off bot control.
-    fn start(map: &str, gametype: &str, bots: usize) -> Option<Run> {
+    pub(super) fn start(map: &str, gametype: &str, bots: usize) -> Option<Run> {
         let install = vcod_cod4::testing::cod4_install()?;
         let mut sv = Cod4Server::new(
             Cod4Config {
@@ -78,14 +78,14 @@ impl Run {
         Some(run)
     }
 
-    fn tick(&mut self) {
+    pub(super) fn tick(&mut self) {
         self.now += Duration::from_millis(50);
         Cod4Game::drain_console(&mut self.sv);
         self.sv.tick_frames(self.now, 1);
         self.sv.take_outgoing();
     }
 
-    fn level(&mut self) -> &mut Cod4Level {
+    pub(super) fn level(&mut self) -> &mut Cod4Level {
         self.sv.game.level.as_mut().unwrap()
     }
 
@@ -94,7 +94,7 @@ impl Run {
     }
 
     /// One cmd from `slot` looking at `view` (pitch, yaw) with `buttons`.
-    fn think(&mut self, slot: usize, view: [f32; 2], buttons: u32) {
+    pub(super) fn think(&mut self, slot: usize, view: [f32; 2], buttons: u32) {
         self.think_moving(slot, view, buttons, 0);
     }
 

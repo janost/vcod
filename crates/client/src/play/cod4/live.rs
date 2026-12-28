@@ -134,7 +134,7 @@ pub(crate) fn live_join_as<T: Send + 'static>(
     + Send
     + 'static,
 ) -> Option<T> {
-    live_join_with(map, world, sets, class, None, play)
+    live_join_with(map, world, sets, class, None, None, play)
 }
 
 /// The stats packets carry the active profile's under `players` (the directory holding
@@ -150,17 +150,20 @@ pub(crate) fn live_join_profile<T: Send + 'static>(
         &[],
         class,
         Some(players),
+        None,
         |s, sp, _, _| play(s, sp),
     )
 }
 
-/// [`live_join_as`] with the profile under `players`, else none.
+/// [`live_join_as`] with the profile under `players`, else none, and the loose scripts of `gsc` read
+/// over the zones'.
 pub(crate) fn live_join_with<T: Send + 'static>(
     map: &str,
     world: Option<Arc<Cod4World>>,
     sets: &[(&str, &str)],
     class: &'static str,
     players: Option<std::path::PathBuf>,
+    gsc: Option<&'static str>,
     play: impl FnOnce(&mut Cod4Session, String, Instant, std::sync::mpsc::Sender<Ctl>) -> T
     + Send
     + 'static,
@@ -179,6 +182,9 @@ pub(crate) fn live_join_with<T: Send + 'static>(
     );
     for (k, v) in sets {
         sv.set_cvar(k, v);
+    }
+    if let Some(dir) = gsc {
+        sv.set_script_overrides(dir.into());
     }
     sv.load(Some(&install)).unwrap();
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();

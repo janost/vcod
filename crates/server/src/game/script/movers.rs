@@ -10,7 +10,7 @@ impl ScriptRuntime {
         &mut self,
         step: &crate::game::mover::Step,
         riders: &mut [crate::push::Rider],
-        world: &vcod_common::collision::CollisionWorld,
+        world: &dyn crate::push::PushWorld,
     ) {
         let host = &mut self.host;
         let crushed = self

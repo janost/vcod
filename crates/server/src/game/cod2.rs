@@ -1194,7 +1194,7 @@ impl Cod2Level {
                 maxs,
                 contents: self.contents(slot, p),
                 ground: p.ps.ground_entity_num as u32,
-                delta_yaw: p.ps.delta_angles[1],
+                delta_yaw: p.ps.delta_angles[1] as f32,
                 owner: None,
                 pushable: true,
             })
@@ -1207,7 +1207,7 @@ impl Cod2Level {
         self.rt.push_mover(step, &mut riders, &world.collision);
         for (r, was) in riders.iter().zip(&before) {
             if let Some(p) = self.players[r.slot].as_mut() {
-                p.ps.delta_angles[1] = r.delta_yaw;
+                p.ps.delta_angles[1] = r.delta_yaw as i32;
             }
             if r.origin != was.origin {
                 self.move_client(r.slot, r.origin);

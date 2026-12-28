@@ -533,6 +533,9 @@ pub fn use_item(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<bool> {
 /// A listed item as `crate::push::push_with` sees it, `None` for an entity that
 /// is not an item lying in the world.
 pub fn push_body(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<crate::push::ItemBody> {
+    if host.as_cod4().is_some() {
+        return crate::game::cod4::push::loose_body(host, id);
+    }
     let st = host.ents.get(id)?.item.filter(|i| !i.taken)?;
     let (mins, maxs) = bounds(crate::game::spawn::is_weapon_row(
         host.defs,
@@ -548,6 +551,8 @@ pub fn push_body(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<crate::p
             host.profile.push.default_mask
         },
         ground: st.ground,
+        pass: None,
+        normal: Vec3::ZERO,
     })
 }
 
@@ -561,6 +566,9 @@ pub fn place_pushed(
     step: &crate::game::mover::Step,
     fit: Option<crate::push::ItemPush>,
 ) {
+    if host.as_cod4().is_some() {
+        return crate::game::cod4::push::place_loose(host, cx, id, step, fit);
+    }
     let Some(mut st) = host.ents.get(id).and_then(|e| e.item) else {
         return;
     };
@@ -592,7 +600,11 @@ pub fn place_pushed(
 /// `G_MoverTeam`'s undo of an item push: `origin` and `s.pos.trBase` back
 /// to `at`, the ground left as the push wrote it, and a relink (0x55750..
 /// 0x557de).
-pub fn restore_pushed(host: &mut GameHost, cx: &mut Cx, id: EntId, at: Vec3) {
+pub fn restore_pushed(host: &mut GameHost, cx: &mut Cx, id: EntId, was: &crate::push::ItemBody) {
+    if host.as_cod4().is_some() {
+        return crate::game::cod4::push::restore_loose(host, cx, id, was);
+    }
+    let at = was.origin;
     if let Some(pos) = host
         .ents
         .get_mut(id)
