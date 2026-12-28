@@ -2610,7 +2610,6 @@ impl Cod2Level {
         } else {
             pm_type::DEAD
         };
-        p.ps.maxs.z = 30.0;
         // The dead look level, (0, view yaw, 0) (cod2-killcam.md 5). A `setPlayerAngles` since the
         // last cmd, which sets them whole, is not kept apart.
         if !was_dead {

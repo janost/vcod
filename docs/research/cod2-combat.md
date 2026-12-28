@@ -1477,7 +1477,9 @@ and `r.maxs` ahead of its link, so a man is linked 70 tall standing, 50
 crouched and 30 prone (`PM_CheckDuck`, 0x80e4644, cod2-movement.md 10), and a
 dead man 30 until his next cmd, then `ps.maxs` again, 70. VERIFIED (the
 decompile). `ps.maxs` never changes, dying included. VERIFIED (the captures
-of a dying client). Everything that reads `r.maxs` or
+of a dying client). So the dead slide in a box 70 tall whatever stance they
+died in: under a slab 56 off the floor one stops at its edge, and a trigger
+45 up still reads `isTouching`. VERIFIED (`bodies/toujane-bodies.txt`). Everything that reads `r.maxs` or
 `r.absmax` meets that box: the area tree, `G_TouchTriggers` (0x80f4c1a),
 `isTouching` (0x8111be8), `StuckInClient` (0x80f6e9e), the tenth's centre in
 `G_RadiusDamage`, a drop's launch height (6.3) and the wire's `solid`.
@@ -1503,10 +1505,9 @@ vcod: `Cod2Level::link_body`, and `GameHost::link_client`, `die` and
 `set_player_origin`, which the games share, a push's own links and
 `Cod2Level::run_client_link` (cod2-movement.md 23). The box is
 `PlayerState::stance_box`, in `HostClient::height` for the shared readers and in
-`BlastBody` for the blasts and drops. A dead man's stays 30 with his
-`ps.maxs`, vcod's own (open). Tests `a_spot_a_player_moved_to_would_telefrag`
-and `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`), gate
-`game::cod2_stance_ab`.
+`BlastBody` for the blasts and drops. Tests `a_spot_a_player_moved_to_would_telefrag`
+and `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`), gates
+`game::cod2_stance_ab` and `game::cod2_bodies_ab`.
 
 ## 8. What vcod does and does not
 

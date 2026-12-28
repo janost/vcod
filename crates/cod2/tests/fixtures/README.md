@@ -15,6 +15,7 @@ reads. The whole takes, and those a later take replaced, are in git at
 | Subdirectory | Recorded by | Read by |
 |---|---|---|
 | `antilag` | `tools/run_probe_cod2.sh` with `probe_antilag.gsc`, some runs under gdb | `crates/server/src/game/cod2_antilag_ab.rs` |
+| `bodies` | `tools/run_probe_cod2.sh bodies` with `probe_bodies.gsc`; the one man's cmds and playerstates | `crates/server/src/game/cod2_bodies_ab.rs` |
 | `combat` | `tools/run_probe_cod2.sh`, `GT=combat`, one file per weapon or case | `crates/server/src/game/cod2_combat_ab.rs`, `cod2_hitpose_ab.rs`, `tests/moves_ab.rs` |
 | `demos` | `mp_toujane-retail.dm_1`: retail `CoD2MP_s.exe` 1.3 under Wine, `record` then `devmap mp_toujane`; binary, recipe on `a_retail_demo_parses_every_record` in `tests/demo.rs` (`cod2-demos.md` 6) | `tests/demo.rs`, `crates/client/src/play/cod2.rs` |
 | `dropring` | `tools/run_probe_cod2.sh dropring` with `probe_dropring.gsc`, one file per `g_maxDroppedWeapons` case | `crates/server/src/game/cod2_dropring_ab.rs` |

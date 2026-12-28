@@ -60,6 +60,7 @@ const ORIGIN_TOLERANCE: f32 = 0.01;
 
 const TARGET_WORDS: &[&str] = &[
     "pm_type",
+    "maxs[2]",
     "damageEvent",
     "damageYaw",
     "damagePitch",

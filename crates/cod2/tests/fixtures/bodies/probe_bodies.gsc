@@ -1,0 +1,110 @@
+// A CoD2 gametype for the bodies capture (tools/run_probe_cod2.sh bodies with
+// PROBE_GSC pointing here), one client on mp_toujane at probe_x/y/z.
+//
+// First axis_flag, a turned trigger_radius, hangs 60 over his origin and then
+// 45: `PROBE over <height> <heard> <isTouching>`, whether its thread heard him
+// within the second. It stays at 45.
+//
+// Then a blow throws him at -x and the next one, a frame later, kills him in
+// the air ahead of the brush model *10 (37 by 44 by 8): standing and crouched
+// with its underside 56 off the floor, crouched and prone with it at 40. The killed callback leaves him `dead` and clones
+// him as the stock one does. The three frames after it, the clone in the air, log
+// `PROBE after <level time> <isTouching> <corpse's origin off the spot>`.
+main()
+{
+	level.callbackStartGameType = ::startGameType;
+	level.callbackPlayerConnect = ::playerConnect;
+	level.callbackPlayerDisconnect = ::nothing;
+	level.callbackPlayerDamage = ::nothing;
+	level.callbackPlayerKilled = ::playerKilled;
+	maps\mp\gametypes\_callbacksetup::SetupCallbacks();
+}
+
+startGameType()
+{
+	precacheItem("kar98k_mp");
+	precacheModel("xmodel/playerbody_german_africa01");
+	game["state"] = "playing";
+}
+
+nothing(a, b, c, d, e, f, g, h, i, j)
+{
+}
+
+playerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc, timeOffset, deathAnimDuration)
+{
+	self.sessionstate = "dead";
+	self.corpse = self clonePlayer(deathAnimDuration);
+	logPrint("PROBE killed " + getTime() + "\n");
+}
+
+life()
+{
+	self.sessionstate = "playing";
+	self.health = 100;
+	self spawn(level.spot, (0, getCvarFloat("probe_yaw"), 0));
+	self giveWeapon("kar98k_mp");
+	self setSpawnWeapon("kar98k_mp");
+	// No model, no `player_die`.
+	self setModel("xmodel/playerbody_german_africa01");
+	logPrint("PROBE spawned " + getTime() + "\n");
+}
+
+playerConnect()
+{
+	self waittill("begin");
+	self.sessionteam = "none";
+	self.spectatorclient = -1;
+	self.archivetime = 0;
+	self.psoffsettime = 0;
+	self.statusicon = "";
+	self.maxhealth = 100;
+	level.spot = (getCvarFloat("probe_x"), getCvarFloat("probe_y"), getCvarFloat("probe_z"));
+	level.over = getEnt("axis_flag", "targetname");
+	self life();
+	level.over thread heard();
+	self over(60);
+	self over(45);
+	self dies(56, 1.5);
+	self dies(56, 3);
+	self dies(40, 2);
+	self dies(40, 3);
+	logPrint("PROBE done " + getTime() + "\n");
+}
+
+heard()
+{
+	self.heard = 0;
+	for(;;)
+	{
+		self waittill("trigger", who);
+		self.heard = 1;
+	}
+}
+
+over(up)
+{
+	level.over.origin = level.spot + (0, 0, up);
+	level.over.heard = 0;
+	wait 1;
+	logPrint("PROBE over " + up + " " + level.over.heard + " " + self isTouching(level.over) + "\n");
+}
+
+dies(under, after)
+{
+	slab = getEntArray("script_brushmodel", "classname")[7];
+	slab moveTo(level.spot - (2832, 1634, 131.125) + (-60, 0, under + 8), 0.05);
+	wait after;
+	self.health = 10000;
+	self finishPlayerDamage(self, self, 5000, 0, "MOD_RIFLE_BULLET", "kar98k_mp", self.origin, (-1, 0, 0.3), "none", 0);
+	wait 0.05;
+	// 4: DFLAGS_NO_KNOCKBACK.
+	self finishPlayerDamage(self, self, 20000, 4, "MOD_RIFLE_BULLET", "kar98k_mp", self.origin, (-1, 0, 0.3), "none", 0);
+	for(i = 0; i < 3; i++)
+	{
+		wait 0.05;
+		logPrint("PROBE after " + getTime() + " " + self isTouching(level.over) + " " + (self.corpse.origin - level.spot) + "\n");
+	}
+	wait 0.85;
+	self life();
+}

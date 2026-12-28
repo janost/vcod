@@ -89,7 +89,7 @@ pub(super) fn replay(
     assert!(abort.is_empty(), "{}", abort.join("\n"));
 }
 
-fn vec(ps: &PlayerState2, name: &str) -> Vec3 {
+pub(super) fn vec(ps: &PlayerState2, name: &str) -> Vec3 {
     Vec3::from([0, 1, 2].map(|k| f32::from_bits(word(ps, &format!("{name}[{k}]")))))
 }
 
