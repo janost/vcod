@@ -224,3 +224,47 @@ fn a_corpse_lies_on_a_brush_model_and_rides_it() {
     let now = corpse(&mut s).0;
     assert!((now - at - went).length() < 0.01, "{now}, {went} of {at}");
 }
+
+/// `r.contents` stays 0x2000000 while he crawls (0x80a6fbd): a mover takes him along, a script's
+/// trace meets him after a cmd and a blast hurts him.
+#[test]
+fn a_player_in_last_stand_is_still_a_body() {
+    let Some(mut s) = Slab::start(1) else { return };
+    s.put(0, SPOT + Vec3::Z * 62.0);
+    s.ticks(8);
+    let c4 = s.run.level().rt.host.cod4_mut();
+    c4.clients[0].last_stand = true;
+    s.ticks(4);
+    let ps = s.run.level().pm_state(0).unwrap();
+    assert_eq!(ps.pm_type, vcod_cod4::pmove::pm_type::LASTSTAND);
+    let (from, slab) = (s.player(0).0, s.origin());
+    s.verb(mover::move_z, &[Value::Float(24.0), Value::Float(1.0)]);
+    s.ticks(10);
+    let (went, rode) = (s.origin() - slab, s.player(0).0 - from);
+    assert!(
+        went.z > 4.0 && (rode - went).length() < 0.01,
+        "{rode} of {went}"
+    );
+    s.run.think(0, [0.0; 2], 0);
+    let rt = &mut s.run.level().rt;
+    rt.install_for_test(
+        "aim() {\n\
+             at = self.origin + (0, 0, 8);\n\
+             level.open = sightTracePassed(at + (0, 100, 0), at - (0, 100, 0), true, undefined);\n\
+             level.past = sightTracePassed(at + (0, 100, 0), at - (0, 100, 0), true, self);\n\
+         }\n",
+    );
+    let ent = rt.client_entity(0).unwrap();
+    rt.start_thread_for_test(ent, "aim");
+    let line = ["open", "past"].map(|f| rt.level_field_str(f));
+    assert_eq!(line, ["0", "1"], "a sight line through him, and past him");
+    // The slab's model has more brushes, which stop a blast.
+    s.put(0, SPOT + Vec3::X * 200.0);
+    s.ticks(8);
+    let health = |s: &mut Slab| s.run.level().rt.client_vitals(0).health;
+    let (whole, at) = (health(&mut s), s.player(0).0 + Vec3::new(80.0, 0.0, 20.0));
+    assert!(s.run.level().burst_for_test(0, "frag_grenade_mp", at));
+    s.ticks(2);
+    let left = health(&mut s);
+    assert!(left < whole, "the blast: {left} of {whole}");
+}

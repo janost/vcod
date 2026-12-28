@@ -753,6 +753,13 @@ gates).
   `suicide` 10 s later bleeds out; ours does both
   (`perk_tests::last_stand_goes_down_then_bleeds_out`). A last-stand body
   is shot, collides and goes out as an entity like a standing one.
+- `r.contents` (+0x120) of a client is 0 under noclip or ufo (+0x3078,
+  +0x307c) and at `sessionState` 1 (+0x2f64), else 0x2000000
+  (0x80a475a..0x80a478d, 0x80a6fbd..0x80a6ff8), and every cmd links him
+  (0x80a632f): `pm_type` 6 changes nothing. The blast asks a client for
+  `takedamage` alone (0x80b3079..0x80b3097). VERIFIED (the instructions).
+  So a player in Last Stand is in the area tree: a mover carries him, a
+  blast hurts him and a script's trace meets him.
 
 ## 5. The corpse and the obituary
 
