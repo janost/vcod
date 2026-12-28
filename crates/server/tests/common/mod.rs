@@ -3,8 +3,11 @@
 //! of them uses part of it, hence the crate-level allow.
 #![allow(dead_code)]
 
+mod lobby;
 pub mod snapcull;
 pub mod tapes;
+
+pub use lobby::Lobby;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -621,104 +624,6 @@ pub fn client_probe(name: &str) -> String {
         "../gsc/tests/fixtures/semantics/client-probes/{name}.gsc"
     ))
     .expect("the probe")
-}
-
-/// What a gate adds to [`run_probe`]'s client.
-pub trait ProbeHooks {
-    /// A server command, before the join reads it.
-    fn command(&mut self, _tokens: &[String]) {}
-    /// A live frame's cmds, before they go.
-    fn cmds(&mut self, _cmds: &mut [UserCmd]) {}
-}
-
-impl ProbeHooks for () {}
-
-/// The probes' direct input (`--probe-uo-weapon direct`): `f "PROBE_IN
-/// <buttons> <wbuttons> <up>"` sets the cmds' `wbuttons`, `a <weapon>` their
-/// weapon.
-#[derive(Default)]
-pub struct DirectInput {
-    pub wbuttons: u8,
-    pub weapon: Option<u8>,
-}
-
-impl ProbeHooks for DirectInput {
-    fn command(&mut self, tokens: &[String]) {
-        match tokens.first().map(String::as_str) {
-            Some("a") => self.weapon = tokens.get(1).and_then(|w| w.parse().ok()),
-            Some("f") => {
-                let w = tokens
-                    .get(1)
-                    .and_then(|t| t.strip_prefix("PROBE_IN "))
-                    .and_then(|t| t.split_whitespace().nth(1)?.parse().ok());
-                if let Some(w) = w {
-                    self.wbuttons = w;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn cmds(&mut self, cmds: &mut [UserCmd]) {
-        for c in cmds {
-            c.wbuttons = self.wbuttons;
-            if let Some(w) = self.weapon {
-                c.weapon = w;
-            }
-        }
-    }
-}
-
-/// One client joined as `join` and driven by `hold` and `hooks`, a frame
-/// at a time for at most `frames`, until the script logs `PROBE done`:
-/// the log's `PROBE` lines, trimmed.
-pub fn run_probe(
-    sv: &mut Server,
-    now: &mut Instant,
-    mut join: Join,
-    mut hold: ProbeHold,
-    frames: usize,
-    hooks: &mut impl ProbeHooks,
-) -> Vec<String> {
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl = NetClient::start_with_qport(ClientEnd(q.clone()), *now, 0x2001);
-    let frame = Duration::from_millis(FRAME_MS as u64);
-    for _ in 0..frames {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-        *now += frame;
-        let live = cl
-            .snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(cl.protocol(), "pm_type") == 0);
-        if live {
-            let mut cmds = hold.cmds(&cl, 0);
-            hooks.cmds(&mut cmds);
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-        for p in pending {
-            sv.handle_packet(ADDR, &p, *now);
-        }
-        sv.tick(*now);
-        for (_, p) in sv.take_outgoing() {
-            q.borrow_mut().to_client.push_back(p);
-        }
-        for e in cl.pump_at(*now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                hooks.command(&tokens);
-                join.on_server_command(&tokens, &mut cl, *now);
-            }
-        }
-    }
-    sv.script_log()
-        .iter()
-        .map(|l| l.trim().to_string())
-        .filter(|l| l.starts_with("PROBE"))
-        .collect()
 }
 
 /// What the moving-shot captures' servers changed in a stock weapon file: no
