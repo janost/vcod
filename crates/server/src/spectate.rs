@@ -2922,10 +2922,8 @@ impl ClientSim {
         self.ring.write_player(p, &mut w);
         // The ammo arrays are no netfields: they travel in the array blocks
         // (protocol-1.1.md, "How `ammo[]` and `ammoclip[]` are indexed").
-        for (i, (ammo, clip)) in self.ps.ammo.iter().zip(&self.ps.ammoclip).enumerate() {
-            w.set_ammo(i, *ammo);
-            w.set_clip(i, *clip);
-        }
+        w.arrays.ammo.copy_from_slice(&self.ps.ammo[..64]);
+        w.arrays.ammoclip.copy_from_slice(&self.ps.ammoclip[..64]);
         // `stats[0]`, `stats[2]` and the dead yaw in `stats[1]`
         // (docs/protocol-1.1.md, "Block 1").
         w.set_health(self.health);

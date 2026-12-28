@@ -618,7 +618,7 @@ impl Held {
         slots[..4].copy_from_slice(&lo);
         slots[4..].copy_from_slice(&hi);
         let owned = ps.weapon_bits(p, PsField::WEAPONS);
-        let count = |a: &[i16; 64], i: usize| a.get(i).copied().map_or(0, i32::from);
+        let count = |a: &[i16], i: usize| a.get(i).copied().map_or(0, i32::from);
         let mut loaded = 0;
         let mut alt = vec![0u8; weapons.len()];
         for (n, def) in weapons.iter().enumerate().take(MAX_HELD) {
@@ -669,7 +669,7 @@ impl Held {
         self.loaded = 0;
         for (n, def) in weapons.iter().enumerate().take(MAX_HELD) {
             let Some(def) = def else { continue };
-            let count = |a: &[i16; 64], i: usize| a.get(i).copied().map_or(0, i32::from);
+            let count = |a: &[i16], i: usize| a.get(i).copied().map_or(0, i32::from);
             if count(&ps.ammo, def.ammo_index) + count(&ps.ammoclip, def.clip_index) != 0 {
                 self.loaded |= 1 << n;
             }

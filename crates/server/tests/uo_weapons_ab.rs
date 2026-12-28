@@ -1284,8 +1284,8 @@ fn armed(
     (sv, q, cl, now)
 }
 
-/// A mod's 64 rifles fill UO's list; the last one is weapon 127, past the first two of the four
-/// words of held weapons (cod11-items.md 15).
+/// A mod's 64 rifles fill UO's list: the last is weapon 127, and its clip row is past the 64 on
+/// the wire (cod11-items.md 15.1).
 #[test]
 fn a_mods_own_weapon_is_carried_and_fired() {
     let Some(stock) = vcod_common::testing::uo_fs() else {
@@ -1297,7 +1297,11 @@ fn a_mods_own_weapon_is_carried_and_fired() {
         "\\radiantName\\mpweapon_mine",
     );
     let paths: Vec<String> = (0..64).map(|i| format!("weapons/mp/zz{i:02}_mp")).collect();
-    let entries: Vec<_> = paths.iter().map(|p| (&**p, rifle.as_bytes())).collect();
+    let own_clip = |i: usize| rifle.replace("\\clipName\\", &format!("\\clipName\\zz{i}"));
+    let files: Vec<String> = (0..64).map(own_clip).collect();
+    let entries: Vec<_> = (paths.iter().zip(&files))
+        .map(|(p, f)| (&**p, f.as_bytes()))
+        .collect();
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("mod.pk3"),
@@ -1308,15 +1312,18 @@ fn a_mods_own_weapon_is_carried_and_fired() {
     let fs =
         Rc::new(vcod_common::pk3::Pk3Fs::open_search(uo, Some(dir.path()), None, false).unwrap());
     let drop = r#"
+        full = self getWeaponSlotClipAmmo("primary");
         wait 3;
+        shot = self getWeaponSlotClipAmmo("primary") < full;
         gun = self dropItem("zz63_mp");
-        logPrint("PROBE " + gun.classname + "\n");
+        logPrint("PROBE " + full + " " + shot + " " + gun.classname + "\n");
     "#;
     let (mut sv, q, mut cl, mut now) = armed(fs.clone(), "zz63_mp", drop);
     let table = vcod_common::weapon_table::from_configstring(&*fs, cl.configstring(7));
     assert_eq!(table.len(), 128, "the client's table");
     let gun = table[127].as_ref().expect("zz63_mp");
-    let (mut fewest, mut most) = (i16::MAX, 0);
+    assert!(gun.clip_index >= 64, "a clip row on the wire");
+    let mut held = false;
     for frame in 0..120 {
         now += Duration::from_millis(common::FRAME_MS as u64);
         let mut cmd = common::holding(&cl);
@@ -1326,16 +1333,13 @@ fn a_mods_own_weapon_is_carried_and_fired() {
         let Some(s) = cl.snapshots().newest() else {
             continue;
         };
-        let held = s.ps.weapon_bits(&PROTOCOL_V22, PsField::WEAPONS);
-        if held >> 127 & 1 == 1 && s.ps.get(&PROTOCOL_V22, PsField::Weapon) == 127 {
-            fewest = fewest.min(s.ps.clip(gun.clip_index));
-            most = most.max(s.ps.clip(gun.clip_index));
-        }
+        let bits = s.ps.weapon_bits(&PROTOCOL_V22, PsField::WEAPONS);
+        held |= bits >> 127 & 1 == 1 && s.ps.get(&PROTOCOL_V22, PsField::Weapon) == 127;
     }
-    assert_eq!(most, gun.clip_size as i16, "a full clip in the hands");
-    assert!(fewest < most, "no shot left the clip");
+    assert!(held, "the client never held it");
     let log = sv.script_log().join("\n");
-    assert!(log.contains("PROBE mpweapon_mine"), "the drop: {log}");
+    let want = format!("PROBE {} 1 mpweapon_mine", gun.clip_size);
+    assert!(log.contains(&want), "the clip, a shot, the drop: {log}");
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 

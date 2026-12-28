@@ -1025,8 +1025,8 @@ fn player_view<'a>(
             };
             (
                 usize::from(s.weapon),
-                &s.ammo,
-                &s.ammoclip,
+                &s.ammo[..],
+                &s.ammoclip[..],
                 s.aim_spread_scale,
                 SpreadStance::of(s, pred.command_time, f.snap_time),
                 s.weapon_pos_frac,
@@ -1047,8 +1047,8 @@ fn player_view<'a>(
             };
             (
                 int(PsField::Weapon) as usize,
-                &ps.arrays.ammo,
-                &ps.arrays.ammoclip,
+                &ps.arrays.ammo[..],
+                &ps.arrays.ammoclip[..],
                 ps.get_f32(f.protocol, PsField::AimSpreadScale),
                 stance,
                 ps.get_f32(f.protocol, PsField::FWeaponPosFrac),

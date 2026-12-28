@@ -65,9 +65,10 @@ pub const WEAP_GRENADE_PULLBACK: i32 = 17;
 pub const WEAP_DEPLOY: i32 = 19;
 pub const WEAP_BREAKDOWN: i32 = 20;
 
-/// `ps.ammo` and `ps.ammoclip` are 64 entries each, indexed by the weapon
-/// def's ammo and clip index and not by weapon (docs/protocol-1.1.md).
-pub const NUM_AMMO: usize = 64;
+/// The rows of `ps.ammo` and `ps.ammoclip`, by the weapon def's ammo and clip index and not by
+/// weapon (docs/protocol-1.1.md): UO's 128, of which the wire carries the first 64
+/// (cod11-items.md 15.1). 1.1's and 1.5's 63 weapons fill no more than their 64.
+pub const NUM_AMMO: usize = 128;
 /// `ps.weaponslots`, eight bytes across two 32-bit netfields.
 pub const NUM_SLOTS: usize = 8;
 
@@ -1493,7 +1494,7 @@ mod tests {
     #[test]
     fn a_weapon_past_the_clip_slots_is_dropped_not_indexed() {
         let mut w: Vec<Option<WeaponDef>> = std::iter::once(None)
-            .chain((0..70).map(|i| {
+            .chain((0..NUM_AMMO + 6).map(|i| {
                 Some(WeaponDef {
                     ammo_name: "a".into(),
                     clip_name: format!("clip{i}"),
@@ -1502,13 +1503,14 @@ mod tests {
             }))
             .collect();
         crate::weapon_table::assign_indices(&mut w);
-        assert_eq!(w[63].as_ref().unwrap().clip_index, NUM_AMMO - 1);
-        assert!(w[64].is_none() && w[70].is_none());
+        assert_eq!(w[NUM_AMMO - 1].as_ref().unwrap().clip_index, NUM_AMMO - 1);
+        assert!(w[NUM_AMMO].is_none());
         let mut ps = PlayerState::spawn(glam::Vec3::ZERO, 0.0);
-        give(&mut ps, 70, 1);
-        ps.weapon = 70;
+        let past = NUM_AMMO as u8 + 2;
+        give(&mut ps, past, 1);
+        ps.weapon = past;
         let input = PmInput {
-            weapon: 70,
+            weapon: past,
             attack: true,
             ..Default::default()
         };

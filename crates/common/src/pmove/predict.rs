@@ -155,8 +155,8 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
     ps.weapon_time_ms = s16(PsField::WeaponTime);
     ps.weapon_delay_ms = s16(PsField::WeaponDelay);
     ps.weap_anim = int(PsField::WeapAnim);
-    ps.ammo = w.arrays.ammo;
-    ps.ammoclip = w.arrays.ammoclip;
+    ps.ammo[..64].copy_from_slice(&w.arrays.ammo);
+    ps.ammoclip[..64].copy_from_slice(&w.arrays.ammoclip);
     ps.weapon_rechamber = w.weapon_bits(p, PsField::WEAPON_RECHAMBER);
     ps.weapon_pos_frac = fguard::clamp(float(PsField::FWeaponPosFrac), 0.0, 1.0);
     ps.aim_spread_scale = float(PsField::AimSpreadScale);

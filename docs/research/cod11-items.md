@@ -1935,7 +1935,7 @@ the three Linux servers with test files; the strings are theirs):
 
 UO's playerstate has 128 rows each for ammo and clips, but the wire carries the
 first 64 (coduo-diff.md 5). VERIFIED (the instructions). INFERRED: a weapon past
-that shows no rounds on a retail client. vcod leaves such a weapon out.
+that is whole on the server and shows no rounds on a client.
 
 ### 15.2 A client without a mod's pak
 
