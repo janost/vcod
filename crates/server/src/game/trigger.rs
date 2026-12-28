@@ -658,8 +658,13 @@ pub fn link(host: &mut GameHost, cx: &mut Cx, id: EntId, spawnflags: i32) {
     let Some(t) = host.triggers.get(id).copied() else {
         return;
     };
+    // `SV_LinkEntity` grows a turned entity's box only for `r.bmodel`.
+    let kind = match t.shape.model {
+        Some(_) => LinkKind::Brush,
+        None => LinkKind::Item,
+    };
     let shape = |contents| LinkShape {
-        kind: LinkKind::Brush,
+        kind,
         contents,
         mins: t.shape.mins,
         maxs: t.shape.maxs,

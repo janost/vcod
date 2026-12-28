@@ -1363,7 +1363,10 @@ triggers; the box test is `game::cod4::item::player_touches`, held by
   (0x817e3f0) sets `absmin` and `absmax` to `r.currentOrigin` plus `mins`
   and `maxs` (0x817e60e..0x817e67b) and then less and plus the `fld1` it
   loaded at 0x817e424 (0x817e67e..0x817e6ca), so both boxes grow 1.
-  VERIFIED (the instructions, the straight path). The item's box is ±1
+  VERIFIED (the instructions, the straight path). Only `r.bmodel` (+0xf5,
+  tested at 0x817e5c0) sends a turned entity to the radius arms, and
+  `SP_trigger_radius` (0x80c9000..0x80c910d) does not set it, so a turned `trigger_radius` keeps its own box. VERIFIED
+  (the instructions). The item's box is ±1
   (6.1), linked at its `r.currentOrigin`. So the area cut binds in z for a
   crouched or prone player, an item linked up to 73 or 53 above the
   origin, and `BG_PlayerTouchesItem` binds otherwise. VERIFIED (the

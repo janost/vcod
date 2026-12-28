@@ -181,6 +181,7 @@ pub struct LinkShape {
 /// links with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkKind {
+    /// A box with no model behind it: an item's, or a trigger's without a submodel.
     Item,
     Turret,
     /// A trigger's submodel (`r.bmodel`).

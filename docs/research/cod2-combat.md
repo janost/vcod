@@ -1504,6 +1504,15 @@ VERIFIED, the capture:
 
 Each changes in the frame of the cmd that changes the stance.
 
+**A turned trigger.** `SV_LinkEntity` (0x809c63a) grows a turned entity's
+box to its radius only for `r.bmodel`. A `trigger_radius` has none
+(`SP_trigger_radius`, 0x811c6e0), so it keeps its own box at any angles.
+VERIFIED (the decompile). Live (`bodies/toujane-bodies.txt`), `axis_flag`,
+turned about (1.5, 359.5, -1), hangs 60 over a standing man's origin:
+`isTouching` is 1, but `trigger` is never notified, since
+`G_TouchTriggers` asks the tree for 52 over the origin. 45 over him it is.
+VERIFIED, the capture. vcod: `trigger::link`.
+
 INFERRED, off the prepending lists: a shot that rewinds puts every client it
 moved at the head of his node's list, twice, so the highest slot of a node is
 met first by the next blast.
