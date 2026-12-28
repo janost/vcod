@@ -591,9 +591,16 @@ pub struct WaterLit {
     pub color: [f32; 4],
     /// The cube's image path; empty when the material names none.
     pub cube: String,
-    /// `textureWidth`: the height map is this square.
+    pub waves: WaterWaves,
+}
+
+/// What [`crate::water::WaterSetup`] builds its waves from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaterWaves {
+    /// The map is this square (CoD2's `textureWidth`).
     pub width: i32,
-    /// `horizontalWorldLength`, `verticalWorldLength`.
+    /// The world lengths over the rows and over the columns (CoD2's `horizontalWorldLength` and
+    /// `verticalWorldLength`).
     pub lengths: [f32; 2],
     pub amplitude: f32,
     pub wind_speed: f32,

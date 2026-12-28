@@ -62,6 +62,7 @@ pub mod ui_menu;
 pub mod vehiclepose;
 pub mod vis;
 pub mod voicechat;
+pub mod water;
 pub mod weapon;
 pub mod weapon_table;
 pub mod x87;

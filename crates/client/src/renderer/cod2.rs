@@ -1154,7 +1154,7 @@ impl<'a> Cod2Builder<'a> {
     fn cod4_water_sim(&mut self, name: &str) -> Option<Cod4WaterSim> {
         let (_, w) = self.waters.iter().find(|(n, _)| n == name)?;
         let setup =
-            vcod_cod2::water::WaterSetup::from_spectrum(w.width, w.h0.clone(), w.omega.clone())?;
+            vcod_common::water::WaterSetup::from_spectrum(w.width, w.h0.clone(), w.omega.clone())?;
         let side = w.width as u32;
         let shape = Shape {
             format: wgpu::TextureFormat::R8Unorm,
@@ -1773,12 +1773,12 @@ fn upload_probe(
 /// run to the view's time as 1.7's `R_UploadWaterTexture` does, once per
 /// distinct time.
 pub(super) struct Cod4WaterSim {
-    setup: vcod_cod2::water::WaterSetup,
+    setup: vcod_common::water::WaterSetup,
     /// Its own image in the buckets, written in place.
     image: Handle,
     mips: u32,
     time: Option<f32>,
-    scratch: vcod_cod2::water::WaterScratch,
+    scratch: vcod_common::water::WaterScratch,
     /// The record of the one material that reads it.
     material: u32,
     /// The world batches that draw it ([`Cod2World::place_waters`]).

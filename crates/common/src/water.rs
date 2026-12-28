@@ -1,11 +1,11 @@
-//! CoD2's water height map (docs/research/cod2-materials.md 9.12): a Phillips spectrum seeded once
-//! per water def (`R_CreateWaterSetup`), run to the view's time by retail's sine table and inverse
-//! FFT into an L8 image with its mips each frame (`RB_UploadWaterTexture`). Every step keeps
-//! retail's f32 operation order.
+//! The water waves of CoD2 and CoD4 (docs/research/cod2-materials.md 9.12): a Phillips spectrum
+//! seeded once per water def (`R_CreateWaterSetup`), run to the view's time by retail's sine table
+//! and inverse FFT into an L8 height map with its mips each frame (`RB_UploadWaterTexture`). Every
+//! step keeps retail's f32 operation order.
 
+use crate::material::WaterWaves;
+use crate::rng::GlibcRand;
 use std::sync::OnceLock;
-use vcod_common::material::WaterLit;
-use vcod_common::rng::GlibcRand;
 
 /// The gravity `R_LoadWaterSetup`'s caller stores in every setup
 /// (0x44480000).
@@ -125,7 +125,8 @@ pub struct WaterSetup {
 }
 
 /// Clamped to 4..=256, `None` when not a power of two: the bit reversal table holds 256 and the
-/// first FFT stage reads four. Retail's own limit is not known (cod2-materials.md 9.12).
+/// first FFT stage reads four. Retail's own limit is not known
+/// (cod2-materials.md 9.12).
 pub fn texture_side(width: i32) -> Option<usize> {
     let side = width.clamp(4, 256) as usize;
     side.is_power_of_two().then_some(side)
@@ -135,7 +136,7 @@ impl WaterSetup {
     /// `R_CreateWaterSetup` (mac 0x109c00) over the def of mac 0x10459e: `horizontalWorldLength` on
     /// the rows, `verticalWorldLength` on the columns. One Gaussian pair is drawn per texel, also
     /// where the wind zeroes it. `None` for a width [`texture_side`] refuses.
-    pub fn new(w: &WaterLit, rng: &mut GlibcRand) -> Option<Self> {
+    pub fn new(w: &WaterWaves, rng: &mut GlibcRand) -> Option<Self> {
         let side = texture_side(w.width)?;
         let (cols, rows) = (side as i32, side as i32);
         let [dir_x, dir_y] = w.wind_direction;
@@ -304,8 +305,8 @@ impl WaterSetup {
     }
 }
 
-/// The buffers [`WaterSetup::levels_into`] and
-/// [`WaterSetup::levels_cod4_into`] keep between frames.
+/// The buffers [`WaterSetup::levels_into`] and [`WaterSetup::levels_cod4_into`] keep between
+/// frames.
 #[derive(Default)]
 pub struct WaterScratch {
     field: Vec<[f32; 2]>,
@@ -420,10 +421,8 @@ mod tests {
         );
     }
 
-    fn harbor() -> WaterLit {
-        WaterLit {
-            color: [0.2, 0.3, 0.4, 1.0],
-            cube: "images/elalamein_water_ft.iwi".into(),
+    fn harbor() -> WaterWaves {
+        WaterWaves {
             width: 64,
             lengths: [37.0, 37.0],
             amplitude: 0.06,
@@ -484,7 +483,7 @@ mod tests {
 
     #[test]
     fn a_width_off_the_fft_is_refused() {
-        let w = WaterLit {
+        let w = WaterWaves {
             width: 100,
             ..harbor()
         };
