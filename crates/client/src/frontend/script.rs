@@ -214,7 +214,7 @@ impl Ui {
                     let value = self
                         .script_cvar
                         .clone()
-                        .map(|c| self.ui_cvar(&c))
+                        .and_then(|c| self.cvar_in(menu, &c, shell))
                         .unwrap_or_default();
                     let name = fill(arg(1), &[&value]);
                     if cmd[0].eq_ignore_ascii_case("openforgametype") {
@@ -913,6 +913,22 @@ mod tests {
         // the next game starts without it
         ui.close_all();
         assert_eq!(ui.key_fields, [""; 5]);
+    }
+
+    #[test]
+    fn open_for_game_type_reads_the_items_own_cvar() {
+        let mut ui = ui_with_menu(
+            r#"{ menuDef { name "main" rect 0 0 640 480
+                 itemDef { name b text "b" type 1 rect 0 0 100 20 visible 1 cvar "mod_type"
+                   action { openForGameType "settings_%s" } } }
+               menuDef { name "settings_ctf" rect 0 0 640 480 } }"#,
+        );
+        let mut shell = Shell::new();
+        shell.execute("set mod_type ctf");
+        ui.open_main(&shell, &mut Vec::new());
+        ui.frame(Instant::now(), &shell);
+        click_named(&mut ui, "main", "b", &mut shell);
+        assert_eq!(top_name(&ui), "settings_ctf");
     }
 
     #[test]
