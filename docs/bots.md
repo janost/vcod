@@ -435,9 +435,7 @@ every 0.6 to 1.2 s.
 - It leaves a menu alone that opens while it plays.
 
 It cannot answer a class menu that no file or zone on the server holds: a
-CoD4 mod whose `mod.ff` is missing. A mod that starts to listen for a
-player's answers a frame after he connected misses those of a CoD2 bot,
-which is in the game at once.
+CoD4 mod whose `mod.ff` is missing.
 
 ## Per game
 
