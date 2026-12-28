@@ -302,7 +302,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     world probes round a step.
 - `rcon.rs`, `console.rs`, `stdin_console.rs` (stdin lines into the
   console queue), `tty_console.rs` (CoD1's tty line editor), `cvars/`, `master.rs` (heartbeat), `area.rs`
-  (the entity area tree), `tick_trace.rs`, `tick_profile.rs`.
+  (the entity area tree), `tick_trace.rs`, `tick_profile.rs`. The binary:
+  `main.rs`, `config.rs` (`--config`).
 
 ## vcod (`crates/client`)
 

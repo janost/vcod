@@ -125,6 +125,7 @@ servers) joins without one. vcod-server checks no keys.
 
 ```
 vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype <gt>]
+vcod-server --config server.cfg
 ```
 
 | Flag | Does |
@@ -134,6 +135,7 @@ vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype
 | `--max-clients <n>` | `sv_maxclients`, default 8, 1 to 64. Bots count: more `--bots` than slots is refused. |
 | `--gametype <gt>` | The script under `maps/mp/gametypes/`. Default `dm` (CoD4 `war`). A name the install has no script for ends the start with the list it has. |
 | `--set NAME=VALUE` | Retail's `+set`, repeatable. |
+| `--config <file>` | Read a server config before the first level loads, repeatable ([below](#config-file)). |
 | `--bots <n>`, `--bots-peaceful` | Start with `n` bots, which fight; with `--bots-peaceful` they never fire ([bots.md](bots.md)). |
 | `--ban-file <path>` | Keep `banUser`/`banClient` bans in another file than `<home>/main/ban.txt` (below). |
 | `--nav-cache <dir>` | Where the bots' navigation graphs are kept between runs, keyed by the map file and the server binary. Default `navcache/` in the home folder, else beside the binary, or none when the binary sits inside the game dir. |
@@ -154,6 +156,42 @@ anyone, rate limited per address and server-wide where retail is not
 ([protocol-1.1.md](protocol-1.1.md), the last section). Keep it on a
 LAN or behind a firewall you control. Admin goes through the stdin
 console or rcon, so set `rconPassword` before you need rcon.
+
+### Config file
+
+`vcod-server --config server.cfg` starts as retail's `+exec server.cfg
++map_rotate` does: the file's cvars are set before the first level loads,
+and the map is the first of `sv_mapRotation`. It works the same for every
+game, and keeps the passwords out of the process list and the shell history.
+
+```
+// server.cfg
+set sv_hostname "my server"
+set sv_maxclients 20
+set rconPassword "<pw>"
+sets _Admin "me"
+set scr_friendlyfire 1
+set sv_mapRotation "gametype sd map mp_carentan gametype tdm map mp_brecourt"
+```
+
+- The file is looked for in the working directory, then in the `fs_game`
+  folder given with `--set` and in the game's own (`uo/`, `main/`), the home
+  folder ahead of the install. One that cannot be read ends the start.
+- `set`, `seta`, `sets` and `setu` lines, and `<cvar> <value>` for a cvar of
+  the engine, count before the load wherever they stand. What `--set` does
+  below, a line can do, `fs_game` and `net_port` included.
+- `--set` and the other flags outrank the file, whatever their order. Only a
+  `gametype` word in the rotation outranks `--gametype`, as in `map_rotate`.
+- `<map>` on the command line outranks the file's map, and the rotation then
+  starts with its first entry. Without it, a `map <map>` line in the file
+  names the first map in place of the rotation. The start runs a `map_rotate`
+  line itself, so the file may end with one.
+- A first map that the install does not have ends the start, and so does no
+  map at all.
+- `exec <file>` reads that file in its place. Every other line, such as `say`
+  or `addbot 4`, runs on the console once the level is up.
+- `seta` is not saved: a `set` or `seta` from rcon is gone after a restart
+  unless you write it into the file too.
 
 ### `--set`
 
