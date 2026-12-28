@@ -37,8 +37,8 @@ impl Digest {
 }
 
 const MAPS: [(&str, u64, u64); 2] = [
-    ("mp_crash", 0x325f_bbba_74c2_a77a, 0x67de_aa3c_d9aa_155d),
-    ("mp_backlot", 0x4813_72f3_bc4d_8cce, 0x73ea_64bd_822a_f8f2),
+    ("mp_crash", 0x81d8_6885_8abd_1f41, 0x67de_aa3c_d9aa_155d),
+    ("mp_backlot", 0xcefe_c0b0_0fb4_e2aa, 0x73ea_64bd_822a_f8f2),
 ];
 
 fn spawns(map: &Map) -> Vec<([f32; 3], f32)> {
@@ -68,17 +68,7 @@ fn the_light_grid_lookup_holds_its_bits() {
         let (map, walked) = Map::load(&install, "english", name).unwrap();
         let g = map.light_grid.as_ref().unwrap();
         let clip = ClipMap::from_assets(&walked.assets).unwrap();
-        let blocked = |a: [f32; 3], b: [f32; 3]| {
-            clip.trace(
-                a.into(),
-                b.into(),
-                Vec3::ZERO,
-                Vec3::ZERO,
-                vcod_cod4::lightgrid::SIGHT_MASK,
-            )
-            .fraction
-                < 1.0
-        };
+        let blocked = |a: [f32; 3], b: [f32; 3]| vcod_cod4::lightgrid::blocked(&clip, a, b);
         let lights = vcod_cod4::primarylight::PrimaryLights::of(&map);
         let mut points: Vec<([f32; 3], u8)> = map
             .static_models

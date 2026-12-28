@@ -104,7 +104,7 @@ pub(super) struct Sweep {
     grow: Vec3A,
     /// Whose float model the set-up and the kernels keep.
     pub floats: TraceFloats,
-    /// What a sweep keeps off a brush, [`CLIP_EPS`]. A CoD2 sight trace keeps nothing.
+    /// What a sweep keeps off a brush, [`CLIP_EPS`]. A sight trace keeps nothing.
     pub brush_eps: f32,
 }
 
@@ -694,8 +694,8 @@ impl<'a> Cx<'a> {
     /// fraction kept, the leave fraction stored at each update, the fraction out in one store.
     fn trace_brush_kept(&self, b: &CBrush, tr: &mut ClipTrace) {
         let sw = &self.sw;
-        let eps = f64::from(CLIP_EPS);
-        // `fmin(d1, CLIP_EPS)` on the stack, the difference unrounded.
+        let eps = f64::from(sw.brush_eps);
+        // `fmin(d1, eps)` on the stack, the difference unrounded.
         let fmin_eps = |d1: f64| if eps - d1 < 0.0 { eps } else { d1 };
         let (mut enter, mut leave) = (0.0f64, tr.fraction);
         let mut allsolid = true;

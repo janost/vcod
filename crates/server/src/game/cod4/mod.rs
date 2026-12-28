@@ -614,6 +614,9 @@ pub struct Cod4HostState {
     /// (`combat::DeathGrenade4`).
     pub death_grenades: Vec<combat::DeathGrenade4>,
     pub items: Vec<combat::Item4>,
+    /// The map's weapons until `FinishSpawningItem` places them, each with its level time. No
+    /// client is sent or touches one before.
+    pub placing: Vec<(i32, combat::Item4)>,
     /// The grenades in the world and the fuses' burst entities
     /// (`missile`).
     pub missiles: Vec<missile::Missile4>,
@@ -621,6 +624,9 @@ pub struct Cod4HostState {
     /// Entities freed once the next frame's engine notifies have reached
     /// them (a burst grenade's `explode` and `death`).
     pub free_next: Vec<vcod_gsc::EntId>,
+    /// The items taken since then: freed with them, but gone to `isDefined` from the take on
+    /// (cod4-combat.md 6.2.1).
+    pub taken: Vec<vcod_gsc::EntId>,
     /// The clients a bullet's antilag moved (`G_AntiLagRewindClientPos`
     /// at 0x808a71c) at their rewound `r.currentOrigin`, until its restore
     /// (0x808a99a): what a `dropItem` inside the round's damage reads.
@@ -976,9 +982,11 @@ impl Default for Cod4HostState {
             damage_ops: Vec::new(),
             death_grenades: Vec::new(),
             items: Vec::new(),
+            placing: Vec::new(),
             missiles: Vec::new(),
             bursts: Vec::new(),
             free_next: Vec::new(),
+            taken: Vec::new(),
             antilag: HashMap::new(),
             script_poses: Vec::new(),
             clip: None,
