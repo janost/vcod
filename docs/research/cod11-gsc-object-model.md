@@ -289,11 +289,12 @@ fourteen hudelem methods write it.
 
 #### What an unwritten field reads
 
-VERIFIED (`probe_hud_defaults` on 1.1d, 1.5b, UO, CoD2 1.3 and CoD4 1.7): a
-new element has a value in every field of its game's table, so
-`h.x = h.x + 10` works on one no script placed. The same reads gave the same
-lines on a `newTeamHudElem` (all five), and after eleven fields were written
-and `reset()` ran (1.1d, UO, CoD2, CoD4).
+A new element has a value in every field of its game's table, so
+`h.x = h.x + 10` works on one no script placed. VERIFIED
+(`probe_hud_defaults` on 1.1d, 1.5b, UO, CoD2 1.3 and CoD4 1.7, the table
+below). The same reads gave the same lines on a `newTeamHudElem` (all five),
+and after eleven fields were written and `reset()` ran (1.1d, UO, CoD2,
+CoD4). VERIFIED (live).
 
 | fields | value |
 |---|---|

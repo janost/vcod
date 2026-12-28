@@ -3273,8 +3273,8 @@ Kept out, with no take and no stock data reaching them:
   registration at 0x817f429). vcod: `GameHost::localized_index`, without the
   two dvars.
 - `setText` (0x808f7f6) packs its first argument (0x80c02aa): a localized
-  string as its key, a string or a number as `\x15` and the text, a player as
-  his name. VERIFIED (the instructions; `setText(5)` runs live). 1.1's and
+  string as its key, a string or a number as `\x15` and the text, nothing for
+  `""`, a player as `\x15` and his name. VERIFIED (the instructions; `setText(5)` runs live). 1.1's and
   CoD2's take a localized string alone. vcod: `hud::set_text`.
 - `cod4_boot` compares slots 2, 9, 11, 12, 19 and 309..2314 one for one
   with the capture after 30 s of an empty server (the prematch's 15 s

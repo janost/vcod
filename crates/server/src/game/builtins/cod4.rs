@@ -885,11 +885,14 @@ pub(super) mod tests {
             let hud = Some(Target::Entity(
                 host.ents.spawn_hud_elem(cx, host.profile.game).unwrap(),
             ));
+            let empty = s(cx, "");
             let mut set = |v: Value| super::super::hud::set_text(&mut host, cx, hud, &[v]);
             set(Value::Int(5)).unwrap();
             assert!(set(Value::Undefined).is_err(), "undefined is no text");
+            set(empty).unwrap();
             let (first, _) = host.allocators.layout().bounds(CsRange::Localized);
-            assert_eq!(host.configstrings[first], "\u{15}5");
+            let texts = [0, 1].map(|i| host.configstrings[first + i].as_str());
+            assert_eq!(texts, ["\u{15}5", ""], "an empty text takes no slot");
         });
     }
 
