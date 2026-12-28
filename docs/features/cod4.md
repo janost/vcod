@@ -601,7 +601,7 @@ Ranked by how much a player notices.
   `setvotestring`, `setvotetime`, `setvoteyescount`, `setwinningplayer`,
   `setwinningteam`, `showallparts`, `showtoplayer`, `soundexists`,
   `startparty`, `startprivatematch`, `stopallrumbles`, `stoplocalsound`,
-  `updateclientnames`, `usetriggerrequirelookat`, `vectorfromlinetopoint`,
+  `usetriggerrequirelookat`, `vectorfromlinetopoint`,
   `vectorlerp`, `vibrate`, `weaponisboltaction`, `weaponissemiauto`,
   `weapontype`.
   The server's log warns about each one a map's scripts call; a script

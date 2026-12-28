@@ -1137,7 +1137,8 @@ the localized lines, chat, votes, the game's log lines and the client states rea
 it. The engine's copy (`Conn::name`, `Client::name`) follows the userinfo at once,
 for `status`, `kick <name>`, `getstatus` and the drop line. A rename counts
 against the client's script string budget, past which the game keeps the old name;
-that is vcod's own. `updateClientNames` has no handler.
+that is vcod's own, and a held name counts as it arrives. `HostClient::new_name` is
+`newnetname`, which `updateClientNames` copies over `name`.
 
 ### 3.5 `svc_download` (5)
 

@@ -723,6 +723,9 @@ pub struct HostClient {
     /// The game's name for the client (1.1's `gclient+0x21b4`), the one
     /// home of the entity's `.name` too (`game::netname`).
     pub name: String,
+    /// `newnetname` (1.1's `gclient+0x212c`): the last userinfo's cleaned name, which
+    /// `updateClientNames` copies over `name`.
+    pub new_name: String,
     /// Where the client's commands come from, which each engine writes ahead
     /// of them: the key of [`crate::game::script::CLIENT_STRING_BUDGET`].
     /// `None` for a client no engine holds (a test's).
@@ -800,6 +803,7 @@ impl Default for HostClient {
             vitals: Vitals::default(),
             roster: None,
             name: String::new(),
+            new_name: String::new(),
             addr: None,
             buttons: 0,
             last_cmd: vcod_common::net::msg::NULL_USERCMD,

@@ -388,7 +388,7 @@ Ranked by how much a player notices, worst first.
   `setentertime`, `setleftarc`, `setreverb`,
   `setrightarc`, `settoparc`, `setvotenocount`, `setvotestring`, `setvotetime`,
   `setvoteyescount`, `setwinningplayer`, `setwinningteam`, `showtoplayer`,
-  `soundexists`, `updateclientnames`.
+  `soundexists`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - `sightTracePassed` sees through smoke, which vcod's server does not

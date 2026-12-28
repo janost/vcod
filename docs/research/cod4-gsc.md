@@ -4757,14 +4757,14 @@ VERIFIED (both consoles, 8.1's table).
   (0x8170320), then a tail call of the game's `ClientUserinfoChanged`
   (0x80a8068). VERIFIED.
 - `ClientUserinfoChanged` reads `cg_predictItems`. Unless the client's
-  `sess.connected` (+0x2f8c) is 2 and the level's name mode (0x836f6d8) is
+  `sess.connected` (+0x2f8c) is 2 and the level's name mode (0x836f8d8) is
   set, it cleans the userinfo's `name` into the client state's name
   (+0x3048: leading spaces dropped, at most 15 characters, `UnnamedPlayer`
   when empty) and copies it into `newnetname` (+0x2fd8); with both set it
   cleans the name into `newnetname` alone. VERIFIED (0x80a811e..0x80a8213,
   0x80a829f..). `updateClientNames` (0x80bd356) copies `newnetname` over the
   name of each client in the game, a script error out of `manual_change`
-  (0x821d8a8). VERIFIED (0x80bd35f..0x80bd40d). The cleaning drops every
+  (0x821d988). VERIFIED (0x80bd35f..0x80bd40d). The cleaning drops every
   colour pair (0x80a8284) and a fourth space in a row (0x80a826b..0x80a8279).
   VERIFIED (the instructions).
 - `setClientNameMode`: stock `war`, `dm`, `dom`, `koth` and `sab` pass

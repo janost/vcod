@@ -4,7 +4,7 @@
 //! `probe_cvar`'s retail capture.
 
 use crate::cvars::Domain;
-use crate::game::host::{GameHost, LevelLatch};
+use crate::game::host::{GameHost, HostClient, LevelLatch};
 use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::{Builtin, Recv, Ret};
@@ -21,6 +21,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("exitlevel", exit_level),
     ("map_restart", map_restart),
     ("setclientnamemode", set_client_name_mode),
+    ("updateclientnames", update_client_names),
 ];
 
 /// C `atoi` as the Linux servers read it (`strtol`).
@@ -347,6 +348,19 @@ pub fn set_client_name_mode(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args:
         "manual_change" => ClientNameMode::Manual,
         _ => return Err(ErrorKind::BadType("setClientNameMode: unknown mode")),
     };
+    Ok(Value::Undefined)
+}
+
+/// `updateClientNames()` (1.1d 0x5ba90, CoD2 0x8115f28, CoD4 0x80bd356): each client in the game
+/// takes his last userinfo's name.
+fn update_client_names(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
+    if host.client_name_mode == ClientNameMode::Auto {
+        return Err(ErrorKind::BadType("Only works in [manual_change] mode"));
+    }
+    let in_game = |c: &&mut HostClient| c.roster.is_some_and(|r| r.active);
+    for c in host.clients.iter_mut().filter(in_game) {
+        c.name.clone_from(&c.new_name);
+    }
     Ok(Value::Undefined)
 }
 
