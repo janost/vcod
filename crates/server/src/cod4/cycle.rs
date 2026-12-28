@@ -194,7 +194,7 @@ impl Cod4Server {
         self.game
             .cvars
             .clear_flags(crate::cvars::flag::SCRIPT_SERVERINFO);
-        let info = self.serverinfo();
+        let info = self.game.cvars().serverinfo().to_string();
         self.init_game_log(&info, self.core.sv_time_ms);
         // A copy, so that a load that fails leaves the table.
         let cvars = self.game.cvars.clone();

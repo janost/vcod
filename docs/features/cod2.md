@@ -285,7 +285,8 @@ retail captures in section 9):
   entities as retail's do, the melee's swing with retail's reach and
   width, its corner traces, the script's `radiusDamage`, damage and
   look-at triggers, binoculars, the sniper's breath hold.
-- The weapon a death drops, picked up by touch or swapped on the use key.
+- The weapon a death drops or a script's `spawn("weapon_<name>", ...)`
+  makes (6.3.2), picked up by touch or swapped on the use key.
   Past `g_maxDroppedWeapons` drops, the one farthest from the players is
   freed (cod2-combat.md 6.3.1).
 - The killcam replays the killer's view out of the engine's frame
@@ -342,7 +343,7 @@ stock content. Most need `COD2_DIR` and pass vacuously without it.
 | `trace_ab`, `examples/trace_probe.rs` | the clip map's traces against retail ([cod2-d3dbsp-format.md](../research/cod2-d3dbsp-format.md)) |
 | `cod2_combat_ab`, `cod2_hitpose_ab`, `cod2_antilag_ab`, `cod2_pickup_ab` | shots, hit poses, antilag and pickups ([cod2-combat.md](../research/cod2-combat.md) 9) |
 | `cod2_killcam_ab`, `cod2_turret_ab` | the killcam and mounted guns |
-| `cod2_movers_ab` | a script mover under, beside and over a player (cod2-movement.md 23) |
+| `cod2_movers_ab` | a script mover under, beside and over a player, a spawned gun lying on it (cod2-movement.md 23) |
 | `cod2::wire_ab` | the server's wire against a retail session (cod2-protocol.md 15) |
 | `client_tools cod2_map_census` | every stock map through the server, a spectating client, a headless frame and a walk from each spawn |
 | `tools/cod2_soak.sh` | per map, six bots through dm, tdm, sd, ctf, hq with the client playing ([cod2-client-perf.md](../research/cod2-client-perf.md), "The soak") |

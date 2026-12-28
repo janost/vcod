@@ -1,5 +1,6 @@
 //! Retail's mover capture (`vcod-cod2`'s `movers/toujane-slab.txt`, cod2-movement.md 23) replayed
-//! through `Cod2Level`: `probe_movers.gsc` moves a brush model under, into and onto the one player.
+//! through `Cod2Level`: `probe_movers.gsc` moves a brush model under, into and onto the one player,
+//! an mp40 it spawned lying on top.
 
 use std::rc::Rc;
 
@@ -13,6 +14,18 @@ const CAPTURE: &str = include_str!("../../../cod2/tests/fixtures/movers/toujane-
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/movers/probe_movers.gsc");
 
 const BASE: [&str; 3] = ["pos.trBase[0]", "pos.trBase[1]", "pos.trBase[2]"];
+
+/// What the spawned gun's row holds as whole numbers.
+const GUN: [&str; 7] = [
+    "eType",
+    "index",
+    "eFlags",
+    "clientNum",
+    "groundEntityNum",
+    "pos.trType",
+    "pos.trTime",
+];
+const LIE: [&str; 3] = ["apos.trBase[0]", "apos.trBase[1]", "apos.trBase[2]"];
 
 /// The words of the first `PROBE <what>` line.
 fn probe<'a>(cap: &'a Capture, what: &str) -> Vec<&'a str> {
@@ -58,6 +71,7 @@ fn a_mover_takes_its_players_along_as_retails_does() {
         return;
     };
     let slab: u32 = probe(&cap, "slab ")[1].parse().unwrap();
+    let gun: u32 = probe(&cap, "gun ")[1].parse().unwrap();
     let phase = |t: i32| {
         let p = cap.probes.iter().rev().find(|p| {
             let at = p.strip_prefix("phase ").and_then(|p| p.split(' ').nth(1));
@@ -112,9 +126,27 @@ fn a_mover_takes_its_players_along_as_retails_does() {
             let on = |e| format!("{}", eword(e, w) as i32);
             check(w, on(&a.f), on(r));
         }
-        let base = |e| Vec3::from(BASE.map(|w| f32::from_bits(eword(e, w))));
-        if base(&a.f).distance(base(r)) > 0.001 {
-            check("slab", format!("{}", base(&a.f)), format!("{}", base(r)));
+        let at = |e, words: [&str; 3]| Vec3::from(words.map(|w| f32::from_bits(eword(e, w))));
+        if at(&a.f, BASE).distance(at(r, BASE)) > 0.001 {
+            check(
+                "slab",
+                format!("{}", at(&a.f, BASE)),
+                format!("{}", at(r, BASE)),
+            );
+        }
+        let ours = (level.rt.host.ents.iter_inuse()).find(|(_, e)| e.item.is_some());
+        let ours = ours.and_then(|(id, _)| ents.get(&id.0));
+        let ours = ours.and_then(crate::game::cod2_wire::to_cod2_entity);
+        let (a, r) = (ours.expect("our gun"), &snap.ents[&gun]);
+        for w in GUN {
+            let on = |e| format!("{}", eword(e, w) as i32);
+            check(w, on(&a.f), on(r));
+        }
+        for words in [BASE, LIE] {
+            if at(&a.f, words).distance(at(r, words)) > 0.001 {
+                let on = |e| format!("{}", at(e, words));
+                check(words[0], on(&a.f), on(r));
+            }
         }
     }
     let abort = level.rt.aborts();

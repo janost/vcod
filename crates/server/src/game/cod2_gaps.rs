@@ -76,6 +76,36 @@ fn a_spot_a_player_moved_to_would_telefrag() {
     assert_no_script_errors(&mut f);
 }
 
+/// cod2-combat.md 6.3.2, each name on a thread of its own.
+#[test]
+fn a_running_level_spawns_only_the_weapons_it_has() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.level.rt.install_for_test(
+        "ask() {\n\
+             level.log = \"\";\n\
+             thread one(\"weapon_MP40_mp\");\n\
+             thread one(\"weapon_nosuch_mp\");\n\
+             thread one(\"weapon_none\");\n\
+         }\n\
+         one(name) {\n\
+             gun = spawn(name, (0, 0, 5000), 1);\n\
+             level.log += gun.classname + gun.angles[2];\n\
+         }\n",
+    );
+    let ent = f.level.rt.client_entity(1).unwrap();
+    f.level.rt.start_thread_for_test(ent, "ask");
+    f.frame();
+    assert_eq!(f.level.rt.level_field_str("log"), "weapon_MP40_mp0");
+    let aborts = f.level.rt.aborts();
+    assert_eq!(aborts.len(), 2, "{aborts:?}");
+    for (abort, name) in aborts.iter().zip(["weapon_nosuch_mp", "weapon_none"]) {
+        let text = format!("unable to spawn \"{name}\" entity");
+        assert!(abort.contains(&text), "{abort}");
+    }
+}
+
 /// `G_RadiusDamage` (0x81022a0) walks the area tree, whose lists start with the last one linked, and
 /// runs each `G_Damage` before it measures the next.
 #[test]

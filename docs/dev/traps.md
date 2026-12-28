@@ -1111,7 +1111,7 @@ otherwise.
   `serverinfo` and `systeminfo` read the live dvars. A test that writes a
   dvar ticks a frame before reading configstring 0. A load clears a
   script's `setCvar(.., true)` mark only on dvars sorted at or past
-  `sv_cheats` (`cod2-protocol.md` 15.4.1.5). A fresh `makeCvarServerInfo`
+  `sv_cheats`, and no console `sets` (`cod2-protocol.md` 15.4.1.5). A fresh `makeCvarServerInfo`
   dvar reaches the mirror only with the next mirrored write, and then in
   the block's first empty slot, not its sorted place: mid-level the block
   is not sorted, only a spawn sorts it.

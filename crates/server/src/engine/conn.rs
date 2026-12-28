@@ -865,20 +865,10 @@ impl<G: ConnGame> Engine<G> {
     /// `CS_ZOMBIE` (cod2-protocol.md 1.5, cod4-handshake.md 14).
     pub(crate) fn svc_status(&mut self, challenge: &str) -> String {
         let mut info = G::serverinfo(self);
-        // `Info_SetValueForKey` drops a value's `\`, `;` and `"`, so a
-        // challenge cannot add keys (cod2-protocol.md 1.5).
-        let mut add = |k: &str, v: String| {
-            let v = vcod_common::net::connectionless::info_value(v);
-            if !v.is_empty() {
-                info.push_str(&format!("\\{k}\\{v}"));
-            }
-        };
-        add("challenge", challenge.to_string());
-        add(
-            "pswrd",
-            u8::from(!G::cvar(self, "g_password").is_empty()).to_string(),
-        );
-        add("mod", u8::from(G::modded(self)).to_string());
+        info.set_value_for_key("challenge", challenge);
+        let password = !G::cvar(self, "g_password").is_empty();
+        info.set_value_for_key("pswrd", u8::from(password));
+        info.set_value_for_key("mod", u8::from(G::modded(self)));
         let mut text = format!("statusResponse\n{info}\n");
         for slot in 0..self.core.clients.len() {
             let score = G::status_score(self, slot);

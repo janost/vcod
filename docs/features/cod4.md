@@ -495,7 +495,7 @@ stale player in the scripts.
   `clientkick`, `kick` (bans for `sv_kickBanTime`; `kick all`),
   `onlykick`, `tempBanClient`, `tempBanUser`, `banUser`, `banClient`,
   `unbanUser` (`ban.txt`), `heartbeat`, `killserver`, the
-  dvar commands (`set`, `seta`, `setu`, `toggle`, `togglep`, `reset`,
+  dvar commands (`set`, `seta`, `sets`, `setu`, `toggle`, `togglep`, `reset`,
   `setfromdvar`, `dvar_bool`/`int`/`float`, `setdvartotime`),
   `writeconfig`, `vstr`, `exec` (a zone's rawfile, then iwds and files
   in 1.7's order), `cmdlist`, and the map commands. Each runs from

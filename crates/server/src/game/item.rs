@@ -1307,7 +1307,8 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     // Contents 0 and a link (0x4d90c, 0x4da33): out of the tree.
     link(host, cx, id, 0);
     let now = host.level_time_ms;
-    if state.dropped {
+    // CoD2's `Touch_Item` (0x8105cac) frees a placed item too.
+    if state.dropped || host.profile.game != vcod_common::game::Game::Cod1 {
         host.ents
             .schedule(id, ThinkFn::Free, now + FREE_AFTER_PICKUP_MS);
     } else if let Some(secs) = respawn {

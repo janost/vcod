@@ -565,7 +565,8 @@ fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     let protocol = protocol(&args.set, &fs)?;
     // Retail drops the load and idles (xmodel-v14-format.md 5.3.2.1); vcod
     // ends a start that would have no level, as on a missing map.
-    if let Some(e) = vcod_common::props::static_model_error(&bsp.entities, protocol.is_uo()) {
+    let uo = protocol.is_uo();
+    if let Some(e) = vcod_common::props::static_model_error(&bsp.entities, Game::Cod1, uo) {
         bail!("loading {}: {e}", args.map);
     }
     let map_source = fs.map_checksum(&args.map).unwrap_or(0);

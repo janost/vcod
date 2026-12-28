@@ -47,7 +47,7 @@ fn modwarfare_boots_its_own_scripts_and_names_the_mod_as_retail() {
     let gs = s.client.gamestate.expect("a gamestate");
     let cs = |i: u16| vcod_common::text::latin1(gs.configstring(i));
     let retail0 = pairs(&cs(0));
-    let ours0 = pairs(&sv.serverinfo());
+    let ours0 = pairs(&sv.game.cvars().serverinfo().to_string());
     assert_eq!(
         ours0.first(),
         retail0.first(),

@@ -2380,6 +2380,16 @@ impl GameHost {
         }
     }
 
+    /// The item row a spawned classname names, CoD2's `G_GetItemForClassname` (0x811a9ba): behind
+    /// `weapon_` it takes any weapon the level has, and loads a new one while it starts.
+    pub fn item_of_class(&mut self, classname: &str) -> Option<usize> {
+        let registered = self.profile.weapons == WeaponNumbering::Registered;
+        match classname.strip_prefix("weapon_").filter(|_| registered) {
+            Some(name) => self.weapon_index(name),
+            None => crate::items::classname_index(self.defs, classname),
+        }
+    }
+
     /// `RegisterItem` (0x4e504; object model doc 15): the bit, the alt mode, both models,
     /// configstring 8. A new item is an error once `initializing` is clear. The alt mode gets the
     /// item's own model pair; no stock alt file tells retail's reading apart.
