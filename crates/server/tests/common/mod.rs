@@ -20,7 +20,7 @@ pub use cmds::*;
 pub use combat::*;
 pub use join::*;
 pub use lobby::{DirectInput, Lobby, Peer, exchange};
-pub use log::{kv, vec3, vectors};
+pub use log::{kv, placed, vec3, vectors};
 pub use netchan::*;
 pub use probe::*;
 pub use sd::*;

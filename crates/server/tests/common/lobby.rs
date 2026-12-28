@@ -1,6 +1,8 @@
 //! The one frame loop of the client-driven tests, for any number of clients.
 
-use super::{ADDR, ClientEnd, CmdInput, FRAME_MS, Join, ProbeHold, Queues, SentPackets, holding};
+use super::{
+    ADDR, ClientEnd, CmdInput, Cmds, FRAME_MS, Join, ProbeHold, Queues, SentPackets, holding,
+};
 use std::cell::RefCell;
 use std::net::SocketAddr;
 use std::rc::Rc;
@@ -155,13 +157,37 @@ impl Peer {
         }
         let mut cmds = self.hold.cmds(&self.cl, self.input.buttons);
         self.input.apply(&mut cmds);
+        self.press(&mut cmds);
+        Some(cmds)
+    }
+
+    /// The logged inputs on `cmds`, once there are any.
+    fn press(&self, cmds: &mut [UserCmd]) {
         if !self.pressed.is_empty() {
-            for c in &mut cmds {
+            for c in cmds {
                 let i = self.pressed.partition_point(|e| e.0 <= c.server_time);
                 (c.buttons, c.wbuttons, c.up) =
                     i.checked_sub(1).map_or((0, 0, 0), |i| self.pressed[i].1);
             }
         }
+    }
+
+    /// Takes the cmd times and inputs of `who`'s `CMDS` lines in `capture`.
+    pub fn replay(&mut self, capture: &str, who: &str) {
+        let cmds = Cmds::parse(capture, who);
+        (self.hold.framed, self.hold.times, self.hold.ran) = (true, cmds.times(), cmds.ran());
+        self.pressed = cmds.inputs();
+    }
+
+    /// [`Peer::probe_cmds`] for a probe that holds the view its placement gave
+    /// ([`ProbeHold::base`]) and sends the empty cmd until it has one.
+    pub fn placed_cmds(&mut self) -> Option<Vec<UserCmd>> {
+        if self.hold.base.is_none() || self.cl.state() != NetState::Active {
+            self.send_idle();
+            return None;
+        }
+        let mut cmds = self.hold.cmds(&self.cl, 0);
+        self.press(&mut cmds);
         Some(cmds)
     }
 

@@ -26,6 +26,27 @@ pub fn vectors(line: &str) -> Vec<[f32; 3]> {
         .collect()
 }
 
+/// A placement line's `getTime` and yaw.
+pub struct Placed {
+    pub t: i32,
+    pub yaw: f32,
+}
+
+/// Client `n`'s first `<head> <time> <n> <spot> <yaw>` line.
+pub fn placed<'a>(
+    lines: impl IntoIterator<Item = &'a str>,
+    head: &str,
+    n: usize,
+) -> Option<Placed> {
+    lines.into_iter().find_map(|l| {
+        let mut w = l.trim().strip_prefix(head)?.split_whitespace();
+        let t = w.next()?.parse().ok()?;
+        (w.next()?.parse() == Ok(n)).then_some(())?;
+        let yaw = w.next_back()?.parse().ok()?;
+        Some(Placed { t, yaw })
+    })
+}
+
 /// A line's `key=value` words.
 pub fn kv(line: &str) -> BTreeMap<&str, &str> {
     line.split_whitespace()
