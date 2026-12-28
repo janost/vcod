@@ -27,7 +27,7 @@ use std::sync::Arc;
 /// The CoD4 dvars an option control sets and the vcod cvar each is (cod4-front-end.md 9). `m_pitch`
 /// is set through `uiScript update ui_mousePitch`, `snd_volume` goes to the master volume
 /// ([`ScriptMenus::host_cvar`]).
-const VCOD_CVARS: [(&str, &str); 40] = [
+const VCOD_CVARS: [(&str, &str); 42] = [
     ("customclass1", "customclass1"),
     ("customclass2", "customclass2"),
     ("customclass3", "customclass3"),
@@ -68,6 +68,8 @@ const VCOD_CVARS: [(&str, &str); 40] = [
     ("ragdoll_enable", "ragdoll_enable"),
     ("winvoice_mic_reclevel", "winvoice_mic_reclevel"),
     ("winvoice_mic_scaler", "winvoice_mic_scaler"),
+    ("vc_bot_minplayers", "vc_bot_minplayers"),
+    ("vc_bot_skill", "vc_bot_skill"),
 ];
 
 /// The graphics pages' `ui_r_*` copies whose dvar vcod has: they live in the UI's table until the

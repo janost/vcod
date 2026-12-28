@@ -134,6 +134,7 @@ impl Ui {
         let assets = if load {
             let assets = load_menus(fs, MENU_LIST, language, &mut menus);
             let assets = load_menus(fs, INGAME_LIST, language, &mut menus).or(assets);
+            create::add_bot_rows(&mut menus);
             menus.extend(uo_popup(fs.game()));
             assets
         } else {
@@ -306,6 +307,7 @@ impl Ui {
         self.menus.clear();
         self.text_rects.borrow_mut().clear();
         self.assets = load_menus(fs, list, language, &mut self.menus);
+        create::add_bot_rows(&mut self.menus);
         self.menus.extend(uo_popup(fs.game()));
         // The script menus go with the rest until the cgame loads them again.
         self.list_menus = self.menus.len();
