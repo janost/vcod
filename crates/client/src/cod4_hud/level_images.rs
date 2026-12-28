@@ -112,6 +112,7 @@ impl Cod4Hud {
         let images = materials
             .iter()
             .filter_map(|m| image_of(l, &menus::material_name(l, m)));
-        images.chain(l.fonts.pages().cloned()).collect()
+        let pages = l.fonts.pages().map(|p| p.to_string());
+        images.chain(pages).collect()
     }
 }

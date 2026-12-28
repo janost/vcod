@@ -1,5 +1,7 @@
 //! Text and its glow, a message's lines, and the line of a lost connection.
 
+use std::sync::Arc;
+
 use super::assets::Loaded;
 use super::{image_of, quad, text_height};
 use crate::hud::HudQuad;
@@ -74,7 +76,7 @@ pub(super) fn push_glow(f: &Font, from: usize, scale: f32, glow: [f32; 4], out: 
         let ([gx, gy], [x1, y1]) = (q.verts[0], q.verts[2]);
         let (gw, gh) = (x1 - gx, y1 - gy);
         let (uvs, a) = (q.uvs, q.rgba[3]);
-        let page = format!("{}{}", crate::hud::ADDITIVE, q.texture);
+        let page: Arc<str> = format!("{}{}", crate::hud::ADDITIVE, q.texture).into();
         let (w, h) = (gw * 1.75, gh * 1.125);
         for (ox, oy) in GLOW_OFFSETS {
             let qx = gx - 0.375 * gw + ox * 2.0 * px;

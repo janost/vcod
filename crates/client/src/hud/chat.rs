@@ -263,7 +263,8 @@ impl Chat {
             let top = pos[1].trunc() + style.size * row as f32;
             if let Some(bar) = style.bar {
                 let lead: String = line.chars().take(2).chain(['x']).collect();
-                let [r, g, b, _] = super::font::split_color_codes(&lead, [1.0; 4])[0].1;
+                let first = super::font::coloured(&lead, [1.0; 4]).next();
+                let [r, g, b, _] = first.map_or([1.0; 4], |(_, rgba)| rgba);
                 let width = text_width(style.font, &line, scale).trunc();
                 let (x, w) = sp.axis(0, 0.0, width + style.pad, 1);
                 let (y, h) = sp.axis(1, top, style.size, 1);
@@ -569,7 +570,7 @@ mod tests {
         let mut out = Vec::new();
         c.build(&fonts, [1.0; 3], CHAT_TIME_MS - 100, &v, &mut out);
         // The strip, then shadow and glyph per character.
-        assert_eq!(out[0].texture, "hudColorBar");
+        assert_eq!(&*out[0].texture, "hudColorBar");
         assert!((out[0].rgba[3] - 0.3).abs() < 1e-4);
         assert!((out.last().unwrap().rgba[3] - 0.5).abs() < 1e-4);
         out.clear();

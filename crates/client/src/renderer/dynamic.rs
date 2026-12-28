@@ -1120,7 +1120,21 @@ pub(super) struct DynModel {
     pub(super) skins: Vec<Rc<EntSkin>>,
     /// Some surface takes the light grid; an unlit model skips the pick.
     pub(super) lit: bool,
+    /// No stage's shader moves its vertices: the posed box bounds them.
+    pub(super) rigid: bool,
     pub(super) tris: usize,
+}
+
+impl DynModel {
+    fn new(vm: VmModel, skins: Vec<Rc<EntSkin>>) -> DynModel {
+        DynModel {
+            lit: skins.iter().any(|s| s.lit),
+            rigid: skins.iter().all(|s| s.stages.iter().all(|st| st.rigid)),
+            tris: vm.surfaces.iter().map(|s| s.index_count as usize / 3).sum(),
+            vm,
+            skins,
+        }
+    }
 }
 
 /// An uploaded xmodel: `Model::lod_dists`, and per LOD its `DynModel`
@@ -1508,11 +1522,14 @@ impl Renderer {
             }
             lods.push(uploaded);
         }
+        let boxes: Vec<_> = (model.lods.iter())
+            .map(|l| bone_boxes_of(l.surfaces.iter()))
+            .collect();
         self.dynamic.handles.push(DynHandle {
             dists: model.lod_dists(),
             lods,
-            bone_boxes: bone_boxes(model),
-            view_boxes: bone_boxes_of(model.lods.iter().flat_map(|l| &l.surfaces)),
+            view_boxes: union_boxes(boxes.iter().flatten().copied()),
+            bone_boxes: boxes.into_iter().next().unwrap_or_default(),
         });
         Some(ModelHandle {
             index: self.dynamic.handles.len() - 1,
@@ -1542,8 +1559,6 @@ impl Renderer {
             surfaces: shown.iter().map(|&i| lod0.vm.surfaces[i].clone()).collect(),
             ..lod0.vm.clone()
         };
-        let lit = skins.iter().any(|s| s.lit);
-        let tris = vm.surfaces.iter().map(|s| s.index_count as usize / 3).sum();
         let mut lods = full.lods.clone();
         let dists = full.dists.clone();
         let lod0_surfaces = model.lods.first().map_or(&[][..], |l| &l.surfaces[..]);
@@ -1555,12 +1570,7 @@ impl Renderer {
                 .map(|(_, s)| s),
         );
         let view_boxes = full.view_boxes.clone();
-        d.models.push(DynModel {
-            vm,
-            skins,
-            lit,
-            tris,
-        });
+        d.models.push(DynModel::new(vm, skins));
         lods[0] = Some(d.models.len() - 1);
         d.handles.push(DynHandle {
             dists,
@@ -1644,19 +1654,8 @@ impl Renderer {
                 )
             })
             .collect();
-        let lit = skins.iter().any(|s| s.lit);
-        let tris = uploaded
-            .surfaces
-            .iter()
-            .map(|s| s.index_count as usize / 3)
-            .sum();
         self.dynamic.uploads += 1;
-        self.dynamic.models.push(DynModel {
-            vm: uploaded,
-            skins,
-            lit,
-            tris,
-        });
+        self.dynamic.models.push(DynModel::new(uploaded, skins));
         Some(self.dynamic.models.len() - 1)
     }
 
@@ -1954,27 +1953,30 @@ pub(super) fn vm_uniform_group(
     })
 }
 
-/// [`DynHandle::bone_boxes`] of `model`'s LOD 0.
-pub(super) fn bone_boxes(model: &model::Model) -> Vec<(u8, glam::Vec3, glam::Vec3)> {
-    bone_boxes_of(model.lods.first().into_iter().flat_map(|l| &l.surfaces))
-}
-
 pub(super) fn bone_boxes_of<'a>(
     surfaces: impl Iterator<Item = &'a model::Surface>,
 ) -> Vec<(u8, glam::Vec3, glam::Vec3)> {
-    let mut boxes: HashMap<u8, (glam::Vec3, glam::Vec3)> = HashMap::new();
-    for v in surfaces.flat_map(|s| &s.verts) {
+    let points = surfaces.flat_map(|s| &s.verts).flat_map(|v| {
         let p = glam::Vec3::from(v.pos);
-        for (&b, &w) in v.bone_indices.iter().zip(&v.bone_weights) {
-            if w > 0.0 {
-                let e = boxes.entry(b).or_insert((p, p));
-                *e = (e.0.min(p), e.1.max(p));
-            }
-        }
+        let weighted = v.bone_indices.iter().zip(&v.bone_weights);
+        weighted.filter_map(move |(&b, &w)| (w > 0.0).then_some((b, p, p)))
+    });
+    union_boxes(points)
+}
+
+/// Per bone, the union of its boxes, by bone.
+fn union_boxes(
+    boxes: impl Iterator<Item = (u8, glam::Vec3, glam::Vec3)>,
+) -> Vec<(u8, glam::Vec3, glam::Vec3)> {
+    let mut out: [Option<(glam::Vec3, glam::Vec3)>; 256] = [None; 256];
+    for (b, lo, hi) in boxes {
+        let e = out[usize::from(b)].get_or_insert((lo, hi));
+        *e = (e.0.min(lo), e.1.max(hi));
     }
-    let mut out: Vec<_> = boxes.into_iter().map(|(b, (lo, hi))| (b, lo, hi)).collect();
-    out.sort_by_key(|e| e.0);
-    out
+    (0..=255u8)
+        .zip(out)
+        .filter_map(|(b, e)| e.map(|(lo, hi)| (b, lo, hi)))
+        .collect()
 }
 
 /// The world box of placed instance `p` posed by its bone matrices
@@ -2020,11 +2022,7 @@ pub(super) fn instance_seen(
     frustum: &vcod_common::vis::Frustum,
 ) -> bool {
     let (m, _) = d.instances[k];
-    if !d.models[m]
-        .skins
-        .iter()
-        .all(|sk| sk.stages.iter().all(|st| st.rigid))
-    {
+    if !d.models[m].rigid {
         return true;
     }
     match d.placed_boxes.boxes[d.instance_placed[k]].view {

@@ -1,6 +1,7 @@
 //! The HUD's fonts, picked by scale, and the console font.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use vcod_cod4::hud::HudAssets;
 
@@ -37,7 +38,7 @@ impl Fonts {
     }
 
     /// The atlas images of every font.
-    pub(super) fn pages(&self) -> impl Iterator<Item = &String> {
+    pub(super) fn pages(&self) -> impl Iterator<Item = &Arc<str>> {
         [
             &self.small,
             &self.normal,
@@ -119,7 +120,7 @@ fn to_font(f: &vcod_cod4::assets::ui::Font, page: &str) -> Font {
         .unwrap_or(0)
         .max(1);
     let glyph_scale = 48.0 / f.pixel_height.max(1) as f32;
-    let page = format!("images/{page}.iwi");
+    let page: Arc<str> = format!("images/{page}.iwi").into();
     Font {
         size: f.pixel_height.max(1) as u32,
         glyphs,
@@ -160,7 +161,7 @@ mod tests {
         let glyphs = |c: &mut crate::console::Console| {
             c.build(640.0, 480.0, 1.0, 512)
                 .iter()
-                .filter(|q| q.texture == "images/gamefonts_pc.iwi")
+                .filter(|q| *q.texture == *"images/gamefonts_pc.iwi")
                 .count()
         };
         c.toggle();

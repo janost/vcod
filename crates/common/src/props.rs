@@ -7,6 +7,7 @@ use crate::asset_source::{AssetSource, RawFile};
 use crate::bsp;
 use crate::collision::{ModelSurf, ModelTri, StaticModel, StaticModels};
 use crate::deform;
+use crate::game::Game;
 use crate::mapworld::{DrawVert, MapWorld};
 use crate::mesh::IndexRange;
 use crate::model;
@@ -25,9 +26,6 @@ pub struct Placement {
     /// Per-axis scale the client draws at: `modelscale_vec`, else
     /// `modelscale`.
     pub scale: Vec3,
-    /// Per-axis scale the engine's clip map loads the model at: the later
-    /// of the two keys in the block (xmodel-v14-format.md 5.3.2.2).
-    pub clip_scale: Vec3,
     /// `lightingPrecalc`, clamped to 0..1; white when absent.
     pub precalc: Vec3,
     /// The entity block's keys as the map spells them (CoD2's `gndLt` and
@@ -179,10 +177,6 @@ pub fn placements(entities: &str) -> Vec<Placement> {
             .get("modelscale_vec")
             .and_then(|s| bsp::parse_vec3(s))
             .map_or([uniform; 3], |v| v.map(finite_or_one));
-        let mut clip_scale = [1.0; 3];
-        for (k, v) in &pairs {
-            clip_scale_key(&mut clip_scale, k, v);
-        }
         let precalc = e
             .get("lightingprecalc")
             .and_then(|s| bsp::parse_vec3(s))
@@ -195,7 +189,6 @@ pub fn placements(entities: &str) -> Vec<Placement> {
             origin: Vec3::from_array(origin),
             angles: Vec3::from_array(angles),
             scale: Vec3::from_array(scale),
-            clip_scale: Vec3::from_array(clip_scale),
             precalc,
             keys: e,
         });
@@ -203,85 +196,95 @@ pub fn placements(entities: &str) -> Vec<Placement> {
     out
 }
 
-/// One pair's turn at the clip map's scale: `modelscale_vec` and
-/// `modelscale` both write all three axes, so the later key wins
-/// (xmodel-v14-format.md 5.3.2.2). False for any other key.
-fn clip_scale_key(scale: &mut [f32; 3], key: &str, value: &str) -> bool {
-    if key.eq_ignore_ascii_case("modelscale_vec") {
-        if let Some(v) = bsp::parse_vec3(value) {
-            *scale = v.map(finite_or_one);
-        }
-    } else if key.eq_ignore_ascii_case("modelscale") {
-        *scale = [finite_or_one(crate::text::atof(value) as f32); 3];
-    } else {
-        return false;
-    }
-    true
+/// What the clip map's pass hands its loader for one `misc_model` block. It reads no `angle` key,
+/// and the later of the two scale keys wins (xmodel-v14-format.md 5.3.2.2).
+struct ClipBlock {
+    /// The `model` value past its seventh byte.
+    model: String,
+    origin: Vec3,
+    angles: Vec3,
+    scale: Vec3,
 }
 
-/// The text the CoD1 clip map load drops with on a bad `misc_model` (`CM_LoadMap`,
-/// xmodel-v14-format.md 5.3.2.3): blocks in entity order up to the first empty key or value; the
-/// name, then a clip scale axis at 0, x, y, z. `uo` adds the block's origin.
-pub fn static_model_error(entities: &str, uo: bool) -> Option<String> {
+/// The `misc_model` blocks the clip map holds, in entity order (xmodel-v14-format.md 5.3.2.3). An
+/// empty key or value ends CoD1's pass (`cod_lnxded` 0x80515d4); CoD2's (`cod2_lnxded` 0x80585fe)
+/// reads on, and skips a model not under `xmodel/`.
+fn clip_blocks(entities: &str, game: Game) -> Vec<ClipBlock> {
+    let cod1 = game == Game::Cod1;
+    let mut out = Vec::new();
     // `{` clears only the buffer's first byte, so a value under eight bytes leaves the name an
-    // earlier block wrote. Retail's buffer starts as stack garbage, this one empty.
-    let mut buf: Vec<u8> = Vec::new();
+    // earlier block wrote. Retail's buffer starts as stack garbage, and a longer value overruns it.
+    let mut buf = [0u8; 64];
     for pairs in bsp::entity_block_pairs(entities) {
-        if let Some(b) = buf.first_mut() {
-            *b = 0;
-        }
+        buf[0] = 0;
         let (mut tested, mut ended) = (false, false);
-        let mut origin = [0.0; 3];
+        let (mut origin, mut angles) = ([0.0; 3], [0.0; 3]);
         let mut scale = [1.0; 3];
         for (k, v) in &pairs {
-            if k.is_empty() || v.is_empty() {
+            if cod1 && (k.is_empty() || v.is_empty()) {
                 ended = true;
                 break;
             }
-            if clip_scale_key(&mut scale, k, v) {
-                continue;
-            }
-            if k.eq_ignore_ascii_case("classname") {
-                tested |= v.eq_ignore_ascii_case("misc_model");
-            } else if k.eq_ignore_ascii_case("model") {
-                // `strcpy`
-                let n = v.len() + 1;
-                if buf.len() < n {
-                    buf.resize(n, 0);
+            let vec3 = |to: &mut [f32; 3]| {
+                if let Some(v) = bsp::parse_vec3(v) {
+                    *to = v;
                 }
-                buf[..v.len()].copy_from_slice(v.as_bytes());
-                buf[v.len()] = 0;
-            } else if k.eq_ignore_ascii_case("origin")
-                && let Some(o) = bsp::parse_vec3(v)
-            {
-                origin = o;
+            };
+            match k.to_ascii_lowercase().as_str() {
+                "classname" => tested |= v.eq_ignore_ascii_case("misc_model"),
+                "model" => {
+                    let v = crate::text::latin1_bytes(v);
+                    let n = v.len().min(buf.len() - 1);
+                    buf[..n].copy_from_slice(&v[..n]);
+                    buf[n] = 0;
+                }
+                "origin" => vec3(&mut origin),
+                "angles" => vec3(&mut angles),
+                "modelscale_vec" => {
+                    vec3(&mut scale);
+                    scale = scale.map(finite_or_one);
+                }
+                "modelscale" => scale = [finite_or_one(crate::text::atof(v) as f32); 3],
+                _ => {}
             }
         }
-        if tested {
-            let name = buf.get(7..).unwrap_or_default();
-            let name = &name[..name.iter().position(|&b| b == 0).unwrap_or(name.len())];
-            if name.is_empty() {
-                return Some(match uo {
-                    true => format!(
-                        "Invalid static model name @ {:.6} {:.6} {:.6}",
-                        origin[0], origin[1], origin[2]
-                    ),
-                    false => "Invalid static model name".to_string(),
-                });
-            }
-            if let Some(axis) = scale.iter().position(|&s| s == 0.0) {
-                return Some(format!(
-                    "Static model [{}] has {} scale of 0.0",
-                    crate::text::latin1(name),
-                    ["x", "y", "z"][axis]
-                ));
-            }
+        if tested && (cod1 || buf[..7].eq_ignore_ascii_case(b"xmodel/")) {
+            let name = buf[7..].split(|&b| b == 0).next().unwrap_or_default();
+            out.push(ClipBlock {
+                model: crate::text::latin1(name),
+                origin: Vec3::from_array(origin),
+                angles: Vec3::from_array(angles),
+                scale: Vec3::from_array(scale),
+            });
         }
         if ended {
-            return None;
+            break;
         }
     }
-    None
+    out
+}
+
+/// The text the CoD1 clip map load drops with on a bad `misc_model` (xmodel-v14-format.md
+/// 5.3.2.3): in entity order the name, then a scale axis at 0, x, y, z. `uo` adds the block's origin.
+pub fn static_model_error(entities: &str, uo: bool) -> Option<String> {
+    clip_blocks(entities, Game::Cod1).iter().find_map(|b| {
+        if b.model.is_empty() {
+            let o = b.origin;
+            return Some(match uo {
+                true => format!(
+                    "Invalid static model name @ {:.6} {:.6} {:.6}",
+                    o.x, o.y, o.z
+                ),
+                false => "Invalid static model name".to_string(),
+            });
+        }
+        let axis = b.scale.to_array().iter().position(|&s| s == 0.0)?;
+        Some(format!(
+            "Static model [{}] has {} scale of 0.0",
+            b.model,
+            ["x", "y", "z"][axis]
+        ))
+    })
 }
 
 /// Normals use the inverse-transpose (`R * S⁻¹`), so a non-uniform `modelscale_vec` does not skew
@@ -710,19 +713,25 @@ pub fn bind_collision_surfs(model: &model::Model) -> (Vec<ModelTri>, Vec<ModelSu
     (tris, surfs)
 }
 
-/// A map's placements and each distinct model they name, decoded once, so
-/// a map load that wants both [`Placed::static_models`] and
-/// [`Placed::area_bounds`] reads each prop's xmodel once.
+/// A map's drawn placements, its clipped ones ([`clip_blocks`]) and each distinct model they name,
+/// decoded once for [`build_placed`], [`Placed::static_models`] and [`Placed::area_bounds`].
 pub struct Placed {
     placements: Vec<Placement>,
+    clipped: Vec<ClipBlock>,
     models: HashMap<String, Option<model::Model>>,
 }
 
 impl Placed {
     pub fn load(fs: &dyn AssetSource, entities: &str) -> Self {
         let placements = placements(entities);
-        let models = load_models(fs, placements.iter().map(|p| p.model.as_str()));
-        Placed { placements, models }
+        let clipped = clip_blocks(entities, fs.game());
+        let drawn = placements.iter().map(|p| p.model.as_str());
+        let models = load_models(fs, drawn.chain(clipped.iter().map(|b| b.model.as_str())));
+        Placed {
+            placements,
+            clipped,
+            models,
+        }
     }
 
     /// [`Self::load`] without the `shadow_*` models ([`is_unregistered`]),
@@ -736,32 +745,54 @@ impl Placed {
                 .map(|p| p.model.as_str())
                 .filter(|m| !is_unregistered(m)),
         );
-        Placed { placements, models }
+        Placed {
+            placements,
+            clipped: Vec::new(),
+            models,
+        }
     }
 
-    /// Each placement with its model, in entity-string order; a model that
-    /// failed to load leaves its placements out.
-    fn each(&self) -> impl Iterator<Item = (&Placement, &model::Model)> {
-        self.placements
+    /// Each clipped block with its model, in entity order. One that failed to load is left out:
+    /// retail's stands in a model without collision (xmodel-v14-format.md 5.3.2.3).
+    fn each(&self) -> impl Iterator<Item = (&ClipBlock, &model::Model)> {
+        self.clipped
             .iter()
-            .filter_map(|p| Some((p, self.models[&p.model].as_ref()?)))
+            .filter_map(|b| Some((b, self.models[&b.model].as_ref()?)))
     }
 
     /// Every placed prop with collision, each model's surfaces once in its own frame at the bind of
     /// their bones: the engine clips a static model as a script model
     /// (docs/research/cod11-combat.md 2.7.2).
     pub fn static_models(&self) -> StaticModels {
+        Self::surfaces(
+            self.each()
+                .map(|(b, m)| (&*b.model, b.origin, b.angles, b.scale, m)),
+        )
+    }
+
+    /// The drawn props the clip map's pass never reached: they hide a man and stop no round.
+    pub fn unclipped_models(&self) -> StaticModels {
+        let clips = |p: &Placement| self.clipped.iter().any(|b| b.origin == p.origin);
+        let drawn = (self.placements.iter())
+            .filter(|p| !is_unregistered(&p.model) && !clips(p))
+            .filter_map(|p| Some((p, self.models[&p.model].as_ref()?)));
+        Self::surfaces(drawn.map(|(p, m)| (&*p.model, p.origin, p.angles, p.scale, m)))
+    }
+
+    fn surfaces<'a>(
+        placed: impl Iterator<Item = (&'a str, Vec3, Vec3, Vec3, &'a model::Model)>,
+    ) -> StaticModels {
         let mut out = StaticModels::default();
         let mut runs: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
-        for (p, model) in self.each() {
-            let axis = rotation(p.angles) * Mat3::from_diagonal(p.clip_scale);
+        for (name, origin, angles, scale, model) in placed {
+            let axis = rotation(angles) * Mat3::from_diagonal(scale);
             // The CoD1 engines refuse a scale axis at 0 before this (`static_model_error`); only
             // the tools still load one (xmodel-v14-format.md 5.3.2.1).
             if axis.determinant() == 0.0 {
                 continue;
             }
             let run = runs
-                .entry(p.model.as_str())
+                .entry(name)
                 .or_insert_with(|| {
                     let (tris, surfs) = bind_collision_surfs(model);
                     let (base, first) = (out.tris.len(), out.surfs.len());
@@ -777,7 +808,7 @@ impl Placed {
                 continue;
             }
             out.placed.push(StaticModel {
-                origin: p.origin,
+                origin,
                 axis,
                 surfs: run,
             });
@@ -805,7 +836,7 @@ impl Placed {
                         if corner & 2 == 0 { b.y } else { a.y },
                         if corner & 4 == 0 { b.z } else { a.z },
                     );
-                    let w = rot * (p.clip_scale * c);
+                    let w = rot * (p.scale * c);
                     lo = lo.min(w);
                     hi = hi.max(w);
                 }
@@ -918,7 +949,6 @@ mod tests {
                 origin: Vec3::new(10.0, 20.0, 30.0),
                 angles: Vec3::new(5.0, 90.0, 15.0),
                 scale: Vec3::splat(2.0),
-                clip_scale: Vec3::splat(2.0),
                 precalc: Vec3::new(0.5, 0.25, 0.0),
                 keys: p[0].keys.clone(),
             }
@@ -931,7 +961,6 @@ mod tests {
                 origin: Vec3::new(1.0, 2.0, 3.0),
                 angles: Vec3::ZERO,
                 scale: Vec3::ONE,
-                clip_scale: Vec3::ONE,
                 precalc: Vec3::ONE,
                 keys: p[1].keys.clone(),
             }
@@ -1032,7 +1061,6 @@ mod tests {
             origin: Vec3::new(100.0, 0.0, 8.0),
             angles: Vec3::new(0.0, 90.0, 0.0), // yaw +90: +x turns into +y
             scale: Vec3::new(2.0, 2.0, 4.0),
-            clip_scale: Vec3::new(2.0, 2.0, 4.0),
             precalc: Vec3::ONE,
             keys: HashMap::new(),
         };
@@ -1062,7 +1090,6 @@ mod tests {
             origin: Vec3::ZERO,
             angles: Vec3::ZERO,
             scale: Vec3::new(2.0, 1.0, 0.0),
-            clip_scale: Vec3::new(2.0, 1.0, 0.0),
             precalc: Vec3::ONE,
             keys: HashMap::new(),
         };
@@ -1163,6 +1190,10 @@ mod tests {
     fn the_clip_pass_tests_every_misc_model_block_it_reaches() {
         let block = |keys: &str| format!("{{\n\"classname\" \"MISC_Model\"\n{keys}}}\n");
         let err = |ents: &str| static_model_error(ents, false);
+        let names = |ents: &str, game| -> Vec<String> {
+            let blocks = clip_blocks(ents, game);
+            blocks.into_iter().map(|b| b.model).collect()
+        };
         let seven = block("\"model\" \"xmodel/\"\n");
         assert_eq!(err(&seven).as_deref(), Some("Invalid static model name"));
         assert_eq!(
@@ -1205,6 +1236,14 @@ mod tests {
         );
         let cut_name = block("\"model\" \"x\"\n\"target\" \"\"\n");
         assert_eq!(err(&cut_name).as_deref(), Some("Invalid static model name"));
+        // the clipped blocks: the cut one is the last, and CoD2 reads on past it
+        let ents =
+            spawn.to_string() + &block("") + &cut + &path + &block("\"model\" \"XMODEL/b\"\n");
+        assert_eq!(names(&ents, Game::Cod1), ["airborne", "a"]);
+        assert_eq!(names(&ents, Game::Cod2), ["a", "b"]);
+        // no arm reads `angle`, which the draw turns by
+        let turned = block("\"model\" \"xmodel/a\"\n\"angle\" \"90\"\n");
+        assert_eq!(clip_blocks(&turned, Game::Cod1)[0].angles, Vec3::ZERO);
     }
 
     /// The client draws at `modelscale_vec` whatever the key order; the

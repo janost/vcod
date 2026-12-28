@@ -12,8 +12,8 @@ use wgpu::util::DeviceExt;
 use super::image_buckets::{self, Handle, ImageKey, ImageOwner, Shape};
 use super::tables::{LightingRecord, MaterialRecord, Plain, Table, Tables, table_shader};
 use super::{
-    BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageVariant, bundle_layer, depth_bias,
-    image_shape, write_image, write_level,
+    BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageBatch, StageVariant, bundle_layer,
+    depth_bias, image_shape, write_image, write_level,
 };
 use crate::camera::{Z_FAR, Z_NEAR};
 use crate::sky;
@@ -396,7 +396,7 @@ pub(super) struct Cod2World {
     made: HashMap<Key, MadeKey>,
     /// The map's water materials, when it draws any.
     pub water: Option<super::cod2_water::Waters>,
-    /// The map's CoD4 water height maps, rebuilt each frame.
+    /// The map's CoD4 water height maps.
     pub cod4_waters: Vec<Cod4WaterSim>,
     /// `r_vc_depthprepass`' pipelines for the opaque keys
     /// ([`Self::takes_prepass`]).
@@ -436,6 +436,53 @@ pub(super) struct Cod2World {
 }
 
 impl Cod2World {
+    /// Gives each height map the world batches whose stages draw it.
+    pub fn place_waters(&mut self, stage_batches: &[StageBatch], stages_of_batch: &[Vec<u32>]) {
+        for (batch, stages) in stages_of_batch.iter().enumerate() {
+            for lit in stages
+                .iter()
+                .filter_map(|&s| stage_batches[s as usize].cod2)
+            {
+                let batches = if lit.water {
+                    self.water
+                        .as_mut()
+                        .map(|w| &mut w.sims[lit.lightmap as usize].batches)
+                } else if lit.entry == LitEntry::Cod4Water {
+                    self.cod4_waters
+                        .iter_mut()
+                        .find(|w| w.material == lit.material)
+                        .map(|w| &mut w.batches)
+                } else {
+                    None
+                };
+                if let Some(b) = batches {
+                    b.push(batch as u32);
+                }
+            }
+        }
+    }
+
+    /// Runs the height maps that a `drawn` batch reads to the view's time: CoD2's to `time`
+    /// (cod2-materials.md 9.12), CoD4's to `cod4_time` (cod4-world.md 9.8).
+    pub fn update_waters(
+        &mut self,
+        queue: &wgpu::Queue,
+        images: &image_buckets::ImageBuckets,
+        drawn: impl Fn(&u32) -> bool,
+        (time, cod4_time): (f32, f32),
+    ) {
+        for w in self.water.iter_mut().flat_map(|w| &mut w.sims) {
+            if w.batches.iter().any(&drawn) {
+                w.update(queue, time);
+            }
+        }
+        for w in &mut self.cod4_waters {
+            if w.batches.iter().any(&drawn) {
+                w.update(queue, images, cod4_time);
+            }
+        }
+    }
+
     /// CoD4 light `index`'s row in `lights`, if a batch took it, with `l`
     /// lighting in the sun's place (a light entity's slot,
     /// cod4-world.md 3.5.2.2).
@@ -1078,10 +1125,14 @@ impl<'a> Cod2Builder<'a> {
     ) -> LitBind {
         let lit = sh.phong.expect("draws_cod4_water checked");
         let entry = LitEntry::Cod4Water;
-        if !self.material_of.contains_key(&(sh.name.clone(), entry)) {
-            self.water_normal = self.cod4_water_map(&sh.name);
-        }
+        let sim = match self.material_of.contains_key(&(sh.name.clone(), entry)) {
+            true => None,
+            false => self.cod4_water_sim(&sh.name),
+        };
+        self.water_normal = sim.as_ref().map(|s| (s.image, s.mips));
         let material = self.prepare(fs, bundle_views, rule, sh, lit, entry);
+        self.cod4_waters
+            .extend(sim.map(|s| Cod4WaterSim { material, ..s }));
         let lightmap = match self.water_records.get(&probe) {
             Some(&i) => i,
             None => {
@@ -1099,10 +1150,10 @@ impl<'a> Cod2Builder<'a> {
         self.finish_bind(sh, (v, two_sided, bias), material, lightmap, entry)
     }
 
-    /// CoD4 water `name`'s height map in its own image, made and kept
-    /// for the frame's update, and its mips; `None` when the map stores no
-    /// spectrum for it or the image buckets are full.
-    fn cod4_water_map(&mut self, name: &str) -> Option<(Handle, u32)> {
+    /// CoD4 water `name`'s height map in its own image, its `material` still to
+    /// be set; `None` when the map stores no spectrum for it or the image
+    /// buckets are full.
+    fn cod4_water_sim(&mut self, name: &str) -> Option<Cod4WaterSim> {
         let (_, w) = self.waters.iter().find(|(n, _)| n == name)?;
         let setup =
             vcod_cod2::water::WaterSetup::from_spectrum(w.width, w.h0.clone(), w.omega.clone())?;
@@ -1129,10 +1180,11 @@ impl<'a> Cod2Builder<'a> {
             mips: shape.mips,
             time: None,
             scratch: Default::default(),
+            material: 0,
+            batches: Vec::new(),
         };
         sim.update(self.queue, &self.tables.images, 0.0);
-        self.cod4_waters.push(sim);
-        Some((image, shape.mips))
+        Some(sim)
     }
 
     /// The lighting of a CoD4 model batch: the sun or its primary light,
@@ -1729,6 +1781,10 @@ pub(super) struct Cod4WaterSim {
     mips: u32,
     time: Option<f32>,
     scratch: vcod_cod2::water::WaterScratch,
+    /// The record of the one material that reads it.
+    material: u32,
+    /// The world batches that draw it ([`Cod2World::place_waters`]).
+    batches: Vec<u32>,
 }
 
 impl Cod4WaterSim {

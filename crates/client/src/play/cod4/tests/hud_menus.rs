@@ -59,7 +59,7 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
             let tex = hud.texture_of(m);
             hud.build(s, size, now, None, &shell)
                 .iter()
-                .any(|q| Some(&q.texture) == tex.as_ref())
+                .any(|q| Some(&*q.texture) == tex.as_deref())
         };
         let mut now = run(s, &mut hud, t0, 2500);
         let xp_bar = drawn(&hud, s, now, "hud_xpticker480");
@@ -146,7 +146,7 @@ fn cod4_live_trailing_score_bars_flip_the_backdrop_in_place() {
                 let tex = hud.texture_of("scorebar_backdrop");
                 hud.build(s, (640.0, 480.0), now, None, &shell)
                     .into_iter()
-                    .filter(|q| Some(&q.texture) == tex.as_ref())
+                    .filter(|q| Some(&*q.texture) == tex.as_deref())
                     .map(|q| (q.verts, q.uvs))
                     .collect::<Vec<_>>()
             };
@@ -229,10 +229,10 @@ fn cod4_live_hud_places_by_the_window_under_window_aspect() {
                 // `xpbar`'s backing: `white`, 8 high on the screen's foot
                 let foot = q.verts[2][1] == h
                     && (q.verts[2][1] - q.verts[0][1] - 8.0 * h / 480.0).abs() < 0.01;
-                let key = if q.texture == "white" && foot {
+                let key = if *q.texture == *"white" && foot {
                     "<xp backing>".to_string()
                 } else {
-                    q.texture.clone()
+                    q.texture.to_string()
                 };
                 by.entry(key).or_default().push(q);
             }
@@ -351,12 +351,12 @@ fn cod4_live_xp_fill_keeps_its_share_under_window_aspect() {
                 crate::hud::cod2elem::set_cod4_screen(&sc);
                 let quads = hud.build(s, (w, h), now, view, &shell);
                 let width = |tex: &str| {
-                    let q = quads.iter().find(|q| q.texture == tex);
+                    let q = quads.iter().find(|q| *q.texture == *tex);
                     q.map(|q| q.verts[2][0] - q.verts[0][0])
                 };
                 let backing = quads
                     .iter()
-                    .find(|q| q.texture == "white" && q.verts[2][1] == h)
+                    .find(|q| *q.texture == *"white" && q.verts[2][1] == h)
                     .map(|q| q.verts[2][0] - q.verts[0][0]);
                 out.push((
                     xp,

@@ -846,7 +846,7 @@ mod tests {
         let (quads, _) = paint(&m, &a, size, 0, true);
         for perk in ["specialty_bulletdamage", "specialty_longersprint"] {
             let tex = hud.texture_of(perk).unwrap();
-            assert!(quads.iter().any(|q| q.texture == tex), "{perk}");
+            assert!(quads.iter().any(|q| *q.texture == *tex), "{perk}");
         }
         // Demolitions (stat 257 0) is the greyed text, no button.
         m.mouse_move(None, Some([110.0, 141.0]), size, &gs);

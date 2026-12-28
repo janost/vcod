@@ -185,7 +185,7 @@ fn cod4_live_airstrike_picks_its_spot_on_the_full_map() {
         let border = tex("map_border");
         let has = |t: &Option<String>| {
             t.as_ref()
-                .is_some_and(|t| f.quads.iter().any(|q| &q.texture == t))
+                .is_some_and(|t| f.quads.iter().any(|q| *q.texture == **t))
         };
         seen.drawn = Some((has(&map), has(&selector), has(&border)));
         seen.texts = f.hud.fullscreen_texts(f.shell);
@@ -396,7 +396,7 @@ fn cod4_live_progress_bar_fills_over_its_scale_time() {
         if let Some(q) = f
             .quads
             .iter()
-            .find(|q| q.texture == fill && q.rgba[0] > 0.5)
+            .find(|q| *q.texture == *fill && q.rgba[0] > 0.5)
         {
             widths.push((f.level - start, q.verts[1][0] - q.verts[0][0]));
         }
@@ -456,7 +456,7 @@ fn streak_run(kills: u32, weapon: &'static str, kind: &'static str) -> Option<St
                 }
             }
         }
-        seen.icon |= seen.kills == kills && f.quads.iter().any(|q| q.texture == icon);
+        seen.icon |= seen.kills == kills && f.quads.iter().any(|q| *q.texture == *icon);
         if seen.icon && !seen.pressed && f.s.action_slot(4) {
             seen.pressed = true;
         }
@@ -468,7 +468,7 @@ fn streak_run(kills: u32, weapon: &'static str, kind: &'static str) -> Option<St
             seen.confirmed = true;
             f.s.input.key(Action::Attack, false);
         }
-        seen.called |= f.quads.iter().any(|q| q.texture == ours);
+        seen.called |= f.quads.iter().any(|q| *q.texture == *ours);
         // The streak's splash waits its turn behind the promotion's.
         let splash = seen.texts.contains(&format!("{kills} Kill Streak!"));
         (seen.called && splash).then(|| std::mem::take(&mut seen))
@@ -591,7 +591,7 @@ fn airstrike_twice() -> Option<(Vec<Earn>, std::collections::BTreeSet<String>, V
                     .key(Action::Attack, (since.as_millis() / 120).is_multiple_of(2));
             }
             Phase::Earned(at) => {
-                earn.icon |= f.quads.iter().any(|q| q.texture == icon);
+                earn.icon |= f.quads.iter().any(|q| *q.texture == *icon);
                 // The third kill's respawn first (about 2 s), so he
                 // stands where the strike aims before its bomb.
                 let respawned = t - at > Duration::from_secs(3) && enemy_up;
@@ -736,7 +736,7 @@ fn cod4_live_airstrike_then_helicopter_in_one_life() {
     let out = live_war_pair_in(["assault_mp,0", "assault_mp,0"], Some(&GSC), move |f| {
         let icon = |w: &str| {
             let tex = f.hud.dpad_icon(w).and_then(|m| f.hud.texture_of(&m));
-            tex.is_some_and(|t| f.quads.iter().any(|q| q.texture == t))
+            tex.is_some_and(|t| f.quads.iter().any(|q| *q.texture == *t))
         };
         let ours = f
             .hud
@@ -786,7 +786,7 @@ fn cod4_live_airstrike_then_helicopter_in_one_life() {
                 .and_then(|(_, d)| d.get(weapon))
                 .map(|d| d.name.clone());
         seen.radio_up |= name.as_deref() == Some("helicopter_mp");
-        seen.called |= f.quads.iter().any(|q| q.texture == ours);
+        seen.called |= f.quads.iter().any(|q| *q.texture == *ours);
         if seen.radio_up
             && seen.back.is_none()
             // Empty hands between the take and the switch read "".

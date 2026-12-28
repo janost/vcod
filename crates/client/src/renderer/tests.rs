@@ -27,7 +27,7 @@ fn gather_copies_visible_ranges_batch_by_batch() {
         },
     ];
     let mut out = Vec::new();
-    let mut scratch = Vec::new();
+    let mut scratch = GatherScratch::default();
     let draws = gather(&src, ranges, 3, &mut out, &mut scratch);
     assert_eq!(out, vec![0, 1, 2, 6, 7, 8, 9, 10, 11]);
     assert_eq!(

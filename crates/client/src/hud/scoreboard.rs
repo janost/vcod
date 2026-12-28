@@ -540,6 +540,13 @@ impl Draw<'_> {
         text_width(self.font(scale), s, scale).floor()
     }
 
+    /// Every prefix of `s` by its end in bytes, with the [`Self::width`] of it.
+    fn prefix_widths(&self, s: &str, scale: f32) -> impl Iterator<Item = (usize, f32)> {
+        let font = self.font(scale);
+        super::font::prefix_widths(font, s, scale / font.unit_scale())
+            .map(|(end, w)| (end, w.floor()))
+    }
+
     /// Trap 0x35: whole units.
     fn height(&self, scale: f32) -> f32 {
         text_height(self.font(scale), scale).floor()
@@ -723,19 +730,18 @@ impl Cursor {
             };
             if !s.is_empty() {
                 let (s, scale) = if d.style.shrink_cells {
-                    let scale = shrink(d, &s, w, 0.22);
-                    (s, scale)
+                    (&s[..], shrink(d, &s, w, 0.22))
                 } else {
                     (clip(d, &s, w, 0.22), 0.22)
                 };
-                let off = if right { w - d.width(&s, scale) } else { 0.0 };
+                let off = if right { w - d.width(s, scale) } else { 0.0 };
                 let ty = y + d.style.row_text_y;
                 // CoD2 shadows a cell (style 3) only at 0.16 or more
                 // (`CG_DrawClientScore`, Mac 0x1c51b2).
                 if d.style.shrink_cells && scale < SHADOW_MIN_SCALE {
-                    d.text_plain(&s, x + off, ty, scale, WHITE, out);
+                    d.text_plain(s, x + off, ty, scale, WHITE, out);
                 } else {
-                    d.text(&s, x + off, ty, scale, WHITE, out);
+                    d.text(s, x + off, ty, scale, WHITE, out);
                 }
             }
             x += w;
@@ -768,12 +774,9 @@ fn shrink(d: &Draw, s: &str, w: f32, mut scale: f32) -> f32 {
 }
 
 /// `s` cut a character at a time from the end until it fits `w`.
-fn clip(d: &Draw, s: &str, w: f32, scale: f32) -> String {
-    let mut chars: Vec<char> = s.chars().collect();
-    while !chars.is_empty() && d.width(&chars.iter().collect::<String>(), scale) > w {
-        chars.pop();
-    }
-    chars.into_iter().collect()
+fn clip<'s>(d: &Draw, s: &'s str, w: f32, scale: f32) -> &'s str {
+    let fits = d.prefix_widths(s, scale).filter(|p| p.1 <= w).last();
+    &s[..fits.map_or(0, |p| p.0)]
 }
 
 /// `0x30029ac0`: the dark panel and its white frame, the game type and the
@@ -833,22 +836,20 @@ fn objective(d: &Draw, b: &BoardView, top: f32, out: &mut Vec<HudQuad>) -> f32 {
         return top;
     }
     const SCALE: f32 = 0.24;
-    let text: Vec<char> = super::bind_keys(&b.loc.message(&raw), b.bound_key)
-        .chars()
-        .collect();
+    let text = super::bind_keys(&b.loc.message(&raw), b.bound_key);
     let mut y = top + 4.0;
     let line = |a: usize, z: usize, y: f32, out: &mut Vec<HudQuad>| {
-        let s: String = text[a..z].iter().collect();
-        d.text(&s, LEFT, y + d.style.objective_text_y, SCALE, WHITE, out);
+        let y = y + d.style.objective_text_y;
+        d.text(&text[a..z], LEFT, y, SCALE, WHITE, out);
     };
-    let newline = |i: usize| match text.get(i) {
-        Some('\n') => Some(1),
-        Some('\\') if text.get(i + 1) == Some(&'n') => Some(2),
+    let newline = |i: usize| match &text[i..] {
+        t if t.starts_with('\n') => Some(1),
+        t if t.starts_with("\\n") => Some(2),
         _ => None,
     };
     let mut start = 0;
     while start < text.len() {
-        if text[start] == ' ' {
+        if text[start..].starts_with(' ') {
             start += 1;
             continue;
         }
@@ -859,8 +860,8 @@ fn objective(d: &Draw, b: &BoardView, top: f32, out: &mut Vec<HudQuad>) -> f32 {
         }
         let mut end = start;
         let mut space = None;
-        loop {
-            let next = end + 1;
+        for (len, width) in d.prefix_widths(&text[start..], SCALE) {
+            let next = start + len;
             if next >= text.len() {
                 line(start, next, y, out);
                 start = next;
@@ -871,10 +872,9 @@ fn objective(d: &Draw, b: &BoardView, top: f32, out: &mut Vec<HudQuad>) -> f32 {
                 start = next + n;
                 break;
             }
-            let s: String = text[start..next].iter().collect();
-            if d.width(&s, SCALE) < 375.0 {
+            if width < 375.0 {
                 end = next;
-                if text[next] == ' ' {
+                if text[next..].starts_with(' ') {
                     space = Some(next);
                 }
                 continue;
@@ -886,7 +886,8 @@ fn objective(d: &Draw, b: &BoardView, top: f32, out: &mut Vec<HudQuad>) -> f32 {
                 }
                 None => {
                     line(start, end, y, out);
-                    start = end.max(start + 1);
+                    // a first character past the width goes with no line
+                    start = if end > start { end } else { next };
                 }
             }
             break;
@@ -1147,7 +1148,7 @@ mod tests {
     }
 
     fn quad<'a>(out: &'a [HudQuad], tex: &str) -> Vec<&'a HudQuad> {
-        out.iter().filter(|q| q.texture == tex).collect()
+        out.iter().filter(|q| *q.texture == *tex).collect()
     }
 
     #[test]
