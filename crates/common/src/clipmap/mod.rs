@@ -484,6 +484,11 @@ impl ClipMap {
         trace::leaf_contents(self, leaf, p)
     }
 
+    /// Whether a material carries [`SURF_LADDER`]: every hit's flags are a material's.
+    pub fn has_ladder(&self) -> bool {
+        (self.materials.iter()).any(|&(surf, _)| surf & SURF_LADDER != 0)
+    }
+
     /// The bounds of every brush with a side whose material carries
     /// [`SURF_LADDER`], what a climb's trace reads off the side it meets.
     pub fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {
@@ -518,6 +523,10 @@ impl WorldClip for ClipMap {
 
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {
         ClipMap::ladder_boxes(self)
+    }
+
+    fn has_ladder(&self) -> bool {
+        ClipMap::has_ladder(self)
     }
 }
 

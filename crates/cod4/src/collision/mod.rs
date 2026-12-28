@@ -363,6 +363,11 @@ impl WorldClip for ClipMap {
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {
         ClipMap::ladder_boxes(self)
     }
+
+    fn has_ladder(&self) -> bool {
+        let mut surfs = self.static_models.iter().flat_map(|m| m.surfs.iter());
+        self.world.has_ladder() || surfs.any(|s| s.surface_flags as u32 & SURF_LADDER != 0)
+    }
 }
 
 /// `CM_Trace`'s last step: a contact the kernels left unwalkable, not

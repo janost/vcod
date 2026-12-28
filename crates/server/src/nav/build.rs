@@ -1816,6 +1816,35 @@ pub(super) mod tests {
         assert_eq!(climbs(&world.collision), 0);
     }
 
+    /// CoD4's worlds know a ladder by the clip map alone, with brush entities beside it or not.
+    #[test]
+    fn a_cod4_clip_maps_ladder_is_climbed() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        use crate::nav::cod4;
+        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_crash").unwrap();
+        let brush = crate::game::cod4::clip::Brush4 {
+            entity: 900,
+            model: 1,
+            origin: Vec3::splat(-9000.0),
+            angles: Vec3::ZERO,
+        };
+        for brushes in [Vec::new(), vec![brush]] {
+            let clip = zones.clip.clone().unwrap();
+            let world = cod4::bot_world(clip, &zones.map.entities, brushes);
+            let climbs = cod4::moving(|| {
+                let faces = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y];
+                ladders(&world.collision)
+                    .into_iter()
+                    .flat_map(|(lo, hi)| faces.map(|n| rung(&world.collision, lo, hi, n)))
+                    .flatten()
+                    .count()
+            });
+            assert!(climbs > 0);
+        }
+    }
+
     /// The pit is walled close on every side; out on the slot's floor a walk arrives.
     #[test]
     fn cassinos_pit_has_no_walk_out() {

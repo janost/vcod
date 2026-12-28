@@ -605,6 +605,7 @@ impl CollisionWorld {
     /// contents query meets it first. The [`MapWorld`] this was built from
     /// must leave model 0's brushes and partitions out.
     pub fn set_world_clip(&mut self, clip: Arc<dyn WorldClip>) {
+        self.has_ladder |= clip.has_ladder();
         self.world_clip = Some(clip);
         self.stamp = Stamp::new();
     }
