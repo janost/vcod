@@ -755,18 +755,6 @@ fn impact_sound(w: &WeaponAv, surf: u32, flags: u32) -> Option<String> {
     Some(surface(pre, surf))
 }
 
-/// Configstring `CS_AMBIENT` (821): `n\<alias>\t\<start time>`; the alias.
-pub fn ambient_alias(cs: &[u8]) -> Option<String> {
-    let s = vcod_common::text::latin1(cs);
-    let mut it = s.trim_start_matches('\\').split('\\');
-    while let (Some(k), Some(v)) = (it.next(), it.next()) {
-        if k == "n" && !v.is_empty() {
-            return Some(v.to_string());
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -840,15 +828,6 @@ mod tests {
         assert_eq!(stereo_speaker_gain(None), 1.0);
         assert_eq!(stereo_speaker_gain(Some(&map(1.0))), 1.0);
         assert_eq!(stereo_speaker_gain(Some(&map(0.5))), 0.5);
-    }
-
-    #[test]
-    fn the_ambient_configstring_names_its_alias() {
-        assert_eq!(
-            ambient_alias(b"n\\ambient_crash\\t\\0").as_deref(),
-            Some("ambient_crash")
-        );
-        assert_eq!(ambient_alias(b""), None);
     }
 
     /// The map's streamed ambient too.
@@ -928,7 +907,8 @@ mod tests {
             if let Some(t) = sounds.take_table() {
                 a.set_cod4_aliases(t);
             }
-            a.set_ambient(&fs, ambient_alias(gs.configstring(CS_AMBIENT)).as_deref());
+            let (ambient, _) = crate::play::cod2_sound::ambient(&gs.text(CS_AMBIENT), 0);
+            a.set_ambient(&fs, ambient.as_deref());
             let weapons = crate::play::cod4::weapon_list(gs);
             let cs = |k: u16| gs.text(k);
             for f in &fired {

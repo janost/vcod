@@ -193,7 +193,11 @@ pub fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Val
     if !has_model {
         return Err(ErrorKind::BadType("cannot play fx on entity with no model"));
     }
-    let tag = cx.resolve(*tag).to_string();
+    let mut tag = cx.resolve(*tag).to_string();
+    // CoD2 reads it by `Scr_GetConstLowercaseString` (0x81152d6), CoD1 as written.
+    if host.as_cod2().is_some() {
+        tag.make_ascii_lowercase();
+    }
     if tag.contains('"') {
         return Err(ErrorKind::BadType("cannot use \" characters in tag names"));
     }

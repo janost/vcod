@@ -138,6 +138,9 @@ pub struct Cod2HostState {
     /// Test-facing: the `crandom()` values a CoD2 weapon drop takes over the drawn ones (its climb,
     /// then its spin's roll, yaw and pitch), the draw still made: retail's draws are clock-seeded.
     pub drop_pins: std::collections::VecDeque<f64>,
+    /// The player tags entities are linked to, by slot and tag, in the body's own frame as this
+    /// frame's entity pass posed them (`Cod2Level::pose_linked_tags`).
+    pub linked_tags: HashMap<(usize, String), (glam::Vec3, glam::Quat)>,
     /// CoD2 weapons dropped from a tag, waiting for the dropper's pose.
     pub tag_drops: Vec<crate::game::cod2_items::TagDrop>,
     /// The weapon files the registrations read, which the next level over
@@ -212,6 +215,7 @@ impl Default for Cod2HostState {
             anims: None,
             death_pins: Vec::new(),
             drop_pins: Default::default(),
+            linked_tags: HashMap::new(),
             tag_drops: Vec::new(),
             weapon_files: WeaponFiles::default(),
             hitloc_none: 1.0,
@@ -727,6 +731,9 @@ pub struct HostClient {
     /// The game's name for the client (1.1's `gclient+0x21b4`), the one
     /// home of the entity's `.name` too (`game::netname`).
     pub name: String,
+    /// `newnetname` (1.1's `gclient+0x212c`): the last userinfo's cleaned name, which
+    /// `updateClientNames` copies over `name`.
+    pub new_name: String,
     /// Where the client's commands come from, which each engine writes ahead
     /// of them: the key of [`crate::game::script::CLIENT_STRING_BUDGET`].
     /// `None` for a client no engine holds (a test's).
@@ -808,6 +815,7 @@ impl Default for HostClient {
             vitals: Vitals::default(),
             roster: None,
             name: String::new(),
+            new_name: String::new(),
             addr: None,
             buttons: 0,
             last_cmd: vcod_common::net::msg::NULL_USERCMD,
@@ -2175,6 +2183,12 @@ impl GameHost {
         }
     }
 
+    fn item4_mut(&mut self, id: EntId) -> Option<&mut crate::game::cod4::combat::Item4> {
+        let c4 = self.as_cod4_mut()?;
+        let placing = c4.placing.iter_mut().map(|(_, i)| i);
+        c4.items.iter_mut().chain(placing).find(|i| i.id == id)
+    }
+
     /// CoD2's state; panics on another game's host. For CoD2's own modules, where the builtin table
     /// or the level proves the game; shared code takes [`Self::as_cod2`].
     pub fn cod2(&self) -> &Cod2HostState {
@@ -3070,6 +3084,18 @@ impl Host for GameHost {
                 _ => {}
             }
         }
+        // A CoD4 weapon in the world lies where `G_RunItem` has it.
+        if (except == ORIGIN || except == ANGLES)
+            && let Some(c4) = self.as_cod4()
+            && let Some(it) = c4.items.iter().find(|i| i.id == ent)
+        {
+            let v = if except == ORIGIN {
+                it.origin
+            } else {
+                it.angles
+            };
+            return Some(Value::Vector(v.into()));
+        }
         // A corpse's `origin` is its `r.currentOrigin`, which its fall moves; the engine slot is
         // never written for one (cod2-hud.md 19.1), nor its `angles`.
         if except == ORIGIN
@@ -3135,12 +3161,18 @@ impl Host for GameHost {
             }
             if let Value::Vector(v) = value {
                 self.movers.set_angles(ent, glam::Vec3::from_array(v));
+                if let Some(it) = self.item4_mut(ent) {
+                    it.angles = v.into();
+                }
             }
         }
         if ent.0 < FIRST_HUD_ELEM && cx.resolve_folded(field) == "origin" {
             if let Value::Vector(v) = value {
                 self.missiles.set_origin(ent, glam::Vec3::from_array(v));
                 self.movers.set_origin(ent, glam::Vec3::from_array(v));
+                if let Some(it) = self.item4_mut(ent) {
+                    it.stand(v.into());
+                }
             }
             self.link_entity(cx, ent);
         }

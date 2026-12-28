@@ -1237,6 +1237,9 @@ probe in the game, a socket on 127.0.0.1:20510 as the master.
   `Sending gameCompleteStatus to 127.0.0.1\nResolving 127.0.0.1\n127.0.0.1
   resolved to 127.0.0.1:20510\nSending gameCompleteStatus to 127.0.0.1\n` and
   one packet came; a forced `heartbeat` then sent one, not two).
+- vcod's heartbeat has a flag of its own beside the cvar's: a
+  `gameCompleteStatus` that looks a name up, or fails to, changes the command's
+  later replies as on retail and leaves the heartbeat's master alone.
 - At `dedicated 1` the reply is a bare `print\n`. INFERRED (the gate). vcod
   matches.
 - The packet (`SVC_GameCompleteStatus` 0x808bfa8): `Cvar_InfoString(4)`,

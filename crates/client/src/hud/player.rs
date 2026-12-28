@@ -1629,6 +1629,7 @@ mod tests {
                     crosshair,
                     status,
                     alpha: 1.0,
+                    ..Default::default()
                 },
                 scope: Default::default(),
             };

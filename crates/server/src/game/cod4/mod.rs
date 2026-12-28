@@ -614,6 +614,9 @@ pub struct Cod4HostState {
     /// (`combat::DeathGrenade4`).
     pub death_grenades: Vec<combat::DeathGrenade4>,
     pub items: Vec<combat::Item4>,
+    /// The map's weapons until `FinishSpawningItem` places them, each with its level time. No
+    /// client is sent or touches one before.
+    pub placing: Vec<(i32, combat::Item4)>,
     /// The grenades in the world and the fuses' burst entities
     /// (`missile`).
     pub missiles: Vec<missile::Missile4>,
@@ -621,6 +624,9 @@ pub struct Cod4HostState {
     /// Entities freed once the next frame's engine notifies have reached
     /// them (a burst grenade's `explode` and `death`).
     pub free_next: Vec<vcod_gsc::EntId>,
+    /// The items taken since then: freed with them, but gone to `isDefined` from the take on
+    /// (cod4-combat.md 6.2.1).
+    pub taken: Vec<vcod_gsc::EntId>,
     /// The clients a bullet's antilag moved (`G_AntiLagRewindClientPos`
     /// at 0x808a71c) at their rewound `r.currentOrigin`, until its restore
     /// (0x808a99a): what a `dropItem` inside the round's damage reads.
@@ -872,8 +878,13 @@ pub struct Cod4ClientState {
     pub perks: u32,
     /// Weapons, ammo and clips.
     pub loadout: weapons::Loadout,
-    /// `ps.weapFlags` (`disableWeapons` sets 0x80).
+    /// The `ps.weapFlags` bits the scripts own: `disableWeapons`' 0x80, `allowADS`' 0x20.
     pub weap_flags: u32,
+    /// The `ps.pm_flags` bits the scripts own: `allowSprint`'s and `allowJump`'s.
+    pub barred_moves: u32,
+    /// The events the scripts raised on his playerstate this frame, number and parm, for the end
+    /// frame to add.
+    pub events: Vec<(u32, u32)>,
     /// `ps.hudElemLastAssignedSoundID`, which `setPulseFX` steps.
     pub hud_sound_id: i32,
     /// `PMF_SHELLSHOCKED` as `shellShock` (on) or `stopShellShock` (off)
@@ -971,9 +982,11 @@ impl Default for Cod4HostState {
             damage_ops: Vec::new(),
             death_grenades: Vec::new(),
             items: Vec::new(),
+            placing: Vec::new(),
             missiles: Vec::new(),
             bursts: Vec::new(),
             free_next: Vec::new(),
+            taken: Vec::new(),
             antilag: HashMap::new(),
             script_poses: Vec::new(),
             clip: None,

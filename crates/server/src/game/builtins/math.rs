@@ -101,6 +101,18 @@ pub fn distance(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) 
     )))
 }
 
+/// CoD4's `distance2D(a, b)` (0x80be934, `Vec2Distance` 0x8191648): the x and y gaps, squared,
+/// summed and rooted on the x87 stack.
+pub(super) fn distance_2d(_: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let (a, b) = two_vectors(args, "distance2D takes two vectors")?;
+    let flat = |v: [f32; 3]| Vec3::new(v[0], v[1], 0.0);
+    Ok(Value::Float(vector_distance(
+        MathRounding::Kept,
+        flat(a),
+        flat(b),
+    )))
+}
+
 /// `VectorDistance` as the build rounds it ([`distance`]).
 pub fn vector_distance(r: MathRounding, a: Vec3, b: Vec3) -> f32 {
     if r == MathRounding::Float {

@@ -1509,6 +1509,16 @@ impl Vm {
                     let v = pop!();
                     push!(Value::Int(tri!(self.not_of(v)) as i32));
                 }
+                Op::BitNot => {
+                    let v = pop!();
+                    let Value::Int(i) = v else {
+                        fail!(ErrorKind::Custom(format!(
+                            "~ cannot be applied to \"{}\"",
+                            v.type_name()
+                        )))
+                    };
+                    push!(Value::Int(!i));
+                }
                 Op::CastInt => {
                     let v = pop!();
                     let i = match v {
@@ -1531,12 +1541,17 @@ impl Vm {
                     let v = pop!();
                     push!(Value::Float(tri!(float_of(v, &self.interner))));
                 }
-                Op::CastVector => {
+                Op::CastString => {
                     let v = pop!();
-                    match v {
-                        Value::Vector(_) => push!(v),
-                        _ => fail!(no_cast(v, "vector")),
-                    }
+                    let text = match v {
+                        Value::Localized(_) => None,
+                        _ => format_number(v, &self.interner),
+                    };
+                    let Some(text) = text else {
+                        fail!(no_cast(v, "string"))
+                    };
+                    let max = self.max_string_bytes;
+                    push!(tri!(intern_within(&mut self.interner, max, &text)));
                 }
                 Op::CastBool => {
                     let v = pop!();

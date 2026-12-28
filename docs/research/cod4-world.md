@@ -169,6 +169,20 @@ static models carry a non-zero `groundLighting`, 14962 of mp_creek's 22311
   corner votes: any light beats a held 0 or a held 255, a 0 or a 255 never
   wins, else the strictly heavier weight wins. VERIFIED
   (0x627d50-0x627e8d, 0x62806e-0x628185).
+- 0x4f66d0 is a sight trace, not `CM_BoxTrace`: through the tree (0x4f6390),
+  the leaf (0x4f5cf0) and its brush nodes (0x4f5910) it reaches a brush test
+  of its own (0x4f5640), which compares both ends' distances with 0 alone
+  where 0x4f37e0 keeps 1/8. So a corner on a wall's face, its line ending 0.01
+  before it, is seen. Triangles take the trace's test (0x4f2250, called at
+  0x4f5d49 as at 0x4f4110). VERIFIED (the instructions). A trace's fraction in
+  its place changes the block of 1,074 of the 50,340 static models lit off the
+  grid on the 21 stock maps, the worst by 252 of 255 in the primary weight
+  (mp_cargoship's `cs_cargoship_wall_light_on` at (-2560, -192, 824)) and 186
+  in colour (mp_citystreets' `com_blackhawk_spotlight_on_mg_setup` at (2314,
+  702, 12)), and of 10,379 of 5.30 million points on standing bodies, the worst by
+  239 (mp_showdown, (821, 799, 4)). VERIFIED (census). That retail draws them
+  as the sight trace says is INFERRED from the code: no retail frame was
+  compared.
 - `R_CalcModelLighting` (0x628990): a vote of 255 is the sun; with light
   regions, a vote for any non-sun light is the model's own. Over the kept
   corners it sums the weights, the weights on that light, and those on no

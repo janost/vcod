@@ -410,12 +410,14 @@ and a second press as in two retail sprint captures, with `sprint_begin`
 and `sprint_end` on retail's frames (11.1, 11.2). Bodies carry the legs and torso
 anims 1.7's anim script picks, the mantle's included, with view angles,
 lean and prone pitches. A brush model a script moves carries, shoves and
-stops at players, takes dropped weapons and grenades along, and carries
-the players linked to it (21). No stock map moves one.
+stops at players, takes dropped weapons, grenades and corpses along, and
+carries the players linked to it (21). No stock map moves one.
 The server and the prediction move by the movement dvars a script sets
 (`jump_height`, the sprint, the speeds, the fall heights), so Old School
 mode jumps 64 units and falls 256 unhurt (12); the console sets them only
-under `sv_cheats 1`, as on 1.7.
+under `sv_cheats 1`, as on 1.7. Its guns hang where the map has them, are
+swapped for with the use key and come back
+([cod4-combat.md](../research/cod4-combat.md) 6.1.1).
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
 player, the sight to the one before, melee to fly free (15); the
 `follownext` and `followprev` commands step too.
@@ -443,11 +445,15 @@ against a retail kill capture, entity numbers included:
   after the death (3.4.1.8.1, 3.4.1.8.2).
 - Destructible cars and barrels break under rounds and blasts (13).
 - The stock damage and killed callbacks, the obituary, the corpse (death
-  anim, set down on the ground, `startRagdoll` at retail's moment), the
+  anim, set down on the ground or a placed brush model such as a bomb
+  site's crate, `startRagdoll` at retail's moment), the
   dropped weapon (its ammo handed to a player holding the same gun or
   one on its ammo slot who touches it, falling or at rest, within 1.7's
   reach, with its `touch` and `trigger` notifies (6.2)), and
   the killcam with the world as it was.
+- A script's `spawn("weapon_...")` lays or hangs a gun with retail's
+  ammo draws, to be taken like a dropped one; an unknown class is
+  retail's script error (6.1.1).
 - Frag, smoke and flash grenades are pulled, cooked, thrown and bounce,
   off static models too. A replayed frag matches retail word for word,
   spin included: the server draws glibc `rand()` as 1.7's one stream
@@ -524,6 +530,7 @@ Most need `COD4_DIR` and pass vacuously without it.
 | `cod4_combat_ab`, `shot_aim_ab` | shots, damage and kills against a retail capture ([cod4-combat.md](../research/cod4-combat.md)) |
 | `cod4::wire_ab` | the server's walk replay and follow against retail |
 | `cod4_movers_ab` | a script mover under, beside and over a player (cod4-pmove.md 21) |
+| `cod4_items_ab` | weapons a script spawns beside and on a player (cod4-combat.md 6.1.1) |
 | `hardpoint_ab`, `planefx_ab`, `prematch_ab`, `oob_ab` | hardpoints, plane effects, the prematch HUD, connectionless replies |
 | census tests (`crates/cod4/tests`) | every stock map's materials, clip, cull, sun shadow, sounds, effects, HUD assets |
 | `cod4_live_*` | a vcod-server and client in process on a simulated clock |
@@ -584,26 +591,21 @@ Ranked by how much a player notices.
 
 - The moving texture of the single-player `scroll` sets (tank treads, a
   ship's wake) on a custom map: vcod lights them and the texture stands still.
-- Script functions a mod may call and vcod lacks: `allowads`, `allowjump`,
-  `allowsprint`, `ambientstop`, `createprintchannel`,
+- Script functions a mod may call and vcod lacks: `createprintchannel`,
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
-  `distance2d`, `enableaimassist`, `getangledelta`, `getbrushmodelcenter`,
-  `getclanid`, `getclanname`, `getfractionmaxammo`, `getfractionstartammo`,
-  `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
-  `getweaponslistprimaries`, `isvalidgametype`, `isweapondetonationtimed`,
-  `laseroff`, `laseron`, `mapexists`, `matchend`, `physicsjolt`,
-  `playrumblelooponentity`, `playrumblelooponposition`, `playsoundtoplayer`,
-  `quitlobby`, `quitparty`, `reset`, `resetspreadoverride`,
-  `searchforonlinegames`, `sendleaderboards`, `setbottomarc`,
-  `setchannelvolumes`, `setentertime`, `setleftarc`, `setreverb`,
-  `setrightarc`, `setspreadoverride`, `setstablemissile`, `settoparc`,
-  `setvehicleteam`, `setviewmodeldepthoffield`, `setvotenocount`,
+  `enableaimassist`, `getangledelta`, `getbrushmodelcenter`, `getclanid`,
+  `getclanname`, `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
+  `isvalidgametype`, `isweapondetonationtimed`, `laseroff`, `laseron`,
+  `mapexists`, `matchend`, `physicsjolt`, `playrumblelooponentity`,
+  `playrumblelooponposition`, `quitlobby`, `quitparty`, `reset`,
+  `resetspreadoverride`, `searchforonlinegames`, `sendleaderboards`,
+  `setbottomarc`, `setchannelvolumes`, `setentertime`, `setleftarc`,
+  `setreverb`, `setrightarc`, `setspreadoverride`, `setstablemissile`,
+  `settoparc`, `setvehicleteam`, `setviewmodeldepthoffield`, `setvotenocount`,
   `setvotestring`, `setvotetime`, `setvoteyescount`, `setwinningplayer`,
-  `setwinningteam`, `showallparts`, `showtoplayer`, `soundexists`,
-  `startparty`, `startprivatematch`, `stopallrumbles`, `stoplocalsound`,
-  `updateclientnames`, `usetriggerrequirelookat`, `vectorfromlinetopoint`,
-  `vectorlerp`, `vibrate`, `weaponisboltaction`, `weaponissemiauto`,
-  `weapontype`.
+  `setwinningteam`, `showallparts`, `soundexists`, `startparty`,
+  `startprivatematch`, `stopallrumbles`, `usetriggerrequirelookat`,
+  `vectorfromlinetopoint`, `vectorlerp`, `vibrate`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 

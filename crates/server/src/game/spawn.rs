@@ -106,21 +106,22 @@ pub fn spawn_entities_from_string(
             log::warn!("gsc: entity block with no classname, dropped");
             continue;
         };
+        // Its spawn function is `G_FreeEntity`, which `G_CallSpawn` tests for ahead of `G_Spawn`: no
+        // number and no model slot go (CoD2 0x811ab19, 1.7 0x80c88fe). The struct is made after
+        // the pass.
+        if host.profile.script_structs && classname == "script_struct" {
+            host.script_structs_mut().push(block.owned_pairs());
+            continue;
+        }
         // CoD4's `SP_light` keeps one with a `pl#` key (cod4-world.md
         // 3.5.2.1).
         let light = (host.profile.spawn.primary_light).filter(|_| classname == "light");
-        // `SP_script_struct` builds no entity (cod2-gsc-diff.md 2.4):
-        // the struct is made after the spawn pass, in lump order.
-        let script_struct = host.profile.script_structs && classname == "script_struct";
-        if script_struct || (light.is_none() && SPAWN_FREES.contains(&classname)) {
+        if light.is_none() && SPAWN_FREES.contains(&classname) {
             host.ents.spawn_freed()?;
             // All that the field pass leaves once the entity is gone.
             for (_, model) in (block.pairs.iter()).filter(|(k, _)| k.eq_ignore_ascii_case("model"))
             {
                 index_model(host, model);
-            }
-            if script_struct {
-                host.script_structs_mut().push(block.owned_pairs());
             }
             continue;
         }
@@ -182,11 +183,11 @@ pub fn spawn_entities_from_string(
             crate::game::mover::door::spawn(host, cx, id, classname, &pairs);
             crate::game::item::spawn_misc_spawner(host, cx, id, classname);
         }
-        if let (Some(register), Some(weapon)) = (
+        if let (Some(place), Some(weapon)) = (
             host.profile.spawn.weapon_pickup,
             classname.strip_prefix("weapon_"),
         ) {
-            register(host, weapon)?;
+            place(host, cx, id, weapon, spawnflags)?;
         }
         if let Some(item) = spawn_item_name(host, &pairs, classname) {
             host.register_item(&item.name)?;
@@ -1485,14 +1486,15 @@ mod tests {
     /// Measured on the retail server (object model doc 13).
     #[test]
     fn a_freeing_classname_leaves_its_number_as_the_game_frees_it() {
-        // CoD2 hands a freed number out again after 500 ms, so there the blocks between take
-        // theirs (cod2-protocol.md 15.1); its `script_struct` builds no entity either.
+        // CoD2 and CoD4 hand a freed number out again after 500 ms, so there the blocks between
+        // take theirs, but a `script_struct` (cod2-protocol.md 15.1, cod4-combat.md 14).
         for (profile, want) in [
             (&crate::game::profile::COD1_11, vec![72, 73, 74]),
-            (&crate::game::profile::COD2, vec![72, 79]),
+            (&crate::game::profile::COD2, vec![72, 78]),
+            (&crate::game::profile::COD4, vec![72, 78]),
         ] {
             let mut vm = vcod_gsc::Vm::new();
-            let mut host = super::GameHost::new(profile, vec![String::new(); 2048]);
+            let mut host = super::GameHost::new(profile, vec![String::new(); 2816]);
             vm.with_cx(|cx| {
                 super::spawn_entities_from_string(
                     &mut host,
@@ -1504,13 +1506,15 @@ mod tests {
                      {\n\"classname\" \"corona\"\n}\n\
                      {\n\"classname\" \"info_null\"\n}\n\
                      {\n\"classname\" \"func_group\"\n}\n\
-                     {\n\"classname\" \"script_struct\"\n}\n\
+                     {\n\"classname\" \"script_struct\"\n\"model\" \"crate\"\n}\n\
                      {\n\"classname\" \"script_origin\"\n\"targetname\" \"b\"\n}\n",
                 )
                 .unwrap();
             });
             let ids: Vec<_> = host.ents.iter_inuse().map(|(i, _)| i.0).collect();
             assert_eq!(ids, want, "{:?}", profile.game);
+            let slotted = host.configstrings.to_vec().iter().any(|c| c == "crate");
+            assert!(!slotted || !profile.script_structs, "{:?}", profile.game);
         }
     }
 

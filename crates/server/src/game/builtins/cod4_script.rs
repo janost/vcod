@@ -36,6 +36,10 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("buttonpressed", zero),
     ("sqrt", sqrt),
     ("lengthsquared", length_squared),
+    ("distance2d", super::math::distance_2d),
+    ("ambientstop", super::env::ambient_stop),
+    ("getnumparts", get_num_parts),
+    ("getpartname", get_part_name),
     ("combineangles", combine_angles),
     ("pointonsegmentnearesttopoint", point_on_segment),
     ("getweaponmodel", get_weapon_model),
@@ -62,6 +66,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("playsound", play_sound),
     ("playfx", play_fx),
     ("playsoundtoteam", play_sound_to_team),
+    ("playsoundtoplayer", play_sound_to_player),
     ("playsoundasmaster", play_sound_as_master),
     ("spawnfx", spawn_fx),
     ("triggerfx", trigger_fx),
@@ -243,6 +248,38 @@ fn weapon_fire_time(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> R
         .and_then(|f| f.pm.as_ref().map(|d| d.fire_time))
         .unwrap_or(0);
     Ok(Value::Float(t as f32 * 0.001))
+}
+
+/// The bones of a model argument, in the xmodel's own order. Retail reads its default model for a
+/// name it does not find.
+fn model_parts(
+    host: &GameHost,
+    cx: &Cx,
+    v: Option<&Value>,
+) -> Result<std::rc::Rc<crate::game::cod4::ModelTags>, ErrorKind> {
+    let name = string(cx, v, "takes a model name")?.to_ascii_lowercase();
+    let tags = &host.cod4().model_tags;
+    (tags.get(&name).or_else(|| tags.get("void")).cloned())
+        .ok_or_else(|| ErrorKind::Custom(format!("unknown model '{name}'")))
+}
+
+/// `getNumParts(model)` (0x80c00d8): `XModel::numBones`.
+fn get_num_parts(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    Ok(Value::Int(model_parts(host, cx, a.first())?.len() as i32))
+}
+
+/// `getPartName(model, index)` (0x80c0104): that bone's name.
+fn get_part_name(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let parts = model_parts(host, cx, a.first())?;
+    let index = super::args::int(cx, a.get(1), "getPartName takes an index")?;
+    let part = usize::try_from(index).ok().and_then(|i| parts.get(i));
+    let Some((name, ..)) = part else {
+        return Err(ErrorKind::Custom(format!(
+            "index out of range (0 - {})",
+            parts.len() as i32 - 1
+        )));
+    };
+    Ok(Value::String(cx.intern_exact(name)))
 }
 
 /// An anim argument's clip, by its name.
@@ -498,6 +535,30 @@ fn play_sound_to_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value])
     host.add_temp_entity(
         cx,
         sound_temp(origin, EV_SOUND_ALIAS, parm, Scope::Clients(mask)),
+    );
+    Ok(Value::Undefined)
+}
+
+/// `ent playSoundToPlayer(alias, player)` (0x80c26ea): [`play_sound_to_team`]'s temp entity, open
+/// to the one client.
+fn play_sound_to_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let parm = alias_parm(host, cx, a)?;
+    let Some(&Value::Entity(p)) = a.get(1) else {
+        return Err(ErrorKind::BadType("not an entity"));
+    };
+    let Some(slot) = ClientSlot::of_entity(&host.ents, p) else {
+        return Err(ErrorKind::Custom(format!("entity {} is not a player", p.0)));
+    };
+    let (origin, _) = place(host, cx, id);
+    host.add_temp_entity(
+        cx,
+        sound_temp(
+            origin,
+            EV_SOUND_ALIAS,
+            parm,
+            Scope::Clients(1 << slot.index()),
+        ),
     );
     Ok(Value::Undefined)
 }
@@ -815,9 +876,8 @@ fn get_tag_angles(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> 
 /// 1.7's `EV_PLAY_FX_ON_TAG` (`vcod_cod4::net::events`, 56).
 const EV_PLAY_FX_ON_TAG: i32 = 56;
 
-/// `playFxOnTag(fx, entity, tag)` (`Scr_PlayFXOnTag`): the id is 1..99, and `"%02d%s"` of it and
-/// the tag is indexed from 1698. A player's event is left out: the level keeps its own playerstate
-/// ring.
+/// `playFxOnTag(fx, entity, tag)` (`Scr_PlayFXOnTag` 0x80bdec6): the id is 1..99, and `"%02d%s"`
+/// of it and the tag is indexed from 1698.
 fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let [Value::Int(fx), Value::Entity(ent), Value::String(tag)] = a else {
         return Err(ErrorKind::BadType(
@@ -844,12 +904,7 @@ fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
             "cannot play fx on entity with no model".into(),
         ));
     }
-    let known = host
-        .cod4()
-        .model_tags
-        .get(&model)
-        .is_some_and(|t| t.iter().any(|(n, _, _)| n.eq_ignore_ascii_case(&tag)));
-    if !known {
+    if crate::game::link::tag_check(host, cx, ent, &tag).is_err() {
         return Err(ErrorKind::Custom(format!(
             "tag '{tag}' does not exist on entity with model '{model}'"
         )));
@@ -857,9 +912,10 @@ fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
     let parm =
         host.allocators
             .fx_tag_index(&mut host.configstrings, fx, &tag.to_ascii_lowercase())?;
-    if let Some(e) = host.ents.get_mut(ent)
-        && e.client.is_none()
-    {
+    if let Some(slot) = ClientSlot::of_entity(&host.ents, ent) {
+        let c = &mut host.cod4_mut().clients[slot.index()];
+        c.events.push((EV_PLAY_FX_ON_TAG as u32, parm as u32));
+    } else if let Some(e) = host.ents.get_mut(ent) {
         e.events.add(EV_PLAY_FX_ON_TAG, parm);
     }
     Ok(Value::Undefined)

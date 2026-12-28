@@ -1149,6 +1149,7 @@ impl Cod2Level {
         let links = (self.players.iter().enumerate())
             .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to?.0)))
             .collect();
+        self.pose_linked_tags();
         let mut pass = self.rt.begin_entity_pass(links);
         let world = self.world.clone();
         let collision = Some(&world.collision);

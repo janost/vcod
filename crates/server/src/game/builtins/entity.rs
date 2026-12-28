@@ -497,6 +497,16 @@ fn spawn_think(
     (at, view[1], sim, touched)
 }
 
+/// What 1.7's `spawn` makes beside the weapons (`G_CallSpawnEntity`'s table, 0x821f920).
+const SPAWNS_4: [&str; 6] = [
+    "info_notnull",
+    "info_notnull_big",
+    "trigger_radius",
+    "script_model",
+    "script_origin",
+    "script_vehicle_collmap",
+];
+
 /// `spawn(classname, origin [, spawnflags])` (0x5d268): a live entity with
 /// the fields set, numbered after everything already in the table. An item
 /// classname makes an item (`dm.gsc`'s `dropHealth` spawns `item_health`).
@@ -540,6 +550,18 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
     // `G_SpawnItem` for a `bg_itemlist` classname: it falls from this frame's item pass, so the
     // landing aligns the angles the script writes after `spawn` returns.
     let name = cx.resolve(cls).to_string();
+    // `GScr_Spawn` (CoD2 0x81112bc, 1.7 0x80bf638) leaves the entity behind.
+    let unable = || ErrorKind::Custom(format!("unable to spawn \"{name}\" entity"));
+    if host.as_cod4().is_some() {
+        if let Some(weapon) = name.strip_prefix("weapon_") {
+            let index = super::cod4::weapon_index(host, weapon)?.filter(|&i| i > 0);
+            super::cod4::spawn_weapon(host, cx, id, index.ok_or_else(unable)?, flags & 1 != 0);
+            return Ok(Value::Entity(id));
+        }
+        if !SPAWNS_4.contains(&name.as_str()) {
+            return Err(unable());
+        }
+    }
     if let Some(index) = host.item_of_class(&name) {
         let defs = host.defs.clone();
         if let Some(item) = crate::items::item_name(&defs, index) {
@@ -550,10 +572,8 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
         && host.profile.weapons == WeaponNumbering::Registered
         && !host.initializing
     {
-        // `GScr_Spawn` on a weapon the level has not (CoD2 0x81112bc).
-        return Err(ErrorKind::Custom(format!(
-            "unable to spawn \"{name}\" entity"
-        )));
+        // A weapon the level has not.
+        return Err(unable());
     } else if name == "script_model" {
         crate::game::spawn::link_script_model(host, cx, id);
     } else if name == "script_brushmodel" {
@@ -621,13 +641,13 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
         .schedule(id, ThinkFn::Free, host.level_time_ms + DELETE_DEFER_MS);
 }
 
-fn set_hidden(host: &mut GameHost, recv: Recv, hidden: bool) -> Ret {
+fn set_hidden(host: &mut GameHost, recv: Recv, mask: impl FnOnce(u64) -> u64) -> Ret {
     let id = entity_receiver(recv)?;
     let e = host
         .ents
         .get_mut(id)
         .ok_or(ErrorKind::BadType("no such entity"))?;
-    e.hidden = hidden;
+    e.hidden_from = mask(e.hidden_from);
     Ok(Value::Undefined)
 }
 
@@ -689,11 +709,25 @@ fn set_solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, solid: bool) -> Ret {
 /// entity, not script-struct keys: `_load.gsc` hides every exploder model
 /// at load, and a hidden entity goes out with `EF_NODRAW`.
 pub fn hide(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
-    set_hidden(host, recv, true)
+    set_hidden(host, recv, |_| u64::MAX)
 }
 
 pub fn show(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
-    set_hidden(host, recv, false)
+    set_hidden(host, recv, |_| 0)
+}
+
+/// `ent showToPlayer(player)` (CoD2 0x8112178, CoD4 0x80c4252): his bit alone goes, so it shows
+/// a hidden entity to him and changes nothing on one that shows.
+pub fn show_to_player(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let Some(&Value::Entity(player)) = args.first() else {
+        return Err(ErrorKind::BadType("not an entity"));
+    };
+    let Some(slot) = ClientSlot::of_entity(&host.ents, player) else {
+        return Err(ErrorKind::BadType(
+            "showToClient error: param must be a client entity",
+        ));
+    };
+    set_hidden(host, recv, |mask| mask & !(1 << slot.index()))
 }
 
 pub fn solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
@@ -862,7 +896,10 @@ pub fn is_alive(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
 pub fn is_defined(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let defined = match args.first() {
         None | Some(Value::Undefined) => false,
-        Some(Value::Entity(id)) => host.ents.get(*id).is_some(),
+        Some(Value::Entity(id)) => {
+            let taken = host.as_cod4().is_some_and(|c4| c4.taken.contains(id));
+            !taken && host.ents.get(*id).is_some()
+        }
         Some(_) => true,
     };
     Ok(Value::Int(defined as i32))
@@ -1546,11 +1583,11 @@ mod tests {
         vm.with_cx(|cx| {
             let e = host.ents.spawn(cx).unwrap();
             let t = Some(Target::Entity(e));
-            assert!(!host.ents.get(e).unwrap().hidden);
+            assert!(!host.ents.get(e).unwrap().hidden());
             hide(&mut host, cx, t, &[]).unwrap();
-            assert!(host.ents.get(e).unwrap().hidden);
+            assert!(host.ents.get(e).unwrap().hidden());
             show(&mut host, cx, t, &[]).unwrap();
-            assert!(!host.ents.get(e).unwrap().hidden);
+            assert!(!host.ents.get(e).unwrap().hidden());
             not_solid(&mut host, cx, t, &[]).unwrap();
             assert!(!host.ents.get(e).unwrap().solid);
         });

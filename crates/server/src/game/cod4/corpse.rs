@@ -5,13 +5,14 @@
 //! (docs/research/cod4-combat.md 5.1, 5.2).
 
 use glam::Vec3;
-use vcod_cod4::collision::ClipMap;
+use vcod_cod4::pmove::PmWorld;
 use vcod_common::net::msg::EsField;
-use vcod_common::net::protocol::Cod1Wire;
+use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE};
 use vcod_common::x87::F80;
 
 use vcod_cod2::player::BodyFrame;
 
+use super::clip::Cod4Clip;
 use crate::game::bodies::Body;
 use crate::game::corpse::{
     CLIPMASK, CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MAX_VELOCITY, MINS, Moved, Sweep,
@@ -24,8 +25,6 @@ const PLAIN: Kinds = Kinds { rest: 1, fall: 5 };
 const RAGDOLL: Kinds = Kinds { rest: 11, fall: 10 };
 #[cfg(test)]
 const TR_GRAVITY: i32 = PLAIN.fall;
-/// The world's entity number: what a stopped fall names as its ground.
-const ENTITYNUM_WORLD: i32 = 1022;
 /// How far above a clone stuck in solid its second sweep starts
 /// (0x821b094, read at 0x80b9e31).
 const UNSTICK_RAISE: f32 = 32.0;
@@ -56,10 +55,9 @@ pub fn launch(
     );
 }
 
-/// The clip map's trace for the clone: the lerp by the fraction both ways
-/// (0x80b9983..0x80b99fd), `startsolid` read as stuck, `allsolid` as
-/// embedded, the world as the ground (cod4-combat.md 5.2).
-impl CorpseWorld for ClipMap {
+/// `G_TraceCapsule` for the clone: the lerp by the fraction both ways (0x80b9983..0x80b99fd),
+/// `startsolid` read as stuck, `allsolid` as embedded (cod4-combat.md 5.2).
+impl CorpseWorld for Cod4Clip<'_> {
     fn kinds(&self, now: i32) -> Kinds {
         if (9..=11).contains(&now) {
             RAGDOLL
@@ -69,18 +67,18 @@ impl CorpseWorld for ClipMap {
     }
 
     fn sweep(&self, from: Vec3, to: Vec3, maxs: Vec3, _fall: bool) -> Sweep {
-        let tr = self.trace(from, to, MINS, maxs, CLIPMASK);
+        let tr = self.trace(from, to, MINS, maxs, ENTITYNUM_NONE, CLIPMASK);
         Sweep {
             fraction: if tr.startsolid { 0.0 } else { tr.fraction },
             end: crate::game::corpse::lerp(from, to, tr.fraction),
             normal: tr.normal,
             embedded: tr.allsolid,
-            ground: ENTITYNUM_WORLD,
+            ground: tr.entity_num as i32,
         }
     }
 
     fn clear(&self, from: Vec3, to: Vec3, maxs: Vec3) -> bool {
-        let tr = self.trace(from, to, MINS, maxs, CLIPMASK);
+        let tr = self.trace(from, to, MINS, maxs, ENTITYNUM_NONE, CLIPMASK);
         tr.fraction >= 1.0 && !tr.startsolid
     }
 
@@ -92,7 +90,8 @@ impl CorpseWorld for ClipMap {
             at.y,
             (f64::from(UNSTICK_RAISE) + f64::from(at.z)) as f32,
         );
-        let tr = self.trace(from, to, MINS, maxs, CLIPMASK & !CONTENTS_PLAYERCLIP);
+        let mask = CLIPMASK & !CONTENTS_PLAYERCLIP;
+        let tr = self.trace(from, to, MINS, maxs, ENTITYNUM_NONE, mask);
         Some(Sweep {
             fraction: tr.fraction,
             end: if tr.allsolid {
@@ -102,12 +101,12 @@ impl CorpseWorld for ClipMap {
             },
             normal: tr.normal,
             embedded: tr.allsolid,
-            ground: ENTITYNUM_WORLD,
+            ground: tr.entity_num as i32,
         })
     }
 
     fn no_drop(&self, at: Vec3) -> bool {
-        self.point_contents(at) & CONTENTS_NODROP != 0
+        self.clip.point_contents(at) & CONTENTS_NODROP != 0
     }
 
     /// 1.7's drag (0x80b9c96; cod4-collision.md 3.4.1.8.2.2): the forward is stored, the left's x
@@ -147,14 +146,23 @@ fn unit(v: Vec3) -> [F80; 3] {
 }
 
 impl super::level::Cod4Level {
-    /// Every corpse's `G_RunCorpse` on the level's clock, in the entity pass: the death anim's
-    /// step, the move with that step's root motion, then `G_RunCorpseAnimate`
+    /// Every corpse's `G_RunCorpse` on the level's clock, ahead of the movers by its number: the
+    /// death anim's step, the move with that step's root motion, then `G_RunCorpseAnimate`
     /// ([`Self::animate_corpse`]).
     pub(super) fn run_corpses(&mut self) {
         let now = self.level_time();
         let p = &super::COD4_HOST_PROTO;
         let Some(clip) = self.rt.host.cod4().clip.clone() else {
             return;
+        };
+        if self.rt.host.bodies.corpses().next().is_none() {
+            return;
+        }
+        // 1.7's mantle blockages, in which a body hangs in the air, are left out (cod4-pmove.md 17.4).
+        let world = Cod4Clip {
+            clip: &clip,
+            bodies: &[],
+            brushes: &self.brush_entities(),
         };
         let dtime = (f64::from(0.001f32) * f64::from(self.frame_time() as f32)) as f32;
         let numbers: Vec<(u32, i32)> = self
@@ -186,7 +194,7 @@ impl super::level::Cod4Level {
                 a.time = r.step(old, dtime);
                 delta = r.delta(old, a.time);
             }
-            if crate::game::corpse::step(&*clip, body, now, delta, p) == Moved::Freed {
+            if crate::game::corpse::step(&world, body, now, delta, p) == Moved::Freed {
                 freed.push(n);
                 continue;
             }
@@ -285,7 +293,7 @@ mod tests {
         );
         // At rest on its death anim.
         body.state.set(p, EsField::PosTrType, RAGDOLL.rest);
-        body.state.set(p, EsField::GroundEntityNum, ENTITYNUM_WORLD);
+        body.state.set(p, EsField::GroundEntityNum, 1022);
         body.moving.as_mut().unwrap().anim = Some(CorpseAnim { wire: 7, time: 0.5 });
         let again = q.push_raw(EntityState::null(p), 9000, p, None);
         assert_eq!(again, first);

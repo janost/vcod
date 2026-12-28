@@ -1844,7 +1844,7 @@ not a guard here.
 
 INFERRED, from the instruction sequence: `BG_GetWeaponIndexForName`'s result
 is narrowed with `movzbl %al` at 0x43091 and reaches `Com_BitCheck` untested,
-so a name no weapon file backs sets bit 0 and carries on. `ps.ammo` has no
+so a name no weapon file backs is weapon 0 (20.1). `ps.ammo` has no
 netfield in the 1.1 playerstate, so nothing written there reaches a client.
 
 ### `giveMaxAmmo`, player method 7, 0x43134
@@ -1861,8 +1861,38 @@ builtin cannot move the wire.
 `client+0x30c`, then `ps.weapon` (+0xb0, netfield offset 176) takes the index
 and `ps.weaponstate` (+0xb4, offset 180) takes 0. VERIFIED, the two stores at
 0x45339 and 0x45345 and the netfield offsets in
-`crates/common/src/net/cod1/fields_v1.rs`. INFERRED, the branch at 0x4532f:
-the stores are skipped for a weapon the player does not hold.
+`crates/common/src/net/cod1/fields_v1.rs`. The branch at 0x4532f skips the
+stores for a weapon the player does not hold. VERIFIED live (20.1).
+
+### 20.1. The weapon methods with `"none"` or an unknown name
+
+`client-probes/probe_noweapon` with one probe client on 1.1d, 1.5b, UO 1.51b
+(`mp_pavlov`) and CoD2 1.3 (`mp_toujane`), the player holding a colt and a
+carbine. `"none"` and `"nosuch_mp"` answered alike but where the row says
+otherwise. VERIFIED live, 2026-12-28.
+
+| Method | 1.1 | 1.5 | UO | CoD2 |
+|---|---|---|---|---|
+| `setSpawnWeapon`, also for a real weapon not held | nothing | nothing | nothing | nothing |
+| `giveMaxAmmo`, `giveStartAmmo`, `takeWeapon` | nothing | nothing | nothing | nothing |
+| `switchToWeapon` | 0 | 0 | 0 | error `unknown weapon 'none'` |
+| `setWeaponSlotWeapon("primary", ..)` | `none` empties the slot, else error `Unknown weapon nosuch_mp.` | both empty the slot | `none` empties the slot, else the server aborts | as 1.1 |
+| `giveWeapon` | error, no empty weapon slot | holds weapon 0: `hasWeapon` is 1 for both names | the server aborts | error, no empty weapon slot |
+
+`getCurrentWeapon` is `"none"` with nothing in hand, and stays so after
+`setSpawnWeapon("none")` on a fresh spawn, whatever the player was given.
+VERIFIED, the same runs.
+
+What a round restart keeps (the stock scripts): `endRound` stores
+`getCurrentWeapon()` in `pers["spawnweapon"]` unless it is a pistol or a
+grenade. 1.5 and UO first replace `"none"` by the primary; 1.1 does not
+(`sd.gsc` 1475 and 1499, `re.gsc` 1608 and 1632). CoD2's `sd.gsc` stores the
+primary. VERIFIED (the scripts). So on 1.1 a player with nothing in hand at
+the round's end starts the next one with `ps.weapon` 0 and his guns on his
+back, without an error. INFERRED, from the two.
+
+vcod: `giveWeapon` and `setWeaponSlotWeapon` raise for an unknown name on every
+version, 1.5 and UO included.
 
 ### The slot and switch methods: table positions only
 

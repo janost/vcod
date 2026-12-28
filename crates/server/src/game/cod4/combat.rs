@@ -153,8 +153,10 @@ pub struct Item4 {
     pub origin: Vec3,
     /// `apos.trBase`, `r.currentAngles`.
     pub angles: Vec3,
-    /// `groundEntityNum`: 0 from `G_Spawn` until the rest.
+    /// `groundEntityNum`: 0 from `G_Spawn` on a dropped or hanging one, until the rest.
     pub ground: u32,
+    /// `spawnflags` 1: never falls (0x8090927).
+    pub hangs: bool,
     /// `itemWeaponSetAmmo`'s clip and stock: what a taker gets.
     pub clip: i32,
     pub stock: i32,
@@ -173,6 +175,13 @@ pub struct AltAmmo {
 }
 
 impl Item4 {
+    /// `G_SetOrigin` (0x80ca218): still, at `at`.
+    pub fn stand(&mut self, at: Vec3) {
+        self.tr_type = super::missile::TR_STATIONARY;
+        (self.start_ms, self.duration_ms) = (0, 0);
+        (self.base, self.origin, self.delta) = (at, at, Vec3::ZERO);
+    }
+
     pub fn resting(&self) -> bool {
         self.tr_type == super::missile::TR_STATIONARY
     }
@@ -1796,7 +1805,7 @@ impl Cod4Level {
         let brushes = self.brushes.clone();
         let host = &mut self.rt.host;
         let mut items = std::mem::take(&mut host.cod4_mut().items);
-        items.retain(|i| host.ents.get(i.id).is_some());
+        items.retain(|i| host.ents.get(i.id).is_some_and(|e| !e.unlinked));
         let mut freed = Vec::new();
         for it in items.iter_mut() {
             let Some(c) = clip.as_deref() else { continue };
@@ -1821,6 +1830,26 @@ impl Cod4Level {
             }
         }
         items.retain(|i| !freed.contains(&i.id));
+        let placing = std::mem::take(&mut host.cod4_mut().placing);
+        for (at, mut it) in placing {
+            let deleted = host.ents.get(it.id).is_none_or(|e| e.unlinked);
+            let Some(clip) = clip.as_deref().filter(|_| !deleted) else {
+                continue;
+            };
+            if now < at {
+                host.cod4_mut().placing.push((at, it));
+                continue;
+            }
+            let world = super::clip::Cod4Clip {
+                clip,
+                bodies: &[],
+                brushes: &brushes,
+            };
+            match super::item::finish_spawning(&mut it, &world) {
+                super::item::Step::Kept => items.push(it),
+                super::item::Step::Freed => freed.push(it.id),
+            }
+        }
         host.cod4_mut().items = items;
         for id in freed {
             host.free_entity(id);
@@ -1863,6 +1892,9 @@ impl Cod4Level {
             let Some(def) = self.combat.defs.get(it.weapon as usize) else {
                 continue;
             };
+            if !super::use_key::fits_secondary(def.offhand_class, ps.offhand_secondary) {
+                continue;
+            }
             // The weapon held, else one held on its ammo slot (0x8060dd4,
             // def+0x328).
             let held = ps.has_weapon(it.weapon);
@@ -1895,6 +1927,7 @@ impl Cod4Level {
             ps.add_event(EV_ITEM_PICKUP, it.weapon);
             let l = &mut self.rt.host.cod4_mut().clients[slot].loadout;
             l.ammo[def.ammo_index] = ps.ammo[def.ammo_index];
+            l.ammoclip[def.clip_index] = ps.ammoclip[def.clip_index];
             if let Some(a) = alt_def {
                 l.ammo[a.ammo_index] = ps.ammo[a.ammo_index];
             }
@@ -1923,7 +1956,7 @@ impl Cod4Level {
         }
         // Out of the world now, freed once the frame's notifies reached it.
         c4.items.retain(|i| !taken.contains(&i.id));
-        c4.free_next.extend(taken);
+        c4.taken.extend(taken);
     }
 
     /// Each live item as 1.7 sends it: `index` is its weapon plus 128 times its camo (0x80916e3),
@@ -2022,16 +2055,6 @@ impl Cod4Level {
                 }
                 (e, te.scope)
             })
-            .collect()
-    }
-
-    /// Who may see each temp entity: the numbers `viewer`'s snapshot leaves
-    /// out.
-    pub fn hidden_from(&self, viewer: usize) -> Vec<u32> {
-        self.rt
-            .temp_entities()
-            .filter(|(_, te)| !te.scope.admits(viewer))
-            .map(|(n, _)| n)
             .collect()
     }
 

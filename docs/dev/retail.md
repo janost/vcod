@@ -373,8 +373,7 @@ COD_DIR=<1.1 install> tools/retail_shot_diff.sh carentan_square harbor_water
   `MESA_EXTENSION_OVERRIDE="-GL_ATI_fragment_shader -GL_NV_fog_distance"`
   puts retail on the same path; `harbor_water` then passes.
 - What a frozen first frame cannot show: anything that fades or moves with
-  the time (the sun's flare, effects, sounds), and a player's settled
-  stance in vcod, whose body turns to its yaw over its first frames.
+  the time (the sun's flare, effects, sounds).
 - Trap: retail draws no props from some eyes in mp_brecourt's bunker
   (1118 -900 20) and all of them a step away (1180 -860 10). Before a new
   spot is committed, look at retail's shot from a second eye near it.
