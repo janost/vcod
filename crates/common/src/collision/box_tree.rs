@@ -7,6 +7,9 @@ use glam::{Vec3, Vec3A};
 /// Boxes a leaf holds at most.
 const LEAF: usize = 8;
 
+/// A surface of this many triangles is walked flat.
+const FLAT_TRIS: usize = 32;
+
 /// A box grown by more than [`Segment::misses`] rounds.
 #[derive(Clone, Copy, Debug)]
 struct Padded {
@@ -33,12 +36,12 @@ struct Node {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct BoxTree {
+pub struct BoxTree {
     nodes: Vec<Node>,
     items: Vec<(u32, Padded)>,
 }
 
-/// A segment up to `fraction`, [`super::box_misses`]' divisions done once.
+/// A segment up to `fraction`, with a slab test's divisions done once.
 struct Segment {
     start: Vec3A,
     inverse: Vec3A,
@@ -64,8 +67,17 @@ impl Segment {
 }
 
 impl BoxTree {
+    /// Over a surface's triangles, each in a box that holds every point its clip can hit. None for a
+    /// small surface.
+    pub fn over_tris(boxes: impl ExactSizeIterator<Item = (Vec3, Vec3)>) -> Option<BoxTree> {
+        (boxes.len() > FLAT_TRIS).then(|| {
+            let boxes = boxes.enumerate().map(|(i, (lo, hi))| (i as u32, lo, hi));
+            BoxTree::build(boxes.collect())
+        })
+    }
+
     /// Over `boxes`, each an index with its low and high corner.
-    pub(super) fn build(mut boxes: Vec<(u32, Vec3, Vec3)>) -> BoxTree {
+    pub fn build(mut boxes: Vec<(u32, Vec3, Vec3)>) -> BoxTree {
         let mut nodes = Vec::new();
         if !boxes.is_empty() {
             Self::split(&mut nodes, &mut boxes, 0);
@@ -113,7 +125,7 @@ impl BoxTree {
 
     /// Into `out`, ascending: every index whose box the segment meets
     /// before `fraction`, and maybe some more.
-    pub(super) fn candidates(&self, start: Vec3, end: Vec3, fraction: f32, out: &mut Vec<u32>) {
+    pub fn candidates(&self, start: Vec3, end: Vec3, fraction: f32, out: &mut Vec<u32>) {
         out.clear();
         if !self.nodes.is_empty() {
             self.reach(0, &Segment::new(start, end, fraction), out);
@@ -139,7 +151,7 @@ impl BoxTree {
 
 #[cfg(test)]
 mod tests {
-    use super::super::box_misses;
+    use super::super::segment_misses_box;
     use super::*;
 
     #[test]
@@ -165,7 +177,7 @@ mod tests {
             let f = r(1.0);
             tree.candidates(a, b, f, &mut out);
             assert!(out.is_sorted());
-            let met = |&&(_, lo, hi): &&(u32, Vec3, Vec3)| !box_misses(a, b, lo, hi, f);
+            let met = |&&(_, lo, hi): &&(u32, Vec3, Vec3)| !segment_misses_box(a, b, lo, hi, f);
             let mut want = boxes.iter().filter(met).map(|b| b.0);
             assert!(want.all(|i| out.binary_search(&i).is_ok()), "{a} {b}");
         }

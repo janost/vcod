@@ -15,7 +15,7 @@ use vcod_common::clipmap::{
     self, BrushNode, CBrush, CLeaf, CNode, CPlane, ClipTrace, CollAabbTree, CollBorder,
     CollPartition, IndexedMesh, TraceFloats,
 };
-use vcod_common::collision::WorldClip;
+use vcod_common::collision::{BoxTree, WorldClip};
 use vcod_common::treecheck::{RUN_FOLD, check_runs};
 
 use crate::assets::Assets;
@@ -24,10 +24,8 @@ use crate::assets::world;
 use crate::walk::{f32_at, i16_at, i32_at, u16_at, u32_at};
 use crate::zone::Pointer;
 
-mod box_tree;
 mod pieces;
 
-use box_tree::BoxTree;
 pub(crate) use pieces::face_neighbours;
 pub use pieces::{BrushFaces, Piece};
 
@@ -591,20 +589,9 @@ fn trace_surfs(
     met
 }
 
-/// A surface of this many triangles is walked flat.
-const FLAT_TRIS: usize = 32;
-
 /// A tree over each surface's triangles, none for a small one.
 fn tri_trees(surfs: &[XModelCollSurf]) -> Arc<Vec<Option<BoxTree>>> {
-    let tree = |s: &XModelCollSurf| {
-        (s.tris.len() > FLAT_TRIS).then(|| {
-            let boxes = s.tris.iter().enumerate().map(|(i, t)| {
-                let (lo, hi) = tri_box(t);
-                (i as u32, lo, hi)
-            });
-            BoxTree::build(boxes.collect())
-        })
-    };
+    let tree = |s: &XModelCollSurf| BoxTree::over_tris(s.tris.iter().map(tri_box));
     Arc::new(surfs.iter().map(tree).collect())
 }
 

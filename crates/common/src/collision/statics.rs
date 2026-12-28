@@ -2,13 +2,14 @@
 //! world: each placement one BVH prim, its surfaces walked in file order
 //! (docs/research/cod11-combat.md 2.7.2).
 
-use super::clip::{ModelSurf, clip_surfs};
+use super::clip::{ModelSurf, clip_surfs, model_tri_box};
 use super::walk::TraceInput;
-use super::{CollisionWorld, ModelTri, Prim, Trace};
+use super::{BoxTree, CollisionWorld, ModelTri, Prim, Trace};
 use crate::bounds::Bounds;
 use crate::clipmap::ClipTrace;
 use glam::{Mat3, Vec3};
 use std::ops::Range;
+use std::sync::Arc;
 
 /// The placed static models [`CollisionWorld::with_statics`] clips, each
 /// model's surfaces stored once in its own frame.
@@ -126,6 +127,15 @@ pub(super) fn static_prims(
     (prims, placed)
 }
 
+/// A tree over each surface's triangles, none for a small one.
+pub(super) fn tri_trees(statics: &StaticModels) -> Arc<[Option<BoxTree>]> {
+    let tree = |s: &ModelSurf| {
+        let tris = statics.tris.get(s.tris.clone())?;
+        BoxTree::over_tris(tris.iter().map(model_tri_box))
+    };
+    statics.surfs.iter().map(tree).collect()
+}
+
 impl CollisionWorld {
     /// A hash of all the static pass clips: every model's triangles and
     /// surfaces and each placement. One toolchain gives one world the same
@@ -209,12 +219,14 @@ impl CollisionWorld {
             _ => false,
         };
         let surfs = &self.static_surfs[s.surfs.clone()];
+        let trees = &self.static_trees[s.surfs.clone()];
         if clip_surfs(
             trace,
             start,
             end,
             &self.model_tris,
             surfs,
+            trees,
             sw.mask,
             takes_tie,
         ) && s.to_model != Mat3::IDENTITY

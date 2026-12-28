@@ -382,6 +382,55 @@ fn a_static_model_clips_in_its_scaled_frame() {
     assert!(t.normal.abs_diff_eq(-Vec3::Y, 1e-5), "{t:?}");
 }
 
+/// 400 triangles, from slivers to a hundred units, every fifth a twin of the one before it.
+#[test]
+fn a_big_surface_of_a_static_model_answers_as_its_flat_walk() {
+    let mut seed = 5u32;
+    let mut r = move |span: f32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        ((seed >> 8) as f32 / (1 << 24) as f32 - 0.5) * span
+    };
+    let mut at = move |span: f32| Vec3::new(r(span), r(span), r(span));
+    let mut tris: Vec<ModelTri> = Vec::new();
+    for i in 0..400 {
+        let (a, size) = (at(300.0), [0.02, 2.0, 20.0, 100.0][i % 4]);
+        let twin = tris.last().filter(|_| i % 5 == 4).map(|t| t.tri);
+        tris.push(ModelTri {
+            tri: twin.unwrap_or_else(|| [a, a + at(100.0), a + at(size)]),
+            contents: CONTENTS_SOLID,
+            surface_flags: i as u32,
+        });
+    }
+    let origin = Vec3::new(5000.0, 0.0, 50.0);
+    let statics = StaticModels {
+        surfs: vec![ModelSurf {
+            tris: 0..tris.len(),
+            rot: glam::Quat::IDENTITY,
+            pos: Vec3::ZERO,
+            mins: Vec3::splat(-400.0),
+            maxs: Vec3::splat(400.0),
+        }],
+        placed: vec![StaticModel {
+            origin,
+            axis: glam::Mat3::IDENTITY,
+            surfs: 0..1,
+        }],
+        tris,
+    };
+    let world = CollisionWorld::with_statics(&tiny_world(), &statics);
+    let mut hits = 0;
+    for _ in 0..4000 {
+        let (start, end) = (origin + at(500.0), origin + at(500.0));
+        let (s, e) = (start - origin, end - origin);
+        let flat = clip_model_surfs(s, e, &statics.tris, &statics.surfs, MASK_SHOT, 1.0);
+        let t = world.shot_trace(start, end);
+        let tree = t.hit.map(|_| (t.fraction, t.normal, t.surface_flags));
+        assert_eq!(tree, flat, "{start} {end}");
+        hits += u32::from(flat.is_some());
+    }
+    assert!(hits > 300, "{hits} hits");
+}
+
 /// `trap_Trace` and `trap_TraceCapsule` leave the static models to the locational trace.
 #[test]
 fn model_triangles_never_meet_a_movement_trace() {

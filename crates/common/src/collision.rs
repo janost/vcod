@@ -15,6 +15,7 @@ use glam::Vec3;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+mod box_tree;
 mod build;
 mod clip;
 mod entities;
@@ -26,6 +27,7 @@ mod repeats;
 mod statics;
 mod walk;
 
+pub use box_tree::BoxTree;
 pub use build::brush_side_planes;
 use build::{BvhNode, Volume};
 pub(crate) use clip::{Capsule, note_contact};
@@ -236,6 +238,8 @@ pub struct CollisionWorld {
     pub model_tris: Vec<ModelTri>,
     /// Their surfaces, runs into `model_tris`.
     static_surfs: Vec<clip::ModelSurf>,
+    /// Parallel to `static_surfs`, a tree over the triangles of each big one.
+    static_trees: Arc<[Option<BoxTree>]>,
     /// The placed static models, indexed by [`Prim::Static`].
     statics: Vec<statics::StaticPlacement>,
     /// Per-triangle material `surface_flags`, parallel to `tris`. The sound
@@ -325,6 +329,7 @@ impl Clone for CollisionWorld {
             tris: self.tris.clone(),
             model_tris: self.model_tris.clone(),
             static_surfs: self.static_surfs.clone(),
+            static_trees: self.static_trees.clone(),
             statics: self.statics.clone(),
             tris_surf: self.tris_surf.clone(),
             tris_contents: self.tris_contents.clone(),

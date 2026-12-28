@@ -3,7 +3,7 @@
 //!
 //! The primitive clips, with no world state: the capsule, brushes, model triangles and patches.
 
-use super::{ModelTri, Prim, SURFACE_CLIP_EPSILON, Trace, WorldPatch};
+use super::{BoxTree, ModelTri, Prim, SURFACE_CLIP_EPSILON, Trace, WorldPatch};
 use crate::patch::{Arith, Sweep};
 use crate::terrain::CapsuleSweep;
 use glam::Vec3;
@@ -471,6 +471,21 @@ pub(super) fn clip_segment_model(
     true
 }
 
+/// A box round every point [`clip_segment_model`] takes for one on the triangle: past the corners by
+/// its barycentric slack, and by the rounding, which grows as the triangle gets thinner.
+pub(super) fn model_tri_box(mt: &ModelTri) -> (Vec3, Vec3) {
+    let [a, b, c] = mt.tri;
+    let (e1, e2) = (c - a, b - a);
+    // One over the squared sine of the angle at `a`.
+    let thin = e1.length_squared() * e2.length_squared() / e1.cross(e2).length_squared();
+    let slack = (e1.length() + e2.length()) * (3.0 * MODEL_BARY_EPS + 4e-6 * thin);
+    match thin < 1e4 {
+        true => (a.min(b).min(c) - slack, a.max(b).max(c) + slack),
+        // Too thin to say where its clip hits.
+        false => (Vec3::NEG_INFINITY, Vec3::INFINITY),
+    }
+}
+
 /// The nearest hit under `fraction` of a point segment on one model's collision triangles, both in
 /// one frame: its fraction, normal and surface flags. Retail's entity pass runs it on a linked
 /// xmodel entity (docs/research/cod11-combat.md 2.7).
@@ -522,26 +537,28 @@ pub fn clip_model_surfs(
         fraction,
         ..Trace::clear(end)
     };
-    clip_surfs(&mut trace, start, end, tris, surfs, mask, false);
+    clip_surfs(&mut trace, start, end, tris, surfs, &[], mask, false);
     trace
         .hit
         .map(|_| (trace.fraction, trace.normal, trace.surface_flags))
 }
 
 /// The walk of [`clip_model_surfs`] into `trace`, each hit naming its triangle as [`Prim::Model`].
-/// With `takes_tie` the first hit may tie the trace's fraction, the rest must beat it. Whether any
-/// hit replaced the trace's.
+/// With `takes_tie` the first hit may tie the trace's fraction, the rest must beat it. `trees` are
+/// the surfaces' own, or none. Whether any hit replaced the trace's.
 pub(super) fn clip_surfs(
     trace: &mut Trace,
     start: Vec3,
     end: Vec3,
     tris: &[ModelTri],
     surfs: &[ModelSurf],
+    trees: &[Option<BoxTree>],
     mask: u32,
     mut takes_tie: bool,
 ) -> bool {
     let mut hit = false;
-    for s in surfs {
+    let mut near = Vec::new();
+    for (k, s) in surfs.iter().enumerate() {
         let Some(first) = tris.get(s.tris.start) else {
             continue;
         };
@@ -552,18 +569,20 @@ pub(super) fn clip_surfs(
         if segment_misses_box(bs, be, s.mins, s.maxs, trace.fraction) {
             continue;
         }
-        for i in s.tris.clone() {
-            if clip_segment_model(
-                trace,
-                start,
-                end,
-                &tris[i],
-                Prim::Model(i as u32),
-                takes_tie,
-            ) {
+        let mut clip = |i: usize| {
+            let prim = Prim::Model(i as u32);
+            if clip_segment_model(trace, start, end, &tris[i], prim, takes_tie) {
                 hit = true;
                 takes_tie = false;
             }
+        };
+        match trees.get(k) {
+            // To the segment's end: a hit is pulled back from the plane it crosses past `trace`.
+            Some(Some(tree)) => {
+                tree.candidates(start, end, 1.0, &mut near);
+                near.iter().for_each(|&i| clip(s.tris.start + i as usize));
+            }
+            _ => s.tris.clone().for_each(clip),
         }
     }
     hit
