@@ -6079,7 +6079,8 @@ which are branch conditions.
   that exact bit in and `GScr_EnableGrenadeBounce` (`0x5DF50`) masks it out,
   both against the entity number the script called them on. INFERRED: so
   `disableGrenadeBounce` makes a grenade pass through that entity, and the
-  re-trace is how it does it.
+  re-trace is how it does it. UO the same (0x5f28a, 0x69ccb), CoD2 with the bit
+  0x8000 (0x810e373, 0x81126e8), which vcod's CoD2 lacks.
 - `r.currentOrigin` then takes `tr.endpos`, and `tr.fraction` is forced to 0
   when `tr` reports start-solid (`tr+0x2F`).
 

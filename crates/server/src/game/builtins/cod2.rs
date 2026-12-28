@@ -82,6 +82,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("clientprint", client_print),
 ];
 
+/// Names a shared CoD1 handler answers and CoD2's own level code does not read yet.
+pub const LACKS: &[&str] = &["disablegrenadebounce"];
+
 /// `self playerADS()` (0x80fac4a, CoD4 0x80ab916): `ps.fWeaponPosFrac`, 0 at the hip and 1 down
 /// the sight.
 pub(super) fn player_ads(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {

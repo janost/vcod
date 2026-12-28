@@ -40,7 +40,23 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("spawnturret", super::cod2::spawn_turret),
     ("getturretheat", get_turret_heat),
     ("getturretoverheating", get_turret_overheating),
+    ("exec", exec),
 ];
+
+/// `exec(file)` (0x6e11c): the console's `exec`, once the frame's threads have run. Retail pastes
+/// the string into the command buffer as it is; a mod may build it from what a client sent, so ours
+/// takes one confined `.cfg` name and nothing that starts another command.
+fn exec(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let name = super::args::string(cx, args.first(), "exec command requires a filename")?;
+    let file = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let cfg = !file.contains('.') || file.to_ascii_lowercase().ends_with(".cfg");
+    let confined = vcod_common::game_dir::confined_rel_path(name).is_some();
+    if !cfg || !confined || name.contains([';', '"', ' ']) {
+        return Err(ErrorKind::Custom(format!("exec: '{name}' is no config")));
+    }
+    host.console.push(format!("exec {name}"));
+    Ok(Value::Undefined)
+}
 
 /// The turret record behind `getTurretHeat` and `getTurretOverheating`:
 /// both test the receiver's classname against `misc_mg42` and

@@ -44,6 +44,8 @@ pub struct GEntity {
     /// `r.clientMask`: a set bit `n` keeps the entity out of client `n`'s snapshots. `hide` sets
     /// them all, `showToPlayer` clears one.
     pub hidden_from: u64,
+    /// CoD1's `disableGrenadeBounce` (`flags` 0x10000).
+    pub grenades_pass: bool,
     /// `(model, tag)` pairs from `attach`, in call order; `getAttachSize`
     /// and friends index into this.
     pub attachments: Vec<(Atom, Atom)>,
@@ -113,6 +115,7 @@ impl GEntity {
             script,
             solid: true,
             hidden_from: 0,
+            grenades_pass: false,
             attachments: Vec::new(),
             attach_ignore_collision: 0,
             hud: None,

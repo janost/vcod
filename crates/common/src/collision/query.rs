@@ -444,6 +444,14 @@ impl CollisionWorld {
         )
     }
 
+    /// [`Self::missile_trace`] as it runs while brush entity `entity`'s contents read 0.
+    pub fn missile_trace_past(&self, start: Vec3, end: Vec3, entity: u32) -> Trace {
+        let mut models = self.model_entity.iter();
+        let model = models.position(|m| m.load(std::sync::atomic::Ordering::Relaxed) == entity);
+        let skip = model.map_or(Pusher::Copy(entity), Pusher::Model);
+        self.point_trace_except(start, end, MASK_MISSILE_MOVE, true, Some(skip))
+    }
+
     /// `G_RunItem`'s and `G_BounceItem`'s sweep: the item's box as a capsule (`eFlags` 0x10 picks
     /// `trap_TraceCapsule`), with the static models (docs/research/cod11-items.md, section 8).
     pub fn item_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> Trace {

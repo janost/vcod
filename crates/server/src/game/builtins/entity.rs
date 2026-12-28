@@ -54,6 +54,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("enablelinkto", enable_link_to),
     ("enablegrenadetouchdamage", enable_grenade_touch_damage),
     ("disablegrenadetouchdamage", disable_grenade_touch_damage),
+    ("disablegrenadebounce", disable_grenade_bounce),
     ("sethintstring", set_hint_string),
     ("setcursorhint", set_cursor_hint),
     ("useby", use_by),
@@ -396,6 +397,10 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
         _ => false,
     });
     host.client_link_ops.retain(|(s, _)| *s != slot);
+    // `ClientSpawn` stores `ent->flags` whole (1.1d 0x4276b).
+    if let Some(e) = host.ents.get_mut(id) {
+        e.grenades_pass = false;
+    }
     // `ClientSpawn` never writes `ent->health` (combat doc 5.6): the entity keeps what it held
     // until the gametype writes it. `player_die` is the `die` pointer again (0x42753).
     let v = &mut host.clients[slot].vitals;
@@ -993,6 +998,14 @@ pub fn disable_grenade_touch_damage(
     _args: &[Value],
 ) -> Ret {
     set_grenade_touch(host, recv, false)
+}
+
+/// `ent disableGrenadeBounce()` (1.1d 0x5df8c, UO 0x69ccb): a thrown grenade flies through him or
+/// it (cod11-combat.md 12.1).
+fn disable_grenade_bounce(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let e = host.ents.get_mut(entity_receiver(recv)?);
+    e.ok_or(ErrorKind::BadType("no such entity"))?.grenades_pass = true;
+    Ok(Value::Undefined)
 }
 
 fn set_grenade_touch(host: &mut GameHost, recv: Recv, on: bool) -> Ret {

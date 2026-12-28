@@ -491,6 +491,35 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
             assert_eq!(shown(&rt), friendly, "{game:?}");
         }
     }
+    const CONFIG: &str = "main() {}
+        ask() { self disableGrenadeBounce(); exec(\"sub/pb\"); exec(\"pb.cfg\"); }
+        again() { self spawn((0, 0, 0), (0, 0, 0)); }
+        go() { exec(level.name); }";
+    let mut rt = run(&COD1_UO, CONFIG);
+    let me = rt.client_entity(1).unwrap();
+    assert!(rt.host.ents.get(me).unwrap().grenades_pass);
+    let configs = ["exec sub/pb", "exec pb.cfg"];
+    assert_eq!(rt.host.console, configs);
+    rt.start_thread_for_test(me, "again");
+    assert!(!rt.host.ents.get(me).unwrap().grenades_pass, "a spawn");
+    // Names a mod could build from what a client sent.
+    for name in [
+        "pb;quit",
+        "pb\nquit",
+        "pb quit",
+        "pb\"quit",
+        "../pb.cfg",
+        "/etc/pb.cfg",
+        "c:pb.cfg",
+        "ban.txt",
+        ".hidden",
+        "",
+    ] {
+        let v = rt.with_host(|_, cx| Value::String(cx.intern_exact(name)));
+        rt.set_level_field_for_test("name", v);
+        rt.start_script_thread_for_test("test", "go", None, |_| vec![]);
+        assert_eq!(rt.host.console, configs, "{name:?}");
+    }
     let mut rt = run(&COD1_15, TURRET);
     assert_eq!(rt.level_field_str("r"), "misc_turret1");
     for profile in [&COD2, &COD4] {

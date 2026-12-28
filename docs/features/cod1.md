@@ -449,11 +449,10 @@ Client:
 Server:
 
 - Script functions a mod may call and vcod lacks: `ambientstop`,
-  `animhasnotetrack`, `disablegrenadebounce`, `enablegrenadebounce`,
-  `getangledelta`, `getanimlength`, `getbrushmodelcenter`,
-  `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
-  `getnormalhealth`, `getnumparts`, `getpartname`, `getweaponclassname`,
-  `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
+  `animhasnotetrack`, `enablegrenadebounce`, `getangledelta`, `getanimlength`,
+  `getbrushmodelcenter`, `getfractionmaxammo`, `getfractionstartammo`,
+  `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
+  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
   `setwinningteam`, `unlockdoor`.
   The server's log warns about each one a map's scripts call; a script
