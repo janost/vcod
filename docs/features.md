@@ -85,8 +85,8 @@ still missing against retail, and what vcod adds that retail never had.
 ### Bots
 
 `vcod-server --bots N [--bots-peaceful]` and rcon's `addbot`, `removebot`
-and `listbots` work in all four games. Bots join through the stock menus,
-find their way over a graph built from the game's own movement, play the
+and `listbots` work in all four games. Bots join through the stock menus or a
+mod's, find their way over a graph built from the game's own movement, play the
 objectives and fight ([bots.md](bots.md)). Retail has no bots.
 
 ### Measuring against retail

@@ -418,6 +418,7 @@ impl Cod2Bots {
         for r in bot.observe(server_id, &named, &allowed) {
             replies.push((slot, r));
         }
+        bot.screen.hear(texts.iter().map(String::as_str));
     }
 
     /// The stock objective scripts' state and the guns, read once a tick
