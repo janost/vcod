@@ -336,19 +336,20 @@ a line. About 6 minutes for 400 sweeps.
 
 ### Retail screenshot diffs
 
-`tools/retail_shot_diff.sh [spot]...` holds one demo frame in 1.1's client
-and in vcod for each spot, and diffs the two `screenshot` TGAs with
-`tools/shot_diff.py`. Both clients read the paks and the demo from run.sh's
+`tools/retail_shot_diff.sh [1.1|1.5|uo] [spot]...` holds one demo frame in
+the build's client and in vcod for each spot, and diffs the two
+`screenshot` TGAs with `tools/shot_diff.py`. Both clients read the paks and the demo from run.sh's
 game root, so the view is the same to the pixel. No spot named runs them
 all. Options are in the script's header.
 
 ```
 COD_DIR=<1.1 install> tools/retail_shot_diff.sh
 COD_DIR=<1.1 install> tools/retail_shot_diff.sh carentan_square harbor_water
+COD_DIR=<UO paks> COD_EXE_DIR=<UO install> tools/retail_shot_diff.sh uo
 ```
 
 - It prints a line a spot: the verdict, the share of blocks off, the mean
-  colour of retail (A) and vcod (B). `tmp/shot_diff/<spot>/` gets both TGAs,
+  colour of retail (A) and vcod (B). `tmp/shot_diff/<build>/<spot>/` gets both TGAs,
   `side.png` (retail left, vcod right), `diff.png` and `diff.txt`. A spot
   takes about 40 s.
 - `shot_diff.py`'s verdict is over 16-pixel blocks of mean luma: more than
