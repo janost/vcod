@@ -1069,6 +1069,45 @@ fn bots_play_again_after_every_level_change() {
     rig.bots_playing(&bots, "callvote map");
 }
 
+/// What the connect callback leaves for the frame's end runs ahead of a bot's `begin`, as ahead of
+/// a player's.
+#[test]
+fn a_bot_begins_a_frame_after_it_connects() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let mut cfg = super::tests::cfg("mp_toujane");
+    cfg.gametype = "probe_begin".into();
+    cfg.gametype_script = Some((
+        "maps/mp/gametypes/probe_begin".into(),
+        "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
+         level.callbackStartGameType = ::start; level.callbackPlayerConnect = ::connect; \
+         level.callbackPlayerDisconnect = ::start; }\n\
+         start() {}\n\
+         connect() { self.began = \"alone\"; self thread listen(); \
+         self waittill(\"begin\"); self notify(\"go\"); }\n\
+         listen() { waittillframeend; self waittill(\"go\"); self.began = \"heard\"; }\n"
+            .into(),
+    ));
+    let mut now = Instant::now();
+    let mut sv = Cod2Server::new(cfg, 7, now);
+    sv.load(Some(Rc::new(fs))).unwrap();
+    sv.add_peaceful_bots(1);
+    for (line, bots) in [("", 1), ("addbot 1", 2), ("map mp_carentan", 2)] {
+        sv.push_console(line);
+        sv.drain_console();
+        for _ in 0..3 {
+            now += Duration::from_millis(50);
+            sv.tick_frames(now, 1);
+        }
+        let level = sv.game.level.as_mut().unwrap();
+        for bot in 0..bots {
+            let began = level.rt.client_field(bot, "began");
+            assert_eq!(began.as_deref(), Some("heard"), "{line}: bot {bot}");
+        }
+    }
+}
+
 /// A loading client acknowledges nothing: only type 1 commands are queued for one not `CS_ACTIVE`
 /// (`SV_AddServerCommand` 0x8094750, cod2-protocol.md 3.4), so the bots' prints do not pile up.
 #[test]
