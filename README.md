@@ -18,7 +18,7 @@ share.
 
 [![vcod running Call of Duty, United Offensive, Call of Duty 2 and Call of Duty 4 at 3840x1600](docs/screenshots/collage.jpg)](docs/screenshots.md)
 
-All four games at 21:9 on the current build. Click the collage for the
+All four games at 21:9. Click the collage for the
 [screenshots](docs/screenshots.md) at full size.
 
 ## Read this first: it plays, and it still has opinions
@@ -43,7 +43,9 @@ copied on purpose.
   against at length. A LAN or a few friends is fine. Your public server's
   regulars deserve better.
 - **Linux is the only platform I run.** Windows and macOS builds exist and
-  nobody has told me whether they work. Godspeed.
+  people have hardly tried them: one
+  [report](https://github.com/janost/vcod/issues/1) of play on Windows, none
+  from a Mac. Godspeed.
 
 ## What every game gets
 
@@ -72,8 +74,10 @@ copied on purpose.
    CoD 4 1.7.
 2. **Get vcod.** Grab the archive for your OS from the
    [nightly release](https://github.com/janost/vcod/releases/tag/nightly)
-   (or [build it](#building-from-source)) and put `vcod` and `vcod-server`
-   in the game's directory. The Linux build needs glibc 2.35 or newer
+   (or [build it](#building-from-source)). The archive holds a folder: move
+   `vcod` and `vcod-server` out of it into the game's directory, beside
+   `CoDMP.exe` (`CoD2MP_s.exe`, `iw3mp.exe`). On Windows or macOS read
+   [this](docs/getting-started.md#windows-and-macos) first. The Linux build needs glibc 2.35 or newer
    (Ubuntu 22.04, Fedora 36). The nightly is rebuilt from master each
    night once CI passes; `SHA256SUMS` beside the archives holds their
    checksums. Each binary tells the games apart by the install. Elsewhere,
@@ -182,13 +186,13 @@ the script VM, which depends on nothing else here.
 
 ## Some numbers, for fun
 
-As of November 2026, rounded:
+As of December 2026, rounded:
 
-- about 700,000 lines of Rust, for four games that shipped in less,
-- about 6,000 tests, and over 90 of them replay a retail capture and refuse
-  to pass until vcod agrees with it,
-- close to a million words of protocol and research notes, four and a half
-  Moby-Dicks with a worse plot, except the twist where grenade cooking
+- over 800,000 lines of Rust, for four games that shipped in less,
+- about 8,000 tests, some of which replay a retail capture and refuse to
+  pass until vcod agrees with it,
+- over a million words of protocol and research notes, five Moby-Dicks with
+  a worse plot, except the twist where grenade cooking
   turned out not to exist until United Offensive,
 - one asphalt footstep restored, typo and all.
 

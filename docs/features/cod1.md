@@ -43,8 +43,8 @@ Front end:
   `vcod-server` from `vcod`'s directory with those settings and the Mods
   menu's mod. The server logs to `vcod-server.log` beside `vcod_mp.cfg`.
   Dedicated No joins it once it answers and stops it on disconnect; LAN
-  and Internet leave you in the menus. The client kills any server it
-  started when it exits.
+  and Internet leave you in the menus. A client that exits sends its server
+  `quit`, and kills it only if it is still up 2 s later.
 - The stock Options and Multiplayer Options screens: binds, sensitivity,
   invert, free look and smoothing (`cl_freelook`, `m_filter`, `+mlook`,
   `+strafe`), name, rate, volume, video mode and full screen, brightness,
@@ -253,6 +253,8 @@ Demos:
   plays the 1.5 install's retail-recorded `Timedemo1.dm_2`. Fed the same
   messages, vcod's recorder writes the same bytes as retail's layout, gated
   on a live capture from each retail server.
+- Retail 1.1, 1.5 and UO clients play vcod's demos
+  ([cod11-demos.md](../research/cod11-demos.md) 9.4).
 - `timedemo 1` steps 50 ms a frame (paced by `com_maxfps`) and prints the
   frame rate. `cl_freezeDemo 1` holds the clock, `nextdemo` runs at the
   end, any key opens the main menu. A missing map is retail's
@@ -425,9 +427,6 @@ Front end:
 Client:
 
 - No PunkBuster; PunkBuster servers refuse vcod.
-- No 1.5 or UO retail client has played a vcod demo. 1.1's `CoDMP.exe`
-  plays one, and vcod plays a retail-recorded demo
-  ([cod11-demos.md](../research/cod11-demos.md) 9).
 - `deformVertexes text` and `syncNormal` (no stock user) parse and do
   nothing. `portal` draws no portal view. NV/ATI hardware-path stages are
   dropped and three-unit stages give way to the scripts' two-unit ones,

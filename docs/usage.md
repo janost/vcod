@@ -182,7 +182,7 @@ Common ones:
 | `dedicated` | 1 by default (retail's is 2), so dev runs stay off the master list; the server says so at startup. 2 sends heartbeats (below). |
 | `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. |
 | `g_log`, `g_logSync` | `games_mp.log` (below): empty `g_log` turns it off, `g_logSync 1` flushes every line. A `g_log` holding `..` or a colon, or starting at the root, logs nothing. |
-| `fs_homepath` | Where the log goes. Default the home folder, else the `--game-dir`. CoD2 serves downloads from here first, then the game dir. Like `fs_game` and `fs_basepath`, set on the command line only: rcon and scripts cannot move it. |
+| `fs_homepath` | Where `games_mp.log` and `ban.txt` go. Default the home folder, else the `--game-dir`. CoD2 serves downloads from here first, then the game dir. Like `fs_game` and `fs_basepath`, set on the command line only: rcon and scripts cannot move it. |
 | `sv_allowDownload` | On by default: serve the server's non-stock paks to a client that lacks them. CoD2 serves any `.iwd` a client names under `fs_homepath` or the game dir, nothing else and nothing outside them. `sv_wwwDownload 1` with `sv_wwwBaseURL` redirects instead. |
 | `sv_pure` | 1 by default, as on retail: clients must pass the pure `cp` check. 0 turns it off. |
 | `vc_maxClientsPerIP` | vcod's own, all games: the most slots one public address may hold, connected or connecting. Slots its clients left in the last 2 s count too, against twice the number (or half the server where that is less). Default 4; 0 turns it off. Loopback, private (10/8, 172.16/12, 192.168/16) and link-local addresses are never capped. |
@@ -192,6 +192,8 @@ Common ones:
 `games_mp.log`, retail's format, goes to `<home>/main/` (`<home>/uo/` on
 UO, `<home>/<fs_game>/` under a mod), `<home>` being the home folder, else
 `--game-dir`, unless `fs_homepath` says otherwise. All four games write it.
+
+Set `g_logSync 1` when another program follows the file.
 
 ### Master server
 
@@ -248,9 +250,10 @@ when it cannot write there: bans then last until the process exits.
 As on the retail Linux servers, each line on stdin runs as a server
 command: every command in the rcon table below, with no password. The
 output goes to the log on stderr; the line is not echoed back. At EOF the
-server stops reading for good and keeps running, so `nohup`, `</dev/null` and a
+server stops reading for good and keeps running, so `</dev/null` and a
 service manager are fine. Started in the background from a shell, it does
-not stop on its read. After `killserver` the server answers nothing until
+not stop on its read. A hangup (SIGHUP) runs `quit`, under `nohup` too; start
+the server with `setsid` to keep it out of the terminal's reach. After `killserver` the server answers nothing until
 a `map` typed here loads a level. `--no-console` leaves stdin alone.
 
 CoD1 (1.1, 1.5, UO) on a terminal runs retail's line editor: up and down
@@ -274,10 +277,15 @@ server does not know answers `Unknown command "<word>"`.
 
 | Game | Commands |
 |---|---|
-| all | `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `kick`, `clientkick`, `banUser`, `banClient`, `unbanUser`, `tempBanUser`, `tempBanClient`, `map`, `devmap`, `map_restart`, `map_rotate`, `set`, `seta`, `heartbeat`, `quit`, `addbot`, `removebot`, `listbots` |
-| CoD1, UO | `killserver`, `kickbot`, `cvarlist`, `cmdlist`, `sets`, `setu`, `toggle`, `reset`, `setfromcvar`, `vstr`, `exec`, `wait`, `echo`, `gamecompletestatus`, `scriptusage`, `stringusage`, a bare cvar name to read it; 1.5 and UO also `tell`, `setdrawfriend`, `setfriendlyfire`, `setkillcam` |
-| CoD2 | `tell`, `onlykick`, `fast_restart`, `killserver`, `sets`, `setu`, `toggle`, `togglep`, `reset`, `setfromdvar`, `vstr`, `exec`, `wait`, `dvar_bool`, `dvar_int`, `dvar_float`, `touchfile`, `cmdlist`, `kickbot`, a bare cvar name |
-| CoD4 | `tell`, `onlykick` (`kick all` too), `fast_restart`, `killserver`, `sets`, `setu`, `toggle`, `togglep`, `reset`, `setfromdvar`, `vstr`, `exec`, `wait`, `writeconfig`, `dvar_bool`, `dvar_int`, `dvar_float`, `setdvartotime`, `touchfile`, `cmdlist`, `kickbot` |
+| all | `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `kick`, `clientkick`, `banUser`, `banClient`, `map`, `devmap`, `map_restart`, `map_rotate`, `killserver`, `set`, `seta`, `setu`, `sets`, `toggle`, `reset`, `vstr`, `exec`, `wait`, `cmdlist`, `heartbeat`, `quit`, `addbot`, `removebot`, `kickbot`, `listbots`, a bare cvar name to read it |
+| 1.5, UO, CoD2, CoD4 | `tell`, `unbanUser`, `tempBanUser`, `tempBanClient` |
+| CoD1, UO | `cvarlist`, `setfromcvar`, `echo`, `gamecompletestatus`, `scriptusage`, `stringusage` |
+| 1.5, UO | `setdrawfriend`, `setfriendlyfire`, `setkillcam` |
+| CoD2, CoD4 | `onlykick`, `fast_restart`, `togglep`, `setfromdvar`, `dvar_bool`, `dvar_int`, `dvar_float`, `touchfile` |
+| CoD4 | `writeconfig`, `setdvartotime` |
+
+On CoD2 and CoD4 `kick` also keeps the player out for `sv_kickBanTime`
+seconds; `onlykick` and `clientkick` do not.
 
 `devmap` sets `sv_cheats 1` after the load and `map` sets it back.
 
@@ -335,9 +343,58 @@ the server quit, the master gets its flatline, and the process ends.
 
 | Exit code | When |
 |---|---|
-| 0 | `quit`, Ctrl-C, SIGTERM or the console window's X |
+| 0 | `quit`, Ctrl-C, SIGTERM, SIGHUP or the console window's X |
 | 1 | A failed start, or no map left to load |
-| 130 | Ctrl-C or SIGTERM before the first map is up, or a second one during the shutdown |
+| 130 | Ctrl-C, SIGTERM or SIGHUP before the first map is up, or a second one during the shutdown |
+
+### As a service
+
+A systemd unit, for `/etc/systemd/system/vcod.service`:
+
+```
+[Unit]
+Description=vcod server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cod
+ExecStart=/opt/vcod/vcod-server mp_carentan --game-dir /opt/cod --no-console --set dedicated=2
+Restart=on-failure
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Ctrl-C, SIGTERM and SIGHUP run `quit`: the players are disconnected and, at
+`dedicated 2`, the master gets its flatline. A second signal exits at once.
+The exit codes are [above](#a-map-that-does-not-load). The log of the program
+goes to the journal. With `--no-console` the only admin is rcon, so add
+`--set rconPassword=<pw>`. If `cod` cannot write the install, `games_mp.log`
+and the bans go into [its own folder](#install-and-game); `--home <dir>`
+picks one.
+
+### Several servers on one machine
+
+Give each its own `--port` and `--home <dir>`. The home folder takes that
+server's `games_mp.log`, `ban.txt` and bot navigation graphs.
+`--set fs_homepath=<dir>` moves only the log and `ban.txt`. The servers can
+share the install, and the graphs with one `--nav-cache <dir>`.
+
+### Coming from a retail server
+
+| Retail | vcod-server |
+|---|---|
+| `+set net_port N` | `--port N` |
+| `+set sv_maxclients N` | `--max-clients N` |
+| `+set g_gametype X` | `--gametype X` |
+| `+set fs_game X` | `--set fs_game=X` |
+| `+set dedicated 2` | `--set dedicated=2` |
+| `+exec server.cfg` | `--config server.cfg` |
+| `+map X` | `X`, the map argument |
+
+Any other `+set name value` is `--set name=value`.
 
 ### Rotation words (UO)
 
@@ -394,7 +451,7 @@ The flags `--bots` and `--bots-peaceful`, the rcon commands and the
 
 ## Controls
 
-Click to capture the mouse, Esc to release it.
+vcod has no gamepad support.
 
 ### Playing
 
@@ -448,7 +505,8 @@ spectator, Space rises and C sinks; as on retail, E (lean right) sinks at
 
 ### Fly mode
 
-The keys go through the binds, as in a game, once the mouse is captured.
+Click to capture the mouse, Esc to release it. The keys go through the binds,
+as in a game, while it is captured.
 
 | Input | Action |
 |---|---|
@@ -502,8 +560,8 @@ Cyrillic letters cannot be typed on any game.
 | `record [name]`, `stoprecord` | Record a demo to `demos/` in the game directory (the mod's first) |
 | `demo <name>` | Play one back (`.dm_1`, `.dm_2` or `.dm_3`, found without the extension). `cl_freezeDemo 1` pauses it; `nextdemo` holds a command to run at its end |
 | `screenshot [silent\|name]`, `screenshotJPEG [silent\|name]` | Write the next frame to `screenshots/` in the game folder: `shotNNNN.tga` or `.jpg`, or `<name>.tga`/`.jpg`. `silent` prints no `Wrote` line |
-| `levelshot` | Write `levelshots/<map>.tga` (128 x 128) |
-| `savegame <name>` | Write `<name>.jpg` (512 x 512) |
+| `screenshot levelshot` | Write `levelshots/<map>.tga` (128 x 128) |
+| `screenshot savegame <name>` | Write `<name>.jpg` (512 x 512) |
 | `set timedemo 1` | CoD1, UO: the next `demo` is timed |
 | `timedemo <name>` | CoD2, CoD4, as retail's: play `<name>.dm_1` 50 ms a frame and print the frame count and fps, and write `demos/timedemo_<map>_mode_<r_mode>.csv`, a `<frame>,<ms>` line a frame |
 
