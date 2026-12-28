@@ -1755,13 +1755,15 @@ impl Renderer {
             if self.cod4_options.water {
                 self.water_time = frame.time as f32;
             }
+            let moved = world.moved_draws.iter().flat_map(|(draws, _)| draws);
+            let draws = world.draws.iter().chain(moved);
+            let drawn = |batch: &u32| draws.clone().any(|d| d.batch == *batch);
+            world.waters.update(&self.queue, frame.time as f32, drawn);
             if let Some(c2) = &mut world.cod2 {
-                let moved = world.moved_draws.iter().flat_map(|(draws, _)| draws);
-                let draws = world.draws.iter().chain(moved);
                 c2.update_waters(
                     &self.queue,
                     &self.tables.images,
-                    |batch| draws.clone().any(|d| d.batch == *batch),
+                    drawn,
                     (frame.time as f32, self.water_time),
                 );
             }
@@ -2182,7 +2184,7 @@ impl Renderer {
                 pass.set_vertex_buffer(0, dome.vertex_buf.slice(..));
                 pass.set_index_buffer(dome.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 for ds in &dome.stages {
-                    pass.set_pipeline(self.stage_pipeline(ds.variant, ds.two_sided, None));
+                    pass.set_pipeline(self.stage_pipeline((ds.variant, ds.two_sided, None, false)));
                     pass.set_bind_group(1, ds.mat.bind_group(frame.time), &[]);
                     pass.set_bind_group(
                         2,

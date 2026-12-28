@@ -3174,6 +3174,8 @@ fn lit_batch(lit: Option<(u32, u32)>) -> StageBatch {
             offset: None,
         }),
         fx: cod4_worldfx::WorldFx::None,
+        equal: false,
+        water: None,
     }
 }
 

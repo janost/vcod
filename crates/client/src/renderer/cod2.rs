@@ -2007,42 +2007,33 @@ fn lit_pipeline(
 }
 
 /// `D3DCUBEMAP_FACES` order is wgpu's layer order. Every level of a
-/// block-compressed cube, the top level of a bitmap one.
+/// block-compressed cube; a bitmap one's top level and each face's smaller `levels`.
 pub(super) fn upload_cube(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     label: &str,
     faces: &[Image],
+    levels: &[Vec<Vec<u8>>],
 ) -> Option<wgpu::TextureView> {
-    let first = faces.first()?;
-    let (w, h) = (first.width, first.height);
-    let (format, levels) = match &first.data {
-        ImageData::Rgba8(_) => (wgpu::TextureFormat::Rgba8Unorm, 1),
-        ImageData::Bc { format, mips } => (super::wgpu_format(*format), mips.len() as u32),
-    };
+    let levels_of = |face: usize| levels.get(face).map_or(&[][..], Vec::as_slice);
+    let shape = super::image_shape(faces.first()?, levels_of(0));
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
-            width: w,
-            height: h,
+            width: shape.width,
+            height: shape.height,
             depth_or_array_layers: 6,
         },
-        mip_level_count: levels,
+        mip_level_count: shape.mips,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format,
+        format: shape.format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: Some(wgpu::TextureViewDimension::Cube),
     });
     for (layer, face) in faces.iter().enumerate() {
-        let data: Vec<&[u8]> = match &face.data {
-            ImageData::Rgba8(px) => vec![px],
-            ImageData::Bc { mips, .. } => mips.iter().map(Vec::as_slice).collect(),
-        };
-        for (level, bytes) in data.into_iter().enumerate() {
-            write_level(queue, &texture, level as u32, layer as u32, bytes);
-        }
+        super::write_image(queue, &texture, layer as u32, face, levels_of(layer));
     }
     Some(texture.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::Cube),
@@ -2078,7 +2069,7 @@ pub(super) fn build_sky_cube(
     path: &str,
 ) -> Option<SkyBox> {
     let faces = load_cube_faces(fs, path)?;
-    let view = upload_cube(device, queue, path, &faces)?;
+    let view = upload_cube(device, queue, path, &faces, &[])?;
     let size = sky::box_size(Z_FAR, Z_NEAR);
     let mut verts: Vec<sky::SkyBoxVert> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
@@ -2508,7 +2499,7 @@ pub(super) mod tests {
                 data: ImageData::Rgba8(vec![200; 64]),
             })
             .collect();
-        let view = upload_cube(&device, &queue, "test cube", &faces).unwrap();
+        let view = upload_cube(&device, &queue, "test cube", &faces, &[]).unwrap();
         assert_eq!(view.texture().depth_or_array_layers(), 6);
         let tex = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
@@ -4426,7 +4417,7 @@ pub(super) mod tests {
                 data: ImageData::Rgba8([f * 40, 0, 0, 255].repeat(16)),
             })
             .collect();
-        let view = upload_cube(&device, &queue, "test cube", &faces).unwrap();
+        let view = upload_cube(&device, &queue, "test cube", &faces, &[]).unwrap();
         let camera = camera_layout(&device);
         let tex = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
@@ -4651,6 +4642,7 @@ pub(super) mod tests {
             false,
             blend,
             depth_write,
+            wgpu::CompareFunction::LessEqual,
             (!dtwo).then_some(wgpu::Face::Back),
         );
         let params = super::super::stage_params(&decal, 0, 0.0).unwrap();
@@ -4834,6 +4826,7 @@ pub(super) mod tests {
             false,
             blend,
             depth_write,
+            wgpu::CompareFunction::LessEqual,
             None,
         );
         let white = super::super::upload_rgba(&device, &queue, "white", 1, 1, &[255; 4]);

@@ -769,6 +769,7 @@ fn mark_pipeline(
         false,
         blend,
         *depth_write,
+        wgpu::CompareFunction::LessEqual,
         (!two_sided).then_some(wgpu::Face::Back),
     )
 }

@@ -236,7 +236,7 @@ impl WaterBuilder {
         }
         let w = sh.water.as_ref().expect("draws_water checked");
         let cube = load_cube_faces(fs, &w.cube)
-            .and_then(|faces| upload_cube(device, queue, &w.cube, &faces))
+            .and_then(|faces| upload_cube(device, queue, &w.cube, &faces, &[]))
             .unwrap_or_else(|| {
                 // no cube: alpha 0 keeps the water colour alone
                 let faces: Vec<Image> = (0..6)
@@ -246,7 +246,7 @@ impl WaterBuilder {
                         data: ImageData::Rgba8(vec![0; 4]),
                     })
                     .collect();
-                upload_cube(device, queue, "no water cube", &faces).expect("a 1x1 cube")
+                upload_cube(device, queue, "no water cube", &faces, &[]).expect("a 1x1 cube")
             });
         self.add(device, queue, sun_buf, sh, w, &cube, true)
     }
@@ -568,7 +568,7 @@ mod tests {
                 data: ImageData::Rgba8(c.repeat(64 * 64)),
             })
             .collect();
-        let cube = upload_cube(&device, &queue, "test cube", &cube_faces).unwrap();
+        let cube = upload_cube(&device, &queue, "test cube", &cube_faces, &[]).unwrap();
         let sun_dir = Vec3::new(1.0, 0.2, 0.6).normalize();
         let sun_col = Vec3::new(0.6, 0.5, 0.4);
         let sun_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
