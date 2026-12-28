@@ -1056,11 +1056,12 @@ impl Cod2Level {
             // Before its first end frame a body has no DObj (0x80f7a5c) and clips as its box's
             // capsule (`SV_ClipMoveToEntity` 0x809cfbb; cod2-combat.md 9.7).
             if !self.combat.bodies[slot].dobj {
+                let (mins, maxs) = ps.stance_box();
                 let body = vcod_common::movetrace::Body {
                     entity: slot as u32,
                     origin,
-                    mins: ps.mins,
-                    maxs: ps.maxs,
+                    mins,
+                    maxs,
                     contents: CONTENTS_BODY,
                 };
                 let t =
@@ -1538,7 +1539,7 @@ impl Cod2Level {
     ) -> Option<usize> {
         let at = |s: usize| {
             let ps = &self.players[s].as_ref().expect("a target plays").ps;
-            (ps.origin, ps.mins, ps.maxs)
+            (ps.origin, ps.stance_box())
         };
         let bodies: Vec<_> = near.iter().map(|&s| (s, at(s))).collect();
         let ahead = bodies.iter().map(|(_, b)| (b.0 - start).dot(forward));
@@ -1552,7 +1553,7 @@ impl Cod2Level {
             .locational_trace(start, end, Some(slot), mask, &BULLET_PRIORITY, &origins)
             .fraction;
         let mut met: Option<(f32, usize)> = None;
-        for (s, (origin, mins, maxs)) in bodies {
+        for (s, (origin, (mins, maxs))) in bodies {
             let (lo, hi) = (
                 origin + ACTOR_LOCATIONAL_MINS,
                 origin + ACTOR_LOCATIONAL_MAXS,
@@ -1582,7 +1583,10 @@ impl Cod2Level {
             let ps = &self.players[s].as_ref().expect("a target plays").ps;
             let (lo, hi) = match self.combat.bodies[s].dobj {
                 true => (ACTOR_LOCATIONAL_MINS, ACTOR_LOCATIONAL_MAXS),
-                false => (ps.mins - Vec3::ONE, ps.maxs + Vec3::ONE),
+                false => {
+                    let (mins, maxs) = ps.stance_box();
+                    (mins - Vec3::ONE, maxs + Vec3::ONE)
+                }
             };
             segment_meets_box(start, end, ps.origin + lo, ps.origin + hi, 1.0)
         });

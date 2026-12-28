@@ -69,7 +69,7 @@ impl Cod2Level {
             let Some(p) = self.players[slot].as_ref() else {
                 continue;
             };
-            let (origin, mins, maxs) = (p.ps.origin, p.ps.mins, p.ps.maxs);
+            let (origin, (mins, maxs)) = (p.ps.origin, p.ps.stance_box());
             bodies.push(Body {
                 slot,
                 lo: origin + mins,
