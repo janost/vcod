@@ -6,8 +6,10 @@
 use super::corpse::put_vec;
 use super::host::GameHost;
 use super::item::{Ran, landing_lift, run_flight};
+use crate::area::Link;
 use glam::Vec3;
 use vcod_common::game::Game;
+use vcod_common::movetrace::CONTENTS_CORPSE;
 // The inverted `EF_TELEPORT_BIT` makes the client restart the anim in a reused slot; the think at
 // `level.time + 250` clears `EF_CORPSE_FRESH` (0x456DC; combat doc 5.2, 5.3).
 use vcod_common::net::flags::{EF_CORPSE_FRESH, EF_DEAD, EF_TELEPORT_BIT};
@@ -339,8 +341,25 @@ pub fn run(host: &mut GameHost, n: u32, now_ms: i32) {
             return;
         }
         host.bodies.place(n, pos, at, ran, p);
+        link(host, n);
     }
     host.bodies.run_think(n, now_ms, p);
+    // The free a `delete` armed.
+    if let Some(id) = host.ents.handle(n) {
+        let _ = host.run_entity_think(id, now_ms);
+    }
+}
+
+/// `trap_LinkEntity` on body `n`. Only UO's `cloneplayer` gives one contents (0x48d1d): no trace
+/// asks for them, `clearVehiclePosition` finds its corpses by them (coduo-vehicles.md 16).
+pub fn link(host: &mut GameHost, n: u32) {
+    if host.defs.proto.is_uo()
+        && let Some(at) = host.bodies.body_mut(n).and_then(|b| b.moving)
+    {
+        let (mins, maxs) = (super::corpse::MINS.into(), at.maxs.into());
+        let link = Link::boxed(at.origin.into(), mins, maxs, CONTENTS_CORPSE as i32);
+        host.area.link(n, &link);
+    }
 }
 
 /// The corpse `cloneplayer` builds: the fields combat doc 5.2 names, onto an empty state. `toggle`

@@ -1522,8 +1522,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
             );
             let ps = level.pm_state(1).unwrap();
             let from = ps.origin + Vec3::Z * 40.0;
-            let clip = zones.clip.clone().unwrap();
-            let trace = crate::bots::cod4::frag_trace(&world, &clip);
+            let trace = crate::bots::cod4::frag_trace(&world);
             // A wall 100 to 250 off, square across the throw.
             let (dir, wall) = (0..72)
                 .find_map(|k| {

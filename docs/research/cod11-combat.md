@@ -4154,8 +4154,23 @@ VERIFIED, the instructions: 1.5b's builtin stores the same (`0x4046d`..), UO
 (`0x48ca8..0x48ccd`), takes `eFlags` 0x100000 off with the 8 (`0x48c5b`), and
 sets `r.contents` (`+0x120`) to 0x4000000 (`0x48d1d`), where 1.1d and 1.5b
 leave 0. VERIFIED (capture), `probe_corpsefly` on UO: a player at z 53.43 left
-his clone at 54.43. vcod: `clone_player` lifts it; a trace meets no corpse of
-ours.
+his clone at 54.43. vcod: `clone_player` lifts it.
+
+Which UO query meets those contents. VERIFIED, a scan of
+`game.mp.uo.i386.so` for the mask of every `trap_Trace`,
+`trap_TraceCapsule`, `trap_LocationalTrace`, `trap_SightTrace` and
+`trap_EntitiesInBox` call: one mask names the bit, `clearVehiclePosition`'s
+0x4000100 (0x695e8, `coduo-vehicles.md` 16). A round, a melee and
+`bulletTrace` ask for 0x2802031 (0x7a9e4, 0x7a5ba, 0x6b168), a player's
+move for 0x2810011 or 0x810011 (0x40f5c, 0x40f68), a missile for 0x2802091
+(0x5f953), a pushing mover's list for 0x2000180 (0x60f1b), a vehicle for
+0x201 with 0x2800000 or 0x800000 (0x7cb36, 0x82aed, 0x82edb).
+`G_RadiusDamage` lists under -1 (0x50a83) and damages only an entity with
+`takedamage`, which the clone path does not write. VERIFIED (capture),
+`client-probes/probe_clearveh`: a `bulletTrace` straight down through a
+corpse ends on the ground, at the fraction of the one 40 units beside it,
+with no entity. vcod: a UO corpse is linked into the area tree under
+0x4000000 (`bodies::link`), a 1.1 or 1.5 one is not.
 
 Everything in that table is a **spawn-time** value. `pos.trType` 5,
 `pos.trDelta` and `groundEntityNum` 1023 last one or two frames; what a client

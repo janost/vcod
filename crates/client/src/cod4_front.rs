@@ -17,7 +17,7 @@ use crate::cod4_loading::{JoinArgs, Loader};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::play::cod4_menus::browser::{Browser, JoinRequest};
-use crate::play::cod4_menus::front::{Request, active_profile};
+use crate::play::cod4_menus::front::{Request, active_profile, add_bot_rows};
 use crate::play::cod4_menus::{MenuKey, ScriptMenus};
 use crate::play::cod4_profile::ProfileStats;
 use crate::session::Session;
@@ -117,7 +117,9 @@ impl Cod4Front {
             self.loaded = Some(want);
             self.sounds_installed = false;
             if let Some((defs, tables)) = self.hud.script_menus() {
-                self.menus.set_defs(defs.clone(), tables.clone());
+                let mut defs = defs.clone();
+                add_bot_rows(&mut defs);
+                self.menus.set_defs(defs, tables.clone());
                 self.menus.strings = self.hud.strings();
                 if let Some(d) = self.hud.startup_dvars() {
                     self.menus.startup = d.clone();
@@ -1112,6 +1114,12 @@ pub(crate) mod tests {
         // The Dedicated row steps on a click.
         click(&mut f, "Dedicated:  ");
         assert!(names(&f).iter().any(|s| s == "LAN"), "{:?}", names(&f));
+        // vcod's rows.
+        click(&mut f, "Fill With Bots:  ");
+        click(&mut f, "Bot Skill:  ");
+        for t in ["2 Players", "Hard"] {
+            assert!(names(&f).iter().any(|s| s == t), "{t} in {:?}", names(&f));
+        }
         // The game type steps through `_gametypes.txt`'s list.
         click_item(&mut f, |it| it.owner_draw == 245);
         let gametype = f.hud.ui_lists().unwrap().gametypes[1].0.clone();
@@ -1125,7 +1133,11 @@ pub(crate) mod tests {
                 dedicated: 1,
                 // The startup configs' `sv_maxclients 24`, which the
                 // form's Max Players field shows.
-                cvars: vec![("sv_maxclients".into(), "24".into())],
+                cvars: vec![
+                    ("sv_maxclients".into(), "24".into()),
+                    ("vc_bot_minplayers".into(), "2".into()),
+                    ("vc_bot_skill".into(), "2".into()),
+                ],
             }]
         );
         assert!(f.key(KeyCode::Escape, None));

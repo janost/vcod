@@ -333,14 +333,16 @@ impl PlayerState {
         self.ground_entity_num != ENTITYNUM_NONE
     }
 
-    /// The box `PM_CheckDuck` traces with for the stance `pm_flags` hold:
-    /// `maxs` keeps the standing height, the duck cuts it to 50 or 30.
+    /// `r.mins` and `r.maxs` after a cmd, the box `PM_CheckDuck` (0x80e4644) leaves: `maxs` keeps
+    /// the standing height, the duck cuts a living man's to 50 or 30 by the stance `pm_flags` hold.
     pub fn stance_box(&self) -> (Vec3, Vec3) {
         let mut maxs = self.maxs;
-        if self.pm_flags & pmf::PRONE != 0 {
-            maxs.z = stance::HEIGHT_PRONE;
-        } else if self.pm_flags & pmf::DUCKED != 0 {
-            maxs.z = stance::HEIGHT_CROUCH;
+        if self.pm_type < pm_type::DEAD {
+            if self.pm_flags & pmf::PRONE != 0 {
+                maxs.z = stance::HEIGHT_PRONE;
+            } else if self.pm_flags & pmf::DUCKED != 0 {
+                maxs.z = stance::HEIGHT_CROUCH;
+            }
         }
         (self.mins, maxs)
     }

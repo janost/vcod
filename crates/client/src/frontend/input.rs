@@ -790,6 +790,15 @@ mod tests {
         click_at(&mut ui, op, gt, &mut shell);
         click_at(&mut ui, op, gt, &mut shell);
         assert_eq!(shell.cvar("ui_netGametypeName"), Some("re"));
+        // vcod's rows.
+        for (row, cvar, want) in [
+            ("Fill With Bots:  ", "vc_bot_minplayers", "2"),
+            ("Bot Skill:  ", "vc_bot_skill", "2"),
+        ] {
+            let out = click_item(&mut ui, "createserver_op", row, &shell);
+            apply(&mut shell, &out);
+            assert_eq!(shell.cvar(cvar), Some(want), "{row}");
+        }
         click_named(
             &mut ui,
             "createserver_op",
@@ -829,6 +838,8 @@ mod tests {
             "sv_maxclients",
             "g_password",
             "scr_re_timelimit",
+            "vc_bot_minplayers",
+            "vc_bot_skill",
         ] {
             assert!(req.cvars.iter().any(|c| c == name), "{name}");
         }

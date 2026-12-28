@@ -560,7 +560,7 @@ fn a_submodels_own_terrain_stops_a_trace() {
         .unwrap();
     let w = crate::world::game_world(&b);
     assert_eq!(w.terrain.len(), 1, "the submodel's partition, once");
-    let cw = crate::map::collision_world(&b, &w, &[]).unwrap();
+    let cw = crate::map::collision_world(&b, &w, &Default::default()).unwrap();
     cw.set_model_linked(1, true);
     let (from, to) = (Vec3::new(10.0, 10.0, 200.0), Vec3::new(10.0, 10.0, 60.0));
     let z = |t: vcod_common::collision::Trace| t.endpos.z;

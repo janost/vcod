@@ -1126,6 +1126,9 @@ otherwise.
 - A weapon file key takes its first value: appending `\key\value` to a
   stock file whose key is already there, empty, changes nothing
   (`weapon::parse`).
+- The level's world holds the static models, for `shot_trace`, `static_trace`
+  and `item_trace`. A `G_TraceCapsule` sweep (items, spawns) passes them on
+  retail: it goes through `move_trace`.
 - A script model clips a surface at a time under its stored bounds, as on
   CoD1: a clip of every triangle at once stops a round short of retail
   (`cod2-combat.md` 2.4.2).

@@ -468,7 +468,7 @@ pub(crate) fn bullet_trace_passed(
 fn sight_trace_passed(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     const MASK: u32 = 0x280_1803 & !clipmap::CONTENTS_BODY;
     let (start, end, characters, ignore) = trace_args(args)?;
-    let clip = host.cod2().blockers.clip.as_ref();
+    let clip = host.cod2().clip.as_ref();
     let entity = |w: &crate::world::World| w.collision.entity_trace(start, end, MASK, 1.0);
     let sees = clip.is_none_or(|c| c.sees(start, end, MASK))
         && host.world.as_deref().and_then(entity).is_none()

@@ -1558,7 +1558,7 @@ pub(crate) fn lob_probe(
     let bodies = bodies_beside(level, slot, super::LOB_BODY_GROW);
     let throw = frag_lob(&p.ps, &p.ws, def, bodies);
     super::lob_counted(
-        &|a, b| level.combat.missile_world_trace(a, b),
+        &|a, b| level.missile_world_trace(a, b),
         &throw,
         target,
         traces,
@@ -1581,7 +1581,7 @@ pub(crate) fn away_probe(
     let throw = frag_lob(&p.ps, &p.ws, def, bodies_beside(level, slot, 0.0));
     let (mine, mates) = (teams.get(slot).copied(), mates_at_risk(level, slot, teams));
     super::away(
-        &|a, b| level.combat.missile_world_trace(a, b),
+        &|a, b| level.missile_world_trace(a, b),
         &throw,
         yaw,
         &|burst| super::mate_in_blast(mine, mates.iter().copied(), burst, throw.radius),
@@ -2116,6 +2116,72 @@ mod tests {
         assert!(!b.smoked(eye, far, 1000 + SMOKE_GONE_MS));
     }
 
+    /// The props stand in a world of their own beside the level's, which `SV_Trace` clips after it
+    /// (cod2-combat.md 9.3).
+    #[test]
+    fn a_man_behind_a_prop_that_stops_a_round_is_out_of_a_bots_sight() {
+        use vcod_common::clipmap::MASK_SHOT;
+        use vcod_common::collision::CollisionWorld;
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 2, true) else {
+            return;
+        };
+        let (bot, foe) = (rig.slots[0], rig.slots[1]);
+        for b in rig.sv.bots_mut().unwrap().bots_mut().values_mut() {
+            b.eyes = false;
+        }
+        rig.all_play();
+        let g = rig.sv.bots_mut().unwrap().graph().unwrap().clone();
+        let level = rig.sv.level().unwrap();
+        let fs = level.rt.host.fs.clone().unwrap();
+        let entities = &level.carried_parts().world.entities;
+        let props = CollisionWorld::with_statics(
+            &Default::default(),
+            &vcod_common::props::static_models(&*fs, entities),
+        );
+        let clip = level.carried_parts().clip.clone();
+        // Whether the world, then the props, leave a standing eye at `a` its line to one at `b`
+        // and to the chest under it.
+        let lines = |a: Vec3, b: Vec3| {
+            let up = Vec3::Z * 60.0;
+            let to = [b + up, crate::bots::chest(b.into(), 60.0).into()];
+            let world = |t| clip.sees(a + up, t, MASK_SHOT);
+            let prop = |t| props.static_trace(a + up, t, MASK_SHOT, 1.0).is_some();
+            (to.iter().all(|&t| world(t)))
+                .then(|| (to.iter().any(|&t| prop(t)), to.iter().all(|&t| prop(t))))
+        };
+        let near = |p: Vec3, lo: f32, hi: f32| {
+            (g.nodes.iter().copied()).filter(move |n| (lo..hi).contains(&n.distance(p)))
+        };
+        let (from, behind, beside) = (g.nodes.iter())
+            .find_map(|&a| {
+                near(a, 200.0, 500.0).find_map(|b| {
+                    let hidden = lines(a, b) == Some((true, true));
+                    let open = |c: &Vec3| lines(a, *c) == Some((false, false));
+                    let beside = hidden.then(|| near(b, 30.0, 100.0).find(open))?;
+                    Some((a, b, beside?))
+                })
+            })
+            .expect("a prop to stand behind");
+        let mut sees = |to: Vec3| {
+            rig.pin(bot, from);
+            rig.pin(foe, to);
+            let yaw = (to - from).y.atan2((to - from).x).to_degrees();
+            let me = rig.sv.level_mut().unwrap().players[bot].as_mut().unwrap();
+            me.ps.view_angles = [0.0, yaw, 0.0];
+            crate::bots::driver::BotWorld::enemy(&rig.sv, bot, &[0; 8]).map(|e| e.slot)
+        };
+        assert_eq!(
+            sees(behind),
+            None,
+            "from {from} to {behind}, behind the prop"
+        );
+        assert_eq!(
+            sees(beside),
+            Some(foe),
+            "from {from} to {beside}, beside it"
+        );
+    }
+
     /// The foe is pinned 600 off in clear sight and cannot shoot; the bot starts a retreat under
     /// half its health.
     #[test]
@@ -2295,7 +2361,7 @@ mod tests {
             let moving = away_probe(level, slot, weapon as u8, 180.0, &[0; 8], &mut 0);
             let p = level.players[slot].as_ref().unwrap();
             let def = level.combat.weapons[weapon].as_ref().unwrap();
-            let trace = |a, b| level.combat.missile_world_trace(a, b);
+            let trace = |a, b| level.missile_world_trace(a, b);
             let find = |velocity| {
                 let throw = crate::bots::Lob {
                     velocity,

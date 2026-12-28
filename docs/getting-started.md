@@ -111,7 +111,7 @@ Stock classes: `assault_mp,0`, `specops_mp,0`, `heavygunner_mp,0`,
 
 Start New Server in the main menu does step 1 for you: it runs
 `vcod-server` from beside `vcod`, so build or copy both. The client stops
-that server when it exits.
+that server when it exits. Its Fill With Bots row adds [bots](bots.md).
 
 Loopback and private addresses count as LAN: no rate limit, no CD key.
 

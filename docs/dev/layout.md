@@ -24,7 +24,8 @@ Grep the module header comments for more; each one names its research doc.
   under `pmove/tests/`, one file per seam.
 - `collision.rs` keeps the public types, `CollisionWorld` and the
   always-compiled test worlds; `collision/` holds `masks` (contents and
-  mask bits), `clip` (the primitive clips, no world state), `build`
+  mask bits), `clip` (the primitive clips, no world state), `box_tree` (the
+  tree over a prop's triangles, CoD4's props too), `build`
   (`CollisionWorld::build`, the BVH), `entities` (model instances, poses,
   world copies, links), `query` (the trace and contents entry points),
   `reach` (the boxes a thread's queries swept, and `ClipState`) and `walk`

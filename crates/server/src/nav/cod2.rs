@@ -8,7 +8,7 @@ use glam::Vec3;
 use vcod_cod2::collision::ClipMap;
 use vcod_cod2::net::UserCmd2;
 use vcod_cod2::pmove::{PlayerState, Rules, button};
-use vcod_common::collision::CollisionWorld;
+use vcod_common::collision::{CollisionWorld, StaticModels};
 use vcod_common::mapworld::MapWorld;
 use vcod_common::pmove::MoveRules;
 
@@ -27,8 +27,8 @@ pub const LIP: bool = false;
 
 /// The collision a CoD2 level plays and its graph is walked over: the
 /// engine's through `vcod_cod2::collision::collision_world`.
-pub fn collision(map: &MapWorld, clip: Arc<ClipMap>) -> CollisionWorld {
-    let c = vcod_cod2::collision::collision_world(map, clip, &[]);
+pub fn collision(map: &MapWorld, clip: Arc<ClipMap>, statics: &StaticModels) -> CollisionWorld {
+    let c = vcod_cod2::collision::collision_world(map, clip, statics);
     c.set_arith(vcod_common::patch::Arith::Stored);
     c
 }
