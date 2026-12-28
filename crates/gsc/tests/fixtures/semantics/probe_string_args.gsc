@@ -1,5 +1,6 @@
 //	A string where a builtin or an engine field takes a number: CoDaM's
-//	`setValue(level.codam_version)` hands one "1.31".
+//	`setValue(level.codam_version)` hands one "1.31". Then a number where one
+//	takes a string.
 //	Run by tools/run_probe.sh; every logPrint line is one measurement.
 
 main()
@@ -42,6 +43,19 @@ main()
 	objective_add("3", "current");
 	objective_delete(3.5);
 	logPrint("PROBE objective done\n");
+	logPrint("PROBE at name_cvar\n");
+	setCvar(55, "five");
+	logPrint("PROBE name_cvar " + getCvar("55") + " " + getCvar(55) + "\n");
+	logPrint("PROBE at name_field\n");
+	ent = spawn("script_model", (0, 0, 0));
+	ent.targetname = 2.50;
+	logPrint("PROBE name_field [" + ent.targetname + "]" + isDefined(getEnt("2.5", "targetname")) + isDefined(getEnt(2.5, "targetname")) + "\n");
+	ent.target = (1, 2.5, 3);
+	logPrint("PROBE name_vector [" + ent.target + "]" + isDefined(getEnt((1, 2.5, 3), "target")) + "\n");
+	logPrint("PROBE at name_shader\n");
+	precacheShader(7);
+	hud setShader(7, 10, 10);
+	logPrint("PROBE name_shader done\n");
 }
 
 Callback_StartGameType() {}

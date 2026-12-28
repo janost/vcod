@@ -60,12 +60,12 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("useby", use_by),
 ];
 
-/// `getEntArray`'s equality by text: atoms intern exactly, so one text in two spellings is two
-/// atoms.
-fn values_match(cx: &Cx, a: Value, b: Value) -> bool {
-    match (a, b) {
-        (Value::String(x), Value::String(y)) => cx.resolve(x) == cx.resolve(y),
-        _ => a == b,
+/// `getEntArray`'s equality: a string field compares with the text of the value asked for
+/// (`Scr_GetConstString`).
+fn values_match(cx: &Cx, field: Value, want: Value) -> bool {
+    match field {
+        Value::String(x) => cx.as_string(want).is_some_and(|w| w == cx.resolve(x)),
+        _ => field == want,
     }
 }
 
@@ -94,12 +94,12 @@ fn is_player_number(_: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> R
 /// `getTeamPlayersAlive(team)` (0x5f258): the clients of `allies` or `axis` with health.
 fn get_team_players_alive(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let team = super::args::string(cx, args.first(), "getTeamPlayersAlive takes a team")?;
-    if !matches!(team, "allies" | "axis") {
+    if !matches!(&*team, "allies" | "axis") {
         return Err(ErrorKind::Custom(format!(
             "Illegal team string '{team}'. Must be allies, or axis."
         )));
     }
-    let team = team.to_string();
+    let team = team.into_owned();
     let mut slots = host.client_slots();
     slots.retain(|s| {
         host.clients[s.index()].vitals.health > 0
@@ -164,7 +164,7 @@ fn set_hint_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
 fn set_cursor_hint(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let name = super::args::string(cx, args.first(), "setCursorHint takes a hint type")?;
-    let same = |n: &str| n.eq_ignore_ascii_case(name);
+    let same = |n: &str| n.eq_ignore_ascii_case(&name);
     let used = host.triggers.get(id).map(|t| t.kind);
     let hint = if used == Some(crate::game::trigger::TriggerKind::Use) && same("HINT_INHERIT") {
         -1
@@ -227,13 +227,11 @@ pub fn get_ent_array(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Valu
         }
         return Ok(Value::Array(arr));
     }
-    let [want, Value::String(key)] = args else {
-        return Err(ErrorKind::BadType("getEntArray takes a value and a key"));
+    let usage = "getEntArray takes a value and a key";
+    let &[want, key] = args else {
+        return Err(ErrorKind::BadType(usage));
     };
-    let (want, key) = (*want, *key);
-    // `cx.resolve(key)` inside `cx.intern_folded(...)`'s argument would
-    // double-borrow cx; lowercase into an owned local first.
-    let lowered = cx.resolve(key).to_ascii_lowercase();
+    let lowered = super::args::string(cx, Some(&key), usage)?.to_ascii_lowercase();
     let field = cx.intern_folded(&lowered);
 
     // A text looked up by an engine field is answered from the walk the
@@ -522,27 +520,22 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
     // detection triggers (cod4-hud.md 16.2).
     let mut round = None;
     let (cls, at, flags) = match args {
-        [Value::String(cls), Value::Vector(at)] => (*cls, *at, 0),
-        [Value::String(cls), Value::Vector(at), flags] => {
-            (*cls, *at, super::args::int(cx, Some(flags), USAGE)?)
-        }
-        [
-            Value::String(cls),
-            Value::Vector(at),
-            Value::Int(flags),
-            r,
-            h,
-        ] if host.profile.game == vcod_common::game::Game::Cod4
-            && num(r).is_some()
-            && num(h).is_some() =>
+        [cls, Value::Vector(at)] => (cls, *at, 0),
+        [cls, Value::Vector(at), flags] => (cls, *at, super::args::int(cx, Some(flags), USAGE)?),
+        [cls, Value::Vector(at), Value::Int(flags), r, h]
+            if host.profile.game == vcod_common::game::Game::Cod4
+                && num(r).is_some()
+                && num(h).is_some() =>
         {
             round = num(r).zip(num(h));
-            (*cls, *at, *flags)
+            (cls, *at, *flags)
         }
         _ => {
             return Err(ErrorKind::BadType(USAGE));
         }
     };
+    let name = super::args::string(cx, Some(cls), USAGE)?.into_owned();
+    let cls = cx.intern_exact(&name);
     let id = host.ents.spawn(cx)?;
     let cn = cx.intern_folded("classname");
     host.set_field(cx, id, cn, Value::String(cls))?;
@@ -554,7 +547,6 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
     }
     // `G_SpawnItem` for a `bg_itemlist` classname: it falls from this frame's item pass, so the
     // landing aligns the angles the script writes after `spawn` returns.
-    let name = cx.resolve(cls).to_string();
     // `GScr_Spawn` (CoD2 0x81112bc, 1.7 0x80bf638) leaves the entity behind.
     let unable = || ErrorKind::Custom(format!("unable to spawn \"{name}\" entity"));
     if host.as_cod4().is_some() {
@@ -748,11 +740,8 @@ pub fn not_solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) 
 /// links nothing.
 pub fn set_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("setModel takes a model name"));
-    };
-    let mut name = *name;
-    let text = cx.resolve(name).to_string();
+    let text = super::args::string(cx, args.first(), "setModel takes a model name")?.into_owned();
+    let mut name = cx.intern_exact(&text);
     // `G_SetModel` takes "" as no model and registers nothing (0x6702c). A
     // name it finds reads back as the precached spelling.
     if !text.is_empty() {
@@ -937,9 +926,8 @@ pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
         )));
     }
     let tag = match args.get(1) {
-        Some(Value::String(t)) => Some(cx.resolve(*t).to_string()),
-        Some(_) => return Err(ErrorKind::BadType("linkTo's tag must be a string")),
         None => None,
+        tag => Some(super::args::string(cx, tag, "linkTo's tag must be a string")?.into_owned()),
     };
     let offset = if args.len() > 2 {
         match (args.get(2), args.get(3)) {

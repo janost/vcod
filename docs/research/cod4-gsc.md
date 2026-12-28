@@ -3272,8 +3272,13 @@ Kept out, with no take and no stock data reaching them:
   default (0x817f431), and with it set too, after a printed warning,
   unless `loc_warningsAsErrors` is set as well. VERIFIED (the code). CoD2
   1.3's (0x811d3fe) creates only while `level.initializing`, as 1.1's does.
-  vcod has neither dvar and always creates. So a HUD label a mod never
-  precached draws.
+  vcod has neither dvar and always creates
+  (`Allocators::localized_index`). So a HUD label a mod never precached
+  draws.
+- `setText` (0x808f7f6) packs its first argument (0x80c02aa): a localized
+  string as its key, a string or a number as `\x15` and the text, nothing for
+  `""`, a player as `\x15` and his name. VERIFIED (the instructions; `setText(5)` runs live). 1.1's and
+  CoD2's take a localized string alone. vcod: `hud::set_text`.
 - `cod4_boot` compares slots 2, 9, 11, 12, 19 and 309..2314 one for one
   with the capture after 30 s of an empty server (the prematch's 15 s
   `scr_game_playerwaittime` and 5 s `scr_game_matchstarttime` end at 20 s,

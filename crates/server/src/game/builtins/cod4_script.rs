@@ -395,7 +395,7 @@ fn get_anim_length(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Re
 
 fn anim_has_notetrack(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let clip = clip_of(host, cx, a.first())?;
-    let note = string(cx, a.get(1), "animHasNotetrack takes a notetrack")?.to_owned();
+    let note = string(cx, a.get(1), "animHasNotetrack takes a notetrack")?.into_owned();
     Ok(Value::Int(i32::from(
         clip.notes
             .iter()
@@ -407,7 +407,7 @@ fn anim_has_notetrack(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) ->
 /// of the clip, in the clip's order.
 fn get_notetrack_times(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let clip = clip_of(host, cx, a.first())?;
-    let note = string(cx, a.get(1), "getNotetrackTimes takes a notetrack")?.to_owned();
+    let note = string(cx, a.get(1), "getNotetrackTimes takes a notetrack")?.into_owned();
     let arr = cx.new_array();
     for (i, (_, t)) in clip
         .notes
@@ -467,7 +467,7 @@ fn get_ammo_count(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> 
 
 /// `teamHasRadar`'s index for `allies` (2), `axis` (1) or `none` (0).
 fn radar_team(cx: &Cx, v: Option<&Value>) -> Result<usize, ErrorKind> {
-    let t = string(cx, v, "takes a team")?.to_owned();
+    let t = string(cx, v, "takes a team")?.into_owned();
     match t.as_str() {
         "allies" => Ok(2),
         "axis" => Ok(1),
@@ -588,7 +588,7 @@ fn alias_parm(host: &mut GameHost, cx: &mut Cx, a: &[Value]) -> Result<i32, Erro
 /// clients but `ignore`.
 fn play_sound_to_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
-    let team = match string(cx, a.get(1), "playSoundToTeam takes a team")? {
+    let team = match &*string(cx, a.get(1), "playSoundToTeam takes a team")? {
         t @ ("allies" | "axis") => t.to_string(),
         t => {
             return Err(ErrorKind::Custom(format!(
@@ -898,7 +898,7 @@ fn tag(
     a: &[Value],
 ) -> Result<(Vec3, [Vec3; 3]), ErrorKind> {
     let id = entity_receiver(recv)?;
-    let name = string(cx, a.first(), "takes a tag name")?.to_owned();
+    let name = string(cx, a.first(), "takes a tag name")?.into_owned();
     let model_atom = cx.intern_folded("model");
     let mut model = match host.get_field(cx, id, model_atom) {
         Value::String(s) => cx.resolve(s).to_string(),
@@ -968,16 +968,15 @@ const EV_PLAY_FX_ON_TAG: i32 = 56;
 /// `playFxOnTag(fx, entity, tag)` (`Scr_PlayFXOnTag` 0x80bdec6): the id is 1..99, and `"%02d%s"`
 /// of it and the tag is indexed from 1698.
 fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let [Value::Int(fx), Value::Entity(ent), Value::String(tag)] = a else {
-        return Err(ErrorKind::BadType(
-            "USAGE: playFxOnTag <effect id from loadFx> <entity> <tag name>",
-        ));
+    let usage = "USAGE: playFxOnTag <effect id from loadFx> <entity> <tag name>";
+    let [Value::Int(fx), Value::Entity(ent), tag] = a else {
+        return Err(ErrorKind::BadType(usage));
     };
     let (fx, ent) = (*fx, *ent);
     if !(1..100).contains(&fx) {
         return Err(ErrorKind::Custom(format!("effect id {fx} is invalid")));
     }
-    let tag = cx.resolve(*tag).to_string();
+    let tag = string(cx, Some(tag), usage)?.into_owned();
     if tag.contains('"') {
         return Err(ErrorKind::Custom(
             "cannot use \" characters in tag names".into(),
@@ -1068,7 +1067,7 @@ fn secondary_offhand_button_pressed(
 /// slot, 1-based, and the radius over the minimap's height in six bits, 0.15 without one.
 fn begin_location_selection(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let name = string(cx, a.first(), "beginLocationSelection takes a material")?.to_owned();
+    let name = string(cx, a.first(), "beginLocationSelection takes a material")?.into_owned();
     let base = crate::game::cod4::CS_LOC_SEL_MTLS;
     let index = (base..base + 3)
         .position(|i| host.configstrings[i].eq_ignore_ascii_case(&name))
@@ -1139,7 +1138,7 @@ fn set_waypoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Re
     let on = float(cx, a.first(), "setWaypoint takes a boolean")? as i32;
     let material = match a.get(1) {
         Some(v) => {
-            let name = string(cx, Some(v), "setWaypoint takes a material")?.to_owned();
+            let name = string(cx, Some(v), "setWaypoint takes a material")?.into_owned();
             let name = host.shader_name(&name);
             host.allocators
                 .shader_index(&mut host.configstrings, &name, host.initializing)?

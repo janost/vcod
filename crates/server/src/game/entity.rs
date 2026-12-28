@@ -24,9 +24,11 @@ pub const FIRST_HUD_ELEM: u32 = MAX_GENTITIES;
 pub const MAX_HUDELEMS: u32 = 1024;
 
 use crate::game::fields::{
-    CLIENT_FIELDS, HUD_WHITE, Route, client_index, engine_slot_count, route_hud,
+    CLIENT_FIELDS, COD2_HUD_FIELDS, COD4_HUD_FIELDS, FieldType, HUD_FIELDS, HUD_WHITE, Route,
+    client_index, engine_slot_count, hud_slot_count_any, route_hud, route_hud_cod2, route_hud_cod4,
 };
 use crate::server::MAX_CLIENTS;
+use vcod_common::game::Game;
 use vcod_common::pmove::cmd::EventRing;
 use vcod_gsc::{Atom, Cx, EntId, ErrorKind, StructId, Value};
 
@@ -105,22 +107,24 @@ pub struct GEntity {
     pub team: crate::game::teams::TeamLinks,
 }
 
-/// The engine fields of a fresh hudelem, by CoD4's field table with `cod4`: its
-/// `HudElem_SetDefaults` leaves `fontscale` 0.
-pub fn hud_defaults(cod4: bool) -> Vec<Value> {
-    let mut engine = vec![Value::Undefined; crate::game::fields::hud_slot_count_any()];
-    let route: fn(&str) -> Route = if cod4 {
-        crate::game::fields::route_hud_cod4
-    } else {
-        route_hud
+/// The engine fields of a new hudelem of `game` (`GScr_NewHudElem` 0x4b184): all zero, an enum its
+/// first name, but for these (object model doc, "What an unwritten field reads").
+pub fn hud_defaults(game: Game) -> Vec<Value> {
+    let (table, route): (_, fn(&str) -> Route) = match game {
+        Game::Cod1 => (HUD_FIELDS, route_hud),
+        Game::Cod2 => (COD2_HUD_FIELDS, route_hud_cod2),
+        Game::Cod4 => (COD4_HUD_FIELDS, route_hud_cod4),
     };
-    for (name, v) in [
-        ("fontscale", Value::Float(if cod4 { 0.0 } else { 1.0 })),
-        ("color", Value::Int(HUD_WHITE)),
-        ("archived", Value::Int(1)),
-    ] {
-        if let Route::Engine { slot, .. } = route(name) {
-            engine[slot] = v;
+    let mut engine = vec![Value::Undefined; hud_slot_count_any()];
+    for f in table {
+        if let Route::Engine { slot, .. } = route(f.name) {
+            engine[slot] = match (f.name, f.ty) {
+                ("fontscale", _) if game != Game::Cod4 => Value::Float(1.0),
+                ("color" | "alpha", _) => Value::Int(HUD_WHITE),
+                ("archived", _) => Value::Int(1),
+                (_, FieldType::Float) => Value::Float(0.0),
+                _ => Value::Int(0),
+            };
         }
     }
     engine
@@ -607,21 +611,16 @@ impl ObjectTable {
         }
     }
 
-    /// `GScr_NewHudElem` (0x4b184): the first free record, or an error with all 1024 taken. Beyond
-    /// retail's four defaults a slot is left `undefined`, which the wire build reads as zero.
-    pub fn spawn_hud_elem(&mut self, cx: &mut Cx) -> Result<EntId, ErrorKind> {
-        self.spawn_hud_elem_for(cx, false)
-    }
-
-    /// [`Self::spawn_hud_elem`] with that game's [`hud_defaults`].
-    pub fn spawn_hud_elem_for(&mut self, cx: &mut Cx, cod4: bool) -> Result<EntId, ErrorKind> {
+    /// `GScr_NewHudElem` (0x4b184): the first free record with `game`'s [`hud_defaults`], or an
+    /// error with all 1024 taken.
+    pub fn spawn_hud_elem(&mut self, cx: &mut Cx, game: Game) -> Result<EntId, ErrorKind> {
         let Some(i) = self.huds.iter().position(|h| h.is_none()) else {
             return Err(ErrorKind::BadType("out of hudelems"));
         };
         let script = cx.new_struct();
         self.huds[i] = Some(GEntity {
             hud: Some(HudState::default()),
-            ..GEntity::new(hud_defaults(cod4), script)
+            ..GEntity::new(hud_defaults(game), script)
         });
         Ok(EntId(FIRST_HUD_ELEM + i as u32, self.hud_gens[i]))
     }
@@ -1003,9 +1002,9 @@ mod tests {
             t.free(old);
             assert!(t.get(new).is_some(), "a stale free took the new object");
 
-            let old = t.spawn_hud_elem(cx).unwrap();
+            let old = t.spawn_hud_elem(cx, Game::Cod1).unwrap();
             t.free(old);
-            let new = t.spawn_hud_elem(cx).unwrap();
+            let new = t.spawn_hud_elem(cx, Game::Cod1).unwrap();
             assert_eq!(new.0, old.0, "the record was not reused");
             assert!(t.get(old).is_none());
             t.free(old);

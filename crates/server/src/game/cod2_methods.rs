@@ -104,7 +104,9 @@ fn fresh_hud(f: &mut Fight) -> i32 {
         owner: 0,
         ..Default::default()
     };
-    i32::from(e.hud == Some(new) && e.engine == super::entity::hud_defaults(false))
+    i32::from(
+        e.hud == Some(new) && e.engine == super::entity::hud_defaults(f.level.rt.host.profile.game),
+    )
 }
 
 /// The weapons client 0 holds.

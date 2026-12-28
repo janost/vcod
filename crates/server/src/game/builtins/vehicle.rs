@@ -86,10 +86,8 @@ fn precache_vehicle(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value
             "precacheVehicle must be called before any wait statements in the level script".into(),
         ));
     }
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("precacheVehicle takes a vehicle type"));
-    };
-    let name = cx.resolve(*name).to_string();
+    let name =
+        super::args::string(cx, args.first(), "precacheVehicle takes a vehicle type")?.into_owned();
     let Some(i) = host.vehicles.infos.find(&name) else {
         return Err(ErrorKind::Custom(format!(
             "Cannot find vehicle info for [{name}]"
@@ -156,13 +154,8 @@ const WHEELS: [&str; 6] = [
 /// (`rec+0x158`), `"none"` for 0. A dedicated server names any other `"default"`.
 fn get_wheel_surface(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
-    // `Scr_GetConstString(0)` reads the name ahead of the kind test; a
-    // number reads as its text and names no wheel.
-    let name = match args.first() {
-        Some(Value::String(s)) => Some(cx.resolve(*s).to_string()),
-        Some(Value::Int(_) | Value::Float(_)) => None,
-        _ => return Err(ErrorKind::BadType("getWheelSurface takes a wheel name")),
-    };
+    // `Scr_GetConstString(0)` reads the name ahead of the kind test.
+    let name = super::args::string(cx, args.first(), "getWheelSurface takes a wheel name")?;
     let v = &host.vehicles.live[&id];
     let info = host.vehicles.info_of(v);
     let four = info.kind == crate::game::vehicle::info::KIND_FOUR_WHEEL;
@@ -172,7 +165,7 @@ fn get_wheel_surface(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value
             info.name
         )));
     }
-    let Some(i) = name.and_then(|n| WHEELS.iter().position(|w| *w == n)) else {
+    let Some(i) = WHEELS.iter().position(|w| *w == name) else {
         return Err(ErrorKind::Custom(
             "Valid wheel names are: [front_left, front_right, back_left, back_right, middle_left, middle_right]"
                 .into(),
