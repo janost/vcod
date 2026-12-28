@@ -4,25 +4,9 @@
 
 use crate::common;
 
-use common::{Join, Queues};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::msg::UserCmd;
-use vcod_common::net::{NetClient, NetEvent};
-
 /// The `PROBE` lines of a log.
 fn probe_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
     lines.filter(|l| l.starts_with("PROBE")).collect()
-}
-
-/// The `buttons` of a `f "PROBE_IN <buttons> <wbuttons> <up>"` command.
-fn direct_buttons(tokens: &[String]) -> Option<u8> {
-    if tokens.first().map(String::as_str) != Some("f") {
-        return None;
-    }
-    let mut t = tokens.get(1)?.strip_prefix("PROBE_IN ")?.split_whitespace();
-    t.next()?.parse().ok()
 }
 
 /// How long after the client connects ours places him: with it both clocks
@@ -35,10 +19,7 @@ const PLACED_MS: i64 = 800;
 fn ours(fs: vcod_common::pk3::Pk3Fs, capture: &str, cvars: &[(&str, &str)]) -> Vec<String> {
     let proto = vcod_server::server::install_protocol(&fs);
     let (map, probe) = ("mp_carentan", "probe_ownline");
-    let src = std::fs::read_to_string(format!(
-        "../gsc/tests/fixtures/semantics/client-probes/{probe}.gsc"
-    ))
-    .expect("the probe");
+    let src = common::client_probe(probe);
     let (mut sv, mut now) = common::Boot {
         proto: Some(proto),
         cvars,
@@ -52,17 +33,15 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, capture: &str, cvars: &[(&str, &str)]) -> V
         .and_then(|r| r.split_whitespace().nth(1)?.parse().ok())
         .expect("the capture's PROBE player time");
     common::run_alone(&mut sv, &mut now, placed - PLACED_MS);
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl = NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("allies", "m1carbine_mp");
-    let mut hold = common::ProbeHold {
+    let mut lobby = common::Lobby::new(sv, now);
+    lobby.add("allies", "m1carbine_mp");
+    lobby.peers[0].hold = common::ProbeHold {
         aim: true,
         framed: true,
         times: common::cmds_times(capture, "gunner"),
         ran: common::cmds_ran(capture, "gunner"),
         ..Default::default()
     };
-    let (mut buttons, mut selected) = (0u8, None::<u8>);
     // The placement shares his spawn's frame, and the cmds run at the spawn
     // point leave him moving (coduo-vehicles.md 11.6, "The first drop").
     let mut spawn_vel: Option<[f32; 3]> = capture
@@ -76,60 +55,19 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, capture: &str, cvars: &[(&str, &str)]) -> V
                 .collect();
             [v[0], v[1], v[2]]
         });
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    for _ in 0..3000 {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-        now += frame;
-        let live = cl
-            .snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(cl.protocol(), "pm_type") == 0);
-        if live {
-            let mut cmds = hold.cmds(&cl, buttons);
-            for c in &mut cmds {
-                if let Some(w) = selected {
-                    c.weapon = w;
-                }
-            }
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-        for p in pending {
-            sv.handle_packet(common::ADDR, &p, now);
-        }
-        sv.tick(now);
+    lobby.run_until_done(3000, |l| {
+        l.peers[0].send_probe();
+        l.step(None);
         if spawn_vel.is_some()
-            && sv
+            && l.sv
                 .script_log()
                 .iter()
                 .any(|l| l.starts_with("PROBE player "))
         {
-            sv.test_set_client_velocity(0, spawn_vel.take().unwrap());
+            l.sv.test_set_client_velocity(0, spawn_vel.take().unwrap());
         }
-        for (_, p) in sv.take_outgoing() {
-            q.borrow_mut().to_client.push_back(p);
-        }
-        for e in cl.pump_at(now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                if tokens.first().map(String::as_str) == Some("a") {
-                    selected = tokens.get(1).and_then(|w| w.parse().ok());
-                }
-                if let Some(b) = direct_buttons(&tokens) {
-                    buttons = b;
-                }
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-    }
-    sv.script_log()
-        .iter()
-        .map(|l| l.trim().to_string())
-        .filter(|l| l.starts_with("PROBE"))
-        .collect()
+    });
+    lobby.log()
 }
 
 /// Both sides' lines past the mount: `PROBE` lines but the origin rows,
@@ -152,11 +90,7 @@ fn sides(retail: &str, cvars: &[(&str, &str)]) -> Option<(Vec<String>, Vec<Strin
         })
         .map(str::to_string)
         .collect();
-    let o = probe_lines(ours.iter().map(String::as_str))
-        .into_iter()
-        .map(str::to_string)
-        .collect();
-    Some((r, o))
+    Some((r, ours))
 }
 
 fn read(name: &str) -> String {
