@@ -6,6 +6,7 @@
 use crate::configstrings::CsRange;
 use crate::game::entity::{FIRST_HUD_ELEM, ThinkFn};
 use crate::game::host::{GameHost, LinkOp, SimOp, SpawnMode, SpawnRequest};
+use crate::game::profile::WeaponNumbering;
 use crate::game::slot::ClientSlot;
 use crate::game::trigger::{PLAYER_MAXS, PLAYER_MINS};
 use crate::server::MAX_CLIENTS;
@@ -536,12 +537,19 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
     // `G_SpawnItem` for a `bg_itemlist` classname: it falls from this frame's item pass, so the
     // landing aligns the angles the script writes after `spawn` returns.
     let name = cx.resolve(cls).to_string();
-    if let Some(index) = crate::items::classname_index(host.defs, &name) {
-        let item = crate::items::item_name(host.defs, index)
-            .unwrap_or(&name)
-            .to_string();
-        host.register_item(&item)?;
+    if let Some(index) = host.item_of_class(&name) {
+        if let Some(item) = crate::items::item_name(host.defs, index) {
+            host.register_item(item)?;
+        }
         crate::game::item::spawn_in_place(host, cx, id, index, flags);
+    } else if name.starts_with("weapon_")
+        && host.profile.weapons == WeaponNumbering::Registered
+        && !host.initializing
+    {
+        // `GScr_Spawn` on a weapon the level has not (CoD2 0x81112bc).
+        return Err(ErrorKind::Custom(format!(
+            "unable to spawn \"{name}\" entity"
+        )));
     } else if name == "script_model" {
         crate::game::spawn::link_script_model(host, cx, id);
     } else if name == "script_brushmodel" {

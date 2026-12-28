@@ -934,13 +934,15 @@ pub fn radiant_weapon(classname: &str) -> Option<&'static str> {
 /// classname's, or a gun's `weaponinfo` through `SP_turret` (0x533b0). A gun without the key is
 /// fatal on retail; here it is no item.
 fn spawn_item_name(
-    host: &GameHost,
+    host: &mut GameHost,
     pairs: &[(String, String)],
     classname: &str,
 ) -> Option<SpawnItem> {
-    if let Some(row) = crate::items::classname_index(host.defs, classname) {
-        return crate::items::item_name(host.defs, row).map(|name| SpawnItem {
-            name: name.to_string(),
+    if let Some(row) = host.item_of_class(classname) {
+        let fixed = || crate::items::item_name(host.defs, row).map(str::to_string);
+        let name = host.weapon_name(row).or_else(fixed)?;
+        return Some(SpawnItem {
+            name,
             row: Some(row),
         });
     }

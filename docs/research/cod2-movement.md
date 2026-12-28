@@ -1739,8 +1739,8 @@ one client who presses nothing and brush model `*10`, which the script moves:
 | `linkTo` it | `pm_type` 1, `groundEntityNum` 1023, he keeps his place in its frame while it slides and turns, `delta_angles[1]` still |
 
 An mp40 the script spawned over the slab fell on it, took its number as its
-ground and rode it as he did. VERIFIED, the same run (the committed file
-leaves its rows out).
+ground and rode it as he did, `trType` 0 and a new `trBase` each frame, turned
+and slid with it (cod2-combat.md 6.3.2). VERIFIED, the same run.
 
 Who is listed, by contents: a playing client's 0x2000000 and an item's 0x100.
 A dying client (0x4000000), a dead or a spectating one (0, unlinked) and a
