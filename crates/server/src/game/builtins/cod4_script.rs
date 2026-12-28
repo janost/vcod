@@ -36,6 +36,10 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("buttonpressed", zero),
     ("sqrt", sqrt),
     ("lengthsquared", length_squared),
+    ("distance2d", super::math::distance_2d),
+    ("ambientstop", super::env::ambient_stop),
+    ("getnumparts", get_num_parts),
+    ("getpartname", get_part_name),
     ("combineangles", combine_angles),
     ("pointonsegmentnearesttopoint", point_on_segment),
     ("getweaponmodel", get_weapon_model),
@@ -62,6 +66,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("playsound", play_sound),
     ("playfx", play_fx),
     ("playsoundtoteam", play_sound_to_team),
+    ("playsoundtoplayer", play_sound_to_player),
     ("playsoundasmaster", play_sound_as_master),
     ("spawnfx", spawn_fx),
     ("triggerfx", trigger_fx),
@@ -243,6 +248,38 @@ fn weapon_fire_time(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> R
         .and_then(|f| f.pm.as_ref().map(|d| d.fire_time))
         .unwrap_or(0);
     Ok(Value::Float(t as f32 * 0.001))
+}
+
+/// The bones of a model argument, in the xmodel's own order. Retail reads its default model for a
+/// name it does not find.
+fn model_parts(
+    host: &GameHost,
+    cx: &Cx,
+    v: Option<&Value>,
+) -> Result<std::rc::Rc<crate::game::cod4::ModelTags>, ErrorKind> {
+    let name = string(cx, v, "takes a model name")?.to_ascii_lowercase();
+    let tags = &host.cod4().model_tags;
+    (tags.get(&name).or_else(|| tags.get("void")).cloned())
+        .ok_or_else(|| ErrorKind::Custom(format!("unknown model '{name}'")))
+}
+
+/// `getNumParts(model)` (0x80c00d8): `XModel::numBones`.
+fn get_num_parts(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    Ok(Value::Int(model_parts(host, cx, a.first())?.len() as i32))
+}
+
+/// `getPartName(model, index)` (0x80c0104): that bone's name.
+fn get_part_name(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let parts = model_parts(host, cx, a.first())?;
+    let index = super::args::int(a.get(1), "getPartName takes an index")?;
+    let part = usize::try_from(index).ok().and_then(|i| parts.get(i));
+    let Some((name, ..)) = part else {
+        return Err(ErrorKind::Custom(format!(
+            "index out of range (0 - {})",
+            parts.len() as i32 - 1
+        )));
+    };
+    Ok(Value::String(cx.intern_exact(name)))
 }
 
 /// An anim argument's clip, by its name.
@@ -498,6 +535,30 @@ fn play_sound_to_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value])
     host.add_temp_entity(
         cx,
         sound_temp(origin, EV_SOUND_ALIAS, parm, Scope::Clients(mask)),
+    );
+    Ok(Value::Undefined)
+}
+
+/// `ent playSoundToPlayer(alias, player)` (0x80c26ea): [`play_sound_to_team`]'s temp entity, open
+/// to the one client.
+fn play_sound_to_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let parm = alias_parm(host, cx, a)?;
+    let Some(&Value::Entity(p)) = a.get(1) else {
+        return Err(ErrorKind::BadType("not an entity"));
+    };
+    let Some(slot) = ClientSlot::of_entity(&host.ents, p) else {
+        return Err(ErrorKind::Custom(format!("entity {} is not a player", p.0)));
+    };
+    let (origin, _) = place(host, cx, id);
+    host.add_temp_entity(
+        cx,
+        sound_temp(
+            origin,
+            EV_SOUND_ALIAS,
+            parm,
+            Scope::Clients(1 << slot.index()),
+        ),
     );
     Ok(Value::Undefined)
 }

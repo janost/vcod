@@ -135,10 +135,27 @@ fn held_seen(t: &mut Two) -> i32 {
     sees(t, 0) + 2 * sees(t, 1)
 }
 
+/// The sounds at client 0's feet in his snapshot, and ten times those in client 1's.
+fn sounds(t: &mut Two) -> i32 {
+    let at = t.level.pm_state(0).unwrap().origin;
+    let mut near = |v| {
+        let near = |e: &&EntityState| glam::Vec3::from(e.origin()).distance(at) < 2.0;
+        let sound = |e: &&EntityState| e.etype() == 17 + 3;
+        seen(t, v).iter().filter(near).filter(sound).count() as i32
+    };
+    near(0) + 10 * near(1)
+}
+
 /// Whether client 0's playerstate ring holds `EV_PLAY_FX_ON_TAG`.
 fn fx_on_him(t: &mut Two) -> i32 {
     let ps = t.level.pm_state(0).unwrap();
     i32::from(ps.events.contains(&56))
+}
+
+/// Whether the ambient configstring fades out two seconds from now.
+fn ambient_ends(t: &mut Two) -> i32 {
+    let slot = t.level.rt.host.profile.spawn.ambient_slot;
+    i32::from(t.level.rt.host.configstrings[slot] == format!("t\\{}", t.now - FRAME_MS + 2000))
 }
 
 fn guns(t: &mut Two) -> i32 {
@@ -149,6 +166,14 @@ fn guns(t: &mut Two) -> i32 {
         .iter()
         .map(|w| w.count_ones())
         .sum::<u32>() as i32
+}
+
+/// The weapons client 0 holds of `inventoryType` 0.
+fn primaries(t: &mut Two) -> i32 {
+    let c4 = t.level.rt.host.cod4();
+    let held = c4.clients[0].loadout.held();
+    held.filter(|&w| c4.table.defs[w].inventory_type == 0)
+        .count() as i32
 }
 
 /// The reserve and the clip of the weapon in client 0's hands.
@@ -203,10 +228,20 @@ fn disabled(t: &mut Two) -> i32 {
     word(t, ps!("weapFlags")) & wf::DISABLED as i32
 }
 
+fn sighted(t: &mut Two) -> i32 {
+    word(t, ps!("pm_flags")) & pmf::SIGHT as i32
+}
+
+/// What `allowADS`, `allowSprint` and `allowJump` bar.
+fn barred(t: &mut Two) -> i32 {
+    word(t, ps!("weapFlags")) & wf::NO_ADS as i32
+        | word(t, ps!("pm_flags")) & (pmf::NO_SPRINT | pmf::NO_JUMP) as i32
+}
+
 /// Everything a script did to him that ends with his life.
 fn held_down(t: &mut Two) -> i32 {
     let flash = word(t, ps!("eFlags")) & 0x40_0000;
-    frozen(t) | disabled(t) | flash | word(t, ps!("shellshockDuration"))
+    frozen(t) | disabled(t) | barred(t) | flash | word(t, ps!("shellshockDuration"))
 }
 
 /// Height over `level.at` * 10000 + yaw * 10 + `pm_type`.
@@ -267,6 +302,7 @@ const ROWS: &[Row<Two>] = rows! {
     updatedmscores: "self updateDMScores();" => |t| sent(t, "I "), By(2);
     showscoreboard: "self showScoreboard();" => |t| sent(t, "b 2 0 0 "), By(1);
     playlocalsound: "self playLocalSound(\"mp_bomb_plant\");" => |t| sent(t, "s "), By(1);
+    stoplocalsound: "self stopLocalSound(\"mp_bomb_plant\", 2);" => |t| sent(t, "k "), By(1);
     switchtoweapon: "self switchToWeapon(level.gun);" => |t| sent(t, "a "), By(1);
     switchtooffhand: "self switchToOffhand(\"frag_grenade_mp\");" => |t| sent(t, "C "), By(1);
     setstat: "self setStat(3100, 7);" => |t| sent(t, "N 3100 7"), By(1);
@@ -277,6 +313,7 @@ const ROWS: &[Row<Two>] = rows! {
         => |t| heard(t, "EV_SOUND_ALIAS_AS_MASTER"), By(1);
     playsoundtoteam: "self playSoundToTeam(\"mp_bomb_plant\", \"allies\");"
         => |t| heard(t, "EV_SOUND_ALIAS"), By(1);
+    playsoundtoplayer: "self playSoundToPlayer(\"mp_bomb_plant\", self);" => sounds, By(1);
     playfxontag: "playFxOnTag(1, self, \"J_Head\");" => fx_on_him, Is(1);
     hide: "self hide();" => shown, Is(0);
     showtoplayer: "self showToPlayer(self);" => shown, By(0);
@@ -331,6 +368,12 @@ const ROWS: &[Row<Two>] = rows! {
     freezecontrols: "self freezeControls(false);" => frozen, Is(0);
     disableweapons: "self disableWeapons();" => disabled, Is(wf::DISABLED as i32);
     enableweapons: "self enableWeapons();" => disabled, Is(0);
+    allowads [button::ADS_MODE]: "self allowADS(false);" => sighted, Is(0);
+    playerads [button::ADS_MODE]: "level.r = int(self playerADS() * 100); self allowADS(true);"
+        => answer, Is(0);
+    allowsprint: "self allowSprint(false);" => barred, Is(pmf::NO_SPRINT as i32);
+    allowjump: "self allowSprint(true); self allowJump(false);" => barred, Is(pmf::NO_JUMP as i32);
+    allowjump: "self allowJump(true);" => barred, Is(0);
     shellshock: "self shellShock(\"flashbang\", 2);"
         => |t| word(t, ps!("shellshockDuration")), Is(2000);
     stopshellshock: "self stopShellShock();" => |t| word(t, ps!("shellshockDuration")), Is(0);
@@ -340,6 +383,13 @@ const ROWS: &[Row<Two>] = rows! {
         => |t| { let held = word(t, ps!("weapon")); named(t, "held", held as usize) }, Is(1);
     getweaponslist: "list = self getWeaponsList(); level.r = list.size;"
         => |t| i32::from(answer(t) == guns(t)), Is(1);
+    getweaponslistprimaries: "level.r = self getWeaponsListPrimaries().size;"
+        => |t| i32::from(answer(t) == primaries(t)), Is(1);
+    weapontype: "level.r = weaponType(\"frag_grenade_mp\") == \"grenade\";" => answer, Is(1);
+    weaponisboltaction: "level.r = weaponIsBoltAction(\"m40a3_mp\") \
+         + 2 * weaponIsBoltAction(\"m16_mp\");" => answer, Is(1);
+    weaponissemiauto: "level.r = weaponIsSemiAuto(\"m14_mp\") \
+         + 2 * weaponIsSemiAuto(\"m16_mp\");" => answer, Is(1);
     setweaponammostock: "self setWeaponAmmoStock(level.gun, 11);" => |t| rounds(t).0, Is(11);
     getweaponammostock: "level.r = self getWeaponAmmoStock(level.gun);" => answer, Is(11);
     setweaponammoclip: "self setWeaponAmmoClip(level.gun, 7);" => |t| rounds(t).1, Is(7);
@@ -358,6 +408,12 @@ const ROWS: &[Row<Two>] = rows! {
     setplayerangles [button::PRONE]:
         "self setPlayerAngles((60, self.angles[1] + 180, 0)); level.view = self getPlayerAngles();"
         => prone_view, Is(85_045);
+    // The level's, on no player.
+    distance2d: "level.r = int(distance2D((0, 0, 50), (30, 40, 0)));" => answer, Is(50);
+    ambientstop: "ambientStop(2);" => ambient_ends, Is(1);
+    getpartname: "m = \"body_mp_usmc_assault\"; level.r = 100 * getNumParts(m) \
+         + 10 * getNumParts(\"nosuch_model\") + (getPartName(m, 23) == \"j_spine4\");"
+        => answer, Is(5121);
     // What goes ahead of a spawn ends with the old life, what follows acts on the new one.
     spawn: "level.at = self.origin; level.hold = spawn(\"script_origin\", level.at); \
          self setPlayerAngles((0, 40, 0)); self setOrigin(level.at + (0, 0, 90)); \
@@ -373,6 +429,9 @@ const ROWS: &[Row<Two>] = rows! {
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"
         => |t| stat(t, 0), By(-20);
+    getnormalhealth: "m = spawn(\"script_origin\", self.origin); m.health = 3; \
+         level.r = int(self getNormalHealth() * 100 + 0.5) + 1000 * int(m getNormalHealth()); \
+         m delete();" => answer, Is(3080);
     setnormalhealth: "self setNormalHealth(0.5);" => |t| stat(t, 0), Is(50);
     allowspectateteam: "self allowSpectateTeam(\"axis\", true);"
         => |t| i32::from(t.level.rt.host.clients[0].no_spectate) & 2, Is(0);
@@ -382,7 +441,8 @@ const ROWS: &[Row<Two>] = rows! {
     spawn: "self spawn(self.origin, self.angles);" => |t| stat(t, 4), By(1);
     // A spawn frees him, of what his last frame did too.
     freezecontrols: "self freezeControls(true); self pingPlayer(); \
-         self shellShock(\"flashbang\", 5);" => held_down, Moves;
+         self shellShock(\"flashbang\", 5); self allowADS(false); self allowSprint(false); \
+         self allowJump(false);" => held_down, Moves;
     spawn: "self disableWeapons(); self spawn(self.origin, self.angles);" => held_down, Is(0);
     // All nineteen slots taken, of which the wire has room for six.
     attach: "for (i = self getAttachSize(); i < 19; i++) self attach(level.head, \"tag_\" + i);"

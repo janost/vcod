@@ -1541,7 +1541,7 @@ impl Cod4Level {
         let speed = host.cvars.int("g_speed") as u32;
         let gravity = host.cvars.int("g_gravity") as u32;
         let perks = c4.perks;
-        let weap_flags = c4.weap_flags;
+        let (weap_flags, barred_moves) = (c4.weap_flags, c4.barred_moves);
         let last_stand = c4.last_stand;
         let life = host.clients[slot].life;
         let shock = life.shellshock;
@@ -1580,20 +1580,23 @@ impl Cod4Level {
             events.iter().for_each(|&(e, parm)| p.add_event(e, parm));
             p.write_wire(ps);
         }
-        // `disableWeapons`' bit is the script's; the rest are pmove's.
+        // The scripts' own bits; the rest are pmove's.
+        let own = pmove::weapon::wf::DISABLED | pmove::weapon::wf::NO_ADS;
         let wf = ps.word(ps!("weapFlags"));
-        ps.set(ps!("weapFlags"), (wf & !0x80) | (weap_flags & 0x80));
-        let pmf = ps.word(ps!("pm_flags"));
-        let mut pmf = if life.frozen {
-            pmf | vcod_cod4::pmove::pmf::FROZEN
-        } else {
-            pmf & !vcod_cod4::pmove::pmf::FROZEN
-        };
+        ps.set(ps!("weapFlags"), (wf & !own) | weap_flags);
+        let own = pmove::pmf::FROZEN | pmove::pmf::NO_SPRINT | pmove::pmf::NO_JUMP;
+        let mut pmf = ps.word(ps!("pm_flags")) & !own | barred_moves;
+        if weap_flags & pmove::weapon::wf::NO_ADS != 0 {
+            pmf &= !pmove::pmf::SIGHT;
+        }
+        if life.frozen {
+            pmf |= pmove::pmf::FROZEN;
+        }
         // `shellShock` / `stopShellShock` write the playerstate itself
         // (cod4-combat.md 10.8).
         match shock_pmf {
-            Some(true) => pmf |= vcod_cod4::pmove::pmf::SHELLSHOCKED,
-            Some(false) => pmf &= !vcod_cod4::pmove::pmf::SHELLSHOCKED,
+            Some(true) => pmf |= pmove::pmf::SHELLSHOCKED,
+            Some(false) => pmf &= !pmove::pmf::SHELLSHOCKED,
             None => {}
         }
         ps.set(ps!("pm_flags"), pmf);
