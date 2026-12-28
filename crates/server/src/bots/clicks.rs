@@ -537,6 +537,7 @@ mod tests {
     use crate::world::World;
     use std::rc::Rc;
     use std::time::{Duration, Instant};
+    use vcod_common::testing;
 
     /// A mod that opens no menu at the connect. Its classes: one it bars, one it refuses, a way
     /// back and the right one, whose guns are a popup of the client's own.
@@ -607,16 +608,6 @@ mod tests {
         let setup = "setup() {}
             CodeCallback_StartGameType() { [[level.start]](); }
             CodeCallback_PlayerConnect() { [[level.connect]](); }";
-        let mut fs = Pk3Fs::empty();
-        for (path, text) in [
-            ("maps/mp/mp_mod.gsc", "main() {}"),
-            ("maps/mp/gametypes/_callbacksetup.gsc", setup),
-            ("maps/mp/gametypes/kits.gsc", SCRIPT),
-            ("ui_mp/scriptmenus/lobby.menu", LOBBY),
-            ("ui_mp/scriptmenus/kits.menu", KITS),
-        ] {
-            fs.overlay(path, text.as_bytes().to_vec());
-        }
         // IBSP 59, its lumps empty but for a model and the world's entity.
         let mut bsp = vec![0; 8 + 33 * 8];
         bsp[..8].copy_from_slice(b"IBSP\x3b\0\0\0");
@@ -627,7 +618,18 @@ mod tests {
             bsp.extend(body);
         }
         let world = World::from_bsp(&vcod_common::bsp::parse(&bsp).unwrap(), None);
-        fs.overlay("maps/mp/mp_mod.bsp", bsp);
+        let dir = tempfile::tempdir().unwrap();
+        let pak = testing::pk3_with(&[
+            ("maps/mp/mp_mod.bsp", &bsp),
+            ("maps/mp/mp_mod.gsc", b"main() {}"),
+            ("weapons/mp/gun_mp", b""),
+            ("maps/mp/gametypes/_callbacksetup.gsc", setup.as_bytes()),
+            ("maps/mp/gametypes/kits.gsc", SCRIPT.as_bytes()),
+            ("ui_mp/scriptmenus/lobby.menu", LOBBY.as_bytes()),
+            ("ui_mp/scriptmenus/kits.menu", KITS.as_bytes()),
+        ]);
+        std::fs::write(dir.path().join("pak0.pk3"), pak).unwrap();
+        let fs = Pk3Fs::open(dir.path()).unwrap();
         let mut now = Instant::now();
         let cfg = ServerConfig {
             map: "mp_mod".into(),
