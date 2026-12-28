@@ -337,16 +337,15 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let main = install.root().join("main");
         let shell = crate::console::shell::Shell::new();
         let mut hud = Cod4Hud::default();
-        assert!(hud.load_under(&(&main).into(), "mp_crash", &ServerPath::default()));
+        assert!(hud.load_under(install.home(), "mp_crash", &ServerPath::default()));
         assert!(hud.texture_of("compass_map_mp_crash").is_some());
         assert!(
-            !hud.load_under(&(&main).into(), "mp_crash", &ServerPath::default()),
+            !hud.load_under(install.home(), "mp_crash", &ServerPath::default()),
             "same map: kept"
         );
-        assert!(hud.load_under(&(&main).into(), "mp_backlot", &ServerPath::default()));
+        assert!(hud.load_under(install.home(), "mp_backlot", &ServerPath::default()));
         assert!(hud.texture_of("compass_map_mp_backlot").is_some());
         let texts = hud.fullscreen_texts(&shell);
         println!("{texts:?}");

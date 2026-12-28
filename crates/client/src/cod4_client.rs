@@ -3094,7 +3094,7 @@ mod new_map_tests {
         c.view = Some((Vec3::ZERO, 0.0));
         let install = vcod_cod4::testing::cod4_install();
         if let Some(i) = &install {
-            c.hud.load(&(&i.root().join("main")).into(), "mp_crash");
+            c.hud.load(i.home(), "mp_crash");
         }
         assert!(c.in_game());
         // no install there: the load fails, which lands it all the same

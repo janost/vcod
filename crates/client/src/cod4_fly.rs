@@ -1499,7 +1499,7 @@ mod tests {
         };
         let none = super::EntityAssets::default();
         let m = super::load_from(
-            &install.root().into(),
+            install.home(),
             &Default::default(),
             "mp_crash",
             super::Mode::Session(&none),
@@ -1526,7 +1526,7 @@ mod tests {
             "mp_overgrown",
         ] {
             let m = super::load_from(
-                &install.root().into(),
+                install.home(),
                 &Default::default(),
                 map,
                 super::Mode::Session(&none),

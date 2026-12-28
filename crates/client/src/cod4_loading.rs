@@ -863,7 +863,7 @@ mod tests {
             .unwrap();
         let addr = server.local_addr().unwrap();
         let mut l = Loader::start(args(addr, install.root().to_path_buf()))
-            .with_hud(&install.root().into());
+            .with_hud(install.home());
         let mut buf = [0u8; 2048];
         let (n, from) = server.recv_from(&mut buf).expect("a getchallenge");
         assert!(buf[4..n].starts_with(b"getchallenge"));

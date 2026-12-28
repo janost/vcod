@@ -102,10 +102,10 @@ pub fn skip(game: &str, why: &str) {
     }
 }
 
-/// The install whose `main/` is `fs`'s first directory.
+/// The install whose `main/` is `fs`'s first directory; no folder at all for an empty one.
 pub fn home_of(fs: &Pk3Fs) -> Home {
-    let main = &fs.dirs()[0].path;
-    main.parent().expect("main/ has a parent").into()
+    let main = fs.dirs().first().map(|d| d.path.as_path());
+    main.and_then(Path::parent).unwrap_or(Path::new("")).into()
 }
 
 /// `fs` opened from `dir`, or a panic naming `dir`: the var that named it
