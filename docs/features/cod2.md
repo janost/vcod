@@ -341,7 +341,7 @@ stock content. Most need `COD2_DIR` and pass vacuously without it.
 |---|---|
 | `moves_ab` (`crates/cod2/tests`) | pmove against retail move captures ([cod2-movement.md](../research/cod2-movement.md) 17) |
 | `trace_ab`, `examples/trace_probe.rs` | the clip map's traces against retail ([cod2-d3dbsp-format.md](../research/cod2-d3dbsp-format.md)) |
-| `cod2_combat_ab`, `cod2_hitpose_ab`, `cod2_antilag_ab`, `cod2_pickup_ab` | shots, hit poses, antilag and pickups ([cod2-combat.md](../research/cod2-combat.md) 9) |
+| `cod2_combat_ab`, `cod2_hitpose_ab`, `cod2_antilag_ab`, `cod2_pickup_ab`, `cod2_stance_ab` | shots, hit poses, antilag, pickups and the box of each stance ([cod2-combat.md](../research/cod2-combat.md) 7.1, 9) |
 | `cod2_killcam_ab`, `cod2_turret_ab` | the killcam and mounted guns |
 | `cod2_movers_ab` | a script mover under, beside and over a player, a spawned gun lying on it (cod2-movement.md 23) |
 | `cod2::wire_ab` | the server's wire against a retail session (cod2-protocol.md 15) |

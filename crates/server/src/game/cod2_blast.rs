@@ -113,10 +113,11 @@ impl BlastBody {
 
 impl BlastBody {
     pub fn of(ps: &PlayerState) -> BlastBody {
+        let (mins, maxs) = ps.stance_box();
         BlastBody {
             origin: ps.origin,
-            mins: ps.mins,
-            maxs: ps.maxs,
+            mins,
+            maxs,
             eye: super::cod2::Cod2Level::view_origin(ps),
             ps_origin: ps.origin,
         }

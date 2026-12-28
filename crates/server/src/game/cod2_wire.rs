@@ -293,7 +293,8 @@ impl Cod2Level {
         }
         seti(es!("eFlags"), eflags);
         if ps.pm_type < pm_type::DEAD {
-            seti(es!("solid"), pack_solid(ps.mins, ps.maxs));
+            let (mins, maxs) = ps.stance_box();
+            seti(es!("solid"), pack_solid(mins, maxs));
         }
         seti(es!("clientNum"), slot as i32);
         seti(es!("groundEntityNum"), ps.ground_entity_num & 0xffff);

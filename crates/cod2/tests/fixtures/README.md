@@ -26,6 +26,7 @@ reads. The whole takes, and those a later take replaced, are in git at
 | `pickup` | `tools/run_probe_cod2.sh` with `probe_pickup.gsc` | `crates/server/src/game/cod2_pickup_ab.rs` |
 | `scriptmodel` | `tools/run_probe_cod2_gsc.sh` with `probe_scriptmodel.gsc` (no client) | `crates/server/src/game/cod2_scriptmodel_ab.rs` |
 | `skel` | `cod2_lnxded` under gdb (`tools/re/cod2_skel_gdb.py`), the pose build per player | `tests/skel_ab.rs` |
+| `stance` | `tools/run_probe_cod2.sh poses` with `probe_stance.gsc` and `SECOND=still30`; the poser's cmds and playerstates, his `solid` off the other client's snapshots as `# solid` lines | `crates/server/src/game/cod2_stance_ab.rs` |
 | `trace` | `cod2_lnxded` under gdb (`tools/re/cod2_trace_gdb.py`), the `DObjTraceline` calls of the capture beside each | `tests/dobj_trace_ab.rs`, `crates/server/src/game/cod2_antilag_ab.rs`, `cod2_hitpose_ab.rs` |
 | `traces` | `cod2_lnxded` running the gametype `examples/trace_probe.rs` writes: `bulletTrace`, `physicsTrace` and `placeSpawnPoint` per stock map | `tests/trace_ab.rs` |
 | `turret` | `tools/run_probe_cod2.sh` with `probe_turret.gsc` | `crates/server/src/game/cod2_turret_ab.rs` |

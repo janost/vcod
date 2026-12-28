@@ -1042,7 +1042,7 @@ impl Cod2Level {
         let eye = [origin[0], origin[1], origin[2] + ps.view_height_current];
         let aim = [ps.view_angles[0], ps.view_angles[1]];
         let cone = prone_cone(ps);
-        let (height, linked) = (ps.maxs.z, ps.origin.trunc().to_array());
+        let (height, linked) = (ps.stance_box().1.z, ps.origin.trunc().to_array());
         let c = &mut self.rt.host.clients[slot];
         c.height = height;
         c.pm_type = pm;

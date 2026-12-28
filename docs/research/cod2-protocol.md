@@ -3688,8 +3688,9 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
 - `SV_LinkEntity` (0x809c63a) packs a solid or body box
   (`contents & 0x2000001`) as `maxs.x`, `1 - mins.z` and `32 + maxs.z`, each
   clamped to 1..255, with 0xffffff for a brush model. VERIFIED. 1.1's middle
-  byte is `-mins.z`. A standing player reads 0x66010f live. vcod packs a live
-  body's from its playerstate box.
+  byte is `-mins.z`. A standing player reads 0x66010f live, a crouched one
+  0x52010f, a prone one 0x3e010f (cod2-combat.md 7.1). vcod packs a live
+  body's from its stance's box.
 - `InitTrigger` (0x811c504) ORs `eFlags` 1; its callers are `SP_trigger_hurt`
   and three spawn functions at 0x811c69a, 0x811cb36 and 0x811ce16;
   `trigger_radius` never calls it. VERIFIED. Live: mp_toujane's `trigger_hurt`

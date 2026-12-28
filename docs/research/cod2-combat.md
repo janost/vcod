@@ -1106,8 +1106,9 @@ has only one with a goal weight). Test `a_corpse_falls_and_rests`
   box's height, along its yaw at `g_dropForwardSpeed` (10) and up at
   `g_dropUpSpeedBase + crandom() * g_dropUpSpeedRand` (10, 5),
   `TR_GRAVITY`, a think at +1000. It is kept in the drop ring (6.3.1).
-- On `cod2_lnxded` the launch is at 0x81063d4. INFERRED (carried over
-  from vcod's port, `game::cod2_items::launch_off`, not re-read).
+- On `cod2_lnxded` the launch is 0x81063d4: from `r.currentOrigin` raised
+  `0.5 * (r.maxs[2] - r.mins[2])` (0x815a3d8), 25 for a crouched man and 15
+  for a prone one (7.1), at the speeds above. VERIFIED (the decompile).
 - `crandom` is `2 * rand() / 2^31 - 1` (Mac 0x2cf1a). VERIFIED.
 - `Touch_Item` (Mac 0x1b1bea) is 1.1's (`cod11-items.md` 7) on CoD2's item
   rows (a weapon's row is its index). VERIFIED:
@@ -1466,14 +1467,41 @@ VERIFIED (the calls), who links a client:
 | the gunner's placement | 0x810aa50 | links |
 | `G_AntiLagRewindClientPos`, `G_AntiLag_RestoreClientPos` | 0x811fc76, 0x811fdec | unlink and link each rewound client, in slot order |
 
+**The box.** `ClientThink_real` copies `pm.mins` and `pm.maxs` into `r.mins`
+and `r.maxs` ahead of its link, so a man is linked 70 tall standing, 50
+crouched and 30 prone (`PM_CheckDuck`, 0x80e4644, cod2-movement.md 10), and a
+dead man 30 until his next cmd, then `ps.maxs` again, 70. VERIFIED (the
+decompile). `ps.maxs` never changes, dying included. VERIFIED (the captures
+of a dying client). Everything that reads `r.maxs` or
+`r.absmax` meets that box: the area tree, `G_TouchTriggers` (0x80f4c1a),
+`isTouching` (0x8111be8), `StuckInClient` (0x80f6e9e), the tenth's centre in
+`G_RadiusDamage`, a drop's launch height (6.3) and the wire's `solid`.
+VERIFIED (the decompile).
+
+Live, retail 1.3 on mp_toujane (`stance/toujane-poses.txt`, its probe beside
+it): one player stands, crouches, lies down and gets up, the other watches.
+VERIFIED, the capture:
+
+| Stance | `positionWouldTelefrag` is 1 up to | `isTouching` a trigger 40 up, 60 up | the lower one's `trigger` | `solid` |
+|---|---|---|---|---|
+| standing | 65 over him, not at 75 | yes, yes | yes | 0x66010f |
+| crouched | 45, not at 55 | yes, no | yes | 0x52010f |
+| prone | 25, not at 35 | no, no | no | 0x3e010f |
+
+Each changes in the frame of the cmd that changes the stance.
+
 INFERRED, off the prepending lists: a shot that rewinds puts every client it
 moved at the head of his node's list, twice, so the highest slot of a node is
 met first by the next blast.
 
 vcod: `Cod2Level::link_body`, and `GameHost::link_client`, `die` and
 `set_player_origin`, which the games share, a push's own links and
-`Cod2Level::run_client_link` (cod2-movement.md 23). Tests `a_spot_a_player_moved_to_would_telefrag`
-and `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`).
+`Cod2Level::run_client_link` (cod2-movement.md 23). The box is
+`PlayerState::stance_box`, in `HostClient::height` for the shared readers and in
+`BlastBody` for the blasts and drops. A dead man's stays 30 with his
+`ps.maxs`, vcod's own (open). Tests `a_spot_a_player_moved_to_would_telefrag`
+and `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`), gate
+`game::cod2_stance_ab`.
 
 ## 8. What vcod does and does not
 
