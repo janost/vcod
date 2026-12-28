@@ -3,8 +3,10 @@
 //! `print` packets it answers with (docs/research/cod11-console.md 7).
 
 use std::collections::HashSet;
-use std::net::{IpAddr, SocketAddrV4, UdpSocket};
+use std::hash::{BuildHasher, RandomState};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 
+use vcod_common::game::Game;
 use vcod_common::net::connectionless;
 use vcod_common::text::{latin1, latin1_bytes};
 
@@ -17,11 +19,16 @@ pub const NOT_CONNECTED: &str =
     "You must either be connected,\nor set the 'rconAddress' cvar\nto issue rcon commands";
 pub const TOO_LONG: &str = "rcon command too long";
 
-/// The datagram for `rcon <args>`, the password as it stands (an empty one too)
-/// and a terminating NUL. `None` when it fills retail's buffer.
-pub fn packet(password: &str, args: &[String]) -> Option<Vec<u8>> {
+/// The datagram for `rcon <args>` with [`password`], an empty one as it stands, and a
+/// terminating NUL. `None` when it fills retail's buffer.
+pub fn packet(
+    typed: &str,
+    own: Option<&OwnRcon>,
+    to: Option<SocketAddr>,
+    args: &[String],
+) -> Option<Vec<u8>> {
     let mut p = connectionless::build_oob("rcon ");
-    p.extend(latin1_bytes(password));
+    p.extend(latin1_bytes(password(typed, own, to)));
     push_args(&mut p, args);
     if p.len() >= MESSAGE_MAX {
         return None;
@@ -43,6 +50,41 @@ fn push_args(p: &mut Vec<u8>, args: &[String]) {
         if quote {
             p.push(b'"');
         }
+    }
+}
+
+/// The password of the server this client started. No cvar holds it: a cvar can be printed,
+/// saved, sent or read by a server's menu.
+pub struct OwnRcon {
+    server: SocketAddr,
+    password: String,
+}
+
+impl OwnRcon {
+    /// For the server on this machine's `port`, drawn from the OS's random keys.
+    pub fn new(port: u16) -> OwnRcon {
+        OwnRcon {
+            server: (Ipv4Addr::LOCALHOST, port).into(),
+            password: format!("{:016x}", RandomState::new().hash_one(port)),
+        }
+    }
+
+    /// The server's console line that sets it.
+    pub fn set_line(&self, game: Game) -> String {
+        let cvar = match game {
+            Game::Cod1 => "rconPassword",
+            Game::Cod2 | Game::Cod4 => "rcon_password",
+        };
+        format!("set {cvar} {}\n", self.password)
+    }
+}
+
+/// The password for a packet `to` a server: what the player `typed`, else `own`'s when the
+/// packet goes to that server.
+fn password<'a>(typed: &'a str, own: Option<&'a OwnRcon>, to: Option<SocketAddr>) -> &'a str {
+    match own {
+        Some(own) if typed.is_empty() && to == Some(own.server) => &own.password,
+        _ => typed,
     }
 }
 
@@ -105,7 +147,7 @@ pub struct Cod4Rcon {
 }
 
 /// What a CoD4 `rcon` line does.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cod4RconOut {
     /// Console lines, nothing sent.
     Lines(Vec<String>),
@@ -126,9 +168,13 @@ const COD4_PASSWORD_MAX: usize = 0x18;
 const COD4_MESSAGE_MAX: usize = 0x400;
 
 impl Cod4Rcon {
-    /// `args` are the tokens after `rcon`; `joined` whether a server
-    /// connection is up.
-    pub fn command(&mut self, args: &[String], joined: bool) -> Cod4RconOut {
+    /// `args` are the tokens after `rcon`; `joined` is the server a connection is up to.
+    pub fn command(
+        &mut self,
+        args: &[String],
+        joined: Option<SocketAddr>,
+        own: Option<&OwnRcon>,
+    ) -> Cod4RconOut {
         use Cod4RconOut::*;
         let Some(first) = args.first() else {
             return lines(&["USAGE: rcon <command> <options...>"]);
@@ -161,11 +207,15 @@ impl Cod4Rcon {
                 }
                 _ => lines(&["USAGE: rcon host <address>"]),
             },
-            _ if self.password.is_empty() => {
-                lines(&["You need to log in with 'rcon login <password>' before using rcon."])
-            }
             _ => {
-                let mut p = latin1_bytes(&format!("rcon {}", self.password));
+                let to = joined.or(self.host.map(SocketAddr::V4));
+                let password = password(&self.password, own, to);
+                if password.is_empty() {
+                    return lines(&[
+                        "You need to log in with 'rcon login <password>' before using rcon.",
+                    ]);
+                }
+                let mut p = latin1_bytes(&format!("rcon {password}"));
                 push_args(&mut p, args);
                 if p.len() >= COD4_MESSAGE_MAX {
                     return Lines(vec![format!(
@@ -175,9 +225,9 @@ impl Cod4Rcon {
                 }
                 p.push(0);
                 match (joined, self.host) {
-                    (true, _) => Server(p),
-                    (false, Some(to)) => Host(to, p),
-                    (false, None) => lines(&[
+                    (Some(_), _) => Server(p),
+                    (None, Some(to)) => Host(to, p),
+                    (None, None) => lines(&[
                         "Can't determine rcon target.  You can fix this by either:",
                         "1) Joining the server as a player.",
                         "2) Setting the host server with 'rcon host <address>'.",
@@ -207,21 +257,24 @@ mod tests {
         let args = rcon_args(&mut shell, "rcon  set sv_hostname \"a b\" \"\"");
         let pw = shell.cvar("rconPassword").unwrap().to_string();
         assert_eq!(
-            packet(&pw, &args).unwrap(),
+            packet(&pw, None, None, &args).unwrap(),
             b"\xff\xff\xff\xffrcon secret set sv_hostname \"a b\" \"\"\0"
         );
         assert_eq!(
-            packet("p\u{f6}", &["\u{e9}".into()]).unwrap(),
+            packet("p\u{f6}", None, None, &["\u{e9}".into()]).unwrap(),
             b"\xff\xff\xff\xffrcon p\xf6 \xe9\0"
         );
         // Retail sends an empty password as it stands.
         assert_eq!(
-            packet("", &["status".into()]).unwrap(),
+            packet("", None, None, &["status".into()]).unwrap(),
             b"\xff\xff\xff\xffrcon  status\0"
         );
         // 4 + 5 + 1015 bytes fills the 1 KB buffer; one fewer fits.
-        assert!(packet("", &["x".repeat(1014)]).is_none());
-        assert_eq!(packet("", &["x".repeat(1013)]).unwrap().len(), 0x400);
+        assert!(packet("", None, None, &["x".repeat(1014)]).is_none());
+        assert_eq!(
+            packet("", None, None, &["x".repeat(1013)]).unwrap().len(),
+            0x400
+        );
     }
 
     /// cod4-handshake.md 14.2.
@@ -229,56 +282,92 @@ mod tests {
     fn cod4_rcon_logs_in_and_picks_its_target() {
         let a = |l: &str| -> Vec<String> { l.split(' ').map(str::to_string).collect() };
         let lines = |l: &[&str]| Cod4RconOut::Lines(l.iter().map(|s| s.to_string()).collect());
+        let server = Some(SocketAddr::from(([10, 0, 0, 2], 28961)));
         let mut r = Cod4Rcon::default();
         assert_eq!(
-            r.command(&[], true),
+            r.command(&[], server, None),
             lines(&["USAGE: rcon <command> <options...>"])
         );
-        assert_eq!(r.command(&a("logout"), true), lines(&["Not logged in"]));
         assert_eq!(
-            r.command(&a("status"), true),
+            r.command(&a("logout"), server, None),
+            lines(&["Not logged in"])
+        );
+        assert_eq!(
+            r.command(&a("status"), server, None),
             lines(&["You need to log in with 'rcon login <password>' before using rcon."])
         );
         assert_eq!(
-            r.command(&a("login"), true),
+            r.command(&a("login"), server, None),
             lines(&["USAGE: rcon login <password>"])
         );
         // 24 bytes is refused, 23 taken.
         assert_eq!(
-            r.command(&a(&format!("login {}", "x".repeat(24))), true),
+            r.command(&a(&format!("login {}", "x".repeat(24))), server, None),
             lines(&["rcon password must be 24 characters or less"])
         );
-        assert_eq!(r.command(&a("LOGIN pw"), true), lines(&[]));
+        assert_eq!(r.command(&a("LOGIN pw"), server, None), lines(&[]));
         assert_eq!(
-            r.command(&["say".into(), "a b".into()], true),
+            r.command(&["say".into(), "a b".into()], server, None),
             Cod4RconOut::Server(b"rcon pw say \"a b\"\0".to_vec())
         );
         assert_eq!(
-            r.command(&a("status"), false),
+            r.command(&a("status"), None, None),
             lines(&[
                 "Can't determine rcon target.  You can fix this by either:",
                 "1) Joining the server as a player.",
                 "2) Setting the host server with 'rcon host <address>'.",
             ])
         );
-        assert_eq!(r.command(&a("host 10.0.0.1"), false), lines(&[]));
+        assert_eq!(r.command(&a("host 10.0.0.1"), None, None), lines(&[]));
         assert_eq!(
-            r.command(&a("status"), false),
+            r.command(&a("status"), None, None),
             Cod4RconOut::Host(
                 "10.0.0.1:28960".parse().unwrap(),
                 b"rcon pw status\0".to_vec()
             )
         );
-        assert_eq!(r.command(&a("logout"), false), lines(&[]));
+        assert_eq!(r.command(&a("logout"), None, None), lines(&[]));
         assert_eq!(
-            r.command(&["x".repeat(1020)], true),
+            r.command(&["x".repeat(1020)], server, None),
             lines(&["You need to log in with 'rcon login <password>' before using rcon."])
         );
-        r.command(&a("login pw"), true);
+        r.command(&a("login pw"), server, None);
         assert_eq!(
-            r.command(&["x".repeat(1016)], true),
+            r.command(&["x".repeat(1016)], server, None),
             lines(&["rcon commands are limited to 1023 characters"])
         );
+
+        let own = OwnRcon::new(28961);
+        assert_ne!(own.password, OwnRcon::new(28961).password);
+        let status = format!("rcon {} status\0", own.password).into_bytes();
+        let refused =
+            lines(&["You need to log in with 'rcon login <password>' before using rcon."]);
+        for (to, is_own) in [
+            ("127.0.0.1:28961", true),
+            ("127.0.0.1:28960", false),
+            ("127.0.0.2:28961", false),
+            ("10.0.0.2:28961", false),
+        ] {
+            let addr: SocketAddrV4 = to.parse().unwrap();
+            let joined = Some(addr.into());
+            let mut r = Cod4Rcon::default();
+            let (server, host) = match is_own {
+                true => (
+                    Cod4RconOut::Server(status.clone()),
+                    Cod4RconOut::Host(addr, status.clone()),
+                ),
+                false => (refused.clone(), refused.clone()),
+            };
+            assert_eq!(r.command(&a("status"), joined, Some(&own)), server, "{to}");
+            r.command(&a(&format!("host {to}")), None, None);
+            assert_eq!(r.command(&a("status"), None, Some(&own)), host, "host {to}");
+            r.command(&a("login pw"), None, None);
+            assert_eq!(
+                r.command(&a("status"), joined, Some(&own)),
+                Cod4RconOut::Server(b"rcon pw status\0".to_vec()),
+                "logged in, {to}"
+            );
+        }
     }
 
     /// A closed port would answer the first send with an error on Windows, so `sink` is open.
@@ -333,7 +422,7 @@ mod tests {
         let mut ask = |pw: &str, line: &str, at| {
             let mut shell = Shell::new();
             let args = rcon_args(&mut shell, line);
-            sv.handle_packet(from, &packet(pw, &args).unwrap(), at);
+            sv.handle_packet(from, &packet(pw, None, None, &args).unwrap(), at);
             let out = sv.take_outgoing();
             assert_eq!(out.len(), 1);
             assert_eq!(out[0].0, from);

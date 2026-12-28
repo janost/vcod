@@ -4,11 +4,13 @@
 //! child and joins it once it answers.
 
 use std::fs::File;
+use std::io::Write;
 use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use vcod_common::fguard;
+use vcod_common::game::Game;
 use vcod_common::game_dir::Home;
 
 use anyhow::{Context, Result};
@@ -18,6 +20,7 @@ use vcod_common::ui_menu::{FEEDER_ALLMAPS, UiItem, UiMenu, script_commands};
 
 use super::paint::{Painter, truncate_visible};
 use super::{Ui, UiEffect, listbox};
+use crate::console::rcon::OwnRcon;
 use crate::console::shell::bare;
 use crate::hud::HudQuad;
 use winit::keyboard::KeyCode;
@@ -600,6 +603,7 @@ pub struct ServerProcess {
     /// The server's stdin (`vcod-server --quit-on-eof`).
     stdin: Option<std::process::ChildStdin>,
     pub port: u16,
+    pub rcon: OwnRcon,
     pub log: PathBuf,
     pub map: String,
     /// Dedicated No: the client joins it, and leaving the game stops it.
@@ -609,8 +613,10 @@ pub struct ServerProcess {
 
 impl ServerProcess {
     /// Starts `exe` with `args` on `map`, its output going to a new `log`.
-    /// `join`: Dedicated No.
+    /// `join`: Dedicated No. Its rcon password goes over the pipe, as other users of this
+    /// machine can read a command line.
     pub fn spawn(
+        game: Game,
         exe: &Path,
         args: &[String],
         map: &str,
@@ -639,11 +645,17 @@ impl ServerProcess {
             .stderr(err)
             .spawn()
             .with_context(|| format!("starting {}", exe.display()))?;
-        let stdin = child.stdin.take();
+        let mut stdin = child.stdin.take();
+        let rcon = OwnRcon::new(port);
+        if let Some(pipe) = &mut stdin {
+            // A child that is gone already is told by `poll`.
+            let _ = pipe.write_all(rcon.set_line(game).as_bytes());
+        }
         Ok(ServerProcess {
             child,
             stdin,
             port,
+            rcon,
             log,
             map: map.to_string(),
             joined: join,
@@ -714,7 +726,6 @@ impl Drop for ServerProcess {
     /// flatline; a server still up after [`QUIT_WAIT`] is killed.
     fn drop(&mut self) {
         if let Some(mut pipe) = self.stdin.take() {
-            use std::io::Write;
             let _ = pipe.write_all(b"quit\n");
         }
         let until = Instant::now() + QUIT_WAIT;
@@ -757,11 +768,13 @@ mod tests {
         if !told("--quit-on-eof") {
             return;
         }
-        let mut line = String::new();
+        let mut lines = String::new();
         if !told("deaf") {
-            std::io::stdin().read_line(&mut line).unwrap();
+            std::io::stdin().read_line(&mut lines).unwrap();
+            assert!(lines.starts_with("set rcon_password "));
+            std::io::stdin().read_line(&mut lines).unwrap();
         }
-        if line != "quit\n" {
+        if !lines.ends_with("\nquit\n") {
             std::thread::sleep(Duration::from_secs(30));
         }
     }
@@ -794,7 +807,8 @@ mod tests {
         let stop = |word: &str| {
             let log = dir.path().join(word);
             let args = [name, "--exact", "--nocapture", "--", word].map(String::from);
-            let server = ServerProcess::spawn(&exe, &args, "m", 0, log.clone(), false).unwrap();
+            let server =
+                ServerProcess::spawn(Game::Cod4, &exe, &args, "m", 0, log.clone(), false).unwrap();
             let start = Instant::now();
             while !std::fs::read_to_string(&log).is_ok_and(|l| l.contains("running 1 test")) {
                 assert!(

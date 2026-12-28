@@ -602,7 +602,8 @@ impl App {
             args.extend(["--game".into(), "cod4".into()]);
             let log = self.config.path().with_file_name("vcod-server.log");
             log::info!("starting {} {}", exe.display(), args.join(" "));
-            create::ServerProcess::spawn(&exe, &args, &req.map, port, log, dedicated == 0)
+            let game = vcod_common::game::Game::Cod4;
+            create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, dedicated == 0)
         })();
         match launched {
             Ok(server) => {

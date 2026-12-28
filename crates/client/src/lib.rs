@@ -87,7 +87,7 @@ mod shadows;
 mod sky;
 mod soft_particles;
 mod ssao;
-mod start_uo;
+mod start_game;
 mod sun_flare;
 mod sun_shafts;
 mod tell;
@@ -1341,7 +1341,7 @@ fn run() -> Result<()> {
             }
             (false, None) => session::Session::Cod1,
         },
-        kept_args: start_uo::kept_args(&matches),
+        kept_args: start_game::kept_args(&matches),
         ..App::new(&args, fs, shell, config, audio)
     };
     // The handshake and its downloads run beside the window, under the connect screen.
@@ -1724,20 +1724,18 @@ fn demo_dirs(
     mod_dir: &str,
     shell: &console::shell::Shell,
 ) -> Vec<std::path::PathBuf> {
-    let base = config_path.parent().unwrap_or(home.root());
-    let base = match base.strip_prefix(home.root()) {
-        Ok(rel) => home.dirs(rel),
-        Err(_) => vec![base.to_path_buf()],
-    };
+    use std::path::Path;
+    let config_dir = (config_path.parent()).and_then(|d| d.strip_prefix(home.root()).ok());
     let fs_game_cvar = net::download::mod_dir(shell.cvar("fs_game").unwrap_or(""), mod_dir);
-    let mut dirs: Vec<_> = fs_game
-        .iter()
-        .chain(&fs_game_cvar)
-        .flat_map(|g| home.dirs(g))
-        .chain(base)
-        .map(|d| d.join("demos"))
-        .collect();
-    dirs.dedup();
+    let games = fs_game.iter().chain(&fs_game_cvar).map(Path::new);
+    let mut dirs = Vec::new();
+    for dir in games.chain([Path::new(mod_dir)]).chain(config_dir) {
+        for demos in home.dirs(dir).iter().map(|d| d.join("demos")) {
+            if !dirs.contains(&demos) {
+                dirs.push(demos);
+            }
+        }
+    }
     dirs
 }
 
@@ -2303,7 +2301,7 @@ struct App {
     /// `fs_checksumFeed`: the gamestate feed of the last `FS_Restart`.
     fs_feed: i32,
     connect_addr: Option<String>,
-    /// The command line's flags for [`App::start_uo`].
+    /// The command line's flags for [`App::start_game`].
     kept_args: Vec<std::ffi::OsString>,
     /// `--team` / `--weapon`, the stock menu answers for every connect.
     team: Option<String>,
@@ -2906,7 +2904,7 @@ impl App {
                     }
                 }
                 UiEffect::RunMod(game) => self.run_mod(game),
-                UiEffect::StartUo(server) => self.start_uo(event_loop, server),
+                UiEffect::StartGame(game, server) => self.start_game(event_loop, game, server),
                 UiEffect::StartServer(req) => self.start_server(&req),
                 UiEffect::LoadProfile(name) => self.load_profile(&name),
                 UiEffect::Tell(text) => self.tell_player(text),
@@ -2946,7 +2944,8 @@ impl App {
             let args = create::server_args(req, port, dirs, &value);
             let log = self.config.path().with_file_name("vcod-server.log");
             log::info!("starting {} {}", exe.display(), args.join(" "));
-            create::ServerProcess::spawn(&exe, &args, &req.map, port, log, req.dedicated == 0)
+            let (game, join) = (self.fs.game(), req.dedicated == 0);
+            create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, join)
         })();
         match launched {
             Ok(server) => {
@@ -2990,7 +2989,13 @@ impl App {
         let (port, log) = (server.port, server.log.display().to_string());
         match server.poll(Instant::now()) {
             JoinStep::Wait => {}
-            JoinStep::Up if server.joined => self.connect(format!("127.0.0.1:{port}")),
+            JoinStep::Up if server.joined => {
+                self.connect(format!("127.0.0.1:{port}"));
+                console::log::print(
+                    "Your server runs, and rcon works on it with no password typed. \
+                     rcon addbot 4 adds up to 4 bots to those already there.",
+                );
+            }
             JoinStep::Up => self.tell_player(format!(
                 "Server running on port {port}. It stops when you quit vcod. Log: {log}"
             )),
@@ -3702,8 +3707,8 @@ impl App {
         }
     }
 
-    /// The `demos/` of the server's or the player's mod directory, then of the base one the config
-    /// sits in.
+    /// The `demos/` of the server's or the player's mod directory, then of the base one, the first
+    /// the one to write to. Last the CoD2 profile's, where an older vcod recorded.
     fn demo_dirs(&self) -> Vec<std::path::PathBuf> {
         demo_dirs(
             self.config.path(),
@@ -3824,33 +3829,44 @@ impl App {
     /// (port 28960 when it names none). CoD2 and CoD4 log in instead (`Session::login_rcon`).
     fn rcon(&mut self, args: &[String]) {
         use console::rcon;
-        if let Some(lines) = self
-            .session
-            .login_rcon(&mut self.cod4_rcon, &mut self.rcon, args)
+        let own = self.server_process.as_ref().map(|s| &s.rcon);
+        if let Some(lines) =
+            (self.session).login_rcon(&mut self.cod4_rcon, &mut self.rcon, own, args)
         {
             lines.iter().for_each(|l| console::log::print(l));
             return;
         }
-        let password = self.shell.cvar("rconPassword").unwrap_or("");
-        let Some(packet) = rcon::packet(password, args) else {
+        let joined = match &mut self.mode {
+            Mode::Online { net, .. } => Some(net).filter(|n| {
+                matches!(
+                    n.state(),
+                    net::NetState::LoadingGamestate | net::NetState::Active
+                )
+            }),
+            _ => None,
+        };
+        let address = self.shell.cvar("rconAddress").unwrap_or("");
+        let host = (joined.is_none() && !address.is_empty())
+            .then(|| net::master::parse_address(address))
+            .flatten();
+        let to = match &joined {
+            Some(net) => net.transport().peer(),
+            None => host.map(std::net::SocketAddr::V4),
+        };
+        let typed = self.shell.cvar("rconPassword").unwrap_or("");
+        let Some(packet) = rcon::packet(typed, own, to, args) else {
             console::log::print(rcon::TOO_LONG);
             return;
         };
-        if let Mode::Online { net, .. } = &mut self.mode
-            && matches!(
-                net.state(),
-                net::NetState::LoadingGamestate | net::NetState::Active
-            )
-        {
+        if let Some(net) = joined {
             net.send_oob(&packet);
             return;
         }
-        let address = self.shell.cvar("rconAddress").unwrap_or("");
         if address.is_empty() {
             console::log::print(rcon::NOT_CONNECTED);
             return;
         }
-        match net::master::parse_address(address) {
+        match host {
             Some(to) => self.rcon.send(to, &packet),
             None => {
                 let why = format!(
@@ -5511,6 +5527,88 @@ mod tests {
         assert_eq!(app.connect_addr, Some(name));
     }
 
+    /// With an active CoD2 profile the config is in the profile's folder.
+    #[test]
+    fn demos_are_the_mod_folders_with_a_profile_too() {
+        let (install, own) = (std::path::Path::new("/i"), std::path::Path::new("/h"));
+        let mut app = bare_app(vcod_common::game::Game::Cod2);
+        app.home = Home::new(install, Some(own));
+        let main = ["/h/main/demos", "/i/main/demos"];
+        let profile = ["/h/main/players/p/demos", "/i/main/players/p/demos"];
+        let fs_game = ["/h/mods/x/demos", "/i/mods/x/demos"];
+        for (config, game, want) in [
+            ("/h/main", "", main.to_vec()),
+            ("/h/main/players/p", "", [main, profile].concat()),
+            (
+                "/h/main/players/p",
+                "mods/x",
+                [fs_game, main, profile].concat(),
+            ),
+        ] {
+            app.config =
+                config_file::ConfigFile::new(std::path::Path::new(config).join(CONFIG_FILE));
+            app.shell.force("fs_game", game);
+            let want: Vec<std::path::PathBuf> = want.iter().map(Into::into).collect();
+            assert_eq!(app.demo_dirs(), want, "{config}, fs_game {game:?}");
+        }
+    }
+
+    /// A joined server and `rconAddress` each: the password goes out only to the server started
+    /// here.
+    #[test]
+    fn rcon_uses_the_own_servers_password_for_it_alone() {
+        use frontend::create::ServerProcess;
+        use std::net::UdpSocket;
+        let dir = tempfile::tempdir().unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let (mut app, joined) = app_in_game();
+        let host = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let timeout = Some(std::time::Duration::from_secs(10));
+        joined.set_read_timeout(timeout).unwrap();
+        host.set_read_timeout(timeout).unwrap();
+        let port = |s: &UdpSocket| s.local_addr().unwrap().port();
+        app.shell
+            .execute(&format!("set rconAddress 127.0.0.1:{}", port(&host)));
+        for (own, playing, typed) in [
+            (&joined, true, ""),
+            (&joined, true, "typed"),
+            (&host, true, ""),
+            (&joined, false, ""),
+            (&host, false, ""),
+        ] {
+            let args = ["--no-such-option".to_string()];
+            let log = dir.path().join("vcod-server.log");
+            let (game, own_port) = (app.fs.game(), port(own));
+            let server =
+                ServerProcess::spawn(game, &exe, &args, "mp_x", own_port, log, false).unwrap();
+            let set = server.rcon.set_line(game);
+            app.server_process = Some(server);
+            app.shell.execute(&format!("set rconPassword \"{typed}\""));
+            if !playing {
+                app.mode = Mode::Idle;
+            }
+            app.rcon(&["status".into()]);
+            let to = if playing { &joined } else { &host };
+            let mut buf = [0; 2048];
+            let sent = loop {
+                let n = to.recv(&mut buf).unwrap();
+                if buf[4..n].starts_with(b"rcon ") {
+                    break vcod_common::text::latin1(&buf[4..n]);
+                }
+            };
+            let own_password = set.trim_end().strip_prefix("set rconPassword ").unwrap();
+            let password = match typed {
+                "" if port(own) == port(to) => own_password,
+                typed => typed,
+            };
+            assert_eq!(
+                sent,
+                format!("rcon {password} status\0"),
+                "playing {playing}"
+            );
+        }
+    }
+
     /// A dedicated server that stops at once is told with what its log says.
     #[test]
     fn a_launched_server_that_stops_is_told() {
@@ -5521,7 +5619,15 @@ mod tests {
         let launch = |app: &mut App| {
             let log = dir.path().join("vcod-server.log");
             let args = ["--no-such-option".to_string()];
-            let s = frontend::create::ServerProcess::spawn(&exe, &args, "mp_x", 1, log, false);
+            let s = frontend::create::ServerProcess::spawn(
+                app.fs.game(),
+                &exe,
+                &args,
+                "mp_x",
+                1,
+                log,
+                false,
+            );
             app.server_process = Some(s.unwrap());
         };
         launch(&mut app);

@@ -6,6 +6,7 @@
 
 use std::time::Instant;
 
+use vcod_common::game::GameFlag;
 use vcod_common::net::cdkey;
 use vcod_common::net::master::is_host_name;
 use vcod_common::ui_menu::{self, FEEDER_MODS, FEEDER_SERVERS, FEEDER_SERVERSTATUS};
@@ -67,7 +68,7 @@ const PLAYER_SCRIPTS: &[&str] = &[
     "loadPlayerProfile",
     "startServer",
     "runMod",
-    "startUo",
+    "startOtherGame",
     "quake3",
     "joinServer",
     "addFavorite",
@@ -388,12 +389,15 @@ impl Ui {
                 if let Some(row) = self.mod_selected.and_then(|i| self.mods.get(i)) {
                     out.push(match row {
                         ModRow::Mod(m) => UiEffect::RunMod(Some(m.dir.clone())),
-                        ModRow::Uo => UiEffect::StartUo(None),
+                        ModRow::Uo => UiEffect::StartGame(GameFlag::Uo, None),
                     });
                 }
             }
             // vcod's own popup.
-            "startuo" => out.push(UiEffect::StartUo(self.uo_server.take())),
+            "startothergame" => {
+                let start = |(game, server)| UiEffect::StartGame(game, Some(server));
+                out.extend(self.other_game.take().map(start));
+            }
             // The base game again; no stock menu calls it.
             "quake3" => out.push(UiEffect::RunMod(None)),
             "clearerror" => self.error.clear(),

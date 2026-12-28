@@ -34,6 +34,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddrV4;
 use std::time::{Duration, Instant};
+use vcod_common::game::GameFlag;
 use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey;
 use vcod_common::ui_menu;
@@ -149,8 +150,8 @@ pub enum UiEffect {
     /// `RunMod`'s `fs_game` and `vid_restart`: switch to this mod
     /// directory, or back to the base game with `None` (`Quake3`).
     RunMod(Option<String>),
-    /// Start vcod again as United Offensive, on this server when there is one.
-    StartUo(Option<String>),
+    /// Start vcod again as this game, on this server when there is one.
+    StartGame(GameFlag, Option<String>),
     /// `StartServer`: launch a server and join it.
     StartServer(create::StartServer),
     /// CoD2's `uiScript mutePlayer`: flip the client's mute
@@ -276,8 +277,8 @@ pub struct Ui {
     mods: Vec<lists::ModRow>,
     mod_selected: Option<usize>,
     last_mod_click: Option<(Instant, usize)>,
-    /// The server [`Ui::offer_uo`] asked about.
-    uo_server: Option<String>,
+    /// The game and the server [`Ui::offer_other_game`] asked about.
+    other_game: Option<(GameFlag, String)>,
     /// The `.arena` maps on the search path.
     arenas: Vec<create::Arena>,
     /// The selected row of `FEEDER_ALLMAPS`.

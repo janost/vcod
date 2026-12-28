@@ -35,6 +35,7 @@ pub mod trajectory;
 pub mod voice;
 pub mod wire;
 
+use crate::game::{Game, GameFlag};
 use crate::net::msg::PsField;
 use crate::text;
 use configstring::ConfigstringJoin;
@@ -379,8 +380,8 @@ pub struct NetClient<T: Transport> {
     /// ([`Transport::same_game`](crate::net::wire::Transport::same_game)) ends the handshake.
     /// `None` switches to any.
     install: Option<&'static Cod1Wire>,
-    /// A United Offensive server ended the handshake of an install of another version.
-    pub uo_server: bool,
+    /// The game of a server that ended the handshake of an install of another one.
+    pub other_game: Option<GameFlag>,
 
     state: NetState,
     challenge: i32,
@@ -571,7 +572,7 @@ impl<T: Transport> NetClient<T> {
             huff: Huffman::new(),
             proto,
             proto_switched: false,
-            uo_server: false,
+            other_game: None,
             install: None,
             state: NetState::Disconnected,
             challenge: 0,
@@ -1282,15 +1283,17 @@ impl<T: Transport> NetClient<T> {
                     && let (Some(install), Some(proto)) = (self.install, other_version(rest))
                     && !proto.transport.same_game(&install.transport) =>
             {
-                self.uo_server = proto.is_uo();
-                self.drop(JoinError::Refused(if proto.is_uo() {
-                    "This is a United Offensive server: run vcod with --game uo".to_string()
+                let (game, name) = if proto.is_uo() {
+                    (GameFlag::Uo, "United Offensive".to_string())
                 } else {
-                    format!(
-                        "This is a CoD {} server: run vcod without --mod-dir uo",
-                        proto.transport.short_version
-                    )
-                }));
+                    let version = proto.transport.short_version;
+                    (GameFlag::Of(Game::Cod1), format!("CoD {version}"))
+                };
+                self.other_game = Some(game);
+                self.drop(JoinError::Refused(format!(
+                    "This is a {name} server: run vcod with --game {}",
+                    game.id()
+                )));
             }
             // A server of the other version refuses the connect naming its
             // own; speak that one and start over.
@@ -2979,15 +2982,17 @@ mod tests {
     #[test]
     fn a_server_of_another_game_ends_the_handshake() {
         let t0 = Instant::now();
-        for (install, server, why) in [
+        for (install, server, game, why) in [
             (
                 &protocol::PROTOCOL_V22,
                 "1.1",
-                "This is a CoD 1.1 server: run vcod without --mod-dir uo",
+                GameFlag::Of(Game::Cod1),
+                "This is a CoD 1.1 server: run vcod with --game cod1",
             ),
             (
                 &protocol::PROTOCOL_V1,
                 "1.51",
+                GameFlag::Uo,
                 "This is a United Offensive server: run vcod with --game uo",
             ),
         ] {
@@ -3003,7 +3008,7 @@ mod tests {
             ));
             assert_eq!(c.pump_at(t0), vec![NetEvent::Dropped(why.to_string())]);
             assert_eq!(c.state(), NetState::Disconnected);
-            assert_eq!(c.uo_server, server == "1.51", "{server}");
+            assert_eq!(c.other_game, Some(game), "{server}");
         }
     }
 

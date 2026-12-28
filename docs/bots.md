@@ -29,7 +29,7 @@ vcod-server mp_crash --game cod4 --bots 6
 From the menu: Start New Server has two rows of vcod's own. Fill With Bots
 sets `vc_bot_minplayers`, so `6 Players` is you and five bots until a friend
 takes a bot's place. Bot Skill sets `vc_bot_skill`. The client keeps both for
-the next server.
+the next server. `/rcon addbot 4` works on that server with no password typed.
 
 A server that keeps itself busy: with a floor of 10, an empty server runs
 a 5v5 of bots, and each human who joins takes a bot's place.
@@ -60,7 +60,7 @@ same binary on the same map loads it in milliseconds.
 ## rcon commands
 
 rcon is refused until the server has a password (`rconPassword`;
-`rcon_password` on CoD2 and CoD4).
+`rcon_password` on CoD2 and CoD4). Start New Server gives its server one.
 
 | Command | Does |
 |---|---|

@@ -389,8 +389,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   `renderer/cod2_profile.rs`'s profiles by name.
 - `tell.rs`: `App::tell_player`, the way a failure that follows a player's
   action gets on the screen in every front end and game.
-- `start_uo.rs`: the restart as United Offensive, from the Mods menu and
-  from a UO server's refusal.
+- `start_game.rs`: the restart as United Offensive or Call of Duty, from
+  the Mods menu and from the refusal of a server of the other game.
 - `fatal.rs`: `vcod-error.log`, the panic hook and what a failed start or a
   crash tells the player; `dialog.rs` is the desktop's message box. A thread
   whose dropped `join` costs only its result starts with `contain::job`.
