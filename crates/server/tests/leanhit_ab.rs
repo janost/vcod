@@ -66,20 +66,10 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     };
     sv.pin_spawns(vec![pin("target"), pin("shooter")]);
     common::run_alone(&mut sv, &mut now, c.join_ms);
-    let client = |who: &str| {
-        let cmds = common::Cmds::parse(c.fixture, who);
-        let hold = common::ProbeHold {
-            aim: true,
-            framed: true,
-            times: cmds.times(),
-            ran: cmds.ran(),
-            ..Default::default()
-        };
-        (hold, cmds.inputs())
-    };
     let mut l = common::Lobby::new(sv, now);
     let target = l.add("axis", "kar98k_mp");
-    (l.peers[target].hold, l.peers[target].pressed) = client("target");
+    l.peers[target].hold.aim = true;
+    l.peers[target].replay(c.fixture, "target");
     // Each cmd's place in retail's read order, keyed (0 target, 1 shooter;
     // their slots) and `serverTime`, where the capture logs it.
     let read: std::collections::HashMap<(usize, i32), usize> =
@@ -92,7 +82,8 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     l.run_until_done(4000, |l| {
         if l.peers.len() == 1 && i * common::FRAME_MS >= c.late_ms {
             let shooter = l.add("allies", "springfield_mp");
-            (l.peers[shooter].hold, l.peers[shooter].pressed) = client("shooter");
+            l.peers[shooter].hold.aim = true;
+            l.peers[shooter].replay(c.fixture, "shooter");
         }
         i += 1;
         // The shooter's packet first.

@@ -64,20 +64,10 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     };
     sv.pin_spawns(vec![pin(0), pin(1)]);
     common::run_alone(&mut sv, &mut now, c.join_ms);
-    let client = |k: usize| {
-        let cmds = common::Cmds::parse(c.fixture, WHO[k]);
-        let hold = common::ProbeHold {
-            aim: true,
-            framed: true,
-            times: cmds.times(),
-            ran: cmds.ran(),
-            ..Default::default()
-        };
-        (hold, cmds.inputs())
-    };
     let mut l = common::Lobby::new(sv, now);
     let first = l.add("allies", "m1carbine_mp");
-    (l.peers[first].hold, l.peers[first].pressed) = client(first);
+    l.peers[first].hold.aim = true;
+    l.peers[first].replay(c.fixture, WHO[first]);
     // Each cmd's place in retail's read order, keyed by slot and
     // `serverTime`.
     let read: std::collections::HashMap<(usize, i32), usize> = common::cmds_read(c.fixture, &WHO)
@@ -89,7 +79,8 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     l.run_until_done(4000, |l| {
         if l.peers.len() == 1 && i * common::FRAME_MS >= c.late_ms {
             let late = l.add("axis", "kar98k_mp");
-            (l.peers[late].hold, l.peers[late].pressed) = client(late);
+            l.peers[late].hold.aim = true;
+            l.peers[late].replay(c.fixture, WHO[late]);
         }
         i += 1;
         let sent: Vec<_> = l.peers.iter_mut().map(common::Peer::probe_cmds).collect();
