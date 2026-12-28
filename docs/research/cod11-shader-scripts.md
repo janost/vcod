@@ -145,6 +145,10 @@ CoD-only stage keywords read out of CoDMP.exe 1.1's stage parser
   INFERRED from that layout, which is RTCW's `orientationr_t`: the eye and
   the vertices are in the entity's frame, so the reflection turns with the
   model, not with the world.
+- VERIFIED, 0x4f3660..0x4f3709: the image parse compares `$lightmap`,
+  `$whiteimage`, `*white` and `$dlight` through 0x44aa90 (count 99999), which
+  upper-cases both sides, so any case matches. Stock
+  `objective_incomplete.stype` (`pak4.pk3`) says `$whiteImage`.
 - VERIFIED, 0x4f35dc..0x4f3626, the image parse: `only16bit` (0x54a5d4),
   `only32bit` (0x54a5c8) and `noopt` (0x54a5c0) are flags before the image
   name (`noopt` ORs 0x100 into the image flags), so `map noopt

@@ -672,11 +672,13 @@ fn norm_path(p: &str) -> String {
     p.trim_start_matches('/').replace('\\', "/")
 }
 
+/// The image parse compares the built-in names in any case (CoDMP.exe 0x4f3660..0x4f3709).
 fn image_ref(tok: &str) -> ImageRef {
-    match tok {
+    match tok.to_ascii_lowercase().as_str() {
         "$lightmap" => ImageRef::Lightmap,
         "$whiteimage" | "*white" => ImageRef::White,
-        p => ImageRef::Path(norm_path(p)),
+        DLIGHT_IMAGE => ImageRef::Path(DLIGHT_IMAGE.into()),
+        _ => ImageRef::Path(norm_path(tok)),
     }
 }
 
@@ -2390,7 +2392,7 @@ textures/sfx/test_water
     #[test]
     fn depthfunc_and_image_flags_parse() {
         let (name, body) = first_block(
-            "t { { map noopt $texturename } { depthfunc equal map $whiteimage blendFunc add } \
+            "t { { map noopt $texturename } { depthfunc equal map $whiteImage blendFunc add } \
              { depthFunc always map a.tga } { depthfunc lequal map a.tga } }",
         );
         let mut w = WarnSet::new();
@@ -2399,6 +2401,11 @@ textures/sfx/test_water
         assert_eq!(
             sh.stages[0].bundles[0].image,
             ImageRef::Path("$texturename".into())
+        );
+        assert_eq!(
+            sh.stages[1].bundles[0].image,
+            ImageRef::White,
+            "$whiteImage"
         );
         let funcs: Vec<_> = sh.stages.iter().map(|s| s.depth_func).collect();
         assert_eq!(
