@@ -421,6 +421,11 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   most the float step, `d` the stored difference: `step < d` adds it, `d <
   -step` takes it off, else the target (0x4070af..0x4070d5); ours is
   `Controllers::ease_toward`. VERIFIED (the instructions).
+- A corpse takes none of them: 0x446d40 picks the controller by the type
+  byte (cod4-gsc.md 9.2.3.3), and the index bytes at 0x446e04 send type 1
+  alone to 0x446280, 2 to the ragdoll's test at 0x446dbd; the byte is the
+  entity's `eType` (0x44d2cc, in the reset of an entity). VERIFIED (the
+  instructions, the bytes). Its ragdoll starts from that pose (10.7).
 - `iw3mp.exe`'s `DObjCalcSkel` composes the roots at 0x57f550, an attached
   model's roots at 0x57f660 and every other bone at 0x57fbd0, which adds
   the model's `trans` to the local's (0x57ff70..0x57ff8e) and tests the
@@ -641,17 +646,15 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   one of the eight ran to max life in the run. Posed at every sixth frame
   too (96 ms), all eight go idle, three at max life, and two of them end
   with a limb in a wall; the test holds the places at 16 ms alone.
-  VERIFIED (the test, ours). In the retail kill capture the corpse's hand is in the wall it
-  fell against when its type changes at 49550, and the tunnel test at
-  the build two frames on refuses it
-  (`the_kill_captures_corpse_fails_the_tunnel_test`); whether
-  retail's refused it too is not measured, and no capture can measure
-  it: the server sends only the corpse's trajectory types (pos 11, apos
-  9 at 49550, cod4-combat.md 5.1) and the ragdoll and its tunnel test
-  run in the client alone (`Ragdoll_BoneTrace` is iw3mp.exe's), so the
-  answer needs retail's client on screen. INFERRED (the wire carries no
-  ragdoll state). That a ragdoll looks right is
-  pending a human's look.
+  VERIFIED (the test, ours). In the retail kill capture the corpse
+  changes type at 49550 beside a wall, passes the tunnel test at the
+  build and comes to rest on the floor
+  (`the_kill_captures_corpse_turns_ragdoll`). VERIFIED (the test, ours).
+  With the live player's controls still on it (8), it lay turned with a
+  hand in the wall, and the test refused it. Whether retail's took the
+  ragdoll is not measured: the server sends the corpse's trajectory types
+  alone (pos 11, apos 9 at 49550, cod4-combat.md 5.1). That a ragdoll
+  looks right is pending a human's look.
 - Left out: `physicsJolt` on the server, the killcam's
   own ragdoll (`killcamRagdollHandle`), entity collision
   (`phys_collUseEntities` read as 0, INFERRED).

@@ -375,7 +375,7 @@ impl Cod4Players {
         }
         // `CG_ResetEntity`'s corpse arm (cod4-player-anims.md 9): a new corpse copies its client's
         // models and keeps them; a fresh one also takes over the client's live body.
-        for (n, v) in bodies.iter().filter(|(_, v)| v.corpse) {
+        for (n, v) in bodies.iter().filter(|(_, v)| v.frame.corpse) {
             let client = v.frame.client_num;
             let teleport = v.frame.eflags & TELEPORT;
             let old = self.bodies.get(n);
@@ -495,7 +495,7 @@ impl Cod4Players {
                 swing_speed,
             );
             let gun = guns.get(i).and_then(Option::as_ref);
-            if !v.corpse && gun.is_none() && !seen(v.frame.origin) {
+            if !v.frame.corpse && gun.is_none() && !seen(v.frame.origin) {
                 self.held.insert(
                     *n,
                     Held {
@@ -523,7 +523,7 @@ impl Cod4Players {
                 self.view_origin,
                 render_time,
             );
-            if v.corpse {
+            if v.frame.corpse {
                 let body = self.bodies.get_mut(n).expect("inserted above");
                 let rag = v
                     .ragdoll
@@ -648,8 +648,8 @@ fn bone_worlds(
     }
     let (pose, sampled) = drawn_locals(body, rig, set, src, &frame, render_time, turret);
     // `iw3mp.exe`'s `DObjCalcSkel` (0x57fbd0): the control bones turn in
-    // `tag_origin`'s frame (cod4-player-anims.md 8); a gunner's take none.
-    let controls = turret.is_none().then(|| *body.controls());
+    // `tag_origin`'s frame (cod4-player-anims.md 8).
+    let controls = body.drawn_controls(&frame, turret.is_some());
     let worlds = vcod_cod4::skel::worlds_of(&vcod_cod4::skel::player_mats_sampled(
         &rig.skeleton,
         &pose,
