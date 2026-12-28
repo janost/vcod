@@ -181,8 +181,8 @@ pub struct BoardView<'a> {
     /// `g_ScoresBanner_*`, `cg_objectiveText`).
     pub cvar: &'a dyn Fn(&str) -> Option<String>,
     pub loc: &'a Localized,
-    /// A command's key text, for the objective's `[{command}]` pass.
-    pub bound_key: &'a dyn Fn(&str) -> Option<String>,
+    /// The objective's `[{command}]` pass, over its localized text.
+    pub fill_keys: &'a dyn Fn(&str) -> String,
     /// The title row: the game type's name and the map.
     pub gametype: &'a str,
     pub map: &'a str,
@@ -836,7 +836,7 @@ fn objective(d: &Draw, b: &BoardView, top: f32, out: &mut Vec<HudQuad>) -> f32 {
         return top;
     }
     const SCALE: f32 = 0.24;
-    let text = super::bind_keys(&b.loc.message(&raw), b.bound_key);
+    let text = (b.fill_keys)(&b.loc.message(&raw));
     let mut y = top + 4.0;
     let line = |a: usize, z: usize, y: f32, out: &mut Vec<HudQuad>| {
         let y = y + d.style.objective_text_y;
@@ -1133,7 +1133,7 @@ mod tests {
             own_client: own,
             client: &client,
             cvar: &cvars,
-            bound_key: &|_| None,
+            fill_keys: &|s| s.to_string(),
             loc: &fx.loc,
             gametype: "TDM_TEAM_DEATHMATCH",
             map: "mp_carentan",

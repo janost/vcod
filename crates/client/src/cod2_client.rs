@@ -6,7 +6,7 @@ use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use vcod_cod2::net::flags::{EF_TURRET_STANCE, PMF_FROZEN};
 use vcod_common::game::Game;
-use vcod_common::localize::Localized;
+use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::cvar_float;
 
@@ -165,6 +165,13 @@ impl Cod2Client {
             console::log::print(&line);
             self.hud.chat.push(&line, chat_ms);
         }
+        let keys = |d: &str| cx.shell.key_text_or_unbound(d, cx.localized);
+        for (bold, line) in s.take_game_messages() {
+            let line = replace_directives(&cx.localized.message(&line), &keys);
+            let hud = &mut self.hud;
+            let window = if bold { &mut hud.bold } else { &mut hud.kills };
+            window.push(&line, chat_ms);
+        }
         for line in std::mem::take(&mut self.notices) {
             self.hud.chat.push(&line, chat_ms);
         }
@@ -317,6 +324,7 @@ impl Cod2Client {
         );
         self.hud.dvars =
             cod2_hud::HudDvars::read(|c| shell.cvar(c), |c| shell.key_text(c, cx.localized));
+        self.hud.player.read_gates(cx.fs, |c| shell.cvar(c));
         self.hud.objective = shell
             .cvar("cg_objectiveText")
             .unwrap_or_default()
@@ -329,6 +337,7 @@ impl Cod2Client {
             cx.r.screen_size(),
             f.time_ms,
             cx.time,
+            &|d| shell.key_text_or_unbound(d, cx.localized),
         );
         if f.snap.ps.followed().is_some() || s.is_demo() {
             let [pitch, yaw, _] = cod2_viewmodel::view_angles(&f);

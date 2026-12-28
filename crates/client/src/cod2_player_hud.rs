@@ -7,9 +7,10 @@ use vcod_common::fguard;
 use vcod_cod2::net::{Frame, PlayerView};
 use vcod_cod2::pmove::weapon::spread_for_weapon;
 use vcod_cod2::{cs, ps};
-use vcod_common::asset_source::{Asset, AssetSource, PakCache};
+use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::Localized;
-use vcod_common::ui_menu::{MenuFile, UiItem};
+use vcod_common::menu::CvarGate;
+use vcod_common::ui_menu::UiItem;
 
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Slot, UiFonts};
@@ -144,16 +145,21 @@ struct Item {
     background: Option<String>,
     text_scale: f32,
     text_style: i32,
+    /// `dvarTest` with `showDvar` or `hideDvar`.
+    gate: Option<CvarGate>,
+    /// What `gate` said this frame ([`PlayerHud::read_gates`]).
+    shown: bool,
 }
 
-/// The owner draw items of the visible menus `ui_mp/hud.menu` holds.
+/// The owner draw items of the visible menus `ui_mp/hud.txt` lists.
 fn load_items(fs: &dyn AssetSource) -> Vec<Item> {
-    let Ok(file) = MenuFile::find(fs, "ui_mp/hud.menu") else {
+    let files = crate::hud::hudmenu::load_files(fs);
+    if files.is_empty() {
         log::warn!("cod2 hud: no ui_mp/hud.menu");
-        return Vec::new();
-    };
-    file.menus
+    }
+    files
         .into_iter()
+        .flat_map(|file| file.menus)
         .filter(|m| m.visible)
         .flat_map(|m| {
             let align = m.align;
@@ -172,6 +178,8 @@ fn load_items(fs: &dyn AssetSource) -> Vec<Item> {
             background: i.background,
             text_scale: i.text_scale,
             text_style: i.text_style,
+            gate: i.gate,
+            shown: true,
         })
         .collect()
 }
@@ -728,6 +736,13 @@ fn rgba(rgb: [f32; 4], a: f32) -> [f32; 4] {
 }
 
 impl PlayerHud {
+    /// Which items their `dvarTest` shows, off `dvar`'s values (`Item_EnableShowViaDvar`).
+    pub fn read_gates<'a>(&mut self, fs: &dyn AssetSource, dvar: impl Fn(&str) -> Option<&'a str>) {
+        for item in self.items.of(fs).get_or_insert_with(|| load_items(fs)) {
+            item.shown = item.gate.as_ref().is_none_or(|g| g.passes(dvar(&g.cvar)));
+        }
+    }
+
     /// On a `w` x `h` window at cgame time `now`.
     pub fn build(
         &mut self,
@@ -751,7 +766,7 @@ impl PlayerHud {
         }
         let items = self.items.of(fs).take();
         let items = items.unwrap_or_else(|| load_items(fs));
-        for item in &items {
+        for item in items.iter().filter(|i| i.shown) {
             self.owner_draw(item, frame, &cx, input, out);
         }
         *self.items.of(fs) = Some(items);
@@ -2205,6 +2220,8 @@ mod tests {
             background: None,
             text_scale: 0.5,
             text_style: 0,
+            gate: None,
+            shown: true,
         }
     }
 
@@ -2528,6 +2545,28 @@ mod tests {
         let starts: Vec<i32> = hud.damage.iter().map(|d| d.start).collect();
         assert_eq!(starts, [500, 300, 800, 1050, 900, 700, 600, 400]);
         assert_eq!(hud.damage[3].ms, DAMAGE_ICON_MS);
+    }
+
+    /// `Item_Paint` (Mac 0x16fe0e), and every file `ui_mp/hud.txt` lists.
+    #[test]
+    fn a_mods_hud_items_show_by_their_dvars() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let menu =
+            |items: &str| format!("{{ menuDef {{ name m visible 1 {items} }} }}").into_bytes();
+        let item = |draw: i32, gate: &str| {
+            format!("itemDef {{ name i rect 0 0 9 9 visible 1 ownerdraw {draw} {gate} }}")
+        };
+        let list = r#"{ loadMenu { "ui_mp/hud.menu" } loadMenu { "ui_mp/b.menu" } }"#;
+        fs.overlay("ui_mp/hud.txt", list.as_bytes().to_vec());
+        let medic = item(81, r#"dvartest "ui_class" showDvar { "medic" }"#);
+        let sniper = item(82, r#"dvartest "ui_class" showDvar { "sniper" }"#);
+        fs.overlay("ui_mp/hud.menu", menu(&format!("{medic} {sniper}")));
+        fs.overlay("ui_mp/b.menu", menu(&item(83, "")));
+        let mut hud = PlayerHud::default();
+        hud.read_gates(&fs, |c| (c == "ui_class").then_some("sniper"));
+        let items = hud.items.of(&fs).take().unwrap();
+        let shown = items.iter().filter(|i| i.shown).map(|i| i.ownerdraw);
+        assert_eq!(shown.collect::<Vec<_>>(), [82, 83]);
     }
 
     #[test]

@@ -145,6 +145,10 @@ CoD-only stage keywords read out of CoDMP.exe 1.1's stage parser
   INFERRED from that layout, which is RTCW's `orientationr_t`: the eye and
   the vertices are in the entity's frame, so the reflection turns with the
   model, not with the world.
+- VERIFIED, 0x4f3660..0x4f3709: the image parse compares `$lightmap`,
+  `$whiteimage`, `*white` and `$dlight` through 0x44aa90 (count 99999), which
+  upper-cases both sides, so any case matches. Stock
+  `objective_incomplete.stype` (`pak4.pk3`) says `$whiteImage`.
 - VERIFIED, 0x4f35dc..0x4f3626, the image parse: `only16bit` (0x54a5d4),
   `only32bit` (0x54a5c8) and `noopt` (0x54a5c0) are flags before the image
   name (`noopt` ORs 0x100 into the image flags), so `map noopt
@@ -1681,10 +1685,16 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   model's material is one, so INFERRED: a model's `nextbundle map
   $lightmap` modulates by white and changes nothing.
 - vcod: the entity and viewmodel passes (`dynamic_model.wgsl`,
-  `viewmodel.wgsl`) draw bundle 0 alone. A second bundle naming
-  `$lightmap` changes nothing, as above; any other warns "entity stage
-  nextbundle image not drawn" and is dropped, where retail would apply
-  its texture environment. No stock model reaches that.
+  `viewmodel.wgsl`) sample one image a stage. A second bundle naming
+  `$lightmap` changes nothing, as above. Any other on an unblended stage
+  draws as a stage of its own, blended as its texture environment combines
+  the two (`entity_material::second_textures_apart`): `GL_MODULATE` as
+  `filter`, `GL_ADD` as `add`, `GL_DECAL` as `blend`. That fogs twice, where
+  retail fogs the pair once. On a blended stage it warns "entity stage
+  nextbundle image not drawn" and is dropped. No stock model reaches either;
+  mods do: their view model types put `$texturename blendFunc filter` over a
+  `tcgen environment` chrome stage, which CollapseMultitexture (section 3)
+  folds.
 
 - VERIFIED (the instructions), CoDMP.exe 0x4b4890 (it prints
   "RE_Shutdown( %i )", 0x557828), stored as refexport slot 0 (0x4b4a6a)
@@ -2241,6 +2251,22 @@ display-value threshold near the sun at half resolution, a 64-tap radial
 blur toward the sun's screen position, and an additive composite into the
 resolved scene. The HUD draws after, single-sampled. The strength fades
 out between the sun's NDC reaching the screen edge and 1.6.
+
+### 8.8 2D quads
+
+- INFERRED (the stretch-pic path, `cod11-gamma.md` 5, writes the 2D colour
+  into the vertex colours and ends in the same stage loop): a hud element's,
+  menu's or cgame's 2D image draws every stage of its script, each with its
+  own gens, `tcMod` and `blendFunc`. `R_FindShader` cuts the name at its first
+  `.` (`cod11-front-end.md` 14.4.1), so `gfx/x.dds` finds the script `gfx/x`.
+- vcod: a script that is one image, straight alpha and `rgbGen vertex`, as
+  the stock HUD's are, draws as that image. Any other draws stage by stage
+  (`HudUpload::stage_script`). A 2D stage's `alphaFunc`, `tcGen environment`
+  and second bundle are not drawn.
+- Seen in a mod (a zombie mod for 1.5): a 640x480 hud element on a script of
+  `$whiteImage`, `rgbGen constLighting ( 0.11 0 0 )`, `alphaGen wave` and
+  `GL_SRC_ALPHA GL_ONE`, a red pulse over the view. Drawn as its image it
+  hides the game.
 
 ## 9. Verification status
 

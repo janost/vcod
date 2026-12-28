@@ -85,9 +85,41 @@ pub fn load(fs: &dyn AssetSource, lib: &MaterialLib, skin: &str, warns: &mut War
             _ => implicit(skin),
         }
     };
+    second_textures_apart(&mut m);
     // a sprite turns to the eye, wound as the map is
     m.entity_cull = m.cull != Cull::None && m.sprite.is_none();
     m
+}
+
+/// An unblended stage's second texture becomes a stage of its own, blended as its texture environment
+/// combines them: the model shaders sample one image a stage (cod11-shader-scripts.md 8.2).
+fn second_textures_apart(m: &mut Material) {
+    let mut stages = Vec::with_capacity(m.stages.len());
+    for mut st in std::mem::take(&mut m.stages) {
+        let apart = st.blend.is_none()
+            && st.bundles.len() == 2
+            && st.bundles[1].image != ImageRef::Lightmap;
+        let second = if apart { st.bundles.pop() } else { None };
+        let depth_func = match st.alpha_func {
+            Some(_) => DepthFunc::Equal,
+            None => st.depth_func,
+        };
+        stages.push(st);
+        stages.extend(second.map(|b| Stage {
+            blend: Some(match b.env {
+                TexEnv::Modulate => (BlendFactor::DstColor, BlendFactor::Zero),
+                TexEnv::Add => (BlendFactor::One, BlendFactor::One),
+                TexEnv::Decal => (BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha),
+            }),
+            bundles: vec![b],
+            depth_write: None,
+            alpha_func: None,
+            depth_func,
+            rgb_gen: RgbGen::Identity,
+            alpha_gen: AlphaGen::Identity,
+        }));
+    }
+    m.stages = stages;
 }
 
 /// A CoD4 lit model set's stage (`mc_l_*`, `mc_ambient_t0c0`, cod4-world.md
@@ -1439,6 +1471,36 @@ mod tests {
             Some((BlendFactor::OneMinusSrcAlpha, BlendFactor::SrcAlpha))
         );
         assert_eq!(sh.sort_value(), SORT_OPAQUE);
+
+        // the parser folds a chrome gun's two stages into one of two textures
+        let mut fs = Pk3Fs::empty();
+        let chrome = "{ { map skins/chrome.jpg tcgen environment rgbgen lightingdiffuse } \
+            { map $texturename blendFunc filter } }";
+        fs.overlay("shadertypes/model/chrome.stype", chrome.as_bytes().to_vec());
+        fs.overlay("skins/chrome@gun.tga", Vec::<u8>::new());
+        let gun = load(
+            &fs,
+            &MaterialLib::default(),
+            "chrome@gun.tga",
+            &mut WarnSet::new(),
+        );
+        let drawn: Vec<_> = gun
+            .stages
+            .iter()
+            .map(|st| (&st.bundles[0].image, st.bundles.len(), st.blend.clone()))
+            .collect();
+        assert_eq!(
+            drawn,
+            [
+                (&ImageRef::Path("skins/chrome.jpg".into()), 1, None),
+                (
+                    &ImageRef::Path(TEXTURE_NAME.into()),
+                    1,
+                    Some((BlendFactor::DstColor, BlendFactor::Zero))
+                ),
+            ],
+            "a gun's own texture over its chrome"
+        );
     }
 
     #[test]

@@ -157,7 +157,7 @@ impl Ui {
         }));
         let fonts = load
             .then(|| {
-                UiFonts::load(fs)
+                UiFonts::load(&fs.trusted())
                     .map_err(|e| log::warn!("ui: {e}, drawing no text"))
                     .ok()
             })

@@ -277,7 +277,7 @@ pub(crate) fn step(
     }
     .run(cam, view, fly_fov, &mut hud_quads, fx_ms);
     let t2b = Instant::now();
-    r.set_hud_quads(fs, hud_quads);
+    r.set_hud_quads(fs, hud_quads, 0.0);
     let t3 = Instant::now();
     let mut render_ms = 0.0;
     if render {

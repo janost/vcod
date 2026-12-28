@@ -43,15 +43,15 @@ impl Localized {
             Game::Cod2 | Game::Cod4 => "localizedstrings/".to_string(),
         };
         let mut l = Localized::default();
-        let files = fs.list(&dir, ".str");
+        let mut files = fs.list(&dir, ".str");
         if files.is_empty() && fs.game() == Game::Cod1 {
             log::warn!("{dir} holds no .str file: texts show their keys");
         }
+        // `SE_R_ListFiles` (Mac 0x000bc8ec): folders in folders, their files first; a key takes the
+        // file's name without its folders (0x000484c4)
+        files.sort_by_key(|p| std::cmp::Reverse(p.matches('/').count()));
         for path in files {
-            let Some(stem) = path
-                .strip_prefix(dir.as_str())
-                .and_then(|p| p.strip_suffix(".str"))
-            else {
+            let Some(stem) = path.strip_suffix(".str").and_then(|p| p.rsplit('/').next()) else {
                 continue;
             };
             if let Some(bytes) = fs.read(&path) {
@@ -214,6 +214,27 @@ fn quoted(s: &str) -> Option<String> {
     (end > start).then(|| s[start + 1..end].replace("\\n", "\n").replace("\\\"", "\""))
 }
 
+/// CoD2's `CG_ReplaceDirective` (Mac 0x143e74) and 1.7's (`iw3mp.exe` 0x4380d0, cod4-hud.md 8): each `[{directive}]` becomes
+/// `binding(directive)`, the search going on past what it put in. An empty directive or an unclosed
+/// `[{` ends the search.
+pub fn replace_directives(text: &str, binding: &dyn Fn(&str) -> String) -> String {
+    let mut s = text.to_string();
+    let mut from = 0;
+    while let Some(open) = s[from..].find("[{").map(|i| from + i) {
+        let Some(close) = s[open..].find("}]").map(|i| open + i) else {
+            break;
+        };
+        let directive = &s[open + 2..close];
+        if directive.is_empty() {
+            break;
+        }
+        let b = binding(directive);
+        s = format!("{}{b}{}", &s[..open], &s[close + 2..]);
+        from = open + b.len();
+    }
+    s
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -227,6 +248,28 @@ pub(crate) mod tests {
         assert_eq!(l.get("MPMENU_1_AMERICAN"), Some("1. American"));
         assert_eq!(l.get("mpmenu_main_menu"), Some("Main Menu"));
         assert_eq!(l.get("MPMENU_NOPE"), None);
+    }
+
+    #[test]
+    fn directives_become_their_bindings() {
+        let bind = |d: &str| match d {
+            "+activate" => "F".to_string(),
+            d => format!("<{d}>"),
+        };
+        assert_eq!(
+            replace_directives("Press [{+activate}] to respawn", &bind),
+            "Press F to respawn"
+        );
+        assert_eq!(
+            replace_directives("[{+attack}][{+activate}] x", &bind),
+            "<+attack>F x"
+        );
+        // A binding that spells a directive is not read again.
+        let echo = |d: &str| format!("[{{{d}}}]");
+        assert_eq!(replace_directives("[{a}]", &echo), "[{a}]");
+        // No end token, or an empty directive: the rest stays.
+        assert_eq!(replace_directives("a [{b c", &bind), "a [{b c");
+        assert_eq!(replace_directives("[{}] [{x}]", &bind), "[{}] [{x}]");
     }
 
     #[test]

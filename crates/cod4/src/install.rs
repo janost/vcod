@@ -57,6 +57,13 @@ pub enum ZoneOrigin {
     Usermaps,
 }
 
+/// The directory and the file of a usermap's zone: `usermaps/<name up to _load>` and `<name>.ff`
+/// (`iw3mp.exe` 0x489f42..0x489fa6).
+pub fn usermap_zone(name: &str) -> (String, String) {
+    let map = name.find("_load").map_or(name, |i| &name[..i]);
+    (format!("usermaps/{map}"), format!("{name}.ff"))
+}
+
 /// A zone on disk and which of [`ZoneOrigin`]'s directories held it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZoneFile {
@@ -139,9 +146,9 @@ impl Install {
                 origin: ZoneOrigin::Stock,
             });
         }
-        let map = name.find("_load").map_or(name, |i| &name[..i]);
+        let (dir, file) = usermap_zone(name);
         Some(ZoneFile {
-            path: self.find(&format!("usermaps/{map}"), &format!("{name}.ff"))?,
+            path: self.find(&dir, &file)?,
             origin: ZoneOrigin::Usermaps,
         })
     }

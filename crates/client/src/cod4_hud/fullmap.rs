@@ -119,7 +119,7 @@ impl Cod4Hud {
             (Some(key), None) => key.to_string(),
             (None, _) => self.message(t),
         };
-        h::replace_directives(&t, &|d| self.key_binding(shell, d))
+        vcod_common::localize::replace_directives(&t, &|d| self.key_binding(shell, d))
     }
 
     /// As [`Self::menu_text`] draws them.

@@ -227,6 +227,8 @@ pub struct Cod2Session {
     pub command_log: Option<Vec<String>>,
     /// `h` / `i` chat lines: whether team chat, and the line's argument, still to localize.
     chat: Vec<(bool, String)>,
+    /// `e`, `f`, and the bold `c`, `g`, since the HUD last took them.
+    game_messages: Vec<(bool, String)>,
     /// OOB `print`s (rcon's answers).
     prints: Vec<String>,
     sound_commands: Vec<SoundCommand>,
@@ -369,6 +371,7 @@ impl Cod2Session {
             scores: None,
             command_log: None,
             chat: Vec::new(),
+            game_messages: Vec::new(),
             prints: Vec::new(),
             sound_commands: Vec::new(),
             answered: Vec::new(),
@@ -430,6 +433,11 @@ impl Cod2Session {
     /// The chat lines since the last call, oldest first.
     pub fn take_chat(&mut self) -> Vec<(bool, String)> {
         std::mem::take(&mut self.chat)
+    }
+
+    /// The game messages since the last call, oldest first, each with whether it is bold.
+    pub fn take_game_messages(&mut self) -> Vec<(bool, String)> {
+        std::mem::take(&mut self.game_messages)
     }
 
     /// The OOB `print` texts since the last call, oldest first.
@@ -769,6 +777,14 @@ impl Cod2Session {
         );
         match words.first().map(String::as_str) {
             Some("t") => {}
+            // `iPrintLn`, `iPrintLnBold` and `announcement` (`CG_ServerCommand` Mac 0x1e2ea4)
+            Some(c @ ("c" | "e" | "f" | "g")) => {
+                if let Some(line) = words.get(1) {
+                    let bold = matches!(c, "c" | "g");
+                    self.game_messages.push((bold, line.clone()));
+                }
+                return;
+            }
             // `J <n>`: client `n` left, its mute goes
             // (`CL_ResetPlayerMuting`, Mac 0x161d1e).
             Some("J") => {
@@ -2884,7 +2900,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn chat_server_commands_are_kept() {
+    fn chat_and_game_message_commands_are_kept() {
         let mut s = session(None);
         s.server_command("h \"\u{15}p1^7: ^7hello there\"".as_bytes());
         s.server_command("i \"\u{15}(\u{14}GAME_ALLIES\u{15})p2^7: ^5go\"".as_bytes());
@@ -2900,6 +2916,14 @@ pub(crate) mod tests {
             ]
         );
         assert!(s.take_chat().is_empty());
+
+        s.server_command(b"f \"MP_JOINED\x15p1^7\"");
+        s.server_command(b"g \"round\"");
+        let messages = [(false, "MP_JOINED\u{15}p1^7"), (true, "round")];
+        assert_eq!(
+            s.take_game_messages(),
+            messages.map(|(bold, line)| (bold, line.to_string()))
+        );
     }
 
     #[test]

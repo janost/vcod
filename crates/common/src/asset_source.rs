@@ -401,19 +401,20 @@ mod tests {
     #[test]
     fn localized_strings_path_follows_the_game() {
         let text = "REFERENCE HELLO\nLANG_ENGLISH \"Hello\"\n";
-        let cod1 = MemSource::new(Game::Cod1, &[("localizedstrings/english/menu.str", text)]);
-        let cod2 = MemSource::new(Game::Cod2, &[("localizedstrings/menu.str", text)]);
-        for src in [&cod1, &cod2] {
-            let l = load::<crate::localize::Localized>(src, "english").unwrap();
-            assert_eq!(l.get("MENU_HELLO"), Some("Hello"), "{:?}", src.game);
-        }
-        // Each game's path alone: the other's layout is not read.
-        let crossed = MemSource::new(Game::Cod2, &[("localizedstrings/english/menu.str", text)]);
-        assert_eq!(
-            load::<crate::localize::Localized>(&crossed, "english")
-                .unwrap()
-                .get("MENU_HELLO"),
-            None
+        let hello = |game, path| {
+            let src = MemSource::new(game, &[(path, text)]);
+            let l = load::<crate::localize::Localized>(&src, "english").unwrap();
+            l.get("MENU_HELLO").is_some()
+        };
+        let (flat, folder) = (
+            "localizedstrings/menu.str",
+            "localizedstrings/english/menu.str",
+        );
+        assert!(hello(Game::Cod1, folder) && !hello(Game::Cod1, flat));
+        assert!(hello(Game::Cod2, flat));
+        assert!(
+            hello(Game::Cod2, folder),
+            "CoD2 reads the folders too, as a mod's"
         );
     }
 
