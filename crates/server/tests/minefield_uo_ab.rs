@@ -5,14 +5,9 @@
 
 use crate::common;
 
-use common::{ADDR, ADDR_B, ClientEnd, Queues};
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::time::Duration;
-use vcod_common::net::NetClient;
 use vcod_common::net::event_ids::EV_SOUND_ALIAS;
 use vcod_common::net::events::EventTracker;
-use vcod_common::net::msg::UserCmd;
 use vcod_common::net::protocol::PROTOCOL_V22;
 use vcod_common::net::snapshot::Snapshot;
 
@@ -89,10 +84,8 @@ fn ours() -> Seen {
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let mut watcher = NetClient::start_with_qport(ClientEnd(qa.clone()), now, 0x2001);
-    let mut victim = None;
+    let mut l = common::Lobby::new(sv, now);
+    let watcher = l.add_spectator();
     // The victim's cmds are retail's, moved onto ours' clock by the gap
     // between the two first playing snapshots.
     let spawned: i32 = VICTIM_LOG
@@ -100,74 +93,46 @@ fn ours() -> Seen {
         .find_map(|l| l.strip_prefix("SPAWNED t="))
         .and_then(|l| l.split_whitespace().next()?.parse().ok())
         .expect("the victim's SPAWNED line");
-    let mut hold: Option<common::ProbeHold> = None;
-    let mut last_sent = i32::MIN;
+    let cmds = common::Cmds::parse(VICTIM_LOG, "");
+    let mut victim = None;
+    let mut shifted = false;
     let mut seen = Seen::default();
     let mut tracker = EventTracker::new();
     let mut last = None;
     for frame in 0..20_000 / common::FRAME_MS {
-        now += Duration::from_millis(common::FRAME_MS as u64);
+        l.now += Duration::from_millis(common::FRAME_MS as u64);
         // The victim two seconds behind, as the recipe starts him.
         if frame == 2_000 / common::FRAME_MS {
-            victim = Some(NetClient::start_with_qport(
-                ClientEnd(qb.clone()),
-                now,
-                0x2002,
-            ));
+            victim = Some(l.add_spectator());
         }
-        watcher.send_frame(&UserCmd::default());
-        if let Some(v) = victim.as_mut() {
-            let live = v
-                .snapshots()
-                .newest()
-                .filter(|s| s.ps.field_i32(&PROTOCOL_V22, "pm_type") == 0);
-            if let (None, Some(s)) = (&hold, live) {
+        l.peers[watcher].send_idle();
+        if let Some(v) = victim {
+            let v = &mut l.peers[v];
+            if let (false, true, Some(s)) = (shifted, v.live(), v.cl.snapshots().newest()) {
                 let shift = spawned - s.server_time.raw();
-                hold = Some(common::ProbeHold {
+                v.hold = common::ProbeHold {
                     aim: true,
                     framed: true,
-                    last: last_sent,
-                    times: common::Cmds::parse(VICTIM_LOG, "")
-                        .times()
-                        .into_iter()
-                        .map(|t| t - shift)
-                        .collect(),
-                    ran: common::Cmds::parse(VICTIM_LOG, "")
+                    last: v.hold.last,
+                    times: cmds.times().into_iter().map(|t| t - shift).collect(),
+                    ran: cmds
                         .ran()
                         .into_iter()
                         .map(|(t, ct)| (t - shift, ct - shift))
                         .collect(),
                     ..Default::default()
-                });
+                };
+                shifted = true;
             }
-            match hold.as_mut() {
-                Some(h) => {
-                    let cmds = h.cmds(v, 0);
-                    v.send_cmds(&cmds);
-                }
-                None => {
-                    if let Some(c) = v.send_frame(&UserCmd::default()) {
-                        last_sent = c.server_time;
-                    }
-                }
+            if shifted {
+                let cmds = v.hold.cmds(&v.cl, 0);
+                v.cl.send_cmds(&cmds);
+            } else {
+                v.send_idle();
             }
         }
-        for (addr, q) in [(ADDR, &qa), (ADDR_B, &qb)] {
-            let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-            for p in pending {
-                sv.handle_packet(addr, &p, now);
-            }
-        }
-        sv.tick(now);
-        for (to, p) in sv.take_outgoing() {
-            let q = if to == ADDR { &qa } else { &qb };
-            q.borrow_mut().to_client.push_back(p);
-        }
-        watcher.pump_at(now);
-        if let Some(v) = victim.as_mut() {
-            v.pump_at(now);
-        }
-        if let Some(s) = watcher.snapshots().newest()
+        l.step(None);
+        if let Some(s) = l.peers[watcher].cl.snapshots().newest()
             && last != Some(s.server_time.raw())
         {
             last = Some(s.server_time.raw());
