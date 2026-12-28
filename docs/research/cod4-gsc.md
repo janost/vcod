@@ -4662,6 +4662,7 @@ part a sedan loses, spawns a `script_origin` at `getTagOrigin(tag)` and
   0.0348552 -90.0367. One linked without offsets 100 above him keeps that
   place. Both ride on once he is dead. vcod's server prints the same digits
   for a standing bot (`posed_body_tag`).
+- A player's own link takes the tag too: cod11-gsc-object-model.md 23.2.1.
 - In the frame of a client's first spawn after his connect he has no DObj and
   the link is an error (`failed to link entity since parent model '%s' is
   invalid`, 0x821e950). VERIFIED live. vcod takes the bind pose there.

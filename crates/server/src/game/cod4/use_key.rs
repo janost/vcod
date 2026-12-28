@@ -757,8 +757,8 @@ impl Cod4Level {
             };
             let pm = p.ps.pm_type();
             match op {
-                LinkOp::Link { parent, offset } => {
-                    p.link_to = Some((parent, offset));
+                LinkOp::Link(link) => {
+                    p.link_to = Some(link);
                     match pm {
                         NORMAL => p.ps.set_pm_type(NORMAL_LINKED),
                         DEAD => p.ps.set_pm_type(DEAD_LINKED),

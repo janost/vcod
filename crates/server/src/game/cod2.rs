@@ -14,7 +14,6 @@ use vcod_common::asset_source::Asset;
 use vcod_common::movetrace::CONTENTS_BODY;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::{MoveRules, ProneCone};
-use vcod_gsc::EntId;
 
 use crate::game::host::{ClientEvent, GameHost, SimOp, SpawnMode};
 use crate::game::scoreboard::RosterSlot;
@@ -235,8 +234,7 @@ pub struct Cod2Player {
     /// playing client, 0 otherwise, 0x4000000 for the frame after a
     /// `StuckInClient` push. Other players' moves clip a 0x2000000 body.
     pub contents: u32,
-    /// `linkTo`'s parent and the offset in its frame, while linked.
-    pub link_to: Option<(EntId, [f32; 3])>,
+    pub link_to: Option<super::link::ClientLink>,
 }
 
 /// The events a player's body never carries (0x815486c; cod2-protocol.md 16):
@@ -1147,7 +1145,7 @@ impl Cod2Level {
     /// linked client's `G_RunClient` on its turn.
     fn run_entities(&mut self, now_ms: i32) {
         let links = (self.players.iter().enumerate())
-            .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to?.0)))
+            .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to.as_ref()?.parent)))
             .collect();
         self.pose_linked_tags();
         let mut pass = self.rt.begin_entity_pass(links);
@@ -1202,13 +1200,13 @@ impl Cod2Level {
         let Some(p) = self.players[slot].as_mut() else {
             return;
         };
-        let Some((parent, offset)) = p.link_to else {
+        let Some(link) = p.link_to.clone() else {
             return;
         };
         // A `delete()` lets its children go inside the call (`G_FreeEntity` 0x811ee50), ahead of the
         // free ours waits with.
-        let deleted = (self.rt.host.ents.get(parent)).is_none_or(|e| e.unlinked);
-        match self.rt.linked_spot(parent, offset).filter(|_| !deleted) {
+        let deleted = (self.rt.host.ents.get(link.parent)).is_none_or(|e| e.unlinked);
+        match self.rt.linked_spot(&link).filter(|_| !deleted) {
             Some(at) => {
                 self.move_client(slot, at);
                 self.link_body(slot, at.to_array(), false);
@@ -1296,12 +1294,12 @@ impl Cod2Level {
                 continue;
             };
             match (op, p.ps.pm_type) {
-                (LinkOp::Link { parent, offset }, pm_type::NORMAL | pm_type::NORMAL_LINKED) => {
+                (LinkOp::Link(link), pm_type::NORMAL | pm_type::NORMAL_LINKED) => {
                     p.ps.pm_type = pm_type::NORMAL_LINKED;
                     p.ps.velocity = Vec3::ZERO;
-                    p.link_to = Some((parent, offset));
+                    p.link_to = Some(link);
                 }
-                (LinkOp::Link { .. }, _) => {}
+                (LinkOp::Link(_), _) => {}
                 (LinkOp::Unlink, pm) => {
                     p.link_to = None;
                     if pm == pm_type::NORMAL_LINKED {

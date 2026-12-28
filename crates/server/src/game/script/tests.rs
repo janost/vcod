@@ -535,6 +535,36 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
     }
 }
 
+/// `probe_mf1` on 1.1d, 1.5b and UO: 12.3264 13.1233 64.7456 off the model (object model doc 23.2.1).
+#[test]
+fn a_players_link_takes_the_tag_and_the_offset() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    const LINK: &str = "main() {}
+        go() {
+            precacheModel(\"xmodel/playerbody_american_airborne\");
+            m = spawn(\"script_model\", (100, 200, 300));
+            m setModel(\"xmodel/playerbody_american_airborne\");
+            m.angles = (10, 30, 5);
+            self linkTo(m, \"Bip01 Head\", (5, 7, 11), (0, 90, 0));
+        }";
+    let mut rt = ScriptRuntime::for_test_as(&crate::game::profile::COD1_11, "test", LINK);
+    rt.host.fs = Some(Rc::new(fs));
+    rt.host.initializing = true;
+    rt.spawn_client_for_test(0, [0.0; 3]);
+    let me = rt.client_entity(0).unwrap();
+    rt.start_script_thread_for_test("test", "go", Some(me), |_| vec![]);
+    assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
+    let ops = std::mem::take(&mut rt.host.client_link_ops);
+    let [(0, crate::game::host::LinkOp::Link(link))] = &ops[..] else {
+        panic!("{ops:?}");
+    };
+    let at = rt.linked_spot(link).unwrap() - glam::Vec3::new(100.0, 200.0, 300.0);
+    let retail = glam::Vec3::new(12.3264, 13.1233, 64.7456);
+    assert!(at.distance(retail) < 0.001, "{at}");
+}
+
 /// 1.5's setter floors `g_speed` at 0 and copies it into `speed`; 1.1's end frame stores `g_speed`
 /// itself.
 #[test]

@@ -198,7 +198,7 @@ impl Cod4Level {
     /// `G_RunClient` on its turn.
     pub(super) fn run_entities(&mut self, now_ms: i32) {
         let links = (self.players.iter().enumerate())
-            .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to?.0)))
+            .filter_map(|(slot, p)| Some((slot, p.as_ref()?.link_to.as_ref()?.parent)))
             .collect();
         let mut pass = self.rt.begin_entity_pass(links);
         let world = self.rt.host.world.clone();
@@ -263,12 +263,12 @@ impl Cod4Level {
 
     /// `G_RunClient` on a linked client: at his offset in the parent's frame.
     fn run_client_link(&mut self, slot: usize) {
-        let Some((parent, offset)) = self.players[slot].as_ref().and_then(|p| p.link_to) else {
+        let Some(link) = (self.players[slot].as_ref()).and_then(|p| p.link_to.clone()) else {
             return;
         };
         // A `delete()` lets its children go inside the call (`G_FreeEntity`); ours frees later.
-        let deleted = (self.rt.host.ents.get(parent)).is_none_or(|e| e.unlinked);
-        match self.rt.linked_spot(parent, offset).filter(|_| !deleted) {
+        let deleted = (self.rt.host.ents.get(link.parent)).is_none_or(|e| e.unlinked);
+        match self.rt.linked_spot(&link).filter(|_| !deleted) {
             Some(at) => {
                 if let Some(ps) = self.move_client(slot, at) {
                     self.relink(slot, &ps);

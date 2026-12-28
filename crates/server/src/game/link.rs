@@ -144,6 +144,15 @@ pub struct Link {
     pub unposed: bool,
 }
 
+/// A client's link: `G_RunClient` puts him at `offset` in the frame of the parent or of its tag,
+/// and leaves his angles alone (`G_SetFixedLink` 2; object model doc 23.2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientLink {
+    pub parent: EntId,
+    pub tag: Option<String>,
+    pub offset: [f32; 3],
+}
+
 /// Every linked entity that is not a client, by child, and the entities
 /// `enableLinkTo` opened to `linkTo`.
 #[derive(Default)]
@@ -484,7 +493,7 @@ impl LinkError {
 }
 
 /// The frame `parent` (or its `tag`) has, given the entity's own `base`.
-fn tag_frame(
+pub(crate) fn tag_frame(
     host: &mut GameHost,
     cx: &mut Cx,
     parent: EntId,
@@ -633,8 +642,54 @@ pub fn link(
     offset: Option<([f32; 3], [f32; 3])>,
 ) -> Result<(), LinkError> {
     unlink(host, child);
+    let (tag, rel, unposed) = place(host, cx, child, parent, tag, offset)?;
+    host.links.insert(
+        child,
+        Link {
+            parent,
+            tag,
+            rel,
+            unposed,
+        },
+    );
+    // A verb's plan does not survive the link, so its notify never comes (0x57616; movers doc 15).
+    host.movers.forget(child);
+    if let Some(i) = host.ents.get_mut(child).and_then(|e| e.item.as_mut()) {
+        i.pos = None;
+        i.apos = None;
+    }
+    Ok(())
+}
+
+/// [`link`] on a client, whose level keeps the record.
+pub fn link_client(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    child: EntId,
+    parent: EntId,
+    tag: Option<&str>,
+    offset: Option<([f32; 3], [f32; 3])>,
+) -> Result<ClientLink, LinkError> {
+    let (tag, rel, _) = place(host, cx, child, parent, tag, offset)?;
+    Ok(ClientLink {
+        parent,
+        tag,
+        offset: rel.origin.into(),
+    })
+}
+
+/// The tag a link takes, the child's place in its frame, and [`Link::unposed`].
+fn place(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    child: EntId,
+    parent: EntId,
+    tag: Option<&str>,
+    offset: Option<([f32; 3], [f32; 3])>,
+) -> Result<(Option<String>, Frame, bool), LinkError> {
     let tag = tag.filter(|t| !t.is_empty());
     let unposed = tag.is_some()
+        && client_slot(host, child).is_none()
         && offset.is_none()
         && host.as_cod2().is_some()
         && client_slot(host, parent).is_some();
@@ -659,22 +714,7 @@ pub fn link(
         None if cod1(host) => field_frame(host, cx, child).relative_to_stored(&frame),
         None => field_frame(host, cx, child).relative_to(&frame),
     };
-    host.links.insert(
-        child,
-        Link {
-            parent,
-            tag: tag.map(str::to_string),
-            rel,
-            unposed,
-        },
-    );
-    // A verb's plan does not survive the link, so its notify never comes (0x57616; movers doc 15).
-    host.movers.forget(child);
-    if let Some(i) = host.ents.get_mut(child).and_then(|e| e.item.as_mut()) {
-        i.pos = None;
-        i.apos = None;
-    }
-    Ok(())
+    Ok((tag.map(str::to_string), rel, unposed))
 }
 
 /// `G_EntUnlink` (0x680d4): the record goes and the child stays where it

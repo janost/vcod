@@ -212,7 +212,7 @@ pub struct Player4 {
     pub use_hold: Option<(vcod_gsc::EntId, i32)>,
     /// What a script `linkTo` holds the player to and his place in its frame (`ent->tagInfo`),
     /// until its `unlink`, the parent's `delete` or the next spawn.
-    pub link_to: Option<(vcod_gsc::EntId, [f32; 3])>,
+    pub link_to: Option<crate::game::link::ClientLink>,
     /// The body's event ring `BG_PlayerToEntityProcessEvents` fills.
     pub body_events: BodyEvents,
     /// `ent->active`: 1 on a gun, 2 a release a use press asked for

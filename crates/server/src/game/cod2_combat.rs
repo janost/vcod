@@ -791,7 +791,11 @@ impl Cod2Level {
     pub fn pose_linked_tags(&mut self) {
         let host = &self.rt.host;
         let slot = |p| Some(ClientSlot::of_entity(&host.ents, p)?.index());
-        let tags: Vec<_> = (host.links.tagged())
+        let players = (self.players.iter().flatten()).filter_map(|p| {
+            let link = p.link_to.as_ref()?;
+            Some((link.parent, link.tag.as_deref()?))
+        });
+        let tags: Vec<_> = (host.links.tagged().chain(players))
             .filter_map(|(p, tag)| Some((p, slot(p)?, tag.to_string())))
             .collect();
         self.rt.host.cod2_mut().linked_tags.clear();

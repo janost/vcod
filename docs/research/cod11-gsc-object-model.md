@@ -2856,6 +2856,31 @@ script error. VERIFIED, the plant fixture: the teleport frame 68750 reads
 `origin` `-512.0, 2688.0, -15.0` for the probe's `(-512, 2688, -16)`, `eFlags`
 16 where the frame before read 24, `velocity` zero.
 
+#### 23.2.1 A player on a tag
+
+`player linkTo(ent, tag, origin, angles)` puts him at the offset in the tag's
+frame, on every game. `G_EntLinkTo` and `G_EntLinkToWithOffset` make one record
+for any child, and `G_SetFixedLink` 2 turns the record's origin through the
+tag's matrix. VERIFIED live: one probe, a `script_model` of a player body at
+(10, 30, 5) and a test client linked to its head at (5, 7, 11), his origin off
+the model's:
+
+| Game | Tag | At rest | The model a quarter turn on |
+|---|---|---|---|
+| 1.1d, UO 1.51b | `Bip01 Head` | 12.3264 13.1233 64.7456 | -13.1225 12.3235 64.7462 |
+| CoD2 1.3 | `J_Head` | 12.0872 12.9854 64.7951 | -12.9849 12.0845 64.7958 |
+| CoD4 1.7 | `j_head` | 12.7169 13.2645 65.5233 | -13.2645 12.7169 65.5233 |
+
+- The first origin a script reads is the frame's after the link. The angles
+  argument changes nothing: `getPlayerAngles` stays (`G_SetFixedLink` 2 writes
+  no angles).
+- With a tag and no offsets, and with the tag `""`, he keeps his place in the
+  tag's or the entity's frame, or stands at the offset in the entity's.
+- vcod's servers print the same places to the third decimal
+  (`link::ClientLink`, `ScriptRuntime::linked_spot`). On CoD2 a link without
+  offsets to a tag of another player takes the bind pose for the offset.
+  INFERRED (not measured).
+
 ### 23.3 The objective table and its builtins
 
 VERIFIED, `objective_delete`'s seven stores (0x5e0d6..0x5e112) and the 7-dword
