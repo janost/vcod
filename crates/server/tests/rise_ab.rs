@@ -6,16 +6,10 @@
 //! stamped with the newest snapshot's time, as the net probe did.
 
 use crate::common;
-use vcod_common::net::Msec;
 
-use common::{Join, Queues};
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::msg::{self, PlayerState, UserCmd};
+use vcod_common::net::msg::PlayerState;
 use vcod_common::net::protocol::Cod1Wire;
-use vcod_common::net::{NetClient, NetEvent};
 
 const SCRIPT: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_rise.gsc");
@@ -127,19 +121,6 @@ fn rows(
     out
 }
 
-/// The buttons, `wbuttons` and `up` of a `f "PROBE_IN ..."` command.
-fn direct_input(tokens: &[String]) -> Option<(u8, u8, i8)> {
-    if tokens.first().map(String::as_str) != Some("f") {
-        return None;
-    }
-    let mut t = tokens.get(1)?.strip_prefix("PROBE_IN ")?.split_whitespace();
-    Some((
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-    ))
-}
-
 /// Ours under the probe: its snapshots and its script log.
 fn ours(
     fs: vcod_common::pk3::Pk3Fs,
@@ -154,73 +135,19 @@ fn ours(
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl = NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("allies", weapon);
-    let mut input = (0u8, 0u8, 0i8);
-    let mut spawned = false;
-    let mut last_cmd = i32::MIN;
+    let mut lobby = common::Lobby::new(sv, now);
+    lobby.add("allies", weapon);
     let mut snaps: Vec<(i32, PlayerState)> = Vec::new();
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    for _ in 0..2000 {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-        now += frame;
-        let newest = cl
-            .snapshots()
-            .newest()
-            .map(|s| (s.server_time, s.ps.clone()));
-        spawned |= newest
-            .as_ref()
-            .is_some_and(|(_, ps)| ps.field_i32(p, "pm_type") == 0);
-        match newest {
-            Some((t, ps)) if spawned && t > Msec::from_raw(last_cmd) => {
-                // The view as the snapshot has it, rebased on `delta_angles`.
-                let view = ps.viewangles(p);
-                let angles = std::array::from_fn(|i| {
-                    let da = ps.field_i32(p, &format!("delta_angles[{i}]"));
-                    ((view[i] * 65536.0 / 360.0).round() as i32 - da) & 0xffff
-                });
-                cl.send_cmds(&[UserCmd {
-                    server_time: t.raw(),
-                    angles,
-                    buttons: input.0,
-                    wbuttons: input.1,
-                    up: input.2,
-                    weapon: ps.field_i32(p, "weapon") as u8,
-                    ..msg::NULL_USERCMD
-                }]);
-                last_cmd = t.raw();
-            }
-            _ if !spawned => {
-                cl.send_frame(&UserCmd::default());
-            }
-            _ => {}
-        }
-        let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-        for pk in pending {
-            sv.handle_packet(common::ADDR, &pk, now);
-        }
-        sv.tick(now);
-        for (_, pk) in sv.take_outgoing() {
-            q.borrow_mut().to_client.push_back(pk);
-        }
-        for e in cl.pump_at(now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                if let Some(i) = direct_input(&tokens) {
-                    input = i;
-                }
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-        if let Some(s) = cl.snapshots().newest()
+    lobby.run_until_done(2000, |l| {
+        l.peers[0].send_snap();
+        l.step(None);
+        if let Some(s) = l.peers[0].cl.snapshots().newest()
             && snaps.last().is_none_or(|l| l.0 != s.server_time.raw())
         {
             snaps.push((s.server_time.raw(), s.ps.clone()));
         }
-    }
-    (snaps, sv.script_log().to_vec())
+    });
+    (snaps, lobby.log())
 }
 
 fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str, map: &str, weapon: &str) {
@@ -235,10 +162,6 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str, map: &str, weapon: 
         .collect();
     let theirs = rows(&retail_snaps(fixture, p), &phases(&retail_log), p);
     let (snaps, log) = ours(fs, map, weapon);
-    let log: Vec<String> = log
-        .iter()
-        .filter_map(|l| l.find("PROBE ").map(|i| l[i..].trim_end().to_string()))
-        .collect();
     let mine = rows(&snaps, &phases(&log), p);
     let mut bad = Vec::new();
     for (name, want) in &theirs {
