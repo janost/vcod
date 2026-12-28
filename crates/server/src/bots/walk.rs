@@ -1031,7 +1031,7 @@ impl Bot {
                 let toward = (p[1] - view.origin[1])
                     .atan2(p[0] - view.origin[0])
                     .to_degrees();
-                (cmd.forward, cmd.right) = full_keys(yaw_diff(toward, yaw).to_radians());
+                (cmd.forward, cmd.right) = self.keys_toward(view, toward, yaw);
                 self.stand(&mut cmd);
             } else if view.lmg && view.deployed && self.lmg_linger > 0 && !clearing {
                 // The bipod stays down a while for the target to show again.
@@ -1269,6 +1269,22 @@ impl Bot {
         let m = f.abs().max(r.abs());
         let key = |k: f32| fguard::clamp((k / m * 127.0).round(), -127.0, 127.0) as i8;
         (key(f), key(r), look)
+    }
+
+    /// The (forward, right) keys that walk the body along `toward` under a view held at `yaw`. A
+    /// whole-key game's octant is kept until the way lies over [`OCTANT_HOLD_DEG`] off it, or the
+    /// keys flicker where two octants meet.
+    pub(super) fn keys_toward(&mut self, view: &BotView, toward: f32, yaw: f32) -> (i8, i8) {
+        let off = yaw_diff(toward, yaw);
+        if !view.whole_keys {
+            return full_keys(off.to_radians());
+        }
+        let kept = (self.octant)
+            .filter(|o| o.0.wrapping_add(1) == self.clock)
+            .filter(|o| yaw_diff(off, o.1).abs() <= OCTANT_HOLD_DEG);
+        let octant = kept.map_or_else(|| eyes::octant_look(0.0, off), |o| o.1);
+        self.octant = Some((self.clock, octant));
+        eyes::whole_keys(octant, 0.0)
     }
 
     /// The walking view's pitch one tick on toward `want`, at most [`PITCH_TURN_SHARE`] of
@@ -1722,6 +1738,11 @@ const LADDER_SLIDE: f32 = 8.0;
 /// Ticks in a row a paused climb's strafe may leave the body where it is
 /// before the climb goes on off the middle.
 const LADDER_HELD_TICKS: u32 = 5;
+
+/// How far the way lies off the octant [`Bot::keys_toward`] walks by before it takes another,
+/// degrees.
+const OCTANT_HOLD_DEG: f32 = 30.0;
+
 /// How far along the face a head climbed over from the rungs lies at most (`Bot::steer`): a foot
 /// stands at most 16 off the face's middle (`nav::build::rung`) and a climber strafes to that
 /// middle, so 30 leaves 12 to spare.
@@ -5942,6 +5963,40 @@ mod tests {
         let (end, _, _) = body.read();
         run.pace = (end[0] - from.unwrap()) / (ticks as f32 * 0.05);
         run
+    }
+
+    /// A way a few degrees off the view: keys sent as signs alone run 45 off the view, then back.
+    #[test]
+    fn a_cod4_fighter_walks_straight_to_its_cover() {
+        use crate::bots::cover::{Peek, Spot};
+        for deg in (-90..=90).step_by(5) {
+            let mut body = Cod4Body::new([0.0, 0.0, 1.0]);
+            let (mut bot, mut v) = engaged(1);
+            v.enemy.as_mut().unwrap().origin = [1500.0, 0.0, 124.0];
+            v.whole_keys = body.whole_keys();
+            let way = glam::Vec2::from_angle((deg as f32).to_radians());
+            let spot = (way * 100.0).extend(1.0).to_array();
+            v.cover = Some(Spot::new(spot, Peek::Stand));
+            let (mut off, mut turns, mut last) = (0.0f32, 0, None);
+            for _ in 0..60 {
+                (v.origin, v.velocity, v.on_ground) = body.read();
+                let at = glam::Vec2::new(v.origin[0], v.origin[1]);
+                off = off.max(at.perp_dot(way).abs());
+                let cmd = bot.think(&v);
+                v.view = [0.0, cmd.angles[1] as f32 / ANGLE2SHORT, 0.0];
+                let keys = (cmd.forward.signum(), cmd.right.signum());
+                if keys != (0, 0) {
+                    turns += u32::from(last.is_some_and(|l| l != keys));
+                    last = Some(keys);
+                }
+                body.step(&cmd);
+            }
+            assert!(
+                off < 18.0 && turns <= 3,
+                "way {deg}: {off} off, {turns} turns"
+            );
+            assert_eq!(v.velocity, [0.0; 3], "way {deg}: never came to rest");
+        }
     }
 
     /// The four engines' bodies, 800 west of site A.

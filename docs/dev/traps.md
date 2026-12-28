@@ -225,8 +225,10 @@ function: read its doc comment. Here is what binds code elsewhere.
 - On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4) a strafe
   beside the forward key runs the body 45 off the view. A walker's look there
   goes through `eyes::whole_look` or `eyes::octant_look`, its keys through
-  `eyes::whole_keys`. The careful walk in and a corner's `walk_turn` stay
-  fractional: keyed whole, bots stalled more.
+  `eyes::whole_keys`; a fighter's walk to a spot goes through
+  `Bot::keys_toward`, and a probe feels the keys as they go out
+  (`fight::turn_off_drop`). The careful walk in and a corner's `walk_turn`
+  stay fractional: keyed whole, bots stalled more.
 - A new edge kind or gait stays out of `NavGraph::plain_edge` and
   `Bot::walk_turn`, or the bot meets it off the line and the view the graph
   proved it on. A view set before the walk's flags itself as owned

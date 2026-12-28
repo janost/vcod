@@ -427,8 +427,8 @@ impl Bot {
         if let Some(p) = view.give_way {
             let to = [p[0] - view.origin[0], p[1] - view.origin[1]];
             if to[0].hypot(to[1]) > GIVE_WAY_ARRIVE {
-                let d = yaw_diff(to[1].atan2(to[0]).to_degrees(), aim[1]).to_radians();
-                (cmd.forward, cmd.right) = super::walk::full_keys(d);
+                let toward = to[1].atan2(to[0]).to_degrees();
+                (cmd.forward, cmd.right) = self.keys_toward(view, toward, aim[1]);
             } else {
                 (cmd.forward, cmd.right) = (0, 0);
             }
@@ -442,8 +442,7 @@ impl Bot {
             let toward = (p[1] - view.origin[1])
                 .atan2(p[0] - view.origin[0])
                 .to_degrees();
-            let d = yaw_diff(toward, aim[1]).to_radians();
-            (cmd.forward, cmd.right) = super::walk::full_keys(d);
+            (cmd.forward, cmd.right) = self.keys_toward(view, toward, aim[1]);
             cmd.buttons &= !msg::BUTTON_ADS;
             self.stand(cmd);
         } else {
