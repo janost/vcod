@@ -450,7 +450,7 @@ Server:
   `getangledelta`, `getanimlength`, `getbrushmodelcenter`,
   `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
   `getnormalhealth`, `getnumparts`, `getpartname`, `getweaponclassname`,
-  `getweaponmodel`, `isdoorlocked`, `line`, `lockdoor`, `reset`,
+  `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
   `setwinningteam`, `unlockdoor`, `updateclientnames`.
   The server's log warns about each one a map's scripts call; a script

@@ -490,6 +490,7 @@ impl Cod1Module {
             mirror.pm_type = t.pm_type;
             mirror.on_ground = t.on_ground;
             mirror.stance = t.stance;
+            (mirror.fatigue, mirror.ads) = t.uo;
             mirror.prone_cone = t.prone_cone;
             // Ahead of `weapon_changes`, which lands after the script
             // frame: a grab tests `ps.weapon` as this cmd left it.
@@ -1440,6 +1441,7 @@ fn end_move(
         eye: sim.ps.view().eye.into(),
         view: sim.view_angles(),
         stance: sim.ps.stance,
+        uo: (sim.ps.fatigue, sim.ps.ads_active),
         prone_cone: vcod_common::pmove::ProneCone::of(&sim.ps),
         // `SpectatorThink` runs no `ClientImpacts`.
         impacts: if sim.pm_type == crate::spectate::PmType::Normal {

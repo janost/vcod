@@ -770,6 +770,7 @@ impl Cod1Module {
                 // from here.
                 mirror.on_ground = sim.on_ground();
                 mirror.stance = sim.ps.stance;
+                (mirror.fatigue, mirror.ads) = (sim.ps.fatigue, sim.ps.ads_active);
                 mirror.prone_cone = vcod_common::pmove::ProneCone::of(&sim.ps);
                 let rifle = self
                     .weapon_table

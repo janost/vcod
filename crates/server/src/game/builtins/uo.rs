@@ -28,6 +28,11 @@ pub const NAMES: &[(&str, Builtin)] = &[
     // 0x66eb4: `trap_AddDebugString`, for a local client's renderer; a
     // dedicated server never draws it.
     ("print3d", super::args::noop),
+    // 1.1d 0x5ce70, 1.5b 0x5c143, UO 0x66f96: `trap_AddDebugLine`, the same.
+    ("line", super::args::noop),
+    ("getfatigue", get_fatigue),
+    ("setfatigue", set_fatigue),
+    ("isads", is_ads),
     ("dodamage", do_damage),
     ("dodamagemod", do_damage_mod),
     ("spawntriggermount", spawn_trigger_mount),
@@ -223,6 +228,28 @@ pub fn is_in_vehicle(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Val
     let seated =
         host.vehicles.seat_of(slot).is_some() || host.vehicles.stale_seated.contains(&slot);
     Ok(Value::Int(i32::from(seated)))
+}
+
+/// `self getFatigue()` (0x49a8d): `ps.fatigueScale`, 1 rested.
+fn get_fatigue(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    Ok(Value::Float(host.clients[slot].fatigue))
+}
+
+/// `self setFatigue(f)` (0x49b41; coduo-diff.md 22.4): held to 0..1.
+fn set_fatigue(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let f = super::args::float(cx, args.first(), "USAGE: self setFatigue([0.0,1.0])\n")?;
+    let f = vcod_common::fguard::clamp(f, 0.0, 1.0);
+    host.clients[slot].fatigue = f;
+    host.client_sim_ops.push((slot, SimOp::Fatigue(f)));
+    Ok(Value::Undefined)
+}
+
+/// `self isADS()` (0x46bed): `pm_flags` 0x20, the raised sight's flag and not how far it is up.
+fn is_ads(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    Ok(Value::Int(i32::from(host.clients[slot].ads)))
 }
 
 /// `self viewKick(force, origin)` (0x6db55): what a hit leaves for `P_DamageFeedback`, without the

@@ -374,6 +374,8 @@ pub enum SimOp {
     },
     /// `disableWeapon` (true) and `enableWeapon` (false) of 1.5, UO and CoD2.
     WeaponDisabled(bool),
+    /// UO's `setFatigue`.
+    Fatigue(f32),
     /// `viewKick(force, origin)` of UO, CoD2 and CoD4: damage feedback with no damage.
     ViewKick { damage: i32, from: [f32; 3] },
     /// UO's `Scr_Vehicle_Pain` on the driver: feedback for `damage` with
@@ -744,6 +746,10 @@ pub struct HostClient {
     pub on_ground: bool,
     /// The stance, for UO's `getStance`.
     pub stance: vcod_common::pmove::Stance,
+    /// `ps.fatigueScale` and `pm_flags` 0x20, mirrored beside `stance` and set by `spawn`: UO's
+    /// `getFatigue` and `isADS`.
+    pub fatigue: f32,
+    pub ads: bool,
     /// The prone cone, mirrored beside `stance` and set by `spawn`: what
     /// `setPlayerAngles` holds the entity's `angles` in.
     pub prone_cone: Option<vcod_common::pmove::ProneCone>,
@@ -809,6 +815,8 @@ impl Default for HostClient {
             pm_type: 0,
             on_ground: false,
             stance: vcod_common::pmove::Stance::Stand,
+            fatigue: 1.0,
+            ads: false,
             prone_cone: None,
             aim: ([0.0; 3], [0.0; 2], false),
             old_buttons: 0,
@@ -3793,6 +3801,8 @@ mod tests {
             "pm_type": h.clients[s].pm_type,
             "on_ground": h.clients[s].on_ground,
             "stance": h.clients[s].stance,
+            "fatigue": h.clients[s].fatigue,
+            "ads": h.clients[s].ads,
             "prone_cone": h.clients[s].prone_cone,
             "aim": h.clients[s].aim,
             "old_buttons": h.clients[s].old_buttons,
@@ -3856,6 +3866,8 @@ mod tests {
         host.clients[s].pm_type = 4;
         host.clients[s].on_ground = true;
         host.clients[s].stance = Stance::Prone;
+        host.clients[s].fatigue = 0.5;
+        host.clients[s].ads = true;
         host.clients[s].prone_cone = Some(ProneCone {
             direction: 10.0,
             torso_pitch: 5.0,

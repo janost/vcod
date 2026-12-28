@@ -344,7 +344,9 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     for (notified, other) in host.impacts(slot, &touched) {
         cx.notify(Target::Entity(notified), touch, vec![other]);
     }
-    host.clients[slot].prone_cone = vcod_common::pmove::ProneCone::of(&sim.ps);
+    let c = &mut host.clients[slot];
+    c.prone_cone = vcod_common::pmove::ProneCone::of(&sim.ps);
+    (c.fatigue, c.ads) = (sim.ps.fatigue, sim.ps.ads_active);
     let origin_field = cx.intern_folded("origin");
     host.set_field(cx, id, origin_field, Value::Vector(moved))?;
     // `SetClientViewAngle` writes the spot's angles (0x4209f); a playing client's think leaves (0,
