@@ -144,7 +144,8 @@ pub fn placements(entities: &str) -> Vec<Placement> {
 /// A `misc_model`'s. Other classnames with a `model` key (spawn points name `xmodel/airborne`) are
 /// not world geometry.
 pub fn placement(e: &EntityBlock) -> Option<Placement> {
-    if e.get("classname") != Some("misc_model") {
+    // `stricmp`, CoDMP.exe 0x4dc61a; CoD2 the same (Mac 0xe2b6c).
+    if !(e.get("classname")).is_some_and(|c| c.eq_ignore_ascii_case("misc_model")) {
         return None;
     }
     // some values spell paths with '\'
@@ -927,7 +928,7 @@ mod tests {
 {
 "model" "xmodel/crate_misc1"
 "origin" "1 2 3"
-"classname" "misc_model"
+"classname" "Misc_Model"
 }
 {
 "model" "xmodel/airborne"
@@ -936,6 +937,7 @@ mod tests {
 }
 "#;
 
+    /// The classname in any case, as the clip pass takes it (CoDMP.exe 0x4dc614).
     #[test]
     fn parses_misc_models_with_defaults() {
         let p = placements(ENTS);

@@ -2,11 +2,13 @@
 # cod1_soak.sh <outdir> [map...]: the CoD1 client soak
 # (docs/research/cod11-client-soak.md). Per map, inside a loopback-only
 # `unshare -rn`: vcod-server loads it with six shooting bots and
-# `sv_mapRotation` naming the map once per gametype (the first again last),
+# `sv_mapRotation` naming the map once per gametype and once more to end on,
 # and a windowed vcod on a nested `kwin_wayland --virtual` (lavapipe) joins
 # as axis with the kar98k and plays through `main`'s whole frame under `VCOD_SOAK`
 # (`play::cod1_soak`) and `VCOD_FRAME_PROFILE`. The map's run ends once the
-# rotation comes back to the first gametype. Each map's files land in
+# client is on the rotation's last entry: the first gametype again, or with
+# only one dm (tdm after dm), since a client cannot tell a level from its
+# repeat. Each map's files land in
 # <outdir>/<map>/; `tools/cod1_soak.py <outdir>` writes the report.
 #
 # Env:
@@ -35,8 +37,10 @@ if [[ ${SOAK_INNER:-} == map ]]; then
 	[[ ${UO:-} == 1 ]] && cfg_dir=$sb/uo ga=(--game-dir "$sb" --mod-dir uo)
 	printf 'seta r_mode "-1"\nseta r_customwidth "640"\nseta r_customheight "480"\nseta r_fullscreen "0"\n' > "$cfg_dir/vcod_mp.cfg"
 	read -r -a g <<< "$gts"
+	last=${g[0]}
+	[[ ${#g[@]} -gt 1 ]] || { last=dm; [[ ${g[0]} != dm ]] || last=tdm; }
 	rot=""
-	for x in "${g[@]:1}" "${g[0]}"; do rot+="gametype $x map $map "; done
+	for x in "${g[@]:1}" "$last"; do rot+="gametype $x map $map "; done
 	sets=(--set "sv_mapRotation=$rot")
 	for x in dm tdm sd re bel ctf dom bas hq; do
 		sets+=(--set "scr_${x}_timelimit=${MINUTES:-2}" --set "scr_${x}_roundlimit=1"
@@ -61,8 +65,7 @@ if [[ ${SOAK_INNER:-} == map ]]; then
 		"$BIN/vcod" "${ga[@]}" --vanilla --no-audio --connect 127.0.0.1:28960 \
 		--team axis --weapon kar98k_mp > "$out/client.log" 2>&1 &
 	cp=$!
-	# Done once the rotation is back to the first gametype, or past
-	# the deadline.
+	# Done on the rotation's last entry, or past the deadline.
 	end=$(($(date +%s) + (${#g[@]} + 1) * (${MINUTES:-2} * 60 + 240)))
 	while kill -0 "$cp" 2> /dev/null && [[ $(date +%s) -lt $end ]]; do
 		n=$(grep -c ' level ' "$out/soak.txt" 2> /dev/null)

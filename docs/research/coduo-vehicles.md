@@ -3349,7 +3349,13 @@ units ahead of the origin, past the file's 70 and inside the padded box,
 and a second 512 off. The call deletes the near one alone: its
 `waittill("death", e)` wakes after the calling thread's step at the same
 `getTime()` with `e` the item, a thread's `endon("death")` on it fires,
-and `isDefined` still reads 1 on it 50 ms on. UO's script `spawn` has no
+and `isDefined` still reads 1 on it 50 ms on. VERIFIED live, the same probe
+with two clones of the test client (2026-12-28): the corpse 112 to 117 units off
+the origin goes in the same call and by the same steps, ahead of the item in
+the list, and one 512 off stays. `isDefined` reads 0 on both 250 ms on. So a
+jeep or a tank that waits for its spot takes the corpses off it: the stock
+`_jeepdrive_gmi.gsc` and `_tankdrive_gmi.gsc` call this every 0.2 s until
+`verifyPosition` answers 1. UO's script `spawn` has no
 item classnames (`weapon_mp40_mp doesn't have a spawn function`, then the
 server aborts), so the probe drops. vcod: `clutter_in_box` walks the area
 tree over `VEH_GetMinsMaxs`'s box with retail's mask and count; it tested

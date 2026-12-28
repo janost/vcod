@@ -364,6 +364,7 @@ pub fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value
         false => c.height,
     };
     let number = host.bodies.push(state, Some(slot), now, height, p);
+    crate::game::bodies::link(host, number);
     host.client_sim_ops.push((slot, SimOp::Cloned { number }));
     Ok(Value::Entity(host.ents.spawn_body(cx, number)))
 }

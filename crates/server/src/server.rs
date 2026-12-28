@@ -646,11 +646,11 @@ mod tests {
         Netchan::new(QPORT, challenge)
     }
 
+    /// The commands of the message `pkt` ends, none for a fragment ahead of its last.
     pub(super) fn server_commands(nc: &mut Netchan, pkt: &[u8], huff: &Huffman) -> Vec<String> {
-        let msg = nc
-            .process_in(pkt, huff)
-            .expect("a netchan packet")
-            .expect("a whole message");
+        let Some(msg) = nc.process_in(pkt, huff).expect("a netchan packet") else {
+            return Vec::new();
+        };
         let mut r = MsgReader::new(&msg[4..], huff);
         let mut out = Vec::new();
         while !r.is_overflowed() {
