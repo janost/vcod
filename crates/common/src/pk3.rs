@@ -352,24 +352,10 @@ fn path_key(path: &str) -> String {
         .replace('\\', "/")
 }
 
-/// `FS_AddGameDirectory`'s sort: names compare case-blind with `mp_` read
-/// as `zz` and `localized_` as a space (docs/research/cod11-server-handshake.md,
-/// "Pak checksums").
-fn retail_sort_key(file: &str) -> String {
-    let lower = file.to_ascii_lowercase();
-    if let Some(rest) = lower.strip_prefix("mp_") {
-        format!("zz{rest}")
-    } else if let Some(rest) = lower.strip_prefix("localized_") {
-        format!(" {rest}")
-    } else {
-        lower
-    }
-}
-
-/// CoD2's `iwdsort` (cod2mp Mac 1.3 0x34412) as a key: upper case, `\` and `:` as `/`, and of two
-/// `localized_*` names an English one first (docs/research/cod2-iwi-iwd.md, "The search path").
-/// Localized and plain archives never meet here.
-fn iwd_sort_key(file: &str) -> String {
+/// `FS_AddGameDirectory`'s sort as a key: `paksort` (1.1d 0x80602c0, CoDMP.exe 0x42bbe0; "The
+/// compare" in cod11-server-handshake.md) and CoD2's `iwdsort` (cod2mp Mac 1.3 0x34412). Localized
+/// and plain archives never meet here.
+fn archive_sort_key(file: &str) -> String {
     let upper = file.to_ascii_uppercase().replace(['\\', ':'], "/");
     let foreign = upper.strip_prefix("LOCALIZED_").is_some_and(|rest| {
         let lang: String = rest.chars().take_while(char::is_ascii_alphabetic).collect();
@@ -383,7 +369,7 @@ fn iwd_sort_key(file: &str) -> String {
 pub enum ArchiveKind {
     /// CoD1's `*.pk3`.
     Pk3,
-    /// CoD2's `*.iwd`, plain zips under another name and sort.
+    /// CoD2's `*.iwd`, plain zips under another name.
     Iwd,
 }
 
@@ -399,13 +385,6 @@ impl ArchiveKind {
         match self {
             ArchiveKind::Pk3 => "pk3",
             ArchiveKind::Iwd => "iwd",
-        }
-    }
-
-    fn sort_key(self, file: &str) -> String {
-        match self {
-            ArchiveKind::Pk3 => retail_sort_key(file),
-            ArchiveKind::Iwd => iwd_sort_key(file),
         }
     }
 }
@@ -427,7 +406,9 @@ fn archives_in(dir: &Path, kind: ArchiveKind) -> Result<Vec<PathBuf>> {
         })
         .collect();
     archives.sort_by_cached_key(|p| {
-        std::cmp::Reverse(kind.sort_key(&p.file_name().unwrap_or_default().to_string_lossy()))
+        std::cmp::Reverse(archive_sort_key(
+            &p.file_name().unwrap_or_default().to_string_lossy(),
+        ))
     });
     Ok(archives)
 }
@@ -2074,8 +2055,18 @@ mod tests {
         ] {
             make_pk3(&main, f, &[("a.txt", f)]);
         }
-        make_pk3(&game, "mod.pk3", &[("a.txt", "mod.pk3")]);
-        make_pk3(&game, "localized_mod.pk3", &[("a.txt", "x")]);
+        for f in [
+            "___CoDaM__CoD1.1__.pk3",
+            "___CoDaM_HamGoodies__CoD1.1__.pk3",
+            "___CoDaM_PowerServer__.pk3",
+            "zza.pk3",
+            "a_c.pk3",
+            "aB.pk3",
+            "localized_french_c.pk3",
+            "localized_english_mod.pk3",
+        ] {
+            make_pk3(&game, f, &[("a.txt", f)]);
+        }
         let names: Vec<String> = search_paks(&Home::from(root.path()).search(
             crate::game::Game::Cod1,
             "main",
@@ -2084,25 +2075,31 @@ mod tests {
         .iter()
         .map(PakInfo::qualified_name)
         .collect();
-        // The order of the retail capture's `sv_referencedPakNames`, with
-        // `mp_` sorting as `zz`.
+        // `sv_referencedPakNames` of 1.1d, 1.5b and UO, `_` between the capitals and `~`. A server
+        // mounts no French pak; the client's order for one is the compare's.
         assert_eq!(
             names,
             [
-                "mymod/mod",
-                "main/mp_x",
+                "mymod/___CoDaM__CoD1.1__",
+                "mymod/___CoDaM_PowerServer__",
+                "mymod/___CoDaM_HamGoodies__CoD1.1__",
+                "mymod/zza",
+                "mymod/a_c",
+                "mymod/aB",
                 "main/pak6",
                 "main/pak0",
+                "main/mp_x",
                 "main/bonneville",
-                "mymod/localized_mod",
+                "mymod/localized_french_c",
+                "mymod/localized_english_mod",
                 "main/localized_english_pak1",
                 "main/localized_english_pak0",
             ]
         );
         let fs = Pk3Fs::open_search(&main, Some(&game), None, false).unwrap();
-        assert_eq!(fs.read("a.txt").unwrap(), b"mod.pk3");
+        assert_eq!(fs.read("a.txt").unwrap(), b"___CoDaM__CoD1.1__.pk3");
         let fs = Pk3Fs::open(&main).unwrap();
-        assert_eq!(fs.read("a.txt").unwrap(), b"mp_x.pk3");
+        assert_eq!(fs.read("a.txt").unwrap(), b"pak6.pk3");
     }
 
     /// A pure server's list of one pak.

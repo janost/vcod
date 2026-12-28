@@ -44,11 +44,10 @@ Result for one directory, highest priority first: plain iwds in descending
 name order, then the localized ones, English last. A mod directory added
 after `main` goes over `main`'s plain iwds, and its localized iwds over
 `main`'s localized ones. INFERRED (from the two rules above). CoD1's
-`search_paks` gives `localized_*` paks the same shape. CoD2 differs from
-1.1 in the name compare (upper-case where 1.1 lower-cases, no `mp_` rule)
-and the English tie-break. On the stock install the plain order is `iw_15`
-down to `iw_00`. VERIFIED (`cod2_search_path_reads_and_overrides` against
-the install).
+`search_paks` gives `localized_*` paks the same shape, and its name compare
+is the same one (cod11-server-handshake.md, "The compare"). On the stock
+install the plain order is `iw_15` down to `iw_00`. VERIFIED
+(`cod2_search_path_reads_and_overrides` against the install).
 
 Overrides on the stock install: `iw_15` replaces 8 of `iw_06`'s files
 (`ui_mp/menus.txt`, five `ui_mp` menus, three team menus) and

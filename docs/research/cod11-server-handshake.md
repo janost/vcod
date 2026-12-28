@@ -2415,9 +2415,9 @@ Defaults and order:
   `WARNING: sv_pure set but no PK3 files loaded` (`0x80d5540`). VERIFIED.
 - Order is the search path's, highest first: later game directory first, each
   directory's paks in reverse sorted order, all `localized_*` paks after the
-  rest. `FS_AddGameDirectory` sorts `mp_` as `zz` and `localized_` as a space.
-  VERIFIED (both captures: the homepath's `pak5..pak0`, the basepath's `pak6
-  pak5..pak0 bonneville`, then each one's localized paks).
+  rest. VERIFIED (both captures: the homepath's `pak5..pak0`, the basepath's
+  `pak6 pak5..pak0 bonneville`, then each one's localized paks). The order of
+  two names is "The compare" below.
 - Capture (`sv_pure 1` before the map loads, stock 1.1 basepath), configstring
   1's pak part. VERIFIED:
 
@@ -2429,6 +2429,61 @@ Defaults and order:
   arguments go) shows `sv_pure 1` with no `sv_paks`, the lists built under the
   load's 0, yet still drops clients without `cp`, as the drop reads the live
   cvar. VERIFIED.
+
+### The compare
+
+`FS_AddGameDirectory` hands the names of one directory to `qsort` with
+`paksort`. Server and client have the same one on every version. VERIFIED
+(the instructions):
+
+| | `paksort` | its byte compare |
+|---|---|---|
+| 1.1d | 0x80602c0 | inlined at 0x8060500 |
+| 1.1 `CoDMP.exe` | 0x42bbe0 | 0x42b860 |
+| 1.5b | 0x80645bf | 0x80641b7 |
+| 1.5 `CoDMP.exe` | 0x42dd80 | 0x42da00 |
+| UO 1.51b | 0x80644b2 | 0x80640aa |
+| `CoDUOMP.exe` | 0x42f820 | 0x42f490 |
+
+- `a`..`z` lose 0x20, `\` and `:` read as `/`, and the first byte that differs
+  decides. So `_` (0x5f) is above every letter and below `~`, whatever the
+  case. The extension takes part. CoD2's `iwdsort` is the same compare
+  (cod2-iwi-iwd.md, "The search path").
+- `localized_` is ten spaces for the sort. Of two such names an `english` one
+  comes before any other language, so it is searched later. The Linux servers
+  mount `english` alone; the clients take any of fourteen languages.
+- 1.1 alone, both sides: a leading `mp_` (lower case only) has `zz` stored over
+  its first two bytes for the sort. The way back writes `m`, a NUL and `_`, so
+  the name is `m` and the pak does not open. A pak named `zz_*` goes the same
+  way, and one named `sp_*` is skipped on purpose. 1.5 and UO have none of the
+  three rules.
+
+VERIFIED (live): one mod directory with the paks below, highest first in
+`sv_referencedPakNames` and the start's `Current search path:`. 1.5b and UO
+give the same list.
+
+| 1.1d | 1.5b, UO |
+|---|---|
+| `___CoDaM__CoD1.1__` | `___CoDaM__CoD1.1__` |
+| `___CoDaM_PowerServer__` | `___CoDaM_PowerServer__` |
+| `___CoDaM_HamGoodies__CoD1.1__` | `___CoDaM_HamGoodies__CoD1.1__` |
+| not mounted | `zz_x` |
+| `zzz_q` | `zzz_q` |
+| `zza` | `zza` |
+| not mounted | `sp_x` |
+| `MP_y` | `MP_y` |
+| not mounted | `mp_x` |
+| `a_c` | `a_c` |
+| `ab~` | `ab~` |
+| `aB` | `aB` |
+| `localized_english_b` | `localized_english_b` |
+
+`localized_dutch_a` and `localized_french_c` were in the directory too. No
+server mounted them.
+
+vcod: `archive_sort_key` (`pk3.rs`) for every game, client and server. Not as
+retail: vcod mounts `mp_*`, `zz_*` and `sp_*` paks on 1.1 too, at the place the
+compare gives them, and a localized pak of any language.
 
 ### The client side
 
