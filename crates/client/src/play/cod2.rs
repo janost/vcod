@@ -23,6 +23,7 @@ use vcod_cod2::net::{Client, Frame, NetView, UserCmd2};
 use vcod_cod2::ps;
 use vcod_common::asset_source::{Asset, AssetSource, PakCache};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
+use vcod_common::net::download::DownloadBudget;
 use vcod_common::net::meter::NetMeter;
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
 use vcod_common::pk3::{Pk3Fs, ServerPaks};
@@ -180,6 +181,7 @@ pub struct Cod2Session {
     /// The iwds the server references and the install lacks, fetched before the map loads and the
     /// `cp` goes (`CL_InitDownloads`, cod2-protocol.md 17.5).
     downloads: Option<Downloads>,
+    budget: DownloadBudget,
     /// Where and whether downloads go.
     opts: ConnectOpts,
     /// The newest gamestate's systeminfo `fs_game`.
@@ -340,6 +342,7 @@ impl Cod2Session {
             aimed_for: 0,
             cp_owed: false,
             downloads: None,
+            budget: DownloadBudget::default(),
             opts: ConnectOpts {
                 allow_download: false,
                 www_download: false,
@@ -900,6 +903,7 @@ impl Cod2Session {
         log::info!("cod2: Need iwds: {}", missing.join(" "));
         let server = self.server();
         let mut dls = Downloads::new(home.root(), &si, missing)
+            .with_budget(self.budget.clone())
             .with_www(self.opts.www_download)
             .with_server(server.map(|a| a.ip()));
         let first = dls.next_download();
@@ -1439,6 +1443,7 @@ impl Cod2Session {
         let view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()];
         let mut draw_cmd = None;
         if self.settled() && !self.cp_owed && self.view.snap.is_some() {
+            self.budget = DownloadBudget::default();
             let now = self.cmd_time();
             let last = self.sent.back().map_or(i32::MIN, |c| c.server_time);
             // Past what the pump sent while the map loaded.
@@ -2294,6 +2299,11 @@ pub(crate) mod tests {
             www_download: false,
             ..ConnectOpts::default()
         };
+        gamestate_on(&mut s, si);
+        s
+    }
+
+    fn gamestate_on(s: &mut Cod2Session, si: &str) {
         let gs = vcod_cod2::net::Gamestate2 {
             server_command_sequence: 0,
             configstrings: [(1u16, si.to_string())].into_iter().collect(),
@@ -2304,7 +2314,43 @@ pub(crate) mod tests {
         s.view.configstrings = vcod_cod2::net::ConfigStrings::from_gamestate(&gs);
         s.view.gamestates = 1;
         s.on_gamestate();
-        s
+    }
+
+    /// Each gamestate after `donedl` names another iwd.
+    #[test]
+    fn a_join_takes_64_files_and_the_world_starts_it_anew() {
+        use vcod_cod2::net::download::DownloadMsg;
+        let home = tempfile::tempdir().unwrap();
+        let mut s = session_on("", home.path(), true);
+        let round = |s: &mut Cod2Session, i: usize| {
+            let name = format!("f{i}");
+            // The checksum is of the entries' contents alone.
+            let entry = [("a.txt", name.as_bytes())];
+            let iwd = vcod_common::testing::pk3_with(&entry);
+            let sum = write_iwd(&home.path().join("sum.iwd"), &entry);
+            let si = format!("\\sv_referencedIwds\\{sum}\\sv_referencedIwdNames\\main/{name}");
+            gamestate_on(s, &si);
+            for (block, data) in [(0, iwd.clone()), (1, Vec::new())] {
+                let size = (block == 0).then_some(iwd.len() as i32);
+                s.download_message(&DownloadMsg::Block { block, size, data });
+            }
+            s.client.reliable_acknowledge = s.client.reliable_sequence;
+            let landed = home.path().join(format!("main/{name}.iwd")).is_file();
+            assert_eq!(landed, s.dropped.is_none(), "{name}");
+            s.dropped.clone()
+        };
+        for i in 0..60 {
+            assert_eq!(round(&mut s, i), None);
+        }
+        gamestate_on(&mut s, "");
+        s.view.snap = Some(snapshot(0, 0));
+        s.fly(&mut FlyCamera::new(Vec3::ZERO, 0.0), &Pk3Fs::empty());
+        for i in 60..124 {
+            assert_eq!(round(&mut s, i), None, "60 files, the world, then more");
+        }
+        let why = round(&mut s, 124).expect("a 65th file");
+        assert!(why.contains("main/f124.iwd") && why.contains("64 files and 4 GiB"));
+        assert!(!home.path().join("main/f124.iwd.tmp").exists());
     }
 
     fn write_iwd(path: &Path, entries: &[(&str, &[u8])]) -> i32 {

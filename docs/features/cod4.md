@@ -69,7 +69,8 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   `http://` under `cl_wwwDownload`; a failed fetch falls back to UDP, and
   on CoD4x so does a fetched file off the server's checksum. A server on
   the internet cannot redirect to an address on your own network, and an
-  iwd made to unpack without end is refused. A server's
+  iwd made to unpack without end is refused. One join's limits are
+  [CoD1's](cod1.md). A server's
   `sv_wwwDlDisconnected` leaves it, fetches and joins again. A
   file still different on the next gamestate ends the join, as on 1.7.
   On a pure server the client reads only the iwds the server lists, and an

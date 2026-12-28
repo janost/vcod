@@ -11,7 +11,10 @@ use std::path::{Path, PathBuf};
 use vcod_common::game::Game;
 use vcod_common::game_dir::{Home, plain_component, resolve_ci};
 use vcod_common::net::codec::{MsgReader, MsgWriter};
-use vcod_common::net::download::{Block, Download, MAX_DOWNLOAD_SIZE, UdpFile, full_block};
+use vcod_common::net::download::{
+    Block, Download, DownloadBudget, MAX_DOWNLOAD_SIZE, OverBudget, UdpFile, cannot_write,
+    full_block,
+};
 pub use vcod_common::pak_checksum::fs_iw_iwd;
 
 use super::ops::Svc;
@@ -212,6 +215,7 @@ pub struct Downloads {
     started: bool,
     www: bool,
     server: Option<IpAddr>,
+    budget: DownloadBudget,
 }
 
 impl Downloads {
@@ -226,6 +230,7 @@ impl Downloads {
             started: false,
             www: false,
             server: None,
+            budget: DownloadBudget::default(),
         }
     }
 
@@ -233,6 +238,12 @@ impl Downloads {
     /// redirect to such an address (`http::Fetch::spawn`).
     pub fn with_server(mut self, server: Option<IpAddr>) -> Self {
         self.server = server;
+        self
+    }
+
+    /// What the join may still download, over every queue it builds.
+    pub fn with_budget(mut self, budget: DownloadBudget) -> Self {
+        self.budget = budget;
         self
     }
 
@@ -280,7 +291,7 @@ impl Downloads {
                 out.push(DownloadEvent::Skipped(format!("Could not create {local}")));
                 continue;
             };
-            match Download::create(&remote, &resolve_ci(&self.root, &rel)) {
+            match Download::create(&remote, &resolve_ci(&self.root, &rel), &self.budget) {
                 Ok(spool) => {
                     self.current = Some(Current {
                         udp: UdpFile::new(spool),
@@ -290,6 +301,11 @@ impl Downloads {
                     self.started = true;
                     out.push(DownloadEvent::Command(format!("download {remote}")));
                     return out;
+                }
+                Err(e) if e.is::<OverBudget>() => {
+                    self.queue.clear();
+                    self.started = false;
+                    out.push(DownloadEvent::Failed(cannot_write(&remote, &e)));
                 }
                 Err(e) => out.push(DownloadEvent::Skipped(format!(
                     "Could not create {local}: {e:#}"

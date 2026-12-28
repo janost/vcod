@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail, ensure};
 use vcod_common::game_dir::{Home, confined_rel_path};
 use vcod_common::net::codec::{MsgReader, MsgWriter};
-use vcod_common::net::download::{Block, Download, UdpFile, cannot_write, check_archive};
+use vcod_common::net::download::{
+    Block, Download, DownloadBudget, MAX_DOWNLOAD_SIZE, UdpFile, cannot_write, check_archive,
+};
 use vcod_common::net::http::Fetch;
 use vcod_common::net::info_value_for_key;
 pub use vcod_common::pak_checksum::fs_iw_iwd;
@@ -285,10 +287,6 @@ const STOCK_DIRS: [&str; 8] = [
 /// libwww's event timeout for an `http` URL, 30000 ms (iw3mp.exe 0x500b61).
 const WWW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// The most bytes one download takes, on either transport: vcod's cap,
-/// past any mod's iwd or fastfile.
-pub const MAX_DOWNLOAD_BYTES: u64 = 1 << 30;
-
 /// The directory a server's own files sit in: `fs_game` when set, else
 /// `None` (stock `main`). One that leaves the install or names one of its
 /// own directories is `None` too: nothing is fetched into it.
@@ -489,6 +487,7 @@ pub struct Downloads {
     dialect: Dialect,
     /// The game server's address ([`Downloads::with_server`]).
     server: Option<IpAddr>,
+    budget: DownloadBudget,
 }
 
 impl Downloads {
@@ -503,6 +502,7 @@ impl Downloads {
             refetch: false,
             dialect: Dialect::V17,
             server: None,
+            budget: DownloadBudget::default(),
         }
     }
 
@@ -510,6 +510,12 @@ impl Downloads {
     /// redirect to such an address (`http::Fetch::spawn`).
     pub fn with_server(mut self, server: Option<IpAddr>) -> Self {
         self.server = server;
+        self
+    }
+
+    /// What the join may still download, over every queue it builds.
+    pub fn with_budget(mut self, budget: DownloadBudget) -> Self {
+        self.budget = budget;
         self
     }
 
@@ -693,7 +699,7 @@ impl Downloads {
             // listed one lands beside it.
             dest.set_extension(format!("{:08x}.iwd", sum as u32));
         }
-        let spool = match Download::replacing(&wanted.remote, &dest) {
+        let spool = match Download::replacing(&wanted.remote, &dest, &self.budget) {
             Ok(spool) => spool,
             Err(e) => return vec![self.abandon(cannot_write(&wanted.remote, &e))],
         };
@@ -730,7 +736,10 @@ impl Downloads {
         // 0x4744fb: a block past the one due asks for it again, an older one is a resend. The cap
         // on the announced size is vcod's.
         let cur = self.current.as_mut().unwrap();
-        match cur.udp.take(block, size, data, MAX_DOWNLOAD_BYTES) {
+        match cur
+            .udp
+            .take(block, size, data, u64::from(MAX_DOWNLOAD_SIZE))
+        {
             Block::Old => Vec::new(),
             Block::Ahead(due) => self.ask(Ask::Retransmit(due)).into_iter().collect(),
             Block::TooBig(why) | Block::Unwritable(why) => self.stop(why),
@@ -763,7 +772,7 @@ impl Downloads {
             XDownloadMsg::Begin { size, crc } => {
                 cur.udp.size = (*size).max(0) as u64;
                 cur.crc = *crc;
-                if cur.udp.size > MAX_DOWNLOAD_BYTES {
+                if cur.udp.size > u64::from(MAX_DOWNLOAD_SIZE) {
                     let why = format!("{} announced {size} bytes", cur.wanted.remote);
                     return self.stop(why);
                 }
@@ -894,11 +903,11 @@ impl Downloads {
 
 impl Current {
     /// The most bytes an HTTP fetch may take: the announced size, under
-    /// [`MAX_DOWNLOAD_BYTES`].
+    /// [`MAX_DOWNLOAD_SIZE`].
     fn limit(&self) -> u64 {
         match self.udp.size {
-            0 => MAX_DOWNLOAD_BYTES,
-            s => s.min(MAX_DOWNLOAD_BYTES),
+            0 => u64::from(MAX_DOWNLOAD_SIZE),
+            s => s.min(u64::from(MAX_DOWNLOAD_SIZE)),
         }
     }
 
@@ -1241,6 +1250,37 @@ mod tests {
         assert_eq!(dls.next_download(), []);
     }
 
+    /// The list of each round is another.
+    #[test]
+    fn a_join_takes_64_files_over_all_its_queues() {
+        let root = tempfile::tempdir().unwrap();
+        let budget = DownloadBudget::default();
+        let round = |i: i32| {
+            let ff = Wanted {
+                remote: format!("mods/x/{i}.ff"),
+                checksum: None,
+                size: Some(1),
+            };
+            let mut dls = Downloads::new(root.path(), vec![ff]).with_budget(budget.clone());
+            let mut evs = dls.next_download();
+            for (block, data) in [(0, vec![7]), (1, Vec::new())] {
+                let size = (block == 0).then_some(1);
+                evs.extend(dls.on_message(&DownloadMsg::Block { block, size, data }));
+            }
+            evs
+        };
+        for i in 0..64 {
+            let done = DownloadEvent::Command("donedl".into());
+            assert_eq!(round(i).last(), Some(&done), "file {i}");
+        }
+        let evs = round(64);
+        assert!(
+            matches!(&evs[0], DownloadEvent::Failed(w) if w.contains("64 files and 4 GiB")),
+            "{evs:?}"
+        );
+        assert!(!root.path().join("mods/x/64.ff.tmp").exists());
+    }
+
     /// A scratch root, removed on drop, and one queued file, its `download` sent.
     fn queued(wanted: Wanted) -> (tempfile::TempDir, Downloads) {
         let root = tempfile::tempdir().unwrap();
@@ -1290,7 +1330,7 @@ mod tests {
         let (_tmp, mut dls) = queued(ff);
         let evs = dls.on_message(&DownloadMsg::Block {
             block: 0,
-            size: Some(MAX_DOWNLOAD_BYTES as i32 + 1),
+            size: Some(MAX_DOWNLOAD_SIZE as i32 + 1),
             data: vec![7; 10],
         });
         assert_eq!(evs[0], DownloadEvent::Command("stopdl".into()));

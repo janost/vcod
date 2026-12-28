@@ -1933,7 +1933,6 @@ fn map_loader(
         return loading::MapLoader::without_downloads(map.to_string(), couldnt_load(map))
             .for_systeminfo(systeminfo);
     }
-    // The pak candidates in search order; `MapLoader` caps them.
     let exists = |rel: &std::path::Path| home.write(rel).exists();
     let game = vcod_common::game::Game::Cod1;
     let mut paks = vcod_common::pk3::search_paks(&home.search(game, dirs[0], dirs.get(1).copied()));

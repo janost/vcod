@@ -8,7 +8,10 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::JoinError;
 use super::protocol::Cod1Wire;
 use super::wire::Transport;
 use crate::game_dir::plain_component;
@@ -259,9 +262,72 @@ pub fn listed_checksum(systeminfo: &str, remote: &str) -> Option<i32> {
         .and_then(|p| p.checksum)
 }
 
-/// Largest file a server may announce over UDP, any game; the biggest stock
-/// pak is under 300 MiB.
-pub const MAX_DOWNLOAD_SIZE: u32 = 512 << 20;
+/// Largest file a server may send, any game and either transport: vcod's cap, past any mod's file.
+pub const MAX_DOWNLOAD_SIZE: u32 = 1 << 30;
+
+/// What one join may land and spool, vcod's bound on every game: a gamestate after `donedl` may name
+/// other files without end.
+const JOIN_FILES: u64 = 64;
+const JOIN_GIB: u64 = 4;
+
+/// What the server may still send before the player is in its world; a clone counts on the same
+/// one. A new one starts with the connect and with each entry into the world.
+#[derive(Clone, Debug)]
+pub struct DownloadBudget(Arc<Left>);
+
+#[derive(Debug)]
+struct Left {
+    /// Files that may still land.
+    files: AtomicU64,
+    /// Bytes that may still arrive, those of a transfer that fails too.
+    bytes: AtomicU64,
+}
+
+impl Default for DownloadBudget {
+    fn default() -> Self {
+        DownloadBudget(Arc::new(Left {
+            files: AtomicU64::new(JOIN_FILES),
+            bytes: AtomicU64::new(JOIN_GIB << 30),
+        }))
+    }
+}
+
+impl DownloadBudget {
+    /// Before a file is asked for.
+    fn check(&self) -> Result<(), OverBudget> {
+        let left = |n: &AtomicU64| n.load(Ordering::Relaxed) > 0;
+        (left(&self.0.files) && left(&self.0.bytes))
+            .then_some(())
+            .ok_or(OverBudget)
+    }
+
+    fn take_bytes(&self, n: usize) -> Result<(), OverBudget> {
+        let left = self.0.bytes.load(Ordering::Relaxed).checked_sub(n as u64);
+        self.0.bytes.store(left.unwrap_or(0), Ordering::Relaxed);
+        left.map(|_| ()).ok_or(OverBudget)
+    }
+
+    fn take_file(&self) {
+        let left = self.0.files.load(Ordering::Relaxed).saturating_sub(1);
+        self.0.files.store(left, Ordering::Relaxed);
+    }
+}
+
+/// The join's [`DownloadBudget`] is used up.
+#[derive(Debug)]
+pub struct OverBudget;
+
+impl std::fmt::Display for OverBudget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "one join takes at most {JOIN_FILES} files and {JOIN_GIB} GiB. Join again to download \
+             the rest, or set cl_allowDownload 0 to download nothing"
+        )
+    }
+}
+
+impl std::error::Error for OverBudget {}
 
 /// The most a downloaded pak may hold inflated. The largest archive of the four games and of 28
 /// third-party paks holds 619 MB (CoD1's `pak4.pk3`).
@@ -304,8 +370,11 @@ pub fn full_block(wire: i16, due: i32) -> i32 {
     due + i32::from(wire.wrapping_sub(due as i16))
 }
 
-/// What a player is told of a file the system would not write.
+/// What a player is told of a file the system would not write or the join's budget does not hold.
 pub fn cannot_write(remote: &str, e: &anyhow::Error) -> String {
+    if e.is::<OverBudget>() {
+        return JoinError::download(remote, e).to_string();
+    }
     format!("Cannot write {remote}: {}", e.root_cause())
 }
 
@@ -323,19 +392,41 @@ pub struct Download {
     /// From block 0; 0 until then.
     pub size: u32,
     pub received: u64,
+    budget: DownloadBudget,
+}
+
+/// A [`Download`]'s file for an HTTP transfer's thread.
+pub struct Spool {
+    file: File,
+    budget: DownloadBudget,
+}
+
+impl Write for Spool {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.budget
+            .take_bytes(buf.len())
+            .map_err(std::io::Error::other)?;
+        self.file.write_all(buf)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
 }
 
 impl Download {
-    /// A spool for `dest`, which must not exist yet.
-    pub fn create(remote: &str, dest: &Path) -> anyhow::Result<Self> {
+    /// A spool for `dest`, which must not exist yet. [`OverBudget`] when `budget` is used up.
+    pub fn create(remote: &str, dest: &Path, budget: &DownloadBudget) -> anyhow::Result<Self> {
         if dest.exists() {
             bail!("{} already exists, refusing to overwrite", dest.display());
         }
-        Self::replacing(remote, dest)
+        Self::replacing(remote, dest, budget)
     }
 
     /// A spool whose [`Self::land`] replaces whatever sits at `dest`.
-    pub fn replacing(remote: &str, dest: &Path) -> anyhow::Result<Self> {
+    pub fn replacing(remote: &str, dest: &Path, budget: &DownloadBudget) -> anyhow::Result<Self> {
+        budget.check()?;
         if let Some(dir) = dest.parent() {
             std::fs::create_dir_all(dir)
                 .with_context(|| format!("cannot create {}", dir.display()))?;
@@ -353,6 +444,7 @@ impl Download {
             next_block: 0,
             size: 0,
             received: 0,
+            budget: budget.clone(),
         })
     }
 
@@ -366,8 +458,11 @@ impl Download {
     }
 
     /// A second handle on the spool, for an HTTP transfer's thread.
-    pub fn spool(&self) -> std::io::Result<File> {
-        self.open()?.try_clone()
+    pub fn spool(&self) -> std::io::Result<Spool> {
+        Ok(Spool {
+            file: self.open()?.try_clone()?,
+            budget: self.budget.clone(),
+        })
     }
 
     fn open(&self) -> std::io::Result<&File> {
@@ -377,6 +472,7 @@ impl Download {
     }
 
     pub fn accept_block(&mut self, data: &[u8]) -> anyhow::Result<()> {
+        self.budget.take_bytes(data.len())?;
         self.open()?
             .write_all(data)
             .with_context(|| format!("cannot write {}", self.tmp.display()))?;
@@ -411,7 +507,9 @@ impl Download {
     pub fn land(mut self) -> anyhow::Result<()> {
         self.file = None;
         std::fs::rename(&self.tmp, &self.dest)
-            .with_context(|| format!("cannot rename into {}", self.dest.display()))
+            .with_context(|| format!("cannot rename into {}", self.dest.display()))?;
+        self.budget.take_file();
+        Ok(())
     }
 
     /// Ends the transfer; the spool goes with it ([`Drop`]).
@@ -795,7 +893,7 @@ mod tests {
         let dest = dir.join("main/foo.pk3");
 
         let zip = crate::testing::pk3_bytes();
-        let mut dl = Download::create("main/foo.pk3", &dest).unwrap();
+        let mut dl = Download::create("main/foo.pk3", &dest, &DownloadBudget::default()).unwrap();
         dl.accept_block(&zip[..10]).unwrap();
         dl.accept_block(&zip[10..]).unwrap();
         assert_eq!(dl.next_block, 2);
@@ -809,7 +907,7 @@ mod tests {
         dl.finish(Some(sum)).unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), zip);
 
-        assert!(Download::create("main/foo.pk3", &dest).is_err());
+        assert!(Download::create("main/foo.pk3", &dest, &DownloadBudget::default()).is_err());
     }
 
     #[test]
@@ -818,7 +916,7 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let dest = dir.join("main/bad.pk3");
 
-        let mut dl = Download::create("main/bad.pk3", &dest).unwrap();
+        let mut dl = Download::create("main/bad.pk3", &dest, &DownloadBudget::default()).unwrap();
         dl.accept_block(b"<html>not a pk3</html>").unwrap();
         let err = dl.finish(None).unwrap_err();
         assert!(err.to_string().contains("not a valid pk3"), "{err:#}");
@@ -835,7 +933,12 @@ mod tests {
     fn finish_rejects_a_zip_bomb() {
         let finish = |zip: &[u8]| {
             let tmp = tempfile::tempdir().unwrap();
-            let mut dl = Download::create("main/b.pk3", &tmp.path().join("main/b.pk3")).unwrap();
+            let mut dl = Download::create(
+                "main/b.pk3",
+                &tmp.path().join("main/b.pk3"),
+                &DownloadBudget::default(),
+            )
+            .unwrap();
             dl.accept_block(zip).unwrap();
             let done = dl.finish(None).map_err(|e| e.to_string());
             let left = std::fs::read_dir(tmp.path().join("main")).unwrap().count();
@@ -866,7 +969,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
         let dest = dir.join("main/foo.pk3");
-        let mut dl = Download::create("main/foo.pk3", &dest).unwrap();
+        let mut dl = Download::create("main/foo.pk3", &dest, &DownloadBudget::default()).unwrap();
         dl.accept_block(&crate::testing::pk3_bytes()).unwrap();
         let err = dl.finish(Some(1234)).unwrap_err();
         let wrong = err
@@ -881,7 +984,9 @@ mod tests {
     fn udp_blocks_land_in_order_and_inside_the_announced_size() {
         let tmp = tempfile::tempdir().unwrap();
         let dest = tmp.path().join("main/z.iwd");
-        let mut f = UdpFile::new(Download::create("main/z.iwd", &dest).unwrap());
+        let mut f = UdpFile::new(
+            Download::create("main/z.iwd", &dest, &DownloadBudget::default()).unwrap(),
+        );
         assert_eq!(f.take(1, None, b"x", 10), Block::Ahead(0));
         assert_eq!(
             f.take(0, Some(3), b"ab", 10),
@@ -908,12 +1013,50 @@ mod tests {
         );
         f.spool.land().unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"abc");
-        let mut f =
-            UdpFile::new(Download::create("main/y.iwd", &tmp.path().join("main/y.iwd")).unwrap());
+        let mut f = UdpFile::new(
+            Download::create(
+                "main/y.iwd",
+                &tmp.path().join("main/y.iwd"),
+                &DownloadBudget::default(),
+            )
+            .unwrap(),
+        );
         assert!(
             matches!(f.take(0, Some(11), b"", 10), Block::TooBig(_)),
             "past the cap"
         );
+    }
+
+    #[test]
+    fn a_join_spools_no_more_than_its_budget() {
+        let tmp = tempfile::tempdir().unwrap();
+        let budget = DownloadBudget(Arc::new(Left {
+            files: AtomicU64::new(64),
+            bytes: AtomicU64::new(10),
+        }));
+        let start = |name: &str| Download::create(name, &tmp.path().join(name), &budget);
+        let [mut failed, mut udp] =
+            ["a.pk3", "b.pk3"].map(|name| UdpFile::new(start(name).unwrap()));
+        let www = start("c.pk3").unwrap();
+        failed.take(0, Some(6), b"abcdef", 1 << 30);
+        drop(failed);
+        assert!(
+            matches!(
+                udp.take(0, Some(1 << 20), b"abcd", 1 << 30),
+                Block::Took { .. }
+            ),
+            "announced bytes counted"
+        );
+        let e = www.spool().unwrap().write_all(b"x").unwrap_err();
+        assert!(e.to_string().contains("64 files and 4 GiB"), "HTTP: {e}");
+        let Block::Unwritable(why) = udp.take(1, None, b"x", 1 << 30) else {
+            panic!("UDP");
+        };
+        assert!(
+            why.contains("b.pk3") && why.contains("cl_allowDownload"),
+            "{why}"
+        );
+        assert!(start("d.pk3").is_err_and(|e| e.is::<OverBudget>()));
     }
 
     #[test]
@@ -947,7 +1090,7 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let dest = dir.join("main/bar.pk3");
 
-        let mut dl = Download::create("main/bar.pk3", &dest).unwrap();
+        let mut dl = Download::create("main/bar.pk3", &dest, &DownloadBudget::default()).unwrap();
         dl.accept_block(b"partial").unwrap();
         dl.abort();
         assert!(
@@ -957,7 +1100,7 @@ mod tests {
                 .is_none()
         );
         // A transfer dropped mid-way, by a session that ended, the same.
-        let mut dl = Download::create("main/bar.pk3", &dest).unwrap();
+        let mut dl = Download::create("main/bar.pk3", &dest, &DownloadBudget::default()).unwrap();
         dl.accept_block(b"partial").unwrap();
         drop(dl);
         assert!(

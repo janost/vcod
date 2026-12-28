@@ -5,7 +5,6 @@
 
 use crate::text::{latin1, latin1_bytes};
 use anyhow::{Context, bail};
-use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
@@ -180,7 +179,12 @@ pub struct Fetch {
 impl Fetch {
     /// `from` is the game server's address ([`address`]; `None` counts as one on the internet). A
     /// body over `limit` bytes, or shorter than its `Content-Length`, fails.
-    pub fn spawn(url: &str, out: File, limit: u64, from: Option<IpAddr>) -> anyhow::Result<Fetch> {
+    pub fn spawn(
+        url: &str,
+        out: impl Write + Send + 'static,
+        limit: u64,
+        from: Option<IpAddr>,
+    ) -> anyhow::Result<Fetch> {
         Self::spawn_timed(url, out, limit, from, CONNECT_TIMEOUT)
     }
 
@@ -188,7 +192,7 @@ impl Fetch {
     /// libwww waits 30 s, cod4-handshake.md 11).
     pub fn spawn_timed(
         url: &str,
-        out: File,
+        out: impl Write + Send + 'static,
         limit: u64,
         from: Option<IpAddr>,
         connect: Duration,
@@ -238,7 +242,7 @@ impl Drop for Fetch {
 fn get(
     original: &str,
     mut url: Url,
-    mut out: File,
+    mut out: impl Write,
     received: &AtomicU64,
     cancel: &AtomicBool,
     limit: u64,
@@ -332,6 +336,7 @@ fn get(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
     use std::net::TcpListener;
     use std::time::Instant;
 
