@@ -43,6 +43,29 @@ pub fn on_console_close(_: impl Fn() -> bool + Send + Sync + 'static) -> std::io
     Ok(())
 }
 
+/// Runs `install`, which puts a handler on SIGHUP, then ignores the signal again if it was ignored
+/// before: `nohup` starts a program so.
+#[cfg(unix)]
+pub fn keep_ignored_hangup<T>(install: impl FnOnce() -> T) -> T {
+    // SAFETY: a null new action only reads the old one into `old`.
+    let ignored = unsafe {
+        let mut old: libc::sigaction = std::mem::zeroed();
+        libc::sigaction(libc::SIGHUP, std::ptr::null(), &mut old) == 0
+            && old.sa_sigaction == libc::SIG_IGN
+    };
+    let installed = install();
+    if ignored {
+        // SAFETY: installs `SIG_IGN`, no handler code runs.
+        unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
+    }
+    installed
+}
+
+#[cfg(not(unix))]
+pub fn keep_ignored_hangup<T>(install: impl FnOnce() -> T) -> T {
+    install()
+}
+
 /// The console's input mode to put back, 0 when nothing changed it.
 #[cfg(windows)]
 static INPUT_MODE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);

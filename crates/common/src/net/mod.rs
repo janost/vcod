@@ -148,9 +148,9 @@ pub struct UdpTransport {
 
 impl UdpTransport {
     /// `addr` is `host[:port]`, the port 28960 when left out, as the
-    /// browser's and `rcon`'s ([`master::parse_address`]).
+    /// browser's and `rcon`'s ([`master::resolve_blocking`]).
     pub fn connect(addr: &str) -> anyhow::Result<Self> {
-        let to = master::resolve(addr)?;
+        let to = master::resolve_blocking(addr)?;
         let sock = UdpSocket::bind("0.0.0.0:0")?;
         sock.connect(to)?;
         Self::from_socket(sock, lan::is_lan)

@@ -152,6 +152,7 @@ fn is_local(ip: IpAddr) -> bool {
 /// The server chose the URL, so a host on the player's own network ([`is_local`]) is refused,
 /// unless the game server `from` is on such a network itself. Retail asks any.
 fn address(url: &Url, from: Option<IpAddr>) -> anyhow::Result<SocketAddr> {
+    #[expect(clippy::disallowed_methods, reason = "on the fetch's thread")]
     let mut found = (url.host.as_str(), url.port)
         .to_socket_addrs()
         .with_context(|| format!("cannot resolve {}", url.host))?

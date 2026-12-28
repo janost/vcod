@@ -295,9 +295,10 @@ command: every command in the rcon table below, with no password. The
 output goes to the log on stderr; the line is not echoed back. At EOF the
 server stops reading for good and keeps running, so `</dev/null` and a
 service manager are fine. Started in the background from a shell, it does
-not stop on its read. A hangup (SIGHUP) runs `quit`, under `nohup` too; start
-the server with `setsid` to keep it out of the terminal's reach. After `killserver` the server answers nothing until
-a `map` typed here loads a level. `--no-console` leaves stdin alone.
+not stop on its read. A hangup (SIGHUP) runs `quit`; a server started with
+`nohup` ignores it and stays up when its terminal closes. After `killserver`
+the server answers nothing until a `map` typed here loads a level.
+`--no-console` leaves stdin alone.
 
 CoD1 (1.1, 1.5, UO) on a terminal runs retail's line editor: up and down
 walk the last 32 lines, tab completes the first word against the commands
@@ -386,9 +387,9 @@ the server quit, the master gets its flatline, and the process ends.
 
 | Exit code | When |
 |---|---|
-| 0 | `quit`, Ctrl-C, SIGTERM, SIGHUP or the console window's X |
+| 0 | `quit`, Ctrl-C, SIGTERM, SIGHUP (not under `nohup`) or the console window's X |
 | 1 | A failed start, or no map left to load |
-| 130 | Ctrl-C, SIGTERM or SIGHUP before the first map is up, or a second one during the shutdown |
+| 130 | Ctrl-C, SIGTERM or SIGHUP (not under `nohup`) before the first map is up, or a second one during the shutdown |
 
 ### As a service
 

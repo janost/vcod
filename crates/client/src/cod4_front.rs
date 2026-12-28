@@ -584,6 +584,7 @@ impl App {
         if self.server_starting() {
             return;
         }
+        self.lookup = None;
         self.stop_server();
         let req = create::StartServer {
             map,
