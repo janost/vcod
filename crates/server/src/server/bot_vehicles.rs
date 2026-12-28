@@ -943,16 +943,11 @@ struct HullFits {
     /// ([`CollisionWorld::model_poses`]), when the fits were taken.
     linked: Vec<bool>,
     poses: Vec<(usize, [u32; 12], Reach)>,
-    /// The fit keys every node of the graph generation `warm_graph` has a
-    /// fit for, since the last relink that saw a link change.
-    warmed: Vec<u32>,
+    /// The ground of each hull size whose fits are taken on every node of the
+    /// graph generation `warm_graph`, since the last relink that dropped any.
+    grounds: Vec<Ground>,
     warm_graph: u64,
-    /// The background pass ([`HullFits::warm_off_tick`]): the keys it
-    /// fills, for which graph generation and link epoch, its next node,
-    /// and the thread testing what it found missing.
-    pass: Vec<(u32, f32)>,
-    pass_at: (u64, u64),
-    warm: usize,
+    /// The background pass ([`HullFits::warm_off_tick`]).
     worker: Option<FitWorker>,
     /// The graph generation whose background pass a dead worker ended:
     /// its plans take their own tests.
@@ -972,7 +967,7 @@ impl HullFits {
         let poses = collision.model_poses();
         if linked.len() != self.linked.len() {
             self.fit.clear();
-            self.warmed.clear();
+            self.grounds.clear();
             self.links += 1;
             self.spawn = collision.model_boxes();
         } else if linked != self.linked || poses != self.poses {
@@ -997,7 +992,7 @@ impl HullFits {
                 !moved.iter().any(|at| at.meets(&Reach { lo, hi }, 2.0))
             });
             if self.fit.len() != before || self.worker.is_some() {
-                self.warmed.clear();
+                self.grounds.clear();
                 self.links += 1;
             }
         }
@@ -1006,88 +1001,78 @@ impl HullFits {
 }
 
 impl HullFits {
-    /// The warm pass off the tick: looks up [`WARM_LOOKUPS`] fits of `keys` a tick from
-    /// node `warm` on, has a thread test the missing ones over a copy of the collision and
-    /// files its answers. A relink or a new graph starts it over.
+    /// The warm pass off the tick for `hulls`, which have no ground yet: looks up [`WARM_LOOKUPS`]
+    /// fits a tick, has a thread test the missing ones over a copy of the collision and lay the
+    /// grounds, and files its answers. A relink, a new graph or a new hull size starts it over.
     fn warm_off_tick(
         &mut self,
         g: &std::sync::Arc<crate::nav::NavGraph>,
         collision: &vcod_common::collision::CollisionWorld,
-        keys: Vec<(u32, f32)>,
+        hulls: Vec<HullSize>,
         graph: u64,
     ) {
         if self.dead == Some(graph) {
             return;
         }
-        if (self.worker.as_ref()).is_some_and(|w| w.graph != graph || w.links != self.links) {
-            self.stop_worker();
-        }
-        let bits = |n: u32| g.nodes[n as usize].to_array().map(f32::to_bits);
-        if let Some(w) = self.worker.as_mut() {
-            loop {
-                match w.done.try_recv() {
-                    Ok(done) => {
-                        w.out -= 1;
-                        for (n, key, fit) in done {
-                            self.fit.entry((bits(n), key)).or_insert(fit);
-                        }
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        return self.worker_died(graph);
-                    }
-                }
-            }
-        }
-        if self.pass != keys || self.pass_at != (graph, self.links) {
-            (self.pass, self.pass_at, self.warm) = (keys, (graph, self.links), 0);
-        }
-        if self.pass.is_empty() {
-            return;
-        }
-        if self.warm < g.nodes.len() {
-            let mut missing = Vec::new();
-            let mut lookups = 0;
-            while self.warm < g.nodes.len() && lookups < WARM_LOOKUPS {
-                let n = self.warm as u32;
-                for &(key, r) in &self.pass {
-                    lookups += 1;
-                    if !self.fit.contains_key(&(bits(n), key)) {
-                        missing.push((n, key, r));
-                    }
-                }
-                self.warm += 1;
-            }
-            if !missing.is_empty() {
-                let links = self.links;
-                let w = (self.worker).get_or_insert_with(|| {
-                    FitWorker::start(g.clone(), collision.clone(), graph, links)
-                });
-                if w.jobs.send(missing).is_err() {
-                    return self.worker_died(graph);
-                }
-                w.out += 1;
-            }
-        } else if self.worker.as_ref().is_none_or(|w| w.out == 0) {
-            self.warmed.extend(self.pass.drain(..).map(|k| k.0));
+        if self.worker.as_ref().is_some_and(|w| {
+            (w.graph, w.links) != (graph, self.links) || hulls.iter().any(|h| !w.hulls.contains(h))
+        }) {
             self.worker = None;
         }
-    }
-
-    /// Drops the background worker and the answers it still owes; the pass
-    /// looks its nodes up again.
-    fn stop_worker(&mut self) {
-        (self.worker, self.warm) = (None, 0);
+        if hulls.is_empty() {
+            self.worker = None;
+            return;
+        }
+        let links = self.links;
+        let w = (self.worker).get_or_insert_with(|| {
+            FitWorker::start(g.clone(), collision.clone(), hulls, graph, links)
+        });
+        let bits = |n: usize| g.nodes[n].to_array().map(f32::to_bits);
+        loop {
+            match w.done.try_recv() {
+                Ok(done) => {
+                    for (n, key, fit) in done.tested {
+                        self.fit.entry((bits(n), key)).or_insert(fit);
+                    }
+                    if !done.grounds.is_empty() {
+                        self.grounds.extend(done.grounds);
+                        self.worker = None;
+                        return;
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return self.worker_died(graph),
+            }
+        }
+        let mut known = Vec::new();
+        while w.sent < g.nodes.len() && known.len() < WARM_LOOKUPS {
+            let at = bits(w.sent);
+            known.extend((w.keys.iter()).map(|&(key, _)| self.fit.get(&(at, key)).copied()));
+            w.sent += 1;
+        }
+        if !known.is_empty() && w.jobs.send(known).is_err() {
+            self.worker_died(graph);
+        }
     }
 
     /// A worker that panicked ends the background pass for graph
     /// generation `graph`: a new one would meet the same fit again.
     fn worker_died(&mut self, graph: u64) {
         log::warn!("bots: the hull fit thread died; drivers test their own fits on this graph");
-        self.stop_worker();
-        self.pass.clear();
+        self.worker = None;
         self.dead = Some(graph);
     }
+}
+
+/// The fit keys and radii `hulls`' plans read, each once.
+fn fit_keys(hulls: &[HullSize]) -> Vec<(u32, f32)> {
+    let mut keys: Vec<(u32, f32)> = (hulls.iter())
+        .flat_map(|h| h.radii())
+        .map(|r| (r as u32, r))
+        .collect();
+    keys.sort_by_key(|k| k.0);
+    keys.dedup_by_key(|k| k.0);
+    keys
 }
 
 /// A thread testing fits for [`HullFits::warm_off_tick`] over a copy of the
@@ -1096,29 +1081,59 @@ impl HullFits {
 struct FitWorker {
     graph: u64,
     links: u64,
-    jobs: std::sync::mpsc::Sender<Vec<(u32, u32, f32)>>,
-    done: std::sync::mpsc::Receiver<Vec<(u32, u32, bool)>>,
-    /// Batches sent and not yet back.
-    out: usize,
+    /// The hull sizes it lays the grounds of, and their fits' keys and radii.
+    hulls: Vec<HullSize>,
+    keys: Vec<(u32, f32)>,
+    /// The nodes sent so far.
+    sent: usize,
+    /// The next nodes' fits as the cache has them, a node's by `keys`.
+    jobs: std::sync::mpsc::Sender<Vec<Option<bool>>>,
+    done: std::sync::mpsc::Receiver<Warmed>,
+}
+
+/// What the worker made of a batch: the fits it tested (node, key, fit) and,
+/// after the last node, the grounds.
+struct Warmed {
+    tested: Vec<(usize, u32, bool)>,
+    grounds: Vec<Ground>,
 }
 
 impl FitWorker {
     fn start(
         g: std::sync::Arc<crate::nav::NavGraph>,
         collision: vcod_common::collision::CollisionWorld,
+        hulls: Vec<HullSize>,
         graph: u64,
         links: u64,
     ) -> Self {
-        let (jobs, todo) = std::sync::mpsc::channel::<Vec<(u32, u32, f32)>>();
+        let (jobs, todo) = std::sync::mpsc::channel::<Vec<Option<bool>>>();
         let (answer, done) = std::sync::mpsc::channel();
+        let keys = fit_keys(&hulls);
+        let (its_hulls, its_keys) = (hulls.clone(), keys.clone());
         std::thread::Builder::new()
             .name("hull fits".into())
             .spawn(move || {
-                for batch in todo {
-                    let fits: Vec<(u32, u32, bool)> = (batch.into_iter())
-                        .map(|(n, key, r)| (n, key, test_fit(&collision, g.nodes[n as usize], r)))
-                        .collect();
-                    if answer.send(fits).is_err() {
+                let mut fits: Vec<bool> = Vec::with_capacity(g.nodes.len() * its_keys.len());
+                for known in todo {
+                    let mut tested = Vec::new();
+                    for fit in known {
+                        let n = fits.len() / its_keys.len();
+                        let (key, r) = its_keys[fits.len() % its_keys.len()];
+                        fits.push(fit.unwrap_or_else(|| {
+                            let fit = test_fit(&collision, g.nodes[n], r);
+                            tested.push((n, key, fit));
+                            fit
+                        }));
+                    }
+                    let mut grounds = Vec::new();
+                    if fits.len() == g.nodes.len() * its_keys.len() {
+                        let fits = |n: u32, r: f32| {
+                            let k = its_keys.iter().position(|k| k.0 == r as u32);
+                            k.is_some_and(|k| fits[n as usize * its_keys.len() + k])
+                        };
+                        grounds.extend(its_hulls.iter().map(|&h| Ground::lay(&g, h, fits)));
+                    }
+                    if answer.send(Warmed { tested, grounds }).is_err() {
                         break;
                     }
                 }
@@ -1127,11 +1142,122 @@ impl FitWorker {
         FitWorker {
             graph,
             links,
+            hulls,
+            keys,
+            sent: 0,
             jobs,
             done,
-            out: 0,
         }
     }
+}
+
+/// Where a hull of one size drives over a graph: over the nodes it fits on,
+/// and over those with room for its full width.
+struct Ground {
+    hull: HullSize,
+    hard: Ways,
+    wide: Ways,
+}
+
+impl Ground {
+    /// `fits` tells whether a box of a radius of `hull`'s fits on a node.
+    fn lay(g: &crate::nav::NavGraph, hull: HullSize, fits: impl Fn(u32, f32) -> bool) -> Self {
+        let [r, wide, _] = hull.radii();
+        Ground {
+            hull,
+            hard: Ways::new(g, |n| fits(n, r)),
+            wide: Ways::new(g, |n| fits(n, r) && fits(n, wide)),
+        }
+    }
+}
+
+/// Which nodes a hull gets to from which: what a [`search`] without a limit
+/// finds a route between, looked up.
+struct Ways {
+    /// Each node's strongly connected component over the [`drivable`] edges
+    /// between nodes that fit; [`NO_FIT`] for the others.
+    comp: Vec<u32>,
+    /// Each component's nodes, and the components an edge leads to from it:
+    /// some edges run one way.
+    members: Vec<Vec<u32>>,
+    out: Vec<Vec<u32>>,
+}
+
+const NO_FIT: u32 = u32::MAX;
+
+impl Ways {
+    fn new(g: &crate::nav::NavGraph, fits: impl Fn(u32) -> bool) -> Self {
+        let fits: Vec<bool> = (0..g.nodes.len() as u32).map(fits).collect();
+        let drives = |a: u32, e: &crate::nav::Edge| {
+            let (p, q) = (g.nodes[a as usize], g.nodes[e.to as usize]);
+            fits[a as usize] && fits[e.to as usize] && drivable(p, q, e)
+        };
+        let mut comp = g.components_by(drives);
+        // Numbered again without the nodes that do not fit, each a component of its own.
+        let mut ids = vec![NO_FIT; comp.len()];
+        let mut members: Vec<Vec<u32>> = Vec::new();
+        for (n, c) in comp.iter_mut().enumerate() {
+            let id = &mut ids[*c as usize];
+            if fits[n] && *id == NO_FIT {
+                *id = members.len() as u32;
+                members.push(Vec::new());
+            }
+            *c = *id;
+            if fits[n] {
+                members[*c as usize].push(n as u32);
+            }
+        }
+        let mut out: Vec<Vec<u32>> = vec![Vec::new(); members.len()];
+        for (a, edges) in g.edges.iter().enumerate() {
+            for e in edges.iter().filter(|e| drives(a as u32, e)) {
+                let (c, to) = (comp[a], comp[e.to as usize]);
+                if c != to && !out[c as usize].contains(&to) {
+                    out[c as usize].push(to);
+                }
+            }
+        }
+        Ways { comp, members, out }
+    }
+
+    /// The components a hull by node `from`, which needs no fit there, gets to.
+    fn reach(&self, g: &crate::nav::NavGraph, from: u32) -> Vec<u32> {
+        let p = g.nodes[from as usize];
+        let next = (g.edges[from as usize].iter())
+            .filter(|e| drivable(p, g.nodes[e.to as usize], e))
+            .map(|e| e.to);
+        let mut todo: Vec<u32> = std::iter::once(from)
+            .chain(next)
+            .map(|n| self.comp[n as usize])
+            .filter(|&c| c != NO_FIT)
+            .collect();
+        let mut on = Vec::new();
+        while let Some(c) = todo.pop() {
+            if !on.contains(&c) {
+                on.push(c);
+                todo.extend(&self.out[c as usize]);
+            }
+        }
+        on
+    }
+
+    /// How near node `to` a hull by node `from` gets: 0 where it gets there.
+    fn nearest(&self, g: &crate::nav::NavGraph, from: u32, to: u32) -> f32 {
+        let on = self.reach(g, from);
+        if on.contains(&self.comp[to as usize]) {
+            return 0.0;
+        }
+        let nodes = on.iter().flat_map(|&c| &self.members[c as usize]);
+        std::iter::once(&from)
+            .chain(nodes)
+            .map(|&n| g.nodes[n as usize].distance(g.nodes[to as usize]))
+            .fold(f32::INFINITY, f32::min)
+    }
+}
+
+/// Whether a hull takes edge `e` from a node at `p` to its end at `q`: no
+/// jump, no leap and no more than a step up or down.
+fn drivable(p: glam::Vec3, q: glam::Vec3, e: &crate::nav::Edge) -> bool {
+    !e.jump && !e.leap && (q.z - p.z).abs() <= vcod_common::pmove::STEPSIZE
 }
 
 /// Whether a hull of fit radius `r` fits on a node at `node`.
@@ -1305,11 +1431,18 @@ impl Server {
         Some(ahead.into())
     }
 
-    /// Fills the hull fit cache for every node and every live vehicle's box, at once where
-    /// the graph is built on the tick, else off it ([`HullFits::warm_off_tick`]). Taking a
-    /// fit early changes no answer a plan reads (cod4-server-frame.md 15.4).
+    /// Fills the hull fit cache for every node and every live vehicle's box and lays their
+    /// grounds, at once where the graph is built on the tick, else off it
+    /// ([`HullFits::warm_off_tick`]). When that is changes no route (cod4-server-frame.md 15.4).
     pub(super) fn warm_hull_fits(&mut self) {
         let background = self.game.module.driver.nav_background;
+        let graph = self.game.module.driver.graph;
+        let hull = &mut self.game.module.bot_drives.fits;
+        if hull.warm_graph != graph {
+            hull.warm_graph = graph;
+            hull.grounds.clear();
+            hull.worker = None;
+        }
         let (Some(g), Some(world), Some(rt)) = (
             self.game.module.driver.nav.as_ref(),
             self.game.world.as_ref(),
@@ -1322,35 +1455,26 @@ impl Server {
             || crate::game::builtins::cvar::atoi(&self.live_cvar(cvar::VEHICLES, "1")) == 0
         {
             // No thread idles on a copy of the collision with no hull to fill.
-            self.game.module.bot_drives.fits.stop_worker();
+            self.game.module.bot_drives.fits.worker = None;
             return;
         }
         let hull = &mut self.game.module.bot_drives.fits;
         hull.relink(&world.collision);
-        let graph = self.game.module.driver.graph;
-        if hull.warm_graph != graph {
-            hull.warm_graph = graph;
-            hull.warmed.clear();
-            hull.worker = None;
+        let mut hulls: Vec<HullSize> = Vec::new();
+        for v in host.vehicles.live.values() {
+            let size = HullSize::of(host.vehicles.info_of(v));
+            if !hulls.contains(&size) && hull.grounds.iter().all(|gr| gr.hull != size) {
+                hulls.push(size);
+            }
         }
-        // Each box's fit radii, as `plan_route` keys them, not yet warmed.
-        let mut keys: Vec<(u32, f32)> = host
-            .vehicles
-            .live
-            .values()
-            .flat_map(|v| HullSize::of(host.vehicles.info_of(v)).radii())
-            .map(|r| (r as u32, r))
-            .filter(|k| !hull.warmed.contains(&k.0))
-            .collect();
-        keys.sort_by_key(|k| k.0);
-        keys.dedup_by_key(|k| k.0);
         if background {
-            hull.warm_off_tick(g, &world.collision, keys, graph);
+            hull.warm_off_tick(g, &world.collision, hulls, graph);
             return;
         }
-        if keys.is_empty() {
+        if hulls.is_empty() {
             return;
         }
+        let keys = fit_keys(&hulls);
         let bits = |n: u32| g.nodes[n as usize].to_array().map(f32::to_bits);
         let todo: Vec<(u32, u32, f32)> = (0..g.nodes.len() as u32)
             .flat_map(|n| keys.iter().map(move |&(key, r)| (n, key, r)))
@@ -1366,7 +1490,9 @@ impl Server {
         for (&(n, key, _), fit) in todo.iter().zip(fits.into_iter().flatten()) {
             hull.fit.insert((bits(n), key), fit);
         }
-        hull.warmed.extend(keys.iter().map(|k| k.0));
+        let fits = |n: u32, r: f32| hull.fit[&(bits(n), r as u32)];
+        let grounds = crate::bots::driver::par::map(&hulls, |&h| Ground::lay(g, h, fits));
+        hull.grounds.extend(grounds);
     }
 
     /// The sizes of the vehicle `slot` sits in.
@@ -1408,6 +1534,7 @@ impl Server {
             g,
             &world.collision,
             &mut fits.fit,
+            fits.grounds.iter().find(|gr| gr.hull == hull),
             hull,
             at,
             yaw,
@@ -1446,10 +1573,12 @@ type FitCache = vcod_gsc::fxhash::FxHashMap<([u32; 3], u32), bool>;
 /// A* over the nodes `hull` fits on from `at` to `want` (or a [`roam_node`]), dearer where it is
 /// tight or within reach of one of `others`. A goal out of reach routes to the reached node
 /// nearest it, and a route short of its goal ends where the room does ([`keep_to_room`]).
+/// `ground` changes no route: with it a search ends once nothing nearer is left to reach.
 fn plan_route(
     g: &crate::nav::NavGraph,
     collision: &vcod_common::collision::CollisionWorld,
     fit: &mut FitCache,
+    ground: Option<&Ground>,
     hull: HullSize,
     at: glam::Vec3,
     yaw: f32,
@@ -1479,11 +1608,13 @@ fn plan_route(
     };
     let room = test_fit(collision, at, long);
     let mut plan = |roomy: bool| {
-        let ahead = (!room)
-            .then(|| search(g, from, to, &mut test, hull, others, roomy, behind))
+        let ways = ground.map(|gr| if roomy { &gr.wide } else { &gr.hard });
+        let near = ways.map_or(0.0, |w| w.nearest(g, from, to));
+        let ahead = (!room && near == 0.0)
+            .then(|| search(g, from, to, near, &mut test, hull, others, roomy, behind))
             .flatten()
             .filter(|p| p.last() == Some(&to));
-        ahead.or_else(|| search(g, from, to, &mut test, hull, others, roomy, |_| false))
+        ahead.or_else(|| search(g, from, to, near, &mut test, hull, others, roomy, |_| false))
     };
     // A roam, or a route short of its goal, stays where the full width fits.
     if want.is_none() {
@@ -1512,11 +1643,13 @@ fn keep_to_room(mut path: Vec<u32>, mut roomy: impl FnMut(u32) -> bool) -> Optio
 }
 
 /// [`plan_route`]'s A* from `from` to `to` through no node `shun` names,
-/// and with `roomy` none past `from` without room for the full width.
+/// and with `roomy` none past `from` without room for the full width. No node
+/// it can expand stands nearer `to` than `near` ([`Ways::nearest`]).
 fn search(
     g: &crate::nav::NavGraph,
     from: u32,
     to: u32,
+    near: f32,
     test: &mut impl FnMut(u32, f32) -> bool,
     hull: HullSize,
     others: &[(glam::Vec3, f32)],
@@ -1602,11 +1735,14 @@ fn search(
         if h(n) < best_h {
             (best, best_h) = (n, h(n));
         }
+        if best_h <= near {
+            break;
+        }
         // A node has one edge to each node it links (`NavGraph::link_as`).
         for e in &g.edges[n as usize] {
             let m = e.to;
             let q = g.nodes[m as usize];
-            if e.jump || e.leap || (q.z - p.z).abs() > vcod_common::pmove::STEPSIZE || shun(q) {
+            if !drivable(p, q, e) || shun(q) {
                 continue;
             }
             let c = here + p.distance(q) + extra[m as usize].unwrap_or(0.0);
@@ -2053,6 +2189,32 @@ mod tests {
         plan_among(g, world, half, from, to, &[])
     }
 
+    /// `hull`'s ground on `g` as its fits in `world` make it.
+    fn lay(g: &NavGraph, world: &CollisionWorld, hull: HullSize) -> Ground {
+        Ground::lay(g, hull, |n, r| test_fit(world, g.nodes[n as usize], r))
+    }
+
+    /// [`plan_route`]'s route on the hull's ground, which is the one without it.
+    fn route(
+        g: &NavGraph,
+        world: &CollisionWorld,
+        hull: HullSize,
+        at: Vec3,
+        want: Option<[f32; 3]>,
+        others: &[(Vec3, f32)],
+        seed: u64,
+    ) -> Option<Vec<u32>> {
+        let ground = lay(g, world, hull);
+        let [path, searched] = [Some(&ground), None].map(|ground| {
+            let fit = &mut FitCache::default();
+            plan_route(g, world, fit, ground, hull, at, 0.0, want, others, &mut {
+                seed
+            })
+        });
+        assert_eq!(path, searched, "seed {seed}");
+        path
+    }
+
     fn plan_among(
         g: &NavGraph,
         world: &vcod_common::collision::CollisionWorld,
@@ -2064,17 +2226,7 @@ mod tests {
         let goal = g.nodes[to as usize].to_array();
         let at = g.nodes[from as usize];
         let hull = HullSize { half, long: half };
-        let path = plan_route(
-            g,
-            world,
-            &mut FitCache::default(),
-            hull,
-            at,
-            0.0,
-            Some(goal),
-            others,
-            &mut 1,
-        );
+        let path = route(g, world, hull, at, Some(goal), others, 1);
         let path = path.expect("no route");
         // A chain of the graph's own edges from the start.
         assert_eq!(path[0], from);
@@ -2138,17 +2290,15 @@ mod tests {
             half: 20.0,
             long: 100.0,
         };
-        let route = |world: &vcod_common::collision::CollisionWorld| {
-            let path = plan_route(
+        let drive = |world: &vcod_common::collision::CollisionWorld| {
+            let path = route(
                 &g,
                 world,
-                &mut FitCache::default(),
                 hull,
                 Vec3::new(480.0, 0.0, 0.0),
-                0.0,
                 Some([240.0, 0.0, 0.0]),
                 &[],
-                &mut 1,
+                1,
             )
             .expect("no route");
             assert_eq!(path.last().map(|&n| g.nodes[n as usize].x), Some(240.0));
@@ -2156,8 +2306,8 @@ mod tests {
                 .map(|&n| g.nodes[n as usize])
                 .collect::<Vec<_>>()
         };
-        assert!(route(&ring)[1].x > 480.0, "{:?}", route(&ring));
-        assert!(route(&test_world(&[]))[1].x < 480.0);
+        assert!(drive(&ring)[1].x > 480.0, "{:?}", drive(&ring));
+        assert!(drive(&test_world(&[]))[1].x < 480.0);
     }
 
     #[test]
@@ -2200,17 +2350,7 @@ mod tests {
         };
         let ends: Vec<f32> = (1..60)
             .filter_map(|seed| {
-                let path = plan_route(
-                    &g,
-                    &world,
-                    &mut FitCache::default(),
-                    hull,
-                    Vec3::ZERO,
-                    0.0,
-                    None,
-                    &[],
-                    &mut { seed },
-                )?;
+                let path = route(&g, &world, hull, Vec3::ZERO, None, &[], seed)?;
                 Some(g.nodes[*path.last()? as usize].x)
             })
             .collect();
@@ -2296,6 +2436,94 @@ mod tests {
         assert_eq!(short.last(), Some(&1), "{short:?}");
     }
 
+    #[test]
+    fn a_goal_no_hull_reaches_is_not_searched_for() {
+        // Two islands of 20 by 20 nodes with a wall between; the hull by the wall, its goal
+        // behind it.
+        let g = grid(41, 20, 48.0);
+        let wall = (
+            Vec3::new(950.0, -100.0, 0.0),
+            Vec3::new(970.0, 1100.0, 200.0),
+        );
+        let world = test_world(&[wall]);
+        let hull = HullSize {
+            half: 10.0,
+            long: 10.0,
+        };
+        let ground = lay(&g, &world, hull);
+        let mut fits = FitCache::default();
+        let path = plan_route(
+            &g,
+            &world,
+            &mut fits,
+            Some(&ground),
+            hull,
+            Vec3::new(720.0, 480.0, 0.0),
+            0.0,
+            Some([1200.0, 480.0, 0.0]),
+            &[],
+            &mut 1,
+        );
+        let end = path.and_then(|p| Some(g.nodes[*p.last()? as usize]));
+        assert_eq!(end, Some(Vec3::new(912.0, 480.0, 0.0)));
+        let looked = |r: f32| fits.keys().filter(|k| k.1 == r as u32).count();
+        assert!(looked(hull.radii()[0]) < 40, "{}", fits.len());
+    }
+
+    /// And ends it early on the same path: for every pair of nodes, by the hard fit and the full
+    /// width, over edges that run one way, jump, leap or rise more than a step.
+    #[test]
+    fn a_ground_reaches_what_a_search_finds() {
+        let hull = HullSize {
+            half: 40.0,
+            long: 40.0,
+        };
+        let mut rng = 7;
+        let mut one_in = |n: usize| (rand_from(&mut rng) as usize).is_multiple_of(n);
+        let (mut found, mut one_way) = (0, 0);
+        for _ in 0..12 {
+            let mut g = grid(9, 9, 32.0);
+            for n in 0..81 {
+                g.nodes[n].z = if one_in(8) { 30.0 } else { 0.0 };
+                g.edges[n].retain(|_| !one_in(5));
+                for e in &mut g.edges[n] {
+                    (e.jump, e.leap) = (one_in(12), one_in(12));
+                }
+            }
+            let room: Vec<f32> = (0..81)
+                .map(|_| {
+                    if one_in(5) {
+                        0.0
+                    } else if one_in(5) {
+                        35.0
+                    } else {
+                        40.0
+                    }
+                })
+                .collect();
+            let mut test = |n: u32, r: f32| r <= room[n as usize];
+            let ground = Ground::lay(&g, hull, |n, r| r <= room[n as usize]);
+            for (roomy, ways) in [(false, &ground.hard), (true, &ground.wide)] {
+                for from in 0..81 {
+                    let reached =
+                        |a: u32, b: u32| ways.reach(&g, a).contains(&ways.comp[b as usize]);
+                    for to in (0..81).filter(|&to| to != from) {
+                        let near = ways.nearest(&g, from, to);
+                        let [path, early] = [0.0, near].map(|near| {
+                            search(&g, from, to, near, &mut test, hull, &[], roomy, |_| false)
+                        });
+                        assert_eq!(early, path, "{from} to {to}, roomy {roomy}");
+                        let finds = path.is_some_and(|p| p.last() == Some(&to));
+                        assert_eq!(reached(from, to), finds, "{from} to {to}, roomy {roomy}");
+                        found += usize::from(finds);
+                        one_way += usize::from(finds && !reached(to, from));
+                    }
+                }
+            }
+        }
+        assert!(found > 1000 && one_way > 100, "{found} {one_way}");
+    }
+
     /// It takes plain edges within a step only.
     #[test]
     fn a_route_takes_no_jump_leap_or_step_high_edge() {
@@ -2346,14 +2574,16 @@ mod tests {
             |x0: f32, y0: f32, x1: f32, y1: f32| (Vec3::new(x0, y0, 0.0), Vec3::new(x1, y1, 200.0));
         // A lane along y 96 from x 192, 34 to either wall: room for the
         // fit's 30, none for the half width's 40; its end node blocked.
-        let lane = test_world(&[
+        let lane = [
             wall(200.0, -100.0, 500.0, 62.0),
             wall(200.0, 130.0, 500.0, 300.0),
             wall(370.0, 80.0, 400.0, 112.0),
-        ]);
-        let p = plan(&g, &lane, 40.0, 18, 26);
+        ];
+        let p = plan(&g, &test_world(&lane), 40.0, 18, 26);
         let last = g.nodes[*p.last().unwrap() as usize];
         assert_eq!((last.x, last.y), (144.0, 96.0), "{p:?}");
+        let p = plan(&g, &test_world(&lane[..2]), 40.0, 18, 26);
+        assert_eq!(p.last(), Some(&26), "the lane open to its end: {p:?}");
     }
 
     /// One standing at a lane's mouth has nowhere to go.
@@ -2379,19 +2609,8 @@ mod tests {
             half: 40.0,
             long: 40.0,
         };
-        let mut rng = 1;
-        let path = plan_route(
-            &g,
-            &lane,
-            &mut FitCache::default(),
-            hull,
-            Vec3::new(0.0, 96.0, 0.0),
-            0.0,
-            None,
-            &[],
-            &mut rng,
-        )
-        .expect("no route");
+        let path =
+            route(&g, &lane, hull, Vec3::new(0.0, 96.0, 0.0), None, &[], 1).expect("no route");
         assert!(
             path.iter().all(|&n| g.nodes[n as usize].x < 192.0),
             "{path:?}"
@@ -2432,8 +2651,15 @@ mod tests {
         fits.relink(&world);
         assert!(fits.fit.is_empty());
         fill(&mut fits);
+        let g = grid(1, 1, 48.0);
+        let hull = HullSize {
+            half: 20.0,
+            long: 20.0,
+        };
+        fits.grounds.push(lay(&g, &world, hull));
         fits.relink(&world);
         assert_eq!(fits.fit.len(), 4, "nothing toggled");
+        assert_eq!(fits.grounds.len(), 1, "nothing toggled");
 
         // The door unlinked: a radius 15 box on x 190 or 230 reaches it.
         world.set_model_linked(1, false);
@@ -2441,6 +2667,7 @@ mod tests {
         let mut left: Vec<f32> = fits.fit.keys().map(|k| f32::from_bits(k.0[0])).collect();
         left.sort_by(f32::total_cmp);
         assert_eq!(left, [0.0, 260.0]);
+        assert!(fits.grounds.is_empty(), "a ground on dropped fits");
     }
 
     /// An entity's origin places it, not its lump-27 bounds. A pose drops the
@@ -2483,38 +2710,39 @@ mod tests {
 
     /// Over ticks, and a relink partway starts it over.
     #[test]
-    fn the_background_pass_fills_every_fit_off_the_tick() {
+    fn the_background_pass_fills_every_fit_and_lays_the_ground_off_the_tick() {
         let door = ([88.0, -8.0, 0.0], [104.0, 8.0, 96.0]);
         let world = submodel_test_world("", &[door]);
         let g = std::sync::Arc::new(grid(128, 128, 32.0));
-        let keys = vec![(15, 15.0), (30, 30.0)];
+        let hull = HullSize {
+            half: 20.0,
+            long: 30.0,
+        };
         let mut fits = HullFits::default();
         fits.relink(&world);
-        let until_done = |fits: &mut HullFits| {
-            let start = std::time::Instant::now();
-            while !fits.warmed.contains(&15) {
-                fits.relink(&world);
-                let missing = if fits.warmed.is_empty() {
-                    keys.clone()
-                } else {
-                    vec![]
-                };
-                fits.warm_off_tick(&g, &world, missing, 1);
-                assert!(start.elapsed().as_secs() < 30, "the pass never ended");
-            }
-        };
-        // Half the nodes looked up and sent with the door linked.
-        fits.warm_off_tick(&g, &world, keys.clone(), 1);
-        assert_eq!(fits.warm, g.nodes.len() / 2);
+        // A third of the nodes looked up and sent with the door linked.
+        fits.warm_off_tick(&g, &world, vec![hull], 1);
+        assert_eq!(
+            fits.worker.as_ref().map(|w| w.sent),
+            Some(g.nodes.len().div_ceil(3))
+        );
         world.set_model_linked(1, false);
-        until_done(&mut fits);
-        assert_eq!(fits.fit.len(), g.nodes.len() * keys.len());
+        let start = std::time::Instant::now();
+        while fits.grounds.is_empty() {
+            fits.relink(&world);
+            fits.warm_off_tick(&g, &world, vec![hull], 1);
+            assert!(start.elapsed().as_secs() < 30, "the pass never ended");
+        }
+        assert_eq!(fits.fit.len(), g.nodes.len() * 3);
         for (i, &p) in g.nodes.iter().enumerate() {
-            for &(key, r) in &keys {
-                let at = (p.to_array().map(f32::to_bits), key);
-                assert_eq!(fits.fit[&at], test_fit(&world, p, r), "node {i} key {key}");
+            for r in hull.radii() {
+                let at = (p.to_array().map(f32::to_bits), r as u32);
+                assert_eq!(fits.fit[&at], test_fit(&world, p, r), "node {i} radius {r}");
             }
         }
+        // The doorway's node, blocked while the door stood, is on it.
+        let wide = &fits.grounds[0].wide;
+        assert!(wide.reach(&g, 0).contains(&wide.comp[3]));
         assert!(fits.worker.is_none());
     }
 
@@ -2523,7 +2751,10 @@ mod tests {
     fn a_dead_fit_thread_ends_the_background_pass() {
         let world = submodel_test_world("", &[]);
         let g = std::sync::Arc::new(grid(4, 4, 32.0));
-        let keys = vec![(15, 15.0)];
+        let hulls = vec![HullSize {
+            half: 20.0,
+            long: 20.0,
+        }];
         let mut fits = HullFits::default();
         fits.relink(&world);
         let (jobs, _) = std::sync::mpsc::channel();
@@ -2531,17 +2762,19 @@ mod tests {
         fits.worker = Some(FitWorker {
             graph: 1,
             links: fits.links,
+            hulls: hulls.clone(),
+            keys: fit_keys(&hulls),
+            sent: 0,
             jobs,
             done,
-            out: 1,
         });
         for _ in 0..3 {
-            fits.warm_off_tick(&g, &world, keys.clone(), 1);
+            fits.warm_off_tick(&g, &world, hulls.clone(), 1);
             assert!(fits.worker.is_none() && fits.fit.is_empty());
         }
-        assert!(fits.warmed.is_empty());
+        assert!(fits.grounds.is_empty());
         // A new graph runs a pass again.
-        fits.warm_off_tick(&g, &world, keys.clone(), 2);
+        fits.warm_off_tick(&g, &world, hulls, 2);
         assert!(fits.worker.is_some());
     }
 

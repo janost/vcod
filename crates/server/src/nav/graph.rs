@@ -899,7 +899,7 @@ impl NavGraph {
 
     /// [`Self::components`] over only the edges `keep` passes, given each
     /// edge's node.
-    fn components_by(&self, keep: impl Fn(u32, &Edge) -> bool) -> Vec<u32> {
+    pub(crate) fn components_by(&self, keep: impl Fn(u32, &Edge) -> bool) -> Vec<u32> {
         let n = self.nodes.len();
         let edges: Vec<Vec<u32>> = self
             .edges
