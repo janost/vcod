@@ -7,9 +7,9 @@ use vcod_common::asset_source::AssetSource;
 use vcod_common::fguard;
 
 use glam::Vec3;
+use vcod_cod2::collision::ClipMap;
 use vcod_cod2::lightgrid::{self, GridSample, SIGHT_MASK, StaticModelKeys};
 use vcod_cod2::world::SunLight;
-use vcod_common::collision::CollisionWorld;
 use vcod_common::mapworld::{LightGrid, MapWorld};
 use vcod_common::props::Props;
 
@@ -50,25 +50,23 @@ pub fn probe_set(s: &GridSample, sun: &SunLight, identity_light: f32) -> GpuLigh
 pub struct Cod2Lighting {
     grid: LightGrid,
     sun: SunLight,
-    clip: Arc<CollisionWorld>,
+    clip: Arc<ClipMap>,
 }
 
 impl Cod2Lighting {
     /// `None` for a map without a light grid (every CoD1 map).
-    #[cfg(test)]
     pub fn new(bsp: &MapWorld) -> Option<Self> {
-        bsp.light_grid.as_ref()?;
-        Self::with_clip(bsp, CollisionWorld::build(bsp, &[]))
+        Some(Cod2Lighting {
+            grid: bsp.light_grid.clone()?,
+            sun: vcod_cod2::world::sun_light(&bsp.entities),
+            clip: bsp.clip.clone()?,
+        })
     }
 
-    /// `clip` is `bsp`'s world built already (`CollisionWorld::build(bsp, &[])`).
-    pub fn with_clip(bsp: &MapWorld, clip: CollisionWorld) -> Option<Self> {
-        let grid = bsp.light_grid.clone()?;
-        Some(Cod2Lighting {
-            grid,
-            sun: vcod_cod2::world::sun_light(&bsp.entities),
-            clip: Arc::new(clip),
-        })
+    /// Whether the world cuts the point trace from `a` to `b` (cod2-d3dbsp-format.md 9.2).
+    fn blocked(&self, a: Vec3, b: Vec3) -> bool {
+        let t = self.clip.trace(a, b, Vec3::ZERO, Vec3::ZERO, SIGHT_MASK);
+        t.fraction < 1.0
     }
 
     /// The map's sun.
@@ -78,9 +76,7 @@ impl Cod2Lighting {
 
     /// A corner flagged occluded counts only when the world does not cut the sight line to it.
     pub fn sample(&self, p: Vec3) -> GridSample {
-        let blocked =
-            |a: Vec3, b: Vec3| self.clip.point_trace(a, b, SIGHT_MASK, false).fraction < 1.0;
-        lightgrid::sample(&self.grid, p, Some(&blocked))
+        lightgrid::sample(&self.grid, p, Some(&|a, b| self.blocked(a, b)))
     }
 
     /// At its lighting point.
@@ -138,14 +134,12 @@ impl Cod2Lighting {
                 .and_then(|m| ground_models.get(m))
                 .is_some_and(|&g| g);
             let (lo, hi) = props.bounds[pi];
-            let blocked =
-                |a: Vec3, b: Vec3| self.clip.point_trace(a, b, SIGHT_MASK, false).fraction < 1.0;
             lightgrid::static_model(
                 &self.grid,
                 (lo + hi) * 0.5,
                 ground_lit,
                 &keys,
-                Some(&blocked),
+                Some(&|a, b| self.blocked(a, b)),
             )
         };
         let samples = map(&todo, &sample);
@@ -674,6 +668,23 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         );
         eprintln!("facing the sun {t:.1}, away {a:.1}");
         assert!(t > a, "{t} {a}");
+    }
+
+    /// mp_farmhouse's mill stands in each gametype's brush model alone (cod2-d3dbsp-format.md 9.2).
+    #[test]
+    fn a_sight_line_crosses_the_world_and_no_brush_model() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let data = fs.read("maps/mp/mp_farmhouse.d3dbsp").unwrap();
+        let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
+        let l = Cod2Lighting::new(&bsp).unwrap();
+        let cut = |p: Vec3| l.sample(p) != lightgrid::sample(&l.grid, p, None);
+        assert!(!cut(Vec3::new(-2240.0, 1362.0, 294.125)), "in the mill");
+        let mut spawns = vcod_common::bsp::entity_blocks(&bsp.entities)
+            .filter(|b| b.get("classname").is_some_and(|c| c.ends_with("_spawn")))
+            .filter_map(|b| vcod_common::bsp::parse_vec3(b.get("origin")?));
+        assert!(spawns.any(|o| cut(Vec3::from(o) + Vec3::Z * 32.0)));
     }
 
     /// The world material with the most near-vertical area within 384 units of `p`.

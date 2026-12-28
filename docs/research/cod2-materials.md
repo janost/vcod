@@ -897,7 +897,7 @@ cod2-d3dbsp-format.md, lumps 2 and 3.
 What vcod draws (`crates/client/src/cod2_light.rs`, `vcod_cod2::lightgrid`):
 
 - Entities and bodies: each instance's sample (with the sight traces
-  through a `CollisionWorld` built from the map) is packed into the light
+  through the level's clip map) is packed into the light
   set `dynamic_model.wgsl` reads, flagged by an ambient w of -1; a probe
   stage (`Material::probe`) is lit per pixel by `cod2_model.wgsl`'s
   `cod2_probe`, the technique of 9.4. Static props whose set has an

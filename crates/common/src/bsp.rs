@@ -665,6 +665,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         lightmaps,
         lightmap_basis: Vec::new(),
         light_grid: None,
+        clip: None,
         sun: None,
         model_lighting: None,
         entity_lighting: None,
