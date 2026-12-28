@@ -605,6 +605,9 @@ impl App {
             let k = console::scale(self.shell.cvar_f32("con_scale"), h);
             hud_quads.extend(self.console.build(w, h, k, elapsed.as_millis() as u64));
         }
+        if crate::scene_only() {
+            hud_quads.clear();
+        }
         frame_digest::hud(&hud_quads);
         r.set_hud_quads(&self.fs, hud_quads);
         drop(ui_span);

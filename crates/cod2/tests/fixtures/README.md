@@ -42,7 +42,7 @@ retail server, the frame `tools/retail_shot_diff.sh cod2` compares
 
 ```
 SRV="+set probe_x <x> +set probe_y <y> +set probe_z <z> +set probe_pitch <pitch> +set probe_yaw <yaw>" \
-PROBE_UNTIL='PROBE start done' SECS=60 CLIENT='VCOD_PROBE_STILL=1 VCOD_COD2_RECORD=<dir>/<spot> \
+PROBE_UNTIL='PROBE start done' SECS=60 CLIENT='VCOD_PROBE_STILL=1 VCOD_PROBE_RECORD=<dir>/<spot> \
     vcod --game cod2 --net-probe 127.0.0.1:$PORT --probe-secs 6' \
     tools/run_probe_cod2_gsc.sh crates/gsc/tests/fixtures/semantics/client-probes/probe_shotspot.gsc <map>
 ```

@@ -418,6 +418,6 @@ a GPU, and sound and voice chat have not been compared by ear.
   specular and detail maps, and the map script's fog. It runs no game.
 - `vcod --game cod2 --net-probe ip:port` joins headless and prints a line
   a second; `--probe-team` / `--probe-weapon` play a 16 s scripted loop.
-  `VCOD_COD2_RECORD=<dir>/<name>` records the run.
+  `VCOD_PROBE_RECORD=<dir>/<name>` records the run.
 - `vcod --game cod2 --probe-demo <file.dm_1> [--probe-timedemo]` plays a
   demo headless.
