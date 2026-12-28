@@ -404,21 +404,21 @@ impl ScriptRuntime {
     }
 
     /// The queue's corpses as the snapshot sends them, each with the event ring of the entity
-    /// `cloneplayer` handed to script, which `playSound` appends to (0x67b30).
+    /// `cloneplayer` handed to script, which `playSound` appends to (0x67b30). One script
+    /// deleted is unlinked at once, 100 ms ahead of its free.
     pub fn body_entities<'a>(
         &'a self,
         p: &'a vcod_common::net::protocol::Cod1Wire,
     ) -> impl Iterator<Item = (u32, vcod_common::net::msg::EntityState)> + 'a {
-        self.host.bodies.entities().map(move |(n, mut e)| {
-            if let Some(g) = self
-                .host
-                .ents
-                .handle(n)
-                .and_then(|id| self.host.ents.get(id))
-            {
+        self.host.bodies.entities().filter_map(move |(n, mut e)| {
+            let ents = &self.host.ents;
+            if let Some(g) = ents.handle(n).and_then(|id| ents.get(id)) {
+                if g.unlinked {
+                    return None;
+                }
                 g.events.write_entity(p, &mut e);
             }
-            (n, e)
+            Some((n, e))
         })
     }
 
