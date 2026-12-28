@@ -1137,7 +1137,8 @@ the localized lines, chat, votes, the game's log lines and the client states rea
 it. The engine's copy (`Conn::name`, `Client::name`) follows the userinfo at once,
 for `status`, `kick <name>`, `getstatus` and the drop line. A rename counts
 against the client's script string budget, past which the game keeps the old name;
-that is vcod's own. `updateClientNames` has no handler.
+that is vcod's own, and a held name counts as it arrives. `HostClient::new_name` is
+`newnetname`, which `updateClientNames` copies over `name`.
 
 ### 3.5 `svc_download` (5)
 
@@ -3901,8 +3902,8 @@ fixtures of 15.7). Each claim carries its own label.
   words to -1, so no client's snapshot carries the entity; the entity pass
   (0x8109f5c) turns 0x800 into `eFlags` 0x20, which the baseline still
   carries. VERIFIED, the stores. `sd`'s hidden exploder models (452, 454, 460, 462)
-  are in the baselines with `eFlags` 0x20 and in no snapshot (VERIFIED live). vcod drops a
-  hidden entity from `Cod2Level::world_entities`.
+  are in the baselines with `eFlags` 0x20 and in no snapshot (VERIFIED live). `showToPlayer` and
+  vcod's mask: cod2-gsc-diff.md 5.2.2.
 - The script clock: `G_RunFrame` (0x810a13a) ends its thread passes with
   0x80855e2, which adds 1 to the VM's time word (masked to 24 bits) once a
   frame, whatever the frame's length. VERIFIED. That the word counts 50 ms

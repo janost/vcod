@@ -684,7 +684,7 @@ fn kind_of(host: &mut GameHost, cx: &mut Cx, id: EntId, classname: &str) -> Opti
 }
 
 fn eflags_hidden(host: &GameHost, id: EntId) -> i32 {
-    if host.ents.get(id).is_some_and(|e| e.hidden) {
+    if host.ents.get(id).is_some_and(|e| e.hidden()) {
         host.profile.entities.ef_nodraw
     } else {
         0

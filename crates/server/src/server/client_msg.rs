@@ -1471,7 +1471,8 @@ mod tests {
                     crate::game::script::CALLBACK_SETUP,
                     "main() {}\n\
                      CodeCallback_PlayerConnect() { \
-                         for (;;) { level.seen = self.name; wait 0.05; } }\n",
+                         for (;;) { level.seen = self.name; wait 0.05; } }\n\
+                     move() { updateClientNames(); }\n",
                 ),
             );
             let mut nc = begun(&mut sv, now);
@@ -1498,11 +1499,18 @@ mod tests {
             let ui = "userinfo \"\\name\\  Bob\u{1}^0by\n1\"";
             pipelined(&mut sv, &mut nc, &[ui], now);
             assert_eq!(sv.core.clients[0].as_ref().unwrap().name, "  Bob^0by1");
-            let name = if held { "vcod" } else { "Bobby1" };
-            assert_eq!(seen(&mut sv, &mut nc, &mut now), (name.into(), name.into()));
+            let mut shows = |sv: &mut Server, name: &str, case: &str| {
+                let got = seen(sv, &mut nc, &mut now);
+                assert_eq!(got, (name.into(), name.into()), "{case}");
+                let rt = sv.game.module.script.as_mut().unwrap();
+                let said = rt.say(0, Some(0), SayMode::Tell, "hi");
+                assert!(said[0].1.contains(&format!("[{name}]")), "{case}: {said:?}");
+            };
+            shows(&mut sv, if held { "vcod" } else { "Bobby1" }, "a userinfo");
             let rt = sv.game.module.script.as_mut().unwrap();
-            let said = rt.say(0, Some(0), SayMode::Tell, "hi");
-            assert!(said[0].1.contains(&format!("[{name}]")), "{said:?}");
+            let setup = crate::game::script::CALLBACK_SETUP;
+            rt.start_script_thread_for_test(setup, "move", None, |_| Vec::new());
+            shows(&mut sv, "Bobby1", "updateClientNames");
         }
     }
 

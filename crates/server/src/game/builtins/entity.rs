@@ -617,13 +617,13 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
         .schedule(id, ThinkFn::Free, host.level_time_ms + DELETE_DEFER_MS);
 }
 
-fn set_hidden(host: &mut GameHost, recv: Recv, hidden: bool) -> Ret {
+fn set_hidden(host: &mut GameHost, recv: Recv, mask: impl FnOnce(u64) -> u64) -> Ret {
     let id = entity_receiver(recv)?;
     let e = host
         .ents
         .get_mut(id)
         .ok_or(ErrorKind::BadType("no such entity"))?;
-    e.hidden = hidden;
+    e.hidden_from = mask(e.hidden_from);
     Ok(Value::Undefined)
 }
 
@@ -685,11 +685,25 @@ fn set_solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, solid: bool) -> Ret {
 /// entity, not script-struct keys: `_load.gsc` hides every exploder model
 /// at load, and a hidden entity goes out with `EF_NODRAW`.
 pub fn hide(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
-    set_hidden(host, recv, true)
+    set_hidden(host, recv, |_| u64::MAX)
 }
 
 pub fn show(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
-    set_hidden(host, recv, false)
+    set_hidden(host, recv, |_| 0)
+}
+
+/// `ent showToPlayer(player)` (CoD2 0x8112178, CoD4 0x80c4252): his bit alone goes, so it shows
+/// a hidden entity to him and changes nothing on one that shows.
+pub fn show_to_player(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let Some(&Value::Entity(player)) = args.first() else {
+        return Err(ErrorKind::BadType("not an entity"));
+    };
+    let Some(slot) = ClientSlot::of_entity(&host.ents, player) else {
+        return Err(ErrorKind::BadType(
+            "showToClient error: param must be a client entity",
+        ));
+    };
+    set_hidden(host, recv, |mask| mask & !(1 << slot.index()))
 }
 
 pub fn solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
@@ -1542,11 +1556,11 @@ mod tests {
         vm.with_cx(|cx| {
             let e = host.ents.spawn(cx).unwrap();
             let t = Some(Target::Entity(e));
-            assert!(!host.ents.get(e).unwrap().hidden);
+            assert!(!host.ents.get(e).unwrap().hidden());
             hide(&mut host, cx, t, &[]).unwrap();
-            assert!(host.ents.get(e).unwrap().hidden);
+            assert!(host.ents.get(e).unwrap().hidden());
             show(&mut host, cx, t, &[]).unwrap();
-            assert!(!host.ents.get(e).unwrap().hidden);
+            assert!(!host.ents.get(e).unwrap().hidden());
             not_solid(&mut host, cx, t, &[]).unwrap();
             assert!(!host.ents.get(e).unwrap().solid);
         });

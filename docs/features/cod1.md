@@ -450,7 +450,7 @@ Server:
   `getnormalhealth`, `getnumparts`, `getpartname`, `getweaponclassname`,
   `getweaponmodel`, `isdoorlocked`, `line`, `lockdoor`, `reset`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
-  `setwinningteam`, `unlockdoor`, `updateclientnames`.
+  `setwinningteam`, `unlockdoor`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,

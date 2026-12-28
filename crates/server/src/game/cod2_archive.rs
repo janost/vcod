@@ -80,7 +80,7 @@ pub struct Frame {
     /// Archived while only bots were connected, without its entities.
     pub unread: bool,
     pub entities: BTreeMap<u32, Rc<(EntityState, bool)>>,
-    /// The temp entities' scopes, by number.
+    /// Who the frame's entities were kept from (`ScriptRuntime::snapshot_scopes`).
     pub scopes: Vec<(u32, Scope)>,
     pub roster: Rc<Vec<ClientState2>>,
     /// By slot, every client `GetFollowPlayerState` answered for.

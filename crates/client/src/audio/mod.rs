@@ -199,7 +199,7 @@ pub struct AudioSystem {
     cod2_ambient: Option<(AliasRow, u32)>,
     /// Configstring 3 as [`Self::set_cod2_ambient`] last applied it.
     cod2_ambient_key: Option<String>,
-    /// Each CoD2 ambient voice's target volume and change per ms
+    /// Each fading ambient voice's target volume and change per ms
     /// (`SND_UpdateBackgroundVolume`, Mac 0x4a5d2).
     ambient_ramps: HashMap<VoiceId, (f32, f32)>,
     /// CoD2's environment effects, `r` and `D` (`setReverb`).
@@ -1663,6 +1663,7 @@ impl AudioSystem {
     pub fn reap_loops(&mut self) -> usize {
         let mut kept = self.owner_started();
         kept.extend(self.ambient.as_ref().map(|a| a.1));
+        kept.extend(self.ambient_ramps.keys());
         kept.extend(self.music.as_ref().map(|m| m.id));
         kept.extend(self.shock_end);
         let gone: Vec<VoiceId> = self
@@ -1885,6 +1886,20 @@ impl AudioSystem {
                 self.ambient_asked = Some(alias.to_string());
             }
             self.ambient = Some((alias.to_string(), id));
+        }
+    }
+
+    /// CoD4's ambient configstring with no alias (`CG_StartAmbient`, iw3mp.exe 0x43f200): the
+    /// track fades out over `fade_ms`, or stops for 0.
+    pub fn fade_ambient_out(&mut self, fade_ms: i32) {
+        let Some((_, id)) = self.ambient.take() else {
+            return;
+        };
+        match self.table.volume(id) {
+            Some(v) if fade_ms > 0 => {
+                self.ambient_ramps.insert(id, (0.0, -v / fade_ms as f32));
+            }
+            _ => self.stop_voice(id),
         }
     }
 
@@ -2857,6 +2872,15 @@ mod tests {
         assert!(a.table.looping(shot).is_some());
         assert_eq!(a.table.len(), 3, "the shot, the entity loop, its secondary");
         assert_eq!(a.reap_loops(), 0);
+        // `ambientStop(1)`.
+        a.set_ambient(&fs, Some("veh_loop_layer"));
+        let track = a.ambient.clone().unwrap().1;
+        a.fade_ambient_out(1000);
+        a.advance_fades(500.0);
+        assert_eq!(a.reap_loops(), 0, "a fading track is kept");
+        assert_eq!(a.table.volume(track), Some(0.4));
+        a.advance_fades(600.0);
+        assert_eq!(a.table.volume(track), None);
     }
 
     /// cod4-sound.md 4.

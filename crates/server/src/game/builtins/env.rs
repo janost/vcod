@@ -1,5 +1,6 @@
 //! Builtins that write map-wide engine state: fog and the ambient track.
 
+use super::args::double;
 use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
 use vcod_gsc::{Cx, ErrorKind, Value};
@@ -70,21 +71,12 @@ fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
         host.configstrings.len() > slot,
         "configstring table shorter than the ambient slot"
     );
-    let fade_ms = match args {
-        [_] => 0,
-        [_, f] => {
-            let f = floats(
-                std::slice::from_ref(f),
-                "ambientPlay: fade time is a number",
-            )?[0];
-            (f64::from(f) * 1000.0 + 0.5) as i32
-        }
-        _ => {
-            return Err(ErrorKind::BadType(
-                "USAGE: ambientPlay(alias_name, <fadetime>);",
-            ));
-        }
-    };
+    if args.len() > 2 {
+        return Err(ErrorKind::BadType(
+            "USAGE: ambientPlay(alias_name, <fadetime>);",
+        ));
+    }
+    let fade_ms = fade_ms(args.get(1), "ambientPlay: fade time is a number")?;
     let Some(Value::String(a)) = args.first() else {
         return Err(ErrorKind::BadType("ambientPlay needs an alias"));
     };
@@ -100,4 +92,27 @@ fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
     let t = host.level_time_ms.wrapping_add(fade_ms);
     host.configstrings.set(slot, format!("n\\{alias}\\t\\{t}"));
     Ok(Value::Undefined)
+}
+
+/// CoD4's `ambientStop([fade])` (0x80c146c): the ambient configstring with its time alone.
+pub(super) fn ambient_stop(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    if args.len() > 1 {
+        return Err(ErrorKind::BadType("USAGE: ambientStop(<fadetime>);"));
+    }
+    let fade_ms = fade_ms(args.first(), "ambientStop: fade time is a number")?;
+    if fade_ms < 0 {
+        return Err(ErrorKind::BadType("ambientStop: fade time must be >= 0"));
+    }
+    let slot = host.profile.spawn.ambient_slot;
+    let t = host.level_time_ms.wrapping_add(fade_ms);
+    host.configstrings.set(slot, format!("t\\{t}"));
+    Ok(Value::Undefined)
+}
+
+/// A fade's seconds in ms, 0 without one.
+fn fade_ms(v: Option<&Value>, usage: &'static str) -> Result<i32, ErrorKind> {
+    match v {
+        None => Ok(0),
+        v => Ok((double(v, usage)? * 1000.0 + 0.5) as i32),
+    }
 }

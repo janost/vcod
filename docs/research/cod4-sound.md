@@ -303,6 +303,14 @@ replay gate resolves each it meets).
   the `ambient` channel with a rear-speaker secondary,
   `ambient_crash_sur`. VERIFIED (the zone).
 
+- `CG_StartAmbient` (iw3mp.exe 0x43f200) takes `n` and the ms left to `t`.
+  With an alias it hands both to the ambient player (0x5c4850); with none
+  (`ambientStop`) each of the four ambient streams, two tracks and their
+  secondaries, falls to 0 over the fade, or stops for 0 (0x5c4770), where
+  CoD2's stops nothing (cod2-sound.md 7.3). VERIFIED (the instructions).
+  vcod: `AudioSystem::fade_ambient_out`; between two aliases it still cuts
+  over.
+
 - The master volume is vcod's `mss_volume`: a CoD4 shell registers no
   `snd_volume`, and the frame once picked the cvar by the search path,
   which reads as CoD2's for `.iwd` files, so the master read 0 and every

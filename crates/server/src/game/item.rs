@@ -410,7 +410,7 @@ pub fn run_item(host: &mut GameHost, cx: &mut Cx, id: EntId, now_ms: i32) -> boo
     let angles_atom = cx.intern_folded("angles");
     {
         // `flags` 0x1000, which both the pickup and `ScrCmd_Hide` set (section 14.3).
-        st.nodraw = st.taken || host.ents.get(id).is_some_and(|e| e.hidden);
+        st.nodraw = st.taken || host.ents.get(id).is_some_and(|e| e.hidden());
         if st.ground == ENTITYNUM_NONE as i32 && st.pos.is_none_or(|p| p.tr_type != TR_GRAVITY) {
             let base = st
                 .pos
@@ -511,7 +511,7 @@ pub fn respawn_item(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
         if let Some(i) = e.item.as_mut() {
             i.taken = false;
         }
-        e.hidden = false;
+        e.hidden_from = 0;
         e.events.add(EV_ITEM_RESPAWN, 0);
         e.nextthink = 0;
     }
