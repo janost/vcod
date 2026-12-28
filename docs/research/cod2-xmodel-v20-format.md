@@ -345,6 +345,9 @@ else:
   `cross(normal, tangent) · binormal` is positive on 2366079 vertices and
   negative on 1605478, so the handedness is per vertex and must be read, not
   derived.
+- The colour's bytes are B, G, R, A, as the map's vertices have them
+  (`cod2-d3dbsp-format.md` 9.4). VERIFIED (retail's shot of mp_toujane's dry
+  bushes, brown there and grey green when read R first).
 - VERIFIED (census): 7050 distinct colours; (255,255,255,255) on 1962058
   vertices, greys with alpha 255 on most of the rest, and alpha 0 on 16492.
 - VERIFIED (census): `tile_mode` is 0 on 4187 surfaces, all with UVs inside

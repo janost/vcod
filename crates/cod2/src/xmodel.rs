@@ -370,7 +370,8 @@ fn read_surface(r: &mut Reader) -> Result<Surface> {
     let mut blends = 0;
     for _ in 0..vert_count {
         let normal = r.vec3()?;
-        let color = [r.u8()?, r.u8()?, r.u8()?, r.u8()?];
+        let [b, g, red, a] = [r.u8()?, r.u8()?, r.u8()?, r.u8()?];
+        let color = [red, g, b, a];
         let uv = [r.f32()?, r.f32()?];
         let binormal = r.vec3()?;
         let tangent = r.vec3()?;
@@ -834,7 +835,7 @@ pub(crate) mod tests {
         let v = &rigid.vertices[2];
         assert_eq!(v.bone, 3);
         assert_eq!(v.offset, [2.0, 0.0, 0.0]);
-        assert_eq!(v.color, [255, 128, 64, 32]);
+        assert_eq!(v.color, [64, 128, 255, 32]);
         assert_eq!(v.uv, [0.25, 0.75]);
         assert_eq!(v.binormal, [0.0, 1.0, 0.0]);
         assert_eq!(v.tangent, [1.0, 0.0, 0.0]);
