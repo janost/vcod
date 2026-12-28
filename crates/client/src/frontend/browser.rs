@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use vcod_common::files;
 use vcod_common::net::master::{
-    GETINFO, LAN_PORTS, Master, ServerInfo, parse_address, parse_servers_response,
+    GETINFO, LAN_PORTS, Master, ServerInfo, parse_ip, parse_servers_response,
 };
 use vcod_common::net::server_cache::{self, Entry, Layout};
 use vcod_common::net::wire::Transport;
@@ -701,7 +701,7 @@ impl Browser {
         if favs.len() + self.foreign.len() >= max {
             return AddFavorite::Full;
         }
-        let Some(addr) = parse_address(address) else {
+        let Some(addr) = parse_ip(address) else {
             return AddFavorite::BadAddress;
         };
         if favs.iter().any(|s| s.addr == addr) {

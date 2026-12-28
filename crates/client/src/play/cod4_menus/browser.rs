@@ -16,7 +16,7 @@ use vcod_cod4::net::browser::{
     Status, info_protocol, parse_servers_response,
 };
 use vcod_common::files;
-use vcod_common::net::master::{GETINFO, GETSTATUS, LAN_PORTS, is_host_name, parse_address};
+use vcod_common::net::master::{GETINFO, GETSTATUS, LAN_PORTS, is_host_name, parse_ip};
 use vcod_common::net::server_cache::{self, Entry, Layout};
 
 use super::controls::list_rows;
@@ -1135,7 +1135,7 @@ impl ScriptMenus {
                         self.set_dvar("ui_favorite_message", &lookup.line());
                         self.browser.lookup = Some(lookup);
                     } else {
-                        self.create_favorite(parse_address(&text));
+                        self.create_favorite(parse_ip(&text));
                     }
                     self.refresh(src, true);
                 }

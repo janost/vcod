@@ -1003,8 +1003,9 @@ fn bind_ip(net_ip: Option<&str>) -> Result<std::net::Ipv4Addr> {
     if let Ok(ip) = v.parse() {
         return Ok(ip);
     }
-    (v, 0)
-        .to_socket_addrs()
+    #[expect(clippy::disallowed_methods, reason = "before the first tick")]
+    let found = (v, 0).to_socket_addrs();
+    found
         .ok()
         .and_then(|mut a| {
             a.find_map(|a| match a {
