@@ -33,9 +33,13 @@ impl Run {
         Run::start("mp_backlot", "war", bots)
     }
 
-    /// `map` and `gametype` under `sv_cheats` with `bots` bots in play,
-    /// taken off bot control.
     pub(super) fn start(map: &str, gametype: &str, bots: usize) -> Option<Run> {
+        Run::start_with(map, gametype, bots, &[])
+    }
+
+    /// `map` and `gametype` under `sv_cheats` and `sets` with `bots` bots in play,
+    /// taken off bot control.
+    fn start_with(map: &str, gametype: &str, bots: usize, sets: &[(&str, &str)]) -> Option<Run> {
         let install = vcod_cod4::testing::cod4_install()?;
         let mut sv = Cod4Server::new(
             Cod4Config {
@@ -48,6 +52,9 @@ impl Run {
         );
         sv.set_cvar("sv_pure", "0");
         sv.set_cvar("sv_cheats", "1");
+        for (k, v) in sets {
+            sv.set_cvar(k, v);
+        }
         sv.load(Some(&install)).unwrap();
         let slots = sv.add_peaceful_bots(bots);
         sv.bots_mut().unwrap().wait_for_graph();
@@ -840,4 +847,49 @@ fn the_gunner_is_placed_to_the_bit_as_1_7_places_him() {
         let at = tp::place(&axis, gun, &tag, v(from), &rows, inc).unwrap();
         assert_eq!(at.to_array().map(f32::to_bits), to, "barrel yaw {yaw:#x}");
     }
+}
+
+/// `_oldschool.gsc`'s `trackPickup` on mp_crash's AK47: it waits for the item's `trigger` with the
+/// taker and the gun he gave up, then spawns another where it hung.
+#[test]
+fn an_old_school_gun_is_swapped_for_and_comes_back() {
+    const AT: Vec3 = Vec3::new(-618.0, 1308.0, 275.1);
+    let sets = [
+        ("scr_oldschool", "1"),
+        ("scr_os_pickupweaponrespawntime", "1"),
+    ];
+    let Some(mut run) = Run::start_with("mp_crash", "war", 1, &sets) else {
+        return;
+    };
+    let slot = run.slots[0];
+    let level = run.level();
+    let ak = level.rt.host.cod4().table.index("ak47_mp").unwrap() as u32;
+    let hangs = |run: &mut Run| {
+        let items = &run.level().rt.host.cod4().items;
+        let at = |i: &&super::combat::Item4| i.weapon == ak && i.origin == AT && i.resting();
+        items.iter().find(at).map(|i| (i.id, i.clip, i.stock))
+    };
+    let (first, clip, stock) = hangs(&mut run).expect("the map's AK47");
+    assert_eq!((clip, stock), (30, 60), "`setPickupStartAmmo`");
+    run.level()
+        .set_view_pos(slot, (AT + Vec3::Z * 40.0).into(), [0.0; 3]);
+    run.tick();
+    for _ in 0..40 {
+        run.think(slot, [0.0, 0.0], 0x8);
+        run.tick();
+        if run.level().pm_state(slot).unwrap().has_weapon(ak) {
+            break;
+        }
+    }
+    assert!(run.level().pm_state(slot).unwrap().has_weapon(ak), "taken");
+    assert!(hangs(&mut run).is_none());
+    run.level()
+        .set_view_pos(slot, [1400.0, -2200.0, 150.0], [0.0; 3]);
+    for _ in 0..30 {
+        run.tick();
+    }
+    let (second, ..) = hangs(&mut run).expect("it is back");
+    assert_ne!(first, second);
+    let aborts = run.level().rt.aborts();
+    assert!(aborts.is_empty(), "{aborts:?}");
 }

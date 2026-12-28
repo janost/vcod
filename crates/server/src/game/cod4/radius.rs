@@ -164,9 +164,7 @@ pub(crate) fn client_reach(
     now: i32,
     mask: u32,
 ) -> Option<(i32, Vec3)> {
-    if !host.clients.get(slot)?.vitals.takedamage
-        || ps.pm_type >= vcod_cod4::pmove::pm_type::SPECTATOR
-    {
+    if !host.clients.get(slot)?.vitals.takedamage || !super::level::in_play(ps.pm_type) {
         return None;
     }
     let dist = blast.reach(ps.origin)?;
