@@ -1200,6 +1200,28 @@ mod tests {
         assert!(y.playing(bot), "the bot never came back at sv_fps 10");
     }
 
+    /// Its objective shot would wait for the sights.
+    #[test]
+    fn a_cod4_bot_whose_sights_a_script_bars_has_none() {
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let bot = y.bots[0];
+        let has_ads = |y: &mut Yard| {
+            let (bots, level) = (y.sv.game.bots.as_mut(), y.sv.game.level.as_ref());
+            bots.unwrap().refresh(level.unwrap());
+            y.sv.view(bot, None).unwrap().has_ads
+        };
+        assert!(has_ads(&mut y), "a rifle's");
+        let rt = &mut y.sv.game.level.as_mut().unwrap().rt;
+        rt.install_for_test("bar() { self allowADS(false); }");
+        let me = rt.client_entity(bot).unwrap();
+        rt.start_thread_for_test(me, "bar");
+        y.step();
+        y.step();
+        assert!(!has_ads(&mut y), "barred");
+    }
+
     /// Its way out waits behind the yell and is dropped: it keeps its life, or
     /// takes the plain respawn.
     #[test]

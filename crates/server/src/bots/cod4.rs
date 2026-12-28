@@ -1194,6 +1194,8 @@ impl Cod4Bots {
             }),
             pistol.map(|b| arms.weapon(b)).and_then(def).map(gun_facts),
         );
+        // `allowADS( false )`: the sights never come up.
+        view.has_ads &= ps.weap_flags & weap::wf::NO_ADS == 0;
         Some(view)
     }
 
