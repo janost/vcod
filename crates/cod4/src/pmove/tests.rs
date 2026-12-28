@@ -86,6 +86,11 @@ fn a_jump_leaves_at_the_speed_that_reaches_jump_height() {
     run(&mut ps, 30, button::JUMP, 0, WeaponMove::NONE);
     assert!(ps.on_ground());
     assert_eq!(ps.velocity.z, 0.0);
+    // `allowJump(false)`.
+    run(&mut ps, 1, 0, 0, WeaponMove::NONE);
+    ps.pm_flags |= pmf::NO_JUMP;
+    run(&mut ps, 1, button::JUMP, 0, WeaponMove::NONE);
+    assert!(ps.on_ground(), "a barred jump");
 }
 
 #[test]

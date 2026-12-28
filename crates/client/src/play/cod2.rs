@@ -1701,10 +1701,10 @@ impl Cod2Session {
             .render_time()
             .and_then(|t| self.view.frame(t))
             .map(|f| f.snap);
-        let ambient = crate::play::cod2_sound::ambient(
-            &self.view.configstrings,
-            cur.map_or(0, |s| s.server_time.raw()),
-        );
+        let text = self.view.configstrings.get(3);
+        let now = cur.map_or(0, |s| s.server_time.raw());
+        let (alias, fade) = crate::play::cod2_sound::ambient(text, now);
+        let ambient = (text.to_string(), alias, fade);
         let Some(cur) = cur else {
             return (Vec::new(), ambient);
         };

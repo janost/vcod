@@ -674,8 +674,7 @@ fn ads_allowed(pm: &Pmove, pml: &Pml) -> bool {
         && !(d.no_ads_when_mag_empty && clip(ps, d) == 0)
 }
 
-/// `PM_ExitAimDownSight` (unverified on 1.7): `EV_RESET_ADS` and the
-/// sight flag down.
+/// `PM_ExitAimDownSight` (0x805fcfe): `EV_RESET_ADS` and the sight flag down.
 fn exit_ads(ps: &mut super::PlayerState) {
     ps.add_event(ev::RESET_ADS, 0);
     ps.pm_flags &= !pmf::SIGHT;

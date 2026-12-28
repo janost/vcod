@@ -248,9 +248,23 @@ fn loops_v1(host: &GameHost) -> bool {
 /// command `s <idx>` to that client and nobody else, non-positional. The
 /// receiver must be a player, as retail's own check is.
 pub fn play_local_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    local_sound(host, cx, recv, args, 's')
+}
+
+/// CoD4's `<player> stopLocalSound(alias)` (0x80a9bde): `k <idx>`, any other argument unread.
+pub(super) fn stop_local_sound(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    recv: Recv,
+    args: &[Value],
+) -> Ret {
+    local_sound(host, cx, recv, args, 'k')
+}
+
+fn local_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], cmd: char) -> Ret {
     let slot = client_receiver(host, recv)?;
     let idx = alloc_alias(host, cx, args)? - sounds_base(host);
-    host.client_commands.push(slot, format!("s {idx}"));
+    host.client_commands.push(slot, format!("{cmd} {idx}"));
     Ok(Value::Undefined)
 }
 

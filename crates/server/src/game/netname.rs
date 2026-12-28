@@ -84,6 +84,7 @@ impl GameHost {
     pub fn set_client_name(&mut self, slot: usize, raw: &str) {
         let name = self.profile.names.clean(raw);
         if let Some(c) = self.clients.get_mut(slot) {
+            c.new_name.clone_from(&name);
             c.name = name;
         }
     }
@@ -91,16 +92,19 @@ impl GameHost {
 
 impl ScriptRuntime {
     /// `ClientUserinfoChanged` (cod2-protocol.md 3.4.3) for a new userinfo's
-    /// name: under `manual_change` a client in the game keeps the one he has.
+    /// name: under `manual_change` a client in the game keeps the one he has
+    /// until `updateClientNames`.
     pub fn userinfo_changed(&mut self, slot: usize, raw: &str) {
-        let in_game = self.host.clients[slot].roster.is_some_and(|r| r.active);
-        if in_game && self.host.client_name_mode == ClientNameMode::Manual {
+        let name = self.host.profile.names.clean(raw);
+        if !self.charge_client_strings(slot, &[&name]) {
             return;
         }
-        let name = self.host.profile.names.clean(raw);
-        if self.charge_client_strings(slot, &[&name]) {
-            self.host.clients[slot].name = name;
+        let manual = self.host.client_name_mode == ClientNameMode::Manual;
+        let c = &mut self.host.clients[slot];
+        if !(manual && c.roster.is_some_and(|r| r.active)) {
+            c.name.clone_from(&name);
         }
+        c.new_name = name;
     }
 }
 

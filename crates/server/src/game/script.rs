@@ -328,6 +328,17 @@ impl ScriptRuntime {
         self.host.temp_entities.iter().map(|t| (t.id.0, &t.te))
     }
 
+    /// Who this frame's entities are kept from: each temp entity's scope and the `r.clientMask`
+    /// that `hide` and `showToPlayer` write.
+    pub fn snapshot_scopes(&self) -> Vec<(u32, crate::game::temp_entity::Scope)> {
+        use crate::game::temp_entity::Scope;
+        let ents = self.host.ents.iter_inuse();
+        let masked = ents.filter(|(_, e)| e.hidden_from != 0);
+        (self.temp_entities().map(|(n, te)| (n, te.scope)))
+            .chain(masked.map(|(id, e)| (id.0, Scope::Clients(!e.hidden_from))))
+            .collect()
+    }
+
     /// `Attack::Throw`: the grenade a release put in the air. `now_ms` is the `level.time` the
     /// throw ran at, a frame behind the one this is called on.
     pub fn fire_grenade(

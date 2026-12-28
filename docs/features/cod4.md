@@ -584,26 +584,21 @@ Ranked by how much a player notices.
 
 - The moving texture of the single-player `scroll` sets (tank treads, a
   ship's wake) on a custom map: vcod lights them and the texture stands still.
-- Script functions a mod may call and vcod lacks: `allowads`, `allowjump`,
-  `allowsprint`, `ambientstop`, `createprintchannel`,
+- Script functions a mod may call and vcod lacks: `createprintchannel`,
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
-  `distance2d`, `enableaimassist`, `getangledelta`, `getbrushmodelcenter`,
-  `getclanid`, `getclanname`, `getfractionmaxammo`, `getfractionstartammo`,
-  `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
-  `getweaponslistprimaries`, `isvalidgametype`, `isweapondetonationtimed`,
-  `laseroff`, `laseron`, `mapexists`, `matchend`, `physicsjolt`,
-  `playrumblelooponentity`, `playrumblelooponposition`, `playsoundtoplayer`,
-  `quitlobby`, `quitparty`, `reset`, `resetspreadoverride`,
-  `searchforonlinegames`, `sendleaderboards`, `setbottomarc`,
-  `setchannelvolumes`, `setentertime`, `setleftarc`, `setreverb`,
-  `setrightarc`, `setspreadoverride`, `setstablemissile`, `settoparc`,
-  `setvehicleteam`, `setviewmodeldepthoffield`, `setvotenocount`,
+  `enableaimassist`, `getangledelta`, `getbrushmodelcenter`, `getclanid`,
+  `getclanname`, `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
+  `isvalidgametype`, `isweapondetonationtimed`, `laseroff`, `laseron`,
+  `mapexists`, `matchend`, `physicsjolt`, `playrumblelooponentity`,
+  `playrumblelooponposition`, `quitlobby`, `quitparty`, `reset`,
+  `resetspreadoverride`, `searchforonlinegames`, `sendleaderboards`,
+  `setbottomarc`, `setchannelvolumes`, `setentertime`, `setleftarc`,
+  `setreverb`, `setrightarc`, `setspreadoverride`, `setstablemissile`,
+  `settoparc`, `setvehicleteam`, `setviewmodeldepthoffield`, `setvotenocount`,
   `setvotestring`, `setvotetime`, `setvoteyescount`, `setwinningplayer`,
-  `setwinningteam`, `showallparts`, `showtoplayer`, `soundexists`,
-  `startparty`, `startprivatematch`, `stopallrumbles`, `stoplocalsound`,
-  `updateclientnames`, `usetriggerrequirelookat`, `vectorfromlinetopoint`,
-  `vectorlerp`, `vibrate`, `weaponisboltaction`, `weaponissemiauto`,
-  `weapontype`.
+  `setwinningteam`, `showallparts`, `soundexists`, `startparty`,
+  `startprivatematch`, `stopallrumbles`, `usetriggerrequirelookat`,
+  `vectorfromlinetopoint`, `vectorlerp`, `vibrate`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 

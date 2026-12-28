@@ -1121,8 +1121,8 @@ cod4-server-frame.md 2). What the server adds around the step:
   z 224.25427 (0x43604118), retail's. VERIFIED (the gate). Under the
   triangle arm's plain `f32` face fraction it landed at 224.2543
   (0x43604119) (cod4-collision.md 3).
-- The snapshot leaves out every entity `hide` hid: `ScrCmd_Hide` sets
-  `EF_NODRAW` and every bit of `r.clientMask`, INFERRED. The four
+- The snapshot leaves out every entity `hide` hid: it sets `EF_NODRAW`
+  and every bit of `r.clientMask` (cod4-gsc.md 9.5). The four
   `com_bomb_objective_d` models `war` hides (105, 109, 120, 364) are in
   every 1.7 capture's baselines with `eFlags` 0x20 and in no snapshot of
   any of them. VERIFIED live.
