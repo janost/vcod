@@ -26,6 +26,9 @@ pub(crate) const SHADOW_CUT_WGSL: &str = concat!(
     include_str!("deform.wgsl")
 );
 
+pub(crate) const SHADOW_MASK_WGSL: &str =
+    concat!(include_str!("shadow_mask.wgsl"), include_str!("fog.wgsl"));
+
 /// shadow_cast.wgsl after the tables, with the deforms its entity casters
 /// run over their records' stages.
 pub(crate) fn shadow_cast_wgsl() -> String {
@@ -1142,7 +1145,7 @@ impl ShadowPass {
         let mask = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shadow_mask.wgsl"),
             source: wgpu::ShaderSource::Wgsl(crate::renderer::depth_wgsl(
-                include_str!("shadow_mask.wgsl"),
+                SHADOW_MASK_WGSL,
                 samples,
             )),
         });

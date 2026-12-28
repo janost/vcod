@@ -321,7 +321,23 @@ The dlight pass in detail, all CoDMP.exe 1.1:
   towards the fog colour. vcod: `STAGE_FLAG_FOG_BLACK` (`renderer/stage.rs`),
   set by `stage_params` for a stage blended onto `GL_ONE`, makes
   `fs_stage` scale by `1 - fog` (`shader.wgsl`), as `fx.wgsl`'s additive
-  draw does.
+  draw does. Entities and the view model read it and `nofog` as the world
+  does.
+- VERIFIED (the decompile), the fog distance: where the card has
+  `GL_NV_fog_distance` and `r_nv_fog_dist` (0x16c3760, default 1) is not 0
+  (0x509260), 0x4b2950 sets `GL_FOG_DISTANCE_MODE_NV` (0x855a) to
+  `r_nv_fogdist_mode`'s `GL_EYE_RADIAL_NV` (0x855b): the fog runs on the
+  length of the eye-to-vertex vector, in GL_EXP and GL_LINEAR alike.
+  `r_nv_fog_dist 0` sets `GL_EYE_PLANE_ABSOLUTE_NV` (0x855c). INFERRED: the
+  driver interpolates that length between the vertices and takes the factor
+  at the pixel. vcod's `camera_fog.wgsl` does so, and its frames lie closer
+  to retail's than with the length taken at the pixel (llvmpipe, four 1.1
+  shots). vcod does not read `r_nv_fog_dist`.
+- VERIFIED (the decompile), what fogs: 0x500810 sets the scene's fog and
+  asks for nothing but the view's refdef flags, so entities and the view
+  model fog as the world does. Without fog: `nofog` shaders, among them the
+  `flareShader` of the coronas and flares, the sky and the sun (8.4.2), and
+  the 2D.
 - VERIFIED, GL_State 0x4d57b0, the blend: a state whose low byte is 0
   disables `GL_BLEND`; otherwise the low nibble picks the source factor
   (1 `GL_ZERO`, 2 `GL_ONE`, 3 `GL_DST_COLOR`, 4 `GL_ONE_MINUS_DST_COLOR`,

@@ -8,10 +8,10 @@ struct Camera {
     eye_fog_mode: vec4<f32>,
     // rgb fog colour, a density (GL_EXP)
     fog_color_density: vec4<f32>,
-    // x near, y far (GL_LINEAR); z 1: radial distance (CoD2); w the exp
+    // x near, y far (GL_LINEAR); z 1 CoD2 and CoD4 (camera_fog.wgsl); w the exp
     // fog's start distance (CoD4, 0 before it)
     fog_range: vec4<f32>,
-    // xyz unit view forward; fog depth rides along it
+    // xyz unit view forward
     view_fwd: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -135,8 +135,7 @@ struct VsOut {
     @location(9) @interpolate(flat) light_set: u32,
     // the material clock, seconds (CoD2's gameTime.w)
     @location(10) game_time: f32,
-    // CoD2's fog amount, per vertex as `Fog_VertexCalc` writes it
-    // (cod2-client-perf.md 9); CoD1 and CoD4 fog per pixel
+    // camera_fog.wgsl's `vertex_fog`
     @location(11) fog: f32,
     // CoD2's dynamic shadow lookup (`screen_coords`)
     @location(12) screen: vec4<f32>,
@@ -266,9 +265,7 @@ fn vs_main(
     out.light_set = light_set;
     out.ent = vec3<u32>(cur_stage, ent_records[rec].image, flags);
     out.game_time = game_time;
-    if (camera.fog_range.z > 0.5) {
-        out.fog = fog_amount(world.xyz);
-    }
+    out.fog = vertex_fog(world.xyz);
     out.uv = cod2_scroll(out.uv, stage.flags, out.game_time);
     return out;
 }
@@ -288,25 +285,6 @@ fn sprite_offset(rot: mat3x3<f32>, n: vec3<f32>, uv: vec2<f32>, r: f32, flags: u
         return normalize(c) * r;
     }
     return vec3<f32>(0.0);
-}
-
-// glFog GL_EXP / GL_LINEAR factors; depth along the view forward, the
-// fixed-function fog coordinate without GL_NV_fog_distance.
-fn fog_amount(world_pos: vec3<f32>) -> f32 {
-    let mode = camera.eye_fog_mode.w;
-    if (mode == 0.0) {
-        return 0.0;
-    }
-    var d = max(dot(world_pos - camera.eye_fog_mode.xyz, camera.view_fwd.xyz), 0.0);
-    // CoD2's fog runs on the radial distance (fog_range.z 1; fogcalc.hlsl)
-    if (camera.fog_range.z > 0.5) {
-        d = length(world_pos - camera.eye_fog_mode.xyz);
-    }
-    if (mode == 1.0) {
-        return 1.0 - exp(-camera.fog_color_density.a * max(d - camera.fog_range.w, 0.0));
-    }
-    let span = max(camera.fog_range.y - camera.fog_range.x, 0.0001);
-    return clamp((d - camera.fog_range.x) / span, 0.0, 1.0);
 }
 
 // A stage's colour before fog. A CoD2 probe's light multiplies the vertex colour too
@@ -387,18 +365,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if ((flags & F_SUN_SHADOW) != 0u) {
         rgb *= sun_shadow(in.world_pos, in.normal, camera.eye_fog_mode.xyz);
     }
-    // CoD2 (fog_range.z 1) keeps a no-fog material clear and fades an
-    // additive one to black (RB_SetIteratorFog); CoD1 fogs every model
-    if (camera.fog_range.z > 0.5) {
-        if ((flags & F_NOFOG) != 0u) {
-            return vec4<f32>(rgb, a);
-        }
-        if ((flags & F_FOG_BLACK) != 0u) {
-            return vec4<f32>(rgb * (1.0 - in.fog), a);
-        }
-        return vec4<f32>(mix(rgb, camera.fog_color_density.rgb, in.fog), a);
+    // CoD1's GL_State (0x4fbc71, 0x4d2ad0), CoD2's RB_SetIteratorFog
+    if ((flags & F_NOFOG) != 0u) {
+        return vec4<f32>(rgb, a);
     }
-    return vec4<f32>(mix(rgb, camera.fog_color_density.rgb, fog_amount(in.world_pos)), a);
+    if ((flags & F_FOG_BLACK) != 0u) {
+        return vec4<f32>(rgb * (1.0 - pixel_fog(in.fog)), a);
+    }
+    return vec4<f32>(mix(rgb, camera.fog_color_density.rgb, pixel_fog(in.fog)), a);
 }
 
 // The prepass's `floatZ` write on a CoD4 frame a feather reads: an opaque first

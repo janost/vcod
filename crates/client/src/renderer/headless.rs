@@ -449,12 +449,13 @@ mod tests {
         i32::from(seen[0])
     }
 
-    /// Half of the way to black at the tests' triangle; density 1 is linear.
+    /// Half of the way to black in the middle of the tests' triangle: GL_NV_fog_distance measures
+    /// at its corners, 229, 229 and 304 units off, and 248 comes out there. Density 1 is linear.
     fn black_fog(density: f32) -> vcod_common::net::protocol::FogParams {
         vcod_common::net::protocol::FogParams {
             density,
             near: 0.0,
-            far: 100.0,
+            far: 496.0,
             start: 0.0,
             color: [0.0; 3],
             fade_ms: 0,
@@ -606,7 +607,7 @@ mod tests {
         for (n, cull, level) in [
             ("outer", "", 200),
             ("inner", "", 40),
-            ("sheet", "cull none", 90),
+            ("sheet", "cull none\nnofog", 90),
         ] {
             fs.overlay(&format!("skins/{n}.tga"), rgba_tga(level, 255));
             text +=
@@ -636,6 +637,7 @@ mod tests {
             indices: indices.to_vec(),
             material,
         };
+        let fog = std::cell::Cell::new(false);
         let mut shot = |name: &str, surfaces: Vec<Surface>| {
             let model = Model {
                 name: name.into(),
@@ -659,12 +661,18 @@ mod tests {
                 shader_time: None,
                 lod_scale: 0.0,
             }]);
+            if fog.get() {
+                r.set_fog(Some(black_fog(1.0)), 0.0);
+            }
             middle(&mut r)[0]
         };
         // counterclockwise from the eye, then from behind
         let (front, back) = ([2, 1, 0], [0, 1, 2]);
         assert_eq!(shot("helmet", vec![shell(0, front), shell(1, back)]), 200);
         assert_eq!(shot("sheet", vec![shell(2, back)]), 90, "`cull none`");
+        fog.set(true);
+        assert_eq!(shot("fogged", vec![shell(0, front)]), 100);
+        assert_eq!(shot("clear", vec![shell(2, front)]), 90, "`nofog`");
     }
 
     #[test]

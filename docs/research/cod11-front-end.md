@@ -1975,7 +1975,8 @@ candidates".
   selection").
 - `cl_freelook` and `m_filter` drive the mouse as `CL_MouseMove` reads
   them, with `+mlook` and `+strafe` (`cod11-console.md` section 5).
-- Stored but inert (archived, so a choice survives): `r_nv_fog_dist`,
+- Stored but inert (archived, so a choice survives): `r_nv_fog_dist`
+  (vcod's fog is always its default's, the radial one),
   `mss_3d_provider`, and Multiplayer Options' Show Compass
   (`cg_drawCompass`) and Team Overlay (`cg_drawTeamOverlay`), which no
   retail binary reads either (`cod11-hud-protocol.md`, "Which views draw
