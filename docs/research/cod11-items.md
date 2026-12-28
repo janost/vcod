@@ -1933,6 +1933,13 @@ the three Linux servers with test files; the strings are theirs):
   item row as its classname, `displayName` as its pickup name, and the world
   model, icon, `startAmmo` and the two indices beside them.
 
+A mod's list can still fail on UO's Linux server further on. With World at
+Weaps' 127 files `springfield_mp` is weapon 101, and the load ends at
+`BG_IndexForString: unknown token 'kar98k_sniper_mp': (mp/playeranim.script,
+line 166)`, though that name is weapon 47 in `weaponStrings` (VERIFIED, live and
+in gdb). INFERRED: the `weapons` condition's bits hold 64 weapons, and the token
+before it wrote past them. 64 files that sort after the stock ones load.
+
 UO's playerstate has 128 rows each for ammo and clips, but the wire carries the
 first 64 (coduo-diff.md 5). VERIFIED (the instructions). INFERRED: a weapon past
 that is whole on the server and shows no rounds on a client.
