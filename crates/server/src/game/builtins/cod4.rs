@@ -827,6 +827,10 @@ pub(super) mod tests {
             &crate::game::profile::COD4,
             vec![String::new(); crate::game::cod4::MAX_CONFIGSTRINGS],
         );
+        host.allocators = crate::configstrings::Allocators::with_constants(
+            &crate::game::cod4::CS_LAYOUT_COD4,
+            vcod_cod4::net::constant_cs::CONSTANT_CONFIGSTRINGS,
+        );
         host.connect_client(cx, 0, "a").unwrap();
         host.clients[0].roster = Some(Default::default());
         let me = Some(Target::Entity(host.ents.handle(0).unwrap()));

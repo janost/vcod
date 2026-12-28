@@ -1,11 +1,12 @@
-//! CoD2's water height map (docs/research/cod2-materials.md 9.12): a Phillips spectrum seeded once
-//! per water def (`R_CreateWaterSetup`), run to the view's time by retail's sine table and inverse
-//! FFT into an L8 image with its mips each frame (`RB_UploadWaterTexture`). Every step keeps
-//! retail's f32 operation order.
+//! The water waves CoD1 1.1 to CoD4 share: a Phillips spectrum seeded once per water def
+//! (`R_CreateWaterSetup`), run to the view's time by retail's sine table and inverse FFT into an
+//! image each frame. CoD1's is a normal map (docs/research/cod11-shader-scripts.md 7.1), CoD2's
+//! and CoD4's an L8 height map with its mips (docs/research/cod2-materials.md 9.12). Every step
+//! keeps retail's f32 operation order.
 
+use crate::material::WaterWaves;
+use crate::rng::GlibcRand;
 use std::sync::OnceLock;
-use vcod_common::material::WaterLit;
-use vcod_common::rng::GlibcRand;
 
 /// The gravity `R_LoadWaterSetup`'s caller stores in every setup
 /// (0x44480000).
@@ -125,7 +126,8 @@ pub struct WaterSetup {
 }
 
 /// Clamped to 4..=256, `None` when not a power of two: the bit reversal table holds 256 and the
-/// first FFT stage reads four. Retail's own limit is not known (cod2-materials.md 9.12).
+/// first FFT stage reads four. CoD1's `waterMap` has the same limits (CoDMP.exe 0x4f3b30); CoD2's
+/// are not known (cod2-materials.md 9.12).
 pub fn texture_side(width: i32) -> Option<usize> {
     let side = width.clamp(4, 256) as usize;
     side.is_power_of_two().then_some(side)
@@ -135,7 +137,7 @@ impl WaterSetup {
     /// `R_CreateWaterSetup` (mac 0x109c00) over the def of mac 0x10459e: `horizontalWorldLength` on
     /// the rows, `verticalWorldLength` on the columns. One Gaussian pair is drawn per texel, also
     /// where the wind zeroes it. `None` for a width [`texture_side`] refuses.
-    pub fn new(w: &WaterLit, rng: &mut GlibcRand) -> Option<Self> {
+    pub fn new(w: &WaterWaves, rng: &mut GlibcRand) -> Option<Self> {
         let side = texture_side(w.width)?;
         let (cols, rows) = (side as i32, side as i32);
         let [dir_x, dir_y] = w.wind_direction;
@@ -245,6 +247,30 @@ impl WaterSetup {
         self.mips(&mut s.levels);
     }
 
+    /// CoD1's RGBA8 normal map at `time` into `s.normals` (CoDMP.exe 0x5075b0): the magnitudes'
+    /// drops towards the texel before in the row and in the column over the texel count, unit
+    /// length, in 127ths off 127, each rounded to even.
+    pub fn normals_into(&self, time: f32, s: &mut WaterScratch) {
+        self.field_by(phase_cod2(time), &mut s.field);
+        let (w, h) = (self.width, self.height);
+        let n = (w * h) as f32;
+        let mag = |x: usize, y: usize| {
+            let [re, im] = s.field[(y & (h - 1)) * w + (x & (w - 1))];
+            (re * re + im * im).sqrt()
+        };
+        s.normals.clear();
+        for y in 0..h {
+            for x in 0..w {
+                let here = mag(x, y);
+                let dx = mag(x + w - 1, y) - here;
+                let dy = mag(x, y + h - 1) - here;
+                let f = 127.0 / (dx * dx + n * n + dy * dy).sqrt();
+                let byte = |v: f32| (127 + (v * f).round_ties_even() as i32) as u8;
+                s.normals.extend([byte(dx), byte(dy), byte(n), 255]);
+            }
+        }
+    }
+
     /// CoD4 1.7's L8 levels at `time` (iw3mp.exe 0x616420): the field's
     /// magnitude times the stored inverse of the texel count, 1 past 1,
     /// times 255.99899 truncated; the mips as [`Self::levels`].
@@ -304,13 +330,15 @@ impl WaterSetup {
     }
 }
 
-/// The buffers [`WaterSetup::levels_into`] and
-/// [`WaterSetup::levels_cod4_into`] keep between frames.
+/// The buffers [`WaterSetup::levels_into`], [`WaterSetup::levels_cod4_into`] and
+/// [`WaterSetup::normals_into`] keep between frames.
 #[derive(Default)]
 pub struct WaterScratch {
     field: Vec<[f32; 2]>,
     /// The last call's levels, largest first.
     pub levels: Vec<Vec<u8>>,
+    /// The last call's normal map.
+    pub normals: Vec<u8>,
 }
 
 /// CoD2's phase index: `floor(omega t 162.97466 + 0.5)`.
@@ -420,10 +448,8 @@ mod tests {
         );
     }
 
-    fn harbor() -> WaterLit {
-        WaterLit {
-            color: [0.2, 0.3, 0.4, 1.0],
-            cube: "images/elalamein_water_ft.iwi".into(),
+    fn harbor() -> WaterWaves {
+        WaterWaves {
             width: 64,
             lengths: [37.0, 37.0],
             amplitude: 0.06,
@@ -469,6 +495,33 @@ mod tests {
         assert_eq!(u32::from(l1[0]), m);
     }
 
+    /// The map's normal leans away from the higher texel (0x5075b0).
+    #[test]
+    fn a_normal_leans_downhill() {
+        let setup = WaterSetup::new(&harbor(), &mut GlibcRand::new(1)).unwrap();
+        let mut s = WaterScratch::default();
+        setup.normals_into(10.0, &mut s);
+        let high: Vec<f32> = setup
+            .field(10.0)
+            .iter()
+            .map(|&[re, im]| (re * re + im * im).sqrt() / 4096.0)
+            .collect();
+        let mut leaning = 0;
+        for i in 0..4096 {
+            let (x, y) = (i % 64, i / 64);
+            let before = [y * 64 + (x + 63) % 64, (y + 63) % 64 * 64 + x];
+            for (axis, from) in before.into_iter().enumerate() {
+                let drop = high[from] - high[i];
+                if drop.abs() > 0.02 {
+                    leaning += 1;
+                    let n = i32::from(s.normals[i * 4 + axis]) - 127;
+                    assert_eq!(n.signum(), drop.signum() as i32, "{x} {y} {axis}");
+                }
+            }
+        }
+        assert!(leaning > 100, "{leaning}");
+    }
+
     #[test]
     fn levels_into_reuses_its_buffers_for_the_same_bytes() {
         let s = WaterSetup::new(&harbor(), &mut GlibcRand::new(1)).unwrap();
@@ -484,7 +537,7 @@ mod tests {
 
     #[test]
     fn a_width_off_the_fft_is_refused() {
-        let w = WaterLit {
+        let w = WaterWaves {
             width: 100,
             ..harbor()
         };

@@ -2042,7 +2042,7 @@ mod tests {
             && !m.browser.refreshing));
         drop(server);
         r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-        r.set_hud_quads(&fs, paint(&m, &a, SIZE, 0, false).0);
+        r.set_hud_quads(&fs, paint(&m, &a, SIZE, 0, false).0, 0.0);
         r.render(
             crate::renderer::Frame::new(glam::Vec3::ZERO, (0.0, 0.0), 80.0, r.aspect(), 0.0),
             None,

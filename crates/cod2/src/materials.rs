@@ -16,7 +16,7 @@ use vcod_common::material::{
     AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, Cull, DepthFunc, ImageRef, Material,
     MaterialLib, ModelLight, PhongLit, PolygonOffset, ProbeLit, RgbGen, SORT_DECAL, SORT_OPAQUE,
     SkyParms, SortTie, Stage, SurfaceBits, TcGen, Technique, TexEnv, TexSemantic, TextureBinding,
-    WaterLit,
+    WaterLit, WaterWaves,
 };
 
 /// Every stock material: the library the renderer draws.
@@ -118,7 +118,14 @@ pub fn compile_all(fs: &dyn AssetSource) -> Result<(MaterialLib, Report)> {
     let mut out = Vec::with_capacity(paths.len());
     for path in paths {
         let file = match fs.read(&path).map(|b| MaterialFile::parse(&b)) {
-            Some(Ok(f)) => f,
+            Some(Ok(mut f)) => {
+                // `Material_Register` (Mac 0x000d3f3e) knows a material by its file alone
+                let name = &path["materials/".len()..];
+                if !f.name.eq_ignore_ascii_case(name) {
+                    f.name = name.into();
+                }
+                f
+            }
             Some(Err(e)) => {
                 report.errors.push(format!("{path}: {e:#}"));
                 continue;
@@ -541,18 +548,20 @@ pub fn water_of(file: &MaterialFile) -> Option<WaterLit> {
         TextureImage::Image(_) => None,
     })?;
     // A width the height map's FFT cannot take draws the colour map.
-    crate::water::texture_side(def.texture_width)?;
+    vcod_common::water::texture_side(def.texture_width)?;
     Some(WaterLit {
         color: file.constant("waterColor").map_or([0.0; 4], |c| c.literal),
         cube: file
             .texture("cubicEnvMap")
             .and_then(TextureDef::image_name)
             .map_or_else(String::new, image_path),
-        width: def.texture_width,
-        lengths: [def.horizontal_world_length, def.vertical_world_length],
-        amplitude: def.amplitude,
-        wind_speed: def.wind_speed,
-        wind_direction: def.wind_direction,
+        waves: WaterWaves {
+            width: def.texture_width,
+            lengths: [def.horizontal_world_length, def.vertical_world_length],
+            amplitude: def.amplitude,
+            wind_speed: def.wind_speed,
+            wind_direction: def.wind_direction,
+        },
     })
 }
 
@@ -867,6 +876,16 @@ mod tests {
             fogs: bits[0] & FOG_BIT != 0,
         }
     }
+    /// The sample's own name is `wc/test`.
+    #[test]
+    fn a_material_goes_by_its_file() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let file = crate::material::file::tests::sample();
+        fs.overlay("materials/fonts/gamefonts_pc", file);
+        let (lib, _) = compile_all(&fs).unwrap();
+        assert!(lib.get("fonts/gamefonts_pc").is_some());
+        assert!(lib.get("wc/test").is_none());
+    }
 
     #[test]
     fn opaque_phong_is_colour_times_lightmap() {
@@ -1091,7 +1110,11 @@ mod tests {
         assert_eq!(water.cube, "images/elalamein_water_ft.iwi");
         assert_eq!(water.color, [0.2, 0.3, 0.4, 1.0]);
         assert_eq!(
-            (water.width, water.lengths, water.wind_direction),
+            (
+                water.waves.width,
+                water.waves.lengths,
+                water.waves.wind_direction
+            ),
             (64, [37.0; 2], [1.0, 0.0])
         );
         assert_eq!(m.stages.len(), 1);

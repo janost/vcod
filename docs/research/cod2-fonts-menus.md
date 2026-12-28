@@ -114,6 +114,9 @@ read with `objdump` (2026-11-23); addresses are theirs.
   `R_AddCmdDrawText` (the import at `0x68a31c`) with its style argument.
   VERIFIED (asm). The y is the baseline: the renderer adds each glyph's
   `y0` to it. VERIFIED (`0x10032b28`, `0x10032bbb`).
+- `\n` adds the font's pixel height times the y scale to y and takes x back to
+  the start (`0x10032ae7`..`0x10032aff`), `\r` takes only x back
+  (`0x10032b08`). VERIFIED.
 - Who passes which style to `UI_DrawText`, VERIFIED (the pushed operand,
   `tools/re`-style stack walk over every call to `0x5322c0`): 3 from the
   chat lines (`0x4c79ae`, the function reading `cg_chatHeight`), the
@@ -335,6 +338,16 @@ The 19 stock `blurWorld` lines are all 5.0, in 15 files under
 `ui_mp/scriptmenus/` (`ingame`, `callvote`, `muteplayer`, the five
 `serverinfo_*`, three `team_*`, four `weapon_*`). VERIFIED (grep of the
 iwds).
+
+### Localized strings
+
+`SE_LoadLanguage` (Mac 0x00049804) lists `localizedstrings` through
+`SE_R_ListFiles` (0x000bc8ec), which goes into every folder before it takes
+the folder's own `.str` files. A string's key is the file's name without its
+folders and its extension, in upper case, and the reference
+(`SetupNewFileParse`, 0x000484c4). VERIFIED (decompile). Stock keeps its files
+in `localizedstrings/` itself. Mods put theirs in `localizedstrings/english/`,
+as on CoD1.
 
 ## 3. Hudelem placement
 

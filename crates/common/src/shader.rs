@@ -9,8 +9,9 @@ pub use crate::material::{
     DLIGHT_IMAGE, Deform, DeformNormal, DepthFunc, DlightDraw, DrawClass, Flap, ImageRef,
     NOISE_PERM, NOISE_TABLE, PolygonOffset, RgbGen, SORT_ADDITIVE, SORT_BANNER, SORT_BLEND,
     SORT_BOATHULL, SORT_DECAL, SORT_OCEAN, SORT_OPAQUE, SORT_SEETHROUGH, SORT_UNDERWATER,
-    SORT_WATER, SkyParms, Sprite, Stage, SurfaceBits, TcGen, TcMod, TexEnv, Wave, WaveForm,
-    bundle_affine, bundle_turb, has_animated_tcmods, noise_get4f, rgb_wave_value, wave_value,
+    SORT_WATER, SkyParms, Sprite, Stage, SurfaceBits, TcGen, TcMod, TexEnv, WaterStage, WaterWaves,
+    Wave, WaveForm, bundle_affine, bundle_turb, has_animated_tcmods, noise_get4f, rgb_wave_value,
+    wave_value,
 };
 use crate::material::{
     Cull, Material, MaterialLib, SortTie, Technique, TexSemantic, TextureBinding, norm_key,
@@ -519,18 +520,54 @@ pub fn parse_blend_factor(tok: &str) -> Option<BlendFactor> {
     })
 }
 
-const CAPS_ABSENT: [&str; 6] = [
-    "gl_nv_texture_shader",
-    "gl_nv_register_combiners",
-    "gl_ati_fragment_shader",
-    "gl_arb_texture_cube_map",
-    "gl_arb_texture_env_combine",
-    "gl_arb_texture_env_dot3",
-];
+/// The card a block's `requires` lines are read for (shader doc 7).
+struct Card {
+    /// `GL_MAX_TEXTURE_UNITS_ARB`.
+    texture_units: f32,
+    /// `cvar sys_cpuMHz`.
+    cpu_mhz: f32,
+    /// The extensions it lacks, of those the scripts name.
+    absent: &'static [&'static str],
+}
 
-/// What `requires GL_MAX_TEXTURE_UNITS_ARB` reads: the bundles a stage can
-/// draw (`nextbundle` opens the second and last).
-const TEXTURE_UNITS: f32 = 2.0;
+/// The bundles a stage can draw: `nextbundle` opens the second and last.
+const TWO_UNITS: Card = Card {
+    texture_units: 2.0,
+    cpu_mhz: 0.0,
+    absent: &[
+        "gl_nv_texture_shader",
+        "gl_nv_register_combiners",
+        "gl_ati_fragment_shader",
+        "gl_arb_texture_cube_map",
+        "gl_arb_texture_env_combine",
+        "gl_arb_texture_env_dot3",
+    ],
+};
+
+/// The card of a block with [`WATER_COMBINERS`].
+const NV_WATER: Card = Card {
+    texture_units: 4.0,
+    cpu_mhz: f32::INFINITY,
+    absent: &["gl_ati_fragment_shader"],
+};
+
+/// The one register combiner program of the stock scripts, blanks and lines apart, up to its
+/// alpha: `col0.a`, or `tex3.a` in stages that do not blend. `fs_water` draws it.
+const WATER_COMBINERS: &str = "{{rgb{discard=tex2*unsigned_invert(tex3.a);\
+    discard=tex3*tex3.a;spare0=sum();}}{rgb{spare0=spare0*col0;}}\
+    out.rgb=lerp(fog.a,spare0,fog);out.a=";
+
+/// Whether a stage of `body` runs [`WATER_COMBINERS`].
+fn has_water_combiners(body: &[&str]) -> bool {
+    body.iter()
+        .position(|t| t.eq_ignore_ascii_case("nvregcombiners"))
+        .is_some_and(|i| {
+            let mut rest = body[i + 1..].iter().flat_map(|t| t.trim().bytes());
+            WATER_COMBINERS
+                .bytes()
+                .all(|c| rest.next().is_some_and(|r| r.eq_ignore_ascii_case(&c)))
+        })
+}
 
 fn is_relop(t: &str) -> bool {
     matches!(t, "<" | "<=" | ">" | ">=" | "=" | "==" | "!=")
@@ -548,7 +585,7 @@ fn compare(a: f32, op: &str, b: f32) -> bool {
     }
 }
 
-fn eval_atom(raw: &[&str]) -> bool {
+fn eval_atom(raw: &[&str], card: &Card) -> bool {
     // `!GL_x` arrives either glued or as two tokens; normalize first.
     let mut ts: Vec<&str> = Vec::with_capacity(raw.len());
     for t in raw {
@@ -571,11 +608,8 @@ fn eval_atom(raw: &[&str]) -> bool {
         Some(&"cvar") => {
             let name = ts.get(k + 1).copied().unwrap_or("");
             let op = ts.get(k + 2).copied().unwrap_or("");
-            match (name.eq_ignore_ascii_case("sys_cpumhz"), op) {
-                (true, ">=") => false,
-                (true, "<") => true,
-                _ => true,
-            }
+            let n = ts.get(k + 3).map_or(0.0, |t| fnum(t));
+            !name.eq_ignore_ascii_case("sys_cpumhz") || compare(card.cpu_mhz, op, n)
         }
         Some(ident) => match ts[k + 1..]
             .iter()
@@ -584,15 +618,14 @@ fn eval_atom(raw: &[&str]) -> bool {
         {
             Some(p) => {
                 let n = ts.get(p + 1).map_or(0.0, |t| fnum(t));
-                // CoD scripts test only the texture-unit count; a stage draws at most two bundles
-                // here, so the gates pick their two-unit stages (shader doc 7).
+                // CoD scripts test only the texture-unit count
                 if ident.eq_ignore_ascii_case("gl_max_texture_units_arb") {
-                    compare(TEXTURE_UNITS, ts[p], n)
+                    compare(card.texture_units, ts[p], n)
                 } else {
                     true
                 }
             }
-            None => !CAPS_ABSENT.iter().any(|c| c.eq_ignore_ascii_case(ident)),
+            None => !card.absent.iter().any(|c| c.eq_ignore_ascii_case(ident)),
         },
         None => true,
     };
@@ -600,8 +633,8 @@ fn eval_atom(raw: &[&str]) -> bool {
 }
 
 /// OR of `||`-separated atoms; an empty line is vacuously satisfied.
-fn eval_requires(toks: &[&str]) -> bool {
-    toks.is_empty() || toks.split(|t| *t == "||").any(eval_atom)
+fn eval_requires(toks: &[&str], card: &Card) -> bool {
+    toks.is_empty() || toks.split(|t| *t == "||").any(|atom| eval_atom(atom, card))
 }
 
 fn is_known_kw(tok: &str) -> bool {
@@ -673,11 +706,13 @@ fn norm_path(p: &str) -> String {
     p.trim_start_matches('/').replace('\\', "/")
 }
 
+/// The image parse compares the built-in names in any case (CoDMP.exe 0x4f3660..0x4f3709).
 fn image_ref(tok: &str) -> ImageRef {
-    match tok {
+    match tok.to_ascii_lowercase().as_str() {
         "$lightmap" => ImageRef::Lightmap,
         "$whiteimage" | "*white" => ImageRef::White,
-        p => ImageRef::Path(norm_path(p)),
+        DLIGHT_IMAGE => ImageRef::Path(DLIGHT_IMAGE.into()),
+        _ => ImageRef::Path(norm_path(tok)),
     }
 }
 
@@ -718,6 +753,14 @@ enum ImageFactor {
 }
 
 impl StageBuf {
+    /// The stage's `waterMap`.
+    fn water(&mut self) -> Option<&mut WaterStage> {
+        match self.bundles.first_mut().map(|b| &mut b.image) {
+            Some(ImageRef::Water(w)) => Some(w),
+            _ => None,
+        }
+    }
+
     /// The stage and whether it is a `perLight` one.
     fn finish(mut self, sname: &str, warns: &mut WarnSet) -> Option<(Stage, bool)> {
         if !self.alive || self.bundles.is_empty() {
@@ -903,15 +946,38 @@ fn stage_token(
     sb: &mut StageBuf,
     kw: &str,
     args: &[&str],
+    card: &Card,
     sname: &str,
     warns: &mut WarnSet,
 ) -> usize {
     match kw.to_ascii_lowercase().as_str() {
         "requires" => {
             let n = until_keyword(args);
-            sb.alive &= eval_requires(&args[..n]);
+            sb.alive &= eval_requires(&args[..n], card);
             n
         }
+        "watermap" => water_map(sb, args, sname, warns),
+        // the bundles after a `waterMap` hold its cubes; WATER_COMBINERS says how they are read
+        "nextbundle" if sb.water().is_some() => {
+            sb.target = 1;
+            0
+        }
+        "cubemap" if sb.water().is_some() => {
+            if let (Some(w), Some(cube)) = (sb.water(), args.first())
+                && !cube.eq_ignore_ascii_case("$renormalize")
+            {
+                let slot = if w.colour.is_empty() {
+                    &mut w.colour
+                } else {
+                    &mut w.env
+                };
+                *slot = norm_path(cube);
+            }
+            usize::from(!args.is_empty())
+        }
+        "tcgen" if sb.target == 1 && sb.water().is_some() => args.len(),
+        "nvtexshader" => args.len(),
+        "nvregcombiners" => 0,
         "map" => add_image(sb, false, args, sname, warns),
         "clampmap" => add_image(sb, true, args, sname, warns),
         "animmap" => add_anim(sb, args, sname, warns),
@@ -1014,6 +1080,49 @@ fn stage_token(
             0
         }
     }
+}
+
+/// `waterMap <columns> <rows> <length> <length> <wind speed> <wind x> <wind y> <amplitude>`
+/// (CoDMP.exe 0x4f3b20). Retail drops the shader where a number is out of range.
+fn water_map(sb: &mut StageBuf, args: &[&str], sname: &str, warns: &mut WarnSet) -> usize {
+    let v: Vec<f32> = args.iter().take(8).map(|t| fnum(t)).collect();
+    let waves = match v[..] {
+        [w, h, rows, cols, speed, x, y, amplitude]
+            if w == h
+                && crate::water::texture_side(w as i32) == Some(w as usize)
+                && [rows, cols, speed, amplitude].iter().all(|v| *v > 0.0)
+                && (x, y) != (0.0, 0.0) =>
+        {
+            let len = (x * x + y * y).sqrt();
+            Some(WaterWaves {
+                width: w as i32,
+                lengths: [rows, cols],
+                amplitude,
+                wind_speed: speed,
+                wind_direction: [x / len, y / len],
+            })
+        }
+        _ => None,
+    };
+    match waves {
+        Some(waves) => sb.place_bundle(Bundle {
+            image: ImageRef::Water(WaterStage {
+                waves,
+                colour: String::new(),
+                env: String::new(),
+            }),
+            anim: None,
+            clamp: Clamp::NONE,
+            tcmods: Vec::new(),
+            tc_gen: TcGen::Base,
+            env: TexEnv::Modulate,
+        }),
+        None => {
+            warns.warn_once(sname, "bad waterMap");
+            sb.alive = false;
+        }
+    }
+    v.len()
 }
 
 fn add_image(
@@ -1354,6 +1463,7 @@ fn top_token(
     sh: &mut Shader,
     kw: &str,
     args: &[&str],
+    card: &Card,
     sname: &str,
     warns: &mut WarnSet,
     pending_req: &mut bool,
@@ -1363,7 +1473,7 @@ fn top_token(
     match lower.as_str() {
         "requires" => {
             let n = until_keyword(args);
-            *pending_req &= eval_requires(&args[..n]);
+            *pending_req &= eval_requires(&args[..n], card);
             n
         }
         "skyparms" => {
@@ -1598,6 +1708,10 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
         name: name.to_string(),
         ..Default::default()
     };
+    let card = match has_water_combiners(body) {
+        true => &NV_WATER,
+        false => &TWO_UNITS,
+    };
     let mut pending_req = true;
     let mut i = 0;
     // One scan a line, however many keywords share it: `line_args` stops at
@@ -1627,7 +1741,7 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
                         tok if sb.alive && depth == 1 => {
                             // kw plus however many args the handler ate
                             let args = args_at(i);
-                            let n = stage_token(&mut sb, tok, args, name, warns);
+                            let n = stage_token(&mut sb, tok, args, card, name, warns);
                             i += 1 + n.min(args.len());
                             continue;
                         }
@@ -1649,7 +1763,7 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
             "}" | NEWLINE => i += 1,
             tok => {
                 let args = args_at(i);
-                let n = top_token(&mut sh, tok, args, name, warns, &mut pending_req);
+                let n = top_token(&mut sh, tok, args, card, name, warns, &mut pending_req);
                 i += 1 + n.min(args.len());
             }
         }
@@ -2391,7 +2505,7 @@ textures/sfx/test_water
     #[test]
     fn depthfunc_and_image_flags_parse() {
         let (name, body) = first_block(
-            "t { { map noopt $texturename } { depthfunc equal map $whiteimage blendFunc add } \
+            "t { { map noopt $texturename } { depthfunc equal map $whiteImage blendFunc add } \
              { depthFunc always map a.tga } { depthfunc lequal map a.tga } }",
         );
         let mut w = WarnSet::new();
@@ -2400,6 +2514,11 @@ textures/sfx/test_water
         assert_eq!(
             sh.stages[0].bundles[0].image,
             ImageRef::Path("$texturename".into())
+        );
+        assert_eq!(
+            sh.stages[1].bundles[0].image,
+            ImageRef::White,
+            "$whiteImage"
         );
         let funcs: Vec<_> = sh.stages.iter().map(|s| s.depth_func).collect();
         assert_eq!(

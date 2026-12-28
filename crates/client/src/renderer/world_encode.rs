@@ -291,7 +291,15 @@ impl Renderer {
             DrawRef::Stage(sb_idx) => {
                 enc.break_run(pass, draws);
                 let sb = &world.stage_batches[sb_idx as usize];
-                pass.set_pipeline(self.stage_pipeline(sb.variant, sb.two_sided, sb.offset()));
+                if let Some(w) = sb.water {
+                    let pipe = self.water_stages.get(sb.key());
+                    pass.set_pipeline(
+                        pipe.expect("load_world builds the water pipelines it takes"),
+                    );
+                    pass.set_bind_group(3, world.waters.group(w), &[]);
+                } else {
+                    pass.set_pipeline(self.stage_pipeline(sb.key()));
+                }
                 // animMap stages pick their frame per draw
                 let (mat, stage) = sb.groups();
                 pass.set_bind_group(1, mat.bind_group(time), &[]);

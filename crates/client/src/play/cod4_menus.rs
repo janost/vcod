@@ -1326,6 +1326,14 @@ pub(crate) fn menu_slot(gs: &Gamestate, name: &str) -> Option<u16> {
     })
 }
 
+/// `openscriptmenu <menu> <response>` (`iw3mp.exe` 0x46d3f0): the `mr` as if `menu` had answered,
+/// with -1 for a menu the server did not precache.
+pub(crate) fn script_response(gs: &Gamestate, menu: &str, response: &str) -> Option<String> {
+    let slot = menu_slot(gs, menu).map_or(-1, i32::from);
+    let sid = gs.systeminfo("sv_serverid")?;
+    Some(format!("mr {sid} {slot} {response}"))
+}
+
 /// The stock team and class menus' responses as `common_mp`'s menus give them, for a session whose
 /// zones are not loaded (the headless probe).
 pub fn fallback() -> HashMap<String, ScriptMenu> {
@@ -1427,6 +1435,9 @@ mod tests {
         // `changeclass_marines` opens in its place.
         assert_eq!(m.command(b"t 10", &gs), ["mr 16 15 assault_mp,0"]);
         assert_eq!(m.opened, ["team_marinesopfor", "changeclass_marines"]);
+        let own = |menu| script_response(&gs, menu, "axis").unwrap();
+        assert_eq!(own("Team_MarinesOpfor"), "mr 16 8 axis");
+        assert_eq!(own("y"), "mr 16 -1 axis", "a mod's key names any menu");
     }
 
     /// Each under its own `sv_serverid`.

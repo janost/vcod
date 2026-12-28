@@ -477,6 +477,11 @@ pub(super) struct StageBatch {
     /// A CoD4 feathered or distortion stage: the main pass draws it
     /// through `Renderer::world_fx` past the frame's split.
     pub(super) fx: cod4_worldfx::WorldFx,
+    /// A CoD1 `depthFunc equal` with no depth of its own block to meet: UO's shore waves. Behind
+    /// a stage that wrote its depth `LessEqual` draws the same.
+    pub(super) equal: bool,
+    /// A `waterMap` stage's group in `WorldGpu::waters`: `Renderer::water_stages` draw it.
+    pub(super) water: Option<u32>,
 }
 
 /// One dlight-pass stage over a parent batch's range, drawn once per light
@@ -661,61 +666,64 @@ pub(crate) fn depth_bias(form: PolygonOffset) -> wgpu::DepthBiasState {
     }
 }
 
-/// No stock CoD1 map surface takes these offsets: built when a map's stage
-/// batches need one ([`Renderer::stage_pipeline`] has the rest), kept across
-/// maps.
-pub(super) struct OffsetStages {
+/// Stage pipelines built when a map's batches need one, kept across maps: the offsets and depth
+/// functions few surfaces take ([`Renderer::stage_pipeline`] has the rest), and the water's.
+pub(super) struct LazyStages {
     module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
     target: (wgpu::TextureFormat, u32),
-    pipes: Vec<((StageVariant, bool, PolygonOffset), wgpu::RenderPipeline)>,
+    /// The vertex and fragment entry; `None`: the stage path's.
+    entries: Option<(&'static str, &'static str)>,
+    pipes: Vec<(StageKey, wgpu::RenderPipeline)>,
 }
 
-impl OffsetStages {
+/// A stage pipeline's variant, sidedness, offset and [`StageBatch::equal`].
+pub(super) type StageKey = (StageVariant, bool, Option<PolygonOffset>, bool);
+
+impl LazyStages {
     pub(super) fn new(
         module: wgpu::ShaderModule,
         layout: wgpu::PipelineLayout,
         target: (wgpu::TextureFormat, u32),
+        entries: Option<(&'static str, &'static str)>,
     ) -> Self {
-        OffsetStages {
+        LazyStages {
             module,
             layout,
             target,
+            entries,
             pipes: Vec::new(),
         }
     }
 
     /// Builds `key`'s pipeline unless it is built.
-    pub(super) fn ensure(
-        &mut self,
-        device: &wgpu::Device,
-        key: (StageVariant, bool, PolygonOffset),
-    ) {
+    pub(super) fn ensure(&mut self, device: &wgpu::Device, key: StageKey) {
         if self.get(key).is_some() {
             return;
         }
-        let (variant, two_sided, form) = key;
+        let (variant, two_sided, offset, equal) = key;
         let (fs_entry, blend, depth_write) = stage_variant_state(variant);
         let pipe = scene_pipeline(
             device,
             &self.module,
             self.target,
-            &format!("stage {variant:?} twosided={two_sided} {form:?}"),
+            &format!("stage {variant:?} twosided={two_sided} {offset:?} equal={equal}"),
             &self.layout,
-            ("vs_stage", fs_entry),
-            depth_bias(form),
+            self.entries.unwrap_or(("vs_stage", fs_entry)),
+            offset.map_or_else(Default::default, depth_bias),
             false,
             blend,
             depth_write,
+            match equal {
+                true => wgpu::CompareFunction::Equal,
+                false => wgpu::CompareFunction::LessEqual,
+            },
             (!two_sided).then_some(wgpu::Face::Back),
         );
         self.pipes.push((key, pipe));
     }
 
-    pub(super) fn get(
-        &self,
-        key: (StageVariant, bool, PolygonOffset),
-    ) -> Option<&wgpu::RenderPipeline> {
+    pub(super) fn get(&self, key: StageKey) -> Option<&wgpu::RenderPipeline> {
         self.pipes.iter().find(|(k, _)| *k == key).map(|(_, p)| p)
     }
 }
@@ -815,6 +823,7 @@ pub(crate) fn scene_pipeline(
     alpha_to_coverage: bool,
     blend: Option<wgpu::BlendState>,
     depth_write: bool,
+    depth_compare: wgpu::CompareFunction,
     cull: Option<wgpu::Face>,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -849,7 +858,7 @@ pub(crate) fn scene_pipeline(
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(depth_write),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            depth_compare: Some(depth_compare),
             stencil: Default::default(),
             bias,
         }),
@@ -1019,22 +1028,23 @@ pub(super) fn claim_stage_images(
     }
 }
 
+/// Whether `Renderer::stage_pipelines` holds `key`.
+pub(super) fn prebuilt((_, _, offset, equal): StageKey) -> bool {
+    !equal && matches!(offset, None | Some(PolygonOffset::Single))
+}
+
 impl Renderer {
-    pub(super) fn stage_pipeline(
-        &self,
-        variant: StageVariant,
-        two_sided: bool,
-        offset: Option<PolygonOffset>,
-    ) -> &wgpu::RenderPipeline {
-        match offset {
-            None | Some(PolygonOffset::Single) => {
+    pub(super) fn stage_pipeline(&self, key: StageKey) -> &wgpu::RenderPipeline {
+        let (variant, two_sided, offset, _) = key;
+        match prebuilt(key) {
+            true => {
                 &self.stage_pipelines[variant as usize][usize::from(two_sided)]
                     [usize::from(offset.is_some())]
             }
-            Some(form) => self
-                .offset_stages
-                .get((variant, two_sided, form))
-                .expect("load_world builds every offset stage pipeline its batches take"),
+            false => self
+                .lazy_stages
+                .get(key)
+                .expect("load_world builds every stage pipeline its batches take"),
         }
     }
 }
@@ -1042,6 +1052,10 @@ impl Renderer {
 impl StageBatch {
     pub(super) fn offset(&self) -> Option<PolygonOffset> {
         self.bias.then_some(self.form)
+    }
+
+    pub(super) fn key(&self) -> StageKey {
+        (self.variant, self.two_sided, self.offset(), self.equal)
     }
 
     /// Whether the main pass binds this batch's stage groups

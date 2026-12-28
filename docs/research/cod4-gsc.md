@@ -3266,12 +3266,15 @@ Kept out, with no take and no stock data reaching them:
   (`cod4_boot`). Names from 821 on are stored lowercased
   (`smoke/battlefield_smokebank_S` reads `..._s`). VERIFIED (capture).
   vcod's `Allocators::with_constants` is this rule.
-- `G_LocalizedStringIndex` (0x80cb218) gives a new text a slot at any time.
-  Past the load `loc_warnings` (default 0) adds a warning, and
-  `loc_warningsAsErrors` with it refuses the text; 1.1 and CoD2 (0x811d3fe)
-  always refuse one there. VERIFIED (the instructions, the dvars'
-  registration at 0x817f429). vcod: `GameHost::localized_index`, without the
-  two dvars.
+- Past the level's first wait a new name is the error `%s "%s" not
+  precached`, but a localized string is not: `G_LocalizedStringIndex`
+  (`cod4_lnxded` 0x80cb218) then creates it when `loc_warnings` is 0, its
+  default (0x817f431), and with it set too, after a printed warning,
+  unless `loc_warningsAsErrors` is set as well. VERIFIED (the code). CoD2
+  1.3's (0x811d3fe) creates only while `level.initializing`, as 1.1's does.
+  vcod has neither dvar and always creates
+  (`Allocators::localized_index`). So a HUD label a mod never precached
+  draws.
 - `setText` (0x808f7f6) packs its first argument (0x80c02aa): a localized
   string as its key, a string or a number as `\x15` and the text, nothing for
   `""`, a player as `\x15` and his name. VERIFIED (the instructions; `setText(5)` runs live). 1.1's and

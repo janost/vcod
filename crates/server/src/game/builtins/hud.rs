@@ -111,7 +111,9 @@ pub fn set_text(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
         [Value::String(a) | Value::Localized(a)] => cx.resolve(*a).to_string(),
         _ => return Err(ErrorKind::BadType("setText takes one string")),
     };
-    let index = host.localized_index(&name)?;
+    let index =
+        host.allocators
+            .localized_index(&mut host.configstrings, &name, host.initializing)?;
     with_hud(host, id, |h| {
         h.clear_payload();
         h.elem_type = elem_type::TEXT;

@@ -225,7 +225,7 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
         }
         let hud = c.hud_quads(r.screen_size(), &shell);
         let quads = hud.len();
-        r.set_hud_quads(&fs, hud);
+        r.set_hud_quads(&fs, hud, 0.0);
         let gun = view.vm.is_some();
         // The waits draw nothing: no later frame reads one, and lavapipe
         // takes most of a second for each.
@@ -252,7 +252,7 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
                 seen.hud_quads = quads;
                 let live = shot(&mut r, "scope_live");
                 // the same view bare: no gun, no HUD, no depth of field
-                r.set_hud_quads(&fs, Vec::new());
+                r.set_hud_quads(&fs, Vec::new(), 0.0);
                 r.cod4_options = Cod4Options {
                     dof: false,
                     ..Default::default()

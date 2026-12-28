@@ -759,7 +759,7 @@ impl Hud {
             own_client: f.own_client,
             client: &client,
             cvar: f.cvar,
-            bound_key: f.bound_key,
+            fill_keys: &|s| bind_keys(s, f.bound_key),
             loc: f.localized,
             gametype,
             map: info("mapname"),

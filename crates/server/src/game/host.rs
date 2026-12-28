@@ -2820,7 +2820,11 @@ impl GameHost {
                     return Some(Err(ErrorKind::BadType("label takes a string")));
                 };
                 let name = cx.resolve(a).to_string();
-                let index = match self.localized_index(&name) {
+                let index = match self.allocators.localized_index(
+                    &mut self.configstrings,
+                    &name,
+                    self.initializing,
+                ) {
                     Ok(i) => i,
                     Err(e) => return Some(Err(e)),
                 };
@@ -2829,14 +2833,6 @@ impl GameHost {
             _ => return None,
         };
         Some(self.store_hud_slot(ent, packed, Value::Int(word as i32)))
-    }
-
-    /// `G_LocalizedStringIndex`. CoD4's (0x80cb218) takes a new text past the load too, at
-    /// `loc_warnings 0`, the default (cod4-gsc.md 5).
-    pub fn localized_index(&mut self, name: &str) -> Result<i32, ErrorKind> {
-        let open = self.initializing || self.profile.game == vcod_common::game::Game::Cod4;
-        self.allocators
-            .localized_index(&mut self.configstrings, name, open)
     }
 
     /// One HUD engine slot by name, for the setters that compute their own
