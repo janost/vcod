@@ -9,6 +9,7 @@ use std::sync::Arc;
 use glam::Vec3;
 use vcod_cod4::fx_phys::{self, EffectFrame, PhysEffect};
 use vcod_cod4::net::delta::EntityState;
+use vcod_cod4::net::flags::EF_NODRAW;
 use vcod_cod4::ode::collide::{self, Impact};
 use vcod_cod4::ode::obj::PhysModel;
 use vcod_cod4::ode::phys::{self, PhysWorld, WorldId};
@@ -100,7 +101,7 @@ fn vec3(e: &EntityState, name: &str) -> Vec3 {
 /// (0x434e6d).
 pub fn launched(e: &EntityState) -> bool {
     ent_u32(e, "lerp.pos.trType") == TR_PHYSICS
-        && ent_u32(e, "lerp.eFlags") & 0x20 == 0
+        && ent_u32(e, "lerp.eFlags") & EF_NODRAW == 0
         && ent_u32(e, "solid") != 0xff_ffff
 }
 

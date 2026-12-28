@@ -18,7 +18,7 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ),
     (
         "delete getattachignorecollision movegravity moveto notsolid placespawnpoint \
-         playloopsound rotateroll rotateto rotatevelocity solid stoploopsound",
+         rotateroll rotateto rotatevelocity solid",
         "called on the scripts' own entities, never on a player",
     ),
     (
@@ -167,6 +167,9 @@ const ROWS: &[Row<Fight>] = rows! {
     hide: "self hide();" => shown, Is(0);
     show: "self show();" => shown, Is(1);
     hide: "self hide();" => shown, Is(0);
+    // `r.broadcastTime` goes ahead of the mask, 300 ms past the loop too.
+    playloopsound: "self playLoopSound(\"MP_bomb_plant\");" => shown, Is(1);
+    stoploopsound [8]: "self stopLoopSound();" => shown, By(0);
     showtoplayer: "self showToPlayer(self);" => shown, By(0);
     showtoplayer: "self showToPlayer(getEntArray(\"player\", \"classname\")[1]);" => shown, Is(1);
     // The spine marker of AWE's stance check.
