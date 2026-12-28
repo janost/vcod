@@ -43,15 +43,15 @@ impl Localized {
             Game::Cod2 | Game::Cod4 => "localizedstrings/".to_string(),
         };
         let mut l = Localized::default();
-        let files = fs.list(&dir, ".str");
+        let mut files = fs.list(&dir, ".str");
         if files.is_empty() && fs.game() == Game::Cod1 {
             log::warn!("{dir} holds no .str file: texts show their keys");
         }
+        // `SE_R_ListFiles` (Mac 0x000bc8ec): folders in folders, their files first; a key takes the
+        // file's name without its folders (0x000484c4)
+        files.sort_by_key(|p| std::cmp::Reverse(p.matches('/').count()));
         for path in files {
-            let Some(stem) = path
-                .strip_prefix(dir.as_str())
-                .and_then(|p| p.strip_suffix(".str"))
-            else {
+            let Some(stem) = path.strip_suffix(".str").and_then(|p| p.rsplit('/').next()) else {
                 continue;
             };
             if let Some(bytes) = fs.read(&path) {

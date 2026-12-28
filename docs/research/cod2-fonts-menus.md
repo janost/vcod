@@ -318,6 +318,16 @@ The 19 stock `blurWorld` lines are all 5.0, in 15 files under
 `serverinfo_*`, three `team_*`, four `weapon_*`). VERIFIED (grep of the
 iwds).
 
+### Localized strings
+
+`SE_LoadLanguage` (Mac 0x00049804) lists `localizedstrings` through
+`SE_R_ListFiles` (0x000bc8ec), which goes into every folder before it takes
+the folder's own `.str` files. A string's key is the file's name without its
+folders and its extension, in upper case, and the reference
+(`SetupNewFileParse`, 0x000484c4). VERIFIED (decompile). Stock keeps its files
+in `localizedstrings/` itself. Mods put theirs in `localizedstrings/english/`,
+as on CoD1.
+
 ## 3. Hudelem placement
 
 Script fields and the wire table: `cod2-gsc-diff.md` 2.3 and
