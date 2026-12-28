@@ -350,9 +350,9 @@ impl App {
         true
     }
 
-    /// The Mods menu's pick (`mods/<dir>`) or the last server's. Demos and the profile's stats are
-    /// written under it.
-    fn cod4_fs_game(&self) -> Option<String> {
+    /// The Mods menu's pick (`mods/<dir>`) or the last server's. Demos, screenshots and the
+    /// profile's stats are written under it.
+    pub(crate) fn cod4_fs_game(&self) -> Option<String> {
         cod4_mod_dir(self.shell.cvar("fs_game")?)
     }
 
@@ -739,6 +739,23 @@ pub(crate) mod tests {
         for bad in ["", "../x", "mods/../../x", "/abs", "C:\\x"] {
             assert_eq!(cod4_mod_dir(bad), None, "{bad}");
         }
+    }
+
+    /// `fs_homepath/<fs_gamedir>` (cod4-demos.md 10) holds a mod's shots and its demos.
+    #[test]
+    fn a_mods_screenshots_go_where_its_demos_do() {
+        let (install, own) = (std::path::Path::new("/i"), std::path::Path::new("/h"));
+        let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod4);
+        app.home = Home::new(install, Some(own));
+        let dirs = |app: &App| (app.gamedir(), app.cod4_demo_dirs()[0].clone());
+        let of = |g: &str| (own.join(g), own.join(g).join("demos"));
+        assert_eq!(dirs(&app), of("main"));
+        app.run_cod4_mod(Some("mods/x".into()));
+        assert_eq!(dirs(&app), of("mods/x"), "the Mods menu's mod");
+        app.shell.apply_systeminfo(r"\fs_game\mods/y");
+        assert_eq!(dirs(&app), of("mods/y"), "a server's mod");
+        app.shell.apply_systeminfo(r"\fs_game\../y");
+        assert_eq!(dirs(&app), of("main"), "a server's path out of the install");
     }
 
     /// Its main menu up, and a profile directory that goes on drop.
