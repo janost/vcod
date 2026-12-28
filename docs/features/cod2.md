@@ -42,7 +42,8 @@ rects placed by their screen alignment
   too), with progress on the connect screen, then reopens the search path
   over them (cod2-protocol.md 17.5). A refused download or a map that will not load
   returns to the menu with retail's message. Redirects and paks are
-  checked as CoD1's.
+  checked as CoD1's, and the menus and configs of such an iwd count only on
+  a server that uses it ([usage](../usage.md#paks-that-servers-sent)).
 - Reads loose files beside the iwds, each directory's under its own iwds,
   as 1.3 does ([cod2-iwi-iwd.md](../research/cod2-iwi-iwd.md) 1). On a pure
   server (the default) it reads only the iwds the server lists and, loose,

@@ -2189,6 +2189,11 @@ spectator for 10-25 s each.
 - A server's `fs_game` rebuilds the front end off the new search path at
   the gamestate, so Esc in that game opens the mod's menus, and the mod's
   `ui_mp/menus.txt` decides which files load.
+- Retail's search path keeps a downloaded pak from then on, so its
+  `ui_mp/main.menu` and `default_mp.cfg` replace the stock ones on every later
+  start. INFERRED (from the sort above). vcod reads the list menus and what
+  `exec` runs past such paks (`pk3::sent`, `Pk3Fs::trusted`), unless the
+  server's `fs_game` or `sv_referencedPaks` names them.
 - Script menus run the front end's precompiler (section 24: `#include` off
   the search path, `#define`s with or without parameters, conditionals),
   so `visible MENU_TRUE` and `#define`d responses resolve.

@@ -37,6 +37,7 @@ pub mod wire;
 
 use crate::game::{Game, GameFlag};
 use crate::net::msg::PsField;
+use crate::pk3::sent::DownloadList;
 use crate::text;
 use configstring::ConfigstringJoin;
 use gamestate::Gamestate;
@@ -441,6 +442,8 @@ pub struct NetClient<T: Transport> {
     stopdl_sent: bool,
     /// The current download, redirected to HTTP (`svc_download` block -1).
     www: Option<WwwDownload>,
+    budget: download::DownloadBudget,
+    download_list: Option<DownloadList>,
     /// A disconnected www download finished and the handshake started over:
     /// the next gamestate comes on its own, and a request waits for it.
     www_reconnect: bool,
@@ -606,6 +609,8 @@ impl<T: Transport> NetClient<T> {
             download: None,
             stopdl_sent: false,
             www: None,
+            budget: Default::default(),
+            download_list: None,
             www_reconnect: false,
             www_retry: false,
             bad_checksums: Vec::new(),
@@ -902,6 +907,10 @@ impl<T: Transport> NetClient<T> {
         if self.state != NetState::Active {
             return;
         }
+        if !cmds.is_empty() && self.snapshots.newest().is_some() {
+            // The player moves in the world.
+            self.budget = Default::default();
+        }
         let start = cmds.len().saturating_sub(MAX_MOVE_CMDS);
         self.send_message(&cmds[start..]);
     }
@@ -947,13 +956,18 @@ impl<T: Transport> NetClient<T> {
         self.now < self.flood_until
     }
 
+    /// Where the paks that land from now on are put down.
+    pub fn set_download_list(&mut self, list: DownloadList) {
+        self.download_list = Some(list);
+    }
+
     /// Ask the server for `remote` (`main/foo.pk3`), spooling into `dest`. One
     /// transfer at a time; a refusal surfaces as `Dropped` with the reason.
     pub fn begin_download(&mut self, remote: &str, dest: &std::path::Path) -> anyhow::Result<()> {
         if self.download.is_some() {
             anyhow::bail!("a download is already in progress");
         }
-        let dl = download::Download::create(remote, dest)?;
+        let dl = download::Download::create(remote, dest, &self.budget)?;
         self.download = Some(dl);
         self.stopdl_sent = false;
         if self.www_reconnect {
@@ -1552,7 +1566,7 @@ impl<T: Transport> NetClient<T> {
             let dl = self.download.take().unwrap();
             let remote = dl.remote.clone();
             let want = download::listed_checksum(self.configstring(1), &remote);
-            if let Err(e) = dl.finish(want) {
+            if let Err(e) = dl.finish(want, self.download_list.as_ref()) {
                 self.drop(JoinError::download(remote, e));
                 return Err(());
             }
@@ -1669,7 +1683,7 @@ impl<T: Transport> NetClient<T> {
         let remote = dl.remote.clone();
         let dest = dl.dest().to_path_buf();
         let res = match res {
-            Ok(()) => dl.finish(w.want),
+            Ok(()) => dl.finish(w.want, self.download_list.as_ref()),
             Err(e) => {
                 dl.abort();
                 Err(e)
@@ -1703,7 +1717,7 @@ impl<T: Transport> NetClient<T> {
                     return;
                 }
                 self.bad_checksums.push(remote.clone());
-                match download::Download::create(&remote, &dest) {
+                match download::Download::create(&remote, &dest, &self.budget) {
                     Ok(dl) => self.download = Some(dl),
                     Err(e) => {
                         self.drop(JoinError::download(remote, format!("{e:#}")));
@@ -2393,6 +2407,56 @@ mod tests {
         let gs = crate::testing::fixture("net/gamestate.bin");
         c.handle_message(&gs);
         assert_eq!(c.state(), NetState::Active);
+    }
+
+    /// Each gamestate after `donedl` brings another pak.
+    #[test]
+    fn a_join_takes_64_files_and_the_world_starts_it_anew() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zip = crate::testing::pk3_bytes();
+        let gs = crate::testing::fixture("net/gamestate.bin");
+        let snaps = crate::testing::fixture("net/snapshots.bin");
+        let len = u32::from_le_bytes(snaps[4..8].try_into().unwrap()) as usize;
+        let mut c = active_client();
+        let take = |c: &mut NetClient<FakeTransport>, msg: &[u8]| {
+            let acked = c.netchan.reliable_sequence.to_le_bytes();
+            c.handle_message(&[&acked, &msg[4..]].concat());
+        };
+        let round = |c: &mut NetClient<FakeTransport>, i: usize| {
+            let remote = format!("main/zzz_{i}.pk3");
+            c.begin_download(&remote, &tmp.path().join(&remote))
+                .map_err(|e| e.to_string())?;
+            let msg = ops_message(|w| {
+                w.write_byte(SVC_DOWNLOAD);
+                w.write_short(0);
+                w.write_long(zip.len() as i32);
+                w.write_short(zip.len() as i16);
+                write_data(w, &zip);
+                w.write_byte(SVC_DOWNLOAD);
+                w.write_short(1);
+                w.write_short(0);
+            });
+            take(c, &msg);
+            assert!(tmp.path().join(&remote).is_file());
+            c.finish_downloads();
+            take(c, &gs);
+            // Before the map is up.
+            c.send_cmds(&[]);
+            Ok::<_, String>(())
+        };
+        for i in 0..60 {
+            round(&mut c, i).unwrap();
+        }
+        take(&mut c, &snaps[8..8 + len]);
+        assert!(c.snapshots().newest().is_some());
+        c.send_cmds(&[UserCmd::default()]);
+        for i in 60..124 {
+            round(&mut c, i).expect("60 files, the world, then more");
+        }
+        let e = round(&mut c, 124).unwrap_err();
+        assert!(e.contains("64 files and 4 GiB"), "{e}");
+        assert!(e.contains("cl_allowDownload"), "{e}");
+        assert!(!tmp.path().join("main/zzz_124.pk3.tmp").exists());
     }
 
     #[test]

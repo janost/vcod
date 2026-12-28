@@ -73,7 +73,9 @@ Joining:
   asked for again and a later redirect of it refused, so the server sends
   it over UDP. A server on the internet cannot redirect to an address on
   your own network, and a pak made to unpack without end is refused. An
-  updated pak wins over its older copy.
+  updated pak wins over its older copy. On every game one join downloads at
+  most 64 files and 4 GiB, no file over 1 GiB, and starts anew once you are
+  in the game.
 - Sends pure servers its pak checksums.
 - Reads loose files beside the paks, each directory's under its own paks
   and over the next one's, as retail does; on a pure server only the
@@ -90,6 +92,9 @@ Joining:
   `fs_game` (`mods/x` too) layers the mod over `main/`, swaps in its menus
   and stays after you leave, as retail's does. A mod's script menus and
   `hud.menu` text show up.
+- Takes the front end's menus and the configs of a pak that a server sent
+  only on a server that uses it, where retail takes them from then on
+  ([usage](../usage.md#paks-that-servers-sent)).
 - Follows a map change: loading screen, downloads, new map. Open menus
   close.
 - Keeps a server that answers, however long a map loads. A silent one shows

@@ -769,6 +769,7 @@ impl Cod2Client {
     pub(crate) fn search_path_reopened(&mut self) {
         self.draw = cod2_scene::Cod2Draw::new();
         self.view = cod2_viewmodel::Cod2View::default();
+        self.menus_for = 0;
     }
 
     /// No key stays held in the session's input.
