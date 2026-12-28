@@ -117,7 +117,14 @@ pub fn compile_all(fs: &dyn AssetSource) -> Result<(MaterialLib, Report)> {
     let mut out = Vec::with_capacity(paths.len());
     for path in paths {
         let file = match fs.read(&path).map(|b| MaterialFile::parse(&b)) {
-            Some(Ok(f)) => f,
+            Some(Ok(mut f)) => {
+                // `Material_Register` (Mac 0x000d3f3e) knows a material by its file alone
+                let name = &path["materials/".len()..];
+                if !f.name.eq_ignore_ascii_case(name) {
+                    f.name = name.into();
+                }
+                f
+            }
             Some(Err(e)) => {
                 report.errors.push(format!("{path}: {e:#}"));
                 continue;
@@ -850,6 +857,16 @@ mod tests {
             bits,
             fogs: bits[0] & FOG_BIT != 0,
         }
+    }
+    /// The sample's own name is `wc/test`.
+    #[test]
+    fn a_material_goes_by_its_file() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let file = crate::material::file::tests::sample();
+        fs.overlay("materials/fonts/gamefonts_pc", file);
+        let (lib, _) = compile_all(&fs).unwrap();
+        assert!(lib.get("fonts/gamefonts_pc").is_some());
+        assert!(lib.get("wc/test").is_none());
     }
 
     #[test]

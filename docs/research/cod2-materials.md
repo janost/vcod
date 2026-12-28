@@ -74,6 +74,11 @@ Tools, run on the stock paks extracted in iwd order (`iw_00..15`, then the
   which adds the buffer's address to the offset fields in place (INFERRED,
   call order and the `param_1 + *(int *)param_1` stores). The file is the
   in-memory `MaterialObj` with offsets where pointers go.
+- `Material_Register` (Mac 0x000d3f3e) looks the asked name up in its hash
+  table and else returns what `Material_Load` reads from the file of that
+  name; it never compares the name inside. VERIFIED (decompile). So a file
+  whose own `name` differs is found by its file name: a mod's
+  `materials/fonts/gamefonts_pc` calls itself `gamefonts_pc`.
 - A techset not yet loaded is read from `materials/techniquesets/%s.techset`,
   or from `materials_dx7/...` when `r_rendererInUse` is 2 (INFERRED, the
   string choice in 0x0010413a). `r_rendererInUse` takes `none`, `dx9`, `dx7`
@@ -102,7 +107,7 @@ every byte once (VERIFIED, `material_stock.rs`).
 
 | Off | Type | Field | Stock values (VERIFIED, census) |
 |---|---|---|---|
-| 0x00 | u32 ofs | `name` | equals the file name in all 3765 |
+| 0x00 | u32 ofs | `name` | equals the file name in all 3765; retail finds a material by its file alone, below |
 | 0x04 | u32 ofs | `refImageName` (Radiant preview image) | |
 | 0x08 | u16 | `hashIndex` | 0 in the file |
 | 0x0a | u16 | `sortedIndex` | 0 in the file |
