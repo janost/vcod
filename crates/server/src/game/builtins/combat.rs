@@ -267,7 +267,7 @@ pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
         Value::Entity(a) if host.ents.get(*a).is_some_and(|e| e.client.is_some()) => a.0 as i32,
         _ => ENTITYNUM_WORLD as i32,
     };
-    let defs = host.defs;
+    let defs = &host.defs;
     let parm = match defs.mod_index(cx.resolve(means)) {
         Some(m) if defs.mod_flagged.contains(&m) => 0x80 | m,
         _ => defs

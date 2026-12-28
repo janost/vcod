@@ -1296,9 +1296,9 @@ impl Pk3Fs {
         names
     }
 
-    /// `FS_GetFileList(dir, "")`: the files directly under `dir/`, highest-priority pak first, each
-    /// pak in its central-directory order, a directory's loose files after its paks, a name already
-    /// listed skipped. Names as the pak spells them, without `dir/` (coduo-vehicles.md 10.1).
+    /// `FS_GetFileList(dir, "")` (coduo-vehicles.md 10.1): the names directly under `dir/`, pak by
+    /// pak from the highest, a directory's loose files after its paks, each once. A CoD1 pak's are
+    /// lower case, as `FS_LoadZipFile` stores them (cod11-items.md 15.1).
     pub fn list_dir_in_search_order(&self, dir: &str) -> Vec<String> {
         self.list_dir_for(dir, "")
     }
@@ -1338,7 +1338,10 @@ impl Pk3Fs {
                     .filter(|p| p.eq_ignore_ascii_case(&prefix))
                     .map(|_| &name[prefix.len()..])
                 {
-                    add(rest);
+                    match self.game.uses_iwds() {
+                        true => add(rest),
+                        false => add(&rest.to_ascii_lowercase()),
+                    }
                 }
             }
         }
@@ -1347,7 +1350,7 @@ impl Pk3Fs {
     }
 
     /// `FS_GetFileList(dir, ext)` (CoDMP.exe 0x42b2a0): [`Self::list_dir_in_search_order`] keeping
-    /// the names that end in `ext`, the overlay's (sorted) first. Full paths, the pak's spelling.
+    /// the names that end in `ext`, the overlay's (sorted) first. Full paths.
     pub fn file_list(&self, dir: &str, ext: &str) -> Vec<String> {
         let dir = dir.trim_end_matches('/');
         let prefix = format!("{}/", dir.to_lowercase());
@@ -1779,7 +1782,7 @@ mod tests {
         );
         let fs = Pk3Fs::open(dir.path()).unwrap();
         let got = fs.file_list("maps/mp/gametypes", ".gsc");
-        let want = ["tdm.GSC", "SD.gsc", "bel.gsc", "dm.gsc"].map(gt);
+        let want = ["tdm.gsc", "sd.gsc", "bel.gsc", "dm.gsc"].map(gt);
         assert_eq!(got, want);
     }
 

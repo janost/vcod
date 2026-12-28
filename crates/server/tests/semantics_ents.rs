@@ -505,7 +505,9 @@ fn assert_probe_dies_as_on_retail(fs: &Rc<Pk3Fs>, name: &str, player: bool, fram
         vec![String::new(); 2048],
         probe_cvars(),
         None,
-        Rc::new(vcod_server::weapons::WeaponTable::empty()),
+        Rc::new(vcod_server::weapons::WeaponTable::empty(
+            &vcod_server::defs::V1,
+        )),
         0,
         Carry::default(),
     )

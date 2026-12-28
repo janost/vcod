@@ -534,7 +534,7 @@ impl Server {
         let weapons = self.game.module.weapon_table.clone();
         let def = weapons.get(sim.ps.weapon as usize);
         let held = |pick: &dyn Fn(&vcod_common::weapon::WeaponDef) -> bool| {
-            (1u8..64).find(|i| {
+            (1u8..128).find(|i| {
                 sim.ps.weapons_held >> i & 1 == 1 && weapons.get(*i as usize).is_some_and(pick)
             })
         };
@@ -542,7 +542,7 @@ impl Server {
         // in slots of their own.
         let grenade = held(&|d| d.weapon_type == "grenade" && d.weapon_slot == "grenade");
         let pistol = held(&|d| d.weapon_slot == "pistol");
-        let loaded = (1u8..64)
+        let loaded = (1u8..128)
             .filter(|&i| sim.ps.weapons_held >> i & 1 == 1)
             .filter(|&i| {
                 weapons.get(i as usize).is_some_and(|d| {
@@ -554,7 +554,7 @@ impl Server {
                     sim.ps.ammoclip[d.clip_index] as i32 + reserve as i32 > 0
                 })
             })
-            .fold(0u64, |m, i| m | 1 << i);
+            .fold(0u128, |m, i| m | 1 << i);
         // The one in hand first, else any loaded one.
         let is_launcher = |w: u8| {
             weapons
@@ -562,10 +562,10 @@ impl Server {
                 .is_some_and(|d| d.weapon_class == "rocketlauncher")
         };
         let rocket = held_rocket(sim.ps.weapon, sim.ps.weapons_held & loaded, is_launcher);
-        let launchers = (1u8..64)
+        let launchers = (1u8..128)
             .filter(|&w| sim.ps.weapons_held >> w & 1 == 1 && is_launcher(w))
-            .fold(0u64, |m, w| m | 1 << w);
-        let gun = (1u8..64).find(|&i| {
+            .fold(0u128, |m, w| m | 1 << w);
+        let gun = (1u8..128).find(|&i| {
             loaded >> i & 1 == 1
                 && weapons
                     .get(i as usize)

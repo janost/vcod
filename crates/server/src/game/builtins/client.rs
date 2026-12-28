@@ -333,7 +333,7 @@ pub fn is_looking_at(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Valu
 pub fn get_current_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let index = host.clients[slot].weapons.current as usize;
-    let name = crate::items::item_name(host.defs, index).unwrap_or("none");
+    let name = crate::items::item_name(&host.defs, index).unwrap_or("none");
     Ok(Value::String(cx.intern_exact(name)))
 }
 
@@ -379,7 +379,7 @@ pub fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -
     };
     let name = cx.resolve(*name).to_string();
     let Some(index) = host.weapon_index(&name).filter(|&i| i != 0) else {
-        return match crate::items::classname_index(host.defs, &name) {
+        return match crate::items::classname_index(&host.weapons, &name) {
             Some(row) => Ok(Value::Entity(crate::game::item::drop_item(
                 host, cx, slot, row,
             )?)),
@@ -656,10 +656,12 @@ fn has_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> R
     let slot = client_receiver(host, recv)?.index();
     let name = super::args::string(cx, args.first(), "hasWeapon takes a weapon name")?;
     let held = host.clients[slot].weapons;
-    let has = (1..u64::BITS as usize).filter(|&i| held.holds(i)).any(|i| {
-        host.weapon_name(i)
-            .is_some_and(|n| n.eq_ignore_ascii_case(name))
-    });
+    let has = (1..u128::BITS as usize)
+        .filter(|&i| held.holds(i))
+        .any(|i| {
+            host.weapon_name(i)
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        });
     Ok(Value::Int(i32::from(has)))
 }
 

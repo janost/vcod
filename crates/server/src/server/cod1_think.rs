@@ -1020,7 +1020,7 @@ impl Cod1Module {
                     if rt.client_vitals(slot).health == health {
                         // `VEH_PlayerDamage` of a non-vehicle: `G_Damage` with the
                         // player as inflictor and attacker, `MOD_SUICIDE`.
-                        let weapon = crate::items::item_name(rt.host.defs, sim.ps.weapon as usize)
+                        let weapon = crate::items::item_name(&rt.host.defs, sim.ps.weapon as usize)
                             .unwrap_or("none")
                             .to_string();
                         rt.deliver_hits(vec![crate::game::combat::Hit {

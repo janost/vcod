@@ -1062,11 +1062,7 @@ impl Bot {
         // A switch ends when it lands, or when the weapon is gone and the byte would read as a
         // holster for good.
         if let Some(w) = self.switch_to
-            && (view.weapon == w
-                || view
-                    .weapons_held
-                    .checked_shr(u32::from(w))
-                    .is_none_or(|m| m & 1 == 0))
+            && (view.weapon == w || !vcod_common::pmove::weapon::bit_set(view.weapons_held, w))
         {
             self.switch_to = None;
         }
@@ -1098,7 +1094,7 @@ impl Bot {
         if (view.clip == 0 || tactical || in_the_open)
             && view.busy_ms == 0
             && self.switch_to.is_none()
-            && view.loaded >> view.weapon.min(63) & 1 == 1
+            && vcod_common::pmove::weapon::bit_set(view.loaded, view.weapon)
         {
             cmd.wbuttons |= msg::WBUTTON_RELOAD;
         }

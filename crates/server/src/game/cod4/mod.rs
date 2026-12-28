@@ -168,7 +168,7 @@ pub static COD4_HOST_PROTO: Cod1Wire = {
 /// [`Cod4HostState::weapons`] and `table`. `modNames` in the order `cod4_lnxded` registers them (0x80a4109).
 pub static COD4_DEFS: Defs = Defs {
     proto: &COD4_HOST_PROTO,
-    weapons: "",
+    weapons: std::borrow::Cow::Borrowed(""),
     mod_names: &[
         "MOD_UNKNOWN",
         "MOD_PISTOL_BULLET",
@@ -1132,7 +1132,9 @@ pub fn load_with(
         configstrings.unwrap_or_else(|| vec![String::new(); MAX_CONFIGSTRINGS]),
         cvars,
         zones.clip.clone().map(clip::level_world),
-        Rc::new(crate::weapons::WeaponTable::empty()),
+        Rc::new(crate::weapons::WeaponTable::empty(
+            crate::game::profile::COD4.defs,
+        )),
         now_ms,
         carry,
         move |host| {

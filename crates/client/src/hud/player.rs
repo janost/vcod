@@ -104,7 +104,7 @@ pub struct PlayerView<'a> {
     /// `weapons`, which the weapon-slot strip reads.
     pub selected: u8,
     pub slots: [u8; 8],
-    pub held: u64,
+    pub held: u128,
     /// United Offensive's sprint, fatigue, seat and compass vehicles; `None`
     /// on 1.1 and 1.5.
     pub uo: Option<UoView>,

@@ -4266,7 +4266,7 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
   sends `n` for a persisting restart on every protocol.
 - **UO's placed weapons register.** `mpweapon_bazooka`,
   `mpweapon_panzerschreck`, `mpweapon_flamethrower` and eleven more UO
-  radiant names (read off `weapons/mp/*` in pakuo*) register their items at
+  radiant names (`weapons/mp/*` in pakuo*) register their items at
   spawn, which puts their projectile models in retail's order (mp_foy's
   `weapon_panzerfaust_rocket` at 487) (VERIFIED, the bas gate).
 - **Fog.** `setCullFog`/`setExpFog` write slot 13 on UO (`CsLayout::fog`;

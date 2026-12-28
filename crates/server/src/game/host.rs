@@ -5,7 +5,7 @@
 //! otherwise, everything else goes to the entity's own struct in the VM
 //! heap.
 
-use crate::configstrings::{Allocators, CsRange};
+use crate::configstrings::{Allocators, CsRange, hint_string_alloc};
 use crate::game::builtins;
 use crate::game::builtins::set::BuiltinSet;
 use crate::game::entity::{FIRST_HUD_ELEM, ObjectTable, ThinkFn};
@@ -13,6 +13,7 @@ use crate::game::fields::{self, FieldType, Route};
 use crate::game::profile::WeaponNumbering;
 use crate::game::slot::ClientSlot;
 use crate::server::MAX_CLIENTS;
+use anyhow::Context as _;
 use std::collections::HashMap;
 use std::rc::Rc;
 use vcod_common::collision::{ModelSurf, ModelTri};
@@ -976,7 +977,7 @@ pub struct GameHost {
     /// The game module's tables for the server's protocol (`crate::defs`):
     /// the weapon list, the item rows, the means of death and, through
     /// `defs.proto.cs`, where the configstring blocks sit.
-    pub defs: &'static crate::defs::Defs,
+    pub defs: Rc<crate::defs::Defs>,
     /// The game version whose scripts run here and every rule it differs
     /// in (`game::profile`); `defs` starts as its tables.
     pub profile: &'static crate::game::profile::HostProfile,
@@ -2094,7 +2095,7 @@ impl GameHost {
             self.ext = HostExt::of(profile);
         }
         self.profile = profile;
-        self.defs = profile.defs;
+        self.defs = Rc::new(profile.defs.clone());
     }
 
     /// When `slot` last relayed a voice frame; `None` on CoD1 or before any.
@@ -2258,7 +2259,7 @@ impl GameHost {
             dobj_updates: Vec::new(),
             client_sim_ops: Vec::new(),
             client_link_ops: Vec::new(),
-            weapons: std::rc::Rc::new(crate::weapons::WeaponTable::empty()),
+            weapons: std::rc::Rc::new(crate::weapons::WeaponTable::empty(profile.defs)),
             allocators,
             cvars: crate::cvars::Cvars::new(),
             timeout: Default::default(),
@@ -2282,7 +2283,7 @@ impl GameHost {
             pers_carry: Vec::new(),
             console: Vec::new(),
             items: crate::items::Items::default(),
-            defs: profile.defs,
+            defs: Rc::new(profile.defs.clone()),
             profile,
             memo: AtomMemo::default(),
             radiant_keys: Default::default(),
@@ -2374,6 +2375,27 @@ impl GameHost {
         }
     }
 
+    /// The level's weapon files into the game: the list (configstring 7) and each file's
+    /// `useHintString`, in list order (`BG_SetupWeaponInfo`, cod11-items.md 15.1).
+    pub fn set_weapon_files(
+        &mut self,
+        weapons: Rc<crate::weapons::WeaponTable>,
+    ) -> anyhow::Result<()> {
+        self.defs = weapons.list().clone();
+        self.configstrings
+            .set(crate::configstrings::CS_WEAPONS, &*self.defs.weapons);
+        let layout = &self.defs.proto.cs;
+        for def in weapons.defs().iter().flatten() {
+            let hint = &def.use_hint_string;
+            if !hint.is_empty() {
+                hint_string_alloc(&mut self.configstrings, layout, hint)
+                    .context("Too many different hintstring values on weapons.")?;
+            }
+        }
+        self.weapons = weapons;
+        Ok(())
+    }
+
     /// A weapon's 1-based wire index: [`crate::defs::Defs::weapon_index`]'s
     /// fixed list on CoD1; on CoD2 `G_GetWeaponIndexForName`, which loads
     /// and appends a weapon not yet named (`builtins::cod2::register_weapon`).
@@ -2401,7 +2423,7 @@ impl GameHost {
         let registered = self.profile.weapons == WeaponNumbering::Registered;
         match classname.strip_prefix("weapon_").filter(|_| registered) {
             Some(name) => self.weapon_index(name),
-            None => crate::items::classname_index(self.defs, classname),
+            None => crate::items::classname_index(&self.weapons, classname),
         }
     }
 
@@ -2420,7 +2442,7 @@ impl GameHost {
             .map_err(ErrorKind::Custom)?;
         for item in registered {
             for model in
-                crate::items::item_models(self.defs, self.fs.as_deref().map(|f| f as _), item)
+                crate::items::item_models(&self.defs, self.fs.as_deref().map(|f| f as _), &item)
             {
                 if let Err(e) =
                     self.allocators

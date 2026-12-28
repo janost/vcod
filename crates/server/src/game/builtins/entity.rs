@@ -538,7 +538,8 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
     // landing aligns the angles the script writes after `spawn` returns.
     let name = cx.resolve(cls).to_string();
     if let Some(index) = host.item_of_class(&name) {
-        if let Some(item) = crate::items::item_name(host.defs, index) {
+        let defs = host.defs.clone();
+        if let Some(item) = crate::items::item_name(&defs, index) {
             host.register_item(item)?;
         }
         crate::game::item::spawn_in_place(host, cx, id, index, flags);

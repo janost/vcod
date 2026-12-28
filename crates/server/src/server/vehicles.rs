@@ -83,7 +83,8 @@ pub(super) fn vehicle_fire(
         if shot.projectile {
             continue;
         }
-        let name = crate::items::item_name(rt.host.defs, shot.weapon).unwrap_or_default();
+        let defs = rt.host.defs.clone();
+        let name = crate::items::item_name(&defs, shot.weapon).unwrap_or_default();
         let falloff = rt
             .host
             .weapons
@@ -285,7 +286,7 @@ pub(super) fn vehicle_player_damage(
     } else {
         "MOD_CRUSH_TANK"
     };
-    let weapon = crate::items::item_name(rt.host.defs, v.wire.weapon as usize)
+    let weapon = crate::items::item_name(&rt.host.defs, v.wire.weapon as usize)
         .unwrap_or("none")
         .to_string();
     match v.seats[1] {

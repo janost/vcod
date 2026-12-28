@@ -339,7 +339,7 @@ impl Cod1Module {
                 } else {
                     (
                         Some(x.inflictor),
-                        crate::items::item_name(crate::defs::Defs::of(proto), x.weapon as usize)
+                        crate::items::item_name(&rt.host.defs, x.weapon as usize)
                             .unwrap_or_default(),
                     )
                 };
@@ -421,8 +421,7 @@ impl Cod1Module {
                     def.explosion_outer_damage as f32,
                     Some(owner),
                     Some(x.inflictor),
-                    crate::items::item_name(crate::defs::Defs::of(proto), x.weapon as usize)
-                        .unwrap_or_default(),
+                    crate::items::item_name(&rt.host.defs, x.weapon as usize).unwrap_or_default(),
                     x.mod_,
                 )
                 .rounded(rt.host.profile.combat.blast_rounding)
@@ -694,7 +693,7 @@ impl Cod1Module {
             // `G_CheckFlameDamage` (UO 0x3f4d4; coduo-diff.md 21): `wbuttons` 1 on the last
             // cmd and an `fdc` inside 3 s take the flamethrower's damage four times over.
             if proto.is_uo() {
-                let damage = crate::defs::UO
+                let damage = (rt.host.defs)
                     .weapon_index("flamethrower_mp")
                     .and_then(|i| weapons.get(i))
                     .map_or(0, |d| d.damage);
@@ -851,7 +850,7 @@ impl Cod1Module {
                     .map_or(0, |sim| sim.ps.weapon as usize);
                 let weapon_name = match gun {
                     Some((_, rec)) if uo => rec.weapon.clone(),
-                    _ => crate::items::item_name(crate::defs::Defs::of(proto), carried)
+                    _ => crate::items::item_name(&rt.host.defs, carried)
                         .unwrap_or_default()
                         .to_string(),
                 };

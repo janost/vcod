@@ -73,9 +73,9 @@ pub const NUM_SLOTS: usize = 8;
 
 /// `giveWeapon`: hold the weapon and put it in its file's `weaponSlot`; one that names no slot is
 /// still held.
-pub fn give_slot(held: &mut u64, slots: &mut [u8; NUM_SLOTS], index: u8, slot: usize) {
-    if (index as u32) < u64::BITS {
-        *held |= 1u64 << index;
+pub fn give_slot(held: &mut u128, slots: &mut [u8; NUM_SLOTS], index: u8, slot: usize) {
+    if (index as u32) < u128::BITS {
+        *held |= 1u128 << index;
     }
     if slot > 0 && slot < NUM_SLOTS {
         slots[slot] = index;
@@ -83,8 +83,8 @@ pub fn give_slot(held: &mut u64, slots: &mut [u8; NUM_SLOTS], index: u8, slot: u
 }
 
 /// Retail's `COM_BitCheck(ps.weapons, index)`.
-pub fn bit_set(held: u64, index: u8) -> bool {
-    (index as u32) < u64::BITS && held & (1u64 << index) != 0
+pub fn bit_set(held: u128, index: u8) -> bool {
+    (index as u32) < u128::BITS && held & (1u128 << index) != 0
 }
 
 /// The two 32-bit words `weaponslots[0]` and `weaponslots[4]` carry.
@@ -136,8 +136,8 @@ fn rechamber_pending(ps: &PlayerState) -> bool {
 }
 
 fn clear_rechamber(ps: &mut PlayerState) {
-    if (ps.weapon as u32) < u64::BITS {
-        ps.weapon_rechamber &= !(1u64 << ps.weapon);
+    if (ps.weapon as u32) < u128::BITS {
+        ps.weapon_rechamber &= !(1u128 << ps.weapon);
     }
 }
 
@@ -1319,8 +1319,8 @@ fn fire(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
                 * trans_ms(def.ads_trans_in, ADS_TRANS_IN_DEFAULT_MS))
                 as i32;
         }
-        if def.bolt_action && (ps.weapon as u32) < u64::BITS {
-            ps.weapon_rechamber |= 1u64 << ps.weapon;
+        if def.bolt_action && (ps.weapon as u32) < u128::BITS {
+            ps.weapon_rechamber |= 1u128 << ps.weapon;
         }
         ps.weaponstate = WEAPON_FIRING;
     }
@@ -1792,7 +1792,7 @@ mod tests {
 
         // The host owns the held bits, so this is the take the server mirrors
         // back into the playerstate on the frame after the last shot.
-        ps.weapons_held &= !(1u64 << 1);
+        ps.weapons_held &= !(1 << 1);
         let asks_for_the_frag = PmInput {
             weapon: 1,
             ..Default::default()
