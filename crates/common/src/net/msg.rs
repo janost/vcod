@@ -502,6 +502,12 @@ impl PlayerState {
         self.arrays.stats[2] = v;
     }
 
+    /// A weapon bit array ([`PsField::WEAPONS`], [`PsField::WEAPON_RECHAMBER`]); the upper two
+    /// words read 0 on a protocol without them.
+    pub fn weapon_bits(&self, p: &Cod1Wire, words: [PsField; 4]) -> u128 {
+        (words.iter().rev()).fold(0, |m, &f| m << 32 | u128::from(self.get(p, f) as u32))
+    }
+
     /// The reserve behind the magazine, by the weapon def's ammo index.
     pub fn ammo(&self, index: usize) -> i16 {
         self.arrays.ammo[index]

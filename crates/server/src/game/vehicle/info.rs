@@ -346,14 +346,14 @@ mod tests {
                 "flak88_mp",
                 "gaz67b_mp",
                 "horch_mp",
-                "panzerIV_mp",
+                "panzeriv_mp",
                 "shermantank_mp",
                 "su152_mp",
                 "t34_mp",
                 "willyjeep_mp"
             ]
         );
-        assert_eq!(names[9], "BF109");
-        assert_eq!(names[23], "C47");
+        assert_eq!(names[9], "bf109");
+        assert_eq!(names[23], "c47");
     }
 }

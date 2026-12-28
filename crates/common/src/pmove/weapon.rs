@@ -65,17 +65,18 @@ pub const WEAP_GRENADE_PULLBACK: i32 = 17;
 pub const WEAP_DEPLOY: i32 = 19;
 pub const WEAP_BREAKDOWN: i32 = 20;
 
-/// `ps.ammo` and `ps.ammoclip` are 64 entries each, indexed by the weapon
-/// def's ammo and clip index and not by weapon (docs/protocol-1.1.md).
-pub const NUM_AMMO: usize = 64;
+/// The rows of `ps.ammo` and `ps.ammoclip`, by the weapon def's ammo and clip index and not by
+/// weapon (docs/protocol-1.1.md): UO's 128, of which the wire carries the first 64
+/// (cod11-items.md 15.1). 1.1's and 1.5's 63 weapons fill no more than their 64.
+pub const NUM_AMMO: usize = 128;
 /// `ps.weaponslots`, eight bytes across two 32-bit netfields.
 pub const NUM_SLOTS: usize = 8;
 
 /// `giveWeapon`: hold the weapon and put it in its file's `weaponSlot`; one that names no slot is
 /// still held.
-pub fn give_slot(held: &mut u64, slots: &mut [u8; NUM_SLOTS], index: u8, slot: usize) {
-    if (index as u32) < u64::BITS {
-        *held |= 1u64 << index;
+pub fn give_slot(held: &mut u128, slots: &mut [u8; NUM_SLOTS], index: u8, slot: usize) {
+    if (index as u32) < u128::BITS {
+        *held |= 1u128 << index;
     }
     if slot > 0 && slot < NUM_SLOTS {
         slots[slot] = index;
@@ -83,8 +84,8 @@ pub fn give_slot(held: &mut u64, slots: &mut [u8; NUM_SLOTS], index: u8, slot: u
 }
 
 /// Retail's `COM_BitCheck(ps.weapons, index)`.
-pub fn bit_set(held: u64, index: u8) -> bool {
-    (index as u32) < u64::BITS && held & (1u64 << index) != 0
+pub fn bit_set(held: u128, index: u8) -> bool {
+    (index as u32) < u128::BITS && held & (1u128 << index) != 0
 }
 
 /// The two 32-bit words `weaponslots[0]` and `weaponslots[4]` carry.
@@ -136,8 +137,8 @@ fn rechamber_pending(ps: &PlayerState) -> bool {
 }
 
 fn clear_rechamber(ps: &mut PlayerState) {
-    if (ps.weapon as u32) < u64::BITS {
-        ps.weapon_rechamber &= !(1u64 << ps.weapon);
+    if (ps.weapon as u32) < u128::BITS {
+        ps.weapon_rechamber &= !(1u128 << ps.weapon);
     }
 }
 
@@ -1319,8 +1320,8 @@ fn fire(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
                 * trans_ms(def.ads_trans_in, ADS_TRANS_IN_DEFAULT_MS))
                 as i32;
         }
-        if def.bolt_action && (ps.weapon as u32) < u64::BITS {
-            ps.weapon_rechamber |= 1u64 << ps.weapon;
+        if def.bolt_action && (ps.weapon as u32) < u128::BITS {
+            ps.weapon_rechamber |= 1u128 << ps.weapon;
         }
         ps.weaponstate = WEAPON_FIRING;
     }
@@ -1493,7 +1494,7 @@ mod tests {
     #[test]
     fn a_weapon_past_the_clip_slots_is_dropped_not_indexed() {
         let mut w: Vec<Option<WeaponDef>> = std::iter::once(None)
-            .chain((0..70).map(|i| {
+            .chain((0..NUM_AMMO + 6).map(|i| {
                 Some(WeaponDef {
                     ammo_name: "a".into(),
                     clip_name: format!("clip{i}"),
@@ -1502,13 +1503,14 @@ mod tests {
             }))
             .collect();
         crate::weapon_table::assign_indices(&mut w);
-        assert_eq!(w[63].as_ref().unwrap().clip_index, NUM_AMMO - 1);
-        assert!(w[64].is_none() && w[70].is_none());
+        assert_eq!(w[NUM_AMMO - 1].as_ref().unwrap().clip_index, NUM_AMMO - 1);
+        assert!(w[NUM_AMMO].is_none());
         let mut ps = PlayerState::spawn(glam::Vec3::ZERO, 0.0);
-        give(&mut ps, 70, 1);
-        ps.weapon = 70;
+        let past = NUM_AMMO as u8 + 2;
+        give(&mut ps, past, 1);
+        ps.weapon = past;
         let input = PmInput {
-            weapon: 70,
+            weapon: past,
             attack: true,
             ..Default::default()
         };
@@ -1792,7 +1794,7 @@ mod tests {
 
         // The host owns the held bits, so this is the take the server mirrors
         // back into the playerstate on the frame after the last shot.
-        ps.weapons_held &= !(1u64 << 1);
+        ps.weapons_held &= !(1 << 1);
         let asks_for_the_frag = PmInput {
             weapon: 1,
             ..Default::default()

@@ -1067,8 +1067,8 @@ impl Cod4Bots {
         };
         let no_arms = Arms::default();
         let arms = self.own.arms.get(&slot).unwrap_or(&no_arms);
-        let mut weapons_held = 0u64;
-        let mut loaded = 0u64;
+        let mut weapons_held = 0u128;
+        let mut loaded = 0u128;
         let (mut pistol, mut gun, mut grenade) = (None, None, None);
         for w in (1..defs.len() as u32).filter(|&w| holds(w)) {
             let b = arms.brain(w);

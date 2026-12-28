@@ -739,7 +739,7 @@ nothing a 1.1 server sends (INFERRED).
 
 **Sprint and fatigue.** The usercmd's `buttons` 0x08 is sprint (`+sprint`,
 `CL_CmdButtons` 0x40bfd0 in `CoDUOMP.exe`, VERIFIED), and script gets
-`getFatigue` / `setFatigue` (VERIFIED). The flag, the speed, the fatigue's
+`getFatigue` / `setFatigue` (VERIFIED; 22.4). The flag, the speed, the fatigue's
 tunables and the weapon while sprinting: `coduo-movement.md` 2 to 4 and 6.
 
 **Deployable MGs.** There is no deploy flag: sighting a `weaponClass lmg`
@@ -4217,7 +4217,19 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
     rest down with their ignore-collision bits, or fails `failed to detach
     model '%s' from tag '%s'`;
   - `print3d` (0x66eb4) is a `trap_AddDebugString` a dedicated server never
-    draws.
+    draws, and `line` (0x66f96, 1.1d 0x5ce70, 1.5b 0x5c143) a
+    `trap_AddDebugLine`.
+- **`getFatigue`, `setFatigue`, `isADS`** (player methods, VERIFIED (the
+  instructions)):
+  - `getFatigue()` (0x49a8d) answers `ps.fatigueScale` (`client+0x5b0`), 1
+    rested and 0 spent;
+  - `setFatigue(f)` (0x49b41) stores the float there, held to 0 (0x9e4e4)
+    and 1 (0x9e4e8). It moves neither the winded flag (`pm_flags` 0x20000)
+    nor `lastSprintTime`: the next cmd's `PM_UpdateFatigue` goes on from the
+    new value (coduo-movement.md 4). Any other argument count is an error;
+  - `isADS()` (0x46bed) is `pm_flags` 0x20, 0 or 1. It reads no
+    `fWeaponPosFrac`: 1 from the cmd that raises the sight, 0 from the one
+    that lowers it.
 - **`setTakeDamage`, `doDamage`, `doDamageMod`** (INFERRED (decompile)):
   - `setTakeDamage` (0x691d2) writes `takedamage` (+0x17d);
   - `doDamage(damage, source[, attacker[, inflictor[, mod]]])` (0x68e67)
@@ -4266,7 +4278,7 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
   sends `n` for a persisting restart on every protocol.
 - **UO's placed weapons register.** `mpweapon_bazooka`,
   `mpweapon_panzerschreck`, `mpweapon_flamethrower` and eleven more UO
-  radiant names (read off `weapons/mp/*` in pakuo*) register their items at
+  radiant names (`weapons/mp/*` in pakuo*) register their items at
   spawn, which puts their projectile models in retail's order (mp_foy's
   `weapon_panzerfaust_rocket` at 487) (VERIFIED, the bas gate).
 - **Fog.** `setCullFog`/`setExpFog` write slot 13 on UO (`CsLayout::fog`;

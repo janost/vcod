@@ -42,13 +42,12 @@ pub fn load_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) ->
 /// `playFX(fx, origin[, forward])` (0x5b148; cod11-events-and-fx.md 2): `EV_PLAY_FX`, or with a
 /// forward `EV_PLAY_FX_DIR` and its `DirToByte` in `scale`.
 pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let (Some(Value::Int(id)), Some(Value::Vector(origin)), 2..=3) =
-        (args.first(), args.get(1), args.len())
+    const USAGE: &str = "playFX takes an fx handle, an origin and an optional forward vector";
+    let (Some(id), Some(Value::Vector(origin)), 2..=3) = (args.first(), args.get(1), args.len())
     else {
-        return Err(ErrorKind::BadType(
-            "playFX takes an fx handle, an origin and an optional forward vector",
-        ));
+        return Err(ErrorKind::BadType(USAGE));
     };
+    let id = super::args::int(cx, Some(id), USAGE)?;
     let (event, scale) = match args.get(2) {
         Some(Value::Vector(forward)) => {
             let dir = glam::Vec3::from(*forward).normalize_or_zero();
@@ -88,6 +87,7 @@ pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) ->
 pub fn earthquake(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let num = |i: usize| {
         super::args::float(
+            cx,
             args.get(i),
             "earthquake takes a scale, a duration, an origin and a radius",
         )
@@ -179,12 +179,11 @@ pub fn grenade_explosion_effect(
 /// tag goes into the configstrings from 844, `EV_PLAY_FX_ON_TAG` with that index onto the entity's
 /// ring, its playerstate's for a client.
 pub fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let [Value::Int(fx), Value::Entity(ent), Value::String(tag)] = args else {
-        return Err(ErrorKind::BadType(
-            "USAGE: playFxOnTag <effect id from loadFx> <entity> <tag name>",
-        ));
+    const USAGE: &str = "USAGE: playFxOnTag <effect id from loadFx> <entity> <tag name>";
+    let [fx, Value::Entity(ent), Value::String(tag)] = args else {
+        return Err(ErrorKind::BadType(USAGE));
     };
-    let (fx, ent) = (*fx, *ent);
+    let (fx, ent) = (super::args::int(cx, Some(fx), USAGE)?, *ent);
     if !(1..64).contains(&fx) {
         return Err(ErrorKind::BadType("effect id is invalid"));
     }
@@ -243,12 +242,11 @@ pub struct LoopedFx {
 /// 0.5` truncated, in ms, and nothing checks it; a zero forward is an error.
 pub fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "USAGE: playLoopedFx <effect id from loadFx> <repeat delay> <vector position of effect> <optional cull distance (0 = never cull)> <optional forward vector>";
-    let float = |v: Option<&Value>| super::args::float(v, USAGE);
-    let (3..=5, Some(Value::Int(fx)), Some(Value::Vector(origin))) =
-        (args.len(), args.first(), args.get(2))
+    let (3..=5, Some(fx), Some(Value::Vector(origin))) = (args.len(), args.first(), args.get(2))
     else {
         return Err(ErrorKind::BadType(USAGE));
     };
+    let fx = super::args::int(cx, Some(fx), USAGE)?;
     let forward = match args.get(4) {
         Some(Value::Vector(v)) => {
             let dir = glam::Vec3::from(*v).normalize_or_zero();
@@ -263,10 +261,10 @@ pub fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Val
         None => [0.0; 3],
     };
     let cull = match args.get(3) {
-        Some(v) => float(Some(v))?,
+        Some(v) => super::args::float(cx, Some(v), USAGE)?,
         None => 0.0,
     };
-    let period_ms = (float(args.get(1))? * 1000.0 + 0.5) as i32;
+    let period_ms = (super::args::float(cx, args.get(1), USAGE)? * 1000.0 + 0.5) as i32;
     spawn_looped_fx(
         host,
         cx,

@@ -364,7 +364,7 @@ impl Bot {
         }
         cmd.up = -127;
         cmd.wbuttons |= msg::WBUTTON_CROUCH;
-        let loaded = view.loaded >> view.weapon.min(63) & 1 == 1;
+        let loaded = vcod_common::pmove::weapon::bit_set(view.loaded, view.weapon);
         if view.clip >= 0
             && view.clip < view.survive.clip_size
             && view.busy_ms == 0
@@ -389,7 +389,7 @@ impl Bot {
         if view.survive.health > self.hurt_at {
             self.hurt_at = i32::MAX;
         }
-        let loaded = view.loaded >> view.weapon.min(63) & 1 == 1;
+        let loaded = vcod_common::pmove::weapon::bit_set(view.loaded, view.weapon);
         let dry = view.clip == 0 && loaded;
         // Loaded again, or nothing left to load: the next dry clip counts
         // afresh.

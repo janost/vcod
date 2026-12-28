@@ -1682,7 +1682,7 @@ impl Bot {
                 self.fire_cooldown = 0;
             }
             self.armed = view.weapon;
-        } else if view.weapons_held >> self.armed.min(63) & 1 == 0
+        } else if !vcod_common::pmove::weapon::bit_set(view.weapons_held, self.armed)
             && let Some(w) = view.gun.or(view.rocket).or(view.pistol)
         {
             // Empty hands after a use pickup swapped the armed weapon away:

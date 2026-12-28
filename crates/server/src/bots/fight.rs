@@ -128,7 +128,7 @@ impl Bot {
         {
             return;
         }
-        let loaded = |w: u8| w < 64 && view.loaded >> w & 1 == 1;
+        let loaded = |w: u8| vcod_common::pmove::weapon::bit_set(view.loaded, w);
         let to = view.gun.or(view.pistol.filter(|p| loaded(*p)));
         if let Some(to) = to
             && self.switch_to.is_none()
@@ -142,7 +142,7 @@ impl Bot {
     /// The held weapon and the pistol both spent (a launcher fired dry):
     /// the gun comes out, or the bot stands with nothing to fire.
     pub(super) fn off_dry(&mut self, view: &BotView) {
-        let loaded = |w: u8| w != 0 && w < 64 && view.loaded >> w & 1 == 1;
+        let loaded = |w: u8| w != 0 && vcod_common::pmove::weapon::bit_set(view.loaded, w);
         if self.switch_to.is_some()
             || view.weapon == 0
             || loaded(view.weapon)
@@ -166,9 +166,10 @@ impl Bot {
         if self.switch_to.is_some() {
             return;
         }
-        let loaded = |w: u8| w != 0 && w < 64 && view.loaded >> w & 1 == 1;
+        let loaded = |w: u8| w != 0 && vcod_common::pmove::weapon::bit_set(view.loaded, w);
         if view.weapon != pistol {
-            let held = view.weapon != 0 && view.weapons_held >> view.weapon & 1 == 1;
+            let held = view.weapon != 0
+                && vcod_common::pmove::weapon::bit_set(view.weapons_held, view.weapon);
             if !held || view.grenade == Some(view.weapon) || !loaded(pistol) {
                 return;
             }

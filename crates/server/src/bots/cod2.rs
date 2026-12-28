@@ -1133,7 +1133,7 @@ impl Cod2Bots {
             return None;
         }
         let defs = &level.combat.weapons;
-        let weapon = (1u8..64).find(|&w| {
+        let weapon = (1u8..128).find(|&w| {
             p.ws.held >> w & 1 == 1
                 && defs
                     .get(usize::from(w))
@@ -1204,7 +1204,7 @@ impl Cod2Bots {
         let defs = &level.combat.weapons;
         let def = |w: u8| defs.get(usize::from(w)).and_then(Option::as_ref);
         let held = def(ws.weapon);
-        let holds = |w: u8| w < 64 && ws.held >> w & 1 == 1;
+        let holds = |w: u8| vcod_common::pmove::weapon::bit_set(ws.held, w);
         let rounds = |w: u8| {
             def(w).map_or(0, |d| {
                 let reserve = if d.clip_only {
@@ -1215,18 +1215,18 @@ impl Cod2Bots {
                 ws.clip.get(d.clip_index).copied().unwrap_or(0) + reserve
             })
         };
-        let loaded = (1u8..64)
+        let loaded = (1u8..128)
             .filter(|&w| holds(w) && rounds(w) > 0)
-            .fold(0u64, |m, w| m | 1 << w);
+            .fold(0u128, |m, w| m | 1 << w);
         let pistol =
-            (1u8..64).find(|&w| holds(w) && def(w).is_some_and(|d| d.weap_class == CLASS_PISTOL));
-        let gun = (1u8..64).find(|&w| {
+            (1u8..128).find(|&w| holds(w) && def(w).is_some_and(|d| d.weap_class == CLASS_PISTOL));
+        let gun = (1u8..128).find(|&w| {
             loaded >> w & 1 == 1
                 && def(w)
                     .is_some_and(|d| d.weap_type == TYPE_BULLET && d.weap_class != CLASS_PISTOL)
         });
         // The offhand frag (`offhandClass` 1) with a grenade left.
-        let grenade = (1u8..64).find(|&w| {
+        let grenade = (1u8..128).find(|&w| {
             holds(w) && rounds(w) > 0 && def(w).is_some_and(|d| d.offhand_class == OFFHAND_FRAG)
         });
         let throwing = self.own.throwing.contains_key(&slot);
@@ -1265,7 +1265,7 @@ impl Cod2Bots {
             view: ps.view_angles,
             gun_offset: self.gun_offset(slot, p),
             weapon,
-            weapons_held: ws.held as u64,
+            weapons_held: ws.held,
             busy_ms: ws.weapon_time,
             ads_frac: ws.pos_frac,
             spread_scale: ps.aim_spread_scale,

@@ -212,7 +212,7 @@ pub fn spawn_entities_from_string(
                     } else {
                         crate::game::item::link(host, cx, id, crate::game::item::CONTENTS_ITEM);
                         let _p = crate::tick_profile::phase("spawn/item drop");
-                        drop_item_to_floor(host, cx, id, is_weapon_row(host.defs, row));
+                        drop_item_to_floor(host, cx, id, is_weapon_row(&host.defs, row));
                     }
                 }
                 None => {
@@ -543,49 +543,6 @@ fn register_sound_alias(host: &mut GameHost, name: String) {
     }
 }
 
-/// A placed weapon's `radiantName` and the weapon it names, 1.1's 23, then UO's own. A table, since
-/// four are no transform of the file name (object model doc 17).
-const RADIANT_NAMES: &[(&str, &str)] = &[
-    ("mpweapon_bar", "bar_mp"),
-    ("mpweapon_bren", "bren_mp"),
-    ("mpweapon_colt", "colt_mp"),
-    ("mpweapon_enfield", "enfield_mp"),
-    ("mpweapon_fg42", "fg42_mp"),
-    ("mpweapon_fraggrenade", "fraggrenade_mp"),
-    ("mpweapon_kar98k", "kar98k_mp"),
-    ("mpweapon_kar98k_scoped", "kar98k_sniper_mp"),
-    ("mpweapon_luger", "luger_mp"),
-    ("mpweapon_m1carbine", "m1carbine_mp"),
-    ("mpweapon_m1garand", "m1garand_mp"),
-    ("mpweapon_mk1britishfrag", "mk1britishfrag_mp"),
-    ("mpweapon_mosinnagant", "mosin_nagant_mp"),
-    ("mpweapon_mosinnagantsniper", "mosin_nagant_sniper_mp"),
-    ("mpweapon_mp40", "mp40_mp"),
-    ("mpweapon_mp44", "mp44_mp"),
-    ("mpweapon_panzerfaust", "panzerfaust_mp"),
-    ("mpweapon_ppsh", "ppsh_mp"),
-    ("mpweapon_russiangrenade", "rgd-33russianfrag_mp"),
-    ("mpweapon_springfield", "springfield_mp"),
-    ("mpweapon_sten", "sten_mp"),
-    ("mpweapon_stielhandgranate", "stielhandgranate_mp"),
-    ("mpweapon_thompson", "thompson_mp"),
-    ("mpweapon_bazooka", "bazooka_mp"),
-    ("mpweapon_binoculars_artillery", "binoculars_artillery_mp"),
-    ("mpweapon_binoculars", "binoculars_mp"),
-    ("mpweapon_dp28", "dp28_mp"),
-    ("mpweapon_flamethrower", "flamethrower_mp"),
-    ("mpweapon_flashgrenade", "flashgrenade_mp"),
-    ("mpweapon_gewehr43", "gewehr43_mp"),
-    ("mpweapon_mg34", "mg34_mp"),
-    ("mpweapon_panzerschreck", "panzerschreck_mp"),
-    ("mpweapon_satchelcharge", "satchelcharge_mp"),
-    ("mpweapon_smokegrenade", "smokegrenade_mp"),
-    ("mpweapon_sten_silenced", "sten_silenced_mp"),
-    ("mpweapon_svt40", "svt40_mp"),
-    ("mpweapon_tt33", "tt33_mp"),
-    ("mpweapon_webley", "webley_mp"),
-];
-
 /// CoD2's and CoD4's placement, at the spawn (CoD1's is [`finish_spawning_item`]): traced 4096
 /// down, the item rests one unit clear of the floor because its box does (`FinishSpawningItem`
 /// 0x4e284). `weapon` adds 90 degrees of roll (items doc 9).
@@ -642,7 +599,7 @@ pub fn finish_spawning_item(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let Some(index) = host.ents.get(id).and_then(|e| e.item).map(|i| i.index) else {
         return;
     };
-    let weapon = is_weapon_row(host.defs, index as usize);
+    let weapon = is_weapon_row(&host.defs, index as usize);
     let flags = cx.intern_folded("spawnflags");
     let spawnflags = match host.get_field(cx, id, flags) {
         Value::Int(f) => f,
@@ -917,25 +874,6 @@ pub(crate) fn axis_to_angles(axis: [[f32; 3]; 3]) -> [f32; 3] {
     [pitch, yaw, roll]
 }
 
-/// The Radiant classname that places a weapon, the reverse of [`radiant_weapon`]; script reads it
-/// off a drop (items doc 12.6). `None` for the weapons no map can place: most pistols and every
-/// mounted MG.
-pub fn radiant_name(weapon: &str) -> Option<&'static str> {
-    RADIANT_NAMES
-        .iter()
-        .find(|(_, w)| *w == weapon)
-        .map(|(radiant, _)| *radiant)
-}
-
-/// The weapon a `mpweapon_*` Radiant classname places, for callers outside
-/// the spawn path.
-pub fn radiant_weapon(classname: &str) -> Option<&'static str> {
-    RADIANT_NAMES
-        .iter()
-        .find(|(radiant, _)| *radiant == classname)
-        .map(|(_, weapon)| *weapon)
-}
-
 /// The item a block registers before any script runs (object model doc 17): a `bg_itemlist`
 /// classname's, or a gun's `weaponinfo` through `SP_turret` (0x533b0). A gun without the key is
 /// fatal on retail; here it is no item.
@@ -945,7 +883,7 @@ fn spawn_item_name(
     classname: &str,
 ) -> Option<SpawnItem> {
     if let Some(row) = host.item_of_class(classname) {
-        let fixed = || crate::items::item_name(host.defs, row).map(str::to_string);
+        let fixed = || crate::items::item_name(&host.defs, row).map(str::to_string);
         let name = host.weapon_name(row).or_else(fixed)?;
         return Some(SpawnItem {
             name,
@@ -1431,47 +1369,26 @@ mod tests {
         assert_eq!(host.items.bitstring().chars().nth(4), Some('1'));
     }
 
-    /// Three drop an underscore from their own file name; `rgd-33russianfrag_mp`'s is no spelling
-    /// of it at all.
+    /// `rgd-33russianfrag_mp`'s `radiantName` is no spelling of its file name.
     #[test]
-    fn placed_weapons_whose_radiant_name_is_not_a_simple_transform_still_register() {
+    fn a_placed_weapon_registers_by_its_files_radiant_name() {
         let (mut vm, mut host) = fixture();
+        let index = crate::defs::V1
+            .weapon_index("rgd-33russianfrag_mp")
+            .unwrap();
+        let mut defs = vec![Some(Default::default()); index];
+        defs.push(Some(vcod_common::weapon::WeaponDef {
+            radiant_name: "mpweapon_russiangrenade".into(),
+            ..Default::default()
+        }));
+        host.weapons = std::rc::Rc::new(crate::weapons::WeaponTable::from_defs(defs));
         let lump = "{\n\"classname\" \"worldspawn\"\n}\n\
-                    {\n\"classname\" \"mpweapon_mosinnagant\"\n}\n\
-                    {\n\"classname\" \"mpweapon_mosinnagantsniper\"\n}\n\
-                    {\n\"classname\" \"mpweapon_kar98k_scoped\"\n}\n\
                     {\n\"classname\" \"mpweapon_russiangrenade\"\n}\n";
         vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, lump))
             .unwrap();
-
         let mut expected = Items::default();
         expected
-            .register(
-                "mosin_nagant_mp",
-                &crate::weapons::WeaponTable::empty(),
-                true,
-            )
-            .unwrap();
-        expected
-            .register(
-                "mosin_nagant_sniper_mp",
-                &crate::weapons::WeaponTable::empty(),
-                true,
-            )
-            .unwrap();
-        expected
-            .register(
-                "kar98k_sniper_mp",
-                &crate::weapons::WeaponTable::empty(),
-                true,
-            )
-            .unwrap();
-        expected
-            .register(
-                "rgd-33russianfrag_mp",
-                &crate::weapons::WeaponTable::empty(),
-                true,
-            )
+            .register("rgd-33russianfrag_mp", &host.weapons, true)
             .unwrap();
         assert_eq!(host.items.bitstring(), expected.bitstring());
     }
@@ -1532,6 +1449,7 @@ mod tests {
             return;
         };
         let (mut vm, mut host) = fixture();
+        host.weapons = std::rc::Rc::new(crate::weapons::WeaponTable::load(&fs, &crate::defs::V1));
         host.fs = Some(std::rc::Rc::new(fs));
         let lump = "{\n\"classname\" \"worldspawn\"\n}\n\
                     {\n\"classname\" \"mpweapon_panzerfaust\"\n\

@@ -59,8 +59,6 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
     let s16 = |name: PsField| i32::from(int(name) as u16 as i16);
     let s8 = |name: PsField| i32::from(int(name) as u8 as i8);
     let vec3 = |f: [PsField; 3]| Vec3::from(f.map(float));
-    let u64_pair =
-        |lo: PsField, hi: PsField| u64::from(int(lo) as u32) | u64::from(int(hi) as u32) << 32;
 
     let pm_type = int(PsField::PmType);
     let command_time = int(PsField::CommandTime);
@@ -148,7 +146,7 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
     ps.view_lerp_ms = (view_lerp_start != 0).then(|| command_time.wrapping_sub(view_lerp_start));
 
     ps.weapon = int(PsField::Weapon) as u8;
-    ps.weapons_held = u64_pair(PsField::Weapons0, PsField::Weapons1);
+    ps.weapons_held = w.weapon_bits(p, PsField::WEAPONS);
     let lo = int(PsField::Weaponslots0).to_le_bytes();
     let hi = int(PsField::Weaponslots4).to_le_bytes();
     ps.weapon_slots[..4].copy_from_slice(&lo);
@@ -157,9 +155,9 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
     ps.weapon_time_ms = s16(PsField::WeaponTime);
     ps.weapon_delay_ms = s16(PsField::WeaponDelay);
     ps.weap_anim = int(PsField::WeapAnim);
-    ps.ammo = w.arrays.ammo;
-    ps.ammoclip = w.arrays.ammoclip;
-    ps.weapon_rechamber = u64_pair(PsField::Weaponrechamber0, PsField::Weaponrechamber1);
+    ps.ammo[..64].copy_from_slice(&w.arrays.ammo);
+    ps.ammoclip[..64].copy_from_slice(&w.arrays.ammoclip);
+    ps.weapon_rechamber = w.weapon_bits(p, PsField::WEAPON_RECHAMBER);
     ps.weapon_pos_frac = fguard::clamp(float(PsField::FWeaponPosFrac), 0.0, 1.0);
     ps.aim_spread_scale = float(PsField::AimSpreadScale);
     ps.grenade_time_left_ms = s16(PsField::GrenadeTimeLeft);

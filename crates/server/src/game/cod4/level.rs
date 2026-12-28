@@ -1280,6 +1280,7 @@ impl Cod4Level {
                 | SimOp::Mount { .. }
                 | SimOp::Cloned { .. }
                 | SimOp::WeaponDisabled(_)
+                | SimOp::Fatigue(_)
                 | SimOp::VehiclePain { .. }
                 | SimOp::ShellshockAnim => continue,
             };

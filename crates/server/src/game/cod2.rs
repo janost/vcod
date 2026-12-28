@@ -1348,7 +1348,10 @@ impl Cod2Level {
                     p.damage_from = p.ps.origin - Vec3::from(from);
                 }
                 // UO's vehicles and CoD1's guns (`cod2_turret` has CoD2's).
-                SimOp::Mount { .. } | SimOp::VehiclePain { .. } | SimOp::Cloned { .. } => {}
+                SimOp::Mount { .. }
+                | SimOp::VehiclePain { .. }
+                | SimOp::Cloned { .. }
+                | SimOp::Fatigue(_) => {}
             }
         }
     }
@@ -1819,7 +1822,7 @@ fn sync_weapons_in(host: &GameHost, slot: usize, ws: &mut vcod_cod2::pmove::weap
         .get(slot)
         .map(|c| c.weapons)
         .unwrap_or_default();
-    ws.held = u128::from(w.held);
+    ws.held = w.held;
     ws.weapon = w.current;
     ws.offhand = host.cod2().clients[slot].offhand;
     if let Some(a) = host.clients.get(slot).map(|c| &c.ammo) {
@@ -1834,7 +1837,7 @@ fn sync_weapons_in(host: &GameHost, slot: usize, ws: &mut vcod_cod2::pmove::weap
 fn sync_weapons_out(host: &mut GameHost, slot: usize, ws: &vcod_cod2::pmove::weapon::WeaponState) {
     if let Some(w) = host.clients.get_mut(slot).map(|c| &mut c.weapons) {
         w.current = ws.weapon;
-        w.held &= ws.held as u64;
+        w.held &= ws.held;
     }
     host.cod2_mut().clients[slot].offhand = ws.offhand;
     if let Some(a) = host.clients.get_mut(slot).map(|c| &mut c.ammo) {

@@ -16,7 +16,7 @@ use crate::renderer::{DEPTH_FORMAT, bucket_image, stage_animated, stage_params};
 use crate::texture_settings::{Mips, TextureSettings};
 use vcod_common::assets;
 use vcod_common::material::{
-    AlphaGen, BlendFactor, Bundle, Clamp, DEFAULT_IMAGE, DepthFunc, ImageRef, Material,
+    AlphaGen, BlendFactor, Bundle, Clamp, Cull, DEFAULT_IMAGE, DepthFunc, ImageRef, Material,
     MaterialLib, ModelLight, RgbGen, SORT_OPAQUE, Sprite, Stage, TcGen, TexEnv, TexSemantic,
 };
 use vcod_common::model::Vertex;
@@ -77,14 +77,17 @@ pub fn load(fs: &dyn AssetSource, lib: &MaterialLib, skin: &str, warns: &mut War
             _ => cod2(lib, skin),
         };
     }
-    if is_typed_skin(skin) {
-        return template(fs, skin, warns)
-            .map_or_else(default_material, |sh| Material::from_shader(&sh));
-    }
-    match skin_script(skin).and_then(|n| lib.get(&n)) {
-        Some(sh) if !sh.stages.is_empty() => sh.clone(),
-        _ => implicit(skin),
-    }
+    let mut m = if is_typed_skin(skin) {
+        template(fs, skin, warns).map_or_else(default_material, |sh| Material::from_shader(&sh))
+    } else {
+        match skin_script(skin).and_then(|n| lib.get(&n)) {
+            Some(sh) if !sh.stages.is_empty() => sh.clone(),
+            _ => implicit(skin),
+        }
+    };
+    // a sprite turns to the eye, wound as the map is
+    m.entity_cull = m.cull != Cull::None && m.sprite.is_none();
+    m
 }
 
 /// A CoD4 lit model set's stage (`mc_l_*`, `mc_ambient_t0c0`, cod4-world.md
@@ -356,6 +359,8 @@ fn entity_cull(sh: &Material) -> bool {
 struct PassShader {
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
+    /// The face a key's cull bit drops; `None` draws both.
+    cull: Option<wgpu::Face>,
 }
 
 /// Entity and viewmodel materials on the GPU: their pipelines, stage params
@@ -415,17 +420,20 @@ pub(crate) struct PassLayouts<'a> {
 impl EntityMaterials {
     /// Group 3's params buffer and both passes' pipeline layouts. Builds the
     /// opaque pipeline pair up front so both shaders validate at startup.
+    /// `back` is the back face of the game's models.
     pub(crate) fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target: (wgpu::TextureFormat, u32),
         layouts: PassLayouts,
         textures: TextureSettings,
+        back: wgpu::Face,
     ) -> Self {
         let probe_view = probe_array(device, queue, &[]);
         let cod4_volume = Cod4Volume::new(device);
         let grid_weights = grid_weight_cubes(device, queue);
-        let pass = |label, shader: wgpu::ShaderModule, groups: &[_]| PassShader {
+        let pass = |label, shader: wgpu::ShaderModule, groups: &[_], cull| PassShader {
+            cull,
             layout: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: groups,
@@ -445,6 +453,7 @@ impl EntityMaterials {
                     Some(layouts.tables),
                     Some(layouts.bones),
                 ],
+                Some(back),
             ),
             pass(
                 "viewmodel pipeline layout",
@@ -457,6 +466,7 @@ impl EntityMaterials {
                     Some(layouts.tables),
                     Some(layouts.view_bones),
                 ],
+                None,
             ),
         ];
         let prepass = [
@@ -728,10 +738,8 @@ fn ent_pipeline_to(
         }),
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
-            // Unculled: the gun is wound opposite to the map and the hands
-            // inconsistently. A CoD4 world entity culls as 1.7 does.
             front_face: wgpu::FrontFace::Cw,
-            cull_mode: (*cull && pass == EntPass::World).then_some(wgpu::Face::Back),
+            cull_mode: ps.cull.filter(|_| *cull),
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {

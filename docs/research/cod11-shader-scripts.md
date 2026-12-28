@@ -506,6 +506,18 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   alphaGen must match, or stage 1's be identity under `GL_MODULATE`. A
   lightmap in stage 0 swaps behind the texture. Only the two rows that
   end unblended under `GL_MODULATE` leave something 0x4fb3c0 copies.
+  `parse_shader` does the (none, `filter`) row (`collapse`), so the pair
+  draws in one pass and fogs once, as retail's does. Stage 0 may hold more
+  than one bundle: the test is its count plus one against the card's units
+  (0x16c3a78), so mp_ship's deck flags (`flagaft`, `flagfore`: two images,
+  then the lightmap) fold to three on any card of today. Every pair it folds
+  in the stock scripts ends in the lightmap. VERIFIED (the decompile; a
+  census of the 1.1, 1.5 and UO paks).
+- A stage that blends otherwise draws at its own pair
+  (`StageVariant::Filter`, `BlendUnder`), never as an alpha blend: at alpha 1
+  that replaces what is behind. On the stock maps those are UO's
+  `simple_water` and the `metal_env` props' second stage. VERIFIED (the same
+  census).
 - VERIFIED, the nextbundle arm of the stage parser (0x4f8ba3, 0x4f8bce, 0x4f8bf3):
   a `blendFunc` after `nextbundle` sets that bundle's texture
   environment (`+0x90`) and restores the stage's own blend: `add` is
@@ -908,11 +920,11 @@ images; so shaders of one sort order by their texture's first load, then
 by lightmap page.
 
 vcod's `sorted_places` replays this order at the map load. Three things are
-its own: the props and the script-less overlays (`decal@`, `*_masked@`) keep
-sort 5 and sort after every other opaque; images loaded before the map (the
-UI's, the console's) are not numbered, so a world shader that reuses one sorts
-later than in retail; and `collapse` covers only the lightmap-then-filter row
-of CollapseMultitexture's table.
+its own: the props and, at more than one sample, the script-less overlays
+(`decal@`, `*_masked@`) keep sort 5 and sort after every other opaque;
+images loaded before the map (the UI's, the console's) are not numbered, so a
+world shader that reuses one sorts later than in retail; and `collapse` covers only the (none, `filter`) row of
+CollapseMultitexture's table.
 
 Entity surfaces (CoD1, `ShaderList`, `EntSkin::order` and `anchor`): the
 world's list stays past the load, and each entity or viewmodel skin
@@ -1612,6 +1624,15 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   `glass_blend_out@window_broken` (mp_peaks), `cloth_blend@curtains2`
   (mp_sicily), `cloth_blend@clothesline-02` (mp_streets) and
   `dirt_blend@roadgutter_b2` / `riverbank_foy` (mp_foy, mp_peaks).
+- At one sample vcod draws the alpha-testing types, the decals and the
+  `*_masked` overlays by their templates too (`templated_world_types`): the
+  cut at `GE128`, the decals' blend, `nomipmaps` on `metal_fence`,
+  `wood_masked`, `cloth_masked` and `glass_masked`. VERIFIED: the fences and
+  wires of mp_carentan and mp_depot come out as in retail's shots (llvmpipe,
+  windowed).
+- Trap: alpha to coverage with a single sample is a dither on llvmpipe, about
+  every second pixel of a bar. Above one sample the overlays keep
+  `fs_overlay`'s coverage and the fences the mipmapped cut.
 
 ### 8.4 The sun: disc, flare, blind and glare
 
