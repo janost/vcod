@@ -17,11 +17,28 @@ pub fn exchange(
     order: impl IntoIterator<Item = usize>,
     now: Instant,
 ) -> SentPackets {
-    for (addr, q) in order.into_iter().map(|i| peers[i]) {
-        let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-        for p in pending {
-            sv.handle_packet(addr, &p, now);
-        }
+    let packets = order.into_iter().flat_map(|i| queued(peers[i])).collect();
+    deliver(sv, peers, packets, now)
+}
+
+/// The packets a peer has sent and the server not yet read.
+fn queued((addr, q): (SocketAddr, &Rc<RefCell<Queues>>)) -> Vec<(SocketAddr, Vec<u8>)> {
+    q.borrow_mut()
+        .to_server
+        .drain(..)
+        .map(|p| (addr, p))
+        .collect()
+}
+
+/// [`exchange`] with the packets already in the order the server reads them.
+fn deliver(
+    sv: &mut Server,
+    peers: &[(SocketAddr, &Rc<RefCell<Queues>>)],
+    packets: SentPackets,
+    now: Instant,
+) -> SentPackets {
+    for (addr, p) in packets {
+        sv.handle_packet(addr, &p, now);
     }
     sv.tick(now);
     let sent = sv.take_outgoing();
@@ -170,6 +187,10 @@ impl Peer {
     }
 }
 
+fn queues(peers: &[Peer]) -> Vec<(SocketAddr, &Rc<RefCell<Queues>>)> {
+    peers.iter().map(|p| (p.addr, &p.q)).collect()
+}
+
 /// A server and its clients. [`Lobby::step`] sends nothing: a test sends each peer's cmds
 /// itself, then steps.
 pub struct Lobby {
@@ -245,11 +266,35 @@ impl Lobby {
     /// Routes the peers' packets in `order` (every peer's, in turn, if `None`), ticks, pumps
     /// each client and hands its server commands to its join and direct input.
     pub fn step(&mut self, order: Option<&[usize]>) -> Vec<Vec<NetEvent>> {
-        let queues: Vec<_> = self.peers.iter().map(|p| (p.addr, &p.q)).collect();
+        let queues = queues(&self.peers);
         match order {
             Some(o) => exchange(&mut self.sv, &queues, o.iter().copied(), self.now),
             None => exchange(&mut self.sv, &queues, 0..queues.len(), self.now),
         };
+        self.pump()
+    }
+
+    /// [`Lobby::step`] with `cmds` sent here, one a packet in their order, after what the peers
+    /// of `order` had queued: the order retail read a frame's cmds in.
+    pub fn step_read(
+        &mut self,
+        order: &[usize],
+        cmds: impl IntoIterator<Item = (usize, UserCmd)>,
+    ) -> Vec<Vec<NetEvent>> {
+        let mut packets: SentPackets = order
+            .iter()
+            .flat_map(|&i| queued((self.peers[i].addr, &self.peers[i].q)))
+            .collect();
+        for (i, c) in cmds {
+            let p = &mut self.peers[i];
+            p.cl.send_cmds(&[c]);
+            packets.extend(queued((p.addr, &p.q)));
+        }
+        deliver(&mut self.sv, &queues(&self.peers), packets, self.now);
+        self.pump()
+    }
+
+    fn pump(&mut self) -> Vec<Vec<NetEvent>> {
         let now = self.now;
         self.peers
             .iter_mut()

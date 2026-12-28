@@ -8,11 +8,8 @@
 
 use crate::common;
 
-use common::{ADDR, ADDR_B, ADDR_C, ClientEnd, FRAME_MS, Join, ProbeHold, Queues, holding};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::{NetClient, NetEvent};
+use common::{Lobby, ProbeHold, holding};
+use vcod_common::net::NetEvent;
 
 const MAP: &str = "mp_carentan";
 const FIXTURE: &str = "tests/fixtures/movers/mp_carentan-dm-pushcand.txt";
@@ -65,7 +62,7 @@ fn run_once(
     late: [i64; 2],
 ) -> Ours {
     let p = vcod_server::server::install_protocol(&fs);
-    let (mut sv, mut now) = common::Boot {
+    let (sv, now) = common::Boot {
         proto: Some(p),
         script: Some(include_str!(
             "../../gsc/tests/fixtures/semantics/client-probes/probe_pushcand.gsc"
@@ -95,94 +92,64 @@ fn run_once(
             - late[i]
     });
     let spec_start = starts[0] - SPECTATOR_AHEAD_MS;
-    let addrs = [ADDR, ADDR_B, ADDR_C];
-    let q: [Rc<RefCell<Queues>>; 3] = Default::default();
-    let mut cls: [Option<NetClient<ClientEnd>>; 3] = Default::default();
-    let mut joins = [
-        Join::new("spectator", "m1carbine_mp"),
-        Join::new("allies", "m1carbine_mp"),
-        Join::new("allies", "m1carbine_mp"),
-    ];
+    let mut l = Lobby::new(sv, now);
+    // Each client's peer index, once it has joined: they are added in the order they start.
+    let mut joined = [None::<usize>; 3];
+    let teams = ["spectator", "allies", "allies"];
     let mut first = [None; 2];
-    for _ in 0..3000 {
-        now += Duration::from_millis(FRAME_MS as u64);
-        let t = sv.game_time_ms() as i64;
+    l.run_until_done(3000, |l| {
+        let t = l.sv.game_time_ms() as i64;
         for (k, start) in [spec_start, starts[0], starts[1]].into_iter().enumerate() {
-            if cls[k].is_none() && t >= start {
-                cls[k] = Some(NetClient::start_with_qport(
-                    ClientEnd(q[k].clone()),
-                    now,
-                    0x2001 + k as u16,
-                ));
+            if joined[k].is_none() && t >= start {
+                joined[k] = Some(l.add(teams[k], "m1carbine_mp"));
             }
         }
         // The spectator's frame, then the allied clients' cmds one packet
         // each, in the order of their times.
-        if let Some(cl) = cls[0].as_mut() {
+        if let Some(k) = joined[0] {
+            let cl = &mut l.peers[k].cl;
             cl.send_frame(&holding(cl));
         }
         let mut cmds = Vec::new();
         for i in 0..2 {
-            let Some(cl) = cls[i + 1].as_mut() else {
+            let Some(k) = joined[i + 1] else {
                 continue;
             };
-            let live = cl
+            let peer = &mut l.peers[k];
+            let live = peer
+                .cl
                 .snapshots()
                 .newest()
                 .is_some_and(|s| s.ps.field_i32(p, "pm_type") <= 1);
             if live {
-                cmds.extend(holds[i].cmds(cl, 0).into_iter().map(|c| {
+                cmds.extend(holds[i].cmds(&peer.cl, 0).into_iter().map(|c| {
                     let wall = walls[i].get(&c.server_time).copied().unwrap_or(u64::MAX);
-                    (wall, c.server_time, i, c)
+                    (wall, c.server_time, i, k, c)
                 }));
-            } else if let Some(c) = cl.send_frame(&holding(cl)) {
+            } else if let Some(c) = peer.cl.send_frame(&holding(&peer.cl)) {
                 holds[i].last = c.server_time;
             }
         }
         // Captured cmds in the order retail read them, any other after.
         cmds.sort_by_key(|c| (c.0, c.1, c.2));
-        let drain = |k: usize| -> Vec<(usize, Vec<u8>)> {
-            q[k].borrow_mut()
-                .to_server
-                .drain(..)
-                .map(|p| (k, p))
-                .collect()
-        };
-        let mut packets = drain(0);
-        packets.extend(drain(1));
-        packets.extend(drain(2));
-        for (_, _, i, c) in cmds {
-            cls[i + 1].as_mut().unwrap().send_cmds(&[c]);
-            packets.extend(drain(i + 1));
-        }
-        for (k, p) in packets {
-            sv.handle_packet(addrs[k], &p, now);
-        }
-        sv.tick(now);
-        for (to, p) in sv.take_outgoing() {
-            if let Some(k) = addrs.iter().position(|a| *a == to) {
-                q[k].borrow_mut().to_client.push_back(p);
-            }
-        }
-        for k in 0..3 {
-            let Some(cl) = cls[k].as_mut() else { continue };
-            for e in cl.pump_at(now) {
-                match e {
-                    NetEvent::ServerCommand(tokens) => joins[k].on_server_command(&tokens, cl, now),
-                    NetEvent::Dropped(r) => panic!("client {k} dropped: {r}"),
-                    _ => {}
+        let order: Vec<usize> = joined.iter().flatten().copied().collect();
+        let events = l.step_read(&order, cmds.into_iter().map(|c| (c.3, c.4)));
+        for (k, events) in events.into_iter().enumerate() {
+            for e in events {
+                if let NetEvent::Dropped(r) = e {
+                    panic!("client {k} dropped: {r}");
                 }
             }
-            if k > 0
-                && let Some(s) = cl.snapshots().newest()
+        }
+        for i in 0..2 {
+            if let Some(k) = joined[i + 1]
+                && let Some(s) = l.peers[k].cl.snapshots().newest()
             {
-                first[k - 1].get_or_insert(s.server_time.raw());
+                first[i].get_or_insert(s.server_time.raw());
             }
         }
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-    }
+    });
+    let sv = l.sv;
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
     Ours {
         log: sv.script_log().to_vec(),
