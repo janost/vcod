@@ -587,6 +587,15 @@ The kill line (`CL_DeathMessagePrint`, 0x16058c). VERIFIED.
 - Every stock MP weapon sets `flipKillIcon 1`. VERIFIED (`weapons/mp/*` in
   `iw_13.iwd`).
 
+`CG_TranslateHudElemMessage` (0x144052) and
+`CG_SafeTranslateHudElemString` (0x1449ca), the hudelems' texts and labels,
+localize and then run `CG_ReplaceDirective` (0x143e74) until it finds no more:
+`[{command}]`, brackets and all, becomes the command's keys
+(`GetKeyBindingLocalizedString`, 0x1661bc: two at most, `KEY_OR` between, or
+`KEY_UNBOUND`). The board's objective and the centre print go the same way.
+VERIFIED (decompile). The stock texts write `[[{+activate}]]`, so the player
+reads `[F]`.
+
 ## 15. The centre print
 
 `CG_PriorityCenterPrint` (0x1cd9a6). VERIFIED.

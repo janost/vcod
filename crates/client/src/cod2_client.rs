@@ -330,6 +330,7 @@ impl Cod2Client {
             cx.r.screen_size(),
             f.time_ms,
             cx.time,
+            &|d| shell.key_text_or_unbound(d, cx.localized),
         );
         if f.snap.ps.followed().is_some() || s.is_demo() {
             let [pitch, yaw, _] = cod2_viewmodel::view_angles(&f);

@@ -98,7 +98,9 @@ impl Cod4Hud {
                 return String::new();
             }
             let key = self.configstring(s, h::CS_LOCALIZED_STRINGS + i as u16);
-            h::replace_directives(&self.message(&key), &|d| self.key_binding(shell, d))
+            vcod_common::localize::replace_directives(&self.message(&key), &|d| {
+                self.key_binding(shell, d)
+            })
         };
         let t = match e.kind {
             h::kind::TEXT => loc(e.text),

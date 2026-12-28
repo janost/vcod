@@ -1618,6 +1618,12 @@ impl Shell {
         }
     }
 
+    /// [`Self::key_text`], `KEY_UNBOUND` for a command without a key.
+    pub fn key_text_or_unbound(&self, cmd: &str, loc: &Localized) -> String {
+        self.key_text(cmd, loc)
+            .unwrap_or_else(|| loc.get("KEY_UNBOUND").unwrap_or("KEY_UNBOUND").to_string())
+    }
+
     /// An `exec` or a `wait` stops the run: the commands after it come back as
     /// [`Effect::Then`] or [`Effect::Wait`].
     pub fn execute(&mut self, text: &str) -> Vec<Effect> {

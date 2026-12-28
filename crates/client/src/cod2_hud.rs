@@ -10,7 +10,7 @@ use vcod_cod2::net::protocol::{CS_GAME_TYPE, CS_LAYOUT_118, CS_MAP_NAME};
 use vcod_cod2::net::{ConfigStrings, Frame};
 use vcod_cod2::{cs, es, ps};
 use vcod_common::asset_source::{AssetSource, PakCache};
-use vcod_common::localize::Localized;
+use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::net::protocol::CsRange;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::cvar_float;
@@ -41,6 +41,9 @@ const EF_VOTED: u32 = 0x10_0000;
 /// `CG_Draw2D` hands `Con_DrawNotify` x 6 and the `Compass` menu's y (-140 from the bottom) plus 12
 /// (cod2-hud.md 14).
 const GAME_MESSAGES: (f32, f32) = (6.0, 480.0 - 128.0);
+
+/// A command's keys as its `[{command}]` prints them.
+type KeyText<'a> = dyn Fn(&str) -> String + 'a;
 
 /// `G_InitGame` (Mac 0x1addca), for a server whose mirror lacks one.
 const SERVER_DVAR_DEFAULTS: [(&str, &str); 8] = [
@@ -441,11 +444,11 @@ pub fn obituary(
 }
 
 /// A 1-based `G_LocalizedStringIndex` index's reference, translated.
-fn localized(frame: &Frame, loc: &Localized, index: i32) -> Option<String> {
+fn localized(frame: &Frame, loc: &Localized, keys: &KeyText, index: i32) -> Option<String> {
     let s = frame
         .configstrings
         .get(CS_LAYOUT_118.slot(CsRange::Localized, index)?);
-    (!s.is_empty()).then(|| loc.get(s).unwrap_or(s).to_string())
+    (!s.is_empty()).then(|| replace_directives(loc.get(s).unwrap_or(s), keys))
 }
 
 /// Off the snapshot's client states; `None` for a client it does not carry, whose row the board
@@ -458,9 +461,9 @@ pub fn board_client(clients: &[ClientState2], n: u32) -> Option<(String, i32)> {
 
 /// A hudelem's text before its label merges in: a value prints as `%g`
 /// (`CoD2MP_s.exe` 0x4dd6b8, cod2-hud.md).
-fn elem_body(e: &HudElem, frame: &Frame, loc: &Localized, now: i32) -> String {
+fn elem_body(e: &HudElem, frame: &Frame, loc: &Localized, keys: &KeyText, now: i32) -> String {
     match e.kind {
-        1 => localized(frame, loc, e.text).unwrap_or_default(),
+        1 => localized(frame, loc, keys, e.text).unwrap_or_default(),
         2 => crate::hud::hudelem::format_g(e.value),
         3 => board_client(&frame.snap.clients, e.value.round() as u32)
             .map(|c| c.0)
@@ -564,6 +567,7 @@ impl Cod2Hud {
         (w, h): (f32, f32),
         now: i32,
         clock: f64,
+        keys: &KeyText,
     ) -> Vec<HudQuad> {
         let ps = &frame.snap.ps;
         let mut out = Vec::new();
@@ -617,8 +621,8 @@ impl Cod2Hud {
             .collect();
         let sp = ScreenPlacement::new(w, h);
         let text_of = |e: &HudElem| {
-            let label = localized(frame, loc, e.label).unwrap_or_default();
-            let body = elem_body(e, frame, loc, now);
+            let label = localized(frame, loc, keys, e.label).unwrap_or_default();
+            let body = elem_body(e, frame, loc, keys, now);
             match label.find("&&1") {
                 Some(i) => format!("{}{body}{}", &label[..i], &label[i + 3..]),
                 None => format!("{label}{body}"),
@@ -680,7 +684,7 @@ impl Cod2Hud {
             client: &client,
             cvar: &cvar,
             loc,
-            bound_key: &|_| None,
+            fill_keys: &|s| replace_directives(s, keys),
             gametype,
             map: &map,
             hostname: info("sv_hostname"),
@@ -793,9 +797,15 @@ mod tests {
     #[test]
     fn a_hudelem_prints_its_value_a_name_or_its_clock() {
         let now = 7_000_000;
+        let use_key = CS_LAYOUT_118.slot(CsRange::Localized, 1).unwrap() as u16;
         let gs = vcod_cod2::net::Gamestate2 {
             server_command_sequence: 0,
-            configstrings: [(19, "mp_burgundy".into()), (20, "ctf".into())].into(),
+            configstrings: [
+                (19, "mp_burgundy".into()),
+                (20, "ctf".into()),
+                (use_key, "USE [[{+activate}]]".into()),
+            ]
+            .into(),
             baselines: Default::default(),
             client_num: 0,
             checksum_feed: 0,
@@ -820,10 +830,12 @@ mod tests {
                 kind,
                 value,
                 time,
+                text: 1,
                 ..Default::default()
             };
-            elem_body(&e, &f, &Localized::default(), now)
+            elem_body(&e, &f, &Localized::default(), &|_| "F".into(), now)
         };
+        assert_eq!(text(1, 0.0, 0), "USE [F]", "a command's key");
         assert_eq!(text(3, 5.0, 0), "^2Bob", "a player's name");
         assert_eq!(text(3, 6.0, 0), "", "a player who left");
         assert_eq!(text(4, 0.0, 0), "mp_burgundy", "the map's name");
@@ -959,7 +971,7 @@ mod tests {
             client: &lookup,
             cvar: &|_| None,
             loc: &loc,
-            bound_key: &|_| None,
+            fill_keys: &|s| s.to_string(),
             gametype: "dm",
             map: "mp_toujane",
             hostname: "retail",
@@ -1056,6 +1068,7 @@ mod tests {
                 (640.0, 480.0),
                 1000,
                 0.0,
+                &|d| d.to_string(),
             )
         };
         let voice = VoiceShown {
