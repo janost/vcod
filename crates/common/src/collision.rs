@@ -289,6 +289,8 @@ pub struct CollisionWorld {
     world_clip: Option<Arc<dyn WorldClip>>,
     /// The map file's checksum, 0 when unknown ([`Self::set_source`]).
     source: u64,
+    /// The drawn props that stop no round ([`Self::set_unclipped`]).
+    unclipped: Option<Arc<CollisionWorld>>,
 }
 
 /// A snapshot: the links, poses and entity numbers as they stand now, which
@@ -336,6 +338,7 @@ impl Clone for CollisionWorld {
             stamp: Stamp::new(),
             world_clip: self.world_clip.clone(),
             source: self.source,
+            unclipped: self.unclipped.clone(),
         }
     }
 }

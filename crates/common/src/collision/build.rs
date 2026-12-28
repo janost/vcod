@@ -597,6 +597,7 @@ impl CollisionWorld {
             stamp: Stamp::new(),
             world_clip: None,
             source: 0,
+            unclipped: None,
         })
     }
 
@@ -606,6 +607,14 @@ impl CollisionWorld {
     pub fn set_world_clip(&mut self, clip: Arc<dyn WorldClip>) {
         self.world_clip = Some(clip);
         self.stamp = Stamp::new();
+    }
+
+    /// Takes the drawn props that stop no round
+    /// ([`Placed::unclipped_models`](crate::props::Placed::unclipped_models)), which
+    /// [`Self::sight_trace`] alone meets.
+    pub fn set_unclipped(&mut self, props: &StaticModels) {
+        self.unclipped =
+            (!props.is_empty()).then(|| Arc::new(Self::with_statics(&MapWorld::default(), props)));
     }
 
     /// Names the map file the world was built from by a checksum of its

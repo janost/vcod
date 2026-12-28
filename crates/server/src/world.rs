@@ -240,14 +240,15 @@ impl World {
         fs: Option<&dyn vcod_common::asset_source::AssetSource>,
     ) -> anyhow::Result<Self> {
         let placed = fs.map(|fs| vcod_common::props::Placed::load(fs, &b.entities));
-        let props = placed
-            .as_ref()
-            .map_or_else(Default::default, |p| p.static_models());
+        let (props, unclipped) = (placed.as_ref()).map_or_else(Default::default, |p| {
+            (p.static_models(), p.unclipped_models())
+        });
         let level = placed.map(|p| {
             let area = AreaTree::for_map_with(b, &p.area_bounds());
             (Arc::new(LevelMap::of(b)), area)
         });
-        let collision = CollisionWorld::try_with_statics(b, &props)?;
+        let mut collision = CollisionWorld::try_with_statics(b, &props)?;
+        collision.set_unclipped(&unclipped);
         let spawn = bsp::find_spawn(&b.entities)
             // No spawn class in the ents: hover above the origin.
             .unwrap_or(([0.0, 0.0, 64.0], 0.0));

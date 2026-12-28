@@ -47,17 +47,22 @@ fn gate(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire, map: &str
     assert!(r.len() >= 3, "{r:?}");
     assert_eq!(o.len(), r.len(), "{o:?}");
     for (r, o) in r.iter().zip(&o) {
-        assert_eq!((&o.0, &o.1), (&r.0, &r.1), "retail {r:?}, ours {o:?}");
-        assert!((o.2 - r.2).abs() < 2e-5, "retail {r:?}, ours {o:?}");
+        assert_eq!(
+            (&o.0, &o.1),
+            (&r.0, &r.1),
+            "{map}: retail {r:?}, ours {o:?}"
+        );
+        assert!((o.2 - r.2).abs() < 2e-5, "{map}: retail {r:?}, ours {o:?}");
         assert!(
             o.3.iter().zip(&r.3).all(|(a, b)| (a - b).abs() < 0.015),
-            "retail {r:?}, ours {o:?}"
+            "{map}: retail {r:?}, ours {o:?}"
         );
     }
 }
 
 const DEPOT: &str = include_str!("fixtures/miscmodel/mp_depot-miscmodel.txt");
 const CHATEAU: &str = include_str!("fixtures/miscmodel/mp_chateau-miscmodel.txt");
+const FOY: &str = include_str!("fixtures/miscmodel/mp_foy-miscmodel.txt");
 
 /// 1.1d, mp_depot and mp_chateau.
 #[test]
@@ -85,10 +90,15 @@ fn a_static_model_clips_surface_by_surface_on_15() {
     }
 }
 
-/// The same on UO.
+/// The same on UO, and mp_foy's props past the empty value that ends the clip
+/// map's pass, which clip nothing (xmodel-v14-format.md 5.3.2.3).
 #[test]
 fn a_static_model_clips_surface_by_surface_on_uo() {
-    for (map, fixture) in [("mp_depot", DEPOT), ("mp_chateau", CHATEAU)] {
+    for (map, fixture) in [
+        ("mp_depot", DEPOT),
+        ("mp_chateau", CHATEAU),
+        ("mp_foy", FOY),
+    ] {
         gate(vcod_common::testing::uo_fs(), &PROTOCOL_V22, map, fixture);
     }
 }

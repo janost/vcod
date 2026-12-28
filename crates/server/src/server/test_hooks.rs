@@ -561,7 +561,7 @@ plant(zone, origin)
         ) else {
             return Vec::new();
         };
-        let clear = |a: glam::Vec3, b: glam::Vec3| world.collision.line_clear(a, b);
+        let clear = |a: glam::Vec3, b: glam::Vec3| world.collision.sight_clear(a, b);
         let d = &mut self.game.module.driver;
         let a = crate::bots::Bot::bomb_guard(stand);
         let survey = d.posts.survey(d.graph, &g, &clear, &a);
@@ -747,7 +747,7 @@ plant(zone, origin)
         let world = self.game.world.as_ref().map(|w| &w.collision);
         let chest = crate::bots::chest(them.ps.origin.into(), them.ps.view_height());
         crate::bots::aim_point(chest, them.ps.view().eye.into(), |to| {
-            world.is_none_or(|w| w.line_clear(my_eye, to.into()))
+            world.is_none_or(|w| w.sight_clear(my_eye, to.into()))
         })
         .is_some()
     }
@@ -768,7 +768,7 @@ plant(zone, origin)
             return false;
         };
         let world = self.game.world.as_ref().map(|w| &w.collision);
-        world.is_none_or(|w| w.line_clear(eye.into(), point.into()))
+        world.is_none_or(|w| w.sight_clear(eye.into(), point.into()))
     }
 
     /// The bots' S&D fuse and defuse hold, ms (`BotWorld::bomb_fuse_ms`,
@@ -979,7 +979,7 @@ plant(zone, origin)
         let (Some(g), Some(world)) = (d.nav.as_ref(), self.game.world.as_ref()) else {
             return Vec::new();
         };
-        let clear = |a: glam::Vec3, b: glam::Vec3| world.collision.line_clear(a, b);
+        let clear = |a: glam::Vec3, b: glam::Vec3| world.collision.sight_clear(a, b);
         d.posts
             .anchors
             .iter()

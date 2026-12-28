@@ -176,7 +176,7 @@ impl Cod2Bots {
                 let chest = crate::bots::chest(p.ps.origin.into(), p.ps.view_height_current);
                 Some((i, Vec3::from(chest)))
             });
-        arc_enemy(gun, my_eye, foes, |chest| w.line_clear(my_eye, chest))
+        arc_enemy(gun, my_eye, foes, |chest| w.sight_clear(my_eye, chest))
     }
 }
 
