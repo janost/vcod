@@ -565,11 +565,11 @@ the wire's numbering.
   the cmds run at the spawn point left, which the gate hands ours from
   `SPAWNED` (`Server::test_set_client_velocity`, cod11-combat.md 2.1).
   Each line logs the move too, `mv=<k>:<forward>:<right>` set on cmd `k`
-  and kept by the cmds after it, like `in=`; `common::cmds_moves` reads
+  and kept by the cmds after it, like `in=`; `common::Cmds::moves` reads
   it, and a gate replays it as logged. A capture from before `mv=` has
   none: `--probe-vehicle` times its steps on its wall clock from the
   spawn and `in=` logs no forward key, so a gate takes a step's keys on
-  the cmds `common::cmds_script_ms` puts in it, never at a `serverTime`
+  the cmds `Cmds::script_ms` puts in it, never at a `serverTime`
   offset (coduo-vehicles.md 11.6.1).
 - The keys of a `CMDS` line, `<k>` a cmd's index into it: `st` the first
   `serverTime` and `d` the steps after it; `yaw` the yaw words;
@@ -648,13 +648,12 @@ and in their crates (`crates/cod2/tests/*_ab.rs`, `crates/cod4/tests/moves_ab.rs
 - Gates that need paks skip without `COD_DIR`.
 - A CoD1 gate boots through `common::Boot` (map, gametype or its own
   `common::cfg` config, a probe's gsc as the gametype script, cvars, the
-  wire, and a `prep` hook for spawn pins, a seed or a start clock) and
-  drives one probe client through `common::run_probe`, its per-frame cmds
-  and server commands through `common::ProbeHooks` (`DirectInput` for
-  `--probe-uo-weapon direct`). A capture recipe's `+set`s come from
-  `common::recipe_sets`. The gates that patch the map's bytes, build their
-  world by hand or drive two clients or a custom frame keep their own
-  boot or loop.
+  wire, a seed, and a `prep` hook for spawn pins or a start clock). A gate
+  that replays a client probe drives it with `common::Lobby` (`probe` for one
+  client), whose `Peer`s hold a `ProbeHold` for the cmds and a `DirectInput`
+  for `--probe-uo-weapon direct`. A capture recipe's `+set`s come from
+  `common::recipe_sets`. A gate that patches the map overlays its paks before
+  the boot; one that patches the world alone builds its server itself.
 - A gate on a client probe whose watcher sleeps before it polls runs the
   server alone for `common::PROBE_JOIN_MS` before its client connects, as
   retail's client joined late. A body's idle clip runs from the spawn, and a
