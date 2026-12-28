@@ -2001,10 +2001,9 @@ impl Cod4Level {
             .temp_entities()
             .map(|(n, te)| {
                 // The shared `earthquake` raises CoD1's number; 1.7's is 61.
-                let event = if te.quake.is_some() {
-                    61
-                } else {
-                    te.event as u32
+                let event = match te.event {
+                    vcod_common::net::event_ids::EV_EARTHQUAKE => 61,
+                    e => e as u32,
                 };
                 let etype = 17 + event;
                 let mut e = EntityState::default();
@@ -2029,17 +2028,12 @@ impl Cod4Level {
                     set("lerp.u.anonymous.data[1]", q.radius.to_bits());
                     set("lerp.u.anonymous.data[2]", q.duration_ms as u32);
                 }
-                // `physicsExplosion*`'s inner radius and magnitude, `physicsJitter`'s inner radius
-                // and pushes (event 60), else `playFx`'s angles.
-                if (event == 57 || event == 58)
-                    && let Some([inner, magnitude, _]) = te.origin2
-                {
-                    set("lerp.u.anonymous.data[0]", inner.to_bits());
-                    set("lerp.u.anonymous.data[1]", magnitude.to_bits());
-                } else if event == 60
-                    && let Some(words) = te.origin2
-                {
-                    for (k, v) in words.iter().enumerate() {
+                // `lerp.u`'s words of the physics events (cod4-world.md 13.3), else `playFx`'s
+                // angles.
+                if (57..=60).contains(&event) {
+                    let inner = te.quake.filter(|_| event == 59).map(|q| q.radius);
+                    let words = inner.into_iter().chain(te.origin2.into_iter().flatten());
+                    for (k, v) in words.enumerate() {
                         set(&format!("lerp.u.anonymous.data[{k}]"), v.to_bits());
                     }
                 } else {

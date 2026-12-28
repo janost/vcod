@@ -17,6 +17,9 @@ use crate::game::trigger::CONTENTS_USE;
 use crate::game::use_list::{ANGLE_WEIGHT, AREA_BOX, PENALTY, REACH, SIGHT_MASK};
 use vcod_cod4::pmove::weapon::WEAPTYPE_GRENADE;
 use vcod_cod4::pmove::{PLAYER_MAXS, PLAYER_MINS};
+/// The least cosine between the view and a `useTriggerRequireLookAt` trigger's middle (rodata
+/// 0x822094c).
+const LOOK_AT_DOT: f32 = 0.76;
 /// The use list's weight off a missile and a turret (rodata 0x8211e70's
 /// 512 and half the angle weight, `cod4_lnxded` 0x80d3655..0x80d36c4).
 const MISSILE_OFFSET: f32 = 512.0;
@@ -160,6 +163,10 @@ impl Cod4Level {
                     continue;
                 }
                 let centre = (Vec3::from(link.absmin) + Vec3::from(link.absmax)) * 0.5;
+                let looked_at = (centre - eye).normalize_or_zero().dot(forward) >= LOOK_AT_DOT;
+                if t.require_look_at && !looked_at {
+                    continue;
+                }
                 if let Some(sc) = score(centre) {
                     list.push(UseEntry {
                         id,

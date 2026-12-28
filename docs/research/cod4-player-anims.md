@@ -652,8 +652,7 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   answer needs retail's client on screen. INFERRED (the wire carries no
   ragdoll state). That a ragdoll looks right is
   pending a human's look.
-- Left out: `physicsJolt` on the server, the killcam's
-  own ragdoll (`killcamRagdollHandle`), entity collision
+- Left out: the killcam's own ragdoll (`killcamRagdollHandle`), entity collision
   (`phys_collUseEntities` read as 0, INFERRED).
 
 ### 10.1 Blasts on a ragdoll

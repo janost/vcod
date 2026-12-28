@@ -612,7 +612,7 @@ pub fn tag_check(host: &mut GameHost, cx: &mut Cx, id: EntId, tag: &str) -> Resu
     .map(|_| ())
 }
 
-fn model_of(host: &mut GameHost, cx: &mut Cx, id: EntId) -> String {
+pub(crate) fn model_of(host: &mut GameHost, cx: &mut Cx, id: EntId) -> String {
     let atom = cx.intern_folded("model");
     match host.get_field(cx, id, atom) {
         Value::String(s) => cx.resolve(s).to_string(),

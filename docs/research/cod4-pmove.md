@@ -1648,7 +1648,7 @@ addresses given):
 - No handler of a script mover (rows 5, 6 and 20 of 0x826cee0, by the byte at
   +0x16e) has a `blocked` (word 2). The 99999 `MOD_CRUSH` needs a `trType` 4
   (0x80999d9), and the binary names no `func_bobbing` or `func_pendulum`
-  (`strings`). That nothing reaches it is INFERRED.
+  (`strings`). A script's `vibrate` reaches it (cod4-gsc.md 9.5.1).
 
 `Reached_ScriptMover` (0x809ac0e) leaves a finished turn's pitch and roll at
 `(x - floor(x + 0.5)) * 360` of the turns, its yaw through 0x8190540, with no

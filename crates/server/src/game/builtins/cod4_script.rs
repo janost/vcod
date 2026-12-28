@@ -40,6 +40,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("ambientstop", super::env::ambient_stop),
     ("getnumparts", get_num_parts),
     ("getpartname", get_part_name),
+    ("soundexists", sound_exists),
+    ("vectorlerp", vector_lerp),
+    ("vectorfromlinetopoint", vector_from_line_to_point),
     ("combineangles", combine_angles),
     ("pointonsegmentnearesttopoint", point_on_segment),
     ("getweaponmodel", get_weapon_model),
@@ -110,6 +113,13 @@ pub const NAMES: &[(&str, Builtin)] = &[
         "setteamfortrigger",
         super::cod2_trigger::set_team_for_trigger,
     ),
+    ("usetriggerrequirelookat", use_trigger_require_look_at),
+    ("vibrate", super::mover::vibrate),
+    ("settoparc", set_top_arc),
+    ("setbottomarc", set_bottom_arc),
+    // `s.eFlags` 0x4000, which 1.7's client reads nowhere (cod4-gsc.md 9.5.2).
+    ("laseron", empty),
+    ("laseroff", empty),
 ];
 
 const HE_TYPE_WAYPOINT: i32 = 13;
@@ -211,6 +221,85 @@ fn point_on_segment(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
         s + ba * f
     };
     Ok(Value::Vector(out.to_array()))
+}
+
+/// `vectorLerp(a, b, t)` (0x80be6da), `t` unclamped.
+fn vector_lerp(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    if a.len() != 3 {
+        return Err(ErrorKind::BadType(
+            "wrong number of arguments to vectorlerp",
+        ));
+    }
+    let from = vector(a.first(), "vectorLerp takes two vectors")?.as_dvec3();
+    let to = vector(a.get(1), "vectorLerp takes two vectors")?.as_dvec3();
+    let t = float(cx, a.get(2), "vectorLerp takes a fraction")?;
+    let v = (to - from) * f64::from(t) + from;
+    Ok(Value::Vector(v.as_vec3().to_array()))
+}
+
+/// `vectorFromLineToPoint(a, b, p)` (0x80c19fc): from the nearest point of the endless line through
+/// `a` and `b` to `p`. The line's squared length is stored a component at a time.
+fn vector_from_line_to_point(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    const USAGE: &str = "vectorFromLineToPoint takes three vectors";
+    let (s, e, p) = (
+        vector(a.first(), USAGE)?.as_dvec3(),
+        vector(a.get(1), USAGE)?.as_dvec3(),
+        vector(a.get(2), USAGE)?.as_dvec3(),
+    );
+    let (line, off) = (e - s, p - s);
+    let sq = line * line;
+    let len = [sq.y, sq.z]
+        .iter()
+        .fold(sq.x as f32, |l, &c| (f64::from(l) + c) as f32);
+    if len == 0.0 {
+        return Err(ErrorKind::Custom(
+            "The two points on the line must be different from each other".into(),
+        ));
+    }
+    let v = line * -(line.dot(off) / f64::from(len)) + off;
+    Ok(Value::Vector(v.as_vec3().to_array()))
+}
+
+/// `soundExists(alias)` (0x80bb52a): whether a loaded zone defines it, in any case.
+fn sound_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let name = string(cx, a.first(), "soundExists takes an alias")?.to_ascii_lowercase();
+    let known = host.cod4().sound_aliases.contains(&name);
+    Ok(Value::Int(i32::from(known)))
+}
+
+/// `gun setTopArc(degrees)` (0x80c5940): the pitch it aims up to, 0 for a negative arc.
+fn set_top_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    pitch_range(host, recv)?[0] = -float(cx, a.first(), "setTopArc takes an angle")?.max(0.0);
+    Ok(Value::Undefined)
+}
+
+/// `gun setBottomArc(degrees)` (0x80c58c8): the pitch it aims down to, 0 for a negative arc.
+fn set_bottom_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    pitch_range(host, recv)?[1] = float(cx, a.first(), "setBottomArc takes an angle")?.max(0.0);
+    Ok(Value::Undefined)
+}
+
+fn pitch_range(host: &mut GameHost, recv: Recv) -> Result<&mut [f32; 2], ErrorKind> {
+    let id = entity_receiver(recv)?;
+    let gun = host.turrets.get_mut(&id);
+    gun.map(|g| &mut g.pitch_range)
+        .ok_or_else(|| ErrorKind::Custom("entity is not a turret".into()))
+}
+
+/// `trigger useTriggerRequireLookAt()` (0x80c613a): the use list then takes it only from a player
+/// who looks at it (0x80d3635).
+fn use_trigger_require_look_at(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let class = crate::game::link::classname(host, cx, id);
+    match host.triggers.get_mut(id).filter(|_| class == "trigger_use") {
+        Some(t) => t.require_look_at = true,
+        None => {
+            return Err(ErrorKind::Custom(
+                "The UseTriggerRequireLookAt command only works on trigger_use entities.".into(),
+            ));
+        }
+    }
+    Ok(Value::Undefined)
 }
 
 /// The registered weapon a name argument names, with its file.

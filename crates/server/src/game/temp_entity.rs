@@ -63,7 +63,7 @@ pub struct TempEntity {
     pub scale: i32,
     pub origin: [f32; 3],
     pub scope: Scope,
-    /// `EV_EARTHQUAKE`'s own three fields.
+    /// `EV_EARTHQUAKE`'s own three fields; the `radius` alone is CoD4's `physicsJolt`'s inner one.
     pub quake: Option<Quake>,
     /// `origin2`, where UO's `EV_BULLET_TRACER` ends. On CoD2 an
     /// `EV_PLAY_FX` has no `origin2` and carries its angles here instead,
