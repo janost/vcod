@@ -2179,8 +2179,8 @@ fn unlisted_lump_24_on_stock_1_1_maps() {
     );
 }
 
-/// Replays a `tests/fixtures/patch/` file of retail point and item traces straight down; the number
-/// of lines checked. `gametype` names the `_gameobjects` pass the run had, `None` none.
+/// Replays a `tests/fixtures/patch/` file of retail point traces and item traces straight down; the
+/// number of lines checked. `gametype` names the `_gameobjects` pass the run had, `None` none.
 fn check_leaf_fixture(fs: &crate::pk3::Pk3Fs, gametype: Option<&str>, file: &str) -> usize {
     let text = std::fs::read_to_string(format!(
         "{}/tests/fixtures/patch/{file}",
@@ -2215,7 +2215,38 @@ fn check_leaf_fixture(fs: &crate::pk3::Pk3Fs, gametype: Option<&str>, file: &str
         let v = |i: usize| w[i].parse::<f32>().unwrap();
         let start = Vec3::new(v(1), v(2), v(3));
         let end = start - Vec3::Z * 400.0;
-        if w[4] == "west" {
+        if w[4] == "to" {
+            let (end, at) = (Vec3::new(v(5), v(6), v(7)), Vec3::new(v(9), v(10), v(11)));
+            let t = world.shot_trace(start, end);
+            assert!(
+                (t.fraction - v(8)).abs() <= 1e-4 && t.endpos.distance(at) <= 0.02,
+                "{line}: ours {} at {}",
+                t.fraction,
+                t.endpos
+            );
+        } else if w[4] == "round" {
+            let t = world.shot_trace(start, Vec3::new(v(5), v(6), v(7)));
+            let ours = match (
+                t.fraction < 1.0,
+                world.shot_contents(&t) & CONTENTS_GLASS != 0,
+            ) {
+                (false, _) => "clear",
+                (_, true) => "through",
+                _ => "stops",
+            };
+            assert_eq!(ours, w[8], "{line}");
+        } else if w[4] == "blast" {
+            let t = world.point_trace(start, Vec3::new(v(5), v(6), v(7)), MASK_BLAST, true);
+            assert_eq!(t.fraction >= 1.0, w[8] == "hits", "{line}");
+        } else if w[4] == "walk" {
+            let end = Vec3::new(v(5), v(6), v(7));
+            let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
+            let t = world.box_trace(start, end, mins, maxs);
+            let off = (t.endpos - Vec3::new(v(8), v(9), v(10)))
+                .truncate()
+                .length();
+            assert!(off < 0.3, "{line}: ours {}", t.endpos);
+        } else if w[4] == "west" {
             let t = world.shot_trace(start, start - Vec3::X * 80.0);
             assert!(
                 (t.fraction - v(5)).abs() <= 1e-6 && (t.endpos.x - v(6)).abs() <= 0.01,
@@ -2359,6 +2390,19 @@ mod uo {
         assert_eq!(
             check_leaf_fixture(&fs, Some("dm"), "terrainleaf-uo.txt"),
             12
+        );
+    }
+
+    /// Retail UO's traces, rounds, blasts, items and a player on partitions of each contents word
+    /// (`tests/fixtures/patch/partcontents-uo.txt`).
+    #[test]
+    fn a_partition_stops_what_its_word_shares_a_bit_with() {
+        let Some(fs) = crate::testing::uo_fs() else {
+            return;
+        };
+        assert_eq!(
+            check_leaf_fixture(&fs, Some("tdm"), "partcontents-uo.txt"),
+            63
         );
     }
 
