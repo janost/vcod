@@ -223,7 +223,7 @@ Common ones:
 | `sv_mapRotation` | The map cycle `map_rotate` walks: `gametype <g>` and `map <m>` words, plus UO's three (below). |
 | `fs_game` | Run a mod: its folder in the game dir goes over `main/` and clients are told to load it. CoD4: `mods/<name>` (below). A folder that is not there ends the start with the mods beside it; upper and lower case do not matter. |
 | `dedicated` | 1 by default (retail's is 2), so dev runs stay off the master list; the server says so at startup. 2 sends heartbeats (below). |
-| `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. |
+| `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. No way to host another patch than the install's ([below](#cod-11-and-15)). |
 | `g_log`, `g_logSync` | `games_mp.log` (below): empty `g_log` turns it off, `g_logSync 1` flushes every line. A `g_log` holding `..` or a colon, or starting at the root, logs nothing. |
 | `fs_homepath` | Where `games_mp.log` and `ban.txt` go. Default the home folder, else the `--game-dir`. CoD2 serves downloads from here first, then the game dir. Like `fs_game` and `fs_basepath`, set at start only, by `--set` or a config file: rcon and scripts cannot move it. |
 | `sv_allowDownload` | On by default: serve the server's non-stock paks to a client that lacks them. CoD2 serves any `.iwd` a client names under `fs_homepath` or the game dir, nothing else and nothing outside them. `sv_wwwDownload 1` with `sv_wwwBaseURL` redirects instead. |
@@ -718,7 +718,15 @@ The same goes for a file marked read-only.
 - A 1.5 install works as the client's asset source for 1.1 servers, but
   its `pak0` differs from 1.1's, so a pure 1.1 server drops it.
 - The server speaks its install's protocol only: 1.1, or 1.5 when
-  `main/pak0.pk3` is 1.5's. `--set protocol=` overrides it.
+  `main/pak0.pk3` is 1.5's. To host the other patch, point `--game-dir` at an
+  install of it.
+- `protocol` (`--set` or in a config file) changes only what the server speaks.
+  The maps, scripts and paks stay the install's, so a mismatch goes wrong:
+  - `protocol 1` on a 1.5 install does not start. 1.5's scripts call functions
+    that 1.1 does not have (`unknown (builtin) method 'allowspectateteam'`).
+  - `protocol 6` on a 1.1 install starts, but every 1.5 client is dropped as
+    unpure, because its paks are not the server's. With `sv_pure 0` they get in
+    and play by 1.1's scripts, without 1.5's killcam, game types and maps.
 - Bots, rcon and the cvars above all apply.
 
 ### United Offensive
