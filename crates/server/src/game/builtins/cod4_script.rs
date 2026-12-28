@@ -133,9 +133,9 @@ fn zero(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Int(0))
 }
 
-fn sqrt(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn sqrt(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
-        float(a.first(), "sqrt takes a number")?.sqrt(),
+        float(cx, a.first(), "sqrt takes a number")?.sqrt(),
     ))
 }
 
@@ -565,7 +565,7 @@ fn play_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if !(2..=4).contains(&a.len()) {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
-    let fx = float(a.first(), "playFx takes an effect id")? as i32;
+    let fx = float(cx, a.first(), "playFx takes an effect id")? as i32;
     let origin = vector(a.get(1), "playFx takes an origin")?;
     let forward = a
         .get(2)
@@ -592,7 +592,7 @@ fn spawn_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if !(2..=4).contains(&a.len()) {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
-    let fx = float(a.first(), "spawnFx takes an effect id")? as i32;
+    let fx = float(cx, a.first(), "spawnFx takes an effect id")? as i32;
     let origin = vector(a.get(1), "spawnFx takes an origin")?;
     let forward = a
         .get(2)
@@ -617,12 +617,12 @@ fn spawn_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
 
 /// `triggerFx(fx[, time])`: the effect starts at `time` seconds of level
 /// time (`time2`), now without one.
-fn trigger_fx(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn trigger_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let Some(&Value::Entity(id)) = a.first() else {
         return Err(ErrorKind::BadType("triggerFx takes an entity"));
     };
     let at = match a.get(1) {
-        Some(v) => (float(Some(v), "triggerFx takes a time")? * 1000.0).round() as i32,
+        Some(v) => (float(cx, Some(v), "triggerFx takes a time")? * 1000.0).round() as i32,
         None => host.level_time_ms,
     };
     match host.cod4_mut().fx.get_mut(&id) {
@@ -643,12 +643,12 @@ fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
     if !(3..=6).contains(&a.len()) {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
-    let fx = float(a.first(), "playLoopedFx takes an effect id")? as i32;
-    let period_ms = (float(a.get(1), "playLoopedFx takes a repeat")? * 1000.0).round() as i32;
+    let fx = float(cx, a.first(), "playLoopedFx takes an effect id")? as i32;
+    let period_ms = (float(cx, a.get(1), "playLoopedFx takes a repeat")? * 1000.0).round() as i32;
     let origin = vector(a.get(2), "playLoopedFx takes an origin")?;
     let cull = a
         .get(3)
-        .map(|v| float(Some(v), "playLoopedFx takes a cull distance"))
+        .map(|v| float(cx, Some(v), "playLoopedFx takes a cull distance"))
         .transpose()?;
     let forward = a
         .get(4)
@@ -868,11 +868,11 @@ fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
 /// `player setDepthOfField(nearStart, nearEnd, farStart, farEnd,
 /// nearBlur, farBlur)`: the playerstate's six `dof*` fields at the end
 /// frame.
-fn set_depth_of_field(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+fn set_depth_of_field(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let mut v = [0.0f32; 6];
     for (i, x) in v.iter_mut().enumerate() {
-        *x = float(a.get(i), "setDepthOfField takes six numbers")?;
+        *x = float(cx, a.get(i), "setDepthOfField takes six numbers")?;
     }
     host.cod4_mut().clients[slot].dof = Some(v);
     Ok(Value::Undefined)
@@ -932,7 +932,7 @@ fn begin_location_selection(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[V
     let radius = match a.get(1) {
         None => 0.15,
         Some(v) => {
-            let r = float(Some(v), "beginLocationSelection takes a radius")?;
+            let r = float(cx, Some(v), "beginLocationSelection takes a radius")?;
             if r <= 0.0 {
                 return Err(ErrorKind::Custom(
                     "Radius of location selector must be greater than zero".into(),
@@ -991,7 +991,7 @@ fn update_dm_scores(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -
 /// in `value`, the material's index in `offscreenMaterialIdx` (0 without).
 fn set_waypoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
-    let on = float(a.first(), "setWaypoint takes a boolean")? as i32;
+    let on = float(cx, a.first(), "setWaypoint takes a boolean")? as i32;
     let material = match a.get(1) {
         Some(v) => {
             let name = string(cx, Some(v), "setWaypoint takes a material")?.to_owned();

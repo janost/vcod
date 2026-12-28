@@ -7,6 +7,7 @@
 
 use crate::configstrings::{Allocators, CsRange, hint_string_alloc};
 use crate::game::builtins;
+use crate::game::builtins::args::int;
 use crate::game::builtins::set::BuiltinSet;
 use crate::game::entity::{FIRST_HUD_ELEM, ObjectTable, ThinkFn};
 use crate::game::fields::{self, FieldType, Route};
@@ -2768,11 +2769,6 @@ impl GameHost {
         } else {
             fields::hud_color_byte
         };
-        let lane = |v: Value| match v {
-            Value::Int(i) => Some(byte(i as f32)),
-            Value::Float(f) => Some(byte(f)),
-            _ => None,
-        };
         let packed = match cx.resolve_folded(field) {
             "glowcolor" | "glowalpha" if cod4 => "glowcolor",
             _ => "color",
@@ -2792,7 +2788,7 @@ impl GameHost {
                 (old & 0xff00_0000) | byte(v[0]) | (byte(v[1]) << 8) | (byte(v[2]) << 16)
             }
             n @ ("alpha" | "glowalpha") if n == "alpha" || cod4 => {
-                let Some(a) = lane(value) else {
+                let Some(a) = cx.as_float(value).map(byte) else {
                     return Some(Err(ErrorKind::BadType("alpha takes a number")));
                 };
                 let old = old_word(self);
@@ -3292,11 +3288,7 @@ impl GameHost {
             && ent.0 < FIRST_HUD_ELEM
             && cx.resolve_folded(field) == "killcamentity"
         {
-            let n = match value {
-                Value::Int(n) => n,
-                Value::Float(f) => f as i32,
-                _ => return Err(ErrorKind::BadType("killcamentity takes a number")),
-            };
+            let n = int(cx, Some(&value), "killcamentity takes a number")?;
             if !(-1..1024).contains(&n) {
                 return Err(ErrorKind::Custom(
                     "killcamentity can only be set to -1, or a valid entity number".into(),
@@ -3355,7 +3347,7 @@ impl GameHost {
             // 1.5's and UO's setter (1.5b 0x3b88e, UO 0x43b82) floors the
             // int at 0 and copies it, as a float, into the entity's `speed`.
             if max_speed {
-                let speed = as_health(value)?.max(0);
+                let speed = int(cx, Some(&value), "that field takes a number")?.max(0);
                 self.clients[slot].max_speed = speed;
                 if let Route::Engine { slot, .. } = fields::route_entity("speed") {
                     e.engine[slot] = Value::Float(speed as f32);
@@ -3372,12 +3364,12 @@ impl GameHost {
             let v = &mut self.clients[slot].vitals;
             match cx.resolve_folded(field) {
                 "health" => {
-                    v.health = as_health(value)?;
+                    v.health = int(cx, Some(&value), "that field takes a number")?;
                     return Ok(());
                 }
                 // The setter clamps the health down to the new maximum (protocol doc, "Block 1").
                 "maxhealth" => {
-                    v.max_health = as_health(value)?;
+                    v.max_health = int(cx, Some(&value), "that field takes a number")?;
                     v.health = v.health.min(v.max_health);
                     return Ok(());
                 }
@@ -3410,7 +3402,7 @@ impl GameHost {
                 Ok(())
             }
             Route::Engine { slot, ty } => {
-                let value = coerce(ty, value);
+                let value = coerce(cx, ty, value);
                 if !type_accepts(ty, value) {
                     return Err(ErrorKind::BadType("wrong type for an engine field"));
                 }
@@ -3429,7 +3421,7 @@ impl GameHost {
                     return Err(ErrorKind::BadType("that entity has no client"));
                 };
                 let ty = fields::CLIENT_FIELDS[i].ty;
-                let value = coerce(ty, value);
+                let value = coerce(cx, ty, value);
                 if !type_accepts(ty, value) {
                     return Err(ErrorKind::BadType("wrong type for a client field"));
                 }
@@ -3603,15 +3595,6 @@ fn archive_time_seconds(ms: i32) -> f32 {
     (f64::from(ms) * f64::from(0.001f32)) as f32
 }
 
-/// The integer a health field takes; retail's int setter truncates a float.
-fn as_health(value: Value) -> Result<i32, ErrorKind> {
-    match value {
-        Value::Int(i) => Ok(i),
-        Value::Float(f) => Ok(f as i32),
-        _ => Err(ErrorKind::BadType("health takes a number")),
-    }
-}
-
 /// The index a `FieldType::Enum` field stores for the string script wrote.
 /// Retail's shared setter (0x4af80) raises a script error listing the whole
 /// table when the name is not in it, and takes nothing but a string.
@@ -3627,13 +3610,15 @@ fn enum_index(cx: &Cx, names: &[&str], value: Value) -> Result<Value, ErrorKind>
     }
 }
 
-/// A float into an int-typed slot, truncated toward zero: stock `sd.gsc` writes one into the
-/// hudelem `x`. The rounding is not measured (object model doc, "HUD element fields").
-fn coerce(ty: FieldType, v: Value) -> Value {
-    match (ty, v) {
-        (FieldType::Int, Value::Float(f)) => Value::Int(f as i32),
-        _ => v,
-    }
+/// `Scr_SetGenericField`'s casts, the arguments' own: stock `sd.gsc` writes a float into the
+/// hudelem `x` (object model doc, "HUD element fields"), CoD1 takes a numeric string.
+fn coerce(cx: &Cx, ty: FieldType, v: Value) -> Value {
+    let cast = match (ty, v) {
+        (FieldType::Int, _) => cx.as_int(v).map(Value::Int),
+        (FieldType::Float, Value::String(_)) => cx.as_float(v).map(Value::Float),
+        _ => None,
+    };
+    cast.unwrap_or(v)
 }
 
 /// Which `Value` shapes each field type accepts once [`coerce`] has run. Retail converts more

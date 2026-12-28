@@ -933,15 +933,13 @@ fn hud_value(host: &GameHost, id: EntId, read: usize) -> Option<Value> {
 
 fn hud_i32(host: &GameHost, id: EntId, read: usize) -> i32 {
     hud_value(host, id, read)
-        .as_ref()
-        .and_then(crate::game::builtins::args::as_int)
+        .and_then(Value::as_i32)
         .unwrap_or(0)
 }
 
 fn hud_f32(host: &GameHost, id: EntId, read: usize) -> f32 {
     hud_value(host, id, read)
-        .as_ref()
-        .and_then(crate::game::builtins::args::as_float)
+        .and_then(Value::as_f32)
         .unwrap_or(0.0)
 }
 

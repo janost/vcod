@@ -96,37 +96,37 @@ fn get_guid(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret
     Ok(Value::String(cx.intern_exact(&guid)))
 }
 
-fn abs(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn abs(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
-        double(a.first(), "abs takes a number")?.abs() as f32
+        double(cx, a.first(), "abs takes a number")?.abs() as f32,
     ))
 }
 
-fn min(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn min(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (x, y) = (
-        double(a.first(), "min takes numbers")?,
-        double(a.get(1), "min takes numbers")?,
+        double(cx, a.first(), "min takes numbers")?,
+        double(cx, a.get(1), "min takes numbers")?,
     );
     Ok(Value::Float(x.min(y) as f32))
 }
 
-fn max(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn max(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (x, y) = (
-        double(a.first(), "max takes numbers")?,
-        double(a.get(1), "max takes numbers")?,
+        double(cx, a.first(), "max takes numbers")?,
+        double(cx, a.get(1), "max takes numbers")?,
     );
     Ok(Value::Float(x.max(y) as f32))
 }
 
-fn floor(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn floor(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
-        double(a.first(), "floor takes a number")?.floor() as f32,
+        double(cx, a.first(), "floor takes a number")?.floor() as f32,
     ))
 }
 
-fn ceil(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+fn ceil(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
-        double(a.first(), "ceil takes a number")?.ceil() as f32,
+        double(cx, a.first(), "ceil takes a number")?.ceil() as f32,
     ))
 }
 
@@ -146,8 +146,8 @@ fn random_int(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
 }
 
 /// `randomFloat(f)`: `[0, f)` off `GameHost::rng`, as `random_int`.
-fn random_float(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let f = double(a.first(), "randomFloat takes a number")?;
+fn random_float(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let f = double(cx, a.first(), "randomFloat takes a number")?;
     Ok(Value::Float(host.rand_unit() * f as f32))
 }
 
@@ -159,9 +159,9 @@ fn random_int_range(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Re
     Ok(Value::Int(*lo + (host.rand_unit() * span as f32) as i32))
 }
 
-fn random_float_range(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let lo = double(a.first(), "randomFloatRange takes numbers")?;
-    let hi = double(a.get(1), "randomFloatRange takes numbers")?;
+fn random_float_range(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let lo = double(cx, a.first(), "randomFloatRange takes numbers")?;
+    let hi = double(cx, a.get(1), "randomFloatRange takes numbers")?;
     Ok(Value::Float(
         (lo + (hi - lo) * f64::from(host.rand_unit())) as f32,
     ))
@@ -326,7 +326,7 @@ fn vision_set(
     };
     let secs = match a.get(1) {
         None => 1.0,
-        v => double(v, usage)?,
+        v => double(cx, v, usage)?,
     };
     let text = format!("\"{}\" {}", cx.resolve(name), (secs * 1000.0) as i32);
     host.configstrings.set(slot, &text);
@@ -364,7 +364,7 @@ fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     }
     let v: Vec<f32> = a
         .iter()
-        .map(|x| double(Some(x), USAGE).map(|f| f as f32))
+        .map(|x| double(cx, Some(x), USAGE).map(|f| f as f32))
         .collect::<Result<_, _>>()?;
     if v[0] < 0.0 {
         return Err(ErrorKind::BadType(
@@ -645,7 +645,11 @@ fn set_mini_map(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     .to_string();
     let mut v = [0.0f32; 4];
     for (i, x) in v.iter_mut().enumerate() {
-        *x = double(a.get(i + 1), "setMiniMap takes a material and four numbers")? as f32;
+        *x = double(
+            cx,
+            a.get(i + 1),
+            "setMiniMap takes a material and four numbers",
+        )? as f32;
     }
     host.configstrings.set(
         crate::game::cod4::CS_MINIMAP,

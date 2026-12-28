@@ -66,7 +66,25 @@ impl Value {
         }
     }
 
-    /// A number's boolean reading; `Vm::not_of` has a string's.
+    /// A number as a float; `None` for any other value. `Cx::as_float` reads an argument.
+    pub fn as_f32(self) -> Option<f32> {
+        match self {
+            Value::Int(i) => Some(i as f32),
+            Value::Float(f) => Some(f),
+            _ => None,
+        }
+    }
+
+    /// [`Self::as_f32`] as an int, a float truncated toward zero.
+    pub fn as_i32(self) -> Option<i32> {
+        match self {
+            Value::Int(i) => Some(i),
+            Value::Float(f) => Some(f as i32),
+            _ => None,
+        }
+    }
+
+    /// A number's boolean reading; `Cx::as_bool` has a string's.
     pub fn as_bool(self) -> Result<bool, ErrorKind> {
         match self {
             Value::Int(i) => Ok(i != 0),

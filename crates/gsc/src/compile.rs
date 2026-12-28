@@ -13,7 +13,7 @@ use crate::ast::{
 use crate::atom::{Atom, Interner};
 use crate::bytecode::{Function, Op};
 use crate::value::{FuncRef, Value};
-use crate::vm::{fold, to_f32};
+use crate::vm::fold;
 use crate::{Dialect, VmProfile};
 
 /// What the lexer, the parser or the compiler refuses, and where.
@@ -698,7 +698,7 @@ impl<'a> Compiler<'a> {
                 match (part(0), part(1), part(2)) {
                     (Some(a), Some(b), Some(c)) if self.dialect.cod2_family() => {
                         let number = |v: Value, e: &Expr| {
-                            to_f32(v).ok_or_else(|| CompileError {
+                            v.as_f32().ok_or_else(|| CompileError {
                                 at: e.at,
                                 msg: format!("type {} is not a float", v.type_name()),
                             })

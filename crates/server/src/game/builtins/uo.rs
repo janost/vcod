@@ -95,7 +95,7 @@ pub fn spawn_trigger_mount(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: 
             "spawnTriggerMount takes two vectors and a boolean",
         ));
     };
-    let crouch = crouch.as_bool()?;
+    let crouch = cx.as_bool(*crouch)?;
     let mins = std::array::from_fn(|i| a[i].min(b[i]));
     let maxs = std::array::from_fn(|i| a[i].max(b[i]));
     let id = host.ents.spawn(cx)?;
@@ -228,18 +228,14 @@ pub fn is_in_vehicle(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Val
 /// `self viewKick(force, origin)` (0x6db55): what a hit leaves for `P_DamageFeedback`, without the
 /// hit. The damage is `(force * maxHealth + 50) / 100`, so the end frame's `damageCount` is
 /// `force`.
-pub fn view_kick(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+pub fn view_kick(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let (Some(force), Some(Value::Vector(from))) = (args.first(), args.get(1)) else {
+    let (force, Some(Value::Vector(from))) = (args.first(), args.get(1)) else {
         return Err(ErrorKind::Custom(
             "USAGE: <player> viewkick <force 0-127> <source position>\n".into(),
         ));
     };
-    let force = match force {
-        Value::Int(i) => *i,
-        Value::Float(f) => *f as i32,
-        _ => return Err(ErrorKind::BadType("viewkick takes a force")),
-    };
+    let force = super::args::int(cx, force, "viewkick takes a force")?;
     let max_health = host.clients[slot].vitals.max_health;
     let damage = force.wrapping_mul(max_health).wrapping_add(50) / 100;
     if damage < 0 {
@@ -257,15 +253,15 @@ pub fn view_kick(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) 
 
 /// `setTakeDamage(bool)` (0x691d2): `ent->takedamage` (+0x17d). A vehicle's is on its record, a
 /// client's on the sim and not moved here.
-pub fn set_take_damage(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+pub fn set_take_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let [v] = args else {
         return Err(ErrorKind::Custom("SetTakeDamage true/false\n".into()));
     };
     if let Some(veh) = host.vehicles.live.get_mut(&id) {
-        veh.takedamage = v.as_bool()?;
+        veh.takedamage = cx.as_bool(*v)?;
     } else if host.ents.get(id).is_some_and(|e| e.client.is_none()) {
-        if v.as_bool()? {
+        if cx.as_bool(*v)? {
             host.script_takedamage.insert(id);
         } else {
             host.script_takedamage.remove(&id);
@@ -321,11 +317,7 @@ fn entity_damage(
     mod_: Option<String>,
 ) -> Ret {
     let id = entity_receiver(recv)?;
-    let damage = match args[0] {
-        Value::Int(i) => i,
-        Value::Float(f) => f as i32,
-        _ => return Err(ErrorKind::BadType("doDamage takes a damage")),
-    };
+    let damage = super::args::int(cx, args.first(), "doDamage takes a damage")?;
     let Value::Vector(source) = args[1] else {
         return Err(ErrorKind::BadType("doDamage takes a source vector"));
     };
@@ -380,15 +372,13 @@ pub fn set_bounds(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
 /// entity with no link shape, a model never linked, the new ones stay unread and the old read 0.
 pub fn set_contents(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
-    let Some(Value::Int(contents)) = args.first() else {
-        return Err(ErrorKind::BadType("setContents takes an int"));
-    };
+    let contents = super::args::int(cx, args.first(), "setContents takes an int")?;
     let old = host
         .ents
         .get(id)
         .and_then(|e| e.link.as_ref())
         .map_or(0, |l| l.contents);
-    host.set_link_contents(id, *contents);
+    host.set_link_contents(id, contents);
     host.link_entity(cx, id);
     Ok(Value::Int(old))
 }
@@ -411,15 +401,11 @@ pub fn play_local_announcer_sound(
 /// `rewindFx(ent, seconds)` (0x6c620): `F <ms>` to the entity's client, the
 /// time an int times 1000; `_killcam_gmi` rewinds the viewer's effects by
 /// its `archiveTime`.
-pub fn rewind_fx(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+pub fn rewind_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let [Value::Entity(id), t] = args else {
         return Err(ErrorKind::Custom("USAGE: rewindfx <entity> <time>".into()));
     };
-    let secs = match t {
-        Value::Int(i) => *i,
-        Value::Float(f) => *f as i32,
-        _ => return Err(ErrorKind::BadType("rewindfx takes a time")),
-    };
+    let secs = super::args::int(cx, Some(t), "rewindfx takes a time")?;
     let slot = client_receiver(host, Some(Target::Entity(*id)))?;
     host.client_commands
         .push(slot, format!("F {}", secs.wrapping_mul(1000)));

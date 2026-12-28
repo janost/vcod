@@ -136,11 +136,11 @@ pub fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Val
         None => Vec3::ZERO,
     };
     let cull = match args.get(3) {
-        Some(v) => float(Some(v), USAGE)?,
+        Some(v) => float(cx, Some(v), USAGE)?,
         None => 0.0,
     };
     let origin = vector(args.get(2), USAGE)?;
-    let period_ms = (float(args.get(1), USAGE)? * 1000.0 + 0.5).floor() as i32;
+    let period_ms = (float(cx, args.get(1), USAGE)? * 1000.0 + 0.5).floor() as i32;
     if period_ms < 1 {
         return Err(ErrorKind::BadType(
             "playLoopedFx called with a repeat under 0.0005s",

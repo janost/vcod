@@ -149,7 +149,7 @@ impl Hit {
             attacker,
             attacker_slot,
             damage,
-            dflags: int(args.get(3), "expected a number")?,
+            dflags: int(cx, args.get(3), "expected a number")?,
             means: args[4],
             means_name: string(cx, &args[4]).unwrap_or_default(),
             weapon: args[5],
@@ -160,7 +160,7 @@ impl Hit {
             head: string(cx, &args[8]).as_deref() == Some(HITLOC_NAMES[2]),
             time_offset: args
                 .get(9)
-                .map(|v| int(Some(v), "expected a number"))
+                .map(|v| int(cx, Some(v), "expected a number"))
                 .transpose()?
                 .unwrap_or(0),
         })
@@ -221,7 +221,7 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
     let now = host.level_time_ms;
     let client = &host.cod4().clients[slot];
     let shielded = client.last_stand && client.last_stand_time > now;
-    let damage = int(args.get(2), "expected a number")?;
+    let damage = int(cx, args.get(2), "expected a number")?;
     if shielded || damage <= 0 {
         return Ok(Value::Undefined);
     }
@@ -855,20 +855,20 @@ fn hold_dropped(host: &mut GameHost, cx: &mut Cx, id: EntId, taking: Option<EntI
 
 /// `item itemWeaponSetAmmo(clip, stock [, alt])` (0x80c4c96): the counts ammo slot `alt` hands its
 /// taker, the clip capped at `clipSize`.
-fn item_weapon_set_ammo(host: &mut GameHost, _: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+fn item_weapon_set_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let Some(Target::Entity(id)) = recv else {
         return Ok(Value::Undefined);
     };
     let (clip, stock) = (
-        int(args.first(), "expected a number")?,
-        int(args.get(1), "expected a number")?,
+        int(cx, args.first(), "expected a number")?,
+        int(cx, args.get(1), "expected a number")?,
     );
     if clip < 0 || stock < 0 {
         return Err(ErrorKind::Custom("Ammo count must not be negative".into()));
     }
     let alt = match args.get(2) {
         None => 0,
-        Some(v) => int(Some(v), "expected a number")?,
+        Some(v) => int(cx, Some(v), "expected a number")?,
     };
     if !(0..=1).contains(&alt) {
         // The bound tested is 1; the line names the slot count (0x80c4da1).

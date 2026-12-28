@@ -77,8 +77,8 @@ fn open_file(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 }
 
 /// `closeFile(file)` (0x81173b4): 1, or -1 when it is not open.
-fn close_file(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let n = int(args.first(), "closeFile takes a file number")?;
+fn close_file(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let n = int(cx, args.first(), "closeFile takes a file number")?;
     if n != 0 || host.script_file.is_none() {
         log::info!("CloseFile failed, file number {n} was not open");
         return Ok(FAILED);
@@ -90,7 +90,7 @@ fn close_file(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 /// `fPrintLn(file, text, ...)` (0x811749c): each text and a `,`, no line end. The count of texts
 /// written, or -1.
 fn fprintln(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let n = int(args.first(), "fPrintLn takes a file number")?;
+    let n = int(cx, args.first(), "fPrintLn takes a file number")?;
     let texts = args[1..]
         .iter()
         .map(|a| string(cx, Some(a), "fPrintLn takes strings").map(latin1_bytes))
@@ -110,8 +110,8 @@ fn fprintln(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 }
 
 /// `fReadLn(file)` (0x81175c0): goes to the next line. How many fields it has, or -1 past the last.
-fn freadln(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let n = int(args.first(), "fReadLn takes a file number")?;
+fn freadln(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let n = int(cx, args.first(), "fReadLn takes a file number")?;
     let (0, Some(ScriptFile::Read { lines, at })) = (n, &mut host.script_file) else {
         log::info!("freadln failed, file number {n} was not open for reading");
         return Ok(FAILED);
@@ -131,8 +131,8 @@ fn freadln(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 
 /// `fGetArg(file, n)` (0x8117778): field `n` of the line `fReadLn` read, or "".
 fn fgetarg(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let n = int(args.first(), "fGetArg takes a file number")?;
-    let i = int(args.get(1), "fGetArg takes a field number")?;
+    let n = int(cx, args.first(), "fGetArg takes a file number")?;
+    let i = int(cx, args.get(1), "fGetArg takes a field number")?;
     let field = match &host.script_file {
         Some(ScriptFile::Read {
             lines,

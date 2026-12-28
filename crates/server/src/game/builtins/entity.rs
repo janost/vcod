@@ -77,16 +77,16 @@ pub(crate) fn entity_receiver(recv: Recv) -> Result<EntId, ErrorKind> {
 }
 
 /// `getEntByNum(n)` (0x5d0a0): undefined past 1023 and for a free slot.
-fn get_ent_by_num(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let n = super::args::int(args.first(), "getEntByNum takes a number")?;
+fn get_ent_by_num(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let n = super::args::int(cx, args.first(), "getEntByNum takes a number")?;
     let id = u32::try_from(n).ok().and_then(|n| host.ents.handle(n));
     let id = id.filter(|id| id.0 < FIRST_HUD_ELEM);
     Ok(id.map_or(Value::Undefined, Value::Entity))
 }
 
 /// `isPlayerNumber(n)` (0x5f030): whether `n` is one of the 64 client numbers, taken or not.
-fn is_player_number(_: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let n = super::args::int(args.first(), "isPlayerNumber takes a number")?;
+fn is_player_number(_: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let n = super::args::int(cx, args.first(), "isPlayerNumber takes a number")?;
     Ok(Value::Int((0..MAX_CLIENTS as i32).contains(&n).into()))
 }
 
@@ -499,13 +499,16 @@ fn spawn_think(
 /// the fields set, numbered after everything already in the table. An item
 /// classname makes an item (`dm.gsc`'s `dropHealth` spawns `item_health`).
 fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
-    let num = super::args::as_float;
+    const USAGE: &str = "spawn takes a classname, an origin and optional spawnflags";
+    let num = |v: &Value| cx.as_float(*v);
     // CoD4's `spawn("trigger_radius", origin, flags, radius, height)`, the claymore and C4
     // detection triggers (cod4-hud.md 16.2).
     let mut round = None;
     let (cls, at, flags) = match args {
         [Value::String(cls), Value::Vector(at)] => (*cls, *at, 0),
-        [Value::String(cls), Value::Vector(at), Value::Int(flags)] => (*cls, *at, *flags),
+        [Value::String(cls), Value::Vector(at), flags] => {
+            (*cls, *at, super::args::int(cx, Some(flags), USAGE)?)
+        }
         [
             Value::String(cls),
             Value::Vector(at),
@@ -520,9 +523,7 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
             (*cls, *at, *flags)
         }
         _ => {
-            return Err(ErrorKind::BadType(
-                "spawn takes a classname, an origin and optional spawnflags",
-            ));
+            return Err(ErrorKind::BadType(USAGE));
         }
     };
     let id = host.ents.spawn(cx)?;

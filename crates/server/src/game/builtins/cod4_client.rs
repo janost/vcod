@@ -85,7 +85,7 @@ fn enable_weapons(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> R
 /// `<hudelem> setPulseFX(letterTime, decayStart, decayDuration)` (`HECmd_SetPulseFX`): the owner's
 /// next `soundID`, 1..31 round. An element no client owns takes 0, vcod's choice: 1.7's is not
 /// measured.
-fn set_pulse_fx(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+fn set_pulse_fx(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let [l, s, d] = a else {
         return Err(ErrorKind::BadType(
@@ -94,7 +94,7 @@ fn set_pulse_fx(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret
     };
     let mut t = [0; 3];
     for (o, v) in t.iter_mut().zip([l, s, d]) {
-        *o = int(Some(v), "setPulseFX takes times")?;
+        *o = int(cx, Some(v), "setPulseFX takes times")?;
         if *o < 0 {
             return Err(ErrorKind::BadType("setPulseFX takes times of 0 or more"));
         }
@@ -340,7 +340,7 @@ fn get_weapons_list(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -
 
 fn set_weapon_ammo_clip(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let n = int(a.get(1), "setWeaponAmmoClip takes a count")?;
+    let n = int(cx, a.get(1), "setWeaponAmmoClip takes a count")?;
     if let Some(w) = weapon_arg(host, cx, a.first())? {
         with_loadout(host, slot, |l, t| {
             let d = &t.defs[w];
@@ -354,7 +354,7 @@ fn set_weapon_ammo_clip(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value
 /// weapon's clip), clamped to 0 and the player's max.
 fn set_weapon_ammo_stock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let n = int(a.get(1), "setWeaponAmmoStock takes a count")?;
+    let n = int(cx, a.get(1), "setWeaponAmmoStock takes a count")?;
     if let Some(w) = weapon_arg(host, cx, a.first())? {
         with_loadout(host, slot, |l, t| {
             let d = &t.defs[w];
@@ -426,7 +426,7 @@ fn give_start_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) ->
 /// `altMode`) and a weapon's number in its param.
 fn set_action_slot(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let n = int(a.first(), "setActionSlot takes a slot")?;
+    let n = int(cx, a.first(), "setActionSlot takes a slot")?;
     if !(1..=4).contains(&n) {
         return Err(ErrorKind::Custom(format!(
             "Invalid slot ({n}) given, expecting 1 - 4\n"

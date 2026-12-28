@@ -17,7 +17,7 @@ fn set_cull_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
     if args.len() != 6 {
         return Err(ErrorKind::BadType("setCullFog takes six arguments"));
     }
-    let a = floats(args, "setCullFog needs numbers")?;
+    let a = floats(cx, args, "setCullFog needs numbers")?;
     write_fog(host, cx, [a[0], a[1], 1.0, a[2], a[3], a[4]], a[5])
 }
 
@@ -27,7 +27,7 @@ fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret
     if args.len() != 5 {
         return Err(ErrorKind::BadType("setExpFog takes five arguments"));
     }
-    let a = floats(args, "setExpFog needs numbers")?;
+    let a = floats(cx, args, "setExpFog needs numbers")?;
     if !(a[0] > 0.0 && a[0] < 1.0) {
         return Err(ErrorKind::BadType(
             "setExpFog: distance must be greater than 0 and less than 1",
@@ -36,9 +36,9 @@ fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret
     write_fog(host, cx, [0.0, 1.0, a[0], a[1], a[2], a[3]], a[4])
 }
 
-fn floats(args: &[Value], err: &'static str) -> Result<Vec<f32>, ErrorKind> {
+fn floats(cx: &Cx, args: &[Value], err: &'static str) -> Result<Vec<f32>, ErrorKind> {
     args.iter()
-        .map(|a| super::args::float(Some(a), err))
+        .map(|a| super::args::float(cx, Some(a), err))
         .collect()
 }
 
@@ -74,6 +74,7 @@ fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
         [_] => 0,
         [_, f] => {
             let f = floats(
+                cx,
                 std::slice::from_ref(f),
                 "ambientPlay: fade time is a number",
             )?[0];

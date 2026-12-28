@@ -254,6 +254,7 @@ const RUN_IN_SERVER_CRATE: &[(&str, &[&str])] = &[
             "probe_stale_hud_write",
             "probe_stale_self",
             "probe_stale_self_hud",
+            "probe_string_args",
             "probe_vectordot",
         ],
     ),
