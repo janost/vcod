@@ -68,7 +68,6 @@ const F_AF_GE128: u32 = 48u;
 const F_BUNDLE0_VECTOR: u32 = 64u;
 const F_BUNDLE1_VECTOR: u32 = 128u;
 const F_EYE_OFFSET: u32 = 256u;
-const F_SKY: u32 = 512u;
 // rgbGen vertex: vertex rgb scaled by identityLight
 const F_VERTEX_HALF: u32 = 1024u;
 // blended onto GL_ONE: fog towards black (0x4d2ad0)
@@ -500,13 +499,11 @@ fn stage_shade(in: VsOut) -> vec4<f32> {
     if (!alphafunc_pass(col.a)) {
         discard;
     }
-    // Linear fog leaves the sky alone (RTCW drawsky=false); exp fogs it.
-    let sky_unfogged = (stage.flags & F_SKY) != 0u && camera.eye_fog_mode.w != 1.0;
     var rgb = col.rgb;
     if ((stage.flags & F_SUN_SHADOW) != 0u) {
         rgb *= sun_shadow(in.world_pos, face_n, camera.eye_fog_mode.xyz);
     }
-    if (!sky_unfogged && (stage.flags & F_NOFOG) == 0u) {
+    if ((stage.flags & F_NOFOG) == 0u) {
         if ((stage.flags & F_FOG_BLACK) != 0u) {
             rgb *= 1.0 - pixel_fog(in);
         } else {

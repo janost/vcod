@@ -1553,10 +1553,10 @@ impl Renderer {
                 }
             }
             // Dome stages always carry the view origin, animated or not, and
-            // the sky flag so linear fog skips them.
+            // no fog (0x4e859d draws the sky with GL_FOG off).
             for (sh, si, slot) in &world.sky_stages {
                 if let Some(mut p) = stage_params(sh, *si, frame.time) {
-                    p.flags |= STAGE_FLAG_EYE_OFFSET | STAGE_FLAG_SKY;
+                    p.flags |= STAGE_FLAG_EYE_OFFSET | STAGE_FLAG_NOFOG;
                     p.eye_off = [frame.eye.x, frame.eye.y, frame.eye.z, 0.0];
                     self.queue.write_buffer(
                         &world.stage_params_buf,

@@ -1859,9 +1859,9 @@ All CoDMP.exe 1.1.
   unread.
 - VERIFIED (the instructions), 0x4e852f..0x4e8545: the sky stage iterator
   returns without drawing while 0x1407300 is above 0 and the record's
-  `+0x34` word is 0. INFERRED: RTCW's `drawsky`; stock linear fogs keep
-  the sky (docs/protocol-1.1.md, configstring 12, VERIFIED live), so it is
-  set for them. Where it is written is unread.
+  `+0x34` word is 0. INFERRED: RTCW's `drawsky`; the fog setter 0x4d2b50
+  writes 1 there for either kind (8.4.2), so every stock fog keeps the
+  sky.
 - VERIFIED (the instructions), 0x4e67e0, the iterator's first call: after
   0x4e67a0 it walks the batch's indices three at a time
   (0x4e6800..0x4e68d1), subtracts the view origin (0x16d8b48..0x16d8b50)
@@ -1933,6 +1933,10 @@ All CoDMP.exe 1.1. The sky stage iterator is 0x4e84d0 (8.4.1).
   their `GetProcAddress` strings: `glDepthRange` 0x16c46bc
   (0x4c9065..0x4c907e), `glClear` 0x16c46a4 (0x4c8b8d..0x4c8ba4),
   `glClearColor` 0x16c4838 (0x4c8bbc..0x4c8bdf).
+- So neither fog kind reaches the sky, its clouds or the sun. VERIFIED:
+  retail's shots under `setExpFog` (1.5's mp_neuville and mp_bocage, UO's
+  mp_kursk and mp_rhinevalley) hold the sky images' own colours, and
+  vcod's match them to a step.
 - INFERRED from those: per side, the box and the clouds cover the grid
   cells under the bounding rectangle of the frame's sky triangles, a
   cell touched at all drawn whole. A region outside every such cell is

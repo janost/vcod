@@ -449,6 +449,18 @@ mod tests {
         i32::from(seen[0])
     }
 
+    /// Half of the way to black at the tests' triangle; density 1 is linear.
+    fn black_fog(density: f32) -> vcod_common::net::protocol::FogParams {
+        vcod_common::net::protocol::FogParams {
+            density,
+            near: 0.0,
+            far: 100.0,
+            start: 0.0,
+            color: [0.0; 3],
+            fade_ms: 0,
+        }
+    }
+
     /// One lightmapped wall under a script or a pak4 `.stype`, at the default single sample.
     #[test]
     fn a_world_surface_draws_its_stages_blends() {
@@ -462,6 +474,11 @@ mod tests {
         let base = "{\nmap wall.tga\nrgbGen exactVertex\n}\n";
         let scripts = [
             ("pair", format!("{base}{lit}")),
+            (
+                "sky",
+                "surfaceparm sky\nskyparms env/t 512 -\n{\nmap glow.tga\nblendFunc add\nrgbGen identity\n}\n"
+                    .to_string(),
+            ),
             (
                 "window",
                 format!("{base}{lit}{{\nmap glow.tga\nblendFunc add\nrgbGen identity\n}}\n"),
@@ -495,6 +512,9 @@ mod tests {
         ] {
             fs.overlay(path, image);
         }
+        for side in crate::sky::AXIS_SUFFIX {
+            fs.overlay(&format!("env/t_{side}.tga"), rgba_tga(200, 255));
+        }
         fs.overlay(
             "shadertypes/world/metal_masked.stype",
             stype("alphaFunc GE128\ndepthWrite").into_bytes(),
@@ -511,6 +531,9 @@ mod tests {
         // windowed, the load doubles it to half of white
         world.lightmaps = vec![vec![64; 3 * bsp::LIGHTMAP_SIZE * bsp::LIGHTMAP_SIZE]];
         world.soups[2].lightmap = 0;
+        // a map of sky alone does not load
+        world.materials.push(world.materials[0].clone());
+        world.soups[0].material = 1;
         world.models = vec![bsp::Model {
             mins: [-100.0; 3],
             maxs: [100.0; 3],
@@ -542,24 +565,19 @@ mod tests {
             let got = flat_middle(&mut r, name);
             assert!((got - want).abs() <= 2, "{name}: {got}, not {want}");
         }
-        for (name, want) in [("pair", 50), ("flag", 25)] {
+        for (name, density, want) in [
+            ("pair", 1.0, 50),
+            ("flag", 1.0, 25),
+            ("sky", 1.0, 240),
+            ("sky", 0.5, 240),
+        ] {
             world.materials[0].name = name.into();
             r.load_world(&world, &fs).unwrap();
-            r.set_fog(
-                Some(vcod_common::net::protocol::FogParams {
-                    density: 1.0,
-                    near: 0.0,
-                    far: 100.0,
-                    start: 0.0,
-                    color: [0.0; 3],
-                    fade_ms: 0,
-                }),
-                0.0,
-            );
+            r.set_fog(Some(black_fog(density)), 0.0);
             let got = flat_middle(&mut r, name);
             assert!(
                 (got - want).abs() <= 2,
-                "{name} fogs once: {got}, not {want}"
+                "{name} in fog {density}: {got}, not {want}"
             );
         }
         assert!(errors.lock().unwrap().is_empty());
