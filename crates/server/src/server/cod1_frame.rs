@@ -902,6 +902,10 @@ impl Cod1Module {
                 }
             }
             rt.drop_turret_releases();
+            crate::tick_trace::step!("CheckTeamStatus");
+            _p = crate::tick_profile::phase("frame/identify");
+            let collision = world.as_ref().map(|w| &w.collision);
+            crate::game::identify::identify_clients(clients, rt, collision, &sessions, &teams);
             // `CheckMatchTimeout`, past `CheckTeamStatus` and `CheckVote` at
             // the end of 1.5's `G_RunFrame`, on `trap_Milliseconds`.
             mirror_roster(clients, rt);

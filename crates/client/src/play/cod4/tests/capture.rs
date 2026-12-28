@@ -303,8 +303,8 @@ fn held_bodies_pose_their_tags_as_drawn_ones_do() {
         let at = (scene.render_time, scene.server_time);
         drawn.posed(&src, &models, &views, &[], at.0, at.1);
         let out = held.posed_where(&src, &models, &views, &[], at, &|_| false);
-        assert!(out.iter().all(|(i, _, _)| views[*i].1.corpse));
-        let live = views.iter().filter(|(_, v)| !v.corpse);
+        assert!(out.iter().all(|(i, _, _)| views[*i].1.frame.corpse));
+        let live = views.iter().filter(|(_, v)| !v.frame.corpse);
         let mut numbers: Vec<u32> = live.map(|(n, _)| *n).collect();
         numbers.sort_unstable();
         let mut kept: Vec<u32> = held.held().collect();

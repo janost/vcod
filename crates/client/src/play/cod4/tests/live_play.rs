@@ -323,7 +323,7 @@ fn cod4_live_a_gunner_holds_no_weapon_of_his_own() {
             let snap = s.client().snapshots.last().cloned();
             if let (Some(scene), Some(snap)) = (s.scene(), snap) {
                 for d in &scene.entities {
-                    let Some(b) = d.body.as_ref().filter(|b| !b.corpse) else {
+                    let Some(b) = d.body.as_ref().filter(|b| !b.frame.corpse) else {
                         continue;
                     };
                     let Some(e) = snap.entities.iter().find(|e| e.number() == d.number) else {

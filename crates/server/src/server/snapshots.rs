@@ -346,9 +346,13 @@ impl Server {
                         let mut ps = wires[t].clone().unwrap_or_else(|| {
                             ts.to_wire(self.game.proto, t as i32, tc.last_processed_st)
                         });
-                        // The end-frame loop runs in slot order.
-                        if let (true, Some(last)) = (slot < t, ts.end_frame_wire.as_ref()) {
-                            follow::before_end_frame(&mut ps, last, self.game.proto);
+                        if let Some(last) = ts.end_frame_wire.as_ref() {
+                            // `CheckTeamStatus` runs after every end frame, the follower's copy too.
+                            ps.arrays.stats[3..=4].copy_from_slice(&last.arrays.stats[3..=4]);
+                            // The end-frame loop runs in slot order.
+                            if slot < t {
+                                follow::before_end_frame(&mut ps, last, self.game.proto);
+                            }
                         }
                         // `P_DamageFeedback`'s `EV_PAIN` is that end frame's too.
                         if let (true, Some(ring)) = (slot < t, ts.ring_before_pain) {

@@ -2767,8 +2767,8 @@ spectator's green `allies` sits in the same box in both shots.
 
 CoD2's (cod2-hud.md 19.6) is the same but for its scan and place, so both draw
 through `hud::crosshair_names`. `I_CleanStr` also drops every byte above 0x7f,
-which vcod keeps. vcod's CoD1 server sends `stats[3]` 63, nobody, so on it every
-name is white.
+which vcod keeps. The server's half is docs/protocol-1.1.md, "Whom `stats[3]`
+names".
 
 ---
 

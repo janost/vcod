@@ -671,6 +671,7 @@ impl Cod2Level {
             torso_pitch: pitches[1],
             waist_pitch: pitches[2],
             client_num: slot as i32,
+            corpse: false,
         })
     }
 

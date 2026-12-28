@@ -99,9 +99,6 @@ pub struct BodyView {
     /// Its `weaponModel`, the camo: the `worldModel[]` slot the held gun
     /// draws (`iw3mp.exe` 0x407401..0x40746a, cod4-client-view.md 4.7).
     pub weapon_model: usize,
-    /// An `ET_PLAYER_CORPSE`: its models are the ones copied when it arrived, not its client's live
-    /// ones.
-    pub corpse: bool,
     /// `pos.trType` is one of `startRagdoll`'s (9 to 11): the client simulates its bones
     /// (cod4-combat.md 5.1).
     pub ragdoll: bool,
@@ -1028,6 +1025,7 @@ fn body_view(
         torso_pitch: ent_f32(e, "fTorsoPitch"),
         waist_pitch: ent_f32(e, "fWaistPitch"),
         client_num: client as i32,
+        corpse: e.etype() == ET_PLAYER_CORPSE,
     };
     Some(BodyView {
         frame,
@@ -1042,7 +1040,6 @@ fn body_view(
             .filter(|_| ent_u32(e, "lerp.eFlags") & 0x300 == 0)
             .map(str::to_string),
         weapon_model: ent_u32(e, "weaponModel") as usize,
-        corpse: e.etype() == ET_PLAYER_CORPSE,
         ragdoll: (9..=11).contains(&ent_u32(e, "lerp.pos.trType")),
         gun: Some(ent_u32(e, "otherEntityNum"))
             .filter(|&g| ent_u32(e, "lerp.eFlags") & 0x300 != 0 && (64..1023).contains(&g))

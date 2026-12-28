@@ -55,7 +55,7 @@ pub struct Cod2ClientState {
     /// or end frame left it (`radiusDamage`, `game::cod2_blast`).
     pub body: Option<crate::game::cod2_blast::BlastBody>,
     /// `ps.stats[3]` and `stats[4]`: the client under the crosshair the
-    /// last frame's scan found and his health (`game::cod2_identify`).
+    /// last frame's scan found and his health (`game::identify`).
     pub identify: Option<(u8, i32)>,
     /// `gclient+0x2808`, `lastVoiceTime`: the level time `G_BroadcastVoice`
     /// last relayed a frame of the client's (cod2-voice.md 3).
