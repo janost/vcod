@@ -107,12 +107,12 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     let mut hold: [common::ProbeHold; 2] = std::array::from_fn(|k| common::ProbeHold {
         aim: true,
         framed: true,
-        times: common::cmds_times(c.fixture, WHO[k]),
-        ran: common::cmds_ran(c.fixture, WHO[k]),
+        times: common::Cmds::parse(c.fixture, WHO[k]).times(),
+        ran: common::Cmds::parse(c.fixture, WHO[k]).ran(),
         ..Default::default()
     });
     let pressed: [Vec<(i32, common::CmdInput)>; 2] =
-        std::array::from_fn(|k| common::cmds_inputs(c.fixture, WHO[k]));
+        std::array::from_fn(|k| common::Cmds::parse(c.fixture, WHO[k]).inputs());
     let mut input = [(0u8, 0u8, 0i8); 2];
     let mut selected: [Option<u8>; 2] = [None; 2];
     let frame = Duration::from_millis(common::FRAME_MS as u64);

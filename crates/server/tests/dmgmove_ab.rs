@@ -74,11 +74,11 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, fixture: &str) -> Vec<String> {
     let mut holds = who.map(|w| common::ProbeHold {
         aim: true,
         framed: true,
-        times: common::cmds_times(fixture, w),
-        ran: common::cmds_ran(fixture, w),
+        times: common::Cmds::parse(fixture, w).times(),
+        ran: common::Cmds::parse(fixture, w).ran(),
         ..Default::default()
     });
-    let pressed = who.map(|w| common::cmds_inputs(fixture, w));
+    let pressed = who.map(|w| common::Cmds::parse(fixture, w).inputs());
     // Each cmd's place in retail's read order, keyed (slot, serverTime).
     let read: std::collections::HashMap<(usize, i32), usize> = common::cmds_read(fixture, &who)
         .into_iter()

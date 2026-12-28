@@ -38,8 +38,8 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, capture: &str, cvars: &[(&str, &str)]) -> V
     lobby.peers[0].hold = common::ProbeHold {
         aim: true,
         framed: true,
-        times: common::cmds_times(capture, "gunner"),
-        ran: common::cmds_ran(capture, "gunner"),
+        times: common::Cmds::parse(capture, "gunner").times(),
+        ran: common::Cmds::parse(capture, "gunner").ran(),
         ..Default::default()
     };
     // The placement shares his spawn's frame, and the cmds run at the spawn

@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 /// A snapshot's time, view and `delta_angles`, as [`ProbeHold::seen`] keeps it.
 pub type SeenSnap = (i32, [f32; 3], [i32; 3]);
 
@@ -9,232 +7,211 @@ pub type CmdInput = (u8, u8, i8);
 /// A cmd's forward and right move.
 pub type CmdMove = (i8, i8);
 
-/// A cmd of [`cmds_sent`]: its `serverTime`, the input an
-/// `in=<k>:<buttons>:<wbuttons>:<up>` set on it and the move a
-/// `mv=<k>:<forward>:<right>` set on it, each carried by the cmds after it.
-type Sent = (i32, Option<CmdInput>, Option<CmdMove>);
+/// A sent cmd: its `serverTime` and what its `CMDS` line says of it.
+struct Sent {
+    st: i32,
+    /// An `in=<k>:<buttons>:<wbuttons>:<up>`, carried by the cmds after it.
+    input: Option<CmdInput>,
+    /// A `mv=<k>:<forward>:<right>`, carried by the cmds after it.
+    mv: Option<CmdMove>,
+    /// The probe's wall clock at the send in microseconds (`w=`, the first
+    /// absolute and the steps after it).
+    wall_us: Option<u64>,
+    /// Its message's netchan sequence (`q=`, as `w=`).
+    seq: Option<u32>,
+    /// The time of the snapshot it was the first cmd sent on (`snap=<k>:<t>`).
+    snap: Option<i32>,
+}
 
-/// Each cmd of a client's `CMDS` lines, those prefixed `who` only, in the
-/// order it went out.
-fn cmds_sent(text: &str, who: &str) -> Vec<Sent> {
-    let mut out = Vec::new();
-    for l in text.lines() {
-        let Some(rest) = l
-            .strip_prefix(who)
-            .and_then(|r| r.trim_start().strip_prefix("CMDS st="))
-        else {
-            continue;
+/// One client's `CMDS` lines (the net probe's `--probe-fall` and `--probe-uo-weapon` stdout).
+pub struct Cmds {
+    /// In the order they went out.
+    sent: Vec<Sent>,
+    ran: Vec<(i32, i32)>,
+    /// The `serverTime` of its `SPAWNED` line.
+    spawned: Option<i32>,
+}
+
+impl Cmds {
+    /// The lines prefixed `who` only.
+    pub fn parse(text: &str, who: &str) -> Cmds {
+        let mut out = Cmds {
+            sent: Vec::new(),
+            ran: Vec::new(),
+            spawned: None,
         };
+        for l in text.lines() {
+            let Some(l) = l.strip_prefix(who).map(str::trim_start) else {
+                continue;
+            };
+            if let Some(r) = l.strip_prefix("SPAWNED t=") {
+                let t = r.split_whitespace().next().and_then(|t| t.parse().ok());
+                out.spawned = out.spawned.or(t);
+            }
+            let Some(rest) = l.strip_prefix("CMDS st=") else {
+                continue;
+            };
+            out.line(rest);
+        }
+        out.ran.sort_unstable();
+        out
+    }
+
+    fn line(&mut self, rest: &str) {
         let mut f = rest.split_whitespace();
-        let mut times = vec![
-            f.next()
-                .and_then(|t| t.parse::<i32>().ok())
-                .expect("a CMDS start"),
-        ];
-        let mut ins = BTreeMap::new();
-        let mut mvs = BTreeMap::new();
+        let start = f.next().and_then(|t| t.parse::<i32>().ok());
+        let base = self.sent.len();
+        let cmd = |st| Sent {
+            st,
+            input: None,
+            mv: None,
+            wall_us: None,
+            seq: None,
+            snap: None,
+        };
+        self.sent.push(cmd(start.expect("a CMDS start")));
+        let (mut ins, mut mvs, mut walls, mut seqs, mut snaps) = (None, None, None, None, None);
         for tok in f {
-            if let Some(d) = tok.strip_prefix("d=") {
-                for d in d.split(',').filter(|d| !d.is_empty()) {
-                    times.push(times.last().unwrap() + d.parse::<i32>().expect("a CMDS step"));
+            match tok.split_once('=') {
+                Some(("d", v)) => {
+                    for d in v.split(',').filter(|d| !d.is_empty()) {
+                        let st = self.sent.last().unwrap().st;
+                        self.sent
+                            .push(cmd(st + d.parse::<i32>().expect("a CMDS step")));
+                    }
                 }
-            } else if let Some(i) = tok.strip_prefix("in=") {
-                for e in i.split(',') {
-                    let v: Vec<i32> = e.split(':').map(|x| x.parse().expect("an input")).collect();
-                    ins.insert(v[0] as usize, (v[1] as u8, v[2] as u8, v[3] as i8));
-                }
-            } else if let Some(m) = tok.strip_prefix("mv=") {
-                for e in m.split(',') {
-                    let v: Vec<i32> = e.split(':').map(|x| x.parse().expect("a move")).collect();
-                    mvs.insert(v[0] as usize, (v[1] as i8, v[2] as i8));
-                }
+                Some(("in", v)) => ins = Some(v),
+                Some(("mv", v)) => mvs = Some(v),
+                Some(("w", v)) => walls = Some(v),
+                Some(("q", v)) => seqs = Some(v),
+                Some(("snap", v)) => snaps = Some(v),
+                Some(("ct", v)) => self.ran.extend(v.split(',').map(|e| {
+                    let (t, ct) = e.split_once(':').expect("a ct= pair");
+                    (
+                        t.parse().expect("a snapshot time"),
+                        ct.parse().expect("a commandTime"),
+                    )
+                })),
+                _ => {}
             }
         }
-        out.extend(
-            times
-                .iter()
-                .enumerate()
-                .map(|(k, &t)| (t, ins.get(&k).copied(), mvs.get(&k).copied())),
-        );
-    }
-    out
-}
-
-/// The cmds of [`cmds_sent`] the server runs: one no newer than one sent before
-/// it is skipped (`SV_UserMove`), and the net probe does send those.
-fn cmds_run(text: &str, who: &str) -> Vec<(i32, CmdInput)> {
-    let (mut out, mut input, mut newest) = (Vec::new(), (0, 0, 0), i32::MIN);
-    for (t, set, _) in cmds_sent(text, who) {
-        input = set.unwrap_or(input);
-        if t > newest {
-            newest = t;
-            out.push((t, input));
-        }
-    }
-    out
-}
-
-/// The input changes of a client's `CMDS` lines, keyed by the `serverTime`
-/// of the first cmd the server runs with each ([`cmds_run`]).
-pub fn cmds_inputs(text: &str, who: &str) -> Vec<(i32, CmdInput)> {
-    let mut out = Vec::new();
-    let mut last = None;
-    let changed = cmds_sent(text, who).iter().any(|c| c.1.is_some());
-    for (t, input) in cmds_run(text, who) {
-        if changed && last != Some(input) {
-            out.push((t, input));
-            last = Some(input);
-        }
-    }
-    out
-}
-
-/// The move changes of a client's `CMDS` lines (`mv=`), keyed by the
-/// `serverTime` of the first cmd the server runs with each. Empty for a
-/// capture from before the probe logged `mv=`.
-pub fn cmds_moves(text: &str, who: &str) -> Vec<(i32, CmdMove)> {
-    let (mut out, mut mv, mut newest) = (Vec::new(), None, i32::MIN);
-    for (t, _, set) in cmds_sent(text, who) {
-        mv = set.or(mv);
-        if t > newest {
-            newest = t;
-            if let Some(m) = mv.filter(|m| out.last().is_none_or(|l: &(i32, CmdMove)| l.1 != *m)) {
-                out.push((t, m));
+        let cmds = &mut self.sent[base..];
+        let nums =
+            |e: &str| -> Vec<i32> { e.split(':').map(|x| x.parse().expect("an input")).collect() };
+        for v in ins.iter().flat_map(|l| l.split(',')).map(nums) {
+            if let Some(c) = cmds.get_mut(v[0] as usize) {
+                c.input = Some((v[1] as u8, v[2] as u8, v[3] as i8));
             }
         }
-    }
-    out
-}
-
-/// The cmd times of a client's `CMDS` lines (the net probe's
-/// `--probe-fall` and `--probe-uo-weapon` stdout) the server runs
-/// ([`cmds_run`]), each line a first `serverTime` and the steps after it.
-pub fn cmds_times(text: &str, who: &str) -> Vec<i32> {
-    cmds_run(text, who).into_iter().map(|c| c.0).collect()
-}
-
-/// The probe's wall clock at each cmd's send in microseconds, in
-/// [`cmds_sent`]'s order (`w=`, the first absolute and the steps after it).
-/// Empty without `w=`.
-fn sent_walls(text: &str, who: &str) -> Vec<u64> {
-    let mut walls = Vec::new();
-    for l in text.lines() {
-        let Some(rest) = l
-            .strip_prefix(who)
-            .and_then(|r| r.trim_start().strip_prefix("CMDS st="))
-        else {
-            continue;
-        };
-        let Some(w) = rest.split_whitespace().find_map(|t| t.strip_prefix("w=")) else {
-            return Vec::new();
-        };
+        for v in mvs.iter().flat_map(|l| l.split(',')).map(nums) {
+            if let Some(c) = cmds.get_mut(v[0] as usize) {
+                c.mv = Some((v[1] as i8, v[2] as i8));
+            }
+        }
         let mut at = 0u64;
-        for (k, d) in w.split(',').enumerate() {
-            let d: u64 = d.parse().expect("a w= step");
-            at = if k == 0 { d } else { at + d };
-            walls.push(at);
+        for (c, d) in cmds.iter_mut().zip(walls.iter().flat_map(|w| w.split(','))) {
+            at += d.parse::<u64>().expect("a w= step");
+            c.wall_us = Some(at);
+        }
+        let mut at = 0u32;
+        for (c, d) in cmds.iter_mut().zip(seqs.iter().flat_map(|q| q.split(','))) {
+            at = at.wrapping_add(d.parse().expect("a q= step"));
+            c.seq = Some(at);
+        }
+        for e in snaps.iter().flat_map(|s| s.split(',')) {
+            let Some((k, t)) = e.split_once(':') else {
+                continue;
+            };
+            if let (Ok(k), Ok(t)) = (k.parse::<usize>(), t.parse())
+                && let Some(c) = cmds.get_mut(k)
+            {
+                c.snap = Some(t);
+            }
         }
     }
-    if !walls.is_empty() {
-        assert_eq!(
-            cmds_sent(text, who).len(),
-            walls.len(),
-            "{who}: a w= per cmd"
-        );
-    }
-    walls
-}
 
-/// Each cmd of [`cmds_run`] and its wall clock ([`sent_walls`]), which orders
-/// two probes' packets on one host as the server read them. Empty without `w=`.
-pub fn cmds_walls(text: &str, who: &str) -> Vec<(i32, u64)> {
-    let walls = sent_walls(text, who);
-    let mut newest = i32::MIN;
-    let mut out = Vec::new();
-    for ((t, ..), w) in cmds_sent(text, who).into_iter().zip(walls) {
-        if t > newest {
-            newest = t;
-            out.push((t, w));
-        }
+    /// The cmds the server runs: one no newer than one sent before it is skipped
+    /// (`SV_UserMove`), and the net probe does send those.
+    fn run(&self) -> impl Iterator<Item = &Sent> {
+        let mut newest = i32::MIN;
+        self.sent.iter().filter(move |c| {
+            let runs = c.st > newest;
+            newest = newest.max(c.st);
+            runs
+        })
     }
-    out
-}
 
-/// Each cmd of [`cmds_run`] and its time on the probe's script clock in ms, the wall clock from
-/// the first cmd sent on the `SPAWNED` snapshot. A step that opens on a repeated `serverTime`
-/// opens on the server a cmd later (coduo-vehicles.md 11.6.1). Empty without `w=` or `SPAWNED`.
-pub fn cmds_script_ms(text: &str, who: &str) -> Vec<(i32, u64)> {
-    let walls = sent_walls(text, who);
-    let spawned = text
-        .lines()
-        .filter_map(|l| l.strip_prefix(who)?.trim_start().strip_prefix("SPAWNED t="))
-        .find_map(|r| r.split_whitespace().next()?.parse::<i32>().ok());
-    let (Some(spawned), false) = (spawned, walls.is_empty()) else {
-        return Vec::new();
-    };
-    // The index of the first cmd sent on that snapshot.
-    let mut base = 0;
-    let mut at = None;
-    for l in text.lines() {
-        let Some(rest) = l
-            .strip_prefix(who)
-            .and_then(|r| r.trim_start().strip_prefix("CMDS st="))
-        else {
-            continue;
-        };
-        let f: Vec<&str> = rest.split_whitespace().collect();
-        let n = 1 + f
-            .iter()
-            .find_map(|t| t.strip_prefix("d="))
-            .map_or(0, |d| d.split(',').filter(|d| !d.is_empty()).count());
-        let snaps = f.iter().find_map(|t| t.strip_prefix("snap="));
-        at = snaps.into_iter().flat_map(|s| s.split(',')).find_map(|e| {
-            let (k, t) = e.split_once(':')?;
-            let k: usize = k.parse().ok()?;
-            (t.parse::<i32>().ok()? == spawned).then_some(base + k)
-        });
-        if at.is_some() {
-            break;
-        }
-        base += n;
+    pub fn times(&self) -> Vec<i32> {
+        self.run().map(|c| c.st).collect()
     }
-    let t0 = walls[at.expect("the SPAWNED snapshot in a snap= list")];
-    let mut newest = i32::MIN;
-    let mut out = Vec::new();
-    for ((t, ..), w) in cmds_sent(text, who).into_iter().zip(walls) {
-        if t > newest {
-            newest = t;
-            out.push((t, w.saturating_sub(t0) / 1000));
-        }
-    }
-    out
-}
 
-/// Each cmd of a client's `CMDS` lines in the order sent, its `serverTime` and
-/// its message's netchan sequence (`q=`, the first absolute and the steps after
-/// it). Empty without `q=`.
-fn cmds_seqs(text: &str, who: &str) -> Vec<(i32, u32)> {
-    let mut seqs = Vec::new();
-    for l in text.lines() {
-        let Some(rest) = l
-            .strip_prefix(who)
-            .and_then(|r| r.trim_start().strip_prefix("CMDS st="))
-        else {
-            continue;
-        };
-        let Some(q) = rest.split_whitespace().find_map(|t| t.strip_prefix("q=")) else {
+    /// The input changes, keyed by the `serverTime` of the first cmd the server runs with each.
+    pub fn inputs(&self) -> Vec<(i32, CmdInput)> {
+        let mut out: Vec<(i32, CmdInput)> = Vec::new();
+        if self.sent.iter().all(|c| c.input.is_none()) {
+            return out;
+        }
+        // A skipped cmd's `in=` still carries to the ones after it.
+        let (mut input, mut newest) = ((0, 0, 0), i32::MIN);
+        for c in &self.sent {
+            input = c.input.unwrap_or(input);
+            if c.st > newest {
+                newest = c.st;
+                if out.last().is_none_or(|l| l.1 != input) {
+                    out.push((c.st, input));
+                }
+            }
+        }
+        out
+    }
+
+    /// The move changes, keyed as [`Cmds::inputs`]. Empty for a capture from before the probe
+    /// logged `mv=`.
+    pub fn moves(&self) -> Vec<(i32, CmdMove)> {
+        let mut out: Vec<(i32, CmdMove)> = Vec::new();
+        let (mut mv, mut newest) = (None, i32::MIN);
+        for c in &self.sent {
+            mv = c.mv.or(mv);
+            if c.st > newest {
+                newest = c.st;
+                if let Some(m) = mv.filter(|m| out.last().is_none_or(|l| l.1 != *m)) {
+                    out.push((c.st, m));
+                }
+            }
+        }
+        out
+    }
+
+    /// Each run cmd and its wall clock, which orders two probes' packets on one host as the
+    /// server read them. Empty without `w=`.
+    pub fn walls(&self) -> Vec<(i32, u64)> {
+        if self.sent.iter().any(|c| c.wall_us.is_none()) {
+            return Vec::new();
+        }
+        self.run().map(|c| (c.st, c.wall_us.unwrap())).collect()
+    }
+
+    /// Each run cmd and its time on the probe's script clock in ms, the wall clock from the first
+    /// cmd sent on the `SPAWNED` snapshot. A step that opens on a repeated `serverTime` opens on
+    /// the server a cmd later (coduo-vehicles.md 11.6.1). Empty without `w=` or `SPAWNED`.
+    pub fn script_ms(&self) -> Vec<(i32, u64)> {
+        let walls = self.walls();
+        let (Some(spawned), false) = (self.spawned, walls.is_empty()) else {
             return Vec::new();
         };
-        let mut at = 0u32;
-        for (k, d) in q.split(',').enumerate() {
-            let d: u32 = d.parse().expect("a q= step");
-            at = if k == 0 { d } else { at.wrapping_add(d) };
-            seqs.push(at);
-        }
+        let first = self.sent.iter().find(|c| c.snap == Some(spawned));
+        let t0 = first.expect("the SPAWNED snapshot in a snap= list").wall_us;
+        let t0 = t0.expect("a w= per cmd");
+        walls
+            .into_iter()
+            .map(|(t, w)| (t, w.saturating_sub(t0) / 1000))
+            .collect()
     }
-    let sent = cmds_sent(text, who);
-    assert_eq!(sent.len(), seqs.len(), "{who}: a q= per cmd");
-    sent.into_iter().map(|c| c.0).zip(seqs).collect()
+
+    /// The `ct=<serverTime>:<commandTime>` pairs, sorted by time.
+    pub fn ran(&self) -> Vec<(i32, i32)> {
+        self.ran.clone()
+    }
 }
 
 /// Every cmd the server ran of the clients `who`, as `(index into who, serverTime)`, in the
@@ -243,7 +220,17 @@ fn cmds_seqs(text: &str, who: &str) -> Vec<(i32, u32)> {
 pub fn cmds_read(text: &str, who: &[&str]) -> Vec<(usize, i32)> {
     /// How many unread cmds a match may skip, the packets lost before it.
     const LOST: usize = 8;
-    let sent: Vec<Vec<(i32, u32)>> = who.iter().map(|w| cmds_seqs(text, w)).collect();
+    // A client with a cmd that has no `q=` matches nothing.
+    let sent: Vec<Vec<(i32, u32)>> = who
+        .iter()
+        .map(|w| {
+            let cmds = Cmds::parse(text, w).sent;
+            cmds.iter()
+                .map(|c| c.seq.map(|q| (c.st, q)))
+                .collect::<Option<_>>()
+                .unwrap_or_default()
+        })
+        .collect();
     let tokens: Vec<&str> = text
         .lines()
         .filter_map(|l| l.strip_prefix("RECV "))
@@ -295,27 +282,5 @@ pub fn cmds_read(text: &str, who: &[&str]) -> Vec<(usize, i32)> {
             }
         }
     }
-    out
-}
-
-/// The `ct=<serverTime>:<commandTime>` pairs of a client's `CMDS` lines,
-/// those prefixed `who` only, sorted by time.
-pub fn cmds_ran(text: &str, who: &str) -> Vec<(i32, i32)> {
-    let mut out: Vec<(i32, i32)> = text
-        .lines()
-        .filter_map(|l| l.strip_prefix(who))
-        .filter(|r| r.trim_start().starts_with("CMDS st="))
-        .flat_map(|r| r.split_whitespace())
-        .filter_map(|tok| tok.strip_prefix("ct="))
-        .flat_map(|list| list.split(','))
-        .map(|e| {
-            let (t, ct) = e.split_once(':').expect("a ct= pair");
-            (
-                t.parse().expect("a snapshot time"),
-                ct.parse().expect("a commandTime"),
-            )
-        })
-        .collect();
-    out.sort_unstable();
     out
 }

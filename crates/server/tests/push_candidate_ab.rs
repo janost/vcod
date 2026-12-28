@@ -79,13 +79,17 @@ fn run_once(
     let mut holds: [ProbeHold; 2] = WHO.map(|who| ProbeHold {
         base: Some([0.0; 3]),
         framed: true,
-        times: common::cmds_times(retail, who),
-        ran: common::cmds_ran(retail, who),
+        times: common::Cmds::parse(retail, who).times(),
+        ran: common::Cmds::parse(retail, who).ran(),
         ..Default::default()
     });
     // Each client's cmd times to the wall clock of their sends.
-    let walls: [std::collections::BTreeMap<i32, u64>; 2] =
-        WHO.map(|who| common::cmds_walls(retail, who).into_iter().collect());
+    let walls: [std::collections::BTreeMap<i32, u64>; 2] = WHO.map(|who| {
+        common::Cmds::parse(retail, who)
+            .walls()
+            .into_iter()
+            .collect()
+    });
     let starts: [i64; 2] = std::array::from_fn(|i| {
         holds[i].ran.first().expect("the capture's CMDS lines").0 as i64
             - common::FIRST_SNAP_AFTER_JOIN_MS
@@ -166,7 +170,7 @@ fn check(fs: fn() -> Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
     };
     let retail_text = std::fs::read_to_string(fixture).unwrap();
     let fs = std::rc::Rc::new(first_fs);
-    let want: [i32; 2] = WHO.map(|who| common::cmds_ran(&retail_text, who)[0].0);
+    let want: [i32; 2] = WHO.map(|who| common::Cmds::parse(&retail_text, who).ran()[0].0);
     let guess = common::join_guess(vcod_server::server::install_protocol(&fs));
     // A join that took a frame more or less than retail's runs again,
     // shifted by the difference.

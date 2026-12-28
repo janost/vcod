@@ -292,8 +292,8 @@ fn direct_replay_once(
     let hold = ProbeHold {
         aim: true,
         framed: true,
-        times: cmds_times(text, ""),
-        ran: cmds_ran(text, ""),
+        times: Cmds::parse(text, "").times(),
+        ran: Cmds::parse(text, "").ran(),
         ..Default::default()
     };
     let first = hold.ran.first().expect("the capture's CMDS lines").0;

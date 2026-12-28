@@ -484,10 +484,10 @@ fn ours_pair_run(
         };
     }
     if let Some(log) = target_log {
-        hb.times = common::cmds_times(log, "target");
-        hb.ran = common::cmds_ran(log, "target");
-        ha.times = common::cmds_times(log, "thrower");
-        ha.ran = common::cmds_ran(log, "thrower");
+        hb.times = common::Cmds::parse(log, "target").times();
+        hb.ran = common::Cmds::parse(log, "target").ran();
+        ha.times = common::Cmds::parse(log, "thrower").times();
+        ha.ran = common::Cmds::parse(log, "thrower").ran();
     }
     l.peers[cb].hold = hb;
     if prone {

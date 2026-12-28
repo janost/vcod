@@ -586,8 +586,8 @@ fn run_ours_late(
     let mut hold = common::ProbeHold {
         framed: true,
         base: Some([0.0; 3]),
-        times: common::cmds_times(text, ""),
-        ran: common::cmds_ran(text, ""),
+        times: common::Cmds::parse(text, "").times(),
+        ran: common::Cmds::parse(text, "").ran(),
         ..Default::default()
     };
     let mut cl = common::connect(&mut sv, &q, &mut now);
