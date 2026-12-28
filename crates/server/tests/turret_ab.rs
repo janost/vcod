@@ -1916,7 +1916,7 @@ fn spawn_gate(
     };
     let cap = Capture {
         target_cmds: target_cmds(&read(&path("-target"))),
-        target_spawn: spawn_at(&read(&path("-script"))).or(Some(PRE_SPAWNAT)),
+        target_spawn: common::spawn_at(&read(&path("-script")), "0").or(Some(PRE_SPAWNAT)),
         ..parse(&read(&path("")))
     };
     let place = place_ms(read(&path("-script")).lines(), 0).expect("retail's PROBE place");
@@ -2015,7 +2015,7 @@ fn hit_replay(
     let cap = Capture {
         target_cmds: target_cmds(&read(&path("-target"))),
         cvars,
-        target_spawn: spawn_at(&script).or(Some(PRE_SPAWNAT)),
+        target_spawn: common::spawn_at(&script, "0").or(Some(PRE_SPAWNAT)),
         ..parse(&read(&path("")))
     };
     let place = place_ms(script.lines(), 0).expect("retail's PROBE place");
@@ -2051,19 +2051,6 @@ fn hitbody_rows<'a>(
 /// drift off this sloped point puts ours on retail's origin to 0.001 on each of
 /// them. Not measured: that retail's target spawned here.
 const PRE_SPAWNAT: common::SpawnAt = common::CARENTAN_NORTH;
-
-/// Client 0's first `PROBE spawnat <num> <origin> <angles>` line.
-fn spawn_at(script: &str) -> Option<([f32; 3], [f32; 3])> {
-    let rest = script
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .find_map(|l| l.split_once("PROBE spawnat 0 ").map(|(_, r)| r))?;
-    let v: Vec<f32> = rest
-        .split(['(', ')', ','])
-        .filter_map(|x| x.trim().parse().ok())
-        .collect();
-    Some(([v[0], v[1], v[2]], [v[3], v[4], v[5]]))
-}
 
 /// A `fine1` number: `<int>:<thousandths>:<millionths of one>`.
 fn fine(c: &str) -> f64 {
@@ -2313,7 +2300,7 @@ fn gungrid_gate(
     let cap = Capture {
         target_cmds: target_cmds(&read(&path("-target"))),
         cvars,
-        target_spawn: spawn_at(&script),
+        target_spawn: common::spawn_at(&script, "0"),
         ..parse(&read(&path("")))
     };
     let place = place_ms(script.lines(), 0).expect("retail's PROBE place");

@@ -24,16 +24,6 @@ struct Case {
     late_ms: i64,
 }
 
-/// A `PROBE spawnat` row's spawn point and angles for entity `num`.
-fn spawn_at(fixture: &str, num: usize) -> Option<([f32; 3], [f32; 3])> {
-    let l = fixture
-        .lines()
-        .filter_map(|l| l.strip_prefix("PROBE spawnat "))
-        .find(|l| l.split(' ').next() == Some(&num.to_string()))?;
-    let v: Vec<f32> = l.split(' ').skip(1).map(|t| t.parse().unwrap()).collect();
-    Some(([v[0], v[1], v[2]], [v[3], v[4], v[5]]))
-}
-
 fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     let proto = vcod_server::server::install_protocol(&fs);
     let map = "mp_carentan";
@@ -66,7 +56,12 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
         ..common::Boot::new(map, "probe_gunduel")
     }
     .start(fs);
-    let pin = |num: usize| spawn_at(c.fixture, num).map(Some).into_iter().collect();
+    let pin = |num: usize| {
+        common::spawn_at(c.fixture, &num.to_string())
+            .map(Some)
+            .into_iter()
+            .collect()
+    };
     sv.pin_spawns(vec![pin(0), pin(1)]);
     common::run_alone(&mut sv, &mut now, c.join_ms);
     let client = |k: usize| {

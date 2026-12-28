@@ -195,6 +195,20 @@ pub fn pin_carentan_pair(sv: &mut Server) {
     pin_spawns_at(sv, &[&[CARENTAN_NORTH], &[CARENTAN_SOUTH, CARENTAN_EAST]]);
 }
 
+/// The origin and angles of the first `PROBE spawnat` row whose key holds `who`.
+pub fn spawn_at(text: &str, who: &str) -> Option<SpawnAt> {
+    let mut rows = text.lines().filter(|l| !l.starts_with('#'));
+    rows.find_map(|l| {
+        let (_, row) = l.split_once("PROBE spawnat ")?;
+        let words = row.split([' ', '(', ')', ',']).filter(|w| !w.is_empty());
+        let words: Vec<&str> = words.collect();
+        let (key, pose) = words.split_at(words.len().checked_sub(6)?);
+        let v = |i: usize| pose[i].parse::<f32>().expect("a spawnat number");
+        key.contains(&who)
+            .then(|| ([v(0), v(1), v(2)], [v(3), v(4), v(5)]))
+    })
+}
+
 /// A map's `mp_*spawn*` entities as `(origin, angles)`.
 pub fn spawn_points(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> Vec<([f32; 3], [f32; 3])> {
     let path = fs.resolve_map(map).expect("map in the mounted paks");

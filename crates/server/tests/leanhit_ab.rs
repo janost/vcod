@@ -58,7 +58,12 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     .start(fs);
     sv.pin_script_rand(SEED_NOT_PINNED);
     // The target connects first, into slot 0.
-    let pin = |who: &str| spawn_at(c.fixture, who).map(Some).into_iter().collect();
+    let pin = |who: &str| {
+        common::spawn_at(c.fixture, who)
+            .map(Some)
+            .into_iter()
+            .collect()
+    };
     sv.pin_spawns(vec![pin("target"), pin("shooter")]);
     common::run_alone(&mut sv, &mut now, c.join_ms);
     let client = |who: &str| {
@@ -116,21 +121,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
         }
     });
     l.sv.script_log().to_vec()
-}
-
-/// A `PROBE spawnat` row's spawn point and angles for `who`.
-fn spawn_at(fixture: &str, who: &str) -> Option<([f32; 3], [f32; 3])> {
-    let l = fixture
-        .lines()
-        .filter_map(|l| l.strip_prefix("PROBE spawnat "))
-        .find(|l| l.split(' ').nth(1) == Some(who))?;
-    let v: Vec<f32> = l
-        .split(' ')
-        .skip(2)
-        .map(|t| t.trim_matches(|c| c == '(' || c == ')' || c == ','))
-        .map(|t| t.parse().unwrap())
-        .collect();
-    Some(([v[0], v[1], v[2]], [v[3], v[4], v[5]]))
 }
 
 fn probe_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<String> {
