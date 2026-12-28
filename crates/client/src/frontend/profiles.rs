@@ -6,10 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-use vcod_common::ui_menu::{FEEDER_PLAYER_PROFILES, UiItem};
+use vcod_common::ui_menu::FEEDER_PLAYER_PROFILES;
 
-use super::paint::{Painter, truncate_visible};
-use super::{HudQuad, Ui, UiEffect, listbox};
+use super::{Ui, UiEffect};
 use crate::console::shell::Shell;
 
 /// `createPlayerProfile` refuses past this many (`uiInfo + 0x280` full).
@@ -92,7 +91,7 @@ impl Profiles {
         })
     }
 
-    fn name_at(&self, row: usize) -> Option<&str> {
+    pub(super) fn name_at(&self, row: usize) -> Option<&str> {
         self.order
             .get(row)
             .and_then(|&i| self.names.get(i))
@@ -113,7 +112,7 @@ impl Ui {
     /// `Menu_SetFeederSelection` on every open menu, and
     /// `ui_playerProfileSelected` when a list showing the profiles is open and
     /// the row holds one.
-    fn select_profile(&mut self, row: usize, out: &mut Vec<UiEffect>) {
+    pub(super) fn select_profile(&mut self, row: usize, out: &mut Vec<UiEffect>) {
         let open = self.open.iter().any(|&m| {
             self.menus[m]
                 .items
@@ -124,7 +123,7 @@ impl Ui {
             return;
         }
         self.profiles.row = row;
-        if let Some(name) = self.profiles.name_at(row).map(str::to_string) {
+        if let Some(name) = self.profile_selected() {
             self.set_cvar("ui_playerProfileSelected", &name, out);
         }
     }
@@ -266,42 +265,9 @@ impl Ui {
         }
     }
 
-    /// A click on the profile list selects the row under the cursor; a
-    /// second within the double-click time runs the list's `doubleClick`.
-    pub(super) fn profile_click(&mut self, item: &UiItem, double: bool) -> bool {
-        let row = listbox::row_at(item, self.cursor[1], self.tops[FEEDER_PLAYER_PROFILES]);
-        if row >= self.profiles.len() {
-            return false;
-        }
-        let again = double && self.profiles.row == row;
-        self.profiles.row = row;
-        again
-    }
-
-    /// The selected row's name, for the click's `ui_playerProfileSelected`.
+    /// The selected row's name.
     pub(super) fn profile_selected(&self) -> Option<String> {
         self.profiles.name_at(self.profiles.row).map(str::to_string)
-    }
-
-    /// `Item_ListBox_Paint` for `FEEDER_PLAYER_PROFILES`: each name
-    /// (`UI_FeederItemText`), the selected row outlined.
-    pub(super) fn profile_rows(&self, p: &Painter, item: &UiItem, out: &mut Vec<HudQuad>) {
-        let col = item.columns.first().copied();
-        let (len, top) = (self.profiles.len(), self.tops[FEEDER_PLAYER_PROFILES]);
-        let selected = |i| i == self.profiles.row;
-        listbox::paint_rows(
-            p,
-            item,
-            len,
-            top,
-            selected,
-            |i, row, out| {
-                let name = self.profiles.name_at(i).unwrap_or_default();
-                let text = truncate_visible(name, col.map_or(0, |c| c.max_chars));
-                row.text(p, item, &text, col.map_or(0.0, |c| c.pos), out);
-            },
-            out,
-        );
     }
 }
 

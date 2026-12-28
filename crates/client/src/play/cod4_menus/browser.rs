@@ -603,7 +603,7 @@ struct Shown {
 }
 
 /// No row of a list box is picked.
-const NO_ROW: usize = usize::MAX;
+pub(super) const NO_ROW: usize = usize::MAX;
 
 /// A sort column's key: a number or a text, one kind per column.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -1283,6 +1283,7 @@ mod tests {
     use crate::hud::cod2elem::ScreenPlacement;
     use crate::hud::font;
     use crate::play::cod4_menus::{Join, MenuKey};
+    use winit::keyboard::KeyCode;
 
     const SIZE: (f32, f32) = (640.0, 480.0);
 
@@ -1406,10 +1407,10 @@ mod tests {
         click(&mut m, &a, &gs, "Password");
         assert_eq!(open_name(&m), "password_popmenu");
         assert!(m.editing());
-        m.type_text("secrex");
-        m.key(MenuKey::Char(127), &gs, &mut out);
-        m.type_text("t");
-        m.key(MenuKey::Enter, &gs, &mut out);
+        m.edit_key(KeyCode::KeyA, Some("secrex"), &gs, &mut out);
+        m.edit_key(KeyCode::Backspace, None, &gs, &mut out);
+        m.edit_key(KeyCode::KeyA, Some("t"), &gs, &mut out);
+        m.edit_key(KeyCode::Enter, None, &gs, &mut out);
         assert_eq!(open_name(&m), JOIN_MENU);
         assert_eq!(m.dvar("password").as_deref(), Some("secret"));
 
@@ -1680,9 +1681,9 @@ mod tests {
         click(&mut m, &a, &gs, "New Favorite");
         assert_eq!(open_name(&m), "createfavorite_popmenu");
         assert!(m.editing());
-        m.type_text(&addr.to_string());
         let mut out = Vec::new();
-        m.key(MenuKey::Enter, &gs, &mut out);
+        m.edit_key(KeyCode::KeyA, Some(&addr.to_string()), &gs, &mut out);
+        m.edit_key(KeyCode::Enter, None, &gs, &mut out);
         assert_eq!(open_name(&m), "fav_message_popmenu");
         assert_eq!(
             m.dvar("ui_favorite_message").as_deref(),

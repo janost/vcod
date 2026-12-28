@@ -8,19 +8,19 @@ use std::time::Instant;
 use vcod_common::fguard;
 
 use vcod_common::ui_menu::{
-    FEEDER_ALLMAPS, FEEDER_MODS, FEEDER_MUTELIST, FEEDER_PLAYER_LIST, FEEDER_PLAYER_PROFILES,
     FEEDER_SERVERS, ITEM_TYPE_BIND, ITEM_TYPE_DVARENUM, ITEM_TYPE_LISTBOX, ITEM_TYPE_MULTI,
     ITEM_TYPE_OWNERDRAW, ITEM_TYPE_SLIDER, ITEM_TYPE_TEXT, ITEM_TYPE_YESNO, UiItem, UiMenu,
 };
 use winit::keyboard::KeyCode;
 
 use super::browser::Source;
+use super::feeder::List;
 use super::paint::is_edit_field;
 use super::script::Trigger;
 use super::{
-    DOUBLE_CLICK, K_ENTER, K_KP_ENTER, K_MOUSE1, K_MOUSE2, K_MOUSE3, K_MOUSE4, K_MOUSE5,
-    UI_JOINGAMETYPE, UI_NETGAMETYPE, UI_NETSOURCE, UI_SHOW_FAVORITESERVERS,
-    UI_SHOW_NOTFAVORITESERVERS, Ui, UiEffect, listbox,
+    K_ENTER, K_KP_ENTER, K_MOUSE1, K_MOUSE2, K_MOUSE3, K_MOUSE4, K_MOUSE5, UI_JOINGAMETYPE,
+    UI_NETGAMETYPE, UI_NETSOURCE, UI_SHOW_FAVORITESERVERS, UI_SHOW_NOTFAVORITESERVERS, Ui,
+    UiEffect, listbox,
 };
 use crate::console::shell::Shell;
 use crate::hud::hudelem::Virtual;
@@ -66,11 +66,9 @@ impl Ui {
         if let Some(item) = self
             .thumb_drag
             .and_then(|(m, i)| self.menus.get(m)?.items.get(i))
-            && let Some((len, _)) = self.list_scroll(item)
+            && let Some(list) = List::of(item)
         {
-            let top = listbox::drag(item, len, self.cursor[1]);
-            let feeder = item.feeder;
-            self.set_list_top(feeder, top);
+            self.tops[list] = listbox::drag(item, self.list_len(list), self.cursor[1]);
         }
         // `Menu_HandleMouseMove` (0x40016b20) does nothing during an edit.
         if !self.editing() {
@@ -394,79 +392,8 @@ impl Ui {
             }
             return;
         }
-        if click
-            && let Some((len, first)) = self.list_scroll(&item)
-            && let Some(part) = listbox::part_at(&item, len, first, self.cursor)
-        {
-            // `Item_StartCapture` (0x40012dd0): an arrow repeats, the
-            // thumb drags; the page areas step once.
-            match part {
-                _ if captured => {}
-                listbox::Part::Thumb => self.thumb_drag = Some((top, i)),
-                listbox::Part::Up | listbox::Part::Down => {
-                    self.arrow_hold = Some(((top, i), part, listbox::Repeat::new(now)));
-                }
-                listbox::Part::PageUp | listbox::Part::PageDown => {}
-            }
-            self.set_list_top(item.feeder, listbox::click(&item, len, first, part));
-            return;
-        }
-        if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_MODS) {
-            let row = listbox::row_at(&item, self.cursor[1], self.tops[FEEDER_MODS]);
-            if row < self.mods.len() {
-                let double = self
-                    .last_mod_click
-                    .is_some_and(|(t, r)| r == row && now - t < DOUBLE_CLICK);
-                self.mod_selected = Some(row);
-                self.last_mod_click = Some((now, row));
-                self.run(top, &item.action, Trigger::Player, shell, out);
-                if double {
-                    self.last_mod_click = None;
-                    self.run(top, &item.double_click, Trigger::Player, shell, out);
-                }
-            }
-            return;
-        }
-        if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_ALLMAPS) {
-            self.map_click(&item);
-            return;
-        }
-        if item.kind == ITEM_TYPE_LISTBOX
-            && matches!(item.feeder, Some(FEEDER_PLAYER_LIST | FEEDER_MUTELIST))
-        {
-            self.player_click(&item);
-            return;
-        }
-        if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_PLAYER_PROFILES) {
-            let double = self
-                .last_profile_click
-                .is_some_and(|t| now - t < DOUBLE_CLICK);
-            let again = self.profile_click(&item, double);
-            self.last_profile_click = Some(now);
-            if let Some(name) = self.profile_selected() {
-                self.set_cvar("ui_playerProfileSelected", &name, out);
-            }
-            if again {
-                self.last_profile_click = None;
-                self.run(top, &item.double_click, Trigger::Player, shell, out);
-            }
-            return;
-        }
-        if item.kind == ITEM_TYPE_LISTBOX && item.feeder == Some(FEEDER_SERVERS) {
-            let row = listbox::row_at(&item, self.cursor[1], self.tops[FEEDER_SERVERS]);
-            let rows = self.browser.rows();
-            let Some(addr) = rows.get(row).map(|s| s.addr) else {
-                return;
-            };
-            let double = self
-                .last_click
-                .is_some_and(|(t, a)| a == addr && now - t < DOUBLE_CLICK);
-            self.selected = Some(addr);
-            self.last_click = Some((now, addr));
-            if double {
-                self.last_click = None;
-                self.run(top, &item.double_click, Trigger::Player, shell, out);
-            }
+        if let Some(list) = List::of(&item) {
+            self.list_click(list, (top, i), now, captured, shell, out);
             return;
         }
         if self.refused(&item.action, out) {
@@ -481,7 +408,7 @@ impl Ui {
             };
             self.browser.set_source(next);
             self.selected = None;
-            self.tops[FEEDER_SERVERS] = 0;
+            self.tops[List::Servers] = 0;
             self.set_cvar("ui_netSource", &(next as i32).to_string(), out);
         }
         if item.ownerdraw == UI_NETGAMETYPE {
@@ -514,7 +441,13 @@ impl Ui {
 
     /// `Item_Action` (0x40013140): the item's `action`, with its cvar for
     /// `openForGameType`.
-    fn item_action(&mut self, top: usize, item: &UiItem, shell: &Shell, out: &mut Vec<UiEffect>) {
+    pub(super) fn item_action(
+        &mut self,
+        top: usize,
+        item: &UiItem,
+        shell: &Shell,
+        out: &mut Vec<UiEffect>,
+    ) {
         if self.refused(&item.action, out) {
             return;
         }
@@ -557,11 +490,7 @@ impl Ui {
             .items
             .iter()
             .any(|i| i.feeder == Some(FEEDER_SERVERS));
-        if self.map_list_key(code)
-            || self.mod_list_key(code)
-            || self.player_list_key(code)
-            || self.server_list_key(code)
-        {
+        if self.list_key(code, &mut out) {
             return (true, out);
         }
         let number = crate::console::keys::key_name(code).map(crate::console::keys::number);
@@ -744,6 +673,7 @@ mod tests {
 
     use vcod_common::localize::Localized;
     use vcod_common::ui_menu;
+    use vcod_common::ui_menu::FEEDER_ALLMAPS;
     use vcod_common::ui_menu::ITEM_TYPE_EDITFIELD;
 
     use super::super::tests::{
@@ -884,7 +814,10 @@ mod tests {
         ui.mouse_move(x + 10.0, y + 30.0, 640.0, 480.0, &shell);
         assert!(ui.key(KeyCode::End, &shell).0);
         assert_eq!(ui.map_row, len - 1);
-        assert_eq!(ui.tops[FEEDER_ALLMAPS], len - listbox::view_max(&item));
+        assert_eq!(
+            ui.tops[FEEDER_ALLMAPS],
+            len - listbox::ListGeom::from(&item).page
+        );
         assert!(ui.key(KeyCode::ArrowUp, &shell).0);
         assert_eq!(ui.map_row, len - 2);
     }

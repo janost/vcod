@@ -336,8 +336,11 @@ impl Browser {
     /// list first, then 1.1's overflow.
     fn add_master_servers(&mut self, addrs: impl IntoIterator<Item = SocketAddrV4>) {
         let (cap, spill) = max_internet(self.master_query.map_or(1, |q| q.protocol));
+        let mut listed: HashSet<SocketAddrV4> = (self.list().iter().map(|s| s.addr))
+            .chain(self.overflow.iter().copied())
+            .collect();
         for addr in addrs {
-            if self.list().iter().any(|s| s.addr == addr) || self.overflow.contains(&addr) {
+            if !listed.insert(addr) {
                 continue;
             }
             if self.list().len() < cap {

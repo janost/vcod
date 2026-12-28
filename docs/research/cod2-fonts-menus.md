@@ -506,7 +506,8 @@ cod11-front-end.md 20.5.1 and 18.4.1.
   `^` colour code in one go (`0x53da72`..`0x53dabb`), End calls a
   paint-offset fixup (`0x53d550`, from `0x53da4c`), and types 16, 17 and
   18 have character tests of their own (`0x53d6e9`..`0x53d764`). VERIFIED
-  (asm). 4.2.1 has the handler; vcod runs it (`Ui::edit_key_cod2`).
+  (asm). 4.2.1 has the handler; vcod runs it (`EditRule::Cod2` in
+  `frontend/edit_field.rs`).
 - `Menu_PaintAll` (`0x542740`, from `UI_Refresh` `0x532553`) paints the
   menus off the stack (stack at the UI context's `+0x230`, count `+0x270`)
   that carry the visible flag (`+0xe8 & 4`), in load order
@@ -594,6 +595,6 @@ cod11-front-end.md 20.5.1 and 18.4.1.
   last (`0x10032c3e`..`0x10032c61`, `0x10032ca9`..`0x10032cdb`,
   `0x10032860`). VERIFIED (asm).
 
-vcod (`Ui::edit_key_cod2`, `Ui::painted_field`) follows all of it but the
+vcod (`EditRule::Cod2` in `frontend/edit_field.rs`) follows all of it but the
 fall-through, the comma point, and a cursor between a `^` and its digit,
 which vcod's paint still draws.
