@@ -586,26 +586,17 @@ fn the_tank_gunner_meets_the_rays_where_retails_does() {
     );
 }
 
-/// Each `PROBE bone` line's tag position by (time, tag).
-fn bones(log: &[String]) -> BTreeMap<(i32, String), [f32; 3]> {
-    let mut out = BTreeMap::new();
-    for l in log {
-        let Some(rest) = l.trim().strip_prefix("PROBE bone ") else {
-            continue;
-        };
-        let (head, v) = rest.split_once(" (").unwrap();
-        let t: Vec<&str> = head.splitn(4, ' ').collect();
-        let v: Vec<f32> = v
-            .trim_end_matches(')')
-            .split(", ")
-            .map(|x| x.parse().unwrap())
-            .collect();
-        out.insert(
-            (t[0].parse().unwrap(), t[3].to_string()),
-            [v[0], v[1], v[2]],
-        );
-    }
-    out
+/// The `retail` bone samples ours misses by more than `tol` on an axis.
+fn bone_misses(retail: &[String], ours: &[String], tol: f32) -> Vec<String> {
+    let ours = common::bones(ours, 0);
+    common::bones(retail, 0)
+        .iter()
+        .filter_map(|((t, tag), r)| {
+            let o = ours.get(&(*t, tag.clone()));
+            let close = o.is_some_and(|o| (0..3).all(|i| (r[i] - o[i]).abs() <= tol));
+            (!close).then(|| format!("{t} {tag}: retail {r:?}, ours {o:?}"))
+        })
+        .collect()
 }
 
 /// `standMG42_aim` blends out over the stance window's 400 ms, on the leaf the gunner's
@@ -636,16 +627,8 @@ fn the_tank_rider_glides_back_into_the_drivers_seat_as_on_retail() {
     ) else {
         return;
     };
-    let retail = bones(&fixture.lines().map(str::to_string).collect::<Vec<_>>());
-    let ours = bones(&log);
-    let mut misses = Vec::new();
-    for ((t, tag), r) in &retail {
-        let o = ours.get(&(*t, tag.clone()));
-        let close = o.is_some_and(|o| (0..3).all(|i| (r[i] - o[i]).abs() <= 0.02));
-        if !close {
-            misses.push(format!("{t} {tag}: retail {r:?}, ours {o:?}"));
-        }
-    }
+    let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
+    let misses = bone_misses(&retail, &log, 0.02);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
@@ -709,15 +692,8 @@ fn compare_glide(fixture: &str, ours: &[String]) {
     let near = |a: &[f32; 3], b: Option<&[f32; 3]>| {
         b.is_some_and(|b| (0..3).all(|i| (a[i] - b[i]).abs() <= 0.021))
     };
-    let (rb, ob) = (bones(&retail), bones(ours));
     let (rp, op) = (bodies(&retail), bodies(ours));
-    let mut misses = Vec::new();
-    for ((t, tag), r) in &rb {
-        let o = ob.get(&(*t, tag.clone()));
-        if !near(r, o) {
-            misses.push(format!("{t} {tag}: retail {r:?}, ours {o:?}"));
-        }
-    }
+    let mut misses = bone_misses(&retail, ours, 0.021);
     for (t, r) in &rp {
         if !near(r, op.get(t)) {
             misses.push(format!("{t} body: retail {r:?}, ours {:?}", op.get(t)));

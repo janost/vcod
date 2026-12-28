@@ -47,6 +47,19 @@ pub fn placed<'a>(
     })
 }
 
+/// Each `PROBE bone <time> <client> <seat> <tag> <origin>` line by time, less `offset`, and tag.
+pub fn bones(log: &[String], offset: i32) -> BTreeMap<(i32, String), [f32; 3]> {
+    log.iter()
+        .filter_map(|l| l.trim().strip_prefix("PROBE bone "))
+        .map(|rest| {
+            let (head, v) = rest.split_once(" (").expect("a bone's origin");
+            let t: Vec<&str> = head.split_whitespace().collect();
+            let at = t[0].parse::<i32>().expect("a bone's time") - offset;
+            ((at, t[3..].join(" ")), vec3(v))
+        })
+        .collect()
+}
+
 /// A line's `key=value` words.
 pub fn kv(line: &str) -> BTreeMap<&str, &str> {
     line.split_whitespace()
