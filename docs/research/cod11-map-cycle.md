@@ -494,6 +494,16 @@ INFERRED, off step 5's `Cvar_Set` and that gate: the `d 1 ...` a client sees
 after `n` is this flush carrying the bumped `sv_serverid`, the mechanism
 behind `docs/protocol-1.1.md`, "map_restart and sv_serverid".
 
+VERIFIED live, 2026-12-28, one probe client on mp_harbor under
+`sv_mapRotation "gametype tdm map mp_harbor gametype dm map mp_harbor"`, a
+time limit ending each level. 1.1d restarts in place at each turn of the
+rotation: the client gets the burst of 4.5, `n`, `d 0` with the new
+`g_gametype`, `d 1` with `sv_serverid` 17 and then 18, and no gamestate.
+1.5b and UO 1.51b spawn the map (5.5.1 step 6): `loadingnewmap` naming the
+new gametype, then a gamestate with it in configstring 0 and serverId 32,
+then 48. A 1.1 restart that leaves the serverinfo as it was sends no `d 0`
+(5.5's table).
+
 ### 4.4 `SV_ExecuteClientMessage`'s two nibble branches
 
 Label for `cod_lnxded` `0x80872ec`.
@@ -561,6 +571,9 @@ message unread for every other state.
   the word; 8.2 reads the rule off all three captures. Leave the bit pinned
   and a retail client interpolates a respawning player from its old spot to
   its new spawn.
+- The flush of 4.3 follows the re-entries: `d 0` when the serverinfo is not
+  what the clients hold, then `d 1`.
+  `a_restart_sends_the_slots_the_incoming_level_changed`.
 - Not modelled: step 6's `sv.state`, `sv.restarting` and the
   `sv_serverRestarting` cvar (what `sv.restarting` gates on retail,
   `SV_SetConfigstring`'s broadcast, vcod does unconditionally), and step
