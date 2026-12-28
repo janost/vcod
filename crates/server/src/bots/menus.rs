@@ -112,6 +112,7 @@ impl Bot {
         self.main_menu.clear();
         self.answered = None;
         self.unanswered = None;
+        self.screen.clear();
         self.round_start = true;
         self.watch = None;
         self.watched_way = None;

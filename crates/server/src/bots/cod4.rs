@@ -650,6 +650,7 @@ impl Cod4Bots {
         for r in bot.observe(server_id, &named, &|_| true) {
             replies.push((slot, r));
         }
+        bot.screen.hear(texts.iter().map(String::as_str));
         if class_asked && let Some(i) = changeclass {
             let class = self.class_of(slot);
             replies.push((slot, format!("mr {server_id} {i} {}", CLASSES[class])));

@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
+use vcod_cod4::assets::ui::Menu;
 use vcod_cod4::net::clmsg::UserCmd as UserCmd4;
+use vcod_cod4::scriptmenu::Layout;
 use vcod_common::net::msg::UserCmd;
 use vcod_common::net::protocol::CsRange;
 
@@ -632,6 +634,34 @@ impl BotWorld for Cod4Server {
     fn menu_index(&self, name: &str) -> Option<usize> {
         let host = &self.game.level.as_ref()?.rt.host;
         crate::configstrings::script_menu_index(&host.configstrings, host.allocators.layout(), name)
+    }
+
+    fn menu_name(&self, i: usize) -> &str {
+        self.game.level.as_ref().map_or("", |l| {
+            let host = &l.rt.host;
+            crate::configstrings::script_menu_name(&host.configstrings, host.allocators.layout(), i)
+        })
+    }
+
+    /// Out of the zones a client loads, the last loaded first.
+    fn read_menu(&self, name: &str) -> Vec<(String, Layout)> {
+        let found = self.game.zones.iter().rev().find_map(|a| {
+            let named = |m: &&Menu| {
+                (m.window.name.as_deref()).is_some_and(|n| n.eq_ignore_ascii_case(name))
+            };
+            Some(Layout::of(a.menus.iter().find(named)?, a))
+        });
+        found.map(|m| (name.to_string(), m)).into_iter().collect()
+    }
+
+    fn client_cvar(&self, name: &str) -> Option<String> {
+        self.game.level.as_ref()?.rt.cvars().to_clients(name)
+    }
+
+    fn client_stat(&self, slot: usize, index: i32) -> i32 {
+        let stats = self.game.level.as_ref().and_then(|l| l.stats(slot));
+        let index = u16::try_from(index).ok();
+        (index.and_then(|i| stats?.get(i))).map_or(0, |v| v as i32)
     }
 
     /// None: not measured here.
