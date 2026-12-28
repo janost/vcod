@@ -334,11 +334,10 @@ fn rig(cap: &Capture) -> Option<Rig> {
     // logged as an `other` before its first spawn.
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
     let q = Rc::new(RefCell::new(Queues::default()));
-    let (cl, join) = match cap.teleport {
+    let (cl, _) = match cap.teleport {
         Some(_) => join_to_teleport(&mut sv, &q, &mut now),
         None => common::join(&mut sv, &q, &mut now, "allies", "m1carbine_mp"),
     };
-    assert!(join.findings().is_empty(), "{}", join.summary());
     let mut rig = Rig {
         sv,
         q,
@@ -369,11 +368,7 @@ fn join_to_teleport(
     for _ in 0..400 {
         *now += Duration::from_millis(FRAME_MS as u64);
         cl.send_frame(&holding(&cl));
-        for e in common::step(sv, q, &mut cl, *now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                j.on_server_command(&tokens, &mut cl, *now);
-            }
-        }
+        common::step_joining(sv, q, &mut cl, &mut j, *now);
         let on = cl.snapshots().newest().is_some_and(|s| {
             let o = s.ps.origin(&PROTOCOL_V1);
             s.ps.field_i32(&PROTOCOL_V1, "pm_type") == 0

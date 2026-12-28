@@ -6,10 +6,12 @@
 
 use std::rc::Rc;
 use vcod_common::asset_source::{AssetSource, RawFile};
+use vcod_common::pk3::Pk3Fs;
 
-use vcod_gsc::{FuncRef, Loader, ScriptSource, Value, Vm};
+use vcod_gsc::{Dialect, FuncRef, Loader, ScriptSource, Value, Vm};
 use vcod_server::cvars::Cvars;
 use vcod_server::game::host::{ClientEvent, GameHost};
+use vcod_server::game::profile::{COD1_11, COD1_UO, COD2, HostProfile};
 use vcod_server::game::script::{Carry, ScriptRuntime};
 use vcod_server::game::spawn::spawn_entities_from_string;
 
@@ -61,14 +63,18 @@ fn probe_cvars() -> Cvars {
 /// Loads `name`'s probe fresh, mirroring `semantics_ab.rs::install`; a
 /// test in `crates/gsc` cannot be imported from `crates/server`.
 fn install(name: &str) -> (Vm, FuncRef) {
+    let file = format!("../gsc/tests/fixtures/semantics/{name}.gsc");
+    load(&file, name, Vm::new(), Dialect::Cod1)
+}
+
+fn load(file: &str, name: &str, mut vm: Vm, dialect: Dialect) -> (Vm, FuncRef) {
     let path = format!("maps/mp/gametypes/{name}");
-    let text = std::fs::read_to_string(format!("../gsc/tests/fixtures/semantics/{name}.gsc"))
-        .unwrap_or_else(|e| panic!("read {name}.gsc: {e}"));
-    let mut vm = Vm::new();
-    let mut loader = Loader::new(Box::new(ProbeSource {
+    let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("read {file}: {e}"));
+    let source = ProbeSource {
         path: path.clone(),
         text,
-    }));
+    };
+    let mut loader = Loader::with_dialect(Box::new(source), dialect);
     loader
         .load(&mut vm, &path)
         .unwrap_or_else(|e| panic!("{name} does not load: {e:?}"));
@@ -76,203 +82,53 @@ fn install(name: &str) -> (Vm, FuncRef) {
     (vm, main)
 }
 
-/// mp_pavlov's 117 `light` and `misc_model` blocks consume no entity number: their `SP_` function
-/// frees the entity and `G_Spawn` hands the slot out again (cod11-gsc-object-model.md 10, 13, 14).
-#[test]
-fn probe_ents_matches_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-
-    let path = "maps/mp/gametypes/probe_ents".to_string();
-    let text = std::fs::read_to_string("../gsc/tests/fixtures/semantics/probe_ents.gsc")
-        .expect("read probe_ents.gsc");
-    let mut vm = Vm::new();
-    let mut loader = Loader::new(Box::new(ProbeSource {
-        path: path.clone(),
-        text,
-    }));
-    loader
-        .load(&mut vm, &path)
-        .unwrap_or_else(|e| panic!("probe_ents does not load: {e:?}"));
-
-    let mut host = GameHost::new(
-        &vcod_server::game::profile::COD1_11,
-        vec![String::new(); 2048],
-    );
+/// mp_pavlov's entity string, `None` without the paks.
+fn pavlov_entities() -> Option<String> {
+    let fs = vcod_common::testing::game_fs_11()?;
     let bsp_path = fs
         .resolve_map("mp_pavlov")
         .expect("mp_pavlov.bsp in the mounted paks");
     let bsp_bytes = fs.read(&bsp_path).expect("read mp_pavlov.bsp");
     let bsp = vcod_common::bsp::parse(&bsp_bytes).expect("parse mp_pavlov.bsp");
-    vm.with_cx(|cx| spawn_entities_from_string(&mut host, cx, &bsp.entities))
-        .expect("spawn mp_pavlov's entities");
+    Some(bsp.entities)
+}
 
-    // `main` only stores the callbacks; the engine calls
-    // `level.callbackStartGameType` itself, so the test does too.
-    let main = vm.func_ref(&path, "main");
-    vm.call_now(&mut host, main, None, Vec::new())
-        .unwrap_or_else(|e| panic!("probe_ents main errored: {e:?}"));
-
-    let level = vm.level_id();
-    let callback = vm.with_cx(|cx| {
-        let field = cx.intern_folded("callbackstartgametype");
-        cx.get_field(level, field)
-    });
-    let Value::Function(callback) = callback else {
-        panic!("level.callbackStartGameType is {callback:?}, not a function");
+/// mp_pavlov's 117 `light` and `misc_model` blocks consume no entity number: their `SP_` function
+/// frees the entity and `G_Spawn` hands the slot out again (cod11-gsc-object-model.md 10, 13, 14).
+#[test]
+fn probe_ents_matches_retail() {
+    let Some(entities) = pavlov_entities() else {
+        return;
     };
-    vm.call_now(&mut host, callback, None, Vec::new())
-        .unwrap_or_else(|e| panic!("Callback_StartGameType errored: {e:?}"));
-
-    assert_eq!(host.script_log, retail_probe_lines("probe_ents"));
+    let (ours, died) = run_callback_probe("probe_ents", 0, Some(&entities));
+    assert_eq!(ours, retail_probe_lines("probe_ents"));
+    assert_eq!(died, None);
 }
 
 /// Each frame steps the VM before the think pass, as `ScriptRuntime::run_frame` does. This
 /// bounds `DELETE_DEFER_MS`; `a_delete_s_free_runs_after_the_threads_of_its_frame` pins it.
 #[test]
 fn probe_delete_matches_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
+    let Some(entities) = pavlov_entities() else {
         return;
     };
-
-    let path = "maps/mp/gametypes/probe_delete".to_string();
-    let text = std::fs::read_to_string("../gsc/tests/fixtures/semantics/probe_delete.gsc")
-        .expect("read probe_delete.gsc");
-    let mut vm = Vm::new();
-    let mut loader = Loader::new(Box::new(ProbeSource {
-        path: path.clone(),
-        text,
-    }));
-    loader
-        .load(&mut vm, &path)
-        .unwrap_or_else(|e| panic!("probe_delete does not load: {e:?}"));
-
-    let mut host = GameHost::new(
-        &vcod_server::game::profile::COD1_11,
-        vec![String::new(); 2048],
-    );
-    let bsp_path = fs
-        .resolve_map("mp_pavlov")
-        .expect("mp_pavlov.bsp in the mounted paks");
-    let bsp_bytes = fs.read(&bsp_path).expect("read mp_pavlov.bsp");
-    let bsp = vcod_common::bsp::parse(&bsp_bytes).expect("parse mp_pavlov.bsp");
-    vm.with_cx(|cx| spawn_entities_from_string(&mut host, cx, &bsp.entities))
-        .expect("spawn mp_pavlov's entities");
-
-    // `main` only stores the callbacks; the engine calls
-    // `level.callbackStartGameType` itself, so the test does too.
-    let main = vm.func_ref(&path, "main");
-    vm.call_now(&mut host, main, None, Vec::new())
-        .unwrap_or_else(|e| panic!("probe_delete main errored: {e:?}"));
-
-    let level = vm.level_id();
-    let callback = vm.with_cx(|cx| {
-        let field = cx.intern_folded("callbackstartgametype");
-        cx.get_field(level, field)
-    });
-    let Value::Function(callback) = callback else {
-        panic!("level.callbackStartGameType is {callback:?}, not a function");
-    };
-
-    vm.start_thread(&mut host, callback, None, Vec::new());
-    for frame in 1..=12 {
-        let now_ms = frame * 50;
-        host.level_time_ms = now_ms;
-        if let Some(e) = vm.run_frame(&mut host, now_ms).first() {
-            panic!("probe_delete Callback_StartGameType errored: {e:?}");
-        }
-        vm.with_cx(|cx| host.run_entity_thinks(cx, now_ms));
-    }
-
-    assert_eq!(host.script_log, retail_probe_lines("probe_delete"));
+    let (ours, died) = run_callback_probe("probe_delete", 12, Some(&entities));
+    assert_eq!(ours, retail_probe_lines("probe_delete"));
+    assert_eq!(died, None);
 }
 
+/// Each row: the section, the profile, the cvars and the values that differ from the section's.
 #[test]
-fn probe_cvar_matches_retail() {
-    let (mut vm, main) = install("probe_cvar");
-    let mut host = GameHost::new(
-        &vcod_server::game::profile::COD1_11,
-        vec![String::new(); 2048],
-    );
-    vm.call_now(&mut host, main, None, Vec::new())
-        .unwrap_or_else(|e| panic!("probe_cvar main errored: {e:?}"));
-
-    assert_eq!(host.script_log, retail_probe_lines("probe_cvar"));
-}
-
-/// `dot_one_round` is 2: the sum rounds once. 1.1d, 1.5b and UO log the same.
-#[test]
-fn probe_vectordot_matches_retail() {
-    let (mut vm, main) = install("probe_vectordot");
-    let mut host = GameHost::new(
-        &vcod_server::game::profile::COD1_11,
-        vec![String::new(); 2048],
-    );
-    vm.call_now(&mut host, main, None, Vec::new())
-        .unwrap_or_else(|e| panic!("probe_vectordot main errored: {e:?}"));
-
-    assert_eq!(host.script_log, retail_probe_lines("probe_vectordot"));
-}
-
-/// 1.1d's `closer` keeps the second distance and the differences unrounded.
-#[test]
-fn probe_closer_matches_retail() {
-    let (mut vm, main) = install("probe_closer");
-    let mut host = GameHost::new(
-        &vcod_server::game::profile::COD1_11,
-        vec![String::new(); 2048],
-    );
-    vm.call_now(&mut host, main, None, Vec::new())
-        .unwrap_or_else(|e| panic!("probe_closer main errored: {e:?}"));
-
-    assert_eq!(host.script_log, retail_probe_lines("probe_closer"));
-}
-
-/// 1.5b and UO: each difference and distance is a float
-/// (cod11-gsc-object-model.md 9.2).
-#[test]
-fn probe_closer_matches_retail_uo() {
-    let (mut vm, main) = install("probe_closer");
-    let mut host = GameHost::new(
-        &vcod_server::game::profile::COD1_UO,
-        vec![String::new(); 2048],
-    );
-    vm.call_now(&mut host, main, None, Vec::new())
-        .unwrap_or_else(|e| panic!("probe_closer main errored: {e:?}"));
-
-    let uo: Vec<String> = retail_probe_lines("probe_closer")
-        .into_iter()
-        .map(|l| match l.as_str() {
-            "PROBE closer_second_unrounded 1" => "PROBE closer_second_unrounded 0".into(),
-            "PROBE closer_first_rounds 1" => "PROBE closer_first_rounds 0".into(),
-            "PROBE closer_diff_rounds 0" => "PROBE closer_diff_rounds 1".into(),
-            _ => l,
-        })
-        .collect();
-    assert_eq!(host.script_log, uo);
-}
-
-/// 1.1d keeps differences and roots on the x87 stack, and `fsin` and `fcos`
-/// reduce by the FPU's own pi (cod11-gsc-object-model.md 9.3).
-#[test]
-fn probe_math_matches_retail() {
-    let (mut vm, main) = install("probe_math");
-    let mut host = GameHost::new(
-        &vcod_server::game::profile::COD1_11,
-        vec![String::new(); 2048],
-    );
-    vm.call_now(&mut host, main, None, Vec::new())
-        .unwrap_or_else(|e| panic!("probe_math main errored: {e:?}"));
-
-    assert_eq!(host.script_log, retail_probe_lines("probe_math"));
-}
-
-/// The lines that differ from 1.1d's, on 1.5b and UO: float differences, the
-/// normalize's reciprocal stored, libm's `sin` and `cos`.
-#[test]
-fn probe_math_matches_retail_uo() {
-    const UO: &[(&str, &str)] = &[
+fn probes_that_need_only_main_match_retail() {
+    type Pairs = &'static [(&'static str, &'static str)];
+    // 1.5b and UO: each difference and distance is a float (cod11-gsc-object-model.md 9.2).
+    const CLOSER_UO: Pairs = &[
+        ("closer_second_unrounded", "0"),
+        ("closer_first_rounds", "0"),
+        ("closer_diff_rounds", "1"),
+    ];
+    // 1.5b and UO: float differences, the normalize's reciprocal stored, libm's `sin` and `cos`.
+    const MATH_UO: Pairs = &[
         ("dist_diff_kept", "8388608p1"),
         ("dsq_diff_kept", "8388608p25"),
         ("norm_a", "0 0 16777215p-24"),
@@ -283,48 +139,52 @@ fn probe_math_matches_retail_uo() {
         ("cos_90", "9253170p-77"),
         ("sin_1e24", "-12107095p-24"),
     ];
-    let (mut vm, main) = install("probe_math");
-    let mut host = GameHost::new(
-        &vcod_server::game::profile::COD1_UO,
-        vec![String::new(); 2048],
-    );
-    vm.call_now(&mut host, main, None, Vec::new())
-        .unwrap_or_else(|e| panic!("probe_math main errored: {e:?}"));
-
-    let uo: Vec<String> = retail_probe_lines("probe_math")
-        .into_iter()
-        .map(|l| {
-            let name = l.split(' ').nth(1).unwrap_or_default();
-            match UO.iter().find(|(n, _)| *n == name) {
-                Some((n, v)) => format!("PROBE {n} {v}"),
-                None => l,
-            }
-        })
-        .collect();
-    assert_eq!(host.script_log, uo);
+    // `default_mp.cfg` sets this and `makeCvarServerInfo` never overwrites a value
+    // (cod11-gsc-object-model.md 18); the probe mounts no paks.
+    const FG42: Pairs = &[("scr_allow_fg42", "0")];
+    let cases: [(&str, &HostProfile, Pairs, Pairs); 7] = [
+        ("probe_cvar", &COD1_11, &[], &[]),
+        // `dot_one_round` is 2: the sum rounds once. 1.1d, 1.5b and UO log the same.
+        ("probe_vectordot", &COD1_11, &[], &[]),
+        // 1.1d's `closer` keeps the second distance and the differences unrounded.
+        ("probe_closer", &COD1_11, &[], &[]),
+        ("probe_closer", &COD1_UO, &[], CLOSER_UO),
+        // 1.1d keeps differences and roots on the x87 stack, and `fsin` and `fcos` reduce by
+        // the FPU's own pi (cod11-gsc-object-model.md 9.3).
+        ("probe_math", &COD1_11, &[], &[]),
+        ("probe_math", &COD1_UO, &[], MATH_UO),
+        ("probe_not_string", &COD1_11, FG42, &[]),
+    ];
+    for (name, profile, cvars, differs) in cases {
+        let (mut vm, main) = install(name);
+        let mut host = GameHost::new(profile, vec![String::new(); 2048]);
+        for (k, v) in cvars {
+            host.cvars.set(k, v);
+        }
+        vm.call_now(&mut host, main, None, Vec::new())
+            .unwrap_or_else(|e| panic!("{name} main errored: {e:?}"));
+        let retail: Vec<String> = retail_probe_lines(name)
+            .into_iter()
+            .map(|l| {
+                let key = l.split(' ').nth(1).unwrap_or_default();
+                match differs.iter().find(|(k, _)| *k == key) {
+                    Some((k, v)) => format!("PROBE {k} {v}"),
+                    None => l,
+                }
+            })
+            .collect();
+        assert_eq!(host.script_log, retail, "{name} {:?}", profile.game);
+    }
 }
 
 /// Float sums under the roots, libm's trig on radians times the double `M_PI /
 /// 180`, `int()`'s `fistp` (cod2-gsc-diff.md 7).
 #[test]
 fn probe_math_matches_retail_cod2() {
-    use vcod_server::game::profile::COD2;
-    let path = "maps/mp/gametypes/probe_math".to_string();
-    let text = std::fs::read_to_string("tests/fixtures/cod2/probe_math.gsc")
-        .expect("read cod2/probe_math.gsc");
     let mut vm = Vm::new();
     vm.apply_profile(&COD2.vm);
-    let mut loader = Loader::with_dialect(
-        Box::new(ProbeSource {
-            path: path.clone(),
-            text,
-        }),
-        COD2.vm.dialect,
-    );
-    loader
-        .load(&mut vm, &path)
-        .unwrap_or_else(|e| panic!("cod2/probe_math does not load: {e:?}"));
-    let main = vm.func_ref(&path, "main");
+    let file = "tests/fixtures/cod2/probe_math.gsc";
+    let (mut vm, main) = load(file, "probe_math", vm, COD2.vm.dialect);
     let mut host = GameHost::new(&COD2, vec![String::new(); 2048]);
     vm.call_now(&mut host, main, None, Vec::new())
         .unwrap_or_else(|e| panic!("cod2/probe_math main errored: {e:?}"));
@@ -335,32 +195,23 @@ fn probe_math_matches_retail_cod2() {
     assert_eq!(host.script_log, retail);
 }
 
-/// `default_mp.cfg` sets `scr_allow_fg42 0`, and `makeCvarServerInfo` never overwrites a
-/// value (cod11-gsc-object-model.md 18). The probe mounts no paks, so the test seeds it.
-#[test]
-fn probe_not_string_matches_retail() {
-    let (mut vm, main) = install("probe_not_string");
-    let mut host = GameHost::new(
-        &vcod_server::game::profile::COD1_11,
-        vec![String::new(); 2048],
-    );
-    host.cvars.set("scr_allow_fg42", "0");
-    vm.call_now(&mut host, main, None, Vec::new())
-        .unwrap_or_else(|e| panic!("probe_not_string main errored: {e:?}"));
-
-    assert_eq!(host.script_log, retail_probe_lines("probe_not_string"));
-}
-
-/// Runs `name`'s `main` and `Callback_StartGameType` on a bare `GameHost`, the think pass
-/// after each 50 ms frame: through `call_now`, and again through `start_thread` if it
-/// suspends. Returns the log and the error a thread died of.
-fn run_stale_probe(name: &str, frames: i32) -> (Vec<String>, Option<String>) {
+/// Runs `name`'s `main` and `Callback_StartGameType` on a bare `GameHost`, `entities` spawned
+/// first, the think pass after each 50 ms frame: through `call_now`, and again through
+/// `start_thread` if it suspends. Returns the log and the error a thread died of.
+fn run_callback_probe(
+    name: &str,
+    frames: i32,
+    entities: Option<&str>,
+) -> (Vec<String>, Option<String>) {
     let run = |threaded: bool| {
         let (mut vm, main) = install(name);
-        let mut host = GameHost::new(
-            &vcod_server::game::profile::COD1_11,
-            vec![String::new(); 2048],
-        );
+        let mut host = GameHost::new(&COD1_11, vec![String::new(); 2048]);
+        if let Some(entities) = entities {
+            vm.with_cx(|cx| spawn_entities_from_string(&mut host, cx, entities))
+                .expect("spawn the entities");
+        }
+        // `main` only stores the callbacks; the engine calls
+        // `level.callbackStartGameType` itself, so this does too.
         vm.call_now(&mut host, main, None, Vec::new())
             .unwrap_or_else(|e| panic!("{name} main errored: {e:?}"));
         let level = vm.level_id();
@@ -420,7 +271,7 @@ fn probe_stale_handles_match_retail() {
         "probe_stale_self",
         "probe_stale_self_hud",
     ] {
-        let (ours, died) = run_stale_probe(name, 12);
+        let (ours, died) = run_callback_probe(name, 12, None);
         assert_eq!(ours, retail_probe_lines(name), "{name}");
         assert_eq!(died, retail_probe_fatal(name), "{name}");
     }
@@ -431,7 +282,7 @@ fn probe_stale_handles_match_retail() {
 #[test]
 fn a_thread_ends_resuming_into_a_freed_self_as_on_retail() {
     let name = "probe_self_free_hud";
-    let (ours, died) = run_stale_probe(name, 40);
+    let (ours, died) = run_callback_probe(name, 40, None);
     assert_eq!(ours, retail_probe_lines(name));
     assert_eq!(died, None);
 }
@@ -458,33 +309,10 @@ impl ScriptSource for PakWithProbe {
 /// two `main()`s. It loads as the gametype through `ScriptRuntime::load_from`.
 #[test]
 fn probe_bootstrap_matches_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
+    let Some(fs) = vcod_common::testing::game_fs_11().map(Rc::new) else {
         return;
     };
-    let fs = Rc::new(fs);
-
-    let path = "maps/mp/gametypes/probe_bootstrap".to_string();
-    let text = std::fs::read_to_string("../gsc/tests/fixtures/semantics/probe_bootstrap.gsc")
-        .expect("read probe_bootstrap.gsc");
-    let rt = ScriptRuntime::load_from(
-        Box::new(PakWithProbe {
-            fs: fs.clone(),
-            path,
-            text,
-        }),
-        fs,
-        "mp_pavlov",
-        "probe_bootstrap",
-        vec![String::new(); 2048],
-        probe_cvars(),
-        None,
-        Rc::new(vcod_server::weapons::WeaponTable::empty()),
-        0,
-        Carry::default(),
-    )
-    .expect("load mp_pavlov on probe_bootstrap");
-
-    assert_eq!(rt.script_log(), retail_probe_lines("probe_bootstrap"));
+    assert_probe_dies_as_on_retail(&fs, "probe_bootstrap", false, 0);
 }
 
 /// What a level boundary leaves of `game[]`, `level` and an entity handle. `rotation` is
@@ -588,13 +416,19 @@ fn probe_persist_exit_save_matches_retail() {
 /// a loaded effect is still found, in any case, and a new one ends the thread.
 #[test]
 fn probe_loadfx_wait_matches_retail() {
-    assert_probe_dies_as_on_retail("probe_loadfx_wait", false);
+    let Some(fs) = vcod_common::testing::game_fs_11().map(Rc::new) else {
+        return;
+    };
+    assert_probe_dies_as_on_retail(&fs, "probe_loadfx_wait", false, 4);
 }
 
 /// cod11-gsc-language.md, "Precache builtins". One probe a fatal case: each
 /// kills the retail server, where ours ends the thread.
 #[test]
 fn probe_precache_wait_matches_retail() {
+    let Some(fs) = vcod_common::testing::game_fs_11().map(Rc::new) else {
+        return;
+    };
     for name in [
         "probe_precache_empty",
         "probe_precache_icon_full",
@@ -605,7 +439,7 @@ fn probe_precache_wait_matches_retail() {
         "probe_precache_wait_shellshock",
         "probe_precache_wait_string",
     ] {
-        assert_probe_dies_as_on_retail(name, false);
+        assert_probe_dies_as_on_retail(&fs, name, false, 4);
     }
 }
 
@@ -613,6 +447,9 @@ fn probe_precache_wait_matches_retail() {
 /// any case and reads back as precached. The player-scoped ones run in a connect callback.
 #[test]
 fn probe_late_index_matches_retail() {
+    let Some(fs) = vcod_common::testing::game_fs_11().map(Rc::new) else {
+        return;
+    };
     for (name, player) in [
         ("probe_late_index", false),
         ("probe_late_attach", false),
@@ -627,13 +464,16 @@ fn probe_late_index_matches_retail() {
         ("probe_late_statusicon", true),
         ("probe_late_viewmodel", true),
     ] {
-        assert_probe_dies_as_on_retail(name, player);
+        assert_probe_dies_as_on_retail(&fs, name, player, 4);
     }
 }
 
 /// cod11-gsc-object-model.md 24.
 #[test]
 fn probe_attach_matches_retail() {
+    let Some(fs) = vcod_common::testing::game_fs_11().map(Rc::new) else {
+        return;
+    };
     for name in [
         "probe_attach_badindex",
         "probe_attach_badtag",
@@ -642,18 +482,14 @@ fn probe_attach_matches_retail() {
         "probe_attach_twice_notag",
         "probe_detach_missing",
     ] {
-        assert_probe_dies_as_on_retail(name, false);
+        assert_probe_dies_as_on_retail(&fs, name, false, 4);
     }
 }
 
-/// Runs `name` as mp_pavlov's gametype through the real bootstrap for four
+/// Runs `name` as mp_pavlov's gametype through the real bootstrap for `frames`
 /// frames, a client connecting on the second when `player` is set, and
 /// compares its lines and the error it dies of with retail's.
-fn assert_probe_dies_as_on_retail(name: &str, player: bool) {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    let fs = Rc::new(fs);
+fn assert_probe_dies_as_on_retail(fs: &Rc<Pk3Fs>, name: &str, player: bool, frames: i32) {
     let path = format!("maps/mp/gametypes/{name}");
     let text = std::fs::read_to_string(format!("../gsc/tests/fixtures/semantics/{name}.gsc"))
         .unwrap_or_else(|e| panic!("read {name}.gsc: {e}"));
@@ -663,7 +499,7 @@ fn assert_probe_dies_as_on_retail(name: &str, player: bool) {
             path,
             text,
         }),
-        fs,
+        fs.clone(),
         "mp_pavlov",
         name,
         vec![String::new(); 2048],
@@ -674,7 +510,7 @@ fn assert_probe_dies_as_on_retail(name: &str, player: bool) {
         Carry::default(),
     )
     .unwrap_or_else(|e| panic!("load mp_pavlov on {name}: {e:?}"));
-    for frame in 1..=4 {
+    for frame in 1..=frames {
         if player && frame == 2 {
             rt.push_client_event(ClientEvent::Connect {
                 slot: 0,

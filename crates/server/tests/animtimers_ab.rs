@@ -10,7 +10,7 @@ use crate::common;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 use vcod_common::pk3::Pk3Fs;
@@ -137,16 +137,6 @@ fn ours(
     let weapon = vcod_server::defs::Defs::of(p)
         .weapon_index(&cap.weapon)
         .unwrap() as u8;
-    let frame = |sv: &mut vcod_server::Server,
-                 cl: &mut vcod_common::net::NetClient<common::ClientEnd>,
-                 join: &mut common::Join,
-                 now: Instant| {
-        for e in common::step(sv, &q, cl, now) {
-            if let vcod_common::net::NetEvent::ServerCommand(tokens) = e {
-                join.on_server_command(&tokens, cl, now);
-            }
-        }
-    };
     let mut placed_at = None;
     for i in 0..400 {
         now += Duration::from_millis(common::FRAME_MS as u64);
@@ -154,7 +144,7 @@ fn ours(
             weapon,
             ..NULL_USERCMD
         });
-        frame(&mut sv, &mut cl, &mut join, now);
+        common::step_joining(&mut sv, &q, &mut cl, &mut join, now);
         let on_spot = cl.snapshots().newest().is_some_and(|s| {
             let o = s.ps.origin(p);
             s.ps.field_i32(p, "pm_type") == 0
@@ -180,7 +170,9 @@ fn ours(
     let last = cap.snaps.last().unwrap().t;
     let mut next_cmd = 0;
     let mut out = BTreeMap::new();
+    let mut budget = common::Budget::until(&cl, last);
     loop {
+        budget.frame(&cl);
         let t = cl
             .snapshots()
             .newest()
@@ -215,7 +207,7 @@ fn ours(
             cl.send_cmds(&batch);
         }
         now += Duration::from_millis(common::FRAME_MS as u64);
-        frame(&mut sv, &mut cl, &mut join, now);
+        common::step_joining(&mut sv, &q, &mut cl, &mut join, now);
         if let Some(s) = cl.snapshots().newest() {
             let ct = s.ps.field_i32(p, "commandTime");
             out.insert(

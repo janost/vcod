@@ -35,21 +35,22 @@ const VERSIONS: [(Mount, &str); 3] = [
     (vcod_common::testing::uo_fs, "-uo"),
 ];
 
-/// How long after its connect the client's first snapshot lands on ours.
-const FIRST_SNAP_AFTER_JOIN_MS: i64 = 400;
-
-/// Ours' script log, its runtime errors and the client's first snapshot
-/// time.
+/// Ours' script log and its runtime errors.
 struct Ours {
     log: Vec<String>,
     aborts: Vec<String>,
-    first_snap: Option<i32>,
 }
 
 /// Runs the probe on ours under `cvars` (the capture's `+set`s), the
-/// client's join started `late_ms` earlier than [`FIRST_SNAP_AFTER_JOIN_MS`]
-/// puts it, to `PROBE done`.
-fn run_once(fs: Pk3Fs, probe: Probe, text: &str, cvars: &[(&str, &str)], late_ms: i64) -> Ours {
+/// client's join started `late_ms` earlier than [`common::FIRST_SNAP_AFTER_JOIN_MS`]
+/// puts it, to `PROBE done`; or the `late_ms` that puts its first snapshot on the capture's.
+fn run_once(
+    fs: Rc<Pk3Fs>,
+    probe: Probe,
+    text: &str,
+    cvars: &[(&str, &str)],
+    late_ms: i64,
+) -> Result<Ours, i64> {
     let (name, source) = probe;
     let p = vcod_server::server::install_protocol(&fs);
     let (mut sv, mut now) = common::Boot {
@@ -67,7 +68,7 @@ fn run_once(fs: Pk3Fs, probe: Probe, text: &str, cvars: &[(&str, &str)], late_ms
         ..Default::default()
     };
     let first = hold.ran.first().expect("the capture's CMDS lines").0;
-    while (sv.game_time_ms() as i64) < first as i64 - FIRST_SNAP_AFTER_JOIN_MS - late_ms {
+    while (sv.game_time_ms() as i64) < first as i64 - common::FIRST_SNAP_AFTER_JOIN_MS - late_ms {
         now += Duration::from_millis(FRAME_MS as u64);
         sv.tick(now);
         sv.take_outgoing();
@@ -75,7 +76,7 @@ fn run_once(fs: Pk3Fs, probe: Probe, text: &str, cvars: &[(&str, &str)], late_ms
     let q = Rc::new(RefCell::new(Queues::default()));
     let mut cl = NetClient::start_with_qport(ClientEnd(q.clone()), now, 0x2001);
     let mut join = Join::new("allies", "m1carbine_mp");
-    let mut first_snap = None;
+    let mut joined = false;
     for _ in 0..3000 {
         now += Duration::from_millis(FRAME_MS as u64);
         // Playing or dead (`pm_type` 6): the corpse falls on the cmds too.
@@ -97,17 +98,19 @@ fn run_once(fs: Pk3Fs, probe: Probe, text: &str, cvars: &[(&str, &str)], late_ms
             }
         }
         if let Some(s) = cl.snapshots().newest() {
-            first_snap.get_or_insert(s.server_time.raw());
+            if !joined && s.server_time.raw() != first {
+                return Err(late_ms + i64::from(s.server_time.raw() - first));
+            }
+            joined = true;
         }
         if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
             break;
         }
     }
-    Ours {
+    Ok(Ours {
         log: sv.script_log().to_vec(),
         aborts: sv.script_aborts(),
-        first_snap,
-    }
+    })
 }
 
 /// The `PROBE` lines of a log, from the tag on.
@@ -142,13 +145,11 @@ fn replay_with(probe: Probe, name: &str, cvars: &[(&str, &str)], errors: usize) 
         let Some(fs) = mount() else { continue };
         let fixture = fixture(name, tag);
         let text = std::fs::read_to_string(&fixture).unwrap();
-        let mut ours = run_once(fs, probe, &text, cvars, 0);
-        // How long ours takes to join differs from retail: rerun once so the
-        // client's first snapshot falls on retail's.
-        let first = common::cmds_ran(&text, "")[0].0;
-        if let Some(t) = ours.first_snap.filter(|&t| t != first) {
-            ours = run_once(mount().unwrap(), probe, &text, cvars, (t - first) as i64);
-        }
+        let fs = Rc::new(fs);
+        let guess = common::join_guess(vcod_server::server::install_protocol(&fs));
+        let ours = common::aligned(guess, |late| {
+            run_once(fs.clone(), probe, &text, cvars, late)
+        });
         // 1.5b's error function returns (cod11-gsc-language.md 9.1.2).
         let errors = if tag == "-1.5" { 0 } else { errors };
         assert_eq!(ours.aborts.len(), errors, "{fixture}: {:?}", ours.aborts);
