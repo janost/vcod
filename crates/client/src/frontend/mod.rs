@@ -9,9 +9,10 @@
 pub mod browser;
 pub mod cod2;
 pub mod create;
+pub mod edit_field;
 mod feeder;
 pub mod item_rules;
-mod listbox;
+pub mod listbox;
 mod options;
 mod players;
 pub mod profiles;
@@ -226,7 +227,7 @@ struct ItemState {
     /// An edit field's `cursorPos` (item `+0x24c`) and `paintOffset`
     /// (edit data `+0x1c`), in characters; they outlive the edit and a
     /// close, until a load (`Item_TextField_HandleKey`, 0x40012690).
-    edit: options::EditPos,
+    edit: edit_field::EditPos,
 }
 
 pub struct Ui {
