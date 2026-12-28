@@ -386,6 +386,28 @@ PROBE pass 2 mp_pavlov found 1 now 2
 PROBE pass 3 mp_brecourt found 2 now 3
 PROBE after_pass 3
 
+# probe_hud_defaults
+PROBE x [0]
+PROBE y [0]
+PROBE z undefined
+PROBE fontscale [1]
+PROBE font [default]
+PROBE alignx [left]
+PROBE aligny [top]
+PROBE horzalign undefined
+PROBE vertalign undefined
+PROBE color [(1.00, 1.00, 1.00)]
+PROBE alpha [1]
+PROBE glowcolor undefined
+PROBE glowalpha undefined
+PROBE sort [0]
+PROBE foreground undefined
+PROBE hidewhendead undefined
+PROBE hidewheninmenu undefined
+PROBE archived [1]
+PROBE label [0]
+PROBE hud_defaults done
+
 # probe_late_attach
 PROBE at late_attach
 PROBE_FATAL model 'xmodel/probe_never' not precached

@@ -64,10 +64,9 @@ pub(crate) fn hud_receiver(host: &GameHost, recv: Recv) -> Result<EntId, ErrorKi
 /// `newHudElem()` (0x4b184): the first free record, owned by `ENTITYNUM_NONE`, so every client is
 /// sent it. An error with the pool full, as on retail.
 pub fn new_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
-    Ok(Value::Entity(host.ents.spawn_hud_elem_for(
-        cx,
-        host.profile.game == vcod_common::game::Game::Cod4,
-    )?))
+    Ok(Value::Entity(
+        host.ents.spawn_hud_elem(cx, host.profile.game)?,
+    ))
 }
 
 /// `newClientHudElem(player)` (`GScr_NewClientHudElem` 0x4b298): the owner is the player's entity
@@ -80,9 +79,7 @@ pub fn new_client_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: 
         return Err(ErrorKind::BadType("not a client"));
     };
     let owner = slot.index() as u32;
-    let elem = host
-        .ents
-        .spawn_hud_elem_for(cx, host.profile.game == vcod_common::game::Game::Cod4)?;
+    let elem = host.ents.spawn_hud_elem(cx, host.profile.game)?;
     with_hud(host, elem, |h| h.owner = owner)?;
     Ok(Value::Entity(elem))
 }
@@ -97,9 +94,7 @@ pub fn new_team_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[
         "spectator" => TEAM_SPECTATOR,
         _ => return Err(ErrorKind::BadType("not a team name")),
     };
-    let elem = host
-        .ents
-        .spawn_hud_elem_for(cx, host.profile.game == vcod_common::game::Game::Cod4)?;
+    let elem = host.ents.spawn_hud_elem(cx, host.profile.game)?;
     with_hud(host, elem, |h| h.team = team)?;
     Ok(Value::Entity(elem))
 }
@@ -266,7 +261,7 @@ pub(super) fn reset(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Valu
         }
     })?;
     if let Some(e) = host.ents.get_mut(id) {
-        e.engine = crate::game::entity::hud_defaults(false);
+        e.engine = crate::game::entity::hud_defaults(host.profile.game);
     }
     Ok(Value::Undefined)
 }

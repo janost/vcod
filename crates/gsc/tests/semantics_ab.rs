@@ -223,6 +223,7 @@ const RUN_IN_SERVER_CRATE: &[(&str, &[&str])] = &[
             "probe_detach_missing",
             "probe_ents",
             "probe_hostname",
+            "probe_hud_defaults",
             "probe_late_attach",
             "probe_late_index",
             "probe_late_label",

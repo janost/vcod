@@ -287,6 +287,25 @@ index, the timers' deadline, `setValue`'s number, `setText`'s string index,
 the owner and team the wire build filters on) has no script field; the
 fourteen hudelem methods write it.
 
+#### What an unwritten field reads
+
+VERIFIED (`probe_hud_defaults` on 1.1d, 1.5b, UO, CoD2 1.3 and CoD4 1.7): a
+new element has a value in every field of its game's table, so
+`h.x = h.x + 10` works on one no script placed. The same reads gave the same
+lines on a `newTeamHudElem` (all five), and after eleven fields were written
+and `reset()` ran (1.1d, UO, CoD2, CoD4).
+
+| fields | value |
+|---|---|
+| `x`, `y`, `sort`, `label`; `z` and `foreground` from CoD2 on; `hidewhendead`, `hidewheninmenu` and `glowalpha` on CoD4 | 0 |
+| `font`, `alignx`, `aligny`, `horzalign`, `vertalign` | the first name of the table: `default`, `left`, `top`, `subleft`, `subtop` |
+| `fontscale` | 1, on CoD4 0 |
+| `color`, `alpha`, `archived` | `(1, 1, 1)`, 1, 1 |
+| `glowcolor` (CoD4) | `(0, 0, 0)` |
+
+A name the game's table lacks is a script field, undefined. vcod:
+`entity::hud_defaults`.
+
 ## 6. Radiant fields come from a file, not a table
 
 `GScr_AddFieldsForRadiant` (0x62470) is three instructions:

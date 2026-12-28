@@ -883,7 +883,7 @@ pub(super) mod tests {
             let (mut host, _) = cod4_host(cx);
             host.initializing = false;
             let hud = Some(Target::Entity(
-                host.ents.spawn_hud_elem_for(cx, true).unwrap(),
+                host.ents.spawn_hud_elem(cx, host.profile.game).unwrap(),
             ));
             let mut set = |v: Value| super::super::hud::set_text(&mut host, cx, hud, &[v]);
             set(Value::Int(5)).unwrap();

@@ -11,7 +11,7 @@ use vcod_common::pk3::Pk3Fs;
 use vcod_gsc::{Dialect, FuncRef, Loader, ScriptSource, Value, Vm};
 use vcod_server::cvars::Cvars;
 use vcod_server::game::host::{ClientEvent, GameHost};
-use vcod_server::game::profile::{COD1_11, COD1_UO, COD2, HostProfile};
+use vcod_server::game::profile::{COD1_11, COD1_UO, COD2, COD4, HostProfile};
 use vcod_server::game::script::{Carry, ScriptRuntime};
 use vcod_server::game::spawn::spawn_entities_from_string;
 
@@ -142,7 +142,26 @@ fn probes_that_need_only_main_match_retail() {
     // `default_mp.cfg` sets this and `makeCvarServerInfo` never overwrites a value
     // (cod11-gsc-object-model.md 18); the probe mounts no paks.
     const FG42: Pairs = &[("scr_allow_fg42", "0")];
-    let cases: [(&str, &HostProfile, Pairs, Pairs); 9] = [
+    const HUD_COD2: Pairs = &[
+        ("z", "[0]"),
+        ("horzalign", "[subleft]"),
+        ("vertalign", "[subtop]"),
+        ("color", "[(1, 1, 1)]"),
+        ("foreground", "[0]"),
+    ];
+    const HUD_COD4: Pairs = &[
+        ("z", "[0]"),
+        ("fontscale", "[0]"),
+        ("horzalign", "[subleft]"),
+        ("vertalign", "[subtop]"),
+        ("color", "[(1, 1, 1)]"),
+        ("glowcolor", "[(0, 0, 0)]"),
+        ("glowalpha", "[0]"),
+        ("foreground", "[0]"),
+        ("hidewhendead", "[0]"),
+        ("hidewheninmenu", "[0]"),
+    ];
+    let cases: [(&str, &HostProfile, Pairs, Pairs); 12] = [
         ("probe_cvar", &COD1_11, &[], &[]),
         // `dot_one_round` is 2: the sum rounds once. 1.1d, 1.5b and UO log the same.
         ("probe_vectordot", &COD1_11, &[], &[]),
@@ -157,9 +176,16 @@ fn probes_that_need_only_main_match_retail() {
         // 1.5b logs the same.
         ("probe_string_args", &COD1_11, &[], &[]),
         ("probe_string_args", &COD1_UO, &[], &[]),
+        // 1.5b and UO log the same.
+        ("probe_hud_defaults", &COD1_11, &[], &[]),
+        ("probe_hud_defaults", &COD2, &[], HUD_COD2),
+        ("probe_hud_defaults", &COD4, &[], HUD_COD4),
     ];
     for (name, profile, cvars, differs) in cases {
-        let (mut vm, main) = install(name);
+        let file = format!("../gsc/tests/fixtures/semantics/{name}.gsc");
+        let mut vm = Vm::new();
+        vm.apply_profile(&profile.vm);
+        let (mut vm, main) = load(&file, name, vm, profile.vm.dialect);
         let mut host = GameHost::new(profile, vec![String::new(); 2048]);
         for (k, v) in cvars {
             host.cvars.set(k, v);

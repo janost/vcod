@@ -4162,7 +4162,7 @@ mod tests {
     #[test]
     fn color_and_alpha_share_one_packed_word() {
         let (mut vm, mut host) = fixture();
-        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx).unwrap());
+        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx, host.profile.game).unwrap());
         vm.with_cx(|cx| {
             let color = cx.intern_folded("color");
             let alpha = cx.intern_folded("alpha");
@@ -4190,7 +4190,7 @@ mod tests {
     #[test]
     fn a_hud_label_stores_a_localized_index() {
         let (mut vm, mut host) = fixture();
-        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx).unwrap());
+        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx, host.profile.game).unwrap());
         vm.with_cx(|cx| {
             let label = cx.intern_folded("label");
             let key = Value::Localized(cx.intern_exact("MPSCRIPT_KILLCAM"));
@@ -4209,7 +4209,7 @@ mod tests {
             ("aligny", ["top", "middle", "bottom"]),
         ];
         let (mut vm, mut host) = fixture();
-        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx).unwrap());
+        let h = vm.with_cx(|cx| host.ents.spawn_hud_elem(cx, host.profile.game).unwrap());
         vm.with_cx(|cx| {
             for (field, names) in TABLES {
                 let f = cx.intern_folded(field);
