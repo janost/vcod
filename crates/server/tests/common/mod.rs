@@ -2664,10 +2664,10 @@ pub fn join_guess(p: &vcod_common::net::protocol::Cod1Wire) -> i64 {
 
 /// `run` at `guess`. A run that finds ours off retail's clock gives up with the right value
 /// as `Err` and gets one more run, at that.
-pub fn aligned<T>(guess: i64, run: impl Fn(i64) -> Result<T, i64>) -> T {
+pub fn aligned<L: Copy + std::fmt::Debug, T>(guess: L, run: impl Fn(L) -> Result<T, L>) -> T {
     run(guess)
         .or_else(&run)
-        .unwrap_or_else(|t| panic!("ours was still off on the second run: {t}"))
+        .unwrap_or_else(|t| panic!("ours was still off on the second run: {t:?}"))
 }
 
 /// `client-probes/<probe>.gsc` on ours with one axis `--probe-uo-weapon direct` client

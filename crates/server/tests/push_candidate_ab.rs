@@ -19,8 +19,6 @@ const FIXTURE: &str = "tests/fixtures/movers/mp_carentan-dm-pushcand.txt";
 const FIXTURE_15: &str = "tests/fixtures/movers/mp_carentan-dm-pushcand-1.5.txt";
 const FIXTURE_UO: &str = "tests/fixtures/movers/mp_carentan-dm-pushcand-uo.txt";
 
-/// How long before its first snapshot a capture's client starts joining.
-const FIRST_SNAP_AFTER_JOIN_MS: i64 = 400;
 /// The spectator joined this long before the first allied client.
 const SPECTATOR_AHEAD_MS: i64 = 2000;
 /// The capture's allied clients, slots 1 and 2.
@@ -61,7 +59,7 @@ struct Ours {
 /// their first snapshots fall on retail's, `late` starting each that much
 /// earlier.
 fn run_once(
-    fs: vcod_common::pk3::Pk3Fs,
+    fs: std::rc::Rc<vcod_common::pk3::Pk3Fs>,
     retail: &str,
     seed: Option<(u32, usize)>,
     late: [i64; 2],
@@ -93,7 +91,7 @@ fn run_once(
         WHO.map(|who| common::cmds_walls(retail, who).into_iter().collect());
     let starts: [i64; 2] = std::array::from_fn(|i| {
         holds[i].ran.first().expect("the capture's CMDS lines").0 as i64
-            - FIRST_SNAP_AFTER_JOIN_MS
+            - common::FIRST_SNAP_AFTER_JOIN_MS
             - late[i]
     });
     let spec_start = starts[0] - SPECTATOR_AHEAD_MS;
@@ -200,14 +198,20 @@ fn check(fs: fn() -> Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
         return;
     };
     let retail_text = std::fs::read_to_string(fixture).unwrap();
-    let mut ours = run_once(first_fs, &retail_text, stuck_seed(fixture), [0, 0]);
+    let fs = std::rc::Rc::new(first_fs);
+    let want: [i32; 2] = WHO.map(|who| common::cmds_ran(&retail_text, who)[0].0);
+    let guess = common::join_guess(vcod_server::server::install_protocol(&fs));
     // A join that took a frame more or less than retail's runs again,
     // shifted by the difference.
-    let want: [i32; 2] = WHO.map(|who| common::cmds_ran(&retail_text, who)[0].0);
-    if ours.first.iter().zip(want).any(|(f, w)| *f != Some(w)) {
-        let late = std::array::from_fn(|i| ours.first[i].map_or(0, |f| (f - want[i]) as i64));
-        ours = run_once(fs().unwrap(), &retail_text, stuck_seed(fixture), late);
-    }
+    let ours = common::aligned([guess; 2], |late| {
+        let ours = run_once(fs.clone(), &retail_text, stuck_seed(fixture), late);
+        if ours.first.iter().zip(want).all(|(f, w)| *f == Some(w)) {
+            return Ok(ours);
+        }
+        Err(std::array::from_fn(|i| {
+            late[i] + ours.first[i].map_or(0, |f| (f - want[i]) as i64)
+        }))
+    });
     assert!(
         ours.log.iter().any(|l| l.contains("PROBE done")),
         "the probe never finished on ours"
