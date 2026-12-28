@@ -378,8 +378,8 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2
   vcod is brighter, blue where it is darker.
 - Both run windowed (800 x 600 by default), so each shot is the framebuffer
   before the ramp (`cod11-demos.md` 10.4). Retail's shots repeat byte for
-  byte from run to run. vcod's do too, but for a surface its shader
-  animates (water, flags): that runs on under `cl_freezeDemo`.
+  byte from run to run. vcod's do too: `cl_freezeDemo` holds its shaders'
+  clock. Its effects run on.
 - vcod runs on a nested `kwin_wayland --virtual`, retail on run.sh's.
 - The spots are the demos in `crates/common/tests/fixtures/shots/`, whose
   README has the eye and the recipe of each (CoD2's in
@@ -391,10 +391,11 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2
 - The spectator HUD is masked: vcod's CoD1 HUD has no `cg_draw2D`, and its
   spectator HUD differs from retail's.
 - Mesa gives retail `GL_ATI_fragment_shader` and `GL_NV_fog_distance`, so it
-  draws bump-mapped water and radial fog. vcod draws the scripts' stages for
-  cards without them (`cod11-shader-scripts.md` 7) and planar fog.
-  `MESA_EXTENSION_OVERRIDE="-GL_ATI_fragment_shader -GL_NV_fog_distance"`
-  puts retail on the same path; `harbor_water` then passes.
+  draws bump-mapped water and radial fog. vcod has the fog, but draws the
+  scripts' water stages for cards without the first
+  (`cod11-shader-scripts.md` 7).
+  `MESA_EXTENSION_OVERRIDE="-GL_ATI_fragment_shader"` puts retail on the
+  same path.
 - On CoD2 every edge differs by a thin line: vcod's picture lies about half
   a pixel up and left of retail's (INFERRED: Direct3D 9's pixel centres).
   The blocks average it out.
