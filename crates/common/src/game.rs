@@ -2,6 +2,7 @@
 //! Offensive) is its [`crate::net::protocol::Cod1Wire`]
 //! ([`crate::net::protocol::install_protocol`]); the game sits above it.
 
+use std::ffi::OsStr;
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,11 +51,6 @@ impl Game {
         }
     }
 
-    /// `--game` when given, else what `root` holds.
-    pub fn resolve(flag: Option<Game>, root: &Path) -> Game {
-        flag.unwrap_or_else(|| Game::detect(root))
-    }
-
     /// Whether its search path is `.iwd`s: material files, `.iwi` images and
     /// the renderer's CoD2 passes, which CoD4 draws through too.
     pub const fn uses_iwds(self) -> bool {
@@ -73,6 +69,15 @@ impl Game {
             Game::Cod1 => COD1_MASTER,
             Game::Cod2 => COD2_MASTER,
             Game::Cod4 => COD4_MASTER,
+        }
+    }
+
+    /// The name `--game` takes.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Game::Cod1 => "cod1",
+            Game::Cod2 => "cod2",
+            Game::Cod4 => "cod4",
         }
     }
 
@@ -119,20 +124,67 @@ pub fn check_flags(
     Ok(())
 }
 
-impl std::str::FromStr for Game {
+/// What `--game` names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameFlag {
+    Of(Game),
+    /// CoD1 with the mod folder `uo`.
+    Uo,
+}
+
+impl std::str::FromStr for GameFlag {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, String> {
         match s.to_ascii_lowercase().as_str() {
-            "cod1" => Ok(Game::Cod1),
-            "cod2" => Ok(Game::Cod2),
-            "cod4" => Ok(Game::Cod4),
-            "uo" | "coduo" => Err(format!(
-                "unknown game {s:?}: United Offensive is cod1 with --mod-dir uo"
-            )),
-            _ => Err(format!("unknown game {s:?}: cod1, cod2 or cod4")),
+            "cod1" => Ok(GameFlag::Of(Game::Cod1)),
+            "uo" => Ok(GameFlag::Uo),
+            "cod2" => Ok(GameFlag::Of(Game::Cod2)),
+            "cod4" => Ok(GameFlag::Of(Game::Cod4)),
+            _ => Err(format!("unknown game {s:?}: cod1, uo, cod2 or cod4")),
         }
     }
+}
+
+/// The game a binary starts in `root` and its `--mod-dir`. `mod_dir` is the flag's value when it was
+/// given, `program` the path the process was started by, `chosen` [`crate::game_dir::chosen_by`].
+pub fn pick(
+    flag: Option<GameFlag>,
+    mod_dir: Option<&str>,
+    program: &OsStr,
+    root: &Path,
+    chosen: &str,
+) -> anyhow::Result<(Game, String)> {
+    let name = Path::new(program).file_name().unwrap_or_default();
+    let name = name.to_string_lossy();
+    let by_name = flag.is_none() && mod_dir.is_none() && name.to_ascii_lowercase().contains("uo");
+    if flag != Some(GameFlag::Uo) && !by_name {
+        let game = match flag {
+            Some(GameFlag::Of(game)) => game,
+            _ => Game::detect(root),
+        };
+        return Ok((game, mod_dir.unwrap_or("main").to_string()));
+    }
+    if let Some(other) = mod_dir.filter(|d| !d.eq_ignore_ascii_case("uo")) {
+        anyhow::bail!(
+            "--game uo reads the folder uo, not --mod-dir {other}. Leave one of the two out."
+        );
+    }
+    if !crate::game_dir::has_uo(root) {
+        let fix = match by_name {
+            true => format!(
+                "The program's file name, {name}, asks for it: rename the program, or name the \
+                 game with --game."
+            ),
+            false => "Name the folder that holds main and uo with --game-dir.".to_string(),
+        };
+        anyhow::bail!(
+            "United Offensive is not installed in {} ({chosen}): it has no uo folder with \
+             pakuo*.pk3 files. {fix}",
+            root.display()
+        );
+    }
+    Ok((Game::Cod1, "uo".to_string()))
 }
 
 #[cfg(test)]
@@ -193,11 +245,60 @@ mod tests {
     #[test]
     fn the_flag_overrides_detection() {
         let root = install(&["main/iw_00.iwd"], &[]);
-        assert_eq!(Game::resolve(Some(Game::Cod1), root.path()), Game::Cod1);
-        assert_eq!(Game::resolve(None, root.path()), Game::Cod2);
-        assert_eq!("CoD4".parse::<Game>(), Ok(Game::Cod4));
-        assert!("cod3".parse::<Game>().is_err());
-        let e = "uo".parse::<Game>().unwrap_err();
-        assert!(e.contains("--mod-dir uo"), "{e}");
+        let flag = |s: &str| s.parse::<GameFlag>();
+        let of = |flag| {
+            pick(flag, None, "vcod".as_ref(), root.path(), "x")
+                .unwrap()
+                .0
+        };
+        assert_eq!(of(flag("CoD1").ok()), Game::Cod1);
+        assert_eq!(of(None), Game::Cod2);
+        assert_eq!(of(flag("cod4").ok()), Game::Cod4);
+        assert!(flag("cod3").is_err());
+    }
+
+    /// `--game uo` and a program named after it start CoD1 over `uo`; the other flags win over the
+    /// name.
+    #[test]
+    fn united_offensive_starts_by_flag_and_by_name() {
+        let uo = install(&["main/pak0.pk3", "UO/PakUO00.pk3"], &[]);
+        let plain = install(&["main/pak0.pk3", "uo/mymod.pk3"], &[]);
+        let run = |program: &str, game: &str, mod_dir: Option<&str>, root: &Path| {
+            let flag = (!game.is_empty()).then(|| game.parse().unwrap());
+            pick(flag, mod_dir, program.as_ref(), root, "--game-dir")
+                .map(|(g, dir)| (g, dir.to_ascii_lowercase()))
+                .map_err(|e| e.to_string())
+        };
+        for (program, game, mod_dir, want) in [
+            ("vcod", "uo", None, "uo"),
+            ("vcod", "UO", Some("UO"), "uo"),
+            ("vcod", "", Some("uo"), "uo"),
+            ("vcoduo", "", None, "uo"),
+            ("/games/VCoDUO.exe", "", None, "uo"),
+            ("vcoduo-server", "", None, "uo"),
+            ("vcod", "", None, "main"),
+            ("vcod.exe", "", None, "main"),
+            ("vcod-server", "", None, "main"),
+            ("vcod-server.exe", "", None, "main"),
+            ("/games/uo/vcod", "", None, "main"),
+            ("vcoduo", "cod1", None, "main"),
+            ("vcoduo", "", Some("main"), "main"),
+            ("vcoduo", "", Some("mymod"), "mymod"),
+        ] {
+            assert_eq!(
+                run(program, game, mod_dir, uo.path()),
+                Ok((Game::Cod1, want.to_string())),
+                "{program} --game {game:?} --mod-dir {mod_dir:?}"
+            );
+        }
+        let e = run("vcod", "uo", Some("main"), uo.path()).unwrap_err();
+        assert!(e.contains("--mod-dir main"), "{e}");
+        let e = run("vcod", "uo", None, plain.path()).unwrap_err();
+        assert!(
+            e.contains("not installed") && !e.contains("file name"),
+            "{e}"
+        );
+        let e = run("vcoduo", "", None, plain.path()).unwrap_err();
+        assert!(e.contains("file name, vcoduo,"), "{e}");
     }
 }

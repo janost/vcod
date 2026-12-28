@@ -4,10 +4,12 @@
 
 use super::*;
 use std::net::UdpSocket;
+use std::path::PathBuf;
 use std::time::Duration;
 use vcod_cod4::net::conn::{Conn, Cp, Join};
 use vcod_cod4::net::download::{DownloadEvent, DownloadMsg, Downloads, Wanted, iwd_file_checksum};
 use vcod_cod4::net::parse::Op;
+use vcod_common::game_dir::Home;
 
 /// What the client saw.
 #[derive(Default)]
@@ -223,11 +225,13 @@ fn a_server_without_downloads_refuses_with_retails_key() {
 /// The level still loads.
 #[test]
 fn an_unreadable_iwd_is_left_out_of_the_pure_lists() {
-    let main = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let main = root.path().join("main");
+    std::fs::create_dir(&main).unwrap();
     let iwd = vcod_common::testing::pk3_bytes();
-    std::fs::write(main.path().join("good.iwd"), &iwd).unwrap();
-    std::fs::write(main.path().join("bad.iwd"), b"no zip").unwrap();
-    let lists = pure_lists(&[main.path().to_path_buf()], 7).unwrap();
+    std::fs::write(main.join("good.iwd"), &iwd).unwrap();
+    std::fs::write(main.join("bad.iwd"), b"no zip").unwrap();
+    let lists = pure_lists(&Home::from(root.path()).layer("main"), 7).unwrap();
     assert_eq!(lists.names, ["good"]);
     assert_eq!((lists.sums.len(), lists.keyed.len()), (1, 1));
 }

@@ -11,6 +11,11 @@
 //	outside its surface's bounds. The first two of each map are controls,
 //	a drop onto a placement both clips agree on.
 //
+//	UO's mp_foy asks another question: which placements the clip map holds
+//	(docs/research/xmodel-v14-format.md 5.3.2.3). Each prop takes two drops,
+//	through its middle and beside it: six props ahead of entity block 1123,
+//	whose empty value ends the clip map's pass, and six past it.
+//
 //	PROBE mtrace <time> <segment> <entity number or -1> <fraction> <normal> <position>
 //	PROBE mdone <time>
 
@@ -71,6 +76,35 @@ segs(map)
 		// a sliver of the truck's cab, under a thousandth of a square unit
 		s[s.size] = (1580.125, 592.625, 246.5);
 		s[s.size] = (1593.125, 581.25, 196.375);
+	}
+	else if (map == "mp_foy")
+	{
+		// blocks 1119, 695, 807, 667, 990 and 109
+		s = drops(s, (-746.8, 84.3, 236.2), 276, 28.1);
+		s = drops(s, (-1732, 12216.7, 407.8), 624, 151);
+		s = drops(s, (3400.4, -7510.5, 160), 400, 157.6);
+		s = drops(s, (-2393.1, 6387.8, 49.7), 251, -35);
+		s = drops(s, (4284, -1483.9, 288), 266, 31.4);
+		s = drops(s, (-1348.6, -5940.6, 269.6), 398, 193.3);
+		// blocks 2079, 1148, 1264, 1390, 1375 and 1211
+		s = drops(s, (2393.3, 427.9, 91.9), 260, 38);
+		s = drops(s, (-6065, -8962.3, 777.4), 726, 167);
+		s = drops(s, (-1737.8, 8021.9, 227.2), 239, 25.2);
+		s = drops(s, (-431.7, -2227.2, 77.1), 270, 29.4);
+		s = drops(s, (2463, -1666, 251.7), 248, 27.5);
+		s = drops(s, (-935, -7423.5, 336.9), 403, 185);
+	}
+	return s;
+}
+
+//	`down` from `top` through a prop's middle, and again `beside` it in x.
+drops(s, top, down, beside)
+{
+	for (i = 0; i < 2; i++)
+	{
+		p = top + (beside * i, 0, 0);
+		s[s.size] = p;
+		s[s.size] = p - (0, 0, down);
 	}
 	return s;
 }

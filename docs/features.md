@@ -17,12 +17,15 @@ still missing against retail, and what vcod adds that retail never had.
 
 - Both binaries pick the game from the install: CoD2 by `main/iw_*.iwd`
   or `CoD2MP_s.exe`, CoD4 by `zone/` or `iw3mp.exe`, otherwise CoD1.
-  `--game cod1|cod2|cod4` overrides it. United Offensive is CoD1 with
-  `--mod-dir uo`.
+  `--game cod1|uo|cod2|cod4` overrides it. United Offensive starts with
+  `--game uo` or a program name that contains `uo`, and from 1.5's Mods
+  menu.
 - The client speaks the install's protocol and refuses another game's
   server. CoD1 1.1 and 1.5 switch to each other when refused.
 - `COD_DIR` or `--game-dir` points at the install when the binaries don't
   sit beside the game's executable ([usage.md](usage.md)).
+- An install you may not write to works: settings, downloads, demos and logs
+  go to a folder of your own, or to `--home <dir>`.
 
 ### Client
 

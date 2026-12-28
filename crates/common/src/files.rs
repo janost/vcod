@@ -123,6 +123,43 @@ pub fn set_aside(path: &Path) -> io::Result<()> {
     fs::rename(path, beside(path, "bad"))
 }
 
+/// Copies the file or folder `from` to `to`, whole or not at all; none is no error. The copies are
+/// writable whatever `from` is.
+pub fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
+    if !from.exists() {
+        return Ok(());
+    }
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = beside(to, &format!("{}.tmp", std::process::id()));
+    copy_tree(from, &tmp)
+        .and_then(|()| fs::rename(&tmp, to))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&tmp).or_else(|_| fs::remove_dir_all(&tmp));
+        })
+}
+
+fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+    if !from.is_dir() {
+        return fs::write(to, fs::read(from)?);
+    }
+    fs::create_dir_all(to)?;
+    for e in fs::read_dir(from)? {
+        let name = e?.file_name();
+        copy_tree(&from.join(&name), &to.join(&name))?;
+    }
+    Ok(())
+}
+
+/// Whether `e` says that a folder may not be written to.
+pub fn refused(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem
+    )
+}
+
 /// Whether `dir` takes a new file: makes one and removes it.
 pub fn takes_files(dir: &Path) -> io::Result<()> {
     let probe = dir.join(format!("vcod.{}.tmp", std::process::id()));

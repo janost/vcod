@@ -21,7 +21,7 @@ The same on the other games (the install picks the game, or pass
 `--game`):
 
 ```
-vcod-server mp_cassino --mod-dir uo --gametype tdm --bots 6
+vcod-server mp_cassino --game uo --gametype tdm --bots 6
 vcod-server mp_toujane --game cod2 --gametype tdm --bots 6
 vcod-server mp_crash --game cod4 --bots 6
 ```
@@ -442,6 +442,9 @@ Behaviour differs by game, never by map.
   it. It hears a sprinting enemy from farther off than a running one.
 - A UO bot deploys an LMG's bipod to fire it, and jumps through a window too
   low for a standing body with crouch held in the air.
+- On UO's mp_foy a round flies through some haystacks, pines and beds. A bot
+  does not see through them: when its target steps behind one, it stops
+  firing.
 - UO vehicles: a bot with nothing nearer to do boards a vehicle near it.
   One shut in by parked vehicles gets into one at its side, drives it
   clear and walks on.

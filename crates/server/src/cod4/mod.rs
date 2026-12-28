@@ -14,7 +14,7 @@ mod voice;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 use vcod_common::net::Msec;
@@ -30,6 +30,7 @@ use vcod_cod4::net::wire::{Cod4Wire, EOF, Frame4, PROTOCOL_17};
 use vcod_cod4::walk::Keep;
 use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::netchan::{NetchanParams, ServerNetchan};
+use vcod_common::pk3::GameDir;
 use vcod_common::text::latin1_bytes;
 
 use crate::engine::{conn, link};
@@ -717,8 +718,8 @@ impl Cod4Server {
         self.game.zones = zones;
         // Under the command line's sets. Retail execs it and its `exec`s out of
         // the iwds, before any zone loads (cod4-gsc.md 7).
-        let dirs = install.iwd_dirs();
-        let iwds = vcod_common::pk3::Pk3Fs::open_iwd_layers(&dirs[0], &dirs[1..])?;
+        let game = vcod_common::game::Game::Cod4;
+        let iwds = vcod_common::pk3::Pk3Fs::open_dirs(game, install.iwd_dirs(), None, false)?;
         let cfg = iwd_cfg(&iwds, "default_mp.cfg", 0);
         let (gametype, mapname) = (self.game.cfg.gametype.clone(), self.game.cfg.map.clone());
         self.game
@@ -797,9 +798,7 @@ impl Cod4Server {
         self.game.fastfiles = referenced_fastfiles(install, lang, &self.game.cfg.map);
         self.game.iwds = pure_lists(&install.iwd_dirs(), self.core.checksum_feed)?;
         if let (Some(g), Some(z)) = (install.fs_game(), &self.game.zones4) {
-            let usermap = install.usermap_dir(&self.game.cfg.map);
-            self.game.iwds.referenced =
-                referenced_iwds(z.source.iwds(), g, usermap.as_deref(), &self.game.cfg.map);
+            self.game.iwds.referenced = referenced_iwds(z.source.iwds(), g, &self.game.cfg.map);
         }
         self.write_engine_configstrings();
         self.core.sent_configstrings = self.core.configstrings.clone();
@@ -1679,9 +1678,9 @@ impl Cod4Server {
             let wants_www =
                 vcod_common::net::info_value_for_key(&c.link.userinfo, "cl_wwwDownload")
                     .is_some_and(|v| v != "0");
-            let root = self.game.install.as_ref().map(|i| i.root().to_path_buf());
+            let home = self.game.install.as_ref().map(|i| i.home().clone());
             let open = |name: &str| {
-                download::servable(root.as_deref()?, name)
+                download::servable(home.as_ref()?, name)
                     .and_then(|p| crate::download::DownloadFile::open(&p))
             };
             c.extra
@@ -1931,20 +1930,16 @@ fn referenced_fastfiles(install: &Install, lang: &str, map: &str) -> Vec<(String
 /// The non-localized iwds of `iwds` a file was read from, lowest priority
 /// first, each as `<game>/<name>` and its checksum: the mod's under `fs_game`,
 /// a usermap's under `usermaps/<map>` (not measured).
-fn referenced_iwds(
-    iwds: &vcod_common::pk3::Pk3Fs,
-    fs_game: &str,
-    usermap: Option<&Path>,
-    map: &str,
-) -> Vec<(String, i32)> {
+fn referenced_iwds(iwds: &vcod_common::pk3::Pk3Fs, fs_game: &str, map: &str) -> Vec<(String, i32)> {
+    let usermap = format!("usermaps/{map}");
     let mut out: Vec<(String, i32)> = iwds
         .paks_read()
         .filter(|(p, read)| *read && !p.localized)
         .map(|(p, _)| {
             let game = if p.game.eq_ignore_ascii_case("main") {
                 "main".to_string()
-            } else if usermap.is_some_and(|u| p.path.parent() == Some(u)) {
-                format!("usermaps/{map}")
+            } else if p.game.eq_ignore_ascii_case(&usermap) {
+                usermap.clone()
             } else {
                 fs_game.to_string()
             };
@@ -1959,10 +1954,10 @@ fn referenced_iwds(
 /// `FS_LoadedIwdChecksums` and `FS_LoadedIwdNames` over the non-localized iwds,
 /// search order first: the mod's, a usermap's, then `main`'s last name first;
 /// and each sum keyed with the gamestate's feed for the `cp` check.
-fn pure_lists(dirs: &[PathBuf], feed: i32) -> anyhow::Result<Iwds> {
+fn pure_lists(dirs: &[GameDir], feed: i32) -> anyhow::Result<Iwds> {
     let mut out = Iwds::default();
     for dir in dirs.iter().rev() {
-        pure_lists_in(dir, feed, &mut out)?;
+        pure_lists_in(&dir.path, feed, &mut out)?;
     }
     Ok(out)
 }

@@ -44,9 +44,13 @@ impl Cod4Server {
         // A mod's or a usermap's iwds may carry it.
         let in_iwds = || {
             let install = install.clone().with_map(Some(map));
-            let dirs = install.iwd_dirs();
-            vcod_common::pk3::Pk3Fs::open_iwd_layers(&dirs[0], &dirs[1..])
-                .is_ok_and(|fs| fs.contains(&script))
+            vcod_common::pk3::Pk3Fs::open_dirs(
+                vcod_common::game::Game::Cod4,
+                install.iwd_dirs(),
+                None,
+                false,
+            )
+            .is_ok_and(|fs| fs.contains(&script))
         };
         anyhow::ensure!(
             zones.into_iter().any(zoned) || loose() || in_iwds(),

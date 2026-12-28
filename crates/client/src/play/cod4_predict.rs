@@ -1360,9 +1360,9 @@ fn cod4_weapon_files_replace_the_zone_defs_under_a_mod() {
         return;
     };
     let g = Some("mods/ModWarfare");
-    let mut world = crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap();
+    let mut world = crate::cod4_fly::load_world(install.home(), "mp_crash").unwrap();
     let zone = world.defs.clone();
-    let fs = crate::cod4_fly::open_fs(install.root(), g, Some("mp_crash")).unwrap();
+    let fs = crate::cod4_fly::open_fs(install.home(), g, Some("mp_crash")).unwrap();
     let files = vcod_cod4::weapon_file::load_overlay(&fs, &fs, zone.keys().cloned());
     world.overlay_weapon_files(&files);
     let n = files.len();

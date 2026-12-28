@@ -36,7 +36,8 @@ Front end:
   Dedicated No runs, as retail refuses). Menus load from the mod's
   `ui_mp/menus.txt` and `ui_mp/ingame.txt`, each tried under
   `cl_language`'s directory first (latched until `vid_restart`, as retail),
-  and the texts are in that language.
+  and the texts are in that language. With UO installed the list has a
+  United Offensive row, which starts vcod again as UO.
 - Start New Server runs the stock create server menus (game type, the maps
   `mp/*.arena` lists for it, server and game type settings), then starts
   `vcod-server` from `vcod`'s directory with those settings and the Mods
@@ -103,6 +104,12 @@ Playing:
   `raisestance`. A usercmd is built every
   8 ms, like a 125 fps retail client, sent at `cl_maxpackets` 30 with
   `cl_packetdup` 1 off the LAN.
+- A move key, a jump, attack, melee, use, reload or a lean that you tap
+  between two usercmds goes into the next one. A wheel notch bound to one of
+  the last five does too, so it fires one round; bound to a move key or
+  `+gostand` it moves nothing and does not jump. As on retail, but for a
+  release: retail can move on for the frame a key is let go in, vcod stops
+  at once ([cod11-console.md](../research/cod11-console.md) 9.1).
 - Keeps its own weapon selection as `cg_weaponSelect` does: answers the
   server's switch and pickup commands, swaps off a dry weapon, takes
   `weapalt` and `weapon <name>`, and asks again for the gun a ladder took

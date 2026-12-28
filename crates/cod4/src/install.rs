@@ -4,18 +4,19 @@
 
 use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
-use vcod_common::game_dir::{find_ci, main_dir, resolve_dir};
-use vcod_common::pk3::{Pk3Fs, ServerPaks};
+use vcod_common::game_dir::{Home, find_ci, resolve_dir};
+use vcod_common::pk3::{GameDir, Pk3Fs, ServerPaks};
 
 use crate::net::pure::iwd_checksum;
 
 /// The environment variable that names a CoD4 1.7 install.
 pub const ENV: &str = "COD4_DIR";
 
-/// An install root holding `zone/` (and, for a client install, `main/`).
+/// An install root holding `zone/` (and, for a client install, `main/`), and the home folder over
+/// it, which holds mods and usermaps too.
 #[derive(Clone, Debug)]
 pub struct Install {
-    root: PathBuf,
+    home: Home,
     /// `zone/` as it is on disk.
     zone: PathBuf,
     /// `fs_game` as set (`mods/ModWarfare`); `None` when empty.
@@ -64,13 +65,13 @@ pub struct ZoneFile {
 }
 
 impl Install {
-    /// The install at `root`, if it has a `zone/` directory.
-    pub fn at(root: impl Into<PathBuf>) -> Option<Self> {
-        let root = root.into();
-        let zone = resolve_dir(&root, "zone")?;
+    /// The install at `home`, if it has a `zone/` directory.
+    pub fn at(home: impl Into<Home>) -> Option<Self> {
+        let home = home.into();
+        let zone = resolve_dir(home.install(), "zone")?;
         Some(Self {
             language: zone_language(&zone),
-            root,
+            home,
             zone,
             fs_game: None,
             map: None,
@@ -106,22 +107,17 @@ impl Install {
         self.fs_game.as_deref()
     }
 
-    /// `<root>/<fs_game>` as it is on disk (each component matched
-    /// case-blind, as Windows opens `mods/` for `Mods/`), if it exists.
-    pub fn game_dir(&self) -> Option<PathBuf> {
-        resolve_dir(&self.root, self.fs_game.as_deref()?)
-    }
-
     /// `<fs_game>/mod.ff`, if `fs_game` is set and holds one
     /// (`DB_ModFileExists`).
     pub fn mod_zone(&self) -> Option<PathBuf> {
-        let dir = self.game_dir()?;
-        find_ci(&dir, "mod.ff").map(|n| dir.join(n))
+        self.find(self.fs_game.as_deref()?, "mod.ff")
     }
 
-    /// `usermaps/<map>/` as it is on disk, if it exists.
-    pub fn usermap_dir(&self, map: &str) -> Option<PathBuf> {
-        resolve_dir(&self.root, &format!("usermaps/{map}"))
+    /// `file` in the folder `dir` of the home folder, else of the install, names matched
+    /// case-blind, as Windows opens `mods/` for `Mods/`.
+    fn find(&self, dir: &str, file: &str) -> Option<PathBuf> {
+        let dirs = self.home.layer(dir);
+        (dirs.iter().rev()).find_map(|d| Some(d.path.join(find_ci(&d.path, file)?)))
     }
 
     /// `mod` comes from the `fs_game` directory, any other zone from `zone/<language>/`, else from
@@ -144,10 +140,8 @@ impl Install {
             });
         }
         let map = name.find("_load").map_or(name, |i| &name[..i]);
-        let dir = self.usermap_dir(map)?;
-        let file = find_ci(&dir, &format!("{name}.ff"))?;
         Some(ZoneFile {
-            path: dir.join(file),
+            path: self.find(&format!("usermaps/{map}"), &format!("{name}.ff"))?,
             origin: ZoneOrigin::Usermaps,
         })
     }
@@ -203,11 +197,12 @@ impl Install {
 
     /// The directories whose iwds the search path holds, lowest priority first (`FS_Startup`;
     /// `DB_AddUserMapDir` only under a set `fs_game`, cod4-fastfile.md 13).
-    pub fn iwd_dirs(&self) -> Vec<PathBuf> {
-        let mut out = vec![main_dir(&self.root)];
-        if self.fs_game.is_some() {
-            out.extend(self.map.as_deref().and_then(|m| self.usermap_dir(m)));
-            out.extend(self.game_dir());
+    pub fn iwd_dirs(&self) -> Vec<GameDir> {
+        let mut out = self.home.layer("main");
+        if let Some(game) = &self.fs_game {
+            let map = self.map.as_ref().map(|m| format!("usermaps/{m}"));
+            out.extend(map.into_iter().flat_map(|m| self.home.layer(&m)));
+            out.extend(self.home.layer(game));
         }
         out
     }
@@ -216,13 +211,16 @@ impl Install {
     /// the iwds the server lists and the `localized_*` ones, on any other
     /// every iwd, but of a mod's iwd and its updated copies the server's.
     pub fn open_iwds(&self) -> Result<Pk3Fs> {
-        let dirs = self.iwd_dirs();
         let checksum = |crcs: &[u32]| iwd_checksum(crcs, 0);
-        Pk3Fs::open_iwd_layers_on(&dirs[0], &dirs[1..], &self.iwds, Some(checksum))
+        Pk3Fs::open_iwd_dirs_on(self.iwd_dirs(), &self.iwds, Some(checksum))
     }
 
     pub fn root(&self) -> &Path {
-        &self.root
+        self.home.install()
+    }
+
+    pub fn home(&self) -> &Home {
+        &self.home
     }
 
     /// The language of the install's stock zones (`english`, `german`).
@@ -309,7 +307,7 @@ fn zone_language(zone: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Install, ZoneOrigin, zone_flags};
+    use super::{Home, Install, ZoneOrigin, zone_flags};
 
     #[test]
     fn a_localized_install_reads_its_own_zone_directory() {
@@ -347,7 +345,6 @@ mod tests {
         assert_eq!(stock.startup_zones(false).len(), 4);
         let i = stock.clone().with_fs_game(Some("mods\\demo"));
         assert_eq!(i.fs_game(), Some("mods/demo"));
-        assert_eq!(i.game_dir(), Some(root.join("Mods/Demo")));
         let m = i.zone_file("english", "mod").unwrap();
         assert_eq!(
             (m.origin, m.path),
@@ -387,8 +384,9 @@ mod tests {
         );
         // `usermaps/<map>/`'s iwds sit between `main/`'s and the mod's,
         // and only under an `fs_game`.
+        let paths = |i: Install| i.iwd_dirs().into_iter().map(|d| d.path).collect::<Vec<_>>();
         assert_eq!(
-            i.clone().with_map(Some("mp_x")).iwd_dirs(),
+            paths(i.clone().with_map(Some("mp_x"))),
             [
                 root.join("main"),
                 root.join("usermaps/mp_x"),
@@ -396,11 +394,29 @@ mod tests {
             ]
         );
         assert_eq!(
-            stock.clone().with_map(Some("mp_x")).iwd_dirs(),
+            paths(stock.clone().with_map(Some("mp_x"))),
             [root.join("main")]
         );
-        assert!(i.clone().with_fs_game(Some("../x")).game_dir().is_none());
+        assert_eq!(
+            paths(i.clone().with_fs_game(Some("../x"))),
+            [root.join("main")]
+        );
         assert!(i.with_fs_game(Some("")).fs_game().is_none());
+
+        let own = tempfile::tempdir().unwrap();
+        for f in ["mods/demo/mod.ff", "usermaps/mp_y/mp_y.ff", "zone/mp_z.ff"] {
+            let f = own.path().join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, b"").unwrap();
+        }
+        let home = Home::new(&root, Some(own.path()));
+        let i = Install::at(home).unwrap().with_fs_game(Some("mods/demo"));
+        assert_eq!(i.mod_zone(), Some(own.path().join("mods/demo/mod.ff")));
+        let path = |name| i.zone_file("english", name).map(|z| z.path);
+        assert_eq!(path("mp_y"), Some(own.path().join("usermaps/mp_y/mp_y.ff")));
+        assert_eq!(path("mp_x"), Some(root.join("usermaps/mp_x/mp_x.ff")));
+        assert_eq!(path("mp_z"), None, "zone/ is the install's");
+        assert_eq!(paths(i.with_map(Some("mp_y"))).len(), 4);
     }
 
     /// An install copied with other cases loads its zones and its iwds.
@@ -414,7 +430,7 @@ mod tests {
         std::fs::write(root.join("Zone/english/mp_crash.ff"), b"").unwrap();
         let i = Install::at(root).unwrap();
         assert!(i.has_mp_map("english", "mp_crash"));
-        assert_eq!(i.iwd_dirs(), [root.join("MAIN")]);
+        assert_eq!(i.iwd_dirs()[0].path, root.join("MAIN"));
     }
 
     #[test]

@@ -1,0 +1,85 @@
+{
+	menuDef
+	{
+		name "start_uo_popmenu"
+		visible 0
+		fullscreen 0
+		rect 194 160 255 135
+		focusColor .98 .96 .39 1
+		style 1
+		border 1
+		popup
+		onESC { close start_uo_popmenu }
+
+		itemDef
+		{
+			name window
+			rect 0 2 255 135
+			style 1
+			border 1
+			bordercolor .5 .5 .5 .5
+			forecolor 1 1 1 1
+			backcolor 0 0 0 .85
+			visible 1
+			decoration
+		}
+		itemDef
+		{
+			name question
+			text "This server runs United Offensive. Start United Offensive now?"
+			type 0
+			textscale .25
+			textstyle 3
+			rect 20 25 215 40
+			textalign 1
+			textalignx 107
+			textaligny 12
+			autowrapped
+			forecolor 1 1 1 1
+			visible 1
+			decoration
+		}
+		itemDef
+		{
+			name yes
+			text "@MENU_YES"
+			type 1
+			textscale .4
+			style 1
+			textstyle 3
+			rect 54 80 50 30
+			textalign 1
+			textalignx 25
+			textaligny 21
+			forecolor .9 .9 .95 1
+			backcolor .1747 .1903 .2335 .8
+			border 1
+			bordercolor 0 0 0 .4
+			visible 1
+			action { play "mouse_click"; close start_uo_popmenu; uiScript startUo }
+			mouseEnter { setitemcolor yes backcolor .50 .45 0 .8; play "mouse_over" }
+			mouseExit { setitemcolor yes backcolor .1747 .1903 .2335 .8 }
+		}
+		itemDef
+		{
+			name no
+			text "@MENU_NO"
+			type 1
+			textscale .4
+			style 1
+			textstyle 3
+			rect 151 80 50 30
+			textalign 1
+			textalignx 25
+			textaligny 21
+			forecolor .9 .9 .95 1
+			backcolor .1747 .1903 .2335 .8
+			border 1
+			bordercolor 0 0 0 .4
+			visible 1
+			action { play "mouse_click"; close start_uo_popmenu }
+			mouseEnter { setitemcolor no backcolor .50 .45 0 .8; play "mouse_over" }
+			mouseExit { setitemcolor no backcolor .1747 .1903 .2335 .8 }
+		}
+	}
+}

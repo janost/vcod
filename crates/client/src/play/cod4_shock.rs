@@ -502,7 +502,7 @@ fn the_zones_hold_the_flashbang_and_concussion_records() {
     assert!(!flash.movement && !flash.look);
     let conc = w.shock("concussion_grenade_mp").unwrap();
     assert!(conc.movement && conc.look);
-    let ((sounds, _), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+    let ((sounds, _), _) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
     for a in [&flash.sound_loop, &flash.sound_end, &conc.sound_loop] {
         assert!(sounds.has(a), "{a}");
     }

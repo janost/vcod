@@ -87,6 +87,7 @@ mod shadows;
 mod sky;
 mod soft_particles;
 mod ssao;
+mod start_uo;
 mod sun_flare;
 mod sun_shafts;
 mod tell;
@@ -108,7 +109,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vcod_common::asset_source::{AssetSource, RawFile};
 use vcod_common::fguard;
-use vcod_common::game_dir::resolve_ci;
+use vcod_common::game_dir::Home;
 use vcod_common::net::Msec;
 use vcod_common::net::msg::PsField;
 use vcod_common::text::atoi_msvc;
@@ -191,13 +192,18 @@ struct Args {
     /// Game install (holds main/). Defaults to $COD_DIR, else the executable's directory.
     #[arg(long, default_value_os_t = vcod_common::game_dir::default_game_dir())]
     game_dir: std::path::PathBuf,
-    /// Pk3 subdirectory: main for CoD1, uo for United Offensive
+    /// Write settings, downloads, demos, screenshots and logs into this folder, and read them there
+    /// ahead of the install. Default: a folder of your own when the install takes no file.
+    #[arg(long)]
+    home: Option<std::path::PathBuf>,
+    /// CoD1 and CoD2: the data directory under the install
     #[arg(long, default_value = "main")]
     mod_dir: String,
-    /// Which game the folder holds: cod1, cod2 or cod4. Default: found from
-    /// the files.
+    /// Which game to start: cod1, uo (United Offensive), cod2 or cod4.
+    /// Default: found from the files, or uo when the program's name contains
+    /// uo.
     #[arg(long)]
-    game: Option<vcod_common::game::Game>,
+    game: Option<vcod_common::game::GameFlag>,
     /// Load only the install's stock retail paks (the patch's numbered paks,
     /// their `localized_*` ones, UO's map pack) and ignore every other pk3:
     /// third-party maps, `zzz_*` mods, downloads. Downloads nothing, lists no
@@ -363,7 +369,7 @@ enum MapSource {
 }
 
 impl MapSource {
-    fn read(&self, fs: &Pk3Fs, game_dir: &std::path::Path) -> Result<MapWorld> {
+    fn read(&self, fs: &Pk3Fs, home: &Home) -> Result<MapWorld> {
         let file = |path: &str| fs.read(path).with_context(|| format!("cannot read {path}"));
         match self {
             MapSource::File { path, cod2 } => {
@@ -382,7 +388,7 @@ impl MapSource {
                 cod2_front::parse_map(&file(&path)?, &path).map(|(_, bsp)| bsp)
             }
             MapSource::Cod4 { map, at } => {
-                cod4_fly::load_from(game_dir, at, map, cod4_fly::Mode::Fly, None, None)
+                cod4_fly::load_from(home, at, map, cod4_fly::Mode::Fly, None, None)
                     .map(|m| m.bsp)
                     .with_context(|| format!("cannot load CoD4 map '{map}'"))
             }
@@ -826,8 +832,13 @@ fn run() -> Result<()> {
     }
     quit::install();
     use vcod_common::game::Game;
-    let game = Game::resolve(args.game, &args.game_dir);
-    args.mod_dir = vcod_common::game_dir::spelled(&args.game_dir, &args.mod_dir);
+    let flag_given = |id| matches.value_source(id) == Some(clap::parser::ValueSource::CommandLine);
+    let chosen = vcod_common::game_dir::chosen_by(flag_given("game_dir"));
+    let mod_dir = flag_given("mod_dir").then_some(args.mod_dir.as_str());
+    let program = std::env::args_os().next().unwrap_or_default();
+    let (game, mod_dir) =
+        vcod_common::game::pick(args.game, mod_dir, &program, &args.game_dir, chosen)?;
+    args.mod_dir = vcod_common::game_dir::spelled(&args.game_dir, &mod_dir);
     fatal::playing(|p| p.game = game.title());
     vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
     if args.net_probe.is_some() {
@@ -849,14 +860,21 @@ fn run() -> Result<()> {
     if let Some(addr) = args.connect.as_ref().filter(|_| args.net_probe.is_none()) {
         vcod_common::laps::begin_load_at(format!("{game:?} start --connect {addr}"), started);
     }
+    let home = Home::choose(&args.game_dir, game, &args.mod_dir, args.home.as_deref())?;
+    log::info!("{home}");
+    args.home = home.folder().map(std::path::Path::to_path_buf);
     // Where 1.1's `main/codkey` sits (`net::cdkey`).
-    net::cdkey::set_install(&args.game_dir);
+    home.adopt("main/codkey");
+    net::cdkey::set_install(home.root());
     // Where the CD key menus save the key the registry would hold.
-    if let Some(dir) = vcod_common::game_dir::user_config_dir() {
+    if let Some(dir) = vcod_common::game_dir::user_dir() {
         net::cdkey::set_config_dir(dir);
     }
     // Where a CoD4 join reads and writes its profile's stats.
-    play::cod4_profile::set_context(&args.game_dir, "");
+    if game == Game::Cod4 {
+        home.adopt("players/profiles");
+    }
+    play::cod4_profile::set_context(home.root(), "");
     // `vcod <map>` on CoD2 flies over it: no server, probe or list.
     let cod2_fly = game == Game::Cod2
         && args.map.is_some()
@@ -881,7 +899,8 @@ fn run() -> Result<()> {
     {
         vcod_cod2::model::register();
         let dir = args.game_dir.join(&args.mod_dir);
-        let fs = vcod_common::asset_source::open_game_fs(game, &dir, None)
+        let dirs = home.search(game, &args.mod_dir, None);
+        let fs = Pk3Fs::open_dirs(game, dirs, None, false)
             .with_context(|| format!("cannot open game data in {}", dir.display()))?;
         return play::cod2::demo_probe(path, &fs, args.probe_timedemo);
     }
@@ -904,7 +923,7 @@ fn run() -> Result<()> {
             "vcodprobe",
             cp,
             join,
-            Some(&args.game_dir),
+            Some(&home),
         );
     }
     if game == Game::Cod2
@@ -912,13 +931,14 @@ fn run() -> Result<()> {
     {
         vcod_cod2::model::register();
         let dir = args.game_dir.join(&args.mod_dir);
-        let fs = vcod_common::asset_source::open_game_fs(game, &dir, None)
+        let dirs = home.search(game, &args.mod_dir, None);
+        let fs = Pk3Fs::open_dirs(game, dirs, None, false)
             .with_context(|| format!("cannot open game data in {}", dir.display()))?;
         let join = args.probe.probe_team.clone().map(|team| play::cod2::Join {
             team,
             weapon: args.probe.probe_weapon.clone(),
         });
-        return play::cod2::probe(addr, args.probe.probe_secs, &fs, join);
+        return play::cod2::probe(addr, args.probe.probe_secs, &fs, &home, join);
     }
     // Bare `vcod --game cod2` opens CoD2's main menu (frontend::cod2).
     let cod2_menu = game == Game::Cod2
@@ -948,7 +968,8 @@ fn run() -> Result<()> {
     if let Some(addr) = &args.net_probe {
         // Sound cue resolution needs the game data, the wire-level prints do
         // not, so a failed open only costs the audio line.
-        let fs = match Pk3Fs::open_search(&dir, None, None, args.vanilla) {
+        let dirs = home.search(game, &args.mod_dir, None);
+        let fs = match Pk3Fs::open_dirs(game, dirs, None, args.vanilla) {
             Ok(fs) => Some(fs),
             Err(e) => {
                 log::warn!(
@@ -961,16 +982,16 @@ fn run() -> Result<()> {
         return probe::probe(addr, args.probe, fs.as_ref());
     }
 
-    let chosen = vcod_common::game_dir::chosen_by(given(&matches)("game_dir"));
     vcod_common::game_dir::check_install(&args.game_dir, game, &args.mod_dir, chosen)?;
     let mut fs = if cod4_fly || cod4_watch || cod4_menu {
-        cod4_fly::open_fs(&args.game_dir, args.fs_game.as_deref(), args.map.as_deref())
-    } else if cod2 {
-        vcod_cod2::model::register();
-        vcod_common::iwi::load_wavelet_tables(&args.game_dir);
-        vcod_common::asset_source::open_game_fs(game, &dir, None)
+        cod4_fly::open_fs(&home, args.fs_game.as_deref(), args.map.as_deref())
     } else {
-        Pk3Fs::open_search(&dir, None, None, args.vanilla)
+        if cod2 {
+            vcod_cod2::model::register();
+            vcod_common::iwi::load_wavelet_tables(&args.game_dir);
+        }
+        let dirs = home.search(game, &args.mod_dir, None);
+        Pk3Fs::open_dirs(game, dirs, None, args.vanilla)
     }
     .with_context(|| format!("cannot open game data in {}", dir.display()))?;
 
@@ -986,21 +1007,26 @@ fn run() -> Result<()> {
         _ => vcod_common::game_dir::patch_warning(&args.game_dir, game),
     };
 
+    let own_dir = home.write(&args.mod_dir);
+    let main_config = home.adopt(std::path::Path::new(&args.mod_dir).join(CONFIG_FILE));
+    if cod2 {
+        home.adopt(std::path::Path::new(&args.mod_dir).join("players"));
+    }
     // CoD2's config is the active profile's, seeded from the mod directory's until the profile has
     // one of its own (cod2-fonts-menus.md 4.1).
     let profile = cod2
-        .then(|| frontend::profiles::active_profile(&dir.join("players")))
+        .then(|| frontend::profiles::active_profile(&own_dir.join("players")))
         .flatten();
     // CoD4's too, seeded from the `config_mp.cfg` 1.7 wrote there until vcod has written its own
     // (cod4-front-end.md 3).
     let cod4_profile = (game == Game::Cod4)
-        .then(|| play::cod4_menus::front::active_profile(&args.game_dir))
+        .then(|| play::cod4_menus::front::active_profile(home.root()))
         .flatten()
-        .and_then(|p| play::cod4_menus::front::profile_dir(&args.game_dir, &p));
+        .and_then(|p| play::cod4_menus::front::profile_dir(home.root(), &p));
     let config_path = match (&profile, &cod4_profile) {
-        (Some(p), _) => dir.join("players").join(p).join(CONFIG_FILE),
+        (Some(p), _) => own_dir.join("players").join(p).join(CONFIG_FILE),
         (None, Some(d)) => d.join(CONFIG_FILE),
-        (None, None) => dir.join(CONFIG_FILE),
+        (None, None) => main_config.clone(),
     };
     let mut shell = console::shell::Shell::of(game);
     let retail_config = cod4_profile
@@ -1010,8 +1036,7 @@ fn run() -> Result<()> {
     let mut config = config_file::ConfigFile::new(config_path);
     let own_config = config.read();
     let had_config = own_config.is_some();
-    let config_text =
-        own_config.or_else(|| read_config(&retail_config.unwrap_or(dir.join(CONFIG_FILE))));
+    let config_text = own_config.or_else(|| read_config(&retail_config.unwrap_or(main_config)));
     if let Some(text) = &config_text {
         let mut read = |file: &str| {
             exec_text(
@@ -1028,9 +1053,14 @@ fn run() -> Result<()> {
         }
     }
     let uo = game == Game::Cod1 && net::protocol::install_protocol(&fs).is_uo();
+    // The retail game's stays in the install, a profile's came along.
+    let beside_retail = match &profile {
+        Some(_) => config.path().to_path_buf(),
+        None => dir.join(CONFIG_FILE),
+    };
     let retail = config_text.is_none()
         && game != Game::Cod4
-        && retail_config::take(&mut shell, config.path(), uo);
+        && retail_config::take(&mut shell, &beside_retail, uo);
     if retail {
         config.mark();
     }
@@ -1101,12 +1131,12 @@ fn run() -> Result<()> {
                     team: args.team.clone(),
                     class: args.class.clone(),
                 },
-                game_dir: args.game_dir.clone(),
+                home: home.clone(),
                 allow_download: allow,
                 www_download: www,
                 max_packets: shell.cvar_f32("cl_maxpackets") as i32,
             });
-            cod4_loading = Some(join.with_hud(&args.game_dir));
+            cod4_loading = Some(join.with_hud(&home));
             None
         }
         (None, None) => None,
@@ -1140,12 +1170,12 @@ fn run() -> Result<()> {
         };
         // Under a mod the level's `usermaps/<map>/` iwds join it too.
         if cod4_session.is_some() || at.fs_game.is_some() {
-            fs = cod4_fly::open_level_fs(&args.game_dir, &at, Some(map))?;
+            fs = cod4_fly::open_level_fs(&home, &at, Some(map))?;
         }
         let mode = ents
             .as_ref()
             .map_or(cod4_fly::Mode::Fly, cod4_fly::Mode::Session);
-        let mut c = cod4_fly::load_from(&args.game_dir, &at, map, mode, None, None)
+        let mut c = cod4_fly::load_from(&home, &at, map, mode, None, None)
             .with_context(|| format!("cannot load CoD4 map '{map}'"))?;
         for (path, wav) in std::mem::take(&mut c.sound_files) {
             fs.overlay(&path, wav);
@@ -1305,11 +1335,12 @@ fn run() -> Result<()> {
                 session::Session::Cod4(Box::new(cod4_client::Cod4Client::new(s, cod4_level)))
             }
             (true, None) => session::Session::Cod2(Box::new(cod2_client::Cod2Client::new(None))),
-            (false, None) if cod4_menu => session::Session::Cod4Menu(Box::new(
-                cod4_front::Cod4Front::new(args.game_dir.clone()),
-            )),
+            (false, None) if cod4_menu => {
+                session::Session::Cod4Menu(Box::new(cod4_front::Cod4Front::new(home)))
+            }
             (false, None) => session::Session::Cod1,
         },
+        kept_args: start_uo::kept_args(&matches),
         ..App::new(&args, fs, shell, config, audio)
     };
     // The handshake and its downloads run beside the window, under the connect screen.
@@ -1687,20 +1718,22 @@ fn load_profile_config(
 /// mode borrowed.
 fn demo_dirs(
     config_path: &std::path::Path,
-    game_dir: &std::path::Path,
+    home: &Home,
     fs_game: &Option<String>,
     mod_dir: &str,
     shell: &console::shell::Shell,
 ) -> Vec<std::path::PathBuf> {
-    let base = config_path
-        .parent()
-        .map_or_else(|| game_dir.to_path_buf(), std::path::Path::to_path_buf);
+    let base = config_path.parent().unwrap_or(home.root());
+    let base = match base.strip_prefix(home.root()) {
+        Ok(rel) => home.dirs(rel),
+        Err(_) => vec![base.to_path_buf()],
+    };
     let fs_game_cvar = net::download::mod_dir(shell.cvar("fs_game").unwrap_or(""), mod_dir);
     let mut dirs: Vec<_> = fs_game
         .iter()
         .chain(&fs_game_cvar)
-        .map(|g| resolve_ci(game_dir, g.as_ref()))
-        .chain([base])
+        .flat_map(|g| home.dirs(g))
+        .chain(base)
         .map(|d| d.join("demos"))
         .collect();
     dirs.dedup();
@@ -1889,7 +1922,7 @@ fn view_muzzle(cam_pos: Vec3, forward: Vec3, right: Vec3, up: Vec3) -> (Vec3, Ve
 fn map_loader(
     net: &net::NetClient<net::UdpTransport>,
     map: &str,
-    game_dir: &std::path::Path,
+    home: &Home,
     dirs: &[&str],
     allow_download: bool,
     vanilla: bool,
@@ -1902,18 +1935,9 @@ fn map_loader(
             .for_systeminfo(systeminfo);
     }
     // The pak candidates in search order; `MapLoader` caps them.
-    let exists = |rel: &std::path::Path| resolve_ci(game_dir, rel).exists();
-    // The base dir's own base under it (`main/` under `uo/`), then the rest.
-    let dir_paths: Vec<std::path::PathBuf> = dirs
-        .iter()
-        .enumerate()
-        .flat_map(|(i, d)| match i {
-            0 => vcod_common::pk3::base_dirs(&resolve_ci(game_dir, d.as_ref())),
-            _ => vec![resolve_ci(game_dir, d.as_ref())],
-        })
-        .collect();
-    let mut paks =
-        vcod_common::pk3::search_paks(&dir_paths.iter().map(|p| p.as_path()).collect::<Vec<_>>());
+    let exists = |rel: &std::path::Path| home.write(rel).exists();
+    let game = vcod_common::game::Game::Cod1;
+    let mut paks = vcod_common::pk3::search_paks(&home.search(game, dirs[0], dirs.get(1).copied()));
     if vanilla {
         let install = net::protocol::install_protocol_of(&paks);
         paks.retain(|p| vcod_common::pk3::is_vanilla_pak(p, &install.transport));
@@ -1955,7 +1979,7 @@ fn map_loader(
     let candidates = if allow_download {
         net::download::candidates_for_map(&systeminfo, proto, map, dirs, have, exists)
             .into_iter()
-            .map(|(name, rel)| (format!("{name}.pk3"), resolve_ci(game_dir, &rel)))
+            .map(|(name, rel)| (format!("{name}.pk3"), home.write(&rel)))
             .collect()
     } else {
         // `CL_InitDownloads` with autodownload off: warn, then load what is
@@ -1984,23 +2008,18 @@ fn restart_ui(
     ui: &mut frontend::Ui,
     shell: &mut console::shell::Shell,
     fs: &Pk3Fs,
-    game_dir: &std::path::Path,
+    home: &Home,
     mod_dir: &str,
 ) {
     shell.execute("set ui_menuFiles ui_mp/menus.txt");
     let browser = std::mem::take(&mut ui.browser);
-    *ui = new_ui(
-        fs,
-        game_dir,
-        mod_dir,
-        shell.cvar("cl_language").unwrap_or(""),
-    );
+    *ui = new_ui(fs, home, mod_dir, shell.cvar("cl_language").unwrap_or(""));
     ui.set_browser(browser);
 }
 
 /// The front end off `fs`, with the favourites file and the Mods menu's
-/// directory listing under `game_dir`.
-fn new_ui(fs: &Pk3Fs, game_dir: &std::path::Path, mod_dir: &str, language: &str) -> frontend::Ui {
+/// directory listing under `home`.
+fn new_ui(fs: &Pk3Fs, home: &Home, mod_dir: &str, language: &str) -> frontend::Ui {
     use vcod_common::game::Game;
     use vcod_common::net::server_cache::Layout;
     // Each game's own cache file and shape (cod11-front-end.md 8).
@@ -2016,33 +2035,21 @@ fn new_ui(fs: &Pk3Fs, game_dir: &std::path::Path, mod_dir: &str, language: &str)
         Game::Cod2 => Layout::Cod2,
         Game::Cod4 => return frontend::Ui::without_menus(fs),
     };
-    let mut ui = frontend::Ui::new(fs, language)
-        .with_server_cache(game_dir.join(layout.file_name()), layout);
+    let mut ui =
+        frontend::Ui::new(fs, language).with_server_cache(home.adopt(layout.file_name()), layout);
     if fs.game() == Game::Cod2 {
-        ui.set_profiles_dir(game_dir.join(mod_dir).join("players"));
+        ui.set_profiles_dir(home.write(mod_dir).join("players"));
     }
     // `--vanilla` loads no mod, so the Mods menu lists none.
     if fs.vanilla() {
         ui
     } else {
-        ui.with_mod_root(game_dir.to_path_buf(), mod_dir.to_string())
+        ui.with_mod_root(home.clone(), mod_dir.to_string())
     }
 }
 
-/// The search path's directories: `<game_dir>/<mod_dir>`, then the
-/// connection's `fs_game` directory over it.
-fn search_dirs(
-    game_dir: &std::path::Path,
-    mod_dir: &str,
-    fs_game: &Option<String>,
-) -> (std::path::PathBuf, Option<std::path::PathBuf>) {
-    (
-        resolve_ci(game_dir, mod_dir.as_ref()),
-        fs_game.as_ref().map(|g| resolve_ci(game_dir, g.as_ref())),
-    )
-}
-
-/// The directories a download may land in, the same two.
+/// The directories a download may land in: the base game's and the
+/// connection's `fs_game`.
 fn download_dirs<'a>(mod_dir: &'a str, fs_game: &'a Option<String>) -> Vec<&'a str> {
     std::iter::once(mod_dir).chain(fs_game.as_deref()).collect()
 }
@@ -2057,8 +2064,7 @@ fn allow_download(shell: &console::shell::Shell) -> bool {
 /// read off the old search path is read again. The GPU half is `Renderer::reopen`, the viewmodel
 /// rig's `OnlineView::reopen`.
 fn reopen_fs(
-    base: &std::path::Path,
-    game: Option<&std::path::Path>,
+    dirs: Vec<vcod_common::pk3::GameDir>,
     lists: &ServerPaks,
     fs: &mut Pk3Fs,
     shell: &console::shell::Shell,
@@ -2069,11 +2075,9 @@ fn reopen_fs(
     quick_chat: &mut quick_chat::QuickChat,
 ) -> Result<()> {
     use vcod_common::game::Game;
-    let new = match fs.game() {
-        Game::Cod1 => Pk3Fs::open_search(base, game, Some(lists), fs.vanilla())?,
-        Game::Cod2 => Pk3Fs::open_iwd_on(base, game, lists)?,
-        Game::Cod4 => Pk3Fs::open_iwd_layers(base, &Vec::from_iter(game.map(Into::into)))?,
-    };
+    // CoD4's lists hold another checksum (`Install::open_iwds`).
+    let lists = (fs.game() != Game::Cod4).then_some(lists);
+    let new = Pk3Fs::open_dirs(fs.game(), dirs, lists, fs.vanilla())?;
     new.keep_fake_checksum(fs);
     *fs = new;
     *localized = load_strings(fs, shell);
@@ -2288,7 +2292,7 @@ struct App {
     world: Option<World>,
     fs: Pk3Fs,
     /// Where downloads land and the pk3 path reopens from.
-    game_dir: std::path::PathBuf,
+    home: Home,
     mod_dir: String,
     /// The `fs_game` the search path was last opened with, layered over `mod_dir`; it follows the
     /// cvar ([`App::fs_game_cvar`]).
@@ -2298,6 +2302,8 @@ struct App {
     /// `fs_checksumFeed`: the gamestate feed of the last `FS_Restart`.
     fs_feed: i32,
     connect_addr: Option<String>,
+    /// The command line's flags for [`App::start_uo`].
+    kept_args: Vec<std::ffi::OsString>,
     /// `--team` / `--weapon`, the stock menu answers for every connect.
     team: Option<String>,
     weapon: Option<String>,
@@ -2435,8 +2441,9 @@ impl App {
         config: config_file::ConfigFile,
         audio: audio::AudioSystem,
     ) -> App {
+        let home = Home::new(&args.game_dir, args.home.as_deref());
         let console = if fs.game() == vcod_common::game::Game::Cod4 {
-            let font = fs.dirs().first().and_then(|d| cod4_hud::console_font(d));
+            let font = cod4_hud::console_font(&home);
             if font.is_none() {
                 log::warn!("console: the zones lack fonts/consoleFont, drawing no text");
             }
@@ -2446,18 +2453,19 @@ impl App {
         };
         let language = shell.cvar("cl_language").unwrap_or("").to_string();
         // Retail keeps the favourites beside CoDMP.exe; vcod shares the file.
-        let ui = new_ui(&fs, &args.game_dir, &args.mod_dir, &language);
+        let ui = new_ui(&fs, &home, &args.mod_dir, &language);
         let localized = vcod_common::localize::Localized::load(&fs, "english");
         App {
             title: version_tag(),
             world: None,
             fs,
-            game_dir: args.game_dir.clone(),
+            home,
             mod_dir: args.mod_dir.clone(),
             fs_game: None,
             fs_lists: ServerPaks::default(),
             fs_feed: 0,
             connect_addr: args.connect.clone(),
+            kept_args: Vec::new(),
             team: args.team.clone(),
             weapon: args.weapon.clone(),
             console,
@@ -2805,7 +2813,7 @@ impl App {
             &mut self.ui,
             &mut self.shell,
             &self.fs,
-            &self.game_dir,
+            &self.home,
             &self.mod_dir,
         );
         // The cgame starts again with the UI and loads its menus back.
@@ -2897,6 +2905,7 @@ impl App {
                     }
                 }
                 UiEffect::RunMod(game) => self.run_mod(game),
+                UiEffect::StartUo(server) => self.start_uo(event_loop, server),
                 UiEffect::StartServer(req) => self.start_server(&req),
                 UiEffect::LoadProfile(name) => self.load_profile(&name),
                 UiEffect::Tell(text) => self.tell_player(text),
@@ -2928,7 +2937,7 @@ impl App {
             let port = create::free_port(28960).context("no free UDP port from 28960")?;
             let value = |n: &str| shell.cvar(n).map(str::to_string);
             let dirs = (
-                self.game_dir.as_path(),
+                &self.home,
                 self.mod_dir.as_str(),
                 player_mod.as_deref(),
                 self.fs.vanilla(),
@@ -3574,7 +3583,7 @@ impl App {
             // the start's parse, else the map read again; dropped once loaded
             let bsp = match w.bsp.take() {
                 Some(bsp) => bsp,
-                None => w.source.read(&self.fs, &self.game_dir)?,
+                None => w.source.read(&self.fs, &self.home)?,
             };
             r.load_world(&bsp, &self.fs)?;
             r.set_outdoor_source(w.outdoor.clone());
@@ -3697,7 +3706,7 @@ impl App {
     fn demo_dirs(&self) -> Vec<std::path::PathBuf> {
         demo_dirs(
             self.config.path(),
-            &self.game_dir,
+            &self.home,
             &self.fs_game,
             &self.mod_dir,
             &self.shell,
@@ -3959,7 +3968,7 @@ impl App {
                     &mut self.ui,
                     &mut self.shell,
                     &self.fs,
-                    &self.game_dir,
+                    &self.home,
                     &self.mod_dir,
                 );
             }
@@ -4085,7 +4094,7 @@ impl App {
     /// under `fs_game`, else the base game's.
     fn gamedir(&self) -> std::path::PathBuf {
         let game = self.fs_game.as_deref().unwrap_or(&self.mod_dir);
-        resolve_ci(&self.game_dir, game.as_ref())
+        self.home.write(game)
     }
 
     /// The directory to layer over `mod_dir`: the Mods menu's pick or the last systeminfo's.
@@ -4097,10 +4106,9 @@ impl App {
     /// dropped or read again ([`reopen_fs`]). The fake checksum, the menus and the map are the
     /// caller's.
     fn reopen_search_path(&mut self, game: Option<String>, lists: ServerPaks) -> Result<()> {
-        let (base, game_dir) = search_dirs(&self.game_dir, &self.mod_dir, &game);
+        let fs_game = game.as_deref().filter(|_| !self.fs.vanilla());
         reopen_fs(
-            &base,
-            game_dir.as_deref(),
+            self.home.search(self.fs.game(), &self.mod_dir, fs_game),
             &lists,
             &mut self.fs,
             &self.shell,
@@ -4168,7 +4176,7 @@ impl App {
     /// else it is written from what is set now. Retail resets every dvar first; vcod keeps what the
     /// file does not set.
     fn load_profile(&mut self, name: &str) {
-        let players = self.game_dir.join(&self.mod_dir).join("players");
+        let players = self.home.write(&self.mod_dir).join("players");
         let Some(dir) = vcod_common::game_dir::confined_component(&players, name) else {
             self.tell_player(format!(
                 "The profile {name} has a name that no folder can have. Create one with another name."
@@ -4319,7 +4327,7 @@ impl App {
             vcod_common::laps::begin_load(format!("cod4 map change {map}"));
             // The client's frame, which ends them, waits for the load.
             self.audio.stop_all();
-            c.start_map_load(&self.game_dir, map);
+            c.start_map_load(&self.home, map);
         }
         let Some(done) = c.take_map_load() else {
             return Ok(());
@@ -4347,6 +4355,7 @@ impl App {
         };
         let mut cx = session::ClientFrame {
             fs: &self.fs,
+            home: &self.home,
             shell: &self.shell,
             localized: &self.localized,
             audio: &mut self.audio,
@@ -4385,7 +4394,7 @@ impl App {
                 return Ok(());
             }
         };
-        let fs = cod4_fly::open_level_fs(&self.game_dir, &at, Some(&map_name))?;
+        let fs = cod4_fly::open_level_fs(&self.home, &at, Some(&map_name))?;
         cod4_fly::swap_fs(&mut self.fs, fs, self.renderer.as_mut());
         for (path, wav) in std::mem::take(&mut map.sound_files) {
             self.fs.overlay(&path, wav);
@@ -5355,20 +5364,17 @@ mod tests {
         assert!(!Mode::Fly(FlyCamera::new(Vec3::ZERO, 0.0)).menu_sounds());
     }
 
-    /// The returned server has answered the handshake. macOS delivers on loopback only after the
-    /// send returns.
-    pub(crate) fn app_in_game() -> (App, std::net::UdpSocket) {
-        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    /// `server` takes the challenge and answers the connect with `answer`.
+    pub(crate) fn answer_connect(
+        net: &mut net::NetClient<net::UdpTransport>,
+        server: &std::net::UdpSocket,
+        answer: &str,
+    ) {
         server
             .set_read_timeout(Some(std::time::Duration::from_millis(100)))
             .unwrap();
-        let addr = server.local_addr().unwrap().to_string();
-        let mut net = net::NetClient::connect(&addr).unwrap();
         let mut buf = [0u8; 2048];
-        for (ask, answer) in [
-            ("getchallenge", "challengeResponse 7"),
-            ("connect", "connectResponse"),
-        ] {
+        for (ask, answer) in [("getchallenge", "challengeResponse 7"), ("connect", answer)] {
             let from = (0..50).find_map(|_| {
                 net.pump();
                 let (n, from) = server.recv_from(&mut buf).ok()?;
@@ -5378,6 +5384,15 @@ mod tests {
             let answer = [b"\xff\xff\xff\xff", answer.as_bytes()].concat();
             server.send_to(&answer, from).unwrap();
         }
+    }
+
+    /// The returned server has answered the handshake. macOS delivers on loopback only after the
+    /// send returns.
+    pub(crate) fn app_in_game() -> (App, std::net::UdpSocket) {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap().to_string();
+        let mut net = net::NetClient::connect(&addr).unwrap();
+        answer_connect(&mut net, &server, "connectResponse");
         while net.state() != net::NetState::LoadingGamestate {
             net.pump();
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -5810,8 +5825,11 @@ mod tests {
 
         fn reopen(&mut self, dir: &std::path::Path, fs: &mut Pk3Fs) {
             reopen_fs(
-                dir,
-                None,
+                Home::from(dir.parent().unwrap()).search(
+                    vcod_common::game::Game::Cod1,
+                    dir.file_name().unwrap().to_str().unwrap(),
+                    None,
+                ),
                 &ServerPaks::default(),
                 fs,
                 &console::shell::Shell::new(),
@@ -5984,21 +6002,21 @@ mod tests {
             );
             assert!(w.bsp.is_none());
             assert_eq!(w.models, want.2);
-            assert_eq!(shape(&w.source.read(&fs, dir).unwrap()), want);
+            assert_eq!(shape(&w.source.read(&fs, &dir.into()).unwrap()), want);
             let path = fs.resolve_map("mp_harbor").unwrap();
             let file = MapSource::File { path, cod2: false };
-            assert_eq!(shape(&file.read(&fs, dir).unwrap()), want);
+            assert_eq!(shape(&file.read(&fs, &dir.into()).unwrap()), want);
         }
         if let Some(fs) = vcod_common::testing::cod2_fs() {
             let path = "maps/mp/mp_toujane.d3dbsp";
             let (_, bsp) = cod2_front::parse_map(&fs.read(path).unwrap(), path).unwrap();
             let source = MapSource::Cod2("mp_toujane".into());
-            assert_eq!(shape(&source.read(&fs, dir).unwrap()), shape(&bsp));
+            assert_eq!(shape(&source.read(&fs, &dir.into()).unwrap()), shape(&bsp));
             let file = MapSource::File {
                 path: path.into(),
                 cod2: true,
             };
-            assert_eq!(shape(&file.read(&fs, dir).unwrap()), shape(&bsp));
+            assert_eq!(shape(&file.read(&fs, &dir.into()).unwrap()), shape(&bsp));
         }
     }
 
@@ -6224,10 +6242,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let fs = Pk3Fs::empty();
         let mut shell = console::shell::Shell::new();
-        let mut ui = new_ui(&fs, dir.path(), "main", "");
+        let mut ui = new_ui(&fs, &dir.path().into(), "main", "");
         let addr = std::net::SocketAddrV4::new([10, 0, 0, 1].into(), 28960);
         ui.browser.list_server(Source::Internet, addr);
-        restart_ui(&mut ui, &mut shell, &fs, dir.path(), "main");
+        restart_ui(&mut ui, &mut shell, &fs, &dir.path().into(), "main");
         assert_eq!(ui.browser.listed(Source::Internet), vec![addr]);
     }
 

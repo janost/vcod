@@ -43,7 +43,7 @@ impl App {
         if let Some(c) = self.session.cod2_mut() {
             c.connecting = Some(Cod2Session::connect_in_background(
                 &addr,
-                connect_opts(&self.shell, &self.fs),
+                connect_opts(&self.shell, &self.home),
                 CONNECT_TIMEOUT,
             ));
         }
@@ -314,16 +314,15 @@ pub(crate) fn connect_lines(
     }
 }
 
-/// The userinfo dvars (`cl_voice` among them), `cl_allowDownload`, and `fs`'s install as the
-/// homepath.
+/// The userinfo dvars (`cl_voice` among them), `cl_allowDownload`, and `home`.
 pub(crate) fn connect_opts(
     shell: &crate::console::shell::Shell,
-    fs: &vcod_common::pk3::Pk3Fs,
+    home: &vcod_common::game_dir::Home,
 ) -> ConnectOpts {
     ConnectOpts {
         allow_download: shell.cvar_f32("cl_allowDownload") != 0.0,
         voice: shell.cvar_f32("cl_voice") != 0.0,
-        ..ConnectOpts::new("", fs)
+        ..ConnectOpts::new("", home)
     }
     .with_userinfo(&shell.userinfo())
 }

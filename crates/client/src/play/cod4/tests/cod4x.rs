@@ -419,9 +419,9 @@ fn write_x_mod(dir: &std::path::Path) {
 }
 
 /// The gates' downloads into `root`, over HTTP with `www`.
-fn x_fetch(root: &std::path::Path, www: bool) -> Fetch<'_> {
+fn x_fetch(home: &vcod_common::game_dir::Home, www: bool) -> Fetch<'_> {
     Fetch {
-        root,
+        home,
         allow: true,
         www,
         progress: None,
@@ -448,7 +448,8 @@ fn fetch_and_spawn(
             class: Some("assault_mp,0".into()),
         };
         let t0 = Instant::now();
-        let fetch = Some(x_fetch(root.path(), www));
+        let home = root.path().into();
+        let fetch = Some(x_fetch(&home, www));
         let mut s = Cod4Session::connect(
             addr,
             Connect {
@@ -570,7 +571,8 @@ fn cod4x_live_download_fetches_the_mods_files() {
 fn refused_inside(addr: SocketAddr) {
     let root = tempfile::tempdir().unwrap();
     let t0 = Instant::now();
-    let fetch = Some(x_fetch(root.path(), true));
+    let home = root.path().into();
+    let fetch = Some(x_fetch(&home, true));
     let e = Cod4Session::connect(
         addr,
         Connect {

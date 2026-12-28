@@ -469,7 +469,7 @@ fn cod4_weapon_and_effect_materials_draw_as_retail() {
     };
     let z = install.zone("english", "common_mp");
     let a = walk_file(&z, Keep::None).unwrap().assets;
-    let fs = crate::cod4_fly::open_fs(install.root(), None, None).unwrap();
+    let fs = crate::cod4_fly::open_fs(install.home(), None, None).unwrap();
     let mut weapon = std::collections::BTreeSet::new();
     // by index: `Id` has no order
     for w in &a.weapons {

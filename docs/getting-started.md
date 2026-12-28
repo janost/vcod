@@ -19,19 +19,29 @@ So either copy `vcod` and `vcod-server` into the install directory, or
 set `COD_DIR` once. `COD_DIR` is the one variable the binaries read for
 every game; `COD2_DIR` and `COD4_DIR` are read only by tests and tools.
 
-The install folder must be one you can write to: vcod keeps your settings
-(`vcod_mp.cfg`), the CoD2 and CoD4 player profiles with CoD4's stats, the
-server favourites, downloads, demos and screenshots there. In a read-only
-one, such as `Program Files` on Windows, the game runs but keeps none of
-them, and says so at the start.
+vcod keeps your settings (`vcod_mp.cfg`), the CoD2 and CoD4 player profiles
+with CoD4's stats, the server favourites, downloads, demos and screenshots in
+the install folder. When you may not write there, as in `Program Files` on
+Windows, they go to a folder of your own instead, and the install stays as it
+is:
 
-The game is detected from the install's files. `--game cod1|cod2|cod4`
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\vcod\<game>` |
+| macOS | `~/Library/Application Support/vcod/<game>` |
+| Linux | `$XDG_DATA_HOME/vcod/<game>`, else `~/.local/share/vcod/<game>` |
+
+`<game>` is `cod1` (United Offensive too), `cod2` or `cod4`. `--home <dir>`
+picks another folder, also for an install you can write to. The log names
+both folders at the start ([usage.md](usage.md#install-and-game)).
+
+The game is detected from the install's files. `--game cod1|uo|cod2|cod4`
 overrides the guess.
 
 | Game | Install holds | Detected by | Extra flag |
 |---|---|---|---|
 | CoD 1.1 / 1.5 | `CoDMP.exe`, `main/pak*.pk3` | anything not CoD2 or CoD4; 1.5 by its `main/pak0.pk3` checksum | none |
-| United Offensive 1.51 | 1.5's `main/` and `uo/pakuo*.pk3` | as CoD1 | `--mod-dir uo` on every command |
+| United Offensive 1.51 | 1.5's `main/` and `uo/pakuo*.pk3` | as CoD1 | `--game uo`, or a program named `vcoduo` ([below](#united-offensive)) |
 | CoD2 1.3 | `CoD2MP_s.exe`, `main/iw_*.iwd` | `main/iw_*.iwd` or `CoD2MP_s.exe` | none |
 | CoD4 1.7 | `iw3mp.exe`, `zone/`, `main/` | `zone/` or `iw3mp.exe` | none |
 
@@ -57,13 +67,19 @@ when a server refuses it.
 ### United Offensive
 
 ```
-vcod --mod-dir uo
-vcod --mod-dir uo --connect 1.2.3.4:28960 --team allies
-vcod-server mp_cassino --mod-dir uo --gametype tdm --bots 6
+vcod --game uo
+vcod --game uo --connect 1.2.3.4:28960 --team allies
+vcod-server mp_cassino --game uo --gametype tdm --bots 6
 ```
 
-Without `--mod-dir uo` the install reads as plain 1.5. A UO client
-refuses 1.1 and 1.5 servers and the others refuse UO servers.
+Without `--game uo` the install reads as plain 1.5. To start UO with a
+double-click, copy or link `vcod` in the same folder under a name that
+contains `uo`, such as `vcoduo` (`vcoduo.exe` on Windows); `vcoduo-server`
+does the same for the server. From 1.5's menu, pick United Offensive under
+Mods: vcod closes and starts again as UO.
+
+A UO client refuses 1.1 and 1.5 servers. A 1.1 or 1.5 client that meets a
+UO server asks whether to start United Offensive and joins it there.
 
 ### CoD2
 
@@ -116,7 +132,8 @@ vcod-server mp_carentan --gametype sd --hostname "my server" --max-clients 20 \
   a second, which leaves internet players 7 to 10 snapshots a second in a
   full round; the LAN is not capped.
 - `banUser` and `banClient` write `ban.txt` into the game's folder (`main/`,
-  `uo/`), where the next start reads it.
+  `uo/`), where the next start reads it. In a read-only install it goes to
+  [your own folder](#point-vcod-at-the-install).
 - The server answers `getstatus` from anyone. Open the UDP port on your
   firewall and nothing else.
 - There's no anti-cheat. A public server runs on the honour system, and
@@ -164,9 +181,9 @@ stack (its bare addresses are enough), the game, map, last server and
 graphics card, and the last 30 console lines, without those that name a
 password, rcon or a CD key. The file is beside the
 executable, or, when that folder is read-only (`Program Files` on Windows),
-in `%APPDATA%\vcod` (`~/.config/vcod` on Linux and macOS), else in the
-temp folder. It keeps the newest 256 KB. Read it before you send it: chat and
-player names are in it.
+in `%LOCALAPPDATA%\vcod` (`~/Library/Application Support/vcod` on macOS,
+`~/.local/share/vcod` on Linux), else in the temp folder. It keeps the
+newest 256 KB. Read it before you send it: chat and player names are in it.
 
 ### Troubleshooting
 
@@ -177,8 +194,10 @@ player names are in it.
 | `No Call of Duty found in <dir>` | The install is not where the message says vcod looked. Pass `--game-dir` or set `COD_DIR` to the directory that holds `main/` (`zone/` for CoD4). |
 | `This looks like <game> with another patch` | vcod speaks to one patch of each game (two of CoD1). Install that patch; the text in brackets says what gave the other one away. |
 | `--<flag> works with <games> only; this folder holds <game>` | The flag does nothing on the detected game. Drop it, or pass the right `--game`. |
-| `map '<name>' not found; similar: ...` | UO's maps need `--mod-dir uo`. Map names are case-insensitive; `vcod --list` prints every CoD1 map in the search path. |
-| `This is a United Offensive server: run vcod with --mod-dir uo` | Add `--mod-dir uo` (UO install). The reverse message means drop it. |
+| `map '<name>' not found; similar: ...` | UO's maps need `--game uo`. Map names are case-insensitive; `vcod --list` prints every CoD1 map in the search path. |
+| `This server runs United Offensive, which is not installed here` | The folder vcod runs from has no `uo/pakuo*.pk3`. Point `--game-dir` at one that has. |
+| `United Offensive is not installed in <dir>` | `--game uo`, or a program name with `uo` in it, on a folder without `uo/pakuo*.pk3`. |
+| `This is a CoD 1.1 server: run vcod without --mod-dir uo` (or 1.5) | UO cannot join it. Start vcod without `--game uo`, `--mod-dir uo` or `uo` in the program's name. |
 | A third-party pak breaks a map or the menus (CoD1, UO) | `--vanilla` on either binary loads only the patch's stock paks. |
 | A server rejects the CD key | See [usage.md, CD keys](usage.md#cd-keys). LAN servers and vcod-server never ask. |
 | A CoD4 join is refused for missing mod files | The client downloads the server's mod and usermap files unless `cl_allowDownload` is 0. |

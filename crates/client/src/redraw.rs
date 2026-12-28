@@ -98,7 +98,7 @@ impl App {
             .cod4_mut()
             .and_then(|c| c.session.take_dropped())
         {
-            let why = play::cod4::localize_drop(&why, &self.game_dir);
+            let why = play::cod4::localize_drop(&why, self.home.install());
             self.end_game(Some(why), true);
             return;
         }
@@ -168,7 +168,7 @@ impl App {
             return;
         }
         if let Some(err) = fatal {
-            self.disconnect(Some(format!("{err:#}")));
+            self.game_failed(err);
             return;
         }
         self.frame_ui(&tick, hud_quads);
@@ -464,6 +464,7 @@ impl App {
         let mut cod2_fx = None;
         let mut cx = session::ClientFrame {
             fs: &self.fs,
+            home: &self.home,
             shell: &self.shell,
             localized: &self.localized,
             audio: &mut self.audio,

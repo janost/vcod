@@ -16,7 +16,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
         live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, tx| {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let mut hud = crate::cod4_hud::Cod4Hud::default();
-            hud.load(&install.root().join("main"), "mp_crash");
+            hud.load(install.home(), "mp_crash");
             let shell = crate::console::shell::Shell::new();
             let size = (1280.0, 960.0);
             let frame = |hud: &mut crate::cod4_hud::Cod4Hud, s: &mut Cod4Session| {
@@ -196,7 +196,7 @@ fn cod4_live_splash_glows_and_the_ticker_turns() {
         live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let mut hud = crate::cod4_hud::Cod4Hud::default();
-            hud.load(&install.root().join("main"), "mp_crash");
+            hud.load(install.home(), "mp_crash");
             let shell = crate::console::shell::Shell::new();
             let size = (1280.0, 960.0);
             // The newest snapshot runs ahead of the drawn time, so the elem may be seen before its
@@ -605,8 +605,9 @@ fn cod4_live_enemy_shot_ping_holds_for_its_fire_sound() {
                 .is_none_or(|p| p & 0x800 != 0)
         };
         let (audio, fs, sounds) = av.get_or_insert_with(|| {
-            let ((mut sounds, _), files) = crate::cod4_fly::load_av(&root, "mp_crash").unwrap();
-            let mut fs = crate::cod4_fly::open_fs(&root, None, None).unwrap();
+            let ((mut sounds, _), files) =
+                crate::cod4_fly::load_av(&(&root).into(), "mp_crash").unwrap();
+            let mut fs = crate::cod4_fly::open_fs(&(&root).into(), None, None).unwrap();
             for (p, w) in files {
                 fs.overlay(&p, w);
             }
@@ -794,15 +795,14 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
     let addr = sock.local_addr().unwrap();
     let (tx, rx) = std::sync::mpsc::channel::<usize>();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
-    let main = install.root().join("main");
     let root = install.root().to_path_buf();
     let clock = sim::Clock::new();
     let client = sim::spawn(&clock, move || {
         // Loaded before the level's clock runs: on a slow machine it would spawn us past the grace
         // period, where the class change waits a respawn.
-        let ((mut sounds, _), _) = crate::cod4_fly::load_av(&root, "mp_crash").unwrap();
+        let ((mut sounds, _), _) = crate::cod4_fly::load_av(&(&root).into(), "mp_crash").unwrap();
         let mut hud = crate::cod4_hud::Cod4Hud::default();
-        hud.load(&main, "mp_crash");
+        hud.load(install.home(), "mp_crash");
         ready_tx.send(()).unwrap();
         let join = |team: &str, class: &str| MenuJoin {
             team: Some(team.into()),
@@ -983,7 +983,6 @@ fn cod4_live_a_long_board_scrolls_by_the_wheel() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
-    let main = install.root().join("main");
     let _live = live_slot();
     let mut sv = Cod4Server::new(
         Cod4Config {
@@ -1009,7 +1008,7 @@ fn cod4_live_a_long_board_scrolls_by_the_wheel() {
         };
         let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
         let mut hud = crate::cod4_hud::Cod4Hud::default();
-        hud.load(&main, "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let mut shell = crate::console::shell::Shell::new();
         shell.register_cod4_options();
         let size = (1280.0, 960.0);

@@ -11,7 +11,7 @@ answer goes into a research doc with the bytes.
 |---|---|---|---|---|
 | Call of Duty | 1.1 | 1 | `COD_DIR` | default |
 | Call of Duty | 1.5 | 6 | `COD_DIR` | 1.5's `pak0` checksum |
-| United Offensive | 1.51 | 22 | `COD_DIR` (`uo/` beside 1.5's `main/`) | `uo/pakuo*`, `--mod-dir uo` |
+| United Offensive | 1.51 | 22 | `COD_DIR` (`uo/` beside 1.5's `main/`) | `uo/pakuo*` with `--game uo` |
 | Call of Duty 2 | 1.3 | 118 | `COD2_DIR` | `main/iw_*.iwd`, `CoD2MP_s.exe` |
 | Call of Duty 4 | 1.7 only | 6 | `COD4_DIR` | `zone/`, `iw3mp.exe` |
 

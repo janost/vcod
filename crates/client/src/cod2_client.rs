@@ -203,7 +203,7 @@ impl Cod2Client {
             quality,
             cx.shell,
             cx.audio,
-            cx.fs.dirs().first().map(std::path::PathBuf::as_path),
+            cx.home,
         );
         self.notices.extend(why.map(str::to_string));
         s.transmit_voice();

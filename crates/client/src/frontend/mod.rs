@@ -33,8 +33,8 @@ pub use paint::{GPU_INFO, GpuInfo};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddrV4;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey;
 use vcod_common::ui_menu;
 #[cfg(test)]
@@ -149,6 +149,8 @@ pub enum UiEffect {
     /// `RunMod`'s `fs_game` and `vid_restart`: switch to this mod
     /// directory, or back to the base game with `None` (`Quake3`).
     RunMod(Option<String>),
+    /// Start vcod again as United Offensive, on this server when there is one.
+    StartUo(Option<String>),
     /// `StartServer`: launch a server and join it.
     StartServer(create::StartServer),
     /// CoD2's `uiScript mutePlayer`: flip the client's mute
@@ -269,11 +271,13 @@ pub struct Ui {
     cvars: HashMap<String, String>,
     /// The install root and the base game directory the Mods menu lists
     /// beside; `None` lists nothing.
-    mod_root: Option<(PathBuf, String)>,
+    mod_root: Option<(Home, String)>,
     /// `LoadMods`' list and the selected row.
-    mods: Vec<vcod_common::pk3::ModEntry>,
+    mods: Vec<lists::ModRow>,
     mod_selected: Option<usize>,
     last_mod_click: Option<(Instant, usize)>,
+    /// The server [`Ui::offer_uo`] asked about.
+    uo_server: Option<String>,
     /// The `.arena` maps on the search path.
     arenas: Vec<create::Arena>,
     /// The selected row of `FEEDER_ALLMAPS`.

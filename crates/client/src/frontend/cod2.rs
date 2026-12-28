@@ -828,7 +828,8 @@ mod flow {
         assert!(req.cod2);
         assert!(ui.arenas.iter().any(|a| a.map == req.map), "{}", req.map);
         let value = |n: &str| shell.cvar(n).map(str::to_string);
-        let dirs = (std::path::Path::new("d"), "main", None, false);
+        let home = "d".into();
+        let dirs = (&home, "main", None, false);
         let args = create::server_args(&req, 28960, dirs, &value);
         let has = |a: &str, b: &str| args.windows(2).any(|w| w[0] == a && w[1] == b);
         assert!(has("--game", "cod2"), "{args:?}");

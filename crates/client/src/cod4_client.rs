@@ -5,6 +5,7 @@ use glam::{Mat4, Quat, Vec3};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 use vcod_common::game::Game;
+use vcod_common::game_dir::Home;
 use vcod_common::model::Model;
 use vcod_common::pmove::angle_normalize180;
 use vcod_common::turretpose::angles_quat;
@@ -299,9 +300,9 @@ impl Cod4Client {
 
     /// The session is not read until [`Self::take_map_load`] hands the load over: the same packets
     /// go out once it lands.
-    pub(crate) fn start_map_load(&mut self, game_dir: &std::path::Path, map: String) {
+    pub(crate) fn start_map_load(&mut self, home: &Home, map: String) {
         let l = Loader::start_map(
-            game_dir.to_path_buf(),
+            home.clone(),
             map,
             self.session.gametype(),
             self.session.server_path(),
@@ -790,10 +791,12 @@ impl Cod4Client {
     /// Loaded again when the map or its `fs_game` changes; the menus' defs, strings and lists go to
     /// the session.
     fn load_hud(&mut self, cx: &ClientFrame) {
-        let (Some(dir), Some(map)) = (cx.fs.dirs().first(), self.session.map_name()) else {
+        let Some(map) = self.session.map_name() else {
             return;
         };
-        let reloaded = self.hud.load_under(dir, &map, &self.session.server_path());
+        let reloaded = self
+            .hud
+            .load_under(cx.home, &map, &self.session.server_path());
         if (reloaded || !self.menus_loaded)
             && let Some((defs, tables)) = self.hud.script_menus()
         {
@@ -847,7 +850,7 @@ impl Cod4Client {
             quality,
             cx.shell,
             cx.audio,
-            cx.fs.dirs().first().map(std::path::PathBuf::as_path),
+            cx.home,
         );
         self.hud.notices.extend(why.map(str::to_string));
     }
@@ -2728,7 +2731,8 @@ mod saw_tests {
                 return;
             };
             let (models, weapons, _) = self.loaded.get_or_insert_with(|| {
-                crate::cod4_fly::load_bodies(root, "mp_backlot", &s.entity_assets()).unwrap()
+                crate::cod4_fly::load_bodies(&root.into(), "mp_backlot", &s.entity_assets())
+                    .unwrap()
             });
             let list = s.gamestate().map(weapon_list).unwrap_or_default();
             let weapon = s
@@ -2801,8 +2805,9 @@ mod saw_tests {
             clk_sleep(Duration::from_millis(16));
         }
         assert!(s.spawn().is_some(), "never spawned");
-        let map = crate::cod4_fly::load(root, None, "mp_backlot", &s.entity_assets()).unwrap();
-        let mut fs = crate::cod4_fly::open_fs(root, None, None).unwrap();
+        let map =
+            crate::cod4_fly::load(&root.into(), None, "mp_backlot", &s.entity_assets()).unwrap();
+        let mut fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
         for (p, w) in &map.sound_files {
             fs.overlay(p, w.clone());
         }
@@ -2844,6 +2849,7 @@ mod saw_tests {
             last = now;
             let mut cx = ClientFrame {
                 fs: &fs,
+                home: &vcod_common::testing::home_of(&fs),
                 shell: &shell,
                 localized: &localized,
                 audio: &mut audio,
@@ -3056,6 +3062,7 @@ mod new_map_tests {
         for i in 0..600 {
             let mut cx = ClientFrame {
                 fs: &fs,
+                home: &vcod_common::testing::home_of(&fs),
                 shell: &shell,
                 localized: &localized,
                 audio: &mut audio,
@@ -3087,12 +3094,12 @@ mod new_map_tests {
         c.view = Some((Vec3::ZERO, 0.0));
         let install = vcod_cod4::testing::cod4_install();
         if let Some(i) = &install {
-            c.hud.load(&i.root().join("main"), "mp_crash");
+            c.hud.load(i.home(), "mp_crash");
         }
         assert!(c.in_game());
         // no install there: the load fails, which lands it all the same
         let dir = tempfile::tempdir().unwrap();
-        c.start_map_load(dir.path(), "mp_crash".into());
+        c.start_map_load(&dir.path().into(), "mp_crash".into());
         assert!(!c.in_game(), "in game while the map loads");
         let quads = c.map_load_quads((1280.0, 960.0)).expect("a loading screen");
         assert_eq!(!quads.is_empty(), install.is_some(), "the first frame");

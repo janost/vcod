@@ -3049,7 +3049,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let ((_, mut e), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+        let ((_, mut e), _) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
         let fs = vcod_common::pk3::Pk3Fs::empty();
         let mut fx = FxSystem::new();
         for (k, v) in e.take_effects().unwrap() {
@@ -3115,7 +3115,7 @@ mod tests {
     /// view set each frame and turned `turn` degrees of yaw.
     fn crash_sedan_view(turn: f32) -> Option<(Vec3, Vec<crate::fx::sim::FxQuad>, Vec<Vec3>)> {
         let install = vcod_cod4::testing::cod4_install()?;
-        let ((_, mut e), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+        let ((_, mut e), _) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
         let fs = vcod_common::pk3::Pk3Fs::empty();
         let mut fx = FxSystem::new();
         for (k, v) in e.take_effects().unwrap() {
@@ -3197,7 +3197,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let ((_, mut e), _) = crate::cod4_fly::load_av(install.root(), "mp_backlot").unwrap();
+        let ((_, mut e), _) = crate::cod4_fly::load_av(install.home(), "mp_backlot").unwrap();
         let fs = vcod_common::pk3::Pk3Fs::empty();
         let mut fx = FxSystem::new();
         for (k, v) in e.take_effects().unwrap() {

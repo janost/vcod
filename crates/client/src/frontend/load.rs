@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::game::Game;
+use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::ui_menu;
@@ -53,6 +54,14 @@ fn load_menus(fs: &dyn AssetSource, list: &str, language: &str, menus: &mut Vec<
         }
     }
     assets
+}
+
+/// [`Ui::offer_uo`]'s menu, on a CoD1 install.
+fn uo_popup(game: Game) -> Vec<UiMenu> {
+    match game {
+        Game::Cod1 => ui_menu::parse_file(include_str!("start_uo.menu"), &|_| None),
+        Game::Cod2 | Game::Cod4 => Vec::new(),
+    }
 }
 
 /// The `assetGlobalDef` keys the UI uses.
@@ -124,7 +133,9 @@ impl Ui {
         let mut menus = Vec::new();
         let assets = if load {
             let assets = load_menus(fs, MENU_LIST, language, &mut menus);
-            load_menus(fs, INGAME_LIST, language, &mut menus).or(assets)
+            let assets = load_menus(fs, INGAME_LIST, language, &mut menus).or(assets);
+            menus.extend(uo_popup(fs.game()));
+            assets
         } else {
             Assets::default()
         };
@@ -176,6 +187,7 @@ impl Ui {
             mods: Vec::new(),
             mod_selected: None,
             last_mod_click: None,
+            uo_server: None,
             arenas,
             map_row: 0,
             players: Vec::new(),
@@ -252,9 +264,9 @@ impl Ui {
         }
     }
 
-    /// The Mods menu lists the directories of `game_dir` beside `base`.
-    pub fn with_mod_root(mut self, game_dir: PathBuf, base: String) -> Ui {
-        self.mod_root = Some((game_dir, base));
+    /// The Mods menu lists the directories of `home` beside `base`.
+    pub fn with_mod_root(mut self, home: impl Into<Home>, base: String) -> Ui {
+        self.mod_root = Some((home.into(), base));
         self
     }
 
@@ -294,6 +306,7 @@ impl Ui {
         self.menus.clear();
         self.text_rects.borrow_mut().clear();
         self.assets = load_menus(fs, list, language, &mut self.menus);
+        self.menus.extend(uo_popup(fs.game()));
         // The script menus go with the rest until the cgame loads them again.
         self.list_menus = self.menus.len();
         self.sync_cod2_rects(0);
@@ -469,7 +482,7 @@ mod tests {
         .unwrap();
         w.finish().unwrap();
         let base = vcod_common::testing::game_dir().join("main");
-        let fs = Pk3Fs::open_layered(&base, Some(root.path())).unwrap();
+        let fs = Pk3Fs::open_search(&base, Some(root.path()), None, false).unwrap();
         let mut ui = Ui::new(&fs, "0");
         // Only what the mod's list names: the stock browser is gone.
         assert!(ui.find("joinserver").is_none());

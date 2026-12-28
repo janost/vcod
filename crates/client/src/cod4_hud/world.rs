@@ -389,7 +389,7 @@ mod tests {
             vcod_common::manifest_path!("/../cod4/tests/fixtures/net/play-1.7-nvg-wearer.txt");
         let mut s = Cod4Session::open_capture(&std::fs::read_to_string(path).unwrap()).unwrap();
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let tex = hud
             .texture_of(NIGHT_VISION_OVERLAY)
             .expect("the overlay's image");

@@ -254,7 +254,7 @@ impl Server {
             .filter(|(_, c)| {
                 world.is_none_or(|w| {
                     let to = glam::Vec3::from(c.spot.centre());
-                    let t = w.shot_trace(eye, to);
+                    let t = w.sight_trace(eye, to);
                     let end: [f32; 3] = (eye + (to - eye) * t.fraction).into();
                     hull_met(&c.spot, t.fraction, end)
                 })

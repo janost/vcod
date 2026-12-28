@@ -260,8 +260,7 @@ fn startup_configs_set_the_spectate_type() {
     let Some(install) = cod4_install() else {
         return;
     };
-    let dirs = install.iwd_dirs();
-    let iwds = vcod_common::pk3::Pk3Fs::open_iwd_layers(&dirs[0], &dirs[1..]).unwrap();
+    let iwds = install.open_iwds().unwrap();
     let d = vcod_cod4::hud::startup_dvars(|n| iwds.read(n));
     let get = |name: &str| {
         d.iter()

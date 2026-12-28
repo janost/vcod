@@ -47,11 +47,11 @@ pub fn playing(change: impl FnOnce(&mut Playing)) {
 }
 
 /// Where the log goes, the first that takes it: beside the executable, then
-/// vcod's config folder (an install under Program Files), then the temp one.
+/// the user's folder (an install under Program Files), then the temp one.
 fn dirs() -> Vec<PathBuf> {
     let exe = std::env::current_exe().ok();
     let beside = exe.and_then(|e| e.parent().map(Path::to_path_buf));
-    let config = vcod_common::game_dir::user_config_dir();
+    let config = vcod_common::game_dir::user_dir();
     let temp = Some(std::env::temp_dir());
     [beside, config, temp].into_iter().flatten().collect()
 }

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use vcod_common::fguard;
+use vcod_common::game_dir::Home;
 
 use anyhow::{Context, Result};
 use vcod_common::localize::Localized;
@@ -162,13 +163,13 @@ pub struct StartServer {
 pub fn server_args(
     req: &StartServer,
     port: u16,
-    (game_dir, mod_dir, fs_game, vanilla): (&Path, &str, Option<&str>, bool),
+    (home, mod_dir, fs_game, vanilla): (&Home, &str, Option<&str>, bool),
     value: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<String> {
     let mut args = vec![
         req.map.clone(),
         "--game-dir".into(),
-        game_dir.display().to_string(),
+        home.install().display().to_string(),
         "--mod-dir".into(),
         mod_dir.into(),
         "--port".into(),
@@ -178,6 +179,9 @@ pub fn server_args(
         "--set".into(),
         format!("dedicated={}", req.dedicated.max(1)),
     ];
+    if let Some(folder) = home.folder() {
+        args.extend(["--home".into(), folder.display().to_string()]);
+    }
     if req.cod2 {
         args.extend(["--game".into(), "cod2".into()]);
     }
@@ -772,7 +776,7 @@ mod tests {
         let args = server_args(
             &req,
             28961,
-            (Path::new("/cod"), "main", Some("mymod"), false),
+            (&Home::from("/cod"), "main", Some("mymod"), false),
             &value,
         );
         assert_eq!(
@@ -837,7 +841,7 @@ mod tests {
             dedicated: 0,
             cvars: vec!["sv_maxclients".into()],
         };
-        let args = server_args(&req, 1, (Path::new("d"), "main", None, false), &|_| {
+        let args = server_args(&req, 1, (&Home::from("d"), "main", None, false), &|_| {
             Some("x".into())
         });
         assert!(!args.iter().any(|a| a == "--max-clients"));
@@ -854,10 +858,12 @@ mod tests {
             dedicated: 1,
             cvars: Vec::new(),
         };
-        let dirs = (Path::new("d"), "main", Some("mymod"), true);
+        let home = Home::new(Path::new("d"), Some(Path::new("own")));
+        let dirs = (&home, "main", Some("mymod"), true);
         let args = server_args(&req, 1, dirs, &|_| None);
         assert!(args.iter().any(|a| a == "--vanilla"));
         assert!(!args.iter().any(|a| a.starts_with("fs_game")));
+        assert!(args.windows(2).any(|w| w == ["--home", "own"]), "{args:?}");
     }
 
     #[test]

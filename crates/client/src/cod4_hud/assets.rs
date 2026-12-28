@@ -1,9 +1,9 @@
 //! The zones the HUD reads, loaded on first use beside the map's.
 
 use std::collections::HashMap;
-use std::path::Path;
 
 use vcod_cod4::hud::{self as h, HudAssets, KillIcon, MessageWindow};
+use vcod_common::game_dir::Home;
 use vcod_common::localize::Localized;
 
 use super::fonts::Fonts;
@@ -92,17 +92,14 @@ struct HudParts {
 }
 
 impl HudParts {
-    /// The install is the one whose `main/` is `main_dir`.
     fn read(
-        main_dir: &Path,
+        home: &Home,
         at: &ServerPath,
         assets: impl FnOnce(&vcod_cod4::install::Install) -> anyhow::Result<HudAssets>,
     ) -> Option<HudParts> {
-        main_dir
-            .parent()
-            .and_then(vcod_cod4::install::Install::at)
+        vcod_cod4::install::Install::at(home.clone())
             .map(|i| at.over(i))
-            .ok_or_else(|| anyhow::anyhow!("{} is no CoD4 install", main_dir.display()))
+            .ok_or_else(|| anyhow::anyhow!("{} is no CoD4 install", home.install().display()))
             .and_then(|i| {
                 let assets = assets(&i)?;
                 let (startup_dvars, menu_cfgs) = startup_dvars(&i);
@@ -193,7 +190,7 @@ pub(crate) struct LevelZones {
 impl Cod4Hud {
     /// [`Self::load_under`] with no mod. A test run walks each map's zones once.
     #[cfg(test)]
-    pub(crate) fn load(&mut self, main_dir: &Path, map: &str) {
+    pub(crate) fn load(&mut self, home: &Home, map: &str) {
         use std::collections::BTreeMap;
         use std::sync::{Arc, Mutex, OnceLock};
         type Reads = BTreeMap<(std::path::PathBuf, String), Arc<OnceLock<Option<HudParts>>>>;
@@ -201,13 +198,11 @@ impl Cod4Hud {
         let read = READS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .entry((main_dir.to_path_buf(), map.to_string()))
+            .entry((home.install().to_path_buf(), map.to_string()))
             .or_default()
             .clone();
         let parts = read.get_or_init(|| {
-            HudParts::read(main_dir, &ServerPath::default(), |i| {
-                HudAssets::load(i, map)
-            })
+            HudParts::read(home, &ServerPath::default(), |i| HudAssets::load(i, map))
         });
         self.install_level(LevelZones {
             map: map.to_string(),
@@ -218,7 +213,7 @@ impl Cod4Hud {
 
     /// Loads again when `map` or the `fs_game` changes: a level's minimap image and the strings of
     /// its gametype scripts ride its own zone. True when it loaded.
-    pub(crate) fn load_under(&mut self, main_dir: &Path, map: &str, at: &ServerPath) -> bool {
+    pub(crate) fn load_under(&mut self, home: &Home, map: &str, at: &ServerPath) -> bool {
         if self.loaded.is_some()
             && self.at.fs_game == at.fs_game
             && self.zones_map.as_deref() == Some(map)
@@ -226,18 +221,18 @@ impl Cod4Hud {
             return false;
         }
         self.zones_map = Some(map.to_string());
-        self.load_with(main_dir, at, |i| HudAssets::load(i, map))
+        self.load_with(home, at, |i| HudAssets::load(i, map))
     }
 
     /// `HudAssets::load_front` for the main menu, and its sounds.
     pub(crate) fn load_front(
         &mut self,
-        main_dir: &Path,
+        home: &Home,
         fs_game: Option<&str>,
     ) -> Option<vcod_cod4::sound::SoundSet> {
         self.zones_map = None;
         let mut sounds = None;
-        self.load_with(main_dir, &ServerPath::of_mod(fs_game), |i| {
+        self.load_with(home, &ServerPath::of_mod(fs_game), |i| {
             let (assets, set) = HudAssets::load_front(i)?;
             sounds = Some(set);
             Ok(assets)
@@ -246,9 +241,9 @@ impl Cod4Hud {
     }
 
     /// What the connect screen draws with before the gamestate names a map.
-    pub(crate) fn load_connect(&mut self, main_dir: &Path) -> bool {
+    pub(crate) fn load_connect(&mut self, home: &Home) -> bool {
         self.zones_map = None;
-        self.load_with(main_dir, &ServerPath::default(), |i| {
+        self.load_with(home, &ServerPath::default(), |i| {
             HudAssets::load_zones(i, h::HUD_ZONES)
         })
     }
@@ -256,7 +251,7 @@ impl Cod4Hud {
     /// On any thread, for [`Self::install_level`]; `assets` when the map's load built them off its
     /// own walks.
     pub(crate) fn read_level(
-        main_dir: &Path,
+        home: &Home,
         map: &str,
         at: &ServerPath,
         assets: Option<HudAssets>,
@@ -264,7 +259,7 @@ impl Cod4Hud {
         LevelZones {
             map: map.to_string(),
             at: at.clone(),
-            loaded: HudParts::read(main_dir, at, |i| match assets {
+            loaded: HudParts::read(home, at, |i| match assets {
                 Some(a) => Ok(a),
                 None => HudAssets::load(i, map),
             })
@@ -288,12 +283,12 @@ impl Cod4Hud {
 
     fn load_with(
         &mut self,
-        main_dir: &Path,
+        home: &Home,
         at: &ServerPath,
         assets: impl FnOnce(&vcod_cod4::install::Install) -> anyhow::Result<HudAssets>,
     ) -> bool {
         self.at = at.clone();
-        self.loaded = Some(HudParts::read(main_dir, at, assets).and_then(HudParts::loaded));
+        self.loaded = Some(HudParts::read(home, at, assets).and_then(HudParts::loaded));
         true
     }
 
@@ -342,16 +337,15 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let main = install.root().join("main");
         let shell = crate::console::shell::Shell::new();
         let mut hud = Cod4Hud::default();
-        assert!(hud.load_under(&main, "mp_crash", &ServerPath::default()));
+        assert!(hud.load_under(install.home(), "mp_crash", &ServerPath::default()));
         assert!(hud.texture_of("compass_map_mp_crash").is_some());
         assert!(
-            !hud.load_under(&main, "mp_crash", &ServerPath::default()),
+            !hud.load_under(install.home(), "mp_crash", &ServerPath::default()),
             "same map: kept"
         );
-        assert!(hud.load_under(&main, "mp_backlot", &ServerPath::default()));
+        assert!(hud.load_under(install.home(), "mp_backlot", &ServerPath::default()));
         assert!(hud.texture_of("compass_map_mp_backlot").is_some());
         let texts = hud.fullscreen_texts(&shell);
         println!("{texts:?}");

@@ -316,7 +316,9 @@ fn cod4_live_dynamic_crosshair_follows_the_raised_gun() {
         // The load takes frames: the sight goes up after it.
         let Some(bodies) = &bodies else {
             let ents = f.s.entity_assets();
-            bodies = Some(crate::cod4_fly::load_bodies(root.as_ref()?, "mp_crash", &ents).unwrap());
+            bodies = Some(
+                crate::cod4_fly::load_bodies(&root.as_ref()?.into(), "mp_crash", &ents).unwrap(),
+            );
             return None;
         };
         if !raised {
@@ -388,7 +390,9 @@ fn cod4_live_a_given_camo_and_the_rocket_reach_the_view_weapon() {
         }
         let Some(bodies) = &bodies else {
             let ents = f.s.entity_assets();
-            bodies = Some(crate::cod4_fly::load_bodies(root.as_ref()?, "mp_crash", &ents).unwrap());
+            bodies = Some(
+                crate::cod4_fly::load_bodies(&root.as_ref()?.into(), "mp_crash", &ents).unwrap(),
+            );
             return None;
         };
         let give = ["ak47_mp", "rpg_mp"];
@@ -446,7 +450,9 @@ fn cod4_live_another_players_gun_draws_his_camo() {
         }
         if bodies.is_none() {
             let ents = f.s.entity_assets();
-            bodies = Some(crate::cod4_fly::load_bodies(root.as_ref()?, "mp_crash", &ents).unwrap());
+            bodies = Some(
+                crate::cod4_fly::load_bodies(&root.as_ref()?.into(), "mp_crash", &ents).unwrap(),
+            );
             return None;
         }
         let script = [("camo", "ak47_mp"), ("near", "joiner")];
@@ -506,7 +512,9 @@ fn cod4_live_a_dropped_camo_gun_draws_its_camo() {
         }
         if bodies.is_none() {
             let ents = f.s.entity_assets();
-            bodies = Some(crate::cod4_fly::load_bodies(root.as_ref()?, "mp_crash", &ents).unwrap());
+            bodies = Some(
+                crate::cod4_fly::load_bodies(&root.as_ref()?.into(), "mp_crash", &ents).unwrap(),
+            );
             return None;
         }
         let script = [("camo", "ak47_mp"), ("near", "joiner"), ("drop", "ak47_mp")];

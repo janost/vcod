@@ -22,7 +22,7 @@ fn captures<const N: usize>(names: [&str; N]) -> Option<([Cod4Session; N], Bodie
         names.sort_unstable();
         names.dedup();
     }
-    let bodies = crate::cod4_fly::load_bodies(install.root(), "mp_crash", &all).unwrap();
+    let bodies = crate::cod4_fly::load_bodies(install.home(), "mp_crash", &all).unwrap();
     Some((sessions, bodies))
 }
 
@@ -102,7 +102,7 @@ fn client_side_bullets_strike_the_world() {
         return;
     };
     let install = vcod_cod4::testing::cod4_install().unwrap();
-    let (mut av, _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+    let (mut av, _) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
     let (shots, names, _) = replay_bullets(spec, &bodies, &mut av);
     assert_eq!(shots.len(), 18);
     let effects: usize = names
@@ -353,7 +353,7 @@ fn own_shots_strike_mark_and_trace() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-kill-shooter.txt")).unwrap();
     let mut s = Cod4Session::open_capture(&text).unwrap();
     let mut map =
-        crate::cod4_fly::load(install.root(), None, "mp_crash", &s.entity_assets()).unwrap();
+        crate::cod4_fly::load(install.home(), None, "mp_crash", &s.entity_assets()).unwrap();
     let (mut sounds, mut effects) = map.level.av.take().unwrap();
     let world = map.level.world.clone().unwrap();
     let fs = vcod_common::pk3::Pk3Fs::empty();

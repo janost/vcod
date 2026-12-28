@@ -858,8 +858,8 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let (_, files) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
-        let mut fs = crate::cod4_fly::open_fs(install.root(), None, None).unwrap();
+        let (_, files) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
+        let mut fs = crate::cod4_fly::open_fs(install.home(), None, None).unwrap();
         let n = files.len();
         let names: Vec<String> = files.iter().map(|(p, _)| p.clone()).collect();
         for (p, w) in files {
@@ -895,8 +895,8 @@ mod tests {
             crate::play::cod4::Cod4Session::open_capture(&std::fs::read_to_string(path).unwrap())
                 .unwrap();
         let map = s.map_name().unwrap();
-        let ((mut sounds, _), files) = crate::cod4_fly::load_av(install.root(), &map).unwrap();
-        let mut fs = crate::cod4_fly::open_fs(install.root(), None, None).unwrap();
+        let ((mut sounds, _), files) = crate::cod4_fly::load_av(install.home(), &map).unwrap();
+        let mut fs = crate::cod4_fly::open_fs(install.home(), None, None).unwrap();
         for (p, w) in files {
             fs.overlay(&p, w);
         }
@@ -1128,7 +1128,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let ((sounds, _), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+        let ((sounds, _), _) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
         for a in [
             "melee_knife_hit_body",
             "melee_knife_hit_other",
@@ -1207,7 +1207,7 @@ mod tests {
             crate::play::cod4::Cod4Session::open_capture(&std::fs::read_to_string(path).unwrap())
                 .unwrap();
         let map = s.map_name().unwrap();
-        let ((mut sounds, _), _) = crate::cod4_fly::load_av(install.root(), &map).unwrap();
+        let ((mut sounds, _), _) = crate::cod4_fly::load_av(install.home(), &map).unwrap();
         let mut heard = Vec::new();
         let mut ms = 0.0;
         while !s.finished() {
@@ -1287,8 +1287,8 @@ mod tests {
             return;
         };
         let ((mut sounds, _), files) =
-            crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
-        let mut fs = crate::cod4_fly::open_fs(install.root(), None, None).unwrap();
+            crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
+        let mut fs = crate::cod4_fly::open_fs(install.home(), None, None).unwrap();
         for (p, w) in files {
             fs.overlay(&p, w);
         }
@@ -1455,8 +1455,9 @@ mod tests {
             clk_sleep(Duration::from_millis(16));
         }
         assert!(s.spawn().is_some(), "never spawned");
-        let map = crate::cod4_fly::load(root, None, "mp_crash", &s.entity_assets()).unwrap();
-        let mut fs = crate::cod4_fly::open_fs(root, None, None).unwrap();
+        let map =
+            crate::cod4_fly::load(&root.into(), None, "mp_crash", &s.entity_assets()).unwrap();
+        let mut fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
         for (p, w) in &map.sound_files {
             fs.overlay(p, w.clone());
         }
@@ -1478,7 +1479,7 @@ mod tests {
         audio.on_gamestate("mp_crash");
         // A second mixer the client's reap leaves alone, holding the probe
         // voice.
-        let ((mut sounds, _), _) = crate::cod4_fly::load_av(root, "mp_crash").unwrap();
+        let ((mut sounds, _), _) = crate::cod4_fly::load_av(&root.into(), "mp_crash").unwrap();
         let mut probe = AudioSystem::with_aliases(&fs, opts(), Default::default());
         probe.on_gamestate("mp_crash");
         probe.set_cod4_aliases(sounds.take_table().unwrap());
@@ -1497,6 +1498,7 @@ mod tests {
             last = now;
             let mut cx = crate::session::ClientFrame {
                 fs: &fs,
+                home: &vcod_common::testing::home_of(&fs),
                 shell: &shell,
                 localized: &localized,
                 audio: &mut audio,
@@ -1567,8 +1569,9 @@ mod tests {
             clk_sleep(Duration::from_millis(16));
         }
         assert!(s.spawn().is_some(), "never spawned");
-        let map = crate::cod4_fly::load(root, None, "mp_crash", &s.entity_assets()).unwrap();
-        let mut fs = crate::cod4_fly::open_fs(root, None, None).unwrap();
+        let map =
+            crate::cod4_fly::load(&root.into(), None, "mp_crash", &s.entity_assets()).unwrap();
+        let mut fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
         for (p, w) in &map.sound_files {
             fs.overlay(p, w.clone());
         }
@@ -1631,6 +1634,7 @@ mod tests {
             last = now;
             let mut cx = crate::session::ClientFrame {
                 fs: &fs,
+                home: &vcod_common::testing::home_of(&fs),
                 shell: &shell,
                 localized: &localized,
                 audio: &mut audio,
