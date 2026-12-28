@@ -592,6 +592,14 @@ impl Cod4Session {
         matches!(self.source, Source::Live { .. })
     }
 
+    /// The live server's address.
+    pub fn server(&self) -> Option<std::net::SocketAddr> {
+        match &self.source {
+            Source::Live { conn, .. } => conn.sock.peer(),
+            _ => None,
+        }
+    }
+
     /// `cl_packetdup`, `cl_maxpackets` and `cl_nodelta`.
     pub fn set_packet_rates(&mut self, dup: i32, max_packets: i32, nodelta: bool) {
         if let Source::Live { conn, .. } = &mut self.source {

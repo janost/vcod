@@ -79,7 +79,9 @@ starts, and Esc calls it off. A dedicated server that is up, or one that
 stopped, is told with the path of its log. The client stops that server when it exits: it
 sends `quit`, so players get their disconnect, and kills it only if it is
 still up 2 s later. A client that dies takes its server with it (the
-server reads the client's pipe as stdin). vcod has no listen server.
+server reads the client's pipe as stdin). `rcon` works on it with no password
+typed: the client gives it a random one, and sends that one to no other
+server. vcod has no listen server.
 
 ## CD keys
 

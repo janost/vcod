@@ -2946,7 +2946,8 @@ impl App {
             let args = create::server_args(req, port, dirs, &value);
             let log = self.config.path().with_file_name("vcod-server.log");
             log::info!("starting {} {}", exe.display(), args.join(" "));
-            create::ServerProcess::spawn(&exe, &args, &req.map, port, log, req.dedicated == 0)
+            let (game, join) = (self.fs.game(), req.dedicated == 0);
+            create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, join)
         })();
         match launched {
             Ok(server) => {
@@ -2990,7 +2991,13 @@ impl App {
         let (port, log) = (server.port, server.log.display().to_string());
         match server.poll(Instant::now()) {
             JoinStep::Wait => {}
-            JoinStep::Up if server.joined => self.connect(format!("127.0.0.1:{port}")),
+            JoinStep::Up if server.joined => {
+                self.connect(format!("127.0.0.1:{port}"));
+                console::log::print(
+                    "Your server runs, and rcon works on it with no password typed. \
+                     rcon addbot 4 adds up to 4 bots to those already there.",
+                );
+            }
             JoinStep::Up => self.tell_player(format!(
                 "Server running on port {port}. It stops when you quit vcod. Log: {log}"
             )),
@@ -3824,33 +3831,44 @@ impl App {
     /// (port 28960 when it names none). CoD2 and CoD4 log in instead (`Session::login_rcon`).
     fn rcon(&mut self, args: &[String]) {
         use console::rcon;
-        if let Some(lines) = self
-            .session
-            .login_rcon(&mut self.cod4_rcon, &mut self.rcon, args)
+        let own = self.server_process.as_ref().map(|s| &s.rcon);
+        if let Some(lines) =
+            (self.session).login_rcon(&mut self.cod4_rcon, &mut self.rcon, own, args)
         {
             lines.iter().for_each(|l| console::log::print(l));
             return;
         }
-        let password = self.shell.cvar("rconPassword").unwrap_or("");
-        let Some(packet) = rcon::packet(password, args) else {
+        let joined = match &mut self.mode {
+            Mode::Online { net, .. } => Some(net).filter(|n| {
+                matches!(
+                    n.state(),
+                    net::NetState::LoadingGamestate | net::NetState::Active
+                )
+            }),
+            _ => None,
+        };
+        let address = self.shell.cvar("rconAddress").unwrap_or("");
+        let host = (joined.is_none() && !address.is_empty())
+            .then(|| net::master::parse_address(address))
+            .flatten();
+        let to = match &joined {
+            Some(net) => net.transport().peer(),
+            None => host.map(std::net::SocketAddr::V4),
+        };
+        let typed = self.shell.cvar("rconPassword").unwrap_or("");
+        let Some(packet) = rcon::packet(typed, own, to, args) else {
             console::log::print(rcon::TOO_LONG);
             return;
         };
-        if let Mode::Online { net, .. } = &mut self.mode
-            && matches!(
-                net.state(),
-                net::NetState::LoadingGamestate | net::NetState::Active
-            )
-        {
+        if let Some(net) = joined {
             net.send_oob(&packet);
             return;
         }
-        let address = self.shell.cvar("rconAddress").unwrap_or("");
         if address.is_empty() {
             console::log::print(rcon::NOT_CONNECTED);
             return;
         }
-        match net::master::parse_address(address) {
+        match host {
             Some(to) => self.rcon.send(to, &packet),
             None => {
                 let why = format!(
@@ -5511,6 +5529,62 @@ mod tests {
         assert_eq!(app.connect_addr, Some(name));
     }
 
+    /// A joined server and `rconAddress` each: the password goes out only to the server started
+    /// here.
+    #[test]
+    fn rcon_uses_the_own_servers_password_for_it_alone() {
+        use frontend::create::ServerProcess;
+        use std::net::UdpSocket;
+        let dir = tempfile::tempdir().unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let (mut app, joined) = app_in_game();
+        let host = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let timeout = Some(std::time::Duration::from_secs(10));
+        joined.set_read_timeout(timeout).unwrap();
+        host.set_read_timeout(timeout).unwrap();
+        let port = |s: &UdpSocket| s.local_addr().unwrap().port();
+        app.shell
+            .execute(&format!("set rconAddress 127.0.0.1:{}", port(&host)));
+        for (own, playing, typed) in [
+            (&joined, true, ""),
+            (&joined, true, "typed"),
+            (&host, true, ""),
+            (&joined, false, ""),
+            (&host, false, ""),
+        ] {
+            let args = ["--no-such-option".to_string()];
+            let log = dir.path().join("vcod-server.log");
+            let (game, own_port) = (app.fs.game(), port(own));
+            let server =
+                ServerProcess::spawn(game, &exe, &args, "mp_x", own_port, log, false).unwrap();
+            let set = server.rcon.set_line(game);
+            app.server_process = Some(server);
+            app.shell.execute(&format!("set rconPassword \"{typed}\""));
+            if !playing {
+                app.mode = Mode::Idle;
+            }
+            app.rcon(&["status".into()]);
+            let to = if playing { &joined } else { &host };
+            let mut buf = [0; 2048];
+            let sent = loop {
+                let n = to.recv(&mut buf).unwrap();
+                if buf[4..n].starts_with(b"rcon ") {
+                    break vcod_common::text::latin1(&buf[4..n]);
+                }
+            };
+            let own_password = set.trim_end().strip_prefix("set rconPassword ").unwrap();
+            let password = match typed {
+                "" if port(own) == port(to) => own_password,
+                typed => typed,
+            };
+            assert_eq!(
+                sent,
+                format!("rcon {password} status\0"),
+                "playing {playing}"
+            );
+        }
+    }
+
     /// A dedicated server that stops at once is told with what its log says.
     #[test]
     fn a_launched_server_that_stops_is_told() {
@@ -5521,7 +5595,15 @@ mod tests {
         let launch = |app: &mut App| {
             let log = dir.path().join("vcod-server.log");
             let args = ["--no-such-option".to_string()];
-            let s = frontend::create::ServerProcess::spawn(&exe, &args, "mp_x", 1, log, false);
+            let s = frontend::create::ServerProcess::spawn(
+                app.fs.game(),
+                &exe,
+                &args,
+                "mp_x",
+                1,
+                log,
+                false,
+            );
             app.server_process = Some(s.unwrap());
         };
         launch(&mut app);
