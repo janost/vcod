@@ -308,8 +308,15 @@ replay gate resolves each it meets).
   (`ambientStop`) each of the four ambient streams, two tracks and their
   secondaries, falls to 0 over the fade, or stops for 0 (0x5c4770), where
   CoD2's stops nothing (cod2-sound.md 7.3). VERIFIED (the instructions).
-  vcod: `AudioSystem::fade_ambient_out`; between two aliases it still cuts
-  over.
+- 0x5c4850 holds the new alias and its secondary against the current pair of
+  streams (its first at 0xcc92ec0, 1 or 3), each on its own by CoD2's rules
+  (cod2-sound.md 7.3): the same alias plays on, a row of the same file, loop
+  flag, pitch and channel ramps its volume, anything else, no secondary
+  included, fades the old stream out. A new primary starts on the other pair,
+  which becomes the current one (0x5c4a72); its new secondary goes with it, or
+  stays on its own stream where the primary played on (0x5c4a1e..0x5c4a5e).
+  VERIFIED (the instructions). vcod: `AudioSystem::crossfade_ambient`, CoD2's
+  too.
 
 - The master volume is vcod's `mss_volume`: a CoD4 shell registers no
   `snd_volume`, and the frame once picked the cvar by the search path,

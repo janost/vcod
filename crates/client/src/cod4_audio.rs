@@ -906,8 +906,9 @@ mod tests {
             if let Some(t) = sounds.take_table() {
                 a.set_cod4_aliases(t);
             }
-            let (ambient, _) = crate::play::cod2_sound::ambient(&gs.text(CS_AMBIENT), 0);
-            a.set_ambient(&fs, ambient.as_deref());
+            let key = gs.text(CS_AMBIENT);
+            let (ambient, _) = crate::play::cod2_sound::ambient(&key, 0);
+            a.crossfade_ambient(&fs, &key, ambient.as_deref(), 0);
             let weapons = crate::play::cod4::weapon_list(gs);
             let cs = |k: u16| gs.text(k);
             for f in &fired {
@@ -1370,16 +1371,15 @@ mod tests {
             models.iter().any(rising),
             "the hidden loop jumped 512 units"
         );
-        // The kept loop, the hidden one and their secondaries, and the map's ambient.
-        let mut at_end: Vec<&str> = frames[end]
-            .iter()
-            .map(String::as_str)
-            .filter(|n| !n.starts_with("ambient_"))
-            .collect();
+        // The kept loop, the hidden one and their secondaries, and the map's ambient
+        // with its own.
+        let mut at_end: Vec<&str> = frames[end].iter().map(String::as_str).collect();
         at_end.sort_unstable();
         assert_eq!(
             at_end,
             [
+                "ambient_crash",
+                "ambient_crash_sur",
                 "cobra_helicopter_dying_layer",
                 "cobra_helicopter_dying_loop",
                 "mp_hind_helicopter"

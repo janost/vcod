@@ -341,8 +341,8 @@ starts the alias there: a drawn volume as its target, from 0 at
 on a 3D channel or not streamed is a `Com_Error`. VERIFIED (the two messages).
 `SND_UpdateBackgroundVolume` (0x4a5d2) moves a slot's volume by its rate each
 frame and stops it on its target; one falling to a target of 0 ends the
-stream. INFERRED (the branches). vcod's `AudioSystem::set_cod2_ambient`, one
-voice per slot on `cues::AMBIENT_ENTITY` and `AMBIENT_ENTITY_2`.
+stream. INFERRED (the branches). vcod's `AudioSystem::crossfade_ambient`, one
+voice per slot on `cues::AMBIENT_SLOTS` 0 and 2.
 
 ### 7.4 The capture
 

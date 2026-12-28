@@ -799,7 +799,7 @@ impl FlyAv {
                     fx.insert(&k, v);
                 }
             }
-            audio.set_ambient(fs, self.ambient.as_deref());
+            audio.crossfade_ambient(fs, "", self.ambient.as_deref(), 0);
         }
         let mut sounds = self.effects.start_ambience(fx, fs, (FLY_LEVEL_MS, now));
         sounds.extend(self.effects.run_loops(fx, fs, now));
