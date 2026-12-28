@@ -3436,7 +3436,7 @@ impl App {
                     Ok(file) => console::log::print(&format!("Writing {file}.")),
                     Err(why) => self.tell_player(why),
                 },
-                // CoD2's; a CoD1 client has no such command.
+                // CoD2's and CoD4's; a CoD1 client has no such command.
                 Effect::OpenScriptMenu { .. } => {}
                 // cgame 0x300140e0: only with the client's own view (`pm_flags` 0x40000) and
                 // `CA_ACTIVE` (CoDMP.exe 0x4034f9). Every menu closes first.

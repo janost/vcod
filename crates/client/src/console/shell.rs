@@ -114,9 +114,9 @@ pub enum Effect {
     /// `cg_shellshock <duration> [file]`, a cgame command (0x30013e70):
     /// the arguments after the word.
     ShellShock(Vec<String>),
-    /// CoD2's `openscriptmenu <menu> <response>` (`CL_OpenScriptMenu_f`,
-    /// Mac 0x1484fe): a script menu response sent as if `menu` had
-    /// answered it (docs/research/cod2-protocol.md 9).
+    /// CoD2's and CoD4's `openscriptmenu <menu> <response>` (`CL_OpenScriptMenu_f`,
+    /// Mac 0x1484fe, iw3mp.exe 0x46d3f0): a script menu response sent as if
+    /// `menu` had answered it (docs/research/cod2-protocol.md 9).
     OpenScriptMenu {
         menu: String,
         response: String,
