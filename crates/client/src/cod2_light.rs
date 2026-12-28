@@ -8,7 +8,7 @@ use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_cod2::collision::ClipMap;
-use vcod_cod2::lightgrid::{self, GridSample, SIGHT_MASK, StaticModelKeys};
+use vcod_cod2::lightgrid::{self, GridSample, StaticModelKeys};
 use vcod_cod2::world::SunLight;
 use vcod_common::mapworld::{LightGrid, MapWorld};
 use vcod_common::props::Props;
@@ -63,12 +63,6 @@ impl Cod2Lighting {
         })
     }
 
-    /// Whether the world cuts the point trace from `a` to `b` (cod2-d3dbsp-format.md 9.2).
-    fn blocked(&self, a: Vec3, b: Vec3) -> bool {
-        let t = self.clip.trace(a, b, Vec3::ZERO, Vec3::ZERO, SIGHT_MASK);
-        t.fraction < 1.0
-    }
-
     /// The map's sun.
     pub fn sun(&self) -> &SunLight {
         &self.sun
@@ -76,7 +70,11 @@ impl Cod2Lighting {
 
     /// A corner flagged occluded counts only when the world does not cut the sight line to it.
     pub fn sample(&self, p: Vec3) -> GridSample {
-        lightgrid::sample(&self.grid, p, Some(&|a, b| self.blocked(a, b)))
+        lightgrid::sample(
+            &self.grid,
+            p,
+            Some(&|a, b| lightgrid::blocked(&self.clip, a, b)),
+        )
     }
 
     /// At its lighting point.
@@ -139,7 +137,7 @@ impl Cod2Lighting {
                 (lo + hi) * 0.5,
                 ground_lit,
                 &keys,
-                Some(&|a, b| self.blocked(a, b)),
+                Some(&|a, b| lightgrid::blocked(&self.clip, a, b)),
             )
         };
         let samples = map(&todo, &sample);
@@ -681,6 +679,8 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         let l = Cod2Lighting::new(&bsp).unwrap();
         let cut = |p: Vec3| l.sample(p) != lightgrid::sample(&l.grid, p, None);
         assert!(!cut(Vec3::new(-2240.0, 1362.0, 294.125)), "in the mill");
+        let by_a_wall = Vec3::new(-2796.0, 1331.0, 17.0);
+        assert!(!cut(by_a_wall), "to a corner on the wall's face");
         let mut spawns = vcod_common::bsp::entity_blocks(&bsp.entities)
             .filter(|b| b.get("classname").is_some_and(|c| c.ends_with("_spawn")))
             .filter_map(|b| vcod_common::bsp::parse_vec3(b.get("origin")?));

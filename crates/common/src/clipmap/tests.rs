@@ -506,6 +506,37 @@ fn a_wedge_meets_a_sweep_on_its_non_axial_sides() {
     }
 }
 
+/// The light grid's corners lie on walls: `CM_SightTraceThroughBrush` has no 1/8 to stop short by.
+#[test]
+fn a_sight_line_reaches_a_point_on_a_face() {
+    let slope = rich::slope();
+    for indexed in [false, true] {
+        let m = rich::map(indexed, true);
+        for (from, face, n) in [
+            (
+                Vec3::new(10.0, 0.0, 20.0),
+                Vec3::new(32.0, 0.0, 20.0),
+                Vec3::NEG_X,
+            ),
+            (
+                Vec3::new(192.0, 0.0, 200.0),
+                Vec3::new(
+                    192.0,
+                    0.0,
+                    (slope.dist - slope.normal.x * 192.0) / slope.normal.z,
+                ),
+                slope.normal,
+            ),
+        ] {
+            let (over, under) = (face + n * 0.01, face - n * 0.01);
+            assert!(m.trace(from, over, POINT.0, POINT.1, 1).fraction < 1.0);
+            assert!(m.sees(from, over, 1), "{indexed} {face}");
+            assert!(!m.sees(from, under, 1), "{indexed} {face}");
+            assert!(!m.sees(under, from, 1), "{indexed} {face}: from inside");
+        }
+    }
+}
+
 #[test]
 fn the_brush_tree_walks_both_sides_and_the_straddler() {
     for indexed in [false, true] {
