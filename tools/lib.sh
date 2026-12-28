@@ -37,7 +37,7 @@ nested_kwin() {
 	export XDG_RUNTIME_DIR=/run/user/vcod
 	unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 	# KWin saves its outputs in the config folder
-	XDG_CONFIG_HOME=$XDG_RUNTIME_DIR dbus-run-session -- kwin_wayland --virtual --socket wayland-0 --width "$1" --height "$2" > "$3" 2>&1 &
+	XDG_CONFIG_HOME=$XDG_RUNTIME_DIR dbus-run-session -- kwin_wayland --no-lockscreen --virtual --socket wayland-0 --width "$1" --height "$2" > "$3" 2>&1 &
 	for _ in $(seq 200); do
 		[[ -S $XDG_RUNTIME_DIR/wayland-0 ]] && break
 		sleep 0.1

@@ -23,6 +23,8 @@ const MAX_CLOUDS: usize = 512;
 pub(super) const FX_CLOUD_WGSL: &str = concat!(
     include_str!("../fx.wgsl"),
     include_str!("../fx_cloud.wgsl"),
+    include_str!("../fog.wgsl"),
+    include_str!("../camera_fog.wgsl"),
     include_str!("../tex_samplers.wgsl")
 );
 

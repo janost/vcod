@@ -999,8 +999,13 @@ f32 binormal[3]            // +0x38
 VERIFIED, `R_LoadSurfaces` mac 0xe4672 copies the fields at these offsets into
 the 68-byte runtime vertex (the tangent to +0x38 and the binormal to +0x2c)
 and packs the colour as `b0 << 24 | b1 << 16 | b2 << 8 | b3` for the colour
-converter. INFERRED from that packing: the bytes are R, G, B, A. VERIFIED,
-census on mp_toujane: the vector at +0x2c follows dP/du (dot over 0.9 on 3719
+converter, `StdConverterARGB::Convert` (0xcd2c), which stores `v >> 8 | v << 24`:
+b2, b1, b0, b3 in memory, the R, G, B, A its float form (0xd04a) writes. So the
+file's bytes are B, G, R, A, a `D3DCOLOR`. VERIFIED (decompile; the dirt trim at
+195, 234, 255 on mp_toujane's shop, warm in retail's shot, blue when read R
+first).
+
+VERIFIED, census on mp_toujane: the vector at +0x2c follows dP/du (dot over 0.9 on 3719
 of 3824 sampled triangles) and the one at +0x38 dP/dv (3775 of 3824); both are
 unit and perpendicular to the normal on every sampled vertex of all 15 maps;
 the handedness `cross(n, tangent) · binormal` is positive and negative about

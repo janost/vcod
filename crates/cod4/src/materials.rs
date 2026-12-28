@@ -10,8 +10,8 @@ use crate::techset::{Blend, Family};
 use vcod_common::material::{
     AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, Cod4Light, Cod4Lit, CookieRole, Cull,
     DepthFunc, Falloff, FalloffKind, ImageRef, Material, MaterialLib, PhongLit, PolygonOffset,
-    RgbGen, SORT_DECAL, SORT_OPAQUE, SkyParms, Stage, SurfaceBits, TcGen, Technique, TexEnv,
-    TexSemantic, TextureBinding,
+    RgbGen, SORT_DECAL, SORT_OPAQUE, SkyParms, SortTie, Stage, SurfaceBits, TcGen, Technique,
+    TexEnv, TexSemantic, TextureBinding,
 };
 
 /// `images/<name>.iwi`: where an image without zone pixels lives.
@@ -264,7 +264,9 @@ pub fn compile(m: &MapMaterial) -> Material {
             }),
         });
     }
-    out.sort_images = Some(stage.bundles.iter().map(|b| b.image.clone()).collect());
+    out.sort_tie = Some(SortTie::Images(
+        stage.bundles.iter().map(|b| b.image.clone()).collect(),
+    ));
     out.stages = vec![stage];
     out
 }

@@ -149,6 +149,24 @@ the fixed draws 3 (`TextStyle::COD2`), the hudelems, the say line and the
 message windows 3 unrounded. The cursor glyph draws once without a shadow
 (4.2.1).
 
+### 1.2 The font by drawn size
+
+`UI_GetFontHandle` (Mac 0x14f108) multiplies the scale by the screen's
+vertical grid scale (height / 480) and compares the product as it is:
+`ui_smallFont` (0.25) or less takes the small font, `ui_extraBigFont` (0.55)
+or more the extra big one, `ui_bigFont` (0.4) or more the big one, anything
+else the normal one. Handle 4 takes the small font by `ui_smallFont`, the bold
+one by `ui_bigFont`, else the normal one. VERIFIED (decompile). Windows inlines
+the same compares, with the scale 0.2083333 at `CoD2MP_s.exe` 0x5c419c, for
+the follow keys (0x4cb8c0), the chat (0x4c77d6) and the vote lines (0x4cb5c9).
+VERIFIED (asm). CoD1's hook cuts the scale to whole hundredths first
+(`cod11-hud-protocol.md` 8), CoD2 does not.
+
+At 800x600 the scale 0.2083333 gives 0.2604, the normal font; its hundredths
+give 0.25, the small one. VERIFIED (retail's shots of the follow keys). Of the
+scales in the stock HUD and menus, whole hundredths also change the font of
+1/3 at 576 lines and of 0.255 at 480 lines. INFERRED (the arithmetic).
+
 ## 2. Menus
 
 ### Keywords

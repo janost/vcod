@@ -321,7 +321,23 @@ The dlight pass in detail, all CoDMP.exe 1.1:
   towards the fog colour. vcod: `STAGE_FLAG_FOG_BLACK` (`renderer/stage.rs`),
   set by `stage_params` for a stage blended onto `GL_ONE`, makes
   `fs_stage` scale by `1 - fog` (`shader.wgsl`), as `fx.wgsl`'s additive
-  draw does.
+  draw does. Entities and the view model read it and `nofog` as the world
+  does.
+- VERIFIED (the decompile), the fog distance: where the card has
+  `GL_NV_fog_distance` and `r_nv_fog_dist` (0x16c3760, default 1) is not 0
+  (0x509260), 0x4b2950 sets `GL_FOG_DISTANCE_MODE_NV` (0x855a) to
+  `r_nv_fogdist_mode`'s `GL_EYE_RADIAL_NV` (0x855b): the fog runs on the
+  length of the eye-to-vertex vector, in GL_EXP and GL_LINEAR alike.
+  `r_nv_fog_dist 0` sets `GL_EYE_PLANE_ABSOLUTE_NV` (0x855c). INFERRED: the
+  driver interpolates that length between the vertices and takes the factor
+  at the pixel. vcod's `camera_fog.wgsl` does so, and its frames lie closer
+  to retail's than with the length taken at the pixel (llvmpipe, four 1.1
+  shots). vcod does not read `r_nv_fog_dist`.
+- VERIFIED (the decompile), what fogs: 0x500810 sets the scene's fog and
+  asks for nothing but the view's refdef flags, so entities and the view
+  model fog as the world does. Without fog: `nofog` shaders, among them the
+  `flareShader` of the coronas and flares, the sky and the sun (8.4.2), and
+  the 2D.
 - VERIFIED, GL_State 0x4d57b0, the blend: a state whose low byte is 0
   disables `GL_BLEND`; otherwise the low nibble picks the source factor
   (1 `GL_ZERO`, 2 `GL_ONE`, 3 `GL_DST_COLOR`, 4 `GL_ONE_MINUS_DST_COLOR`,
@@ -1826,6 +1842,12 @@ All CoDMP.exe 1.1.
   0x54d7d0), and `r_zfar` above 0 culls the world at that depth along
   the view and, under linear fog, ends the fog there. Entities, which
   the world walk does not cull, keep drawing past it.
+- vcod's `Z_FAR` is that 524288. A finite far plane scales the infinite
+  one's depth by `far / (far - near)`, 1.00001 here and 1.00007 at the
+  60,000 vcod had, so moving it out costs no precision and moves no polygon
+  offset near the eye: the near plane sets both. VERIFIED, the stock MP maps
+  with a surface over 60,000 units from a spawn: mp_chateau (60,577), UO's
+  mp_cassino (117,709) and mp_rhinevalley (89,772).
 
 - VERIFIED (the instructions), 0x4e4bb3..0x4e4be2, the sky add's test:
   the box corner is picked through the plane's sign bytes at `+0x10..+0x12`
@@ -1859,9 +1881,9 @@ All CoDMP.exe 1.1.
   unread.
 - VERIFIED (the instructions), 0x4e852f..0x4e8545: the sky stage iterator
   returns without drawing while 0x1407300 is above 0 and the record's
-  `+0x34` word is 0. INFERRED: RTCW's `drawsky`; stock linear fogs keep
-  the sky (docs/protocol-1.1.md, configstring 12, VERIFIED live), so it is
-  set for them. Where it is written is unread.
+  `+0x34` word is 0. INFERRED: RTCW's `drawsky`; the fog setter 0x4d2b50
+  writes 1 there for either kind (8.4.2), so every stock fog keeps the
+  sky.
 - VERIFIED (the instructions), 0x4e67e0, the iterator's first call: after
   0x4e67a0 it walks the batch's indices three at a time
   (0x4e6800..0x4e68d1), subtracts the view origin (0x16d8b48..0x16d8b50)
@@ -1933,6 +1955,10 @@ All CoDMP.exe 1.1. The sky stage iterator is 0x4e84d0 (8.4.1).
   their `GetProcAddress` strings: `glDepthRange` 0x16c46bc
   (0x4c9065..0x4c907e), `glClear` 0x16c46a4 (0x4c8b8d..0x4c8ba4),
   `glClearColor` 0x16c4838 (0x4c8bbc..0x4c8bdf).
+- So neither fog kind reaches the sky, its clouds or the sun. VERIFIED:
+  retail's shots under `setExpFog` (1.5's mp_neuville and mp_bocage, UO's
+  mp_kursk and mp_rhinevalley) hold the sky images' own colours, and
+  vcod's match them to a step.
 - INFERRED from those: per side, the box and the clouds cover the grid
   cells under the bounding rectangle of the frame's sky triangles, a
   cell touched at all drawn whole. A region outside every such cell is

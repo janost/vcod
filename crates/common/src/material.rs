@@ -457,6 +457,15 @@ pub struct ProbeLit {
     pub detail_scale: [f32; 2],
 }
 
+/// What the sorted material list breaks a tie in `Material::sort` on.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SortTie {
+    /// The first two images, the one loaded first leading (cod11-shader-scripts.md section 5).
+    Images(Vec<ImageRef>),
+    /// CoD2's technique set, the one loaded last leading (cod2-materials.md 2).
+    TechniqueSet(String),
+}
+
 /// A material as the renderer draws it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Material {
@@ -486,9 +495,8 @@ pub struct Material {
     pub stages: Vec<Stage>,
     /// What the dynamic light pass draws per light; `None` skips it.
     pub dlight: Option<DlightDraw>,
-    /// The first two images the sorted material list breaks a sort tie on,
-    /// `None` without stages (cod11-shader-scripts.md section 5).
-    pub sort_images: Option<Vec<ImageRef>>,
+    /// `None` without stages.
+    pub sort_tie: Option<SortTie>,
     /// Stages the source dropped (unsupported forms); diagnostic only.
     pub dropped_stages: usize,
     /// Set by the renderer on a static prop's batch: the model's left and
@@ -522,8 +530,8 @@ pub struct Material {
     /// whether it alpha tests there. `None` elsewhere, without the technique, and with prepass
     /// key 3.
     pub floatz: Option<bool>,
-    /// Whether an entity's draw culls back faces: a CoD1 script without `cull none`, a CoD4 material
-    /// whose lit state does (`GFXS0_CULL_BACK`, cod4-world.md 8). False on CoD2.
+    /// Whether an entity's draw culls back faces: a CoD1 script without `cull none`, a CoD2 material
+    /// under `mtlCullFace == Back`, a CoD4 one whose lit state does (cod4-world.md 8).
     pub entity_cull: bool,
     /// A CoD4 `distortion_*` effect's `distortionScale.xy`: how far its offset map bends the copy
     /// of the scene it draws (cod4-effects.md 17).
@@ -645,7 +653,7 @@ impl Material {
             textures: Vec::new(),
             stages: Vec::new(),
             dlight: None,
-            sort_images: None,
+            sort_tie: None,
             dropped_stages: 0,
             model_axes: None,
             phong: None,

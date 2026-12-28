@@ -27,8 +27,9 @@ use vcod_common::mapworld::MapWorld;
 use vcod_common::material::{
     AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, DLIGHT_IMAGE, Deform, DepthFunc, DrawClass,
     FalloffKind, ImageRef, Material, MaterialLib, ModelLight, PolygonOffset, RgbGen, SORT_BLEND,
-    SORT_DECAL, SORT_OPAQUE, ShaderClock, Sprite, Stage, TcGen, TcMod, TexEnv, TexSemantic, Wave,
-    WaveForm, bundle_affine, bundle_turb, has_animated_tcmods, rgb_wave_value, wave_value,
+    SORT_DECAL, SORT_OPAQUE, ShaderClock, SortTie, Sprite, Stage, TcGen, TcMod, TexEnv,
+    TexSemantic, Wave, WaveForm, bundle_affine, bundle_turb, has_animated_tcmods, rgb_wave_value,
+    wave_value,
 };
 use vcod_common::mesh::{self, Batch, IndexRange, MaterialKind};
 use vcod_common::model::{self, Vertex as VmVert};
@@ -329,12 +330,18 @@ pub(crate) const WORLD_WGSL: &str = concat!(
     include_str!("deform_stage.wgsl"),
     include_str!("deform.wgsl"),
     include_str!("shadow_receive.wgsl"),
+    include_str!("fog.wgsl"),
+    include_str!("camera_fog.wgsl"),
     include_str!("tex_samplers.wgsl")
 );
 
 /// fx.wgsl with the image samplers.
-pub(crate) const FX_WGSL: &str =
-    concat!(include_str!("fx.wgsl"), include_str!("tex_samplers.wgsl"));
+pub(crate) const FX_WGSL: &str = concat!(
+    include_str!("fx.wgsl"),
+    include_str!("fog.wgsl"),
+    include_str!("camera_fog.wgsl"),
+    include_str!("tex_samplers.wgsl")
+);
 
 /// sky.wgsl (farbox and sun sprite) with the image samplers.
 const SKY_WGSL: &str = concat!(include_str!("sky.wgsl"), include_str!("tex_samplers.wgsl"));

@@ -1429,7 +1429,7 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("bloom", include_str!("../bloom.wgsl")),
     ("post", include_str!("../post.wgsl")),
     ("screen_blend", include_str!("../screen_blend.wgsl")),
-    ("ssao", include_str!("../ssao.wgsl")),
+    ("ssao", crate::ssao::SSAO_WGSL),
     ("sun_flare", include_str!("../sun_flare.wgsl")),
     ("sun_shafts", include_str!("../sun_shafts.wgsl")),
     ("soft_particles", include_str!("../soft_particles.wgsl")),
@@ -1438,7 +1438,7 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("cod2_glow", include_str!("../cod2_glow.wgsl")),
     ("fx_cloud", fx_cloud::FX_CLOUD_WGSL),
     ("shadow_cut", crate::shadows::SHADOW_CUT_WGSL),
-    ("shadow_mask", include_str!("../shadow_mask.wgsl")),
+    ("shadow_mask", crate::shadows::SHADOW_MASK_WGSL),
     (
         "tables",
         concat!(
@@ -2067,6 +2067,18 @@ fn shaders_of_one_sort_order_by_their_first_stage_images() {
         e(SORT_OPAQUE, Some([4, 7])),
     ]);
     assert_eq!(places, [2, 1, 0]);
+    // CoD2: the technique set loaded last leads, its materials in order
+    let mut images = ImageNumbers::default();
+    let mut set = |name: &str| {
+        let mut m = crate::entity_material::implicit("x");
+        m.sort_tie = Some(SortTie::TechniqueSet(name.into()));
+        staged_sort_entry(&m, &mut |r: &ImageRef| match r {
+            ImageRef::Path(p) => images.number(p),
+            _ => 0,
+        })
+    };
+    let entries = ["spec_detail", "detail", "spec_detail", "detail"].map(&mut set);
+    assert_eq!(sorted_places(&entries), [2, 0, 3, 1], "technique sets");
 }
 
 /// A batch no soup reached, and the entries past the world's, keep their

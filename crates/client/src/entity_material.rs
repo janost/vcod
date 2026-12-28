@@ -133,10 +133,12 @@ fn cod2(lib: &MaterialLib, name: &str) -> Material {
     let Some(m) = lib.get(name).filter(|m| !m.stages.is_empty()) else {
         return default_material();
     };
-    if m.model_light == ModelLight::Probe {
-        return lit_stages(m);
-    }
-    m.clone()
+    let mut m = match m.model_light {
+        ModelLight::Probe => lit_stages(m),
+        _ => m.clone(),
+    };
+    m.entity_cull = m.cull == Cull::Back;
+    m
 }
 
 /// A lit CoD2 material's colour map alone, as `lightingDiffuse`, which the
@@ -320,8 +322,15 @@ fn cull_twins(a: &EntPipelineKey, b: &EntPipelineKey) -> bool {
 /// Every pipeline key a stock CoD2 xmodel draws with, built with the level's
 /// first models, so a later level's new model builds none in play
 /// (cod2-client-perf.md, "The sd level's first frame").
-pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 5] = [
+pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 7] = [
+    (None, true, DepthFunc::LessEqual, true),
     (None, true, DepthFunc::LessEqual, false),
+    (
+        Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
+        false,
+        DepthFunc::LessEqual,
+        true,
+    ),
     (
         Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
         false,
@@ -332,19 +341,19 @@ pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 5] = [
         Some((BlendFactor::SrcAlpha, BlendFactor::One)),
         false,
         DepthFunc::LessEqual,
-        false,
+        true,
     ),
     (
         Some((BlendFactor::Zero, BlendFactor::SrcColor)),
         false,
         DepthFunc::LessEqual,
-        false,
+        true,
     ),
     (
         Some((BlendFactor::One, BlendFactor::One)),
         false,
         DepthFunc::LessEqual,
-        false,
+        true,
     ),
 ];
 
@@ -1251,6 +1260,8 @@ const DYNAMIC_PARTS: &str = concat!(
     include_str!("deform.wgsl"),
     include_str!("shadow_receive.wgsl"),
     include_str!("cod4_sunshadow_recv.wgsl"),
+    include_str!("fog.wgsl"),
+    include_str!("camera_fog.wgsl"),
     include_str!("tex_samplers.wgsl"),
     include_str!("sample_img.wgsl")
 );
@@ -1267,6 +1278,7 @@ const VIEWMODEL_PARTS: &str = concat!(
     include_str!("deform_record.wgsl"),
     include_str!("cod2_model.wgsl"),
     include_str!("cod4_sunshadow_none.wgsl"),
+    include_str!("fog.wgsl"),
     include_str!("noise.wgsl"),
     include_str!("deform.wgsl"),
     include_str!("tex_samplers.wgsl"),

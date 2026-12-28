@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use glam::{DVec3, Vec3};
-use vcod_common::bsp::{EntityBlock, entity_blocks, parse_vec3};
+use vcod_common::bsp::{EntityBlock, color_normalize, entity_blocks, parse_vec3};
 use vcod_common::mapworld::{
     self, AabbNode, Brush, BrushSide, Cell, CullGroup, DrawVert, LIGHTMAP_SIZE, Leaf, LeafLists,
     LightGrid, LightmapBasis, MapWorld, Material, Model, Node, Occluder, Partition, Plane, Portal,
@@ -485,13 +485,7 @@ pub fn sun_colour(entities: &str) -> [f32; 3] {
     }
     let scale = (num("sunlight", 0.0) - ambient) * (1.0 - num("diffuseFraction", 0.5));
     let colour = get("suncolor").and_then(parse_vec3).unwrap_or([0.0; 3]);
-    let max = colour[0].max(colour[1]).max(colour[2]);
-    let norm = if max == 0.0 {
-        [1.0; 3]
-    } else {
-        colour.map(|c| c / max)
-    };
-    norm.map(|c| c * scale)
+    color_normalize(colour).0.map(|c| c * scale)
 }
 
 /// One lump-1 page as CoD1's 512x512 RGB page, the way retail's fixed-function path builds it
