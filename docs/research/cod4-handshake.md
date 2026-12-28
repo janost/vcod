@@ -329,10 +329,10 @@ Read off `cod4_lnxded`'s and `iw3mp.exe`'s disassembly and measured live with `c
   | Name | Local path |
   |---|---|
   | starts `mods` (`Q_strnicmp` 4, 0x50395b), longer than `fs_game` plus one | `<base>\<fs_game>\<rest>.ff` (`%s\%s\%s.ff`, 0x6d385c), rest past `fs_game` and its slash |
-  | starts `usermaps` (8) | `%s\%s\%s\%s.ff` (0x6d387c) |
+  | starts `usermaps` (8), longer than 9 | `<base>\usermaps\<rest up to _load>\<rest>.ff` (`%s\%s\%s\%s.ff`, 0x6d387c; `_load` at 0x6d3868), rest past `usermaps/` |
   | any other (stock) | `%s\zone\%s\%s.ff` (0x6d3848) |
 
-  The size is `GetFileSize` of that file (0x48b940). A mod or usermap mismatch goes on the list as `@<name>.ff@<name>.ff`, remote and local names the same (`@` at 0x6e2840, `.ff` at 0x6e2888), printed with `(local file exists with wrong filesize)` (0x6e288c) when the file is there; a stock mismatch returns 2 (0x503b93). The name is used as it came: nothing escapes it or strips a colour code on the way to the request or the file. INFERRED (no string or escape call between the list and `DL_BeginDownload`; libwww sends the path as given).
+  The size is `GetFileSize` of that file (0x48b940). A mod's mismatch goes on the list as `@<name>.ff@<name>.ff`, remote and local names the same (`@` at 0x6e2840, `.ff` at 0x6e2888); a usermap's name is cut at its `_load` and gets `/<rest>` before the `.ff` (0x503a2e..0x503a8c), so `usermaps/mp_x_load` is asked for as `usermaps/mp_x/mp_x_load.ff`. VERIFIED (the code). Both are printed with `(local file exists with wrong filesize)` (0x6e288c) when the file is there; a stock mismatch returns 2 (0x503b93). The name is used as it came: nothing escapes it or strips a colour code on the way to the request or the file. INFERRED (no string or escape call between the list and `DL_BeginDownload`; libwww sends the path as given).
 
 ### 11.3 The client's www half
 

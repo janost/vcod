@@ -684,7 +684,8 @@ vcod refuses a zone past these bounds before it allocates anything: a
   `cod4::mod_tests` matches every key of configstring 1, the referenced
   iwds included. A usermap's zone goes into `sv_referencedFFNames` as
   `usermaps/<map>` and, with a `_load`, `usermaps/<map>_load`, both sizes
-  under its slot (`DB_ReferencedFastFiles`, INFERRED).
+  under its slot (`DB_ReferencedFastFiles`; the name without the map's
+  directory VERIFIED in the code, `cod4_lnxded` 0x82044a2..0x82044ed).
 - The client (`vcod --game cod4`) loads a map under the joined server's
   `fs_game` (configstring 1), or `--fs-game` offline: `mod.ff` walked
   beside the map and `common_mp`, its assets first, the usermap's and the
