@@ -87,8 +87,6 @@ pub(crate) enum MoveKeys {
     Follow,
     /// All up.
     Off,
-    /// As they are, so the body turns with the view.
-    Stay,
 }
 
 /// The brain's cmd in its game's bits, for the game's steps to work over.
@@ -135,7 +133,11 @@ impl BotCmd {
         self.angles = super::cmd_angles(view, look);
         match keys {
             MoveKeys::Follow => {
-                (self.forward, self.right) = super::rekey(self.forward, self.right, from, look[1]);
+                let rekey = match self.rules.whole_keys {
+                    true => super::walk::whole_rekey,
+                    false => super::rekey,
+                };
+                (self.forward, self.right) = rekey(self.forward, self.right, from, look[1]);
             }
             MoveKeys::Off => {
                 (self.forward, self.right) = (0, 0);
@@ -147,7 +149,6 @@ impl BotCmd {
                     }
                 }
             }
-            MoveKeys::Stay => {}
         }
     }
 
@@ -277,10 +278,16 @@ mod tests {
             };
             assert_eq!(turned(MoveKeys::Follow), (-127, 0), "{game}: follow");
             assert_eq!(turned(MoveKeys::Off), (0, 0), "{game}: off");
-            assert_eq!(turned(MoveKeys::Stay), (127, 0), "{game}: stay");
             let mut c = BotCmd::new(&run, rules);
             assert_eq!(c.turn_toward(&v, [0.0, 90.0], 45.0), [0.0, 135.0]);
             assert_eq!((c.forward, c.right), (127, -127), "{game}: a step's turn");
+            c.turn_cmd(&v, [0.0, 105.0], MoveKeys::Follow);
+            let steep = if rules.whole_keys { 0 } else { 34 };
+            assert_eq!(
+                (c.forward, c.right),
+                (steep, -127),
+                "{game}: past the octant"
+            );
         }
     }
 

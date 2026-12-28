@@ -171,9 +171,8 @@ impl Bot {
             return;
         }
         if let Some(((forward, right, up, _), from)) = path.filter(|_| view.waypoint.is_some()) {
-            (cmd.forward, cmd.right) = if view.whole_keys && (forward, right) != (0, 0) {
-                let way = from - f32::from(right).atan2(f32::from(forward)).to_degrees();
-                eyes::whole_keys(way, yaw)
+            (cmd.forward, cmd.right) = if view.whole_keys {
+                whole_rekey(forward, right, from, yaw)
             } else {
                 rekey(forward, right, from, yaw)
             };
@@ -1875,6 +1874,15 @@ pub(crate) fn rekey(forward: i8, right: i8, from: f32, to: f32) -> (i8, i8) {
     let s = f.abs().max(r.abs()) / top;
     let key = |k: f32| fguard::clamp((k * s).round(), -127.0, 127.0) as i8;
     (key(tf), key(tr))
+}
+
+/// [`rekey`] on a whole-key game: the nearest octant's keys.
+pub(crate) fn whole_rekey(forward: i8, right: i8, from: f32, to: f32) -> (i8, i8) {
+    if (forward, right) == (0, 0) {
+        return (0, 0);
+    }
+    let way = from - f32::from(right).atan2(f32::from(forward)).to_degrees();
+    eyes::whole_keys(way, to)
 }
 
 /// [`crate::nav::drop_move`] for the body in `view` onto `to`.
