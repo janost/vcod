@@ -192,6 +192,10 @@ impl Ui {
                     .as_ref()
                     .filter(|_| item.kind == ITEM_TYPE_OWNERDRAW)
                     .map_or(0.0, |v| p.width(v, item));
+                let lines = match item.autowrap {
+                    true => p.wrap_lines(&label, item),
+                    false => Vec::new(),
+                };
                 let (mut left, mut y) = Self::text_origin(item, label_w, value_w, label.is_empty());
                 // Where the label's width ends, which a value follows.
                 let mut label_end = label_w;
@@ -213,18 +217,15 @@ impl Ui {
                     };
                     let rect = text_extents(item, rects.get(&(m, i)).copied(), widths);
                     [left, y, label_end] = [rect[0], rect[1], rect[2]];
-                    let rect = match item.autowrap {
-                        // Each line moves the rect to its own spot.
-                        true => match p.wrap_lines(&label, item).last() {
-                            Some(&(_, x, ly)) => [x, ly, rect[2], rect[3]],
-                            None => rect,
-                        },
-                        false => rect,
+                    // Each wrapped line moves the rect to its own spot.
+                    let rect = match lines.last() {
+                        Some(&(_, x, ly)) => [x, ly, rect[2], rect[3]],
+                        None => rect,
                     };
                     rects.insert((m, i), rect);
                 }
                 if item.autowrap {
-                    for (line, x, ly) in p.wrap_lines(&label, item) {
+                    for (line, x, ly) in lines {
                         let style = item.text_style;
                         p.text(&line, x, ly, item, color, style, &mut out);
                     }
@@ -839,43 +840,40 @@ impl Painter<'_> {
         };
         let (x0, mut y) = Ui::text_origin(item, 0.0, 0.0, true);
         let step = self.height(scale) + 5.0;
-        let chars: Vec<char> = text.chars().collect();
+        let shown = text.replace('\r', " ");
         let mut lines = Vec::new();
-        let mut buf: Vec<char> = Vec::new();
-        let (mut p, mut new_line, mut new_ptr) = (0, 0, 0);
+        // Byte offsets: the line's start, where it can end and where the next one then starts.
+        let (mut start, mut p, mut line_end, mut next) = (0, 0, 0, 0);
         let (mut measured, mut line_w) = (total, 0.0);
         loop {
-            let c = chars.get(p).copied().unwrap_or('\0');
+            let c = text[p..].chars().next().unwrap_or('\0');
             if matches!(c, ' ' | '\t' | '\n' | '\0') {
-                new_line = buf.len();
-                new_ptr = p + 1;
+                line_end = p;
+                next = p + 1;
                 line_w = measured;
             }
-            measured = self.width(&buf.iter().collect::<String>(), scale);
-            let breaks = (new_line != 0 && measured > rect_w)
+            measured = self.width(&shown[start..p], scale);
+            let breaks = (line_end != start && measured > rect_w)
                 || matches!(c, '\n' | '\0')
                 || (c == ' ' && measured > aim);
             if !breaks {
-                buf.push(if c == '\r' { ' ' } else { c });
-                p += 1;
+                p += c.len_utf8();
                 continue;
             }
-            if !buf.is_empty() {
+            if p != start {
                 let x = match item.text_align {
                     ITEM_ALIGN_RIGHT => x0 - line_w,
                     ITEM_ALIGN_CENTER => x0 - line_w / 2.0,
                     _ => x0,
                 };
-                lines.push((buf[..new_line].iter().collect(), x, y));
+                lines.push((shown[start..line_end].to_string(), x, y));
             }
             if c == '\0' {
                 return lines;
             }
-            buf.clear();
-            new_line = 0;
             line_w = 0.0;
             y += step;
-            p = new_ptr;
+            (start, p, line_end) = (next, next, next);
         }
     }
 
