@@ -5,7 +5,7 @@ mod dvar;
 
 use std::net::SocketAddr;
 
-pub(crate) use dvar::default_cfg;
+pub use dvar::default_cfg;
 
 use vcod_common::net::connectionless::Info;
 use vcod_common::net::protocol::WireGame;
