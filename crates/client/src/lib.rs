@@ -4187,8 +4187,11 @@ impl App {
     /// `fs_homepath/<fs_gamedir>`, where shots write: the mod's folder
     /// under `fs_game`, else the base game's.
     fn gamedir(&self) -> std::path::PathBuf {
-        let game = self.fs_game.as_deref().unwrap_or(&self.mod_dir);
-        self.home.write(game)
+        let game = match self.fs.game() {
+            vcod_common::game::Game::Cod4 => self.cod4_fs_game(),
+            _ => self.fs_game.clone(),
+        };
+        self.home.write(game.as_deref().unwrap_or(&self.mod_dir))
     }
 
     /// The directory to layer over `mod_dir`: the Mods menu's pick or the last systeminfo's.

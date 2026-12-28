@@ -350,9 +350,9 @@ impl App {
         true
     }
 
-    /// The Mods menu's pick (`mods/<dir>`) or the last server's. Demos and the profile's stats are
-    /// written under it.
-    fn cod4_fs_game(&self) -> Option<String> {
+    /// The Mods menu's pick (`mods/<dir>`) or the last server's. Demos, shots and the profile's
+    /// stats are written under it.
+    pub(crate) fn cod4_fs_game(&self) -> Option<String> {
         cod4_mod_dir(self.shell.cvar("fs_game")?)
     }
 
@@ -739,6 +739,28 @@ pub(crate) mod tests {
         for bad in ["", "../x", "mods/../../x", "/abs", "C:\\x"] {
             assert_eq!(cod4_mod_dir(bad), None, "{bad}");
         }
+    }
+
+    /// The one folder 1.7 writes under (cod4-demos.md 10.1): the Mods menu's pick, a server's
+    /// `fs_game`, else `main/`. A `vid_restart` in between opens the pick again.
+    #[test]
+    fn cod4_shots_and_demos_go_to_the_mods_folder() {
+        let own = tempfile::tempdir().unwrap();
+        let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod4);
+        app.home = Home::new(app.home.install(), Some(own.path()));
+        let check = |app: &App, mod_dir: &str| {
+            let dir = own.path().join(mod_dir);
+            assert_eq!(app.gamedir(), dir, "shots");
+            assert_eq!(app.cod4_demo_dirs()[0], dir.join("demos"), "demos");
+        };
+        check(&app, "main");
+        app.run_cod4_mod(Some("mods/x".into()));
+        check(&app, "mods/x");
+        app.fs_game = Some("mods/x".into());
+        app.shell.apply_systeminfo("\\fs_game\\mods/y");
+        check(&app, "mods/y");
+        app.run_cod4_mod(None);
+        check(&app, "main");
     }
 
     /// Its main menu up, and a profile directory that goes on drop.
