@@ -6,13 +6,8 @@
 
 use crate::common;
 
-use common::{Join, Queues};
-use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
-use std::time::Duration;
 use vcod_common::net::msg::UserCmd;
-use vcod_common::net::{NetClient, NetEvent};
 
 const SCRIPT: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_gunduel.gsc");
@@ -27,19 +22,6 @@ struct Case {
     fixture: &'static str,
     join_ms: i64,
     late_ms: i64,
-}
-
-/// The buttons, `wbuttons` and `up` of a `f "PROBE_IN ..."` command.
-fn direct_input(tokens: &[String]) -> Option<(u8, u8, i8)> {
-    if tokens.first().map(String::as_str) != Some("f") {
-        return None;
-    }
-    let mut t = tokens.get(1)?.strip_prefix("PROBE_IN ")?.split_whitespace();
-    Some((
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-    ))
 }
 
 /// A `PROBE spawnat` row's spawn point and angles for entity `num`.
@@ -87,40 +69,20 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     let pin = |num: usize| spawn_at(c.fixture, num).map(Some).into_iter().collect();
     sv.pin_spawns(vec![pin(0), pin(1)]);
     common::run_alone(&mut sv, &mut now, c.join_ms);
-    let q = [
-        Rc::new(RefCell::new(Queues::default())),
-        Rc::new(RefCell::new(Queues::default())),
-    ];
-    let addr = [common::ADDR, common::ADDR_B];
-    let mut cl: [Option<NetClient<common::ClientEnd>>; 2] = [
-        Some(NetClient::start_with_qport(
-            common::ClientEnd(q[0].clone()),
-            now,
-            0x2001,
-        )),
-        None,
-    ];
-    let mut join = [
-        Join::new("allies", "m1carbine_mp"),
-        Join::new("axis", "kar98k_mp"),
-    ];
-    let mut hold: [common::ProbeHold; 2] = std::array::from_fn(|k| common::ProbeHold {
-        aim: true,
-        framed: true,
-        times: common::Cmds::parse(c.fixture, WHO[k]).times(),
-        ran: common::Cmds::parse(c.fixture, WHO[k]).ran(),
-        ..Default::default()
-    });
-    let pressed: [Vec<(i32, common::CmdInput)>; 2] =
-        std::array::from_fn(|k| common::Cmds::parse(c.fixture, WHO[k]).inputs());
-    let mut input = [(0u8, 0u8, 0i8); 2];
-    let mut selected: [Option<u8>; 2] = [None; 2];
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let live = |cl: &NetClient<common::ClientEnd>| {
-        cl.snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(cl.protocol(), "pm_type") == 0)
+    let client = |k: usize| {
+        let cmds = common::Cmds::parse(c.fixture, WHO[k]);
+        let hold = common::ProbeHold {
+            aim: true,
+            framed: true,
+            times: cmds.times(),
+            ran: cmds.ran(),
+            ..Default::default()
+        };
+        (hold, cmds.inputs())
     };
+    let mut l = common::Lobby::new(sv, now);
+    let first = l.add("allies", "m1carbine_mp");
+    (l.peers[first].hold, l.peers[first].pressed) = client(first);
     // Each cmd's place in retail's read order, keyed by slot and
     // `serverTime`.
     let read: std::collections::HashMap<(usize, i32), usize> = common::cmds_read(c.fixture, &WHO)
@@ -128,56 +90,16 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
         .enumerate()
         .map(|(i, k)| (k, i))
         .collect();
-    let take = |cl: &mut NetClient<common::ClientEnd>,
-                hold: &mut common::ProbeHold,
-                input: (u8, u8, i8),
-                pressed: &[(i32, common::CmdInput)],
-                weapon: Option<u8>| {
-        if live(cl) {
-            let mut cmds = hold.cmds(cl, input.0);
-            for c in &mut cmds {
-                let input = match pressed.partition_point(|e| e.0 <= c.server_time) {
-                    0 if pressed.is_empty() => input,
-                    0 => (0, 0, 0),
-                    i => pressed[i - 1].1,
-                };
-                c.buttons = input.0;
-                c.wbuttons = input.1;
-                c.up = input.2;
-                if let Some(w) = weapon {
-                    c.weapon = w;
-                }
-            }
-            Some(cmds)
-        } else {
-            if let Some(c) = cl.send_frame(&UserCmd::default()) {
-                hold.last = c.server_time;
-            }
-            None
+    let mut i = 0;
+    l.run_until_done(4000, |l| {
+        if l.peers.len() == 1 && i * common::FRAME_MS >= c.late_ms {
+            let late = l.add("axis", "kar98k_mp");
+            (l.peers[late].hold, l.peers[late].pressed) = client(late);
         }
-    };
-    for i in 0..4000i64 {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-        now += frame;
-        if cl[1].is_none() && i * common::FRAME_MS >= c.late_ms {
-            cl[1] = Some(NetClient::start_with_qport(
-                common::ClientEnd(q[1].clone()),
-                now,
-                0x2002,
-            ));
-        }
-        let sent: Vec<Option<Vec<UserCmd>>> = (0..2)
-            .map(|k| {
-                let (h, p) = (&mut hold[k], &pressed[k]);
-                cl[k]
-                    .as_mut()
-                    .and_then(|cl| take(cl, h, input[k], p, selected[k]))
-            })
-            .collect();
-        let batch: Vec<(usize, UserCmd)> = (0..2)
-            .flat_map(|k| sent[k].iter().flatten().map(move |c| (k, *c)))
+        i += 1;
+        let sent: Vec<_> = l.peers.iter_mut().map(common::Peer::probe_cmds).collect();
+        let mut batch: Vec<(usize, UserCmd)> = (sent.iter().enumerate())
+            .flat_map(|(k, cmds)| cmds.iter().flatten().map(move |c| (k, *c)))
             .collect();
         if !batch.is_empty()
             && batch
@@ -185,49 +107,18 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
                 .all(|(k, c)| read.contains_key(&(*k, c.server_time)))
         {
             // One cmd a packet, in the order retail read them.
-            let mut batch = batch;
             batch.sort_by_key(|(k, c)| read[&(*k, c.server_time)]);
-            for (k, cmd) in batch {
-                cl[k].as_mut().unwrap().send_cmds(&[cmd]);
-                let pending: Vec<Vec<u8>> = q[k].borrow_mut().to_server.drain(..).collect();
-                for p in pending {
-                    sv.handle_packet(addr[k], &p, now);
-                }
-            }
+            l.step_read(&[], batch);
         } else {
-            for k in 0..2 {
-                if let (Some(cl), Some(cmds)) = (cl[k].as_mut(), &sent[k]) {
-                    cl.send_cmds(cmds);
+            for (p, cmds) in l.peers.iter_mut().zip(sent) {
+                if let Some(cmds) = cmds {
+                    p.cl.send_cmds(&cmds);
                 }
             }
+            l.step(None);
         }
-        for k in 0..2 {
-            let pending: Vec<Vec<u8>> = q[k].borrow_mut().to_server.drain(..).collect();
-            for p in pending {
-                sv.handle_packet(addr[k], &p, now);
-            }
-        }
-        sv.tick(now);
-        for (to, p) in sv.take_outgoing() {
-            let k = usize::from(to != common::ADDR);
-            q[k].borrow_mut().to_client.push_back(p);
-        }
-        for k in 0..2 {
-            let Some(c) = cl[k].as_mut() else { continue };
-            for e in c.pump_at(now) {
-                if let NetEvent::ServerCommand(tokens) = e {
-                    if tokens.first().map(String::as_str) == Some("a") {
-                        selected[k] = tokens.get(1).and_then(|w| w.parse().ok());
-                    }
-                    if let Some(i) = direct_input(&tokens) {
-                        input[k] = i;
-                    }
-                    join[k].on_server_command(&tokens, c, now);
-                }
-            }
-        }
-    }
-    sv.script_log().to_vec()
+    });
+    l.sv.script_log().to_vec()
 }
 
 fn probe_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<String> {
