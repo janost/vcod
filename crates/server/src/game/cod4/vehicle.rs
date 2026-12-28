@@ -975,16 +975,14 @@ impl Cod4Level {
                     // helicopter alone is enough.
                     let seen = aimed.last() == Some(&"turret_on_target")
                         && matches!(h.target, Some(TurretTarget::Ent(..)))
-                        && crate::game::builtins::cod4_trace::trace4(
+                        && super::radius::world_clear(
                             &self.rt.host,
+                            &self.rt.host.cod4().trace_brushes,
                             barrel,
                             t,
-                            Vec3::ZERO,
-                            Vec3::ZERO,
                             h.id.0,
                             0x801,
-                        )
-                        .is_some_and(|tr| tr.fraction >= 1.0 && !tr.startsolid);
+                        );
                     let vis = if seen {
                         "turret_on_vistarget"
                     } else {

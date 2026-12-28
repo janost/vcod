@@ -2150,6 +2150,57 @@ What `cod4_lnxded` 1.7 does, each item:
   floats as CoD2's) each moved no bit of the four takes. VERIFIED (the
   run, ours).
 
+#### 3.4.1.9 World brushes in the passed traces
+
+A passed trace keeps no 1/8 off a brush: a line that ends 0.01 short of a face
+is clear, where `bulletTrace` stops 1/8 off it.
+
+- `SV_TracePassed` (0x817d0fe, the call at 0x817d139) and `SV_SightTrace`
+  (0x817cf14, at 0x817cf50) ask the world through 0x811c4ee. Its brush test
+  0x811b414 (called at 0x811b984 and 0x811cbf5) takes the enter and leave
+  fractions with no margin, and only 0, 1 and -1 as constants. VERIFIED (the
+  instructions).
+- Who asks (VERIFIED, the calls): `bulletTracePassed` (0x80bef13) and each of
+  `CanDamage`'s lines (0x80b21f9..0x80b2399 in one arm, in the other
+  0x80b2b9d..0x80b2e01) through 0x80b3f06 into `SV_TracePassed`;
+  `sightTracePassed` (0x80c0210) through 0x80b3ebe and the helicopter
+  turret's sight line (0x80a08e4, mask 0x801) into `SV_SightTrace`.
+- A brush entity goes the same way: `CM_TransformedBoxSightTrace` (0x811dfe6)
+  stores each end less the entity's origin, turns both by a turned entity's
+  axes and calls 0x811c4ee (0x811e1b5). VERIFIED (the instructions).
+- `SV_TracePassed` asks the static models after the world when its last
+  argument is set (0x817d146, 0x817d2b0), which 0x80b3f06 does (0x80b3f0c);
+  0x80b3f5c does not (0x80b3f62). `SV_SightTrace` never asks them. VERIFIED
+  (the instructions, the run below).
+- `crates/cod4/tests/fixtures/clip/sight-face-mp_crash-1.7.txt` (2026-12-28):
+  retail mp_crash with the `sight_face` probe
+  (`tests/fixtures/gsc/sight_face/maps/mp/gametypes/war.gsc`), 111 of the
+  bullet take's lines, each to four points about the face it meets. VERIFIED
+  (the run), each item:
+  - A brush: 0.01 and 0.065 off the face `bulletTracePassed`,
+    `sightTracePassed` and `damageConeTrace` are clear, 0.075 behind it all
+    three are cut, from the slanted start and from straight over the face.
+  - Terrain keeps its 1/8: 0.01 and 0.065 off it all three are cut, 0.145 off
+    it clear. A line that starts there and leaves is clear.
+  - A line from a point to itself is cut in the brush only.
+- So a line past a brush within 1/8 of its edge is clear too, where a trace
+  stops at the edge. 22 lines from spawn points to players on mp_crossfire,
+  taken from a bots' match: `bulletTracePassed` 1 on each, and `bulletTrace`
+  stops on each, at 0.09 to 0.94 of the way. VERIFIED (the run, and vcod's
+  trace gives the same fractions).
+- The same probe with 150 lines on mp_crash, and aimed at every
+  script_brushmodel of mp_cargoship, mp_countdown, mp_farm and mp_bog, as it
+  stands and turned by 30 degrees: a brush of an entity reads as a world
+  brush. 26 of the 150 lines, by a static model, part the two builtins: `sightTracePassed`
+  1, `bulletTracePassed` 0. VERIFIED (the runs).
+- vcod: `Cod4Clip::sees` over `ClipMap::sees` and `Brush::sees`, under
+  `radius::world_clear` for all five callers.
+  `cod4_trace::tests::passed_traces_reach_a_point_on_a_face_as_retail` runs
+  the probe and reads retail's rows. VERIFIED (the run, ours). `world_clear`
+  asks the static models for `sightTracePassed` and the turret too, where
+  retail does not: on 11 more of the 150 lines vcod's `sightTracePassed` is
+  cut by one that the bullet mask does not meet.
+
 ### 3.5 The client's leaf list
 
 `iw3mp.exe`'s `CM_BoxLeafnums_r` (0x4f2c60) and its `BoxOnPlaneSide`
