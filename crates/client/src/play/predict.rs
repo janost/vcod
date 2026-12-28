@@ -165,9 +165,9 @@ impl Replay {
         new_cmd && (self.turned || (self.pred.command_time == old_cmd && self.turn(old_t) != 0))
     }
 
-    /// Runs every cmd past `pred.command_time`, oldest first; returns how many ran. Before the
-    /// first cmd past `turn_at`'s `commandTime`, reached exactly, the yaw turns with the ground
-    /// mover there (cgame 0x3002970d..0x30029757).
+    /// Runs every cmd past `pred.command_time`, oldest first; returns how many ran. At `turn_at`'s
+    /// `commandTime`, reached exactly, the yaw turns with the ground mover there (cgame
+    /// 0x3002970d..0x30029757), with no cmd past it too: retail makes one every frame.
     fn run(
         &mut self,
         ring: &CmdRing,
@@ -178,15 +178,15 @@ impl Replay {
     ) -> usize {
         let mut n = 0;
         let mut turn_at = turn_at;
-        for cmd in ring.since(self.pred.command_time) {
-            if let Some((old_cmd, old_t)) = turn_at
-                && self.pred.command_time == old_cmd
-            {
-                let turn = self.turn(old_t);
-                self.pred.delta_angles[1] = self.pred.delta_angles[1].wrapping_add(turn);
-                self.turned |= turn != 0;
-                turn_at = None;
+        let mut take_turn = |r: &mut Replay| {
+            if let Some((_, old_t)) = turn_at.take_if(|(at, _)| *at == r.pred.command_time) {
+                let turn = r.turn(old_t);
+                r.pred.delta_angles[1] = r.pred.delta_angles[1].wrapping_add(turn);
+                r.turned |= turn != 0;
             }
+        };
+        for cmd in ring.since(self.pred.command_time) {
+            take_turn(self);
             let before = self.pred.command_time;
             let unlinked = vehicle_push_off(&mut self.pred, world, &self.vehicles)
                 .and_then(|e| world.world.unlink_model_instance(e));
@@ -200,6 +200,7 @@ impl Replay {
             after(&self.pred);
             n += 1;
         }
+        take_turn(self);
         n
     }
 }
@@ -287,7 +288,7 @@ impl Predictor {
         if let Some(r) = &mut self.replay {
             stale = r.needs_replay(ring, turn_at) || r.vehicles != self.vehicles;
             if !stale {
-                let n = r.run(ring, world, weapons, turn_at, |_| {});
+                let n = r.run(ring, world, weapons, None, |_| {});
                 self.count(n);
             }
         }
@@ -935,6 +936,16 @@ mod tests {
             .unwrap();
         assert_eq!(same.delta_angles, next.delta_angles);
         assert_eq!(pr.cmds_run, runs);
+        // A new snapshot and no new cmd: its own yaw and the turn since.
+        let movers = (movers.0, 1050);
+        set(&mut snap, "commandTime", 1040);
+        set(&mut snap, "delta_angles[1]", turned);
+        pr.set_time(1066);
+        let taken = pr
+            .predict(P, &snap, &r, &world, &[], &movers, &[], 16.0)
+            .unwrap();
+        let since = angle_to_short(90.0 * 12.0 / 1000.0);
+        assert_eq!(taken.delta_angles[1], turned.wrapping_add(since));
     }
 
     /// cgame 1.1 0x300339a1..0x300339f6.

@@ -5,6 +5,8 @@
 use std::net::SocketAddr;
 use std::time::Instant;
 
+use vcod_common::net::connectionless::Info;
+
 use super::{Cod2Game, Cod2Server};
 use crate::cvars::Domain;
 use crate::engine::bans::{Guid, guid_of};
@@ -303,8 +305,8 @@ impl ConsoleGame for Cod2Game {
     }
     /// `SVC_Status` (0x8094cc9) and `SV_Serverinfo_f` (0x808cbc1) read
     /// the dvars, not configstring 0 (cod2-protocol.md 15.4.1.5).
-    fn serverinfo(e: &Cod2Server) -> String {
-        e.serverinfo()
+    fn serverinfo(e: &Cod2Server) -> Info {
+        e.game.cvars().serverinfo()
     }
     /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x808cbe9).
     fn systeminfo(e: &Cod2Server) -> String {

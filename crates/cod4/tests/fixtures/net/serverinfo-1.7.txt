@@ -1,6 +1,6 @@
 # map mp_crash
-# made by: DEVELOPER=0 RCON='sleep:3|oob:getstatus|serverinfo|systeminfo|set probe_case p|sleep:0.5|oob:getstatus|set probe_case pi|sleep:0.5|oob:getstatus|serverinfo|set probe_case dcc|sleep:0.5|oob:getstatus|set probe_case ni|sleep:0.5|oob:getstatus|set probe_case n0|sleep:0.5|oob:getstatus|set probe_case vo|sleep:0.5|systeminfo|set probe_case mi|sleep:0.5|set probe_case mp|sleep:0.5|set probe_case mv|sleep:0.5|set probe_case ma|sleep:0.5|set probe_case m7|sleep:0.5|set probe_case mf|sleep:0.5|set probe_case mn|sleep:0.5|set probe_case m8|sleep:0.5|fast_restart|sleep:2|oob:getstatus|serverinfo|set probe_case n1|sleep:0.5|oob:getstatus|set probe_case dc0|sleep:0.5|oob:getstatus|say end|sleep:1' CLIENT='target/debug/examples/cod4_probe 127.0.0.1:$PORT <out> --secs 45' PROBE_UNTIL='PROBE done' tools/run_probe_cod4_gsc.sh crates/cod4/tests/fixtures/gsc/serverinfo/maps/mp/gametypes/war.gsc (retail cod4_lnxded 1.7, sv_pure 0, fs_game mods/vcodprobe, defaults, a fresh COD4_HOME, a cod4_probe client, 2026-12-04); the G lines are the client's gamestate, `play_dump <out> --cs` with each slot it leaves out filled from constantConfigStrings, slots 20..275 that are not empty
-# script sets of serverinfo, systeminfo and mirrored dvars mid-level: getstatus and serverinfo read the dvars at once; the client gets d 0, d 1 or the mirror only when a write changed a dvar with that bit; a fresh dvar's registration changes none; a dvar new to the mirror takes its first empty slot; a mirrored value that is a constant configstring's text writes past that slot; a fast_restart clears every script mark and writes neither configstring
+# made by: DEVELOPER=0 RCON='sleep:3|oob:getstatus|serverinfo|systeminfo|set probe_case p|sleep:0.5|oob:getstatus|set probe_case pi|sleep:0.5|oob:getstatus|serverinfo|set probe_case dcc|sleep:0.5|oob:getstatus|set probe_case ni|sleep:0.5|oob:getstatus|set probe_case n0|sleep:0.5|oob:getstatus|set probe_case vo|sleep:0.5|systeminfo|set probe_case mi|sleep:0.5|set probe_case mp|sleep:0.5|set probe_case mv|sleep:0.5|set probe_case ma|sleep:0.5|set probe_case m7|sleep:0.5|set probe_case mf|sleep:0.5|set probe_case mn|sleep:0.5|set probe_case m8|sleep:0.5|fast_restart|sleep:2|oob:getstatus|serverinfo|set probe_case n1|sleep:0.5|oob:getstatus|set probe_case dc0|sleep:0.5|oob:getstatus|sets vcfoo bar|vcfoo|sleep:0.5|serverinfo|oob:getstatus|sets vcfoo baz|sleep:0.5|oob:getstatus|set vcplain 1|sets vcplain 1|sleep:0.5|oob:getstatus|sets vcspace a  b|sets vcback a\b\sv_hostname\evil|sets vcsemi "a;b"|sets vcq a"b"c|sets a.b 1|sets sv_maxPing 5|setu vcuser 1|sets|setu vconly|sleep:0.5|serverinfo|oob:getstatus|say end|sleep:1' CLIENT='target/debug/examples/cod4_probe 127.0.0.1:$PORT <out> --secs 80' PROBE_UNTIL='PROBE done' tools/run_probe_cod4_gsc.sh crates/cod4/tests/fixtures/gsc/serverinfo/maps/mp/gametypes/war.gsc (retail cod4_lnxded 1.7, sv_pure 0, fs_game mods/vcodprobe, defaults, a fresh COD4_HOME, a cod4_probe client, 2026-12-28); the G lines are the client's gamestate, `play_dump <out> --cs` with each slot it leaves out filled from constantConfigStrings, slots 20..275 that are not empty
+# script sets of serverinfo, systeminfo and mirrored dvars mid-level: getstatus and serverinfo read the dvars at once; the client gets d 0, d 1 or the mirror only when a write changed a dvar with that bit; a fresh dvar's registration changes none; a dvar new to the mirror takes its first empty slot; a mirrored value that is a constant configstring's text writes past that slot; a fast_restart clears every script mark and writes neither configstring; from the first `sets` on: a console `sets` lists its dvar at once, new or not, strips `\`, `;` and `"` from the value and sends d 0 only with the next change of a flagged dvar; `setu` lists nothing
 PROBE done
 PROBE case p
 PROBE case pi
@@ -22,7 +22,7 @@ PROBE case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\pswrd\0\mod\1
-< 0 164 "vcodprobe"
+< 0 177 "vcodprobe"
 # rcon serverinfo
 < Server info settings:
 < fs_game             mods/vcodprobe
@@ -70,12 +70,12 @@ PROBE case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\pswrd\0\mod\1
-< 0 37 "vcodprobe"
+< 0 5 "vcodprobe"
 # rcon set probe_case pi
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_plain\1\pswrd\0\mod\1
-< 0 47 "vcodprobe"
+< 0 11 "vcodprobe"
 # rcon serverinfo
 < Server info settings:
 < fs_game             mods/vcodprobe
@@ -103,17 +103,17 @@ PROBE case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_plain\1\pswrd\0\mod\1
-< 0 8 "vcodprobe"
+< 0 20 "vcodprobe"
 # rcon set probe_case ni
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_new\1\zz_probe_plain\1\pswrd\0\mod\1
-< 0 18 "vcodprobe"
+< 0 27 "vcodprobe"
 # rcon set probe_case n0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_new\0\zz_probe_plain\1\pswrd\0\mod\1
-< 0 27 "vcodprobe"
+< 0 33 "vcodprobe"
 # rcon set probe_case vo
 # rcon systeminfo
 < System info settings:
@@ -153,7 +153,7 @@ PROBE case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\pswrd\0\mod\1
-< 0 41 "vcodprobe"
+< 0 15 "vcodprobe"
 # rcon serverinfo
 < Server info settings:
 < fs_game             mods/vcodprobe
@@ -180,12 +180,98 @@ PROBE case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\pswrd\0\mod\1
-< 0 12 "vcodprobe"
+< 0 16 "vcodprobe"
 # rcon set probe_case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\pswrd\0\mod\1
-< 0 21 "vcodprobe"
+< 0 27 "vcodprobe"
+# rcon sets vcfoo bar
+# rcon vcfoo
+< "vcfoo" is: "bar^7" default: "bar^7"
+<   Domain is any text
+# rcon serverinfo
+< Server info settings:
+< fs_game             mods/vcodprobe
+< g_compassShowEnemies0
+< g_gametype          war
+< gamename            Call of Duty 4
+< mapname             mp_crash
+< protocol            6
+< shortversion        1.7
+< sv_allowAnonymous   0
+< sv_disableClientConsole0
+< sv_floodprotect     4
+< sv_hostname         CoD4Host
+< sv_maxclients       24
+< sv_maxPing          0
+< sv_maxRate          5000
+< sv_minPing          0
+< sv_privateClients   0
+< sv_punkbuster       0
+< sv_pure             0
+< sv_voice            1
+< ui_maxclients       32
+< vcfoo               bar
+# oob getstatus
+< statusResponse
+< \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\vcfoo\bar\pswrd\0\mod\1
+< 0 44 "vcodprobe"
+# rcon sets vcfoo baz
+# oob getstatus
+< statusResponse
+< \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\vcfoo\baz\pswrd\0\mod\1
+< 0 9 "vcodprobe"
+# rcon set vcplain 1
+# rcon sets vcplain 1
+# oob getstatus
+< statusResponse
+< \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\vcfoo\baz\vcplain\1\pswrd\0\mod\1
+< 0 20 "vcodprobe"
+# rcon sets vcspace a  b
+# rcon sets vcback a\b\sv_hostname\evil
+# rcon sets vcsemi "a;b"
+# rcon sets vcq a"b"c
+# rcon sets a.b 1
+< invalid variable name: a.b
+# rcon sets sv_maxPing 5
+# rcon setu vcuser 1
+# rcon sets
+< USAGE: sets <variable> <value>
+# rcon setu vconly
+< USAGE: setu <variable> <value>
+# rcon serverinfo
+< Server info settings:
+< fs_game             mods/vcodprobe
+< g_compassShowEnemies0
+< g_gametype          war
+< gamename            Call of Duty 4
+< mapname             mp_crash
+< protocol            6
+< shortversion        1.7
+< sv_allowAnonymous   0
+< sv_disableClientConsole0
+< sv_floodprotect     4
+< sv_hostname         CoD4Host
+< sv_maxclients       24
+< sv_maxPing          5
+< sv_maxRate          5000
+< sv_minPing          0
+< sv_privateClients   0
+< sv_punkbuster       0
+< sv_pure             0
+< sv_voice            1
+< ui_maxclients       32
+< vcback              absv_hostnameevil
+< vcfoo               baz
+< vcplain             1
+< vcq                 abc
+< vcsemi              ab
+< vcspace             a b
+# oob getstatus
+< statusResponse
+< \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\5\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\vcback\absv_hostnameevil\vcfoo\baz\vcplain\1\vcq\abc\vcsemi\ab\vcspace\a b\pswrd\0\mod\1
+< 0 33 "vcodprobe"
 # rcon say end
 C 1 d 0 \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_plain\1
 C 2 d 0 \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_new\0\zz_probe_plain\1
@@ -205,11 +291,13 @@ C 15 d 113 inertiaMax
 C 16 d 241 50
 C 17 d 238 8
 C 18 d 9 500 0.000198042 0.501961 0.501961 0.45098 0
-C 19 d 821 n\ambient_crash\t\33550
+C 19 d 821 n\ambient_crash\t\34250
 C 20 B
 C 21 d 1 \bg_fallDamageMaxHeight\300\bg_fallDamageMinHeight\128\com_timescale\1\con_gameMsgWindow0Filter\gamenotify obituary\con_gameMsgWindow1Filter\boldgame\con_gameMsgWindow2Filter\subtitle\fs_game\mods/vcodprobe\g_synchronousClients\0\sv_cheats\0\sv_clientSideBullets\1\sv_pure\0\sv_referencedFFCheckSums\89196 35287381 13517381\sv_referencedFFNames\code_post_gfx_mp mp_crash common_mp\sv_referencedIwdNames\main/iw_11 mods/vcodprobe/z_vcodprobe\sv_referencedIwds\-292863836 -1120204687 \sv_serverid\17\sv_voice\1\sv_voiceQuality\3\timescale\1
 C 22 d 0 \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32
-C 23 h "console: end"
+C 23 d 0 \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\vcfoo\baz
+C 24 d 0 \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\5\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\vcback\absv_hostnameevil\vcfoo\baz\vcplain\1\vcq\abc\vcsemi\ab\vcspace\a b
+C 25 h "console: end"
 G 20 bg_aimSpreadMoveSpeedThreshold
 G 21 bg_bobAmplitudeDucked
 G 22 bg_bobAmplitudeProne

@@ -1,7 +1,7 @@
-//! A script's `setDvar` and `makeDvarServerInfo` mid-level against `getstatus`,
-//! `serverinfo`, `systeminfo` and a client's configstrings 0, 1 and the dvar
-//! mirror: retail's take `net/serverinfo-1.7.txt` (cod4-handshake.md 2.1)
-//! replayed on the same probe.
+//! A script's `setDvar` and `makeDvarServerInfo` and the console's `sets`
+//! mid-level against `getstatus`, `serverinfo`, `systeminfo` and a client's
+//! configstrings 0, 1 and the dvar mirror: retail's take
+//! `net/serverinfo-1.7.txt` (cod4-handshake.md 2.1) replayed on the same probe.
 
 use std::time::Instant;
 
@@ -116,7 +116,7 @@ fn a_bare_levels_mirror_is_the_engines_like_retail() {
 /// cod4-handshake.md 2.1.3: the configstrings go out at the next frame's head, and only when a
 /// write changed a flagged dvar. A `fast_restart` clears every mark and writes neither.
 #[test]
-fn a_scripts_serverinfo_dvar_reaches_getstatus_and_configstrings_like_retail() {
+fn a_marked_dvar_reaches_getstatus_and_configstrings_like_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
@@ -172,7 +172,7 @@ fn a_scripts_serverinfo_dvar_reaches_getstatus_and_configstrings_like_retail() {
             .iter()
             .map(|t| t.strip_prefix("print\n").unwrap_or(t).to_string())
             .collect();
-        if matches!(cmd, "serverinfo" | "systeminfo") {
+        if !matches!(cmd, "fast_restart" | "say end") {
             assert_eq!(bare_lines(&ours), bare_lines(&reply), "rcon {cmd}");
         }
     }

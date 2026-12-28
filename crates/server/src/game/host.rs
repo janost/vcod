@@ -939,6 +939,8 @@ pub struct GameHost {
     pub game_log: Vec<(i32, String)>,
     /// `level.time` in ms, set by `ScriptRuntime::load` and by every `run_frame`.
     pub level_time_ms: i32,
+    /// `level.time - level.previousTime`.
+    pub frame_ms: i32,
     /// CoD2's one open script file ([`builtins::file`]).
     pub script_file: Option<builtins::file::ScriptFile>,
     /// `level.startTime`: the level time `G_InitGame` ran at (1.1 `level+0x1f4`, CoD2 0x864c578).
@@ -2270,6 +2272,7 @@ impl GameHost {
             script_log: Vec::new(),
             game_log: Vec::new(),
             level_time_ms: 0,
+            frame_ms: 0,
             script_file: None,
             start_time_ms: 0,
             initializing: true,
@@ -2389,6 +2392,16 @@ impl GameHost {
                 self.as_cod2()?.weapons.get(index.checked_sub(1)?).cloned()
             }
             WeaponNumbering::Fixed => self.defs.weapon_name(index).map(str::to_string),
+        }
+    }
+
+    /// The item row a spawned classname names, CoD2's `G_GetItemForClassname` (0x811a9ba): behind
+    /// `weapon_` it takes any weapon the level has, and loads a new one while it starts.
+    pub fn item_of_class(&mut self, classname: &str) -> Option<usize> {
+        let registered = self.profile.weapons == WeaponNumbering::Registered;
+        match classname.strip_prefix("weapon_").filter(|_| registered) {
+            Some(name) => self.weapon_index(name),
+            None => crate::items::classname_index(self.defs, classname),
         }
     }
 

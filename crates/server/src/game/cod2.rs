@@ -549,7 +549,13 @@ impl Cod2Level {
             let file = vcod_cod2::map::MapFile::find(&**fs, map)?;
             drop(p);
             let _p = crate::tick_profile::phase("load/world and clip");
-            file.load()
+            let loaded = file.load()?;
+            // `CM_LoadMap`'s pass drops the load (0x80584f0, xmodel-v14-format.md 5.3.2.3).
+            let game = vcod_common::game::Game::Cod2;
+            match vcod_common::props::static_model_error(&loaded.world.entities, game, false) {
+                Some(e) => Err(anyhow::Error::msg(e)),
+                None => Ok(loaded),
+            }
         })?;
         let parts = PartsSource::Fresh {
             map: map.to_string(),
@@ -1195,7 +1201,7 @@ impl Cod2Level {
                 maxs,
                 contents: self.contents(slot, p),
                 ground: p.ps.ground_entity_num as u32,
-                delta_yaw: p.ps.delta_angles[1],
+                delta_yaw: p.ps.delta_angles[1] as f32,
                 owner: None,
                 pushable: true,
             })
@@ -1208,7 +1214,7 @@ impl Cod2Level {
         self.rt.push_mover(step, &mut riders, &world.collision);
         for (r, was) in riders.iter().zip(&before) {
             if let Some(p) = self.players[r.slot].as_mut() {
-                p.ps.delta_angles[1] = r.delta_yaw;
+                p.ps.delta_angles[1] = r.delta_yaw as i32;
             }
             if r.origin != was.origin {
                 self.move_client(r.slot, r.origin);

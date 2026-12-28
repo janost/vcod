@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use crate::cvars::{Cvars, Domain, flag};
+use crate::cvars::{Cvars, Domain};
 use crate::engine::Engine;
 use crate::engine::conn::ConnGame;
 use crate::engine::console::ConsoleGame;
@@ -40,8 +40,7 @@ fn toggle_ends(dvars: &Cvars, name: &str) -> Option<[String; 2]> {
 }
 
 impl<G: ConsoleGame> Engine<G> {
-    /// `set`, and `seta`, `sets` and `setu`, which flag the cvar whatever the
-    /// set did (UO 0x8073f0a, CoD2 0x8063a3c, CoD4 0x8127c5c).
+    /// `set`, `seta`, `sets` and `setu`.
     pub(crate) fn set_command(&mut self, args: &[String], out: &mut Redirect) {
         let cmd = args[0].to_ascii_lowercase();
         let takes = G::DVARS || cmd == "set" || args.len() == 3;
@@ -49,14 +48,25 @@ impl<G: ConsoleGame> Engine<G> {
             self.cvar_usage(&cmd, "<variable> <value>", out);
             return;
         };
+        // `Dvar_IsValidName` (CoD2 0x80b12ea, CoD4 0x819dba8).
+        if G::DVARS && !(name.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            out.print(&format!("invalid variable name: {name}\n"));
+            return;
+        }
         G::console_set(self, name, &value, out);
-        let bits = match cmd.as_str() {
-            "seta" => flag::ARCHIVE,
-            "sets" if !G::DVARS => flag::SERVERINFO,
-            "setu" if !G::DVARS => flag::USERINFO,
-            _ => return,
+        G::add_cvar_flags(self, name, crate::cvars::set_flags(&cmd));
+        let left_out = |cvars: &Cvars| {
+            let (name, value, _) = cvars.lookup(name)?;
+            let shown = value.is_empty() || cvars.serverinfo().get(name).is_some();
+            (!shown).then(|| name.to_string())
         };
-        G::add_cvar_flags(self, name, bits);
+        if cmd == "sets"
+            && let Some(name) = G::cvars(self).and_then(left_out)
+        {
+            out.print(&format!(
+                "Info string length exceeded: {name} is not in the server info\n"
+            ));
+        }
     }
 
     fn cvar_usage(&self, cmd: &str, takes: &str, out: &mut Redirect) {

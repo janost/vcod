@@ -260,11 +260,11 @@ fn clip_blocks(blocks: &[EntityBlock], game: Game) -> Vec<ClipBlock> {
     out
 }
 
-/// The text the CoD1 clip map load drops with on a bad `misc_model` (xmodel-v14-format.md
+/// The text CoD1's and CoD2's clip map load drops with on a bad `misc_model` (xmodel-v14-format.md
 /// 5.3.2.3): in entity order the name, then a scale axis at 0, x, y, z. `uo` adds the block's origin.
-pub fn static_model_error(entities: &str, uo: bool) -> Option<String> {
+pub fn static_model_error(entities: &str, game: Game, uo: bool) -> Option<String> {
     let blocks: Vec<_> = bsp::entity_blocks(entities).collect();
-    clip_blocks(&blocks, Game::Cod1).iter().find_map(|b| {
+    clip_blocks(&blocks, game).iter().find_map(|b| {
         if b.model.is_empty() {
             let o = b.origin;
             return Some(match uo {
@@ -784,7 +784,7 @@ impl Placed {
         let mut runs: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
         for (name, origin, angles, scale, model) in placed {
             let axis = rotation(angles) * Mat3::from_diagonal(scale);
-            // The CoD1 engines refuse a scale axis at 0 before this (`static_model_error`); only
+            // The engines refuse a scale axis at 0 before this (`static_model_error`); only
             // the tools still load one (xmodel-v14-format.md 5.3.2.1).
             if axis.determinant() == 0.0 {
                 continue;
@@ -1156,7 +1156,7 @@ mod tests {
         let ent = |model: &str, keys: &str| {
             format!("{{\n\"classname\" \"misc_model\"\n\"model\" \"xmodel/{model}\"\n{keys}}}\n")
         };
-        let err = |ents: &str| static_model_error(ents, false);
+        let err = |ents: &str| static_model_error(ents, Game::Cod1, false);
         let whole = ent("a", "\"modelscale\" \"1\"\n");
         assert_eq!(err(&whole), None);
         // the later key wins: `modelscale` restores the vec's zero axis
@@ -1181,7 +1181,7 @@ mod tests {
     #[test]
     fn the_clip_pass_tests_every_misc_model_block_it_reaches() {
         let block = |keys: &str| format!("{{\n\"classname\" \"MISC_Model\"\n{keys}}}\n");
-        let err = |ents: &str| static_model_error(ents, false);
+        let err = |ents: &str| static_model_error(ents, Game::Cod1, false);
         let clips =
             |ents: &str, game| clip_blocks(&bsp::entity_blocks(ents).collect::<Vec<_>>(), game);
         let names = |ents: &str, game| -> Vec<String> {
@@ -1192,6 +1192,7 @@ mod tests {
         assert_eq!(
             static_model_error(
                 &format!("{{\n\"origin\" \"1 -2 3.5\"\n{}", &seven[2..]),
+                Game::Cod1,
                 true
             )
             .as_deref(),
@@ -1234,6 +1235,10 @@ mod tests {
             spawn.to_string() + &block("") + &cut + &path + &block("\"model\" \"XMODEL/b\"\n");
         assert_eq!(names(&ents, Game::Cod1), ["airborne", "a"]);
         assert_eq!(names(&ents, Game::Cod2), ["a", "b"]);
+        assert_eq!(
+            static_model_error(&(cut + &seven), Game::Cod2, false).as_deref(),
+            Some("Static model [a] has x scale of 0.0")
+        );
         // no arm reads `angle`, which the draw turns by
         let turned = block("\"model\" \"xmodel/a\"\n\"angle\" \"90\"\n");
         assert_eq!(clips(&turned, Game::Cod1)[0].angles, Vec3::ZERO);

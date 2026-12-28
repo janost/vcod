@@ -1210,6 +1210,7 @@ fn run() -> Result<()> {
         if !cod2
             && let Some(e) = props::static_model_error(
                 &bsp.entities,
+                vcod_common::game::Game::Cod1,
                 net::protocol::install_protocol(&fs).is_uo(),
             )
         {
@@ -2115,7 +2116,7 @@ fn read_map(fs: &dyn AssetSource, map: &str) -> Result<MapWorld> {
 /// `CM_LoadMap`'s drop on a bad `misc_model` (CoDMP.exe 0x41f780, xmodel-v14-format.md 5.3.2.3);
 /// `\x15` marks the text literal for `Com_Error`'s localization.
 fn static_model_drop(entities: &str, uo: bool) -> Result<()> {
-    match props::static_model_error(entities, uo) {
+    match props::static_model_error(entities, vcod_common::game::Game::Cod1, uo) {
         Some(e) => bail!("\u{15}{e}"),
         None => Ok(()),
     }

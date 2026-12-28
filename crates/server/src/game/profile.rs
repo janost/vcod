@@ -83,6 +83,8 @@ pub struct HostProfile {
     /// CoD1's truncating one (`mover::snap_angles`) or 1.7's flooring one
     /// (`mover::snap_angles4`).
     pub link_snap: fn(glam::Vec3) -> glam::Vec3,
+    /// What `Reached_ScriptMover` leaves of the angles a turn ends at.
+    pub reached_angles: fn(glam::Vec3) -> glam::Vec3,
     /// A script field's route on an entity and on a HUD element
     /// (`game::fields`).
     pub route_entity: fn(&str) -> Route,
@@ -378,6 +380,7 @@ const fn cod1(
         init_winner: false,
         unsnapped_apos: false,
         link_snap: crate::game::mover::snap_angles,
+        reached_angles: crate::game::mover::reached_angles,
         route_entity: fields::route_entity,
         route_hud: fields::route_hud,
         trigger_kind: trigger::kind_of,
@@ -520,6 +523,7 @@ pub static COD2: HostProfile = HostProfile {
     init_winner: true,
     unsnapped_apos: true,
     link_snap: crate::game::mover::snap_angles,
+    reached_angles: crate::game::mover::reached_angles,
     route_entity: fields::route_entity_cod2,
     route_hud: fields::route_hud_cod2,
     trigger_kind: trigger::kind_of_cod2,
@@ -632,6 +636,7 @@ pub static COD4: HostProfile = HostProfile {
     init_winner: true,
     unsnapped_apos: true,
     link_snap: crate::game::mover::snap_angles4,
+    reached_angles: crate::game::mover::reached_angles4,
     route_entity: fields::route_entity_cod2,
     route_hud: fields::route_hud_cod4,
     trigger_kind: trigger::kind_of_cod2,
@@ -690,7 +695,7 @@ pub static COD4: HostProfile = HostProfile {
     },
     log_1_1_lines: false,
     threads_on_last_dobjs: true,
-    push: crate::push::PushRules::COD2,
+    push: crate::push::PushRules::COD4,
     stored_movers: true,
     match_timeout: false,
     spectator_inactivity: false,

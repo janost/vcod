@@ -381,10 +381,10 @@ fn run_watching(sv: &mut Cod2Server, t: &mut Instant, secs: f32, sent: &mut Sent
     }
 }
 
-/// cod2-protocol.md 15.4.1.5: configstring 0 or 1 is written again at the next
-/// frame's head, and only when a write changed a flagged dvar.
+/// cod2-protocol.md 15.4.1.5: a script's mark and the console's `sets`; configstring 0 or 1 is
+/// written again at the next frame's head, and only when a write changed a flagged dvar.
 #[test]
-fn a_scripts_serverinfo_dvar_reaches_configstring_0_like_retail() {
+fn a_marked_dvar_reaches_the_server_info_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
@@ -408,6 +408,10 @@ fn a_scripts_serverinfo_dvar_reaches_configstring_0_like_retail() {
         } else if loads(cmd) {
             ours.extend(probe_lines(&sv));
             exec(&mut sv, cmd);
+            // A `map` tells its clients in the next gamestate, not in a `d`.
+            if cmd.starts_with("map ") {
+                sent.seen = Sent::new(&sv).seen;
+            }
         } else {
             assert_eq!(exec(&mut sv, cmd), reply, "rcon {cmd}");
         }

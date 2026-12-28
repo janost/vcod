@@ -879,3 +879,28 @@ const SPRINT_END: Pair = Pair {
 fn cod4_sprint_end_ab() {
     pair_ab("cod4_sprint_end_ab", &SPRINT_END, &[]);
 }
+
+const MOVERS: Pair = Pair {
+    // The `movers` gsc moves a crate under, beside and onto a client who presses nothing, then
+    // links him to it (cod4-pmove.md 21).
+    name: "movers",
+    // No draw reaches the take.
+    seed: 0,
+    gsc: Some("movers"),
+    until: None,
+    probes: &["rider"],
+    ties: &[],
+    cvars: &[("fs_game", "mods/vcodprobe")],
+};
+
+/// 1.7 keeps a straight move's seconds on the x87 stack where ours store them (cod4-pmove.md 21).
+const MOVERS_GAPS: &[(&str, &str)] = &[
+    ("rider ps origin[2] 10300", "an ulp of the lift's height"),
+    ("rider ps origin[2] 10350", "the same"),
+];
+
+/// `G_MoverTeam` over a client and the gun he dropped, and `G_RunClient` on him linked.
+#[test]
+fn cod4_movers_ab() {
+    pair_ab("cod4_movers_ab", &MOVERS, MOVERS_GAPS);
+}

@@ -101,9 +101,8 @@ impl Server {
         }
         // `CM_LoadMap`'s last pass drops the load on a static model with no
         // name or a scale axis at 0 (xmodel-v14-format.md 5.3.2.1, 5.3.2.3).
-        if let Some(e) =
-            vcod_common::props::static_model_error(&bsp.entities, self.game.proto.is_uo())
-        {
+        let (game, uo) = (vcod_common::game::Game::Cod1, self.game.proto.is_uo());
+        if let Some(e) = vcod_common::props::static_model_error(&bsp.entities, game, uo) {
             return Err(kept(anyhow::Error::msg(e)));
         }
         let mut world = World::try_from_bsp(&bsp, Some(&*fs)).map_err(kept)?;

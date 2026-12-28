@@ -29,7 +29,7 @@ pub enum PassStop {
 
 impl ScriptRuntime {
     /// [`ScriptRuntime::run_threads`], then the whole entity pass, with no clients: blasts go
-    /// unwalked and movers push no one. CoD1's and CoD2's levels run the halves themselves.
+    /// unwalked and movers push no one. The games' levels run the halves themselves.
     pub fn run_frame(&mut self, now_ms: i32) {
         let p = crate::tick_profile::phase("scripts/threads");
         self.run_threads(now_ms);
@@ -71,6 +71,7 @@ impl ScriptRuntime {
         // where the last frame left them.
         self.host.dobj_time_ms = self.host.level_time_ms;
         self.host.clear_dobj_stamps();
+        self.host.frame_ms = now_ms - self.host.level_time_ms;
         self.host.level_time_ms = now_ms;
         self.host.ents.set_clock(now_ms);
         // The notifies the last entity pass and the cmds raised. Their waiters run in the first

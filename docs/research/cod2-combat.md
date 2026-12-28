@@ -1306,6 +1306,52 @@ next think moved after a `setOrigin`, so the drop left from the old spot
 and the ring evicted the wrong one. `builtins::client::set_player_origin`
 now moves that body with the client.
 
+#### 6.3.2 A weapon a script spawns
+
+`spawn(classname, origin, flags)` is `GScr_Spawn` (0x81112bc): `G_Spawn`, the
+three fields, then 0x811ab62, which asks `G_GetItemForClassname` (0x811a9ba)
+ahead of the spawn table. VERIFIED (the instructions):
+
+- behind an exact `weapon_` the rest is a weapon's name in any case
+  (`BG_FindWeaponIndexForName`, 0x80ebbd0, `I_stricmp`); while the level
+  starts, `G_GetWeaponIndexForName` (0x8120dd0) loads one it has not. Anything
+  else is compared with rows 129 and 130, `item_health_small` and
+  `item_health_large`;
+- `G_SpawnItem` (0x8107342) gives a weapon the box, contents and `eType` of a
+  drop (6.3), `clientNum` 0x3fe and, without `spawnflags` 1, 90 degrees of roll
+  and no ground, so `G_RunItem` drops it from the next frame. With 1 it hangs
+  where it is. No think, no place in the drop ring;
+- a name that is neither an item's nor in the table is a script error,
+  `unable to spawn "<classname>" entity`.
+
+Live, retail 1.3 on mp_toujane (throwaway runs of a script without a client).
+VERIFIED live:
+
+| Call | Result |
+|---|---|
+| `weapon_mp40_mp` 60 over the floor, flags 0 or 8 | falls 1, 3, 5, .. a frame, at rest after 400 ms a unit clear of the floor, angles (0, 0, 90), `model` the weapon's `worldModel`, `count` 0 |
+| flags 1 | stays, angles (0, 0, 0) |
+| `weapon_MP40_mp` | the same item, the classname as written |
+| `weapon_ppsh_mp` not precached, `weapon_nosuch_mp`, `weapon_none`, `Weapon_mp40_mp` once the level runs | `unable to spawn` |
+| the first in `startGameType` | loads the ppsh and falls the same |
+| the second there | an item with `xmodel/defaultweapon` |
+| 40 under the floor | gone within a frame |
+| `item_health_small` not registered at the start | `game tried to register the item 'Small Health' after initialization finished` |
+
+A map's own `weapon_*` entity takes the same lookup (0x811aa7a) and drops to
+the floor 100 ms into the level (`FinishSpawningItem`, 0x8106a90). VERIFIED
+(the instructions). No stock map has one. VERIFIED (the entity strings).
+`Touch_Item` (0x8105cac) frees any item that was taken, a placed one too.
+VERIFIED (the instructions).
+
+vcod: `GameHost::item_of_class` is the lookup, for a script's `spawn` and a
+map's entity, `item::spawn_in_place` the rest. A map's weapon is on the floor at
+once. `.model` reads empty, a weapon with no file makes no item at the start
+where retail takes the default weapon, and another unknown class makes a bare
+entity with no error. Gates `game::cod2_movers_ab` (the gun's rows from its
+fall to the end) and `game::cod2_pickup_ab` (hung with flags 1, taken with the
+use key).
+
 ## 7. Missiles and blasts
 
 - `G_RunMissile` (Mac 0x1ca0e4). VERIFIED, the calls:
