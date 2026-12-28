@@ -12,7 +12,7 @@ use vcod_common::x87::F80;
 
 use vcod_cod2::player::BodyFrame;
 
-use super::clip::{Body4, Cod4Clip};
+use super::clip::Cod4Clip;
 use crate::game::bodies::Body;
 use crate::game::corpse::{
     CLIPMASK, CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MAX_VELOCITY, MINS, Moved, Sweep,
@@ -158,10 +158,10 @@ impl super::level::Cod4Level {
         if self.rt.host.bodies.corpses().next().is_none() {
             return;
         }
-        let blocks: Vec<Body4> = self.mantle_blocks.boxes().collect();
+        // 1.7's mantle blockages, in which a body hangs in the air, are left out (cod4-pmove.md 17.4).
         let world = Cod4Clip {
             clip: &clip,
-            bodies: &blocks,
+            bodies: &[],
             brushes: &self.brush_entities(),
         };
         let dtime = (f64::from(0.001f32) * f64::from(self.frame_time() as f32)) as f32;

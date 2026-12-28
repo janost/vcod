@@ -1399,12 +1399,12 @@ entity (`ENT_HANDLER_PLAYER_BLOCK`). INFERRED.
 No capture replays a second player against a mantle.
 
 A corpse's sweep meets it too, its own player's as well: the mask 0x10001 has
-its contents and a clone passes no owner (cod4-combat.md 5.2). So a body made
-in it hangs in the air, `pos.trType` 5 from the same spot every frame, and falls
-once the blockage goes. VERIFIED live (a throwaway capture on mp_crash: a script
-that clones the player at the end of two mantles, 80.4 and 72.9 up over a floor
-of 64.1, both down 500 ms after the mantle's end); vcod's bodies have the
-capture's trajectory and ground words.
+its contents and a clone passes no owner (cod4-combat.md 5.2). So on 1.7 a body
+made in it hangs in the air, `pos.trType` 5 from the same spot every frame, and
+falls once the blockage goes. VERIFIED live (a throwaway capture on mp_crash: a
+script that clones the player at the end of two mantles, 80.4 and 72.9 up over a
+floor of 64.1, both down 500 ms after the mantle's end). vcod leaves that glitch
+out: a corpse falls past the blockage at once.
 
 ### 17.5 The anims
 
