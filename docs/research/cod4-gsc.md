@@ -3267,6 +3267,14 @@ Kept out, with no take and no stock data reaching them:
   (`cod4_boot`). Names from 821 on are stored lowercased
   (`smoke/battlefield_smokebank_S` reads `..._s`). VERIFIED (capture).
   vcod's `Allocators::with_constants` is this rule.
+- Past the level's first wait a new name is the error `%s "%s" not
+  precached`, but a localized string is not: `G_LocalizedStringIndex`
+  (`cod4_lnxded` 0x80cb218) then creates it when `loc_warnings` is 0, its
+  default (0x817f431), and with it set too, after a printed warning,
+  unless `loc_warningsAsErrors` is set as well. VERIFIED (the code). CoD2
+  1.3's (0x811d3fe) creates only while `level.initializing`, as 1.1's does.
+  vcod has neither dvar and always creates. So a HUD label a mod never
+  precached draws.
 - `cod4_boot` compares slots 2, 9, 11, 12, 19 and 309..2314 one for one
   with the capture after 30 s of an empty server (the prematch's 15 s
   `scr_game_playerwaittime` and 5 s `scr_game_matchstarttime` end at 20 s,
