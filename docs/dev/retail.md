@@ -390,7 +390,8 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - Both run windowed (800 x 600 by default), so each shot is the framebuffer
   before the ramp (`cod11-demos.md` 10.4). Retail's shots repeat byte for
   byte from run to run. vcod's do too: `cl_freezeDemo` holds its shaders'
-  clock. Its effects run on.
+  clock. Its effects run on, and so do CoD4's water waves, by less than a step
+  of a block's mean.
 - vcod runs on a nested `kwin_wayland --virtual`, retail on run.sh's.
 - The spots are the demos in `crates/common/tests/fixtures/shots/`, whose
   README has the eye and the recipe of each (CoD2's and CoD4's in
