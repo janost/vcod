@@ -9,13 +9,9 @@ use crate::common;
 use vcod_common::net::Msec;
 use vcod_common::net::msg::PsField;
 
-use common::{Join, Queues, step_pair, step_pair_b_first};
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
 use std::time::Duration;
 use vcod_common::net::NetClient;
-use vcod_common::net::NetEvent;
 use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, BUTTON_USE, UserCmd};
 use vcod_common::net::protocol::PROTOCOL_V22;
 
@@ -43,7 +39,7 @@ const SIT: Schedule = [
 /// the retail client's commands landed a frame off [`SIT`]'s.
 fn schedule_of(fixture: &str) -> Schedule {
     let time = |l: &str| l.split(' ').nth(2).and_then(|t| t.parse::<i64>().ok());
-    let place = place_of(fixture);
+    let place = place_of(fixture, 0);
     let seats: Vec<i64> = fixture
         .lines()
         .filter(|l| l.starts_with("PROBE seat "))
@@ -58,13 +54,11 @@ fn schedule_of(fixture: &str) -> Schedule {
     [seats[0], seats[1], seats[2], out].map(|t| t - place)
 }
 
-/// The level time of the target's `PROBE place` line.
-fn place_of(fixture: &str) -> i64 {
-    fixture
-        .lines()
-        .find(|l| l.starts_with("PROBE place ") && l.split(' ').nth(3) == Some("0"))
-        .and_then(|l| l.split(' ').nth(2)?.parse().ok())
-        .expect("the target's placement")
+/// The level time of client `n`'s `PROBE place` line.
+fn place_of(fixture: &str, n: usize) -> i64 {
+    common::placed(fixture.lines(), "PROBE place ", n)
+        .unwrap_or_else(|| panic!("client {n}'s placement"))
+        .t as i64
 }
 
 /// The target's first spawn in a fixture, off its `PROBE spawn` line: the think
@@ -82,15 +76,6 @@ fn logged_spawn(fixture: &str) -> ([f32; 3], [f32; 3]) {
         .collect();
     assert_eq!(v.len(), 6, "the spawn point's origin and angles: {l}");
     ([v[0], v[1], v[2]], [v[3], v[4], v[5]])
-}
-
-/// The shooter's placement time in a fixture.
-fn shooter_place_of(fixture: &str) -> i64 {
-    fixture
-        .lines()
-        .find(|l| l.starts_with("PROBE place ") && l.split(' ').nth(3) == Some("1"))
-        .and_then(|l| l.split(' ').nth(2)?.parse().ok())
-        .expect("the shooter's placement")
 }
 
 /// The (phase, seat) pairs a round reached the rider in, seat 0 on foot.
@@ -204,41 +189,14 @@ fn ours_after_late(
         sv.pin_spawns(vec![vec![Some(spot)]]);
     }
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS + late_ms);
-    let (qa, qb) = (
-        Rc::new(RefCell::new(Queues::default())),
-        Rc::new(RefCell::new(Queues::default())),
-    );
-    let mut ta = NetClient::start_with_qport(common::ClientEnd(qa.clone()), now, 0x2001);
-    let mut sh: Option<NetClient<common::ClientEnd>> = None;
-    let (mut ja, mut jb) = (
-        Join::new("axis", "kar98k_mp"),
-        Join::new("allies", "thompson_mp"),
-    );
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let mut last_a = 0;
-    let mut hold = common::ProbeHold {
-        aim: true,
-        sixty: true,
-        ..Default::default()
-    };
+    let mut l = common::Lobby::new(sv, now);
+    let ta = l.add("axis", "kar98k_mp");
     // In the sweep runs the target is `--probe-vehicle sit` too: the
     // snapshot's view until the use tap, that view held from then on.
     let mut target = common::ProbeHold {
         aim: true,
         ..Default::default()
     };
-    // A capture's `CMDS` lines: each client's cmds on the times its net
-    // probe sent them, so a fall or a use tap runs retail's cmd split.
-    let shooter_in = cmds.map_or(Vec::new(), |text| {
-        common::Cmds::parse(text, "shooter").inputs()
-    });
-    if let Some(text) = cmds {
-        for (h, who) in [(&mut hold, "shooter"), (&mut target, "target")] {
-            h.framed = true;
-            h.times = common::Cmds::parse(text, who).times();
-            h.ran = common::Cmds::parse(text, who).ran();
-        }
-    }
     // With no schedule the target never boards and holds view (0, 0, 0),
     // as a plain `--net-probe` does.
     if at.is_none() {
@@ -250,14 +208,26 @@ fn ours_after_late(
     let mut shooter_placed = false;
     let mut placed_at: Option<i64> = None;
     let mut said = 0;
+    // A capture's `CMDS` lines: each client's cmds on the times its net
+    // probe sent them, so a fall or a use tap runs retail's cmd split.
+    if let Some(text) = cmds {
+        target.framed = true;
+        target.times = common::Cmds::parse(text, "target").times();
+        target.ran = common::Cmds::parse(text, "target").ran();
+    }
+    l.peers[ta].hold = target;
     for i in 0..4000i64 {
-        now += frame;
-        if sh.is_none() && i * common::FRAME_MS >= shooter_ms {
-            sh = Some(NetClient::start_with_qport(
-                common::ClientEnd(qb.clone()),
-                now,
-                0x2002,
-            ));
+        l.now += Duration::from_millis(common::FRAME_MS as u64);
+        if l.peers.len() == 1 && i * common::FRAME_MS >= shooter_ms {
+            let sh = l.add("allies", "thompson_mp");
+            l.peers[sh].hold = common::ProbeHold {
+                aim: true,
+                sixty: true,
+                ..Default::default()
+            };
+            if let Some(text) = cmds {
+                l.peers[sh].replay(text, "shooter");
+            }
         }
         let since = placed_at.map(|at| (i - at) * common::FRAME_MS);
         let mut a_buttons = 0;
@@ -267,90 +237,58 @@ fn ours_after_late(
                 a_buttons = BUTTON_USE;
             }
             if said < 2 && ms >= at[1 + said] {
-                ta.send_reliable("nextvehslot");
+                l.peers[ta].cl.send_reliable("nextvehslot");
                 said += 1;
             }
             if ms >= end_ms {
                 break;
             }
         }
+        let p = &mut l.peers[ta];
         if a_buttons != 0 {
-            target.aim = false;
+            p.hold.aim = false;
         }
-        let active =
-            ta.snapshots().newest().is_some() && ta.state() == vcod_common::net::NetState::Active;
+        let active = p.cl.snapshots().newest().is_some()
+            && p.cl.state() == vcod_common::net::NetState::Active;
         if active && placed_at.is_some() {
-            ta.send_cmds(&target.cmds(&ta, a_buttons));
+            let cmds = p.hold.cmds(&p.cl, a_buttons);
+            p.cl.send_cmds(&cmds);
         } else if active {
-            let cmd = holding(&ta, a_buttons, &mut last_a);
-            ta.send_cmds(&[cmd]);
-            target.last = last_a;
-        } else if let Some(c) = ta.send_frame(&UserCmd::default()) {
-            last_a = c.server_time;
-            target.last = last_a;
-        }
-        // The shooter is `--probe-uo-weapon hold` from its placement on.
-        let (ea, eb) = if let Some(sh) = sh.as_mut() {
-            if shooter_placed && sh.state() == vcod_common::net::NetState::Active {
-                let mut cmds = hold.cmds(sh, BUTTON_ATTACK | BUTTON_ADS);
-                // A capture's shooter presses on its own cmd: the net probe
-                // holds the trigger a second past its placement.
-                if !shooter_in.is_empty() {
-                    for c in &mut cmds {
-                        let i = shooter_in.partition_point(|e| e.0 <= c.server_time);
-                        c.buttons = i.checked_sub(1).map_or(0, |i| shooter_in[i].1.0);
-                    }
-                }
-                sh.send_cmds(&cmds);
-            } else if let Some(c) = sh.send_frame(&UserCmd::default()) {
-                hold.last = c.server_time;
-            }
-            // From both clients' entry to the target's placement the shooter's packets go first: a
-            // frame runs the later packet's menu threads first, and the target must spawn first.
-            let entered = ta.state() == vcod_common::net::NetState::Active
-                && sh.state() == vcod_common::net::NetState::Active;
-            if placed_at.is_some() || !entered {
-                step_pair(&mut sv, (&qa, &mut ta), (&qb, sh), now)
-            } else {
-                step_pair_b_first(&mut sv, (&qa, &mut ta), (&qb, sh), now)
-            }
+            let cmd = holding(&p.cl, a_buttons, &mut p.hold.last);
+            p.cl.send_cmds(&[cmd]);
         } else {
-            for p in qa.borrow_mut().to_server.drain(..).collect::<Vec<_>>() {
-                sv.handle_packet(common::ADDR, &p, now);
-            }
-            sv.tick(now);
-            for (_, p) in sv.take_outgoing() {
-                qa.borrow_mut().to_client.push_back(p);
-            }
-            (ta.pump_at(now), Vec::new())
-        };
-        for e in ea {
-            if let NetEvent::ServerCommand(tokens) = e {
-                ja.on_server_command(&tokens, &mut ta, now);
+            p.send_idle();
+        }
+        // The shooter is `--probe-uo-weapon hold` from its placement on. A capture's
+        // shooter presses on its own cmd: the net probe holds the trigger a second past
+        // its placement.
+        if let Some(sh) = l.peers.get_mut(1) {
+            if shooter_placed && sh.cl.state() == vcod_common::net::NetState::Active {
+                let mut cmds = sh.hold.cmds(&sh.cl, BUTTON_ATTACK | BUTTON_ADS);
+                sh.press(&mut cmds);
+                sh.cl.send_cmds(&cmds);
+            } else {
+                sh.send_idle();
             }
         }
-        if let Some(sh) = sh.as_mut() {
-            for e in eb {
-                if let NetEvent::ServerCommand(tokens) = e {
-                    jb.on_server_command(&tokens, sh, now);
-                }
-            }
-        }
-        if placed_at.is_none()
-            && sv
-                .script_log()
+        // From both clients' entry to the target's placement the shooter's packets go first: a
+        // frame runs the later packet's menu threads first, and the target must spawn first.
+        let entered = l.peers.len() == 2
+            && l.peers
                 .iter()
-                .any(|l| l.contains("PROBE place") && l.trim().split(' ').nth(3) == Some("0"))
-        {
+                .all(|p| p.cl.state() == vcod_common::net::NetState::Active);
+        let order: Option<&[usize]> = (entered && placed_at.is_none()).then_some(&[1, 0]);
+        l.step(order);
+        let placed = |n: usize| {
+            let log = l.sv.script_log().iter().map(String::as_str);
+            common::placed(log, "PROBE place ", n).is_some()
+        };
+        if placed_at.is_none() && placed(0) {
             placed_at = Some(i);
         }
-        shooter_placed = shooter_placed
-            || sv
-                .script_log()
-                .iter()
-                .any(|l| l.contains("PROBE place") && l.trim().split(' ').nth(3) == Some("1"));
+        shooter_placed = shooter_placed || placed(1);
     }
-    Some(sv.script_log().to_vec())
+    Some(l.sv.script_log().to_vec())
 }
 
 /// A sweep log seat by seat: (phase, seat) to each aim height's time
@@ -592,7 +530,7 @@ const LATE_PLACE_MS: i64 = 19_300;
 /// time, `late_ms` being the one for a placement at [`LATE_PLACE_MS`]: a
 /// rider's clips run on level time.
 fn late_for(fixture: &str, late_ms: i64) -> i64 {
-    late_ms + place_of(fixture) - LATE_PLACE_MS
+    late_ms + place_of(fixture, 0) - LATE_PLACE_MS
 }
 
 fn silhouettes(map: &str, vehicletype: &str, fixture: &str, late_ms: i64) {
@@ -608,7 +546,7 @@ fn silhouettes(map: &str, vehicletype: &str, fixture: &str, late_ms: i64) {
     let spawn = Some(logged_spawn(fixture));
     // The capture's shooter joins as late as it did and both clients send
     // its cmds: the aim sweep's traces stamp the rider's bones on its clock.
-    let shooter_ms = shooter_place_of(fixture) - place_of(fixture);
+    let shooter_ms = place_of(fixture, 1) - place_of(fixture, 0);
     let Some(log) = ours_after_late(
         map,
         vehicletype,
@@ -683,7 +621,7 @@ fn the_tank_rider_glides_back_into_the_drivers_seat_as_on_retail() {
     ];
     // The shooter's placement starts the aim sweep's half-second clock,
     // whose traces stamp the rider's bones (cod11-movers.md 15).
-    let shooter_ms = shooter_place_of(fixture) - place_of(fixture);
+    let shooter_ms = place_of(fixture, 1) - place_of(fixture, 0);
     let Some(log) = ours_after_late(
         "mp_cassino",
         "panzeriv_mp",
@@ -757,7 +695,7 @@ fn ours_on_capture(
         late_for(fixture, late_ms),
         Some(schedule_of(fixture)),
         Capture {
-            shooter_ms: shooter_place_of(fixture) - place_of(fixture),
+            shooter_ms: place_of(fixture, 1) - place_of(fixture, 0),
             cmds: Some(fixture),
             spawn: Some(logged_spawn(fixture)),
         },

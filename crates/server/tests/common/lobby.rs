@@ -162,7 +162,7 @@ impl Peer {
     }
 
     /// The logged inputs on `cmds`, once there are any.
-    fn press(&self, cmds: &mut [UserCmd]) {
+    pub fn press(&self, cmds: &mut [UserCmd]) {
         if !self.pressed.is_empty() {
             for c in cmds {
                 let i = self.pressed.partition_point(|e| e.0 <= c.server_time);
