@@ -5,13 +5,6 @@
 use crate::common;
 use vcod_common::net::Msec;
 
-use common::{Join, Queues};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::msg::UserCmd;
-use vcod_common::net::{NetClient, NetEvent};
-
 const SCRIPT: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_leanpvs.gsc");
 const FIXTURE: &str = include_str!("fixtures/leanpvs/mp_carentan-leanpvs.txt");
@@ -25,19 +18,6 @@ const WATCHER_LATE_MS: i64 = 2200;
 const FROM_MS: i32 = 14000;
 const TO_MS: i32 = 27000;
 
-/// The buttons, `wbuttons` and `up` of a `f "PROBE_IN ..."` command.
-fn direct_input(tokens: &[String]) -> Option<(u8, u8, i8)> {
-    if tokens.first().map(String::as_str) != Some("f") {
-        return None;
-    }
-    let mut t = tokens.get(1)?.strip_prefix("PROBE_IN ")?.split_whitespace();
-    Some((
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-    ))
-}
-
 /// Ours' changes in whether the watcher's snapshots carry the target's
 /// entity, as `(serverTime, seen)`.
 fn ours() -> Vec<(i32, bool)> {
@@ -49,98 +29,40 @@ fn ours() -> Vec<(i32, bool)> {
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, TARGET_JOIN_MS);
-    let (qa, qb) = (
-        Rc::new(RefCell::new(Queues::default())),
-        Rc::new(RefCell::new(Queues::default())),
-    );
-    let mut ca: Option<NetClient<common::ClientEnd>> = None;
-    let mut cb = NetClient::start_with_qport(common::ClientEnd(qb.clone()), now, 0x2002);
-    let (mut ja, mut jb) = (
-        Join::new("allies", "springfield_mp"),
-        Join::new("axis", "kar98k_mp"),
-    );
-    let hold = || common::ProbeHold {
+    let aim = || common::ProbeHold {
         aim: true,
         framed: true,
         ..Default::default()
     };
-    let (mut ha, mut hb) = (hold(), hold());
-    let mut ia = (0u8, 0u8, 0i8);
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let live = |cl: &NetClient<common::ClientEnd>| {
-        cl.snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(cl.protocol(), "pm_type") == 0)
-    };
-    let send = |cl: &mut NetClient<common::ClientEnd>,
-                hold: &mut common::ProbeHold,
-                input: (u8, u8, i8)| {
-        if live(cl) {
-            let mut cmds = hold.cmds(cl, input.0);
-            for c in &mut cmds {
-                c.wbuttons = input.1;
-                c.up = input.2;
-            }
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-    };
+    let mut l = common::Lobby::new(sv, now);
+    let target = l.add("axis", "kar98k_mp");
+    l.peers[target].hold = aim();
     let mut seen: Vec<(i32, bool)> = Vec::new();
     let mut last_time = 0;
-    for i in 0..1000i64 {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
+    let mut i = 0;
+    l.run_until_done(1000, |l| {
+        if l.peers.len() == 1 && i * common::FRAME_MS >= WATCHER_LATE_MS {
+            let watcher = l.add("allies", "springfield_mp");
+            l.peers[watcher].hold = aim();
         }
-        now += frame;
-        if ca.is_none() && i * common::FRAME_MS >= WATCHER_LATE_MS {
-            ca = Some(NetClient::start_with_qport(
-                common::ClientEnd(qa.clone()),
-                now,
-                0x2001,
-            ));
+        i += 1;
+        // The watcher's packet first.
+        let order: Vec<usize> = (0..l.peers.len()).rev().collect();
+        for &k in &order {
+            l.peers[k].send_probe();
         }
-        if let Some(ca) = ca.as_mut() {
-            send(ca, &mut ha, ia);
-        }
-        send(&mut cb, &mut hb, (0, 0, 0));
-        for (addr, q) in [(common::ADDR, &qa), (common::ADDR_B, &qb)] {
-            let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-            for p in pending {
-                sv.handle_packet(addr, &p, now);
+        l.step(Some(&order));
+        if let Some(s) = l.peers.get(1).and_then(|w| w.cl.snapshots().newest())
+            && s.server_time != Msec::from_raw(last_time)
+            && (FROM_MS..=TO_MS).contains(&s.server_time.raw())
+        {
+            last_time = s.server_time.raw();
+            let carried = s.entities.contains_key(&0);
+            if seen.last().is_none_or(|&(_, v)| v != carried) {
+                seen.push((s.server_time.raw(), carried));
             }
         }
-        sv.tick(now);
-        for (to, p) in sv.take_outgoing() {
-            let q = if to == common::ADDR { &qa } else { &qb };
-            q.borrow_mut().to_client.push_back(p);
-        }
-        if let Some(ca) = ca.as_mut() {
-            for e in ca.pump_at(now) {
-                if let NetEvent::ServerCommand(tokens) = e {
-                    if let Some(input) = direct_input(&tokens) {
-                        ia = input;
-                    }
-                    ja.on_server_command(&tokens, ca, now);
-                }
-            }
-            if let Some(s) = ca.snapshots().newest()
-                && s.server_time != Msec::from_raw(last_time)
-                && (FROM_MS..=TO_MS).contains(&s.server_time.raw())
-            {
-                last_time = s.server_time.raw();
-                let carried = s.entities.contains_key(&0);
-                if seen.last().is_none_or(|&(_, v)| v != carried) {
-                    seen.push((s.server_time.raw(), carried));
-                }
-            }
-        }
-        for e in cb.pump_at(now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                jb.on_server_command(&tokens, &mut cb, now);
-            }
-        }
-    }
+    });
     seen
 }
 
