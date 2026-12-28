@@ -1,0 +1,24 @@
+# One unit for all four games: what stands after the @ picks the game (cod1, uo,
+# cod2 or cod4), its config and its install. README.md beside this file has the steps.
+
+[Unit]
+Description=vcod server (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=vcod
+ExecStart=/opt/vcod/vcod-server --game %i --game-dir /opt/games/%i --config /etc/vcod/%i.cfg --home /var/lib/vcod/%i --no-console
+# The game log, the bans and the bots' navigation graphs.
+StateDirectory=vcod/%i
+Restart=on-failure
+# A stop while the first map still loads.
+SuccessExitStatus=130
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
