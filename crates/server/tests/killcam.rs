@@ -49,13 +49,12 @@ impl Rig {
         .start(fs);
         let qa = Rc::new(RefCell::new(Queues::default()));
         let qb = Rc::new(RefCell::new(Queues::default()));
-        let (ca, cb) = common::join_pair(
+        let (ca, cb, ..) = common::join_pair(
             &mut sv,
             &qa,
             &qb,
             &mut now,
-            ("allies", "m1carbine_mp"),
-            ("allies", "m1carbine_mp"),
+            common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
         );
         let num = |c: &NetClient<ClientEnd>| {
             c.snapshots().newest().unwrap().ps.field_i32(p, "clientNum") as usize

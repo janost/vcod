@@ -7,13 +7,10 @@
 
 use crate::common;
 
-use common::{Join, Queues, step};
-use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
-use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, UserCmd};
+use std::time::Duration;
+use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK};
 use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
-use vcod_common::net::{NetClient, NetEvent};
 
 /// The shooter's first rounds leave at the hip's spread, where ours' RNG sends
 /// one or two past the barrel: count from this far past the placement.
@@ -36,35 +33,30 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, map: &str, uo: bool, shooter: bool, ms: i64
         return sv.script_log().to_vec();
     }
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl = NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("allies", "thompson_mp");
+    let mut l = common::Lobby::new(sv, now);
+    l.add("allies", "thompson_mp");
+    l.peers[0].hold.aim = true;
     let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let mut hold = common::ProbeHold {
-        aim: true,
-        ..Default::default()
-    };
     let mut placed_at: Option<i64> = None;
     for i in 0..3000i64 {
-        now += frame;
+        l.now += frame;
         if placed_at.is_some_and(|at| (i - at) * common::FRAME_MS > ms) {
             break;
         }
-        if placed_at.is_some_and(|at| i > at) && cl.state() == vcod_common::net::NetState::Active {
-            cl.send_cmds(&hold.cmds(&cl, BUTTON_ATTACK | BUTTON_ADS));
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
+        let p = &mut l.peers[0];
+        if placed_at.is_some_and(|at| i > at) && p.cl.state() == vcod_common::net::NetState::Active
+        {
+            let cmds = p.hold.cmds(&p.cl, BUTTON_ATTACK | BUTTON_ADS);
+            p.cl.send_cmds(&cmds);
+        } else {
+            p.send_idle();
         }
-        for e in step(&mut sv, &q, &mut cl, now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-        if placed_at.is_none() && sv.script_log().iter().any(|l| l.contains("PROBE place")) {
+        l.step(None);
+        if placed_at.is_none() && l.sv.script_log().iter().any(|l| l.contains("PROBE place")) {
             placed_at = Some(i);
         }
     }
-    sv.script_log().to_vec()
+    l.sv.script_log().to_vec()
 }
 
 fn probe_lines(text: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -434,20 +426,23 @@ fn ours_pair_run(
     let mut missiles = Vec::new();
     let mut last_snap = None;
     let proto = vcod_server::server::install_protocol(&fs);
-    let bsp_path = fs.resolve_map(map).expect("map in the paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(common::cfg(map, "probe_scriptmodel"), now);
-    sv.set_protocol(proto);
-    sv.overlay_script("maps/mp/gametypes/probe_scriptmodel", SCRIPT);
     let mut words = part.split_whitespace();
-    sv.set_cvar("probe_part", words.next().unwrap_or(""));
+    let mut cvars = vec![("probe_part", words.next().unwrap_or(""))];
     while let (Some(k), Some(v)) = (words.next(), words.next()) {
-        sv.set_cvar(k, v);
+        cvars.push((k, v));
     }
-    let world = vcod_server::world::World::from_bsp(&bsp, Some(&*fs));
+    let (mut sv, mut now) = common::Boot {
+        proto: Some(proto),
+        cvars: &cvars,
+        script: Some(SCRIPT),
+        ..common::Boot::new(map, "probe_scriptmodel")
+    }
+    .start(fs.clone());
     let target_play = target_log.map(first_play);
     if let Some(at) = thrower_at {
+        let path = fs.resolve_map(map).expect("map in the paks");
+        let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
+        let world = vcod_server::world::World::from_bsp(&bsp, Some(&*fs));
         // The target joins first, slot 0; the thrower is slot 1.
         let spot = placed_spawn_under(&world, common::spawn_points(&fs, map), at);
         let target = target_play
@@ -461,23 +456,15 @@ fn ours_pair_run(
             .unwrap_or_default();
         sv.pin_spawns(vec![target, vec![Some(spot)]]);
     }
-    sv.load_world(world);
-    sv.load_scripts(fs).expect("load the scripts");
     // The script draws the target's gear and head off `holdrand` (map-cycle doc 4.8): a capture's
     // `PROBE body` picks the seed, 1 for the `load1` gear of the others (combat doc 12.4).
     sv.pin_script_rand(target_log.map_or(1, body_seed));
     let (join_ms, late_ms) = joins.map_or((TARGET_JOIN_MS, SHOOTER_LATE_MS), |(t, s)| (t, s - t));
     common::run_alone(&mut sv, &mut now, join_ms);
-    let (qa, qb) = (
-        Rc::new(RefCell::new(Queues::default())),
-        Rc::new(RefCell::new(Queues::default())),
-    );
-    let mut ca: Option<NetClient<common::ClientEnd>> = None;
-    let mut cb = NetClient::start_with_qport(common::ClientEnd(qb.clone()), now, 0x2002);
-    let (mut ja, mut jb) = (
-        Join::new("allies", "thompson_mp"),
-        Join::new("axis", "kar98k_mp"),
-    );
+    let mut l = common::Lobby::new(sv, now);
+    // The target; the thrower joins `late_ms` after it.
+    let cb = l.add("axis", "kar98k_mp");
+    let mut ca = None::<usize>;
     // How far he falls before the script's next `setOrigin` check decides whether it puts him back
     // (cod11-combat.md 2.1.1.1): the probe's cmds, three a frame. Older 1.1 captures log none.
     let framed = proto.transport.version != PROTOCOL_V1.transport.version || target_log.is_some();
@@ -497,50 +484,34 @@ fn ours_pair_run(
         };
     }
     if let Some(log) = target_log {
-        hb.times = common::cmds_times(log, "target");
-        hb.ran = common::cmds_ran(log, "target");
-        ha.times = common::cmds_times(log, "thrower");
-        ha.ran = common::cmds_ran(log, "thrower");
+        hb.times = common::Cmds::parse(log, "target").times();
+        hb.ran = common::Cmds::parse(log, "target").ran();
+        ha.times = common::Cmds::parse(log, "thrower").times();
+        ha.ran = common::Cmds::parse(log, "thrower").ran();
     }
-    let mut selected: Option<u8> = None;
+    l.peers[cb].hold = hb;
+    if prone {
+        l.peers[cb].input = common::DirectInput {
+            wbuttons: vcod_common::net::msg::WBUTTON_PRONE,
+            up: -127,
+            ..Default::default()
+        };
+    }
     let mut spawned: Option<i64> = None;
     let mut played: Option<i64> = None;
     let mut started: Option<i64> = None;
     let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let live = |cl: &NetClient<common::ClientEnd>| {
-        cl.snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(cl.protocol(), "pm_type") == 0)
-    };
-    // One cmd round for a probe: the hold once it plays, a bare frame
-    // before (the join's menus answer off it).
-    let send = |cl: &mut NetClient<common::ClientEnd>,
-                hold: &mut common::ProbeHold,
-                buttons: u8,
-                weapon: Option<u8>| {
-        if live(cl) {
-            let mut cmds = hold.cmds(cl, buttons);
-            if let Some(w) = weapon {
-                cmds.iter_mut().for_each(|c| c.weapon = w);
-            }
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-    };
     for i in 0..3000i64 {
         if started.is_some_and(|at| (i - at) * common::FRAME_MS > ms) {
             break;
         }
-        now += frame;
+        l.now += frame;
         if ca.is_none() && i * common::FRAME_MS >= late_ms {
-            ca = Some(NetClient::start_with_qport(
-                common::ClientEnd(qa.clone()),
-                now,
-                0x2001,
-            ));
+            let k = l.add("allies", "thompson_mp");
+            l.peers[k].hold = std::mem::take(&mut ha);
+            ca = Some(k);
         }
-        if spawned.is_none() && ca.as_ref().is_some_and(live) {
+        if spawned.is_none() && ca.is_some_and(|k| l.peers[k].live()) {
             spawned = Some(i);
         }
         let buttons = match (throw, spawned) {
@@ -557,53 +528,26 @@ fn ours_pair_run(
                 }
             }
         };
-        if let Some(ca) = ca.as_mut() {
-            send(ca, &mut ha, buttons, selected);
+        if let Some(k) = ca {
+            l.peers[k].input.buttons = buttons;
+            l.peers[k].send_probe();
         }
-        if live(&cb) {
-            played.get_or_insert(cb.snapshots().newest().unwrap().server_time.raw() as i64);
+        let target = &mut l.peers[cb];
+        if target.live() {
+            played.get_or_insert(target.cl.snapshots().newest().unwrap().server_time.raw() as i64);
         }
-        if prone && live(&cb) {
-            let mut cmds = hb.cmds(&cb, 0);
-            for c in &mut cmds {
-                c.wbuttons |= vcod_common::net::msg::WBUTTON_PRONE;
-                c.up = -127;
-            }
-            cb.send_cmds(&cmds);
-        } else {
-            send(&mut cb, &mut hb, 0, None);
-        }
-        for (addr, q) in [(common::ADDR, &qa), (common::ADDR_B, &qb)] {
-            let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-            for p in pending {
-                sv.handle_packet(addr, &p, now);
-            }
-        }
-        sv.tick(now);
-        for (to, p) in sv.take_outgoing() {
-            let q = if to == common::ADDR { &qa } else { &qb };
-            q.borrow_mut().to_client.push_back(p);
-        }
-        if let Some(ca) = ca.as_mut() {
-            for e in ca.pump_at(now) {
-                if let NetEvent::ServerCommand(tokens) = e {
-                    if tokens.first().map(String::as_str) == Some("a") {
-                        selected = tokens.get(1).and_then(|w| w.parse().ok());
-                    }
-                    ja.on_server_command(&tokens, ca, now);
-                }
-            }
-        }
-        for e in cb.pump_at(now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                jb.on_server_command(&tokens, &mut cb, now);
-            }
-        }
-        if let Some(snap) = ca.as_ref().and_then(|c| c.snapshots().newest())
+        target.send_probe();
+        // The thrower's packets are read first.
+        match ca {
+            Some(k) => l.step(Some(&[k, cb])),
+            None => l.step(None),
+        };
+        if let Some(thrower) = ca.map(|k| &l.peers[k].cl)
+            && let Some(snap) = thrower.snapshots().newest()
             && last_snap != Some(snap.message_num)
         {
             last_snap = Some(snap.message_num);
-            let p = ca.as_ref().unwrap().protocol();
+            let p = thrower.protocol();
             for (num, e) in &snap.entities {
                 let i = |n: &str| e.field_i32(p, n);
                 if i("eType") == 4 {
@@ -620,7 +564,7 @@ fn ours_pair_run(
             }
         }
         if started.is_none()
-            && sv
+            && l.sv
                 .script_log()
                 .iter()
                 .any(|l| l.contains("PROBE rphase") || l.contains("PROBE rest"))
@@ -628,7 +572,7 @@ fn ours_pair_run(
             started = Some(i);
         }
     }
-    let mut out = sv.script_log().to_vec();
+    let mut out = l.sv.script_log().to_vec();
     out.extend(missiles);
     (out, played)
 }

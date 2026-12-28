@@ -6,14 +6,11 @@
 
 use crate::common;
 
-use common::{ClientEnd, Join, Queues};
+use common::{ClientEnd, Lobby};
 use glam::Vec3;
-use std::cell::RefCell;
-use std::net::SocketAddr;
 use std::rc::Rc;
-use std::time::Duration;
+use vcod_common::net::NetClient;
 use vcod_common::net::msg::{BUTTON_ATTACK, NULL_USERCMD, UserCmd};
-use vcod_common::net::{NetClient, NetEvent, NetState};
 
 /// The gametype: dm with each damage callback logged on entry, before the
 /// gametype's own script can change anything.
@@ -49,48 +46,6 @@ const GROUP: [[f32; 3]; 4] = [
     [680.0, -1737.0, 0.125],
 ];
 const YAW: f32 = 90.0;
-
-struct Peer {
-    addr: SocketAddr,
-    q: Rc<RefCell<Queues>>,
-    cl: NetClient<ClientEnd>,
-    join: Join,
-}
-
-/// One server frame with every peer's cmd in and its snapshot out.
-fn step_all(
-    sv: &mut vcod_server::Server,
-    peers: &mut [Peer],
-    cmds: &[UserCmd],
-    now: std::time::Instant,
-) {
-    for (p, cmd) in peers.iter_mut().zip(cmds) {
-        if p.cl.state() == NetState::Active {
-            p.cl.send_frame(&common::echo_weapon(&p.cl, cmd));
-        } else {
-            p.cl.send_frame(&NULL_USERCMD);
-        }
-    }
-    for p in peers.iter() {
-        let pending: Vec<Vec<u8>> = p.q.borrow_mut().to_server.drain(..).collect();
-        for b in pending {
-            sv.handle_packet(p.addr, &b, now);
-        }
-    }
-    sv.tick(now);
-    for (to, b) in sv.take_outgoing() {
-        if let Some(p) = peers.iter().find(|p| p.addr == to) {
-            p.q.borrow_mut().to_client.push_back(b);
-        }
-    }
-    for p in peers.iter_mut() {
-        for e in p.cl.pump_at(now) {
-            if let NetEvent::ServerCommand(t) = e {
-                p.join.on_server_command(&t, &mut p.cl, now);
-            }
-        }
-    }
-}
 
 /// One logged damage callback.
 #[derive(Debug, PartialEq)]
@@ -136,46 +91,30 @@ fn fire_into_group(fs: Rc<vcod_common::pk3::Pk3Fs>, weapon: &str) -> Shot {
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, 1500);
-    let mut peers: Vec<Peer> = (0..5)
-        .map(|i| {
-            let q = Rc::new(RefCell::new(Queues::default()));
-            Peer {
-                addr: SocketAddr::new(std::net::Ipv4Addr::LOCALHOST.into(), 31337 + i),
-                cl: NetClient::start_with_qport(ClientEnd(q.clone()), now, 0x2001 + i),
-                q,
-                join: Join::new("allies", "m1carbine_mp"),
-            }
-        })
-        .collect();
-    let frame = Duration::from_millis(50);
+    let mut l = Lobby::new(sv, now);
+    for _ in 0..5 {
+        l.add("allies", "m1carbine_mp");
+    }
     let mut cmds = vec![NULL_USERCMD; 5];
     for _ in 0..600 {
-        now += frame;
-        for (c, p) in cmds.iter_mut().zip(&peers) {
+        for (c, p) in cmds.iter_mut().zip(&l.peers) {
             *c = common::holding(&p.cl);
         }
-        step_all(&mut sv, &mut peers, &cmds, now);
-        if peers.iter().all(|p| p.join.settled(now)) {
+        l.frame(&cmds);
+        if l.peers.iter().all(|p| p.settled(l.now)) {
             break;
         }
     }
-    assert!(peers.iter().all(|p| p.join.settled(now)), "all five joined");
-    let pr = peers[0].cl.protocol();
-    let slot = |p: &Peer| {
-        p.cl.snapshots()
-            .newest()
-            .unwrap()
-            .ps
-            .field_i32(pr, "clientNum") as usize
-    };
-    let me = slot(&peers[0]);
-    let group: Vec<usize> = peers[1..].iter().map(slot).collect();
-    sv.place_client(me, SHOOTER, YAW);
+    assert!(l.peers.iter().all(|p| p.settled(l.now)), "all five joined");
+    let pr = l.peers[0].cl.protocol();
+    let me = l.peers[0].num();
+    let group: Vec<usize> = l.peers[1..].iter().map(|p| p.num()).collect();
+    l.sv.place_client(me, SHOOTER, YAW);
     for (b, at) in group.iter().zip(&GROUP) {
-        sv.place_client(*b, *at, YAW + 180.0);
+        l.sv.place_client(*b, *at, YAW + 180.0);
     }
-    assert!(sv.test_give_weapon(me, weapon));
-    assert!(sv.test_give_max_ammo(me, weapon));
+    assert!(l.sv.test_give_weapon(me, weapon));
+    assert!(l.sv.test_give_max_ammo(me, weapon));
     let idx = vcod_server::defs::Defs::of(pr)
         .weapon_index(weapon)
         .unwrap() as u8;
@@ -194,13 +133,12 @@ fn fire_into_group(fs: Rc<vcod_common::pk3::Pk3Fs>, weapon: &str) -> Shot {
     };
     let mut ready = false;
     for _ in 0..60 {
-        now += frame;
-        cmds[0] = aim(&peers[0].cl);
+        cmds[0] = aim(&l.peers[0].cl);
         for i in 1..5 {
-            cmds[i] = common::holding(&peers[i].cl);
+            cmds[i] = common::holding(&l.peers[i].cl);
         }
-        step_all(&mut sv, &mut peers, &cmds, now);
-        let ps = &peers[0].cl.snapshots().newest().unwrap().ps;
+        l.frame(&cmds);
+        let ps = &l.peers[0].cl.snapshots().newest().unwrap().ps;
         if ps.field_i32(pr, "weapon") == idx as i32
             && ps.field_i32(pr, "weaponstate") == 0
             && (ps.viewangles(pr)[1] - YAW).rem_euclid(360.0) < 0.1
@@ -212,14 +150,13 @@ fn fire_into_group(fs: Rc<vcod_common::pk3::Pk3Fs>, weapon: &str) -> Shot {
     assert!(ready, "the {weapon} raised and aimed");
     let origins: Vec<(usize, Vec3)> = std::iter::once(me)
         .chain(group.iter().copied())
-        .map(|s| (s, Vec3::from(sv.bot_body(s).unwrap().origin)))
+        .map(|s| (s, Vec3::from(l.sv.bot_body(s).unwrap().origin)))
         .collect();
-    sv.pin_rocket_deltas(vec![[0.0, 2800.0, 0.0]]);
-    let log0 = sv.script_log().len();
-    let aimed = aim(&peers[0].cl);
+    l.sv.pin_rocket_deltas(vec![[0.0, 2800.0, 0.0]]);
+    let log0 = l.sv.script_log().len();
+    let aimed = aim(&l.peers[0].cl);
     let mut blew = None;
     for i in 0..20 {
-        now += frame;
         cmds[0] = if i == 0 {
             UserCmd {
                 buttons: BUTTON_ATTACK,
@@ -229,16 +166,16 @@ fn fire_into_group(fs: Rc<vcod_common::pk3::Pk3Fs>, weapon: &str) -> Shot {
             aimed
         };
         for i in 1..5 {
-            cmds[i] = common::holding(&peers[i].cl);
+            cmds[i] = common::holding(&l.peers[i].cl);
         }
-        step_all(&mut sv, &mut peers, &cmds, now);
-        if let Some(x) = sv.pending_explosions().first() {
+        l.frame(&cmds);
+        if let Some(x) = l.sv.pending_explosions().first() {
             blew.get_or_insert((x.struck, x.contact, x.at));
         }
     }
     let (struck, contact, blast) = blew.expect("the rocket went off");
     Shot {
-        hits: sv.script_log()[log0..]
+        hits: l.sv.script_log()[log0..]
             .iter()
             .filter_map(|l| parse_hit(l))
             .collect(),

@@ -28,13 +28,12 @@ fn an_out_of_view_teammate_is_packed_as_retail_packs_it() {
     };
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "mosin_nagant_mp"),
-        ("allies", "mosin_nagant_mp"),
+        common::PairJoin::new(("allies", "mosin_nagant_mp"), ("allies", "mosin_nagant_mp")),
     );
     let p = &PROTOCOL_V1;
     let na = ca
@@ -94,13 +93,12 @@ fn a_lower_slot_reads_a_higher_ones_end_frame_a_frame_late() {
         };
         let qa = Rc::new(RefCell::new(Queues::default()));
         let qb = Rc::new(RefCell::new(Queues::default()));
-        let (mut ca, mut cb) = common::join_pair(
+        let (mut ca, mut cb, ..) = common::join_pair(
             &mut sv,
             &qa,
             &qb,
             &mut now,
-            ("allies", "mosin_nagant_mp"),
-            ("allies", "mosin_nagant_mp"),
+            common::PairJoin::new(("allies", "mosin_nagant_mp"), ("allies", "mosin_nagant_mp")),
         );
         let p = &PROTOCOL_V1;
         let num = |c: &vcod_common::net::NetClient<common::ClientEnd>| {

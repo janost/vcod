@@ -127,11 +127,13 @@ fn ours() -> Seen {
                     aim: true,
                     framed: true,
                     last: last_sent,
-                    times: common::cmds_times(VICTIM_LOG, "")
+                    times: common::Cmds::parse(VICTIM_LOG, "")
+                        .times()
                         .into_iter()
                         .map(|t| t - shift)
                         .collect(),
-                    ran: common::cmds_ran(VICTIM_LOG, "")
+                    ran: common::Cmds::parse(VICTIM_LOG, "")
+                        .ran()
                         .into_iter()
                         .map(|(t, ct)| (t - shift, ct - shift))
                         .collect(),

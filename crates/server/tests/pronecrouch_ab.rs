@@ -7,15 +7,9 @@
 
 use crate::common;
 
-use common::{Join, Queues};
-use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
-use std::time::Duration;
 use vcod_common::net::event_ids;
-use vcod_common::net::msg::UserCmd;
 use vcod_common::net::protocol::PROTOCOL_V22;
-use vcod_common::net::{NetClient, NetEvent};
 
 const SCRIPT: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_pronecrouch.gsc");
@@ -160,10 +154,9 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, fixture: &str, lead: i32) -> (Vec<Snap>, Ve
     // Join so that our first phase starts on retail's frame: the cmds run
     // on retail's clock.
     common::run_alone(&mut sv, &mut now, i64::from(first_phase(fixture) - lead));
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl = NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("allies", "m1carbine_mp");
-    let mut hold = common::ProbeHold {
+    let mut lobby = common::Lobby::new(sv, now);
+    lobby.add("allies", "m1carbine_mp");
+    lobby.peers[0].hold = common::ProbeHold {
         aim: true,
         framed: true,
         times,
@@ -171,22 +164,13 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, fixture: &str, lead: i32) -> (Vec<Snap>, Ve
         ..Default::default()
     };
     let mut snaps: Vec<Snap> = Vec::new();
-    let mut spawned = false;
     let mut last_seq: Option<i32> = None;
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    for _ in 0..4000 {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-        now += frame;
+    lobby.run_until_done(4000, |l| {
+        let peer = &mut l.peers[0];
         // Once spawned the captured cmds go out dead or alive, as the net
         // probe's did.
-        spawned |= cl
-            .snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(p, "pm_type") == 0);
-        if spawned {
-            let mut cmds = hold.cmds(&cl, 0);
+        if peer.spawned() {
+            let mut cmds = peer.hold.cmds(&peer.cl, 0);
             for c in &mut cmds {
                 let input = match pressed.partition_point(|e| e.0 <= c.server_time) {
                     0 => (0, 0, 0),
@@ -194,25 +178,13 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, fixture: &str, lead: i32) -> (Vec<Snap>, Ve
                 };
                 (c.buttons, c.wbuttons, c.up) = input;
             }
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
+            peer.cl.send_cmds(&cmds);
+        } else {
+            peer.send_idle();
         }
-        let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-        for pk in pending {
-            sv.handle_packet(common::ADDR, &pk, now);
-        }
-        sv.tick(now);
-        for (_, pk) in sv.take_outgoing() {
-            q.borrow_mut().to_client.push_back(pk);
-        }
-        for e in cl.pump_at(now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                // The keys come off the capture's cmds, not `PROBE_IN`.
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-        if let Some(s) = cl.snapshots().newest()
+        // The keys come off the capture's cmds, not `PROBE_IN`.
+        l.step(None);
+        if let Some(s) = l.peers[0].cl.snapshots().newest()
             && snaps.last().is_none_or(|l| l.0 < s.server_time.raw())
         {
             let z = s.ps.origin(p)[2];
@@ -231,13 +203,8 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, fixture: &str, lead: i32) -> (Vec<Snap>, Ve
             last_seq = Some(seq);
             snaps.push((s.server_time.raw(), bits, z, events));
         }
-    }
-    let log = sv
-        .script_log()
-        .iter()
-        .filter_map(|l| l.find("PROBE ").map(|i| l[i..].trim_end().to_string()))
-        .collect();
-    (snaps, log)
+    });
+    (snaps, lobby.log())
 }
 
 /// `fs` mounts the install's paks, `None` where the case does not run.

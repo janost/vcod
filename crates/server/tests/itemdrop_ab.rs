@@ -13,7 +13,7 @@ use vcod_common::net::Msec;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use glam::Vec3;
 use vcod_common::net::flags::ET_ITEM;
@@ -574,23 +574,20 @@ fn run_ours_late(
     late_ms: i64,
 ) -> Result<Run, i64> {
     let probe = std::fs::read_to_string(recipe.src).expect("read the probe");
-    let world = world(fs, patch.proto);
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(common::cfg(MAP, recipe.gametype), now);
-    sv.set_protocol(patch.proto);
-    for (k, v) in recipe.cvars {
-        sv.set_cvar(k, v);
+    let (mut sv, mut now) = common::Boot {
+        proto: Some(patch.proto),
+        cvars: recipe.cvars,
+        script: Some(&probe),
+        ..common::Boot::new(MAP, recipe.gametype)
     }
-    sv.overlay_script(&format!("maps/mp/gametypes/{}", recipe.gametype), &probe);
-    sv.load_world(world);
-    sv.load_scripts(fs.clone()).expect("load the scripts");
+    .start(fs.clone());
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS + late_ms);
     let q = Rc::new(RefCell::new(common::Queues::default()));
     let mut hold = common::ProbeHold {
         framed: true,
         base: Some([0.0; 3]),
-        times: common::cmds_times(text, ""),
-        ran: common::cmds_ran(text, ""),
+        times: common::Cmds::parse(text, "").times(),
+        ran: common::Cmds::parse(text, "").ran(),
         ..Default::default()
     };
     let mut cl = common::connect(&mut sv, &q, &mut now);

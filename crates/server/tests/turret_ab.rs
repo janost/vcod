@@ -241,26 +241,27 @@ fn build_on(
     let qt = Rc::new(RefCell::new(Queues::default()));
     assert!(gunner_second || target_cmds.is_empty());
     let (gunner, target) = if gunner_second {
-        let (t, g, _, _) = common::join_pair_staggered(
+        let (t, g, _, _) = common::join_pair(
             &mut sv,
             &qt,
             &qg,
             &mut now,
-            ("axis", "kar98k_mp"),
-            ("allies", weapon),
-            target_cmds,
-            late.map_or(0, |l| l.after_ms),
+            common::PairJoin {
+                stamps_a: target_cmds,
+                b_after_ms: late.map_or(0, |l| l.after_ms),
+                ..common::PairJoin::new(("axis", "kar98k_mp"), ("allies", weapon))
+            },
         );
         (g, t)
     } else {
-        common::join_pair(
+        let (g, t, ..) = common::join_pair(
             &mut sv,
             &qg,
             &qt,
             &mut now,
-            ("allies", weapon),
-            ("axis", "kar98k_mp"),
-        )
+            common::PairJoin::new(("allies", weapon), ("axis", "kar98k_mp")),
+        );
+        (g, t)
     };
     let mut rig = Rig {
         sv,

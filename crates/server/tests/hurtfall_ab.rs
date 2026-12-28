@@ -63,8 +63,8 @@ fn run_once(
     let mut hold = common::ProbeHold {
         base: Some([0.0; 3]),
         framed: true,
-        times: common::cmds_times(text, ""),
-        ran: common::cmds_ran(text, ""),
+        times: common::Cmds::parse(text, "").times(),
+        ran: common::Cmds::parse(text, "").ran(),
         ..Default::default()
     };
     let first = hold.ran.first().expect("the capture's CMDS lines").0;

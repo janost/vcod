@@ -174,8 +174,8 @@ fn ours(c: &Case) -> Option<(Vec<String>, Explodes)> {
         aim: true,
         ..Default::default()
     };
-    hold.times = common::cmds_times(c.fixture, "");
-    hold.ran = common::cmds_ran(c.fixture, "");
+    hold.times = common::Cmds::parse(c.fixture, "").times();
+    hold.ran = common::Cmds::parse(c.fixture, "").ran();
     hold.framed = !hold.times.is_empty();
     let (mut buttons, mut selected) = (0u8, None::<u8>);
     let mut tracker = EventTracker::new();

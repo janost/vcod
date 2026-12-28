@@ -10,7 +10,7 @@ use common::{Join, Queues};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vcod_common::net::msg::UserCmd;
 use vcod_common::net::{NetClient, NetEvent};
 
@@ -55,34 +55,35 @@ fn spawn_at(fixture: &str, num: usize) -> Option<([f32; 3], [f32; 3])> {
 fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     let proto = vcod_server::server::install_protocol(&fs);
     let map = "mp_carentan";
-    let bsp_path = fs.resolve_map(map).expect("map in the paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(common::cfg(map, "probe_gunduel"), now);
-    sv.set_protocol(proto);
-    sv.overlay_script("maps/mp/gametypes/probe_gunduel", SCRIPT);
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
     // The bodies and gear retail's character scripts drew. 1.5's and UO's scripts attach
     // every one with ignoreCollision (`_utility_mp::attachFromArray`).
     let flagged =
         proto.transport.version != vcod_common::net::protocol::PROTOCOL_V1.transport.version;
-    for l in c
-        .fixture
-        .lines()
-        .filter_map(|l| l.strip_prefix("PROBE models "))
-    {
-        let mut t = l.split(' ');
-        let num = t.next().expect("an entity number");
-        let key = format!("probe_model_{num}");
-        sv.set_cvar(&key, t.next().expect("a body"));
-        if flagged {
-            sv.set_cvar(&format!("{key}_ic"), "1");
+    let models = |sv: &mut vcod_server::Server| {
+        for l in c
+            .fixture
+            .lines()
+            .filter_map(|l| l.strip_prefix("PROBE models "))
+        {
+            let mut t = l.split(' ');
+            let num = t.next().expect("an entity number");
+            let key = format!("probe_model_{num}");
+            sv.set_cvar(&key, t.next().expect("a body"));
+            if flagged {
+                sv.set_cvar(&format!("{key}_ic"), "1");
+            }
+            for (i, m) in t.enumerate() {
+                sv.set_cvar(&format!("{key}_{i}"), m);
+            }
         }
-        for (i, m) in t.enumerate() {
-            sv.set_cvar(&format!("{key}_{i}"), m);
-        }
+    };
+    let (mut sv, mut now) = common::Boot {
+        proto: Some(proto),
+        script: Some(SCRIPT),
+        prep: Some(&models),
+        ..common::Boot::new(map, "probe_gunduel")
     }
-    sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+    .start(fs);
     let pin = |num: usize| spawn_at(c.fixture, num).map(Some).into_iter().collect();
     sv.pin_spawns(vec![pin(0), pin(1)]);
     common::run_alone(&mut sv, &mut now, c.join_ms);
@@ -106,12 +107,12 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     let mut hold: [common::ProbeHold; 2] = std::array::from_fn(|k| common::ProbeHold {
         aim: true,
         framed: true,
-        times: common::cmds_times(c.fixture, WHO[k]),
-        ran: common::cmds_ran(c.fixture, WHO[k]),
+        times: common::Cmds::parse(c.fixture, WHO[k]).times(),
+        ran: common::Cmds::parse(c.fixture, WHO[k]).ran(),
         ..Default::default()
     });
     let pressed: [Vec<(i32, common::CmdInput)>; 2] =
-        std::array::from_fn(|k| common::cmds_inputs(c.fixture, WHO[k]));
+        std::array::from_fn(|k| common::Cmds::parse(c.fixture, WHO[k]).inputs());
     let mut input = [(0u8, 0u8, 0i8); 2];
     let mut selected: [Option<u8>; 2] = [None; 2];
     let frame = Duration::from_millis(common::FRAME_MS as u64);

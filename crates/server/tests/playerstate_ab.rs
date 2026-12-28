@@ -8,7 +8,6 @@ use crate::common;
 use common::{Queues, header_value};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
 use vcod_common::net::msg::PlayerState;
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1};
 
@@ -167,17 +166,8 @@ fn retail_weapon_list(map: &str) -> String {
 
 /// Our playerstate at the same moment retail's was read: entry, both menu
 /// answers, then `SPAWN_SETTLE` of simulated time.
-fn ours(
-    map: &str,
-    capture: &Capture,
-    fs: vcod_common::pk3::Pk3Fs,
-    bsp: &vcod_common::mapworld::MapWorld,
-) -> PlayerState {
-    let fs = std::rc::Rc::new(fs);
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(cfg(map), now);
-    sv.load_world(vcod_server::world::World::from_bsp(bsp, Some(&*fs)));
-    sv.load_scripts(fs).expect("load the scripts");
+fn ours(map: &str, capture: &Capture, fs: vcod_common::pk3::Pk3Fs) -> PlayerState {
+    let (mut sv, mut now) = common::Boot::on(cfg(map)).start(fs);
 
     let q = Rc::new(RefCell::new(Queues::default()));
     let (cl, _) = common::join(&mut sv, &q, &mut now, &capture.team, &capture.weapon);
@@ -288,7 +278,7 @@ fn check(map: &str) {
     let bsp = vcod_common::bsp::parse(&bsp_bytes).expect("parse the bsp");
 
     let capture = retail(map);
-    let ours = ours(map, &capture, fs, &bsp);
+    let ours = ours(map, &capture, fs);
 
     let p = &PROTOCOL_V1;
     let retail_ps = PlayerState {

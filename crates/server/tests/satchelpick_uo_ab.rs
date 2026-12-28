@@ -5,32 +5,10 @@
 //! in hand and a `drop`'s thrown start.
 
 use crate::common;
-use vcod_common::net::Msec;
-
-use common::{Join, Queues};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::msg::{self, UserCmd};
-use vcod_common::net::{NetClient, NetEvent};
 
 const SCRIPT: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_satchelpick.gsc");
 const RETAIL: &str = include_str!("fixtures/items/mp_carentan-dm-satchelpick-uo.txt");
-
-/// The buttons of a `f "PROBE_IN ..."` command.
-fn direct_buttons(tokens: &[String]) -> Option<u8> {
-    if tokens.first().map(String::as_str) != Some("f") {
-        return None;
-    }
-    tokens
-        .get(1)?
-        .strip_prefix("PROBE_IN ")?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()
-}
 
 /// A `PROBE` line with its time dropped, a `trigger` line's entity number
 /// and a `slots` line's weapon in hand; `None` for the lines the gate does
@@ -61,71 +39,13 @@ fn ours(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl = NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("allies", "m1carbine_mp");
-    let mut buttons = 0u8;
-    let mut spawned = false;
-    let mut last_cmd = i32::MIN;
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    for _ in 0..2000 {
-        if sv
-            .script_log()
-            .iter()
-            .any(|l| l.contains("PROBE done") || l.contains("PROBE unsupported"))
-        {
-            break;
-        }
-        now += frame;
-        let newest = cl
-            .snapshots()
-            .newest()
-            .map(|s| (s.server_time, s.ps.clone()));
-        spawned |= newest
-            .as_ref()
-            .is_some_and(|(_, ps)| ps.field_i32(p, "pm_type") == 0);
-        match newest {
-            Some((t, ps)) if spawned && t > Msec::from_raw(last_cmd) => {
-                let view = ps.viewangles(p);
-                let angles = std::array::from_fn(|i| {
-                    let da = ps.field_i32(p, &format!("delta_angles[{i}]"));
-                    ((view[i] * 65536.0 / 360.0).round() as i32 - da) & 0xffff
-                });
-                cl.send_cmds(&[UserCmd {
-                    server_time: t.raw(),
-                    angles,
-                    buttons,
-                    weapon: ps.field_i32(p, "weapon") as u8,
-                    ..msg::NULL_USERCMD
-                }]);
-                last_cmd = t.raw();
-            }
-            _ if !spawned => {
-                cl.send_frame(&UserCmd::default());
-            }
-            _ => {}
-        }
-        let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-        for pk in pending {
-            sv.handle_packet(common::ADDR, &pk, now);
-        }
-        sv.tick(now);
-        for (_, pk) in sv.take_outgoing() {
-            q.borrow_mut().to_client.push_back(pk);
-        }
-        for e in cl.pump_at(now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                if let Some(b) = direct_buttons(&tokens) {
-                    buttons = b;
-                }
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-    }
-    sv.script_log()
-        .iter()
-        .filter_map(|l| l.find("PROBE ").map(|i| l[i..].trim_end().to_string()))
-        .collect()
+    let mut lobby = common::Lobby::new(sv, now);
+    lobby.add("allies", "m1carbine_mp");
+    lobby.run_until_done(2000, |l| {
+        l.peers[0].send_snap();
+        l.step(None);
+    });
+    lobby.log()
 }
 
 #[test]

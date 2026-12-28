@@ -7,12 +7,7 @@
 
 use crate::common;
 
-use common::{Join, Queues};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
 use vcod_common::net::msg::UserCmd;
-use vcod_common::net::{NetClient, NetEvent};
 
 const SCRIPT: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_dmgmove.gsc");
@@ -27,23 +22,6 @@ fn join_lead_ms(fs: &vcod_common::pk3::Pk3Fs) -> i64 {
         6 => 1000,
         _ => 1150,
     }
-}
-
-/// `(buttons, wbuttons, up, forward, right)` of a `f "PROBE_IN ..."`
-/// command (`vehicle_probe::direct_input`).
-fn direct_input(tokens: &[String]) -> Option<[i32; 5]> {
-    if tokens.first().map(String::as_str) != Some("f") {
-        return None;
-    }
-    let t: Vec<i32> = tokens
-        .get(1)?
-        .strip_prefix("PROBE_IN ")?
-        .split_whitespace()
-        .map(|t| t.parse().ok())
-        .collect::<Option<_>>()?;
-    let mut d = [0; 5];
-    d[..t.len().min(5)].copy_from_slice(&t[..t.len().min(5)]);
-    Some(d)
 }
 
 /// A client's `SPAWNED` line: its first playing snapshot's time and origin.
@@ -90,80 +68,55 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, fixture: &str) -> Vec<String> {
     .start(fs);
     sv.pin_spawns(pins);
     common::run_alone(&mut sv, &mut now, host_t - lead);
-    let qs = [
-        Rc::new(RefCell::new(Queues::default())),
-        Rc::new(RefCell::new(Queues::default())),
-    ];
-    let addrs = [common::ADDR, common::ADDR_B];
-    let mut cls: [Option<NetClient<common::ClientEnd>>; 2] = [
-        Some(NetClient::start_with_qport(
-            common::ClientEnd(qs[0].clone()),
-            now,
-            0x2001,
-        )),
-        None,
-    ];
-    let mut joins = [
-        Join::new("allies", "m1carbine_mp"),
-        Join::new("allies", "m1carbine_mp"),
-    ];
+    let mut lobby = common::Lobby::new(sv, now);
+    lobby.add("allies", "m1carbine_mp");
     let who = ["host", "faller"];
     let mut holds = who.map(|w| common::ProbeHold {
         aim: true,
         framed: true,
-        times: common::cmds_times(fixture, w),
-        ran: common::cmds_ran(fixture, w),
+        times: common::Cmds::parse(fixture, w).times(),
+        ran: common::Cmds::parse(fixture, w).ran(),
         ..Default::default()
     });
-    let pressed = who.map(|w| common::cmds_inputs(fixture, w));
+    let pressed = who.map(|w| common::Cmds::parse(fixture, w).inputs());
     // Each cmd's place in retail's read order, keyed (slot, serverTime).
     let read: std::collections::HashMap<(usize, i32), usize> = common::cmds_read(fixture, &who)
         .into_iter()
         .enumerate()
         .map(|(i, k)| (k, i))
         .collect();
-    let mut inputs = [[0i32; 5]; 2];
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
     let mut live_at = [None; 2];
-    for i in 0..4000i64 {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
+    let mut frames = 0i64;
+    lobby.run_until_done(4000, |l| {
+        if l.peers.len() < 2 && frames * common::FRAME_MS >= faller_t - host_t {
+            l.add("allies", "m1carbine_mp");
         }
-        now += frame;
-        if cls[1].is_none() && i * common::FRAME_MS >= faller_t - host_t {
-            cls[1] = Some(NetClient::start_with_qport(
-                common::ClientEnd(qs[1].clone()),
-                now,
-                0x2002,
-            ));
-        }
+        frames += 1;
         let mut batch: Vec<(usize, UserCmd)> = Vec::new();
-        for (k, cl) in cls.iter_mut().enumerate() {
-            let Some(cl) = cl.as_mut() else { continue };
-            let newest = cl.snapshots().newest();
-            let live = newest.is_some_and(|s| s.ps.field_i32(cl.protocol(), "pm_type") == 0);
+        for (k, peer) in l.peers.iter_mut().enumerate() {
+            let live = peer.live();
             if live && live_at[k].is_none() {
-                live_at[k] = newest.map(|s| s.server_time);
+                live_at[k] = peer.cl.snapshots().newest().map(|s| s.server_time);
             }
             if live {
-                let d = inputs[k];
-                for mut c in holds[k].cmds(cl, d[0] as u8) {
+                let d = peer.input;
+                for mut c in holds[k].cmds(&peer.cl, d.buttons) {
                     // The captured buttons of the cmd; the keys are the
                     // script's `PROBE_IN`, which the capture does not log.
                     let p = &pressed[k];
                     let (b, wb, up) = match p.partition_point(|e| e.0 <= c.server_time) {
-                        0 if p.is_empty() => (d[0] as u8, d[1] as u8, d[2] as i8),
+                        0 if p.is_empty() => (d.buttons, d.wbuttons, d.up),
                         0 => (0, 0, 0),
                         i => p[i - 1].1,
                     };
                     c.buttons = b;
                     c.wbuttons = wb;
                     c.up = up;
-                    c.forward = d[3] as i8;
-                    c.right = d[4] as i8;
+                    c.forward = d.forward;
+                    c.right = d.right;
                     batch.push((k, c));
                 }
-            } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
+            } else if let Some(c) = peer.cl.send_frame(&UserCmd::default()) {
                 holds[k].last = c.server_time;
             }
         }
@@ -175,40 +128,9 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, fixture: &str) -> Vec<String> {
             // One cmd a packet, in the order retail read them.
             batch.sort_by_key(|(k, c)| read[&(*k, c.server_time)]);
         }
-        for (k, cmd) in batch {
-            cls[k].as_mut().unwrap().send_cmds(&[cmd]);
-            let pending: Vec<Vec<u8>> = qs[k].borrow_mut().to_server.drain(..).collect();
-            for p in pending {
-                sv.handle_packet(addrs[k], &p, now);
-            }
-        }
-        for (addr, q) in addrs.iter().zip(&qs) {
-            let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-            for p in pending {
-                sv.handle_packet(*addr, &p, now);
-            }
-        }
-        sv.tick(now);
-        for (to, p) in sv.take_outgoing() {
-            let k = usize::from(to != common::ADDR);
-            qs[k].borrow_mut().to_client.push_back(p);
-        }
-        for (k, cl) in cls.iter_mut().enumerate() {
-            let Some(cl) = cl.as_mut() else { continue };
-            for e in cl.pump_at(now) {
-                if let NetEvent::ServerCommand(tokens) = e {
-                    if let Some(d) = direct_input(&tokens) {
-                        inputs[k] = d;
-                    }
-                    joins[k].on_server_command(&tokens, cl, now);
-                }
-            }
-        }
-    }
-    sv.script_log()
-        .iter()
-        .filter_map(|l| l.find("PROBE ").map(|i| l[i..].trim_end().to_string()))
-        .collect()
+        l.step_read(&[], batch);
+    });
+    lobby.log()
 }
 
 /// Each trial's lines from its `drop` to the first frame after its `hurt`,

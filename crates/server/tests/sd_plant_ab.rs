@@ -8,18 +8,15 @@
 
 use crate::common;
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use common::{CMD_MS, ClientEnd, FRAME_MS, Queues, SdFixture, SdTrace, holding, step_pair};
-use vcod_common::net::NetClient;
+use common::{CMD_MS, FRAME_MS, Lobby, SdFixture, SdTrace, holding};
 use vcod_common::net::event_ids::{EV_OBITUARY, EV_PLAY_FX};
 use vcod_common::net::events::ET_EVENTS;
 use vcod_common::net::msg::{HudElem, PlayerState, UserCmd, hud_field as h};
 use vcod_common::net::protocol::PROTOCOL_V1;
-use vcod_server::Server;
 
 const MAP: &str = "mp_carentan";
 const PROBE_SRC: &str = "../gsc/tests/fixtures/semantics/client-probes/probe_lookat.gsc";
@@ -71,12 +68,7 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 struct Rig {
-    sv: Server,
-    qa: Rc<RefCell<Queues>>,
-    qb: Rc<RefCell<Queues>>,
-    ca: NetClient<ClientEnd>,
-    cb: NetClient<ClientEnd>,
-    now: Instant,
+    l: Lobby,
     /// How much of `sv.script_log()` the replay has already read.
     drained: usize,
 }
@@ -84,46 +76,27 @@ struct Rig {
 impl Rig {
     /// One frame with both clients holding their weapon and no input.
     fn idle(&mut self) {
-        self.now += Duration::from_millis(FRAME_MS as u64);
-        self.ca.send_frame(&holding(&self.ca));
-        self.cb.send_frame(&holding(&self.cb));
-        step_pair(
-            &mut self.sv,
-            (&self.qa, &mut self.ca),
-            (&self.qb, &mut self.cb),
-            self.now,
-        );
+        let cmds = [0, 1].map(|i| holding(&self.l.peers[i].cl));
+        self.l.frame(&cmds);
     }
 
     /// `place_client` plus the frames the client needs to see the placed
     /// spawn's `delta_angles`, sent the absolute view it is to hold.
     fn place(&mut self, slot: usize, origin: [f32; 3], view: [f32; 3]) {
-        self.sv.place_client(slot, origin, view[1]);
+        self.l.sv.place_client(slot, origin, view[1]);
         let angles = [short_of(view[0]), short_of(view[1]), 0];
         for _ in 0..6 {
-            self.now += Duration::from_millis(FRAME_MS as u64);
-            let (mut a, mut b) = (holding(&self.ca), holding(&self.cb));
-            if slot == 0 {
-                a.angles = angles;
-            } else {
-                b.angles = angles;
-            }
-            self.ca.send_frame(&a);
-            self.cb.send_frame(&b);
-            step_pair(
-                &mut self.sv,
-                (&self.qa, &mut self.ca),
-                (&self.qb, &mut self.cb),
-                self.now,
-            );
+            let mut cmds = [0, 1].map(|i| holding(&self.l.peers[i].cl));
+            cmds[slot].angles = angles;
+            self.l.frame(&cmds);
         }
-        self.drained = self.sv.script_log().len();
+        self.drained = self.l.sv.script_log().len();
     }
 
     /// The lookat's `PROBE fire` and `PROBE looking` lines logged since the
     /// last call.
     fn new_fires(&mut self) -> (usize, usize) {
-        let log = self.sv.script_log();
+        let log = self.l.sv.script_log();
         let new = &log[self.drained.min(log.len())..];
         let count = |p: &str| new.iter().filter(|l| l.starts_with(p)).count();
         let n = (count("PROBE fire "), count("PROBE looking "));
@@ -133,7 +106,7 @@ impl Rig {
 
     /// `None` for an index our table holds no shader at.
     fn shader_name(&self, index: i32) -> Option<&str> {
-        Some(self.sv.configstring(1500 + index as usize)).filter(|s| !s.is_empty())
+        Some(self.l.sv.configstring(1500 + index as usize)).filter(|s| !s.is_empty())
     }
 }
 
@@ -143,7 +116,7 @@ impl Rig {
 fn rig() -> Option<Rig> {
     let fs = vcod_common::testing::game_fs_11()?;
     let fs = Rc::new(fs);
-    let (mut sv, mut now) = common::Boot {
+    let (sv, now) = common::Boot {
         // After the plant the probe puts the planter on its spawn, off the
         // defender's sightline.
         cvars: &[("probe_teleport", "1")],
@@ -151,31 +124,17 @@ fn rig() -> Option<Rig> {
         ..common::Boot::new(MAP, "probe_lookat")
     }
     .start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (ca, cb) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        ("allies", "m1carbine_mp"),
-        ("axis", "kar98k_mp"),
-    );
-    let mut rig = Rig {
-        sv,
-        qa,
-        qb,
-        ca,
-        cb,
-        now,
-        drained: 0,
-    };
-    let id_before = rig.sv.server_id();
+    let mut l = Lobby::new(sv, now);
+    l.add("allies", "m1carbine_mp");
+    l.add("axis", "kar98k_mp");
+    l.join_all();
+    let mut rig = Rig { l, drained: 0 };
+    let id_before = rig.l.sv.server_id();
     for _ in 0..200 {
         rig.idle();
     }
-    assert_eq!(rig.sv.script_aborts(), Vec::<String>::new());
-    assert_ne!(rig.sv.server_id(), id_before, "the match never restarted");
+    assert_eq!(rig.l.sv.script_aborts(), Vec::<String>::new());
+    assert_ne!(rig.l.sv.server_id(), id_before, "the match never restarted");
     Some(rig)
 }
 
@@ -268,30 +227,29 @@ fn replay(
             if let Some(c) = by_slot.get(&t) {
                 current = *c;
             }
-            rig.now += Duration::from_millis(CMD_MS as u64);
-            rig.ca.pump_at(rig.now);
-            rig.cb.pump_at(rig.now);
+            rig.l.now += Duration::from_millis(CMD_MS as u64);
+            let now = rig.l.now;
+            for p in &mut rig.l.peers {
+                p.cl.pump_at(now);
+            }
             // The capture's weapon byte is retail's CS 7 index; ours is
             // whatever our table gave the same weapon.
-            let (mut a, mut b) = (holding(&rig.ca), holding(&rig.cb));
-            let mine = if slot == 0 { &mut a } else { &mut b };
+            let mut cmds = [0, 1].map(|i| holding(&rig.l.peers[i].cl));
+            let mine = &mut cmds[slot];
             mine.buttons = current.buttons;
             mine.wbuttons = current.wbuttons;
             mine.forward = current.forward;
             mine.right = current.right;
             mine.up = current.up;
             mine.angles = current.angles;
-            rig.ca.send_frame(&a);
-            rig.cb.send_frame(&b);
+            for (p, c) in rig.l.peers.iter_mut().zip(&cmds) {
+                p.cl.send_frame(c);
+            }
         }
-        step_pair(
-            &mut rig.sv,
-            (&rig.qa, &mut rig.ca),
-            (&rig.qb, &mut rig.cb),
-            rig.now,
-        );
+        rig.l.step(None);
+
         let (fires, looking) = rig.new_fires();
-        let cl = if slot == 0 { &rig.ca } else { &rig.cb };
+        let cl = &rig.l.peers[slot].cl;
         if let Some(s) = cl.snapshots().newest() {
             out.push(Ours {
                 ms: (i + 1) * FRAME_MS,
@@ -635,7 +593,7 @@ fn plant(rig: &mut Rig, attacker: &SdFixture, with_abort: bool) -> Diff {
     diff_phase(&mut diff, rig, attacker, "release", &ours, t0);
     diff_phase(&mut diff, rig, attacker, "hold2", &ours, t0);
     assert_eq!(
-        rig.sv.script_aborts(),
+        rig.l.sv.script_aborts(),
         Vec::<String>::new(),
         "script aborts during the plant"
     );
@@ -651,6 +609,7 @@ fn the_plant_matches_retail_on_mp_carentan() {
     let attacker = common::parse_sd_fixture(&read(ATTACKER));
     let diff = plant(&mut rig, &attacker, true);
     let planted = rig
+        .l
         .sv
         .script_log()
         .iter()
@@ -707,7 +666,8 @@ fn the_defuse_and_the_lookat_match_retail_on_mp_carentan() {
     let defender = common::parse_sd_fixture(&read(DEFENDER));
     plant(&mut rig, &attacker, false);
     assert!(
-        rig.sv
+        rig.l
+            .sv
             .script_log()
             .iter()
             .any(|l| l.starts_with("A;") && l.contains("bomb_plant")),
@@ -727,7 +687,7 @@ fn the_defuse_and_the_lookat_match_retail_on_mp_carentan() {
     let ours = replay(&mut rig, 1, &cmds, end, delta);
     let t0 = window_base(&cmds);
     assert_eq!(
-        rig.sv.script_aborts(),
+        rig.l.sv.script_aborts(),
         Vec::<String>::new(),
         "script aborts during the defuse"
     );
@@ -786,6 +746,7 @@ fn the_defuse_and_the_lookat_match_retail_on_mp_carentan() {
     );
 
     let defused = rig
+        .l
         .sv
         .script_log()
         .iter()
@@ -828,10 +789,10 @@ fn the_charge_blows_on_the_wire_and_its_flak_shields_the_blast() {
     rig.place(1, FLAK_STATION, [0.0; 3]);
     let p = &PROTOCOL_V1;
     let bomb_fx = (1..64)
-        .find(|i| rig.sv.configstring(780 + i) == "fx/explosions/mp_bomb.efx")
+        .find(|i| rig.l.sv.configstring(780 + i) == "fx/explosions/mp_bomb.efx")
         .expect("sd.gsc loads the bomb effect") as i32;
-    let charge = rig
-        .ca
+    let charge = rig.l.peers[0]
+        .cl
         .snapshots()
         .newest()
         .unwrap()
@@ -843,7 +804,7 @@ fn the_charge_blows_on_the_wire_and_its_flak_shields_the_blast() {
     let (mut fx_seen, mut obituaries, mut damage) = ([false; 2], 0, Vec::new());
     for _ in 0..1300 {
         rig.idle();
-        for (n, cl) in [&rig.ca, &rig.cb].into_iter().enumerate() {
+        for (n, cl) in rig.l.peers.iter().map(|p| &p.cl).enumerate() {
             for e in cl.snapshots().newest().unwrap().entities.values() {
                 let ev = e.field_i32(p, "eType") - ET_EVENTS;
                 if ev == EV_PLAY_FX && e.field_i32(p, "eventParm") == bomb_fx {
@@ -854,7 +815,7 @@ fn the_charge_blows_on_the_wire_and_its_flak_shields_the_blast() {
                 obituaries += usize::from(ev == EV_OBITUARY);
             }
         }
-        let log = rig.sv.script_log();
+        let log = rig.l.sv.script_log();
         damage.extend(
             log[rig.drained.min(log.len())..]
                 .iter()
