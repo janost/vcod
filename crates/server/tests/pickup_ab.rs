@@ -74,14 +74,6 @@ fn pairs(a: &[i16]) -> String {
     }
 }
 
-fn vec3(s: &str) -> [f32; 3] {
-    let mut out = [0.0; 3];
-    for (i, v) in s.split(',').take(3).enumerate() {
-        out[i] = v.parse().unwrap_or_else(|_| panic!("a vector, got {s:?}"));
-    }
-    out
-}
-
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
@@ -205,7 +197,7 @@ fn parse(text: &str) -> Capture {
             let m = kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             spawn_ct.insert(i("t"), i("ct"));
-            let o = vec3(m["origin"]);
+            let o = common::vec3(m["origin"]);
             if teleport.is_none()
                 && dist([o[0], o[1], 0.0], [FIRST_FG42[0], FIRST_FG42[1], 0.0]) < 1.0
             {
@@ -217,7 +209,7 @@ fn parse(text: &str) -> Capture {
         } else if let Some(rest) = line.strip_prefix("!cmd ") {
             let m = kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
-            let view = vec3(m["view"]);
+            let view = common::vec3(m["view"]);
             let mut pitch = (view[0] as i32) & 0xffff;
             if pitch > 32767 {
                 pitch -= 65536;
@@ -254,8 +246,8 @@ fn parse(text: &str) -> Capture {
                 weapon: i("weapon"),
                 hint: m["hint"].to_string(),
                 commands: std::mem::take(&mut pending),
-                origin: vec3(m["origin"]),
-                view: vec3(m["viewangles"]),
+                origin: common::vec3(m["origin"]),
+                view: common::vec3(m["viewangles"]),
                 weapons: m["weapons"].to_string(),
                 slots: m["slots"].to_string(),
                 clip: m["clip"].to_string(),

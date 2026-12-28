@@ -27,21 +27,6 @@ const TOL: f32 = 0.006;
 /// The `RIDE` line's three decimals.
 const WIRE_TOL: f32 = 0.0006;
 
-/// `(x, y, z)` as retail's `logPrint` renders a vector.
-fn vectors(line: &str) -> Vec<[f32; 3]> {
-    line.split('(')
-        .skip(1)
-        .filter_map(|s| {
-            let inner = s.split(')').next()?;
-            let v: Vec<f32> = inner
-                .split(',')
-                .filter_map(|t| t.trim().parse().ok())
-                .collect();
-            (v.len() == 3).then(|| [v[0], v[1], v[2]])
-        })
-        .collect()
-}
-
 /// One phase of the server half: its start, then per frame the player's
 /// origin, the mover's origin and its angles.
 #[derive(Default, Debug)]
@@ -59,7 +44,7 @@ fn phases<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<String, Phase> {
         let tokens: Vec<&str> = rest.split_whitespace().collect();
         match tokens.as_slice() {
             ["f", phase, t, ..] => {
-                let v = vectors(rest);
+                let v = common::vectors(rest);
                 let p = out.entry(phase.to_string()).or_default();
                 p.start.get_or_insert(t.parse().unwrap());
                 p.frames.push([v[0], v[1], v[2]]);
@@ -616,7 +601,7 @@ impl Crush {
                     starts.insert(phase.to_string(), t.parse().unwrap());
                 }
                 ["PROBE", "f", phase, t, ..] => {
-                    let v = vectors(l);
+                    let v = common::vectors(l);
                     frames.push((phase.to_string(), t.parse().unwrap(), v[0], v[1]));
                 }
                 _ => {}
@@ -874,7 +859,7 @@ impl CullLog {
                 }
                 ["PROBE", "f", phase, t, ..] => {
                     log.frames
-                        .push((phase.to_string(), t.parse().unwrap(), vectors(l)[0]));
+                        .push((phase.to_string(), t.parse().unwrap(), common::vectors(l)[0]));
                 }
                 ["PROBE", "done", t] => log.done = Some(t.parse().unwrap()),
                 _ => {}

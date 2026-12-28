@@ -79,15 +79,6 @@ fn retail_explodes() -> Explodes {
 /// attacker and inflictor.
 type Notify = (i32, String, [f32; 3], [f32; 3], i32, i32);
 
-fn vec3(s: &str) -> [f32; 3] {
-    let v: Vec<f32> = s
-        .trim_matches(|c| c == '(' || c == ')')
-        .split(',')
-        .map(|x| x.trim().parse().unwrap())
-        .collect();
-    [v[0], v[1], v[2]]
-}
-
 /// The `PROBE <tag>` lines, in log order.
 fn notifies(log: &[String], tag: &str) -> Vec<Notify> {
     let prefix = format!("PROBE {tag} ");
@@ -103,8 +94,8 @@ fn notifies(log: &[String], tag: &str) -> Vec<Notify> {
             (
                 h[1].parse().unwrap(),
                 h[2].to_string(),
-                vec3(point),
-                vec3(dir),
+                common::vec3(point),
+                common::vec3(dir),
                 t[0].parse().unwrap(),
                 t[1].parse().unwrap(),
             )

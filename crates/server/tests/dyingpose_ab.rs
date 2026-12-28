@@ -135,16 +135,6 @@ fn check_timers(ours: &[Timers], p: &Cod1Wire, tag: &str) {
     assert!(oe.iter().all(|&e| e == oe[0]), "ours: {ours:?}");
 }
 
-fn vec3(s: &str) -> [f32; 3] {
-    let v: Vec<f32> = s
-        .trim()
-        .trim_matches(|c| c == '(' || c == ')')
-        .split(", ")
-        .map(|x| x.parse().unwrap())
-        .collect();
-    [v[0], v[1], v[2]]
-}
-
 /// Each frame's session and bones as (tag, offset off the origin the frame
 /// before logged), in order: a link reads the body as the last frame left
 /// it, its origin included, which the death's relink moves.
@@ -157,15 +147,15 @@ fn pose(lines: &[String]) -> Vec<(String, Vec<(String, [f32; 3])>)> {
             // `<time> <client> <origin> <angles> <session>`
             let (_, v) = rest.split_once(" (").unwrap();
             let (o, rest) = v.split_once(") (").unwrap();
-            origin = last.unwrap_or(vec3(o));
-            last = Some(vec3(o));
+            origin = last.unwrap_or(common::vec3(o));
+            last = Some(common::vec3(o));
             let session = rest.rsplit(' ').next().unwrap().to_string();
             frames.push((session, Vec::new()));
         } else if let Some(rest) = l.strip_prefix("PROBE bone ") {
             // `<time> <client> <tag with spaces> <origin>`
             let (head, v) = rest.split_once(" (").unwrap();
             let tag = head.splitn(3, ' ').nth(2).unwrap().to_string();
-            let b = vec3(v);
+            let b = common::vec3(v);
             frames
                 .last_mut()
                 .unwrap()

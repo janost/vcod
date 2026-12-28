@@ -43,15 +43,6 @@ fn ours(extra: &[(&str, &str)]) -> Option<Vec<String>> {
     Some(common::ride(sv, now, &ride, 3000, |_| ()))
 }
 
-fn vec3(s: &str) -> [f32; 3] {
-    let v: Vec<f32> = s
-        .trim_matches(|c| c == '(' || c == ')')
-        .split(',')
-        .map(|x| x.trim().parse().unwrap())
-        .collect();
-    [v[0], v[1], v[2]]
-}
-
 /// One vehicle's `(time past the placement, origin, angles)` lines.
 fn poses(log: &[String], which: &str) -> Vec<(i32, [f32; 3], [f32; 3])> {
     let placed: i32 = log
@@ -69,7 +60,11 @@ fn poses(log: &[String], which: &str) -> Vec<(i32, [f32; 3], [f32; 3])> {
             let (t, rest) = l.split_once(" (").unwrap();
             let (o, rest) = rest.split_once(") (").unwrap();
             let a = rest.split(')').next().unwrap();
-            (t.parse::<i32>().unwrap() - placed, vec3(o), vec3(a))
+            (
+                t.parse::<i32>().unwrap() - placed,
+                common::vec3(o),
+                common::vec3(a),
+            )
         })
         .collect()
 }

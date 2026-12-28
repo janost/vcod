@@ -56,15 +56,10 @@ fn kv(rest: &str) -> BTreeMap<&str, &str> {
         .collect()
 }
 
-fn vec3(s: &str) -> Vec3 {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().unwrap()).collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
 fn seen(kv: &BTreeMap<&str, &str>) -> Seen {
-    let vel = vec3(kv["vel"]);
+    let vel = Vec3::from(common::vec3(kv["vel"]));
     Seen {
-        origin: vec3(kv["origin"]),
+        origin: Vec3::from(common::vec3(kv["origin"])),
         vel: vel.truncate(),
         pm_flags: kv["pm_flags"].parse().unwrap(),
         pm_time: kv["pm_time"].parse().unwrap(),
@@ -300,7 +295,7 @@ fn our_stuck_test_fires_where_retail_pushed_in_the_bump_capture() {
     let spot = text
         .lines()
         .find_map(|l| l.strip_prefix("# bump "))
-        .map(|h| vec3(kv(h)["spot"]))
+        .map(|h| Vec3::from(common::vec3(kv(h)["spot"])))
         .unwrap();
     let snaps: Vec<_> = text
         .lines()
@@ -653,8 +648,8 @@ fn wall_capture() -> (Vec<UserCmd>, Vec<WallSnap>) {
             let kv = kv(rest);
             snaps.push(WallSnap {
                 ct: kv["ct"].parse().unwrap(),
-                origin: vec3(kv["origin"]),
-                vel: vec3(kv["vel"]),
+                origin: Vec3::from(common::vec3(kv["origin"])),
+                vel: Vec3::from(common::vec3(kv["vel"])),
                 on_ground: kv["ground"] != "1023",
                 pm_flags: kv["pm_flags"].parse().unwrap(),
                 pm_time: kv["pm_time"].parse().unwrap(),

@@ -36,11 +36,6 @@ fn kv(line: &str) -> BTreeMap<&str, &str> {
         .collect()
 }
 
-fn v3(s: &str) -> [f32; 3] {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().unwrap()).collect();
-    [v[0], v[1], v[2]]
-}
-
 /// The client half: every cmd, and each snapshot's `(serverTime,
 /// commandTime, Snap)`.
 fn client() -> (Vec<UserCmd>, Vec<(i32, i32, Snap)>) {
@@ -67,8 +62,8 @@ fn client() -> (Vec<UserCmd>, Vec<(i32, i32, Snap)>) {
                 n("ct"),
                 Snap {
                     shock: [n("index"), n("time"), n("duration")],
-                    origin: v3(kv["origin"]),
-                    vel: v3(kv["vel"]),
+                    origin: common::vec3(kv["origin"]),
+                    vel: common::vec3(kv["vel"]),
                 },
             ));
         }

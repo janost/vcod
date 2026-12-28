@@ -246,15 +246,6 @@ fn retail_explodes(tag: &str) -> Explodes {
     out
 }
 
-fn vec3(s: &str) -> [f32; 3] {
-    let v: Vec<f32> = s
-        .trim_matches(|c| c == '(' || c == ')')
-        .split(',')
-        .map(|x| x.trim().parse().unwrap())
-        .collect();
-    [v[0], v[1], v[2]]
-}
-
 /// The `PROBE fire` times, by shot.
 fn fires(log: &[String]) -> Vec<i32> {
     log.iter()
@@ -289,8 +280,8 @@ fn notifies(log: &[String]) -> Vec<Notify> {
                 since_fire(&fires, h[0].parse().unwrap()),
                 h[1].parse().unwrap(),
                 h[2].to_string(),
-                vec3(point),
-                vec3(dir),
+                common::vec3(point),
+                common::vec3(dir),
                 t[0].parse().unwrap(),
                 t[2].parse().unwrap(),
             )
