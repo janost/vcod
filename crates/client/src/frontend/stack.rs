@@ -133,6 +133,12 @@ impl Ui {
         self.open_menu(ERROR_POPUP, shell, out);
     }
 
+    /// Asks over the main menu whether to start United Offensive on `server`.
+    pub fn offer_uo(&mut self, server: String, shell: &Shell, out: &mut Vec<UiEffect>) {
+        self.uo_server = Some(server);
+        self.open_menu("start_uo_popmenu", shell, out);
+    }
+
     /// `message` in `error_popmenu` over the menu that is up, else over the
     /// main menu. False with no such menu loaded, or while it shows another
     /// message.

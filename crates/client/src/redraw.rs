@@ -168,7 +168,7 @@ impl App {
             return;
         }
         if let Some(err) = fatal {
-            self.disconnect(Some(format!("{err:#}")));
+            self.game_failed(err);
             return;
         }
         self.frame_ui(&tick, hud_quads);

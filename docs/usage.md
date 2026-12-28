@@ -24,8 +24,8 @@ Both binaries share these flags.
 |---|---|
 | `--game-dir <dir>` | The install. Default: `$COD_DIR`, else the executable's directory. |
 | `--home <dir>` | Write here instead of into the install, and read here first. Default: the install, or a folder of your own when it takes no file (below). |
-| `--game cod1\|cod2\|cod4` | The install's game. Default: detected. `zone/` or `iw3mp.exe` is CoD4, `main/iw_*.iwd` or `CoD2MP_s.exe` CoD2, anything else CoD1. |
-| `--mod-dir uo` | United Offensive: `uo/` searched over the `main/` beside it, as UO does. Default `main`. |
+| `--game cod1\|uo\|cod2\|cod4` | The game to run. Default: detected. `zone/` or `iw3mp.exe` is CoD4, `main/iw_*.iwd` or `CoD2MP_s.exe` CoD2, anything else CoD1. `uo` is United Offensive: `uo/` searched over the `main/` beside it, as UO does. A program whose file name contains `uo` (`vcoduo`) starts it without the flag; `--game` and `--mod-dir` win over the name. |
+| `--mod-dir <dir>` | CoD1 and CoD2: the install's folder to read, `main` by default. `--mod-dir uo` starts United Offensive as `--game uo` does. |
 | `--vanilla` | CoD1 and UO: only the patch's stock paks (`pak0`..`pak8` on 1.1, `pak0`..`pakf` on 1.5, UO's `pakuo*` and `uomappack00`, and their `localized_*` paks). Every other pk3 in `main/` and `uo/` is ignored, and so is every loose file. |
 
 `COD_DIR` is the only install variable the binaries read, for every game.
@@ -636,13 +636,17 @@ The same goes for a file marked read-only.
 
 ### United Offensive
 
-- Add `--mod-dir uo` to every command, with `--game-dir` (or `COD_DIR`)
-  at the install that holds 1.5's `main/` and UO's `uo/`.
-- `vcod --mod-dir uo` opens UO's menu; `vcod mp_cassino --mod-dir uo`
+- Add `--game uo` to every command, with `--game-dir` (or `COD_DIR`)
+  at the install that holds 1.5's `main/` and UO's `uo/`. A copy or link
+  of the program named `vcoduo` needs no flag.
+- `vcod --game uo` opens UO's menu; `vcod mp_cassino --game uo`
   flies a UO map; `--connect` plays a UO server, vehicles included.
-- A UO client refuses 1.1 and 1.5 servers, and a 1.1 or 1.5 client a UO
-  one, each naming the flag to use.
-- `vcod-server <map> --mod-dir uo` speaks UO (protocol 22) and runs UO's
+- A 1.1 or 1.5 client starts again as UO from the United Offensive row of
+  its Mods menu, and from the question it asks when a UO server refuses it,
+  which joins that server. The restart keeps the command line's flags but
+  for `--game`, `--mod-dir`, `--connect`, `--pos` and the map.
+- A UO client refuses 1.1 and 1.5 servers.
+- `vcod-server <map> --game uo` speaks UO (protocol 22) and runs UO's
   gametypes (`ctf`, `dom`, `hq`, `bas` beside the 1.5 ones) and vehicles.
   `vc_bot_vehicles 0` keeps bots out of vehicles.
 

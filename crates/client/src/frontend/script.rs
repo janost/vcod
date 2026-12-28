@@ -11,6 +11,7 @@ use vcod_common::net::master::is_host_name;
 use vcod_common::ui_menu::{self, FEEDER_MODS, FEEDER_SERVERS, FEEDER_SERVERSTATUS};
 
 use super::browser::{AddFavorite, Source};
+use super::lists::{ModRow, mods_beside};
 use super::paint::fill;
 use super::scan::Lookup;
 use super::status::StatusQuery;
@@ -66,6 +67,7 @@ const PLAYER_SCRIPTS: &[&str] = &[
     "loadPlayerProfile",
     "startServer",
     "runMod",
+    "startUo",
     "quake3",
     "joinServer",
     "addFavorite",
@@ -378,20 +380,20 @@ impl Ui {
             "quit" => out.push(UiEffect::Command("quit".into())),
             // `UI_LoadMods` (ui_mp_x86.dll 0x40009e10), at most 64.
             "loadmods" => {
-                self.mods = self
-                    .mod_root
-                    .as_ref()
-                    .map(|(home, base)| vcod_common::pk3::mod_list(home, base))
-                    .unwrap_or_default();
-                self.mods.truncate(64);
+                self.mods = self.mod_root.as_ref().map_or(Vec::new(), mods_beside);
                 self.mod_selected = None;
                 self.tops[FEEDER_MODS] = 0;
             }
             "runmod" => {
-                if let Some(m) = self.mod_selected.and_then(|i| self.mods.get(i)) {
-                    out.push(UiEffect::RunMod(Some(m.dir.clone())));
+                if let Some(row) = self.mod_selected.and_then(|i| self.mods.get(i)) {
+                    out.push(match row {
+                        ModRow::Mod(m) => UiEffect::RunMod(Some(m.dir.clone())),
+                        ModRow::Uo => UiEffect::StartUo(None),
+                    });
                 }
             }
+            // vcod's own popup.
+            "startuo" => out.push(UiEffect::StartUo(self.uo_server.take())),
             // The base game again; no stock menu calls it.
             "quake3" => out.push(UiEffect::RunMod(None)),
             "clearerror" => self.error.clear(),

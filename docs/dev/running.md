@@ -17,8 +17,9 @@ debug overlays and env vars. The player-facing flags are in
   install. `--home <dir>` gives a run a home folder on a writable install.
 - `--vanilla` keeps only the install patch's stock paks on the search path
   (`pk3::is_vanilla_pak`, `Pk3Fs::vanilla`).
-- `--game cod1|cod2|cod4` overrides `game::Game::detect` (AGENTS.md's game
-  table lists the markers it looks for).
+- `--game cod1|uo|cod2|cod4` overrides `game::Game::detect` (AGENTS.md's game
+  table lists the markers it looks for). `game::pick` turns `uo`, or a program
+  name that contains it, into CoD1 with `--mod-dir uo`.
 - A CoD1 install's version is its `Cod1Wire` (`is_uo`, `is_v1`). `pak1-4` are
   identical between 1.1 and 1.5 and `pak0` is not (its checksum differs), so
   a 1.5 install works as the asset source but not on a pure 1.1 server. The

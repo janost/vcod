@@ -149,6 +149,8 @@ pub enum UiEffect {
     /// `RunMod`'s `fs_game` and `vid_restart`: switch to this mod
     /// directory, or back to the base game with `None` (`Quake3`).
     RunMod(Option<String>),
+    /// Start vcod again as United Offensive, on this server when there is one.
+    StartUo(Option<String>),
     /// `StartServer`: launch a server and join it.
     StartServer(create::StartServer),
     /// CoD2's `uiScript mutePlayer`: flip the client's mute
@@ -271,9 +273,11 @@ pub struct Ui {
     /// beside; `None` lists nothing.
     mod_root: Option<(Home, String)>,
     /// `LoadMods`' list and the selected row.
-    mods: Vec<vcod_common::pk3::ModEntry>,
+    mods: Vec<lists::ModRow>,
     mod_selected: Option<usize>,
     last_mod_click: Option<(Instant, usize)>,
+    /// The server [`Ui::offer_uo`] asked about.
+    uo_server: Option<String>,
     /// The `.arena` maps on the search path.
     arenas: Vec<create::Arena>,
     /// The selected row of `FEEDER_ALLMAPS`.
