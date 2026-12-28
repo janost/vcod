@@ -573,6 +573,14 @@ with it up, at `CG_FadeColor` of the board's last release over 100 ms,
 which is past for a held board, so a held board hides it. VERIFIED. vcod
 places the newest baseline at (6, 352) of the 640 x 480 grid.
 
+The server's texts: `CG_ServerCommand` (0x1e2ea4) sends `e` and `f` to the
+game window and `c` and `g` to the bold one, each through
+`CG_TranslateHudElemMessage`. VERIFIED (decompile). The bold window
+(`CG_DrawBoldGameMessages`, 0x1cfe56, `Con_DrawBoldMessages`, 0x15dc7a) is
+drawn at (0, -60) off the centre with a line of 16 (12 plus mode 3's 4), font
+4, each line centred, hidden with the game window by a held board. VERIFIED
+(the instructions). vcod: `Window` of `Kind::Bold`.
+
 The kill line (`CL_DeathMessagePrint`, 0x16058c). VERIFIED.
 
 - The attacker's name and a space in his colour, the icon, a space and the

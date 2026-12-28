@@ -41,6 +41,8 @@ const EF_VOTED: u32 = 0x10_0000;
 /// `CG_Draw2D` hands `Con_DrawNotify` x 6 and the `Compass` menu's y (-140 from the bottom) plus 12
 /// (cod2-hud.md 14).
 const GAME_MESSAGES: (f32, f32) = (6.0, 480.0 - 128.0);
+/// `Con_DrawBoldMessages(0, -60)` off the centre: the newest line's baseline on y 180.
+const BOLD_MESSAGES: (f32, f32) = (320.0, 184.0);
 
 /// A command's keys as its `[{command}]` prints them.
 type KeyText<'a> = dyn Fn(&str) -> String + 'a;
@@ -159,6 +161,8 @@ pub struct Cod2Hud {
     /// The kill lines (`CL_DeathMessagePrint`) and the obituary's centre
     /// print.
     pub kills: Window,
+    /// The bold game messages (`CG_DrawBoldGameMessages`, Mac 0x1cfe56).
+    pub bold: Window,
     /// Sound alias subtitles (`CL_SubtitlePrint`, cod2-sound.md 7.11).
     pub subtitles: Window,
     pub center: CenterPrint,
@@ -252,6 +256,9 @@ impl Default for Cod2Hud {
         kills.origin = Some(GAME_MESSAGES);
         // Message window lines: style 3, unsnapped (0x406836 in 0x4066b0).
         kills.style = MESSAGE_STYLE;
+        let mut bold = Window::new(Kind::Bold);
+        bold.origin = Some(BOLD_MESSAGES);
+        bold.style = MESSAGE_STYLE;
         let mut subtitles = Window::new(Kind::Subtitle);
         subtitles.style = MESSAGE_STYLE;
         let mut center = CenterPrint::default();
@@ -272,6 +279,7 @@ impl Default for Cod2Hud {
             chat: Chat::default(),
             chat_field: None,
             kills,
+            bold,
             subtitles,
             center,
             vote,
@@ -715,6 +723,7 @@ impl Cod2Hud {
         let board = self.scoreboard.build(&view, fonts, &v, &mut out);
         self.center.build(fonts, now, &v, &mut out);
         if !board {
+            self.bold.build(fonts, now, &v, &mut out);
             self.kills.build(fonts, now, &v.left(), &mut out);
             // `cg + 0x2cd14`, the killcam, is `ps.deltaTime` set
             // (`CG_SetNextSnap`, Mac 0x1dee08).

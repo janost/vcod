@@ -126,7 +126,8 @@ rects placed by their screen alignment
   and the prone-blocked line.
 - Compass with north (sprung as it turns), teammates (a talking one
   flashing), objectives and fire pings, an MG42 gunner's included.
-- The player's keys in every text that names a command.
+- The server's game messages in their two windows, bold ones over the
+  crosshair, and the player's keys in every text that names a command.
 - Use and pickup hints, fading as retail's. The cursor hint names the
   item, gun or use trigger in front, from retail's one use list
   ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 5.4).
