@@ -76,7 +76,7 @@ fn hostile_files_never_panic_hang_or_fill_memory() {
                     .to_vec(),
                 |b| {
                     let t = text(b);
-                    props::static_model_error(&t, true);
+                    props::static_model_error(&t, crate::game::Game::Cod1, true);
                     bsp::find_spawn(&t);
                     props::placements(&t).len() + bsp::coronas(&t).len() == 2
                 },

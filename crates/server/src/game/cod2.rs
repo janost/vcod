@@ -548,7 +548,13 @@ impl Cod2Level {
             let file = vcod_cod2::map::MapFile::find(&**fs, map)?;
             drop(p);
             let _p = crate::tick_profile::phase("load/world and clip");
-            file.load()
+            let loaded = file.load()?;
+            // `CM_LoadMap`'s pass drops the load (0x80584f0, xmodel-v14-format.md 5.3.2.3).
+            let game = vcod_common::game::Game::Cod2;
+            match vcod_common::props::static_model_error(&loaded.world.entities, game, false) {
+                Some(e) => Err(anyhow::Error::msg(e)),
+                None => Ok(loaded),
+            }
         })?;
         let parts = PartsSource::Fresh {
             map: map.to_string(),
