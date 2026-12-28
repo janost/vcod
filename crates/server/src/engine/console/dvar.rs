@@ -11,7 +11,7 @@ use crate::engine::console::ConsoleGame;
 use crate::rcon::Redirect;
 
 /// `COM_DefaultExtension(name, ".cfg")`.
-pub(crate) fn default_cfg(name: &str) -> String {
+pub fn default_cfg(name: &str) -> String {
     match std::path::Path::new(name).extension() {
         None => format!("{name}.cfg"),
         Some(_) => name.to_string(),

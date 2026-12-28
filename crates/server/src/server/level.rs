@@ -187,11 +187,17 @@ impl Server {
     /// client is let in. On an error `core.configstrings` is as it was: the
     /// table is cloned in, not moved.
     pub fn load_scripts(&mut self, fs: Rc<vcod_common::pk3::Pk3Fs>) -> anyhow::Result<()> {
-        // The first map comes through `SV_Map_f` too, so UO execs its config.
+        // The first map comes through `SV_Map_f` too, so UO execs its config,
+        // and the words of the rotation it came from.
         self.game.fs = Some(fs.clone());
         let map = self.game.cfg.map.clone();
         let out = &mut Redirect::log();
-        self.exec_map_cfg(&map, out);
+        let mut uo = self.game.rotation.uo.iter();
+        let noautoexec = uo.any(|w| matches!(w, crate::engine::rotation::UoWord::Exec(_)));
+        self.run_uo_rotation_words(out);
+        if !noautoexec {
+            self.exec_map_cfg(&map, out);
+        }
         self.change_max_clients();
         self.load_scripts_with(fs, None, Default::default(), false, out)?;
         // Configstring 0 from the cvar table the scripts now own, as the
@@ -951,7 +957,7 @@ mod tests {
         }
         assert_eq!(
             sv.idle_set("g_pasword").as_deref(),
-            Some("--set g_pasword: no cvar of that name is known (did you mean g_password?)")
+            Some("set g_pasword: no cvar of that name is known (did you mean g_password?)")
         );
         assert_eq!(
             sv.script_cvar("scr_allow_vote").as_deref(),
