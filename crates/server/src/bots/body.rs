@@ -37,9 +37,6 @@ pub(crate) struct BodyRules {
     pub bits: Buttons,
     /// A move key goes out as its sign times 127.
     pub whole_keys: bool,
-    /// The climb is asked for only while the bot walks its path
-    /// ([`super::Bot::walks_path`]).
-    pub mantle_walks: bool,
     /// A body on the ground is given the climb of an edge it has climbed
     /// already.
     pub mantle_again: bool,
@@ -182,12 +179,14 @@ impl BotCmd {
     }
 
     /// The jump key on a mantle edge, only once pmove offers the climb
-    /// (`hint`): a jump short of it loses the hint. A body carried over the
-    /// wall is offered the climb back: in the air `climbed` ends it.
+    /// (`hint`): a jump short of it loses the hint. Only while the bot
+    /// `walks` its path: a fight's back key takes it off the ledge
+    /// backwards. A body carried over the wall is offered the climb back:
+    /// in the air `climbed` ends it.
     pub fn mantle(&mut self, hint: bool, walks: bool, climbed: bool, on_ground: bool) {
         let r = self.rules;
         let again = !climbed || r.mantle_again && on_ground;
-        self.set(r.bits.jump, hint && again && (walks || !r.mantle_walks));
+        self.set(r.bits.jump, hint && again && walks);
     }
 
     /// A forced crouch over the brain's stance.
@@ -335,8 +334,7 @@ mod tests {
             assert!(!jumps(true, true, true, false), "{game}: over the wall");
             let again = jumps(true, true, true, true);
             assert_eq!(again, rules.mantle_again, "{game}: back on the ground");
-            let fights = jumps(true, false, false, true);
-            assert_eq!(fights, !rules.mantle_walks, "{game}: a fight's keys");
+            assert!(!jumps(true, false, false, true), "{game}: a fight's keys");
         }
     }
 
