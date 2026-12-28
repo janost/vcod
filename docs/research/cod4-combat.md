@@ -2680,6 +2680,16 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
   with an empty list). Else it hands out `level.num_entities` and counts
   it up, `G_Error` at 1022. VERIFIED. That is CoD2's rule
   (cod2-protocol.md 15.1).
+- `G_CallSpawn`'s loop (0x80c8580) gives every block of the map's entity
+  string the next number in lump order, whether its spawn function keeps
+  the entity or frees it, but for two: a classname that starts `dyn_`
+  (0x80c85f3), and one whose spawn function is `G_FreeEntity` itself, tested
+  ahead of `G_Spawn` (0x80c88fe), which is `script_struct` alone in the table
+  at 0x821f960. VERIFIED (the instructions, the table). VERIFIED live: a
+  probe's `getEntArray()` on eight maps lists 72.. without a gap in the
+  order of their blocks less the `script_struct`s (mp_carentan 105, mp_bog
+  44, mp_countdown 5). Eight stock maps have some, none a `dyn_`. VERIFIED
+  (the map zones' entity strings).
 - `G_FreeEntity` (0x80cc040) clears the entity (`memset` 0x274 bytes),
   stamps `freetime` with `level.time`, and appends it to the list's tail
   only past byte offset 0xb09f of `g_entities`, so 0..71 (clients, body

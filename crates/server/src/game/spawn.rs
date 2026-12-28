@@ -105,6 +105,12 @@ pub fn spawn_entities_from_string(
             log::warn!("gsc: entity block with no classname, dropped");
             continue;
         };
+        // Its spawn function is `G_FreeEntity`, which `G_CallSpawn` tests for ahead of `G_Spawn`: no
+        // number goes (CoD2 0x811ab19, 1.7 0x80c88fe). The struct is made after the pass.
+        if host.profile.script_structs && classname == "script_struct" {
+            host.script_structs_mut().push(pairs);
+            continue;
+        }
         let id = host.ents.spawn(cx)?;
         for (k, v) in &pairs {
             parse_field(host, cx, id, k, v);
@@ -122,13 +128,6 @@ pub fn spawn_entities_from_string(
                 crouch: spawnflags & 1 != 0,
             },
         );
-        if host.profile.script_structs && classname == "script_struct" {
-            // `SP_script_struct` builds no entity (cod2-gsc-diff.md 2.4):
-            // the struct is made after the spawn pass, in lump order.
-            host.free_entity(id);
-            host.script_structs_mut().push(pairs);
-            continue;
-        }
         let trig = crate::tick_profile::phase("spawn/trigger");
         if let Some(kind) = (host.profile.trigger_kind)(&classname).or(mount) {
             if let Some(round) = round_trigger(host, &pairs, &classname)? {
@@ -1189,6 +1188,28 @@ mod tests {
             super::sweep_rest_pitch(&world, [0.0, 0.0, 4096.0], [0.0, 0.0, 0.0], aim, butt),
             super::DEFAULT_TURRET_PITCH,
         );
+    }
+
+    /// Retail's numbers on mp_countdown, mp_carentan and mp_bog (cod4-combat.md 14).
+    #[test]
+    fn a_script_struct_takes_no_number_and_a_freed_light_does() {
+        use crate::game::profile::{COD2, COD4};
+        for profile in [&COD2, &COD4] {
+            let (mut vm, _) = fixture();
+            let mut host = crate::game::host::GameHost::new(profile, vec![String::new(); 2816]);
+            host.ents.set_reuse_after(500);
+            let block = |class: &str| format!("{{\n\"classname\" \"{class}\"\n}}\n");
+            let lump = ["worldspawn", "script_struct", "light", "script_origin"].map(block);
+            let origin = vm.with_cx(|cx| {
+                super::spawn_entities_from_string(&mut host, cx, &lump.concat()).unwrap();
+                host.ents
+                    .iter_inuse()
+                    .map(|(id, _)| id.0)
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(origin, [73], "{:?}", profile.game);
+            assert_eq!(host.script_structs_mut().len(), 1);
+        }
     }
 
     /// `G_CallSpawn`'s fourth case (object model doc 7): `_spawnlogic.gsc` looks for
