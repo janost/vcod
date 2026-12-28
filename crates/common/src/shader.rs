@@ -13,7 +13,7 @@ pub use crate::material::{
     bundle_affine, bundle_turb, has_animated_tcmods, noise_get4f, rgb_wave_value, wave_value,
 };
 use crate::material::{
-    Cull, Material, MaterialLib, Technique, TexSemantic, TextureBinding, norm_key,
+    Cull, Material, MaterialLib, SortTie, Technique, TexSemantic, TextureBinding, norm_key,
 };
 use crate::text::float_prefix;
 use std::sync::Arc;
@@ -311,8 +311,9 @@ impl Material {
             textures,
             stages: sh.stages.clone(),
             dlight: sh.dlight_draw(),
-            sort_images: sorting
-                .map(|st| st.bundles.iter().take(2).map(|b| b.image.clone()).collect()),
+            sort_tie: sorting.map(|st| {
+                SortTie::Images(st.bundles.iter().take(2).map(|b| b.image.clone()).collect())
+            }),
             dropped_stages: sh.dropped_stages,
             model_axes: sh.model_axes,
             ..Material::base(sh.name.clone())
@@ -3117,8 +3118,11 @@ textures/sfx/test_water
         assert!(matches!(m.dlight, Some(DlightDraw::Stages(ref st)) if st.len() == 1));
         // the collapsed pair sorts by texture then lightmap
         assert_eq!(
-            m.sort_images,
-            Some(vec![ImageRef::Path("a.tga".into()), ImageRef::Lightmap])
+            m.sort_tie,
+            Some(SortTie::Images(vec![
+                ImageRef::Path("a.tga".into()),
+                ImageRef::Lightmap
+            ]))
         );
         assert_eq!(
             m.texture(TexSemantic::Color),

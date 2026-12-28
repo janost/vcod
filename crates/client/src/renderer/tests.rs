@@ -2067,6 +2067,18 @@ fn shaders_of_one_sort_order_by_their_first_stage_images() {
         e(SORT_OPAQUE, Some([4, 7])),
     ]);
     assert_eq!(places, [2, 1, 0]);
+    // CoD2: the technique set loaded last leads, its materials in order
+    let mut images = ImageNumbers::default();
+    let mut set = |name: &str| {
+        let mut m = crate::entity_material::implicit("x");
+        m.sort_tie = Some(SortTie::TechniqueSet(name.into()));
+        staged_sort_entry(&m, &mut |r: &ImageRef| match r {
+            ImageRef::Path(p) => images.number(p),
+            _ => 0,
+        })
+    };
+    let entries = ["spec_detail", "detail", "spec_detail", "detail"].map(&mut set);
+    assert_eq!(sorted_places(&entries), [2, 0, 3, 1], "technique sets");
 }
 
 /// A batch no soup reached, and the entries past the world's, keep their

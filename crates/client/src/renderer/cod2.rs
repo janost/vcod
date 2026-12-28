@@ -1043,8 +1043,7 @@ impl<'a> Cod2Builder<'a> {
         bundle_views: &mut BundleViews,
         rule: ImageRule,
         sh: &Material,
-        v: StageVariant,
-        bias: bool,
+        facts: (StageVariant, bool, bool),
     ) -> LitBind {
         let sm = sh.smodel.expect("draws_smodel checked");
         let lit = PhongLit {
@@ -1054,7 +1053,6 @@ impl<'a> Cod2Builder<'a> {
             detail_scale: sm.detail_scale,
             cod4: None,
         };
-        // props keep the prop path's two-sidedness (xmodel winding)
         let material = self.prepare(fs, bundle_views, rule, sh, lit, LitEntry::Smodel);
         let lightmap = match self.smodel_record {
             Some(i) => i,
@@ -1065,7 +1063,7 @@ impl<'a> Cod2Builder<'a> {
                 i
             }
         };
-        self.finish_bind(sh, (v, true, bias), material, lightmap, LitEntry::Smodel)
+        self.finish_bind(sh, facts, material, lightmap, LitEntry::Smodel)
     }
 
     /// Whether the map carries a model lighting volume for
@@ -4332,8 +4330,7 @@ pub(super) mod tests {
             &mut views,
             ImageRule::FULL,
             &sh,
-            StageVariant::Opaque,
-            false,
+            (StageVariant::Opaque, true, false),
         );
         assert_eq!(bind.entry, LitEntry::Smodel);
         // a prop's frame: normal up, tangent along +x turned 30 degrees
