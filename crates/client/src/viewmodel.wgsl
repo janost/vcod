@@ -23,6 +23,10 @@ struct VmUniform {
     misc: vec4<f32>,
     // view space to world: a CoD2 probe set reads world directions
     view_to_world: mat4x4<f32>,
+    // shader.wgsl's Camera fields, read on CoD1 only
+    eye_fog_mode: vec4<f32>,
+    fog_color_density: vec4<f32>,
+    fog_range: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: VmUniform;
 // View-space skin matrices; identity reproduces the baked bind pose.
@@ -38,6 +42,9 @@ const F_VERTEX_RGB: u32 = 1u;
 const F_VERTEX_ALPHA: u32 = 2u;
 const F_VERTEX_HALF: u32 = 1024u;
 const F_BUNDLE0_ENV: u32 = 16384u;
+// renderer::STAGE_FLAG_FOG_BLACK, STAGE_FLAG_NOFOG
+const F_FOG_BLACK: u32 = 2048u;
+const F_NOFOG: u32 = 4194304u;
 const ATEST128: f32 = 0.5019607843137255;
 // renderer::DEFORM_COD4_REFLEX in `deform_kinds.w`
 const COD4_REFLEX: u32 = 2u;
@@ -59,6 +66,8 @@ struct VsOut {
     @location(8) reflex_uv: vec2<f32>,
     // the draw's record (`ent_records`)
     @location(9) @interpolate(flat) rec: u32,
+    // the eye distance, for the fog
+    @location(10) fog: f32,
 };
 
 // tcGen environment, as dynamic_model.wgsl's `env_uv`.
@@ -150,6 +159,7 @@ fn vs_main(
     out.uv = stage.uv0 * vec3<f32>(base, 1.0);
     out.vcol = vcol;
     out.rec = rec;
+    out.fog = length(view.xyz);
     out.reflex_uv = vec2<f32>(0.0);
     if (stage.deform_kinds.w == COD4_REFLEX) {
         // `reflexsight.hlsl`'s vertex shader (cod4-client-view.md 4.5): the eye-to-vertex
@@ -219,7 +229,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
     let a = tex.a * stage.tint.a;
     if (!alphafunc_pass(a)) { discard; }
-    return vec4<f32>(tex.rgb * c, a);
+    let rgb = tex.rgb * c;
+    if ((stage.flags & F_NOFOG) != 0u) {
+        return vec4<f32>(rgb, a);
+    }
+    let fog = fog_factor(in.fog, u.eye_fog_mode.w, u.fog_color_density.a, u.fog_range);
+    if ((stage.flags & F_FOG_BLACK) != 0u) {
+        return vec4<f32>(rgb * (1.0 - fog), a);
+    }
+    return vec4<f32>(mix(rgb, u.fog_color_density.rgb, fog), a);
 }
 
 // A CoD2 stage, as dynamic_model.wgsl draws an entity's. The view looks down
