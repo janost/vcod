@@ -105,6 +105,27 @@ pub struct GEntity {
     pub team: crate::game::teams::TeamLinks,
 }
 
+/// The engine fields of a fresh hudelem, by CoD4's field table with `cod4`: its
+/// `HudElem_SetDefaults` leaves `fontscale` 0.
+pub fn hud_defaults(cod4: bool) -> Vec<Value> {
+    let mut engine = vec![Value::Undefined; crate::game::fields::hud_slot_count_any()];
+    let route: fn(&str) -> Route = if cod4 {
+        crate::game::fields::route_hud_cod4
+    } else {
+        route_hud
+    };
+    for (name, v) in [
+        ("fontscale", Value::Float(if cod4 { 0.0 } else { 1.0 })),
+        ("color", Value::Int(HUD_WHITE)),
+        ("archived", Value::Int(1)),
+    ] {
+        if let Route::Engine { slot, .. } = route(name) {
+            engine[slot] = v;
+        }
+    }
+    engine
+}
+
 impl GEntity {
     /// A fresh entity holding `engine`'s fields and script struct `script`,
     /// solid, nothing else set; each spawn path sets what differs.
@@ -592,31 +613,15 @@ impl ObjectTable {
         self.spawn_hud_elem_for(cx, false)
     }
 
-    /// [`Self::spawn_hud_elem`], the defaults through CoD4's field table with `cod4`:
-    /// `HudElem_SetDefaults` leaves `fontscale` 0.
+    /// [`Self::spawn_hud_elem`] with that game's [`hud_defaults`].
     pub fn spawn_hud_elem_for(&mut self, cx: &mut Cx, cod4: bool) -> Result<EntId, ErrorKind> {
         let Some(i) = self.huds.iter().position(|h| h.is_none()) else {
             return Err(ErrorKind::BadType("out of hudelems"));
         };
         let script = cx.new_struct();
-        let mut engine = vec![Value::Undefined; crate::game::fields::hud_slot_count_any()];
-        let route: fn(&str) -> Route = if cod4 {
-            crate::game::fields::route_hud_cod4
-        } else {
-            route_hud
-        };
-        for (name, v) in [
-            ("fontscale", Value::Float(if cod4 { 0.0 } else { 1.0 })),
-            ("color", Value::Int(HUD_WHITE)),
-            ("archived", Value::Int(1)),
-        ] {
-            if let Route::Engine { slot, .. } = route(name) {
-                engine[slot] = v;
-            }
-        }
         self.huds[i] = Some(GEntity {
             hud: Some(HudState::default()),
-            ..GEntity::new(engine, script)
+            ..GEntity::new(hud_defaults(cod4), script)
         });
         Ok(EntId(FIRST_HUD_ELEM + i as u32, self.hud_gens[i]))
     }

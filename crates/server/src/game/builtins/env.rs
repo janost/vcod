@@ -94,7 +94,7 @@ fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
     Ok(Value::Undefined)
 }
 
-/// CoD4's `ambientStop([fade])` (0x80c146c): the ambient configstring with its time alone.
+/// `ambientStop([fade])` (CoD2 0x8114b14, CoD4 0x80c146c): the ambient configstring, its time alone.
 pub(super) fn ambient_stop(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     if args.len() > 1 {
         return Err(ErrorKind::BadType("USAGE: ambientStop(<fadetime>);"));

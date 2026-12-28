@@ -53,9 +53,14 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getcurrentoffhand", get_current_offhand),
     ("getcurrentweapon", get_current_weapon),
     ("giveweapon", give_weapon),
+    ("getweaponmodel", get_weapon_model),
+    ("mapexists", map_exists),
+    ("ambientstop", super::env::ambient_stop),
+    ("reset", super::hud::reset),
     ("getplayerangles", get_player_angles),
     ("int", cast_int),
     ("playsound", play_sound),
+    ("playsoundasmaster", play_sound_as_master),
     ("radiusdamage", radius_damage),
     ("setnormalhealth", set_normal_health),
     ("setstablemissile", set_stable_missile),
@@ -186,6 +191,33 @@ pub(super) fn freeze_controls(host: &mut GameHost, _: &mut Cx, recv: Recv, args:
 fn play_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let event = vcod_common::net::event_ids::EV_SOUND_ALIAS;
     super::sound::play_sound_temp(host, cx, recv, args, event)
+}
+
+/// `self playSoundAsMaster(alias)` (0x8111d9c): the same under event 180.
+fn play_sound_as_master(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let event = crate::game::cod2_wire::EV_SOUND_ALIAS_AS_MASTER;
+    super::sound::play_sound_temp(host, cx, recv, args, event)
+}
+
+/// `getWeaponModel(name)` (0x8111078): the file's `worldModel`, `""` for a weapon the level has
+/// not. While the level starts it registers the weapon, as every lookup by name does.
+fn get_weapon_model(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let name = super::args::string(cx, args.first(), "getWeaponModel takes a weapon name")?;
+    let known = register_weapon(host, name).and_then(|i| host.weapon_name(i));
+    let file = known.and_then(|name| host.cod2().weapon_files.file(&name));
+    let model = file.and_then(|f| f.keys.get("worldModel"));
+    Ok(Value::String(
+        cx.intern_exact(model.map_or("", |m| m.as_str())),
+    ))
+}
+
+/// `mapExists(name)` (0x8116da2): nothing without a name.
+fn map_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    if args.is_empty() {
+        return Ok(Value::Undefined);
+    }
+    let name = super::args::string(cx, args.first(), "mapExists takes a map name")?;
+    Ok(Value::Int(i32::from(host.map_exists(name))))
 }
 
 /// `self shellShock(name, duration)` (0x81162a2): 1.1's, then on a player
