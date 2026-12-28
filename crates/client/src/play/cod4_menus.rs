@@ -20,9 +20,7 @@ use vcod_cod4::hud::Table;
 use vcod_cod4::menuexp::{self, Env, Value};
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
-use vcod_cod4::scriptmenu::{
-    Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATION, WINDOW_VISIBLE,
-};
+use vcod_cod4::scriptmenu::{Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATION};
 
 use crate::console::shell::{Effect, Shell};
 use crate::frontend::edit_field::EditPos;
@@ -1372,6 +1370,7 @@ pub fn fallback() -> HashMap<String, ScriptMenu> {
 mod tests {
     use super::*;
     use crate::console::shell::MAX_CVARS;
+    use vcod_cod4::scriptmenu::WINDOW_VISIBLE;
 
     fn gamestate() -> Gamestate {
         let mut gs = Gamestate::default();

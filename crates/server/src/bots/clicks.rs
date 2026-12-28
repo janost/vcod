@@ -115,8 +115,8 @@ impl Screen {
                 }
                 Some("u") => self.heard.push(None),
                 Some("v") => {
-                    for pair in cmd_tokenize(Game::Cod4, text)[1..].chunks_exact(2) {
-                        self.set(&pair[0], &pair[1]);
+                    for [dvar, value] in cmd_tokenize(Game::Cod4, text)[1..].as_chunks().0 {
+                        self.set(dvar, value);
                     }
                 }
                 _ => {}
@@ -490,10 +490,8 @@ impl<W: BotWorld> Seat<'_, W> {
                     value,
                     line,
                     kind,
-                } => {
-                    if kind.passes(&Sight(self).dvar(dvar).unwrap_or_default(), value) {
-                        self.exec(line);
-                    }
+                } if kind.passes(&Sight(self).dvar(dvar).unwrap_or_default(), value) => {
+                    self.exec(line);
                 }
                 _ => {}
             }
