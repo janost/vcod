@@ -728,6 +728,12 @@ impl EntityBlock<'_> {
     pub fn get(&self, key: &str) -> Option<&str> {
         field_value(&self.pairs, key)
     }
+
+    /// The pairs for a reader that keeps them.
+    pub fn owned_pairs(&self) -> Vec<(String, String)> {
+        let owned = |(k, v): &(&str, &str)| (k.to_string(), v.to_string());
+        self.pairs.iter().map(owned).collect()
+    }
 }
 
 pub fn parse_vec3(s: &str) -> Option<[f32; 3]> {
@@ -790,22 +796,16 @@ pub fn render_key<'a>(pairs: &[(&'a str, &'a str)], key: &str) -> Option<&'a str
 
 /// `G_SpawnString` (1.1d 0x61390, UO game.mp.uo 0x812e4, CoD2 0x80f415e): `strcmp` from pair 0, the
 /// first match (cod11-gsc-object-model.md 7). Case-sensitive, unlike the field pass.
-pub fn spawn_string<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
+pub fn spawn_string<'a, S: AsRef<str>>(pairs: &'a [(S, S)], key: &str) -> Option<&'a str> {
     pairs
         .iter()
-        .find(|(k, _)| k == key)
-        .map(|(_, v)| v.as_str())
+        .find(|(k, _)| k.as_ref() == key)
+        .map(|(_, v)| v.as_ref())
 }
 
-/// Every block's pairs as [`entity_blocks`] reads them, for a reader that keeps them.
+/// Every block's [`EntityBlock::owned_pairs`].
 pub fn entity_block_pairs(entities: &str) -> Vec<Vec<(String, String)>> {
-    let owned = |b: EntityBlock| {
-        b.pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
-    };
-    entity_blocks(entities).map(owned).collect()
+    entity_blocks(entities).map(|b| b.owned_pairs()).collect()
 }
 
 /// The unit vector toward the sun: worldspawn `sundirection` as pitch, yaw, roll through

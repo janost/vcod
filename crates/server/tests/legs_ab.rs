@@ -10,7 +10,7 @@
 
 use crate::common;
 
-use common::{ADDR, ClientEnd, FRAME_MS, Join, Queues, holding, step_at};
+use common::{ADDR, Budget, ClientEnd, FRAME_MS, Join, Queues, holding, step_at};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -432,7 +432,9 @@ fn run_ours(
     let last = walk.snaps.last().unwrap().t;
     let mut next_cmd = 0;
     let mut last_st = i32::MIN;
+    let mut budget = Budget::until(&cl, last);
     loop {
+        budget.frame(&cl);
         let newest = cl.snapshots().newest().map(|s| s.server_time.raw());
         let t = newest.map_or(0, |t| t + FRAME_MS as i32);
         if t > last {

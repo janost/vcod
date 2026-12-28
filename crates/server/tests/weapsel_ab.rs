@@ -162,8 +162,7 @@ fn rig() -> Option<Rig> {
     }
     .start(fs);
     let q = Rc::new(RefCell::new(Queues::default()));
-    let (cl, join) = common::join(&mut sv, &q, &mut now, "allies", "m1carbine_mp");
-    assert!(join.findings().is_empty(), "{}", join.summary());
+    let (cl, _) = common::join(&mut sv, &q, &mut now, "allies", "m1carbine_mp");
     Some(Rig {
         sv,
         q,

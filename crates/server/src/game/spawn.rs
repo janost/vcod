@@ -47,8 +47,8 @@ pub const SPAWN_CLASSNAMES: &[&str] = &[
 pub const SPAWN_FREES: &[&str] = &["info_null", "func_group", "light", "misc_model", "corona"];
 
 /// Spawns every block after worldspawn in lump order (object model doc 7). A block whose `SP_`
-/// function frees takes no entity number, which keeps vcod's numbers retail's. The classname match
-/// is case-sensitive.
+/// function frees only moves a number to the free list and takes its `model`'s slot. The classname
+/// match is case-sensitive.
 pub fn spawn_entities_from_string(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -56,10 +56,11 @@ pub fn spawn_entities_from_string(
 ) -> Result<(), ErrorKind> {
     // Keys go on in lump order (object model doc 7). A spawn function's own read is `spawn_string`
     // (strcmp, the first copy), one of an entity field `field_value` (folded, the last copy).
-    let mut blocks = vcod_common::bsp::entity_block_pairs(entities).into_iter();
+    let mut blocks = vcod_common::bsp::entity_blocks(entities);
     let world = blocks
         .next()
-        .ok_or(ErrorKind::BadType("empty entity lump"))?;
+        .ok_or(ErrorKind::BadType("empty entity lump"))?
+        .owned_pairs();
     // `SP_worldspawn` (0x61d05): `G_SpawnString("classname")`, `Q_stricmp`.
     if !spawn_string(&world, "classname").is_some_and(|c| c.eq_ignore_ascii_case("worldspawn")) {
         return Err(ErrorKind::BadType("first entity block is not worldspawn"));
@@ -98,19 +99,33 @@ pub fn spawn_entities_from_string(
     let p = crate::tick_profile::phase("spawn/vehicle info");
     crate::game::vehicle::load_level(host);
     drop(p);
-    for pairs in blocks {
+    for block in blocks {
         // `G_CallSpawn`'s `G_SpawnString("classname")` (0x615fe).
-        let Some(classname) = spawn_string(&pairs, "classname").map(str::to_string) else {
+        let Some(classname) = spawn_string(&block.pairs, "classname") else {
             // `G_CallSpawn` warns and creates nothing.
             log::warn!("gsc: entity block with no classname, dropped");
             continue;
         };
         // Its spawn function is `G_FreeEntity`, which `G_CallSpawn` tests for ahead of `G_Spawn`: no
-        // number goes (CoD2 0x811ab19, 1.7 0x80c88fe). The struct is made after the pass.
+        // number and no model slot go (CoD2 0x811ab19, 1.7 0x80c88fe). The struct is made after
+        // the pass.
         if host.profile.script_structs && classname == "script_struct" {
-            host.script_structs_mut().push(pairs);
+            host.script_structs_mut().push(block.owned_pairs());
             continue;
         }
+        // CoD4's `SP_light` keeps one with a `pl#` key (cod4-world.md
+        // 3.5.2.1).
+        let light = (host.profile.spawn.primary_light).filter(|_| classname == "light");
+        if light.is_none() && SPAWN_FREES.contains(&classname) {
+            host.ents.spawn_freed()?;
+            // All that the field pass leaves once the entity is gone.
+            for (_, model) in (block.pairs.iter()).filter(|(k, _)| k.eq_ignore_ascii_case("model"))
+            {
+                index_model(host, model);
+            }
+            continue;
+        }
+        let pairs = block.owned_pairs();
         let id = host.ents.spawn(cx)?;
         for (k, v) in &pairs {
             parse_field(host, cx, id, k, v);
@@ -129,8 +144,8 @@ pub fn spawn_entities_from_string(
             },
         );
         let trig = crate::tick_profile::phase("spawn/trigger");
-        if let Some(kind) = (host.profile.trigger_kind)(&classname).or(mount) {
-            if let Some(round) = round_trigger(host, &pairs, &classname)? {
+        if let Some(kind) = (host.profile.trigger_kind)(classname).or(mount) {
+            if let Some(round) = round_trigger(host, &pairs, classname)? {
                 let (shape, round) = round;
                 // No `G_SpawnFloat("wait")` in cod2_lnxded: the field.
                 let wait_ms = field_value(&pairs, "wait")
@@ -159,14 +174,14 @@ pub fn spawn_entities_from_string(
         }
         drop(trig);
         let p = crate::tick_profile::phase("spawn/link");
-        link_script_entity(host, cx, &pairs, id, &classname);
+        link_script_entity(host, cx, &pairs, id, classname);
         drop(p);
         // CoD2's spawn table has neither `func_bobbing`/`func_pendulum` nor
         // `misc_spawner` (cod2-gsc-diff.md 2.4).
         if host.profile.spawn.sine_movers_and_spawner {
-            crate::game::mover::spawn_sine(host, cx, id, &classname, Some(&pairs));
-            crate::game::mover::door::spawn(host, cx, id, &classname, &pairs);
-            crate::game::item::spawn_misc_spawner(host, cx, id, &classname);
+            crate::game::mover::spawn_sine(host, cx, id, classname, Some(&pairs));
+            crate::game::mover::door::spawn(host, cx, id, classname, &pairs);
+            crate::game::item::spawn_misc_spawner(host, cx, id, classname);
         }
         if let (Some(place), Some(weapon)) = (
             host.profile.spawn.weapon_pickup,
@@ -174,7 +189,7 @@ pub fn spawn_entities_from_string(
         ) {
             place(host, cx, id, weapon, spawnflags)?;
         }
-        if let Some(item) = spawn_item_name(host, &pairs, &classname) {
+        if let Some(item) = spawn_item_name(host, &pairs, classname) {
             host.register_item(&item.name)?;
             match item.row {
                 Some(row) => {
@@ -209,15 +224,7 @@ pub fn spawn_entities_from_string(
                 }
             }
         }
-        // CoD4's `SP_light` keeps one with a `pl#` key (cod4-world.md
-        // 3.5.2.1).
-        let kept_light = classname == "light"
-            && host
-                .profile
-                .spawn
-                .primary_light
-                .is_some_and(|spawn| spawn(host, cx, id, &pairs));
-        if SPAWN_FREES.contains(&classname.as_str()) && !kept_light {
+        if light.is_some_and(|spawn| !spawn(host, cx, id, &pairs)) {
             host.free_entity(id);
         } else if let (Some(n), Some(world)) = (submodel_index(&pairs), &host.world) {
             // A trace that ends on the model's brushes names this entity,
@@ -985,21 +992,29 @@ fn parse_field(host: &mut GameHost, cx: &mut Cx, id: EntId, key: &str, raw: &str
         }
         return;
     }
-    if ty == FieldType::ModelIndex && !raw.is_empty() {
-        // `G_ParseField` (0x61505) stores the index; the name is the storage here, so only the slot
-        // is taken. An empty name is index 0 and takes none (`G_ModelIndex`, UO 0x77b37).
-        if let Err(e) = host
-            .allocators
-            .index(&mut host.configstrings, CsRange::Model, raw)
-        {
-            log::warn!("gsc: model {raw:?} not indexed: {e:?}");
-        }
+    if ty == FieldType::ModelIndex {
+        index_model(host, raw);
     }
     let Some(value) = convert(cx, ty, raw) else {
         return;
     };
     let atom = cx.intern_folded(&folded);
     let _ = host.set_field(cx, id, atom, value);
+}
+
+/// `G_ParseField` (0x61505) stores the index of a `model` key; the name is the storage here, so only
+/// the slot is taken. A brush model's `*N` and an empty name (index 0; `G_ModelIndex`, UO 0x77b37)
+/// take none.
+fn index_model(host: &mut GameHost, raw: &str) {
+    if raw.is_empty() || raw.starts_with('*') {
+        return;
+    }
+    if let Err(e) = host
+        .allocators
+        .index(&mut host.configstrings, CsRange::Model, raw)
+    {
+        log::warn!("gsc: model {raw:?} not indexed: {e:?}");
+    }
 }
 
 /// `sscanf(raw, "%f %f %f")`: the components read in order up to the first
@@ -1188,28 +1203,6 @@ mod tests {
             super::sweep_rest_pitch(&world, [0.0, 0.0, 4096.0], [0.0, 0.0, 0.0], aim, butt),
             super::DEFAULT_TURRET_PITCH,
         );
-    }
-
-    /// Retail's numbers on mp_countdown, mp_carentan and mp_bog (cod4-combat.md 14).
-    #[test]
-    fn a_script_struct_takes_no_number_and_a_freed_light_does() {
-        use crate::game::profile::{COD2, COD4};
-        for profile in [&COD2, &COD4] {
-            let (mut vm, _) = fixture();
-            let mut host = crate::game::host::GameHost::new(profile, vec![String::new(); 2816]);
-            host.ents.set_reuse_after(500);
-            let block = |class: &str| format!("{{\n\"classname\" \"{class}\"\n}}\n");
-            let lump = ["worldspawn", "script_struct", "light", "script_origin"].map(block);
-            let origin = vm.with_cx(|cx| {
-                super::spawn_entities_from_string(&mut host, cx, &lump.concat()).unwrap();
-                host.ents
-                    .iter_inuse()
-                    .map(|(id, _)| id.0)
-                    .collect::<Vec<_>>()
-            });
-            assert_eq!(origin, [73], "{:?}", profile.game);
-            assert_eq!(host.script_structs_mut().len(), 1);
-        }
     }
 
     /// `G_CallSpawn`'s fourth case (object model doc 7): `_spawnlogic.gsc` looks for
@@ -1574,25 +1567,37 @@ mod tests {
 
     /// Measured on the retail server (object model doc 13).
     #[test]
-    fn a_freeing_classname_consumes_no_entity_number() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            super::spawn_entities_from_string(
-                &mut host,
-                cx,
-                "{\n\"classname\" \"worldspawn\"\n}\n\
-                 {\n\"classname\" \"script_origin\"\n\"targetname\" \"a\"\n}\n\
-                 {\n\"classname\" \"misc_model\"\n}\n\
-                 {\n\"classname\" \"light\"\n}\n\
-                 {\n\"classname\" \"corona\"\n}\n\
-                 {\n\"classname\" \"info_null\"\n}\n\
-                 {\n\"classname\" \"func_group\"\n}\n\
-                 {\n\"classname\" \"script_origin\"\n\"targetname\" \"b\"\n}\n",
-            )
-            .unwrap();
+    fn a_freeing_classname_leaves_its_number_as_the_game_frees_it() {
+        // CoD2 and CoD4 hand a freed number out again after 500 ms, so there the blocks between
+        // take theirs, but a `script_struct` (cod2-protocol.md 15.1, cod4-combat.md 14).
+        for (profile, want) in [
+            (&crate::game::profile::COD1_11, vec![72, 73, 74]),
+            (&crate::game::profile::COD2, vec![72, 78]),
+            (&crate::game::profile::COD4, vec![72, 78]),
+        ] {
+            let mut vm = vcod_gsc::Vm::new();
+            let mut host = super::GameHost::new(profile, vec![String::new(); 2816]);
+            vm.with_cx(|cx| {
+                super::spawn_entities_from_string(
+                    &mut host,
+                    cx,
+                    "{\n\"classname\" \"worldspawn\"\n}\n\
+                     {\n\"classname\" \"script_origin\"\n\"targetname\" \"a\"\n}\n\
+                     {\n\"classname\" \"misc_model\"\n}\n\
+                     {\n\"classname\" \"light\"\n}\n\
+                     {\n\"classname\" \"corona\"\n}\n\
+                     {\n\"classname\" \"info_null\"\n}\n\
+                     {\n\"classname\" \"func_group\"\n}\n\
+                     {\n\"classname\" \"script_struct\"\n\"model\" \"crate\"\n}\n\
+                     {\n\"classname\" \"script_origin\"\n\"targetname\" \"b\"\n}\n",
+                )
+                .unwrap();
+            });
             let ids: Vec<_> = host.ents.iter_inuse().map(|(i, _)| i.0).collect();
-            assert_eq!(ids, vec![72, 73]);
-        });
+            assert_eq!(ids, want, "{:?}", profile.game);
+            let slotted = host.configstrings.to_vec().iter().any(|c| c == "crate");
+            assert!(!slotted || !profile.script_structs, "{:?}", profile.game);
+        }
     }
 
     #[test]

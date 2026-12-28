@@ -2704,7 +2704,9 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
   the entity or frees it, but for two: a classname that starts `dyn_`
   (0x80c85f3), and one whose spawn function is `G_FreeEntity` itself, tested
   ahead of `G_Spawn` (0x80c88fe), which is `script_struct` alone in the table
-  at 0x821f960. VERIFIED (the instructions, the table). VERIFIED live: a
+  at 0x821f960. VERIFIED (the instructions, the table). Its keys go onto the
+  struct in a pass of their own (0x80c811d..0x80c81c4, each by 0x80c789e),
+  and none takes a model slot. VERIFIED (the instructions). VERIFIED live: a
   probe's `getEntArray()` on eight maps lists 72.. without a gap in the
   order of their blocks less the `script_struct`s (mp_carentan 105, mp_bog
   44, mp_countdown 5). Eight stock maps have some, none a `dyn_`. VERIFIED

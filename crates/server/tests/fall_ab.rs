@@ -356,18 +356,18 @@ fn slicken(mut bsp: Vec<u8>) -> Vec<u8> {
 const RETAIL_CMDS_BEFORE_DROP_MS: i32 = 1000;
 
 /// Our client sends 16 and 17 ms cmds of its own until [`RETAIL_CMDS_BEFORE_DROP_MS`] before the
-/// first drop at `known`, then retail's, shifted. With `known` unset it returns at the first drop,
-/// which gives the shift: the script drops off the spawn's clock, which no cmd moves.
+/// first drop at `known`, then retail's, shifted. A first drop at another shift is the `Err`:
+/// the script drops off the spawn's clock, which no cmd moves.
 fn run_ours(
     gametype: &str,
-    fs: vcod_common::pk3::Pk3Fs,
+    fs: Rc<vcod_common::pk3::Pk3Fs>,
     sets: &[(&str, &str)],
     walk: Option<f32>,
     hitch: Option<Hitch>,
     retail: &Retail,
     slick: bool,
-    known: Option<i32>,
-) -> Ours {
+    known: i32,
+) -> Result<Ours, i64> {
     let src = format!("../gsc/tests/fixtures/semantics/client-probes/{gametype}.gsc");
     let probe = std::fs::read_to_string(src).expect("read the probe");
     let bsp_path = fs.resolve_map(MAP).expect("the map in the mounted paks");
@@ -381,8 +381,8 @@ fn run_ours(
     for (k, v) in sets {
         sv.set_cvar(k, v);
     }
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
-    sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+    sv.load_scripts(fs).expect("load the scripts");
     let q = Rc::new(RefCell::new(common::Queues::default()));
     let (mut cl, _join) = common::join(&mut sv, &q, &mut now, "allies", "m1carbine_mp");
 
@@ -427,7 +427,7 @@ fn run_ours(
             .newest()
             .map_or(0, |s| s.ps.field_i32(p, "delta_angles[1]"));
         let timeline =
-            shift.or(known.filter(|s| next - s >= retail_first - RETAIL_CMDS_BEFORE_DROP_MS));
+            shift.or((next - known >= retail_first - RETAIL_CMDS_BEFORE_DROP_MS).then_some(known));
         if let Some(s) = timeline
             && !on_retail
         {
@@ -511,11 +511,9 @@ fn run_ours(
             let log: Vec<String> = sv.script_log().iter().map(|l| l.to_string()).collect();
             if let Some(ours) = drop_time(&log, 0) {
                 let s = ours - retail_first;
-                if known.is_none() {
-                    shift = Some(s);
-                    break;
+                if s != known {
+                    return Err(s.into());
                 }
-                assert_eq!(Some(s), known, "ours' first drop moved on retail's cmds");
                 assert!(on_retail, "ours dropped before it took up retail's cmds");
                 shift = Some(s);
                 // The teleport keeps the velocity (8.13): take the one retail's
@@ -551,16 +549,18 @@ fn run_ours(
         .map(|l| l.trim_end().to_string())
         .collect();
     let systeminfo = cl.configstring(1).to_string();
-    Ours {
+    Ok(Ours {
         probe,
         falls,
         shift: shift.expect("our probe dropped the player"),
         systeminfo,
-    }
+    })
 }
 
-/// [`run_ours`] twice: once to the first drop for the shift, then the whole
-/// probe on retail's cmds from just before it.
+/// Our first drop's level time: the guess [`run_aligned`] makes.
+const DROP_MS: i32 = 4050;
+
+/// [`run_ours`] at the shift between our first drop and retail's.
 fn run_aligned(
     gametype: &str,
     sets: &[(&str, &str)],
@@ -569,18 +569,21 @@ fn run_aligned(
     retail: &Retail,
     slick: bool,
 ) -> Ours {
-    let fs = || vcod_common::testing::game_fs_11().expect("the paks");
-    let first = run_ours(gametype, fs(), sets, walk, hitch, retail, slick, None);
-    run_ours(
-        gametype,
-        fs(),
-        sets,
-        walk,
-        hitch,
-        retail,
-        slick,
-        Some(first.shift),
-    )
+    let fs = Rc::new(vcod_common::testing::game_fs_11().expect("the paks"));
+    let guess = DROP_MS - drop_time(&retail.probe, 0).expect("a retail drop");
+    common::aligned(guess.into(), |known| {
+        let known = known as i32;
+        run_ours(
+            gametype,
+            fs.clone(),
+            sets,
+            walk,
+            hitch,
+            retail,
+            slick,
+            known,
+        )
+    })
 }
 
 /// Every retail `FALL` line from `from` up to `until` against ours at the same

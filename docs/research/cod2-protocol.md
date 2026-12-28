@@ -2777,8 +2777,8 @@ VERIFIED. 1.1's `G_Spawn` has no wait; with it vcod's CoD2 numbers ran low
 So every block of a map's entity string takes the next number in lump order
 whether its spawn keeps it or frees it, since the whole load runs at one
 `level.time`. A `script_struct` takes none: `G_CallSpawn` tests for its spawn
-function, `G_FreeEntity`, ahead of `G_Spawn` (0x811ab19). VERIFIED (the
-instructions); no stock map has one. VERIFIED live: a `dm.gsc` that logs `getEntArray()`'s
+function, `G_FreeEntity`, ahead of `G_Spawn` (0x811ab19), and no key of it takes a model
+slot (0x811a4f0). VERIFIED (the instructions); no stock map has one. VERIFIED live: a `dm.gsc` that logs `getEntArray()`'s
 `getEntityNumber()` and `classname` at `Callback_StartGameType` printed
 mp_toujane's blocks at 72.. (block 84 the `vase_break_remove` brush model, 111
 the first `trigger_radius`, 616 the last block, a `trigger_use_touch`), with
