@@ -110,7 +110,7 @@ of its line (below). RTCW line anchors from `tr_shader.c` unless noted.
 | rgbGen / alphaGen forms | ParseStage :529 | exactVertex, vertex, identity, identityLighting, const(Lighting), wave; alphaGen vertex/const/entity |
 | tcMod scroll/scale/turb/transform/rotate/stretch | ParseTexMod :321 | runtime math in §4 |
 | tcGen (or `texGen`) vector / lightmap / environment | ParseStage :529 | vector basis dots world position in the VS; environment reflects the view (below); other forms drop the stage with a warning |
-| depthFunc lequal / equal / always | no RTCW keyword (CoD-only) | world stages still draw `LessEqual`; entity and viewmodel stages honour it (below) |
+| depthFunc lequal / equal / always | no RTCW keyword (CoD-only) | entity and viewmodel stages honour it; a world stage draws `equal` where no stage of its block wrote depth before it, else `LessEqual` (below) |
 | depthWrite | ParseStage :529 | explicit keyword beats the blend default (`depth_write()` in `shader.rs`) |
 | cull / polygonOffset / nopicmip / nomipmaps / surfaceParm | ParseShader :1367 | surfaceParm sets water/sky flags among others |
 | portal | ParseShader :1367 | sort 1; vcod draws no portal view |
@@ -563,8 +563,17 @@ ungated `tcGen environment`, mp_ship, six of them
 `shipdoor2a_trans`): an opaque `environmap_1day` stage under the blended
 door or window texture with its lightmap. None references a block with
 `depthFunc`; its stype users are `objective_masked` and `pickup_masked`
-(`depthfunc equal` on their glow stages), so the world pipelines ignore
-it. The env stype users are `metal_env` and `wood_env`.
+(`depthfunc equal` on their glow stages). The env stype users are
+`metal_env` and `wood_env`.
+
+UO's mp_sicily has the one world block that opens with `depthfunc equal`:
+`textures/sfx/wave_shorline_a`, whose first stage lies in the plane of the
+sea. VERIFIED (the script, the BSP; and live, retail's shore waves are one
+stage bright over the bump-mapped sea). The bump-mapped sea (7.1) blends and
+writes no depth, so that stage meets no equal depth and draws nothing. Over
+the opaque sea of the old cards' stages it draws in hard-edged squares where
+the two planes' depths happen to agree, on retail too with
+`GL_ATI_fragment_shader` hidden.
 
 Classification and ordering: `Shader::classify_stage` sorts each stage into
 Opaque / Blend / Additive (dst factor One or SrcAlphaSaturate means additive),
@@ -1066,15 +1075,106 @@ Four pieces of the corpus have no RTCW parser counterpart:
 - CoD sort names (§5).
 - `sunfile <map>` on sky blocks.
 
-vcod evaluates gates against a fixed low-spec profile, which keeps the stages
-the scripts carry for machines without the extensions: the six NV/ATI/cubemap
-extensions count absent (`CAPS_ABSENT`), GL_MAX_TEXTURE_UNITS_ARB is 2
-(`TEXTURE_UNITS`), `sys_cpuMHz >= N` is false and other cvars true. Trap: at 4
+vcod reads a block's gates for one of two cards (`Card`). The 26 water blocks
+with a register combiner program (7.1) get `NV_WATER`, a GeForce 3 or 4: four
+texture units, the NV and ARB extensions, no `GL_ATI_fragment_shader`, and a
+`sys_cpuMHz` that passes. Every
+other block gets `TWO_UNITS`, which keeps the stages the scripts carry for
+machines without the extensions: the six NV/ATI/cubemap extensions count
+absent, GL_MAX_TEXTURE_UNITS_ARB is 2 and `sys_cpuMHz >= N` is false. Other
+cvars are true for both. Trap: at 4
 units six three-bundle stages pass (`ash_embers`, `charred_embers`,
 `solidcharred_embers`, `sewercaustic` and mp_ship's two deck flags' `perLight`
 stage) and would draw their third bundle's blend over the second's. No other
 stock stage differs between 2 and 4 (every parsed block, 1.1 and UO). The
 profile is INFERRED from the assets; retail's evaluation order is unread.
+
+### 7.1 Bump-mapped water
+
+`scripts/water.shader` (the same 13 blocks in 1.1 and 1.5) and UO's
+`gmi_water`, `kursk`, `pi_ukraine`, `ra_stanjel` and `sicily2` (13 more) hold
+all of it. Each block has the old cards' stages, one stage for
+`GL_NV_texture_shader` with `GL_NV_register_combiners`, and one for
+`GL_ATI_fragment_shader`. VERIFIED (the scripts).
+
+| Map | Block | Old cards' stages |
+|---|---|---|
+| mp_harbor, mp_uo_harbor | `sfx/damwater` | `damwater.jpg`, two overlays added |
+| mp_ship | `sfx/mp_ship_ocean`, with a `wave` deform | the same |
+| mp_arnhem, mp_rhinevalley, mp_sicily, mp_italy | `sfx/arnhemwater`, `rhinewater`, `mp_sicilywater`, `mp_italywater` | the same, times the lightmap |
+| mp_ponyri | `sfx/sicily2fountain`: a 128 square map, `alphaGen const .6` | the same |
+| mp_berlin | `sfx/mpberlinwater` | `sewerwater_base`; its two stages of scum draw on every card |
+| mp_uo_stanjel, mp_streets | `ra_stanjel/poolwater` | `mpitalylake`; its `$lightmap` filter draws on every card |
+
+VERIFIED, the material and soup lumps of every stock MP map. All of these lie
+flat but a few of mp_berlin's triangles and the sides of mp_italy's. mp_italy's
+has an underside too, and mp_uo_stanjel's pool one of another block
+(`sfx/simple_water`, a plain `filter` stage). The other blocks are the single
+player maps'.
+
+The normal map:
+
+- `waterMap <columns> <rows> <length> <length> <wind speed> <wind x> <wind y>
+  <amplitude>` (0x4f3b20): both sizes a power of two from 4 to 256
+  (0x4f3b30, 0x4f3b35), the lengths, the speed and the amplitude above 0, the
+  direction normalized (0x42dc20) and not `0 0`, gravity 800. VERIFIED (the
+  instructions). At most 16 setups, one between equal defs (0x5077f0,
+  0x5076f0). VERIFIED (the instructions, the string `map uses more than %i
+  waterMap textures`).
+- The spectrum (0x507270), the field at `cg.time` in seconds (0x507430), the
+  FFT (0x506fb0) and its row and column passes (0x507520) are CoD2's
+  (`cod2-materials.md` 9.12), but the phase rounds with `fistp`. VERIFIED (the
+  instructions).
+- 0x5075b0 makes RGBA8 normals of the field's magnitude `h`: the vector
+  `(h[x-1] - h[x], h[y-1] - h[y], columns * rows)`, wrapped at the edges,
+  scaled to length 127 and stored off 127. VERIFIED (the instructions).
+- 0x507950 writes it into the texture once a frame, when a stage binds it
+  (0x4fe0e0). The image has flags 0 (0x5077f0 to 0x4ec310), so it wraps, has
+  no mipmaps and filters `GL_LINEAR` (0x4ebf20). VERIFIED (the instructions).
+
+The cube maps (0x4ee0c0): `<name>_rt`, `_lf`, `_bk`, `_ft`, `_up` and `_dn` go
+up as +X, -X, +Y, -Y, +Z and -Z. VERIFIED (the suffixes stored from 0x4ee0e8 on, the
+target `0x8515 + i`). Before that the rows and columns of `rt`, `up` and `dn`
+are transposed, those of `lf` transposed and flipped both ways, `bk` flipped
+top to bottom and `ft` left to right (0x4ee5ce to 0x4ee634). VERIFIED (the
+instructions). They have mipmaps. The exe's own `cubemapShot` help says what
+they hold: the first a "diffuse water color cubemap", the second the
+surroundings with "the reflection factor" in its alpha. VERIFIED (the strings
+at 0x5657b0 and 0x565870).
+
+What each card draws:
+
+- NV: `dot_product_cube_map_and_reflect_cube_map_eye_from_qs`: the map's
+  normal through a frame of the triangle's s axis, `N x T` and the vertex
+  normal (0x5152b0) reads the first cube, the eye's reflection about it the
+  second. The combiners blend them by the second's alpha, times the stage
+  colour, then the fog. VERIFIED (the scripts, the instructions).
+- ATI: the same reflection off the map's normal in world axes, and the same
+  blend, but the first cube is read at `r2`, which no line writes: the lines
+  that turned the normal into it are commented out. VERIFIED (the scripts).
+- What a card held in `r2` is not known. Mesa reads one fixed texel for the
+  whole surface: mp_harbor's water is (92, 103, 112) there, close to the
+  middle of `watercolor_bk`, where the cube's top, which the normal points
+  at, holds (48, 61, 69). On mp_ship that colour comes out as the fog's, so
+  the ocean seems to be missing. VERIFIED (live, the cube).
+- With `r2 = mov(r0 * 2 - 1);` behind `r1 = tex(tc1);` in the ATI stages (a
+  pak that sorts last), Mesa's retail client draws dark blue water on
+  mp_harbor and an ocean on mp_ship. VERIFIED (live).
+
+vcod draws the NV stage (`fs_water`): it is the one whole program, the ATI one
+is meant to do the same, and `GL_NV_fog_distance` (section 3) is of the same
+cards. The two stages also differ in seven blocks of 1.1 and three of UO: the
+NV one takes `rgbGen identitylighting` for `vertex`, no blend, or on
+`rhinewater` lower waves. The stock combiners' two endings, `out.a = col0.a`
+and `tex3.a`, draw alike, as no block with the second blends. A block with
+another program keeps the old cards' stages.
+
+Differences left: vcod's waves are its own (which `rand()` state the load
+meets is not recoverable), and the slopes run along the world's axes, as the
+`tcGen vector` does, where NV turns them with the base texture (mp_berlin's
+puddles). Against the whole ATI program without `GL_NV_fog_distance` on either
+side, mp_harbor's shot passed at 0.5% of blocks off, the water's mean colour
+within 0.3 of 255 and its spread within 0.2.
 
 ## 8. What vcod leaves out, and what it draws past the grammar
 
@@ -1083,10 +1183,9 @@ first; then what it draws beyond section 3's keywords: vertex deforms
 (8.1), model skin scripts (8.2), world shader types (8.3), the sun (8.4),
 coronas (8.5), `r_flares` (8.6) and `vc_sunShafts` (8.7).
 
-- NV/ATI hardware-path stage contents (`waterMap`, register combiners,
-  nv_texshader tcGens, sunHalfAngle). Every occurrence but stalin_1wet sits
-  behind a `requires` gate this profile fails, so dropping them reproduces
-  retail on fallback hardware. The ungated `tcGen environment` stages
+- The ATI stages and the `texEnvCombine` ones (sunHalfAngle). Every
+  occurrence but stalin_1wet sits behind a `requires` gate vcod's two cards
+  fail. The ungated `tcGen environment` stages
   (stalin_1wet, mp_ship's doors and windows) draw (§3).
 - Fog: the script keywords stay inert, but stock MP fog does not come from
   them. `fogvars` / `skyfogvars` occur only in SP sky blocks (pak4/pak9
@@ -2163,8 +2262,7 @@ out between the sun's NDC reaching the screen edge and 1.6.
 - PENDING HUMAN REVIEW: pixel-truth against the retail renderer. The above
   shows surfaces render as authored; only a side-by-side with the real game
   settles the last percent of blending and sky shading.
-- Known divergences, in §8 and 8.1: NV/ATI hw-path stages dropped (retail
-  fallback parity), `deformVertexes` syncNormal, projectionShadow and
+- Known divergences, in §8 and 8.1: `deformVertexes` syncNormal, projectionShadow and
   text0-7 inert, script fog keywords inert (no stock MP map sets fog from a
   script; the fog every map shows arrives in configstring 12 and is
   rendered), `$dlight` bundles and the mp_ship deckflag image have

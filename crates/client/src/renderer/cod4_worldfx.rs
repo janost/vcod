@@ -133,6 +133,7 @@ fn make(
             false,
             blend,
             depth_write,
+            wgpu::CompareFunction::LessEqual,
             cull,
         ),
         _ => distort_pipeline(

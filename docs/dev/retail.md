@@ -390,12 +390,12 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2
   the view.)
 - The spectator HUD is masked: vcod's CoD1 HUD has no `cg_draw2D`, and its
   spectator HUD differs from retail's.
-- Mesa gives retail `GL_ATI_fragment_shader` and `GL_NV_fog_distance`, so it
-  draws bump-mapped water and radial fog. vcod has the fog, but draws the
-  scripts' water stages for cards without the first
-  (`cod11-shader-scripts.md` 7).
-  `MESA_EXTENSION_OVERRIDE="-GL_ATI_fragment_shader"` puts retail on the
-  same path.
+- Mesa gives retail `GL_ATI_fragment_shader`, whose stock water program reads
+  a register nothing wrote: `harbor_water`, `ship_deck` and `sicily_shore`
+  show a water colour no card is known to have drawn. A pak with the program
+  made whole gives the water to compare with (`cod11-shader-scripts.md` 7.1);
+  run.sh links the paks named `pak*`, so `COD_DIR` can be a folder of links
+  with it.
 - On CoD2 every edge differs by a thin line: vcod's picture lies about half
   a pixel up and left of retail's (INFERRED: Direct3D 9's pixel centres).
   The blocks average it out.
