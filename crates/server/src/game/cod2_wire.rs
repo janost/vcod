@@ -411,7 +411,7 @@ impl Cod2Level {
         let viewer = client_num as usize;
         match frame {
             None => {
-                let hidden = withheld(&self.rt.snapshot_scopes(), viewer);
+                let hidden = withheld(&self.rt.snapshot_scopes(true), viewer);
                 (self.cull(live, &hidden, client_num, ps, 0), None)
             }
             Some(f) => {
@@ -501,7 +501,7 @@ impl Cod2Level {
                 .flatten();
             clients.push(archived);
         }
-        let scopes = self.rt.snapshot_scopes();
+        let scopes = self.rt.snapshot_scopes(false);
         let frame = Frame {
             time: self.level_time(),
             unread: world.is_none(),

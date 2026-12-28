@@ -446,14 +446,13 @@ pub fn loop_sounds(
 
 use vcod_cod4::net::flags::SOLID_BMODEL;
 
-/// Where `CG_AddEntityLoopSound` plays `e`'s loop (cod4-sound.md 4): its drawn origin, else its
-/// `trBase`, and for a brush model (`solid` 0xffffff) that plus its bounds' middle, unturned.
+/// Where `CG_AddEntityLoopSound` plays the loop of `e` at `o` (cod4-sound.md 4): there, and for a
+/// brush model (`solid` 0xffffff) that plus its bounds' middle, unturned.
 pub fn loop_origin(
     e: &vcod_cod4::net::delta::EntityState,
-    drawn: Option<Vec3>,
+    o: Vec3,
     bounds: &dyn Fn(usize) -> Option<(Vec3, Vec3)>,
 ) -> Vec3 {
-    let o = drawn.unwrap_or_else(|| crate::play::cod4::origin_of(e));
     if ent_u32(e, "solid") != SOLID_BMODEL {
         return o;
     }
@@ -1005,14 +1004,15 @@ mod tests {
             let w = t.iter().find(|f| f.name == name).unwrap().word();
             e.0[w] = v;
         };
-        set(&mut e, "lerp.pos.trBase[0]", 100f32.to_bits());
         set(&mut e, "index", 2);
         let bounds =
             |i: usize| (i == 2).then_some((Vec3::new(-8.0, 0.0, 0.0), Vec3::new(8.0, 64.0, 32.0)));
-        assert_eq!(loop_origin(&e, None, &bounds), Vec3::new(100.0, 0.0, 0.0));
-        assert_eq!(loop_origin(&e, Some(Vec3::Z), &bounds), Vec3::Z);
+        assert_eq!(loop_origin(&e, Vec3::Z, &bounds), Vec3::Z);
         set(&mut e, "solid", SOLID_BMODEL);
-        assert_eq!(loop_origin(&e, None, &bounds), Vec3::new(100.0, 32.0, 16.0));
+        assert_eq!(
+            loop_origin(&e, Vec3::Z, &bounds),
+            Vec3::new(0.0, 32.0, 17.0)
+        );
     }
 
     #[test]
@@ -1294,8 +1294,8 @@ mod tests {
         assert!(playing.contains("mp_hit_alert"), "{playing:?}");
     }
 
-    /// Under the probe gsc `loop_stop`: one looping entity is deleted, one hidden, one stops its
-    /// loop (cod4-sound.md 4). Needs an adapter.
+    /// Under the probe gsc `loop_stop`: one looping entity is deleted, one hidden and moved, one
+    /// stops its loop (cod4-sound.md 4). Needs an adapter.
     #[test]
     fn cod4_live_entity_loops_stop_when_their_entity_goes() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1326,7 +1326,7 @@ mod tests {
         let over = Arc::new(AtomicBool::new(false));
         let restart = over.clone();
         let mut asked = false;
-        let Some(frames) = run_held(
+        let Some((frames, models)) = run_held(
             &mut sv,
             move |addr| hear_loops(&root, addr, &over),
             move |sv, now, next| {
@@ -1348,11 +1348,29 @@ mod tests {
                 .rposition(|f| f.iter().any(|n| n.starts_with(prefix)))
         };
         let freed = last("mp_cobra_helicopter").expect("the freed loop never played");
-        let hidden = last("mp_hind_helicopter").expect("the hidden loop never played");
         let stopped = last("veh_mig29_").expect("the stopped loop never played");
         let end = frames.len() - 1;
-        assert!(freed < hidden && hidden < stopped && stopped < end);
-        // The kept loop and its secondary, and the map's ambient.
+        assert!(freed < stopped && stopped < end);
+        // The hidden model drew until it was hidden, and its loop rose with it.
+        let hidden = models.iter().position(|m| m.hidden).expect("never hidden");
+        assert!(freed < hidden && hidden < stopped);
+        // The frame draws a snapshot behind the newest.
+        let drew = models
+            .iter()
+            .rposition(|m| m.drew)
+            .expect("the model never drew");
+        assert!(
+            drew < hidden + 10,
+            "the hidden model drew {} frames on",
+            drew - hidden
+        );
+        let from = models[hidden - 1].height;
+        let rising = |m: &LoopingModel| (100.0..400.0).contains(&(m.height - from));
+        assert!(
+            models.iter().any(rising),
+            "the hidden loop jumped 512 units"
+        );
+        // The kept loop, the hidden one and their secondaries, and the map's ambient.
         let mut at_end: Vec<&str> = frames[end]
             .iter()
             .map(String::as_str)
@@ -1363,7 +1381,8 @@ mod tests {
             at_end,
             [
                 "cobra_helicopter_dying_layer",
-                "cobra_helicopter_dying_loop"
+                "cobra_helicopter_dying_loop",
+                "mp_hind_helicopter"
             ]
         );
         // The chain went with its primary, in the same frame.
@@ -1526,13 +1545,20 @@ mod tests {
         Some(frames)
     }
 
+    /// `loop_stop`'s looping model in one frame, `height` its loop's.
+    struct LoopingModel {
+        hidden: bool,
+        drew: bool,
+        height: f32,
+    }
+
     /// Each frame's looping voices by alias, from the probe's loops on; `None` without an adapter.
     /// `over` asks for the round's restart, which it then checks.
     fn hear_loops(
         root: &std::path::Path,
         addr: std::net::SocketAddr,
         over: &std::sync::atomic::AtomicBool,
-    ) -> Option<Vec<Vec<String>>> {
+    ) -> Option<(Vec<Vec<String>>, Vec<LoopingModel>)> {
         use crate::audio::{AudioOpts, AudioSystem, bank};
         use crate::play::cod4::{Cod4Session, Connect};
         use crate::renderer::Renderer;
@@ -1579,6 +1605,7 @@ mod tests {
         let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
         let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
         let mut frames: Vec<Vec<String>> = Vec::new();
+        let mut models = Vec::new();
         let start = clk_now();
         let mut last = start;
         // The round's leavings: a voice, and the restarts before it.
@@ -1649,10 +1676,26 @@ mod tests {
             audio.step(&c.entity_positions(), &HashMap::new(), None);
             if !frames.is_empty() || looping.iter().any(|n| n == "mp_cobra_helicopter") {
                 frames.push(looping);
+                let gs = c.session.gamestate().unwrap();
+                let ents = &c.session.client().snapshots.last().unwrap().entities;
+                let hind = |e: &&vcod_cod4::net::delta::EntityState| {
+                    let n = ent_u32(e, "loopSound");
+                    n > 0 && gs.text(CS_SOUND_ALIASES + n as u16) == "mp_hind_helicopter"
+                };
+                let e = ents.iter().find(hind).expect("the hind loop left");
+                let n = e.number();
+                let drew = c.drawn_names.borrow().iter().any(|d| d.2 == n);
+                let hidden = ent_u32(e, "lerp.eFlags") & 0x20 != 0;
+                let height = c.entity_positions()[&n].z;
+                models.push(LoopingModel {
+                    hidden,
+                    drew,
+                    height,
+                });
             }
             clk_sleep(Duration::from_millis(16));
         }
         c.session.disconnect();
-        Some(frames)
+        Some((frames, models))
     }
 }

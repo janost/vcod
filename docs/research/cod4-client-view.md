@@ -951,7 +951,7 @@ cod4-effects.md and cod4-sound.md.
   is pending a human's look.
 - The sounds riding an entity follow it into the mixer's step
   (`Cod4Client::entity_positions`): a drawn model's drawn origin,
-  anything else's newest `trBase`.
+  anything else's position trajectory at the drawn time.
 - The helicopter's compass entry is `cod4_radar`'s (cod4-hud.md 15.7).
   Left out: the wash's and smoke's lighting and the rotor blur's look,
   which a human checks.
@@ -1257,6 +1257,15 @@ jump and a drop off a roof (the eye and the gun dip).
   capture).
 - Trap: without `partBits` every sedan draws both glass pairs over each other,
   inside and out (cod4-client-perf.md 15).
+
+### 15.1 An entity with `eFlags` 0x20
+
+`CG_ProcessEntity` (0x435440) calls a handler by `eType` (the table at
+0x435590), and each one that draws a model returns first for `eFlags` 0x20:
+`eType` 0 (0x432823), 1 and 2 (0x445370, 0x445525), 3 (0x4328b2), 4
+(0x432e93), 6 and 13 (0x43370d), 11 (0x432de6), 12 and 14 (0x44f7d3). VERIFIED (the
+instructions). So a hidden entity that is still sent for its loop
+(cod4-gsc.md 9.5) draws no model and no shadow. vcod: `Visual::Hidden`.
 
 ## 16. The third-person view
 

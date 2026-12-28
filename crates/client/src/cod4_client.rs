@@ -22,7 +22,8 @@ use crate::cod4_viewmodel::{Cod4View, tag_to_world};
 use crate::console;
 use crate::console::shell::{Effect, Shell};
 use crate::play::cod4::{
-    BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, weapon_list,
+    BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, position_at,
+    weapon_list,
 };
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
@@ -1059,7 +1060,9 @@ impl Cod4Client {
                 Some((m.mins, m.maxs))
             };
             let pos_of = |s: &vcod_cod4::net::delta::EntityState| {
-                cod4_audio::loop_origin(s, drawn.get(&s.number()).copied(), &bounds)
+                let at = drawn.get(&s.number()).copied();
+                let at = at.unwrap_or_else(|| position_at(s, scene.render_time));
+                cod4_audio::loop_origin(s, at, &bounds)
             };
             let loops = cod4_audio::loop_sounds(ents, &cs, &e.client_sounds, &pos_of);
             cx.audio.set_loop_aliases(cx.fs, &loops);
@@ -2340,7 +2343,8 @@ impl Cod4Client {
         out
     }
 
-    /// A drawn model's where it drew: the sounds riding the entities follow them.
+    /// A drawn model's where it drew, another's off its trajectory: the sounds riding the entities
+    /// follow them.
     pub(crate) fn entity_positions(&self) -> HashMap<u32, Vec3> {
         let mut out: HashMap<u32, Vec3> = self
             .session
@@ -2350,7 +2354,7 @@ impl Cod4Client {
             .map(|s| {
                 s.entities
                     .iter()
-                    .map(|e| (e.number(), crate::play::cod4::origin_of(e)))
+                    .map(|e| (e.number(), position_at(e, self.render_time)))
                     .collect()
             })
             .unwrap_or_default();

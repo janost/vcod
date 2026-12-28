@@ -407,8 +407,9 @@ replay gate resolves each it meets).
   `veh_mig29_close_loop2` after each strike).
 
 - A looping voice tied to an entity stops once the entity is freed,
-  leaves the snapshot (`hide`) or drops its `loopSound`, its secondaries
-  with it, on that frame's reap. VERIFIED live (the gate
+  leaves the snapshot or drops its `loopSound`, its secondaries
+  with it, on that frame's reap. `hide` alone stops none: the server still
+  sends the entity (cod4-gsc.md 9.5), and its loop follows it. VERIFIED live (the gate
   `cod4_audio::tests::cod4_live_entity_loops_stop_when_their_entity_goes`:
   vcod-server running `crates/cod4/tests/fixtures/gsc/loop_stop`, our
   client through `Cod4Client::pump`).
