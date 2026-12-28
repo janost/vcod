@@ -2019,6 +2019,13 @@ impl FxSystem {
             .collect()
     }
 
+    /// The tags something rides and where each was last posed.
+    #[cfg(test)]
+    pub(crate) fn ridden(&self) -> Vec<(TagBolt, Option<Vec3>)> {
+        let at = |b: &TagBolt| self.bolts.get(&Bolt::Tag(*b)).map(|f| f.origin);
+        self.tag_bolts().iter().map(|b| (*b, at(b))).collect()
+    }
+
     /// `CG_PlayFxOnTag` (cgame 0x3001db80): only the effect's `relative`
     /// elements follow the tag after this frame (`PlayEffect` 0x493870, R10).
     pub fn spawn_on_tag(

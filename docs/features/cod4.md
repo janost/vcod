@@ -171,7 +171,7 @@ The weapon byte is the client's own pick
   restart sets them back ([cod4-world.md](../research/cod4-world.md) 13).
 - The airstrike's jets and the helicopter with turning rotors, rotor
   wash, damage-stage smoke and fire, and `playFxOnTag` effects on any
-  model's tags (11).
+  model's and player's tags (11, 16.4).
 - Mounted guns with barrels at the wire's gun angles and their fire anim.
   A gunner's eye sits at `tag_player`; other gunners sit on their guns.
 

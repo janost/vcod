@@ -329,11 +329,12 @@ impl ScriptRuntime {
     }
 
     /// Who this frame's entities are kept from: each temp entity's scope and the `r.clientMask`
-    /// that `hide` and `showToPlayer` write.
-    pub fn snapshot_scopes(&self) -> Vec<(u32, crate::game::temp_entity::Scope)> {
+    /// that `hide` and `showToPlayer` write. A `live` snapshot reads a set `r.broadcastTime` ahead
+    /// of the mask, an archived one does not (cod4-gsc.md 9.5).
+    pub fn snapshot_scopes(&self, live: bool) -> Vec<(u32, crate::game::temp_entity::Scope)> {
         use crate::game::temp_entity::Scope;
         let ents = self.host.ents.iter_inuse();
-        let masked = ents.filter(|(_, e)| e.hidden_from != 0);
+        let masked = ents.filter(|(_, e)| e.hidden_from != 0 && !(live && e.broadcast_time != 0));
         (self.temp_entities().map(|(n, te)| (n, te.scope)))
             .chain(masked.map(|(id, e)| (id.0, Scope::Clients(!e.hidden_from))))
             .collect()
