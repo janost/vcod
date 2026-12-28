@@ -76,7 +76,11 @@ pub fn run(
 ) -> Step {
     // With no ground, or one that moves, an item falls from where it is (0x80908cb; cod4-combat.md
     // 6.1). In flight its `groundEntityNum` is 0, so one met mid-air falls on from rest.
-    if (it.ground == NONE || moves(it.ground)) && it.tr_type != TR_GRAVITY && it.tr_type != 10 {
+    if (it.ground == NONE || moves(it.ground))
+        && !it.hangs
+        && it.tr_type != TR_GRAVITY
+        && it.tr_type != 10
+    {
         it.tr_type = TR_GRAVITY;
         it.start_ms = now;
         it.base = it.origin;
@@ -115,11 +119,7 @@ pub fn run(
         angles.z = (f64::from(angles.z) + 90.0) as f32;
     }
     it.angles = angles;
-    it.tr_type = TR_STATIONARY;
-    it.start_ms = 0;
-    it.duration_ms = 0;
-    it.base = it.origin;
-    it.delta = Vec3::ZERO;
+    it.stand(it.origin);
     // `Trace_GetEntityHitId` (0x811a870).
     it.ground = ground;
     Step::Kept
@@ -249,6 +249,7 @@ mod tests {
             origin,
             angles: Vec3::ZERO,
             ground: NONE,
+            hangs: false,
             clip: 0,
             stock: 0,
             alt: Default::default(),

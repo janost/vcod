@@ -340,6 +340,47 @@ fn a_dropped_weapon_is_notified_touch_then_trigger() {
     assert!(level.pm_state(slot).unwrap().ammo.iter().sum::<i32>() > 0);
 }
 
+/// Retail's answers on the same spot (cod4-combat.md 6.1.1), each unknown class on a thread of its
+/// own.
+#[test]
+fn a_script_spawns_a_weapon_and_reads_where_it_lies() {
+    let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
+        return;
+    };
+    let rt = &mut sv.game.level.as_mut().unwrap().rt;
+    rt.install_for_test(
+        "ask()\n{\n\tspot = (1400, -2000, 128.125);\n\thung = spawn(\"weapon_AK47_mp\", spot + (0, 0, 50), 1);\n\thung.origin = spot;\n\thung.angles = (0, 30, 0);\n\tfell = spawn(\"weapon_m16_gl_mp\", spot + (60, 0, 0));\n\tlevel.first = lies(hung) + lies(fell);\n\tthread one(\"weapon_nosuch_mp\");\n\tthread one(\"weapon_none\");\n\tthread one(\"item_health\");\n\tthread one(\"script_brushmodel\");\n\twait 1.5;\n\tlevel.last = lies(hung) + lies(fell);\n}\n\
+         lies(gun)\n{\n\treturn gun.classname + \" \" + gun.model + \" \" + gun.origin + \" \" + gun.angles + \"; \";\n}\n\
+         one(name)\n{\n\tspawn(name, (0, 0, 5000));\n}\n",
+    );
+    let entry = rt.entry_for_test().to_string();
+    rt.start_script_thread_for_test(&entry, "ask", None, |_| Vec::new());
+    run(&mut sv, &mut now, 2000);
+    let rt = &mut sv.game.level.as_mut().unwrap().rt;
+    let hung = "weapon_AK47_mp weapon_ak47 (1400, -2000, 128.125) (0, 30, 0); ";
+    let fell = |z| format!("weapon_m16_gl_mp weapon_m16gr_sp (1460, -2000, {z}) (0, 0, 90); ");
+    assert_eq!(
+        rt.level_field_str("first"),
+        hung.to_string() + &fell("128.125")
+    );
+    assert_eq!(
+        rt.level_field_str("last"),
+        hung.to_string() + &fell("67.125")
+    );
+    let aborts = rt.aborts();
+    let names = [
+        "weapon_nosuch_mp",
+        "weapon_none",
+        "item_health",
+        "script_brushmodel",
+    ];
+    assert_eq!(aborts.len(), names.len(), "{aborts:?}");
+    for (abort, name) in aborts.iter().zip(names) {
+        let text = format!("unable to spawn \"{name}\" entity");
+        assert!(abort.contains(&text), "{abort}");
+    }
+}
+
 /// `Touch_Item`'s ammo-only take (0x8060dd4, 0x8091d44; cod4-combat.md 6.2.1):
 /// the clip stays with the item.
 #[test]

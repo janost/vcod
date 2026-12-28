@@ -1241,8 +1241,46 @@ starts it loads `weapon_mp5_mp` too. A weapon the level has not once it runs, an
 unknown one at any time, `item_health` and any other unknown class are a script
 error, `unable to spawn "<classname>" entity`.
 
-vcod: the call makes a bare entity, with no item and no error. Its row on the
-wire and the ammo it hands over are not measured.
+`GScr_Spawn` (0x80bf638) takes a number before it asks `G_CallSpawnEntity`
+(0x80c8af8), whose refusal is the error and frees nothing. A `weapon_` name goes
+through 0x80a2182, which loads a weapon only while the level starts. The other
+classes are the table at 0x821f920: `info_notnull`, `info_notnull_big`,
+`trigger_radius`, `script_model`, `script_origin`, `script_vehicle_collmap`.
+VERIFIED (the instructions, the table).
+
+`G_SpawnItem` (0x8090750): `eType` 3, `index` the weapon plus 128 times the
+model, box +-1, contents 0x407c0108, `clientNum` 64, flags 0x1000. With the map's
+spawn vars gone (0x836fff4) it sets handler 0x12 and, without `spawnflags` 1,
+`groundEntityNum` 1023 and 90 more roll, then links. VERIFIED (the instructions,
+0x80907b4..0x809088a). `G_RunItem` never drops one with `spawnflags` 1
+(0x8090927), though a client in slot 0 is its ground 0. VERIFIED (the
+instructions, the capture).
+
+Its ammo (0x8090072): a total drawn from `dropAmmoMin` to `dropAmmoMax`, then a
+clip drawn from 0 to `clipSize` (1 without a draw when that is 1), the rest the
+stock; a clip past the total takes it all. None with the greater of the two
+below 0 or a total of 0. The alt mode fills the second slot the same way, unless
+it has a shared ammo cap. VERIFIED (the instructions).
+
+VERIFIED, a loopback capture on mp_crash
+(`crates/cod4/tests/fixtures/net/play-1.7-items-taker.txt`, its probe
+`fixtures/gsc/items`), one client who presses nothing. `cod4::capture_ab`'s
+`cod4_items_ab` replays it off the recovered seed (10.9), every playerstate and
+entity word of its 8 s:
+
+| Case | Observed |
+|---|---|
+| flags 1 | `pos.trType` 0, `groundEntityNum` 0, `clientNum` 64, no roll; it hangs for good |
+| flags 0 | `pos.trType` 5 from the spawn's frame, `groundEntityNum` 1023, `apos.trBase` (0, 0, 90); then 3 for 50 ms, and at rest 0 with ground 1022 |
+| `.angles` written after the call | on the wire in the same frame |
+| `delete()` | gone from that frame's snapshot |
+| spawned on a holder | taken in the next frame, clip and stock into the reserve |
+| on a holder of another weapon of its ammo slot (`m4_mp`) | the stock taken, the item left with its clip |
+| a grenade on a holder with none | into the clip |
+| a flash or smoke grenade not of his `offhandSecondary` | left lying (0x8052526) |
+
+vcod: `builtins::cod4::spawn_weapon`, `Item4::hangs`. The item's second slot and
+the use key's swap: 6.2.1 and cod4-gsc.md 9.1.2.
 
 ### 6.2 The touch
 
@@ -1363,9 +1401,7 @@ triggers; the box test is `game::cod4::item::player_touches`, held by
   and `trigger`) and `a_weapon_on_the_same_ammo_slot_takes_the_stock_only`
   (`m16_gl_mp`'s item to a holder of `g36c_gl_mp`: 60 stock taken, the
   clip of 30 left) hold it. VERIFIED (the tests, ours). Left out:
-  `pickupPrints`' lines, the item's second slot (vcod's items carry one
-  weapon) and `Touch_Item`'s `offhandClass` test (0x8052526, called at
-  0x80921c2), which a dropped primary always passes.
+  `pickupPrints`' lines.
 - The damage soak (10.7) stalled with these rules at
   `KillInKillcam(1)`'s check: the shooter, killed there, never left its
   killcam. The cause was the script VM's notify index, not the

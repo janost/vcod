@@ -2165,6 +2165,10 @@ impl GameHost {
         }
     }
 
+    fn item4_mut(&mut self, id: EntId) -> Option<&mut crate::game::cod4::combat::Item4> {
+        (self.as_cod4_mut()?.items.iter_mut()).find(|i| i.id == id)
+    }
+
     /// CoD2's state; panics on another game's host. For CoD2's own modules, where the builtin table
     /// or the level proves the game; shared code takes [`Self::as_cod2`].
     pub fn cod2(&self) -> &Cod2HostState {
@@ -3044,6 +3048,18 @@ impl Host for GameHost {
                 _ => {}
             }
         }
+        // A CoD4 weapon in the world lies where `G_RunItem` has it.
+        if (except == ORIGIN || except == ANGLES)
+            && let Some(c4) = self.as_cod4()
+            && let Some(it) = c4.items.iter().find(|i| i.id == ent)
+        {
+            let v = if except == ORIGIN {
+                it.origin
+            } else {
+                it.angles
+            };
+            return Some(Value::Vector(v.into()));
+        }
         // A corpse's `origin` is its `r.currentOrigin`, which its fall moves; the engine slot is
         // never written for one (cod2-hud.md 19.1), nor its `angles`.
         if except == ORIGIN
@@ -3109,12 +3125,18 @@ impl Host for GameHost {
             }
             if let Value::Vector(v) = value {
                 self.movers.set_angles(ent, glam::Vec3::from_array(v));
+                if let Some(it) = self.item4_mut(ent) {
+                    it.angles = v.into();
+                }
             }
         }
         if ent.0 < FIRST_HUD_ELEM && cx.resolve_folded(field) == "origin" {
             if let Value::Vector(v) = value {
                 self.missiles.set_origin(ent, glam::Vec3::from_array(v));
                 self.movers.set_origin(ent, glam::Vec3::from_array(v));
+                if let Some(it) = self.item4_mut(ent) {
+                    it.stand(v.into());
+                }
             }
             self.link_entity(cx, ent);
         }

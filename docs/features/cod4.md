@@ -445,6 +445,9 @@ against a retail kill capture, entity numbers included:
   one on its ammo slot who touches it, falling or at rest, within 1.7's
   reach, with its `touch` and `trigger` notifies (6.2)), and
   the killcam with the world as it was.
+- A script's `spawn("weapon_...")` lays or hangs a gun with retail's
+  ammo draws, to be taken like a dropped one; an unknown class is
+  retail's script error (6.1.1).
 - Frag, smoke and flash grenades are pulled, cooked, thrown and bounce,
   off static models too. A replayed frag matches retail word for word,
   spin included: the server draws glibc `rand()` as 1.7's one stream
@@ -521,6 +524,7 @@ Most need `COD4_DIR` and pass vacuously without it.
 | `cod4_combat_ab`, `shot_aim_ab` | shots, damage and kills against a retail capture ([cod4-combat.md](../research/cod4-combat.md)) |
 | `cod4::wire_ab` | the server's walk replay and follow against retail |
 | `cod4_movers_ab` | a script mover under, beside and over a player (cod4-pmove.md 21) |
+| `cod4_items_ab` | weapons a script spawns beside and on a player (cod4-combat.md 6.1.1) |
 | `hardpoint_ab`, `planefx_ab`, `prematch_ab`, `oob_ab` | hardpoints, plane effects, the prematch HUD, connectionless replies |
 | census tests (`crates/cod4/tests`) | every stock map's materials, clip, cull, sun shadow, sounds, effects, HUD assets |
 | `cod4_live_*` | a vcod-server and client in process on a simulated clock |

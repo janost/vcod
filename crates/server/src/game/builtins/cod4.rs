@@ -7,13 +7,14 @@ use super::args::{double, noop, string, vector};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use vcod_gsc::{Cx, ErrorKind, Host, Value};
+use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
 use super::cvar;
 use super::{Builtin, Recv, Ret};
+use crate::game::cod4::combat::{AltAmmo, ITEM_NO_OWNER, Item4};
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
-use vcod_common::net::protocol::CsRange;
+use vcod_common::net::protocol::{CsRange, ENTITYNUM_NONE};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("getdvar", cvar::get_cvar),
@@ -496,36 +497,91 @@ fn registered_bits(count: usize) -> String {
 pub fn register_weapon_pickup(host: &mut GameHost, name: &str) -> Result<(), ErrorKind> {
     if host.cod4().weapon_files.contains_key(name) {
         let index = register_weapon(host, name)?;
-        pickup_ammo_draws(host, index);
+        // The stock scripts delete the maps' pickups: only the draws are kept.
+        pickup_ammo(host, index);
     }
     Ok(())
 }
 
-/// `G_SpawnItem`'s ammo for a weapon pickup (0x8090072; cod4-combat.md 10.9). The stock scripts
-/// delete the maps' pickups before the baselines, so only the `rand` draws are kept.
-fn pickup_ammo_draws(host: &mut GameHost, index: usize) {
-    let draws = |d: &crate::game::cod4::weapons::WeaponDef4| {
-        let (lo, hi) = (
-            d.drop_ammo_min.min(d.drop_ammo_max),
-            d.drop_ammo_min.max(d.drop_ammo_max),
-        );
-        (hi >= 0).then_some((lo, hi - lo + 1, d.clip_size))
-    };
-    let table = &host.cod4().table;
-    let Some(d) = table.get(index) else {
-        return;
-    };
-    let alt = table
-        .get(d.alt)
-        .filter(|a| d.alt > 0 && a.shared_ammo_cap.is_none());
-    let runs = [draws(d), alt.and_then(draws)];
-    let c4 = host.cod4_mut();
-    for (lo, span, clip) in runs.into_iter().flatten() {
-        let stock = lo + c4.rand() % span;
-        if stock > 0 && clip != 1 {
-            c4.rand();
-        }
+/// `G_SpawnItem` (0x8090750; cod4-combat.md 6.1.1) on the script's entity `id` for weapon `index`:
+/// under `spawnflags` 1 it hangs with its ground at 0, else it falls on its side.
+pub fn spawn_weapon(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, hangs: bool) {
+    let (own, alt) = pickup_ammo(host, index);
+    let place = ["origin", "angles"].map(|f| host.vec_field(cx, id, f));
+    let [origin, mut angles] = place;
+    if !hangs {
+        angles.z += 90.0;
     }
+    let c4 = host.cod4_mut();
+    let model = c4.weapons.get(index - 1).and_then(|n| {
+        let file = c4.weapon_files.get(n)?;
+        file.world_models.first()?.clone()
+    });
+    c4.items.push(Item4 {
+        id,
+        weapon: index as u32,
+        model: 0,
+        owner: ITEM_NO_OWNER,
+        clear_owner_at: 0,
+        tr_type: crate::game::cod4::missile::TR_STATIONARY,
+        start_ms: 0,
+        duration_ms: 0,
+        base: origin,
+        delta: glam::Vec3::ZERO,
+        origin,
+        angles,
+        ground: if hangs { 0 } else { ENTITYNUM_NONE },
+        hangs,
+        clip: own.clip,
+        stock: own.stock,
+        alt,
+    });
+    if let Some(m) = model {
+        let (field, m) = (cx.intern_folded("model"), cx.intern_exact(&m));
+        let _ = host.write_field(cx, id, field, Value::String(m));
+    }
+}
+
+/// `G_SpawnItem`'s ammo for a weapon pickup, its own and its alt mode's (0x8090072; cod4-combat.md
+/// 10.9). An alt with a shared ammo cap stays off the item.
+fn pickup_ammo(host: &mut GameHost, index: usize) -> (AltAmmo, AltAmmo) {
+    let table = &host.cod4().table;
+    let range = |w: usize| {
+        let d = table.get(w)?;
+        let (a, b) = (d.drop_ammo_min, d.drop_ammo_max);
+        Some((w as u32, a.min(b), a.max(b), d.clip_size))
+    };
+    let own_cap = |w: &usize| table.get(*w).is_some_and(|a| a.shared_ammo_cap.is_none());
+    let alt = (table.get(index).map(|d| d.alt)).filter(|w| *w > 0 && own_cap(w));
+    let runs = [range(index), alt.and_then(range)];
+    let c4 = host.cod4_mut();
+    let [own, alt] = runs.map(|r| {
+        let Some((weapon, lo, hi, clip_size)) = r else {
+            return AltAmmo::default();
+        };
+        let none = AltAmmo {
+            weapon,
+            ..Default::default()
+        };
+        if hi < 0 {
+            return none;
+        }
+        let all = lo + c4.rand() % (hi - lo + 1);
+        if all <= 0 {
+            return none;
+        }
+        let clip = match clip_size {
+            1 => 1,
+            n => c4.rand() % (n + 1),
+        };
+        let clip = clip.min(all);
+        AltAmmo {
+            weapon,
+            clip,
+            stock: all - clip,
+        }
+    });
+    (own, alt)
 }
 
 /// `G_GetWeaponIndexForName` (0x80a2182): during the level's load it registers a weapon the zones

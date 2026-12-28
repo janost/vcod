@@ -904,3 +904,21 @@ const MOVERS_GAPS: &[(&str, &str)] = &[
 fn cod4_movers_ab() {
     pair_ab("cod4_movers_ab", &MOVERS, MOVERS_GAPS);
 }
+
+const ITEMS: Pair = Pair {
+    // The `items` gsc spawns weapons beside a client, then one after the other on him
+    // (cod4-combat.md 6.1.1).
+    name: "items",
+    seed: 3166821241,
+    gsc: Some("items"),
+    until: None,
+    probes: &["taker"],
+    ties: &[],
+    cvars: &[("fs_game", "mods/vcodprobe")],
+};
+
+/// `G_SpawnItem`'s row, fall and ammo draws, and `Touch_Item` on each.
+#[test]
+fn cod4_items_ab() {
+    pair_ab("cod4_items_ab", &ITEMS, &[]);
+}

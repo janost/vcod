@@ -27,6 +27,15 @@ const INV_ALTMODE: i32 = 3;
 const OFFHAND_SMOKE: i32 = 2;
 const OFFHAND_FLASH: i32 = 3;
 
+/// 0x8052526: a flash or smoke grenade goes only to who has its class as his secondary.
+pub(super) fn fits_secondary(offhand_class: i32, secondary: u32) -> bool {
+    match offhand_class {
+        OFFHAND_FLASH => secondary == 1,
+        OFFHAND_SMOKE => secondary == 0,
+        _ => true,
+    }
+}
+
 /// What a use-list entry is.
 #[derive(Clone, Copy, Debug)]
 enum UseKind {
@@ -250,12 +259,7 @@ impl Cod4Level {
         }
         let can = |w: usize| {
             c4.table.get(w).is_some_and(|d| {
-                let kind_ok = match d.offhand_class {
-                    OFFHAND_FLASH => ps.offhand_secondary == 1,
-                    OFFHAND_SMOKE => ps.offhand_secondary == 0,
-                    _ => true,
-                };
-                kind_ok && !ps.has_weapon(w as u32)
+                fits_secondary(d.offhand_class, ps.offhand_secondary) && !ps.has_weapon(w as u32)
             })
         };
         let w = weapon as usize;
@@ -278,6 +282,12 @@ impl Cod4Level {
             return;
         };
         p.ps.set(ps!("cursorHint"), 0);
+        // `G_FreeEntity` cleared it inside a script's `delete()`.
+        let ents = &self.rt.host.ents;
+        let named = ents.handle(p.ps.word(ps!("cursorHintEntIndex")));
+        if named.and_then(|id| ents.get(id)).is_none_or(|e| e.unlinked) {
+            p.ps.set(ps!("cursorHintEntIndex"), ENTITYNUM_NONE);
+        }
         if p.ps.word(ps!("throwBackGrenadeOwner")) == ENTITYNUM_NONE {
             p.ps.set(ps!("throwBackGrenadeTimeLeft"), 0);
         }
