@@ -1,6 +1,6 @@
 //! The one frame loop of the client-driven tests, for any number of clients.
 
-use super::{ADDR, ClientEnd, FRAME_MS, Join, ProbeHold, Queues, SentPackets, holding};
+use super::{ADDR, ClientEnd, CmdInput, FRAME_MS, Join, ProbeHold, Queues, SentPackets, holding};
 use std::cell::RefCell;
 use std::net::SocketAddr;
 use std::rc::Rc;
@@ -105,6 +105,9 @@ pub struct Peer {
     pub join: Option<Join>,
     pub hold: ProbeHold,
     pub input: DirectInput,
+    /// A capture's logged inputs ([`super::Cmds::inputs`]), which override the script's once
+    /// there are any.
+    pub pressed: Vec<(i32, CmdInput)>,
     spawned: bool,
 }
 
@@ -143,14 +146,29 @@ impl Peer {
         }
     }
 
-    /// A net probe's frame: [`ProbeHold`]'s cmds under the direct input while he plays.
-    pub fn send_probe(&mut self) {
+    /// A net probe's frame, unsent: [`ProbeHold`]'s cmds under the direct input or the logged
+    /// one while he plays, else `None` with the empty cmd sent.
+    pub fn probe_cmds(&mut self) -> Option<Vec<UserCmd>> {
         if !self.live() {
-            return self.send_idle();
+            self.send_idle();
+            return None;
         }
-        let mut cmds = self.hold.cmds(&self.cl, 0);
+        let mut cmds = self.hold.cmds(&self.cl, self.input.buttons);
         self.input.apply(&mut cmds);
-        self.cl.send_cmds(&cmds);
+        if !self.pressed.is_empty() {
+            for c in &mut cmds {
+                let i = self.pressed.partition_point(|e| e.0 <= c.server_time);
+                (c.buttons, c.wbuttons, c.up) =
+                    i.checked_sub(1).map_or((0, 0, 0), |i| self.pressed[i].1);
+            }
+        }
+        Some(cmds)
+    }
+
+    pub fn send_probe(&mut self) {
+        if let Some(cmds) = self.probe_cmds() {
+            self.cl.send_cmds(&cmds);
+        }
     }
 
     /// One cmd a snapshot, stamped with its time and at its view, from the spawn on. It keeps
@@ -227,6 +245,7 @@ impl Lobby {
             join: Some(Join::new(team, weapon)),
             hold: ProbeHold::default(),
             input: DirectInput::default(),
+            pressed: Vec::new(),
             spawned: false,
         });
         i
