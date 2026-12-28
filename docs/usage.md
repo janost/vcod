@@ -226,7 +226,7 @@ Common ones:
 | `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. No way to host another patch than the install's ([below](#cod-11-and-15)). |
 | `g_log`, `g_logSync` | `games_mp.log` (below): empty `g_log` turns it off, `g_logSync 1` flushes every line. A `g_log` holding `..` or a colon, or starting at the root, logs nothing. |
 | `fs_homepath` | Where `games_mp.log` and `ban.txt` go. Default the home folder, else the `--game-dir`. CoD2 serves downloads from here first, then the game dir. Like `fs_game` and `fs_basepath`, set at start only, by `--set` or a config file: rcon and scripts cannot move it. |
-| `sv_allowDownload` | On by default: serve the server's non-stock paks to a client that lacks them. CoD2 serves any `.iwd` a client names under `fs_homepath` or the game dir, nothing else and nothing outside them. `sv_wwwDownload 1` with `sv_wwwBaseURL` redirects instead. |
+| `sv_allowDownload` | On by default: serve the server's non-stock files to a client that lacks them. CoD1 and UO serve the paks they loaded, CoD2 any `.iwd` under `fs_homepath` or the game dir, CoD4 any `.iwd` and the fastfiles in `usermaps/` and the mod's folder. The game's own files are refused, with or without a redirect. `sv_wwwDownload 1` with `sv_wwwBaseURL` redirects instead. |
 | `sv_pure` | 1 by default, as on retail: clients must pass the pure `cp` check. 0 turns it off. |
 | `vc_maxClientsPerIP` | vcod's own, all games: the most slots one public address may hold, connected or connecting. Slots its clients left in the last 2 s count too, against twice the number (or half the server where that is less). Default 4; 0 turns it off. Loopback, private (10/8, 172.16/12, 192.168/16) and link-local addresses are never capped. |
 
@@ -254,6 +254,9 @@ Every game sends a flatline on `quit`, `killserver`, Ctrl-C or, on
 Windows, the console window's X, and when the server ends on an error.
 CoD1 1.5, UO and CoD2 also send each master a status every ten minutes,
 as retail does.
+
+A master whose name does not resolve is logged and looked up again at the
+next heartbeat.
 
 `sv_master1` replaces the default master and `sv_master2`..`5` add
 more, in every game; each gets the game's master port.

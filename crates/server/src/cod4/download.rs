@@ -3,7 +3,7 @@
 //! (0x816f774) and the `download`, `nextdl`, `stopdl`, `donedl`,
 //! `retransdl` and `wwwdl` commands.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use vcod_common::game_dir::Home;
 
@@ -83,14 +83,20 @@ impl Download {
     }
 }
 
-/// A file a client may fetch: an `.iwd` or `.ff` that `home` holds at its name. Retail's
-/// `FS_SV_FOpenFileRead` serves any file under the base and home paths.
-pub fn servable(home: &Home, name: &str) -> Option<PathBuf> {
+/// A file a client may fetch: an `.iwd` that `home` holds at its name, or an `.ff` in `usermaps/`
+/// or the mod's folder `fs_game`: `zone/` holds the stock ones. Retail's `FS_SV_FOpenFileRead`
+/// serves any file under the base and home paths.
+pub fn servable(home: &Home, fs_game: Option<&str>, name: &str) -> Option<PathBuf> {
     let lower = name.to_ascii_lowercase();
-    if !lower.ends_with(".iwd") && !lower.ends_with(".ff") {
+    let rel = vcod_common::game_dir::confined_rel_path(name)?;
+    let under = |dir: &str| {
+        let mut parts = rel.iter();
+        (Path::new(dir).iter()).all(|d| parts.next().is_some_and(|p| p.eq_ignore_ascii_case(d)))
+    };
+    let own_ff = lower.ends_with(".ff") && (under("usermaps") || fs_game.is_some_and(under));
+    if !lower.ends_with(".iwd") && !own_ff {
         return None;
     }
-    let rel = vcod_common::game_dir::confined_rel_path(name)?;
     home.dirs(rel).into_iter().find(|p| p.is_file())
 }
 
@@ -119,10 +125,12 @@ mod tests {
 
     #[test]
     fn refusals_come_in_retail_order() {
-        let open = |n: &str| (n == "mods/m/a.iwd").then(|| DownloadFile::from_bytes(vec![1u8; 10]));
+        let open = |n: &str| (n != "mods/m/b.iwd").then(|| DownloadFile::from_bytes(vec![1u8; 10]));
         for (allow, name, key) in [
             (false, "mods/m/a.iwd", "EXE_AUTODL_SERVERDISABLED_PURE"),
             (true, "main/iw_00", "EXE_CANTAUTODLGAMEPAK"),
+            (true, "main/iw_00.iwd", "EXE_CANTAUTODLGAMEPAK"),
+            (true, "/Main\\.\\IW_00.IWD", "EXE_CANTAUTODLGAMEPAK"),
             (true, "mods/m/b.iwd", "EXE_AUTODL_FILENOTONSERVER"),
         ] {
             let mut d = Download::default();
@@ -227,12 +235,15 @@ mod tests {
     }
 
     #[test]
-    fn only_iwds_and_ffs_under_the_root() {
+    fn only_iwds_and_a_mods_or_usermaps_ffs_under_the_root() {
         let root = tempfile::tempdir().unwrap();
         let (install, home) = (&root.path().join("install"), &root.path().join("home"));
         for (dir, file) in [
             (home, "mods/m/a.iwd"),
             (home, "mods/m/server.cfg"),
+            (home, "mods/m/mod.ff"),
+            (home, "zone/english/mp_x.ff"),
+            (install, "zone/english/mp_crash.ff"),
             (install, "usermaps/mp_x/mp_x.ff"),
             (install, "../a.iwd"),
         ] {
@@ -241,9 +252,17 @@ mod tests {
             std::fs::write(path, "").unwrap();
         }
         let files = Home::new(install, Some(home));
-        assert!(servable(&files, "mods/m/a.iwd").is_some());
-        assert!(servable(&files, "usermaps/mp_x/mp_x.ff").is_some());
-        assert!(servable(&files, "mods/m/server.cfg").is_none());
-        assert!(servable(&files, "../a.iwd").is_none());
+        for (name, served) in [
+            ("mods/m/a.iwd", true),
+            ("mods/m/mod.ff", true),
+            ("usermaps/mp_x/mp_x.ff", true),
+            ("mods/m/server.cfg", false),
+            ("../a.iwd", false),
+            ("zone/english/mp_crash.ff", false),
+            ("zone/english/mp_x.ff", false),
+        ] {
+            let got = servable(&files, Some("Mods/m"), name);
+            assert_eq!(got.is_some(), served, "{name}");
+        }
     }
 }

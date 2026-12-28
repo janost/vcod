@@ -116,7 +116,7 @@ fn fetch(base: &Path, home: &Path, wanted: Vec<Wanted>, sets: &[(&str, &str)]) -
         7,
     );
     server.load(None).unwrap();
-    server.game.install = Install::at(base);
+    server.game.install = Install::at(base).map(|i| i.with_fs_game(Some("mods/test")));
     for (k, v) in sets {
         server.game.cvars_mut().set(k, v);
     }

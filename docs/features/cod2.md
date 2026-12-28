@@ -224,8 +224,9 @@ levelshot` writes a resampled 128 x 128 `levelshots/<map>.tga`,
   fragment a turn; a dropped client is a zombie for `sv_zombietime`; a
   silent one times out on `sv_timeout`; `sv_floodProtect`.
 - Serves any `.iwd` a client asks for from `fs_homepath`, then the game
-  dir, over UDP (`sv_allowDownload`; stock paks refused as retail does),
-  or redirects to `sv_wwwBaseURL` (`sv_wwwDownload`).
+  dir, over UDP (`sv_allowDownload`), or redirects to `sv_wwwBaseURL`
+  (`sv_wwwDownload`). It refuses the stock ones; retail serves
+  `main/iw_00.iwd` to a client that asks.
 - `--set fs_game=<folder>` (`mods/x` too) runs a mod: its iwds go over
   `main/`, and each one, read or not, is on the list a client downloads
   from (11.3).
@@ -363,8 +364,9 @@ Ranked by how much a player notices, worst first.
    menu, which saves it in vcod's config directory ([usage.md](../usage.md),
    "CD keys").
 2. **Download names.** vcod-server refuses a `download` name with a `..`
-   part and never reads from the filesystem root; retail serves both
-   (cod2-protocol.md 17.5). A stock client never asks for either.
+   part or of a stock iwd and never reads from the filesystem root;
+   retail serves all three
+   (cod2-protocol.md 17.5). A stock client never asks for one.
 3. **Voice options.** `winvoice_mic_reclevel` scales the captured voice
    where 1.3 sets the Windows mixer's recording volume;
    `winvoice_mic_mute` (the mixer's playback mute for the microphone,

@@ -846,17 +846,14 @@ impl Cod2Server {
         self.core
             .masters
             .sync_cvars(vcod_common::net::master::COD2_MASTER.host, |n| cvars.get(n));
-        let mut resolve = self.core.resolver;
         let beats = if flatline {
-            self.core
-                .masters
-                .shutdown(dedicated, self.core.sv_time_ms, &mut resolve)
+            self.core.masters.shutdown(dedicated, self.core.sv_time_ms)
         } else {
             self.core.masters.heartbeat(
                 dedicated,
                 self.core.sv_time_ms,
                 crate::master::HEARTBEAT_GAME_COD2,
-                &mut resolve,
+                self.core.resolver,
             )
         };
         self.core.outbox.extend(beats);

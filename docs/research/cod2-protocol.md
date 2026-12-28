@@ -4699,9 +4699,11 @@ vcod's console refuses the three the same way, and a script's `setCvar` leaves
 them alone; the third root (`fs_cdpath`, the filesystem root) is never tried,
 so an absolute name resolves under the two roots; an empty path is no root; a
 directory opens nothing. Each reads as a file not there,
-`EXE_AUTODL_FILENOTONSERVER`. The transfer holds the open file and reads each
-block off it as it goes out (`crate::engine::download::DownloadFile`), never the whole
-file; the redirect takes the size from the file's metadata. A stock client
+`EXE_AUTODL_FILENOTONSERVER`. A stock iwd (`main/iw_NN.iwd`) gets
+`EXE_CANTAUTODLGAMEPAK` and no redirect, where retail serves it (11.5). The transfer
+holds the open file and reads each block off it as it goes out
+(`crate::engine::download::DownloadFile`), never the whole file; the
+redirect takes the size from the file's metadata. A stock client
 asks only for the referenced iwds, so none of these names reach a server from
 one. INFERRED (`FS_CompareIwds` above). The client side is
 `vcod_cod2::net::download` (`missing_iwds`, `held_checksums`,
