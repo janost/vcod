@@ -7,13 +7,6 @@
 
 use crate::common;
 
-use common::{Join, Queues};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::msg::UserCmd;
-use vcod_common::net::{NetClient, NetEvent};
-
 const SCRIPT: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_spawnbody.gsc");
 const RETAIL_11: &str = include_str!("fixtures/playerstate/mp_carentan-dm-spawnbody-1.1.txt");
@@ -27,23 +20,6 @@ const MOVED_UO: &str = include_str!("fixtures/playerstate/mp_carentan-dm-spawnbo
 /// The spawner joined this long after the host.
 const LATE_MS: i64 = 4000;
 
-/// `(buttons, wbuttons, up, forward, right)` of a `f "PROBE_IN ..."`
-/// command (`vehicle_probe::direct_input`).
-fn direct_input(tokens: &[String]) -> Option<[i32; 5]> {
-    if tokens.first().map(String::as_str) != Some("f") {
-        return None;
-    }
-    let t: Vec<i32> = tokens
-        .get(1)?
-        .strip_prefix("PROBE_IN ")?
-        .split_whitespace()
-        .map(|t| t.parse().ok())
-        .collect::<Option<_>>()?;
-    let mut d = [0; 5];
-    d[..t.len().min(5)].copy_from_slice(&t[..t.len().min(5)]);
-    Some(d)
-}
-
 /// The script's log under ours, `PROBE` lines only.
 fn ours(fs: vcod_common::pk3::Pk3Fs, moved: bool) -> Vec<String> {
     let (mut sv, mut now) = common::Boot {
@@ -53,90 +29,26 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, moved: bool) -> Vec<String> {
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let qs = [
-        Rc::new(RefCell::new(Queues::default())),
-        Rc::new(RefCell::new(Queues::default())),
-    ];
-    let addrs = [common::ADDR, common::ADDR_B];
-    let mut cls: [Option<NetClient<common::ClientEnd>>; 2] = [
-        Some(NetClient::start_with_qport(
-            common::ClientEnd(qs[0].clone()),
-            now,
-            0x2001,
-        )),
-        None,
-    ];
-    let mut joins = [
-        Join::new("allies", "m1carbine_mp"),
-        Join::new("allies", "m1carbine_mp"),
-    ];
-    let mut holds = [(); 2].map(|_| common::ProbeHold {
-        aim: true,
-        sixty: true,
-        ..Default::default()
+    let mut lobby = common::Lobby::new(sv, now);
+    let add = |l: &mut common::Lobby| {
+        let k = l.add("allies", "m1carbine_mp");
+        l.peers[k].hold = common::ProbeHold {
+            aim: true,
+            sixty: true,
+            ..Default::default()
+        };
+    };
+    add(&mut lobby);
+    let mut frames = 0i64;
+    lobby.run_until_done(3000, |l| {
+        if l.peers.len() < 2 && frames * common::FRAME_MS >= LATE_MS {
+            add(l);
+        }
+        frames += 1;
+        l.peers.iter_mut().for_each(common::Peer::send_probe);
+        l.step(None);
     });
-    let mut inputs = [[0i32; 5]; 2];
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    for i in 0..3000i64 {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-        now += frame;
-        if cls[1].is_none() && i * common::FRAME_MS >= LATE_MS {
-            cls[1] = Some(NetClient::start_with_qport(
-                common::ClientEnd(qs[1].clone()),
-                now,
-                0x2002,
-            ));
-        }
-        for (k, cl) in cls.iter_mut().enumerate() {
-            let Some(cl) = cl.as_mut() else { continue };
-            let live = cl
-                .snapshots()
-                .newest()
-                .is_some_and(|s| s.ps.field_i32(cl.protocol(), "pm_type") == 0);
-            if live {
-                let d = inputs[k];
-                let mut cmds = holds[k].cmds(cl, d[0] as u8);
-                for c in &mut cmds {
-                    c.buttons = d[0] as u8;
-                    c.wbuttons = d[1] as u8;
-                    c.up = d[2] as i8;
-                    c.forward = d[3] as i8;
-                    c.right = d[4] as i8;
-                }
-                cl.send_cmds(&cmds);
-            } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-                holds[k].last = c.server_time;
-            }
-        }
-        for (addr, q) in addrs.iter().zip(&qs) {
-            let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-            for p in pending {
-                sv.handle_packet(*addr, &p, now);
-            }
-        }
-        sv.tick(now);
-        for (to, p) in sv.take_outgoing() {
-            let k = usize::from(to != common::ADDR);
-            qs[k].borrow_mut().to_client.push_back(p);
-        }
-        for (k, cl) in cls.iter_mut().enumerate() {
-            let Some(cl) = cl.as_mut() else { continue };
-            for e in cl.pump_at(now) {
-                if let NetEvent::ServerCommand(tokens) = e {
-                    if let Some(d) = direct_input(&tokens) {
-                        inputs[k] = d;
-                    }
-                    joins[k].on_server_command(&tokens, cl, now);
-                }
-            }
-        }
-    }
-    sv.script_log()
-        .iter()
-        .filter_map(|l| l.find("PROBE ").map(|i| l[i..].trim_end().to_string()))
-        .collect()
+    lobby.log()
 }
 
 /// One trial or walk as both sides are held to it.

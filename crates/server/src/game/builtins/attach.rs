@@ -25,14 +25,10 @@ pub const NAMES: &[(&str, Builtin)] = &[
 /// `ClientEndFrame` does for a client's own.
 pub fn attach(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
-    let Some(Value::String(model)) = args.first() else {
-        return Err(ErrorKind::BadType("attach takes a model"));
-    };
-    let text = cx.resolve(*model).to_string();
+    let text = super::args::string(cx, args.first(), "attach takes a model")?.into_owned();
     let tag_text = match args.get(1) {
-        Some(Value::String(t)) => cx.resolve(*t).to_string(),
-        Some(_) => return Err(ErrorKind::BadType("attach takes a tag string")),
         None => String::new(),
+        tag => super::args::string(cx, tag, "attach takes a tag string")?.into_owned(),
     };
     // 1.5's third argument; 1.1's `attach` reads two.
     let ignore = match args.get(2) {
@@ -115,14 +111,10 @@ fn detach_pair(
 /// error.
 pub fn detach(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
-    let Some(Value::String(model)) = args.first() else {
-        return Err(ErrorKind::BadType("detach takes a model"));
-    };
-    let text = cx.resolve(*model).to_string();
+    let text = super::args::string(cx, args.first(), "detach takes a model")?.into_owned();
     let tag_text = match args.get(1) {
-        Some(Value::String(t)) => cx.resolve(*t).to_string(),
-        Some(_) => return Err(ErrorKind::BadType("detach takes a tag string")),
         None => String::new(),
+        tag => super::args::string(cx, tag, "detach takes a tag string")?.into_owned(),
     };
     if detach_pair(host, cx, id, &text, &tag_text)? {
         // `G_EntDetach` ends in `G_DObjUpdate`.

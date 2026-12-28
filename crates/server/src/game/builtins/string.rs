@@ -19,8 +19,8 @@ pub fn to_lower(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
 /// `strTok(s, delimiters)`: the runs between any of the delimiter
 /// characters, empty runs dropped.
 pub fn str_tok(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let s = string(cx, a.first(), "strTok takes two strings")?.to_string();
-    let d = string(cx, a.get(1), "strTok takes two strings")?.to_string();
+    let s = string(cx, a.first(), "strTok takes two strings")?.into_owned();
+    let d = string(cx, a.get(1), "strTok takes two strings")?.into_owned();
     let out = cx.new_array();
     for (i, t) in s
         .split(|c| d.contains(c))
@@ -36,7 +36,7 @@ pub fn str_tok(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
 pub fn is_substr(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let s = string(cx, a.first(), "isSubStr takes two strings")?;
     let sub = string(cx, a.get(1), "isSubStr takes two strings")?;
-    Ok(Value::Int(s.contains(sub) as i32))
+    Ok(Value::Int(s.contains(&*sub) as i32))
 }
 
 /// `getSubStr(s, start[, end])`: bytes `start..end`, clamped to the string.
@@ -48,6 +48,6 @@ pub fn get_substr(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
         _ => Err(ErrorKind::BadType("getSubStr takes int bounds")),
     };
     let (start, end) = (idx(a.get(1), 0)?, idx(a.get(2), usize::MAX)?);
-    let text = vcod_common::text::byte_slice(s, start, end).to_string();
+    let text = vcod_common::text::byte_slice(&s, start, end).to_string();
     Ok(Value::String(cx.intern_exact(&text)))
 }

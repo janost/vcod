@@ -116,8 +116,8 @@ struct Iwds {
     sums: Vec<i32>,
     names: Vec<String>,
     keyed: Vec<i32>,
-    /// `sv_referencedIwdNames` and `sv_referencedIwds`: the iwds the level
-    /// read a file from, `<game>/<name>`, set only under an `fs_game`.
+    /// `sv_referencedIwdNames` and `sv_referencedIwds` ([`referenced_iwds`]),
+    /// set only under an `fs_game`.
     referenced: Vec<(String, i32)>,
 }
 
@@ -1911,27 +1911,31 @@ fn referenced_fastfiles(install: &Install, lang: &str, map: &str) -> Vec<(String
     out
 }
 
-/// The non-localized iwds of `iwds` a file was read from, lowest priority
-/// first, each as `<game>/<name>` and its checksum: the mod's under `fs_game`,
-/// a usermap's under `usermaps/<map>` (not measured).
+/// `FS_ReferencedIwdNames` and their checksums (0x812818c), each iwd as `<game>/<name>`: the
+/// non-localized ones a file was read from, lowest priority first, then the unread ones of
+/// `fs_game` and `usermaps/<map>` in search order.
 fn referenced_iwds(iwds: &vcod_common::pk3::Pk3Fs, fs_game: &str, map: &str) -> Vec<(String, i32)> {
     let usermap = format!("usermaps/{map}");
-    let mut out: Vec<(String, i32)> = iwds
-        .paks_read()
-        .filter(|(p, read)| *read && !p.localized)
-        .map(|(p, _)| {
-            let game = if p.game.eq_ignore_ascii_case("main") {
-                "main".to_string()
-            } else if p.game.eq_ignore_ascii_case(&usermap) {
-                usermap.clone()
-            } else {
-                fs_game.to_string()
-            };
-            let sum = vcod_cod4::net::pure::iwd_checksum(&p.crcs, 0);
-            (format!("{game}/{}", p.name.to_ascii_lowercase()), sum)
-        })
-        .collect();
+    let (mut out, mut unread) = (Vec::new(), Vec::new());
+    for (p, read) in iwds.paks_read().filter(|(p, _)| !p.localized) {
+        let main = p.game.eq_ignore_ascii_case("main");
+        let game = if main {
+            "main"
+        } else if p.game.eq_ignore_ascii_case(&usermap) {
+            &usermap
+        } else {
+            fs_game
+        };
+        let sum = vcod_cod4::net::pure::iwd_checksum(&p.crcs, 0);
+        let entry = (format!("{game}/{}", p.name.to_ascii_lowercase()), sum);
+        if read {
+            out.push(entry);
+        } else if !main {
+            unread.push(entry);
+        }
+    }
     out.reverse();
+    out.extend(unread);
     out
 }
 

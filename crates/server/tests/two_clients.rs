@@ -32,13 +32,12 @@ fn two_joined() -> Option<(EntityState, EntityState, [f32; 3], [f32; 3])> {
 
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
 
     // Put them in one place first: two spawns can be in clusters that do not
@@ -147,13 +146,12 @@ fn the_scripts_can_find_both_players_by_classname() {
     let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     for _ in 0..20 {
         now += Duration::from_millis(50);
@@ -281,13 +279,12 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
     .start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
 
     let p = &PROTOCOL_V1;
@@ -404,13 +401,12 @@ fn a_spectator_is_sent_to_nobody() {
     let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
 
     let p = &PROTOCOL_V1;
@@ -478,13 +474,12 @@ fn a_roster_view() -> Option<(Snapshot, u32)> {
     let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     for _ in 0..20 {
         now += Duration::from_millis(50);
@@ -543,13 +538,12 @@ fn opposite_teams_carry_different_roster_team_values() {
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
     // The weapon menu is per nationality, so the two answers differ too.
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("axis", "kar98k_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("axis", "kar98k_mp")),
     );
     for _ in 0..20 {
         now += Duration::from_millis(50);
@@ -598,13 +592,12 @@ fn a_client_is_told_where_the_other_is_this_frame() {
     let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     let p = &PROTOCOL_V1;
     let na = ca
@@ -898,13 +891,12 @@ fn a_body_reaches_both_the_dead_client_and_the_other_one() {
     let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
 
     let p = &PROTOCOL_V1;
@@ -982,13 +974,12 @@ fn a_broadcast_temp_entity_skips_the_cull_and_a_scoped_one_does_not() {
     let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
 
     let p = &PROTOCOL_V1;
@@ -1098,13 +1089,12 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
 
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair_logged(
+    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
 
     let p = &PROTOCOL_V1;
@@ -1259,13 +1249,12 @@ fn map_restart_re_inits_the_level_without_a_gamestate() {
 
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair_logged(
+    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
 
     let p = &PROTOCOL_V1;
@@ -1429,13 +1418,12 @@ fn the_score_limit_sends_both_clients_to_intermission_and_then_rotates() {
 
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair_logged(
+    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
 
     let p = &PROTOCOL_V1;
@@ -1640,13 +1628,12 @@ fn a_round_restart_leaves_both_clients_armed_and_flips_the_teleport_bit() {
     let qb = Rc::new(RefCell::new(Queues::default()));
     // No delay on the answers: `sd`'s connect callback waits on `menuresponse`
     // before the `t 0` leaves the server.
-    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair_logged(
+    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("axis", "kar98k_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("axis", "kar98k_mp")),
     );
 
     let p = &PROTOCOL_V1;

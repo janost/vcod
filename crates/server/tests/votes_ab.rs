@@ -5,12 +5,11 @@
 
 use crate::common;
 
-use common::{ADDR, ADDR_B, ADDR_C, ClientEnd, Join, Queues};
-use std::cell::RefCell;
+use common::Join;
 use std::rc::Rc;
 use std::time::Duration;
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
-use vcod_common::net::{NetClient, NetEvent, NetState, Userinfo};
+use vcod_common::net::{NetEvent, NetState, Userinfo};
 
 const NAMES: [&str; 3] = ["Able", "Baker", "Charlie"];
 const PICKS: [(&str, &str); 3] = [
@@ -93,68 +92,62 @@ fn run(fixture: &str, proto: &'static Cod1Wire, cvars: &[(&str, &str)], order: [
     }
     let retail = retail(fixture);
     let fs = Rc::new(fs);
-    let (mut sv, mut now) = common::Boot {
+    let (sv, now) = common::Boot {
         proto: Some(proto),
         cvars,
         ..common::Boot::new("mp_carentan", "tdm")
     }
     .start(fs);
 
-    let addrs = [ADDR, ADDR_B, ADDR_C];
-    let queues: [Rc<RefCell<Queues>>; 3] = Default::default();
-    let mut cl: [NetClient<ClientEnd>; 3] = std::array::from_fn(|i| {
-        let mut c =
-            NetClient::start_with_qport(ClientEnd(queues[i].clone()), now, 0x2001 + i as u16);
-        c.set_userinfo(Userinfo {
-            name: NAMES[i].into(),
+    let mut l = common::Lobby::new(sv, now);
+    for name in NAMES {
+        // The joins are the test's own: it resets their menus on an `n`.
+        let k = l.add_spectator();
+        l.peers[k].cl.set_userinfo(Userinfo {
+            name: name.into(),
             ..Userinfo::default()
         });
-        c
-    });
+    }
     let mut joins: [Join; 3] = std::array::from_fn(|i| Join::new(PICKS[i].0, PICKS[i].1));
     let mut got: [Vec<String>; 3] = Default::default();
     let mut joined = None;
     let mut says = retail.says.iter().peekable();
     let vote = proto.cs.vote;
     for frame in 0..2400 {
-        now += Duration::from_millis(common::FRAME_MS as u64);
+        l.now += Duration::from_millis(common::FRAME_MS as u64);
         // Join in `order`, one client a frame, so each takes its slot.
         let live = (frame + 1).min(3);
         if let Some(start) = joined {
-            let secs = now.duration_since(start).as_secs_f32();
+            let secs = l.now.duration_since(start).as_secs_f32();
             while let Some(s) = says.next_if(|s| secs >= s.secs) {
                 match s.who {
-                    Some(i) => cl[i].send_reliable(&s.cmd),
-                    None => sv.push_console(&s.cmd),
+                    Some(i) => l.peers[i].cl.send_reliable(&s.cmd),
+                    None => l.sv.push_console(&s.cmd),
                 }
             }
         }
         // Until the pair has joined, the reverse of `order`: the clients spawn in `order`
-        // (`common::join_pair_stamped`). After that two votes in one frame must arrive in it.
+        // (`common::join_pair`). After that two votes in one frame must arrive in it.
         let mut packets: Vec<usize> = order[..live].to_vec();
-        if joined.is_none() && cl.iter().all(|c| c.state() == NetState::Active) {
+        if joined.is_none() && l.peers.iter().all(|p| p.cl.state() == NetState::Active) {
             packets.reverse();
         }
-        for i in packets {
-            cl[i].send_frame(&vcod_common::net::msg::NULL_USERCMD);
-            let pending: Vec<Vec<u8>> = queues[i].borrow_mut().to_server.drain(..).collect();
-            for p in pending {
-                sv.handle_packet(addrs[i], &p, now);
-            }
+        for &i in &packets {
+            l.peers[i]
+                .cl
+                .send_frame(&vcod_common::net::msg::NULL_USERCMD);
         }
-        sv.tick(now);
-        for (to, p) in sv.take_outgoing() {
-            let i = addrs.iter().position(|a| *a == to).unwrap();
-            queues[i].borrow_mut().to_client.push_back(p);
-        }
-        for i in 0..3 {
-            for e in cl[i].pump_at(now) {
+        let events = l.step(Some(&packets));
+        let now = l.now;
+        for (i, events) in events.into_iter().enumerate() {
+            let cl = &mut l.peers[i].cl;
+            for e in events {
                 match e {
                     NetEvent::ServerCommand(tokens) => {
                         if tokens.first().is_some_and(|t| t == "n") {
                             joins[i].reset_menus();
                         }
-                        joins[i].on_server_command(&tokens, &mut cl[i], now);
+                        joins[i].on_server_command(&tokens, cl, now);
                         if joined.is_none() {
                             continue;
                         }
@@ -170,15 +163,12 @@ fn run(fixture: &str, proto: &'static Cod1Wire, cvars: &[(&str, &str)], order: [
                     NetEvent::ConfigstringChanged(cs)
                         if joined.is_some() && (vote..vote + 4).contains(&cs) =>
                     {
-                        let mut v = cl[i].configstring(cs).to_string();
+                        let mut v = cl.configstring(cs).to_string();
                         if cs == vote
                             && proto.transport.version == PROTOCOL_V1.transport.version
                             && !v.is_empty()
                         {
-                            let t = cl[i]
-                                .snapshots()
-                                .newest()
-                                .map_or(0, |s| s.server_time.raw());
+                            let t = cl.snapshots().newest().map_or(0, |s| s.server_time.raw());
                             v = format!("+{}", v.parse::<i32>().unwrap() - t);
                         }
                         got[i].push(format!("d {cs} {v}"));

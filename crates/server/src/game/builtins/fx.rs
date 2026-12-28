@@ -28,11 +28,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
 /// (`G_EffectIndex` 0x65fa4 with `level.initializing` clear); one already loaded, in any case, is
 /// found.
 pub fn load_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let Some(Value::String(path)) = args.first() else {
-        return Err(ErrorKind::BadType("loadFX takes an effect path"));
-    };
-    let path = *path;
-    let text = cx.resolve(path).to_string();
+    let text = super::args::string(cx, args.first(), "loadFX takes an effect path")?;
     let id = host
         .allocators
         .effect_index(&mut host.configstrings, &text, host.initializing)?;
@@ -180,7 +176,7 @@ pub fn grenade_explosion_effect(
 /// ring, its playerstate's for a client.
 pub fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "USAGE: playFxOnTag <effect id from loadFx> <entity> <tag name>";
-    let [fx, Value::Entity(ent), Value::String(tag)] = args else {
+    let [fx, Value::Entity(ent), tag] = args else {
         return Err(ErrorKind::BadType(USAGE));
     };
     let (fx, ent) = (super::args::int(cx, Some(fx), USAGE)?, *ent);
@@ -193,7 +189,7 @@ pub fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Val
     if !has_model {
         return Err(ErrorKind::BadType("cannot play fx on entity with no model"));
     }
-    let mut tag = cx.resolve(*tag).to_string();
+    let mut tag = super::args::string(cx, Some(tag), USAGE)?.into_owned();
     // CoD2 reads it by `Scr_GetConstLowercaseString` (0x81152d6), CoD1 as written.
     if host.as_cod2().is_some() {
         tag.make_ascii_lowercase();

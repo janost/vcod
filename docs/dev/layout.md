@@ -61,6 +61,7 @@ Grep the module header comments for more; each one names its research doc.
   - `net/cod1/`: CoD1's tables, configstring layouts and 1.1 numbering.
     `fields.rs` names the netfields: `EsField`, `PsField` and `CsField`,
     each protocol's slots resolved in the build.
+- `water`: the wave spectrum and FFT behind every game's water.
 - `contain`: the panic boundary both binaries catch with (`server-tick.md`,
   "Panics"; the client's is `App::guarded`).
 - `os`: what Windows does its own way (the console window's X and its
@@ -75,7 +76,7 @@ CoD2 1.3's formats, wire (`net/`), pmove and collision.
   and the `ClipMap` (`docs/dev/assets.md`).
 - `materials.rs`, `material/` (binary materials, techsets), `efx.rs`,
   `font.rs`, `hudelem.rs`, `xmodel.rs`, `model.rs`, `weapon.rs`, `player/`,
-  `water.rs`, `outdoor.rs`, `lightgrid.rs`.
+  `outdoor.rs`, `lightgrid.rs`.
 
 ## vcod-cod4 (`crates/cod4`)
 
@@ -359,8 +360,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
 - `hud/`: CoD1's HUD (chat, messages, kill feed, scoreboard, hudelems,
   script menus, UO's parts) as quads for `Renderer::set_hud_quads`.
 - `fx/`: effects (`efx.rs` the grammar, `sim.rs` the particles,
-  `registry.rs` which event plays what, CoD2's and CoD4's effects and
-  trails).
+  `registry.rs` which event plays what, `tags.rs` the tags effects ride
+  on CoD2's and CoD4's models, CoD2's and CoD4's effects and trails).
 - `audio/`: sound for every game and the front end (aliases, banks,
   voices, streams, occlusion).
 - `entities.rs`: CoD1 snapshot entities to drawables and the legs and

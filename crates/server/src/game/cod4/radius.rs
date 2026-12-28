@@ -5,7 +5,7 @@
 //! inside the gsc call, takes the same ones as the level's.
 
 use glam::Vec3;
-use vcod_cod4::pmove::{PlayerState, PmWorld};
+use vcod_cod4::pmove::PlayerState;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Target, Value};
 
 use super::clip::{Brush4, Cod4Clip};
@@ -194,7 +194,7 @@ pub(crate) fn heli_reach(
         return None;
     }
     let mid = (lo + hi) * 0.5;
-    if !world_clear(host, brushes, blast.origin, mid, MASK_RADIUS_LOS) {
+    if !world_clear(host, brushes, blast.origin, mid, NONE, MASK_RADIUS_LOS) {
         return None;
     }
     let damage = (blast.inner - blast.outer) * (1.0 - dist / blast.radius) + blast.outer;
@@ -311,7 +311,7 @@ pub(crate) fn blast_share(
         .collect();
     let host = &*host;
     let clear = points.into_iter().filter(|&p| in_cone(p)).map(|p| {
-        world_clear(host, brushes, center, p, mask)
+        world_clear(host, brushes, center, p, NONE, mask)
             && models
                 .iter()
                 .all(|b| b.trace_surfs(center, p, 1.0, mask).is_none())
@@ -323,14 +323,14 @@ pub(crate) fn blast_share(
     score.of(clear)
 }
 
-/// Nothing of the clip map, `brushes` or the static models between `start`
-/// and `end` under `mask` (bodies aside), a start in solid blocked:
-/// `G_MissileTrace`'s world (`missile::Cod4Level::missile_trace`).
+/// Whether the world, `brushes` but the entity `pass` and the static models leave the line from
+/// `start` to `end` open, as `SV_TracePassed` (0x817d0fe) asks them (cod4-collision.md 3.4.1.9).
 pub(crate) fn world_clear(
     host: &GameHost,
     brushes: &[Brush4],
     start: Vec3,
     end: Vec3,
+    pass: u32,
     mask: u32,
 ) -> bool {
     let Some(clip) = host.cod4().clip.as_deref() else {
@@ -341,17 +341,12 @@ pub(crate) fn world_clear(
         bodies: &[],
         brushes,
     };
-    let mask = mask & !vcod_cod4::pmove::CONTENTS_BODY;
-    let t = PmWorld::trace(&world, start, end, Vec3::ZERO, Vec3::ZERO, NONE, mask);
-    if t.fraction < 1.0 || t.startsolid {
-        return false;
-    }
-    // A point trace meets the static models too (cod4-collision.md 4).
     let mut ct = vcod_common::clipmap::ClipTrace::clear();
-    !(clip
-        .trace_static_models(start, end, mask, &mut ct)
-        .is_some()
-        && ct.fraction < 1.0)
+    world.sees(start, end, pass, mask)
+        && !(clip
+            .trace_static_models(start, end, mask, &mut ct)
+            .is_some()
+            && ct.fraction < 1.0)
 }
 
 /// The script's `radiusDamage` (cod4-combat.md 10.10): the blast, the attacker, the means of death

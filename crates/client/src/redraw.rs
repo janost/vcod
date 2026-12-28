@@ -597,6 +597,7 @@ impl App {
         let full = self.console_alone();
         self.console
             .update(dt * 1000.0, self.shell.cvar_f32("scr_conspeed"), full);
+        let in_game = self.in_game();
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
@@ -609,7 +610,10 @@ impl App {
             hud_quads.clear();
         }
         frame_digest::hud(&hud_quads);
-        r.set_hud_quads(&self.fs, hud_quads);
+        // the game's own menus take the game's own images
+        let own = self.fs.trusted();
+        let fs: &dyn AssetSource = if in_game { &self.fs } else { &own };
+        r.set_hud_quads(fs, hud_quads, elapsed.as_secs_f64());
         drop(ui_span);
     }
 

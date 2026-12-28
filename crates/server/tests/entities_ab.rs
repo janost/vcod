@@ -11,7 +11,6 @@ use common::{Queues, header_value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
-use std::time::Instant;
 use vcod_common::net::msg::EntityState;
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1};
 
@@ -188,17 +187,8 @@ fn retail(map: &str) -> (Trace, String) {
 
 /// Our entity list at the same shape the trace's was read: scripts loaded,
 /// one client joined the way the capture joined, and the list it was sent.
-fn ours(
-    map: &str,
-    trace: &Trace,
-    fs: vcod_common::pk3::Pk3Fs,
-    bsp: &vcod_common::mapworld::MapWorld,
-) -> BTreeMap<u32, EntityState> {
-    let fs = Rc::new(fs);
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(cfg(map), now);
-    sv.load_world(vcod_server::world::World::from_bsp(bsp, Some(&*fs)));
-    sv.load_scripts(fs).expect("load the scripts");
+fn ours(map: &str, trace: &Trace, fs: vcod_common::pk3::Pk3Fs) -> BTreeMap<u32, EntityState> {
+    let (mut sv, mut now) = common::Boot::on(cfg(map)).start(fs);
 
     let q = Rc::new(RefCell::new(Queues::default()));
     // The capture's server had seen a client leave before the walk: its script
@@ -342,12 +332,9 @@ fn check(map: &str) {
         eprintln!("COD_DIR unset or has no main/: skipping {map}");
         return;
     };
-    let bsp_path = fs.resolve_map(map).expect("map in the mounted paks");
-    let bsp_bytes = fs.read(&bsp_path).expect("read the bsp");
-    let bsp = vcod_common::bsp::parse(&bsp_bytes).expect("parse the bsp");
     let (trace, path) = retail(map);
     let want = trace.union(&path);
-    let got = ours(map, &trace, fs, &bsp);
+    let got = ours(map, &trace, fs);
     compare(map, &want, &got);
 }
 

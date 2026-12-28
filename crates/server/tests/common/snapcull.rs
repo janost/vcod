@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vcod_common::net::Msec;
 use vcod_common::net::msg::NULL_USERCMD;
 use vcod_common::net::protocol::Cod1Wire;
@@ -92,20 +92,15 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, p: &'static Cod1Wire, cvars: &[(&str, &str)
     use super::{ClientEnd, Queues};
     use vcod_common::net::NetClient;
     const SNAP_MAP: &str = "mp_carentan";
-    let bsp_path = fs.resolve_map(SNAP_MAP).expect("the map in the paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(super::cfg(SNAP_MAP, "probe_snapcull"), now);
-    sv.set_protocol(p);
-    sv.overlay_script(
-        "maps/mp/gametypes/probe_snapcull",
-        include_str!("../../../gsc/tests/fixtures/semantics/client-probes/probe_snapcull.gsc"),
-    );
-    for (k, v) in cvars {
-        sv.set_cvar(k, v);
+    let (mut sv, mut now) = super::Boot {
+        proto: Some(p),
+        cvars,
+        script: Some(include_str!(
+            "../../../gsc/tests/fixtures/semantics/client-probes/probe_snapcull.gsc"
+        )),
+        ..super::Boot::new(SNAP_MAP, "probe_snapcull")
     }
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
-    sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+    .start(fs);
     let (qa, qb) = (
         Rc::new(RefCell::new(Queues::default())),
         Rc::new(RefCell::new(Queues::default())),

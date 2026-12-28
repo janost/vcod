@@ -74,8 +74,8 @@ fn ours(
         ..Default::default()
     };
     if let Some(f) = rays {
-        hold.times = common::cmds_times(f, "");
-        hold.ran = common::cmds_ran(f, "");
+        hold.times = common::Cmds::parse(f, "").times();
+        hold.ran = common::Cmds::parse(f, "").ran();
     }
     let mut body = [0.0; 3];
     let mut dir = 0.0;

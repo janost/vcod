@@ -75,16 +75,28 @@ impl PmWorld for Cod4Clip<'_> {
                 return t;
             }
         }
-        for b in self.brushes.iter().filter(|b| b.entity != pass) {
-            if b.model == 0 || b.model >= self.clip.submodels.len() {
-                continue;
-            }
+        for b in self.brushes_past(pass) {
             t.fold_brush(self.clip, b, start, end, mins, maxs, mask);
             if t.fraction == 0.0 {
                 break;
             }
         }
         t
+    }
+}
+
+impl Cod4Clip<'_> {
+    /// Whether the clip map and the brush entities but `pass` leave a line open in `SV_TracePassed`
+    /// (0x817d0fe) and `SV_SightTrace` (0x817cf14), which keep no 1/8 off a brush. Bodies are not
+    /// asked.
+    pub fn sees(&self, start: Vec3, end: Vec3, pass: u32, mask: u32) -> bool {
+        self.clip.world.sees(start, end, mask)
+            && (self.brushes_past(pass)).all(|b| b.sees(self.clip, start, end, mask))
+    }
+
+    fn brushes_past(&self, pass: u32) -> impl Iterator<Item = &Brush4> {
+        let models = 1..self.clip.submodels.len();
+        (self.brushes.iter()).filter(move |b| b.entity != pass && models.contains(&b.model))
     }
 }
 
@@ -222,6 +234,47 @@ mod tests {
         assert_eq!(t.fraction, alone.fraction, "{t:?}");
         assert_eq!(t.entity_num, alone.entity_num);
         assert!(t.startsolid);
+    }
+
+    /// cod4-collision.md 3.4.1.9: the wall's face at x 64, the block's at y 32, turned or not.
+    #[test]
+    fn a_sight_line_reaches_a_point_on_a_face_where_a_trace_stops_short() {
+        let clip = wall_and_block();
+        for (yaw, face) in [(0.0, 32.0), (45.0, 32.0 * std::f32::consts::SQRT_2)] {
+            let brushes = [Brush4 {
+                entity: 70,
+                model: 1,
+                origin: Vec3::ZERO,
+                angles: Vec3::new(0.0, yaw, 0.0),
+            }];
+            let world = Cod4Clip {
+                clip: &clip,
+                bodies: &[],
+                brushes: &brushes,
+            };
+            let from_wall = Vec3::new(50.0, 80.0, 0.0);
+            let from_block = Vec3::new(0.0, 90.0, 0.0);
+            for (start, over, under) in [
+                (from_wall, from_wall.with_x(63.99), from_wall.with_x(64.01)),
+                (from_block, Vec3::Y * (face + 0.01), Vec3::Y * (face - 0.01)),
+            ] {
+                let sees = |end| world.sees(start, end, 1023, CONTENTS_SOLID);
+                let t = world.trace(start, over, Vec3::ZERO, Vec3::ZERO, 1023, CONTENTS_SOLID);
+                assert!(t.fraction < 1.0, "{yaw} {over}: the trace keeps 1/8");
+                assert!(sees(over), "{yaw} {over}");
+                assert!(!sees(under), "{yaw} {under}");
+            }
+            // Past the block's upright edge, 0.05 off it.
+            let (s, c) = (yaw + 45.0f32).to_radians().sin_cos();
+            let past = Vec3::new(c, s, 0.0) * (32.0 * std::f32::consts::SQRT_2 + 0.05);
+            let along = Vec3::new(s, -c, 0.0) * 40.0;
+            let (from, to) = (past + along, past - along);
+            let t = world.trace(from, to, Vec3::ZERO, Vec3::ZERO, 1023, CONTENTS_SOLID);
+            assert!(t.fraction < 0.51, "{yaw}: the trace meets the edge");
+            assert!(world.sees(from, to, 1023, CONTENTS_SOLID), "{yaw}: edge");
+            let through = |pass| world.sees(from_block, -from_block, pass, CONTENTS_SOLID);
+            assert!(!through(1023) && through(70), "{yaw}: the pass entity");
+        }
     }
 
     #[test]

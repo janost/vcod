@@ -218,8 +218,7 @@ pub(crate) fn hud_visible(
 }
 
 /// One record as block 5 carries it: the script-visible fields out of the
-/// element's engine slots, the rest out of its [`HudState`]. An unwritten
-/// slot reads `undefined`, which stands for the zero retail's `bzero` left.
+/// element's engine slots, the rest out of its [`HudState`].
 fn build_hud_elem(host: &GameHost, id: EntId, state: &HudState) -> HudElem {
     use vcod_common::net::msg::hud_field as f;
     let mut e = HudElem::default();

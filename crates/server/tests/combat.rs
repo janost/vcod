@@ -39,13 +39,12 @@ fn a_shot_takes_health_and_a_second_one_kills() {
     .start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     let p = &PROTOCOL_V1;
     let na = ca
@@ -481,13 +480,12 @@ fn the_kill_command_suicides_a_player() {
     let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     let p = &PROTOCOL_V1;
     let na = ca
@@ -686,13 +684,12 @@ fn the_kill_commands_death_frame_is_retails() {
     let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     let p = &PROTOCOL_V1;
     let carbine = vcod_server::defs::V1.weapon_index("m1carbine_mp").unwrap() as u8;
@@ -804,13 +801,12 @@ fn a_bullet_deaths_frame_is_retails() {
     .start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     let p = &PROTOCOL_V1;
     let carbine = vcod_server::defs::V1.weapon_index("m1carbine_mp").unwrap() as u8;
@@ -997,13 +993,12 @@ fn a_melee_swing_hits_and_the_kill_shows_the_melee_icon() {
     .start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     let p = &PROTOCOL_V1;
     let na = ca
@@ -1249,31 +1244,20 @@ fn two_placed_under(
     b_at: impl Fn(&vcod_server::Server, [f32; 3]) -> [f32; 3],
 ) -> Option<Pair> {
     let fs = vcod_common::testing::game_fs_11()?;
-    let bsp_path = fs.resolve_map(MAP).expect("map in the mounted paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let mut now = Instant::now();
-    let mut config = cfg();
-    let mut sv = match gametype {
-        Some((name, src)) => {
-            config.gametype = name.into();
-            let mut sv = vcod_server::Server::new(config, now);
-            sv.overlay_script(&format!("maps/mp/gametypes/{name}"), src);
-            sv
-        }
-        None => vcod_server::Server::new(config, now),
-    };
-    common::pin_carentan_pair(&mut sv);
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
-    sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+    let (mut sv, mut now) = common::Boot {
+        script: gametype.map(|(_, src)| src),
+        prep: Some(&common::pin_carentan_pair),
+        ..common::Boot::new(MAP, gametype.map_or("dm", |(name, _)| name))
+    }
+    .start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (ca, cb) = common::join_pair(
+    let (ca, cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     let p = &PROTOCOL_V1;
     let num = |c: &Client| c.snapshots().newest().unwrap().ps.field_i32(p, "clientNum") as usize;
@@ -2312,7 +2296,7 @@ impl Followed {
         self.ca.send_frame(&crate::common::echo_weapon(&self.ca, a));
         self.cb.send_frame(&crate::common::echo_weapon(&self.cb, b));
         // Once A and B are both in, B's packets go ahead of A's while they
-        // join, so A answers and spawns first (`common::join_pair_stamped`).
+        // join, so A answers and spawns first (`common::join_pair`).
         let joining = self.ca.state() == vcod_common::net::NetState::Active
             && self.cb.state() == vcod_common::net::NetState::Active
             && !self.joined;
@@ -2809,13 +2793,12 @@ fn a_round_through_the_depot_pane_hits_like_retail() {
     .start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "enfield_mp"),
-        ("axis", "kar98k_mp"),
+        common::PairJoin::new(("allies", "enfield_mp"), ("axis", "kar98k_mp")),
     );
     let p = &PROTOCOL_V1;
     let sight = UserCmd {
@@ -2937,7 +2920,13 @@ damage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, 
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
     let garand = ("allies", "m1garand_mp");
-    let (mut ca, mut cb) = common::join_pair(&mut sv, &qa, &qb, &mut now, garand, garand);
+    let (mut ca, mut cb, ..) = common::join_pair(
+        &mut sv,
+        &qa,
+        &qb,
+        &mut now,
+        common::PairJoin::new(garand, garand),
+    );
     let p = &PROTOCOL_V1;
     let num = |c: &Client| c.snapshots().newest().unwrap().ps.field_i32(p, "clientNum") as usize;
     let (na, nb) = (num(&ca), num(&cb));

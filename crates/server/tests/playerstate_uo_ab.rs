@@ -7,7 +7,6 @@ use crate::common;
 use common::{Queues, header_value};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
 use vcod_common::net::msg::PlayerState;
 use vcod_common::net::protocol::PROTOCOL_V22;
 
@@ -67,11 +66,11 @@ fn a_spawned_uo_player_matches_retail() {
         .resolve_map("mp_cassino")
         .expect("mp_cassino in the UO paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(common::cfg("mp_cassino", "dm"), now);
-    sv.set_protocol(&PROTOCOL_V22);
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
-    sv.load_scripts(fs).expect("load the scripts");
+    let (mut sv, mut now) = common::Boot {
+        proto: Some(&PROTOCOL_V22),
+        ..common::Boot::new("mp_cassino", "dm")
+    }
+    .start(fs);
     let q = Rc::new(RefCell::new(Queues::default()));
     let (cl, _) = common::join(&mut sv, &q, &mut now, &team, &weapon);
     let ours: PlayerState = cl

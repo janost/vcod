@@ -3,72 +3,38 @@
 
 use crate::common;
 
-use common::{ClientEnd, Join, Queues};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::{Duration, Instant};
+use common::{Lobby, Peer, holding};
 use vcod_common::movetrace::Body;
-use vcod_common::net::msg::{UserCmd, WBUTTON_CROUCH, WBUTTON_PRONE};
+use vcod_common::net::NetState;
+use vcod_common::net::msg::{NULL_USERCMD, UserCmd, WBUTTON_CROUCH, WBUTTON_PRONE};
 use vcod_common::net::protocol::PROTOCOL_V1;
-use vcod_common::net::{NetClient, NetEvent, NetState};
 use vcod_server::Server;
 
-type Client = NetClient<ClientEnd>;
-
 const MAP: &str = "mp_carentan";
+const A: usize = 0;
+const B: usize = 1;
 
-struct Rig {
-    sv: Server,
-    ca: Client,
-    cb: Client,
-    qa: Rc<RefCell<Queues>>,
-    qb: Rc<RefCell<Queues>>,
-    now: Instant,
+fn origin(p: &Peer) -> [f32; 3] {
+    p.ps().origin(&PROTOCOL_V1)
 }
 
-impl Rig {
-    fn step(&mut self, a: &UserCmd, b: &UserCmd) {
-        self.now += Duration::from_millis(50);
-        self.ca.send_frame(a);
-        self.cb.send_frame(b);
-        common::step_pair(
-            &mut self.sv,
-            (&self.qa, &mut self.ca),
-            (&self.qb, &mut self.cb),
-            self.now,
-        );
-    }
+/// A's entity in B's newest snapshot, `None` when B is not sent A.
+fn a_seen_by_b(l: &Lobby) -> Option<&vcod_common::net::msg::EntityState> {
+    let na = l.peers[A].num() as u32;
+    l.peers[B].cl.snapshots().newest()?.entities.get(&na)
+}
 
-    fn num(cl: &Client) -> usize {
-        cl.snapshots()
-            .newest()
-            .unwrap()
-            .ps
-            .field_i32(&PROTOCOL_V1, "clientNum") as usize
-    }
+fn solid_of_a_seen_by_b(l: &Lobby) -> Option<i32> {
+    Some(a_seen_by_b(l)?.field_i32(&PROTOCOL_V1, "solid"))
+}
 
-    fn origin(cl: &Client) -> [f32; 3] {
-        cl.snapshots().newest().unwrap().ps.origin(&PROTOCOL_V1)
-    }
-
-    /// A's entity `solid` in B's newest snapshot, `None` when B is not sent A.
-    fn solid_of_a_seen_by_b(&self) -> Option<i32> {
-        let na = Self::num(&self.ca) as u32;
-        let s = self.cb.snapshots().newest()?;
-        Some(s.entities.get(&na)?.field_i32(&PROTOCOL_V1, "solid"))
-    }
-
-    /// A's `pos.trDelta` (its wire velocity) in B's newest snapshot, `None`
-    /// when B is not sent A.
-    fn vel_of_a_seen_by_b(&self) -> Option<[f32; 2]> {
-        let na = Self::num(&self.ca) as u32;
-        let s = self.cb.snapshots().newest()?;
-        let e = s.entities.get(&na)?;
-        Some([
-            e.field_f32(&PROTOCOL_V1, "pos.trDelta[0]"),
-            e.field_f32(&PROTOCOL_V1, "pos.trDelta[1]"),
-        ])
-    }
+/// A's `pos.trDelta` (its wire velocity) as B is sent it.
+fn vel_of_a_seen_by_b(l: &Lobby) -> Option<[f32; 2]> {
+    let e = a_seen_by_b(l)?;
+    Some([
+        e.field_f32(&PROTOCOL_V1, "pos.trDelta[0]"),
+        e.field_f32(&PROTOCOL_V1, "pos.trDelta[1]"),
+    ])
 }
 
 fn dist_xy(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -77,80 +43,55 @@ fn dist_xy(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 /// `holding` looking along `yaw`. The client sends absolute view angles and
 /// subtracts `delta_angles` itself.
-fn facing(cl: &Client, yaw: f32) -> UserCmd {
+fn facing(p: &Peer, yaw: f32) -> UserCmd {
     UserCmd {
         angles: [0, (yaw * 65536.0 / 360.0) as i32 & 0xffff, 0],
-        ..common::holding(cl)
+        ..holding(&p.cl)
     }
 }
 
-fn server() -> Option<(Server, Instant)> {
+/// A frame with both holding their weapon and no input.
+fn idle(l: &mut Lobby) {
+    let cmds = [holding(&l.peers[A].cl), holding(&l.peers[B].cl)];
+    l.frame(&cmds);
+}
+
+fn server() -> Option<Lobby> {
     let fs = vcod_common::testing::game_fs_11()?;
     let (sv, now) = common::Boot {
         prep: Some(&common::pin_carentan_pair),
         ..common::Boot::new(MAP, "dm")
     }
     .start(fs);
-    Some((sv, now))
+    Some(Lobby::new(sv, now))
 }
 
 /// Both clients joined as allied carbines.
-fn joined() -> Option<Rig> {
-    let (mut sv, mut now) = server()?;
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (ca, cb) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
-    );
-    Some(Rig {
-        sv,
-        ca,
-        cb,
-        qa,
-        qb,
-        now,
-    })
+fn joined() -> Option<Lobby> {
+    let mut l = server()?;
+    l.add("allies", "m1carbine_mp");
+    l.add("allies", "m1carbine_mp");
+    l.join_all();
+    Some(l)
 }
 
 /// B joined, A connected and never answering the team menu, so it stays the
 /// spectator the connect made it.
-fn joined_beside_a_spectator() -> Option<Rig> {
-    let (mut sv, mut now) = server()?;
+fn joined_beside_a_spectator() -> Option<Lobby> {
+    let mut l = server()?;
     // A stays a spectator, so B alone spawns, on the spot A takes in `joined`.
-    common::pin_spawns_at(&mut sv, &[&[], &[common::CARENTAN_NORTH]]);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let mut ca = NetClient::start_with_qport(ClientEnd(qa.clone()), now, 0x2001);
-    let mut cb = NetClient::start_with_qport(ClientEnd(qb.clone()), now, 0x2002);
-    let mut jb = Join::new("allies", "m1carbine_mp");
+    common::pin_spawns_at(&mut l.sv, &[&[], &[common::CARENTAN_NORTH]]);
+    l.add_spectator();
+    l.add("allies", "m1carbine_mp");
     for _ in 0..600 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&vcod_common::net::msg::NULL_USERCMD);
-        cb.send_frame(&vcod_common::net::msg::NULL_USERCMD);
-        let (_, eb) = common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-        for e in eb {
-            if let NetEvent::ServerCommand(tokens) = e {
-                jb.on_server_command(&tokens, &mut cb, now);
-            }
-        }
-        if jb.settled(now) {
+        l.frame(&[NULL_USERCMD, NULL_USERCMD]);
+        if l.peers[B].settled(l.now) {
             break;
         }
     }
-    assert!(jb.settled(now), "{}", jb.summary());
-    Some(Rig {
-        sv,
-        ca,
-        cb,
-        qa,
-        qb,
-        now,
-    })
+    let join = l.peers[B].join.as_ref().expect("B joins");
+    assert!(join.settled(l.now), "{}", join.summary());
+    Some(l)
 }
 
 /// A yaw from `spot` along which the map is open and flat for 200 units (60
@@ -184,18 +125,18 @@ fn along(spot: [f32; 3], yaw: f32, p: [f32; 3]) -> f32 {
 
 /// B is put at `far` facing A's spot and runs at it; A holds still. Returns
 /// where B ended along the line, in units from A's feet.
-fn run_b_at_a(r: &mut Rig, a_spot: [f32; 3], yaw: f32, far: [f32; 3], frames: usize) -> f32 {
-    let nb = Rig::num(&r.cb);
-    r.sv.place_client(nb, far, yaw + 180.0);
+fn run_b_at_a(l: &mut Lobby, a_spot: [f32; 3], yaw: f32, far: [f32; 3], frames: usize) -> f32 {
+    let nb = l.peers[B].num();
+    l.sv.place_client(nb, far, yaw + 180.0);
     for _ in 0..frames {
-        let hold = facing(&r.ca, yaw);
+        let hold = facing(&l.peers[A], yaw);
         let run = UserCmd {
             forward: 127,
-            ..facing(&r.cb, yaw + 180.0)
+            ..facing(&l.peers[B], yaw + 180.0)
         };
-        r.step(&hold, &run);
+        l.frame(&[hold, run]);
     }
-    along(a_spot, yaw, Rig::origin(&r.cb))
+    along(a_spot, yaw, origin(&l.peers[B]))
 }
 
 #[test]
@@ -204,9 +145,9 @@ fn a_walk_into_a_standing_player_stops_at_thirty_units() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let spot = Rig::origin(&r.ca);
+    let spot = origin(&r.peers[A]);
     let (yaw, far) = open_line(&r.sv, spot);
-    r.sv.place_client(Rig::num(&r.ca), spot, yaw);
+    r.sv.place_client(r.peers[A].num(), spot, yaw);
     let d = run_b_at_a(&mut r, spot, yaw, far, 30);
     assert!(
         (30.0..=31.0).contains(&d),
@@ -220,22 +161,15 @@ fn dead_and_spectator_do_not_block() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let spot = Rig::origin(&r.ca);
+    let spot = origin(&r.peers[A]);
     let (yaw, far) = open_line(&r.sv, spot);
-    r.sv.place_client(Rig::num(&r.ca), spot, yaw);
-    r.ca.send_reliable("kill");
+    r.sv.place_client(r.peers[A].num(), spot, yaw);
+    r.peers[A].cl.send_reliable("kill");
     for _ in 0..10 {
-        let (a, b) = (common::holding(&r.ca), common::holding(&r.cb));
-        r.step(&a, &b);
+        idle(&mut r);
     }
-    let pm_type = |cl: &Client| {
-        cl.snapshots()
-            .newest()
-            .unwrap()
-            .ps
-            .field_i32(&PROTOCOL_V1, "pm_type")
-    };
-    assert_eq!(pm_type(&r.ca), 6, "A is dead");
+    let pm_type = |p: &Peer| p.ps().field_i32(&PROTOCOL_V1, "pm_type");
+    assert_eq!(pm_type(&r.peers[A]), 6, "A is dead");
     let d = run_b_at_a(&mut r, spot, yaw, far, 30);
     assert!(d < -20.0, "B stopped {d:.2} units from dead A's feet");
 
@@ -244,12 +178,12 @@ fn dead_and_spectator_do_not_block() {
     };
     // A spectator is wherever the connect parked it; the line runs from B's
     // spawn, and A is moved onto it without leaving spectator mode.
-    let spot = Rig::origin(&r.cb);
+    let spot = origin(&r.peers[B]);
     let (yaw, far) = open_line(&r.sv, spot);
-    let na = Rig::num(&r.ca);
+    let na = r.peers[A].num();
     r.sv.test_set_client_origin(na, spot);
     let d = run_b_at_a(&mut r, spot, yaw, far, 30);
-    assert_eq!(pm_type(&r.ca), 4, "A is a spectator");
+    assert_eq!(pm_type(&r.peers[A]), 4, "A is a spectator");
     assert!(d < -20.0, "B stopped {d:.2} units from spectator A");
 }
 
@@ -259,22 +193,22 @@ fn crouched_and_prone_solid_on_the_wire() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let spot = Rig::origin(&r.ca);
+    let spot = origin(&r.peers[A]);
     let (yaw, far) = open_line(&r.sv, spot);
     // A faces away from B: a prone body lies behind the view, and the line
     // towards B is the ground known to be open.
-    r.sv.place_client(Rig::num(&r.ca), spot, yaw + 180.0);
-    r.sv.place_client(Rig::num(&r.cb), far, yaw + 180.0);
-    let settle = |r: &mut Rig, wbuttons: u8| {
+    r.sv.place_client(r.peers[A].num(), spot, yaw + 180.0);
+    r.sv.place_client(r.peers[B].num(), far, yaw + 180.0);
+    let settle = |r: &mut Lobby, wbuttons: u8| {
         for _ in 0..40 {
             let a = UserCmd {
                 wbuttons,
-                ..facing(&r.ca, yaw + 180.0)
+                ..facing(&r.peers[A], yaw + 180.0)
             };
-            let b = facing(&r.cb, yaw + 180.0);
-            r.step(&a, &b);
+            let b = facing(&r.peers[B], yaw + 180.0);
+            r.frame(&[a, b]);
         }
-        r.solid_of_a_seen_by_b().expect("B is sent A")
+        solid_of_a_seen_by_b(r).expect("B is sent A")
     };
     let mins = glam::Vec3::new(-15.0, -15.0, 0.0);
     let box_to = |z: f32| Body::pack_solid(mins, glam::Vec3::new(15.0, 15.0, z));
@@ -291,16 +225,15 @@ fn stuck_player_solid_reads_zero_after_its_next_cmd() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let spot = Rig::origin(&r.ca);
-    r.sv.place_client(Rig::num(&r.ca), spot, 0.0);
-    r.sv.place_client(Rig::num(&r.cb), spot, 180.0);
+    let spot = origin(&r.peers[A]);
+    r.sv.place_client(r.peers[A].num(), spot, 0.0);
+    r.sv.place_client(r.peers[B].num(), spot, 180.0);
     // Tick 1's end frame marks both corpses, but each relinks on its next cmd:
     // tick 1's snapshot still has the standing box and tick 2's reads 0.
     let mut seen = Vec::new();
     for _ in 0..2 {
-        let (a, b) = (common::holding(&r.ca), common::holding(&r.cb));
-        r.step(&a, &b);
-        seen.push(r.solid_of_a_seen_by_b());
+        idle(&mut r);
+        seen.push(solid_of_a_seen_by_b(&r));
     }
     assert_eq!(
         seen[0],
@@ -320,15 +253,14 @@ fn overlapping_pair_pushes_apart() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let spot = Rig::origin(&r.ca);
-    r.sv.place_client(Rig::num(&r.ca), spot, 0.0);
-    r.sv.place_client(Rig::num(&r.cb), spot, 180.0);
+    let spot = origin(&r.peers[A]);
+    r.sv.place_client(r.peers[A].num(), spot, 0.0);
+    r.sv.place_client(r.peers[B].num(), spot, 180.0);
     let mut push_speed = None;
     for _ in 0..20 {
-        let (a, b) = (common::holding(&r.ca), common::holding(&r.cb));
-        r.step(&a, &b);
+        idle(&mut r);
         if push_speed.is_none()
-            && let Some([vx, vy]) = r.vel_of_a_seen_by_b()
+            && let Some([vx, vy]) = vel_of_a_seen_by_b(&r)
         {
             let speed = (vx * vx + vy * vy).sqrt();
             if speed > 100.0 {
@@ -338,100 +270,64 @@ fn overlapping_pair_pushes_apart() {
     }
     let speed = push_speed.expect("B never saw A's push velocity on the wire");
     assert!((speed - 190.0).abs() < 2.0, "push speed {speed}");
-    let d = dist_xy(Rig::origin(&r.ca), Rig::origin(&r.cb));
+    let d = dist_xy(origin(&r.peers[A]), origin(&r.peers[B]));
     assert!(d >= 30.0, "the pair is still {d:.2} apart after 1 s");
 }
 
 #[test]
 fn a_spectator_anywhere_disables_the_push() {
-    let Some((mut sv, mut now)) = server() else {
+    let Some(mut l) = server() else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let qs = Rc::new(RefCell::new(Queues::default()));
     // Connects alone first, so it is the only client the slot table has ever
     // seen and holds slot 0 once the pair joins beside it.
-    let mut cs = common::connect_at(&mut sv, common::ADDR_C, &qs, &mut now, 0x2000);
-
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let mut ca = NetClient::start_with_qport(ClientEnd(qa.clone()), now, 0x2001);
-    let mut cb = NetClient::start_with_qport(ClientEnd(qb.clone()), now, 0x2002);
-    let (mut ja, mut jb) = (
-        Join::new("allies", "m1carbine_mp"),
-        Join::new("allies", "m1carbine_mp"),
-    );
+    let cs = l.add_spectator();
+    l.connect(cs);
+    let a = l.add("allies", "m1carbine_mp");
+    let b = l.add("allies", "m1carbine_mp");
     for _ in 0..600 {
-        now += Duration::from_millis(50);
-        cs.send_frame(&vcod_common::net::msg::NULL_USERCMD);
-        ca.send_frame(&vcod_common::net::msg::NULL_USERCMD);
-        cb.send_frame(&vcod_common::net::msg::NULL_USERCMD);
+        l.now += std::time::Duration::from_millis(50);
+        for p in &mut l.peers {
+            p.cl.send_frame(&NULL_USERCMD);
+        }
         // Once both are in, B's packets go ahead of A's, so A answers and
-        // spawns first (`common::join_pair_stamped`).
-        let entered = ca.state() == NetState::Active && cb.state() == NetState::Active;
-        let (_, ea, eb) = common::step_trio_ordered(
-            &mut sv,
-            (common::ADDR_C, &qs, &mut cs),
-            (common::ADDR, &qa, &mut ca),
-            (common::ADDR_B, &qb, &mut cb),
-            now,
-            if entered { [0, 2, 1] } else { [0, 1, 2] },
-        );
-        for e in ea {
-            if let NetEvent::ServerCommand(tokens) = e {
-                ja.on_server_command(&tokens, &mut ca, now);
-            }
-        }
-        for e in eb {
-            if let NetEvent::ServerCommand(tokens) = e {
-                jb.on_server_command(&tokens, &mut cb, now);
-            }
-        }
-        if ja.settled(now) && jb.settled(now) {
+        // spawns first (`common::join_pair`).
+        let entered = [a, b]
+            .iter()
+            .all(|&i| l.peers[i].cl.state() == NetState::Active);
+        l.step(entered.then_some(&[cs, b, a][..]));
+
+        if l.peers.iter().all(|p| p.settled(l.now)) {
             break;
         }
     }
-    assert!(ja.settled(now) && jb.settled(now), "the pair never joined");
+    assert!(
+        l.peers.iter().all(|p| p.settled(l.now)),
+        "the pair never joined"
+    );
 
-    let num = |cl: &Client| {
-        cl.snapshots()
-            .newest()
-            .unwrap()
-            .ps
-            .field_i32(&PROTOCOL_V1, "clientNum") as usize
-    };
     assert_eq!(
-        num(&cs),
+        l.peers[cs].num(),
         0,
         "the spectator connected first and must hold slot 0"
     );
 
-    let (na, nb) = (num(&ca), num(&cb));
-    let a_spot = cl_origin(&ca);
-    sv.place_client(na, a_spot, 0.0);
-    sv.place_client(nb, a_spot, 180.0);
+    let (na, nb) = (l.peers[a].num(), l.peers[b].num());
+    let a_spot = origin(&l.peers[a]);
+    l.sv.place_client(na, a_spot, 0.0);
+    l.sv.place_client(nb, a_spot, 180.0);
     for _ in 0..20 {
-        now += Duration::from_millis(50);
-        cs.send_frame(&vcod_common::net::msg::NULL_USERCMD);
-        let a = common::holding(&ca);
-        let b = common::holding(&cb);
-        ca.send_frame(&a);
-        cb.send_frame(&b);
-        common::step_trio(
-            &mut sv,
-            (common::ADDR_C, &qs, &mut cs),
-            (common::ADDR, &qa, &mut ca),
-            (common::ADDR_B, &qb, &mut cb),
-            now,
-        );
+        let cmds = [
+            NULL_USERCMD,
+            holding(&l.peers[a].cl),
+            holding(&l.peers[b].cl),
+        ];
+        l.frame(&cmds);
     }
-    let d = dist_xy(cl_origin(&ca), cl_origin(&cb));
+    let d = dist_xy(origin(&l.peers[a]), origin(&l.peers[b]));
     assert!(
         d < 5.0,
         "the pair separated by {d:.2} despite the spectator's slot-0 veto"
     );
-}
-
-fn cl_origin(cl: &Client) -> [f32; 3] {
-    cl.snapshots().newest().unwrap().ps.origin(&PROTOCOL_V1)
 }

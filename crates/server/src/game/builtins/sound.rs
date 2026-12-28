@@ -36,11 +36,7 @@ pub(super) fn alloc_alias(
     cx: &mut Cx,
     args: &[Value],
 ) -> Result<usize, ErrorKind> {
-    let Some(Value::String(alias)) = args.first() else {
-        return Err(ErrorKind::BadType("takes a sound alias"));
-    };
-    let alias = *alias;
-    let text = cx.resolve(alias).to_string();
+    let text = super::args::string(cx, args.first(), "takes a sound alias")?;
     host.allocators
         .index(&mut host.configstrings, CsRange::SoundAlias, &text)
 }
@@ -278,10 +274,8 @@ fn broadcast(host: &mut GameHost, cmd: String) {
 /// `musicPlay(alias)` (`0x5eb5c`): `o <alias>`
 /// (docs/research/cod11-sound-system.md, "Per gsc call").
 pub fn music_play(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let Some(Value::String(alias)) = args.first() else {
-        return Err(ErrorKind::BadType("musicPlay needs an alias"));
-    };
-    let cmd = format!("o {}", cx.resolve(*alias));
+    let alias = super::args::string(cx, args.first(), "musicPlay needs an alias")?;
+    let cmd = format!("o {alias}");
     broadcast(host, cmd);
     Ok(Value::Undefined)
 }

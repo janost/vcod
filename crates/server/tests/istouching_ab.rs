@@ -21,19 +21,10 @@ fn ours(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, 3000);
-    let hold = common::ProbeHold {
-        aim: true,
-        ..Default::default()
-    };
-    let join = common::Join::new("axis", "kar98k_mp");
-    common::run_probe(
-        &mut sv,
-        &mut now,
-        join,
-        hold,
-        3000,
-        &mut common::DirectInput::default(),
-    )
+    let mut lobby = common::Lobby::new(sv, now);
+    lobby.add("axis", "kar98k_mp");
+    lobby.peers[0].hold.aim = true;
+    lobby.probe(3000)
 }
 
 fn check(fs: Option<vcod_common::pk3::Pk3Fs>) {

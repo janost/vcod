@@ -78,8 +78,8 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
     let mut hold = common::ProbeHold {
         aim: true,
         framed: true,
-        times: common::cmds_times(&text, "gunner"),
-        ran: common::cmds_ran(&text, "gunner"),
+        times: common::Cmds::parse(&text, "gunner").times(),
+        ran: common::Cmds::parse(&text, "gunner").ran(),
         ..Default::default()
     };
     let mut spawn_vel: Option<[f32; 3]> = text

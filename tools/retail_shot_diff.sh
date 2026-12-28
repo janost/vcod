@@ -21,15 +21,16 @@
 #                  <repo>/tmp/shot_diff/<build>)
 #   VCOD           the vcod binary (default <repo>/target/debug/vcod)
 #
-#   tools/retail_shot_diff.sh [1.1|1.5|uo|cod2|cod4] [spot | demo file]... [shot_diff.py options...]
+#   tools/retail_shot_diff.sh [1.1|1.5|uo|cod2|cod4] [fp] [spot | demo file]... [shot_diff.py options...]
 #     e.g. COD_DIR=/abs/CoD11 tools/retail_shot_diff.sh harbor_water
 # A spot is a demo of the build (.dm_1, .dm_2, .dm_3) in
 # crates/common/tests/fixtures/shots/, for cod2 (.dm_1) in
 # crates/cod2/tests/fixtures/shots/, for cod4 (.dm_1) in
 # crates/cod4/tests/fixtures/shots/, or on 1.1 carentan_trees, the net fixture
-# demo.dm_1; none named runs them all. Both clients hold the demo's first frame
-# under cl_freezeDemo 1. On CoD4 neither draws its effects, which start at random, nor
-# its HUD.
+# demo.dm_1; none named runs them all. With fp the spots are a playing client's, in
+# shots/fp/, and the HUD is compared too (not on cod4 yet). Both clients hold the
+# demo's first frame under cl_freezeDemo 1. On CoD4 neither draws its effects, which
+# start at random, nor its HUD.
 #
 # Prints a line a spot: the verdict, the share of blocks off, each shot's mean
 # colour (A is retail, B vcod). OUT/<spot>/ gets retail.tga, vcod.tga, side.png
@@ -60,6 +61,9 @@ cod4)
 	export VCOD_SCENE_ONLY=1
 	;;
 esac
+# first person: a playing client's demos, with the whole HUD
+SHOTDIR=$FIX/shots
+[[ ${1:-} == fp ]] && { shift; SHOTDIR=$FIX/shots/fp MASKS=(); }
 [[ $SRC == /* ]] || { echo "${0##*/}: COD_DIR (cod2: COD2_DIR, cod4: COD4_DIR) must name the build's paks, absolute" >&2; exit 2; }
 W=${!STATE:-$REPO/tmp/$([[ $BUILD == uo ]] && echo coduo || echo $WG)_wine}
 export "$STATE=$W"
@@ -89,9 +93,9 @@ fi
 need unshare dbus-run-session kwin_wayland python3
 [[ $BUILD == cod[24] ]] && need magick import xprop
 need_built "$VCOD" "cargo build -p vcod --bin vcod"
-SPOTS=() DEMO_OF=() STOCK=("$FIX"/shots/*.dm_"$N")
+SPOTS=() DEMO_OF=() STOCK=("$SHOTDIR"/*.dm_"$N")
 mkdir -p "$OUT" "$SHOTS"
-if [[ $BUILD == 1.1 ]]; then
+if [[ $BUILD == 1.1 && $SHOTDIR == "$FIX/shots" ]]; then
 	TREES=$OUT/carentan_trees.dm_1
 	cp "$FIX/net/demo.dm_1" "$TREES" || exit 2
 	STOCK=("$TREES" "${STOCK[@]}")
@@ -100,7 +104,7 @@ while [[ $# -gt 0 && $1 != -* ]]; do
 	case $1 in
 	*.dm_$N) DEMO_OF+=("$(realpath "$1")") ;;
 	carentan_trees) DEMO_OF+=("${TREES:-carentan_trees (1.1 only)}") ;;
-	*) DEMO_OF+=("$FIX/shots/$1.dm_$N") ;;
+	*) DEMO_OF+=("$SHOTDIR/$1.dm_$N") ;;
 	esac
 	shift
 done
@@ -135,7 +139,8 @@ retail_shot() {
 			+set cl_connectTimeout 1800 +set cl_freezeDemo 1 +demo "$1"
 		;;
 	*)
-		"${run[@]}" "${SETS[@]}" +set cl_freezeDemo 1 +demo "$1" \
+		# UO's first start under Wine picks r_picmip 1, half the texture size
+		"${run[@]}" +set r_picmip 0 +set r_picmip2 0 "${SETS[@]}" +set cl_freezeDemo 1 +demo "$1" \
 			+wait 250 +wait 250 +wait 250 +wait 250 +screenshot shotdiff_retail +wait 50 +quit
 		return
 		;;

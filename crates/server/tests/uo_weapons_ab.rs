@@ -566,13 +566,12 @@ fn a_reported_flame_burns_every_frame_while_the_bit_is_held() {
         Rc::new(RefCell::new(common::Queues::default())),
         Rc::new(RefCell::new(common::Queues::default())),
     );
-    let (mut a, mut b) = common::join_pair(
+    let (mut a, mut b, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("axis", "kar98k_mp"),
-        ("allies", "m1garand_mp"),
+        common::PairJoin::new(("axis", "kar98k_mp"), ("allies", "m1garand_mp")),
     );
     let health = |cl: &vcod_common::net::NetClient<common::ClientEnd>| {
         cl.snapshots().newest().map_or(0, |s| s.ps.health())
@@ -642,13 +641,12 @@ fn a_flamethrower_pulse_deals_no_bullet_damage() {
         Rc::new(RefCell::new(common::Queues::default())),
         Rc::new(RefCell::new(common::Queues::default())),
     );
-    let (mut a, mut b, mut ja, mut jb) = common::join_pair_logged(
+    let (mut a, mut b, mut ja, mut jb) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("axis", "kar98k_mp"),
-        ("allies", "m1garand_mp"),
+        common::PairJoin::new(("axis", "kar98k_mp"), ("allies", "m1garand_mp")),
     );
     let flamer = vcod_server::defs::UO
         .weapon_index("flamethrower_mp")

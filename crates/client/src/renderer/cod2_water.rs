@@ -1,6 +1,6 @@
 //! CoD2's water (docs/research/cod2-materials.md 9.12): a world batch whose
 //! material carries [`WaterLit`] draws through `cod2_water.wgsl` over the
-//! height map [`vcod_cod2::water::WaterSetup`] builds on the CPU in each
+//! height map [`vcod_common::water::WaterSetup`] builds on the CPU in each
 //! frame that draws it, as retail's `RB_UploadWaterTexture` does.
 
 use crate::renderer::gpu_util;
@@ -9,10 +9,10 @@ use vcod_common::asset_source::AssetSource;
 
 use super::cod2::{M_NOFOG, load_cube_faces, make_lit_pipeline, tex_entry, upload_cube};
 use super::{StageVariant, depth_bias, write_level};
-use vcod_cod2::water::WaterSetup;
 use vcod_common::assets::{Image, ImageData};
 use vcod_common::material::{Material, PolygonOffset, WaterLit};
 use vcod_common::rng::GlibcRand;
+use vcod_common::water::WaterSetup;
 
 /// cod2_water.wgsl with the image samplers.
 pub(super) const COD2_WATER_WGSL: &str = concat!(
@@ -51,7 +51,7 @@ pub(super) struct WaterSim {
     pub bg: wgpu::BindGroup,
     /// The time of the last upload; one a frame.
     time: Option<f32>,
-    scratch: vcod_cod2::water::WaterScratch,
+    scratch: vcod_common::water::WaterScratch,
     /// The world batches that draw it (`Cod2World::place_waters`).
     pub batches: Vec<u32>,
 }
@@ -236,7 +236,7 @@ impl WaterBuilder {
         }
         let w = sh.water.as_ref().expect("draws_water checked");
         let cube = load_cube_faces(fs, &w.cube)
-            .and_then(|faces| upload_cube(device, queue, &w.cube, &faces))
+            .and_then(|faces| upload_cube(device, queue, &w.cube, &faces, &[]))
             .unwrap_or_else(|| {
                 // no cube: alpha 0 keeps the water colour alone
                 let faces: Vec<Image> = (0..6)
@@ -246,7 +246,7 @@ impl WaterBuilder {
                         data: ImageData::Rgba8(vec![0; 4]),
                     })
                     .collect();
-                upload_cube(device, queue, "no water cube", &faces).expect("a 1x1 cube")
+                upload_cube(device, queue, "no water cube", &faces, &[]).expect("a 1x1 cube")
             });
         self.add(device, queue, sun_buf, sh, w, &cube, true)
     }
@@ -285,7 +285,7 @@ impl WaterBuilder {
                     tex_entry(1, cube),
                 ],
             }));
-        let setup = WaterSetup::new(w, &mut self.rng).expect("water_of checked the width");
+        let setup = WaterSetup::new(&w.waves, &mut self.rng).expect("water_of checked the width");
         let side = setup.width as u32;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(&format!("watersetup {}", sh.name)),
@@ -302,7 +302,7 @@ impl WaterBuilder {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let mut scratch = vcod_cod2::water::WaterScratch::default();
+        let mut scratch = vcod_common::water::WaterScratch::default();
         setup.levels_into(0.0, texture.mip_level_count() as usize, &mut scratch);
         for (mip, bytes) in scratch.levels.iter().enumerate() {
             write_level(queue, &texture, mip as u32, 0, bytes);
@@ -391,6 +391,7 @@ mod tests {
     use super::*;
     use glam::{Vec3, Vec4};
     use vcod_common::fguard;
+    use vcod_common::material::WaterWaves;
     use vcod_common::pk3::Pk3Fs;
     use wgpu::util::DeviceExt;
 
@@ -537,11 +538,13 @@ mod tests {
         let water = WaterLit {
             color: [0.2, 0.3, 0.4, 1.0],
             cube: String::new(),
-            width: 64,
-            lengths: [37.0, 37.0],
-            amplitude: 0.06,
-            wind_speed: 76.0,
-            wind_direction: [1.0, 0.0],
+            waves: WaterWaves {
+                width: 64,
+                lengths: [37.0, 37.0],
+                amplitude: 0.06,
+                wind_speed: 76.0,
+                wind_direction: [1.0, 0.0],
+            },
         };
         let sh = Material {
             name: "water_test".into(),
@@ -565,7 +568,7 @@ mod tests {
                 data: ImageData::Rgba8(c.repeat(64 * 64)),
             })
             .collect();
-        let cube = upload_cube(&device, &queue, "test cube", &cube_faces).unwrap();
+        let cube = upload_cube(&device, &queue, "test cube", &cube_faces, &[]).unwrap();
         let sun_dir = Vec3::new(1.0, 0.2, 0.6).normalize();
         let sun_col = Vec3::new(0.6, 0.5, 0.4);
         let sun_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

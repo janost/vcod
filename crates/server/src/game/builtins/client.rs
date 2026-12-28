@@ -166,14 +166,12 @@ pub fn enable_weapon(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Val
 /// them.
 pub fn allow_spectate_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let bit = match args.first() {
-        Some(Value::String(s)) => match cx.resolve(*s) {
-            "none" => 1,
-            "axis" => 2,
-            "allies" => 4,
-            "freelook" => 0x10,
-            _ => 0,
-        },
+    let usage = "allowSpectateTeam takes a team and a bool";
+    let bit = match &*super::args::string(cx, args.first(), usage)? {
+        "none" => 1,
+        "axis" => 2,
+        "allies" => 4,
+        "freelook" => 0x10,
         _ => 0,
     };
     if bit == 0 {
@@ -181,9 +179,7 @@ pub fn allow_spectate_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &
             "team must be \"axis\", \"allies\", \"none\", or \"freelook\"",
         ));
     }
-    let allowed = args.get(1).ok_or(ErrorKind::BadType(
-        "allowSpectateTeam takes a team and a bool",
-    ))?;
+    let allowed = args.get(1).ok_or(ErrorKind::BadType(usage))?;
     let allowed = cx.as_bool(*allowed)?;
     let mask = &mut host.clients[slot].no_spectate;
     if allowed {
@@ -372,10 +368,7 @@ pub fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value
 /// nothing.
 pub fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("dropItem takes an item name"));
-    };
-    let name = cx.resolve(*name).to_string();
+    let name = super::args::string(cx, args.first(), "dropItem takes an item name")?.into_owned();
     let Some(index) = host.weapon_index(&name).filter(|&i| i != 0) else {
         return match crate::items::classname_index(&host.weapons, &name) {
             Some(row) => Ok(Value::Entity(crate::game::item::drop_item(
@@ -385,8 +378,8 @@ pub fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -
         };
     };
     let tag = match args.get(1) {
-        Some(Value::String(t)) => cx.resolve(*t).to_string(),
-        _ => "tag_weapon_right".to_string(),
+        None => "tag_weapon_right".to_string(),
+        tag => super::args::string(cx, tag, "dropItem takes a tag name")?.into_owned(),
     };
     let before = crate::game::item::inventory(host, slot);
     let mut inv = before;
@@ -484,12 +477,9 @@ pub(crate) fn client_receiver(host: &GameHost, recv: Recv) -> Result<ClientSlot,
 /// "<value>"`. A `"` inside the value goes out as `'` (0x447b2), or it would close the argument.
 pub fn set_client_cvar(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
-    let (Some(Value::String(name)), Some(&value)) = (args.first(), args.get(1)) else {
-        return Err(ErrorKind::BadType(
-            "setClientCvar takes a cvar name and a value",
-        ));
-    };
-    let name = cx.resolve(*name).to_string();
+    let usage = "setClientCvar takes a cvar name and a value";
+    let name = super::args::string(cx, args.first(), usage)?;
+    let &value = args.get(1).ok_or(ErrorKind::BadType(usage))?;
     let value = match value {
         Value::Localized(_) => super::message::construct(host, cx, &args[1..]),
         _ => cx
@@ -516,10 +506,7 @@ pub fn open_menu_no_mouse(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[
 
 fn send_menu(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], tail: &str) -> Ret {
     let slot = client_receiver(host, recv)?;
-    let Some(Value::String(menu)) = args.first() else {
-        return Err(ErrorKind::BadType("openMenu takes a menu name"));
-    };
-    let menu = cx.resolve(*menu).to_string();
+    let menu = super::args::string(cx, args.first(), "openMenu takes a menu name")?.into_owned();
     let index = script_menu_index(&host.configstrings, host.allocators.layout(), &menu)
         .ok_or(ErrorKind::BadType("that menu was not precached"))?;
     host.client_commands.push(slot, format!("t {index}{tail}"));
@@ -533,10 +520,8 @@ fn weapon_argument(
     cx: &Cx,
     args: &[Value],
 ) -> Result<Option<usize>, ErrorKind> {
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("that builtin takes a weapon name"));
-    };
-    Ok(host.weapon_index(cx.resolve(*name)))
+    let name = super::args::string(cx, args.first(), "that builtin takes a weapon name")?;
+    Ok(host.weapon_index(&name))
 }
 
 /// [`weapon_argument`] where retail raises for a name it does not know.
@@ -668,7 +653,7 @@ fn has_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> R
         .filter(|&i| held.holds(i))
         .any(|i| {
             host.weapon_name(i)
-                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                .is_some_and(|n| n.eq_ignore_ascii_case(&name))
         });
     Ok(Value::Int(i32::from(has)))
 }
@@ -883,10 +868,7 @@ fn slot_and_rounds(
 /// The slot-name argument as its index in [`crate::weapons::SLOT_NAMES`]. `"none"`, index 0, is
 /// refused like an unknown name (object model doc 20).
 fn slot_argument(cx: &Cx, args: &[Value]) -> Result<usize, ErrorKind> {
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("that builtin takes a weapon slot name"));
-    };
-    let name = cx.resolve(*name);
+    let name = super::args::string(cx, args.first(), "that builtin takes a weapon slot name")?;
     crate::weapons::SLOT_NAMES
         .iter()
         .position(|s| *s == name)
@@ -938,10 +920,8 @@ pub fn position_would_telefrag(
 /// from where `ClientEndFrame` copies it into `ps.viewmodelIndex`.
 pub fn set_view_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("setViewmodel takes a model name"));
-    };
-    let name = cx.resolve(*name).to_string();
+    let name =
+        super::args::string(cx, args.first(), "setViewmodel takes a model name")?.into_owned();
     // `G_ModelIndex("")` is 0 (0x66ee8).
     host.clients[slot].viewmodel = if name.is_empty() {
         0
@@ -962,12 +942,12 @@ pub fn set_view_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Valu
 /// `level.initializing` gate.
 pub fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let [Value::String(a), duration] = args else {
+    let [name, duration] = args else {
         return Err(ErrorKind::Custom(
             "USAGE: <player> shellshock(<shellshockname>, <duration>)\n".into(),
         ));
     };
-    let name = cx.resolve(*a).to_string();
+    let name = super::args::string(cx, Some(name), "shellshock takes a name")?;
     let (first, last) = host.allocators.layout().bounds(CsRange::ShellShock);
     let Some(index) =
         (first..=last).position(|i| host.configstrings[i].eq_ignore_ascii_case(&name))

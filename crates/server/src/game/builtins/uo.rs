@@ -50,7 +50,7 @@ fn exec(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let name = super::args::string(cx, args.first(), "exec command requires a filename")?;
     let file = name.rsplit(['/', '\\']).next().unwrap_or("");
     let cfg = !file.contains('.') || file.to_ascii_lowercase().ends_with(".cfg");
-    let confined = vcod_common::game_dir::confined_rel_path(name).is_some();
+    let confined = vcod_common::game_dir::confined_rel_path(&name).is_some();
     if !cfg || !confined || name.contains([';', '"', ' ']) {
         return Err(ErrorKind::Custom(format!("exec: '{name}' is no config")));
     }
@@ -94,12 +94,10 @@ pub fn get_turret_overheating(
 
 /// `getFullClipAmmo(weapon)` (0x6782e): the weapon file's `clipSize`.
 pub fn get_full_clip_ammo(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("getFullClipAmmo takes a weapon name"));
-    };
+    let name = super::args::string(cx, args.first(), "getFullClipAmmo takes a weapon name")?;
     let size = host
         .defs
-        .weapon_index(cx.resolve(*name))
+        .weapon_index(&name)
         .and_then(|i| host.weapons.get(i))
         .map_or(0, |d| d.clip_size as i32);
     Ok(Value::Int(size))
@@ -176,17 +174,14 @@ fn slot_weapon(
     args: &[Value],
 ) -> Result<(usize, usize), ErrorKind> {
     let client = client_receiver(host, recv)?.index();
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("that builtin takes a weapon slot name"));
-    };
+    let name = super::args::string(cx, args.first(), "that builtin takes a weapon slot name")?;
     let slot = crate::weapons::SLOT_NAMES
         .iter()
-        .position(|s| *s == cx.resolve(*name))
+        .position(|s| *s == name)
         .filter(|i| *i > 0)
         .ok_or_else(|| {
             ErrorKind::Custom(format!(
-                "Unknown weaponslot name {}. Valid weaponslots are \"primary\", \"primaryb\", \"pistol\", \"grenade\", and \"smokegrenade\"",
-                cx.resolve(*name)
+                "Unknown weaponslot name {name}. Valid weaponslots are \"primary\", \"primaryb\", \"pistol\", \"grenade\", and \"smokegrenade\""
             ))
         })?;
     Ok((client, host.clients[client].weapons.slots[slot] as usize))
@@ -329,9 +324,8 @@ pub fn do_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -
     let attacker = entity(args.get(2))?;
     let inflictor = entity(args.get(3))?.or(attacker);
     let mod_ = match args.get(4) {
-        Some(Value::String(a)) => Some(cx.resolve(*a).to_string()),
-        Some(_) => return Err(ErrorKind::BadType("doDamage takes a means of death")),
         None => None,
+        m => Some(super::args::string(cx, m, "doDamage takes a means of death")?.into_owned()),
     };
     entity_damage(host, cx, recv, &args[..2], attacker, inflictor, mod_)
 }
@@ -339,12 +333,8 @@ pub fn do_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -
 /// `self doDamageMod(damage, source, mod)` (0x69042): `doDamage` with no
 /// attacker or inflictor.
 pub fn do_damage_mod(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
-    let [_, _, Value::String(m), ..] = args else {
-        return Err(ErrorKind::Custom(
-            "DoDamageMod damageAmount sourceVec mod\n".into(),
-        ));
-    };
-    let mod_ = Some(cx.resolve(*m).to_string());
+    let usage = "DoDamageMod damageAmount sourceVec mod\n";
+    let mod_ = Some(super::args::string(cx, args.get(2), usage)?.into_owned());
     entity_damage(host, cx, recv, &args[..2], None, None, mod_)
 }
 

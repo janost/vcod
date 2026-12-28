@@ -40,7 +40,7 @@ fn open_file(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
         log::info!("OpenFile failed.  1 files already open");
         return Ok(FAILED);
     }
-    if !matches!(mode, "read" | "write" | "append") {
+    if !matches!(&*mode, "read" | "write" | "append") {
         log::info!("Valid openfile modes are 'write', 'read', and 'append'");
         return Ok(FAILED);
     }
@@ -58,7 +58,7 @@ fn open_file(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
         })
     } else {
         let mut options = std::fs::OpenOptions::new();
-        match mode {
+        match &*mode {
             "write" => options.write(true).truncate(true),
             _ => options.append(true),
         };
@@ -93,7 +93,7 @@ fn fprintln(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let n = int(cx, args.first(), "fPrintLn takes a file number")?;
     let texts = args[1..]
         .iter()
-        .map(|a| string(cx, Some(a), "fPrintLn takes strings").map(latin1_bytes))
+        .map(|a| string(cx, Some(a), "fPrintLn takes strings").map(|s| latin1_bytes(&s)))
         .collect::<Result<Vec<_>, _>>()?;
     let (0, false, Some(ScriptFile::Write(out))) = (n, texts.is_empty(), &mut host.script_file)
     else {

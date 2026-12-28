@@ -105,6 +105,7 @@ pub(super) fn draw_frames(
                 texture: texture.into(),
             })
             .collect(),
+        0.0,
     );
     let fov = 80.0;
     for time in [1.0, 1.05] {

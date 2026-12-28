@@ -82,12 +82,12 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
         ..Default::default()
     };
     let (mut ha, mut hb) = (aim(), aim());
-    ha.times = common::cmds_times(c.fixture, "shooter");
-    hb.times = common::cmds_times(c.fixture, "target");
-    ha.ran = common::cmds_ran(c.fixture, "shooter");
-    hb.ran = common::cmds_ran(c.fixture, "target");
-    let pa = common::cmds_inputs(c.fixture, "shooter");
-    let pb = common::cmds_inputs(c.fixture, "target");
+    ha.times = common::Cmds::parse(c.fixture, "shooter").times();
+    hb.times = common::Cmds::parse(c.fixture, "target").times();
+    ha.ran = common::Cmds::parse(c.fixture, "shooter").ran();
+    hb.ran = common::Cmds::parse(c.fixture, "target").ran();
+    let pa = common::Cmds::parse(c.fixture, "shooter").inputs();
+    let pb = common::Cmds::parse(c.fixture, "target").inputs();
     // The shooter's `a` select.
     let mut selected: Option<u8> = None;
     let frame = Duration::from_millis(common::FRAME_MS as u64);

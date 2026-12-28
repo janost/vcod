@@ -1,0 +1,50 @@
+//! The tags effects ride on CoD2's and CoD4's models and bodies.
+
+use crate::fx::sim::{TagBolt, TagPose};
+use glam::{Mat4, Quat, Vec3};
+use vcod_common::skeleton::Skeleton;
+
+/// A model tag's fx bolt slot is this plus the bone's index; the weapons' slots stay below it
+/// (`cod4_fx::slot`, `play::cod2_fx::ViewTag::slot`).
+const TAG_SLOT_BASE: i32 = 16;
+
+/// Where a model or a body stands and its bones' poses in its own space. `model` finds its
+/// skeleton.
+pub(crate) struct Placed<M> {
+    pub model: M,
+    pub transform: Mat4,
+    pub worlds: Vec<(Vec3, Quat)>,
+}
+
+impl<M> Placed<M> {
+    /// The tag of entity `number`, which stands here on the bones of `skeleton`.
+    pub fn bolt(&self, number: u32, skeleton: &Skeleton, tag: &str) -> Option<(TagBolt, TagPose)> {
+        let bolt = TagBolt {
+            entity: number,
+            slot: TAG_SLOT_BASE + bone_named(skeleton, tag)? as i32,
+        };
+        Some((bolt, self.pose(bolt)?))
+    }
+
+    /// Where the tag of a [`Self::bolt`] is.
+    pub fn pose(&self, b: TagBolt) -> Option<TagPose> {
+        let bone = usize::try_from(b.slot - TAG_SLOT_BASE).ok()?;
+        Some(tag_pose(self.transform, *self.worlds.get(bone)?))
+    }
+}
+
+/// Case-blind, as the engine's script strings are.
+pub(crate) fn bone_named(skeleton: &Skeleton, tag: &str) -> Option<usize> {
+    let mut bones = skeleton.bones().iter();
+    bones.position(|b| b.name.eq_ignore_ascii_case(tag))
+}
+
+/// `(at, rot)` is in `model`'s space; the axes are `[forward, left, up]`.
+pub(crate) fn tag_pose(model: Mat4, (at, rot): (Vec3, Quat)) -> TagPose {
+    let (_, turn, _) = model.to_scale_rotation_translation();
+    let q = turn * rot;
+    TagPose {
+        origin: model.transform_point3(at),
+        axis: [q * Vec3::X, q * Vec3::Y, q * Vec3::Z],
+    }
+}

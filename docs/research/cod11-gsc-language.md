@@ -611,7 +611,17 @@ UO's stock `maps/mp/_birdbush.gsc` (pakuo01) adds `(int) self.script_noteworthy`
 
 The engine's argument readers are these casts: `Scr_GetFloat` (1.1d 0x080a8350) and `Scr_GetInt` hand the parameter to the float or int cast and raise its message, so a builtin's number takes a numeric string, and a float where it reads an int. An engine field's setter reads its value the same way (`Scr_SetGenericField`, UO 0x71f15: `Scr_GetInt(0)`, `Scr_GetFloat(0)`; VERIFIED (the instructions)). VERIFIED (`probe_string_args` on 1.1d, 1.5b and UO, the same lines): `cos("60.0x")` is 0.5, `randomIntRange(" 7", "8.9")` 7, `setTeamScore("axis", 3.9)` scores 3, `hud.x = "10.7"` stores 10, and `setValue("1.31")`, `setTimer("5")` and `objective_add("3", "current")` run. `cos("abc")` is `cannot cast "abc" to float` on 1.1d, which ends the server; at `developer 0` 1.5b goes on with 0 and logs 1. CoD2 and CoD4 refuse a string (`type %s is not a float`). vcod: `Cx::as_float` and `Cx::as_int`.
 
-`Scr_GetString` casts too (0x080a4160): an int, a float or a vector becomes its text. vcod's `args::string` takes strings alone.
+#### 9.7.1 A number where a string goes
+
+VERIFIED (the instructions): `Scr_GetConstString` (1.1d 0x080a846c, CoD2 0x8084a08, CoD4 0x816072c), which `Scr_GetString` wraps, runs the string cast (1.1d 0x080a4160, UO 0x080aad7c, CoD2 0x807d31e, CoD4 0x8157af0). It is one rule on all five games: an int, a float or a vector becomes the text `+` gives it, anything else raises `cannot cast %s to string`, a localized string too. An entity field of type 3 (`targetname`, `target`, `classname`, ...) reads its value with the same call (`Scr_SetGenericField`, 1.1d 0x6257c).
+
+VERIFIED (`probe_string_args` on 1.1d, 1.5b and UO, the same lines; its `name_*` rows on CoD2 and CoD4, where a vector is `(1, 2.5, 3)`): `setCvar(55, "five")` sets the cvar `55` and `getCvar(55)` reads it, `ent.targetname = 2.50` stores `2.5` and `getEnt(2.5, "targetname")` finds it, `setShader(7, 10, 10)` takes the shader `7`. CoD2 and CoD4 alone: `strTok(1.5, ".")` has two tokens and `isSubStr(1.5, 5)` is 1.
+
+What does not cast: `precacheString`, and `setText` but on CoD4. They read a localized string alone (`Scr_GetIString`): `setText(5)` is `cannot cast int to istring` on 1.1d and `type int is not a localized string` on CoD2. CoD4's `setText` packs its argument into a message (cod4-gsc.md 5). VERIFIED (live).
+
+Which builtins look at the type first (`Scr_GetType`), VERIFIED (each one's calls in the 1.1d, 1.5b, UO and CoD2 modules): `setHintString`, where only a string `""` clears the hint, the value of `setCvar`, `setClientCvar` and `makeCvarServerInfo`, where a localized string opens a message, and CoD2's `int()` and `isString()`. A number is no other overload in any of them.
+
+vcod: `Cx::as_string` under `args::string`; `args::string_or_localized` also takes a localized string, which retail refuses.
 
 ### 9.8 Still unestablished
 

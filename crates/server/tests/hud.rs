@@ -91,13 +91,12 @@ fn only_the_killed_client_is_sent_the_respawn_text() {
     common::pin_carentan_pair(&mut sv);
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     let p = &PROTOCOL_V1;
     let na = ca
@@ -268,13 +267,12 @@ fn a_disconnect_frees_the_clients_own_elements() {
     };
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     let p = &PROTOCOL_V1;
     let nb = cb
@@ -350,13 +348,12 @@ fn two_sd_clients_are_sent_both_bombzone_objectives() {
     };
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("axis", "kar98k_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("axis", "kar98k_mp")),
     );
     // Past the match-start restart, which is where `_gameobjects` runs again.
     let id_before = sv.server_id();

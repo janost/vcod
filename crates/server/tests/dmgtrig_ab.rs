@@ -129,15 +129,6 @@ fn landing_free(l: &str) -> String {
     l.to_string()
 }
 
-/// The buttons of a `f "PROBE_IN ..."` command.
-fn direct_buttons(tokens: &[String]) -> Option<u8> {
-    if tokens.first().map(String::as_str) != Some("f") {
-        return None;
-    }
-    let mut t = tokens.get(1)?.strip_prefix("PROBE_IN ")?.split_whitespace();
-    t.next()?.parse().ok()
-}
-
 /// The `PROBE` lines of `client-probes/<probe>.gsc` on ours, one axis
 /// `--probe-uo-weapon direct` client holding `kar98k_mp`, up to `PROBE done`.
 /// `None` without a UO install.
@@ -167,13 +158,6 @@ fn direct_run_on(
     seed: Option<u64>,
     cvars: &[(&str, &str)],
 ) -> Vec<String> {
-    use common::{Join, Queues};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-    use std::time::Duration;
-    use vcod_common::net::msg::UserCmd;
-    use vcod_common::net::{NetClient, NetEvent};
-    let fs = Rc::new(fs);
     let src = std::fs::read_to_string(format!(
         "../gsc/tests/fixtures/semantics/client-probes/{probe}.gsc"
     ))
@@ -189,62 +173,10 @@ fn direct_run_on(
         sv.test_seed_rng(seed);
     }
     common::run_alone(&mut sv, &mut now, 3000);
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl = NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("axis", "kar98k_mp");
-    let mut hold = common::ProbeHold {
-        aim: true,
-        ..Default::default()
-    };
-    let (mut buttons, mut selected) = (0u8, None::<u8>);
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    for _ in 0..3000 {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-        now += frame;
-        let live = cl
-            .snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(cl.protocol(), "pm_type") == 0);
-        if live {
-            let mut cmds = hold.cmds(&cl, buttons);
-            if let Some(w) = selected {
-                for c in &mut cmds {
-                    c.weapon = w;
-                }
-            }
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-        for p in pending {
-            sv.handle_packet(common::ADDR, &p, now);
-        }
-        sv.tick(now);
-        for (_, p) in sv.take_outgoing() {
-            q.borrow_mut().to_client.push_back(p);
-        }
-        for e in cl.pump_at(now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                if tokens.first().map(String::as_str) == Some("a") {
-                    selected = tokens.get(1).and_then(|w| w.parse().ok());
-                }
-                if let Some(b) = direct_buttons(&tokens) {
-                    buttons = b;
-                }
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-    }
-    let ours: Vec<String> = sv
-        .script_log()
-        .iter()
-        .map(|l| l.trim().to_string())
-        .filter(|l| l.starts_with("PROBE"))
-        .collect();
-    ours
+    let mut lobby = common::Lobby::new(sv, now);
+    lobby.add("axis", "kar98k_mp");
+    lobby.peers[0].hold.aim = true;
+    lobby.probe(3000)
 }
 
 #[test]

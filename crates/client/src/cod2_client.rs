@@ -6,7 +6,7 @@ use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use vcod_cod2::net::flags::{EF_TURRET_STANCE, PMF_FROZEN};
 use vcod_common::game::Game;
-use vcod_common::localize::Localized;
+use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::cvar_float;
 
@@ -165,6 +165,13 @@ impl Cod2Client {
             console::log::print(&line);
             self.hud.chat.push(&line, chat_ms);
         }
+        let keys = |d: &str| cx.shell.key_text_or_unbound(d, cx.localized);
+        for (bold, line) in s.take_game_messages() {
+            let line = replace_directives(&cx.localized.message(&line), &keys);
+            let hud = &mut self.hud;
+            let window = if bold { &mut hud.bold } else { &mut hud.kills };
+            window.push(&line, chat_ms);
+        }
         for line in std::mem::take(&mut self.notices) {
             self.hud.chat.push(&line, chat_ms);
         }
@@ -317,6 +324,7 @@ impl Cod2Client {
         );
         self.hud.dvars =
             cod2_hud::HudDvars::read(|c| shell.cvar(c), |c| shell.key_text(c, cx.localized));
+        self.hud.player.read_gates(cx.fs, |c| shell.cvar(c));
         self.hud.objective = shell
             .cvar("cg_objectiveText")
             .unwrap_or_default()
@@ -329,6 +337,7 @@ impl Cod2Client {
             cx.r.screen_size(),
             f.time_ms,
             cx.time,
+            &|d| shell.key_text_or_unbound(d, cx.localized),
         );
         if f.snap.ps.followed().is_some() || s.is_demo() {
             let [pitch, yaw, _] = cod2_viewmodel::view_angles(&f);
@@ -421,7 +430,13 @@ impl Cod2Client {
             .cvar("cg_brass")
             .is_none_or(|v| cvar_float(v) != 0.0);
         self.view_plays.clear();
-        for play in s.effects(events, cx.fs, cam_pos, self.draw.fx_scene(brass)) {
+        let plays = s.effects(events, cx.fs, cam_pos, self.draw.fx_scene(brass));
+        let on = plays.iter().filter_map(|p| match p.play {
+            Play::OnEntity { entity, .. } => Some(entity),
+            _ => None,
+        });
+        self.draw.place_own_body(s, cx.fs, on);
+        for play in plays {
             #[cfg(test)]
             if let Play::OnTag { path, bolt, pose } = &play.play {
                 self.tag_spawned.push((path.clone(), *bolt, *pose));
@@ -429,6 +444,20 @@ impl Cod2Client {
             match play.play {
                 Play::View { .. } => self.view_plays.push(play),
                 Play::ViewFlash => self.view_flash = true,
+                Play::OnEntity {
+                    path,
+                    entity,
+                    tag,
+                    from,
+                } => {
+                    let Some((bolt, pose)) = self.draw.bolt(s.weapons(), cx.fs, entity, &tag)
+                    else {
+                        log::debug!("cod2 fx {path} on entity {entity}: no {tag} drawn");
+                        continue;
+                    };
+                    cx.fx
+                        .spawn_on_tag_from(cx.fs, &path, bolt, pose, cx.time, Some(from));
+                }
                 _ => play.spawn(cx.fx, cx.fs, cx.time),
             }
         }
@@ -548,12 +577,22 @@ impl Cod2Client {
                     cam.pos,
                     basis,
                 );
-                Some(crate::cod2_players::tag_pose(Mat4::IDENTITY, at))
+                Some(crate::fx::tags::tag_pose(Mat4::IDENTITY, at))
             };
             (t.weapon, world(t.flash), world(t.brass))
         });
         if let Some((weapon, flash, brass)) = view {
             put(play::cod2_fx::view_bolt(weapon), flash, brass);
+        }
+        if let Some(s) = self.session.as_deref() {
+            let ridden = cx.fx.tag_bolts();
+            self.draw
+                .place_own_body(s, cx.fs, ridden.iter().map(|b| b.entity));
+            for b in ridden {
+                if let Some(pose) = self.draw.bolt_pose(s.weapons(), cx.fs, b) {
+                    bolts.insert(b, pose);
+                }
+            }
         }
         cx.fx.set_tag_bolts(&bolts);
         let mut plays: Vec<(String, ViewTag, i32, &str)> = Vec::new();

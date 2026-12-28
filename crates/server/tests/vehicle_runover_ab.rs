@@ -95,23 +95,23 @@ fn ours(
     // his script clock put in `vehicle_probe.rs`'s drive step.
     let mut hold = common::ProbeHold {
         framed: true,
-        times: common::cmds_times(capture, "driver"),
-        ran: common::cmds_ran(capture, "driver"),
+        times: common::Cmds::parse(capture, "driver").times(),
+        ran: common::Cmds::parse(capture, "driver").ran(),
         ..Default::default()
     };
-    let driver_in = common::cmds_inputs(capture, "driver");
+    let driver_in = common::Cmds::parse(capture, "driver").inputs();
     // A capture that logs `mv=` gives the throttle as sent; an older one
     // takes it off the script clock.
-    let driver_mv = common::cmds_moves(capture, "driver");
-    let driver_ms = common::cmds_script_ms(capture, "driver");
+    let driver_mv = common::Cmds::parse(capture, "driver").moves();
+    let driver_ms = common::Cmds::parse(capture, "driver").script_ms();
     assert!(
         !driver_mv.is_empty() || !driver_ms.is_empty(),
         "the capture's driver CMDS lines"
     );
     let ahead = SETTLE_MS + TAP_MS + SEATED_MS;
     let throttle = throttle_ms(bail);
-    victim_hold.times = common::cmds_times(capture, "victim");
-    victim_hold.ran = common::cmds_ran(capture, "victim");
+    victim_hold.times = common::Cmds::parse(capture, "victim").times();
+    victim_hold.ran = common::Cmds::parse(capture, "victim").ran();
     // The placement shares the victim's spawn frame, and the cmds run at the
     // spawn point leave him moving (coduo-vehicles.md 11.6, "The first drop").
     let spawn_vel: Option<[f32; 3]> = capture
@@ -125,7 +125,7 @@ fn ours(
                 .collect();
             [v[0], v[1], v[2]]
         });
-    let victim_in = common::cmds_inputs(capture, "victim");
+    let victim_in = common::Cmds::parse(capture, "victim").inputs();
     let mut placed_at: Option<i64> = None;
     let mut sounds = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -577,12 +577,12 @@ fn a_logged_throttle_agrees_with_the_script_clock() {
             "tests/fixtures/vehicles/mp_kharkov-jeep-runover-{name}-uo.txt"
         ));
         let (mv, ms) = (
-            common::cmds_moves(&text, "driver"),
-            common::cmds_script_ms(&text, "driver"),
+            common::Cmds::parse(&text, "driver").moves(),
+            common::Cmds::parse(&text, "driver").script_ms(),
         );
         assert!(!mv.is_empty() && !ms.is_empty(), "{name}: mv= and w=");
         let throttle = throttle_ms(false);
-        let times = common::cmds_times(&text, "driver");
+        let times = common::Cmds::parse(&text, "driver").times();
         let mut held = 0;
         for &st in &times {
             let logged = logged_move(&mv, st);

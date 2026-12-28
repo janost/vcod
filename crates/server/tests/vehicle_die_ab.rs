@@ -86,9 +86,9 @@ fn ours_aborts(
     let mut inputs: [Vec<(i32, common::CmdInput)>; 2] = Default::default();
     for (k, who) in ["driver", "gunner"].into_iter().enumerate() {
         holds[k].framed = true;
-        holds[k].times = common::cmds_times(capture, who);
-        holds[k].ran = common::cmds_ran(capture, who);
-        inputs[k] = common::cmds_inputs(capture, who);
+        holds[k].times = common::Cmds::parse(capture, who).times();
+        holds[k].ran = common::Cmds::parse(capture, who).ran();
+        inputs[k] = common::Cmds::parse(capture, who).inputs();
         assert!(!holds[k].times.is_empty(), "the capture's {who} CMDS lines");
     }
     let mut killed = None::<i64>;

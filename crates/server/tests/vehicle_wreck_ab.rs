@@ -6,7 +6,7 @@ use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vcod_common::net::NetEvent;
 use vcod_common::net::event_ids::{EV_EARTHQUAKE, EV_SOUND_ALIAS};
 use vcod_common::net::events::{EventTracker, GameEvent};
@@ -237,16 +237,15 @@ fn no_stock_vehicle_takes_the_stuck_kill_at_the_start() {
         "mp_peaks",
         "mp_streets",
     ] {
-        let Some(path) = fs.resolve_map(map) else {
+        if fs.resolve_map(map).is_none() {
             continue;
-        };
-        let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-        let mut now = Instant::now();
-        let mut sv = vcod_server::Server::new(common::cfg(map, probe), now);
-        sv.set_protocol(&PROTOCOL_V22);
-        sv.overlay_script(&format!("maps/mp/gametypes/{probe}"), gsc);
-        sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
-        sv.load_scripts(fs.clone()).expect("load the scripts");
+        }
+        let (mut sv, mut now) = common::Boot {
+            proto: Some(&PROTOCOL_V22),
+            script: Some(gsc),
+            ..common::Boot::new(map, probe)
+        }
+        .start(fs.clone());
         common::run_alone(&mut sv, &mut now, 3_200);
         for l in sv.script_log() {
             if let Some(r) = l.trim().strip_prefix("PROBE v ") {

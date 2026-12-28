@@ -229,12 +229,14 @@ fn ours_after_late(
     };
     // A capture's `CMDS` lines: each client's cmds on the times its net
     // probe sent them, so a fall or a use tap runs retail's cmd split.
-    let shooter_in = cmds.map_or(Vec::new(), |text| common::cmds_inputs(text, "shooter"));
+    let shooter_in = cmds.map_or(Vec::new(), |text| {
+        common::Cmds::parse(text, "shooter").inputs()
+    });
     if let Some(text) = cmds {
         for (h, who) in [(&mut hold, "shooter"), (&mut target, "target")] {
             h.framed = true;
-            h.times = common::cmds_times(text, who);
-            h.ran = common::cmds_ran(text, who);
+            h.times = common::Cmds::parse(text, who).times();
+            h.ran = common::Cmds::parse(text, who).ran();
         }
     }
     // With no schedule the target never boards and holds view (0, 0, 0),

@@ -5,13 +5,9 @@
 
 use crate::common;
 
-use common::{ClientEnd, Queues};
-use std::cell::RefCell;
-use std::net::SocketAddr;
-use std::rc::Rc;
 use std::time::Duration;
 use vcod_common::net::protocol::PROTOCOL_V6;
-use vcod_common::net::{NetClient, NetEvent, Userinfo};
+use vcod_common::net::{NetEvent, Userinfo};
 
 const PROBE: &str = "probe_squad";
 
@@ -51,7 +47,7 @@ fn squad_says_reach_retail_s_listeners_on_15b() {
         want[n.parse::<usize>().unwrap()].push(line.to_string());
     }
 
-    let (mut sv, mut now) = common::Boot {
+    let (sv, now) = common::Boot {
         proto: Some(&PROTOCOL_V6),
         script: Some(include_str!(
             "../../gsc/tests/fixtures/semantics/client-probes/probe_squad.gsc"
@@ -60,61 +56,47 @@ fn squad_says_reach_retail_s_listeners_on_15b() {
     }
     .start(fs);
 
-    let addrs: [SocketAddr; 4] =
-        std::array::from_fn(|i| SocketAddr::from(([127, 0, 0, 1], 31400 + i as u16)));
-    let queues: [Rc<RefCell<Queues>>; 4] = Default::default();
-    let mut cl: [NetClient<ClientEnd>; 4] = std::array::from_fn(|i| {
-        let mut c =
-            NetClient::start_with_qport(ClientEnd(queues[i].clone()), now, 0x2101 + i as u16);
-        c.set_userinfo(Userinfo {
-            name: "vcod".into(),
-            ..Userinfo::default()
-        });
-        c
-    });
+    let mut l = common::Lobby::new(sv, now);
     let mut got: [Vec<String>; 4] = Default::default();
     let mut placed_at = None;
     let mut says = says.iter();
     let mut next_say = None;
     for frame in 0..800 {
-        now += Duration::from_millis(common::FRAME_MS as u64);
-        // One client more every 30 frames, so each takes its slot in turn.
-        let live = (frame / 30 + 1).min(4);
+        l.now += Duration::from_millis(common::FRAME_MS as u64);
         if placed_at.is_none()
-            && sv
+            && l.sv
                 .script_log()
                 .iter()
                 .filter(|l| l.contains("PROBE squad "))
                 .count()
                 == 4
         {
-            placed_at = Some(now);
-            next_say = Some(now + Duration::from_secs(1));
+            placed_at = Some(l.now);
+            next_say = Some(l.now + Duration::from_secs(1));
+        }
+        // One client more every 30 frames, so each takes its slot in turn.
+        if l.peers.len() < (frame / 30 + 1).min(4) {
+            let k = l.add_spectator();
+            l.peers[k].cl.set_userinfo(Userinfo {
+                name: "vcod".into(),
+                ..Userinfo::default()
+            });
         }
         // A second between says, clear of retail's 800 ms flood window.
-        if next_say.is_some_and(|t| now >= t) {
+        if next_say.is_some_and(|t| l.now >= t) {
             match says.next() {
                 Some((n, cmd)) => {
-                    cl[*n].send_reliable(cmd);
-                    next_say = Some(now + Duration::from_secs(1));
+                    l.peers[*n].cl.send_reliable(cmd);
+                    next_say = Some(l.now + Duration::from_secs(1));
                 }
                 None => next_say = None,
             }
         }
-        for i in 0..live {
-            cl[i].send_frame(&vcod_common::net::msg::NULL_USERCMD);
-            let pending: Vec<Vec<u8>> = queues[i].borrow_mut().to_server.drain(..).collect();
-            for p in pending {
-                sv.handle_packet(addrs[i], &p, now);
-            }
+        for p in &mut l.peers {
+            p.cl.send_frame(&vcod_common::net::msg::NULL_USERCMD);
         }
-        sv.tick(now);
-        for (to, p) in sv.take_outgoing() {
-            let i = addrs.iter().position(|a| *a == to).unwrap();
-            queues[i].borrow_mut().to_client.push_back(p);
-        }
-        for i in 0..live {
-            for e in cl[i].pump_at(now) {
+        for (i, events) in l.step(None).into_iter().enumerate() {
+            for e in events {
                 if let NetEvent::Chat { text, team } = e {
                     got[i].push(escaped(if team { "i" } else { "h" }, &text));
                 }

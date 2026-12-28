@@ -10,15 +10,12 @@
 
 use crate::common;
 
-use common::{ClientEnd, Join, Queues};
+use common::{Lobby, Peer};
 use glam::{Vec2, Vec3};
-use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::movetrace::{Body, CONTENTS_BODY};
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
-use vcod_common::net::{NetClient, NetEvent};
 use vcod_common::pk3::Pk3Fs;
 use vcod_server::Server;
 use vcod_server::game::stuck::{StuckRules, StuckView, stuck_in_client};
@@ -360,8 +357,6 @@ fn our_stuck_test_fires_where_retail_pushed_in_the_bump_capture() {
     assert_eq!(fired, pushed);
 }
 
-type Client = NetClient<ClientEnd>;
-
 const MAP: &str = "mp_carentan";
 
 /// A dm server on `fs`'s protocol, its pushes drawn from glibc's `rand()`
@@ -379,152 +374,69 @@ fn server(fs: Pk3Fs, seed: Option<(u32, usize)>) -> (Server, Instant) {
     (sv, now)
 }
 
-/// A client on the rig, by its address.
-struct Peer {
-    addr: std::net::SocketAddr,
-    q: Rc<RefCell<Queues>>,
-    cl: Client,
-}
-
-impl Peer {
-    fn new(addr: std::net::SocketAddr, qport: u16, now: Instant) -> Peer {
-        let q = Rc::new(RefCell::new(Queues::default()));
-        let cl = NetClient::start_with_qport(ClientEnd(q.clone()), now, qport);
-        Peer { addr, q, cl }
-    }
-
-    fn ps(&self) -> &vcod_common::net::msg::PlayerState {
-        &self.cl.snapshots().newest().unwrap().ps
-    }
-
-    fn num(&self) -> usize {
-        self.ps().field_i32(self.cl.protocol(), "clientNum") as usize
-    }
-
-    fn seen(&self) -> Seen {
-        let ps = self.ps();
-        Seen {
-            origin: ps.origin(self.cl.protocol()).into(),
-            vel: Vec2::new(
-                ps.field_f32(self.cl.protocol(), "velocity[0]"),
-                ps.field_f32(self.cl.protocol(), "velocity[1]"),
-            ),
-            pm_flags: ps.field_i32(self.cl.protocol(), "pm_flags"),
-            pm_time: ps.field_i32(self.cl.protocol(), "pm_time"),
-        }
-    }
-
-    /// `other`'s entity `solid` in this client's newest snapshot.
-    fn solid_of(&self, other: usize) -> i32 {
-        let s = self.cl.snapshots().newest().unwrap();
-        s.entities
-            .get(&(other as u32))
-            .expect("the pair is sent each other")
-            .field_i32(self.cl.protocol(), "solid")
+fn seen_by(p: &Peer) -> Seen {
+    let (ps, proto) = (p.ps(), p.cl.protocol());
+    Seen {
+        origin: ps.origin(proto).into(),
+        vel: Vec2::new(
+            ps.field_f32(proto, "velocity[0]"),
+            ps.field_f32(proto, "velocity[1]"),
+        ),
+        pm_flags: ps.field_i32(proto, "pm_flags"),
+        pm_time: ps.field_i32(proto, "pm_time"),
     }
 }
 
-/// The server and every peer, stepped together, each peer sending the cmd
-/// the caller hands it (`None` sends nothing that frame).
-struct Rig {
-    sv: Server,
-    now: Instant,
-    peers: Vec<Peer>,
-}
-
-impl Rig {
-    fn step(&mut self, cmds: &[Option<UserCmd>]) -> Vec<Vec<NetEvent>> {
-        self.step_ordered(cmds, false)
-    }
-
-    /// [`Rig::step`] handing the packets to the server last peer first when
-    /// `reversed`.
-    fn step_ordered(&mut self, cmds: &[Option<UserCmd>], reversed: bool) -> Vec<Vec<NetEvent>> {
-        self.now += Duration::from_millis(50);
-        for (p, c) in self.peers.iter_mut().zip(cmds) {
-            if let Some(c) = c {
-                p.cl.send_frame(c);
-            }
-        }
-        let mut order: Vec<&Peer> = self.peers.iter().collect();
-        if reversed {
-            order.reverse();
-        }
-        for p in order {
-            let pending: Vec<Vec<u8>> = p.q.borrow_mut().to_server.drain(..).collect();
-            for pkt in pending {
-                self.sv.handle_packet(p.addr, &pkt, self.now);
-            }
-        }
-        self.sv.tick(self.now);
-        for (to, pkt) in self.sv.take_outgoing() {
-            let p = self.peers.iter().find(|p| p.addr == to).unwrap();
-            p.q.borrow_mut().to_client.push_back(pkt);
-        }
-        let now = self.now;
-        self.peers.iter_mut().map(|p| p.cl.pump_at(now)).collect()
-    }
-
-    fn holding(&self, i: usize) -> UserCmd {
-        common::holding(&self.peers[i].cl)
-    }
+/// `other`'s entity `solid` in this client's newest snapshot.
+fn solid_of(p: &Peer, other: usize) -> i32 {
+    let s = p.cl.snapshots().newest().unwrap();
+    s.entities
+        .get(&(other as u32))
+        .expect("the pair is sent each other")
+        .field_i32(p.cl.protocol(), "solid")
 }
 
 /// `spectator` first when asked, so it holds slot 0, then the target and the
 /// walker joined as allied carbines in that order.
-fn joined(fs: Pk3Fs, seed: Option<(u32, usize)>, spectator: bool) -> Rig {
+fn joined(fs: Pk3Fs, seed: Option<(u32, usize)>, spectator: bool) -> Lobby {
     let (sv, now) = server(fs, seed);
-    let mut rig = Rig {
-        sv,
-        now,
-        peers: Vec::new(),
-    };
+    let mut l = Lobby::new(sv, now);
     if spectator {
-        let q = Rc::new(RefCell::new(Queues::default()));
-        let cl = common::connect_at(&mut rig.sv, common::ADDR_C, &q, &mut rig.now, 0x2000);
-        rig.peers.push(Peer {
-            addr: common::ADDR_C,
-            q,
-            cl,
-        });
+        let s = l.add_spectator();
+        l.connect(s);
     }
-    rig.peers.push(Peer::new(common::ADDR, 0x2001, rig.now));
-    rig.peers.push(Peer::new(common::ADDR_B, 0x2002, rig.now));
-    let first = rig.peers.len() - 2;
-    let mut joins = [
-        Join::new("allies", "m1carbine_mp"),
-        Join::new("allies", "m1carbine_mp"),
-    ];
+    let first = l.add("allies", "m1carbine_mp");
+    l.add("allies", "m1carbine_mp");
     for _ in 0..600 {
-        let cmds = vec![Some(NULL_USERCMD); rig.peers.len()];
+        l.now += Duration::from_millis(50);
+        for p in &mut l.peers {
+            p.cl.send_frame(&NULL_USERCMD);
+        }
         // The walker's packets go ahead of the target's, so the target answers and spawns
-        // first (`common::join_pair_stamped`). The spectator sends no answer.
-        let entered = rig.peers[first..]
+        // first (`common::join_pair`). The spectator sends no answer.
+        let entered = l.peers[first..]
             .iter()
             .all(|p| p.cl.state() == vcod_common::net::NetState::Active);
-        let events = rig.step_ordered(&cmds, entered);
-        let now = rig.now;
-        for (k, join) in joins.iter_mut().enumerate() {
-            for e in &events[first + k] {
-                if let NetEvent::ServerCommand(tokens) = e {
-                    join.on_server_command(tokens, &mut rig.peers[first + k].cl, now);
-                }
-            }
+        let mut order: Vec<usize> = (0..l.peers.len()).collect();
+        if entered {
+            order.reverse();
         }
-        if joins.iter().all(|j| j.settled(rig.now)) {
+        l.step(Some(&order));
+
+        if l.peers.iter().all(|p| p.settled(l.now)) {
             break;
         }
     }
     assert!(
-        joins.iter().all(|j| j.settled(rig.now)),
+        l.peers.iter().all(|p| p.settled(l.now)),
         "the pair never joined"
     );
     if spectator {
-        assert_eq!(rig.peers[0].num(), 0, "the spectator holds slot 0");
+        assert_eq!(l.peers[0].num(), 0, "the spectator holds slot 0");
     }
-    let (t, w) = (rig.peers[first].num(), rig.peers[first + 1].num());
+    let (t, w) = (l.peers[first].num(), l.peers[first + 1].num());
     assert!(t < w, "the target {t} is the lower slot, the walker {w}");
-    rig
+    l
 }
 
 /// Where retail's walker was placed, on the flat brush floor the capture
@@ -533,10 +445,10 @@ fn joined(fs: Pk3Fs, seed: Option<(u32, usize)>, spectator: bool) -> Rig {
 const WALKER_SPOT: [f32; 3] = [932.0, -376.0, -151.875];
 const TARGET_SPOT: [f32; 3] = [1132.0, -306.0, -151.875];
 
-fn facing(rig: &Rig, i: usize, yaw: f32) -> UserCmd {
+fn facing(rig: &Lobby, i: usize, yaw: f32) -> UserCmd {
     UserCmd {
         angles: [0, (yaw * 65536.0 / 360.0) as i32 & 0xffff, 0],
-        ..rig.holding(i)
+        ..common::holding(&rig.peers[i].cl)
     }
 }
 
@@ -556,51 +468,49 @@ fn overlap_on_ours(
     rig.sv.place_client(wn, WALKER_SPOT, yaw);
     rig.sv.place_client(tn, TARGET_SPOT, yaw);
     let n = rig.peers.len();
-    let hold = |rig: &Rig| -> Vec<Option<UserCmd>> {
+    let hold = |rig: &Lobby| -> Vec<UserCmd> {
         (0..n)
-            .map(|i| {
-                Some(if i < ti {
-                    NULL_USERCMD
-                } else {
-                    facing(rig, i, yaw)
-                })
+            .map(|i| match i < ti {
+                true => NULL_USERCMD,
+                false => facing(rig, i, yaw),
             })
             .collect()
     };
     for _ in 0..20 {
         let cmds = hold(&rig);
-        rig.step(&cmds);
+        rig.frame(&cmds);
     }
     for _ in 0..run {
         let mut cmds = hold(&rig);
-        cmds[wi] = Some(UserCmd {
+        cmds[wi] = UserCmd {
             forward: 127,
             ..facing(&rig, wi, yaw)
-        });
-        rig.step(&cmds);
+        };
+        rig.frame(&cmds);
     }
     let mut frames = Vec::new();
     for k in 0..40 {
         if k == 0 {
             // Where the walker stands once this frame's cmd has run.
-            let w = rig.peers[wi].seen();
+            let w = seen_by(&rig.peers[wi]);
             let at = w.origin + (w.vel * 0.05).extend(1.0);
             rig.sv.test_script_set_origin(tn, at.into());
         }
         let mut cmds = hold(&rig);
         if run > 0 && k < 30 {
-            cmds[wi] = Some(UserCmd {
+            cmds[wi] = UserCmd {
                 forward: 127,
                 ..facing(&rig, wi, yaw)
-            });
+            };
         }
-        rig.step(&cmds);
+        rig.frame(&cmds);
+
         let (tp, wp) = (&rig.peers[ti], &rig.peers[wi]);
         frames.push(Frame {
             t: k * 50,
-            walker: wp.seen(),
-            target: Some(tp.seen()),
-            target_solid: wp.solid_of(tn),
+            walker: seen_by(wp),
+            target: Some(seen_by(tp)),
+            target_solid: solid_of(wp, tn),
         });
     }
     frames

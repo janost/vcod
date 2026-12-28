@@ -26,7 +26,7 @@ pub mod tape;
 pub mod weapon;
 pub mod wire;
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use vcod_common::clipmap::ClipTrace;
 
 use crate::collision::ClipMap;
@@ -647,8 +647,7 @@ impl Tr {
             let (from, to) = (start - b.origin, end - b.origin);
             world_tr(&clip.trace_model(b.model, from, to, mins, maxs, mask))
         } else {
-            let axis = vcod_common::x87::angle_vectors_libm(b.angles).map(|a| a.as_dvec3());
-            let [f, l, u] = [axis[0], -axis[1], axis[2]];
+            let [f, l, u] = b.axis();
             let centre = (mins.as_dvec3() + maxs.as_dvec3()) * 0.5;
             let local = |p: Vec3| {
                 let d = p.as_dvec3() + centre - b.origin.as_dvec3();
@@ -673,6 +672,27 @@ pub struct Brush {
     pub model: usize,
     pub origin: Vec3,
     pub angles: Vec3,
+}
+
+impl Brush {
+    /// `AnglesToAxis`: the model's rows in the world.
+    fn axis(&self) -> [DVec3; 3] {
+        let axis = vcod_common::x87::angle_vectors_libm(self.angles).map(|a| a.as_dvec3());
+        [axis[0], -axis[1], axis[2]]
+    }
+
+    /// Whether a point sees past the entity from `start` to `end`: `CM_TransformedBoxSightTrace`
+    /// (`cod4_lnxded` 0x811dfe6), which stores each end less the origin before it turns it.
+    pub fn sees(&self, clip: &ClipMap, start: Vec3, end: Vec3, mask: u32) -> bool {
+        let (mut from, mut to) = (start - self.origin, end - self.origin);
+        if self.angles != Vec3::ZERO {
+            let axis = self.axis();
+            let turned = |p: Vec3| Vec3::from(axis.map(|a| a.dot(p.as_dvec3()) as f32));
+            (from, to) = (turned(from), turned(to));
+        }
+        let leaf = &clip.submodels[self.model].leaf;
+        clip.world.sees_in_leaf(leaf, from, to, mask)
+    }
 }
 
 impl PmWorld for ClipMap {

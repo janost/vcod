@@ -126,6 +126,8 @@ rects placed by their screen alignment
   and the prone-blocked line.
 - Compass with north (sprung as it turns), teammates (a talking one
   flashing), objectives and fire pings, an MG42 gunner's included.
+- The server's game messages in their two windows, bold ones over the
+  crosshair, and the player's keys in every text that names a command.
 - Use and pickup hints, fading as retail's. The cursor hint names the
   item, gun or use trigger in front, from retail's one use list
   ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 5.4).
@@ -184,7 +186,8 @@ and brass play on the guns' tags: the view weapon's flash and shell
 eject on its `tag_flash` and `tag_brass` (no flash under a scope's
 overlay), other players' and turrets' on theirs, a bolt action's brass
 at the rechamber. A shot's flash waits for its body's next draw, as
-retail's flag does (6.8).
+retail's flag does (6.8). `playFxOnTag` effects ride the tags of models and
+players, our own body's in first person too (6.9).
 
 **Voice chat** ([cod2-voice.md](../research/cod2-voice.md)). `+talk` (Z)
 sends the microphone through the system's libspeex (narrowband at

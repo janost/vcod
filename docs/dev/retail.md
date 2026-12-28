@@ -365,7 +365,7 @@ first frame is up in about 10 s.
 
 ### Retail screenshot diffs
 
-`tools/retail_shot_diff.sh [1.1|1.5|uo|cod2|cod4] [spot]...` holds one demo frame
+`tools/retail_shot_diff.sh [1.1|1.5|uo|cod2|cod4] [fp] [spot]...` holds one demo frame
 in the build's client and in vcod for each spot, and diffs the two TGAs
 with `tools/shot_diff.py`. Both clients read the paks and the demo from
 run.sh's game root, so the view is the same to the pixel. No spot named
@@ -377,6 +377,7 @@ COD_DIR=<1.1 install> tools/retail_shot_diff.sh carentan_square harbor_water
 COD_DIR=<UO paks> COD_EXE_DIR=<UO install> tools/retail_shot_diff.sh uo
 COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2
 COD4_DIR=<CoD4 install> tools/retail_shot_diff.sh cod4
+COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 ```
 
 - It prints a line a spot: the verdict, the share of blocks off, the mean
@@ -400,12 +401,16 @@ COD4_DIR=<CoD4 install> tools/retail_shot_diff.sh cod4
   the view.)
 - The spectator HUD is masked: vcod's CoD1 HUD has no `cg_draw2D`, and its
   spectator HUD differs from retail's.
-- Mesa gives retail `GL_ATI_fragment_shader` and `GL_NV_fog_distance`, so it
-  draws bump-mapped water and radial fog. vcod has the fog, but draws the
-  scripts' water stages for cards without the first
-  (`cod11-shader-scripts.md` 7).
-  `MESA_EXTENSION_OVERRIDE="-GL_ATI_fragment_shader"` puts retail on the
-  same path.
+- `fp` takes the spots in `shots/fp/`, demos of a living player: gun and
+  hands, sights, scope, prone, low health. The whole HUD is compared. CoD4 has none yet.
+- UO's client picks `r_picmip 1` on its first start under Wine and draws near
+  textures at half their size. The script sets 0.
+- Mesa gives retail `GL_ATI_fragment_shader`, whose stock water program reads
+  a register nothing wrote: `harbor_water`, `ship_deck` and `sicily_shore`
+  show a water colour no card is known to have drawn. A pak with the program
+  made whole gives the water to compare with (`cod11-shader-scripts.md` 7.1);
+  run.sh links the paks named `pak*`, so `COD_DIR` can be a folder of links
+  with it.
 - CoD4's shots are without the effects and the HUD: the effects start at random,
   so two runs of retail differ in them, and with them off the two are equal to
   the pixel. The script clears `fx_draw` and `cg_draw2D` in the client's memory
@@ -414,7 +419,17 @@ COD4_DIR=<CoD4 install> tools/retail_shot_diff.sh cod4
   half a pixel up and left of retail's (INFERRED: Direct3D 9's pixel centres).
   The blocks average it out.
 - What a frozen first frame cannot show: anything that fades or moves with
-  the time (the sun's flare, effects, sounds).
+  the time (the sun's flare, effects, sounds). For effects play a whole
+  demo, such as `shots/fp/street_scene`, with `+set cl_avidemo 20` in both
+  clients: every frame is a screenshot, 50 ms apart. Retail's frames repeat
+  byte for byte from run to run (1.1), effects too, but vcod draws other
+  random numbers: compare size, colour, height and lifetime by eye. vcod's
+  picture `n + 2` shows the moment of retail's `n` on CoD1 and UO.
+- CoD2's own screenshots are black under wined3d, so hold its demo and grab
+  the window: `+set cl_avidemo 20 +demo <name> +wait <n> +cl_freezeDemo 1
+  +wait 5 +screenshot <marker>`, one run a moment. Not `+set cl_freezeDemo`:
+  every `+set` runs before the demo starts. Match the moment by the clock
+  and the men.
 - Trap: retail draws no props from some eyes in mp_brecourt's bunker
   (1118 -900 20) and all of them a step away (1180 -860 10). Before a new
   spot is committed, look at retail's shot from a second eye near it.
@@ -579,11 +594,11 @@ the wire's numbering.
   the cmds run at the spawn point left, which the gate hands ours from
   `SPAWNED` (`Server::test_set_client_velocity`, cod11-combat.md 2.1).
   Each line logs the move too, `mv=<k>:<forward>:<right>` set on cmd `k`
-  and kept by the cmds after it, like `in=`; `common::cmds_moves` reads
+  and kept by the cmds after it, like `in=`; `common::Cmds::moves` reads
   it, and a gate replays it as logged. A capture from before `mv=` has
   none: `--probe-vehicle` times its steps on its wall clock from the
   spawn and `in=` logs no forward key, so a gate takes a step's keys on
-  the cmds `common::cmds_script_ms` puts in it, never at a `serverTime`
+  the cmds `Cmds::script_ms` puts in it, never at a `serverTime`
   offset (coduo-vehicles.md 11.6.1).
 - The keys of a `CMDS` line, `<k>` a cmd's index into it: `st` the first
   `serverTime` and `d` the steps after it; `yaw` the yaw words;
@@ -662,13 +677,12 @@ and in their crates (`crates/cod2/tests/*_ab.rs`, `crates/cod4/tests/moves_ab.rs
 - Gates that need paks skip without `COD_DIR`.
 - A CoD1 gate boots through `common::Boot` (map, gametype or its own
   `common::cfg` config, a probe's gsc as the gametype script, cvars, the
-  wire, and a `prep` hook for spawn pins, a seed or a start clock) and
-  drives one probe client through `common::run_probe`, its per-frame cmds
-  and server commands through `common::ProbeHooks` (`DirectInput` for
-  `--probe-uo-weapon direct`). A capture recipe's `+set`s come from
-  `common::recipe_sets`. The gates that patch the map's bytes, build their
-  world by hand or drive two clients or a custom frame keep their own
-  boot or loop.
+  wire, a seed, and a `prep` hook for spawn pins or a start clock). A gate
+  that replays a client probe drives it with `common::Lobby` (`probe` for one
+  client), whose `Peer`s hold a `ProbeHold` for the cmds and a `DirectInput`
+  for `--probe-uo-weapon direct`. A capture recipe's `+set`s come from
+  `common::recipe_sets`. A gate that patches the map overlays its paks before
+  the boot; one that patches the world alone builds its server itself.
 - A gate on a client probe whose watcher sleeps before it polls runs the
   server alone for `common::PROBE_JOIN_MS` before its client connects, as
   retail's client joined late. A body's idle clip runs from the spawn, and a

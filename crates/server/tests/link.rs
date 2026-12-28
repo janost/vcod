@@ -38,13 +38,12 @@ fn a_planting_client_is_linked_and_the_abort_releases_it() {
     };
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("axis", "kar98k_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("axis", "kar98k_mp")),
     );
     // Past the match-start restart, which is where `_gameobjects` runs again
     // and the bombzones become plantable.
@@ -142,13 +141,12 @@ fn a_client_linked_on_the_move_keeps_its_velocity() {
     };
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb) = common::join_pair(
+    let (mut ca, mut cb, ..) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("axis", "kar98k_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("axis", "kar98k_mp")),
     );
     for _ in 0..200 {
         now += Duration::from_millis(FRAME_MS as u64);

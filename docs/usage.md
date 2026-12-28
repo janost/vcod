@@ -87,9 +87,9 @@ server. vcod has no listen server.
 
 What you download from a CoD1, United Offensive or CoD2 server stays in
 `main/` or the server's mod folder. Its maps, models and sounds count
-everywhere: in demos, in Start New Server and on other servers. Its menus and
-its configs (`default_mp.cfg` and what `exec` runs) count only while you are on
-a server that uses the pak, your own included. In retail one such pak can
+everywhere: in demos, in Start New Server and on other servers. Its menus, the
+images they draw and its configs (`default_mp.cfg` and what `exec` runs) count
+only while you are on a server that uses the pak, your own included. In retail one such pak can
 replace the main menu for good.
 
 `main/vcod_downloads.txt` names these paks, a line for each:
