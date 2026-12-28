@@ -914,6 +914,11 @@ Mac 0x1c4a7c (lnxded 0x810175a). VERIFIED, the stores and calls:
 - `takedamage` stays on, contents 0x4000000, `stats[1]` the yaw toward
   the attacker (or the inflictor; the client's own when neither), the
   box's top 30, `health` 0, die handler 11.
+- So he stops nobody from the next cmd on, the same frame's included: a
+  player's tracemask is 0x2810011 (`ClientThink_real`, lnxded 0x80f5d2e).
+  Live (`combat/hit-through`), a shooter pressed against his target kills
+  him on cmd 9611, and cmds 9623 and 9635, still ahead of the frame at
+  9650, carry him forward at 15 a second. VERIFIED, the capture.
 
 `ClientEndFrame` (Mac 0x1a47a8) gives a client the script made `dead`
 (`sessionState` 1) `pm_type` 6 or 7, and a playing one 0 or 1, every

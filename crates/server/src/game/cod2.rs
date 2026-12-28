@@ -231,8 +231,8 @@ pub struct Cod2Player {
     pub buttons: i32,
     pub latched_buttons: i32,
     /// `r.contents` (ent+0x11c): `G_SetClientContents`' 0x2000000 for a
-    /// playing client, 0 otherwise, 0x4000000 for the frame after a
-    /// `StuckInClient` push. Other players' moves clip a 0x2000000 body.
+    /// playing client, 0 otherwise, 0x4000000 from his death to his end frame and for the frame
+    /// after a `StuckInClient` push. Other players' moves clip a 0x2000000 body.
     pub contents: u32,
     pub link_to: Option<super::link::ClientLink>,
 }

@@ -1,0 +1,870 @@
+# map mp_toujane
+# made by: GT=combat SECOND=still tools/run_probe_cod2.sh through mp_toujane 1933 1840 65 0 <out>, the second client (retail cod2_lnxded 1.3, pure, defaults, +set probe_vx 1929 +set probe_vy 1768 +set probe_vz 65 +set probe_vyaw 86 +set probe_aimz 40 +set probe_mortal 1 +set probe_dead 1 +set probe_noknock 1)
+# move_probe --script still: com_maxfps 85, cl_maxpackets 30, cl_packetdup 1
+# weapons defaultweapon_mp mg42_bipod_stand_mp kar98k_mp frag_grenade_american_mp
+# spawn (1929 1768 64.125) view (0 85.99548)
+s 4 5100 commandTime=13ec origin[1]=44dd0000 origin[0]=44f12000 viewangles[1]=42abfdb0 origin[2]=42804000 legsAnim=28a pm_flags=800000 viewHeightCurrent=42700000 eFlags=2 holdBreathScale=3f04eb57 viewHeightTarget=3c groundEntityNum=3fe weapon=3 weapons[0]=8 weaponslots[0]=300 delta_angles[1]=3d27 cursorHintString=ffffffff viewlocked_entNum=3ff speed=be mins[1]=c1700000 mins[0]=c1700000 maxs[2]=428c0000 maxs[1]=41700000 maxs[0]=41700000 gravity=320 S[0]=64 S[2]=64 S[3]=3f S[5]=1 A[2]=37 C[2]=5
+e 84 eType=6 solid=ffffff index=1
+e 307 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
+e 308 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
+e 309 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
+e 310 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 311 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 312 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 368 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
+e 455 eType=6 solid=ffffff index=3
+e 456 eType=6 solid=ffffff index=4
+e 457 eType=6 solid=ffffff index=5
+e 461 pos.trBase[1]=44cc4000 pos.trBase[0]=45312000 apos.trBase[1]=c3340000 pos.trBase[2]=42300000 eType=6 index=37
+e 463 eType=6 solid=ffffff index=8
+e 464 eType=6 solid=ffffff index=9
+e 465 eType=6 solid=ffffff index=a
+e 466 eType=6 solid=ffffff index=b
+e 467 eType=6 solid=ffffff index=c
+e 468 eType=6 solid=ffffff index=d
+e 469 eType=6 solid=ffffff index=e
+e 470 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
+e 471 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
+e 509 eType=6 solid=ffffff index=f
+e 510 eType=6 solid=ffffff index=10
+e 511 eType=6 solid=ffffff index=11
+e 512 eType=6 solid=ffffff index=12
+e 513 eType=6 solid=ffffff index=13
+e 514 eType=6 solid=ffffff index=14
+e 516 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 517 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 518 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 519 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 619 pos.trBase[1]=45237000 pos.trBase[0]=4472c000 angles2[1]=43960000 pos.trBase[2]=42860000 eType=8 scale=2 origin2[2]=3f800000
+e 620 pos.trBase[1]=4504a000 pos.trBase[0]=44608000 angles2[1]=43960000 pos.trBase[2]=420c0000 eType=8 scale=2 origin2[2]=3f800000
+e 621 pos.trBase[1]=44c46000 pos.trBase[0]=44a30000 angles2[1]=43960000 pos.trBase[2]=41500000 eType=8 scale=2 origin2[2]=3f800000
+e 622 pos.trBase[1]=44bea000 pos.trBase[0]=44dc6000 angles2[1]=43960000 pos.trBase[2]=428c0000 eType=8 scale=2 origin2[2]=3f800000
+e 623 pos.trBase[1]=44f4e000 pos.trBase[0]=44c18000 angles2[1]=43960000 pos.trBase[2]=42100000 eType=8 scale=2 origin2[2]=3f800000
+e 624 pos.trBase[1]=44098000 pos.trBase[0]=42440000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
+e 625 pos.trBase[1]=44824000 pos.trBase[0]=40e00000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
+e 626 pos.trBase[1]=44c3c000 pos.trBase[0]=42c20000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
+e 627 pos.trBase[1]=44020000 pos.trBase[0]=44770000 angles2[1]=43960000 pos.trBase[2]=c0000000 eType=8 scale=2 origin2[2]=3f800000
+e 628 pos.trBase[1]=4412c000 pos.trBase[0]=44b90000 angles2[1]=43960000 pos.trBase[2]=c0e00000 eType=8 scale=2 origin2[2]=3f800000
+e 629 pos.trBase[1]=4497a000 pos.trBase[0]=446f0000 angles2[1]=43960000 pos.trBase[2]=c1a00000 eType=8 scale=2 origin2[2]=3f800000
+e 630 pos.trBase[1]=445e8000 pos.trBase[0]=45182000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
+e 631 pos.trBase[1]=44c3a000 pos.trBase[0]=451d7000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
+e 632 pos.trBase[1]=4501e000 pos.trBase[0]=450ca000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
+e 633 pos.trBase[1]=45266000 pos.trBase[0]=44e80000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
+e 634 pos.trBase[1]=45459000 pos.trBase[0]=44aaa000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
+e 635 pos.trBase[1]=442d0000 pos.trBase[0]=44fd6000 angles2[1]=43960000 pos.trBase[2]=41a80000 eType=8 scale=2 origin2[2]=3f800000
+e 636 pos.trBase[1]=46081000 pos.trBase[0]=c5c1f000 angles2[1]=447a0000 pos.trBase[2]=43560000 eType=8 scale=4 origin2[2]=3f800000
+e 637 pos.trBase[1]=445c4000 pos.trBase[0]=4606c000 angles2[1]=447a0000 pos.trBase[2]=42740000 eType=8 scale=4 origin2[2]=3f800000
+r 0 name[0]=67726174 name[4]=7465 modelindex=41 attachModelIndex[1]=43 attachModelIndex[0]=42
+c 5101 0 3 0 0 0 0 0 0
+c 5115 0 3 0 0 0 0 0 0
+p 2
+c 5126 0 3 0 0 0 0 0 0
+c 5138 0 3 0 0 0 0 0 0
+s 5 5150 commandTime=13fb legsAnim=99 holdBreathScale=3f0fef3d
+c 5152 0 3 0 0 0 0 0 0
+p 5
+c 5164 0 3 0 0 0 0 0 0
+c 5176 0 3 0 0 0 0 0 0
+c 5188 0 3 0 0 0 0 0 0
+p 6
+s 6 5200 commandTime=1444 holdBreathScale=3f38e4de
+c 5199 0 3 0 0 0 0 0 0
+c 5211 0 3 0 0 0 0 0 0
+c 5223 0 3 0 0 0 0 0 0
+p 6
+c 5235 0 3 0 0 0 0 0 0
+c 5247 0 3 0 0 0 0 0 0
+s 7 5250 commandTime=1467 holdBreathScale=3f46ce63
+c 5259 0 3 0 0 0 0 0 0
+p 6
+c 5271 0 3 0 0 0 0 0 0
+c 5283 0 3 0 0 0 0 0 0
+c 5295 0 3 0 0 0 0 0 0
+p 6
+s 8 5300 commandTime=14af holdBreathScale=3f5b7898
+c 5306 0 3 0 0 0 0 0 0
+c 5318 0 3 0 0 0 0 0 0
+c 5330 0 3 0 0 0 0 0 0
+p 6
+c 5341 0 3 0 0 0 0 0 0
+s 9 5350 commandTime=14d2 holdBreathScale=3f629e3c
+c 5353 0 3 0 0 0 0 0 0
+c 5365 0 3 0 0 0 0 0 0
+p 6
+c 5377 0 3 0 0 0 0 0 0
+c 5388 0 3 0 0 0 0 0 0
+s 10 5400 commandTime=14f5 holdBreathScale=3f685de6
+c 5401 0 3 0 0 0 0 0 0
+p 6
+c 5412 0 3 0 0 0 0 0 0
+c 5425 0 3 0 0 0 0 0 0
+c 5436 0 3 0 0 0 0 0 0
+p 6
+s 11 5450 commandTime=153c holdBreathScale=3f70cf3a
+c 5448 0 3 0 0 0 0 0 0
+c 5461 0 3 0 0 0 0 0 0
+c 5475 0 3 0 0 0 0 0 0
+p 6
+c 5487 0 3 0 0 0 0 0 0
+s 12 5500 commandTime=1563 holdBreathScale=3f741832
+c 5501 0 3 0 0 0 0 0 0
+c 5513 0 3 0 0 0 0 0 0
+p 6
+c 5525 0 3 0 0 0 0 0 0
+c 5536 0 3 0 0 0 0 0 0
+s 13 5550 commandTime=1589 holdBreathScale=3f769bc1
+c 5547 0 3 0 0 0 0 0 0
+p 6
+c 5559 0 3 0 0 0 0 0 0
+c 5570 0 3 0 0 0 0 0 0
+c 5582 0 3 0 0 0 0 0 0
+p 6
+c 5594 0 3 0 0 0 0 0 0
+s 14 5600 commandTime=15ce holdBreathScale=3f79e276
+c 5605 0 3 0 0 0 0 0 0
+c 5617 0 3 0 0 0 0 0 0
+p 6
+c 5629 0 3 0 0 0 0 0 0
+c 5641 0 3 0 0 0 0 0 0
+s 15 5650 commandTime=15f1 holdBreathScale=3f7b14c4
+c 5653 0 3 0 0 0 0 0 0
+p 6
+c 5665 0 3 0 0 0 0 0 0
+c 5677 0 3 0 0 0 0 0 0
+c 5689 0 3 0 0 0 0 0 0
+p 6
+s 16 5700 commandTime=1639 holdBreathScale=3f7cdbbe
+c 5700 0 3 0 0 0 0 0 0
+c 5712 0 3 0 0 0 0 0 0
+c 5724 0 3 0 0 0 0 0 0
+p 6
+c 5736 0 3 0 0 0 0 0 0
+c 5747 0 3 0 0 0 0 0 0
+s 17 5750 commandTime=165c holdBreathScale=3f7d791a
+c 5761 0 3 0 0 0 0 0 0
+p 6
+c 5774 0 3 0 0 0 0 0 0
+c 5788 0 3 0 0 0 0 0 0
+c 5799 0 3 0 0 0 0 0 0
+p 6
+s 18 5800 commandTime=16a7 holdBreathScale=3f7e6ade
+c 5812 0 3 0 0 0 0 0 0
+c 5824 0 3 0 0 0 0 0 0
+c 5836 0 3 0 0 0 0 0 0
+p 6
+s 19 5850 commandTime=16cc holdBreathScale=3f7ebe52
+c 5849 0 3 0 0 0 0 0 0
+c 5861 0 3 0 0 0 0 0 0
+c 5874 0 3 0 0 0 0 0 0
+p 6
+c 5886 0 3 0 0 0 0 0 0
+c 5897 0 3 0 0 0 0 0 0
+s 20 5900 commandTime=16f2 holdBreathScale=3f7f023c
+c 5909 0 3 0 0 0 0 0 0
+p 6
+c 5921 0 3 0 0 0 0 0 0
+c 5933 0 3 0 0 0 0 0 0
+s 21 5950 commandTime=1715 holdBreathScale=3f7f33e2
+c 5947 0 3 0 0 0 0 0 0
+p 6
+c 5959 0 3 0 0 0 0 0 0
+c 5971 0 3 0 0 0 0 0 0
+c 5983 0 3 0 0 0 0 0 0
+p 6
+c 5995 0 3 0 0 0 0 0 0
+s 22 6000 commandTime=175f holdBreathScale=3f7f7f51
+c 6008 0 3 0 0 0 0 0 0
+c 6020 0 3 0 0 0 0 0 0
+p 6
+c 6033 0 3 0 0 0 0 0 0
+c 6045 0 3 0 0 0 0 0 0
+s 23 6050 commandTime=1784 holdBreathScale=3f7f99d3
+c 6057 0 3 0 0 0 0 0 0
+p 6
+c 6068 0 3 0 0 0 0 0 0
+c 6080 0 3 0 0 0 0 0 0
+c 6093 0 3 0 0 0 0 0 0
+p 6
+s 24 6100 commandTime=17cd holdBreathScale=3f7fbf2a
+c 6105 0 3 0 0 0 0 0 0
+c 6116 0 3 0 0 0 0 0 0
+c 6128 0 3 0 0 0 0 0 0
+p 6
+c 6139 0 3 0 0 0 0 0 0
+s 25 6150 commandTime=17f0 holdBreathScale=3f800000
+c 6152 0 3 0 0 0 0 0 0
+c 6163 0 3 0 0 0 0 0 0
+p 6
+c 6175 0 3 0 0 0 0 0 0
+c 6187 0 3 0 0 0 0 0 0
+c 6200 0 3 0 0 0 0 0 0
+p 6
+s 26 6200 commandTime=1813
+c 6212 0 3 0 0 0 0 0 0
+c 6225 0 3 0 0 0 0 0 0
+c 6238 0 3 0 0 0 0 0 0
+p 6
+s 27 6250 commandTime=185e
+c 6251 0 3 0 0 0 0 0 0
+c 6263 0 3 0 0 0 0 0 0
+c 6276 0 3 0 0 0 0 0 0
+p 6
+c 6288 0 3 0 0 0 0 0 0
+s 28 6300 commandTime=1884
+c 6301 0 3 0 0 0 0 0 0
+c 6313 0 3 0 0 0 0 0 0
+p 6
+c 6326 0 3 0 0 0 0 0 0
+c 6337 0 3 0 0 0 0 0 0
+s 29 6350 commandTime=18a9
+c 6349 0 3 0 0 0 0 0 0
+p 6
+c 6361 0 3 0 0 0 0 0 0
+c 6373 0 3 0 0 0 0 0 0
+c 6386 0 3 0 0 0 0 0 0
+p 6
+c 6399 0 3 0 0 0 0 0 0
+s 30 6400 commandTime=18f2
+c 6411 0 3 0 0 0 0 0 0
+c 6422 0 3 0 0 0 0 0 0
+p 6
+c 6434 0 3 0 0 0 0 0 0
+c 6446 0 3 0 0 0 0 0 0
+s 31 6450 commandTime=1916
+c 6458 0 3 0 0 0 0 0 0
+p 6
+c 6470 0 3 0 0 0 0 0 0
+c 6482 0 3 0 0 0 0 0 0
+c 6494 0 3 0 0 0 0 0 0
+p 6
+s 32 6500 commandTime=195e
+c 6508 0 3 0 0 0 0 0 0
+c 6520 0 3 0 0 0 0 0 0
+c 6532 0 3 0 0 0 0 0 0
+p 6
+c 6544 0 3 0 0 0 0 0 0
+s 33 6550 commandTime=1984
+r 1 team=3 name[0]=646f6376 name[4]=65766f6d name[8]=73
+c 6555 0 3 0 0 0 0 0 0
+c 6567 0 3 0 0 0 0 0 0
+p 6
+c 6579 0 3 0 0 0 0 0 0
+c 6591 0 3 0 0 0 0 0 0
+s 34 6600 commandTime=19a7
+c 6602 0 3 0 0 0 0 0 0
+p 6
+c 6614 0 3 0 0 0 0 0 0
+c 6626 0 3 0 0 0 0 0 0
+c 6638 0 3 0 0 0 0 0 0
+p 6
+s 35 6650 commandTime=19ee
+c 6651 0 3 0 0 0 0 0 0
+c 6663 0 3 0 0 0 0 0 0
+c 6676 0 3 0 0 0 0 0 0
+p 6
+c 6688 0 3 0 0 0 0 0 0
+s 36 6700 commandTime=1a14
+c 6699 0 3 0 0 0 0 0 0
+c 6711 0 3 0 0 0 0 0 0
+p 6
+c 6723 0 3 0 0 0 0 0 0
+c 6735 0 3 0 0 0 0 0 0
+c 6747 0 3 0 0 0 0 0 0
+p 6
+s 37 6750 commandTime=1a5b
+c 6759 0 3 0 0 0 0 0 0
+c 6771 0 3 0 0 0 0 0 0
+c 6783 0 3 0 0 0 0 0 0
+p 6
+c 6795 0 3 0 0 0 0 0 0
+s 38 6800 commandTime=1a7f
+c 6809 0 3 0 0 0 0 0 0
+c 6821 0 3 0 0 0 0 0 0
+p 6
+c 6833 0 3 0 0 0 0 0 0
+c 6845 0 3 0 0 0 0 0 0
+s 39 6850 commandTime=1aa5
+c 6858 0 3 0 0 0 0 0 0
+p 6
+c 6870 0 3 0 0 0 0 0 0
+c 6882 0 3 0 0 0 0 0 0
+c 6894 0 3 0 0 0 0 0 0
+p 6
+s 40 6900 commandTime=1aee
+c 6906 0 3 0 0 0 0 0 0
+c 6918 0 3 0 0 0 0 0 0
+c 6930 0 3 0 0 0 0 0 0
+p 6
+c 6942 0 3 0 0 0 0 0 0
+s 41 6950 commandTime=1b12
+c 6954 0 3 0 0 0 0 0 0
+c 6966 0 3 0 0 0 0 0 0
+p 6
+c 6978 0 3 0 0 0 0 0 0
+c 6990 0 3 0 0 0 0 0 0
+s 42 7000 commandTime=1b36
+c 7002 0 3 0 0 0 0 0 0
+p 6
+c 7014 0 3 0 0 0 0 0 0
+c 7026 0 3 0 0 0 0 0 0
+c 7038 0 3 0 0 0 0 0 0
+p 6
+s 43 7050 commandTime=1b7e
+c 7051 0 3 0 0 0 0 0 0
+c 7063 0 3 0 0 0 0 0 0
+c 7075 0 3 0 0 0 0 0 0
+p 6
+c 7087 0 3 0 0 0 0 0 0
+s 44 7100 commandTime=1ba3 pm_flags=a00000
+e 1 pos.trTime=1bbc pos.trBase[1]=44e60000 pos.trBase[0]=44f1a000 apos.trBase[1]=c2bc0250 pos.trBase[2]=42800000 apos.trBase[0]=416ff100 legsAnim=28a eType=1 eFlags=2 clientNum=1 groundEntityNum=3fe pos.trType=3 solid=66010f apos.trType=1 weapon=3 pos.trDuration=32
+r 1 team=0 modelindex=41 attachModelIndex[1]=43 attachModelIndex[0]=42
+c 7100 0 3 0 0 0 0 0 0
+c 7112 0 3 0 0 0 0 0 0
+p 6
+c 7124 0 3 0 0 0 0 0 0
+c 7136 0 3 0 0 0 0 0 0
+s 45 7150 commandTime=1bc8
+e 1 pos.trTime=1bd5 apos.trBase[1]=c2b9ffa0 legsAnim=99
+c 7147 0 3 0 0 0 0 0 0
+p 6
+c 7159 0 3 0 0 0 0 0 0
+c 7170 0 3 0 0 0 0 0 0
+c 7181 0 3 0 0 0 0 0 0
+p 6
+c 7193 0 3 0 0 0 0 0 0
+s 46 7200 commandTime=1c0d
+e 1 pos.trTime=1c1e
+c 7206 0 3 0 0 0 0 0 0
+c 7219 0 3 0 0 0 0 0 0
+p 6
+c 7231 0 3 0 0 0 0 0 0
+c 7243 0 3 0 0 0 0 0 0
+s 47 7250 commandTime=1c33
+e 1 pos.trTime=1c43
+c 7256 0 3 0 0 0 0 0 0
+p 6
+c 7268 0 3 0 0 0 0 0 0
+c 7280 0 3 0 0 0 0 0 0
+c 7292 0 3 0 0 0 0 0 0
+p 6
+s 48 7300 commandTime=1c7c
+e 1 pos.trTime=1c67
+c 7305 0 3 0 0 0 0 0 0
+c 7318 0 3 0 0 0 0 0 0
+c 7330 0 3 0 0 0 0 0 0
+p 6
+c 7341 0 3 0 0 0 0 0 0
+s 49 7350 commandTime=1ca2
+e 1 pos.trTime=1caf
+c 7354 0 3 0 0 0 0 0 0
+c 7366 0 3 0 0 0 0 0 0
+p 6
+c 7378 0 3 0 0 0 0 0 0
+c 7390 0 3 0 0 0 0 0 0
+s 50 7400 commandTime=1cc6
+e 1 pos.trTime=1cd4
+c 7401 0 3 0 0 0 0 0 0
+p 6
+c 7413 0 3 0 0 0 0 0 0
+c 7425 0 3 0 0 0 0 0 0
+c 7437 0 3 0 0 0 0 0 0
+p 6
+s 51 7450 commandTime=1d0d
+e 1 pos.trTime=1cf8
+c 7451 0 3 0 0 0 0 0 0
+c 7463 0 3 0 0 0 0 0 0
+c 7475 0 3 0 0 0 0 0 0
+p 6
+c 7487 0 3 0 0 0 0 0 0
+s 52 7500 commandTime=1d33
+e 1 pos.trTime=1d41
+c 7499 0 3 0 0 0 0 0 0
+c 7511 0 3 0 0 0 0 0 0
+p 6
+c 7523 0 3 0 0 0 0 0 0
+c 7535 0 3 0 0 0 0 0 0
+c 7547 0 3 0 0 0 0 0 0
+p 6
+s 53 7550 commandTime=1d7b
+e 1 pos.trTime=1d66
+c 7559 0 3 0 0 0 0 0 0
+c 7571 0 3 0 0 0 0 0 0
+c 7583 0 3 0 0 0 0 0 0
+p 6
+c 7595 0 3 0 0 0 0 0 0
+s 54 7600 commandTime=1d9f
+e 1 pos.trTime=1d8a
+c 7608 0 3 0 0 0 0 0 0
+c 7620 0 3 0 0 0 0 0 0
+p 6
+c 7632 0 3 0 0 0 0 0 0
+c 7644 0 3 0 0 0 0 0 0
+s 55 7650 commandTime=1dc4
+e 1 pos.trTime=1dd3
+c 7656 0 3 0 0 0 0 0 0
+p 6
+c 7668 0 3 0 0 0 0 0 0
+c 7680 0 3 0 0 0 0 0 0
+c 7693 0 3 0 0 0 0 0 0
+p 6
+s 56 7700 commandTime=1e0d
+e 1 pos.trTime=1df7
+c 7704 0 3 0 0 0 0 0 0
+c 7716 0 3 0 0 0 0 0 0
+c 7728 0 3 0 0 0 0 0 0
+p 6
+c 7740 0 3 0 0 0 0 0 0
+s 57 7750 commandTime=1e30
+e 1 pos.trTime=1e3f
+c 7752 0 3 0 0 0 0 0 0
+c 7764 0 3 0 0 0 0 0 0
+p 6
+c 7776 0 3 0 0 0 0 0 0
+c 7788 0 3 0 0 0 0 0 0
+s 58 7800 commandTime=1e54
+e 1 pos.trTime=1e63
+c 7801 0 3 0 0 0 0 0 0
+p 6
+c 7813 0 3 0 0 0 0 0 0
+c 7826 0 3 0 0 0 0 0 0
+c 7839 0 3 0 0 0 0 0 0
+p 6
+s 59 7850 commandTime=1e9f
+e 1 pos.trTime=1e88
+c 7852 0 3 0 0 0 0 0 0
+c 7864 0 3 0 0 0 0 0 0
+c 7876 0 3 0 0 0 0 0 0
+p 6
+c 7888 0 3 0 0 0 0 0 0
+s 60 7900 commandTime=1ec4
+e 1 pos.trTime=1ecf
+c 7901 0 3 0 0 0 0 0 0
+c 7913 0 3 0 0 0 0 0 0
+p 6
+c 7925 0 3 0 0 0 0 0 0
+c 7937 0 3 0 0 0 0 0 0
+s 61 7950 commandTime=1ee9
+e 1 pos.trTime=1ef2
+c 7949 0 3 0 0 0 0 0 0
+p 6
+c 7961 0 3 0 0 0 0 0 0
+c 7973 0 3 0 0 0 0 0 0
+c 7985 0 3 0 0 0 0 0 0
+p 6
+c 7997 0 3 0 0 0 0 0 0
+s 62 8000 commandTime=1f31
+e 1 pos.trTime=1f3a
+c 8008 0 3 0 0 0 0 0 0
+c 8020 0 3 0 0 0 0 0 0
+p 6
+c 8032 0 3 0 0 0 0 0 0
+c 8044 0 3 0 0 0 0 0 0
+s 63 8050 commandTime=1f54
+e 1 pos.trTime=1f5d
+c 8057 0 3 0 0 0 0 0 0
+p 6
+c 8069 0 3 0 0 0 0 0 0
+c 8081 0 3 0 0 0 0 0 0
+c 8093 0 3 0 0 0 0 0 0
+p 6
+s 64 8100 commandTime=1f9d
+e 1 pos.trTime=1f82
+c 8104 0 3 0 0 0 0 0 0
+c 8116 0 3 0 0 0 0 0 0
+c 8128 0 3 0 0 0 0 0 0
+p 6
+c 8140 0 3 0 0 0 0 0 0
+s 65 8150 commandTime=1fc0
+e 1 pos.trTime=1fcb
+c 8153 0 3 0 0 0 0 0 0
+c 8165 0 3 0 0 0 0 0 0
+p 6
+c 8177 0 3 0 0 0 0 0 0
+c 8189 0 3 0 0 0 0 0 0
+s 66 8200 commandTime=1fe5
+e 1 pos.trTime=1fee
+c 8201 0 3 0 0 0 0 0 0
+p 6
+c 8212 0 3 0 0 0 0 0 0
+c 8224 0 3 0 0 0 0 0 0
+c 8236 0 3 0 0 0 0 0 0
+p 6
+s 67 8250 commandTime=202c
+e 1 pos.trTime=2036
+c 8249 0 3 0 0 0 0 0 0
+c 8262 0 3 0 0 0 0 0 0
+c 8274 0 3 0 0 0 0 0 0
+p 6
+c 8286 0 3 0 0 0 0 0 0
+c 8298 0 3 0 0 0 0 0 0
+s 68 8300 commandTime=2052
+e 1 pos.trTime=2059
+c 8309 0 3 0 0 0 0 0 0
+p 6
+c 8321 0 3 0 0 0 0 0 0
+c 8332 0 3 0 0 0 0 0 0
+c 8344 0 3 0 0 0 0 0 0
+p 6
+s 69 8350 commandTime=2098
+e 1 pos.trTime=207d
+c 8356 0 3 0 0 0 0 0 0
+c 8368 0 3 0 0 0 0 0 0
+c 8380 0 3 0 0 0 0 0 0
+p 6
+c 8392 0 3 0 0 0 0 0 0
+s 70 8400 commandTime=20bc
+e 1 pos.trTime=20c4
+c 8405 0 3 0 0 0 0 0 0
+c 8417 0 3 0 0 0 0 0 0
+p 6
+c 8429 0 3 0 0 0 0 0 0
+c 8440 0 3 0 0 0 0 0 0
+s 71 8450 commandTime=20e1
+e 1 pos.trTime=20ec
+c 8453 0 3 0 0 0 0 0 0
+p 6
+c 8466 0 3 0 0 0 0 0 0
+c 8479 0 3 0 0 0 0 0 0
+c 8492 0 3 0 0 0 0 0 0
+p 6
+s 72 8500 commandTime=212c
+e 1 pos.trTime=2131
+c 8503 0 3 0 0 0 0 0 0
+c 8515 0 3 0 0 0 0 0 0
+c 8526 0 3 0 0 0 0 0 0
+p 6
+c 8539 0 3 0 0 0 0 0 0
+s 73 8550 commandTime=214e
+e 1 pos.trTime=2155
+c 8551 0 3 0 0 0 0 0 0
+c 8564 0 3 0 0 0 0 0 0
+p 6
+c 8575 0 3 0 0 0 0 0 0
+c 8587 0 3 0 0 0 0 0 0
+s 74 8600 commandTime=2174
+e 1 pos.trTime=2179
+c 8599 0 3 0 0 0 0 0 0
+p 6
+c 8612 0 3 0 0 0 0 0 0
+c 8625 0 3 0 0 0 0 0 0
+c 8637 0 3 0 0 0 0 0 0
+p 6
+c 8650 0 3 0 0 0 0 0 0
+s 75 8650 commandTime=21bd
+e 1 pos.trTime=21c2 pos.trBase[1]=44e5e000 pos.trBase[0]=44f18000 pos.trDelta[0]=bf800000 pos.trDelta[1]=c1c00000 legsAnim=25d eFlags=40002
+c 8663 0 3 0 0 0 0 0 0
+c 8675 0 3 0 0 0 0 0 0
+p 6
+c 8687 0 3 0 0 0 0 0 0
+s 76 8700 commandTime=21e3
+e 1 pos.trTime=21e8 pos.trBase[1]=44e5a000 pos.trDelta[1]=c2140000 angles2[1]=3f800000
+c 8700 0 3 0 0 0 0 0 0
+c 8712 0 3 0 0 0 0 0 0
+p 6
+c 8723 0 3 0 0 0 0 0 0
+c 8735 0 3 0 0 0 0 0 0
+c 8747 0 3 0 0 0 0 0 0
+p 6
+s 77 8750 commandTime=222b pm_flags=800000
+e 1 pos.trTime=220c pos.trBase[1]=44e58000 pos.trDelta[1]=c2480000
+c 8759 0 3 0 0 0 0 0 0
+c 8772 0 3 0 0 0 0 0 0
+c 8783 0 3 0 0 0 0 0 0
+p 6
+c 8795 0 3 0 0 0 0 0 0
+s 78 8800 commandTime=224f
+e 1 pos.trTime=2256 pos.trBase[1]=44e4e000 pos.trDelta[0]=c0000000 pos.trDelta[1]=c2960000
+c 8807 0 3 0 0 0 0 0 0
+c 8819 0 3 0 0 0 0 0 0
+p 6
+c 8831 0 3 0 0 0 0 0 0
+c 8844 0 3 0 0 0 0 0 0
+s 79 8850 commandTime=2273
+e 1 pos.trTime=227a pos.trBase[1]=44e48000 pos.trDelta[1]=c2980000
+c 8857 0 3 0 0 0 0 0 0
+p 6
+c 8869 0 3 0 0 0 0 0 0
+c 8882 0 3 0 0 0 0 0 0
+c 8894 0 3 0 0 0 0 0 0
+p 6
+s 80 8900 commandTime=22be pm_flags=a00000
+e 1 pos.trTime=22bf pos.trBase[1]=44e3e000
+c 8906 0 3 0 0 0 0 0 0
+c 8919 0 3 0 0 0 0 0 0
+c 8931 0 3 0 0 0 0 0 0
+p 6
+c 8943 0 3 0 0 0 0 0 0
+s 81 8950 commandTime=22e3
+e 1 pos.trTime=22e6 pos.trBase[1]=44e38000
+c 8956 0 3 0 0 0 0 0 0
+c 8967 0 3 0 0 0 0 0 0
+p 6
+c 8979 0 3 0 0 0 0 0 0
+c 8993 0 3 0 0 0 0 0 0
+s 82 9000 commandTime=2307
+e 1 pos.trTime=230b pos.trBase[1]=44e32000
+c 9006 0 3 0 0 0 0 0 0
+p 6
+c 9017 0 3 0 0 0 0 0 0
+c 9028 0 3 0 0 0 0 0 0
+c 9041 0 3 0 0 0 0 0 0
+p 6
+s 83 9050 commandTime=2351
+e 1 pos.trTime=2333 pos.trBase[1]=44e2c000
+c 9053 0 3 0 0 0 0 0 0
+c 9065 0 3 0 0 0 0 0 0
+c 9077 0 3 0 0 0 0 0 0
+p 6
+c 9089 0 3 0 0 0 0 0 0
+s 84 9100 commandTime=2375
+e 1 pos.trTime=237f pos.trBase[1]=44e20000
+c 9102 0 3 0 0 0 0 0 0
+c 9115 0 3 0 0 0 0 0 0
+p 6
+c 9127 0 3 0 0 0 0 0 0
+c 9140 0 3 0 0 0 0 0 0
+s 85 9150 commandTime=239b
+e 1 pos.trTime=23a6 pos.trBase[1]=44e1a000 pos.trBase[0]=44f16000
+c 9152 0 3 0 0 0 0 0 0
+p 6
+c 9164 0 3 0 0 0 0 0 0
+c 9176 0 3 0 0 0 0 0 0
+c 9188 0 3 0 0 0 0 0 0
+p 6
+s 86 9200 commandTime=23e4
+e 1 pos.trTime=23cc pos.trBase[1]=44e16000
+c 9200 0 3 0 0 0 0 0 0
+c 9212 0 3 0 0 0 0 0 0
+c 9224 0 3 0 0 0 0 0 0
+p 6
+c 9236 0 3 0 0 0 0 0 0
+c 9248 0 3 0 0 0 0 0 0
+s 87 9250 commandTime=2408
+e 1 pos.trTime=2415 pos.trBase[1]=44e0a000 pos.trDelta[0]=40a00000 pos.trDelta[1]=0 angles2[1]=40c00000 legsAnim=98
+c 9260 0 3 0 0 0 0 0 0
+p 6
+c 9271 0 3 0 0 0 0 0 0
+c 9284 0 3 0 0 0 0 0 0
+c 9296 0 3 0 0 0 0 0 0
+p 6
+s 88 9300 commandTime=2450
+e 1 pos.trTime=243a pos.trDelta[0]=0 angles2[1]=0
+c 9309 0 3 0 0 0 0 0 0
+c 9321 0 3 0 0 0 0 0 0
+c 9333 0 3 0 0 0 0 0 0
+p 6
+c 9344 0 3 0 0 0 0 0 0
+s 89 9350 commandTime=2475
+e 1 pos.trTime=2460
+c 9355 0 3 0 0 0 0 0 0
+c 9367 0 3 0 0 0 0 0 0
+p 6
+c 9379 0 3 0 0 0 0 0 0
+c 9391 0 3 0 0 0 0 0 0
+s 90 9400 commandTime=2497
+e 1 pos.trTime=24a9
+c 9403 0 3 0 0 0 0 0 0
+p 6
+c 9415 0 3 0 0 0 0 0 0
+c 9427 0 3 0 0 0 0 0 0
+c 9439 0 3 0 0 0 0 0 0
+p 6
+s 91 9450 commandTime=24df
+e 1 pos.trTime=24cc
+c 9451 0 3 0 0 0 0 0 0
+c 9463 0 3 0 0 0 0 0 0
+c 9475 0 3 0 0 0 0 0 0
+p 6
+c 9487 0 3 0 0 0 0 0 0
+s 92 9500 commandTime=2503
+e 1 pos.trTime=2514
+c 9499 0 3 0 0 0 0 0 0
+c 9511 0 3 0 0 0 0 0 0
+p 6
+c 9523 0 3 0 0 0 0 0 0
+c 9535 0 3 0 0 0 0 0 0
+c 9547 0 3 0 0 0 0 0 0
+p 6
+s 93 9550 commandTime=254b
+e 1 pos.trTime=2537
+c 9558 0 3 0 0 0 0 0 0
+c 9569 0 3 0 0 0 0 0 0
+c 9581 0 3 0 0 0 0 0 0
+p 6
+c 9593 0 3 0 0 0 0 0 0
+s 94 9600 commandTime=256d
+e 1 pos.trTime=257e
+c 9605 0 3 0 0 0 0 0 0
+c 9617 0 3 0 0 0 0 0 0
+p 6
+c 9629 0 3 0 0 0 0 0 0
+c 9641 0 3 0 0 0 0 0 0
+s 95 9650 commandTime=2591 legsAnim=229 torsoTimer=3b5 torsoAnim=200 legsTimer=3b5 damageTimer=2ee flinchYaw=b5 damageDuration=2ee pm_type=6 S[0]=0 S[1]=56 S[3]=1 S[4]=64
+e 1 pos.trTime=25a3 pos.trDelta[0]=bf800000 pos.trDelta[1]=c1700000 eventSequence=1 legsAnim=25d eFlags=40042 torsoAnim=31d events[0]=9e
+e 73 pos.trBase[1]=44dc8000 pos.trBase[0]=44f14000 pos.trBase[2]=42e40000 eType=c4 otherEntityNum=1 surfType=7
+e 74 eType=d0 eventParm=3 attackerEntityNum=1
+e 75 pos.trBase[1]=44d3a000 pos.trBase[0]=44f0c000 pos.trBase[2]=42be0000 eType=c1 otherEntityNum=1 surfType=15 eventParm=34 scale=69
+c 9653 0 3 0 0 0 0 0 0
+p 6
+c 9665 0 3 0 0 0 0 0 0
+c 9677 0 3 0 0 0 0 0 0
+c 9689 0 3 0 0 0 0 0 0
+p 6
+s 96 9700 commandTime=25d9 velocity[0]=80000000 pm_flags=800000 viewHeightCurrent=423c28f6 torsoTimer=36d viewHeightTarget=8 legsTimer=36d weapon=0
+e 1 pos.trTime=25c7 pos.trBase[1]=44e08000 pos.trDelta[1]=c1e00000
+c 9700 0 3 0 0 0 0 0 0
+c 9712 0 3 0 0 0 0 0 0
+c 9724 0 3 0 0 0 0 0 0
+p 6
+c 9736 0 3 0 0 0 0 0 0
+s 97 9750 commandTime=25fc viewHeightCurrent=4222f5c3 torsoTimer=34a legsTimer=34a
+e 1 pos.trTime=260f pos.trBase[1]=44e02000 pos.trDelta[1]=c2500000 angles2[1]=3f800000 eFlags=40002
+c 9749 0 3 0 0 0 0 0 0
+c 9761 0 3 0 0 0 0 0 0
+p 6
+c 9773 0 3 0 0 0 0 0 0
+c 9785 0 3 0 0 0 0 0 0
+c 9797 0 3 0 0 0 0 0 0
+p 6
+s 98 9800 commandTime=2645 viewHeightCurrent=41dcccce torsoTimer=301 legsTimer=301
+e 1 pos.trTime=2634 pos.trBase[1]=44dfe000 pos.trDelta[0]=c0000000 pos.trDelta[1]=c2820000
+c 9808 0 3 0 0 0 0 0 0
+c 9820 0 3 0 0 0 0 0 0
+c 9832 0 3 0 0 0 0 0 0
+p 6
+c 9844 0 3 0 0 0 0 0 0
+s 99 9850 commandTime=2668 viewHeightCurrent=41aa6668 torsoTimer=2de legsTimer=2de
+e 1 pos.trTime=267b pos.trBase[1]=44df4000 pos.trDelta[1]=c2980000
+c 9856 0 3 0 0 0 0 0 0
+c 9867 0 3 0 0 0 0 0 0
+p 6
+c 9878 0 3 0 0 0 0 0 0
+c 9891 0 3 0 0 0 0 0 0
+s 100 9900 commandTime=268b viewHeightCurrent=41700003 torsoTimer=2bb legsTimer=2bb
+e 1 pos.trTime=269f pos.trBase[1]=44dee000
+c 9903 0 3 0 0 0 0 0 0
+p 6
+c 9915 0 3 0 0 0 0 0 0
+c 9928 0 3 0 0 0 0 0 0
+c 9940 0 3 0 0 0 0 0 0
+p 6
+s 101 9950 commandTime=26d4 viewHeightCurrent=41000000 torsoTimer=272 legsTimer=272
+e 1 pos.trTime=26c5 pos.trBase[1]=44de8000
+e- 73
+e- 74
+e- 75
+c 9952 0 3 0 0 0 0 0 0
+c 9963 0 3 0 0 0 0 0 0
+c 9975 0 3 0 0 0 0 0 0
+p 6
+c 9987 0 3 0 0 0 0 0 0
+s 102 10000 commandTime=26f7 torsoTimer=24f legsTimer=24f
+e 1 pos.trTime=270c pos.trBase[1]=44dde000 eventSequence=2 events[1]=a1
+c 9999 0 3 0 0 0 0 0 0
+c 10010 0 3 0 0 0 0 0 0
+p 6
+c 10021 0 3 0 0 0 0 0 0
+c 10032 0 3 0 0 0 0 0 0
+c 10044 0 3 0 0 0 0 0 0
+p 6
+s 103 10050 commandTime=273c torsoTimer=20a legsTimer=20a
+e 1 pos.trTime=2730 pos.trBase[1]=44dd8000
+c 10056 0 3 0 0 0 0 0 0
+c 10068 0 3 0 0 0 0 0 0
+c 10080 0 3 0 0 0 0 0 0
+p 6
+c 10092 0 3 0 0 0 0 0 0
+s 104 10100 commandTime=2760 torsoTimer=1e6 legsTimer=1e6
+e 1 pos.trTime=2754 pos.trBase[1]=44dd2000
+c 10105 0 3 0 0 0 0 0 0
+c 10117 0 3 0 0 0 0 0 0
+p 6
+c 10129 0 3 0 0 0 0 0 0
+c 10141 0 3 0 0 0 0 0 0
+s 105 10150 commandTime=2785 torsoTimer=1c1 legsTimer=1c1
+e 1 pos.trTime=279c pos.trBase[1]=44dc8000 pos.trBase[0]=44f14000
+c 10155 0 3 0 0 0 0 0 0
+p 6
+c 10166 0 3 0 0 0 0 0 0
+c 10177 0 3 0 0 0 0 0 0
+c 10189 0 3 0 0 0 0 0 0
+p 6
+s 106 10200 commandTime=27cd torsoTimer=179 legsTimer=179
+e 1 pos.trTime=27c3 pos.trBase[1]=44dc2000
+c 10201 0 3 0 0 0 0 0 0
+c 10215 0 3 0 0 0 0 0 0
+c 10226 0 3 0 0 0 0 0 0
+p 6
+c 10238 0 3 0 0 0 0 0 0
+s 107 10250 commandTime=27f2 torsoTimer=154 legsTimer=154
+e 1 pos.trTime=280a pos.trBase[1]=44db6000
+c 10251 0 3 0 0 0 0 0 0
+c 10263 0 3 0 0 0 0 0 0
+p 6
+c 10275 0 3 0 0 0 0 0 0
+c 10287 0 3 0 0 0 0 0 0
+s 108 10300 commandTime=2817 torsoTimer=12f legsTimer=12f S[3]=3f S[4]=0
+e 1 pos.trTime=282e pos.trBase[1]=44db2000
+c 10299 0 3 0 0 0 0 0 0
+p 6
+c 10311 0 3 0 0 0 0 0 0
+c 10323 0 3 0 0 0 0 0 0
+c 10335 0 3 0 0 0 0 0 0
+p 6
+c 10347 0 3 0 0 0 0 0 0
+s 109 10350 commandTime=285f torsoTimer=e7 legsTimer=e7
+e 1 pos.trTime=2853 pos.trBase[1]=44dac000
+c 10359 0 3 0 0 0 0 0 0
+c 10371 0 3 0 0 0 0 0 0
+p 6
+c 10383 0 3 0 0 0 0 0 0
+c 10395 0 3 0 0 0 0 0 0
+s 110 10400 commandTime=2883 torsoTimer=c3 legsTimer=c3
+e 1 pos.trTime=287a pos.trBase[1]=44da6000
+c 10406 0 3 0 0 0 0 0 0
+p 6
+c 10418 0 3 0 0 0 0 0 0
+c 10430 0 3 0 0 0 0 0 0
+c 10442 0 3 0 0 0 0 0 0
+p 6
+s 111 10450 commandTime=28ca torsoTimer=7c legsTimer=7c
+e 1 pos.trTime=28c2 pos.trBase[1]=44d9a000
+c 10455 0 3 0 0 0 0 0 0
+c 10467 0 3 0 0 0 0 0 0
+c 10479 0 3 0 0 0 0 0 0
+p 6
+c 10491 0 3 0 0 0 0 0 0
+s 112 10500 commandTime=28ef torsoTimer=57 legsTimer=57
+e 1 pos.trTime=28e7 pos.trBase[1]=44d96000
+c 10503 0 3 0 0 0 0 0 0
+c 10516 0 3 0 0 0 0 0 0
+p 6
+c 10529 0 3 0 0 0 0 0 0
+c 10541 0 3 0 0 0 0 0 0
+s 113 10550 commandTime=2914 torsoTimer=32 legsTimer=32
+e 1 pos.trTime=2931 pos.trBase[1]=44d8a000 pos.trBase[0]=44f12000 pos.trDelta[0]=c1c80000 pos.trDelta[1]=c2940000 angles2[1]=c1700000
+c 10553 0 3 0 0 0 0 0 0
+p 6
+c 10565 0 3 0 0 0 0 0 0
+c 10578 0 3 0 0 0 0 0 0
+c 10589 0 3 0 0 0 0 0 0
+p 6
+s 114 10600 commandTime=295d torsoTimer=0 legsTimer=0
+e 1 pos.trTime=2958 pos.trBase[1]=44d84000 pos.trBase[0]=44f10000
+c 10602 0 3 0 0 0 0 0 0
+c 10613 0 3 0 0 0 0 0 0
+c 10626 0 3 0 0 0 0 0 0
+p 6
+c 10640 0 3 0 0 0 0 0 0
+s 115 10650 commandTime=2982
+e 1 pos.trTime=297b pos.trBase[1]=44d80000 pos.trBase[0]=44f0e000 angles2[1]=c1600000 eventSequence=3 events[2]=a2
+c 10652 0 3 0 0 0 0 0 0
+c 10664 0 3 0 0 0 0 0 0
+p 6
+c 10676 0 3 0 0 0 0 0 0
+c 10688 0 3 0 0 0 0 0 0
+s 116 10700 commandTime=29a8
+e 1 pos.trTime=29c4 pos.trBase[1]=44d74000 pos.trBase[0]=44f0a000 pos.trDelta[0]=c1c00000 pos.trDelta[1]=c2960000
+c 10700 0 3 0 0 0 0 0 0
+p 6
+# cmd 11750 J 1

@@ -316,6 +316,14 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             ph(1500, ADS, 0, 0),
             idle(500),
         ],
+        // Sighted into the target's body, a round at the touch and on through him.
+        "through" => vec![
+            idle(1500),
+            ph(1000, ADS, F, 0),
+            ph(100, ADS | ATTACK, F, 0),
+            ph(1000, ADS, F, 0),
+            idle(500),
+        ],
         // A sighted burst.
         "burst" => vec![
             idle(1500),

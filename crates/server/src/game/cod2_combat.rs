@@ -2615,6 +2615,7 @@ impl Cod2Level {
         // last cmd, which sets them whole, is not kept apart.
         if !was_dead {
             p.ps.view_angles = [0.0, p.ps.view_angles[1], 0.0];
+            p.contents = vcod_common::movetrace::CONTENTS_CORPSE;
         }
         p.dead_yaw = dead_yaw;
         p.died_at = now;

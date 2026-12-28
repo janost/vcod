@@ -25,6 +25,7 @@ const CAPTURES: &[&str] = &[
     "hit-smg",
     "hit-smg-far",
     "hit-kill",
+    "hit-through",
     "hit-throw",
     "hit-turret",
     "hit-spray",
@@ -53,6 +54,9 @@ const SEEDS: &[(&str, u32, usize)] = &[
 /// the log prints six significant digits, two decimals on a map
 /// coordinate past 1000.
 const VEC_TOLERANCE: f32 = 0.02;
+
+/// How far the shooter may stand from retail's. A gunner's place at his turret is 0.004 off.
+const ORIGIN_TOLERANCE: f32 = 0.01;
 
 const TARGET_WORDS: &[&str] = &[
     "pm_type",
@@ -691,6 +695,15 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Found {
                     );
                 }
             }
+        }
+        let at = |ps| [0, 1, 2].map(|k| f32::from_bits(word(ps, &format!("origin[{k}]"))));
+        let (a, r) = (Vec3::from(at(&ours_s)), Vec3::from(at(&rs.ps)));
+        if a.distance(r) > ORIGIN_TOLERANCE {
+            note(
+                &mut found,
+                "shooter origin",
+                format!("{row}: ours {a} retail {r}"),
+            );
         }
         if let Some(k) = (0..64)
             .find(|&k| ours_s.ammoclip[k] != rs.ps.ammoclip[k] || ours_s.ammo[k] != rs.ps.ammo[k])
