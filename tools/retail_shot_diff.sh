@@ -40,7 +40,7 @@ BUILD=1.1
 [[ ${1:-} == 1.[15] || ${1:-} == uo || ${1:-} == cod2 ]] && { BUILD=$1; shift; }
 SRC=${COD_DIR:-} FIX=$REPO/crates/common/tests/fixtures
 # the spectator HUD, which differs from retail's
-MASKS=(--mask 270,0,530,70 --mask 280,505,560,600)
+MASKS=(--mask "270,0,530,70" --mask "280,505,560,600")
 case $BUILD in
 1.1) WG=cod1 N=1 STATE=COD1_WINE_DIR G=main GARGS=() ;;
 1.5) WG=cod15 N=2 STATE=COD15_WINE_DIR G=main GARGS=() ;;
@@ -48,7 +48,7 @@ uo) WG=uo N=3 STATE=CODUO_WINE_DIR G=uo GARGS=(--game uo) ;;
 cod2)
 	WG=cod2 N=1 STATE=COD2_WINE_DIR G=main GARGS=(--game cod2)
 	SRC=${COD2_DIR:-} FIX=$REPO/crates/cod2/tests/fixtures MODE=${MODE:-800x600 800x600}
-	MASKS=(--mask 0,0,110,40 --mask 280,500,560,600)
+	MASKS=(--mask "0,0,110,40" --mask "280,500,560,600")
 	;;
 esac
 [[ $SRC == /* ]] || { echo "${0##*/}: COD_DIR (cod2: COD2_DIR) must name the build's paks, absolute" >&2; exit 2; }
@@ -80,7 +80,7 @@ fi
 need unshare dbus-run-session kwin_wayland python3
 [[ $BUILD == cod2 ]] && need magick import xprop
 need_built "$VCOD" "cargo build -p vcod --bin vcod"
-SPOTS=() DEMO_OF=() STOCK=("$FIX"/shots/*.dm_$N)
+SPOTS=() DEMO_OF=() STOCK=("$FIX"/shots/*.dm_"$N")
 mkdir -p "$OUT"
 if [[ $BUILD == 1.1 ]]; then
 	TREES=$OUT/carentan_trees.dm_1
