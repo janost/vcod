@@ -96,20 +96,6 @@ fn pcf(uv: vec2<f32>, z: f32, is_static: bool, r: i32) -> f32 {
     return sum / (n * n);
 }
 
-// glFog GL_EXP / GL_LINEAR, as shader.wgsl's fog_amount.
-fn fog_amount(world_pos: vec3<f32>) -> f32 {
-    let mode = m.eye_fog_mode.w;
-    if (mode == 0.0) {
-        return 0.0;
-    }
-    let d = max(dot(world_pos - m.eye_fog_mode.xyz, m.view_fwd.xyz), 0.0);
-    if (mode == 1.0) {
-        return 1.0 - exp(-m.fog_color_density.a * max(d - m.fog_range.w, 0.0));
-    }
-    let span = max(m.fog_range.y - m.fog_range.x, 0.0001);
-    return clamp((d - m.fog_range.x) / span, 0.0, 1.0);
-}
-
 @fragment
 fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let px = vec2<i32>(pos.xy);
@@ -157,6 +143,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let sun = sun_ratio_at(p) * ndl;
     let k = sun / (sun + m.share.y);
     let fade = 1.0 - smoothstep(m.map.y, 1.0, edge);
-    let s = 1.0 - k * lit_static * hidden * fade * (1.0 - fog_amount(p));
+    let fog = fog_factor(length(p - m.eye_fog_mode.xyz), m.eye_fog_mode.w, m.fog_color_density.a, m.fog_range);
+    let s = 1.0 - k * lit_static * hidden * fade * (1.0 - fog);
     return vec4<f32>(s, s, s, 1.0);
 }

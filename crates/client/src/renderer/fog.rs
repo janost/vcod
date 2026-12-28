@@ -40,9 +40,8 @@ impl FogLive {
 #[derive(Default)]
 pub(super) struct FogState {
     pub(super) set: bool,
-    /// CoD2's world: fog runs on the radial eye distance (fogcalc.hlsl's
-    /// `useRadialFog`), not CoD1's eye-space depth.
-    pub(super) radial: bool,
+    /// CoD2 and CoD4: the vertex takes the fog's amount, where CoD1's takes the distance.
+    pub(super) at_vertex: bool,
     /// The last frame's time, where [`Renderer::set_fog_now`] starts a fade.
     pub(super) clock: f32,
     pub(super) live: FogLive,

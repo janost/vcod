@@ -421,7 +421,7 @@ impl Renderer {
         let mut lighting = StaticLighting::with_collision(bsp, light_world);
         let lib = &self.shader_lib;
         let iwds = fs.game().uses_iwds();
-        self.level.fog.radial = iwds;
+        self.level.fog.at_vertex = iwds;
         let skin_draw = |skin: &str| {
             let script = prop_material(lib, iwds, skin);
             props::SkinDraw {

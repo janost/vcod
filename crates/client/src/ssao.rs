@@ -6,6 +6,8 @@ use crate::renderer::gpu_util;
 use crate::renderer::gpu_util::Readback;
 use vcod_common::fguard;
 
+pub(crate) const SSAO_WGSL: &str = concat!(include_str!("ssao.wgsl"), include_str!("fog.wgsl"));
+
 /// The half-resolution intermediates: linear depth, then (visibility, depth).
 /// Depth stays f32: at half precision a flat floor's steps would occlude it.
 const LINZ_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
@@ -89,10 +91,7 @@ impl SsaoPass {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ssao.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(crate::renderer::depth_wgsl(
-                include_str!("ssao.wgsl"),
-                samples,
-            )),
+            source: wgpu::ShaderSource::Wgsl(crate::renderer::depth_wgsl(SSAO_WGSL, samples)),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ssao pipeline layout"),

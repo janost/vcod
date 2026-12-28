@@ -1429,7 +1429,7 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("bloom", include_str!("../bloom.wgsl")),
     ("post", include_str!("../post.wgsl")),
     ("screen_blend", include_str!("../screen_blend.wgsl")),
-    ("ssao", include_str!("../ssao.wgsl")),
+    ("ssao", crate::ssao::SSAO_WGSL),
     ("sun_flare", include_str!("../sun_flare.wgsl")),
     ("sun_shafts", include_str!("../sun_shafts.wgsl")),
     ("soft_particles", include_str!("../soft_particles.wgsl")),
@@ -1438,7 +1438,7 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("cod2_glow", include_str!("../cod2_glow.wgsl")),
     ("fx_cloud", fx_cloud::FX_CLOUD_WGSL),
     ("shadow_cut", crate::shadows::SHADOW_CUT_WGSL),
-    ("shadow_mask", include_str!("../shadow_mask.wgsl")),
+    ("shadow_mask", crate::shadows::SHADOW_MASK_WGSL),
     (
         "tables",
         concat!(

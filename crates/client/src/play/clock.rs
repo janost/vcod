@@ -151,11 +151,13 @@ impl ServerClock {
     }
 
     /// A demo's delta never adjusts (`CL_AdjustTimeDelta` returns first, CoDMP.exe 0x404bf0). A
-    /// frozen demo only seeds the delta; `timedemo` then overwrites the time.
+    /// frozen demo only seeds the delta, and `CG_ProcessSnapshots` lifts its time to the first
+    /// snapshot's (cgame 0x3003043d); `timedemo` then overwrites the time.
     pub fn update_demo(&mut self, realtime: i32, snap: i32, nudge: i32, how: DemoClock) -> i32 {
         if how.freeze {
             if self.delta.is_none() || snap < self.old_frame_snap {
                 self.first_snapshot(realtime, snap);
+                self.server_time = snap;
             }
             self.old_frame_snap = snap;
             self.end_frame(realtime, snap);
@@ -173,15 +175,15 @@ impl ServerClock {
         self.delta.is_some()
     }
 
-    /// The time [`Self::update_demo`] will draw at `realtime`: what a demo is read up to. `None`
-    /// before the first snapshot.
+    /// The time [`Self::update_demo`] will draw at `realtime`: what a demo is read up to. `None`,
+    /// which reads nothing, before the first snapshot and while frozen.
     pub fn time_at(&self, realtime: i32, nudge: i32, how: DemoClock) -> Option<i32> {
         let delta = self.delta?;
         if let Some(n) = how.timedemo_frames {
             return Some(self.demo_base.wrapping_add(n.wrapping_mul(TIMEDEMO_MS)));
         }
         if how.freeze {
-            return Some(self.server_time);
+            return None;
         }
         let nudge = nudge.clamp(-MAX_NUDGE, MAX_NUDGE);
         Some(
@@ -514,10 +516,14 @@ mod tests {
         let mut c = ServerClock::default();
         assert_eq!(c.update_demo(1000, 50_000, 0, run), 50_000);
         assert_eq!(c.update_demo(1100, 50_000, 0, run), 50_100);
-        assert_eq!(c.time_at(1500, 0, freeze), Some(50_100));
+        assert_eq!(c.time_at(1500, 0, freeze), None);
         assert_eq!(c.update_demo(1500, 50_200, 0, freeze), 50_100);
         // The delta never moved, so thawed the time jumps to the wall's.
         assert_eq!(c.update_demo(1600, 50_200, 0, run), 50_600);
+        // frozen before its first frame, it draws the first snapshot
+        let mut c = ServerClock::default();
+        assert_eq!(c.update_demo(1000, 50_000, 0, freeze), 50_000);
+        assert_eq!(c.update_demo(9000, 50_000, 0, freeze), 50_000);
     }
 
     #[test]
