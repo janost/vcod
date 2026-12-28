@@ -4,9 +4,9 @@ What the retail CoD4 1.7 client (`iw3mp.exe`) writes into a demo and how
 it plays one back, read off its disassembly. CoD2's account is
 `cod2-demos.md`; this doc lists what 1.7 keeps and what it changes.
 Function names are INFERRED; the addresses and the facts are the 1.7
-binary's. No retail-recorded 1.7 demo has been read and retail has not
-played vcod's, so the byte layout below rests on the binary, gated
-against a retail capture written in that layout (section 8).
+binary's. No retail-recorded 1.7 demo has been read. Retail plays vcod's
+(section 11); the byte layout below rests on the binary, gated against a
+retail capture written in that layout (section 8).
 vcod's code: `crates/cod4/src/net/demo.rs`
 (the format, `Recording`, `DemoReader`, `gamestate_message`),
 `vcod_cod4::net::conn::{Received::msg, Conn::no_delta}` (the bytes a
@@ -346,10 +346,8 @@ count within two. VERIFIED live.
 
 ## 7. Not done
 
-- No retail client runs here, so `iw3mp.exe` has neither recorded a demo
-  for vcod to read nor played one of vcod's. Section 8 gates both ways
-  against the binary's layout; the run itself (a CD-keyless 1.7 client
-  under Wine, as `cod2-demos.md` 6 ran for CoD2) is still to do.
+- `iw3mp.exe` has not recorded a demo for vcod to read. Section 8 gates that
+  way against the binary's layout. It plays vcod's (section 11).
 - 1.7's front end lists no demos: `UI_RunMenuScript` (0x545bc0)
   compares no demo name (`tools/re/cod4_menu_commands.py`: `LoadMods`
   and `RunMod` are there, no `LoadDemos` or `RunDemo`), and `ui_mp`'s list
@@ -384,8 +382,8 @@ one from a retail capture instead:
 - vcod to retail: vcod's `Recording`, fed the same messages, rows and
   `demowaiting`, writes the same file byte for byte, so its framing is
   section 2's throughout (VERIFIED, the gate). The opening record's plain
-  bytes are section 3's (VERIFIED, `net_decode`). That `iw3mp.exe` plays
-  vcod's files is INFERRED from the two together; no retail client ran.
+  bytes are section 3's (VERIFIED, `net_decode`). `iw3mp.exe` plays vcod's
+  files (section 11).
 
 ## 9. The `RECORDING` line
 
@@ -500,3 +498,30 @@ older games. vcod: `screenshot.rs`, `renderer/capture.rs`,
 - vcod steps its frame clock by it: a demo's clock reads the frame's
   step and a live session's cmd clock the clock (`play::cod4::clock_now`).
 
+## 11. Retail plays vcod's demos
+
+`iw3mp.exe` under Wine (`docs/dev/retail.md`, "The CoD4 Windows client")
+plays the demos `vcod --net-probe` records off `cod4_lnxded`
+(`crates/cod4/tests/fixtures/shots`), eight spots over eight maps. VERIFIED (the
+runs of `tools/retail_shot_diff.sh cod4`).
+
+- `demo` opens no loose file of `main/`: `demos/x.dm_1 must be in an IWD or
+  not in the main directory`, then `not found`. The same file in the folder
+  `fs_game` names plays. VERIFIED (the console log). vcod reads both.
+- A fresh profile plays the intro after the first load (`nextmap cinematic
+  cod_intro`), which ends a demo that `+demo` started. `com_introPlayed 1` in
+  the profile stops that. VERIFIED (the console log).
+- `cl_freezeDemo 1` holds the first frame: two runs give the same picture to
+  the pixel once the effects are off. The effects are not: they start from
+  random numbers. VERIFIED (window grabs).
+- A demo turns no cheats on. `CL_SystemInfoChanged` (0x473ab0) keeps
+  `sv_serverid` and returns when 0x934e74 (`demoplaying`) is set (0x473b07 to
+  0x473b22), before it reads `sv_cheats`. So `fx_draw` and `cg_draw2D` stay
+  locked in a demo recorded under `devmap`. VERIFIED (the instructions, the
+  console log). The shot tool clears them in memory: `fx_draw`'s pointer is at
+  0x110ceac, `cg_draw2D`'s at 0x74a8bc (the store at 0x43aede), the value at
+  +0xc. VERIFIED (both leave the picture).
+- `screenshot` runs during the load, because the `wait`s behind `+demo` run out
+  there, and it refuses a window that is partly off the screen (`cannot take
+  screenshot: game window is partially off-screen`) but still prints `Wrote`.
+  VERIFIED (the console log).

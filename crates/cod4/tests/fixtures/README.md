@@ -18,7 +18,39 @@ recipe; the parsers skip `#` lines (`vcod_cod4::net::capture::parse` for
 | `tapes` | Not retail: a trace tape, every trace a `moves_ab` replay asked of mp_crash's clip and the answer it got, the weapon list's move scales in its header, written under `RECORD_TAPES=1` at `COD4_DIR` (docs/dev/testing.md, "Trace tapes") | `tests/moves_ab.rs` |
 | `skel` | `cod4_lnxded` under gdb, a pose or anim dump per header | `tests/skel_ab.rs`, `crates/common/src/playerpose.rs` |
 | `phys` | Not the server: the Windows client under Wine and gdb (`tools/cod4_wine/run.sh` with `tools/re/cod4_phys_gdb.py`, docs/dev/retail.md, "Worlds 0 and 1 from the first push to rest"), ODE worlds 0 and 1 from the first body after a map load to rest; format and recipes in `phys/README.md` | `tools/re/cod4_phys_summary.py`; `tests/phys_ab.rs`, `phys_create.rs` |
+| `shots` | `vcod --net-probe` with `VCOD_PROBE_RECORD` on `cod4_lnxded`, below | `tools/retail_shot_diff.sh cod4` |
 | `ragdoll` | Not the server: the Windows client `iw3mp.exe` under Wine and gdb (`tools/cod4_wine/run.sh` with `tools/re/cod4_ragdoll_gdb.py`, docs/dev/retail.md, "A ragdoll from spawn to rest"), its own player killed on mp_crash and its corpse's ragdoll dumped step by step to rest; format below | `tools/re/cod4_ragdoll_summary.py`; `ragdoll_ab`, the gate of the ODE port (`cod4-player-anims.md` 10.5, 10.7) |
+
+## `shots`
+
+Each `.dm_1` is two seconds of a spectator that `client-probes/probe_shotspot_cod4.gsc`
+(`crates/gsc/tests/fixtures/semantics/`) holds on the retail server, the frame
+`tools/retail_shot_diff.sh cod4` compares (`docs/dev/retail.md`, "Retail
+screenshot diffs"). With the row's eye and view:
+
+```
+MAPCMD=devmap DEVELOPER=0 SECS=90 PROBE_UNTIL='PROBE start done' \
+PRE_MAP_ARGS="+set probe_x <x> +set probe_y <y> +set probe_z <z> +set probe_pitch <pitch> +set probe_yaw <yaw>" \
+CLIENT='VCOD_PROBE_RECORD=<dir>/<spot> vcod --game cod4 --game-dir <copy> --net-probe 127.0.0.1:$PORT --probe-secs 2' \
+    tools/run_probe_cod4_gsc.sh <probe> <map>
+```
+
+`<copy>` is a folder of links to the install (`own_install` in `tools/lib.sh`):
+the client downloads the probe's mod into its game folder. A row with players
+has `+set probe_allies_x`, `_y`, `_z`, `_yaw` and the same for `axis` in
+`PRE_MAP_ARGS`, and in `CLIENT`, 5 s before the recorder, a
+`vcod ... --probe-secs 25 &` for each, 3 s apart.
+
+| Spot | Map | Eye | Pitch, yaw | Shows |
+|---|---|---|---|---|
+| `city_dusk` | mp_citystreets | 2712 752 144 | 10 280 | dusk, fog down a street, cars |
+| `crash_cars` | mp_crash | 336 60 260 | 8 65 | day, a wreck, a car; allies at 470 330 200 yaw 200, axis at 360 400 200 yaw 300 |
+| `creek_water` | mp_creek | 46 7653 12 | 10 198 | day, a creek, leaves |
+| `farm_fog` | mp_farm | 916 1708 380 | 0 300 | fog, wet roofs |
+| `overgrown_grass` | mp_overgrown | -732 -3328 -56 | 0 105 | overcast, grass, a tree |
+| `ship_night` | mp_cargoship | 2550 428 248 | 5 170 | night, a wet deck, lamps, the sea |
+| `snow_night` | mp_crash_snow | 336 60 260 | 0 65 | night, snow, strings of lamps |
+| `vacant_hall` | mp_vacant | 720 616 32 | 0 270 | indoors, a skylight |
 
 ## `ragdoll/` lines
 
