@@ -41,7 +41,7 @@ Front end:
 - Start New Server runs the stock create server menus (game type, the maps
   `mp/*.arena` lists for it, server and game type settings), then starts
   `vcod-server` from `vcod`'s directory with those settings and the Mods
-  menu's mod. The server logs to `vcod-server.log` beside `vcod_mp.cfg`.
+  menu's mod. The server logs to `vcod-server.log` in `main/` (UO: `uo/`).
   Dedicated No joins it once it answers and stops it on disconnect; LAN
   and Internet leave you in the menus. A client that exits sends its server
   `quit`, and kills it only if it is still up 2 s later.

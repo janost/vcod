@@ -2599,7 +2599,7 @@ Sources: `ui_mp/mods.menu` and `ui_mp/main.menu` in `pak0.pk3`,
   `--set name=value` for every other cvar the `createserver_op` and
   `settings_*` items edit or `setcvar` (`ui_` shadows left out, empty
   values skipped). The port is the first free one from 28960. Output goes
-  to `vcod-server.log` beside `vcod_mp.cfg`. A missing binary or failed
+  to `vcod-server.log` in the mod folder (`main/`, UO `uo/`). A missing binary or failed
   start shows the error popup.
 - Dedicated LAN and Internet: the client stays in the front end (retail's
   window turns into the dedicated console). The child runs until the
