@@ -41,7 +41,9 @@ pub struct GEntity {
     /// one key-value store per object and it is the VM's.
     pub script: StructId,
     pub solid: bool,
-    pub hidden: bool,
+    /// `r.clientMask`: a set bit `n` keeps the entity out of client `n`'s snapshots. `hide` sets
+    /// them all, `showToPlayer` clears one.
+    pub hidden_from: u64,
     /// `(model, tag)` pairs from `attach`, in call order; `getAttachSize`
     /// and friends index into this.
     pub attachments: Vec<(Atom, Atom)>,
@@ -110,7 +112,7 @@ impl GEntity {
             client: None,
             script,
             solid: true,
-            hidden: false,
+            hidden_from: 0,
             attachments: Vec::new(),
             attach_ignore_collision: 0,
             hud: None,
@@ -130,6 +132,12 @@ impl GEntity {
             ground: 0,
             team: Default::default(),
         }
+    }
+
+    /// Hidden from every client: retail's own flag for it (`SVF_NOCLIENT`, CoD4 `eFlags` 0x20)
+    /// goes on with `hide` and off with the first `showToPlayer`.
+    pub fn hidden(&self) -> bool {
+        self.hidden_from == u64::MAX
     }
 }
 

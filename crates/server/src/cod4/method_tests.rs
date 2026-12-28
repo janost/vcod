@@ -29,9 +29,9 @@ const LEFT_OUT: &[(&str, &str)] = &[
         "a helicopter's: hardpoint_tests",
     ),
     (
-        "damageconetrace delete detonate hide hidepart itemweaponsetammo movegravity moveto movez \
+        "damageconetrace delete detonate hidepart itemweaponsetammo movegravity moveto movez \
          notsolid physicslaunch placespawnpoint playloopsound rotatepitch rotateroll rotateto \
-         rotatevelocity rotateyaw setcandamage show showpart sightconetrace solid stoploopsound",
+         rotatevelocity rotateyaw setcandamage showpart sightconetrace solid stoploopsound",
         "called on the scripts' own entities, never on a player",
     ),
     (
@@ -113,6 +113,26 @@ fn heard(t: &mut Two, event: &str) -> i32 {
         .filter(|e| e.etype() == 17 + event && parm(e) > 0)
         .filter(|e| glam::Vec3::from(e.origin()).distance(at) < 2.0)
         .count() as i32
+}
+
+/// What `viewer`'s snapshot holds.
+fn seen(t: &mut Two, viewer: usize) -> Vec<EntityState> {
+    let world = t.level.world_round();
+    t.level.client_entities(viewer, &world)
+}
+
+/// Whether client 1 sees client 0's body.
+fn shown(t: &mut Two) -> i32 {
+    i32::from(seen(t, 1).iter().any(|e| e.number() == 0))
+}
+
+/// `level.hold` in client 0's snapshot, and twice that in client 1's.
+fn held_seen(t: &mut Two) -> i32 {
+    let vcod_gsc::Value::Entity(hold) = t.level.rt.level_field("hold") else {
+        return -1;
+    };
+    let sees = |t: &mut Two, v| i32::from(seen(t, v).iter().any(|e| e.number() == hold.0));
+    sees(t, 0) + 2 * sees(t, 1)
 }
 
 fn guns(t: &mut Two) -> i32 {
@@ -251,6 +271,13 @@ const ROWS: &[Row<Two>] = rows! {
         => |t| heard(t, "EV_SOUND_ALIAS_AS_MASTER"), By(1);
     playsoundtoteam: "self playSoundToTeam(\"mp_bomb_plant\", \"allies\");"
         => |t| heard(t, "EV_SOUND_ALIAS"), By(1);
+    hide: "self hide();" => shown, Is(0);
+    showtoplayer: "self showToPlayer(self);" => shown, By(0);
+    showtoplayer: "self showToPlayer(getEntArray(\"player\", \"classname\")[1]);" => shown, Is(1);
+    showtoplayer: "level.hold = spawn(\"script_model\", self.origin); \
+         level.hold setModel(level.body); level.hold hide(); level.hold showToPlayer(self);"
+        => held_seen, Is(1);
+    show: "level.hold show();" => held_seen, Is(3);
     pingplayer: "self pingPlayer();" => |t| body(t, "lerp.eFlags") & 0x40_0000, Is(0x40_0000);
     getattachsize: "level.r = self getAttachSize();"
         => |t| i32::from(answer(t) == attached(t)), Is(1);
@@ -324,6 +351,9 @@ const ROWS: &[Row<Two>] = rows! {
          self setOrigin(level.at + (0, 0, 90)); self linkTo(level.hold);" => stands, Is(911_231);
     unlink: "self unlink(); level.hold delete();"
         => |t| word(t, ps!("pm_type")), Is(pm_type::NORMAL);
+    // `r.clientMask` is the entity's, which a spawn leaves alone.
+    hide: "self hide(); self spawn(self.origin, self.angles);" => shown, Is(0);
+    show: "self show();" => shown, Is(1);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"

@@ -385,10 +385,9 @@ Ranked by how much a player notices, worst first.
   `getmovedelta`, `getnormalhealth`, `getnorthyaw`, `getnumparts`,
   `getpartname`, `getweaponmodel`, `isvalidgametype`, `mapexists`,
   `playsoundasmaster`, `reset`, `setbottomarc`, `setchannelvolumes`,
-  `setentertime`, `setleftarc`, `setreverb`,
-  `setrightarc`, `settoparc`, `setvotenocount`, `setvotestring`, `setvotetime`,
-  `setvoteyescount`, `setwinningplayer`, `setwinningteam`, `showtoplayer`,
-  `soundexists`.
+  `setentertime`, `setleftarc`, `setreverb`, `setrightarc`, `settoparc`,
+  `setvotenocount`, `setvotestring`, `setvotetime`, `setvoteyescount`,
+  `setwinningplayer`, `setwinningteam`, `soundexists`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - `sightTracePassed` sees through smoke, which vcod's server does not

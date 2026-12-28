@@ -31,6 +31,7 @@ use crate::game::host::{ClientEvent, SpawnMode};
 use crate::game::script::{
     MenuRef, ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE, TEAM_SPECTATOR,
 };
+use crate::game::temp_entity::withheld;
 use vcod_gsc::Value;
 
 /// How far back the killcam may look: 10 s of frames (200 at `sv_fps` 20).
@@ -2055,20 +2056,12 @@ impl Cod4Level {
         cs
     }
 
-    /// The level's entities in CoD4's numbering, then each playing client's body. A hidden one is
-    /// left out: `hide` sets every client's bit in `r.clientMask` (cod4-pmove.md 15).
+    /// The level's entities in CoD4's numbering, then each playing client's body, before any
+    /// client's cull ([`Self::client_entities`]).
     pub fn entities(&mut self) -> BTreeMap<u32, EntityState> {
         let all = self.rt.packet_entities(&super::COD4_HOST_PROTO);
-        let ents = &self.rt.host.ents;
         let mut out: BTreeMap<u32, EntityState> = all
-            .iter()
-            .filter(|&(&n, _)| {
-                !ents
-                    .handle(n)
-                    .and_then(|id| ents.get(id))
-                    .is_some_and(|e| e.hidden)
-            })
-            .map(|(_, e)| e)
+            .values()
             .filter_map(super::wire::ent4)
             .map(|e| (e.number(), self.with_parts(e)))
             .collect();
@@ -2131,11 +2124,7 @@ impl Cod4Level {
         if self.archived() {
             return world;
         }
-        let scopes: Vec<_> = self
-            .rt
-            .temp_entities()
-            .map(|(n, te)| (n, te.scope))
-            .collect();
+        let scopes = self.rt.snapshot_scopes();
         self.entity_history
             .push_front((self.level_time, world.clone(), scopes));
         let keep = self.history_frames();
@@ -2156,10 +2145,10 @@ impl Cod4Level {
     }
 
     /// The entities of `world`, the round's, that `slot` is sent: all but the one its playerstate
-    /// views from, as retail culls none by position (cod4-pmove.md 15), and the temp entities
-    /// scoped to another client (`r.clientMask`, cod4-combat.md 4). In a killcam they are the
-    /// archived round's at `archivetime` (cod4-combat.md 7), each temp entity by the mask it was
-    /// archived with (0x817a5b3), the clocks moved up by the round's age (0x817a849). Word 0x54 (a
+    /// views from, as retail culls none by position (cod4-pmove.md 15), and those `r.clientMask`
+    /// keeps from it (cod4-combat.md 4, cod4-gsc.md 9.5). In a killcam they are the archived
+    /// round's at `archivetime` (cod4-combat.md 7), each by the mask it was archived with
+    /// (0x817a5b3), the clocks moved up by the round's age (0x817a849). Word 0x54 (a
     /// missile's `launchTime`) moves even where unset.
     pub fn client_entities(
         &self,
@@ -2173,14 +2162,13 @@ impl Cod4Level {
             .and_then(|t| self.entity_history.iter().find(|(at, _, _)| *at <= t));
         let (world, back, hidden) = match killcam {
             Some((at, old, scopes)) => {
-                let hidden = scopes
-                    .iter()
-                    .filter(|(_, scope)| !scope.admits(viewer as usize))
-                    .map(|(n, _)| *n)
-                    .collect();
+                let hidden = withheld(scopes, viewer as usize);
                 (&**old, (self.level_time - at) as u32, hidden)
             }
-            None => (world, 0, self.hidden_from(viewer as usize)),
+            None => {
+                let scopes = self.rt.snapshot_scopes();
+                (world, 0, withheld(&scopes, viewer as usize))
+            }
         };
         let mut sent: Vec<EntityState> = world
             .iter()

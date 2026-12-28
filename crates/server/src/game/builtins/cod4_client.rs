@@ -62,6 +62,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("setpulsefx", set_pulse_fx),
     ("shellshock", shell_shock),
     ("setnormalhealth", set_normal_health),
+    ("showtoplayer", super::entity::show_to_player),
     ("stopshellshock", stop_shell_shock),
     // The scoreboard's order within a team; vcod's scoreboard sorts by
     // score itself.
