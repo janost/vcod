@@ -826,9 +826,9 @@ were read and do the same.
   (`FX_GetBoneOrientation`, Win 0x49f060): the bone in the entity's
   `lerpOrigin` and `lerpAngles` (`CG_GetDObjOrientation` 0x144544, Win
   0x4bf520). VERIFIED (the instructions). An element past its delay reads the
-  bone again (`FX_AddScheduledEffects` 0x595ac), then only a `relative` one
-  rides it (`FX_GetBoltingFrame`'s test of the 0x2 flag); the others stay where
-  they started. VERIFIED (the calls), INFERRED (the test).
+  bone again (`FX_AddScheduledEffects` 0x595ac). VERIFIED (the call). From then
+  on only a `relative` one rides it; the others stay where they started.
+  INFERRED (`FX_GetBoltingFrame`'s test of the 0x2 flag).
 - A model gets its DObj as it is first drawn (`CG_PreProcess_GetDObj`
   0x163f12, Win 0x4cdb80), after its snapshot's events. A player's is built
   before them (`CG_UpdatePlayerDObj` 0x1e6278, inline at Win 0x4dfb90).
