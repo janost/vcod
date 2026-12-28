@@ -916,7 +916,7 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
         return;
     };
     let dir = install.root().to_path_buf();
-    let fs = crate::cod4_fly::open_fs(&dir, None, None).unwrap();
+    let fs = crate::cod4_fly::open_fs(&(&dir).into(), None, None).unwrap();
     let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (1280, 704)) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
@@ -930,7 +930,7 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
         models: Vec::new(),
         weapons: vec!["ak47_mp".into()],
     };
-    let map = crate::cod4_fly::load(&dir, None, "mp_crash", &ents).unwrap();
+    let map = crate::cod4_fly::load(&(&dir).into(), None, "mp_crash", &ents).unwrap();
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
     r.set_submodels(
@@ -1202,12 +1202,12 @@ fn cod4_frame_shapes_draw_without_validation_errors() {
         return;
     };
     let dir = install.root().to_path_buf();
-    let fs = crate::cod4_fly::open_fs(&dir, None, None).unwrap();
+    let fs = crate::cod4_fly::open_fs(&(&dir).into(), None, None).unwrap();
     let ents = crate::cod4_fly::EntityAssets {
         models: Vec::new(),
         weapons: Vec::new(),
     };
-    let map = crate::cod4_fly::load(&dir, None, "mp_crash", &ents).unwrap();
+    let map = crate::cod4_fly::load(&(&dir).into(), None, "mp_crash", &ents).unwrap();
     let (o, yaw) = map.spawn;
     for samples in [1, 4] {
         let Some((mut r, errors)) = Renderer::headless(&fs, false, samples) else {
@@ -1854,7 +1854,7 @@ fn cod4_ssao_split_shot() {
         return;
     };
     let dir = install.root().to_path_buf();
-    let fs = crate::cod4_fly::open_fs(&dir, None, None).unwrap();
+    let fs = crate::cod4_fly::open_fs(&(&dir).into(), None, None).unwrap();
     let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (640, 384)) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
@@ -1864,7 +1864,7 @@ fn cod4_ssao_split_shot() {
         models: Vec::new(),
         weapons: Vec::new(),
     };
-    let map = crate::cod4_fly::load(&dir, None, "mp_crash", &ents).unwrap();
+    let map = crate::cod4_fly::load(&(&dir).into(), None, "mp_crash", &ents).unwrap();
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
     let (o, yaw) = map.spawn;

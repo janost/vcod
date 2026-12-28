@@ -5,10 +5,9 @@
 //! status list, scrolling, the wheel and the browser's per-frame poll.
 
 use std::net::SocketAddrV4;
-use std::path::PathBuf;
 use std::time::Instant;
 
-use vcod_common::game_dir::has_uo;
+use vcod_common::game_dir::{Home, has_uo};
 use vcod_common::localize::Localized;
 use vcod_common::pk3::{ModEntry, mod_list};
 use vcod_common::text::cvar_float;
@@ -35,12 +34,12 @@ pub(super) enum ModRow {
 }
 
 /// `UI_LoadMods`' rows, at most 64 mods, and United Offensive where its folder would stand.
-pub(super) fn mods_beside((game_dir, base): &(PathBuf, String)) -> Vec<ModRow> {
-    let mut mods = mod_list(game_dir, base);
+pub(super) fn mods_beside((home, base): &(Home, String)) -> Vec<ModRow> {
+    let mut mods = mod_list(home, base);
     mods.truncate(64);
     let uo_at = mods.partition_point(|m| m.dir.to_ascii_lowercase().as_str() < "uo");
     let mut rows: Vec<ModRow> = mods.into_iter().map(ModRow::Mod).collect();
-    if !base.eq_ignore_ascii_case("uo") && has_uo(game_dir) {
+    if !base.eq_ignore_ascii_case("uo") && has_uo(home.install()) {
         rows.insert(uo_at, ModRow::Uo);
     }
     rows

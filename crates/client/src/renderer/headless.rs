@@ -212,12 +212,12 @@ mod tests {
             dies(&fs, None, &vcod_cod2::world::from_bytes(&data).unwrap());
         }
         if let Some(install) = vcod_cod4::testing::cod4_install() {
-            let fs = crate::cod4_fly::open_fs(install.root(), None, None).unwrap();
+            let fs = crate::cod4_fly::open_fs(install.home(), None, None).unwrap();
             let ents = crate::cod4_fly::EntityAssets {
                 models: Vec::new(),
                 weapons: Vec::new(),
             };
-            let map = crate::cod4_fly::load(install.root(), None, "mp_crash", &ents).unwrap();
+            let map = crate::cod4_fly::load(install.home(), None, "mp_crash", &ents).unwrap();
             dies(&fs, Some(map.materials), &map.bsp);
         }
     }
@@ -461,7 +461,7 @@ mod tests {
                     vcod_common::game::Game::Cod4,
                 ),
             };
-            crate::cod4_fly::open_level_fs(root.path(), &at, None).unwrap()
+            crate::cod4_fly::open_level_fs(&root.path().into(), &at, None).unwrap()
         };
         let mut fs = open("", &[]);
         let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {

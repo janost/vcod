@@ -1,13 +1,13 @@
 //! CoD4's main menu and the screens behind it, with no game up (docs/research/cod4-front-end.md):
 //! the `ui_mp` zone's menus, run by `play::cod4_menus` and drawn by `cod4_menu`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
-use vcod_common::game_dir::{main_dir, resolve_ci};
+use vcod_common::game_dir::Home;
 use winit::keyboard::KeyCode;
 
 use anyhow::Context;
@@ -29,8 +29,8 @@ const MAIN: &str = "main";
 pub(crate) const ERROR_POPUP: &str = "error_popmenu";
 
 pub(crate) struct Cod4Front {
-    /// The install root (`main/`, `zone/`, `mods/`, `players/`).
-    root: PathBuf,
+    /// Where `main/`, `zone/`, `mods/` and `players/` are.
+    home: Home,
     /// The zones' fonts, images, strings and menus.
     hud: Cod4Hud,
     pub(crate) menus: ScriptMenus,
@@ -49,14 +49,14 @@ pub(crate) struct Cod4Front {
 }
 
 impl Cod4Front {
-    pub(crate) fn new(root: PathBuf) -> Self {
+    pub(crate) fn new(home: Home) -> Self {
         let mut menus = ScriptMenus::front_end();
-        menus.front.root = Some(root.clone());
-        menus.front.players_root = Some(root.clone());
+        menus.front.home = Some(home.clone());
+        menus.front.players_root = Some(home.root().to_path_buf());
         // `LAN_LoadCachedServers` at the UI's start (cod4-handshake.md 12.5).
-        menus.browser = Browser::with_cache(root.join(vcod_cod4::net::browser::CACHE_FILE));
+        menus.browser = Browser::with_cache(home.adopt(vcod_cod4::net::browser::CACHE_FILE));
         Cod4Front {
-            root,
+            home,
             hud: Cod4Hud::default(),
             menus,
             gs: Gamestate::default(),
@@ -112,7 +112,7 @@ impl Cod4Front {
     pub(crate) fn load(&mut self, fs_game: Option<&str>) -> bool {
         let want = fs_game.map(str::to_string);
         if self.loaded.as_ref() != Some(&want) {
-            let sounds = self.hud.load_front(&main_dir(&self.root), fs_game);
+            let sounds = self.hud.load_front(&self.home, fs_game);
             self.sounds = sounds.map(Arc::new);
             self.loaded = Some(want);
             self.sounds_installed = false;
@@ -395,7 +395,7 @@ impl App {
             team: self.team.clone(),
             class: None,
         };
-        let game_dir = self.game_dir.clone();
+        let home = self.home.clone();
         // `cl_allowDownload` and `cl_wwwDownload`, on by default as
         // 1.7's (cod4-handshake.md 11).
         let allow_download = self.shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
@@ -406,7 +406,7 @@ impl App {
             server: addr,
             info,
             join,
-            game_dir,
+            home,
             allow_download,
             www_download,
             max_packets,
@@ -428,16 +428,17 @@ impl App {
     fn start_cod4_loading(&mut self, l: Loader) {
         self.cod4_loading = Some(match self.session.cod4_front_hud() {
             Some(_) => l,
-            None => l.with_hud(&self.game_dir),
+            None => l.with_hud(&self.home),
         });
     }
 
-    /// The mod's `demos/` before `main/`'s (cod4-demos.md 1).
+    /// The mod's `demos/` before `main/`'s (cod4-demos.md 1), the first the one to write to.
     pub(crate) fn cod4_demo_dirs(&self) -> Vec<PathBuf> {
         self.cod4_fs_game()
-            .iter()
-            .map(|g| resolve_ci(&self.game_dir, Path::new(g)))
-            .chain([main_dir(&self.game_dir)])
+            .as_deref()
+            .into_iter()
+            .chain(["main"])
+            .flat_map(|g| self.home.dirs(g))
             .map(|d| d.join("demos"))
             .collect()
     }
@@ -461,7 +462,7 @@ impl App {
         else {
             // `Com_Error`'s text goes through `SEH_LocalizeTextMessage`.
             let why = format!("EXE_ERR_NOT_FOUND\u{15}demos/{file}");
-            let why = crate::play::cod4::localize_drop(&why, &self.game_dir);
+            let why = crate::play::cod4::localize_drop(&why, self.home.install());
             self.cod4_join_ended(Some(why));
             return;
         };
@@ -472,8 +473,8 @@ impl App {
         self.connect_addr = None;
         // `timedemo`'s csv goes where `record` writes.
         let csv = (self.cod4_demo_dirs()[0].clone(), self.shell.int("r_mode"));
-        let dir = self.game_dir.clone();
-        let l = Loader::start_demo(name.to_string(), data, timedemo, dir, csv);
+        let home = self.home.clone();
+        let l = Loader::start_demo(name.to_string(), data, timedemo, home, csv);
         self.start_cod4_loading(l);
     }
 
@@ -512,13 +513,13 @@ impl App {
         let mut front = self
             .cod4_parked
             .take()
-            .unwrap_or_else(|| Box::new(Cod4Front::new(self.game_dir.clone())));
+            .unwrap_or_else(|| Box::new(Cod4Front::new(self.home.clone())));
         if reinstall_sounds {
             front.sounds_installed = false;
         }
         self.session = Session::Cod4Menu(front);
         let fs_game = self.cod4_fs_game();
-        match cod4_fly::open_fs(&self.game_dir, fs_game.as_deref(), None) {
+        match cod4_fly::open_fs(&self.home, fs_game.as_deref(), None) {
             Ok(fs) => cod4_fly::swap_fs(&mut self.fs, fs, self.renderer.as_mut()),
             Err(e) => self.tell_player(crate::unopened(&e)),
         }
@@ -594,7 +595,7 @@ impl App {
             let exe = create::server_exe()?;
             let port = create::free_port(28960).context("no free UDP port from 28960")?;
             let value = |n: &str| cvars.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
-            let dirs = (self.game_dir.as_path(), "main", fs_game.as_deref(), false);
+            let dirs = (&self.home, "main", fs_game.as_deref(), false);
             let mut args = create::server_args(&req, port, dirs, &value);
             args.extend(["--game".into(), "cod4".into()]);
             let log = self.config.path().with_file_name("vcod-server.log");
@@ -620,7 +621,7 @@ impl App {
         let fs = &self.fs;
         let mut read = |file: &str| fs.read(file);
         let Some((snd_restart, unnamed)) = change_profile(
-            &self.game_dir,
+            self.home.root(),
             name,
             &mut self.shell,
             &mut self.config,
@@ -658,7 +659,7 @@ impl App {
             .is_some_and(|d| d.to_string_lossy().eq_ignore_ascii_case(name))
             && !self.config.path().exists();
         if gone {
-            let main = main_dir(&self.game_dir).join(crate::CONFIG_FILE);
+            let main = self.home.write("main").join(crate::CONFIG_FILE);
             self.config.switch(main);
             // Not run, as before: only whether it may be written.
             let _ = self.config.read();
@@ -673,8 +674,8 @@ impl App {
     fn run_cod4_mod(&mut self, game: Option<String>) {
         let value = game.clone().unwrap_or_default();
         let _ = self.shell.force("fs_game", &value);
-        crate::play::cod4_profile::set_context(&self.game_dir, &value);
-        match cod4_fly::open_fs(&self.game_dir, game.as_deref(), None) {
+        crate::play::cod4_profile::set_context(self.home.root(), &value);
+        match cod4_fly::open_fs(&self.home, game.as_deref(), None) {
             Ok(fs) => self.fs = fs,
             Err(e) => self.tell_player(crate::unopened(&e)),
         }
@@ -753,7 +754,7 @@ pub(crate) mod tests {
     /// Its main menu up, and a profile directory that goes on drop.
     pub(crate) fn front() -> Option<(Cod4Front, Shell, tempfile::TempDir)> {
         let install = vcod_cod4::testing::cod4_install()?;
-        let mut f = Cod4Front::new(install.root().to_path_buf());
+        let mut f = Cod4Front::new(install.home().clone());
         // A profile of the test's own, active, so `main` opens over no
         // profile pick and nothing is written into the install.
         let tmp = tempfile::tempdir().unwrap();
@@ -1517,7 +1518,7 @@ pub(crate) mod tests {
         let Some((mut f, _, _players)) = front() else {
             return;
         };
-        let mods = crate::play::cod4_menus::front::mod_list(&f.root);
+        let mods = crate::play::cod4_menus::front::mod_list(&f.home);
         click(&mut f, "Mods");
         assert_eq!(stack(&f).last().map(String::as_str), Some("mods_menu"));
         let n = names(&f);
@@ -1574,7 +1575,7 @@ pub(crate) mod tests {
     /// validation error. `None` with no adapter.
     fn render(f: &Cod4Front, (w, h): (u32, u32)) -> Option<Vec<u8>> {
         use crate::renderer::{Frame, Renderer};
-        let fs = cod4_fly::open_fs(&f.root, None, None).unwrap();
+        let fs = cod4_fly::open_fs(&f.home, None, None).unwrap();
         let (mut r, errors) = Renderer::headless_sized(&fs, false, 1, (w, h))?;
         r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
         r.set_hud_quads(&fs, f.quads((w as f32, h as f32)));
@@ -1727,7 +1728,7 @@ pub(crate) mod tests {
                 ..Default::default()
             },
             join: crate::play::cod4_menus::Join::default(),
-            game_dir: f.root.clone(),
+            home: f.home.clone(),
             allow_download: false,
             www_download: false,
             max_packets: vcod_cod4::net::conn::MAX_PACKETS,
@@ -1762,7 +1763,7 @@ pub(crate) mod tests {
             }
             clk_sleep(Duration::from_millis(16));
         };
-        let why = crate::play::cod4::localize_drop(&why, &f.root);
+        let why = crate::play::cod4::localize_drop(&why, f.home.install());
         f.open_main(&shell, Some((&why, true)));
         assert_eq!(stack(&f).last().map(String::as_str), Some("error_popmenu"));
         assert!(names(&f).contains(&why), "{why:?} in {:?}", names(&f));
@@ -1878,7 +1879,7 @@ pub(crate) mod tests {
         f.take_sounds();
         click(&mut f, "Quit");
         assert!(f.take_sounds().iter().any(|s| s == "mouse_click"));
-        let mut fs = cod4_fly::open_fs(&f.root, None, None).unwrap();
+        let mut fs = cod4_fly::open_fs(&f.home, None, None).unwrap();
         for (path, wav) in crate::cod4_audio::overlay_files(&set) {
             fs.overlay(&path, wav);
         }

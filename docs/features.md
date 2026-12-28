@@ -24,6 +24,8 @@ still missing against retail, and what vcod adds that retail never had.
   server. CoD1 1.1 and 1.5 switch to each other when refused.
 - `COD_DIR` or `--game-dir` points at the install when the binaries don't
   sit beside the game's executable ([usage.md](usage.md)).
+- An install you may not write to works: settings, downloads, demos and logs
+  go to a folder of your own, or to `--home <dir>`.
 
 ### Client
 

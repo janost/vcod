@@ -286,7 +286,7 @@ fn held_bodies_pose_their_tags_as_drawn_ones_do() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
     let mut s = Cod4Session::open_capture(&text).unwrap();
     let (_, models, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
+        crate::cod4_fly::load_bodies(install.home(), "mp_crash", &s.entity_assets()).unwrap();
     let (mut drawn, mut held) = (Cod4Players::default(), Cod4Players::default());
     let (mut ms, mut tagged) = (0.0, 0);
     while !s.finished() {
@@ -343,8 +343,8 @@ fn spectator_capture_flashes_follow_the_tag() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
     let mut s = Cod4Session::open_capture(&text).unwrap();
     let (_, models, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
-    let ((_, mut effects), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+        crate::cod4_fly::load_bodies(install.home(), "mp_crash", &s.entity_assets()).unwrap();
+    let ((_, mut effects), _) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
     let fs = vcod_common::pk3::Pk3Fs::empty();
     let mut fx = FxSystem::new();
     for (k, v) in effects.take_effects().unwrap() {

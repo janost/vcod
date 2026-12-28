@@ -10,7 +10,7 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
-use vcod_common::game_dir::confined_rel_path;
+use vcod_common::game_dir::{Home, confined_rel_path};
 use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::download::{Block, Download, UdpFile, cannot_write, check_archive};
 use vcod_common::net::http::Fetch;
@@ -365,14 +365,13 @@ pub fn missing_files(
     out
 }
 
-/// [`missing_files`] against an install at `root`: the iwds it holds in
+/// [`missing_files`] against `home`: the iwds it holds in
 /// `main/`, the `fs_game` directory and `usermaps/<map>/`, and its
 /// fastfiles' sizes at their referenced paths, each matched case-blind.
-pub fn missing_in(root: &Path, systeminfo: &str, map: Option<&str>) -> Vec<Wanted> {
-    let ci = |rel: &str| vcod_common::game_dir::resolve_ci(root, Path::new(rel));
-    let mut dirs = vec![ci("main")];
-    dirs.extend(fs_game(systeminfo).map(|g| ci(&g)));
-    dirs.extend(map.map(|m| ci(&format!("usermaps/{m}"))));
+pub fn missing_in(home: &Home, systeminfo: &str, map: Option<&str>) -> Vec<Wanted> {
+    let mut dirs = home.dirs("main");
+    dirs.extend(fs_game(systeminfo).iter().flat_map(|g| home.dirs(g)));
+    dirs.extend(map.iter().flat_map(|m| home.dirs(format!("usermaps/{m}"))));
     let refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
     let held = iwd_checksums(&refs);
     missing_files(
@@ -380,9 +379,11 @@ pub fn missing_in(root: &Path, systeminfo: &str, map: Option<&str>) -> Vec<Wante
         |sum| held.contains(&sum),
         |name| {
             let rel = confined_rel_path(&format!("{name}.ff"))?;
-            std::fs::metadata(vcod_common::game_dir::resolve_ci(root, &rel))
-                .ok()
-                .map(|m| m.len())
+            let file = home
+                .dirs(rel)
+                .iter()
+                .find_map(|p| std::fs::metadata(p).ok())?;
+            Some(file.len())
         },
     )
 }
@@ -1181,6 +1182,38 @@ mod tests {
             std::os::unix::fs::symlink(root.path().join("zone"), root.path().join("mod")).unwrap();
             keeps_the_stock_zone(root.path(), "mod/x.ff");
         }
+        // A home folder over the install: nothing lands outside it.
+        let (install, own) = (root.path().join("game"), root.path().join("own"));
+        for dir in [&install, &own] {
+            std::fs::create_dir_all(dir.join("mods/x")).unwrap();
+        }
+        std::fs::write(install.join("mods/x/held.ff"), b"12345").unwrap();
+        let home = Home::new(&install, Some(&own));
+        let names = "mods/x/held mods/x/new mods/x/../../game/a mods/x/../../../b /c mods/x/d:e";
+        let si = format!(
+            "\\fs_game\\mods/x\\sv_referencedFFCheckSums\\5 5 5 5 5 5\\sv_referencedFFNames\\{names}"
+        );
+        let wanted = missing_in(&home, &si, None);
+        let asked: Vec<&str> = wanted.iter().map(|w| w.remote.as_str()).collect();
+        assert_eq!(asked, ["mods/x/new.ff"]);
+        let mut dls = Downloads::new(home.root(), wanted);
+        assert_eq!(dls.next_download().len(), 1);
+        assert!(own.join("mods/x/new.ff.tmp").is_file());
+        for bad in ["../game/a.ff", "mods/../../b.ff", "/c.ff", "zone/x.ff"] {
+            std::fs::create_dir_all(own.join("zone")).unwrap();
+            let bad = Wanted {
+                remote: bad.into(),
+                checksum: None,
+                size: Some(1),
+            };
+            let evs = Downloads::new(home.root(), vec![bad]).next_download();
+            assert!(matches!(&evs[..], [DownloadEvent::Failed(_)]), "{evs:?}");
+        }
+        assert_eq!(
+            std::fs::read_dir(install.join("mods/x")).unwrap().count(),
+            1
+        );
+        assert_eq!(std::fs::read_dir(&install).unwrap().count(), 1);
         // The rule Windows adds under the text checks: one directory, two names.
         #[cfg(windows)]
         {

@@ -1,3 +1,4 @@
+use crate::game_dir::Home;
 use crate::text::utf8_or_latin1;
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
@@ -193,7 +194,7 @@ pub const MAX_ENTRY_BYTES: u64 = 64 << 20;
 /// the game layers paks; a directory's archives sit over its loose files.
 pub struct Pk3Fs {
     /// The directories searched, lowest priority first.
-    dirs: Vec<PathBuf>,
+    dirs: Vec<GameDir>,
     archives: Vec<PathBuf>,
     /// The paks in `dirs` before `lists` left any out.
     found: Vec<PakInfo>,
@@ -240,7 +241,7 @@ pub struct PakInfo {
     /// `localized_*`: never in `sv_paks`, searched after every other pak.
     pub localized: bool,
     /// `FS_LoadZipFile`'s checksum (`crate::pak_checksum`), or the one
-    /// [`Pk3Fs::open_iwd_layers_on`] was given.
+    /// [`Pk3Fs::open_iwd_dirs_on`] was given.
     pub checksum: i32,
     /// The entry CRCs it came from, which the keyed (pure) checksum reuses.
     pub crcs: Vec<u32>,
@@ -293,7 +294,7 @@ impl ServerPaks {
     fn keeps(&self, paks: &[PakInfo], kind: ArchiveKind) -> Vec<bool> {
         let family = |p: &PakInfo| {
             let name = saved_beside(&p.name).unwrap_or(&p.name);
-            (p.path.parent().map(Path::to_path_buf), name.to_lowercase())
+            (p.game.to_lowercase(), name.to_lowercase())
         };
         let referenced = |p: &PakInfo| self.referenced.contains(&p.checksum);
         let stock = stock_test(paks, kind);
@@ -474,26 +475,38 @@ fn read_search_limited(
 /// The readable paks of `dirs` (lowest priority first), highest priority first: every directory's
 /// paks, the later directory's ahead, then every directory's `localized_*` paks the same way. An
 /// unreadable pak is skipped.
-pub fn search_paks(dirs: &[&Path]) -> Vec<PakInfo> {
+pub fn search_paks(dirs: &[GameDir]) -> Vec<PakInfo> {
     search_archives(dirs, ArchiveKind::Pk3)
 }
 
-/// `dir` below the install root, which holds the search path's first
-/// directory `base`, as `FS_AddGameDirectory` gets it: a nested `fs_game`
+/// A directory of the search path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GameDir {
+    pub path: PathBuf,
+    /// Its [`game_name`].
+    pub game: String,
+}
+
+impl GameDir {
+    /// `dir` beside `base`, the first of a search path in one root.
+    fn beside(base: &Path, dir: PathBuf) -> GameDir {
+        let game = game_name(base.parent().unwrap_or(Path::new("")), &dir);
+        GameDir { path: dir, game }
+    }
+}
+
+/// `dir` below `root`, as `FS_AddGameDirectory` gets it: a nested `fs_game`
 /// whole. A directory outside the root goes by its last name.
-pub fn game_name(base: &Path, dir: &Path) -> String {
+pub fn game_name(root: &Path, dir: &Path) -> String {
     use std::path::Component;
-    let below = base
-        .parent()
-        .and_then(|root| dir.strip_prefix(root).ok())
-        .and_then(|rel| {
-            rel.components()
-                .map(|c| match c {
-                    Component::Normal(n) => Some(n.to_string_lossy()),
-                    _ => None,
-                })
-                .collect::<Option<Vec<_>>>()
-        });
+    let below = dir.strip_prefix(root).ok().and_then(|rel| {
+        rel.components()
+            .map(|c| match c {
+                Component::Normal(n) => Some(n.to_string_lossy()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+    });
     let name = match below {
         Some(parts) => parts.join("/"),
         None => dir
@@ -514,7 +527,7 @@ pub fn game_name(base: &Path, dir: &Path) -> String {
 /// [`search_paks`] over `kind`'s archives. CoD2 orders its directories and
 /// its `localized_*` iwds the same way (`FS_AddGameDirectory`, cod2mp Mac
 /// 1.3 0x34ffe).
-pub fn search_archives(dirs: &[&Path], kind: ArchiveKind) -> Vec<PakInfo> {
+pub fn search_archives(dirs: &[GameDir], kind: ArchiveKind) -> Vec<PakInfo> {
     scan_archives(dirs, kind).unwrap_or_else(|e| {
         log::error!("{e:#}");
         Vec::new()
@@ -522,11 +535,10 @@ pub fn search_archives(dirs: &[&Path], kind: ArchiveKind) -> Vec<PakInfo> {
 }
 
 /// [`search_archives`], failing when the process may open no more files.
-fn scan_archives(dirs: &[&Path], kind: ArchiveKind) -> Result<Vec<PakInfo>> {
+fn scan_archives(dirs: &[GameDir], kind: ArchiveKind) -> Result<Vec<PakInfo>> {
     let mut main = Vec::new();
     let mut localized = Vec::new();
-    for dir in dirs.iter().rev() {
-        let game = game_name(dirs[0], dir);
+    for GameDir { path: dir, game } in dirs.iter().rev() {
         let paths = archives_in(dir, kind).unwrap_or_default();
         let crcs = crate::laps::par_map(&paths, |path| {
             crate::pak_checksum::entry_crcs(std::io::BufReader::new(File::open(path)?))
@@ -615,7 +627,7 @@ fn stock_test(paks: &[PakInfo], kind: ArchiveKind) -> impl Fn(&PakInfo) -> bool 
 /// `base` and what sits under it, lowest priority first: a base other than
 /// `main` sits over its sibling `main/`, the way United Offensive searches
 /// `uo/` then `main/` (docs/research/coduo-diff.md, section 1).
-pub fn base_dirs(base: &Path) -> Vec<PathBuf> {
+fn base_dirs(base: &Path) -> Vec<PathBuf> {
     let main = base
         .file_name()
         .filter(|n| !n.eq_ignore_ascii_case("main"))
@@ -633,52 +645,48 @@ pub struct ModEntry {
     pub description: String,
 }
 
-/// `FS_GetModList` (CoDMP.exe 0x43b030): the directories of `game_dir` other than `main`, `base`
+/// `FS_GetModList` (CoDMP.exe 0x43b030): the directories of `home` other than `main`, `base`
 /// and hidden ones that hold a `.pk3`, each with the first 48 bytes of its `description.txt`,
 /// sorted by name. vcod leaves out United Offensive, which is no mod.
-pub fn mod_list(game_dir: &Path, base: &str) -> Vec<ModEntry> {
-    let Ok(rd) = std::fs::read_dir(game_dir) else {
-        return Vec::new();
-    };
-    let has_uo = crate::game_dir::has_uo(game_dir);
-    let mut mods: Vec<ModEntry> = rd
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_dir())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|d| {
+pub fn mod_list(home: &Home, base: &str) -> Vec<ModEntry> {
+    // A client of UO downloads into a `uo/` of the home folder without its paks.
+    let has_uo = crate::game_dir::has_uo(home.install());
+    let mut names: Vec<String> = (home.dirs("").iter())
+        .filter_map(|root| Some((root, std::fs::read_dir(root).ok()?)))
+        .flat_map(|(root, rd)| rd.flatten().map(move |e| (root, e.file_name())))
+        .filter_map(|(root, name)| Some((root, name.into_string().ok()?)))
+        .filter(|(_, d)| {
             !d.starts_with('.') && !d.eq_ignore_ascii_case("main") && !d.eq_ignore_ascii_case(base)
         })
-        .filter(|d| !(has_uo && d.eq_ignore_ascii_case("uo")))
-        .filter(|d| pk3s_in(&game_dir.join(d)).is_ok_and(|p| !p.is_empty()))
-        .map(|dir| {
-            let description = std::fs::read(game_dir.join(&dir).join("description.txt"))
-                .map(|b| {
-                    let text: String = utf8_or_latin1(b).chars().take(48).collect();
-                    text.trim_end().to_string()
-                })
-                .unwrap_or_default();
-            ModEntry { dir, description }
-        })
+        .filter(|(_, d)| !(has_uo && d.eq_ignore_ascii_case("uo")))
+        .filter(|(root, d)| pk3s_in(&root.join(d)).is_ok_and(|p| !p.is_empty()))
+        .map(|(_, name)| name)
         .collect();
-    mods.sort_by_key(|m| m.dir.to_ascii_lowercase());
-    mods
+    names.sort_by_key(|n| n.to_ascii_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    let described = |dir: String| {
+        let files = home.dirs(Path::new(&dir).join("description.txt"));
+        let text = files.iter().find_map(|f| std::fs::read(f).ok());
+        let text: String = utf8_or_latin1(text.unwrap_or_default())
+            .chars()
+            .take(48)
+            .collect();
+        let description = text.trim_end().to_string();
+        ModEntry { dir, description }
+    };
+    names.into_iter().map(described).collect()
 }
 
 impl Pk3Fs {
     pub fn open(mod_dir: &Path) -> Result<Self> {
-        Self::open_layered(mod_dir, None)
+        Self::open_search(mod_dir, None, None, false)
     }
 
     /// `base`'s paks, then `game`'s on top of them: the search path a
     /// systeminfo `fs_game` gives (docs/research/cod11-front-end.md, section
-    /// 16). A `game` directory that does not exist yet adds nothing.
-    pub fn open_layered(base: &Path, game: Option<&Path>) -> Result<Self> {
-        Self::open_search(base, game, None, false)
-    }
-
-    /// [`open_layered`](Self::open_layered) on a server: `lists` leave off what `FS_PakIsPure`
-    /// hides on a pure one, and the older copy of an updated pak on any. `vanilla` leaves off
-    /// `game` and every pak but an [`is_vanilla_pak`].
+    /// 16). A `game` directory that does not exist yet adds nothing. `lists` leave off what
+    /// `FS_PakIsPure` hides on a pure server, and the older copy of an updated pak on any.
+    /// `vanilla` leaves off `game` and every pak but an [`is_vanilla_pak`].
     pub fn open_search(
         base: &Path,
         game: Option<&Path>,
@@ -700,43 +708,35 @@ impl Pk3Fs {
                 dirs.push(g.to_path_buf());
             }
         }
-        Self::open_dirs(dirs, lists, vanilla)
+        let dirs = dirs.into_iter().map(|d| GameDir::beside(base, d));
+        Self::open_dirs(crate::game::Game::Cod1, dirs.collect(), lists, vanilla)
     }
 
-    /// The paks of `dirs`, lowest priority first, as [`search_paks`] orders
+    /// `game`'s archives in `dirs`, lowest priority first, as [`search_paks`] orders
     /// them; `lists` and `vanilla` as in [`open_search`](Self::open_search).
     pub fn open_dirs(
-        dirs: Vec<PathBuf>,
+        game: crate::game::Game,
+        dirs: Vec<GameDir>,
         lists: Option<&ServerPaks>,
         vanilla: bool,
     ) -> Result<Self> {
-        Self::open_archives(dirs, lists, None, vanilla, crate::game::Game::Cod1)
+        Self::open_archives(dirs, lists, None, vanilla, game)
     }
 
     /// A CoD2 search path: `base`'s `.iwd`s, then `game`'s on top of them.
     /// No `--vanilla` yet; that is CoD1's.
     pub fn open_iwd(base: &Path, game: Option<&Path>) -> Result<Self> {
-        Self::open_iwd_dirs(base, game, None, false)
-    }
-
-    /// [`Self::open_iwd`] on a server.
-    pub fn open_iwd_on(base: &Path, game: Option<&Path>, lists: &ServerPaks) -> Result<Self> {
-        Self::open_iwd_dirs(base, game, Some(lists), false)
+        Self::open_iwd_dirs(base, game, false)
     }
 
     /// [`Self::open_iwd`] over `base` alone with its [`is_stock_iwd`]s
     /// only: tests that assert the stock assets read it, so a third-party
     /// iwd in `main/` cannot move them.
     pub fn open_iwd_stock(base: &Path) -> Result<Self> {
-        Self::open_iwd_dirs(base, None, None, true)
+        Self::open_iwd_dirs(base, None, true)
     }
 
-    fn open_iwd_dirs(
-        base: &Path,
-        game: Option<&Path>,
-        lists: Option<&ServerPaks>,
-        stock: bool,
-    ) -> Result<Self> {
+    fn open_iwd_dirs(base: &Path, game: Option<&Path>, stock: bool) -> Result<Self> {
         if !base.is_dir() {
             bail!(
                 "cannot read game dir {}: {}",
@@ -746,38 +746,22 @@ impl Pk3Fs {
         }
         let mut dirs = vec![base.to_path_buf()];
         dirs.extend(game.filter(|g| g.is_dir()).map(Path::to_path_buf));
-        let game = crate::game::Game::Cod2;
-        Self::open_archives(dirs, lists, None, stock, game)
+        let dirs = dirs.into_iter().map(|d| GameDir::beside(base, d));
+        Self::open_dirs(crate::game::Game::Cod2, dirs.collect(), None, stock)
     }
 
-    /// A CoD4 search path: `base`'s `.iwd`s, then each directory's over the
-    /// last (`usermaps/<map>/`, `fs_game`).
-    pub fn open_iwd_layers(base: &Path, over: &[PathBuf]) -> Result<Self> {
-        Self::open_iwd_layers_on(base, over, &ServerPaks::default(), None)
-    }
-
-    /// [`Self::open_iwd_layers`] on a server; `checksum` is what `lists` hold
-    /// of an iwd's entry CRCs, `None` for CoD1's and CoD2's own.
-    pub fn open_iwd_layers_on(
-        base: &Path,
-        over: &[PathBuf],
+    /// CoD4's `dirs` on a server; `checksum` is what `lists` hold of an iwd's entry CRCs, `None`
+    /// for CoD1's and CoD2's own.
+    pub fn open_iwd_dirs_on(
+        dirs: Vec<GameDir>,
         lists: &ServerPaks,
         checksum: Option<fn(&[u32]) -> i32>,
     ) -> Result<Self> {
-        if !base.is_dir() {
-            bail!(
-                "cannot read game dir {}: {}",
-                base.display(),
-                crate::game_dir::INSTALL_HINT
-            );
-        }
-        let mut dirs = vec![base.to_path_buf()];
-        dirs.extend(over.iter().filter(|g| g.is_dir()).cloned());
         Self::open_archives(dirs, Some(lists), checksum, false, crate::game::Game::Cod4)
     }
 
     fn open_archives(
-        dirs: Vec<PathBuf>,
+        dirs: Vec<GameDir>,
         lists: Option<&ServerPaks>,
         checksum: Option<fn(&[u32]) -> i32>,
         vanilla: bool,
@@ -785,9 +769,10 @@ impl Pk3Fs {
     ) -> Result<Self> {
         use crate::game::Game;
         let kind = ArchiveKind::of(game);
-        let base = dirs.first().cloned().unwrap_or_default();
-        let dir_refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
-        let mut paks = scan_archives(&dir_refs, kind)?;
+        let Some(base) = dirs.first().map(|d| d.path.clone()) else {
+            bail!("{}", crate::game_dir::INSTALL_HINT);
+        };
+        let mut paks = scan_archives(&dirs, kind)?;
         let rule = match game {
             _ if vanilla => loose::Rule::Off,
             Game::Cod1 => {
@@ -870,7 +855,7 @@ impl Pk3Fs {
             .iter()
             .map(|p| {
                 let dir = p.path.parent()?;
-                (!p.localized).then(|| dirs.iter().position(|d| d == dir))?
+                (!p.localized).then(|| dirs.iter().position(|d| d.path == dir))?
             })
             .collect();
         let loose = loose::Loose::scan(&dirs, kind.ext(), rule, lists.pure().is_some());
@@ -911,7 +896,7 @@ impl Pk3Fs {
     }
 
     /// The directories searched, lowest priority first.
-    pub fn dirs(&self) -> &[PathBuf] {
+    pub fn dirs(&self) -> &[GameDir] {
         &self.dirs
     }
 
@@ -1428,7 +1413,7 @@ mod tests {
         check_install(root, crate::game::Game::Cod1, "main", "x").unwrap();
         let base = spelled(root, "main");
         assert_eq!(base, "Main");
-        assert_eq!(mod_folder(root, "mymod").unwrap(), "MyMod");
+        assert_eq!(mod_folder(&root.into(), "mymod").unwrap(), "MyMod");
         let game = resolve_ci(root, Path::new("mymod"));
         let fs = Pk3Fs::open_search(&root.join(&base), Some(&game), None, false).unwrap();
         let names: Vec<_> = fs.paks().map(|p| p.qualified_name()).collect();
@@ -1464,8 +1449,8 @@ mod tests {
             std::fs::create_dir_all(d).unwrap();
             make_pk3(d, "z_t.iwd", &[("a.gsc", "")]);
         }
-        let refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
-        let names: Vec<String> = search_archives(&refs, ArchiveKind::Iwd)
+        let dirs = dirs.clone().map(|d| GameDir::beside(&dirs[0], d));
+        let names: Vec<String> = search_archives(&dirs, ArchiveKind::Iwd)
             .iter()
             .map(PakInfo::qualified_name)
             .collect();
@@ -1812,7 +1797,7 @@ mod tests {
         );
         make_pk3(&uo, "pakuo00.pk3", &[("a.txt", "uo"), ("b.txt", "uo")]);
         make_pk3(&game, "mod.pk3", &[("a.txt", "mod")]);
-        let fs = Pk3Fs::open_layered(&uo, Some(&game)).unwrap();
+        let fs = Pk3Fs::open_search(&uo, Some(&game), None, false).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"mod");
         assert_eq!(fs.read("b.txt").unwrap(), b"uo");
         assert_eq!(fs.read("c.txt").unwrap(), b"main");
@@ -1832,11 +1817,11 @@ mod tests {
             &[("a.txt", "main"), ("b.txt", "main")],
         );
         make_pk3(&game, "aaa_early.pk3", &[("a.txt", "mod")]);
-        let fs = Pk3Fs::open_layered(&main, Some(&game)).unwrap();
+        let fs = Pk3Fs::open_search(&main, Some(&game), None, false).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"mod");
         assert_eq!(fs.read("b.txt").unwrap(), b"main");
         let missing = root.path().join("nothere");
-        let fs = Pk3Fs::open_layered(&main, Some(&missing)).unwrap();
+        let fs = Pk3Fs::open_search(&main, Some(&missing), None, false).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"main");
     }
 
@@ -1988,10 +1973,14 @@ mod tests {
         }
         make_pk3(&game, "mod.pk3", &[("a.txt", "mod.pk3")]);
         make_pk3(&game, "localized_mod.pk3", &[("a.txt", "x")]);
-        let names: Vec<String> = search_paks(&[&main, &game])
-            .iter()
-            .map(PakInfo::qualified_name)
-            .collect();
+        let names: Vec<String> = search_paks(&Home::from(root.path()).search(
+            crate::game::Game::Cod1,
+            "main",
+            Some("mymod"),
+        ))
+        .iter()
+        .map(PakInfo::qualified_name)
+        .collect();
         // The order of the retail capture's `sv_referencedPakNames`, with
         // `mp_` sorting as `zz`.
         assert_eq!(
@@ -2007,7 +1996,7 @@ mod tests {
                 "main/localized_english_pak0",
             ]
         );
-        let fs = Pk3Fs::open_layered(&main, Some(&game)).unwrap();
+        let fs = Pk3Fs::open_search(&main, Some(&game), None, false).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"mod.pk3");
         let fs = Pk3Fs::open(&main).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"mp_x.pk3");
@@ -2024,7 +2013,7 @@ mod tests {
         make_pk3(dir.path(), "pak0.pk3", &[("a.txt", "pak0")]);
         make_pk3(dir.path(), "zzz.pk3", &[("a.txt", "zzz")]);
         make_pk3(dir.path(), "localized_x.pk3", &[("b.txt", "loc")]);
-        let paks = search_paks(&[dir.path()]);
+        let paks = search_paks(&[GameDir::beside(dir.path(), dir.path().into())]);
         let pak0 = paks.iter().find(|p| p.name == "pak0").unwrap().checksum;
         let fs = Pk3Fs::open_search(dir.path(), None, Some(&pure(pak0)), false).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"pak0");
@@ -2215,7 +2204,7 @@ mod tests {
         make_pk3(&main, "pak5.pk3", &[(&format!("{gt}/dm.gsc"), "")]);
         make_pk3(&main, "localized_x.pk3", &[(&format!("{gt}/loc.gsc"), "")]);
         make_pk3(&game, "z.pk3", &[(&format!("{gt}/zm.gsc"), "")]);
-        let fs = Pk3Fs::open_layered(&main, Some(&game)).unwrap();
+        let fs = Pk3Fs::open_search(&main, Some(&game), None, false).unwrap();
         let want = ["zm.gsc", "g.gsc", "dm.gsc", "M1.gsc", "m2.gsc", "loc.gsc"]
             .map(|f| format!("{gt}/{f}"));
         assert_eq!(fs.file_list(gt, ".gsc"), want);
@@ -2236,7 +2225,9 @@ mod tests {
             std::fs::write(main.join(f), "").unwrap();
         }
         std::fs::write(m.join("images/mod.iwi"), "").unwrap();
-        let fs = Pk3Fs::open_iwd_layers(&main, std::slice::from_ref(&m)).unwrap();
+        let game = crate::game::Game::Cod4;
+        let dirs = Home::from(dir.path()).search(game, "main", Some("mods/m"));
+        let fs = Pk3Fs::open_dirs(game, dirs, None, false).unwrap();
         assert_eq!(fs.game(), crate::game::Game::Cod4);
         assert!(fs.contains("x.cfg") && fs.contains("ban.txt"));
         assert!(!fs.contains("images/main.iwi"));
@@ -2290,13 +2281,16 @@ mod tests {
                 };
                 ServerPaks::of(&info, game)
             };
+            let own = dir.path().join("own");
+            std::fs::create_dir_all(own.join("mods/x")).unwrap();
+            pak(&m, "z_y", "o", "the install's older one");
+            let fetched = pak(&own.join("mods/x"), "z_y", "n", "the home folder's");
+            let home = Home::new(dir.path(), Some(&own));
+            let dirs = || home.search(game, "main", Some("mods/x"));
             let open = |lists: &ServerPaks| {
                 match game {
-                    Game::Cod1 => Pk3Fs::open_search(&main, Some(&m), Some(lists), false),
-                    Game::Cod2 => Pk3Fs::open_iwd_on(&main, Some(&m), lists),
-                    Game::Cod4 => {
-                        Pk3Fs::open_iwd_layers_on(&main, std::slice::from_ref(&m), lists, Some(sum))
-                    }
+                    Game::Cod1 | Game::Cod2 => Pk3Fs::open_dirs(game, dirs(), Some(lists), false),
+                    Game::Cod4 => Pk3Fs::open_iwd_dirs_on(dirs(), lists, Some(sum)),
                 }
                 .unwrap()
             };
@@ -2317,6 +2311,12 @@ mod tests {
             let pure = lists(&format!("{first} {new}"), &new.to_string());
             let want = ["new", "stock", "words", "", ""];
             assert_eq!(read(&pure), want, "{game:?}: pure");
+
+            let fs = open(&lists("", &fetched.to_string()));
+            assert!(
+                fs.contains("n") && !fs.contains("o"),
+                "{game:?}: over an install"
+            );
 
             let fs = open(&listed);
             let level = lists("", &format!("{first} {new}"));
@@ -2402,12 +2402,16 @@ mod tests {
         let latin1 = crate::text::latin1_bytes(&accents);
         std::fs::write(root.path().join("Amod/description.txt"), latin1).unwrap();
         std::fs::write(root.path().join("Bmod/description.txt"), &accents).unwrap();
-        let lists_uo = || mod_list(root.path(), "main").iter().any(|m| m.dir == "uo");
+        let own = tempfile::tempdir().unwrap();
+        std::fs::create_dir(own.path().join("uo")).unwrap();
+        make_pk3(&own.path().join("uo"), "fetched.pk3", &[("a.txt", "a")]);
+        let home = Home::new(root.path(), Some(own.path()));
+        let lists_uo = || mod_list(&home, "main").iter().any(|m| m.dir == "uo");
         assert!(lists_uo(), "a mod of that name");
         make_pk3(&root.path().join("uo"), "PakUO00.pk3", &[("a.txt", "a")]);
         assert!(!lists_uo(), "United Offensive");
         let shown = format!("x{}", "\u{fc}".repeat(47));
-        let mods = mod_list(root.path(), "uo");
+        let mods = mod_list(&root.path().into(), "uo");
         assert_eq!(
             mods,
             [

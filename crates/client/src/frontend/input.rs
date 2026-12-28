@@ -1423,10 +1423,14 @@ mod tests {
         // United Offensive has its row where its folder would stand, unless it runs.
         std::fs::create_dir(root.path().join("uo")).unwrap();
         std::fs::write(root.path().join("uo/pakuo00.pk3"), b"").unwrap();
+        let own = tempfile::tempdir().unwrap();
+        std::fs::create_dir(own.path().join("uo")).unwrap();
+        std::fs::write(own.path().join("uo/fetched.pk3"), b"").unwrap();
+        let home = vcod_common::game_dir::Home::new(root.path(), Some(own.path()));
         let uo = UiEffect::StartUo(None);
         let zmod = UiEffect::RunMod(Some("zmod".into()));
         for (base, rows) in [("main", vec![uo, zmod.clone()]), ("uo", vec![zmod])] {
-            ui = ui.with_mod_root(root.path().to_path_buf(), base.into());
+            ui = ui.with_mod_root(home.clone(), base.into());
             ui.ui_script(&["loadMods".into()], &mut Vec::new());
             let mut picked = Vec::new();
             for row in 0..ui.mods.len() {

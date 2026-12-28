@@ -383,7 +383,7 @@ fn session(
 ) -> anyhow::Result<()> {
     let s = Cod2Session::connect(
         &addr.to_string(),
-        &ConnectOpts::new("census", fs),
+        &ConnectOpts::new("census", &vcod_common::testing::home_of(fs)),
         Duration::from_secs(30),
     )?;
     let map = s.map_name().unwrap_or_default().to_string();

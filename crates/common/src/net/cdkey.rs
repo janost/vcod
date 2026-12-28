@@ -114,7 +114,34 @@ impl KeyGame {
 
 /// Sets the directory [`store`] saves to and [`lookup`] reads back from.
 pub fn set_config_dir(dir: PathBuf) {
+    if let Some(Err(e)) = former_dir().map(|d| take_over(&dir, &d)) {
+        log::warn!("cannot copy the saved CD keys to {}: {e}", dir.display());
+    }
     let _ = CONFIG.set(dir);
+}
+
+/// Where older vcods saved the keys, by the first of these variables that is set.
+fn former_dir() -> Option<PathBuf> {
+    let (base, sub) = [
+        ("XDG_CONFIG_HOME", ""),
+        ("HOME", ".config"),
+        ("APPDATA", ""),
+    ]
+    .into_iter()
+    .find_map(|(var, sub)| Some((std::env::var_os(var).filter(|v| !v.is_empty())?, sub)))?;
+    Some(Path::new(&base).join(sub).join("vcod"))
+}
+
+/// Copies `former`'s key file to `dir`, which has none yet.
+fn take_over(dir: &Path, former: &Path) -> std::io::Result<()> {
+    if dir.join(SAVED_FILE).exists() {
+        return Ok(());
+    }
+    let Some(old) = files::read_if_any(&former.join(SAVED_FILE))? else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(dir)?;
+    files::write_private(&dir.join(SAVED_FILE), &old)
 }
 
 /// `game`'s saved `<key><check>` text in `dir`.
@@ -293,8 +320,8 @@ fn codkey_file(key: &str, check_text: &str) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// The install directory (the one holding `main/`), set once at startup,
-/// where 1.1's `main/codkey` is read.
+/// The directory holding the `main/` where 1.1's `codkey` is read and written, set once at
+/// startup.
 pub fn set_install(dir: &Path) {
     let _ = INSTALL.set(dir.to_path_buf());
 }
@@ -568,6 +595,18 @@ mod tests {
         assert_eq!(text, "AAAAAAAAAAAAAAAA7D1D");
         assert_eq!(read_saved(dir.path(), KeyGame::Cod4).unwrap().len(), 20);
         assert_eq!(read_saved(dir.path(), KeyGame::Cod1), None);
+        // An older vcod's keys come along once.
+        let new = tempfile::tempdir().unwrap();
+        take_over(new.path(), &new.path().join("none")).unwrap();
+        for (key, case) in [(text.as_str(), "taken"), ("ABCD2345EFGH67890882", "kept")] {
+            take_over(new.path(), dir.path()).unwrap();
+            assert_eq!(
+                read_saved(new.path(), KeyGame::Cod2).unwrap(),
+                key,
+                "{case}"
+            );
+            write_saved(new.path(), KeyGame::Cod2, "ABCD2345EFGH6789", "0882").unwrap();
+        }
         // A file that does not read keeps the other games' keys.
         let file = dir.path().join(SAVED_FILE);
         let torn = b"cod4 AAAAAAAAAAAAAAAA7D1D\n\xff\n";

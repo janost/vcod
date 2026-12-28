@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use vcod_common::fguard;
+use vcod_common::game_dir::Home;
 
 use anyhow::{Context, Result};
 
@@ -153,7 +154,7 @@ fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<C
         Connect {
             info: a.info.clone(),
             downloads: Some(crate::play::cod4::Fetch {
-                root: &a.game_dir,
+                home: &a.home,
                 allow: a.allow_download,
                 www: a.www_download,
                 progress: Some(&mut report),
@@ -164,12 +165,12 @@ fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<C
                 }),
                 max_packets: a.max_packets,
             }),
-            cp: vcod_cod4::net::conn::Cp::Iwds(vcod_common::game_dir::main_dir(&a.game_dir)),
+            cp: vcod_cod4::net::conn::Cp::Iwds(vcod_common::game_dir::main_dir(a.home.install())),
             join: a.join.clone(),
             ..Connect::default()
         },
     )
-    .map_err(|e| crate::play::cod4::localize_refusal(e, &a.game_dir))?;
+    .map_err(|e| crate::play::cod4::localize_refusal(e, a.home.install()))?;
     p.clear_download();
     Ok(s)
 }
@@ -260,7 +261,7 @@ pub(crate) struct JoinArgs {
     /// The console's userinfo cvars; `password` may be the browser's.
     pub info: vcod_common::net::Userinfo,
     pub join: crate::play::cod4_menus::Join,
-    pub game_dir: PathBuf,
+    pub home: Home,
     /// `cl_allowDownload` and `cl_wwwDownload`.
     pub allow_download: bool,
     pub www_download: bool,
@@ -295,13 +296,13 @@ impl Loader {
         name: String,
         data: Vec<u8>,
         timedemo: bool,
-        game_dir: PathBuf,
+        home: Home,
         csv: (PathBuf, i32),
     ) -> Loader {
         Self::start_job(Status::named(name), move |p, flag, held| {
             let mut s = Cod4Session::play_demo(data, timedemo)?;
             s.write_timedemo_csv(csv.0, csv.1);
-            load_level(s, &game_dir, p, flag, held, || None)
+            load_level(s, &home, p, flag, held, || None)
         })
     }
 
@@ -340,7 +341,7 @@ impl Loader<MapLoaded> {
     /// A live session's map change (cod4-map-cycle.md 6): the GPU half waits for [`Loader::poll`]
     /// on the window's thread.
     pub fn start_map(
-        dir: PathBuf,
+        home: Home,
         map: String,
         gametype: Option<String>,
         at: ServerPath,
@@ -354,11 +355,11 @@ impl Loader<MapLoaded> {
         };
         Self::start_job(status, move |p, flag, _| {
             let t0 = Instant::now();
-            let (mut m, hud) = load_zones(&dir, &at, &map, &ents, None, p, flag)?;
+            let (mut m, hud) = load_zones(&home, &at, &map, &ents, None, p, flag)?;
             vcod_common::laps::span(t0, || "cod4 map".into());
             // The image search path follows the new level's `fs_game` and
             // usermap, as the zones do (cod4-fastfile.md 13).
-            let mut fs = crate::cod4_fly::open_level_fs(&dir, &at, Some(&map))?;
+            let mut fs = crate::cod4_fly::open_level_fs(&home, &at, Some(&map))?;
             for (path, wav) in std::mem::take(&mut m.sound_files) {
                 fs.overlay(&path, wav);
             }
@@ -409,12 +410,12 @@ impl<T: Send + 'static> Loader<T> {
     }
 
     /// For a window that holds no connect screen zones.
-    pub fn with_hud(mut self, game_dir: &std::path::Path) -> Self {
-        let dir = vcod_common::game_dir::main_dir(game_dir);
+    pub fn with_hud(mut self, home: &Home) -> Self {
+        let home = home.clone();
         self.hud = Some(std::thread::spawn(move || {
             vcod_common::contain::job();
             let mut h = Cod4Hud::default();
-            h.load_connect(&dir);
+            h.load_connect(&home);
             h
         }));
         self
@@ -457,7 +458,7 @@ impl<T: Send + 'static> Loader<T> {
 /// fragments are rate-paced, cod4-handshake.md 3).
 fn join(a: JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>, held: &Held) -> Result<Joined> {
     let t0 = std::time::Instant::now();
-    let dir = a.game_dir.clone();
+    let dir = a.home.clone();
     let stock = std::thread::spawn(move || {
         vcod_common::contain::job();
         let t0 = std::time::Instant::now();
@@ -468,7 +469,7 @@ fn join(a: JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>, held: &Held) ->
     let session = connect(&a, p, cancel)?;
     vcod_common::laps::span(t0, || "cod4 handshake to the gamestate".into());
     // A failed walk walks again inside the load, which says why.
-    load_level(session, &a.game_dir, p, cancel, held, || {
+    load_level(session, &a.home, p, cancel, held, || {
         stock.join().ok().and_then(Result::ok)
     })
 }
@@ -477,7 +478,7 @@ fn join(a: JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>, held: &Held) ->
 /// `disconnect`; one whose session [`Loader::cancel`] took is `Cancelled`.
 fn load_level(
     session: Cod4Session,
-    game_dir: &std::path::Path,
+    home: &Home,
     p: &LoadProgress,
     cancel: &Arc<AtomicBool>,
     held: &Held,
@@ -491,7 +492,7 @@ fn load_level(
         if cancelled() {
             return Err(vcod_cod4::net::conn::Cancelled.into());
         }
-        let loaded = load_zones(game_dir, &at, &map_name, &ents, stock(), p, cancel);
+        let loaded = load_zones(home, &at, &map_name, &ents, stock(), p, cancel);
         if cancelled() {
             return Err(vcod_cod4::net::conn::Cancelled.into());
         }
@@ -538,7 +539,7 @@ fn level_of(
 
 /// A panic in the load is an error like any other.
 fn load_zones(
-    game_dir: &std::path::Path,
+    home: &Home,
     at: &ServerPath,
     map: &str,
     ents: &crate::cod4_fly::EntityAssets,
@@ -556,11 +557,11 @@ fn load_zones(
     })));
     let loaded = crate::fatal::contained("the zones", || {
         // The connect screen's levelshot first; the load takes the walk.
-        let load = crate::cod4_fly::walk_load_zone(game_dir, at.fs_game.as_deref(), map);
+        let load = crate::cod4_fly::walk_load_zone(home, at.fs_game.as_deref(), map);
         p.set_levelshot(load.as_ref().and_then(|l| l.levelshot.clone()));
         #[cfg(test)]
         test_hold::wait();
-        crate::cod4_fly::load_with_hud(game_dir, at, map, ents, stock, load)
+        crate::cod4_fly::load_with_hud(home, at, map, ents, stock, load)
     })
     .with_context(|| format!("cannot load CoD4 map '{map}'"));
     crate::cod4_fly::set_load_report(None);
@@ -645,12 +646,12 @@ mod tests {
                     ..Default::default()
                 },
                 join: crate::play::cod4_menus::Join::default(),
-                game_dir: game_dir.clone(),
+                home: (&game_dir).into(),
                 allow_download: false,
                 www_download: false,
                 max_packets: vcod_cod4::net::conn::MAX_PACKETS,
             })
-            .with_hud(&game_dir);
+            .with_hud(&(&game_dir).into());
             let t0 = clk_now();
             let (mut stages, mut fills, mut shot) = (Vec::new(), Vec::new(), false);
             let done = loop {
@@ -719,7 +720,7 @@ mod tests {
             weapons: vec!["m16_mp".into()],
         };
         let mut l = Loader::start_map(
-            dir.clone(),
+            (&dir).into(),
             "mp_crash".into(),
             Some("war".into()),
             ServerPath::default(),
@@ -747,7 +748,7 @@ mod tests {
         );
         assert_eq!(l.progress.status().stage, Stage::Done);
         let (want, _) = crate::cod4_fly::load_with_hud(
-            &dir,
+            &(&dir).into(),
             &ServerPath::default(),
             "mp_crash",
             &ents,
@@ -755,7 +756,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let want_fs = crate::cod4_fly::open_fs(&dir, None, Some("mp_crash")).unwrap();
+        let want_fs = crate::cod4_fly::open_fs(&(&dir).into(), None, Some("mp_crash")).unwrap();
         let names = |m: &crate::cod4_fly::Cod4Map| {
             let mut v: Vec<String> = m
                 .level
@@ -777,7 +778,7 @@ mod tests {
         assert!(done.map.sound_files.is_empty());
 
         let at = ServerPath::default();
-        let left = Loader::start_map(dir, "mp_crash".into(), None, at, ents);
+        let left = Loader::start_map(dir.into(), "mp_crash".into(), None, at, ents);
         let progress = left.progress.clone();
         drop(left);
         let t0 = Instant::now();
@@ -798,7 +799,7 @@ mod tests {
                 ..Default::default()
             },
             join: crate::play::cod4_menus::Join::default(),
-            game_dir,
+            home: game_dir.into(),
             allow_download: false,
             www_download: false,
             max_packets: vcod_cod4::net::conn::MAX_PACKETS,
@@ -862,7 +863,7 @@ mod tests {
             .unwrap();
         let addr = server.local_addr().unwrap();
         let mut l =
-            Loader::start(args(addr, install.root().to_path_buf())).with_hud(install.root());
+            Loader::start(args(addr, install.root().to_path_buf())).with_hud(install.home());
         let mut buf = [0u8; 2048];
         let (n, from) = server.recv_from(&mut buf).expect("a getchallenge");
         assert!(buf[4..n].starts_with(b"getchallenge"));

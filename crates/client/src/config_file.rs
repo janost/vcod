@@ -182,14 +182,14 @@ pub(crate) fn name_profile(dir: &Path, profile: &str) -> Option<String> {
 
 /// What to tell the player at the start when `dir` takes no file.
 fn unwritable(dir: &Path) -> Option<String> {
-    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
     let e = files::takes_files(dir).err()?;
-    let why = match e.kind() {
-        PermissionDenied | ReadOnlyFilesystem => "is read-only".to_string(),
-        _ => format!("takes no file ({e})"),
+    let why = match files::refused(&e) {
+        true => "is read-only".to_string(),
+        false => format!("takes no file ({e})"),
     };
     Some(format!(
-        "Your settings cannot be saved: {} {why}. Move the game to a folder you can write to.",
+        "Your settings cannot be saved: {} {why}. Start vcod with --home and a folder you can \
+         write to.",
         dir.display()
     ))
 }

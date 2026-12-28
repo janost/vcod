@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail};
 use vcod_cod4::net::conn::{Conn, Cp, Join};
 use vcod_cod4::net::download::DownloadProgress;
 use vcod_cod4::net::parse::Op;
+use vcod_common::game_dir::Home;
 use vcod_common::net::{JoinError, Userinfo};
 
 use super::{CS_SERVERINFO, Cod4Session, ET_PLAYER, Source, clock_now, info_value};
@@ -150,8 +151,8 @@ fn new_qport() -> u16 {
 
 /// How [`Cod4Session::connect`] fetches what the install lacks.
 pub struct Fetch<'a> {
-    /// The install root the files land in, at their referenced paths.
-    pub root: &'a std::path::Path,
+    /// Where the files land, at their referenced paths.
+    pub home: &'a Home,
     /// `cl_allowDownload`.
     pub allow: bool,
     /// `cl_wwwDownload`: sent in the userinfo, and a redirect fetched over
@@ -204,7 +205,7 @@ fn fetch_rounds(
         let si = gs.text(1);
         let map = info_value(gs.configstring(CS_SERVERINFO), "mapname")
             .filter(|m| vcod_cod4::install::is_zone_name(m));
-        let wanted = vcod_cod4::net::download::missing_in(fetch.root, &si, map.as_deref());
+        let wanted = vcod_cod4::net::download::missing_in(fetch.home, &si, map.as_deref());
         if wanted.is_empty() {
             return Ok(true);
         }
@@ -236,7 +237,7 @@ fn download_round(
     wanted: Vec<vcod_cod4::net::download::Wanted>,
 ) -> Result<bool> {
     use vcod_cod4::net::download::{DownloadEvent, Downloads, XAsk};
-    let mut dls = Downloads::new(fetch.root, wanted)
+    let mut dls = Downloads::new(fetch.home.root(), wanted)
         .with_www(fetch.www)
         .with_dialect(conn.client.dialect)
         .with_server(Some(conn.server().ip()));
@@ -353,17 +354,17 @@ fn download_round(
 
 /// `vcod --game cod4 --net-probe ADDR [--team T [--class C]]`: joins headless for `secs` through
 /// the window's session steps, in its order (`App::cod4_level`, then `Cod4Client::pump`), a line a
-/// second. With `install`, missing files are downloaded into it first.
+/// second. With `home`, missing files are downloaded into it first.
 pub fn probe(
     addr: SocketAddr,
     secs: u64,
     name: &str,
     cp: Cp,
     join: MenuJoin,
-    install: Option<&std::path::Path>,
+    home: Option<&Home>,
 ) -> Result<()> {
-    let fetch = install.map(|root| Fetch {
-        root,
+    let fetch = home.map(|home| Fetch {
+        home,
         allow: true,
         www: true,
         progress: None,

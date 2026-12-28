@@ -8,7 +8,8 @@ use std::collections::{HashSet, VecDeque};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
-use vcod_common::game_dir::{main_dir, plain_component, resolve_ci};
+use vcod_common::game::Game;
+use vcod_common::game_dir::{Home, plain_component, resolve_ci};
 use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::download::{Block, Download, MAX_DOWNLOAD_SIZE, UdpFile, full_block};
 pub use vcod_common::pak_checksum::fs_iw_iwd;
@@ -145,15 +146,11 @@ pub fn local_iwd_name(root: &Path, remote: &str, sum: i32) -> String {
     }
 }
 
-/// The checksums of every iwd under `root`'s `main/` and its `fs_game` directory: what
+/// The checksums of every iwd in `home`'s `main/` and its `fs_game` directory: what
 /// `FS_CompareIwds` finds on the search path once `FS_ConditionalRestart` reopened it.
-pub fn held_checksums(root: &Path, fs_game: Option<&str>) -> Vec<i32> {
-    let dirs: Vec<PathBuf> = std::iter::once(main_dir(root))
-        .chain(fs_game.map(|g| resolve_ci(root, Path::new(g))))
-        .filter(|d| d.is_dir())
-        .collect();
-    let refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
-    vcod_common::pk3::search_archives(&refs, vcod_common::pk3::ArchiveKind::Iwd)
+pub fn held_checksums(home: &Home, fs_game: Option<&str>) -> Vec<i32> {
+    let dirs = home.search(Game::Cod2, "main", fs_game);
+    vcod_common::pk3::search_archives(&dirs, vcod_common::pk3::ArchiveKind::Iwd)
         .into_iter()
         .map(|p| p.checksum)
         .collect()

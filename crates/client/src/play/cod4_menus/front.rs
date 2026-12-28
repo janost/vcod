@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use vcod_cod4::menuexp::atoi;
 use vcod_cod4::net::parse::Gamestate;
+use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey::{self, KeyGame};
 
 use super::ScriptMenus;
@@ -75,8 +76,8 @@ pub struct Front {
     told: bool,
     /// The aliases the menus' `play` played.
     pub sounds: Vec<String>,
-    /// The install root, whose `mods/` the list reads.
-    pub root: Option<PathBuf>,
+    /// Whose `mods/` the list reads.
+    pub home: Option<Home>,
     /// The directory holding `players/profiles/`.
     pub players_root: Option<PathBuf>,
     /// Each directory under `mods/` and what it lists as (its `description.txt`, else its name).
@@ -86,21 +87,24 @@ pub struct Front {
     pub profiles: Vec<String>,
 }
 
-/// `FS_GetModList`: each directory under `<root>/mods` with its
+/// `FS_GetModList`: each directory under `mods` with its
 /// description, by name.
-pub fn mod_list(root: &Path) -> Vec<(String, String)> {
-    let Some(dir) = find_dir(root, "mods") else {
-        return Vec::new();
-    };
-    let mut out: Vec<(String, String)> = std::fs::read_dir(&dir)
-        .into_iter()
+pub fn mod_list(home: &Home) -> Vec<(String, String)> {
+    let mut names: Vec<String> = (home.layer("mods").iter())
+        .filter_map(|d| std::fs::read_dir(&d.path).ok())
         .flatten()
         .flatten()
         .filter(|e| e.path().is_dir())
-        .map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let desc = std::fs::read(e.path().join("description.txt"))
-                .ok()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort_by_key(|n| n.to_ascii_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
+        .into_iter()
+        .map(|name| {
+            let file = Path::new("mods").join(&name).join("description.txt");
+            let desc = (home.dirs(file).iter())
+                .find_map(|f| std::fs::read(f).ok())
                 .map(|b| {
                     let text = vcod_common::text::utf8_or_latin1(b);
                     let text: String = text.chars().take(DESCRIPTION_CHARS).collect();
@@ -110,9 +114,7 @@ pub fn mod_list(root: &Path) -> Vec<(String, String)> {
                 .unwrap_or_else(|| name.clone());
             (name, desc)
         })
-        .collect();
-    out.sort_by_key(|(n, _)| n.to_ascii_lowercase());
-    out
+        .collect()
 }
 
 /// By name.
@@ -243,14 +245,13 @@ impl ScriptMenus {
         out: &mut Vec<String>,
         depth: u32,
     ) -> bool {
-        let root = self.front.root.clone();
         let players = self.front.players_root.clone();
         match name.to_ascii_lowercase().as_str() {
             // `Cmd_ExecuteSingleCommand(.., "quit")`.
             "quit" => self.console.push("quit".into()),
             "startserver" => self.start_server(),
             "loadmods" => {
-                self.front.mods = root.as_deref().map(mod_list).unwrap_or_default();
+                self.front.mods = self.front.home.as_ref().map(mod_list).unwrap_or_default();
                 self.front.mod_pick = 0;
             }
             "runmod" => {
@@ -568,7 +569,7 @@ mod tests {
         std::fs::write(r.join("Mods/ModWarfare/description.txt"), [0xfc; 0x40]).unwrap();
         std::fs::write(r.join("players/profiles/active.txt"), "BRAVO\n").unwrap();
         assert_eq!(
-            mod_list(r),
+            mod_list(&r.into()),
             [
                 ("ModWarfare".to_string(), "\u{fc}".repeat(0x30)),
                 ("plain".to_string(), "plain".to_string())
@@ -589,7 +590,7 @@ mod tests {
             };
             link("Mods/plain", "Mods/zlinked");
             link("players/profiles/Alpha", "players/profiles/charlie");
-            assert_eq!(mod_list(r)[2].0, "zlinked", "a symlinked mod");
+            assert_eq!(mod_list(&r.into())[2].0, "zlinked", "a symlinked mod");
             let active = active_profile(r);
             assert_eq!(active.as_deref(), Some("charlie"), "a symlinked profile");
         }

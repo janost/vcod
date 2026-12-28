@@ -18,7 +18,7 @@ fn a_watched_body_aims_and_leans() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
     let mut s = Cod4Session::open_capture(&text).unwrap();
     let (_, weapons, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
+        crate::cod4_fly::load_bodies(install.home(), "mp_crash", &s.entity_assets()).unwrap();
     let mut ms = 0.0;
     let mut walker = None;
     while walker.is_none() && !s.finished() {
@@ -79,7 +79,7 @@ fn a_drawn_bodys_control_bones_turn_as_the_servers() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
     let mut s = Cod4Session::open_capture(&text).unwrap();
     let (_, weapons, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
+        crate::cod4_fly::load_bodies(install.home(), "mp_crash", &s.entity_assets()).unwrap();
     let mut ms = 0.0;
     let mut walker = None;
     while walker.is_none() && !s.finished() {
@@ -147,7 +147,7 @@ fn a_body_under_two_weapons_shares_its_meshes() {
     let mut ents = s.entity_assets();
     ents.weapons.extend(["ak47_mp".into(), "m16_mp".into()]);
     let (_, weapons, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &ents).unwrap();
+        crate::cod4_fly::load_bodies(install.home(), "mp_crash", &ents).unwrap();
     let mut ms = 0.0;
     let mut walker = None;
     while walker.is_none() && !s.finished() {
@@ -208,7 +208,7 @@ fn a_watched_gunner_stands_on_his_gun() {
     ents.models.push("weapon_saw_mg_setup".into());
     ents.weapons.push("saw_bipod_crouch_mp".into());
     let (models, weapons, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_backlot", &ents).unwrap();
+        crate::cod4_fly::load_bodies(install.home(), "mp_backlot", &ents).unwrap();
     let gun_model = models
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case("weapon_saw_mg_setup"))
@@ -271,7 +271,7 @@ fn spectator_capture_poses_its_bodies() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
     let mut s = Cod4Session::open_capture(&text).unwrap();
     let (_, weapons, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
+        crate::cod4_fly::load_bodies(install.home(), "mp_crash", &s.entity_assets()).unwrap();
     let mut players = Cod4Players::default();
     assert!(players.anim_count(&src) > 300);
     let (mut frames, mut posed, mut drawn) = (0, 0, 0);

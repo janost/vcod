@@ -193,8 +193,8 @@ fn play(
         clk_sleep(Duration::from_millis(16));
     }
     assert!(s.spawn().is_some(), "never spawned");
-    let map = crate::cod4_fly::load(root, None, map_name, &s.entity_assets()).unwrap();
-    let fs = crate::cod4_fly::open_fs(root, None, None).unwrap();
+    let map = crate::cod4_fly::load(&root.into(), None, map_name, &s.entity_assets()).unwrap();
+    let fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
     let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, samples, size) else {
         s.disconnect();
         return None;
@@ -230,6 +230,7 @@ fn play(
         let time = clk_since(start).as_secs_f64();
         let mut cx = ClientFrame {
             fs: &fs,
+            home: &vcod_common::testing::home_of(&fs),
             shell: &shell,
             localized: &localized,
             audio: &mut audio,

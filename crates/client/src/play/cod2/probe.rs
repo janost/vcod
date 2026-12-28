@@ -2,6 +2,7 @@
 //! capture recipes parse.
 
 use super::*;
+use vcod_common::game_dir::Home;
 use vcod_common::net::Msec;
 
 /// The scripted player of `--probe-team`: a 16 s loop of moves, taps, a weapon switch and a reload
@@ -255,24 +256,30 @@ pub fn demo_probe(path: &Path, fs: &Pk3Fs, timedemo: bool) -> anyhow::Result<()>
 /// `vcod --net-probe ADDR --game cod2`: spectates for `secs`, or with `join` plays; a line a
 /// second. `VCOD_COD2_LOAD_STALL=<secs>` stretches the first load, to check the pump against a
 /// short `sv_timeout`. Fails on a parse error or a drop.
-pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::Result<()> {
+pub fn probe(
+    addr: &str,
+    secs: u64,
+    fs: &Pk3Fs,
+    home: &Home,
+    join: Option<Join>,
+) -> anyhow::Result<()> {
     let name = if join.is_some() {
         "vcodplay"
     } else {
         "vcodspec"
     };
-    let mut s = Cod2Session::connect(addr, &ConnectOpts::new(name, fs), Duration::from_secs(15))?;
+    let mut s = Cod2Session::connect(addr, &ConnectOpts::new(name, home), Duration::from_secs(15))?;
     let reopened;
-    let fs = match (s.take_reopen(fs, fs_game_of(fs).as_deref()), home_of(fs)) {
-        (true, Some(home)) => {
-            reopened = open_search(&home, s.fs_game(), &s.server_paks())?;
+    let fs = match s.take_reopen(fs, None) {
+        true => {
+            reopened = open_search(home, s.fs_game(), &s.server_paks())?;
             println!(
                 "cod2: search path opened again, fs_game {:?}",
                 s.fs_game().unwrap_or("")
             );
             &reopened
         }
-        _ => fs,
+        false => fs,
     };
     s.join = join;
     s.predict_bodies = std::env::var_os("VCOD_PROBE_NO_BODIES").is_none();

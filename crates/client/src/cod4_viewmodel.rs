@@ -1135,7 +1135,7 @@ mod tests {
                     .to_vec(),
                 };
                 let (models, weapons, _) =
-                    crate::cod4_fly::load_bodies(install.root(), "mp_crash", &ents).unwrap();
+                    crate::cod4_fly::load_bodies(install.home(), "mp_crash", &ents).unwrap();
                 Some((models, weapons))
             })
             .as_ref()

@@ -59,7 +59,7 @@ impl App {
         let Some(server) = uo_server else {
             return self.disconnect(Some(format!("{err:#}")));
         };
-        if !vcod_common::game_dir::has_uo(&self.game_dir) {
+        if !vcod_common::game_dir::has_uo(self.home.install()) {
             let why = "This server runs United Offensive, which is not installed here.";
             return self.disconnect(Some(why.into()));
         }
@@ -164,7 +164,7 @@ mod tests {
         for (version, installed) in [("1.51", false), ("1.51", true), ("", true)] {
             let root = tempfile::tempdir().unwrap();
             let mut app = bare_app(vcod_common::game::Game::Cod1);
-            app.game_dir = root.path().to_path_buf();
+            app.home = root.path().into();
             if installed {
                 std::fs::create_dir_all(root.path().join("uo")).unwrap();
                 std::fs::write(root.path().join("uo/pakuo00.pk3"), b"").unwrap();

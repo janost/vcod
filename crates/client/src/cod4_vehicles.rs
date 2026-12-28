@@ -463,7 +463,7 @@ mod tests {
             let Some(scene) = s.scene() else { continue };
             let models = loaded.get_or_insert_with(|| {
                 let m =
-                    crate::cod4_fly::load(install.root(), None, &map, &s.entity_assets()).unwrap();
+                    crate::cod4_fly::load(install.home(), None, &map, &s.entity_assets()).unwrap();
                 let clip = m.level.bodies.as_ref().and_then(|b| {
                     use vcod_common::asset_source::AssetSource;
                     b.decoded_anim(vcod_cod4::anim::ENTITY_CLIPS[0])?.ok()
@@ -661,8 +661,9 @@ mod tests {
             clk_sleep(Duration::from_millis(16));
         }
         assert!(s.spawn().is_some(), "never spawned");
-        let map = crate::cod4_fly::load(root, None, "mp_crash", &s.entity_assets()).unwrap();
-        let mut fs = crate::cod4_fly::open_fs(root, None, None).unwrap();
+        let map =
+            crate::cod4_fly::load(&root.into(), None, "mp_crash", &s.entity_assets()).unwrap();
+        let mut fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
         for (p, w) in &map.sound_files {
             fs.overlay(p, w.clone());
         }
@@ -715,6 +716,7 @@ mod tests {
             let time = clk_since(start).as_secs_f64();
             let mut cx = ClientFrame {
                 fs: &fs,
+                home: &vcod_common::testing::home_of(&fs),
                 shell: &shell,
                 localized: &localized,
                 audio: &mut audio,

@@ -2175,7 +2175,7 @@ spectator for 10-25 s each.
   downloads off it logs the missing paks and loads the map if it resolves.
 - The search path follows `fs_game`, registered `""` and write-protected
   (`CVAR_INIT`) as on retail. At the gamestate the forced value layers
-  `<game_dir>/<fs_game>` over the base directory (`Pk3Fs::open_layered`),
+  `<game_dir>/<fs_game>` over the base directory (`game_dir::Home::search`),
   before the download check. A value is one folder or more (`mods/x`), each
   part a plain name; any other loads no mod. Downloads land in either
   directory and never overwrite a file. A disconnect leaves the cvar, so

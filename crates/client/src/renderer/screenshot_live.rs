@@ -195,7 +195,7 @@ fn cod4_screenshot_writes_a_top_down_tga_and_a_named_jpeg() {
         return;
     };
     let root = install.root().to_path_buf();
-    let fs = crate::cod4_fly::open_fs(&root, None, None).unwrap();
+    let fs = crate::cod4_fly::open_fs(&(&root).into(), None, None).unwrap();
     let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, SIZE) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
@@ -204,7 +204,7 @@ fn cod4_screenshot_writes_a_top_down_tga_and_a_named_jpeg() {
         models: Vec::new(),
         weapons: Vec::new(),
     };
-    let map = crate::cod4_fly::load(&root, None, "mp_crash", &ents).unwrap();
+    let map = crate::cod4_fly::load(&(&root).into(), None, "mp_crash", &ents).unwrap();
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
     r.set_level_look(Some(map.level.look.at(1000, false)));

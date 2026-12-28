@@ -48,7 +48,7 @@ nested_kwin() {
 # own_install <install> <dir>: <dir> made new as a game folder that holds only
 # links to <install>'s data files, so whatever vcod saves (settings, stats,
 # logs, shots) lands in <dir> and it starts on its defaults. vcod's files
-# in the user's config folder go to <dir>/config.
+# in the user's own folder go to <dir>/config.
 own_install() {
 	local src dst=${2:?} f
 	src=$(realpath "$1") || exit 2
@@ -59,7 +59,8 @@ own_install() {
 		ln -s "$(readlink -f "$src/$f")" "$dst/$f"
 	done < <(find -L "$src" -type f \( -iname '*.pk3' -o -iname '*.iwd' -o -iname '*.ff' \
 		-o -iname '*.bik' -o -iname '*.exe' -o -iname '*.dll' -o -iname localization.txt \) -printf '%P\0')
-	export XDG_CONFIG_HOME=$dst/config
+	# the first for the folder older vcods kept CD keys in
+	export XDG_CONFIG_HOME=$dst/config XDG_DATA_HOME=$dst/config
 }
 
 # wait_server <host> <port> <pid> <secs> <log>: until the server answers

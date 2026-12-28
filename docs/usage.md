@@ -23,6 +23,7 @@ Both binaries share these flags.
 | Flag | Does |
 |---|---|
 | `--game-dir <dir>` | The install. Default: `$COD_DIR`, else the executable's directory. |
+| `--home <dir>` | Write here instead of into the install, and read here first. Default: the install, or a folder of your own when it takes no file (below). |
 | `--game cod1\|uo\|cod2\|cod4` | The game to run. Default: detected. `zone/` or `iw3mp.exe` is CoD4, `main/iw_*.iwd` or `CoD2MP_s.exe` CoD2, anything else CoD1. `uo` is United Offensive: `uo/` searched over the `main/` beside it, as UO does. A program whose file name contains `uo` (`vcoduo`) starts it without the flag; `--game` and `--mod-dir` win over the name. |
 | `--mod-dir <dir>` | CoD1 and CoD2: the install's folder to read, `main` by default. `--mod-dir uo` starts United Offensive as `--game uo` does. |
 | `--vanilla` | CoD1 and UO: only the patch's stock paks (`pak0`..`pak8` on 1.1, `pak0`..`pakf` on 1.5, UO's `pakuo*` and `uomappack00`, and their `localized_*` paks). Every other pk3 in `main/` and `uo/` is ignored, and so is every loose file. |
@@ -30,6 +31,14 @@ Both binaries share these flags.
 `COD_DIR` is the only install variable the binaries read, for every game.
 `COD2_DIR` and `COD4_DIR` point tests and tools at those installs. The
 other variables are in [Environment variables](#environment-variables).
+
+The home folder is laid out as the install (`main/`, `uo/`, `mods/<name>/`,
+`players/`) and lies over it: a mod, pak or demo in either is found, the home
+folder's first. Without `--home` vcod uses one only when the install or its
+`main/` (`uo/`) refuses a new file:
+[which folder](getting-started.md#point-vcod-at-the-install). The first start
+copies your `vcod_mp.cfg`, player profiles and favourites there from the
+install, a server its `ban.txt`. Start New Server hands the folder on.
 
 With `--vanilla` the client downloads nothing: a server on a non-stock
 map fails the load with a popup naming its paks, and one that only adds
@@ -89,11 +98,13 @@ Give vcod the key one of three ways:
   the variable or the menu there.
 - The game's own CD key menu: Verify checks the key against the check
   characters as retail does, and a valid key serves at once, ahead of the
-  other two. vcod saves it in its own config directory
-  (`$XDG_CONFIG_HOME/vcod/cdkeys`, else `~/.config/vcod/cdkeys`, else
-  `%APPDATA%\vcod\cdkeys`), not in the registry, and reads it back on the
-  next run, after `VCOD_CDKEY` and ahead of `main/codkey`. On CoD 1.1
-  Verify also writes `main/codkey`, as retail does.
+  other two. vcod saves it in `cdkeys` in your own vcod
+  folder (`%LOCALAPPDATA%\vcod`, `~/Library/Application Support/vcod`,
+  `$XDG_DATA_HOME/vcod` or `~/.local/share/vcod`), not in the registry, and
+  reads it back on the next run, after `VCOD_CDKEY` and ahead of
+  `main/codkey`. On CoD 1.1 Verify also writes `main/codkey`, as retail does.
+  Keys an older vcod saved in `~/.config/vcod` or `%APPDATA%\vcod` are copied
+  over once.
 
 With a key set, before each challenge to a server off the LAN, vcod sends
 what the retail client sends to the game's authorize host:
@@ -125,7 +136,7 @@ vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype
 | `--set NAME=VALUE` | Retail's `+set`, repeatable. |
 | `--bots <n>`, `--bots-peaceful` | Start with `n` bots, which fight; with `--bots-peaceful` they never fire ([bots.md](bots.md)). |
 | `--ban-file <path>` | Keep `banUser`/`banClient` bans in another file than `<home>/main/ban.txt` (below). |
-| `--nav-cache <dir>` | Where the bots' navigation graphs are kept between runs, keyed by the map file and the server binary. Default `navcache/` beside the binary, or none when the binary sits inside the game dir. |
+| `--nav-cache <dir>` | Where the bots' navigation graphs are kept between runs, keyed by the map file and the server binary. Default `navcache/` in the home folder, else beside the binary, or none when the binary sits inside the game dir. |
 | `--gametype-script <file>` | CoD1, UO, CoD2: run a gametype from disk instead of the paks. |
 | `--script-dir <dir>` | CoD4: loose `.gsc` files read over the zones' scripts each level, as retail reads a mod's. |
 | `--vanilla` | See [Install and game](#install-and-game). |
@@ -171,7 +182,7 @@ Common ones:
 | `dedicated` | 1 by default (retail's is 2), so dev runs stay off the master list; the server says so at startup. 2 sends heartbeats (below). |
 | `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. |
 | `g_log`, `g_logSync` | `games_mp.log` (below): empty `g_log` turns it off, `g_logSync 1` flushes every line. A `g_log` holding `..` or a colon, or starting at the root, logs nothing. |
-| `fs_homepath` | Where the log goes. Default the `--game-dir`. CoD2 serves downloads from here first, then the game dir. Like `fs_game` and `fs_basepath`, set on the command line only: rcon and scripts cannot move it. |
+| `fs_homepath` | Where the log goes. Default the home folder, else the `--game-dir`. CoD2 serves downloads from here first, then the game dir. Like `fs_game` and `fs_basepath`, set on the command line only: rcon and scripts cannot move it. |
 | `sv_allowDownload` | On by default: serve the server's non-stock paks to a client that lacks them. CoD2 serves any `.iwd` a client names under `fs_homepath` or the game dir, nothing else and nothing outside them. `sv_wwwDownload 1` with `sv_wwwBaseURL` redirects instead. |
 | `sv_pure` | 1 by default, as on retail: clients must pass the pure `cp` check. 0 turns it off. |
 | `vc_maxClientsPerIP` | vcod's own, all games: the most slots one public address may hold, connected or connecting. Slots its clients left in the last 2 s count too, against twice the number (or half the server where that is less). Default 4; 0 turns it off. Loopback, private (10/8, 172.16/12, 192.168/16) and link-local addresses are never capped. |
@@ -179,8 +190,8 @@ Common ones:
 ### Log
 
 `games_mp.log`, retail's format, goes to `<home>/main/` (`<home>/uo/` on
-UO, `<home>/<fs_game>/` under a mod), `<home>` being `--game-dir` unless
-`fs_homepath` says otherwise. All four games write it.
+UO, `<home>/<fs_game>/` under a mod), `<home>` being the home folder, else
+`--game-dir`, unless `fs_homepath` says otherwise. All four games write it.
 
 ### Master server
 

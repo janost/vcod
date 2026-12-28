@@ -275,7 +275,7 @@ fn a_light_entity_lerps_its_light_between_snapshots() {
 fn replay_av(name: &str) -> Option<AvCounts> {
     let install = vcod_cod4::testing::cod4_install()?;
     let ((mut sounds, mut effects), _) =
-        crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+        crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
     let text = std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap();
     let mut s = Cod4Session::open_capture(&text).unwrap();
     let mut n = AvCounts::default();

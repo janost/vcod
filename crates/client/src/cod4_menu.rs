@@ -758,7 +758,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let (defs, tables) = hud.script_menus().unwrap();
         let a = hud.menu_assets().unwrap();
         let gs = gamestate();
@@ -871,7 +871,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let (defs, tables) = hud.script_menus().unwrap();
         let a = hud.menu_assets().unwrap();
         let gs = gamestate();
@@ -903,7 +903,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let (defs, tables) = hud.script_menus().unwrap();
         let a = hud.menu_assets().unwrap();
         let mut gs = Gamestate::default();
@@ -946,7 +946,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let (defs, tables) = hud.script_menus().unwrap();
         let a = hud.menu_assets().unwrap();
         let mut gs = Gamestate::default();
@@ -1030,7 +1030,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let (defs, tables) = hud.script_menus().unwrap();
         let a = hud.menu_assets().unwrap();
         let mut gs = Gamestate::default();
@@ -1134,7 +1134,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let a = hud.menu_assets().unwrap();
         let (mut m, gs) = in_game(&hud);
         m.open_main(&gs);
@@ -1196,7 +1196,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let a = hud.menu_assets().unwrap();
         let (mut m, gs) = in_game(&hud);
         m.open_main(&gs);
@@ -1270,7 +1270,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let a = hud.menu_assets().unwrap();
         let (mut m, gs) = in_game(&hud);
         m.open_main(&gs);
@@ -1314,7 +1314,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let a = hud.menu_assets().unwrap();
         let (mut m, gs) = in_game(&hud);
         m.open_main(&gs);
@@ -1347,7 +1347,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let a = hud.menu_assets().unwrap();
         let (mut m, gs) = in_game(&hud);
         m.host.players = (0..40).map(|n| (n, format!("p{n:02}"))).collect();
@@ -1402,7 +1402,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let a = hud.menu_assets().unwrap();
         let (mut m, gs) = in_game(&hud);
         let names =
@@ -1443,7 +1443,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let a = hud.menu_assets().unwrap();
         let (mut m, gs) = in_game(&hud);
         let names =

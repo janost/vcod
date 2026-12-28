@@ -33,8 +33,8 @@ pub use paint::{GPU_INFO, GpuInfo};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddrV4;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey;
 use vcod_common::ui_menu;
 #[cfg(test)]
@@ -271,7 +271,7 @@ pub struct Ui {
     cvars: HashMap<String, String>,
     /// The install root and the base game directory the Mods menu lists
     /// beside; `None` lists nothing.
-    mod_root: Option<(PathBuf, String)>,
+    mod_root: Option<(Home, String)>,
     /// `LoadMods`' list and the selected row.
     mods: Vec<lists::ModRow>,
     mod_selected: Option<usize>,

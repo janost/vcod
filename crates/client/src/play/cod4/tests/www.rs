@@ -119,8 +119,7 @@ fn live_www_into(
     link_dirs(install.root(), base.path(), &["main", "zone"]);
     let game = base.path().join("mods/test");
     std::fs::create_dir_all(&game).unwrap();
-    let main = install.root().join("main");
-    let stock_fs = vcod_common::pk3::Pk3Fs::open_iwd_layers(&main, &[]).unwrap();
+    let stock_fs = install.open_iwds().unwrap();
     let stock = stock_fs.read("weapons/mp/ak47_mp").unwrap();
     let filler: Vec<u8> = (version..version + 20000)
         .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
@@ -178,7 +177,7 @@ fn live_www_into(
             addr,
             Connect {
                 downloads: Some(Fetch {
-                    root: &root,
+                    home: &(&root).into(),
                     allow: true,
                     www: true,
                     progress: Some(&mut report),
@@ -194,9 +193,10 @@ fn live_www_into(
             Err(e) => return (progress, None, Some(format!("{e:#}")), None),
         };
         let map = s.map_name();
-        let reads = crate::cod4_fly::open_level_fs(&root, &s.server_path(), map.as_deref())
-            .ok()
-            .and_then(|fs| fs.read("vcod/f.bin"));
+        let reads =
+            crate::cod4_fly::open_level_fs(&(&root).into(), &s.server_path(), map.as_deref())
+                .ok()
+                .and_then(|fs| fs.read("vcod/f.bin"));
         let t0 = clk_now();
         let mut spawned = None;
         while since(t0) < Duration::from_secs(60) && spawned.is_none() {

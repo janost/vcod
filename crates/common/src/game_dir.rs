@@ -3,6 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::files;
+use crate::game::Game;
+use crate::pk3::GameDir;
+
 /// `$COD_DIR`, else the executable's directory, else the working directory.
 pub fn default_game_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("COD_DIR") {
@@ -14,17 +18,181 @@ pub fn default_game_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// vcod's own folder in the user's: `$XDG_CONFIG_HOME/vcod`, else `~/.config/vcod`, else `%APPDATA%\vcod`.
-pub fn user_config_dir() -> Option<PathBuf> {
+/// vcod's own folder in the user's data folder: `%LOCALAPPDATA%\vcod`, `~/Library/Application
+/// Support/vcod`, else `$XDG_DATA_HOME/vcod` (`~/.local/share/vcod`).
+pub fn user_dir() -> Option<PathBuf> {
     let var = |k| {
         std::env::var_os(k)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    let base = var("XDG_CONFIG_HOME")
-        .or_else(|| var("HOME").map(|h| h.join(".config")))
-        .or_else(|| var("APPDATA"))?;
-    Some(base.join("vcod"))
+    let base = if cfg!(windows) {
+        var("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share")))
+    };
+    Some(base?.join("vcod"))
+}
+
+/// The install and, over it, the folder that takes vcod's files in its place: retail's
+/// `fs_basepath` and `fs_homepath`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Home {
+    install: PathBuf,
+    folder: Option<PathBuf>,
+}
+
+/// An install that takes its own files.
+impl<P: AsRef<Path>> From<P> for Home {
+    fn from(install: P) -> Home {
+        Home::new(install.as_ref(), None)
+    }
+}
+
+impl Home {
+    pub fn new(install: &Path, folder: Option<&Path>) -> Home {
+        Home {
+            install: install.to_path_buf(),
+            folder: folder.map(Path::to_path_buf),
+        }
+    }
+
+    /// `flag` (`--home`), else the user's folder for `game` when the install or its `base` (`main`)
+    /// refuses a file, else the install alone.
+    pub fn choose(
+        install: &Path,
+        game: Game,
+        base: &str,
+        flag: Option<&Path>,
+    ) -> anyhow::Result<Home> {
+        let own = user_dir().map(|d| d.join(game.id()));
+        Self::choose_from(install, base, flag, own)
+    }
+
+    fn choose_from(
+        install: &Path,
+        base: &str,
+        flag: Option<&Path>,
+        own: Option<PathBuf>,
+    ) -> anyhow::Result<Home> {
+        let alone = Home::from(install);
+        let refused = || {
+            let base = resolve_dir(install, base)?;
+            [install, &base]
+                .iter()
+                .any(|d| files::takes_files(d).is_err_and(|e| files::refused(&e)))
+                .then_some(own)?
+        };
+        let Some(folder) = flag.map(Path::to_path_buf).or_else(refused) else {
+            return Ok(alone);
+        };
+        let dir = folder.join(base);
+        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| files::takes_files(&dir)) {
+            anyhow::ensure!(
+                flag.is_none(),
+                "vcod cannot write to --home {}: {e}. Name a folder you can write to.",
+                folder.display()
+            );
+            log::warn!("cannot write to {}: {e}", dir.display());
+            return Ok(alone);
+        }
+        let same = folder.canonicalize().ok() == install.canonicalize().ok();
+        Ok(if same {
+            alone
+        } else {
+            Home::new(install, Some(&folder))
+        })
+    }
+
+    pub fn install(&self) -> &Path {
+        &self.install
+    }
+
+    /// The folder over the install, `None` when the install takes the files.
+    pub fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
+    }
+
+    /// Where vcod writes.
+    pub fn root(&self) -> &Path {
+        self.folder().unwrap_or(&self.install)
+    }
+
+    /// `rel` where vcod writes it. A name off a server passes [`confined_rel_path`] first.
+    pub fn write(&self, rel: impl AsRef<Path>) -> PathBuf {
+        resolve_ci(self.root(), rel.as_ref())
+    }
+
+    /// `rel` where a read looks for it, the folder ahead of the install.
+    pub fn dirs(&self, rel: impl AsRef<Path>) -> Vec<PathBuf> {
+        self.roots()
+            .rev()
+            .map(|r| resolve_ci(r, rel.as_ref()))
+            .collect()
+    }
+
+    /// [`Self::write`] for what vcod reads from there alone: the install's file or folder `rel` is
+    /// copied there the first time.
+    pub fn adopt(&self, rel: impl AsRef<Path>) -> PathBuf {
+        let own = self.write(&rel);
+        if self.folder.is_some() && !own.exists() {
+            let theirs = resolve_ci(&self.install, rel.as_ref());
+            if let Err(e) = files::copy_whole(&theirs, &own) {
+                log::warn!("cannot copy {} to {}: {e}", theirs.display(), own.display());
+            }
+        }
+        own
+    }
+
+    /// The folders `rel` there are, lowest priority first.
+    pub fn layer(&self, rel: &str) -> Vec<GameDir> {
+        let found: Vec<_> = self
+            .roots()
+            .filter_map(|r| Some((r, resolve_dir(r, rel)?)))
+            .collect();
+        // One name for both, or a server's lists would tell their paks apart.
+        let Some(game) = found.first().map(|(r, d)| crate::pk3::game_name(r, d)) else {
+            return Vec::new();
+        };
+        let dir = |(_, path)| GameDir {
+            path,
+            game: game.clone(),
+        };
+        found.into_iter().map(dir).collect()
+    }
+
+    /// `game`'s search path, lowest priority first: `base`, over `main/` when that is `uo`, and the
+    /// mod `fs_game` over it.
+    pub fn search(&self, game: Game, base: &str, fs_game: Option<&str>) -> Vec<GameDir> {
+        let under = game == Game::Cod1 && !base.eq_ignore_ascii_case("main");
+        let over = fs_game.filter(|g| !g.eq_ignore_ascii_case(base));
+        (under.then_some("main").into_iter())
+            .chain([base])
+            .chain(over)
+            .flat_map(|d| self.layer(d))
+            .collect()
+    }
+
+    fn roots(&self) -> impl DoubleEndedIterator<Item = &Path> {
+        [Some(self.install()), self.folder()].into_iter().flatten()
+    }
+}
+
+/// For the log at the start.
+impl std::fmt::Display for Home {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let install = self.install.display();
+        match &self.folder {
+            Some(folder) => write!(
+                f,
+                "game folder {install}, vcod's files in {}",
+                folder.display()
+            ),
+            None => write!(f, "game folder {install}"),
+        }
+    }
 }
 
 /// What to do about an install that is not where the binary looked.
@@ -213,17 +381,18 @@ fn slashed(rel: &Path) -> String {
 
 /// The `fs_game` a server starts with, `name`, as it is spelled on disk;
 /// an error that names the mods beside it when there is no such folder.
-pub fn mod_folder(root: &Path, name: &str) -> anyhow::Result<String> {
+pub fn mod_folder(home: &Home, name: &str) -> anyhow::Result<String> {
     let Some(rel) = confined_rel_path(name) else {
         anyhow::bail!("fs_game {name:?} does not name a folder in the game dir");
     };
-    if let Some(dir) = resolve_dir(root, &slashed(&rel)) {
-        return Ok(dir.strip_prefix(root).map_or_else(|_| name.into(), slashed));
+    for root in home.roots() {
+        if let Some(dir) = resolve_dir(root, &slashed(&rel)) {
+            return Ok(dir.strip_prefix(root).map_or_else(|_| name.into(), slashed));
+        }
     }
     let parent = rel.parent().map(slashed).unwrap_or_default();
-    let mut mods: Vec<String> = resolve_dir(root, &parent)
-        .and_then(|p| std::fs::read_dir(p).ok())
-        .into_iter()
+    let mut mods: Vec<String> = (home.roots())
+        .filter_map(|root| std::fs::read_dir(resolve_dir(root, &parent)?).ok())
         .flatten()
         .flatten()
         .filter(|e| holds_a_mod(&e.path()))
@@ -231,15 +400,17 @@ pub fn mod_folder(root: &Path, name: &str) -> anyhow::Result<String> {
         .filter(|n| !n.eq_ignore_ascii_case("main"))
         .collect();
     mods.sort_unstable();
+    mods.dedup();
     mods.truncate(10);
     let beside = match (mods.is_empty(), parent.as_str()) {
         (true, _) => String::new(),
         (_, "") => format!("; mods there: {}", mods.join(", ")),
         _ => format!("; {parent}/ holds {}", mods.join(", ")),
     };
+    let roots: Vec<_> = home.roots().map(|r| r.display().to_string()).collect();
     anyhow::bail!(
         "fs_game {name}: no such folder in {}{beside}",
-        root.display()
+        roots.join(" or ")
     )
 }
 
@@ -316,6 +487,82 @@ mod tests {
         assert_eq!(patch_warning(root.path(), Game::Cod2), None);
     }
 
+    /// The install that refuses a file is left as it is, and all it held is still read.
+    #[test]
+    #[cfg(unix)]
+    fn a_read_only_install_gets_a_home_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let at = |p: &str| root.path().join(p);
+        let mode = |p: &str, m| {
+            std::fs::set_permissions(at(p), std::fs::Permissions::from_mode(m)).unwrap();
+        };
+        for (file, text) in [
+            ("game/Main/vcod_mp.cfg", "mine"),
+            ("game/Main/players/Able/save/x", "deep"),
+            ("game/Mods/T/z.pk3", ""),
+            ("own/mods/t/z.pk3", ""),
+        ] {
+            std::fs::create_dir_all(at(file).parent().unwrap()).unwrap();
+            std::fs::write(at(file), text).unwrap();
+        }
+        let (game, own) = (&at("game"), Some(at("own")));
+        let choose = |flag: Option<&Path>, own| Home::choose_from(game, "Main", flag, own);
+        let alone = Home::from(game);
+        assert_eq!(choose(None, own.clone()).unwrap(), alone, "a writable one");
+        assert_eq!(choose(Some(&at("game/.")), None).unwrap(), alone, "itself");
+        let named = choose(Some(&at("named")), own.clone()).unwrap();
+        assert_eq!(named.folder(), Some(&*at("named")), "--home");
+        let file = at("game/Main/vcod_mp.cfg");
+        assert!(choose(Some(&file), own.clone()).is_err(), "--home a file");
+
+        let lock = |m: u32| {
+            for d in ["game/Main/players/Able", "game/Main", "game"] {
+                mode(d, m);
+            }
+        };
+        mode("game/Main/vcod_mp.cfg", 0o444);
+        lock(0o555);
+        if files::takes_files(game).is_ok() {
+            lock(0o755);
+            return crate::testing::skip("cod1", "root writes to a read-only folder");
+        }
+        assert_eq!(
+            choose(None, None).unwrap(),
+            alone,
+            "no folder of the user's"
+        );
+        for (root, main) in [(0o555, 0o755), (0o755, 0o555)] {
+            mode("game", root);
+            mode("game/Main", main);
+            let home = choose(None, own.clone()).unwrap();
+            assert_eq!((home.install(), home.folder()), (&**game, own.as_deref()));
+            let config = home.adopt("Main/vcod_mp.cfg");
+            assert_eq!(config, at("own/Main/vcod_mp.cfg"));
+            files::write_whole(&config, b"changed").unwrap();
+            assert_eq!(home.adopt("Main/vcod_mp.cfg"), config);
+            assert_eq!(std::fs::read(&config).unwrap(), b"changed", "copied once");
+            std::fs::remove_file(&config).unwrap();
+            home.adopt("Main/players");
+            assert!(at("own/Main/players/Able/save/x").is_file());
+            assert!(!home.adopt("Main/none").exists());
+            let demos = home.dirs("Main/demos");
+            assert_eq!(demos, [at("own/Main/demos"), at("game/Main/demos")]);
+            let search = home.search(Game::Cod1, "Main", Some("mods/t"));
+            let search: Vec<_> = search.into_iter().map(|d| (d.path, d.game)).collect();
+            let want = [
+                ("game/Main", "main"),
+                ("own/Main", "main"),
+                ("game/Mods/T", "Mods/T"),
+                ("own/mods/t", "Mods/T"),
+            ];
+            assert_eq!(search, want.map(|(p, g)| (at(p), g.to_string())));
+            assert_eq!(mod_folder(&home, "mods/t").unwrap(), "Mods/T");
+        }
+        assert_eq!(std::fs::read(at("game/Main/vcod_mp.cfg")).unwrap(), b"mine");
+        lock(0o755);
+    }
+
     /// A folder without an exe is judged by 1.7's `iw_13.iwd`.
     #[test]
     fn a_cod4_install_off_1_7_warns() {
@@ -372,6 +619,7 @@ mod tests {
             std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
             std::fs::write(root.join(file), b"").unwrap();
         }
+        let root = &Home::from(root);
         assert_eq!(mod_folder(root, "Mods\\AWE/").unwrap(), "mods/awe");
         assert_eq!(mod_folder(root, "main").unwrap(), "main");
         let err = |name: &str| mod_folder(root, name).unwrap_err().to_string();
@@ -379,7 +627,7 @@ mod tests {
         assert!(e.starts_with("fs_game mods/aew: no such folder in "), "{e}");
         assert!(e.ends_with("; mods/ holds awe, rpam"), "{e}");
         let e = err("aew");
-        assert!(e.ends_with(&root.display().to_string()), "{e}");
+        assert!(e.ends_with(&root.install().display().to_string()), "{e}");
         assert!(err("../x").contains("does not name a folder"));
     }
 

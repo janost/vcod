@@ -265,8 +265,9 @@ fn a_pak_holding_the_load_spec_or_an_animtree_is_referenced() {
         let pk3 = vcod_common::testing::pk3_with(&[(file, &bytes)]);
         std::fs::write(scratch.join(format!("{pak}.pk3")), pk3).unwrap();
     }
-    let dirs = vec![dir.join("main"), dir.join("uo"), scratch.clone()];
-    let fs = vcod_common::pk3::Pk3Fs::open_dirs(dirs, None, false).unwrap();
+    let game = vcod_common::game::Game::Cod1;
+    let dirs = vcod_common::game_dir::Home::new(&dir, Some(tmp.path())).search(game, "uo", None);
+    let fs = vcod_common::pk3::Pk3Fs::open_dirs(game, dirs, None, false).unwrap();
     let sv = server_with(fs, "mp_foy", "bas", 0, &[], 0);
     let names = vcod_common::net::connectionless::info_value_for_key(
         sv.configstring(1),

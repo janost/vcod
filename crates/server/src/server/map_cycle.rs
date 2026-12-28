@@ -53,13 +53,13 @@ fn spawn_server_banner(map: &str, fs: &vcod_common::pk3::Pk3Fs) -> String {
         pak.localized == loc && pak.path.parent() == Some(dir)
     };
     for dir in fs.dirs().iter().rev() {
-        for pak in paks.iter().filter(|p| in_dir(p, dir, false)) {
+        for pak in paks.iter().filter(|p| in_dir(p, &dir.path, false)) {
             out.push_str(&line(pak));
         }
-        out.push_str(&format!("{}\n", dir.display()));
+        out.push_str(&format!("{}\n", dir.path.display()));
     }
     for dir in fs.dirs().iter().rev() {
-        for pak in paks.iter().filter(|p| in_dir(p, dir, true)) {
+        for pak in paks.iter().filter(|p| in_dir(p, &dir.path, true)) {
             out.push_str(&line(pak));
         }
     }

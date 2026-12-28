@@ -38,7 +38,7 @@ fn live_with(
     let install = vcod_cod4::testing::cod4_install()?;
     let _slot = pipeline_check::live_session_slot()?;
     let dir = install.root().to_path_buf();
-    let fs = crate::cod4_fly::open_fs(&dir, None, None).unwrap();
+    let fs = crate::cod4_fly::open_fs(&(&dir).into(), None, None).unwrap();
     let (mut r, errors) = Renderer::headless_sized(&fs, false, SAMPLES, SIZE)?;
     r.textures = textures;
     r.set_texture_filter(textures.filter);
@@ -47,7 +47,7 @@ fn live_with(
         models: models.iter().map(|s| s.to_string()).collect(),
         weapons: weapons.iter().map(|s| s.to_string()).collect(),
     };
-    let map = crate::cod4_fly::load(&dir, None, map, &ents).unwrap();
+    let map = crate::cod4_fly::load(&(&dir).into(), None, map, &ents).unwrap();
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
     // the map's vision set, as `cod4_client::look_frame` hands it over
@@ -262,9 +262,11 @@ fn cod4_live_bog_water_ripples_over_time() {
         .iter()
         .position(|m| m.name == "wc/aftermath_water")
         .expect("mp_bog's water");
-    let world =
-        crate::cod4_fly::load_world(vcod_cod4::testing::cod4_install().unwrap().root(), "mp_bog")
-            .unwrap();
+    let world = crate::cod4_fly::load_world(
+        &vcod_cod4::testing::cod4_install().unwrap().root().into(),
+        "mp_bog",
+    )
+    .unwrap();
     // a water vertex with ground under it, so the water shows
     let open = bsp
         .soups

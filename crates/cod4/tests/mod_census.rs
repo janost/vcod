@@ -108,7 +108,7 @@ fn modwarfare_overrides_resolve_to_the_mod() {
 
     // The iwd: every file in it reads back as the mod's bytes, the
     // gametype scripts over common_mp's rawfiles included.
-    let game_dir = install.game_dir().unwrap();
+    let game_dir = install.iwd_dirs().pop().unwrap().path;
     let mod_iwds = Pk3Fs::open_iwd(&game_dir, None).unwrap();
     let files: Vec<String> = mod_iwds
         .names_with_suffix("")

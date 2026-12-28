@@ -14,7 +14,7 @@ fn cod4_live_own_rounds_pierce_the_wall_and_play_its_far_side() {
     let Some(out) = live_join(|s, _, t0| {
         let install = vcod_cod4::testing::cod4_install().unwrap();
         let ((mut sounds, mut effects), _) =
-            crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+            crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
         let world = s.world().unwrap().clone();
         let frozen = |s: &Cod4Session| {
             s.client()
@@ -482,7 +482,7 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
     let Some(out) = live_join_on("mp_crash", crash_world(), &sets, move |s, _, t0, tx| {
         let install = vcod_cod4::testing::cod4_install().unwrap();
         let ((sounds, mut effects), _) =
-            crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+            crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
         let world = s.world().unwrap().clone();
         // The scene too: its prediction has to run the aim block on every cmd from the spawn on, as
         // the server's think does, or the idle drift's clock starts late.
@@ -717,7 +717,7 @@ fn cod4_live_own_shotgun_pellets_share_one_tracer_roll() {
         |s, _, t0, tx| {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let ((sounds, mut effects), _) =
-                crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+                crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
             let world = s.world().unwrap().clone();
             let mut fx = crate::fx::sim::FxSystem::new();
             let step = |s: &mut Cod4Session, ms: u64| {
@@ -838,7 +838,7 @@ fn cod4_live_a_bots_rounds_spread_by_his_legs_anim() {
         live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, tx| {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let (_, _, src) =
-                crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets())
+                crate::cod4_fly::load_bodies(install.home(), "mp_crash", &s.entity_assets())
                     .unwrap();
             let mut players = Cod4Players::default();
             let table = players.legs_movetypes(&src).unwrap();
@@ -1065,7 +1065,7 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
     let Some(out) = live_join(|s, _, t0| {
         let install = vcod_cod4::testing::cod4_install().unwrap();
         let ((sounds, mut effects), _) =
-            crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+            crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
         let world = s.world().unwrap().clone();
         let frozen = |s: &Cod4Session| {
             s.client()
