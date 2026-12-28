@@ -533,7 +533,8 @@ impl D3dBsp {
         let verts = f.records(VERTS, 68, |r| DrawVert {
             xyz: r.vec3(0),
             normal: r.vec3(0x0c),
-            color: r.0[0x18..0x1c].try_into().unwrap(),
+            // B, G, R, A in the file
+            color: [r.0[0x1a], r.0[0x19], r.0[0x18], r.0[0x1b]],
             uv: r.vec2(0x1c),
             lm_uv: r.vec2(0x24),
             tangent: r.vec3(0x2c),

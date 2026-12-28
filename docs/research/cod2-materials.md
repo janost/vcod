@@ -150,9 +150,16 @@ every byte once (VERIFIED, `material_stock.rs`).
   2631 materials, nearly all `phong_*` (25 `phong_blend` ones carry 0), and
   0x1 alone the code materials (`$default`, the
   `filter_*` ones) (VERIFIED, census).
-- `sortKey` orders materials: `Material_Compare` (0x000d2be2) compares byte
-  0x0d, then the technique set pointer; `Material_Sort` (0x000d2fe0) sorts
-  the loaded list with it (INFERRED, decompile). Stock keys by techset:
+- `sortKey` orders materials: `Material_Compare` (0x000d2be2,
+  `gfx_d3d_mp_x86_s.dll` 0x10016a80) compares byte 0x0d, then the technique
+  set pointer (VERIFIED, asm); `Material_Sort` (0x000d2fe0) sorts the loaded
+  list with it (INFERRED, decompile). A set is allocated when its first
+  material registers, through `Hunk_AllocInternal` (0x00038358), which hands
+  out addresses from the top of the hunk down, so of two sets the one loaded
+  last draws first. `R_LoadSurfaces` (0x000e4672) registers the materials
+  surface by surface, in lump 7's order, and the world loads before the
+  cgame's own materials (VERIFIED, decompile). Materials of one set and key
+  compare equal and `std::sort` keeps no order for them; vcod keeps the map's. Stock keys by techset:
   3 opaque (`phong_replace*`, `2d`), 4 `sky`, 5/7 sun and backdrops
   (`unlit_blend`), 8..16 world decals (`phong_blend*`, `effect_multiply`), 25
   distortion and z-feathered effects, 26 effects, 27 2D, tools and
@@ -328,6 +335,10 @@ The 34 types, in table order, with STABS enum names (VERIFIED):
   then per point light partition a full-screen quad and type 18, then 21
   (emissive), then post effects. `r_fullbright` queues 3 (unlit) instead,
   `r_debugShader` 33, `r_showTris` 29.
+- So a material without a lit technique (`effect_*`: a multiplied stain, a
+  glow) draws after every lit one whatever its `sortKey`, and the `sky` type's
+  `unlit_*` backdrops before them. VERIFIED (retail's shots of a mp_matmata
+  wall, its key 11 stain over key 11 `phong_blend` decals). vcod: `sort_of`.
 - `RB_RenderDrawSurfList` (0x000d5630) turns the lit base into the real
   type per draw surface (INFERRED, the branches in the decompile): a surface with a lightmap
   stays 6 (lightmap); a surface without one (lightmap index 0x1f out of
@@ -1537,6 +1548,12 @@ vcod's port.
   the CPU with every target stored in bytes: within 4 of 255, 99% within
   2 (one step in the quarter target shows twice, both applies reading it).
   Not taken: the D3D9 half-texel offset of a full-screen quad (open).
+  It shows under a bright sky: on mp_harbor's water, right below the horizon,
+  retail is 6 to 8 levels brighter than vcod over some 20 rows at 800x600.
+  With `r_glow 0` retail's rows there are flat fog colour. VERIFIED (shots of
+  both). Half a texel in every pass lifts vcod's first row to retail's 177,
+  but its falloff then ends 2 to 6 rows too low, so retail shifts fewer
+  passes. INFERRED.
 
 ### 9.10 The shellshock material
 

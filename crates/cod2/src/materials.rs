@@ -15,7 +15,8 @@ use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
 use vcod_common::material::{
     AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, Cull, DepthFunc, ImageRef, Material,
     MaterialLib, ModelLight, PhongLit, PolygonOffset, ProbeLit, RgbGen, SORT_DECAL, SORT_OPAQUE,
-    SkyParms, Stage, SurfaceBits, TcGen, Technique, TexEnv, TexSemantic, TextureBinding, WaterLit,
+    SkyParms, SortTie, Stage, SurfaceBits, TcGen, Technique, TexEnv, TexSemantic, TextureBinding,
+    WaterLit,
 };
 
 /// Every stock material: the library the renderer draws.
@@ -189,7 +190,10 @@ pub fn compile_all(fs: &dyn AssetSource) -> Result<(MaterialLib, Report)> {
             Ok(p) => compile(&file, p.as_ref(), w),
             Err(why) => {
                 w.insert(format!("{}: {why}", file.name));
-                (fallback_material(&file, file.state_bits, w), true)
+                (
+                    fallback_material(&file, TechniqueType::UnlitNoFog, file.state_bits, w),
+                    true,
+                )
             }
         };
         // a model draws the set's probe technique, a world surface its
@@ -408,7 +412,7 @@ pub fn compile(
         Family::Water if let Some(w) = water_of(file) => {
             // the stage keeps the colour-map draw for every path that
             // reads stages; the CoD2 world pipeline draws `water`
-            let mut m = fallback_material(file, pass.bits, warn);
+            let mut m = fallback_material(file, pass.ty, pass.bits, warn);
             m.nofog = !pass.fogs;
             m.water = Some(w);
             (m, false)
@@ -418,7 +422,7 @@ pub fn compile(
                 "{}: technique {} has no stage form, drawing the colour map only",
                 file.name, pass.technique
             ));
-            let mut m = fallback_material(file, pass.bits, warn);
+            let mut m = fallback_material(file, pass.ty, pass.bits, warn);
             m.nofog = !pass.fogs;
             (m, true)
         }
@@ -445,7 +449,7 @@ pub fn compile(
             let mut stage = stage_for(&st, color_image(file), f == Family::Lightmap);
             stage.rgb_gen = RgbGen::ExactVertex;
             stage.alpha_gen = AlphaGen::Vertex;
-            finish(&mut m, file, &st, stage, f == Family::Lightmap);
+            finish(&mut m, file, pass.ty, &st, stage, f == Family::Lightmap);
             m.nofog = !pass.fogs;
             if f == Family::Lightmap {
                 m.phong = phong_of(file, &pass.technique);
@@ -563,6 +567,7 @@ pub fn water_of(file: &MaterialFile) -> Option<WaterLit> {
 /// white) under the state's blend, depth and cull.
 fn fallback_material(
     file: &MaterialFile,
+    ty: TechniqueType,
     bits: StateBits,
     warn: &mut BTreeSet<String>,
 ) -> Material {
@@ -578,7 +583,7 @@ fn fallback_material(
         stage.rgb_gen = RgbGen::Const([c.literal[0], c.literal[1], c.literal[2]]);
         stage.alpha_gen = AlphaGen::Const(c.literal[3]);
     }
-    finish(&mut m, file, &st, stage, false);
+    finish(&mut m, file, ty, &st, stage, false);
     m
 }
 
@@ -760,22 +765,33 @@ fn stage_for(st: &PassState, color: (ImageRef, Option<&TextureDef>), lightmap: b
     }
 }
 
-/// CoD1 sort values that keep CoD2's `sortKey` order (2): unblended draws
-/// opaque, blended keys up to 16 (world decals) just under `SORT_DECAL`,
-/// the effect and 2D keys above it from 15 up.
-pub fn sort_of(sort_key: u8, blended: bool) -> f32 {
+/// CoD1 sort values in the order `R_RenderScene` draws (cod2-materials.md 4.1): the sky list, the
+/// lit one, then the emissive one, each by `sortKey`. Unblended draws are opaque; emissive decals
+/// (keys up to 16) end at `SORT_DECAL`, emissive effects start at 15.
+pub fn sort_of(sort_key: u8, blended: bool, ty: TechniqueType) -> f32 {
+    use TechniqueType as T;
     let k = f32::from(sort_key);
-    match (blended, sort_key) {
-        (false, _) => SORT_OPAQUE,
-        (true, 0..=16) => SORT_DECAL - (16.0 - k) * 0.01,
-        (true, _) => 15.0 + (k - 17.0) * 0.1,
+    let step = k.min(40.0) * 0.005;
+    match ty {
+        _ if !blended => SORT_OPAQUE,
+        T::Sky => SORT_OPAQUE + 0.1 + step,
+        T::LightmapNoFog | T::LightprobeNoFog => SORT_OPAQUE + 0.4 + step,
+        _ if sort_key <= 16 => SORT_DECAL - (16.0 - k) * 0.01,
+        _ => 15.0 + (k - 17.0) * 0.1,
     }
 }
 
-fn finish(m: &mut Material, file: &MaterialFile, st: &PassState, stage: Stage, lightmap: bool) {
+fn finish(
+    m: &mut Material,
+    file: &MaterialFile,
+    ty: TechniqueType,
+    st: &PassState,
+    stage: Stage,
+    lightmap: bool,
+) {
     let (_, def) = color_image(file);
     m.technique = Technique::Stages;
-    m.sort = sort_of(file.sort_key, st.blend.is_some());
+    m.sort = sort_of(file.sort_key, st.blend.is_some(), ty);
     m.cull = st.cull;
     m.depth_bias = st.depth_bias;
     m.nofog = !st.fog;
@@ -789,7 +805,7 @@ fn finish(m: &mut Material, file: &MaterialFile, st: &PassState, stage: Stage, l
             image: ImageRef::Lightmap,
         });
     }
-    m.sort_images = Some(stage.bundles.iter().map(|b| b.image.clone()).collect());
+    m.sort_tie = Some(SortTie::TechniqueSet(file.technique_set.clone()));
     m.stages = vec![stage];
 }
 
@@ -1165,10 +1181,17 @@ mod tests {
 
     #[test]
     fn sort_keeps_cod2_order() {
-        assert_eq!(sort_of(3, false), SORT_OPAQUE);
-        assert!(sort_of(8, true) < sort_of(16, true));
-        assert!(sort_of(16, true) <= SORT_DECAL);
-        assert!(sort_of(26, true) < sort_of(27, true));
-        assert!(sort_of(17, true) > SORT_DECAL);
+        use TechniqueType as T;
+        let (lit, emissive) = (T::LightmapNoFog, T::EmissiveFeatheredNoFog);
+        assert_eq!(sort_of(3, false, lit), SORT_OPAQUE);
+        assert!(SORT_OPAQUE < sort_of(5, true, T::Sky));
+        assert!(sort_of(7, true, T::Sky) < sort_of(8, true, lit));
+        assert!(sort_of(8, true, lit) < sort_of(27, true, lit));
+        // a stain goes over the lit decals of a higher key
+        assert!(sort_of(27, true, lit) < sort_of(8, true, emissive));
+        assert!(sort_of(8, true, emissive) < sort_of(16, true, emissive));
+        assert!(sort_of(16, true, emissive) <= SORT_DECAL);
+        assert!(sort_of(17, true, emissive) > SORT_DECAL);
+        assert!(sort_of(26, true, emissive) < sort_of(27, true, emissive));
     }
 }

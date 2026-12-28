@@ -1317,7 +1317,12 @@ fn cod2_capture_frame_draws_lit() {
     let body = crate::cod2_scene::players(&f)[0].frame.origin;
     let shots = std::env::var_os("VCOD_C4_SHOTS").map(std::path::PathBuf::from);
     let behind = (body - Vec3::X * 100.0 + Vec3::Z * 40.0, 0.0);
-    for (name, at) in [("spawn", spawn_eye(&bsp)), ("behind", behind)] {
+    let far = (Vec3::new(1000.0, 1365.0, 230.0), 25.0);
+    for (name, at) in [
+        ("spawn", spawn_eye(&bsp)),
+        ("behind", behind),
+        ("awning", far),
+    ] {
         draw_frames(&mut r, &fs, at, &[], || None);
         assert_clean(&errors, &format!("CoD2 mp_toujane frame ({name})"));
         let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
@@ -1327,6 +1332,18 @@ fn cod2_capture_frame_draws_lit() {
             .count();
         eprintln!("{name}: {lit} of {} pixels lit", w * h);
         assert!(lit > (w * h / 4) as usize, "{name}: mostly black");
+        if name == "awning" {
+            // two sheets on the same corners: the culled one is lit from below
+            let red: u32 = (125..200)
+                .map(|x| bgra[((128 * w + x) * 4 + 2) as usize])
+                .map(u32::from)
+                .sum();
+            assert!(
+                red / 75 > 130,
+                "the awning's back sheet shows: {}",
+                red / 75
+            );
+        }
         if let Some(dir) = &shots {
             let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
             ppm.extend(bgra.chunks(4).flat_map(|p| [p[2], p[1], p[0]]));

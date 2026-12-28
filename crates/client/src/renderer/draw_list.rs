@@ -166,9 +166,14 @@ pub(super) fn staged_sort_entry(
     }
     SortEntry {
         sort: sh.sort,
-        images: sh.sort_images.as_ref().map(|imgs| {
-            let mut at = |i: usize| imgs.get(i).map_or(0, &mut *image);
-            [at(0), at(1)]
+        images: sh.sort_tie.as_ref().map(|tie| match tie {
+            SortTie::Images(imgs) => {
+                let mut at = |i: usize| imgs.get(i).map_or(0, &mut *image);
+                [at(0), at(1)]
+            }
+            // the set loaded last first; twice, so that a later material of
+            // the set goes after it
+            SortTie::TechniqueSet(set) => [u32::MAX - image(&ImageRef::Path(set.clone())); 2],
         }),
     }
 }

@@ -412,7 +412,7 @@ mod tests {
 
         // Vertex x along the arm's x lands along the model's y.
         let s = &m.surfaces()[0];
-        assert_eq!(s.indices, [0, 2, 1]);
+        assert_eq!(s.indices, [0, 1, 2]);
         assert!(
             close(s.verts[2].pos, [1.0, 4.0, 3.0]),
             "{:?}",

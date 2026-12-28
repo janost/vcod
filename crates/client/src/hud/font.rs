@@ -210,6 +210,9 @@ pub struct UiFonts {
     pub big: Font,
     pub bold: Font,
     pub extra_big: Font,
+    /// CoD1's refimport hook hands the scale over as whole hundredths; CoD2's
+    /// `UI_GetFontHandle` reads it as it is.
+    pub whole_hundredths: bool,
 }
 
 /// `ui_smallFont`, `ui_bigFont` and `ui_extraBigFont` at their defaults.
@@ -234,6 +237,7 @@ impl UiFonts {
             big: load_font(fs, 24)?,
             bold: load_font(fs, 30)?,
             extra_big: load_font(fs, 32)?,
+            whole_hundredths: !fs.game().uses_iwds(),
         })
     }
 
@@ -252,10 +256,13 @@ impl UiFonts {
     }
 
     /// The font the UI module picks for `slot` drawn at retail text `scale`
-    /// on a screen `screen_h` pixels tall: the scale is passed as whole
-    /// hundredths and read against the screen's height over 480.
+    /// on a screen `screen_h` pixels tall, read against its height over 480.
     pub fn pick(&self, slot: Slot, scale: f32, screen_h: f32) -> &Font {
-        let s = (scale * 100.0) as i32 as f32 * 0.01 * (screen_h / 480.0);
+        let scale = match self.whole_hundredths {
+            true => (scale * 100.0) as i32 as f32 * 0.01,
+            false => scale,
+        };
+        let s = scale * (screen_h / 480.0);
         match slot {
             Slot::SmallFixed => &self.console,
             Slot::BigFixed if s <= UI_SMALL_FONT => &self.small,

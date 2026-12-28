@@ -127,7 +127,7 @@ teardown() {
 }
 trap teardown EXIT
 
-kwin_wayland --virtual --xwayland --socket wayland-cod4wine --width 1024 --height 768 \
+kwin_wayland --no-lockscreen --virtual --xwayland --socket wayland-cod4wine --width 1024 --height 768 \
 	> "$RUN/kwin.log" 2>&1 &
 KPID=$!
 for _ in $(seq 100); do compgen -G '/tmp/.X11-unix/X*' > /dev/null && break; sleep 0.2; done
