@@ -1488,9 +1488,8 @@ mod tests {
         };
         let data = crate::testing::stock_file(&fs, "maps/mp/mp_carentan.bsp");
         let bsp = bsp::parse(&data).unwrap();
-        let props = build(&fs, &bsp, &mut StaticLighting::new(&bsp), &|_| {
-            SkinDraw::default()
-        });
+        let mut lighting = StaticLighting::new(&bsp);
+        let props = build(&fs, &bsp, &mut lighting, &|_| SkinDraw::default());
         for b in &props.batches {
             let img = crate::assets::load_skin_image(&fs, &b.skin);
             assert!(!is_default_image(&img), "{}: the default image", b.skin);
@@ -1506,5 +1505,46 @@ mod tests {
             .sum::<f32>()
             / props.verts.len() as f32;
         assert!((40.0..200.0).contains(&mean), "mean green {mean}");
+        // CoDMP.exe 1.1's own (cod11-light-grid-and-leaf-lights.md 8.1)
+        for (what, p, rgb) in [
+            (
+                "a crate's top",
+                [80.148, 1931.5591, -83.3403],
+                [163, 163, 157],
+            ),
+            (
+                "a crate's side",
+                [-448.3895, 1002.5761, 26.8303],
+                [84, 80, 79],
+            ),
+            ("a sandbag", [67.6044, 1107.1031, 30.0209], [148, 131, 115]),
+            (
+                "a shaded crate",
+                [847.471, 3591.1982, 12.2532],
+                [26, 30, 35],
+            ),
+        ] {
+            let at = |v: &&DrawVert| Vec3::from(v.pos).distance(Vec3::from(p)) < 0.01;
+            let ours: Vec<_> = props.verts.iter().filter(at).map(|v| v.color).collect();
+            let same = |c: &[u8; 4]| (0..3).all(|k| c[k].abs_diff(rgb[k]) <= 1);
+            assert!(ours.iter().any(same), "{what}: {ours:?}, retail {rgb:?}");
+        }
+        for (what, centre, sky) in [
+            (
+                "corners under the ground",
+                [1741.826, 1854.7253, -6.77746],
+                0.669_180_3,
+            ),
+            (
+                "corners on the ground's face",
+                [-403.0, 1000.9908, 40.45679],
+                0.818_625_7,
+            ),
+        ] {
+            let m = lighting.model_lights(Vec3::from(centre));
+            let ours = m.lights.iter().find(|(l, _)| l.kind == 8).map(|l| l.1);
+            let same = ours.is_some_and(|w| (w - sky).abs() < 1e-4);
+            assert!(same, "{what}: sky {ours:?}, retail {sky}");
+        }
     }
 }
