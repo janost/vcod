@@ -686,11 +686,11 @@ The same goes for a file marked read-only.
 
 - Mouse to pick, double-click or Enter to join. With the cursor over a
   list, the arrows, Home, End and Page Up / Down move the selection; the
-  wheel or the scroll bar scrolls it. The wheel is vcod's: the games'
-  wheel scrolls no list.
+  wheel or the scroll bar scrolls it. The wheel is vcod's: CoD1's and
+  CoD2's wheel scrolls no list, CoD4's moves the selection.
 - Tab and the arrows no list takes move the menu's focus while the key
-  is down. Held keys do not repeat, except typing and Backspace in a text
-  field. Enter and the middle button act on the item under the cursor.
+  is down. Held keys do not repeat, except in CoD4 and except typing and
+  Backspace in a text field. Enter and the middle button act on the item under the cursor.
 - Esc goes back.
 - Click Source to cycle Local, Internet and Favorites, and Game Type to
   cycle All and the installed game types; right-click steps either back.
@@ -700,10 +700,10 @@ The same goes for a file marked read-only.
 - A bind: click or Enter, then press the new key (Esc cancels, Backspace
   clears); a third key replaces both old ones.
 - A text field: click to type; Enter or Esc finishes, Tab and the up and
-  down arrows move to the next field. In CoD1 and United Offensive, as in
-  retail, the edit starts at the front in overstrike (`_` cursor): Insert
+  down arrows move to the next field. As in retail, the edit starts in
+  overstrike (`_` cursor), at the front, in CoD4 at the end: Insert
   switches to inserting (`|`), and Left, Right, Home, End, Del and
-  Backspace work at the cursor. CoD2's fields append at the end.
+  Backspace work at the cursor.
 - Start New Server: click Game Type to cycle it (right-click goes back);
   every other list scrolls and selects as a server list does.
   Fill With Bots and Bot Skill are vcod's rows, in every game

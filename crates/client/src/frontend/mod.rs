@@ -22,7 +22,7 @@ mod status;
 mod input;
 mod lists;
 mod load;
-mod paint;
+pub(crate) mod paint;
 mod script;
 mod stack;
 

@@ -355,3 +355,68 @@ impl Buf {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_rule_steps_and_types_as_its_game_does() {
+        use Edit::*;
+        let field = |rule| Field {
+            rule,
+            takes: Takes::Text,
+            max_chars: 6,
+            max_paint: 2,
+            goto_next: true,
+        };
+        // After each edit the cursor and the paint offset.
+        let run = |rule, edits: &[Edit]| {
+            let mut pos = EditPos::default();
+            let at = edits.iter().map(|&e| {
+                field(rule).edit("ab^1cd", &mut pos, &mut true, e);
+                (pos.cursor, pos.offset)
+            });
+            at.collect::<Vec<_>>()
+        };
+        let edits = [End, Left, Left, Left, Right, Home];
+        let stepped = [(6, 4), (5, 4), (4, 4), (1, 1), (4, 1), (0, 0)];
+        assert_eq!(run(EditRule::Cod4, &edits), stepped);
+        assert_eq!(run(EditRule::Cod2, &edits), stepped);
+        assert_eq!(
+            run(EditRule::Cod1, &edits),
+            [(6, 4), (5, 4), (4, 4), (3, 3), (4, 4), (0, 0)],
+            "a code is two characters"
+        );
+
+        let typed = |rule, takes, c| {
+            let mut pos = EditPos {
+                cursor: 5,
+                offset: 0,
+            };
+            let f = Field {
+                takes,
+                ..field(rule)
+            };
+            f.type_char("abcde", &mut pos, true, c)
+        };
+        let went = |text: Option<&str>, next| Typed::Stays {
+            text: text.map(str::to_string),
+            next,
+        };
+        assert_eq!(
+            typed(EditRule::Cod4, Takes::Upper, 'f'),
+            went(Some("abcdeF"), true),
+            "full: the next item"
+        );
+        assert_eq!(typed(EditRule::Cod4, Takes::Text, '@'), went(None, false));
+        assert_eq!(
+            typed(EditRule::Cod1, Takes::Text, '@'),
+            went(Some("abcde@"), true)
+        );
+        for rule in [EditRule::Cod1, EditRule::Cod2, EditRule::Cod4] {
+            assert_eq!(typed(rule, Takes::Digits, 'f'), Typed::Ended);
+            assert_eq!(typed(rule, Takes::FileName, '/'), went(None, false));
+        }
+    }
+}

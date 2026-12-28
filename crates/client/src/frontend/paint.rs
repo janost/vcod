@@ -544,10 +544,10 @@ fn blink_clock() -> u128 {
 }
 
 /// The edit cursor shows in the odd 256 ms steps of [`blink_clock`] (CoDMP.exe
-/// 0x4d8142..0x4d8150), CoD2's in the even ones (`gfx_d3d_mp_x86_s.dll` 0x10032861),
-/// off the engine clock, for whose phase vcod's first-cursor clock stands in.
-fn cursor_blink_on(ms: u128, cod2: bool) -> bool {
-    ((ms >> 8) & 1 == 1) != cod2
+/// 0x4d8142..0x4d8150), CoD2's (`gfx_d3d_mp_x86_s.dll` 0x10032861) and CoD4's (iw3mp.exe
+/// 0x613981) in the `even` ones, off the engine clock, whose phase vcod does not keep.
+pub(crate) fn cursor_blink_on(ms: u128, even: bool) -> bool {
+    ((ms >> 8) & 1 == 1) != even
 }
 
 /// The types `Item_HandleKey` edits: 4, 9 and 15, which types upper case

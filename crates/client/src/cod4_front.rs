@@ -15,6 +15,7 @@ use anyhow::Context;
 use crate::cod4_hud::Cod4Hud;
 use crate::cod4_loading::{JoinArgs, Loader};
 use crate::console::shell::Shell;
+use crate::frontend::listbox::ListKey;
 use crate::hud::HudQuad;
 use crate::play::cod4_menus::browser::{Browser, JoinRequest};
 use crate::play::cod4_menus::front::{Request, active_profile, add_bot_rows};
@@ -215,25 +216,9 @@ impl Cod4Front {
         }
         if self.menus.editing() {
             let mut out = Vec::new();
-            match code {
-                KeyCode::Backspace => {
-                    self.menus.key(MenuKey::Char(127), &self.gs, &mut out);
-                    log_unsent(out);
-                    return true;
-                }
-                KeyCode::Escape
-                | KeyCode::Enter
-                | KeyCode::NumpadEnter
-                | KeyCode::Tab
-                | KeyCode::ArrowUp
-                | KeyCode::ArrowDown => {}
-                _ => {
-                    if let Some(t) = text {
-                        self.menus.type_text(t);
-                    }
-                    return true;
-                }
-            }
+            self.menus.edit_key(code, text, &self.gs, &mut out);
+            log_unsent(out);
+            return true;
         }
         if self.menus.waiting_for_key() {
             if let Some(name) = crate::console::keys::key_name(code) {
@@ -243,11 +228,11 @@ impl Cod4Front {
         }
         let key = match code {
             KeyCode::Escape => MenuKey::Escape,
-            KeyCode::Tab | KeyCode::ArrowDown => MenuKey::Next,
-            KeyCode::ArrowUp => MenuKey::Prev,
+            KeyCode::Tab => MenuKey::Next,
             KeyCode::ArrowLeft => MenuKey::Left,
             KeyCode::ArrowRight => MenuKey::Right,
             KeyCode::Enter | KeyCode::NumpadEnter => MenuKey::Enter,
+            c if let Some(k) = ListKey::of(c) => MenuKey::List(k),
             c => {
                 use crate::console::keys;
                 match keys::key_name(c).map(keys::number) {
@@ -325,11 +310,12 @@ impl Cod4Front {
         std::mem::take(&mut self.menus.front.sounds)
     }
 
-    /// One frame of the browser; returns the join its Join Server asked for.
+    /// One frame of the browser and a held scroll arrow; returns the join its Join Server asked for.
     pub(crate) fn frame(&mut self, now: Instant) -> Option<JoinRequest> {
         let upload = self.menus.take_upload_stats();
         self.save_stats(upload);
         self.menus.pump_browser(now);
+        self.menus.repeat_arrow(now);
         self.menus.take_join()
     }
 
@@ -1222,8 +1208,8 @@ pub(crate) mod tests {
         while f.menus.dvar("sv_maxclients").is_some_and(|v| !v.is_empty()) {
             assert!(f.key(KeyCode::Backspace, None));
         }
-        assert!(f.key(KeyCode::Digit1, Some("1a8")));
-        assert!(f.key(KeyCode::Enter, None));
+        assert!(f.key(KeyCode::Digit1, Some("18a9")));
+        assert!(!f.menus.editing(), "a letter ends a numeric field's edit");
         assert_eq!(f.menus.dvar("sv_maxclients").as_deref(), Some("18"));
         let label = baseline(&f, "Maximum Players:  ");
         let at = baseline(&f, "18");
@@ -1857,11 +1843,32 @@ pub(crate) mod tests {
             return;
         };
         click(&mut f, "Start New Server");
+        // The quads at `now`: the edit cursor shows in the even 256 ms steps.
+        let drawn = |f: &Cod4Front, now: i32| {
+            let a = f.hud.menu_assets().unwrap();
+            crate::cod4_menu::paint(&f.menus, &a, SIZE, now, true).0
+        };
+        let blink = |f: &Cod4Front| (drawn(f, 0).len(), drawn(f, 256).len());
         for (dvar, typed) in [("sv_hostname", "my server"), ("g_password", "pw")] {
             click_item(&mut f, |it| it.dvar.as_deref() == Some(dvar));
             assert!(f.menus.editing(), "{dvar} edits");
-            assert!(f.key(KeyCode::KeyA, Some(typed)));
+            let (on, off) = blink(&f);
+            assert_eq!(on, off + 1, "{dvar}'s cursor blinks");
+            if dvar == "sv_hostname" {
+                assert!(f.key(KeyCode::KeyA, Some("my sevef")));
+                f.key(KeyCode::Backspace, None);
+                f.key(KeyCode::KeyA, Some("r"));
+                for _ in 0..3 {
+                    f.key(KeyCode::ArrowLeft, None);
+                }
+                f.key(KeyCode::Insert, None);
+                assert!(f.key(KeyCode::KeyA, Some("r")), "typed at the cursor");
+            } else {
+                assert!(f.key(KeyCode::KeyA, Some(typed)));
+            }
             assert!(f.key(KeyCode::Enter, None));
+            let (on, off) = blink(&f);
+            assert_eq!(on, off, "no cursor after the edit");
             assert!(!f.menus.editing());
             assert!(names(&f).iter().any(|s| s == typed), "{typed} drawn");
         }
@@ -1981,6 +1988,11 @@ pub(crate) mod tests {
             "no profile: the pick (which closes `main_text`) and its create popup"
         );
         assert!(f.menus.editing(), "the name field takes the keys");
+        f.key(KeyCode::Escape, None);
+        assert!(!f.menus.editing());
+        assert_eq!(stack(&f).len(), 2, "Escape ends the edit alone");
+        f.key(KeyCode::Enter, None);
+        assert!(f.menus.editing(), "Enter edits the focused field");
         assert!(f.key(KeyCode::KeyA, Some("Alpha")));
         // The field's `onAccept`: `createPlayerProfile`, `close self`.
         assert!(f.key(KeyCode::Enter, None));
