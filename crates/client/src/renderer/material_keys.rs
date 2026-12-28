@@ -41,6 +41,7 @@ fn dump_material(
         ImageRef::Path(p) => images.number(p),
         ImageRef::Lightmap => images.number("$lightmap"),
         ImageRef::White => images.number("*white"),
+        ImageRef::Water(w) => images.number(&format!("{w:?}")),
     };
     let _ = writeln!(out, "sort entry {:?}", staged_sort_entry(sh, &mut number));
     for idx in 0..sh.stages.len() {
@@ -119,7 +120,7 @@ fn stock_material_pipeline_keys_hold() {
     }
     assert_eq!(
         (names.len(), stypes.len(), fnv1a(&out)),
-        (582, 129, 4178292271187598460),
+        (582, 129, 18404503184359958998),
         "a stock material draws differently"
     );
 }

@@ -20,7 +20,6 @@ pub mod player;
 pub mod pmove;
 pub mod rootdelta;
 pub mod trajectory;
-pub mod water;
 pub mod weapon;
 pub mod world;
 pub mod xmodel;

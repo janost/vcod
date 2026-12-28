@@ -209,7 +209,8 @@ Rendering and sound:
 
 - Draws stock and custom maps with textures, lightmaps and props. Skies,
   water, fences, foliage and terrain blends run through the maps' own
-  shader scripts, sun disc and fog included. Lamp glows face the camera
+  shader scripts, sun disc and fog included. Water moves and reflects as
+  on a GeForce 3 or 4. Lamp glows face the camera
   (`autosprite`), flags flap, and a `.sun` file's flare, glare and blind
   follow the sun's visibility; `r_drawSun 0` hides the sun. `corona`
   entities glow around their lamps seen from below. `r_flares 2` (a

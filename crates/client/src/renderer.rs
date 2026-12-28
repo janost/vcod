@@ -54,6 +54,7 @@ macro_rules! frame_write {
 mod capture;
 #[cfg(test)]
 mod cheat_cvars_live;
+mod cod1_water;
 mod cod2;
 mod cod2_cookie;
 mod cod2_water;
@@ -407,7 +408,10 @@ pub struct Renderer {
     /// `[variant][two_sided][bias]`; built at startup so shader.wgsl validates
     /// even mapless.
     stage_pipelines: [[[wgpu::RenderPipeline; 2]; 2]; STAGE_VARIANTS],
-    offset_stages: stage::OffsetStages,
+    lazy_stages: stage::LazyStages,
+    /// Group 3 of `water_stages`, the pipelines of `waterMap` stages (`cod1_water`).
+    water_layout: wgpu::BindGroupLayout,
+    water_stages: stage::LazyStages,
     dlight: dlight::DlightPass,
     camera_layout: wgpu::BindGroupLayout,
     camera_buf: wgpu::Buffer,
@@ -880,6 +884,7 @@ impl Renderer {
                 alpha_to_coverage,
                 blend,
                 depth_write,
+                wgpu::CompareFunction::LessEqual,
                 cull,
             )
         };
@@ -1050,10 +1055,27 @@ impl Renderer {
             stage_pipeline_layout.clone(),
             (world_format, samples),
         );
-        let offset_stages = stage::OffsetStages::new(
+        let lazy_stages = stage::LazyStages::new(
             shader.clone(),
             stage_pipeline_layout.clone(),
             (world_format, samples),
+            None,
+        );
+        let water_layout = cod1_water::layout(&device);
+        let water_stages = stage::LazyStages::new(
+            shader.clone(),
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("water pipeline layout"),
+                bind_group_layouts: &[
+                    Some(&camera_layout),
+                    Some(&material_layout),
+                    Some(&stage_layout),
+                    Some(&water_layout),
+                ],
+                immediate_size: 0,
+            }),
+            (world_format, samples),
+            Some(("vs_water", "fs_water")),
         );
         let prof_gpu = crate::frame_prof::GpuStamps::new(&device, &queue);
         let frag_stats = crate::frame_prof::FragStats::new(&device);
@@ -1079,7 +1101,9 @@ impl Renderer {
             layer_pipeline,
             overlay_pipeline,
             stage_pipelines,
-            offset_stages,
+            lazy_stages,
+            water_layout,
+            water_stages,
             dlight,
             camera_layout,
             camera_buf,

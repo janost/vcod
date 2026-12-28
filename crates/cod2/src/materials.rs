@@ -16,7 +16,7 @@ use vcod_common::material::{
     AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, Cull, DepthFunc, ImageRef, Material,
     MaterialLib, ModelLight, PhongLit, PolygonOffset, ProbeLit, RgbGen, SORT_DECAL, SORT_OPAQUE,
     SkyParms, SortTie, Stage, SurfaceBits, TcGen, Technique, TexEnv, TexSemantic, TextureBinding,
-    WaterLit,
+    WaterLit, WaterWaves,
 };
 
 /// Every stock material: the library the renderer draws.
@@ -548,18 +548,20 @@ pub fn water_of(file: &MaterialFile) -> Option<WaterLit> {
         TextureImage::Image(_) => None,
     })?;
     // A width the height map's FFT cannot take draws the colour map.
-    crate::water::texture_side(def.texture_width)?;
+    vcod_common::water::texture_side(def.texture_width)?;
     Some(WaterLit {
         color: file.constant("waterColor").map_or([0.0; 4], |c| c.literal),
         cube: file
             .texture("cubicEnvMap")
             .and_then(TextureDef::image_name)
             .map_or_else(String::new, image_path),
-        width: def.texture_width,
-        lengths: [def.horizontal_world_length, def.vertical_world_length],
-        amplitude: def.amplitude,
-        wind_speed: def.wind_speed,
-        wind_direction: def.wind_direction,
+        waves: WaterWaves {
+            width: def.texture_width,
+            lengths: [def.horizontal_world_length, def.vertical_world_length],
+            amplitude: def.amplitude,
+            wind_speed: def.wind_speed,
+            wind_direction: def.wind_direction,
+        },
     })
 }
 
@@ -1108,7 +1110,11 @@ mod tests {
         assert_eq!(water.cube, "images/elalamein_water_ft.iwi");
         assert_eq!(water.color, [0.2, 0.3, 0.4, 1.0]);
         assert_eq!(
-            (water.width, water.lengths, water.wind_direction),
+            (
+                water.waves.width,
+                water.waves.lengths,
+                water.waves.wind_direction
+            ),
             (64, [37.0; 2], [1.0, 0.0])
         );
         assert_eq!(m.stages.len(), 1);

@@ -896,7 +896,7 @@ impl EntityMaterials {
                     .warn_once(skin, "entity stage nextbundle image not drawn");
             }
             let image = match &b0.image {
-                ImageRef::White => StageImage::Own(WHITE),
+                ImageRef::White | ImageRef::Water(_) => StageImage::Own(WHITE),
                 ImageRef::Path(p) if p.eq_ignore_ascii_case(TEXTURE_NAME) => StageImage::Skin,
                 ImageRef::Path(p) => {
                     let (nopicmip, nomipmaps) = (sh.nopicmip, sh.nomipmaps);

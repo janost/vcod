@@ -139,8 +139,8 @@ fn env_uv(to_eye: vec3<f32>, n: vec3<f32>, s_axis: vec3<f32>, t_axis: vec3<f32>)
     return vec2<f32>(0.5 + 0.5 * dot(r, s_axis), 0.5 - 0.5 * dot(r, t_axis));
 }
 
-// Bundle UV per the stage flags: lightmap coords, tcGen vector dots, or the
-// time-varying affine; then turb on top.
+// Bundle UV per the stage flags: lightmap coords, or the vertex's or tcGen
+// vector's through the time-varying affine; then turb on top.
 fn bundle_uv(
     base: vec2<f32>,
     lm_uv: vec2<f32>,
@@ -155,11 +155,13 @@ fn bundle_uv(
     var uv: vec2<f32>;
     if (lm != 0u) {
         uv = lm_uv;
-    } else if (vec_flag != 0u) {
-        uv = vec2<f32>(dot(world_pos, basis_s.xyz), dot(world_pos, basis_t.xyz));
     } else {
+        uv = base;
+        if (vec_flag != 0u) {
+            uv = vec2<f32>(dot(world_pos, basis_s.xyz), dot(world_pos, basis_t.xyz));
+        }
         // column-major affine: s' = col0*s + col1*t + col2
-        uv = affine * vec3<f32>(base, 1.0);
+        uv = affine * vec3<f32>(uv, 1.0);
     }
     // RB_CalcTurbulentTexCoords (tr_shade_calc.c:917): s rides x+z, t rides y
     if (turb.x != 0.0 || turb.y != 0.0) {
@@ -171,6 +173,10 @@ fn bundle_uv(
 
 @vertex
 fn vs_stage(in: VsIn) -> VsOut {
+    return stage_vertex(in);
+}
+
+fn stage_vertex(in: VsIn) -> VsOut {
     var out: VsOut;
     // sky dome vertices are box-space; the view origin rides in StageParams
     let deformed = deform_vertex(in.pos, in.normal, in.uv, 0.0);
@@ -460,6 +466,11 @@ fn stage_shade(in: VsOut) -> vec4<f32> {
     if (stage.fx.w != 0.0) {
         col = vec4<f32>(col.rgb * lightmap_lit(in.lm_uv).rgb, col.a);
     }
+    return stage_finish(col, in, face_n);
+}
+
+// A stage's colour through its alphaFunc, the sun's shadow and the fog.
+fn stage_finish(col: vec4<f32>, in: VsOut, face_n: vec3<f32>) -> vec4<f32> {
     if (!alphafunc_pass(col.a)) {
         discard;
     }
@@ -475,6 +486,47 @@ fn stage_shade(in: VsOut) -> vec4<f32> {
         }
     }
     return vec4<f32>(rgb, col.a);
+}
+
+// Group 3 of the water pipelines (renderer::cod1_water): the `waterMap`'s normals, the cube
+// they read and the cube the reflection reads.
+@group(3) @binding(8) var t_waves: texture_2d<f32>;
+@group(3) @binding(9) var t_water_colour: texture_cube<f32>;
+@group(3) @binding(10) var t_water_env: texture_cube<f32>;
+
+struct WaterVsOut {
+    @builtin(position) @invariant clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) lm_uv: vec2<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) world_pos: vec3<f32>,
+    @location(4) uv1: vec2<f32>,
+    @location(5) fog: f32,
+    @location(6) normal: vec3<f32>,
+};
+
+@vertex
+fn vs_water(in: VsIn) -> WaterVsOut {
+    let v = stage_vertex(in);
+    let normal = (camera.model * vec4<f32>(in.normal, 0.0)).xyz;
+    return WaterVsOut(v.clip, v.uv, v.lm_uv, v.color, v.world_pos, v.uv1, v.fog, normal);
+}
+
+// A `waterMap` stage (shader doc 7.1): the colour cube at the waves' normal under the
+// environment at the reflected eye, by the environment's alpha. The `tcGen vector` runs along the
+// world's axes, so the slopes do too.
+@fragment
+fn fs_water(in: VsOut, @location(6) normal: vec3<f32>) -> @location(0) vec4<f32> {
+    let face_n = cross(dpdx(in.world_pos), dpdy(in.world_pos));
+    let slope = sample_image(t_waves, in.uv, 0u).xyz * 2.0 - 1.0;
+    let up = normalize(normal);
+    let x_axis = select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(up.x) > 0.9);
+    let s = normalize(x_axis - up * dot(x_axis, up));
+    let n = normalize(slope.x * s + slope.y * cross(up, s) + slope.z * up);
+    let env = textureSample(t_water_env, s_tex_clamp, reflect(in.world_pos - camera.eye_fog_mode.xyz, n));
+    let water = textureSample(t_water_colour, s_tex_clamp, n).rgb;
+    let c0 = vec4<f32>(mix(water, env.rgb, env.a), 1.0);
+    return stage_finish(stage_colour(c0, vec4<f32>(1.0), in.color), in, face_n);
 }
 
 // A CoD2 multiply decal (mul.hlsl), faded to white by the vertex alpha and the fog, in

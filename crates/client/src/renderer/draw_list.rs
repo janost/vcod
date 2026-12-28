@@ -260,7 +260,7 @@ impl ShaderList {
                 images.number(skin_image)
             }
             ImageRef::Path(p) => images.number(p),
-            ImageRef::Lightmap | ImageRef::White => images.number("$white"),
+            ImageRef::Lightmap | ImageRef::White | ImageRef::Water(_) => images.number("$white"),
         });
         self.entries.push(entry);
         insert_sorted(&self.entries, &mut self.list, self.entries.len() - 1);

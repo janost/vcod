@@ -1706,7 +1706,7 @@ fallback; only the visible ones log a warning (9.13). The rest:
   colour `lerp(waterColor * n.z, cube(R).rgb, cube(R).a)` plus the
   highlight, alpha the vertex alpha, then the fog. No lightmap and no
   sun visibility.
-- vcod: `vcod_cod2::water::WaterSetup` ports the setup, the per-frame
+- vcod: `vcod_common::water::WaterSetup` ports the setup, the per-frame
   field and the L8 levels in f32 operation order; the renderer
   (`renderer/cod2_water.rs`, `cod2_water.wgsl`) uploads the levels at the
   frame's clock, in a frame that draws the water (only those its texture
