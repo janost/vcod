@@ -413,7 +413,7 @@ fn joined(fs: Pk3Fs, seed: Option<(u32, usize)>, spectator: bool) -> Lobby {
             p.cl.send_frame(&NULL_USERCMD);
         }
         // The walker's packets go ahead of the target's, so the target answers and spawns
-        // first (`common::join_pair_stamped`). The spectator sends no answer.
+        // first (`common::join_pair`). The spectator sends no answer.
         let entered = l.peers[first..]
             .iter()
             .all(|p| p.cl.state() == vcod_common::net::NetState::Active);

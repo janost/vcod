@@ -44,13 +44,12 @@ fn a_push_leaves_its_players_in_retails_tree_order() {
         Rc::new(RefCell::new(Queues::default())),
         Rc::new(RefCell::new(Queues::default())),
     );
-    let (mut ca, mut cb) = join_pair(
+    let (mut ca, mut cb, ..) = join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("allies", "m1carbine_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
     );
     for _ in 0..1200 {
         now += Duration::from_millis(50);

@@ -8,59 +8,45 @@ use vcod_server::Server;
 
 use super::*;
 
-/// Two clients through the stock menus onto one server, stepped together. Each
-/// has its own `(team, weapon)`: the weapon menu is per nationality.
+/// What [`join_pair`]'s two clients pick and how they come in.
+pub struct PairJoin<'a> {
+    /// `(team, weapon)`: the weapon menu is per nationality.
+    pub a: (&'a str, &'a str),
+    pub b: (&'a str, &'a str),
+    /// The stamps of `a`'s cmds in the game, one a frame if empty.
+    pub stamps_a: &'a [i32],
+    /// How long after `a` `b` connects. A late `b` comes back a second after its spawn, not
+    /// [`SPAWN_SETTLE`], sending a 60 fps probe's cmds ([`probe_cadence`]) so that a fall lands
+    /// when retail's did.
+    pub b_after_ms: i64,
+}
+
+impl<'a> PairJoin<'a> {
+    pub fn new(a: (&'a str, &'a str), b: (&'a str, &'a str)) -> Self {
+        PairJoin {
+            a,
+            b,
+            stamps_a: &[],
+            b_after_ms: 0,
+        }
+    }
+}
+
+/// Two clients through the stock menus onto one server, stepped together, and their [`Join`]s for
+/// a test that has to keep answering menus: a new level opens them again.
 pub fn join_pair(
     sv: &mut Server,
     qa: &Rc<RefCell<Queues>>,
     qb: &Rc<RefCell<Queues>>,
     now: &mut Instant,
-    a: (&str, &str),
-    b: (&str, &str),
-) -> (NetClient<ClientEnd>, NetClient<ClientEnd>) {
-    let (ca, cb, _, _) = join_pair_logged(sv, qa, qb, now, a, b);
-    (ca, cb)
-}
-
-/// [`join_pair`] handing back the two [`Join`]s as well, for a test that has
-/// to keep answering menus after the join: a new level opens them again.
-pub fn join_pair_logged(
-    sv: &mut Server,
-    qa: &Rc<RefCell<Queues>>,
-    qb: &Rc<RefCell<Queues>>,
-    now: &mut Instant,
-    a: (&str, &str),
-    b: (&str, &str),
+    pair: PairJoin<'_>,
 ) -> (NetClient<ClientEnd>, NetClient<ClientEnd>, Join, Join) {
-    join_pair_stamped(sv, qa, qb, now, a, b, &[])
-}
-
-/// [`join_pair_staggered`] with both clients connecting at once.
-pub fn join_pair_stamped(
-    sv: &mut Server,
-    qa: &Rc<RefCell<Queues>>,
-    qb: &Rc<RefCell<Queues>>,
-    now: &mut Instant,
-    a: (&str, &str),
-    b: (&str, &str),
-    stamps_a: &[i32],
-) -> (NetClient<ClientEnd>, NetClient<ClientEnd>, Join, Join) {
-    join_pair_staggered(sv, qa, qb, now, a, b, stamps_a, 0)
-}
-
-/// [`join_pair_logged`] with `a`'s cmds in the game stamped `stamps_a`, one a frame if empty. `b`
-/// connects `b_after_ms` after `a` and comes back a second after its spawn, not [`SPAWN_SETTLE`],
-/// sending a 60 fps probe's cmds ([`probe_cadence`]) so that a fall lands when retail's did.
-pub fn join_pair_staggered(
-    sv: &mut Server,
-    qa: &Rc<RefCell<Queues>>,
-    qb: &Rc<RefCell<Queues>>,
-    now: &mut Instant,
-    a: (&str, &str),
-    b: (&str, &str),
-    stamps_a: &[i32],
-    b_after_ms: i64,
-) -> (NetClient<ClientEnd>, NetClient<ClientEnd>, Join, Join) {
+    let PairJoin {
+        a,
+        b,
+        stamps_a,
+        b_after_ms,
+    } = pair;
     // Distinct qports: the server keys a peer by ip and qport, so the second of
     // two that share one is refused as a reconnect.
     let mut ca = NetClient::start_with_qport(ClientEnd(qa.clone()), *now, 0x2001);

@@ -282,13 +282,12 @@ fn an_sd_round_restart_matches_retail() {
 
     let qa = Rc::new(RefCell::new(common::Queues::default()));
     let qb = Rc::new(RefCell::new(common::Queues::default()));
-    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair_logged(
+    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair(
         &mut sv,
         &qa,
         &qb,
         &mut now,
-        ("allies", "m1carbine_mp"),
-        ("axis", "kar98k_mp"),
+        common::PairJoin::new(("allies", "m1carbine_mp"), ("axis", "kar98k_mp")),
     );
     let id_before = sv.server_id();
 

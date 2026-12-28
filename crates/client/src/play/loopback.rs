@@ -162,7 +162,8 @@ fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
     let [q, qw] = [(); 2].map(|()| Rc::new(RefCell::new(common::Queues::default())));
     let gun = ("axis", weapon);
     let (mut net, mut walker) = if c.walker {
-        let (a, b) = common::join_pair(&mut sv, &q, &qw, &mut now, gun, gun);
+        let pair = common::PairJoin::new(gun, gun);
+        let (a, b, ..) = common::join_pair(&mut sv, &q, &qw, &mut now, pair);
         (a, Some(b))
     } else {
         (common::join(&mut sv, &q, &mut now, gun.0, gun.1).0, None)

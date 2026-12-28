@@ -127,7 +127,7 @@ fn run(fixture: &str, proto: &'static Cod1Wire, cvars: &[(&str, &str)], order: [
             }
         }
         // Until the pair has joined, the reverse of `order`: the clients spawn in `order`
-        // (`common::join_pair_stamped`). After that two votes in one frame must arrive in it.
+        // (`common::join_pair`). After that two votes in one frame must arrive in it.
         let mut packets: Vec<usize> = order[..live].to_vec();
         if joined.is_none() && l.peers.iter().all(|p| p.cl.state() == NetState::Active) {
             packets.reverse();

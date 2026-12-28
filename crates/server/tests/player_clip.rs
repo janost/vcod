@@ -292,7 +292,7 @@ fn a_spectator_anywhere_disables_the_push() {
             p.cl.send_frame(&NULL_USERCMD);
         }
         // Once both are in, B's packets go ahead of A's, so A answers and
-        // spawns first (`common::join_pair_stamped`).
+        // spawns first (`common::join_pair`).
         let entered = [a, b]
             .iter()
             .all(|&i| l.peers[i].cl.state() == NetState::Active);
