@@ -206,16 +206,6 @@ fn fs_blur_v(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return blur(pos, vec2<i32>(0, 1));
 }
 
-fn fog_amount(z: f32) -> f32 {
-    if (p.ao.z == 1.0) {
-        return 1.0 - exp(-p.ao.w * z);
-    }
-    if (p.ao.z == 2.0) {
-        return clamp((z - p.fog.x) / max(p.fog.y - p.fog.x, 0.0001), 0.0, 1.0);
-    }
-    return 0.0;
-}
-
 // Pass 4's triangle sits at the viewmodel's far depth and passes only where the
 // stored depth is further, which keeps the gun's samples out.
 @vertex
@@ -257,7 +247,8 @@ fn fs_apply(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         discard;
     }
     let ao = pow(clamp(sum / wsum, 0.0, 1.0), p.ao.x);
-    let k = mix(ao, 1.0, fog_amount(z));
+    let d = length(view_pos(pos.xy / p.size.xy, z));
+    let k = mix(ao, 1.0, fog_factor(d, p.ao.z, p.ao.w, p.fog));
     // the multiply would change no byte; skip the blend's bandwidth
     if (k > 0.998) {
         discard;

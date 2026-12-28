@@ -329,12 +329,18 @@ pub(crate) const WORLD_WGSL: &str = concat!(
     include_str!("deform_stage.wgsl"),
     include_str!("deform.wgsl"),
     include_str!("shadow_receive.wgsl"),
+    include_str!("fog.wgsl"),
+    include_str!("camera_fog.wgsl"),
     include_str!("tex_samplers.wgsl")
 );
 
 /// fx.wgsl with the image samplers.
-pub(crate) const FX_WGSL: &str =
-    concat!(include_str!("fx.wgsl"), include_str!("tex_samplers.wgsl"));
+pub(crate) const FX_WGSL: &str = concat!(
+    include_str!("fx.wgsl"),
+    include_str!("fog.wgsl"),
+    include_str!("camera_fog.wgsl"),
+    include_str!("tex_samplers.wgsl")
+);
 
 /// sky.wgsl (farbox and sun sprite) with the image samplers.
 const SKY_WGSL: &str = concat!(include_str!("sky.wgsl"), include_str!("tex_samplers.wgsl"));

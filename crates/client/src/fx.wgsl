@@ -52,8 +52,7 @@ struct VsOut {
     @location(3) size: f32,
     @location(4) @interpolate(flat) flags: u32,
     @location(5) @interpolate(flat) feather: f32,
-    // CoD2's fog amount, per vertex as `Fog_VertexCalc` writes it
-    // (cod2-client-perf.md 9); CoD1 and CoD4 fog per pixel
+    // camera_fog.wgsl's `vertex_fog`
     @location(6) fog: f32,
 }
 
@@ -83,38 +82,16 @@ fn feather_depth(depth: f32, flags: u32) -> f32 {
     out.world_pos = in.pos;
     out.size = in.size;
     out.flags = in.flags;
-    if (camera.fog_range.z > 0.5) {
-        out.fog = fog_at(in.pos, in.flags);
-    }
+    out.fog = vertex_fog(in.pos);
     return out;
 }
 
-// glFog GL_EXP / GL_LINEAR factors; depth along the view forward, the fixed-function fog
-// coordinate without GL_NV_fog_distance. A `nofog` material never fogs (0x4fbc71).
-fn fog_at(world_pos: vec3<f32>, flags: u32) -> f32 {
-    let mode = camera.eye_fog_mode.w;
-    if (mode == 0.0 || (flags & FX_VERT_NOFOG) != 0u) {
+// A `nofog` material never fogs (0x4fbc71).
+fn fog_amount(in: VsOut) -> f32 {
+    if ((in.flags & FX_VERT_NOFOG) != 0u) {
         return 0.0;
     }
-    var d = max(dot(world_pos - camera.eye_fog_mode.xyz, camera.view_fwd.xyz), 0.0);
-    // CoD2's fog runs on the radial distance (fog_range.z 1; fogcalc.hlsl)
-    if (camera.fog_range.z > 0.5) {
-        d = length(world_pos - camera.eye_fog_mode.xyz);
-    }
-    if (mode == 1.0) {
-        return 1.0 - exp(-camera.fog_color_density.a * max(d - camera.fog_range.w, 0.0));
-    }
-    let span = max(camera.fog_range.y - camera.fog_range.x, 0.0001);
-    return clamp((d - camera.fog_range.x) / span, 0.0, 1.0);
-}
-
-// The fragment's fog amount: the vertex's on CoD2, [`fog_at`] here
-// elsewhere.
-fn fog_amount(in: VsOut) -> f32 {
-    if (camera.fog_range.z > 0.5) {
-        return in.fog;
-    }
-    return fog_at(in.world_pos, in.flags);
+    return pixel_fog(in.fog);
 }
 
 // The stage's alphaFunc on the fragment's alpha, texture times gen
