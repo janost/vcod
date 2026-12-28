@@ -378,7 +378,7 @@ mod tests {
             r.prewarm_fx(fs, [IMAGE]);
             r.prewarm_hud(fs, &[IMAGE, "gfx/absent"].map(String::from).into());
             let warm = r.hud_images();
-            r.set_hud_quads(fs, vec![hud_quad()]);
+            r.set_hud_quads(fs, vec![hud_quad()], 0.0);
             assert_eq!((r.fx_images(), r.hud_images()), (1, 1));
             (warm, middle(&mut r))
         };
@@ -391,6 +391,28 @@ mod tests {
         let (_, light) = hud(&fs_with(0xe0));
         assert!(dark[0] < 0x60 && light[0] > 0xa0, "{dark:?} {light:?}");
         assert!(bare != dark && bare != light, "{bare:?}");
+        assert!(errors.lock().unwrap().is_empty());
+    }
+
+    /// `rgbGen const` and `blendFunc`, off a script a `.dds` name finds.
+    #[test]
+    fn a_2d_quad_draws_its_scripts_stages() {
+        let mut fs = fs_with(0xff);
+        let script = "gfx/red\n{\n{\nmap $whiteImage\nrgbGen const ( 1 0 0 )\nblendFunc add\n}\n\
+            {\nmap gfx/a.tga\nblendFunc filter\nrgbGen const ( 1 0 1 )\n}\n}\n";
+        fs.overlay("scripts/t.shader", script.as_bytes().to_vec());
+        let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let quad = |texture: &str, rgba| crate::hud::HudQuad {
+            rgba,
+            texture: texture.into(),
+            ..hud_quad()
+        };
+        r.set_gamma(1.0, 0);
+        let cyan = quad("white", [0.0, 1.0, 1.0, 1.0]);
+        r.set_hud_quads(&fs, vec![cyan, quad("gfx/red.dds", [1.0; 4])], 0.0);
+        assert_eq!(middle(&mut r), [0xff, 0, 0xff], "red added, green filtered");
         assert!(errors.lock().unwrap().is_empty());
     }
 

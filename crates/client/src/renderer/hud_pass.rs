@@ -2,8 +2,10 @@
 //! resolution as retail registers 2D images.
 
 use super::*;
+use crate::entity_material::wgpu_blend_factor;
 use crate::renderer::gpu_util;
 use std::collections::BTreeSet;
+use vcod_common::game::Game;
 
 /// Debug-HUD glyph budget per frame; lines past it are cut.
 pub(super) const MAX_HUD_GLYPHS: usize = 1024;
@@ -20,14 +22,14 @@ pub(super) struct HudTextPass {
 }
 
 /// On-screen HUD (chat, killfeed, scoreboard, status). Same lazy texture
-/// cache and run pattern as [`FxPass`]; straight alpha, plus additive for
-/// [`hud::ADDITIVE`] quads; no depth test.
+/// cache and run pattern as [`FxPass`]; no depth test.
 pub(super) struct HudPass {
-    pub(super) pipeline: wgpu::RenderPipeline,
-    pub(super) pipeline_1x: wgpu::RenderPipeline,
-    /// The same blending `SrcAlpha One`, for [`hud::ADDITIVE`] quads.
-    pub(super) additive: wgpu::RenderPipeline,
-    pub(super) additive_1x: wgpu::RenderPipeline,
+    /// [`HUD_ALPHA`], [`HUD_ADDITIVE`], then a script stage's own blend on its first draw.
+    pub(super) pipelines: Vec<HudPipelines>,
+    pub(super) shader: wgpu::ShaderModule,
+    pub(super) layout: wgpu::PipelineLayout,
+    pub(super) format: wgpu::TextureFormat,
+    pub(super) samples: u32,
     pub(super) vertex_buf: wgpu::Buffer,
     pub(super) index_buf: wgpu::Buffer,
     pub(super) texture_layout: wgpu::BindGroupLayout,
@@ -36,27 +38,133 @@ pub(super) struct HudPass {
     /// Implicit images the cgame registers mipmapped ([`hud_mip_names`]);
     /// empty without a gamestate, where no cgame runs.
     pub(super) mip_names: HashSet<String>,
-    /// (texture, quad count, additive) runs in draw order.
-    pub(super) runs: Vec<(Arc<str>, usize, bool)>,
+    /// (texture, quad count, index into `pipelines`) runs in draw order.
+    pub(super) runs: Vec<(Arc<str>, usize, usize)>,
     /// For the F3 overlay.
     pub(super) quad_count: usize,
 }
 
+/// A stage's `blendFunc`, `None` for none.
+type HudBlend = Option<(BlendFactor, BlendFactor)>;
+
+pub(super) struct HudPipelines {
+    blend: HudBlend,
+    /// For the map pass, which carries the depth target.
+    map: wgpu::RenderPipeline,
+    /// For the single-sample pass after the bloom.
+    after: wgpu::RenderPipeline,
+}
+
+const HUD_ALPHA: usize = 0;
+const HUD_ADDITIVE: usize = 1;
+
 impl HudPass {
+    /// The pipelines that blend as `blend`, built on the first ask.
+    fn blend(&mut self, device: &wgpu::Device, blend: &HudBlend) -> usize {
+        if let Some(i) = self.pipelines.iter().position(|p| p.blend == *blend) {
+            return i;
+        }
+        let (src, dst) = blend
+            .as_ref()
+            .unwrap_or(&(BlendFactor::One, BlendFactor::Zero));
+        let state = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu_blend_factor(src),
+                dst_factor: wgpu_blend_factor(dst),
+                operation: wgpu::BlendOperation::Add,
+            },
+            // the target's alpha is no part of the picture
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let made = self.pipelines_of(device, blend.clone(), state);
+        self.pipelines.push(made);
+        self.pipelines.len() - 1
+    }
+
+    fn pipelines_of(
+        &self,
+        device: &wgpu::Device,
+        blend: HudBlend,
+        state: wgpu::BlendState,
+    ) -> HudPipelines {
+        HudPipelines {
+            blend,
+            map: self.pipeline(device, self.samples, true, state),
+            after: self.pipeline(device, 1, false, state),
+        }
+    }
+
+    fn pipeline(
+        &self,
+        device: &wgpu::Device,
+        samples: u32,
+        depth: bool,
+        blend: wgpu::BlendState,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("hud pipeline"),
+            layout: Some(&self.layout),
+            vertex: wgpu::VertexState {
+                module: &self.shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<HudVert>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x2, // pos (clip space)
+                        1 => Float32x2, // uv
+                        2 => Float32x4, // color
+                    ],
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &self.shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: self.format,
+                    blend: Some(blend),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: depth.then(|| wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                // depth ignored, draws over everything
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
     /// The runs into `pass`, the single-sample pipelines when `single`.
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, single: bool) -> usize {
         let mut draws = 0;
         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint16);
         let mut first = 0usize;
-        for (texture, count, add) in &self.runs {
+        for (texture, count, pipelines) in &self.runs {
             if let Some(Some(tex)) = self.textures.get(&**texture) {
-                pass.set_pipeline(match (*add, single) {
-                    (false, false) => &self.pipeline,
-                    (false, true) => &self.pipeline_1x,
-                    (true, false) => &self.additive,
-                    (true, true) => &self.additive_1x,
-                });
+                let p = &self.pipelines[*pipelines];
+                pass.set_pipeline(if single { &p.after } else { &p.map });
                 pass.set_bind_group(0, &tex.bg, &[]);
                 pass.draw_indexed((first * 6) as u32..((first + count) * 6) as u32, 0, 0..1);
                 draws += 1;
@@ -78,12 +186,12 @@ pub(super) struct HudTexture {
 }
 
 impl Renderer {
-    /// Quads in draw order, pixel coords with origin top-left. Textures
-    /// resolve lazily by name; an unresolvable one warns once and is cached
-    /// as `None`.
-    pub fn set_hud_quads(&mut self, fs: &dyn AssetSource, quads: Vec<HudQuad>) {
+    /// Quads in draw order, pixel coords with origin top-left; `time` in seconds
+    /// ([`ShaderClock`]). Textures resolve lazily by name; an unresolvable one warns
+    /// once and is cached as `None`.
+    pub fn set_hud_quads(&mut self, fs: &dyn AssetSource, quads: Vec<HudQuad>, time: f64) {
         let (up, pass, cap_warned) = self.hud_upload();
-        up.upload(pass, fs, &quads, cap_warned);
+        up.upload(pass, fs, &quads, ShaderClock(time), cap_warned);
     }
 
     /// Uploads the images of `names`, each as a quad's `texture` spells it, before a frame draws
@@ -302,23 +410,103 @@ impl HudUpload<'_> {
             // A default-if-missing quad that resolves draws as its own name.
             let name = default_shader_fallback(key).unwrap_or(key);
             let how = hud_image(name, self.lib.get(name), &pass.mip_names);
-            let tex = resolve_hud_texture(
-                self.device,
-                self.queue,
-                &pass.texture_layout,
-                self.samplers,
-                fs,
-                self.image_map,
-                cod2_hud_image(fs, self.lib, name),
-                key,
-                how,
-                self.textures.world_picmip(!how.picmip),
-                self.image_gamma,
-                self.textures.store(),
-            );
+            let material_image = cod2_hud_image(fs, self.lib, name);
+            let tex = self.load(pass, fs, (key, material_image), self.image_map, how);
             pass.textures.insert(key.to_string(), tex);
         }
         pass.textures.get(key)?.as_ref()
+    }
+
+    fn load(
+        &self,
+        pass: &HudPass,
+        fs: &dyn AssetSource,
+        (name, material_image): (&str, Option<&str>),
+        image_map: &HashMap<String, String>,
+        how: HudImage,
+    ) -> Option<HudTexture> {
+        resolve_hud_texture(
+            self.device,
+            self.queue,
+            &pass.texture_layout,
+            self.samplers,
+            fs,
+            image_map,
+            material_image,
+            name,
+            how,
+            self.textures.world_picmip(!how.picmip),
+            self.image_gamma,
+            self.textures.store(),
+        )
+    }
+
+    /// The CoD1 script of `texture` when one image in straight alpha under the quad's own colour
+    /// does not say it all: it draws stage by stage, as retail's 2D quads do.
+    fn stage_script(&self, fs: &dyn AssetSource, texture: &str) -> Option<&Material> {
+        if fs.game() != Game::Cod1 || matches!(texture, "white" | "black") {
+            return None;
+        }
+        let name = default_shader_fallback(texture).unwrap_or(texture);
+        // `R_FindShader` cuts the name at its first `.` (0x4fc5c0)
+        let name = name.split('.').next()?;
+        let sh = self.lib.get(name).filter(|sh| !sh.stages.is_empty())?;
+        let plain = matches!(sh.stages.as_slice(), [st]
+            if st.blend == Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha))
+                && st.rgb_gen == RgbGen::Vertex
+                && st.alpha_gen == AlphaGen::Vertex
+                && matches!(&st.bundles[0], b if b.anim.is_none() && b.tcmods.is_empty()));
+        (!plain).then_some(sh)
+    }
+
+    /// The key in `pass`'s cache of the image stage `i` of `sh` draws at `time`, loaded on the first
+    /// ask; `None` when no pak ships it.
+    fn stage_texture(
+        &self,
+        pass: &mut HudPass,
+        fs: &dyn AssetSource,
+        sh: &Material,
+        i: usize,
+        time: ShaderClock,
+    ) -> Option<Arc<str>> {
+        let b0 = &sh.stages[i].bundles[0];
+        let image = match (&b0.anim, &b0.image) {
+            (Some(anim), _) if !anim.paths.is_empty() => {
+                anim.paths[anim_frame_index(anim.fps, anim.paths.len(), time)].as_str()
+            }
+            (_, ImageRef::Path(p)) => p,
+            _ => "$whiteimage",
+        };
+        // no image name holds a line break
+        let key: Arc<str> = format!("{}\n{i}\n{image}", sh.name).into();
+        if !pass.textures.contains_key(&*key) {
+            let how = HudImage {
+                clamp: b0.clamp.any(),
+                ..hud_image(&sh.name, Some(sh), &pass.mip_names)
+            };
+            let tex = self.load(pass, fs, (image, None), &HashMap::new(), how);
+            pass.textures.insert(key.to_string(), tex);
+        }
+        pass.textures.get(&*key)?.as_ref().map(|_| key)
+    }
+
+    fn quad_verts(
+        &self,
+        quad: &HudQuad,
+        color: [f32; 4],
+        [a, b, c, d, tx, ty]: [f32; 6],
+    ) -> [HudVert; 4] {
+        let (w, h) = self.size;
+        std::array::from_fn(|i| {
+            let [px, py] = quad.verts[i];
+            let [s, t] = quad.uvs[i];
+            HudVert {
+                // pixel coords, origin top-left -> clip space
+                pos: [px / w * 2.0 - 1.0, 1.0 - py / h * 2.0],
+                uv: [a * s + c * t + tx, b * s + d * t + ty],
+                color,
+            }
+        })
     }
 
     /// Resolves each quad's texture into `pass`'s cache, writes the vertex
@@ -329,6 +517,7 @@ impl HudUpload<'_> {
         pass: &mut HudPass,
         fs: &dyn AssetSource,
         quads: &[HudQuad],
+        time: ShaderClock,
         cap_warned: &mut bool,
     ) {
         let quads = if quads.len() > MAX_HUD_QUADS {
@@ -344,52 +533,52 @@ impl HudUpload<'_> {
             quads
         };
 
-        let (w, h) = self.size;
         let mut verts: Vec<HudVert> = Vec::with_capacity(quads.len() * 4);
-        let mut runs: Vec<(Arc<str>, usize, bool)> = Vec::new();
-        // The texture the last quad named and what it resolved to: a run of
-        // glyphs on one font page asks the same of every quad.
-        let mut last: Option<(&Arc<str>, bool, bool, f32)> = None;
-        for quad in quads {
-            let same = last.filter(|(t, ..)| Arc::ptr_eq(t, &quad.texture) || **t == quad.texture);
-            let (_, black, default, scale) = match same {
-                Some(same) => {
-                    runs.last_mut().expect("the last quad's").1 += 1;
-                    same
-                }
-                None => {
-                    let (key, add) = match quad.texture.strip_prefix(hud::ADDITIVE) {
-                        Some(k) => (Arc::from(k), true),
-                        None => (quad.texture.clone(), false),
+        let mut runs: Vec<(Arc<str>, usize, usize)> = Vec::new();
+        // A run of glyphs on one font page asks the same of every quad.
+        let same = |a: &HudQuad, b: &HudQuad| {
+            Arc::ptr_eq(&a.texture, &b.texture) || a.texture == b.texture
+        };
+        for group in quads.chunk_by(same) {
+            let texture = &group[0].texture;
+            if let Some(sh) = self.stage_script(fs, texture) {
+                for (i, st) in sh.stages.iter().enumerate() {
+                    if verts.len() / 4 + group.len() > MAX_HUD_QUADS {
+                        break;
+                    }
+                    let Some(key) = self.stage_texture(pass, fs, sh, i, time) else {
+                        continue;
                     };
-                    let default = self.texture(pass, fs, &key).is_some_and(|t| t.default);
-                    let name = default_shader_fallback(&key).unwrap_or(&key);
-                    let scale = colour_scale(self.lib.get(name), self.identity_light);
-                    let next = (&quad.texture, &*key == "black", default, scale);
-                    runs.push((key, 1, add));
-                    *last.insert(next)
+                    let uv = bundle_affine(&st.bundles[0].tcmods, time);
+                    for quad in group {
+                        let rgba = fx_stage_rgba(Some(st), quad.rgba, self.identity_light, time);
+                        verts.extend(self.quad_verts(quad, rgba, uv));
+                    }
+                    let blend = pass.blend(self.device, &st.blend);
+                    runs.push((key, group.len(), blend));
                 }
-            };
-
-            // `black` shares `white`'s 1x1 texture; force the rgb here so it
-            // draws black regardless of the element colour, alpha untouched.
-            let rgba = if black {
-                [0.0, 0.0, 0.0, quad.rgba[3]]
-            } else if default {
-                [1.0; 4]
-            } else {
-                hud_colour(quad.rgba, scale)
-            };
-
-            for i in 0..4 {
-                let [px, py] = quad.verts[i];
-                verts.push(HudVert {
-                    // pixel coords, origin top-left -> clip space
-                    pos: [px / w * 2.0 - 1.0, 1.0 - py / h * 2.0],
-                    uv: quad.uvs[i],
-                    color: rgba,
-                });
+                continue;
             }
+            let (key, blend) = match texture.strip_prefix(hud::ADDITIVE) {
+                Some(k) => (Arc::from(k), HUD_ADDITIVE),
+                None => (texture.clone(), HUD_ALPHA),
+            };
+            let default = self.texture(pass, fs, &key).is_some_and(|t| t.default);
+            let name = default_shader_fallback(&key).unwrap_or(&key);
+            let scale = colour_scale(self.lib.get(name), self.identity_light);
+            for quad in group {
+                // `black` shares `white`'s 1x1 texture; force the rgb here so it
+                // draws black regardless of the element colour, alpha untouched.
+                let rgba = if &*key == "black" {
+                    [0.0, 0.0, 0.0, quad.rgba[3]]
+                } else if default {
+                    [1.0; 4]
+                } else {
+                    hud_colour(quad.rgba, scale)
+                };
+                verts.extend(self.quad_verts(quad, rgba, UV_AFFINE_IDENTITY));
+            }
+            runs.push((key, group.len(), blend));
         }
 
         self.queue
@@ -440,59 +629,6 @@ pub(super) fn create_hud_pass(
         bind_group_layouts: &[Some(&texture_layout)],
         immediate_size: 0,
     });
-    // The map pass (MSAA or not) carries the depth target; the pass after
-    // the bloom draws single-sample with no depth into the resolved scene.
-    let make = |samples: u32, depth: bool, blend: wgpu::BlendState| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("hud pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<HudVert>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x2, // pos (clip space)
-                        1 => Float32x2, // uv
-                        2 => Float32x4, // color
-                    ],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(blend),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: depth.then(|| wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                // depth ignored, draws over everything
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview_mask: None,
-            cache: None,
-        })
-    };
-    let alpha = wgpu::BlendState::ALPHA_BLENDING;
     let add = wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::SrcAlpha,
         dst_factor: wgpu::BlendFactor::One,
@@ -502,14 +638,12 @@ pub(super) fn create_hud_pass(
         color: add,
         alpha: add,
     };
-    let (pipeline, pipeline_1x) = (make(samples, true, alpha), make(1, false, alpha));
-    let (additive, additive_1x) = (make(samples, true, add), make(1, false, add));
-
-    HudPass {
-        pipeline,
-        pipeline_1x,
-        additive,
-        additive_1x,
+    let mut pass = HudPass {
+        pipelines: Vec::new(),
+        shader,
+        layout,
+        format,
+        samples,
         vertex_buf,
         index_buf,
         texture_layout,
@@ -517,7 +651,18 @@ pub(super) fn create_hud_pass(
         mip_names: HashSet::new(),
         runs: Vec::new(),
         quad_count: 0,
+    };
+    for (dst, state) in [
+        (
+            BlendFactor::OneMinusSrcAlpha,
+            wgpu::BlendState::ALPHA_BLENDING,
+        ),
+        (BlendFactor::One, add),
+    ] {
+        let made = pass.pipelines_of(device, Some((BlendFactor::SrcAlpha, dst)), state);
+        pass.pipelines.push(made);
     }
+    pass
 }
 
 /// `black` (pak4 `scripts/hud.shader`: `map $whiteimage`, `rgbGen const 0`)

@@ -1595,7 +1595,7 @@ pub(crate) mod tests {
         let fs = cod4_fly::open_fs(&f.home, None, None).unwrap();
         let (mut r, errors) = Renderer::headless_sized(&fs, false, 1, (w, h))?;
         r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-        r.set_hud_quads(&fs, f.quads((w as f32, h as f32)));
+        r.set_hud_quads(&fs, f.quads((w as f32, h as f32)), 0.0);
         r.render(
             Frame::new(Vec3::ZERO, (0.0, 0.0), 80.0, r.aspect(), 0.0),
             None,

@@ -2127,6 +2127,22 @@ blur toward the sun's screen position, and an additive composite into the
 resolved scene. The HUD draws after, single-sampled. The strength fades
 out between the sun's NDC reaching the screen edge and 1.6.
 
+### 8.8 2D quads
+
+- INFERRED (the stretch-pic path, `cod11-gamma.md` 5, writes the 2D colour
+  into the vertex colours and ends in the same stage loop): a hud element's,
+  menu's or cgame's 2D image draws every stage of its script, each with its
+  own gens, `tcMod` and `blendFunc`. `R_FindShader` cuts the name at its first
+  `.` (`cod11-front-end.md` 14.4.1), so `gfx/x.dds` finds the script `gfx/x`.
+- vcod: a script that is one image, straight alpha and `rgbGen vertex`, as
+  the stock HUD's are, draws as that image. Any other draws stage by stage
+  (`HudUpload::stage_script`). A 2D stage's `alphaFunc`, `tcGen environment`
+  and second bundle are not drawn.
+- Seen in a mod (a zombie mod for 1.5): a 640x480 hud element on a script of
+  `$whiteImage`, `rgbGen constLighting ( 0.11 0 0 )`, `alphaGen wave` and
+  `GL_SRC_ALPHA GL_ONE`, a red pulse over the view. Drawn as its image it
+  hides the game.
+
 ## 9. Verification status
 
 - `stock_shaders_parse_without_warnings` (`shader_corpus.rs`; UO's `uo/` over

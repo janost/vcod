@@ -606,7 +606,7 @@ impl App {
             hud_quads.extend(self.console.build(w, h, k, elapsed.as_millis() as u64));
         }
         frame_digest::hud(&hud_quads);
-        r.set_hud_quads(&self.fs, hud_quads);
+        r.set_hud_quads(&self.fs, hud_quads, elapsed.as_secs_f64());
         drop(ui_span);
     }
 
