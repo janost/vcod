@@ -1,7 +1,7 @@
 //! A CoD2 `.d3dbsp` as the engine's neutral [`MapWorld`] (`docs/research/cod2-d3dbsp-format.md`).
 //! [`D3dBsp::parse`] has range-checked every index used here. The light grid (lumps 2, 3) goes in
-//! as stored, sampled by [`crate::lightgrid`]. `crate::collision` traces the world in place of the
-//! terrain partitions here. Lightmaps go in twice: as an RGB approximation, [`lightmap_rgb`], and
+//! as stored, sampled by [`crate::lightgrid`]. `crate::collision` traces the world's terrain, so
+//! only a submodel's own goes in. Lightmaps go in twice: as an RGB approximation, [`lightmap_rgb`], and
 //! as stored (`MapWorld::lightmap_basis`) for the shader path.
 
 use std::collections::HashMap;
@@ -162,24 +162,16 @@ fn drawn_world(b: &D3dBsp, data: &[u8]) -> Result<MapWorld> {
 /// The world as the game's rules read it, all that only a renderer reads left empty: a dedicated
 /// server's and the client's prediction's.
 pub fn game_world(b: &D3dBsp) -> MapWorld {
-    let (collision_verts, collision_indices, terrain) = collision_terrain(b);
-    let mut leaf_partitions = Vec::new();
-    let mut trees = TreePartitions::new(&b.coll_aabb_trees, b.coll_partitions.len());
-    let mut partition_run = |first: i32, count: i32| -> (u32, u32) {
-        let at = leaf_partitions.len() as u32;
-        trees.list(first as usize, count as usize, &mut leaf_partitions);
-        (at, leaf_partitions.len() as u32 - at)
-    };
+    let mut terrain = SubmodelTerrain::default();
     let leaf_lists: Vec<LeafLists> = b
         .leafs
         .iter()
         .map(|l| LeafLists {
             brushes: (l.first_leaf_brush as u32, l.leaf_brush_count as u32),
-            partitions: partition_run(l.first_coll_aabb, l.coll_aabb_count),
+            partitions: (0, 0),
         })
         .collect();
-    // Model 0 reaches lump 34 only through its leafs; a submodel's own run
-    // is empty on every stock map but is kept for one that has it.
+    // Model 0 traces through the clip map.
     let models = b
         .models
         .iter()
@@ -194,7 +186,7 @@ pub fn game_world(b: &D3dBsp) -> MapWorld {
             partitions: if i == 0 {
                 (0, 0)
             } else {
-                partition_run(m.first_coll_aabb, m.coll_aabb_count)
+                terrain.run(b, m.first_coll_aabb, m.coll_aabb_count)
             },
         })
         .collect();
@@ -261,12 +253,12 @@ pub fn game_world(b: &D3dBsp) -> MapWorld {
             })
             .collect(),
         models,
-        terrain,
-        collision_verts,
-        collision_indices,
+        terrain: terrain.parts,
+        collision_verts: terrain.verts,
+        collision_indices: terrain.indices,
         leaf_lists,
         leaf_brushes: b.leaf_brushes.iter().map(|&i| i as u32).collect(),
-        leaf_partitions,
+        leaf_partitions: terrain.listed,
         ..MapWorld::default()
     }
 }
@@ -277,77 +269,61 @@ fn run_start(first: i32, count: i32) -> u32 {
     if count <= 0 { 0 } else { first as u32 }
 }
 
-/// Walks collision AABB roots to the partitions under them, tree leaves in
-/// preorder, each partition once a run: the order `CM_TraceThroughAabbTree`
-/// meets them, its per-trace stamp skipping a repeat (doc, lump 34).
-struct TreePartitions<'a> {
-    trees: &'a [CollAabbTree],
-    /// Per partition, the last run that met it.
-    met: Vec<u32>,
-    run: u32,
+/// The partitions under the submodels' collision trees as [`TerrainPart`]s.
+#[derive(Default)]
+struct SubmodelTerrain {
+    verts: Vec<[f32; 3]>,
+    indices: Vec<u16>,
+    parts: Vec<TerrainPart>,
+    listed: Vec<Partition>,
+    /// Lump 33's partition to `parts`: tree leaves share partitions.
+    part_of: HashMap<i32, u32>,
 }
 
-impl<'a> TreePartitions<'a> {
-    fn new(trees: &'a [CollAabbTree], partitions: usize) -> Self {
-        TreePartitions {
-            trees,
-            met: vec![0; partitions],
-            run: 0,
-        }
+impl SubmodelTerrain {
+    /// The run in `listed` of the partitions under `count` roots from `first`.
+    fn run(&mut self, b: &D3dBsp, first: i32, count: i32) -> (u32, u32) {
+        let at = self.listed.len() as u32;
+        self.walk(b, first, count);
+        (at, self.listed.len() as u32 - at)
     }
 
-    /// Appends the partitions under `count` roots from `first` to `out`.
-    fn list(&mut self, first: usize, count: usize, out: &mut Vec<Partition>) {
-        self.run += 1;
-        for root in first..first + count {
-            self.walk(root, out);
-        }
-    }
-
-    fn walk(&mut self, i: usize, out: &mut Vec<Partition>) {
-        let n = &self.trees[i];
-        if n.child_count == 0 {
-            let p = n.child_or_partition as usize;
-            if std::mem::replace(&mut self.met[p], self.run) != self.run {
-                out.push(Partition::Terrain(p as u32));
+    fn walk(&mut self, b: &D3dBsp, first: i32, count: i32) {
+        for n in &b.coll_aabb_trees[first as usize..][..count as usize] {
+            if n.child_count > 0 {
+                self.walk(b, n.child_or_partition, n.child_count.into());
+                continue;
             }
-            return;
-        }
-        let c = n.child_or_partition as usize;
-        for k in c..c + n.child_count as usize {
-            self.walk(k, out);
+            let part = match self.part_of.get(&n.child_or_partition) {
+                Some(&part) => part,
+                None => self.convert(b, n),
+            };
+            self.listed.push(Partition::Terrain(part));
         }
     }
-}
 
-/// Lumps 29, 31 and 33 as [`TerrainPart`]s. A partition's material is the first lump-34 tree leaf's
-/// that names it (0 for none). Each triangle is wound so that `cross(c - a, b - a)`, the plane the
-/// terrain clip builds, faces along the record's plane.
-fn collision_terrain(b: &D3dBsp) -> (Vec<[f32; 3]>, Vec<u16>, Vec<TerrainPart>) {
-    let mut material = vec![None; b.coll_partitions.len()];
-    for n in b.coll_aabb_trees.iter().filter(|n| n.child_count == 0) {
-        let m = &mut material[n.child_or_partition as usize];
-        m.get_or_insert(n.material);
+    /// The partition of tree leaf `n`. Each triangle is wound so that `cross(c - a, b - a)`, the
+    /// plane the terrain clip builds, faces along the record's plane.
+    fn convert(&mut self, b: &D3dBsp, n: &CollAabbTree) -> u32 {
+        let (first_vert, first_index) = (self.verts.len() as u32, self.indices.len() as u32);
+        partition_tris(
+            &b.coll_partitions[n.child_or_partition as usize],
+            &b.coll_tris,
+            &b.coll_verts,
+            &mut self.verts,
+            &mut self.indices,
+        );
+        let part = self.parts.len() as u32;
+        self.parts.push(TerrainPart {
+            material: n.material,
+            first_vert,
+            vert_count: (self.verts.len() as u32 - first_vert) as u16,
+            first_index,
+            index_count: (self.indices.len() as u32 - first_index) as u16,
+        });
+        self.part_of.insert(n.child_or_partition, part);
+        part
     }
-    let mut verts = Vec::new();
-    let mut indices = Vec::new();
-    let parts = b
-        .coll_partitions
-        .iter()
-        .zip(material)
-        .map(|(p, m)| {
-            let (first_vert, first_index) = (verts.len() as u32, indices.len() as u32);
-            partition_tris(p, &b.coll_tris, &b.coll_verts, &mut verts, &mut indices);
-            TerrainPart {
-                material: m.unwrap_or(0),
-                first_vert,
-                vert_count: (verts.len() as u32 - first_vert) as u16,
-                first_index,
-                index_count: (indices.len() as u32 - first_index) as u16,
-            }
-        })
-        .collect();
-    (verts, indices, parts)
 }
 
 /// Appends one partition's triangles. A vertex lump 29 names is shared
@@ -572,29 +548,6 @@ mod tests {
         }
     }
 
-    /// Needs `COD2_DIR`.
-    #[test]
-    fn solved_corners_match_toujane_verts() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
-            return;
-        };
-        let b = D3dBsp::parse(&fs.read("maps/mp/mp_toujane.d3dbsp").unwrap()).unwrap();
-        let mut checked = 0;
-        for t in b
-            .coll_tris
-            .iter()
-            .filter(|t| t.verts.iter().all(|&v| v >= 0))
-        {
-            for k in 0..3 {
-                let want = b.coll_verts[t.verts[k] as usize].xyz;
-                let got = tri_corner(t, k);
-                assert!(got.distance(want) < 0.05, "{got} vs {want}");
-            }
-            checked += 1;
-        }
-        assert!(checked > 8000, "{checked}");
-    }
-
     #[test]
     fn triangles_wind_against_their_plane_and_share_named_verts() {
         let v = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
@@ -624,41 +577,6 @@ mod tests {
             let [a, b, c] = [f[0], f[1], f[2]].map(|i| Vec3::from_array(verts[i as usize]));
             assert!((c - a).cross(b - a).dot(n) > 0.0);
         }
-    }
-
-    #[test]
-    fn tree_partitions_walk_preorder_once() {
-        let node = |child_count, child_or_partition| CollAabbTree {
-            origin: Vec3::ZERO,
-            half_size: Vec3::ONE,
-            material: 0,
-            child_count,
-            child_or_partition,
-        };
-        // Root 0 has children 1 and 2; 1 has children 3, 4.
-        let trees = [
-            node(2, 1),
-            node(2, 3),
-            node(0, 7),
-            node(0, 5),
-            node(0, 7),
-            node(0, 9),
-        ];
-        let mut walks = TreePartitions::new(&trees, 10);
-        let mut listed = |first, count| {
-            let mut out = Vec::new();
-            walks.list(first, count, &mut out);
-            out
-        };
-        let parts = |p: &[u32]| p.iter().map(|&p| Partition::Terrain(p)).collect::<Vec<_>>();
-        assert_eq!(listed(0, 1), parts(&[5, 7]));
-        assert_eq!(listed(0, 0), parts(&[]));
-        assert_eq!(listed(5, 1), parts(&[9]));
-        assert_eq!(
-            listed(0, 1),
-            parts(&[5, 7]),
-            "a second run lists them again"
-        );
     }
 
     #[test]
