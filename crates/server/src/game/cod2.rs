@@ -1429,6 +1429,9 @@ impl Cod2Level {
                 p.ps.velocity.y = v.y;
                 p.ps.pm_time = 300;
                 p.ps.pm_flags |= vcod_cod2::pmove::pmf::TIME_LAND;
+                if let Some(b) = &mut self.rt.host.cod2_mut().clients[i].body {
+                    b.velocity = p.ps.velocity;
+                }
             }
         }
         let contents = vcod_common::movetrace::CONTENTS_CORPSE;
