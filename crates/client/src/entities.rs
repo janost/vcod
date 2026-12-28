@@ -807,6 +807,8 @@ struct EntityAnim {
     visual: EntityVisual,
     /// The record's legs and torso swings (combat doc 16.3, 16.4).
     body: BodyAngles,
+    /// The `eFlags` teleport bit when `body` was last stepped.
+    teleport: Option<i32>,
     /// 1.5's and UO's controls as eased so far (cgame uo 0x30005730).
     controls: Option<Controllers>,
     /// 1.5's and UO's stance window (`ci+0x4a4` 1.5b, `ci+0x4c0` UO).
@@ -918,7 +920,8 @@ fn seen(ent: &EntityState, p: &Cod1Wire) -> Seen {
 }
 
 /// Steps a body's clips (0x30004e40, called at 0x300282b4); frames it was out of the snapshot
-/// advance nothing (0x3001bd00). `present` is the render time the entity was last seen.
+/// advance nothing (0x3001bd00). `present` is the render time the entity was last seen. Whether
+/// there were such frames.
 fn step_clocks(
     (legs, torso, window, present): (&mut ChannelClock, &mut ChannelClock, &mut i32, &mut i32),
     anims: &PlayerAnims,
@@ -927,7 +930,7 @@ fn step_clocks(
     seen: &Seen,
     at: Times,
     frametime_ms: i32,
-) {
+) -> bool {
     let unseen = at
         .clock_ms
         .wrapping_sub(frametime_ms)
@@ -938,6 +941,7 @@ fn step_clocks(
     }
     *present = at.clock_ms;
     update_channels((legs, torso, window), anims, rules, wires, seen, at);
+    unseen > 0
 }
 
 /// Legs, torso, the stance window, the render time last seen.
@@ -1039,6 +1043,15 @@ impl TurretLeaves {
 }
 
 impl EntityAnim {
+    /// `CG_ResetEntity`'s player arm (cgame 0x3002f840): a living body back in the view, or whose
+    /// teleport bit flipped.
+    fn enter(&mut self, away: bool, eflags: i32, view: Vec3) {
+        let bit = eflags & EF_TELEPORT_BIT;
+        if (self.teleport.replace(bit) != Some(bit) || away) && eflags & EF_DEAD == 0 {
+            self.body.face(view.to_array());
+        }
+    }
+
     fn new(key: Vec<String>, skel: &Rc<Skeleton>, now_ms: i32) -> EntityAnim {
         EntityAnim {
             key,
@@ -1048,6 +1061,7 @@ impl EntityAnim {
             torso: ChannelClock::default(),
             visual: EntityVisual::None,
             body: BodyAngles::default(),
+            teleport: None,
             controls: None,
             stance_window_ms: 0,
             seat: SeatLeaves::default(),
@@ -2346,6 +2360,7 @@ fn draw_player(
             torso: st.torso,
             visual: EntityVisual::None,
             body: st.body,
+            teleport: st.teleport,
             controls: st.controls,
             stance_window_ms: st.stance_window_ms,
             seat: st.seat.clone(),
@@ -2511,11 +2526,12 @@ fn step_player_pose(
         &mut st.present_ms,
     );
     let wires = (legs_wire, torso_wire);
-    step_clocks(clocks, anims, rules, wires, &seen(ent, p), at, frametime_ms);
+    let away = step_clocks(clocks, anims, rules, wires, &seen(ent, p), at, frametime_ms);
 
     // A corpse's aim fields are stale and would twist the body forever. A gunner runs no
     // controllers (cgame 0x30004710).
     let controllers = if etype == ET_PLAYER {
+        st.enter(away, eflags, angles);
         // `CG_PlayerAnimation` (0x30004e40) swings the legs, torso and torso pitch after the lerped
         // view every frame, then reads the legs anim's record.
         let surf_type = ent.get(p, EsField::SurfType);
@@ -2935,6 +2951,25 @@ mod tests {
         t.next(None);
         t.next(Some(fire.clone()));
         assert_eq!(t.left, None, "remounted on the group it left");
+    }
+
+    #[test]
+    fn a_player_new_to_the_view_stands_along_his_own() {
+        let skel = Rc::new(Skeleton::build(&[]));
+        let mut st = EntityAnim::new(Vec::new(), &skel, 0);
+        for (yaw, away, eflags, settled, case) in [
+            (200.0, false, 0, true, "first drawn"),
+            (90.0, false, 0, false, "turning in the view"),
+            (0.0, true, 0, true, "back in the view"),
+            (120.0, false, EF_TELEPORT_BIT, true, "respawned"),
+            (240.0, false, EF_DEAD, false, "dead"),
+        ] {
+            st.enter(away, eflags, Vec3::new(10.0, yaw, 0.0));
+            let turn = |a: f32| vcod_common::pmove::aim::angle_subtract(a, yaw).abs();
+            let b = &st.body;
+            let at_rest = turn(b.legs_yaw) < 0.01 && turn(b.torso_yaw) < 0.01;
+            assert_eq!(at_rest, settled, "{case}: {b:?}");
+        }
     }
 
     /// To what is left of 400 ms, as the server's does.

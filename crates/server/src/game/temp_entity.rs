@@ -134,6 +134,13 @@ pub fn visible_to(te: &TempEntity, client_num: usize) -> bool {
     te.scope.admits(client_num)
 }
 
+/// The entities a snapshot whose `ps.clientNum` is `viewer` leaves out.
+pub fn withheld(scopes: &[(u32, Scope)], viewer: usize) -> std::collections::HashSet<u32> {
+    (scopes.iter().filter(|(_, s)| !s.admits(viewer)))
+        .map(|(n, _)| *n)
+        .collect()
+}
+
 impl Scope {
     /// [`visible_to`] for the scope alone, which is what an archived frame
     /// keeps of a temp entity.

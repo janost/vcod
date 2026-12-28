@@ -2,7 +2,7 @@
 //! docs/research/cod11-gsc-language.md.
 
 use crate::Dialect;
-use crate::ast::Pos;
+use crate::ast::{Cast, Pos};
 use crate::compile::CompileError;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -44,7 +44,12 @@ pub enum Tok {
     MinusAssign,
     StarAssign,
     SlashAssign,
+    PercentAssign,
+    AmpAssign,
     PipeAssign,
+    CaretAssign,
+    ShlAssign,
+    ShrAssign,
     PlusPlus,
     MinusMinus,
     EqEq,
@@ -58,10 +63,12 @@ pub enum Tok {
     Not,
     Amp,
     Pipe,
-    /// CoD4's `<<` and `>>`; two `<` or `>` in the older dialects.
     Shl,
     Shr,
     Caret,
+    Tilde,
+    /// `(int)` and its like, one token under CoD1 (docs/research/cod11-gsc-language.md 4.1).
+    Cast(Cast),
     Dot,
     Comma,
     Semi,
@@ -114,7 +121,12 @@ impl std::fmt::Display for Tok {
             Tok::MinusAssign => "-=",
             Tok::StarAssign => "*=",
             Tok::SlashAssign => "/=",
+            Tok::PercentAssign => "%=",
+            Tok::AmpAssign => "&=",
             Tok::PipeAssign => "|=",
+            Tok::CaretAssign => "^=",
+            Tok::ShlAssign => "<<=",
+            Tok::ShrAssign => ">>=",
             Tok::PlusPlus => "++",
             Tok::MinusMinus => "--",
             Tok::EqEq => "==",
@@ -131,6 +143,8 @@ impl std::fmt::Display for Tok {
             Tok::Shl => "<<",
             Tok::Shr => ">>",
             Tok::Caret => "^",
+            Tok::Tilde => "~",
+            Tok::Cast(cast) => cast.token(),
             Tok::Dot => ".",
             Tok::Comma => ",",
             Tok::Semi => ";",
@@ -460,10 +474,31 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// CoD1's cast tokens: this exact text, so `( int )` and `(INT)` hold a variable and `f(int)` is
+    /// a syntax error.
+    fn cast(&mut self) -> Option<Tok> {
+        let cast = Cast::ALL
+            .into_iter()
+            .find(|c| self.b[self.i..].starts_with(c.token().as_bytes()))
+            .filter(|_| self.dialect == Dialect::Cod1)?;
+        self.i += cast.token().len();
+        Some(Tok::Cast(cast))
+    }
+
+    fn shift_assign(&mut self) -> Option<Tok> {
+        let tok = match self.b.get(self.i..self.i + 3)? {
+            b"<<=" => Tok::ShlAssign,
+            b">>=" => Tok::ShrAssign,
+            _ => return None,
+        };
+        self.i += 3;
+        Some(tok)
+    }
+
     fn two_char_op(&mut self) -> Option<Tok> {
         let tok = match (self.peek()?, self.peek_at(1)) {
-            (b'<', Some(b'<')) if self.dialect == Dialect::Cod4 => Tok::Shl,
-            (b'>', Some(b'>')) if self.dialect == Dialect::Cod4 => Tok::Shr,
+            (b'<', Some(b'<')) => Tok::Shl,
+            (b'>', Some(b'>')) => Tok::Shr,
             (b':', Some(b':')) => Tok::ColonColon,
             (b'=', Some(b'=')) => Tok::EqEq,
             (b'!', Some(b'=')) => Tok::NotEq,
@@ -475,7 +510,10 @@ impl<'a> Lexer<'a> {
             (b'-', Some(b'=')) => Tok::MinusAssign,
             (b'*', Some(b'=')) => Tok::StarAssign,
             (b'/', Some(b'=')) => Tok::SlashAssign,
+            (b'%', Some(b'=')) => Tok::PercentAssign,
+            (b'&', Some(b'=')) => Tok::AmpAssign,
             (b'|', Some(b'=')) => Tok::PipeAssign,
+            (b'^', Some(b'=')) => Tok::CaretAssign,
             (b'+', Some(b'+')) => Tok::PlusPlus,
             (b'-', Some(b'-')) => Tok::MinusMinus,
             _ => return None,
@@ -497,6 +535,7 @@ impl<'a> Lexer<'a> {
             b'&' => Tok::Amp,
             b'|' => Tok::Pipe,
             b'^' => Tok::Caret,
+            b'~' => Tok::Tilde,
             b'.' => Tok::Dot,
             b',' => Tok::Comma,
             b';' => Tok::Semi,
@@ -526,7 +565,7 @@ impl<'a> Lexer<'a> {
             } else if c == b'&' && self.peek_at(1) == Some(b'"') {
                 self.i += 1;
                 Tok::Localized(self.read_string()?)
-            } else if c == b'%' {
+            } else if c == b'%' && self.peek_at(1) != Some(b'=') {
                 self.i += 1;
                 // Retail also accepts the tight `i%count` for modulo (`probe_lexer`), so a `%`
                 // after something able to end an expression is the operator.
@@ -554,7 +593,11 @@ impl<'a> Lexer<'a> {
                     }
                     None => keyword(&text).unwrap_or(Tok::Ident(text)),
                 }
-            } else if let Some(t) = self.two_char_op() {
+            } else if let Some(t) = self
+                .cast()
+                .or_else(|| self.shift_assign())
+                .or_else(|| self.two_char_op())
+            {
                 t
             } else if let Some(t) = self.one_char_op() {
                 t

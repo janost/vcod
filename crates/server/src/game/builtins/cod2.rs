@@ -59,6 +59,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("radiusdamage", radius_damage),
     ("setnormalhealth", set_normal_health),
     ("setstablemissile", set_stable_missile),
+    ("showtoplayer", super::entity::show_to_player),
     ("setteamscore", set_team_score),
     ("setwaypoint", set_waypoint),
     ("setplayernamestring", super::hud::set_player_name_string),

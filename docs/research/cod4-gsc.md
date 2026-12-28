@@ -31,11 +31,9 @@ dialect, `crates/gsc/examples/gsc_census.rs` (`DIALECT=cod4
 BUILTINS=<names>`) fails one of the 130 files and leaves three names in no
 builtin table. VERIFIED (census run). Additions:
 
-- `<<`, `>>`: integer only, lexed only under `Dialect::Cod4`. Corpus use:
-  `_rank.gsc` 667 `(addonMask<<16) | (1<<16)`. VERIFIED (the parse
-  failure). They bind between the relational operators and `+`/`-`, as in
-  C. INFERRED from the opcode order (`OP_shift_left` between
-  `OP_greater_equal` and `OP_plus`).
+- `<<`, `>>`: integer only, in every game (cod11-gsc-language.md 4.1, with
+  the compound assignments, `~`, the clauses of a `for` and the casts).
+  Corpus use: `_rank.gsc` 667 `(addonMask<<16) | (1<<16)`.
 - `waittillmatch(event, value...)` (five calls: `common_scripts/utility.gsc`
   26, `_helicopter.gsc` 538, 543, 795, 879) and `prof_begin`/`prof_end`
   are in none of section 2's tables and not in the binary's strings.
@@ -538,11 +536,13 @@ On ours (`game::cod4::vehicle`):
   VERIFIED (the disassembly). vcod starts it at the eye. INFERRED (the
   code). It bursts on impact (`MOD_PROJECTILE`, splash
   `MOD_PROJECTILE_SPLASH`) or at `projLifetime`. INFERRED.
-- `playFxOnTag(fx, ent, tag)`: `"%02d%s"` into the effect tags from 1698,
-  `EV_PLAY_FX_ON_TAG` (56, VERIFIED, `vcod_cod4::net::events`) on the
-  entity, tag checked against the model's bones (`model_tags`). INFERRED
-  (`Scr_PlayFXOnTag`). Trap: a CoD1 model check failed every plane's and
-  bomb's call.
+- `playFxOnTag(fx, ent, tag)` (0x80bdec6): three arguments, the id in
+  1..99, an entity with a model, no `"` in the tag, a tag its DObj has
+  (0x817c2f8); then `"%02d%s"` (the tag in lower case, 0x81604ec) into the
+  effect tags from 1698 and `EV_PLAY_FX_ON_TAG` (56) through `G_AddEvent`
+  (0x80ca0d2), which writes a player's playerstate ring and any other
+  entity's own. VERIFIED (the instructions). Trap: a CoD1 model check failed
+  every plane's and bomb's call.
 - `physicsLaunch([contact, force])` (0x809afb4): `script_brushmodel`,
   `script_model`, `script_origin` or `light`; both vectors or neither
   (zeros); a second launch errors ("physicslaunch called more than once
@@ -4630,7 +4630,7 @@ part a sedan loses, spawns a `script_origin` at `getTagOrigin(tag)` and
 
 - The linkTo builtin (`cod4_lnxded` 0x80c3160..0x80c32a7) looks the tag up
   through 0x817c2f8 and names `failed to link entity since tag '%s' does
-  not exist in parent model '%s'` (0x821e8ac, pushed at 0x80c3293) only on
+  not exist in parent model '%s'` (0x821e98c, pushed at 0x80c3293) only on
   a negative index; `getTagOrigin`'s miss reads `tag '%s' does not exist
   in model '%s' (or any attached submodels)` (0x821e148, pushed at
   0x80c008f). VERIFIED (the instructions). Both search the entity's DObj,
@@ -4651,6 +4651,21 @@ part a sedan loses, spawns a `script_origin` at `getTagOrigin(tag)` and
   fire breaks cars and barrels as a script's `radiusDamage` does
   (`game::cod4::entity_damage`, cod4-combat.md 13).
 
+#### 9.4.1 A tag of a player
+
+- The parent's own frame is `r.currentOrigin` and the axis of
+  `r.currentAngles`, a player's (0, yaw, 0); the tag's bone in the DObj goes
+  through both, for a player as for a model. VERIFIED live: a probe `war` on
+  retail's mp_backlot links a `script_origin` to `J_Spine4` of a test client
+  with zero offsets, and each frame it stands where `getTagOrigin("j_spine4")`
+  reads, -3.29047 0.000244141 51.7578 off his origin, its angles 272.695
+  0.0348552 -90.0367. One linked without offsets 100 above him keeps that
+  place. Both ride on once he is dead. vcod's server prints the same digits
+  for a standing bot (`posed_body_tag`).
+- In the frame of a client's first spawn after his connect he has no DObj and
+  the link is an error (`failed to link entity since parent model '%s' is
+  invalid`, 0x821e950). VERIFIED live. vcod takes the bind pose there.
+
 ### 9.5 What a mod's script calls
 
 Read off the handlers in `cod4_lnxded`. VERIFIED (the instructions):
@@ -4670,6 +4685,37 @@ Read off the handlers in `cod4_lnxded`. VERIFIED (the instructions):
 | `openFile`, `closeFile`, `fPrintLn`, `fPrintFields`, `fReadLn`, `fGetArg` | 0x80bb016, 0x80bb01c, 0x80bb022, 0x80c1c16, 0x80bb028, 0x80bb02e | empty: undefined, no file |
 | `precacheTurret(weapon)` | 0x80bcd46 | an error past the level's first wait (0x821d8c0), then `G_GetWeaponIndexForName` (0x80a2182), which registers while `level.initializing` (0x836f6dc) is set and only looks up after |
 | `spawnTurret(classname, origin, weapon)` | 0x80c0f52 | `G_Spawn` (0x80cbbe8), the classname, `r.currentOrigin` (+0x13c), `G_SpawnTurret` (0x80b6e9a), the entity |
+
+| `allowSprint(on)`, `allowJump(on)` | 0x80a889c, 0x80a8932 | `ps.pm_flags` 0x40000 and 0x80000, off for a true value and on for 0; no check of the argument count. Read by the start of a sprint alone (0x8057164) and by the jump check (0x8050a53): a sprint under way runs on, a mantle is free |
+| `allowADS(on)` | 0x80ab852 | exactly one argument, else `USAGE: <player> allowads( <boolean> )` (0x8218d24). A true value clears `ps.weapFlags` 0x20; 0 sets it and runs `PM_ExitAimDownSight` (0x805fcfe) at once: event 14 (`EV_RESET_ADS`), then `pm_flags` 0x10 off |
+| `showToPlayer(player)` | 0x80c4252 | clears `s.eFlags` 0x20 and the player's bit of `r.clientMask` (+0xf8); an entity number over 63 is the error `showToClient error: param must be a client entity` (0x821eaf4). On an entity `hide` did not hide it changes nothing |
+| `hide()`, `show()` | 0x80c4138, 0x80c418e | `eFlags` 0x20 on and both mask words -1; the flag off and both 0. `ClientSpawn` writes neither word, so a hidden player stays hidden over a respawn; `G_FreeEntity` ends it |
+| `playSoundToPlayer(alias, player)` | 0x80c26ea | `playSoundToTeam`'s temp entity (3.1) with the one client's bit clear; `entity %i is not a player` for another entity, raised after the temp entity is made |
+| `stopLocalSound(alias)` | 0x80a9bde | `k <index>`, reliable, off the same index `playLocalSound` takes. No second argument is read, so a mod's fade does nothing |
+| `ambientStop([fade])` | 0x80c146c | configstring 821 to `t\<level.time + fade ms>` with no `n`; a negative fade is an error. The client: cod4-sound.md 4 |
+| `distance2D(a, b)` | 0x80be934 | `Vec2Distance` (0x8191648): x and y on the x87 stack, stored once |
+| `weaponType(name)` | 0x80bd866 | def+0x12c through 0x826c8e8: `bullet`, `grenade`, `projectile`, `binoculars`. A name with no weapon, `none` included, is a parameter error (0x80bc440), unlike `weaponClass`'s `none` |
+| `weaponIsBoltAction(name)`, `weaponIsSemiAuto(name)` | 0x80bd676, 0x80bd6c0 | `boltAction` (def+0x4e8); `fireType` (def+0x140) equal to 1. The two overlap: `m40a3_mp` and `winchester1200_mp` answer 1 to both. A burst weapon (`m16_mp`) is not semi-automatic |
+| `getNumParts(model)`, `getPartName(model, i)` | 0x80c00d8, 0x80c0104 | `XModel::numBones` (+4) and the name at `boneNames` (+8), in the xmodel's own order, every bone a part; `index out of range (0 - %d)` past the end or under 0. The model is a name, loaded or not: one the zones lack gives the default model's two bones |
+| `getNormalHealth()` | 0x80c3bea | a player's health over his `maxHealth` as a float, 0 at 0; any other entity's health as it is |
+| `getWeaponsListPrimaries()` | 0x80abdd0 | `getWeaponsList` (0x80abeba) keeping `inventoryType` (def+0x13c) 0, by weapon number: a sidearm is one, a grenade, an `item` (the RPG, the claymore) and an attached launcher are not |
+
+The part lists, the four weapon answers over 13 weapons, both weapon lists,
+`distance2D` and `getNormalHealth` were also asked of retail on mp_backlot by a
+probe `war`. VERIFIED live. `vehicle_80s_sedan1_silv_destructible_mp` has 48
+parts, `tag_origin` first and `tag_mirror_right` last. vcod's server prints
+every line of the probe alike.
+
+Both live snapshot builders send an entity with a live `r.broadcastTime`
+(+0x104; `playLoopSound` sets -1 at 0x80c3e00) before they read the mask
+(0x817a9ee..0x817a991), so retail sends a hidden entity that loops a sound.
+VERIFIED (the instructions). vcod's hidden ones are never sent.
+
+vcod: `Cod4ClientState::weap_flags` and `barred_moves` hold the scripts' bits,
+which the end frame writes onto the playerstate, so the client predicts from
+them; `GEntity::hidden_from` is the mask, and
+`ScriptRuntime::snapshot_scopes` is what the snapshot and the killcam's archive
+read of it.
 
 `G_SpawnTurret` takes the weapon's number first. 0 is a `Com_Error` that drops
 the server (`bad weaponinfo '%s' specified for turret`, 0x821aef0), a class
@@ -4757,14 +4803,14 @@ VERIFIED (both consoles, 8.1's table).
   (0x8170320), then a tail call of the game's `ClientUserinfoChanged`
   (0x80a8068). VERIFIED.
 - `ClientUserinfoChanged` reads `cg_predictItems`. Unless the client's
-  `sess.connected` (+0x2f8c) is 2 and the level's name mode (0x836f6d8) is
+  `sess.connected` (+0x2f8c) is 2 and the level's name mode (0x836f8d8) is
   set, it cleans the userinfo's `name` into the client state's name
   (+0x3048: leading spaces dropped, at most 15 characters, `UnnamedPlayer`
   when empty) and copies it into `newnetname` (+0x2fd8); with both set it
   cleans the name into `newnetname` alone. VERIFIED (0x80a811e..0x80a8213,
   0x80a829f..). `updateClientNames` (0x80bd356) copies `newnetname` over the
   name of each client in the game, a script error out of `manual_change`
-  (0x821d8a8). VERIFIED (0x80bd35f..0x80bd40d). The cleaning drops every
+  (0x821d988). VERIFIED (0x80bd35f..0x80bd40d). The cleaning drops every
   colour pair (0x80a8284) and a fourth space in a row (0x80a826b..0x80a8279).
   VERIFIED (the instructions).
 - `setClientNameMode`: stock `war`, `dm`, `dom`, `koth` and `sab` pass

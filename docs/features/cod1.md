@@ -153,6 +153,9 @@ HUD and menus:
   spread, health, ammo, stance, compass with objectives and teammates,
   retail's pick-up and swap hints, hit direction with the red flash,
   chat, announcements, the "You killed" centre print.
+- The name of the player under the crosshair for his teammates and for
+  spectators (`cg_drawCrosshairNames`), coloured by the health the server
+  sends. In UO, a vehicle names its driver.
 - `cg_hudAlpha` dims the pieces retail's dims (cod11-hud-protocol.md 9.17).
 - The gametype script's HUD elements (S&D clock, bomb icons, progress
   bar) in retail's fonts. Head icons over players, the talk balloon on a
@@ -450,7 +453,7 @@ Server:
   `getnormalhealth`, `getnumparts`, `getpartname`, `getweaponclassname`,
   `getweaponmodel`, `isdoorlocked`, `line`, `lockdoor`, `reset`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
-  `setwinningteam`, `unlockdoor`, `updateclientnames`.
+  `setwinningteam`, `unlockdoor`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,
@@ -471,6 +474,8 @@ Server:
   own code; its entity line counts every in-use entity, where retail counts
   those script has reached. `stringUsage` prints retail's report with vcod's
   VM numbers.
+- The teammate under a player's crosshair is not looked up, so his name
+  draws white where a retail server's health colours it.
 - Bans: no authorize server. Bans live in 1.5's `ban.txt`, keyed on the guid an off-LAN address stands in for; retail
   1.1 hands them to Activision's authorize server. On 1.1 a ban refuses
   an off-LAN address and leaves the banned player connected until he

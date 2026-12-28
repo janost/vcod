@@ -4,6 +4,7 @@
 pub mod centerprint;
 pub mod chat;
 pub mod cod2elem;
+pub mod crosshair_names;
 pub mod font;
 pub mod friends;
 pub mod hudelem;
@@ -151,6 +152,7 @@ pub struct Hud {
     timeout: timeout::MatchTimeout,
     vote: vote::Vote,
     complaint: vote::Complaint,
+    names: crosshair_names::CrosshairNames,
     /// The newest snapshot's `(clientNum, stats[5])` ([`Self::track_spawn`]);
     /// `None` from a gamestate or a restart until the next snapshot.
     spawn: Option<(i32, i32)>,
@@ -213,21 +215,37 @@ pub struct HudFrame<'a> {
     pub weapon_select: u8,
     /// The gamestate's client number, the local client's.
     pub own_client: Option<u32>,
+    /// Whom the drawn view points at ([`crosshair_names::scan`]).
+    pub crosshair_client: Option<u32>,
     /// The server's `ip:port`, which the scoreboard's footer shows.
     pub server_address: Option<&'a str>,
     /// The server runs our cmds no more (`CmdRing::interrupted`).
     pub interrupted: bool,
 }
 
-/// `cg_drawCrosshair` and `cg_drawStatus`, read as the cgame's vmCvar integers, and
-/// `cg_hudAlpha` (docs/research/cod11-hud-protocol.md 9.1, 9.17).
+/// `cg_drawCrosshair`, `cg_drawStatus` and `cg_drawCrosshairNames`, read as the cgame's vmCvar
+/// integers, and `cg_hudAlpha` (docs/research/cod11-hud-protocol.md 9.1, 9.17).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawToggles {
     /// The weapon crosshair and the mounted gun's reticle.
     pub crosshair: bool,
     /// The `hud.menu` HUD (owner draws included) and the hudelems.
     pub status: bool,
+    pub names: bool,
     pub alpha: f32,
+}
+
+impl DrawToggles {
+    pub fn read(shell: &crate::console::shell::Shell) -> DrawToggles {
+        let int = |name: &str| shell.cvar_f32(name) as i32;
+        DrawToggles {
+            crosshair: int("cg_drawCrosshair") != 0,
+            status: int("cg_drawStatus") != 0,
+            // 0x30016f70 returns on a negative `cg_drawCrosshair` alone.
+            names: int("cg_drawCrosshair") >= 0 && int("cg_drawCrosshairNames") != 0,
+            alpha: shell.cvar_f32("cg_hudAlpha"),
+        }
+    }
 }
 
 impl Default for DrawToggles {
@@ -235,6 +253,7 @@ impl Default for DrawToggles {
         DrawToggles {
             crosshair: true,
             status: true,
+            names: true,
             alpha: 1.0,
         }
     }
@@ -261,6 +280,7 @@ impl Hud {
             timeout: timeout::MatchTimeout::default(),
             vote: vote::Vote::default(),
             complaint: vote::Complaint::default(),
+            names: Default::default(),
             spawn: None,
             vote_sound: false,
             bob: Default::default(),
@@ -400,6 +420,7 @@ impl Hud {
         self.player = PlayerHud::default();
         self.vote = vote::Vote::default();
         self.complaint = vote::Complaint::default();
+        self.names = Default::default();
         self.vote_sound = false;
         self.drawn_view = None;
     }
@@ -492,7 +513,8 @@ impl Hud {
         let edges = (f.cvar)("vc_widescreen").is_none_or(|c| vcod_common::text::atoi_msvc(&c) != 0);
         let v = hudelem::Virtual::with_edges(screen, edges);
         let pm_type = |ps: &PlayerState| ps.get(f.protocol, PsField::PmType);
-        match f.ps.filter(|ps| draws_native_hud(pm_type(ps))) {
+        let native = f.ps.filter(|ps| draws_native_hud(pm_type(ps)));
+        match native {
             Some(ps) => {
                 let friends = compass_friends(ps, f);
                 let mut view = player_view(ps, &friends, f);
@@ -510,13 +532,14 @@ impl Hud {
                     scope: scope::Layout::of(f.protocol),
                 };
                 self.player.build(&view, &cx, f.server_time, &v, &mut out);
-                // `Menu_PaintAll` paints the rest of hud.menu over the native items.
-                if f.draw.status {
-                    self.hud_menu
-                        .build(&self.fonts, &v, f.localized, f.cvar, &mut out);
-                }
             }
             None => self.player.hidden(),
+        }
+        self.crosshair_name(f, &v, &mut out);
+        // `Menu_PaintAll` paints the rest of hud.menu over the native items.
+        if native.is_some() && f.draw.status {
+            self.hud_menu
+                .build(&self.fonts, &v, f.localized, f.cvar, &mut out);
         }
         // The 2D pass draws only the scoreboard at intermission (pm_type 5),
         // no hudelems (cod11-hud-protocol.md 9.1).
@@ -651,6 +674,31 @@ impl Hud {
         }
         out.extend(board);
         out
+    }
+}
+
+impl Hud {
+    /// Neither at the intermission nor for a dead player (0x3001885c, 0x30018887).
+    fn crosshair_name(&mut self, f: &HudFrame, v: &Virtual, out: &mut Vec<HudQuad>) {
+        const SCALE: f32 = 0.25;
+        let p = f.protocol;
+        let pm_type = |ps: &&PlayerState| ps.get(p, PsField::PmType);
+        let Some(ps) = f.ps.filter(|ps| pm_type(ps) < 5 && f.draw.names) else {
+            return;
+        };
+        self.names.update(f.crosshair_client, f.server_time);
+        let client = |n: u32| {
+            let c = f.clients.get(&n)?;
+            Some((c.get(p, CsField::Team), c.name(p)))
+        };
+        let own = ps.get(p, PsField::ClientNum) as u32;
+        let stats = [3, 4].map(|i| ps.arrays.stats[i]);
+        if let Some((name, rgba)) = self.names.shown(f.server_time, own, stats, client) {
+            let font = self.fonts.pick(font::Slot::Default, SCALE, 480.0 * v.scale);
+            let style = font::TextStyle::SHADOWED;
+            let v = v.faded(f.draw.alpha);
+            player::menu_text_rgba(font, &name, (345.0, 217.0), SCALE, rgba, style, &v, out);
+        }
     }
 }
 
@@ -1326,6 +1374,7 @@ pub(crate) mod tests {
             draw: DrawToggles::default(),
             weapon_select: 0,
             own_client: None,
+            crosshair_client: None,
             server_address: None,
             interrupted: false,
         }
@@ -1755,6 +1804,58 @@ pub(crate) mod tests {
         assert_eq!(key_lines(false, "1", PMF_FOLLOW), 3);
         assert_eq!(key_lines(true, "1", PMF_FOLLOW), 0);
         assert_eq!(key_lines(false, "0", PMF_FOLLOW), 0);
+    }
+
+    #[test]
+    fn a_crosshair_name_draws_for_a_mate_and_a_spectator() {
+        let p = &PROTOCOL_V1;
+        let loc = Localized::default();
+        // The name's quads: their left edge and brightest colour.
+        let name = |pm_type: i32, mine: i32, now: i32, draw: DrawToggles| {
+            let mut ps = PlayerState::null(p);
+            ps.fields[PlayerState::field_index(p, "pm_type").unwrap()] = pm_type;
+            (ps.arrays.stats[3], ps.arrays.stats[4]) = (7, 100);
+            let clients = [(0, mine), (7, 2)].map(|(n, team)| {
+                let mut c = ClientState::null(p);
+                c.fields[ClientState::field_index(p, "team").unwrap()] = team;
+                c.fields[ClientState::field_index(p, "name[0]").unwrap()] =
+                    i32::from_le_bytes(*b"mate");
+                (n, c)
+            });
+            let clients = BTreeMap::from(clients);
+            let f = |crosshair_client, server_time| HudFrame {
+                crosshair_client,
+                server_time,
+                draw,
+                ..frame(&ps, None, &loc, &clients)
+            };
+            let mut hud = bare_hud();
+            hud.build(&f(Some(7), 0));
+            let quads = hud.build(&f(None, now));
+            let at = |q: &&HudQuad| q.verts[0][0] >= 345.0 && q.rgba[1] == 1.0 && q.rgba[0] == 0.0;
+            quads.iter().find(at).map(|q| (q.verts[0][0], q.rgba[3]))
+        };
+        let on = DrawToggles {
+            status: false,
+            crosshair: false,
+            ..DrawToggles::default()
+        };
+        let off = DrawToggles { names: false, ..on };
+        let (x, alpha) = name(4, TEAM_SPECTATOR, 0, on).expect("a spectator's");
+        assert!((345.0..347.0).contains(&x) && alpha == 0.6, "{x} {alpha}");
+        assert!(name(0, 2, 0, on).is_some(), "a mate's");
+        let fading = name(0, 2, 100, on).expect("fading").1;
+        assert!((fading - 0.3).abs() < 1e-6, "{fading}");
+        for (shown, case) in [
+            (name(0, 2, 150, on), "150 ms on"),
+            (name(0, 1, 0, on), "an enemy's"),
+            (name(0, 0, 0, on), "a viewer on no team"),
+            (name(5, 2, 0, on), "the intermission"),
+            (name(6, 2, 0, on), "a dead viewer"),
+            (name(0, 2, 0, off), "cg_drawCrosshairNames 0"),
+        ] {
+            assert_eq!(shown, None, "{case}");
+        }
     }
 
     /// cod11-hud-protocol.md 9.17.

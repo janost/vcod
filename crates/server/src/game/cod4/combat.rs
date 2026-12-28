@@ -2025,16 +2025,6 @@ impl Cod4Level {
             .collect()
     }
 
-    /// Who may see each temp entity: the numbers `viewer`'s snapshot leaves
-    /// out.
-    pub fn hidden_from(&self, viewer: usize) -> Vec<u32> {
-        self.rt
-            .temp_entities()
-            .filter(|(_, te)| !te.scope.admits(viewer))
-            .map(|(n, _)| n)
-            .collect()
-    }
-
     /// The dropped weapons at rest, where they lie.
     pub fn items_at_rest(&self) -> Vec<Vec3> {
         self.rt

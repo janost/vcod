@@ -214,6 +214,15 @@ impl App {
                 let kept = if p.is_v1() { 64 } else { 128 };
                 ring.interrupted(kept, snap.ps.get(p, PsField::CommandTime), now)
             });
+        let draw = hud::DrawToggles::read(&self.shell);
+        let crosshair_client = newest.filter(|_| draw.names).and_then(|s| {
+            let own = u32::try_from(viewer.ps_client).ok()?;
+            // Where the newest snapshot has them, as the cgame's entity clip meets them.
+            pmove::movers::SnapshotMovers::from_entities(p, &s.entities)
+                .place(world, s.server_time.raw());
+            let view = (cam.pos, cam_forward);
+            hud::crosshair_names::scan(p, &s.entities, own, &entity_pos, world, view)
+        });
         let hud_frame = hud::HudFrame {
             now: time,
             screen_w,
@@ -238,15 +247,12 @@ impl App {
             vehicle_turret_yaw,
             cvar: &client_cvar,
             bound_key: &|cmd| bound_key(&self.shell, &self.localized, p, cmd),
-            draw: hud::DrawToggles {
-                crosshair: self.shell.cvar_f32("cg_drawCrosshair") as i32 != 0,
-                status: self.shell.cvar_f32("cg_drawStatus") as i32 != 0,
-                alpha: self.shell.cvar_f32("cg_hudAlpha"),
-            },
+            draw,
             weapon_select: input.selected(),
             own_client: net
                 .gamestate()
                 .and_then(|g| u32::try_from(g.client_num).ok()),
+            crosshair_client,
             server_address: server_address.as_deref(),
             interrupted,
         };

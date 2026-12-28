@@ -17,8 +17,8 @@ const LEFT_OUT: &[(&str, &str)] = &[
         "a hud element's",
     ),
     (
-        "delete getattachignorecollision hide movegravity moveto notsolid placespawnpoint \
-         playloopsound rotateroll rotateto rotatevelocity show solid stoploopsound",
+        "delete getattachignorecollision movegravity moveto notsolid placespawnpoint \
+         playloopsound rotateroll rotateto rotatevelocity solid stoploopsound",
         "called on the scripts' own entities, never on a player",
     ),
     (
@@ -73,6 +73,17 @@ fn heard(f: &mut Fight, event: i32) -> i32 {
     (seen(f).iter())
         .filter(|e| e.i32("eType") == etype && e.i32("eventParm") > 0 && near(e))
         .count() as i32
+}
+
+/// Whether client 1 sees client 0's body.
+fn shown(f: &mut Fight) -> i32 {
+    i32::from(seen(f).iter().any(|e| e.number == 0))
+}
+
+/// Whether client 0's playerstate ring holds `EV_PLAY_FX_ON_TAG`.
+fn fx_on_him(f: &mut Fight) -> i32 {
+    let event = vcod_cod2::net::events::EV_PLAY_FX_ON_TAG;
+    i32::from((0..4).any(|k| ps(f, &format!("events[{k}]")) == event))
 }
 
 /// The weapons client 0 holds.
@@ -152,6 +163,22 @@ const ROWS: &[Row<Fight>] = rows! {
     // The body and what hangs on it.
     playsound: "self playSound(\"MP_bomb_plant\");"
         => |f| heard(f, vcod_cod2::net::events::EV_SOUND_ALIAS), By(1);
+    playfxontag: "playFxOnTag(1, self, \"J_Head\");" => fx_on_him, Is(1);
+    hide: "self hide();" => shown, Is(0);
+    show: "self show();" => shown, Is(1);
+    hide: "self hide();" => shown, Is(0);
+    showtoplayer: "self showToPlayer(self);" => shown, By(0);
+    showtoplayer: "self showToPlayer(getEntArray(\"player\", \"classname\")[1]);" => shown, Is(1);
+    // The spine marker of AWE's stance check.
+    linkto: "level.hold = spawn(\"script_origin\", (0, 0, 0)); \
+         level.hold linkTo(self, \"J_Spine4\", (0, 0, 0), (0, 0, 0));"
+        => |f| f.level.rt.host.links.tagged().count() as i32, By(1);
+    linkto: "up = level.hold.origin - self.origin; \
+         level.r = length((up[0], up[1], 0)) < 15 && up[2] > 40 && up[2] < 60; \
+         level.hold.origin = self.origin + (0, 0, 100); level.hold linkTo(self, \"j_spine4\");"
+        => answer, Is(1);
+    linkto: "level.r = int(level.hold.origin[2] - self.origin[2] + 0.5); level.hold delete();"
+        => answer, Is(100);
     pingplayer: "self pingPlayer();" => |f| body(f, "eFlags") & 0x40_0000, Is(0x40_0000);
     getattachsize: "level.r = self getAttachSize();"
         => |f| i32::from(answer(f) == attached(f)), Is(1);
@@ -210,6 +237,9 @@ const ROWS: &[Row<Fight>] = rows! {
          radiusDamage(self.origin + (0, 0, 10), 60, 20, 20);" => |f| stat(f, 0), By(-20);
     spawn: "self setPlayerAngles((10, 30, 0)); self spawn(self.origin, (0, 200, 0)); \
          a = self getPlayerAngles(); level.r = int(a[1] + 0.5);" => answer, Is(200);
+    // `r.clientMask` is the entity's, which a spawn leaves alone.
+    hide: "self hide(); self spawn(self.origin, self.angles);" => shown, Is(0);
+    show: "self show();" => shown, Is(1);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"

@@ -23,16 +23,31 @@ pub enum BinOp {
     BitAnd,
     BitOr,
     BitXor,
-    /// CoD4's `<<` and `>>`. Integer only.
+    /// `<<` and `>>`. Integer only.
     Shl,
     Shr,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cast {
+    Bool,
     Int,
     Float,
-    Vector,
+    String,
+}
+
+impl Cast {
+    pub const ALL: [Cast; 4] = [Cast::Bool, Cast::Int, Cast::Float, Cast::String];
+
+    /// The cast as the source spells it.
+    pub fn token(self) -> &'static str {
+        match self {
+            Cast::Bool => "(bool)",
+            Cast::Int => "(int)",
+            Cast::Float => "(float)",
+            Cast::String => "(string)",
+        }
+    }
 }
 
 /// A token's place in its file: 1-based line, 0-based byte column.
@@ -96,6 +111,8 @@ pub enum ExprKind {
     },
     Bin(BinOp, Box<Expr>, Box<Expr>),
     Not(Box<Expr>),
+    /// `~x`. Integer only.
+    BitNot(Box<Expr>),
     Cast(Cast, Box<Expr>),
 }
 
@@ -156,6 +173,8 @@ pub enum StmtKind {
     /// not a separate field, because its lexical position matters.
     Switch {
         subject: Expr,
+        /// What stands before the first label: compiled and never run, on CoD1 alone.
+        lead: Vec<Stmt>,
         arms: Vec<SwitchArm>,
     },
     Return(Option<Expr>),

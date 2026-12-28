@@ -379,6 +379,7 @@ pub(crate) fn step_body(
         clock_ms: render_time,
         snapshot_ms,
     };
+    body.enter(frame);
     body.advance(anims, frame, at, frametime_ms, swing_speed);
 }
 
@@ -618,6 +619,21 @@ mod tests {
         assert_eq!(scene.bodies.len(), 2);
         scene.posed(&none, &fs, &players[..1], 1300, 50, 1300);
         assert_eq!(scene.bodies.len(), 1);
+
+        // The legs' yaw off the view, a frame each.
+        let mut watched = players[1].clone();
+        for (t, yaw, bit, turned, case) in [
+            (1350, 200.0, 0, false, "back in the view"),
+            (1400, 90.0, 0, true, "turning in it"),
+            (1450, 0.0, 2, false, "teleported"),
+            (1500, 0.0, 2, false, "standing there"),
+        ] {
+            watched.frame.angles = [0.0, yaw, 0.0];
+            watched.frame.eflags = bit;
+            scene.posed(&none, &fs, std::slice::from_ref(&watched), t, 50, t);
+            let legs = scene.bodies[&3].body.controls().origin[1];
+            assert_eq!(legs.abs() > 1.0, turned, "{case}: {legs}");
+        }
     }
 
     /// `CG_ResetEntity`'s tree clone; one whose client has no body drawn starts cold.

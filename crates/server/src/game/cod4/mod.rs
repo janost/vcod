@@ -872,8 +872,13 @@ pub struct Cod4ClientState {
     pub perks: u32,
     /// Weapons, ammo and clips.
     pub loadout: weapons::Loadout,
-    /// `ps.weapFlags` (`disableWeapons` sets 0x80).
+    /// The `ps.weapFlags` bits the scripts own: `disableWeapons`' 0x80, `allowADS`' 0x20.
     pub weap_flags: u32,
+    /// The `ps.pm_flags` bits the scripts own: `allowSprint`'s and `allowJump`'s.
+    pub barred_moves: u32,
+    /// The events the scripts raised on his playerstate this frame, number and parm, for the end
+    /// frame to add.
+    pub events: Vec<(u32, u32)>,
     /// `ps.hudElemLastAssignedSoundID`, which `setPulseFX` steps.
     pub hud_sound_id: i32,
     /// `PMF_SHELLSHOCKED` as `shellShock` (on) or `stopShellShock` (off)

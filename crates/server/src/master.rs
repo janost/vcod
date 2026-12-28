@@ -29,18 +29,35 @@ pub const MAX_MASTERS: usize = 5;
 /// [`resolve`], or a test's.
 pub type Resolver = fn(&str) -> Option<SocketAddr>;
 
+/// A `sv_masterN` cvar as `SV_MasterGameCompleteStatus` reads it.
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    /// `cvar->modified`: the command looks it up.
+    Modified,
+    Read,
+    /// The command's lookup failed and emptied it.
+    Cleared,
+}
+
+/// A lookup on its own thread.
+struct Lookup {
+    answer: Receiver<Option<SocketAddr>>,
+    /// It took [`Mark::Modified`], and a failure gives it back.
+    took_mark: bool,
+}
+
 /// `sv_master1..5`, their resolved addresses and `svs.nextHeartbeatTime`.
 pub struct Masters {
     names: [String; MAX_MASTERS],
-    /// `cvar->modified`: resolve again before the next send.
-    dirty: [bool; MAX_MASTERS],
-    /// The lookups that run on their own threads. The beat that started one
-    /// goes out when it ends.
-    pending: [Option<Receiver<Option<SocketAddr>>>; MAX_MASTERS],
+    /// The next beat looks the name up again. Retail has one flag for this
+    /// and [`Mark::Modified`].
+    stale: [bool; MAX_MASTERS],
+    /// The beat that started a lookup goes out when it ends.
+    pending: [Option<Lookup>; MAX_MASTERS],
     addrs: [Option<SocketAddr>; MAX_MASTERS],
+    marks: [Mark; MAX_MASTERS],
     /// `SV_MasterGameCompleteStatus`'s own address table (0x8160b20, the
-    /// heartbeat's is 0x8160aa0). Whichever of the two sees `dirty` first
-    /// resolves into its table alone.
+    /// heartbeat's is 0x8160aa0): only names it looked up itself.
     status_addrs: [Option<SocketAddr>; MAX_MASTERS],
     timers: Timers,
     /// The port every master gets, the protocol's: retail's
@@ -70,9 +87,10 @@ impl Default for Masters {
                 String::new(),
                 String::new(),
             ],
-            dirty: [true; MAX_MASTERS],
+            stale: [true; MAX_MASTERS],
             pending: Default::default(),
             addrs: [None; MAX_MASTERS],
+            marks: [Mark::Modified; MAX_MASTERS],
             status_addrs: [None; MAX_MASTERS],
             timers: Timers::default(),
             port: DEFAULT_MASTER.port,
@@ -98,8 +116,13 @@ impl Masters {
     pub fn set_port(&mut self, port: u16) {
         if self.port != port {
             self.port = port;
-            self.dirty = [true; MAX_MASTERS];
+            self.stale = [true; MAX_MASTERS];
             self.pending = Default::default();
+            for mark in &mut self.marks {
+                if *mark == Mark::Read {
+                    *mark = Mark::Modified;
+                }
+            }
         }
     }
 
@@ -145,8 +168,11 @@ impl Masters {
     pub fn set(&mut self, i: usize, name: &str) {
         if self.names[i] != name {
             self.names[i] = name.to_string();
-            self.dirty[i] = true;
+            self.stale[i] = true;
             self.pending[i] = None;
+            self.marks[i] = Mark::Modified;
+        } else if self.marks[i] == Mark::Cleared {
+            self.marks[i] = Mark::Modified;
         }
     }
 
@@ -194,7 +220,7 @@ impl Masters {
         }
         for i in 0..MAX_MASTERS {
             let found = self.poll_lookup(i);
-            if due && self.dirty[i] && !self.names[i].is_empty() {
+            if due && self.stale[i] && !self.names[i].is_empty() {
                 self.look_up(i, resolve);
             }
             if due || found {
@@ -216,33 +242,40 @@ impl Masters {
 
     /// An IPv4 address resolves here, a host name on a thread of its own.
     fn look_up(&mut self, i: usize, resolve: Resolver) {
-        self.dirty[i] = false;
+        self.stale[i] = false;
         self.addrs[i] = None;
+        let took_mark = self.marks[i] == Mark::Modified;
+        if took_mark {
+            self.marks[i] = Mark::Read;
+        }
         log::info!("Resolving {}", self.names[i]);
         if let Some(a) = parse_ip(&self.names[i]) {
             self.resolved(i, Some(a.into()));
             return;
         }
-        let (tx, rx) = channel();
+        let (tx, answer) = channel();
         let name = self.names[i].clone();
         let thread = std::thread::Builder::new().name("master lookup".into());
         // One that does not start drops `tx`, which reads as a failed lookup.
         if let Err(e) = thread.spawn(move || tx.send(resolve(&name))) {
             log::warn!("master lookup: no thread: {e}");
         }
-        self.pending[i] = Some(rx);
+        self.pending[i] = Some(Lookup { answer, took_mark });
     }
 
     /// Whether master `i`'s lookup has ended with an address since the last call.
     fn poll_lookup(&mut self, i: usize) -> bool {
-        let Some(rx) = &self.pending[i] else {
+        let Some(lookup) = &self.pending[i] else {
             return false;
         };
-        let found = match rx.try_recv() {
+        let found = match lookup.answer.try_recv() {
             Err(TryRecvError::Empty) => return false,
             Ok(found) => found,
             Err(TryRecvError::Disconnected) => None,
         };
+        if lookup.took_mark && found.is_none() {
+            self.marks[i] = Mark::Modified;
+        }
         self.pending[i] = None;
         self.resolved(i, found);
         found.is_some()
@@ -251,7 +284,7 @@ impl Masters {
     fn resolved(&mut self, i: usize, found: Option<SocketAddr>) {
         let name = &self.names[i];
         self.addrs[i] = found.map(|a| SocketAddr::new(a.ip(), self.port));
-        self.dirty[i] = found.is_none();
+        self.stale[i] = found.is_none();
         match self.addrs[i] {
             Some(a) => log::info!("{name} resolved to {a}"),
             None => log::warn!(
@@ -265,10 +298,10 @@ impl Masters {
     /// Waits for the lookups that run; the next heartbeat reads them.
     #[cfg(test)]
     pub(crate) fn settle(&mut self) {
-        for rx in self.pending.iter_mut().flatten() {
+        for lookup in self.pending.iter_mut().flatten() {
             let (tx, ended) = channel();
-            tx.send(rx.recv().unwrap()).unwrap();
-            *rx = ended;
+            tx.send(lookup.answer.recv().unwrap()).unwrap();
+            lookup.answer = ended;
         }
     }
 
@@ -318,11 +351,11 @@ impl Masters {
             return (text, out);
         }
         for i in 0..MAX_MASTERS {
-            if self.names[i].is_empty() {
+            if self.names[i].is_empty() || self.marks[i] == Mark::Cleared {
                 continue;
             }
-            if self.dirty[i] {
-                self.dirty[i] = false;
+            if self.marks[i] == Mark::Modified {
+                self.marks[i] = Mark::Read;
                 text.push_str(&format!("Resolving {}\n", self.names[i]));
                 match resolve(&self.names[i]) {
                     Some(mut a) => {
@@ -332,7 +365,7 @@ impl Masters {
                     }
                     None => {
                         text.push_str(&format!("Couldn't resolve address: {}\n", self.names[i]));
-                        self.names[i].clear();
+                        self.marks[i] = Mark::Cleared;
                         self.status_addrs[i] = None;
                         continue;
                     }
@@ -387,24 +420,25 @@ mod tests {
         Some("127.0.0.1:29463".parse().unwrap())
     }
 
-    /// Two address tables behind one `modified` flag: whichever resolves a
-    /// master first is the only one that can reach it.
+    /// Its address table holds only the names the heartbeat did not look up
+    /// first; the heartbeat reaches every master.
     #[test]
     fn game_complete_status_reaches_only_masters_it_resolved_itself() {
         let mut m = Masters::default();
         m.set(0, "127.0.0.1");
         assert_eq!(m.heartbeat(2, 0, HEARTBEAT_GAME, local).len(), 1);
-        m.set(1, "127.0.0.1");
-        let (text, to) = m.game_complete_status(2, 1000, local);
+        m.set(1, "127.0.0.2");
+        let (text, to) = m.game_complete_status(2, 1000, resolve);
         assert_eq!(
             text,
-            "Sending gameCompleteStatus to 127.0.0.1\nResolving 127.0.0.1\n\
-             127.0.0.1 resolved to 127.0.0.1:20510\n\
-             Sending gameCompleteStatus to 127.0.0.1\n"
+            "Sending gameCompleteStatus to 127.0.0.1\nResolving 127.0.0.2\n\
+             127.0.0.2 resolved to 127.0.0.2:20510\n\
+             Sending gameCompleteStatus to 127.0.0.2\n"
         );
-        assert_eq!(to, vec!["127.0.0.1:20510".parse().unwrap()]);
+        assert_eq!(to, vec!["127.0.0.2:20510".parse().unwrap()]);
         m.force();
-        assert_eq!(m.heartbeat(2, 2000, HEARTBEAT_GAME, local).len(), 1);
+        let sent = m.heartbeat(2, 2000, HEARTBEAT_GAME, local);
+        assert_eq!(sent.len(), 2, "the command took no address away");
         assert_eq!(
             m.game_complete_status(1, 3000, local),
             (String::new(), vec![])
@@ -507,10 +541,21 @@ mod tests {
         ANSWERS.0.send(None).unwrap();
         m.settle();
         assert_eq!(beat(&mut m, HEARTBEAT_MS + 50), 0, "a failed lookup");
+        let mut ask = |now| m.game_complete_status(2, now, |_| None).0;
+        assert_eq!(
+            ask(HEARTBEAT_MS + 100),
+            "Resolving down.example\nCouldn't resolve address: down.example\n"
+        );
+        assert_eq!(
+            ask(HEARTBEAT_MS + 150),
+            "",
+            "the command's own name is empty"
+        );
         assert_eq!(beat(&mut m, 2 * HEARTBEAT_MS), 0);
         ANSWERS.0.send(local("")).unwrap();
         m.settle();
         assert_eq!(beat(&mut m, 2 * HEARTBEAT_MS + 50), 1, "tried again");
+        assert_eq!(m.game_complete_status(2, 3 * HEARTBEAT_MS, local).0, "");
 
         m.set(0, "old.example");
         let quick = |m: &mut Masters, now| m.heartbeat(2, now, HEARTBEAT_GAME, local).len();

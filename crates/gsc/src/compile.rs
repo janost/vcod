@@ -347,7 +347,11 @@ impl<'a> Compiler<'a> {
                 step,
                 body,
             } => self.compile_for(init.as_deref(), cond.as_ref(), step.as_deref(), body)?,
-            StmtKind::Switch { subject, arms } => self.compile_switch(subject, arms)?,
+            StmtKind::Switch {
+                subject,
+                lead,
+                arms,
+            } => self.compile_switch(subject, lead, arms)?,
             StmtKind::Return(e) => match e {
                 Some(e) => {
                     self.compile_expr(e)?;
@@ -591,7 +595,12 @@ impl<'a> Compiler<'a> {
 
     // The subject sits in a hidden local because arms fall through into each
     // other with no `Pop` between them.
-    fn compile_switch(&mut self, subject: &Expr, arms: &[SwitchArm]) -> Result<(), CompileError> {
+    fn compile_switch(
+        &mut self,
+        subject: &Expr,
+        lead: &[Stmt],
+        arms: &[SwitchArm],
+    ) -> Result<(), CompileError> {
         self.compile_expr(subject)?;
         let key = self.emit_at(subject.at, Op::SwitchKey(0));
         let tmp_name = format!("$switch{}", self.switch_counter);
@@ -624,6 +633,7 @@ impl<'a> Compiler<'a> {
         let chain_end = self.emit(Op::Jump(0));
 
         self.break_stack.push(Vec::new());
+        self.compile_block(lead)?;
         let mut case_sites = case_sites.into_iter();
         let mut default_addr = None;
         // An empty arm emits nothing, so its address is the next body's.
@@ -801,12 +811,17 @@ impl<'a> Compiler<'a> {
                 self.compile_cond(inner)?;
                 self.emit_at(inner.at, Op::Not);
             }
+            ExprKind::BitNot(inner) => {
+                self.compile_expr(inner)?;
+                self.emit_at(inner.at, Op::BitNot);
+            }
             ExprKind::Cast(kind, inner) => {
                 self.compile_expr(inner)?;
                 let op = match kind {
+                    Cast::Bool => Op::CastBool,
                     Cast::Int => Op::CastInt,
                     Cast::Float => Op::CastFloat,
-                    Cast::Vector => Op::CastVector,
+                    Cast::String => Op::CastString,
                 };
                 self.emit_at(inner.at, op);
             }
@@ -1345,6 +1360,45 @@ mod tests {
                 let src = format!("m(v) {{ v = {expr}; }}");
                 let ast = crate::parse::parse_file_dialect(&src, dialect);
                 assert!(ast.is_err(), "{expr} on {dialect:?}");
+            }
+        }
+    }
+
+    /// What the five retail servers load and refuse (cod11-gsc-language.md 4.1).
+    #[test]
+    fn each_compiler_takes_the_forms_its_retail_takes() {
+        for (body, cod1, cod2) in [
+            ("x = (int)v;", true, false),
+            ("x = (float)v;", true, false),
+            ("x = (bool)v;", true, false),
+            ("x = (string)v;", true, false),
+            ("x = (vector)v;", false, false),
+            ("x = ( int )v;", false, false),
+            ("x = (INT)v;", false, false),
+            ("int = 1; x = (int);", false, true),
+            ("int = 1; f(int);", false, true),
+            ("int = 1; f( int );", true, true),
+            ("for (;;waittillframeend) f();", true, true),
+            ("for (;;break) f();", false, false),
+            ("for (;;continue) f();", false, false),
+            ("x = 1; x ~= 1;", false, false),
+            ("switch (v) { }", true, true),
+            ("switch (v) { f(); }", true, false),
+            ("switch (v) { continue; case 1: f(); }", false, false),
+        ] {
+            let src = format!("m(v) {{ {body} }}");
+            for (dialect, loads) in [
+                (Dialect::Cod1, cod1),
+                (Dialect::Cod2, cod2),
+                (Dialect::Cod4, cod2),
+            ] {
+                let opts = CompileOptions {
+                    dialect,
+                    ..Default::default()
+                };
+                let ours = crate::parse::parse_file_dialect(&src, dialect)
+                    .and_then(|ast| compile_file_with(&ast, "t", &mut Interner::default(), &opts));
+                assert_eq!(ours.is_ok(), loads, "{body} on {dialect:?}");
             }
         }
     }
