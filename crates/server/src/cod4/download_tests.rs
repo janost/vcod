@@ -235,3 +235,36 @@ fn an_unreadable_iwd_is_left_out_of_the_pure_lists() {
     assert_eq!(lists.names, ["good"]);
     assert_eq!((lists.sums.len(), lists.keyed.len()), (1, 1));
 }
+
+/// Images and sounds are never read here, so a client has no other way to learn of their iwd.
+#[test]
+fn a_mods_and_a_maps_unread_iwds_are_offered() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("zone")).unwrap();
+    for file in [
+        "main/iw_00",
+        "main/iw_01",
+        "mods/t/a_art",
+        "mods/t/z_scripts",
+        "usermaps/mp_x/mp_x",
+        "usermaps/mp_y/mp_y",
+    ] {
+        let path = root.path().join(format!("{file}.iwd"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let bytes = vcod_common::testing::pk3_with(&[(&format!("{file}.gsc"), b"x")]);
+        std::fs::write(path, bytes).unwrap();
+    }
+    let install = Install::at(root.path())
+        .unwrap()
+        .with_fs_game(Some("mods/t"));
+    let iwds = install.with_map(Some("mp_x")).open_iwds().unwrap();
+    for read in ["main/iw_01.gsc", "mods/t/z_scripts.gsc"] {
+        assert!(iwds.read(read).is_some());
+    }
+    let names: Vec<String> = (referenced_iwds(&iwds, "mods/t", "mp_x").into_iter())
+        .map(|(name, _)| name)
+        .collect();
+    let read = ["main/iw_01", "mods/t/z_scripts"];
+    assert_eq!(names[..2], read);
+    assert_eq!(names[2..], ["mods/t/a_art", "usermaps/mp_x/mp_x"]);
+}

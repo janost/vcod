@@ -670,7 +670,8 @@ vcod refuses a zone past these bounds before it allocates anything: a
 - Usermaps. `FS_Startup` adds `usermaps/<map>/` between `main/` and the
   `fs_game` directory, each over the last, only when `fs_game` is set;
   its iwds go into the pure and referenced lists as
-  `usermaps/<map>/<name>`. INFERRED.
+  `usermaps/<map>/<name>`, read from or not (`cod4-handshake.md` 11.2).
+  VERIFIED (the code, `cod4_lnxded` 0x8128383..0x81283a5).
 - The loading screen's zone. `<map>_load.ff` holds `$levelbriefing` (the
   map's `loadscreen_<map>`), `$victorybackdrop` and `$defeatbackdrop`
   and a rawfile named after the zone; the images carry no pixels, so they
