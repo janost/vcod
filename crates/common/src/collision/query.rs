@@ -326,6 +326,24 @@ impl CollisionWorld {
         trace.fraction >= 1.0
     }
 
+    /// What an eye at `start` sees of the segment: [`Self::shot_trace`], and the drawn props a round
+    /// flies through.
+    pub fn sight_trace(&self, start: Vec3, end: Vec3) -> Trace {
+        let shot = self.shot_trace(start, end);
+        (self.unclipped.as_ref())
+            .and_then(|p| p.static_trace(start, end, TRACE_MASK_SHOT, shot.fraction))
+            .unwrap_or(shot)
+    }
+
+    /// Whether [`Self::sight_trace`] reaches `end`.
+    pub fn sight_clear(&self, start: Vec3, end: Vec3) -> bool {
+        self.line_clear(start, end)
+            && self
+                .unclipped
+                .as_ref()
+                .is_none_or(|p| (p.static_trace(start, end, TRACE_MASK_SHOT, 1.0)).is_none())
+    }
+
     /// A point segment with any mask, with or without the static models:
     /// retail's `trap_Trace` on a zero box is one without them.
     pub fn point_trace(&self, start: Vec3, end: Vec3, mask: u32, statics: bool) -> Trace {
