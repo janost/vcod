@@ -322,6 +322,8 @@ The same census per soup material (`flag_census`, names printed for soup uses) s
 
 No render soup collides ("Terrain has no brushes"). The same word filter (`collision::tri_contents`) applies to the lump-24 terrain partitions: one enters the clip when its material carries `0x1` or `0x10000`, or is bare `0x4` (brushless terrain, entered as solid). Everything else drops out.
 
+VERIFIED, the same census over UO's maps: that filter drops 3039 terrain partitions whose word meets the shot or blast mask, 3010 of them 0x2080 or 0x2082 and 29 0x10: mp_arnhem 2702 (trims, beams, shutters), mp_foy 182 (`copse1`, `copse2`, `singletree1`, 0x2082), mp_italy 60, mp_sicily 52. 1.1's and 1.5's multiplayer maps have none. VERIFIED, gdb on UO's client: `CM_BoxTrace` (0x427ed0) with mask 0x2001 stops on mp_foy's 0x2082 partitions (`cod11-light-grid-and-leaf-lights.md` 8.1), which vcod's collision world lets through.
+
 mp_depot's 80 `glass@window2a` brushes (0x8000010, the only glass brushes in the stock MP maps) draw one face with a `glass_nosight@fwindow5` soup whose lump-0 word is 0x1, and a round goes through it on retail (`cod11-combat.md` 2.4). A bullet's `MASK_SHOT` (0x2802031) holds no 0x10000, so it passes playerclip-only geometry. INFERRED, from the bit names: retail's own collision reads these bits the way the table names them.
 
 ## Terrain has no brushes

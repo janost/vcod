@@ -162,8 +162,8 @@ pub struct Surface {
     /// The rigid bone every vertex rides; `None` on a skinned surface.
     pub bone: Option<u16>,
     pub vertices: Vec<Vertex>,
-    /// Already in the emitted winding `(i0, i2, i1)` (doc, "Winding"),
-    /// every index inside `vertices`.
+    /// Clockwise seen from the normals, as the map's (doc, "Winding"); every
+    /// index is inside `vertices`.
     pub triangles: Vec<[u16; 3]>,
 }
 
@@ -370,7 +370,8 @@ fn read_surface(r: &mut Reader) -> Result<Surface> {
     let mut blends = 0;
     for _ in 0..vert_count {
         let normal = r.vec3()?;
-        let color = [r.u8()?, r.u8()?, r.u8()?, r.u8()?];
+        let [b, g, red, a] = [r.u8()?, r.u8()?, r.u8()?, r.u8()?];
+        let color = [red, g, b, a];
         let uv = [r.f32()?, r.f32()?];
         let binormal = r.vec3()?;
         let tangent = r.vec3()?;
@@ -422,7 +423,7 @@ fn read_surface(r: &mut Reader) -> Result<Surface> {
             [i0, i1, i2].iter().all(|&i| (i as usize) < vert_count),
             "triangle ({i0}, {i1}, {i2}) past {vert_count} vertices"
         );
-        triangles.push([i0, i2, i1]);
+        triangles.push([i0, i1, i2]);
     }
     Ok(Surface {
         tile_mode,
@@ -830,11 +831,11 @@ pub(crate) mod tests {
         assert_eq!(s.surfaces.len(), 2);
         let rigid = &s.surfaces[0];
         assert_eq!((rigid.tile_mode, rigid.bone), (2, Some(3)));
-        assert_eq!(rigid.triangles, [[0, 2, 1]]);
+        assert_eq!(rigid.triangles, [[0, 1, 2]]);
         let v = &rigid.vertices[2];
         assert_eq!(v.bone, 3);
         assert_eq!(v.offset, [2.0, 0.0, 0.0]);
-        assert_eq!(v.color, [255, 128, 64, 32]);
+        assert_eq!(v.color, [64, 128, 255, 32]);
         assert_eq!(v.uv, [0.25, 0.75]);
         assert_eq!(v.binormal, [0.0, 1.0, 0.0]);
         assert_eq!(v.tangent, [1.0, 0.0, 0.0]);
@@ -842,7 +843,7 @@ pub(crate) mod tests {
 
         let skinned = &s.surfaces[1];
         assert_eq!(skinned.bone, None);
-        assert_eq!(skinned.triangles, [[2, 0, 1]]);
+        assert_eq!(skinned.triangles, [[2, 1, 0]]);
         let [v0, v1, v2] = &skinned.vertices[..] else {
             panic!()
         };

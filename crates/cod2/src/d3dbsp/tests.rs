@@ -154,7 +154,7 @@ fn minimal_map_decodes() {
     assert_eq!(bx.contents, 0x1);
     assert_eq!(b.surfaces[0].lightmap, NO_LIGHTMAP);
     assert_eq!(b.verts[2].xyz.x, 2.0);
-    assert_eq!(b.verts[0].color, [1, 2, 3, 4]);
+    assert_eq!(b.verts[0].color, [3, 2, 1, 4]);
     assert_eq!(b.verts[0].tangent, Vec3::X);
     assert_eq!(b.verts[0].binormal, Vec3::Y);
     assert_eq!(b.indices, [0, 1, 2]);
