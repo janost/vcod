@@ -177,8 +177,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // A `!` or a cast, binding tighter than any binary operator and applying to the following unary
-    // in turn, or a signed number.
+    // A `!`, a `~` or a cast, binding tighter than any binary operator and applying to the following
+    // unary in turn, or a signed number.
     fn unary(&mut self) -> Result<Expr, CompileError> {
         self.enter()?;
         let e = self.unary_at()?;
@@ -199,34 +199,16 @@ impl<'a> Parser<'a> {
             };
             self.bump();
             number
-        } else if let Some(cast) = self.try_cast() {
+        } else if self.eat(&Tok::Tilde) {
+            ExprKind::BitNot(Box::new(self.unary()?))
+        } else if let Tok::Cast(cast) = *self.peek() {
+            self.bump();
             ExprKind::Cast(cast, Box::new(self.unary()?))
         } else {
             let base = self.primary()?;
             return self.postfix(base);
         };
         Ok(Expr { at, kind })
-    }
-
-    // Consumes `(` int/float/vector `)`, any case, only when the whole pattern matches.
-    fn try_cast(&mut self) -> Option<Cast> {
-        if self.t.get(self.i)?.tok != Tok::LParen {
-            return None;
-        }
-        let Tok::Ident(name) = &self.t.get(self.i + 1)?.tok else {
-            return None;
-        };
-        let cast = match name.to_ascii_lowercase().as_str() {
-            "int" => Cast::Int,
-            "float" => Cast::Float,
-            "vector" => Cast::Vector,
-            _ => return None,
-        };
-        if self.t.get(self.i + 2)?.tok != Tok::RParen {
-            return None;
-        }
-        self.i += 3;
-        Some(cast)
     }
 
     // An expression directly followed by an identifier is a method call's receiver. A call paren
@@ -567,23 +549,6 @@ impl<'a> Parser<'a> {
             Tok::Do => Ok(vec![self.do_while_stmt()?]),
             Tok::For => Ok(vec![self.for_stmt()?]),
             Tok::Switch => Ok(vec![self.switch_stmt()?]),
-            Tok::Return => {
-                let at = self.pos();
-                self.bump();
-                if self.eat(&Tok::Semi) {
-                    Ok(vec![Stmt {
-                        at,
-                        kind: StmtKind::Return(None),
-                    }])
-                } else {
-                    let e = self.expr()?;
-                    self.expect(&Tok::Semi)?;
-                    Ok(vec![Stmt {
-                        at,
-                        kind: StmtKind::Return(Some(e)),
-                    }])
-                }
-            }
             Tok::Break => {
                 let at = self.pos();
                 self.bump();
@@ -600,38 +565,6 @@ impl<'a> Parser<'a> {
                 Ok(vec![Stmt {
                     at,
                     kind: StmtKind::Continue,
-                }])
-            }
-            Tok::WaitTillFrameEnd => {
-                let at = self.pos();
-                self.bump();
-                self.expect(&Tok::Semi)?;
-                Ok(vec![Stmt {
-                    at,
-                    kind: StmtKind::WaitTillFrameEnd,
-                }])
-            }
-            Tok::Wait => {
-                let at = self.pos();
-                self.bump();
-                let e = self.expr()?;
-                self.expect(&Tok::Semi)?;
-                Ok(vec![Stmt {
-                    at,
-                    kind: StmtKind::Wait(e),
-                }])
-            }
-            // A receiverless `thread f();` stands only in statement position; `postfix` handles the
-            // other form. The target may be a deref (`thread [[shoot]]();`).
-            Tok::Thread => {
-                let at = self.pos();
-                self.bump();
-                let (target, name) = self.call_target()?;
-                let call = self.finish_call(None, target, true, name)?;
-                self.expect(&Tok::Semi)?;
-                Ok(vec![Stmt {
-                    at,
-                    kind: StmtKind::Expr(call),
                 }])
             }
             _ => {
@@ -737,6 +670,7 @@ impl<'a> Parser<'a> {
         self.expect(&Tok::RParen)?;
         self.expect(&Tok::LBrace)?;
 
+        let mut lead = Vec::new();
         let mut arms: Vec<SwitchArm> = Vec::new();
 
         while *self.peek() != Tok::RBrace {
@@ -763,26 +697,61 @@ impl<'a> Parser<'a> {
                 }
                 _ => {
                     let stmts = self.statement()?;
-                    arms.last_mut()
-                        .ok_or_else(|| self.err("statement before any case label"))?
-                        .body
-                        .extend(stmts);
+                    let body = match arms.last_mut() {
+                        Some(arm) => &mut arm.body,
+                        None if self.dialect.cod2_family() => {
+                            return Err(self.err("missing case statement"));
+                        }
+                        None => &mut lead,
+                    };
+                    body.extend(stmts);
                 }
             }
         }
         self.bump(); // `}`
         Ok(Stmt {
             at,
-            kind: StmtKind::Switch { subject, arms },
+            kind: StmtKind::Switch {
+                subject,
+                lead,
+                arms,
+            },
         })
     }
 
-    // Compound assignment and increment/decrement desugar into `Assign`. The trailing `;` stays: a
-    // `for` clause has none.
+    // A statement without its `;`, as a `for` takes one for its first and last clause. Compound
+    // assignment and increment/decrement desugar into `Assign`.
     fn simple_stmt(&mut self) -> Result<Stmt, CompileError> {
         let at = self.pos();
+        let kind = match self.peek() {
+            Tok::Return => {
+                self.bump();
+                let bare = matches!(self.peek(), Tok::Semi | Tok::RParen);
+                StmtKind::Return(if bare { None } else { Some(self.expr()?) })
+            }
+            Tok::Wait => {
+                self.bump();
+                StmtKind::Wait(self.expr()?)
+            }
+            Tok::WaitTillFrameEnd => {
+                self.bump();
+                StmtKind::WaitTillFrameEnd
+            }
+            // A receiverless `thread f()` stands only as a statement; `postfix` handles the other
+            // form. The target may be a deref (`thread [[shoot]]();`).
+            Tok::Thread => {
+                self.bump();
+                let (target, name) = self.call_target()?;
+                StmtKind::Expr(self.finish_call(None, target, true, name)?)
+            }
+            _ => self.assign_or_expr()?,
+        };
+        Ok(Stmt { at, kind })
+    }
+
+    fn assign_or_expr(&mut self) -> Result<StmtKind, CompileError> {
         let target = self.expr()?;
-        let kind = match self.peek().clone() {
+        Ok(match self.peek().clone() {
             Tok::Assign => {
                 self.bump();
                 // CoD2 takes `x = thread f();`, which stores what `f` returned if it never
@@ -800,7 +769,12 @@ impl<'a> Parser<'a> {
             Tok::MinusAssign => self.compound_assign(target, BinOp::Sub)?,
             Tok::StarAssign => self.compound_assign(target, BinOp::Mul)?,
             Tok::SlashAssign => self.compound_assign(target, BinOp::Div)?,
+            Tok::PercentAssign => self.compound_assign(target, BinOp::Mod)?,
+            Tok::AmpAssign => self.compound_assign(target, BinOp::BitAnd)?,
             Tok::PipeAssign => self.compound_assign(target, BinOp::BitOr)?,
+            Tok::CaretAssign => self.compound_assign(target, BinOp::BitXor)?,
+            Tok::ShlAssign => self.compound_assign(target, BinOp::Shl)?,
+            Tok::ShrAssign => self.compound_assign(target, BinOp::Shr)?,
             Tok::PlusPlus => {
                 self.bump();
                 self.step_assign(target, BinOp::Inc)
@@ -810,8 +784,7 @@ impl<'a> Parser<'a> {
                 self.step_assign(target, BinOp::Dec)
             }
             _ => StmtKind::Expr(target),
-        };
-        Ok(Stmt { at, kind })
+        })
     }
 
     fn compound_assign(&mut self, target: Expr, op: BinOp) -> Result<StmtKind, CompileError> {

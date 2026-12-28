@@ -31,11 +31,9 @@ dialect, `crates/gsc/examples/gsc_census.rs` (`DIALECT=cod4
 BUILTINS=<names>`) fails one of the 130 files and leaves three names in no
 builtin table. VERIFIED (census run). Additions:
 
-- `<<`, `>>`: integer only, lexed only under `Dialect::Cod4`. Corpus use:
-  `_rank.gsc` 667 `(addonMask<<16) | (1<<16)`. VERIFIED (the parse
-  failure). They bind between the relational operators and `+`/`-`, as in
-  C. INFERRED from the opcode order (`OP_shift_left` between
-  `OP_greater_equal` and `OP_plus`).
+- `<<`, `>>`: integer only, in every game (cod11-gsc-language.md 4.1, with
+  the compound assignments, `~`, the clauses of a `for` and the casts).
+  Corpus use: `_rank.gsc` 667 `(addonMask<<16) | (1<<16)`.
 - `waittillmatch(event, value...)` (five calls: `common_scripts/utility.gsc`
   26, `_helicopter.gsc` 538, 543, 795, 879) and `prof_begin`/`prof_end`
   are in none of section 2's tables and not in the binary's strings.
