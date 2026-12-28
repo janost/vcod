@@ -100,9 +100,6 @@ export WINEPREFIX=$D/prefix
 export WINEDLLOVERRIDES="mscoree,mshtml=;winepulse.drv,wineoss.drv=d"
 export ALSA_CONFIG_PATH=$HERE/alsa-null.conf
 export WINEDEBUG=${WINEDEBUG:--all}
-# CoDMP.exe's log stops after GL_VERSION, before the GL_EXTENSIONS line, on
-# Mesa's whole extension list; the 2003 cut lets it through
-[[ $WINE_GAME != cod4 ]] && export MESA_EXTENSION_MAX_YEAR=${MESA_EXTENSION_MAX_YEAR:-2003}
 
 KPID='' WPID='' GPID=''
 # the game's own writes (its console log among them) go to the mod's dir under fs_game
@@ -126,6 +123,9 @@ for _ in $(seq 100); do compgen -G '/tmp/.X11-unix/X*' > /dev/null && break; sle
 X=$(ls /tmp/.X11-unix | head -1)
 [[ -n $X ]] || { echo "${0##*/}: KWin brought up no Xwayland (run/kwin.log)" >&2; exit 1; }
 export DISPLAY=:${X#X} WAYLAND_DISPLAY=wayland-cod4wine
+# CoDMP.exe's log stops after GL_VERSION on Mesa's whole extension list; the 2003
+# cut lets it through. Set past KWin's start: KWin 6.8.4 crashes under it.
+[[ $WINE_GAME != cod4 ]] && export MESA_EXTENSION_MAX_YEAR=${MESA_EXTENSION_MAX_YEAR:-2003}
 
 if [[ ! -f $WINEPREFIX/system.reg ]]; then
 	echo "making the Wine prefix"
