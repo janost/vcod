@@ -7,21 +7,14 @@
 
 use crate::common;
 
-use common::{Join, Queues, step};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::NetEvent;
 use vcod_common::net::event_ids::EV_ROCKET_EXPLODE_NOMARKS;
 use vcod_common::net::events::{EventTracker, GameEvent};
-use vcod_common::net::msg::{BUTTON_USE, UserCmd};
 use vcod_common::net::protocol::PROTOCOL_V22;
 
 const MAP: &str = "mp_kharkov";
 /// `vehicle_probe.rs` `SIT`, from the placement: on foot, the use tap,
 /// the driver's seat for 12 s.
 const SETTLE_MS: i64 = 10_000;
-const TAP_MS: i64 = 150;
 const SEAT_MS: i64 = 12_000;
 
 /// Explodes with the server time of the snapshot that brought each.
@@ -31,7 +24,7 @@ type Explodes = Vec<(i32, GameEvent)>;
 fn ours() -> Option<(Vec<String>, Explodes)> {
     let fs = vcod_common::testing::uo_fs()?;
     let p = &PROTOCOL_V22;
-    let (mut sv, mut now) = common::Boot {
+    let (sv, now) = common::Boot {
         proto: Some(&PROTOCOL_V22),
         cvars: &[("probe_vehicletype", "panzeriv_mp")],
         script: Some(include_str!(
@@ -40,59 +33,24 @@ fn ours() -> Option<(Vec<String>, Explodes)> {
         ..common::Boot::new(MAP, "probe_vehicle_shell")
     }
     .start(fs);
-    common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl =
-        vcod_common::net::NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("axis", "kar98k_mp");
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let mut hold = common::ProbeHold {
-        follow: true,
-        ..Default::default()
+    let ride = common::Ride {
+        settle_ms: SETTLE_MS,
+        end_ms: SEAT_MS,
+        switch_ms: None,
+        drive_ms: 0..0,
     };
-    let mut placed_at: Option<i64> = None;
     let mut tracker = EventTracker::new();
     let mut explodes = Vec::new();
-    let mut seen_time = 0;
-    for i in 0..3000i64 {
-        now += frame;
-        let since = placed_at.map(|at| (i - at) * common::FRAME_MS);
-        if since.is_some_and(|ms| ms >= SETTLE_MS + TAP_MS + SEAT_MS) {
-            break;
-        }
-        let tap = since.is_some_and(|ms| (SETTLE_MS..SETTLE_MS + TAP_MS).contains(&ms));
-        // The probe holds the view from the use tap on.
-        if tap {
-            hold.follow = false;
-        }
-        if placed_at.is_some() && cl.state() == vcod_common::net::NetState::Active {
-            let buttons = if tap { BUTTON_USE } else { 0 };
-            cl.send_cmds(&hold.cmds(&cl, buttons));
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        for e in step(&mut sv, &q, &mut cl, now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                join.on_server_command(&tokens, &mut cl, now);
+    let log = common::ride(sv, now, &ride, 3000, |s| {
+        for ev in tracker.drain(s, p) {
+            if ev.event == EV_ROCKET_EXPLODE_NOMARKS
+                || ev.event == vcod_common::net::event_ids::EV_GRENADE_EXPLODE
+            {
+                explodes.push((s.server_time.raw(), ev));
             }
         }
-        if let Some(s) = cl.snapshots().newest()
-            && s.server_time.raw() != seen_time
-        {
-            seen_time = s.server_time.raw();
-            for ev in tracker.drain(s, p) {
-                if ev.event == EV_ROCKET_EXPLODE_NOMARKS
-                    || ev.event == vcod_common::net::event_ids::EV_GRENADE_EXPLODE
-                {
-                    explodes.push((s.server_time.raw(), ev));
-                }
-            }
-        }
-        if placed_at.is_none() && sv.script_log().iter().any(|l| l.contains("PROBE place")) {
-            placed_at = Some(i);
-        }
-    }
-    Some((sv.script_log().to_vec(), explodes))
+    });
+    Some((log, explodes))
 }
 
 /// The retail capture's explodes in 1.1's numbering.

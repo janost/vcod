@@ -12,6 +12,7 @@ mod sd;
 pub mod snapcull;
 mod step;
 pub mod tapes;
+mod vehicle;
 
 pub use boot::*;
 pub use cmds::*;
@@ -22,3 +23,4 @@ pub use netchan::*;
 pub use probe::*;
 pub use sd::*;
 pub use step::*;
+pub use vehicle::{Ride, ride};

@@ -8,18 +8,11 @@
 
 use crate::common;
 
-use common::{Join, Queues, step};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::NetEvent;
-use vcod_common::net::msg::{BUTTON_USE, UserCmd};
 use vcod_common::net::protocol::PROTOCOL_V22;
 
 const MAP: &str = "mp_kharkov";
 /// `vehicle_probe.rs` `RAM`, from the placement.
 const SETTLE_MS: i64 = 2000;
-const TAP_MS: i64 = 150;
 const SEATED_MS: i64 = 2000;
 const AHEAD_MS: i64 = 6000;
 const STOP_MS: i64 = 3000;
@@ -32,7 +25,7 @@ fn ours(extra: &[(&str, &str)]) -> Option<Vec<String>> {
         ("probe_ahead", "680"),
     ];
     cvars.extend_from_slice(extra);
-    let (mut sv, mut now) = common::Boot {
+    let (sv, now) = common::Boot {
         proto: Some(&PROTOCOL_V22),
         cvars: &cvars,
         script: Some(include_str!(
@@ -41,49 +34,13 @@ fn ours(extra: &[(&str, &str)]) -> Option<Vec<String>> {
         ..common::Boot::new(MAP, "probe_vehicle_ram")
     }
     .start(fs);
-    common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl =
-        vcod_common::net::NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("axis", "kar98k_mp");
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let mut hold = common::ProbeHold {
-        follow: true,
-        ..Default::default()
+    let ride = common::Ride {
+        settle_ms: SETTLE_MS,
+        end_ms: SEATED_MS + AHEAD_MS + STOP_MS,
+        switch_ms: None,
+        drive_ms: SEATED_MS..SEATED_MS + AHEAD_MS,
     };
-    let mut placed_at: Option<i64> = None;
-    for i in 0..3000i64 {
-        now += frame;
-        let since = placed_at.map(|at| (i - at) * common::FRAME_MS);
-        let ahead = SETTLE_MS + TAP_MS + SEATED_MS;
-        if since.is_some_and(|ms| ms >= ahead + AHEAD_MS + STOP_MS) {
-            break;
-        }
-        let tap = since.is_some_and(|ms| (SETTLE_MS..SETTLE_MS + TAP_MS).contains(&ms));
-        if tap {
-            hold.follow = false;
-        }
-        hold.forward = if since.is_some_and(|ms| (ahead..ahead + AHEAD_MS).contains(&ms)) {
-            127
-        } else {
-            0
-        };
-        if placed_at.is_some() && cl.state() == vcod_common::net::NetState::Active {
-            let buttons = if tap { BUTTON_USE } else { 0 };
-            cl.send_cmds(&hold.cmds(&cl, buttons));
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        for e in step(&mut sv, &q, &mut cl, now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-        if placed_at.is_none() && sv.script_log().iter().any(|l| l.contains("PROBE place")) {
-            placed_at = Some(i);
-        }
-    }
-    Some(sv.script_log().to_vec())
+    Some(common::ride(sv, now, &ride, 3000, |_| ()))
 }
 
 fn vec3(s: &str) -> [f32; 3] {
