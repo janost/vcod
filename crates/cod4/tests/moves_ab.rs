@@ -729,8 +729,7 @@ fn weapon_defs(
         }
     }
     if fs_game {
-        let fs =
-            vcod_common::pk3::Pk3Fs::open_iwd_layers(&install.root().join("main"), &[]).unwrap();
+        let fs = install.open_iwds().unwrap();
         for (name, t) in vcod_cod4::weapon_file::load_overlay(&fs, &fs, found.keys().cloned()) {
             let w = &t.weapon;
             if let Some(def) = WeaponDef::of(w) {

@@ -482,7 +482,7 @@ mod tests {
         .unwrap();
         w.finish().unwrap();
         let base = vcod_common::testing::game_dir().join("main");
-        let fs = Pk3Fs::open_layered(&base, Some(root.path())).unwrap();
+        let fs = Pk3Fs::open_search(&base, Some(root.path()), None, false).unwrap();
         let mut ui = Ui::new(&fs, "0");
         // Only what the mod's list names: the stock browser is gone.
         assert!(ui.find("joinserver").is_none());

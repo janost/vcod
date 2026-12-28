@@ -81,7 +81,7 @@ fn the_stock_cfg_builds_the_mp_def() {
     let Some(install) = crate::testing::cod4_install() else {
         return;
     };
-    let fs = vcod_common::pk3::Pk3Fs::open_iwd_layers(&install.root().join("main"), &[]).unwrap();
+    let fs = install.open_iwds().unwrap();
     let text = fs.read("ragdoll.cfg").expect("iw_00.iwd's ragdoll.cfg");
     let defs = parse_cfg(&vcod_common::text::latin1(&text));
     let d = &defs[MP_DEF];

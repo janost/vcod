@@ -119,8 +119,7 @@ fn live_www_into(
     link_dirs(install.root(), base.path(), &["main", "zone"]);
     let game = base.path().join("mods/test");
     std::fs::create_dir_all(&game).unwrap();
-    let main = install.root().join("main");
-    let stock_fs = vcod_common::pk3::Pk3Fs::open_iwd_layers(&main, &[]).unwrap();
+    let stock_fs = install.open_iwds().unwrap();
     let stock = stock_fs.read("weapons/mp/ak47_mp").unwrap();
     let filler: Vec<u8> = (version..version + 20000)
         .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)

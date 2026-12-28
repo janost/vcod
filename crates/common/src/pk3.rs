@@ -679,19 +679,14 @@ pub fn mod_list(home: &Home, base: &str) -> Vec<ModEntry> {
 
 impl Pk3Fs {
     pub fn open(mod_dir: &Path) -> Result<Self> {
-        Self::open_layered(mod_dir, None)
+        Self::open_search(mod_dir, None, None, false)
     }
 
     /// `base`'s paks, then `game`'s on top of them: the search path a
     /// systeminfo `fs_game` gives (docs/research/cod11-front-end.md, section
-    /// 16). A `game` directory that does not exist yet adds nothing.
-    pub fn open_layered(base: &Path, game: Option<&Path>) -> Result<Self> {
-        Self::open_search(base, game, None, false)
-    }
-
-    /// [`open_layered`](Self::open_layered) on a server: `lists` leave off what `FS_PakIsPure`
-    /// hides on a pure one, and the older copy of an updated pak on any. `vanilla` leaves off
-    /// `game` and every pak but an [`is_vanilla_pak`].
+    /// 16). A `game` directory that does not exist yet adds nothing. `lists` leave off what
+    /// `FS_PakIsPure` hides on a pure server, and the older copy of an updated pak on any.
+    /// `vanilla` leaves off `game` and every pak but an [`is_vanilla_pak`].
     pub fn open_search(
         base: &Path,
         game: Option<&Path>,
@@ -753,15 +748,6 @@ impl Pk3Fs {
         dirs.extend(game.filter(|g| g.is_dir()).map(Path::to_path_buf));
         let dirs = dirs.into_iter().map(|d| GameDir::beside(base, d));
         Self::open_dirs(crate::game::Game::Cod2, dirs.collect(), None, stock)
-    }
-
-    /// A CoD4 search path: `base`'s `.iwd`s, then each directory's over the
-    /// last (`usermaps/<map>/`, `fs_game`).
-    pub fn open_iwd_layers(base: &Path, over: &[PathBuf]) -> Result<Self> {
-        let over = over.iter().filter(|g| g.is_dir()).cloned();
-        let dirs = std::iter::once(base.to_path_buf()).chain(over);
-        let dirs = dirs.map(|d| GameDir::beside(base, d)).collect();
-        Self::open_dirs(crate::game::Game::Cod4, dirs, None, false)
     }
 
     /// CoD4's `dirs` on a server; `checksum` is what `lists` hold of an iwd's entry CRCs, `None`
@@ -1811,7 +1797,7 @@ mod tests {
         );
         make_pk3(&uo, "pakuo00.pk3", &[("a.txt", "uo"), ("b.txt", "uo")]);
         make_pk3(&game, "mod.pk3", &[("a.txt", "mod")]);
-        let fs = Pk3Fs::open_layered(&uo, Some(&game)).unwrap();
+        let fs = Pk3Fs::open_search(&uo, Some(&game), None, false).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"mod");
         assert_eq!(fs.read("b.txt").unwrap(), b"uo");
         assert_eq!(fs.read("c.txt").unwrap(), b"main");
@@ -1831,11 +1817,11 @@ mod tests {
             &[("a.txt", "main"), ("b.txt", "main")],
         );
         make_pk3(&game, "aaa_early.pk3", &[("a.txt", "mod")]);
-        let fs = Pk3Fs::open_layered(&main, Some(&game)).unwrap();
+        let fs = Pk3Fs::open_search(&main, Some(&game), None, false).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"mod");
         assert_eq!(fs.read("b.txt").unwrap(), b"main");
         let missing = root.path().join("nothere");
-        let fs = Pk3Fs::open_layered(&main, Some(&missing)).unwrap();
+        let fs = Pk3Fs::open_search(&main, Some(&missing), None, false).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"main");
     }
 
@@ -2010,7 +1996,7 @@ mod tests {
                 "main/localized_english_pak0",
             ]
         );
-        let fs = Pk3Fs::open_layered(&main, Some(&game)).unwrap();
+        let fs = Pk3Fs::open_search(&main, Some(&game), None, false).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"mod.pk3");
         let fs = Pk3Fs::open(&main).unwrap();
         assert_eq!(fs.read("a.txt").unwrap(), b"mp_x.pk3");
@@ -2218,7 +2204,7 @@ mod tests {
         make_pk3(&main, "pak5.pk3", &[(&format!("{gt}/dm.gsc"), "")]);
         make_pk3(&main, "localized_x.pk3", &[(&format!("{gt}/loc.gsc"), "")]);
         make_pk3(&game, "z.pk3", &[(&format!("{gt}/zm.gsc"), "")]);
-        let fs = Pk3Fs::open_layered(&main, Some(&game)).unwrap();
+        let fs = Pk3Fs::open_search(&main, Some(&game), None, false).unwrap();
         let want = ["zm.gsc", "g.gsc", "dm.gsc", "M1.gsc", "m2.gsc", "loc.gsc"]
             .map(|f| format!("{gt}/{f}"));
         assert_eq!(fs.file_list(gt, ".gsc"), want);
@@ -2239,7 +2225,9 @@ mod tests {
             std::fs::write(main.join(f), "").unwrap();
         }
         std::fs::write(m.join("images/mod.iwi"), "").unwrap();
-        let fs = Pk3Fs::open_iwd_layers(&main, std::slice::from_ref(&m)).unwrap();
+        let game = crate::game::Game::Cod4;
+        let dirs = Home::from(dir.path()).search(game, "main", Some("mods/m"));
+        let fs = Pk3Fs::open_dirs(game, dirs, None, false).unwrap();
         assert_eq!(fs.game(), crate::game::Game::Cod4);
         assert!(fs.contains("x.cfg") && fs.contains("ban.txt"));
         assert!(!fs.contains("images/main.iwi"));
