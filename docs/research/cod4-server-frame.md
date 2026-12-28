@@ -590,9 +590,21 @@ the time, the rig, the frame and the controls read the same bits
 ### 15.2 A drive plan's search
 
 The worst ticks of 60 bots on mp_rhinevalley were a driver's A* over the
-nodes its hull fits, most of them for a goal no hull reaches, which runs to
+nodes its hull fits, most of them for a goal no hull reaches, which ran to
 `PLAN_EXPANSIONS`. A search looks a fit up about three times a node, so the
 fit cache hashes with FxHash.
+
+- A hull size's `Ground` holds the strongly connected components of the nodes
+  it fits on, over the edges `search` takes, and the components an edge leads
+  to from each. Labels without direction would be wrong: 15 to 268 edges a map
+  and size run one way. VERIFIED (a count on seven maps, ours).
+- It tells how near a goal the hull gets, and a search ends when it expands a
+  node that near: the first such node is where the search to the limit ends
+  too. 7881 plans in 36 matches had the same route with the ground and
+  without. VERIFIED (each plan made both ways, ours).
+- In 20 of those matches 1912 of 4078 searches ran to the limit without the
+  grounds, and 112 of 3496 with them. In 107 of the 112 the hull gets nearer
+  than the limit lets the search see. VERIFIED (a count, ours).
 
 ### 15.4 The fits at the level's start
 
@@ -609,3 +621,6 @@ fit cache hashes with FxHash.
   whose link or pose changed clipped before or clips now. With it no plan of
   five `bas` matches or of the `dom` and `tdm` runs read a stale fit.
   VERIFIED (every fit read was tested again, ours).
+- The pass ends with the hulls' grounds (15.2), laid by that thread where there
+  is one. They go when a fit is dropped or the graph is rebuilt. A plan made
+  while there are none finds the same route by a longer search.

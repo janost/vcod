@@ -19,10 +19,7 @@ use vcod_common::net::{NetClient, NetEvent, Transport};
 
 const ADDR: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 28961);
-const MASTER: SocketAddr = SocketAddr::new(
-    std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 2)),
-    0,
-);
+const MASTER: &str = "127.0.0.2";
 const LIMIT_MS: i32 = 0x7000_0000;
 const REASON: &str = "EXE_SERVERRESTARTTIMEWRAP";
 
@@ -62,7 +59,7 @@ impl<P: Player> Rig<P> {
         for (to, pkt) in self.sv.take_outgoing() {
             if to == ADDR {
                 self.player.receive(&pkt, self.sv.core.sv_time_ms, self.now);
-            } else if to.ip() == MASTER.ip() {
+            } else if to.ip().to_string() == MASTER {
                 self.to_master.push(vcod_common::text::latin1(&pkt[4..]));
             }
         }
@@ -89,7 +86,6 @@ impl<P: Player> Rig<P> {
 /// `sv` has its level up and two bots, its clock a few seconds short of the
 /// limit and `dedicated` 2.
 fn restarts_at_the_limit<P: Player>(mut sv: Engine<P::Game>) {
-    sv.set_master_resolver(|_| Some(MASTER));
     let now = Instant::now();
     let player = P::join(&mut sv, ADDR, now);
     let mut rig = Rig {
@@ -340,6 +336,7 @@ fn a_cod1_server_restarts_at_the_clocks_limit() {
     );
     sv.set_protocol(crate::server::install_protocol(&fs));
     sv.set_cvar("dedicated", "2");
+    sv.set_cvar("sv_master1", MASTER);
     sv.build_nav_in_background(true);
     sv.core.sv_time_ms = LIMIT_MS - 5000;
     let bsp = vcod_common::mapworld::find(&fs, map).unwrap();
@@ -364,6 +361,7 @@ fn a_cod2_server_restarts_at_the_clocks_limit() {
     sv.exec_default_cfg(&fs);
     sv.set_cvar("sv_pure", "0");
     sv.set_cvar("dedicated", "2");
+    sv.set_cvar("sv_master1", MASTER);
     sv.core.sv_time_ms = LIMIT_MS - 5000;
     sv.load(Some(Rc::new(fs))).unwrap();
     sv.add_peaceful_bots(2);
@@ -384,6 +382,7 @@ fn a_cod4_server_restarts_at_the_clocks_limit() {
     let mut sv = Cod4Server::new(cfg, 7);
     sv.set_cvar("sv_pure", "0");
     sv.set_cvar("dedicated", "2");
+    sv.set_cvar("sv_master1", MASTER);
     sv.core.sv_time_ms = LIMIT_MS - 5000;
     sv.load(Some(&install)).unwrap();
     sv.add_peaceful_bots(2);

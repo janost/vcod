@@ -42,6 +42,9 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   spawn with them on vcod-server or a 1.7 server (4.1).
 - Options and Controls set what vcod has a cvar or bind for; the rest
   draw greyed.
+- Text fields have 1.7's cursor and edit keys, list boxes its keys, scroll
+  bar and held arrows ([cod4-hud.md](../research/cod4-hud.md) 12.4.1,
+  12.6.1).
 - Esc on the connect screen, or `disconnect`, calls the join off. Leaving
   a game or a server's drop returns to the menu with the reason in
   `error_popmenu` (7).
@@ -69,7 +72,8 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   `http://` under `cl_wwwDownload`; a failed fetch falls back to UDP, and
   on CoD4x so does a fetched file off the server's checksum. A server on
   the internet cannot redirect to an address on your own network, and an
-  iwd made to unpack without end is refused. A server's
+  iwd made to unpack without end is refused. One join's limits are
+  [CoD1's](cod1.md). A server's
   `sv_wwwDlDisconnected` leaves it, fetches and joins again. A
   file still different on the next gamestate ends the join, as on 1.7.
   On a pure server the client reads only the iwds the server lists, and an
@@ -569,7 +573,10 @@ Ranked by how much a player notices.
    ([cod4-voice.md](../research/cod4-voice.md) 4.1). The
    CD key menu saves a verified key in vcod's config directory, where 1.7
    writes the registry ([usage.md](../usage.md), "CD keys").
-6. **Server-side differences.** vcod-server never asks the authorize
+6. **List boxes.** A held scroll bar thumb moves from row to row, where
+   1.7's stays under the cursor. The last page has no empty row at its end,
+   as 1.7's has.
+7. **Server-side differences.** vcod-server never asks the authorize
    server, so it answers an off-LAN challenge at once where 1.7 waits on
    the authorize server (cod4-handshake.md 15); in its place one public
    address holds at most `vc_maxClientsPerIP` slots (4). No PunkBuster (a stock
@@ -618,6 +625,8 @@ Pending human checks: pixel and by-ear comparisons with retail.
   new gametype. 1.7 restarts it in place, and only its `map_restart` loads
   the new one ([cod4-map-cycle.md](../research/cod4-map-cycle.md) 2).
 - The browser's Internet list comes from `master.cod.pm`.
+- The wheel scrolls a menu's list and leaves the selection. 1.7's moves
+  the selection.
 - `r_vc_depthprepass` (default 1): a depth-only pass first, which also
   writes the feathered effects' `floatZ`, so the frame needs no depth
   copy ([cod4-client-perf.md](../research/cod4-client-perf.md) 12, 35).

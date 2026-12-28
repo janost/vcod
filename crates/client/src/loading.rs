@@ -33,10 +33,6 @@ pub enum Action {
 
 /// A download with no progress for this long fails. vcod's own value.
 const STALL: Duration = Duration::from_secs(30);
-/// Referenced paks fetched per map once the map resolves, which bounds what a
-/// server can make the client pull. Until then the loader keeps going down the
-/// list.
-const MAX_CANDIDATES: usize = 8;
 
 enum State {
     Resolve,
@@ -127,12 +123,7 @@ impl MapLoader {
             State::Resolve => {
                 // Not only the pak that resolves the map: a mod's pak holds the
                 // skins, models and sounds the map's own does not.
-                if let Some((remote, dest)) = self
-                    .candidates
-                    .get(self.next)
-                    .filter(|_| self.next < MAX_CANDIDATES || !map_resolves)
-                    .cloned()
-                {
+                if let Some((remote, dest)) = self.candidates.get(self.next).cloned() {
                     let idx = self.next;
                     self.next += 1;
                     self.state = State::Downloading {
@@ -184,7 +175,7 @@ impl MapLoader {
                 }
                 Action::Wait(Some(Progress {
                     pak: idx + 1,
-                    paks: self.candidates.len().min(MAX_CANDIDATES.max(idx + 1)),
+                    paks: self.candidates.len(),
                     received: got,
                     size,
                 }))
@@ -313,29 +304,6 @@ mod tests {
         );
         let done = [NetEvent::DownloadComplete("main/zzz_1.pk3".into())];
         assert_eq!(l.step(&done, None, true, t0), Action::Reopen);
-        assert_eq!(l.step(&[], None, true, t0), Action::FinishDownloads);
-    }
-
-    #[test]
-    fn the_cap_waits_for_the_map() {
-        let t0 = Instant::now();
-        let n = MAX_CANDIDATES + 2;
-        let mut l = MapLoader::new("mp_x".into(), cands(n));
-        for i in 0..n {
-            let remote = format!("main/zzz_{i}.pk3");
-            assert!(matches!(
-                l.step(&[], None, false, t0),
-                Action::BeginDownload { remote: r, .. } if r == remote
-            ));
-            let done = [NetEvent::DownloadComplete(remote)];
-            assert_eq!(l.step(&done, None, false, t0), Action::Reopen);
-        }
-        let mut l = MapLoader::new("mp_x".into(), cands(n));
-        for i in 0..MAX_CANDIDATES {
-            l.step(&[], None, true, t0);
-            let done = [NetEvent::DownloadComplete(format!("main/zzz_{i}.pk3"))];
-            assert_eq!(l.step(&done, None, true, t0), Action::Reopen);
-        }
         assert_eq!(l.step(&[], None, true, t0), Action::FinishDownloads);
     }
 

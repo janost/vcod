@@ -344,6 +344,18 @@ fn cod4_live_disconnected_www_reconnects_after_each_file() {
         assert!(got.as_ref() == Some(want), "a file did not land whole");
     }
     assert!(w.spawned.is_some());
+
+    // A longer list: the reconnects share one join's budget.
+    let install = vcod_cod4::testing::cod4_install().unwrap();
+    let stock = install.open_iwds().unwrap().list_prefix("weapons/mp/");
+    let many: Vec<&str> = (stock.iter().take(66))
+        .map(|p| &p["weapons/mp/".len()..])
+        .collect();
+    let home = tempfile::tempdir().unwrap();
+    let w = live_www_into(home.path(), 0, &many, &sets, &[], &[]).unwrap();
+    let why = w.refused.expect("a 65th file");
+    assert!(why.contains("64 files and 4 GiB"), "{why}");
+    assert_eq!(w.asked.len(), 64);
 }
 
 /// 1.7 keeps the long file and fetches it again on every gamestate.

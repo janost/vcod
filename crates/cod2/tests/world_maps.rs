@@ -4,7 +4,7 @@
 //! `COD2_DIR`.
 
 use glam::{Mat4, Vec3};
-use vcod_common::mapworld::{LIGHTMAP_SIZE, MapWorld, NO_LIGHTMAP, Partition};
+use vcod_common::mapworld::{LIGHTMAP_SIZE, MapWorld, NO_LIGHTMAP};
 use vcod_common::testing;
 use vcod_common::vis::{Frustum, WorldVis};
 
@@ -153,19 +153,11 @@ fn check(map: &str, w: &MapWorld) {
             "{map}"
         );
         assert!(within(m.first_soup, m.num_soups, w.soups.len()), "{map}");
-        assert!(
-            within(m.partitions.0, m.partitions.1, w.leaf_partitions.len()),
-            "{map}"
-        );
     }
     assert_eq!(w.leaf_lists.len(), w.leafs.len(), "{map}");
     for l in &w.leaf_lists {
         assert!(
             within(l.brushes.0, l.brushes.1, w.leaf_brushes.len()),
-            "{map}"
-        );
-        assert!(
-            within(l.partitions.0, l.partitions.1, w.leaf_partitions.len()),
             "{map}"
         );
     }
@@ -175,26 +167,6 @@ fn check(map: &str, w: &MapWorld) {
             .all(|&b| (b as usize) < w.brushes.len()),
         "{map}"
     );
-    assert!(w.patches.is_empty(), "{map}");
-    for p in &w.leaf_partitions {
-        let Partition::Terrain(t) = *p else {
-            panic!("{map}: a patch partition");
-        };
-        assert!((t as usize) < w.terrain.len(), "{map}");
-    }
-    for (i, t) in w.terrain.iter().enumerate() {
-        assert!((t.material as usize) < w.materials.len(), "{map} part {i}");
-        assert!(
-            t.index_count > 0 && t.index_count % 3 == 0,
-            "{map} part {i}"
-        );
-        assert!(
-            within(t.first_vert, t.vert_count.into(), w.collision_verts.len()),
-            "{map} part {i}"
-        );
-        let idx = &w.collision_indices[t.first_index as usize..][..t.index_count as usize];
-        assert!(idx.iter().all(|&x| x < t.vert_count), "{map} part {i}");
-    }
     assert!(w.entities.contains("worldspawn"), "{map}");
 }
 

@@ -11,10 +11,11 @@ use vcod_cod4::scriptmenu::{
 
 use crate::cod4_hud::{MenuAssets, line_break, quad, text};
 use crate::frontend::item_rules::{SLIDER_H, SLIDER_W, THUMB_H, THUMB_W};
+use crate::frontend::paint::cursor_blink_on;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
-use crate::play::cod4_menus::controls::{SCROLL, UI_MAPPREVIEW, list_rows};
+use crate::play::cod4_menus::controls::{SCROLL, UI_MAPPREVIEW, edit_field, list_rows};
 use crate::play::cod4_menus::{OpenMenu, ScriptMenus, placed};
 use crate::voice_meter::UI_RECORDLEVEL;
 
@@ -157,7 +158,14 @@ fn item(
         sp,
     };
     if is_text_field(it.kind) {
-        return text_field(&paint, value.unwrap_or_default(), &env, menus, out, texts);
+        let field = Edited {
+            shown: edit_field(it).painted(
+                &value.unwrap_or_default(),
+                at.open.edits.get(&i).copied().unwrap_or_default(),
+            ),
+            cursor: (menus.edit_cursor(i)).filter(|_| top && cursor_blink_on(now as u128, true)),
+        };
+        return text_field(&paint, field, &env, menus, out, texts);
     }
     if it.kind == ITEM_TYPE_OWNERDRAW {
         return owner_draw(&paint, value?, &env, menus, out, texts);
@@ -251,7 +259,18 @@ impl Paint<'_> {
     }
 
     /// `UI_DrawText`, the baseline at grid point `at`; returns the text with its window position.
-    fn text_at(&self, s: &str, [x, y]: [f32; 2], out: &mut Vec<HudQuad>) -> (String, [f32; 2]) {
+    /// Styles 3 and 6 shadow the text; the rest draw it plain.
+    fn text_at(&self, s: &str, at: [f32; 2], out: &mut Vec<HudQuad>) -> (String, [f32; 2]) {
+        self.styled_at(s, at, matches!(self.it.text_style, 3 | 6), out)
+    }
+
+    fn styled_at(
+        &self,
+        s: &str,
+        [x, y]: [f32; 2],
+        shadow: bool,
+        out: &mut Vec<HudQuad>,
+    ) -> (String, [f32; 2]) {
         let (f, px, th) = self.font();
         let sp = self.sp;
         let tw = font::measure(f, s, px);
@@ -259,9 +278,8 @@ impl Paint<'_> {
         let (ry, _) = sp.axis(1, y - th, th, self.align[1]);
         let from = out.len();
         text(f, s, rx, ry, px * sp.virtual_to_real[1], self.colour, out);
-        // Styles 3 and 6 shadow the text; the rest draw it plain. The layout
-        // pushes a shadow, then its glyph, per character.
-        if !matches!(self.it.text_style, 3 | 6) {
+        // The layout pushes a shadow, then its glyph, per character.
+        if !shadow {
             let glyphs: Vec<HudQuad> = out.drain(from..).skip(1).step_by(2).collect();
             out.extend(glyphs);
         }
@@ -335,23 +353,26 @@ fn item_text(it: &LayoutItem, env: &impl menuexp::Env, menus: &ScriptMenus) -> O
     }
 }
 
-/// `Item_TextField_Paint`: the field's `value` 8 past the item's own text, or in its place when it
-/// has none. Returns the value; the text goes in `texts`.
+/// A text field's painted text, and its edit cursor while it shows: the character it stands
+/// before and its glyph.
+struct Edited {
+    shown: String,
+    cursor: Option<(usize, char)>,
+}
+
+/// `Item_TextField_Paint` (0x5520e0): the field's text 8 past the item's own text, or in its place
+/// when it has none, and the edit cursor over it. Returns the field's text; the item's goes in
+/// `texts`.
 fn text_field(
     p: &Paint,
-    value: String,
+    field: Edited,
     env: &impl menuexp::Env,
     menus: &ScriptMenus,
     out: &mut Vec<HudQuad>,
     texts: &mut Vec<(String, [f32; 2])>,
 ) -> Option<(String, [f32; 2])> {
     let it = p.it;
-    let value: String = match &it.type_data {
-        TypeData::Edit(e) if e.max_paint_chars > 0 => {
-            value.chars().take(e.max_paint_chars as usize).collect()
-        }
-        _ => value,
-    };
+    let value = field.shown;
     let label = item_text(it, env, menus).map(|t| localize(p.a, &t));
     // An aligned field keeps the value's width beside its text.
     let extra = if it.text_align & 3 != 0 {
@@ -370,9 +391,6 @@ fn text_field(
             text_rect(it, p.rect, p.width(&value), th, extra)[0] + p.width(&value)
         }
     };
-    if value.is_empty() {
-        return None;
-    }
     let (_, _, th) = p.font();
     let y = text_rect(it, p.rect, 0.0, th, 0.0)[1];
     let gap = if it.text.as_deref().is_some_and(|t| !t.is_empty()) {
@@ -380,7 +398,16 @@ fn text_field(
     } else {
         0.0
     };
-    Some(p.text_at(&value, [right + gap, y], out))
+    let drawn = (!value.is_empty()).then(|| p.text_at(&value, [right + gap, y], out));
+    if let Some((at, glyph)) = field.cursor
+        && at <= value.chars().count()
+    {
+        let head: String = value.chars().take(at).collect();
+        // Unshadowed whatever the style (0x613980).
+        let x = right + gap + p.width(&head);
+        p.styled_at(&glyph.to_string(), [x, y], false, out);
+    }
+    drawn
 }
 
 /// `UI_OwnerDraw` (`iw3mp.exe` 0x544820): without a text the `value` sits at the rect's corner plus
@@ -713,8 +740,10 @@ fn window(
 mod tests {
     use super::*;
     use crate::cod4_hud::Cod4Hud;
+    use crate::frontend::listbox::ListKey;
     use crate::play::cod4_menus::{CS_SCRIPT_MENUS, Join, MenuKey};
     use vcod_cod4::net::parse::Gamestate;
+    use winit::keyboard::KeyCode;
 
     /// A unit a character.
     #[test]
@@ -819,7 +848,7 @@ mod tests {
         assert_eq!(m.click(size, &gs), ["mr 16 8 allies"]);
         // Up from there is the OpFor row; Enter answers it.
         let mut out = Vec::new();
-        assert!(m.key(MenuKey::Prev, &gs, &mut out));
+        assert!(m.key(MenuKey::List(ListKey::Up), &gs, &mut out));
         assert!(m.key(MenuKey::Enter, &gs, &mut out));
         assert_eq!(out, ["mr 16 8 axis"]);
         assert!(m.command(b"u", &gs).is_empty());
@@ -1376,6 +1405,12 @@ mod tests {
         );
         m.click(SIZE, &gs);
         assert_eq!(m.list_state(i).0, 1);
+        let t0 = std::time::Instant::now();
+        m.repeat_arrow(t0 + std::time::Duration::from_millis(520));
+        assert_eq!(m.list_state(i).0, 2, "a held arrow repeats");
+        m.release();
+        m.repeat_arrow(t0 + std::time::Duration::from_secs(5));
+        assert_eq!(m.list_state(i).0, 2, "a released one does not");
         // Hold the thumb and drag it past the bottom.
         let bar = m.scroll_bar(i).unwrap();
         m.mouse_move(None, Some(at(bar.x + 8.0, bar.thumb + 8.0)), SIZE, &gs);
@@ -1385,6 +1420,26 @@ mod tests {
         m.release();
         m.mouse_move(None, Some(at(bar.x + 8.0, r[1] + 20.0)), SIZE, &gs);
         assert_eq!(m.list_state(i).0, bar.max, "released, no drag");
+        // The keys move the pick with the cursor over the list, Tab the focus.
+        m.mouse_move(None, Some(at(r[0] + 20.0, r[1] + 20.0)), SIZE, &gs);
+        let page = 40 - bar.max;
+        for (k, want) in [
+            (ListKey::Home, (0, 0)),
+            (ListKey::Down, (0, 1)),
+            (ListKey::PageDown, (page, page + 1)),
+            (ListKey::Up, (page, page)),
+            (ListKey::PageUp, (0, 0)),
+            (ListKey::End, (bar.max, 39)),
+        ] {
+            assert!(m.key(MenuKey::List(k), &gs, &mut Vec::new()), "{k:?}");
+            assert_eq!(m.list_state(i), want, "{k:?}");
+        }
+        assert_eq!(m.open().unwrap().focus, Some(i));
+        m.key(MenuKey::Next, &gs, &mut Vec::new());
+        assert_ne!(m.open().unwrap().focus, Some(i), "Tab leaves the list");
+        m.wheel(true);
+        assert_eq!(m.list_state(i).0, bar.max - 1, "the list under the cursor");
+        m.wheel(false);
         assert!(texts(&m, &a).iter().any(|t| t.0 == "p39"));
         // A double click mutes the row.
         let last = "p39";
@@ -1475,9 +1530,9 @@ mod tests {
         assert!(m.editing(), "the name field edits");
         // The field holds 15 characters, full with the default name.
         let mut out = Vec::new();
-        m.key(MenuKey::Char(127), &gs, &mut out);
-        m.type_text("\u{44f}\u{e9}");
-        m.key(MenuKey::Enter, &gs, &mut out);
+        m.edit_key(KeyCode::Backspace, None, &gs, &mut out);
+        m.edit_key(KeyCode::KeyA, Some("\u{44f}\u{e9}"), &gs, &mut out);
+        m.edit_key(KeyCode::Enter, None, &gs, &mut out);
         m.key(MenuKey::Escape, &gs, &mut out);
         let c = m.take_console();
         assert!(
