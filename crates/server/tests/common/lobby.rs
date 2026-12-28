@@ -275,7 +275,7 @@ impl Lobby {
     }
 
     /// [`Lobby::step`] with `cmds` sent here, one a packet in their order, after what the peers
-    /// of `order` had queued: the order retail read a frame's cmds in.
+    /// of `order` had queued and ahead of the rest: the order retail read a frame's cmds in.
     pub fn step_read(
         &mut self,
         order: &[usize],
@@ -290,6 +290,7 @@ impl Lobby {
             p.cl.send_cmds(&[c]);
             packets.extend(queued((p.addr, &p.q)));
         }
+        packets.extend(self.peers.iter().flat_map(|p| queued((p.addr, &p.q))));
         deliver(&mut self.sv, &queues(&self.peers), packets, self.now);
         self.pump()
     }
