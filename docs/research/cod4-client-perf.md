@@ -585,9 +585,8 @@ needs `TURN=<deg/s>`.
   sheets and, through them, the far ones' inside sheets. INFERRED (the
   states).
 - A CoD4 material whose lit state culls back faces culls on a world entity
-  too (`Material::entity_cull`). The view model stays two-sided, and so do
-  CoD1's guns and hands. `VCOD_C4_ENTITY_CULL=0` draws every entity
-  two-sided.
+  too (`Material::entity_cull`). The view model stays two-sided.
+  `VCOD_C4_ENTITY_CULL=0` draws every entity two-sided.
 
 ## 38. Recording a frame
 

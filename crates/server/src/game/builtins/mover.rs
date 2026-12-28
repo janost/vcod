@@ -1,7 +1,7 @@
 //! The ten `scriptent` mover verbs (object model doc 9). Each builds a plan in
 //! `crate::game::mover`; nothing is integrated here. Units and curves: cod11-movers.md.
 
-use super::args::{as_float, as_vector};
+use super::args::as_vector;
 use crate::game::builtins::entity::entity_receiver;
 use crate::game::host::GameHost;
 use crate::game::mover::Ramp;
@@ -39,11 +39,17 @@ fn call(
     what: &'static str,
 ) -> Result<(EntId, Ramp), ErrorKind> {
     let id = movable(host, cx, recv)?;
-    let Some(secs) = args.get(first).and_then(as_float) else {
+    let Some(secs) = args.get(first).and_then(|v| cx.as_float(*v)) else {
         return Err(ErrorKind::BadType(what));
     };
-    let accel = args.get(first + 1).and_then(as_float).unwrap_or(0.0);
-    let decel = args.get(first + 2).and_then(as_float).unwrap_or(0.0);
+    let accel = args
+        .get(first + 1)
+        .and_then(|v| cx.as_float(*v))
+        .unwrap_or(0.0);
+    let decel = args
+        .get(first + 2)
+        .and_then(|v| cx.as_float(*v))
+        .unwrap_or(0.0);
     Ok((id, Ramp::new(secs, accel, decel)))
 }
 
@@ -139,7 +145,7 @@ fn move_axis(
         return Ok(Value::Undefined);
     }
     let (id, m) = ramped(host, cx, recv, args, 1, what)?;
-    let Some(d) = args.first().and_then(as_float) else {
+    let Some(d) = args.first().and_then(|v| cx.as_float(*v)) else {
         return Err(ErrorKind::BadType(what));
     };
     let from = host.vec_field(cx, id, "origin");
@@ -233,7 +239,7 @@ fn rotate_axis(
         return Ok(Value::Undefined);
     }
     let (id, m) = ramped(host, cx, recv, args, 1, what)?;
-    let Some(d) = args.first().and_then(as_float) else {
+    let Some(d) = args.first().and_then(|v| cx.as_float(*v)) else {
         return Err(ErrorKind::BadType(what));
     };
     let from = host.vec_field(cx, id, "angles");

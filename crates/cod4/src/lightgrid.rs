@@ -3,6 +3,7 @@
 //! (`docs/research/cod4-world.md` 3.1, 3.2).
 
 use crate::assets::world::GfxLightGrid;
+use crate::collision::ClipMap;
 use anyhow::{Result, ensure};
 
 /// `GfxLightGridEntry`.
@@ -45,6 +46,12 @@ pub struct ModelLighting {
 
 /// `R_IsValidLightGridSample`'s `CM_BoxSightTrace` mask, 0x2001.
 pub const SIGHT_MASK: u32 = 0x2001;
+
+/// Whether the world cuts the sight line from `p` to a corner: `CM_BoxSightTrace` (0x4f66d0),
+/// which passes a corner on a wall's face.
+pub fn blocked(clip: &ClipMap, p: [f32; 3], corner: [f32; 3]) -> bool {
+    !clip.world.sees(p.into(), corner.into(), SIGHT_MASK)
+}
 
 /// The grid's first corner sits at -131072 on every axis; a cell is 32
 /// units across and 64 high.

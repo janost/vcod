@@ -17,7 +17,7 @@ pub struct StripView<'a> {
     /// `ps.weaponslots`, index = slot.
     pub slots: [u8; 8],
     /// `ps.weapons`.
-    pub held: u64,
+    pub held: u128,
     pub weapons: &'a [Option<WeaponDef>],
     pub alpha: Option<f32>,
     /// United Offensive: slots 7..1, not 5..1, and a clock that never
@@ -32,7 +32,7 @@ impl StripView<'_> {
     }
 
     fn holds(&self, w: u8) -> bool {
-        w < 64 && self.held & 1 << w != 0
+        vcod_common::pmove::weapon::bit_set(self.held, w)
     }
 
     fn def(&self, w: u8) -> Option<&WeaponDef> {

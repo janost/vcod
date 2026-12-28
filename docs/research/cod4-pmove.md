@@ -1398,6 +1398,14 @@ entity (`ENT_HANDLER_PLAYER_BLOCK`). INFERRED.
 
 No capture replays a second player against a mantle.
 
+A corpse's sweep meets it too, its own player's as well: the mask 0x10001 has
+its contents and a clone passes no owner (cod4-combat.md 5.2). So on 1.7 a body
+made in it hangs in the air, `pos.trType` 5 from the same spot every frame, and
+falls once the blockage goes. VERIFIED live (a throwaway capture on mp_crash: a
+script that clones the player at the end of two mantles, 80.4 and 72.9 up over a
+floor of 64.1, both down 500 ms after the mantle's end). vcod leaves that glitch
+out: a corpse falls past the blockage at once.
+
 ### 17.5 The anims
 
 - `Mantle_Move` calls `BG_AnimScriptAnimation` (0x80502ea) every frame
@@ -1619,6 +1627,9 @@ addresses given):
 - The area query's mask is 0x6000180 (0x809968f), so a body with contents
   0x4000000 is listed too. With a `clipmask` it names no pusher (0x8099e72)
   and its spot is never refused (0x809909e): it rides only what is its ground.
+  That is a corpse (contents 0x4000000, `clipmask` 0x10001): it moves by the
+  mover's step untested, keeps that ground and its angles, and blocks nothing
+  (0x8098fca, 0x80990ab..0x8099116).
 - `eType` 1, 3 and 4 are kept, and any other with the byte at +0x16a
   (0x809977a..0x809978e), which `clonePlayer` sets on a corpse (0x80ad038).
 - An `eType` 3 or 4 that fits nowhere is linked again and blocks nothing
@@ -1698,7 +1709,7 @@ floor.
 
 VERIFIED, a third run on mp_crash's crate (not kept): the corpse of a player
 killed on it lies on the crate, and slides, turns and rises with it, its own
-angles unturned. vcod's corpses clip the world alone.
+angles unturned.
 
 ### 21.3 A linked client
 

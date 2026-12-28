@@ -507,7 +507,7 @@ fn the_taped_ladder_climbs_without_the_paks() {
                 Line::Phase(_) => None,
             })
             .collect();
-        tapes::write_weapons(&fs, vcod_server::defs::V1.weapons, &carried, TAPED_WEAPONS);
+        tapes::write_weapons(&fs, &vcod_server::defs::V1.weapons, &carried, TAPED_WEAPONS);
         println!("{name}: {} queries", tape.len());
     }
     let weapons = tapes::read_weapons(TAPED_WEAPONS);

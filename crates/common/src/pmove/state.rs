@@ -234,7 +234,7 @@ pub struct PlayerState {
     /// `ps.weapon`, a 1-based index into configstring 7; 0 is no weapon.
     pub weapon: u8,
     /// `ps.weapons`, bit N for weapon N.
-    pub weapons_held: u64,
+    pub weapons_held: u128,
     /// `ps.weaponslots`, the weapon index in each slot (0 empty).
     pub weapon_slots: [u8; weapon::NUM_SLOTS],
     /// `ps.weaponstate`, one of `weapon::WEAPON_*`.
@@ -253,7 +253,7 @@ pub struct PlayerState {
     pub ammoclip: [i16; weapon::NUM_AMMO],
     /// `ps.weaponrechamber`, bit N set while weapon N holds a spent case
     /// (combat doc, section 1.9).
-    pub weapon_rechamber: u64,
+    pub weapon_rechamber: u128,
     /// `ps.fWeaponPosFrac`, 0 at the hip and 1 at the sight. The client predicts from it: a
     /// constant here restarts its ADS lerp every snapshot.
     pub weapon_pos_frac: f32,

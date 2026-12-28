@@ -2,9 +2,12 @@
 //! the configstring 8 bitstring `SaveRegisteredItems` (0x4ef08) packs, and the
 //! item models `RegisterItem` precaches (cod11-gsc-object-model.md 15).
 
+use std::rc::Rc;
+
 use crate::defs::Defs;
 use crate::weapons::WeaponTable;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::weapon::WeaponDef;
 
 /// `BG_FindItem` (0x2e214) is a `strcmp`, so the lookup is case-sensitive;
 /// an unmatched name returns `None`, same as retail's miss.
@@ -23,20 +26,22 @@ pub fn is_item(defs: &Defs, name: &str) -> bool {
 }
 
 /// The `bg_itemlist` row a spawned classname names, the match `G_CallSpawn`
-/// makes before its `spawns` table: a weapon's Radiant name or one of the
+/// makes before its `spawns` table: a weapon file's `radiantName` or one of the
 /// five compiled-in rows.
-pub fn classname_index(defs: &Defs, classname: &str) -> Option<usize> {
-    crate::game::spawn::radiant_weapon(classname)
-        .and_then(|w| defs.weapon_index(w))
+pub fn classname_index(weapons: &WeaponTable, classname: &str) -> Option<usize> {
+    let named = |d: &Option<WeaponDef>| d.as_ref().is_some_and(|d| d.radiant_name == classname);
+    (weapons.defs().iter())
+        .position(named)
+        .filter(|_| !classname.is_empty())
         .or_else(|| {
-            defs.static_items()
+            (weapons.list().static_items())
                 .find(|(_, n, _)| *n == classname)
                 .map(|(i, ..)| i)
         })
 }
 
 /// The item name at `index`, the inverse of `item_index`.
-pub(crate) fn item_name(defs: &Defs, index: usize) -> Option<&'static str> {
+pub(crate) fn item_name(defs: &Defs, index: usize) -> Option<&str> {
     if let Some(name) = defs.weapon_name(index) {
         return Some(name);
     }
@@ -102,18 +107,18 @@ fn hex_digit(nibble: u8) -> char {
 /// reports, mirroring retail's `itemRegistered[]` (`.bss` 0x18e0e0).
 #[derive(Clone)]
 pub struct Items {
-    defs: &'static Defs,
+    defs: Rc<Defs>,
     registered: Vec<bool>,
 }
 
 impl Default for Items {
     fn default() -> Items {
-        Items::new(&crate::defs::V1)
+        Items::new(Rc::new(crate::defs::V1.clone()))
     }
 }
 
 impl Items {
-    pub fn new(defs: &'static Defs) -> Items {
+    pub fn new(defs: Rc<Defs>) -> Items {
         let mut registered = vec![false; defs.num_items()];
         // Both retail captures set bit 0, and no script can name item 0
         // (cod11-gsc-object-model.md 15).
@@ -129,14 +134,14 @@ impl Items {
         name: &str,
         weapons: &WeaponTable,
         initializing: bool,
-    ) -> Result<Vec<&'static str>, String> {
-        let Some(index) = item_index(self.defs, name) else {
+    ) -> Result<Vec<String>, String> {
+        let Some(index) = item_index(&self.defs, name) else {
             return Ok(Vec::new());
         };
         if self.registered[index] {
             return Ok(Vec::new());
         }
-        let own = item_name(self.defs, index).unwrap_or_default();
+        let own = item_name(&self.defs, index).unwrap_or_default();
         if !initializing {
             let shown = pickup_name(own).unwrap_or(own);
             return Err(format!(
@@ -152,7 +157,7 @@ impl Items {
         for i in chain {
             if let Some(r) = self.registered.get_mut(i) {
                 *r = true;
-                done.extend(item_name(self.defs, i));
+                done.extend(item_name(&self.defs, i).map(String::from));
             }
         }
         Ok(done)
@@ -241,12 +246,12 @@ mod tests {
         let mut items = Items::default();
         assert_eq!(
             items.register("thompson_semi_mp", &alt_table(), true),
-            Ok(vec!["thompson_semi_mp", "thompson_mp"])
+            Ok(vec!["thompson_semi_mp".into(), "thompson_mp".into()])
         );
         let mut items = Items::default();
         assert_eq!(
-            items.register("bar_mp", &WeaponTable::empty(), true),
-            Ok(vec!["bar_mp"])
+            items.register("bar_mp", &WeaponTable::empty(&crate::defs::V1), true),
+            Ok(vec!["bar_mp".into()])
         );
     }
 

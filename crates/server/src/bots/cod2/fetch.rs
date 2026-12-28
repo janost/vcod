@@ -200,7 +200,7 @@ fn weapon_items(level: &Cod2Level, at: Vec3, wanted: &dyn Fn(u8) -> bool) -> Vec
         if item.taken || item.clip < 0 {
             continue;
         }
-        let Some(ItemKind::Weapon(w)) = item_kind(host.defs, usize::from(item.index)) else {
+        let Some(ItemKind::Weapon(w)) = item_kind(&host.defs, usize::from(item.index)) else {
             continue;
         };
         if !wanted(w) {

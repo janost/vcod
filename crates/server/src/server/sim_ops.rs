@@ -123,6 +123,7 @@ fn apply_sim_op(
             crate::game::turret::mount_sim(sim, rule, turret, stance, view);
         }
         SimOp::WeaponDisabled(on) => sim.ps.weapon_disabled = on,
+        SimOp::Fatigue(f) => sim.ps.fatigue = f,
         SimOp::ViewKick { damage, from } => sim.view_kick(damage, from),
         SimOp::VehiclePain { damage, from } => sim.vehicle_pain(damage, from),
         SimOp::Cloned { number } => {

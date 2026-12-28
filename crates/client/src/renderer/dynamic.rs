@@ -2042,6 +2042,7 @@ pub(super) fn create_dynamic_pass(
     tables_layout: &wgpu::BindGroupLayout,
     vm: &VmPass,
     textures: TextureSettings,
+    back: wgpu::Face,
 ) -> DynamicPass {
     let storage = gpu_util::storage_ro;
     // A CoD2 probe-lit surface reads its light set in the fragment stage.
@@ -2082,6 +2083,7 @@ pub(super) fn create_dynamic_pass(
             view_bones: &vm.bone_layout,
         },
         textures,
+        back,
     );
 
     DynamicPass {
