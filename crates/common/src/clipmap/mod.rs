@@ -409,8 +409,8 @@ impl ClipMap {
         })
     }
 
-    /// Whether CoD2's `CM_BoxSightTrace` (0x805cefe) sees from `start` to `end`. Its brush test
-    /// (0x805bbe6) meets a start in the brush, and no end short of it.
+    /// Whether `CM_BoxSightTrace` (CoD2 0x805cefe, 1.7 0x4f66d0) sees from `start` to `end`. Its
+    /// brush test (0x805bbe6, 0x4f5640) meets a start in the brush, and no end short of it.
     pub fn sees(&self, start: Vec3, end: Vec3, mask: u32) -> bool {
         let floats = self.server_floats();
         let mut sw = trace::Sweep::new(start, end, Vec3::ZERO, Vec3::ZERO, mask, floats);

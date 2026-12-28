@@ -571,12 +571,8 @@ fn build_world(
     laps.lap("mapworld");
     // Whether the clip map blocks sight between two points.
     let blocked = Arc::new(move |a: [f32; 3], b: [f32; 3]| {
-        clip.as_ref().is_some_and(|c| {
-            let z = glam::Vec3::ZERO;
-            c.trace(a.into(), b.into(), z, z, vcod_cod4::lightgrid::SIGHT_MASK)
-                .fraction
-                < 1.0
-        })
+        clip.as_ref()
+            .is_some_and(|c| vcod_cod4::lightgrid::blocked(c, a, b))
     });
     bsp.model_lighting = vcod_cod4::mapworld::model_lighting(m, &*blocked);
     bsp.entity_lighting = vcod_cod4::mapworld::entity_lighter(m, blocked);
