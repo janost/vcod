@@ -975,9 +975,8 @@ impl Cod4Level {
                     // helicopter alone is enough.
                     let seen = aimed.last() == Some(&"turret_on_target")
                         && matches!(h.target, Some(TurretTarget::Ent(..)))
-                        && super::radius::world_clear(
+                        && crate::game::builtins::cod4_trace::sight_clear(
                             &self.rt.host,
-                            &self.rt.host.cod4().trace_brushes,
                             barrel,
                             t,
                             h.id.0,

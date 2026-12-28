@@ -2174,32 +2174,30 @@ is clear, where `bulletTrace` stops 1/8 off it.
   (the instructions, the run below).
 - `crates/cod4/tests/fixtures/clip/sight-face-mp_crash-1.7.txt` (2026-12-28):
   retail mp_crash with the `sight_face` probe
-  (`tests/fixtures/gsc/sight_face/maps/mp/gametypes/war.gsc`), 111 of the
-  bullet take's lines, each to four points about the face it meets. VERIFIED
-  (the run), each item:
+  (`tests/fixtures/gsc/sight_face/maps/mp/gametypes/war.gsc`), the first
+  150 of the bullet take's lines, each to four points about the face it
+  meets (two meet none). VERIFIED (the run), each item:
   - A brush: 0.01 and 0.065 off the face `bulletTracePassed`,
     `sightTracePassed` and `damageConeTrace` are clear, 0.075 behind it all
     three are cut, from the slanted start and from straight over the face.
   - Terrain keeps its 1/8: 0.01 and 0.065 off it all three are cut, 0.145 off
     it clear. A line that starts there and leaves is clear.
   - A line from a point to itself is cut in the brush only.
+  - 26 lines by a static model part the two builtins: `sightTracePassed` 1,
+    `bulletTracePassed` 0.
 - So a line past a brush within 1/8 of its edge is clear too, where a trace
   stops at the edge. 22 lines from spawn points to players on mp_crossfire,
   taken from a bots' match: `bulletTracePassed` 1 on each, and `bulletTrace`
   stops on each, at 0.09 to 0.94 of the way. VERIFIED (the run, and vcod's
   trace gives the same fractions).
-- The same probe with 150 lines on mp_crash, and aimed at every
-  script_brushmodel of mp_cargoship, mp_countdown, mp_farm and mp_bog, as it
-  stands and turned by 30 degrees: a brush of an entity reads as a world
-  brush. 26 of the 150 lines, by a static model, part the two builtins: `sightTracePassed`
-  1, `bulletTracePassed` 0. VERIFIED (the runs).
-- vcod: `Cod4Clip::sees` over `ClipMap::sees` and `Brush::sees`, under
-  `radius::world_clear` for all five callers.
+- The same probe aimed at every script_brushmodel of mp_cargoship,
+  mp_countdown, mp_farm and mp_bog, as it stands and turned by 30 degrees: a
+  brush of an entity reads as a world brush. VERIFIED (the runs).
+- vcod: `Cod4Clip::sees` over `ClipMap::sees` and `Brush::sees`. The sight
+  traces ask it alone (`cod4_trace::sight_clear`), `bulletTracePassed` and
+  `CanDamage` the static models too (`radius::world_clear`).
   `cod4_trace::tests::passed_traces_reach_a_point_on_a_face_as_retail` runs
-  the probe and reads retail's rows. VERIFIED (the run, ours). `world_clear`
-  asks the static models for `sightTracePassed` and the turret too, where
-  retail does not: on 11 more of the 150 lines vcod's `sightTracePassed` is
-  cut by one that the bullet mask does not meet.
+  the probe and reads retail's rows. VERIFIED (the run, ours).
 
 ### 3.5 The client's leaf list
 

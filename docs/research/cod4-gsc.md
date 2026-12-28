@@ -1133,8 +1133,8 @@ disassembly) offsets:
 ### 3.3 The script traces
 
 `builtins/cod4_trace.rs`: `bulletTrace`, `bulletTracePassed`,
-`sightTracePassed` trace the clip map, its static models (point trace),
-linked brush entities and, with `hitCharacters`, the bodies where their
+`sightTracePassed` trace the clip map, its static models (the bullet
+traces alone, cod4-collision.md 3.4.1.9), linked brush entities and, with `hitCharacters`, the bodies where their
 last cmds linked them, passing the ignored entity. INFERRED (the code). 1.7's handlers,
 VERIFIED (the instructions):
 

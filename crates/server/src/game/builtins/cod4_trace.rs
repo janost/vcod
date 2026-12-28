@@ -1,5 +1,5 @@
 //! CoD4 1.7's script traces through the level's whole world: the clip map
-//! and its static models, then the brush entities and (with
+//! and, but for the sight trace, its static models, then the brush entities and (with
 //! `CONTENTS_BODY` in the mask) the bodies where their last cmds linked
 //! them, as `G_LocationalTrace` and `G_SightTrace` walk them
 //! (docs/research/cod4-gsc.md 3.3). The masks are the immediates 1.7's
@@ -344,6 +344,20 @@ fn bullet_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -
     ))
 }
 
+/// Whether the world and the brush entities but `pass` leave the line open, as `SV_SightTrace`
+/// (0x817cf14) asks them. It asks no static model (cod4-collision.md 3.4.1.9).
+pub(crate) fn sight_clear(host: &GameHost, start: Vec3, end: Vec3, pass: u32, mask: u32) -> bool {
+    let c4 = host.cod4();
+    c4.clip.as_deref().is_none_or(|clip| {
+        let world = Cod4Clip {
+            clip,
+            bodies: &[],
+            brushes: &c4.trace_brushes,
+        };
+        world.sees(start, end, pass, mask)
+    })
+}
+
 /// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (0x80c0198):
 /// `G_SightTrace` under the sight mask met nothing; a body is its capsule
 /// through the sight kernel ([`sight_body`]).
@@ -353,8 +367,7 @@ fn sight_trace_passed(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> 
         ent: q.pass,
         owner: None,
     };
-    let brushes = &host.cod4().trace_brushes;
-    let sees = world_clear(host, brushes, q.start, q.end, q.pass, q.mask)
+    let sees = sight_clear(host, q.start, q.end, q.pass, q.mask)
         && sight_body(host, q.start, q.end, pass, q.mask).is_none();
     Ok(Value::Int(i32::from(sees)))
 }
@@ -512,13 +525,13 @@ mod tests {
         };
         let ours = probe_lines(level, "PROBE face");
         let retail: Vec<_> = TAKE.lines().filter(|l| !l.starts_with('#')).collect();
-        assert_eq!((ours.len(), retail.len()), (111, 111));
+        assert_eq!((ours.len(), retail.len()), (150, 150));
         let bad: Vec<_> = (ours.iter().zip(&retail))
             .filter(|(o, r)| o != *r)
             .map(|(o, r)| format!("retail {r}\n  ours {o}"))
             .collect();
         let n = bad.len();
-        assert!(bad.is_empty(), "{n} of 111 part:\n{}", bad.join("\n"));
+        assert!(bad.is_empty(), "{n} of 150 part:\n{}", bad.join("\n"));
     }
 
     /// cod4-collision.md 3.4.1.2.
