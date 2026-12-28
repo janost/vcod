@@ -308,14 +308,15 @@ impl Interrupt {
         let hit = std::sync::Arc::new(AtomicBool::new(false));
         let serving = std::sync::Arc::new(AtomicBool::new(false));
         let (h, s) = (hit.clone(), serving.clone());
-        ctrlc::set_handler(move || {
+        let on_signal = move || {
             if !s.load(Ordering::Relaxed) || h.swap(true, Ordering::Relaxed) {
                 #[cfg(unix)]
                 vcod_server::tty_console::restore();
                 vcod_common::os::exit(130);
             }
-        })
-        .context("installing the Ctrl-C handler")?;
+        };
+        vcod_common::os::keep_ignored_hangup(|| ctrlc::set_handler(on_signal))
+            .context("installing the Ctrl-C handler")?;
         // A load has nothing to save: false lets Windows end it.
         let (h, s) = (hit.clone(), serving.clone());
         vcod_common::os::on_console_close(move || {
@@ -1936,5 +1937,49 @@ mod tests {
         assert!(sent[0].1.windows(12).any(|w| w == b"infoResponse"));
         assert!(server.take_outgoing().is_empty());
         assert!(free_at >= now);
+    }
+
+    /// Runs itself as the server: `ctrlc` takes one handler a process.
+    #[cfg(unix)]
+    #[expect(unsafe_code)]
+    #[test]
+    fn a_hangup_quits_unless_the_start_ignored_it() {
+        use std::os::unix::process::CommandExt;
+        use std::sync::atomic::Ordering;
+        let told = |arg: &str| std::env::args().any(|a| a == arg);
+        let quits = told("quits");
+        if quits || told("stays") {
+            let interrupt = Interrupt::install().unwrap();
+            interrupt.serving.store(true, Ordering::Relaxed);
+            // SAFETY: signals this process.
+            unsafe { libc::raise(libc::SIGHUP) };
+            let wait = Duration::from_millis(if quits { 10_000 } else { 200 });
+            let until = Instant::now() + wait;
+            while !interrupt.hit.load(Ordering::Relaxed) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(interrupt.hit.load(Ordering::Relaxed), quits);
+            return;
+        }
+        let test = "tests::a_hangup_quits_unless_the_start_ignored_it";
+        for (name, at_start, word) in [
+            ("nohup", libc::SIG_IGN, "stays"),
+            ("a terminal", libc::SIG_DFL, "quits"),
+        ] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args([test, "--exact", "--nocapture", "--", word]);
+            // SAFETY: `signal` may run between fork and exec.
+            unsafe {
+                child.pre_exec(move || {
+                    libc::signal(libc::SIGHUP, at_start);
+                    Ok(())
+                });
+            }
+            let out = child.output().unwrap();
+            let text = vcod_common::text::latin1(&out.stderr);
+            assert!(out.status.success(), "{name}: {}, {text}", out.status);
+            let ran = vcod_common::text::latin1(&out.stdout);
+            assert!(ran.contains("1 passed"), "{name}: {ran}");
+        }
     }
 }
