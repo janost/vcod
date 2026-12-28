@@ -96,6 +96,11 @@ INFERRED, from the first block of the entity pass at 0x4dbf50 (strings
   scales by 4/255), `_color` (normalised), `diffuseFraction` (default
   0.5), `suncolor` (normalised), `sundiffusecolor` (normalised; `suncolor`
   when absent), `sunlight` (default 1), `sundirection`.
+- VERIFIED (the instructions): "normalised" is Q3's `ColorNormalize`
+  (0x430fd0; 1.5 0x4331a0, UO 0x434ba0), not a unit vector: the colour over
+  its largest channel, returning that channel. A colour whose largest channel
+  is 0 becomes white and returns 0, on which `_color` gives no ambient. 1.5
+  (0x500dd0..0x501080) and UO (0x50d10e..0x50d3e0) run the same code.
 - World ambient (`world+0xd8`): `identityLight * ambient * _color` when
   both are non-zero, else 0.
 - With `t = (sunlight - ambient) * identityLight`: the sun light's diffuse

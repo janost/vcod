@@ -1506,5 +1506,29 @@ mod tests {
             .sum::<f32>()
             / props.verts.len() as f32;
         assert!((40.0..200.0).contains(&mean), "mean green {mean}");
+        // CoDMP.exe 1.1's own (cod11-light-grid-and-leaf-lights.md 3)
+        for (what, p, rgb) in [
+            (
+                "a crate's top",
+                [80.148, 1931.5591, -83.3403],
+                [163, 163, 157],
+            ),
+            (
+                "a crate's side",
+                [-448.3895, 1002.5761, 26.8303],
+                [84, 80, 79],
+            ),
+            ("a sandbag", [67.6044, 1107.1031, 30.0209], [148, 131, 115]),
+            (
+                "a shaded crate",
+                [847.471, 3591.1982, 12.2532],
+                [26, 30, 35],
+            ),
+        ] {
+            let at = |v: &&DrawVert| Vec3::from(v.pos).distance(Vec3::from(p)) < 0.01;
+            let ours: Vec<_> = props.verts.iter().filter(at).map(|v| v.color).collect();
+            let same = |c: &[u8; 4]| (0..3).all(|k| c[k].abs_diff(rgb[k]) <= 1);
+            assert!(ours.iter().any(same), "{what}: {ours:?}, retail {rgb:?}");
+        }
     }
 }

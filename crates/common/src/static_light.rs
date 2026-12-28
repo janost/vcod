@@ -190,22 +190,25 @@ impl WorldLight {
                 .and_then(|s| crate::text::float_prefix(s.trim()))
                 .unwrap_or(d)
         };
-        let vec = |k: &str| get(k).and_then(bsp::parse_vec3).map(Vec3::from_array);
+        let colour = |k: &str| {
+            let (c, max) = bsp::color_normalize(get(k).and_then(bsp::parse_vec3)?);
+            Some((Vec3::from_array(c), max))
+        };
         let mut ambient = float("ambient", 0.0);
         if ambient > 2.0 {
             // the old 0-255 scale, which retail warns about and rescales
             ambient *= 4.0 / 255.0;
         }
-        let color = vec("_color").unwrap_or(Vec3::ZERO).normalize_or_zero();
+        let (ambient_color, ambient_max) = colour("_color").unwrap_or_default();
         let fraction = float("diffuseFraction", 0.5);
-        let sun_color = vec("suncolor").unwrap_or(Vec3::ZERO).normalize_or_zero();
-        let sky_color = vec("sundiffusecolor").map_or(sun_color, Vec3::normalize_or_zero);
+        let sun_color = colour("suncolor").unwrap_or_default().0;
+        let sky_color = colour("sundiffusecolor").map_or(sun_color, |c| c.0);
         let sunlight = float("sunlight", 1.0);
         let t = (sunlight - ambient) * IDENTITY_LIGHT;
         let sky = sky_color * (t * fraction);
         WorldLight {
-            ambient: if ambient != 0.0 && color != Vec3::ZERO {
-                color * (ambient * IDENTITY_LIGHT)
+            ambient: if ambient != 0.0 && ambient_max != 0.0 {
+                ambient_color * (ambient * IDENTITY_LIGHT)
             } else {
                 Vec3::ZERO
             },
@@ -1566,12 +1569,12 @@ mod tests {
     #[test]
     fn worldspawn_keys_split_sun_and_sky() {
         let w = WorldLight::parse(
-            "{\n\"classname\" \"worldspawn\"\n\"suncolor\" \"1 1 1\"\n\"sunlight\" \"1.2\"\n\"ambient\" \"0.2\"\n\"_color\" \"0 0 2\"\n\"diffuseFraction\" \"0.25\"\n}\n",
+            "{\n\"classname\" \"worldspawn\"\n\"suncolor\" \"100 50 25\"\n\"sunlight\" \"1.2\"\n\"ambient\" \"0.2\"\n\"_color\" \"0 1 2\"\n\"diffuseFraction\" \"0.25\"\n}\n",
         );
         let t = (1.2f32 - 0.2) * 0.5;
-        let n = Vec3::ONE.normalize();
-        assert_eq!(w.ambient, Vec3::new(0.0, 0.0, 0.1));
-        assert!((w.sun_diffuse - n * (0.75 * t)).length() < 1e-6);
-        assert!((w.sky - n * (0.25 * t)).length() < 1e-6);
+        let c = Vec3::new(1.0, 0.5, 0.25);
+        assert_eq!(w.ambient, Vec3::new(0.0, 0.05, 0.1));
+        assert!((w.sun_diffuse - c * (0.75 * t)).length() < 1e-6);
+        assert!((w.sky - c * (0.25 * t)).length() < 1e-6);
     }
 }
