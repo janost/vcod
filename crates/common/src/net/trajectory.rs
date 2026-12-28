@@ -165,6 +165,7 @@ impl Trajectory {
         match self.tr_type {
             TR_LINEAR => self.line(dt(at_ms)),
             TR_LINEAR_STOP => self.line(dt(at_ms.min(self.end())).max(0.0)),
+            TR_SINE => self.sine(at_ms),
             TR_GRAVITY => {
                 let dt = dt(at_ms);
                 let (b, d) = (self.base.as_dvec3(), self.delta.as_dvec3());
@@ -188,6 +189,7 @@ impl Trajectory {
         match self.tr_type {
             TR_LINEAR => self.line(dt(at_ms)),
             TR_LINEAR_STOP => self.line(dt(at_ms.min(self.end())).max(0.0)),
+            TR_SINE => self.sine(at_ms),
             TR_GRAVITY => {
                 let dt = dt(at_ms);
                 let r = self.line(dt);
@@ -197,6 +199,13 @@ impl Trajectory {
             TR_ACCELERATE | TR_DECCELERATE => self.ramp_stored(at_ms),
             _ => self.evaluate_f32(at_ms),
         }
+    }
+
+    /// The servers' `TR_SINE` arm (1.1d 0x2c654, 1.5b 0x1b877, 1.7 0x80538e5): the phase alone is
+    /// stored as a float ahead of the products.
+    fn sine(&self, at_ms: i32) -> Vec3 {
+        let turns = f64::from(at_ms.wrapping_sub(self.tr_time)) / f64::from(self.tr_duration);
+        self.line(f64::from((turns * std::f64::consts::TAU).sin() as f32))
     }
 
     /// `trTime + trDuration`, wrapping as the C `int` does.

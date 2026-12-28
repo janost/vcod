@@ -498,7 +498,9 @@ impl Cod4Level {
         let self_stepped = accelerates || curve.is_some() || guided;
         // Only a client's rocket hides at launch: a helicopter's shows at once.
         let hidden = shot.owner.client().map_or(0, |_| no_draw_ms(speed));
-        let steady = if d.destabilization_rate_time == 0.0 {
+        let stable = (shot.owner.client())
+            .is_some_and(|slot| self.rt.host.cod4().clients[slot].stable_missile);
+        let steady = if d.destabilization_rate_time == 0.0 || stable {
             FL_STEADY
         } else {
             0

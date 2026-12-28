@@ -740,8 +740,12 @@ impl Cod4Server {
             .chain(self.game.zones.last().cloned())
             .collect();
         let mod_zone = self.game.common.get(COMMON_ZONES.len()).cloned();
-        let zones4 =
+        let mut zones4 =
             crate::game::cod4::Cod4Zones::from_zones(install, script_zones, mod_zone, map)?;
+        let sounds = self.game.zones.iter().flat_map(|z| &z.sounds);
+        let sounds = sounds.filter(|s| !s.name.starts_with(','));
+        zones4.sound_aliases =
+            std::rc::Rc::new(sounds.map(|s| s.name.to_ascii_lowercase()).collect());
         let gametype = if self.gametype_valid(&zones4, &gametype) {
             gametype
         } else {

@@ -285,6 +285,31 @@ pub fn rotate_velocity(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Val
     Ok(Value::Undefined)
 }
 
+/// CoD4's `self vibrate(direction, amplitude, period, time)` (0x809bad0): a rocking of `amplitude`
+/// degrees, its top toward `direction` in the world. Nothing is linked. The error for a period of
+/// 0, by which 1.7 divides, is vcod's own.
+pub fn vibrate(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    const USAGE: &str = "illegal call to vibrate()";
+    let id = movable(host, cx, recv)?;
+    let [direction, amplitude, period, secs] = args else {
+        return Err(ErrorKind::BadType(USAGE));
+    };
+    let direction = as_vector(direction).ok_or(ErrorKind::BadType(USAGE))?;
+    let number = |v| super::args::float(cx, Some(v), USAGE);
+    let (amplitude, period, secs) = (number(amplitude)?, number(period)?, number(secs)?);
+    if (period * 1000.0) as i32 == 0 {
+        return Err(ErrorKind::BadType("vibrate: the period is 0"));
+    }
+    let from = host.vec_field(cx, id, "angles");
+    let [forward, right, _] = vcod_common::x87::angle_vectors_libm(from);
+    let push = vcod_common::x87::normalize_to(direction) * amplitude;
+    let along = |axis| vcod_common::x87::dot(axis, push) as f32;
+    let sway = Vec3::new(along(forward), 0.0, along(right));
+    let now = host.level_time_ms;
+    host.movers.vibrate(id, now, from, sway, period, secs);
+    Ok(Value::Undefined)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,6 +395,43 @@ mod tests {
             }
             let (pos, _) = host.movers.wire(e, host.level_time_ms).unwrap();
             assert_eq!(pos.base, Vec3::from(b));
+        });
+    }
+
+    /// `m vibrate((1, 1, 0), 5, 0.5, 1)` at yaw 30 on retail 1.7 (cod4-gsc.md 9.5.1): the pitch and
+    /// roll scripts read frame by frame, ten a period, and one `rotatedone` a period past the time.
+    #[test]
+    fn vibrate_reproduces_the_retail_per_frame_trace() {
+        let (mut vm, mut host) = fixture();
+        vm.with_cx(|cx| {
+            let e = mover(&mut host, cx, [0.0; 3]);
+            let t = Some(Target::Entity(e));
+            let yaw = Value::Vector([0.0, 30.0, 0.0]);
+            let a = cx.intern_folded("angles");
+            host.set_field(cx, e, a, yaw).unwrap();
+            let toward = Value::Vector([1.0, 1.0, 0.0]);
+            let args = |period| [toward, Value::Int(5), Value::Float(period), Value::Int(1)];
+            assert!(vibrate(&mut host, cx, t, &args(0.5)[..3]).is_err());
+            assert!(vibrate(&mut host, cx, t, &args(0.0)).is_err());
+            host.level_time_ms = 4450;
+            vibrate(&mut host, cx, t, &args(0.5)).unwrap();
+            let half = [
+                (0.0, 0.0),
+                (2.83878, -0.76065),
+                (4.59325, -1.23076),
+                (4.59325, -1.23076),
+                (2.83878, -0.76065),
+            ];
+            for frame in 0..=31 {
+                host.level_time_ms = 4450 + frame * 50;
+                let done = crate::game::mover::run(&mut host, cx);
+                let (sway, k) = (half[frame as usize % 5], frame / 5 % 2 * -2 + 1);
+                let (pitch, roll) = if frame < 30 { sway } else { (0.0, 0.0) };
+                let want = Vec3::new(pitch * k as f32, 30.0, roll * k as f32);
+                let got = host.vec_field(cx, e, "angles");
+                assert!(got.distance(want) < 0.01, "frame {frame}: {got} for {want}");
+                assert_eq!(done.len(), usize::from(frame == 30), "frame {frame}");
+            }
         });
     }
 

@@ -1175,9 +1175,12 @@ vcod draws the clocks and the scale (`hud::cod2elem`).
   stores its number and its health (entity +0x194); anything else stores
   -1 and 0. VERIFIED. `stats[3]`'s six bits send -1 as 63, so a lone
   spectator reads 63 (cod2-protocol.md 9). INFERRED (the netfield width).
-- vcod-server runs the pass after its end frames (`game::cod2_identify`),
-  with the bodies as their playerstate boxes and the world through the
-  collision world; script models' xmodel collision does not stop it.
+- vcod-server runs the pass after its end frames (`game::identify`, CoD1's
+  too), with the bodies as their playerstate boxes' capsules and the world
+  through the collision world; script models' xmodel collision does not stop
+  it. It names whom the cgame draws: anyone to a viewer on the spectators'
+  team, else his own team's. So a dead player on a team is not sent an
+  enemy's health, which retail sends him and the cgame never draws.
   vcod's client traces the prediction's collision world and the
   snapshot's packed boxes (`cod2_names`), leaving brush models out, and
   draws in style 3 (cod2-fonts-menus.md 1.1).

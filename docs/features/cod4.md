@@ -596,18 +596,15 @@ Ranked by how much a player notices.
 - Script functions a mod may call and vcod lacks: `createprintchannel`,
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
   `enableaimassist`, `getangledelta`, `getbrushmodelcenter`, `getclanid`,
-  `getclanname`, `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
-  `isvalidgametype`, `isweapondetonationtimed`, `laseroff`, `laseron`,
-  `mapexists`, `matchend`, `physicsjolt`, `playrumblelooponentity`,
-  `playrumblelooponposition`, `quitlobby`, `quitparty`, `reset`,
-  `resetspreadoverride`, `searchforonlinegames`, `sendleaderboards`,
-  `setbottomarc`, `setchannelvolumes`, `setentertime`, `setleftarc`,
-  `setreverb`, `setrightarc`, `setspreadoverride`, `setstablemissile`,
-  `settoparc`, `setvehicleteam`, `setviewmodeldepthoffield`, `setvotenocount`,
-  `setvotestring`, `setvotetime`, `setvoteyescount`, `setwinningplayer`,
-  `setwinningteam`, `showallparts`, `soundexists`, `startparty`,
-  `startprivatematch`, `stopallrumbles`, `usetriggerrequirelookat`,
-  `vectorfromlinetopoint`, `vectorlerp`, `vibrate`.
+  `getclanname`, `getfractionstartammo`, `getmovedelta`, `isvalidgametype`,
+  `isweapondetonationtimed`, `mapexists`, `matchend`,
+  `playrumblelooponentity`, `playrumblelooponposition`, `quitlobby`,
+  `quitparty`, `reset`, `resetspreadoverride`, `searchforonlinegames`,
+  `sendleaderboards`, `setchannelvolumes`, `setentertime`, `setleftarc`,
+  `setreverb`, `setrightarc`, `setspreadoverride`, `setvehicleteam`,
+  `setviewmodeldepthoffield`, `setvotenocount`, `setvotestring`,
+  `setvotetime`, `setvoteyescount`, `setwinningplayer`, `setwinningteam`,
+  `startparty`, `startprivatematch`, `stopallrumbles`.
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 

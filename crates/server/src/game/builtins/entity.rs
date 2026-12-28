@@ -54,6 +54,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("enablelinkto", enable_link_to),
     ("enablegrenadetouchdamage", enable_grenade_touch_damage),
     ("disablegrenadetouchdamage", disable_grenade_touch_damage),
+    ("disablegrenadebounce", disable_grenade_bounce),
     ("sethintstring", set_hint_string),
     ("setcursorhint", set_cursor_hint),
     ("useby", use_by),
@@ -396,6 +397,10 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
         _ => false,
     });
     host.client_link_ops.retain(|(s, _)| *s != slot);
+    // `ClientSpawn` stores `ent->flags` whole (1.1d 0x4276b).
+    if let Some(e) = host.ents.get_mut(id) {
+        e.grenades_pass = false;
+    }
     // `ClientSpawn` never writes `ent->health` (combat doc 5.6): the entity keeps what it held
     // until the gametype writes it. `player_die` is the `die` pointer again (0x42753).
     let v = &mut host.clients[slot].vitals;
@@ -918,17 +923,13 @@ pub fn is_touching(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
     ))
 }
 
-/// `self linkTo(parent [, tag [, originOffset, anglesOffset]])` (0x59cc4; object model doc 23.2). A
-/// client's offset is the gap it stands at, and it takes no tag; the sim owns the playerstate, so
-/// the edge is queued. The rest goes through `crate::game::link`.
+/// `self linkTo(parent [, tag [, originOffset, anglesOffset]])` (0x59cc4; object model doc 23.2),
+/// through `crate::game::link`. The sim owns a client's playerstate, so his edge is queued.
 pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let child = entity_receiver(recv)?;
     let Some(&Value::Entity(parent)) = args.first() else {
         return Err(ErrorKind::BadType("linkTo needs an entity to link to"));
     };
-    if let Some(slot) = ClientSlot::of_entity(&host.ents, child) {
-        return link_client(host, cx, slot, child, parent);
-    }
     let classname = super::super::link::classname(host, cx, child);
     if !super::super::link::has_link_bit(host, child, &classname) {
         return Err(ErrorKind::Custom(format!(
@@ -948,32 +949,14 @@ pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
     } else {
         None
     };
-    super::super::link::link(host, cx, child, parent, tag.as_deref(), offset)
-        .map(|()| Value::Undefined)
-        .map_err(|e| ErrorKind::Custom(e.message()))
-}
-
-fn link_client(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    slot: ClientSlot,
-    child: EntId,
-    parent: EntId,
-) -> Ret {
-    let origin = cx.intern_folded("origin");
-    let at = |host: &mut GameHost, cx: &mut Cx, id| host.vec_field_at(cx, id, origin).to_array();
-    let child = at(host, cx, child);
-    let anchor = at(host, cx, parent);
-    let angles = cx.intern_folded("angles");
-    let parent_angles = host.vec_field_at(cx, parent, angles).to_array();
-    // In the parent's own frame, so a turning parent swings the child round
-    // with it (docs/research/cod11-movers.md, section 13).
-    let d = glam::Vec3::from(child) - glam::Vec3::from(anchor);
-    let axis = vcod_common::x87::angles_to_axis(parent_angles.into());
-    let offset = [d.dot(axis[0]), d.dot(axis[1]), d.dot(axis[2])];
-    host.client_link_ops
-        .push((slot.index(), LinkOp::Link { parent, offset }));
-    Ok(Value::Undefined)
+    let tag = tag.as_deref();
+    match ClientSlot::of_entity(&host.ents, child) {
+        Some(slot) => super::super::link::link_client(host, cx, child, parent, tag, offset)
+            .map(|l| host.client_link_ops.push((slot.index(), LinkOp::Link(l)))),
+        None => super::super::link::link(host, cx, child, parent, tag, offset),
+    }
+    .map(|()| Value::Undefined)
+    .map_err(|e| ErrorKind::Custom(e.message()))
 }
 
 /// `self unlink()` (0x5d594), `G_EntUnlink`: the entity stays where the link
@@ -1015,6 +998,14 @@ pub fn disable_grenade_touch_damage(
     _args: &[Value],
 ) -> Ret {
     set_grenade_touch(host, recv, false)
+}
+
+/// `ent disableGrenadeBounce()` (1.1d 0x5df8c, UO 0x69ccb): a thrown grenade flies through him or
+/// it (cod11-combat.md 12.1).
+fn disable_grenade_bounce(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let e = host.ents.get_mut(entity_receiver(recv)?);
+    e.ok_or(ErrorKind::BadType("no such entity"))?.grenades_pass = true;
+    Ok(Value::Undefined)
 }
 
 fn set_grenade_touch(host: &mut GameHost, recv: Recv, on: bool) -> Ret {
@@ -2031,10 +2022,11 @@ mod tests {
                 host.client_link_ops,
                 vec![(
                     0,
-                    LinkOp::Link {
+                    LinkOp::Link(crate::game::link::ClientLink {
                         parent: zone,
+                        tag: None,
                         offset: [10.0, 0.0, 0.0]
-                    }
+                    })
                 )]
             );
             unlink(&mut host, cx, Some(Target::Entity(player)), &[]).unwrap();

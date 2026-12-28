@@ -143,7 +143,10 @@ the parse, so the first message written is that full frame's.
 - in `CA_ACTIVE` (6), unless the demo plays with `cl_freezeDemo` set, the
   clock: `realtime + serverTimeDelta - cl_timeNudge` (the nudge kept to
   +-30), never below `cl.oldServerTime`. Frozen, `cl.serverTime`
-  (`0x1434a64`) keeps last frame's value;
+  (`0x1434a64`) keeps last frame's value, 0 when no frame ran before; the
+  cgame then draws at the snapshot's time, as `CG_ProcessSnapshots` ends by
+  lifting `cg.time` (`0x30207148`) to `cg.snap->serverTime` (VERIFIED,
+  `0x3003043d`);
 - with `timedemo` set, `clc.timeDemoFrames` (`0x15ef014`) counts up and
   the time becomes `clc.timeDemoBaseTime` (`0x15ef01c`) plus 50 ms a
   frame, frozen or not (VERIFIED, `* 0x32` at `0x404d60`).

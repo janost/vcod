@@ -61,6 +61,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("precacheitem", precache_item),
     ("hidepart", hide_part),
     ("showpart", show_part),
+    ("showallparts", show_all_parts),
     ("setcandamage", super::uo::set_take_damage),
     ("setmapcenter", set_map_center),
     ("getnorthyaw", get_north_yaw),
@@ -667,6 +668,16 @@ fn hide_part(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
 
 fn show_part(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     part(host, cx, recv, a, false)
+}
+
+/// `self showAllParts()` (0x80c331c).
+fn show_all_parts(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let id = super::entity::entity_receiver(recv)?;
+    if crate::game::link::model_of(host, cx, id).is_empty() {
+        return Err(ErrorKind::Custom("entity has no model".into()));
+    }
+    host.cod4_mut().part_bits.remove(&id.0);
+    Ok(Value::Undefined)
 }
 
 /// `makeDvarServerInfo(name[, default])`: the default is optional on 1.7

@@ -449,11 +449,10 @@ Client:
 Server:
 
 - Script functions a mod may call and vcod lacks: `ambientstop`,
-  `animhasnotetrack`, `disablegrenadebounce`, `enablegrenadebounce`,
-  `getangledelta`, `getanimlength`, `getbrushmodelcenter`,
-  `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
-  `getnormalhealth`, `getnumparts`, `getpartname`, `getweaponclassname`,
-  `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
+  `animhasnotetrack`, `enablegrenadebounce`, `getangledelta`, `getanimlength`,
+  `getbrushmodelcenter`, `getfractionmaxammo`, `getfractionstartammo`,
+  `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
+  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
   `setwinningteam`, `unlockdoor`.
   The server's log warns about each one a map's scripts call; a script
@@ -476,8 +475,6 @@ Server:
   own code; its entity line counts every in-use entity, where retail counts
   those script has reached. `stringUsage` prints retail's report with vcod's
   VM numbers.
-- The teammate under a player's crosshair is not looked up, so his name
-  draws white where a retail server's health colours it.
 - Bans: no authorize server. Bans live in 1.5's `ban.txt`, keyed on the guid an off-LAN address stands in for; retail
   1.1 hands them to Activision's authorize server. On 1.1 a ban refuses
   an off-LAN address and leaves the banned player connected until he

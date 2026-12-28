@@ -991,7 +991,11 @@ stores):
 | `shellShock(s, t)` | 0x81162a2 | `ps+0x5d8`, `+0x5dc`, `+0x5e0`: the 1-based slot, `level.time`, the ms (0x8116396..0x81163bc); on a player with health the forced `shellshock` anim event (0x81163c5..0x81163fc) |
 | `stopShellShock()` | 0x811642a | the three back to 0 |
 | `playSound(s)` | 0x8111d2c | a temp entity of event 179 at `r.currentOrigin`, `svFlags` 8, the alias in `eventParm`, for a player as for anything else |
-| `playSoundAsMaster(s)` | 0x8111d9c | the same with event 180. No stock MP script calls it and vcod has no handler |
+| `playSoundAsMaster(s)` | 0x8111d9c | the same with event 180. No stock MP script calls it |
+| `getWeaponModel(name)` | 0x8111078 | the def's `worldModel` (+0x1b4), `""` for a weapon the level has not. `G_GetWeaponIndexForName` (0x8120dd0) registers it while the level starts, so a call then adds the weapon |
+| `mapExists(name)` | 0x8116da2 | `SV_MapExists` (0x8092302): 1 for `mp_toujane` in any case, for `maps/mp/mp_toujane` and `mp_toujane.d3dbsp` (`FS_GetMapBaseName`), 0 for `mp/mp_toujane`, `../mp/mp_toujane` and `""`; nothing without an argument. VERIFIED live. vcod takes the bare name only |
+| `ambientStop([fade])` | 0x8114b14 | configstring 3 to `t\<level.time + fade ms>`; a negative fade and a second argument are errors. The client: cod2-sound.md |
+| `<hudelem> reset()` | 0x81047ba | a new element's defaults (0x81032ae): type 1, x, y, z 0, `fontscale` 1, white, `archived` 1, everything else 0. The client (+0x80) and the team (+0x84) stay. VERIFIED live, each field read back |
 | `suicide()` | 0x80fbbb4 | god and demigod off (0x80fbc20), health 0, `player_die` with 100000 and `MOD_SUICIDE`, which draws the death anim |
 
 `ClientSpawn` (0x80f910e) zeroes the whole `gclient` (0x28a4 bytes,

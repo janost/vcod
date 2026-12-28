@@ -449,7 +449,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 // `floatz_build*.hlsl`, iw3mp.exe 0x658f40). FLOATZ_ATEST runs the lit stage's alpha test.
 override FLOATZ_ATEST: bool = false;
 override FLOATZ_NEAR: f32 = 4.0;
-override FLOATZ_FAR: f32 = 60000.0;
+override FLOATZ_FAR: f32 = 524288.0;
 
 @fragment
 fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {

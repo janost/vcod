@@ -1,7 +1,6 @@
 //! HUD element builtins: the allocators and the methods that write what no script field of a
 //! `g_hudelems` record reaches (`crate::game::entity::HudState`). The wire side is
-//! cod11-hud-protocol.md 5, the field table object model doc 3 and 9. Not there: `reset`, which no
-//! stock gametype calls.
+//! cod11-hud-protocol.md 5, the field table object model doc 3 and 9.
 
 use super::args::float;
 use crate::game::builtins::entity::entity_receiver;
@@ -255,6 +254,23 @@ pub fn set_shader(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
 pub fn destroy(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     host.free_entity(id);
+    Ok(Value::Undefined)
+}
+
+/// CoD2's `<hudelem> reset()` (0x81047ba): a new element's defaults over all but the client and the
+/// team it is drawn for.
+pub(super) fn reset(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+    let id = hud_receiver(host, recv)?;
+    with_hud(host, id, |h| {
+        *h = HudState {
+            owner: h.owner,
+            team: h.team,
+            ..HudState::default()
+        }
+    })?;
+    if let Some(e) = host.ents.get_mut(id) {
+        e.engine = crate::game::entity::hud_defaults(false);
+    }
     Ok(Value::Undefined)
 }
 

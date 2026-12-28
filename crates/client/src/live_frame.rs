@@ -346,11 +346,24 @@ impl App {
             eye: cam.pos,
             fwd: cam_forward,
             up: Vec3::Z,
-            time,
+            time: shader_clock(net, render_time, time),
             fov_x: fov,
             cull,
             hud_lines: Vec::new(),
         }
+    }
+}
+
+/// The seconds the frame's shaders and fog run at: a demo's `cg.time`, which a freeze holds, else
+/// the wall's `time`.
+fn shader_clock(
+    net: &net::NetClient<net::UdpTransport>,
+    render_time: Option<i32>,
+    time: f64,
+) -> f64 {
+    match render_time.filter(|_| net.is_demo()) {
+        Some(t) => f64::from(t) / 1000.0,
+        None => time,
     }
 }
 
@@ -1881,7 +1894,8 @@ impl LiveCx<'_> {
             ));
             fx::sim::sort_back_to_front(&mut fx_quads, cam.pos);
         }
-        r.set_fx_quads(self.fs, fx_quads, time);
+        let shader_time = shader_clock(net, render_time, time);
+        r.set_fx_quads(self.fs, fx_quads, shader_time);
         // CoD2's snow (fx::cod2_cloud), tested against the map's roofs
         let clouds = self.fx.clouds(cam.pos, cam_right, cam_up, time);
         let map = self.session.map_name();
@@ -1896,7 +1910,7 @@ impl LiveCx<'_> {
         r.set_fx_lights(&self.fx.lights(cam.pos, time));
         r.set_fog(
             net::FogParams::parse(net.configstring(net.protocol().cs.fog)),
-            time as f32,
+            shader_time as f32,
         );
         *self.fx_ms = fx_t0.elapsed().as_secs_f32() * 1000.0;
         fdc

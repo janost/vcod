@@ -73,6 +73,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("shellshock", shell_shock),
     ("setnormalhealth", set_normal_health),
     ("getnormalhealth", get_normal_health),
+    ("getfractionmaxammo", get_fraction_max_ammo),
+    ("setstablemissile", set_stable_missile),
     ("showtoplayer", super::entity::show_to_player),
     ("stoplocalsound", super::sound::stop_local_sound),
     ("stopshellshock", stop_shell_shock),
@@ -212,6 +214,30 @@ fn get_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) 
         .map(|s| host.clients[s.index()].vitals.max_health as f32)
         .filter(|_| health != 0.0);
     Ok(Value::Float(max.map_or(health, |max| health / max)))
+}
+
+/// `self getFractionMaxAmmo(name)` (0x80abf94): the reserve, no clip, over `weaponMaxAmmo`; 1 for
+/// a weapon he does not hold or one with no maximum.
+fn get_fraction_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let w = weapon_arg(host, cx, a.first())?;
+    let c4 = host.cod4();
+    let l = &c4.clients[slot].loadout;
+    let held = w.filter(|&w| l.has(w)).map(|w| &c4.table.defs[w]);
+    Ok(Value::Float(match held.filter(|d| d.max_ammo > 0) {
+        Some(d) => (f64::from(l.ammo[d.ammo_slot].max(0)) / f64::from(d.max_ammo)) as f32,
+        None => 1.0,
+    }))
+}
+
+/// `self setStableMissile(on)` (0x80c2c9e): his rockets fly without a wobble from the next shot on.
+fn set_stable_missile(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)
+        .map_err(|_| ErrorKind::Custom("Type should be a player".into()))?
+        .index();
+    let on = int(cx, a.first(), "setStableMissile takes a number")?;
+    host.cod4_mut().clients[slot].stable_missile = on != 0;
+    Ok(Value::Undefined)
 }
 
 /// `self stopShellShock()` (0x80c49cc): the three fields 0 and

@@ -393,11 +393,10 @@ pub enum SimOp {
     ShellshockAnim,
 }
 
-/// `linkTo` and `unlink` on a client. The offset is the gap he stood at when he linked, which
-/// retail re-applies every frame (object model doc 23.2).
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// `linkTo` and `unlink` on a client.
+#[derive(Debug, Clone, PartialEq)]
 pub enum LinkOp {
-    Link { parent: EntId, offset: [f32; 3] },
+    Link(crate::game::link::ClientLink),
     Unlink,
 }
 

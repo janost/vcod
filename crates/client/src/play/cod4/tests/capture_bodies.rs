@@ -133,6 +133,24 @@ fn a_drawn_bodys_control_bones_turn_as_the_servers() {
     let off = at(&cod1, head).distance(at(&theirs, head));
     println!("worst bone {worst:e}, CoD1's head {off:.2} off");
     assert!(off > 1.0, "{off}");
+
+    // The same body as a corpse runs none (8).
+    v.frame.corpse = true;
+    let at = t + 60 * 16;
+    let out = players.posed(&src, &weapons, &[(2, &v)], &[], at, snap);
+    let bp = players.body_pose(&src, 2, &v.frame, at).unwrap();
+    let still = worlds_of(&player_mats_sampled(
+        &rig.skeleton,
+        &bp.pose,
+        &bp.sampled,
+        None,
+        Cod4Arith::Client,
+    ));
+    let lies = &out[0].2.models[0].1;
+    assert!(
+        *lies == bp.rig.skeleton.skin_matrices(&still, 0),
+        "a corpse turned by its controls"
+    );
 }
 
 /// cod4-client-perf.md 23.
