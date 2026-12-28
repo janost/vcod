@@ -27,7 +27,7 @@ One label per claim. A document may open with a document-level VERIFIED default 
 | [cod11-mantle.md](cod11-mantle.md) | Movement: why 1.1 has no mantle; stances, ladders, jump, step-up, slide, lean; movement constants and their provenance. 1.1's stored floats and the Windows client's arithmetic: `cod15-movement.md` 7 and 8 |
 | [cod11-player-clip.md](cod11-player-clip.md) | Player clip, kerbs, getting stuck, `StuckInClient`; fall height, fall damage and the landing stun (8) |
 | [cod11-movers.md](cod11-movers.md) | Movers, push, `linkTo`, brush model clip, player anim clock |
-| [cod11-items.md](cod11-items.md) | Items, pickups, drops |
+| [cod11-items.md](cod11-items.md) | Items, pickups, drops; the level's weapon list (15) |
 | [cod11-turrets.md](cod11-turrets.md) | Mounted MGs: mount, aim, fire, the gunner's pose |
 | [cod11-hud-protocol.md](cod11-hud-protocol.md) | Single-letter server commands and the script menu handshake (0), obituaries (1, 2), the scoreboard (3, 4), status configstrings and the server cvar mirror (CS 140/204) (5), fonts (6), the `^N` palette (7), hudelems (8), the native player HUD: crosshair, scope, compass, stance, cursor hint, damage direction (9), wide windows (10) |
 | [cod11-events-and-fx.md](cod11-events-and-fx.md) | Entity events and their effects, impact marks (9), `CG_MapRestart` (9.8), module md5s |

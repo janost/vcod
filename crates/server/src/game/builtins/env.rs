@@ -18,7 +18,7 @@ fn set_cull_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
     if args.len() != 6 {
         return Err(ErrorKind::BadType("setCullFog takes six arguments"));
     }
-    let a = floats(args, "setCullFog needs numbers")?;
+    let a = floats(cx, args, "setCullFog needs numbers")?;
     write_fog(host, cx, [a[0], a[1], 1.0, a[2], a[3], a[4]], a[5])
 }
 
@@ -28,7 +28,7 @@ fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret
     if args.len() != 5 {
         return Err(ErrorKind::BadType("setExpFog takes five arguments"));
     }
-    let a = floats(args, "setExpFog needs numbers")?;
+    let a = floats(cx, args, "setExpFog needs numbers")?;
     if !(a[0] > 0.0 && a[0] < 1.0) {
         return Err(ErrorKind::BadType(
             "setExpFog: distance must be greater than 0 and less than 1",
@@ -37,9 +37,9 @@ fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret
     write_fog(host, cx, [0.0, 1.0, a[0], a[1], a[2], a[3]], a[4])
 }
 
-fn floats(args: &[Value], err: &'static str) -> Result<Vec<f32>, ErrorKind> {
+fn floats(cx: &Cx, args: &[Value], err: &'static str) -> Result<Vec<f32>, ErrorKind> {
     args.iter()
-        .map(|a| super::args::float(Some(a), err))
+        .map(|a| super::args::float(cx, Some(a), err))
         .collect()
 }
 
@@ -76,7 +76,7 @@ fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
             "USAGE: ambientPlay(alias_name, <fadetime>);",
         ));
     }
-    let fade_ms = fade_ms(args.get(1), "ambientPlay: fade time is a number")?;
+    let fade_ms = fade_ms(cx, args.get(1), "ambientPlay: fade time is a number")?;
     let Some(Value::String(a)) = args.first() else {
         return Err(ErrorKind::BadType("ambientPlay needs an alias"));
     };
@@ -95,11 +95,11 @@ fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
 }
 
 /// CoD4's `ambientStop([fade])` (0x80c146c): the ambient configstring with its time alone.
-pub(super) fn ambient_stop(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+pub(super) fn ambient_stop(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     if args.len() > 1 {
         return Err(ErrorKind::BadType("USAGE: ambientStop(<fadetime>);"));
     }
-    let fade_ms = fade_ms(args.first(), "ambientStop: fade time is a number")?;
+    let fade_ms = fade_ms(cx, args.first(), "ambientStop: fade time is a number")?;
     if fade_ms < 0 {
         return Err(ErrorKind::BadType("ambientStop: fade time must be >= 0"));
     }
@@ -110,9 +110,9 @@ pub(super) fn ambient_stop(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Val
 }
 
 /// A fade's seconds in ms, 0 without one.
-fn fade_ms(v: Option<&Value>, usage: &'static str) -> Result<i32, ErrorKind> {
+fn fade_ms(cx: &Cx, v: Option<&Value>, usage: &'static str) -> Result<i32, ErrorKind> {
     match v {
         None => Ok(0),
-        v => Ok((double(v, usage)? * 1000.0 + 0.5) as i32),
+        v => Ok((double(cx, v, usage)? * 1000.0 + 0.5) as i32),
     }
 }

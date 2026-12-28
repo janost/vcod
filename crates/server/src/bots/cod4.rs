@@ -1066,8 +1066,8 @@ impl Cod4Bots {
         };
         let no_arms = Arms::default();
         let arms = self.own.arms.get(&slot).unwrap_or(&no_arms);
-        let mut weapons_held = 0u64;
-        let mut loaded = 0u64;
+        let mut weapons_held = 0u128;
+        let mut loaded = 0u128;
         let (mut pistol, mut gun, mut grenade) = (None, None, None);
         for w in (1..defs.len() as u32).filter(|&w| holds(w)) {
             let b = arms.brain(w);
@@ -1868,8 +1868,6 @@ pub(crate) const RULES: BodyRules = BodyRules {
     bits: BUTTONS,
     // The wire carries only a key's sign.
     whole_keys: true,
-    // Not measured here.
-    mantle_walks: false,
     // A sill's back offers a second climb, onto a top no standing body
     // fits over.
     mantle_again: false,
@@ -1947,6 +1945,56 @@ fn blasts(
         }
     }
     noises
+}
+
+#[cfg(test)]
+mod rig {
+    use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
+    use crate::engine::GameModule;
+    use std::time::{Duration, Instant};
+    use vcod_cod4::pmove::PlayerState;
+
+    /// A CoD4 `dm` server on mp_crash whose bots hold their fire, stepped a frame at a time.
+    pub struct Cod4Rig {
+        pub sv: Cod4Server,
+        pub slots: Vec<usize>,
+        now: Instant,
+    }
+
+    impl Cod4Rig {
+        /// `bots` bots 20 s into the level, spawned.
+        pub fn start(bots: usize) -> Option<Cod4Rig> {
+            let install = vcod_cod4::testing::cod4_install()?;
+            let cfg = Cod4Config {
+                map: "mp_crash".into(),
+                gametype: "dm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+            };
+            let mut sv = Cod4Server::new(cfg, 5);
+            sv.set_cvar("sv_pure", "0");
+            sv.load(Some(&install)).unwrap();
+            let slots = sv.add_peaceful_bots(bots);
+            sv.bots_mut().unwrap().wait_for_graph();
+            let now = Instant::now();
+            let mut rig = Cod4Rig { sv, slots, now };
+            for _ in 0..400 {
+                rig.step();
+            }
+            Some(rig)
+        }
+
+        pub fn step(&mut self) {
+            self.now += Duration::from_millis(50);
+            Cod4Game::drain_console(&mut self.sv);
+            self.sv.tick_frames(self.now, 1);
+            self.sv.take_outgoing();
+        }
+
+        pub fn ps(&self, slot: usize) -> PlayerState {
+            self.sv.level().unwrap().pm_state(slot).unwrap()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2227,6 +2275,31 @@ mod tests {
         let facing = |p: Vec3| (p - from).y.atan2((p - from).x).to_degrees();
         assert!(mantle_walk(&clip, rules, from, facing(land)).is_some());
         assert!(mantle_walk(&clip, rules, from, facing(g.nodes[b as usize])).is_none());
+    }
+
+    /// Its keys off the path (a fight's footwork, a held cover spot), or with a frag up.
+    #[test]
+    fn a_cod4_bot_off_its_path_does_not_climb_the_edge() {
+        use crate::bots::Stage;
+        let Some(mut rig) = rig::Cod4Rig::start(1) else {
+            return;
+        };
+        let slot = rig.slots[0];
+        let mut ps = rig.ps(slot);
+        ps.mantle.flags |= vcod_cod4::pmove::mantle::flag::HINT;
+        let view = BotView::default();
+        let bots = rig.sv.bots_mut().unwrap();
+        bots.own.pass.states.insert(slot, ps);
+        let mut jumps = |fight_keys: bool, stage: Stage| {
+            bots.own.mantling.insert(slot, (1, 2));
+            let bot = bots.driver.bots.get_mut(&slot).unwrap();
+            (bot.fight_keys, bot.stage) = (fight_keys, stage);
+            let cmds = bots.cmd(slot, msg::NULL_USERCMD, &view).unwrap();
+            cmds.iter().any(|c| c.buttons & button::JUMP != 0)
+        };
+        assert!(jumps(false, Stage::Wander), "on its path");
+        assert!(!jumps(true, Stage::Wander), "in a fight");
+        assert!(!jumps(false, Stage::ToGrenade), "in a throw");
     }
 
     /// The leaps off the crate tops need a jump at the lip, which a CoD4 bot never reads

@@ -589,8 +589,11 @@ pub struct WeaponDef {
     /// (`ammo_index`/`clip_index` never share one table).
     pub clip_name: String,
     pub weapon_class: String,
-    /// `useHintString`: the `serverCursorHintString` a mount ahead of a UO
-    /// LMG shows, empty on every stock file (coduo-movement.md 11).
+    /// `radiantName`: the classname that places the weapon in a map and a drop carries
+    /// (cod11-gsc-object-model.md 17); empty for one no map can place.
+    pub radiant_name: String,
+    /// `useHintString`: the `serverCursorHintString` a turret shows, or a mount ahead of a UO LMG
+    /// (coduo-movement.md 11).
     pub use_hint_string: String,
     /// `weaponType`, lowercased: type 0, `bullet`, reloads from empty ([`Self::is_bullet`]) and
     /// type 1, `grenade`, throws (docs/research/cod11-combat.md, section 1.11). UO also has
@@ -1014,6 +1017,7 @@ impl WeaponDef {
                 .get("weaponClass")
                 .map(|c| c.to_ascii_lowercase())
                 .unwrap_or_default(),
+            radiant_name: map.get("radiantName").cloned().unwrap_or_default(),
             use_hint_string: map.get("useHintString").cloned().unwrap_or_default(),
             weapon_type: map
                 .get("weaponType")

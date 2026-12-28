@@ -1073,8 +1073,8 @@ fn player_view<'a>(
             };
             (
                 usize::from(s.weapon),
-                &s.ammo,
-                &s.ammoclip,
+                &s.ammo[..],
+                &s.ammoclip[..],
                 s.aim_spread_scale,
                 SpreadStance::of(s, pred.command_time, f.snap_time),
                 s.weapon_pos_frac,
@@ -1095,8 +1095,8 @@ fn player_view<'a>(
             };
             (
                 int(PsField::Weapon) as usize,
-                &ps.arrays.ammo,
-                &ps.arrays.ammoclip,
+                &ps.arrays.ammo[..],
+                &ps.arrays.ammoclip[..],
                 ps.get_f32(f.protocol, PsField::AimSpreadScale),
                 stance,
                 ps.get_f32(f.protocol, PsField::FWeaponPosFrac),
@@ -1105,10 +1105,7 @@ fn player_view<'a>(
     };
     let held = match f.predicted {
         Some(pred) => pred.ps.weapons_held,
-        None => {
-            u64::from(int(PsField::Weapons0) as u32)
-                | u64::from(int(PsField::Weapons1) as u32) << 32
-        }
+        None => ps.weapon_bits(f.protocol, PsField::WEAPONS),
     };
     // The name and icon read a carried selection (0x30023c30), the count any
     // (0x30025ab0). `count` is the highest number, so the last never qualifies.

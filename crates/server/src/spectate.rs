@@ -2853,11 +2853,11 @@ impl ClientSim {
         set(PsField::Gunfx, i32::from(self.gunfx));
         // What the client holds (object-model doc 20). The script host's copy is mirrored into
         // `ps` every frame, and the weapon machine writes `ps.weapon` itself through a switch.
-        set(PsField::Weapons0, self.ps.weapons_held as u32 as i32);
-        set(
-            PsField::Weapons1,
-            (self.ps.weapons_held >> 32) as u32 as i32,
-        );
+        for i in 0..4 {
+            let word = |bits: u128| (bits >> (32 * i)) as u32 as i32;
+            set(PsField::WEAPONS[i], word(self.ps.weapons_held));
+            set(PsField::WEAPON_RECHAMBER[i], word(self.ps.weapon_rechamber));
+        }
         let [lo, hi] = pmove::weapon::slot_words(&self.ps);
         set(PsField::Weaponslots0, lo);
         set(PsField::Weaponslots4, hi);
@@ -2868,14 +2868,6 @@ impl ClientSim {
         set(PsField::WeaponTime, self.ps.weapon_time_ms);
         set(PsField::WeaponDelay, self.ps.weapon_delay_ms);
         set(PsField::GrenadeTimeLeft, self.ps.grenade_time_left_ms);
-        set(
-            PsField::Weaponrechamber0,
-            self.ps.weapon_rechamber as u32 as i32,
-        );
-        set(
-            PsField::Weaponrechamber1,
-            (self.ps.weapon_rechamber >> 32) as u32 as i32,
-        );
         // The standing box whatever the stance: retail sends `maxs[2]` 70 while crouched
         // and prone too, and the mover derives its own box from the stance.
         let (mins, maxs) = (
@@ -2934,10 +2926,8 @@ impl ClientSim {
         self.ring.write_player(p, &mut w);
         // The ammo arrays are no netfields: they travel in the array blocks
         // (protocol-1.1.md, "How `ammo[]` and `ammoclip[]` are indexed").
-        for (i, (ammo, clip)) in self.ps.ammo.iter().zip(&self.ps.ammoclip).enumerate() {
-            w.set_ammo(i, *ammo);
-            w.set_clip(i, *clip);
-        }
+        w.arrays.ammo.copy_from_slice(&self.ps.ammo[..64]);
+        w.arrays.ammoclip.copy_from_slice(&self.ps.ammoclip[..64]);
         // `stats[0]`, `stats[2]` and the dead yaw in `stats[1]`
         // (docs/protocol-1.1.md, "Block 1").
         w.set_health(self.health);

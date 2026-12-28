@@ -143,8 +143,8 @@ pub struct StageParams {
     /// in `eye_off.w`. The vertex shader applies it while the scale is nonzero,
     /// as no flag bit is left.
     pub(crate) falloff: [[f32; 4]; 2],
-    /// A `cod4_worldfx` draw's `featherParms.x`, then its `distortionScale`;
-    /// zero otherwise.
+    /// A `cod4_worldfx` draw's `featherParms.x`, then its `distortionScale`,
+    /// zero otherwise; 1 for a CoD1 stage's third bundle, the lightmap.
     pub(crate) fx: [f32; 4],
     /// Each record's clock: wave, flap and normal their rate, as an entity's shaderTime
     /// moves the phase (0x197ff98), move its wave `[base, amp, phase + t * rate, rate]`;
@@ -286,7 +286,8 @@ pub(crate) fn stage_params(
         fx: {
             let feather = shader.feather.filter(|_| shader.feather_view_depth);
             let d = shader.distortion.unwrap_or([0.0; 2]);
-            [feather.unwrap_or(0.0), d[0], d[1], 0.0]
+            let lightmap = st.bundles.get(2).is_some();
+            [feather.unwrap_or(0.0), d[0], d[1], f32::from(lightmap)]
         },
     };
     match &b0.tc_gen {
@@ -536,8 +537,13 @@ pub(super) enum StageVariant {
     /// (`Material::premultiplied`): the colour times its alpha, times the
     /// framebuffer's complement, onto the framebuffer; no depth write.
     AdditiveInvDst,
+    /// `filter`: the framebuffer times the colour, no depth write.
+    Filter,
+    /// `GL_ONE_MINUS_SRC_ALPHA GL_SRC_ALPHA` (`metal_env`): the alpha is what is behind's share,
+    /// no depth write.
+    BlendUnder,
 }
-pub(super) const STAGE_VARIANTS: usize = 10;
+pub(super) const STAGE_VARIANTS: usize = 12;
 /// `StageVariant`s in discriminant order, the stage pipeline table's index.
 pub(super) const STAGE_VARIANT_ORDER: [StageVariant; STAGE_VARIANTS] = [
     StageVariant::Opaque,
@@ -550,6 +556,8 @@ pub(super) const STAGE_VARIANT_ORDER: [StageVariant; STAGE_VARIANTS] = [
     StageVariant::Multiply,
     StageVariant::Multiply2x,
     StageVariant::AdditiveInvDst,
+    StageVariant::Filter,
+    StageVariant::BlendUnder,
 ];
 
 /// A stage variant's fragment entry in shader.wgsl, blend and depth write.
@@ -575,6 +583,12 @@ pub(super) fn stage_variant_state(
         StageVariant::Opaque => ("fs_stage", None, true),
         StageVariant::Blend => ("fs_stage", Some(wgpu::BlendState::ALPHA_BLENDING), false),
         StageVariant::BlendDepthWrite => ("fs_stage", Some(wgpu::BlendState::ALPHA_BLENDING), true),
+        StageVariant::Filter => ("fs_stage", Some(both(F::Dst, F::Zero)), false),
+        StageVariant::BlendUnder => (
+            "fs_stage",
+            Some(both(F::OneMinusSrcAlpha, F::SrcAlpha)),
+            false,
+        ),
         StageVariant::AdditiveFixed => ("fs_stage", Some(one_one), false),
         StageVariant::AdditiveFaded => ("fs_stage", Some(srcalpha_one), false),
         // explicit depthWrite on additive stages
@@ -868,13 +882,14 @@ pub(super) fn stage_draw_facts(sh: &Material, idx: usize) -> Option<(StageVarian
         {
             StageVariant::AdditiveInvDst
         }
-        DrawClass::Blend => {
-            if cs.depth_write {
-                StageVariant::BlendDepthWrite
-            } else {
-                StageVariant::Blend
+        DrawClass::Blend => match st.blend {
+            Some((BlendFactor::DstColor, BlendFactor::Zero)) => StageVariant::Filter,
+            Some((BlendFactor::OneMinusSrcAlpha, BlendFactor::SrcAlpha)) => {
+                StageVariant::BlendUnder
             }
-        }
+            _ if cs.depth_write => StageVariant::BlendDepthWrite,
+            _ => StageVariant::Blend,
+        },
         DrawClass::Additive => {
             let fixed = st.blend == Some((BlendFactor::One, BlendFactor::One));
             match (fixed, cs.depth_write) {

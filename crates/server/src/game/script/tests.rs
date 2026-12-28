@@ -185,7 +185,7 @@ fn a_cod1_load_resumes_the_gametype_compile_where_a_fresh_one_lands() {
             vec![String::new(); 2048],
             crate::cvars::Cvars::new(),
             None,
-            Rc::new(crate::weapons::WeaponTable::empty()),
+            Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
             0,
             carry,
         )
@@ -227,7 +227,7 @@ fn the_bootstrap_unlinks_mp_depots_exploder_brush_model() {
         vec![String::new(); 2048],
         crate::cvars::Cvars::new(),
         Some(world.clone()),
-        Rc::new(crate::weapons::WeaponTable::empty()),
+        Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
         0,
         Carry::default(),
     )
@@ -252,7 +252,7 @@ fn get_plant_puts_the_charge_where_retail_did_on_mp_carentan() {
         vec![String::new(); 2048],
         crate::cvars::Cvars::new(),
         Some(world),
-        Rc::new(crate::weapons::WeaponTable::empty()),
+        Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
         0,
         Carry::default(),
     )
@@ -292,7 +292,7 @@ fn the_bootstrap_precaches_the_russian_team_menu_on_mp_pavlov() {
         vec![String::new(); 2048],
         crate::cvars::Cvars::new(),
         None,
-        Rc::new(crate::weapons::WeaponTable::empty()),
+        Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
         0,
         Carry::default(),
     )
@@ -332,7 +332,7 @@ fn a_gametype_without_a_main_is_an_error_not_a_panic() {
         vec![String::new(); 2048],
         crate::cvars::Cvars::new(),
         None,
-        Rc::new(crate::weapons::WeaponTable::empty()),
+        Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
         0,
         Carry::default(),
     );
@@ -371,7 +371,7 @@ fn a_builtin_another_version_lists_fails_the_load() {
             vec![String::new(); 2048],
             cvars,
             None,
-            Rc::new(crate::weapons::WeaponTable::empty()),
+            Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
             0,
             Carry::default(),
         )

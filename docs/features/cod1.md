@@ -333,6 +333,8 @@ Game:
   a script's error as retail's console does: file, line, source text and
   callers ([cod11-gsc-language.md](../research/cod11-gsc-language.md)
   9.1.1).
+- A mod's or a map's own weapon files work beside the stock ones, up to
+  retail's 63 (127 in UO).
 - The script's `randomInt`, `randomIntRange`, `randomFloat` and
   `randomFloatRange` draw from retail's generator, which the grenade's
   tumble and UO's artillery share, reseeded every level
@@ -451,7 +453,7 @@ Server:
   `getangledelta`, `getanimlength`, `getbrushmodelcenter`,
   `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
   `getnormalhealth`, `getnumparts`, `getpartname`, `getweaponclassname`,
-  `getweaponmodel`, `isdoorlocked`, `line`, `lockdoor`, `reset`,
+  `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
   `setwinningteam`, `unlockdoor`.
   The server's log warns about each one a map's scripts call; a script

@@ -2,6 +2,9 @@
 //! one it spawned holding: written by the script builtins, sent as
 //! `ps.weapons`, `ps.weaponslots` and `ps.weapon`.
 
+use std::rc::Rc;
+
+use crate::defs::Defs;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::pmove::weapon;
 use vcod_common::weapon::WeaponDef;
@@ -17,9 +20,9 @@ pub const NUM_SLOTS: usize = weapon::NUM_SLOTS;
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct PlayerWeapons {
     /// `ps.weapons`: bit N set for weapon index N, the 1-based configstring 7
-    /// position. Two 32-bit netfields, so bit 63 is the highest that travels.
+    /// position. Two 32-bit netfields, four on UO.
     /// Decoded against the retail captures in the object model doc, section 20.
-    pub held: u64,
+    pub held: u128,
     /// `ps.weaponslots`: the weapon index occupying each slot, 0 for empty.
     pub slots: [u8; NUM_SLOTS],
     /// `ps.weapon`, the weapon `setSpawnWeapon` chose.
@@ -31,7 +34,7 @@ impl PlayerWeapons {
     /// A weapon whose file names no slot (including every weapon on a host
     /// with no paks mounted) is still held; only the slot byte goes unset.
     pub fn give(&mut self, index: usize, slot: usize) {
-        if index < u64::BITS as usize {
+        if index < u128::BITS as usize {
             weapon::give_slot(&mut self.held, &mut self.slots, index as u8, slot);
         }
     }
@@ -43,7 +46,7 @@ impl PlayerWeapons {
         if !self.holds(index) {
             return;
         }
-        self.held &= !(1u64 << index);
+        self.held &= !(1u128 << index);
         for s in self.slots.iter_mut().filter(|s| **s as usize == index) {
             *s = 0;
         }
@@ -57,8 +60,6 @@ impl PlayerWeapons {
             return;
         }
         self.give(index, slot);
-        // `give` holds nothing past index 63, so a cycle there never stops
-        // on `holds`; `alt_chain` stops on a repeat. Past 255 nothing is held.
         let Ok(start) = u8::try_from(index) else {
             return;
         };
@@ -92,7 +93,7 @@ impl PlayerWeapons {
         }
         for w in chain {
             if self.holds(w) {
-                self.held &= !(1u64 << w);
+                self.held &= !(1u128 << w);
             }
         }
     }
@@ -100,7 +101,7 @@ impl PlayerWeapons {
     /// Whether the player holds that weapon: retail's
     /// `COM_BitCheck(ps.weapons, index)`.
     pub fn holds(&self, index: usize) -> bool {
-        index < u64::BITS as usize && weapon::bit_set(self.held, index as u8)
+        index < u128::BITS as usize && weapon::bit_set(self.held, index as u8)
     }
 
     /// The two 32-bit words `weaponslots[0]` and `weaponslots[4]` carry.
@@ -113,22 +114,22 @@ impl PlayerWeapons {
 /// once at map load and indexed as on the wire: 0 unused, 1.. the CS 7 order.
 pub struct WeaponTable {
     defs: Vec<Option<WeaponDef>>,
-    list: &'static crate::defs::Defs,
+    list: Rc<Defs>,
 }
 
 impl WeaponTable {
     /// No weapon at any index. For tests and hosts with no paks mounted.
-    pub fn empty() -> WeaponTable {
+    pub fn empty(list: &Defs) -> WeaponTable {
         WeaponTable {
             defs: Vec::new(),
-            list: &crate::defs::V1,
+            list: Rc::new(list.clone()),
         }
     }
 
     /// Walks the weapon list in wire order, parsing each weapon file. A
     /// missing file logs and leaves that slot `None` rather than failing
     /// the map load.
-    pub fn load(fs: &dyn AssetSource, list: &'static crate::defs::Defs) -> WeaponTable {
+    pub fn load(fs: &dyn AssetSource, list: &Defs) -> WeaponTable {
         let mut defs: Vec<Option<WeaponDef>> = vec![None; list.num_items()];
         for (i, name) in list.weapons.split(' ').enumerate() {
             match vcod_common::weapon::load(fs, name) {
@@ -137,10 +138,7 @@ impl WeaponTable {
             }
         }
         vcod_common::weapon_table::link_alts(&mut defs, list.weapons.split(' '));
-        WeaponTable {
-            list,
-            ..WeaponTable::from_defs(defs)
-        }
+        WeaponTable::from_defs(defs).with_list(list)
     }
 
     /// Indexes the parsed files through
@@ -150,14 +148,16 @@ impl WeaponTable {
         vcod_common::weapon_table::assign_indices(&mut defs);
         WeaponTable {
             defs,
-            list: &crate::defs::V1,
+            list: Rc::new(crate::defs::V1.clone()),
         }
     }
 
-    /// The table read as another weapon list's, for a test's hand-built defs.
-    #[cfg(test)]
-    pub fn with_list(self, list: &'static crate::defs::Defs) -> WeaponTable {
-        WeaponTable { list, ..self }
+    /// The table read as `list`'s.
+    pub fn with_list(self, list: &Defs) -> WeaponTable {
+        WeaponTable {
+            list: Rc::new(list.clone()),
+            ..self
+        }
     }
 
     /// A CoD2 level's table: index 0 empty, then `defs` in the order the
@@ -167,7 +167,7 @@ impl WeaponTable {
         let mut defs: Vec<Option<WeaponDef>> = std::iter::once(None).chain(defs).collect();
         vcod_common::weapon_table::link_alts(&mut defs, names.iter().map(String::as_str));
         let mut table = WeaponTable {
-            list: &crate::defs::COD2,
+            list: Rc::new(crate::defs::COD2.clone()),
             ..WeaponTable::from_defs(defs)
         };
         // CoD2's `BG_SetupAmmoIndexes` and `BG_SetupClipIndexes`: slot 0 is the empty name, so
@@ -197,8 +197,8 @@ impl WeaponTable {
     }
 
     /// The weapon list and item rows the table was loaded from.
-    pub fn list(&self) -> &'static crate::defs::Defs {
-        self.list
+    pub fn list(&self) -> &Rc<Defs> {
+        &self.list
     }
 
     pub fn get(&self, index: usize) -> Option<&WeaponDef> {
@@ -240,10 +240,9 @@ mod tests {
     use super::*;
     use crate::defs::V1;
 
-    /// `give` holds nothing past index 63. A chain below 64 gives every mode up
-    /// to one already held.
+    /// UO numbers up to 127 weapons. A chain gives every mode up to one already held.
     #[test]
-    fn give_chain_ends_on_an_alt_cycle_past_63() {
+    fn give_chain_ends_on_an_alt_cycle() {
         let def = |alt_index| {
             Some(WeaponDef {
                 alt_index,
@@ -261,11 +260,12 @@ mod tests {
         let table = WeaponTable::from_defs(defs);
         let mut w = PlayerWeapons::default();
         w.give_chain(&table, 1, 1);
-        assert_eq!(w.held, 1 << 1);
+        assert_eq!(w.held, 1 << 1 | 1 << 64 | 1 << 65);
+        w.take_chain(&table, 1);
         w.give_chain(&table, 2, 2);
-        assert_eq!(w.held, 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4);
+        assert_eq!(w.held, 1 << 2 | 1 << 3 | 1 << 4);
         w.take_chain(&table, 3);
-        assert_eq!(w.held, 1 << 1);
+        assert_eq!(w.held, 0);
     }
 
     /// `colt_mp` (4), `fraggrenade_mp` (8) and `m1carbine_mp` (12), the carbine
@@ -326,7 +326,7 @@ mod tests {
     /// Every condition that reads the class fails to match.
     #[test]
     fn a_weapon_class_needs_no_paks_to_be_asked_for() {
-        let t = WeaponTable::empty();
+        let t = WeaponTable::empty(&V1);
         assert_eq!(t.class(V1.weapon_index("m1carbine_mp").unwrap()), "");
     }
 
@@ -400,7 +400,7 @@ mod tests {
     }
 
     /// protocol-1.1.md, "How `ammo[]` and `ammoclip[]` are indexed": in
-    /// `WEAPON_LIST` order, by lowercased name.
+    /// Configstring 7's order, by lowercased name.
     #[test]
     fn the_table_indexes_by_configstring_7() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -430,12 +430,14 @@ mod tests {
 
         // The index namespaces are per-name, not per-weapon: the distinct
         // count never exceeds the distinct lowercased name count.
-        let names: std::collections::HashSet<_> = crate::configstrings::WEAPON_LIST
+        let names: std::collections::HashSet<_> = V1
+            .weapons
             .split(' ')
             .filter_map(|w| t.get(V1.weapon_index(w).unwrap()))
             .map(|d| d.ammo_name.to_ascii_lowercase())
             .collect();
-        let indexes: std::collections::HashSet<_> = crate::configstrings::WEAPON_LIST
+        let indexes: std::collections::HashSet<_> = V1
+            .weapons
             .split(' ')
             .filter_map(|w| t.get(V1.weapon_index(w).unwrap()))
             .map(|d| d.ammo_index)

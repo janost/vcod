@@ -27,9 +27,9 @@ pub enum ItemKind {
 
 pub fn item_kind(defs: &crate::defs::Defs, index: usize) -> Option<ItemKind> {
     let weapons = defs.proto.max_weapons;
-    // CoD2's rows are the level's own weapon list (`Drop_Weapon` Mac 0x1b165e), which the static
-    // `Defs` cannot name; a row the table has no def for grabs nothing.
-    if std::ptr::eq(defs, &crate::defs::COD2) {
+    // CoD2's rows are the level's own weapon list (`Drop_Weapon` Mac 0x1b165e), which `Defs`
+    // cannot name; a row the table has no def for grabs nothing.
+    if defs.proto.transport.game == vcod_common::game::Game::Cod2 {
         return (1..=weapons)
             .contains(&index)
             .then_some(ItemKind::Weapon(index as u8));
@@ -561,7 +561,9 @@ pub(crate) fn tests_table() -> WeaponTable {
     }
     let mut defs = vec![None; crate::defs::V1.num_items()];
     let mut put = |name: &str, keys: &[(&str, &str)]| {
-        defs[V1.weapon_index(name).unwrap()] = Some(def(keys));
+        let mut def = def(keys);
+        def.radiant_name = name.replace("_mp", "").replacen("", "mpweapon_", 1);
+        defs[V1.weapon_index(name).unwrap()] = Some(def);
     };
     put(
         "colt_mp",
@@ -650,6 +652,8 @@ pub(crate) fn tests_table() -> WeaponTable {
             ("clipName", "germangrenade"),
         ],
     );
+    put("kar98k_mp", &[]);
+    put("m1garand_mp", &[]);
     vcod_common::weapon_table::link_alts(&mut defs, crate::defs::V1.weapons.split(' '));
     WeaponTable::from_defs(defs)
 }

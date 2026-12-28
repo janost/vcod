@@ -24,34 +24,39 @@ pub const NAMES: &[(&str, Builtin)] = &[
     }),
     ("setyawspeed", set_yaw_speed),
     ("setmaxpitchroll", set_max_pitch_roll),
-    ("setturningability", |h, _, r, a| {
-        store(h, r, a, "setTurningAbility takes a number", |h, v| {
+    ("setturningability", |h, cx, r, a| {
+        store(h, cx, r, a, "setTurningAbility takes a number", |h, v| {
             h.turning_ability = v
         })
     }),
     ("sethoverparams", set_hover_params),
     // The fake drag's full speed, given in mph.
-    ("setairresistance", |h, _, r, a| {
-        store(h, r, a, "setAirResistance takes a speed", |h, v| {
+    ("setairresistance", |h, cx, r, a| {
+        store(h, cx, r, a, "setAirResistance takes a speed", |h, v| {
             h.air_resistance = v * MPH
         })
     }),
-    ("setneargoalnotifydist", |h, _, r, a| {
-        store(h, r, a, "setNearGoalNotifyDist takes a distance", |h, v| {
-            h.near_goal_dist = v
-        })
+    ("setneargoalnotifydist", |h, cx, r, a| {
+        store(
+            h,
+            cx,
+            r,
+            a,
+            "setNearGoalNotifyDist takes a distance",
+            |h, v| h.near_goal_dist = v,
+        )
     }),
     ("setvehgoalpos", set_veh_goal_pos),
-    ("setgoalyaw", |h, _, r, a| {
-        store(h, r, a, "setGoalYaw takes a yaw", |h, v| {
+    ("setgoalyaw", |h, cx, r, a| {
+        store(h, cx, r, a, "setGoalYaw takes a yaw", |h, v| {
             h.goal_yaw = Some(v)
         })
     }),
     ("cleargoalyaw", |h, _, r, _| {
         clear(h, r, |h| h.goal_yaw = None)
     }),
-    ("settargetyaw", |h, _, r, a| {
-        store(h, r, a, "setTargetYaw takes a yaw", |h, v| {
+    ("settargetyaw", |h, cx, r, a| {
+        store(h, cx, r, a, "setTargetYaw takes a yaw", |h, v| {
             h.target_yaw = Some(v)
         })
     }),
@@ -71,8 +76,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
         clear(h, r, |h| h.target = None)
     }),
     // `un1.helicopterStage`, the client's smoke and fire: 3 whole .. 0 wrecked.
-    ("setdamagestage", |h, _, r, a| {
-        store(h, r, a, "setDamageStage takes a stage", |h, v| {
+    ("setdamagestage", |h, cx, r, a| {
+        store(h, cx, r, a, "setDamageStage takes a stage", |h, v| {
             h.stage = v as u32 & 7
         })
     }),
@@ -186,12 +191,13 @@ fn heli(host: &mut GameHost, recv: Recv) -> Result<&mut Heli4, ErrorKind> {
 /// A method that stores its one number on the helicopter.
 fn store(
     host: &mut GameHost,
+    cx: &Cx,
     recv: Recv,
     a: &[Value],
     usage: &'static str,
     set: fn(&mut Heli4, f32),
 ) -> Ret {
-    let v = float(a.first(), usage)?;
+    let v = float(cx, a.first(), usage)?;
     set(heli(host, recv)?, v);
     Ok(Value::Undefined)
 }
@@ -212,9 +218,9 @@ fn free_helicopter(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> 
 /// `setSpeed(mph[, accel[, decel]])`: units a second (17.6 a mph); the
 /// deceleration half the acceleration unless given; a helicopter speeding
 /// up caps its acceleration at its speed.
-fn set_speed(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+fn set_speed(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let h = heli(host, recv)?;
-    let speed = float(a.first(), "setSpeed takes a speed")? * MPH;
+    let speed = float(cx, a.first(), "setSpeed takes a speed")? * MPH;
     if speed < 0.0 {
         return Err(ErrorKind::Custom(
             "Cannot set negative speed on vehicle".into(),
@@ -222,13 +228,13 @@ fn set_speed(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     }
     h.pace.speed = speed;
     if a.len() > 1 {
-        h.pace.accel = float(a.get(1), "setSpeed takes an acceleration")? * MPH;
+        h.pace.accel = float(cx, a.get(1), "setSpeed takes an acceleration")? * MPH;
     }
     if h.speed < h.pace.speed && h.pace.accel > h.pace.speed {
         h.pace.accel = h.pace.speed;
     }
     h.pace.decel = if a.len() > 2 {
-        float(a.get(2), "setSpeed takes a deceleration")? * MPH
+        float(cx, a.get(2), "setSpeed takes a deceleration")? * MPH
     } else {
         h.pace.accel * 0.5
     };
@@ -243,16 +249,16 @@ fn set_speed(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
 }
 
 /// `setYawSpeed(speed, accel[, decel[, overshoot]])`, degrees a second.
-fn set_yaw_speed(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
-    let speed = float(a.first(), "setYawSpeed takes a speed")?;
-    let accel = float(a.get(1), "setYawSpeed takes an acceleration")?;
+fn set_yaw_speed(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let speed = float(cx, a.first(), "setYawSpeed takes a speed")?;
+    let accel = float(cx, a.get(1), "setYawSpeed takes an acceleration")?;
     let decel = match a.get(2) {
-        Some(v) => float(Some(v), "setYawSpeed takes a deceleration")?,
+        Some(v) => float(cx, Some(v), "setYawSpeed takes a deceleration")?,
         None => accel,
     };
     let overshoot = a
         .get(3)
-        .map(|v| float(Some(v), "setYawSpeed takes an overshoot"))
+        .map(|v| float(cx, Some(v), "setYawSpeed takes an overshoot"))
         .transpose()?;
     let h = heli(host, recv)?;
     h.yaw.top = speed;
@@ -274,9 +280,9 @@ fn set_yaw_speed(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Re
     Ok(Value::Undefined)
 }
 
-fn set_max_pitch_roll(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
-    let p = float(a.first(), "setMaxPitchRoll takes a pitch")?;
-    let r = float(a.get(1), "setMaxPitchRoll takes a roll")?;
+fn set_max_pitch_roll(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let p = float(cx, a.first(), "setMaxPitchRoll takes a pitch")?;
+    let r = float(cx, a.get(1), "setMaxPitchRoll takes a roll")?;
     let h = heli(host, recv)?;
     h.max_pitch = p;
     h.max_roll = r;
@@ -285,15 +291,15 @@ fn set_max_pitch_roll(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) 
 
 /// `setHoverParams(radius[, speed[, accel]])`: the radius in units, the
 /// speed and rate as given (not mph).
-fn set_hover_params(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
-    let r = float(a.first(), "setHoverParams takes a radius")?;
+fn set_hover_params(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let r = float(cx, a.first(), "setHoverParams takes a radius")?;
     let speed = a
         .get(1)
-        .map(|v| float(Some(v), "setHoverParams takes a speed"))
+        .map(|v| float(cx, Some(v), "setHoverParams takes a speed"))
         .transpose()?;
     let accel = a
         .get(2)
-        .map(|v| float(Some(v), "setHoverParams takes an acceleration"))
+        .map(|v| float(cx, Some(v), "setHoverParams takes an acceleration"))
         .transpose()?;
     let h = heli(host, recv)?;
     h.hover.radius = r;
@@ -430,7 +436,13 @@ fn set_turret_target_ent(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value
 /// `missile_create{Attractor,Repulsor}{Ent,Origin}(what, strength, maxDist)` (0x8093486, 0x8096c28,
 /// 0x8096b5c, 0x8096a80): the first free of 32 slots. `G_RunMissile` bends an unguided rocket by
 /// each (`Cod4Level::attract`).
-fn create_attractor(host: &mut GameHost, a: &[Value], attract: bool, on_entity: bool) -> Ret {
+fn create_attractor(
+    host: &mut GameHost,
+    cx: &Cx,
+    a: &[Value],
+    attract: bool,
+    on_entity: bool,
+) -> Ret {
     // `G_FreeEntity` clears the slots naming the entity it frees
     // (0x8093402); vcod clears them when a slot is next looked for.
     for slot in 0..crate::game::cod4::missile::MAX_ATTRACTORS {
@@ -455,8 +467,8 @@ fn create_attractor(host: &mut GameHost, a: &[Value], attract: bool, on_entity: 
     } else {
         (None, vector(a.first(), "not a vector")?)
     };
-    let strength = float(a.get(1), "not a float")?;
-    let reach = float(a.get(2), "not a float")?;
+    let strength = float(cx, a.get(1), "not a float")?;
+    let reach = float(cx, a.get(2), "not a float")?;
     if reach <= 0.0 {
         return Err(ErrorKind::Custom(
             "maxDist must be greater than zero".into(),
@@ -472,20 +484,20 @@ fn create_attractor(host: &mut GameHost, a: &[Value], attract: bool, on_entity: 
     Ok(Value::Int(slot as i32))
 }
 
-fn missile_create_attractor_ent(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    create_attractor(host, a, true, true)
+fn missile_create_attractor_ent(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    create_attractor(host, cx, a, true, true)
 }
 
-fn missile_create_attractor_origin(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    create_attractor(host, a, true, false)
+fn missile_create_attractor_origin(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    create_attractor(host, cx, a, true, false)
 }
 
-fn missile_create_repulsor_ent(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    create_attractor(host, a, false, true)
+fn missile_create_repulsor_ent(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    create_attractor(host, cx, a, false, true)
 }
 
-fn missile_create_repulsor_origin(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    create_attractor(host, a, false, false)
+fn missile_create_repulsor_origin(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    create_attractor(host, cx, a, false, false)
 }
 
 /// `missile_deleteAttractor(n)` (0x80933b0): slot `n` free again.
@@ -590,8 +602,8 @@ fn physics_jitter(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
     let origin = vector(a.first(), "physicsJitter takes an origin")?;
-    let outer = float(a.get(1), "physicsJitter takes a radius")? as i32;
-    let inner = float(a.get(2), "physicsJitter takes a radius")?;
+    let outer = float(cx, a.get(1), "physicsJitter takes a radius")? as i32;
+    let inner = float(cx, a.get(2), "physicsJitter takes a radius")?;
     if inner < 0.0 {
         return Err(ErrorKind::Custom("Radius is negative".into()));
     }
@@ -601,8 +613,8 @@ fn physics_jitter(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
             "Inner radius is outside the outer radius".into(),
         ));
     }
-    let min = float(a.get(3), "physicsJitter takes a displacement")?;
-    let max = float(a.get(4), "physicsJitter takes a displacement")?;
+    let min = float(cx, a.get(3), "physicsJitter takes a displacement")?;
+    let max = float(cx, a.get(4), "physicsJitter takes a displacement")?;
     if min > max {
         return Err(ErrorKind::Custom(
             "Maximum jitter is less than minimum jitter".into(),
@@ -633,9 +645,9 @@ fn physics_explosion(host: &mut GameHost, cx: &mut Cx, a: &[Value], event: i32) 
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
     let origin = vector(a.first(), "physicsExplosion* takes an origin")?;
-    let outer = float(a.get(1), "physicsExplosion* takes a radius")? as i32;
-    let inner = float(a.get(2), "physicsExplosion* takes a radius")?;
-    let magnitude = float(a.get(3), "physicsExplosion* takes a magnitude")?;
+    let outer = float(cx, a.get(1), "physicsExplosion* takes a radius")? as i32;
+    let inner = float(cx, a.get(2), "physicsExplosion* takes a radius")?;
+    let magnitude = float(cx, a.get(3), "physicsExplosion* takes a magnitude")?;
     if inner < 0.0 {
         return Err(ErrorKind::Custom("Radius is negative".into()));
     }
