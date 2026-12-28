@@ -113,6 +113,7 @@ jobs:
             fi
           done
           cp LICENSE NOTICE "$dir/"
+          cp -r examples "$dir/"
           # The archive has no docs/: the README's links point at this build's tree.
           repo=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
           sed -E -e "s#\]\((docs/[^)]*\.jpg)\)#]($repo/raw/$GITHUB_SHA/\1)#g" \

@@ -95,7 +95,9 @@ copied on purpose.
    a team, pick a weapon, go get shot. Or skip the command line: run
    `vcod`, open Start New Server and set Fill With Bots.
 4. **Play with friends or online.** Run plain `vcod` and use Start New
-   Server, or join from the browser. PunkBuster servers refuse vcod.
+   Server, or join from the browser. PunkBuster servers refuse vcod. For a
+   server that stays up, [examples/server](examples/server) has a config for
+   each game and a systemd unit.
 
 Controls are each game's stock ones. Every key, flag, console command and
 recipe is in [docs/usage.md](docs/usage.md); the first steps per game are

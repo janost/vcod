@@ -149,7 +149,8 @@ vcod-server mp_carentan --gametype sd --hostname "my server" --max-clients 20 \
 - For a server that stays up, I recommend a config file over that line:
   `vcod-server --config server.cfg` takes the same settings and a map
   rotation, and keeps the password out of the process list
-  ([Config file](usage.md#config-file)).
+  ([Config file](usage.md#config-file)). A sample for each game and a systemd
+  unit are in [examples/server](../examples/server).
 - `dedicated=2` sends a heartbeat to `master.cod.pm` every three minutes
   (port 20510 for CoD1, 20610 for UO, 20710 for CoD2, 20810 for CoD4).
   All four also send a flatline on shutdown. The default, 1, sends

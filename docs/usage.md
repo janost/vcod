@@ -163,6 +163,7 @@ console or rcon, so set `rconPassword` before you need rcon.
 +map_rotate` does: the file's cvars are set before the first level loads,
 and the map is the first of `sv_mapRotation`. It works the same for every
 game, and keeps the passwords out of the process list and the shell history.
+[examples/server](../examples/server) has one to start from for each game.
 
 ```
 // server.cfg
@@ -190,6 +191,8 @@ set sv_mapRotation "gametype sd map mp_carentan gametype tdm map mp_brecourt"
   map at all.
 - `exec <file>` reads that file in its place. Every other line, such as `say`
   or `addbot 4`, runs on the console once the level is up.
+- A `;` ends a command in a `//` comment too, as on retail: what stands behind
+  it runs.
 - `seta` is not saved: a `set` or `seta` from rcon is gone after a restart
   unless you write it into the file too.
 
@@ -387,33 +390,15 @@ the server quit, the master gets its flatline, and the process ends.
 
 ### As a service
 
-A systemd unit, for `/etc/systemd/system/vcod.service`:
-
-```
-[Unit]
-Description=vcod server
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-User=cod
-ExecStart=/opt/vcod/vcod-server --config /opt/vcod/server.cfg --game-dir /opt/cod --no-console
-Restart=on-failure
-KillSignal=SIGTERM
-
-[Install]
-WantedBy=multi-user.target
-```
-
-The map, `dedicated 2` and `rconPassword` go into `/opt/vcod/server.cfg`
-([Config file](#config-file)). With `--no-console` the only admin is rcon. The
+[examples/server](../examples/server) has a systemd unit for all four games and
+the steps to install it. The map, `dedicated 2` and `rconPassword` go into the
+[config file](#config-file). With `--no-console` the only admin is rcon. The
 file holds its password, so make it readable for the service's user only.
 
 Ctrl-C, SIGTERM and SIGHUP run `quit`: the players are disconnected and, at
 `dedicated 2`, the master gets its flatline. A second signal exits at once.
 The exit codes are [above](#a-map-that-does-not-load). The log of the program
-goes to the journal. If `cod` cannot write the install, `games_mp.log` and the
-bans go into [its own folder](#install-and-game); `--home <dir>` picks one.
+goes to the journal.
 
 ### Several servers on one machine
 
