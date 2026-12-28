@@ -4539,6 +4539,13 @@ files in the homepath's `uo/` and `main/` and in a pk3 in its `uo/`.
   0x80e34c1). Only then does it pick the restart (0x8088325) for the map
   already running or `SV_SpawnServer`. VERIFIED (the instructions). 1.1d
   and 1.5b have no `exec %s_%s.cfg` (strings).
+- The script's `exec(file)` (game.mp.uo 0x6e11c) pastes `exec %s\n` into the
+  command buffer (`trap_SendConsoleCommand` 2), so the file runs on the next
+  frame. The string is not checked: `exec("mfx.cfg; set py 7")` ran both, a
+  `.txt` runs too, `../x.cfg` reads nothing. `exec command requires a filename`
+  without an argument. VERIFIED live. vcod takes one `.cfg` name inside the
+  game's folders and refuses the rest, since a mod may build the name from what
+  a client sent.
 - `Cmd_Exec_f` (0x805fc9a): one argument or the usage line `exec
   <filename> : execute a script file` (0x80dcb40); argument 1 and `.cfg`
   (0x80dcb69) to 0x808637a, the file read at 0x8062eb0 (INFERRED:

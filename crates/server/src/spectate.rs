@@ -45,10 +45,9 @@ const SPAWN_THINK_MS: f32 = 100.0;
 /// What `linkTo` left on a client: the parent, the gap to it and the velocity
 /// at the link, which retail holds under it (object-model doc 23.2). `Server`
 /// applies all three every tick.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Link {
-    pub parent: vcod_gsc::EntId,
-    pub offset: [f32; 3],
+    pub to: crate::game::link::ClientLink,
     pub velocity: [f32; 3],
 }
 
@@ -3953,8 +3952,11 @@ mod tests {
         assert!(sim.on_ground());
         assert_eq!(sim.wire_pm_type(), 0);
         sim.link_to = Some(Link {
-            parent: vcod_gsc::EntId(200, 0),
-            offset: [0.0; 3],
+            to: crate::game::link::ClientLink {
+                parent: vcod_gsc::EntId(200, 0),
+                tag: None,
+                offset: [0.0; 3],
+            },
             velocity: [0.0; 3],
         });
         assert!(sim.on_ground(), "the link frame's cmds ran free");
@@ -4889,8 +4891,11 @@ mod tests {
             session: Some(crate::follow::SessionState::Dead),
             dead_eye: true,
             link_to: Some(Link {
-                parent: vcod_gsc::EntId(1, 2),
-                offset: [1.0; 3],
+                to: crate::game::link::ClientLink {
+                    parent: vcod_gsc::EntId(1, 2),
+                    tag: None,
+                    offset: [1.0; 3],
+                },
                 velocity: [2.0; 3],
             }),
             seat: Some(Seat {

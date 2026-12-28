@@ -3,7 +3,7 @@
 //! its game module keeps beside the shared tables (docs/research/cod4-gsc.md).
 //! [`load`] builds the host and runs the bootstrap.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -200,6 +200,9 @@ pub const BASE_ZONES: [&str; 2] = ["code_post_gfx_mp", "common_mp"];
 pub struct Cod4Zones {
     pub source: Rc<Cod4Source>,
     pub string_tables: HashMap<String, Rc<StringTable>>,
+    /// Every sound alias of all the server's zones, lowercased (`soundExists`): the level's load
+    /// fills it, since the localized ones hold most and carry nothing else a script reads.
+    pub sound_aliases: Rc<HashSet<String>>,
     /// Every weapon file the zones carry, lowercased, with the models its
     /// registration indexes: the 16 `worldModel`s then `projectileModel`
     /// ([`crate::game::builtins::cod4::register_weapon`]).
@@ -426,6 +429,7 @@ impl Cod4Zones {
         Ok(Cod4Zones {
             source: Rc::new(source),
             string_tables,
+            sound_aliases: Rc::default(),
             weapon_files,
             model_bones,
             model_tags,
@@ -581,6 +585,7 @@ pub struct Cod4HostState {
     /// Where a map vote looks its map up.
     pub install: Option<Install>,
     pub string_tables: HashMap<String, Rc<StringTable>>,
+    pub sound_aliases: Rc<HashSet<String>>,
     /// `tableLookup`'s index by table and search column: each cell's
     /// lowercased text to the first row holding it, built on the first
     /// lookup in that column of the table it holds.
@@ -882,6 +887,8 @@ pub struct Cod4ClientState {
     pub weap_flags: u32,
     /// The `ps.pm_flags` bits the scripts own: `allowSprint`'s and `allowJump`'s.
     pub barred_moves: u32,
+    /// `setStableMissile`: `ent->flags` 0x20000, which `fire_rocket` hands to the rocket.
+    pub stable_missile: bool,
     /// The events the scripts raised on his playerstate this frame, number and parm, for the end
     /// frame to add.
     pub events: Vec<(u32, u32)>,
@@ -969,6 +976,7 @@ impl Default for Cod4HostState {
         Cod4HostState {
             install: None,
             string_tables: HashMap::new(),
+            sound_aliases: Rc::default(),
             table_index: HashMap::new(),
             stats: vec![vcod_cod4::net::stats::Stats::fresh(); MAX_CLIENTS],
             weapons: Vec::new(),
@@ -1128,6 +1136,7 @@ pub fn load_with(
     let _p = crate::tick_profile::phase("console/game init");
     let install = install.clone();
     let tables = zones.string_tables.clone();
+    let sound_aliases = zones.sound_aliases.clone();
     let weapon_files = zones.weapon_files.clone();
     let model_bones = zones.model_bones.clone();
     let model_tags = zones.model_tags.clone();
@@ -1159,6 +1168,7 @@ pub fn load_with(
             let c4 = host.cod4_mut();
             c4.install = Some(install);
             c4.string_tables = tables;
+            c4.sound_aliases = sound_aliases;
             c4.weapon_files = weapon_files;
             c4.model_bones = model_bones;
             c4.model_tags = model_tags;

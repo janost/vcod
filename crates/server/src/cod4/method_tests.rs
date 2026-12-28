@@ -29,9 +29,9 @@ const LEFT_OUT: &[(&str, &str)] = &[
         "a helicopter's: hardpoint_tests",
     ),
     (
-        "damageconetrace delete detonate hidepart itemweaponsetammo movegravity moveto movez \
-         notsolid physicslaunch placespawnpoint rotatepitch rotateroll rotateto rotatevelocity \
-         rotateyaw setcandamage showpart sightconetrace solid",
+        "damageconetrace delete detonate itemweaponsetammo movegravity moveto movez notsolid \
+         physicslaunch placespawnpoint rotatepitch rotateroll rotateto rotatevelocity rotateyaw \
+         setcandamage showpart sightconetrace solid",
         "called on the scripts' own entities, never on a player",
     ),
     (
@@ -159,6 +159,32 @@ fn sounds(t: &mut Two) -> i32 {
 fn fx_on_him(t: &mut Two) -> i32 {
     let ps = t.level.pm_state(0).unwrap();
     i32::from(ps.events.contains(&56))
+}
+
+/// The outer and the inner radius of the `physicsJolt` client 0 is sent, as `outer * 1000 + inner`,
+/// while its force is the least there is.
+fn jolted(t: &mut Two) -> i32 {
+    let jolt = seen(t, 0).into_iter().find(|e| e.etype() == 17 + 59);
+    jolt.map_or(-1, |e| {
+        let table = EntityState::table(e.etype());
+        let word = |name: &str| e.0[table.iter().find(|f| f.name == name).unwrap().word()];
+        let [inner, x, y] = [0, 1, 2].map(|k| word(&format!("lerp.u.anonymous.data[{k}]")));
+        assert_eq!((x, y), (f32::MIN_POSITIVE.to_bits(), 0), "a zero force");
+        word("eventParm") as i32 * 1000 + f32::from_bits(inner) as i32
+    })
+}
+
+/// How many parts of `level.hold` the wire hides.
+fn hidden_parts(t: &mut Two) -> i32 {
+    let vcod_gsc::Value::Entity(hold) = t.level.rt.level_field("hold") else {
+        return -1;
+    };
+    let Some(e) = t.level.entities().remove(&hold.0) else {
+        return -1;
+    };
+    let table = EntityState::table(e.etype());
+    let words = table.iter().filter(|f| f.name.starts_with("partBits"));
+    words.map(|f| e.0[f.word()].count_ones() as i32).sum()
 }
 
 /// Whether the ambient configstring fades out two seconds from now.
@@ -407,6 +433,9 @@ const ROWS: &[Row<Two>] = rows! {
     getweaponammostock: "level.r = self getWeaponAmmoStock(level.gun);" => answer, Is(11);
     setweaponammoclip: "self setWeaponAmmoClip(level.gun, 7);" => |t| rounds(t).1, Is(7);
     getweaponammoclip: "level.r = self getWeaponAmmoClip(level.gun);" => answer, Is(7);
+    getfractionmaxammo: "f = self getFractionMaxAmmo(level.gun) * weaponMaxAmmo(level.gun); \
+         level.r = (f > 10.99 && f < 11.01) + int(self getFractionMaxAmmo(\"nosuch_mp\"));"
+        => answer, Is(2);
     getammocount: "level.r = self getAmmoCount(level.gun);" => answer, Is(18);
     anyammoforweaponmodes: "level.r = self anyAmmoForWeaponModes(level.gun);" => answer, Is(1);
     givemaxammo: "self giveMaxAmmo(level.gun);" => |t| rounds(t).0, Moves;
@@ -421,7 +450,28 @@ const ROWS: &[Row<Two>] = rows! {
     setplayerangles [button::PRONE]:
         "self setPlayerAngles((60, self.angles[1] + 180, 0)); level.view = self getPlayerAngles();"
         => prone_view, Is(85_045);
+    // The mark on the same tag is where retail's own link puts one.
+    linkto: "level.at = self.origin; level.hold = spawn(\"script_model\", self.origin + (0, 0, 200)); \
+         level.hold setModel(level.body); level.hold.angles = (10, 30, 5); \
+         level.mark = spawn(\"script_origin\", (0, 0, 0)); \
+         level.mark linkTo(level.hold, \"j_head\", (5, 7, 11), (0, 0, 0)); \
+         self linkTo(level.hold, \"j_head\", (5, 7, 11), (0, 90, 0));"
+        => |t| word(t, ps!("pm_type")), Is(pm_type::NORMAL_LINKED);
+    linkto: "level.r = distance(self.origin, level.mark.origin) < 0.01 \
+         && distance(self.origin, level.hold.origin) > 50; \
+         self unlink(); self setOrigin(level.at); level.mark delete();" => answer, Is(1);
+    hidepart: "level.hold hidePart(\"j_head\"); level.hold hidePart(\"j_spine4\");"
+        => hidden_parts, Is(2);
+    showallparts: "level.hold showAllParts();" => hidden_parts, Is(0);
     // The level's, on no player.
+    physicsjolt: "level.hold delete(); physicsJolt(self.origin, 100, 50, (0, 0, 0));"
+        => jolted, Is(100_050);
+    vectorlerp: "level.r = distance(vectorLerp((1, 2, 3), (11, -8, 1003), 0.3), (4, -1, 303)) < 0.01;"
+        => answer, Is(1);
+    vectorfromlinetopoint: "v = vectorFromLineToPoint((0, 0, 5), (10, 0, 5), (40, 3, 1)); \
+         level.r = distance(v, (0, 3, -4)) < 0.01;" => answer, Is(1);
+    soundexists: "level.r = soundExists(\"MP_bomb_plant\") + 2 * soundExists(\"nosuch_alias\");"
+        => answer, Is(1);
     distance2d: "level.r = int(distance2D((0, 0, 50), (30, 40, 0)));" => answer, Is(50);
     ambientstop: "ambientStop(2);" => ambient_ends, Is(1);
     getpartname: "m = \"body_mp_usmc_assault\"; level.r = 100 * getNumParts(m) \

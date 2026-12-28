@@ -216,13 +216,10 @@ impl Cod1Module {
                     continue;
                 };
                 sim.link_to = match op {
-                    crate::game::host::LinkOp::Link { parent, offset } => {
-                        Some(crate::spectate::Link {
-                            parent,
-                            offset,
-                            velocity: sim.ps.velocity.into(),
-                        })
-                    }
+                    crate::game::host::LinkOp::Link(to) => Some(crate::spectate::Link {
+                        to,
+                        velocity: sim.ps.velocity.into(),
+                    }),
                     crate::game::host::LinkOp::Unlink => None,
                 };
             }
@@ -260,8 +257,8 @@ impl Cod1Module {
                 .enumerate()
                 .filter_map(|(i, c)| {
                     let sim = c.as_ref()?.sim.as_ref()?;
-                    let parent = match (sim.link_to, sim.seat) {
-                        (Some(l), _) => l.parent,
+                    let parent = match (&sim.link_to, sim.seat) {
+                        (Some(l), _) => l.to.parent,
                         (None, Some(seat)) => rt.host.ents.handle(seat.vehicle)?,
                         (None, None) => return None,
                     };

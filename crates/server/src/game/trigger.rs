@@ -91,6 +91,8 @@ pub struct Trigger {
     /// CoD2's `clientClaimTrigger` (`ent+0x1b4`): the client the trigger
     /// is claimed by, `None` for retail's 0x3ff.
     pub claimer: Option<u16>,
+    /// CoD4's `useTriggerRequireLookAt` (`ent+0x1c4`).
+    pub require_look_at: bool,
 }
 
 /// CoD2's round triggers (`SP_trigger_radius` 0x811c6e0, `SP_trigger_disk` 0x811c880;
@@ -187,6 +189,7 @@ impl Triggers {
                 round: None,
                 team: 0,
                 claimer: None,
+                require_look_at: false,
             },
         );
     }
@@ -1072,6 +1075,7 @@ mod tests {
             round: None,
             team: 0,
             claimer: None,
+            require_look_at: false,
         };
         assert_eq!(
             abs_bounds([100.0, -50.0, 8.0], &t),

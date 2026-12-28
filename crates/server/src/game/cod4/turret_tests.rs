@@ -14,6 +14,7 @@ use super::missile::RocketShot;
 use crate::cod4::hardpoint_tests::call_builtin;
 use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
 use crate::engine::GameModule;
+use crate::game::builtins::set::BuiltinSet;
 use crate::game::combat::Attacker;
 
 /// mp_backlot's upstairs crouch SAW.
@@ -207,15 +208,17 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
     run.tick();
     assert_eq!(run.hint(slot), (12, 0, GUN));
     let view = [-40.0, 70.0];
-    for _ in 0..10 {
-        run.think(slot, view, 0x8);
-        run.tick();
-        if run.level().manned_gun(slot).is_some() {
-            break;
+    let mount = |run: &mut Run| {
+        for _ in 0..10 {
+            run.think(slot, view, 0x8);
+            run.tick();
+            if run.level().manned_gun(slot).is_some() {
+                break;
+            }
         }
-    }
-    let gun = run.gun();
-    assert_eq!(run.level().manned_gun(slot), Some(gun));
+        assert_eq!(run.level().manned_gun(slot), Some(run.gun()));
+    };
+    mount(&mut run);
     let mounted = run.mount_state(slot);
     run.think(slot, view, 0);
     run.tick();
@@ -275,6 +278,25 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
         respawned,
         "owner None busy 0 barrel [-51.0, 0.0, 0.0] teleport true firing false stance None spot [-770.0, 68.0, 258.125]; active 0 eFlags 0x0 pm_flags 0x0 viewlocked 0 1023 clamp 0.0 0.0 0.0 0.0 origin -208.0 2328.0 58.235626 view -89.99999 hint (0, 0, 0)"
     );
+
+    // The arcs a script gives the gun, a negative one 0 (0x80c5940, 0x80c58c8).
+    run.level().set_view_pos(slot, BEHIND, [0.0; 3]);
+    let recv = Some(vcod_gsc::Target::Entity(run.gun()));
+    for (name, degrees) in [("settoparc", 5.0), ("setbottomarc", -3.0)] {
+        let arc = BuiltinSet::cod4().get(name).unwrap();
+        let args = [Value::Float(degrees)];
+        (run.level().rt).with_host(|h, cx| arc(h, cx, recv, &args).unwrap());
+    }
+    run.tick();
+    run.tick();
+    mount(&mut run);
+    for (look, pitch) in [(-40.0, -5.0), (40.0, 0.0)] {
+        run.think(slot, [look, 0.0], 0);
+        run.tick();
+        let gun = run.gun();
+        let barrel = run.level().rt.host.turrets[&gun].angles2[0];
+        assert!((barrel - pitch).abs() < 0.001, "looking {look}: {barrel}");
+    }
 }
 
 /// Retail lets go before `ClientSpawn` places him (0x80a7b8c..0x80a7ecf) and clears the client
@@ -434,7 +456,15 @@ fn a_new_client_inherits_nothing_of_the_slots_last_one() {
         target: None,
         target_offset: Vec3::ZERO,
     };
+    let stable = BuiltinSet::cod4().get("setstablemissile").unwrap();
+    let recv = level.rt.client_entity(left).map(vcod_gsc::Target::Entity);
+    (level.rt).with_host(|h, cx| stable(h, cx, recv, &[Value::Int(1)]).unwrap());
     level.g_fire_rocket(id, rpg as u32, &def, shot);
+    let steady = level.rt.host.cod4().missiles[0].flags;
+    assert_eq!(
+        steady & super::missile::FL_STEADY,
+        super::missile::FL_STEADY
+    );
     replace(level);
     level.rt.host.clients[stays].vitals.health = 1;
     let mut killers = Vec::new();
@@ -574,6 +604,29 @@ fn a_bomb_zone_and_a_drop_under_one_player() {
             .set_view_pos(slot, [eye[0] + 2000.0, eye[1], eye[2] + 2000.0], [0.0; 3]);
         run.tick();
     }
+    // A `trigger_use` is taken from behind too, until it wants a look.
+    let level = run.level();
+    let id = level.rt.host.ents.handle(zone).unwrap();
+    level.rt.with_host(|h, cx| {
+        let class = cx.intern_folded("classname");
+        let v = vcod_gsc::Value::String(cx.intern_exact("trigger_use"));
+        vcod_gsc::Host::set_field(h, cx, id, class, v).unwrap();
+    });
+    let aside = [eye[0] - 60.0, eye[1], eye[2]];
+    let hinted = |run: &mut Run, yaw: f32| {
+        run.level().set_view_pos(a, aside, [0.0, yaw, 0.0]);
+        for _ in 0..2 {
+            run.think(a, [0.0, yaw], 0);
+            run.tick();
+        }
+        run.hint(a).2 == zone
+    };
+    let before = [0.0, 180.0].map(|yaw| hinted(&mut run, yaw));
+    let look = BuiltinSet::cod4().get("usetriggerrequirelookat");
+    let recv = Some(vcod_gsc::Target::Entity(id));
+    (run.level().rt).with_host(|h, cx| look.unwrap()(h, cx, recv, &[]).unwrap());
+    let after = [0.0, 180.0].map(|yaw| hinted(&mut run, yaw));
+    assert_eq!((before, after), ([true, true], [true, false]));
     assert_eq!(zone, 118);
     assert_eq!(seen, [(2, (2, 0, zone)), (1, (w + 4, u32::MAX, drop))]);
 }

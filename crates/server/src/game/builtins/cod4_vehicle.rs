@@ -11,7 +11,7 @@ use super::entity::entity_receiver;
 use super::{Builtin, Recv, Ret};
 use crate::game::cod4::vehicle::{Heli4, MPH, TurretTarget, VehInfo, VehShot};
 use crate::game::host::GameHost;
-use crate::game::temp_entity::{Scope, TempEntity};
+use crate::game::temp_entity::{Quake, Scope, TempEntity};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("spawnplane", spawn_plane),
@@ -96,11 +96,13 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("physicslaunch", physics_launch),
     ("physicsexplosionsphere", physics_explosion_sphere),
     ("physicsexplosioncylinder", physics_explosion_cylinder),
+    ("physicsjolt", physics_jolt),
     ("physicsjitter", physics_jitter),
 ];
 
 const EV_PHYS_EXPLOSION_SPHERE: i32 = 57;
 const EV_PHYS_EXPLOSION_CYLINDER: i32 = 58;
+const EV_PHYS_EXPLOSION_JOLT: i32 = 59;
 const EV_PHYS_JITTER: i32 = 60;
 pub const TR_PHYSICS: u32 = 8;
 
@@ -582,8 +584,7 @@ fn physics_launch(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> 
     Ok(Value::Undefined)
 }
 
-/// `physicsExplosionSphere(origin, outer, inner, magnitude)` (0x80bd00e): the outer radius is the
-/// parm. The other two ride `origin2` here, which `Cod4Level::temp_entities4` writes to `lerp.u`.
+/// `physicsExplosionSphere(origin, outer, inner, magnitude)` (0x80bd00e).
 fn physics_explosion_sphere(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     physics_explosion(host, cx, a, EV_PHYS_EXPLOSION_SPHERE)
 }
@@ -594,25 +595,33 @@ fn physics_explosion_cylinder(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Va
     physics_explosion(host, cx, a, EV_PHYS_EXPLOSION_CYLINDER)
 }
 
+/// `physicsJolt(origin, outer, inner, force)` (0x80bcf16): a force of zero goes out with an x of
+/// the least normal float, since the client reads a zero one as straight away from the origin.
+fn physics_jolt(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let (origin, outer, inner) = physics_radii(cx, a, 4)?;
+    let mut force = vector(a.get(3), "physicsJolt takes a force")?;
+    if force == Vec3::ZERO {
+        force.x = f32::MIN_POSITIVE;
+    }
+    let te = physics_temp(EV_PHYS_EXPLOSION_JOLT, origin, outer, force.to_array());
+    host.add_temp_entity(
+        cx,
+        TempEntity {
+            quake: Some(Quake {
+                scale: 0.0,
+                duration_ms: 0,
+                radius: inner,
+            }),
+            ..te
+        },
+    );
+    Ok(Value::Undefined)
+}
+
 /// `physicsJitter(origin, outer, inner, min, max)` (`Scr_PhysicsJitter` 0x80bce34; cod4-world.md
-/// 13.8): the outer radius is the parm as an int, the rest rides `origin2` as
-/// [`physics_explosion_sphere`]'s does.
+/// 13.8).
 fn physics_jitter(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    if a.len() != 5 {
-        return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
-    }
-    let origin = vector(a.first(), "physicsJitter takes an origin")?;
-    let outer = float(cx, a.get(1), "physicsJitter takes a radius")? as i32;
-    let inner = float(cx, a.get(2), "physicsJitter takes a radius")?;
-    if inner < 0.0 {
-        return Err(ErrorKind::Custom("Radius is negative".into()));
-    }
-    // An unsigned compare (`fild qword`, 0x80bcea9).
-    if f64::from(inner) > f64::from(outer as u32) {
-        return Err(ErrorKind::Custom(
-            "Inner radius is outside the outer radius".into(),
-        ));
-    }
+    let (origin, outer, inner) = physics_radii(cx, a, 5)?;
     let min = float(cx, a.get(3), "physicsJitter takes a displacement")?;
     let max = float(cx, a.get(4), "physicsJitter takes a displacement")?;
     if min > max {
@@ -622,58 +631,49 @@ fn physics_jitter(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
     }
     host.add_temp_entity(
         cx,
-        TempEntity {
-            event: EV_PHYS_JITTER,
-            parm: outer,
-            surf_type: 0,
-            other: 0,
-            attacker: 0,
-            weapon: 0,
-            client_num: 0,
-            scale: 0,
-            origin: origin.to_array(),
-            scope: Scope::Broadcast,
-            quake: None,
-            origin2: Some([inner, min, max]),
-        },
+        physics_temp(EV_PHYS_JITTER, origin, outer, [inner, min, max]),
     );
     Ok(Value::Undefined)
 }
 
 fn physics_explosion(host: &mut GameHost, cx: &mut Cx, a: &[Value], event: i32) -> Ret {
-    if a.len() != 4 {
+    let (origin, outer, inner) = physics_radii(cx, a, 4)?;
+    let magnitude = float(cx, a.get(3), "physicsExplosion* takes a magnitude")?;
+    host.add_temp_entity(
+        cx,
+        physics_temp(event, origin, outer, [inner, magnitude, 0.0]),
+    );
+    Ok(Value::Undefined)
+}
+
+/// The origin, the outer radius as an int and the inner one, which lead `count` arguments of each
+/// physics event's builtin.
+fn physics_radii(cx: &Cx, a: &[Value], count: usize) -> Result<(Vec3, i32, f32), ErrorKind> {
+    if a.len() != count {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
-    let origin = vector(a.first(), "physicsExplosion* takes an origin")?;
-    let outer = float(cx, a.get(1), "physicsExplosion* takes a radius")? as i32;
-    let inner = float(cx, a.get(2), "physicsExplosion* takes a radius")?;
-    let magnitude = float(cx, a.get(3), "physicsExplosion* takes a magnitude")?;
+    let origin = vector(a.first(), "a physics event takes an origin")?;
+    let outer = float(cx, a.get(1), "a physics event takes a radius")? as i32;
+    let inner = float(cx, a.get(2), "a physics event takes a radius")?;
     if inner < 0.0 {
         return Err(ErrorKind::Custom("Radius is negative".into()));
     }
-    if inner > outer as f32 {
+    // An unsigned compare (`fild qword`, 0x80bcea9).
+    if f64::from(inner) > f64::from(outer as u32) {
         return Err(ErrorKind::Custom(
             "Inner radius is outside the outer radius".into(),
         ));
     }
-    host.add_temp_entity(
-        cx,
-        TempEntity {
-            event,
-            parm: outer,
-            surf_type: 0,
-            other: 0,
-            attacker: 0,
-            weapon: 0,
-            client_num: 0,
-            scale: 0,
-            origin: origin.to_array(),
-            scope: Scope::Broadcast,
-            quake: None,
-            origin2: Some([inner, magnitude, 0.0]),
-        },
-    );
-    Ok(Value::Undefined)
+    Ok((origin, outer, inner))
+}
+
+/// `event` at `origin`, the outer radius its parm, `words` for `lerp.u`
+/// (`Cod4Level::temp_entities4`).
+fn physics_temp(event: i32, origin: Vec3, outer: i32, words: [f32; 3]) -> TempEntity {
+    TempEntity {
+        origin2: Some(words),
+        ..super::sound::sound_temp(origin, event, outer, Scope::Broadcast)
+    }
 }
 
 #[cfg(test)]

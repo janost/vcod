@@ -655,8 +655,7 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   ragdoll is not measured: the server sends the corpse's trajectory types
   alone (pos 11, apos 9 at 49550, cod4-combat.md 5.1). That a ragdoll
   looks right is pending a human's look.
-- Left out: `physicsJolt` on the server, the killcam's
-  own ragdoll (`killcamRagdollHandle`), entity collision
+- Left out: the killcam's own ragdoll (`killcamRagdollHandle`), entity collision
   (`phys_collUseEntities` read as 0, INFERRED).
 
 ### 10.1 Blasts on a ragdoll

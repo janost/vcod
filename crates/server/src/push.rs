@@ -292,7 +292,7 @@ pub fn push_with(
                 out.retain(|&o| o != i);
                 let r = &mut riders[i];
                 match try_push(rules, step, r, &bodies, world) {
-                    None if crate::game::mover::is_sine(host, step.ent) => {
+                    None if crate::game::mover::on_sine(host, step.ent) => {
                         crushed.push(r.slot);
                         continue;
                     }
