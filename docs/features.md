@@ -31,7 +31,7 @@ still missing against retail, and what vcod adds that retail never had.
 
 - Bare `vcod` opens the game's own main menu and server browser, drawn
   from its menu files. Start New Server spawns `vcod-server` beside
-  `vcod`; there is no listen server.
+  `vcod`, with bots if you like; there is no listen server.
 - The browser's Internet source is `master.cod.pm`, one protocol per
   query, at most one query a second, on each game's master port
   ([usage.md](usage.md#master-server)). Local and Favorites work as

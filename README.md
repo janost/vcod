@@ -88,7 +88,8 @@ copied on purpose.
    | CoD 4 | `vcod-server mp_crash --bots 6 --gametype war` |
 
    Then `vcod --connect 127.0.0.1:28960` (add `--game uo` for UO). Pick
-   a team, pick a weapon, go get shot.
+   a team, pick a weapon, go get shot. Or skip the command line: run
+   `vcod`, open Start New Server and set Fill With Bots.
 4. **Play with friends or online.** Run plain `vcod` and use Start New
    Server, or join from the browser. PunkBuster servers refuse vcod.
 

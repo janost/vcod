@@ -14,7 +14,7 @@ use vcod_common::game_dir::Home;
 use anyhow::{Context, Result};
 use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::ui_menu::{FEEDER_ALLMAPS, UiItem, script_commands};
+use vcod_common::ui_menu::{FEEDER_ALLMAPS, UiItem, UiMenu, script_commands};
 
 use super::paint::{Painter, truncate_visible};
 use super::{Ui, UiEffect, listbox};
@@ -155,6 +155,94 @@ pub struct StartServer {
     pub cvars: Vec<String>,
     /// A CoD2 front end starts `vcod-server --game cod2`.
     pub cod2: bool,
+}
+
+/// A row of Start New Server that retail lacks.
+pub struct BotRow {
+    pub label: &'static str,
+    /// One of docs/bots.md's.
+    pub cvar: &'static str,
+    /// What it steps through, and the cvar's value for each.
+    pub choices: &'static [(&'static str, f32)],
+}
+
+/// On every game's page.
+pub const BOT_ROWS: [BotRow; 2] = [
+    BotRow {
+        label: "Fill With Bots:  ",
+        cvar: "vc_bot_minplayers",
+        choices: &[
+            ("Off", 0.0),
+            ("2 Players", 2.0),
+            ("4 Players", 4.0),
+            ("6 Players", 6.0),
+            ("8 Players", 8.0),
+            ("10 Players", 10.0),
+            ("12 Players", 12.0),
+            ("16 Players", 16.0),
+        ],
+    },
+    BotRow {
+        label: "Bot Skill:  ",
+        cvar: "vc_bot_skill",
+        choices: &[
+            ("Easy", 0.0),
+            ("Normal", 1.0),
+            ("Hard", 2.0),
+            ("Expert", 3.0),
+        ],
+    },
+];
+
+/// Where [`BOT_ROWS`] go on a page with rows at `ys`: below the last, spaced as the row at `y` and
+/// the next.
+pub fn bot_row_heights(ys: &[f32], y: f32) -> [f32; 2] {
+    let last = ys.iter().copied().fold(y, f32::max);
+    let step = (ys.iter().map(|o| o - y).filter(|d| *d > 0.0)).fold(last - y, f32::min);
+    [last + step, last + 2.0 * step]
+}
+
+/// Adds [`BOT_ROWS`] to the page that picks `ui_dedicated`, each a copy of that row.
+pub(super) fn add_bot_rows(menus: &mut [UiMenu]) {
+    let picks =
+        |i: &UiItem| (i.cvar.as_deref()).is_some_and(|c| c.eq_ignore_ascii_case("ui_dedicated"));
+    let Some(menu) = menus.iter_mut().find(|m| m.items.iter().any(picks)) else {
+        return;
+    };
+    let Some(dedicated) = menu.items.iter().find(|i| picks(i)).cloned() else {
+        return;
+    };
+    let [x, y, ..] = dedicated.rect;
+    // CoD2's last three rows are in no group.
+    let page = |i: &UiItem| i.group == dedicated.group || i.group.is_empty();
+    let ys: Vec<f32> = (menu.items.iter())
+        .filter(|i| page(i) && i.rect[0] == x && i.cvar.is_some())
+        .map(|i| i.rect[1])
+        .collect();
+    let heights = bot_row_heights(&ys, y);
+    let mut rows = Vec::new();
+    for (row, to) in BOT_ROWS.iter().zip(heights) {
+        for i in menu.items.iter().filter(|i| page(i) && i.rect[1] == y) {
+            let mut i = i.clone();
+            i.rect[1] = to;
+            // CoD2 has the label in an item of its own.
+            if !i.text.trim().is_empty() {
+                i.text = row.label.into();
+            }
+            if picks(&i) {
+                i.cvar = Some(row.cvar.into());
+                i.float_list = row.choices.iter().map(|&(l, v)| (l.into(), v)).collect();
+            }
+            rows.push(i);
+        }
+    }
+    let end = (menu.items.iter()).rposition(|i| page(i) && i.rect[0] == x && i.cvar.is_some());
+    let end = end.map_or(0, |i| i + 1);
+    menu.items.splice(end..end, rows);
+    // CoD2's page is full: it moves up, into the gap under the title.
+    let foot = heights[1] + dedicated.rect[3];
+    let over = (foot - menu.rect[1] - menu.rect[3]).max(0.0);
+    menu.items.iter_mut().for_each(|i| i.rect[1] -= over);
 }
 
 /// `value` reads a cvar; an empty one stays at the server's default. Dedicated
