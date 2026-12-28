@@ -25,9 +25,41 @@ reads. The whole takes, and those a later take replaced, are in git at
 | `moves` | `tools/run_probe_cod2.sh`, one move script per file | `tests/moves_ab.rs`, `tests/anim_ab.rs`, `crates/server/src/game/cod2_ladder.rs`, `crates/client/src/play/cod2_predict.rs` |
 | `pickup` | `tools/run_probe_cod2.sh` with `probe_pickup.gsc` | `crates/server/src/game/cod2_pickup_ab.rs` |
 | `scriptmodel` | `tools/run_probe_cod2_gsc.sh` with `probe_scriptmodel.gsc` (no client) | `crates/server/src/game/cod2_scriptmodel_ab.rs` |
+| `shots` | `tools/run_probe_cod2_gsc.sh` with `probe_shotspot.gsc`, one demo a spot (below) | `tools/retail_shot_diff.sh cod2` |
 | `skel` | `cod2_lnxded` under gdb (`tools/re/cod2_skel_gdb.py`), the pose build per player | `tests/skel_ab.rs` |
 | `stance` | `tools/run_probe_cod2.sh poses` with `probe_stance.gsc` and `SECOND=still30`; the poser's cmds and playerstates, his `solid` off the other client's snapshots as `# solid` lines | `crates/server/src/game/cod2_stance_ab.rs` |
 | `trace` | `cod2_lnxded` under gdb (`tools/re/cod2_trace_gdb.py`), the `DObjTraceline` calls of the capture beside each | `tests/dobj_trace_ab.rs`, `crates/server/src/game/cod2_antilag_ab.rs`, `cod2_hitpose_ab.rs` |
 | `traces` | `cod2_lnxded` running the gametype `examples/trace_probe.rs` writes: `bulletTrace`, `physicsTrace` and `placeSpawnPoint` per stock map | `tests/trace_ab.rs` |
 | `turret` | `tools/run_probe_cod2.sh` with `probe_turret.gsc` | `crates/server/src/game/cod2_turret_ab.rs` |
 | `mp_toujane-spectate.bin` | the first 40 server messages of `examples/spectate.rs --fly --save ... --save-messages 40` beside a `--join --fly` client; binary, recipe in `tests/replay.rs`'s module comment and `cod2-protocol.md` 10 | `tests/replay.rs`, `tests/demo.rs`, `src/net/write.rs`, the client's CoD2 scene, effect and sound tests |
+
+## `shots`
+
+Each `.dm_1` holds the opening gamestate and the first four messages of a
+spectator that the CoD1 probe `client-probes/probe_shotspot.gsc` holds on the
+retail server, the frame `tools/retail_shot_diff.sh cod2` compares
+(`docs/dev/retail.md`, "Retail screenshot diffs"). With the row's eye and view:
+
+```
+SRV="+set probe_x <x> +set probe_y <y> +set probe_z <z> +set probe_pitch <pitch> +set probe_yaw <yaw>" \
+PROBE_UNTIL='PROBE start done' SECS=60 CLIENT='VCOD_PROBE_STILL=1 VCOD_COD2_RECORD=<dir>/<spot> \
+    vcod --game cod2 --net-probe 127.0.0.1:$PORT --probe-secs 6' \
+    tools/run_probe_cod2_gsc.sh crates/gsc/tests/fixtures/semantics/client-probes/probe_shotspot.gsc <map>
+```
+
+A row with players has `+set probe_allies_x`, `_y`, `_z` and `_yaw` in `SRV`
+(and `probe_axis_x` and so on for the second), and in `CLIENT`, 8 s before the
+recorder, a `VCOD_PROBE_STILL=1 vcod ... --probe-team allies --probe-secs 25 &`
+for each. The demo is cut behind its fifth record with the two -1 longs put
+back.
+
+| Spot | Map | Eye | Pitch, yaw | Shows |
+|---|---|---|---|---|
+| `carentan_salon` | mp_carentan | 426 2158 236 | 0 270 | an interior with a lamp; allies at 380 1990 180 yaw 60 |
+| `carentan_street` | mp_carentan | 384 -248 280 | 5 90 | day, stone and wood, a tree |
+| `decoy_night` | mp_decoy | 5762 -13836 -259 | 0 18 | night, lamplight on sand |
+| `farmhouse_dusk` | mp_farmhouse | -336 -1464 576 | 10 135 | dusk, trees |
+| `harbor_ship` | mp_harbor | -9500 -7500 900 | 25 90 | water, snowed roofs, fog to the horizon |
+| `leningrad_snow` | mp_leningrad | 330 818 200 | 8 248 | snow; allies at 290 680 200 yaw 40 with mosin_nagant_mp, axis at 215 620 200 yaw 90 |
+| `matmata_truck` | mp_matmata | 2616 5096 96 | 0 60 | desert, palms; allies at 2700 5330 60 yaw 200, axis at 2830 5260 60 yaw 200 |
+| `toujane_roofs` | mp_toujane | -170 1008 456 | 5 34 | sunlit walls, awnings far off |
