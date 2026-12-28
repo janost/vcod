@@ -1197,12 +1197,6 @@ fn who(num: i64, gun: u32) -> String {
     }
 }
 
-fn kv(rest: &str) -> BTreeMap<&str, &str> {
-    rest.split_whitespace()
-        .filter_map(|t| t.split_once('='))
-        .collect()
-}
-
 fn floats<const N: usize>(s: &str) -> [f32; N] {
     let mut out = [0.0; N];
     for (i, v) in s.split(',').take(N).enumerate() {
@@ -1250,7 +1244,7 @@ fn parse(text: &str) -> Capture {
             .find_map(|l| l.strip_prefix(key))
             .unwrap_or_else(|| panic!("no {key:?} header"))
     };
-    let weapon = kv(header("# gunner "))["weapon"].to_string();
+    let weapon = common::kv(header("# gunner "))["weapon"].to_string();
     let gun = header("# turret ")
         .split_whitespace()
         .next()
@@ -1270,7 +1264,7 @@ fn parse(text: &str) -> Capture {
         {
             phase = name.to_string();
         } else if let Some(rest) = line.strip_prefix("!cmd ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             cmds.push(RetailCmd {
                 st: i("st"),
@@ -1286,7 +1280,7 @@ fn parse(text: &str) -> Capture {
                 },
             });
         } else if let Some(rest) = line.strip_prefix("!trace ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             if traces.is_empty() {
                 start = m.get("exact").map(|v| floats(v));
             }
@@ -1319,7 +1313,7 @@ fn parse(text: &str) -> Capture {
             };
             traces.push((phase.clone(), s));
         } else if let Some(rest) = line.strip_prefix("!turret ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             turret.turret_angles2 = floats(m["angles2"]);
             turret.turret_e_flags = i("eFlags");
@@ -1337,13 +1331,13 @@ fn parse(text: &str) -> Capture {
             s.turret_ring = turret.turret_ring;
             s.turret_parms = turret.turret_parms;
         } else if let Some(rest) = line.strip_prefix("!event ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i64>().unwrap();
             let s = &mut traces.last_mut().expect("an !event after a !trace").1;
             s.events
                 .push((i("event") as i32, i("parm") as i32, who(i("entity"), gun)));
         } else if let Some(rest) = line.strip_prefix("!victim ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             let s = &mut traces.last_mut().expect("a !victim after a !trace").1;
             s.victim = Some(Victim {
@@ -1356,7 +1350,7 @@ fn parse(text: &str) -> Capture {
                 solid: i("solid"),
             });
         } else if let Some(rest) = line.strip_prefix("!impact ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let s = &mut traces.last_mut().expect("an !impact after a !trace").1;
             s.impacts
                 .push((m["event"].parse().unwrap(), floats(m["origin"])));
@@ -1767,7 +1761,7 @@ fn target_rows(cap: &Capture, log: &str, ours: &[Sample]) -> Vec<String> {
     let mut rows = Vec::new();
     let mut compared = 0;
     for rest in log.lines().filter_map(|l| l.strip_prefix("FALL ")) {
-        let k = kv(rest);
+        let k = common::kv(rest);
         let t: i32 = k["t"].parse().expect("t=");
         let Some(o) = ours.get(&t) else { continue };
         compared += 1;
@@ -2654,7 +2648,7 @@ fn the_1_5_and_uo_barrels_follow_the_clamped_view() {
         let gun_angles: [f32; 3] = text
             .lines()
             .find_map(|l| l.strip_prefix("# turret "))
-            .map(|l| floats(kv(l)["angles"]))
+            .map(|l| floats(common::kv(l)["angles"]))
             .expect("the gun's angles in the header");
         let def = TurretDef::parse(STAND_FILE).unwrap();
         let mut ours = TurretRecord::new("mg42_bipod_stand_mp", def, TurretKeys::default(), 0.0);
@@ -2842,7 +2836,7 @@ fn a_gunner_spawned_off_the_gun(fs: Option<Pk3Fs>, p: &'static Cod1Wire, fixture
     let traces: Vec<BTreeMap<&str, &str>> = fixture
         .lines()
         .filter_map(|l| l.strip_prefix("!trace "))
-        .map(kv)
+        .map(common::kv)
         .collect();
     let at = |m: &BTreeMap<&str, &str>, k: &str| m[k].parse::<i32>().unwrap();
     let spawn = traces
@@ -2857,7 +2851,7 @@ fn a_gunner_spawned_off_the_gun(fs: Option<Pk3Fs>, p: &'static Cod1Wire, fixture
     let cmds: Vec<UserCmd> = fixture
         .lines()
         .filter_map(|l| l.strip_prefix("!cmd "))
-        .map(kv)
+        .map(common::kv)
         .filter(|m| (spawn_t + 1..=ran).contains(&at(m, "st")))
         .flat_map(|m| {
             let cmd = UserCmd {
@@ -2907,7 +2901,7 @@ fn the_fall_off_the_sandbags_matches_retail_to_the_bit() {
         .lines()
         .filter(|l| l.starts_with("!trace "))
         .map(|l| {
-            let m = kv(l);
+            let m = common::kv(l);
             (m["serverTime"].parse().unwrap(), m["exact"].to_string())
         })
         .collect();

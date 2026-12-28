@@ -7,6 +7,7 @@
 
 use crate::common;
 use vcod_common::net::Msec;
+use vcod_common::net::msg::PsField;
 
 use common::{Join, Queues, step_pair, step_pair_b_first};
 use std::cell::RefCell;
@@ -130,8 +131,7 @@ fn holding(cl: &NetClient<common::ClientEnd>, buttons: u8, last: &mut i32) -> Us
         return UserCmd::default();
     };
     let v = s.ps.viewangles(p);
-    let da =
-        ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| s.ps.field_i32(p, n));
+    let da = PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f));
     let st = s.server_time.max(Msec::from_raw(*last + 1));
     *last = st.raw();
     UserCmd {

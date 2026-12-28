@@ -6,6 +6,7 @@
 //! snapshot's playerstate and, on the drives, the vehicle's entity.
 
 use crate::common;
+use vcod_common::net::msg::PsField;
 
 use common::{ClientEnd, Join, Queues, step};
 use std::cell::RefCell;
@@ -128,8 +129,7 @@ fn holding(cl: &NetClient<ClientEnd>, buttons: u8) -> UserCmd {
         return UserCmd::default();
     };
     let v = s.ps.viewangles(p);
-    let da =
-        ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| s.ps.field_i32(p, n));
+    let da = PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f));
     UserCmd {
         server_time: s.server_time.raw(),
         angles: std::array::from_fn(|i| ((v[i] * 65536.0 / 360.0).round() as i32 - da[i]) & 0xffff),
@@ -461,9 +461,10 @@ fn replay_with(
 /// retail's, both read at the capture's first snapshot.
 fn rebase_from(retail_da: [i32; 3], cl: &NetClient<ClientEnd>) -> [i32; 3] {
     let p = &PROTOCOL_V22;
-    let ours = cl.snapshots().newest().map_or([0; 3], |s| {
-        ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| s.ps.field_i32(p, n))
-    });
+    let ours = cl
+        .snapshots()
+        .newest()
+        .map_or([0; 3], |s| PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f)));
     std::array::from_fn(|i| retail_da[i] - ours[i])
 }
 
@@ -479,9 +480,10 @@ fn shifted(mut c: UserCmd, base: [i32; 3]) -> UserCmd {
 /// the cmds at the seat's `SetClientViewAngle`.
 fn rebased(mut c: UserCmd, retail_da: [i32; 3], cl: &NetClient<ClientEnd>) -> UserCmd {
     let p = &PROTOCOL_V22;
-    let ours = cl.snapshots().newest().map_or([0; 3], |s| {
-        ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| s.ps.field_i32(p, n))
-    });
+    let ours = cl
+        .snapshots()
+        .newest()
+        .map_or([0; 3], |s| PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f)));
     for i in 0..3 {
         c.angles[i] = (c.angles[i] + retail_da[i] - ours[i]) & 0xffff;
     }
@@ -707,9 +709,7 @@ fn tally(lines: &[Line], ours: &[Sample]) -> Tally {
         })
         .collect();
     let mut t = Tally::default();
-    let da = |ps: &PlayerState| {
-        ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| ps.field_i32(p, n))
-    };
+    let da = |ps: &PlayerState| PsField::DELTA_ANGLES.map(|f| ps.get(p, f));
     for (k, (r, o)) in snaps.iter().zip(ours).enumerate() {
         for (name, kind) in PS_FIELDS {
             let i = PlayerState::field_index(p, name).unwrap();

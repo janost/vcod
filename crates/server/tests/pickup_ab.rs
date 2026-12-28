@@ -78,12 +78,6 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-fn kv(rest: &str) -> BTreeMap<&str, &str> {
-    rest.split_whitespace()
-        .filter_map(|t| t.split_once('='))
-        .collect()
-}
-
 fn keeps_command(c: &str) -> bool {
     c.starts_with("a ") || c.starts_with("f GAME_")
 }
@@ -194,7 +188,7 @@ fn parse(text: &str) -> Capture {
             continue;
         }
         if let Some(rest) = line.strip_prefix("!spawn ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             spawn_ct.insert(i("t"), i("ct"));
             let o = common::vec3(m["origin"]);
@@ -207,7 +201,7 @@ fn parse(text: &str) -> Capture {
                 spawn_origins.push((i("t"), o));
             }
         } else if let Some(rest) = line.strip_prefix("!cmd ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             let view = common::vec3(m["view"]);
             let mut pitch = (view[0] as i32) & 0xffff;
@@ -237,7 +231,7 @@ fn parse(text: &str) -> Capture {
                 pending.push(cmd.to_string());
             }
         } else if let Some(rest) = line.strip_prefix("!trace ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             let list =
                 |k: &str| -> Vec<i32> { m[k].split(',').map(|v| v.parse().unwrap()).collect() };
@@ -271,7 +265,7 @@ fn parse(text: &str) -> Capture {
             last_trace_ms = Some(i("ms"));
             retail.push(s);
         } else if let Some(rest) = line.strip_prefix("!item ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let s = retail.last_mut().expect("an !item after a !trace");
             if Some(m["ms"].parse::<i32>().unwrap()) != last_trace_ms {
                 continue;

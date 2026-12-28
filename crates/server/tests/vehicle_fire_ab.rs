@@ -5,6 +5,7 @@
 
 use crate::common;
 use vcod_common::net::Msec;
+use vcod_common::net::msg::PsField;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -101,8 +102,7 @@ fn ours(pitch: f32, secs: i64) -> Vec<Seen> {
             cl.send_reliable("nextvehslot");
         }
         if let Some(s) = cl.snapshots().newest() {
-            let da = ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"]
-                .map(|n| s.ps.field_i32(p, n));
+            let da = PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f));
             let v = s.ps.viewangles(p);
             let want = match seat_yaw {
                 Some(y) => [pitch, y, 0.0],

@@ -1,5 +1,7 @@
 //! Readers of the probes' log lines.
 
+use std::collections::BTreeMap;
+
 /// `x, y, z`, in parentheses or bare.
 pub fn vec3(s: &str) -> [f32; 3] {
     let mut parts = s.trim().trim_matches(['(', ')']).split(',');
@@ -21,5 +23,12 @@ pub fn vectors(line: &str) -> Vec<[f32; 3]> {
                 .collect();
             (v.len() == 3).then(|| [v[0], v[1], v[2]])
         })
+        .collect()
+}
+
+/// A line's `key=value` words.
+pub fn kv(line: &str) -> BTreeMap<&str, &str> {
+    line.split_whitespace()
+        .filter_map(|w| w.split_once('='))
         .collect()
 }

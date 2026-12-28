@@ -50,12 +50,6 @@ struct Frame {
     target_solid: i32,
 }
 
-fn kv(rest: &str) -> BTreeMap<&str, &str> {
-    rest.split_whitespace()
-        .filter_map(|kv| kv.split_once('='))
-        .collect()
-}
-
 fn seen(kv: &BTreeMap<&str, &str>) -> Seen {
     let vel = Vec3::from(common::vec3(kv["vel"]));
     Seen {
@@ -82,7 +76,7 @@ fn retail_frames(tag: &str) -> Vec<Frame> {
         .lines()
         .filter_map(|l| l.strip_prefix("# BUMPT !snap "))
         .map(|rest| {
-            let kv = kv(rest);
+            let kv = common::kv(rest);
             (kv["t"].parse().unwrap(), seen(&kv))
         })
         .collect();
@@ -90,7 +84,7 @@ fn retail_frames(tag: &str) -> Vec<Frame> {
         .lines()
         .filter_map(|l| l.strip_prefix("!snap "))
         .map(|rest| {
-            let kv = kv(rest);
+            let kv = common::kv(rest);
             let t = kv["t"].parse().unwrap();
             Frame {
                 t,
@@ -295,12 +289,12 @@ fn our_stuck_test_fires_where_retail_pushed_in_the_bump_capture() {
     let spot = text
         .lines()
         .find_map(|l| l.strip_prefix("# bump "))
-        .map(|h| Vec3::from(common::vec3(kv(h)["spot"])))
+        .map(|h| Vec3::from(common::vec3(common::kv(h)["spot"])))
         .unwrap();
     let snaps: Vec<_> = text
         .lines()
         .filter_map(|l| l.strip_prefix("!snap "))
-        .map(kv)
+        .map(common::kv)
         .collect();
     let mut solid = STAND_SOLID;
     let mut fired = Vec::new();
@@ -627,7 +621,7 @@ fn wall_capture() -> (Vec<UserCmd>, Vec<WallSnap>) {
     let mut snaps = Vec::new();
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("!cmd ") {
-            let kv = kv(rest);
+            let kv = common::kv(rest);
             let n = |k: &str| kv[k].parse::<i32>().unwrap();
             let a: Vec<i32> = kv["angles"]
                 .split(',')
@@ -645,7 +639,7 @@ fn wall_capture() -> (Vec<UserCmd>, Vec<WallSnap>) {
                 ..NULL_USERCMD
             });
         } else if let Some(rest) = line.strip_prefix("!snap ") {
-            let kv = kv(rest);
+            let kv = common::kv(rest);
             snaps.push(WallSnap {
                 ct: kv["ct"].parse().unwrap(),
                 origin: Vec3::from(common::vec3(kv["origin"])),

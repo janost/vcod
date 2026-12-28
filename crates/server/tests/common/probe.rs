@@ -1,6 +1,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 use vcod_common::net::NetClient;
+use vcod_common::net::msg::PsField;
 use vcod_common::net::msg::UserCmd;
 
 use super::*;
@@ -59,8 +60,7 @@ impl ProbeHold {
             true => s.ps.viewangles(p),
             false => *self.base.get_or_insert_with(|| s.ps.viewangles(p)),
         };
-        let da =
-            ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| s.ps.field_i32(p, n));
+        let da = PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f));
         let mut t = self.last.max(s.server_time.raw() - FRAME_MS as i32);
         let mut times = Vec::new();
         if self.framed {
