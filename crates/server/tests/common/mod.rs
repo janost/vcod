@@ -2704,7 +2704,7 @@ fn direct_replay_once(
     if let Some(at) = spawn {
         pin_spawns_at(&mut sv, &[&[at]]);
     }
-    let mut hold = ProbeHold {
+    let hold = ProbeHold {
         aim: true,
         framed: true,
         times: cmds_times(text, ""),
@@ -2718,55 +2718,24 @@ fn direct_replay_once(
         sv.tick(now);
         sv.take_outgoing();
     }
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl = NetClient::start_with_qport(ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("axis", weapon);
-    let (mut buttons, mut selected) = (0u8, None::<u8>);
+    let mut l = Lobby::new(sv, now);
+    l.add("axis", weapon);
+    l.peers[0].hold = hold;
     let mut frames = SnapEntities::new();
     for _ in 0..3000 {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
+        if l.done() {
             break;
         }
-        now += frame;
-        let live = cl
-            .snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(cl.protocol(), "pm_type") == 0);
-        if live {
-            let mut cmds = hold.cmds(&cl, buttons);
-            if let Some(w) = selected {
-                for c in &mut cmds {
-                    c.weapon = w;
-                }
-            }
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        let events = step_at(&mut sv, ADDR, &q, &mut cl, now);
+        l.now += frame;
+        l.peers[0].send_probe();
+        l.step(None);
         if let Some((t, v)) = spawn_vel
-            && sv.game_time_ms() >= t
+            && l.sv.game_time_ms() >= t
         {
-            sv.test_set_client_velocity(0, v);
+            l.sv.test_set_client_velocity(0, v);
             spawn_vel = None;
         }
-        for e in events {
-            if let NetEvent::ServerCommand(tokens) = e {
-                if tokens.first().map(String::as_str) == Some("a") {
-                    selected = tokens.get(1).and_then(|w| w.parse().ok());
-                }
-                if tokens.first().map(String::as_str) == Some("f")
-                    && let Some(b) = tokens
-                        .get(1)
-                        .and_then(|t| t.strip_prefix("PROBE_IN "))
-                        .and_then(|t| t.split_whitespace().next()?.parse().ok())
-                {
-                    buttons = b;
-                }
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-        if let Some(s) = cl.snapshots().newest() {
+        if let Some(s) = l.peers[0].cl.snapshots().newest() {
             if frames.is_empty() && s.server_time.raw() != first {
                 return Err(late_ms + i64::from(s.server_time.raw() - first));
             }
@@ -2775,11 +2744,5 @@ fn direct_replay_once(
             }
         }
     }
-    let lines = sv
-        .script_log()
-        .iter()
-        .map(|l| l.trim().to_string())
-        .filter(|l| l.starts_with("PROBE"))
-        .collect();
-    Ok((lines, frames))
+    Ok((l.log(), frames))
 }
