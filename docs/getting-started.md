@@ -122,6 +122,9 @@ vcod-server mp_carentan --gametype sd --hostname "my server" --max-clients 20 \
     --set dedicated=2 --set rconPassword=<pw>
 ```
 
+- `vcod-server --config server.cfg` starts from a config file with the same
+  settings and a map rotation, and keeps the password out of the process
+  list ([Config file](usage.md#config-file)).
 - `dedicated=2` sends a heartbeat to `master.cod.pm` every three minutes
   (port 20510 for CoD1, 20610 for UO, 20710 for CoD2, 20810 for CoD4).
   All four also send a flatline on shutdown. The default, 1, sends

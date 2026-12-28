@@ -489,9 +489,10 @@ impl Cvars {
     /// and nothing else knows, with the nearest one that is known.
     pub fn idle_set(&self, game: Game, name: &str, scripted: bool) -> Option<String> {
         if let Some(line) = no_effect(game, name) {
-            return Some(format!("--set {line}"));
+            return Some(format!("set {line}"));
         }
-        if scripted || self.var(name).is_none_or(|c| c.known) {
+        let shown = |c: &Cvar| c.known || c.flags & flag::ANY_SERVERINFO != 0;
+        if scripted || self.var(name).is_none_or(shown) {
             return None;
         }
         let near = (self.vars.values().filter(|c| c.known))
@@ -499,7 +500,7 @@ impl Cvars {
             .min()
             .filter(|(d, _)| *d <= 2)
             .map_or(String::new(), |(_, n)| format!(" (did you mean {n}?)"));
-        Some(format!("--set {name}: no cvar of that name is known{near}"))
+        Some(format!("set {name}: no cvar of that name is known{near}"))
     }
 
     /// The domain of a dvar that has one.
@@ -1331,21 +1332,28 @@ mod tests {
         cv.set("unlike", "x");
         cv.set("scr_tdm_timelimit", "5");
         cv.exec_cfg_under_sets(Game::Cod2, "set scr_tdm_timelimit 30\n");
+        cv.set("_Admin", "me");
+        cv.add_flags("_Admin", flag::SERVERINFO);
         let idle = |name| cv.idle_set(Game::Cod2, name, false);
-        for known in ["scr_dm_scorelimit", "scr_tdm_timelimit", "G_Speed"] {
+        for known in [
+            "scr_dm_scorelimit",
+            "scr_tdm_timelimit",
+            "G_Speed",
+            "_Admin",
+        ] {
             assert_eq!(idle(known), None, "{known}");
         }
         assert_eq!(
             idle("g_pasword").as_deref(),
-            Some("--set g_pasword: no cvar of that name is known (did you mean g_password?)")
+            Some("set g_pasword: no cvar of that name is known (did you mean g_password?)")
         );
         assert_eq!(
             idle("unlike").as_deref(),
-            Some("--set unlike: no cvar of that name is known")
+            Some("set unlike: no cvar of that name is known")
         );
         assert_eq!(
             idle("SV_FPS").as_deref(),
-            Some("--set sv_fps has no effect: the server always runs 20 frames a second")
+            Some("set sv_fps has no effect: the server always runs 20 frames a second")
         );
     }
 
