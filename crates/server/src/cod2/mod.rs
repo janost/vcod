@@ -706,7 +706,7 @@ impl Cod2Server {
     /// (0x8093486..0x8093514; cod2-protocol.md 6, 9, 11.3).
     fn write_engine_configstrings(&mut self) {
         use crate::cvars::flag;
-        self.core.configstrings[0] = self.serverinfo();
+        self.core.configstrings[0] = self.game.cvars().serverinfo().to_string();
         self.core.configstrings[1] = self.systeminfo();
         // A bare server, no level, holds no mirror.
         if let Some(level) = self.game.level.as_ref()
@@ -732,7 +732,7 @@ impl Cod2Server {
             .cvars_mut()
             .take_modified_flags(flag::ANY_SERVERINFO)
         {
-            let info = self.serverinfo();
+            let info = self.game.cvars().serverinfo().to_string();
             self.set_configstring(0, info);
         }
         if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
@@ -753,32 +753,6 @@ impl Cod2Server {
 
     fn pure(&self) -> bool {
         self.game.cvars().get("sv_pure") != "0"
-    }
-
-    /// `Dvar_InfoString(0x404)` over the live dvars, sorted case folded:
-    /// `getstatus`, `serverinfo` and configstring 0. A script's `setCvar(name,
-    /// value, true)` adds its dvar (cod2-protocol.md 15.4.1.5).
-    fn serverinfo(&self) -> String {
-        use crate::cvars::flag;
-        // A `fast_restart` that took a latched `g_gametype` keeps the old
-        // script running (cod2-protocol.md 15.4.1.3).
-        let live = self.game.cvars();
-        let mut pairs: Vec<(String, String)> = oob::SERVERINFO
-            .iter()
-            .map(|n| (n.to_string(), live.get(n).to_string()))
-            .chain(
-                live.info_pairs(flag::SCRIPT_SERVERINFO)
-                    .map(|(k, v)| (k.to_string(), v.to_string())),
-            )
-            .collect();
-        pairs.push(("mapname".into(), self.game.cfg.map.clone()));
-        pairs.push(("g_gametype".into(), live.get("g_gametype").to_string()));
-        pairs.push(("sv_hostname".into(), live.get("sv_hostname").to_string()));
-        pairs.push((
-            "sv_maxclients".into(),
-            live.get("sv_maxclients").to_string(),
-        ));
-        info_sorted(pairs)
     }
 
     /// `Dvar_InfoString_Big(8)` over the live dvars: configstring 1 and the

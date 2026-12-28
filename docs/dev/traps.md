@@ -1111,7 +1111,7 @@ otherwise.
   `serverinfo` and `systeminfo` read the live dvars. A test that writes a
   dvar ticks a frame before reading configstring 0. A load clears a
   script's `setCvar(.., true)` mark only on dvars sorted at or past
-  `sv_cheats` (`cod2-protocol.md` 15.4.1.5). A fresh `makeCvarServerInfo`
+  `sv_cheats`, and no console `sets` (`cod2-protocol.md` 15.4.1.5). A fresh `makeCvarServerInfo`
   dvar reaches the mirror only with the next mirrored write, and then in
   the block's first empty slot, not its sorted place: mid-level the block
   is not sorted, only a spawn sorts it.
@@ -1227,7 +1227,8 @@ otherwise.
 ### CoD4 movement and collision
 
 - Inline: `cod4-gsc.md` 9 and 9.4 (the use key, the linked player's frame,
-  `linkTo` on a tag).
+  `linkTo` on a tag); `cod4-pmove.md` 21 and 21.1 (movers, a pitched brush
+  model's clip).
 - Every point 1.7's server rebuilds off a trace (the script traces, a
   round's leg, the melee, a missile's step and floor snap, the gunner's
   z, `StopFollowing`) is `start + (end - start) fraction` kept and rounded

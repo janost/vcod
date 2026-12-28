@@ -1278,20 +1278,43 @@ fn a_cod2_map_that_does_not_load_keeps_the_level() {
     let Some(mut fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
-    let mut broken = fs.read("maps/mp/mp_toujane.d3dbsp").unwrap();
+    let whole = fs.read("maps/mp/mp_toujane.d3dbsp").unwrap();
+    let mut broken = whole.clone();
     broken.truncate(broken.len() / 2);
     fs.overlay("maps/mp/mp_broken.d3dbsp", broken);
     fs.overlay("maps/mp/mp_broken.gsc", b"main() {}".to_vec());
+    // One more `misc_model`, flat on z, in an entity lump at the end of the file.
+    let dir = 8 + 8 * vcod_cod2::d3dbsp::lump::ENTITIES;
+    let word = |at: usize| u32::from_le_bytes(whole[at..at + 4].try_into().unwrap()) as usize;
+    let ents = &whole[word(dir + 4)..][..word(dir)];
+    let mut flat = whole.clone();
+    flat.extend(ents.strip_suffix(b"\0").unwrap_or(ents));
+    flat.extend(
+        b"{\n\"classname\" \"misc_model\"\n\"model\" \"xmodel/a\"\n\"modelscale_vec\" \"1 1 0\"\n}\n\0",
+    );
+    let len = (flat.len() - whole.len()) as u32;
+    flat[dir..dir + 4].copy_from_slice(&len.to_le_bytes());
+    flat[dir + 4..dir + 8].copy_from_slice(&(whole.len() as u32).to_le_bytes());
+    fs.overlay("maps/mp/mp_flat.d3dbsp", flat);
+    fs.overlay("maps/mp/mp_flat.gsc", b"main() {}".to_vec());
     let now = Instant::now();
     let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
     sv.load(Some(Rc::new(fs))).unwrap();
     let id = sv.game.server_id;
-    sv.push_console("map mp_broken");
-    sv.drain_console();
-    assert!(sv.core.fatal.is_none() && sv.game.level.is_some());
-    assert_eq!(
-        (sv.game.cfg.map.as_str(), sv.game.server_id),
-        ("mp_toujane", id)
+    let mut said = crate::rcon::Redirect::default();
+    for map in ["mp_broken", "mp_flat"] {
+        sv.exec(&format!("map {map}"), &mut said);
+        assert!(sv.core.fatal.is_none() && sv.game.level.is_some(), "{map}");
+        assert_eq!(
+            (sv.game.cfg.map.as_str(), sv.game.server_id),
+            ("mp_toujane", id),
+            "{map}"
+        );
+    }
+    let said = said.finish().concat();
+    assert!(
+        said.contains("Static model [a] has z scale of 0.0"),
+        "{said}"
     );
     sv.push_console("map mp_carentan");
     sv.drain_console();

@@ -375,10 +375,7 @@ impl Server {
         } else {
             rt.cvars().get("fs_game").to_string()
         };
-        let mut info = Info::new();
-        for (k, v) in rt.cvars().info_pairs(crate::cvars::flag::ANY_SERVERINFO) {
-            info.set(k, v);
-        }
+        let mut info = rt.cvars().serverinfo();
         info.set("sv_pure", u8::from(self.game.paks.pure));
         let info = info.to_string();
         self.game
@@ -585,13 +582,7 @@ impl Server {
     /// were listed under.
     pub(super) fn serverinfo(&self) -> Info {
         let mut i = match self.game.module.script.as_ref() {
-            Some(rt) => {
-                let mut i = Info::new();
-                for (k, v) in rt.cvars().info_pairs(crate::cvars::flag::ANY_SERVERINFO) {
-                    i.set(k, v);
-                }
-                i
-            }
+            Some(rt) => rt.cvars().serverinfo(),
             None => {
                 let mut i = configstrings::serverinfo(&self.live_cfg());
                 i.set("sv_privateClients", self.private_clients())

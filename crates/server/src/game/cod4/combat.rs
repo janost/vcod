@@ -1788,7 +1788,7 @@ impl Cod4Level {
     }
 
     /// The weapons `dropItem` launched, each through `G_RunItem` (`game::cod4::item`). A client's
-    /// entity counts as moving ground.
+    /// entity counts as moving ground, as a linked entity and a mover under way do.
     pub(super) fn run_items(&mut self) {
         let now = self.level_time();
         let clip = self.clip.clone();
@@ -1805,7 +1805,13 @@ impl Cod4Level {
                 bodies: &[],
                 brushes: &brushes,
             };
-            let moves = |n: u32| in_use.get(n as usize).copied().unwrap_or(false);
+            let moves = |n: u32| {
+                in_use.get(n as usize).copied().unwrap_or(false)
+                    || host.ents.handle(n).is_some_and(|id| {
+                        let mover = host.movers.wire(id, now);
+                        host.links.contains(id) || mover.is_some_and(|(pos, _)| pos.tr_type != 0)
+                    })
+            };
             let contents = |p: Vec3| c.point_contents(p);
             if let super::item::Step::Freed = super::item::run(it, now, &world, moves, contents) {
                 freed.push(it.id);

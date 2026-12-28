@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 
 pub(crate) use dvar::default_cfg;
 
+use vcod_common::net::connectionless::Info;
 use vcod_common::net::protocol::WireGame;
 
 use super::bans::Guid;
@@ -42,7 +43,7 @@ pub trait ConsoleGame: GameModule + 'static {
     fn add_cvar_flags(e: &mut Engine<Self>, name: &str, bits: u16);
     /// The info strings the console's `serverinfo` and `systeminfo` print,
     /// and the first one's `getstatus`.
-    fn serverinfo(e: &Engine<Self>) -> String;
+    fn serverinfo(e: &Engine<Self>) -> Info;
     fn systeminfo(e: &Engine<Self>) -> String;
     /// The console's `say`: [`chat`] to every client past `CS_CONNECTED`.
     fn say_to_all(e: &mut Engine<Self>, text: &str);
@@ -283,7 +284,7 @@ impl<G: ConsoleGame> Engine<G> {
 
     /// `SV_Serverinfo_f` and `SV_Systeminfo_f`: `Info_Print`.
     pub(crate) fn server_info(&mut self, _: &[String], out: &mut Redirect) {
-        let info = crate::console::info_print(&G::serverinfo(self));
+        let info = crate::console::info_print(&G::serverinfo(self).to_string());
         out.print(&format!("Server info settings:\n{info}"));
     }
 

@@ -1223,6 +1223,20 @@ prone and killcam runs. VERIFIED (the gates).
   read the frame before's, one ease short. VERIFIED (the gate, which
   read 247 under 1.7's controllers until the drop read that pose).
 
+#### 6.1.1 A weapon a script spawns
+
+Live, retail 1.7 on mp_crash, a script's `spawn(classname, origin, flags)` with
+no client (throwaway runs). VERIFIED live: CoD2's rule (cod2-combat.md 6.3.2)
+but for a weapon with no file. `weapon_ak47_mp` precached, in any case behind
+`weapon_`, falls from (0, 0, 90) and lies on the floor at (2.2, 360, 88.9);
+flags 1 leaves it hanging at angles 0; `model` is `weapon_ak47`. While the level
+starts it loads `weapon_mp5_mp` too. A weapon the level has not once it runs, an
+unknown one at any time, `item_health` and any other unknown class are a script
+error, `unable to spawn "<classname>" entity`.
+
+vcod: the call makes a bare entity, with no item and no error. Its row on the
+wire and the ammo it hands over are not measured.
+
 ### 6.2 The touch
 
 VERIFIED (the instructions) where no label says otherwise:
