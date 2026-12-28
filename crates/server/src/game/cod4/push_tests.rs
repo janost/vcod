@@ -225,6 +225,37 @@ fn a_corpse_lies_on_a_brush_model_and_rides_it() {
     assert!((now - at - went).length() < 0.01, "{now}, {went} of {at}");
 }
 
+/// Retail's bodies at a mantle's end (cod4-pmove.md 17.4).
+#[test]
+fn a_corpse_hangs_in_a_mantles_blockage_until_it_goes() {
+    let Some(mut s) = Slab::start(1) else { return };
+    let floor = SPOT + Vec3::X * 200.0;
+    s.put(0, floor + Vec3::Z * 30.0);
+    s.ticks(1);
+    let at = s.player(0).0;
+    let level = s.run.level();
+    level.spawn_mantle_block(0, at, Vec3::new(15.0, 15.0, 70.0), 0);
+    level
+        .rt
+        .install_for_test("clone() { self clonePlayer(1000); }");
+    let ent = level.rt.client_entity(0).unwrap();
+    level.rt.start_thread_for_test(ent, "clone");
+    let body = |s: &mut Slab| {
+        let bodies = &s.run.level().rt.host.bodies;
+        let z = bodies.corpses().next().expect("a corpse").1.origin.z;
+        z - floor.z
+    };
+    s.ticks(6);
+    let hung = body(&mut s);
+    assert!(
+        (hung - (at.z - floor.z)).abs() < 0.01 && hung > 20.0,
+        "{hung}"
+    );
+    s.ticks(20);
+    let lies = body(&mut s);
+    assert!(lies.abs() < 1.0, "it fell to {lies} over the floor");
+}
+
 /// `r.contents` stays 0x2000000 while he crawls (0x80a6fbd): a mover takes him along, a script's
 /// trace meets him after a cmd and a blast hurts him.
 #[test]

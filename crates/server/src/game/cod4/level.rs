@@ -1000,7 +1000,7 @@ impl Cod4Level {
     /// `G_AddPlayerMantleBlockage` (0x80a6537; cod4-pmove.md 17.4): the client's box before this
     /// cmd at the mantle's end, freed `mantleDuration + g_mantleBlockTimeBuffer` ms on. Every other
     /// player's pmove clips it.
-    fn spawn_mantle_block(&mut self, slot: usize, end: Vec3, maxs: Vec3, duration: i32) {
+    pub(super) fn spawn_mantle_block(&mut self, slot: usize, end: Vec3, maxs: Vec3, duration: i32) {
         let now = self.level_time;
         self.mantle_blocks
             .spawn(&mut self.rt, now, duration, |entity| Body4 {
