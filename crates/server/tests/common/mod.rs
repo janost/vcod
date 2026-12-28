@@ -7,7 +7,7 @@ mod lobby;
 pub mod snapcull;
 pub mod tapes;
 
-pub use lobby::{DirectInput, Lobby, Peer};
+pub use lobby::{DirectInput, Lobby, Peer, exchange};
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -63,15 +63,7 @@ pub fn step_at(
     cl: &mut NetClient<ClientEnd>,
     now: Instant,
 ) -> Vec<NetEvent> {
-    let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-    for p in pending {
-        sv.handle_packet(addr, &p, now);
-    }
-    sv.tick(now);
-    for (to, p) in sv.take_outgoing() {
-        assert_eq!(to, addr);
-        q.borrow_mut().to_client.push_back(p);
-    }
+    exchange(sv, &[(addr, q)], [0], now);
     cl.pump_at(now)
 }
 
@@ -163,22 +155,8 @@ fn exchange_pair(
     now: Instant,
     b_first: bool,
 ) -> (Vec<NetEvent>, Vec<NetEvent>, SentPackets) {
-    let mut order = [(ADDR, a.0), (ADDR_B, b.0)];
-    if b_first {
-        order.reverse();
-    }
-    for (addr, q) in order {
-        let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-        for p in pending {
-            sv.handle_packet(addr, &p, now);
-        }
-    }
-    sv.tick(now);
-    let sent = sv.take_outgoing();
-    for (to, p) in &sent {
-        let q = if *to == ADDR { a.0 } else { b.0 };
-        q.borrow_mut().to_client.push_back(p.clone());
-    }
+    let order = if b_first { [1, 0] } else { [0, 1] };
+    let sent = exchange(sv, &[(ADDR, a.0), (ADDR_B, b.0)], order, now);
     (a.1.pump_at(now), b.1.pump_at(now), sent)
 }
 
@@ -206,24 +184,7 @@ pub fn step_trio_ordered(
     now: Instant,
     order: [usize; 3],
 ) -> (Vec<NetEvent>, Vec<NetEvent>, Vec<NetEvent>) {
-    let peers = [(a.0, a.1), (b.0, b.1), (c.0, c.1)];
-    for (addr, q) in order.map(|i| peers[i]) {
-        let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-        for p in pending {
-            sv.handle_packet(addr, &p, now);
-        }
-    }
-    sv.tick(now);
-    for (to, p) in sv.take_outgoing() {
-        let q = if to == a.0 {
-            a.1
-        } else if to == b.0 {
-            b.1
-        } else {
-            c.1
-        };
-        q.borrow_mut().to_client.push_back(p);
-    }
+    exchange(sv, &[(a.0, a.1), (b.0, b.1), (c.0, c.1)], order, now);
     (a.2.pump_at(now), b.2.pump_at(now), c.2.pump_at(now))
 }
 

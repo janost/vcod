@@ -240,18 +240,8 @@ impl Lobby {
 
     /// Peer `i`'s handshake, up to its gamestate, in 250 ms frames.
     pub fn connect(&mut self, i: usize) {
-        for _ in 0..40 {
-            self.now += Duration::from_millis(250);
-            let events = self.step(None).swap_remove(i);
-            if events.contains(&NetEvent::GamestateReady) {
-                return;
-            }
-            assert!(
-                !events.iter().any(|e| matches!(e, NetEvent::Dropped(_))),
-                "{events:?}"
-            );
-        }
-        panic!("no gamestate within 10 s of simulated time");
+        let p = &mut self.peers[i];
+        super::run_connect(&mut self.sv, p.addr, &p.q, &mut self.now, &mut p.cl);
     }
 
     /// One server frame on: each peer sends its cmd of `cmds`, then [`Lobby::step`].
