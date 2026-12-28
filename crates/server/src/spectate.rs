@@ -1375,7 +1375,7 @@ impl ClientSim {
             maxs: self.ps.maxs(),
             contents: self.contents,
             ground: self.ps.ground_entity_num(),
-            delta_yaw: self.delta_angles[1],
+            delta_yaw: self.delta_angles[1] as f32,
             owner: self.seat.map(|seat| seat.vehicle),
             pushable: self.linked() && self.link_to.is_none(),
         }
@@ -1390,7 +1390,7 @@ impl ClientSim {
             self.linked_unsnapped = true;
         }
         self.ps.on_ground &= r.ground != ENTITYNUM_NONE;
-        self.delta_angles[1] = r.delta_yaw;
+        self.delta_angles[1] = r.delta_yaw as i32;
     }
 
     /// `G_SetFixedLink`'s write of a seated UO rider's `ps.origin` and

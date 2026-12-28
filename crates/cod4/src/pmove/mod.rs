@@ -14,6 +14,7 @@ mod breath;
 pub mod charge;
 mod footsteps;
 mod fpu;
+pub use fpu::{angle_normalize180_kept, angle_normalize360_kept};
 mod ground;
 mod ladder;
 pub mod mantle;
@@ -629,8 +630,9 @@ impl Tr {
         });
     }
 
-    /// Folds in brush entity `b`: `CM_TransformedBoxTrace`, the sweep in
-    /// its inline model's frame and the normal turned back.
+    /// Folds in brush entity `b`: `CM_TransformedBoxTrace` (`cod4_lnxded` 0x811e3c2), the sweep in
+    /// its inline model's frame and the normal turned back. A turned model turns the box's centre
+    /// (0x811e1e6): the box stands upright about it in the model's frame.
     pub fn fold_brush(
         &mut self,
         clip: &ClipMap,
@@ -641,11 +643,24 @@ impl Tr {
         maxs: Vec3,
         mask: u32,
     ) {
-        let q = vcod_common::turretpose::angles_quat(b.angles.to_array());
-        let local = |p: Vec3| q.inverse() * (p - b.origin);
-        let c = clip.trace_model(b.model, local(start), local(end), mins, maxs, mask);
-        let mut w = world_tr(&c);
-        w.normal = q * c.normal;
+        let mut w = if b.angles == Vec3::ZERO {
+            let (from, to) = (start - b.origin, end - b.origin);
+            world_tr(&clip.trace_model(b.model, from, to, mins, maxs, mask))
+        } else {
+            let axis = vcod_common::x87::angle_vectors_libm(b.angles).map(|a| a.as_dvec3());
+            let [f, l, u] = [axis[0], -axis[1], axis[2]];
+            let centre = (mins.as_dvec3() + maxs.as_dvec3()) * 0.5;
+            let local = |p: Vec3| {
+                let d = p.as_dvec3() + centre - b.origin.as_dvec3();
+                Vec3::new(f.dot(d) as f32, l.dot(d) as f32, u.dot(d) as f32)
+            };
+            let half = |v: Vec3| (v.as_dvec3() - centre).as_vec3();
+            let (from, to) = (local(start), local(end));
+            let c = clip.trace_model(b.model, from, to, half(mins), half(maxs), mask);
+            let n = c.normal.as_dvec3();
+            let normal = (f * n.x + l * n.y + u * n.z).as_vec3();
+            world_tr(&ClipTrace { normal, ..c })
+        };
         w.entity_num = b.entity;
         self.fold(w);
     }

@@ -737,8 +737,7 @@ impl Cod4Level {
     }
 
     /// `G_EntLinkTo` and `G_EntUnlink` onto the playerstate: `pm_type` 1 (8 dead) while linked,
-    /// back to 0 (7). Stock scripts link a player only to a use trigger that stands still, so the
-    /// body is not carried along.
+    /// back to 0 (7).
     pub(super) fn apply_link_ops(&mut self) {
         use crate::game::host::LinkOp;
         use vcod_cod4::pmove::pm_type::{DEAD, DEAD_LINKED, NORMAL, NORMAL_LINKED};
@@ -748,8 +747,8 @@ impl Cod4Level {
             };
             let pm = p.ps.pm_type();
             match op {
-                LinkOp::Link { .. } => {
-                    p.linked = true;
+                LinkOp::Link { parent, offset } => {
+                    p.link_to = Some((parent, offset));
                     match pm {
                         NORMAL => p.ps.set_pm_type(NORMAL_LINKED),
                         DEAD => p.ps.set_pm_type(DEAD_LINKED),
@@ -760,7 +759,7 @@ impl Cod4Level {
                     }
                 }
                 LinkOp::Unlink => {
-                    p.linked = false;
+                    p.link_to = None;
                     match pm {
                         NORMAL_LINKED => p.ps.set_pm_type(NORMAL),
                         DEAD_LINKED => p.ps.set_pm_type(DEAD),

@@ -405,7 +405,9 @@ and break on the jump, the crouch, the melee and frag keys, a busy weapon
 and a second press as in two retail sprint captures, with `sprint_begin`
 and `sprint_end` on retail's frames (11.1, 11.2). Bodies carry the legs and torso
 anims 1.7's anim script picks, the mantle's included, with view angles,
-lean and prone pitches.
+lean and prone pitches. A brush model a script moves carries, shoves and
+stops at players, takes dropped weapons and grenades along, and carries
+the players linked to it (21). No stock map moves one.
 The server and the prediction move by the movement dvars a script sets
 (`jump_height`, the sprint, the speeds, the fall heights), so Old School
 mode jumps 64 units and falls 256 unhurt (12); the console sets them only
@@ -517,6 +519,7 @@ Most need `COD4_DIR` and pass vacuously without it.
 | `moves_ab` (`crates/cod4/tests`) | pmove against retail move captures ([cod4-pmove.md](../research/cod4-pmove.md)) |
 | `cod4_combat_ab`, `shot_aim_ab` | shots, damage and kills against a retail capture ([cod4-combat.md](../research/cod4-combat.md)) |
 | `cod4::wire_ab` | the server's walk replay and follow against retail |
+| `cod4_movers_ab` | a script mover under, beside and over a player (cod4-pmove.md 21) |
 | `hardpoint_ab`, `planefx_ab`, `prematch_ab`, `oob_ab` | hardpoints, plane effects, the prematch HUD, connectionless replies |
 | census tests (`crates/cod4/tests`) | every stock map's materials, clip, cull, sun shadow, sounds, effects, HUD assets |
 | `cod4_live_*` | a vcod-server and client in process on a simulated clock |

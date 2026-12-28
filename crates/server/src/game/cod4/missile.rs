@@ -1778,11 +1778,8 @@ pub(crate) fn grenade_link(
 ) -> Option<crate::area::Link> {
     let c4 = host.as_cod4()?;
     let m = c4.missiles.iter().find(|m| m.id == id && !m.rocket)?;
-    let (contents, half) = if m.pickup {
-        (0x20_2100, 1.0)
-    } else {
-        (0x2100, 1.5)
-    };
+    let contents = if m.pickup { 0x20_2100 } else { 0x2100 };
+    let half = grenade_half(m);
     let model = c4
         .table
         .defs
@@ -1791,6 +1788,11 @@ pub(crate) fn grenade_link(
         .unwrap_or_default();
     let r = super::dobj_radius(host, cx, id, model);
     Some(crate::area::Link::boxed(origin, [-half; 3], [half; 3], contents).filed_about(origin, r))
+}
+
+/// Half a grenade's box.
+pub(super) fn grenade_half(m: &Missile4) -> f32 {
+    if m.pickup { 1.0 } else { 1.5 }
 }
 
 const FRAME_S: f64 = 0.05f32 as f64;

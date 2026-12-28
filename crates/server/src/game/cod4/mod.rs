@@ -32,6 +32,7 @@ pub mod item;
 pub mod level;
 pub mod light;
 pub mod missile;
+pub mod push;
 pub mod radius;
 mod turret;
 mod turret_place;
@@ -45,6 +46,8 @@ pub mod wire;
 pub(crate) mod boot;
 #[cfg(test)]
 pub(crate) mod census;
+#[cfg(test)]
+mod push_tests;
 #[cfg(test)]
 mod turret_tests;
 

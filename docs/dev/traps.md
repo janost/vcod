@@ -1227,7 +1227,8 @@ otherwise.
 ### CoD4 movement and collision
 
 - Inline: `cod4-gsc.md` 9 and 9.4 (the use key, the linked player's frame,
-  `linkTo` on a tag).
+  `linkTo` on a tag); `cod4-pmove.md` 21 and 21.1 (movers, a pitched brush
+  model's clip).
 - Every point 1.7's server rebuilds off a trace (the script traces, a
   round's leg, the melee, a missile's step and floor snap, the gunner's
   z, `StopFollowing`) is `start + (end - start) fraction` kept and rounded

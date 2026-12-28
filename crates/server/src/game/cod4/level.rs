@@ -208,9 +208,9 @@ pub struct Player4 {
     pub anim_conditions: (u8, u8),
     /// `client->useHoldEntity` and `useHoldTime` (`super::use_key`).
     pub use_hold: Option<(vcod_gsc::EntId, i32)>,
-    /// A script `linkTo` holds the player (`ent->tagInfo`), until its
-    /// `unlink` or the next spawn.
-    pub linked: bool,
+    /// What a script `linkTo` holds the player to and his place in its frame (`ent->tagInfo`),
+    /// until its `unlink`, the parent's `delete` or the next spawn.
+    pub link_to: Option<(vcod_gsc::EntId, [f32; 3])>,
     /// The body's event ring `BG_PlayerToEntityProcessEvents` fills.
     pub body_events: BodyEvents,
     /// `ent->active`: 1 on a gun, 2 a release a use press asked for
@@ -235,7 +235,7 @@ impl Player4 {
             killcam_at: None,
             anim_conditions: (0, 0),
             use_hold: None,
-            linked: false,
+            link_to: None,
             body_events: BodyEvents::default(),
             turret_active: 0,
             trigger_down: false,
@@ -337,7 +337,7 @@ pub struct Cod4Level {
     )>,
     /// The mantles' blockages ([`Self::spawn_mantle_block`]): the entity,
     /// its think's time and its box.
-    mantle_blocks: crate::game::mantle_block::MantleBlocks<Body4>,
+    pub(super) mantle_blocks: crate::game::mantle_block::MantleBlocks<Body4>,
     /// Each gun's own event ring (`EV_FIRE_WEAPON_MG42`).
     pub(super) gun_events: std::collections::HashMap<vcod_gsc::EntId, EventRing>,
 }
@@ -1048,10 +1048,23 @@ impl Cod4Level {
         self.rt.host.client_impacts(slot, touched);
     }
 
-    /// What the script and the area tree read of a move: the origin, the
-    /// angles (0, the view's yaw, 0), the eye and aim, the ground, and the
-    /// link of a body in play.
-    fn relink(&mut self, slot: usize, ps: &pmove::PlayerState) {
+    /// What the script and the area tree read of a move ([`Self::publish_place`]), and the link of
+    /// a body in play.
+    pub(super) fn relink(&mut self, slot: usize, ps: &pmove::PlayerState) {
+        self.publish_place(slot, ps);
+        let host = &mut self.rt.host;
+        if ps.pm_type < pmove::pm_type::SPECTATOR {
+            let contents = vcod_common::movetrace::CONTENTS_BODY as i32;
+            let origin = ps.origin.to_array();
+            host.link_client(slot, origin, host.client_box(slot), contents, true);
+        } else {
+            host.area.unlink(slot as u32);
+        }
+    }
+
+    /// The origin, the angles (0, the view's yaw, 0), the eye and aim, the ground and the box the
+    /// scripts and their traces read.
+    pub(super) fn publish_place(&mut self, slot: usize, ps: &pmove::PlayerState) {
         let origin = ps.origin.to_array();
         let playing = ps.pm_type < pmove::pm_type::SPECTATOR;
         let eye = [origin[0], origin[1], origin[2] + ps.view_height_current];
@@ -1076,42 +1089,37 @@ impl Cod4Level {
             }
         }
         if playing {
-            let h = body_height(ps.pm_flags);
-            host.clients[slot].height = h;
-            let contents = vcod_common::movetrace::CONTENTS_BODY as i32;
-            host.link_client(slot, origin, host.client_box(slot), contents, true);
-        } else {
-            host.area.unlink(slot as u32);
+            host.clients[slot].height = body_height(ps.pm_flags);
         }
     }
 
-    /// Every other playing client's body, as its last move linked it, then
-    /// the mantles' blockages.
+    /// Every other playing client's body, then the mantles' blockages.
     fn bodies(&self, slot: usize) -> Vec<Body4> {
-        self.players
-            .iter()
-            .enumerate()
-            .filter(|&(i, _)| i != slot)
-            .filter_map(|(i, p)| {
-                let ps = &p.as_ref()?.ps;
-                (ps.word(ps!("otherFlags")) & POF_PLAYER != 0
-                    && in_play(ps.pm_type())
-                    && ps.word(ps!("clientNum")) == i as u32)
-                    .then(|| Body4 {
-                        entity: i as u32,
-                        origin: Vec3::new(
-                            f32::from_bits(ps.word(ps!("origin[0]"))),
-                            f32::from_bits(ps.word(ps!("origin[1]"))),
-                            f32::from_bits(ps.word(ps!("origin[2]"))),
-                        ),
-                        mins: pmove::PLAYER_MINS,
-                        maxs: Vec3::new(15.0, 15.0, body_height(ps.word(ps!("pm_flags")))),
-                        contents: pmove::CONTENTS_BODY,
-                        owner: None,
-                    })
-            })
+        (0..self.players.len())
+            .filter(|&i| i != slot)
+            .filter_map(|i| self.body(i))
             .chain(self.mantle_blocks.boxes())
             .collect()
+    }
+
+    /// A playing client's body as its last move linked it.
+    pub(super) fn body(&self, slot: usize) -> Option<Body4> {
+        let ps = &self.players[slot].as_ref()?.ps;
+        (ps.word(ps!("otherFlags")) & POF_PLAYER != 0
+            && in_play(ps.pm_type())
+            && ps.word(ps!("clientNum")) == slot as u32)
+            .then(|| Body4 {
+                entity: slot as u32,
+                origin: Vec3::new(
+                    f32::from_bits(ps.word(ps!("origin[0]"))),
+                    f32::from_bits(ps.word(ps!("origin[1]"))),
+                    f32::from_bits(ps.word(ps!("origin[2]"))),
+                ),
+                mins: pmove::PLAYER_MINS,
+                maxs: Vec3::new(15.0, 15.0, body_height(ps.word(ps!("pm_flags")))),
+                contents: pmove::CONTENTS_BODY,
+                owner: None,
+            })
     }
 
     /// Every slot's playerstate onto the host, what a script's
@@ -1136,7 +1144,7 @@ impl Cod4Level {
         _p = crate::tick_profile::phase("frame/scripts");
         self.publish_states();
         crate::tick_trace::step!("Scr_RunThreads");
-        self.rt.run_frame(now_ms);
+        self.rt.run_threads(now_ms);
         _p = crate::tick_profile::phase("frame/script ops");
         self.apply_turret_releases();
         // The script's `finishPlayerDamage`s and `suicide`s wrote their
@@ -1154,6 +1162,9 @@ impl Cod4Level {
         }
         self.sync_defs();
         _p = crate::tick_profile::phase("frame/entities");
+        crate::tick_trace::step!("G_RunFrame entities");
+        self.run_entities(now_ms);
+        self.brushes = self.brush_entities();
         // The corpses' moves (`G_RunCorpse`, cod4-combat.md 5.2), then the
         // body queue's thinks (`BodyEnd`, cod4-combat.md 5).
         self.run_corpses();
@@ -1162,7 +1173,6 @@ impl Cod4Level {
             .bodies
             .run_thinks(now_ms, &super::COD4_HOST_PROTO);
         self.run_items();
-        self.brushes = self.brush_entities();
         self.run_missiles();
         self.run_vehicles();
         // `G_RunFrame`'s last thread pass (0x80b6749): the per-frame notifies' waiters run this
@@ -1416,20 +1426,10 @@ impl Cod4Level {
 
     /// The brush entities pmove clips: every entity linked with an inline
     /// model, solid (`es.solid` `SOLID_BMODEL` and no `EF_NONSOLID_BMODEL`).
-    fn brush_entities(&mut self) -> Vec<Brush4> {
-        const NAMES: [&str; 9] = [
-            "solid",
-            "lerp.eFlags",
-            "index",
-            "lerp.pos.trBase[0]",
-            "lerp.pos.trBase[1]",
-            "lerp.pos.trBase[2]",
-            "lerp.apos.trBase[0]",
-            "lerp.apos.trBase[1]",
-            "lerp.apos.trBase[2]",
-        ];
+    pub(super) fn brush_entities(&mut self) -> Vec<Brush4> {
+        const NAMES: [&str; 3] = ["solid", "lerp.eFlags", "index"];
         // Each type's words for `NAMES`, looked up once.
-        static WORDS: std::sync::OnceLock<Vec<[Option<usize>; 9]>> = std::sync::OnceLock::new();
+        static WORDS: std::sync::OnceLock<Vec<[Option<usize>; 3]>> = std::sync::OnceLock::new();
         let words = WORDS.get_or_init(|| {
             (0..vcod_cod4::net::fields::ENTITY_BY_TYPE.len() as u32)
                 .map(|t| NAMES.map(|n| ent_word(t, n)))
@@ -1438,19 +1438,25 @@ impl Cod4Level {
         let word = |e: &EntityState, k: usize| {
             words[(e.etype() as usize).min(words.len() - 1)][k].map_or(0, |w| e.0[w])
         };
-        let f = |e: &EntityState, k: usize| f32::from_bits(word(e, k));
-        self.rt
-            .brush_packet_entities(&super::COD4_HOST_PROTO)
-            .values()
+        let brushes = self.rt.brush_packet_entities(&super::COD4_HOST_PROTO);
+        let solid = (brushes.values())
             .filter_map(super::wire::ent4)
-            .filter(|e| word(e, 0) == 0xff_ffff && word(e, 1) & 1 == 0 && word(e, 2) != 0)
-            .map(|e| Brush4 {
-                entity: e.number(),
-                model: word(&e, 2) as usize,
-                origin: Vec3::new(f(&e, 3), f(&e, 4), f(&e, 5)),
-                angles: Vec3::new(f(&e, 6), f(&e, 7), f(&e, 8)),
-            })
-            .collect()
+            .filter(|e| word(e, 0) == 0xff_ffff && word(e, 1) & 1 == 0 && word(e, 2) != 0);
+        self.rt.with_host(|host, cx| {
+            let fields = ["origin", "angles"].map(|f| cx.intern_folded(f));
+            solid
+                .filter_map(|e| {
+                    let id = host.ents.handle(e.number())?;
+                    let [origin, angles] = fields.map(|f| host.vec_field_at(cx, id, f));
+                    Some(Brush4 {
+                        entity: e.number(),
+                        model: word(&e, 2) as usize,
+                        origin,
+                        angles,
+                    })
+                })
+                .collect()
+        })
     }
 
     /// `ClientEndFrame` by session: a playing client is a player, a spectator follows whom the team
@@ -1552,7 +1558,7 @@ impl Cod4Level {
         ps.set(ps!("viewmodelIndex"), viewmodel);
         // `ClientEndFrame`: linked or not by `tagInfo`; Last
         // Stand's down state is its own `pm_type`.
-        ps.set_pm_type(match (state == SessionState::Dead, p.linked) {
+        ps.set_pm_type(match (state == SessionState::Dead, p.link_to.is_some()) {
             (true, false) => pm_type::DEAD,
             (true, true) => pm_type::DEAD_LINKED,
             (false, _) if last_stand => pm_type::LASTSTAND,
