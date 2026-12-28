@@ -215,15 +215,14 @@ impl App {
             let (file, bsp) = parse_map(&data, &path)?;
             laps.lap("parse");
             // The session's prediction collision builds beside the upload.
-            let session = pump.is_some();
-            let (file, world) = (&file, &bsp);
-            let up = std::thread::scope(|sc| {
-                let collision = session.then(|| {
+            let clip = bsp.clip.clone();
+            let session = pump.as_ref().and(clip.clone());
+            let world = &bsp;
+            std::thread::scope(|sc| {
+                let collision = session.map(|clip| {
                     sc.spawn(move || {
                         crate::fatal::contained("the collision", || {
-                            let clip = std::sync::Arc::new(file.clip()?);
-                            let cw = crate::play::cod2::prediction_world(world, clip.clone());
-                            Ok((cw, clip))
+                            Ok(crate::play::cod2::prediction_world(world, clip))
                         })
                     })
                 });
@@ -236,21 +235,14 @@ impl App {
                 };
                 predict_world = collision.map(vcod_common::laps::joined);
                 up
+            })?;
+            let (mins, maxs) = file.outdoor_bounds();
+            let outdoor = clip.map(|clip| OutdoorSource {
+                map: map.to_string(),
+                clip,
+                mins,
+                maxs,
             });
-            // The snow's `$outdoor` build traces the prediction's clip.
-            let outdoor = predict_world
-                .as_ref()
-                .and_then(|built| built.as_ref().ok())
-                .map(|(_, clip)| {
-                    let (mins, maxs) = file.outdoor_bounds();
-                    OutdoorSource {
-                        map: map.to_string(),
-                        clip: clip.clone(),
-                        mins,
-                        maxs,
-                    }
-                });
-            up?;
             laps.lap("renderer and collision");
             laps.finish();
             Ok((bsp, outdoor))
@@ -258,7 +250,7 @@ impl App {
         if let Some(p) = pump {
             let mut s = p.finish();
             if let Some(built) = predict_world {
-                s.install_world(&self.fs, map, built.map(|(cw, _)| cw));
+                s.install_world(&self.fs, map, built);
             }
             if let Some(c) = self.session.cod2_mut() {
                 c.session = Some(s);

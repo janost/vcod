@@ -883,7 +883,9 @@ The lookup, `RB_GetLightingAtPoint` (mac 0xeb5e4), takes a point and returns
 - VERIFIED: a found corner whose `occlusion_mask` has bit `c` set is used only
   when `CM_BoxSightTrace` (a point, mask 0x2001) from the query point to the
   corner moved 0.01 (mac 0x3262f0) toward the point along their unit
-  difference is clear.
+  difference is clear. The call's model argument is 0 (mac 0xebe9e), so the
+  sight line crosses the world alone: no door and no script brush model hides
+  a corner.
 - VERIFIED: each used corner adds its 24 colour bytes times its weight times
   1/255 (mac 0x326184) into the 24 floats, in record order, and its weight
   into a total; a corner with bit 0 of `low` set also adds its weight into the

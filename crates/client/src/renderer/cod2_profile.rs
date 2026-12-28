@@ -202,8 +202,7 @@ pub fn cod2_load_profile() {
             let collision = std::thread::scope(|sc| {
                 let cw = sc.spawn(|| {
                     let t = std::time::Instant::now();
-                    let clip = std::sync::Arc::new(file.clip().unwrap());
-                    crate::play::cod2::prediction_world(&bsp, clip);
+                    crate::play::cod2::prediction_world(&bsp, bsp.clip.clone().unwrap());
                     ms(t)
                 });
                 r.load_world(&bsp, &fs).unwrap();

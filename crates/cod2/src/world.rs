@@ -5,6 +5,7 @@
 //! as stored (`MapWorld::lightmap_basis`) for the shader path.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use anyhow::Result;
 use glam::{DVec3, Vec3};
@@ -23,8 +24,20 @@ pub fn from_bytes(data: &[u8]) -> Result<MapWorld> {
     from_bsp(&D3dBsp::parse(data)?, data)
 }
 
-/// The world with all a renderer draws, `b` parsed off `data`.
+/// The world with all a renderer draws and, built on a thread beside it, its collision. `b` is
+/// parsed off `data`.
 pub fn from_bsp(b: &D3dBsp, data: &[u8]) -> Result<MapWorld> {
+    let (world, clip) = std::thread::scope(|sc| {
+        let clip = sc.spawn(|| crate::map::clip_map(b));
+        (drawn_world(b, data), vcod_common::laps::joined(clip))
+    });
+    Ok(MapWorld {
+        clip: Some(Arc::new(clip?)),
+        ..world?
+    })
+}
+
+fn drawn_world(b: &D3dBsp, data: &[u8]) -> Result<MapWorld> {
     let pages = d3dbsp::lightmap_pages(data)?;
     let sun = sun_colour(&b.entities);
     Ok(MapWorld {

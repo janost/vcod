@@ -422,40 +422,29 @@ impl Renderer {
         let lib = &self.shader_lib;
         let iwds = fs.game().uses_iwds();
         self.level.fog.radial = iwds;
-        // The light grid's sight traces' world builds beside the props.
-        let (mut props, light_clip) = std::thread::scope(|sc| {
-            let clip = bsp
-                .light_grid
-                .is_some()
-                .then(|| sc.spawn(|| vcod_common::collision::CollisionWorld::build(bsp, &[])));
-            let skin_draw = |skin: &str| {
-                let script = prop_material(lib, iwds, skin);
-                props::SkinDraw {
-                    sprite: script.and_then(|sh| sh.sprite),
-                    reflects: match script.filter(|sh| !sh.stages.is_empty()) {
-                        Some(sh) => sh.reflects(),
-                        None => {
-                            matches!(prop_skin_draw(fs, skin), PropSkinDraw::Stages(sh) if sh.reflects())
-                        }
-                    },
-                    model_colour: iwds && script.is_some_and(cod2_model_colour),
-                    ambient: script.is_some_and(|m| m.model_light == ModelLight::Ambient),
-                    smodel: iwds
-                        && !bsp.lightmap_basis.is_empty()
-                        && script.is_some_and(cod2_smodel),
-                    skip: iwds && script.is_some_and(|m| m.model_light == ModelLight::Objective),
-                }
-            };
-            let props = match placed {
-                Some(placed) => props::build_placed(fs, placed, &mut lighting, &skin_draw),
-                None => props::build(fs, bsp, &mut lighting, &skin_draw),
-            };
-            (props, clip.map(vcod_common::laps::joined))
-        });
+        let skin_draw = |skin: &str| {
+            let script = prop_material(lib, iwds, skin);
+            props::SkinDraw {
+                sprite: script.and_then(|sh| sh.sprite),
+                reflects: match script.filter(|sh| !sh.stages.is_empty()) {
+                    Some(sh) => sh.reflects(),
+                    None => {
+                        matches!(prop_skin_draw(fs, skin), PropSkinDraw::Stages(sh) if sh.reflects())
+                    }
+                },
+                model_colour: iwds && script.is_some_and(cod2_model_colour),
+                ambient: script.is_some_and(|m| m.model_light == ModelLight::Ambient),
+                smodel: iwds && !bsp.lightmap_basis.is_empty() && script.is_some_and(cod2_smodel),
+                skip: iwds && script.is_some_and(|m| m.model_light == ModelLight::Objective),
+            }
+        };
+        let mut props = match placed {
+            Some(placed) => props::build_placed(fs, placed, &mut lighting, &skin_draw),
+            None => props::build(fs, bsp, &mut lighting, &skin_draw),
+        };
         laps.lap("props");
         self.dynamic.lighting = Some(lighting);
-        self.dynamic.cod2_light =
-            light_clip.and_then(|clip| crate::cod2_light::Cod2Lighting::with_clip(bsp, clip));
+        self.dynamic.cod2_light = crate::cod2_light::Cod2Lighting::new(bsp);
         self.dynamic.cod4_light = bsp
             .entity_lighting
             .clone()
