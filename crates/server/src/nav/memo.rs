@@ -367,8 +367,8 @@ mod tests {
         }
         // Each base's walls and rubble: the brush models it targets, with a
         // `script_idnumber` and `script_noteworthy rubble`.
-        let blocks = vcod_common::bsp::entity_blocks(&bsp.entities);
-        let model = |b: &std::collections::HashMap<String, String>| -> Option<usize> {
+        let blocks: Vec<_> = vcod_common::bsp::entity_blocks(&bsp.entities).collect();
+        let model = |b: &vcod_common::bsp::EntityBlock| -> Option<usize> {
             b.get("model")?.strip_prefix('*')?.parse().ok()
         };
         let targeted = |key: &str| -> Vec<Vec<usize>> {
@@ -379,7 +379,7 @@ mod tests {
                     blocks
                         .iter()
                         .filter(|b| b.get("targetname") == base.get("target"))
-                        .filter(|b| b.contains_key(key))
+                        .filter(|b| b.get(key).is_some())
                         .filter_map(model)
                         .collect()
                 })

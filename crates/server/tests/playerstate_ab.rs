@@ -195,17 +195,17 @@ fn ours(
 /// of the frame it last saw, the intermission's while it spectates.
 fn check_spawn_shape(entities: &str, ps: &PlayerState, who: &str, out: &mut Vec<String>) {
     let p = &PROTOCOL_V1;
-    let blocks = vcod_common::bsp::entity_blocks(entities);
+    let blocks: Vec<_> = vcod_common::bsp::entity_blocks(entities).collect();
     // Both classes carry `origin` and an `angles` triple on the stock maps; a
     // default for a missing one would make every expectation below wrong.
     let of_class = |class: &str| -> Vec<([f32; 3], f32)> {
         blocks
             .iter()
-            .filter(|b| b.get("classname").map(String::as_str) == Some(class))
+            .filter(|b| b.get("classname") == Some(class))
             .map(|b| {
                 let origin = b
                     .get("origin")
-                    .and_then(|o| vcod_common::bsp::parse_vec3(o))
+                    .and_then(vcod_common::bsp::parse_vec3)
                     .unwrap_or_else(|| panic!("{class} with no readable origin: {b:?}"));
                 let yaw = b
                     .get("angles")

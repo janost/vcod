@@ -47,7 +47,7 @@ const MAX_DEPTH: usize = 1024;
 
 struct Builder<'a> {
     boxes: &'a [BrushBox],
-    /// The box tests the map's trees may still take.
+    /// The box tests retail's scorer may still take over the map's trees.
     budget: &'a mut u64,
     nodes: Vec<BrushNode>,
 }
@@ -59,41 +59,58 @@ impl Builder<'_> {
             .with_context(|| format!("brush {b} out of range"))
     }
 
-    /// 0x08052bb2: the candidate `d` on `axis` scored over `list`, and the
-    /// split it moves to, the middle of the gap.
-    fn score(
-        &self,
-        list: &[u16],
-        axis: usize,
-        d: f32,
-        mins: &[f32; 3],
-        maxs: &[f32; 3],
-    ) -> Result<(f32, f32)> {
-        let (mut hi, mut lo) = (-1i32, -1i32);
-        let (mut hi_min, mut lo_max) = (f32::MAX, -f32::MAX);
-        for &b in list {
+    /// 0x08052bb2 for each brush's min and max on `axis`, in list order: the candidate's score and
+    /// the split it moves to, the middle of the gap. Retail walks the list once a candidate; over
+    /// the sorted bounds one pass from each end gives them all the same counts.
+    fn scores(&self, list: &[u16], axis: usize, lo: f32, hi: f32) -> Result<Vec<(f32, f32)>> {
+        let mut bounds = Vec::with_capacity(2 * list.len());
+        for (i, &b) in list.iter().enumerate() {
             let bx = self.bx(b)?;
-            if d <= bx.mins[axis] {
-                hi += 1;
-                if bx.mins[axis] < hi_min {
-                    hi_min = bx.mins[axis];
-                }
-            } else if bx.maxs[axis] <= d {
-                lo += 1;
-                if lo_max < bx.maxs[axis] {
-                    lo_max = bx.maxs[axis];
-                }
+            bounds.extend([(bx.mins[axis], 2 * i), (bx.maxs[axis], 2 * i + 1)]);
+        }
+        bounds.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        // Each bound's place among the distinct values.
+        let mut values: Vec<f32> = Vec::with_capacity(bounds.len());
+        let mut place = vec![0; bounds.len()];
+        for (v, i) in bounds {
+            if values.last() != Some(&v) {
+                values.push(v);
+            }
+            place[i] = values.len() - 1;
+        }
+        // The mins at a value, and the brushes on the low side from it on with their highest max. A
+        // brush flat on a candidate counts on the high side alone.
+        let mut mins = vec![0i32; values.len()];
+        let mut lows = vec![(0i32, -f32::MAX); values.len()];
+        for b in place.as_chunks::<2>().0 {
+            mins[b[0]] += 1;
+            if let Some((n, max)) = lows.get_mut(b[1].max(b[0] + 1)) {
+                *n += 1;
+                *max = max.max(values[b[1]]);
             }
         }
-        let n = imin(lo, hi);
-        // x87: the sum and the halving stay extended, one rounding to f32.
-        let mid = ((lo_max as f64 + hi_min as f64) * 0.5) as f32;
-        let score = if n < 1 {
-            0.0
-        } else {
-            fmin(hi_min - mins[axis], maxs[axis] - lo_max) * n as f32
-        };
-        Ok((score, mid))
+        let (mut below, mut lo_max) = (-1, -f32::MAX);
+        for (n, max) in &mut lows {
+            below += *n;
+            lo_max = max.max(lo_max);
+            (*n, *max) = (below, lo_max);
+        }
+        let (mut above, mut hi_min) = (-1, f32::MAX);
+        let mut scored = vec![(0.0, 0.0); values.len()];
+        for (j, &(below, lo_max)) in lows.iter().enumerate().rev() {
+            if mins[j] > 0 {
+                above += mins[j];
+                hi_min = values[j];
+            }
+            let n = imin(below, above);
+            if n >= 1 {
+                let gap = fmin(hi_min - lo, hi - lo_max);
+                // x87: the sum and the halving stay extended, one rounding to f32.
+                let mid = ((lo_max as f64 + hi_min as f64) * 0.5) as f32;
+                scored[j] = (gap * n as f32, mid);
+            }
+        }
+        Ok(place.into_iter().map(|j| scored[j]).collect())
     }
 
     /// One `CMod_PartionLeafBrushes_r` call over `buf[start..start + count]`.
@@ -118,20 +135,18 @@ impl Builder<'_> {
             .with_context(|| format!("brush run {start}+{count} past the list's end"))?
             .to_vec();
 
-        // Six candidates a brush, each scored over the whole list.
+        // Retail's work: six candidates a brush, each scored over the whole list.
         ensure!(
             spend(self.budget, 6 * (count as u64).pow(2)),
             "{count} brushes in a list are past the work a map's brush trees may take"
         );
         let (mut best, mut best_axis, mut best_d) = (0.0f32, None, 0.0f32);
-        for axis in 0..3 {
-            for &b in &list {
-                let bx = *self.bx(b)?;
-                for cand in [bx.mins[axis], bx.maxs[axis]] {
-                    let (score, mid) = self.score(&list, axis, cand, &mins, &maxs)?;
-                    if best < score {
-                        (best, best_axis, best_d) = (score, Some(axis), mid);
-                    }
+        // Two brushes a side are the fewest that score.
+        let axes = if count < 4 { 0..0 } else { 0..3 };
+        for axis in axes {
+            for (score, mid) in self.scores(&list, axis, mins[axis], maxs[axis])? {
+                if best < score {
+                    (best, best_axis, best_d) = (score, Some(axis), mid);
                 }
             }
         }
@@ -371,16 +386,22 @@ mod tests {
 
     /// Counts start at -1: a split needs two brushes a side.
     #[test]
-    fn three_brushes_stay_a_leaf() {
-        let boxes = [
-            bx([0.0, 1.0], [0.0, 1.0], 1),
-            bx([2.0, 3.0], [0.0, 1.0], 1),
-            bx([4.0, 5.0], [0.0, 1.0], 1),
-        ];
-        let mut buf = vec![2, 0, 1];
-        let t = partition(&boxes, &mut buf, 0, 3).unwrap();
-        assert_eq!(t.nodes.len(), 1);
-        assert_eq!(buf, [2, 0, 1]);
+    fn under_two_brushes_a_side_stay_a_leaf() {
+        for (what, xs) in [
+            ("three apart", &[[4.0, 5.0], [0.0, 1.0], [2.0, 3.0]][..]),
+            ("one low", &[[2.0, 5.0], [0.0, 1.0], [2.5, 5.0], [3.0, 5.0]]),
+            // At 1.0 the flat one counts on the high side alone.
+            (
+                "one flat",
+                &[[1.0, 4.0], [0.0, 1.0], [1.0, 1.0], [1.0, 3.0]],
+            ),
+        ] {
+            let boxes: Vec<_> = xs.iter().map(|&x| bx(x, [0.0, 1.0], 1)).collect();
+            let list: Vec<u16> = (0..xs.len() as u16).rev().collect();
+            let mut buf = list.clone();
+            let t = partition(&boxes, &mut buf, 0, xs.len()).unwrap();
+            assert_eq!((t.nodes.len(), buf), (1, list), "{what}");
+        }
     }
 
     /// 20,000 brushes cost 2.4 G box tests at the root alone.

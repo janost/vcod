@@ -310,6 +310,12 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| host.placed_script_models(cx))
     }
 
+    /// [`GameHost::load_script_models`].
+    pub fn load_script_models(&mut self) {
+        let host = &mut self.host;
+        self.vm.with_cx(|cx| host.load_script_models(cx));
+    }
+
     pub fn blast_entity(&mut self, id: EntId) -> Option<crate::game::combat::EntityVictim> {
         let host = &mut self.host;
         self.vm.with_cx(|cx| host.blast_entity(cx, id))

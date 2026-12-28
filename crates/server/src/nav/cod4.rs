@@ -218,6 +218,10 @@ impl vcod_common::collision::WorldClip for BrushedClip {
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {
         self.clip.ladder_boxes()
     }
+
+    fn has_ladder(&self) -> bool {
+        vcod_common::collision::WorldClip::has_ladder(&*self.clip)
+    }
 }
 
 /// How far a bot's climb may land from the compass walk's and still be

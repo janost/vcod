@@ -38,7 +38,6 @@ fn load(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> D3dBsp {
 
 fn spawns(entities: &str) -> Vec<Vec3> {
     vcod_common::bsp::entity_blocks(entities)
-        .into_iter()
         .filter(|b| {
             b.get("classname")
                 .is_some_and(|c| c.starts_with("mp_") && c.ends_with("_spawn"))

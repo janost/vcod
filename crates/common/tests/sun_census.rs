@@ -132,10 +132,10 @@ fn carentan_spawns_walk_to_the_sky() {
         .collect();
     assert!(!sky.is_empty());
     let spawns: Vec<Vec3> = bsp::entity_blocks(&b.entities)
-        .iter()
-        .filter(|e| e.get("classname").map(String::as_str) == Some("mp_teamdeathmatch_spawn"))
+        .filter(|e| e.get("classname") == Some("mp_teamdeathmatch_spawn"))
         .filter_map(|e| {
-            let v: Vec<f32> = e["origin"]
+            let v: Vec<f32> = e
+                .get("origin")?
                 .split_whitespace()
                 .filter_map(|t| t.parse().ok())
                 .collect();
