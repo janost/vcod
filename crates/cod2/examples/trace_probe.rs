@@ -53,12 +53,12 @@ fn main() -> anyhow::Result<()> {
         .read(&format!("maps/mp/{map}.d3dbsp"))
         .ok_or_else(|| anyhow::anyhow!("{map} not in the iwds"))?;
     let b = D3dBsp::parse(&data)?;
-    let blocks = vcod_common::bsp::entity_blocks(&b.entities);
+    let blocks: Vec<_> = vcod_common::bsp::entity_blocks(&b.entities).collect();
     let mut classes: Vec<String> = blocks
         .iter()
         .filter_map(|e| e.get("classname"))
         .filter(|c| c.starts_with("mp_") && c.contains("_spawn"))
-        .cloned()
+        .map(str::to_string)
         .collect();
     classes.sort();
     classes.dedup();

@@ -22,6 +22,9 @@ impl WorldClip for SkySlab {
     fn shot_mask(&self) -> u32 {
         crate::clipmap::MASK_SHOT
     }
+    fn has_ladder(&self) -> bool {
+        false
+    }
 }
 
 /// The game's bullet mask carries sky where CoD1's does not.

@@ -153,12 +153,10 @@ impl Drive {
 fn census_one(fs: &Rc<Pk3Fs>, map: &str, gametype: &str, secs: usize) -> Result<(), String> {
     let bytes = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
     let world = vcod_cod2::world::from_bytes(&bytes).expect("parse map");
-    let blocks = vcod_common::bsp::entity_blocks(&world.entities);
-    let spots: Vec<[f32; 3]> = blocks
-        .iter()
+    let spots: Vec<[f32; 3]> = vcod_common::bsp::entity_blocks(&world.entities)
         .filter(|b| {
             b.get("classname")
-                .is_some_and(|c| spawn_classes(gametype).contains(&c.as_str()))
+                .is_some_and(|c| spawn_classes(gametype).contains(&c))
         })
         .filter_map(|b| vcod_common::bsp::parse_vec3(b.get("origin")?))
         .collect();

@@ -10,6 +10,7 @@
 //! plain drops, more than a step and at most 64 down, that a forward walk misses.
 
 use std::time::Instant;
+use vcod_common::bsp::entity_blocks;
 use vcod_common::pmove::MoveRules;
 use vcod_server::nav::{NavGraph, spawn_points};
 
@@ -52,7 +53,7 @@ fn main() {
         };
         let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
         let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs));
-        let seeds = spawn_points(&bsp.entities);
+        let seeds = spawn_points(&entity_blocks(&bsp.entities).collect::<Vec<_>>());
         let t = Instant::now();
         if let Ok(gt) = std::env::var("GAMETYPE") {
             world.collision.unlink_script_brushes(&bsp.entities, &gt);

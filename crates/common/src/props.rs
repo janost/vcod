@@ -4,7 +4,7 @@
 //! collision world (`static_models`).
 
 use crate::asset_source::{AssetSource, RawFile};
-use crate::bsp;
+use crate::bsp::{self, EntityBlock};
 use crate::collision::{ModelSurf, ModelTri, StaticModel, StaticModels};
 use crate::deform;
 use crate::game::Game;
@@ -28,9 +28,6 @@ pub struct Placement {
     pub scale: Vec3,
     /// `lightingPrecalc`, clamped to 0..1; white when absent.
     pub precalc: Vec3,
-    /// The entity block's keys as the map spells them (CoD2's `gndLt` and
-    /// light scales read them).
-    pub keys: HashMap<String, String>,
 }
 
 /// Retail's static-model loader skips every `xmodel/shadow_*` placement
@@ -137,63 +134,62 @@ fn finite_or_one(v: f32) -> f32 {
     if v.is_finite() { v } else { 1.0 }
 }
 
-/// Every `misc_model`. Other classnames with a `model` key (spawn points name
-/// `xmodel/airborne`) are not world geometry.
+/// Every block's [`placement`].
 pub fn placements(entities: &str) -> Vec<Placement> {
-    let mut out = Vec::new();
-    for pairs in bsp::entity_block_pairs(entities) {
-        let e = bsp::field_view(&pairs);
-        if e.get("classname").map(String::as_str) != Some("misc_model") {
-            continue;
-        }
-        // some values spell paths with '\'
-        let Some(model) = e.get("model").map(|m| m.replace('\\', "/")) else {
-            continue;
-        };
-        let Some(model) = model.strip_prefix("xmodel/") else {
-            log::warn!("misc_model references non-xmodel '{model}', skipping it");
-            continue;
-        };
+    bsp::entity_blocks(entities)
+        .filter_map(|e| placement(&e))
+        .collect()
+}
 
-        let origin = e
-            .get("origin")
-            .and_then(|s| bsp::parse_vec3(s))
-            .unwrap_or([0.0; 3]);
-        // "angles" is the full triple; a bare "angle" is a yaw-only shorthand
-        let angles = e
-            .get("angles")
-            .and_then(|s| bsp::parse_vec3(s))
-            .or_else(|| {
-                let yaw = crate::text::float_prefix(e.get("angle")?.trim())?;
-                Some([0.0, yaw, 0.0])
-            })
-            .unwrap_or([0.0; 3]);
-        // "modelscale" seeds all axes, then "modelscale_vec" overwrites them (CoDMP.exe 0x4dbae0;
-        // cod11-gsc-object-model.md, "The order of a block's keys").
-        let uniform = e
-            .get("modelscale")
-            .map_or(1.0, |s| finite_or_one(crate::text::atof(s) as f32));
-        let scale = e
-            .get("modelscale_vec")
-            .and_then(|s| bsp::parse_vec3(s))
-            .map_or([uniform; 3], |v| v.map(finite_or_one));
-        let precalc = e
-            .get("lightingprecalc")
-            .and_then(|s| bsp::parse_vec3(s))
-            .map_or(Vec3::ONE, |c| {
-                Vec3::from_array(c).clamp(Vec3::ZERO, Vec3::ONE)
-            });
-
-        out.push(Placement {
-            model: model.to_string(),
-            origin: Vec3::from_array(origin),
-            angles: Vec3::from_array(angles),
-            scale: Vec3::from_array(scale),
-            precalc,
-            keys: e,
-        });
+/// A `misc_model`'s. Other classnames with a `model` key (spawn points name `xmodel/airborne`) are
+/// not world geometry.
+pub fn placement(e: &EntityBlock) -> Option<Placement> {
+    if e.get("classname") != Some("misc_model") {
+        return None;
     }
-    out
+    // some values spell paths with '\'
+    let model = e.get("model")?.replace('\\', "/");
+    let Some(model) = model.strip_prefix("xmodel/") else {
+        log::warn!("misc_model references non-xmodel '{model}', skipping it");
+        return None;
+    };
+
+    let origin = e
+        .get("origin")
+        .and_then(bsp::parse_vec3)
+        .unwrap_or([0.0; 3]);
+    // "angles" is the full triple; a bare "angle" is a yaw-only shorthand
+    let angles = e
+        .get("angles")
+        .and_then(bsp::parse_vec3)
+        .or_else(|| {
+            let yaw = crate::text::float_prefix(e.get("angle")?.trim())?;
+            Some([0.0, yaw, 0.0])
+        })
+        .unwrap_or([0.0; 3]);
+    // "modelscale" seeds all axes, then "modelscale_vec" overwrites them (CoDMP.exe 0x4dbae0;
+    // cod11-gsc-object-model.md, "The order of a block's keys").
+    let uniform = e
+        .get("modelscale")
+        .map_or(1.0, |s| finite_or_one(crate::text::atof(s) as f32));
+    let scale = e
+        .get("modelscale_vec")
+        .and_then(bsp::parse_vec3)
+        .map_or([uniform; 3], |v| v.map(finite_or_one));
+    let precalc = e
+        .get("lightingprecalc")
+        .and_then(bsp::parse_vec3)
+        .map_or(Vec3::ONE, |c| {
+            Vec3::from_array(c).clamp(Vec3::ZERO, Vec3::ONE)
+        });
+
+    Some(Placement {
+        model: model.to_string(),
+        origin: Vec3::from_array(origin),
+        angles: Vec3::from_array(angles),
+        scale: Vec3::from_array(scale),
+        precalc,
+    })
 }
 
 /// What the clip map's pass hands its loader for one `misc_model` block. It reads no `angle` key,
@@ -209,18 +205,18 @@ struct ClipBlock {
 /// The `misc_model` blocks the clip map holds, in entity order (xmodel-v14-format.md 5.3.2.3). An
 /// empty key or value ends CoD1's pass (`cod_lnxded` 0x80515d4); CoD2's (`cod2_lnxded` 0x80585fe)
 /// reads on, and skips a model not under `xmodel/`.
-fn clip_blocks(entities: &str, game: Game) -> Vec<ClipBlock> {
+fn clip_blocks(blocks: &[EntityBlock], game: Game) -> Vec<ClipBlock> {
     let cod1 = game == Game::Cod1;
     let mut out = Vec::new();
     // `{` clears only the buffer's first byte, so a value under eight bytes leaves the name an
     // earlier block wrote. Retail's buffer starts as stack garbage, and a longer value overruns it.
     let mut buf = [0u8; 64];
-    for pairs in bsp::entity_block_pairs(entities) {
+    for EntityBlock { pairs } in blocks {
         buf[0] = 0;
         let (mut tested, mut ended) = (false, false);
         let (mut origin, mut angles) = ([0.0; 3], [0.0; 3]);
         let mut scale = [1.0; 3];
-        for (k, v) in &pairs {
+        for (k, v) in pairs {
             if cod1 && (k.is_empty() || v.is_empty()) {
                 ended = true;
                 break;
@@ -267,7 +263,8 @@ fn clip_blocks(entities: &str, game: Game) -> Vec<ClipBlock> {
 /// The text CoD1's and CoD2's clip map load drops with on a bad `misc_model` (xmodel-v14-format.md
 /// 5.3.2.3): in entity order the name, then a scale axis at 0, x, y, z. `uo` adds the block's origin.
 pub fn static_model_error(entities: &str, game: Game, uo: bool) -> Option<String> {
-    clip_blocks(entities, game).iter().find_map(|b| {
+    let blocks: Vec<_> = bsp::entity_blocks(entities).collect();
+    clip_blocks(&blocks, game).iter().find_map(|b| {
         if b.model.is_empty() {
             let o = b.origin;
             return Some(match uo {
@@ -723,8 +720,9 @@ pub struct Placed {
 
 impl Placed {
     pub fn load(fs: &dyn AssetSource, entities: &str) -> Self {
-        let placements = placements(entities);
-        let clipped = clip_blocks(entities, fs.game());
+        let blocks: Vec<_> = bsp::entity_blocks(entities).collect();
+        let placements: Vec<_> = blocks.iter().filter_map(placement).collect();
+        let clipped = clip_blocks(&blocks, fs.game());
         let drawn = placements.iter().map(|p| p.model.as_str());
         let models = load_models(fs, drawn.chain(clipped.iter().map(|b| b.model.as_str())));
         Placed {
@@ -950,10 +948,8 @@ mod tests {
                 angles: Vec3::new(5.0, 90.0, 15.0),
                 scale: Vec3::splat(2.0),
                 precalc: Vec3::new(0.5, 0.25, 0.0),
-                keys: p[0].keys.clone(),
             }
         );
-        assert_eq!(p[0].keys["classname"], "misc_model");
         assert_eq!(
             p[1],
             Placement {
@@ -962,10 +958,8 @@ mod tests {
                 angles: Vec3::ZERO,
                 scale: Vec3::ONE,
                 precalc: Vec3::ONE,
-                keys: p[1].keys.clone(),
             }
         );
-        assert_eq!(p[1].keys["model"], "xmodel/crate_misc1");
     }
 
     #[test]
@@ -1062,7 +1056,6 @@ mod tests {
             angles: Vec3::new(0.0, 90.0, 0.0), // yaw +90: +x turns into +y
             scale: Vec3::new(2.0, 2.0, 4.0),
             precalc: Vec3::ONE,
-            keys: HashMap::new(),
         };
         let v = model::Vertex {
             pos: [1.0, 0.0, 1.0],
@@ -1091,7 +1084,6 @@ mod tests {
             angles: Vec3::ZERO,
             scale: Vec3::new(2.0, 1.0, 0.0),
             precalc: Vec3::ONE,
-            keys: HashMap::new(),
         };
         let vert = |normal: [f32; 3]| model::Vertex {
             pos: [1.0, 1.0, 1.0],
@@ -1190,9 +1182,10 @@ mod tests {
     fn the_clip_pass_tests_every_misc_model_block_it_reaches() {
         let block = |keys: &str| format!("{{\n\"classname\" \"MISC_Model\"\n{keys}}}\n");
         let err = |ents: &str| static_model_error(ents, Game::Cod1, false);
+        let clips =
+            |ents: &str, game| clip_blocks(&bsp::entity_blocks(ents).collect::<Vec<_>>(), game);
         let names = |ents: &str, game| -> Vec<String> {
-            let blocks = clip_blocks(ents, game);
-            blocks.into_iter().map(|b| b.model).collect()
+            clips(ents, game).into_iter().map(|b| b.model).collect()
         };
         let seven = block("\"model\" \"xmodel/\"\n");
         assert_eq!(err(&seven).as_deref(), Some("Invalid static model name"));
@@ -1248,7 +1241,7 @@ mod tests {
         );
         // no arm reads `angle`, which the draw turns by
         let turned = block("\"model\" \"xmodel/a\"\n\"angle\" \"90\"\n");
-        assert_eq!(clip_blocks(&turned, Game::Cod1)[0].angles, Vec3::ZERO);
+        assert_eq!(clips(&turned, Game::Cod1)[0].angles, Vec3::ZERO);
     }
 
     /// The client draws at `modelscale_vec` whatever the key order; the

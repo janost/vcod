@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 use glam::{DVec3, Vec3};
+use vcod_common::bsp::{EntityBlock, entity_blocks, parse_vec3};
 use vcod_common::mapworld::{
     self, AabbNode, Brush, BrushSide, Cell, CullGroup, DrawVert, LIGHTMAP_SIZE, Leaf, LeafLists,
     LightGrid, LightmapBasis, MapWorld, Material, Model, Node, Occluder, Partition, Plane, Portal,
@@ -407,21 +408,14 @@ pub struct SunLight {
     pub colour: [f32; 3],
 }
 
-/// worldspawn's value for `key`, matched without case (`I_stricmp`).
-fn worldspawn_key(entities: &str, key: &str) -> Option<String> {
-    let world = vcod_common::bsp::entity_blocks(entities)
-        .into_iter()
-        .find(|b| b.get("classname").is_some_and(|c| c == "worldspawn"))?;
-    world
-        .into_iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map(|(_, v)| v)
+fn worldspawn(entities: &str) -> Option<EntityBlock<'_>> {
+    entity_blocks(entities).find(|b| b.get("classname") == Some("worldspawn"))
 }
 
 /// The map's sun light off worldspawn's keys (`R_ParseSunLight` mac 0xe22e4).
 pub fn sun_light(entities: &str) -> SunLight {
-    let angles = worldspawn_key(entities, "sundirection")
-        .and_then(|v| vcod_common::bsp::parse_vec3(&v))
+    let angles = worldspawn(entities)
+        .and_then(|w| parse_vec3(w.get("sundirection")?))
         .unwrap_or([0.0; 3]);
     let (sp, cp) = angles[0].to_radians().sin_cos();
     let (sy, cy) = angles[1].to_radians().sin_cos();
@@ -487,18 +481,10 @@ pub fn script_fog(gsc: &str) -> Option<FogParams> {
 /// `(sunlight - ambient) * (1 - diffuseFraction)` in `suncolor` (`R_ParseSunLight` mac 0xe22e4,
 /// `R_InterpretSunLightParseParamsIntoLights` mac 0xe25de). An `ambient` over 2 is scaled by 4/255.
 pub fn sun_colour(entities: &str) -> [f32; 3] {
-    let world = vcod_common::bsp::entity_blocks(entities)
-        .into_iter()
-        .find(|b| b.get("classname").is_some_and(|c| c == "worldspawn"))
-        .unwrap_or_default();
+    let world = worldspawn(entities);
     // Keys match without case (`I_stricmp`); stock maps spell
     // `diffusefraction`.
-    let get = |k: &str| {
-        world
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(k))
-            .map(|(_, v)| v.as_str())
-    };
+    let get = |k: &str| world.as_ref().and_then(|w| w.get(k));
     let num = |k: &str, d: f32| {
         get(k)
             .and_then(|v| vcod_common::text::float_prefix(v.trim()))
@@ -509,9 +495,7 @@ pub fn sun_colour(entities: &str) -> [f32; 3] {
         ambient *= 4.0 / 255.0;
     }
     let scale = (num("sunlight", 0.0) - ambient) * (1.0 - num("diffuseFraction", 0.5));
-    let colour = get("suncolor")
-        .and_then(vcod_common::bsp::parse_vec3)
-        .unwrap_or([0.0; 3]);
+    let colour = get("suncolor").and_then(parse_vec3).unwrap_or([0.0; 3]);
     let max = colour[0].max(colour[1]).max(colour[2]);
     let norm = if max == 0.0 {
         [1.0; 3]

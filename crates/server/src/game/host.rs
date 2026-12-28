@@ -1065,9 +1065,9 @@ pub struct GameHost {
     /// `level+0x20`, the 16 objective records (object model doc 23.3). An unattached one reads
     /// `entNum` 0x3ff, so a fresh table starts there, not at 0.
     pub objectives: [Objective; MAX_OBJECTIVES],
-    /// Each xmodel's collision triangles in its own frame, by `.model` name, loaded the first time
-    /// a trace meets an entity carrying it; `None` for a name that did not load or has no
-    /// collision.
+    /// Each xmodel's collision triangles in its own frame, by `.model` name, loaded at the map
+    /// load's end ([`Self::load_script_models`]) or the first time a trace meets an entity carrying
+    /// it; `None` for a name that did not load or has no collision.
     pub xmodel_collision: HashMap<String, Option<ModelClip>>,
     /// Each xmodel's descriptor bounds by `.model` name, for the box a
     /// `script_model` is filed in the area tree under; `None` for a name
@@ -1917,6 +1917,18 @@ impl GameHost {
                 continue;
             }
             if self.xmodel_tris(name).is_some() {
+                self.model_bounds_of(name);
+            }
+        }
+    }
+
+    /// The collision and bounds of every script model no script deleted, so that no round's tick
+    /// loads what the map load placed. The caller has made the level's pak lists by then: they name
+    /// the paks of the load's own reads.
+    pub fn load_script_models(&mut self, cx: &mut Cx) {
+        for (id, name) in self.script_models(cx).iter() {
+            if self.ents.get(*id).is_some_and(|e| !e.unlinked) {
+                self.xmodel_tris(name);
                 self.model_bounds_of(name);
             }
         }

@@ -113,6 +113,8 @@ pub trait WorldClip: Send + Sync {
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {
         Vec::new()
     }
+    /// Whether any surface a trace can hit carries [`SURF_LADDER`].
+    fn has_ladder(&self) -> bool;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -399,10 +401,9 @@ impl CollisionWorld {
         self.uo_client.on()
     }
 
-    /// Whether some material of the map is a ladder's, or the game brings a clip, whose own
-    /// ladders are not looked for.
+    /// Whether some material of the map or of the game's own clip is a ladder's.
     pub fn has_ladder(&self) -> bool {
-        self.has_ladder || self.world_clip.is_some()
+        self.has_ladder
     }
 
     /// The build every trace runs as ([`Self::set_arith`]).

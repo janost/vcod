@@ -10,7 +10,10 @@ use vcod_common::mapworld;
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::trajectory::{TR_LINEAR, Trajectory};
-use vcod_common::{bsp, collision::CollisionWorld};
+use vcod_common::{
+    bsp::{self, EntityBlock},
+    collision::CollisionWorld,
+};
 
 pub struct World {
     pub collision: CollisionWorld,
@@ -252,27 +255,28 @@ impl World {
         let spawn = bsp::find_spawn(&b.entities)
             // No spawn class in the ents: hover above the origin.
             .unwrap_or(([0.0, 0.0, 64.0], 0.0));
+        let blocks: Vec<_> = bsp::entity_blocks(&b.entities).collect();
         Ok(World {
             collision,
             vis: b.visibility(),
             spawn,
-            spawn_points: crate::nav::spawn_points(&b.entities),
-            spawns: crate::nav::spawns(&b.entities),
-            hazards: hazards(b),
-            rubble: bsp::entity_blocks(&b.entities)
-                .into_iter()
+            spawn_points: crate::nav::spawn_points(&blocks),
+            spawns: crate::nav::spawns(&blocks),
+            hazards: hazards(b, &blocks),
+            rubble: blocks
+                .iter()
                 .filter(|e| e.get("script_noteworthy").is_some_and(|n| n == "rubble"))
                 .filter_map(|e| e.get("model")?.strip_prefix('*')?.parse().ok())
                 .collect(),
-            nav_cover: bsp::entity_blocks(&b.entities)
-                .into_iter()
+            nav_cover: blocks
+                .iter()
                 .filter(|e| {
                     e.get("script_gameobjectname")
                         .is_some_and(|n| n.split_whitespace().any(|n| n == "bas"))
                 })
                 .filter_map(|e| bsp::parse_vec3(e.get("origin")?))
                 .collect(),
-            nav_goals: radio_zones(&b.entities),
+            nav_goals: radio_zones(&blocks),
             level,
         })
     }
@@ -281,8 +285,9 @@ impl World {
 /// The `hq` radios (`hqradio`) as [`World::nav_goals`]: the box in the cylinder
 /// `hq.gsc` counts a body's origin in, 120 across and 50 up and down. A goal
 /// box is touched by the body's 70, so it starts that much higher.
-fn radio_zones(entities: &str) -> Vec<([f32; 3], [f32; 3])> {
-    (bsp::entity_blocks(entities).iter())
+fn radio_zones(blocks: &[EntityBlock]) -> Vec<([f32; 3], [f32; 3])> {
+    blocks
+        .iter()
         .filter(|e| e.get("targetname").is_some_and(|t| t == "hqradio"))
         .filter_map(|e| bsp::parse_vec3(e.get("origin")?))
         .map(|[x, y, z]| {
@@ -297,11 +302,11 @@ fn radio_zones(entities: &str) -> Vec<([f32; 3], [f32; 3])> {
 /// The brushes of every `trigger_hurt` and every `trigger_multiple` named
 /// `minefield` (`maps/mp/_minefields.gsc` kills whoever stays in one) or
 /// `deepwater` (United Offensive's `_deepwater_gmi.gsc`, at a touch).
-fn hazards(b: &mapworld::MapWorld) -> Vec<crate::game::hulls::BrushHull> {
+fn hazards(b: &mapworld::MapWorld, blocks: &[EntityBlock]) -> Vec<crate::game::hulls::BrushHull> {
     let mut hulls = crate::game::hulls::model_brush_hulls(b);
     let mut out = Vec::new();
-    for e in bsp::entity_blocks(&b.entities) {
-        let class = e.get("classname").map(String::as_str);
+    for e in blocks {
+        let class = e.get("classname");
         let named = class == Some("trigger_multiple")
             && (e.get("targetname")).is_some_and(|t| t == "minefield" || t == "deepwater");
         if !(named || class == Some("trigger_hurt")) {

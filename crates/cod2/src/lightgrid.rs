@@ -4,7 +4,7 @@
 //! (docs/research/cod2-d3dbsp-format.md, lumps 2 and 3;
 //! docs/research/cod2-materials.md 9.2).
 
-use std::collections::HashMap;
+use vcod_common::bsp::EntityBlock;
 use vcod_common::fguard;
 
 use glam::Vec3;
@@ -388,13 +388,8 @@ pub struct StaticModelKeys {
 }
 
 impl StaticModelKeys {
-    pub fn of(block: &HashMap<String, String>) -> Self {
-        let get = |key: &str| {
-            block
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(key))
-                .map(|(_, v)| v.trim())
-        };
+    pub fn of(block: &EntityBlock) -> Self {
+        let get = |key: &str| block.get(key).map(str::trim);
         let ground = get("gndLt").and_then(|v| {
             let b = |i: usize| u8::from_str_radix(v.get(i..i + 2)?, 16).ok();
             Some([b(0)?, b(2)?, b(4)?, b(6)?].map(|x| f32::from(x) / 255.0))
@@ -600,14 +595,13 @@ mod tests {
 
     #[test]
     fn static_model_keys_and_ground() {
-        let block: HashMap<String, String> = [
-            ("gndlt", "ff800040"),
-            ("directLightScale", "0.5"),
-            ("INDIRECTLIGHTSCALE", "2"),
-        ]
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
+        let block = EntityBlock {
+            pairs: vec![
+                ("gndlt", "ff800040"),
+                ("directLightScale", "0.5"),
+                ("INDIRECTLIGHTSCALE", "2"),
+            ],
+        };
         let keys = StaticModelKeys::of(&block);
         assert_eq!(keys.ground, Some([1.0, 128.0 / 255.0, 0.0, 64.0 / 255.0]));
         assert_eq!((keys.direct, keys.indirect), (0.5, 2.0));

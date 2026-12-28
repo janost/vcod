@@ -2584,7 +2584,6 @@ pub fn spawn_points(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> Vec<([f32; 3], [
     let path = fs.resolve_map(map).expect("map in the mounted paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
     vcod_common::bsp::entity_blocks(&bsp.entities)
-        .iter()
         .filter(|e| {
             e.get("classname")
                 .is_some_and(|c| c.starts_with("mp_") && c.contains("spawn"))
