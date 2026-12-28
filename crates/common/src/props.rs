@@ -143,7 +143,8 @@ pub fn placements(entities: &str) -> Vec<Placement> {
     let mut out = Vec::new();
     for pairs in bsp::entity_block_pairs(entities) {
         let e = bsp::field_view(&pairs);
-        if e.get("classname").map(String::as_str) != Some("misc_model") {
+        // `stricmp`, CoDMP.exe 0x4dc61a; CoD2 the same (Mac 0xe2b6c).
+        if !(e.get("classname")).is_some_and(|c| c.eq_ignore_ascii_case("misc_model")) {
             continue;
         }
         // some values spell paths with '\'
@@ -929,7 +930,7 @@ mod tests {
 {
 "model" "xmodel/crate_misc1"
 "origin" "1 2 3"
-"classname" "misc_model"
+"classname" "Misc_Model"
 }
 {
 "model" "xmodel/airborne"
@@ -938,6 +939,7 @@ mod tests {
 }
 "#;
 
+    /// The classname in any case, as the clip pass takes it (CoDMP.exe 0x4dc614).
     #[test]
     fn parses_misc_models_with_defaults() {
         let p = placements(ENTS);
