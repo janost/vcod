@@ -694,11 +694,8 @@ impl ScriptMenus {
         }
     }
 
-    /// `Item_IsVisible`: `WINDOW_VISIBLE`, its `dvarTest`'s show or hide, and its `visible when`.
     pub fn item_visible(&self, it: &LayoutItem) -> bool {
-        it.dynamic_flags & WINDOW_VISIBLE != 0
-            && (it.dvar_flags & 0xc == 0 || self.dvar_enabled(it, 4))
-            && (it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, &Ctx(self)))
+        it.visible(&Ctx(self))
     }
 
     /// `Item_SetFocus`'s test: a visible, non-decoration item that is not plain text.

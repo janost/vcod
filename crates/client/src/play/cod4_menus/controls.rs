@@ -213,26 +213,10 @@ impl ScriptMenus {
         }
     }
 
-    /// `Item_EnableShowViaDvar`: whether `dvarTest`'s value is in `enableDvar`'s list, read through
-    /// `flag` (1 enable, 4 show: the flag set, listed; else not listed); true with no test.
-    pub fn dvar_enabled(&self, it: &LayoutItem, flag: i32) -> bool {
-        let (Some(list), Some(test)) = (
-            it.enable_dvar.as_deref().filter(|s| !s.is_empty()),
-            it.dvar_test.as_deref().filter(|s| !s.is_empty()),
-        ) else {
-            return true;
-        };
-        let v = self.dvar(test).unwrap_or_default();
-        let listed = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, list)
-            .iter()
-            .any(|t| t != ";" && t.eq_ignore_ascii_case(&v));
-        listed == (it.dvar_flags & flag != 0)
-    }
-
     /// Drawn in the menu's `disableColor`, never focused: no cvar in vcod, or disabled by its
     /// `dvarTest`.
     pub fn greyed(&self, it: &LayoutItem) -> bool {
-        if it.dvar_flags & 3 != 0 && !self.dvar_enabled(it, 1) {
+        if it.dvar_flags & 3 != 0 && !it.dvar_enabled(1, &self.env()) {
             return true;
         }
         // `dvarEnumList` (the video modes and refresh rates): greyed while the window has listed
@@ -295,17 +279,7 @@ impl ScriptMenus {
         let Some(layout) = open.layout.as_mut() else {
             return;
         };
-        for it in Arc::make_mut(layout)
-            .items
-            .iter_mut()
-            .filter(|it| it.name.eq_ignore_ascii_case(name))
-        {
-            if show {
-                it.dynamic_flags |= WINDOW_VISIBLE;
-            } else {
-                it.dynamic_flags &= !WINDOW_VISIBLE;
-            }
-        }
+        Arc::make_mut(layout).show(name, show);
     }
 
     fn item(&self, i: usize) -> Option<&LayoutItem> {
