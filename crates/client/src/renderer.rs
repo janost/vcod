@@ -984,6 +984,11 @@ impl Renderer {
                 &tables.layout,
                 &vm_pass,
                 textures,
+                // a CoD1 xmodel winds opposite to the map
+                match fs.game() {
+                    vcod_common::game::Game::Cod1 => wgpu::Face::Front,
+                    _ => wgpu::Face::Back,
+                },
             );
             (
                 stages.join().unwrap(),

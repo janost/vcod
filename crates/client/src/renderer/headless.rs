@@ -565,9 +565,93 @@ mod tests {
         assert!(errors.lock().unwrap().is_empty());
     }
 
+    fn root_bone() -> vcod_common::model::Bone {
+        vcod_common::model::Bone {
+            name: "tag_origin".into(),
+            parent: -1,
+            pos: Vec3::ZERO,
+            rot: glam::Quat::IDENTITY,
+            local_pos: Vec3::ZERO,
+            local_rot: glam::Quat::IDENTITY,
+            hit_mins: Vec3::ZERO,
+            hit_maxs: Vec3::ZERO,
+            hit_location: 0,
+        }
+    }
+
+    /// A helmet is two shells on the same vertices, the inner one wound and lit inwards.
+    #[test]
+    fn a_model_draws_its_outer_shell() {
+        use vcod_common::model::{Lod, Model, Surface, Vertex};
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let mut text = String::new();
+        for (n, cull, level) in [
+            ("outer", "", 200),
+            ("inner", "", 40),
+            ("sheet", "cull none", 90),
+        ] {
+            fs.overlay(&format!("skins/{n}.tga"), rgba_tga(level, 255));
+            text +=
+                &format!("skins/{n}\n{{\n{cull}\n{{\nmap skins/{n}.tga\nrgbGen identity\n}}\n}}\n");
+        }
+        fs.overlay("scripts/t.shader", text.into_bytes());
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let shell = |material: usize, indices: [u16; 3]| Surface {
+            verts: [
+                [0.0, 200.0, -100.0],
+                [0.0, 0.0, 300.0],
+                [0.0, -200.0, -100.0],
+            ]
+            .map(|pos| Vertex {
+                pos,
+                normal: [0.0; 3],
+                uv: [0.0; 2],
+                bone_indices: [0; 4],
+                bone_weights: [1.0, 0.0, 0.0, 0.0],
+                color: [255; 4],
+                tangent: [0.0; 3],
+                binormal: [0.0; 3],
+            })
+            .to_vec(),
+            indices: indices.to_vec(),
+            material,
+        };
+        let mut shot = |name: &str, surfaces: Vec<Surface>| {
+            let model = Model {
+                name: name.into(),
+                bones: vec![root_bone()],
+                lods: vec![Lod {
+                    name: name.into(),
+                    dist: 0.0,
+                    surfaces,
+                    materials: ["outer.tga", "inner.tga", "sheet.tga"]
+                        .map(Into::into)
+                        .into(),
+                }],
+                collision: Vec::new(),
+            };
+            let model = r.upload_dynamic_model(&fs, &model).unwrap();
+            r.set_dynamic_models(&[super::super::DynamicModelInstance {
+                model,
+                transform: glam::Mat4::from_translation(Vec3::X * 50.0),
+                bones: None,
+                light_origin: Vec3::ZERO,
+                shader_time: None,
+                lod_scale: 0.0,
+            }]);
+            middle(&mut r)[0]
+        };
+        // counterclockwise from the eye, then from behind
+        let (front, back) = ([2, 1, 0], [0, 1, 2]);
+        assert_eq!(shot("helmet", vec![shell(0, front), shell(1, back)]), 200);
+        assert_eq!(shot("sheet", vec![shell(2, back)]), 90, "`cull none`");
+    }
+
     #[test]
     fn a_view_weapon_outlives_the_map_but_not_the_search_path() {
-        use vcod_common::model::{Bone, Lod, Model, Surface, Vertex};
+        use vcod_common::model::{Lod, Model, Surface, Vertex};
         use vcod_common::pk3::Pk3Fs;
         let root = tempfile::tempdir().unwrap();
         let (main, game) = (root.path().join("main"), root.path().join("mods/m"));
@@ -617,17 +701,7 @@ mod tests {
         };
         let gun = Arc::new(Model {
             name: "gun".into(),
-            bones: vec![Bone {
-                name: "tag_origin".into(),
-                parent: -1,
-                pos: Vec3::ZERO,
-                rot: glam::Quat::IDENTITY,
-                local_pos: Vec3::ZERO,
-                local_rot: glam::Quat::IDENTITY,
-                hit_mins: Vec3::ZERO,
-                hit_maxs: Vec3::ZERO,
-                hit_location: 0,
-            }],
+            bones: vec![root_bone()],
             lods: vec![Lod {
                 name: "gun".into(),
                 dist: 0.0,

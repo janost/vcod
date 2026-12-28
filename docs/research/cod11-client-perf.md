@@ -101,6 +101,12 @@ models, nearly all of them foliage cards in front of the eye.
 - An xmodel's faces wind opposite to the map's, so the cull is
   `Face::Front`: `Face::Back` drops whole props. A scripted skin (a `skins/`
   block) keeps the stage path and its two sides. VERIFIED (ours).
+- An entity's draw culls the same way (`Material::entity_cull`), sprites
+  aside. Every US, German and British helmet of 1.1 is two shells on the same
+  vertices, the second wound and lit inwards (`USAirborneHelmet`: 97 of its 194 triangles). Drawn
+  two-sided, the inner shell lands last on equal depth and the helmet is lit
+  from behind, near black. VERIFIED (the paks; retail's shot of a US helmet
+  in mp_carentan). The view model still draws both sides.
 
 ### The alpha test where nothing is cut
 
