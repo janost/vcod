@@ -96,6 +96,11 @@ INFERRED, from the first block of the entity pass at 0x4dbf50 (strings
   scales by 4/255), `_color` (normalised), `diffuseFraction` (default
   0.5), `suncolor` (normalised), `sundiffusecolor` (normalised; `suncolor`
   when absent), `sunlight` (default 1), `sundirection`.
+- VERIFIED (the instructions): "normalised" is Q3's `ColorNormalize`
+  (0x430fd0; 1.5 0x4331a0, UO 0x434ba0), not a unit vector: the colour over
+  its largest channel, returning that channel. A colour whose largest channel
+  is 0 becomes white and returns 0, on which `_color` gives no ambient. 1.5
+  (0x500dd0..0x501080) and UO (0x50d10e..0x50d3e0) run the same code.
 - World ambient (`world+0xd8`): `identityLight * ambient * _color` when
   both are non-zero, else 0.
 - With `t = (sunlight - ambient) * identityLight`: the sun light's diffuse
@@ -201,12 +206,14 @@ Cvar defaults VERIFIED from the registration strings; clamps INFERRED from
 INFERRED, 0x4b5190's control flow, run at the grid point
 `g = ((x - 4096) * 32, (y - 4096) * 32, (z - 2048) * 64)`:
 
-- State 2 when `g`'s leaf has cluster < 0, or when a trace to the model
-  centre from `g` nudged 0.01 towards it is blocked (0x426130, mask
-  0x2001). 0x426130 is a sight trace: its brush test (0x4250c0) compares with
+- State 2 when `g`'s leaf has cluster < 0, or when a trace from the model
+  centre to `g` nudged 0.01 towards it is blocked (0x426130, mask 0x2001).
+  VERIFIED (the instructions): the start is the centre (the pointer pushed at
+  0x4b5211, which 0x426130 stores at its trace record's start), the end the
+  nudged point (`edx`). So ground that faces up hides a grid point under it.
+  0x426130 is a sight trace: its brush test (0x4250c0) compares with
   0 alone and has no 1/8 of `SURFACE_CLIP_EPSILON`. VERIFIED (the
-  decompilation). vcod traces and stops 1/8 short; on the stock maps of 1.1
-  and 1.5 that blocks no line more. VERIFIED (census).
+  decompilation).
 - Otherwise state 1, and for leaf light `i`, bit `i`. A directional light
   is seen when the ray from `g + dir * 0.1` to `g + dir * 32768` does not
   start solid and either runs its full length or hits a `SURF_SKY` (4)
@@ -234,6 +241,36 @@ the normal taken through the scaled axis and renormalised by 0x42db90
   sine table entry `(cutoff + 90) * 1024 / 360` (a quantised cosine) and is
   then multiplied in `exponent` times; else `atten` is 0.
 - Each channel is `fistp(colour * 255)` clamped to 0..255.
+
+### 8.1 Retail's own numbers
+
+Read with gdb off the retail clients under Wine
+(`tools/cod4_wine/run.sh`, `GDB_PY`), holding the first frame of a spot of
+`crates/common/tests/fixtures/shots/`:
+
+- VERIFIED, read at the end of 0x4e57e0's colour loop (0x4e5b4f; 1.5 0x506e4f, UO
+  0x513686): every `lightingDiffuse` vertex of the props in view, its
+  position, normal and bytes. vcod's bytes are within 1 of retail's on all
+  15190 of `carentan_square`, windowed (retail's `identityLight` 1 against
+  twice vcod's byte) and full screen (0.5, byte against byte); on
+  `carentan_room` (2234), `depot_yard` (15139) and `cassino_square` (7456)
+  too.
+- VERIFIED: mp_carentan's worldspawn (`ambient` .2, `_color` .75 .84 1) reads as world
+  ambient 0.15 0.168 0.2, sun 0.715 0.52195 0.3003 and sky 0.43875 0.4914
+  0.585 at `identityLight` 1.
+- VERIFIED, read after 0x4b69f0 in 0x4b7290 (0x4b72fc; 1.5 0x4c227c, UO
+  0x4c7959): each entity's lights and weights at its lighting origin. They
+  are vcod's, colours included, for all 19 on `carentan_square`,
+  `carentan_room`, `depot_yard`, `tigertown_ruins`, `foy_village` and
+  `cassino_square`.
+- VERIFIED, read after 0x4b5190 (0x4b561c; 1.5 0x4c059c, UO 0x4c5eee): every sample a
+  map load traces. vcod's state, sky count and mask are retail's on all 844
+  of mp_carentan, all 1312 read on mp_brecourt and all 53 of 1.5's
+  mp_tigertown. On UO's mp_foy 137 of 264 differ: retail's rays
+  stop on the tree terrain partitions with contents 0x2082 (`copse1`,
+  `copse2`, `singletree1`), which vcod's collision world does not hold
+  (bsp-ibsp59-format.md, "Soup-side content words"), so those props are too
+  bright.
 
 ## 9. Which stage gets which colour
 
@@ -289,10 +326,8 @@ models find all eight corners in lump 32 (mp_carentan 425 of 592,
 mp_chateau 858 of 883). Partial misses come in fours, one z layer, or with
 the centre one x cell over. INFERRED: the compile sampled a slightly
 different centre for those, or a different version of the map; retail
-would trace the same misses. Lighting mp_carentan's 592 models, 844 traced
-samples included, takes about 0.5 s, with no per-frame cost. The mean
-vertex byte over all prop vertices lands near `identityLight *
-lightingPrecalc` (mp_carentan 62 against 49, mp_brecourt 66 against 60).
+traces the same misses (8.1). Lighting mp_carentan's 592 models, 844 traced
+samples included, takes about 0.5 s, with no per-frame cost.
 
 ## 11. Dynamic lights on models
 

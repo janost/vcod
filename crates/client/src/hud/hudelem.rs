@@ -658,6 +658,7 @@ pub(crate) mod tests {
             big: test_font(),
             bold: test_font(),
             extra_big: test_font(),
+            whole_hundredths: true,
         }
     }
 
@@ -812,6 +813,11 @@ pub(crate) mod tests {
         assert_eq!(size(Slot::BigFixed, 1.0 / 3.0, 1080.0), 30);
         assert_eq!(size(Slot::BigFixed, 0.2, 480.0), 12);
         assert_eq!(size(Slot::SmallFixed, 1.0 / 3.0, 1080.0), 18);
+        // CoD2's follow line at 600 lines: 0.26 of the scale as it is, 0.25 of its hundredths.
+        let follow = |fonts: &UiFonts| fonts.pick(Slot::Default, 0.208_333_33, 600.0).size;
+        assert_eq!(follow(&fonts), 12, "CoD1");
+        fonts.whole_hundredths = false;
+        assert_eq!(follow(&fonts), 16, "CoD2");
     }
 
     #[test]
