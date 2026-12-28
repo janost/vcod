@@ -333,6 +333,8 @@ Game:
   a script's error as retail's console does: file, line, source text and
   callers ([cod11-gsc-language.md](../research/cod11-gsc-language.md)
   9.1.1).
+- A mod's or a map's own weapon files work beside the stock ones, up to
+  retail's 63 (127 in UO).
 - The script's `randomInt`, `randomIntRange`, `randomFloat` and
   `randomFloatRange` draw from retail's generator, which the grenade's
   tumble and UO's artillery share, reseeded every level
@@ -447,11 +449,10 @@ Client:
 Server:
 
 - Script functions a mod may call and vcod lacks: `ambientstop`,
-  `animhasnotetrack`, `disablegrenadebounce`, `enablegrenadebounce`,
-  `getangledelta`, `getanimlength`, `getbrushmodelcenter`,
-  `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
-  `getnormalhealth`, `getnumparts`, `getpartname`, `getweaponclassname`,
-  `getweaponmodel`, `isdoorlocked`, `line`, `lockdoor`, `reset`,
+  `animhasnotetrack`, `enablegrenadebounce`, `getangledelta`, `getanimlength`,
+  `getbrushmodelcenter`, `getfractionmaxammo`, `getfractionstartammo`,
+  `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
+  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
   `setwinningteam`, `unlockdoor`.
   The server's log warns about each one a map's scripts call; a script
@@ -474,8 +475,6 @@ Server:
   own code; its entity line counts every in-use entity, where retail counts
   those script has reached. `stringUsage` prints retail's report with vcod's
   VM numbers.
-- The teammate under a player's crosshair is not looked up, so his name
-  draws white where a retail server's health colours it.
 - Bans: no authorize server. Bans live in 1.5's `ban.txt`, keyed on the guid an off-LAN address stands in for; retail
   1.1 hands them to Activision's authorize server. On 1.1 a ban refuses
   an off-LAN address and leaves the banned player connected until he

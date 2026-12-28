@@ -36,7 +36,7 @@ pub fn attach(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> R
     };
     // 1.5's third argument; 1.1's `attach` reads two.
     let ignore = match args.get(2) {
-        Some(v) => v.as_bool()?,
+        Some(v) => cx.as_bool(*v)?,
         None => false,
     };
     if detach_pair(host, cx, id, &text, &tag_text)? {
@@ -156,12 +156,15 @@ pub fn detach_all(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value])
 
 /// The index argument of the three `getAttach*` readers, checked against
 /// the attachment count: past it is retail's "bad index" script error.
-fn attach_index(host: &GameHost, id: vcod_gsc::EntId, args: &[Value]) -> Result<usize, ErrorKind> {
-    let Some(Value::Int(i)) = args.first() else {
-        return Err(ErrorKind::BadType("takes an attachment index"));
-    };
+fn attach_index(
+    host: &GameHost,
+    cx: &Cx,
+    id: vcod_gsc::EntId,
+    args: &[Value],
+) -> Result<usize, ErrorKind> {
+    let i = super::args::int(cx, args.first(), "takes an attachment index")?;
     let count = host.ents.get(id).map_or(0, |e| e.attachments.len());
-    match usize::try_from(*i) {
+    match usize::try_from(i) {
         Ok(i) if i < count => Ok(i),
         _ => Err(ErrorKind::Custom("bad index".into())),
     }
@@ -179,9 +182,9 @@ pub fn get_attach_size(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[V
 
 /// `self getAttachModelName(index)`: "bad index" past the end (UO
 /// 0x67e71 checks the slot's model).
-pub fn get_attach_model_name(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+pub fn get_attach_model_name(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
-    let i = attach_index(host, id, args)?;
+    let i = attach_index(host, cx, id, args)?;
     let e = host
         .ents
         .get(id)
@@ -190,9 +193,9 @@ pub fn get_attach_model_name(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args
 }
 
 /// `self getAttachTagName(index)`, the tag half of the same pair.
-pub fn get_attach_tag_name(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+pub fn get_attach_tag_name(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
-    let i = attach_index(host, id, args)?;
+    let i = attach_index(host, cx, id, args)?;
     let e = host
         .ents
         .get(id)
@@ -205,12 +208,12 @@ pub fn get_attach_tag_name(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: 
 /// killcam's body.
 pub fn get_attach_ignore_collision(
     host: &mut GameHost,
-    _cx: &mut Cx,
+    cx: &mut Cx,
     recv: Recv,
     args: &[Value],
 ) -> Ret {
     let id = entity_receiver(recv)?;
-    let i = attach_index(host, id, args)?;
+    let i = attach_index(host, cx, id, args)?;
     let e = host
         .ents
         .get(id)

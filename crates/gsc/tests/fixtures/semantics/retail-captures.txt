@@ -787,6 +787,26 @@ PROBE stale_self_after
 # probe_stale_self_hud
 PROBE stale_self_hud_after
 
+# probe_string_args
+PROBE at arg_float
+PROBE arg_float 0.5
+PROBE at arg_int
+PROBE arg_int 7
+PROBE at arg_int_float
+PROBE arg_int_float 3
+PROBE at arg_int_score
+PROBE arg_int_score 12
+PROBE at hud_value
+PROBE hud_value done
+PROBE at field_int
+PROBE field_int 11
+PROBE at field_float
+PROBE field_float 2.5
+PROBE at field_alpha
+PROBE field_alpha 1
+PROBE at objective
+PROBE objective done
+
 # probe_string_index
 PROBE at string_index
 PROBE string_index b 1 4

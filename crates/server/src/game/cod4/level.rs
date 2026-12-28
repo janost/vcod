@@ -39,7 +39,8 @@ use vcod_gsc::Value;
 /// (cod4-combat.md 7.1).
 const KILLCAM_HISTORY_MS: i32 = 10_000;
 
-/// A body in play: `pm_type` normal (linked or not) or last stand.
+/// A body in play: `pm_type` normal (linked or not) or last stand. Noclip and ufo have contents 0
+/// (0x80a476a, 0x80a6fbd).
 pub fn in_play(pm: i32) -> bool {
     matches!(
         pm,
@@ -211,7 +212,7 @@ pub struct Player4 {
     pub use_hold: Option<(vcod_gsc::EntId, i32)>,
     /// What a script `linkTo` holds the player to and his place in its frame (`ent->tagInfo`),
     /// until its `unlink`, the parent's `delete` or the next spawn.
-    pub link_to: Option<(vcod_gsc::EntId, [f32; 3])>,
+    pub link_to: Option<crate::game::link::ClientLink>,
     /// The body's event ring `BG_PlayerToEntityProcessEvents` fills.
     pub body_events: BodyEvents,
     /// `ent->active`: 1 on a gun, 2 a release a use press asked for
@@ -1054,7 +1055,7 @@ impl Cod4Level {
     pub(super) fn relink(&mut self, slot: usize, ps: &pmove::PlayerState) {
         self.publish_place(slot, ps);
         let host = &mut self.rt.host;
-        if ps.pm_type < pmove::pm_type::SPECTATOR {
+        if in_play(ps.pm_type) {
             let contents = vcod_common::movetrace::CONTENTS_BODY as i32;
             let origin = ps.origin.to_array();
             host.link_client(slot, origin, host.client_box(slot), contents, true);
@@ -1067,7 +1068,7 @@ impl Cod4Level {
     /// scripts and their traces read.
     pub(super) fn publish_place(&mut self, slot: usize, ps: &pmove::PlayerState) {
         let origin = ps.origin.to_array();
-        let playing = ps.pm_type < pmove::pm_type::SPECTATOR;
+        let playing = in_play(ps.pm_type);
         let eye = [origin[0], origin[1], origin[2] + ps.view_height_current];
         let c = &mut self.rt.host.clients[slot];
         c.pm_type = ps.pm_type;
@@ -1158,17 +1159,19 @@ impl Cod4Level {
         self.apply_set_origins();
         self.apply_link_ops();
         self.per_frame_notifies();
-        for id in std::mem::take(&mut self.rt.host.cod4_mut().free_next) {
+        let c4 = self.rt.host.cod4_mut();
+        let gone = [&mut c4.free_next, &mut c4.taken].map(std::mem::take);
+        for id in gone.concat() {
             self.rt.host.free_entity(id);
         }
         self.sync_defs();
         _p = crate::tick_profile::phase("frame/entities");
         crate::tick_trace::step!("G_RunFrame entities");
+        // The corpses' moves (`G_RunCorpse`, cod4-combat.md 5.2): their numbers precede a mover's.
+        self.run_corpses();
         self.run_entities(now_ms);
         self.brushes = self.brush_entities();
-        // The corpses' moves (`G_RunCorpse`, cod4-combat.md 5.2), then the
-        // body queue's thinks (`BodyEnd`, cod4-combat.md 5).
-        self.run_corpses();
+        // The body queue's thinks (`BodyEnd`, cod4-combat.md 5).
         self.rt
             .host
             .bodies
@@ -1277,6 +1280,7 @@ impl Cod4Level {
                 | SimOp::Mount { .. }
                 | SimOp::Cloned { .. }
                 | SimOp::WeaponDisabled(_)
+                | SimOp::Fatigue(_)
                 | SimOp::VehiclePain { .. }
                 | SimOp::ShellshockAnim => continue,
             };
@@ -2069,6 +2073,7 @@ impl Cod4Level {
     /// The level's entities in CoD4's numbering, then each playing client's body, before any
     /// client's cull ([`Self::client_entities`]).
     pub fn entities(&mut self) -> BTreeMap<u32, EntityState> {
+        self.rt.expire_broadcast_times(self.level_time);
         let all = self.rt.packet_entities(&super::COD4_HOST_PROTO);
         let mut out: BTreeMap<u32, EntityState> = all
             .values()
@@ -2134,7 +2139,7 @@ impl Cod4Level {
         if self.archived() {
             return world;
         }
-        let scopes = self.rt.snapshot_scopes();
+        let scopes = self.rt.snapshot_scopes(false);
         self.entity_history
             .push_front((self.level_time, world.clone(), scopes));
         let keep = self.history_frames();
@@ -2176,7 +2181,7 @@ impl Cod4Level {
                 (&**old, (self.level_time - at) as u32, hidden)
             }
             None => {
-                let scopes = self.rt.snapshot_scopes();
+                let scopes = self.rt.snapshot_scopes(true);
                 (world, 0, withheld(&scopes, viewer as usize))
             }
         };

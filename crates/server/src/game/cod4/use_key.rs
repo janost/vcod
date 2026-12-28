@@ -17,6 +17,9 @@ use crate::game::trigger::CONTENTS_USE;
 use crate::game::use_list::{ANGLE_WEIGHT, AREA_BOX, PENALTY, REACH, SIGHT_MASK};
 use vcod_cod4::pmove::weapon::WEAPTYPE_GRENADE;
 use vcod_cod4::pmove::{PLAYER_MAXS, PLAYER_MINS};
+/// The least cosine between the view and a `useTriggerRequireLookAt` trigger's middle (rodata
+/// 0x822094c).
+const LOOK_AT_DOT: f32 = 0.76;
 /// The use list's weight off a missile and a turret (rodata 0x8211e70's
 /// 512 and half the angle weight, `cod4_lnxded` 0x80d3655..0x80d36c4).
 const MISSILE_OFFSET: f32 = 512.0;
@@ -26,6 +29,15 @@ const INV_PRIMARY: i32 = 0;
 const INV_ALTMODE: i32 = 3;
 const OFFHAND_SMOKE: i32 = 2;
 const OFFHAND_FLASH: i32 = 3;
+
+/// 0x8052526: a flash or smoke grenade goes only to who has its class as his secondary.
+pub(super) fn fits_secondary(offhand_class: i32, secondary: u32) -> bool {
+    match offhand_class {
+        OFFHAND_FLASH => secondary == 1,
+        OFFHAND_SMOKE => secondary == 0,
+        _ => true,
+    }
+}
 
 /// What a use-list entry is.
 #[derive(Clone, Copy, Debug)]
@@ -151,6 +163,10 @@ impl Cod4Level {
                     continue;
                 }
                 let centre = (Vec3::from(link.absmin) + Vec3::from(link.absmax)) * 0.5;
+                let looked_at = (centre - eye).normalize_or_zero().dot(forward) >= LOOK_AT_DOT;
+                if t.require_look_at && !looked_at {
+                    continue;
+                }
                 if let Some(sc) = score(centre) {
                     list.push(UseEntry {
                         id,
@@ -250,12 +266,7 @@ impl Cod4Level {
         }
         let can = |w: usize| {
             c4.table.get(w).is_some_and(|d| {
-                let kind_ok = match d.offhand_class {
-                    OFFHAND_FLASH => ps.offhand_secondary == 1,
-                    OFFHAND_SMOKE => ps.offhand_secondary == 0,
-                    _ => true,
-                };
-                kind_ok && !ps.has_weapon(w as u32)
+                fits_secondary(d.offhand_class, ps.offhand_secondary) && !ps.has_weapon(w as u32)
             })
         };
         let w = weapon as usize;
@@ -278,6 +289,12 @@ impl Cod4Level {
             return;
         };
         p.ps.set(ps!("cursorHint"), 0);
+        // `G_FreeEntity` cleared it inside a script's `delete()`.
+        let ents = &self.rt.host.ents;
+        let named = ents.handle(p.ps.word(ps!("cursorHintEntIndex")));
+        if named.and_then(|id| ents.get(id)).is_none_or(|e| e.unlinked) {
+            p.ps.set(ps!("cursorHintEntIndex"), ENTITYNUM_NONE);
+        }
         if p.ps.word(ps!("throwBackGrenadeOwner")) == ENTITYNUM_NONE {
             p.ps.set(ps!("throwBackGrenadeTimeLeft"), 0);
         }
@@ -627,7 +644,7 @@ impl Cod4Level {
         }
         c4.table = table;
         c4.items.retain(|i| i.id != id);
-        c4.free_next.push(id);
+        c4.taken.push(id);
         self.drop_from_hints(id);
         if let Some(p) = self.players[slot].as_mut() {
             let mut pm = vcod_cod4::pmove::PlayerState::from_wire(&p.ps);
@@ -747,8 +764,8 @@ impl Cod4Level {
             };
             let pm = p.ps.pm_type();
             match op {
-                LinkOp::Link { parent, offset } => {
-                    p.link_to = Some((parent, offset));
+                LinkOp::Link(link) => {
+                    p.link_to = Some(link);
                     match pm {
                         NORMAL => p.ps.set_pm_type(NORMAL_LINKED),
                         DEAD => p.ps.set_pm_type(DEAD_LINKED),

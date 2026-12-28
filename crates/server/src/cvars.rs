@@ -961,6 +961,13 @@ impl Cvars {
             .map(|c| (c.name.as_str(), c.value.as_str()))
     }
 
+    /// The value of the cvar `name` where clients are sent it: mirrored, or in an info string.
+    pub fn to_clients(&self, name: &str) -> Option<String> {
+        let sent = flag::MIRRORED | flag::SYSTEMINFO | flag::ANY_SERVERINFO;
+        let var = self.var(name).filter(|c| c.modified_bits() & sent != 0)?;
+        Some(var.value.clone())
+    }
+
     /// CoD2's mirror write over the block `cs` holds (0x806412c, 0x8092abe; cod2-protocol.md
     /// 15.4.1.7): each mirrored cvar to the slot holding its name (case folded), else to the first
     /// empty one, name first, then the value; unchanged writes too.

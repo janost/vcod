@@ -22,9 +22,9 @@ pub const AMBIENT_ENTITY: u32 = 0xFFFF_FFFE;
 /// section 10).
 pub const MUSIC_ENTITY: u32 = 0xFFFF_FFFD;
 
-/// CoD2's second ambient slot, for the crossfade with [`AMBIENT_ENTITY`]
-/// (`SND_PlayAmbientAlias`, Mac 0x4c806).
-pub const AMBIENT_ENTITY_2: u32 = 0xFFFF_FFFC;
+/// CoD2's and CoD4's ambient slots, two pairs of a track and its secondary: 0 and 2 are CoD2's
+/// `SND_PlayAmbientAlias`'s (Mac 0x4c806), all four CoD4's (`iw3mp.exe` 0x5c4850).
+pub const AMBIENT_SLOTS: [u32; 4] = [AMBIENT_ENTITY, 0xFFFF_FFFB, 0xFFFF_FFFC, 0xFFFF_FFFA];
 
 /// Entity whose playerState we ride; `u32::MAX` when there is none, which
 /// matches no entity.

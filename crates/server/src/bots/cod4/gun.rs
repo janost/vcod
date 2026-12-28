@@ -13,7 +13,7 @@ use vcod_gsc::EntId;
 
 use super::{Cod4Bots, eye};
 use crate::bots::BotView;
-use crate::bots::body::{BotCmd, MoveKeys};
+use crate::bots::body::BotCmd;
 use crate::bots::gun::{
     self, GUN_STEP, GunCmd, MIN_RANGE, aim_barrel, arc_enemy, floor_spot, in_arc, look_at,
     mount_spot, straight_walk,
@@ -82,7 +82,7 @@ pub(super) struct GunTask {
     spot: Vec3,
 }
 
-/// A throw back under way: the view to throw along, the frag key held
+/// A throw back under way: the view to turn to, the frag key held
 /// (taking the grenade) or let go (throwing it).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ThrowBack {
@@ -186,9 +186,9 @@ impl Cod4Bots {
         if let Some(step) = &gun {
             gun::apply(c, step, view);
         }
-        if let Some(t) = &throw {
+        if let (Some(t), Some(bot)) = (&throw, self.driver.bots.get(&slot)) {
             self.own.throwing.remove(&slot);
-            apply_throw(c, t, view);
+            apply_throw(c, t, view, bot.skill.turn_deg);
         }
     }
 
@@ -448,7 +448,8 @@ impl Cod4Bots {
 
     /// The throw back for the bot in `slot` this tick: a live frag under its hint with
     /// [`THROW_BACK_MS`] left is taken with the frag key, the view on the line back to its thrower
-    /// (else the enemy in sight, else ahead) lofted [`THROW_LOFT`]; let go, the key throws it.
+    /// (else the enemy in sight, else ahead) lofted [`THROW_LOFT`]; let go, the key throws it. The
+    /// gun going down, the pin and the throw take longer than the slowest bot's half turn.
     pub(super) fn throw_back_step(
         &mut self,
         level: &Cod4Level,
@@ -516,20 +517,22 @@ impl Cod4Bots {
 }
 
 /// The throw back's cmd over the brain's: the frag key alone of the
-/// offhand keys, the view on the throw's line.
-pub(super) fn apply_throw(c: &mut BotCmd, t: &ThrowBack, view: &BotView) {
+/// offhand keys, the view turned toward the throw's line by at most
+/// `turn_deg`, the keys following.
+pub(super) fn apply_throw(c: &mut BotCmd, t: &ThrowBack, view: &BotView, turn_deg: f32) {
     let bits = &c.rules.bits;
     c.set(bits.frag | bits.smoke | bits.attack, false);
     if t.hold {
         c.set(bits.frag, true);
     }
-    c.turn_cmd(view, t.view, MoveKeys::Stay);
+    c.turn_toward(view, t.view, turn_deg);
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::RULES;
     use super::*;
+    use crate::bots::body::MoveKeys;
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 
     fn gun() -> GunInfo {
@@ -589,15 +592,56 @@ mod tests {
             view: [-12.0, 45.0],
             hold: true,
         };
-        apply_throw(&mut c, &take, &view);
+        apply_throw(&mut c, &take, &view, 90.0);
         assert_eq!(c.buttons, RULES.bits.frag);
         let sent = c.cmd4(0);
-        assert_eq!((sent.angles[1], sent.forwardmove), (8192, 127));
+        assert_eq!(sent.angles[1], 8192);
+        assert_eq!((sent.forwardmove, sent.rightmove), (127, 127), "the way");
         let throw = ThrowBack {
             hold: false,
             ..take
         };
-        apply_throw(&mut c, &throw, &view);
+        apply_throw(&mut c, &throw, &view, 90.0);
         assert_eq!(c.buttons, 0);
+    }
+
+    /// The slowest bot, its back to the thrower.
+    #[test]
+    fn a_frag_is_thrown_back_on_a_turn_and_not_a_snap() {
+        use vcod_cod4::pmove::weapon::state;
+        let Some(mut rig) = super::super::rig::Cod4Rig::start(2) else {
+            return;
+        };
+        let (slot, foe) = (rig.slots[0], rig.slots[1]);
+        let turn_deg = 10.0;
+        let bots = rig.sv.bots_mut().unwrap().bots_mut();
+        bots.get_mut(&slot).unwrap().skill.turn_deg = turn_deg;
+        let ps = rig.ps(slot);
+        let mut yaw = look_at(ps.origin, rig.ps(foe).origin)[1] + 175.0;
+        let level = rig.sv.level_mut().unwrap();
+        level.set_view_pos(slot, eye(&ps).into(), [0.0, yaw, 0.0]);
+        let frag = ps.origin + Vec3::Z * 2.0;
+        assert!(
+            (level.rest_grenade_for_test(foe, "frag_grenade_mp", frag, 2500)).is_some(),
+            "no frag"
+        );
+        let mut line = None;
+        for _ in 0..40 {
+            rig.step();
+            let ps = rig.ps(slot);
+            let own = &rig.sv.bots_mut().unwrap().own.gun;
+            line = own.throws.get(&slot).map(|t| t.0).or(line);
+            let turned = crate::bots::yaw_diff(ps.view_angles[1], yaw).abs();
+            yaw = ps.view_angles[1];
+            if let Some([_, to]) = line {
+                assert!(turned <= turn_deg + 0.1, "turned {turned} in a tick");
+                if ps.weapon_state == state::GRENADE_GONE {
+                    let off = crate::bots::yaw_diff(yaw, to).abs();
+                    assert!(off < 0.1, "thrown {off} off the line");
+                    return;
+                }
+            }
+        }
+        panic!("never threw it back: {line:?}");
     }
 }

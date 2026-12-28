@@ -73,13 +73,15 @@ impl ViewPs {
 
     pub fn from_snapshot(p: &Cod1Wire, ps: &msg::PlayerState) -> ViewPs {
         let f = |name: PsField| ps.get_f32(p, name);
+        let mut ammoclip = [0; NUM_AMMO];
+        ammoclip[..64].copy_from_slice(&ps.arrays.ammoclip);
         ViewPs {
             weapon: ps.get(p, PsField::Weapon) as u8,
             viewmodel_index: ps.get(p, PsField::ViewmodelIndex),
             weap_anim: ps.get(p, PsField::WeapAnim),
             ads_frac: f(PsField::FWeaponPosFrac),
             lean: f(PsField::Leanf),
-            ammoclip: ps.arrays.ammoclip,
+            ammoclip,
             pm_type: ps.get(p, PsField::PmType),
             mounted: ps.get(p, PsField::EFlags) & vcod_common::net::flags::EF_MOUNTED != 0,
             pm_flags: ps.get(p, PsField::PmFlags),

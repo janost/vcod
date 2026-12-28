@@ -13,6 +13,8 @@ pub const PM_DEAD: u32 = pm_type::DEAD as u32;
 pub const EF_CROUCH: u32 = 0x4;
 pub const EF_PRONE: u32 = 0x8;
 pub const EF_TURRET: u32 = 0x300;
+/// Every model handler of the client skips the entity (cod4-client-view.md 15.1).
+pub const EF_NODRAW: u32 = 0x20;
 
 /// `team_t`'s spectator.
 pub const TEAM_SPECTATOR: u32 = 3;

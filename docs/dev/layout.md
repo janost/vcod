@@ -269,7 +269,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   `board.rs` (a side's threat board and the roam's pulls off it),
   `objective.rs` (`ObjTarget`, guard posts, plant, defuse, carry, breach;
   UO's `ctf`, `dom`, `hq` and `bas` in `objective/uo.rs`), `menus.rs` (the
-  menu replies, the weapon menus), `grenade.rs` (the throw's stages; CoD2's
+  stock menu replies, the weapon menus), `clicks.rs` (a mod's menus, read
+  and clicked as a client runs them), `grenade.rs` (the throw's stages; CoD2's
   and CoD4's lob), `gun.rs` (CoD2's and CoD4's mounted-gun helpers),
   `bridge.rs` (CoD2's and CoD4's playerstate to and from the CoD1 body:
   the nav walks' step, the follower's body, the mantle walk), `body.rs`

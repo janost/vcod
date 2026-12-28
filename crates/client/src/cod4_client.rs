@@ -22,7 +22,8 @@ use crate::cod4_viewmodel::{Cod4View, tag_to_world};
 use crate::console;
 use crate::console::shell::{Effect, Shell};
 use crate::play::cod4::{
-    BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, weapon_list,
+    BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, position_at,
+    weapon_list,
 };
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
@@ -965,17 +966,18 @@ impl Cod4Client {
     /// What runs on from frame to frame (cod4-effects.md 11): the bolted tags' poses, the createfx
     /// ambience, the `ET_FX` / `ET_LOOP_FX` entities and the looping elements' spawns.
     fn effects_frame(&mut self, cx: &mut ClientFrame, scene: &Scene) {
-        // The held bodies an effect rides.
-        if self.players.held().next().is_some() {
-            let ridden: Vec<u32> = cx
-                .fx
-                .tag_bolts()
-                .into_iter()
-                .chain(self.effects.iter().flat_map(|e| e.looper_bolts()))
-                .map(|b| b.entity)
-                .collect();
-            self.finish_bodies(ridden);
+        // The bodies an effect rides, held ones and the first-person view's own posed for it.
+        let mut ridden = cx.fx.tag_bolts();
+        ridden.extend(self.effects.iter().flat_map(|e| e.looper_bolts()));
+        self.finish_bodies(ridden.iter().map(|b| b.entity));
+        let own = self.session.own_client();
+        if ridden.iter().any(|b| Some(b.entity) == own) {
+            self.place_own_body();
         }
+        let on_bodies = ridden
+            .iter()
+            .filter_map(|&b| Some((b, self.players.bolt_pose(b)?)))
+            .collect();
         let (Some(e), Some(gs)) = (&mut self.effects, self.session.gamestate()) else {
             return;
         };
@@ -986,6 +988,7 @@ impl Cod4Client {
         let clip = self.session.world().map(|w| w.clip.clone());
         let heli = self.vehicles.heli_fx(now * 1000.0, clip.as_deref());
         e.add_tags(cx.fx, &self.vehicles.tags());
+        e.add_tags(cx.fx, &on_bodies);
         for (name, at, bolt) in heli {
             if let Some(p) = e.play_named(name, at, bolt) {
                 let sounds = e.start(cx.fx, cx.fs, &p, now, None);
@@ -1059,7 +1062,9 @@ impl Cod4Client {
                 Some((m.mins, m.maxs))
             };
             let pos_of = |s: &vcod_cod4::net::delta::EntityState| {
-                cod4_audio::loop_origin(s, drawn.get(&s.number()).copied(), &bounds)
+                let at = drawn.get(&s.number()).copied();
+                let at = at.unwrap_or_else(|| position_at(s, scene.render_time));
+                cod4_audio::loop_origin(s, at, &bounds)
             };
             let loops = cod4_audio::loop_sounds(ents, &cs, &e.client_sounds, &pos_of);
             cx.audio.set_loop_aliases(cx.fs, &loops);
@@ -1239,6 +1244,9 @@ impl Cod4Client {
                 .map(|e| crate::play::cod4::ent_u32(e, "otherEntityNum"));
             [f.entity, other].into_iter().flatten()
         }));
+        if (fired.iter()).any(|f| f.entity.is_none() && f.name == "EV_PLAY_FX_ON_TAG") {
+            self.place_own_body();
+        }
         // Out of the session while its gamestate is read.
         let mut dynents = self.session.dynents.take();
         let mut physics = std::mem::take(&mut self.session.physics);
@@ -1346,10 +1354,10 @@ impl Cod4Client {
             if let Some(t) = s.take_table() {
                 cx.audio.set_cod4_aliases(t);
             }
-            match crate::play::cod2_sound::ambient(&gs.text(CS_AMBIENT), now_ms) {
-                (None, fade_ms) => cx.audio.fade_ambient_out(fade_ms),
-                (alias, _) => cx.audio.set_ambient(cx.fs, alias.as_deref()),
-            }
+            let key = gs.text(CS_AMBIENT);
+            let (alias, fade_ms) = crate::play::cod2_sound::ambient(&key, now_ms);
+            cx.audio
+                .crossfade_ambient(cx.fs, &key, alias.as_deref(), fade_ms);
             let view_flash = self.view_tags.as_ref().and_then(|(_, t)| t.flash);
             let flash = |e: Option<u32>| match e {
                 None => view_flash.map(|f| f.0),
@@ -1573,7 +1581,11 @@ impl Cod4Client {
                     continue;
                 };
                 let name = cs(cod4_fx::CS_EFFECT_NAMES + id);
-                let Some((b, pose)) = f.entity.and_then(|n| self.vehicles.bolt(n, tag)) else {
+                let on = f.entity.or(self.session.own_client()).and_then(|n| {
+                    let body = || self.players.bolt(self.bodies.as_ref()?, n, tag);
+                    self.vehicles.bolt(n, tag).or_else(body)
+                });
+                let Some((b, pose)) = on else {
                     log::debug!("cod4: {name} on {tag}: no such tag drawn");
                     continue;
                 };
@@ -2127,6 +2139,17 @@ impl Cod4Client {
         ))
     }
 
+    /// Our own body for its tags in first person, where nothing draws it.
+    fn place_own_body(&mut self) {
+        if let Some(view) = self.view_ps.filter(|_| !self.third_person)
+            && let Some(src) = &self.bodies
+            && let Some(body) = self.session.first_person_body(&view)
+        {
+            self.players
+                .place_still(src, &self.weapons, view.client_num, &body);
+        }
+    }
+
     /// `Cod4Players::finish`, into `weapon_tags`.
     fn finish_bodies(&mut self, numbers: impl IntoIterator<Item = u32>) {
         let Some(src) = &self.bodies else {
@@ -2340,7 +2363,8 @@ impl Cod4Client {
         out
     }
 
-    /// A drawn model's where it drew: the sounds riding the entities follow them.
+    /// A drawn model's where it drew, another's off its trajectory: the sounds riding the entities
+    /// follow them.
     pub(crate) fn entity_positions(&self) -> HashMap<u32, Vec3> {
         let mut out: HashMap<u32, Vec3> = self
             .session
@@ -2350,7 +2374,7 @@ impl Cod4Client {
             .map(|s| {
                 s.entities
                     .iter()
-                    .map(|e| (e.number(), crate::play::cod4::origin_of(e)))
+                    .map(|e| (e.number(), position_at(e, self.render_time)))
                     .collect()
             })
             .unwrap_or_default();
@@ -2385,6 +2409,18 @@ impl Cod4Client {
     #[cfg(test)]
     pub(crate) fn effects_taken(&self) -> bool {
         self.effects.as_ref().is_some_and(|e| e.taken())
+    }
+
+    /// Body `n`'s `j_head`; 60 over our feet for our own in first person.
+    #[cfg(test)]
+    pub(crate) fn head_of(&self, n: u32) -> Option<Vec3> {
+        let own = self
+            .view_ps
+            .filter(|v| !self.third_person && v.client_num == n);
+        match own {
+            Some(v) => Some(v.origin + Vec3::Z * 60.0),
+            None => self.players.heads.get(&n).copied(),
+        }
     }
 
     /// The effects the cgame's own paths started, by name.

@@ -193,12 +193,12 @@ pub struct AudioSystem {
     /// `shellshock_loop`'s voice and its picked volume, and the end cue's.
     shock_loop: Option<(VoiceId, f32)>,
     shock_end: Option<VoiceId>,
-    /// CoD2's current ambient track (`SND_PlayAmbientAlias`, Mac 0x4c806):
-    /// its row and the slot entity it plays on, [`cues::AMBIENT_ENTITY`]
-    /// or [`cues::AMBIENT_ENTITY_2`]. `ambient` holds its voice.
-    cod2_ambient: Option<(AliasRow, u32)>,
-    /// Configstring 3 as [`Self::set_cod2_ambient`] last applied it.
-    cod2_ambient_key: Option<String>,
+    /// CoD2's and CoD4's ambient tracks by slot ([`cues::AMBIENT_SLOTS`]).
+    ambient_tracks: [Option<(AliasRow, VoiceId)>; 4],
+    /// The current pair of slots, 0 or 1.
+    ambient_pair: usize,
+    /// The configstring as [`Self::crossfade_ambient`] last applied it.
+    ambient_key: Option<String>,
     /// Each fading ambient voice's target volume and change per ms
     /// (`SND_UpdateBackgroundVolume`, Mac 0x4a5d2).
     ambient_ramps: HashMap<VoiceId, (f32, f32)>,
@@ -226,6 +226,17 @@ pub(crate) enum AliasSource {
     Zones,
 }
 
+/// What a new ambient configstring does to the track that plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AmbientRule {
+    /// CoD1: the new one cuts in.
+    Cut,
+    /// CoD2: they crossfade, and `ambientStop` stops nothing (cod2-sound.md 7.3).
+    Crossfade,
+    /// CoD4: so do their secondaries, and `ambientStop` fades both (cod4-sound.md 4).
+    CrossfadeBoth,
+}
+
 /// One game's sound rules, fixed when its session starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct AudioProfile {
@@ -241,9 +252,9 @@ pub(crate) struct AudioProfile {
     /// (`SND_SetChannelStartInfo`, cod4-sound.md 4), so a brush model sounds at
     /// its bounds' middle.
     pub(crate) entity_offsets: bool,
-    /// CoD2: the environment effects set the room, and the ambient comes back
-    /// through [`AudioSystem::set_cod2_ambient`] after a restart.
+    /// CoD2: the environment effects set the room.
     pub(crate) environment: bool,
+    pub(crate) ambient: AmbientRule,
     /// United Offensive: `loopFireSound`, the sound blends and the `lod` pick.
     pub(crate) uo: bool,
 }
@@ -257,6 +268,7 @@ impl AudioProfile {
         chain_secondaries: false,
         entity_offsets: false,
         environment: false,
+        ambient: AmbientRule::Cut,
         uo: false,
     };
 
@@ -272,6 +284,7 @@ impl AudioProfile {
         volume_scale: COD2_VOLUME_SCALE,
         slave_lerp: true,
         environment: true,
+        ambient: AmbientRule::Crossfade,
         ..AudioProfile::COD1
     };
 
@@ -283,6 +296,7 @@ impl AudioProfile {
         slave_lerp: true,
         chain_secondaries: true,
         entity_offsets: true,
+        ambient: AmbientRule::CrossfadeBoth,
         ..AudioProfile::COD1
     };
 }
@@ -545,8 +559,9 @@ impl AudioSystem {
             room_wet: 0.0,
             shock_loop: None,
             shock_end: None,
-            cod2_ambient: None,
-            cod2_ambient_key: None,
+            ambient_tracks: Default::default(),
+            ambient_pair: 1,
+            ambient_key: None,
             ambient_ramps: HashMap::new(),
             env: cod2::EnvEffects::default(),
             subtitles: Vec::new(),
@@ -657,9 +672,9 @@ impl AudioSystem {
             self.reverb = Some(room);
         }
         self.bank = SoundBank::at_rate(rate);
-        // CoD2's comes back with the next `set_cod2_ambient`: `stop_all`
-        // forgot configstring 3.
-        if !self.profile.environment {
+        // A crossfading one comes back with the next `crossfade_ambient`: `stop_all`
+        // forgot its configstring.
+        if self.profile.ambient == AmbientRule::Cut {
             self.set_ambient(fs, ambient.as_deref());
         }
         for (old, r) in saved {
@@ -715,8 +730,8 @@ impl AudioSystem {
         self.ambient = None;
         self.ambient_asked = None;
         self.menu_loop = None;
-        self.cod2_ambient = None;
-        self.cod2_ambient_key = None;
+        self.ambient_tracks = Default::default();
+        self.ambient_key = None;
         self.ambient_ramps.clear();
         self.loop_voices.clear();
         self.projectile_voices.clear();
@@ -1543,10 +1558,8 @@ impl AudioSystem {
                 duration_ms,
                 protected: matches!(
                     source,
-                    Source::Entity {
-                        num: cues::AMBIENT_ENTITY | cues::AMBIENT_ENTITY_2 | cues::MUSIC_ENTITY,
-                        ..
-                    }
+                    Source::Entity { num, .. }
+                        if num == cues::MUSIC_ENTITY || cues::AMBIENT_SLOTS.contains(&num)
                 ),
             },
             |id| {
@@ -1711,7 +1724,7 @@ impl AudioSystem {
         }
     }
 
-    /// `SND_UpdateBackgroundVolume` (Mac 0x4a5d2) for each CoD2 ambient
+    /// `SND_UpdateBackgroundVolume` (Mac 0x4a5d2) for each CoD2 and CoD4 ambient
     /// voice over `ms`: the volume moves by its rate and stops on its
     /// target; one falling below a target of 0 ends.
     fn advance_ambient_ramps(&mut self, ms: f32) {
@@ -1739,113 +1752,130 @@ impl AudioSystem {
         }
     }
 
-    /// Configstring 3 on CoD2 (`CG_StartAmbient`, Mac 0x143de6; cod2-sound.md 7.3), `key`
-    /// its text: crossfades between two slots over `fade_ms`. A row of the same file only
-    /// ramps the volume; a blank or unknown alias changes nothing.
-    pub fn set_cod2_ambient(
+    /// The ambient configstring on CoD2 (`CG_StartAmbient`, Mac 0x143de6; cod2-sound.md 7.3) and
+    /// CoD4 (`iw3mp.exe` 0x43f200, 0x5c4850; cod4-sound.md 4), `key` its text: crossfades between
+    /// two pairs of slots over `fade_ms`.
+    pub fn crossfade_ambient(
         &mut self,
         fs: &dyn AssetSource,
         key: &str,
         alias: Option<&str>,
         fade_ms: i32,
     ) {
-        if self.cod2_ambient_key.as_deref() == Some(key) {
+        if self.ambient_key.as_deref() == Some(key) {
             return;
         }
-        self.cod2_ambient_key = Some(key.to_string());
+        self.ambient_key = Some(key.to_string());
+        let both = self.profile.ambient == AmbientRule::CrossfadeBoth;
         let Some(alias) = alias.map(str::trim).filter(|a| !a.is_empty()) else {
-            return;
-        };
-        let slot = self
-            .cod2_ambient
-            .as_ref()
-            .map_or(cues::AMBIENT_ENTITY_2, |(_, e)| *e);
-        let cue = Cue::on(alias, slot, self.listener.pos);
-        let Some(row) = self.pick_row(&cue, false) else {
-            return;
-        };
-        let live = self
-            .ambient
-            .as_ref()
-            .map(|(_, id)| *id)
-            .filter(|id| self.table.looping(*id).is_some());
-        let fade = fade_ms.max(0);
-        if let (Some(id), Some((cur, _))) = (live, self.cod2_ambient.clone()) {
-            if cur == row {
-                return;
+            if both {
+                (0..4).for_each(|slot| self.fade_out_ambient(slot, fade_ms));
+                self.ambient = None;
             }
-            if cur.file.eq_ignore_ascii_case(&row.file)
-                && cur.looping == row.looping
-                && cur.pitch == row.pitch
-                && cur.channel == row.channel
+            return;
+        };
+        let pick = |a: &mut Self, name: &str| {
+            let cue = Cue::on(name, cues::AMBIENT_SLOTS[0], a.listener.pos);
+            a.pick_row(&cue, false)
+        };
+        let Some(primary) = pick(self, alias) else {
+            return;
+        };
+        let second = primary.secondary.clone().filter(|_| both);
+        let second = second.and_then(|name| pick(self, &name));
+        // A secondary moves to the other pair with its primary alone.
+        let (old, mut pair) = (self.ambient_pair, self.ambient_pair);
+        for (part, row) in [Some(primary), second].into_iter().enumerate() {
+            let slot = old * 2 + part;
+            if let Some(row) = &row
+                && self.keep_ambient(slot, row, fade_ms)
             {
-                let vol = self.rng.range(row.vol.0, row.vol.1) * self.profile.volume_scale;
-                let old = self.ambient_ramps.get(&id).map_or(vol, |r| r.0);
-                let rate = if fade == 0 {
-                    0.0
-                } else {
-                    (vol - old) / fade as f32
-                };
-                self.ambient_ramps.insert(id, (vol, rate));
-                self.cod2_ambient = Some((row, slot));
-                self.ambient = Some((alias.to_string(), id));
-                return;
+                continue;
             }
-            match self.ambient_ramps.get(&id).copied() {
-                _ if fade == 0 => {
-                    self.stop_voice(id);
-                    self.ambient_ramps.remove(&id);
-                }
-                Some((target, _)) if target > 0.0 => {
-                    self.ambient_ramps.insert(id, (0.0, -target / fade as f32));
-                }
-                _ => {}
+            self.fade_out_ambient(slot, fade_ms);
+            let Some(row) = row else { continue };
+            if part == 0 {
+                pair = 1 - old;
             }
+            self.start_ambient(fs, pair * 2 + part, row, fade_ms);
         }
-        // `SND_StartBackground` (Mac 0x4c5c8) on the other slot, ending
-        // whatever still fades there.
-        let next = match slot {
-            cues::AMBIENT_ENTITY => cues::AMBIENT_ENTITY_2,
-            _ => cues::AMBIENT_ENTITY,
+        self.ambient_pair = pair;
+        let playing = self.ambient_tracks[pair * 2].as_ref();
+        self.ambient = playing.map(|(_, id)| (alias.to_string(), *id));
+    }
+
+    /// Whether the track in `slot` plays on as `row`: the same one untouched, a row of the same
+    /// file with its volume ramped.
+    fn keep_ambient(&mut self, slot: usize, row: &AliasRow, fade_ms: i32) -> bool {
+        let Some((cur, id)) = self.ambient_tracks[slot].clone() else {
+            return false;
         };
-        let stale: Vec<VoiceId> = self
-            .ambient_ramps
-            .keys()
-            .copied()
-            .filter(|id| self.table.entity(*id) == Some(next))
-            .collect();
-        for id in stale {
-            self.stop_voice(id);
-            self.ambient_ramps.remove(&id);
+        if self.table.looping(id).is_none() {
+            return false;
+        }
+        if cur == *row {
+            return true;
+        }
+        if !cur.file.eq_ignore_ascii_case(&row.file)
+            || cur.looping != row.looping
+            || cur.pitch != row.pitch
+            || cur.channel != row.channel
+        {
+            return false;
         }
         let vol = self.rng.range(row.vol.0, row.vol.1) * self.profile.volume_scale;
-        let pitch = f64::from(self.rng.range(row.pitch.0, row.pitch.1));
-        let (start, rate) = if fade < 1 {
-            (vol, 0.0)
-        } else {
-            (0.0, vol / fade as f32)
+        let old = self.ambient_ramps.get(&id).map_or(vol, |r| r.0);
+        let rate = match fade_ms {
+            ..1 => 0.0,
+            ms => (vol - old) / ms as f32,
         };
-        self.ambient = None;
-        self.cod2_ambient = None;
-        let started = self.start_row(
-            fs,
-            Resumable {
-                row: row.clone(),
-                source: Source::Entity {
-                    num: next,
-                    pos: self.listener.pos,
-                },
-                volume: start,
-                pitch,
-                from_s: 0.0,
+        self.ambient_ramps.insert(id, (vol, rate));
+        self.ambient_tracks[slot] = Some((row.clone(), id));
+        true
+    }
+
+    /// One slot's track falls to 0 over `fade_ms`, or stops for 0 (`iw3mp.exe` 0x5c4770). One
+    /// already on its way out keeps its rate.
+    fn fade_out_ambient(&mut self, slot: usize, fade_ms: i32) {
+        let Some((_, id)) = &self.ambient_tracks[slot] else {
+            return;
+        };
+        let id = *id;
+        if fade_ms <= 0 {
+            self.stop_voice(id);
+            self.ambient_ramps.remove(&id);
+            self.ambient_tracks[slot] = None;
+        } else if let Some(&(target, _)) = self.ambient_ramps.get(&id)
+            && target > 0.0
+        {
+            self.ambient_ramps
+                .insert(id, (0.0, -target / fade_ms as f32));
+        }
+    }
+
+    /// `SND_StartBackground` (CoD2 Mac 0x4c5c8) on `slot`, ending whatever still fades there.
+    fn start_ambient(&mut self, fs: &dyn AssetSource, slot: usize, row: AliasRow, fade_ms: i32) {
+        self.fade_out_ambient(slot, 0);
+        let vol = self.rng.range(row.vol.0, row.vol.1) * self.profile.volume_scale;
+        let pitch = f64::from(self.rng.range(row.pitch.0, row.pitch.1));
+        let (start, rate) = match fade_ms {
+            ..1 => (vol, 0.0),
+            ms => (0.0, vol / ms as f32),
+        };
+        let resumable = Resumable {
+            row: row.clone(),
+            source: Source::Entity {
+                num: cues::AMBIENT_SLOTS[slot],
+                pos: self.listener.pos,
             },
-            0.0,
-        );
-        if let Some(id) = started {
-            log::info!("audio: ambient {alias}");
+            volume: start,
+            pitch,
+            from_s: 0.0,
+        };
+        if let Some(id) = self.start_row(fs, resumable, 0.0) {
+            log::info!("audio: ambient {}", row.name);
             self.ambient_ramps.insert(id, (vol, rate));
-            self.ambient = Some((alias.to_string(), id));
-            self.cod2_ambient = Some((row, next));
+            self.ambient_tracks[slot] = Some((row, id));
         }
     }
 
@@ -1886,20 +1916,6 @@ impl AudioSystem {
                 self.ambient_asked = Some(alias.to_string());
             }
             self.ambient = Some((alias.to_string(), id));
-        }
-    }
-
-    /// CoD4's ambient configstring with no alias (`CG_StartAmbient`, iw3mp.exe 0x43f200): the
-    /// track fades out over `fade_ms`, or stops for 0.
-    pub fn fade_ambient_out(&mut self, fade_ms: i32) {
-        let Some((_, id)) = self.ambient.take() else {
-            return;
-        };
-        match self.table.volume(id) {
-            Some(v) if fade_ms > 0 => {
-                self.ambient_ramps.insert(id, (0.0, -v / fade_ms as f32));
-            }
-            _ => self.stop_voice(id),
         }
     }
 
@@ -2872,15 +2888,61 @@ mod tests {
         assert!(a.table.looping(shot).is_some());
         assert_eq!(a.table.len(), 3, "the shot, the entity loop, its secondary");
         assert_eq!(a.reap_loops(), 0);
-        // `ambientStop(1)`.
-        a.set_ambient(&fs, Some("veh_loop_layer"));
-        let track = a.ambient.clone().unwrap().1;
-        a.fade_ambient_out(1000);
+    }
+
+    /// `iw3mp.exe` 0x5c4850 (cod4-sound.md 4).
+    #[test]
+    fn cod4_ambients_crossfade_with_their_secondaries() {
+        let fs = Pk3Fs::empty();
+        let csv = "name,file,vol_min,channel,type,loop\n\
+                   a,ambient/a.mp3,0.8,local,streamed,looping\n\
+                   a_sur,ambient/a_sur.mp3,0.4,local,streamed,looping\n\
+                   b,ambient/b.mp3,0.6,local,streamed,looping\n\
+                   b_sur,ambient/b_sur.mp3,0.2,local,streamed,looping\n\
+                   lone,ambient/lone.mp3,1,local,streamed,looping\n";
+        let mut a = cod2_silent(csv);
+        a.profile = AudioProfile {
+            volume_scale: 1.0,
+            ..AudioProfile::COD4
+        };
+        for (name, second) in [("a", "a_sur"), ("b", "b_sur")] {
+            for r in a.aliases.rows.get_mut(name).unwrap() {
+                r.secondary = Some(second.into());
+            }
+        }
+        // Each playing row's volume, by name.
+        let heard = |a: &mut AudioSystem| -> Vec<(String, f32)> {
+            assert_eq!(a.reap_loops(), 0, "every track is kept");
+            let rows = a.rows.iter();
+            let mut v: Vec<_> = rows
+                .filter_map(|(id, r)| Some((r.name.clone(), a.table.volume(*id)?)))
+                .map(|(n, v)| (n, (v * 100.0).round() / 100.0))
+                .collect();
+            v.sort_by(|x, y| x.0.cmp(&y.0));
+            v
+        };
+        let is = |v: &[(&str, f32)]| -> Vec<(String, f32)> {
+            v.iter().map(|(n, v)| (n.to_string(), *v)).collect()
+        };
+        a.crossfade_ambient(&fs, "1", Some("a"), 0);
+        assert_eq!(heard(&mut a), is(&[("a", 0.8), ("a_sur", 0.4)]));
+        a.crossfade_ambient(&fs, "2", Some("b"), 1000);
         a.advance_fades(500.0);
-        assert_eq!(a.reap_loops(), 0, "a fading track is kept");
-        assert_eq!(a.table.volume(track), Some(0.4));
+        let half = [("a", 0.4), ("a_sur", 0.2), ("b", 0.3), ("b_sur", 0.1)];
+        assert_eq!(heard(&mut a), is(&half), "halfway through the crossfade");
         a.advance_fades(600.0);
-        assert_eq!(a.table.volume(track), None);
+        assert_eq!(heard(&mut a), is(&[("b", 0.6), ("b_sur", 0.2)]));
+        // A next track with no secondary fades the last one's out too.
+        a.crossfade_ambient(&fs, "3", Some("lone"), 1000);
+        a.advance_fades(1100.0);
+        assert_eq!(heard(&mut a), is(&[("lone", 1.0)]));
+        a.crossfade_ambient(&fs, "4", Some("a"), 0);
+        // `ambientStop(1)`.
+        a.crossfade_ambient(&fs, "5", None, 1000);
+        a.advance_fades(500.0);
+        assert_eq!(heard(&mut a), is(&[("a", 0.4), ("a_sur", 0.2)]));
+        a.advance_fades(600.0);
+        assert_eq!(heard(&mut a), []);
     }
 
     /// cod4-sound.md 4.
@@ -4153,16 +4215,16 @@ mod tests {
                    amb_b,ambient/b.mp3,0.6,local,streamed,looping\n\
                    amb_b_quiet,ambient/b.mp3,0.2,local,streamed,looping\n";
         let mut a = cod2_silent(csv);
-        a.set_cod2_ambient(&fs, "n\\amb_a\\t\\0", Some("amb_a"), 0);
+        a.crossfade_ambient(&fs, "n\\amb_a\\t\\0", Some("amb_a"), 0);
         let (_, first) = a.ambient.clone().unwrap();
         assert_eq!(a.table.volume(first), Some(0.8));
-        assert_eq!(a.table.entity(first), Some(cues::AMBIENT_ENTITY));
+        assert_eq!(a.table.entity(first), Some(cues::AMBIENT_SLOTS[0]));
         // The same text again is not a new `CG_StartAmbient`.
-        a.set_cod2_ambient(&fs, "n\\amb_a\\t\\0", Some("amb_a"), 0);
+        a.crossfade_ambient(&fs, "n\\amb_a\\t\\0", Some("amb_a"), 0);
         assert_eq!(a.table.len(), 1);
-        a.set_cod2_ambient(&fs, "n\\amb_b\\t\\2000", Some("amb_b"), 1000);
+        a.crossfade_ambient(&fs, "n\\amb_b\\t\\2000", Some("amb_b"), 1000);
         let (_, second) = a.ambient.clone().unwrap();
-        assert_eq!(a.table.entity(second), Some(cues::AMBIENT_ENTITY_2));
+        assert_eq!(a.table.entity(second), Some(cues::AMBIENT_SLOTS[2]));
         assert_eq!(a.table.volume(second), Some(0.0));
         a.advance_fades(500.0);
         assert!((a.table.volume(first).unwrap() - 0.4).abs() < 1e-5);
@@ -4171,18 +4233,18 @@ mod tests {
         assert_eq!(a.table.volume(first), None);
         assert_eq!(a.table.volume(second), Some(0.6));
         // Same file, loop, pitch and channel: the volume ramps, no restart.
-        a.set_cod2_ambient(&fs, "n\\amb_b_quiet\\t\\4000", Some("amb_b_quiet"), 400);
+        a.crossfade_ambient(&fs, "n\\amb_b_quiet\\t\\4000", Some("amb_b_quiet"), 400);
         assert_eq!(a.ambient.as_ref().map(|x| x.1), Some(second));
         a.advance_fades(200.0);
         assert!((a.table.volume(second).unwrap() - 0.4).abs() < 1e-5);
         a.advance_fades(300.0);
         assert!((a.table.volume(second).unwrap() - 0.2).abs() < 1e-5);
         // `ambientStop`: nothing to pick, nothing changes.
-        a.set_cod2_ambient(&fs, "t\\5000", None, 1000);
+        a.crossfade_ambient(&fs, "t\\5000", None, 1000);
         a.advance_fades(2000.0);
         assert_eq!(a.table.volume(second), Some(0.2));
         // A cut (fade 0) stops the old track at once.
-        a.set_cod2_ambient(&fs, "n\\amb_a\\t\\6000", Some("amb_a"), 0);
+        a.crossfade_ambient(&fs, "n\\amb_a\\t\\6000", Some("amb_a"), 0);
         assert_eq!(a.table.volume(second), None);
         assert_eq!(a.table.len(), 1);
     }

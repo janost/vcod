@@ -508,8 +508,17 @@ impl Missile {
 
     /// `G_RunMissile`'s move trace under every protocol's clipmask 0x2802091 (1.1d 0x544a0, UO
     /// 0x5f7ad; 11.1), which meets the 0x2080 kerb brushes too.
-    fn trace(&self, world: &CollisionWorld, from: Vec3, to: Vec3) -> vcod_common::collision::Trace {
-        let tr = world.missile_trace(from, to);
+    fn trace(
+        &self,
+        world: &CollisionWorld,
+        from: Vec3,
+        to: Vec3,
+        skip: Option<u32>,
+    ) -> vcod_common::collision::Trace {
+        let tr = match skip {
+            Some(entity) => world.missile_trace_past(from, to, entity),
+            None => world.missile_trace(from, to),
+        };
         // UO's `G_MissileTrace`: start-solid in a sky brush is a clean miss,
         // which is how a UO missile pushed into the sky flies on above it.
         if self.uo && tr.startsolid && world.point_contents(from) & CONTENTS_SKY != 0 {
@@ -520,7 +529,7 @@ impl Missile {
 
     /// `G_RunMissile`'s `trap_LocationalTrace` (1.1 0x54095, UO `G_MissileTrace` 0x5edc0): the
     /// world, script models and UO's vehicles, and every live body but the passed owner's on its
-    /// posed bones under `bulletPriorityMap`.
+    /// posed bones under `bulletPriorityMap`. `skip`'s contents read 0.
     fn full_trace(
         &self,
         world: &CollisionWorld,
@@ -529,6 +538,7 @@ impl Missile {
         bones: Option<&mut crate::game::combat::BoneTraceCtx>,
         from: Vec3,
         to: Vec3,
+        skip: Option<u32>,
     ) -> MissileHit {
         let arith = if self.kept() {
             vcod_common::patch::Arith::Kept
@@ -543,14 +553,14 @@ impl Missile {
             .map(|v| v.0)
             .or_else(|| self.passes().map(|p| p as u32));
         let mut hit = MissileHit {
-            tr: self.trace(world, from, to),
+            tr: self.trace(world, from, to, skip),
             player: None,
             model: None,
             model_takes_damage: false,
             model_body: false,
         };
         for m in models {
-            if pass.is_some_and(|p| m.id.0 == p || m.owner == Some(p)) {
+            if skip == Some(m.id.0) || pass.is_some_and(|p| m.id.0 == p || m.owner == Some(p)) {
                 continue;
             }
             if let Some((f, n, flags)) = m.clip(from, to, MISSILE_MODEL_MASK, hit.tr.fraction) {
@@ -565,6 +575,7 @@ impl Missile {
         }
         let bodies: Vec<crate::game::combat::HitBody> = sims
             .iter()
+            .filter(|(slot, _)| skip != Some(*slot as u32))
             .filter_map(|(slot, sim)| sim.hit_body(*slot))
             .collect();
         if let Some(h) = crate::game::combat::trace_bodies_faced(
@@ -616,13 +627,14 @@ impl Missile {
 
     /// One `G_RunMissile` (12): fly to where the arc says this frame, then
     /// bounce, rest or carry on. The caller checks the fuse afterwards, the
-    /// way `G_RunThink` closes retail's frame.
+    /// way `G_RunThink` closes retail's frame. `grenades_pass` answers for an entity number.
     pub fn step(
         &mut self,
         world: Option<&CollisionWorld>,
         sims: &[(usize, &ClientSim)],
         models: &[crate::game::combat::PlacedModel],
         mut bones: Option<&mut crate::game::combat::BoneTraceCtx>,
+        grenades_pass: &dyn Fn(u32) -> bool,
         draws: &mut Draws,
         now_ms: i32,
     ) -> Stepped {
@@ -662,6 +674,7 @@ impl Missile {
                 bones.as_deref_mut(),
                 self.origin,
                 below,
+                None,
             );
             if down.tr.fraction >= 1.0 {
                 self.traj = Trajectory {
@@ -698,13 +711,14 @@ impl Missile {
         // every frame. A fast move out of water traces water too (12.1).
         let wet = self.traj.delta.z.abs() > WATER_ENTRY_SPEED
             && world.point_contents(self.origin) & CONTENTS_WATER == 0;
+        let from = self.origin;
         let MissileHit {
             mut tr,
             mut player,
             mut model,
             mut model_takes_damage,
             mut model_body,
-        } = self.full_trace(world, sims, models, bones.as_deref_mut(), self.origin, to);
+        } = self.full_trace(world, sims, models, bones.as_deref_mut(), from, to, None);
         if wet
             && let Some(w) = world.water_hit(self.origin, to)
             && w.fraction < tr.fraction
@@ -719,6 +733,27 @@ impl Missile {
         if self.uo && tr.surface_flags & SURF_SKY != 0 {
             tr.endpos -= tr.normal * UO_SKY_PUSH;
         }
+        // A thrown grenade's move runs again without what `disableGrenadeBounce` marked, the snap
+        // below does not (UO 0x5f28a; 12.1).
+        let struck =
+            (player.map(|slot| slot as u32).or(model)).unwrap_or_else(|| world.entity_num(&tr));
+        if self.shell.is_none() && !self.rocket && grenades_pass(struck) {
+            MissileHit {
+                tr,
+                player,
+                model,
+                model_takes_damage,
+                model_body,
+            } = self.full_trace(
+                world,
+                sims,
+                models,
+                bones.as_deref_mut(),
+                from,
+                to,
+                Some(struck),
+            );
+        }
         self.origin = tr.endpos;
         // `r.currentOrigin` takes the end, then a start-solid move reads as
         // a contact (1.1 0x5420c, UO 0x5f367).
@@ -730,7 +765,7 @@ impl Missile {
             // On 1.1 a grenade on a player's bones snaps to them (0x542a4); 1.5 and UO snap onto
             // the world only (1.5b 0x54ffe, UO 0x5f44d; 12.2).
             let below = self.origin - Vec3::Z * GROUND_SNAP;
-            let down = self.full_trace(world, sims, models, bones, self.origin, below);
+            let down = self.full_trace(world, sims, models, bones, self.origin, below, None);
             let onto = !self.falls
                 || (down.player.is_none()
                     && down.model.is_none()
@@ -1363,7 +1398,8 @@ impl Missiles {
         let mut now = 0;
         while now < fuse_ms {
             now += crate::server::FRAME_MS;
-            if m.step(Some(world), &[], models, None, &mut draws, now) == Stepped::Freed {
+            if m.step(Some(world), &[], models, None, &|_| false, &mut draws, now) == Stepped::Freed
+            {
                 break;
             }
             at.push(m.origin);
@@ -1582,7 +1618,8 @@ impl Missiles {
         };
         let ids: Vec<EntId> = self.live.iter().map(|m| m.id).collect();
         for id in ids {
-            match self.run_one(id, world, sims, models, bones.as_deref_mut(), now_ms) {
+            let bones = bones.as_deref_mut();
+            match self.run_one(id, world, sims, models, bones, &|_| false, now_ms) {
                 Some(Turn::Exploded(x)) => frame.exploded.push(x),
                 Some(Turn::Freed) => frame.freed.push(id),
                 _ => {}
@@ -1612,6 +1649,7 @@ impl Missiles {
         sims: &[(usize, &ClientSim)],
         models: &[crate::game::combat::PlacedModel],
         bones: Option<&mut crate::game::combat::BoneTraceCtx>,
+        grenades_pass: &dyn Fn(u32) -> bool,
         now_ms: i32,
     ) -> Option<Turn> {
         let i = self.live.iter().position(|m| m.id == id)?;
@@ -1619,7 +1657,15 @@ impl Missiles {
         if let Some(free_at) = m.free_at_ms {
             // A popped smoke grenade, or one whose fuse a free replaced, flies on; `G_FreeEntity`
             // is its think.
-            let stepped = m.step(world, sims, models, bones, &mut self.draws, now_ms);
+            let stepped = m.step(
+                world,
+                sims,
+                models,
+                bones,
+                grenades_pass,
+                &mut self.draws,
+                now_ms,
+            );
             self.splashes.extend(m.splash.take());
             if let Stepped::Struck(c) = stepped {
                 // A shell still goes off on contact and rides out its event.
@@ -1641,7 +1687,15 @@ impl Missiles {
             }
             return Some(Turn::Flew);
         }
-        let stepped = m.step(world, sims, models, bones, &mut self.draws, now_ms);
+        let stepped = m.step(
+            world,
+            sims,
+            models,
+            bones,
+            grenades_pass,
+            &mut self.draws,
+            now_ms,
+        );
         self.splashes.extend(m.splash.take());
         let m = &mut self.live[i];
         match stepped {
@@ -1915,8 +1969,15 @@ mod tests {
         let mut bounces = 0;
         for f in 1..=80 {
             for m in ms.missiles_mut() {
-                if m.step(Some(&world), &[], &[], None, &mut Draws::default(), f * 50)
-                    == Stepped::Bounced
+                if m.step(
+                    Some(&world),
+                    &[],
+                    &[],
+                    None,
+                    &|_| false,
+                    &mut Draws::default(),
+                    f * 50,
+                ) == Stepped::Bounced
                 {
                     bounces += 1;
                 }
@@ -2132,8 +2193,15 @@ mod tests {
         let mut loud = 0;
         for f in 1..=80 {
             for m in ms.missiles_mut() {
-                if m.step(Some(&world), &[], &[], None, &mut Draws::default(), f * 50)
-                    == Stepped::Bounced
+                if m.step(
+                    Some(&world),
+                    &[],
+                    &[],
+                    None,
+                    &|_| false,
+                    &mut Draws::default(),
+                    f * 50,
+                ) == Stepped::Bounced
                 {
                     loud += 1;
                 }
@@ -2178,6 +2246,7 @@ mod tests {
                 &sims,
                 &[],
                 None,
+                &|_| false,
                 &mut Draws::default(),
                 f * 50,
             );
@@ -2269,11 +2338,27 @@ mod tests {
                 delta: Vec3::ZERO,
             };
             m.ground = ground;
-            m.step(Some(&world), &[], &[], None, &mut Draws::default(), 1000);
+            m.step(
+                Some(&world),
+                &[],
+                &[],
+                None,
+                &|_| false,
+                &mut Draws::default(),
+                1000,
+            );
             let want = if drops { TR_GRAVITY } else { TR_STATIONARY };
             assert_eq!(m.traj.tr_type, want, "falls {falls} ground {ground}");
             assert_eq!((m.origin, m.ground), (at, ground));
-            m.step(Some(&world), &[], &[], None, &mut Draws::default(), 1050);
+            m.step(
+                Some(&world),
+                &[],
+                &[],
+                None,
+                &|_| false,
+                &mut Draws::default(),
+                1050,
+            );
             assert_eq!(m.origin.z < at.z, drops, "falls {falls} ground {ground}");
         }
     }
@@ -2323,7 +2408,15 @@ mod tests {
             );
             let m = ms.missiles_mut().next().unwrap();
             let models = std::slice::from_ref(&top);
-            m.step(Some(&world), &[], models, None, &mut Draws::default(), 1050);
+            m.step(
+                Some(&world),
+                &[],
+                models,
+                None,
+                &|_| false,
+                &mut Draws::default(),
+                1050,
+            );
             assert_eq!(m.ground, 200, "falls {falls}: {}", m.origin);
             // The clip leaves the strike an eighth off the face.
             let lift = if falls { 0.0 } else { GROUND_SNAP };
@@ -2427,6 +2520,7 @@ mod tests {
                 &[],
                 std::slice::from_ref(&top),
                 None,
+                &|_| false,
                 &mut Draws::default(),
                 1050,
             );
@@ -2455,7 +2549,16 @@ mod tests {
         );
         let m = ms.missiles_mut().next().unwrap();
         let mut f = 1;
-        while m.step(Some(&world), &[], &[], None, &mut Draws::default(), f * 50) == Stepped::Flew {
+        while m.step(
+            Some(&world),
+            &[],
+            &[],
+            None,
+            &|_| false,
+            &mut Draws::default(),
+            f * 50,
+        ) == Stepped::Flew
+        {
             f += 1;
         }
         let d = m.traj.delta;
@@ -2482,7 +2585,16 @@ mod tests {
         );
         let m = ms.missiles_mut().next().unwrap();
         let mut f = 1;
-        while m.step(Some(&world), &[], &[], None, &mut Draws::default(), f * 50) == Stepped::Flew {
+        while m.step(
+            Some(&world),
+            &[],
+            &[],
+            None,
+            &|_| false,
+            &mut Draws::default(),
+            f * 50,
+        ) == Stepped::Flew
+        {
             f += 1;
         }
         let d = m.traj.delta;
@@ -2529,7 +2641,7 @@ mod tests {
             );
             let mut freed = None;
             for f in 1..20 {
-                match ms.run_one(id, Some(&world), &[], &[], None, f * 50) {
+                match ms.run_one(id, Some(&world), &[], &[], None, &|_| false, f * 50) {
                     Some(Turn::Freed) => {
                         freed = Some(f);
                         break;
@@ -2566,7 +2678,7 @@ mod tests {
         );
         let mut zs = Vec::new();
         for f in 1..40 {
-            let turn = ms.run_one(id, Some(&world), &[], &[], None, f * 50);
+            let turn = ms.run_one(id, Some(&world), &[], &[], None, &|_| false, f * 50);
             assert!(!matches!(turn, Some(Turn::Freed)), "freed at the sky");
             let m = ms.missiles().iter().find(|m| m.id == id).unwrap();
             zs.push(m.origin.z);
@@ -2785,7 +2897,7 @@ mod tests {
             let to = Vec3::new(0.0, 200.0, 32.0);
             armed(&mut ms, &mut host, &mut vm, from, Vec3::ZERO, 0);
             let m = &ms.missiles()[0];
-            let hit = m.full_trace(&world, &[], &[], None, from, to);
+            let hit = m.full_trace(&world, &[], &[], None, from, to, None);
             assert!(hit.tr.startsolid);
             assert_eq!(hit.tr.fraction == 0.0, falls, "{:?}", hit.tr);
             if falls {
@@ -2811,7 +2923,7 @@ mod tests {
             let from = Vec3::new(0.0, 0.0, 32.0);
             let to = Vec3::new(0.0, 200.0, 32.0);
             armed(&mut ms, &mut host, &mut vm, from, Vec3::ZERO, 0);
-            let hit = ms.missiles()[0].full_trace(&world, &[], &[], None, from, to);
+            let hit = ms.missiles()[0].full_trace(&world, &[], &[], None, from, to, None);
             assert!(
                 (hit.tr.endpos.y - 64.0).abs() < 0.2,
                 "uo {uo}: {:?}",
@@ -2954,6 +3066,34 @@ mod tests {
         assert!(!ms.contains(id));
     }
 
+    /// `G_RunMissile` (UO 0x5f28a) traces again with the struck entity's contents 0.
+    #[test]
+    fn a_grenade_flies_through_what_disable_grenade_bounce_marked() {
+        let world = vcod_common::collision::submodel_test_world(
+            "{\n\"classname\" \"script_brushmodel\"\n\"model\" \"*1\"\n}\n",
+            &[([-8.0, -64.0, 0.0], [8.0, 64.0, 128.0])],
+        );
+        world.set_model_entity(1, 300);
+        world.set_model_linked(1, true);
+        world.set_model_pose(1, Vec3::new(400.0, 0.0, 0.0), Vec3::ZERO);
+        for (marked, past) in [(299, false), (300, true)] {
+            let (mut vm, mut host) = crate::game::testing::fixture();
+            let mut ms = Missiles {
+                uo: true,
+                falls: true,
+                ..Missiles::default()
+            };
+            let from = Vec3::new(0.0, 0.0, 60.0);
+            let speed = Vec3::new(1000.0, 0.0, 200.0);
+            let id = armed(&mut ms, &mut host, &mut vm, from, speed, 0);
+            for f in 1..=10 {
+                ms.run_one(id, Some(&world), &[], &[], None, &|n| n == marked, f * 50);
+            }
+            let at = ms.origin_of(id).unwrap();
+            assert_eq!(at.x > 408.0, past, "{marked} marked: {at}");
+        }
+    }
+
     /// The caller's mark is UO's 0x100000, for the impact row's `vehicle` column.
     #[test]
     fn a_shell_on_a_vehicle_names_it_and_marks_the_explode() {
@@ -2996,7 +3136,7 @@ mod tests {
             .unwrap();
         let x = (1..=10)
             .find_map(
-                |f| match ms.run_one(id, Some(&world), &[], &[], None, f * 50) {
+                |f| match ms.run_one(id, Some(&world), &[], &[], None, &|_| false, f * 50) {
                     Some(Turn::Exploded(x)) => Some(x),
                     _ => None,
                 },
@@ -3046,7 +3186,9 @@ mod tests {
         assert_eq!(ms.entities(p).count(), 0, "unsent while it hangs");
         let mut x = None;
         for f in 1..=60 {
-            if let Some(Turn::Exploded(e)) = ms.run_one(id, Some(&world), &[], &[], None, f * 50) {
+            if let Some(Turn::Exploded(e)) =
+                ms.run_one(id, Some(&world), &[], &[], None, &|_| false, f * 50)
+            {
                 x = Some((f * 50, e));
                 break;
             }
@@ -3096,7 +3238,9 @@ mod tests {
         let mut went = Vec::new();
         for f in 1..=400 {
             for &id in &ids {
-                if let Some(Turn::Exploded(x)) = ms.run_one(id, None, &[], &[], None, f * 50) {
+                if let Some(Turn::Exploded(x)) =
+                    ms.run_one(id, None, &[], &[], None, &|_| false, f * 50)
+                {
                     went.push((f * 50, x.owner, x.mod_));
                 }
             }
@@ -3143,7 +3287,9 @@ mod tests {
         let mut went = Vec::new();
         for f in 1..=400 {
             for &id in &ids {
-                if let Some(Turn::Exploded(x)) = ms.run_one(id, None, &[], &[], None, f * 50) {
+                if let Some(Turn::Exploded(x)) =
+                    ms.run_one(id, None, &[], &[], None, &|_| false, f * 50)
+                {
                     went.push((f * 50, x.owner, x.mod_));
                 }
             }
@@ -3178,10 +3324,12 @@ mod tests {
             .with_cx(|cx| ms.fire_rocket(ents, cx, 0, 42, Vec3::ZERO, Vec3::X, shell, 6, false, 0))
             .unwrap();
         let x = (1..=400)
-            .find_map(|f| match ms.run_one(id, None, &[], &[], None, f * 50) {
-                Some(Turn::Exploded(x)) => Some((f * 50, x.mod_)),
-                _ => None,
-            })
+            .find_map(
+                |f| match ms.run_one(id, None, &[], &[], None, &|_| false, f * 50) {
+                    Some(Turn::Exploded(x)) => Some((f * 50, x.mod_)),
+                    _ => None,
+                },
+            )
             .expect("its fuse ran out");
         assert_eq!(x, (ROCKET_LIFE_MS, "MOD_PROJECTILE_SPLASH"));
     }
@@ -3212,7 +3360,7 @@ mod tests {
             (1..=60)
                 .find(|f| {
                     matches!(
-                        ms.run_one(id, Some(&world), &[], &[], None, f * 50),
+                        ms.run_one(id, Some(&world), &[], &[], None, &|_| false, f * 50),
                         Some(Turn::Exploded(_))
                     )
                 })
@@ -3228,14 +3376,22 @@ mod tests {
         for t in (at + 50..=at + EVENT_VALID_MS).step_by(50) {
             assert!(
                 matches!(
-                    ms.run_one(id, Some(&world), &[], &[], None, t),
+                    ms.run_one(id, Some(&world), &[], &[], None, &|_| false, t),
                     Some(Turn::Flew)
                 ),
                 "{t}"
             );
         }
         assert!(matches!(
-            ms.run_one(id, Some(&world), &[], &[], None, at + EVENT_VALID_MS + 50),
+            ms.run_one(
+                id,
+                Some(&world),
+                &[],
+                &[],
+                None,
+                &|_| false,
+                at + EVENT_VALID_MS + 50
+            ),
             Some(Turn::Freed)
         ));
     }
@@ -3375,7 +3531,15 @@ mod tests {
         let mut now = launch.pos.1;
         while now < rows.last().unwrap().time {
             now += 50;
-            m.step(Some(&world.collision), &[], &[], None, &mut draws, now);
+            m.step(
+                Some(&world.collision),
+                &[],
+                &[],
+                None,
+                &|_| false,
+                &mut draws,
+                now,
+            );
             let bits = |v: Vec3| v.to_array().map(f32::to_bits);
             // UO sends `apos.trBase` as 16-bit angles (`bits -100`,
             // coduo-diff.md 3): the 65536ths `MSG_WriteDeltaEntity` keeps.

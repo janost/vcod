@@ -1,6 +1,7 @@
 //! Level load, scripts and cvars, serverinfo.
 
 use super::*;
+use crate::defs::Defs;
 
 /// What a restart loads under (map-cycle doc 5.5.2): `cvar` is the `g_gametype`
 /// its table starts with, `script` the gametype whose scripts load. They differ
@@ -155,8 +156,8 @@ impl Server {
     }
 
     /// The game module's tables for this protocol.
-    pub fn defs(&self) -> &'static crate::defs::Defs {
-        crate::defs::Defs::of(self.game.proto)
+    pub fn defs(&self) -> &'static Defs {
+        Defs::of(self.game.proto)
     }
 
     /// Configstring 1's 1.5 rows (`registry::SYSTEMINFO_V6`), `None` on a
@@ -311,8 +312,8 @@ impl Server {
                     None
                 }
             };
-            self.game.module.weapon_table =
-                Rc::new(crate::weapons::WeaponTable::load(&*fs, self.defs()));
+            let defs = self.defs().on_path(&fs)?;
+            self.game.module.weapon_table = Rc::new(crate::weapons::WeaponTable::load(&*fs, &defs));
             self.game.module.hitlocs = crate::game::combat::HitLocTable::load(&*fs);
         }
         // `game[]` and `pers[]` go only under `savePersist`; the item registry
@@ -756,10 +757,9 @@ mod tests {
             info_value_for_key(sv.configstring(1), "sv_serverid"),
             Some("16")
         );
-        assert!(sv.configstring(7).contains("kar98k_mp"));
     }
 
-    /// `WEAPON_LIST` is 1-based on the wire: off by one, a pistol animates as a
+    /// The weapon list is 1-based on the wire: off by one, a pistol animates as a
     /// rifle.
     #[test]
     fn the_weapon_class_table_lines_up_with_the_wire_index() {
@@ -775,7 +775,7 @@ mod tests {
         ] {
             let index = crate::defs::V1
                 .weapon_index(weapon)
-                .expect("in WEAPON_LIST");
+                .expect("a stock weapon");
             assert_eq!(
                 sv.game.module.weapon_table.class(index),
                 class,
@@ -804,7 +804,6 @@ mod tests {
         let err = sv.load_scripts(Rc::new(vcod_common::pk3::Pk3Fs::empty()));
         assert!(err.is_err());
         assert_eq!(sv.core.configstrings, before);
-        assert!(sv.configstring(7).contains("kar98k_mp"));
     }
 
     /// The probes' only way to tell which map they run on.

@@ -53,6 +53,9 @@ pub struct Interner {
     /// A vector renders as `(%g, %g, %g)`, CoD2's `SL_GetStringForVector`,
     /// not 1.1's two decimals (`value::format_number`).
     pub vectors_g: bool,
+    /// A string argument reads as the number it spells (`Cx::as_float`), CoD1's rule; CoD2 and
+    /// CoD4 refuse it.
+    pub string_numbers: bool,
     bytes: usize,
     memory: usize,
 }
@@ -83,6 +86,7 @@ impl Default for Interner {
             temp_new: 0,
             temp_kept: 0,
             vectors_g: false,
+            string_numbers: true,
             bytes: 0,
             memory: 0,
         }
@@ -105,6 +109,7 @@ impl Clone for Interner {
             temp_new: self.temp_new,
             temp_kept: self.temp_kept,
             vectors_g: self.vectors_g,
+            string_numbers: self.string_numbers,
             bytes: self.bytes,
             memory: self.memory,
         }

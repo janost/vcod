@@ -302,9 +302,18 @@ impl ScriptRuntime {
             vcod_common::patch::Arith::for_protocol(host.defs.proto),
         );
         let grenade = host.missiles.grenade_at(id);
-        let turn = host
-            .missiles
-            .run_one(id, world, sims, &models, bones.as_mut(), now_ms)?;
+        let turn = host.missiles.run_one(
+            id,
+            world,
+            sims,
+            &models,
+            bones.as_mut(),
+            &|n| {
+                let struck = host.ents.handle(n).and_then(|e| host.ents.get(e));
+                struck.is_some_and(|e| e.grenades_pass)
+            },
+            now_ms,
+        )?;
         // `G_GrenadeTouchTriggerDamage` over the move: after its link, ahead of the fuse's think
         // (combat doc 12.2, 14.8).
         if let Some((from, weapon)) = grenade

@@ -84,6 +84,9 @@ impl BuiltinSet {
                     .expect("a CoD2 handler for a name CoD2 lists");
                 e.imp = Some(imp);
             }
+            for n in super::cod2::LACKS {
+                set.names.get_mut(n).expect("a name CoD2 lists").imp = None;
+            }
             set
         })
     }

@@ -97,6 +97,8 @@ pub struct BodyFrame {
     pub waist_pitch: f32,
     /// `clientNum`: a body's clock phase.
     pub client_num: i32,
+    /// A drawn body's `eType` 2 ([`PlayerBody::drawn_controls`]).
+    pub corpse: bool,
 }
 
 impl BodyFrame {
@@ -114,6 +116,7 @@ impl BodyFrame {
             torso_pitch: e.f32_at(crate::field!(F, "fTorsoPitch")),
             waist_pitch: e.f32_at(crate::field!(F, "fWaistPitch")),
             client_num: e.i32_at(crate::field!(F, "clientNum")),
+            corpse: e.i32_at(crate::field!(F, "eType")) == crate::net::events::ET_CORPSE,
         }
     }
 
@@ -535,6 +538,13 @@ impl PlayerBody {
         &self.controls
     }
 
+    /// The controls that turn the pose. `BG_Player_DoControllers` (Mac 0x182b82) zeroes every one of
+    /// a `gunner`'s; the cgame runs none for a corpse (`CG_DObjCalcPose`, Mac 0x16403c; `iw3mp.exe`
+    /// 0x446d40; cod2-player-anims.md 6).
+    pub fn drawn_controls(&self, f: &BodyFrame, gunner: bool) -> Option<Controllers> {
+        (!gunner && !f.corpse).then_some(self.controls)
+    }
+
     /// Reads both channels' weights `ms` ahead of their node times
     /// ([`ChannelClock::set_weight_lead`]): 1.7's server bodies.
     pub fn set_weight_lead(&mut self, ms: i32) {
@@ -585,9 +595,7 @@ impl PlayerBody {
             turret_leaves: turret,
             turret_left: None,
             seat_leaves: Vec::new(),
-            // `BG_Player_DoControllers` (Mac 0x182b82) zeroes every
-            // control of a gunner (`eFlags & 0x300`).
-            controllers: turret.is_none().then_some(self.controls),
+            controllers: self.drawn_controls(f, turret.is_some()),
             leaf_times: Vec::new(),
             node_time,
             arith: vcod_common::patch::Arith::Stored,

@@ -1,9 +1,8 @@
 //! HUD element builtins: the allocators and the methods that write what no script field of a
 //! `g_hudelems` record reaches (`crate::game::entity::HudState`). The wire side is
-//! cod11-hud-protocol.md 5, the field table object model doc 3 and 9. Not there: `reset`, which no
-//! stock gametype calls.
+//! cod11-hud-protocol.md 5, the field table object model doc 3 and 9.
 
-use super::args::{as_float, as_int};
+use super::args::float;
 use crate::game::builtins::entity::entity_receiver;
 use crate::game::entity::{FIRST_HUD_ELEM, HudState};
 use crate::game::host::GameHost;
@@ -129,13 +128,12 @@ pub fn set_text(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
 
 /// `<hudelem> setValue(number)` (0x4c684, method 8): type 2 with the float
 /// at +0x64.
-pub fn set_value(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+pub fn set_value(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
-    let v = match args {
-        [Value::Int(i)] => *i as f32,
-        [Value::Float(f)] => *f,
-        _ => return Err(ErrorKind::BadType("setValue takes one number")),
+    let [v] = args else {
+        return Err(ErrorKind::BadType("setValue takes one number"));
     };
+    let v = float(cx, Some(v), "setValue takes one number")?;
     with_hud(host, id, |h| {
         h.clear_payload();
         h.elem_type = elem_type::VALUE;
@@ -219,11 +217,11 @@ pub fn set_shader(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
     let (name, w, h, st) = match args {
         [name] => (name, 0, 0, (1.0, 1.0)),
         [name, w, h, rest @ ..] if rest.is_empty() || (uo && rest.len() == 2) => {
-            let (Some(w), Some(h)) = (as_int(w), as_int(h)) else {
+            let (Some(w), Some(h)) = (cx.as_int(*w), cx.as_int(*h)) else {
                 return Err(ErrorKind::BadType("setShader takes a numeric size"));
             };
             let st = match rest {
-                [s, t] => match (as_float(s), as_float(t)) {
+                [s, t] => match (cx.as_float(*s), cx.as_float(*t)) {
                     (Some(s), Some(t)) => (s, t),
                     _ => return Err(ErrorKind::BadType("setShader takes numeric texcoords")),
                 },
@@ -259,6 +257,23 @@ pub fn destroy(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -
     Ok(Value::Undefined)
 }
 
+/// CoD2's `<hudelem> reset()` (0x81047ba): a new element's defaults over all but the client and the
+/// team it is drawn for.
+pub(super) fn reset(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+    let id = hud_receiver(host, recv)?;
+    with_hud(host, id, |h| {
+        *h = HudState {
+            owner: h.owner,
+            team: h.team,
+            ..HudState::default()
+        }
+    })?;
+    if let Some(e) = host.ents.get_mut(id) {
+        e.engine = crate::game::entity::hud_defaults(false);
+    }
+    Ok(Value::Undefined)
+}
+
 /// Edits one record's [`HudState`]. The receiver check has already run, so
 /// a record missing here is a bug rather than a script error.
 pub(crate) fn with_hud(
@@ -275,37 +290,43 @@ pub(crate) fn with_hud(
 
 /// `<hudelem> setTimer(seconds)` (0x4b8e4): a countdown to an absolute time. The ms round up
 /// (0x4b942, so 0.0005 s is 1 ms), and a time not above zero is an error.
-pub fn set_timer(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
-    set_any_timer(host, recv, args, elem_type::TIMER_DOWN, true)
+pub fn set_timer(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    set_any_timer(host, cx, recv, args, elem_type::TIMER_DOWN, true)
 }
 
 /// `setTimerUp` (0x4ba04): the one timer with no `> 0` check, so `bel.gsc`'s `setTimerUp(0)` starts
 /// a clock at zero (cod11-gametypes-re-bel.md 5).
-pub fn set_timer_up(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
-    set_any_timer(host, recv, args, elem_type::TIMER_UP, false)
+pub fn set_timer_up(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    set_any_timer(host, cx, recv, args, elem_type::TIMER_UP, false)
 }
 
 /// `setTenthsTimer` (0x4baf4, method 4): tenths of a second, counting down.
 /// `dm.gsc`'s killcam clock is one.
-pub fn set_tenths_timer(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
-    set_any_timer(host, recv, args, elem_type::TENTHS_DOWN, true)
+pub fn set_tenths_timer(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    set_any_timer(host, cx, recv, args, elem_type::TENTHS_DOWN, true)
 }
 
 /// `setTenthsTimerUp` (0x4bc14, method 5).
-pub fn set_tenths_timer_up(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
-    set_any_timer(host, recv, args, elem_type::TENTHS_UP, true)
+pub fn set_tenths_timer_up(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    set_any_timer(host, cx, recv, args, elem_type::TENTHS_UP, true)
 }
 
 /// What the four timer methods share; the type code differs, which the
 /// client reads as seconds or tenths, up or down, and so does whether a time
 /// not above zero is refused.
-fn set_any_timer(host: &mut GameHost, recv: Recv, args: &[Value], ty: i32, positive: bool) -> Ret {
+fn set_any_timer(
+    host: &mut GameHost,
+    cx: &Cx,
+    recv: Recv,
+    args: &[Value],
+    ty: i32,
+    positive: bool,
+) -> Ret {
     let id = hud_receiver(host, recv)?;
-    let seconds = match args {
-        [Value::Int(i)] => *i as f32,
-        [Value::Float(f)] => *f,
-        _ => return Err(ErrorKind::BadType("a timer takes a time in seconds")),
+    let [seconds] = args else {
+        return Err(ErrorKind::BadType("a timer takes a time in seconds"));
     };
+    let seconds = float(cx, Some(seconds), "a timer takes a time in seconds")?;
     let ms = (seconds * 1000.0).ceil() as i32;
     if positive && ms <= 0 {
         return Err(ErrorKind::BadType("a timer's time must be above zero"));
@@ -338,16 +359,15 @@ fn set_any_clock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], t
             "USAGE: <hudelem> setClock(time_in_seconds, total_clock_time_in_seconds, shadername[, width, height])",
         ));
     }
-    let ms = |v: Value| match v {
-        Value::Int(i) => Ok((i as f32 * 1000.0).ceil() as i32),
-        Value::Float(f) => Ok((f * 1000.0).ceil() as i32),
-        _ => Err(ErrorKind::BadType("a clock takes times in seconds")),
+    let ms = |cx: &Cx, v: &Value| {
+        let seconds = float(cx, Some(v), "a clock takes times in seconds")?;
+        Ok((seconds * 1000.0).ceil() as i32)
     };
-    let time = ms(args[0])?;
+    let time = ms(cx, &args[0])?;
     if time < 1 && ty != elem_type::CLOCK_UP {
         return Err(ErrorKind::BadType("a clock's time must be above zero"));
     }
-    let duration = ms(args[1])?;
+    let duration = ms(cx, &args[1])?;
     if duration < 1 {
         return Err(ErrorKind::BadType("a clock's duration must be above zero"));
     }
@@ -359,7 +379,7 @@ fn set_any_clock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], t
         .allocators
         .shader_index(&mut host.configstrings, &name, host.initializing)?;
     let (w, h) = match args.get(3..5) {
-        Some([w, h]) => match (as_int(w), as_int(h)) {
+        Some([w, h]) => match (cx.as_int(*w), cx.as_int(*h)) {
             (Some(w), Some(h)) if w >= 0 && h >= 0 => (w, h),
             _ => return Err(ErrorKind::BadType("a clock's size must be at least 0")),
         },
@@ -380,12 +400,8 @@ fn set_any_clock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], t
 
 /// Seconds to the nearest ms, not the timers' round-up; outside `0 < seconds <= 60` is an error
 /// (object model doc 23.4).
-fn tween_ms(v: Value) -> Result<i32, ErrorKind> {
-    let seconds = match v {
-        Value::Int(i) => i as f32,
-        Value::Float(f) => f,
-        _ => return Err(ErrorKind::BadType("a tween takes a time in seconds")),
-    };
+fn tween_ms(cx: &Cx, v: Option<&Value>) -> Result<i32, ErrorKind> {
+    let seconds = float(cx, v, "a tween takes a time in seconds")?;
     if !(seconds > 0.0 && seconds <= 60.0) {
         return Err(ErrorKind::BadType(
             "a tween's time must be above zero and at most 60 seconds",
@@ -396,15 +412,15 @@ fn tween_ms(v: Value) -> Result<i32, ErrorKind> {
 
 /// `<hudelem> scaleOverTime(time, width, height)` (0x4bd34; object model doc 23.4): the live size
 /// becomes the `from` size, then the new one is written.
-pub fn scale_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+pub fn scale_over_time(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [t, w, h] = args else {
         return Err(ErrorKind::BadType(
             "scaleOverTime takes time, width, height",
         ));
     };
-    let ms = tween_ms(*t)?;
-    let (w, h) = match (as_int(w), as_int(h)) {
+    let ms = tween_ms(cx, Some(t))?;
+    let (w, h) = match (cx.as_int(*w), cx.as_int(*h)) {
         (Some(w), Some(h)) => (w, h),
         _ => return Err(ErrorKind::BadType("a size must be a number")),
     };
@@ -422,12 +438,12 @@ pub fn scale_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Va
 
 /// `<hudelem> fadeOverTime(time)` (0x4c720): takes no target. The live `color` becomes `fromColor`,
 /// and the script writes the new one afterwards.
-pub fn fade_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+pub fn fade_over_time(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [t] = args else {
         return Err(ErrorKind::BadType("fadeOverTime takes a time"));
     };
-    let ms = tween_ms(*t)?;
+    let ms = tween_ms(cx, Some(t))?;
     let from_color = crate::game::wire::hud_field_i32(host, id, "color");
     let now = host.level_time_ms;
     with_hud(host, id, |s| {
@@ -440,12 +456,12 @@ pub fn fade_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Val
 
 /// `<hudelem> moveOverTime(time)` (0x4c7ec, method 11): the same shape as
 /// `fadeOverTime` over `x`/`y` instead of `color`.
-pub fn move_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+pub fn move_over_time(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [t] = args else {
         return Err(ErrorKind::BadType("moveOverTime takes a time"));
     };
-    let ms = tween_ms(*t)?;
+    let ms = tween_ms(cx, Some(t))?;
     let from_x = crate::game::wire::hud_field_i32(host, id, "x");
     let from_y = crate::game::wire::hud_field_i32(host, id, "y");
     let now = host.level_time_ms;
@@ -649,8 +665,11 @@ pub(crate) mod tests {
     /// Object model doc 23.4.
     #[test]
     fn tween_ms_refuses_past_60_seconds_and_rounds_to_nearest() {
-        assert!(tween_ms(Value::Float(61.0)).is_err());
-        assert_eq!(tween_ms(Value::Float(0.0001)), Ok(0));
+        let (mut vm, _) = fixture();
+        vm.with_cx(|cx| {
+            assert!(tween_ms(cx, Some(&Value::Float(61.0))).is_err());
+            assert_eq!(tween_ms(cx, Some(&Value::Float(0.0001))), Ok(0));
+        });
     }
 
     fn ent(v: Value) -> EntId {

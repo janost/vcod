@@ -682,5 +682,41 @@ mod tests {
         let mut cold = Cod2Players::new();
         let alone = cold.posed(&none, &fs, &[view(71, 153, fresh, 5)], 1200, 50, 1200);
         assert_eq!(bones(&alone, 0), bones(&posed, 1));
+
+        // The entity's yaw turns the model alone (`CG_DObjCalcPose`, Mac 0x16403c).
+        let fallen = |yaw: f32| {
+            let mut scene = Cod2Players::new();
+            let turned = |mut v: Cod2PlayerView, corpse| {
+                v.frame.angles = [0.0, yaw, 0.0];
+                v.frame.corpse = corpse;
+                v
+            };
+            for now in [1000, 1050, 1100] {
+                scene.posed(
+                    &none,
+                    &fs,
+                    &[turned(view(2, 127, 0, 2), false)],
+                    now,
+                    50,
+                    now,
+                );
+            }
+            let mut out = Vec::new();
+            for now in (1150..1600).step_by(50) {
+                // 71 comes into the view as it lies.
+                let dead = vcod_cod2::player::eflags::DEAD;
+                let lying = [view(70, 153, fresh, 2), view(71, 153, dead, 5)];
+                let posed = scene.posed(&none, &fs, &lying.map(|v| turned(v, true)), now, 50, now);
+                out.push([0, 1].map(|i| bones(&posed, i)));
+            }
+            out
+        };
+        for (k, (at, ahead)) in fallen(120.0).iter().zip(fallen(0.0)).enumerate() {
+            assert!(at[0] == ahead[0], "a fresh corpse turned, frame {k}");
+            assert!(
+                at[1] == ahead[1],
+                "one that came into view turned, frame {k}"
+            );
+        }
     }
 }
