@@ -360,8 +360,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
 - `hud/`: CoD1's HUD (chat, messages, kill feed, scoreboard, hudelems,
   script menus, UO's parts) as quads for `Renderer::set_hud_quads`.
 - `fx/`: effects (`efx.rs` the grammar, `sim.rs` the particles,
-  `registry.rs` which event plays what, CoD2's and CoD4's effects and
-  trails).
+  `registry.rs` which event plays what, `tags.rs` the tags effects ride
+  on CoD2's and CoD4's models, CoD2's and CoD4's effects and trails).
 - `audio/`: sound for every game and the front end (aliases, banks,
   voices, streams, occlusion).
 - `entities.rs`: CoD1 snapshot entities to drawables and the legs and

@@ -143,7 +143,7 @@ fn the_wire_anims_run_and_idle_pose_to_finite_bones() {
             };
             body.advance(&set.anims, &f, at, 50, BG_SWING_SPEED);
             let pose = body.pose(&rig, &set, &fs, &f, now, None);
-            let p = posed(&rig, &pose, &f);
+            let p = posed(&rig, &pose.bone_worlds(&rig.skeleton), &f);
             assert_eq!(p.models.len(), rig.models.len());
             for (name, skins) in &p.models {
                 assert!(

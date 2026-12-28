@@ -6,15 +6,16 @@ use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use vcod_cod2::player::{Character, PlayerAnimSet, PlayerBody, PlayerRig, PosedPlayer, RigParts};
+use vcod_cod2::player::{
+    Character, PlayerAnimSet, PlayerBody, PlayerRig, PosedPlayer, RigParts, posed,
+};
 use vcod_cod4::anim::BodySource;
 use vcod_cod4::ragdoll::{DObj, Dvars, Explosion, RagdollDef, Ragdolls, SlotId, State as RagState};
 use vcod_common::playerpose::{BG_SWING_SPEED, Cod4Arith, LeanDvars};
 
-use crate::cod2_players::tag_pose;
 use crate::cod4_fly::WeaponModels;
-use crate::cod4_vehicles::TAG_SLOT_BASE;
 use crate::fx::sim::{TagBolt, TagPose};
+use crate::fx::tags::Placed;
 use crate::play::cod4::BodyView;
 use crate::play::cod4_predict::Solids;
 
@@ -111,13 +112,6 @@ fn corpse_character(c: &Character) -> Character {
     c
 }
 
-/// A body posed this frame: its bones under `transform`.
-struct Placed {
-    rig: Rc<PlayerRig>,
-    worlds: Vec<(Vec3, Quat)>,
-    transform: Mat4,
-}
-
 /// One session's bodies: the anim set, the rigs by character (weapon included) and one [`Body`] per
 /// entity.
 pub struct Cod4Players {
@@ -140,7 +134,7 @@ pub struct Cod4Players {
     /// The last [`Self::posed`]'s bodies left unposed.
     held: HashMap<u32, Held>,
     /// The bodies the last [`Self::posed`] drew, and those posed since.
-    placed: HashMap<u32, Placed>,
+    placed: HashMap<u32, Placed<Rc<PlayerRig>>>,
     /// Set by the caller; without it corpses only play their death anims.
     pub ragdoll: Option<RagdollWorld>,
     /// The snapshot's solids, set by the caller: a placed gunner's trace
@@ -533,7 +527,7 @@ impl Cod4Players {
                 if let Some((models, transform)) = ragdolled(body, rag, &rig, transform, &worlds) {
                     if let (Rag::On(id), Some((_, r))) = (&body.ragdoll, &self.ragdolls) {
                         let placed = Placed {
-                            rig: rig.clone(),
+                            model: rig.clone(),
                             worlds: r.pose(*id).unwrap_or_default().to_vec(),
                             transform: Mat4::IDENTITY,
                         };
@@ -543,9 +537,9 @@ impl Cod4Players {
                     continue;
                 }
             }
-            let drawn = posed_worlds(&rig, &worlds, &frame);
+            let drawn = posed(&rig, &worlds, &frame);
             let placed = Placed {
-                rig: rig.clone(),
+                model: rig.clone(),
                 worlds,
                 transform: drawn.transform,
             };
@@ -589,7 +583,7 @@ impl Cod4Players {
                 render_time,
             );
             let placed = Placed {
-                rig: h.rig,
+                model: h.rig,
                 worlds,
                 transform: frame.transform(),
             };
@@ -635,7 +629,7 @@ impl Cod4Players {
         let turn = vcod_common::turretpose::angles_quat(v.frame.angles);
         let transform = Mat4::from_rotation_translation(turn, v.frame.origin);
         let placed = Placed {
-            rig,
+            model: rig,
             worlds,
             transform,
         };
@@ -645,20 +639,13 @@ impl Cod4Players {
     /// Body `n`'s tag and where it is this frame, for an effect to ride; poses a held body.
     pub fn bolt(&mut self, src: &BodySource, n: u32, tag: &str) -> Option<(TagBolt, TagPose)> {
         self.finish(src, [n]);
-        let bones = self.placed.get(&n)?.rig.skeleton.bones();
-        let bone = (bones.iter()).position(|b| b.name.eq_ignore_ascii_case(tag))?;
-        let bolt = TagBolt {
-            entity: n,
-            slot: TAG_SLOT_BASE + bone as i32,
-        };
-        Some((bolt, self.bolt_pose(bolt)?))
+        let p = self.placed.get(&n)?;
+        p.bolt(n, &p.model.skeleton, tag)
     }
 
     /// Where the tag of a [`Self::bolt`] is this frame, `None` while its body is not posed.
     pub fn bolt_pose(&self, b: TagBolt) -> Option<TagPose> {
-        let p = self.placed.get(&b.entity)?;
-        let bone = usize::try_from(b.slot - TAG_SLOT_BASE).ok()?;
-        Some(tag_pose(p.transform, *p.worlds.get(bone)?))
+        self.placed.get(&b.entity)?.pose(b)
     }
 
     /// In the world; poses the body if it was held.
@@ -757,7 +744,7 @@ fn put_tags(
     (tags, heads): (&mut HashMap<u32, WeaponTags>, &mut HashMap<u32, Vec3>),
     n: u32,
     [flash, head, brass]: TagBones,
-    placed: &Placed,
+    placed: &Placed<Rc<PlayerRig>>,
 ) {
     let (_, turn, at) = placed.transform.to_scale_rotation_translation();
     let tag = |b: Option<usize>| {
@@ -939,23 +926,6 @@ pub(crate) fn drawn_locals(
             body.pose(rig, set, src, frame, render_time, turret),
             Vec::new(),
         ),
-    }
-}
-
-/// `worlds` are the bones in the body's frame, under `f`'s transform.
-fn posed_worlds(
-    rig: &PlayerRig,
-    worlds: &[(Vec3, Quat)],
-    f: &vcod_cod2::player::BodyFrame,
-) -> PosedPlayer {
-    PosedPlayer {
-        transform: f.transform(),
-        models: rig
-            .models
-            .iter()
-            .enumerate()
-            .map(|(i, (name, _))| (name.clone(), rig.skeleton.skin_matrices(worlds, i)))
-            .collect(),
     }
 }
 
