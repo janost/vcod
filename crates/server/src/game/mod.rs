@@ -28,6 +28,7 @@ mod cod2_gametypes;
 mod cod2_gaps;
 #[cfg(test)]
 mod cod2_hitpose_ab;
+mod cod2_identify;
 pub mod cod2_items;
 #[cfg(test)]
 mod cod2_killcam_ab;
