@@ -83,11 +83,11 @@ copied on purpose.
    | Game | Server |
    |---|---|
    | CoD 1 | `vcod-server mp_carentan --bots 6 --gametype tdm` |
-   | UO | `vcod-server mp_cassino --mod-dir uo --bots 6 --gametype tdm` |
+   | UO | `vcod-server mp_cassino --game uo --bots 6 --gametype tdm` |
    | CoD 2 | `vcod-server mp_toujane --bots 6 --gametype tdm` |
    | CoD 4 | `vcod-server mp_crash --bots 6 --gametype war` |
 
-   Then `vcod --connect 127.0.0.1:28960` (add `--mod-dir uo` for UO). Pick
+   Then `vcod --connect 127.0.0.1:28960` (add `--game uo` for UO). Pick
    a team, pick a weapon, go get shot.
 4. **Play with friends or online.** Run plain `vcod` and use Start New
    Server, or join from the browser. PunkBuster servers refuse vcod.

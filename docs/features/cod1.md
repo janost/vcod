@@ -36,7 +36,8 @@ Front end:
   Dedicated No runs, as retail refuses). Menus load from the mod's
   `ui_mp/menus.txt` and `ui_mp/ingame.txt`, each tried under
   `cl_language`'s directory first (latched until `vid_restart`, as retail),
-  and the texts are in that language.
+  and the texts are in that language. With UO installed the list has a
+  United Offensive row, which starts vcod again as UO.
 - Start New Server runs the stock create server menus (game type, the maps
   `mp/*.arena` lists for it, server and game type settings), then starts
   `vcod-server` from `vcod`'s directory with those settings and the Mods
