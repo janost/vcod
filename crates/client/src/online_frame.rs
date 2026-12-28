@@ -843,7 +843,7 @@ mod tests {
                 }
                 let case = format!("{} on its server: {on_it}", p.transport.short_version);
                 let origin = console::shell::Origin::Menu;
-                let cfg = exec_text(&app.fs, None, "default_mp.cfg", origin);
+                let cfg = exec_text(&app.fs, &[], "default_mp.cfg", origin);
                 assert_eq!(cfg.is_some(), on_it, "{case}: exec");
                 assert_eq!(app.ui.has_menu("sent"), on_it, "{case}: menus");
                 assert!(app.fs.contains("vcod/f.txt"), "{case}: the rest");

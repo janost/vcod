@@ -587,7 +587,7 @@ impl App {
             let dirs = (&self.home, "main", fs_game.as_deref(), false);
             let mut args = create::server_args(&req, port, dirs, &value);
             args.extend(["--game".into(), "cod4".into()]);
-            let log = self.config.path().with_file_name("vcod-server.log");
+            let log = self.server_log();
             log::info!("starting {} {}", exe.display(), args.join(" "));
             let game = vcod_common::game::Game::Cod4;
             create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, dedicated == 0)

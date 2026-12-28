@@ -43,10 +43,8 @@ addresses 0x914e1c..0x934e98 the functions below read and write).
   takes the first free (VERIFIED, 0x4689fa..0x468a86). It prints
   `recording to %s.` and opens the file with `FS_FOpenFileWrite`
   (0x55b4d0); a failed open prints `ERROR: couldn't open.` (VERIFIED,
-  0x468a95..0x468abe). That the file lands under the game directory
-  (`main/demos/`, or the mod's under `fs_game`) is INFERRED from the
-  qpath; vcod writes `main/demos/` or the mod's
-  (`App::cod4_demo_dirs`). `demo` and `timedemo` read the same list.
+  0x468a95..0x468abe). The file lands in `main/demos/`, or in the mod's
+  under `fs_game` (10.1), as vcod's does (`App::cod4_demo_dirs`). `demo` and `timedemo` read the same list.
   Trap: the app picks the demo player by `App::game`, the install's game;
   the search path's game reads CoD2 for a CoD4 install's iwds, and
   picking by it ran CoD2's player and said `EXE_ERR_NOT_FOUND`.
@@ -448,8 +446,17 @@ older games. vcod: `screenshot.rs`, `renderer/capture.rs`,
   file exists (`0x55b190`, `fs_homepath/<fs_gamedir>/<name>`); a scan
   that ends at 9999 or more prints `ScreenShot: Couldn't create a file`
   (`0x700824`), so `shot9998` is the last; else the counter keeps the
-  next number (VERIFIED). INFERRED: `fs_gamedir` is the mod's folder under
-  `fs_game`, else `main`.
+  next number (VERIFIED).
+- All three pictures are written by `FS_WriteFile` (`0x55c550`, called at
+  `0x60ea7b` for a TGA, `0x60eb64` for a levelshot, `0x645af3` for a JPEG),
+  which opens under `fs_gamedir` (`0xcb19898`) through the
+  `FS_FOpenFileWrite` that `record` uses (`0x55b4d0`). `FS_AddGameDirectory`
+  (`0x55dd80`) copies each folder it adds into it (`0x55dee3`), and
+  `FS_Startup` adds `fs_game`'s (`0xcb199a4`) last, under `fs_homepath`
+  (`0x55ea2c`). So under a mod the pictures and demos land in the mod's
+  folder, else in `main`. VERIFIED (the instructions). vcod's
+  `App::gamedir` and `App::cod4_demo_dirs` read the `fs_game` cvar, which
+  the Mods menu and a server's systeminfo set.
 - `Wrote %s` (`0x7007e4`, `0x60edea`) unless `silent` (VERIFIED), printed
   whether the write took or not: only `silent` is tested behind the writers'
   calls (`0x60edb9..0x60eddc`), VERIFIED (the instructions). A failed

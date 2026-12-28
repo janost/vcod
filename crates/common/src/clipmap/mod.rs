@@ -315,6 +315,11 @@ impl IndexedMesh {
     }
 }
 
+/// A sight sweep that nothing stopped.
+fn unmet(t: ClipTrace) -> bool {
+    t.fraction >= 1.0 && !t.startsolid
+}
+
 impl ClipMap {
     /// What the kernels take on trust, checked once by the loaders: the BSP nodes, the AABB trees
     /// and the brush trees are trees whose links stay in their arrays. Offset 0 in a brush node
@@ -409,14 +414,23 @@ impl ClipMap {
         })
     }
 
-    /// Whether `CM_BoxSightTrace` (CoD2 0x805cefe, 1.7 0x4f66d0) sees from `start` to `end`. Its
-    /// brush test (0x805bbe6, 0x4f5640) meets a start in the brush, and no end short of it.
+    /// Whether `CM_BoxSightTrace` (CoD2 0x805cefe, 1.7 0x4f66d0, its server 0x811c4ee) sees from
+    /// `start` to `end`. Its brush test (0x805bbe6, 0x4f5640, 0x811b414) meets a start in the
+    /// brush, and no end short of it.
     pub fn sees(&self, start: Vec3, end: Vec3, mask: u32) -> bool {
+        unmet(self.trace_sweep(self.sight_sweep(start, end, mask), start == end))
+    }
+
+    /// [`Self::sees`] on a submodel, as [`Self::trace_in_leaf`] sweeps it.
+    pub fn sees_in_leaf(&self, leaf: &CLeaf, start: Vec3, end: Vec3, mask: u32) -> bool {
+        unmet(self.sweep_leaf(self.sight_sweep(start, end, mask), leaf, start == end))
+    }
+
+    fn sight_sweep(&self, start: Vec3, end: Vec3, mask: u32) -> trace::Sweep {
         let floats = self.server_floats();
         let mut sw = trace::Sweep::new(start, end, Vec3::ZERO, Vec3::ZERO, mask, floats);
         sw.brush_eps = 0.0;
-        let t = self.trace_sweep(sw, start == end);
-        t.fraction >= 1.0 && !t.startsolid
+        sw
     }
 
     /// `CM_BoxTrace` on a submodel: the same sweep through `leaf` alone
@@ -432,8 +446,12 @@ impl ClipMap {
         mask: u32,
     ) -> ClipTrace {
         let sw = trace::Sweep::new(start, end, mins, maxs, mask, self.server_floats());
+        self.sweep_leaf(sw, leaf, start == end)
+    }
+
+    fn sweep_leaf(&self, sw: trace::Sweep, leaf: &CLeaf, still: bool) -> ClipTrace {
         self.with_cx(sw, |cx, tr| {
-            if start == end {
+            if still {
                 cx.test_in_leaf(*leaf, tr);
             } else {
                 cx.trace_in_leaf(*leaf, tr);

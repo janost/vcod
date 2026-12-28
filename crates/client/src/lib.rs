@@ -1046,14 +1046,8 @@ fn run() -> Result<()> {
     let had_config = own_config.is_some();
     let config_text = own_config.or_else(|| read_config(&retail_config.unwrap_or(main_config)));
     if let Some(text) = &config_text {
-        let mut read = |file: &str| {
-            exec_text(
-                &fs,
-                config.path().parent(),
-                file,
-                console::shell::Origin::Config,
-            )
-        };
+        let dirs = exec_dirs(config.path(), &home, &args.mod_dir);
+        let mut read = |file: &str| exec_text(&fs, &dirs, file, console::shell::Origin::Config);
         for effect in shell.exec_config(text, &mut read) {
             if let console::shell::Effect::Print(line) = effect {
                 log::warn!("{CONFIG_FILE}: {line}");
@@ -1703,12 +1697,13 @@ fn config_from_bytes(path: &std::path::Path, bytes: Vec<u8>) -> String {
 fn load_profile_config(
     shell: &mut console::shell::Shell,
     fs: &Pk3Fs,
+    exec_dirs: &[std::path::PathBuf],
     config: &mut config_file::ConfigFile,
 ) {
     let write = match config.read() {
         Some(text) => {
-            let dir = config.path().parent();
-            let mut read = |file: &str| exec_text(fs, dir, file, console::shell::Origin::Config);
+            let mut read =
+                |file: &str| exec_text(fs, exec_dirs, file, console::shell::Origin::Config);
             let _ = shell.exec_config(&text, &mut read);
             shell.upgrade_config(vcod_common::game::Game::Cod2, false).1
         }
@@ -1747,12 +1742,19 @@ fn demo_dirs(
     dirs
 }
 
-/// The search path's file ([`Pk3Fs::trusted`]), else the one under `config_dir`, which a rooted,
-/// `..` or drive name never reaches. `.cfg` is added to a name without one (`Cmd_Exec_f`). A menu or
+/// Where [`exec_text`] looks behind the search path: beside the config, where `writeconfig` writes,
+/// then in the game's folder.
+fn exec_dirs(config_path: &std::path::Path, home: &Home, mod_dir: &str) -> Vec<std::path::PathBuf> {
+    let beside = config_path.parent().map(std::path::Path::to_path_buf);
+    beside.into_iter().chain(home.dirs(mod_dir)).collect()
+}
+
+/// The search path's file ([`Pk3Fs::trusted`]), else the first under `dirs`, which a rooted, `..`
+/// or drive name never leaves. `.cfg` is added to a name without one (`Cmd_Exec_f`). A menu or
 /// a server gets only a `.cfg`: any other file under `main/` (`codkey`) is not console text.
 fn exec_text(
     fs: &Pk3Fs,
-    config_dir: Option<&std::path::Path>,
+    dirs: &[std::path::PathBuf],
     file: &str,
     origin: console::shell::Origin,
 ) -> Option<Vec<u8>> {
@@ -1764,9 +1766,11 @@ fn exec_text(
         }
         Some(_) => return None,
     };
-    fs.trusted()
-        .read(&file)
-        .or_else(|| std::fs::read(vcod_common::game_dir::confined(config_dir?, &file)?).ok())
+    fs.trusted().read(&file).or_else(|| {
+        dirs.iter()
+            .filter_map(|d| vcod_common::game_dir::confined(d, &file))
+            .find_map(|p| std::fs::read(p).ok())
+    })
 }
 
 /// The list of the paks that `server` sends from now on.
@@ -2946,7 +2950,7 @@ impl App {
     }
 
     /// Start New Server: runs `vcod-server` beside this executable, its output in `vcod-server.log`
-    /// beside the config. A server started earlier goes first; one still starting is the one the
+    /// ([`Self::server_log`]). A server started earlier goes first; one still starting is the one the
     /// click meant.
     fn start_server(&mut self, req: &frontend::create::StartServer) {
         use frontend::create;
@@ -2971,7 +2975,7 @@ impl App {
                 self.fs.vanilla(),
             );
             let args = create::server_args(req, port, dirs, &value);
-            let log = self.config.path().with_file_name("vcod-server.log");
+            let log = self.server_log();
             log::info!("starting {} {}", exe.display(), args.join(" "));
             let (game, join) = (self.fs.game(), req.dedicated == 0);
             create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, join)
@@ -2987,6 +2991,10 @@ impl App {
             }
             Err(e) => self.tell_player(format!("The server did not start: {e:#}")),
         }
+    }
+
+    fn server_log(&self) -> std::path::PathBuf {
+        self.home.write(&self.mod_dir).join("vcod-server.log")
     }
 
     /// Ends the server Start New Server launched.
@@ -3697,8 +3705,8 @@ impl App {
         }
     }
 
-    /// Off the paks (`default_mp.cfg` lives in `localized_english_pak0.pk3`) or else beside the
-    /// config. A file that execs itself stops at a fixed depth.
+    /// Off the paks (`default_mp.cfg` lives in `localized_english_pak0.pk3`) or else out of
+    /// [`exec_dirs`]. A file that execs itself stops at a fixed depth.
     fn exec_file(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -3709,7 +3717,8 @@ impl App {
         if file.to_ascii_lowercase().contains("vcod_mp") {
             self.config.flush(&self.shell);
         }
-        let text = exec_text(&self.fs, self.config.path().parent(), file, origin);
+        let dirs = exec_dirs(self.config.path(), &self.home, &self.mod_dir);
+        let text = exec_text(&self.fs, &dirs, file, origin);
         let Some(text) = text else {
             console::log::print(&format!("couldn't exec {file}"));
             return;
@@ -4278,7 +4287,8 @@ impl App {
         self.config.switch(dir.join(CONFIG_FILE));
         self.shell
             .execute(&format!("set com_playerProfile \"{name}\""));
-        load_profile_config(&mut self.shell, &self.fs, &mut self.config);
+        let dirs = exec_dirs(self.config.path(), &self.home, &self.mod_dir);
+        load_profile_config(&mut self.shell, &self.fs, &dirs, &mut self.config);
         log::info!("player profile {name}: {}", self.config.path().display());
     }
 
@@ -5265,17 +5275,28 @@ mod tests {
     }
 
     #[test]
-    fn exec_reads_only_under_the_config_directory() {
+    fn exec_reads_only_under_its_directories() {
         let root = tempfile::tempdir().unwrap();
         let main = root.path().join("main");
+        let profile = main.join("players/p");
         std::fs::create_dir_all(main.join("cfgs")).unwrap();
+        std::fs::create_dir_all(&profile).unwrap();
         std::fs::write(main.join("mine.cfg"), "a").unwrap();
+        std::fs::write(main.join("both.cfg"), "a").unwrap();
+        std::fs::write(profile.join("both.cfg"), "p").unwrap();
         std::fs::write(main.join("cfgs/sub.cfg"), "b").unwrap();
         std::fs::write(root.path().join("secret"), "s").unwrap();
         std::fs::write(root.path().join("secret.txt"), "s").unwrap();
         let fs = Pk3Fs::empty();
         use console::shell::Origin;
-        let read = |f: &str| exec_text(&fs, Some(&main), f, Origin::Console);
+        let home = Home::new(root.path(), None);
+        let dirs = exec_dirs(&profile.join(CONFIG_FILE), &home, "main");
+        let read = |f: &str| exec_text(&fs, &dirs, f, Origin::Console);
+        assert_eq!(
+            read("both.cfg").as_deref(),
+            Some(&b"p"[..]),
+            "beside the config first"
+        );
         assert_eq!(read("mine.cfg").as_deref(), Some(&b"a"[..]));
         assert_eq!(read("cfgs/sub.cfg").as_deref(), Some(&b"b"[..]));
         let abs = root.path().join("secret");
@@ -5295,7 +5316,7 @@ mod tests {
         fs.overlay("pak.txt", b"p".to_vec());
         std::fs::write(main.join("my.txt"), "t").unwrap();
         for origin in [Origin::Menu, Origin::Event, Origin::Server] {
-            let read = |f: &str| exec_text(&fs, Some(&main), f, origin);
+            let read = |f: &str| exec_text(&fs, &dirs, f, origin);
             for bad in [
                 "codkey",
                 "codkey.",
@@ -5311,7 +5332,7 @@ mod tests {
             assert_eq!(read("ui/x.CFG").as_deref(), Some(&b"x"[..]));
         }
         for origin in [Origin::Console, Origin::Key, Origin::Config] {
-            let read = |f: &str| exec_text(&fs, Some(&main), f, origin);
+            let read = |f: &str| exec_text(&fs, &dirs, f, origin);
             assert_eq!(read("my.txt").as_deref(), Some(&b"t"[..]), "{origin:?}");
             assert_eq!(read("pak.txt").as_deref(), Some(&b"p"[..]), "{origin:?}");
             assert_eq!(read("mine").as_deref(), Some(&b"a"[..]), ".cfg added");
@@ -5606,7 +5627,7 @@ mod tests {
 
     /// With an active CoD2 profile the config is in the profile's folder.
     #[test]
-    fn demos_are_the_mod_folders_with_a_profile_too() {
+    fn demos_and_the_server_log_are_the_mod_folders_with_a_profile_too() {
         let (install, own) = (std::path::Path::new("/i"), std::path::Path::new("/h"));
         let mut app = bare_app(vcod_common::game::Game::Cod2);
         app.home = Home::new(install, Some(own));
@@ -5627,6 +5648,11 @@ mod tests {
             app.shell.force("fs_game", game);
             let want: Vec<std::path::PathBuf> = want.iter().map(Into::into).collect();
             assert_eq!(app.demo_dirs(), want, "{config}, fs_game {game:?}");
+            assert_eq!(
+                app.server_log(),
+                own.join("main/vcod-server.log"),
+                "{config}"
+            );
         }
     }
 
@@ -6426,7 +6452,7 @@ mod tests {
 
         let mut shell = console::shell::Shell::new();
         let mut config = config_file::ConfigFile::new(path.clone());
-        load_profile_config(&mut shell, &Pk3Fs::empty(), &mut config);
+        load_profile_config(&mut shell, &Pk3Fs::empty(), &[], &mut config);
         assert_eq!(shell.bind("F1"), Some("say sch\u{f6}n"));
         assert_eq!(
             std::fs::read(&path).unwrap(),
