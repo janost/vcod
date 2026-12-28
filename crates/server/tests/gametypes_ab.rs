@@ -19,7 +19,6 @@ use common::{ADDR, ADDR_B, ClientEnd, Queues};
 use vcod_common::net::capture::ScriptedCapture;
 use vcod_common::net::protocol::{CsRange, PROTOCOL_V22};
 use vcod_common::net::{NetClient, NetEvent};
-use vcod_server::Server;
 
 const FIXTURES: &str = "tests/fixtures/gametypes";
 const PROBES: &str = "../gsc/tests/fixtures/semantics/client-probes";
@@ -236,28 +235,24 @@ fn run_ours(
         vcod_common::testing::game_fs_11()?
     };
     let map = setup.map;
-    let bsp_path = fs.resolve_map(map).expect("map in the mounted paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let mut now = Instant::now();
-    // A seed stepped at every load, as retail's clock seed is (map-cycle doc
-    // 4.8).
-    let mut sv = Server::with_seed(common::cfg(map, probe), now, SEED);
-    sv.set_cvar("sv_pure", "0");
     let gametype = probe.strip_prefix("probe_").unwrap_or(probe);
-    sv.pin_spawns(
-        roles
-            .iter()
-            .enumerate()
-            .map(|(slot, r)| retail_spawns(setup, gametype, r, slot, &fs))
-            .collect(),
-    );
-    if setup.uo {
-        sv.set_protocol(&PROTOCOL_V22);
-    }
+    let fs = Rc::new(fs);
+    let pins: Vec<_> = roles
+        .iter()
+        .enumerate()
+        .map(|(slot, r)| retail_spawns(setup, gametype, r, slot, &fs))
+        .collect();
     let src = std::fs::read_to_string(format!("{PROBES}/{probe}.gsc")).expect("the probe");
-    sv.overlay_script(&format!("maps/mp/gametypes/{probe}"), &src);
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
-    sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+    let (mut sv, mut now) = common::Boot {
+        proto: setup.uo.then_some(&PROTOCOL_V22),
+        cvars: &[("sv_pure", "0")],
+        script: Some(&src),
+        prep: Some(&|sv| sv.pin_spawns(pins.clone())),
+        // A seed stepped at every load, as retail's clock seed is (map-cycle doc 4.8).
+        seed: Some(SEED),
+        ..common::Boot::new(map, probe)
+    }
+    .start(fs);
 
     let start = now;
     let mut probes: Vec<Probe> = Vec::new();

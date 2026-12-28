@@ -498,6 +498,8 @@ pub struct Boot<'a> {
     pub proto: Option<&'static vcod_common::net::protocol::Cod1Wire>,
     /// What a gate pins before the world loads: spawns, a seed, a clock.
     pub prep: Option<&'a dyn Fn(&mut Server)>,
+    /// [`Server::with_seed`].
+    pub seed: Option<u64>,
 }
 
 impl<'a> Boot<'a> {
@@ -513,6 +515,7 @@ impl<'a> Boot<'a> {
             cvars: &[],
             proto: None,
             prep: None,
+            seed: None,
         }
     }
 
@@ -529,7 +532,10 @@ impl<'a> Boot<'a> {
             .unwrap_or_else(|| vcod_server::server::install_protocol(&fs));
         let gametype = self.cfg.gametype.clone();
         let now = Instant::now();
-        let mut sv = Server::new(self.cfg, now);
+        let mut sv = match self.seed {
+            Some(seed) => Server::with_seed(self.cfg, now, seed),
+            None => Server::new(self.cfg, now),
+        };
         sv.set_protocol(proto);
         for (k, v) in self.cvars {
             sv.set_cvar(k, v);

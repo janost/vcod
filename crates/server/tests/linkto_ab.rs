@@ -11,7 +11,7 @@ use common::{ADDR, ClientEnd, FRAME_MS, Join, Queues, holding, step_at};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vcod_common::net::protocol::PROTOCOL_V1;
 use vcod_common::net::trajectory::Trajectory;
 use vcod_common::net::{NetClient, NetEvent};
@@ -163,15 +163,14 @@ fn run_ours_patched(
     let mut fs = vcod_common::testing::game_fs_11()?;
     let bsp_path = fs.resolve_map(MAP).expect("map in the mounted paks");
     let bytes = patch(fs.read(&bsp_path).unwrap());
-    fs.overlay(&bsp_path, bytes.clone());
-    let bsp = vcod_common::bsp::parse(&bytes).unwrap();
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(common::cfg(MAP, probe), now);
-    // run_probe.sh's: the closing error ends the probe's thread.
-    sv.set_cvar("developer", "1");
-    sv.overlay_script(&format!("maps/mp/gametypes/{probe}"), src);
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
-    sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+    fs.overlay(&bsp_path, bytes);
+    let (mut sv, mut now) = common::Boot {
+        // run_probe.sh's: the closing error ends the probe's thread.
+        cvars: &[("developer", "1")],
+        script: Some(src),
+        ..common::Boot::new(MAP, probe)
+    }
+    .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
     let q = Rc::new(RefCell::new(Queues::default()));
     let mut cl = NetClient::start_with_qport(ClientEnd(q.clone()), now, 0x2001);
@@ -658,27 +657,22 @@ fn a_tag_on_an_attached_model_takes_a_link_like_retail() {
 
 /// `probe_linkattach` on ours with no client, at the install's protocol,
 /// run until its closing fatal or 400 frames. `exact` sets `probe_exact`.
-fn run_linkattach(mut fs: vcod_common::pk3::Pk3Fs, exact: bool) -> vcod_server::Server {
+fn run_linkattach(fs: vcod_common::pk3::Pk3Fs, exact: bool) -> vcod_server::Server {
     let proto = vcod_server::server::install_protocol(&fs);
-    let bsp_path = fs.resolve_map(MAP).expect("map in the mounted paks");
-    let bytes = fs.read(&bsp_path).unwrap();
-    let bsp = vcod_common::bsp::parse(&bytes).unwrap();
-    let mut now = Instant::now();
-    let probe = "probe_linkattach";
-    let mut sv = vcod_server::Server::new(common::cfg(MAP, probe), now);
-    sv.set_protocol(proto);
-    // run_probe.sh's: the closing error ends the probe's thread.
-    sv.set_cvar("developer", "1");
-    if exact {
-        sv.set_cvar("probe_exact", "1");
+    // run_probe.sh's `developer`, as above.
+    let cvars: &[_] = match exact {
+        true => &[("developer", "1"), ("probe_exact", "1")],
+        false => &[("developer", "1")],
+    };
+    let (mut sv, mut now) = common::Boot {
+        proto: Some(proto),
+        cvars,
+        script: Some(include_str!(
+            "../../gsc/tests/fixtures/semantics/client-probes/probe_linkattach.gsc"
+        )),
+        ..common::Boot::new(MAP, "probe_linkattach")
     }
-    sv.overlay_script(
-        &format!("maps/mp/gametypes/{probe}"),
-        include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_linkattach.gsc"),
-    );
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
-    fs.overlay(&bsp_path, bytes);
-    sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+    .start(fs);
     for _ in 0..400 {
         if !sv.script_aborts().is_empty() {
             break;

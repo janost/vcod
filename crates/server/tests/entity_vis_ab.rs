@@ -10,7 +10,6 @@ use common::{Queues, header_value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
-use std::time::Instant;
 use vcod_common::net::msg::EntityState;
 use vcod_common::net::protocol::PROTOCOL_V1;
 
@@ -93,17 +92,12 @@ fn ours(
     team: &str,
     weapon: &str,
     fs: vcod_common::pk3::Pk3Fs,
-    bsp: &vcod_common::mapworld::MapWorld,
 ) -> (
     BTreeMap<u32, EntityState>,
     vcod_server::archive::WorldFrame,
     usize,
 ) {
-    let fs = Rc::new(fs);
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(cfg(map), now);
-    sv.load_world(vcod_server::world::World::from_bsp(bsp, Some(&*fs)));
-    sv.load_scripts(fs).expect("load the scripts");
+    let (mut sv, mut now) = common::Boot::on(cfg(map)).start(fs);
     let q = Rc::new(RefCell::new(Queues::default()));
     let (cl, _join) = common::join(&mut sv, &q, &mut now, team, weapon);
     let Some(snap) = cl.snapshots().newest() else {
@@ -124,7 +118,7 @@ fn check(map: &str) {
     let bsp_bytes = fs.read(&bsp_path).expect("read the bsp");
     let bsp = vcod_common::bsp::parse(&bsp_bytes).expect("parse the bsp");
     let (samples, team, weapon, path) = retail(map);
-    let (all, frame, slot) = ours(map, &team, &weapon, fs, &bsp);
+    let (all, frame, slot) = ours(map, &team, &weapon, fs);
     let vis = bsp.visibility();
     let p = &PROTOCOL_V1;
 

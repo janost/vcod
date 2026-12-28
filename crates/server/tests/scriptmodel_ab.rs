@@ -8,7 +8,7 @@
 use crate::common;
 
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK};
 use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 
@@ -426,20 +426,23 @@ fn ours_pair_run(
     let mut missiles = Vec::new();
     let mut last_snap = None;
     let proto = vcod_server::server::install_protocol(&fs);
-    let bsp_path = fs.resolve_map(map).expect("map in the paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(common::cfg(map, "probe_scriptmodel"), now);
-    sv.set_protocol(proto);
-    sv.overlay_script("maps/mp/gametypes/probe_scriptmodel", SCRIPT);
     let mut words = part.split_whitespace();
-    sv.set_cvar("probe_part", words.next().unwrap_or(""));
+    let mut cvars = vec![("probe_part", words.next().unwrap_or(""))];
     while let (Some(k), Some(v)) = (words.next(), words.next()) {
-        sv.set_cvar(k, v);
+        cvars.push((k, v));
     }
-    let world = vcod_server::world::World::from_bsp(&bsp, Some(&*fs));
+    let (mut sv, mut now) = common::Boot {
+        proto: Some(proto),
+        cvars: &cvars,
+        script: Some(SCRIPT),
+        ..common::Boot::new(map, "probe_scriptmodel")
+    }
+    .start(fs.clone());
     let target_play = target_log.map(first_play);
     if let Some(at) = thrower_at {
+        let path = fs.resolve_map(map).expect("map in the paks");
+        let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
+        let world = vcod_server::world::World::from_bsp(&bsp, Some(&*fs));
         // The target joins first, slot 0; the thrower is slot 1.
         let spot = placed_spawn_under(&world, common::spawn_points(&fs, map), at);
         let target = target_play
@@ -453,8 +456,6 @@ fn ours_pair_run(
             .unwrap_or_default();
         sv.pin_spawns(vec![target, vec![Some(spot)]]);
     }
-    sv.load_world(world);
-    sv.load_scripts(fs).expect("load the scripts");
     // The script draws the target's gear and head off `holdrand` (map-cycle doc 4.8): a capture's
     // `PROBE body` picks the seed, 1 for the `load1` gear of the others (combat doc 12.4).
     sv.pin_script_rand(target_log.map_or(1, body_seed));

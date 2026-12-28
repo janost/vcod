@@ -224,15 +224,6 @@ fn board_with(
     let mut fs = vcod_common::testing::uo_fs()?;
     edit(&mut fs);
     let p = &PROTOCOL_V22;
-    let bsp_path = fs.resolve_map(map).expect("map in the UO paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let mut now = Instant::now();
-    let cfg = common::cfg(map, "probe_vehicle");
-    let mut sv = match setup.seed {
-        Some(seed) => vcod_server::Server::with_seed(cfg, now, seed),
-        None => vcod_server::Server::new(cfg, now),
-    };
-    sv.set_cvar("sv_pure", "0");
     let pins = match (
         setup.pins.is_empty(),
         FLAT_SPAWNS.iter().find(|(m, _)| *m == map),
@@ -240,18 +231,22 @@ fn board_with(
         (true, Some((_, pin))) => vec![vec![Some(*pin)]],
         _ => setup.pins.clone(),
     };
-    sv.pin_spawns(pins);
-    sv.set_protocol(p);
-    sv.overlay_script(
-        "maps/mp/gametypes/probe_vehicle",
-        include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_vehicle.gsc"),
-    );
-    sv.set_cvar("probe_vehicletype", vehicletype);
-    for (k, v) in cvars {
-        sv.set_cvar(k, v);
+    let cvars: Vec<_> = [("sv_pure", "0"), ("probe_vehicletype", vehicletype)]
+        .iter()
+        .chain(cvars)
+        .copied()
+        .collect();
+    let (mut sv, mut now) = common::Boot {
+        proto: Some(p),
+        cvars: &cvars,
+        script: Some(include_str!(
+            "../../gsc/tests/fixtures/semantics/client-probes/probe_vehicle.gsc"
+        )),
+        prep: Some(&|sv| sv.pin_spawns(pins.clone())),
+        seed: setup.seed,
+        ..common::Boot::new(map, "probe_vehicle")
     }
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
-    sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+    .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
     let q = Rc::new(RefCell::new(Queues::default()));
     let mut cl = common::connect(&mut sv, &q, &mut now);
