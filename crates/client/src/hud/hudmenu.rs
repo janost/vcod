@@ -11,7 +11,7 @@ use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::localize::Localized;
 use vcod_common::ui_menu::{ITEM_TYPE_OWNERDRAW, MenuFile, UiItem};
 
-/// `cg_hudFiles`' default.
+/// `cg_hudFiles`' default; CoD2 loads it by name (`CG_LoadHudMenu`, Mac 0x144100).
 const HUD_FILES: &str = "ui_mp/hud.txt";
 
 #[derive(Default)]
@@ -19,18 +19,22 @@ pub struct HudMenu {
     items: Vec<UiItem>,
 }
 
+/// The menu files the list names, `ui_mp/hud.menu` without a list.
+pub fn load_files(fs: &dyn AssetSource) -> Vec<MenuFile> {
+    let list = fs
+        .read(HUD_FILES)
+        .map(|b| menu_files(&vcod_common::text::latin1(&b)))
+        .filter(|files| !files.is_empty())
+        .unwrap_or_else(|| vec!["ui_mp/hud.menu".to_string()]);
+    list.iter()
+        .filter_map(|f| MenuFile::find(fs, f).ok())
+        .collect()
+}
+
 impl HudMenu {
     pub fn load(fs: &dyn AssetSource) -> HudMenu {
-        let read = |path: &str| fs.read(path).map(|b| vcod_common::text::latin1(&b));
-        let files = read(HUD_FILES).map_or_else(Vec::new, |t| menu_files(&t));
-        let files = if files.is_empty() {
-            vec!["ui_mp/hud.menu".to_string()]
-        } else {
-            files
-        };
-        let items = files
-            .iter()
-            .filter_map(|f| MenuFile::find(fs, f).ok())
+        let items = load_files(fs)
+            .into_iter()
             .flat_map(|file| file.menus)
             .filter(|m| m.visible)
             .flat_map(|m| m.items)

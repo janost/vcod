@@ -57,6 +57,12 @@ visible menus and their owner draws, numbered by `ui/menudefinition.h`.
 VERIFIED (the stock menu). `CG_OwnerDraw` (0x18cc30) switches on the
 number. VERIFIED.
 
+`CG_LoadHudMenu` (Mac 0x1440da) loads every file `ui_mp/hud.txt` names, and
+`Item_Paint` (0x16fe0e) leaves out an item whose `dvarTest` its `showDvar` or
+`hideDvar` refuses (`Item_EnableShowViaDvar` with 4). VERIFIED (decompile).
+Mods do both. vcod draws the owner draws of every listed file by their dvars,
+and not an item without one, such as a text off a `dvar`.
+
 | menu | owner draws |
 |---|---|
 | `MantleHint` | 80 |

@@ -317,6 +317,7 @@ impl Cod2Client {
         );
         self.hud.dvars =
             cod2_hud::HudDvars::read(|c| shell.cvar(c), |c| shell.key_text(c, cx.localized));
+        self.hud.player.read_gates(cx.fs, |c| shell.cvar(c));
         self.hud.objective = shell
             .cvar("cg_objectiveText")
             .unwrap_or_default()

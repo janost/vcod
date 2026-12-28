@@ -133,7 +133,7 @@ pub struct Cod2Hud {
     /// The UI fonts, loaded on first use; `None` inside once that failed.
     fonts: PakCache<Option<Option<UiFonts>>>,
     /// The player's own HUD: `hud.menu`'s owner draws, the crosshair.
-    player: PlayerHud,
+    pub(crate) player: PlayerHud,
     /// `cg_weaponSelect`, set by the session each frame.
     pub selected: u8,
     /// `+activate`'s key, for the hints.
