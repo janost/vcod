@@ -148,8 +148,8 @@ fn spawn_helicopter(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> R
     let (slot, team) = owner(host, cx, a.first())?;
     let origin = vector(a.get(1), "spawnHelicopter takes an origin")?;
     let angles = vector(a.get(2), "spawnHelicopter takes angles")?;
-    let info_name = string(cx, a.get(3), "spawnHelicopter takes a vehicle info")?.to_owned();
-    let model = string(cx, a.get(4), "spawnHelicopter takes a model")?.to_owned();
+    let info_name = string(cx, a.get(3), "spawnHelicopter takes a vehicle info")?.into_owned();
+    let model = string(cx, a.get(4), "spawnHelicopter takes a model")?.into_owned();
     let id = host.ents.spawn(cx)?;
     let cn = cx.intern_folded("classname");
     let class = Value::String(cx.intern_exact("script_vehicle"));
@@ -362,7 +362,7 @@ fn weapon_index(host: &GameHost, name: &str) -> u32 {
 }
 
 fn set_veh_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
-    let name = string(cx, a.first(), "setVehWeapon takes a weapon")?.to_owned();
+    let name = string(cx, a.first(), "setVehWeapon takes a weapon")?.into_owned();
     let w = weapon_index(host, &name);
     heli(host, recv)?.weapon = w;
     Ok(Value::Undefined)

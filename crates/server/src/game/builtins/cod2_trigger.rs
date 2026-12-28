@@ -43,18 +43,16 @@ pub(super) fn set_team_for_trigger(
     args: &[Value],
 ) -> Ret {
     let id = entity_receiver(recv)?;
-    let team = match args.first() {
-        Some(Value::String(s)) => match cx.resolve(*s) {
-            "allies" => 2,
-            "axis" => 1,
-            "none" => 0,
-            _ => {
-                return Err(ErrorKind::BadType(
-                    "setteamfortrigger: invalid team used must be allies, axis or none",
-                ));
-            }
-        },
-        _ => return Err(ErrorKind::BadType("setteamfortrigger takes a team")),
+    let team = super::args::string(cx, args.first(), "setteamfortrigger takes a team")?;
+    let team = match &*team {
+        "allies" => 2,
+        "axis" => 1,
+        "none" => 0,
+        _ => {
+            return Err(ErrorKind::BadType(
+                "setteamfortrigger: invalid team used must be allies, axis or none",
+            ));
+        }
     };
     use_trigger(host, id)?.team = team;
     Ok(Value::Undefined)

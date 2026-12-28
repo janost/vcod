@@ -2,7 +2,7 @@
 //! `g_hudelems` record reaches (`crate::game::entity::HudState`). The wire side is
 //! cod11-hud-protocol.md 5, the field table object model doc 3 and 9.
 
-use super::args::float;
+use super::args::{float, string_or_localized};
 use crate::game::builtins::entity::entity_receiver;
 use crate::game::entity::{FIRST_HUD_ELEM, HudState};
 use crate::game::host::GameHost;
@@ -91,10 +91,7 @@ pub fn new_client_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: 
 /// matches (clientstate-wire-format.md, "`team`"). A `none` client, every player under `dm`,
 /// matches no team.
 pub fn new_team_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let Some(Value::String(a)) = args.first() else {
-        return Err(ErrorKind::BadType("newTeamHudElem takes a team name"));
-    };
-    let team = match cx.resolve(*a) {
+    let team = match &*super::args::string(cx, args.first(), "newTeamHudElem takes a team name")? {
         "allies" => TEAM_ALLIES,
         "axis" => TEAM_AXIS,
         "spectator" => TEAM_SPECTATOR,
@@ -107,17 +104,19 @@ pub fn new_team_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[
     Ok(Value::Entity(elem))
 }
 
-/// `<hudelem> setText(text)` (0x4c590): element type 1 with the `G_LocalizedStringIndex`. Like
-/// every payload method it clears what the other types use.
+/// `<hudelem> setText(text)` (0x4c590, CoD4 0x808f7f6): element type 1 with the
+/// `G_LocalizedStringIndex`. Like every payload method it clears what the other types use. CoD4
+/// packs its argument (0x80c02aa), the others cast no number (`Scr_GetIString`).
 pub fn set_text(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
-    let [Value::String(a) | Value::Localized(a)] = args else {
-        return Err(ErrorKind::BadType("setText takes one string"));
+    let name = match args {
+        [v, ..] if host.as_cod4().is_some() && *v != Value::Undefined => {
+            super::message::construct(host, cx, &args[..1])
+        }
+        [Value::String(a) | Value::Localized(a)] => cx.resolve(*a).to_string(),
+        _ => return Err(ErrorKind::BadType("setText takes one string")),
     };
-    let name = cx.resolve(*a).to_string();
-    let index =
-        host.allocators
-            .localized_index(&mut host.configstrings, &name, host.initializing)?;
+    let index = host.localized_index(&name)?;
     with_hud(host, id, |h| {
         h.clear_payload();
         h.elem_type = elem_type::TEXT;
@@ -179,10 +178,10 @@ fn name_slots(host: &GameHost) -> (usize, usize) {
 pub fn set_map_name_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let map = super::args::string(cx, a.first(), "setMapNameString takes a map name")?;
-    if !host.map_exists(map) {
+    if !host.map_exists(&map) {
         return Ok(Value::Undefined);
     }
-    host.configstrings.set(name_slots(host).0, map);
+    host.configstrings.set(name_slots(host).0, &*map);
     with_hud(host, id, |h| {
         h.clear_payload();
         h.elem_type = elem_type::MAP_NAME;
@@ -195,11 +194,11 @@ pub fn set_map_name_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Va
 pub fn set_game_type_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let name = super::args::string(cx, a.first(), "setGameTypeString takes a gametype")?;
-    if host.gametype_name(name).is_none() {
+    if host.gametype_name(&name).is_none() {
         return Ok(Value::Undefined);
     }
     let slot = name_slots(host).1;
-    host.configstrings.set(slot, name);
+    host.configstrings.set(slot, &*name);
     with_hud(host, id, |h| {
         h.clear_payload();
         h.elem_type = elem_type::GAME_TYPE;
@@ -231,10 +230,8 @@ pub fn set_shader(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
         }
         _ => return Err(ErrorKind::BadType("setShader takes a name and a size")),
     };
-    let (Value::String(a) | Value::Localized(a)) = name else {
-        return Err(ErrorKind::BadType("setShader takes a shader name"));
-    };
-    let name = host.shader_name(cx.resolve(*a));
+    let name = string_or_localized(cx, Some(name), "setShader takes a shader name")?;
+    let name = host.shader_name(&name);
     let index = host
         .allocators
         .shader_index(&mut host.configstrings, &name, host.initializing)?;
@@ -371,10 +368,8 @@ fn set_any_clock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], t
     if duration < 1 {
         return Err(ErrorKind::BadType("a clock's duration must be above zero"));
     }
-    let (Value::String(a) | Value::Localized(a)) = args[2] else {
-        return Err(ErrorKind::BadType("setClock takes a shader name"));
-    };
-    let name = host.shader_name(cx.resolve(a));
+    let name = string_or_localized(cx, args.get(2), "setClock takes a shader name")?;
+    let name = host.shader_name(&name);
     let shader = host
         .allocators
         .shader_index(&mut host.configstrings, &name, host.initializing)?;

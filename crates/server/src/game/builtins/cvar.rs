@@ -35,31 +35,22 @@ pub fn atof(s: &str) -> f32 {
 /// `getCvar(name)`: an empty string for a name that is not set, which is
 /// what retail's `Cvar_VariableString` returns for an unregistered cvar.
 pub fn get_cvar(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("getCvar takes a cvar name"));
-    };
-    let name = *name;
-    let text = cx.resolve(name).to_string();
-    let value = host.cvars.get(&text).to_string();
+    let name = super::args::string(cx, args.first(), "getCvar takes a cvar name")?;
+    let value = host.cvars.get(&name).to_string();
     Ok(Value::String(cx.intern_exact(&value)))
 }
 
 /// `getCvarInt(name)`: `atoi` on the cvar's string value, 0 for an unset
 /// name (`probe_cvar`'s `cvar_int_of_empty`).
 pub fn get_cvar_int(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("getCvarInt takes a cvar name"));
-    };
-    let text = cx.resolve(*name).to_string();
+    let text = super::args::string(cx, args.first(), "getCvarInt takes a cvar name")?.into_owned();
     Ok(Value::Int(host.cvars.int(&text)))
 }
 
 /// `getCvarFloat(name)`: `atof` on the cvar's string value.
 pub fn get_cvar_float(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let Some(Value::String(name)) = args.first() else {
-        return Err(ErrorKind::BadType("getCvarFloat takes a cvar name"));
-    };
-    let text = cx.resolve(*name).to_string();
+    let text =
+        super::args::string(cx, args.first(), "getCvarFloat takes a cvar name")?.into_owned();
     Ok(Value::Float(host.cvars.float(&text)))
 }
 
@@ -67,10 +58,9 @@ pub fn get_cvar_float(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Val
 /// third argument marks the cvar serverinfo until the next load
 /// ([`crate::cvars::flag::SCRIPT_SERVERINFO`]; cod2-protocol.md 15.4.1.5, cod4-handshake.md 2.1).
 pub fn set_cvar(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let (Some(Value::String(name)), Some(&value)) = (args.first(), args.get(1)) else {
-        return Err(ErrorKind::BadType("setCvar takes a name and a value"));
-    };
-    let name = cx.resolve(*name).to_string();
+    let usage = "setCvar takes a name and a value";
+    let name = super::args::string(cx, args.first(), usage)?;
+    let &value = args.get(1).ok_or(ErrorKind::BadType(usage))?;
     // A script cannot move the file roots `writeconfig`, `exec` and
     // `games_mp.log` resolve under.
     if crate::cvars::is_file_root(&name) {
@@ -285,12 +275,9 @@ pub(crate) const COD4_COLOR_DVARS: &[&str] = &[
 /// `makeCvarServerInfo(name, default)`: flags the cvar into the 140/204 mirror. An existing value
 /// stays, which lets a command-line override survive `_teams::initGlobalCvars`.
 pub fn make_cvar_server_info(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let (Some(Value::String(name)), Some(&default)) = (args.first(), args.get(1)) else {
-        return Err(ErrorKind::BadType(
-            "makeCvarServerInfo takes a name and a default value",
-        ));
-    };
-    let name = cx.resolve(*name).to_string();
+    let usage = "makeCvarServerInfo takes a name and a default value";
+    let name = super::args::string(cx, args.first(), usage)?;
+    let &default = args.get(1).ok_or(ErrorKind::BadType(usage))?;
     let default = cx.format_number(default).ok_or(ErrorKind::BadType(
         "makeCvarServerInfo takes a renderable default",
     ))?;
@@ -337,11 +324,8 @@ pub enum ClientNameMode {
 /// `setClientNameMode(mode)` (0x5f208), read by `ClientUserinfoChanged` (0x421eb,
 /// [`crate::game::netname`]).
 pub fn set_client_name_mode(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let Some(Value::String(mode)) = args.first() else {
-        return Err(ErrorKind::BadType("setClientNameMode takes a mode string"));
-    };
-    // Atoms intern exactly, so this compares the spelling as written, as retail does.
-    host.client_name_mode = match cx.resolve(*mode) {
+    let mode = super::args::string(cx, args.first(), "setClientNameMode takes a mode string")?;
+    host.client_name_mode = match &*mode {
         "auto_change" => ClientNameMode::Auto,
         "manual_change" => ClientNameMode::Manual,
         _ => return Err(ErrorKind::BadType("setClientNameMode: unknown mode")),

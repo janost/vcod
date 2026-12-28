@@ -173,12 +173,11 @@ fn random_float_range(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) ->
 /// call names, and the row it finds: the first whose search column
 /// equals the value, case-blind.
 fn lookup(host: &mut GameHost, cx: &Cx, a: &[Value]) -> Result<Option<String>, ErrorKind> {
-    let (Some(&Value::String(table)), Some(&col), Some(&value), Some(&out)) =
+    let usage = "tableLookup takes a table, a column, a value and a column";
+    let (Some(table), Some(&col), Some(&value), Some(&out)) =
         (a.first(), a.get(1), a.get(2), a.get(3))
     else {
-        return Err(ErrorKind::BadType(
-            "tableLookup takes a table, a column, a value and a column",
-        ));
+        return Err(ErrorKind::BadType(usage));
     };
     let col = match col {
         Value::Int(i) => i,
@@ -191,7 +190,7 @@ fn lookup(host: &mut GameHost, cx: &Cx, a: &[Value]) -> Result<Option<String>, E
     let value = cx.format_number(value).ok_or(ErrorKind::BadType(
         "tableLookup's value is a string or a number",
     ))?;
-    let name = cx.resolve(table).to_ascii_lowercase();
+    let name = string(cx, Some(table), usage)?.to_ascii_lowercase();
     let c4 = host.cod4_mut();
     let Some(t) = c4.string_tables.get(&name).cloned() else {
         return Err(ErrorKind::Custom(format!(
@@ -323,14 +322,12 @@ fn vision_set(
     slot: usize,
     usage: &'static str,
 ) -> Ret {
-    let Some(&Value::String(name)) = a.first() else {
-        return Err(ErrorKind::BadType(usage));
-    };
+    let name = string(cx, a.first(), usage)?;
     let secs = match a.get(1) {
         None => 1.0,
         v => double(cx, v, usage)?,
     };
-    let text = format!("\"{}\" {}", cx.resolve(name), (secs * 1000.0) as i32);
+    let text = format!("\"{name}\" {}", (secs * 1000.0) as i32);
     host.configstrings.set(slot, &text);
     Ok(Value::Undefined)
 }
@@ -615,7 +612,7 @@ fn precache_item(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret 
             "precacheItem must be called before any wait statements in the gametype or level script".into(),
         ));
     }
-    if weapon_index(host, name)?.is_none() {
+    if weapon_index(host, &name)?.is_none() {
         return Err(ErrorKind::Custom(format!("unknown weapon '{name}'")));
     }
     Ok(Value::Undefined)
@@ -625,13 +622,10 @@ fn precache_item(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret 
 /// 32` in `s.partBits`. A tag the model lacks changes nothing.
 fn part(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value], hide: bool) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
-    let Some(&Value::String(tag)) = a.first() else {
-        return Err(ErrorKind::BadType("hidePart takes a tag name"));
-    };
-    let tag = cx.resolve(tag).to_ascii_lowercase();
+    let tag = string(cx, a.first(), "hidePart takes a tag name")?.to_ascii_lowercase();
     let model = match a.get(1) {
-        Some(&Value::String(m)) => cx.resolve(m).to_string(),
-        _ => {
+        Some(m) => string(cx, Some(m), "hidePart takes a model name")?.into_owned(),
+        None => {
             let f = cx.intern_folded("model");
             match vcod_gsc::Host::get_field(host, cx, id, f) {
                 Value::String(m) => cx.resolve(m).to_string(),
@@ -683,7 +677,7 @@ fn show_all_parts(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> 
 /// `makeDvarServerInfo(name[, default])`: the default is optional on 1.7
 /// (`_globallogic.gsc` calls it with the name alone).
 fn make_dvar_server_info(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let name = string(cx, a.first(), "makeDvarServerInfo takes a dvar name")?.to_string();
+    let name = string(cx, a.first(), "makeDvarServerInfo takes a dvar name")?.into_owned();
     let default = match a.get(1) {
         None => String::new(),
         Some(&v) => cx.format_number(v).ok_or(ErrorKind::BadType(
@@ -721,7 +715,7 @@ fn set_mini_map(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
         a.first(),
         "setMiniMap takes a material and four numbers",
     )?
-    .to_string();
+    .into_owned();
     let mut v = [0.0f32; 4];
     for (i, x) in v.iter_mut().enumerate() {
         *x = double(
@@ -741,7 +735,7 @@ fn set_mini_map(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
 /// a fourth name is an error (0x821d718). A second precache of a name is none: every `fast_restart`
 /// round does it.
 fn precache_location_selector(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let name = string(cx, a.first(), "precacheLocationSelector takes a material")?.to_string();
+    let name = string(cx, a.first(), "precacheLocationSelector takes a material")?.into_owned();
     let base = crate::game::cod4::CS_LOC_SEL_MTLS;
     let mut free = None;
     for slot in base..base + 3 {
@@ -878,6 +872,24 @@ pub(super) mod tests {
                 .map(|k| text(cx, cx.get_index(arr, vcod_gsc::ArrayKey::Int(k))))
                 .collect();
             assert_eq!(toks, ["a", "b", "c"]);
+        });
+    }
+
+    /// cod4_lnxded 0x808f7f6 through the packer 0x80c02aa.
+    #[test]
+    fn set_text_packs_a_number_past_the_load() {
+        let mut vm = vcod_gsc::Vm::new();
+        vm.with_cx(|cx| {
+            let (mut host, _) = cod4_host(cx);
+            host.initializing = false;
+            let hud = Some(Target::Entity(
+                host.ents.spawn_hud_elem_for(cx, true).unwrap(),
+            ));
+            let mut set = |v: Value| super::super::hud::set_text(&mut host, cx, hud, &[v]);
+            set(Value::Int(5)).unwrap();
+            assert!(set(Value::Undefined).is_err(), "undefined is no text");
+            let (first, _) = host.allocators.layout().bounds(CsRange::Localized);
+            assert_eq!(host.configstrings[first], "\u{15}5");
         });
     }
 

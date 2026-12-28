@@ -3266,6 +3266,16 @@ Kept out, with no take and no stock data reaching them:
   (`cod4_boot`). Names from 821 on are stored lowercased
   (`smoke/battlefield_smokebank_S` reads `..._s`). VERIFIED (capture).
   vcod's `Allocators::with_constants` is this rule.
+- `G_LocalizedStringIndex` (0x80cb218) gives a new text a slot at any time.
+  Past the load `loc_warnings` (default 0) adds a warning, and
+  `loc_warningsAsErrors` with it refuses the text; 1.1 and CoD2 (0x811d3fe)
+  always refuse one there. VERIFIED (the instructions, the dvars'
+  registration at 0x817f429). vcod: `GameHost::localized_index`, without the
+  two dvars.
+- `setText` (0x808f7f6) packs its first argument (0x80c02aa): a localized
+  string as its key, a string or a number as `\x15` and the text, a player as
+  his name. VERIFIED (the instructions; `setText(5)` runs live). 1.1's and
+  CoD2's take a localized string alone. vcod: `hud::set_text`.
 - `cod4_boot` compares slots 2, 9, 11, 12, 19 and 309..2314 one for one
   with the capture after 30 s of an empty server (the prematch's 15 s
   `scr_game_playerwaittime` and 5 s `scr_game_matchstarttime` end at 20 s,

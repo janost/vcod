@@ -806,6 +806,13 @@ PROBE at field_alpha
 PROBE field_alpha 1
 PROBE at objective
 PROBE objective done
+PROBE at name_cvar
+PROBE name_cvar five five
+PROBE at name_field
+PROBE name_field [2.5]11
+PROBE name_vector [(1.00, 2.50, 3.00)]1
+PROBE at name_shader
+PROBE name_shader done
 
 # probe_string_index
 PROBE at string_index

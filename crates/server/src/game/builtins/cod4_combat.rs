@@ -128,10 +128,7 @@ impl Hit {
             Value::Entity(e) => *e,
             _ => world,
         };
-        let string = |cx: &Cx, v: &Value| match v {
-            Value::String(s) => Some(cx.resolve(*s).to_string()),
-            _ => None,
-        };
+        let string = |cx: &Cx, v: &Value| cx.as_string(*v).map(|s| s.into_owned());
         let attacker = entity_or_world(&args[1]);
         let attacker_slot = match args[1] {
             Value::Entity(a) => ClientSlot::of_entity(&host.ents, a).map(ClientSlot::index),
@@ -562,25 +559,23 @@ pub(crate) fn death_grenades(
 /// number, or `0x80 |` the means of death for a melee, headshot, crush, fall, suicide or
 /// `MOD_IMPACT`.
 fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let (Some(Value::Entity(victim)), Some(attacker), Some(Value::String(weapon)), Some(means)) =
+    let usage = "obituary takes a victim, an attacker, a weapon name and a means of death";
+    let (Some(Value::Entity(victim)), Some(attacker), weapon, means) =
         (args.first(), args.get(1), args.get(2), args.get(3))
     else {
-        return Err(ErrorKind::BadType(
-            "obituary takes a victim, an attacker, a weapon name and a means of death",
-        ));
+        return Err(ErrorKind::BadType(usage));
     };
+    let weapon = super::args::string(cx, weapon, usage)?;
+    let means = super::args::string(cx, means, usage)?;
     let attacker = match attacker {
         Value::Entity(a) => a.0 as i32,
         _ => 1022,
     };
-    let means = match means {
-        Value::String(m) => host.defs.mod_index(cx.resolve(*m)).unwrap_or(0),
-        _ => 0,
-    };
+    let means = host.defs.mod_index(&means).unwrap_or(0);
     let parm = if host.defs.mod_flagged.contains(&means) {
         0x80 | means
     } else {
-        host.cod4().table.index(cx.resolve(*weapon)).unwrap_or(0) as i32
+        host.cod4().table.index(&weapon).unwrap_or(0) as i32
     };
     host.add_temp_entity(
         cx,
@@ -695,8 +690,8 @@ fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Re
         return Ok(Value::Undefined);
     }
     let tag = match args.get(1) {
-        Some(Value::String(s)) => cx.resolve(*s).to_string(),
-        _ => "tag_weapon_right".to_string(),
+        None => "tag_weapon_right".to_string(),
+        tag => super::args::string(cx, tag, "dropItem takes a tag name")?.into_owned(),
     };
     let Some(id) = launch_weapon(host, cx, slot, weapon, Some(&tag), None)? else {
         return Ok(Value::Undefined);

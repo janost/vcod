@@ -2,6 +2,7 @@
 //! `interp` holds the instruction loop, `sched` the threads; both are child modules because they
 //! read `Vm`'s private fields.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use crate::atom::{Atom, Interner};
@@ -560,6 +561,16 @@ impl Cx<'_> {
         match v {
             Value::String(s) if self.interner.string_numbers => string_int(self.resolve(s)),
             v => v.as_i32(),
+        }
+    }
+
+    /// `Scr_GetString`'s cast (cod11-gsc-language.md 9.7): a number or a vector reads as its text, a
+    /// localized string is refused.
+    pub fn as_string(&self, v: Value) -> Option<Cow<'_, str>> {
+        match v {
+            Value::String(s) => Some(self.resolve(s).into()),
+            Value::Localized(_) => None,
+            v => self.format_number(v).map(Cow::Owned),
         }
     }
 

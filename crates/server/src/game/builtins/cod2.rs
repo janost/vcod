@@ -12,7 +12,7 @@ use vcod_common::{clipmap, x87};
 use vcod_gsc::{Cx, EntId, ErrorKind, Value};
 
 use super::client::client_receiver;
-use super::precache::{before_any_wait, name_arg};
+use super::precache::before_any_wait;
 use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
@@ -124,7 +124,7 @@ fn client_command(host: &mut GameHost, cx: &Cx, command: &str, args: &[Value]) -
 /// latch and the console's `map`.
 pub(super) fn load_map(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let name = super::args::string(cx, args.first(), "map takes a map name")?;
-    if !host.map_exists(name) {
+    if !host.map_exists(&name) {
         return Ok(Value::Undefined);
     }
     let line = format!("map {name}");
@@ -203,7 +203,7 @@ fn play_sound_as_master(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
 /// not. While the level starts it registers the weapon, as every lookup by name does.
 fn get_weapon_model(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let name = super::args::string(cx, args.first(), "getWeaponModel takes a weapon name")?;
-    let known = register_weapon(host, name).and_then(|i| host.weapon_name(i));
+    let known = register_weapon(host, &name).and_then(|i| host.weapon_name(i));
     let file = known.and_then(|name| host.cod2().weapon_files.file(&name));
     let model = file.and_then(|f| f.keys.get("worldModel"));
     Ok(Value::String(
@@ -217,7 +217,7 @@ fn map_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret 
         return Ok(Value::Undefined);
     }
     let name = super::args::string(cx, args.first(), "mapExists takes a map name")?;
-    Ok(Value::Int(i32::from(host.map_exists(name))))
+    Ok(Value::Int(i32::from(host.map_exists(&name))))
 }
 
 /// `self shellShock(name, duration)` (0x81162a2): 1.1's, then on a player
@@ -341,7 +341,7 @@ fn g_register_weapon(host: &mut GameHost, keys: &vcod_common::xmodel::WeaponKeys
 /// (0x80df226) tries the static items first.
 fn precache_item(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     before_any_wait(host, "precacheItem")?;
-    let name = name_arg(cx, args, "precacheItem takes an item name")?;
+    let name = string_or_localized(cx, args.first(), "precacheItem takes an item name")?;
     if register_weapon(host, &name).is_none() {
         return Err(ErrorKind::Custom(format!("unknown item '{name}'")));
     }
@@ -356,7 +356,7 @@ pub(super) fn precache_turret(
     args: &[Value],
 ) -> Ret {
     before_any_wait(host, "precacheTurret")?;
-    let name = name_arg(cx, args, "precacheTurret takes a weapon name")?;
+    let name = string_or_localized(cx, args.first(), "precacheTurret takes a weapon name")?;
     if host.as_cod4().is_some() {
         super::cod4::weapon_index(host, &name)?;
     } else if host.weapon_index(&name).is_some_and(|i| i != 0) {
@@ -395,11 +395,10 @@ fn turret_weapon(host: &mut GameHost, name: &str) -> Result<String, ErrorKind> {
 /// `spawnTurret(classname, origin, weapon)` (0x811138c, 1.5b 0x5ca21, UO 0x67aa0, CoD4
 /// 0x80c0f52): `G_SpawnTurret` with no spawn keys. The model comes from a later `setModel`.
 pub(super) fn spawn_turret(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let classname =
-        string_or_localized(cx, args.first(), "spawnTurret takes a classname")?.to_owned();
+    let classname = string_or_localized(cx, args.first(), "spawnTurret takes a classname")?;
     let origin = vector(args.get(1), "spawnTurret takes an origin")?.to_array();
     let weapon = string_or_localized(cx, args.get(2), "spawnTurret takes a weapon name")?;
-    let weapon = turret_weapon(host, weapon)?;
+    let weapon = turret_weapon(host, &weapon)?;
     use vcod_gsc::Host;
     let id = host.ents.spawn(cx)?;
     for (f, v) in [
@@ -536,8 +535,7 @@ fn close_in_game_menu(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Va
 /// name no weapon file backs.
 fn get_ammo_count(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let name =
-        string_or_localized(cx, args.first(), "getAmmoCount takes a weapon name")?.to_owned();
+    let name = string_or_localized(cx, args.first(), "getAmmoCount takes a weapon name")?;
     let Some(index) = host.weapon_index(&name) else {
         return Ok(Value::Int(0));
     };
@@ -657,11 +655,8 @@ fn set_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value
 /// `setTeamScore(team, n)` (`GScr_SetTeamScore` 0x8115dda): sent to every client as `H <n>`
 /// (allies) or `G <n>` (axis), where 1.1 wrote configstrings 5 and 6.
 fn set_team_score(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let team = match args.first() {
-        Some(Value::String(s)) => cx.resolve(*s).to_string(),
-        _ => String::new(),
-    };
-    let (i, letter) = match team.as_str() {
+    let team = super::args::string(cx, args.first(), "setTeamScore takes a team")?;
+    let (i, letter) = match &*team {
         "axis" => (0, 'G'),
         "allies" => (1, 'H'),
         _ => {
@@ -700,8 +695,7 @@ pub const HE_TYPE_WAYPOINT: i32 = 13;
 /// `0..=clipSize`; an unknown name does nothing.
 fn set_weapon_clip_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let name =
-        string_or_localized(cx, args.first(), "setWeaponClipAmmo takes a weapon name")?.to_owned();
+    let name = string_or_localized(cx, args.first(), "setWeaponClipAmmo takes a weapon name")?;
     let rounds = int(cx, args.get(1), "setWeaponClipAmmo takes a round count")?;
     let Some(index) = host.weapon_index(&name) else {
         return Ok(Value::Undefined);
@@ -720,8 +714,7 @@ fn set_weapon_clip_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
 fn switch_to_offhand(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
-    let name =
-        string_or_localized(cx, args.first(), "switchToOffhand takes a weapon name")?.to_owned();
+    let name = string_or_localized(cx, args.first(), "switchToOffhand takes a weapon name")?;
     let Some(index) = host.weapon_index(&name) else {
         return Err(ErrorKind::Custom(format!("unknown weapon '{name}'")));
     };
@@ -763,7 +756,7 @@ fn type_name(v: &Value) -> &'static str {
 fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
-    let name = string_or_localized(cx, args.first(), "giveWeapon takes a weapon name")?.to_owned();
+    let name = string_or_localized(cx, args.first(), "giveWeapon takes a weapon name")?;
     let had = host
         .weapon_index(&name)
         .is_some_and(|i| host.clients[slot].weapons.holds(i));

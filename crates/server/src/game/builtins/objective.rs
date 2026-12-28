@@ -35,10 +35,7 @@ fn index_arg(cx: &Cx, v: Option<&Value>) -> Result<usize, ErrorKind> {
 /// `ObjectiveStateIndexFromString` (0x5e008). CoD4 1.7's (0x80c210a) reads `active` as 1 too
 /// (cod4-gsc.md 8).
 fn state_arg(host: &GameHost, cx: &Cx, v: Option<&Value>) -> Result<i32, ErrorKind> {
-    let Some(Value::String(a)) = v else {
-        return Err(ErrorKind::BadType("objective state must be a string"));
-    };
-    match cx.resolve(*a) {
+    match &*super::args::string(cx, v, "objective state must be a string")? {
         "empty" => Ok(0),
         "invisible" => Ok(2),
         "current" => Ok(4),
@@ -60,10 +57,7 @@ fn origin_arg(v: Option<&Value>) -> Result<[f32; 3], ErrorKind> {
 /// The icon name through `G_ShaderIndex`, with retail's two param errors on
 /// the name itself (0x5a49c, 0x5a4b3).
 fn icon_arg(host: &mut GameHost, cx: &Cx, v: Option<&Value>) -> Result<i32, ErrorKind> {
-    let Some(Value::String(a)) = v else {
-        return Err(ErrorKind::BadType("objective icon takes a shader name"));
-    };
-    let name = cx.resolve(*a).to_string();
+    let name = super::args::string(cx, v, "objective icon takes a shader name")?.into_owned();
     if name.len() > 63 || name.starts_with('^') {
         return Err(ErrorKind::BadType("bad objective icon name"));
     }
@@ -167,10 +161,7 @@ pub fn objective_current(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[
 /// reaches only that team's clients ([`GameHost::objectives_for`]).
 pub fn objective_team(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let i = index_arg(cx, args.first())?;
-    let Some(Value::String(a)) = args.get(1) else {
-        return Err(ErrorKind::BadType("objective_team takes a team name"));
-    };
-    let team = match cx.resolve(*a) {
+    let team = match &*super::args::string(cx, args.get(1), "objective_team takes a team name")? {
         "allies" => TEAM_ALLIES,
         "axis" => TEAM_AXIS,
         "none" => 0,

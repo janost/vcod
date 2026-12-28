@@ -6,6 +6,7 @@ use crate::configstrings::CsRange;
 use crate::game::host::GameHost;
 use vcod_gsc::{Cx, ErrorKind, Value};
 
+use super::args::string_or_localized;
 use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
@@ -74,16 +75,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("precacheitem", precache_item),
 ];
 
-/// The name argument, accepting both a plain string and a localized
-/// literal: `precacheString(&"MPSCRIPT_KILLCAM")` passes `Value::Localized`
-/// and the two spellings name the same configstring text.
-pub(crate) fn name_arg(cx: &Cx, args: &[Value], what: &'static str) -> Result<String, ErrorKind> {
-    match args.first() {
-        Some(Value::String(a)) | Some(Value::Localized(a)) => Ok(cx.resolve(*a).to_string()),
-        _ => Err(ErrorKind::BadType(what)),
-    }
-}
-
 /// The check each gated builtin makes first, before it reads its argument
 /// (game.mp 0x5ecb8..0x5ee00, strings 0x77580..0x77740).
 pub(crate) fn before_any_wait(host: &GameHost, builtin: &str) -> Result<(), ErrorKind> {
@@ -107,7 +98,13 @@ fn gated_precache(
 ) -> Ret {
     let (builtin, _) = usage.split_once(' ').expect("the name, then what it takes");
     before_any_wait(host, builtin)?;
-    let text = name_arg(cx, args, usage)?;
+    let text = match args.first() {
+        // `Scr_GetIString`: the one name that casts no number.
+        Some(Value::Int(_) | Value::Float(_) | Value::Vector(_)) if range == CsRange::Localized => {
+            return Err(ErrorKind::BadType(usage));
+        }
+        v => string_or_localized(cx, v, usage)?,
+    };
     if !text.is_empty() {
         host.allocators
             .index(&mut host.configstrings, range, &text)?;
@@ -119,7 +116,7 @@ fn gated_precache(
 /// empty name is a parameter error.
 pub fn precache_shader(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     before_any_wait(host, "precacheShader")?;
-    let text = name_arg(cx, args, "precacheShader takes a shader name")?;
+    let text = string_or_localized(cx, args.first(), "precacheShader takes a shader name")?;
     if text.is_empty() {
         return Err(ErrorKind::Custom("Shader name string is empty".into()));
     }
@@ -141,7 +138,7 @@ fn ungated_precache(
     what: &str,
     too_many: &str,
 ) -> Ret {
-    let text = name_arg(cx, args, usage)?;
+    let text = string_or_localized(cx, args.first(), usage)?;
     let (lo, hi) = host.allocators.layout().bounds(range);
     let taken = host.configstrings[lo..=hi]
         .iter()
@@ -163,7 +160,7 @@ fn ungated_precache(
 /// script error.
 pub fn precache_item(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     before_any_wait(host, "precacheItem")?;
-    let name = name_arg(cx, args, "precacheItem takes an item name")?;
+    let name = string_or_localized(cx, args.first(), "precacheItem takes an item name")?;
     if !crate::items::is_item(&host.defs, &name) {
         return Err(ErrorKind::Custom(format!("unknown item '{name}'")));
     }
