@@ -1031,8 +1031,7 @@ fn trace_sample(
         return solid;
     }
     let to_center = (center - point).normalize_or_zero();
-    let gate = world.point_trace(point + to_center * 0.01, center, VIS_MASK, false);
-    if gate.fraction < 1.0 || gate.startsolid {
+    if !world.world_sight_clear(center, point + to_center * 0.01, VIS_MASK) {
         return solid;
     }
     let mut slot = VisSlot {
