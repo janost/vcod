@@ -63,3 +63,26 @@ back.
 | `leningrad_snow` | mp_leningrad | 330 818 200 | 8 248 | snow; allies at 290 680 200 yaw 40 with mosin_nagant_mp, axis at 215 620 200 yaw 90 |
 | `matmata_truck` | mp_matmata | 2616 5096 96 | 0 60 | desert, palms; allies at 2700 5330 60 yaw 200, axis at 2830 5260 60 yaw 200 |
 | `toujane_roofs` | mp_toujane | -170 1008 456 | 5 34 | sunlit walls, awnings far off |
+
+### `shots/fp`
+
+What a living player sees, for `tools/retail_shot_diff.sh cod2 fp`: vcod's
+client plays under the CoD1 probe `client-probes/probe_shotfirst.gsc` and
+records himself. The keys and times are those of "shots/fp" in
+`crates/common/tests/fixtures/README.md`, the server that of `shots` above, all on
+mp_carentan:
+
+| Spot | Feet | Pitch, yaw | Gun, health, keys |
+|---|---|---|---|
+| `street_sun` | 384 -248 222 | 5 90 | m1garand_mp |
+| `salon_crouch` | 426 2158 178 | 0 270 | thompson_mp; `gocrouch` |
+| `salon_sights` | 426 2158 178 | 0 270 | thompson_mp; `gocrouch`, `toggleads` |
+| `street_scope` | 384 -248 176 | 0 90 | springfield_mp; `gocrouch`, `toggleads` |
+| `street_prone_hurt` | 384 -248 176 | -5 90 | bar_mp, 25; `goprone` |
+| `street_scene` | 384 -248 176 | 0 90 | m1garand_mp; the scene, not cut |
+
+`street_scene` has `probe_fx_wait 5.5`, `probe_fx_a`
+`fx/explosions/grenadeExp_concrete.efx` and `probe_fx_b`
+`fx/props/american_smoke_grenade.efx` at 384 60 180, and the second player at
+330 -20 176. The recorder's keys are `1 record street_scene`, `2.5 +attack`,
+`0.35 -attack`, `1 say hello there`, `6 stoprecord`.
