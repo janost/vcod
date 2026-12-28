@@ -27,6 +27,25 @@ use crate::play::cod4_predict::{self, MirrorDvars, Solid};
 use crate::play::cod4_third_person::{self, ThirdPerson};
 use crate::play::{cod4_kick, cod4_physics, cod4_shock};
 
+impl Cod4Session {
+    /// The viewed player's body as his centity stands in first person: at the predicted origin on
+    /// the snapshot's angles, with no anim (cod4-client-view.md 16.4).
+    pub(crate) fn first_person_body(
+        &self,
+        view: &crate::cod4_viewmodel::ViewPs,
+    ) -> Option<BodyView> {
+        let (gs, snap) = (self.gamestate()?, self.level_snapshot()?);
+        if view.other_flags & 6 == 0 {
+            return None;
+        }
+        let e = vcod_cod4::pmove::wire::player_entity(view.client_num as usize, &snap.ps);
+        let angles = vec3(|k| ent_f32(&e, &format!("lerp.apos.trBase[{k}]")));
+        let mut body = body_view(gs, snap, &weapon_list(gs), &e, view.origin, angles)?;
+        (body.frame.legs_anim, body.frame.torso_anim) = (0, 0);
+        Some(body)
+    }
+}
+
 /// What an entity draws as.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Visual {

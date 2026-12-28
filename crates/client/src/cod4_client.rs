@@ -966,17 +966,18 @@ impl Cod4Client {
     /// What runs on from frame to frame (cod4-effects.md 11): the bolted tags' poses, the createfx
     /// ambience, the `ET_FX` / `ET_LOOP_FX` entities and the looping elements' spawns.
     fn effects_frame(&mut self, cx: &mut ClientFrame, scene: &Scene) {
-        // The held bodies an effect rides.
-        if self.players.held().next().is_some() {
-            let ridden: Vec<u32> = cx
-                .fx
-                .tag_bolts()
-                .into_iter()
-                .chain(self.effects.iter().flat_map(|e| e.looper_bolts()))
-                .map(|b| b.entity)
-                .collect();
-            self.finish_bodies(ridden);
+        // The bodies an effect rides, held ones and the first-person view's own posed for it.
+        let mut ridden = cx.fx.tag_bolts();
+        ridden.extend(self.effects.iter().flat_map(|e| e.looper_bolts()));
+        self.finish_bodies(ridden.iter().map(|b| b.entity));
+        let own = self.session.own_client();
+        if ridden.iter().any(|b| Some(b.entity) == own) {
+            self.place_own_body();
         }
+        let on_bodies = ridden
+            .iter()
+            .filter_map(|&b| Some((b, self.players.bolt_pose(b)?)))
+            .collect();
         let (Some(e), Some(gs)) = (&mut self.effects, self.session.gamestate()) else {
             return;
         };
@@ -987,6 +988,7 @@ impl Cod4Client {
         let clip = self.session.world().map(|w| w.clip.clone());
         let heli = self.vehicles.heli_fx(now * 1000.0, clip.as_deref());
         e.add_tags(cx.fx, &self.vehicles.tags());
+        e.add_tags(cx.fx, &on_bodies);
         for (name, at, bolt) in heli {
             if let Some(p) = e.play_named(name, at, bolt) {
                 let sounds = e.start(cx.fx, cx.fs, &p, now, None);
@@ -1242,6 +1244,9 @@ impl Cod4Client {
                 .map(|e| crate::play::cod4::ent_u32(e, "otherEntityNum"));
             [f.entity, other].into_iter().flatten()
         }));
+        if (fired.iter()).any(|f| f.entity.is_none() && f.name == "EV_PLAY_FX_ON_TAG") {
+            self.place_own_body();
+        }
         // Out of the session while its gamestate is read.
         let mut dynents = self.session.dynents.take();
         let mut physics = std::mem::take(&mut self.session.physics);
@@ -1576,7 +1581,11 @@ impl Cod4Client {
                     continue;
                 };
                 let name = cs(cod4_fx::CS_EFFECT_NAMES + id);
-                let Some((b, pose)) = f.entity.and_then(|n| self.vehicles.bolt(n, tag)) else {
+                let on = f.entity.or(self.session.own_client()).and_then(|n| {
+                    let body = || self.players.bolt(self.bodies.as_ref()?, n, tag);
+                    self.vehicles.bolt(n, tag).or_else(body)
+                });
+                let Some((b, pose)) = on else {
                     log::debug!("cod4: {name} on {tag}: no such tag drawn");
                     continue;
                 };
@@ -2130,6 +2139,17 @@ impl Cod4Client {
         ))
     }
 
+    /// Our own body for its tags in first person, where nothing draws it.
+    fn place_own_body(&mut self) {
+        if let Some(view) = self.view_ps.filter(|_| !self.third_person)
+            && let Some(src) = &self.bodies
+            && let Some(body) = self.session.first_person_body(&view)
+        {
+            self.players
+                .place_still(src, &self.weapons, view.client_num, &body);
+        }
+    }
+
     /// `Cod4Players::finish`, into `weapon_tags`.
     fn finish_bodies(&mut self, numbers: impl IntoIterator<Item = u32>) {
         let Some(src) = &self.bodies else {
@@ -2389,6 +2409,18 @@ impl Cod4Client {
     #[cfg(test)]
     pub(crate) fn effects_taken(&self) -> bool {
         self.effects.as_ref().is_some_and(|e| e.taken())
+    }
+
+    /// Body `n`'s `j_head`; 60 over our feet for our own in first person.
+    #[cfg(test)]
+    pub(crate) fn head_of(&self, n: u32) -> Option<Vec3> {
+        let own = self
+            .view_ps
+            .filter(|v| !self.third_person && v.client_num == n);
+        match own {
+            Some(v) => Some(v.origin + Vec3::Z * 60.0),
+            None => self.players.heads.get(&n).copied(),
+        }
     }
 
     /// The effects the cgame's own paths started, by name.

@@ -937,8 +937,9 @@ cod4-effects.md and cod4-sound.md.
 - `EV_PLAY_FX_ON_TAG` reads `CS_EFFECT_TAGS` (1698) + parm, `"%02d%s"`,
   and bolts the effect to the named tag of the entity's drawn model
   (`cod4_fx::effect_on_tag`, `Cod4Vehicles::bolt`); a model without the
-  tag plays nothing. Any drawn model's tags pose: the bind pose, or the
-  helicopter's posed one.
+  tag plays nothing. Any drawn model's tags pose: the bind pose, the
+  helicopter's posed one, or a player's (`Cod4Players::bolt`; our own body:
+  16.4).
 - A helicopter's shots flash on its posed `tag_flash` and eject on its
   `tag_brass` (`Cod4Client::draw` adds both to the frame's weapon tags,
   as it does a mounted gun's). With no tag kept the flash falls back to
@@ -1376,6 +1377,18 @@ INFERRED (their arguments and use).
   VERIFIED (`play_dump` of `play-1.7-kill-shooter.txt`). So a dead
   player's own body (`eFlags` 0x20000) is not drawn; his corpse is the
   snapshot's `ET_PLAYER_CORPSE`.
+- An effect on a tag of the player whose view it is plays on his body in first
+  person too. `CG_EntityEvent`'s `EV_PLAY_FX_ON_TAG` arm (0x4371eb, 0x435b80,
+  0x435a90) looks the tag up in the DObj of the entity's number and plays the
+  effect bolted to it (0x4a1610), with no test of the view. The bolt's pose
+  (0x4a4be0) wants the centity's valid byte (+0x1c0), and the snapshot code
+  builds our own from the playerstate and sets it (0x44dcf6, 0x44dd0a). Each
+  frame the prediction puts that centity at `cg.predictedPlayerState.origin`
+  with its state's angles, pitch included (0x447997..0x4479d3). VERIFIED (the
+  instructions). `CG_Player` alone steps the anims (0x407300), past its
+  first-person return, so there the body stands in no anim: INFERRED. vcod:
+  `Cod4Session::first_person_body`, posed at the bind and only while an effect
+  rides it.
 - 0x457010 (`CG_AddViewWeapon`, INFERRED name) returns before the view
   weapon under `cg.renderingThirdPerson` (0x45704e). VERIFIED (the
   instruction). The own shots' tracer start is cod4-effects.md 12.3.
