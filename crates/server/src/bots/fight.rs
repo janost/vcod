@@ -427,8 +427,8 @@ impl Bot {
         if let Some(p) = view.give_way {
             let to = [p[0] - view.origin[0], p[1] - view.origin[1]];
             if to[0].hypot(to[1]) > GIVE_WAY_ARRIVE {
-                let d = yaw_diff(to[1].atan2(to[0]).to_degrees(), aim[1]).to_radians();
-                (cmd.forward, cmd.right) = super::walk::full_keys(d);
+                let toward = to[1].atan2(to[0]).to_degrees();
+                (cmd.forward, cmd.right) = self.keys_toward(view, toward, aim[1]);
             } else {
                 (cmd.forward, cmd.right) = (0, 0);
             }
@@ -442,8 +442,7 @@ impl Bot {
             let toward = (p[1] - view.origin[1])
                 .atan2(p[0] - view.origin[0])
                 .to_degrees();
-            let d = yaw_diff(toward, aim[1]).to_radians();
-            (cmd.forward, cmd.right) = super::walk::full_keys(d);
+            (cmd.forward, cmd.right) = self.keys_toward(view, toward, aim[1]);
             cmd.buttons &= !msg::BUTTON_ADS;
             self.stand(cmd);
         } else {
@@ -664,19 +663,27 @@ impl Bot {
 
 /// The footwork's keys `(forward, right)` at view `yaw`, turned off a drop (`clear`: a flat unit
 /// heading is free of one): the other strafe, the close-in alone, a strafe alone (`side` where the
-/// keys hold none), else none. A body drifting over [`BRAKE_PACE`] at a drop brakes.
+/// keys hold none), else none. A body drifting over [`BRAKE_PACE`] at a drop brakes. `whole`: the
+/// headings are those the keys go out as ([`BotView::whole_keys`]).
 pub(crate) fn turn_off_drop(
     yaw: f32,
-    (forward, right): (i8, i8),
+    keys: (i8, i8),
     side: i8,
     [vx, vy]: [f32; 2],
+    whole: bool,
     mut clear: impl FnMut([f32; 2]) -> bool,
 ) -> (i8, i8) {
+    let sent = |k: i8| if whole { k.signum() * 127 } else { k };
+    let (forward, right, side) = (sent(keys.0), sent(keys.1), sent(side));
     let pace = vx.hypot(vy);
     let going = vy.atan2(vx).to_degrees();
     let off = yaw_diff(going, key_heading(yaw, forward, right)).abs() > 45.0;
     if pace > BRAKE_PACE && off && !clear([vx / pace, vy / pace]) {
-        return super::walk::full_keys(yaw_diff(going + 180.0, yaw).to_radians());
+        return if whole {
+            super::eyes::whole_keys(going + 180.0, yaw)
+        } else {
+            super::walk::full_keys(yaw_diff(going + 180.0, yaw).to_radians())
+        };
     }
     let side = if right != 0 { right } else { side };
     let tries = [
@@ -1688,35 +1695,58 @@ mod tests {
         // At yaw 0, `right` 127 steps south and -127 north.
         let east = |[x, _]: [f32; 2]| x < 0.5;
         let north = |[_, y]: [f32; 2]| y < 0.5;
-        assert_eq!(turn_off_drop(0.0, (127, 0), 127, [0.0; 2], east), (0, 127));
         assert_eq!(
-            turn_off_drop(0.0, (127, -127), 127, [0.0; 2], east),
-            (0, -127)
-        );
-        assert_eq!(
-            turn_off_drop(0.0, (0, -127), 127, [0.0; 2], north),
+            turn_off_drop(0.0, (127, 0), 127, [0.0; 2], false, east),
             (0, 127)
         );
         assert_eq!(
-            turn_off_drop(0.0, (0, 127), 127, [0.0; 2], |_| false),
+            turn_off_drop(0.0, (127, -127), 127, [0.0; 2], false, east),
+            (0, -127)
+        );
+        assert_eq!(
+            turn_off_drop(0.0, (0, -127), 127, [0.0; 2], false, north),
+            (0, 127)
+        );
+        assert_eq!(
+            turn_off_drop(0.0, (0, 127), 127, [0.0; 2], false, |_| false),
             (0, 0)
         );
         // A plank east-west: both diagonals drop, the close-in alone not.
         let plank = |[_, y]: [f32; 2]| y.abs() < 0.3;
         assert_eq!(
-            turn_off_drop(0.0, (127, 127), 127, [0.0; 2], plank),
+            turn_off_drop(0.0, (127, 127), 127, [0.0; 2], false, plank),
             (127, 0)
         );
+        // A close-in on the sights: 26 degrees off the view, and 45 where the keys go whole.
+        let ledge = |[_, y]: [f32; 2]| y > -0.6;
+        let sighted = (127, 63);
+        for (whole, keys) in [(false, sighted), (true, (127, -127))] {
+            let turned = turn_off_drop(0.0, sighted, 63, [0.0; 2], whole, ledge);
+            assert_eq!(turned, keys, "whole {whole}");
+        }
         // Drifting east at the drop while the keys strafe south: a brake.
         let drift = [100.0, 0.0];
-        assert_eq!(turn_off_drop(0.0, (0, 127), 127, drift, east), (-127, 0));
-        assert_eq!(turn_off_drop(0.0, (0, 127), 127, drift, north), (0, 127));
+        assert_eq!(
+            turn_off_drop(0.0, (0, 127), 127, drift, false, east),
+            (-127, 0)
+        );
+        assert_eq!(
+            turn_off_drop(0.0, (0, 127), 127, drift, false, north),
+            (0, 127)
+        );
+        // Drifting 20 degrees off the view, the brake's side key would go out whole.
+        let slant = [94.0, 34.0];
+        let brake = |whole| turn_off_drop(0.0, (0, 127), 127, slant, whole, east);
+        assert_eq!((brake(false), brake(true)), ((-127, 46), (-127, 0)));
         let mut felt = 0;
         let clear = |_| {
             felt += 1;
             true
         };
-        assert_eq!(turn_off_drop(0.0, (127, 0), 127, [0.0; 2], clear), (127, 0));
+        assert_eq!(
+            turn_off_drop(0.0, (127, 0), 127, [0.0; 2], false, clear),
+            (127, 0)
+        );
         assert_eq!(felt, 1);
 
         // Past the gun's range at an enemy east, a drop east: the body
@@ -1732,7 +1762,7 @@ mod tests {
             let side = bot.footwork_strafe();
             let sights = cmd.buttons & BUTTON_ADS != 0;
             assert_eq!(side.abs(), if sights { 63 } else { 127 });
-            let keys = turn_off_drop(yaw, (cmd.forward, cmd.right), side, [0.0; 2], east);
+            let keys = turn_off_drop(yaw, (cmd.forward, cmd.right), side, [0.0; 2], false, east);
             bot.footwork_turned(keys.1);
             assert!(keys.0 <= 0, "closed in at the drop");
             assert_ne!(keys, (0, 0), "stood at the drop");

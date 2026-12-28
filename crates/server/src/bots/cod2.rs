@@ -1669,8 +1669,6 @@ const BUTTONS: Buttons = Buttons {
 pub(crate) const RULES: BodyRules = BodyRules {
     bits: BUTTONS,
     whole_keys: false,
-    // With a fight's keys, a cover spot's or a throw's a bot comes off the ledge backwards.
-    mantle_walks: true,
     mantle_again: true,
     // The level leaves the weapon state empty for a spawn's first tick.
     frag_ends: false,
