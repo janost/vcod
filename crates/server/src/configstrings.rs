@@ -11,36 +11,24 @@ use vcod_common::pk3::PakInfo;
 use vcod_common::pmove::FallHeights;
 use vcod_gsc::ErrorKind;
 
-/// `BG_SetupWeaponInfo`'s list, configstring 7, 1-based on the wire.
-pub const WEAPON_LIST: &str = "bar_mp bar_slow_mp bren_mp colt_mp enfield_mp fg42_mp fg42_semi_mp fraggrenade_mp kar98k_mp kar98k_sniper_mp luger_mp m1carbine_mp m1garand_mp mg42_bipod_duck_mp mg42_bipod_prone_mp mg42_bipod_stand_mp mk1britishfrag_mp mosin_nagant_mp mosin_nagant_sniper_mp mp40_mp mp44_mp mp44_semi_mp panzerfaust_mp ppsh_mp ppsh_semi_mp ptrs41_antitank_rifle_mp rgd-33russianfrag_mp springfield_mp sten_mp stielhandgranate_mp thompson_mp thompson_semi_mp";
+/// `BG_SetupWeaponInfo`'s list ([`crate::defs::Defs::weapons`]).
+pub const CS_WEAPONS: usize = 7;
 
-/// Map-independent configstrings the engine itself sets. 1212 and 1213 are
-/// among them: no stock script precaches them, `G_GetHintStringIndex` writes
-/// them at weapon load.
+/// Map-independent configstrings the engine itself sets.
 pub const STATIC: &[(usize, &str)] = &[
     (2, "cod"),
-    (7, WEAPON_LIST),
     (CS_LEVEL_START_TIME_V1, "0"),
     (20, "\\winner\\0"),
-    (1212, "CGAME_USEMG42"),
-    (1213, "CGAME_USEPTRS41"),
 ];
 
-/// [`STATIC`] at UO's slots (coduo-diff.md 7): its own weapon list, the fog,
-/// the start time and the winner one slot up, and five hint strings from 1365.
-/// A vehicle's own follows when it spawns (coduo-vehicles.md 10.2).
+/// [`STATIC`] at UO's slots (coduo-diff.md 7): the fog, the start time and
+/// the winner one slot up.
 pub const STATIC_V22: &[(usize, &str)] = &[
     (2, "cod"),
-    (7, crate::defs::UO.weapons),
     // `G_InitGame` clears the fog (`G_setfog("0")`, game.mp.uo 0x586cf).
     (13, "0"),
     (14, "0"),
     (21, "\\winner\\0"),
-    (1365, "CGAME_USEMG42"),
-    (1366, "CGAME_USEflak88"),
-    (1367, "GMI_CGAME_USE50CAL"),
-    (1368, "GMI_CGAME_USESG43"),
-    (1369, "CGAME_USEPTRS41"),
 ];
 
 /// The static table a server speaking `p` starts from.

@@ -609,6 +609,10 @@ A condition and unary `!` take the bool cast, so `!"0.5"` is 1: `strtol` stops a
 
 UO's stock `maps/mp/_birdbush.gsc` (pakuo01) adds `(int) self.script_noteworthy`, a BSP key and so a string, to `(int) gettime()` on every trigger of a `birdbush` brush (mp_uo_stanjel's). A VM whose `(int)` refuses strings returns undefined there, the next trigger compares undefined, and the birds never fly. vcod: `vm::interp`'s `string_int` and `string_float`, gated by `semantics_ab.rs` on the probe.
 
+The engine's argument readers are these casts: `Scr_GetFloat` (1.1d 0x080a8350) and `Scr_GetInt` hand the parameter to the float or int cast and raise its message, so a builtin's number takes a numeric string, and a float where it reads an int. An engine field's setter reads its value the same way (`Scr_SetGenericField`, UO 0x71f15: `Scr_GetInt(0)`, `Scr_GetFloat(0)`; VERIFIED (the instructions)). VERIFIED (`probe_string_args` on 1.1d, 1.5b and UO, the same lines): `cos("60.0x")` is 0.5, `randomIntRange(" 7", "8.9")` 7, `setTeamScore("axis", 3.9)` scores 3, `hud.x = "10.7"` stores 10, and `setValue("1.31")`, `setTimer("5")` and `objective_add("3", "current")` run. `cos("abc")` is `cannot cast "abc" to float` on 1.1d, which ends the server; at `developer 0` 1.5b goes on with 0 and logs 1. CoD2 and CoD4 refuse a string (`type %s is not a float`). vcod: `Cx::as_float` and `Cx::as_int`.
+
+`Scr_GetString` casts too (0x080a4160): an int, a float or a vector becomes its text. vcod's `args::string` takes strings alone.
+
 ### 9.8 Still unestablished
 
 - `!"a"`: not put to a retail server. INFERRED from the bool cast above (0x080a3c30): `"a"` has no numeric prefix and is not `0`, so the cast raises, the same fatal as `!""`; `if ("a")` is fatal (`probe_truthy`). `not_of` (`crates/gsc/src/vm/interp.rs`) treats any unparseable string that way. Nothing on the bootstrap path reaches it: every `scr_allow_*` value is `"0"` or `"1"`.

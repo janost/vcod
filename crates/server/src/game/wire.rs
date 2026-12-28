@@ -268,19 +268,15 @@ fn build_hud_elem(host: &GameHost, id: EntId, state: &HudState) -> HudElem {
 /// One HUD engine slot as the integer the wire wants. The enum fields are stored as retail's index
 /// but read back as a name, so this takes the slot rather than going through `get_field`.
 pub(crate) fn hud_field_i32(host: &GameHost, id: EntId, name: &str) -> i32 {
-    match hud_slot_value(host, id, name) {
-        Some(Value::Int(i)) => i,
-        Some(Value::Float(f)) => f as i32,
-        _ => 0,
-    }
+    hud_slot_value(host, id, name)
+        .and_then(Value::as_i32)
+        .unwrap_or(0)
 }
 
 fn hud_field_f32(host: &GameHost, id: EntId, name: &str) -> f32 {
-    match hud_slot_value(host, id, name) {
-        Some(Value::Int(i)) => i as f32,
-        Some(Value::Float(f)) => f,
-        _ => 0.0,
-    }
+    hud_slot_value(host, id, name)
+        .and_then(Value::as_f32)
+        .unwrap_or(0.0)
 }
 
 /// A slot through the game's own hudelem table (CoD4's packs `color` at

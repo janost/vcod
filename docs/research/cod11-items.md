@@ -1897,3 +1897,56 @@ and its `_15` and `_uo`: with each return's draw read back to the middle of
 the range its delay truncates from, ours returns the colt on retail's frame
 all six times on each patch, every item line retail's.
 
+
+## 15. The weapon list
+
+### 15.1 Which files a level's weapons are
+
+`BG_SetupWeaponInfo` (1.1 0x36674, 1.5b 0x3bb88, UO 0x41693) numbers the
+weapons at the level's load. All of it VERIFIED (the instructions, and live on
+the three Linux servers with test files; the strings are theirs):
+
+- The files are `FS_GetFileList("weapons/mp", "")`: every file directly under
+  the folder, of any pak on the search path and of its directories, stock names
+  and others alike. A name found twice, in any case, counts once, the first in
+  search order.
+- The list is sorted with `Q_stricmp` (`compare_weaponfile_names`), which folds
+  to upper case: `m1xmp` comes before `m1_x_mp`. It goes into configstring 7,
+  joined by spaces. A weapon's number is its place, from 1.
+- `FS_LoadZipFile` stores a pak's names in lower case (1.1d 0x805f168, UO
+  0x80632b9, CoDMP.exe 0x42ac20, CoDUOMP.exe 0x42e970); a loose file keeps its
+  own. A pak's `Zed_MP` is `zed_mp`, a loose `Loose_mp` stays `Loose_mp`, and
+  `BG_FindItem`'s `strcmp` knows each by that spelling only.
+- `sv_pure` does not matter on a server. `fs_restrict` 1 takes the loose files
+  out of the list.
+- 63 files are the most on 1.1 and 1.5, 127 on UO. One more is an `ERR_DROP`
+  and no level: `Max number of weapons allowed is 63, found 64.` With none it is
+  `No weapon files found in weapons/mp.`
+- So is a file that is no weapon (`"weapons/mp/readme.txt" does not appear to
+  be a weapon file`), one of 8192 bytes or more behind `WEAPONFILE`, and an
+  `altWeapon` that no file has (`could not find altWeapon 'nothere_mp' for
+  weapon 'bad_mp'`). vcod warns and leaves the weapon out, or its other mode.
+- Each file's `useHintString` then takes a hint string slot, in list order
+  (`G_GetHintStringIndex`): a mod's hint in front of the MG42's file moves
+  `CGAME_USEMG42` from 1212 to 1213.
+- `BG_FillInWeaponItems` (0x35e74, UO 0x40b85) copies `radiantName` into the
+  item row as its classname, `displayName` as its pickup name, and the world
+  model, icon, `startAmmo` and the two indices beside them.
+
+A mod's list can still fail on UO's Linux server further on. With World at
+Weaps' 127 files `springfield_mp` is weapon 101, and the load ends at
+`BG_IndexForString: unknown token 'kar98k_sniper_mp': (mp/playeranim.script,
+line 166)`, though that name is weapon 47 in `weaponStrings` (VERIFIED, live and
+in gdb). INFERRED: the `weapons` condition's bits hold 64 weapons, and the token
+before it wrote past them. 64 files that sort after the stock ones load.
+
+UO's playerstate has 128 rows each for ammo and clips, but the wire carries the
+first 64 (coduo-diff.md 5). VERIFIED (the instructions). INFERRED: a weapon past
+that is whole on the server and shows no rounds on a client.
+
+### 15.2 A client without a mod's pak
+
+The cgame splits configstring 7 at its spaces (1.1 0x3000ef10) and reads each
+file. One it cannot open is an `ERR_DROP`, `Could not load weapon file
+'weapons/mp/<name>'` (0x3000e010): the client is back in its menu. VERIFIED
+(the instructions). vcod's client warns and plays on without that weapon.

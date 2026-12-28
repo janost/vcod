@@ -1197,7 +1197,7 @@ impl Bot {
             return None;
         }
         let cost = |w: u8| {
-            let bit = |m: u64| w < 64 && m >> w & 1 == 1;
+            let bit = |m: u128| vcod_common::pmove::weapon::bit_set(m, w);
             (
                 bit(view.loaded),
                 bit(view.launchers) != launcher,

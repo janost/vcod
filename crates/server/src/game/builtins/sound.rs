@@ -288,10 +288,10 @@ pub fn music_play(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value])
 
 /// `musicStop([fadetime])` (`0x5eb8c`): `p <ms>`, the seconds times 1000
 /// plus 0.5, truncated; 0 without an argument.
-pub fn music_stop(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+pub fn music_stop(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let ms = match args {
         [] => 0,
-        [t] => (double(Some(t), "expected a number")? * 1000.0 + 0.5) as i32,
+        [t] => (double(cx, Some(t), "expected a number")? * 1000.0 + 0.5) as i32,
         _ => return Err(ErrorKind::BadType("USAGE: musicStop([fadetime]);")),
     };
     if ms < 0 {
@@ -304,8 +304,9 @@ pub fn music_stop(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]
 /// `soundFade(volume [, time])` (`0x5ec40`): `q %f %i\n`, the time in
 /// seconds times 1000, truncated, 0 without one. Extra arguments and a
 /// negative time pass unchecked.
-pub fn sound_fade(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+pub fn sound_fade(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let volume = double(
+        cx,
         Some(
             args.first()
                 .ok_or(ErrorKind::BadType("soundFade needs a volume"))?,
@@ -313,7 +314,7 @@ pub fn sound_fade(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]
         "expected a number",
     )?;
     let ms = match args.get(1) {
-        Some(t) => (double(Some(t), "expected a number")? * 1000.0) as i32,
+        Some(t) => (double(cx, Some(t), "expected a number")? * 1000.0) as i32,
         None => 0,
     };
     broadcast(host, format!("q {volume:.6} {ms}\n"));

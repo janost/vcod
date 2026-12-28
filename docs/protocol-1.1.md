@@ -627,7 +627,7 @@ Each pass also stores a parallel integer beside the name (max ammo at `weapDef+0
 
 `BG_SetupWeaponInfo` (`0x36674`) runs the three passes back to back (`0x369b2`, `0x369b7`, `0x369bc`) after it has read the weapon-file list, sorted it with `compare_weaponfile_names` and published it as configstring 7. VERIFIED. INFERRED, from the call order: a name's index is decided by the first weapon in configstring-7 order that names it, the same order `entityState.weapon` indexes 1-based.
 
-Both arrays are 64 long, capping the distinct ammo names and the distinct clip names at 64 each, independently. VERIFIED.
+Both arrays are 64 long, capping the distinct ammo names and the distinct clip names at 64 each, independently. VERIFIED. UO's are 128 long, and its wire carries the first 64 (research/cod11-items.md 15.1).
 
 ### Trajectories (`trType`/`pos`/`apos`)
 

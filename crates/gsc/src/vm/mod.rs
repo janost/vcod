@@ -13,7 +13,7 @@ use profile::VmProfile;
 use sched::Thread;
 
 mod interp;
-pub(crate) use interp::{fold, to_f32};
+pub(crate) use interp::{bool_of, fold, string_float, string_int};
 pub mod profile;
 pub mod sched;
 
@@ -544,6 +544,28 @@ impl Cx<'_> {
     /// written.
     pub fn resolve_folded(&self, a: Atom) -> &str {
         self.interner.resolve_folded(a)
+    }
+
+    /// `Scr_GetFloat`'s cast (cod11-gsc-language.md 9.7): an int reads as its value, on CoD1 a
+    /// string as the number it spells.
+    pub fn as_float(&self, v: Value) -> Option<f32> {
+        match v {
+            Value::String(s) if self.interner.string_numbers => string_float(self.resolve(s)),
+            v => v.as_f32(),
+        }
+    }
+
+    /// `Scr_GetInt`'s cast: a float truncates toward zero, a string as in [`Self::as_float`].
+    pub fn as_int(&self, v: Value) -> Option<i32> {
+        match v {
+            Value::String(s) if self.interner.string_numbers => string_int(self.resolve(s)),
+            v => v.as_i32(),
+        }
+    }
+
+    /// `Scr_GetBool`'s cast, a condition's.
+    pub fn as_bool(&self, v: Value) -> Result<bool, ErrorKind> {
+        bool_of(v, self.interner)
     }
 
     /// [`Interner::id`]: what a host's per-atom cache is keyed on.

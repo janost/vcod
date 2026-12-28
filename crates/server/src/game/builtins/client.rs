@@ -181,12 +181,10 @@ pub fn allow_spectate_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &
             "team must be \"axis\", \"allies\", \"none\", or \"freelook\"",
         ));
     }
-    let allowed = args
-        .get(1)
-        .ok_or(ErrorKind::BadType(
-            "allowSpectateTeam takes a team and a bool",
-        ))?
-        .as_bool()?;
+    let allowed = args.get(1).ok_or(ErrorKind::BadType(
+        "allowSpectateTeam takes a team and a bool",
+    ))?;
+    let allowed = cx.as_bool(*allowed)?;
     let mask = &mut host.clients[slot].no_spectate;
     if allowed {
         *mask &= !bit;
@@ -333,7 +331,7 @@ pub fn is_looking_at(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Valu
 pub fn get_current_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let index = host.clients[slot].weapons.current as usize;
-    let name = crate::items::item_name(host.defs, index).unwrap_or("none");
+    let name = crate::items::item_name(&host.defs, index).unwrap_or("none");
     Ok(Value::String(cx.intern_exact(name)))
 }
 
@@ -379,7 +377,7 @@ pub fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -
     };
     let name = cx.resolve(*name).to_string();
     let Some(index) = host.weapon_index(&name).filter(|&i| i != 0) else {
-        return match crate::items::classname_index(host.defs, &name) {
+        return match crate::items::classname_index(&host.weapons, &name) {
             Some(row) => Ok(Value::Entity(crate::game::item::drop_item(
                 host, cx, slot, row,
             )?)),
@@ -459,12 +457,12 @@ pub fn close_menu(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]
 
 /// `self freezeControls(bool)` (0x456ec): retail stores the bool where nothing reads it, so in 1.1
 /// MP it freezes nothing (cod11-mantle.md, "`pm_flags` 0x4000").
-pub fn freeze_controls(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+pub fn freeze_controls(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     client_receiver(host, recv)?;
     let Some(v) = args.first() else {
         return Err(ErrorKind::BadType("freezeControls takes a boolean"));
     };
-    v.as_bool()?;
+    cx.as_bool(*v)?;
     Ok(Value::Undefined)
 }
 
@@ -666,10 +664,12 @@ fn has_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> R
     let slot = client_receiver(host, recv)?.index();
     let name = super::args::string(cx, args.first(), "hasWeapon takes a weapon name")?;
     let held = host.clients[slot].weapons;
-    let has = (1..u64::BITS as usize).filter(|&i| held.holds(i)).any(|i| {
-        host.weapon_name(i)
-            .is_some_and(|n| n.eq_ignore_ascii_case(name))
-    });
+    let has = (1..u128::BITS as usize)
+        .filter(|&i| held.holds(i))
+        .any(|i| {
+            host.weapon_name(i)
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        });
     Ok(Value::Int(i32::from(has)))
 }
 
@@ -876,11 +876,7 @@ fn slot_and_rounds(
     let client = client_receiver(host, recv)?.index();
     let slot = slot_argument(cx, args)?;
     // Clamped as the int it is (0x444d7, 0x444ed), not cut to 16 bits first.
-    let rounds = match args.get(1) {
-        Some(Value::Int(n)) => *n,
-        Some(Value::Float(f)) => *f as i32,
-        _ => return Err(ErrorKind::BadType("that builtin takes a round count")),
-    };
+    let rounds = super::args::int(cx, args.get(1), "that builtin takes a round count")?;
     Ok((client, slot, rounds))
 }
 
@@ -980,11 +976,8 @@ pub fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
             "shellshock '{name}' was not precached\n"
         )));
     };
-    let secs = match duration {
-        Value::Int(i) => *i as f64,
-        Value::Float(f) => f64::from(*f),
-        _ => return Err(ErrorKind::BadType("shellshock takes a numeric duration")),
-    };
+    let usage = "shellshock takes a numeric duration";
+    let secs = super::args::double(cx, Some(duration), usage)?;
     // `duration * 1000 + 0.5`, truncated, then an unsigned test against
     // 60000, so a negative duration fails it too (0x5bc7a..0x5bcbf).
     let ms = (secs * 1000.0 + 0.5) as i32;

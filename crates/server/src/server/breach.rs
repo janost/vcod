@@ -233,11 +233,11 @@ const BREACH_THREADS: usize = 8;
 /// The loaded rocket launcher a bot carries ([`crate::bots::BotView::rocket`]):
 /// the one in `hand` if loaded, else the first loaded one in `loaded`
 /// (the held weapons with a round left).
-pub(super) fn held_rocket(hand: u8, loaded: u64, launcher: impl Fn(u8) -> bool) -> Option<u8> {
-    let ok = |w: u8| w < 64 && loaded >> w & 1 == 1 && launcher(w);
+pub(super) fn held_rocket(hand: u8, loaded: u128, launcher: impl Fn(u8) -> bool) -> Option<u8> {
+    let ok = |w: u8| vcod_common::pmove::weapon::bit_set(loaded, w) && launcher(w);
     Some(hand)
         .filter(|&w| ok(w))
-        .or_else(|| (1u8..64).find(|&w| ok(w)))
+        .or_else(|| (1u8..128).find(|&w| ok(w)))
 }
 
 /// The launchers' sighted spread standing (`adsSpread`: 4 for the

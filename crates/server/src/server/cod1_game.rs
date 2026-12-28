@@ -226,7 +226,7 @@ impl Cod1Module {
             test_entities: None,
             script: None,
             anims: None,
-            weapon_table: Rc::new(crate::weapons::WeaponTable::empty()),
+            weapon_table: Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
             pending_explosions: Vec::new(),
             fall_heights: fall,
             hitlocs: crate::game::combat::HitLocTable::default(),
