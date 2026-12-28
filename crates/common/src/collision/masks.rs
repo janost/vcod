@@ -8,7 +8,6 @@ pub const CONTENTS_SOLID: u32 = 0x1;
 /// Window panes and lamp glass on xmodels. In retail's player mask, so a player stops at a window
 /// and a bullet does not (docs/research/bsp-ibsp59-format.md, "Content flags").
 pub const CONTENTS_GLASS: u32 = 0x10;
-pub(super) const CONTENTS_PLAYERCLIP: u32 = 0x10000;
 /// Census-proven water bit: docs/research/bsp-ibsp59-format.md, "Content flags".
 pub const CONTENTS_WATER: u32 = 0x20;
 /// The mask `G_RunItem` (game.mp 0x4ec47) hands `trap_PointContents` before

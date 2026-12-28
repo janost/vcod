@@ -6,8 +6,8 @@
 use super::entities::ModelSpan;
 use super::live::{Live, LiveList, Stamp};
 use super::masks::{
-    CLIP_BRUSH, CONTENTS_NODROP, CONTENTS_PLAYERCLIP, CONTENTS_SOLID, CONTENTS_TERRAIN,
-    CONTENTS_WATER, NO_ENTITY_CONTENTS, SURF_LADDER,
+    CLIP_BRUSH, CONTENTS_NODROP, CONTENTS_SOLID, CONTENTS_TERRAIN, CONTENTS_WATER,
+    NO_ENTITY_CONTENTS, SURF_LADDER,
 };
 use super::walk::TraceInput;
 use super::{BrushPlanes, CollisionWorld, ModelTri, Prim, StaticModels, WorldClip, WorldPatch};
@@ -27,17 +27,13 @@ use std::sync::atomic::{AtomicU32, AtomicU64};
 /// takes 0.84 G, the largest multiplayer one 0.22 G.
 const MAP_WORK: u64 = 1 << 33;
 
-/// Build-time soup filter: walk-through cutouts carry no clip bit, what
-/// collides SOLID or PLAYERCLIP, but for bare terrain 0x4 (bsp-ibsp59-format.md,
-/// "Soup-side content words"). Kept tris store only their mask-relevant bits.
+/// A terrain partition's contents word, `None` for one no trace mask meets. Bare terrain 0x4 is
+/// solid (bsp-ibsp59-format.md, "Soup-side content words").
 fn tri_contents(content_flags: u32) -> Option<u32> {
-    if content_flags & (CONTENTS_SOLID | CONTENTS_PLAYERCLIP) != 0 {
-        Some(content_flags & (CONTENTS_SOLID | CONTENTS_PLAYERCLIP))
-    } else if content_flags == CONTENTS_TERRAIN {
-        Some(CONTENTS_SOLID)
-    } else {
-        None
+    if content_flags == CONTENTS_TERRAIN {
+        return Some(CONTENTS_SOLID);
     }
+    (content_flags & (CLIP_BRUSH | CONTENTS_WATER) != 0).then_some(content_flags)
 }
 
 /// Per lump-24 terrain partition and patch of `bsp`, the model whose

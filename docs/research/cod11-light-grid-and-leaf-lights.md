@@ -266,11 +266,8 @@ Read with gdb off the retail clients under Wine
 - VERIFIED, read after 0x4b5190 (0x4b561c; 1.5 0x4c059c, UO 0x4c5eee): every sample a
   map load traces. vcod's state, sky count and mask are retail's on all 844
   of mp_carentan, all 1312 read on mp_brecourt and all 53 of 1.5's
-  mp_tigertown. On UO's mp_foy 137 of 264 differ: retail's rays
-  stop on the tree terrain partitions with contents 0x2082 (`copse1`,
-  `copse2`, `singletree1`), which vcod's collision world does not hold
-  (bsp-ibsp59-format.md, "Soup-side content words"), so those props are too
-  bright.
+  mp_tigertown, and on all 264 of UO's mp_foy, whose tree cards (`copse1`,
+  `copse2`, `singletree1`, terrain with contents 0x2082) stop the rays.
 
 ## 9. Which stage gets which colour
 
