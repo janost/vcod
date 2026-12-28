@@ -9,7 +9,6 @@ use crate::pk3::Pk3Fs;
 use anyhow::{Result, bail};
 use std::any::Any;
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -292,16 +291,6 @@ impl AssetSource for Pk3Fs {
     }
 }
 
-/// `game`'s search path over `base` (the install's `main/`), `game_dir`'s archives on top. CoD4 has
-/// no path-based storage and fails here: its assets come through `vcod_cod4`'s source.
-pub fn open_game_fs(game: Game, base: &Path, game_dir: Option<&Path>) -> Result<Pk3Fs> {
-    match game {
-        Game::Cod1 => Pk3Fs::open_layered(base, game_dir),
-        Game::Cod2 => Pk3Fs::open_iwd(base, game_dir),
-        Game::Cod4 => bail!("CoD4 assets live in fastfiles, not on a pak search path"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,15 +462,6 @@ mod tests {
     }
 
     #[test]
-    fn cod4_has_no_path_fs() {
-        let dir = tempfile::tempdir().unwrap();
-        let Err(e) = open_game_fs(Game::Cod4, dir.path(), None) else {
-            panic!("CoD4 opened");
-        };
-        assert!(e.to_string().contains("fastfile"), "{e}");
-    }
-
-    #[test]
     fn cod2_fs_loads_typed_assets() {
         let Some(fs) = crate::testing::cod2_fs() else {
             return;
@@ -497,7 +477,7 @@ mod tests {
         let dir = std::path::PathBuf::from(std::env::var_os("COD2_DIR").unwrap()).join("main");
         // The game's search opens every iwd; `cod2_fs` only the stock ones,
         // so compare the stock subset (an install may hold map packs).
-        let opened = open_game_fs(Game::Cod2, &dir, None).unwrap();
+        let opened = Pk3Fs::open_iwd(&dir, None).unwrap();
         let stock = opened
             .paks()
             .filter(|p| crate::pk3::is_stock_iwd(&p.qualified_name()))

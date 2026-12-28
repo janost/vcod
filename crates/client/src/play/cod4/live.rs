@@ -13,7 +13,7 @@ pub(crate) fn crash_world() -> Option<Arc<Cod4World>> {
     WORLD
         .get_or_init(|| {
             let install = vcod_cod4::testing::cod4_install()?;
-            let w = crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap();
+            let w = crate::cod4_fly::load_world(install.home(), "mp_crash").unwrap();
             Some(Arc::new(w))
         })
         .clone()
@@ -26,7 +26,7 @@ pub(crate) fn crash_weapons() -> Option<Arc<HashMap<String, crate::cod4_audio::W
     WEAPONS
         .get_or_init(|| {
             let install = vcod_cod4::testing::cod4_install()?;
-            let ((sounds, _), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+            let ((sounds, _), _) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
             Some(sounds.weapons)
         })
         .clone()
@@ -513,7 +513,7 @@ pub(crate) fn live_war_pair_with<T: Send + 'static>(
             s.set_world(w);
         }
         let mut hud = crate::cod4_hud::Cod4Hud::default();
-        hud.load(&main, "mp_crash");
+        hud.load(&(&main).into(), "mp_crash");
         // 1.7's `default_mp_controls.cfg` binds, as a client with no
         // config of its own starts.
         let mut shell = crate::console::shell::Shell::new();

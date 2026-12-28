@@ -7,6 +7,7 @@
 use anyhow::Result;
 use glam::Vec3;
 use std::collections::HashMap;
+use vcod_common::game_dir::Home;
 use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
 
@@ -27,6 +28,7 @@ use crate::{cod2_viewmodel, console, hud, play};
 /// the call site so the client and the rest of `App` borrow apart.
 pub(crate) struct ClientFrame<'a> {
     pub(crate) fs: &'a Pk3Fs,
+    pub(crate) home: &'a Home,
     pub(crate) shell: &'a Shell,
     pub(crate) localized: &'a Localized,
     pub(crate) audio: &'a mut AudioSystem,
@@ -771,7 +773,7 @@ mod tests {
         shell.execute("set name admin");
         let opts = play::cod2::ConnectOpts {
             home: None,
-            ..crate::cod2_front::connect_opts(&shell, &fs)
+            ..crate::cod2_front::connect_opts(&shell, &vcod_common::testing::home_of(&fs))
         };
         let s = Cod2Session::connect(&addr.to_string(), &opts, Duration::from_secs(60)).unwrap();
         let mut client = Cod2Client::new(None);

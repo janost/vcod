@@ -1079,7 +1079,7 @@ fn play(root: &Path, map: &str, addr: std::net::SocketAddr, shared: &Shared) -> 
         last = now;
         let time = start.elapsed().as_secs_f64();
         if let Some(new) = c.session.take_map_change() {
-            c.start_map_load(root, new);
+            c.start_map_load(&root.into(), new);
         }
         if let Some(done) = c.take_map_load() {
             let r = renderer.as_mut().map(|(r, _)| r);
@@ -1091,6 +1091,7 @@ fn play(root: &Path, map: &str, addr: std::net::SocketAddr, shared: &Shared) -> 
         if let Some((r, _)) = &mut renderer {
             let mut cx = ClientFrame {
                 fs: &fs,
+                home: &vcod_common::testing::home_of(&fs),
                 shell: &shell,
                 localized: &localized,
                 audio: &mut audio,
@@ -1397,12 +1398,13 @@ fn play_soak(
         let graph = shared.graph.lock().unwrap().clone();
         let c = sess.cod4_mut().unwrap();
         if let Some(new) = c.session.take_map_change() {
-            c.start_map_load(root, new);
+            c.start_map_load(&root.into(), new);
         }
         if let Some(done) = c.take_map_load() {
             done?.enter(c, &mut fs, Some(&mut r), &mut fx)?;
             c.prewarm(&mut ClientFrame {
                 fs: &fs,
+                home: &vcod_common::testing::home_of(&fs),
                 shell: &shell,
                 localized: &localized,
                 audio: &mut audio,
@@ -1422,6 +1424,7 @@ fn play_soak(
         let mut vm = None;
         let mut cx = ClientFrame {
             fs: &fs,
+            home: &vcod_common::testing::home_of(&fs),
             shell: &shell,
             localized: &localized,
             audio: &mut audio,

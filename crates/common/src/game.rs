@@ -76,6 +76,15 @@ impl Game {
         }
     }
 
+    /// The name `--game` takes.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Game::Cod1 => "cod1",
+            Game::Cod2 => "cod2",
+            Game::Cod4 => "cod4",
+        }
+    }
+
     /// The name on its box, for a message to the player.
     pub const fn title(self) -> &'static str {
         match self {

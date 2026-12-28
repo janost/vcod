@@ -20,10 +20,16 @@ pub fn cod4_load_profile() {
     for round in 0..2 {
         for map in maps.split_whitespace() {
             let t = std::time::Instant::now();
-            let load = crate::cod4_fly::walk_load_zone(root, None, map);
-            let loaded =
-                crate::cod4_fly::load_with_hud(root, &Default::default(), map, &ents, None, load)
-                    .unwrap_or_else(|e| panic!("{map}: {e:#}"));
+            let load = crate::cod4_fly::walk_load_zone(&root.into(), None, map);
+            let loaded = crate::cod4_fly::load_with_hud(
+                &root.into(),
+                &Default::default(),
+                map,
+                &ents,
+                None,
+                load,
+            )
+            .unwrap_or_else(|e| panic!("{map}: {e:#}"));
             let ms = t.elapsed().as_secs_f64() * 1000.0;
             drop(loaded);
             eprintln!(

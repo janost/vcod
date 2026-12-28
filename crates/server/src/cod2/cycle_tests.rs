@@ -767,7 +767,7 @@ fn a_mod_folder_s_iwds_run_on_the_server_and_are_offered() {
     let Some(stock) = vcod_common::testing::cod2_fs() else {
         return;
     };
-    let main = stock.dirs()[0].clone();
+    let main = stock.dirs()[0].path.clone();
     let root = tempfile::tempdir().unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(&main, root.path().join("main")).unwrap();

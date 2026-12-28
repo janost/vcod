@@ -1,7 +1,7 @@
 //! The HUD's fonts, picked by scale, and the console font.
 
-use std::path::Path;
 use std::sync::Arc;
+use vcod_common::game_dir::Home;
 
 use vcod_cod4::hud::HudAssets;
 
@@ -132,12 +132,10 @@ fn to_font(f: &vcod_cod4::assets::ui::Font, page: &str) -> Font {
     }
 }
 
-/// `fonts/consoleFont` out of `localized_code_post_gfx_mp` of the install whose `main/` is
-/// `main_dir` (cod4-hud.md 1); `None` (warned) when that zone lacks it.
-pub(crate) fn console_font(main_dir: &Path) -> Option<Font> {
-    let install = main_dir
-        .parent()
-        .and_then(vcod_cod4::install::Install::at)?;
+/// `fonts/consoleFont` out of `localized_code_post_gfx_mp` of the install (cod4-hud.md 1);
+/// `None` (warned) when that zone lacks it.
+pub(crate) fn console_font(home: &Home) -> Option<Font> {
+    let install = vcod_cod4::install::Install::at(home.clone())?;
     let a = HudAssets::load_zones(&install, ["localized_code_post_gfx_mp"])
         .inspect_err(|e| log::warn!("cod4 console: {e:#}"))
         .ok()?;
@@ -156,7 +154,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let font = console_font(&install.root().join("main")).expect("consoleFont");
+        let font = console_font(&(&install.root().join("main")).into()).expect("consoleFont");
         let mut c = crate::console::Console::with_font(Some(font), vcod_common::game::Game::Cod4);
         let glyphs = |c: &mut crate::console::Console| {
             c.build(640.0, 480.0, 1.0, 512)

@@ -433,7 +433,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let world = crate::cod4_fly::load_world(install.root(), "mp_bog").unwrap();
+        let world = crate::cod4_fly::load_world(install.home(), "mp_bog").unwrap();
         let effect = world.fx_phys[&crate::cod4_fx::key("props/watermelon")].clone();
         let melon = world
             .dynents
@@ -474,7 +474,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let world = crate::cod4_fly::load_world(install.root(), "mp_bog").unwrap();
+        let world = crate::cod4_fly::load_world(install.home(), "mp_bog").unwrap();
         let effect = world.fx_phys[&crate::cod4_fx::key("explosions/grenadeexp_wood")].clone();
         assert_eq!(effect.looping_life, 145);
         let up = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];

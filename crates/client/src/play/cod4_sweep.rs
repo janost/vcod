@@ -44,8 +44,8 @@ pub(crate) fn rig(root: &Path, map: &str, addr: std::net::SocketAddr) -> anyhow:
         clk_sleep(Duration::from_millis(16));
     }
     anyhow::ensure!(s.gamestate().is_some(), "no gamestate");
-    let mut m = crate::cod4_fly::load(root, None, map, &s.entity_assets())?;
-    let mut fs = crate::cod4_fly::open_fs(root, None, Some(map))?;
+    let mut m = crate::cod4_fly::load(&root.into(), None, map, &s.entity_assets())?;
+    let mut fs = crate::cod4_fly::open_fs(&root.into(), None, Some(map))?;
     for (p, w) in std::mem::take(&mut m.sound_files) {
         fs.overlay(&p, w);
     }
@@ -76,6 +76,7 @@ pub(crate) fn rig(root: &Path, map: &str, addr: std::net::SocketAddr) -> anyhow:
     if let Some((r, _)) = &mut renderer {
         c.prewarm(&mut crate::session::ClientFrame {
             fs: &fs,
+            home: &vcod_common::testing::home_of(&fs),
             shell: &shell,
             localized: &localized,
             audio: &mut audio,
@@ -318,6 +319,7 @@ fn first_marks(root: &Path, addr: SocketAddr) -> Option<MarksSeen> {
         }
         let mut cx = ClientFrame {
             fs: &fs,
+            home: &vcod_common::testing::home_of(&fs),
             shell: &shell,
             localized: &localized,
             audio: &mut audio,
@@ -429,6 +431,7 @@ fn join_models(root: &Path, addr: SocketAddr) -> Option<JoinSeen> {
         }
         let mut cx = ClientFrame {
             fs: &fs,
+            home: &vcod_common::testing::home_of(&fs),
             shell: &shell,
             localized: &localized,
             audio: &mut audio,
@@ -583,6 +586,7 @@ fn shoot_car(root: &Path, addr: SocketAddr) -> Option<CarSeen> {
         }
         let mut cx = ClientFrame {
             fs: &fs,
+            home: &vcod_common::testing::home_of(&fs),
             shell: &shell,
             localized: &localized,
             audio: &mut audio,

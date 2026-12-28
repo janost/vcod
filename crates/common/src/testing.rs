@@ -5,6 +5,7 @@
 mod fuzz;
 pub use fuzz::{fuzz, fuzz_files};
 
+use crate::game_dir::Home;
 use crate::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, install_protocol};
 use crate::pk3::Pk3Fs;
 use std::collections::BTreeSet;
@@ -99,6 +100,12 @@ pub fn skip(game: &str, why: &str) {
         // One write to the handle: libtest swallows a passing test's eprintln!.
         let _ = std::io::stderr().write_all(line.as_bytes());
     }
+}
+
+/// The install whose `main/` is `fs`'s first directory.
+pub fn home_of(fs: &Pk3Fs) -> Home {
+    let main = &fs.dirs()[0].path;
+    main.parent().expect("main/ has a parent").into()
 }
 
 /// `fs` opened from `dir`, or a panic naming `dir`: the var that named it

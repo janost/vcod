@@ -11,7 +11,7 @@ use std::net::UdpSocket;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use vcod_common::game::Game;
-use vcod_common::game_dir::no_such_map;
+use vcod_common::game_dir::{Home, no_such_map};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::pk3::Pk3Fs;
 use vcod_server::engine::bans::BanFile;
@@ -26,6 +26,11 @@ struct Args {
     /// Game install; defaults to $COD_DIR, else the executable's directory
     #[arg(long, default_value_os_t = vcod_common::game_dir::default_game_dir())]
     game_dir: std::path::PathBuf,
+    /// Write the logs, bans and kept nav graphs into this folder, and read
+    /// mods there too, over the install's. Default: a folder of your own when
+    /// the install takes no file
+    #[arg(long)]
+    home: Option<std::path::PathBuf>,
     /// CoD1 and CoD2: the data directory under the install, main, or uo
     /// for United Offensive
     #[arg(long, default_value = "main")]
@@ -112,11 +117,21 @@ struct Args {
     after_map: Vec<(String, String)>,
 }
 
-/// `--nav-cache`, else `navcache/` beside the binary when that is not
-/// inside the game install.
+impl Args {
+    /// The install and, once [`main`] chose it, the folder over it.
+    fn files(&self) -> Home {
+        Home::new(&self.game_dir, self.home.as_deref())
+    }
+}
+
+/// `--nav-cache`, else `navcache/` in the home folder, else beside the
+/// binary when that is not inside the game install.
 fn nav_cache_dir(args: &Args) -> Option<std::path::PathBuf> {
     if let Some(dir) = &args.nav_cache {
         return Some(dir.clone());
+    }
+    if let Some(home) = &args.home {
+        return Some(home.join("navcache"));
     }
     let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
     let dir = exe.parent()?;
@@ -160,7 +175,6 @@ fn main() -> Result<()> {
     set_max_clients(&mut args)?;
     set_port(&mut args, from_command_line(&matches, "port"))?;
     check_args(&args)?;
-    vcod_server::nav::set_disk_cache(nav_cache_dir(&args));
     vcod_server::nav::keep_running_maps_memo_only();
     if game == Game::Cod1 {
         set_protocol(&args.set)?;
@@ -170,6 +184,9 @@ fn main() -> Result<()> {
         let chosen = vcod_common::game_dir::chosen_by(from_command_line(&matches, "game_dir"));
         vcod_common::game_dir::check_install(&args.game_dir, game, &args.mod_dir, chosen)?;
     }
+    let home = Home::choose(&args.game_dir, game, &args.mod_dir, args.home.as_deref())?;
+    args.home = home.folder().map(Path::to_path_buf);
+    vcod_server::nav::set_disk_cache(nav_cache_dir(&args));
     let mod_folder = resolve_fs_game(&mut args)?;
     if game != Game::Cod1 {
         for pair in &mut args.set {
@@ -188,6 +205,7 @@ fn main() -> Result<()> {
         vcod_server::VERSION,
         if args.vanilla { " (vanilla)" } else { "" }
     );
+    log::info!("{home}");
     if let Some(line) = mod_folder {
         log::info!("{line}");
     }
@@ -333,10 +351,13 @@ fn sets_after_map(matches: &ArgMatches, sets: &[String]) -> Vec<(String, String)
 /// outranks the game folder and `--bots-peaceful`, the bound port outranks
 /// `--set`.
 fn seed_cvars(args: &Args) -> Vec<(String, String)> {
-    let base = args.game_dir.display().to_string();
+    let home = args.files();
     let mut seeds = vec![
-        ("fs_basepath".to_string(), base.clone()),
-        ("fs_homepath".to_string(), base),
+        (
+            "fs_basepath".to_string(),
+            home.install().display().to_string(),
+        ),
+        ("fs_homepath".to_string(), home.root().display().to_string()),
     ];
     if args.bots_peaceful {
         seeds.push(("vc_bot_shoot".to_string(), "0".to_string()));
@@ -383,12 +404,13 @@ fn resolve_fs_game(args: &mut Args) -> Result<Option<String>> {
     let Some(name) = last_set(&args.set, "fs_game").filter(|v| !v.is_empty()) else {
         return Ok(None);
     };
-    let name = vcod_common::game_dir::mod_folder(&args.game_dir, name)?;
-    let files = std::fs::read_dir(args.game_dir.join(&name))
-        .into_iter()
+    let name = vcod_common::game_dir::mod_folder(&args.files(), name)?;
+    let files: BTreeSet<String> = (args.files().layer(&name).iter())
+        .filter_map(|d| std::fs::read_dir(&d.path).ok())
         .flatten()
         .flatten()
-        .map(|e| e.file_name().to_string_lossy().to_ascii_lowercase());
+        .map(|e| e.file_name().to_string_lossy().to_ascii_lowercase())
+        .collect();
     let (mut paks, mut zone) = (0, "");
     for f in files {
         paks += usize::from(f.ends_with(".pk3") || f.ends_with(".iwd"));
@@ -516,9 +538,9 @@ fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     {
         bail!("--vanilla runs no mod, but fs_game is {g}");
     }
-    let game = fs_game.map(|g| args.game_dir.join(g)).filter(|d| *d != dir);
+    let dirs = args.files().search(Game::Cod1, base, fs_game);
     let fs = std::rc::Rc::new(
-        Pk3Fs::open_search(&dir, game.as_deref(), None, args.vanilla)
+        Pk3Fs::open_dirs(Game::Cod1, dirs, None, args.vanilla)
             .with_context(|| format!("opening game data in {}", dir.display()))?,
     );
     if restricted {
@@ -629,9 +651,17 @@ fn net_now(sock: &UdpSocket) -> Result<vcod_server::cod2::NetNow> {
 /// folder, else `base`, of the home path.
 fn open_bans(args: &Args, base: &str) -> BanFile {
     let set = |name| last_set(&args.set, name);
-    let home = set("fs_homepath").map_or(args.game_dir.as_path(), Path::new);
+    let home = args.files();
+    let root = set("fs_homepath").map_or(home.root(), Path::new);
     let game = set("fs_game").filter(|g| !g.is_empty()).unwrap_or(base);
-    let kept = || vcod_server::engine::gamelog::home_file(home, game, "ban.txt");
+    let kept = || {
+        let path = vcod_server::engine::gamelog::home_file(root, game, "ban.txt")?;
+        // The bans of an install that takes no more of them stay in force.
+        if root == home.root() {
+            home.adopt(path.strip_prefix(root).ok()?);
+        }
+        Some(path)
+    };
     match args.ban_file.clone().or_else(kept) {
         Some(path) => BanFile::open(path),
         None => {
@@ -644,12 +674,9 @@ fn open_bans(args: &Args, base: &str) -> BanFile {
 /// CoD2's search path: `--mod-dir`'s iwds, and over them those of the
 /// `fs_game` folder, as retail's `+set fs_game` layers it.
 fn cod2_search_path(args: &Args) -> Result<Pk3Fs> {
-    let base = args.game_dir.join(&args.mod_dir);
-    let game = last_set(&args.set, "fs_game")
-        .filter(|v| !v.is_empty())
-        .map(|g| args.game_dir.join(g))
-        .filter(|d| *d != base);
-    Pk3Fs::open_iwd(&base, game.as_deref())
+    let fs_game = last_set(&args.set, "fs_game").filter(|v| !v.is_empty());
+    let dirs = args.files().search(Game::Cod2, &args.mod_dir, fs_game);
+    Pk3Fs::open_dirs(Game::Cod2, dirs, None, false)
         .with_context(|| format!("opening the iwds in {}", args.game_dir.display()))
 }
 
@@ -694,7 +721,7 @@ fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Se
 /// `--game cod4`: a CoD4 1.7 level (`vcod_server::cod4`) over the
 /// install's zones and iwds, listening.
 fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Server, Net)> {
-    let install = vcod_cod4::install::Install::at(&args.game_dir)
+    let install = vcod_cod4::install::Install::at(args.files())
         .with_context(|| format!("{} has no zone/ directory", args.game_dir.display()))?;
     if install.zone_file("english", &args.map).is_none() {
         let maps = install.mp_maps("english")?;
@@ -1287,9 +1314,13 @@ mod tests {
             let iwd = vcod_common::testing::pk3_with(&[("a.gsc", name.as_bytes())]);
             std::fs::write(dir.join(name), iwd).unwrap();
         }
-        let game_dir = root.path().to_str().unwrap();
+        let own = root.path().join("own");
+        std::fs::create_dir_all(own.join("mods/n")).unwrap();
+        let iwd = vcod_common::testing::pk3_with(&[("a.gsc", b"n")]);
+        std::fs::write(own.join("mods/n/z_n.iwd"), iwd).unwrap();
+        let (game_dir, own) = (root.path().to_str().unwrap(), own.to_str().unwrap());
         let paks = |sets: &[&str]| {
-            let mut argv = vec!["x", "--game-dir", game_dir];
+            let mut argv = vec!["x", "--game-dir", game_dir, "--home", own];
             argv.extend(sets.iter().flat_map(|s| ["--set", *s]));
             let mut args = parse(&argv).1;
             resolve_fs_game(&mut args)?;
@@ -1299,6 +1330,11 @@ mod tests {
         assert_eq!(
             paks(&["fs_game=mods/t"]).unwrap(),
             ["Mods/T/z_t", "main/iw_00"]
+        );
+        assert_eq!(
+            paks(&["fs_game=mods/N"]).unwrap(),
+            ["mods/n/z_n", "main/iw_00"],
+            "a mod in the home folder"
         );
         for set in ["a=b", "fs_game=", "fs_game=main"] {
             assert_eq!(paks(&[set]).unwrap(), ["main/iw_00"], "{set}");
@@ -1315,7 +1351,7 @@ mod tests {
         std::fs::write(at("full"), "").unwrap();
         let home = format!("fs_homepath={}", at("home"));
         let full = format!("fs_homepath={}", at("full"));
-        let named = at("named.txt");
+        let (named, own) = (at("named.txt"), at("own"));
         let wan = SocketAddr::from(([203, 0, 113, 7], 28960));
         for (argv, base, file) in [
             (vec![], "main", Some("main/ban.txt")),
@@ -1335,12 +1371,19 @@ mod tests {
                 "main",
                 Some("named.txt"),
             ),
+            (
+                vec!["--home", own.as_str()],
+                "main",
+                Some("own/main/ban.txt"),
+            ),
             (vec!["--set", full.as_str()], "main", None),
         ] {
             let game_dir = at("");
             let args = [vec!["x", "--game-dir", &game_dir], argv].concat();
             let args = parse(&args).1;
             let mut bans = open_bans(&args, base);
+            let old = args.home.is_some();
+            assert_eq!(bans.is_banned(-889163513), old, "the install's: {file:?}");
             bans.append(-889163513, "Cheat");
             assert!(bans.is_banned(-889163513), "{file:?}");
             let Some(file) = file else { continue };
@@ -1465,6 +1508,9 @@ mod tests {
         let dirs = ["x", "--game-dir", "/a", "--set", "fs_basepath=/b"];
         assert_eq!(seeds(&dirs[..3]).unwrap().1["fs_basepath"], "/a");
         assert_eq!(seeds(&dirs).unwrap().1["fs_basepath"], "/b");
+        assert_eq!(seeds(&dirs[..3]).unwrap().1["fs_homepath"], "/a");
+        let home = seeds(&["x", "--game-dir", "/a", "--home", "/h"]).unwrap().1;
+        assert_eq!((&*home["fs_basepath"], &*home["fs_homepath"]), ("/a", "/h"));
         let peaceful = ["x", "--bots-peaceful", "--set", "vc_bot_shoot=1"];
         let shoot = |argv| seeds(argv).unwrap().1.remove("vc_bot_shoot");
         assert_eq!(shoot(&peaceful[..1]), None, "fighting bots");

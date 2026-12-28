@@ -376,8 +376,7 @@ impl Cod2Server {
             "" => fs
                 .dirs()
                 .last()
-                .and_then(|d| d.file_name())
-                .map_or("main".to_string(), |n| n.to_string_lossy().into_owned()),
+                .map_or("main".to_string(), |d| d.game.clone()),
             g => g.to_string(),
         };
         // A script's serverinfo mark is cleared from the first dvar registered,

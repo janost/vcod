@@ -459,8 +459,8 @@ fn replay_view(name: &str) -> Option<ViewCounts> {
     // Predicted, as the window plays it.
     s.set_world(crash_world()?);
     let (models, weapons, _) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
-    let ((_, mut effects), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+        crate::cod4_fly::load_bodies(install.home(), "mp_crash", &s.entity_assets()).unwrap();
+    let ((_, mut effects), _) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
     let mut view = Cod4View::default();
     let mut n = ViewCounts::default();
     let (mut starts, mut ms) = (0, 0.0);

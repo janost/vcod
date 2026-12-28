@@ -53,7 +53,7 @@ pub(crate) fn rig(map: &str, addr: SocketAddr) -> anyhow::Result<Rig> {
     shell.execute("set name soaker");
     let opts = ConnectOpts {
         home: None,
-        ..crate::cod2_front::connect_opts(&shell, &fs)
+        ..crate::cod2_front::connect_opts(&shell, &vcod_common::testing::home_of(&fs))
     };
     let mut s = Cod2Session::connect(&addr.to_string(), &opts, Duration::from_secs(60))?;
     s.join = Some(Join {
@@ -224,6 +224,7 @@ pub(crate) fn step(
     let mut view_fx = None;
     let mut cx = ClientFrame {
         fs,
+        home: &vcod_common::testing::home_of(fs),
         shell,
         localized,
         audio,

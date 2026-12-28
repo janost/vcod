@@ -2,6 +2,7 @@
 //! the CD key challenge (cod2-protocol.md 1).
 
 use super::*;
+use vcod_common::game_dir::Home;
 
 /// What the session answers the stock script menus with
 /// (`maps/mp/gametypes/_menus.gsc`'s `menuresponse` loop).
@@ -108,7 +109,7 @@ pub struct ConnectOpts {
     pub name: String,
     /// `fs_homepath`, the install on the Windows and Mac clients (`Sys_DefaultHomePath` returns
     /// nothing, cod2-protocol.md 17.5). `None` downloads nothing.
-    pub home: Option<PathBuf>,
+    pub home: Option<Home>,
     pub allow_download: bool,
     pub www_download: bool,
     pub rate: String,
@@ -122,11 +123,11 @@ pub struct ConnectOpts {
 }
 
 impl ConnectOpts {
-    /// Retail's defaults (both cvars 1) with `fs`'s install as the homepath.
-    pub fn new(name: &str, fs: &Pk3Fs) -> Self {
+    /// Retail's defaults (both cvars 1).
+    pub fn new(name: &str, home: &Home) -> Self {
         ConnectOpts {
             name: name.to_string(),
-            home: home_of(fs),
+            home: Some(home.clone()),
             ..Self::default()
         }
     }
@@ -193,18 +194,6 @@ impl Default for ConnectOpts {
             qport: std::process::id() as u16 & 0x7fff,
         }
     }
-}
-
-/// The install `fs`'s `main/` sits in.
-pub fn home_of(fs: &Pk3Fs) -> Option<PathBuf> {
-    fs.dirs()
-        .iter()
-        .find(|d| {
-            d.file_name()
-                .is_some_and(|n| n.eq_ignore_ascii_case("main"))
-        })
-        .and_then(|d| d.parent())
-        .map(Path::to_path_buf)
 }
 
 impl Connecting {

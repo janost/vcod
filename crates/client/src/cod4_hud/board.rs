@@ -299,7 +299,7 @@ mod tests {
         let mut s = Cod4Session::open_capture(&text).unwrap();
         let mut hud = Cod4Hud::default();
         if let Some(install) = vcod_cod4::testing::cod4_install() {
-            hud.load(&install.root().join("main"), "mp_crash");
+            hud.load(install.home(), "mp_crash");
         }
         let mut ms = 0.0;
         while !s.finished() {

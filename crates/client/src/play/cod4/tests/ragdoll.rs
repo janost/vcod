@@ -60,7 +60,8 @@ fn cod4_live_corpses_keep_their_models_and_go_stale() {
             let Some(scene) = s.scene() else { continue };
             if loaded.is_none() {
                 loaded = Some(
-                    crate::cod4_fly::load_bodies(&root, "mp_crash", &s.entity_assets()).unwrap(),
+                    crate::cod4_fly::load_bodies(&(&root).into(), "mp_crash", &s.entity_assets())
+                        .unwrap(),
                 );
             }
             let (_, weapons, src) = loaded.as_ref().unwrap();
@@ -332,7 +333,9 @@ fn cod4_live_corpses_ragdoll_onto_the_floor() {
             let Some(scene) = s.scene() else { continue };
             if loaded.is_none() {
                 let assets = s.entity_assets();
-                loaded = Some(crate::cod4_fly::load_bodies(&root, "mp_crash", &assets).unwrap());
+                loaded = Some(
+                    crate::cod4_fly::load_bodies(&(&root).into(), "mp_crash", &assets).unwrap(),
+                );
             }
             let (_, weapons, src) = loaded.as_ref().unwrap();
             let views: Vec<(u32, &BodyView)> = scene
@@ -479,7 +482,7 @@ fn cod4_live_a_blown_up_cars_parts_fly_and_come_to_rest() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
-    let world = Arc::new(crate::cod4_fly::load_world(install.root(), "mp_backlot").unwrap());
+    let world = Arc::new(crate::cod4_fly::load_world(install.home(), "mp_backlot").unwrap());
     let _live = live_slot();
     let mut sv = Cod4Server::new(
         Cod4Config {
@@ -761,7 +764,7 @@ fn the_kill_captures_corpse_fails_the_tunnel_test() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-kill-shooter.txt")).unwrap();
     let mut s = Cod4Session::open_capture(&text).unwrap();
     let (_, weapons, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
+        crate::cod4_fly::load_bodies(install.home(), "mp_crash", &s.entity_assets()).unwrap();
     let mut players = Cod4Players::default();
     players.ragdoll = Some(RagdollWorld {
         def: world.ragdoll.clone().expect("ragdoll.cfg's def"),

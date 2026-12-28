@@ -71,13 +71,14 @@ impl Loose {
 
     /// Every file under `dirs` (lowest priority first) but `skip_ext`'s
     /// archives, which the search path opens as archives.
-    pub fn scan(dirs: &[PathBuf], skip_ext: &str, rule: Rule, pure: bool) -> Self {
+    pub fn scan(dirs: &[super::GameDir], skip_ext: &str, rule: Rule, pure: bool) -> Self {
         let mut loose = Loose {
             main: dirs
                 .iter()
                 .map(|d| {
                     rule == Rule::Cod4
-                        && d.file_name()
+                        && d.path
+                            .file_name()
                             .is_some_and(|n| n.eq_ignore_ascii_case("main"))
                 })
                 .collect(),
@@ -90,7 +91,7 @@ impl Loose {
         }
         let mut count = 0;
         for (i, dir) in dirs.iter().enumerate().rev() {
-            loose.walk(i, dir, "", 0, skip_ext, &mut count);
+            loose.walk(i, &dir.path, "", 0, skip_ext, &mut count);
         }
         if count >= MAX_FILES {
             log::warn!("more than {MAX_FILES} loose files on the search path; indexed the first");

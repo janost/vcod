@@ -52,7 +52,7 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
     let Some(seen) = live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
         let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let shell = Shell::new();
         let size = (640.0, 480.0);
         let drawn = |hud: &Cod4Hud, s: &Cod4Session, now: i32, m: &str| {
@@ -140,7 +140,7 @@ fn cod4_live_trailing_score_bars_flip_the_backdrop_in_place() {
         live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, ctl| {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let mut hud = Cod4Hud::default();
-            hud.load(&install.root().join("main"), "mp_crash");
+            hud.load(install.home(), "mp_crash");
             let shell = Shell::new();
             let backdrop = |hud: &Cod4Hud, s: &Cod4Session, now: i32| {
                 let tex = hud.texture_of("scorebar_backdrop");
@@ -210,7 +210,7 @@ fn cod4_live_hud_places_by_the_window_under_window_aspect() {
     let Some(rects) = live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
         let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let shell = Shell::new();
         let mut now = run(s, &mut hud, t0, 2500);
         if hud.set_scores(true, now) {
@@ -333,7 +333,7 @@ fn cod4_live_xp_fill_keeps_its_share_under_window_aspect() {
     let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
         let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
+        hud.load(install.home(), "mp_crash");
         let shell = Shell::new();
         let now = run(s, &mut hud, t0, 2500);
         hud.set_scores(false, now);

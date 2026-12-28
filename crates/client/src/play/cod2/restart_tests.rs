@@ -74,6 +74,7 @@ fn a_fast_restart_stops_the_rounds_sounds() {
         }
         let mut cx = crate::session::ClientFrame {
             fs: &fs,
+            home: &vcod_common::testing::home_of(&fs),
             shell: &shell,
             localized: &localized,
             audio: &mut audio,

@@ -12,6 +12,9 @@ debug overlays and env vars. The player-facing flags are in
 - `COD_DIR` overrides the install for every game; `--game-dir` overrides
   both. `COD2_DIR`, `COD4_DIR` and `COD4_LNXDED_DIR` are read by tests and
   tools only (`docs/dev/testing.md`).
+- What vcod writes goes through `game_dir::Home`: `write` for the path,
+  `dirs`, `layer` and `search` for the reads, the home folder over the
+  install. `--home <dir>` gives a run a home folder on a writable install.
 - `--vanilla` keeps only the install patch's stock paks on the search path
   (`pk3::is_vanilla_pak`, `Pk3Fs::vanilla`).
 - `--game cod1|cod2|cod4` overrides `game::Game::detect` (AGENTS.md's game

@@ -371,8 +371,7 @@ impl Server {
             fs_paks
                 .dirs()
                 .last()
-                .and_then(|d| d.file_name())
-                .map_or("main".to_string(), |n| n.to_string_lossy().into_owned())
+                .map_or("main".to_string(), |d| d.game.clone())
         } else {
             rt.cvars().get("fs_game").to_string()
         };

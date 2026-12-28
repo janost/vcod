@@ -1340,7 +1340,7 @@ mod tests {
         };
         let addr = server.addr;
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "ui_mp");
+        hud.load(install.home(), "ui_mp");
         let a = hud.menu_assets().unwrap();
         let gs = Gamestate::default();
         let mut m = front_end(&hud);
@@ -1638,7 +1638,7 @@ mod tests {
         };
         let addr = server.addr;
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "ui_mp");
+        hud.load(install.home(), "ui_mp");
         let a = hud.menu_assets().unwrap();
         let gs = Gamestate::default();
         let tmp = tempfile::tempdir().unwrap();
@@ -1755,7 +1755,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "ui_mp");
+        hud.load(install.home(), "ui_mp");
         let a = hud.menu_assets().unwrap();
         let gs = Gamestate::default();
         let run = std::sync::Arc::new(AtomicBool::new(true));
@@ -1850,7 +1850,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "ui_mp");
+        hud.load(install.home(), "ui_mp");
         let a = hud.menu_assets().unwrap();
         let gs = Gamestate::default();
         let run = std::sync::Arc::new(AtomicBool::new(true));
@@ -1900,7 +1900,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "ui_mp");
+        hud.load(install.home(), "ui_mp");
         let a = hud.menu_assets().unwrap();
         let gs = Gamestate::default();
         let mut m = front_end(&hud);
@@ -1947,7 +1947,7 @@ mod tests {
             return;
         };
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "ui_mp");
+        hud.load(install.home(), "ui_mp");
         let a = hud.menu_assets().unwrap();
         let gs = Gamestate::default();
         let mut m = front_end(&hud);
@@ -1990,7 +1990,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let fs = crate::cod4_fly::open_fs(install.root(), None, None).unwrap();
+        let fs = crate::cod4_fly::open_fs(install.home(), None, None).unwrap();
         let Some((mut r, errors)) =
             crate::renderer::Renderer::headless_sized(&fs, false, 1, (640, 480))
         else {
@@ -2001,7 +2001,7 @@ mod tests {
         };
         let addr = server.addr;
         let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "ui_mp");
+        hud.load(install.home(), "ui_mp");
         let a = hud.menu_assets().unwrap();
         let gs = Gamestate::default();
         let mut m = front_end(&hud);

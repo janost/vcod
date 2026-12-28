@@ -381,7 +381,7 @@ impl Ui {
                 self.mods = self
                     .mod_root
                     .as_ref()
-                    .map(|(dir, base)| vcod_common::pk3::mod_list(dir, base))
+                    .map(|(home, base)| vcod_common::pk3::mod_list(home, base))
                     .unwrap_or_default();
                 self.mods.truncate(64);
                 self.mod_selected = None;

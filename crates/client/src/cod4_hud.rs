@@ -599,7 +599,7 @@ pub(crate) mod tests {
             s.set_world(w);
         }
         if let Some(install) = vcod_cod4::testing::cod4_install() {
-            hud.load(&install.root().join("main"), "mp_crash");
+            hud.load(install.home(), "mp_crash");
             assert!(matches!(hud.loaded, Some(Some(_))), "the HUD's zones load");
         }
         let mut ms = 0.0;

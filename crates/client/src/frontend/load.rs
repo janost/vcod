@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::game::Game;
+use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::ui_menu;
@@ -252,9 +253,9 @@ impl Ui {
         }
     }
 
-    /// The Mods menu lists the directories of `game_dir` beside `base`.
-    pub fn with_mod_root(mut self, game_dir: PathBuf, base: String) -> Ui {
-        self.mod_root = Some((game_dir, base));
+    /// The Mods menu lists the directories of `home` beside `base`.
+    pub fn with_mod_root(mut self, home: impl Into<Home>, base: String) -> Ui {
+        self.mod_root = Some((home.into(), base));
         self
     }
 

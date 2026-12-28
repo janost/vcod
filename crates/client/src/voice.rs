@@ -754,15 +754,13 @@ pub fn step(
     quality: i32,
     shell: &crate::console::shell::Shell,
     audio: &mut crate::audio::AudioSystem,
-    save_dir: Option<&std::path::Path>,
+    home: &vcod_common::game_dir::Home,
 ) -> Option<&'static str> {
     let f = VoiceFrame {
         sending,
         quality,
         mic: shell_mic_gain(shell),
-        save: save_dir
-            .filter(|_| shell.cvar_f32("winvoice_save_voice") != 0.0)
-            .map(std::path::Path::to_path_buf),
+        save: (shell.cvar_f32("winvoice_save_voice") != 0.0).then(|| home.write("main")),
     };
     chat.get_or_insert_with(|| VoiceChat::new(sample_rate))
         .frame(link, &f, Some(audio))

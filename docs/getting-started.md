@@ -19,11 +19,21 @@ So either copy `vcod` and `vcod-server` into the install directory, or
 set `COD_DIR` once. `COD_DIR` is the one variable the binaries read for
 every game; `COD2_DIR` and `COD4_DIR` are read only by tests and tools.
 
-The install folder must be one you can write to: vcod keeps your settings
-(`vcod_mp.cfg`), the CoD2 and CoD4 player profiles with CoD4's stats, the
-server favourites, downloads, demos and screenshots there. In a read-only
-one, such as `Program Files` on Windows, the game runs but keeps none of
-them, and says so at the start.
+vcod keeps your settings (`vcod_mp.cfg`), the CoD2 and CoD4 player profiles
+with CoD4's stats, the server favourites, downloads, demos and screenshots in
+the install folder. When you may not write there, as in `Program Files` on
+Windows, they go to a folder of your own instead, and the install stays as it
+is:
+
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\vcod\<game>` |
+| macOS | `~/Library/Application Support/vcod/<game>` |
+| Linux | `$XDG_DATA_HOME/vcod/<game>`, else `~/.local/share/vcod/<game>` |
+
+`<game>` is `cod1` (United Offensive too), `cod2` or `cod4`. `--home <dir>`
+picks another folder, also for an install you can write to. The log names
+both folders at the start ([usage.md](usage.md#install-and-game)).
 
 The game is detected from the install's files. `--game cod1|cod2|cod4`
 overrides the guess.
@@ -116,7 +126,8 @@ vcod-server mp_carentan --gametype sd --hostname "my server" --max-clients 20 \
   a second, which leaves internet players 7 to 10 snapshots a second in a
   full round; the LAN is not capped.
 - `banUser` and `banClient` write `ban.txt` into the game's folder (`main/`,
-  `uo/`), where the next start reads it.
+  `uo/`), where the next start reads it. In a read-only install it goes to
+  [your own folder](#point-vcod-at-the-install).
 - The server answers `getstatus` from anyone. Open the UDP port on your
   firewall and nothing else.
 - There's no anti-cheat. A public server runs on the honour system, and
@@ -164,9 +175,9 @@ stack (its bare addresses are enough), the game, map, last server and
 graphics card, and the last 30 console lines, without those that name a
 password, rcon or a CD key. The file is beside the
 executable, or, when that folder is read-only (`Program Files` on Windows),
-in `%APPDATA%\vcod` (`~/.config/vcod` on Linux and macOS), else in the
-temp folder. It keeps the newest 256 KB. Read it before you send it: chat and
-player names are in it.
+in `%LOCALAPPDATA%\vcod` (`~/Library/Application Support/vcod` on macOS,
+`~/.local/share/vcod` on Linux), else in the temp folder. It keeps the
+newest 256 KB. Read it before you send it: chat and player names are in it.
 
 ### Troubleshooting
 

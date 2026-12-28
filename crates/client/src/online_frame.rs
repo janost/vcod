@@ -141,7 +141,7 @@ impl App {
         let loader = map_loader(
             net,
             &map,
-            &self.game_dir,
+            &self.home,
             &download_dirs(&self.mod_dir, &self.fs_game),
             allow_download(&self.shell),
             self.fs.vanilla(),
@@ -326,7 +326,7 @@ impl App {
                 &mut self.ui,
                 &mut self.shell,
                 &self.fs,
-                &self.game_dir,
+                &self.home,
                 &self.mod_dir,
             );
         } else {
@@ -500,7 +500,7 @@ impl App {
                             Some(name) => {
                                 let dirs = demo_dirs(
                                     self.config.path(),
-                                    &self.game_dir,
+                                    &self.home,
                                     &self.fs_game,
                                     &self.mod_dir,
                                     &self.shell,
@@ -784,10 +784,11 @@ mod tests {
     fn an_updated_pak_wins_over_the_old_one_at_the_join() {
         use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6};
         use vcod_common::testing::pk3_with;
-        for (p, base, stock) in [
-            (&PROTOCOL_V1, "main", "pak0"),
-            (&PROTOCOL_V6, "main", "pak0"),
-            (&PROTOCOL_V22, "uo", "pakuo00"),
+        for (p, base, stock, folder) in [
+            (&PROTOCOL_V1, "main", "pak0", false),
+            (&PROTOCOL_V6, "main", "pak0", false),
+            (&PROTOCOL_V22, "uo", "pakuo00", false),
+            (&PROTOCOL_V22, "uo", "pakuo00", true),
         ] {
             let write = |root: &std::path::Path, name: &str, file: &str, text: &str| {
                 std::fs::create_dir_all(root.join(base)).unwrap();
@@ -798,7 +799,10 @@ mod tests {
             write(home.path(), stock, "maps/mp/mp_x.bsp", "");
             let fs = Pk3Fs::open(&home.path().join(base)).unwrap();
             let mut app = crate::tests::bare_app_on(fs);
-            (app.game_dir, app.mod_dir) = (home.path().to_path_buf(), base.into());
+            let own = tempfile::tempdir().unwrap();
+            let folder = folder.then(|| own.path());
+            app.home = Home::new(home.path(), folder);
+            app.mod_dir = base.into();
             for (version, reopens) in [("0", true), ("1", true), ("1", false), ("0", true)] {
                 let served = tempfile::tempdir().unwrap();
                 write(served.path(), stock, "maps/mp/mp_x.bsp", "");
@@ -809,6 +813,14 @@ mod tests {
                 let read = app.fs.read("vcod/f.txt");
                 assert_eq!(read.as_deref(), Some(version.as_bytes()), "{case}");
                 assert_eq!(app.fs.contains("kept"), !reopens, "{case}: reopened");
+            }
+            let paks = |root: &std::path::Path| std::fs::read_dir(root.join(base)).unwrap().count();
+            if let Some(folder) = folder {
+                assert_eq!(
+                    (paks(home.path()), paks(folder)),
+                    (1, 2),
+                    "the home folder's"
+                );
             }
         }
     }

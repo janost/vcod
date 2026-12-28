@@ -1,4 +1,6 @@
 use super::*;
+use vcod_common::game::Game;
+use vcod_common::game_dir::Home;
 
 /// `--probe-download`: the download path a GUI client takes at a gamestate,
 /// headless. The referenced paks no local one matches by checksum go into `dir`
@@ -9,11 +11,12 @@ pub(super) struct DownloadProbe {
     vanilla: bool,
     /// Checksums of the install's paks.
     installed: Vec<i32>,
-    install_dirs: Vec<std::path::PathBuf>,
+    install_dirs: Vec<vcod_common::pk3::GameDir>,
     /// The scratch directory over the install, once a pak lands: what `cp`
     /// reads after the downloads.
     searched: Option<vcod_common::pk3::Pk3Fs>,
-    scratch_dirs: Vec<std::path::PathBuf>,
+    /// The server's, a folder in `dir`.
+    fs_game: Option<String>,
     loader: Option<crate::loading::MapLoader>,
     /// remote name -> (local path, the server's checksum).
     expected: std::collections::HashMap<String, (std::path::PathBuf, Option<i32>)>,
@@ -28,7 +31,7 @@ impl DownloadProbe {
             installed: fs.map_or_else(Vec::new, |fs| fs.paks().map(|p| p.checksum).collect()),
             install_dirs: fs.map_or_else(Vec::new, |fs| fs.dirs().to_vec()),
             searched: None,
-            scratch_dirs: Vec::new(),
+            fs_game: None,
             loader: None,
             expected: std::collections::HashMap::new(),
             done: false,
@@ -49,13 +52,9 @@ impl DownloadProbe {
     /// Reopens [`Self::searched`] over the install and the scratch
     /// directories, as the client's `FS_Restart` does after a download.
     fn reopen(&mut self) {
-        let dirs: Vec<std::path::PathBuf> = self
-            .install_dirs
-            .iter()
-            .chain(&self.scratch_dirs)
-            .cloned()
-            .collect();
-        match vcod_common::pk3::Pk3Fs::open_dirs(dirs, None, self.vanilla) {
+        let scratch = Home::from(&self.dir).search(Game::Cod1, "main", self.fs_game.as_deref());
+        let dirs = self.install_dirs.iter().chain(&scratch).cloned().collect();
+        match vcod_common::pk3::Pk3Fs::open_dirs(Game::Cod1, dirs, None, self.vanilla) {
             Ok(fs) => self.searched = Some(fs),
             Err(e) => println!("DOWNLOAD: cannot reopen the search path: {e:#}"),
         }
@@ -75,9 +74,7 @@ impl DownloadProbe {
             let info = client.configstring(1).to_string();
             let game = net::download::fs_game(&info, "main");
             let dirs: Vec<&str> = std::iter::once("main").chain(game.as_deref()).collect();
-            let dir_paths: Vec<std::path::PathBuf> =
-                dirs.iter().map(|d| self.dir.join(d)).collect();
-            self.scratch_dirs = dir_paths.clone();
+            self.fs_game = game.clone();
             // A pak an earlier run left there counts for `cp` too.
             self.reopen();
             let mut have = self.installed.clone();
@@ -187,7 +184,6 @@ mod tests {
         for vanilla in [false, true] {
             let fs = vcod_common::pk3::Pk3Fs::open_search(&install, None, None, vanilla).unwrap();
             let mut dl = DownloadProbe::new(scratch.clone(), Some(&fs));
-            dl.scratch_dirs = vec![scratch.join("main")];
             dl.reopen();
             let names: Vec<String> = dl
                 .fs()

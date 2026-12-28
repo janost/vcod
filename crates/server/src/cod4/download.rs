@@ -3,7 +3,9 @@
 //! (0x816f774) and the `download`, `nextdl`, `stopdl`, `donedl`,
 //! `retransdl` and `wwwdl` commands.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
+use vcod_common::game_dir::Home;
 
 use vcod_cod4::net::download::DownloadMsg;
 use vcod_common::net::codec::MsgWriter;
@@ -81,15 +83,15 @@ impl Download {
     }
 }
 
-/// A file a client may fetch: an `.iwd` or `.ff` that sits under `root` at
-/// its name. Retail's `FS_SV_FOpenFileRead` serves any file under the base
+/// A file a client may fetch: an `.iwd` or `.ff` that `home` holds at its name. Retail's `FS_SV_FOpenFileRead` serves any file under the base
 /// and home paths; vcod serves those two kinds alone.
-pub fn servable(root: &Path, name: &str) -> Option<PathBuf> {
+pub fn servable(home: &Home, name: &str) -> Option<PathBuf> {
     let lower = name.to_ascii_lowercase();
     if !lower.ends_with(".iwd") && !lower.ends_with(".ff") {
         return None;
     }
-    vcod_common::game_dir::confined(root, name)
+    let rel = vcod_common::game_dir::confined_rel_path(name)?;
+    home.dirs(rel).into_iter().find(|p| p.is_file())
 }
 
 #[cfg(test)]
@@ -226,10 +228,22 @@ mod tests {
 
     #[test]
     fn only_iwds_and_ffs_under_the_root() {
-        let root = Path::new("r");
-        assert!(servable(root, "mods/m/a.iwd").is_some());
-        assert!(servable(root, "usermaps/mp_x/mp_x.ff").is_some());
-        assert!(servable(root, "mods/m/server.cfg").is_none());
-        assert!(servable(root, "../a.iwd").is_none());
+        let root = tempfile::tempdir().unwrap();
+        let (install, home) = (&root.path().join("install"), &root.path().join("home"));
+        for (dir, file) in [
+            (home, "mods/m/a.iwd"),
+            (home, "mods/m/server.cfg"),
+            (install, "usermaps/mp_x/mp_x.ff"),
+            (install, "../a.iwd"),
+        ] {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let files = Home::new(install, Some(home));
+        assert!(servable(&files, "mods/m/a.iwd").is_some());
+        assert!(servable(&files, "usermaps/mp_x/mp_x.ff").is_some());
+        assert!(servable(&files, "mods/m/server.cfg").is_none());
+        assert!(servable(&files, "../a.iwd").is_none());
     }
 }
