@@ -1256,6 +1256,16 @@ spawn vars gone (0x836fff4) it sets handler 0x12 and, without `spawnflags` 1,
 (0x8090927), though a client in slot 0 is its ground 0. VERIFIED (the
 instructions, the capture).
 
+A map's `weapon_*` goes the same way, but the spawn vars leave it unlinked with
+handler 0x11 and a think 100 ms on (0x809088c..0x80908ac), `FinishSpawningItem`
+(0x8090df6): with `spawnflags` 1 it hangs where it is; else it is swept 4096
+down, again from 15 lower when that starts solid, and freed with a print when
+that does too; its ground is what it met, its angles the surface's with 90 more
+roll. VERIFIED (the instructions). Every stock map's are `oldschool_pickup`s with
+`spawnflags` 3 (VERIFIED, the entity strings), which `_oldschool.gsc` deletes
+outside old school mode; in it the script does the rest: the start ammo, the
+effect, the wait, another `spawn`.
+
 Its ammo (0x8090072): a total drawn from `dropAmmoMin` to `dropAmmoMax`, then a
 clip drawn from 0 to `clipSize` (1 without a draw when that is 1), the rest the
 stock; a clip past the total takes it all. None with the greater of the two
@@ -1266,10 +1276,11 @@ VERIFIED, a loopback capture on mp_crash
 (`crates/cod4/tests/fixtures/net/play-1.7-items-taker.txt`, its probe
 `fixtures/gsc/items`), one client who presses nothing. `cod4::capture_ab`'s
 `cod4_items_ab` replays it off the recovered seed (10.9), every playerstate and
-entity word of its 8 s:
+entity word of its 9 s:
 
 | Case | Observed |
 |---|---|
+| the map's own eight, flags 3 | as flags 1, from the first snapshot; the AK47's ammo is the load's draw |
 | flags 1 | `pos.trType` 0, `groundEntityNum` 0, `clientNum` 64, no roll; it hangs for good |
 | flags 0 | `pos.trType` 5 from the spawn's frame, `groundEntityNum` 1023, `apos.trBase` (0, 0, 90); then 3 for 50 ms, and at rest 0 with ground 1022 |
 | `.angles` written after the call | on the wire in the same frame |
@@ -1279,7 +1290,8 @@ entity word of its 8 s:
 | a grenade on a holder with none | into the clip |
 | a flash or smoke grenade not of his `offhandSecondary` | left lying (0x8052526) |
 
-vcod: `builtins::cod4::spawn_weapon`, `Item4::hangs`. The item's second slot and
+vcod: `builtins::cod4::spawn_weapon` and `place_weapon`, `Item4::hangs`,
+`Cod4HostState::placing`. The item's second slot and
 the use key's swap: 6.2.1 and cod4-gsc.md 9.1.2.
 
 ### 6.2 The touch
@@ -1395,13 +1407,20 @@ triggers; the box test is `game::cod4::item::player_touches`, held by
 - vcod: `Cod4Level::touch_items` takes for a held weapon or one on the
   slot (`vcod_cod4::pmove::weapon::take_ammo` returns the rounds that went
   in), queues `trigger` with the toucher and `Value::Undefined`, and frees
-  a held weapon's item through `free_next`, after the frame's notifies
+  a held weapon's item through `taken`, after the frame's notifies
   reached it. `a_dropped_weapon_is_notified_touch_then_trigger` (a bot on
   its own drop: `touch` each frame of the dropper's 1000 ms, then the take
   and `trigger`) and `a_weapon_on_the_same_ammo_slot_takes_the_stock_only`
   (`m16_gl_mp`'s item to a holder of `g36c_gl_mp`: 60 stock taken, the
   clip of 30 left) hold it. VERIFIED (the tests, ours). Left out:
   `pickupPrints`' lines.
+- To the threads a take's `trigger` wakes the item is gone: `isDefined` of it
+  reads 0, on a thread of its own too, which runs on, reads the item's script
+  fields and outlives a `wait`. No `death` is notified. VERIFIED (a throwaway
+  capture on mp_crash, two takes by touch). `_oldschool.gsc`'s `trackPickup`
+  tells a taken gun from taken ammo by it. vcod: `Cod4HostState::taken`, freed
+  after that thread pass, where a thread of the item's own ends at its next
+  `wait`; `turret_tests::an_old_school_gun_is_swapped_for_and_comes_back`.
 - The damage soak (10.7) stalled with these rules at
   `KillInKillcam(1)`'s check: the shooter, killed there, never left its
   killcam. The cause was the script VM's notify index, not the
@@ -2710,9 +2729,13 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
   gunner go (`G_FreeTurret` 0x80b8b8c) inside the call
   (`HostProfile::delete_frees_in_call`). Trap: freeing by number at 100 ms
   gives the kill's first temp entities 99..104 where retail's take 315..320.
-- What a script sees of a deleted entity inside the frame is unmeasured on
-  1.7. `Scr_FreeEntityNum` likely only marks the object dead and leaves
-  its threads for later. INFERRED. vcod keeps CoD1's 100 ms.
+- What a script sees of a deleted entity on 1.7: from the line after the
+  `delete()` on, `isDefined` of it and of a copy is 0, a field the script
+  gave it still reads, `.origin` reads undefined, and it is not equal to the
+  next `spawn`. Its `death` waiter runs in that frame, and a thread of its
+  own asleep in `wait` wakes with `isDefined(self)` 0 and runs on. VERIFIED
+  (a throwaway capture on mp_crash, `developer` 0). vcod keeps CoD1's 100 ms
+  and ends such a thread at its next wake.
 - A deleted grenade's missile row goes with `delete()`'s unlink, at the
   next missile pass and from the next snapshot, so it neither bursts nor
   is sent in the 100 ms (`Cod4Level::run_missiles`, `missile_entities`).

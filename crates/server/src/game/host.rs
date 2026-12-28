@@ -2166,7 +2166,9 @@ impl GameHost {
     }
 
     fn item4_mut(&mut self, id: EntId) -> Option<&mut crate::game::cod4::combat::Item4> {
-        (self.as_cod4_mut()?.items.iter_mut()).find(|i| i.id == id)
+        let c4 = self.as_cod4_mut()?;
+        let placing = c4.placing.iter_mut().map(|(_, i)| i);
+        c4.items.iter_mut().chain(placing).find(|i| i.id == id)
     }
 
     /// CoD2's state; panics on another game's host. For CoD2's own modules, where the builtin table

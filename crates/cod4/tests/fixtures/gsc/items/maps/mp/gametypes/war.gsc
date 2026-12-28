@@ -1,7 +1,8 @@
 // A CoD4 gametype for the spawned weapon capture (cod4-combat.md 6.1.1, run by
 // tools/run_probe_cod4_gsc.sh): the one client stands still on mp_crash's floor
-// at `level.spot`. `weapon_*` entities hang and fall beside him, then one after
-// the other spawns on him, and each take's stock is logged and set back to 0.
+// at `level.spot`, but for a visit to the map's own `weapon_ak47_mp`. `weapon_*`
+// entities hang and fall beside him, then one after the other spawns on him, and
+// each take's stock is logged and set back to 0.
 main()
 {
 	// The map's _art.gsc reads it.
@@ -25,10 +26,6 @@ startGameType()
 	precacheItem( "smoke_grenade_mp" );
 	precacheModel( "body_mp_usmc_assault" );
 	level.spot = ( 1400, -2200, 88.125 );
-	// The stock scripts delete the map's old school weapons.
-	pickups = getEntArray( "oldschool_pickup", "targetname" );
-	for ( i = 0; i < pickups.size; i++ )
-		pickups[i] delete();
 	// Not precached: the spawn loads it.
 	level.early = spawn( "weapon_mp5_mp", level.spot + ( -60, 200, 40 ), 1 );
 	lies( "early", level.early );
@@ -92,6 +89,21 @@ playerConnect()
 	self setSpawnWeapon( "ak47_mp" );
 	wait 1;
 	lies( "early", level.early );
+
+	// The map's own old school weapons, and what the load drew for its AK47.
+	pickups = getEntArray( "oldschool_pickup", "targetname" );
+	for ( i = 0; i < pickups.size; i++ )
+	{
+		lies( "map", pickups[i] );
+		if ( pickups[i].classname != "weapon_ak47_mp" )
+			continue;
+		self setWeaponAmmoStock( "ak47_mp", 0 );
+		self setOrigin( pickups[i].origin - ( 0, 0, 20 ) );
+	}
+	wait 0.3;
+	logPrint( "PROBE map took " + self getWeaponAmmoStock( "ak47_mp" ) + "\n" );
+	self setOrigin( level.spot );
+	wait 0.3;
 
 	phase( "lie" );
 	hung = spawn( "weapon_AK47_mp", level.spot + ( 0, 200, 40 ), 1 );

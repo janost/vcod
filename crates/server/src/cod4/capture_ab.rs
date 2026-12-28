@@ -906,10 +906,10 @@ fn cod4_movers_ab() {
 }
 
 const ITEMS: Pair = Pair {
-    // The `items` gsc spawns weapons beside a client, then one after the other on him
-    // (cod4-combat.md 6.1.1).
+    // The `items` gsc puts a client on a weapon of the map's, spawns some beside him, then one
+    // after the other on him (cod4-combat.md 6.1.1).
     name: "items",
-    seed: 3166821241,
+    seed: 3168871858,
     gsc: Some("items"),
     until: None,
     probes: &["taker"],

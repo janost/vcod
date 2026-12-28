@@ -280,9 +280,14 @@ pub struct ItemRules {
     pub drop_ring_free_now: bool,
 }
 
-/// [`SpawnRules::weapon_pickup`]'s registration.
-pub type WeaponPickup =
-    fn(&mut crate::game::host::GameHost, &str) -> Result<(), vcod_gsc::ErrorKind>;
+/// [`SpawnRules::weapon_pickup`]'s spawn: the entity, the weapon and its `spawnflags`.
+pub type WeaponPickup = fn(
+    &mut crate::game::host::GameHost,
+    &mut vcod_gsc::Cx,
+    vcod_gsc::EntId,
+    &str,
+    i32,
+) -> Result<(), vcod_gsc::ErrorKind>;
 
 /// A `light` block's spawn: whether the entity outlives it.
 pub type LightSpawn = fn(
@@ -300,9 +305,8 @@ pub struct SpawnRules {
     pub message_slot: usize,
     pub northyaw_slot: usize,
     pub ambient_slot: usize,
-    /// A `weapon_<name>` classname registers weapon `<name>` this way
-    /// (CoD4's, `builtins::cod4::register_weapon_pickup`); the item itself
-    /// is not built yet. `None` reads the item rows.
+    /// A `weapon_<name>` classname places weapon `<name>` this way (CoD4's,
+    /// `builtins::cod4::place_weapon`). `None` reads the item rows.
     pub weapon_pickup: Option<WeaponPickup>,
     /// `SP_worldspawn` opens with configstring 2 at this (CoD2's `cod`,
     /// cod2-protocol.md 15.3).
@@ -644,7 +648,7 @@ pub static COD4: HostProfile = HostProfile {
         message_slot: 3,
         northyaw_slot: crate::game::cod4::CS_NORTHYAW,
         ambient_slot: crate::game::cod4::CS_AMBIENT,
-        weapon_pickup: Some(crate::game::builtins::cod4::register_weapon_pickup),
+        weapon_pickup: Some(crate::game::builtins::cod4::place_weapon),
         worldspawn_cs2: Some("cod"),
         worldspawn_start_time: false,
         sine_movers_and_spawner: false,

@@ -125,6 +125,31 @@ pub fn run(
     Step::Kept
 }
 
+/// `FinishSpawningItem` (0x8090df6) on a map's item: it hangs, or lies on what is within 4096 under
+/// it. One that starts solid tries again from 15 lower, then goes.
+pub fn finish_spawning(it: &mut Item4, world: &dyn PmWorld) -> Step {
+    if it.hangs {
+        return Step::Kept;
+    }
+    let to = it.origin - Vec3::Z * 4096.0;
+    let drop = |from| {
+        let tr = world.trace(from, to, ITEM_MINS, ITEM_MAXS, it.id.0, MASK_ITEM);
+        (!tr.startsolid).then_some((from, tr))
+    };
+    let placed = drop(it.origin).or_else(|| drop(it.origin - Vec3::Z * 15.0));
+    let Some((from, tr)) = placed else {
+        log::info!("FinishSpawningItem: startsolid at {}", it.origin);
+        return Step::Freed;
+    };
+    it.ground = tr.entity_num;
+    it.stand(vcod_common::x87::lerp_stored(from, to, tr.fraction));
+    if tr.fraction < 1.0 {
+        it.angles = rest_angles(it.angles, tr.normal);
+        it.angles.z += 90.0;
+    }
+    Step::Kept
+}
+
 /// The rest's angles: the axis rebuilt on the ground's `normal` from the
 /// item's old forward (`left = n x f` kept on the stack, `forward = left x
 /// n` stored), then `AxisToAngles` (0x81951fe).

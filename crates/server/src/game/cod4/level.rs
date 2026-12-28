@@ -1158,7 +1158,9 @@ impl Cod4Level {
         self.apply_set_origins();
         self.apply_link_ops();
         self.per_frame_notifies();
-        for id in std::mem::take(&mut self.rt.host.cod4_mut().free_next) {
+        let c4 = self.rt.host.cod4_mut();
+        let gone = [&mut c4.free_next, &mut c4.taken].map(std::mem::take);
+        for id in gone.concat() {
             self.rt.host.free_entity(id);
         }
         self.sync_defs();

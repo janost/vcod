@@ -379,6 +379,24 @@ fn a_script_spawns_a_weapon_and_reads_where_it_lies() {
         let text = format!("unable to spawn \"{name}\" entity");
         assert!(abort.contains(&text), "{abort}");
     }
+    // As a map places them (0x8090df6): over that floor, and in it.
+    let ids = [128.125, 40.0].map(|z| {
+        rt.with_host(|h, cx| {
+            let id = h.ents.spawn(cx).unwrap();
+            let origin = cx.intern_folded("origin");
+            let at = vcod_gsc::Value::Vector([1400.0, -2000.0, z]);
+            vcod_gsc::Host::set_field(h, cx, id, origin, at).unwrap();
+            crate::game::builtins::cod4::place_weapon(h, cx, id, "ak47_mp", 0).unwrap();
+            id
+        })
+    });
+    run(&mut sv, &mut now, 200);
+    let host = &sv.game.level.as_ref().unwrap().rt.host;
+    let item = |id| host.cod4().items.iter().find(move |i| i.id == id);
+    let lies = item(ids[0]).expect("placed");
+    assert_eq!((lies.origin.z, lies.angles.z), (67.125, 90.0));
+    assert!(lies.resting() && lies.ground == 1022);
+    assert!(item(ids[1]).is_none() && host.ents.get(ids[1]).is_none());
 }
 
 /// `Touch_Item`'s ammo-only take (0x8060dd4, 0x8091d44; cod4-combat.md 6.2.1):

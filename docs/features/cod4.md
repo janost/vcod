@@ -411,7 +411,9 @@ carries the players linked to it (21). No stock map moves one.
 The server and the prediction move by the movement dvars a script sets
 (`jump_height`, the sprint, the speeds, the fall heights), so Old School
 mode jumps 64 units and falls 256 unhurt (12); the console sets them only
-under `sv_cheats 1`, as on 1.7.
+under `sv_cheats 1`, as on 1.7. Its guns hang where the map has them, are
+swapped for with the use key and come back
+([cod4-combat.md](../research/cod4-combat.md) 6.1.1).
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
 player, the sight to the one before, melee to fly free (15); the
 `follownext` and `followprev` commands step too.

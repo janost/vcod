@@ -878,7 +878,10 @@ pub fn is_alive(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
 pub fn is_defined(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let defined = match args.first() {
         None | Some(Value::Undefined) => false,
-        Some(Value::Entity(id)) => host.ents.get(*id).is_some(),
+        Some(Value::Entity(id)) => {
+            let taken = host.as_cod4().is_some_and(|c4| c4.taken.contains(id));
+            !taken && host.ents.get(*id).is_some()
+        }
         Some(_) => true,
     };
     Ok(Value::Int(defined as i32))

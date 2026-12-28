@@ -637,7 +637,7 @@ impl Cod4Level {
         }
         c4.table = table;
         c4.items.retain(|i| i.id != id);
-        c4.free_next.push(id);
+        c4.taken.push(id);
         self.drop_from_hints(id);
         if let Some(p) = self.players[slot].as_mut() {
             let mut pm = vcod_cod4::pmove::PlayerState::from_wire(&p.ps);

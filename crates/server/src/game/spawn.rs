@@ -168,11 +168,11 @@ pub fn spawn_entities_from_string(
             crate::game::mover::door::spawn(host, cx, id, &classname, &pairs);
             crate::game::item::spawn_misc_spawner(host, cx, id, &classname);
         }
-        if let (Some(register), Some(weapon)) = (
+        if let (Some(place), Some(weapon)) = (
             host.profile.spawn.weapon_pickup,
             classname.strip_prefix("weapon_"),
         ) {
-            register(host, weapon)?;
+            place(host, cx, id, weapon, spawnflags)?;
         }
         if let Some(item) = spawn_item_name(host, &pairs, &classname) {
             host.register_item(&item.name)?;

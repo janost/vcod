@@ -1830,6 +1830,26 @@ impl Cod4Level {
             }
         }
         items.retain(|i| !freed.contains(&i.id));
+        let placing = std::mem::take(&mut host.cod4_mut().placing);
+        for (at, mut it) in placing {
+            let deleted = host.ents.get(it.id).is_none_or(|e| e.unlinked);
+            let Some(clip) = clip.as_deref().filter(|_| !deleted) else {
+                continue;
+            };
+            if now < at {
+                host.cod4_mut().placing.push((at, it));
+                continue;
+            }
+            let world = super::clip::Cod4Clip {
+                clip,
+                bodies: &[],
+                brushes: &brushes,
+            };
+            match super::item::finish_spawning(&mut it, &world) {
+                super::item::Step::Kept => items.push(it),
+                super::item::Step::Freed => freed.push(it.id),
+            }
+        }
         host.cod4_mut().items = items;
         for id in freed {
             host.free_entity(id);
@@ -1936,7 +1956,7 @@ impl Cod4Level {
         }
         // Out of the world now, freed once the frame's notifies reached it.
         c4.items.retain(|i| !taken.contains(&i.id));
-        c4.free_next.extend(taken);
+        c4.taken.extend(taken);
     }
 
     /// Each live item as 1.7 sends it: `index` is its weapon plus 128 times its camo (0x80916e3),

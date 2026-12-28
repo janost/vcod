@@ -491,33 +491,49 @@ fn registered_bits(count: usize) -> String {
         .collect()
 }
 
-/// A map's `weapon_<name>` pickup: the spawn pass registers the weapon in
-/// lump order, ahead of the scripts' precaches (mp_crash's eight pickups
-/// open the capture's weapon list).
-pub fn register_weapon_pickup(host: &mut GameHost, name: &str) -> Result<(), ErrorKind> {
-    if host.cod4().weapon_files.contains_key(name) {
-        let index = register_weapon(host, name)?;
-        // The stock scripts delete the maps' pickups: only the draws are kept.
-        pickup_ammo(host, index);
+/// A map's `weapon_<name>`: the spawn pass registers the weapon in lump order, ahead of the
+/// scripts' precaches (mp_crash's eight pickups open the capture's weapon list), and
+/// `FinishSpawningItem` places the item 100 ms on (0x809089e).
+pub fn place_weapon(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    id: EntId,
+    name: &str,
+    spawnflags: i32,
+) -> Result<(), ErrorKind> {
+    if let Some(index) = weapon_index(host, name)?.filter(|&i| i > 0) {
+        let it = spawn_item(host, cx, id, index, spawnflags & 1 != 0);
+        let at = host.level_time_ms + 100;
+        host.cod4_mut().placing.push((at, it));
     }
     Ok(())
 }
 
-/// `G_SpawnItem` (0x8090750; cod4-combat.md 6.1.1) on the script's entity `id` for weapon `index`:
-/// under `spawnflags` 1 it hangs with its ground at 0, else it falls on its side.
+/// The script's weapon `index` on its entity `id`: under `spawnflags` 1 it hangs with its ground
+/// at 0, else it falls on its side (0x8090835; cod4-combat.md 6.1.1).
 pub fn spawn_weapon(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, hangs: bool) {
-    let (own, alt) = pickup_ammo(host, index);
-    let place = ["origin", "angles"].map(|f| host.vec_field(cx, id, f));
-    let [origin, mut angles] = place;
+    let mut it = spawn_item(host, cx, id, index, hangs);
     if !hangs {
-        angles.z += 90.0;
+        it.ground = ENTITYNUM_NONE;
+        it.angles.z += 90.0;
     }
-    let c4 = host.cod4_mut();
+    host.cod4_mut().items.push(it);
+}
+
+/// `G_SpawnItem` (0x8090750) on entity `id`, short of its place.
+fn spawn_item(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, hangs: bool) -> Item4 {
+    let (own, alt) = pickup_ammo(host, index);
+    let [origin, angles] = ["origin", "angles"].map(|f| host.vec_field(cx, id, f));
+    let c4 = host.cod4();
     let model = c4.weapons.get(index - 1).and_then(|n| {
         let file = c4.weapon_files.get(n)?;
         file.world_models.first()?.clone()
     });
-    c4.items.push(Item4 {
+    if let Some(m) = model {
+        let (field, m) = (cx.intern_folded("model"), cx.intern_exact(&m));
+        let _ = host.write_field(cx, id, field, Value::String(m));
+    }
+    Item4 {
         id,
         weapon: index as u32,
         model: 0,
@@ -530,15 +546,11 @@ pub fn spawn_weapon(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, h
         delta: glam::Vec3::ZERO,
         origin,
         angles,
-        ground: if hangs { 0 } else { ENTITYNUM_NONE },
+        ground: 0,
         hangs,
         clip: own.clip,
         stock: own.stock,
         alt,
-    });
-    if let Some(m) = model {
-        let (field, m) = (cx.intern_folded("model"), cx.intern_exact(&m));
-        let _ = host.write_field(cx, id, field, Value::String(m));
     }
 }
 
