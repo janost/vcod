@@ -126,9 +126,7 @@ impl ProbeHold {
             };
             out.push(UserCmd {
                 server_time: t,
-                angles: std::array::from_fn(|i| {
-                    ((v[i] * 65536.0 / 360.0).round() as i32 - da[i]) & 0xffff
-                }),
+                angles: std::array::from_fn(|i| (angle_to_short(v[i]) - da[i]) & 0xffff),
                 buttons,
                 weapon: s.ps.field_i32(p, "weapon") as u8,
                 forward: self.forward,

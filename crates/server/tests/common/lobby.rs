@@ -215,7 +215,7 @@ impl Peer {
         let view = s.ps.viewangles(p);
         let angles = std::array::from_fn(|i| {
             let da = s.ps.field_i32(p, &format!("delta_angles[{i}]"));
-            ((view[i] * 65536.0 / 360.0).round() as i32 - da) & 0xffff
+            (super::angle_to_short(view[i]) - da) & 0xffff
         });
         let cmd = UserCmd {
             server_time: t,

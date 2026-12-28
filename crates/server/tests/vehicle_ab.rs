@@ -132,7 +132,7 @@ fn holding(cl: &NetClient<ClientEnd>, buttons: u8) -> UserCmd {
     let da = PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f));
     UserCmd {
         server_time: s.server_time.raw(),
-        angles: std::array::from_fn(|i| ((v[i] * 65536.0 / 360.0).round() as i32 - da[i]) & 0xffff),
+        angles: std::array::from_fn(|i| (common::angle_to_short(v[i]) - da[i]) & 0xffff),
         buttons,
         weapon: s.ps.field_i32(p, "weapon") as u8,
         ..UserCmd::default()

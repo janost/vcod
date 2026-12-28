@@ -46,10 +46,6 @@ fn retail(tag: &str) -> Vec<Seen> {
     out
 }
 
-fn deg_to_short(d: f32) -> i32 {
-    ((d * 65536.0 / 360.0).round() as i32) & 0xffff
-}
-
 /// [`ours`] once for every gate in this file.
 fn ours_run() -> &'static [Seen] {
     static RUN: std::sync::OnceLock<Vec<Seen>> = std::sync::OnceLock::new();
@@ -110,7 +106,7 @@ fn ours(pitch: f32, secs: i64) -> Vec<Seen> {
             };
             let cmd = UserCmd {
                 server_time: s.server_time.max(Msec::from_raw(last_sent + 1)).raw(),
-                angles: std::array::from_fn(|k| (deg_to_short(want[k]) - da[k]) & 0xffff),
+                angles: std::array::from_fn(|k| (common::angle_to_short(want[k]) - da[k]) & 0xffff),
                 buttons,
                 weapon: s.ps.field_i32(p, "weapon") as u8,
                 ..UserCmd::default()

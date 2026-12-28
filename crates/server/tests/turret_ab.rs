@@ -55,12 +55,6 @@ fn deg_to_short(deg: f32) -> i32 {
     (deg * 65536.0 / 360.0) as i32 & 0xffff
 }
 
-/// As [`deg_to_short`], rounded: a view read back off the wire is already a
-/// short, and truncating it would walk the view down a short per frame.
-fn deg_to_short_rounded(deg: f32) -> i32 {
-    (deg * 65536.0 / 360.0).round() as i32 & 0xffff
-}
-
 struct Rig {
     sv: Server,
     /// The server's protocol, which every snapshot field is read through.
@@ -448,7 +442,11 @@ impl Rig {
         let mut h = holding(&self.gunner);
         if let Some(s) = self.gunner.snapshots().newest() {
             let v = s.ps.viewangles(self.p);
-            h.angles = [deg_to_short_rounded(v[0]), deg_to_short_rounded(v[1]), 0];
+            h.angles = [
+                common::angle_to_short(v[0]),
+                common::angle_to_short(v[1]),
+                0,
+            ];
         }
         h
     }

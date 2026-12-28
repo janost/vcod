@@ -239,7 +239,11 @@ fn ours_with(
             let cmd = UserCmd {
                 buttons,
                 weapon: selected.unwrap_or(held),
-                angles: [deg_to_short(off[0]), deg_to_short(yaw + off[1]), 0],
+                angles: [
+                    common::angle_to_short(off[0]),
+                    common::angle_to_short(yaw + off[1]),
+                    0,
+                ],
                 ..vcod_common::net::msg::NULL_USERCMD
             };
             now += Duration::from_millis(cmd_ms as u64);
@@ -276,10 +280,6 @@ fn cassino_world() -> vcod_common::collision::CollisionWorld {
 fn wire_angle(d: f32) -> f32 {
     let short = (f64::from(d) * f64::from(65536.0f32 / 360.0)) as i64 as u16 as i16;
     f32::from(short) * (360.0 / 65536.0)
-}
-
-fn deg_to_short(d: f32) -> i32 {
-    ((d * 65536.0 / 360.0).round() as i32) & 0xffff
 }
 
 const EV_DEPLOY: i32 = EV_FOREIGN | 160;
@@ -1167,7 +1167,11 @@ fn drive_the_carentan_mg(
             cl.send_frame(&UserCmd {
                 buttons,
                 weapon,
-                angles: [deg_to_short(view[0]), deg_to_short(view[1]), 0],
+                angles: [
+                    common::angle_to_short(view[0]),
+                    common::angle_to_short(view[1]),
+                    0,
+                ],
                 ..vcod_common::net::msg::NULL_USERCMD
             });
         }

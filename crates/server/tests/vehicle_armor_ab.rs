@@ -121,7 +121,7 @@ fn holding(cl: &NetClient<common::ClientEnd>, buttons: u8, last: &mut i32) -> Us
     *last = st.raw();
     UserCmd {
         server_time: st.raw(),
-        angles: std::array::from_fn(|i| ((v[i] * 65536.0 / 360.0).round() as i32 - da[i]) & 0xffff),
+        angles: std::array::from_fn(|i| (common::angle_to_short(v[i]) - da[i]) & 0xffff),
         buttons,
         weapon: s.ps.field_i32(p, "weapon") as u8,
         ..UserCmd::default()
