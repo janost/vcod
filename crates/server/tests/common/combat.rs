@@ -531,6 +531,20 @@ pub fn replay_as(
                     carry.push((ct, cmd));
                 }
             }
+            let logged = |k: usize, ours_now: u8| {
+                let st = log.stamps[k];
+                let mut cmd = base;
+                cmd.weapon = log
+                    .weapon(k, step)
+                    .unwrap_or_else(|| weapon_byte(step, i64::from(st - first), ours_now));
+                (cmd.buttons, cmd.wbuttons) = log
+                    .bits
+                    .get(&k)
+                    .copied()
+                    .unwrap_or((base.buttons, base.wbuttons));
+                log.aim(k, &mut cmd);
+                (st, cmd)
+            };
             let mut next = 0;
             let mut frame = open;
             let more = |frame: i32, next: usize| {
@@ -553,18 +567,7 @@ pub fn replay_as(
                     batch.push(carry.remove(0));
                 }
                 while next < log.stamps.len() && log.stamps[next] <= ran {
-                    let st = log.stamps[next];
-                    let mut cmd = base;
-                    cmd.weapon = log
-                        .weapon(next, step)
-                        .unwrap_or_else(|| weapon_byte(step, i64::from(st - first), ours_now));
-                    (cmd.buttons, cmd.wbuttons) = log
-                        .bits
-                        .get(&next)
-                        .copied()
-                        .unwrap_or((base.buttons, base.wbuttons));
-                    log.aim(next, &mut cmd);
-                    batch.push((st, cmd));
+                    batch.push(logged(next, ours_now));
                     next += 1;
                 }
                 let wire: Vec<UserCmd> = batch
@@ -587,20 +590,7 @@ pub fn replay_as(
             // What retail's step sent past the next one's start, on the
             // next step's clock, which runs on this shift.
             let ours_now = held(&cl);
-            for k in next..log.stamps.len() {
-                let st = log.stamps[k];
-                let mut cmd = base;
-                cmd.weapon = log
-                    .weapon(k, step)
-                    .unwrap_or_else(|| weapon_byte(step, i64::from(st - first), ours_now));
-                (cmd.buttons, cmd.wbuttons) = log
-                    .bits
-                    .get(&k)
-                    .copied()
-                    .unwrap_or((base.buttons, base.wbuttons));
-                log.aim(k, &mut cmd);
-                carry.push((st, cmd));
-            }
+            carry.extend((next..log.stamps.len()).map(|k| logged(k, ours_now)));
             shift_carried = hands_on.then_some(shift);
             // Each sample pairs with retail's of the same frame and takes its
             // `ms`; one retail traced in another step is dropped.
