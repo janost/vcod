@@ -59,7 +59,8 @@ overrides the guess.
 - Both: `WGPU_BACKEND` picks the graphics interface (`vulkan`, `dx12`, `metal`).
 - A [bug report](https://github.com/janost/vcod/issues/new/choose) needs the version line and [`vcod-error.log`](#send-an-error-log).
 
-The public server [below](#host-a-public-server) in PowerShell:
+The public server [below](#host-a-public-server) in PowerShell, with the
+config file recommended there for the password:
 
 ```
 .\vcod-server mp_carentan --gametype sd --hostname "my server" --max-clients 20 `
@@ -145,9 +146,10 @@ vcod-server mp_carentan --gametype sd --hostname "my server" --max-clients 20 \
     --set dedicated=2 --set rconPassword=<pw>
 ```
 
-- `vcod-server --config server.cfg` starts from a config file with the same
-  settings and a map rotation, and keeps the password out of the process
-  list ([Config file](usage.md#config-file)).
+- For a server that stays up, I recommend a config file over that line:
+  `vcod-server --config server.cfg` takes the same settings and a map
+  rotation, and keeps the password out of the process list
+  ([Config file](usage.md#config-file)).
 - `dedicated=2` sends a heartbeat to `master.cod.pm` every three minutes
   (port 20510 for CoD1, 20610 for UO, 20710 for CoD2, 20810 for CoD4).
   All four also send a flatline on shutdown. The default, 1, sends

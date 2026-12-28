@@ -72,16 +72,16 @@ copied on purpose.
 
 1. **Own the game**: CoD 1.1 or 1.5, United Offensive 1.51, CoD 2 1.3 or
    CoD 4 1.7.
-2. **Get vcod.** Grab the archive for your OS from the
-   [nightly release](https://github.com/janost/vcod/releases/tag/nightly)
-   (or [build it](#building-from-source)). The archive holds a folder: move
+2. **Get vcod.** Grab the archive for your OS from the [nightly
+   release](https://github.com/janost/vcod/releases/tag/nightly) (or
+   [build it](#building-from-source)). The archive holds a folder: move
    `vcod` and `vcod-server` out of it into the game's directory, beside
    `CoDMP.exe` (`CoD2MP_s.exe`, `iw3mp.exe`). On Windows or macOS read
-   [this](docs/getting-started.md#windows-and-macos) first. The Linux build needs glibc 2.35 or newer
-   (Ubuntu 22.04, Fedora 36). The nightly is rebuilt from master each
-   night once CI passes; `SHA256SUMS` beside the archives holds their
-   checksums. Each binary tells the games apart by the install. Elsewhere,
-   point `COD_DIR` or `--game-dir` at it.
+   [this](docs/getting-started.md#windows-and-macos) first. The Linux
+   build needs glibc 2.35 or newer (Ubuntu 22.04, Fedora 36). The nightly
+   is rebuilt from master each night once CI passes; `SHA256SUMS` beside
+   the archives holds their checksums. Each binary tells the games apart
+   by the install. Elsewhere, point `COD_DIR` or `--game-dir` at it.
 3. **Play against bots**:
 
    | Game | Server |

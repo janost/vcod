@@ -46,7 +46,7 @@ files plays with the stock ones. `fs_game` is ignored (the Mods menu
 lists none), Start New Server starts a `--vanilla` server, `vc_vanilla`
 reads 1 and the start-up log says `(vanilla)`. The server's `--vanilla`
 lists only stock paks in `sv_paks` and `sv_referencedPakNames`, will not
-load a third-party map and refuses `--set fs_game`.
+load a third-party map and refuses `fs_game`.
 
 ## Client
 
@@ -220,7 +220,7 @@ Common ones:
 | `dedicated` | 1 by default (retail's is 2), so dev runs stay off the master list; the server says so at startup. 2 sends heartbeats (below). |
 | `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. |
 | `g_log`, `g_logSync` | `games_mp.log` (below): empty `g_log` turns it off, `g_logSync 1` flushes every line. A `g_log` holding `..` or a colon, or starting at the root, logs nothing. |
-| `fs_homepath` | Where `games_mp.log` and `ban.txt` go. Default the home folder, else the `--game-dir`. CoD2 serves downloads from here first, then the game dir. Like `fs_game` and `fs_basepath`, set on the command line only: rcon and scripts cannot move it. |
+| `fs_homepath` | Where `games_mp.log` and `ban.txt` go. Default the home folder, else the `--game-dir`. CoD2 serves downloads from here first, then the game dir. Like `fs_game` and `fs_basepath`, set at start only, by `--set` or a config file: rcon and scripts cannot move it. |
 | `sv_allowDownload` | On by default: serve the server's non-stock paks to a client that lacks them. CoD2 serves any `.iwd` a client names under `fs_homepath` or the game dir, nothing else and nothing outside them. `sv_wwwDownload 1` with `sv_wwwBaseURL` redirects instead. |
 | `sv_pure` | 1 by default, as on retail: clients must pass the pure `cp` check. 0 turns it off. |
 | `vc_maxClientsPerIP` | vcod's own, all games: the most slots one public address may hold, connected or connecting. Slots its clients left in the last 2 s count too, against twice the number (or half the server where that is less). Default 4; 0 turns it off. Loopback, private (10/8, 172.16/12, 192.168/16) and link-local addresses are never capped. |
@@ -397,7 +397,7 @@ Wants=network-online.target
 
 [Service]
 User=cod
-ExecStart=/opt/vcod/vcod-server mp_carentan --game-dir /opt/cod --no-console --set dedicated=2
+ExecStart=/opt/vcod/vcod-server --config /opt/vcod/server.cfg --game-dir /opt/cod --no-console
 Restart=on-failure
 KillSignal=SIGTERM
 
@@ -405,13 +405,15 @@ KillSignal=SIGTERM
 WantedBy=multi-user.target
 ```
 
+The map, `dedicated 2` and `rconPassword` go into `/opt/vcod/server.cfg`
+([Config file](#config-file)). With `--no-console` the only admin is rcon. The
+file holds its password, so make it readable for the service's user only.
+
 Ctrl-C, SIGTERM and SIGHUP run `quit`: the players are disconnected and, at
 `dedicated 2`, the master gets its flatline. A second signal exits at once.
 The exit codes are [above](#a-map-that-does-not-load). The log of the program
-goes to the journal. With `--no-console` the only admin is rcon, so add
-`--set rconPassword=<pw>`. If `cod` cannot write the install, `games_mp.log`
-and the bans go into [its own folder](#install-and-game); `--home <dir>`
-picks one.
+goes to the journal. If `cod` cannot write the install, `games_mp.log` and the
+bans go into [its own folder](#install-and-game); `--home <dir>` picks one.
 
 ### Several servers on one machine
 
@@ -429,7 +431,7 @@ share the install, and the graphs with one `--nav-cache <dir>`.
 | `+set g_gametype X` | `--gametype X` |
 | `+set fs_game X` | `--set fs_game=X` |
 | `+set dedicated 2` | `--set dedicated=2` |
-| `+exec server.cfg` | `--config server.cfg` |
+| `+exec server.cfg +map_rotate` | `--config server.cfg` |
 | `+map X` | `X`, the map argument |
 
 Any other `+set name value` is `--set name=value`.

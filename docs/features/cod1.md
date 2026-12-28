@@ -450,7 +450,7 @@ Server:
 - Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,
   `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`.
 - `sv_fps` cannot be changed: the server always runs 20 frames a second.
-- rcon is refused until `--set rconPassword=...`.
+- rcon is refused until `rconPassword` is set.
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,
   `clientkick`, `kick`, `banUser`, `banClient`, `dumpuser`, `serverinfo`,
   `systeminfo`, `say`, `set`, `seta`, `sets`, `setu`, `toggle`, `reset`,
