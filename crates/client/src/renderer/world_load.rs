@@ -1561,6 +1561,15 @@ impl Renderer {
             for i in 0..lightmap_views.len() {
                 images.number(&lightmap(i as u16));
             }
+            // CoD2's technique sets load with the surfaces (cod2-materials.md 2)
+            for soup in &bsp.soups {
+                let sh = self
+                    .shader_lib
+                    .get(&bsp.materials[soup.material as usize].name);
+                if let Some(SortTie::TechniqueSet(set)) = sh.and_then(|m| m.sort_tie.as_ref()) {
+                    images.number(set);
+                }
+            }
             let mut entries: Vec<SortEntry> = Vec::with_capacity(batch_draws.len());
             for (bi, batch) in batches.iter().enumerate() {
                 let mat = &bsp.materials[batch.material as usize];
