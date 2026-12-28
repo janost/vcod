@@ -1,0 +1,326 @@
+//! The keys a CoD4 server put on its own menus: `bind <key> openscriptmenu <menu> <response>`
+//! off its menus' `exec` lines, the one bind a server may make (cod4-hud.md 12.3). They live and
+//! end with the connection's [`super::ScriptMenus`] and are no binds of the player's: no config,
+//! `bindlist` or controls menu has them.
+
+use std::collections::{HashMap, HashSet};
+use vcod_common::game::Game;
+use vcod_common::text::cmd_tokenize;
+
+use crate::console::keys;
+use crate::console::shell::Effect;
+
+/// Keys the client takes itself whether they are bound or not: Esc, the console's, F3 and F4, the
+/// click that captures the mouse and the scoreboard's scrolling.
+const CLIENTS: &[&str] = &[
+    "ESCAPE",
+    "`",
+    "F3",
+    "F4",
+    "MOUSE1",
+    "PGUP",
+    "PGDN",
+    "KP_PGUP",
+    "KP_PGDN",
+    "MWHEELUP",
+    "MWHEELDOWN",
+];
+
+#[derive(Debug, Default)]
+pub struct ServerKeys {
+    /// Menu and response, by key.
+    keys: HashMap<String, (String, String)>,
+    /// What the player bound or unbound on this connection: never the server's again.
+    players: HashSet<String>,
+}
+
+impl ServerKeys {
+    /// Takes the `bind` line `line`; false for any but the one shape.
+    pub(super) fn bind(&mut self, line: &str) -> bool {
+        let Some((key, answer)) = menu_bind(line) else {
+            return false;
+        };
+        if CLIENTS.contains(&key.as_str()) || self.players.contains(&key) {
+            return false;
+        }
+        self.keys.insert(key, answer);
+        true
+    }
+
+    /// What a press of `key` does while the player has nothing on it.
+    pub fn press(&self, key: &str) -> Option<Effect> {
+        let (menu, response) = self.keys.get(key)?;
+        Some(Effect::OpenScriptMenu {
+            menu: menu.clone(),
+            response: response.clone(),
+        })
+    }
+
+    /// The player bound or unbound `key`, `None` for his `unbindall`.
+    pub fn players_own(&mut self, key: Option<&str>) {
+        match key {
+            Some(key) => {
+                self.keys.remove(key);
+                self.players.insert(key.to_string());
+            }
+            None => self.players.extend(self.keys.drain().map(|(key, _)| key)),
+        }
+    }
+}
+
+/// The key, menu and response of `bind <key> openscriptmenu <menu> <response>`, its command quoted
+/// as one word or not.
+fn menu_bind(line: &str) -> Option<(String, (String, String))> {
+    // An open quote is a `;` or a line end inside the bound text; a `\` would hide one.
+    if line.contains('\\') || line.matches('"').count() % 2 != 0 {
+        return None;
+    }
+    let words = cmd_tokenize(Game::Cod4, line);
+    let [_, key, text @ ..] = words.as_slice() else {
+        return None;
+    };
+    let text = match text {
+        [quoted] => cmd_tokenize(Game::Cod4, quoted),
+        words => words.to_vec(),
+    };
+    let [cmd, menu, response] = text.as_slice() else {
+        return None;
+    };
+    let plain = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_graphic() && b != b'"');
+    if !cmd.eq_ignore_ascii_case("openscriptmenu") || !plain(menu) || !plain(response) {
+        return None;
+    }
+    Some((keys::canonical(key)?, (menu.clone(), response.clone())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cod4_client::Cod4Client;
+    use crate::play::cod4::Cod4Session;
+    use crate::play::cod4_menus::{CS_SCRIPT_MENUS, Host, Join, ScriptMenus};
+    use std::sync::Arc;
+    use vcod_cod4::net::parse::Gamestate;
+    use vcod_cod4::scriptmenu::{Cmd, Layout, ScriptMenu};
+
+    const PRESS: &str = "openscriptmenu y essentials_menu";
+
+    /// The mod's `clientcmd` menu ran with `text` in its dvar.
+    fn ran(text: &str) -> ScriptMenus {
+        let mut m = ScriptMenus::new(Join::default());
+        m.ui.dvars.insert("clientcmd".into(), text.into());
+        m.exec("vstr clientcmd");
+        m
+    }
+
+    fn pressed(m: &ScriptMenus, key: &str) -> Option<String> {
+        match m.server_keys.press(key)? {
+            Effect::OpenScriptMenu { menu, response } => Some(format!("{menu} {response}")),
+            e => panic!("{e:?}"),
+        }
+    }
+
+    /// DeathRun's own lines: `v`, then a `t` whose menu runs the dvar.
+    #[test]
+    fn a_servers_menu_puts_a_key_on_its_menu() {
+        let mut gs = Gamestate::default();
+        gs.configstrings
+            .insert(CS_SCRIPT_MENUS + 3, b"clientcmd".to_vec());
+        let menu = ScriptMenu {
+            name: "clientcmd".into(),
+            layout: Some(Arc::new(Layout {
+                on_open: vec![
+                    Cmd::Exec("vstr clientcmd".into()),
+                    Cmd::Close("clientcmd".into()),
+                ],
+                ..Layout::default()
+            })),
+            ..ScriptMenu::default()
+        };
+        let mut m = ScriptMenus::new(Join::default());
+        m.set_defs([("clientcmd".into(), menu)].into(), HashMap::new());
+        m.command(format!("v clientcmd \"bind P {PRESS}\"").as_bytes(), &gs);
+        assert_eq!(pressed(&m, "P"), None, "the dvar alone binds nothing");
+        m.command(b"t 3", &gs);
+        assert_eq!(pressed(&m, "P").as_deref(), Some("y essentials_menu"));
+        assert!(m.take_console().is_empty());
+        for quoted in [
+            "bind p \"openscriptmenu y essentials_menu\"",
+            "BIND \"P\" OpenScriptMenu \"y\" essentials_menu",
+        ] {
+            let got = pressed(&ran(quoted), "P");
+            assert_eq!(got.as_deref(), Some("y essentials_menu"), "{quoted}");
+        }
+    }
+
+    #[test]
+    fn a_server_binds_no_other_command_and_no_key_of_the_clients() {
+        for line in [
+            "bind P quit",
+            "bind P \"quit\"",
+            "bind P vstr clientcmd",
+            "bind P \"vstr y essentials_menu\"",
+            "bind P openscriptmenu",
+            "bind P openscriptmenu y",
+            "bind P openscriptmenu y essentials_menu quit",
+            "bind P \"openscriptmenu y essentials_menu quit\"",
+            "bind P \"openscriptmenu y essentials_menu;quit\"",
+            "bind P \"openscriptmenu y essentials_menu\nquit\"",
+            "bind P \"openscriptmenu y essentials_menu\rquit\"",
+            "bind P \"openscriptmenu y \\\"essentials_menu;quit\\\"\"",
+            "bind P \"openscriptmenu y essentials_menu\\\";quit\"",
+            "bind P openscriptmenu y \"essentials_menu;quit\"",
+            "bind P openscriptmenu y \"essentials_menu quit\"",
+            "bind P openscriptmenu y \"\"",
+            "bind P openscriptmenu y essentials\\menu",
+            "bind P openscriptmenu y essentials\"menu\"",
+            "bind P openscriptmenu \"y \t\" menu",
+            "bind P \"+attack; openscriptmenu y essentials_menu\"",
+            "bind P",
+            "bind NOKEY openscriptmenu y essentials_menu",
+        ] {
+            assert_eq!(pressed(&ran(line), "P"), None, "{line:?}");
+        }
+        for key in ["~", "ESCAPE", "escape"].iter().chain(CLIENTS) {
+            let m = ran(&format!("bind {key} {PRESS}"));
+            assert!(m.server_keys.keys.is_empty(), "{key}");
+        }
+    }
+
+    /// `quit`, `set` and `seta` do through `vstr` what a menu's own line did before: `seta`
+    /// writes the menus' table, no config.
+    #[test]
+    fn a_vstr_runs_no_more_than_the_menus_own_lines() {
+        for (line, console) in [
+            ("seta mod_x 1", &[][..]),
+            ("set mod_x 1", &[]),
+            ("quit", &["quit"]),
+            ("exec autoexec.cfg", &[]),
+            ("rcon status", &[]),
+            ("connect 10.0.0.1", &[]),
+            ("unbind P", &[]),
+            ("unbindall", &[]),
+            ("bind P quit", &[]),
+            ("writeconfig x", &[]),
+            ("name bob", &[]),
+            ("openscriptmenu y essentials_menu", &[]),
+        ] {
+            let mut own = ScriptMenus::new(Join::default());
+            own.exec(line);
+            let mut m = ran(line);
+            assert_eq!(m.take_console(), console, "{line}");
+            assert_eq!(own.take_console(), console, "{line}, the menu's own");
+            assert_eq!(m.dvar("mod_x"), own.dvar("mod_x"), "{line}");
+            assert!(m.server_keys.keys.is_empty(), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_dvar_that_names_itself_ends() {
+        let mut m = ran("vstr CLIENTCMD; vstr clientcmd; cmd x");
+        let runs = m.take_console().len();
+        assert!((1..=64).contains(&runs), "{runs}");
+        m.exec("vstr nosuchdvar; cmd y");
+        assert_eq!(m.take_console(), ["cmd y"], "the next line runs again");
+    }
+
+    #[test]
+    fn the_front_ends_menus_bind_no_key() {
+        let mut m = ScriptMenus::front_end();
+        m.ui.dvars
+            .insert("clientcmd".into(), format!("bind P {PRESS}"));
+        m.exec(&format!("vstr clientcmd; bind O {PRESS}"));
+        assert!(m.server_keys.keys.is_empty());
+    }
+
+    /// A key the server put on its menu, through the client: the player's own binds, typing, a map
+    /// change and the end of the connection.
+    #[test]
+    fn a_servers_key_gives_way_to_the_player_and_ends_with_the_connection() {
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../cod4/tests/fixtures/net/play-1.7-csb0-shooter.txt"
+        ))
+        .unwrap();
+        let mut app = crate::tests::bare_app(Game::Cod4);
+        let join = |app: &mut crate::App| {
+            let s = Cod4Session::open_capture(&text).unwrap();
+            let c = Cod4Client::new(s, Default::default());
+            app.session = crate::session::Session::Cod4(Box::new(c));
+            app.mode = crate::Mode::Cod2(crate::camera::FlyCamera::new(glam::Vec3::ZERO, 0.0));
+        };
+        let server = |app: &mut crate::App, keys: &[&str]| {
+            let menus = &mut app.session.cod4_mut().unwrap().session.menus;
+            for key in keys {
+                menus.exec(&format!("bind {key} openscriptmenu y menu"));
+            }
+        };
+        let player = |app: &mut crate::App, line: &str| {
+            for e in app.shell.execute(line) {
+                app.session_effect(&e);
+            }
+        };
+        app.shell.execute("bind H +melee");
+        join(&mut app);
+        server(&mut app, &["P", "O", "K", "H", "MOUSE4"]);
+        let works = |app: &crate::App, key: &str| app.server_key(key).is_some();
+        assert!(works(&app, "P") && works(&app, "MOUSE4"));
+        assert!(!works(&app, "H"), "the player had it");
+
+        // Not his: no config, list or controls menu names it.
+        let list = format!("{:?}", app.shell.execute("bindlist"));
+        let menu = Host::from_shell(&app.shell, Vec::new());
+        for shown in [app.shell.config_text(), list, format!("{:?}", menu.binds)] {
+            assert!(shown.contains("melee"), "{shown}");
+            assert!(!shown.contains("openscriptmenu y"), "{shown}");
+        }
+
+        // His bind wins, and unbinding it gives nothing back.
+        player(&mut app, "bind P +melee");
+        assert!(!works(&app, "P"));
+        for line in ["set x 1", "unbind P", "unbind H"] {
+            player(&mut app, line);
+            server(&mut app, &["P", "H"]);
+            assert!(
+                !works(&app, "P") && (line != "unbind H" || !works(&app, "H")),
+                "{line}"
+            );
+        }
+        player(&mut app, "unbind O");
+        server(&mut app, &["O"]);
+        assert!(!works(&app, "O"), "he took it off");
+
+        // Typing: the console, the chat, a menu's field.
+        assert!(works(&app, "MOUSE4"));
+        app.console.open = true;
+        assert!(!works(&app, "MOUSE4"), "the console is down");
+        app.console.open = false;
+        let c = app.session.cod4_mut().unwrap();
+        c.hud.chat_field = Some(crate::hud::ChatField {
+            team: false,
+            text: String::new(),
+        });
+        assert!(!works(&app, "MOUSE4"), "the chat field is open");
+        let c = app.session.cod4_mut().unwrap();
+        c.hud.chat_field = None;
+        c.session.menus.editing = Some(0);
+        assert!(!works(&app, "MOUSE4"), "a menu's field takes the keys");
+        let c = app.session.cod4_mut().unwrap();
+        c.session.menus.editing = None;
+
+        app.session.cod4_mut().unwrap().new_map(Default::default());
+        assert!(works(&app, "K"), "a map change keeps the connection");
+        player(&mut app, "unbindall");
+        server(&mut app, &["K"]);
+        assert!(!works(&app, "K"), "unbindall");
+
+        // Another server starts with none, and may have a key he took back from the last one.
+        join(&mut app);
+        assert!(!works(&app, "MOUSE4"), "the last server's key");
+        server(&mut app, &["P"]);
+        assert!(works(&app, "P"));
+        app.disconnect(None);
+        assert!(!works(&app, "P"), "disconnected");
+        assert!(!app.shell.config_text().contains("openscriptmenu y"));
+    }
+}
