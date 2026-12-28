@@ -530,7 +530,7 @@ Evidence per meaning, all in `game.mp.i386.so`:
 - `stats[0]`: `Scr_SetHealth` (`0x5c68c`) writes `ps+0xF4` at `0x5c6b0`; `Pickup_Health` (`0x4d400`) writes it at `0x4d569`. VERIFIED.
 - `stats[1]`: `PM_UpdateViewAngles` (`0x32d7c`) compares `ps+0xF8` against the immediate 999 and, on a match, stores `SHORT2ANGLE(cmd->angles[1] + ps->delta_angles[1])` there; `LookAtKiller` (`0x4a938`) stores an angle in the same slot. VERIFIED. INFERRED: it is RTCW's `stats[STAT_DEAD_YAW]`, whose `bg_pmove.c:3385` is the same 999 sentinel in the same function.
 - `stats[2]`: the `maxhealth` script-field setter (`0x41a78`) stores `sess.maxHealth` (`gclient+0x2150`) into `ps+0xFC` at `0x41add`, and `ClientSpawn` (`0x4268c`) stores it again at `0x4284f`. VERIFIED. INFERRED, off sequencing and branches: the second store lands after the respawn memset (`0x42804`), and the setter clamps `ps+0xF4` down to `sess.maxHealth` and copies the result into `gentity->health` (`gentity+0x230`).
-- `stats[3]` and `stats[4]`: `TeamplayInfoMessage` (`0x64910`) has two pairs of stores to `+0x100` and `+0x104`, both off a base loaded from `gentity+0x158`. One pair carries a traced entity number and that entity's `gentity->health` (`0x64acd`, `0x64ad9`), the other the immediates `-1` and `0` (`0x6493b`, `0x6494b`). It also compares a traced entity number against 63 (`0x64a83`). VERIFIED. INFERRED: the `+0x158` base is the `gclient_t` and `ps` sits at `gclient+0`, so those stores are `stats[3]` and `stats[4]` (same footing as "The box an entity links with"; `sess.maxHealth` at `gclient+0x2150`, past `sizeof(playerState_t)` `0x20D0`, puts `ps` at 0). INFERRED, from the compare and the branches: which pair runs, and so the reading "the teammate the HUD is naming, and their health".
+- `stats[3]` and `stats[4]`: `TeamplayInfoMessage` (`0x64910`) has two pairs of stores to `+0x100` and `+0x104`, both off a base loaded from `gentity+0x158`. One pair carries a traced entity number and that entity's `gentity->health` (`0x64acd`, `0x64ad9`), the other the immediates `-1` and `0` (`0x6493b`, `0x6494b`). It also compares a traced entity number against 63 (`0x64a83`). VERIFIED. INFERRED: the `+0x158` base is the `gclient_t` and `ps` sits at `gclient+0`, so those stores are `stats[3]` and `stats[4]` (same footing as "The box an entity links with"; `sess.maxHealth` at `gclient+0x2150`, past `sizeof(playerState_t)` `0x20D0`, puts `ps` at 0). Which pair runs: "Whom `stats[3]` names", below.
 - `stats[5]`: `ClientSpawn` loads `ps+0x108` at `0x427f8`, memsets the client at `0x42804`, and stores an incremented copy back at `0x42837`. VERIFIED, the three instructions. INFERRED, from the order: a spawn counter carried across the memset on purpose.
 
 Two consequences of the widths. A `stats[3]` of `-1` goes out as six set bits and arrives as 63, so the wire cannot tell "nobody" from client 63; INFERRED. `stats[5]` is a byte, so the spawn counter wraps at 256; INFERRED.
@@ -599,6 +599,65 @@ Which array an element lands in, and which client gets it, `HudElem_UpdateClient
 `SpectatorClientEndFrame` makes the same call with only `ps+0x5A8` selected (0x408bc, argument 2), right after copying the followed player's whole playerstate, so a following spectator inherits the archived half and gets its own unarchived one. VERIFIED, the call. INFERRED, off those two call sites: that is what `archived` means.
 
 The count is the leading run of records with a non-zero `type` in the array being written, capped at 31 (0x807cd8e), and the reader clears every element past the count (`bzero` at 0x807d0e9) instead of keeping it from the base. VERIFIED. A destroyed element leaves the screen by the array being rebuilt from the top and the count dropping. Per element the writer picks the index of the last field that differs from the base, 0 when none does, so an unchanged element still costs its 5 bits and one clear change bit (0x807ce85). VERIFIED. The block's single gate is one `memcmp` over both arrays at once, which are contiguous (0x1b20 bytes from `ps+0x5A8`, 0x807e233). VERIFIED.
+
+##### Whom `stats[3]` names
+
+`TeamplayInfoMessage` (1.1d 0x64910, 1.5b 0x69c12, UO 0x75ec2) runs from
+`CheckTeamStatus` (1.1d 0x64be4, 1.5b 0x69eb3, UO 0x76164), which `G_RunFrame`
+calls once a frame after every `ClientEndFrame`, for each client in use whose
+`pm_flags` lack the follow bit. VERIFIED (the instructions). The three modules
+have one rule. VERIFIED (the decompiles of all three, 1.1d's instructions):
+
+- A playing client (`sessionState` 0) whose session team is 0 gets -1 and 0.
+- The start is `CalcMuzzlePoint`, a client not playing raised by 8 less his
+  `viewHeightCurrent` when that is under 8. The direction is the swayed gun's
+  (`CalcMuzzlePoints`) for a player, `ps.viewangles` for the rest.
+- A `trap_Trace` with no box runs 8192 units under mask 0x2000001, passing the
+  client. An entity under 64 with a client, while the viewer is not playing or
+  the word at `gentity+0x1d8` is the same on both, stores its number and its
+  health. Anything else stores -1 and 0.
+
+That word is the script field `teamname` (1.5b +0x1e0, UO +0x1e8), not the
+session team. VERIFIED (`dump_script_fields.py`). No stock script gives a
+player one, so the two are equal and retail sends a player an enemy's number
+and health too. VERIFIED (live, below). The cgame names no enemy to a player
+(cod11-hud-protocol.md 9.18).
+
+VERIFIED, retail 1.1d, 1.5b and UO alike, `client-probes/probe_identify` on
+mp_carentan: an allied viewer (client 0) and an axis player (client 1) 256
+units apart, each looking at the other. The number and health each was sent by
+the end of each phase:
+
+| phase | viewer | target |
+|---|---|---|
+| `enemy`: as they joined | 1, 100 | 0, 100 |
+| `mate`: both on allies | 1, 100 | 0, 100 |
+| `hurt`: the target's health 40 | 1, 40 | 0, 100 |
+| `over`: the viewer looks 20 degrees up | 63, 0 | 0, 100 |
+| `barrel`: a barrel's `script_model` between them | 1, 40 | 0, 100 |
+| `none`: both on team none | 63, 0 | 63, 0 |
+| `target_none`: the target alone on none | 1, 40 | 63, 0 |
+| `dead`: the viewer dead on allies, the target on axis | 1, 40 | 63, 0 |
+| `spectator`: the viewer a spectator, state and team | 1, 40 | 63, 0 |
+| `body`: the target dead, both on allies | 63, 0 | 0, 100 |
+
+A spectator following the target read a change one snapshot after him: his copy
+is made in `ClientEndFrame`, ahead of the pass.
+
+The recipe, with `COD_VERSION=1.5` and `uo` (and `--mod-dir uo`) for the others:
+
+```
+COD_DIR=<1.1 install> PORT=29010 SECS=60 PROBE_UNTIL='PROBE done' tools/run_probe.sh client-probes/probe_identify mp_carentan
+P="vcod --game-dir <1.1 install> --net-probe 127.0.0.1:29010 --save-snapshots --probe-secs 28"
+$P --probe-team allies --probe-uo-weapon direct --capture-tag a   # 7 s in
+$P --probe-team axis --probe-uo-weapon direct --capture-tag b     # 1.5 s later
+$P --probe-follow --capture-tag f                                 # 1.5 s later
+```
+
+vcod's servers run the pass in `game::identify` and withhold what the cgame
+does not draw: a viewer on the spectators' team is told of anyone, any other of
+his own team alone. `identify_ab` replays the phases on the three wires and
+lists the rows that differ.
 
 ##### A decoded frame
 

@@ -433,6 +433,9 @@ pub struct ClientSim {
     /// `ps.iCompassFriendInfo`, the out-of-view teammate the end frame packs
     /// (`crate::compass`), 0 for none.
     pub compass_friend: i32,
+    /// `stats[3]` and `stats[4]`: the client under the crosshair and his health
+    /// (`game::identify`).
+    pub identify: Option<(u8, i32)>,
     /// `client + 0x2264`: the slot of the last answer, where the next scan
     /// starts after.
     pub last_friend: u32,
@@ -717,6 +720,7 @@ impl ClientSim {
             ping: false,
             voted: false,
             compass_friend: 0,
+            identify: None,
             last_friend: 0,
             friend_ping: false,
             compass_candidate: false,
@@ -2939,9 +2943,11 @@ impl ClientSim {
         w.set_health(self.health);
         w.set_max_health(self.max_health);
         w.arrays.stats[1] = self.dead_yaw;
-        // `stats[3]` is six raw bits, 63 for nobody: vcod's CoD1 runs no
-        // `TeamplayInfoMessage` (protocol-1.1.md, "Block 1").
-        w.arrays.stats[3] = NO_TEAMMATE;
+        let (mate, health) = self
+            .identify
+            .map_or((NO_TEAMMATE, 0), |(n, h)| (n.into(), h));
+        w.arrays.stats[3] = mate;
+        w.arrays.stats[4] = health;
         w.arrays.stats[5] = i32::from(self.spawn_count);
         match &self.residue {
             Some(r) => r.under(w, p),
@@ -2971,6 +2977,7 @@ impl Residue {
         for &f in SPECTATOR_OWNED.iter().chain(flown) {
             w.set(p, f, own.get(p, f));
         }
+        w.arrays.stats[3..=4].copy_from_slice(&own.arrays.stats[3..=4]);
         let eflags = (w.get(p, PsField::EFlags) & !(EF_MOUNTED_STAND | EF_TELEPORT_BIT))
             | (own.get(p, PsField::EFlags) & EF_TELEPORT_BIT);
         w.set(p, PsField::EFlags, eflags);
@@ -4964,6 +4971,7 @@ mod tests {
             ping: true,
             voted: true,
             compass_friend: 39,
+            identify: Some((1, 2)),
             last_friend: 40,
             friend_ping: true,
             compass_candidate: true,
@@ -5082,6 +5090,7 @@ mod tests {
                 ping,
                 voted,
                 compass_friend,
+                identify,
                 last_friend,
                 friend_ping,
                 compass_candidate,
@@ -5209,6 +5218,7 @@ mod tests {
                 attacking,
                 talking,
                 compass_friend,
+                identify,
                 last_friend,
                 friend_ping,
                 last_cmd_angles,
