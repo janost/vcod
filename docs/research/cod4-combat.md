@@ -695,9 +695,12 @@ gates).
   death anim (0x80b1c21), zeroes `stats[0]` (0x80b1c2f) and only then runs
   `CodeCallback_PlayerKilled` through 0x80c2a64 (0x80b1c75); after it the
   followers, contents 0x4000000, the dead yaw, `maxs[2]` 30 and health 0.
-  VERIFIED (the instructions). So the killed callback's `clonePlayer` reads
-  a velocity the push already holds. INFERRED. `P_DamageFeedback` stays at
-  the end frame.
+  VERIFIED (the instructions). So the killed callback reads a velocity the
+  push already holds: after one blow of 5000 along (-1, 0, 0.2)
+  `getVelocity` is (-235.339, 0, 47.068) there and the clone leaves 11.767 a
+  frame, along (1, 0, 0.2) 235.339 and 4 a frame (the cap is the clone's
+  alone), with `dflags` 4 it is 0. VERIFIED live. `P_DamageFeedback` stays
+  at the end frame.
 - Ours: `finishPlayerDamage` queues the playerstate half (`Damage4`) and
   the level applies it when the gsc call returns: a round's inside the
   attacker's cmd, a script thread's before the frame's spawns

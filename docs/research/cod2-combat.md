@@ -894,6 +894,15 @@ Mac 0x1c2e32 (lnxded 0x80fb170). Each bullet carries its own label:
   attacker. At 0 or below (clamped at -999) the die handler runs with
   `psOffsetTime`. `stats[0]` takes the health. INFERRED, the decompile's flow, no address
   range.
+- The order: the velocity and `pm_time` (0x80fb518), the two events, the
+  blood and flinch, the health, `damage`, then the die handler. The means
+  of death only reaches the callbacks, so a bullet, a melee blow and a
+  grenade push alike. VERIFIED, the instructions.
+- So the killed callback finds the push in `ps.velocity`, uncapped. No
+  CoD2 script method reads it but `clonePlayer`, whose cap lands on the
+  clone alone (6.2). vcod keeps a copy of the velocity for the scripts
+  (`BlastBody::velocity`): the call pushes it at once, the playerstate
+  takes its push when the thread returns.
 
 ## 5. `player_die`
 
@@ -992,6 +1001,16 @@ it (cod2-hud.md 14, 15).
   standing man's corpse stops at its edge and a crouched one's passes;
   under one at 40 the crouched one's stops and a prone one's passes.
   VERIFIED, the capture.
+- Its velocity holds the push of the blow that killed him (4). Live (the
+  same capture), one blow of 5000 on a standing man: along (-1, 0, 0.2) the
+  clone is 11.767 off and 1.353 up a frame after its first and lands 26.676
+  off; a brush model 41 ahead stops it at 18.875; along (1, 0, 0.2) the cap
+  leaves 4 a frame and it lands 9.068 off; along (0, -1, 0.2) it goes
+  uncapped again; with `dflags` 4 it stays. A bullet, a melee blow and a
+  grenade's splash do not differ. A level push, (-1, 0, 0), moves the clone
+  of a man on the floor nowhere: its first fall frame meets the floor at
+  once and zeroes the velocity. So only a rising blow, or one on a man in
+  the air, throws a corpse. VERIFIED, the capture.
 - `PlayerCmd_ClonePlayer` (lnxded 0x80fcc76) gives the corpse a `0x4c8`
   byte slot at 0x884e7b8: the anim tree cloned from the player's
   (`XAnimCloneAnimTree` 0x80c2c18), the player's `clientInfo_t` copied

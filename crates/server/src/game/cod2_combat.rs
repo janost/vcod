@@ -2560,10 +2560,7 @@ impl Cod2Level {
         fatal: bool,
         dead_yaw: i32,
     ) {
-        let g_knockback = match self.rt.host.cvars.get("g_knockback") {
-            "" => 1000.0,
-            v => crate::game::builtins::cvar::atof(v),
-        };
+        let g_knockback = crate::game::builtins::cod2::g_knockback(&self.rt.host);
         let now = self.level_time();
         let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
             return;

@@ -10,6 +10,10 @@
 // with its underside 56 off the floor, crouched and prone with it at 40. The killed callback leaves him `dead` and clones
 // him as the stock one does. The three frames after it, the clone in the air, log
 // `PROBE after <level time> <isTouching> <corpse's origin off the spot>`.
+//
+// Then single blows kill him standing on the floor, twelve such frames each: a
+// bullet at -x with the way clear and with the model standing in it, a melee
+// blow at +x, a grenade's at -y, a bullet with DFLAGS_NO_KNOCKBACK, a level one.
 main()
 {
 	level.callbackStartGameType = ::startGameType;
@@ -69,6 +73,12 @@ playerConnect()
 	self dies(56, 3);
 	self dies(40, 2);
 	self dies(40, 3);
+	self blow("MOD_RIFLE_BULLET", 0, (-1, 0, 0.2), -200);
+	self blow("MOD_RIFLE_BULLET", 0, (-1, 0, 0.2), -50);
+	self blow("MOD_MELEE", 0, (1, 0, 0.2), -200);
+	self blow("MOD_GRENADE_SPLASH", 1, (0, -1, 0.2), -200);
+	self blow("MOD_RIFLE_BULLET", 4, (-1, 0, 0.2), -200);
+	self blow("MOD_RIFLE_BULLET", 0, (-1, 0, 0), -200);
 	logPrint("PROBE done " + getTime() + "\n");
 }
 
@@ -92,19 +102,39 @@ over(up)
 
 dies(under, after)
 {
-	slab = getEntArray("script_brushmodel", "classname")[7];
-	slab moveTo(level.spot - (2832, 1634, 131.125) + (-60, 0, under + 8), 0.05);
+	slab(-60, under);
 	wait after;
 	self.health = 10000;
 	self finishPlayerDamage(self, self, 5000, 0, "MOD_RIFLE_BULLET", "kar98k_mp", self.origin, (-1, 0, 0.3), "none", 0);
 	wait 0.05;
 	// 4: DFLAGS_NO_KNOCKBACK.
 	self finishPlayerDamage(self, self, 20000, 4, "MOD_RIFLE_BULLET", "kar98k_mp", self.origin, (-1, 0, 0.3), "none", 0);
-	for(i = 0; i < 3; i++)
+	self after(3);
+	wait 0.85;
+	self life();
+}
+
+blow(means, flags, dir, wall)
+{
+	slab(wall, 1);
+	wait 1;
+	self finishPlayerDamage(self, self, 5000, flags, means, "kar98k_mp", self.origin, dir, "none", 0);
+	self after(12);
+	wait 0.4;
+	self life();
+}
+
+slab(x, under)
+{
+	slab = getEntArray("script_brushmodel", "classname")[7];
+	slab moveTo(level.spot - (2832, 1634, 131.125) + (x, 0, under + 8), 0.05);
+}
+
+after(frames)
+{
+	for(i = 0; i < frames; i++)
 	{
 		wait 0.05;
 		logPrint("PROBE after " + getTime() + " " + self isTouching(level.over) + " " + (self.corpse.origin - level.spot) + "\n");
 	}
-	wait 0.85;
-	self life();
 }
