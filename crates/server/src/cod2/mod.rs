@@ -15,6 +15,7 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::Instant;
 use vcod_common::asset_source::RawFile;
+use vcod_common::bsp::EntityBlock;
 use vcod_common::net::Msec;
 
 use glam::Vec3;
@@ -1818,8 +1819,7 @@ fn spectator_wire(ps: &PlayerState, slot: usize) -> PlayerState2 {
 
 /// `mp_global_intermission`'s origin and angles, else the first spawn's,
 /// else the world's middle.
-pub(crate) fn intermission_spot(world: &MapWorld) -> (Vec3, [f32; 3]) {
-    let blocks = vcod_common::bsp::entity_blocks(&world.entities);
+pub(crate) fn intermission_spot(world: &MapWorld, blocks: &[EntityBlock]) -> (Vec3, [f32; 3]) {
     let find = |want: &dyn Fn(&str) -> bool| {
         blocks.iter().find_map(|b| {
             let class = b.get("classname")?;
@@ -1829,7 +1829,7 @@ pub(crate) fn intermission_spot(world: &MapWorld) -> (Vec3, [f32; 3]) {
             let o = vcod_common::bsp::parse_vec3(b.get("origin")?)?;
             let a = b
                 .get("angles")
-                .and_then(|a| vcod_common::bsp::parse_vec3(a))
+                .and_then(vcod_common::bsp::parse_vec3)
                 .unwrap_or([0.0; 3]);
             Some((Vec3::from_array(o), a))
         })

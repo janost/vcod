@@ -110,7 +110,9 @@ impl Cod2Lighting {
         props: &mut Props,
         map: impl FnOnce(&[usize], &(dyn Fn(&usize) -> GridSample + Sync)) -> Vec<GridSample>,
     ) -> Option<SmodelCache> {
-        let placements = vcod_common::props::placements(entities);
+        let blocks: Vec<_> = vcod_common::bsp::entity_blocks(entities)
+            .filter(|b| vcod_common::props::placement(b).is_some())
+            .collect();
         let needs =
             |i: usize| props.vert_lit[i] || props.vert_smodel.get(i).copied().unwrap_or(false);
         let mut wanted = vec![false; props.bounds.len()];
@@ -121,21 +123,19 @@ impl Cod2Lighting {
         // The xmodel flag matters only under `gndLt`: read once per model
         // that some such placement names.
         let mut ground_models = std::collections::HashMap::new();
-        for b in todo.iter().map(|&pi| &placements[pi].keys) {
+        for b in todo.iter().map(|&pi| &blocks[pi]) {
             if StaticModelKeys::of(b).ground.is_some()
                 && let Some(m) = b.get("model")
             {
-                ground_models
-                    .entry(m.as_str())
-                    .or_insert_with(|| ground_lit(fs, m));
+                ground_models.entry(m).or_insert_with(|| ground_lit(fs, m));
             }
         }
         let sample = |&pi: &usize| {
-            let block = &placements[pi].keys;
+            let block = &blocks[pi];
             let keys = StaticModelKeys::of(block);
             let ground_lit = block
                 .get("model")
-                .and_then(|m| ground_models.get(m.as_str()))
+                .and_then(|m| ground_models.get(m))
                 .is_some_and(|&g| g);
             let (lo, hi) = props.bounds[pi];
             let blocked =

@@ -201,7 +201,6 @@ fn check(map: &str, w: &MapWorld) {
 /// The spawn origins of the entity text.
 fn spawns(entities: &str) -> Vec<Vec3> {
     vcod_common::bsp::entity_blocks(entities)
-        .into_iter()
         .filter(|b| {
             b.get("classname")
                 .is_some_and(|c| c.starts_with("mp_") && c.ends_with("_spawn"))
@@ -351,13 +350,13 @@ fn cell_walks_side_by_side() {
         }
         // the intermission spot, where cod4_perf.sh's spectator stands
         if let Some(spot) = vcod_common::bsp::entity_blocks(&w.entities)
-            .into_iter()
-            .find(|b| b.get("classname").map(String::as_str) == Some("mp_global_intermission"))
+            .find(|b| b.get("classname") == Some("mp_global_intermission"))
         {
-            let eye = Vec3::from(vcod_common::bsp::parse_vec3(&spot["origin"]).unwrap());
+            let eye =
+                Vec3::from(vcod_common::bsp::parse_vec3(spot.get("origin").unwrap()).unwrap());
             let ang = spot
                 .get("angles")
-                .and_then(|a| vcod_common::bsp::parse_vec3(a))
+                .and_then(vcod_common::bsp::parse_vec3)
                 .unwrap_or([0.0; 3]);
             let (yaw, pitch) = (ang[1].to_radians(), ang[0].to_radians());
             let fwd = Vec3::new(

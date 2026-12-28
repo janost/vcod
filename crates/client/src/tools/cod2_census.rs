@@ -215,7 +215,6 @@ fn serve(
 /// Spawn origins and yaws of the entity text (`mp_*_spawn`).
 fn spawns(entities: &str) -> Vec<(Vec3, f32)> {
     vcod_common::bsp::entity_blocks(entities)
-        .into_iter()
         .filter(|b| {
             b.get("classname")
                 .is_some_and(|c| c.starts_with("mp_") && c.ends_with("_spawn"))
@@ -224,7 +223,7 @@ fn spawns(entities: &str) -> Vec<(Vec3, f32)> {
             let o = vcod_common::bsp::parse_vec3(b.get("origin")?)?;
             let yaw = b
                 .get("angles")
-                .and_then(|a| vcod_common::bsp::parse_vec3(a))
+                .and_then(vcod_common::bsp::parse_vec3)
                 .map_or(0.0, |a| a[1]);
             Some((Vec3::from_array(o), yaw))
         })

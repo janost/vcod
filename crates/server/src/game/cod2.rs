@@ -392,11 +392,12 @@ pub struct MapSpots {
 
 impl MapSpots {
     fn of(map: &vcod_common::mapworld::MapWorld) -> MapSpots {
+        let blocks: Vec<_> = vcod_common::bsp::entity_blocks(&map.entities).collect();
         MapSpots {
             spawn: vcod_common::bsp::find_spawn(&map.entities).unwrap_or(([0.0, 0.0, 64.0], 0.0)),
-            spawn_points: crate::nav::spawn_points(&map.entities),
-            spawns: crate::nav::spawns(&map.entities),
-            intermission: crate::cod2::intermission_spot(map),
+            spawn_points: crate::nav::spawn_points(&blocks),
+            spawns: crate::nav::spawns(&blocks),
+            intermission: crate::cod2::intermission_spot(map, &blocks),
         }
     }
 }

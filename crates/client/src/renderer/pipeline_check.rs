@@ -669,7 +669,6 @@ fn floor_under(bsp: &MapWorld, p: Vec3) -> Vec3 {
 /// The brush model (`*n`) of the first entity whose `key` is `value`.
 fn brush_model(bsp: &MapWorld, key: &str, value: &str) -> usize {
     vcod_common::bsp::entity_blocks(&bsp.entities)
-        .iter()
         .find(|b| b.get(key).is_some_and(|v| v == value))
         .and_then(|b| b.get("model")?.strip_prefix('*')?.parse().ok())
         .unwrap_or_else(|| panic!("no brush model with {key} {value}"))
@@ -1896,10 +1895,10 @@ mod uo {
             .read("maps/mp/mp_uo_stanjel.bsp")
             .expect("UO's mp_uo_stanjel");
         let bsp = vcod_common::mapworld::load(&data).unwrap();
-        let (i, tuft) = vcod_common::props::placements(&bsp.entities)
-            .into_iter()
+        let (i, (tuft, _)) = vcod_common::bsp::entity_blocks(&bsp.entities)
+            .filter_map(|b| Some((vcod_common::props::placement(&b)?, b)))
             .enumerate()
-            .find(|(_, p)| p.keys.get("modelscale").map(String::as_str) == Some("1.25'"))
+            .find(|(_, (_, b))| b.get("modelscale") == Some("1.25'"))
             .expect("a tuft at modelscale 1.25'");
         let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
             eprintln!("no adapter with BC textures; skipped");

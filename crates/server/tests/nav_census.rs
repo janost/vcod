@@ -141,7 +141,6 @@ fn radios_off_the_graph(
         .collect();
     let most = |n: u32| from.iter().filter(|&&s| g.reaches(s, n)).count() * 2 > from.len();
     vcod_common::bsp::entity_blocks(entities)
-        .iter()
         .filter(|e| e.get("targetname").is_some_and(|t| t == "hqradio"))
         .filter_map(|e| vcod_common::bsp::parse_vec3(e.get("origin")?))
         .filter(|&r| {
@@ -162,7 +161,6 @@ fn charges_off_the_graph(
     g: &NavGraph,
 ) -> Vec<String> {
     let charges: Vec<[f32; 3]> = vcod_common::bsp::entity_blocks(entities)
-        .iter()
         .filter(|e| e.get("model").is_some_and(|m| m == "xmodel/mp_bomb"))
         .filter_map(|e| vcod_common::bsp::parse_vec3(e.get("origin")?))
         .collect();

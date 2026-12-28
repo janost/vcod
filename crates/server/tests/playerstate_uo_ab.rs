@@ -103,12 +103,8 @@ fn a_spawned_uo_player_matches_retail() {
     // wall.
     let origin = ours.origin(p);
     let spawns: Vec<[f32; 3]> = vcod_common::bsp::entity_blocks(&bsp.entities)
-        .iter()
-        .filter(|b| b.get("classname").map(String::as_str) == Some("mp_deathmatch_spawn"))
-        .filter_map(|b| {
-            b.get("origin")
-                .and_then(|o| vcod_common::bsp::parse_vec3(o))
-        })
+        .filter(|b| b.get("classname") == Some("mp_deathmatch_spawn"))
+        .filter_map(|b| b.get("origin").and_then(vcod_common::bsp::parse_vec3))
         .collect();
     assert!(
         spawns.iter().any(|s| (s[0] - origin[0]).abs() < 1.0

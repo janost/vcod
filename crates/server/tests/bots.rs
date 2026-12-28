@@ -1606,7 +1606,8 @@ impl FollowStreet {
                 })
                 .then_some(ground)
         };
-        (s.ground, s.yaw) = vcod_server::nav::spawns(&bsp.entities)
+        let blocks: Vec<_> = vcod_common::bsp::entity_blocks(&bsp.entities).collect();
+        (s.ground, s.yaw) = vcod_server::nav::spawns(&blocks)
             .iter()
             .filter_map(|sp| {
                 s.sv.test_ground_under([sp.at[0], sp.at[1], sp.at[2] + 32.0])

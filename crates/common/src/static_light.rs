@@ -183,14 +183,8 @@ struct WorldLight {
 
 impl WorldLight {
     fn parse(entities: &str) -> WorldLight {
-        let blocks = bsp::entity_blocks(entities);
-        let get = |k: &str| {
-            blocks.first().and_then(|e| {
-                e.iter()
-                    .find(|(key, _)| key.eq_ignore_ascii_case(k))
-                    .map(|(_, v)| v.as_str())
-            })
-        };
+        let world = bsp::entity_blocks(entities).next();
+        let get = |k: &str| world.as_ref().and_then(|e| e.get(k));
         let float = |k: &str, d: f32| {
             get(k)
                 .and_then(|s| crate::text::float_prefix(s.trim()))

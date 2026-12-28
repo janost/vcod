@@ -99,14 +99,11 @@ impl World {
 fn brush_models(entities: &str, submodels: &[CLeaf]) -> Vec<(CLeaf, Vec3)> {
     let mut out = Vec::new();
     for e in vcod_common::bsp::entity_blocks(entities) {
-        if e.get("classname").map(String::as_str) != Some("script_brushmodel") {
+        if e.get("classname") != Some("script_brushmodel") {
             continue;
         }
-        let hidden = e.contains_key("script_exploder")
-            && matches!(
-                e.get("targetname").map(String::as_str),
-                Some("exploder" | "exploderchunk")
-            );
+        let hidden = e.get("script_exploder").is_some()
+            && matches!(e.get("targetname"), Some("exploder" | "exploderchunk"));
         let Some(n) = e.get("model").and_then(|m| m.strip_prefix('*')) else {
             continue;
         };
@@ -120,7 +117,7 @@ fn brush_models(entities: &str, submodels: &[CLeaf]) -> Vec<(CLeaf, Vec3)> {
         );
         let origin = e
             .get("origin")
-            .and_then(|o| vcod_common::bsp::parse_vec3(o))
+            .and_then(vcod_common::bsp::parse_vec3)
             .map_or(Vec3::ZERO, Vec3::from_array);
         out.push((submodels[n.parse::<usize>().unwrap()], origin));
     }
@@ -133,13 +130,12 @@ fn static_models(fs: &vcod_common::pk3::Pk3Fs, entities: &str) -> Vec<(Vec3, f32
     let mut cache: std::collections::HashMap<String, Option<f32>> = Default::default();
     let mut out = Vec::new();
     for e in vcod_common::bsp::entity_blocks(entities) {
-        if e.get("classname").map(String::as_str) != Some("misc_model") {
+        if e.get("classname") != Some("misc_model") {
             continue;
         }
         let (Some(model), Some(origin)) = (
             e.get("model"),
-            e.get("origin")
-                .and_then(|o| vcod_common::bsp::parse_vec3(o)),
+            e.get("origin").and_then(vcod_common::bsp::parse_vec3),
         ) else {
             continue;
         };
@@ -160,7 +156,7 @@ fn static_models(fs: &vcod_common::pk3::Pk3Fs, entities: &str) -> Vec<(Vec3, f32
         });
         let scale = e
             .get("modelscale_vec")
-            .and_then(|v| vcod_common::bsp::parse_vec3(v))
+            .and_then(vcod_common::bsp::parse_vec3)
             .map(|v| v.into_iter().fold(0.0f32, |a, b| a.max(b.abs())))
             .or_else(|| e.get("modelscale").and_then(|v| v.parse().ok()))
             .unwrap_or(1.0);

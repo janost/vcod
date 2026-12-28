@@ -247,7 +247,7 @@ impl CollisionWorld {
                 continue;
             }
             let p = &mut placements[idx];
-            if let Some([x, y, z]) = block.get("origin").and_then(|o| crate::bsp::parse_vec3(o)) {
+            if let Some([x, y, z]) = block.get("origin").and_then(crate::bsp::parse_vec3) {
                 p.origin = Vec3::new(x, y, z);
             }
             if block

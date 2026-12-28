@@ -1,10 +1,12 @@
 //! Spawn points by side and gametype: where each side's players start, for
 //! the bots' idea of where the enemy comes from.
 
+use vcod_common::bsp::EntityBlock;
+
 /// Every spawn point in an ents lump: the gametypes' `mp_*_spawn*` classes
 /// and `info_player_start`.
-pub fn spawn_points(entities: &str) -> Vec<[f32; 3]> {
-    vcod_common::bsp::entity_blocks(entities)
+pub fn spawn_points(blocks: &[EntityBlock]) -> Vec<[f32; 3]> {
+    blocks
         .iter()
         .filter(|b| {
             b.get("classname").is_some_and(|c| {
@@ -84,8 +86,8 @@ pub fn spawn_of(class: &str, origin: &str) -> Option<Spawn> {
 }
 
 /// Every spawn point in an ents lump, with its side.
-pub fn spawns(entities: &str) -> Vec<Spawn> {
-    vcod_common::bsp::entity_blocks(entities)
+pub fn spawns(blocks: &[EntityBlock]) -> Vec<Spawn> {
+    blocks
         .iter()
         .filter_map(|b| spawn_of(b.get("classname")?, b.get("origin")?))
         .collect()
@@ -211,7 +213,7 @@ mod tests {
 "origin" "9 9 9"
 }
 "#;
-        spawns(ents)
+        spawns(&vcod_common::bsp::entity_blocks(ents).collect::<Vec<_>>())
     }
 
     #[test]
@@ -239,7 +241,9 @@ mod tests {
             let Some(fs) = fs else { continue };
             for (map, gametype) in rows {
                 let bsp = stock_file(&fs, &format!("maps/mp/{map}.bsp"));
-                let all = spawns(&vcod_common::bsp::parse(&bsp).unwrap().entities);
+                let bsp = vcod_common::bsp::parse(&bsp).unwrap();
+                let blocks: Vec<_> = vcod_common::bsp::entity_blocks(&bsp.entities).collect();
+                let all = spawns(&blocks);
                 let means = SideMeans::of(&all, gametype_prefixes(SpawnGame::Cod1, gametype));
                 let (axis, allies) = (means.enemy(false, None), means.enemy(true, None));
                 assert!(
@@ -267,7 +271,8 @@ mod tests {
 "origin" "9 9 9"
 }
 "#;
-        let m = SideMeans::of(&spawns(ents), gametype_prefixes(SpawnGame::Cod2, "sd"));
+        let all = spawns(&vcod_common::bsp::entity_blocks(ents).collect::<Vec<_>>());
+        let m = SideMeans::of(&all, gametype_prefixes(SpawnGame::Cod2, "sd"));
         assert_eq!(m.enemy(true, Some(true)), Some([400.0, 0.0, 0.0]));
         assert_eq!(m.enemy(false, Some(false)), Some([0.0; 3]));
         assert_eq!(m.enemy(true, None), None);

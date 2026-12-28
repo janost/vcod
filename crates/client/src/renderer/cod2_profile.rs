@@ -25,13 +25,12 @@ pub fn cod2_cull_profile() {
         let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
         r.load_world(&bsp, &fs).unwrap();
         let spot = vcod_common::bsp::entity_blocks(&bsp.entities)
-            .into_iter()
-            .find(|b| b.get("classname").map(String::as_str) == Some("mp_global_intermission"))
+            .find(|b| b.get("classname") == Some("mp_global_intermission"))
             .expect("an intermission spot");
-        let eye = Vec3::from(vcod_common::bsp::parse_vec3(&spot["origin"]).unwrap());
+        let eye = Vec3::from(vcod_common::bsp::parse_vec3(spot.get("origin").unwrap()).unwrap());
         let ang = spot
             .get("angles")
-            .and_then(|a| vcod_common::bsp::parse_vec3(a))
+            .and_then(vcod_common::bsp::parse_vec3)
             .unwrap_or([0.0; 3]);
         let view_proj = crate::camera::view_proj_from(
             eye,
@@ -99,7 +98,6 @@ pub fn cod2_cell_walks_draw_alike() {
         let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).expect(map);
         let mut bsp = vcod_cod2::world::from_bytes(&data).unwrap();
         let views: Vec<(Vec3, f32)> = vcod_common::bsp::entity_blocks(&bsp.entities)
-            .into_iter()
             .filter(|b| {
                 b.get("classname")
                     .is_some_and(|c| c.starts_with("mp_") && c.ends_with("_spawn"))
