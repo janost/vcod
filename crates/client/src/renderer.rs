@@ -930,15 +930,15 @@ impl Renderer {
             false,
             cull_back,
         );
-        // Overlays are pulled toward the viewer like the engine's polygon
-        // offset (`depth_bias`); their alpha drives MSAA coverage.
+        // Their alpha drives MSAA coverage, which a driver dithers at one sample: there overlays draw
+        // their templates (`templated_world_types`).
         let overlay_pipeline = make_pipeline(
             "overlay pipeline",
             &pipeline_layout,
             "vs_main",
             bias,
             "fs_overlay",
-            true,
+            samples > 1,
             None,
             true,
             cull_back,

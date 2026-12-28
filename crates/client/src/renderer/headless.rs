@@ -449,9 +449,14 @@ mod tests {
         i32::from(seen[0])
     }
 
-    /// One lightmapped wall under a script.
+    /// One lightmapped wall under a script or a pak4 `.stype`, at the default single sample.
     #[test]
     fn a_world_surface_draws_its_stages_blends() {
+        let stype = |keys: &str| {
+            format!(
+                "{{\n{{\nmap $texturename\nrgbGen exactVertex\n{keys}\nnextbundle\nmap $lightmap\n}}\n}}\n"
+            )
+        };
         let mut fs = vcod_common::pk3::Pk3Fs::empty();
         let lit = "{\nmap $lightmap\nblendFunc filter\n}\n";
         let base = "{\nmap wall.tga\nrgbGen exactVertex\n}\n";
@@ -484,9 +489,20 @@ mod tests {
             ("wall.tga", rgba_tga(200, 255)),
             ("glow.tga", rgba_tga(40, 255)),
             ("half.tga", rgba_tga(128, 64)),
+            ("metal_masked@thin.tga", rgba_tga(200, 100)),
+            ("metal_masked@thick.tga", rgba_tga(200, 160)),
+            ("decal@stain.tga", rgba_tga(200, 128)),
         ] {
             fs.overlay(path, image);
         }
+        fs.overlay(
+            "shadertypes/world/metal_masked.stype",
+            stype("alphaFunc GE128\ndepthWrite").into_bytes(),
+        );
+        fs.overlay(
+            "shadertypes/world/decal.stype",
+            format!("{{\npolygonOffset\n{}", &stype("blendFunc blend")[2..]).into_bytes(),
+        );
         let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
             return;
         };
@@ -517,6 +533,9 @@ mod tests {
             ("flag", 50),
             ("tint", clear / 2),
             ("env", 146),
+            ("metal_masked@thin", clear),
+            ("metal_masked@thick", 100),
+            ("decal@stain", (100 + clear) / 2),
         ] {
             world.materials[0].name = name.into();
             r.load_world(&world, &fs).unwrap();

@@ -920,10 +920,10 @@ images; so shaders of one sort order by their texture's first load, then
 by lightmap page.
 
 vcod's `sorted_places` replays this order at the map load. Three things are
-its own: the props and the script-less overlays (`decal@`, `*_masked@`) keep
-sort 5 and sort after every other opaque; images loaded before the map (the
-UI's, the console's) are not numbered, so a world shader that reuses one sorts
-later than in retail; and `collapse` covers only the (none, `filter`) row of
+its own: the props and, at more than one sample, the script-less overlays
+(`decal@`, `*_masked@`) keep sort 5 and sort after every other opaque;
+images loaded before the map (the UI's, the console's) are not numbered, so a
+world shader that reuses one sorts later than in retail; and `collapse` covers only the (none, `filter`) row of
 CollapseMultitexture's table.
 
 Entity surfaces (CoD1, `ShaderList`, `EntSkin::order` and `anchor`): the
@@ -1624,6 +1624,15 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   `glass_blend_out@window_broken` (mp_peaks), `cloth_blend@curtains2`
   (mp_sicily), `cloth_blend@clothesline-02` (mp_streets) and
   `dirt_blend@roadgutter_b2` / `riverbank_foy` (mp_foy, mp_peaks).
+- At one sample vcod draws the alpha-testing types, the decals and the
+  `*_masked` overlays by their templates too (`templated_world_types`): the
+  cut at `GE128`, the decals' blend, `nomipmaps` on `metal_fence`,
+  `wood_masked`, `cloth_masked` and `glass_masked`. VERIFIED: the fences and
+  wires of mp_carentan and mp_depot come out as in retail's shots (llvmpipe,
+  windowed).
+- Trap: alpha to coverage with a single sample is a dither on llvmpipe, about
+  every second pixel of a bar. Above one sample the overlays keep
+  `fs_overlay`'s coverage and the fences the mipmapped cut.
 
 ### 8.4 The sun: disc, flare, blind and glare
 
