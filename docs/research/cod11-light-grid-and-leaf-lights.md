@@ -244,24 +244,26 @@ the normal taken through the scaled axis and renormalised by 0x42db90
 
 ### 8.1 Retail's own numbers
 
-VERIFIED, gdb on the retail clients under Wine
+Read with gdb off the retail clients under Wine
 (`tools/cod4_wine/run.sh`, `GDB_PY`), holding the first frame of a spot of
 `crates/common/tests/fixtures/shots/`:
 
-- Read at the end of 0x4e57e0's colour loop (0x4e5b4f; 1.5 0x506e4f, UO
+- VERIFIED, read at the end of 0x4e57e0's colour loop (0x4e5b4f; 1.5 0x506e4f, UO
   0x513686): every `lightingDiffuse` vertex of the props in view, its
   position, normal and bytes. vcod's bytes are within 1 of retail's on all
   15190 of `carentan_square`, windowed (retail's `identityLight` 1 against
   twice vcod's byte) and full screen (0.5, byte against byte); on
   `carentan_room` (2234), `depot_yard` (15139) and `cassino_square` (7456)
   too.
-- mp_carentan's worldspawn (`ambient` .2, `_color` .75 .84 1) reads as world
+- VERIFIED: mp_carentan's worldspawn (`ambient` .2, `_color` .75 .84 1) reads as world
   ambient 0.15 0.168 0.2, sun 0.715 0.52195 0.3003 and sky 0.43875 0.4914
   0.585 at `identityLight` 1.
-- Read after 0x4b69f0 in 0x4b7290 (0x4b72fc): each entity's lights and
-  weights at its lighting origin. They are vcod's, colours included, for the
-  three on `carentan_square`.
-- Read after 0x4b5190 (0x4b561c; 1.5 0x4c059c, UO 0x4c5eee): every sample a
+- VERIFIED, read after 0x4b69f0 in 0x4b7290 (0x4b72fc; 1.5 0x4c227c, UO
+  0x4c7959): each entity's lights and weights at its lighting origin. They
+  are vcod's, colours included, for all 19 on `carentan_square`,
+  `carentan_room`, `depot_yard`, `tigertown_ruins`, `foy_village` and
+  `cassino_square`.
+- VERIFIED, read after 0x4b5190 (0x4b561c; 1.5 0x4c059c, UO 0x4c5eee): every sample a
   map load traces. vcod's state, sky count and mask are retail's on all 844
   of mp_carentan, all 1312 read on mp_brecourt and all 53 of 1.5's
   mp_tigertown. On UO's mp_foy 137 of 264 differ: retail's rays
