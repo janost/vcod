@@ -112,20 +112,24 @@ fn cod4_patch(exe: &[u8]) -> Option<&[u8]> {
     (v.contains(&b'.') && v.iter().all(|b| b.is_ascii_digit() || *b == b'.')).then_some(v)
 }
 
+/// Whether `root` holds United Offensive: its own paks under `uo/`.
+pub fn has_uo(root: &Path) -> bool {
+    let Some(files) = resolve_dir(root, "uo").and_then(|uo| std::fs::read_dir(uo).ok()) else {
+        return false;
+    };
+    files.flatten().any(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .starts_with("pakuo")
+    })
+}
+
 /// The hint for a map that was not found under `main/` while `root`
 /// holds United Offensive's paks beside it.
 pub fn uo_map_hint(root: &Path, mod_dir: &str) -> Option<&'static str> {
-    let uo_paks = std::fs::read_dir(resolve_dir(root, "uo")?)
-        .ok()?
-        .flatten()
-        .any(|e| {
-            e.file_name()
-                .to_string_lossy()
-                .to_ascii_lowercase()
-                .starts_with("pakuo")
-        });
-    (mod_dir.eq_ignore_ascii_case("main") && uo_paks)
-        .then_some("United Offensive maps need --mod-dir uo")
+    (mod_dir.eq_ignore_ascii_case("main") && has_uo(root))
+        .then_some("United Offensive maps need --game uo")
 }
 
 /// The error for a `map` that is none of `all`: those with a like name, or

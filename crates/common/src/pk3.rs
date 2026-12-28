@@ -635,11 +635,12 @@ pub struct ModEntry {
 
 /// `FS_GetModList` (CoDMP.exe 0x43b030): the directories of `game_dir` other than `main`, `base`
 /// and hidden ones that hold a `.pk3`, each with the first 48 bytes of its `description.txt`,
-/// sorted by name.
+/// sorted by name. vcod leaves out United Offensive, which is no mod.
 pub fn mod_list(game_dir: &Path, base: &str) -> Vec<ModEntry> {
     let Ok(rd) = std::fs::read_dir(game_dir) else {
         return Vec::new();
     };
+    let has_uo = crate::game_dir::has_uo(game_dir);
     let mut mods: Vec<ModEntry> = rd
         .filter_map(|e| e.ok())
         .filter(|e| e.path().is_dir())
@@ -647,6 +648,7 @@ pub fn mod_list(game_dir: &Path, base: &str) -> Vec<ModEntry> {
         .filter(|d| {
             !d.starts_with('.') && !d.eq_ignore_ascii_case("main") && !d.eq_ignore_ascii_case(base)
         })
+        .filter(|d| !(has_uo && d.eq_ignore_ascii_case("uo")))
         .filter(|d| pk3s_in(&game_dir.join(d)).is_ok_and(|p| !p.is_empty()))
         .map(|dir| {
             let description = std::fs::read(game_dir.join(&dir).join("description.txt"))
@@ -2400,6 +2402,10 @@ mod tests {
         let latin1 = crate::text::latin1_bytes(&accents);
         std::fs::write(root.path().join("Amod/description.txt"), latin1).unwrap();
         std::fs::write(root.path().join("Bmod/description.txt"), &accents).unwrap();
+        let lists_uo = || mod_list(root.path(), "main").iter().any(|m| m.dir == "uo");
+        assert!(lists_uo(), "a mod of that name");
+        make_pk3(&root.path().join("uo"), "PakUO00.pk3", &[("a.txt", "a")]);
+        assert!(!lists_uo(), "United Offensive");
         let shown = format!("x{}", "\u{fc}".repeat(47));
         let mods = mod_list(root.path(), "uo");
         assert_eq!(

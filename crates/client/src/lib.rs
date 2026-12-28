@@ -87,6 +87,7 @@ mod shadows;
 mod sky;
 mod soft_particles;
 mod ssao;
+mod start_uo;
 mod sun_flare;
 mod sun_shafts;
 mod tell;
@@ -191,13 +192,14 @@ struct Args {
     /// Game install (holds main/). Defaults to $COD_DIR, else the executable's directory.
     #[arg(long, default_value_os_t = vcod_common::game_dir::default_game_dir())]
     game_dir: std::path::PathBuf,
-    /// Pk3 subdirectory: main for CoD1, uo for United Offensive
+    /// CoD1 and CoD2: the data directory under the install
     #[arg(long, default_value = "main")]
     mod_dir: String,
-    /// Which game the folder holds: cod1, cod2 or cod4. Default: found from
-    /// the files.
+    /// Which game to start: cod1, uo (United Offensive), cod2 or cod4.
+    /// Default: found from the files, or uo when the program's name contains
+    /// uo.
     #[arg(long)]
-    game: Option<vcod_common::game::Game>,
+    game: Option<vcod_common::game::GameFlag>,
     /// Load only the install's stock retail paks (the patch's numbered paks,
     /// their `localized_*` ones, UO's map pack) and ignore every other pk3:
     /// third-party maps, `zzz_*` mods, downloads. Downloads nothing, lists no
@@ -826,8 +828,13 @@ fn run() -> Result<()> {
     }
     quit::install();
     use vcod_common::game::Game;
-    let game = Game::resolve(args.game, &args.game_dir);
-    args.mod_dir = vcod_common::game_dir::spelled(&args.game_dir, &args.mod_dir);
+    let flag_given = |id| matches.value_source(id) == Some(clap::parser::ValueSource::CommandLine);
+    let chosen = vcod_common::game_dir::chosen_by(flag_given("game_dir"));
+    let mod_dir = flag_given("mod_dir").then_some(args.mod_dir.as_str());
+    let program = std::env::args_os().next().unwrap_or_default();
+    let (game, mod_dir) =
+        vcod_common::game::pick(args.game, mod_dir, &program, &args.game_dir, chosen)?;
+    args.mod_dir = vcod_common::game_dir::spelled(&args.game_dir, &mod_dir);
     fatal::playing(|p| p.game = game.title());
     vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
     if args.net_probe.is_some() {
@@ -961,7 +968,6 @@ fn run() -> Result<()> {
         return probe::probe(addr, args.probe, fs.as_ref());
     }
 
-    let chosen = vcod_common::game_dir::chosen_by(given(&matches)("game_dir"));
     vcod_common::game_dir::check_install(&args.game_dir, game, &args.mod_dir, chosen)?;
     let mut fs = if cod4_fly || cod4_watch || cod4_menu {
         cod4_fly::open_fs(&args.game_dir, args.fs_game.as_deref(), args.map.as_deref())
@@ -1310,6 +1316,7 @@ fn run() -> Result<()> {
             )),
             (false, None) => session::Session::Cod1,
         },
+        kept_args: start_uo::kept_args(&matches),
         ..App::new(&args, fs, shell, config, audio)
     };
     // The handshake and its downloads run beside the window, under the connect screen.
@@ -2298,6 +2305,8 @@ struct App {
     /// `fs_checksumFeed`: the gamestate feed of the last `FS_Restart`.
     fs_feed: i32,
     connect_addr: Option<String>,
+    /// The command line's flags for [`App::start_uo`].
+    kept_args: Vec<std::ffi::OsString>,
     /// `--team` / `--weapon`, the stock menu answers for every connect.
     team: Option<String>,
     weapon: Option<String>,
@@ -2458,6 +2467,7 @@ impl App {
             fs_lists: ServerPaks::default(),
             fs_feed: 0,
             connect_addr: args.connect.clone(),
+            kept_args: Vec::new(),
             team: args.team.clone(),
             weapon: args.weapon.clone(),
             console,
@@ -2897,6 +2907,7 @@ impl App {
                     }
                 }
                 UiEffect::RunMod(game) => self.run_mod(game),
+                UiEffect::StartUo(server) => self.start_uo(event_loop, server),
                 UiEffect::StartServer(req) => self.start_server(&req),
                 UiEffect::LoadProfile(name) => self.load_profile(&name),
                 UiEffect::Tell(text) => self.tell_player(text),
@@ -5355,20 +5366,17 @@ mod tests {
         assert!(!Mode::Fly(FlyCamera::new(Vec3::ZERO, 0.0)).menu_sounds());
     }
 
-    /// The returned server has answered the handshake. macOS delivers on loopback only after the
-    /// send returns.
-    pub(crate) fn app_in_game() -> (App, std::net::UdpSocket) {
-        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    /// `server` takes the challenge and answers the connect with `answer`.
+    pub(crate) fn answer_connect(
+        net: &mut net::NetClient<net::UdpTransport>,
+        server: &std::net::UdpSocket,
+        answer: &str,
+    ) {
         server
             .set_read_timeout(Some(std::time::Duration::from_millis(100)))
             .unwrap();
-        let addr = server.local_addr().unwrap().to_string();
-        let mut net = net::NetClient::connect(&addr).unwrap();
         let mut buf = [0u8; 2048];
-        for (ask, answer) in [
-            ("getchallenge", "challengeResponse 7"),
-            ("connect", "connectResponse"),
-        ] {
+        for (ask, answer) in [("getchallenge", "challengeResponse 7"), ("connect", answer)] {
             let from = (0..50).find_map(|_| {
                 net.pump();
                 let (n, from) = server.recv_from(&mut buf).ok()?;
@@ -5378,6 +5386,15 @@ mod tests {
             let answer = [b"\xff\xff\xff\xff", answer.as_bytes()].concat();
             server.send_to(&answer, from).unwrap();
         }
+    }
+
+    /// The returned server has answered the handshake. macOS delivers on loopback only after the
+    /// send returns.
+    pub(crate) fn app_in_game() -> (App, std::net::UdpSocket) {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap().to_string();
+        let mut net = net::NetClient::connect(&addr).unwrap();
+        answer_connect(&mut net, &server, "connectResponse");
         while net.state() != net::NetState::LoadingGamestate {
             net.pump();
             std::thread::sleep(std::time::Duration::from_millis(1));

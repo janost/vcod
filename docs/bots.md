@@ -21,7 +21,7 @@ The same on the other games (the install picks the game, or pass
 `--game`):
 
 ```
-vcod-server mp_cassino --mod-dir uo --gametype tdm --bots 6
+vcod-server mp_cassino --game uo --gametype tdm --bots 6
 vcod-server mp_toujane --game cod2 --gametype tdm --bots 6
 vcod-server mp_crash --game cod4 --bots 6
 ```

@@ -379,6 +379,8 @@ pub struct NetClient<T: Transport> {
     /// ([`Transport::same_game`](crate::net::wire::Transport::same_game)) ends the handshake.
     /// `None` switches to any.
     install: Option<&'static Cod1Wire>,
+    /// A United Offensive server ended the handshake of an install of another version.
+    pub uo_server: bool,
 
     state: NetState,
     challenge: i32,
@@ -569,6 +571,7 @@ impl<T: Transport> NetClient<T> {
             huff: Huffman::new(),
             proto,
             proto_switched: false,
+            uo_server: false,
             install: None,
             state: NetState::Disconnected,
             challenge: 0,
@@ -1279,8 +1282,9 @@ impl<T: Transport> NetClient<T> {
                     && let (Some(install), Some(proto)) = (self.install, other_version(rest))
                     && !proto.transport.same_game(&install.transport) =>
             {
+                self.uo_server = proto.is_uo();
                 self.drop(JoinError::Refused(if proto.is_uo() {
-                    "This is a United Offensive server: run vcod with --mod-dir uo".to_string()
+                    "This is a United Offensive server: run vcod with --game uo".to_string()
                 } else {
                     format!(
                         "This is a CoD {} server: run vcod without --mod-dir uo",
@@ -2984,7 +2988,7 @@ mod tests {
             (
                 &protocol::PROTOCOL_V1,
                 "1.51",
-                "This is a United Offensive server: run vcod with --mod-dir uo",
+                "This is a United Offensive server: run vcod with --game uo",
             ),
         ] {
             let mut c = NetClient::start_from(FakeTransport::default(), t0, install);
@@ -2999,6 +3003,7 @@ mod tests {
             ));
             assert_eq!(c.pump_at(t0), vec![NetEvent::Dropped(why.to_string())]);
             assert_eq!(c.state(), NetState::Disconnected);
+            assert_eq!(c.uo_server, server == "1.51", "{server}");
         }
     }
 

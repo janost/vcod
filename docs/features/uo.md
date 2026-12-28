@@ -6,8 +6,9 @@ with 1.5's movement and wire as its base, so everything in
 [cod1.md](cod1.md) applies unless this page says otherwise. The other
 games and what they all share are in [../features.md](../features.md).
 
-Run both binaries from the UO install with `--mod-dir uo`: vcod reads
-`uo/` over the 1.5 `main/` beside it.
+Run both binaries from the UO install with `--game uo`, or under a name
+that contains `uo`: vcod reads `uo/` over the 1.5 `main/` beside it. The
+1.5 client's Mods menu starts it too ([usage](../usage.md#united-offensive)).
 
 ## What works
 
@@ -16,7 +17,7 @@ Run both binaries from the UO install with `--mod-dir uo`: vcod reads
 Joining and watching:
 
 - Connects speaking UO's protocol. A UO install refuses a 1.1 or 1.5
-  server, and the others refuse a UO one.
+  server. The others refuse a UO one and offer to start UO on it.
 - The browser's Internet source asks `master.cod.pm` on port 20610 for
   protocol 22.
 - Loads UO's maps and models from `uo/` over `main/` and draws players,
@@ -82,7 +83,7 @@ Vehicles:
 
 ### Server
 
-- Hosts UO from a UO install with `--mod-dir uo`: UO's queries, cvars,
+- Hosts UO from a UO install with `--game uo`: UO's queries, cvars,
   configstring layout, 63 weapons, means of death and event numbering,
   and the stock `dm`, `tdm`, `sd`, `ctf`, `dom`, `hq` and `bas` scripts.
 - The join, a spawned player's playerstate and a kar98k's shots and

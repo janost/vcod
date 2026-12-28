@@ -1419,6 +1419,22 @@ mod tests {
             out.contains(&UiEffect::RunMod(Some("zmod".into()))),
             "{out:?}"
         );
+
+        // United Offensive has its row where its folder would stand, unless it runs.
+        std::fs::create_dir(root.path().join("uo")).unwrap();
+        std::fs::write(root.path().join("uo/pakuo00.pk3"), b"").unwrap();
+        let uo = UiEffect::StartUo(None);
+        let zmod = UiEffect::RunMod(Some("zmod".into()));
+        for (base, rows) in [("main", vec![uo, zmod.clone()]), ("uo", vec![zmod])] {
+            ui = ui.with_mod_root(root.path().to_path_buf(), base.into());
+            ui.ui_script(&["loadMods".into()], &mut Vec::new());
+            let mut picked = Vec::new();
+            for row in 0..ui.mods.len() {
+                ui.mod_selected = Some(row);
+                ui.ui_script(&["runMod".into()], &mut picked);
+            }
+            assert_eq!(picked, rows, "over {base}");
+        }
     }
 
     /// UI `vmMain` 4.

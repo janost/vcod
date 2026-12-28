@@ -26,14 +26,13 @@ struct Args {
     /// Game install; defaults to $COD_DIR, else the executable's directory
     #[arg(long, default_value_os_t = vcod_common::game_dir::default_game_dir())]
     game_dir: std::path::PathBuf,
-    /// CoD1 and CoD2: the data directory under the install, main, or uo
-    /// for United Offensive
+    /// CoD1 and CoD2: the data directory under the install, main by default
     #[arg(long, default_value = "main")]
     mod_dir: String,
-    /// Which game the install is: cod1 (1.1, 1.5 and UO), cod2 or cod4.
-    /// Defaults to what the game dir holds
+    /// Which game to run: cod1 (1.1 and 1.5), uo, cod2 or cod4. Defaults to
+    /// what the game dir holds, or to uo when the program's name contains uo
     #[arg(long)]
-    game: Option<vcod_common::game::Game>,
+    game: Option<vcod_common::game::GameFlag>,
     /// UDP port
     #[arg(long, default_value_t = 28960)]
     port: u16,
@@ -152,8 +151,12 @@ fn main() -> Result<()> {
     vcod_server::game::host::KEEP_SCRIPT_LOG.store(false, std::sync::atomic::Ordering::Relaxed);
     let matches = Args::command().get_matches();
     let mut args = Args::from_arg_matches(&matches)?;
-    let game = Game::resolve(args.game, &args.game_dir);
-    args.mod_dir = vcod_common::game_dir::spelled(&args.game_dir, &args.mod_dir);
+    let chosen = vcod_common::game_dir::chosen_by(from_command_line(&matches, "game_dir"));
+    let mod_dir = from_command_line(&matches, "mod_dir").then_some(args.mod_dir.as_str());
+    let program = std::env::args_os().next().unwrap_or_default();
+    let (game, mod_dir) =
+        vcod_common::game::pick(args.game, mod_dir, &program, &args.game_dir, chosen)?;
+    args.mod_dir = vcod_common::game_dir::spelled(&args.game_dir, &mod_dir);
     // Everything that can fail without the game's data fails here, before
     // a level loads for seconds.
     vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
@@ -167,7 +170,6 @@ fn main() -> Result<()> {
     }
     // A restricted (demo) install reads `demomain`, which `cod1_server` checks.
     if last_set(&args.set, "fs_restrict").is_none() {
-        let chosen = vcod_common::game_dir::chosen_by(from_command_line(&matches, "game_dir"));
         vcod_common::game_dir::check_install(&args.game_dir, game, &args.mod_dir, chosen)?;
     }
     let mod_folder = resolve_fs_game(&mut args)?;
