@@ -521,6 +521,10 @@ refusal of both (VERIFIED,
   `Dialect::Cod2` parses a receiverless `thread` call as an assignment's
   right side; a threaded call pushes undefined. Under `Dialect::Cod1` it
   stays a parse error (`expected an expression, found Thread`).
+- VERIFIED live: no casts. `(int)x` and the like are `bad syntax`, `(int)` is
+  a variable in parentheses; `int()` is a builtin. A statement before the
+  first label of a `switch` is `missing case statement`. Both, and what CoD2
+  takes as CoD1 does: cod11-gsc-language.md 4.1.
 - VERIFIED, compiler and VM error strings only one side carries (each
   binary's `strings`, filtered to those messages): CoD2 adds `uninitialised variable '%s'`, `unreachable code`,
   `conditional expression cannot be always false`, `not an lvalue`, `not an

@@ -127,7 +127,7 @@ impl Flow {
                 }
                 breaks.into_iter().fold(exit, meet)
             }
-            StmtKind::Switch { subject, arms } => {
+            StmtKind::Switch { subject, arms, .. } => {
                 self.expr(subject, &mut set)?;
                 self.breaks.push(Vec::new());
                 // Each arm is entered by its label's jump or by falling out
@@ -215,7 +215,10 @@ impl Flow {
                 self.expr(b, set)?;
                 self.expr(c, set)?;
             }
-            ExprKind::Field(o, _) | ExprKind::Not(o) | ExprKind::Cast(_, o) => self.expr(o, set)?,
+            ExprKind::Field(o, _)
+            | ExprKind::Not(o)
+            | ExprKind::BitNot(o)
+            | ExprKind::Cast(_, o) => self.expr(o, set)?,
             ExprKind::Index(o, i) | ExprKind::Bin(_, o, i) => {
                 self.expr(o, set)?;
                 self.expr(i, set)?;

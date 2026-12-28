@@ -81,11 +81,13 @@ pub enum Op {
     DivVector,
     Mod,
     Not,
+    /// `~`, integer only.
+    BitNot,
     /// Integer only; a non-integer operand is a `BadType` script error.
     BitAnd,
     BitOr,
     BitXor,
-    /// CoD4's `<<` and `>>`, integer only.
+    /// `<<` and `>>`, integer only.
     Shl,
     Shr,
     Eq,
@@ -103,8 +105,8 @@ pub enum Op {
     Ge,
     CastInt,
     CastFloat,
-    CastVector,
-    /// The right side of an `&&` or `||`, to 0 or 1.
+    CastString,
+    /// `(bool)`, and the right side of an `&&` or `||`, to 0 or 1.
     CastBool,
     Jump(u32),
     JumpIfFalse(u32),
@@ -256,9 +258,10 @@ pub(crate) fn stack_effect(op: &Op) -> (i32, i32) {
         | Op::Return => (1, 0),
         Op::LoadField(_)
         | Op::Not
+        | Op::BitNot
         | Op::CastInt
         | Op::CastFloat
-        | Op::CastVector
+        | Op::CastString
         | Op::CastBool
         | Op::SwitchKey(_)
         | Op::EnsureArrayField(_) => (1, 1),
