@@ -549,8 +549,7 @@ fn world_table() -> Vec<(String, Ops)> {
     rows
 }
 
-/// An entity's CoD4 `lp_*` stage through dynamic_model.wgsl, exp fog on the
-/// forward distance, as only CoD2's is radial.
+/// An entity's CoD4 `lp_*` stage through dynamic_model.wgsl under exp fog.
 fn entity_rows() -> Vec<(String, Ops)> {
     let mut rows = Vec::new();
     for (label, light) in [
@@ -569,7 +568,7 @@ fn entity_rows() -> Vec<(String, Ops)> {
             ("stage.skip[1].z > 0.5", "true"),
             ("src.ambient.w", light),
             ("stage.deform_kinds.w", "0u"),
-            ("camera.fog_range.z", "0.0"),
+            ("camera.fog_range.z", "1.0"),
             ("camera.eye_fog_mode.w", "1.0"),
             ("cod4_sun.on.x", "1.0"),
             ("textureNumLevels(t) > 1u", "true"),

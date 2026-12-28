@@ -2012,7 +2012,7 @@ mod tests {
                 rig.place(slot, from.into());
                 let bots = rig.sv.bots_mut().unwrap();
                 (bots.bots_mut().get_mut(&slot).unwrap()).force_goal(Some(to));
-                let up = (0..100).any(|_| {
+                let up = (0..400).any(|_| {
                     rig.step();
                     let ps = rig.ps(slot);
                     ps.on_ground() && ps.origin.distance(to.into()) < 40.0

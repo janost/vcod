@@ -1260,6 +1260,8 @@ const DYNAMIC_PARTS: &str = concat!(
     include_str!("deform.wgsl"),
     include_str!("shadow_receive.wgsl"),
     include_str!("cod4_sunshadow_recv.wgsl"),
+    include_str!("fog.wgsl"),
+    include_str!("camera_fog.wgsl"),
     include_str!("tex_samplers.wgsl"),
     include_str!("sample_img.wgsl")
 );
@@ -1276,6 +1278,7 @@ const VIEWMODEL_PARTS: &str = concat!(
     include_str!("deform_record.wgsl"),
     include_str!("cod2_model.wgsl"),
     include_str!("cod4_sunshadow_none.wgsl"),
+    include_str!("fog.wgsl"),
     include_str!("noise.wgsl"),
     include_str!("deform.wgsl"),
     include_str!("tex_samplers.wgsl"),

@@ -449,6 +449,19 @@ mod tests {
         i32::from(seen[0])
     }
 
+    /// Half of the way to black in the middle of the tests' triangle: GL_NV_fog_distance measures
+    /// at its corners, 229, 229 and 304 units off, and 248 comes out there. Density 1 is linear.
+    fn black_fog(density: f32) -> vcod_common::net::protocol::FogParams {
+        vcod_common::net::protocol::FogParams {
+            density,
+            near: 0.0,
+            far: 496.0,
+            start: 0.0,
+            color: [0.0; 3],
+            fade_ms: 0,
+        }
+    }
+
     /// One lightmapped wall under a script or a pak4 `.stype`, at the default single sample.
     #[test]
     fn a_world_surface_draws_its_stages_blends() {
@@ -462,6 +475,11 @@ mod tests {
         let base = "{\nmap wall.tga\nrgbGen exactVertex\n}\n";
         let scripts = [
             ("pair", format!("{base}{lit}")),
+            (
+                "sky",
+                "surfaceparm sky\nskyparms env/t 512 -\n{\nmap glow.tga\nblendFunc add\nrgbGen identity\n}\n"
+                    .to_string(),
+            ),
             (
                 "window",
                 format!("{base}{lit}{{\nmap glow.tga\nblendFunc add\nrgbGen identity\n}}\n"),
@@ -495,6 +513,9 @@ mod tests {
         ] {
             fs.overlay(path, image);
         }
+        for side in crate::sky::AXIS_SUFFIX {
+            fs.overlay(&format!("env/t_{side}.tga"), rgba_tga(200, 255));
+        }
         fs.overlay(
             "shadertypes/world/metal_masked.stype",
             stype("alphaFunc GE128\ndepthWrite").into_bytes(),
@@ -511,6 +532,9 @@ mod tests {
         // windowed, the load doubles it to half of white
         world.lightmaps = vec![vec![64; 3 * bsp::LIGHTMAP_SIZE * bsp::LIGHTMAP_SIZE]];
         world.soups[2].lightmap = 0;
+        // a map of sky alone does not load
+        world.materials.push(world.materials[0].clone());
+        world.soups[0].material = 1;
         world.models = vec![bsp::Model {
             mins: [-100.0; 3],
             maxs: [100.0; 3],
@@ -542,26 +566,27 @@ mod tests {
             let got = flat_middle(&mut r, name);
             assert!((got - want).abs() <= 2, "{name}: {got}, not {want}");
         }
-        for (name, want) in [("pair", 50), ("flag", 25)] {
+        for (name, density, want) in [
+            ("pair", 1.0, 50),
+            ("flag", 1.0, 25),
+            ("sky", 1.0, 240),
+            ("sky", 0.5, 240),
+        ] {
             world.materials[0].name = name.into();
             r.load_world(&world, &fs).unwrap();
-            r.set_fog(
-                Some(vcod_common::net::protocol::FogParams {
-                    density: 1.0,
-                    near: 0.0,
-                    far: 100.0,
-                    start: 0.0,
-                    color: [0.0; 3],
-                    fade_ms: 0,
-                }),
-                0.0,
-            );
+            r.set_fog(Some(black_fog(density)), 0.0);
             let got = flat_middle(&mut r, name);
             assert!(
                 (got - want).abs() <= 2,
-                "{name} fogs once: {got}, not {want}"
+                "{name} in fog {density}: {got}, not {want}"
             );
         }
+        for v in &mut world.verts[3..6] {
+            v.pos = v.pos.map(|c| c * 2000.0);
+        }
+        world.materials[0].name = "pair".into();
+        r.load_world(&world, &fs).unwrap();
+        assert_eq!(flat_middle(&mut r, "far"), 100, "100,000 units off");
         assert!(errors.lock().unwrap().is_empty());
     }
 
@@ -588,7 +613,7 @@ mod tests {
         for (n, cull, level) in [
             ("outer", "", 200),
             ("inner", "", 40),
-            ("sheet", "cull none", 90),
+            ("sheet", "cull none\nnofog", 90),
         ] {
             fs.overlay(&format!("skins/{n}.tga"), rgba_tga(level, 255));
             text +=
@@ -618,6 +643,7 @@ mod tests {
             indices: indices.to_vec(),
             material,
         };
+        let fog = std::cell::Cell::new(false);
         let mut shot = |name: &str, surfaces: Vec<Surface>| {
             let model = Model {
                 name: name.into(),
@@ -641,12 +667,18 @@ mod tests {
                 shader_time: None,
                 lod_scale: 0.0,
             }]);
+            if fog.get() {
+                r.set_fog(Some(black_fog(1.0)), 0.0);
+            }
             middle(&mut r)[0]
         };
         // counterclockwise from the eye, then from behind
         let (front, back) = ([2, 1, 0], [0, 1, 2]);
         assert_eq!(shot("helmet", vec![shell(0, front), shell(1, back)]), 200);
         assert_eq!(shot("sheet", vec![shell(2, back)]), 90, "`cull none`");
+        fog.set(true);
+        assert_eq!(shot("fogged", vec![shell(0, front)]), 100);
+        assert_eq!(shot("clear", vec![shell(2, front)]), 90, "`nofog`");
     }
 
     #[test]

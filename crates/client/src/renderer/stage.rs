@@ -18,9 +18,6 @@ pub const STAGE_FLAG_BUNDLE0_VECTOR: u32 = 64;
 pub const STAGE_FLAG_BUNDLE1_VECTOR: u32 = 128;
 /// Sky dome draws only: adds `StageParams::eye_off` to the vertices.
 pub const STAGE_FLAG_EYE_OFFSET: u32 = 256;
-/// Sky dome draws only: fog applies in exp mode, never in linear mode
-/// (docs/protocol-1.1.md, configstring 12).
-pub const STAGE_FLAG_SKY: u32 = 512;
 /// `rgbGen vertex` scales the vertex rgb by identityLight; `exactVertex`
 /// stays raw (0x4ffa60's rgbGen switch, cod11-shader-scripts.md 3).
 pub const STAGE_FLAG_VERTEX_RGB_HALF: u32 = 1024;
