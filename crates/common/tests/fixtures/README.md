@@ -67,3 +67,40 @@ United Offensive:
 | `peaks_dusk` | mp_peaks | -912 -384 464 | 5 45 | snow at dusk, scrolling clouds |
 | `rhinevalley_view` | mp_rhinevalley | -5992 -9932 4096 | 10 45 | the farthest view, mountains, exponential fog |
 | `sicily_shore` | mp_sicily | 1108 -948 1090 | 10 135 | the sea, pines, a red sky |
+
+### `shots/fp`
+
+What a living player sees: vcod's client plays on the build's retail server
+under `client-probes/probe_shotfirst` and records himself. The spots of
+`tools/retail_shot_diff.sh ... fp`. The recipe, with the row's place, view,
+gun and health (0 leaves it alone):
+
+```
+tools/run_probe.sh client-probes/probe_shotfirst <map> +set probe_x <x> \
+    +set probe_y <y> +set probe_z <z> +set probe_pitch <pitch> +set probe_yaw <yaw> \
+    +set probe_weapon <gun> +set probe_health <health>
+vcod --window 800x600 --no-audio --connect 127.0.0.1:28970 --exec-after "4 echo spawned" \
+    --exec-after "1 <key>" ... --exec-after "2 record <spot>" \
+    --exec-after "1.5 stoprecord" --exec-after "0.5 quit"
+```
+
+A still is cut behind its fifth record, as above. Map mp_carentan, on UO
+`square_*` mp_cassino:
+
+| Spot | Builds | Feet | Pitch, yaw | Gun, health, keys |
+|---|---|---|---|---|
+| `square_sun` | 1.1, 1.5 | -640 1000 0 | 5 20 | m1garand_mp |
+| `square_sun` | UO | -500 -600 20 | 5 50 | m1garand_mp |
+| `room_sights` | all | 440 1300 8 | 0 0 | m1carbine_mp; `gocrouch`, `+speed` |
+| `street_scope` | 1.1, 1.5 | -300 1250 0 | -5 200 | springfield_mp; `gocrouch`, `+speed` |
+| `square_scope` | UO | -500 -600 20 | -5 50 | springfield_mp; `gocrouch`, `+speed` |
+| `square_prone_hurt` | 1.1, 1.5 | -640 1000 0 | -5 60 | thompson_mp, 25; `goprone` |
+| `square_prone_hurt` | UO | -500 -600 20 | -5 80 | bar_mp, 25; `goprone` |
+| `street_scene` | all | -300 1250 0 | 0 212 | thompson_mp; the scene below, not cut |
+
+`street_scene` adds `probe_fx 1`, `probe_fx_wait 5.5`, `probe_fx_a` and `_b`
+`fx/explosions/grenade2.efx` (UO's `_b` is `fx/smoke/smoke_grenade.efx`) at
+-560 1180 0, and the second player at `probe_axis_*` -640 1100 0: 9 s after the
+server is up, `vcod --net-probe ... --probe-name other --probe-say "3:say hello
+there" --probe-secs 25`. The recorder's keys are `1 record street_scene`,
+`2.5 +attack`, `0.35 -attack`, `7 stoprecord`.

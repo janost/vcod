@@ -356,7 +356,7 @@ first frame is up in about 10 s.
 
 ### Retail screenshot diffs
 
-`tools/retail_shot_diff.sh [1.1|1.5|uo|cod2] [spot]...` holds one demo frame
+`tools/retail_shot_diff.sh [1.1|1.5|uo|cod2] [fp] [spot]...` holds one demo frame
 in the build's client and in vcod for each spot, and diffs the two TGAs
 with `tools/shot_diff.py`. Both clients read the paks and the demo from
 run.sh's game root, so the view is the same to the pixel. No spot named
@@ -367,6 +367,7 @@ COD_DIR=<1.1 install> tools/retail_shot_diff.sh
 COD_DIR=<1.1 install> tools/retail_shot_diff.sh carentan_square harbor_water
 COD_DIR=<UO paks> COD_EXE_DIR=<UO install> tools/retail_shot_diff.sh uo
 COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2
+COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 ```
 
 - It prints a line a spot: the verdict, the share of blocks off, the mean
@@ -390,6 +391,10 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2
   the view.)
 - The spectator HUD is masked: vcod's CoD1 HUD has no `cg_draw2D`, and its
   spectator HUD differs from retail's.
+- `fp` takes the spots in `shots/fp/`, demos of a living player: gun and
+  hands, sights, scope, prone, low health. The whole HUD is compared.
+- UO's client picks `r_picmip 1` on its first start under Wine and draws near
+  textures at half their size. The script sets 0.
 - Mesa gives retail `GL_ATI_fragment_shader`, whose stock water program reads
   a register nothing wrote: `harbor_water`, `ship_deck` and `sicily_shore`
   show a water colour no card is known to have drawn. A pak with the program
@@ -400,7 +405,17 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2
   a pixel up and left of retail's (INFERRED: Direct3D 9's pixel centres).
   The blocks average it out.
 - What a frozen first frame cannot show: anything that fades or moves with
-  the time (the sun's flare, effects, sounds).
+  the time (the sun's flare, effects, sounds). For effects play a whole
+  demo, such as `shots/fp/street_scene`, with `+set cl_avidemo 20` in both
+  clients: every frame is a screenshot, 50 ms apart. Retail's frames repeat
+  byte for byte from run to run (1.1), effects too, but vcod draws other
+  random numbers: compare size, colour, height and lifetime by eye. vcod's
+  picture `n + 2` shows the moment of retail's `n` on CoD1 and UO.
+- CoD2's own screenshots are black under wined3d, so hold its demo and grab
+  the window: `+set cl_avidemo 20 +demo <name> +wait <n> +cl_freezeDemo 1
+  +wait 5 +screenshot <marker>`, one run a moment. Not `+set cl_freezeDemo`:
+  every `+set` runs before the demo starts. Match the moment by the clock
+  and the men.
 - Trap: retail draws no props from some eyes in mp_brecourt's bunker
   (1118 -900 20) and all of them a step away (1180 -860 10). Before a new
   spot is committed, look at retail's shot from a second eye near it.
