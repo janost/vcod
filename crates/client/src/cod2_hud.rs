@@ -171,7 +171,7 @@ pub struct Cod2Hud {
     pub crosshair_hit: Option<u32>,
     /// `cg_drawCrosshairNames`, `cg_drawCrosshairNamesPosX` and `PosY`.
     pub crosshair_names: (bool, i32, i32),
-    names: crate::cod2_names::CrosshairNames,
+    names: crate::hud::crosshair_names::CrosshairNames,
     /// The game types' and the maps' display names, loaded on first use.
     game_types: PakCache<Option<Vec<vcod_common::ui_menu::GameType>>>,
     arenas: PakCache<Option<Vec<crate::frontend::create::Arena>>>,
@@ -603,7 +603,7 @@ impl Cod2Hud {
         let (names_on, x, y) = self.crosshair_names;
         if names_on && ps.pm_type < PM_DEAD && ps.pm_type != PM_INTERMISSION {
             self.names.update(self.crosshair_hit, now);
-            if let Some((name, rgba)) = self.names.shown(frame, now) {
+            if let Some((name, rgba)) = crate::cod2_names::shown(&self.names, frame, now) {
                 self.player
                     .crosshair_name(&name, rgba, (x, y), fonts, (w, h), loc, &mut out);
             }
