@@ -11,8 +11,12 @@ use std::path::{Path, PathBuf};
 use vcod_common::game::Game;
 use vcod_common::game_dir::{Home, plain_component, resolve_ci};
 use vcod_common::net::codec::{MsgReader, MsgWriter};
-use vcod_common::net::download::{Block, Download, MAX_DOWNLOAD_SIZE, UdpFile, full_block};
+use vcod_common::net::download::{
+    Block, Download, DownloadBudget, MAX_DOWNLOAD_SIZE, OverBudget, UdpFile, cannot_write,
+    full_block,
+};
 pub use vcod_common::pak_checksum::fs_iw_iwd;
+use vcod_common::pk3::sent::DownloadList;
 
 use super::ops::Svc;
 
@@ -212,6 +216,8 @@ pub struct Downloads {
     started: bool,
     www: bool,
     server: Option<IpAddr>,
+    budget: DownloadBudget,
+    list: Option<DownloadList>,
 }
 
 impl Downloads {
@@ -226,6 +232,8 @@ impl Downloads {
             started: false,
             www: false,
             server: None,
+            budget: DownloadBudget::default(),
+            list: None,
         }
     }
 
@@ -233,6 +241,18 @@ impl Downloads {
     /// redirect to such an address (`http::Fetch::spawn`).
     pub fn with_server(mut self, server: Option<IpAddr>) -> Self {
         self.server = server;
+        self
+    }
+
+    /// What the join may still download, over every queue it builds.
+    pub fn with_budget(mut self, budget: DownloadBudget) -> Self {
+        self.budget = budget;
+        self
+    }
+
+    /// Where the files that land are put down.
+    pub fn with_list(mut self, list: DownloadList) -> Self {
+        self.list = Some(list);
         self
     }
 
@@ -280,7 +300,7 @@ impl Downloads {
                 out.push(DownloadEvent::Skipped(format!("Could not create {local}")));
                 continue;
             };
-            match Download::create(&remote, &resolve_ci(&self.root, &rel)) {
+            match Download::create(&remote, &resolve_ci(&self.root, &rel), &self.budget) {
                 Ok(spool) => {
                     self.current = Some(Current {
                         udp: UdpFile::new(spool),
@@ -290,6 +310,11 @@ impl Downloads {
                     self.started = true;
                     out.push(DownloadEvent::Command(format!("download {remote}")));
                     return out;
+                }
+                Err(e) if e.is::<OverBudget>() => {
+                    self.queue.clear();
+                    self.started = false;
+                    out.push(DownloadEvent::Failed(cannot_write(&remote, &e)));
                 }
                 Err(e) => out.push(DownloadEvent::Skipped(format!(
                     "Could not create {local}: {e:#}"
@@ -319,7 +344,7 @@ impl Downloads {
         cur.www = None;
         let spool = cur.udp.spool;
         let (remote, dest) = (spool.remote.clone(), spool.dest().to_path_buf());
-        let landed = res.and_then(|()| spool.finish(cur.want));
+        let landed = res.and_then(|()| spool.finish(cur.want, self.list.as_ref()));
         match landed {
             Ok(()) => {
                 let mut out = vec![
@@ -432,7 +457,7 @@ impl Downloads {
                 if eof {
                     let cur = self.current.take().unwrap();
                     let dest = cur.udp.spool.dest().to_path_buf();
-                    match cur.udp.spool.finish(cur.want) {
+                    match cur.udp.spool.finish(cur.want, self.list.as_ref()) {
                         Ok(()) => out.push(DownloadEvent::Finished(dest)),
                         // Passed over, the gamestate `donedl` brings would
                         // list it again, and it would come the same.
@@ -602,6 +627,33 @@ mod tests {
         assert!(evs.contains(&DownloadEvent::Finished(dest.clone())));
         assert_eq!(std::fs::read(dest).unwrap(), iwd);
         assert!(dls.is_done());
+    }
+
+    /// Each name is a server's, and `sv_referencedIwdNames` splits at any space.
+    #[test]
+    fn no_name_of_an_iwd_breaks_the_list_of_downloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::from(dir.path());
+        let iwd = vcod_common::testing::pk3_with(&[("default_mp.cfg", b"x")]);
+        // No file name on Windows holds the quote.
+        let quote = if cfg!(windows) { '\'' } else { '"' };
+        let names =
+            format!("main/{quote}\u{e9}\u{9c} main/a\n1 main/b\u{85}2 main/c\u{a0}3 mods/\u{df}/d");
+        let sums = vec![iwd_sum(&iwd).to_string(); 8].join(" ");
+        let si = format!("\\sv_referencedIwds\\{sums}\\sv_referencedIwdNames\\{names}");
+        let list = DownloadList::new(&home, None, "20261228-120000".into());
+        let mut dls =
+            Downloads::new(home.root(), &si, missing_iwds(&si, |_| false)).with_list(list);
+        dls.next_download();
+        while !dls.is_done() {
+            dls.on_message(&block(0, Some(iwd.len() as i32), &iwd));
+            dls.on_message(&block(1, None, &[]));
+        }
+        let text = std::fs::read_to_string(dir.path().join("main/vcod_downloads.txt")).unwrap();
+        assert_eq!(text.lines().count(), 5, "{text}");
+        let dirs = home.search(Game::Cod2, "main", Some("mods/\u{df}"));
+        let fs = vcod_common::pk3::Pk3Fs::open_dirs(Game::Cod2, dirs, None, false).unwrap();
+        assert_eq!((fs.paks().count(), fs.distrusted()), (5, 5), "{text}");
     }
 
     #[test]

@@ -33,7 +33,7 @@ needs, and the soak, perf and off-LAN scripts stop on the first one missing
 | `gdb`, `gcc -m32` | `GDB_PY` runs (`retail_home.sh`), `run_probe_cod2.sh`'s `RAND_TRACE` |
 | `objdump`, `readelf` (binutils), `python3` | `tools/re/` |
 | `unshare`, `nsenter`, `taskset`, `ip`, `ss` | the retail servers' namespaces, the soaks, the off-LAN captures |
-| `kwin_wayland`, `dbus-run-session` | `cod1_soak.sh`, `cod4_perf.sh`: the nested compositor |
+| `kwin_wayland`, `dbus-run-session` | `cod1_soak.sh`, `cod4_perf.sh`, `retail_shot_diff.sh`: the nested compositor |
 | `unzip` | `cod1_soak.sh` (the maps' arenas) |
 | ImageMagick 7, `jpegoptim` | `screenshots.sh` |
 

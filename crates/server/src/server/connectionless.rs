@@ -257,11 +257,10 @@ impl Server {
     /// player line per connected client.
     pub(super) fn game_complete_status(&mut self, args: &[String], out: &mut Redirect) {
         let arg = args.get(1).cloned().unwrap_or_default();
-        let mut resolve = self.core.resolver;
         let (text, to) = self.core.masters.game_complete_status(
             self.game.dedicated,
             self.svs_time_ms(),
-            &mut resolve,
+            self.core.resolver,
         );
         out.print(&text);
         if to.is_empty() {
@@ -1187,6 +1186,8 @@ mod tests {
         sv.set_cvar("rconPassword", "pw");
         sv.set_cvar("dedicated", "2");
         let _ = connected(&mut sv, addr(5), t);
+        sv.tick(t);
+        sv.core.masters.settle();
         sv.tick(t);
         sv.take_outgoing();
         let master = addr(crate::master::DEFAULT_MASTER.port);

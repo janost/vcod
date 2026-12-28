@@ -118,8 +118,6 @@ struct Ours {
     log: Vec<String>,
     wire: Wire,
     slab: BTreeMap<i32, SlabEnt>,
-    /// The client's first snapshot's time.
-    first_snap: Option<i32>,
 }
 
 /// A retail capture's probe: the gametype name, its source, the
@@ -144,26 +142,23 @@ fn ours() -> Option<&'static Ours> {
     RUN.get_or_init(|| run_ours(&RIDE)).as_ref()
 }
 
-/// [`run_once`], run again once if the client's first snapshot missed
-/// retail's.
 fn run_ours(probe: &Probe) -> Option<Ours> {
-    let ours = run_once(probe, 0)?;
-    let text = std::fs::read_to_string(probe.fixture).unwrap();
-    let first = common::cmds_ran(&text, "").first()?.0;
-    match ours.first_snap {
-        Some(t) if t != first => run_once(probe, (t - first) as i64),
-        _ => Some(ours),
-    }
+    let fs = Rc::new(vcod_common::testing::game_fs_11()?);
+    Some(common::aligned(0, |late| {
+        run_once(fs.clone(), probe, late, true)
+    }))
 }
-
-/// How long before its first snapshot the capture's client starts joining.
-const FIRST_SNAP_AFTER_JOIN_MS: i64 = 400;
 
 /// The probe on ours to its `PROBE done`, one allied client joined so that its first
 /// snapshot falls on retail's, on the capture's cmds (`ProbeHold::framed`; movers doc 12.3,
-/// 21). `late_ms` starts the client that much earlier.
-fn run_once(probe: &Probe, late_ms: i64) -> Option<Ours> {
-    let fs = vcod_common::testing::game_fs_11()?;
+/// 21). `late_ms` starts the client that much earlier; with `snap`, a first snapshot off
+/// retail's is the `Err`: the `late_ms` that would fit.
+fn run_once(
+    fs: Rc<vcod_common::pk3::Pk3Fs>,
+    probe: &Probe,
+    late_ms: i64,
+    snap: bool,
+) -> Result<Ours, i64> {
     let (mut sv, mut now) = common::Boot {
         cvars: probe.cvars,
         script: Some(probe.source),
@@ -179,7 +174,7 @@ fn run_once(probe: &Probe, late_ms: i64) -> Option<Ours> {
         ..Default::default()
     };
     let first = hold.ran.first().expect("the capture's CMDS lines").0;
-    while (sv.game_time_ms() as i64) < first as i64 - FIRST_SNAP_AFTER_JOIN_MS - late_ms {
+    while (sv.game_time_ms() as i64) < first as i64 - common::FIRST_SNAP_AFTER_JOIN_MS - late_ms {
         now += Duration::from_millis(FRAME_MS as u64);
         sv.tick(now);
         sv.take_outgoing();
@@ -189,7 +184,6 @@ fn run_once(probe: &Probe, late_ms: i64) -> Option<Ours> {
     let mut join = Join::new("allies", "m1carbine_mp");
     let mut seen = BTreeMap::new();
     let mut slab = BTreeMap::new();
-    let mut first_snap = None;
     for _ in 0..3000 {
         now += Duration::from_millis(FRAME_MS as u64);
         // Playing, linked (`pm_type` 1) or not.
@@ -211,7 +205,9 @@ fn run_once(probe: &Probe, late_ms: i64) -> Option<Ours> {
             }
         }
         if let Some(s) = cl.snapshots().newest() {
-            first_snap.get_or_insert(s.server_time.raw());
+            if snap && seen.is_empty() && s.server_time.raw() != first {
+                return Err(late_ms + i64::from(s.server_time.raw() - first));
+            }
             let p = &PROTOCOL_V1;
             seen.insert(s.server_time.raw(), s.ps.origin(p));
             let ent = s
@@ -234,11 +230,10 @@ fn run_once(probe: &Probe, late_ms: i64) -> Option<Ours> {
         }
     }
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
-    Some(Ours {
+    Ok(Ours {
         log: sv.script_log().to_vec(),
         wire: seen,
         slab,
-        first_snap,
     })
 }
 
@@ -646,22 +641,19 @@ fn a_blocked_slab_moves_on_a_frame_without_a_cmd_like_retail() {
     assert!(held.windows(2).any(|w| w[0] != w[1] && w[1] != held[0]));
     // The probe's phases run off the player's spawn: the client joins by however far the first
     // run's lift missed retail's, so that the frames without a cmd fall on the same phase frames.
-    let mut late = 0;
-    let mut ours = None;
-    for _ in 0..3 {
-        let Some(run) = run_once(&CRUSH, late) else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
-            return;
-        };
+    let Some(fs) = vcod_common::testing::game_fs_11().map(Rc::new) else {
+        eprintln!("COD_DIR unset or has no main/: skipping");
+        return;
+    };
+    // Our lift starts 100 ms past retail's on an unshifted join.
+    let ours = common::aligned(-100, |late| {
+        let run = run_once(fs.clone(), &CRUSH, late, false)?;
         let parsed = Crush::parse(run.log.iter().map(String::as_str));
-        let shift = parsed.starts.get("lift").copied().unwrap_or(0) - retail.starts["lift"];
-        ours = Some(parsed);
-        if shift == 0 {
-            break;
+        match parsed.starts.get("lift").copied().unwrap_or(0) - retail.starts["lift"] {
+            0 => Ok(parsed),
+            shift => Err(late + i64::from(shift)),
         }
-        late += shift as i64;
-    }
-    let ours = ours.unwrap();
+    });
     assert_eq!(
         ours.starts, retail.starts,
         "ours' phases start on retail's frames"

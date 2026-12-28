@@ -48,10 +48,6 @@ const FRAME_MS: i32 = 50;
 /// How far positions may differ: the drops' launch points sit up to 0.00026 off
 /// retail's floats (items doc 14.1).
 const TOL: f32 = 0.0005;
-/// How long after a client connects ours first guesses it spawns him, with
-/// the server run alone for `common::PROBE_JOIN_MS` before; [`run_ours`]
-/// reruns with the guess corrected by its spawn's miss.
-const SPAWNED_MS: i64 = 1000;
 /// The probe's printed hundredth as a float at a map coordinate's scale:
 /// two positions a fraction of it apart can print a step apart.
 const PRINT_STEP: f32 = 0.0101;
@@ -69,6 +65,8 @@ struct Patch {
     /// The patch's `probe_respawnsign` capture.
     respawn: &'static str,
     proto: &'static Cod1Wire,
+    /// From our connect to our spawned snapshot, past `PROBE_JOIN_MS`: a guess.
+    spawned_ms: i64,
     /// `crandom()`'s sign: 1.1d's reads `2 * rand() * -2^-31 - 1`, (-3, -1];
     /// 1.5b's and UO's `2 * rand() / 2^31 - 1`, [-1, 1) (items doc 14.2).
     negative: bool,
@@ -81,6 +79,7 @@ const V1: Patch = Patch {
     fixture: "tests/fixtures/items/mp_carentan-dm-itemdrop.txt",
     respawn: "tests/fixtures/items/mp_carentan-dm-respawnsign.txt",
     proto: &PROTOCOL_V1,
+    spawned_ms: 800,
     negative: true,
     printed: 0.0,
 };
@@ -88,6 +87,7 @@ const V15: Patch = Patch {
     fixture: "tests/fixtures/items/mp_carentan-dm-itemdrop-15.txt",
     respawn: "tests/fixtures/items/mp_carentan-dm-respawnsign-15.txt",
     proto: &PROTOCOL_V6,
+    spawned_ms: 1000,
     negative: false,
     printed: 0.0,
 };
@@ -95,6 +95,7 @@ const UO: Patch = Patch {
     fixture: "tests/fixtures/items/mp_carentan-dm-itemdrop-uo.txt",
     respawn: "tests/fixtures/items/mp_carentan-dm-respawnsign-uo.txt",
     proto: &PROTOCOL_V22,
+    spawned_ms: 1150,
     negative: false,
     printed: 0.0,
 };
@@ -554,19 +555,14 @@ fn run_ours(
         })
         .expect("the capture's SPAWNED line");
     let fs = Rc::new(fs);
-    // Ours' connect-to-spawn delay is its own handshake's, so the first run
-    // measures it and the second lands on retail's frame.
-    let mut late_ms = i64::from(spawned) - common::PROBE_JOIN_MS - SPAWNED_MS;
-    let run = |late_ms| run_ours_late(patch, recipe, &fs, retail, draws, &text, late_ms);
-    let (_, first) = run(late_ms);
-    late_ms += i64::from(spawned - first.expect("ours spawns"));
-    let (run, at) = run(late_ms);
-    assert_eq!(at, Some(spawned), "ours spawns on retail's SPAWNED frame");
-    run
+    let guess = i64::from(spawned) - common::PROBE_JOIN_MS - patch.spawned_ms;
+    common::aligned(guess, |late_ms| {
+        run_ours_late(patch, recipe, &fs, retail, draws, &text, spawned, late_ms)
+    })
 }
 
 /// [`run_ours`] with the server run alone `late_ms` longer before the
-/// client connects, and the time of ours' first spawned snapshot.
+/// client connects, or the `late_ms` that puts ours' first spawned snapshot on `spawned`.
 fn run_ours_late(
     patch: &Patch,
     recipe: &Recipe,
@@ -574,8 +570,9 @@ fn run_ours_late(
     retail: &Run,
     draws: &[i32],
     text: &str,
+    spawned: i32,
     late_ms: i64,
-) -> (Run, Option<i32>) {
+) -> Result<Run, i64> {
     let probe = std::fs::read_to_string(recipe.src).expect("read the probe");
     let world = world(fs, patch.proto);
     let mut now = Instant::now();
@@ -604,7 +601,7 @@ fn run_ours_late(
     let mut last: BTreeMap<u32, Item> = BTreeMap::new();
     let mut lines = Vec::new();
     let mut seen_time = i32::MIN;
-    let mut first_spawned = None;
+    let mut in_play = false;
     for _ in 0..4000 {
         // Every cmd carries the weapon the playerstate holds, as the probe
         // client's do; a 0 would read as a holster and pose another torso.
@@ -636,8 +633,11 @@ fn run_ours_late(
             && s.server_time != Msec::from_raw(seen_time)
         {
             seen_time = s.server_time.raw();
-            if s.ps.field_i32(p, "pm_type") == 0 {
-                first_spawned.get_or_insert(seen_time);
+            if !in_play && s.ps.field_i32(p, "pm_type") == 0 {
+                in_play = true;
+                if seen_time != spawned {
+                    return Err(late_ms + i64::from(spawned - seen_time));
+                }
             }
             let mut here = BTreeMap::new();
             for (&num, e) in &s.entities {
@@ -685,7 +685,8 @@ fn run_ours_late(
         .filter(|l| l.starts_with("PROBE "))
         .map(|l| l.trim_end().to_string())
         .collect();
-    (Run::new(probe, lines), first_spawned)
+    assert!(in_play, "ours spawns");
+    Ok(Run::new(probe, lines))
 }
 
 fn vec3(s: &str) -> Vec3 {

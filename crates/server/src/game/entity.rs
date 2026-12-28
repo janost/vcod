@@ -422,6 +422,19 @@ impl ObjectTable {
     /// `G_Spawn` (0x667e0): the head of the free list, else `level.num_entities`, incremented.
     /// Retail calls `G_Error` when the counter reaches `ENTITYNUM_WORLD`; this raises.
     pub fn spawn(&mut self, cx: &mut Cx) -> Result<EntId, ErrorKind> {
+        let n = self.take_number()?;
+        Ok(self.place(cx, n))
+    }
+
+    /// [`Self::spawn`] and [`Self::free`] at once, for a map entity whose spawn function only frees
+    /// it: no script runs between the two, so only the number's move shows.
+    pub fn spawn_freed(&mut self) -> Result<(), ErrorKind> {
+        let n = self.take_number()?;
+        self.release(n);
+        Ok(())
+    }
+
+    fn take_number(&mut self) -> Result<u32, ErrorKind> {
         // 0x811e988: `level.time - freetime > 499`, or the counter at `ENTITYNUM_WORLD`.
         let reusable = |&(_, at): &(u32, i32)| match self.reuse_after_ms {
             None => true,
@@ -434,17 +447,16 @@ impl ObjectTable {
         let next = (self.free_list.iter())
             .take_while(|h| reusable(h))
             .position(|h| self.ents[h.0 as usize].is_none());
-        let n = match next.and_then(|i| self.free_list.remove(i)) {
-            Some((n, _)) => n,
+        match next.and_then(|i| self.free_list.remove(i)) {
+            Some((n, _)) => Ok(n),
             None => {
                 if self.num_entities >= ENTITYNUM_WORLD {
                     return Err(ErrorKind::BadType("entity table full"));
                 }
                 self.num_entities += 1;
-                self.num_entities - 1
+                Ok(self.num_entities - 1)
             }
-        };
-        Ok(self.place(cx, n))
+        }
     }
 
     /// A fresh entity at `n`, with `G_Spawn`'s zero `origin` and `angles`.
@@ -610,12 +622,16 @@ impl ObjectTable {
             self.hud_gens[i] = self.hud_gens[i].wrapping_add(1);
             return;
         }
-        let n = id.0 as usize;
+        self.release(id.0);
+    }
+
+    fn release(&mut self, num: u32) {
+        let n = num as usize;
         self.edits += 1;
         self.ents[n] = None;
         self.ent_gens[n] = self.ent_gens[n].wrapping_add(1);
-        if id.0 >= FIRST_MAP_ENTITY && !self.queued.remove(&id.0) {
-            self.free_list.push_back((id.0, self.clock_ms));
+        if num >= FIRST_MAP_ENTITY && !self.queued.remove(&num) {
+            self.free_list.push_back((num, self.clock_ms));
         }
     }
 
@@ -946,10 +962,12 @@ mod tests {
             let a = t.spawn(cx).unwrap();
             t.free(a);
             assert_eq!(t.spawn(cx).unwrap().0, a.0 + 1);
+            t.spawn_freed().unwrap();
             t.set_clock(1499);
-            assert_eq!(t.spawn(cx).unwrap().0, a.0 + 2);
+            assert_eq!(t.spawn(cx).unwrap().0, a.0 + 3);
             t.set_clock(1500);
-            assert_eq!(t.spawn(cx).unwrap().0, a.0);
+            assert_eq!(t.spawn(cx).unwrap(), EntId(a.0, 1));
+            assert_eq!(t.spawn(cx).unwrap(), EntId(a.0 + 2, 1), "spawned freed");
         });
     }
 

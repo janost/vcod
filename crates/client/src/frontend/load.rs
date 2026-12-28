@@ -24,10 +24,11 @@ use super::{
 use crate::console::shell::Shell;
 use crate::hud::font::UiFonts;
 
-/// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0): a missing list falls back to
-/// [`MENU_LIST`] with retail's warning, and each file is tried under `cl_language`'s
-/// directory first. Returns what the files' `assetGlobalDef`s set, the last one winning.
-fn load_menus(fs: &dyn AssetSource, list: &str, language: &str, menus: &mut Vec<UiMenu>) -> Assets {
+/// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0) off [`Pk3Fs::trusted`]: a missing list falls back to
+/// [`MENU_LIST`] with retail's warning, and each file is tried under `cl_language`'s directory
+/// first. Returns what the files' `assetGlobalDef`s set, the last one winning.
+fn load_menus(fs: &Pk3Fs, list: &str, language: &str, menus: &mut Vec<UiMenu>) -> Assets {
+    let fs = &fs.trusted();
     let read = |p: &str| fs.read(p).map(|b| vcod_common::text::latin1(&b));
     let text = read(list).or_else(|| {
         crate::console::log::print(&format!("^3menu file not found: {list}, using default"));

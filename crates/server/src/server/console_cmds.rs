@@ -522,11 +522,8 @@ impl Server {
             self.game.shutdown_log = rt.script_log().to_vec();
         }
         self.shutdown_game_log();
-        let mut resolve = self.core.resolver;
-        let beats =
-            self.core
-                .masters
-                .shutdown(self.game.dedicated, self.svs_time_ms(), &mut resolve);
+        let now = self.svs_time_ms();
+        let beats = self.core.masters.shutdown(self.game.dedicated, now);
         self.core.outbox.extend(beats);
         // The cvar table is process-global and outlives the shutdown.
         let _ = self.lift_persistence();

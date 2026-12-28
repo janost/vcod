@@ -1494,7 +1494,9 @@ fn rig_aligned(
             .expect("snapshots past wait")
             .1
             .t;
+        let mut budget = common::Budget::until(&rig.gunner, first);
         while rig.sample().t < first - FRAME_MS as i32 {
+            budget.frame(&rig.gunner);
             rig.hold(1);
         }
         assert_eq!(

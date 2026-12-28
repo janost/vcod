@@ -6,7 +6,7 @@ use vcod_cod2::net::download::DownloadMsg;
 use vcod_common::net::codec::MsgWriter;
 
 use super::Cod2Game;
-use crate::engine::download::{DownloadFile, DownloadWire};
+use crate::engine::download::{DownloadFile, DownloadWire, stock_iwd};
 
 /// `sv_timeout`, `sv_zombietime` and `sv_reconnectlimit` defaults, seconds
 /// (`SV_Init` 0x8093adc).
@@ -59,8 +59,10 @@ impl Download {
         if self.transfer.file().is_none() {
             if cvars.www && wants_www {
                 if !self.www.fallback {
-                    // `SV_WWWRedirectClient`: only when the file opens.
-                    if let Some(file) = open(&self.name) {
+                    // `SV_WWWRedirectClient`: only when the file opens. No stock iwd is vcod's.
+                    if !stock_iwd(&self.name)
+                        && let Some(file) = open(&self.name)
+                    {
                         self.redirect(w, cvars, &file);
                         return;
                     }
