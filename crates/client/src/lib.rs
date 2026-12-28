@@ -1724,20 +1724,18 @@ fn demo_dirs(
     mod_dir: &str,
     shell: &console::shell::Shell,
 ) -> Vec<std::path::PathBuf> {
-    let base = config_path.parent().unwrap_or(home.root());
-    let base = match base.strip_prefix(home.root()) {
-        Ok(rel) => home.dirs(rel),
-        Err(_) => vec![base.to_path_buf()],
-    };
+    use std::path::Path;
+    let config_dir = (config_path.parent()).and_then(|d| d.strip_prefix(home.root()).ok());
     let fs_game_cvar = net::download::mod_dir(shell.cvar("fs_game").unwrap_or(""), mod_dir);
-    let mut dirs: Vec<_> = fs_game
-        .iter()
-        .chain(&fs_game_cvar)
-        .flat_map(|g| home.dirs(g))
-        .chain(base)
-        .map(|d| d.join("demos"))
-        .collect();
-    dirs.dedup();
+    let games = fs_game.iter().chain(&fs_game_cvar).map(Path::new);
+    let mut dirs = Vec::new();
+    for dir in games.chain([Path::new(mod_dir)]).chain(config_dir) {
+        for demos in home.dirs(dir).iter().map(|d| d.join("demos")) {
+            if !dirs.contains(&demos) {
+                dirs.push(demos);
+            }
+        }
+    }
     dirs
 }
 
@@ -3709,8 +3707,8 @@ impl App {
         }
     }
 
-    /// The `demos/` of the server's or the player's mod directory, then of the base one the config
-    /// sits in.
+    /// The `demos/` of the server's or the player's mod directory, then of the base one, the first
+    /// the one to write to. Last the CoD2 profile's, where an older vcod recorded.
     fn demo_dirs(&self) -> Vec<std::path::PathBuf> {
         demo_dirs(
             self.config.path(),
@@ -5527,6 +5525,32 @@ mod tests {
         settle(&mut app);
         assert!(matches!(app.mode, Mode::Online { .. }));
         assert_eq!(app.connect_addr, Some(name));
+    }
+
+    /// With an active CoD2 profile the config is in the profile's folder.
+    #[test]
+    fn demos_are_the_mod_folders_with_a_profile_too() {
+        let (install, own) = (std::path::Path::new("/i"), std::path::Path::new("/h"));
+        let mut app = bare_app(vcod_common::game::Game::Cod2);
+        app.home = Home::new(install, Some(own));
+        let main = ["/h/main/demos", "/i/main/demos"];
+        let profile = ["/h/main/players/p/demos", "/i/main/players/p/demos"];
+        let fs_game = ["/h/mods/x/demos", "/i/mods/x/demos"];
+        for (config, game, want) in [
+            ("/h/main", "", main.to_vec()),
+            ("/h/main/players/p", "", [main, profile].concat()),
+            (
+                "/h/main/players/p",
+                "mods/x",
+                [fs_game, main, profile].concat(),
+            ),
+        ] {
+            app.config =
+                config_file::ConfigFile::new(std::path::Path::new(config).join(CONFIG_FILE));
+            app.shell.force("fs_game", game);
+            let want: Vec<std::path::PathBuf> = want.iter().map(Into::into).collect();
+            assert_eq!(app.demo_dirs(), want, "{config}, fs_game {game:?}");
+        }
     }
 
     /// A joined server and `rconAddress` each: the password goes out only to the server started
