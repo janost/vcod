@@ -1543,6 +1543,12 @@ vcod's port.
   the CPU with every target stored in bytes: within 4 of 255, 99% within
   2 (one step in the quarter target shows twice, both applies reading it).
   Not taken: the D3D9 half-texel offset of a full-screen quad (open).
+  It shows under a bright sky: on mp_harbor's water, right below the horizon,
+  retail is 6 to 8 levels brighter than vcod over some 20 rows at 800x600.
+  With `r_glow 0` retail's rows there are flat fog colour. VERIFIED (shots of
+  both). Half a texel in every pass lifts vcod's first row to retail's 177,
+  but its falloff then ends 2 to 6 rows too low, so retail shifts fewer
+  passes. INFERRED.
 
 ### 9.10 The shellshock material
 
