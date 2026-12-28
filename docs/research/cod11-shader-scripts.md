@@ -1842,6 +1842,12 @@ All CoDMP.exe 1.1.
   0x54d7d0), and `r_zfar` above 0 culls the world at that depth along
   the view and, under linear fog, ends the fog there. Entities, which
   the world walk does not cull, keep drawing past it.
+- vcod's `Z_FAR` is that 524288. A finite far plane scales the infinite
+  one's depth by `far / (far - near)`, 1.00001 here and 1.00007 at the
+  60,000 vcod had, so moving it out costs no precision and moves no polygon
+  offset near the eye: the near plane sets both. VERIFIED, the stock MP maps
+  with a surface over 60,000 units from a spawn: mp_chateau (60,577), UO's
+  mp_cassino (117,709) and mp_rhinevalley (89,772).
 
 - VERIFIED (the instructions), 0x4e4bb3..0x4e4be2, the sky add's test:
   the box corner is picked through the plane's sign bytes at `+0x10..+0x12`

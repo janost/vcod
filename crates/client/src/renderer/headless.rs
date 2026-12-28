@@ -581,6 +581,12 @@ mod tests {
                 "{name} in fog {density}: {got}, not {want}"
             );
         }
+        for v in &mut world.verts[3..6] {
+            v.pos = v.pos.map(|c| c * 2000.0);
+        }
+        world.materials[0].name = "pair".into();
+        r.load_world(&world, &fs).unwrap();
+        assert_eq!(flat_middle(&mut r, "far"), 100, "100,000 units off");
         assert!(errors.lock().unwrap().is_empty());
     }
 

@@ -378,7 +378,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 // The prepass's `floatZ` write on a CoD4 frame a feather reads: an opaque first
 // stage's view depth, after its alpha test.
 override FLOATZ_NEAR: f32 = 4.0;
-override FLOATZ_FAR: f32 = 60000.0;
+override FLOATZ_FAR: f32 = 524288.0;
 
 @fragment
 fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {

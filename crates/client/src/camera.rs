@@ -7,7 +7,9 @@ pub const DEFAULT_FOV_DEG: f32 = vcod_common::weapon::CG_FOV;
 /// Frame projection planes; the sky pass sizes its box off them
 /// (`box_size(Z_FAR, Z_NEAR)`).
 pub const Z_NEAR: f32 = 4.0;
-pub const Z_FAR: f32 = 60000.0;
+/// Past any map's far corner, as retail's projection has no far end; its `viewParms.zFar`
+/// (CoDMP.exe 0x4d3c40, shader doc 8.4.1).
+pub const Z_FAR: f32 = 524288.0;
 
 /// (forward, right, up), Z-up, yaw 0 = +X, so right is -Y at rest. No roll: the
 /// fire trace and impact billboards must not tilt with the view.
