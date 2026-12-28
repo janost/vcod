@@ -1570,10 +1570,16 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   model's material is one, so INFERRED: a model's `nextbundle map
   $lightmap` modulates by white and changes nothing.
 - vcod: the entity and viewmodel passes (`dynamic_model.wgsl`,
-  `viewmodel.wgsl`) draw bundle 0 alone. A second bundle naming
-  `$lightmap` changes nothing, as above; any other warns "entity stage
-  nextbundle image not drawn" and is dropped, where retail would apply
-  its texture environment. No stock model reaches that.
+  `viewmodel.wgsl`) sample one image a stage. A second bundle naming
+  `$lightmap` changes nothing, as above. Any other on an unblended stage
+  draws as a stage of its own, blended as its texture environment combines
+  the two (`entity_material::second_textures_apart`): `GL_MODULATE` as
+  `filter`, `GL_ADD` as `add`, `GL_DECAL` as `blend`. That fogs twice, where
+  retail fogs the pair once. On a blended stage it warns "entity stage
+  nextbundle image not drawn" and is dropped. No stock model reaches either;
+  mods do: their view model types put `$texturename blendFunc filter` over a
+  `tcgen environment` chrome stage, which CollapseMultitexture (section 3)
+  folds.
 
 - VERIFIED (the instructions), CoDMP.exe 0x4b4890 (it prints
   "RE_Shutdown( %i )", 0x557828), stored as refexport slot 0 (0x4b4a6a)
