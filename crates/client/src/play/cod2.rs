@@ -904,6 +904,7 @@ impl Cod2Session {
         let server = self.server();
         let mut dls = Downloads::new(home.root(), &si, missing)
             .with_budget(self.budget.clone())
+            .with_list(crate::download_list(&home, server))
             .with_www(self.opts.www_download)
             .with_server(server.map(|a| a.ip()));
         let first = dls.next_download();
@@ -2510,14 +2511,27 @@ pub(crate) mod tests {
         };
         let install = vcod_common::testing::home_of(&stock);
         let home = tempfile::tempdir().unwrap();
-        crate::harness::link_dirs(install.install(), home.path(), &["main"]);
+        // A folder of its own: the list of downloads lands in it.
+        let main = home.path().join("main");
+        std::fs::create_dir(&main).unwrap();
+        let stock = install.install().join("main");
+        for iwd in std::fs::read_dir(&stock).unwrap().flatten() {
+            let name = iwd.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".iwd") {
+                crate::harness::link_dirs(&stock, &main, &[&name]);
+            }
+        }
         for (version, pure) in [("0", "0"), ("1", "0"), ("1", "1")] {
             let base = tempfile::tempdir().unwrap();
             crate::harness::link_dirs(install.install(), base.path(), &["main"]);
             let game = base.path().join("mods/test");
             write_iwd(
                 &game.join("z_test.iwd"),
-                &[("vcod/f.txt", version.as_bytes())],
+                &[
+                    ("vcod/f.txt", version.as_bytes()),
+                    ("ui_mp/ingame.txt", b"{ loadMenu { \"ui_mp/z.menu\" } }"),
+                    ("ui_mp/z.menu", b"{ menuDef { name \"sent\" } }"),
+                ],
             );
             let fs = Pk3Fs::open_iwd(&base.path().join("main"), Some(&game)).unwrap();
             let mut sv = Cod2Server::new(
@@ -2556,7 +2570,12 @@ pub(crate) mod tests {
                 app.session.finish_pump();
                 app.reopen_cod2_fs().unwrap();
                 let read = app.fs.read("vcod/f.txt");
-                (read, app.fs.contains("loose.txt"))
+                let loose = app.fs.contains("loose.txt");
+                assert!(app.ui.has_menu("sent"), "the server's list menus");
+                app.leave_fs_game();
+                assert!(app.fs.contains("vcod/f.txt"), "the server's mod stays");
+                assert!(!app.ui.has_menu("sent"), "but not its menus");
+                (read, loose)
             };
             let (read, loose) = crate::harness::run_held(&mut sv, client, |_, _, _| true);
             let case = format!("version {version}, sv_pure {pure}");

@@ -83,6 +83,27 @@ server reads the client's pipe as stdin). `rcon` works on it with no password
 typed: the client gives it a random one, and sends that one to no other
 server. vcod has no listen server.
 
+### Paks that servers sent
+
+What you download from a CoD1, United Offensive or CoD2 server stays in
+`main/` or the server's mod folder. Its maps, models and sounds count
+everywhere: in demos, in Start New Server and on other servers. Its menus and
+its configs (`default_mp.cfg` and what `exec` runs) count only while you are on
+a server that uses the pak, your own included. In retail one such pak can
+replace the main menu for good.
+
+`main/vcod_downloads.txt` names these paks, a line for each:
+`<folder>/<file> <checksum> <server> <date>`. The console says at the start how
+many there are.
+
+- To take a pak's menus and configs everywhere, delete its line and start vcod
+  again. Do that too for a pak you copy in yourself that is the same file under
+  the same name. Another name or another version is yours at once.
+- A mod that a server sent runs from the Mods menu with the game's own menus,
+  until you delete its lines.
+- A pak downloaded before vcod kept this list counts as yours. If the main menu
+  is not the game's, look for it in `main/`; such paks are often called `zzz_*`.
+
 ## CD keys
 
 Many public servers check CD keys. Until the game's authorize server has

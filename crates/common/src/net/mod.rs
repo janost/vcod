@@ -37,6 +37,7 @@ pub mod wire;
 
 use crate::game::{Game, GameFlag};
 use crate::net::msg::PsField;
+use crate::pk3::sent::DownloadList;
 use crate::text;
 use configstring::ConfigstringJoin;
 use gamestate::Gamestate;
@@ -442,6 +443,7 @@ pub struct NetClient<T: Transport> {
     /// The current download, redirected to HTTP (`svc_download` block -1).
     www: Option<WwwDownload>,
     budget: download::DownloadBudget,
+    download_list: Option<DownloadList>,
     /// A disconnected www download finished and the handshake started over:
     /// the next gamestate comes on its own, and a request waits for it.
     www_reconnect: bool,
@@ -608,6 +610,7 @@ impl<T: Transport> NetClient<T> {
             stopdl_sent: false,
             www: None,
             budget: Default::default(),
+            download_list: None,
             www_reconnect: false,
             www_retry: false,
             bad_checksums: Vec::new(),
@@ -951,6 +954,11 @@ impl<T: Transport> NetClient<T> {
     /// land inside it and be dropped.
     pub fn flood_window_open(&self) -> bool {
         self.now < self.flood_until
+    }
+
+    /// Where the paks that land from now on are put down.
+    pub fn set_download_list(&mut self, list: DownloadList) {
+        self.download_list = Some(list);
     }
 
     /// Ask the server for `remote` (`main/foo.pk3`), spooling into `dest`. One
@@ -1558,7 +1566,7 @@ impl<T: Transport> NetClient<T> {
             let dl = self.download.take().unwrap();
             let remote = dl.remote.clone();
             let want = download::listed_checksum(self.configstring(1), &remote);
-            if let Err(e) = dl.finish(want) {
+            if let Err(e) = dl.finish(want, self.download_list.as_ref()) {
                 self.drop(JoinError::download(remote, e));
                 return Err(());
             }
@@ -1675,7 +1683,7 @@ impl<T: Transport> NetClient<T> {
         let remote = dl.remote.clone();
         let dest = dl.dest().to_path_buf();
         let res = match res {
-            Ok(()) => dl.finish(w.want),
+            Ok(()) => dl.finish(w.want, self.download_list.as_ref()),
             Err(e) => {
                 dl.abort();
                 Err(e)

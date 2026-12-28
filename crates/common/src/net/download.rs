@@ -15,6 +15,7 @@ use super::JoinError;
 use super::protocol::Cod1Wire;
 use super::wire::Transport;
 use crate::game_dir::plain_component;
+use crate::pk3::sent::DownloadList;
 
 /// Pak names from `sv_referencedPakNames`, e.g. `main/bellicourt_v1_1`.
 pub fn referenced_pak_names(systeminfo: &str) -> Vec<String> {
@@ -482,23 +483,25 @@ impl Download {
     }
 
     /// Checks the spooled zip ([`check_archive`]) and its checksum against `want`
-    /// (`sv_referencedPaks`), then renames it into place. A file that fails is deleted; a wrong
-    /// checksum comes back as [`WrongChecksum`].
-    pub fn finish(mut self, want: Option<i32>) -> anyhow::Result<()> {
+    /// (`sv_referencedPaks`), then puts it down in `list` and renames it into place. A file that
+    /// fails is deleted; a wrong checksum comes back as [`WrongChecksum`].
+    pub fn finish(mut self, want: Option<i32>, list: Option<&DownloadList>) -> anyhow::Result<()> {
         self.file = None;
         if let Err(e) = check_archive(&self.tmp) {
             bail!("{} is not a valid pk3: {e}", self.remote);
         }
-        if let Some(want) = want {
-            let got = crate::pak_checksum::pak_checksums(&self.tmp, 0)?.checksum;
-            if got != want {
-                return Err(WrongChecksum {
-                    remote: std::mem::take(&mut self.remote),
-                    got,
-                    want,
-                }
-                .into());
+        let got = crate::pak_checksum::pak_checksums(&self.tmp, 0)?.checksum;
+        if let Some(want) = want.filter(|&w| w != got) {
+            return Err(WrongChecksum {
+                remote: std::mem::take(&mut self.remote),
+                got,
+                want,
             }
+            .into());
+        }
+        if let Some(list) = list {
+            (list.add(&self.dest, got))
+                .with_context(|| format!("cannot write {}", crate::pk3::sent::FILE))?;
         }
         self.land()
     }
@@ -904,7 +907,7 @@ mod tests {
             0,
         )
         .checksum;
-        dl.finish(Some(sum)).unwrap();
+        dl.finish(Some(sum), None).unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), zip);
 
         assert!(Download::create("main/foo.pk3", &dest, &DownloadBudget::default()).is_err());
@@ -918,7 +921,7 @@ mod tests {
 
         let mut dl = Download::create("main/bad.pk3", &dest, &DownloadBudget::default()).unwrap();
         dl.accept_block(b"<html>not a pk3</html>").unwrap();
-        let err = dl.finish(None).unwrap_err();
+        let err = dl.finish(None, None).unwrap_err();
         assert!(err.to_string().contains("not a valid pk3"), "{err:#}");
         assert!(!dest.exists());
         assert!(
@@ -940,7 +943,7 @@ mod tests {
             )
             .unwrap();
             dl.accept_block(zip).unwrap();
-            let done = dl.finish(None).map_err(|e| e.to_string());
+            let done = dl.finish(None, None).map_err(|e| e.to_string());
             let left = std::fs::read_dir(tmp.path().join("main")).unwrap().count();
             (done, left)
         };
@@ -971,7 +974,7 @@ mod tests {
         let dest = dir.join("main/foo.pk3");
         let mut dl = Download::create("main/foo.pk3", &dest, &DownloadBudget::default()).unwrap();
         dl.accept_block(&crate::testing::pk3_bytes()).unwrap();
-        let err = dl.finish(Some(1234)).unwrap_err();
+        let err = dl.finish(Some(1234), None).unwrap_err();
         let wrong = err
             .downcast_ref::<WrongChecksum>()
             .expect("a WrongChecksum");

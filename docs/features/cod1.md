@@ -92,6 +92,9 @@ Joining:
   `fs_game` (`mods/x` too) layers the mod over `main/`, swaps in its menus
   and stays after you leave, as retail's does. A mod's script menus and
   `hud.menu` text show up.
+- Takes the front end's menus and the configs of a pak that a server sent
+  only on a server that uses it, where retail takes them from then on
+  ([usage](../usage.md#paks-that-servers-sent)).
 - Follows a map change: loading screen, downloads, new map. Open menus
   close.
 - Keeps a server that answers, however long a map loads. A silent one shows

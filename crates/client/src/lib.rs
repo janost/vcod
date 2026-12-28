@@ -1002,6 +1002,14 @@ fn run() -> Result<()> {
         return Ok(());
     }
 
+    let sent = fs.distrusted();
+    if sent > 0 {
+        let file = vcod_common::pk3::sent::FILE;
+        console::log::print(&format!(
+            "{sent} of your paks came from servers, see main/{file}"
+        ));
+    }
+
     let wrong_patch = match game {
         Game::Cod1 => net::protocol::patch_warning_of(fs.paks()),
         _ => vcod_common::game_dir::patch_warning(&args.game_dir, game),
@@ -1739,9 +1747,9 @@ fn demo_dirs(
     dirs
 }
 
-/// The search path's file, else the one under `config_dir`, which a rooted, `..` or drive name
-/// never reaches. `.cfg` is added to a name without extension (`Cmd_Exec_f`). A menu or a server
-/// gets only a `.cfg`: any other file under `main/` (`codkey`) is not console text.
+/// The search path's file ([`Pk3Fs::trusted`]), else the one under `config_dir`, which a rooted,
+/// `..` or drive name never reaches. `.cfg` is added to a name without one (`Cmd_Exec_f`). A menu or
+/// a server gets only a `.cfg`: any other file under `main/` (`codkey`) is not console text.
 fn exec_text(
     fs: &Pk3Fs,
     config_dir: Option<&std::path::Path>,
@@ -1756,8 +1764,17 @@ fn exec_text(
         }
         Some(_) => return None,
     };
-    fs.read(&file)
+    fs.trusted()
+        .read(&file)
         .or_else(|| std::fs::read(vcod_common::game_dir::confined(config_dir?, &file)?).ok())
+}
+
+/// The list of the paks that `server` sends from now on.
+fn download_list(
+    home: &Home,
+    server: Option<std::net::SocketAddr>,
+) -> vcod_common::pk3::sent::DownloadList {
+    vcod_common::pk3::sent::DownloadList::new(home, server, play::demos::stamp_now())
 }
 
 /// `record [name]` (CoDMP.exe 0x40e540) into `dir`: the console line, or why nothing records.
