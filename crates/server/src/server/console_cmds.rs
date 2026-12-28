@@ -452,7 +452,7 @@ impl Server {
     /// UO's rotation words (coduo-diff.md 26.2.1): `exec` runs at once, so the file's text
     /// waits ahead of the queued map; `allow_jeeps` and `allow_tanks` are forced
     /// `Cvar_Set`s, and a changed value drops `savePersist`.
-    fn run_uo_rotation_words(&mut self, out: &mut Redirect) {
+    pub(super) fn run_uo_rotation_words(&mut self, out: &mut Redirect) {
         use crate::engine::rotation::UoWord;
         for w in std::mem::take(&mut self.game.rotation.uo) {
             match w {
@@ -522,11 +522,8 @@ impl Server {
             self.game.shutdown_log = rt.script_log().to_vec();
         }
         self.shutdown_game_log();
-        let mut resolve = self.core.resolver;
-        let beats =
-            self.core
-                .masters
-                .shutdown(self.game.dedicated, self.svs_time_ms(), &mut resolve);
+        let now = self.svs_time_ms();
+        let beats = self.core.masters.shutdown(self.game.dedicated, now);
         self.core.outbox.extend(beats);
         // The cvar table is process-global and outlives the shutdown.
         let _ = self.lift_persistence();
@@ -697,6 +694,7 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::rotation::UoWord;
     use crate::server::tests::*;
 
     /// Every other line runs, and the next drain execs again.
@@ -833,9 +831,9 @@ mod tests {
         assert_eq!(sv.level_cvar("vc_cfg").as_deref(), Some("dm"));
     }
 
-    /// A UO server running mp_carentan tdm with `files` over the paks;
-    /// `None` without a UO install.
-    fn uo_carentan(files: &[(&str, &str)], now: Instant) -> Option<Server> {
+    /// A UO server running mp_carentan tdm with `files` over the paks, started
+    /// with the `words` of a rotation; `None` without a UO install.
+    fn uo_carentan(files: &[(&str, &str)], words: Vec<UoWord>, now: Instant) -> Option<Server> {
         let Some(mut fs) = vcod_common::testing::uo_fs() else {
             eprintln!("COD_DIR is not a UO install: skipping");
             return None;
@@ -855,6 +853,7 @@ mod tests {
         let path = fs.resolve_map("mp_carentan").expect("map in the paks");
         let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
         sv.load_world(World::from_bsp(&bsp, Some(&*fs)));
+        sv.game.rotation.uo = words;
         sv.load_scripts(fs).expect("load the scripts");
         sv.tick(now);
         Some(sv)
@@ -881,9 +880,9 @@ mod tests {
         let mut now = Instant::now();
         let files = [
             ("rot_a.cfg", "set vc_cfg \"r\u{f6}t_a\"\n"),
-            ("mp_carentan_tdm.cfg", "set vc_cfg tdm\n"),
+            ("mp_carentan_tdm.cfg", "set vc_cfg tdm\nset vc_map 1\n"),
         ];
-        let Some(mut sv) = uo_carentan(&files, now) else {
+        let Some(mut sv) = uo_carentan(&files, Vec::new(), now) else {
             return;
         };
         let (out, queue) = rotate_once(&mut sv, "exec rot_a map mp_carentan");
@@ -905,13 +904,21 @@ mod tests {
         now += Duration::from_secs(1);
         sv.tick(now);
         assert_eq!(sv.level_cvar("vc_cfg").as_deref(), Some("r\u{f6}t_a"));
+        let words = vec![
+            UoWord::Exec("rot_a".into()),
+            UoWord::Set("scr_allow_jeeps", "0".into()),
+        ];
+        let sv = uo_carentan(&files, words, now).unwrap();
+        let read = ["vc_cfg", "vc_map", "scr_allow_jeeps"].map(|n| sv.level_cvar(n));
+        let want = [Some("r\u{f6}t_a".into()), None, Some("0".into())];
+        assert_eq!(read, want, "the start's own entry");
     }
 
     /// A changed value drops `savePersist`, a repeated one keeps it.
     #[test]
     fn uo_rotation_allow_jeeps_sets_scr_allow_jeeps() {
         let now = Instant::now();
-        let Some(mut sv) = uo_carentan(&[], now) else {
+        let Some(mut sv) = uo_carentan(&[], Vec::new(), now) else {
             return;
         };
         assert_eq!(sv.level_cvar("scr_allow_jeeps").as_deref(), Some("1"));
@@ -939,7 +946,7 @@ mod tests {
     #[test]
     fn uo_rotation_allow_tanks_sets_scr_allow_tanks() {
         let now = Instant::now();
-        let Some(mut sv) = uo_carentan(&[], now) else {
+        let Some(mut sv) = uo_carentan(&[], Vec::new(), now) else {
             return;
         };
         let (_, queue) = rotate_once(&mut sv, "allow_tanks 0 map mp_carentan");

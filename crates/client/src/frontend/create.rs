@@ -4,23 +4,24 @@
 //! child and joins it once it answers.
 
 use std::fs::File;
+use std::io::Write;
 use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use vcod_common::fguard;
+use vcod_common::game::Game;
 use vcod_common::game_dir::Home;
 
 use anyhow::{Context, Result};
 use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::ui_menu::{FEEDER_ALLMAPS, UiItem, script_commands};
+use vcod_common::ui_menu::{UiItem, UiMenu, script_commands};
 
-use super::paint::{Painter, truncate_visible};
-use super::{Ui, UiEffect, listbox};
+use super::feeder::List;
+use super::{Ui, UiEffect};
+use crate::console::rcon::OwnRcon;
 use crate::console::shell::bare;
-use crate::hud::HudQuad;
-use winit::keyboard::KeyCode;
 
 /// One `mp/*.arena` entry (`UI_LoadArenas`, ui_mp_x86.dll 0x40007400).
 #[derive(Debug, Clone, PartialEq)]
@@ -157,6 +158,94 @@ pub struct StartServer {
     pub cod2: bool,
 }
 
+/// A row of Start New Server that retail lacks.
+pub struct BotRow {
+    pub label: &'static str,
+    /// One of docs/bots.md's.
+    pub cvar: &'static str,
+    /// What it steps through, and the cvar's value for each.
+    pub choices: &'static [(&'static str, f32)],
+}
+
+/// On every game's page.
+pub const BOT_ROWS: [BotRow; 2] = [
+    BotRow {
+        label: "Fill With Bots:  ",
+        cvar: "vc_bot_minplayers",
+        choices: &[
+            ("Off", 0.0),
+            ("2 Players", 2.0),
+            ("4 Players", 4.0),
+            ("6 Players", 6.0),
+            ("8 Players", 8.0),
+            ("10 Players", 10.0),
+            ("12 Players", 12.0),
+            ("16 Players", 16.0),
+        ],
+    },
+    BotRow {
+        label: "Bot Skill:  ",
+        cvar: "vc_bot_skill",
+        choices: &[
+            ("Easy", 0.0),
+            ("Normal", 1.0),
+            ("Hard", 2.0),
+            ("Expert", 3.0),
+        ],
+    },
+];
+
+/// Where [`BOT_ROWS`] go on a page with rows at `ys`: below the last, spaced as the row at `y` and
+/// the next.
+pub fn bot_row_heights(ys: &[f32], y: f32) -> [f32; 2] {
+    let last = ys.iter().copied().fold(y, f32::max);
+    let step = (ys.iter().map(|o| o - y).filter(|d| *d > 0.0)).fold(last - y, f32::min);
+    [last + step, last + 2.0 * step]
+}
+
+/// Adds [`BOT_ROWS`] to the page that picks `ui_dedicated`, each a copy of that row.
+pub(super) fn add_bot_rows(menus: &mut [UiMenu]) {
+    let picks =
+        |i: &UiItem| (i.cvar.as_deref()).is_some_and(|c| c.eq_ignore_ascii_case("ui_dedicated"));
+    let Some(menu) = menus.iter_mut().find(|m| m.items.iter().any(picks)) else {
+        return;
+    };
+    let Some(dedicated) = menu.items.iter().find(|i| picks(i)).cloned() else {
+        return;
+    };
+    let [x, y, ..] = dedicated.rect;
+    // CoD2's last three rows are in no group.
+    let page = |i: &UiItem| i.group == dedicated.group || i.group.is_empty();
+    let ys: Vec<f32> = (menu.items.iter())
+        .filter(|i| page(i) && i.rect[0] == x && i.cvar.is_some())
+        .map(|i| i.rect[1])
+        .collect();
+    let heights = bot_row_heights(&ys, y);
+    let mut rows = Vec::new();
+    for (row, to) in BOT_ROWS.iter().zip(heights) {
+        for i in menu.items.iter().filter(|i| page(i) && i.rect[1] == y) {
+            let mut i = i.clone();
+            i.rect[1] = to;
+            // CoD2 has the label in an item of its own.
+            if !i.text.trim().is_empty() {
+                i.text = row.label.into();
+            }
+            if picks(&i) {
+                i.cvar = Some(row.cvar.into());
+                i.float_list = row.choices.iter().map(|&(l, v)| (l.into(), v)).collect();
+            }
+            rows.push(i);
+        }
+    }
+    let end = (menu.items.iter()).rposition(|i| page(i) && i.rect[0] == x && i.cvar.is_some());
+    let end = end.map_or(0, |i| i + 1);
+    menu.items.splice(end..end, rows);
+    // CoD2's page is full: it moves up, into the gap under the title.
+    let foot = heights[1] + dedicated.rect[3];
+    let over = (foot - menu.rect[1] - menu.rect[3]).max(0.0);
+    menu.items.iter_mut().for_each(|i| i.rect[1] -= over);
+}
+
 /// `value` reads a cvar; an empty one stays at the server's default. Dedicated
 /// 0 (No) runs as 1, as the child is a dedicated server either way and only 2
 /// heartbeats. A `vanilla` client's server runs no mod.
@@ -242,7 +331,7 @@ impl Ui {
         self.set_cvar("ui_netGametype", &i.to_string(), out);
         self.set_cvar("ui_netGametypeName", &name, out);
         self.map_row = 0;
-        self.tops[FEEDER_ALLMAPS] = 0;
+        self.tops[List::Maps] = 0;
     }
 
     /// `uiScript loadArenas` (0x4000a980): the game type follows
@@ -258,7 +347,7 @@ impl Ui {
             Some(i) => self.select_gametype(i, out),
             None => {
                 self.map_row = 0;
-                self.tops[FEEDER_ALLMAPS] = 0;
+                self.tops[List::Maps] = 0;
             }
         }
     }
@@ -370,54 +459,6 @@ impl Ui {
         }
         names
     }
-
-    /// A click on `FEEDER_ALLMAPS`: selects the row under the cursor.
-    pub(super) fn map_click(&mut self, item: &UiItem) {
-        let row = listbox::row_at(item, self.cursor[1], self.tops[FEEDER_ALLMAPS]);
-        if row < self.active_maps().len() {
-            self.map_row = row;
-        }
-    }
-
-    /// A key while the cursor is over the map list (`Item_ListBox_HandleKey`,
-    /// 0x40011da0). False when it is not the list's.
-    pub(super) fn map_list_key(&mut self, code: KeyCode) -> bool {
-        let Some((m, i)) = self.hover else {
-            return false;
-        };
-        let item = &self.menus[m].items[i];
-        if item.feeder != Some(vcod_common::ui_menu::FEEDER_ALLMAPS) {
-            return false;
-        }
-        let len = self.active_maps().len();
-        match listbox::key(item, len, self.tops[FEEDER_ALLMAPS], self.map_row, code) {
-            Some((top, row)) => {
-                (self.tops[FEEDER_ALLMAPS], self.map_row) = (top, row);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// `Item_ListBox_Paint` for `FEEDER_ALLMAPS`: each allowed map's
-    /// `longname` (0x4000c6c0).
-    pub(super) fn map_rows(&self, p: &Painter, item: &UiItem, out: &mut Vec<HudQuad>) {
-        let col = item.columns.first().copied();
-        let maps = self.active_maps();
-        let selected = |i| i == self.map_row;
-        listbox::paint_rows(
-            p,
-            item,
-            maps.len(),
-            self.tops[FEEDER_ALLMAPS],
-            selected,
-            |i, row, out| {
-                let text = truncate_visible(&maps[i].long_name, col.map_or(0, |c| c.max_chars));
-                row.text(p, item, &text, col.map_or(0.0, |c| c.pos), out);
-            },
-            out,
-        );
-    }
 }
 
 /// The first UDP port from `start` that binds, for the child to take.
@@ -512,6 +553,7 @@ pub struct ServerProcess {
     /// The server's stdin (`vcod-server --quit-on-eof`).
     stdin: Option<std::process::ChildStdin>,
     pub port: u16,
+    pub rcon: OwnRcon,
     pub log: PathBuf,
     pub map: String,
     /// Dedicated No: the client joins it, and leaving the game stops it.
@@ -521,8 +563,10 @@ pub struct ServerProcess {
 
 impl ServerProcess {
     /// Starts `exe` with `args` on `map`, its output going to a new `log`.
-    /// `join`: Dedicated No.
+    /// `join`: Dedicated No. Its rcon password goes over the pipe, as other users of this
+    /// machine can read a command line.
     pub fn spawn(
+        game: Game,
         exe: &Path,
         args: &[String],
         map: &str,
@@ -551,11 +595,17 @@ impl ServerProcess {
             .stderr(err)
             .spawn()
             .with_context(|| format!("starting {}", exe.display()))?;
-        let stdin = child.stdin.take();
+        let mut stdin = child.stdin.take();
+        let rcon = OwnRcon::new(port);
+        if let Some(pipe) = &mut stdin {
+            // A child that is gone already is told by `poll`.
+            let _ = pipe.write_all(rcon.set_line(game).as_bytes());
+        }
         Ok(ServerProcess {
             child,
             stdin,
             port,
+            rcon,
             log,
             map: map.to_string(),
             joined: join,
@@ -582,10 +632,10 @@ impl ServerProcess {
         Some(error.unwrap_or_else(|| format!("vcod-server {status}")))
     }
 
-    /// Stops the server while the client goes on: off this thread, as it
-    /// can take [`QUIT_WAIT`]. A client that quits drops it and waits.
-    pub fn stop(self) {
-        std::thread::spawn(move || drop(self));
+    /// Stops the server off this thread, as it can take [`QUIT_WAIT`]. A client that quits joins
+    /// the thread (`App::leave`).
+    pub fn stop(self) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || drop(self))
     }
 
     /// One frame of the wait for the server, then of a dedicated one's
@@ -626,7 +676,6 @@ impl Drop for ServerProcess {
     /// flatline; a server still up after [`QUIT_WAIT`] is killed.
     fn drop(&mut self) {
         if let Some(mut pipe) = self.stdin.take() {
-            use std::io::Write;
             let _ = pipe.write_all(b"quit\n");
         }
         let until = Instant::now() + QUIT_WAIT;
@@ -669,11 +718,13 @@ mod tests {
         if !told("--quit-on-eof") {
             return;
         }
-        let mut line = String::new();
+        let mut lines = String::new();
         if !told("deaf") {
-            std::io::stdin().read_line(&mut line).unwrap();
+            std::io::stdin().read_line(&mut lines).unwrap();
+            assert!(lines.starts_with("set rcon_password "));
+            std::io::stdin().read_line(&mut lines).unwrap();
         }
-        if line != "quit\n" {
+        if !lines.ends_with("\nquit\n") {
             std::thread::sleep(Duration::from_secs(30));
         }
     }
@@ -702,11 +753,12 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let name = concat!(module_path!(), "::stands_in_for_a_server");
         let (_, name) = name.split_once("::").unwrap();
-        // How long the drop of a child told `word` takes, once it is up.
+        // How long the quit right after the stop of a child told `word` takes, once it is up.
         let stop = |word: &str| {
             let log = dir.path().join(word);
             let args = [name, "--exact", "--nocapture", "--", word].map(String::from);
-            let server = ServerProcess::spawn(&exe, &args, "m", 0, log.clone(), false).unwrap();
+            let server =
+                ServerProcess::spawn(Game::Cod4, &exe, &args, "m", 0, log.clone(), false).unwrap();
             let start = Instant::now();
             while !std::fs::read_to_string(&log).is_ok_and(|l| l.contains("running 1 test")) {
                 assert!(
@@ -715,8 +767,11 @@ mod tests {
                 );
                 std::thread::sleep(Duration::from_millis(20));
             }
+            let mut app = crate::tests::bare_app(Game::Cod4);
+            app.server_process = Some(server);
             let t0 = Instant::now();
-            drop(server);
+            app.stop_server();
+            app.leave();
             t0.elapsed()
         };
         let quits = stop("quits");

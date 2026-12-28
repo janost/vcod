@@ -132,6 +132,16 @@ pub enum GameFlag {
     Uo,
 }
 
+impl GameFlag {
+    /// The name `--game` takes.
+    pub const fn id(self) -> &'static str {
+        match self {
+            GameFlag::Of(game) => game.id(),
+            GameFlag::Uo => "uo",
+        }
+    }
+}
+
 impl std::str::FromStr for GameFlag {
     type Err = String;
 

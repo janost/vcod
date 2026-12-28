@@ -43,8 +43,8 @@ Front end:
   `vcod-server` from `vcod`'s directory with those settings and the Mods
   menu's mod. The server logs to `vcod-server.log` beside `vcod_mp.cfg`.
   Dedicated No joins it once it answers and stops it on disconnect; LAN
-  and Internet leave you in the menus. The client kills any server it
-  started when it exits.
+  and Internet leave you in the menus. A client that exits sends its server
+  `quit`, and kills it only if it is still up 2 s later.
 - The stock Options and Multiplayer Options screens: binds, sensitivity,
   invert, free look and smoothing (`cl_freelook`, `m_filter`, `+mlook`,
   `+strafe`), name, rate, volume, video mode and full screen, brightness,
@@ -73,7 +73,9 @@ Joining:
   asked for again and a later redirect of it refused, so the server sends
   it over UDP. A server on the internet cannot redirect to an address on
   your own network, and a pak made to unpack without end is refused. An
-  updated pak wins over its older copy.
+  updated pak wins over its older copy. On every game one join downloads at
+  most 64 files and 4 GiB, no file over 1 GiB, and starts anew once you are
+  in the game.
 - Sends pure servers its pak checksums.
 - Reads loose files beside the paks, each directory's under its own paks
   and over the next one's, as retail does; on a pure server only the
@@ -90,6 +92,9 @@ Joining:
   `fs_game` (`mods/x` too) layers the mod over `main/`, swaps in its menus
   and stays after you leave, as retail's does. A mod's script menus and
   `hud.menu` text show up.
+- Takes the front end's menus and the configs of a pak that a server sent
+  only on a server that uses it, where retail takes them from then on
+  ([usage](../usage.md#paks-that-servers-sent)).
 - Follows a map change: loading screen, downloads, new map. Open menus
   close.
 - Keeps a server that answers, however long a map loads. A silent one shows
@@ -253,6 +258,8 @@ Demos:
   plays the 1.5 install's retail-recorded `Timedemo1.dm_2`. Fed the same
   messages, vcod's recorder writes the same bytes as retail's layout, gated
   on a live capture from each retail server.
+- Retail 1.1, 1.5 and UO clients play vcod's demos
+  ([cod11-demos.md](../research/cod11-demos.md) 9.4).
 - `timedemo 1` steps 50 ms a frame (paced by `com_maxfps`) and prints the
   frame rate. `cl_freezeDemo 1` holds the clock, `nextdemo` runs at the
   end, any key opens the main menu. A missing map is retail's
@@ -293,12 +300,13 @@ Wire and housekeeping:
   is sent no entities.
 - `getinfo` and `getstatus` answer byte for byte as retail, odd challenges
   included.
-- Publishes retail's pak lists and checksums in the systeminfo and serves
-  the listed paks at retail's pace. On 1.5 `sv_wwwDownload` redirects to
-  `sv_wwwBaseURL`, connected or disconnected, and streams the pak after a
-  failed www transfer. It checks each client's pak checksums as a pure
-  retail server does: `sv_pure` defaults to 1, as retail's does, and
-  `--set sv_pure=0` turns the check off.
+- Publishes retail's pak lists and checksums in the systeminfo and
+  serves the listed paks at retail's pace, bar the stock ones. On 1.5
+  `sv_wwwDownload` redirects to `sv_wwwBaseURL`, connected or
+  disconnected, and streams the pak after a failed www transfer. It
+  checks each client's pak checksums as a pure retail server does:
+  `sv_pure` defaults to 1, as retail's does, and `--set sv_pure=0` turns
+  the check off.
 - `sv_minPing` / `sv_maxPing` refuse off-LAN clients by challenge ping. An
   off-LAN client's messages wait out its rate and `snaps`. Big messages go
   one fragment a frame; a client not in the world gets retail's bare
@@ -425,9 +433,6 @@ Front end:
 Client:
 
 - No PunkBuster; PunkBuster servers refuse vcod.
-- No 1.5 or UO retail client has played a vcod demo. 1.1's `CoDMP.exe`
-  plays one, and vcod plays a retail-recorded demo
-  ([cod11-demos.md](../research/cod11-demos.md) 9).
 - `deformVertexes text` and `syncNormal` (no stock user) parse and do
   nothing. `portal` draws no portal view. NV/ATI hardware-path stages are
   dropped and three-unit stages give way to the scripts' two-unit ones,
@@ -451,7 +456,7 @@ Server:
 - Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,
   `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`.
 - `sv_fps` cannot be changed: the server always runs 20 frames a second.
-- rcon is refused until `--set rconPassword=...`.
+- rcon is refused until `rconPassword` is set.
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,
   `clientkick`, `kick`, `banUser`, `banClient`, `dumpuser`, `serverinfo`,
   `systeminfo`, `say`, `set`, `seta`, `sets`, `setu`, `toggle`, `reset`,

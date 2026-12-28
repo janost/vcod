@@ -1,5 +1,5 @@
-//! vcod started again as United Offensive: from the Mods menu's row, and
-//! from the popup a 1.1 or 1.5 install shows for a UO server.
+//! vcod started again as United Offensive or Call of Duty: from the Mods
+//! menu's row, and from the question after a server of the other game refused.
 
 use std::ffi::OsString;
 use std::io;
@@ -8,6 +8,7 @@ use std::process::Command;
 
 use clap::CommandFactory;
 use clap::parser::ValueSource;
+use vcod_common::game::GameFlag;
 use winit::event_loop::ActiveEventLoop;
 
 use crate::{App, Args, Mode};
@@ -40,50 +41,70 @@ pub(crate) fn kept_args(matches: &clap::ArgMatches) -> Vec<OsString> {
     kept
 }
 
-/// `kept`, as United Offensive, on `server` when there is one.
-fn restart_args(kept: &[OsString], server: Option<&str>) -> Vec<OsString> {
+/// `kept`, as `game`, on `server` when there is one.
+fn restart_args(kept: &[OsString], game: GameFlag, server: Option<&str>) -> Vec<OsString> {
     let mut args = kept.to_vec();
-    args.push("--game=uo".into());
+    args.push(format!("--game={}", game.id()).into());
     args.extend(server.map(|s| format!("--connect={s}").into()));
     args
 }
 
+fn title(game: GameFlag) -> &'static str {
+    match game {
+        GameFlag::Uo => "United Offensive",
+        GameFlag::Of(_) => "Call of Duty",
+    }
+}
+
 impl App {
     /// A game, a load or a handshake that failed: the main menu says why, or
-    /// asks to start United Offensive when that is what the server runs.
+    /// asks to start the game that the server runs.
     pub(crate) fn game_failed(&mut self, err: anyhow::Error) {
-        let uo_server = match &self.mode {
-            Mode::Online { net, .. } if net.uo_server => self.connect_addr.clone(),
+        let other = match &self.mode {
+            Mode::Online { net, .. } => net.other_game.zip(self.connect_addr.clone()),
             _ => None,
         };
-        let Some(server) = uo_server else {
+        let Some((game, server)) = other else {
             return self.disconnect(Some(format!("{err:#}")));
         };
-        if !vcod_common::game_dir::has_uo(self.home.install()) {
+        if game == GameFlag::Uo && !vcod_common::game_dir::has_uo(self.home.install()) {
             let why = "This server runs United Offensive, which is not installed here.";
             return self.disconnect(Some(why.into()));
         }
         self.disconnect(None);
         let mut out = Vec::new();
-        self.ui.offer_uo(server, &self.shell, &mut out);
+        self.ui
+            .offer_other_game((game, title(game)), server, &self.shell, &mut out);
         self.ui_pending.extend(out);
     }
 
-    /// Starts vcod again as United Offensive and quits this one.
-    pub(crate) fn start_uo(&mut self, event_loop: &ActiveEventLoop, server: Option<String>) {
-        if self.spawn_uo(std::env::current_exe(), server.as_deref()) {
+    /// Starts vcod again as `game` and quits this one.
+    pub(crate) fn start_game(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        game: GameFlag,
+        server: Option<String>,
+    ) {
+        if self.spawn_game(std::env::current_exe(), game, server.as_deref()) {
             event_loop.exit();
         }
     }
 
     /// False, and the player told, when `exe` does not start.
-    fn spawn_uo(&mut self, exe: io::Result<PathBuf>, server: Option<&str>) -> bool {
+    fn spawn_game(
+        &mut self,
+        exe: io::Result<PathBuf>,
+        game: GameFlag,
+        server: Option<&str>,
+    ) -> bool {
         self.config.flush(&self.shell);
-        let args = restart_args(&self.kept_args, server);
+        let args = restart_args(&self.kept_args, game, server);
         let started = exe.and_then(|exe| Command::new(exe).args(args).spawn());
         if let Err(e) = &started {
             self.tell_player(format!(
-                "United Offensive did not start: {e}. Quit and start vcod with --game uo."
+                "{} did not start: {e}. Quit and start vcod with --game {}.",
+                title(game),
+                game.id()
             ));
         }
         started.is_ok()
@@ -94,10 +115,12 @@ impl App {
 mod tests {
     use super::*;
     use crate::frontend::UiEffect;
-    use crate::tests::{answer_connect, bare_app};
+    use crate::tests::{answer_connect, bare_app, bare_app_on};
     use clap::Parser;
     use std::time::{Duration, Instant};
+    use vcod_common::game::Game;
     use vcod_common::net::NetState;
+    use vcod_common::pk3::Pk3Fs;
 
     /// Every flag passes through, a new one too; the game and the map or server it opened with
     /// do not. The address stays one argument whatever it holds.
@@ -132,23 +155,27 @@ mod tests {
         ];
         assert_eq!(kept, want);
         let evil = "--game=cod2 $(x); \"y\"";
-        for server in [None, Some("1.2.3.4:28960"), Some(evil)] {
-            let args = restart_args(&kept, server);
+        for (game, server) in [
+            (GameFlag::Uo, None),
+            (GameFlag::Uo, Some("1.2.3.4:28960")),
+            (GameFlag::Of(Game::Cod1), Some(evil)),
+        ] {
+            let args = restart_args(&kept, game, server);
             let again = Args::try_parse_from([OsString::from("vcod")].into_iter().chain(args));
             let again = again.unwrap_or_else(|e| panic!("{server:?}: {e}"));
             assert_eq!(again.connect.as_deref(), server);
-            assert_eq!(again.game, Some(vcod_common::game::GameFlag::Uo));
+            assert_eq!(again.game, Some(game));
             assert_eq!(again.exec, ["set a 1; b", "-c"]);
         }
     }
 
     #[test]
     fn a_restart_that_does_not_start_is_told() {
-        let mut app = bare_app(vcod_common::game::Game::Cod1);
+        let mut app = bare_app(Game::Cod1);
         // This test binary stands in: it ends on an option it does not know.
-        assert!(app.spawn_uo(std::env::current_exe(), None));
+        assert!(app.spawn_game(std::env::current_exe(), GameFlag::Uo, None));
         assert!(app.told.is_empty());
-        assert!(!app.spawn_uo(Ok("/nonexistent/vcod".into()), None));
+        assert!(!app.spawn_game(Ok("/nonexistent/vcod".into()), GameFlag::Uo, None));
         let told = app.told.pop_front().unwrap();
         assert!(
             told.starts_with("United Offensive did not start: "),
@@ -158,17 +185,30 @@ mod tests {
 
     /// Off the wire to the click on Yes.
     #[test]
-    fn a_refused_uo_server_offers_the_restart() {
+    fn a_server_of_the_other_game_offers_the_restart() {
         let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let addr = server.local_addr().unwrap().to_string();
-        for (version, installed) in [("1.51", false), ("1.51", true), ("", true)] {
+        let cod1 = Some(GameFlag::Of(Game::Cod1));
+        let absent = "This server runs United Offensive, which is not installed here.";
+        for (uo_client, version, installed, offered, want) in [
+            (false, "1.51", false, None, absent),
+            (false, "1.51", true, Some(GameFlag::Uo), ""),
+            (false, "", true, None, "refused"),
+            (true, "1.1", true, cod1, ""),
+            (true, "1.5", true, cod1, ""),
+        ] {
             let root = tempfile::tempdir().unwrap();
-            let mut app = bare_app(vcod_common::game::Game::Cod1);
-            app.home = root.path().into();
+            let uo = root.path().join("uo");
             if installed {
-                std::fs::create_dir_all(root.path().join("uo")).unwrap();
-                std::fs::write(root.path().join("uo/pakuo00.pk3"), b"").unwrap();
+                std::fs::create_dir_all(&uo).unwrap();
+                let pak = vcod_common::testing::pk3_with(&[("a.txt", b"a")]);
+                std::fs::write(uo.join("pakuo00.pk3"), pak).unwrap();
             }
+            let mut app = match uo_client {
+                true => bare_app_on(Pk3Fs::open(&uo).unwrap()),
+                false => bare_app(Game::Cod1),
+            };
+            app.home = root.path().into();
             app.connect(addr.clone());
             let Mode::Online { net, .. } = &mut app.mode else {
                 panic!("no join");
@@ -182,18 +222,17 @@ mod tests {
             app.game_failed(anyhow::anyhow!("refused"));
             assert!(matches!(app.mode, Mode::Idle));
             let said = app.ui.cvar("com_errorMessage", &app.shell).unwrap();
-            let want = match (version, installed) {
-                ("", _) => "refused",
-                (_, false) => "This server runs United Offensive, which is not installed here.",
-                (_, true) => "",
-            };
             assert_eq!(said, want, "{version} installed {installed}");
-            assert_eq!(app.ui.active(), want.is_empty(), "the question is up");
+            assert_eq!(app.ui.active(), offered.is_some(), "the question is up");
             // Yes.
             app.ui.mouse_move(250.0, 242.0, 640.0, 480.0, &app.shell);
             let out = app.ui.click(Instant::now(), &app.shell);
-            let start = UiEffect::StartUo(Some(addr.clone()));
-            assert_eq!(out.contains(&start), want.is_empty(), "{out:?}");
+            let started = out.iter().find_map(|e| match e {
+                UiEffect::StartGame(game, server) => Some((*game, server.clone())),
+                _ => None,
+            });
+            let want = offered.map(|game| (game, Some(addr.clone())));
+            assert_eq!(started, want, "{version} installed {installed}");
             assert!(!app.ui.active());
         }
     }

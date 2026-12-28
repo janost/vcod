@@ -7,7 +7,7 @@
 use std::net::{Ipv4Addr, SocketAddrV4};
 
 use vcod_common::net::connectionless::{info_pairs, info_value_for_key};
-use vcod_common::net::server_cache::{self, Layout};
+use vcod_common::net::server_cache::{self, Entry, Layout};
 use vcod_common::text::atoi;
 
 /// The protocol 1.7 speaks and asks the master for (`globalservers 0 6
@@ -31,7 +31,6 @@ pub const MAX_GLOBAL: usize = 20000;
 pub const MAX_LOCAL: usize = 0x80;
 pub const MAX_FAVORITES: usize = 0x80;
 pub const CACHE_FILE: &str = "servercache.dat";
-pub const CACHE_LEN: usize = 16 + (MAX_GLOBAL + MAX_FAVORITES) * RECORD;
 /// `netadrtype_t`'s `NA_IP` (the type `CL_ServersResponsePacket` stores,
 /// 0x471668).
 const NA_IP: i32 = 4;
@@ -259,7 +258,8 @@ impl Record {
         }
     }
 
-    pub fn write(&self) -> [u8; RECORD] {
+    /// The record as `servercache.dat` holds it.
+    pub fn entry(&self) -> Entry {
         let mut b = [0u8; RECORD];
         b[0..4].copy_from_slice(&self.adr_type.to_le_bytes());
         b[4..8].copy_from_slice(&self.addr.ip().octets());
@@ -300,7 +300,7 @@ impl Record {
             let bytes = vcod_common::text::latin1_bytes(&s);
             b[at..at + bytes.len()].copy_from_slice(&bytes);
         }
-        b
+        Entry::from_bytes(Layout::Cod4, b.to_vec())
     }
 }
 
@@ -316,25 +316,11 @@ pub struct ServerCache {
 impl ServerCache {
     /// `None` for a file the loader refuses.
     pub fn read(bytes: &[u8]) -> Option<ServerCache> {
-        let rows =
-            |v: Vec<server_cache::Entry>| v.iter().map(|e| Record::read(e.bytes())).collect();
+        let rows = |v: Vec<Entry>| v.iter().map(|e| Record::read(e.bytes())).collect();
         Some(ServerCache {
             global: rows(server_cache::read_internet(Layout::Cod4, bytes)?),
             favorites: rows(server_cache::read_favorites(Layout::Cod4, bytes)?),
         })
-    }
-
-    /// Writes `favorites` and their count over `file`, a valid cache or
-    /// any bytes of [`CACHE_LEN`] (an empty cache then); a valid one keeps
-    /// its header and Internet list, the one retail last saved.
-    pub fn write_favorites(favorites: &[Record], file: &mut [u8]) {
-        let entries: Vec<_> = (favorites.iter())
-            .map(|r| server_cache::Entry::from_bytes(Layout::Cod4, r.write().to_vec()))
-            .collect();
-        let old = ServerCache::read(file).is_some().then_some(&*file);
-        let out = server_cache::write_favorites(Layout::Cod4, old, &entries)
-            .expect("a valid cache or none");
-        file.copy_from_slice(&out);
     }
 }
 
@@ -412,8 +398,7 @@ mod tests {
         fav.info = ServerInfo::parse(INFO);
         fav.ping = 12;
         fav.answered = true;
-        let mut bytes = vec![0; CACHE_LEN];
-        ServerCache::write_favorites(std::slice::from_ref(&fav), &mut bytes);
+        let mut bytes = server_cache::write_favorites(Layout::Cod4, None, &[fav.entry()]).unwrap();
         assert_eq!(bytes.len(), 3_139_984);
         assert_eq!(&bytes[0..4], &3i32.to_le_bytes());
         assert_eq!(&bytes[12..16], &0x2fe980i32.to_le_bytes());
@@ -423,7 +408,7 @@ mod tests {
         // An Internet row as retail saved it.
         let global = Record::new("10.0.0.1:28961".parse().unwrap());
         bytes[4] = 1;
-        bytes[16..16 + RECORD].copy_from_slice(&global.write());
+        bytes[16..16 + RECORD].copy_from_slice(global.entry().bytes());
         let cache = ServerCache {
             global: vec![global],
             favorites: vec![fav],
@@ -433,8 +418,7 @@ mod tests {
         bad[0] = 2;
         assert_eq!(ServerCache::read(&bad), None);
         // The favourites alone: the Internet list stays as it was.
-        let mut file = bytes.clone();
-        ServerCache::write_favorites(&[], &mut file);
+        let file = server_cache::write_favorites(Layout::Cod4, Some(&bytes), &[]).unwrap();
         let back = ServerCache::read(&file).unwrap();
         assert_eq!((back.global.len(), back.favorites.len()), (1, 0));
     }

@@ -395,7 +395,12 @@ fn a_cod4_shutdown_reaches_every_client_and_the_master() {
         ("quit", "EXE_SERVERQUIT"),
         ("killserver", "EXE_SERVERKILLED"),
     ] {
-        let (mut sv, mut p, now) = joined();
+        let (mut sv, mut p, mut now) = joined();
+        sv.set_cvar("sv_master1", "127.0.0.1");
+        sv.set_cvar("dedicated", "2");
+        for _ in 0..25 {
+            step(&mut sv, &mut p, &mut now);
+        }
         for i in 0..8 {
             sv.send_server_command(0, &format!("v probe_{i} \"{}\"", "x".repeat(700)));
         }
@@ -403,8 +408,6 @@ fn a_cod4_shutdown_reaches_every_client_and_the_master() {
         let c = sv.core.clients[0].as_mut().unwrap();
         c.lan = false;
         c.link.next_message_ms = svs + 1000;
-        sv.set_master_resolver(|_| Some(SocketAddr::from(([127, 0, 0, 1], 0))));
-        sv.set_cvar("dedicated", "2");
         sv.push_console(line);
         sv.run_console();
         assert_eq!(sv.quit_requested(), line == "quit");

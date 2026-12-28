@@ -2,14 +2,19 @@
 //! menu's screens run with no game up and the feeders their list boxes read. What the client has to
 //! carry out goes into [`Front::requests`], the menu sounds into [`Front::sounds`].
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use vcod_cod4::menuexp::atoi;
+use vcod_cod4::assets::ui::{ExpEntry, MultiDef, TypeData};
+use vcod_cod4::menuexp::{Value, atoi};
 use vcod_cod4::net::parse::Gamestate;
+use vcod_cod4::scriptmenu::{Cmd, ScriptMenu};
 use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey::{self, KeyGame};
 
 use super::ScriptMenus;
+use crate::frontend::create::{BOT_ROWS, bot_row_heights};
 
 /// The `ui_mp` menus' `feeder` numbers of `mods_menu`'s and `player_profile`'s list boxes.
 pub const FEEDER_MODS: f32 = 9.0;
@@ -35,6 +40,58 @@ pub const SERVER_DVARS: [&str; 9] = [
     "g_allowvote",
     "sv_punkbuster",
 ];
+
+/// Adds [`BOT_ROWS`] to `createserver`, each a copy of the row that picks `ui_dedicated`.
+pub fn add_bot_rows(defs: &mut HashMap<String, ScriptMenu>) {
+    let layout = defs.get_mut("createserver").and_then(|d| d.layout.as_mut());
+    let Some(items) = layout.map(|l| &mut Arc::make_mut(l).items) else {
+        return;
+    };
+    let dedicated = (items.iter()).find(|i| i.dvar.as_deref() == Some("ui_dedicated"));
+    let Some((align, y)) = dedicated.map(|i| (i.align, i.rect[1])) else {
+        return;
+    };
+    // The settings column is what hangs from its corner of the screen.
+    let ys: Vec<f32> = (items.iter())
+        .filter(|i| i.align == align)
+        .map(|i| i.rect[1])
+        .collect();
+    let mut rows = Vec::new();
+    // The stock rows light up at `ui_highlight` 1 to 12.
+    for ((row, to), lit) in BOT_ROWS.iter().zip(bot_row_heights(&ys, y)).zip(101..) {
+        for i in items.iter().filter(|i| i.align == align && i.rect[1] == y) {
+            let mut i = i.clone();
+            i.rect[1] = to;
+            for e in Arc::make_mut(&mut i.exps.visible) {
+                if let ExpEntry::Int(n) = e {
+                    *n = lit;
+                }
+            }
+            for e in Arc::make_mut(&mut i.exps.text) {
+                if let ExpEntry::Str(s) = e {
+                    *s = row.label.into();
+                }
+            }
+            for c in &mut i.on_focus {
+                if let Cmd::SetLocal(_, Value::Int(n)) = c {
+                    *n = lit;
+                }
+            }
+            if i.dvar.is_some() {
+                i.dvar = Some(row.cvar.into());
+                i.type_data = TypeData::Multi(MultiDef {
+                    labels: row.choices.iter().map(|(l, _)| l.to_string()).collect(),
+                    values: row.choices.iter().map(|&(_, v)| v).collect(),
+                    ..MultiDef::default()
+                });
+            }
+            rows.push(i);
+        }
+    }
+    let end = items.iter().rposition(|i| i.align == align);
+    let end = end.map_or(0, |i| i + 1);
+    items.splice(end..end, rows);
+}
 
 /// A dvar the front end keeps in the UI's table, vcod having no cvar for it.
 pub fn ui_table_dvar(name: &str) -> bool {
@@ -484,7 +541,10 @@ impl ScriptMenus {
         };
         let dedicated = atoi(&self.dvar("ui_dedicated").unwrap_or_default()).clamp(0, 2);
         // The game type pages' `scr_*` settings, by name.
-        let mut names: Vec<String> = SERVER_DVARS.iter().map(|d| d.to_string()).collect();
+        let bots = BOT_ROWS.iter().map(|r| &r.cvar);
+        let mut names: Vec<String> = (SERVER_DVARS.iter().chain(bots))
+            .map(|d| d.to_string())
+            .collect();
         let mut scr: Vec<String> = (self.ui.dvars.keys())
             .filter(|d| d.starts_with("scr_"))
             .cloned()

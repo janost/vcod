@@ -375,7 +375,7 @@ fn a_cod2_message_past_the_command_cap_runs_nothing() {
 fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     let now = Instant::now();
     let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
-    sv.set_master_resolver(|_| Some(SocketAddr::from(([127, 0, 0, 1], 0))));
+    sv.set_cvar("sv_master1", "127.0.0.1");
     sv.load(None).unwrap();
     let master = SocketAddr::from(([127, 0, 0, 1], 20710));
     let beats = |sv: &mut Cod2Server, frames: u32| -> Vec<String> {
@@ -1599,6 +1599,11 @@ fn a_cod2_shutdown_reaches_every_client_and_the_master() {
         let now = Instant::now();
         let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
         sv.load(None).unwrap();
+        sv.set_cvar("sv_master1", "127.0.0.1");
+        sv.set_cvar("dedicated", "2");
+        sv.tick_frames(now, 1);
+        sv.take_outgoing();
+        sv.set_cvar("dedicated", "1");
         let mut cl = connect(&mut sv, now);
         run(&mut sv, &mut cl, None, 2);
         for i in 0..8 {
@@ -1608,7 +1613,6 @@ fn a_cod2_shutdown_reaches_every_client_and_the_master() {
         let c = sv.core.clients[0].as_mut().unwrap();
         c.lan = false;
         c.link.next_message_ms = svs + 1000;
-        sv.set_master_resolver(|_| Some(SocketAddr::from(([127, 0, 0, 1], 0))));
         sv.set_cvar("dedicated", "2");
         sv.push_console(line);
         sv.drain_console();

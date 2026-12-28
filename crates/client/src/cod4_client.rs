@@ -410,7 +410,7 @@ impl Cod4Client {
         text: Option<&str>,
     ) -> Option<bool> {
         let Some(field) = &mut self.hud.chat_field else {
-            return self.menu_key(code);
+            return self.menu_key(code, text);
         };
         if let Some(line) = crate::chat_field_key(field, code, text, Game::Cod4) {
             if let Some(line) = line {
@@ -424,7 +424,12 @@ impl Cod4Client {
 
     /// `None`: no menus (a capture). Esc with none up opens the team menu (`g_scriptMainMenu`) and
     /// goes on, to free the mouse. Keys the menu leaves go on to the binds.
-    pub(crate) fn menu_key(&mut self, code: winit::keyboard::KeyCode) -> Option<bool> {
+    pub(crate) fn menu_key(
+        &mut self,
+        code: winit::keyboard::KeyCode,
+        text: Option<&str>,
+    ) -> Option<bool> {
+        use crate::frontend::listbox::ListKey;
         use crate::play::cod4_menus::MenuKey;
         use winit::keyboard::KeyCode;
         if !self.session.is_live() {
@@ -448,16 +453,20 @@ impl Cod4Client {
             }
             return Some(true);
         }
+        if self.session.menus.editing() {
+            self.session.menu_edit(code, text);
+            return Some(true);
+        }
         // The quick message menus pass every key but Esc and their
         // `execKey`s on to the binds.
         let bypass = self.session.menus.bypass_mouse();
         let key = match code {
             KeyCode::Escape => MenuKey::Escape,
-            KeyCode::Tab | KeyCode::ArrowDown => MenuKey::Next,
-            KeyCode::ArrowUp => MenuKey::Prev,
+            KeyCode::Tab => MenuKey::Next,
             KeyCode::ArrowLeft => MenuKey::Left,
             KeyCode::ArrowRight => MenuKey::Right,
             KeyCode::Enter | KeyCode::NumpadEnter => MenuKey::Enter,
+            c if let Some(k) = ListKey::of(c) => MenuKey::List(k),
             c => {
                 use crate::console::keys;
                 match keys::key_name(c).map(keys::number) {
@@ -605,6 +614,7 @@ impl Cod4Client {
             self.session.menus.mirror = self.hud.mirrored_dvars(&self.session);
             let players = self.session.players();
             self.session.menus.host.refresh(cx.shell, players);
+            self.session.menus.repeat_arrow(std::time::Instant::now());
             self.session.menus.game = self.hud.menu_game(&self.session, self.render_time);
             let (gametype, name, objective) = self.hud.gametype_strings(&self.session);
             let m = &mut self.session.menus;

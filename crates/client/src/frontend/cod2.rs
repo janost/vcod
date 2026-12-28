@@ -817,6 +817,11 @@ mod flow {
         click(&mut ui, &mut shell, "@MENU_START_NEW_SERVER");
         assert!(names(&ui).contains(&"createserver_serversettings".to_string()));
         shell.execute("set sv_hostname \"my host\"; set g_password secret");
+        for cvar in ["vc_bot_minplayers", "vc_bot_skill"] {
+            let m = ui.find("createserver_serversettings").unwrap();
+            let i = (ui.menus[m].items.iter()).position(|i| i.cvar.as_deref() == Some(cvar));
+            super::super::tests::click_at(&mut ui, m, i.unwrap(), &mut shell);
+        }
         let out = click(&mut ui, &mut shell, "@MENU_START");
         let req = out
             .iter()
@@ -836,6 +841,8 @@ mod flow {
         assert!(has("--gametype", &req.gametype), "{args:?}");
         assert!(has("--hostname", "my host"), "{args:?}");
         assert!(has("--set", "g_password=secret"), "{args:?}");
+        assert!(has("--set", "vc_bot_minplayers=2"), "{args:?}");
+        assert!(has("--set", "vc_bot_skill=2"), "{args:?}");
     }
 
     #[test]

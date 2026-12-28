@@ -500,10 +500,16 @@ fn a_lan_download_moves_a_fragment_a_frame() {
     );
 }
 
-/// The refusals retail sends, by reason (17.5).
+/// The refusals retail sends, by reason (17.5), and vcod's own of `main/iw_NN.iwd`.
 #[test]
 fn download_refusals_match_retail() {
-    let (base, _) = base_with_iwd();
+    let (base, bytes) = base_with_iwd();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir(home.path().join("main")).unwrap();
+    std::fs::write(home.path().join("main/iw_00.iwd"), &bytes).unwrap();
+    std::fs::write(base.path().join("main/iw_01.iwd"), &bytes).unwrap();
+    let homepath = home.path().to_string_lossy().to_string();
+    let www = vec![("sv_wwwDownload", "1"), ("sv_wwwBaseURL", "http:")];
     let dest = tempfile::tempdir().unwrap();
     let basepath = base.path().to_string_lossy().to_string();
     for (sets, name, want) in [
@@ -516,6 +522,16 @@ fn download_refusals_match_retail() {
             vec![],
             "main/localized_english_iw11.iwd",
             "EXE_CANTAUTODLGAMEPAK\x15main/localized_english_iw11.iwd",
+        ),
+        (
+            vec![("fs_homepath", homepath.as_str())],
+            "main/iw_00.iwd",
+            "EXE_CANTAUTODLGAMEPAK\x15main/iw_00.iwd",
+        ),
+        (
+            www,
+            "main/iw_01.iwd",
+            "EXE_CANTAUTODLGAMEPAK\x15main/iw_01.iwd",
         ),
         (
             vec![("sv_allowDownload", "0")],
@@ -531,7 +547,7 @@ fn download_refusals_match_retail() {
         let mut all = vec![("fs_basepath", basepath.as_str())];
         all.extend(sets);
         let mut h = Harness::new(4, &all);
-        let mut p = h.join(LAN, "\\name\\dl");
+        let mut p = h.join(LAN, "\\name\\dl\\cl_wwwDownload\\1");
         p.dls = Some(Downloads::new(dest.path(), "", vec![name.into()]));
         h.pump(&mut p, 20, false);
         assert_eq!(
@@ -601,6 +617,8 @@ fn sv_master2_beats_beside_the_default_master() {
     h.sv.set_cvar("sv_master2", "cod2master.activision.com");
     h.sv.set_cvar("dedicated", "2");
     h.frames(1);
+    h.sv.core.masters.settle();
+    h.frames(1);
     let mut to: Vec<SocketAddr> =
         h.sv.take_outgoing()
             .into_iter()
@@ -622,7 +640,7 @@ fn sv_master2_beats_beside_the_default_master() {
 #[test]
 fn the_master_gets_a_status_every_ten_minutes() {
     let mut h = Harness::new(4, &[]);
-    h.sv.set_master_resolver(|_| Some(SocketAddr::from(([127, 0, 0, 1], 0))));
+    h.sv.set_cvar("sv_master1", "127.0.0.1");
     let master = SocketAddr::from(([127, 0, 0, 1], 20710));
     let statuses = |h: &mut Harness| -> Vec<String> {
         h.sv.take_outgoing()

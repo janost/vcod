@@ -336,28 +336,48 @@ a line. About 6 minutes for 400 sweeps.
 
 ### Retail screenshot diffs
 
-`tools/retail_shot_diff.sh` holds one demo frame in 1.1's client and in
-vcod and diffs the two `screenshot` TGAs with `tools/shot_diff.py`. Both
-clients read the paks and the demo from run.sh's game root, so the view is
-the same to the pixel. Options are in the script's header.
+`tools/retail_shot_diff.sh [spot]...` holds one demo frame in 1.1's client
+and in vcod for each spot, and diffs the two `screenshot` TGAs with
+`tools/shot_diff.py`. Both clients read the paks and the demo from run.sh's
+game root, so the view is the same to the pixel. No spot named runs them
+all. Options are in the script's header.
 
 ```
-COD_DIR=<1.1 install> tools/retail_shot_diff.sh --mask 280,505,560,600 --mask 330,0,470,70
+COD_DIR=<1.1 install> tools/retail_shot_diff.sh
+COD_DIR=<1.1 install> tools/retail_shot_diff.sh carentan_square harbor_water
 ```
 
+- It prints a line a spot: the verdict, the share of blocks off, the mean
+  colour of retail (A) and vcod (B). `tmp/shot_diff/<spot>/` gets both TGAs,
+  `side.png` (retail left, vcod right), `diff.png` and `diff.txt`. A spot
+  takes about 40 s.
+- `shot_diff.py`'s verdict is over 16-pixel blocks of mean luma: more than
+  5% of blocks off by more than 6 steps fails. In `diff.png` red is where
+  vcod is brighter, blue where it is darker.
 - Both run windowed (800 x 600 by default), so each shot is the framebuffer
-  before the ramp (`cod11-demos.md` 10.4). Shots repeat byte for byte
-  from run to run on both sides. A run takes one to two minutes.
-- The default demo is the retail-server fixture `demo.dm_1`. Its first
-  frame is a spectator over mp_carentan's trees. The masks leave out the
-  HUD: vcod's CoD1 HUD has no `cg_draw2D`, and its spectator HUD differs
-  from retail's.
-- `shot_diff.py` prints each shot's mean colour, B minus A per channel,
-  per-pixel spread, and a verdict over 16-pixel blocks of mean luma: more
-  than 5% of blocks off by more than 6 steps fails. `--out` writes a map:
-  red where vcod is brighter, blue where it is darker.
-- A frame of a chosen spot needs a demo recorded there. `+devmap` with
-  `setviewpos` stops at the team menu, which covers the view.
+  before the ramp (`cod11-demos.md` 10.4). Retail's shots repeat byte for
+  byte from run to run. vcod's do too, but for a surface its shader
+  animates (water, flags): that runs on under `cl_freezeDemo`.
+- vcod runs on a nested `kwin_wayland --virtual`, retail on run.sh's.
+- The spots are the demos in `crates/common/tests/fixtures/shots/`, whose
+  README has the eye and the recipe of each, and `carentan_trees`, the
+  fixture `demo.dm_1`. An own `.dm_1` goes in by its path. Each is
+  the retail server's view of a spectator that `client-probes/probe_shotspot`
+  holds. (`+devmap` with `setviewpos` stops at the team menu, which covers
+  the view.)
+- The spectator HUD is masked: vcod's CoD1 HUD has no `cg_draw2D`, and its
+  spectator HUD differs from retail's.
+- Mesa gives retail `GL_ATI_fragment_shader` and `GL_NV_fog_distance`, so it
+  draws bump-mapped water and radial fog. vcod draws the scripts' stages for
+  cards without them (`cod11-shader-scripts.md` 7) and planar fog.
+  `MESA_EXTENSION_OVERRIDE="-GL_ATI_fragment_shader -GL_NV_fog_distance"`
+  puts retail on the same path; `harbor_water` then passes.
+- What a frozen first frame cannot show: anything that fades or moves with
+  the time (the sun's flare, effects, sounds), and a player's settled
+  stance in vcod, whose body turns to its yaw over its first frames.
+- Trap: retail draws no props from some eyes in mp_brecourt's bunker
+  (1118 -900 20) and all of them a step away (1180 -860 10). Before a new
+  spot is committed, look at retail's shot from a second eye near it.
 - Full screen, retail's shots carry the display ramp at any `r_gamma`
   under Wine (`cod11-demos.md` 10.4.1). vcod's full screen still needs a
   display of the shot's size. Inside a nested KWin `--virtual` output it

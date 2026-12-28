@@ -592,6 +592,14 @@ impl Cod4Session {
         matches!(self.source, Source::Live { .. })
     }
 
+    /// The live server's address.
+    pub fn server(&self) -> Option<std::net::SocketAddr> {
+        match &self.source {
+            Source::Live { conn, .. } => conn.sock.peer(),
+            _ => None,
+        }
+    }
+
     /// `cl_packetdup`, `cl_maxpackets` and `cl_nodelta`.
     pub fn set_packet_rates(&mut self, dup: i32, max_packets: i32, nodelta: bool) {
         if let Source::Live { conn, .. } = &mut self.source {
@@ -959,15 +967,26 @@ impl Cod4Session {
 
     /// Sends the menu's answers; false when no open menu does anything with the key.
     pub fn menu_key(&mut self, key: crate::play::cod4_menus::MenuKey) -> bool {
-        let Some(gs) = &source_client(&self.source).gamestate else {
-            return false;
-        };
+        self.menu_input(|menus, gs, out| menus.key(key, gs, out))
+            .unwrap_or(false)
+    }
+
+    /// A key for the text field being edited; sends the menu's answers.
+    pub fn menu_edit(&mut self, code: winit::keyboard::KeyCode, text: Option<&str>) {
+        self.menu_input(|menus, gs, out| menus.edit_key(code, text, gs, out));
+    }
+
+    fn menu_input<T>(
+        &mut self,
+        input: impl FnOnce(&mut ScriptMenus, &Gamestate, &mut Vec<String>) -> T,
+    ) -> Option<T> {
+        let gs = source_client(&self.source).gamestate.as_ref()?;
         let mut out = Vec::new();
-        let taken = self.menus.key(key, gs, &mut out);
+        let taken = input(&mut self.menus, gs, &mut out);
         for a in out {
             self.command(&a);
         }
-        taken
+        Some(taken)
     }
 
     /// The mouse over the open script menu: raw counts `d` or a position `at` on a `size` window,
