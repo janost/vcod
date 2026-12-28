@@ -76,7 +76,11 @@ pub fn run(
 ) -> Step {
     // With no ground, or one that moves, an item falls from where it is (0x80908cb; cod4-combat.md
     // 6.1). In flight its `groundEntityNum` is 0, so one met mid-air falls on from rest.
-    if (it.ground == NONE || moves(it.ground)) && it.tr_type != TR_GRAVITY && it.tr_type != 10 {
+    if (it.ground == NONE || moves(it.ground))
+        && !it.hangs
+        && it.tr_type != TR_GRAVITY
+        && it.tr_type != 10
+    {
         it.tr_type = TR_GRAVITY;
         it.start_ms = now;
         it.base = it.origin;
@@ -115,13 +119,34 @@ pub fn run(
         angles.z = (f64::from(angles.z) + 90.0) as f32;
     }
     it.angles = angles;
-    it.tr_type = TR_STATIONARY;
-    it.start_ms = 0;
-    it.duration_ms = 0;
-    it.base = it.origin;
-    it.delta = Vec3::ZERO;
+    it.stand(it.origin);
     // `Trace_GetEntityHitId` (0x811a870).
     it.ground = ground;
+    Step::Kept
+}
+
+/// `FinishSpawningItem` (0x8090df6) on a map's item: it hangs, or lies on what is within 4096 under
+/// it. One that starts solid tries again from 15 lower, then goes.
+pub fn finish_spawning(it: &mut Item4, world: &dyn PmWorld) -> Step {
+    if it.hangs {
+        return Step::Kept;
+    }
+    let to = it.origin - Vec3::Z * 4096.0;
+    let drop = |from| {
+        let tr = world.trace(from, to, ITEM_MINS, ITEM_MAXS, it.id.0, MASK_ITEM);
+        (!tr.startsolid).then_some((from, tr))
+    };
+    let placed = drop(it.origin).or_else(|| drop(it.origin - Vec3::Z * 15.0));
+    let Some((from, tr)) = placed else {
+        log::info!("FinishSpawningItem: startsolid at {}", it.origin);
+        return Step::Freed;
+    };
+    it.ground = tr.entity_num;
+    it.stand(vcod_common::x87::lerp_stored(from, to, tr.fraction));
+    if tr.fraction < 1.0 {
+        it.angles = rest_angles(it.angles, tr.normal);
+        it.angles.z += 90.0;
+    }
     Step::Kept
 }
 
@@ -249,6 +274,7 @@ mod tests {
             origin,
             angles: Vec3::ZERO,
             ground: NONE,
+            hangs: false,
             clip: 0,
             stock: 0,
             alt: Default::default(),
