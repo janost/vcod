@@ -3,6 +3,7 @@
 //! per-light uniform. The projection itself is `vs_dlight` in shader.wgsl
 //! (CoDMP.exe 0x4ff690; docs/research/cod11-shader-scripts.md, section 3).
 
+use crate::cod2_light::PointLights;
 use crate::renderer::gpu_util;
 use crate::renderer::{DEPTH_FORMAT, upload_image};
 use glam::Vec3;
@@ -39,12 +40,31 @@ pub fn from_scene(lights: &[SceneLight]) -> Vec<Dlight> {
         .collect()
 }
 
+/// The lights that shine of `points`.
+pub fn of_points(points: &PointLights) -> Vec<Dlight> {
+    points
+        .iter()
+        .filter(|[at, _]| at[3] > 0.0)
+        .map(|&[[x, y, z, inv_radius], [r, g, b, _]]| Dlight {
+            origin: Vec3::new(x, y, z),
+            radius: inv_radius.recip(),
+            color: Vec3::new(r, g, b),
+        })
+        .collect()
+}
+
 /// Whether `light` can touch a box: the brush model test at 0x4b59f0,
 /// which keeps a light whose origin is within its radius of the box on
 /// every axis. The world's node walk is assumed to cut the same way.
 pub fn reaches(light: &Dlight, origin: Vec3, min: Vec3, max: Vec3) -> bool {
     let r = light.radius;
     (0..3).all(|i| origin[i] - max[i] <= r && min[i] - origin[i] <= r)
+}
+
+/// Whether `light` at `origin` takes a box on CoD2 and CoD4: its nearest point is within the radius
+/// (cod2-materials.md 9.15, cod4-world.md 3.7).
+pub fn reaches_box(light: &Dlight, origin: Vec3, min: Vec3, max: Vec3) -> bool {
+    origin.distance_squared(origin.max(min).min(max)) <= light.radius * light.radius
 }
 
 /// Whether `light` takes a poly (a mark) with these vertices: one lies

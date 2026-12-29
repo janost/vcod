@@ -311,9 +311,9 @@ impl Live {
         }
     }
 
-    /// Where the particle is `age_s` after its spawn
-    /// (`Particle::IntegrateTotalVelocity`, Mac 0xa25fc): both velocities'
-    /// integrals times the life in seconds, plus `gravity * s^2` up.
+    /// Where the particle is `age_s` after its spawn: the path of
+    /// [`Live::velocity`], which `Particle::UpdateOrigin` (Mac 0xa47f0) adds up
+    /// frame by frame.
     pub fn position(&self, age_s: f32) -> Vec3 {
         let p = &self.el.prim;
         let life_s = self.life_ms * 0.001;
@@ -326,7 +326,7 @@ impl Live {
         let v2 = self.integral(Channel::Velocity2X, self.vel2_w, t);
         let d = self.to_frame(v1, p.has(attr::ABSOLUTE_VEL))
             + self.to_frame(v2, p.has(attr::ABSOLUTE_VEL2));
-        self.origin + d * life_s + self.up * (self.gravity * age_s * age_s)
+        self.origin + d * life_s + self.up * (0.5 * self.gravity * age_s * age_s)
     }
 
     /// `Particle::GetTotalVelocity` (Mac 0xa3e5e).
@@ -476,11 +476,13 @@ mod tests {
     }
 
     #[test]
-    fn gravity_is_g_s_squared_without_a_half() {
+    fn gravity_is_an_acceleration() {
         let mut l = rising();
         l.gravity = -100.0;
-        // 25 up from the velocity, -100 * 1^2 from gravity.
-        assert!((l.position(1.0).z - (25.0 - 100.0)).abs() < 1e-3);
+        // 25 up from the velocity curve, half of -100 * 1^2 from gravity.
+        assert!((l.position(1.0).z - (25.0 - 50.0)).abs() < 1e-3);
+        let step = (l.position(1.01) - l.position(0.99)).z / 0.02;
+        assert!((step - l.velocity(1.0).z).abs() < 0.1, "{step}");
     }
 
     #[test]

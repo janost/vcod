@@ -61,7 +61,8 @@ impl Cod4Hud {
                 g.clip_ammo = snap.ps.ammoclip.get(clip).copied().unwrap_or(0);
             }
         }
-        g.action_slots = std::array::from_fn(|k| action_slot(s, snap, k).usable);
+        let selected = self.selection(s, &snap.ps);
+        g.action_slots = std::array::from_fn(|k| action_slot(s, snap, selected, k).usable);
         (g.flashbanged, g.scoped) = self.flashed_and_scoped(s, now);
         if weap_flags & 0x80 != 0 {
             g.fade_dpad = 0.0;
@@ -179,10 +180,9 @@ pub(super) struct ActionSlot {
 /// `k` is 0..4. A weapon slot is active while selected; an alt slot is usable while the selection
 /// or a held primary has an alt mode; a night vision slot always is, active while the goggles are
 /// on.
-pub(super) fn action_slot(s: &Cod4Session, snap: &Snapshot, k: usize) -> ActionSlot {
+pub(super) fn action_slot(s: &Cod4Session, snap: &Snapshot, selected: u8, k: usize) -> ActionSlot {
     use crate::play::cod4_input::{held_words, holds, slot_kind};
     let ps = &snap.ps;
-    let selected = s.input.weapons().0;
     match ps.word(ps_word!(4 "actionSlotType")[k]) {
         slot_kind::WEAPON => {
             let w = ps.word(ps_word!(4 "actionSlotParam")[k]) as u8;
@@ -195,7 +195,7 @@ pub(super) fn action_slot(s: &Cod4Session, snap: &Snapshot, k: usize) -> ActionS
             }
         }
         slot_kind::ALT_WEAPON => {
-            let (w, active) = s.alt_toggle_weapon();
+            let (w, active) = s.alt_toggle_weapon(selected);
             ActionSlot {
                 usable: w != 0,
                 active,
@@ -273,7 +273,9 @@ impl vcod_cod4::menuexp::Env for HudEnv<'_> {
         self.s.menus.open().is_some() || self.board_menu
     }
     fn menu_open(&self, name: &str) -> bool {
-        (self.board_menu && name.eq_ignore_ascii_case(menus::SCOREBOARD_MENU))
+        (self.board_menu
+            && name.eq_ignore_ascii_case(menus::SCOREBOARD_MENU)
+            && menus::board_menu(self.s))
             || self.s.menus.env().menu_open(name)
     }
 }
@@ -340,6 +342,26 @@ mod tests {
         for t in ["  2", "[N]", "[5]"] {
             assert!(texts.iter().any(|x| x == t), "no {t:?} in {texts:?}");
         }
+        // The dead hold no weapon and keep the launcher's slot, empty (0x457840).
+        let mut dead = Vec::new();
+        replay_in("play-1.7-kill-target.txt", true, |hud, s, now| {
+            let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
+                return;
+            };
+            if snap.ps.word(ps_word!("pm_type")) == PM_DEAD {
+                let slots = hud.dpad(l, s, snap, &hud.env(s, now, &shell));
+                let text = |d| match d {
+                    OwnerDraw::Text { text, .. } => Some(text),
+                    _ => None,
+                };
+                dead.push(slots.into_iter().filter_map(text).collect::<Vec<_>>());
+            }
+        });
+        let empty = ["[N]", "  0", "[5]"];
+        assert!(
+            !dead.is_empty() && dead.iter().all(|t| *t == empty),
+            "{dead:?}"
+        );
     }
 
     /// vcod's default bind, F (cod4-hud.md 8).

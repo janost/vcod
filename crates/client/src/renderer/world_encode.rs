@@ -15,6 +15,20 @@ pub(super) struct PrepassParts {
     pub(super) load: bool,
 }
 
+/// The frame's point lights and what they draw over ([`Renderer::encode_points`]).
+pub(super) struct PointPass<'a> {
+    world_list: &'a [WorldItem],
+    ent_draws: &'a [EntDraw],
+    /// Per instance, whether a light reaches it.
+    ents: Vec<bool>,
+    gun: bool,
+    /// The item the pass draws before, past the last that sorts up to decal.
+    pub(super) at: usize,
+}
+
+/// Farther along an axis than any stock view model ends from the eye, in units.
+const GUN_REACH: f32 = 100.0;
+
 /// Whether world draw `kind` takes the depth prepass
 /// ([`cod2::LitBind::prepass`]): only the lit family's opaque ones.
 pub(super) fn takes_prepass(world: &WorldGpu, kind: DrawRef) -> bool {
@@ -366,7 +380,9 @@ impl Renderer {
                 .get(i as usize + 1)
                 .is_none_or(|n| n.src != fd.src);
             let batch = ranges[fd.src as usize].batch;
-            if dlights && last_stage && !Self::dlight_runs_of(world, set, batch).is_empty() {
+            // CoD1's: the runs of CoD2 and CoD4 are `encode_points`'
+            let lit = !world.dlights_of_batch[batch as usize].is_empty();
+            if dlights && last_stage && lit && !Self::dlight_runs_of(world, set, batch).is_empty() {
                 // direct draws that put the world's indices back after
                 // them, so the world stays bound
                 enc.flush(sink, draws);
@@ -755,23 +771,159 @@ impl Renderer {
         mark_draws
     }
 
-    /// The CoD2 point lights on the opaque world, over the layers and marks drawn on it: every
-    /// layer adds its own (cod2-materials.md 9.15).
-    pub(super) fn encode_world_points(
+    /// Surface `d` of the view model. `bound` is the part whose draws came last; none binds the gun's
+    /// depth range, groups and buffers first.
+    pub(super) fn encode_gun_item(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        world: &WorldGpu,
-        world_list: &[WorldItem],
+        d: &EntDraw,
+        bound: Option<u32>,
+        depth: Depth,
     ) {
-        let Some(c2) = &world.cod2 else {
-            return;
-        };
+        let vmp = &self.vm_pass;
+        let (part, surf) = (d.inst as usize, d.surf as usize);
+        let model = &vmp.models[part];
+        if bound.is_none() {
+            let (w, h) = (self.config.width as f32, self.config.height as f32);
+            pass.set_viewport(0.0, 0.0, w, h, 0.0, self.dynamic.gun_depth_range());
+            pass.set_bind_group(0, &vmp.uniform_bg, &[]);
+            pass.set_bind_group(1, &self.tables.group, &[]);
+            tally(&self.census, |c| c.bind_groups += 2);
+            let pool = &self.dynamic.pool;
+            pass.set_vertex_buffer(0, pool.vertex().slice(..));
+            pass.set_index_buffer(pool.index().slice(..), wgpu::IndexFormat::Uint16);
+        }
+        if bound != Some(d.inst) {
+            let bones = model.bones.as_ref().expect("view model bones");
+            pass.set_bind_group(2, &bones.bg, &[]);
+            tally(&self.census, |c| c.bind_groups += 1);
+        }
+        draw_vm_stages(
+            pass,
+            &self.dynamic.materials,
+            &self.tables.ent_records,
+            vmp.images[part][surf],
+            &vmp.skins[part][surf],
+            &model.surfaces[surf],
+            depth,
+            &self.census,
+        );
+    }
+
+    /// What the frame's point lights reach of its draws; `None` without a light or with nothing to
+    /// light. `at` gives [`PointPass::at`].
+    pub(super) fn point_pass<'a>(
+        &self,
+        eye: glam::Vec3,
+        world_list: &'a [WorldItem],
+        ent_draws: &'a [EntDraw],
+        at: impl FnOnce() -> usize,
+    ) -> Option<PointPass<'a>> {
+        let lights = dlight::of_points(&self.point_lights());
+        let world = self.world.as_ref().filter(|_| !lights.is_empty())?;
+        let d = &self.dynamic;
+        let cod4 = d.cod4_light.is_some();
+        let ents: Vec<bool> = (0..d.instances.len())
+            .map(|k| cod4 && instance_reached(d, k, &lights))
+            .collect();
+        let gun = cod4
+            && ent_draws.iter().any(|e| e.gun)
+            && lights
+                .iter()
+                .any(|l| dlight::reaches_box(l, l.origin, eye - GUN_REACH, eye + GUN_REACH));
+        let any = gun || ents.contains(&true) || !world.dlight_runs.is_empty();
+        any.then(|| PointPass {
+            world_list,
+            ent_draws,
+            ents,
+            gun,
+            at: at(),
+        })
+    }
+
+    /// The frame's point lights over `items`, all that is drawn up to the decals: on CoD2 every
+    /// layer adds its own (cod2-materials.md 9.15), on CoD4 what the target's alpha says the layers
+    /// over it left (cod4-world.md 3.7).
+    pub(super) fn encode_points(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        points: &PointPass,
+        items: &[SortedItem],
+    ) {
+        let world = self.world.as_ref().expect("a light reaches its draws");
+        let c2 = world.cod2.as_ref().expect("a CoD2 or CoD4 map");
+        let &PointPass {
+            world_list,
+            ent_draws,
+            ..
+        } = points;
+        let d = &self.dynamic;
         pass.set_bind_group(0, &self.camera_bg, &[]);
         pass.set_bind_group(1, &self.tables.group, &[]);
+        if let Some(clear) = &c2.clear_alpha {
+            pass.set_pipeline(clear);
+            pass.draw(0..3, 0..1);
+        }
+        // the gun is before all else
+        let mut part = None;
+        for item in items.iter().rev().filter(|_| points.gun) {
+            if let SortedItem::Model(mi) = *item
+                && ent_draws[mi].gun
+            {
+                self.encode_gun_item(pass, &ent_draws[mi], part, Depth::Points);
+                part = Some(ent_draws[mi].inst);
+            }
+        }
+        if part.is_some() {
+            let (w, h) = (self.config.width as f32, self.config.height as f32);
+            pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
+            pass.set_bind_group(0, &self.camera_bg, &[]);
+        }
+        pass.set_bind_group(2, &d.bone_bg, &[]);
         pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
+        let geo = GeometryBufs {
+            world: world.geometry().world.map(|w| GeomBuf {
+                indices: &world.dlight_index_buf,
+                ..w
+            }),
+            ..d.pool.geometry()
+        };
         let mut enc = RunEncoder::default();
         let args = &mut *self.frame_draws.borrow_mut();
-        for &WorldItem { set, draw: i, .. } in world_list {
+        // the world's base hides nothing of itself, so its draws go last and by pipeline
+        let mut base: Vec<(RunKey, Vec<Args>)> = Vec::new();
+        for item in items.iter().rev() {
+            let wi = match *item {
+                SortedItem::World(wi) => wi,
+                SortedItem::Model(mi) if !ent_draws[mi].gun => {
+                    let e = &ent_draws[mi];
+                    let model = &d.models[d.instances[e.inst as usize].0];
+                    let skin = &model.skins[e.surf as usize];
+                    let lit = skin.stages.first().is_some_and(|st| st.points.is_some());
+                    if lit && points.ents[e.inst as usize] {
+                        let surf = &model.vm.surfaces[e.surf as usize];
+                        draw_ent_stages(
+                            pass,
+                            (&mut enc, args),
+                            &geo,
+                            &d.materials,
+                            &self.tables.ent_records,
+                            (model.vm.skin_images[surf.skin], skin, surf.base_vertex),
+                            &EntJoin {
+                                items: 1,
+                                indices: surf.first_index..surf.first_index + surf.index_count,
+                                instances: e.inst..e.inst + 1,
+                            },
+                            Depth::Points,
+                        );
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            let WorldItem {
+                set, draw: i, sort, ..
+            } = world_list[wi];
             let (ranges, frame_draws, _) = self
                 .world_sets(world)
                 .nth(set)
@@ -780,27 +932,41 @@ impl Renderer {
             let DrawRef::Stage(sb_idx) = fd.kind else {
                 continue;
             };
-            let sb = &world.stage_batches[sb_idx as usize];
-            if sb.cod2.is_none_or(|l| l.entry != cod2::LitEntry::Opaque) {
+            let lit = world.stage_batches[sb_idx as usize].cod2;
+            let Some(pipeline) = lit.as_ref().and_then(|l| c2.points_pipeline(l)) else {
                 continue;
-            }
-            let range = &ranges[fd.src as usize];
+            };
+            let batch = ranges[fd.src as usize].batch;
             let key = RunKey {
-                pipeline: c2.points_pipeline(sb.state.two_sided).clone(),
+                pipeline: pipeline.clone(),
                 geometry: Geometry::World,
             };
-            let a = Args {
-                index_count: range.count,
-                instance_count: 1,
-                first_index: range.first,
-                base_vertex: 0,
-                first_instance: world.record(set, sb_idx),
-            };
-            enc.draw(pass, args, &world.geometry(), (&key, DrawKind::World), a);
+            for run in Self::dlight_runs_of(world, set, batch) {
+                let a = Args {
+                    index_count: run.draw.count,
+                    instance_count: 1,
+                    first_index: run.draw.first,
+                    base_vertex: 0,
+                    first_instance: world.record(set, sb_idx),
+                };
+                if sort > SORT_OPAQUE {
+                    enc.draw(pass, args, &geo, (&key, DrawKind::World), a);
+                    continue;
+                }
+                match base.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, draws)) => draws.push(a),
+                    None => base.push((key.clone(), vec![a])),
+                }
+            }
+        }
+        for (key, draws) in base {
+            for a in draws {
+                enc.draw(pass, args, &geo, (&key, DrawKind::World), a);
+            }
         }
         enc.break_run(pass, args);
         tally(&self.census, |c| {
-            c.bind_groups += 2;
+            c.bind_groups += 3;
             *c += enc.census;
         });
     }

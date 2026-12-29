@@ -275,6 +275,7 @@ pub(crate) fn harness_wgsl(fs: &str) -> String {
             include_str!("cod2_model.wgsl"),
             include_str!("cod2_point.wgsl"),
             // no shadow map bound: the baked visibility
+            "fn frame_point(i: i32) -> PointLight { return PointLight(vec4(0.0), vec4(0.0)); }\n",
             "fn cod4_sun_visibility(p: vec3<f32>, baked: f32) -> f32 { return baked; }\n",
             "fn cod4_spot_visibility(p: vec3<f32>, l: vec3<f32>, baked: f32) -> f32 { return baked; }\n"
         ),

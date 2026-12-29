@@ -23,6 +23,13 @@ pub(super) const HINT_MENUS: [&str; 3] = ["mantlehint", "invalidcmdhint", "holdb
 /// The UI menu `+scores` opens (`iw3mp.exe` 0x42aaa0, string 0x6e8f3c).
 pub(super) const SCOREBOARD_MENU: &str = "scoreboard";
 
+/// [`SCOREBOARD_MENU`] comes up with the board where the server precached it, and never beside an
+/// open script menu (cod4-hud.md 23).
+pub(super) fn board_menu(s: &Cod4Session) -> bool {
+    let slot = |gs| crate::play::cod4_menus::menu_slot(gs, SCOREBOARD_MENU);
+    s.menus.open().is_none() && s.gamestate().and_then(slot).is_some()
+}
+
 const OD_HOLD_BREATH: i32 = 71;
 const OD_MANTLE: i32 = 80;
 const OD_INVALID_CMD: i32 = 113;
