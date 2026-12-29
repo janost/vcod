@@ -722,7 +722,7 @@ impl From<&UiItem> for Size {
 /// The font a `textfont` handle draws in (ui_mp_x86.dll 1.1 0x400079e0,
 /// CoD2MP_s.exe 0x532410; cod11-front-end.md 20.9): 4 goes by drawn size, any
 /// unknown one to the default pick.
-fn ui_font(fonts: &UiFonts, font: i32, scale: f32, screen_h: f32) -> &font::Font {
+pub(crate) fn ui_font(fonts: &UiFonts, font: i32, scale: f32, screen_h: f32) -> &font::Font {
     match font {
         2 => &fonts.big,
         3 => &fonts.small,
