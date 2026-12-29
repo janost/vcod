@@ -51,9 +51,6 @@ use player::{DamageFeedback, PlayerHud, PlayerView};
 use scope::GunPose;
 use scoreboard::Scoreboard;
 
-/// A HUD-scale setting would change only this.
-pub const HUD_SCALE: f32 = 1.0;
-
 /// One screen-space textured quad, pixel coordinates with the origin at
 /// the top-left of the window. The renderer converts to clip space.
 pub struct HudQuad {

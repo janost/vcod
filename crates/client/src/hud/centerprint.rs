@@ -18,10 +18,10 @@ const FADE_MS: i32 = 100;
 /// most this many.
 const LINE_CHARS: usize = 75;
 
-/// `CG_Obituary`'s print: y 400 (UO 390), character width 9.6.
+/// `CG_Obituary`'s print: y 400 (UO 390), character width 9.6, an int to the draw.
 pub const OBITUARY_Y: i32 = 400;
 pub const OBITUARY_Y_UO: i32 = 390;
-const OBITUARY_CHAR_WIDTH: f32 = 9.6;
+const SCALE: f32 = 9.0 * 0.03125;
 /// CoD2's `cg_centerPrintY` default (registered in `CG_Init`, Mac 0x145214).
 const COD2_CENTER_Y: f32 = -60.0;
 
@@ -45,7 +45,6 @@ pub struct CenterPrint {
     /// `cg.centerPrintTime`: the print's time plus [`HOLD_MS`]; 0 is none.
     start: i32,
     y: i32,
-    char_width: i32,
     /// CoD2's layout: `cg_centerPrintY` (-60) up from the bottom, not `y`
     /// down from the top (cod2-hud.md 15).
     pub cod2: bool,
@@ -58,7 +57,6 @@ impl CenterPrint {
         self.lines = line_count(&self.text);
         self.start = now_ms + HOLD_MS;
         self.y = y;
-        self.char_width = OBITUARY_CHAR_WIDTH as i32;
     }
 
     pub fn clear(&mut self) {
@@ -73,14 +71,13 @@ impl CenterPrint {
             self.start = 0;
             return;
         };
-        let scale = self.char_width as f32 * 0.03125;
         // Style 3 (CoD1 0x30015cea, CoD2MP_s.exe 0x4c8545).
         let style = if self.cod2 {
             TextStyle::COD2
         } else {
             TextStyle::SHADOWED
         };
-        let pen = Pen::pick(fonts, Slot::Default, scale, style, v);
+        let pen = Pen::pick(fonts, Slot::Default, SCALE, style, v);
         // Traps 0x35 and 0x34 return ints.
         let h = pen.height().trunc();
         let mut y = if self.cod2 {

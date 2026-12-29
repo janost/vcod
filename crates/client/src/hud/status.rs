@@ -63,18 +63,17 @@ pub fn read_status(
 
 /// Two centered lines: `"{allies}  {gametype}  {axis}"`, then the timer.
 pub fn build(s: &Status, font: &Font, screen_w: f32, out: &mut Vec<HudQuad>) {
-    let scale = super::HUD_SCALE;
     let mut text = |s: &str, y: f32| {
-        let at = [(screen_w - font::measure(font, s, scale)) / 2.0, y];
+        let at = [(screen_w - font::measure(font, s, 1.0)) / 2.0, y];
         let style = font::TextStyle::Shadow(0.8);
-        font::layout(font, s, at, scale, None, font::COLORS[7], style, 1.0, out);
+        font::layout(font, s, at, 1.0, None, font::COLORS[7], style, 1.0, out);
     };
 
     let line = format!("{}  {}  {}", s.allies, s.gametype, s.axis);
     text(&line, TOP_Y);
 
     if let Some(timer) = &s.timer {
-        text(timer, TOP_Y + font.line_height(scale));
+        text(timer, TOP_Y + font.line_height(1.0));
     }
 }
 

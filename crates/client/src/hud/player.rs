@@ -633,7 +633,7 @@ impl WeaponNameFade {
 }
 
 /// `0x30019a30`: full for `total` ms from `start`, the last 100 fading out.
-pub fn fade_color_alpha(start: Option<i32>, total: i32, now: i32) -> Option<f32> {
+fn fade_color_alpha(start: Option<i32>, total: i32, now: i32) -> Option<f32> {
     let start = start.filter(|&s| s != 0)?;
     let left = total - (now - start);
     (now - start < total).then_some(if left < 100 { left as f32 * 0.01 } else { 1.0 })
@@ -730,7 +730,7 @@ impl CompassSpring {
 }
 
 /// The health bar's filled share, 0..1.
-pub fn health_fraction(health: i32, max_health: i32) -> f32 {
+fn health_fraction(health: i32, max_health: i32) -> f32 {
     if health == 0 || max_health == 0 {
         return 0.0;
     }
@@ -843,7 +843,7 @@ fn ammo(p: &PlayerView, cx: &Context, item: &UiItem, v: &Virtual, out: &mut Vec<
 /// How far each crosshair arm sits off the centre, in virtual pixels. `fov` is
 /// the drawn view's; the side arms read the fov of a 4:3 view as tall, since
 /// the grid is the window's height.
-pub fn arm_offset(
+fn arm_offset(
     def: &WeaponDef,
     stance: &SpreadStance,
     aim_spread_scale: f32,
@@ -862,7 +862,7 @@ pub fn arm_offset(
 /// The images are sized in window pixels; only the arms' travel scales with the
 /// screen. `raising` picks `adsCrosshairInFrac` over `adsCrosshairOutFrac`.
 /// Under a scope overlay it fades with the zoom tail.
-pub fn crosshair(
+fn crosshair(
     def: &WeaponDef,
     p: &PlayerView,
     raising: bool,
@@ -927,7 +927,7 @@ pub fn crosshair(
 /// 0x30016610: the mounted gun's `reticleCenter`, `reticleCenterSize`
 /// virtual units square on the screen's centre, at `cg_crosshairAlpha`.
 /// Unlike the weapon reticle's, the size takes the screen scale.
-pub fn turret_reticle(def: &WeaponDef, v: &Virtual, out: &mut Vec<HudQuad>) {
+fn turret_reticle(def: &WeaponDef, v: &Virtual, out: &mut Vec<HudQuad>) {
     let Some(center) = &def.reticle_center else {
         return;
     };
@@ -938,7 +938,7 @@ pub fn turret_reticle(def: &WeaponDef, v: &Virtual, out: &mut Vec<HudQuad>) {
 
 /// The arms fade as the spread opens and as a scope comes up, down to
 /// `cg_crosshairAlphaMin`.
-pub fn arm_alpha(aim_spread_scale: f32, fade: f32) -> f32 {
+fn arm_alpha(aim_spread_scale: f32, fade: f32) -> f32 {
     ((1.0 - aim_spread_scale / 255.0) * fade * CROSSHAIR_ALPHA).max(CROSSHAIR_ALPHA_MIN)
 }
 

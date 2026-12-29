@@ -40,15 +40,7 @@ impl MatchTimeout {
             self.seen = Some((time, text));
             return;
         }
-        // `atol`
-        let digits: String = time
-            .trim_start()
-            .chars()
-            .enumerate()
-            .take_while(|&(i, c)| c.is_ascii_digit() || (i == 0 && c == '-'))
-            .map(|(_, c)| c)
-            .collect();
-        let ms = digits.parse::<i32>().unwrap_or(0);
+        let ms = vcod_common::text::atoi_msvc(&time);
         self.end_ms = (ms != 0).then(|| now_ms.saturating_add(ms));
         self.from_gamestate = fresh && ms != 0;
         self.seen = Some((time, text));
