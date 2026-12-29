@@ -1394,7 +1394,6 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             cod4: em.cod4,
             lit: cx.light.map_or(Vec3::ONE, |l| lit_scale(l, em.light_frac)),
             order: Order {
-                start: spawn_pos(at),
                 instance: cx.instance,
                 owner: cx.owner,
                 effect: cx.sort.unwrap_or(em.sort_order[1]),
@@ -1826,11 +1825,10 @@ fn update_origin(
     true
 }
 
-/// What a CoD4 sprite is ordered by (cod4-effects.md 20): its effect's origin, play, owner and
-/// sort order, and its own.
+/// What a CoD4 sprite is ordered by (cod4-effects.md 20) beside `played_at`: its effect's play,
+/// owner and sort order, and its own.
 #[derive(Clone, Copy, Default)]
 struct Order {
-    start: Vec3,
     instance: u64,
     owner: u64,
     effect: u8,
@@ -3054,7 +3052,7 @@ impl FxSystem {
             let i = *at.entry(o.instance).or_insert_with(|| {
                 let bolt = p.bolt.and_then(|b| self.bolts.get(&b));
                 found.push(Group {
-                    dist2: bolt.map_or(o.start, |f| f.origin).distance_squared(eye),
+                    dist2: bolt.map_or(p.played_at, |f| f.origin).distance_squared(eye),
                     owner: o.owner,
                     sort: o.effect,
                     draws: Draws::Sprites(Vec::new()),
