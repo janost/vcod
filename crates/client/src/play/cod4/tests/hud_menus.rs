@@ -53,7 +53,7 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
         let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = Cod4Hud::default();
         hud.load(install.home(), "mp_crash");
-        let shell = Shell::new();
+        let shell = Shell::cod4();
         let size = (640.0, 480.0);
         let drawn = |hud: &Cod4Hud, s: &Cod4Session, now: i32, m: &str| {
             let tex = hud.texture_of(m);
@@ -141,7 +141,7 @@ fn cod4_live_trailing_score_bars_flip_the_backdrop_in_place() {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let mut hud = Cod4Hud::default();
             hud.load(install.home(), "mp_crash");
-            let shell = Shell::new();
+            let shell = Shell::cod4();
             let backdrop = |hud: &Cod4Hud, s: &Cod4Session, now: i32| {
                 let tex = hud.texture_of("scorebar_backdrop");
                 hud.build(s, (640.0, 480.0), now, None, &shell)
@@ -211,7 +211,7 @@ fn cod4_live_hud_places_by_the_window_under_window_aspect() {
         let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = Cod4Hud::default();
         hud.load(install.home(), "mp_crash");
-        let shell = Shell::new();
+        let shell = Shell::cod4();
         let mut now = run(s, &mut hud, t0, 2500);
         if hud.set_scores(true, now) {
             s.command("score");
@@ -334,7 +334,7 @@ fn cod4_live_xp_fill_keeps_its_share_under_window_aspect() {
         let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = Cod4Hud::default();
         hud.load(install.home(), "mp_crash");
-        let shell = Shell::new();
+        let shell = Shell::cod4();
         let now = run(s, &mut hud, t0, 2500);
         hud.set_scores(false, now);
         let view = Some((glam::Vec3::ZERO, 0.0));

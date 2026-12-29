@@ -55,7 +55,7 @@ pub(crate) fn rig(root: &Path, map: &str, addr: std::net::SocketAddr) -> anyhow:
         r.set_material_lib(m.materials.clone());
         r.load_world(&m.bsp, &fs)?;
     }
-    let shell = crate::console::shell::Shell::new();
+    let shell = crate::console::shell::Shell::cod4();
     let localized = vcod_common::localize::Localized::load(&fs, "english");
     let ui = crate::frontend::Ui::without_menus(&fs);
     let mut audio = AudioSystem::with_aliases(
@@ -63,7 +63,7 @@ pub(crate) fn rig(root: &Path, map: &str, addr: std::net::SocketAddr) -> anyhow:
         AudioOpts {
             enabled: false,
             volume: shell.cvar_f32("mss_volume"),
-            rate: bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
+            rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
         },
         Default::default(),
     );
@@ -746,7 +746,7 @@ fn ridden_heads(root: &Path, addr: SocketAddr) -> Option<[Option<f32>; 3]> {
         }
         // Four seconds in first person, then in third.
         let third = spawned.is_some_and(|t| clk_since(t) > Duration::from_secs(4));
-        shell.set_for_run("cg_thirdPerson", if third { "1" } else { "0" });
+        shell.force("cg_thirdPerson", if third { "1" } else { "0" });
         let time = clk_since(start).as_secs_f64();
         let mut cx = ClientFrame {
             fs: &fs,

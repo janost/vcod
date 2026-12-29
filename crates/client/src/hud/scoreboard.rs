@@ -90,6 +90,9 @@ pub struct Style {
     /// Every string's style: 1.1's draws all pass 3 (`0x30029cc0` on),
     /// CoD2's `UI_DrawText` 3 (CoD2MP_s.exe 0x4d9067..0x4da19f).
     text_style: TextStyle,
+    /// What `cg_scoreboardScrollStep` is held to: 1.1's has no bounds, and vcod takes no
+    /// negative one, which would scroll the wrong way.
+    step: (i32, i32),
 }
 
 /// 1.1's board (`0x3002b650`); 1.5 and United Offensive draw it too.
@@ -105,6 +108,7 @@ pub const COD1: Style = Style {
     shrink_cells: false,
     title_fixed_left: true,
     text_style: TextStyle::SHADOWED,
+    step: (0, i32::MAX),
 };
 
 /// CoD2 1.3's (cod2-hud.md 13): `cg_scoreboardBannerHeight` 24 draws the
@@ -122,6 +126,7 @@ pub const COD2: Style = Style {
     shrink_cells: true,
     title_fixed_left: false,
     text_style: TextStyle::COD2,
+    step: (1, 8),
 };
 
 /// One `b` row (doc section 3). `team` is not on the wire: `parse_scores`
@@ -335,11 +340,15 @@ impl Scoreboard {
         (since >= 0 && left > 0).then_some(left as f32 * 0.01)
     }
 
+    fn step(&self, step: i32) -> i32 {
+        step.clamp(self.style.step.0, self.style.step.1)
+    }
+
     /// Mouse wheel, page up and keypad page up while held
     /// (`0x30027180`): `step` items back toward the top.
     pub fn scroll_up(&mut self, step: i32) {
         if self.scroll > 0 {
-            self.scroll = (self.scroll - step).max(0);
+            self.scroll = (self.scroll - self.step(step)).max(0);
         }
     }
 
@@ -347,7 +356,8 @@ impl Scoreboard {
     /// board that ran out of room moves, at most to its last item.
     pub fn scroll_down(&mut self, step: i32) {
         if self.overflowed {
-            self.scroll = (self.scroll + step).min(self.entries.len() as i32 - 1);
+            let to = self.scroll.saturating_add(self.step(step));
+            self.scroll = to.min(self.entries.len() as i32 - 1);
         }
     }
 
@@ -1265,6 +1275,15 @@ mod tests {
         assert_eq!(board.scroll, 1);
         assert!(board.take_cycle(true, 2));
         assert_eq!(board.scroll, 0);
+        board.take_cycle(false, -3);
+        assert_eq!(board.scroll, 0, "a negative step");
+        board.take_cycle(false, 1);
+        board.take_cycle(false, i32::MAX);
+        assert_eq!(board.scroll, board.entries.len() as i32 - 1, "past the end");
+        board.scroll = 0;
+        board.style = &COD2;
+        board.take_cycle(false, 20);
+        assert_eq!(board.scroll, 8, "CoD2's bound");
         board.release(1.0);
         assert!(!board.take_cycle(false, 3));
     }

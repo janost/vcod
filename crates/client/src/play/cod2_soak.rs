@@ -77,7 +77,7 @@ pub(crate) fn rig(map: &str, addr: SocketAddr) -> anyhow::Result<Rig> {
         AudioOpts {
             enabled: false,
             volume: shell.cvar_f32("mss_volume"),
-            rate: bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
+            rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
         },
     );
     audio.on_gamestate(map);
@@ -252,7 +252,7 @@ pub(crate) fn step(
     }
     let t2e = Instant::now();
     let aspect = r.aspect();
-    let widescreen = shell.cvar_f32("vc_widescreen") != 0.0;
+    let widescreen = shell.cvar_bool("vc_widescreen");
     let fly_fov = crate::camera::view_fov_x(crate::camera::DEFAULT_FOV_DEG, aspect, widescreen);
     let view = sess.draw_view(
         fs,
