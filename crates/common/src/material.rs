@@ -313,7 +313,6 @@ pub enum PolygonOffset {
 pub struct ClassedStage {
     pub class: DrawClass,
     pub depth_write: bool,
-    pub bias: bool,
     pub two_sided: bool,
 }
 /// The engine's default image (`*default`, `R_CreateDefaultImage` 0x4f0380);
@@ -750,7 +749,6 @@ impl Material {
         Some(ClassedStage {
             class,
             depth_write: st.writes_depth(),
-            bias: self.depth_bias.is_some(),
             two_sided: self.cull == Cull::None,
         })
     }
@@ -1504,121 +1502,53 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_classes_by_its_blend_depth_write_offset_and_cull() {
+    fn a_stage_classes_by_its_blend_depth_write_and_cull() {
         use BlendFactor::*;
         use DrawClass::{Additive, Blend, Opaque};
         let alpha = Some((SrcAlpha, OneMinusSrcAlpha));
         let zero = Some((One, Zero));
-        let offset = Some(PolygonOffset::Single);
-        let classed = |class, depth_write, bias, two_sided| ClassedStage {
+        let classed = |class, depth_write, two_sided| ClassedStage {
             class,
             depth_write,
-            bias,
             two_sided,
         };
-        for (blend, depth_write, depth_bias, cull, want) in [
-            (
-                None,
-                None,
-                None,
-                Cull::Back,
-                classed(Opaque, true, false, false),
-            ),
-            (
-                None,
-                Some(true),
-                None,
-                Cull::Back,
-                classed(Opaque, true, false, false),
-            ),
-            (
-                None,
-                Some(false),
-                None,
-                Cull::Back,
-                classed(Opaque, false, false, false),
-            ),
-            (
-                alpha,
-                None,
-                None,
-                Cull::Back,
-                classed(Blend, false, false, false),
-            ),
-            (
-                alpha,
-                Some(true),
-                None,
-                Cull::Back,
-                classed(Blend, true, false, false),
-            ),
-            (
-                zero,
-                None,
-                None,
-                Cull::Back,
-                classed(Blend, true, false, false),
-            ),
-            (
-                zero,
-                Some(false),
-                None,
-                Cull::Back,
-                classed(Blend, false, false, false),
-            ),
+        for (blend, depth_write, cull, want) in [
+            (None, None, Cull::Back, classed(Opaque, true, false)),
+            (None, Some(true), Cull::Back, classed(Opaque, true, false)),
+            (None, Some(false), Cull::Back, classed(Opaque, false, false)),
+            (alpha, None, Cull::Back, classed(Blend, false, false)),
+            (alpha, Some(true), Cull::Back, classed(Blend, true, false)),
+            (zero, None, Cull::Back, classed(Blend, true, false)),
+            (zero, Some(false), Cull::Back, classed(Blend, false, false)),
             (
                 Some((One, One)),
                 None,
-                None,
                 Cull::Back,
-                classed(Additive, false, false, false),
+                classed(Additive, false, false),
             ),
             (
                 Some((SrcAlpha, One)),
                 None,
-                None,
                 Cull::Back,
-                classed(Additive, false, false, false),
+                classed(Additive, false, false),
             ),
             (
                 Some((DstColor, SrcAlphaSaturate)),
                 None,
-                None,
                 Cull::Back,
-                classed(Additive, false, false, false),
+                classed(Additive, false, false),
             ),
             (
                 Some((One, OneMinusSrcColor)),
                 None,
-                None,
                 Cull::Back,
-                classed(Blend, false, false, false),
+                classed(Blend, false, false),
             ),
-            (
-                None,
-                None,
-                None,
-                Cull::None,
-                classed(Opaque, true, false, true),
-            ),
-            (
-                None,
-                None,
-                offset,
-                Cull::Back,
-                classed(Opaque, true, true, false),
-            ),
-            (
-                alpha,
-                Some(true),
-                offset,
-                Cull::None,
-                classed(Blend, true, true, true),
-            ),
+            (None, None, Cull::None, classed(Opaque, true, true)),
+            (alpha, Some(true), Cull::None, classed(Blend, true, true)),
         ] {
             let material = Material {
                 cull,
-                depth_bias,
                 stages: vec![Stage {
                     bundles: Vec::new(),
                     blend,
@@ -1633,7 +1563,7 @@ mod tests {
             assert_eq!(
                 material.classify_stage(0),
                 Some(want),
-                "{blend:?} {depth_write:?} {depth_bias:?} {cull:?}"
+                "{blend:?} {depth_write:?} {cull:?}"
             );
         }
     }

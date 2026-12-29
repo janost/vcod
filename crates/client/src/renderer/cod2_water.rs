@@ -8,9 +8,9 @@ use std::collections::HashMap;
 use vcod_common::asset_source::AssetSource;
 
 use super::cod2::{M_NOFOG, load_cube_faces, make_lit_pipeline, tex_entry, upload_cube};
-use super::{StageVariant, depth_bias, write_level};
+use super::{DrawState, StageVariant, depth_bias, write_level};
 use vcod_common::assets::{Image, ImageData};
-use vcod_common::material::{Material, PolygonOffset, WaterLit};
+use vcod_common::material::{Material, WaterLit};
 use vcod_common::rng::GlibcRand;
 use vcod_common::water::WaterSetup;
 
@@ -73,20 +73,14 @@ impl WaterSim {
 
 /// The loaded map's water draws.
 pub(super) struct Waters {
-    pipelines: HashMap<(usize, bool, Option<PolygonOffset>), wgpu::RenderPipeline>,
+    pipelines: HashMap<DrawState, wgpu::RenderPipeline>,
     pub material_bgs: Vec<wgpu::BindGroup>,
     pub sims: Vec<WaterSim>,
 }
 
 impl Waters {
-    pub fn pipeline(
-        &self,
-        v: StageVariant,
-        two_sided: bool,
-        offset: Option<PolygonOffset>,
-    ) -> &wgpu::RenderPipeline {
-        let (slot, ..) = super::cod2::variant_state(v).expect("water draws take a lit variant");
-        &self.pipelines[&(slot, two_sided, offset)]
+    pub fn pipeline(&self, state: DrawState) -> &wgpu::RenderPipeline {
+        &self.pipelines[&state]
     }
 }
 
@@ -99,23 +93,17 @@ pub(super) struct WaterKeep {
     material_layout: wgpu::BindGroupLayout,
     sim_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    pipelines: HashMap<(usize, bool, Option<PolygonOffset>), wgpu::RenderPipeline>,
+    pipelines: HashMap<DrawState, wgpu::RenderPipeline>,
 }
 
 /// Builds [`Waters`] during a world load.
 pub(super) struct WaterBuilder {
-    module: wgpu::ShaderModule,
-    layout: wgpu::PipelineLayout,
-    material_layout: wgpu::BindGroupLayout,
-    sim_layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
+    keep: WaterKeep,
     /// One `rand()` stream for every setup, as retail's.
     rng: GlibcRand,
     material_of: HashMap<String, u32>,
-    /// Every pipeline made, an earlier load's included.
-    made: HashMap<(usize, bool, Option<PolygonOffset>), wgpu::RenderPipeline>,
     /// This load's.
-    pipelines: HashMap<(usize, bool, Option<PolygonOffset>), wgpu::RenderPipeline>,
+    pipelines: HashMap<DrawState, wgpu::RenderPipeline>,
     /// This load's pipelines no load made yet, built at once in
     /// [`Self::finish`].
     todo: Vec<WaterPipeline>,
@@ -123,13 +111,8 @@ pub(super) struct WaterBuilder {
     sims: Vec<WaterSim>,
 }
 
-/// A water pipeline to build: its key, blend, depth write and target.
-type WaterPipeline = (
-    (usize, bool, Option<PolygonOffset>),
-    Option<wgpu::BlendState>,
-    bool,
-    (wgpu::TextureFormat, u32),
-);
+/// A water pipeline to build, and its target.
+type WaterPipeline = (DrawState, (wgpu::TextureFormat, u32));
 
 impl WaterBuilder {
     /// A builder over an earlier load's `keep`, or a new one.
@@ -138,16 +121,10 @@ impl WaterBuilder {
         camera_layout: &wgpu::BindGroupLayout,
         keep: Option<WaterKeep>,
     ) -> Self {
-        let keep = keep.unwrap_or_else(|| WaterKeep::new(device, camera_layout));
         WaterBuilder {
-            module: keep.module,
-            layout: keep.layout,
-            material_layout: keep.material_layout,
-            sim_layout: keep.sim_layout,
-            sampler: keep.sampler,
+            keep: keep.unwrap_or_else(|| WaterKeep::new(device, camera_layout)),
             rng: GlibcRand::new(1),
             material_of: HashMap::new(),
-            made: keep.pipelines,
             pipelines: HashMap::new(),
             todo: Vec::new(),
             material_bgs: Vec::new(),
@@ -219,16 +196,14 @@ impl WaterBuilder {
         fs: &dyn AssetSource,
         sun_buf: &wgpu::Buffer,
         sh: &Material,
-        (v, two_sided, offset): (StageVariant, bool, Option<PolygonOffset>),
+        key: DrawState,
     ) -> u32 {
-        let (slot, blend, depth_write) = super::cod2::variant_state(v).expect("a lit variant");
-        let key = (slot, two_sided, offset);
         if !self.pipelines.contains_key(&key) && !self.todo.iter().any(|t| t.0 == key) {
-            match self.made.get(&key) {
+            match self.keep.pipelines.get(&key) {
                 Some(p) => {
                     self.pipelines.insert(key, p.clone());
                 }
-                None => self.todo.push((key, blend, depth_write, target)),
+                None => self.todo.push((key, target)),
             }
         }
         if let Some(&i) = self.material_of.get(&sh.name) {
@@ -276,7 +251,7 @@ impl WaterBuilder {
         self.material_bgs
             .push(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(&format!("cod2 water {}", sh.name)),
-                layout: &self.material_layout,
+                layout: &self.keep.material_layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -330,7 +305,7 @@ impl WaterBuilder {
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cod2 water height"),
-            layout: &self.sim_layout,
+            layout: &self.keep.sim_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -339,7 +314,7 @@ impl WaterBuilder {
                 tex_entry(1, height),
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: wgpu::BindingResource::Sampler(&self.keep.sampler),
                 },
             ],
         })
@@ -348,23 +323,25 @@ impl WaterBuilder {
     /// The load's waters, their new pipelines built on every core, and
     /// what the next load reuses.
     pub fn finish(mut self, device: &wgpu::Device) -> (Waters, WaterKeep) {
-        let (module, layout, todo) = (&self.module, &self.layout, &self.todo);
+        let (keep, todo) = (&self.keep, &self.todo);
         let built = super::par_build_on(8, todo.len(), |i| {
-            let ((_, two_sided, offset), blend, depth_write, target) = todo[i];
+            let (state, target) = todo[i];
+            let (blend, depth_write) =
+                super::cod2::variant_state(state.variant).expect("a lit variant");
             make_lit_pipeline(
                 device,
-                module,
-                layout,
+                &keep.module,
+                &keep.layout,
                 target,
                 blend,
                 depth_write,
-                two_sided,
+                state.two_sided,
                 ("fs_main", None),
-                offset.map_or_else(Default::default, depth_bias),
+                state.offset.map_or_else(Default::default, depth_bias),
             )
         });
-        for ((key, ..), p) in std::mem::take(&mut self.todo).into_iter().zip(built) {
-            self.made.insert(key, p.clone());
+        for ((key, _), p) in std::mem::take(&mut self.todo).into_iter().zip(built) {
+            self.keep.pipelines.insert(key, p.clone());
             self.pipelines.insert(key, p);
         }
         let waters = Waters {
@@ -372,15 +349,7 @@ impl WaterBuilder {
             material_bgs: self.material_bgs,
             sims: self.sims,
         };
-        let keep = WaterKeep {
-            module: self.module,
-            layout: self.layout,
-            material_layout: self.material_layout,
-            sim_layout: self.sim_layout,
-            sampler: self.sampler,
-            pipelines: self.made,
-        };
-        (waters, keep)
+        (waters, self.keep)
     }
 }
 
@@ -583,6 +552,11 @@ mod tests {
         });
         let format = super::super::SCENE_FORMAT;
         let mut b = WaterBuilder::with_keep(&device, &camera, None);
+        let state = DrawState {
+            variant: StageVariant::Opaque,
+            two_sided: true,
+            offset: None,
+        };
         let _ = b.bind(
             &device,
             &queue,
@@ -590,7 +564,7 @@ mod tests {
             &Pk3Fs::empty(),
             &sun_buf,
             &sh,
-            (StageVariant::Opaque, true, None),
+            state,
         );
         // the bound group's map, rebuilt without mips over the test heights
         b.material_of.clear();
@@ -637,7 +611,7 @@ mod tests {
         for fog in [None, Some(([0.5, 0.55, 0.6], 0.0008))] {
             let cam = camera_group(&device, &queue, &camera, &camera_bytes(view_proj, eye, fog));
             let img = render(&device, &queue, format, |pass| {
-                pass.set_pipeline(waters.pipeline(StageVariant::Opaque, true, None));
+                pass.set_pipeline(waters.pipeline(state));
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &waters.material_bgs[i as usize], &[]);
                 pass.set_bind_group(2, &waters.sims[i as usize].bg, &[]);
