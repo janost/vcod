@@ -206,8 +206,9 @@ pub struct HudFrame<'a> {
     /// retail's `cg.snap->serverTime`, which the crosshair's stance blend
     /// reads the eye's leg against.
     pub snap_time: i32,
-    /// The newest snapshot's playerstate: ours, or the followed player's.
-    /// The native HUD and the hudelems are drawn whoever it belongs to.
+    /// Ours in the newest snapshot, or the followed player's as it is drawn
+    /// (`play::view::interpolated_ps`). The native HUD and the hudelems are
+    /// drawn whoever it belongs to.
     pub ps: Option<&'a PlayerState>,
     /// The newest snapshot's entities, for teammates on the compass.
     pub entities: &'a EntityMap<EntityState>,
@@ -386,7 +387,7 @@ impl Hud {
         self.chat.set_rules(rules);
     }
 
-    /// A weapon-select bind ran: the weapon name shows again.
+    /// A weapon was selected: its name and the strip show again (0x30037f20).
     pub fn weapon_selected(&mut self) {
         self.player.weapon_name.select();
     }
@@ -409,7 +410,6 @@ impl Hud {
         self.scoreboard.release(now);
         self.player.strip.reset();
         self.player.damage.clear(true);
-        self.player.weapon_name.map_restart();
         self.spawn = None;
     }
 
@@ -419,6 +419,7 @@ impl Hud {
         if self.spawn.replace(spawn) != Some(spawn) {
             self.player.damage.clear(false);
             self.player.gun.respawn();
+            self.player.weapon_name.select();
         }
     }
 
@@ -1163,7 +1164,6 @@ fn player_view<'a>(
         cursor_hint: int(PsField::ServerCursorHint),
         // Playerstate fields arrive unsigned; retail's -1 is 255.
         cursor_hint_string: i32::from(int(PsField::ServerCursorHintString) as u8 as i8),
-        spawn_count: ps.arrays.stats[5],
         // The cgame reads it off the playerstate it predicts.
         prone_blocked: f
             .predicted
@@ -1940,6 +1940,7 @@ pub(crate) mod tests {
                 ..frame(&null, None, &loc, &clients)
             };
             let mut hud = bare_hud();
+            hud.track_spawn((0, 1));
             say(&mut hud);
             hud.build(&f)
         };
@@ -2121,6 +2122,23 @@ pub(crate) mod tests {
         hud.player.damage.hit(hit(4), [0.0; 3], 1_000);
         hud.track_spawn((0, 4));
         assert_eq!(icons(&hud), 0, "cg.mapRestart takes the same spawn through");
+
+        // Without a weapon the name is not stepped.
+        let mut name = |now: i32, spawn: (i32, i32), armed: bool| {
+            hud.track_spawn(spawn);
+            armed.then(|| hud.player.weapon_name.step(now)).flatten()
+        };
+        for (now, spawn, armed, shows, case) in [
+            (5_000, (0, 4), true, true, "a restart"),
+            (7_000, (0, 4), true, false, "1.8 s later"),
+            (8_000, (0, 5), true, true, "a respawn"),
+            (10_000, (3, 5), true, true, "a followed player"),
+            (12_000, (3, 5), true, false, "still him"),
+            (12_050, (0, 5), false, false, "free flight"),
+            (14_000, (3, 5), true, true, "followed again"),
+        ] {
+            assert_eq!(name(now, spawn, armed).is_some(), shows, "{case}");
+        }
     }
 
     /// The kick splits along the drawn view, not the playerstate's.
@@ -2177,7 +2195,8 @@ pub(crate) mod tests {
         hud.feed_damage(p, &ps(1), 1_000_000, 1_000_000);
         hud.feed_damage(p, &ps(2), 1_000_000, 1_000_000);
         assert!(hud.player.damage.flash_alpha(1_000_100).is_some());
-        hud.player.weapon_name.step((0, 1), 1_000_000);
+        hud.track_spawn((0, 1));
+        hud.player.weapon_name.step(1_000_000);
 
         hud.restart_cgame();
 
@@ -2185,8 +2204,9 @@ pub(crate) mod tests {
         hud.feed_damage(p, &ps(3), 1_000, 1_000);
         assert_eq!(hud.player.damage.kick(), Default::default(), "baseline");
         // The same spawn pair stamps the name on the new clock.
-        assert_eq!(hud.player.weapon_name.step((0, 1), 1_000), Some(1.0));
-        assert_eq!(hud.player.weapon_name.step((0, 1), 3_000), None);
+        hud.track_spawn((0, 1));
+        assert_eq!(hud.player.weapon_name.step(1_000), Some(1.0));
+        assert_eq!(hud.player.weapon_name.step(3_000), None);
         assert!(hud.player.weapon_name.cycle_allowed(200));
     }
 
