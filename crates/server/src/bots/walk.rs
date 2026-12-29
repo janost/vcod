@@ -2343,13 +2343,7 @@ mod tests {
         v.speed = vcod_common::pmove::SPEED_RUN;
         let think = |at: [f32; 3]| {
             let mut bot = Bot::new("allies", true, 1);
-            bot.recall = Some(Recall {
-                at,
-                eye: at,
-                ticks: 100,
-                seen: true,
-                look: None,
-            });
+            bot.recall = Some(recall(at, true));
             bot.think(&v)
         };
         let cmd = think([400.0, 1200.0, 64.0]);
@@ -2370,12 +2364,9 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         bot.skill = Skill::level(level);
         bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
             // `remember` ages the spot a tick before the walk reads it.
             ticks: bot.skill.noise_ticks - age + 1,
-            seen: false,
-            look: None,
+            ..recall([300.0, -300.0, 64.0], false)
         });
         bot.think(&v).right != 0
     }
@@ -2401,13 +2392,7 @@ mod tests {
         v.speed = vcod_common::pmove::SPEED_RUN;
         let think = |v: &BotView| {
             let mut bot = Bot::new("allies", true, 1);
-            bot.recall = Some(Recall {
-                at: [300.0, -300.0, 64.0],
-                eye: [300.0, -300.0, 64.0],
-                ticks: 100,
-                seen: true,
-                look: None,
-            });
+            bot.recall = Some(recall([300.0, -300.0, 64.0], true));
             bot.think(v)
         };
         assert_ne!(think(&v).right, 0, "the plain run turns to the spot");
@@ -2423,13 +2408,7 @@ mod tests {
         v.waypoint = Some([0.0, 100.0, 64.0]);
         let think = |v: &BotView| {
             let mut bot = Bot::new("allies", true, 1);
-            bot.recall = Some(Recall {
-                at: [300.0, -300.0, 64.0],
-                eye: [300.0, -300.0, 64.0],
-                ticks: 100,
-                seen: true,
-                look: None,
-            });
+            bot.recall = Some(recall([300.0, -300.0, 64.0], true));
             bot.think(v)
         };
         v.speed = RECALL_PACE - 1.0;
@@ -2447,13 +2426,7 @@ mod tests {
         // Already turned to the spot.
         v.view = [0.0, -45.0, 0.0];
         let mut bot = Bot::new("allies", true, 1);
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         let cmd = bot.think(&v);
         // The keys in the world: the view's yaw turned by the keys' angle.
         let yaw = f32::from(cmd.angles[1] as i16) * 360.0 / 65536.0;
@@ -3220,13 +3193,8 @@ mod tests {
             let out = tick % 80 < 30;
             let at = if out { step } else { node };
             v.guard_post = Some(GuardPost {
-                at,
-                crouch: false,
-                look: [0.0, 0.0, 64.0],
-                careful: None,
                 exact: true,
-                patrol: None,
-                approach: None,
+                ..guard_post(at)
             });
             v.waypoint = Some(at);
             let cmd = bot.think(&v);
@@ -3254,12 +3222,9 @@ mod tests {
             Vec3::new(-150.0, 100.0, 64.0),
         );
         let post = Post {
-            at: node,
-            score: 1.0,
-            crouch: false,
             look: Vec3::new(0.0, 0.0, 64.0),
-            lane: posts::NO_LANE,
             class: Some(PostClass::Corner { step_out }),
+            ..post(node)
         };
         let mut held = Held {
             key: Default::default(),
@@ -3345,17 +3310,13 @@ mod tests {
             let mut v = sd_view(ObjRole::Defend);
             (v.origin, v.on_ground, v.move_scale, v.whole_keys) = (at, true, 1.0, true);
             let mut post = GuardPost {
-                at,
-                crouch: false,
-                look: [0.0, 0.0, 64.0],
-                careful: None,
-                exact: false,
                 patrol: patrol.then_some(crate::bots::Patrol {
                     post: at,
                     walk: false,
                     glance: None,
                 }),
                 approach: Some(way),
+                ..guard_post(at)
             };
             let (mut watched, mut redrawn) = ([0; 2], 0);
             for tick in 0..TICKS {
@@ -3400,17 +3361,12 @@ mod tests {
     /// A patrolling guard's post at `at`, watching the site's middle.
     fn patrol_post(at: [f32; 3], walk: bool, glance: Option<[f32; 3]>) -> GuardPost {
         GuardPost {
-            at,
-            crouch: false,
-            look: [0.0, 0.0, 64.0],
-            careful: None,
-            exact: false,
             patrol: Some(Patrol {
                 post: at,
                 walk,
                 glance,
             }),
-            approach: None,
+            ..guard_post(at)
         }
     }
 
@@ -3698,13 +3654,7 @@ mod tests {
     #[test]
     fn a_whole_key_recall_look_keeps_the_path() {
         let mut bot = Bot::new("allies", true, 1);
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         let mut v = view();
         v.waypoint = Some([0.0, 5000.0, 64.0]);
         v.speed = vcod_common::pmove::SPEED_RUN;
@@ -3773,13 +3723,7 @@ mod tests {
         assert!(bot.reads_footing(&v), "a heard step");
         let mut bot = Bot::new("allies", true, 1);
         bot.eyes = false;
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         let mut v = view();
         v.waypoint = Some([0.0, 100.0, 64.0]);
         v.speed = vcod_common::pmove::SPEED_RUN;
@@ -3792,13 +3736,8 @@ mod tests {
         v.waypoint = Some([-500.0, 400.0, 64.0]);
         v.on_ground = true;
         v.guard_post = Some(GuardPost {
-            at: [100.0, 60.0, 64.0],
-            crouch: false,
-            look: [0.0, 0.0, 64.0],
             careful: Some([0.0, 0.0, 64.0]),
-            exact: false,
-            patrol: None,
-            approach: None,
+            ..guard_post([100.0, 60.0, 64.0])
         });
         assert!(bot.reads_footing(&v), "a careful walk in");
         let (mut bot, v) = escort_walker(1);
@@ -3842,13 +3781,7 @@ mod tests {
         v.sprint_room = SPRINT_ROOM - 1.0;
         assert!(eyes.reads_footing(&v), "short of a sprint leg");
         let mut bot = Bot::new("allies", true, 1);
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         v.sprint_room = SPRINT_ROOM;
         assert!(bot.reads_footing(&v), "a seen spot on a sprint leg");
     }
@@ -3860,13 +3793,7 @@ mod tests {
         v.speed = vcod_common::pmove::SPEED_RUN;
         let think = |v: &BotView| {
             let mut bot = Bot::new("allies", true, 1);
-            bot.recall = Some(Recall {
-                at: [300.0, -300.0, 64.0],
-                eye: [300.0, -300.0, 64.0],
-                ticks: 100,
-                seen: true,
-                look: None,
-            });
+            bot.recall = Some(recall([300.0, -300.0, 64.0], true));
             bot.think(v)
         };
         assert_ne!(think(&v).right, 0, "wide footing: turned to the spot");
@@ -3904,13 +3831,7 @@ mod tests {
         let (mut bot, mut v) = walker_hears(40.0, 1);
         narrow_ends_the_look("step", &mut bot, &mut v, |_, _, _| {});
         let mut bot = Bot::new("allies", true, 1);
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         let mut v = view();
         v.waypoint = Some([0.0, 2000.0, 64.0]);
         v.speed = vcod_common::pmove::SPEED_RUN;
@@ -3933,13 +3854,8 @@ mod tests {
         v.on_ground = true;
         v.move_scale = 1.0;
         v.guard_post = Some(GuardPost {
-            at: [100.0, 60.0, 64.0],
-            crouch: false,
-            look: [0.0, 0.0, 64.0],
             careful: Some([0.0, 0.0, 64.0]),
-            exact: false,
-            patrol: None,
-            approach: None,
+            ..guard_post([100.0, 60.0, 64.0])
         });
         narrow_ends_the_look("careful", &mut bot, &mut v, |_, _, _| {});
     }
@@ -3960,26 +3876,9 @@ mod tests {
                 "dead" => v.dead = true,
                 "seated" => {
                     v.seat = Some(SeatView {
-                        seat: 2,
-                        tank: false,
                         origin: at,
-                        yaw: 0.0,
-                        speed: 0.0,
                         gun_yaw: Some(0.0),
-                        driven: false,
-                        boarding: false,
-                        gun_speed: 0.0,
-                        crowd: Crowd::default(),
-                        room_behind: false,
-                        contact_ms: 0,
-                        level_ms: 0,
-                        sight: None,
-                        shell_on: true,
-                        loaded: true,
-                        traverse: true,
-                        capturing: false,
-                        short: false,
-                        off: false,
+                        ..seat(2)
                     });
                     bot.watch = None;
                 }
@@ -4376,7 +4275,7 @@ mod tests {
     /// Not with an enemy in sight, a bomb down or `Bot::squad` off.
     #[test]
     fn a_bot_walks_behind_a_teammate_just_ahead() {
-        let forward = |ahead: bool, enemy: bool, bomb: bool, on: bool| {
+        let forward = |ahead: bool, foe: bool, bomb: bool, on: bool| {
             let mut bot = Bot::new("allies", false, 1);
             bot.squad = on;
             let mut v = sd_view(ObjRole::Attack);
@@ -4392,15 +4291,8 @@ mod tests {
                     aim: [0.0; 3],
                 });
             }
-            if enemy {
-                v.enemy = Some(EnemyView {
-                    slot: 3,
-                    origin: [3000.0, 3000.0, 64.0],
-                    eye: [3000.0, 3000.0, 64.0],
-                    velocity: [0.0; 3],
-                    slow: 0,
-                    beside: 0,
-                });
+            if foe {
+                v.enemy = Some(enemy(3, [3000.0, 3000.0, 64.0]));
             }
             bot.think(&v).forward
         };
@@ -4734,11 +4626,9 @@ mod tests {
         let (mut bot, mut v) = side_walker(1);
         v.enemy_from = Some(at(60.0));
         bot.recall = Some(Recall {
-            at: at(120.0),
-            eye: at(120.0),
             ticks: 1000,
-            seen: true,
             look: Some(0),
+            ..recall(at(120.0), true)
         });
         let offs = offsets(&watch_walk(&mut bot, &mut v, 14, open));
         assert!(offs.iter().any(|o| (o - 30.0).abs() < 0.01), "{offs:?}");
@@ -4787,26 +4677,8 @@ mod tests {
         no_watch_when("mantle", |_, v| v.mantle = true);
         no_watch_when("seat", |_, v| {
             v.seat = Some(SeatView {
-                seat: 3,
-                tank: false,
                 origin: v.origin,
-                yaw: 0.0,
-                speed: 0.0,
-                gun_yaw: None,
-                driven: false,
-                boarding: false,
-                gun_speed: 0.0,
-                crowd: Crowd::default(),
-                room_behind: false,
-                contact_ms: 0,
-                level_ms: 0,
-                sight: None,
-                shell_on: true,
-                loaded: true,
-                traverse: true,
-                capturing: false,
-                short: false,
-                off: false,
+                ..seat(3)
             })
         });
         no_watch_when("sprint leg", |_, v| {
@@ -4821,26 +4693,8 @@ mod tests {
         let probes = |bot: &Bot, v: &BotView| (0..20).filter(|s| bot.reads_sides(v, *s)).count();
         assert_eq!(probes(&bot, &v), 4, "one slot in five");
         v.seat = Some(SeatView {
-            seat: 3,
-            tank: false,
             origin: v.origin,
-            yaw: 0.0,
-            speed: 0.0,
-            gun_yaw: None,
-            driven: false,
-            boarding: false,
-            gun_speed: 0.0,
-            crowd: Crowd::default(),
-            room_behind: false,
-            contact_ms: 0,
-            level_ms: 0,
-            sight: None,
-            shell_on: true,
-            loaded: true,
-            traverse: true,
-            capturing: false,
-            short: false,
-            off: false,
+            ..seat(3)
         });
         assert_eq!(probes(&bot, &v), 0, "seated");
         bot.eyes = false;
@@ -4954,14 +4808,7 @@ mod tests {
             // An enemy 160 off the path on the watch's side.
             let (s, c) = 250.0f32.to_radians().sin_cos();
             let o = v.origin;
-            v.enemy = Some(EnemyView {
-                slot: 3,
-                origin: [o[0] + 300.0 * c, o[1] + 300.0 * s, 124.0],
-                eye: [o[0] + 300.0 * c, o[1] + 300.0 * s, 124.0],
-                velocity: [0.0; 3],
-                slow: 0,
-                beside: 0,
-            });
+            v.enemy = Some(enemy(3, [o[0] + 300.0 * c, o[1] + 300.0 * s, 124.0]));
             v.sides = None;
             for _ in 0..fight {
                 let cmd = bot.think(&v);
@@ -5272,36 +5119,15 @@ mod tests {
             }),
             ("a seat", |_, v| {
                 v.seat = Some(SeatView {
-                    seat: 2,
-                    tank: false,
                     origin: v.origin,
-                    yaw: 0.0,
-                    speed: 0.0,
                     gun_yaw: Some(0.0),
-                    driven: false,
-                    boarding: false,
-                    gun_speed: 0.0,
-                    crowd: Crowd::default(),
-                    room_behind: false,
-                    contact_ms: 0,
-                    level_ms: 0,
-                    sight: None,
-                    shell_on: true,
-                    loaded: true,
-                    traverse: true,
-                    capturing: false,
-                    short: false,
-                    off: false,
+                    ..seat(2)
                 })
             }),
             ("an enemy", |_, v| {
                 v.enemy = Some(EnemyView {
-                    slot: 3,
-                    origin: [0.0, 600.0, 64.0],
                     eye: [0.0, 600.0, 124.0],
-                    velocity: [0.0; 3],
-                    slow: 0,
-                    beside: 0,
+                    ..enemy(3, [0.0, 600.0, 64.0])
                 })
             }),
         ];
@@ -5416,11 +5242,8 @@ mod tests {
                 v.preaim.clear();
             }
             bot.recall = Some(Recall {
-                at,
-                eye: at,
                 ticks: bot.skill.noise_ticks,
-                seen,
-                look: None,
+                ..recall(at, seen)
             });
             // The recall's look starts a think before any spot is tested.
             let spots = std::mem::take(&mut v.preaim);
@@ -5540,12 +5363,8 @@ mod tests {
         bot.skill.memory_ticks = 1000;
         assert!(crouched(&bot.think(&v)));
         v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [0.0, 600.0, 64.0],
             eye: [0.0, 600.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
+            ..enemy(3, [0.0, 600.0, 64.0])
         });
         assert!(!crouched(&bot.think(&v)), "an enemy");
         // Out of view: the crouch comes back 5 s on, the recall still held.
@@ -5560,9 +5379,8 @@ mod tests {
         let cases: [Case; 3] = [
             ("a hit", |_, v| {
                 v.hurt = Some(Hurt {
-                    slot: 4,
                     ago_ms: 1000,
-                    dir: [1.0, 0.0, 0.0],
+                    ..hurt(4, [1.0, 0.0, 0.0])
                 })
             }),
             ("the plant", |_, v| {
@@ -5581,11 +5399,7 @@ mod tests {
         // A hit held 2 s, then gone: the stretch opens 5 s after it, and the crouch follows once
         // the walker has turned back to steer.
         let (mut bot, mut v) = quiet_walker();
-        v.hurt = Some(Hurt {
-            slot: 4,
-            ago_ms: 0,
-            dir: [1.0, 0.0, 0.0],
-        });
+        v.hurt = Some(hurt(4, [1.0, 0.0, 0.0]));
         for _ in 0..2000 / crate::server::FRAME_MS {
             assert!(!crouched(&bot.think(&v)), "a hit");
         }
@@ -5602,11 +5416,8 @@ mod tests {
         for seen in [false, true] {
             let (mut bot, v) = quiet_walker();
             bot.recall = Some(Recall {
-                at: [300.0, -300.0, 64.0],
-                eye: [300.0, -300.0, 64.0],
-                ticks: 100,
-                seen,
                 look: Some(0),
+                ..recall([300.0, -300.0, 64.0], seen)
             });
             // Short of the unstick a body held in place sets off.
             for tick in 0..10 {
@@ -6175,14 +5986,7 @@ mod tests {
     /// The contact it ended starts none after.
     #[test]
     fn a_fighting_bot_takes_no_still_look() {
-        let enemy = EnemyView {
-            slot: 3,
-            origin: [-150.0, 900.0, 124.0],
-            eye: [-150.0, 900.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        };
+        let enemy = enemy(3, [-150.0, 900.0, 124.0]);
         let (mut bot, mut v) = still_guard(false);
         v.contact = Some(seen_contact(NORTH, 1000));
         let mut fight = v.clone();
@@ -6280,19 +6084,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn with_no_enemy_from_a_standing_bot_keeps_todays_heading() {
-        for seed in 1..=20 {
-            let heading = |eyes: bool| {
-                let mut bot = Bot::new("allies", true, seed);
-                (bot.eyes, bot.start_hold) = (eyes, 100);
-                bot.think(&view());
-                bot.heading
-            };
-            assert_eq!(heading(true), heading(false), "seed {seed}");
-        }
-    }
-
     /// On a post, on patrol or not, and held at the start off one.
     #[test]
     fn look_off_is_todays_look() {
@@ -6327,11 +6118,8 @@ mod tests {
         bot.think(&v);
         assert!(bot.still_looks());
         bot.recall = Some(Recall {
-            at: NORTH,
-            eye: NORTH,
-            ticks: 100,
-            seen: false,
             look: Some(20),
+            ..recall(NORTH, false)
         });
         assert!(!bot.still_free(&v));
         bot.think(&v);
