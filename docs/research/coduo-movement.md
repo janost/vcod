@@ -350,7 +350,9 @@ instructions)): `"VIEWMODEL"` with 24 nodes; node n for n = 1..23 takes the
 weapon def's string at +0x18 + 4n, a blank one idle's clip (+0x1c). The
 cgame's field table names the three bipod clips at +0x64 `lmgDeployedAnim`,
 +0x68 `lmgDeployAnim` and +0x6c `lmgBreakdownAnim` (entries 0x300844bc,
-0x300844c8, 0x300844d4), so they are nodes 19, 20 and 21, and `adsUpAnim`
+0x300844c8, 0x300844d4), so they are nodes 19, 20 and 21; three more rows,
+`adsDeployedAnim`, `adsDeployAnim` and `adsBreakdownAnim` (0x300844e0,
+0x300844ec, 0x300844f8), fill the same offsets. `adsUpAnim`
 (+0x70) and `adsDownAnim` (+0x74) nodes 22 and 23 (VERIFIED, the table).
 Node 20 plays at the clip's length over `adsTransInTime` (def +0x2c4,
 entry 0x30084d98) and node 21 over `adsTransOutTime` (+0x2c8, entry
@@ -384,8 +386,10 @@ The stock bipod files, VERIFIED (`pakuo` `weapons/mp`, `xanim`): the three
 at 30 fps against `adsTransInTime` 1.8, and their breakdowns 65, 46 and 76
 against `adsTransOutTime` 1.9, so the rate stretches or squeezes every one.
 The dp28 also names its deploy clip as `adsUpAnim`, which the class test
-keeps out of play. The binoculars (`spotter`) name no bipod clips, so their
-deploy and rest play idle's clip.
+keeps out of play. The binoculars (`spotter`, `binoculars_mp` and
+`binoculars_artillery_mp`) name their clips by the `ads` keys, a deploy and a
+breakdown that lift them to the eyes in `adsTransInTime` 0.8 and take them
+down in `adsTransOutTime` 0.7. VERIFIED (the files; and pictures).
 
 While deployed the cgame also moves `cg.refdef.vieworg` (0x30487a90) 19
 units back along the view's forward (0x30487a9c): after
