@@ -600,6 +600,14 @@ pub fn parse(text: &[u8]) -> Effect {
             curve(g, (&mut c.start, &mut c.end, &mut c.ramp), r1, unknown);
         }
         em.bbox = trace_box(em.flags, em.bbox);
+        let sized = |g: &Group| ["size", "width"].contains(&&*g.name.to_ascii_lowercase());
+        let image = !matches!(em.kind, Kind::Emitter | Kind::Light);
+        if image && em.shaders.is_empty() && !g.groups.iter().any(sized) {
+            // Retail draws its missing image here, a dark box 2 units wide (grammar doc R4): a
+            // glitch, left out on purpose.
+            let zero = R1 { a: 0.0, b: 0.0 };
+            (em.size.start, em.size.end) = (zero, zero);
+        }
         em
     };
     Effect {
@@ -932,10 +940,48 @@ Tail
         assert!(chained >= 260, "{chained}");
     }
 
+    /// Retail draws these with its missing image (grammar doc R4).
+    fn elements_without_shaders_and_size_draw_nothing(fs: &vcod_common::pk3::Pk3Fs) {
+        let mut seen = 0;
+        for name in fs.names_with_suffix(".efx") {
+            for em in super::parse(&fs.read(&name).unwrap()).emitters {
+                let image = !matches!(em.kind, Kind::Emitter | Kind::Light | Kind::FxRunner);
+                if !image || !em.shaders.is_empty() || !em.sounds.is_empty() {
+                    continue;
+                }
+                seen += 1;
+                let size = &em.size;
+                let zero = |r: R1| r.a == 0.0 && r.b == 0.0;
+                let ends = zero(size.end) || size.ramp == Ramp::HOLD;
+                assert!(zero(size.start) && ends, "{name}: {:?}", em.name);
+            }
+        }
+        // 1.1: boom_dirt's `Particle {}` and fx/test/modeltest.efx.
+        assert!(seen >= 2, "{seen}");
+    }
+
+    #[test]
+    fn stock_elements_without_shaders_and_size_draw_nothing() {
+        if let Some(fs) = vcod_common::testing::game_fs() {
+            elements_without_shaders_and_size_draw_nothing(&fs);
+        }
+    }
+
     #[test]
     fn a_hostile_effect_never_panics() {
         vcod_common::testing::fuzz("efx", TRACER.as_bytes(), 3000, |b| {
             super::parse(b);
         });
+    }
+
+    mod uo {
+        use super::*;
+
+        #[test]
+        fn uo_elements_without_shaders_and_size_draw_nothing() {
+            if let Some(fs) = vcod_common::testing::uo_fs() {
+                elements_without_shaders_and_size_draw_nothing(&fs);
+            }
+        }
     }
 }
