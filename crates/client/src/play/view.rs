@@ -7,7 +7,7 @@ use crate::hud::scope;
 use crate::renderer::VmDraw;
 use crate::viewmodel::{self, ViewWeapon};
 use glam::{Mat4, Vec3};
-use vcod_common::collision::{CONTENTS_WATER, CollisionWorld};
+use vcod_common::collision::{CONTENTS_GLASS, CONTENTS_SOLID, CONTENTS_WATER, CollisionWorld};
 use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::msg;
 use vcod_common::net::msg::PsField;
@@ -53,6 +53,31 @@ pub fn eye_height(pm_type: i32, view_height: f32) -> f32 {
     } else {
         view_height
     }
+}
+
+/// `CG_OffsetThirdPersonView` (cgame 1.1 0x30032540, 1.5 0x30033cb0, UO 0x3003f610), a dead
+/// player's view: 120 behind his `eye` along `yaw`, short of walls (cod11-combat.md 17.7).
+pub fn death_view(
+    eye: Vec3,
+    [pitch, _, roll]: [f32; 3],
+    yaw: f32,
+    world: &CollisionWorld,
+) -> (Vec3, [f32; 3]) {
+    let forward = |pitch: f32| Vec3::from(aim::angles_to_axis_msvc([pitch, yaw, 0.0])[0]);
+    let focus = eye + forward(pitch.min(45.0)) * 512.0;
+    let half = Vec3::splat(4.0);
+    let clip = |to: Vec3| {
+        let t = world.move_trace(eye, to, -half, half, CONTENTS_SOLID | CONTENTS_GLASS);
+        (t.endpos, t.fraction)
+    };
+    let (mut at, clear) = clip(eye + Vec3::Z * 8.0 - forward(pitch * 0.5) * 120.0);
+    if clear != 1.0 {
+        // Up along the wall, as far as that is free.
+        (at, _) = clip(at + Vec3::Z * ((1.0 - clear) * 32.0));
+    }
+    let to = focus - at;
+    let pitch = -to.z.atan2(to.truncate().length().max(1.0)).to_degrees();
+    (at, [pitch, yaw, roll])
 }
 
 /// UO's `CG_CalcViewValues` (cgame 0x30041cdc): an eye with water 8 below it draws from the water's
@@ -316,6 +341,9 @@ impl DrawGun {
 pub struct OnlineView {
     /// `cg_drawGun`, set by the caller each frame.
     pub draw_gun: DrawGun,
+    /// How far into its clip the frame that starts one is: the frame's length, as retail moves
+    /// the anims after it picks them (cgame 0x3003758b, 0x30036e61). 0 but in a demo.
+    pub clip_lead_ms: f64,
     /// The playerstate's shellshock and the console's `cg_shellshock`.
     pub shock: super::shock::ShellShock,
     /// A `cg_shellshock` typed since the last frame, its arguments.
@@ -602,7 +630,7 @@ impl OnlineView {
         };
         let clip_empty = held.is_some_and(|d| ps.ammoclip.get(d.clip_index) == Some(&0));
         let frac = ps.ads_frac;
-        let (_, ms_in, trend) = self.clock.update(ps.weap_anim, frac, now_ms);
+        let (_, ms_in, trend) = (self.clock).update(ps.weap_anim, frac, now_ms, self.clip_lead_ms);
         let trend = held_trend(&mut self.trend, trend, frac);
 
         let def = &w.def;
@@ -821,6 +849,32 @@ mod tests {
         assert_eq!(v.draw_gun, DrawGun::Never);
     }
 
+    /// cgame 1.1 0x30032540, `viewangles` pitched 20 down and the killer along +x.
+    #[test]
+    fn a_death_view_stands_behind_the_body_and_short_of_a_wall() {
+        let eye = Vec3::new(0.0, 0.0, 60.0);
+        let seen = |walls: &[(Vec3, Vec3)]| {
+            let world = vcod_common::collision::test_world(walls);
+            death_view(eye, [20.0, 90.0, 3.0], 0.0, &world)
+        };
+        let (at, [pitch, yaw, roll]) = seen(&[]);
+        assert!(
+            at.abs_diff_eq(Vec3::new(-118.177, 0.0, 88.838), 0.01),
+            "{at}"
+        );
+        // At the point 512 ahead of the eye, 20 down.
+        assert!((pitch - 18.794).abs() < 0.01, "{pitch}");
+        assert_eq!((yaw, roll), (0.0, 3.0));
+        let wall = (
+            Vec3::new(-80.0, -200.0, 0.0),
+            Vec3::new(-60.0, 200.0, 400.0),
+        );
+        let (at, _) = seen(&[wall]);
+        assert!((-56.0..-55.0).contains(&at.x), "{at}");
+        // 13.6 up on the way to the wall, then 32 times the part cut off.
+        assert!((at.z - 90.5).abs() < 0.3, "{at}");
+    }
+
     /// cgame 0x30041cdc: the box stops with its underside on the water at z 36.
     #[test]
     fn a_uo_eye_draws_from_above_the_water() {
@@ -903,10 +957,13 @@ mod tests {
     #[test]
     fn not_drawing_restarts_the_clip_clock() {
         let mut view = OnlineView::default();
-        view.clock.update(10 | 512, 0.5, 0.0);
+        view.clock.update(10 | 512, 0.5, 0.0, 0.0);
         view.trend = 1;
         view.frame(CG_FOV, &[], None, 100.0, None, Vec3::Z);
-        assert!(view.clock.update(10 | 512, 0.5, 200.0).0, "raise restarts");
+        assert!(
+            view.clock.update(10 | 512, 0.5, 200.0, 0.0).0,
+            "raise restarts"
+        );
         assert_eq!(view.trend, 0);
     }
 

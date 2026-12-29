@@ -334,6 +334,13 @@ does the same, so the explode plays.
   the zones with the entity models (`cod4_fly::entity_models`) and draws
   the fx system's models as entity instances (`Cod4Client::draw`). Its
   axes are 0x497cc0's (9.1).
+- **Oriented sprites.** VERIFIED (the instructions). The draw table at
+  0x6bdb50 sends type 1 to 0x497c10. It calls `FX_GenSpriteVerts`
+  (0x496ef0), as the billboard's 0x497b80 does, with the axes 1 and 2 of
+  the element's frame in place of the view's right and up, and axis 0 as
+  the normal. The frame is 0x4a5d30's by the run bits (9.1), written to the
+  draw state at +0x10 (0x4992a8). The element's angles are not read, its
+  rotation turns the sprite in its plane. vcod: `fx::sim::Lay::In`.
 - **Sizes are radii.** VERIFIED (the instructions). The draw state's
   visual (0x496ad0) is the lerp of the samples' `size[0]` (+0xc, +0x24,
   +0x3c, +0x54) at the draw's +0x78, with no factor; `size[1]` takes its
@@ -461,6 +468,11 @@ The seeds:
   entry 17 is not past the FX system's clock (system +0x9d0), unless the
   element names an impact, death or emitted effect (0x4a0c60, its +0xd8,
   +0xdc, +0xe0) (0x4a26e3..0x4a2710). VERIFIED (the instructions).
+- The pool holds 2048 elements of 0x28 bytes. `FX_SpawnElem` takes one
+  off the free list (0x4a0890, from 0x4a2719) before the delay is over,
+  and with none free it warns (0x21, `FX_ELEM_LIMIT(2048) exceeded - not
+  spawning fx elem`) and spawns nothing. VERIFIED (the instructions).
+  vcod: `fx::sim::Slots`.
 
 The body (0x4a1ff0, called at 0x4a2849 for type 5 with the flag):
 

@@ -421,7 +421,7 @@ impl Renderer {
             forced: self.lod_force,
             ..model::LodView::new(
                 frame.fov_x,
-                crate::camera::fov_y(frame.fov_x, self.aspect()),
+                crate::camera::fov_y(frame.fov_x, frame.aspect),
                 self.lod_cvars.0,
                 self.lod_cvars.1,
             )
@@ -1331,6 +1331,12 @@ impl Renderer {
         }
         camera[32..36].copy_from_slice(&[frame.fwd.x, frame.fwd.y, frame.fwd.z, 0.0]);
         camera[36..52].copy_from_slice(&glam::Mat4::IDENTITY.to_cols_array());
+        if self.dynamic.cod2_light.is_some() {
+            let level = &self.level;
+            let points =
+                crate::cod2_light::point_lights(&level.entity_scene_lights, &level.scene_lights);
+            camera[52..].copy_from_slice(points.as_flattened().as_flattened());
+        }
         self.queue
             .write_buffer(&self.camera_buf, 0, bytemuck::cast_slice(&camera));
         frame_write!(self, "upload camera", CAMERA_BYTES);
@@ -1405,7 +1411,7 @@ impl Renderer {
             frustum = frustum.with_far(frame.eye, frame.fwd, cull_far);
         }
         let cod4_lod = vcod_common::mapworld::cod4_lod_ramp(
-            crate::camera::fov_y(frame.fov_x, self.aspect()),
+            crate::camera::fov_y(frame.fov_x, frame.aspect),
             self.lod_cvars.0,
             self.lod_cvars.1,
         );
@@ -1903,7 +1909,14 @@ impl Renderer {
                             .write_view_block(&self.queue, &texels);
                         set
                     }
-                    (Some(c2), _) => c2.entity_set(draw.light_origin, self.identity_light),
+                    (Some(c2), _) => c2.entity_set(
+                        draw.light_origin,
+                        self.identity_light,
+                        &crate::cod2_light::point_lights(
+                            &self.level.entity_scene_lights,
+                            &self.level.scene_lights,
+                        ),
+                    ),
                     (None, Some(l)) => {
                         let scene = model_scene_lights(
                             &self.level.scene_lights,
@@ -1915,7 +1928,7 @@ impl Renderer {
                     }
                     (None, None) => GpuLightSet::default(),
                 };
-                let uniform = vm_uniform(draw.transform, draw.fov_x, self.aspect());
+                let uniform = vm_uniform(draw.transform, draw.fov_x, frame.aspect);
                 self.queue.write_buffer(
                     &self.vm_pass.uniform_buf,
                     0,

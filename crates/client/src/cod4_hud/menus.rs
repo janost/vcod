@@ -132,20 +132,7 @@ impl Cod4Hud {
             {
                 continue;
             }
-            // `Item_Paint`'s rect expressions: x and y off the menu's.
-            let mut r = it.rect;
-            if !e.rect_x.is_empty() {
-                r[0] = f(&e.rect_x) + layout.rect[0];
-            }
-            if !e.rect_y.is_empty() {
-                r[1] = f(&e.rect_y) + layout.rect[1];
-            }
-            if !e.rect_w.is_empty() {
-                r[2] = f(&e.rect_w);
-            }
-            if !e.rect_h.is_empty() {
-                r[3] = f(&e.rect_h);
-            }
+            let mut r = layout.item_rect(it, env);
             // `vc_windowAspect 1`: the strip and what lies along it widen
             // to the window.
             if strip == Some(it.align) {

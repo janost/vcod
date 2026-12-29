@@ -83,10 +83,8 @@ lavapipe, ours).
 `Cod4Client::prewarm` loads the HUD's and the script menus' zones, takes
 the level's effects and uploads every model of the entity model set before
 the first frame. Built on first use they made one frame of 600 to 1300 ms.
-The unused CoD1 Huffman tree is built with the gamestate for the same
-reason. Retail registers the level's models in `CG_Init`, before its first
-frame. INFERRED (the Q3 lineage's `CL_InitCGame`; not read out of
-iw3mp.exe).
+Retail registers the level's models in `CG_Init`, before its first frame.
+INFERRED (the Q3 lineage's `CL_InitCGame`; not read out of iw3mp.exe).
 
 ## 18. A hidden part's model
 
@@ -299,8 +297,8 @@ throughout.
 - The normal-mapped normal is `N + x T + y B` off the vertex's frame (`mov
   r1, v2; mad r1, r0.x, v4, r1; mad r1, r0.y, v3, r1; nrm`), where CoD2
   sends `N - T - B, 2T, 2B`. VERIFIED (bytecode).
-- Retail asks no texture for its size. vcod's material uniform carries which
-  maps have mipmaps (`MIP_*`), so a fetch needs no `textureNumLevels`.
+- Retail asks no texture for its size. vcod's image handle carries the
+  sampler the image takes, so a fetch needs no `textureNumLevels`.
 
 ## 27. The model lighting block in one volume fetch
 
