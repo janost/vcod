@@ -428,7 +428,11 @@ does the same, so the explode plays.
   `size[1]` along its direction (0x497eaf..0x497ee1) before the same
   corners, so it runs `2 * size[1]` back from the element's origin,
   `size[0]` either side; its cull (0x497dd0) tests the far end at -2.0
-  times `size[1]` (0x70b3f8). vcod drew a tail `size[1]` long, half
+  times `size[1]` (0x70b3f8). Its direction is the velocity at its age
+  (0x49823c calls 0x4a5f30, normalized at 0x498244), so a tail just spawned
+  has one too: the five flames of the SAW's flash
+  (`muzzleflashes/saw_flshview_a`) live 20 ms, and most frames show them at
+  age 0. VERIFIED (the instructions). vcod drew a tail `size[1]` long, half
   1.7's; it now converts `2 * size[1]` into the length, which CoD2's tail
   spans from its head (`efx-grammar.md` R5).
 - A material draws by its zone material's stages as the map's material

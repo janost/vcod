@@ -2779,6 +2779,32 @@ mod tests {
         }
     }
 
+    /// `muzzleflashes/saw_flshview_a`: five flames around the muzzle, 12 long and gone in 20 ms, so
+    /// most show at age 0 only.
+    #[test]
+    fn a_muzzle_flash_spreads_its_flames_in_the_shots_own_frame() {
+        let Some((mut sim, _, _)) = common_effects() else {
+            return;
+        };
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let tag = TagBolt {
+            entity: 1,
+            slot: slot::FLASH,
+        };
+        let pose = TagPose::along(Vec3::new(1700.0, 1800.0, 20.0), Vec3::X);
+        sim.set_tag_bolts(&HashMap::from([(tag, pose)]));
+        sim.spawn_on_tag(&fs, &key("muzzleflashes/saw_flshview_a"), tag, pose, 1.0);
+        sim.step(0.05, 1.0, None);
+        let quads = sim.build_quads(pose.origin - Vec3::X * 40.0, -Vec3::Y, Vec3::Z, 1.0);
+        let out: Vec<f32> = (quads.iter())
+            .filter(|q| q.shader.contains("gfx_muzflash_m16"))
+            .map(|q| q.verts.iter().map(|v| Vec3::from(*v)).sum::<Vec3>() / 4.0 - pose.origin)
+            .map(|c| c.y.hypot(c.z))
+            .collect();
+        assert_eq!(out.len(), 5);
+        assert!(out.iter().all(|&d| d > 3.5), "{out:?}");
+    }
+
     /// `explosions/grenadeexp_blacktop` loops 90 ms itself and then ends the 11.2 s of smoke it
     /// started, `grenadeexp_concrete_1` does not loop (0x4a4edf, cod4-effects.md 5).
     #[test]

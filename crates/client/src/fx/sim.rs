@@ -1853,7 +1853,10 @@ fn update_origin(
         // A CoD2 element sits where its velocity integrals put it.
         Some(l) => {
             let at = l.position(p.age(now));
-            if dt > 0.0 {
+            if p.cod4 && at == p.pos {
+                // not moved yet: a tail points along the velocity it has (iw3mp.exe 0x49823c)
+                p.vel = l.velocity(p.age(now));
+            } else if dt > 0.0 {
                 p.vel = (at - p.pos) / dt;
             }
             at
