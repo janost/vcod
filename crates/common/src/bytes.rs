@@ -59,6 +59,10 @@ impl<'a> Reader<'a> {
         Ok(i32::from_le_bytes(self.take()?))
     }
 
+    pub fn u64(&mut self) -> Result<u64> {
+        Ok(u64::from_le_bytes(self.take()?))
+    }
+
     pub fn f32(&mut self) -> Result<f32> {
         Ok(f32::from_le_bytes(self.take()?))
     }
