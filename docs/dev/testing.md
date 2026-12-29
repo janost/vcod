@@ -142,8 +142,9 @@ ignored gates of each area (`nav`, `bots`, `render`, `cod2`, `cod4`). Its
 header has the installs, the areas, the environment and what counts as a pass;
 `DRY=1` prints the commands.
 
-Two of its steps on their own: `tools/feature_drift.sh` after a dependency
-change, `tools/lint_tools.sh` after a change under `tools/`.
+Three of its steps on their own: `tools/feature_drift.sh` after a dependency
+change, `tools/lint_tools.sh` after a change under `tools/`, and
+`tools/clones.py`, which counts the code copied between files, after code moves.
 
 ## Other tools
 
