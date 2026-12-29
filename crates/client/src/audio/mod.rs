@@ -32,14 +32,14 @@ use crate::audio::cues::{Cue, CueCtx, Source};
 use crate::audio::handle::{Handle, start_sound};
 use crate::audio::spatial::{Listener, amplitude_db};
 use crate::audio::voices::{Admitted, ENDLESS_MS, NewVoice, VoiceId, VoiceTable};
-use crate::fx::registry::{EV_AMMO_PICKUP, EV_ITEM_PICKUP};
+use crate::fx::registry::weapon_at;
 use crate::fx::sim::{FxSound, Rng};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::events::GameEvent;
 use vcod_common::net::flags::{EF_NODRAW, ET_MISSILE};
 use vcod_common::net::protocol::{CS_LAYOUT_V1, Cod1Wire};
 use vcod_common::net::snapshot::Snapshot;
-use vcod_common::weapon::WeaponSounds;
+use vcod_common::weapon::WeaponDef;
 
 /// Kira's per-track sound cap, a backstop: `VoiceTable` enforces retail's pools
 /// (research doc, section 2).
@@ -154,8 +154,6 @@ pub struct AudioSystem {
     /// Lowercased alias name -> each row's pick counter, United Offensive's
     /// no-repeat state, which its `lod` pick reads per admitted row.
     pick_counts: HashMap<String, Vec<u32>>,
-    /// Per 1-based CS7 index, filled lazily; `None` = load failed.
-    pub(crate) weapon_sounds: HashMap<i32, Option<WeaponSounds>>,
     rng: Rng,
     master_volume: f32,
     stats: AudioStats,
@@ -538,7 +536,6 @@ impl AudioSystem {
             ps_entity: u32::MAX,
             last_pick: HashMap::new(),
             pick_counts: HashMap::new(),
-            weapon_sounds: HashMap::new(),
             rng: Rng::new(0x5eed_a11a5),
             master_volume: fguard::clamp(opts.volume, 0.0, 1.0),
             stats: AudioStats::default(),
@@ -712,7 +709,6 @@ impl AudioSystem {
         self.stop_all();
         self.last_pick.clear();
         self.pick_counts.clear();
-        self.weapon_sounds.clear();
         // Not in `stop_all`, which a `soundFade` to 0 runs inside a level.
         self.env = cod2::EnvEffects::default();
         self.subtitles.clear();
@@ -894,10 +890,7 @@ impl AudioSystem {
         self.warned_loops.clear();
         match self.map.clone() {
             Some(map) => self.on_gamestate(&map),
-            None => {
-                self.weapon_sounds.clear();
-                self.aliases = self.aliases_all.for_map("");
-            }
+            None => self.aliases = self.aliases_all.for_map(""),
         }
     }
 
@@ -924,55 +917,20 @@ impl AudioSystem {
         self.ps_entity = ps_entity;
     }
 
-    /// Loads the weapon file behind CS7 index `index` once; `None` cached on
-    /// failure.
-    pub(crate) fn ensure_weapon(
-        &mut self,
-        fs: &dyn AssetSource,
-        configstrings: &[String],
-        index: i32,
-    ) {
-        if index <= 0 || self.weapon_sounds.contains_key(&index) {
-            return;
-        }
-        let names = crate::entities::split_weapon_list(
-            configstrings.get(7).map(String::as_str).unwrap_or(""),
-        );
-        let sounds = crate::entities::weapon_name_for_index(&names, index).and_then(|name| {
-            match vcod_common::weapon::load(fs, name) {
-                Ok(def) => Some(def.sounds),
-                Err(e) => {
-                    log::warn!("audio: weapon {name}: {e:#}");
-                    None
-                }
-            }
-        });
-        self.weapon_sounds.insert(index, sounds);
-    }
-
     pub fn on_game_event(
         &mut self,
         fs: &dyn AssetSource,
         ev: &GameEvent,
-        configstrings: &[String],
+        (configstrings, weapons): (&[String], &[Option<WeaponDef>]),
         muzzles: &HashMap<u32, (Vec3, Vec3)>,
         shot_fallbacks: &HashMap<u32, Vec3>,
     ) {
-        self.ensure_weapon(fs, configstrings, ev.weapon);
-        let fired = crate::fx::registry::fire_weapon(ev);
-        if fired != ev.weapon {
-            self.ensure_weapon(fs, configstrings, fired);
-        }
-        // `parm` is a CS7 weapon index on the pickup events alone.
-        if matches!(ev.event, EV_ITEM_PICKUP | EV_AMMO_PICKUP) {
-            self.ensure_weapon(fs, configstrings, ev.parm);
-        }
-        self.start_fire_loop(ev);
+        self.start_fire_loop(ev, weapons);
         let cues = {
             let ctx = CueCtx {
                 configstrings,
                 sounds: self.cs_sounds,
-                weapon_sounds: &self.weapon_sounds,
+                weapons,
                 muzzles,
                 shot_fallbacks,
                 listener_pos: self.listener.pos,
@@ -988,8 +946,8 @@ impl AudioSystem {
 
     /// `CG_FireWeapon` arms a body's fire loop for `fireTime` + 51 ms
     /// ([`cues::fire_loop`]).
-    fn start_fire_loop(&mut self, ev: &GameEvent) {
-        let Some((weapon, w)) = cues::fire_loop(ev, self.profile.uo, &self.weapon_sounds) else {
+    fn start_fire_loop(&mut self, ev: &GameEvent, weapons: &[Option<WeaponDef>]) {
+        let Some((weapon, w)) = cues::fire_loop(ev, self.profile.uo, weapons) else {
             return;
         };
         let ent = match ev.entity_num {
@@ -1031,6 +989,7 @@ impl AudioSystem {
     pub fn step_fire_loops(
         &mut self,
         fs: &dyn AssetSource,
+        weapons: &[Option<WeaponDef>],
         ms: f32,
         entity_pos: &HashMap<u32, Vec3>,
         muzzles: &HashMap<u32, (Vec3, Vec3)>,
@@ -1042,9 +1001,9 @@ impl AudioSystem {
             };
             l.left -= ms;
             let (left, weapon, voice) = (l.left, l.weapon, l.voice);
-            let sounds = self.weapon_sounds.get(&weapon).and_then(Option::as_ref);
-            let (looped, stop) =
-                sounds.map_or((None, None), |w| (w.loop_fire.clone(), w.stop_fire.clone()));
+            let (looped, stop) = weapon_at(weapons, weapon).map_or((None, None), |d| {
+                (d.sounds.loop_fire.clone(), d.sounds.stop_fire.clone())
+            });
             let source = self.fire_loop_source(ent, entity_pos, muzzles);
             if left <= 0.0 {
                 if let Some(id) = voice {
@@ -1952,20 +1911,13 @@ impl AudioSystem {
     pub fn set_projectile_sounds(
         &mut self,
         fs: &dyn AssetSource,
-        configstrings: &[String],
+        weapons: &[Option<WeaponDef>],
         missiles: &HashMap<u32, (i32, Vec3)>,
     ) {
-        for &(weapon, _) in missiles.values() {
-            self.ensure_weapon(fs, configstrings, weapon);
-        }
         let wanted = missiles
             .iter()
             .map(|(&ent, &(weapon, pos))| {
-                let alias = self
-                    .weapon_sounds
-                    .get(&weapon)
-                    .and_then(Option::as_ref)
-                    .and_then(|s| s.projectile.clone());
+                let alias = weapon_at(weapons, weapon).and_then(|d| d.sounds.projectile.clone());
                 (ent, (weapon, alias, pos))
             })
             .collect();
@@ -2487,6 +2439,7 @@ pub fn missile_sounds(p: &Cod1Wire, snap: &Snapshot) -> HashMap<u32, (i32, Vec3)
 mod tests {
     use super::*;
     use vcod_common::pk3::Pk3Fs;
+    use vcod_common::weapon::WeaponSounds;
 
     #[test]
     fn disabled_system_is_inert_but_counts_resolution() {
@@ -2575,12 +2528,10 @@ mod tests {
         );
         a.on_gamestate("mp_carentan");
         a.set_listener(Vec3::ZERO, Vec3::X, -Vec3::Y, Vec3::Z, 5);
-        let mut cs = vec![String::new(); 8];
-        cs[7] = "kar98k_mp thompson_mp".to_string();
+        let weapons = vcod_common::weapon_table::from_configstring(&fs, "kar98k_mp thompson_mp");
         let ev = GameEvent {
             event: crate::fx::registry::EV_FIRE_WEAPON,
-            // Not a pickup, so `parm` must not be loaded as a weapon index.
-            parm: 1,
+            parm: 0,
             entity_num: 5,
             client_num: 5,
             weapon: 2,
@@ -2593,15 +2544,8 @@ mod tests {
             e_type: 0,
             eflags: 0,
         };
-        a.on_game_event(&fs, &ev, &cs, &HashMap::new(), &HashMap::new());
-        assert_eq!(
-            a.weapon_sounds[&2].as_ref().unwrap().fire.as_deref(),
-            Some("weap_thompson_fire")
-        );
+        a.on_game_event(&fs, &ev, (&[], &weapons), &HashMap::new(), &HashMap::new());
         assert!(a.last_pick.contains_key("weap_thompson_fire"));
-        assert!(!a.weapon_sounds.contains_key(&1));
-        a.ensure_weapon(&fs, &cs, 9);
-        assert!(a.weapon_sounds[&9].is_none(), "past the end of CS7");
         let s = a.stats();
         assert_eq!(
             (s.plays, s.misses, s.decode_failures, s.culled),
@@ -3498,8 +3442,7 @@ mod tests {
         let fs = Pk3Fs::empty();
         let mut a = silent(&fs, 0);
         a.set_protocol(p);
-        a.weapon_sounds
-            .insert(26, weapons("uo-mg")[26].clone().map(|d| d.sounds));
+        let weapons = weapons("uo-mg");
         let none = HashMap::new();
         let mut tracker = vcod_common::net::events::EventTracker::new();
         let mut last_time = None;
@@ -3512,13 +3455,13 @@ mod tests {
         ) {
             let t = f.snapshot.server_time;
             if let Some(last) = last_time {
-                a.step_fire_loops(&fs, (t - last) as f32, &none, &HashMap::new());
+                a.step_fire_loops(&fs, &weapons, (t - last) as f32, &none, &HashMap::new());
             }
             last_time = Some(t);
             for ev in tracker.drain(&f.snapshot, p) {
                 if ev.event == crate::fx::registry::EV_FIRE_WEAPON && ev.weapon == 26 {
                     shots.push(t);
-                    a.start_fire_loop(&ev);
+                    a.start_fire_loop(&ev, &weapons);
                 }
             }
             running.push((t, !a.fire_loops.is_empty()));
@@ -3534,15 +3477,18 @@ mod tests {
     fn a_uo_body_holds_its_fire_loop_past_the_last_shot() {
         let fs = Pk3Fs::empty();
         let mut a = silent(&fs, 0);
-        a.weapon_sounds.insert(
-            4,
-            Some(WeaponSounds {
+        let weapons = [
+            None,
+            None,
+            None,
+            None,
+            cues::tests::armed(WeaponSounds {
                 loop_fire: Some("weap_mg34_loop".into()),
                 stop_fire: Some("weap_mg34_cooldown".into()),
                 fire_time_ms: 100.0,
                 ..Default::default()
             }),
-        );
+        ];
         let shot = GameEvent {
             event: crate::fx::registry::EV_FIRE_WEAPON,
             parm: 0,
@@ -3559,15 +3505,15 @@ mod tests {
             eflags: 0,
         };
         let none = HashMap::new();
-        a.start_fire_loop(&shot);
+        a.start_fire_loop(&shot, &weapons);
         assert!(a.fire_loops.is_empty(), "1.1 plays no loop");
         a.set_protocol(&vcod_common::net::protocol::PROTOCOL_V22);
-        a.start_fire_loop(&shot);
-        a.step_fire_loops(&fs, 100.0, &none, &HashMap::new());
-        a.start_fire_loop(&shot);
-        a.step_fire_loops(&fs, 150.0, &none, &HashMap::new());
+        a.start_fire_loop(&shot, &weapons);
+        a.step_fire_loops(&fs, &weapons, 100.0, &none, &HashMap::new());
+        a.start_fire_loop(&shot, &weapons);
+        a.step_fire_loops(&fs, &weapons, 150.0, &none, &HashMap::new());
         assert_eq!(a.fire_loops[&3].left, 1.0);
-        a.step_fire_loops(&fs, 1.0, &none, &HashMap::new());
+        a.step_fire_loops(&fs, &weapons, 1.0, &none, &HashMap::new());
         assert!(a.fire_loops.is_empty());
         // The loop starts at the body's `tag_flash`, else where it stands.
         let flash = Vec3::new(40.0, 10.0, 50.0);
@@ -3585,10 +3531,13 @@ mod tests {
             }
         );
         // Mounted, the turret's own loop plays instead.
-        a.start_fire_loop(&GameEvent {
-            eflags: crate::turret::EF_MOUNTED,
-            ..shot
-        });
+        a.start_fire_loop(
+            &GameEvent {
+                eflags: crate::turret::EF_MOUNTED,
+                ..shot
+            },
+            &weapons,
+        );
         assert!(a.fire_loops.is_empty());
     }
 
@@ -3603,14 +3552,17 @@ mod tests {
         a.aliases_all = AliasTable::parse_csv(csv, "loop.csv");
         a.set_protocol(&vcod_common::net::protocol::PROTOCOL_V22);
         a.on_gamestate("mp_cassino");
-        a.weapon_sounds.insert(
-            4,
-            Some(WeaponSounds {
+        let weapons = [
+            None,
+            None,
+            None,
+            None,
+            cues::tests::armed(WeaponSounds {
                 loop_fire: Some("weap_mg34_loop".into()),
                 fire_time_ms: 100.0,
                 ..Default::default()
             }),
-        );
+        ];
         a.fire_loops.insert(
             3,
             FireLoop {
@@ -3624,10 +3576,10 @@ mod tests {
         let mut drawn = Vec::new();
         for _ in 0..8 {
             a.fire_loops.get_mut(&3).unwrap().voice = None;
-            a.step_fire_loops(&fs, 1.0, &at, &HashMap::new());
+            a.step_fire_loops(&fs, &weapons, 1.0, &at, &HashMap::new());
             let id = a.fire_loops[&3].voice.unwrap();
             drawn.push(a.table.volume(id).unwrap() / scale);
-            a.step_fire_loops(&fs, 1.0, &at, &HashMap::new());
+            a.step_fire_loops(&fs, &weapons, 1.0, &at, &HashMap::new());
             assert_eq!(a.fire_loops[&3].voice, Some(id), "one voice");
             assert!((a.table.volume(id).unwrap() / scale - 1.25).abs() < 1e-6);
             a.stop_voice(id);
@@ -3646,14 +3598,17 @@ mod tests {
         a.aliases_all = AliasTable::parse_csv(csv, "loop.csv");
         a.set_protocol(&vcod_common::net::protocol::PROTOCOL_V22);
         a.on_gamestate("mp_cassino");
-        a.weapon_sounds.insert(
-            4,
-            Some(WeaponSounds {
+        let weapons = [
+            None,
+            None,
+            None,
+            None,
+            cues::tests::armed(WeaponSounds {
                 loop_fire: Some("weap_mg34_loop".into()),
                 fire_time_ms: 100.0,
                 ..Default::default()
             }),
-        );
+        ];
         a.fire_loops.insert(
             3,
             FireLoop {
@@ -3665,15 +3620,15 @@ mod tests {
         let listener = a.listener.pos;
         let at = |d: f32| HashMap::from([(3, listener + Vec3::X * d)]);
         let none = HashMap::new();
-        a.step_fire_loops(&fs, 1.0, &at(100.0), &none);
+        a.step_fire_loops(&fs, &weapons, 1.0, &at(100.0), &none);
         let id = a.fire_loops[&3].voice.unwrap();
-        a.step_fire_loops(&fs, 1.0, &at(500.0), &none);
+        a.step_fire_loops(&fs, &weapons, 1.0, &at(500.0), &none);
         assert!(a.table.looping(id).is_some(), "kept at exactly dist_max");
-        a.step_fire_loops(&fs, 1.0, &at(501.0), &none);
+        a.step_fire_loops(&fs, &weapons, 1.0, &at(501.0), &none);
         assert!(a.table.looping(id).is_none(), "ended past dist_max");
-        a.step_fire_loops(&fs, 1.0, &at(501.0), &none);
+        a.step_fire_loops(&fs, &weapons, 1.0, &at(501.0), &none);
         assert!(a.table.ids().is_empty(), "no restart out of range");
-        a.step_fire_loops(&fs, 1.0, &at(100.0), &none);
+        a.step_fire_loops(&fs, &weapons, 1.0, &at(100.0), &none);
         let again = a.fire_loops[&3].voice.unwrap();
         assert!(a.table.looping(again).is_some(), "restarted in range");
     }
@@ -3695,6 +3650,7 @@ mod tests {
         let stock = "weap_panzerfaust_projectile,,null.wav,1.14,1.25,,,7,500,,,auto,,,looping\n";
         let audible = stock.replace("null.wav", "weapons/rocket_loop.wav");
         let gs = vcod_common::testing::fixture_gamestate(p, "net/gamestate-uo-bazooka.bin");
+        let weapons = vcod_common::weapon_table::from_configstring(&fs, &gs.configstrings[7]);
         let frames = vcod_common::testing::fixture_frames(
             p,
             "net/gamestate-uo-bazooka.bin",
@@ -3712,7 +3668,7 @@ mod tests {
                 // On the round, inside the row's 500 `dist_max`.
                 let eye = missiles.get(&158).map_or(Vec3::ZERO, |&(_, pos)| pos);
                 a.set_listener(eye, Vec3::X, Vec3::NEG_Y, Vec3::Z, 0);
-                a.set_projectile_sounds(&fs, &gs.configstrings, &missiles);
+                a.set_projectile_sounds(&fs, &weapons, &missiles);
                 assert!(missiles.keys().all(|&n| n == 158));
                 if missiles.is_empty() || !heard {
                     assert!(a.projectile_voices.is_empty());

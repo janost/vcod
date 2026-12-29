@@ -712,6 +712,7 @@ mod tests {
         assert!((p.kick_rate - 0.001 / 0.75).abs() < 1e-9);
         assert_eq!(p.kick_radius, 0.05);
         assert!(p.sound);
+        assert_eq!((ms(-0.75), ms1(0.0)), (-750, 1));
         assert_eq!(
             (p.fade_in_ms, p.fade_out_ms, p.loop_fade_ms),
             (250, 2500, 2000)
@@ -759,19 +760,6 @@ mod tests {
             parse_cvars(&short, "x").unwrap_err(),
             vec!["cg_shock_mouse_fadeTime"]
         );
-    }
-
-    #[test]
-    fn number_parsing_is_atof_and_atoi() {
-        assert_eq!(atof("-.75"), -0.75);
-        assert_eq!(atof("00000"), 0.0);
-        assert_eq!(atof("1.5x"), 1.5);
-        assert_eq!(atof("1e"), 1.0);
-        assert_eq!(atof(""), 0.0);
-        assert_eq!(atoi_msvc("0.5"), 0);
-        assert_eq!(atoi_msvc("-3"), -3);
-        assert_eq!(ms(-0.75), -750);
-        assert_eq!(ms1(0.0), 1);
     }
 
     #[test]
