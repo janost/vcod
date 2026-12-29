@@ -1058,62 +1058,33 @@ fn map_restart_re_inits_the_level_without_a_gamestate() {
 }
 
 /// Map-cycle doc 6 and 2: the stock `endMap` puts both at the intermission
-/// camera, then `exitLevel(false)` loads the next map in `sv_mapRotation`.
+/// camera. `mapchange_ab` plays the rotation after it.
 #[test]
-fn the_score_limit_sends_both_clients_to_intermission_and_then_rotates() {
+fn the_score_limit_sends_both_clients_to_intermission() {
     use vcod_common::net::NetEvent;
-    use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd};
+    use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, UserCmd};
 
-    const NEXT: &str = "mp_brecourt";
     let Some(fs) = vcod_common::testing::game_fs_11() else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
 
-    let (mut sv, mut now) = common::Boot {
-        // The rotation must name another map than the one serving: the same one
-        // is a restart (doc 4.2), with no gamestate.
-        cvars: &[
-            ("scr_dm_scorelimit", "1"),
-            ("sv_mapRotation", &format!("map {NEXT} map {MAP}")),
-        ],
+    let boot = common::Boot {
+        cvars: &[("scr_dm_scorelimit", "1")],
         prep: Some(&|sv: &mut vcod_server::Server| {
             common::pin_spawns_at(sv, &[&[common::CARENTAN_NORTH], &[common::CARENTAN_SOUTH]]);
         }),
         ..common::Boot::on(cfg())
-    }
-    .start(fs);
-
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, mut ja, mut jb) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
-    );
+    };
+    let mut l = Lobby::pair(boot.start(fs), CARBINE, CARBINE);
 
     let p = &PROTOCOL_V1;
-    let na = ca
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let nb = cb
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let spot = ca.snapshots().newest().unwrap().ps.origin(p);
+    let [na, nb] = [0, 1].map(|i| l.peers[i].num());
+    let spot = l.together(180.0);
     assert!(
-        sv.test_clear_line(spot, 0.0, 40.0),
+        l.sv.test_clear_line(spot, 0.0, 40.0),
         "no clear 40 units along +x from the spawn"
     );
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
     let facing_a = UserCmd {
         angles: [0, 32768, 0],
         ..NULL_USERCMD
@@ -1127,106 +1098,40 @@ fn the_score_limit_sends_both_clients_to_intermission_and_then_rotates() {
         ..NULL_USERCMD
     };
 
+    // Settle, then two taps: the carbine is semi-automatic, so the trigger
+    // is released in between (combat doc, 1.4).
+    l.hold(40, &[NULL_USERCMD, facing_a]);
     // From the kill onward, so that the scoreboard and the objective text are
     // not the join's.
     let mut wire: [Vec<String>; 2] = Default::default();
-    let mut gamestates = [0usize; 2];
-    let mut step = |sv: &mut vcod_server::Server,
-                    ca: &mut _,
-                    cb: &mut _,
-                    ja: &mut common::Join,
-                    jb: &mut common::Join,
-                    wire: &mut [Vec<String>; 2],
-                    gamestates: &mut [usize; 2]| {
-        now += Duration::from_millis(50);
-        let (ea, eb) = common::step_pair(sv, (&qa, ca), (&qb, cb), now);
-        for (i, (events, join, cl)) in [(ea, ja, ca), (eb, jb, cb)].into_iter().enumerate() {
-            for e in events {
-                match e {
-                    NetEvent::GamestateReady => {
-                        gamestates[i] += 1;
-                        join.reset_menus();
+    let mut record = |l: &mut Lobby, frames: usize, cmds: [UserCmd; 2]| {
+        for _ in 0..frames {
+            for (i, events) in l.echo(&cmds).into_iter().enumerate() {
+                for e in events {
+                    match e {
+                        NetEvent::ServerCommand(tokens) => wire[i].push(tokens.join(" ")),
+                        NetEvent::Dropped(r) => panic!("client {i} dropped: {r}"),
+                        _ => {}
                     }
-                    NetEvent::ServerCommand(tokens) => {
-                        wire[i].push(tokens.join(" "));
-                        join.on_server_command(&tokens, cl, now);
-                    }
-                    NetEvent::Dropped(r) => panic!("client {i} dropped: {r}"),
-                    _ => {}
                 }
             }
         }
     };
-
-    // Settle, then two taps: the carbine is semi-automatic, so the trigger
-    // is released in between (combat doc, 1.4).
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(
-            &mut sv,
-            &mut ca,
-            &mut cb,
-            &mut ja,
-            &mut jb,
-            &mut wire,
-            &mut gamestates,
-        );
-    }
-    for seen in &mut wire {
-        seen.clear();
-    }
-    for round in 0..2 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &fire));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(
-            &mut sv,
-            &mut ca,
-            &mut cb,
-            &mut ja,
-            &mut jb,
-            &mut wire,
-            &mut gamestates,
-        );
-        if round == 0 {
-            for _ in 0..30 {
-                ca.send_frame(&crate::common::echo_weapon(&ca, &ads));
-                cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-                step(
-                    &mut sv,
-                    &mut ca,
-                    &mut cb,
-                    &mut ja,
-                    &mut jb,
-                    &mut wire,
-                    &mut gamestates,
-                );
-            }
-        }
-    }
+    record(&mut l, 1, [fire, facing_a]);
+    record(&mut l, 30, [ads, facing_a]);
+    record(&mut l, 1, [fire, facing_a]);
     assert_eq!(
-        sv.client_field(na, "score").as_deref(),
+        l.sv.client_field(na, "score").as_deref(),
         Some("1"),
         "A did not score the kill"
     );
 
     // The intermission itself: both frozen at `pm_type` 5 within a frame or
     // two of the kill.
-    for _ in 0..30 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &NULL_USERCMD));
-        step(
-            &mut sv,
-            &mut ca,
-            &mut cb,
-            &mut ja,
-            &mut jb,
-            &mut wire,
-            &mut gamestates,
-        );
-    }
-    for (i, cl) in [&ca, &cb].into_iter().enumerate() {
-        let snap = cl.snapshots().newest().expect("a snapshot at intermission");
+    record(&mut l, 30, [NULL_USERCMD; 2]);
+    let (na, nb) = (na as u32, nb as u32);
+    for i in 0..2 {
+        let snap = l.snap(i);
         assert_eq!(
             snap.ps.field_i32(p, "pm_type"),
             5,
@@ -1234,7 +1139,7 @@ fn the_score_limit_sends_both_clients_to_intermission_and_then_rotates() {
         );
         // Neither camera is linked, so neither is in the other's list.
         assert!(
-            !snap.entities.contains_key(&(na as u32)) && !snap.entities.contains_key(&(nb as u32)),
+            !snap.entities.contains_key(&na) && !snap.entities.contains_key(&nb),
             "client {i} is still sent a player entity at intermission: {:?}",
             snap.entities.keys().collect::<Vec<_>>()
         );
@@ -1252,31 +1157,6 @@ fn the_score_limit_sends_both_clients_to_intermission_and_then_rotates() {
             "client {i} got no objective text after the intermission began: {seen:?}"
         );
     }
-
-    // `wait 10` and then `exitLevel(false)`, whose `map_rotate` loads the
-    // next map on the live netchan.
-    for _ in 0..400 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &NULL_USERCMD));
-        step(
-            &mut sv,
-            &mut ca,
-            &mut cb,
-            &mut ja,
-            &mut jb,
-            &mut wire,
-            &mut gamestates,
-        );
-        if gamestates == [1, 1] {
-            break;
-        }
-    }
-    assert_eq!(gamestates, [1, 1], "the rotation never loaded {NEXT}");
-    assert!(
-        ca.configstring(0).contains(&format!("mapname\\{NEXT}")),
-        "the rotation loaded {:?}",
-        ca.configstring(0)
-    );
 }
 
 /// `ClientConnect` gives a survivor's weapons back out of `pers[]` and a dead client his menu
