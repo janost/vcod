@@ -1245,11 +1245,12 @@ What an effect's light element does to the picture. Addresses are
   the test 0x6354c0), static models by their box (0x635af0, 0x635a60), then
   0x636010's scene entities by their box, scene and dynamic entity models by
   their sphere, and brush models by their box. VERIFIED (the instructions).
-  The view weapon is among the scene entities. INFERRED. Nothing adds a mark
-  or an effect to a light's list. VERIFIED (0x6368b0's callers). A light's
-  list ends at 1024 world surfaces (0x622db0) and 1024 static models
-  (0x622bb0): past them retail leaves the rest unlit. VERIFIED (the
-  instructions).
+  The view weapon is among the scene entities: an AK-47's flash in a dark room
+  lights the sleeve that holds it by 2.5 steps. VERIFIED (a capture). Nothing
+  adds a mark or an effect to a light's list. VERIFIED (the code that names
+  its address, 0xd024cd8). A light's list ends at 1024 world surfaces
+  (0x622db0) and 1024 static models (0x622bb0): past them retail leaves the
+  rest unlit. VERIFIED (the instructions).
 - Which sets have it: every `wc_l_*`, `mc_l_*` and `mc_ambient_*` set. The
   unlit, water, sky, effect and distortion sets have none. VERIFIED
   (`common_mp`, mp_crash, mp_backlot, mp_carentan).
@@ -1293,7 +1294,8 @@ What an effect's light element does to the picture. Addresses are
 vcod: `cod4_fx::drawn_lights` makes the choice, `Renderer::encode_points` draws
 the pass, all the lights at once: the alpha a layer leaves does not depend on
 the light. World surfaces and static models are its world batches, culled by
-their boxes. What differs from 1.7: no end at 1024 surfaces a light, on purpose
+their boxes, entities are culled by theirs, and the gun by a box round the eye.
+What differs from 1.7: no end at 1024 surfaces a light, on purpose
 (a wall past it stays dark in an explosion that lights its neighbours), and a
 material that sorts past the decals (glass, ivy) takes its light right after
 its own draw, because vcod draws it past the pass. The falloff is a straight

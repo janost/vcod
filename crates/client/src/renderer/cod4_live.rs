@@ -203,8 +203,8 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         );
     }
 
-    // cod4-world.md 3.7: an effect's light at the eye lights the ground and the body, one that
-    // reaches nothing in view lights nothing
+    // cod4-world.md 3.7: an effect's light at the eye lights the ground, the body and the gun, one
+    // that reaches nothing in view lights nothing
     l.r.cod4_options = Cod4Options::default();
     l.r.set_dynamic_models(&[place(SUNNY)]);
     let [near, far] = [("near", 0.0), ("far", 2000.0)].map(|(name, up)| {
@@ -234,8 +234,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         warmed[what].1 += usize::from(red(near) > red(sun) + 4);
     }
     eprintln!("under a warm light, (pixels, warmed) of body, gun and ground: {warmed:?}");
-    let [body, _, ground] = warmed;
-    for ((all, warm), what) in [(body, "body"), (ground, "ground")] {
+    for ((all, warm), what) in warmed.into_iter().zip(["body", "gun", "ground"]) {
         assert!(warm > all / 2, "{warm} of the {what}'s {all} pixels");
     }
 

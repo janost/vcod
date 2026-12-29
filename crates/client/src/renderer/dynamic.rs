@@ -393,7 +393,7 @@ pub(super) fn draw_ent_stages(
     }
 }
 
-/// The view model's stages over one part's surface, drawn directly: each
+/// The view model's stages that `depth` takes over one part's surface, drawn directly: each
 /// stage pushes one record (`image` the surface's skin image; the view
 /// model has no instance) and draws it.
 pub(super) fn draw_vm_stages(
@@ -403,20 +403,20 @@ pub(super) fn draw_vm_stages(
     image: Handle,
     skin: &EntSkin,
     surf: &VmSurface,
-    indices: std::ops::Range<u32>,
+    depth: Depth,
     census: &std::cell::Cell<PassCensus>,
 ) {
     let mut records = records.borrow_mut();
-    let ranges = (indices, 0..1);
-    for (si, a) in ent_stage_args(
-        &mut *records,
-        skin,
-        image,
-        surf.base_vertex,
-        ranges,
-        Depth::Plain,
-    ) {
-        let key = skin.stages[si].pipeline;
+    let ranges = (surf.first_index..surf.first_index + surf.index_count, 0..1);
+    for (si, a) in ent_stage_args(&mut *records, skin, image, surf.base_vertex, ranges, depth) {
+        let st = &skin.stages[si];
+        let key = match depth {
+            Depth::Points => match st.points {
+                Some(key) => key,
+                None => continue,
+            },
+            _ => st.pipeline,
+        };
         pass.set_pipeline(&mats.pipelines[key].1[EntPass::View as usize]);
         pass.draw_indexed(
             a.first_index..a.first_index + a.index_count,

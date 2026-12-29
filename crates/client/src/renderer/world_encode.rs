@@ -21,9 +21,13 @@ pub(super) struct PointPass<'a> {
     ent_draws: &'a [EntDraw],
     /// Per instance, whether a light reaches it.
     ents: Vec<bool>,
+    pub(super) gun: bool,
     /// The item the pass draws before, past the last that sorts up to decal.
     pub(super) at: usize,
 }
+
+/// Farther along an axis than any stock view model ends from the eye, in units.
+const GUN_REACH: f32 = 100.0;
 
 /// Whether world draw `kind` takes the depth prepass
 /// ([`cod2::LitBind::prepass`]): only the lit family's opaque ones.
@@ -765,10 +769,50 @@ impl Renderer {
         mark_draws
     }
 
+    /// Surface `d` of the view model. `bound` is the part whose draws came last; none binds the gun's
+    /// depth range, groups and buffers first.
+    pub(super) fn encode_gun_item(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        d: &EntDraw,
+        bound: Option<u32>,
+        depth: Depth,
+    ) {
+        let vmp = &self.vm_pass;
+        let (part, surf) = (d.inst as usize, d.surf as usize);
+        let model = &vmp.models[part];
+        if bound.is_none() {
+            let (w, h) = (self.config.width as f32, self.config.height as f32);
+            pass.set_viewport(0.0, 0.0, w, h, 0.0, self.dynamic.gun_depth_range());
+            pass.set_bind_group(0, &vmp.uniform_bg, &[]);
+            pass.set_bind_group(1, &self.tables.group, &[]);
+            tally(&self.census, |c| c.bind_groups += 2);
+            let pool = &self.dynamic.pool;
+            pass.set_vertex_buffer(0, pool.vertex().slice(..));
+            pass.set_index_buffer(pool.index().slice(..), wgpu::IndexFormat::Uint16);
+        }
+        if bound != Some(d.inst) {
+            let bones = model.bones.as_ref().expect("view model bones");
+            pass.set_bind_group(2, &bones.bg, &[]);
+            tally(&self.census, |c| c.bind_groups += 1);
+        }
+        draw_vm_stages(
+            pass,
+            &self.dynamic.materials,
+            &self.tables.ent_records,
+            vmp.images[part][surf],
+            &vmp.skins[part][surf],
+            &model.surfaces[surf],
+            depth,
+            &self.census,
+        );
+    }
+
     /// What the frame's point lights reach of its draws; `None` without a light or with nothing to
     /// light. `at` gives [`PointPass::at`].
     pub(super) fn point_pass<'a>(
         &self,
+        eye: glam::Vec3,
         world_list: &'a [WorldItem],
         ent_draws: &'a [EntDraw],
         at: impl FnOnce() -> usize,
@@ -780,11 +824,17 @@ impl Renderer {
         let ents: Vec<bool> = (0..d.instances.len())
             .map(|k| cod4 && instance_reached(d, k, &lights))
             .collect();
-        let any = ents.contains(&true) || !world.dlight_runs.is_empty();
+        let gun = cod4
+            && ent_draws.iter().any(|e| e.gun)
+            && lights
+                .iter()
+                .any(|l| dlight::reaches(l, l.origin, eye - GUN_REACH, eye + GUN_REACH));
+        let any = gun || ents.contains(&true) || !world.dlight_runs.is_empty();
         any.then(|| PointPass {
             world_list,
             ent_draws,
             ents,
+            gun,
             at: at(),
         })
     }
@@ -812,6 +862,21 @@ impl Renderer {
         if let Some(clear) = c2.clear_alpha.as_ref().filter(|_| !late) {
             pass.set_pipeline(clear);
             pass.draw(0..3, 0..1);
+        }
+        // the gun is before all else
+        let mut part = None;
+        for item in items.iter().rev().filter(|_| points.gun) {
+            if let SortedItem::Model(mi) = *item
+                && ent_draws[mi].gun
+            {
+                self.encode_gun_item(pass, &ent_draws[mi], part, Depth::Points);
+                part = Some(ent_draws[mi].inst);
+            }
+        }
+        if part.is_some() {
+            let (w, h) = (self.config.width as f32, self.config.height as f32);
+            pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
+            pass.set_bind_group(0, &self.camera_bg, &[]);
         }
         pass.set_bind_group(2, &d.bone_bg, &[]);
         pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));

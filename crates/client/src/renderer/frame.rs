@@ -640,7 +640,7 @@ impl Renderer {
             let past_decals =
                 || ssao_split(&items, &world_sorts, &mark_sorts, &model_sorts, &fx_sorts);
             let split_at = plan.split.then(past_decals);
-            let points = self.point_pass(&world_list, &ent_draws, past_decals);
+            let points = self.point_pass(frame.eye, &world_list, &ent_draws, past_decals);
             // item `k` draws after the pass, so its lights go on after it
             let late_points = |k: usize| points.as_ref().filter(|p| k >= p.at);
             let copy_at = split_at
@@ -887,37 +887,14 @@ impl Renderer {
                     }
                     SortedItem::Model(mi) => {
                         let d = &ent_draws[mi];
-                        let vmp = &self.vm_pass;
-                        let model = &vmp.models[d.inst as usize];
-                        if !matches!(emit, Emit::Gun(_)) {
-                            let range = self.dynamic.gun_depth_range();
-                            pass.set_viewport(0.0, 0.0, vw, vh, 0.0, range);
-                            pass.set_bind_group(0, &vmp.uniform_bg, &[]);
-                            pass.set_bind_group(1, &self.tables.group, &[]);
-                            tally(&self.census, |c| c.bind_groups += 2);
-                            let pool = &self.dynamic.pool;
-                            pass.set_vertex_buffer(0, pool.vertex().slice(..));
-                            pass.set_index_buffer(
-                                pool.index().slice(..),
-                                wgpu::IndexFormat::Uint16,
-                            );
+                        let bound = match emit {
+                            Emit::Gun(part) => Some(part),
+                            _ => None,
+                        };
+                        self.encode_gun_item(&mut pass, d, bound, Depth::Plain);
+                        if late_points(k).is_some_and(|p| p.gun) {
+                            self.encode_gun_item(&mut pass, d, Some(d.inst), Depth::Points);
                         }
-                        if !matches!(emit, Emit::Gun(part) if part == d.inst) {
-                            let bones = model.bones.as_ref().expect("view model bones");
-                            pass.set_bind_group(2, &bones.bg, &[]);
-                            tally(&self.census, |c| c.bind_groups += 1);
-                        }
-                        let surf = &model.surfaces[d.surf as usize];
-                        draw_vm_stages(
-                            &mut pass,
-                            &self.dynamic.materials,
-                            &self.tables.ent_records,
-                            vmp.images[d.inst as usize][d.surf as usize],
-                            &vmp.skins[d.inst as usize][d.surf as usize],
-                            surf,
-                            surf.first_index..surf.first_index + surf.index_count,
-                            &self.census,
-                        );
                         emit = Emit::Gun(d.inst);
                     }
                     SortedItem::Mark(ri) => {
