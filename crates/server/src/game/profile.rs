@@ -256,9 +256,18 @@ pub struct PrintRules {
     /// `iPrintLn` with one player argument sends no command word (CoD2's,
     /// cod2-protocol.md 15.5); else the word is `f`.
     pub one_player_print_has_no_word: bool,
-    /// The localized-string packer has neither the trailing `\x15` nor the
-    /// letters arm (CoD2's 0x8110720).
-    pub plain_packer: bool,
+    pub packer: Packer,
+}
+
+/// How `Scr_ConstructMessageString` marks a part that is no localized string.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Packer {
+    /// 1.1's (0x594d0): `\x15` after a key alone, `\x14` before letters, a trailing `\x15`.
+    Cod1,
+    /// CoD2's (0x8110720): `\x15` after a key alone (cod2-protocol.md 15.5).
+    Cod2,
+    /// CoD4's (0x80c02aa): `\x15` before each, nothing for an empty one (cod4-gsc.md 5).
+    Cod4,
 }
 
 /// The item code's rules (`game::item`).
@@ -433,7 +442,7 @@ const fn cod1(
         },
         print: PrintRules {
             one_player_print_has_no_word: false,
-            plain_packer: false,
+            packer: Packer::Cod1,
         },
         color_dvars: &[],
         test_client_enters_world: false,
@@ -573,7 +582,7 @@ pub static COD2: HostProfile = HostProfile {
     votes: VoteRules::COD2,
     print: PrintRules {
         one_player_print_has_no_word: true,
-        plain_packer: true,
+        packer: Packer::Cod2,
     },
     color_dvars: crate::game::builtins::cvar::COD2_COLOR_DVARS,
     test_client_enters_world: true,
@@ -687,7 +696,7 @@ pub static COD4: HostProfile = HostProfile {
     votes: VoteRules::COD4,
     print: PrintRules {
         one_player_print_has_no_word: true,
-        plain_packer: true,
+        packer: Packer::Cod4,
     },
     color_dvars: crate::game::builtins::cvar::COD4_COLOR_DVARS,
     test_client_enters_world: true,

@@ -451,6 +451,15 @@ fn probe_loadfx_wait_matches_retail() {
     assert_probe_dies_as_on_retail(&fs, "probe_loadfx_wait", false, 4);
 }
 
+/// The probe waits on `"MoveDone"` before `"movedone"`, the engine's own event.
+#[test]
+fn probe_name_case_matches_retail() {
+    let Some(fs) = vcod_common::testing::game_fs_11().map(Rc::new) else {
+        return;
+    };
+    assert_probe_dies_as_on_retail(&fs, "probe_name_case", false, 20);
+}
+
 /// cod11-gsc-language.md, "Precache builtins". One probe a fatal case: each
 /// kills the retail server, where ours ends the thread.
 #[test]

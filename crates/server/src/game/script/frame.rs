@@ -80,7 +80,7 @@ impl ScriptRuntime {
             // Raised while `id` was in use: on CoD4 its free since then stops no waiter.
             let ents = &self.host.ents;
             if ents.get(id).is_some() || ents.removed_object(id).is_some() {
-                let event = self.vm.with_cx(|cx| cx.intern_folded(event));
+                let event = self.vm.with_cx(|cx| cx.intern_exact(event));
                 self.vm.notify(Target::Entity(id), event, &args);
             }
         }
@@ -117,7 +117,7 @@ impl ScriptRuntime {
     /// once and keeps a repeat for the next. The rounds end when one keeps nothing, and what is
     /// queued by then is dropped (0x50665).
     fn trigger_rounds(&mut self) {
-        let event = self.vm.with_cx(|cx| cx.intern_folded("trigger"));
+        let event = self.vm.with_cx(|cx| cx.intern_exact("trigger"));
         loop {
             let mut sent = HashSet::new();
             let mut kept = false;

@@ -9,6 +9,7 @@ pub mod browser;
 mod cac;
 pub mod controls;
 pub mod front;
+pub mod server_keys;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -244,6 +245,7 @@ pub struct ScriptMenus {
     overstrike: bool,
     /// A menu ran `uploadstats`.
     upload_stats: bool,
+    pub server_keys: server_keys::ServerKeys,
 }
 
 impl ScriptMenus {
@@ -1120,6 +1122,13 @@ impl ScriptMenus {
                         Some(t) => t.lines().for_each(|l| self.exec_at(l, depth + 1)),
                         None => log::debug!("cod4 menu exec {file}: not in the iwds"),
                     }
+                }
+                [cmd, name] if !self.is_front && cmd.eq_ignore_ascii_case("vstr") => {
+                    let text = self.dvar(name).unwrap_or_default();
+                    self.server_keys.run(&text);
+                }
+                [cmd, ..] if !self.is_front && cmd.eq_ignore_ascii_case("bind") => {
+                    self.server_keys.run(part);
                 }
                 // The video restart popup's Yes and `apply_picmip_popmenu`'s
                 // reload: the client's own.

@@ -239,7 +239,11 @@ fn ours_with(
             let cmd = UserCmd {
                 buttons,
                 weapon: selected.unwrap_or(held),
-                angles: [deg_to_short(off[0]), deg_to_short(yaw + off[1]), 0],
+                angles: [
+                    common::angle_to_short(off[0]),
+                    common::angle_to_short(yaw + off[1]),
+                    0,
+                ],
                 ..vcod_common::net::msg::NULL_USERCMD
             };
             now += Duration::from_millis(cmd_ms as u64);
@@ -276,10 +280,6 @@ fn cassino_world() -> vcod_common::collision::CollisionWorld {
 fn wire_angle(d: f32) -> f32 {
     let short = (f64::from(d) * f64::from(65536.0f32 / 360.0)) as i64 as u16 as i16;
     f32::from(short) * (360.0 / 65536.0)
-}
-
-fn deg_to_short(d: f32) -> i32 {
-    ((d * 65536.0 / 360.0).round() as i32) & 0xffff
 }
 
 const EV_DEPLOY: i32 = EV_FOREIGN | 160;
@@ -946,65 +946,23 @@ fn ours_direct(probe: &str, src: &str, fixture: &str, secs: i64) -> (Vec<String>
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let q = Rc::new(RefCell::new(common::Queues::default()));
-    let mut cl =
-        vcod_common::net::NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = common::Join::new("allies", "thompson_mp");
-    let mut hold = common::ProbeHold {
-        aim: true,
-        ..Default::default()
-    };
-    let (mut buttons, mut selected) = (0u8, None::<u8>);
+    let mut l = common::Lobby::new(sv, now);
+    let c = l.add("allies", "thompson_mp");
+    l.peers[c].hold.aim = true;
     let mut tracker = EventTracker::new();
     let mut out = Run::default();
     let mut seen_time = 0;
-    for _ in 0..secs * 1000 / common::FRAME_MS {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-        now += Duration::from_millis(common::FRAME_MS as u64);
-        let live = cl
-            .snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(p, "pm_type") == 0);
-        if live {
-            let mut cmds = hold.cmds(&cl, buttons);
-            if let Some(w) = selected {
-                for c in &mut cmds {
-                    c.weapon = w;
-                }
-            }
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&vcod_common::net::msg::UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        for e in common::step(&mut sv, &q, &mut cl, now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                match tokens.first().map(String::as_str) {
-                    Some("a") => selected = tokens.get(1).and_then(|w| w.parse().ok()),
-                    Some("f") => {
-                        if let Some(b) = tokens
-                            .get(1)
-                            .and_then(|l| l.strip_prefix("PROBE_IN "))
-                            .and_then(|l| l.split_whitespace().next())
-                            .and_then(|b| b.parse().ok())
-                        {
-                            buttons = b;
-                        }
-                    }
-                    _ => {}
-                }
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-        if let Some(s) = cl.snapshots().newest()
+    l.run_until_done(secs as usize * 1000 / common::FRAME_MS as usize, |l| {
+        l.peers[c].send_probe();
+        l.step(None);
+        if let Some(s) = l.peers[c].cl.snapshots().newest()
             && s.server_time.raw() != seen_time
         {
             seen_time = s.server_time.raw();
             out.record(&mut tracker, s, p);
         }
-    }
-    (sv.script_log().to_vec(), out)
+    });
+    (l.sv.script_log().to_vec(), out)
 }
 
 /// The first `PROBE <what> <time> ...` line's time.
@@ -1167,7 +1125,11 @@ fn drive_the_carentan_mg(
             cl.send_frame(&UserCmd {
                 buttons,
                 weapon,
-                angles: [deg_to_short(view[0]), deg_to_short(view[1]), 0],
+                angles: [
+                    common::angle_to_short(view[0]),
+                    common::angle_to_short(view[1]),
+                    0,
+                ],
                 ..vcod_common::net::msg::NULL_USERCMD
             });
         }

@@ -230,7 +230,7 @@ impl Vm {
 
     /// Kills every thread with that endon, then turns every waiter runnable, in start order (newest
     /// first under `VmProfile::newest_waiter_first`), `args` bound to its locals. Nothing runs
-    /// here. The event folds first: it may arrive in any spelling.
+    /// here. An event is its exact spelling (cod11-gsc-language.md 8).
     pub fn notify(&mut self, target: impl Into<Target>, event: Atom, args: &[Value]) {
         self.reach_all(None, args);
         if let Err(e) = self.notify_from(None, target, event, args, &[]) {
@@ -254,7 +254,6 @@ impl Vm {
     ) -> Result<(), Box<ScriptError>> {
         use Value::{Array, Entity, Struct};
         let target = target.into();
-        let event = self.interner.fold_atom(event);
         let key = (target, event);
         // The threads with an endon on it, in start order; each checked
         // against its own endons, as a walk of every thread would.
@@ -1007,46 +1006,31 @@ mod tests {
         assert_eq!(run(false), (false, false, 0));
     }
 
-    /// `brecourt.gsc` ships this shape. `pump` compiles first, so the waittill's spelling is not
-    /// the canonical atom.
+    /// `waiter` compiles first, so `"PlayerConnect"` owns the folded key.
     #[test]
-    fn a_notify_wakes_a_waittill_that_spelled_the_event_differently() {
-        let mut vm = vm_with(
-            r#"pump() { self notify("explode"); } main() { self waittill("EXPLODE"); done(); }"#,
-        );
-        let mut host = TestHost::default();
-        let waiter = vm.func_ref("test/script", "main");
-        let pump = vm.func_ref("test/script", "pump");
-        vm.start_thread(&mut host, waiter, Some(Target::Entity(EntId(3, 0))), vec![]);
-        vm.run_frame(&mut host, 0);
-        assert_eq!(vm.thread_count(), 1, "waiting");
-
-        vm.start_thread(&mut host, pump, Some(Target::Entity(EntId(3, 0))), vec![]);
-        vm.run_frame(&mut host, 50);
-        assert!(host.called("done"), "woken");
-    }
-
-    /// `waiter` compiles first, so `dier`'s `"PLAYERCONNECT"` is not the canonical spelling.
-    #[test]
-    fn a_host_notify_folds_the_event_name_it_was_given() {
+    fn a_host_notify_reaches_its_own_spelling_alone() {
         let mut vm = vm_with(
             r#"waiter() { self waittill("PlayerConnect"); done(); }
                dier() { self endon("PLAYERCONNECT"); wait 1; survived(); }"#,
         );
         let mut host = TestHost::default();
-        let waiter = vm.func_ref("test/script", "waiter");
-        let dier = vm.func_ref("test/script", "dier");
-        vm.start_thread(&mut host, waiter, Some(Target::Entity(EntId(5, 0))), vec![]);
-        vm.start_thread(&mut host, dier, Some(Target::Entity(EntId(5, 0))), vec![]);
+        for name in ["waiter", "dier"] {
+            let f = vm.func_ref("test/script", name);
+            vm.start_thread(&mut host, f, Some(Target::Entity(EntId(5, 0))), vec![]);
+        }
         vm.run_frame(&mut host, 0);
-        assert_eq!(vm.thread_count(), 2);
-
-        let ev = vm.interner_mut().intern_exact("playerCONNECT");
-        vm.notify(EntId(5, 0), ev, &[]);
-        vm.run_frame(&mut host, 2000);
+        for (event, left) in [
+            ("playerCONNECT", 2),
+            ("PLAYERCONNECT", 1),
+            ("PlayerConnect", 0),
+        ] {
+            let ev = vm.interner_mut().intern_exact(event);
+            vm.notify(EntId(5, 0), ev, &[]);
+            vm.run_frame(&mut host, 50);
+            assert_eq!(vm.thread_count(), left, "{event}");
+        }
         assert!(host.called("done"), "waiter woken");
         assert!(!host.called("survived"), "endon killed the other thread");
-        assert_eq!(vm.thread_count(), 0);
     }
 
     #[test]

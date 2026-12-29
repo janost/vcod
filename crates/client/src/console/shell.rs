@@ -72,6 +72,8 @@ pub enum Effect {
     Userinfo,
     /// A bind or an archived cvar changed.
     SaveConfig,
+    /// The player bound or unbound this key, or every one with `unbindall`.
+    Rebound(Option<String>),
     /// `exec <file>`: run a config file from the game's search path as
     /// `origin`. The commands after it come as the next effect,
     /// [`Effect::Then`].
@@ -1356,6 +1358,10 @@ impl Shell {
         self.binds.get(key).map(String::as_str)
     }
 
+    pub fn is_bound(&self, key: &str) -> bool {
+        self.binds.contains_key(key)
+    }
+
     /// What F3 and F4 do while nothing is bound to them.
     pub fn unbound_key(&self, key: &str) -> Option<Effect> {
         let effect = match key {
@@ -1363,7 +1369,7 @@ impl Shell {
             "F4" => Effect::CycleCull,
             _ => return None,
         };
-        (!self.binds.contains_key(key)).then_some(effect)
+        (!self.is_bound(key)).then_some(effect)
     }
 
     /// Only when no key holds `cmd` yet and `key` holds nothing. Returns
@@ -1896,13 +1902,13 @@ impl Shell {
                     None => print(out, format!("\"{k}\" isn't a valid key")),
                     Some(k) => {
                         self.binds.edit().remove(&k);
-                        out.push(Effect::SaveConfig);
+                        out.extend([Effect::SaveConfig, Effect::Rebound(Some(k))]);
                     }
                 },
             },
             "unbindall" => {
                 self.binds.edit().clear();
-                out.push(Effect::SaveConfig);
+                out.extend([Effect::SaveConfig, Effect::Rebound(None)]);
             }
             "bindlist" => {
                 for (k, v) in self.binds.iter() {
@@ -2126,8 +2132,8 @@ impl Shell {
                 .collect::<Vec<_>>()
                 .join(" "),
         };
-        self.binds.edit().insert(key, cmd);
-        out.push(Effect::SaveConfig);
+        self.binds.edit().insert(key.clone(), cmd);
+        out.extend([Effect::SaveConfig, Effect::Rebound(Some(key))]);
     }
 
     /// `toggle <var>` flips 0/1; `toggle <var> a b c` steps through the list.
@@ -2713,7 +2719,12 @@ mod tests {
         assert!(ran(&mut s, "vstr mine").0, "his own");
         assert!(matches!(
             s.key_event("J", true)[..],
-            [Effect::SaveConfig, Effect::Exec { .. }, Effect::Then(_)]
+            [
+                Effect::SaveConfig,
+                Effect::Rebound(_),
+                Effect::Exec { .. },
+                Effect::Then(_)
+            ]
         ));
 
         type Write = fn(&mut Shell);
@@ -3148,7 +3159,8 @@ mod tests {
     #[test]
     fn bind_and_key_events() {
         let mut s = Shell::new();
-        assert_eq!(s.execute("bind k \"+attack\""), [Effect::SaveConfig]);
+        let bound = [Effect::SaveConfig, Effect::Rebound(Some("K".into()))];
+        assert_eq!(s.execute("bind k \"+attack\""), bound);
         assert_eq!(s.bind("K"), Some("+attack"));
         assert_eq!(
             s.key_event("K", true),

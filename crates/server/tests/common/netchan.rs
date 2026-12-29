@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use vcod_common::net::{NetClient, NetEvent};
 
 use super::*;
@@ -74,20 +73,15 @@ pub fn parse_netchan_fixture(text: &str) -> Vec<NetchanEvent> {
         let line = line.trim_end();
         // `key=value` up to the first space, except `text=`, which runs to
         // end of line and may hold spaces of its own.
-        fn kv(rest: &str) -> BTreeMap<&str, &str> {
-            rest.split_whitespace()
-                .filter_map(|t| t.split_once('='))
-                .collect()
-        }
         fn tail(rest: &str, key: &str) -> String {
             rest.split_once(key)
                 .map_or(String::new(), |(_, v)| v.into())
         }
         fn ms(rest: &str) -> i64 {
-            kv(rest)["ms"].parse().expect("an ms on every line")
+            super::kv(rest)["ms"].parse().expect("an ms on every line")
         }
         if let Some(rest) = line.strip_prefix("!gamestate ") {
-            let m = kv(rest);
+            let m = super::kv(rest);
             out.push(NetchanEvent {
                 ms: ms(rest),
                 server_time: None,
@@ -109,7 +103,7 @@ pub fn parse_netchan_fixture(text: &str) -> Vec<NetchanEvent> {
                 kind: NetchanKind::Oob(tail(rest, "text=")),
             });
         } else if let Some(rest) = line.strip_prefix("!trace ") {
-            let m = kv(rest);
+            let m = super::kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             out.push(NetchanEvent {
                 ms: ms(rest),

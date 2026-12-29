@@ -7,6 +7,7 @@
 //! `cod11-chat.md` 1.
 
 use crate::game::host::GameHost;
+use crate::game::profile::Packer;
 use crate::game::slot::ClientSlot;
 use vcod_gsc::{Cx, Value};
 
@@ -18,16 +19,13 @@ const ARG_SEP: char = '\u{15}';
 /// localizes on its own (0x5967d, 0x59924).
 const PART_SEP: char = '\u{14}';
 
-/// `Scr_ConstructMessageString`: a localized key joins with [`PART_SEP`], anything else after a key
-/// with [`ARG_SEP`], and a key at the end takes a trailing [`ARG_SEP`]. A player renders as his
-/// name with a `^7` colour reset (0x767d9).
+/// `Scr_ConstructMessageString`: a localized key joins with [`PART_SEP`], anything else as the
+/// game's [`Packer`] marks it. A player renders as his name with a `^7` colour reset (0x767d9).
 pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
     let mut out = String::new();
     // Retail opens with the flag set, so a message that opens with a number gets a leading `\x15`.
     let mut after_key = true;
-    // CoD2's packer (0x8110720) takes any non-localized part as an argument and adds no trailing
-    // `\x15` (cod2-protocol.md 15.5).
-    let plain = host.profile.print.plain_packer;
+    let packer = host.profile.print.packer;
     for &a in args {
         match a {
             Value::Localized(k) => {
@@ -50,20 +48,19 @@ pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
                         None => continue,
                     },
                 };
-                // 1.7's packer (0x80c03b6) writes nothing for an empty part.
-                if text.is_empty() && host.profile.game == vcod_common::game::Game::Cod4 {
+                if text.is_empty() && packer == Packer::Cod4 {
                     continue;
                 }
                 // A part with letters is another message the client localizes; anything else is an
                 // argument for the key before it.
-                if !plain
+                if packer == Packer::Cod1
                     && text.chars().any(|c| c.is_ascii_alphabetic())
                     && !matches!(other, Value::Entity(_))
                 {
                     if !out.is_empty() {
                         out.push(PART_SEP);
                     }
-                } else if after_key {
+                } else if after_key || packer == Packer::Cod4 {
                     out.push(ARG_SEP);
                 }
                 out.push_str(&text);
@@ -71,7 +68,7 @@ pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
             }
         }
     }
-    if after_key && !plain {
+    if after_key && packer == Packer::Cod1 {
         out.push(ARG_SEP);
     }
     out
@@ -80,11 +77,12 @@ pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::profile::{COD1_11, COD2, COD4};
 
     /// A host with one client entity named `vcod` in slot 0, the name the two
     /// retail captures were taken under.
     fn host_with_client(vm: &mut vcod_gsc::Vm) -> GameHost {
-        let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
+        let mut host = GameHost::new(&COD1_11, vec![String::new(); 2048]);
         let id = vm.with_cx(|cx| host.connect_client(cx, 0, "vcod")).unwrap();
         assert_eq!(id, vcod_gsc::EntId(0, 0));
         host
@@ -114,7 +112,7 @@ mod tests {
     #[test]
     fn a_number_argument_and_a_second_key_take_different_separators() {
         let mut vm = vcod_gsc::Vm::new();
-        let host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
+        let host = GameHost::new(&COD1_11, vec![String::new(); 2048]);
         let (a, b) = vm.with_cx(|cx| (cx.intern_exact("GAME_A"), cx.intern_exact("GAME_B")));
         assert_eq!(
             vm.with_cx(|cx| construct(&host, cx, &[Value::Localized(a), Value::Int(25)])),
@@ -124,6 +122,23 @@ mod tests {
             vm.with_cx(|cx| construct(&host, cx, &[Value::Localized(a), Value::Localized(b)])),
             "GAME_A\u{14}GAME_B\u{15}"
         );
+        for (profile, two) in [
+            (&COD1_11, "GAME_A\u{15}12"),
+            (&COD2, "GAME_A\u{15}12"),
+            (&COD4, "GAME_A\u{15}1\u{15}2"),
+        ] {
+            let host = GameHost::new(profile, vec![String::new(); 2048]);
+            assert_eq!(
+                vm.with_cx(|cx| construct(
+                    &host,
+                    cx,
+                    &[Value::Localized(a), Value::Int(1), Value::Int(2)]
+                )),
+                two,
+                "two arguments on {:?}",
+                profile.game
+            );
+        }
         // `isalpha` in the C locale: letters past ASCII are no message.
         let accents = vm.with_cx(|cx| cx.intern_exact("\u{cf}\u{f0}"));
         assert_eq!(

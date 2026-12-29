@@ -27,52 +27,6 @@ const TOL: f32 = 0.006;
 /// The `RIDE` line's three decimals.
 const WIRE_TOL: f32 = 0.0006;
 
-/// `(x, y, z)` as retail's `logPrint` renders a vector.
-fn vectors(line: &str) -> Vec<[f32; 3]> {
-    line.split('(')
-        .skip(1)
-        .filter_map(|s| {
-            let inner = s.split(')').next()?;
-            let v: Vec<f32> = inner
-                .split(',')
-                .filter_map(|t| t.trim().parse().ok())
-                .collect();
-            (v.len() == 3).then(|| [v[0], v[1], v[2]])
-        })
-        .collect()
-}
-
-/// One phase of the server half: its start, then per frame the player's
-/// origin, the mover's origin and its angles.
-#[derive(Default, Debug)]
-struct Phase {
-    start: Option<i32>,
-    frames: Vec<[[f32; 3]; 3]>,
-}
-
-fn phases<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<String, Phase> {
-    let mut out: BTreeMap<String, Phase> = BTreeMap::new();
-    for line in lines.filter(|l| !l.starts_with('#')) {
-        let Some(rest) = line.find("PROBE ").map(|i| &line[i + 6..]) else {
-            continue;
-        };
-        let tokens: Vec<&str> = rest.split_whitespace().collect();
-        match tokens.as_slice() {
-            ["f", phase, t, ..] => {
-                let v = vectors(rest);
-                let p = out.entry(phase.to_string()).or_default();
-                p.start.get_or_insert(t.parse().unwrap());
-                p.frames.push([v[0], v[1], v[2]]);
-            }
-            ["at", phase, t] => {
-                out.entry(phase.to_string()).or_default().start = Some(t.parse().unwrap());
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
 /// The player's origin per snapshot, by serverTime.
 type Wire = BTreeMap<i32, [f32; 3]>;
 
@@ -248,7 +202,7 @@ fn every_snapshot_matches_retail() {
     // The spawn is a random draw; the probe places the player a second
     // before its first phase.
     let text = std::fs::read_to_string(SERVER).unwrap();
-    let from = phases(text.lines())["ride_up"].start.unwrap() - 1000;
+    let from = common::phases::<3>(text.lines())["ride_up"].start.unwrap() - 1000;
     let mut bad = Vec::new();
     let mut compared = 0;
     for (t, r) in retail.range(from..) {
@@ -283,8 +237,8 @@ fn a_brush_model_mover_carries_and_pushes_players_like_retail() {
         "the probe never finished on ours"
     );
     let retail_text = std::fs::read_to_string(SERVER).unwrap();
-    let retail = phases(retail_text.lines());
-    let ours = phases(log.iter().map(String::as_str));
+    let retail = common::phases::<3>(retail_text.lines());
+    let ours = common::phases::<3>(log.iter().map(String::as_str));
     let ours_wire = ours_wire.clone();
     let retail_wire = wire(&std::fs::read_to_string(WIRE).unwrap());
 
@@ -616,7 +570,7 @@ impl Crush {
                     starts.insert(phase.to_string(), t.parse().unwrap());
                 }
                 ["PROBE", "f", phase, t, ..] => {
-                    let v = vectors(l);
+                    let v = common::vectors(l);
                     frames.push((phase.to_string(), t.parse().unwrap(), v[0], v[1]));
                 }
                 _ => {}
@@ -874,7 +828,7 @@ impl CullLog {
                 }
                 ["PROBE", "f", phase, t, ..] => {
                     log.frames
-                        .push((phase.to_string(), t.parse().unwrap(), vectors(l)[0]));
+                        .push((phase.to_string(), t.parse().unwrap(), common::vectors(l)[0]));
                 }
                 ["PROBE", "done", t] => log.done = Some(t.parse().unwrap()),
                 _ => {}

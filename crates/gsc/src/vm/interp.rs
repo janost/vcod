@@ -994,7 +994,7 @@ impl Vm {
             }};
         }
         // The receiver and the event a `waittill`, `notify` or `endon` names,
-        // checked in retail's order. Event names fold, string values do not.
+        // checked in retail's order.
         macro_rules! event {
             ($no_string:expr) => {{
                 let event = pop!();
@@ -1005,7 +1005,7 @@ impl Vm {
                 let Value::String(event) = event else {
                     fail!($no_string);
                 };
-                (target, self.interner.fold_atom(event))
+                (target, event)
             }};
         }
         // A fused compare and `JumpIfFalse`: `Lt`'s two floats inline, any

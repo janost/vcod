@@ -3277,9 +3277,30 @@ Kept out, with no take and no stock data reaching them:
   vcod has neither dvar and always creates
   (`Allocators::localized_index`). So a HUD label a mod never precached
   draws.
+- `Scr_ConstructMessageString` (0x80c02aa) puts `\x15` before every part that is
+  no localized string (0x80c03c0): a string, a number, a vector and a player's
+  `<name>^7`. An empty one gets nothing (0x80c03b6), a key after the first part
+  a `\x14`. CoD2's marks only the first argument after a key
+  (cod2-protocol.md 15.5). VERIFIED live (a client on `cod4_lnxded`, the probe
+  `crates/cod4/tests/fixtures/gsc/messages`):
+
+  | call | the client gets |
+  |---|---|
+  | `iPrintLn(&"K", 1, 2)`, to all and to one player | `f "K\x151\x152"` |
+  | `iPrintLnBold(&"K", 1, 2)`, to all and to one player | `g "K\x151\x152"` |
+  | `iPrintLn(&"K", "", "two")` | `f "K\x15two"` |
+  | `iPrintLn(&"K", 1, &"L", 2, 3)` | `f "K\x151\x14L\x152\x153"` |
+  | `iPrintLn(7, 8, 9)` | `f "\x157\x158\x159"` |
+  | `iPrintLn(&"K", self, 5)` | ` "K\x15<name>^7\x155"`, the word empty as CoD2's |
+  | `self setClientDvar(d, &"K", 1, 2)` | `v d "K\x151\x152"` |
+  | `self setClientDvar(d, "one", 1, 2)` | `v d "one"` |
+  | `self sayAll(&"K", 1, 2)` | `h` with the text `\x14K\x151\x152` |
+  | `announcement(&"K", 1, 2)`, `clientAnnouncement` | `c "K\x151\x152" 2` |
+
+  vcod: `message::construct`, `Packer::Cod4`.
 - `setText` (0x808f7f6) packs its first argument (0x80c02aa): a localized
   string as its key, a string or a number as `\x15` and the text, nothing for
-  `""`, a player as `\x15` and his name. VERIFIED (the instructions; `setText(5)` runs live). 1.1's and
+  `""`, a player as `\x15` and his name. VERIFIED live, the same probe. 1.1's and
   CoD2's take a localized string alone. vcod: `hud::set_text`.
 - `cod4_boot` compares slots 2, 9, 11, 12, 19 and 309..2314 one for one
   with the capture after 30 s of an empty server (the prematch's 15 s

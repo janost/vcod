@@ -102,6 +102,8 @@ pub struct StaticLod {
     pub scale: f32,
     /// `GfxStaticModelDrawInst.cullDist`.
     pub cull_dist: f32,
+    /// Casts into the shadow maps.
+    pub casts: bool,
     /// Per LOD, the model's `lodInfo[].dist` and its soup run `(first,
     /// count)`.
     pub lods: Vec<(f32, u32, u32)>,
@@ -1239,6 +1241,7 @@ mod pvs_tests {
             origin: [0.0; 3],
             scale: 2.0,
             cull_dist: 2000.0,
+            casts: true,
             lods: vec![(200.0, 0, 3), (500.0, 3, 2)],
         };
         // the lod distance is the view distance over the placement's scale
