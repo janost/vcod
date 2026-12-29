@@ -23,6 +23,15 @@ vcod draws it in `crates/client/src/cod2_player_hud.rs`, called from
   chat, `CG_CheckTimedMenus`, the background hudelems, `Menu_PaintAll`
   (the HUD menus), the foreground hudelems, the scoreboard, a red damage
   flash and the damage direction icons.
+- After that, for all but `pm_type` 5: the spectator's lines when no board
+  was drawn, the vote, the lagometer and the disconnect icon. A drawn board,
+  held or fading (`CG_DrawScoreboard` returns 1), ends the function there
+  (0x1d1865); without one come the centre print, the game messages, the bold
+  ones, the subtitles and the say field.
+
+`CoD2MP_s.exe` has it at 0x4cbca0 in the same order, with both returns
+(0x4cbd1c for `pm_type` 5, 0x4cbdec for the board). VERIFIED. vcod:
+`Cod2Hud::build`.
 
 A value hudelem (type 2) prints its float at `+0x70` through `va("%g")`:
 `CoD2MP_s.exe` 0x4dd6b8 loads it, widens it to a double and pushes
@@ -592,17 +601,15 @@ Mode 2 of `Con_DrawMessageWindow` (0x15d6f0) is 1.1's game window: lines
 pushed down while one slides in over the scroll time, then newest first,
 each 12 higher. VERIFIED. `Con_OneTimeInit` gives each window 8 lines, 3
 forced into their fade, 250 ms scroll and fade-in, 500 ms fade-out (1.1's
-numbers). VERIFIED. The window draws with alpha 1 while the board is down;
-with it up, at `CG_FadeColor` of the board's last release over 100 ms,
-which is past for a held board, so a held board hides it. VERIFIED. vcod
-places the newest baseline at (6, 352) of the 640 x 480 grid.
+numbers). VERIFIED. The window draws with alpha 1, and not at all under a
+drawn board (section 1). VERIFIED. vcod places the newest baseline at (6, 352) of the 640 x 480 grid.
 
 The server's texts: `CG_ServerCommand` (0x1e2ea4) sends `e` and `f` to the
 game window and `c` and `g` to the bold one, each through
 `CG_TranslateHudElemMessage`. VERIFIED (decompile). The bold window
 (`CG_DrawBoldGameMessages`, 0x1cfe56, `Con_DrawBoldMessages`, 0x15dc7a) is
 drawn at (0, -60) off the centre with a line of 16 (12 plus mode 3's 4), font
-4, each line centred, hidden with the game window by a held board. VERIFIED
+4, each line centred, hidden with the game window by a drawn board. VERIFIED
 (the instructions). vcod: `Window` of `Kind::Bold`.
 
 The kill line (`CL_DeathMessagePrint`, 0x16058c). VERIFIED.
@@ -640,8 +647,8 @@ reads `[F]`.
   call's (the obituary passes 9.6), the line count 1 plus each `\n`.
 - `CG_Obituary` prints with priority 1.
 
-`CG_Draw2D` draws it after the scoreboard whether or not the board is up.
-VERIFIED. Alpha `CG_FadeColor(start, cg_centertime * 1000, 100)`
+`CG_Draw2D` draws it when no scoreboard was drawn (section 1). VERIFIED.
+Alpha `CG_FadeColor(start, cg_centertime * 1000, 100)`
 (`cg_centertime` 5); scale the character width times 0.03125 (0x326430);
 the first baseline at `cg_centerPrintY` (-60) plus
 `-1.2 * text height * lines` (0x3264e8), each line `1.2 * text height`
